@@ -303,8 +303,9 @@ impl Sim {
 
     /// `LayeredCauldronBlock.lowerFillLevel`.
     fn lower_fill_level(&mut self, pos: Pos, s: StateId) {
+        // A layered cauldron's `level` runs from 1, so its value index is one less.
         let level = self.p.index(s, P::Level);
-        let n = if level <= 1 {
+        let n = if level == 0 {
             match self.p.data.block_index("minecraft:cauldron") {
                 Some(b) => self.p.default_of(b),
                 None => return,
@@ -722,7 +723,9 @@ impl Sim {
         if !is(held, "minecraft:shears") {
             return ItemUse::TryEmptyHand;
         }
-        let dir = if face.axis() == rdk_core::Axis::Y { facing.opposite() } else { face };
+        // `Entity.getDirection`: a player looking straight up or down keeps the yaw 0, south.
+        let looking = if facing.is_horizontal() { facing } else { Dir::South };
+        let dir = if face.axis() == rdk_core::Axis::Y { looking.opposite() } else { face };
         let v = Pos::new(0, 0, 0).offset(dir);
         let at = [pos.x as f64 + 0.5 + v.x as f64 * 0.65, pos.y as f64 + 0.1, pos.z as f64 + 0.5 + v.z as f64 * 0.65];
         // The `carve_pumpkin` loot table gives four seeds and draws nothing.

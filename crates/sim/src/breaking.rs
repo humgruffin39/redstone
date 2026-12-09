@@ -19,7 +19,7 @@ const TOOLS: &[(&str, &str)] = &[
 ];
 
 impl Sim {
-    /// A player breaks a block with an empty hand. Returns whether it was broken.
+    /// A player breaks a block with an empty hand, as [`Sim::mine_with`].
     pub fn mine(&mut self, pos: Pos) -> bool {
         self.mine_with(pos, None)
     }
@@ -27,7 +27,7 @@ impl Sim {
     /// A player breaks a block holding `tool`, `None` for an empty hand, as
     /// `ServerPlayerGameMode.destroyBlock`: the block's `playerWillDestroy`, its removal, `destroy`,
     /// then, when the tool is right for its drops, `playerDestroy`, which drops it. Tools carry no
-    /// enchantments. Returns whether it was broken.
+    /// enchantments. Returns false only for air and for a game master block.
     pub fn mine_with(&mut self, pos: Pos, tool: Option<&Stack>) -> bool {
         let s = self.get(pos);
         if self.is_air(s) {
@@ -45,7 +45,8 @@ impl Sim {
         if !self.player.creative && changed && self.correct_tool_for_drops(adjusted, tool) {
             self.player_destroy(pos, adjusted, be, tool);
         }
-        changed
+        // Broken or not, the game's answer is that the player broke it.
+        true
     }
 
     /// A player starts to break a block with a left click: the block's `attack`, as
