@@ -50,6 +50,7 @@ mod signal;
 mod sponge;
 mod survive;
 pub mod ticks;
+mod time;
 mod wire;
 pub mod world;
 
@@ -163,6 +164,8 @@ pub struct Rules {
     pub random_tick_speed: i32,
     /// The game rule `spread_vines`.
     pub spread_vines: bool,
+    /// The game rule `advance_time`: whether the clock runs.
+    pub advance_time: bool,
 }
 
 impl Default for Rules {
@@ -179,6 +182,7 @@ impl Default for Rules {
             lava_source_conversion: false,
             random_tick_speed: 3,
             spread_vines: true,
+            advance_time: true,
         }
     }
 }
@@ -223,6 +227,7 @@ impl Rules {
             lava_source_conversion: s.game_rule("lava_source_conversion") == Some("true"),
             random_tick_speed: s.game_rule("random_tick_speed").and_then(|v| v.parse().ok()).unwrap_or(3),
             spread_vines: s.game_rule("spread_vines").is_none_or(|v| v == "true"),
+            advance_time: s.game_rule("advance_time") != Some("false"),
         }
     }
 
@@ -306,6 +311,8 @@ pub struct Sim {
     note_set: HashSet<(Pos, String)>,
     dropped: Vec<Dropped>,
     pub(crate) player: using::Player,
+    /// The overworld clock and what follows it.
+    pub(crate) day: time::Day,
 }
 
 impl Sim {
@@ -351,6 +358,7 @@ impl Sim {
             loot: std::collections::HashMap::new(),
             noclip: None,
             player: using::Player::default(),
+            day: time::Day::default(),
         }
     }
 

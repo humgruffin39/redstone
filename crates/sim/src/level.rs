@@ -379,9 +379,11 @@ impl Sim {
         }
     }
 
-    /// Runs one game tick: scheduled ticks, block events, then block entities.
+    /// Runs one game tick: the clock, scheduled ticks, block events, then block entities.
     pub fn tick(&mut self) {
         self.phase = Phase::Tick;
+        self.tick_clocks();
+        self.begin_level_tick();
         self.time += 1;
         self.ticks.collect(self.time);
         while let Some(t) = self.ticks.next_due() {
@@ -438,6 +440,7 @@ impl Sim {
         match self.p.kind(s) {
             Kind::Hopper => self.hopper_tick(pos),
             Kind::Crafter => self.crafter_tick(pos, s),
+            Kind::DaylightDetector => self.daylight_tick_entity(pos, s),
             _ if self.p.info(s).is_a("BrewingStandBlock") => self.brewing_tick(pos, s),
             _ if self.p.info(s).is_a("AbstractFurnaceBlock") => self.furnace_tick(pos, s),
             _ if self.p.info(s).is_a("JukeboxBlock") => self.jukebox_tick(pos, s),
@@ -464,6 +467,7 @@ pub(crate) const BE_TICKS_COPIED: &[&str] = &[
     "BellBlock",
     "BeaconBlock",
     "ConduitBlock",
+    "DaylightDetectorBlock",
 ];
 
 /// Slots of the containers comparators read, by block class.
