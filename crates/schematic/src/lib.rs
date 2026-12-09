@@ -86,6 +86,16 @@ pub fn write(path: &Path, s: &Schematic) -> Result<()> {
     std::fs::write(path, nbt::write_gzip(&root)?).with_context(|| format!("cannot write {}", path.display()))
 }
 
+/// The schematic as a structure file's NBT, the form the game's data fixers upgrade.
+pub fn to_structure(s: &Schematic) -> Nbt {
+    structure::write(s)
+}
+
+/// A schematic from a structure file's NBT.
+pub fn from_structure(root: &Nbt) -> Result<Schematic> {
+    structure::read(root)
+}
+
 // Small readers over loosely typed NBT: files disagree on number widths.
 
 pub(crate) fn get<'a>(v: &'a Nbt, key: &str) -> Option<&'a Nbt> {
@@ -141,11 +151,15 @@ pub(crate) fn compound(pairs: Vec<(&str, Nbt)>) -> Nbt {
     Nbt::Compound(pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect::<HashMap<_, _>>())
 }
 
-/// A palette entry in the `{Name, Properties}` form litematics and structures use.
+/// The data version from which the game writes block states as `{id, properties}` instead of
+/// `{Name, Properties}` (`BlockStateFieldNamesFix`).
+pub const LOWERCASE_STATE_KEYS: i32 = 5006;
+
+/// A palette entry, `{Name, Properties}` or, from 26.3 on, `{id, properties}`.
 pub(crate) fn state_from_compound(v: &Nbt) -> Result<BlockState> {
-    let name = text(get(v, "Name")).context("a palette entry has no Name")?;
+    let name = text(get(v, "Name")).or(text(get(v, "id"))).context("a palette entry has no id")?;
     let mut s = BlockState::new(name);
-    if let Some(Nbt::Compound(props)) = get(v, "Properties") {
+    if let Some(Nbt::Compound(props)) = get(v, "Properties").or(get(v, "properties")) {
         for (k, val) in props {
             if let Nbt::String(val) = val {
                 s = s.with(k, val);
@@ -155,11 +169,14 @@ pub(crate) fn state_from_compound(v: &Nbt) -> Result<BlockState> {
     Ok(s)
 }
 
-pub(crate) fn state_to_compound(s: &BlockState) -> Nbt {
-    let mut pairs = vec![("Name", Nbt::String(s.name.clone()))];
+/// A palette entry with the game's keys (`lowercase` from [`LOWERCASE_STATE_KEYS`] on), or
+/// Litematica's, which keeps `Name` and `Properties`.
+pub(crate) fn state_to_compound(s: &BlockState, lowercase: bool) -> Nbt {
+    let (name, props) = if lowercase { ("id", "properties") } else { ("Name", "Properties") };
+    let mut pairs = vec![(name, Nbt::String(s.name.clone()))];
     if !s.props.is_empty() {
-        let props = s.props.iter().map(|(k, v)| (k.clone(), Nbt::String(v.clone()))).collect();
-        pairs.push(("Properties", Nbt::Compound(props)));
+        let p = s.props.iter().map(|(k, v)| (k.clone(), Nbt::String(v.clone()))).collect();
+        pairs.push((props, Nbt::Compound(p)));
     }
     compound(pairs)
 }

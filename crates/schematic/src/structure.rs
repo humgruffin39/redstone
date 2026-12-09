@@ -73,7 +73,12 @@ pub fn write(s: &Schematic) -> Nbt {
     compound(vec![
         ("DataVersion", Nbt::Int(version)),
         ("size", Nbt::List(vec![Nbt::Int(size.x), Nbt::Int(size.y), Nbt::Int(size.z)])),
-        ("palette", Nbt::List(v.palette.iter().map(state_to_compound).collect())),
+        (
+            "palette",
+            Nbt::List(
+                v.palette.iter().map(|st| state_to_compound(st, version >= crate::LOWERCASE_STATE_KEYS)).collect(),
+            ),
+        ),
         ("blocks", Nbt::List(blocks)),
         ("entities", Nbt::List(Vec::new())),
     ])

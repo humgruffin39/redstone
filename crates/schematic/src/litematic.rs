@@ -170,7 +170,7 @@ pub fn write(s: &Schematic) -> Nbt {
     let region = compound(vec![
         ("Position", xyz(Pos::new(0, 0, 0))),
         ("Size", xyz(size)),
-        ("BlockStatePalette", Nbt::List(v.palette.iter().map(state_to_compound).collect())),
+        ("BlockStatePalette", Nbt::List(v.palette.iter().map(|st| state_to_compound(st, false)).collect())),
         ("BlockStates", Nbt::LongArray(LongArray::new(pack(&v.blocks, bits)))),
         ("TileEntities", Nbt::List(tiles)),
         ("Entities", Nbt::List(Vec::new())),
@@ -192,7 +192,8 @@ pub fn write(s: &Schematic) -> Nbt {
     ]);
     let version = if s.data_version > 0 { s.data_version } else { DATA_VERSION };
     compound(vec![
-        ("Version", Nbt::Int(6)),
+        ("Version", Nbt::Int(7)),
+        ("SubVersion", Nbt::Int(1)),
         ("MinecraftDataVersion", Nbt::Int(version)),
         ("Metadata", meta),
         ("Regions", compound(vec![(if s.name.is_empty() { "main" } else { &s.name }, region)])),
