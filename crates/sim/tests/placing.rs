@@ -1,0 +1,293 @@
+//! What a player's clicks do, written from the game's `getStateForPlacement`, `canBeReplaced`,
+//! `setPlacedBy`, `useItemOn` and `useWithoutItem`.
+
+use rdk_core::data::{GameData, StateId};
+use rdk_core::nbt::from_snbt;
+use rdk_core::{BlockState, Dir, Pos};
+use rdk_sim::{Click, EntityKind, Rules, Sim};
+use std::sync::{Arc, OnceLock};
+
+fn data() -> Arc<GameData> {
+    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
+    DATA.get_or_init(|| {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
+        Arc::new(GameData::from_json(&text).expect("game data"))
+    })
+    .clone()
+}
+
+struct T {
+    sim: Sim,
+}
+
+fn p(at: (i32, i32, i32)) -> Pos {
+    Pos::new(at.0, at.1, at.2)
+}
+
+impl T {
+    /// A stone floor at y 0.
+    fn new() -> T {
+        let data = data();
+        let mut sim = Sim::new(data.clone(), Rules::detect(&data));
+        let stone = sim.data().id_of(&BlockState::parse("stone").unwrap()).unwrap();
+        for x in -3..24 {
+            for z in -3..6 {
+                sim.put(Pos::new(x, 0, z), stone);
+            }
+        }
+        T { sim }
+    }
+
+    fn s(&self, text: &str) -> StateId {
+        self.sim.data().id_of(&BlockState::parse(text).unwrap()).unwrap()
+    }
+
+    fn put(&mut self, at: (i32, i32, i32), text: &str) {
+        let s = self.s(text);
+        self.sim.put(p(at), s);
+    }
+
+    fn name(&self, at: (i32, i32, i32)) -> String {
+        self.sim.data().name(self.sim.get(p(at))).to_string()
+    }
+
+    fn prop(&self, at: (i32, i32, i32), key: &str) -> String {
+        self.sim.data().get(self.sim.get(p(at)), key).unwrap_or("-").to_string()
+    }
+
+    /// Right-clicks the middle of a face of `clicked` with the item for `block`, looking `look`
+    /// and `up` of the way up a side face. Returns where the block went.
+    fn click_at(&mut self, block: &str, clicked: (i32, i32, i32), face: Dir, look: Dir, up: f64) -> Option<Pos> {
+        let c = p(clicked);
+        let v = face.vec();
+        let y = if face.is_horizontal() { c.y as f64 + up } else { c.y as f64 + 0.5 + v.y as f64 * 0.5 };
+        let hit = [c.x as f64 + 0.5 + v.x as f64 * 0.5, y, c.z as f64 + 0.5 + v.z as f64 * 0.5];
+        let click = Click { clicked: c, face, hit, look, pitch: 0.0, sneak: false, supported: true };
+        let b = self.sim.data().block_index(&format!("minecraft:{block}")).unwrap();
+        self.sim.place_click(b, &click).map(|(at, _)| at)
+    }
+
+    fn click(&mut self, block: &str, clicked: (i32, i32, i32), face: Dir, look: Dir) -> Option<Pos> {
+        self.click_at(block, clicked, face, look, 0.5)
+    }
+
+    fn items(&self) -> Vec<(String, u32)> {
+        self.sim
+            .entities()
+            .iter()
+            .filter_map(|e| match &e.kind {
+                EntityKind::Item { stack, .. } => Some((stack.item.clone(), stack.count)),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+#[test]
+fn slabs_take_the_half_clicked_and_join_into_a_double_slab() {
+    let mut t = T::new();
+    assert_eq!(t.click("stone_slab", (0, 0, 0), Dir::Up, Dir::Down), Some(p((0, 1, 0))));
+    assert_eq!(t.name((0, 1, 0)), "stone_slab[type=bottom,waterlogged=false]");
+    // `SlabBlock.canBeReplaced`: the top of a bottom slab, clicked with the same slab, takes it.
+    assert_eq!(t.click("stone_slab", (0, 1, 0), Dir::Up, Dir::Down), Some(p((0, 1, 0))));
+    assert_eq!(t.name((0, 1, 0)), "stone_slab[type=double,waterlogged=false]");
+    // The upper half of a side face gives a top slab.
+    t.put((2, 1, 0), "stone");
+    assert_eq!(t.click_at("stone_slab", (2, 1, 0), Dir::East, Dir::West, 0.75), Some(p((3, 1, 0))));
+    assert_eq!(t.prop((3, 1, 0), "type"), "top");
+}
+
+#[test]
+fn logs_lie_along_the_clicked_face_and_stairs_take_water() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "stone");
+    t.click("oak_log", (0, 1, 0), Dir::East, Dir::West);
+    assert_eq!(t.name((1, 1, 0)), "oak_log[axis=x]");
+    t.put((5, 1, 0), "water[level=0]");
+    t.click("oak_stairs", (5, 0, 0), Dir::Up, Dir::North);
+    assert_eq!(t.prop((5, 1, 0), "waterlogged"), "true");
+    assert_eq!(t.prop((5, 1, 0), "facing"), "north");
+}
+
+#[test]
+fn beds_and_tall_plants_place_their_other_half() {
+    let mut t = T::new();
+    t.click("red_bed", (0, 0, 0), Dir::Up, Dir::East);
+    assert_eq!(t.name((0, 1, 0)), "red_bed[facing=east,occupied=false,part=foot]");
+    assert_eq!(t.name((1, 1, 0)), "red_bed[facing=east,occupied=false,part=head]");
+    t.put((4, 0, 0), "grass_block[snowy=false]");
+    t.click("rose_bush", (4, 0, 0), Dir::Up, Dir::North);
+    assert_eq!(t.name((4, 1, 0)), "rose_bush[half=lower]");
+    assert_eq!(t.name((4, 2, 0)), "rose_bush[half=upper]");
+    // `DoublePlantBlock.getStateForPlacement`: nothing goes under a block that stays.
+    t.put((6, 0, 0), "grass_block[snowy=false]");
+    t.put((6, 2, 0), "stone");
+    assert_eq!(t.click("rose_bush", (6, 0, 0), Dir::Up, Dir::North), None);
+}
+
+#[test]
+fn torches_signs_and_banners_go_on_the_wall_they_are_clicked_against() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "stone");
+    t.click("torch", (0, 1, 0), Dir::East, Dir::West);
+    assert_eq!(t.name((1, 1, 0)), "wall_torch[facing=east]");
+    t.click("torch", (3, 0, 0), Dir::Up, Dir::Down);
+    assert_eq!(t.name((3, 1, 0)), "torch");
+    // `StandingSignBlock`: the sign turns to face the player, sixteen steps round.
+    t.click("oak_sign", (5, 0, 0), Dir::Up, Dir::Down);
+    assert_eq!(t.name((5, 1, 0)), "oak_sign[rotation=8,waterlogged=false]");
+    t.put((7, 1, 0), "stone");
+    t.click("oak_sign", (7, 1, 0), Dir::South, Dir::North);
+    assert_eq!(t.name((7, 1, 1)), "oak_wall_sign[facing=south,waterlogged=false]");
+    t.click("white_banner", (9, 0, 0), Dir::Up, Dir::Down);
+    assert_eq!(t.name((9, 1, 0)), "white_banner[rotation=8]");
+    // `SkullBlock`: a head faces the way the player does.
+    t.click("skeleton_skull", (11, 0, 0), Dir::Up, Dir::Down);
+    assert_eq!(t.prop((11, 1, 0), "rotation"), "0");
+}
+
+#[test]
+fn candles_snow_and_pickles_add_to_what_is_there() {
+    let mut t = T::new();
+    t.click("candle", (0, 0, 0), Dir::Up, Dir::Down);
+    t.click("candle", (0, 1, 0), Dir::Up, Dir::Down);
+    assert_eq!(t.prop((0, 1, 0), "candles"), "2");
+    t.click("snow", (2, 0, 0), Dir::Up, Dir::Down);
+    t.click("snow", (2, 1, 0), Dir::Up, Dir::Down);
+    assert_eq!(t.name((2, 1, 0)), "snow[layers=2]");
+    // `SnowLayerBlock.canBeReplaced`: the side of a snow layer does not take more snow.
+    assert_eq!(t.click("snow", (2, 1, 0), Dir::North, Dir::South), Some(p((2, 1, -1))));
+}
+
+#[test]
+fn ladders_lanterns_and_vines_hang_from_what_holds_them() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "stone");
+    t.click("ladder", (0, 1, 0), Dir::East, Dir::West);
+    assert_eq!(t.name((1, 1, 0)), "ladder[facing=east,waterlogged=false]");
+    t.put((3, 3, 0), "stone");
+    t.click("lantern", (3, 3, 0), Dir::Down, Dir::Up);
+    assert_eq!(t.name((3, 2, 0)), "lantern[hanging=true,waterlogged=false]");
+    t.put((5, 2, 0), "stone");
+    t.click("vine", (5, 2, 0), Dir::South, Dir::North);
+    assert_eq!(t.name((5, 2, 1)), "vine[east=false,north=true,south=false,up=false,west=false]");
+    // `LanternBlock`: on the floor when looking down.
+    t.click("lantern", (7, 0, 0), Dir::Up, Dir::Down);
+    assert_eq!(t.prop((7, 1, 0), "hanging"), "false");
+}
+
+#[test]
+fn facing_blocks_turn_to_the_player() {
+    let mut t = T::new();
+    t.click("furnace", (0, 0, 0), Dir::Up, Dir::North);
+    assert_eq!(t.prop((0, 1, 0), "facing"), "south");
+    t.click("anvil", (2, 0, 0), Dir::Up, Dir::North);
+    assert_eq!(t.prop((2, 1, 0), "facing"), "east");
+    t.click("barrel", (4, 0, 0), Dir::Up, Dir::Down);
+    assert_eq!(t.prop((4, 1, 0), "facing"), "up");
+    t.click("end_rod", (6, 0, 0), Dir::Up, Dir::Down);
+    t.click("end_rod", (6, 1, 0), Dir::Up, Dir::Down);
+    assert_eq!(t.prop((6, 2, 0), "facing"), "down", "an end rod on an end rod facing the same way turns round");
+    t.click("oak_leaves", (8, 0, 0), Dir::Up, Dir::Down);
+    assert_eq!(t.prop((8, 1, 0), "persistent"), "true");
+    assert_eq!(t.prop((8, 1, 0), "distance"), "7");
+}
+
+#[test]
+fn cake_is_eaten_only_by_a_hungry_player() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "cake[bites=0]");
+    assert!(!t.sim.use_block(p((0, 1, 0)), Dir::North));
+    assert_eq!(t.prop((0, 1, 0), "bites"), "0");
+    t.sim.player_mut().hungry = true;
+    assert!(t.sim.use_block(p((0, 1, 0)), Dir::North));
+    assert_eq!(t.prop((0, 1, 0), "bites"), "1");
+    t.put((2, 1, 0), "cake[bites=6]");
+    t.sim.use_block(p((2, 1, 0)), Dir::North);
+    assert_eq!(t.name((2, 1, 0)), "air");
+}
+
+#[test]
+fn an_empty_hand_puts_candles_out_and_lights_redstone_ore() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "candle[candles=1,lit=true,waterlogged=false]");
+    assert!(t.sim.use_block(p((0, 1, 0)), Dir::North));
+    assert_eq!(t.prop((0, 1, 0), "lit"), "false");
+    t.put((2, 1, 0), "redstone_ore[lit=false]");
+    assert!(t.sim.use_block(p((2, 1, 0)), Dir::North));
+    assert_eq!(t.prop((2, 1, 0), "lit"), "true");
+    t.put((4, 1, 0), "copper_golem_statue[copper_golem_pose=standing,facing=north,waterlogged=false]");
+    t.sim.use_block(p((4, 1, 0)), Dir::North);
+    assert_eq!(t.prop((4, 1, 0), "copper_golem_pose"), "sitting");
+}
+
+#[test]
+fn a_full_composter_gives_bone_meal_and_empties() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "composter[level=8]");
+    assert!(t.sim.use_block(p((0, 1, 0)), Dir::North));
+    assert_eq!(t.prop((0, 1, 0), "level"), "0");
+    assert_eq!(t.items(), vec![("minecraft:bone_meal".to_string(), 1)]);
+    t.put((2, 1, 0), "composter[level=3]");
+    assert!(!t.sim.use_block(p((2, 1, 0)), Dir::North));
+}
+
+#[test]
+fn a_jukebox_throws_its_record_out() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "jukebox[has_record=true]");
+    t.sim.load_block_entity(p((0, 1, 0)), from_snbt("{RecordItem:{id:\"minecraft:music_disc_cat\",count:1}}").unwrap());
+    assert!(t.sim.use_block(p((0, 1, 0)), Dir::North));
+    assert_eq!(t.prop((0, 1, 0), "has_record"), "false");
+    assert_eq!(t.items(), vec![("minecraft:music_disc_cat".to_string(), 1)]);
+}
+
+#[test]
+fn a_bell_rings_only_from_its_sides() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "bell[attachment=floor,facing=north,powered=false]");
+    let at = p((0, 1, 0));
+    assert!(!t.sim.use_block(at, Dir::North), "the top of a bell does not ring it");
+    assert!(!t.sim.use_block_on(at, Dir::East, [1.0, 1.5, 0.5], Dir::West), "a floor bell rings only front or back");
+    assert!(t.sim.use_block_on(at, Dir::North, [0.5, 1.5, 0.0], Dir::South));
+}
+
+#[test]
+fn pots_berries_anchors_and_bookshelves_give_up_what_they_hold() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "potted_poppy");
+    assert!(t.sim.use_block(p((0, 1, 0)), Dir::North));
+    assert_eq!(t.name((0, 1, 0)), "flower_pot");
+    t.put((2, 0, 0), "grass_block[snowy=false]");
+    t.put((2, 1, 0), "sweet_berry_bush[age=3]");
+    assert!(t.sim.use_block(p((2, 1, 0)), Dir::North));
+    assert_eq!(t.prop((2, 1, 0), "age"), "1");
+    assert_eq!(t.items().len(), 2);
+    t.put((4, 1, 0), "respawn_anchor[charges=1]");
+    assert!(t.sim.use_block(p((4, 1, 0)), Dir::North));
+    assert_eq!(t.name((4, 1, 0)), "air", "outside the Nether a charged anchor blows up");
+    let shelf = "chiseled_bookshelf[facing=north,slot_0_occupied=true,slot_1_occupied=false,slot_2_occupied=false,\
+                 slot_3_occupied=false,slot_4_occupied=false,slot_5_occupied=false]";
+    t.put((6, 1, 0), shelf);
+    t.sim.load_block_entity(p((6, 1, 0)), from_snbt("{Items:[{Slot:0b,id:\"minecraft:book\",count:1}]}").unwrap());
+    // Slot 0 is the top left seen from the front, the north face's high-x end.
+    assert!(t.sim.use_block_on(p((6, 1, 0)), Dir::North, [6.9, 1.75, 0.0], Dir::South));
+    assert_eq!(t.prop((6, 1, 0), "slot_0_occupied"), "false");
+}
+
+#[test]
+fn a_path_under_a_block_turns_to_dirt_and_plants_take_a_body() {
+    let mut t = T::new();
+    t.put((0, 2, 0), "stone");
+    t.click("dirt_path", (0, 0, 0), Dir::Up, Dir::Down);
+    assert_eq!(t.name((0, 1, 0)), "dirt");
+    t.click("dirt_path", (2, 0, 0), Dir::Up, Dir::Down);
+    assert_eq!(t.name((2, 1, 0)), "dirt_path");
+    // `GrowingPlantBlock`: a weeping vine hung under stone is a tip, of the least random age.
+    t.put((4, 4, 0), "stone");
+    t.click("weeping_vines", (4, 4, 0), Dir::Down, Dir::Up);
+    assert_eq!(t.name((4, 3, 0)), "weeping_vines[age=0]");
+    t.click("grindstone", (6, 0, 0), Dir::Up, Dir::Down);
+    assert_eq!(t.prop((6, 1, 0), "face"), "floor");
+}
