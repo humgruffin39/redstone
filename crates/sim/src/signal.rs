@@ -295,8 +295,8 @@ impl Sim {
             let f = self.p.dir(s, P::Facing);
             let other = pos.offset(if ty == "left" { f.clockwise() } else { f.counter_clockwise() });
             let os = self.get(other);
-            let ot = self.p.text(os, P::Type);
-            if self.block(os) == self.block(s) && ot != "single" && ot != ty && self.p.dir(os, P::Facing) == f {
+            let same = self.block(os) == self.block(s);
+            if same && !["single", ty].contains(&self.p.text(os, P::Type)) && self.p.dir(os, P::Facing) == f {
                 if blocked(other) {
                     return 0;
                 }
