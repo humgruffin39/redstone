@@ -164,6 +164,14 @@ impl Sim {
             }
             "FlowerPotBlock" => self.potted_eyeblossom(s, pos),
             "TurtleEggBlock" => self.turtle_egg_tick(s, pos),
+            "DriedGhastBlock" => {
+                let wet = self.p.data.get(s, "waterlogged") == Some("true");
+                let hydration = self.p.data.get(s, "hydration").and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
+                if (wet || hydration > 0) && !self.ticks.has(pos, self.block(s)) {
+                    self.schedule(pos, self.block(s), 5000, crate::ticks::priority::NORMAL);
+                }
+            }
+            "NetherPortalBlock" => self.portal_tick(pos),
             "PointedDripstoneBlock" => {
                 let r = self.random.next_float();
                 self.dripstone_transfer(s, pos, r);
@@ -787,6 +795,27 @@ impl Sim {
             self.chance(pos, "turtle eggs hatched at a random tick");
             self.remove_block(pos, false);
             self.note(pos, "baby turtles hatch here, which the simulator does not copy");
+        }
+    }
+
+    /// `NetherPortalBlock.randomTick` in the overworld, where portals may let piglins through:
+    /// the draw is made only while monsters spawn and the world is not peaceful.
+    fn portal_tick(&mut self, pos: Pos) {
+        let settings = &self.p.data.settings;
+        let rule_on = |k: &str| settings.game_rule(k) != Some("false");
+        let difficulty = match settings.difficulty.as_str() {
+            "easy" => 1,
+            "normal" => 2,
+            "hard" => 3,
+            _ => 0,
+        };
+        if !rule_on("spawn_mobs") || !rule_on("spawn_monsters") || difficulty == 0 {
+            return;
+        }
+        if self.random.next_int(2000) < difficulty {
+            // `anyPlayerCloseEnoughForSpawning`: random ticks only run near a player.
+            self.chance(pos, "a zombified piglin may come through the portal here, drawn by chance");
+            self.note(pos, "the zombified piglin that spawns is not simulated");
         }
     }
 

@@ -288,3 +288,13 @@ fn turtle_eggs_on_sand_hatch_around_dawn() {
     assert_eq!(name(&s, (0, 1, 0)), "air");
     assert!(s.notes().iter().any(|n| n.what.contains("baby turtles")));
 }
+
+#[test]
+fn a_wet_dried_ghast_soaks_up_water() {
+    let mut s = sim(4);
+    put(&mut s, (0, 0, 0), "stone");
+    put(&mut s, (0, 1, 0), "dried_ghast[facing=north,hydration=0,waterlogged=true]");
+    s.run(12_000);
+    let now = name(&s, (0, 1, 0));
+    assert!(!now.contains("hydration=0"), "{now}");
+}

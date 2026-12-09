@@ -448,6 +448,8 @@ const COPIED: &[(&str, &str)] = &[
     ("EyeblossomBlock", "randomTick tick"),
     ("FlowerPotBlock", "isRandomlyTicking randomTick"),
     ("TurtleEggBlock", "randomTick"),
+    ("DriedGhastBlock", "randomTick"),
+    ("NetherPortalBlock", "randomTick"),
     ("SpreadingSnowyBlock", "randomTick"),
 ];
 
