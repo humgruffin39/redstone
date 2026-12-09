@@ -146,7 +146,7 @@ impl Sim {
                 let dampening = self.p.data.state(s).dampening as i32;
                 if self.block_light(pos) > 11 - dampening {
                     self.chance(pos, "ice melted at a random tick");
-                    self.ice_melt(pos);
+                    self.ice_melt(s, pos);
                 }
             }
             "SnowLayerBlock" => {
@@ -580,10 +580,11 @@ impl Sim {
     }
 
     /// `IceBlock.melt` in the overworld, where water does not evaporate.
-    fn ice_melt(&mut self, pos: Pos) {
+    pub(crate) fn ice_melt(&mut self, s: StateId, pos: Pos) {
         let water = self.p.t.water;
         self.set_block(pos, self.p.default_of(water), flag::ALL);
         self.neighbor_changed(pos, water);
+        self.game_event_at(crate::vibration::GameEvent::BlockDestroy, pos, crate::vibration::Context::state(s));
     }
 
     /// `MushroomBlock.randomTick`.

@@ -4,6 +4,7 @@
 use crate::blocks::Kind;
 use crate::causes::{Via, What};
 use crate::ticks::Tick;
+use crate::vibration::{Context, GameEvent, Source};
 use crate::world::{self, Data};
 use crate::{BlockEvent, Phase, Sim};
 use rdk_core::data::{StateId, flags};
@@ -144,6 +145,7 @@ impl Sim {
             Kind::MovingPiston => return,
             Kind::Comparator => Data::Comparator { output: 0 },
             _ if info.is_a("EndGatewayBlock") => Data::Gateway { cooldown: 0 },
+            _ if info.is_a("SculkSensorBlock") || info.is_a("SculkShriekerBlock") => Data::Listener(Box::default()),
             _ => match container_size(info) {
                 Some(size) => Data::Container(world::Inventory::new(size)),
                 None => Data::Other,
@@ -157,11 +159,13 @@ impl Sim {
     }
 
     /// `BlockEntity.preRemoveSideEffects`.
-    fn pre_remove_side_effects(&mut self, pos: Pos, _old: StateId) {
+    fn pre_remove_side_effects(&mut self, pos: Pos, old: StateId) {
         let data = self.bes.get(pos).map(|b| b.data.clone());
         match data {
             Some(Data::Moving(_)) => self.final_tick(pos),
             Some(Data::Container(inv)) if !inv.is_empty() => self.note(pos, "its items spill out"),
+            // `SculkShriekerBlockEntity.preRemoveSideEffects`.
+            Some(Data::Listener(_)) if self.p.data.get(old, "shrieking") == Some("true") => self.shrieker_try_respond(pos),
             _ => {}
         }
     }
@@ -173,8 +177,13 @@ impl Sim {
         self.set_block(pos, fluid, fl)
     }
 
-    /// `Level.destroyBlock`.
+    /// `Level.destroyBlock` with no entity breaking the block.
     pub(crate) fn destroy_block(&mut self, pos: Pos, drop: bool, limit: i32) -> bool {
+        self.destroy_block_by(pos, drop, None, limit)
+    }
+
+    /// `Level.destroyBlock`, by `breaker`.
+    pub(crate) fn destroy_block_by(&mut self, pos: Pos, drop: bool, breaker: Option<Source>, limit: i32) -> bool {
         let s = self.get(pos);
         if self.is_air(s) {
             return false;
@@ -183,7 +192,11 @@ impl Sim {
             self.drop_at(pos, s);
         }
         let fluid = self.fluid_left(pos);
-        self.set_block_limit(pos, fluid, flag::ALL, limit)
+        let destroyed = self.set_block_limit(pos, fluid, flag::ALL, limit);
+        if destroyed {
+            self.game_event_at(GameEvent::BlockDestroy, pos, Context::of(breaker, Some(s)));
+        }
+        destroyed
     }
 
     /// The state a broken block leaves behind: its fluid, or air.
@@ -450,6 +463,10 @@ impl Sim {
             _ if self.p.info(s).is_a("CampfireBlock") => self.campfire_tick(pos, s),
             _ if self.p.info(s).is_a("VaultBlock") => self.vault_tick(pos, s),
             _ if self.p.info(s).is_a("PotentSulfurBlock") => self.sulfur_tick(pos, s),
+            _ if self.p.info(s).is_a("SculkSensorBlock") || self.p.info(s).is_a("SculkShriekerBlock") => {
+                self.vibration_tick(pos)
+            }
+            _ if self.p.info(s).is_a("SculkCatalystBlock") => self.catalyst_tick_entity(pos),
             _ => self.idle_ticker(pos, s),
         }
     }
@@ -479,6 +496,9 @@ pub(crate) const BE_TICKS_COPIED: &[&str] = &[
     "CampfireBlock",
     "VaultBlock",
     "PotentSulfurBlock",
+    "SculkSensorBlock",
+    "SculkShriekerBlock",
+    "SculkCatalystBlock",
 ];
 
 /// Slots of the containers comparators read, by block class.

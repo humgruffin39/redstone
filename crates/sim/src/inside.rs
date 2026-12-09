@@ -463,9 +463,10 @@ impl Sim {
                 self.set_block(at, self.p.with_flag(s, crate::blocks::P::Lit, true), crate::level::flag::ALL);
                 self.note(at, "redstone ore lit by an entity goes dark at a random tick, which the simulator does not copy");
             }
-        } else if info.is_a("SculkSensorBlock") || info.is_a("SculkShriekerBlock") {
-            self.note(at, "an entity steps on a sculk block, whose vibrations are not simulated");
+        } else if info.is_a("SculkSensorBlock") {
+            self.sensor_step_on(i, s, at);
         }
+        // `SculkShriekerBlock.stepOn` shrieks only for a player, and no entity here is one.
     }
 
     /// `BlockState.entityInside` for the blocks the simulator copies.
@@ -484,7 +485,8 @@ impl Sim {
             Kind::PressurePlate => {
                 let old = self.own_signal(s, p);
                 if old == 0 {
-                    self.plate_check(s, p, old);
+                    let by = Some(crate::vibration::Source::Entity(self.entities[i].uid));
+                    self.plate_check(s, p, old, by);
                 }
             }
             _ if self.is_tripwire(s) => {

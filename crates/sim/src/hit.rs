@@ -7,6 +7,7 @@ use crate::entity::Aabb;
 use crate::level::{UPDATE_LIMIT, flag};
 use crate::projectile::BlockHit;
 use crate::ticks::priority;
+use crate::vibration::{Context, GameEvent};
 use rdk_core::data::StateId;
 use rdk_core::{Axis, Pos};
 
@@ -133,6 +134,9 @@ impl Sim {
         if pressed != was {
             self.set_block(pos, self.p.with_flag(s, P::Powered, pressed), flag::ALL);
             self.attached_notify(s, pos);
+            // The arrow is the event's source, which only a shrieker would ask after.
+            let event = if pressed { GameEvent::BlockActivate } else { GameEvent::BlockDeactivate };
+            self.game_event_at(event, pos, Context::default());
         }
         if pressed {
             let ticks = self.p.info(s).field_i64("ticksToStayPressed").unwrap_or(20) as i32;

@@ -249,6 +249,8 @@ pub enum Data {
     /// `TheEndGatewayBlockEntity.teleportCooldown`, which the game does not save; its age is in
     /// the tag.
     Gateway { cooldown: i32 },
+    /// A sculk sensor's or shrieker's vibrations.
+    Listener(Box<crate::vibration::Listening>),
     Other,
 }
 
@@ -273,6 +275,9 @@ pub struct Entities {
     ticking: bool,
     /// Which wrapper serves each position, as `LevelChunk.tickersInLevel`.
     wrappers: FxMap<Pos, (bool, usize)>,
+    /// The block entities that listen for vibrations, as the chunks' game event listener
+    /// registries hold them.
+    pub listeners: std::collections::BTreeSet<Pos>,
 }
 
 impl Entities {
@@ -295,6 +300,11 @@ impl Entities {
     pub fn add(&mut self, p: Pos, data: Data, nbt: Option<rdk_core::nbt::Nbt>, ticks: bool) {
         self.next_uid += 1;
         let uid = self.next_uid;
+        if matches!(data, Data::Listener(_)) {
+            self.listeners.insert(p);
+        } else {
+            self.listeners.remove(&p);
+        }
         self.map.insert(p, BlockEntity { uid, data, nbt, cause: (None, crate::causes::Via::Action) });
         if !ticks {
             self.remove_ticker(p);
@@ -317,6 +327,7 @@ impl Entities {
     /// Removes a block entity and its ticker, as `LevelChunk.removeBlockEntity`.
     pub fn remove(&mut self, p: Pos) -> Option<BlockEntity> {
         let be = self.map.remove(&p);
+        self.listeners.remove(&p);
         self.remove_ticker(p);
         be
     }

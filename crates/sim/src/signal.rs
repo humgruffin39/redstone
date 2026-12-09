@@ -282,8 +282,8 @@ impl Sim {
         }
         if info.is_a("SculkSensorBlock") {
             let active = self.p.data.get(s, "sculk_sensor_phase") == Some("active");
-            return match self.be_field(pos, "last_vibration_frequency") {
-                Some(rdk_core::nbt::Nbt::Int(n)) if active => n,
+            return match self.listening(pos) {
+                Some(l) if active => l.level,
                 _ => 0,
             };
         }

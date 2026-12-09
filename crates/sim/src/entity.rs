@@ -252,6 +252,42 @@ pub(crate) fn collide_axis(axis: usize, b: &Aabb, boxes: &[Aabb], mut d: f64) ->
     d
 }
 
+/// `BlockGetter.traverseBlocks`: the first cell, walking the cells from `from` to `to`, that
+/// `hit` accepts; `None` is a miss.
+pub(crate) fn traverse_blocks(from: [f64; 3], to: [f64; 3], mut hit: impl FnMut(Pos) -> bool) -> Option<Pos> {
+    if from == to {
+        return None;
+    }
+    let lerp = |d: f64, a: f64, b: f64| a + d * (b - a);
+    let t = [0, 1, 2].map(|k| lerp(-1.0e-7, to[k], from[k]));
+    let f = [0, 1, 2].map(|k| lerp(-1.0e-7, from[k], to[k]));
+    let mut cur = f.map(|v| v.floor() as i32);
+    let at = |c: [i32; 3]| Pos::new(c[0], c[1], c[2]);
+    if hit(at(cur)) {
+        return Some(at(cur));
+    }
+    let d = [0, 1, 2].map(|k| t[k] - f[k]);
+    let sign = d.map(|v| if v == 0.0 { 0 } else if v > 0.0 { 1 } else { -1 });
+    let step = [0, 1, 2].map(|k| if sign[k] == 0 { f64::MAX } else { sign[k] as f64 / d[k] });
+    let frac = |v: f64| v - v.floor();
+    let mut tt = [0, 1, 2].map(|k| step[k] * if sign[k] > 0 { 1.0 - frac(f[k]) } else { frac(f[k]) });
+    while tt[0] <= 1.0 || tt[1] <= 1.0 || tt[2] <= 1.0 {
+        let k = if tt[0] < tt[1] {
+            if tt[0] < tt[2] { 0 } else { 2 }
+        } else if tt[1] < tt[2] {
+            1
+        } else {
+            2
+        };
+        cur[k] += sign[k];
+        tt[k] += step[k];
+        if hit(at(cur)) {
+            return Some(at(cur));
+        }
+    }
+    None
+}
+
 pub(crate) fn len_sqr(v: [f64; 3]) -> f64 {
     v[0] * v[0] + v[1] * v[1] + v[2] * v[2]
 }
@@ -428,38 +464,7 @@ impl Sim {
         fluid: ClipFluid,
         ctx: &CollCtx,
     ) -> Option<Pos> {
-        if from == to {
-            return None;
-        }
-        // `BlockGetter.traverseBlocks`.
-        let lerp = |d: f64, a: f64, b: f64| a + d * (b - a);
-        let t = [0, 1, 2].map(|k| lerp(-1.0e-7, to[k], from[k]));
-        let f = [0, 1, 2].map(|k| lerp(-1.0e-7, from[k], to[k]));
-        let mut cur = f.map(|v| v.floor() as i32);
-        let at = |c: [i32; 3]| Pos::new(c[0], c[1], c[2]);
-        if self.clip_cell(at(cur), from, to, block, fluid, ctx) {
-            return Some(at(cur));
-        }
-        let d = [0, 1, 2].map(|k| t[k] - f[k]);
-        let sign = d.map(|v| if v == 0.0 { 0 } else if v > 0.0 { 1 } else { -1 });
-        let step = [0, 1, 2].map(|k| if sign[k] == 0 { f64::MAX } else { sign[k] as f64 / d[k] });
-        let frac = |v: f64| v - v.floor();
-        let mut tt = [0, 1, 2].map(|k| step[k] * if sign[k] > 0 { 1.0 - frac(f[k]) } else { frac(f[k]) });
-        while tt[0] <= 1.0 || tt[1] <= 1.0 || tt[2] <= 1.0 {
-            let k = if tt[0] < tt[1] {
-                if tt[0] < tt[2] { 0 } else { 2 }
-            } else if tt[1] < tt[2] {
-                1
-            } else {
-                2
-            };
-            cur[k] += sign[k];
-            tt[k] += step[k];
-            if self.clip_cell(at(cur), from, to, block, fluid, ctx) {
-                return Some(at(cur));
-            }
-        }
-        None
+        traverse_blocks(from, to, |p| self.clip_cell(p, from, to, block, fluid, ctx))
     }
 
     /// One cell of `BlockGetter.clip`: whether the block's or the fluid's shape is hit.

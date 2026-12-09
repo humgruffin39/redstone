@@ -6,6 +6,7 @@ use crate::Sim;
 use crate::blocks::{Kind, P};
 use crate::level::flag;
 use crate::ticks::priority;
+use crate::vibration::GameEvent;
 use crate::world::{Data, Stack};
 use rdk_core::data::StateId;
 use rdk_core::nbt::Nbt;
@@ -87,6 +88,7 @@ impl Sim {
                 }
                 Data::Container(inv)
             }
+            Data::Listener(_) => Data::Listener(Box::new(Self::load_listening(&tag))),
             other => other.clone(),
         };
         if let Some(be) = self.bes.map.get_mut(&pos) {
@@ -224,6 +226,7 @@ impl Sim {
             }
             self.placed_notes(pos, placed);
         }
+        self.player_event(GameEvent::BlockPlace, pos, Some(placed));
         Some(self.get(pos))
     }
 
@@ -276,6 +279,8 @@ impl Sim {
         if self.is_air(s) {
             return false;
         }
+        // `Block.playerWillDestroy`.
+        self.player_event(GameEvent::BlockDestroy, pos, Some(s));
         self.drop_at(pos, s);
         self.remove_block(pos, false)
     }
@@ -300,6 +305,8 @@ impl Sim {
                 let n = p.cycle(s, P::Powered);
                 self.set_block(pos, n, flag::ALL);
                 self.attached_notify(n, pos);
+                let on = p.flag(n, P::Powered);
+                self.player_event(if on { GameEvent::BlockActivate } else { GameEvent::BlockDeactivate }, pos, None);
                 true
             }
             Kind::Button => {
@@ -310,6 +317,7 @@ impl Sim {
                 self.attached_notify(s, pos);
                 let ticks = p.info(s).field_i64("ticksToStayPressed").unwrap_or(20) as i32;
                 self.schedule(pos, self.block(s), ticks, priority::NORMAL);
+                self.player_event(GameEvent::BlockActivate, pos, None);
                 true
             }
             Kind::Repeater | Kind::Comparator => {
@@ -320,12 +328,13 @@ impl Sim {
             Kind::NoteBlock => {
                 let n = p.cycle(s, P::Note);
                 self.set_block(pos, n, flag::ALL);
-                self.play_note(n, pos);
+                self.play_note(n, pos, Some(crate::vibration::Source::Player));
                 true
             }
             Kind::Door if by_hand() => {
                 let n = p.cycle(s, P::Open);
                 self.set_block(pos, n, flag::CLIENTS | flag::IMMEDIATE);
+                self.open_sound(pos, p.flag(n, P::Open), Some(crate::vibration::Source::Player));
                 if self.rules.double_doors {
                     self.sync_double_door(pos);
                 }
@@ -337,6 +346,7 @@ impl Sim {
                 if p.flag(n, P::Waterlogged) {
                     self.schedule_water(pos);
                 }
+                self.open_sound(pos, p.flag(n, P::Open), Some(crate::vibration::Source::Player));
                 if self.rules.double_doors {
                     self.sync_trapdoors(pos);
                 }
@@ -350,6 +360,7 @@ impl Sim {
                     p.with_flag(s, P::Open, true)
                 };
                 self.set_block(pos, n, flag::CLIENTS | flag::IMMEDIATE);
+                self.open_sound(pos, p.flag(n, P::Open), Some(crate::vibration::Source::Player));
                 if self.rules.double_doors {
                     self.sync_fence_gates(pos);
                 }
@@ -359,6 +370,7 @@ impl Sim {
             Kind::DaylightDetector => {
                 let n = p.cycle(s, P::Inverted);
                 self.set_block(pos, n, flag::CLIENTS);
+                self.player_event(GameEvent::BlockChange, pos, Some(n));
                 self.daylight_update_signal_strength(n, pos);
                 true
             }

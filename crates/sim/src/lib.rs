@@ -53,10 +53,12 @@ pub use using::Player;
 mod rail;
 mod random;
 mod rod;
+mod sculk;
 mod signal;
 mod sponge;
 mod survive;
 mod tnt;
+mod vibration;
 pub mod ticks;
 mod time;
 mod wire;
@@ -494,6 +496,7 @@ impl Sim {
     }
 
     pub(crate) fn drop_at(&mut self, pos: Pos, state: StateId) {
+        self.sculk_after_break(state, pos);
         let tick = if self.phase == Phase::Action { self.ran } else { self.ran + 1 };
         let state = self.p.data.name(state).to_string();
         self.dropped.push(Dropped { tick, pos, state });

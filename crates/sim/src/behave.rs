@@ -5,6 +5,7 @@ use crate::Sim;
 use crate::blocks::{Kind, P};
 use crate::level::flag;
 use crate::ticks::priority;
+use crate::vibration::{Context, GameEvent, Source};
 use rdk_core::data::{StateId, Support};
 use rdk_core::{Dir, Pos};
 
@@ -34,7 +35,7 @@ impl Sim {
                 let signal = self.has_neighbor_signal(pos);
                 if signal != self.p.flag(s, P::Powered) {
                     if signal {
-                        self.play_note(s, pos);
+                        self.play_note(s, pos, None);
                     }
                     self.set_block(pos, self.p.with_flag(s, P::Powered, signal), flag::ALL);
                 }
@@ -46,6 +47,7 @@ impl Sim {
                     let mut n = s;
                     if self.p.flag(s, P::Open) != signal {
                         n = self.p.with_flag(n, P::Open, signal);
+                        self.open_sound(pos, signal, None);
                     }
                     self.set_block(pos, self.p.with_flag(n, P::Powered, signal), flag::CLIENTS);
                     if self.p.flag(s, P::Waterlogged) {
@@ -58,6 +60,9 @@ impl Sim {
                 if self.p.flag(s, P::Powered) != power {
                     let n = self.p.with_flag(self.p.with_flag(s, P::Powered, power), P::Open, power);
                     self.set_block(pos, n, flag::CLIENTS);
+                    if self.p.flag(s, P::Open) != power {
+                        self.open_sound(pos, power, None);
+                    }
                 }
             }
             Kind::Hopper => self.hopper_check(s, pos),
@@ -95,7 +100,7 @@ impl Sim {
             }
             Kind::Unmodelled if self.class_neighbor_changed(s, pos) => {}
             // The classes `nature` copies answer in the guard.
-            Kind::Unmodelled if self.p.info(s).overrides("neighborChanged") && !self.nature_neighbor_changed(s, pos) => {
+            Kind::Unmodelled if self.p.info(s).overrides("neighborChanged") && !self.nature_neighbor_changed(s, pos, block) => {
                 self.note(pos, "reacts to neighbour updates in a way the simulator does not copy")
             }
             _ => {}
@@ -348,7 +353,7 @@ impl Sim {
             Kind::PressurePlate => {
                 let old = self.own_signal(s, pos);
                 if old > 0 {
-                    self.plate_check(s, pos, old);
+                    self.plate_check(s, pos, old, None);
                 }
             }
             Kind::DetectorRail => {
@@ -417,8 +422,9 @@ impl Sim {
         self.update_neighbors_at(pos.offset(front), b);
     }
 
-    /// `BasePressurePlateBlock.checkPressed`: counts what stands on the plate and follows it.
-    pub(crate) fn plate_check(&mut self, s: StateId, pos: Pos, old: i32) {
+    /// `BasePressurePlateBlock.checkPressed`: counts what stands on the plate and follows it;
+    /// `by` is the entity that stepped on it.
+    pub(crate) fn plate_check(&mut self, s: StateId, pos: Pos, old: i32, by: Option<Source>) {
         let info = self.p.info(s);
         let field = |k: &str| info.fields.get(k);
         let everything = field("type")
@@ -447,6 +453,11 @@ impl Sim {
             self.set_block(pos, new, flag::CLIENTS);
             self.plate_notify(new, pos);
         }
+        if signal == 0 && old > 0 {
+            self.game_event_at(GameEvent::BlockDeactivate, pos, Context::source(by));
+        } else if signal > 0 && old == 0 {
+            self.game_event_at(GameEvent::BlockActivate, pos, Context::source(by));
+        }
         if signal > 0 {
             let time = if weight.is_some() { 10 } else { 20 };
             self.schedule(pos, self.block(s), time, crate::ticks::priority::NORMAL);
@@ -472,9 +483,11 @@ impl Sim {
         self.p.with_text(s, P::Instrument, &inst)
     }
 
-    pub(crate) fn play_note(&mut self, s: StateId, pos: Pos) {
+    /// `NoteBlock.playNote`, by `source`.
+    pub(crate) fn play_note(&mut self, s: StateId, pos: Pos, source: Option<Source>) {
         if HEAD_INSTRUMENTS.contains(&self.p.text(s, P::Instrument)) || self.is_air(self.get(pos.above())) {
             self.block_event(pos, self.block(s), 0, 0);
+            self.game_event_at(GameEvent::NoteBlockPlay, pos, Context::source(source));
         }
     }
 
@@ -495,9 +508,20 @@ impl Sim {
         let other = if self.p.text(s, P::Half) == "lower" { pos.above() } else { pos.below() };
         let signal = self.has_neighbor_signal(pos) || self.has_neighbor_signal(other);
         if self.block(s) != block && signal != self.p.flag(s, P::Powered) {
+            if signal != self.p.flag(s, P::Open) {
+                self.open_sound(pos, signal, None);
+            }
             let n = self.p.with_flag(self.p.with_flag(s, P::Powered, signal), P::Open, signal);
             self.set_block(pos, n, flag::CLIENTS);
         }
+    }
+
+    /// The `playSound` of a door, trapdoor or fence gate opening or closing, then its game event.
+    pub(crate) fn open_sound(&mut self, pos: Pos, open: bool, source: Option<Source>) {
+        // RANDOM: `level.getRandom().nextFloat() * 0.1F + 0.9F`, the sound's pitch.
+        self.random.next_float();
+        let event = if open { GameEvent::BlockOpen } else { GameEvent::BlockClose };
+        self.game_event_at(event, pos, Context::source(source));
     }
 
     fn is_wall(&self, s: StateId) -> bool {

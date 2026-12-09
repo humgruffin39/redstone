@@ -1,7 +1,7 @@
 //! Plants, coral, eggs and other blocks of the natural world, by the class that declares each
 //! method: big dripleaf, chorus, pale hanging moss, pale moss carpet, dirt paths, pointed
-//! dripstone and sulfur spikes, coral, frogspawn, turtle and sniffer eggs, dried ghasts and
-//! potent sulfur.
+//! dripstone and sulfur spikes, coral, frogspawn, turtle and sniffer eggs, dried ghasts,
+//! potent sulfur and frosted ice.
 //!
 //! Where the game draws a random number the simulator draws it the same way from the level's
 //! generator and notes the result as decided by chance.
@@ -195,6 +195,7 @@ impl Sim {
             // `PathBlock.turnToBaseBlock` is farmland's: lift what lies on it, then dirt.
             "PathBlock" => self.farmland_to_dirt(s, pos),
             "AbstractCauldronBlock" => self.cauldron_drip(s, pos),
+            "FrostedIceBlock" => self.frosted_tick(s, pos),
             "FireBlock" => self.fire_tick(s, pos),
             "EyeblossomBlock" => {
                 self.eyeblossom_change(s, pos);
@@ -290,6 +291,12 @@ impl Sim {
             }
             // Only particles on sand.
             "TurtleEggBlock" => {}
+            "FrostedIceBlock" => {
+                // `Mth.nextInt(level.getRandom(), 60, 120)`.
+                let delay = self.random.next_int_between(60, 120);
+                self.chance(pos, "frosted ice ages and melts at times drawn by chance");
+                self.schedule(pos, this, delay, priority::NORMAL);
+            }
             "PotentSulfurBlock" => {
                 // The sound and game event aside, an eruption starts with a block event.
                 let st = self.p.data.get(s, SULFUR_STATE);
@@ -303,8 +310,16 @@ impl Sim {
     }
 
     /// `neighborChanged` of the classes here; false for other classes.
-    pub(crate) fn nature_neighbor_changed(&mut self, s: StateId, pos: Pos) -> bool {
+    pub(crate) fn nature_neighbor_changed(&mut self, s: StateId, pos: Pos, block: u32) -> bool {
         match self.p.info(s).declarer("neighborChanged") {
+            // `FrostedIceBlock.neighborChanged`: frosted ice next to frosted ice that changed melts
+            // when fewer than two of it are around.
+            Some("FrostedIceBlock") => {
+                if block == self.block(s) && self.frosted_fewer_than(pos, self.block(s), 2) {
+                    self.ice_melt(s, pos);
+                }
+                true
+            }
             Some("BigDripleafBlock") => {
                 if self.has_neighbor_signal(pos) {
                     self.reset_tilt(s, pos);
@@ -321,6 +336,61 @@ impl Sim {
             // It only stamps the block entity's `eruptionTick`, which times the client's plume.
             Some("PotentSulfurBlock") => Some(true),
             _ => None,
+        }
+    }
+
+    // Frosted ice.
+
+    /// `FrostedIceBlock.fewerNeigboursThan`.
+    fn frosted_fewer_than(&self, pos: Pos, this: u32, limit: i32) -> bool {
+        let mut n = 0;
+        for d in Dir::ALL {
+            if self.is(self.get(pos.offset(d)), this) {
+                n += 1;
+                if n >= limit {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// `FrostedIceBlock.tick`: by chance, or with fewer than four of it around, it ages in light
+    /// brighter than 11 less its age; the oldest melts and ages its neighbours.
+    fn frosted_tick(&mut self, s: StateId, pos: Pos) {
+        let this = self.block(s);
+        if self.random.next_int(3) == 0 || self.frosted_fewer_than(pos, this, 4) {
+            // In the overworld, `getMaxLocalRawBrightness`.
+            let brightness = self.max_local_raw_brightness(pos);
+            let age = self.p.data.get(s, "age").and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
+            let dampening = self.p.data.state(s).dampening as i32;
+            if brightness > 11 - age - dampening && self.frosted_slightly_melt(s, pos) {
+                for d in Dir::ALL {
+                    let at = pos.offset(d);
+                    let ns = self.get(at);
+                    if self.is(ns, this) && !self.frosted_slightly_melt(ns, at) {
+                        // `Mth.nextInt(random, 20, 40)`.
+                        let delay = self.random.next_int_between(20, 40);
+                        self.schedule(at, this, delay, priority::NORMAL);
+                    }
+                }
+                return;
+            }
+        }
+        let delay = self.random.next_int_between(20, 40);
+        self.schedule(pos, this, delay, priority::NORMAL);
+    }
+
+    /// `FrostedIceBlock.slightlyMelt`: one age older, or at age 3 melted.
+    fn frosted_slightly_melt(&mut self, s: StateId, pos: Pos) -> bool {
+        let age = self.p.data.get(s, "age").and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
+        if age < 3 {
+            self.set_block(pos, self.p.data.with(s, "age", &(age + 1).to_string()), flag::CLIENTS);
+            false
+        } else {
+            self.chance(pos, "frosted ice melted");
+            self.ice_melt(s, pos);
+            true
         }
     }
 

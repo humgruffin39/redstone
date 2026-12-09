@@ -1,6 +1,7 @@
 //! Blocks with block entities whose reactions are small: lecterns, jukeboxes, chiseled bookshelves,
 //! decorated pots, creaking hearts, copper chests and golem statues, beehives, suspicious sand and
-//! gravel, vaults, and the openers check of chests and barrels. Also the dispatch of the classes copied in
+//! gravel, vaults, and the openers check of chests and barrels. Sculk blocks are dispatched to
+//! [`sculk`](crate::sculk). Also the dispatch of the classes copied in
 //! [`rod`](crate::rod), [`sponge`](crate::sponge) and [`command`](crate::command).
 
 use crate::Sim;
@@ -45,6 +46,7 @@ impl Sim {
             Some("LightningRodBlock") => self.rod_on_place(s, pos, old),
             Some("SpongeBlock") => self.sponge_on_place(s, pos, old),
             Some("WetSpongeBlock") => self.wet_sponge_on_place(),
+            Some("SculkSensorBlock") => self.sensor_on_place(s, pos, old),
             // `BrushableBlock.onPlace`.
             Some("BrushableBlock") => self.schedule(pos, self.block(s), BRUSH_DELAY, priority::NORMAL),
             _ => return false,
@@ -67,6 +69,7 @@ impl Sim {
     pub(crate) fn class_after_removal(&mut self, s: StateId, pos: Pos) -> bool {
         match self.p.info(s).declarer("affectNeighborsAfterRemoval") {
             Some("LightningRodBlock") => self.rod_after_removal(s, pos),
+            Some("SculkSensorBlock") => self.sensor_after_removal(s, pos),
             Some("LecternBlock") => {
                 if self.p.flag(s, P::Powered) {
                     self.lectern_update_below(s, pos);
@@ -90,6 +93,9 @@ impl Sim {
             Some("CreakingHeartBlock") => self.heart_tick(s, pos),
             Some("CommandBlock") => self.command_tick(s, pos),
             Some("BrushableBlock") => self.brushable_tick(s, pos),
+            Some("SculkSensorBlock") => self.sensor_tick(s, pos),
+            Some("SculkShriekerBlock") => self.shrieker_tick(s, pos),
+            Some("SculkCatalystBlock") => self.catalyst_tick(s, pos),
             Some("ChestBlock" | "BarrelBlock" | "EnderChestBlock") => self.recheck_openers(s, pos),
             _ => return false,
         }

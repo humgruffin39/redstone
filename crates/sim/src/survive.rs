@@ -592,7 +592,9 @@ impl Sim {
                 }
             }
             "LightningRodBlock" | "LecternBlock" | "CreakingHeartBlock" | "CommandBlock" | "BrushableBlock"
-            | "BarrelBlock" | "EnderChestBlock" => return self.be_class_tick(s, pos),
+            | "BarrelBlock" | "EnderChestBlock" | "SculkSensorBlock" | "SculkShriekerBlock" | "SculkCatalystBlock" => {
+                return self.be_class_tick(s, pos);
+            }
             "LeavesBlock" => {
                 let mut d = 7;
                 for dir in Dir::ALL {

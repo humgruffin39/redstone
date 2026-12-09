@@ -5,6 +5,7 @@
 use crate::Sim;
 use crate::entity::EntityKind;
 use crate::explosion::Interaction;
+use crate::vibration::{Context, GameEvent};
 use crate::world::Stack;
 use rdk_core::Pos;
 
@@ -37,7 +38,8 @@ impl Sim {
             return false;
         }
         self.spawn_tnt([pos.x as f64 + 0.5, pos.y as f64, pos.z as f64 + 0.5], by_player);
-        // The priming sound and `gameEvent(PRIME_FUSE)` are not simulated.
+        let source = by_player.then_some(crate::vibration::Source::Player);
+        self.game_event_at(GameEvent::PrimeFuse, pos, Context::source(source));
         true
     }
 

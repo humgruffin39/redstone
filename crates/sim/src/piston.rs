@@ -3,6 +3,7 @@
 
 use crate::blocks::P;
 use crate::level::{UPDATE_LIMIT, flag};
+use crate::vibration::{Context, GameEvent};
 use crate::wire::java_hash_order;
 use crate::world::{self, Data, Moving};
 use crate::{Phase, Sim};
@@ -267,6 +268,9 @@ impl Sim {
                 return false;
             }
             self.set_block(pos, extended_state, flag::ALL | flag::MOVE_BY_PISTON);
+            // RANDOM: `random.nextFloat() * 0.25F + 0.6F`, the sound's pitch.
+            self.random.next_float();
+            self.game_event_at(GameEvent::BlockActivate, pos, Context::state(extended_state));
             return true;
         }
         if self.bes.moving(pos.offset(dir)).is_some() {
@@ -307,6 +311,9 @@ impl Sim {
         } else {
             self.remove_block(pos.offset(dir), false);
         }
+        // RANDOM: `random.nextFloat() * 0.15F + 0.6F`, the sound's pitch.
+        self.random.next_float();
+        self.game_event_at(GameEvent::BlockDeactivate, pos, Context::state(ms));
         true
     }
 
@@ -336,6 +343,7 @@ impl Sim {
             let s = self.get(p);
             self.drop_at(p, s);
             self.set_block(p, self.air(), flag::CLIENTS | flag::KNOWN_SHAPE);
+            self.game_event_at(GameEvent::BlockDestroy, p, Context::state(s));
             updated.push(s);
         }
         let ms_plain = self.moving_state(dir, false);
