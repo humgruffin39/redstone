@@ -34,12 +34,15 @@ mod light;
 mod piston;
 mod portal;
 mod placing;
+mod placement;
+mod using;
 mod push;
 mod shapes;
 mod shelf;
 pub use causes::{Step, Via, describe};
 pub use entity::{Entity, EntityKind};
 pub use placing::Click;
+pub use using::Player;
 mod rail;
 mod random;
 mod rod;
@@ -293,6 +296,7 @@ pub struct Sim {
     notes: Vec<Note>,
     note_set: HashSet<(Pos, String)>,
     dropped: Vec<Dropped>,
+    pub(crate) player: using::Player,
 }
 
 impl Sim {
@@ -335,6 +339,7 @@ impl Sim {
             tick_positions: random::TickPositions::new(0),
             entity_seeds: random::LegacyRandom::new(1),
             noclip: None,
+            player: using::Player::default(),
         }
     }
 

@@ -201,10 +201,7 @@ impl Sim {
     /// `BucketItem.emptyContents` with no player: pours a source block in front.
     fn empty_bucket(&mut self, at: Pos, kind: FluidKind) -> bool {
         let s = self.get(at);
-        if self.p.info(s).is_a("EndPortalBlock") || self.p.info(s).is_a("EndGatewayBlock") {
-            return false;
-        }
-        let may_replace = self.p.has_flag(s, flags::REPLACEABLE) || !self.p.has_flag(s, flags::SOLID);
+        let may_replace = self.can_be_replaced_by_fluid(s);
         let container = kind == FluidKind::Water
             && self.p.info(s).is_a("SimpleWaterloggedBlock")
             && self.p.has(s, P::Waterlogged)

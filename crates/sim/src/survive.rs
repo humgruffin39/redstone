@@ -106,6 +106,10 @@ impl Sim {
                 let above = self.get(pos.above());
                 !self.p.has_flag(above, flags::SOLID) || self.p.info(above).has_tag("minecraft:maintains_farmland")
             }
+            "PathBlock" => {
+                let above = self.get(pos.above());
+                !self.p.has_flag(above, flags::SOLID) || self.p.info(above).is_a("FenceGateBlock")
+            }
             "SoulFireBlock" | "FireBlock" => self.fire_can_survive(s, pos),
             "CactusBlock" => {
                 for d in [Dir::North, Dir::East, Dir::South, Dir::West] {
@@ -219,7 +223,7 @@ impl Sim {
         }
     }
 
-    fn collision_face_full(&self, pos: Pos, d: Dir) -> bool {
+    pub(crate) fn collision_face_full(&self, pos: Pos, d: Dir) -> bool {
         let s = self.get(pos);
         if self.p.kind(s) == crate::blocks::Kind::MovingPiston {
             return self.sturdy_pos(pos, d, Support::Full);
@@ -443,7 +447,7 @@ impl Sim {
 
     /// `LeavesBlock.getOptionalDistanceAt`: logs count as 0, other leaves as their distance.
     /// Only leaves carry the 1 to 7 `distance` property, so the class stands in for it.
-    fn leaf_distance_at(&self, s: StateId) -> i32 {
+    pub(crate) fn leaf_distance_at(&self, s: StateId) -> i32 {
         let info = self.p.info(s);
         if info.has_tag("minecraft:prevents_nearby_leaf_decay") {
             0
@@ -610,6 +614,13 @@ impl Sim {
         let base = self.p.info(s).fields.get("baseBlock").and_then(|v| v.as_str()).unwrap_or("minecraft:dirt");
         let Some(block) = self.p.data.block_index(base) else { return };
         let new = self.p.default_of(block);
+        self.push_entities_up(s, new, pos);
+        self.set_block(pos, new, flag::ALL);
+    }
+
+    /// `Block.pushEntitiesUp`: entities in the space the fuller block `new` takes over from `s`
+    /// are lifted onto it.
+    pub(crate) fn push_entities_up(&mut self, s: StateId, new: StateId, pos: Pos) {
         let old_top = self.p.data.boxes(s).iter().map(|b| b[4]).fold(0.0, f64::max);
         let new_top = self.p.data.boxes(new).iter().map(|b| b[4]).fold(0.0, f64::max);
         if new_top > old_top {
@@ -623,6 +634,5 @@ impl Sim {
                 self.set_entity_pos(i, [p[0], p[1] + 1.0 + offset, p[2]]);
             }
         }
-        self.set_block(pos, new, flag::ALL);
     }
 }

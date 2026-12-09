@@ -180,12 +180,28 @@ impl Sim {
         {
             return None;
         }
-        self.place_state(pos, s)
+        let item_block = self.item_block(self.block(want));
+        self.place_state(item_block, pos, s)
     }
 
-    /// Puts a block a player's click chose, as `BlockItem.place` does after choosing: set with
-    /// updates, then the block's `setPlacedBy`.
-    fn place_state(&mut self, pos: Pos, s: StateId) -> Option<StateId> {
+    /// Puts a block a player's click chose, as `BlockItem.place` does after choosing: what the
+    /// item does first, set with updates, then the block's `setPlacedBy`.
+    pub(crate) fn place_state(&mut self, item_block: u32, pos: Pos, s: StateId) -> Option<StateId> {
+        let item_base = self.p.default_of(item_block);
+        // `PathBlock.getStateForPlacement` lifts entities out of the way when it turns to dirt.
+        if self.p.info(item_base).declarer("getStateForPlacement") == Some("PathBlock") && self.block(s) != item_block {
+            self.push_entities_up(item_base, s, pos);
+        }
+        // `DoubleHighBlockItem.placeBlock`: the place above is cleared to air or water first.
+        if self.double_high_item(item_block) {
+            let above = pos.above();
+            let clear = if self.fluid_at(above).is_some_and(|f| f.kind == crate::fluids::FluidKind::Water) {
+                self.p.default_of(self.p.t.water)
+            } else {
+                self.air()
+            };
+            self.set_block(above, clear, flag::ALL | flag::IMMEDIATE | flag::KNOWN_SHAPE);
+        }
         if !self.set_block(pos, s, flag::ALL | flag::IMMEDIATE) {
             return None;
         }
@@ -203,10 +219,28 @@ impl Sim {
                 _ if self.p.info(placed).is_a("WitherSkullBlock") || self.p.info(placed).is_a("WitherWallSkullBlock") => {
                     self.try_spawn_wither(pos)
                 }
-                _ => {}
+                _ => self.set_placed_by(pos, placed),
             }
+            self.placed_notes(pos, placed);
         }
         Some(self.get(pos))
+    }
+
+    /// Whether the item for `block` is a `DoubleHighBlockItem`: doors, small dripleaf and the
+    /// tall flowers and grasses.
+    fn double_high_item(&self, block: u32) -> bool {
+        let s = self.p.default_of(block);
+        self.p.kind(s) == Kind::Door
+            || matches!(
+                self.p.info(s).id.as_str(),
+                "minecraft:small_dripleaf"
+                    | "minecraft:sunflower"
+                    | "minecraft:lilac"
+                    | "minecraft:rose_bush"
+                    | "minecraft:peony"
+                    | "minecraft:tall_grass"
+                    | "minecraft:large_fern"
+            )
     }
 
     /// Places a block as the bench player does: tries every click (see [`Sim::best_click`]), places
@@ -215,7 +249,8 @@ impl Sim {
     pub fn place_like_player(&mut self, pos: Pos, want: &StatePattern) -> Option<StateId> {
         let id = self.p.data.id_of(&want.0).ok()?;
         let (_, s) = self.best_click(pos, want)?;
-        let first = self.place_state(pos, s)?;
+        let item_block = self.item_block(self.block(id));
+        let first = self.place_state(item_block, pos, s)?;
         let matches = |sim: &Sim, s: StateId| want.matches(&sim.p.data.to_state(s));
         let mut now = first;
         for _ in 0..16 {
@@ -243,8 +278,16 @@ impl Sim {
         self.remove_block(pos, false)
     }
 
-    /// A player uses a block with an empty hand, looking toward `facing`. Returns whether it reacted.
+    /// A player uses a block with an empty hand, clicking the middle of its top while looking
+    /// toward `facing`, as the bench player does. Returns whether it reacted.
     pub fn use_block(&mut self, pos: Pos, facing: Dir) -> bool {
+        let hit = [pos.x as f64 + 0.5, pos.y as f64 + 1.0, pos.z as f64 + 0.5];
+        self.use_block_on(pos, Dir::Up, hit, facing)
+    }
+
+    /// A player uses a block with an empty hand, clicking its face `face` at the point `hit`
+    /// while looking toward `facing`. Returns whether the click was used.
+    pub fn use_block_on(&mut self, pos: Pos, face: Dir, hit: [f64; 3], facing: Dir) -> bool {
         let s = self.get(pos);
         let p = self.p.clone();
         let by_hand = || {
@@ -315,7 +358,7 @@ impl Sim {
                 self.note(pos, "its power follows the sky light, which the simulator does not track");
                 true
             }
-            _ => false,
+            _ => self.class_use(pos, s, face, hit),
         }
     }
 

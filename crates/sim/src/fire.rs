@@ -28,15 +28,21 @@ impl Sim {
             return Some(self.p.default_of(b));
         }
         let b = self.p.data.block_index("minecraft:fire")?;
-        let mut s = self.p.default_of(b);
-        // `FireBlock.getStateForPlacement`: with nothing below to burn on, it clings to sides.
+        Some(self.fire_block_state(self.p.default_of(b), pos))
+    }
+
+    /// `FireBlock.getStateForPlacement(level, pos)`: with nothing below to burn on, it clings to
+    /// the sides it can burn.
+    pub(crate) fn fire_block_state(&self, fire: StateId, pos: Pos) -> StateId {
+        let below = self.get(pos.below());
+        let mut s = fire;
         if !self.can_burn(below) && !self.sturdy_at(pos.below(), Dir::Up) {
             for (d, name) in [(Dir::North, "north"), (Dir::East, "east"), (Dir::South, "south"), (Dir::West, "west"), (Dir::Up, "up")] {
                 let v = if self.can_burn(self.get(pos.offset(d))) { "true" } else { "false" };
                 s = self.p.data.with(s, name, v);
             }
         }
-        Some(s)
+        s
     }
 
     /// `FireBlock.canSurvive` and `SoulFireBlock.canSurvive`.

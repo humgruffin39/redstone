@@ -477,7 +477,7 @@ impl Sim {
     }
 
     /// `SpeleothemBlock.isSpeleothemWithDirection`.
-    fn speleothem_toward(&self, s: StateId, tip: Dir) -> bool {
+    pub(crate) fn speleothem_toward(&self, s: StateId, tip: Dir) -> bool {
         self.has_tag_of(s, "minecraft:speleothems") && self.tip_dir(s) == Some(tip)
     }
 
@@ -489,7 +489,7 @@ impl Sim {
     }
 
     /// `SpeleothemBlock.calculateSpeleothemThickness`.
-    fn speleothem_thickness(&self, s: StateId, pos: Pos, tip: Dir, merge: bool) -> &'static str {
+    pub(crate) fn speleothem_thickness(&self, s: StateId, pos: Pos, tip: Dir, merge: bool) -> &'static str {
         let base = tip.opposite();
         let front = self.get(pos.offset(tip));
         if self.speleothem_toward(front, base) && self.is(front, self.block(s)) {

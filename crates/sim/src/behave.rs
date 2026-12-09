@@ -238,7 +238,7 @@ impl Sim {
             }
             Kind::Carpet => !self.is_air(below),
             Kind::Rail | Kind::PoweredRail | Kind::DetectorRail => on(Support::Rigid),
-            _ => true,
+            _ => self.class_can_survive(s, pos).unwrap_or(true),
         }
     }
 
@@ -391,6 +391,8 @@ impl Sim {
             Kind::NoteBlock => true,
             // `EnderChestBlockEntity.triggerEvent`: the lid event only moves the lid.
             Kind::Unmodelled if a == 1 && self.p.info(s).is_a("EnderChestBlock") => true,
+            // `BellBlockEntity.triggerEvent` only sets the bell swinging.
+            _ if self.p.info(s).is_a("BellBlock") => a == 1,
             Kind::Unmodelled => self.nature_trigger_event(s).unwrap_or_else(|| {
                 self.note(pos, "runs a block event the simulator does not copy");
                 false

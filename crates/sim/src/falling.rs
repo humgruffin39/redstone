@@ -123,7 +123,8 @@ impl Sim {
             return;
         }
         let state = self.falling_state(i);
-        let may_replace = self.replaceable_by_falling(current);
+        // `canBeReplaced(new DirectionalPlaceContext(level, pos, DOWN, ItemStack.EMPTY, UP))`.
+        let may_replace = self.replaceable_by(current, &crate::placing::Ctx::directional(pos));
         let continues = self.is_free(self.get(pos.below())) && (!concrete || !stuck_in_water);
         let survives = self.can_survive(state, pos) && !continues;
         if !(may_replace && survives) {
@@ -159,29 +160,6 @@ impl Sim {
     /// `Fallable.onBrokenAfterFall`: anvils only sound, and the other blocks the simulator lets
     /// fall do nothing.
     fn broken_after_fall(&mut self, _block: StateId, _pos: Pos) {}
-
-    /// `BlockState.canBeReplaced` with the `DirectionalPlaceContext` a landing block uses: an
-    /// empty hand, placing downward.
-    pub(crate) fn replaceable_by_falling(&self, s: StateId) -> bool {
-        let info = self.p.info(s);
-        if info.is_a("MultifaceBlock") {
-            // `!context.getItemInHand().is(this.asItem())`, and the hand is empty.
-            return true;
-        }
-        if info.is_a("PitcherCropBlock") || info.is_a("ScaffoldingBlock") || info.is_a("SlabBlock") {
-            return false;
-        }
-        if info.is_a("SnowLayerBlock") {
-            return self.p.int(s, P::Layers) == 1;
-        }
-        if info.is_a("VineBlock") {
-            // The clicked block is the vine itself.
-            let faces = ["up", "north", "south", "west", "east"];
-            let count = faces.iter().filter(|f| self.p.data.get(s, f) == Some("true")).count();
-            return count < faces.len();
-        }
-        self.p.has_flag(s, flags::REPLACEABLE)
-    }
 
     /// `Entity.spawnAtLocation` with the falling block's item.
     fn drop_falling(&mut self, i: usize, block: StateId) {
