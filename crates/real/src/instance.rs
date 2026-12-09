@@ -89,9 +89,35 @@ impl Instance {
         std::fs::write(stamp_file, stamp)?;
         Ok(())
     }
+
+    /// The game's block and item data as the bench mod dumps it, as JSON. Cached in the instance
+    /// until the game, the mods or the bench mod change; a miss starts the server once.
+    pub fn game_data(&self, log: &mut dyn FnMut(&str)) -> Result<String> {
+        let stamp = std::fs::read_to_string(self.dir.join(".build").join("stamp")).unwrap_or_default();
+        let key = format!("{}\n{}\n{:?}", self.game, stamp, self.mods);
+        let (cache, key_file) = (self.dir.join("game.json"), self.dir.join("game.key"));
+        if std::fs::read_to_string(&key_file).ok().as_deref() == Some(key.as_str())
+            && let Ok(text) = std::fs::read_to_string(&cache)
+        {
+            return Ok(text);
+        }
+        log("dumping the game data");
+        let mut server = crate::Server::launch(self, log)?;
+        let data = server.call("registry", Value::Null);
+        server.stop();
+        let text = serde_json::to_string(&data?)?;
+        std::fs::write(&cache, &text)?;
+        std::fs::write(&key_file, key)?;
+        Ok(text)
+    }
 }
 
-fn add_tree(zip: &mut zip::ZipWriter<std::fs::File>, root: &Path, dir: &Path, opts: zip::write::SimpleFileOptions) -> Result<()> {
+fn add_tree(
+    zip: &mut zip::ZipWriter<std::fs::File>,
+    root: &Path,
+    dir: &Path,
+    opts: zip::write::SimpleFileOptions,
+) -> Result<()> {
     for e in std::fs::read_dir(dir)? {
         let p = e?.path();
         if p.is_dir() {
@@ -186,10 +212,8 @@ fn download(profile: &Profile, dir: &Path, java: &Path, log: &mut dyn FnMut(&str
     let (mc, loader) = (profile.minecraft.as_deref().unwrap(), profile.loader.as_deref().unwrap());
     let launcher = dir.join("fabric-server-launch.jar");
     if !launcher.exists() {
-        let installers: Value = ureq::get("https://meta.fabricmc.net/v2/versions/installer")
-            .call()?
-            .body_mut()
-            .read_json()?;
+        let installers: Value =
+            ureq::get("https://meta.fabricmc.net/v2/versions/installer").call()?.body_mut().read_json()?;
         let installer = installers
             .as_array()
             .and_then(|a| a.iter().find(|i| i["stable"].as_bool() == Some(true)))
@@ -233,9 +257,7 @@ struct ModJar {
 
 fn read_mod_json(bytes: &[u8]) -> Option<Value> {
     let text = String::from_utf8_lossy(bytes);
-    serde_json::from_str(&text)
-        .ok()
-        .or_else(|| serde_json::from_str(&text.replace(['\n', '\r', '\t'], " ")).ok())
+    serde_json::from_str(&text).ok().or_else(|| serde_json::from_str(&text.replace(['\n', '\r', '\t'], " ")).ok())
 }
 
 fn read_jar(path: &Path) -> Result<Option<ModJar>> {
