@@ -1,0 +1,11 @@
+//! Positions, block states and volumes shared by every part of the kit.
+
+mod geom;
+pub mod nbt;
+mod state;
+pub mod transform;
+mod volume;
+
+pub use geom::{Area, Axis, Dir, Pos};
+pub use state::{BlockState, SIGNAL_PROPS, StatePattern, full_name};
+pub use volume::{Difference, Entity, Volume, diff};

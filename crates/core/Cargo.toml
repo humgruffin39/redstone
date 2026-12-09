@@ -1,0 +1,11 @@
+[package]
+name = "rdk-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+fastnbt.workspace = true
+flate2.workspace = true
+serde.workspace = true
