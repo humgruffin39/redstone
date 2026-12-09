@@ -17,8 +17,9 @@
 //! # Timing
 //!
 //! The game runs light updates a little after the blocks change: they are queued and run by the
-//! light engine at the end of the tick. The simulator answers as if they had already run. Nothing
-//! in the simulator reads light yet, so no result depends on that lag.
+//! light engine at the end of the tick. The simulator answers as if they had already run. Daylight
+//! detectors read the sky light, so a detector reading light that changed earlier in the same tick
+//! may differ.
 //!
 //! The game runs each tick's changes as one batch; the simulator runs everything logged since the
 //! last question as one batch. For blocks that end up surrounded by stored sections the result is
