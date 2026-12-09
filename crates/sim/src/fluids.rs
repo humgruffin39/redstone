@@ -338,16 +338,22 @@ impl Sim {
         }
     }
 
-    /// `getSpreadDelay`: lava sometimes waits four times as long, at random.
+    /// `getSpreadDelay`: rising lava waits four times as long, three times in four.
     fn spread_delay(&mut self, pos: Pos, old: Fluid, new: Option<Fluid>) -> i32 {
         let d = self.tick_delay(old.kind);
+        // `FluidState.getHeight(level, pos)` is 1 for both when the same fluid is above.
+        let same_above = self.fluid_at(pos.above()).is_some_and(|f| f.kind == old.kind);
         if old.kind == FluidKind::Lava
             && let Some(n) = new
             && !old.falling
             && !n.falling
+            && !same_above
             && n.height() > old.height()
         {
-            self.note(pos, "lava rising waits a random time");
+            self.chance(pos, "rising lava waits four times as long, three times in four");
+            if self.random.next_int(4) != 0 {
+                return d * 4;
+            }
         }
         d
     }

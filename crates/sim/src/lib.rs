@@ -93,12 +93,23 @@ pub struct Change {
     pub cause: Option<u32>,
 }
 
-/// Something the simulator could not copy faithfully; check it on the real game.
+/// Something to know about a result: a chance it drew, or a part of the game it does not copy.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
 pub struct Note {
     pub pos: Pos,
     pub block: String,
     pub what: String,
+    pub kind: NoteKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoteKind {
+    /// The game decides this by chance; the simulator drew it with the game's own odds, so the
+    /// real game may well differ here.
+    Random,
+    /// The simulator does not copy this; check it on the real game.
+    NotCopied,
 }
 
 /// A block that broke and dropped as an item.
@@ -234,7 +245,12 @@ pub(crate) struct Updater {
 #[derive(Clone)]
 pub struct Sim {
     pub(crate) p: Arc<Props>,
-    pub(crate) rng: random::Rng,
+    /// `Level.random`.
+    pub(crate) random: random::LegacyRandom,
+    /// `Level.randValue`, for random tick positions.
+    pub(crate) tick_positions: random::TickPositions,
+    /// Seeds for each new entity's own generator, which the game takes from the clock.
+    pub(crate) entity_seeds: random::LegacyRandom,
     /// `PistonMovingBlockEntity.NOCLIP`: the direction of the push in progress, if any.
     pub(crate) noclip: Option<rdk_core::Dir>,
     pub(crate) rules: Rules,
@@ -299,14 +315,19 @@ impl Sim {
             notes: Vec::new(),
             note_set: HashSet::new(),
             dropped: Vec::new(),
-            rng: random::Rng::new(0),
+            random: random::LegacyRandom::new(0),
+            tick_positions: random::TickPositions::new(0),
+            entity_seeds: random::LegacyRandom::new(1),
             noclip: None,
         }
     }
 
-    /// Starts the simulator's own randomness from `seed`; see [`random`](crate::random).
+    /// Starts the simulator's randomness from `seed`; see [`random`](crate::random).
     pub fn seed(&mut self, seed: u64) {
-        self.rng = random::Rng::new(seed);
+        self.random = random::LegacyRandom::new(seed as i64);
+        let mut seeds = random::LegacyRandom::new(!(seed as i64));
+        self.tick_positions = random::TickPositions::new(seeds.next_int_any());
+        self.entity_seeds = random::LegacyRandom::new(seeds.next_long());
     }
 
     pub fn data(&self) -> &GameData {
@@ -374,11 +395,20 @@ impl Sim {
         self.bes.get(pos)
     }
 
+    /// Notes a part of the game the simulator does not copy.
     pub(crate) fn note(&mut self, pos: Pos, what: impl Into<String>) {
-        let what = what.into();
+        self.add_note(pos, what.into(), NoteKind::NotCopied);
+    }
+
+    /// Notes a result the game decides by chance.
+    pub(crate) fn chance(&mut self, pos: Pos, what: impl Into<String>) {
+        self.add_note(pos, what.into(), NoteKind::Random);
+    }
+
+    fn add_note(&mut self, pos: Pos, what: String, kind: NoteKind) {
         if self.note_set.insert((pos, what.clone())) {
             let block = self.p.info(self.world.get(pos)).id.trim_start_matches("minecraft:").to_string();
-            self.notes.push(Note { pos, block, what });
+            self.notes.push(Note { pos, block, what, kind });
         }
     }
 

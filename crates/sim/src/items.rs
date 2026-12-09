@@ -636,7 +636,7 @@ impl Sim {
 
     /// Evaluates a `ContextIntProvider` as the game writes it, for the kinds composting uses:
     /// numbers, `constant`, `weighted_list` and `number_dispatcher` over `match_block` cases.
-    /// Chance draws come from the simulator's seeded randomness and are noted.
+    /// Chance draws come from the level's randomness and are noted.
     fn int_provider(&mut self, v: &serde_json::Value, s: StateId, pos: Pos) -> i64 {
         use serde_json::Value;
         if let Some(n) = v.as_i64() {
@@ -653,9 +653,10 @@ impl Sim {
                     .unwrap_or_default();
                 let total: u64 = entries.iter().map(|e| e.1).sum();
                 if entries.len() > 1 {
-                    self.note(pos, "draws a chance; the simulator uses its own seeded randomness");
+                    self.chance(pos, "how many layers it adds is drawn by chance");
                 }
-                let mut roll = self.rng.below(total);
+                // `WeightedList.getRandom`.
+                let mut roll = if total > 0 { self.random.next_int(total as i32) as u64 } else { 0 };
                 for (data, w) in entries {
                     if roll < w {
                         return self.int_provider(&data.clone(), s, pos);

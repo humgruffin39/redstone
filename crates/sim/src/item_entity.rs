@@ -1,6 +1,6 @@
 //! Dropped items, as `ItemEntity`: how they are thrown, fall, slide, float and get pushed by
-//! water, merge with each other, and get picked up by hoppers. Throws draw from the simulator's
-//! seeded randomness, as the game's do from its own.
+//! water, merge with each other, and get picked up by hoppers. Throws draw from the level's
+//! randomness, as the game's do.
 
 use crate::Sim;
 use crate::entity::{Aabb, EntityKind, cell, intersects};
@@ -13,20 +13,18 @@ const LIFETIME: i32 = 6000;
 const SUCK: Aabb = [0.0, 0.6875, 0.0, 1.0, 2.0, 1.0];
 
 impl Sim {
-    fn next_double(&mut self) -> f64 {
-        (self.rng.below(1 << 53) as f64) / (1u64 << 53) as f64
-    }
-
-    /// `RandomSource.triangle`.
-    fn triangle(&mut self, mean: f64, spread: f64) -> f64 {
-        mean + spread * (self.next_double() - self.next_double())
-    }
-
     /// `new ItemEntity(level, x, y, z, stack)`: it hops up with a little random sideways speed.
     pub(crate) fn spawn_item(&mut self, at: [f64; 3], stack: Stack, pickup_delay: i32) -> usize {
-        let vx = self.next_double() * 0.2 - 0.1;
-        let vz = self.next_double() * 0.2 - 0.1;
-        self.add_entity(EntityKind::Item { stack, age: 0, pickup_delay }, at, [vx, 0.2, vz])
+        let i = self.add_entity(EntityKind::Item { stack, age: 0, pickup_delay }, at, [0.0, 0.2, 0.0]);
+        // Its own generator: `bobOffs`, the yaw, then the sideways speed.
+        let r = &mut self.entities[i].random;
+        r.next_float();
+        r.next_float();
+        let vx = r.next_double() * 0.2 - 0.1;
+        let vz = r.next_double() * 0.2 - 0.1;
+        self.entities[i].vel = [vx, 0.2, vz];
+        self.chance(Pos::new(cell(at[0]), cell(at[1]), cell(at[2])), "drops an item, whose sideways speed is drawn by chance");
+        i
     }
 
     /// `DefaultDispenseItemBehavior.spawnItem`: thrown from `from` toward `dir`, with `accuracy` 6
@@ -36,16 +34,16 @@ impl Sim {
         at[1] -= if matches!(dir, Dir::Up | Dir::Down) { 0.125 } else { 0.15625 };
         let i = self.spawn_item(at, stack, 0);
         let step = Pos::new(0, 0, 0).offset(dir);
-        let pow = self.next_double() * 0.1 + 0.2;
+        let pow = self.random.next_double() * 0.1 + 0.2;
         let spread = 0.0172275 * 6.0;
         let v = [
-            self.triangle(step.x as f64 * pow, spread),
-            self.triangle(0.2, spread),
-            self.triangle(step.z as f64 * pow, spread),
+            self.random.triangle(step.x as f64 * pow, spread),
+            self.random.triangle(0.2, spread),
+            self.random.triangle(step.z as f64 * pow, spread),
         ];
         self.entities[i].vel = v;
         let p = Pos::new(cell(at[0]), cell(at[1]), cell(at[2]));
-        self.note(p, "throws an item; where it lands is drawn from the simulator's seeded randomness");
+        self.chance(p, "throws an item, whose speed is drawn by chance");
     }
 
     /// `DispenserBlock.getDispensePosition`.
@@ -167,7 +165,8 @@ impl Sim {
                 best = dir;
             }
         }
-        let speed = (self.next_double() as f32 * 0.2 + 0.1) as f64;
+        let speed = (self.entities[i].random.next_float() * 0.2 + 0.1) as f64;
+        self.chance(Pos::new(cell(x), cell(y), cell(z)), "pushes an item out of a block at a speed drawn by chance");
         let step = Pos::new(0, 0, 0).offset(best);
         let v = self.entities[i].vel;
         let mut nv = [v[0] * 0.75, v[1] * 0.75, v[2] * 0.75];

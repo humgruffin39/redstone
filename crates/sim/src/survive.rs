@@ -411,8 +411,8 @@ impl Sim {
                 }
                 if dir == grow && !self.is(ns, body) && !self.is(ns, head) {
                     // `GrowingPlantHeadBlock.getStateForPlacement(random)`: a random age below 25.
-                    let age = self.rng.below(25);
-                    self.note(pos, "becomes a plant tip of random age, drawn from the simulator's seeded randomness");
+                    let age = self.random.next_int(25);
+                    self.chance(pos, "becomes a plant tip of an age drawn by chance");
                     let h = self.p.data.with(self.p.default_of(head), "age", &age.to_string());
                     match self.p.data.get(s, "berries") {
                         Some(v) => self.p.data.with(h, "berries", v),

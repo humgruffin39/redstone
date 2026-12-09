@@ -33,6 +33,8 @@ pub struct Entity {
     /// `tickCount`.
     pub ticks: u32,
     pub(crate) cause: Ctx,
+    /// `Entity.random`, its own generator.
+    pub(crate) random: crate::random::LegacyRandom,
     pub(crate) no_physics: bool,
     /// `stuckSpeedMultiplier`, set by cobwebs and powder snow for the next move.
     pub(crate) stuck: [f64; 3],
@@ -152,6 +154,10 @@ impl Sim {
         self.next_entity += 1;
         let section = section_of(pos);
         let arrived = self.next_arrival();
+        // `Entity.random`, seeded uniquely in the game; then `Mth.createInsecureUUID` draws twice.
+        let mut random = crate::random::LegacyRandom::new(self.entity_seeds.next_long());
+        random.next_long();
+        random.next_long();
         self.entities.push(Entity {
             uid,
             kind,
@@ -161,6 +167,7 @@ impl Sim {
             alive: true,
             ticks: 0,
             cause: self.ctx,
+            random,
             no_physics: false,
             stuck: [0.0; 3],
             fire: 0,
