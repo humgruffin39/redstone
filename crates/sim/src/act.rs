@@ -379,6 +379,13 @@ impl Sim {
         }
     }
 
+    /// Schedules a tick for the block at `pos`, `delay` ticks from now, as a saved world's pending
+    /// block ticks load.
+    pub fn schedule_tick(&mut self, pos: Pos, delay: i32) {
+        let b = self.block(self.get(pos));
+        self.schedule(pos, b, delay, priority::NORMAL);
+    }
+
     /// Runs `n` game ticks.
     pub fn run(&mut self, n: u64) {
         for _ in 0..n {
