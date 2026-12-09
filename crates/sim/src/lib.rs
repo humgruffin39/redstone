@@ -29,6 +29,7 @@ mod golem;
 mod hit;
 mod inside;
 mod item_entity;
+mod jhash;
 mod items;
 mod level;
 mod nature;
