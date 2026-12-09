@@ -147,6 +147,25 @@ pub struct Inventory {
     pub disabled: u16,
     /// A crafter's `crafting_ticks_remaining`.
     pub crafting_ticks: i32,
+    /// A brewing stand's state beside its slots.
+    pub brew: Brew,
+    /// A furnace's state beside its slots.
+    pub cook: crate::cook::Cook,
+}
+
+/// `BrewingStandBlockEntity`'s fields beside its slots.
+#[derive(Clone, Debug, Default)]
+pub struct Brew {
+    /// `brewTime`: ticks left of the brew under way, or 0.
+    pub time: i32,
+    /// `fuel`: brews left before more fuel is taken.
+    pub fuel: i32,
+    /// `speedMultiplier`.
+    pub speed: f32,
+    /// `ingredient`: the ingredient the brew under way started with.
+    pub ingredient: Option<String>,
+    /// `lastPotionCount`: which bottle slots were full when the block last showed them.
+    pub shown: Option<[bool; 3]>,
 }
 
 impl Inventory {

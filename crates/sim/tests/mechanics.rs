@@ -631,3 +631,183 @@ fn water_over_soul_sand_turns_into_a_bubble_column_and_back() {
     assert_eq!(t.name((0, 2, 0)), "water[level=0]");
     assert_eq!(t.name((0, 4, 0)), "water[level=0]");
 }
+
+#[test]
+fn blocks_held_by_a_neighbour_drop_off_when_it_goes() {
+    let mut t = T::new(Wires::Vanilla);
+    t.put((0, 1, 0), "stone");
+    t.put((0, 1, 1), "oak_wall_sign[facing=south]");
+    t.put((3, 3, 0), "stone");
+    t.put((3, 2, 0), "lantern[hanging=true]");
+    t.put((6, 1, 0), "stone");
+    t.put((6, 1, 1), "ladder[facing=south]");
+    for at in [(0, 1, 0), (3, 3, 0), (6, 1, 0)] {
+        assert!(t.sim.mine(Pos::new(at.0, at.1, at.2)));
+    }
+    assert_eq!(t.name((0, 1, 1)), "air");
+    assert_eq!(t.name((3, 2, 0)), "air");
+    assert_eq!(t.name((6, 1, 1)), "air");
+}
+
+#[test]
+fn cactus_and_farmland_check_again_a_tick_later() {
+    let mut t = T::new(Wires::Vanilla);
+    t.put((0, 1, 0), "sand");
+    t.put((0, 2, 0), "cactus");
+    t.put((4, 0, 0), "farmland");
+    t.place((1, 2, 0), "stone");
+    t.place((4, 1, 0), "stone");
+    assert_eq!(t.prop((0, 2, 0), "age"), "0");
+    assert!(t.name((4, 0, 0)).starts_with("farmland"));
+    t.sim.run(1);
+    assert_eq!(t.name((0, 2, 0)), "air");
+    assert_eq!(t.name((4, 0, 0)), "dirt");
+}
+
+#[test]
+fn leaves_count_their_way_to_seven_when_the_log_goes() {
+    let mut t = T::new(Wires::Vanilla);
+    t.put((0, 1, 0), "oak_log");
+    t.put((1, 1, 0), "oak_leaves[distance=1,persistent=false]");
+    t.put((2, 1, 0), "oak_leaves[distance=2,persistent=false]");
+    assert!(t.sim.mine(Pos::new(0, 1, 0)));
+    t.sim.run(20);
+    assert_eq!(t.prop((1, 1, 0), "distance"), "7");
+    assert_eq!(t.prop((2, 1, 0), "distance"), "7");
+}
+
+#[test]
+fn a_brewing_stand_shows_its_bottles_and_brews_in_400_ticks() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 1, 0), "brewing_stand");
+    let water = r#"components:{"minecraft:potion_contents":{potion:"minecraft:water"}}"#;
+    let tag = rdk_core::nbt::from_snbt(&format!(
+        r#"{{Items:[{{Slot:0b,id:"minecraft:potion",count:1,{water}}},{{Slot:2b,id:"minecraft:potion",count:1,{water}}},{{Slot:3b,id:"minecraft:nether_wart",count:2}},{{Slot:4b,id:"minecraft:blaze_powder",count:1}}]}}"#
+    ))
+    .unwrap();
+    t.sim.load_block_entity(Pos::new(0, 1, 0), tag);
+    t.sim.run(1);
+    assert_eq!(t.prop((0, 1, 0), "has_bottle_0"), "true");
+    assert_eq!(t.prop((0, 1, 0), "has_bottle_1"), "false");
+    assert_eq!(t.prop((0, 1, 0), "has_bottle_2"), "true");
+    // The fuel went into the stand at once; the wart is used when the brew ends.
+    assert_eq!(dispenser_items(&t, (0, 1, 0)), vec![
+        ("potion".to_string(), 1),
+        ("potion".to_string(), 1),
+        ("nether_wart".to_string(), 2)
+    ]);
+    t.sim.run(399);
+    assert_eq!(dispenser_items(&t, (0, 1, 0))[2], ("nether_wart".to_string(), 2));
+    t.sim.run(1);
+    assert_eq!(dispenser_items(&t, (0, 1, 0))[2], ("nether_wart".to_string(), 1));
+    let inv = match t.sim.block_entity(Pos::new(0, 1, 0)).map(|b| &b.data) {
+        Some(rdk_sim::world::Data::Container(inv)) => inv.clone(),
+        _ => panic!("a brewing stand"),
+    };
+    let potion = inv.items[0].as_ref().unwrap().components.clone().unwrap();
+    assert!(potion.contains("minecraft:awkward"), "{potion}");
+}
+
+#[test]
+fn a_crafter_knows_when_no_special_recipe_can_match() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 1, 0), "crafter[orientation=east_up]");
+    let tag = rdk_core::nbt::from_snbt(
+        r#"{Items:[{Slot:0b,id:"minecraft:light_blue_dye",count:1},{Slot:1b,id:"minecraft:light_blue_dye",count:1}]}"#,
+    )
+    .unwrap();
+    t.sim.load_block_entity(Pos::new(0, 1, 0), tag);
+    t.place((2, 1, 0), "crafter[orientation=east_up]");
+    let tag = rdk_core::nbt::from_snbt(
+        r#"{Items:[{Slot:0b,id:"minecraft:leather_boots",count:1},{Slot:1b,id:"minecraft:red_dye",count:1}]}"#,
+    )
+    .unwrap();
+    t.sim.load_block_entity(Pos::new(2, 1, 0), tag);
+    for x in [0, 2] {
+        t.place((x, 1, -1), "lever[face=floor,facing=east]");
+        t.use_at((x, 1, -1));
+    }
+    t.sim.run(5);
+    let notes: Vec<String> = t.sim.notes().iter().map(|n| format!("{:?} {}", n.pos, n.what)).collect();
+    assert!(!notes.iter().any(|n| n.starts_with("[0, 1, 0]")), "{notes:?}");
+    assert!(notes.iter().any(|n| n.contains("leather_boots_dyed may craft this")), "{notes:?}");
+}
+
+#[test]
+fn flint_and_steel_from_a_dispenser_lights_a_portal_that_goes_out_with_its_frame() {
+    let mut t = T::new(Wires::Vanilla);
+    for (x, y) in [(1, 1), (2, 1), (0, 2), (0, 3), (0, 4), (3, 2), (3, 3), (3, 4), (1, 5), (2, 5)] {
+        t.put((x, y, 0), "obsidian");
+    }
+    t.place((1, 2, 1), "dispenser[facing=north]");
+    t.sim.load_block_entity(Pos::new(1, 2, 1), items("minecraft:flint_and_steel", 1));
+    t.place((1, 3, 1), "lever[face=floor,facing=east]");
+    t.use_at((1, 3, 1));
+    t.sim.run(5);
+    for (x, y) in [(1, 2), (2, 2), (1, 4), (2, 4)] {
+        assert_eq!(t.name((x, y, 0)), "nether_portal[axis=x]", "at {x} {y}");
+    }
+    let held = match t.sim.block_entity(Pos::new(1, 2, 1)).map(|b| &b.data) {
+        Some(rdk_sim::world::Data::Container(inv)) => inv.items.iter().flatten().next().cloned(),
+        _ => None,
+    };
+    assert_eq!(held.and_then(|s| s.components).as_deref(), Some("{\"minecraft:damage\":1}"));
+    assert!(t.sim.mine(Pos::new(0, 3, 0)));
+    t.sim.run(1);
+    for (x, y) in [(1, 2), (2, 2), (1, 4), (2, 4)] {
+        assert_eq!(t.name((x, y, 0)), "air", "at {x} {y}");
+    }
+}
+
+#[test]
+fn a_furnace_smelts_in_200_ticks_and_lights_while_it_burns() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 1, 0), "furnace[facing=north]");
+    let tag = rdk_core::nbt::from_snbt(
+        // As the game saves a furnace given its input: the total already set to the recipe's.
+        r#"{cooking_total_time:200,Items:[{Slot:0b,id:"minecraft:raw_iron",count:2},{Slot:1b,id:"minecraft:coal",count:1}]}"#,
+    )
+    .unwrap();
+    t.sim.load_block_entity(Pos::new(0, 1, 0), tag);
+    t.sim.run(199);
+    assert!(t.name((0, 1, 0)).contains("lit=true"));
+    assert_eq!(dispenser_items(&t, (0, 1, 0)), vec![("raw_iron".to_string(), 2)]);
+    t.sim.run(1);
+    assert_eq!(dispenser_items(&t, (0, 1, 0)), vec![("raw_iron".to_string(), 1), ("iron_ingot".to_string(), 1)]);
+}
+
+#[test]
+fn snow_stays_on_a_full_block_and_vines_and_bamboo_go_with_their_support() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 1, 0), "snow[layers=1]");
+    t.place((1, 1, 0), "stone");
+    assert_eq!(t.name((0, 1, 0)), "snow[layers=1]");
+    t.put((8, 1, 0), "stone");
+    t.put((9, 1, 0), "vine[east=false,north=false,south=false,up=false,west=true]");
+    t.put((9, 2, 0), "vine[east=false,north=false,south=false,up=false,west=true]");
+    assert!(t.sim.mine(Pos::new(8, 1, 0)));
+    assert_eq!(t.name((9, 1, 0)), "vine[east=false,north=false,south=false,up=false,west=true]", "held by the vine above");
+    t.put((9, 2, 0), "air");
+    t.place((9, 1, 1), "stone");
+    assert_eq!(t.name((9, 1, 0)), "air", "nothing holds it once a neighbour changes");
+    t.put((6, 1, 2), "dirt");
+    t.put((6, 2, 2), "bamboo[age=0,leaves=none,stage=0]");
+    assert!(t.sim.mine(Pos::new(6, 1, 2)));
+    assert!(t.name((6, 2, 2)).starts_with("bamboo"));
+    t.sim.run(2);
+    assert_eq!(t.name((6, 2, 2)), "air");
+}
+
+#[test]
+fn a_dispenser_fills_a_glass_bottle_from_water() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 1, 0), "dispenser[facing=east]");
+    t.sim.load_block_entity(Pos::new(0, 1, 0), items("minecraft:glass_bottle", 2));
+    t.put((1, 1, 0), "water[level=0]");
+    t.place((0, 1, -1), "lever[face=floor,facing=east]");
+    t.use_at((0, 1, -1));
+    t.sim.run(5);
+    let mut got = dispenser_items(&t, (0, 1, 0));
+    got.sort();
+    assert_eq!(got, vec![("glass_bottle".to_string(), 1), ("potion".to_string(), 1)]);
+}

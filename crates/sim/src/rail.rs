@@ -48,7 +48,7 @@ impl Sim {
     }
 
     fn rigid_below(&self, pos: Pos) -> bool {
-        self.sturdy(self.support(pos), Dir::Up, Support::Rigid)
+        self.sturdy_pos(pos, Dir::Up, Support::Rigid)
     }
 
     fn rail(&self, pos: Pos, state: StateId) -> Rail {

@@ -5,6 +5,7 @@
 //! if bubble columns act on it.
 
 use crate::Sim;
+use crate::burn::{Act, Effect, Effects};
 use crate::entity::{Aabb, cell, len_sqr};
 use rdk_core::Pos;
 use std::collections::HashSet;
@@ -215,6 +216,18 @@ pub(crate) fn blocks_between(from: [f64; 3], to: [f64; 3], target: &Aabb) -> Vec
     out
 }
 
+/// Blocks whose `entityInside` only acts on entities the simulator does not have.
+const NOT_FOR_ITEMS: &[&str] = &[
+    "CampfireBlock",
+    "SweetBerryBushBlock",
+    "WitherRoseBlock",
+    "EyeblossomBlock",
+    "LilyPadBlock",
+    "CropBlock",
+    "ButtonBlock",
+    "DetectorRailBlock",
+];
+
 /// `AABB.intersects(BlockPos)`.
 pub(crate) fn meets_block(b: &Aabb, p: Pos) -> bool {
     let (x, y, z) = (p.x as f64, p.y as f64, p.z as f64);
@@ -248,12 +261,24 @@ impl Sim {
                 }
             }
         }
-        self.apply_effects_along(i);
+        let moves = self.entities[i].last_moves.clone();
+        self.effects_for(i, &moves);
     }
 
-    /// `Entity.applyEffectsFromBlocks(List)`, over the moves last recorded; an item lying still
-    /// repeats its previous tick's.
+    /// `Entity.applyEffectsFromBlocksForLastMovements`: an item lying still repeats the moves of
+    /// the last tick it moved.
     pub(crate) fn apply_effects_along(&mut self, i: usize) {
+        let moves = self.entities[i].last_moves.clone();
+        self.effects_for(i, &moves);
+    }
+
+    /// `Entity.applyEffectsFromBlocks(from, to)`, after a piston push.
+    pub(crate) fn apply_effects_between(&mut self, i: usize, from: [f64; 3], to: [f64; 3]) {
+        self.effects_for(i, &[Movement { from, to, asked: None }]);
+    }
+
+    /// `Entity.applyEffectsFromBlocks(List)`.
+    fn effects_for(&mut self, i: usize, moves: &[Movement]) {
         // `isAffectedByBlocks`: an entity being pushed out of a block touches nothing.
         if !self.entities[i].alive || self.entities[i].no_physics {
             return;
@@ -262,9 +287,10 @@ impl Sim {
             let at = self.on_pos(i, 0.2f32 as f64);
             self.step_on(i, at);
         }
-        let moves = self.entities[i].last_moves.clone();
+        let fire_before = self.entities[i].fire;
+        let mut fx = Effects::default();
         let mut visited = HashSet::new();
-        for m in moves {
+        for &m in moves {
             let mut pos = m.from;
             let delta = [m.to[0] - m.from[0], m.to[1] - m.from[1], m.to[2] - m.from[2]];
             let mut left = 16;
@@ -274,21 +300,50 @@ impl Sim {
                         if delta[k] != 0.0 {
                             let mut to = pos;
                             to[k] += delta[k];
-                            left -= self.touch_between(i, pos, to, &mut visited, left);
+                            left -= self.touch_between(i, pos, to, &mut visited, left, &mut fx);
                             pos = to;
                         }
                     }
                 }
-                _ => left -= self.touch_between(i, m.from, m.to, &mut visited, 16),
+                _ => left -= self.touch_between(i, m.from, m.to, &mut visited, 16, &mut fx),
             }
             if left <= 0 {
-                self.touch_between(i, m.to, m.to, &mut visited, 1);
+                self.touch_between(i, m.to, m.to, &mut visited, 1, &mut fx);
             }
+        }
+        if self.entities[i].alive {
+            self.apply_effects(i, fx, fire_before);
         }
     }
 
+    /// `Entity.collidedWithShapeMovingFrom`, against one box.
+    fn sweeps_into(&self, i: usize, from: [f64; 3], to: [f64; 3], part: &Aabb) -> bool {
+        let b = self.entities[i].box_at(from);
+        let c = [(b[0] + b[3]) * 0.5, (b[1] + b[4]) * 0.5, (b[2] + b[5]) * 0.5];
+        let end = [c[0] + to[0] - from[0], c[1] + to[1] - from[1], c[2] + to[2] - from[2]];
+        let half = [(b[3] - b[0]) * 0.5 - 1.0e-7, (b[4] - b[1]) * 0.5 - 1.0e-7, (b[5] - b[2]) * 0.5 - 1.0e-7];
+        let grown = [
+            part[0] - half[0],
+            part[1] - half[1],
+            part[2] - half[2],
+            part[3] + half[0],
+            part[4] + half[1],
+            part[5] + half[2],
+        ];
+        let contains = |p: [f64; 3]| (0..3).all(|k| p[k] >= grown[k] && p[k] < grown[k + 3]);
+        contains(end) || contains(c) || clip(&grown, c, end).is_some()
+    }
+
     /// One leg of `Entity.checkInsideBlocks`; returns how many steps it used.
-    fn touch_between(&mut self, i: usize, from: [f64; 3], to: [f64; 3], visited: &mut HashSet<Pos>, max: i32) -> i32 {
+    fn touch_between(
+        &mut self,
+        i: usize,
+        from: [f64; 3],
+        to: [f64; 3],
+        visited: &mut HashSet<Pos>,
+        max: i32,
+        fx: &mut Effects,
+    ) -> i32 {
         let b = self.entities[i].box_at(to);
         let e = 1.0e-5f32 as f64;
         let target = [b[0] + e, b[1] + e, b[2] + e, b[3] - e, b[4] - e, b[5] - e];
@@ -306,10 +361,27 @@ impl Sim {
                 continue;
             }
             // Every block the simulator acts on here takes the whole cell as its inside shape;
-            // cauldrons, portals, powder snow and tripwire narrow it, and are noted when touched.
+            // cauldrons and tripwire narrow it, and are noted when touched.
+            let fluid = self.fluid(s).map(|f| {
+                let h = self.fluid_height(p) as f64;
+                let (x, y, z) = (p.x as f64, p.y as f64, p.z as f64);
+                (f, [x, y, z, x + 1.0, y + h, z + 1.0])
+            });
+            let in_fluid = fluid.is_some_and(|(_, b)| self.sweeps_into(i, from, to, &b));
             if visited.insert(p) {
+                fx.advance(step);
                 let precise = moved_far || meets_block(&target, p);
-                self.entity_inside(i, s, p, precise);
+                self.entity_inside(i, s, p, precise, fx);
+                if in_fluid && let Some((f, _)) = fluid {
+                    fx.advance(step);
+                    if f.kind == crate::fluids::FluidKind::Lava {
+                        fx.apply(Effect::ClearFreeze);
+                        fx.apply(Effect::LavaIgnite);
+                        fx.run_after(Effect::LavaIgnite, Act::LavaHurt);
+                    } else {
+                        fx.apply(Effect::Extinguish);
+                    }
+                }
             }
         }
         last + 1
@@ -340,7 +412,7 @@ impl Sim {
     }
 
     /// `BlockState.entityInside` for the blocks the simulator copies.
-    fn entity_inside(&mut self, i: usize, s: rdk_core::data::StateId, p: Pos, precise: bool) {
+    fn entity_inside(&mut self, i: usize, s: rdk_core::data::StateId, p: Pos, precise: bool, fx: &mut Effects) {
         use crate::blocks::Kind;
         match self.p.kind(s) {
             Kind::Hopper => self.hopper_entity_inside(p, i),
@@ -355,9 +427,24 @@ impl Sim {
                 let info = self.p.info(s);
                 if info.is_a("WebBlock") {
                     self.entities[i].stuck = [0.25, 0.05f32 as f64, 0.25];
+                } else if info.is_a("BaseFireBlock") {
+                    let damage = info.fields.get("fireDamage").and_then(|v| v.as_f64()).unwrap_or(1.0) as f32;
+                    fx.apply(Effect::ClearFreeze);
+                    fx.apply(Effect::FireIgnite);
+                    fx.run_after(Effect::FireIgnite, Act::Hurt("minecraft:in_fire", damage));
+                } else if info.is_a("CactusBlock") {
+                    self.hurt(i, "minecraft:cactus", 1.0);
+                } else if info.is_a("HoneyBlock") {
+                    self.honey_inside(i, p);
                 } else if info.is_a("PowderSnowBlock") {
                     self.entities[i].stuck = [0.9f32 as f64, 1.5, 0.9f32 as f64];
-                    self.note(p, "an entity is in powder snow, whose freezing and fire effects are not simulated");
+                    if self.on_fire(i) {
+                        self.note(p, "a burning entity in powder snow melts it, which the simulator does not copy");
+                    }
+                    fx.apply(Effect::Freeze);
+                    fx.apply(Effect::Extinguish);
+                } else if NOT_FOR_ITEMS.iter().any(|c| info.is_a(c)) {
+                    // These act only on mobs, players, boats, arrows or minecarts.
                 } else if info.overrides("entityInside") {
                     self.note(p, "an entity is inside a block whose effect on it is not simulated");
                 }

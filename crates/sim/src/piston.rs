@@ -424,9 +424,6 @@ impl Sim {
 
     /// `PistonMovingBlockEntity.tick`.
     pub(crate) fn tick_moving(&mut self, pos: Pos) {
-        if self.entity_near(pos) {
-            self.note(pos, "pistons push entities, which the simulator does not copy yet");
-        }
         let time = self.time;
         let Some(Data::Moving(m)) = self.bes.get_mut(pos).map(|b| &mut b.data) else { return };
         m.last_ticked = time;
@@ -448,7 +445,11 @@ impl Sim {
                 }
             }
         } else {
-            m.progress = (m.progress + 0.5).min(1.0);
+            let next = m.progress + 0.5;
+            self.push_entities(pos, next);
+            if let Some(Data::Moving(m)) = self.bes.get_mut(pos).map(|b| &mut b.data) {
+                m.progress = next.min(1.0);
+            }
         }
     }
 

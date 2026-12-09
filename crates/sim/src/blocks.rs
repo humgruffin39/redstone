@@ -173,6 +173,8 @@ pub enum P {
     HasBook,
     SideChain,
     Drag,
+    Hanging,
+    Layers,
 }
 
 const PROP_NAMES: &[(P, &str)] = &[
@@ -214,6 +216,8 @@ const PROP_NAMES: &[(P, &str)] = &[
     (P::HasBook, "has_book"),
     (P::SideChain, "side_chain"),
     (P::Drag, "drag"),
+    (P::Hanging, "hanging"),
+    (P::Layers, "layers"),
 ];
 
 const PROPS: usize = 40;

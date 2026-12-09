@@ -433,6 +433,8 @@ impl Sim {
         match self.p.kind(s) {
             Kind::Hopper => self.hopper_tick(pos),
             Kind::Crafter => self.crafter_tick(pos, s),
+            _ if self.p.info(s).is_a("BrewingStandBlock") => self.brewing_tick(pos, s),
+            _ if self.p.info(s).is_a("AbstractFurnaceBlock") => self.furnace_tick(pos, s),
             _ => self.idle_ticker(pos, s),
         }
     }

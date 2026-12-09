@@ -62,6 +62,22 @@ impl Sim {
                 }
                 inv.cooldown = int(get("TransferCooldown")).unwrap_or(-1) as i32;
                 inv.crafting_ticks = int(get("crafting_ticks_remaining")).unwrap_or(0) as i32;
+                inv.brew.time = int(get("BrewTime")).unwrap_or(0) as i32;
+                if inv.brew.time > 0 {
+                    inv.brew.ingredient = inv.items.get(3).cloned().flatten().map(|st| st.item);
+                }
+                inv.brew.fuel = int(get("Fuel")).unwrap_or(0) as i32;
+                inv.brew.speed = match get("speed_multiplier") {
+                    Some(Nbt::Float(f)) => *f,
+                    _ => 1.0,
+                };
+                inv.cook = crate::cook::Cook {
+                    spent: int(get("cooking_time_spent")).unwrap_or(0) as i32,
+                    total: int(get("cooking_total_time")).unwrap_or(0) as i32,
+                    lit: int(get("lit_time_remaining")).unwrap_or(0) as i32,
+                    lit_total: int(get("lit_total_time")).unwrap_or(0) as i32,
+                    speed: inv.brew.speed,
+                };
                 if let Some(Nbt::IntArray(a)) = get("disabled_slots") {
                     for &i in a.iter() {
                         if (0..9).contains(&i) {
@@ -179,6 +195,10 @@ impl Sim {
                     let upper = self.p.with_text(placed, P::Half, "upper");
                     self.set_block(pos.above(), upper, flag::ALL);
                 }
+                // `WitherSkullBlock.setPlacedBy`.
+                _ if self.p.info(placed).is_a("WitherSkullBlock") || self.p.info(placed).is_a("WitherWallSkullBlock") => {
+                    self.try_spawn_wither(pos)
+                }
                 _ => {}
             }
         }
@@ -265,6 +285,9 @@ impl Sim {
             Kind::Trapdoor if by_hand() => {
                 let n = p.cycle(s, P::Open);
                 self.set_block(pos, n, flag::CLIENTS);
+                if p.flag(n, P::Waterlogged) {
+                    self.schedule_water(pos);
+                }
                 if self.rules.double_doors {
                     self.sync_trapdoors(pos);
                 }

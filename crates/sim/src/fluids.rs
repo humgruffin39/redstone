@@ -116,6 +116,13 @@ impl Sim {
     }
 
     /// `Level.scheduleTick` for a fluid.
+    /// `scheduleTick(pos, Fluids.WATER, getTickDelay)`, as a waterlogged block does when it
+    /// changes shape on its own.
+    pub(crate) fn schedule_water(&mut self, pos: Pos) {
+        let water = Fluid { kind: FluidKind::Water, source: true, amount: 8, falling: false };
+        self.schedule_fluid(pos, water, self.tick_delay(FluidKind::Water));
+    }
+
     pub(crate) fn schedule_fluid(&mut self, pos: Pos, f: Fluid, delay: i32) {
         let sub = self.next_sub();
         let trigger = (self.time as i64 + delay as i64).max(0) as u64;
@@ -157,7 +164,7 @@ impl Sim {
     }
 
     /// The collision face of `s` toward `d`, as 16 rows of 16 bits.
-    fn face(&self, s: StateId, d: Dir) -> [u16; 16] {
+    pub(crate) fn face(&self, s: StateId, d: Dir) -> [u16; 16] {
         match self.p.data.state(s).collision {
             Collision::Shape { faces: f, .. } => self.p.data.faces[f[d as usize] as usize],
             _ => [0; 16],

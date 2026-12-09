@@ -49,7 +49,7 @@ impl Sim {
                     }
                     self.set_block(pos, self.p.with_flag(n, P::Powered, signal), flag::CLIENTS);
                     if self.p.flag(s, P::Waterlogged) {
-                        self.note(pos, "waterlogged; the water's flow is not simulated");
+                        self.schedule_water(pos);
                     }
                 }
             }
@@ -85,6 +85,14 @@ impl Sim {
             Kind::Rail | Kind::PoweredRail | Kind::DetectorRail => self.rail_neighbor_changed(s, pos, block, moved),
             Kind::Tnt => self.tnt_check(pos, false),
             Kind::Liquid => self.liquid_check(s, pos),
+            Kind::Unmodelled if self.p.info(s).declarer("neighborChanged") == Some("BellBlock") => {
+                // `BellBlock.neighborChanged`: rings on a rising signal; the ringing only shakes it
+                // and makes raiders glow.
+                let signal = self.has_neighbor_signal(pos);
+                if signal != self.p.flag(s, P::Powered) {
+                    self.set_block(pos, self.p.with_flag(s, P::Powered, signal), flag::ALL);
+                }
+            }
             Kind::Unmodelled if self.p.info(s).overrides("neighborChanged") => {
                 self.note(pos, "reacts to neighbour updates in a way the simulator does not copy")
             }
@@ -117,7 +125,7 @@ impl Sim {
             Kind::Wire => self.wire_update_shape(s, pos, dir, ns),
             Kind::Repeater => self.repeater_update_shape(s, pos, dir, ns),
             Kind::Comparator => {
-                if dir == Dir::Down && !self.diode_can_survive_on(self.support(pos.below())) {
+                if dir == Dir::Down && !self.diode_can_survive_on(pos.below()) {
                     self.air()
                 } else {
                     s
@@ -187,8 +195,10 @@ impl Sim {
                 self.follow_shape(s, pos, dir, ns).unwrap_or(s)
             }
             Kind::Unmodelled | Kind::Plain if self.p.info(s).overrides("updateShape") => {
-                self.note(pos, "its shape follows its neighbours, which the simulator does not copy");
-                s
+                self.class_update_shape(s, pos, dir, ns).unwrap_or_else(|| {
+                    self.note(pos, "its shape follows its neighbours, which the simulator does not copy");
+                    s
+                })
             }
             _ => s,
         }
@@ -197,11 +207,11 @@ impl Sim {
     /// `BlockState.canSurvive`.
     pub(crate) fn can_survive(&self, s: StateId, pos: Pos) -> bool {
         let below = self.get(pos.below());
-        let support = self.support(pos.below());
+        let on = |support| self.sturdy_pos(pos.below(), Dir::Up, support);
         match self.p.kind(s) {
-            Kind::Wire => self.wire_can_survive_on(support),
-            Kind::Repeater | Kind::Comparator => self.diode_can_survive_on(support),
-            Kind::RedstoneTorch | Kind::Torch => self.sturdy(support, Dir::Up, Support::Center),
+            Kind::Wire => self.wire_can_survive_on(pos.below()),
+            Kind::Repeater | Kind::Comparator => self.diode_can_survive_on(pos.below()),
+            Kind::RedstoneTorch | Kind::Torch => on(Support::Center),
             Kind::RedstoneWallTorch | Kind::WallTorch => {
                 let f = self.p.dir(s, P::Facing);
                 self.sturdy_at(pos.offset(f.opposite()), f)
@@ -211,18 +221,18 @@ impl Sim {
                 self.sturdy_at(pos.offset(d), d.opposite())
             }
             Kind::PressurePlate => {
-                self.sturdy(support, Dir::Up, Support::Rigid) || self.sturdy(support, Dir::Up, Support::Center)
+                on(Support::Rigid) || on(Support::Center)
             }
             Kind::PistonHead => self.head_can_survive(s, pos),
             Kind::Door => {
                 if self.p.text(s, P::Half) == "lower" {
-                    self.sturdy(support, Dir::Up, Support::Full)
+                    on(Support::Full)
                 } else {
                     self.is(below, self.block(s))
                 }
             }
             Kind::Carpet => !self.is_air(below),
-            Kind::Rail | Kind::PoweredRail | Kind::DetectorRail => self.sturdy(support, Dir::Up, Support::Rigid),
+            Kind::Rail | Kind::PoweredRail | Kind::DetectorRail => on(Support::Rigid),
             _ => true,
         }
     }
@@ -260,6 +270,7 @@ impl Sim {
                 self.schedule(pos, self.block(s), 20, crate::ticks::priority::NORMAL)
             }
             Kind::Liquid => self.liquid_check(s, pos),
+            Kind::Unmodelled | Kind::Plain if self.p.info(s).is_a("BaseFireBlock") => self.fire_on_place(s, pos, old),
             Kind::Unmodelled if self.p.info(s).overrides("onPlace") => {
                 self.note(pos, "reacts to being placed in a way the simulator does not copy")
             }
@@ -346,7 +357,9 @@ impl Sim {
             Kind::Composter if self.p.index(s, P::Level) == 7 => {
                 self.set_block(pos, self.p.with_index(s, P::Level, 8), flag::ALL);
             }
-            Kind::Unmodelled | Kind::Plain => self.note(pos, "runs a scheduled tick the simulator does not copy"),
+            Kind::Unmodelled | Kind::Plain if !self.class_tick(s, pos) => {
+                self.note(pos, "runs a scheduled tick the simulator does not copy")
+            }
             _ => {}
         }
     }

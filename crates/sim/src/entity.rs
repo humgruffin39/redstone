@@ -36,6 +36,12 @@ pub struct Entity {
     pub(crate) no_physics: bool,
     /// `stuckSpeedMultiplier`, set by cobwebs and powder snow for the next move.
     pub(crate) stuck: [f64; 3],
+    /// `remainingFireTicks`, and an item's `health`.
+    pub(crate) fire: i32,
+    pub(crate) health: i32,
+    /// `pistonDeltas` and the game time they were for.
+    piston_deltas: [f64; 3],
+    piston_time: u64,
     pub(crate) vertical_collision: bool,
     pub(crate) horizontal_collision: bool,
     pub(crate) support: Option<Pos>,
@@ -157,6 +163,10 @@ impl Sim {
             cause: self.ctx,
             no_physics: false,
             stuck: [0.0; 3],
+            fire: 0,
+            health: 5,
+            piston_deltas: [0.0; 3],
+            piston_time: 0,
             vertical_collision: false,
             horizontal_collision: false,
             support: None,
@@ -228,11 +238,8 @@ impl Sim {
                     };
                     if self.p.kind(s) == Kind::MovingPiston {
                         if let Some(m) = self.bes.moving(p) {
-                            let e = if m.extending { m.progress - 1.0 } else { 1.0 - m.progress } as f64;
-                            let v = m.dir.vec();
-                            let d = [v.x as f64 * e, v.y as f64 * e, v.z as f64 * e];
-                            for b in self.p.data.boxes(m.moved).to_vec() {
-                                add(&b, d);
+                            for b in self.moving_boxes(m) {
+                                add(&b, [0.0; 3]);
                             }
                         }
                         continue;
@@ -363,8 +370,36 @@ impl Sim {
         self.p.data.blocks[self.block(self.get(at)) as usize].motion
     }
 
+    /// `Entity.limitPistonMovement`: pistons move an entity at most 0.51 along each axis a tick.
+    fn limit_piston_movement(&mut self, i: usize, v: [f64; 3]) -> [f64; 3] {
+        if len_sqr(v) <= EPS {
+            return v;
+        }
+        let time = self.time;
+        let e = &mut self.entities[i];
+        if time != e.piston_time {
+            e.piston_deltas = [0.0; 3];
+            e.piston_time = time;
+        }
+        let Some(k) = (0..3).find(|&k| v[k] != 0.0) else { return [0.0; 3] };
+        let min = (v[k] + e.piston_deltas[k]).clamp(-0.51, 0.51);
+        let amount = min - e.piston_deltas[k];
+        e.piston_deltas[k] = min;
+        if amount.abs() <= 1.0e-5f32 as f64 {
+            return [0.0; 3];
+        }
+        let mut out = [0.0; 3];
+        out[k] = amount;
+        out
+    }
+
     /// `Entity.move(MoverType.SELF, delta)` for an entity that does not step up.
     pub(crate) fn entity_move(&mut self, i: usize, delta: [f64; 3]) {
+        self.entity_move_by(i, delta, false);
+    }
+
+    /// `Entity.move`, by its own speed or, with `piston`, pushed by a moving block.
+    pub(crate) fn entity_move_by(&mut self, i: usize, delta: [f64; 3], piston: bool) {
         if self.entities[i].no_physics {
             let p = self.entities[i].pos;
             self.set_entity_pos(i, [p[0] + delta[0], p[1] + delta[1], p[2] + delta[2]]);
@@ -374,9 +409,17 @@ impl Sim {
             return;
         }
         let mut delta = delta;
+        if piston {
+            delta = self.limit_piston_movement(i, delta);
+            if delta == [0.0; 3] {
+                return;
+            }
+        }
         let stuck = self.entities[i].stuck;
         if len_sqr(stuck) > EPS {
-            delta = [delta[0] * stuck[0], delta[1] * stuck[1], delta[2] * stuck[2]];
+            if !piston {
+                delta = [delta[0] * stuck[0], delta[1] * stuck[1], delta[2] * stuck[2]];
+            }
             self.entities[i].stuck = [0.0; 3];
             self.entities[i].vel = [0.0; 3];
         }
@@ -389,17 +432,18 @@ impl Sim {
             self.record_move(i, crate::inside::Movement { from: p, to, asked: Some(delta) });
             self.set_entity_pos(i, to);
         }
-        let x_hit = (delta[0] - movement[0]).abs() >= 1.0e-5;
-        let z_hit = (delta[2] - movement[2]).abs() >= 1.0e-5;
+        // `Mth.equal`, which compares within a float's 1e-5.
+        let x_hit = (delta[0] - movement[0]).abs() >= 1.0e-5f32 as f64;
+        let z_hit = (delta[2] - movement[2]).abs() >= 1.0e-5f32 as f64;
         let moved_vertically = delta[1].abs() > 0.0;
         self.entities[i].horizontal_collision = x_hit || z_hit;
-        if moved_vertically {
-            let vertical = delta[1] != movement[1];
-            let below = vertical && delta[1] < 0.0;
-            self.entities[i].vertical_collision = vertical;
-            self.entities[i].on_ground = below;
-            self.check_support(i, below, movement);
-        }
+        // The server is the authority for every entity the simulator moves, so this runs even
+        // when the move was flat: a sideways push lifts an item off the ground for that tick.
+        let vertical = delta[1] != movement[1];
+        let below = vertical && delta[1] < 0.0;
+        self.entities[i].vertical_collision = vertical;
+        self.entities[i].on_ground = below;
+        self.check_support(i, below, movement);
         let effect_pos = self.on_pos(i, 0.2f32 as f64);
         let effect = self.get(effect_pos);
         if moved_vertically && self.entities[i].vertical_collision || self.entities[i].horizontal_collision {
@@ -598,19 +642,6 @@ impl Sim {
             self.ctx = saved;
         }
         self.entities.retain(|e| e.alive);
-    }
-
-    /// Whether any entity's box comes near the block at `pos`, for what the simulator cannot copy.
-    pub(crate) fn entity_near(&self, pos: Pos) -> bool {
-        let area = [
-            (pos.x - 1) as f64,
-            (pos.y - 1) as f64,
-            (pos.z - 1) as f64,
-            (pos.x + 2) as f64,
-            (pos.y + 2) as f64,
-            (pos.z + 2) as f64,
-        ];
-        self.entities.iter().any(|e| e.alive && intersects(&e.aabb(), &area))
     }
 
     /// The entities alive now.

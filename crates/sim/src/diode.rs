@@ -15,8 +15,8 @@ impl Sim {
     }
 
     /// `DiodeBlock.canSurviveOn`.
-    pub(crate) fn diode_can_survive_on(&self, below: StateId) -> bool {
-        self.sturdy(below, Dir::Up, Support::Rigid)
+    pub(crate) fn diode_can_survive_on(&self, below: Pos) -> bool {
+        self.sturdy_pos(below, Dir::Up, Support::Rigid)
     }
 
     fn diode_delay(&self, s: StateId) -> i32 {
@@ -132,7 +132,7 @@ impl Sim {
         if self.block(self.get(pos)) != self.block(s) {
             return;
         }
-        if self.diode_can_survive_on(self.support(pos.below())) {
+        if self.diode_can_survive_on(pos.below()) {
             self.diode_check_tick(pos, s);
         } else {
             self.drop_at(pos, s);
@@ -193,7 +193,7 @@ impl Sim {
     }
 
     pub(crate) fn repeater_update_shape(&self, s: StateId, pos: Pos, dir: Dir, _ns: StateId) -> StateId {
-        if dir == Dir::Down && !self.diode_can_survive_on(self.support(pos.below())) {
+        if dir == Dir::Down && !self.diode_can_survive_on(pos.below()) {
             self.air()
         } else if dir.axis() != self.facing(s).axis() {
             self.p.with_flag(s, P::Locked, self.repeater_locked(pos, s))

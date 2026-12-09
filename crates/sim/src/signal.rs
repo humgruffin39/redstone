@@ -23,23 +23,19 @@ impl Sim {
 
     /// `isFaceSturdy` with full support.
     pub(crate) fn sturdy_at(&self, pos: Pos, face: Dir) -> bool {
-        self.sturdy(self.support(pos), face, Support::Full)
+        self.sturdy_pos(pos, face, Support::Full)
     }
 
-    /// The state whose shape the block at `pos` holds things up with. A moving piston's shape
-    /// comes from its block entity (`PistonMovingBlockEntity.getCollisionShape`): a retracting
-    /// piston keeps its extended base's shape, and a block at the end of its move its own.
-    pub(crate) fn support(&self, pos: Pos) -> StateId {
+    /// `isFaceSturdy` of the block at `pos`. A moving piston has no fixed shape: its block
+    /// entity's collision shape, which follows the move's progress, holds things up.
+    pub(crate) fn sturdy_pos(&self, pos: Pos, face: Dir, support: Support) -> bool {
         let s = self.get(pos);
-        if self.p.kind(s) != Kind::MovingPiston {
-            return s;
+        if self.p.kind(s) == Kind::MovingPiston
+            && let Some(m) = self.bes.moving(pos)
+        {
+            return crate::push::boxes_support(&self.moving_boxes(m), face, support);
         }
-        let Some(m) = self.bes.moving(pos) else { return s };
-        if !m.extending && m.source && self.p.kind(m.moved) == Kind::Piston {
-            return self.p.with_flag(m.moved, P::Extended, true);
-        }
-        let arrived = if m.extending { m.progress >= 1.0 } else { m.progress <= 0.0 };
-        if arrived { m.moved } else { s }
+        self.sturdy(s, face, support)
     }
 
     pub(crate) fn is_diode(&self, s: StateId) -> bool {
@@ -271,6 +267,23 @@ impl Sim {
         let info = self.p.info(s);
         if info.is_a("ChestBlock") {
             return self.chest_signal(s, pos);
+        }
+        // Blocks whose output the game reads from the world, which the data cannot hold.
+        if self.p.kind(s) == Kind::CopperBulb {
+            return if self.p.flag(self.get(pos), P::Lit) { 15 } else { 0 };
+        }
+        if info.is_a("SculkSensorBlock") {
+            let active = self.p.data.get(s, "sculk_sensor_phase") == Some("active");
+            return match self.be_field(pos, "last_vibration_frequency") {
+                Some(rdk_core::nbt::Nbt::Int(n)) if active => n,
+                _ => 0,
+            };
+        }
+        if info.is_a("CommandBlock") {
+            return match self.be_field(pos, "SuccessCount") {
+                Some(rdk_core::nbt::Nbt::Int(n)) => n,
+                _ => 0,
+            };
         }
         if self.p.kind(s) == Kind::Crafter {
             return match self.bes.get(pos).map(|b| &b.data) {

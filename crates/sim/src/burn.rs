@@ -1,0 +1,222 @@
+//! What blocks and fluids do to an entity besides moving it: fire and lava set it alight and
+//! burn it, water puts it out, cactus pricks it. Items have five health and are gone when it runs
+//! out; items whose `DAMAGE_RESISTANT` component covers fire, as netherite's does, never burn.
+//! Effects found while walking the touched blocks are gathered by step and applied after the walk
+//! in a fixed order, as `InsideBlockEffectApplier.StepBasedCollector` does.
+
+use crate::Sim;
+use crate::entity::EntityKind;
+use rdk_core::Pos;
+
+/// `InsideBlockEffectType`, in its apply order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Effect {
+    Freeze,
+    ClearFreeze,
+    FireIgnite,
+    LavaIgnite,
+    Extinguish,
+}
+
+const ORDER: [Effect; 5] = [Effect::Freeze, Effect::ClearFreeze, Effect::FireIgnite, Effect::LavaIgnite, Effect::Extinguish];
+
+/// Something done to the entity once the walk is over.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Act {
+    Effect(Effect),
+    Hurt(&'static str, f32),
+    LavaHurt,
+}
+
+/// `InsideBlockEffectApplier.StepBasedCollector`.
+#[derive(Default)]
+pub(crate) struct Effects {
+    step: Option<i32>,
+    now: Vec<Effect>,
+    after: Vec<(Effect, Act)>,
+    done: Vec<Act>,
+}
+
+impl Effects {
+    pub(crate) fn advance(&mut self, step: i32) {
+        if self.step != Some(step) {
+            self.step = Some(step);
+            self.flush();
+        }
+    }
+
+    pub(crate) fn apply(&mut self, e: Effect) {
+        if !self.now.contains(&e) {
+            self.now.push(e);
+        }
+    }
+
+    pub(crate) fn run_after(&mut self, e: Effect, act: Act) {
+        self.after.push((e, act));
+    }
+
+    fn flush(&mut self) {
+        for e in ORDER {
+            if let Some(k) = self.now.iter().position(|&x| x == e) {
+                self.now.remove(k);
+                self.done.push(Act::Effect(e));
+            }
+            let mut k = 0;
+            while k < self.after.len() {
+                if self.after[k].0 == e {
+                    let (_, act) = self.after.remove(k);
+                    self.done.push(act);
+                } else {
+                    k += 1;
+                }
+            }
+        }
+    }
+
+    /// `applyAndClear`.
+    pub(crate) fn finish(mut self) -> Vec<Act> {
+        self.flush();
+        self.done
+    }
+}
+
+/// Damage types in `minecraft:is_fire` among those the simulator deals (`DamageTypeTagsProvider`).
+fn is_fire(source: &str) -> bool {
+    matches!(source, "minecraft:in_fire" | "minecraft:on_fire" | "minecraft:lava" | "minecraft:campfire")
+}
+
+impl Sim {
+    fn resists(&self, i: usize, source: &str) -> bool {
+        match &self.entities[i].kind {
+            EntityKind::Item { stack, .. } => {
+                self.p.data.item(&stack.item).is_some_and(|it| it.resists.iter().any(|r| r == source))
+            }
+            _ => false,
+        }
+    }
+
+    /// `ItemEntity.fireImmune`: an item resisting `in_fire` never catches fire.
+    pub(crate) fn fire_immune(&self, i: usize) -> bool {
+        self.resists(i, "minecraft:in_fire")
+    }
+
+    /// `Entity.isOnFire` on the server.
+    pub(crate) fn on_fire(&self, i: usize) -> bool {
+        !self.fire_immune(i) && self.entities[i].fire > 0
+    }
+
+    /// `Entity.igniteForTicks`.
+    fn ignite(&mut self, i: usize, ticks: i32) {
+        if self.entities[i].fire < ticks {
+            self.entities[i].fire = ticks;
+        }
+    }
+
+    /// `Entity.hurtServer`: only items take damage among the entities the simulator moves.
+    pub(crate) fn hurt(&mut self, i: usize, source: &'static str, amount: f32) -> bool {
+        if !self.entities[i].alive || !matches!(self.entities[i].kind, EntityKind::Item { .. }) {
+            return false;
+        }
+        if is_fire(source) && self.fire_immune(i) || self.resists(i, source) {
+            return false;
+        }
+        let e = &mut self.entities[i];
+        e.health = (e.health as f32 - amount) as i32;
+        if e.health <= 0 {
+            e.alive = false;
+            let spills = match &e.kind {
+                EntityKind::Item { stack, .. } => stack
+                    .components
+                    .as_deref()
+                    .is_some_and(|c| c.contains("minecraft:container") || c.contains("minecraft:bundle_contents")),
+                _ => false,
+            };
+            let at = e.block_pos();
+            if spills {
+                self.note(at, "a destroyed container item spills what it holds, which the simulator does not copy");
+            }
+        }
+        true
+    }
+
+    /// The burning part of `Entity.baseTick`.
+    pub(crate) fn burn_tick(&mut self, i: usize) {
+        if self.entities[i].fire <= 0 {
+            return;
+        }
+        if self.fire_immune(i) {
+            self.entities[i].fire = self.entities[i].fire.min(0);
+            return;
+        }
+        let in_lava = !self.entities[i].first_tick && self.entities[i].in_lava > 0.0;
+        if self.entities[i].fire % 20 == 0 && !in_lava {
+            self.hurt(i, "minecraft:on_fire", 1.0);
+        }
+        self.entities[i].fire -= 1;
+    }
+
+    /// `StepBasedCollector.applyAndClear` and the fire bookkeeping after it.
+    pub(crate) fn apply_effects(&mut self, i: usize, fx: Effects, fire_before: i32) {
+        for act in fx.finish() {
+            if !self.entities[i].alive {
+                break;
+            }
+            match act {
+                Act::Effect(Effect::Freeze | Effect::ClearFreeze) => {}
+                Act::Effect(Effect::FireIgnite) => {
+                    // `BaseFireBlock.fireIgnite`.
+                    if !self.fire_immune(i) {
+                        if self.entities[i].fire < 0 {
+                            self.entities[i].fire += 1;
+                        }
+                        if self.entities[i].fire >= 0 {
+                            self.ignite(i, 160);
+                        }
+                    }
+                }
+                Act::Effect(Effect::LavaIgnite) => {
+                    if !self.fire_immune(i) {
+                        self.ignite(i, 300);
+                    }
+                }
+                Act::Effect(Effect::Extinguish) => self.entities[i].fire = self.entities[i].fire.min(0),
+                Act::Hurt(source, amount) => {
+                    self.hurt(i, source, amount);
+                }
+                Act::LavaHurt => {
+                    if !self.fire_immune(i) {
+                        self.hurt(i, "minecraft:lava", 4.0);
+                    }
+                }
+            }
+        }
+        let lit_now = self.entities[i].fire > fire_before;
+        if !self.on_fire(i) && !lit_now {
+            self.entities[i].fire = 0;
+        }
+    }
+
+    /// `HoneyBlock.entityInside`: an entity falling past a honey block's side slows to a slide.
+    pub(crate) fn honey_inside(&mut self, i: usize, p: Pos) {
+        let e = &self.entities[i];
+        let old = |dy: f64| dy / 0.98f32 as f64 + 0.08;
+        if e.on_ground || e.pos[1] > p.y as f64 + 0.9375 - 1.0e-7 || old(e.vel[1]) >= -0.08 {
+            return;
+        }
+        let dx = (p.x as f64 + 0.5 - e.pos[0]).abs();
+        let dz = (p.z as f64 + 0.5 - e.pos[2]).abs();
+        let overlap = 0.4375 + (e.size().0 / 2.0) as f64;
+        if !(dx + 1.0e-7 > overlap || dz + 1.0e-7 > overlap) {
+            return;
+        }
+        let new_dy = (-0.05 - 0.08) * 0.98f32 as f64;
+        let oy = old(e.vel[1]);
+        let v = &mut self.entities[i].vel;
+        if oy < -0.13 {
+            let f = -0.05 / oy;
+            *v = [v[0] * f, new_dy, v[2] * f];
+        } else {
+            v[1] = new_dy;
+        }
+    }
+}

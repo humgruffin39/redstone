@@ -7,13 +7,17 @@
 mod ac;
 mod act;
 mod behave;
+mod brew;
 mod bubble;
+mod burn;
 pub mod blocks;
 mod causes;
+mod cook;
 mod diode;
 mod dispense;
 mod entity;
 mod falling;
+mod fire;
 mod fluids;
 mod golem;
 mod inside;
@@ -21,7 +25,9 @@ mod item_entity;
 mod items;
 mod level;
 mod piston;
+mod portal;
 mod placing;
+mod push;
 mod shapes;
 mod shelf;
 pub use causes::{Step, Via, describe};
@@ -30,6 +36,7 @@ pub use placing::Click;
 mod rail;
 mod random;
 mod signal;
+mod survive;
 pub mod ticks;
 mod wire;
 pub mod world;
@@ -226,6 +233,8 @@ pub(crate) struct Updater {
 pub struct Sim {
     pub(crate) p: Arc<Props>,
     pub(crate) rng: random::Rng,
+    /// `PistonMovingBlockEntity.NOCLIP`: the direction of the push in progress, if any.
+    pub(crate) noclip: Option<rdk_core::Dir>,
     pub(crate) rules: Rules,
     pub(crate) world: world::Blocks,
     pub(crate) bes: Entities,
@@ -289,6 +298,7 @@ impl Sim {
             note_set: HashSet::new(),
             dropped: Vec::new(),
             rng: random::Rng::new(0),
+            noclip: None,
         }
     }
 

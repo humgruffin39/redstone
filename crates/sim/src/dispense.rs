@@ -49,6 +49,25 @@ impl Sim {
             } else {
                 self.thrown(pos, st)
             }
+        } else if item == "glass_bottle" {
+            let f = self.get(front);
+            let honey = self.p.data.get(f, "honey_level").and_then(|l| l.parse::<i32>().ok());
+            if self.p.info(f).has_tag("minecraft:beehives") && honey.is_some_and(|l| l >= 5) {
+                // `releaseBeesAndResetHoneyLevel`: the bees inside are not simulated.
+                self.set_block(front, self.p.data.with(f, "honey_level", "0"), flag::ALL);
+                if self.bes.get(front).is_some() {
+                    self.note(front, "lets its bees out; bees are not simulated");
+                }
+                self.consume_with_remainder(pos, slot, st, "minecraft:honey_bottle")
+            } else if self.fluid_at(front).is_some_and(|w| w.kind == FluidKind::Water) {
+                // `PotionContents.createItemStack(POTION, WATER)`, saved in the potion's short form.
+                let max = self.p.data.item("minecraft:potion").map_or(1, |i| i.max_stack);
+                let components = Some("{\"minecraft:potion_contents\":{potion:\"minecraft:water\"}}".to_string());
+                let water = Stack { item: "minecraft:potion".to_string(), count: 1, max, components };
+                self.consume_with(pos, slot, st, water)
+            } else {
+                self.thrown(pos, st)
+            }
         } else if item == "bucket" {
             match self.pickup(front) {
                 Some(filled) => self.consume_with_remainder(pos, slot, st, filled),
@@ -61,6 +80,26 @@ impl Sim {
                 Some(Stack { count: st.count - 1, ..st })
             } else {
                 self.note(pos, "puts a pumpkin on what stands in front, which the simulator does not check");
+                Some(st)
+            }
+        } else if item == "flint_and_steel" {
+            self.dispense_flint(pos, facing, st)
+        } else if item == "wither_skeleton_skull" {
+            if self.is_air(self.get(front)) && self.can_spawn_wither(front) {
+                // `RotationSegment.convertToSegment`: sixteenths of a turn from south, 0 up or down.
+                let rotation = match facing {
+                    Dir::South | Dir::Up | Dir::Down => 0,
+                    Dir::West => 4,
+                    Dir::North => 8,
+                    Dir::East => 12,
+                };
+                let b = self.p.data.block_index("minecraft:wither_skeleton_skull").expect("wither skull");
+                let skull = self.p.data.with(self.p.default_of(b), "rotation", &rotation.to_string());
+                self.set_block(front, skull, flag::ALL);
+                self.try_spawn_wither(front);
+                Some(Stack { count: st.count - 1, ..st })
+            } else {
+                self.note(pos, "puts a skull on what stands in front, which the simulator does not check");
                 Some(st)
             }
         } else if how.is_empty() || how == "equipment" {
@@ -90,6 +129,10 @@ impl Sim {
     fn consume_with_remainder(&mut self, pos: Pos, slot: usize, st: Stack, remainder: &str) -> Option<Stack> {
         let max = self.p.data.item(remainder).map_or(64, |i| i.max_stack);
         let rem = Stack { item: remainder.to_string(), count: 1, max, components: None };
+        self.consume_with(pos, slot, st, rem)
+    }
+
+    fn consume_with(&mut self, pos: Pos, slot: usize, st: Stack, rem: Stack) -> Option<Stack> {
         if st.count <= 1 {
             return Some(rem);
         }

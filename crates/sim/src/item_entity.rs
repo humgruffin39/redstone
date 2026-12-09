@@ -73,7 +73,11 @@ impl Sim {
         }
         // `Entity.baseTick`.
         self.fluid_interaction(i);
+        self.burn_tick(i);
         self.entities[i].first_tick = false;
+        if !self.entities[i].alive {
+            return;
+        }
         if let EntityKind::Item { pickup_delay, .. } = &mut self.entities[i].kind
             && *pickup_delay > 0
             && *pickup_delay != 32767

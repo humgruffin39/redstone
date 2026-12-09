@@ -1,6 +1,6 @@
-//! Golems built from blocks: `BlockPattern.find` and `CarvedPumpkinBlock`'s snow, iron and copper
-//! golem patterns. The blocks the game clears or changes are copied; the golem itself is noted
-//! until mobs are simulated.
+//! Mobs built from blocks: `BlockPattern.find`, `CarvedPumpkinBlock`'s snow, iron and copper
+//! golem patterns and `WitherSkullBlock`'s wither. The blocks the game clears or changes are
+//! copied; the mob itself is noted until mobs are simulated.
 
 use crate::Sim;
 use crate::blocks::{Kind, P};
@@ -16,6 +16,7 @@ enum Cell {
     Block(&'static str),
     Tag(&'static str),
     Pumpkin,
+    WitherSkull,
 }
 
 /// A one-aisle `BlockPattern`: rows from the top down, cells from the left.
@@ -59,6 +60,10 @@ const IRON_BASE: Pattern = Pattern { rows: &[&[Air, Any, Air], &[IRON, IRON, IRO
 const IRON_FULL: Pattern = Pattern { rows: &[&[Air, Pumpkin, Air], &[IRON, IRON, IRON], &[Air, IRON, Air]] };
 const COPPER_BASE: Pattern = Pattern { rows: &[&[Any], &[COPPER]] };
 const COPPER_FULL: Pattern = Pattern { rows: &[&[Pumpkin], &[COPPER]] };
+const SOUL: Cell = Tag("minecraft:wither_summon_base_blocks");
+const WITHER_BASE: Pattern = Pattern { rows: &[&[Any, Any, Any], &[SOUL, SOUL, SOUL], &[Air, SOUL, Air]] };
+const WITHER_FULL: Pattern =
+    Pattern { rows: &[&[WitherSkull, WitherSkull, WitherSkull], &[SOUL, SOUL, SOUL], &[Air, SOUL, Air]] };
 
 impl Sim {
     fn cell_takes(&self, c: Cell, s: StateId) -> bool {
@@ -69,6 +74,9 @@ impl Sim {
             Block(id) => info.id == id,
             Tag(t) => info.tags.iter().any(|x| x == t),
             Pumpkin => info.id == "minecraft:carved_pumpkin" || info.id == "minecraft:jack_o_lantern",
+            WitherSkull => {
+                info.id == "minecraft:wither_skeleton_skull" || info.id == "minecraft:wither_skeleton_wall_skull"
+            }
         }
     }
 
@@ -104,6 +112,32 @@ impl Sim {
     /// `CarvedPumpkinBlock.canSpawnGolem`, which a dispenser checks before placing a pumpkin.
     pub(crate) fn can_spawn_golem(&self, top: Pos) -> bool {
         [SNOW_BASE, IRON_BASE, COPPER_BASE].iter().any(|p| self.find(p, top).is_some())
+    }
+
+    fn peaceful(&self) -> bool {
+        self.p.data.settings.difficulty == "peaceful"
+    }
+
+    /// `WitherSkullBlock.canSpawnMob`, which a dispenser checks before placing a wither skull.
+    pub(crate) fn can_spawn_wither(&self, pos: Pos) -> bool {
+        pos.y >= self.p.data.settings.min_y + 2 && !self.peaceful() && self.find(&WITHER_BASE, pos).is_some()
+    }
+
+    /// `WitherSkullBlock.checkSpawn`: a third wither skeleton skull on soul sand makes a wither.
+    pub(crate) fn try_spawn_wither(&mut self, pos: Pos) {
+        if !self.cell_takes(WitherSkull, self.get(pos)) || pos.y < self.p.data.settings.min_y || self.peaceful() {
+            return;
+        }
+        let Some(m) = self.find(&WITHER_FULL, pos) else { return };
+        let cells: Vec<Pos> = (0..3).flat_map(|x| (0..3).map(move |y| (x, y))).map(|(x, y)| m.at(x, y)).collect();
+        for &c in &cells {
+            self.set_block(c, self.air(), flag::CLIENTS);
+        }
+        self.note(pos, "spawns a wither; the wither is not simulated");
+        let air = self.block(self.air());
+        for &c in &cells {
+            self.update_neighbors_at(c, air);
+        }
     }
 
     /// `CarvedPumpkinBlock.trySpawnGolem`, from `onPlace`.

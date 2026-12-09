@@ -34,7 +34,7 @@ impl Sim {
         let mut distance = 7;
         if self.p.kind(below) == Kind::Scaffolding {
             distance = self.p.index(below, P::Distance);
-        } else if self.sturdy(self.support(pos.below()), Dir::Up, Support::Full) {
+        } else if self.sturdy_pos(pos.below(), Dir::Up, Support::Full) {
             return 0;
         }
         for d in SIDES {
@@ -66,10 +66,14 @@ impl Sim {
     }
 
     /// `MultifaceBlock.canAttachTo`: a full face of its support or collision shape.
-    fn multiface_can_attach(&self, toward: Dir, n: Pos) -> bool {
-        let ns = self.support(n);
-        if self.sturdy(ns, toward.opposite(), Support::Full) {
+    pub(crate) fn multiface_can_attach(&self, toward: Dir, n: Pos) -> bool {
+        // A moving piston's support and collision shapes are both its block entity's.
+        if self.sturdy_pos(n, toward.opposite(), Support::Full) {
             return true;
+        }
+        let ns = self.get(n);
+        if self.p.kind(ns) == Kind::MovingPiston {
+            return false;
         }
         match self.p.data.state(ns).collision {
             rdk_core::data::Collision::Block => true,
@@ -123,8 +127,12 @@ impl Sim {
     fn connects(&self, me: StateId, n: StateId, at: Pos, d: Dir) -> bool {
         let face = d.opposite();
         let n_pos = at.offset(d);
-        let shape = if self.p.kind(n) == Kind::MovingPiston && self.get(n_pos) == n { self.support(n_pos) } else { n };
-        let solid = !self.exception_for_connection(n) && self.sturdy(shape, face, Support::Full);
+        let sturdy = if self.p.kind(n) == Kind::MovingPiston && self.get(n_pos) == n {
+            self.sturdy_pos(n_pos, face, Support::Full)
+        } else {
+            self.sturdy(n, face, Support::Full)
+        };
+        let solid = !self.exception_for_connection(n) && sturdy;
         match self.p.kind(me) {
             Kind::Fence => {
                 let same = self.tagged(n, "minecraft:fences")

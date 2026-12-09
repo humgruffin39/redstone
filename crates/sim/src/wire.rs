@@ -154,10 +154,9 @@ impl Sim {
         let rel = pos.offset(d);
         let rs = self.get(rel);
         if can_up {
-            let held = self.support(rel);
-            let placeable_above = self.p.info(rs).is_a("TrapDoorBlock") || self.wire_can_survive_on(held);
+            let placeable_above = self.p.info(rs).is_a("TrapDoorBlock") || self.wire_can_survive_on(rel);
             if placeable_above && self.wire_connects(self.get(rel.above()), None) {
-                return if self.sturdy(held, d.opposite(), rdk_core::data::Support::Full) {
+                return if self.sturdy_at(rel, d.opposite()) {
                     Side::Up
                 } else {
                     Side::Side
@@ -173,12 +172,12 @@ impl Sim {
     }
 
     /// `canSurviveOn`: the block below can hold wire.
-    pub(crate) fn wire_can_survive_on(&self, below: StateId) -> bool {
-        self.sturdy(below, Dir::Up, rdk_core::data::Support::Full) || self.is(below, self.p.t.hopper)
+    pub(crate) fn wire_can_survive_on(&self, below: Pos) -> bool {
+        self.sturdy_at(below, Dir::Up) || self.is(self.get(below), self.p.t.hopper)
     }
 
     pub(crate) fn wire_can_survive(&self, pos: Pos) -> bool {
-        self.wire_can_survive_on(self.support(pos.below()))
+        self.wire_can_survive_on(pos.below())
     }
 
     /// `RedstoneWireBlock.getSignal`.
@@ -197,7 +196,7 @@ impl Sim {
     pub(crate) fn wire_update_shape(&self, s: StateId, pos: Pos, dir: Dir, _ns: StateId) -> StateId {
         match dir {
             Dir::Down => {
-                if self.wire_can_survive_on(self.support(pos.below())) {
+                if self.wire_can_survive_on(pos.below()) {
                     s
                 } else {
                     self.air()

@@ -17,6 +17,7 @@ enum Rules {
     Shulker,
     Furnace,
     Crafter,
+    Brewing,
 }
 
 /// A container as `HopperBlockEntity.getContainerAt` finds it: one block entity, or the two
@@ -92,11 +93,13 @@ impl Sim {
             Rules::Furnace
         } else if info.is_a("CrafterBlock") {
             Rules::Crafter
+        } else if info.is_a("BrewingStandBlock") {
+            Rules::Brewing
         } else if ["ChestBlock", "BarrelBlock", "DispenserBlock"].iter().any(|c| info.is_a(c)) {
             Rules::Plain
         } else {
             if self.p.has_flag(s, rdk_core::data::flags::BLOCK_ENTITY)
-                && ["BrewingStandBlock", "ChiseledBookShelfBlock", "JukeboxBlock", "DecoratedPotBlock", "ShelfBlock"]
+                && ["ChiseledBookShelfBlock", "JukeboxBlock", "DecoratedPotBlock", "ShelfBlock"]
                     .iter()
                     .any(|c| info.is_a(c))
             {
@@ -174,12 +177,17 @@ impl Sim {
                 Dir::Up => vec![0],
                 _ => vec![1],
             },
+            Rules::Brewing => match face {
+                Dir::Up => vec![3],
+                Dir::Down => vec![0, 1, 2, 3],
+                _ => vec![0, 1, 2, 4],
+            },
             _ => (0..self.size(c)).collect(),
         }
     }
 
     fn worldly(c: Cont) -> bool {
-        matches!(c, Cont::Composter(..)) || matches!(slot_rules(c), Rules::Furnace | Rules::Shulker)
+        matches!(c, Cont::Composter(..)) || matches!(slot_rules(c), Rules::Furnace | Rules::Shulker | Rules::Brewing)
     }
 
     /// `HopperBlockEntity.isFullContainer`.
@@ -222,6 +230,11 @@ impl Sim {
                     }),
                 }
             }
+            Rules::Brewing => match slot {
+                4 => self.p.data.item(&st.item).is_some_and(|i| i.brewing_fuel.is_some()),
+                3 => self.p.data.brewing_reagent(&st.item),
+                _ => self.p.data.brewing_input(&st.item) && self.item(c, slot).is_none(),
+            },
             Rules::Plain | Rules::Hopper => true,
         }
     }
@@ -235,6 +248,7 @@ impl Sim {
             Rules::Furnace if face == Dir::Down && slot == 1 => {
                 self.p.data.item(&st.item).is_some_and(|i| i.has_tag("minecraft:furnace_fuel_bottom_takeable"))
             }
+            Rules::Brewing if slot == 3 => st.item == "minecraft:glass_bottle",
             _ => true,
         }
     }
@@ -289,6 +303,9 @@ impl Sim {
         self.put_stack(c, slot, st);
         if changed {
             let (p, _) = self.locate(c, slot);
+            if rules == Rules::Furnace {
+                self.furnace_input_set(p);
+            }
             self.be_changed(p);
         }
     }
@@ -703,13 +720,9 @@ impl Sim {
     /// A ticking block entity the simulator does not copy: noted when its ticking can matter.
     pub(crate) fn idle_ticker(&mut self, pos: Pos, s: StateId) {
         let info = self.p.info(s);
-        if info.is_a("AbstractFurnaceBlock") {
-            if self.inv(pos).is_some_and(|i| i.items[0].is_some()) {
-                self.note(pos, "smelts; cooking is not simulated");
-            }
-        } else if info.is_a("BrewingStandBlock") {
+        if info.is_a("CampfireBlock") {
             if self.inv(pos).is_some_and(|i| !i.is_empty()) {
-                self.note(pos, "brews; brewing is not simulated");
+                self.note(pos, "cooks; cooking is not simulated");
             }
         } else if matches!(self.p.kind(s), Kind::DaylightDetector) {
             self.note(pos, "follows the daylight, which is not simulated");
@@ -720,6 +733,10 @@ impl Sim {
             "AbstractSkullBlock",
             "EnderChestBlock",
             "EnchantingTableBlock",
+            // These tick only for sounds, animation, beams and effects on players and mobs.
+            "BellBlock",
+            "BeaconBlock",
+            "ConduitBlock",
         ]
         .iter()
         .any(|c| info.is_a(c))
