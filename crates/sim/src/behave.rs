@@ -102,6 +102,10 @@ impl Sim {
                 self.schedule(pos, self.block(s), 2, crate::ticks::priority::NORMAL);
                 s
             }
+            Kind::BubbleColumn => {
+                self.bubble_shape(s, pos, dir, ns);
+                s
+            }
             Kind::ConcretePowder => {
                 if self.touches_liquid(pos) {
                     self.concrete_of(s)
@@ -298,6 +302,8 @@ impl Sim {
         match self.p.kind(s) {
             Kind::Falling | Kind::ConcretePowder => self.falling_tick(s, pos),
             Kind::Scaffolding => self.scaffolding_tick(s, pos),
+            Kind::BubbleColumn => self.update_bubble_column(pos),
+            Kind::Liquid => self.update_bubble_column(pos),
             Kind::Repeater | Kind::Comparator => self.diode_tick(s, pos),
             Kind::RedstoneTorch | Kind::RedstoneWallTorch => self.torch_tick(s, pos),
             Kind::Observer => self.observer_tick(s, pos),

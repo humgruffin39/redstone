@@ -440,7 +440,8 @@ impl Sim {
         {
             self.schedule_fluid(pos, f, self.tick_delay(f.kind));
         }
-        self.bubble_note(s, pos);
+        let below = self.get(pos.below());
+        self.liquid_bubbles(s, pos, below);
     }
 
     /// `LiquidBlock.updateShape`, and the water tick every waterlogged block schedules there.
@@ -451,21 +452,10 @@ impl Sim {
                 self.schedule_fluid(pos, f, self.tick_delay(f.kind));
             }
             if dir == Dir::Down {
-                self.bubble_note(s, pos);
+                self.liquid_bubbles(s, pos, ns);
             }
         } else if self.p.has(s, P::Waterlogged) && self.p.flag(s, P::Waterlogged) {
             self.schedule_fluid(pos, f, self.tick_delay(f.kind));
-        }
-    }
-
-    fn bubble_note(&mut self, s: StateId, pos: Pos) {
-        if self.fluid(s).is_some_and(|f| f.kind == FluidKind::Water && f.source) {
-            let below = self.p.info(self.get(pos.below()));
-            if below.has_tag("minecraft:enables_bubble_column_drag_down")
-                || below.has_tag("minecraft:enables_bubble_column_push_up")
-            {
-                self.note(pos, "makes a bubble column, which is not simulated");
-            }
         }
     }
 }

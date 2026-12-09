@@ -61,6 +61,7 @@ pub enum Kind {
     /// Heads and skulls, which show whether they are powered.
     Skull,
     Shelf,
+    BubbleColumn,
     /// A block whose behaviour the simulator does not copy; its reactions are reported as uncertain.
     Unmodelled,
 }
@@ -111,6 +112,7 @@ const CLASSES: &[(&str, Kind)] = &[
     ("MultifaceBlock", Kind::Multiface),
     ("AbstractSkullBlock", Kind::Skull),
     ("ShelfBlock", Kind::Shelf),
+    ("BubbleColumnBlock", Kind::BubbleColumn),
     ("FallingBlock", Kind::Falling),
 ];
 
@@ -170,6 +172,7 @@ pub enum P {
     Bottom,
     HasBook,
     SideChain,
+    Drag,
 }
 
 const PROP_NAMES: &[(P, &str)] = &[
@@ -210,6 +213,7 @@ const PROP_NAMES: &[(P, &str)] = &[
     (P::Bottom, "bottom"),
     (P::HasBook, "has_book"),
     (P::SideChain, "side_chain"),
+    (P::Drag, "drag"),
 ];
 
 const PROPS: usize = 40;
@@ -253,6 +257,7 @@ pub struct Table {
     pub obsidian: u32,
     pub cobblestone: u32,
     pub basalt: u32,
+    pub bubble_column: u32,
 }
 
 impl Table {
@@ -299,6 +304,7 @@ impl Table {
             obsidian: id("minecraft:obsidian"),
             cobblestone: id("minecraft:cobblestone"),
             basalt: id("minecraft:basalt"),
+            bubble_column: id("minecraft:bubble_column"),
         }
     }
 }

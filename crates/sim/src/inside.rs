@@ -1,0 +1,367 @@
+//! Which blocks a moving entity touches in a tick, and in what order, as `Entity.checkInsideBlocks`
+//! and `BlockGetter.forEachBlockIntersectedBetween` walk them: the box where the entity started,
+//! the blocks its leading corner crosses, then the box where it ended. The order matters when two
+//! touched blocks push the same speed, and whether a block counts as touched "precisely" decides
+//! if bubble columns act on it.
+
+use crate::Sim;
+use crate::entity::{Aabb, cell, len_sqr};
+use rdk_core::Pos;
+use std::collections::HashSet;
+
+/// `Entity.Movement`: one recorded move, with the speed asked for when it came from `move`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Movement {
+    pub(crate) from: [f64; 3],
+    pub(crate) to: [f64; 3],
+    pub(crate) asked: Option<[f64; 3]>,
+}
+
+/// `Direction.axisStepOrder`: y first, then the smaller of x and z.
+fn axis_order(v: [f64; 3]) -> [usize; 3] {
+    if v[0].abs() < v[2].abs() { [1, 2, 0] } else { [1, 0, 2] }
+}
+
+fn sign(v: f64) -> i32 {
+    if v == 0.0 {
+        0
+    } else if v > 0.0 {
+        1
+    } else {
+        -1
+    }
+}
+
+fn frac(v: f64) -> f64 {
+    v - v.floor()
+}
+
+/// `BlockPos.betweenCornersInDirection`: the blocks of a box, starting from the corner the
+/// direction moves away from, sweeping the axes in `axisStepOrder`.
+fn corners_in_direction(a: [i32; 3], b: [i32; 3], dir: [f64; 3], out: &mut Vec<Pos>) {
+    let min = [a[0].min(b[0]), a[1].min(b[1]), a[2].min(b[2])];
+    let max = [a[0].max(b[0]), a[1].max(b[1]), a[2].max(b[2])];
+    let start = [0, 1, 2].map(|k| if dir[k] >= 0.0 { min[k] } else { max[k] });
+    let step = [0, 1, 2].map(|k| if dir[k] >= 0.0 { 1 } else { -1 });
+    let [f, s, t] = axis_order(dir);
+    for i in 0..=(max[f] - min[f]) {
+        for j in 0..=(max[s] - min[s]) {
+            for k in 0..=(max[t] - min[t]) {
+                let mut p = start;
+                p[f] += step[f] * i;
+                p[s] += step[s] * j;
+                p[t] += step[t] * k;
+                out.push(Pos::new(p[0], p[1], p[2]));
+            }
+        }
+    }
+}
+
+fn box_cells(b: &Aabb) -> ([i32; 3], [i32; 3]) {
+    ([cell(b[0]), cell(b[1]), cell(b[2])], [cell(b[3]), cell(b[4]), cell(b[5])])
+}
+
+/// `AABB.clipPoint` for one face.
+#[allow(clippy::too_many_arguments)]
+fn clip_point(
+    scale: &mut f64,
+    hit: &mut bool,
+    da: f64,
+    db: f64,
+    dc: f64,
+    point: f64,
+    min_b: f64,
+    max_b: f64,
+    min_c: f64,
+    max_c: f64,
+    from_a: f64,
+    from_b: f64,
+    from_c: f64,
+) {
+    let s = (point - from_a) / da;
+    let pb = from_b + s * db;
+    let pc = from_c + s * dc;
+    if 0.0 < s && s < *scale && min_b - 1.0e-7 < pb && pb < max_b + 1.0e-7 && min_c - 1.0e-7 < pc && pc < max_c + 1.0e-7 {
+        *scale = s;
+        *hit = true;
+    }
+}
+
+/// The static `AABB.clip`: where the segment first enters the box from outside.
+fn clip(b: &Aabb, from: [f64; 3], to: [f64; 3]) -> Option<[f64; 3]> {
+    let d = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+    let mut scale = 1.0;
+    let mut hit = false;
+    let [fx, fy, fz] = from;
+    let [dx, dy, dz] = d;
+    if dx > 1.0e-7 {
+        clip_point(&mut scale, &mut hit, dx, dy, dz, b[0], b[1], b[4], b[2], b[5], fx, fy, fz);
+    } else if dx < -1.0e-7 {
+        clip_point(&mut scale, &mut hit, dx, dy, dz, b[3], b[1], b[4], b[2], b[5], fx, fy, fz);
+    }
+    if dy > 1.0e-7 {
+        clip_point(&mut scale, &mut hit, dy, dz, dx, b[1], b[2], b[5], b[0], b[3], fy, fz, fx);
+    } else if dy < -1.0e-7 {
+        clip_point(&mut scale, &mut hit, dy, dz, dx, b[4], b[2], b[5], b[0], b[3], fy, fz, fx);
+    }
+    if dz > 1.0e-7 {
+        clip_point(&mut scale, &mut hit, dz, dx, dy, b[2], b[0], b[3], b[1], b[4], fz, fx, fy);
+    } else if dz < -1.0e-7 {
+        clip_point(&mut scale, &mut hit, dz, dx, dy, b[5], b[0], b[3], b[1], b[4], fz, fx, fy);
+    }
+    hit.then_some([fx + scale * dx, fy + scale * dy, fz + scale * dz])
+}
+
+/// `BlockGetter.getFurthestCorner`.
+fn furthest_corner(d: [f64; 3]) -> [i32; 3] {
+    let (xd, yd, zd) = (d[0].abs(), d[1].abs(), d[2].abs());
+    let xs = if d[0] >= 0.0 { 1 } else { -1 };
+    let ys = if d[1] >= 0.0 { 1 } else { -1 };
+    let zs = if d[2] >= 0.0 { 1 } else { -1 };
+    if xd <= yd && xd <= zd {
+        [-xs, -zs, ys]
+    } else if yd <= zd {
+        [zs, -ys, -xs]
+    } else {
+        [-ys, xs, -zs]
+    }
+}
+
+/// `BlockGetter.forEachBlockIntersectedBetween`: each block with the step it was reached in.
+pub(crate) fn blocks_between(from: [f64; 3], to: [f64; 3], target: &Aabb) -> Vec<(Pos, i32)> {
+    let travel = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+    let mut out = Vec::new();
+    let tiny = 1.0e-5f32 as f64;
+    if len_sqr(travel) < tiny * tiny {
+        let (a, b) = box_cells(target);
+        for z in a[2]..=b[2] {
+            for y in a[1]..=b[1] {
+                for x in a[0]..=b[0] {
+                    out.push((Pos::new(x, y, z), 0));
+                }
+            }
+        }
+        return out;
+    }
+    let mut seen = HashSet::new();
+    let start = [
+        target[0] - travel[0],
+        target[1] - travel[1],
+        target[2] - travel[2],
+        target[3] - travel[0],
+        target[4] - travel[1],
+        target[5] - travel[2],
+    ];
+    let mut cells = Vec::new();
+    let (a, b) = box_cells(&start);
+    corners_in_direction(a, b, travel, &mut cells);
+    for p in cells.drain(..) {
+        seen.insert(p);
+        out.push((p, 0));
+    }
+    let size = [target[3] - target[0], target[4] - target[1], target[5] - target[2]];
+    let corner = furthest_corner(travel);
+    let centre = [
+        (target[0] + target[3]) * 0.5,
+        (target[1] + target[4]) * 0.5,
+        (target[2] + target[5]) * 0.5,
+    ];
+    let to_corner = [0, 1, 2].map(|k| centre[k] + size[k] * 0.5 * corner[k] as f64);
+    let from_corner = [0, 1, 2].map(|k| to_corner[k] - travel[k]);
+    let mut at = from_corner.map(cell);
+    let sg = travel.map(sign);
+    let t_delta = [0, 1, 2].map(|k| if sg[k] == 0 { f64::MAX } else { sg[k] as f64 / travel[k] });
+    let mut t = [0, 1, 2].map(|k| {
+        t_delta[k] * if sg[k] > 0 { 1.0 - frac(from_corner[k]) } else { frac(from_corner[k]) }
+    });
+    let mut iterations = 0;
+    while t[0] <= 1.0 || t[1] <= 1.0 || t[2] <= 1.0 {
+        let k = if t[0] < t[1] {
+            if t[0] < t[2] { 0 } else { 2 }
+        } else if t[1] < t[2] {
+            1
+        } else {
+            2
+        };
+        at[k] += sg[k];
+        t[k] += t_delta[k];
+        let unit = [
+            at[0] as f64,
+            at[1] as f64,
+            at[2] as f64,
+            at[0] as f64 + 1.0,
+            at[1] as f64 + 1.0,
+            at[2] as f64 + 1.0,
+        ];
+        let Some(hit) = clip(&unit, from_corner, to_corner) else { continue };
+        iterations += 1;
+        let e = 1.0e-5f32 as f64;
+        let ch = [0, 1, 2].map(|k| hit[k].clamp(at[k] as f64 + e, at[k] as f64 + 1.0 - e));
+        let opposite = [0, 1, 2].map(|k| cell(ch[k] - size[k] * corner[k] as f64));
+        corners_in_direction(at, opposite, travel, &mut cells);
+        for p in cells.drain(..) {
+            if seen.insert(p) {
+                out.push((p, iterations));
+            }
+        }
+    }
+    let (a, b) = box_cells(target);
+    corners_in_direction(a, b, travel, &mut cells);
+    for p in cells.drain(..) {
+        if seen.insert(p) {
+            out.push((p, iterations + 1));
+        }
+    }
+    out
+}
+
+/// `AABB.intersects(BlockPos)`.
+pub(crate) fn meets_block(b: &Aabb, p: Pos) -> bool {
+    let (x, y, z) = (p.x as f64, p.y as f64, p.z as f64);
+    b[0] < x + 1.0 && b[3] > x && b[1] < y + 1.0 && b[4] > y && b[2] < z + 1.0 && b[5] > z
+}
+
+impl Sim {
+    /// `Entity.addMovementThisTick`: long lists fold their first two moves together.
+    pub(crate) fn record_move(&mut self, i: usize, m: Movement) {
+        let moves = &mut self.entities[i].moves;
+        if moves.len() >= 100 {
+            let first = moves.remove(0);
+            let second = moves.remove(0);
+            moves.insert(0, Movement { from: first.from, to: second.to, asked: None });
+        }
+        moves.push(m);
+    }
+
+    /// `Entity.applyEffectsFromBlocks()`: this tick's moves, or the step from where the tick began.
+    pub(crate) fn apply_block_effects(&mut self, i: usize) {
+        let e = &mut self.entities[i];
+        e.last_moves = std::mem::take(&mut e.moves);
+        let pos = e.pos;
+        match e.last_moves.last() {
+            None => e.last_moves.push(Movement { from: e.old_pos, to: pos, asked: None }),
+            Some(last) => {
+                let d = [pos[0] - last.to[0], pos[1] - last.to[1], pos[2] - last.to[2]];
+                if len_sqr(d) > 9.9999994e-11f32 as f64 {
+                    let from = last.to;
+                    e.last_moves.push(Movement { from, to: pos, asked: None });
+                }
+            }
+        }
+        self.apply_effects_along(i);
+    }
+
+    /// `Entity.applyEffectsFromBlocks(List)`, over the moves last recorded; an item lying still
+    /// repeats its previous tick's.
+    pub(crate) fn apply_effects_along(&mut self, i: usize) {
+        // `isAffectedByBlocks`: an entity being pushed out of a block touches nothing.
+        if !self.entities[i].alive || self.entities[i].no_physics {
+            return;
+        }
+        if self.entities[i].on_ground {
+            let at = self.on_pos(i, 0.2f32 as f64);
+            self.step_on(i, at);
+        }
+        let moves = self.entities[i].last_moves.clone();
+        let mut visited = HashSet::new();
+        for m in moves {
+            let mut pos = m.from;
+            let delta = [m.to[0] - m.from[0], m.to[1] - m.from[1], m.to[2] - m.from[2]];
+            let mut left = 16;
+            match m.asked {
+                Some(asked) if len_sqr(delta) > 0.0 => {
+                    for k in axis_order(asked) {
+                        if delta[k] != 0.0 {
+                            let mut to = pos;
+                            to[k] += delta[k];
+                            left -= self.touch_between(i, pos, to, &mut visited, left);
+                            pos = to;
+                        }
+                    }
+                }
+                _ => left -= self.touch_between(i, m.from, m.to, &mut visited, 16),
+            }
+            if left <= 0 {
+                self.touch_between(i, m.to, m.to, &mut visited, 1);
+            }
+        }
+    }
+
+    /// One leg of `Entity.checkInsideBlocks`; returns how many steps it used.
+    fn touch_between(&mut self, i: usize, from: [f64; 3], to: [f64; 3], visited: &mut HashSet<Pos>, max: i32) -> i32 {
+        let b = self.entities[i].box_at(to);
+        let e = 1.0e-5f32 as f64;
+        let target = [b[0] + e, b[1] + e, b[2] + e, b[3] - e, b[4] - e, b[5] - e];
+        let d = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+        let far = 0.9999900000002526f64;
+        let moved_far = len_sqr(d) > far * far;
+        let mut last = 0;
+        for (p, step) in blocks_between(from, to, &target) {
+            if !self.entities[i].alive || step >= max {
+                break;
+            }
+            last = step;
+            let s = self.get(p);
+            if self.p.is_air(s) {
+                continue;
+            }
+            // Every block the simulator acts on here takes the whole cell as its inside shape;
+            // cauldrons, portals, powder snow and tripwire narrow it, and are noted when touched.
+            if visited.insert(p) {
+                let precise = moved_far || meets_block(&target, p);
+                self.entity_inside(i, s, p, precise);
+            }
+        }
+        last + 1
+    }
+}
+
+impl Sim {
+    /// `Block.stepOn` for the block under an entity on the ground.
+    fn step_on(&mut self, i: usize, at: Pos) {
+        let s = self.get(at);
+        let info = self.p.info(s);
+        if info.is_a("SlimeBlock") {
+            let v = &mut self.entities[i].vel;
+            let dy = v[1].abs();
+            if dy < 0.1 {
+                let scale = 0.4 + dy * 0.2;
+                v[0] *= scale;
+                v[2] *= scale;
+            }
+        } else if info.is_a("RedStoneOreBlock") {
+            if !self.p.flag(s, crate::blocks::P::Lit) {
+                self.set_block(at, self.p.with_flag(s, crate::blocks::P::Lit, true), crate::level::flag::ALL);
+                self.note(at, "redstone ore lit by an entity goes dark at a random tick, which the simulator does not copy");
+            }
+        } else if info.is_a("SculkSensorBlock") || info.is_a("SculkShriekerBlock") {
+            self.note(at, "an entity steps on a sculk block, whose vibrations are not simulated");
+        }
+    }
+
+    /// `BlockState.entityInside` for the blocks the simulator copies.
+    fn entity_inside(&mut self, i: usize, s: rdk_core::data::StateId, p: Pos, precise: bool) {
+        use crate::blocks::Kind;
+        match self.p.kind(s) {
+            Kind::Hopper => self.hopper_entity_inside(p, i),
+            Kind::BubbleColumn => self.bubble_inside(i, s, p, precise),
+            Kind::PressurePlate => {
+                let old = self.own_signal(s, p);
+                if old == 0 {
+                    self.plate_check(s, p, old);
+                }
+            }
+            _ => {
+                let info = self.p.info(s);
+                if info.is_a("WebBlock") {
+                    self.entities[i].stuck = [0.25, 0.05f32 as f64, 0.25];
+                } else if info.is_a("PowderSnowBlock") {
+                    self.entities[i].stuck = [0.9f32 as f64, 1.5, 0.9f32 as f64];
+                    self.note(p, "an entity is in powder snow, whose freezing and fire effects are not simulated");
+                } else if info.overrides("entityInside") {
+                    self.note(p, "an entity is inside a block whose effect on it is not simulated");
+                }
+            }
+        }
+    }
+}

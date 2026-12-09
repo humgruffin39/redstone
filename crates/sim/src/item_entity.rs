@@ -3,7 +3,6 @@
 //! seeded randomness, as the game's do from its own.
 
 use crate::Sim;
-use crate::blocks::Kind;
 use crate::entity::{Aabb, EntityKind, cell, intersects};
 use crate::world::Stack;
 use rdk_core::{Dir, Pos};
@@ -100,7 +99,7 @@ impl Sim {
         let e = &self.entities[i];
         let still = e.on_ground && e.vel[0] * e.vel[0] + e.vel[2] * e.vel[2] <= 1.0e-5f32 as f64;
         if still && !(e.ticks as u64 + e.uid).is_multiple_of(4) {
-            self.apply_block_effects(i);
+            self.apply_effects_along(i);
         } else {
             self.entity_move(i, self.entities[i].vel);
             self.apply_block_effects(i);
@@ -231,44 +230,8 @@ impl Sim {
         }
     }
 
-    /// `Entity.applyEffectsFromBlocks`: `entityInside` of the blocks the entity is in.
-    pub(crate) fn apply_block_effects(&mut self, i: usize) {
-        // `isAffectedByBlocks`: an entity being pushed out of a block touches nothing.
-        if self.entities[i].no_physics {
-            return;
-        }
-        let b = self.entities[i].aabb();
-        let inner = [b[0] + 1.0e-5, b[1] + 1.0e-5, b[2] + 1.0e-5, b[3] - 1.0e-5, b[4] - 1.0e-5, b[5] - 1.0e-5];
-        for x in cell(inner[0])..=cell(inner[3]) {
-            for y in cell(inner[1])..=cell(inner[4]) {
-                for z in cell(inner[2])..=cell(inner[5]) {
-                    if !self.entities[i].alive {
-                        return;
-                    }
-                    let p = Pos::new(x, y, z);
-                    let s = self.get(p);
-                    match self.p.kind(s) {
-                        Kind::Hopper => self.hopper_entity_inside(p, i),
-                        Kind::PressurePlate => {
-                            let old = self.own_signal(s, p);
-                            if old == 0 {
-                                self.plate_check(s, p, old);
-                            }
-                        }
-                        _ => {
-                            let info = self.p.info(s);
-                            if info.is_a("TripWireBlock") || info.is_a("WebBlock") || info.is_a("BubbleColumnBlock") {
-                                self.note(p, "an entity is inside a block whose effect on it is not simulated");
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     /// `HopperBlockEntity.entityInside`.
-    fn hopper_entity_inside(&mut self, pos: Pos, i: usize) {
+    pub(crate) fn hopper_entity_inside(&mut self, pos: Pos, i: usize) {
         if self.item_stack(i).is_none_or(|s| s.count == 0) {
             return;
         }

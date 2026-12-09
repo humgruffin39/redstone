@@ -604,3 +604,30 @@ fn powered_shelves_link_up_three_in_a_row() {
     let parts: Vec<String> = (0..4).map(|x| part(&t, x)).collect();
     assert_eq!(parts, ["unconnected", "unconnected", "unconnected", "unconnected"]);
 }
+
+#[test]
+fn water_over_soul_sand_turns_into_a_bubble_column_and_back() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 1, 0), "soul_sand");
+    for y in 2..=4 {
+        for (x, z) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            t.place((x, y, z), "glass");
+        }
+        let w = t.s("water");
+        assert!(t.sim.set(Pos::new(0, y, 0), w));
+    }
+    t.sim.run(19);
+    assert_eq!(t.name((0, 4, 0)), "water[level=0]", "a second has not passed yet");
+    t.sim.run(2);
+    for y in 2..=4 {
+        assert_eq!(t.name((0, y, 0)), "bubble_column[drag=false]");
+    }
+    let m = t.s("magma_block");
+    assert!(t.sim.set(Pos::new(0, 1, 0), m));
+    t.sim.run(6);
+    assert_eq!(t.name((0, 4, 0)), "bubble_column[drag=true]");
+    assert!(t.sim.mine(Pos::new(0, 1, 0)));
+    t.sim.run(6);
+    assert_eq!(t.name((0, 2, 0)), "water[level=0]");
+    assert_eq!(t.name((0, 4, 0)), "water[level=0]");
+}

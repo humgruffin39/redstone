@@ -34,6 +34,8 @@ pub struct Entity {
     pub ticks: u32,
     pub(crate) cause: Ctx,
     pub(crate) no_physics: bool,
+    /// `stuckSpeedMultiplier`, set by cobwebs and powder snow for the next move.
+    pub(crate) stuck: [f64; 3],
     pub(crate) vertical_collision: bool,
     pub(crate) horizontal_collision: bool,
     pub(crate) support: Option<Pos>,
@@ -42,6 +44,11 @@ pub struct Entity {
     /// How deep the entity stands in water and in lava, from the last fluid update.
     pub(crate) in_water: f64,
     pub(crate) in_lava: f64,
+    /// Where it was when its tick began (`Entity.oldPosition`).
+    pub(crate) old_pos: [f64; 3],
+    /// `movementThisTick` and `finalMovementsThisTick`.
+    pub(crate) moves: Vec<crate::inside::Movement>,
+    pub(crate) last_moves: Vec<crate::inside::Movement>,
     /// The entity section it is in and when it arrived there, for query order.
     section: (i32, i32, i32),
     arrived: u64,
@@ -65,8 +72,8 @@ fn section_key(s: (i32, i32, i32)) -> i64 {
 }
 
 impl Entity {
-    /// Width and height, as the entity type's dimensions give them.
-    pub fn size(&self) -> (f64, f64) {
+    /// Width and height, as the entity type's dimensions give them, in the game's floats.
+    pub fn size(&self) -> (f32, f32) {
         match self.kind {
             EntityKind::FallingBlock { .. } => (0.98, 0.98),
             EntityKind::Item { .. } => (0.25, 0.25),
@@ -74,9 +81,15 @@ impl Entity {
     }
 
     pub fn aabb(&self) -> Aabb {
+        self.box_at(self.pos)
+    }
+
+    /// `EntityDimensions.makeBoundingBox`: half the width is taken in floats.
+    pub(crate) fn box_at(&self, at: [f64; 3]) -> Aabb {
         let (w, h) = self.size();
-        let [x, y, z] = self.pos;
-        let r = w / 2.0;
+        let [x, y, z] = at;
+        let r = (w / 2.0) as f64;
+        let h = h as f64;
         [x - r, y, z - r, x + r, y + h, z + r]
     }
 
@@ -116,7 +129,7 @@ pub(crate) fn collide_axis(axis: usize, b: &Aabb, boxes: &[Aabb], mut d: f64) ->
     d
 }
 
-fn len_sqr(v: [f64; 3]) -> f64 {
+pub(crate) fn len_sqr(v: [f64; 3]) -> f64 {
     v[0] * v[0] + v[1] * v[1] + v[2] * v[2]
 }
 
@@ -143,6 +156,7 @@ impl Sim {
             ticks: 0,
             cause: self.ctx,
             no_physics: false,
+            stuck: [0.0; 3],
             vertical_collision: false,
             horizontal_collision: false,
             support: None,
@@ -150,6 +164,9 @@ impl Sim {
             first_tick: true,
             in_water: 0.0,
             in_lava: 0.0,
+            old_pos: pos,
+            moves: Vec::new(),
+            last_moves: Vec::new(),
             section,
             arrived,
         });
@@ -356,12 +373,21 @@ impl Sim {
             e.vertical_collision = false;
             return;
         }
+        let mut delta = delta;
+        let stuck = self.entities[i].stuck;
+        if len_sqr(stuck) > EPS {
+            delta = [delta[0] * stuck[0], delta[1] * stuck[1], delta[2] * stuck[2]];
+            self.entities[i].stuck = [0.0; 3];
+            self.entities[i].vel = [0.0; 3];
+        }
         let b = self.entities[i].aabb();
         let movement = self.move_box(&b, delta);
         let len = len_sqr(movement);
         if len > EPS || len_sqr(delta) - len < EPS {
             let p = self.entities[i].pos;
-            self.set_entity_pos(i, [p[0] + movement[0], p[1] + movement[1], p[2] + movement[2]]);
+            let to = [p[0] + movement[0], p[1] + movement[1], p[2] + movement[2]];
+            self.record_move(i, crate::inside::Movement { from: p, to, asked: Some(delta) });
+            self.set_entity_pos(i, to);
         }
         let x_hit = (delta[0] - movement[0]).abs() >= 1.0e-5;
         let z_hit = (delta[2] - movement[2]).abs() >= 1.0e-5;
@@ -563,6 +589,7 @@ impl Sim {
             let pos = self.entities[i].block_pos();
             let id = self.queued_node(cause, Via::Entity, pos, What::EntityTicked);
             let saved = self.enter((id, Via::Direct));
+            self.entities[i].old_pos = self.entities[i].pos;
             self.entities[i].ticks += 1;
             match self.entities[i].kind {
                 EntityKind::FallingBlock { .. } => self.falling_entity_tick(i),

@@ -7,6 +7,7 @@
 mod ac;
 mod act;
 mod behave;
+mod bubble;
 pub mod blocks;
 mod causes;
 mod diode;
@@ -15,6 +16,7 @@ mod entity;
 mod falling;
 mod fluids;
 mod golem;
+mod inside;
 mod item_entity;
 mod items;
 mod level;

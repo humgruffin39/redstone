@@ -243,6 +243,30 @@ fn items_move_as_in_the_game() {
         ("hopper", &[(0, 0, 0, "hopper[facing=down,enabled=true]")], [0.0, 0.0, 0.0]),
         ("wooden plate", &[(0, 0, 0, "stone"), (0, 1, 0, "oak_pressure_plate[powered=false]")], [0.0, 0.0, 0.0]),
         ("weighted plate", &[(0, 0, 0, "stone"), (0, 1, 0, "light_weighted_pressure_plate[power=0]")], [0.0, 0.0, 0.0]),
+        (
+            "bubbles up",
+            &[
+                (0, 0, 0, "soul_sand"),
+                (0, 1, 0, "bubble_column[drag=false]"),
+                (0, 2, 0, "bubble_column[drag=false]"),
+                (0, 3, 0, "bubble_column[drag=false]"),
+                (0, 4, 0, "bubble_column[drag=false]"),
+            ],
+            [0.0, 0.0, 0.0],
+        ),
+        (
+            "bubbles down",
+            &[
+                (0, 0, 0, "magma_block"),
+                (0, 1, 0, "bubble_column[drag=true]"),
+                (0, 2, 0, "bubble_column[drag=true]"),
+                (0, 3, 0, "bubble_column[drag=true]"),
+                (0, 4, 0, "bubble_column[drag=true]"),
+            ],
+            [0.0, 0.3, 0.0],
+        ),
+        ("cobweb", &[(0, 0, 0, "stone"), (0, 1, 0, "cobweb"), (1, 0, 0, "stone")], [0.1, 0.0, 0.0]),
+        ("slime bounce", &[(0, 0, 0, "slime_block"), (1, 0, 0, "slime_block")], [0.12, 0.0, 0.0]),
     ];
     let mut bad = Vec::new();
     for (name, blocks, vel) in floors {
