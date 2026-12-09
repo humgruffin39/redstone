@@ -144,8 +144,8 @@ pub fn read(root: &Nbt) -> Result<Schematic> {
         volume: v,
         name: meta.and_then(|m| text(get(m, "Name"))).unwrap_or_default().to_string(),
         author: meta.and_then(|m| text(get(m, "Author"))).unwrap_or_default().to_string(),
-        // Litematica takes files without a data version, from before version 5, to be from 1.12.
-        data_version: int(get(root, "MinecraftDataVersion")).unwrap_or(LEGACY_DATA_VERSION) as i32,
+        // Litematica raises a missing or lower data version, as 1.12 builds wrote 0, to 1.12's.
+        data_version: int(get(root, "MinecraftDataVersion")).unwrap_or(0).max(LEGACY_DATA_VERSION) as i32,
     })
 }
 
