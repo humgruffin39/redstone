@@ -261,6 +261,14 @@ impl Sim {
                 s
             }
             "DoublePlantBlock" | "SmallDripleafBlock" => self.double_plant_shape(s, pos, dir, ns)?,
+            "TripWireBlock" => {
+                if dir.axis() == Axis::Y {
+                    s
+                } else {
+                    let v = if self.tripwire_connects(ns, dir) { "true" } else { "false" };
+                    self.p.data.with(s, dir.name(), v)
+                }
+            }
             "CampfireBlock" => {
                 if dir == Dir::Down {
                     let hay = self.p.info(ns).id == "minecraft:hay_block";
@@ -552,6 +560,8 @@ impl Sim {
     pub(crate) fn class_tick(&mut self, s: StateId, pos: Pos) -> bool {
         let Some(class) = self.p.info(s).declarer("tick") else { return false };
         match class {
+            "TripWireBlock" => self.tripwire_tick(pos),
+            "TripWireHookBlock" => self.hook_calculate(pos, s, false, true, -1, None),
             "CactusBlock" => {
                 if self.class_can_survive(s, pos) == Some(false) {
                     self.destroy_block(pos, true, crate::level::UPDATE_LIMIT);

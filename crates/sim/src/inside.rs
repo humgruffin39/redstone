@@ -360,18 +360,23 @@ impl Sim {
             if self.p.is_air(s) {
                 continue;
             }
-            // Every block the simulator acts on here takes the whole cell as its inside shape;
-            // cauldrons and tripwire narrow it, and are noted when touched.
+            // `getEntityInsideCollisionShape`: the whole cell, but for the blocks that narrow it.
+            let inside_block = match self.inside_shape(s, p) {
+                None => true,
+                Some(part) => self.sweeps_into(i, from, to, &part),
+            };
             let fluid = self.fluid(s).map(|f| {
                 let h = self.fluid_height(p) as f64;
                 let (x, y, z) = (p.x as f64, p.y as f64, p.z as f64);
                 (f, [x, y, z, x + 1.0, y + h, z + 1.0])
             });
             let in_fluid = fluid.is_some_and(|(_, b)| self.sweeps_into(i, from, to, &b));
-            if visited.insert(p) {
-                fx.advance(step);
-                let precise = moved_far || meets_block(&target, p);
-                self.entity_inside(i, s, p, precise, fx);
+            if (inside_block || in_fluid) && visited.insert(p) {
+                if inside_block {
+                    fx.advance(step);
+                    let precise = moved_far || meets_block(&target, p);
+                    self.entity_inside(i, s, p, precise, fx);
+                }
                 if in_fluid && let Some((f, _)) = fluid {
                     fx.advance(step);
                     if f.kind == crate::fluids::FluidKind::Lava {
@@ -389,6 +394,18 @@ impl Sim {
 }
 
 impl Sim {
+    /// `getEntityInsideCollisionShape` where it is narrower than the cell, as a box in the world.
+    fn inside_shape(&mut self, s: rdk_core::data::StateId, p: Pos) -> Option<Aabb> {
+        if self.is_tripwire(s) {
+            return Some(self.tripwire_box(s, p));
+        }
+        let info = self.p.info(s);
+        if info.overrides("getEntityInsideCollisionShape") {
+            self.note(p, "an entity meets a block that narrows where it feels entities, which the simulator does not copy");
+        }
+        None
+    }
+
     /// `Block.stepOn` for the block under an entity on the ground.
     fn step_on(&mut self, i: usize, at: Pos) {
         let s = self.get(at);
@@ -421,6 +438,11 @@ impl Sim {
                 let old = self.own_signal(s, p);
                 if old == 0 {
                     self.plate_check(s, p, old);
+                }
+            }
+            _ if self.is_tripwire(s) => {
+                if !self.p.flag(s, crate::blocks::P::Powered) && !self.ticks.has(p, self.block(s)) {
+                    self.tripwire_check(p, true);
                 }
             }
             _ => {

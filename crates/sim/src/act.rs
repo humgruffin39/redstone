@@ -195,6 +195,7 @@ impl Sim {
                     let upper = self.p.with_text(placed, P::Half, "upper");
                     self.set_block(pos.above(), upper, flag::ALL);
                 }
+                _ if self.is_hook(placed) => self.hook_calculate(pos, placed, false, false, -1, None),
                 // `WitherSkullBlock.setPlacedBy`.
                 _ if self.p.info(placed).is_a("WitherSkullBlock") || self.p.info(placed).is_a("WitherWallSkullBlock") => {
                     self.try_spawn_wither(pos)

@@ -13,6 +13,7 @@ mod burn;
 pub mod blocks;
 mod causes;
 mod cook;
+mod tripwire;
 pub mod coverage;
 mod diode;
 mod dispense;

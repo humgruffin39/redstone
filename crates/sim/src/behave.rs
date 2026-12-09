@@ -271,6 +271,11 @@ impl Sim {
             }
             Kind::Liquid => self.liquid_check(s, pos),
             Kind::Unmodelled | Kind::Plain if self.p.info(s).is_a("BaseFireBlock") => self.fire_on_place(s, pos, old),
+            Kind::Unmodelled if self.is_tripwire(s) => {
+                if fresh {
+                    self.tripwire_update_source(pos, s);
+                }
+            }
             Kind::Unmodelled if self.p.info(s).overrides("onPlace") => {
                 self.note(pos, "reacts to being placed in a way the simulator does not copy")
             }
@@ -301,6 +306,10 @@ impl Sim {
                     self.update_neighbors_at(pos.below(), b);
                 }
             }
+            _ if !moved && self.is_tripwire(s) => {
+                self.tripwire_update_source(pos, self.p.with_flag(s, P::Powered, true));
+            }
+            _ if !moved && self.is_hook(s) => self.hook_on_removed(s, pos),
             _ => {
                 if crate::level::container_size(self.p.info(s)).is_some() {
                     self.update_neighbour_for_output_signal(pos, self.block(s));

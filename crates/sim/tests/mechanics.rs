@@ -869,3 +869,39 @@ fn plants_keep_to_the_ground_their_own_class_allows() {
     assert!(t.sim.mine(Pos::new(7, 1, 0)));
     assert_eq!(t.name((7, 2, 0)), "air");
 }
+
+fn tripwire_line(t: &mut T) {
+    t.put((0, 1, 0), "stone");
+    t.put((5, 1, 0), "stone");
+    for x in [2, 3] {
+        t.put((x, 1, 0), "tripwire[attached=false,disarmed=false,east=true,north=false,powered=false,south=false,west=true]");
+    }
+    t.place((1, 1, 0), "tripwire_hook[attached=false,facing=east,powered=false]");
+    t.place((4, 1, 0), "tripwire_hook[attached=false,facing=west,powered=false]");
+}
+
+#[test]
+fn an_item_on_a_tripwire_powers_both_hooks() {
+    let mut t = T::new(Wires::Vanilla);
+    tripwire_line(&mut t);
+    assert_eq!(t.prop((1, 1, 0), "attached"), "true");
+    assert_eq!(t.prop((4, 1, 0), "attached"), "true");
+    assert_eq!(t.prop((2, 1, 0), "attached"), "true");
+    t.sim.summon_item([2.5, 1.5, 0.5], [0.0, 0.0, 0.0], "minecraft:stone", 1, 1);
+    t.sim.run(10);
+    assert_eq!(t.prop((2, 1, 0), "powered"), "true");
+    assert_eq!(t.prop((1, 1, 0), "powered"), "true");
+    assert_eq!(t.prop((4, 1, 0), "powered"), "true");
+}
+
+#[test]
+fn cutting_a_tripwire_pulses_its_hooks() {
+    let mut t = T::new(Wires::Vanilla);
+    tripwire_line(&mut t);
+    assert!(t.sim.mine(Pos::new(3, 1, 0)));
+    assert_eq!(t.prop((4, 1, 0), "powered"), "true", "the hook takes the cut wire as pressed");
+    t.sim.run(11);
+    assert_eq!(t.prop((4, 1, 0), "powered"), "false");
+    assert_eq!(t.prop((4, 1, 0), "attached"), "false");
+    assert_eq!(t.prop((1, 1, 0), "attached"), "false");
+}
