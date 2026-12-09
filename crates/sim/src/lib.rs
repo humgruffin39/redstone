@@ -30,6 +30,7 @@ mod item_entity;
 mod items;
 mod level;
 mod nature;
+mod light;
 mod piston;
 mod portal;
 mod placing;
@@ -265,6 +266,7 @@ pub struct Sim {
     pub(crate) noclip: Option<rdk_core::Dir>,
     pub(crate) rules: Rules,
     pub(crate) world: world::Blocks,
+    pub(crate) light: light::Light,
     pub(crate) bes: Entities,
     pub(crate) ticks: Ticks,
     pub(crate) fluid_ticks: Ticks,
@@ -299,10 +301,12 @@ impl Sim {
         let random_ticks: Arc<[bool]> =
             p.data.states.iter().map(|s| s.flags & rdk_core::data::flags::RANDOM_TICKS != 0).collect();
         let world = world::Blocks::new(p.t.air, p.t.void_air, random_ticks);
+        let light = light::Light::new(&p.data, p.t.air);
         Sim {
             p,
             rules,
             world,
+            light,
             bes: Entities::default(),
             ticks: Ticks::default(),
             fluid_ticks: Ticks::default(),

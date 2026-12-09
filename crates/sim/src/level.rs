@@ -424,6 +424,7 @@ impl Sim {
             }
         }
         self.bes.end();
+        self.bound_light_log();
         self.ran += 1;
         self.phase = Phase::Action;
     }

@@ -56,11 +56,22 @@ pub struct Blocks {
     /// (`LevelChunkSection.tickingBlockCount`).
     random_ticks: std::sync::Arc<[bool]>,
     ticking: FxMap<(i32, i32, i32), u16>,
+    /// Every change as position, old state and new state, while the light engines want them.
+    log: Vec<(Pos, StateId, StateId)>,
+    logging: bool,
 }
 
 impl Blocks {
     pub fn new(air: StateId, void_air: StateId, random_ticks: std::sync::Arc<[bool]>) -> Blocks {
-        Blocks { sections: FxMap::default(), air, void_air, random_ticks, ticking: FxMap::default() }
+        Blocks {
+            sections: FxMap::default(),
+            air,
+            void_air,
+            random_ticks,
+            ticking: FxMap::default(),
+            log: Vec::new(),
+            logging: false,
+        }
     }
 
     /// The chunks holding any stored section, by chunk coordinates.
@@ -76,6 +87,21 @@ impl Blocks {
         let mut out: Vec<_> = self.ticking.iter().filter(|(_, n)| **n > 0).map(|(k, _)| *k).collect();
         out.sort_unstable();
         out
+    }
+
+    /// Starts or stops logging changes for [`take_log`](Self::take_log).
+    pub(crate) fn set_logging(&mut self, on: bool) {
+        self.logging = on;
+        self.log.clear();
+    }
+
+    /// The changes since the last call, oldest first.
+    pub(crate) fn take_log(&mut self) -> Vec<(Pos, StateId, StateId)> {
+        std::mem::take(&mut self.log)
+    }
+
+    pub(crate) fn log_len(&self) -> usize {
+        self.log.len()
     }
 
     fn key(p: Pos) -> ((i32, i32, i32), usize) {
@@ -104,6 +130,9 @@ impl Blocks {
             let n = self.ticking.entry(k).or_insert(0);
             if now { *n += 1 } else { *n -= 1 }
         }
+        if self.logging && old != s {
+            self.log.push((p, old, s));
+        }
         old
     }
 
@@ -127,6 +156,8 @@ impl Clone for Blocks {
             void_air: self.void_air,
             random_ticks: self.random_ticks.clone(),
             ticking: self.ticking.clone(),
+            log: self.log.clone(),
+            logging: self.logging,
         }
     }
 }
