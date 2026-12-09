@@ -9,6 +9,7 @@
 //! draws for things the simulator has no part of (mob spawning, weather, the chunks around the
 //! player). So every result that came from a draw is marked in the notes as random, and the same
 //! seed always gives the same run. Running many seeds gives the spread to compare with the game's.
+//! Draws that only pick a sound's pitch or a particle are not taken, since nothing could see them.
 
 /// `LegacyRandomSource`: Java's 48-bit linear congruential generator.
 #[derive(Clone, Debug)]

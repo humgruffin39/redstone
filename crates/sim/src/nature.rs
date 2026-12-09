@@ -3,8 +3,8 @@
 //! dripstone and sulfur spikes, coral, frogspawn, turtle and sniffer eggs, dried ghasts and
 //! potent sulfur.
 //!
-//! Where the game draws a random number the simulator takes the smallest value the game could
-//! draw, marks the place `RANDOM:` and notes it.
+//! Where the game draws a random number the simulator draws it the same way from the level's
+//! generator and notes the result as decided by chance.
 
 use crate::Sim;
 use crate::fluids::FluidKind;
@@ -225,7 +225,7 @@ impl Sim {
                 } else {
                     // `hatchFrogspawn`.
                     self.destroy_block(pos, false, UPDATE_LIMIT);
-                    // RANDOM: `random.nextInt(2, 6)` tadpoles at random places; none are made.
+                    // `random.nextInt(2, 6)` tadpoles at places drawn by chance; none are made.
                     self.note(
                         pos,
                         "frogspawn hatches into a random number of tadpoles, which the simulator does not have",
@@ -269,17 +269,19 @@ impl Sim {
         match class {
             "CoralPlantBlock" | "CoralFanBlock" | "CoralWallFanBlock" => self.coral_try_die(s, pos),
             "FrogspawnBlock" => {
-                // RANDOM: `random.nextInt(minHatchTickDelay, maxHatchTickDelay)`, 3600 to 11999.
-                self.note(pos, "frogspawn hatches after a random 3600 to 11999 ticks; the simulator takes 3600");
-                self.schedule(pos, this, 3600, priority::NORMAL);
+                // `random.nextInt(minHatchTickDelay, maxHatchTickDelay)`.
+                let delay = self.random.next_int_range(3600, 12000);
+                self.chance(pos, "frogspawn hatches after a time drawn by chance, 3600 to 11999 ticks");
+                self.schedule(pos, this, delay, priority::NORMAL);
             }
             "SnifferEggBlock" => {
                 // The boost only shows particles besides the time it halves.
                 let boosted = self.has_tag_of(self.get(pos.below()), "minecraft:sniffer_egg_hatch_boost");
                 let hatch_time = if boosted { 12000 } else { 24000 };
-                // RANDOM: `progressionTickDelay + level.getRandom().nextInt(300)`, 0 to 299 more.
-                self.note(pos, "a sniffer egg cracks after a random 0 to 299 ticks more; the simulator takes 0");
-                self.schedule(pos, this, hatch_time / 3, priority::NORMAL);
+                // `progressionTickDelay + level.getRandom().nextInt(300)`.
+                let delay = hatch_time / 3 + self.random.next_int(300);
+                self.chance(pos, "a sniffer egg cracks after a time drawn by chance, up to 299 ticks more");
+                self.schedule(pos, this, delay, priority::NORMAL);
             }
             // Only particles on sand.
             "TurtleEggBlock" => {}
@@ -539,9 +541,10 @@ impl Sim {
     }
 
     fn coral_schedule_die(&mut self, s: StateId, pos: Pos) {
-        // RANDOM: `60 + random.nextInt(40)`, 60 to 99.
-        self.note(pos, "coral out of water dies after a random 60 to 99 ticks; the simulator takes 60");
-        self.schedule(pos, self.block(s), 60, priority::NORMAL);
+        // `60 + random.nextInt(40)`.
+        let delay = 60 + self.random.next_int(40);
+        self.chance(pos, "coral out of water dies after a time drawn by chance, 60 to 99 ticks");
+        self.schedule(pos, self.block(s), delay, priority::NORMAL);
     }
 
     // Potent sulfur.
