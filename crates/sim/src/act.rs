@@ -7,6 +7,7 @@ use crate::blocks::{Kind, P};
 use crate::level::flag;
 use crate::ticks::priority;
 use crate::vibration::GameEvent;
+use crate::held::ItemUse;
 use crate::world::{Data, Stack};
 use rdk_core::data::StateId;
 use rdk_core::nbt::Nbt;
@@ -273,18 +274,6 @@ impl Sim {
         Some(self.get(pos))
     }
 
-    /// A player breaks a block: it drops and leaves air, or the fluid it held.
-    pub fn mine(&mut self, pos: Pos) -> bool {
-        let s = self.get(pos);
-        if self.is_air(s) {
-            return false;
-        }
-        // `Block.playerWillDestroy`.
-        self.player_event(GameEvent::BlockDestroy, pos, Some(s));
-        self.drop_at(pos, s);
-        self.remove_block(pos, false)
-    }
-
     /// A player uses a block with an empty hand, clicking the middle of its top while looking
     /// toward `facing`, as the bench player does. Returns whether it reacted.
     pub fn use_block(&mut self, pos: Pos, facing: Dir) -> bool {
@@ -295,7 +284,32 @@ impl Sim {
     /// A player uses a block with an empty hand, clicking its face `face` at the point `hit`
     /// while looking toward `facing`. Returns whether the click was used.
     pub fn use_block_on(&mut self, pos: Pos, face: Dir, hit: [f64; 3], facing: Dir) -> bool {
+        self.use_on(pos, None, face, hit, facing)
+    }
+
+    /// A player uses the stack `held` on a block, clicking its face `face` at the point `hit`
+    /// while looking toward `facing`, as the bench player does. Returns whether the click was used.
+    pub fn use_item_on(&mut self, pos: Pos, held: &Stack, face: Dir, hit: [f64; 3], facing: Dir) -> bool {
+        self.use_on(pos, Some(held), face, hit, facing)
+    }
+
+    /// `ServerPlayerGameMode.useItemOn`: the block's `useItemOn`, then its `useWithoutItem` when
+    /// that passes the click on. What the item does on its own afterwards (`Item.useOn`, such as
+    /// placing a block, lighting a fire or pouring a bucket) is noted and not simulated.
+    fn use_on(&mut self, pos: Pos, held: Option<&Stack>, face: Dir, hit: [f64; 3], facing: Dir) -> bool {
         let s = self.get(pos);
+        let used = match self.item_use(pos, s, held, face, hit, facing) {
+            ItemUse::Done(used) => used,
+            ItemUse::TryEmptyHand => self.use_without(pos, s, face, hit, facing),
+        };
+        if !used && held.is_some() {
+            self.note(pos, "what the held item does on its own is not simulated");
+        }
+        used
+    }
+
+    /// `useWithoutItem`: the blocks with a kind of their own, then the rest by class.
+    fn use_without(&mut self, pos: Pos, s: StateId, face: Dir, hit: [f64; 3], facing: Dir) -> bool {
         let p = self.p.clone();
         let by_hand = || {
             p.info(s).fields.get("type").and_then(|t| t.get("canOpenByHand")).and_then(|v| v.as_bool()).unwrap_or(true)
@@ -374,7 +388,7 @@ impl Sim {
                 self.daylight_update_signal_strength(n, pos);
                 true
             }
-            _ => self.class_use(pos, s, face, hit),
+            _ => self.use_without_item(pos, s, face, hit, facing),
         }
     }
 

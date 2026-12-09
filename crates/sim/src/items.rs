@@ -653,7 +653,7 @@ impl Sim {
     }
 
     /// `ComposterBlock.addLayer`: the item's `layers` provider decides how many layers it adds.
-    fn composter_add_layer(&mut self, pos: Pos, item: &str) {
+    pub(crate) fn composter_add_layer(&mut self, pos: Pos, item: &str) {
         let s = self.get(pos);
         let Some(provider) = self.p.data.item(item).and_then(|i| i.compost.clone()) else { return };
         let layers = self.int_provider(&provider, s, pos);

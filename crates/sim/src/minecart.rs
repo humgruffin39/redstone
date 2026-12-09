@@ -177,7 +177,7 @@ fn normalize(v: [f64; 3]) -> [f64; 3] {
 }
 
 /// `Mth.wrapDegrees(float)`.
-fn wrap_degrees(a: f32) -> f32 {
+pub(crate) fn wrap_degrees(a: f32) -> f32 {
     let mut n = a % 360.0;
     if n >= 180.0 {
         n -= 360.0;
@@ -197,7 +197,7 @@ fn fast_inv_sqrt(x: f64) -> f64 {
 }
 
 /// `Mth.atan2`, the game's table-driven arctangent.
-fn atan2(mut y: f64, mut x: f64) -> f64 {
+pub(crate) fn atan2(mut y: f64, mut x: f64) -> f64 {
     let d2 = x * x + y * y;
     if d2.is_nan() {
         return f64::NAN;

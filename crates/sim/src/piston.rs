@@ -464,7 +464,7 @@ impl Sim {
 
     // Piston heads.
 
-    fn head_fits_base(&self, head: StateId, base: StateId) -> bool {
+    pub(crate) fn head_fits_base(&self, head: StateId, base: StateId) -> bool {
         let sticky = self.p.text(head, P::Type) == "sticky";
         let want = if sticky { self.p.t.sticky_piston } else { self.p.t.piston };
         self.is(base, want)

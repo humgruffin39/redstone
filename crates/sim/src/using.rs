@@ -1,6 +1,6 @@
-//! A player's right-click with an empty hand on blocks the simulator has no kind for: the
-//! empty-hand part of each class's `useItemOn`, then its `useWithoutItem`, as
-//! `ServerPlayerGameMode.useItemOn` runs them. What only opens a screen, or needs the player's
+//! A player's right-click on blocks the simulator has no kind for, once `useItemOn` (in
+//! [`held`](crate::held)) passes it on: each class's `useWithoutItem`, as
+//! `ServerPlayerGameMode.useItemOn` runs it. What only opens a screen, or needs the player's
 //! inventory, sleep or advancements, is noted and not simulated.
 
 use crate::Sim;
@@ -20,14 +20,8 @@ pub struct Player {
     pub hungry: bool,
     /// `Player.canUseGameMasterBlocks`: an operator in creative mode.
     pub game_master: bool,
-}
-
-/// What a `useItemOn` with an empty hand gives back.
-enum ItemUse {
-    /// The click is used up: true when it counts as success (`consumesAction`).
-    Done(bool),
-    /// `TRY_WITH_EMPTY_HAND`: go on to `useWithoutItem`.
-    TryEmptyHand,
+    /// A creative player: `preventsBlockDrops` and `instabuild`.
+    pub creative: bool,
 }
 
 /// Classes whose `useWithoutItem` only opens a screen.
@@ -43,7 +37,6 @@ const SCREENS: &[&str] = &[
     "CraftingTableBlock",
     "DispenserBlock",
     "EnchantingTableBlock",
-    "EnderChestBlock",
     "GrindstoneBlock",
     "HopperBlock",
     "LoomBlock",
@@ -58,61 +51,8 @@ impl Sim {
         &mut self.player
     }
 
-    /// `useItemOn` with an empty hand, then `useWithoutItem`, for a block with no kind of its own.
-    /// `face` and `hit` are the face and point clicked. Returns whether the click was used.
-    pub(crate) fn class_use(&mut self, pos: Pos, s: StateId, face: Dir, hit: [f64; 3]) -> bool {
-        match self.empty_hand_item_use(pos, s, hit) {
-            ItemUse::Done(used) => used,
-            ItemUse::TryEmptyHand => self.use_without_item(pos, s, face, hit),
-        }
-    }
-
-    /// The empty-hand part of `useItemOn`.
-    fn empty_hand_item_use(&mut self, pos: Pos, s: StateId, hit: [f64; 3]) -> ItemUse {
-        let info = self.p.info(s);
-        let lit = || self.p.data.get(s, "lit") == Some("true");
-        match info.declarer("useItemOn") {
-            // `CandleBlock.useItemOn`: an empty hand puts lit candles out (a survival player may build).
-            Some("CandleBlock") if lit() => {
-                self.extinguish(pos, s);
-                ItemUse::Done(true)
-            }
-            // `CandleCakeBlock.useItemOn`: an empty hand on the upper half puts the candle out.
-            Some("CandleCakeBlock") if hit[1] - pos.y as f64 > 0.5 && lit() => {
-                self.extinguish(pos, s);
-                ItemUse::Done(true)
-            }
-            // `RedStoneOreBlock.useItemOn`: `interact` lights it; an empty hand is no block item.
-            Some("RedStoneOreBlock") => {
-                if !lit() {
-                    self.set_block(pos, self.p.data.with(s, "lit", "true"), flag::ALL);
-                }
-                self.note(pos, "lit redstone ore goes out on a random tick, which the simulator does not run");
-                ItemUse::Done(true)
-            }
-            // `CopperGolemStatueBlock.useItemOn` and `WeatheringCopperGolemStatueBlock.useItemOn`:
-            // anything but an axe or honeycomb turns the statue to its next pose.
-            Some("CopperGolemStatueBlock" | "WeatheringCopperGolemStatueBlock") => {
-                let poses = ["standing", "sitting", "running", "star"];
-                let now = self.p.data.get(s, "copper_golem_pose").unwrap_or("standing");
-                let i = poses.iter().position(|p| *p == now).unwrap_or(0);
-                let next = self.p.data.with(s, "copper_golem_pose", poses[(i + 1) % poses.len()]);
-                self.set_block(pos, next, flag::ALL);
-                ItemUse::Done(true)
-            }
-            // `LecternBlock.useItemOn`: without a book, an empty main hand passes.
-            Some("LecternBlock") if !self.p.flag(s, P::HasBook) => ItemUse::Done(false),
-            // `ShelfBlock.useItemOn` swaps with the player's inventory.
-            Some("ShelfBlock") => {
-                self.note(pos, "taking from or swapping with a shelf needs the player's inventory, which is not simulated");
-                ItemUse::Done(false)
-            }
-            _ => ItemUse::TryEmptyHand,
-        }
-    }
-
     /// `useWithoutItem`, by the class whose version the block runs.
-    fn use_without_item(&mut self, pos: Pos, s: StateId, face: Dir, hit: [f64; 3]) -> bool {
+    pub(crate) fn use_without_item(&mut self, pos: Pos, s: StateId, face: Dir, hit: [f64; 3], facing: Dir) -> bool {
         let info = self.p.info(s);
         let Some(class) = info.declarer("useWithoutItem") else { return false };
         let class = class.to_string();
@@ -227,8 +167,19 @@ impl Sim {
                 self.note(pos, "sleeping in a bed is not simulated");
                 true
             }
-            "LecternBlock" | "SignBlock" => {
-                self.note(pos, "opens a screen, which is not simulated");
+            // `LecternBlock.useWithoutItem`: a book opens its screen; without one the click is used.
+            "LecternBlock" => {
+                if self.p.flag(s, P::HasBook) {
+                    self.note(pos, "opens a screen, which is not simulated");
+                }
+                true
+            }
+            "SignBlock" => self.sign_use_without_item(pos, s, hit, facing),
+            // `EnderChestBlock.useWithoutItem`: a solid block on top keeps it shut.
+            "EnderChestBlock" => {
+                if !self.conductor(self.get(pos.above())) {
+                    self.note(pos, "opens a screen, which is not simulated; a player's open screen opens the lid");
+                }
                 true
             }
             // Game master blocks open their screens only for an operator.
@@ -238,8 +189,16 @@ impl Sim {
                 }
                 self.player.game_master
             }
+            // A player's open screen also opens a chest's, barrel's or shulker box's lid and powers
+            // a trapped chest, through the block entity's openers; the bench player opens none.
             c if SCREENS.contains(&c) => {
-                self.note(pos, "opens a screen, which is not simulated");
+                let lid = matches!(c, "ChestBlock" | "BarrelBlock" | "ShulkerBoxBlock");
+                let what = if lid {
+                    "opens a screen, which is not simulated; a player's open screen opens the lid"
+                } else {
+                    "opens a screen, which is not simulated"
+                };
+                self.note(pos, what);
                 true
             }
             _ => false,
@@ -401,7 +360,7 @@ impl Sim {
 
     /// `DragonEggBlock.teleport`: up to 1000 tries at a place near by, which must be air over
     /// something and inside the build height.
-    fn dragon_egg_teleport(&mut self, s: StateId, pos: Pos) {
+    pub(crate) fn dragon_egg_teleport(&mut self, s: StateId, pos: Pos) {
         for _ in 0..1000 {
             let mut d = |n| self.random.next_int(n) - self.random.next_int(n);
             let (dx, dy, dz) = (d(16), d(8), d(16));
