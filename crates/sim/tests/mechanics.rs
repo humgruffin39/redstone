@@ -1060,6 +1060,17 @@ fn a_stalactite_falls_whole_and_its_tip_carries_the_damage() {
     assert!(entity_names(&t).iter().all(|n| n.ends_with("waterlogged=false]")));
 }
 
+/// The data holds a moved block's shapes as at the origin, where pointed dripstone sits 2 pixels
+/// toward the north west: its hanging tip, `Block.column(6, 5, 16)`, spans 5 to 11 pixels.
+#[test]
+fn the_data_holds_offset_shapes_as_at_the_origin() {
+    let t = T::new(Wires::Vanilla);
+    let tip = t.s("pointed_dripstone[thickness=tip,vertical_direction=down,waterlogged=false]");
+    let b = t.sim.data().boxes(tip);
+    assert_eq!(b.len(), 1);
+    assert_eq!([b[0][0], b[0][2], b[0][3], b[0][5]], [3.0 / 16.0, 3.0 / 16.0, 9.0 / 16.0, 9.0 / 16.0]);
+}
+
 #[test]
 fn a_long_stalactite_hurts_by_its_length() {
     let mut t = T::new(Wires::Vanilla);

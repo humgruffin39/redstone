@@ -233,6 +233,7 @@ struct Handle {
 /// Per-block facts the simulator reads on every step.
 pub struct BlockFacts {
     pub kind: Kind,
+    pub offset: crate::offset::Offset,
     first: StateId,
     handles: [Option<Handle>; PROPS],
 }
@@ -280,7 +281,7 @@ impl Table {
                             Some(Handle { index: i as u8, stride: b.strides[i], count: b.props[i].1.len() as u32 });
                     }
                 }
-                BlockFacts { kind, first: b.first_state, handles }
+                BlockFacts { kind, offset: crate::offset::offset_type(b), first: b.first_state, handles }
             })
             .collect();
         let id = |name: &str| data.block_index(name).unwrap_or(u32::MAX);
@@ -348,6 +349,11 @@ impl Props {
 
     pub fn kind(&self, s: StateId) -> Kind {
         self.t.facts[self.block(s) as usize].kind
+    }
+
+    /// The block's `OffsetType`.
+    pub fn offset(&self, s: StateId) -> crate::offset::Offset {
+        self.t.facts[self.block(s) as usize].offset
     }
 
     pub fn is(&self, s: StateId, block: u32) -> bool {

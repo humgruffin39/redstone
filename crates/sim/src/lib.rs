@@ -33,6 +33,7 @@ mod jhash;
 mod items;
 mod level;
 mod nature;
+mod offset;
 mod light;
 mod minecart;
 mod piston;

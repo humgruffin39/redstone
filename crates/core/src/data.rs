@@ -72,6 +72,9 @@ pub struct BlockInfo {
     pub ticker: bool,
     /// How entities move on it: friction, speed factor, jump factor and bounce restitution.
     pub motion: [f32; 4],
+    /// The `OffsetType` its shapes move by: empty for none, `xz` or `xyz`; `None` in data dumped
+    /// before it was kept.
+    pub offset: Option<String>,
     pub props: Vec<(String, Vec<String>)>,
     /// How far apart in state ids two neighbouring values of each property are.
     pub strides: Vec<u32>,
@@ -381,6 +384,8 @@ struct RawBlock {
     ticker: bool,
     #[serde(default = "default_motion")]
     motion: [f32; 4],
+    #[serde(default)]
+    offset: Option<String>,
     props: Vec<(String, Vec<String>)>,
     states: Vec<RawState>,
     default: u32,
@@ -469,6 +474,7 @@ impl GameData {
                 instrument: b.instrument,
                 ticker: b.ticker,
                 motion: b.motion,
+                offset: b.offset,
                 props: b.props,
                 strides,
                 first_state: first,

@@ -150,6 +150,22 @@ fn a_dispensed_arrow_powers_a_target_by_where_it_hits_for_twenty_ticks() {
     assert_eq!(arrows(&t).len(), 1);
 }
 
+/// Bamboo stands moved by a hash of its column: at (1, 0) its stalk spans 0.39 to 0.58 across
+/// z, in the arrow's way, where at the origin it would span 0.16 to 0.34 and let it by.
+#[test]
+fn an_arrow_hits_bamboo_where_its_column_moves_it() {
+    let mut t = dispenser("minecraft:arrow");
+    t.put((1, 1, 0), "bamboo[age=0,leaves=none,stage=0]");
+    t.place((4, 1, 0), "target");
+    t.put((1, 0, 0), "dirt");
+    t.use_at((0, 1, -1));
+    t.sim.run(10);
+    let a = arrows(&t);
+    assert_eq!(a.len(), 1);
+    assert!(a[0].0 && a[0].1[0] < 2.0, "{a:?}");
+    assert_eq!(t.prop((4, 1, 0), "power"), "0");
+}
+
 #[test]
 fn a_dispensed_snowball_powers_a_target_for_eight_ticks() {
     let mut t = dispenser("minecraft:snowball");

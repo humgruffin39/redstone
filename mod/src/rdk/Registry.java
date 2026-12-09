@@ -179,6 +179,7 @@ final class Registry {
         motion.add(b.getJumpFactor());
         motion.add(b.getBounceRestitution());
         o.add("motion", motion);
+        o.addProperty("offset", offsetType(b));
 
         List<Property<?>> props = new ArrayList<>(b.getStateDefinition().getProperties());
         JsonArray ps = new JsonArray();
@@ -409,6 +410,23 @@ final class Registry {
      * The crafting recipes in the order `RecipeMap.getRecipesFor` tries them, each as its data file
      * writes it plus its `id`.
      */
+    /**
+     * The block's {@code OffsetType} as its offset function shows it: empty for none, {@code xyz}
+     * when it moves some column up or down, else {@code xz}.
+     */
+    private static String offsetType(Block b) {
+        BlockState s = b.defaultBlockState();
+        if (!s.hasOffsetFunction()) {
+            return "";
+        }
+        for (int x = 0; x < 16; x++) {
+            if (s.getOffset(new BlockPos(x, 0, 0)).y != 0.0) {
+                return "xyz";
+            }
+        }
+        return "xz";
+    }
+
     /**
      * {@code FireBlock.igniteOdds} (how readily fire takes to the block) or {@code burnOdds} (how
      * readily fire burns it away), 0 for never.

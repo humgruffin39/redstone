@@ -909,8 +909,8 @@ impl Sim {
     }
 
     /// `PointedDripstoneBlock.canDripThrough`: air, or a block that is not solid, holds no fluid
-    /// and leaves the middle column (4 to 12 pixels) free.
-    fn can_drip_through(&self, st: StateId) -> bool {
+    /// and whose collision shape at `pos` leaves the middle column (4 to 12 pixels) free.
+    fn can_drip_through(&self, pos: Pos, st: StateId) -> bool {
         if self.is_air(st) {
             return true;
         }
@@ -918,7 +918,8 @@ impl Sim {
             return false;
         }
         let (lo, hi) = (4.0 / 16.0, 12.0 / 16.0);
-        !self.p.data.boxes(st).iter().any(|b| b[0] < hi && b[3] > lo && b[1] < 1.0 && b[4] > 0.0 && b[2] < hi && b[5] > lo)
+        let boxes = self.offset_boxes(st, pos, self.p.data.boxes(st).to_vec());
+        !boxes.iter().any(|b| b[0] < hi && b[3] > lo && b[1] < 1.0 && b[4] > 0.0 && b[2] < hi && b[5] > lo)
     }
 
     /// `PointedDripstoneBlock.getFluidAboveStalactite`: the block above the root of the
@@ -981,7 +982,7 @@ impl Sim {
         let cauldron = self.find_vertical(
             tip,
             Dir::Down,
-            |sim, _, st| sim.can_drip_through(st),
+            |sim, p, st| sim.can_drip_through(p, st),
             |sim, st| sim.cauldron_takes(st, fluid),
             11,
         );
@@ -996,7 +997,7 @@ impl Sim {
     pub(crate) fn cauldron_drip(&mut self, s: StateId, pos: Pos) {
         use crate::fluids::FluidKind;
         let Some(tip) =
-            self.find_vertical(pos, Dir::Up, |sim, _, st| sim.can_drip_through(st), |sim, st| sim.free_hanging(st), 11)
+            self.find_vertical(pos, Dir::Up, |sim, p, st| sim.can_drip_through(p, st), |sim, st| sim.free_hanging(st), 11)
         else {
             return;
         };
@@ -1111,7 +1112,7 @@ impl Sim {
                 return;
             }
             // `blocksStalagmiteScan`: dripstone stops where a drop could not pass.
-            if self.p.info(this).is_a("PointedDripstoneBlock") && !self.can_drip_through(st) {
+            if self.p.info(this).is_a("PointedDripstoneBlock") && !self.can_drip_through(p, st) {
                 return;
             }
         }

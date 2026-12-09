@@ -421,7 +421,7 @@ impl Sim {
             }
             return if ctx.falling_block { vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]] } else { Vec::new() };
         }
-        self.p.data.boxes(s).to_vec()
+        self.offset_boxes(s, p, self.p.data.boxes(s).to_vec())
     }
 
     /// The collision boxes of the blocks a moving box may touch, in world coordinates, with the

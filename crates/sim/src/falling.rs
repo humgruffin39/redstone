@@ -217,9 +217,7 @@ impl Sim {
     pub(crate) fn unobstructed(&self, s: StateId, pos: Pos) -> bool {
         let o = [pos.x as f64, pos.y as f64, pos.z as f64];
         let boxes: Vec<[f64; 6]> = self
-            .p
-            .data
-            .boxes(s)
+            .offset_boxes(s, pos, self.p.data.boxes(s).to_vec())
             .iter()
             .map(|b| [b[0] + o[0], b[1] + o[1], b[2] + o[2], b[3] + o[0], b[4] + o[1], b[5] + o[2]])
             .collect();
