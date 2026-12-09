@@ -42,26 +42,38 @@ fn part(r: &mut Rng) -> String {
     let h = *r.pick(&HORIZONTAL);
     let a = *r.pick(&ALL);
     let b = *r.pick(&["true", "false"]);
-    match r.below(15) {
-        0 | 1 => "redstone_wire".into(),
-        2 => format!("repeater[facing={h},delay={}]", 1 + r.below(4)),
-        3 => format!("comparator[facing={h},mode={}]", r.pick(&["compare", "subtract"])),
-        4 => "redstone_torch".into(),
-        5 => format!("redstone_wall_torch[facing={h}]"),
-        6 => format!("lever[face=floor,facing={h},powered={b}]"),
-        7 => "redstone_block".into(),
-        8 => (*r.pick(&["stone", "glass", "slime_block", "target"])).into(),
-        9 => format!("piston[facing={a}]"),
-        10 => format!("sticky_piston[facing={a}]"),
-        11 => format!("observer[facing={a}]"),
-        12 => "redstone_lamp".into(),
-        13 => format!("stone_button[face=floor,facing={h}]"),
-        _ => "note_block".into(),
+    match r.below(24) {
+        0..=2 => "redstone_wire".into(),
+        3 => format!("repeater[facing={h},delay={}]", 1 + r.below(4)),
+        4 => format!("comparator[facing={h},mode={}]", r.pick(&["compare", "subtract"])),
+        5 => "redstone_torch".into(),
+        6 => format!("redstone_wall_torch[facing={h}]"),
+        7 => format!("lever[face={},facing={h},powered={b}]", r.pick(&["floor", "wall", "ceiling"])),
+        8 => "redstone_block".into(),
+        9 => (*r.pick(&["stone", "glass", "slime_block", "honey_block", "target", "obsidian", "oak_planks"])).into(),
+        10 => format!("piston[facing={a}]"),
+        11 => format!("sticky_piston[facing={a}]"),
+        12 => format!("observer[facing={a}]"),
+        13 => "redstone_lamp".into(),
+        14 => format!("{}[face={},facing={h}]", r.pick(&["stone_button", "oak_button"]), r.pick(&["floor", "wall"])),
+        15 => "note_block".into(),
+        16 => format!("{}[facing={h}]", r.pick(&["oak_door", "iron_door"])),
+        17 => format!("{}[facing={h},half={}]", r.pick(&["oak_trapdoor", "iron_trapdoor"]), r.pick(&["top", "bottom"])),
+        18 => format!("oak_fence_gate[facing={h}]"),
+        19 => format!(
+            "{}[shape={}]",
+            r.pick(&["rail", "powered_rail", "detector_rail"]),
+            r.pick(&["north_south", "east_west"])
+        ),
+        20 => format!("hopper[facing={}]", r.pick(&["down", "north", "east", "south", "west"])),
+        21 => format!("{}[facing={a}]", r.pick(&["dropper", "dispenser"])),
+        22 => "waxed_copper_bulb".into(),
+        _ => (*r.pick(&["stone_pressure_plate", "light_weighted_pressure_plate"])).into(),
     }
 }
 
 /// The side of the square floor random cases are built on.
-const SIZE: i32 = 6;
+const SIZE: i32 = 7;
 
 /// A random case: a stone floor, some parts written straight in, then a few placements, clicks,
 /// breaks and waits, ending with a wait long enough for most things to settle.
@@ -73,9 +85,9 @@ pub fn random_case(seed: u64, profile: &str) -> Case {
             setup.push((x, 0, z, "stone".to_string()));
         }
     }
-    let cell = |r: &mut Rng| Pos::new(r.below(SIZE as u64) as i32, 1 + r.below(2) as i32, r.below(SIZE as u64) as i32);
+    let cell = |r: &mut Rng| Pos::new(r.below(SIZE as u64) as i32, 1 + r.below(3) as i32, r.below(SIZE as u64) as i32);
     let mut used: Vec<Pos> = Vec::new();
-    for _ in 0..4 + r.below(8) {
+    for _ in 0..4 + r.below(14) {
         let p = cell(&mut r);
         if !used.contains(&p) {
             used.push(p);
@@ -83,7 +95,7 @@ pub fn random_case(seed: u64, profile: &str) -> Case {
         }
     }
     let mut steps = Vec::new();
-    for _ in 0..2 + r.below(6) {
+    for _ in 0..2 + r.below(10) {
         match r.below(10) {
             0..=3 => {
                 let p = cell(&mut r);
@@ -101,7 +113,15 @@ pub fn random_case(seed: u64, profile: &str) -> Case {
         }
     }
     steps.push(Step::Wait { ticks: 20 });
-    Case { name: format!("fuzz {seed}"), profile: profile.into(), setup, steps, drift: None, trace: None }
+    Case {
+        name: format!("fuzz {seed}"),
+        profile: profile.into(),
+        setup,
+        block_entities: Vec::new(),
+        steps,
+        drift: None,
+        trace: None,
+    }
 }
 
 /// Makes a case as small as it can while `fails` still holds: drops steps and blocks one at a time
