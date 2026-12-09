@@ -645,6 +645,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rdk-schematic"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "fastnbt",
+ "rdk-core",
+]
+
+[[package]]
 name = "rdk-sim"
 version = "0.1.0"
 dependencies = [

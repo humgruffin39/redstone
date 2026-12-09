@@ -1,0 +1,10 @@
+[package]
+name = "rdk-schematic"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+fastnbt.workspace = true
+rdk-core.workspace = true

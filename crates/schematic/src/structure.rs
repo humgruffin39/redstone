@@ -1,0 +1,80 @@
+//! The game's own structure file (`.nbt`, from structure blocks): a palette and a list of the
+//! blocks that are not structure void.
+
+use crate::{
+    DATA_VERSION, Schematic, compound, float, get, int, list, state_from_compound, state_to_compound, text, triple,
+};
+use anyhow::{Context, Result, bail};
+use rdk_core::nbt::Nbt;
+use rdk_core::{Area, Entity, Pos, Volume};
+
+pub fn read(root: &Nbt) -> Result<Schematic> {
+    let [x, y, z] = triple(get(root, "size")).context("no size")?;
+    if x <= 0 || y <= 0 || z <= 0 {
+        bail!("an empty structure");
+    }
+    let palette_tag = match get(root, "palette") {
+        Some(p) => list(Some(p)),
+        // Several palettes are variants of one structure; the first is the base.
+        None => list(list(get(root, "palettes")).first()),
+    };
+    let palette = palette_tag.iter().map(state_from_compound).collect::<Result<Vec<_>>>()?;
+    let mut v = Volume::new(Area::new(Pos::new(0, 0, 0), Pos::new(x as i32 - 1, y as i32 - 1, z as i32 - 1)));
+    for b in list(get(root, "blocks")) {
+        let [bx, by, bz] = triple(get(b, "pos")).context("a block has no pos")?;
+        let state = int(get(b, "state")).context("a block has no state")? as usize;
+        let s = palette.get(state).context("a block's state is past the palette")?;
+        let p = Pos::new(bx as i32, by as i32, bz as i32);
+        v.set(p, s.clone());
+        if let Some(n) = get(b, "nbt") {
+            v.block_entities.insert(p, n.clone());
+        }
+    }
+    for e in list(get(root, "entities")) {
+        let p = list(get(e, "pos"));
+        let Some(n) = get(e, "nbt") else { continue };
+        let Some(id) = text(get(n, "id")) else { continue };
+        let (Some(x), Some(y), Some(z)) = (float(p.first()), float(p.get(1)), float(p.get(2))) else { continue };
+        v.entities.push(Entity {
+            id: id.strip_prefix("minecraft:").unwrap_or(id).to_string(),
+            pos: [x, y, z],
+            uuid: None,
+            nbt: Some(n.clone()),
+        });
+    }
+    Ok(Schematic {
+        volume: v,
+        name: String::new(),
+        author: text(get(root, "author")).unwrap_or_default().to_string(),
+        data_version: int(get(root, "DataVersion")).unwrap_or(0) as i32,
+    })
+}
+
+pub fn write(s: &Schematic) -> Nbt {
+    let v = &s.volume;
+    let size = v.area.size();
+    let blocks = v
+        .area
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let r = p - v.area.min;
+            let mut pairs = vec![
+                ("pos", Nbt::List(vec![Nbt::Int(r.x), Nbt::Int(r.y), Nbt::Int(r.z)])),
+                ("state", Nbt::Int(v.blocks[i] as i32)),
+            ];
+            if let Some(t) = v.block_entities.get(&p) {
+                pairs.push(("nbt", t.clone()));
+            }
+            compound(pairs)
+        })
+        .collect();
+    let version = if s.data_version > 0 { s.data_version } else { DATA_VERSION };
+    compound(vec![
+        ("DataVersion", Nbt::Int(version)),
+        ("size", Nbt::List(vec![Nbt::Int(size.x), Nbt::Int(size.y), Nbt::Int(size.z)])),
+        ("palette", Nbt::List(v.palette.iter().map(state_to_compound).collect())),
+        ("blocks", Nbt::List(blocks)),
+        ("entities", Nbt::List(Vec::new())),
+    ])
+}

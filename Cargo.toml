@@ -9,6 +9,7 @@ publish = false
 
 [workspace.dependencies]
 rdk-core = { path = "crates/core" }
+rdk-schematic = { path = "crates/schematic" }
 rdk-sim = { path = "crates/sim" }
 rdk-real = { path = "crates/real" }
 anyhow = "1"
