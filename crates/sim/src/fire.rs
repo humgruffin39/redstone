@@ -5,6 +5,7 @@
 
 use crate::Sim;
 use crate::level::flag;
+use crate::vibration::{Context, GameEvent};
 use crate::world::Stack;
 use rdk_core::data::StateId;
 use rdk_core::nbt::{Nbt, from_snbt, to_snbt};
@@ -244,9 +245,11 @@ impl Sim {
                 Some(f) => self.set_block(front, f, flag::ALL),
                 None => false,
             };
+            self.game_event_at(GameEvent::BlockPlace, front, Context::default());
             true
         } else if lights {
             self.set_block(front, self.p.data.with(s, "lit", "true"), flag::ALL);
+            self.game_event_at(GameEvent::BlockChange, front, Context::default());
             true
         } else if self.p.kind(s) == crate::blocks::Kind::Tnt {
             if self.prime_tnt(front, false) {

@@ -14,6 +14,7 @@ use crate::level::flag;
 use crate::jhash::PosSet;
 use crate::random::LegacyRandom;
 use crate::ticks::priority;
+use crate::vibration::{Context, GameEvent, Source};
 use crate::world;
 use rdk_core::data::{StateId, flags};
 use rdk_core::{Dir, Pos};
@@ -155,8 +156,8 @@ impl Sim {
     /// `ServerExplosion.explode`.
     fn explode_now(&mut self, b: &Boom) {
         let center = Pos::new(b.center[0].floor() as i32, b.center[1].floor() as i32, b.center[2].floor() as i32);
-        // `gameEvent(EXPLODE)`: sculk sensors would hear it.
-        self.note_listeners(center);
+        let source = b.source.map(|i| Source::Entity(self.entities[i].uid));
+        self.game_event(GameEvent::Explode, b.center, Context::source(source));
         if self.p.data.block_index("minecraft:stone").is_some_and(|s| self.p.data.blocks[s as usize].resistance == 0.0)
         {
             self.note(
@@ -174,21 +175,6 @@ impl Sim {
         }
         let shuffled = if b.interaction != BlockInteraction::Keep { " and the order it breaks them in" } else { "" };
         self.chance(center, format!("an explosion: how far each of its rays reaches{shuffled} are drawn by chance"));
-    }
-
-    /// Notes sculk sensors that may hear an explosion at `pos`, which the simulator does not copy.
-    fn note_listeners(&mut self, pos: Pos) {
-        for x in -16..=16 {
-            for y in -16..=16 {
-                for z in -16..=16 {
-                    let at = Pos::new(pos.x + x, pos.y + y, pos.z + z);
-                    let s = self.get(at);
-                    if self.p.has_flag(s, flags::SIGNAL_SOURCE) && self.p.info(s).is_a("SculkSensorBlock") {
-                        self.note(at, "a sculk sensor may hear an explosion; vibrations are not simulated");
-                    }
-                }
-            }
-        }
     }
 
     /// `FluidState.getExplosionResistance`.
@@ -473,6 +459,7 @@ impl Sim {
                     self.attached_notify(s, pos);
                     let ticks = self.p.info(s).field_i64("ticksToStayPressed").unwrap_or(20) as i32;
                     self.schedule(pos, self.block(s), ticks, priority::NORMAL);
+                    self.game_event_at(GameEvent::BlockActivate, pos, Context::default());
                 }
             }
             // `CreakingHeartBlock.onExplosionHit`: the creaking it protects is not simulated.
@@ -492,6 +479,7 @@ impl Sim {
                 if trigger && self.p.text(s, P::Half) == "lower" && by_wind && !self.p.flag(s, P::Powered) {
                     let open = !self.p.flag(s, P::Open);
                     self.set_block(pos, self.p.with_flag(s, P::Open, open), flag::CLIENTS | flag::IMMEDIATE);
+                    self.open_sound(pos, open, None);
                 }
             }
             // `FenceGateBlock.onExplosionHit`.
@@ -501,6 +489,8 @@ impl Sim {
                     self.set_block(pos, self.p.with_flag(s, P::Open, !open), flag::ALL);
                     // RANDOM: `level.getRandom().nextFloat() * 0.1F + 0.9F`, the sound's pitch.
                     self.random.next_float();
+                    let event = if open { GameEvent::BlockClose } else { GameEvent::BlockOpen };
+                    self.game_event_at(event, pos, Context::state(s));
                 }
             }
             // `LeverBlock.onExplosionHit`: `pull`.
@@ -509,6 +499,8 @@ impl Sim {
                     let n = self.p.cycle(s, P::Powered);
                     self.set_block(pos, n, flag::ALL);
                     self.attached_notify(n, pos);
+                    let on = self.p.flag(n, P::Powered);
+                    self.game_event_at(if on { GameEvent::BlockActivate } else { GameEvent::BlockDeactivate }, pos, Context::default());
                 }
             }
             // `TrapDoorBlock.onExplosionHit`: `toggle`.
@@ -518,8 +510,7 @@ impl Sim {
                 if self.p.flag(n, P::Waterlogged) {
                     self.schedule_water(pos);
                 }
-                // RANDOM: `level.getRandom().nextFloat() * 0.1F + 0.9F`, the sound's pitch.
-                self.random.next_float();
+                self.open_sound(pos, self.p.flag(n, P::Open), None);
             }
             // `BeehiveBlock.onExplosionHit` angers the bees near by after the block breaks; there
             // are none in the simulator.

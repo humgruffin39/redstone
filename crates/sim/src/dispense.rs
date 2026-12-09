@@ -7,6 +7,7 @@ use crate::Sim;
 use crate::blocks::{Kind, P};
 use crate::fluids::FluidKind;
 use crate::level::{UPDATE_LIMIT, flag};
+use crate::vibration::{Context, GameEvent};
 use crate::world::{Data, Inventory, Stack};
 use rdk_core::data::{StateId, flags};
 use rdk_core::nbt::{Nbt, from_snbt, path};
@@ -49,7 +50,11 @@ impl Sim {
     pub(crate) fn dispenser_fire(&mut self, s: StateId, pos: Pos) {
         let Some(inv) = self.dispenser_inv(pos) else { return };
         let full: Vec<bool> = inv.items.iter().map(Option::is_some).collect();
-        let Some(slot) = self.random_slot(pos, &full) else { return };
+        let Some(slot) = self.random_slot(pos, &full) else {
+            // An empty dispenser clicks.
+            self.game_event_at(GameEvent::BlockActivate, pos, Context::state(s));
+            return;
+        };
         let st = self.dispenser_inv(pos).and_then(|i| i.items[slot].clone()).expect("a full slot");
         let facing = self.p.dir(s, P::Facing);
         let front = pos.offset(facing);
@@ -60,6 +65,8 @@ impl Sim {
         } else if item == "water_bucket" || item == "lava_bucket" {
             let kind = if item == "water_bucket" { FluidKind::Water } else { FluidKind::Lava };
             if self.empty_bucket(front, kind) {
+                // `BucketItem.playEmptySound`.
+                self.game_event_at(GameEvent::FluidPlace, front, Context::default());
                 self.consume_with_remainder(pos, slot, st, "minecraft:bucket")
             } else {
                 self.thrown(pos, st)
@@ -73,25 +80,31 @@ impl Sim {
                 if self.bes.get(front).is_some() {
                     self.note(front, "lets its bees out; bees are not simulated");
                 }
+                self.game_event_at(GameEvent::FluidPickup, pos, Context::default());
                 self.consume_with_remainder(pos, slot, st, "minecraft:honey_bottle")
             } else if self.fluid_at(front).is_some_and(|w| w.kind == FluidKind::Water) {
                 // `PotionContents.createItemStack(POTION, WATER)`, saved in the potion's short form.
                 let max = self.p.data.item("minecraft:potion").map_or(1, |i| i.max_stack);
                 let components = Some("{\"minecraft:potion_contents\":{potion:\"minecraft:water\"}}".to_string());
                 let water = Stack { item: "minecraft:potion".to_string(), count: 1, max, components };
+                self.game_event_at(GameEvent::FluidPickup, pos, Context::default());
                 self.consume_with(pos, slot, st, water)
             } else {
                 self.thrown(pos, st)
             }
         } else if item == "bucket" {
             match self.pickup(front) {
-                Some(filled) => self.consume_with_remainder(pos, slot, st, filled),
+                Some(filled) => {
+                    self.game_event_at(GameEvent::FluidPickup, front, Context::default());
+                    self.consume_with_remainder(pos, slot, st, filled)
+                }
                 None => self.thrown(pos, st),
             }
         } else if item == "carved_pumpkin" {
             if self.is_air(self.get(front)) && self.can_spawn_golem(front) {
                 let b = self.p.data.block_index("minecraft:carved_pumpkin").expect("carved pumpkin");
                 self.set_block(front, self.p.data.blocks[b as usize].default_state, flag::ALL);
+                self.game_event_at(GameEvent::BlockPlace, front, Context::default());
                 Some(Stack { count: st.count - 1, ..st })
             } else {
                 self.note(pos, "puts a pumpkin on what stands in front, which the simulator does not check");
@@ -113,6 +126,7 @@ impl Sim {
                 let b = self.p.data.block_index("minecraft:wither_skeleton_skull").expect("wither skull");
                 let skull = self.p.data.with(self.p.default_of(b), "rotation", &rotation.to_string());
                 self.set_block(front, skull, flag::ALL);
+                self.game_event_at(GameEvent::BlockPlace, front, Context::default());
                 self.try_spawn_wither(front);
                 Some(Stack { count: st.count - 1, ..st })
             } else {
@@ -221,6 +235,9 @@ impl Sim {
             }
             self.block_entity_changed(at);
         }
+        // `BlockItem.place`, with no player.
+        let placed = self.get(at);
+        self.game_event_at(GameEvent::BlockPlace, at, Context::state(placed));
         true
     }
 

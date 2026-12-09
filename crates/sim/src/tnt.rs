@@ -67,6 +67,7 @@ impl Sim {
         // `SulfurCubeBlockDispenseItemBehavior.dispenseBlock` first offers it to a sulfur cube in
         // front; the simulator has none.
         self.spawn_tnt([front.x as f64 + 0.5, front.y as f64, front.z as f64 + 0.5], false);
+        self.game_event_at(GameEvent::EntityPlace, front, Context::default());
         Some(Stack { count: st.count - 1, ..st })
     }
 

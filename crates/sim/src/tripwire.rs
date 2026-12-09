@@ -4,6 +4,7 @@ use crate::Sim;
 use crate::blocks::P;
 use crate::level::flag;
 use crate::ticks::priority;
+use crate::vibration::{Context, GameEvent};
 use rdk_core::Dir;
 use rdk_core::Pos;
 use rdk_core::data::StateId;
@@ -99,6 +100,7 @@ impl Sim {
     ) {
         let facing = self.p.dir(s, P::Facing);
         let was_attached = self.flag_named(s, "attached");
+        let was_powered = self.p.flag(s, P::Powered);
         let block = self.block(s);
         let mut attached = !destroyed;
         let mut powered = false;
@@ -128,7 +130,6 @@ impl Sim {
                 }
             }
         }
-        // `emitState` only plays sounds and sends game events, which only sculk would hear.
         attached &= receiver > 1;
         powered &= attached;
         let default = self.p.data.blocks[block as usize].default_state;
@@ -142,7 +143,9 @@ impl Sim {
                 self.hook_on_removed(new, pos);
                 return;
             }
+            self.hook_emit_state(at, attached, powered, was_attached, was_powered);
         }
+        self.hook_emit_state(pos, attached, powered, was_attached, was_powered);
         if !destroyed {
             self.set_block(pos, self.p.with_dir(new, P::Facing, facing), flag::ALL);
             if can_update {
@@ -161,6 +164,24 @@ impl Sim {
                 }
             }
         }
+    }
+
+    /// `TripWireHookBlock.emitState`: a sound and a game event for what changed.
+    fn hook_emit_state(&mut self, pos: Pos, attached: bool, powered: bool, was_attached: bool, was_powered: bool) {
+        let event = if powered && !was_powered {
+            GameEvent::BlockActivate
+        } else if !powered && was_powered {
+            GameEvent::BlockDeactivate
+        } else if attached && !was_attached {
+            GameEvent::BlockAttach
+        } else if !attached && was_attached {
+            // RANDOM: `1.2F / (level.getRandom().nextFloat() * 0.2F + 0.9F)`, the sound's pitch.
+            self.random.next_float();
+            GameEvent::BlockDetach
+        } else {
+            return;
+        };
+        self.game_event_at(event, pos, Context::default());
     }
 
     /// `TripWireHookBlock.notifyNeighbors`: around the hook, then around the block it hangs on.
