@@ -1060,6 +1060,19 @@ fn a_stalactite_falls_whole_and_its_tip_carries_the_damage() {
     assert!(entity_names(&t).iter().all(|n| n.ends_with("waterlogged=false]")));
 }
 
+#[test]
+fn block_events_reach_block_entities() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 1, 0), "decorated_pot[cracked=false,facing=north,waterlogged=false]");
+    t.place((2, 1, 0), "bell[attachment=floor,facing=north,powered=false]");
+    t.use_at((0, 1, 0));
+    t.place((3, 1, 0), "lever[face=floor,facing=east]");
+    t.use_at((3, 1, 0));
+    assert_eq!(t.prop((2, 1, 0), "powered"), "true");
+    t.sim.run(1);
+    assert!(!noted(&t, "block event"));
+}
+
 /// The data holds a moved block's shapes as at the origin, where pointed dripstone sits 2 pixels
 /// toward the north west: its hanging tip, `Block.column(6, 5, 16)`, spans 5 to 11 pixels.
 #[test]

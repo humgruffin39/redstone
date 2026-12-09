@@ -124,6 +124,39 @@ impl Sim {
         }
     }
 
+    /// `BaseEntityBlock.triggerEvent`: the event goes to the block entity, as
+    /// `BlockEntity.triggerEvent` of its kind. Only the server's answer, whether to send the
+    /// event to players, comes of most.
+    pub(crate) fn be_trigger_event(&mut self, s: StateId, pos: Pos, a: i32, b: i32) -> bool {
+        if self.bes.get(pos).is_none() {
+            return false;
+        }
+        let info = self.p.info(s);
+        const KINDS: [&str; 7] = [
+            "BellBlock",
+            "ChestBlock",
+            "EnderChestBlock",
+            "DecoratedPotBlock",
+            "ShulkerBoxBlock",
+            "SpawnerBlock",
+            "EndGatewayBlock",
+        ];
+        let kind = KINDS.into_iter().find(|c| info.is_a(c));
+        match kind {
+            // The bell starts swinging, which only makes raiders glow; a chest's lid moves; a
+            // spawner's delay is reset only on the client.
+            Some("BellBlock" | "ChestBlock" | "EnderChestBlock" | "SpawnerBlock") => a == 1,
+            // `wobbleStartedAtTick`, which only times the wobble drawn.
+            Some("DecoratedPotBlock") => a == 1 && (0..2).contains(&b),
+            Some("ShulkerBoxBlock") if a == 1 => {
+                self.note(pos, "a shulker box opens or closes its lid, which pushes entities; the simulator does not copy it");
+                true
+            }
+            Some("EndGatewayBlock") => self.gateway_event(pos, a),
+            _ => false,
+        }
+    }
+
     /// `BlockBehaviour.shouldChangedStateKeepBlockEntity`: whether `new` keeps the block entity of
     /// the different block `old` it replaces.
     pub(crate) fn keeps_block_entity(&self, new: StateId, old: StateId) -> bool {

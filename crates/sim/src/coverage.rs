@@ -316,6 +316,7 @@ const COPIED: &[(&str, &str)] = &[
     ("DriedGhastBlock", "tick"),
     ("PotentSulfurBlock", "onPlace triggerEvent updateShape"),
     // block entity blocks
+    ("BaseEntityBlock", "triggerEvent"),
     ("JukeboxBlock", "affectNeighborsAfterRemoval getAnalogOutputSignal hasAnalogOutputSignal isSignalSource ownSignal"),
     ("LightningRodBlock", "affectNeighborsAfterRemoval onPlace tick"),
     ("SpongeBlock", "neighborChanged onPlace"),

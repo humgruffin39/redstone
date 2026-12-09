@@ -154,8 +154,15 @@ impl Sim {
                 self.set_block(pos, self.p.with_index(s, P::Level, 0), flag::ALL);
                 true
             }
-            // `DecoratedPotBlock.useWithoutItem`: it wobbles, which only shows.
-            "DecoratedPotBlock" => self.bes.get(pos).is_some(),
+            // `DecoratedPotBlock.useWithoutItem`: `wobble(NEGATIVE)` sends block event 1 with
+            // the style's ordinal; the wobble only shows.
+            "DecoratedPotBlock" => {
+                let has = self.bes.get(pos).is_some();
+                if has {
+                    self.block_event(pos, self.block(s), 1, 1);
+                }
+                has
+            }
             "DragonEggBlock" => {
                 self.dragon_egg_teleport(s, pos);
                 true

@@ -392,11 +392,9 @@ impl Sim {
         match self.p.kind(s) {
             Kind::Piston => self.piston_event(s, pos, a, b),
             Kind::NoteBlock => true,
-            // `EnderChestBlockEntity.triggerEvent`: the lid event only moves the lid.
-            Kind::Unmodelled if a == 1 && self.p.info(s).is_a("EnderChestBlock") => true,
-            // `BellBlockEntity.triggerEvent` only sets the bell swinging.
-            _ if self.p.info(s).is_a("BellBlock") => a == 1,
-            _ if self.p.info(s).is_a("EndGatewayBlock") => self.gateway_event(pos, a),
+            _ if self.p.info(s).declarer("triggerEvent") == Some("BaseEntityBlock") => {
+                self.be_trigger_event(s, pos, a, b)
+            }
             Kind::Unmodelled => self.nature_trigger_event(s).unwrap_or_else(|| {
                 self.note(pos, "runs a block event the simulator does not copy");
                 false
