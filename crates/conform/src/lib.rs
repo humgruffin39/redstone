@@ -4,6 +4,7 @@
 //! trace into the case; the corpus keeps those cases, so `cargo test` checks the simulator against
 //! the game with no server. [`fuzz`] makes random cases and shrinks the ones that disagree.
 
+pub mod circuits;
 pub mod fuzz;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -31,6 +32,9 @@ pub struct Case {
     pub profile: String,
     /// Blocks written before the case starts, with no updates: `[x, y, z, state]`.
     pub setup: Vec<(i32, i32, i32, String)>,
+    /// Saved block entities for setup blocks, such as chest items: `[x, y, z, base64 NBT]`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub block_entities: Vec<(i32, i32, i32, String)>,
     pub steps: Vec<Step>,
     /// Why the simulator is known to disagree, when it is. Replay then expects a mismatch, so a fix
     /// shows up as a case to unmark.
@@ -109,6 +113,10 @@ impl Case {
         }
         s += &list("setup", self.setup.iter().map(|b| line(b)));
         s += ",\n";
+        if !self.block_entities.is_empty() {
+            s += &list("block_entities", self.block_entities.iter().map(|b| line(b)));
+            s += ",\n";
+        }
         s += &list("steps", self.steps.iter().map(|st| line(st)));
         if let Some(t) = &self.trace {
             s += ",\n";
@@ -127,6 +135,9 @@ impl Case {
         for (x, y, z, s) in &self.setup {
             let id = sim.data().id_of(&s.parse()?)?;
             sim.put(Pos::new(*x, *y, *z) + ORIGIN, id);
+        }
+        for (x, y, z, b64) in &self.block_entities {
+            sim.load_block_entity(Pos::new(*x, *y, *z) + ORIGIN, decode_nbt(b64)?);
         }
         let area = self.area();
         sim.watch(vec![Area::new(area.min + ORIGIN, area.max + ORIGIN)]);
@@ -180,8 +191,16 @@ impl Case {
         let shift = |p: Pos| json!([p.x + ORIGIN.x, p.y + ORIGIN.y, p.z + ORIGIN.z]);
         let real_area = json!([shift(area.min), shift(area.max)]);
         server.call("clear", json!({ "area": real_area }))?;
-        let blocks: Vec<Value> =
-            self.setup.iter().map(|(x, y, z, s)| json!([x + ORIGIN.x, y + ORIGIN.y, z + ORIGIN.z, s])).collect();
+        let bes: std::collections::HashMap<(i32, i32, i32), &String> =
+            self.block_entities.iter().map(|(x, y, z, b)| ((*x, *y, *z), b)).collect();
+        let blocks: Vec<Value> = self
+            .setup
+            .iter()
+            .map(|(x, y, z, s)| match bes.get(&(*x, *y, *z)) {
+                Some(b) => json!([x + ORIGIN.x, y + ORIGIN.y, z + ORIGIN.z, s, b]),
+                None => json!([x + ORIGIN.x, y + ORIGIN.y, z + ORIGIN.z, s]),
+            })
+            .collect();
         server.call("set", json!({ "blocks": blocks, "update": false }))?;
         server.call("watch", json!({ "areas": [real_area] }))?;
         let base = server.call("hello", Value::Null)?["tick"].as_u64().ok_or_else(|| anyhow!("no tick in hello"))?;
@@ -295,6 +314,18 @@ pub fn compare(game: &[Event], sim: &[Event]) -> Option<Mismatch> {
         sim: sim.get(index).cloned(),
         before: game[index.saturating_sub(3)..index].to_vec(),
     })
+}
+
+/// NBT as the bench protocol carries it: base64 of uncompressed binary NBT.
+pub fn encode_nbt(tag: &rdk_core::nbt::Nbt) -> Result<String> {
+    use base64::Engine;
+    Ok(base64::engine::general_purpose::STANDARD.encode(fastnbt::to_bytes(tag)?))
+}
+
+pub fn decode_nbt(b64: &str) -> Result<rdk_core::nbt::Nbt> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(b64)?;
+    Ok(fastnbt::from_bytes(&bytes)?)
 }
 
 /// The corpus folder in the RDK home.
