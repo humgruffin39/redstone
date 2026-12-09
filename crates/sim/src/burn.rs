@@ -95,9 +95,10 @@ impl Sim {
         }
     }
 
-    /// `ItemEntity.fireImmune`: an item resisting `in_fire` never catches fire.
+    /// `ItemEntity.fireImmune`: an item resisting `in_fire` never catches fire. Primed TNT's
+    /// entity type is `fireImmune`.
     pub(crate) fn fire_immune(&self, i: usize) -> bool {
-        self.resists(i, "minecraft:in_fire")
+        matches!(self.entities[i].kind, EntityKind::PrimedTnt { .. }) || self.resists(i, "minecraft:in_fire")
     }
 
     /// `Entity.isOnFire` on the server.

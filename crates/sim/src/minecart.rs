@@ -863,10 +863,6 @@ impl Sim {
         }
     }
 
-    fn tnt_explodes(&self) -> bool {
-        self.p.data.settings.game_rule("tnt_explodes") != Some("false")
-    }
-
     /// `MinecartTNT.primeFuse`.
     fn prime_fuse(&mut self, i: usize) {
         if self.tnt_explodes() {

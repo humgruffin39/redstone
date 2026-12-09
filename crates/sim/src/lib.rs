@@ -21,6 +21,7 @@ pub mod coverage;
 mod diode;
 mod dispense;
 mod entity;
+mod explosion;
 mod falling;
 mod fire;
 mod fluids;
@@ -54,6 +55,7 @@ mod rod;
 mod signal;
 mod sponge;
 mod survive;
+mod tnt;
 pub mod ticks;
 mod time;
 mod wire;
@@ -210,6 +212,11 @@ const UNMODELLED: &[(&str, &str)] = &[
     ("dispensersToggleThings", "false"),
     ("hopperCounters", "false"),
     ("rotatorBlock", "false"),
+    ("tntPrimerMomentumRemoved", "false"),
+    ("hardcodeTNTangle", "-1.0"),
+    ("tntRandomRange", "-1.0"),
+    ("optimizedTNT", "false"),
+    ("explosionNoBlockDamage", "false"),
 ];
 
 impl Rules {

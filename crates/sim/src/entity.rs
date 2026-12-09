@@ -42,6 +42,9 @@ pub enum EntityKind {
     WindCharge { acceleration: f64, no_deflect: i32 },
     /// `FireworkRocketEntity`: its item, `life`, `lifetime` and whether it was shot at an angle.
     Firework { stack: Stack, life: i32, lifetime: i32, at_angle: bool },
+    /// `PrimedTnt`: the fuse, `explosionPower`, and whether its owner (the indirect source of its
+    /// explosion) is a player.
+    PrimedTnt { fuse: i32, power: f32, by_player: bool },
 }
 
 /// An entity the simulator moves.
@@ -114,6 +117,22 @@ impl Entity {
             EntityKind::Arrow { .. } => (0.5, 0.5),
             EntityKind::Thrown { .. } | EntityKind::Firework { .. } => (0.25, 0.25),
             EntityKind::SmallFireball { .. } | EntityKind::WindCharge { .. } => (0.3125, 0.3125),
+            EntityKind::PrimedTnt { .. } => (0.98, 0.98),
+        }
+    }
+
+    /// `getEyeHeight`: the entity type's eye height, or 0.85 of its height by default.
+    pub(crate) fn eye_height(&self) -> f32 {
+        match self.kind {
+            EntityKind::FallingBlock { .. } => 0.98f32 * 0.85f32,
+            EntityKind::Item { .. } => 0.2125,
+            EntityKind::PrimedTnt { .. } => 0.15,
+            EntityKind::Arrow { .. } => 0.13,
+            EntityKind::WindCharge { .. } => 0.0,
+            EntityKind::Minecart(_)
+            | EntityKind::Thrown { .. }
+            | EntityKind::Firework { .. }
+            | EntityKind::SmallFireball { .. } => self.size().1 * 0.85f32,
         }
     }
 
@@ -145,7 +164,9 @@ impl Entity {
         use crate::projectile::Throwable;
         match self.kind {
             EntityKind::Minecart(_) if self.in_water > 0.0 => 0.005,
-            EntityKind::FallingBlock { .. } | EntityKind::Item { .. } | EntityKind::Minecart(_) => 0.04,
+            EntityKind::FallingBlock { .. } | EntityKind::Item { .. } | EntityKind::Minecart(_) | EntityKind::PrimedTnt { .. } => {
+                0.04
+            }
             EntityKind::Arrow { .. } => 0.05,
             EntityKind::Thrown { what: Throwable::SplashPotion | Throwable::LingeringPotion, .. } => 0.05,
             EntityKind::Thrown { what: Throwable::ExperienceBottle, .. } => 0.07,
@@ -176,6 +197,8 @@ pub(crate) enum ClipBlock {
 pub(crate) enum ClipFluid {
     SourceOnly,
     Water,
+    /// `ClipContext.Fluid.NONE`.
+    None,
 }
 
 /// `VoxelShape.clip` for a shape of `boxes` in block `p`: whether the segment meets it.
@@ -907,6 +930,7 @@ impl Sim {
                 EntityKind::FallingBlock { .. } => self.falling_entity_tick(i),
                 EntityKind::Item { .. } => self.item_tick(i),
                 EntityKind::Minecart(_) => self.minecart_tick(i),
+                EntityKind::PrimedTnt { .. } => self.tnt_tick(i),
                 _ => self.projectile_tick(i),
             }
             self.ctx = saved;

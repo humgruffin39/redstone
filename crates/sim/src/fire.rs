@@ -69,19 +69,20 @@ impl Sim {
 
     /// `BaseFireBlock.onPlace`, then `FireBlock.onPlace`'s tick of random delay.
     pub(crate) fn fire_on_place(&mut self, s: StateId, pos: Pos, old: StateId) {
-        if self.block(old) == self.block(s) {
-            return;
+        let fire = self.p.info(s).id == "minecraft:fire";
+        if self.block(old) != self.block(s) {
+            if let Some(shape) = self.find_empty_portal(pos, Axis::X) {
+                self.create_portal_blocks(&shape);
+            } else if !self.fire_can_survive(s, pos) {
+                self.remove_block(pos, false);
+            } else if fire {
+                self.note(pos, "burns; how fire spreads and goes out is drawn from the game's randomness and not simulated");
+            }
         }
-        if let Some(shape) = self.find_empty_portal(pos, Axis::X) {
-            self.create_portal_blocks(&shape);
-            return;
-        }
-        if !self.fire_can_survive(s, pos) {
-            self.remove_block(pos, false);
-            return;
-        }
-        if self.p.info(s).id == "minecraft:fire" {
-            self.note(pos, "burns; how fire spreads and goes out is drawn from the game's randomness and not simulated");
+        if fire {
+            // RANDOM: `FireBlock.getFireTickDelay(level.getRandom())`: `30 + random.nextInt(10)`,
+            // the delay of the fire's tick, which is not simulated.
+            self.random.next_int(10);
         }
     }
 
@@ -124,8 +125,7 @@ impl Sim {
             self.set_block(front, self.p.data.with(s, "lit", "true"), flag::ALL);
             true
         } else if self.p.kind(s) == crate::blocks::Kind::Tnt {
-            if self.p.data.settings.game_rule("tnt_explodes") != Some("false") {
-                self.note(front, "primed; the explosion is not simulated");
+            if self.prime_tnt(front, false) {
                 self.remove_block(front, false);
                 true
             } else {

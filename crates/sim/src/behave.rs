@@ -540,8 +540,7 @@ impl Sim {
 
     /// `TntBlock`: power primes it. On placing, Carpet `tntDoNotUpdate` skips the check.
     fn tnt_check(&mut self, pos: Pos, placed: bool) {
-        if (!placed || self.rules.tnt_checks_power) && self.has_neighbor_signal(pos) {
-            self.note(pos, "primed; the explosion is not simulated");
+        if (!placed || self.rules.tnt_checks_power) && self.has_neighbor_signal(pos) && self.prime_tnt(pos, false) {
             self.remove_block(pos, false);
         }
     }

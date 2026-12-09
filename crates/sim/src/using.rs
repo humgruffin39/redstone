@@ -192,8 +192,7 @@ impl Sim {
                 }
                 // `canSetSpawn` holds only where respawn anchors work, the Nether; the simulator
                 // takes the overworld, where `explode` removes the anchor and blows up.
-                self.remove_block(pos, false);
-                self.note(pos, "a charged respawn anchor explodes outside the Nether; explosions are not simulated");
+                self.respawn_anchor_explode(pos);
                 true
             }
             "SweetBerryBushBlock" => {
@@ -241,7 +240,7 @@ impl Sim {
     }
 
     /// `AbstractCandleBlock.extinguish`: `setLit(false)` with neighbour updates.
-    fn extinguish(&mut self, pos: Pos, s: StateId) {
+    pub(crate) fn extinguish(&mut self, pos: Pos, s: StateId) {
         self.set_block(pos, self.p.data.with(s, "lit", "false"), flag::ALL | flag::IMMEDIATE);
     }
 

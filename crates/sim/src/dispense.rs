@@ -82,6 +82,8 @@ impl Sim {
                 self.note(pos, "puts a pumpkin on what stands in front, which the simulator does not check");
                 Some(st)
             }
+        } else if item == "tnt" {
+            self.dispense_tnt(front, st)
         } else if item == "flint_and_steel" {
             self.dispense_flint(pos, facing, st)
         } else if item == "wither_skeleton_skull" {
