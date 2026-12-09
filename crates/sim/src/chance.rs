@@ -1053,8 +1053,54 @@ impl Sim {
     }
 
     /// `FluidState.randomTick`: lava may set fire around it.
-    fn fluid_random_tick(&mut self, _s: StateId, pos: Pos) {
-        self.note(pos, "lava can set fire near it at random ticks, which the simulator does not copy yet");
+    fn fluid_random_tick(&mut self, s: StateId, pos: Pos) {
+        if self.fluid(s).is_none_or(|f| f.kind != crate::fluids::FluidKind::Lava) {
+            return;
+        }
+        // `ServerLevel.canSpreadFireAround`: a player within the game rule's radius, or any
+        // distance at -1. Random ticks only run near a player, so one is taken to be close.
+        let radius = self.p.data.settings.game_rule("fire_spread_radius_around_player").and_then(|v| v.parse::<i32>().ok());
+        if radius == Some(0) {
+            return;
+        }
+        let lava_lights = |sim: &Self, p: Pos| {
+            (crate::world::MIN_Y..=crate::world::MAX_Y).contains(&p.y)
+                && sim.p.has_flag(sim.get(p), rdk_core::data::flags::IGNITED_BY_LAVA)
+        };
+        let passes = self.random.next_int(3);
+        if passes > 0 {
+            let mut test = pos;
+            for _ in 0..passes {
+                let dx = self.random.next_int(3) - 1;
+                let dz = self.random.next_int(3) - 1;
+                test = Pos::new(test.x + dx, test.y + 1, test.z + dz);
+                let st = self.get(test);
+                if self.is_air(st) {
+                    if Dir::ALL.iter().any(|&d| lava_lights(self, test.offset(d))) {
+                        if let Some(fire) = self.fire_state(test) {
+                            self.chance(test, "lava set fire above it at a random tick");
+                            self.set_block(test, fire, flag::ALL);
+                        }
+                        return;
+                    }
+                } else if self.p.info(st).has_tag("minecraft:blocks_lava_fire_spread") {
+                    return;
+                }
+            }
+        } else {
+            for _ in 0..3 {
+                let dx = self.random.next_int(3) - 1;
+                let dz = self.random.next_int(3) - 1;
+                let test = Pos::new(pos.x + dx, pos.y, pos.z + dz);
+                if self.is_air(self.get(test.above())) && lava_lights(self, test) {
+                    // `BaseFireBlock.getState(level, testPos)`: worked out for the block it burns.
+                    if let Some(fire) = self.fire_state(test) {
+                        self.chance(test.above(), "lava set fire beside it at a random tick");
+                        self.set_block(test.above(), fire, flag::ALL);
+                    }
+                }
+            }
+        }
     }
 }
 

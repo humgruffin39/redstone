@@ -24,6 +24,8 @@ pub mod flags {
     pub const EMPTY_COLLISION: u32 = 2048;
     /// `BlockState.isSolidRender`: the occlusion shape is the full block.
     pub const SOLID_RENDER: u32 = 4096;
+    /// `BlockState.ignitedByLava`.
+    pub const IGNITED_BY_LAVA: u32 = 8192;
 }
 
 /// How a block reacts to a piston, in the game's `PushReaction` order.

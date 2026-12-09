@@ -145,7 +145,7 @@ const COPIED: &[(&str, &str)] = &[
     ("TntBlock", "neighborChanged onPlace"),
     ("DaylightDetectorBlock", "isSignalSource ownSignal useWithoutItem"),
     ("CarpetBlock", "canSurvive updateShape"),
-    ("LiquidBlock", "neighborChanged onPlace tick updateShape"),
+    ("LiquidBlock", "neighborChanged onPlace randomTick tick updateShape"),
     ("FenceBlock", "getStateForPlacement updateShape"),
     ("IronBarsBlock", "getStateForPlacement updateShape"),
     ("WallBlock", "getStateForPlacement updateShape"),

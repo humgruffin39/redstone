@@ -230,3 +230,16 @@ fn dripstone_under_mud_dries_it_to_clay() {
     assert_eq!(name(&s, (0, 5, 0)), "clay");
     assert_eq!(name(&s, (0, 0, 0)), "cauldron", "mud gives no drops to a cauldron once it is clay");
 }
+
+#[test]
+fn lava_sets_fire_by_planks_above_it() {
+    let mut s = sim(12);
+    put(&mut s, (0, 0, 0), "stone");
+    for (x, z) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+        put(&mut s, (x, 1, z), "stone");
+    }
+    put(&mut s, (0, 1, 0), "lava[level=0]");
+    put(&mut s, (1, 2, 0), "oak_planks");
+    s.run(50_000);
+    assert!(s.notes().iter().any(|n| n.what.contains("lava set fire")));
+}
