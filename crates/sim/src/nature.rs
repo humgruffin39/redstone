@@ -37,7 +37,7 @@ impl Sim {
 
     /// `Block.withPropertiesOf`: the default state of `block` with each property it shares
     /// with `s`.
-    fn with_properties_of(&self, block: u32, s: StateId) -> StateId {
+    pub(crate) fn with_properties_of(&self, block: u32, s: StateId) -> StateId {
         let info = &self.p.data.blocks[block as usize];
         let mut out = info.default_state;
         for (name, _) in &info.props {

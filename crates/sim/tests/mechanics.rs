@@ -1095,3 +1095,242 @@ fn potent_sulfur_follows_the_water_above_and_what_lies_below() {
     t.place((8, 2, 0), "turtle_egg[eggs=1,hatch=0]");
     assert!(!noted(&t, "being placed"));
 }
+
+fn notes_of(t: &T) -> Vec<String> {
+    t.sim.notes().iter().map(|n| format!("{:?} {}", n.pos, n.what)).collect()
+}
+
+#[test]
+fn a_powered_lightning_rod_turns_off_after_eight_ticks_and_updates_its_support() {
+    let mut t = T::new(Wires::Vanilla);
+    t.put((1, 0, 0), "redstone_lamp[lit=true]");
+    t.place((0, 1, 0), "lightning_rod[facing=up,powered=true,waterlogged=false]");
+    t.sim.run(7);
+    assert_eq!(t.prop((0, 1, 0), "powered"), "true");
+    t.sim.run(1);
+    assert_eq!(t.prop((0, 1, 0), "powered"), "false");
+    assert_eq!(t.prop((1, 0, 0), "lit"), "true", "the lamp waits four ticks");
+    t.sim.run(4);
+    assert_eq!(t.prop((1, 0, 0), "lit"), "false", "the rod updated the block it stands on");
+}
+
+#[test]
+fn removing_a_powered_lightning_rod_updates_its_support() {
+    let mut t = T::new(Wires::Vanilla);
+    t.put((1, 0, 0), "redstone_lamp[lit=true]");
+    t.put((0, 1, 0), "lightning_rod[facing=up,powered=true,waterlogged=false]");
+    assert!(t.sim.mine(Pos::new(0, 1, 0)));
+    t.sim.run(4);
+    assert_eq!(t.prop((1, 0, 0), "lit"), "false");
+}
+
+#[test]
+fn a_sponge_soaks_up_water_six_steps_deep_and_turns_wet() {
+    let mut t = T::new(Wires::Vanilla);
+    for x in 1..=8 {
+        t.put((x, 1, 0), "water[level=0]");
+    }
+    t.put((0, 1, 1), "kelp[age=0]");
+    t.put((0, 2, 0), "oak_slab[type=bottom,waterlogged=true]");
+    t.place((0, 1, 0), "sponge");
+    assert_eq!(t.name((0, 1, 0)), "wet_sponge");
+    for x in 1..=6 {
+        assert_eq!(t.name((x, 1, 0)), "air", "x {x}");
+    }
+    assert_eq!(t.prop((7, 1, 0), "level"), "0", "seven steps away is out of reach");
+    assert_eq!(t.name((0, 1, 1)), "air");
+    assert!(t.sim.take_dropped().iter().any(|d| d.state.starts_with("kelp")));
+    assert_eq!(t.prop((0, 2, 0), "waterlogged"), "false");
+}
+
+#[test]
+fn a_sponge_without_water_stays_dry_until_water_comes_next_to_it() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 1, 0), "sponge");
+    assert_eq!(t.name((0, 1, 0)), "sponge");
+    t.put((1, 1, 0), "water[level=0]");
+    t.place((0, 1, 1), "stone");
+    assert_eq!(t.name((0, 1, 0)), "wet_sponge", "a neighbour update makes it look again");
+    assert_eq!(t.name((1, 1, 0)), "air");
+    t.place((0, 2, 0), "wet_sponge");
+    assert_eq!(t.name((0, 2, 0)), "wet_sponge", "water does not evaporate in the overworld");
+}
+
+#[test]
+fn a_lectern_turns_off_on_its_tick_and_updates_below_when_removed_powered() {
+    let mut t = T::new(Wires::Vanilla);
+    t.put((1, 0, 0), "redstone_lamp[lit=true]");
+    t.put((0, 1, 0), "lectern[facing=north,has_book=true,powered=true]");
+    t.sim.schedule_tick(Pos::new(0, 1, 0), 2);
+    t.sim.run(2);
+    assert_eq!(t.prop((0, 1, 0), "powered"), "false");
+    t.sim.run(4);
+    assert_eq!(t.prop((1, 0, 0), "lit"), "false");
+
+    t.put((1, 0, 0), "redstone_lamp[lit=true]");
+    t.put((0, 1, 0), "lectern[facing=north,has_book=false,powered=true]");
+    assert!(t.sim.mine(Pos::new(0, 1, 0)));
+    t.sim.run(4);
+    assert_eq!(t.prop((1, 0, 0), "lit"), "false");
+}
+
+fn comparator_through_stone(t: &mut T, block: &str) {
+    t.put((0, 1, 0), block);
+    t.put((0, 1, 1), "stone");
+    t.place((0, 1, 2), "comparator[facing=north,mode=compare,powered=false]");
+    t.place((0, 1, 3), "redstone_wire");
+    t.sim.run(4);
+}
+
+#[test]
+fn removing_a_statue_or_a_pot_tells_comparators_through_a_block() {
+    let mut t = T::new(Wires::Vanilla);
+    comparator_through_stone(&mut t, "copper_golem_statue[copper_golem_pose=sitting,facing=north,waterlogged=false]");
+    assert_eq!(t.prop((0, 1, 3), "power"), "2");
+    assert!(t.sim.mine(Pos::new(0, 1, 0)));
+    t.sim.run(2);
+    assert_eq!(t.prop((0, 1, 3), "power"), "0");
+
+    let mut t = T::new(Wires::Vanilla);
+    t.put((0, 1, 0), "decorated_pot[cracked=false,facing=north,waterlogged=false]");
+    let tag = rdk_core::nbt::from_snbt(r#"{item:{id:"minecraft:shears",count:1}}"#).unwrap();
+    t.sim.load_block_entity(Pos::new(0, 1, 0), tag);
+    t.put((0, 1, 1), "stone");
+    t.place((0, 1, 2), "comparator[facing=north,mode=compare,powered=false]");
+    t.place((0, 1, 3), "redstone_wire");
+    t.sim.run(4);
+    assert_eq!(t.prop((0, 1, 3), "power"), "15");
+    assert!(t.sim.mine(Pos::new(0, 1, 0)));
+    t.sim.run(2);
+    assert_eq!(t.prop((0, 1, 3), "power"), "0");
+}
+
+#[test]
+fn a_creaking_heart_between_logs_wakes_from_uprooted_a_tick_after_a_shape_update() {
+    let mut t = T::new(Wires::Vanilla);
+    t.put((0, 1, 0), "pale_oak_log[axis=y]");
+    t.put((0, 2, 0), "creaking_heart[axis=y,creaking_heart_state=uprooted,natural=false]");
+    t.place((0, 3, 0), "pale_oak_log[axis=x]");
+    t.sim.run(1);
+    assert_eq!(t.prop((0, 2, 0), "creaking_heart_state"), "uprooted", "a log across the heart does not count");
+    t.sim.set(Pos::new(0, 3, 0), t.s("pale_oak_log[axis=y]"));
+    t.sim.run(1);
+    assert_eq!(t.prop((0, 2, 0), "creaking_heart_state"), "dormant");
+}
+
+#[test]
+fn a_copper_chest_takes_the_oxidation_of_its_other_half_and_keeps_its_items() {
+    let mut t = T::new(Wires::Vanilla);
+    t.put((0, 1, 0), "copper_chest[facing=north,type=left,waterlogged=false]");
+    t.put((1, 1, 0), "copper_chest[facing=north,type=right,waterlogged=false]");
+    t.sim.load_block_entity(Pos::new(0, 1, 0), items("minecraft:stone", 64));
+    t.sim.set(Pos::new(1, 1, 0), t.s("exposed_copper_chest[facing=north,type=right,waterlogged=false]"));
+    assert_eq!(t.name((0, 1, 0)), "exposed_copper_chest[facing=north,type=left,waterlogged=false]");
+    let be = t.sim.block_entity(Pos::new(0, 1, 0)).expect("kept");
+    match &be.data {
+        rdk_sim::world::Data::Container(inv) => assert_eq!(inv.items[0].as_ref().map(|s| s.count), Some(64)),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn chests_barrels_and_ender_chests_recheck_with_nobody_inside() {
+    let mut t = T::new(Wires::Vanilla);
+    t.put((0, 1, 0), "chest[facing=north,type=single,waterlogged=false]");
+    t.put((2, 1, 0), "barrel[facing=up,open=false]");
+    t.put((4, 1, 0), "ender_chest[facing=north,waterlogged=false]");
+    t.put((6, 1, 0), "trapped_chest[facing=north,type=single,waterlogged=false]");
+    t.put((7, 1, 0), "redstone_lamp[lit=true]");
+    for x in [0, 2, 4, 6] {
+        t.sim.schedule_tick(Pos::new(x, 1, 0), 1);
+    }
+    t.sim.run(6);
+    assert!(t.sim.scheduled().is_empty(), "with no openers none checks again");
+    assert_eq!(t.prop((7, 1, 0), "lit"), "true", "the trapped chest's count did not change");
+    assert!(notes_of(&t).is_empty(), "{:?}", notes_of(&t));
+}
+
+#[test]
+fn suspicious_sand_falls_and_vanishes_where_it_lands() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 3, 0), "suspicious_sand[dusted=0]");
+    t.sim.run(1);
+    assert_eq!(t.name((0, 3, 0)), "suspicious_sand[dusted=0]");
+    t.sim.run(1);
+    assert_eq!(t.name((0, 3, 0)), "air");
+    t.sim.run(20);
+    assert_eq!(t.name((0, 1, 0)), "air");
+    assert!(t.sim.entities().is_empty());
+    t.put((0, 1, 1), "suspicious_gravel[dusted=0]");
+    t.place((1, 1, 1), "stone");
+    t.sim.run(2);
+    assert_eq!(t.name((0, 1, 1)), "suspicious_gravel[dusted=0]", "it rests on the floor");
+}
+
+#[test]
+fn fire_beside_a_beehive_sends_its_bees_out() {
+    let mut t = T::new(Wires::Vanilla);
+    t.put((0, 1, 0), "beehive[facing=north,honey_level=0]");
+    let tag = rdk_core::nbt::from_snbt(
+        r#"{bees:[{entity_data:{id:"minecraft:bee"},min_ticks_in_hive:600,ticks_in_hive:0}]}"#,
+    )
+    .unwrap();
+    t.sim.load_block_entity(Pos::new(0, 1, 0), tag);
+    t.place((1, 1, 0), "fire");
+    assert!(notes_of(&t).iter().any(|n| n.contains("bees")), "{:?}", notes_of(&t));
+}
+
+fn command_block(t: &mut T, at: (i32, i32, i32), state: &str, tag: &str) {
+    t.put(at, state);
+    t.sim.load_block_entity(Pos::new(at.0, at.1, at.2), rdk_core::nbt::from_snbt(tag).unwrap());
+}
+
+fn success_count(t: &T, at: (i32, i32, i32)) -> Option<i32> {
+    match t.sim.block_entity(Pos::new(at.0, at.1, at.2))?.nbt.as_ref()? {
+        rdk_core::nbt::Nbt::Compound(m) => match m.get("SuccessCount")? {
+            rdk_core::nbt::Nbt::Int(n) => Some(*n),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+#[test]
+fn a_command_block_runs_its_chain_a_tick_after_power_and_comparators_read_its_success() {
+    let mut t = T::new(Wires::Vanilla);
+    command_block(&mut t, (0, 1, 0), "command_block[conditional=false,facing=east]", r#"{Command:"Searge"}"#);
+    command_block(&mut t, (1, 1, 0), "chain_command_block[conditional=true,facing=east]", r#"{Command:"searge",auto:1b}"#);
+    command_block(&mut t, (2, 1, 0), "chain_command_block[conditional=false,facing=east]", r#"{Command:"say hi",auto:1b}"#);
+    command_block(&mut t, (3, 1, 0), "chain_command_block[conditional=true,facing=east]", r#"{Command:"Searge",auto:1b}"#);
+    t.put((4, 1, 0), "chain_command_block[conditional=false,facing=east]");
+    t.place((0, 1, 1), "comparator[facing=north,mode=compare,powered=false]");
+    t.place((0, 1, 2), "redstone_wire");
+    t.place((-1, 1, 0), "lever[face=floor,facing=east]");
+    t.use_at((-1, 1, 0));
+    assert_eq!(success_count(&t, (0, 1, 0)), None, "it runs a tick later");
+    t.sim.run(1);
+    assert_eq!(success_count(&t, (0, 1, 0)), Some(1));
+    assert_eq!(success_count(&t, (1, 1, 0)), Some(1), "its condition behind it is met");
+    assert_eq!(success_count(&t, (2, 1, 0)), Some(0), "commands are not run");
+    assert_eq!(success_count(&t, (3, 1, 0)), Some(0), "the block behind failed");
+    assert_eq!(success_count(&t, (4, 1, 0)), Some(0), "a chain block made in the world is automatic");
+    assert!(notes_of(&t).iter().any(|n| n.contains("say hi")));
+    t.sim.run(2);
+    assert_eq!(t.prop((0, 1, 2), "power"), "1");
+}
+
+#[test]
+fn a_repeating_command_block_runs_every_tick_while_powered() {
+    let mut t = T::new(Wires::Vanilla);
+    command_block(&mut t, (0, 1, 0), "repeating_command_block[conditional=false,facing=east]", r#"{Command:""}"#);
+    command_block(&mut t, (1, 1, 0), "chain_command_block[conditional=false,facing=east]", r#"{Command:"Searge",auto:1b,SuccessCount:0}"#);
+    t.place((-1, 1, 0), "lever[face=floor,facing=east]");
+    t.use_at((-1, 1, 0));
+    t.sim.run(1);
+    assert_eq!(success_count(&t, (0, 1, 0)), Some(0));
+    assert_eq!(success_count(&t, (1, 1, 0)), Some(1));
+    assert_eq!(t.sim.scheduled().len(), 1, "it ticks again");
+    t.use_at((-1, 1, 0));
+    t.sim.run(1);
+    assert!(t.sim.scheduled().is_empty(), "unpowered and not automatic, it stops");
+}

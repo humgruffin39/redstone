@@ -115,7 +115,7 @@ impl Sim {
         let new_block = self.block(state);
         let changed = self.block(old) != new_block;
         let moved = fl & flag::MOVE_BY_PISTON != 0;
-        if changed && self.has_be(old) {
+        if changed && self.has_be(old) && !self.keeps_block_entity(state, old) {
             if fl & flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS == 0 {
                 self.pre_remove_side_effects(pos, old);
             }

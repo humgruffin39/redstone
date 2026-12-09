@@ -224,7 +224,7 @@ impl Sim {
     }
 
     /// `BucketPickup.pickupBlock`: takes a source in front, returning the filled bucket.
-    fn pickup(&mut self, at: Pos) -> Option<&'static str> {
+    pub(crate) fn pickup(&mut self, at: Pos) -> Option<&'static str> {
         let s = self.get(at);
         let info = self.p.info(s);
         if self.p.kind(s) == Kind::Liquid {

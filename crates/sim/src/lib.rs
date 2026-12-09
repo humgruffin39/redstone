@@ -6,6 +6,7 @@
 
 mod ac;
 mod act;
+mod beblock;
 mod behave;
 mod brew;
 mod bubble;
@@ -13,6 +14,7 @@ mod burn;
 pub mod blocks;
 mod causes;
 mod chance;
+mod command;
 mod cook;
 mod tripwire;
 pub mod coverage;
@@ -39,7 +41,9 @@ pub use entity::{Entity, EntityKind};
 pub use placing::Click;
 mod rail;
 mod random;
+mod rod;
 mod signal;
+mod sponge;
 mod survive;
 pub mod ticks;
 mod wire;

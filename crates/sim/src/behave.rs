@@ -93,6 +93,7 @@ impl Sim {
                     self.set_block(pos, self.p.with_flag(s, P::Powered, signal), flag::ALL);
                 }
             }
+            Kind::Unmodelled if self.class_neighbor_changed(s, pos) => {}
             // The classes `nature` copies answer in the guard.
             Kind::Unmodelled if self.p.info(s).overrides("neighborChanged") && !self.nature_neighbor_changed(s, pos) => {
                 self.note(pos, "reacts to neighbour updates in a way the simulator does not copy")
@@ -192,6 +193,9 @@ impl Sim {
                     s
                 }
             }
+            Kind::Chest if self.p.info(s).declarer("updateShape") == Some("CopperChestBlock") => {
+                self.be_class_update_shape(s, pos, dir, ns).unwrap_or(s)
+            }
             Kind::Fence | Kind::Bars | Kind::Wall | Kind::Stairs | Kind::Chest | Kind::Snowy => {
                 self.follow_shape(s, pos, dir, ns).unwrap_or(s)
             }
@@ -277,6 +281,7 @@ impl Sim {
                     self.tripwire_update_source(pos, s);
                 }
             }
+            Kind::Unmodelled if self.class_on_place(s, pos, old) => {}
             // The classes `nature` copies answer in the guard.
             Kind::Unmodelled if self.p.info(s).overrides("onPlace") && !self.nature_on_place(s, pos) => {
                 self.note(pos, "reacts to being placed in a way the simulator does not copy")
@@ -312,6 +317,7 @@ impl Sim {
                 self.tripwire_update_source(pos, self.p.with_flag(s, P::Powered, true));
             }
             _ if !moved && self.is_hook(s) => self.hook_on_removed(s, pos),
+            _ if self.class_after_removal(s, pos) => {}
             _ => {
                 if crate::level::container_size(self.p.info(s)).is_some() {
                     self.update_neighbour_for_output_signal(pos, self.block(s));
@@ -368,6 +374,9 @@ impl Sim {
             Kind::Composter if self.p.index(s, P::Level) == 7 => {
                 self.set_block(pos, self.p.with_index(s, P::Level, 8), flag::ALL);
             }
+            Kind::Chest => {
+                self.be_class_tick(s, pos);
+            }
             Kind::Unmodelled | Kind::Plain if !self.class_tick(s, pos) => {
                 self.note(pos, "runs a scheduled tick the simulator does not copy")
             }
@@ -380,6 +389,8 @@ impl Sim {
         match self.p.kind(s) {
             Kind::Piston => self.piston_event(s, pos, a, b),
             Kind::NoteBlock => true,
+            // `EnderChestBlockEntity.triggerEvent`: the lid event only moves the lid.
+            Kind::Unmodelled if a == 1 && self.p.info(s).is_a("EnderChestBlock") => true,
             Kind::Unmodelled => self.nature_trigger_event(s).unwrap_or_else(|| {
                 self.note(pos, "runs a block event the simulator does not copy");
                 false

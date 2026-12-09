@@ -268,6 +268,9 @@ impl Sim {
         if info.is_a("ChestBlock") {
             return self.chest_signal(s, pos);
         }
+        if let Some(n) = self.be_analog(s) {
+            return n;
+        }
         // Blocks whose output the game reads from the world, which the data cannot hold.
         if self.p.kind(s) == Kind::CopperBulb {
             return if self.p.flag(self.get(pos), P::Lit) { 15 } else { 0 };

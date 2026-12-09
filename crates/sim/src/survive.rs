@@ -260,6 +260,7 @@ impl Sim {
             "WallHangingSignBlock" => {
                 if dir.axis() == facing().clockwise().axis() && !survives(self)? { air } else { s }
             }
+            "CreakingHeartBlock" | "BrushableBlock" | "BeehiveBlock" => self.be_class_update_shape(s, pos, dir, ns)?,
             "SugarCaneBlock" => {
                 if !survives(self)? {
                     self.schedule(pos, self.block(s), 1, priority::NORMAL);
@@ -586,6 +587,8 @@ impl Sim {
                     self.destroy_block(pos, true, crate::level::UPDATE_LIMIT);
                 }
             }
+            "LightningRodBlock" | "LecternBlock" | "CreakingHeartBlock" | "CommandBlock" | "BrushableBlock"
+            | "BarrelBlock" | "EnderChestBlock" => return self.be_class_tick(s, pos),
             "LeavesBlock" => {
                 let mut d = 7;
                 for dir in Dir::ALL {

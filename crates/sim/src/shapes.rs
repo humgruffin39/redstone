@@ -210,7 +210,7 @@ impl Sim {
     }
 
     /// `ChestBlock.getConnectedDirection`.
-    fn chest_partner_dir(&self, s: StateId) -> Dir {
+    pub(crate) fn chest_partner_dir(&self, s: StateId) -> Dir {
         let f = self.p.dir(s, P::Facing);
         if self.p.text(s, P::Type) == "left" { f.clockwise() } else { f.counter_clockwise() }
     }

@@ -288,6 +288,26 @@ const COPIED: &[(&str, &str)] = &[
     ("SnifferEggBlock", "onPlace tick"),
     ("DriedGhastBlock", "tick"),
     ("PotentSulfurBlock", "onPlace triggerEvent updateShape"),
+    // block entity blocks
+    ("JukeboxBlock", "affectNeighborsAfterRemoval hasAnalogOutputSignal"),
+    ("LightningRodBlock", "affectNeighborsAfterRemoval onPlace tick"),
+    ("SpongeBlock", "neighborChanged onPlace"),
+    ("WetSpongeBlock", "onPlace"),
+    ("LecternBlock", "affectNeighborsAfterRemoval tick"),
+    ("ChiseledBookShelfBlock", "affectNeighborsAfterRemoval"),
+    ("DecoratedPotBlock", "affectNeighborsAfterRemoval"),
+    (
+        "CreakingHeartBlock",
+        "affectNeighborsAfterRemoval getAnalogOutputSignal hasAnalogOutputSignal tick updateShape",
+    ),
+    ("CommandBlock", "neighborChanged tick"),
+    ("CopperChestBlock", "shouldChangedStateKeepBlockEntity updateShape"),
+    ("CopperGolemStatueBlock", "affectNeighborsAfterRemoval shouldChangedStateKeepBlockEntity"),
+    ("BeehiveBlock", "updateShape"),
+    ("BrushableBlock", "onPlace tick updateShape"),
+    ("ChestBlock", "tick"),
+    ("BarrelBlock", "tick"),
+    ("EnderChestBlock", "tick"),
 ];
 
 /// Signal and comparator methods whose answer the data holds when it depends on the state alone:

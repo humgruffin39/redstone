@@ -1,0 +1,258 @@
+//! Blocks with block entities whose reactions are small: lecterns, jukeboxes, chiseled bookshelves,
+//! decorated pots, creaking hearts, copper chests and golem statues, beehives, suspicious sand and
+//! gravel, and the openers check of chests and barrels. Also the dispatch of the classes copied in
+//! [`rod`](crate::rod), [`sponge`](crate::sponge) and [`command`](crate::command).
+
+use crate::Sim;
+use crate::blocks::P;
+use crate::level::flag;
+use crate::ticks::priority;
+use rdk_core::data::StateId;
+use rdk_core::nbt::Nbt;
+use rdk_core::{Dir, Pos};
+
+/// `BrushableBlock.TICK_DELAY`.
+const BRUSH_DELAY: i32 = 2;
+
+impl Sim {
+    /// A field of a block entity's tag.
+    pub(crate) fn be_tag(&self, pos: Pos, key: &str) -> Option<Nbt> {
+        match self.bes.get(pos).and_then(|b| b.nbt.as_ref()) {
+            Some(Nbt::Compound(m)) => m.get(key).cloned(),
+            _ => None,
+        }
+    }
+
+    /// Sets or, with `None`, removes a field of a block entity's tag.
+    pub(crate) fn set_be_tag(&mut self, pos: Pos, key: &str, v: Option<Nbt>) {
+        let Some(be) = self.bes.get_mut(pos) else { return };
+        if !matches!(be.nbt, Some(Nbt::Compound(_))) {
+            be.nbt = Some(Nbt::Compound(Default::default()));
+        }
+        if let Some(Nbt::Compound(m)) = be.nbt.as_mut() {
+            match v {
+                Some(v) => _ = m.insert(key.to_string(), v),
+                None => _ = m.remove(key),
+            }
+        }
+    }
+
+    // Dispatch, by the class whose method the block runs.
+
+    /// `onPlace` of the classes this module dispatches; false for others.
+    pub(crate) fn class_on_place(&mut self, s: StateId, pos: Pos, old: StateId) -> bool {
+        match self.p.info(s).declarer("onPlace") {
+            Some("LightningRodBlock") => self.rod_on_place(s, pos, old),
+            Some("SpongeBlock") => self.sponge_on_place(s, pos, old),
+            Some("WetSpongeBlock") => self.wet_sponge_on_place(),
+            // `BrushableBlock.onPlace`.
+            Some("BrushableBlock") => self.schedule(pos, self.block(s), BRUSH_DELAY, priority::NORMAL),
+            _ => return false,
+        }
+        true
+    }
+
+    /// `neighborChanged` of the classes this module dispatches; false for others.
+    pub(crate) fn class_neighbor_changed(&mut self, s: StateId, pos: Pos) -> bool {
+        match self.p.info(s).declarer("neighborChanged") {
+            // `SpongeBlock.neighborChanged`; `Block.neighborChanged` does nothing more.
+            Some("SpongeBlock") => self.sponge_try_absorb(pos),
+            Some("CommandBlock") => self.command_neighbor_changed(s, pos),
+            _ => return false,
+        }
+        true
+    }
+
+    /// `affectNeighborsAfterRemoval` of the classes this module dispatches; false for others.
+    pub(crate) fn class_after_removal(&mut self, s: StateId, pos: Pos) -> bool {
+        match self.p.info(s).declarer("affectNeighborsAfterRemoval") {
+            Some("LightningRodBlock") => self.rod_after_removal(s, pos),
+            Some("LecternBlock") => {
+                if self.p.flag(s, P::Powered) {
+                    self.lectern_update_below(s, pos);
+                }
+            }
+            // `Containers.updateNeighboursAfterDestroy` and the statue's own call.
+            Some(
+                "JukeboxBlock" | "ChiseledBookShelfBlock" | "DecoratedPotBlock" | "CreakingHeartBlock"
+                | "CopperGolemStatueBlock",
+            ) => self.update_neighbour_for_output_signal(pos, self.block(s)),
+            _ => return false,
+        }
+        true
+    }
+
+    /// `tick` of the classes this module dispatches; false for others.
+    pub(crate) fn be_class_tick(&mut self, s: StateId, pos: Pos) -> bool {
+        match self.p.info(s).declarer("tick") {
+            Some("LightningRodBlock") => self.rod_tick(s, pos),
+            Some("LecternBlock") => self.lectern_change_powered(s, pos, false),
+            Some("CreakingHeartBlock") => self.heart_tick(s, pos),
+            Some("CommandBlock") => self.command_tick(s, pos),
+            Some("BrushableBlock") => self.brushable_tick(s, pos),
+            Some("ChestBlock" | "BarrelBlock" | "EnderChestBlock") => self.recheck_openers(s, pos),
+            _ => return false,
+        }
+        true
+    }
+
+    /// `updateShape` of the classes this module dispatches.
+    pub(crate) fn be_class_update_shape(&mut self, s: StateId, pos: Pos, dir: Dir, ns: StateId) -> Option<StateId> {
+        match self.p.info(s).declarer("updateShape")? {
+            // `CreakingHeartBlock.updateShape`.
+            "CreakingHeartBlock" => self.schedule(pos, self.block(s), 1, priority::NORMAL),
+            // `BrushableBlock.updateShape`.
+            "BrushableBlock" => self.schedule(pos, self.block(s), BRUSH_DELAY, priority::NORMAL),
+            "BeehiveBlock" => self.beehive_shape(pos, dir),
+            "CopperChestBlock" => return Some(self.copper_chest_shape(s, dir, ns)),
+            _ => return None,
+        }
+        Some(s)
+    }
+
+    /// `getAnalogOutputSignal` of the classes this module reads; `None` for others.
+    pub(crate) fn be_analog(&self, s: StateId) -> Option<i32> {
+        match self.p.info(s).declarer("getAnalogOutputSignal")? {
+            "CreakingHeartBlock" => Some(self.heart_analog(s)),
+            _ => None,
+        }
+    }
+
+    /// `BlockBehaviour.shouldChangedStateKeepBlockEntity`: whether `new` keeps the block entity of
+    /// the different block `old` it replaces.
+    pub(crate) fn keeps_block_entity(&self, new: StateId, old: StateId) -> bool {
+        let tag = match self.p.info(new).declarer("shouldChangedStateKeepBlockEntity") {
+            Some("CopperChestBlock") => "minecraft:copper_chests",
+            Some("CopperGolemStatueBlock") => "minecraft:copper_golem_statues",
+            _ => return false,
+        };
+        self.p.info(old).has_tag(tag)
+    }
+
+    // Lecterns.
+
+    /// `LecternBlock.updateBelow`.
+    fn lectern_update_below(&mut self, s: StateId, pos: Pos) {
+        self.update_neighbors_at(pos.below(), self.block(s));
+    }
+
+    /// `LecternBlock.changePowered`.
+    fn lectern_change_powered(&mut self, s: StateId, pos: Pos, powered: bool) {
+        self.set_block(pos, self.p.with_flag(s, P::Powered, powered), flag::ALL);
+        self.lectern_update_below(s, pos);
+    }
+
+    // Creaking hearts.
+
+    fn heart_state(&self, s: StateId) -> &str {
+        self.p.data.get(s, "creaking_heart_state").unwrap_or("uprooted")
+    }
+
+    /// `CreakingHeartBlock.hasRequiredLogs`.
+    fn heart_has_logs(&self, s: StateId, pos: Pos) -> bool {
+        let axis = self.p.data.get(s, "axis").unwrap_or("y");
+        let dirs = match axis {
+            "x" => [Dir::West, Dir::East],
+            "z" => [Dir::North, Dir::South],
+            _ => [Dir::Down, Dir::Up],
+        };
+        dirs.iter().all(|&d| {
+            let n = self.get(pos.offset(d));
+            self.p.info(n).has_tag("minecraft:pale_oak_logs") && self.p.data.get(n, "axis") == Some(axis)
+        })
+    }
+
+    /// `CreakingHeartBlock.tick`, with `updateState`.
+    fn heart_tick(&mut self, s: StateId, pos: Pos) {
+        if self.heart_has_logs(s, pos) && self.heart_state(s) == "uprooted" {
+            // The `creaking_active` attribute follows the time of day (night, 12600 to 23400), which
+            // the simulator does not keep; it takes day, as at time 0.
+            self.note(pos, "wakes by night and sleeps by day; the time of day is not simulated, so it takes day");
+            let new = self.p.data.with(s, "creaking_heart_state", "dormant");
+            self.set_block(pos, new, flag::ALL);
+        }
+    }
+
+    /// `CreakingHeartBlock.getAnalogOutputSignal`: the block entity's `outputSignal`, which its
+    /// ticker sets from how near its creaking is. Creakings are not simulated, so it stays 0; a
+    /// heart with a creaking is noted by its ticker.
+    fn heart_analog(&self, s: StateId) -> i32 {
+        let output_signal = 0;
+        if self.heart_state(s) == "uprooted" { 0 } else { output_signal }
+    }
+
+    // Copper chests.
+
+    /// `CopperChestBlock.chestCanConnectTo`.
+    fn copper_chest_connects(&self, ns: StateId) -> bool {
+        self.p.info(ns).has_tag("minecraft:copper_chests") && self.p.has(ns, P::Type)
+    }
+
+    /// `CopperChestBlock.updateShape`, around `ChestBlock.updateShape`, which calls the copper
+    /// `chestCanConnectTo`. The water tick is scheduled with the other fluids.
+    fn copper_chest_shape(&self, s: StateId, dir: Dir, ns: StateId) -> StateId {
+        let p = &self.p;
+        let connects = self.copper_chest_connects(ns);
+        let mut out = s;
+        if connects && dir.is_horizontal() {
+            let nt = p.text(ns, P::Type);
+            if p.text(s, P::Type) == "single"
+                && nt != "single"
+                && p.dir(s, P::Facing) == p.dir(ns, P::Facing)
+                && self.chest_partner_dir(ns) == dir.opposite()
+            {
+                out = p.with_text(s, P::Type, if nt == "left" { "right" } else { "left" });
+            }
+        } else if !connects && self.chest_partner_dir(s) == dir {
+            out = p.with_text(s, P::Type, "single");
+        }
+        if connects && p.text(out, P::Type) != "single" && self.chest_partner_dir(out) == dir {
+            return self.with_properties_of(self.block(ns), out);
+        }
+        out
+    }
+
+    // Beehives.
+
+    /// `BeehiveBlock.updateShape`: fire beside the hive sends its bees out.
+    fn beehive_shape(&mut self, pos: Pos, dir: Dir) {
+        let fire = self.p.info(self.get(pos.offset(dir))).is_a("FireBlock");
+        if fire
+            && self.bes.get(pos).is_some()
+            && matches!(self.be_tag(pos, "bees"), Some(Nbt::List(l)) if !l.is_empty())
+        {
+            self.note(pos, "fire sends its bees out; bees are not simulated");
+        }
+    }
+
+    // Suspicious sand and gravel.
+
+    /// `BrushableBlock.tick`. `BrushableBlockEntity.checkReset` does nothing while no player
+    /// brushes the block, as its brush count is then 0.
+    fn brushable_tick(&mut self, s: StateId, pos: Pos) {
+        if self.is_free(self.get(pos.below())) && pos.y >= crate::world::MIN_Y {
+            // `FallingBlockEntity.fall`, then `disableDrop`.
+            let i = self.fall(s, pos);
+            self.cancel_drop(i);
+        }
+    }
+
+    // Chests, barrels and ender chests.
+
+    /// `recheckOpen` with `ContainerOpenersCounter.recheckOpeners`. Only players and copper golems
+    /// open containers, and the simulator has neither, so the count stays 0; `openerCountChanged`
+    /// still runs with 0 and 0. A chest and an ender chest send their lid event, which only moves
+    /// the lid; a trapped chest updates its neighbours only on a change; a barrel does nothing.
+    fn recheck_openers(&mut self, s: StateId, pos: Pos) {
+        if self.bes.get(pos).is_none() {
+            return;
+        }
+        let info = self.p.info(s);
+        if info.is_a("ChestBlock") {
+            self.block_event(pos, self.block(s), 1, 0);
+        } else if info.is_a("EnderChestBlock") {
+            let b = self.p.data.block_index("minecraft:ender_chest").unwrap_or(self.block(s));
+            self.block_event(pos, b, 1, 0);
+        }
+    }
+}
