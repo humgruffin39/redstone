@@ -287,3 +287,40 @@ fn stairs_turn_corners_and_chests_pair() {
     t.sim.set(Pos::new(6, 1, 0), t.s("chest[facing=north,type=right]"));
     assert_eq!(t.prop((5, 1, 0), "type"), "left");
 }
+
+fn items(id: &str, count: i32) -> rdk_core::nbt::Nbt {
+    use rdk_core::nbt::Nbt;
+    let item = |slot: i8| {
+        Nbt::Compound(
+            [
+                ("Slot".to_string(), Nbt::Byte(slot)),
+                ("id".to_string(), Nbt::String(id.to_string())),
+                ("count".to_string(), Nbt::Int(count)),
+            ]
+            .into_iter()
+            .collect(),
+        )
+    };
+    Nbt::Compound([("Items".to_string(), Nbt::List(vec![item(0)]))].into_iter().collect())
+}
+
+#[test]
+fn hoppers_move_an_item_every_eight_ticks() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 3, 0), "chest[facing=north]");
+    t.sim.load_block_entity(Pos::new(0, 3, 0), items("minecraft:stone", 3));
+    t.place((0, 2, 0), "hopper[facing=down]");
+    t.place((0, 1, 0), "chest[facing=north]");
+    t.place((1, 1, 0), "comparator[facing=west]");
+    let count = |t: &T, y: i32| match &t.sim.block_entity(Pos::new(0, y, 0)).unwrap().data {
+        rdk_sim::world::Data::Container(inv) => inv.items.iter().flatten().map(|s| s.count).sum::<u32>(),
+        _ => 0,
+    };
+    t.sim.run(1);
+    assert_eq!(count(&t, 3), 2, "pulled at once");
+    t.sim.run(8);
+    assert_eq!(count(&t, 1), 1, "pushed after the cooldown");
+    t.sim.run(30);
+    assert_eq!((count(&t, 3), count(&t, 1)), (0, 3));
+    assert_eq!(t.prop((1, 1, 0), "powered"), "true");
+}

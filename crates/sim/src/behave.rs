@@ -5,6 +5,7 @@ use crate::Sim;
 use crate::blocks::{Kind, P};
 use crate::level::flag;
 use crate::ticks::priority;
+use crate::world::Data;
 use rdk_core::data::{StateId, Support};
 use rdk_core::{Dir, Pos};
 
@@ -295,7 +296,13 @@ impl Sim {
                     self.set_block(pos, self.p.with_index(s, P::Power, 0), flag::ALL);
                 }
             }
-            Kind::Dispenser => self.note(pos, "fires; what it shoots or places is not simulated"),
+            Kind::Dispenser => {
+                if self.p.info(s).is_a("DropperBlock") {
+                    self.dropper_fire(s, pos);
+                } else if matches!(self.bes.get(pos).map(|b| &b.data), Some(Data::Container(i)) if !i.is_empty()) {
+                    self.note(pos, "fires; what it shoots or places is not simulated");
+                }
+            }
             Kind::Crafter => self.note(pos, "crafts; the crafted item is not simulated"),
             Kind::Unmodelled | Kind::Plain => self.note(pos, "runs a scheduled tick the simulator does not copy"),
             _ => {}

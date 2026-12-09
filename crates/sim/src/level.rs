@@ -129,11 +129,12 @@ impl Sim {
             Kind::MovingPiston => return,
             Kind::Comparator => Data::Comparator { output: 0 },
             _ => match container_size(info) {
-                Some(size) => Data::Container { size, slots: Vec::new() },
+                Some(size) => Data::Container(world::Inventory::new(size)),
                 None => Data::Other,
             },
         };
-        self.bes.add(pos, data, None, false);
+        let ticks = info.ticker;
+        self.bes.add(pos, data, None, ticks);
     }
 
     /// `BlockEntity.preRemoveSideEffects`.
@@ -141,7 +142,7 @@ impl Sim {
         let data = self.bes.get(pos).map(|b| b.data.clone());
         match data {
             Some(Data::Moving(_)) => self.final_tick(pos),
-            Some(Data::Container { slots, .. }) if !slots.is_empty() => self.note(pos, "its items spill out"),
+            Some(Data::Container(inv)) if !inv.is_empty() => self.note(pos, "its items spill out"),
             _ => {}
         }
     }
@@ -389,6 +390,13 @@ impl Sim {
     fn tick_block_entity(&mut self, pos: Pos) {
         if self.bes.moving(pos).is_some() {
             self.tick_moving(pos);
+            return;
+        }
+        let s = self.get(pos);
+        match self.p.kind(s) {
+            Kind::Hopper => self.hopper_tick(pos),
+            Kind::Crafter => self.crafter_tick(pos, s),
+            _ => self.idle_ticker(pos, s),
         }
     }
 }

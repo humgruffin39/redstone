@@ -9,6 +9,7 @@ mod act;
 mod behave;
 pub mod blocks;
 mod diode;
+mod items;
 mod level;
 mod piston;
 mod placing;

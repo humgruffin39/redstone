@@ -6,7 +6,10 @@ use crate::Sim;
 use crate::blocks::{Kind, P};
 use crate::level::flag;
 use crate::ticks::priority;
+use crate::world::{Data, Stack};
 use rdk_core::data::StateId;
+use rdk_core::nbt::Nbt;
+use rdk_core::nbt::to_snbt;
 use rdk_core::{Dir, Pos, StatePattern};
 
 impl Sim {
@@ -25,6 +28,62 @@ impl Sim {
         }
         if self.has_be(state) && self.p.kind(state) != Kind::MovingPiston {
             self.new_block_entity(pos, state);
+        }
+    }
+
+    /// Loads a block entity's saved tag into the block at `pos`, as loading a world does: container
+    /// items (`Items`, with `Slot`, `id` and `count`) and a comparator's `OutputSignal` are read; the
+    /// tag is kept as it is for reading back.
+    pub fn load_block_entity(&mut self, pos: Pos, tag: Nbt) {
+        let get = |k: &str| match &tag {
+            Nbt::Compound(m) => m.get(k),
+            _ => None,
+        };
+        let int = |v: Option<&Nbt>| match v {
+            Some(Nbt::Byte(n)) => Some(*n as i64),
+            Some(Nbt::Short(n)) => Some(*n as i64),
+            Some(Nbt::Int(n)) => Some(*n as i64),
+            Some(Nbt::Long(n)) => Some(*n),
+            _ => None,
+        };
+        let Some(be) = self.bes.get(pos) else { return };
+        let data = match &be.data {
+            Data::Comparator { .. } => Data::Comparator { output: int(get("OutputSignal")).unwrap_or(0) as i32 },
+            Data::Container(old) => {
+                let mut inv = crate::world::Inventory::new(old.items.len());
+                if let Some(Nbt::List(items)) = get("Items") {
+                    for it in items {
+                        let Nbt::Compound(m) = it else { continue };
+                        let (Some(slot), Some(Nbt::String(id))) = (int(m.get("Slot")), m.get("id")) else { continue };
+                        let count = int(m.get("count").or(m.get("Count"))).unwrap_or(1).max(1) as u32;
+                        let item = if id.contains(':') { id.clone() } else { format!("minecraft:{id}") };
+                        let components = m.get("components").map(to_snbt);
+                        let max = match m.get("components") {
+                            Some(Nbt::Compound(c)) => int(c.get("minecraft:max_stack_size")).map(|n| n as u32),
+                            _ => None,
+                        };
+                        let max = max.unwrap_or_else(|| self.p.data.item(&item).map_or(64, |i| i.max_stack));
+                        if let Some(s) = inv.items.get_mut(slot as usize) {
+                            *s = Some(Stack { item, count, max, components });
+                        }
+                    }
+                }
+                inv.cooldown = int(get("TransferCooldown")).unwrap_or(-1) as i32;
+                inv.crafting_ticks = int(get("crafting_ticks_remaining")).unwrap_or(0) as i32;
+                if let Some(Nbt::IntArray(a)) = get("disabled_slots") {
+                    for &i in a.iter() {
+                        if (0..9).contains(&i) {
+                            inv.disabled |= 1 << i;
+                        }
+                    }
+                }
+                Data::Container(inv)
+            }
+            other => other.clone(),
+        };
+        if let Some(be) = self.bes.map.get_mut(&pos) {
+            be.data = data;
+            be.nbt = Some(tag);
         }
     }
 

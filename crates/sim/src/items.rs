@@ -1,0 +1,462 @@
+//! Items moving between containers: hoppers pushing and pulling, droppers dropping into
+//! containers and crafters keeping their crafting state. Mirrors `HopperBlockEntity`,
+//! `DropperBlock.dispenseFrom` and the container classes' slot rules.
+
+use crate::Sim;
+use crate::blocks::{Kind, P};
+use crate::level::flag;
+use crate::world::{Data, Inventory, Stack};
+use rdk_core::data::StateId;
+use rdk_core::{Dir, Pos};
+
+/// The slot rules of a container block entity.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Rules {
+    Plain,
+    Hopper,
+    Shulker,
+    Furnace,
+    Crafter,
+}
+
+/// A container as `HopperBlockEntity.getContainerAt` finds it: one block entity, or the two
+/// halves of a double chest, first then second.
+#[derive(Clone, Copy, Debug)]
+enum Cont {
+    One(Pos, Rules),
+    Two(Pos, Pos),
+}
+
+fn slot_rules(c: Cont) -> Rules {
+    match c {
+        Cont::One(_, r) => r,
+        Cont::Two(..) => Rules::Plain,
+    }
+}
+
+const HOPPER_SIZE: usize = 5;
+const MOVE_ITEM_SPEED: i32 = 8;
+
+impl Sim {
+    fn inv(&self, pos: Pos) -> Option<&Inventory> {
+        match self.bes.get(pos).map(|b| &b.data) {
+            Some(Data::Container(inv)) => Some(inv),
+            _ => None,
+        }
+    }
+
+    fn inv_mut(&mut self, pos: Pos) -> Option<&mut Inventory> {
+        match self.bes.get_mut(pos).map(|b| &mut b.data) {
+            Some(Data::Container(inv)) => Some(inv),
+            _ => None,
+        }
+    }
+
+    /// `HopperBlockEntity.getContainerAt`, for block containers; containers whose rules the
+    /// simulator does not copy are noted and treated as absent.
+    fn container_at(&mut self, pos: Pos) -> Option<Cont> {
+        let s = self.get(pos);
+        let info = self.p.info(s);
+        if info.is_a("ComposterBlock") {
+            self.note(pos, "a composter's items are not simulated");
+            return None;
+        }
+        let rules = if info.is_a("HopperBlock") {
+            Rules::Hopper
+        } else if info.is_a("ShulkerBoxBlock") {
+            Rules::Shulker
+        } else if info.is_a("AbstractFurnaceBlock") {
+            Rules::Furnace
+        } else if info.is_a("CrafterBlock") {
+            Rules::Crafter
+        } else if ["ChestBlock", "BarrelBlock", "DispenserBlock"].iter().any(|c| info.is_a(c)) {
+            Rules::Plain
+        } else {
+            if self.p.has_flag(s, rdk_core::data::flags::BLOCK_ENTITY)
+                && ["BrewingStandBlock", "ChiseledBookShelfBlock", "JukeboxBlock", "DecoratedPotBlock", "ShelfBlock"]
+                    .iter()
+                    .any(|c| info.is_a(c))
+            {
+                self.note(pos, "items moving in or out of this block are not simulated");
+            }
+            return None;
+        };
+        self.inv(pos)?;
+        if info.is_a("ChestBlock") && self.p.has(s, P::Type) {
+            let ty = self.p.text(s, P::Type);
+            if ty != "single" {
+                let f = self.p.dir(s, P::Facing);
+                let other = pos.offset(if ty == "left" { f.clockwise() } else { f.counter_clockwise() });
+                let os = self.get(other);
+                if self.block(os) == self.block(s)
+                    && self.p.text(os, P::Type) != "single"
+                    && self.p.text(os, P::Type) != ty
+                    && self.p.dir(os, P::Facing) == f
+                    && self.inv(other).is_some()
+                {
+                    return Some(if ty == "right" { Cont::Two(pos, other) } else { Cont::Two(other, pos) });
+                }
+            }
+        }
+        Some(Cont::One(pos, rules))
+    }
+
+    fn size(&self, c: Cont) -> usize {
+        match c {
+            Cont::One(p, _) => self.inv(p).map_or(0, |i| i.items.len()),
+            Cont::Two(a, b) => self.size(Cont::One(a, Rules::Plain)) + self.size(Cont::One(b, Rules::Plain)),
+        }
+    }
+
+    /// The block entity and slot behind a container slot.
+    fn locate(&self, c: Cont, slot: usize) -> (Pos, usize) {
+        match c {
+            Cont::One(p, _) => (p, slot),
+            Cont::Two(a, b) => {
+                let n = self.inv(a).map_or(0, |i| i.items.len());
+                if slot < n { (a, slot) } else { (b, slot - n) }
+            }
+        }
+    }
+
+    fn item(&self, c: Cont, slot: usize) -> Option<&Stack> {
+        let (p, i) = self.locate(c, slot);
+        self.inv(p)?.items.get(i)?.as_ref()
+    }
+
+    fn put_stack(&mut self, c: Cont, slot: usize, st: Option<Stack>) {
+        let (p, i) = self.locate(c, slot);
+        if let Some(inv) = self.inv_mut(p) {
+            inv.items[i] = st.filter(|s| s.count > 0);
+        }
+    }
+
+    fn is_empty(&self, c: Cont) -> bool {
+        (0..self.size(c)).all(|i| self.item(c, i).is_none())
+    }
+
+    /// `WorldlyContainer.getSlotsForFace`, or every slot for other containers.
+    fn slots_for(&self, c: Cont, face: Dir) -> Vec<usize> {
+        match slot_rules(c) {
+            Rules::Furnace => match face {
+                Dir::Down => vec![2, 1],
+                Dir::Up => vec![0],
+                _ => vec![1],
+            },
+            _ => (0..self.size(c)).collect(),
+        }
+    }
+
+    fn worldly(c: Cont) -> bool {
+        matches!(slot_rules(c), Rules::Furnace | Rules::Shulker)
+    }
+
+    /// `HopperBlockEntity.isFullContainer`.
+    fn is_full(&self, c: Cont, face: Dir) -> bool {
+        self.slots_for(c, face).into_iter().all(|i| self.item(c, i).is_some_and(|st| st.count >= st.max))
+    }
+
+    /// `Container.canPlaceItem`, then `canPlaceItemThroughFace` for sided containers.
+    fn can_place(&self, c: Cont, st: &Stack, slot: usize) -> bool {
+        match slot_rules(c) {
+            Rules::Furnace => match slot {
+                2 => false,
+                1 => {
+                    let info = self.p.data.item(&st.item);
+                    info.is_some_and(|i| i.fuel)
+                        || (st.item == "minecraft:bucket"
+                            && self.item(c, 1).is_none_or(|f| f.item != "minecraft:bucket"))
+                }
+                _ => true,
+            },
+            Rules::Shulker => {
+                let block = self.p.data.item(&st.item).and_then(|i| i.block.clone());
+                !block.and_then(|b| self.p.data.block(&b)).is_some_and(|b| b.is_a("ShulkerBoxBlock"))
+            }
+            Rules::Crafter => {
+                let Cont::One(p, _) = c else { return true };
+                let Some(inv) = self.inv(p) else { return false };
+                if inv.disabled & (1 << slot) != 0 {
+                    return false;
+                }
+                match &inv.items[slot] {
+                    None => true,
+                    Some(cur) if cur.count >= cur.max => false,
+                    Some(cur) => !(slot + 1..9).any(|i| {
+                        inv.disabled & (1 << i) == 0
+                            && inv.items[i].as_ref().is_none_or(|o| o.count < cur.count && o.same_kind(cur))
+                    }),
+                }
+            }
+            Rules::Plain | Rules::Hopper => true,
+        }
+    }
+
+    /// `canTakeItemThroughFace` for sided containers.
+    fn can_take(&self, c: Cont, st: &Stack, slot: usize, face: Dir) -> bool {
+        match slot_rules(c) {
+            Rules::Furnace if face == Dir::Down && slot == 1 => {
+                self.p.data.item(&st.item).is_some_and(|i| i.has_tag("minecraft:furnace_fuel_bottom_takeable"))
+            }
+            _ => true,
+        }
+    }
+
+    /// `BlockEntity.setChanged`: comparators reading the block are told.
+    fn be_changed(&mut self, pos: Pos) {
+        let s = self.get(pos);
+        if !self.is_air(s) {
+            self.update_neighbour_for_output_signal(pos, self.block(s));
+        }
+    }
+
+    /// `Container.setChanged`; a double chest marks both halves, first then second.
+    fn changed(&mut self, c: Cont) {
+        match c {
+            Cont::One(p, _) => self.be_changed(p),
+            Cont::Two(a, b) => {
+                self.be_changed(a);
+                self.be_changed(b);
+            }
+        }
+    }
+
+    /// The `setChanged` inside `Container.setItem`: hoppers skip it and furnaces only mark a new
+    /// item in their input slot.
+    fn set_item(&mut self, c: Cont, slot: usize, st: Option<Stack>) {
+        let was = self.item(c, slot).cloned();
+        let rules = slot_rules(c);
+        let changed = match rules {
+            Rules::Hopper => false,
+            Rules::Furnace => slot == 0 && !matches!((&st, &was), (Some(a), Some(b)) if a.same_kind(b)),
+            _ => true,
+        };
+        if rules == Rules::Crafter
+            && let Cont::One(p, _) = c
+            && let Some(inv) = self.inv_mut(p)
+        {
+            inv.disabled &= !(1 << slot);
+        }
+        self.put_stack(c, slot, st);
+        if changed {
+            let (p, _) = self.locate(c, slot);
+            self.be_changed(p);
+        }
+    }
+
+    /// `Container.removeItem(slot, 1)`: every container but a hopper marks itself changed.
+    fn remove_one(&mut self, c: Cont, slot: usize) {
+        let Some(mut st) = self.item(c, slot).cloned() else { return };
+        st.count -= 1;
+        self.put_stack(c, slot, Some(st));
+        if slot_rules(c) != Rules::Hopper {
+            let (p, _) = self.locate(c, slot);
+            self.be_changed(p);
+        }
+    }
+
+    /// `HopperBlockEntity.addItem(from, container, stack, direction)`: what is left over.
+    fn add_item(&mut self, from: Option<Cont>, to: Cont, mut st: Stack, face: Option<Dir>) -> Option<Stack> {
+        let slots = match face {
+            Some(f) if Self::worldly(to) => self.slots_for(to, f),
+            _ => (0..self.size(to)).collect(),
+        };
+        for slot in slots {
+            if st.count == 0 {
+                break;
+            }
+            st = self.move_in(from, to, st, slot);
+        }
+        (st.count > 0).then_some(st)
+    }
+
+    /// `HopperBlockEntity.tryMoveInItem`.
+    fn move_in(&mut self, from: Option<Cont>, to: Cont, mut st: Stack, slot: usize) -> Stack {
+        if !self.can_place(to, &st, slot) {
+            return st;
+        }
+        let was_empty = self.is_empty(to);
+        let mut success = false;
+        match self.item(to, slot).cloned() {
+            None => {
+                let placed = Stack { count: st.count.min(st.max.min(99)), ..st.clone() };
+                st.count = 0;
+                self.set_item(to, slot, Some(placed));
+                success = true;
+            }
+            Some(mut cur) if cur.count <= cur.max && cur.same_kind(&st) => {
+                let n = st.count.min(st.max.saturating_sub(cur.count));
+                st.count -= n;
+                cur.count += n;
+                self.put_stack(to, slot, Some(cur));
+                success = n > 0;
+            }
+            _ => {}
+        }
+        if success {
+            if was_empty && let Cont::One(tp, Rules::Hopper) = to {
+                let from_ticked = match from {
+                    Some(Cont::One(fp, Rules::Hopper)) => self.inv(fp).map(|i| i.ticked),
+                    _ => None,
+                };
+                if let Some(inv) = self.inv_mut(tp)
+                    && inv.cooldown <= MOVE_ITEM_SPEED
+                {
+                    let skip = from_ticked.is_some_and(|t| inv.ticked >= t) as i32;
+                    inv.cooldown = MOVE_ITEM_SPEED - skip;
+                }
+            }
+            self.changed(to);
+        }
+        st
+    }
+
+    /// `HopperBlockEntity.pushItemsTick`.
+    pub(crate) fn hopper_tick(&mut self, pos: Pos) {
+        let now = self.time;
+        let Some(inv) = self.inv_mut(pos) else { return };
+        inv.cooldown -= 1;
+        inv.ticked = now;
+        if inv.cooldown <= 0 {
+            inv.cooldown = 0;
+            self.hopper_try_move(pos);
+        }
+    }
+
+    /// `HopperBlockEntity.tryMoveItems`, pulling from the container above.
+    fn hopper_try_move(&mut self, pos: Pos) -> bool {
+        let s = self.get(pos);
+        let Some(inv) = self.inv(pos) else { return false };
+        if inv.cooldown > 0 || !self.p.flag(s, P::Enabled) {
+            return false;
+        }
+        let empty = inv.is_empty();
+        let mut changed = false;
+        if !empty {
+            changed = self.hopper_eject(pos, s);
+        }
+        let full =
+            self.inv(pos).is_none_or(|i| i.items.iter().all(|x| x.as_ref().is_some_and(|st| st.count == st.max)));
+        if !full {
+            changed |= self.hopper_suck(pos);
+        }
+        if changed {
+            if let Some(inv) = self.inv_mut(pos) {
+                inv.cooldown = MOVE_ITEM_SPEED;
+            }
+            self.be_changed(pos);
+        }
+        changed
+    }
+
+    /// `HopperBlockEntity.ejectItems`.
+    fn hopper_eject(&mut self, pos: Pos, s: StateId) -> bool {
+        let facing = self.p.dir(s, P::Facing);
+        let Some(to) = self.container_at(pos.offset(facing)) else { return false };
+        let face = facing.opposite();
+        if self.is_full(to, face) {
+            return false;
+        }
+        let me = Cont::One(pos, Rules::Hopper);
+        for slot in 0..HOPPER_SIZE {
+            let Some(st) = self.item(me, slot).cloned() else { continue };
+            self.put_stack(me, slot, Some(Stack { count: st.count - 1, ..st.clone() }));
+            if self.add_item(Some(me), to, Stack { count: 1, ..st.clone() }, Some(face)).is_none() {
+                self.changed(to);
+                return true;
+            }
+            self.put_stack(me, slot, Some(st));
+        }
+        false
+    }
+
+    /// `HopperBlockEntity.suckInItems`; item entities are not simulated.
+    fn hopper_suck(&mut self, pos: Pos) -> bool {
+        let Some(from) = self.container_at(pos.above()) else { return false };
+        let me = Cont::One(pos, Rules::Hopper);
+        for slot in self.slots_for(from, Dir::Down) {
+            let Some(st) = self.item(from, slot).cloned() else { continue };
+            if !self.can_take(from, &st, slot, Dir::Down) {
+                continue;
+            }
+            self.remove_one(from, slot);
+            if self.add_item(Some(from), me, Stack { count: 1, ..st.clone() }, None).is_none() {
+                self.changed(from);
+                return true;
+            }
+            if st.count == 1 {
+                self.set_item(from, slot, Some(st));
+            } else {
+                self.put_stack(from, slot, Some(st));
+            }
+        }
+        false
+    }
+
+    /// `DropperBlock.dispenseFrom`: into a container in front, or out as an item.
+    pub(crate) fn dropper_fire(&mut self, s: StateId, pos: Pos) {
+        let Some(inv) = self.inv(pos) else { return };
+        let full: Vec<usize> = (0..inv.items.len()).filter(|&i| inv.items[i].is_some()).collect();
+        let Some(&slot) = full.first() else { return };
+        if full.len() > 1 {
+            self.note(pos, "picks a random slot to drop from");
+        }
+        let me = Cont::One(pos, Rules::Plain);
+        let Some(st) = self.item(me, slot).cloned() else { return };
+        let facing = self.p.dir(s, P::Facing);
+        let left = match self.container_at(pos.offset(facing)) {
+            Some(to) => {
+                if self.add_item(Some(me), to, Stack { count: 1, ..st.clone() }, Some(facing.opposite())).is_none() {
+                    Stack { count: st.count - 1, ..st }
+                } else {
+                    st
+                }
+            }
+            None => {
+                self.note(pos, "drops an item; the item is not simulated");
+                Stack { count: st.count - 1, ..st }
+            }
+        };
+        self.set_item(me, slot, Some(left));
+    }
+
+    /// `CrafterBlockEntity.serverTick`.
+    pub(crate) fn crafter_tick(&mut self, pos: Pos, s: StateId) {
+        let Some(inv) = self.inv_mut(pos) else { return };
+        let left = inv.crafting_ticks - 1;
+        if left >= 0 {
+            inv.crafting_ticks = left;
+            if left == 0 && self.p.has(s, P::Crafting) {
+                self.set_block(pos, self.p.with_flag(s, P::Crafting, false), flag::ALL);
+            }
+        }
+    }
+
+    /// A ticking block entity the simulator does not copy: noted when its ticking can matter.
+    pub(crate) fn idle_ticker(&mut self, pos: Pos, s: StateId) {
+        let info = self.p.info(s);
+        if info.is_a("AbstractFurnaceBlock") {
+            if self.inv(pos).is_some_and(|i| i.items[0].is_some()) {
+                self.note(pos, "smelts; cooking is not simulated");
+            }
+        } else if info.is_a("BrewingStandBlock") {
+            if self.inv(pos).is_some_and(|i| !i.is_empty()) {
+                self.note(pos, "brews; brewing is not simulated");
+            }
+        } else if matches!(self.p.kind(s), Kind::DaylightDetector) {
+            self.note(pos, "follows the daylight, which is not simulated");
+        } else if ![
+            "ShulkerBoxBlock",
+            "ChestBlock",
+            "SignBlock",
+            "AbstractSkullBlock",
+            "EnderChestBlock",
+            "EnchantingTableBlock",
+        ]
+        .iter()
+        .any(|c| info.is_a(c))
+        {
+            self.note(pos, "its block entity ticks in a way the simulator does not copy");
+        }
+    }
+}

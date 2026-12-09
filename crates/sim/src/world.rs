@@ -118,19 +118,52 @@ impl Moving {
     }
 }
 
-/// One stack in a container: item id, count and the item's stack limit.
+/// One stack in a container: item id, count, the item's stack limit and its components in text
+/// form, which must match for two stacks to merge.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stack {
     pub item: String,
     pub count: u32,
     pub max: u32,
+    pub components: Option<String>,
+}
+
+impl Stack {
+    /// `ItemStack.isSameItemSameComponents`.
+    pub fn same_kind(&self, o: &Stack) -> bool {
+        self.item == o.item && self.components == o.components
+    }
+}
+
+/// A container block entity's slots and the state the game keeps beside them.
+#[derive(Clone, Debug, Default)]
+pub struct Inventory {
+    pub items: Vec<Option<Stack>>,
+    /// A hopper's `TransferCooldown`.
+    pub cooldown: i32,
+    /// The game time a hopper last ticked.
+    pub ticked: u64,
+    /// A crafter's disabled slots, as bits.
+    pub disabled: u16,
+    /// A crafter's `crafting_ticks_remaining`.
+    pub crafting_ticks: i32,
+}
+
+impl Inventory {
+    pub fn new(size: usize) -> Inventory {
+        Inventory { items: vec![None; size], cooldown: -1, ..Default::default() }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.items.iter().all(Option::is_none)
+    }
 }
 
 #[derive(Clone, Debug)]
 pub enum Data {
     Comparator { output: i32 },
     Moving(Moving),
-    Container { size: usize, slots: Vec<(usize, Stack)> },
+    Container(Inventory),
     Other,
 }
 

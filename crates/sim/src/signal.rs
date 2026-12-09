@@ -255,6 +255,14 @@ impl Sim {
         if info.is_a("ChestBlock") {
             return self.chest_signal(s, pos);
         }
+        if self.p.kind(s) == Kind::Crafter {
+            return match self.bes.get(pos).map(|b| &b.data) {
+                Some(Data::Container(inv)) => (0..inv.items.len())
+                    .filter(|&i| inv.items[i].is_some() || inv.disabled & (1 << i) != 0)
+                    .count() as i32,
+                _ => 0,
+            };
+        }
         if let Some(n) = self.container_signal(pos) {
             return n;
         }
@@ -263,10 +271,7 @@ impl Sim {
 
     fn container_signal(&self, pos: Pos) -> Option<i32> {
         match self.bes.get(pos).map(|b| &b.data) {
-            Some(Data::Container { size, slots }) => {
-                let total: f32 = slots.iter().map(|(_, st)| st.count as f32 / st.max.max(1) as f32).sum();
-                Some(lerp_discrete(total / *size as f32))
-            }
+            Some(Data::Container(inv)) => Some(lerp_discrete(fill(inv) / inv.items.len() as f32)),
             _ => None,
         }
     }
@@ -280,9 +285,9 @@ impl Sim {
         let ty = if self.p.has(s, P::Type) { self.p.text(s, P::Type) } else { "single" };
         let (mut total, mut size) = (0.0f32, 0usize);
         let mut add = |at: Pos| {
-            if let Some(Data::Container { size: n, slots }) = self.bes.get(at).map(|b| &b.data) {
-                total += slots.iter().map(|(_, st)| st.count as f32 / st.max.max(1) as f32).sum::<f32>();
-                size += n;
+            if let Some(Data::Container(inv)) = self.bes.get(at).map(|b| &b.data) {
+                total += fill(inv);
+                size += inv.items.len();
             }
         };
         add(pos);
@@ -290,8 +295,8 @@ impl Sim {
             let f = self.p.dir(s, P::Facing);
             let other = pos.offset(if ty == "left" { f.clockwise() } else { f.counter_clockwise() });
             let os = self.get(other);
-            if self.block(os) == self.block(s) && self.p.text(os, P::Type) != "single" && self.p.dir(os, P::Facing) == f
-            {
+            let ot = self.p.text(os, P::Type);
+            if self.block(os) == self.block(s) && ot != "single" && ot != ty && self.p.dir(os, P::Facing) == f {
                 if blocked(other) {
                     return 0;
                 }
@@ -300,6 +305,11 @@ impl Sim {
         }
         if size == 0 { 0 } else { lerp_discrete(total / size as f32) }
     }
+}
+
+/// The summed fullness of each slot, as `getRedstoneSignalFromContainer` adds it up.
+fn fill(inv: &crate::world::Inventory) -> f32 {
+    inv.items.iter().flatten().map(|st| st.count as f32 / st.max.clamp(1, 99) as f32).sum()
 }
 
 /// `Mth.lerpDiscrete(t, 0, 15)`.
