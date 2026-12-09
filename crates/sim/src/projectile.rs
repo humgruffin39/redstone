@@ -297,10 +297,6 @@ fn fireworks_of(stack: &Stack) -> Option<(i32, usize)> {
     Some((flight, explosions))
 }
 
-/// `ExperienceOrb.getExperienceValue`.
-fn experience_value(amount: i32) -> i32 {
-    [2477, 1237, 617, 307, 149, 73, 37, 17, 7, 3].into_iter().find(|&v| amount >= v).unwrap_or(1)
-}
 
 impl Sim {
     // Dispensing.
@@ -977,13 +973,7 @@ impl Sim {
                 // RANDOM: 3 + this.random.nextInt(5) + this.random.nextInt(5) experience.
                 let mut amount = 3 + r.next_int(5);
                 amount += r.next_int(5);
-                // `ExperienceOrb.awardWithDirection`: no orbs to merge with, so each part makes one.
-                while amount > 0 {
-                    amount -= experience_value(amount);
-                    // RANDOM: tryMergeToExisting: level.getRandom().nextInt(40).
-                    self.random.next_int(40);
-                }
-                self.note(at, "drops experience orbs, which the simulator does not have");
+                self.award_experience(at, amount);
             }
             Some(Throwable::SplashPotion | Throwable::LingeringPotion) => {
                 // `AbstractThrownPotion.onHit`: its effects reach only living entities, but a

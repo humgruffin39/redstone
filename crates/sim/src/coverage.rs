@@ -501,6 +501,15 @@ const COPIED: &[(&str, &str)] = &[
     ("FenceGateBlock", "onExplosionHit"),
     ("LeverBlock", "onExplosionHit"),
     ("TrapDoorBlock", "onExplosionHit"),
+    // breaking: the experience drawn and the silverfish let out, noted as there are no orbs or
+    // silverfish
+    ("DropExperienceBlock", "~spawnAfterBreak"),
+    ("RedStoneOreBlock", "~spawnAfterBreak"),
+    ("SculkCatalystBlock", "~spawnAfterBreak"),
+    ("SculkSensorBlock", "~spawnAfterBreak"),
+    ("SculkShriekerBlock", "~spawnAfterBreak"),
+    ("SpawnerBlock", "~spawnAfterBreak"),
+    ("InfestedBlock", "~spawnAfterBreak"),
 ];
 
 /// Signal and comparator methods whose answer the data holds when it depends on the state alone:

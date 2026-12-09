@@ -529,15 +529,9 @@ impl Sim {
         // `Block.dropFromExplosion`: TNT does not drop.
         let drops = !tnt;
         if drops {
-            // `spawnAfterBreak`, then the loot table's drops, recorded as `destroyBlock` does.
-            let info = self.p.info(s);
-            let (infested, xp) = (info.is_a("InfestedBlock"), XP_BLOCKS.iter().any(|c| info.is_a(c)));
-            if infested {
-                self.note(pos, "an infested block lets out a silverfish, which is not simulated");
-            }
-            if b.by_player && xp {
-                self.note(pos, "a player's explosion breaks a block that drops experience, whose amount the game draws and the simulator does not");
-            }
+            // `spawnAfterBreak`, with experience only for a player's explosion, then the loot
+            // table's drops, recorded as `destroyBlock` does.
+            self.spawn_after_break(s, pos, b.by_player);
             self.drop_at(pos, s);
         }
         self.set_block(pos, self.air(), flag::ALL);

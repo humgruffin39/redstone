@@ -134,13 +134,14 @@ impl Sim {
 mod tests {
     use super::*;
 
-    /// From the game's `Mth.getSeed` and offset functions, for a plain block, a speleothem and
-    /// small dripleaf.
+    /// A column, its seed, and the offsets of a plain block, a speleothem and small dripleaf.
+    type Row = (i32, i32, i64, [f64; 2], [f64; 2], [f64; 3]);
+
+    /// From the game's `Mth.getSeed` and offset functions, copied as they are and run in Java.
     #[test]
-    #[allow(clippy::type_complexity)]
     fn the_offsets_are_the_game_ones() {
         #[rustfmt::skip]
-        let rows: &[(i32, i32, i64, [f64; 2], [f64; 2], [f64; 3])] = &[
+        let rows: &[Row] = &[
             (0, 0, 0, [-0.25, -0.25], [-0.125, -0.125], [-0.25, -0.10000000149011612, -0.25]),
             (1, 0, 133076631897947, [0.11666667461395264, -0.01666666567325592], [0.11666667461395264, -0.01666666567325592], [0.11666667461395264, -0.06666666666666665, -0.01666666567325592]),
             (0, 1, -20769809646864, [-0.25, 0.0833333432674408], [-0.125, 0.0833333432674408], [-0.25, 0.0, 0.0833333432674408]),

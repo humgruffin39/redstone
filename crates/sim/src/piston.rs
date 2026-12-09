@@ -341,7 +341,8 @@ impl Sim {
         let push_dir = if extending { dir } else { dir.opposite() };
         for &p in r.to_destroy.iter().rev() {
             let s = self.get(p);
-            self.drop_at(p, s);
+            // `dropResources`.
+            self.drop_resources(p, s);
             self.set_block(p, self.air(), flag::CLIENTS | flag::KNOWN_SHAPE);
             self.game_event_at(GameEvent::BlockDestroy, p, Context::state(s));
             updated.push(s);

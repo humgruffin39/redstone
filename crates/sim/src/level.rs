@@ -29,6 +29,30 @@ pub mod flag {
 /// The limit on recursive shape updates, as `Block.UPDATE_LIMIT`.
 pub const UPDATE_LIMIT: i32 = 512;
 
+/// `ExperienceOrb.getExperienceValue`.
+pub(crate) fn experience_value(amount: i32) -> i32 {
+    [2477, 1237, 617, 307, 149, 73, 37, 17, 7, 3].into_iter().find(|&v| amount >= v).unwrap_or(1)
+}
+
+/// The experience a block drops, as the `IntProvider` kinds it uses.
+#[derive(Clone, Copy)]
+enum Xp {
+    /// `ConstantInt`.
+    Constant(i32),
+    /// `UniformInt`, its least and greatest values.
+    Uniform(i32, i32),
+}
+
+/// An `IntProvider` as the data gives a block's field: `ConstantInt` or `UniformInt`.
+fn xp_range(v: Option<&serde_json::Value>) -> Option<Xp> {
+    let v = v?;
+    let int = |k: &str| v.get(k).and_then(serde_json::Value::as_i64).map(|n| n as i32);
+    match int("value") {
+        Some(n) => Some(Xp::Constant(n)),
+        None => Some(Xp::Uniform(int("minInclusive")?, int("maxInclusive")?)),
+    }
+}
+
 /// `NeighborUpdater.UPDATE_ORDER`.
 pub const UPDATE_ORDER: [Dir; 6] = [Dir::West, Dir::East, Dir::Down, Dir::Up, Dir::North, Dir::South];
 
@@ -189,7 +213,7 @@ impl Sim {
             return false;
         }
         if drop {
-            self.drop_at(pos, s);
+            self.drop_resources(pos, s);
         }
         let fluid = self.fluid_left(pos);
         let destroyed = self.set_block_limit(pos, fluid, flag::ALL, limit);
@@ -197,6 +221,73 @@ impl Sim {
             self.game_event_at(GameEvent::BlockDestroy, pos, Context::of(breaker, Some(s)));
         }
         destroyed
+    }
+
+    /// `Block.dropResources`: the drops, then `spawnAfterBreak` with experience.
+    pub(crate) fn drop_resources(&mut self, pos: Pos, s: StateId) {
+        self.drop_at(pos, s);
+        self.spawn_after_break(s, pos, true);
+    }
+
+    /// `BlockBehaviour.spawnAfterBreak` of the classes that override it, broken with no tool:
+    /// experience, whose amount is drawn from the level's generator, and silverfish. The
+    /// simulator has neither orbs nor silverfish, so both are noted.
+    pub(crate) fn spawn_after_break(&mut self, s: StateId, pos: Pos, xp: bool) {
+        let p = self.p.clone();
+        let info = p.info(s);
+        let Some(class) = info.declarer("spawnAfterBreak") else { return };
+        let range = match class {
+            "InfestedBlock" => {
+                // `spawnInfestation`; an empty tool has no enchantment that prevents it.
+                if self.p.data.settings.game_rule("block_drops") != Some("false") {
+                    self.note(pos, "an infested block lets out a silverfish, which the simulator does not have");
+                }
+                return;
+            }
+            _ if !xp => return,
+            "RedStoneOreBlock" => Some(Xp::Uniform(1, 5)),
+            "SculkSensorBlock" | "SculkShriekerBlock" => Some(Xp::Constant(5)),
+            "DropExperienceBlock" | "SculkCatalystBlock" => xp_range(info.fields.get("xpRange")),
+            "SpawnerBlock" => {
+                // RANDOM: `15 + random.nextInt(15) + random.nextInt(15)`.
+                let mut n = 15 + self.random.next_int(15);
+                n += self.random.next_int(15);
+                self.pop_experience(pos, n);
+                return;
+            }
+            _ => return,
+        };
+        // `tryDropExperience`: `processBlockExperience` keeps the amount for an empty tool.
+        let n = match range {
+            Some(Xp::Constant(n)) => n,
+            // RANDOM: `UniformInt.sample`, `Mth.randomBetweenInclusive`.
+            Some(Xp::Uniform(lo, hi)) => self.random.next_int_between(lo, hi),
+            None => {
+                self.note(pos, "the block drops experience by a kind of range the simulator does not copy");
+                return;
+            }
+        };
+        if n > 0 {
+            self.pop_experience(pos, n);
+        }
+    }
+
+    /// `Block.popExperience`.
+    fn pop_experience(&mut self, pos: Pos, n: i32) {
+        if self.p.data.settings.game_rule("block_drops") != Some("false") {
+            self.award_experience(pos, n);
+        }
+    }
+
+    /// `ExperienceOrb.award`: the amount in orbs of the game's sizes, each first trying to merge
+    /// into an orb near by. There are none, so each makes an orb, which is noted.
+    pub(crate) fn award_experience(&mut self, pos: Pos, mut n: i32) {
+        while n > 0 {
+            n -= experience_value(n);
+            // RANDOM: `tryMergeToExisting`: `level.getRandom().nextInt(40)`.
+            self.random.next_int(40);
+        }
+        self.note(pos, "drops experience orbs, which the simulator does not have");
     }
 
     /// The state a broken block leaves behind: its fluid, or air.
@@ -514,4 +605,55 @@ pub(crate) fn container_size(info: &rdk_core::data::BlockInfo) -> Option<usize> 
         ("BrewingStandBlock", 5),
     ];
     SIZES.iter().find(|(c, _)| info.is_a(c)).map(|&(_, n)| n)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::random::LegacyRandom;
+
+    fn sim() -> Sim {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
+        let data = std::sync::Arc::new(rdk_core::data::GameData::from_json(&text).expect("game data"));
+        Sim::new(data.clone(), crate::Rules::detect(&data))
+    }
+
+    /// The level's generator after a block breaks with experience, against the draws the game's
+    /// `spawnAfterBreak` takes: the amount, then one `nextInt(40)` for each orb. A player's
+    /// explosion and a block broken with no tool are the ways the simulator reaches it.
+    #[test]
+    fn experience_draws_its_amount_then_one_number_for_each_orb() {
+        let mut sim = sim();
+        let pos = Pos::new(0, 1, 0);
+        let orbs = |r: &mut LegacyRandom, mut n: i32| {
+            while n > 0 {
+                n -= experience_value(n);
+                r.next_int(40);
+            }
+        };
+        /// A block, whether it breaks with experience, and the amount the game draws.
+        type Case = (&'static str, bool, fn(&mut LegacyRandom) -> i32);
+        let cases: [Case; 7] = [
+            ("lapis_ore", true, |r| r.next_int(4) + 2),
+            ("redstone_ore", true, |r| r.next_int(5) + 1),
+            ("sculk_sensor", true, |_| 5),
+            ("gold_ore", true, |_| 0),
+            ("spawner", true, |r| 15 + r.next_int(15) + r.next_int(15)),
+            ("lapis_ore", false, |_| 0),
+            ("infested_stone", true, |_| 0),
+        ];
+        for (seed, (id, xp, amount)) in cases.into_iter().enumerate() {
+            let s = sim.p.data.block(&format!("minecraft:{id}")).unwrap().default_state;
+            sim.random = LegacyRandom::new(seed as i64);
+            let mut r = LegacyRandom::new(seed as i64);
+            let n = amount(&mut r);
+            orbs(&mut r, n);
+            sim.spawn_after_break(s, pos, xp);
+            assert_eq!(sim.random.next_long(), r.next_long(), "{id}");
+        }
+        let what: Vec<&str> = sim.notes.iter().map(|n| n.what.as_str()).collect();
+        assert!(what.iter().any(|w| w.contains("silverfish")));
+        assert!(what.iter().any(|w| w.contains("experience orbs")));
+    }
 }

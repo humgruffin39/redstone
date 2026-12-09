@@ -253,6 +253,32 @@ fn tnt_in_water_breaks_nothing() {
     assert!(t.sim.take_dropped().is_empty());
 }
 
+/// TNT no player lit gives no experience, so a blown ore draws nothing; an infested block still
+/// lets out its silverfish.
+#[test]
+fn blown_infested_stone_lets_out_a_silverfish_and_ores_give_no_experience() {
+    let run = |ore: &str| {
+        let mut t = T::new();
+        t.put((1, 1, 0), "infested_stone");
+        t.put((-1, 1, 0), ore);
+        t.put((0, 1, -2), "tnt[unstable=false]");
+        t.sim.summon_tnt([0.5, 1.0, 0.5], [0.0, 0.0, 0.0], 1, 1);
+        t.sim.seed_level_random(7);
+        t.sim.run(1);
+        assert_eq!(t.name((1, 1, 0)), "air");
+        assert_eq!(t.name((-1, 1, 0)), "air");
+        let notes: Vec<String> = t.sim.notes().iter().map(|n| n.what.clone()).collect();
+        assert!(notes.iter().any(|n| n.contains("silverfish")), "{notes:?}");
+        assert!(!notes.iter().any(|n| n.contains("experience")), "{notes:?}");
+        t.tnt()
+    };
+    // The TNT the blast catches is tossed by the same draws as beside gold ore, as hard, whose
+    // experience is a constant 0.
+    let tossed = run("lapis_ore");
+    assert_eq!(tossed.len(), 1);
+    assert_eq!(tossed, run("gold_ore"));
+}
+
 #[test]
 fn an_explosion_destroys_items_unless_they_resist_it() {
     let mut t = T::new();
