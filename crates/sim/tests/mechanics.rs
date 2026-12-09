@@ -1334,3 +1334,127 @@ fn a_repeating_command_block_runs_every_tick_while_powered() {
     t.sim.run(1);
     assert!(t.sim.scheduled().is_empty(), "unpowered and not automatic, it stops");
 }
+
+/// The kinds of the entities alive, as short names: `falling:<block>` or `item:<item>`.
+fn entity_names(t: &T) -> Vec<String> {
+    t.sim
+        .entities()
+        .iter()
+        .map(|e| match &e.kind {
+            rdk_sim::EntityKind::FallingBlock { state, .. } => format!("falling:{}", t.sim.data().name(*state)),
+            rdk_sim::EntityKind::Item { stack, .. } => format!("item:{}", stack.item.trim_start_matches("minecraft:")),
+        })
+        .collect()
+}
+
+#[test]
+fn sand_landing_on_a_torch_drops_as_an_item() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 1, 0), "torch");
+    t.place((0, 3, 0), "sand");
+    // Falls on tick 2; two blocks down, the tenth entity tick reaches the stone, in the torch.
+    t.sim.run(10);
+    assert_eq!(entity_names(&t), ["falling:sand"]);
+    t.sim.run(1);
+    assert_eq!(t.name((0, 1, 0)), "torch", "a torch cannot be replaced");
+    assert_eq!(entity_names(&t), ["item:sand"]);
+}
+
+#[test]
+fn concrete_powder_falling_into_water_hardens() {
+    let mut t = T::new(Wires::Vanilla);
+    t.put((0, 1, 0), "water");
+    t.place((0, 4, 0), "white_concrete_powder");
+    // Once its feet are below y 2 it stands in the water, which counts as landing.
+    t.sim.run(10);
+    assert_eq!(t.name((0, 1, 0)), "water[level=0]");
+    t.sim.run(1);
+    assert_eq!(t.name((0, 1, 0)), "white_concrete");
+    assert!(t.sim.entities().is_empty());
+}
+
+#[test]
+fn fast_concrete_powder_stops_in_water_it_passes_through() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 60, 0), "white_concrete_powder");
+    t.put((0, 6, 0), "oak_sign[rotation=0,waterlogged=true]");
+    // Faster than a block a tick, its 61st tick takes it from y 7.42 past the sign's water to
+    // 5.99; the ray back finds the water, where the sign cannot be replaced.
+    t.sim.run(62);
+    assert_eq!(entity_names(&t), ["falling:white_concrete_powder"]);
+    t.sim.run(1);
+    assert_eq!(entity_names(&t), ["item:white_concrete_powder"]);
+    assert_eq!(t.name((0, 6, 0)), "oak_sign[rotation=0,waterlogged=true]");
+    assert_eq!(t.name((0, 1, 0)), "air");
+}
+
+#[test]
+fn the_dragon_egg_waits_five_ticks_to_fall() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 3, 0), "dragon_egg");
+    t.sim.run(4);
+    assert_eq!(t.name((0, 3, 0)), "dragon_egg");
+    t.sim.run(1);
+    assert_eq!(t.name((0, 3, 0)), "air");
+}
+
+#[test]
+fn sand_replaces_one_snow_layer_but_not_two() {
+    let mut t = T::new(Wires::Vanilla);
+    t.put((0, 1, 0), "snow[layers=1]");
+    t.put((2, 1, 0), "snow[layers=2]");
+    t.place((0, 3, 0), "sand");
+    t.place((2, 3, 0), "sand");
+    t.sim.run(20);
+    assert_eq!(t.name((0, 1, 0)), "sand");
+    assert_eq!(t.name((2, 1, 0)), "snow[layers=2]", "only a single layer can be replaced");
+    assert_eq!(entity_names(&t), ["item:sand"]);
+}
+
+#[test]
+fn sand_stands_on_powder_snow_unless_it_falls_far() {
+    let mut t = T::new(Wires::Vanilla);
+    t.put((0, 1, 0), "powder_snow");
+    t.put((2, 1, 0), "powder_snow");
+    t.place((0, 4, 0), "sand");
+    // From four blocks up it has fallen more than 2.5 and meets the snow's lower falling shape.
+    t.place((2, 6, 0), "sand");
+    t.sim.run(30);
+    assert_eq!(t.name((0, 2, 0)), "sand");
+    assert_eq!(t.name((2, 1, 0)), "powder_snow");
+    assert_eq!(t.name((2, 2, 0)), "air");
+    assert_eq!(entity_names(&t), ["item:sand"]);
+}
+
+#[test]
+fn a_falling_anvil_cracks_and_a_damaged_one_breaks() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 3, 0), "anvil[facing=east]");
+    t.place((2, 3, 0), "damaged_anvil[facing=east]");
+    t.sim.run(20);
+    assert_eq!(t.name((0, 1, 0)), "chipped_anvil[facing=east]");
+    assert_eq!(t.name((2, 1, 0)), "air");
+    assert!(t.sim.entities().is_empty(), "a broken anvil drops nothing");
+    assert!(t.sim.notes().iter().any(|n| n.what.contains("anvil cracks by chance")));
+}
+
+#[test]
+fn a_falling_block_is_in_the_way_of_placing() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 10, 0), "sand");
+    t.sim.run(3);
+    let stone = t.s("stone");
+    assert_eq!(t.sim.place(Pos::new(0, 9, 0), stone), None);
+    assert!(t.sim.place(Pos::new(0, 8, 0), stone).is_some());
+}
+
+#[test]
+fn sand_falling_into_the_void_drops_after_a_hundred_ticks() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((40, 0, 0), "sand");
+    // Below the world after 69 ticks, but it gives up only when its time passes 100.
+    t.sim.run(101);
+    assert_eq!(entity_names(&t), ["falling:sand"]);
+    t.sim.run(1);
+    assert_eq!(entity_names(&t), ["item:sand"]);
+}
