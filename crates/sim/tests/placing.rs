@@ -244,6 +244,20 @@ fn a_jukebox_throws_its_record_out() {
 }
 
 #[test]
+fn a_playing_jukebox_powers_its_neighbours_until_the_song_ends() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "jukebox[has_record=true]");
+    let tag = "{RecordItem:{id:\"minecraft:music_disc_cat\",count:1},ticks_since_song_started:3700L}";
+    t.sim.load_block_entity(p((0, 1, 0)), from_snbt(tag).unwrap());
+    t.put((1, 1, 0), "redstone_lamp[lit=true]");
+    t.sim.run(15);
+    assert_eq!(t.prop((1, 1, 0), "lit"), "true", "cat lasts 3700 ticks and plays 20 more");
+    t.sim.run(15);
+    assert_eq!(t.prop((1, 1, 0), "lit"), "false");
+    assert_eq!(t.prop((0, 1, 0), "has_record"), "true", "the record stays in");
+}
+
+#[test]
 fn a_bell_rings_only_from_its_sides() {
     let mut t = T::new();
     t.put((0, 1, 0), "bell[attachment=floor,facing=north,powered=false]");

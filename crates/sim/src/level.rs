@@ -440,6 +440,7 @@ impl Sim {
             Kind::Crafter => self.crafter_tick(pos, s),
             _ if self.p.info(s).is_a("BrewingStandBlock") => self.brewing_tick(pos, s),
             _ if self.p.info(s).is_a("AbstractFurnaceBlock") => self.furnace_tick(pos, s),
+            _ if self.p.info(s).is_a("JukeboxBlock") => self.jukebox_tick(pos, s),
             _ => self.idle_ticker(pos, s),
         }
     }
@@ -448,6 +449,7 @@ impl Sim {
 /// Block classes whose block entity ticks the simulator copies, or whose ticking changes nothing
 /// a machine can see (lids, sounds, beams, effects on players and mobs).
 pub(crate) const BE_TICKS_COPIED: &[&str] = &[
+    "JukeboxBlock",
     "HopperBlock",
     "CrafterBlock",
     "BrewingStandBlock",

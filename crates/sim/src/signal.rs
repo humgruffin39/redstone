@@ -94,6 +94,7 @@ impl Sim {
                 }
             }
             Kind::Target | Kind::DaylightDetector => p.index(s, P::Power) as i32,
+            _ if p.info(s).is_a("JukeboxBlock") => self.jukebox_signal(pos),
             _ => self.data_signal(s, Dir::Up, false),
         }
     }
@@ -143,6 +144,7 @@ impl Sim {
             | Kind::PressurePlate
             | Kind::DetectorRail
             | Kind::DaylightDetector => self.own_signal(s, pos),
+            _ if p.info(s).is_a("JukeboxBlock") => self.jukebox_signal(pos),
             _ => self.data_signal(s, dir, false),
         }
     }
@@ -295,6 +297,9 @@ impl Sim {
                     .count() as i32,
                 _ => 0,
             };
+        }
+        if info.is_a("JukeboxBlock") {
+            return self.jukebox_analog(pos);
         }
         if let Some(n) = self.container_signal(pos) {
             return n;

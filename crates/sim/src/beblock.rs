@@ -129,6 +129,64 @@ impl Sim {
         self.p.info(old).has_tag(tag)
     }
 
+    // Jukeboxes.
+
+    /// `JukeboxSong.fromStack` of the record in the jukebox: its length in ticks and comparator output.
+    fn jukebox_song(&self, pos: Pos) -> Option<(u32, u8)> {
+        let Some(rdk_core::nbt::Nbt::Compound(m)) = self.bes.get(pos).and_then(|b| b.nbt.as_ref()) else { return None };
+        let record = self.stack_from_nbt(m.get("RecordItem")?)?;
+        self.p.data.jukebox_songs.iter().find(|(i, ..)| *i == record.item).map(|&(_, len, out)| (len, out))
+    }
+
+    /// `JukeboxSongPlayer.ticksSinceSongStarted`, while a song plays; the game saves it only then.
+    fn jukebox_ticks(&self, pos: Pos) -> Option<i64> {
+        match self.bes.get(pos).and_then(|b| b.nbt.as_ref()) {
+            Some(rdk_core::nbt::Nbt::Compound(m)) => match m.get("ticks_since_song_started")? {
+                rdk_core::nbt::Nbt::Long(n) => Some(*n),
+                rdk_core::nbt::Nbt::Int(n) => Some(*n as i64),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// `JukeboxBlock.ownSignal`: 15 to every side while a song plays.
+    pub(crate) fn jukebox_signal(&self, pos: Pos) -> i32 {
+        if self.jukebox_ticks(pos).is_some() { 15 } else { 0 }
+    }
+
+    /// `JukeboxBlockEntity.getComparatorOutput`: the song's own number, playing or not.
+    pub(crate) fn jukebox_analog(&self, pos: Pos) -> i32 {
+        self.jukebox_song(pos).map_or(0, |(_, out)| out as i32)
+    }
+
+    /// `JukeboxSongPlayer.tick`: a song stops 20 ticks after its length, which tells the
+    /// neighbours and comparators; every 20 ticks of play the particle colour is drawn.
+    pub(crate) fn jukebox_tick(&mut self, pos: Pos, s: StateId) {
+        let Some(ticks) = self.jukebox_ticks(pos) else { return };
+        let Some((len, _)) = self.jukebox_song(pos) else { return };
+        let set = |sim: &mut Self, v: Option<i64>| {
+            if let Some(rdk_core::nbt::Nbt::Compound(m)) = sim.bes.get_mut(pos).and_then(|b| b.nbt.as_mut()) {
+                match v {
+                    Some(n) => _ = m.insert("ticks_since_song_started".into(), rdk_core::nbt::Nbt::Long(n)),
+                    None => _ = m.remove("ticks_since_song_started"),
+                }
+            }
+        };
+        if ticks >= len as i64 + 20 {
+            // `stop`, then `onSongChanged`.
+            set(self, None);
+            self.update_neighbors_at(pos, self.block(s));
+            self.block_entity_changed(pos);
+        } else {
+            if ticks % 20 == 0 {
+                // `spawnMusicParticles`: the colour comes from the level's generator.
+                self.random.next_int(4);
+            }
+            set(self, Some(ticks + 1));
+        }
+    }
+
     // Lecterns.
 
     /// `LecternBlock.updateBelow`.
