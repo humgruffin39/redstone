@@ -181,6 +181,7 @@ impl Sim {
         if matches!(self.entities[i].kind, crate::entity::EntityKind::Minecart(_)) {
             self.minecart_moved(i);
         }
+        self.projectile_pushed(i);
         let after = self.entities[i].pos;
         self.apply_effects_between(i, before, after);
         self.entities[i].moves.pop();

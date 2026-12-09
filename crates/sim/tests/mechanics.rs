@@ -1344,6 +1344,7 @@ fn entity_names(t: &T) -> Vec<String> {
             rdk_sim::EntityKind::FallingBlock { state, .. } => format!("falling:{}", t.sim.data().name(*state)),
             rdk_sim::EntityKind::Item { stack, .. } => format!("item:{}", stack.item.trim_start_matches("minecraft:")),
             rdk_sim::EntityKind::Minecart(c) => format!("minecart:{}", c.kind.id().trim_start_matches("minecraft:")),
+            other => format!("{other:?}"),
         })
         .collect()
 }

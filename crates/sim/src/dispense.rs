@@ -1,6 +1,6 @@
 //! What a dispenser does with the item it fires, as `DispenserBlock.dispenseFrom` and the
 //! behaviours `DispenseItemBehavior.bootstrap` registers. Copied: placing shulker boxes, emptying
-//! and filling buckets, and the plain throw (the thrown item itself is not simulated). Anything
+//! and filling buckets, projectiles (`projectile.rs`), and the plain throw. Anything
 //! else is noted and left in the dispenser.
 
 use crate::Sim;
@@ -109,6 +109,8 @@ impl Sim {
             } else {
                 self.thrown(pos, st)
             }
+        } else if how == "ProjectileDispenseBehavior" {
+            self.dispense_projectile(pos, facing, st)
         } else if how.is_empty() || how == "equipment" {
             if how == "equipment" {
                 self.note(pos, "puts armour on what stands in front, which the simulator does not check");

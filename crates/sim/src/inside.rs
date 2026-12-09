@@ -224,7 +224,6 @@ const NOT_FOR_ITEMS: &[&str] = &[
     "EyeblossomBlock",
     "LilyPadBlock",
     "CropBlock",
-    "ButtonBlock",
 ];
 
 /// `AABB.intersects(BlockPos)`.
@@ -428,7 +427,7 @@ impl Sim {
     }
 
     /// `BlockState.entityInside` for the blocks the simulator copies.
-    fn entity_inside(&mut self, i: usize, s: rdk_core::data::StateId, p: Pos, precise: bool, fx: &mut Effects) {
+    pub(crate) fn entity_inside(&mut self, i: usize, s: rdk_core::data::StateId, p: Pos, precise: bool, fx: &mut Effects) {
         use crate::blocks::Kind;
         match self.p.kind(s) {
             Kind::Hopper => self.hopper_entity_inside(p, i),
@@ -439,6 +438,7 @@ impl Sim {
                     self.detector_check(s, p);
                 }
             }
+            Kind::Button => self.button_entity_inside(s, p),
             Kind::PressurePlate => {
                 let old = self.own_signal(s, p);
                 if old == 0 {

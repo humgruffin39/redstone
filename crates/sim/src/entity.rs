@@ -22,6 +22,26 @@ pub enum EntityKind {
     Item { stack: Stack, age: i32, pickup_delay: i32 },
     /// `AbstractMinecart` and its subclasses.
     Minecart(Box<crate::minecart::Cart>),
+    /// `AbstractArrow`: an `Arrow`, plain or tipped, or with `spectral` a `SpectralArrow`; its
+    /// pickup item, `inGround`, `inGroundTime`, `life`, `shakeTime`, `pickup` and `lastState`.
+    Arrow {
+        spectral: bool,
+        stack: Stack,
+        in_ground: bool,
+        in_ground_time: i32,
+        life: i32,
+        shake: i32,
+        pickup: crate::projectile::Pickup,
+        last_state: Option<StateId>,
+    },
+    /// A `ThrowableItemProjectile` and its item.
+    Thrown { what: crate::projectile::Throwable, stack: Stack },
+    /// `SmallFireball`, with its item and `accelerationPower`.
+    SmallFireball { stack: Stack, acceleration: f64 },
+    /// `WindCharge`, with `accelerationPower` and `noDeflectTicks`.
+    WindCharge { acceleration: f64, no_deflect: i32 },
+    /// `FireworkRocketEntity`: its item, `life`, `lifetime` and whether it was shot at an angle.
+    Firework { stack: Stack, life: i32, lifetime: i32, at_angle: bool },
 }
 
 /// An entity the simulator moves.
@@ -91,6 +111,9 @@ impl Entity {
             EntityKind::FallingBlock { .. } => (0.98, 0.98),
             EntityKind::Item { .. } => (0.25, 0.25),
             EntityKind::Minecart(_) => (0.98, 0.7),
+            EntityKind::Arrow { .. } => (0.5, 0.5),
+            EntityKind::Thrown { .. } | EntityKind::Firework { .. } => (0.25, 0.25),
+            EntityKind::SmallFireball { .. } | EntityKind::WindCharge { .. } => (0.3125, 0.3125),
         }
     }
 
@@ -103,6 +126,11 @@ impl Entity {
         let (w, h) = self.size();
         let [x, y, z] = at;
         let r = (w / 2.0) as f64;
+        if let EntityKind::WindCharge { .. } = self.kind {
+            // `AbstractWindCharge.makeBoundingBox`: 0.15 lower.
+            let y = y - 0.15f32 as f64;
+            return [x - r, y, z - r, x + r, y + h as f64, z + r];
+        }
         let h = h as f64;
         [x - r, y, z - r, x + r, y + h, z + r]
     }
@@ -112,11 +140,17 @@ impl Entity {
         Pos::new(cell(self.pos[0]), cell(self.pos[1]), cell(self.pos[2]))
     }
 
-    /// `getGravity`: a minecart in water falls slower (`AbstractMinecart.getDefaultGravity`).
+    /// `getGravity`.
     pub(crate) fn gravity(&self) -> f64 {
+        use crate::projectile::Throwable;
         match self.kind {
             EntityKind::Minecart(_) if self.in_water > 0.0 => 0.005,
-            _ => 0.04,
+            EntityKind::FallingBlock { .. } | EntityKind::Item { .. } | EntityKind::Minecart(_) => 0.04,
+            EntityKind::Arrow { .. } => 0.05,
+            EntityKind::Thrown { what: Throwable::SplashPotion | Throwable::LingeringPotion, .. } => 0.05,
+            EntityKind::Thrown { what: Throwable::ExperienceBottle, .. } => 0.07,
+            EntityKind::Thrown { .. } => 0.03,
+            EntityKind::SmallFireball { .. } | EntityKind::WindCharge { .. } | EntityKind::Firework { .. } => 0.0,
         }
     }
 }
@@ -634,7 +668,7 @@ impl Sim {
         let e = &self.entities[i];
         match e.kind {
             EntityKind::FallingBlock { .. } => false,
-            EntityKind::Item { .. } | EntityKind::Minecart(_) => e.in_water > 0.0,
+            _ => e.in_water > 0.0,
         }
     }
 
@@ -678,7 +712,7 @@ impl Sim {
         match self.entities[i].kind {
             EntityKind::FallingBlock { .. } => self.falling_fall_damage(i, fall),
             EntityKind::Minecart(_) => self.minecart_fall_damage(i, fall),
-            EntityKind::Item { .. } => {}
+            _ => {}
         }
     }
 
@@ -873,6 +907,7 @@ impl Sim {
                 EntityKind::FallingBlock { .. } => self.falling_entity_tick(i),
                 EntityKind::Item { .. } => self.item_tick(i),
                 EntityKind::Minecart(_) => self.minecart_tick(i),
+                _ => self.projectile_tick(i),
             }
             self.ctx = saved;
         }

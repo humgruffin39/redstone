@@ -349,7 +349,7 @@ impl Sim {
     }
 
     /// `setTiltAndScheduleTick`, without its sound; `DELAY_UNTIL_NEXT_TILT_STATE`.
-    fn set_tilt_and_schedule(&mut self, s: StateId, pos: Pos, tilt: &str) {
+    pub(crate) fn set_tilt_and_schedule(&mut self, s: StateId, pos: Pos, tilt: &str) {
         self.set_tilt(s, pos, tilt);
         let delay = match tilt {
             "unstable" | "partial" => 10,

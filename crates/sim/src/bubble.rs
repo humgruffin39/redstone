@@ -103,6 +103,9 @@ impl Sim {
         let above = self.get(pos.above());
         let open = self.p.data.boxes(above).is_empty() && self.fluid(above).is_none();
         let drag = self.p.flag(s, P::Drag);
+        if self.projectile_bubble(i, open, drag) {
+            return;
+        }
         let v = &mut self.entities[i].vel;
         v[1] = match (open, drag) {
             (true, true) => (-0.9f64).max(v[1] - 0.03),

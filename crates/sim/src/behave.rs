@@ -342,9 +342,7 @@ impl Sim {
             }
             Kind::Button => {
                 if self.p.flag(s, P::Powered) {
-                    let n = self.p.with_flag(s, P::Powered, false);
-                    self.set_block(pos, n, flag::ALL);
-                    self.attached_notify(s, pos);
+                    self.button_check_pressed(s, pos);
                 }
             }
             Kind::PressurePlate => {

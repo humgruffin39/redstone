@@ -261,7 +261,7 @@ impl Sim {
 
     /// `BellBlock.onHit` from a click: only the bell's sides ring it, and the bell's block entity
     /// sends a block event that sets it swinging.
-    fn bell_hit(&mut self, pos: Pos, s: StateId, face: Dir, click_y: f64) -> bool {
+    pub(crate) fn bell_hit(&mut self, pos: Pos, s: StateId, face: Dir, click_y: f64) -> bool {
         // `isProperHit`.
         let facing = self.p.dir(s, P::Facing);
         let proper = face.is_horizontal()
