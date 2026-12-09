@@ -19,6 +19,8 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.ProblemReporter;
+import net.minecraft.util.datafix.DataFixTypes;
+import net.minecraft.util.datafix.DataFixers;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntitySpawnRequest;
@@ -69,6 +71,7 @@ final class Ops {
             case "use_entity" -> Actor.useEntity(req);
             case "attack" -> Actor.attack(req);
             case "command" -> command(req);
+            case "upgrade" -> upgrade(req);
             case "stop" -> stop();
             default -> throw new IllegalArgumentException("unknown op " + op);
         };
@@ -80,7 +83,23 @@ final class Ops {
         JsonObject o = new JsonObject();
         o.addProperty("game", SharedConstants.getCurrentVersion().name());
         o.addProperty("tick", Rdk.ticks);
+        o.addProperty("data_version", SharedConstants.getCurrentVersion().dataVersion().version());
         o.addProperty("frozen", Rdk.server.tickRateManager().isFrozen());
+        return o;
+    }
+
+    /**
+     * Brings a structure file (base64 NBT, as structure blocks save) from an older game version to
+     * this one with the game's own data fixers, as loading an old structure does.
+     */
+    private static JsonElement upgrade(JsonObject req) {
+        CompoundTag tag = J.nbt(req.get("structure").getAsString());
+        int from = req.get("data_version").getAsInt();
+        int to = SharedConstants.getCurrentVersion().dataVersion().version();
+        CompoundTag out = DataFixTypes.STRUCTURE.update(DataFixers.getDataFixer(), tag, from, to);
+        JsonObject o = new JsonObject();
+        o.addProperty("structure", J.b64(out));
+        o.addProperty("data_version", to);
         return o;
     }
 
