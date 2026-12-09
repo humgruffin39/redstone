@@ -78,6 +78,7 @@ impl Sim {
             Kind::CopperBulb => self.bulb_check(s, pos),
             Kind::Rail | Kind::PoweredRail | Kind::DetectorRail => self.rail_neighbor_changed(s, pos, block, moved),
             Kind::Tnt => self.tnt_check(pos, false),
+            Kind::Liquid => self.liquid_check(s, pos),
             Kind::Unmodelled if self.p.info(s).overrides("neighborChanged") => {
                 self.note(pos, "reacts to neighbour updates in a way the simulator does not copy")
             }
@@ -87,6 +88,9 @@ impl Sim {
 
     /// `BlockState.updateShape`: the state the block becomes when its neighbour toward `dir` changes.
     pub(crate) fn update_shape(&mut self, s: StateId, pos: Pos, dir: Dir, _npos: Pos, ns: StateId) -> StateId {
+        if self.fluid(s).is_some() {
+            self.liquid_shape(s, pos, dir, ns);
+        }
         match self.p.kind(s) {
             Kind::Wire => self.wire_update_shape(s, pos, dir, ns),
             Kind::Repeater => self.repeater_update_shape(s, pos, dir, ns),
@@ -151,12 +155,6 @@ impl Sim {
                 } else {
                     s
                 }
-            }
-            Kind::Trapdoor | Kind::Rail | Kind::PoweredRail | Kind::DetectorRail => {
-                if self.p.has(s, P::Waterlogged) && self.p.flag(s, P::Waterlogged) {
-                    self.note(pos, "waterlogged; the water's flow is not simulated");
-                }
-                s
             }
             Kind::Fence | Kind::Bars | Kind::Wall | Kind::Stairs | Kind::Chest | Kind::Snowy => {
                 self.follow_shape(s, pos, dir, ns).unwrap_or(s)
@@ -224,6 +222,7 @@ impl Sim {
                 self.detector_check(s, pos);
             }
             Kind::Tnt if fresh => self.tnt_check(pos, true),
+            Kind::Liquid => self.liquid_check(s, pos),
             Kind::Unmodelled if self.p.info(s).overrides("onPlace") => {
                 self.note(pos, "reacts to being placed in a way the simulator does not copy")
             }

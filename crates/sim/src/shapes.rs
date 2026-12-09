@@ -188,9 +188,6 @@ impl Sim {
             }
             _ => return None,
         };
-        if p.has(s, P::Waterlogged) && p.flag(s, P::Waterlogged) {
-            self.note(pos, "waterlogged; the water's flow is not simulated");
-        }
         Some(out)
     }
 

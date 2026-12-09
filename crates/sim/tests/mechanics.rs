@@ -324,3 +324,21 @@ fn hoppers_move_an_item_every_eight_ticks() {
     assert_eq!((count(&t, 3), count(&t, 1)), (0, 3));
     assert_eq!(t.prop((1, 1, 0), "powered"), "true");
 }
+
+#[test]
+fn water_flows_seven_blocks_down_a_channel() {
+    let mut t = T::new(Wires::Vanilla);
+    for x in -1..12 {
+        t.put((x, 1, -1), "stone");
+        t.put((x, 1, 1), "stone");
+    }
+    t.put((-1, 1, 0), "stone");
+    t.place((0, 1, 0), "water");
+    t.sim.run(60);
+    assert_eq!(t.prop((1, 1, 0), "level"), "1");
+    assert_eq!(t.prop((7, 1, 0), "level"), "7");
+    assert_eq!(t.name((8, 1, 0)), "air");
+    t.place((5, 1, 0), "oak_slab[type=bottom]");
+    t.sim.run(30);
+    assert_eq!(t.name((7, 1, 0)), "air", "the slab holds the flow back");
+}

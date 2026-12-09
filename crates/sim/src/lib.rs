@@ -9,6 +9,7 @@ mod act;
 mod behave;
 pub mod blocks;
 mod diode;
+mod fluids;
 mod items;
 mod level;
 mod piston;
@@ -111,6 +112,9 @@ pub struct Rules {
     pub tnt_checks_power: bool,
     /// `max-chained-neighbor-updates` from `server.properties`.
     pub max_chained: u32,
+    /// The `water_source_conversion` and `lava_source_conversion` game rules.
+    pub water_source_conversion: bool,
+    pub lava_source_conversion: bool,
 }
 
 impl Default for Rules {
@@ -123,6 +127,8 @@ impl Default for Rules {
             rail_power_limit: 9,
             tnt_checks_power: true,
             max_chained: 1_000_000,
+            water_source_conversion: true,
+            lava_source_conversion: false,
         }
     }
 }
@@ -163,6 +169,8 @@ impl Rules {
             rail_power_limit: num("railPowerLimit", d.rail_power_limit),
             tnt_checks_power: carpet("tntDoNotUpdate") != Some("true"),
             max_chained: s.max_chained_neighbor_updates,
+            water_source_conversion: s.game_rule("water_source_conversion") != Some("false"),
+            lava_source_conversion: s.game_rule("lava_source_conversion") == Some("true"),
         }
     }
 
@@ -207,6 +215,7 @@ pub struct Sim {
     pub(crate) world: world::Blocks,
     pub(crate) bes: Entities,
     pub(crate) ticks: Ticks,
+    pub(crate) fluid_ticks: Ticks,
     pub(crate) events: VecDeque<BlockEvent>,
     pub(crate) event_set: HashSet<BlockEvent, std::hash::BuildHasherDefault<Fx>>,
     pub(crate) up: Updater,
@@ -236,6 +245,7 @@ impl Sim {
             world,
             bes: Entities::default(),
             ticks: Ticks::default(),
+            fluid_ticks: Ticks::default(),
             events: VecDeque::new(),
             event_set: HashSet::default(),
             up: Updater::default(),

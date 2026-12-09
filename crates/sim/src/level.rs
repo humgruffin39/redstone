@@ -169,11 +169,7 @@ impl Sim {
 
     /// The state a broken block leaves behind: its fluid, or air.
     fn fluid_left(&mut self, pos: Pos) -> StateId {
-        let s = self.get(pos);
-        if !self.p.data.state(s).fluid.is_empty() && !self.p.has_flag(s, flags::FLUID) {
-            self.note(pos, "leaves water behind, which the simulator does not flow");
-        }
-        self.air()
+        self.legacy_block(self.fluid_at(pos))
     }
 
     /// `Block.updateOrDestroy`.
@@ -367,6 +363,7 @@ impl Sim {
             }
         }
         self.ticks.finish();
+        self.run_fluid_ticks();
         self.phase = Phase::BlockEvent;
         while let Some(ev) = self.events.pop_front() {
             self.event_set.remove(&ev);

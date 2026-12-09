@@ -41,6 +41,8 @@ pub enum Kind {
     DaylightDetector,
     Carpet,
     Fence,
+    /// Water and lava.
+    Liquid,
     /// Iron bars, glass panes and other `IronBarsBlock`s.
     Bars,
     Wall,
@@ -84,6 +86,7 @@ const CLASSES: &[(&str, Kind)] = &[
     ("TntBlock", Kind::Tnt),
     ("DaylightDetectorBlock", Kind::DaylightDetector),
     ("CarpetBlock", Kind::Carpet),
+    ("LiquidBlock", Kind::Liquid),
     ("FenceBlock", Kind::Fence),
     ("IronBarsBlock", Kind::Bars),
     ("WallBlock", Kind::Wall),
@@ -142,6 +145,7 @@ pub enum P {
     Orientation,
     Up,
     Snowy,
+    Level,
 }
 
 const PROP_NAMES: &[(P, &str)] = &[
@@ -176,9 +180,10 @@ const PROP_NAMES: &[(P, &str)] = &[
     (P::Orientation, "orientation"),
     (P::Up, "up"),
     (P::Snowy, "snowy"),
+    (P::Level, "level"),
 ];
 
-const PROPS: usize = 31;
+const PROPS: usize = 32;
 
 /// Where one property sits in a block's state ids.
 #[derive(Clone, Copy)]
@@ -213,6 +218,12 @@ pub struct Table {
     pub hopper: u32,
     pub observer: u32,
     pub target: u32,
+    pub water: u32,
+    pub lava: u32,
+    pub stone: u32,
+    pub obsidian: u32,
+    pub cobblestone: u32,
+    pub basalt: u32,
 }
 
 impl Table {
@@ -253,6 +264,12 @@ impl Table {
             hopper: id("minecraft:hopper"),
             observer: id("minecraft:observer"),
             target: id("minecraft:target"),
+            water: id("minecraft:water"),
+            lava: id("minecraft:lava"),
+            stone: id("minecraft:stone"),
+            obsidian: id("minecraft:obsidian"),
+            cobblestone: id("minecraft:cobblestone"),
+            basalt: id("minecraft:basalt"),
         }
     }
 }
@@ -261,12 +278,29 @@ impl Table {
 pub struct Props {
     pub data: Arc<GameData>,
     pub t: Table,
+    /// Each state's fluid.
+    pub(crate) fluids: Vec<Option<crate::fluids::Fluid>>,
 }
 
 impl Props {
     pub fn new(data: Arc<GameData>) -> Props {
         let t = Table::new(&data);
-        Props { data, t }
+        let fluids = data
+            .states
+            .iter()
+            .map(|st| {
+                if st.fluid.is_empty() {
+                    return None;
+                }
+                let b = &data.blocks[st.block as usize];
+                let level = b
+                    .is_a("LiquidBlock")
+                    .then(|| b.prop_index("level").and_then(|i| b.props[i].1[st.values[i] as usize].parse().ok()))
+                    .flatten();
+                crate::fluids::Fluid::parse(&st.fluid, level)
+            })
+            .collect();
+        Props { data, t, fluids }
     }
 
     pub fn block(&self, s: StateId) -> u32 {
