@@ -77,8 +77,9 @@ pub fn cause(method: &str) -> Option<Cause> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Copy {
     Copied,
-    /// Copied for the entities the simulator has, items, falling blocks and minecarts, but not for
-    /// mobs.
+    /// Copied in part: for the entities the simulator has, items, falling blocks and minecarts, but
+    /// not for mobs; or, for a player's click, with what the simulator lacks (screens, the player's
+    /// inventory, mobs, loot) noted.
     ForItems,
     /// Its answer depends on the state alone, which the data already holds.
     FromData,
@@ -86,7 +87,8 @@ pub enum Copy {
 }
 
 /// The block classes and methods the simulator copies: each class, then its methods. A method
-/// marked `~` is copied only for the entities the simulator has, items, falling blocks and minecarts.
+/// marked `~` is copied in part: only for the entities the simulator has, items, falling blocks and
+/// minecarts, or with the rest noted.
 const COPIED: &[(&str, &str)] = &[
     (
         "RedstoneWireBlock",
@@ -510,6 +512,68 @@ const COPIED: &[(&str, &str)] = &[
     ("SculkShriekerBlock", "~spawnAfterBreak"),
     ("SpawnerBlock", "~spawnAfterBreak"),
     ("InfestedBlock", "~spawnAfterBreak"),
+    // players: using with an item (`held`), using (`using`), breaking and hitting (`breaking`).
+    // Screens the bench player opens change nothing; a real player's open screen would also open a
+    // chest's, barrel's or shulker box's lid, which is noted.
+    ("AbstractBedBlock", "playerWillDestroy ~useWithoutItem"),
+    ("AbstractCauldronBlock", "useItemOn"),
+    ("AbstractFurnaceBlock", "useWithoutItem"),
+    ("AnvilBlock", "useWithoutItem"),
+    ("BarrelBlock", "~useWithoutItem"),
+    ("BaseFireBlock", "playerWillDestroy"),
+    ("BeaconBlock", "useWithoutItem"),
+    ("BeehiveBlock", "~playerDestroy ~playerWillDestroy ~useItemOn"),
+    ("BrewingStandBlock", "useWithoutItem"),
+    ("CakeBlock", "useItemOn"),
+    ("CampfireBlock", "~useItemOn"),
+    ("CandleBlock", "useItemOn"),
+    ("CandleCakeBlock", "useItemOn"),
+    ("CartographyTableBlock", "useWithoutItem"),
+    ("CeilingHangingSignBlock", "~useItemOn"),
+    ("ChestBlock", "~useWithoutItem"),
+    ("ChiseledBookShelfBlock", "useItemOn"),
+    ("CommandBlock", "setPlacedBy ~useWithoutItem"),
+    ("ComposterBlock", "useItemOn"),
+    ("CopperGolemStatueBlock", "useItemOn"),
+    ("CrafterBlock", "useWithoutItem"),
+    ("CraftingTableBlock", "useWithoutItem"),
+    ("CreakingHeartBlock", "~playerWillDestroy"),
+    ("DecoratedPotBlock", "playerWillDestroy useItemOn"),
+    ("DispenserBlock", "useWithoutItem"),
+    ("DoorBlock", "playerWillDestroy"),
+    ("DoublePlantBlock", "playerDestroy playerWillDestroy"),
+    ("DragonEggBlock", "attack"),
+    ("EnchantingTableBlock", "useWithoutItem"),
+    ("EnderChestBlock", "~useWithoutItem"),
+    ("FlowerPotBlock", "useItemOn"),
+    ("GrindstoneBlock", "useWithoutItem"),
+    ("HopperBlock", "useWithoutItem"),
+    ("IceBlock", "playerDestroy"),
+    ("JigsawBlock", "~useWithoutItem"),
+    ("JukeboxBlock", "useItemOn"),
+    ("LecternBlock", "useItemOn useWithoutItem"),
+    ("LoomBlock", "useWithoutItem"),
+    ("MovingPistonBlock", "destroy"),
+    ("NoteBlock", "attack useItemOn"),
+    ("PistonHeadBlock", "playerWillDestroy"),
+    ("PumpkinBlock", "useItemOn"),
+    ("RedStoneOreBlock", "attack useItemOn"),
+    ("RespawnAnchorBlock", "useItemOn"),
+    ("ShelfBlock", "~useItemOn"),
+    ("ShulkerBoxBlock", "~playerWillDestroy ~useWithoutItem"),
+    ("SignBlock", "~setPlacedBy ~useItemOn ~useWithoutItem"),
+    ("SmithingTableBlock", "useWithoutItem"),
+    ("StonecutterBlock", "useWithoutItem"),
+    ("StructureBlock", "setPlacedBy ~useWithoutItem"),
+    ("SweetBerryBushBlock", "useItemOn"),
+    ("TestBlock", "~useWithoutItem"),
+    ("TestInstanceBlock", "~useWithoutItem"),
+    ("TntBlock", "playerWillDestroy useItemOn"),
+    ("TripWireBlock", "playerWillDestroy"),
+    ("TurtleEggBlock", "playerDestroy"),
+    ("VaultBlock", "~useItemOn"),
+    ("WallHangingSignBlock", "~useItemOn"),
+    ("WeatheringCopperGolemStatueBlock", "~useItemOn"),
 ];
 
 /// Signal and comparator methods whose answer the data holds when it depends on the state alone:
@@ -641,7 +705,7 @@ pub fn report(data: &GameData) -> String {
         let count = |c: Copy| here.iter().filter(|l| l.copy == c).count();
         let _ = writeln!(
             out,
-            "{cause:?}: {} methods; copied {}, for items {}, from data {}, missing {}",
+            "{cause:?}: {} methods; copied {}, partly {}, from data {}, missing {}",
             here.len(),
             count(Copy::Copied),
             count(Copy::ForItems),
