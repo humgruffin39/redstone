@@ -713,6 +713,11 @@ impl Sim {
     /// `Block.fallOn` and its overrides, for the entities the simulator moves: only a falling
     /// block takes notice, through `causeFallDamage`, which ignores the damage modifier.
     fn fall_on(&mut self, i: usize, on: StateId, fall: f64) {
+        if self.p.info(on).is_a("FarmlandBlock") {
+            // `FarmlandBlock.fallOn` draws from the level's generator for any entity; only a
+            // living one could trample it.
+            self.random.next_float();
+        }
         let info = self.p.info(on);
         let fall = if info.is_a("PowderSnowBlock") {
             // It only sounds for living entities.
@@ -726,8 +731,6 @@ impl Sim {
         {
             fall + 2.5
         } else {
-            // Farmland first draws `level.getRandom().nextFloat()`, which only a living entity acts
-            // on; the simulator does not follow the game's draws.
             // `getFallDistanceReduction`: beds and shelf mushrooms halve the fall.
             let reduction = if info.is_a("BedBlock") || info.is_a("ShelfMushroomBlock") { 0.5f32 } else { 0.0 };
             fall * (1.0f32 - reduction) as f64

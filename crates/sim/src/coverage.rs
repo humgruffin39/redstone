@@ -333,7 +333,7 @@ const COPIED: &[(&str, &str)] = &[
     ("PointedDripstoneBlock", "~fallOn"),
     ("PowderSnowBlock", "~fallOn"),
     ("SlimeBlock", "~fallOn"),
-    ("TurtleEggBlock", "~fallOn"),
+    ("TurtleEggBlock", "~fallOn ~stepOn"),
     // placement and use
     ("AbstractBedBlock", "getStateForPlacement setPlacedBy"),
     ("AbstractFurnaceBlock", "getStateForPlacement"),
