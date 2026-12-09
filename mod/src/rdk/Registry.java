@@ -161,6 +161,7 @@ final class Registry {
         o.add("declared", declared);
         o.add("fields", fields(b));
         o.addProperty("hardness", b.defaultDestroyTime());
+        o.addProperty("resistance", b.getExplosionResistance());
         o.addProperty("ignite", igniteOdds(b));
         o.addProperty("item", BuiltInRegistries.ITEM.getKey(b.asItem()).toString());
         JsonArray tags = new JsonArray();

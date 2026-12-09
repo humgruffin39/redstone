@@ -57,6 +57,8 @@ pub struct BlockInfo {
     /// The block's own settings, such as `ticksToStayPressed` or `isSticky`.
     pub fields: Map<String, Value>,
     pub hardness: f32,
+    /// `Block.getExplosionResistance`; 0 in data dumped before it existed.
+    pub resistance: f32,
     /// `FireBlock.igniteOdds`: how readily fire takes to it, 0 for never.
     pub ignite: i32,
     pub item: String,
@@ -337,6 +339,8 @@ struct RawBlock {
     fields: Map<String, Value>,
     hardness: f32,
     #[serde(default)]
+    resistance: f32,
+    #[serde(default)]
     ignite: i32,
     item: String,
     #[serde(default)]
@@ -427,6 +431,7 @@ impl GameData {
                 declared: b.declared,
                 fields: b.fields,
                 hardness: b.hardness,
+                resistance: b.resistance,
                 ignite: b.ignite,
                 item: b.item,
                 tags: b.tags,
