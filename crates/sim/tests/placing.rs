@@ -284,10 +284,65 @@ fn a_path_under_a_block_turns_to_dirt_and_plants_take_a_body() {
     assert_eq!(t.name((0, 1, 0)), "dirt");
     t.click("dirt_path", (2, 0, 0), Dir::Up, Dir::Down);
     assert_eq!(t.name((2, 1, 0)), "dirt_path");
-    // `GrowingPlantBlock`: a weeping vine hung under stone is a tip, of the least random age.
+    // `GrowingPlantBlock`: a weeping vine hung under stone is a tip, of an age drawn by chance.
     t.put((4, 4, 0), "stone");
     t.click("weeping_vines", (4, 4, 0), Dir::Down, Dir::Up);
-    assert_eq!(t.name((4, 3, 0)), "weeping_vines[age=0]");
+    assert!(t.name((4, 3, 0)).starts_with("weeping_vines[age="));
+    assert!(t.sim.notes().iter().any(|n| n.what.contains("age drawn by chance")));
     t.click("grindstone", (6, 0, 0), Dir::Up, Dir::Down);
     assert_eq!(t.prop((6, 1, 0), "face"), "floor");
+}
+
+#[test]
+fn a_dragon_egg_teleports_onto_something_near_by() {
+    let mut t = T::new();
+    t.put((8, 1, 2), "dragon_egg");
+    assert!(t.sim.use_block(p((8, 1, 2)), Dir::North));
+    assert_eq!(t.name((8, 1, 2)), "air");
+    let eggs: Vec<Pos> = t.sim.blocks().filter(|(_, s)| t.sim.data().name(*s) == "dragon_egg").map(|(q, _)| q).collect();
+    assert_eq!(eggs.len(), 1);
+    let e = eggs[0];
+    assert!((e.x - 8).abs() <= 15 && (e.y - 1).abs() <= 7 && (e.z - 2).abs() <= 15);
+    assert_ne!(t.sim.data().name(t.sim.get(e.below())), "air", "it lands on something");
+}
+
+#[test]
+fn berry_counts_and_dry_coral_waits_are_drawn_within_the_game_s_range() {
+    let mut counts = std::collections::BTreeSet::new();
+    let mut waits = std::collections::BTreeSet::new();
+    for seed in 0..60 {
+        let mut t = T::new();
+        t.sim.seed(seed);
+        t.put((2, 0, 0), "grass_block[snowy=false]");
+        t.put((2, 1, 0), "sweet_berry_bush[age=2]");
+        assert!(t.sim.use_block(p((2, 1, 0)), Dir::North));
+        let n: u32 = t.items().iter().map(|(_, c)| c).sum();
+        counts.insert(n);
+        t.click("brain_coral_block", (6, 0, 0), Dir::Up, Dir::Down);
+        let tick = t.sim.scheduled().into_iter().find(|k| k.pos == p((6, 1, 0))).expect("a dry coral checks again");
+        waits.insert(tick.trigger);
+    }
+    assert_eq!(counts.into_iter().collect::<Vec<_>>(), [1, 2]);
+    assert!(waits.iter().all(|w| (60..=99).contains(w)), "{waits:?}");
+    assert!(waits.len() > 10);
+}
+
+#[test]
+fn a_pale_moss_carpet_by_a_wall_sometimes_grows_a_top_layer() {
+    let mut grew = 0;
+    for seed in 0..40 {
+        let mut t = T::new();
+        t.sim.seed(seed);
+        t.put((10, 1, 1), "stone");
+        t.put((10, 2, 1), "stone");
+        t.click("pale_moss_carpet", (10, 0, 0), Dir::Up, Dir::Down);
+        assert!(t.name((10, 1, 0)).starts_with("pale_moss_carpet"));
+        let top = t.name((10, 2, 0));
+        if top != "air" {
+            assert!(top.contains("bottom=false") && top.contains("south=low"), "{top}");
+            grew += 1;
+        }
+    }
+    // One side to keep, kept on a coin flip.
+    assert!((10..=30).contains(&grew), "{grew} of 40");
 }

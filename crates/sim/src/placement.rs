@@ -519,8 +519,8 @@ impl Sim {
                 if self.block(toward) == head || self.block(toward) == body {
                     self.p.default_of(body)
                 } else if self.p.info(base).is_a("GrowingPlantHeadBlock") {
-                    // RANDOM: `GrowingPlantHeadBlock.getStateForPlacement(random)` sets
-                    // `AGE` to `random.nextInt(25)`; the smallest is 0. Noted in `placed_notes`.
+                    // `GrowingPlantHeadBlock.getStateForPlacement(random)` draws `AGE` from
+                    // `random.nextInt(25)`; see `placement_draws`.
                     self.set_int(base, "age", 0)
                 } else {
                     base
@@ -708,6 +708,28 @@ impl Sim {
         self.block(above) == vine && self.prop(above, d.name()) == "true"
     }
 
+    /// `MossyCarpetBlock.createTopperWithSideChance(level, pos, random::nextBoolean)`: the carpet
+    /// that grows on top, each side kept on a coin flip, or none.
+    fn carpet_topper(&mut self, pos: Pos) -> Option<StateId> {
+        let above = pos.above();
+        let prev = self.get(above);
+        let on_carpet = self.is_id(prev, "minecraft:pale_moss_carpet");
+        if on_carpet && self.prop(prev, "bottom") == "true"
+            || !on_carpet && !self.p.has_flag(prev, flags::REPLACEABLE)
+        {
+            return None;
+        }
+        let top = self.with_prop(self.default_by_id("minecraft:pale_moss_carpet")?, "bottom", "false");
+        let mut top = self.mossy_carpet_state(top, above, true);
+        for d in Dir::HORIZONTAL {
+            // The flip is drawn only for a side that is there.
+            if self.prop(top, d.name()) != "none" && !self.random.next_bool() {
+                top = self.with_prop(top, d.name(), "none");
+            }
+        }
+        (self.carpet_has_faces(top) && top != prev).then_some(top)
+    }
+
     /// `MossyCarpetBlock.getUpdatedState`.
     pub(crate) fn mossy_carpet_state(&self, state: StateId, pos: Pos, create_sides: bool) -> StateId {
         let mut s = state;
@@ -820,10 +842,10 @@ impl Sim {
             }
             // `MossyCarpetBlock.setPlacedBy`.
             "MossyCarpetBlock" => {
-                // RANDOM: `createTopperWithSideChance(level, pos, random::nextBoolean)` keeps each
-                // side of the carpet above only when `random.nextBoolean()` is true; the smallest,
-                // false, keeps none, so no carpet goes on top.
-                self.note(pos, "a pale moss carpet's topper is drawn from the game's randomness; the simulator places none");
+                if let Some(topper) = self.carpet_topper(pos) {
+                    self.chance(pos.above(), "a pale moss carpet grew a top layer whose sides are drawn by chance");
+                    self.set_block(pos.above(), topper, flag::ALL);
+                }
             }
             // `CommandBlock.setPlacedBy` sets its block entity's output tracking, mode and power.
             "CommandBlock" => self.note(pos, "a command block's block entity settings are not simulated"),
@@ -835,21 +857,34 @@ impl Sim {
         }
     }
 
+    /// What `getStateForPlacement` draws from the level's generator, for the state the click chose:
+    /// a plant tip's age, and a dry coral block's check, which is scheduled before the block is
+    /// even placed. Returns the state with its drawn age.
+    pub(crate) fn placement_draws(&mut self, s: StateId, pos: Pos) -> StateId {
+        let info = self.p.info(s);
+        match info.declarer("getStateForPlacement") {
+            Some("CoralBlock") => {
+                if !Dir::ALL.iter().any(|&d| self.water_at(pos.offset(d))) {
+                    let delay = 60 + self.random.next_int(40);
+                    self.chance(pos, "a coral block out of water checks again after a wait drawn by chance, 60 to 99 ticks");
+                    self.schedule(pos, self.block(s), delay, crate::ticks::priority::NORMAL);
+                }
+                s
+            }
+            Some("KelpBlock" | "GrowingPlantBlock" | "GrowingPlantHeadBlock") if info.is_a("GrowingPlantHeadBlock") => {
+                let age = self.random.next_int(25);
+                self.chance(pos, "a placed plant tip takes an age drawn by chance");
+                self.set_int(s, "age", age as i64)
+            }
+            _ => s,
+        }
+    }
+
     /// Notes for what a placement drew from randomness or did that the simulator leaves out.
     pub(crate) fn placed_notes(&mut self, pos: Pos, placed: StateId) {
         let info = self.p.info(placed);
         match info.declarer("getStateForPlacement") {
-            Some("CoralBlock") => {
-                let water = Dir::ALL.iter().any(|&d| self.water_at(pos.offset(d)));
-                if !water {
-                    // RANDOM: `scheduleTick(pos, this, 60 + random.nextInt(40))`; the smallest delay is 60.
-                    self.schedule(pos, self.block(placed), 60, crate::ticks::priority::NORMAL);
-                    self.note(pos, "a coral block out of water checks again after a random 60 to 99 ticks; the simulator takes 60");
-                }
-            }
-            Some("KelpBlock" | "GrowingPlantBlock" | "GrowingPlantHeadBlock") if info.is_a("GrowingPlantHeadBlock") => {
-                self.note(pos, "a placed plant tip takes a random age from 0 to 24; the simulator takes 0");
-            }
+            Some("CoralBlock") | Some("KelpBlock" | "GrowingPlantBlock" | "GrowingPlantHeadBlock") => {}
             Some("CreakingHeartBlock") if self.prop(placed, "creaking_heart_state") == "dormant" => {
                 self.note(pos, "a creaking heart wakes at night; the simulator keeps no time of day and takes it as day");
             }

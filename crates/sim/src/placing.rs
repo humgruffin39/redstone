@@ -528,6 +528,7 @@ impl Sim {
         let item_block = self.item_block(block);
         let wall = self.wall_variant(item_block);
         let (at, s) = self.place_for_click(item_block, wall, click)?;
+        let s = self.placement_draws(s, at);
         Some((at, self.place_state(item_block, at, s)?))
     }
 }

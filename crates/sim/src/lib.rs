@@ -265,6 +265,10 @@ pub struct Sim {
     pub(crate) tick_positions: random::TickPositions,
     /// Seeds for each new entity's own generator, which the game takes from the clock.
     pub(crate) entity_seeds: random::LegacyRandom,
+    /// The world seed, which each loot table's own generator starts from.
+    pub(crate) world_seed: i64,
+    /// `MinecraftServer.getRandomSequence`: each loot table's generator, made on first use.
+    pub(crate) loot: std::collections::HashMap<String, random::Xoroshiro>,
     /// `PistonMovingBlockEntity.NOCLIP`: the direction of the push in progress, if any.
     pub(crate) noclip: Option<rdk_core::Dir>,
     pub(crate) rules: Rules,
@@ -338,6 +342,8 @@ impl Sim {
             random: random::LegacyRandom::new(0),
             tick_positions: random::TickPositions::new(0),
             entity_seeds: random::LegacyRandom::new(1),
+            world_seed: 0,
+            loot: std::collections::HashMap::new(),
             noclip: None,
             player: using::Player::default(),
         }
@@ -345,10 +351,23 @@ impl Sim {
 
     /// Starts the simulator's randomness from `seed`; see [`random`](crate::random).
     pub fn seed(&mut self, seed: u64) {
-        self.random = random::LegacyRandom::new(seed as i64);
-        let mut seeds = random::LegacyRandom::new(!(seed as i64));
+        // The game seeds its level's generator from the clock. Java's generator gives nearly the
+        // same first draws for seeds close together, so the seed is mixed first, and seeds 1, 2, 3
+        // start unrelated runs.
+        let mixed = random::mix(seed as i64);
+        self.random = random::LegacyRandom::new(mixed);
+        let mut seeds = random::LegacyRandom::new(!mixed);
         self.tick_positions = random::TickPositions::new(seeds.next_int_any());
         self.entity_seeds = random::LegacyRandom::new(seeds.next_long());
+        self.world_seed = seed as i64;
+        self.loot.clear();
+    }
+
+    /// The generator of the loot table `table` (`server.getRandomSequence`), made from the world
+    /// seed and the table's id the first time it is asked for.
+    pub(crate) fn loot_random(&mut self, table: &str) -> &mut random::Xoroshiro {
+        let seed = self.world_seed;
+        self.loot.entry(table.to_string()).or_insert_with(|| random::Xoroshiro::sequence(seed, table))
     }
 
     pub fn data(&self) -> &GameData {

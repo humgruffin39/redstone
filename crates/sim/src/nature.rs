@@ -13,7 +13,6 @@ use crate::ticks::priority;
 use rdk_core::data::{StateId, flags};
 use rdk_core::{Axis, Dir, Pos};
 
-const PALE_MOSS_CARPET: &str = "minecraft:pale_moss_carpet";
 const SULFUR_STATE: &str = "potent_sulfur_state";
 
 impl Sim {
@@ -135,7 +134,7 @@ impl Sim {
                 if !self.class_can_survive(s, pos)? {
                     air
                 } else {
-                    let n = self.carpet_updated(s, pos, false);
+                    let n = self.mossy_carpet_state(s, pos, false);
                     if self.carpet_has_faces(n) { n } else { air }
                 }
             }
@@ -423,51 +422,9 @@ impl Sim {
     }
 
     /// `MossyCarpetBlock.hasFaces`.
-    fn carpet_has_faces(&self, s: StateId) -> bool {
+    pub(crate) fn carpet_has_faces(&self, s: StateId) -> bool {
         self.prop_is(s, "bottom", "true")
             || Dir::HORIZONTAL.iter().any(|d| self.p.data.get(s, d.name()).is_some_and(|v| v != "none"))
-    }
-
-    /// `MossyCarpetBlock.getUpdatedState`.
-    fn carpet_updated(&self, s: StateId, pos: Pos, create_sides: bool) -> StateId {
-        let carpet = self.p.data.block_index(PALE_MOSS_CARPET);
-        let is_carpet = |st: StateId| carpet.is_some_and(|c| self.is(st, c));
-        let base = self.prop_is(s, "bottom", "true");
-        let create = create_sides || base;
-        let mut above = None;
-        let mut below = None;
-        let mut st = s;
-        for d in Dir::HORIZONTAL {
-            let k = d.name();
-            // `canSupportAtFace`, which is never true upward.
-            let mut side = if self.multiface_can_attach(d, pos.offset(d)) {
-                if create {
-                    "low"
-                } else {
-                    match self.p.data.get(s, k) {
-                        Some("low") => "low",
-                        Some("tall") => "tall",
-                        _ => "none",
-                    }
-                }
-            } else {
-                "none"
-            };
-            if side == "low" {
-                let a = *above.get_or_insert_with(|| self.get(pos.above()));
-                if is_carpet(a) && !self.prop_is(a, k, "none") && !self.prop_is(a, "bottom", "true") {
-                    side = "tall";
-                }
-                if !base {
-                    let b = *below.get_or_insert_with(|| self.get(pos.below()));
-                    if is_carpet(b) && self.prop_is(b, k, "none") {
-                        side = "none";
-                    }
-                }
-            }
-            st = self.p.data.with(st, k, side);
-        }
-        st
     }
 
     // Pointed dripstone and sulfur spikes.

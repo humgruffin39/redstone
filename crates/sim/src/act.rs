@@ -174,6 +174,7 @@ impl Sim {
     /// `setPlacedBy`. Returns the state placed, or `None` when it cannot stand here.
     pub fn place(&mut self, pos: Pos, want: StateId) -> Option<StateId> {
         let s = self.placement_state(want, pos);
+        let s = self.placement_draws(s, pos);
         if !self.can_survive(s, pos)
             || !self.p.has_flag(self.get(pos), rdk_core::data::flags::REPLACEABLE)
             || !self.unobstructed(s, pos)
@@ -249,6 +250,7 @@ impl Sim {
     pub fn place_like_player(&mut self, pos: Pos, want: &StatePattern) -> Option<StateId> {
         let id = self.p.data.id_of(&want.0).ok()?;
         let (_, s) = self.best_click(pos, want)?;
+        let s = self.placement_draws(s, pos);
         let item_block = self.item_block(self.block(id));
         let first = self.place_state(item_block, pos, s)?;
         let matches = |sim: &Sim, s: StateId| want.matches(&sim.p.data.to_state(s));

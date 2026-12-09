@@ -135,7 +135,10 @@ impl Sim {
                 if self.p.data.get(s, "berries") != Some("true") {
                     return false;
                 }
+                // The `harvest_cave_vine` loot table gives one berry and draws nothing.
                 self.pop_resource(pos, "minecraft:glow_berries", 1);
+                // The sound's pitch: `Mth.randomBetween(random, 0.8F, 1.2F)`.
+                self.random.next_float();
                 self.set_block(pos, self.p.data.with(s, "berries", "false"), flag::CLIENTS);
                 true
             }
@@ -145,22 +148,16 @@ impl Sim {
                     return false;
                 }
                 // `ComposterBlock.extractProduce`.
-                // RANDOM: `offsetRandomXZ(random, 0.7F)` moves the bone meal by
-                // `(random.nextFloat() - 0.5F) * 0.7F` on x and z; the smallest is -0.35.
-                let at = [pos.x as f64 + 0.5 - 0.35, pos.y as f64 + 1.01, pos.z as f64 + 0.5 - 0.35];
-                self.spawn_least_random(at, "minecraft:bone_meal", 1);
-                self.note(pos, "where the bone meal pops out is drawn from the game's randomness; the simulator takes the least");
+                let at = self.offset_random_xz(pos);
+                self.spawn_stack(at, "minecraft:bone_meal", 1);
+                self.chance(pos, "the bone meal pops out at a place drawn by chance");
                 self.set_block(pos, self.p.with_index(s, P::Level, 0), flag::ALL);
                 true
             }
             // `DecoratedPotBlock.useWithoutItem`: it wobbles, which only shows.
             "DecoratedPotBlock" => self.bes.get(pos).is_some(),
             "DragonEggBlock" => {
-                // RANDOM: `teleport` tries 1000 places
-                // `pos.offset(random.nextInt(16) - random.nextInt(16), random.nextInt(8) - random.nextInt(8),
-                // random.nextInt(16) - random.nextInt(16))`; with the smallest draws every try is
-                // the egg's own place, which is not air, so it stays.
-                self.note(pos, "where a dragon egg teleports is drawn from the game's randomness; the simulator leaves it");
+                self.dragon_egg_teleport(s, pos);
                 true
             }
             "FlowerPotBlock" => {
@@ -204,13 +201,17 @@ impl Sim {
                 if age <= 1 {
                     return false;
                 }
-                // The `harvest_sweet_berry_bush` loot table: one berry when fully grown, and
-                // RANDOM: `between(1, 2)` more; the smallest is 1.
+                // The `harvest_sweet_berry_bush` loot table: one berry when fully grown, then
+                // `between(1, 2)` more from the table's own generator. Every pool is drawn before
+                // any item pops out.
+                let more = self.loot_random("minecraft:harvest_sweet_berry_bush").next_int_between(1, 2);
+                self.chance(pos, "how many berries a bush gives is drawn by chance");
                 if age == 3 {
                     self.pop_resource(pos, "minecraft:sweet_berries", 1);
                 }
-                self.pop_resource(pos, "minecraft:sweet_berries", 1);
-                self.note(pos, "how many berries a bush gives is drawn from the game's randomness; the simulator takes the least");
+                self.pop_resource(pos, "minecraft:sweet_berries", more as u32);
+                // The sound's pitch: `0.8F + random.nextFloat() * 0.4F`.
+                self.random.next_float();
                 self.set_block(pos, self.p.data.with(s, "age", "1"), flag::CLIENTS);
                 true
             }
@@ -357,35 +358,58 @@ impl Sim {
         if playing {
             self.update_neighbors_at(pos, block);
         }
-        // RANDOM: `offsetRandomXZ(random, 0.7F)` moves the record by `(random.nextFloat() - 0.5F)
-        // * 0.7F` on x and z; the smallest is -0.35.
-        let at = [pos.x as f64 + 0.5 - 0.35, pos.y as f64 + 1.01, pos.z as f64 + 0.5 - 0.35];
-        let i = self.spawn_least_random(at, &record.item, record.count);
+        let at = self.offset_random_xz(pos);
+        let i = self.spawn_stack(at, &record.item, record.count);
         if let EntityKind::Item { stack, .. } = &mut self.entities[i].kind {
             *stack = record;
         }
-        self.note(pos, "where the record pops out is drawn from the game's randomness; the simulator takes the least");
+        self.chance(pos, "the record pops out at a place drawn by chance");
         // `onSongChanged`.
         self.update_neighbors_at(pos, block);
         true
     }
 
-    /// `Block.popResource`: the item appears near the middle of the block.
-    fn pop_resource(&mut self, pos: Pos, item: &str, count: u32) {
-        // RANDOM: `Mth.nextDouble(random, -0.25, 0.25)` on each axis; the smallest is -0.25.
-        // The item's height is 0.25, so it starts half of that lower.
-        let at = [pos.x as f64 + 0.25, pos.y as f64 + 0.25 - 0.125, pos.z as f64 + 0.25];
-        self.spawn_least_random(at, item, count);
-        self.note(pos, "where a dropped item appears is drawn from the game's randomness; the simulator takes the least");
+    /// `Block.popResource`: the item appears within a quarter block of the middle, each axis drawn
+    /// by `Mth.nextDouble(random, -0.25, 0.25)`; it starts half its height (0.25) lower.
+    pub(crate) fn pop_resource(&mut self, pos: Pos, item: &str, count: u32) {
+        let mut d = || self.random.next_double() * 0.5 - 0.25;
+        let (x, y, z) = (d(), d(), d());
+        let at = [pos.x as f64 + 0.5 + x, pos.y as f64 + 0.5 + y - 0.125, pos.z as f64 + 0.5 + z];
+        self.spawn_stack(at, item, count);
+        self.chance(pos, "a dropped item appears at a place drawn by chance");
+    }
+
+    /// `Vec3.atLowerCornerWithOffset(pos, 0.5, 1.01, 0.5).offsetRandomXZ(random, 0.7F)`.
+    fn offset_random_xz(&mut self, pos: Pos) -> [f64; 3] {
+        let x = (self.random.next_float() - 0.5) * 0.7f32;
+        let z = (self.random.next_float() - 0.5) * 0.7f32;
+        [pos.x as f64 + 0.5 + x as f64, pos.y as f64 + 1.01, pos.z as f64 + 0.5 + z as f64]
     }
 
     /// `new ItemEntity(level, x, y, z, stack)` with `setDefaultPickUpDelay`.
-    fn spawn_least_random(&mut self, at: [f64; 3], item: &str, count: u32) -> usize {
+    fn spawn_stack(&mut self, at: [f64; 3], item: &str, count: u32) -> usize {
         let max = self.p.data.item(item).map_or(64, |i| i.max_stack);
         let stack = Stack { item: item.to_string(), count, max, components: None };
-        // RANDOM: the item's own `random.nextDouble() * 0.2 - 0.1` sideways on x and z; the
-        // smallest is -0.1.
-        self.add_entity(EntityKind::Item { stack, age: 0, pickup_delay: 10 }, at, [-0.1, 0.2, -0.1])
+        self.spawn_item(at, stack, 10)
+    }
+
+    /// `DragonEggBlock.teleport`: up to 1000 tries at a place near by, which must be air over
+    /// something and inside the build height.
+    fn dragon_egg_teleport(&mut self, s: StateId, pos: Pos) {
+        for _ in 0..1000 {
+            let mut d = |n| self.random.next_int(n) - self.random.next_int(n);
+            let (dx, dy, dz) = (d(16), d(8), d(16));
+            let to = Pos::new(pos.x + dx, pos.y + dy, pos.z + dz);
+            if self.is_air(self.get(to))
+                && !self.is_air(self.get(to.below()))
+                && (crate::world::MIN_Y..=crate::world::MAX_Y).contains(&to.y)
+            {
+                self.chance(to, "the dragon egg teleported to a place drawn by chance");
+                self.set_block(to, s, flag::CLIENTS);
+                self.remove_block(pos, false);
+                return;
+            }
+        }
     }
 }
 
