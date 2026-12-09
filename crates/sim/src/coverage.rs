@@ -282,6 +282,11 @@ const COPIED: &[(&str, &str)] = &[
     ("SnowLayerBlock", "randomTick"),
     ("MushroomBlock", "canSurvive mayPlaceOn randomTick"),
     ("NyliumBlock", "randomTick"),
+    ("VineBlock", "randomTick"),
+    ("ChorusFlowerBlock", "isRandomlyTicking randomTick"),
+    ("PointedDripstoneBlock", "randomTick"),
+    ("SpeleothemBlock", "randomTick"),
+    ("AbstractCauldronBlock", "tick"),
     // nature blocks
     ("BigDripleafBlock", "canSurvive ~entityInside neighborChanged tick updateShape"),
     ("BigDripleafStemBlock", "canSurvive tick updateShape"),

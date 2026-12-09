@@ -694,7 +694,7 @@ impl Sim {
     }
 
     /// `VineBlock.canSupportAtFace`.
-    fn vine_supports_at(&self, vine: u32, pos: Pos, d: Dir) -> bool {
+    pub(crate) fn vine_supports_at(&self, vine: u32, pos: Pos, d: Dir) -> bool {
         if d == Dir::Down {
             return false;
         }

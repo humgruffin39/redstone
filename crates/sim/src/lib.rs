@@ -161,6 +161,8 @@ pub struct Rules {
     pub lava_source_conversion: bool,
     /// The game rule `random_tick_speed`: random ticks per section each tick.
     pub random_tick_speed: i32,
+    /// The game rule `spread_vines`.
+    pub spread_vines: bool,
 }
 
 impl Default for Rules {
@@ -176,6 +178,7 @@ impl Default for Rules {
             water_source_conversion: true,
             lava_source_conversion: false,
             random_tick_speed: 3,
+            spread_vines: true,
         }
     }
 }
@@ -219,6 +222,7 @@ impl Rules {
             water_source_conversion: s.game_rule("water_source_conversion") != Some("false"),
             lava_source_conversion: s.game_rule("lava_source_conversion") == Some("true"),
             random_tick_speed: s.game_rule("random_tick_speed").and_then(|v| v.parse().ok()).unwrap_or(3),
+            spread_vines: s.game_rule("spread_vines").is_none_or(|v| v == "true"),
         }
     }
 

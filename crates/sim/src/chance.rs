@@ -157,6 +157,18 @@ impl Sim {
                 }
             }
             "MushroomBlock" => self.mushroom_spread(s, pos),
+            "ChorusFlowerBlock" => self.chorus_grow(s, pos),
+            "PointedDripstoneBlock" => {
+                let r = self.random.next_float();
+                self.dripstone_transfer(s, pos, r);
+                self.speleothem_random_tick(s, pos);
+            }
+            "SpeleothemBlock" => self.speleothem_random_tick(s, pos),
+            "VineBlock" => {
+                if self.rules.spread_vines && self.random.next_int(4) == 0 {
+                    self.vine_grow(s, pos);
+                }
+            }
             "NyliumBlock" => {
                 let above = self.get(pos.above());
                 if self.light_dampening_into(s, above, Dir::Up) >= 15
@@ -596,6 +608,447 @@ impl Sim {
         if self.is_air(self.get(offset)) && self.class_can_survive(s, offset) != Some(false) {
             self.chance(offset, "a mushroom spread at a random tick");
             self.set_block(offset, s, flag::CLIENTS);
+        }
+    }
+
+    /// `ChorusPlantBlock.getStateWithConnections`.
+    fn chorus_connections(&self, pos: Pos, plant: u32) -> StateId {
+        let flower = self.p.data.block_index("minecraft:chorus_flower");
+        let part = |st: StateId| self.is(st, plant) || flower.is_some_and(|f| self.is(st, f));
+        let mut st = self.p.default_of(plant);
+        for d in Dir::ALL {
+            let n = self.get(pos.offset(d));
+            let on = part(n) || d == Dir::Down && self.p.info(n).has_tag("minecraft:supports_chorus_plant");
+            st = self.p.data.with(st, d.name(), if on { "true" } else { "false" });
+        }
+        st
+    }
+
+    /// `ChorusFlowerBlock.randomTick`.
+    fn chorus_grow(&mut self, s: StateId, pos: Pos) {
+        let above = pos.above();
+        let age = self.age(s);
+        if !self.is_air(self.get(above)) || above.y > crate::world::MAX_Y || age >= 5 {
+            return;
+        }
+        let Some(plant) = self.field_block(s, "plant") else { return };
+        let this = self.block(s);
+        let empty = |sim: &Self, p: Pos| sim.is_air(sim.get(p));
+        // `allNeighborsEmpty`.
+        let around = |sim: &Self, p: Pos, ignore: Option<Dir>| {
+            Dir::HORIZONTAL.iter().all(|&d| Some(d) == ignore || empty(sim, p.offset(d)))
+        };
+        let mut up = false;
+        let mut on_support = false;
+        let below = self.get(pos.below());
+        if self.p.info(below).has_tag("minecraft:supports_chorus_flower") {
+            up = true;
+        } else if self.is(below, plant) {
+            let mut height = 1;
+            for _ in 0..4 {
+                let t = self.get(pos.offset_n(Dir::Down, height + 1));
+                if !self.is(t, plant) {
+                    on_support = self.p.info(t).has_tag("minecraft:supports_chorus_flower");
+                    break;
+                }
+                height += 1;
+            }
+            if height < 2 || height <= self.random.next_int(if on_support { 5 } else { 4 }) {
+                up = true;
+            }
+        } else if self.is_air(below) {
+            up = true;
+        }
+        let flower = |sim: &Self, age: i32| sim.with_age(sim.p.default_of(this), age);
+        if up && around(self, above, None) && empty(self, pos.offset_n(Dir::Up, 2)) {
+            self.chance(above, "a chorus flower grew up at a random tick");
+            self.set_block(pos, self.chorus_connections(pos, plant), flag::CLIENTS);
+            self.set_block(above, flower(self, age), flag::CLIENTS);
+        } else if age < 4 {
+            let tries = self.random.next_int(4) + on_support as i32;
+            let mut branched = false;
+            for _ in 0..tries {
+                let d = Dir::HORIZONTAL[self.random.next_int(4) as usize];
+                let target = pos.offset(d);
+                if empty(self, target) && empty(self, target.below()) && around(self, target, Some(d.opposite())) {
+                    self.chance(target, "a chorus flower branched at a random tick");
+                    self.set_block(target, flower(self, age + 1), flag::CLIENTS);
+                    branched = true;
+                }
+            }
+            if branched {
+                self.set_block(pos, self.chorus_connections(pos, plant), flag::CLIENTS);
+            } else {
+                self.chance(pos, "a chorus flower died at a random tick");
+                self.set_block(pos, flower(self, 5), flag::CLIENTS);
+            }
+        } else {
+            self.chance(pos, "a chorus flower died at a random tick");
+            self.set_block(pos, flower(self, 5), flag::CLIENTS);
+        }
+    }
+
+    // Speleothems: pointed dripstone and sulfur spikes.
+
+    /// `SpeleothemBlock.isTip`.
+    fn speleothem_tip(&self, s: StateId, merged: bool) -> bool {
+        let t = self.p.data.get(s, "thickness");
+        self.p.info(s).has_tag("minecraft:speleothems") && (t == Some("tip") || merged && t == Some("tip_merge"))
+    }
+
+    /// `SpeleothemBlock.isFreeHangingStalactite`.
+    fn free_hanging(&self, s: StateId) -> bool {
+        self.speleothem_toward(s, Dir::Down)
+            && self.p.data.get(s, "thickness") == Some("tip")
+            && self.p.data.get(s, "waterlogged") != Some("true")
+    }
+
+    /// `SpeleothemBlock.findBlockVertical`: up to `max - 1` steps from `pos` toward `dir`.
+    fn find_vertical(
+        &self,
+        pos: Pos,
+        dir: Dir,
+        path: impl Fn(&Self, Pos, StateId) -> bool,
+        target: impl Fn(&Self, StateId) -> bool,
+        max: i32,
+    ) -> Option<Pos> {
+        let mut p = pos;
+        for _ in 1..max {
+            p = p.offset(dir);
+            let st = self.get(p);
+            if target(self, st) {
+                return Some(p);
+            }
+            if !(crate::world::MIN_Y..=crate::world::MAX_Y).contains(&p.y) || !path(self, p, st) {
+                return None;
+            }
+        }
+        None
+    }
+
+    /// `SpeleothemBlock.findTip`.
+    fn speleothem_find_tip(&self, s: StateId, pos: Pos, max: i32, merged: bool) -> Option<Pos> {
+        if self.speleothem_tip(s, merged) {
+            return Some(pos);
+        }
+        let dir = self.tip_dir(s)?;
+        let block = self.block(s);
+        self.find_vertical(
+            pos,
+            dir,
+            |sim, _, st| sim.is(st, block) && sim.tip_dir(st) == Some(dir),
+            |sim, st| sim.speleothem_tip(st, merged),
+            max,
+        )
+    }
+
+    /// `PointedDripstoneBlock.canDripThrough`: air, or a block that is not solid, holds no fluid
+    /// and leaves the middle column (4 to 12 pixels) free.
+    fn can_drip_through(&self, st: StateId) -> bool {
+        if self.is_air(st) {
+            return true;
+        }
+        if self.p.has_flag(st, rdk_core::data::flags::SOLID_RENDER) || self.fluid(st).is_some() {
+            return false;
+        }
+        let (lo, hi) = (4.0 / 16.0, 12.0 / 16.0);
+        !self.p.data.boxes(st).iter().any(|b| b[0] < hi && b[3] > lo && b[1] < 1.0 && b[4] > 0.0 && b[2] < hi && b[5] > lo)
+    }
+
+    /// `PointedDripstoneBlock.getFluidAboveStalactite`: the block above the root of the
+    /// stalactite, and the fluid it gives (mud gives water, as water does not evaporate here).
+    fn fluid_above_stalactite(&self, s: StateId, pos: Pos) -> Option<(Pos, Option<crate::fluids::FluidKind>, StateId)> {
+        if !self.speleothem_toward(s, Dir::Down) {
+            return None;
+        }
+        let block = self.block(s);
+        let root = self.find_vertical(
+            pos,
+            Dir::Up,
+            |sim, _, st| sim.is(st, block) && sim.tip_dir(st) == Some(Dir::Down),
+            |sim, st| !sim.is(st, block),
+            11,
+        )?;
+        let above = root.above();
+        let st = self.get(above);
+        // `FluidState.getType`: only a source is `Fluids.WATER` or `Fluids.LAVA`.
+        let fluid = if self.p.info(st).id == "minecraft:mud" {
+            Some(crate::fluids::FluidKind::Water)
+        } else {
+            self.fluid(st).filter(|f| f.source).map(|f| f.kind)
+        };
+        Some((above, fluid, st))
+    }
+
+    /// `AbstractCauldronBlock.canReceiveStalactiteDrip`.
+    fn cauldron_takes(&self, st: StateId, fluid: crate::fluids::FluidKind) -> bool {
+        let info = self.p.info(st);
+        if info.is_a("CauldronBlock") {
+            return true;
+        }
+        info.is_a("LayeredCauldronBlock")
+            && fluid == crate::fluids::FluidKind::Water
+            && info.fields.get("precipitationType").and_then(|v| v.as_str()) == Some("rain")
+    }
+
+    /// `PointedDripstoneBlock.maybeTransferFluid`: water turns mud above to clay, or a drop is
+    /// on its way to a cauldron below.
+    fn dripstone_transfer(&mut self, s: StateId, pos: Pos, r: f32) {
+        use crate::fluids::FluidKind;
+        if r > 0.17578125 || !self.speleothem_toward(s, Dir::Down) || self.is(self.get(pos.above()), self.block(s)) {
+            return;
+        }
+        let Some((at, Some(fluid), source)) = self.fluid_above_stalactite(s, pos) else { return };
+        let odds = if fluid == FluidKind::Water { 0.17578125 } else { 0.05859375 };
+        if r >= odds {
+            return;
+        }
+        let Some(tip) = self.speleothem_find_tip(s, pos, 11, false) else { return };
+        if self.p.info(source).id == "minecraft:mud" && fluid == FluidKind::Water {
+            let Some(clay) = self.p.data.block_index("minecraft:clay") else { return };
+            let clay = self.p.default_of(clay);
+            self.chance(at, "dripstone dried mud into clay at a random tick");
+            self.set_block(at, clay, flag::ALL);
+            self.push_entities_up(source, clay, at);
+            return;
+        }
+        let cauldron = self.find_vertical(
+            tip,
+            Dir::Down,
+            |sim, _, st| sim.can_drip_through(st),
+            |sim, st| sim.cauldron_takes(st, fluid),
+            11,
+        );
+        if let Some(c) = cauldron {
+            self.chance(c, "a drop fell from dripstone toward a cauldron at a random tick");
+            let block = self.block(self.get(c));
+            self.schedule(c, block, 50 + tip.y - c.y, 0);
+        }
+    }
+
+    /// `AbstractCauldronBlock.tick`: the drop lands, if a stalactite still drips that fluid here.
+    pub(crate) fn cauldron_drip(&mut self, s: StateId, pos: Pos) {
+        use crate::fluids::FluidKind;
+        let Some(tip) =
+            self.find_vertical(pos, Dir::Up, |sim, _, st| sim.can_drip_through(st), |sim, st| sim.free_hanging(st), 11)
+        else {
+            return;
+        };
+        let Some((_, Some(fluid), _)) = self.fluid_above_stalactite(self.get(tip), tip) else { return };
+        if !self.cauldron_takes(s, fluid) {
+            return;
+        }
+        let info = self.p.info(s);
+        let new = if info.is_a("CauldronBlock") {
+            let id = if fluid == FluidKind::Water { "minecraft:water_cauldron" } else { "minecraft:lava_cauldron" };
+            let Some(b) = self.p.data.block_index(id) else { return };
+            self.p.default_of(b)
+        } else {
+            let level = self.p.data.get(s, "level").and_then(|v| v.parse::<i32>().ok()).unwrap_or(3);
+            if level >= 3 {
+                return;
+            }
+            self.p.data.with(s, "level", &(level + 1).to_string())
+        };
+        self.set_block(pos, new, flag::ALL);
+    }
+
+    /// `SpeleothemBlock.randomTick`.
+    fn speleothem_random_tick(&mut self, s: StateId, pos: Pos) {
+        if self.random.next_float() >= 0.011377778f32
+            || !self.speleothem_toward(s, Dir::Down)
+            || self.is(self.get(pos.above()), self.block(s))
+        {
+            return;
+        }
+        // `canGrow`: on its own block, and dripstone also under a water source.
+        let Some(ground) = self.field_block(s, "blockToGrowOn") else { return };
+        if !self.is(self.get(pos.above()), ground) {
+            return;
+        }
+        if self.p.info(s).is_a("PointedDripstoneBlock")
+            && !self.fluid_at(pos.offset_n(Dir::Up, 2)).is_some_and(|f| f.source && f.kind == crate::fluids::FluidKind::Water)
+        {
+            return;
+        }
+        // `getMaxGrowthLength`.
+        let max = if self.p.info(s).is_a("SulfurSpikeBlock") { 2 } else { 7 };
+        let Some(tip) = self.speleothem_find_tip(s, pos, max, false) else { return };
+        let ts = self.get(tip);
+        if self.free_hanging(ts) && self.speleothem_can_tip_grow(s, ts, tip) {
+            if self.random.next_bool() {
+                self.speleothem_grow(s, tip, Dir::Down);
+            } else {
+                self.stalagmite_grow_below(s, tip);
+            }
+        }
+    }
+
+    /// `SpeleothemBlock.isUnmergedTipWithDirection`, for the block of `this`.
+    fn unmerged_tip(&self, this: StateId, st: StateId, dir: Dir) -> bool {
+        self.speleothem_tip(st, false) && self.tip_dir(st) == Some(dir) && self.is(st, self.block(this))
+    }
+
+    /// `SpeleothemBlock.canTipGrow`.
+    fn speleothem_can_tip_grow(&self, this: StateId, tip_state: StateId, tip: Pos) -> bool {
+        let Some(dir) = self.tip_dir(tip_state) else { return false };
+        let st = self.get(tip.offset(dir));
+        if self.fluid(st).is_some() {
+            return false;
+        }
+        self.is_air(st) || self.unmerged_tip(this, st, dir.opposite())
+    }
+
+    /// `SpeleothemBlock.grow`.
+    fn speleothem_grow(&mut self, this: StateId, from: Pos, to: Dir) {
+        let target = from.offset(to);
+        let st = self.get(target);
+        if self.unmerged_tip(this, st, to.opposite()) {
+            // `createMergedTips`.
+            let (down, up) = if self.tip_dir(st) == Some(Dir::Up) { (target.above(), target) } else { (target, target.below()) };
+            self.chance(target, "speleothems met at a random tick");
+            self.speleothem_create(this, down, Dir::Down, "tip_merge");
+            self.speleothem_create(this, up, Dir::Up, "tip_merge");
+        } else if self.is_air(st) || self.is(st, self.p.t.water) {
+            self.chance(target, "a speleothem grew at a random tick");
+            self.speleothem_create(this, target, to, "tip");
+        }
+    }
+
+    /// `SpeleothemBlock.createSpeleothem`.
+    fn speleothem_create(&mut self, this: StateId, pos: Pos, dir: Dir, thickness: &str) {
+        let wet = self.fluid_at(pos).is_some_and(|f| f.source && f.kind == crate::fluids::FluidKind::Water);
+        let st = self.p.default_of(self.block(this));
+        let st = self.p.data.with(st, "vertical_direction", dir.name());
+        let st = self.p.data.with(st, "thickness", thickness);
+        let st = self.p.data.with(st, "waterlogged", if wet { "true" } else { "false" });
+        self.set_block(pos, st, flag::ALL);
+    }
+
+    /// `SpeleothemBlock.growStalagmiteBelow`.
+    fn stalagmite_grow_below(&mut self, this: StateId, from: Pos) {
+        let mut p = from;
+        for _ in 0..10 {
+            p = p.below();
+            let st = self.get(p);
+            if self.fluid(st).is_some() {
+                return;
+            }
+            if self.unmerged_tip(this, st, Dir::Up) && self.speleothem_can_tip_grow(this, st, p) {
+                self.speleothem_grow(this, p, Dir::Up);
+                return;
+            }
+            // `isWaterAt`: any water.
+            let water_below = self.fluid_at(p.below()).is_some_and(|f| f.kind == crate::fluids::FluidKind::Water);
+            if self.speleothem_valid(this, p, Dir::Up) && !water_below {
+                self.speleothem_grow(this, p.below(), Dir::Up);
+                return;
+            }
+            // `blocksStalagmiteScan`: dripstone stops where a drop could not pass.
+            if self.p.info(this).is_a("PointedDripstoneBlock") && !self.can_drip_through(st) {
+                return;
+            }
+        }
+    }
+
+    /// `VineBlock.canSpread`: at most four vines in the box around, itself counted.
+    fn vine_can_spread(&self, s: StateId, pos: Pos) -> bool {
+        let this = self.block(s);
+        let mut left = 5;
+        for dx in -4..=4 {
+            for dy in -1..=1 {
+                for dz in -4..=4 {
+                    if self.is(self.get(Pos::new(pos.x + dx, pos.y + dy, pos.z + dz)), this) {
+                        left -= 1;
+                        if left <= 0 {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    /// The rest of `VineBlock.randomTick`, after its one-in-four draw.
+    fn vine_grow(&mut self, s: StateId, pos: Pos) {
+        let this = self.block(s);
+        let on = |sim: &Self, st: StateId, d: Dir| sim.p.data.get(st, d.name()) == Some("true");
+        let face = |sim: &Self, d: Dir| sim.p.data.with(sim.p.default_of(this), d.name(), "true");
+        let ok = |sim: &Self, at: Pos, d: Dir| sim.multiface_can_attach(d, at);
+        // `Direction.getRandom`: the six in the game's order.
+        let dir = Dir::ALL[self.random.next_int(6) as usize];
+        let above = pos.above();
+        if dir.axis() != rdk_core::Axis::Y && !on(self, s, dir) {
+            if !self.vine_can_spread(s, pos) {
+                return;
+            }
+            let test = pos.offset(dir);
+            if self.is_air(self.get(test)) {
+                let (cw, ccw) = (dir.clockwise(), dir.counter_clockwise());
+                let (cw_on, ccw_on) = (on(self, s, cw), on(self, s, ccw));
+                let (cw_test, ccw_test) = (test.offset(cw), test.offset(ccw));
+                let (at, st) = if cw_on && ok(self, cw_test, cw) {
+                    (test, face(self, cw))
+                } else if ccw_on && ok(self, ccw_test, ccw) {
+                    (test, face(self, ccw))
+                } else if cw_on && self.is_air(self.get(cw_test)) && ok(self, pos.offset(cw), dir.opposite()) {
+                    (cw_test, face(self, dir.opposite()))
+                } else if ccw_on && self.is_air(self.get(ccw_test)) && ok(self, pos.offset(ccw), dir.opposite()) {
+                    (ccw_test, face(self, dir.opposite()))
+                } else if self.random.next_float() < 0.05 && ok(self, test.above(), Dir::Up) {
+                    (test, face(self, Dir::Up))
+                } else {
+                    return;
+                };
+                self.chance(at, "a vine spread at a random tick");
+                self.set_block(at, st, flag::CLIENTS);
+            } else if ok(self, test, dir) {
+                self.chance(pos, "a vine took a face at a random tick");
+                self.set_block(pos, self.p.data.with(s, dir.name(), "true"), flag::CLIENTS);
+            }
+            return;
+        }
+        if dir == Dir::Up && pos.y < crate::world::MAX_Y {
+            if self.vine_supports_at(this, pos, Dir::Up) {
+                self.chance(pos, "a vine took its top at a random tick");
+                self.set_block(pos, self.p.data.with(s, "up", "true"), flag::CLIENTS);
+                return;
+            }
+            if self.is_air(self.get(above)) {
+                if !self.vine_can_spread(s, pos) {
+                    return;
+                }
+                let mut st = s;
+                for d in Dir::HORIZONTAL {
+                    if self.random.next_bool() || !ok(self, above.offset(d), d) {
+                        st = self.p.data.with(st, d.name(), "false");
+                    }
+                }
+                if Dir::HORIZONTAL.iter().any(|&d| on(self, st, d)) {
+                    self.chance(above, "a vine grew up at a random tick");
+                    self.set_block(above, st, flag::CLIENTS);
+                }
+                return;
+            }
+        }
+        if pos.y > crate::world::MIN_Y {
+            let below = pos.below();
+            let bs = self.get(below);
+            if self.is_air(bs) || self.is(bs, this) {
+                let before = if self.is_air(bs) { self.p.default_of(this) } else { bs };
+                // `copyRandomFaces`.
+                let mut after = before;
+                for d in Dir::HORIZONTAL {
+                    if self.random.next_bool() && on(self, s, d) {
+                        after = self.p.data.with(after, d.name(), "true");
+                    }
+                }
+                if before != after && Dir::HORIZONTAL.iter().any(|&d| on(self, after, d)) {
+                    self.chance(below, "a vine grew down at a random tick");
+                    self.set_block(below, after, flag::CLIENTS);
+                }
+            }
         }
     }
 

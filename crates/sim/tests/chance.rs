@@ -172,3 +172,61 @@ fn mushrooms_spread_in_the_dark_up_to_five() {
     assert!((2..=5).contains(&count), "{count}");
     assert!(s.notes().iter().any(|n| n.what.contains("mushroom spread")));
 }
+
+fn count(s: &Sim, name: &str) -> usize {
+    s.blocks().filter(|(_, st)| s.data().name(*st).split('[').next() == Some(name)).count()
+}
+
+#[test]
+fn a_vine_on_a_wall_spreads() {
+    let mut s = sim(5);
+    for x in -3..=3 {
+        for y in 1..=6 {
+            put(&mut s, (x, y, -1), "stone");
+        }
+    }
+    put(&mut s, (0, 3, 0), "vine[north=true]");
+    s.run(200_000);
+    assert!(count(&s, "vine") > 1, "{}", count(&s, "vine"));
+}
+
+#[test]
+fn a_chorus_flower_grows_a_plant_and_dies_in_the_end() {
+    let mut s = sim(8);
+    put(&mut s, (0, 0, 0), "end_stone");
+    put(&mut s, (0, 1, 0), "chorus_flower[age=0]");
+    s.run(1_000_000);
+    assert!(count(&s, "chorus_plant") >= 1);
+    let flowers: Vec<_> = s.blocks().filter(|(_, st)| s.data().name(*st).starts_with("chorus_flower")).collect();
+    assert!(!flowers.is_empty());
+    assert!(flowers.iter().all(|(_, st)| s.data().name(*st) == "chorus_flower[age=5]"), "all have stopped");
+}
+
+/// Dripstone under a dripstone block, with `above` held over it, and a cauldron far below.
+fn dripping(seed: u64, above: &str) -> Sim {
+    let mut s = sim(seed);
+    for (x, z) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+        put(&mut s, (x, 5, z), "stone");
+    }
+    put(&mut s, (0, 5, 0), above);
+    put(&mut s, (0, 4, 0), "dripstone_block");
+    put(&mut s, (0, 3, 0), "pointed_dripstone[thickness=tip,vertical_direction=down,waterlogged=false]");
+    put(&mut s, (0, -1, 0), "stone");
+    put(&mut s, (0, 0, 0), "cauldron");
+    s
+}
+
+#[test]
+fn dripstone_under_water_fills_a_cauldron() {
+    let mut s = dripping(3, "water[level=0]");
+    s.run(150_000);
+    assert_eq!(name(&s, (0, 0, 0)), "water_cauldron[level=3]");
+}
+
+#[test]
+fn dripstone_under_mud_dries_it_to_clay() {
+    let mut s = dripping(3, "mud");
+    s.run(100_000);
+    assert_eq!(name(&s, (0, 5, 0)), "clay");
+    assert_eq!(name(&s, (0, 0, 0)), "cauldron", "mud gives no drops to a cauldron once it is clay");
+}

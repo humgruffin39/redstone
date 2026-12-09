@@ -29,7 +29,7 @@ impl Sim {
     }
 
     /// A block a class keeps in a field, such as coral's `deadBlock`.
-    fn field_block(&self, s: StateId, name: &str) -> Option<u32> {
+    pub(crate) fn field_block(&self, s: StateId, name: &str) -> Option<u32> {
         let id = self.p.info(s).fields.get(name)?.as_str()?;
         self.p.data.block_index(id)
     }
@@ -193,6 +193,7 @@ impl Sim {
             }
             // `PathBlock.turnToBaseBlock` is farmland's: lift what lies on it, then dirt.
             "PathBlock" => self.farmland_to_dirt(s, pos),
+            "AbstractCauldronBlock" => self.cauldron_drip(s, pos),
             "SpeleothemBlock" => {
                 let Some(tip) = self.tip_dir(s) else { return false };
                 if tip == Dir::Up && !self.speleothem_valid(s, pos, tip) {
@@ -429,7 +430,7 @@ impl Sim {
 
     // Pointed dripstone and sulfur spikes.
 
-    fn tip_dir(&self, s: StateId) -> Option<Dir> {
+    pub(crate) fn tip_dir(&self, s: StateId) -> Option<Dir> {
         Dir::parse(self.p.data.get(s, "vertical_direction")?)
     }
 
@@ -439,7 +440,7 @@ impl Sim {
     }
 
     /// `SpeleothemBlock.isValidSpeleothemPlacement`.
-    fn speleothem_valid(&self, s: StateId, pos: Pos, tip: Dir) -> bool {
+    pub(crate) fn speleothem_valid(&self, s: StateId, pos: Pos, tip: Dir) -> bool {
         let behind = pos.offset(tip.opposite());
         let bs = self.get(behind);
         self.sturdy_at(behind, tip) || self.speleothem_toward(bs, tip) && self.is(bs, self.block(s))
