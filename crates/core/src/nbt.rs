@@ -99,3 +99,176 @@ pub fn path<'a>(v: &'a Nbt, keys: &[&str]) -> Option<&'a Nbt> {
         _ => None,
     })
 }
+
+/// Reads NBT in the game's text form, as [`to_snbt`] writes it and as commands take it.
+pub fn from_snbt(text: &str) -> Result<Nbt> {
+    let mut p = Snbt { s: text.as_bytes(), i: 0 };
+    let v = p.value()?;
+    p.ws();
+    anyhow::ensure!(p.i == p.s.len(), "unexpected text after the value at {}", p.i);
+    Ok(v)
+}
+
+struct Snbt<'a> {
+    s: &'a [u8],
+    i: usize,
+}
+
+impl Snbt<'_> {
+    fn ws(&mut self) {
+        while self.i < self.s.len() && self.s[self.i].is_ascii_whitespace() {
+            self.i += 1;
+        }
+    }
+
+    fn peek(&mut self) -> Option<u8> {
+        self.ws();
+        self.s.get(self.i).copied()
+    }
+
+    fn eat(&mut self, c: u8) -> bool {
+        if self.peek() == Some(c) {
+            self.i += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn expect(&mut self, c: u8) -> Result<()> {
+        anyhow::ensure!(self.eat(c), "expected `{}` at {}", c as char, self.i);
+        Ok(())
+    }
+
+    fn value(&mut self) -> Result<Nbt> {
+        match self.peek() {
+            Some(b'{') => self.compound(),
+            Some(b'[') => self.list(),
+            Some(b'"' | b'\'') => Ok(Nbt::String(self.quoted()?)),
+            Some(_) => {
+                let t = self.bare()?;
+                Ok(bare_value(&t))
+            }
+            None => anyhow::bail!("unexpected end of text"),
+        }
+    }
+
+    fn compound(&mut self) -> Result<Nbt> {
+        self.expect(b'{')?;
+        let mut map = std::collections::HashMap::new();
+        if !self.eat(b'}') {
+            loop {
+                let key = if matches!(self.peek(), Some(b'"' | b'\'')) { self.quoted()? } else { self.bare()? };
+                self.expect(b':')?;
+                map.insert(key, self.value()?);
+                if self.eat(b'}') {
+                    break;
+                }
+                self.expect(b',')?;
+            }
+        }
+        Ok(Nbt::Compound(map))
+    }
+
+    fn list(&mut self) -> Result<Nbt> {
+        self.expect(b'[')?;
+        let typed = self.s.get(self.i..self.i + 2).filter(|t| t[1] == b';' && b"BIL".contains(&t[0])).map(|t| t[0]);
+        if let Some(t) = typed {
+            self.i += 2;
+            let mut nums = Vec::new();
+            if !self.eat(b']') {
+                loop {
+                    let n = self.bare()?;
+                    let n = n.trim_end_matches(['b', 'B', 'l', 'L']);
+                    nums.push(n.parse::<i64>().with_context(|| format!("bad number `{n}` in an array"))?);
+                    if self.eat(b']') {
+                        break;
+                    }
+                    self.expect(b',')?;
+                }
+            }
+            return Ok(match t {
+                b'B' => Nbt::ByteArray(fastnbt::ByteArray::new(nums.iter().map(|&n| n as i8).collect())),
+                b'I' => Nbt::IntArray(fastnbt::IntArray::new(nums.iter().map(|&n| n as i32).collect())),
+                _ => Nbt::LongArray(fastnbt::LongArray::new(nums)),
+            });
+        }
+        let mut items = Vec::new();
+        if !self.eat(b']') {
+            loop {
+                items.push(self.value()?);
+                if self.eat(b']') {
+                    break;
+                }
+                self.expect(b',')?;
+            }
+        }
+        Ok(Nbt::List(items))
+    }
+
+    fn quoted(&mut self) -> Result<String> {
+        self.ws();
+        let q = self.s[self.i];
+        self.i += 1;
+        let mut out = Vec::new();
+        while let Some(&c) = self.s.get(self.i) {
+            self.i += 1;
+            if c == b'\\' {
+                let Some(&n) = self.s.get(self.i) else { break };
+                self.i += 1;
+                out.push(n);
+            } else if c == q {
+                return Ok(String::from_utf8(out)?);
+            } else {
+                out.push(c);
+            }
+        }
+        anyhow::bail!("a quoted string does not end")
+    }
+
+    fn bare(&mut self) -> Result<String> {
+        self.ws();
+        let start = self.i;
+        while self.i < self.s.len() && (self.s[self.i].is_ascii_alphanumeric() || b"_-.+".contains(&self.s[self.i])) {
+            self.i += 1;
+        }
+        anyhow::ensure!(self.i > start, "expected a value at {}", start);
+        Ok(String::from_utf8(self.s[start..self.i].to_vec())?)
+    }
+}
+
+/// An unquoted value: a number with its type suffix, a boolean, or else a string.
+fn bare_value(t: &str) -> Nbt {
+    match t {
+        "true" => return Nbt::Byte(1),
+        "false" => return Nbt::Byte(0),
+        _ => {}
+    }
+    let (body, last) = t.split_at(t.len().saturating_sub(1));
+    let num = |s: &str| s.parse::<f64>().ok();
+    match last {
+        "b" | "B" => body.parse().map(Nbt::Byte).ok(),
+        "s" | "S" => body.parse().map(Nbt::Short).ok(),
+        "l" | "L" => body.parse().map(Nbt::Long).ok(),
+        "f" | "F" => num(body).map(|f| Nbt::Float(f as f32)),
+        "d" | "D" => num(body).map(Nbt::Double),
+        _ if t.parse::<i32>().is_ok() => t.parse().map(Nbt::Int).ok(),
+        _ if t.contains('.') || t.contains('e') || t.contains('E') => num(t).map(Nbt::Double),
+        _ => None,
+    }
+    .unwrap_or_else(|| Nbt::String(t.to_string()))
+}
+
+#[cfg(test)]
+mod snbt_tests {
+    use super::*;
+
+    #[test]
+    fn text_nbt_reads_back_what_it_writes() {
+        let text = r#"{"minecraft:container":[{item:{count:3,id:"minecraft:stone"},slot:0}],a:1b,b:[I;1,2],c:2.5d,d:'x"y',e:-3L,f:1.5f,g:[]}"#;
+        let v = from_snbt(text).unwrap();
+        assert_eq!(from_snbt(&to_snbt(&v)).unwrap(), v);
+        assert_eq!(path(&v, &["a"]), Some(&Nbt::Byte(1)));
+        assert_eq!(path(&v, &["d"]), Some(&Nbt::String("x\"y".into())));
+    }
+}
