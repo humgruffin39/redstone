@@ -222,12 +222,14 @@ fn items_move_as_in_the_game() {
     use serde_json::json;
     let data = game_data(PROFILE).expect("game data");
     let mut server = server();
-    type Floor<'a> = (&'a str, &'a [(i32, i32, i32, &'a str)], [f64; 3]);
+    type Block<'a> = (i32, i32, i32, &'a str);
+    // A name, the blocks, the item's starting speed, and a block set with updates at tick 15.
+    type Floor<'a> = (&'a str, &'a [Block<'a>], [f64; 3], Option<Block<'a>>);
     let floors: &[Floor] = &[
-        ("stone", &[(0, 0, 0, "stone"), (1, 0, 0, "stone"), (2, 0, 0, "stone")], [0.12, 0.25, 0.03]),
-        ("ice", &[(0, 0, 0, "ice"), (1, 0, 0, "ice"), (2, 0, 0, "ice"), (3, 0, 0, "ice")], [0.2, 0.1, 0.0]),
-        ("slime", &[(0, 0, 0, "slime_block")], [0.0, 0.0, 0.0]),
-        ("soul sand", &[(0, 0, 0, "soul_sand"), (1, 0, 0, "soul_sand")], [0.15, 0.0, 0.0]),
+        ("stone", &[(0, 0, 0, "stone"), (1, 0, 0, "stone"), (2, 0, 0, "stone")], [0.12, 0.25, 0.03], None),
+        ("ice", &[(0, 0, 0, "ice"), (1, 0, 0, "ice"), (2, 0, 0, "ice"), (3, 0, 0, "ice")], [0.2, 0.1, 0.0], None),
+        ("slime", &[(0, 0, 0, "slime_block")], [0.0, 0.0, 0.0], None),
+        ("soul sand", &[(0, 0, 0, "soul_sand"), (1, 0, 0, "soul_sand")], [0.15, 0.0, 0.0], None),
         (
             "flowing water",
             &[
@@ -239,10 +241,11 @@ fn items_move_as_in_the_game() {
                 (2, 1, 0, "water[level=3]"),
             ],
             [0.0, 0.0, 0.0],
+            None,
         ),
-        ("hopper", &[(0, 0, 0, "hopper[facing=down,enabled=true]")], [0.0, 0.0, 0.0]),
-        ("wooden plate", &[(0, 0, 0, "stone"), (0, 1, 0, "oak_pressure_plate[powered=false]")], [0.0, 0.0, 0.0]),
-        ("weighted plate", &[(0, 0, 0, "stone"), (0, 1, 0, "light_weighted_pressure_plate[power=0]")], [0.0, 0.0, 0.0]),
+        ("hopper", &[(0, 0, 0, "hopper[facing=down,enabled=true]")], [0.0, 0.0, 0.0], None),
+        ("wooden plate", &[(0, 0, 0, "stone"), (0, 1, 0, "oak_pressure_plate[powered=false]")], [0.0, 0.0, 0.0], None),
+        ("weighted plate", &[(0, 0, 0, "stone"), (0, 1, 0, "light_weighted_pressure_plate[power=0]")], [0.0, 0.0, 0.0], None),
         (
             "bubbles up",
             &[
@@ -253,6 +256,7 @@ fn items_move_as_in_the_game() {
                 (0, 4, 0, "bubble_column[drag=false]"),
             ],
             [0.0, 0.0, 0.0],
+            None,
         ),
         (
             "bubbles down",
@@ -264,20 +268,68 @@ fn items_move_as_in_the_game() {
                 (0, 4, 0, "bubble_column[drag=true]"),
             ],
             [0.0, 0.3, 0.0],
+            None,
         ),
-        ("cobweb", &[(0, 0, 0, "stone"), (0, 1, 0, "cobweb"), (1, 0, 0, "stone")], [0.1, 0.0, 0.0]),
-        ("slime bounce", &[(0, 0, 0, "slime_block"), (1, 0, 0, "slime_block")], [0.12, 0.0, 0.0]),
+        ("cobweb", &[(0, 0, 0, "stone"), (0, 1, 0, "cobweb"), (1, 0, 0, "stone")], [0.1, 0.0, 0.0], None),
+        ("slime bounce", &[(0, 0, 0, "slime_block"), (1, 0, 0, "slime_block")], [0.12, 0.0, 0.0], None),
+        ("fire", &[(0, 0, 0, "netherrack"), (0, 1, 0, "fire[age=0]")], [0.0, 0.0, 0.0], None),
+        ("lava", &[(0, 0, 0, "stone"), (0, 1, 0, "lava"), (1, 1, 0, "stone")], [0.0, 0.0, 0.0], None),
+        ("netherite in lava", &[(0, 0, 0, "stone"), (0, 1, 0, "lava")], [0.0, 0.0, 0.0], None),
+        ("cactus", &[(0, 0, 0, "sand"), (0, 1, 0, "cactus[age=0]")], [0.0, 0.0, 0.0], None),
+        (
+            "honey slide",
+            &[(0, 0, 0, "stone"), (1, 0, 0, "stone"), (1, 1, 0, "honey_block"), (1, 2, 0, "honey_block")],
+            [0.0, 0.0, 0.0],
+            None,
+        ),
+        (
+            "piston push",
+            &[(0, 0, 0, "stone"), (1, 0, 0, "stone"), (2, 0, 0, "stone"), (-1, 1, 0, "piston[facing=east,extended=false]")],
+            [0.0, 0.0, 0.0],
+            Some((-2, 1, 0, "redstone_block")),
+        ),
+        (
+            "slime launch",
+            &[(0, 0, 0, "piston[facing=up,extended=false]"), (0, 1, 0, "slime_block")],
+            [0.0, 0.0, 0.0],
+            Some((-1, 0, 0, "redstone_block")),
+        ),
+        (
+            "honey carry",
+            &[
+                (0, 0, 0, "stone"),
+                (1, 0, 0, "stone"),
+                (-1, 1, 0, "piston[facing=east,extended=false]"),
+                (0, 1, 0, "honey_block"),
+            ],
+            [0.0, 0.0, 0.0],
+            Some((-2, 1, 0, "redstone_block")),
+        ),
+        (
+            "sticky pull",
+            &[
+                (-3, 1, 0, "redstone_block"),
+                (-2, 1, 0, "sticky_piston[facing=east,extended=true]"),
+                (-1, 1, 0, "piston_head[facing=east,short=false,type=sticky]"),
+                (0, 1, 0, "stone"),
+            ],
+            [0.0, 0.0, 0.0],
+            Some((-3, 1, 0, "air")),
+        ),
     ];
     let mut bad = Vec::new();
-    for (name, blocks, vel) in floors {
+    for (name, blocks, vel, action) in floors {
         let area = json!([[ORIGIN.x - 2, ORIGIN.y - 2, ORIGIN.z - 2], [ORIGIN.x + 6, ORIGIN.y + 6, ORIGIN.z + 2]]);
         server.call("clear", json!({ "area": area })).expect("clear");
         let set: Vec<_> =
             blocks.iter().map(|(x, y, z, s)| json!([x + ORIGIN.x, y + ORIGIN.y, z + ORIGIN.z, s])).collect();
         server.call("set", json!({ "blocks": set, "update": false })).expect("set");
-        let start = [ORIGIN.x as f64 + 0.5, ORIGIN.y as f64 + 3.0, ORIGIN.z as f64 + 0.5];
+        // The honey case drops the item just beside the honey so it falls along its side.
+        let x = if *name == "honey slide" { 0.93 } else { 0.5 };
+        let start = [ORIGIN.x as f64 + x, ORIGIN.y as f64 + 3.0, ORIGIN.z as f64 + 0.5];
+        let item = if name.starts_with("netherite") { "minecraft:netherite_scrap" } else { "minecraft:cobblestone" };
         let nbt = format!(
-            "{{Item:{{id:\"minecraft:cobblestone\",count:3}},Motion:[{:?}d,{:?}d,{:?}d],PickupDelay:32767s}}",
+            "{{Item:{{id:\"{item}\",count:3}},Motion:[{:?}d,{:?}d,{:?}d],PickupDelay:32767s}}",
             vel[0], vel[1], vel[2]
         );
         let e = server.call("summon", json!({ "entity": "item", "pos": start, "snbt": nbt })).expect("summon");
@@ -287,8 +339,16 @@ fn items_move_as_in_the_game() {
             let id = data.id_of(&BlockState::parse(s).unwrap()).unwrap();
             sim.put(rdk_core::Pos::new(x + ORIGIN.x, y + ORIGIN.y, z + ORIGIN.z), id);
         }
-        sim.summon_item(start, *vel, "minecraft:cobblestone", 3, eid);
+        sim.summon_item(start, *vel, item, 3, eid);
         for t in 1..=60 {
+            if t == 15
+                && let Some((x, y, z, b)) = action
+            {
+                let p = [x + ORIGIN.x, y + ORIGIN.y, z + ORIGIN.z];
+                server.call("set", json!({ "blocks": [[p[0], p[1], p[2], b]], "update": true })).expect("set");
+                let id = data.id_of(&BlockState::parse(b).unwrap()).unwrap();
+                sim.set(rdk_core::Pos::new(p[0], p[1], p[2]), id);
+            }
             server.call("tick", json!({ "n": 1 })).expect("tick");
             sim.run(1);
             let real = server.call("entities", json!({ "area": area })).expect("entities");
@@ -302,10 +362,12 @@ fn items_move_as_in_the_game() {
                     [p[0].as_f64().unwrap(), p[1].as_f64().unwrap(), p[2].as_f64().unwrap()]
                 })
                 .collect();
+            // As the game picks entities: the item's box, 0.25 wide and tall, touches the area.
             let inside = |p: &[f64; 3]| {
                 let lo = [ORIGIN.x - 2, ORIGIN.y - 2, ORIGIN.z - 2];
                 let hi = [ORIGIN.x + 7, ORIGIN.y + 7, ORIGIN.z + 3];
-                (0..3).all(|k| p[k] >= lo[k] as f64 && p[k] < hi[k] as f64)
+                let (min, max) = ([p[0] - 0.125, p[1], p[2] - 0.125], [p[0] + 0.125, p[1] + 0.25, p[2] + 0.125]);
+                (0..3).all(|k| max[k] > lo[k] as f64 && min[k] < hi[k] as f64)
             };
             let mine: Vec<[f64; 3]> =
                 sim.entities().iter().filter(|e| e.alive && inside(&e.pos)).map(|e| e.pos).collect();
