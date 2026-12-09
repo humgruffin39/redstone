@@ -647,7 +647,8 @@ final class Registry {
         JsonObject o = new JsonObject();
         for (Class<?> c = b.getClass(); c != null && c != BlockBehaviour.class; c = c.getSuperclass()) {
             for (Field f : c.getDeclaredFields()) {
-                if (Modifier.isStatic(f.getModifiers())) {
+                // Every block keeps its own default state; that says nothing.
+                if (Modifier.isStatic(f.getModifiers()) || f.getName().equals("defaultBlockState")) {
                     continue;
                 }
                 try {
@@ -672,6 +673,20 @@ final class Registry {
             o.addProperty(name, e.name().toLowerCase());
         } else if (v instanceof Block blk) {
             o.addProperty(name, BuiltInRegistries.BLOCK.getKey(blk).toString());
+        } else if (v instanceof BlockState st) {
+            // A default state is written as its block alone, so it reads like a block field.
+            String id = BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString();
+            if (st != st.getBlock().defaultBlockState()) {
+                StringBuilder sb = new StringBuilder(id).append('[');
+                for (Property<?> p : st.getProperties()) {
+                    if (sb.charAt(sb.length() - 1) != '[') {
+                        sb.append(',');
+                    }
+                    sb.append(p.getName()).append('=').append(name(p, st.getValue(p)));
+                }
+                id = sb.append(']').toString();
+            }
+            o.addProperty(name, id);
         } else if (v instanceof net.minecraft.tags.TagKey<?> t) {
             o.addProperty(name, "#" + t.location());
         } else if (v instanceof net.minecraft.resources.ResourceKey<?> k) {
