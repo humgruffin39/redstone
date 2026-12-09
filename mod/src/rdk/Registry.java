@@ -100,6 +100,10 @@ final class Registry {
         o.add("fields", fields(b));
         o.addProperty("hardness", b.defaultDestroyTime());
         o.addProperty("item", BuiltInRegistries.ITEM.getKey(b.asItem()).toString());
+        JsonArray tags = new JsonArray();
+        b.builtInRegistryHolder().tags().map(t -> t.location().toString()).sorted().forEach(tags::add);
+        o.add("tags", tags);
+        o.addProperty("instrument", b.defaultBlockState().instrument().getSerializedName());
 
         List<Property<?>> props = new ArrayList<>(b.getStateDefinition().getProperties());
         JsonArray ps = new JsonArray();
