@@ -229,6 +229,45 @@ impl Sim {
         }
     }
 
+    /// `CreakingHeartBlockEntity.serverTick` for a heart with no creaking, as there are none:
+    /// its output stays 0, and every 20 to 24 ticks, drawn, it wakes or sleeps by the time of day
+    /// or is uprooted without its logs. `getTicker` gives no ticker to an uprooted heart.
+    pub(crate) fn heart_be_tick(&mut self, pos: Pos, s: StateId) {
+        if self.heart_state(s) == "uprooted" {
+            return;
+        }
+        let Some(uid) = self.bes.get(pos).map(|b| b.uid) else { return };
+        let ticker = self.heart_tickers.get(&uid).copied().unwrap_or(0);
+        if ticker >= 0 {
+            self.heart_tickers.insert(uid, ticker - 1);
+            return;
+        }
+        let next = self.random.next_int(5) + 20;
+        self.heart_tickers.insert(uid, next);
+        self.chance(pos, "how often the heart checks the time of day is drawn");
+        // `updateCreakingState`.
+        let heart_state = if !self.heart_has_logs(s, pos) {
+            "uprooted"
+        } else if self.creaking_active(pos) {
+            "awake"
+        } else {
+            "dormant"
+        };
+        let new = self.p.data.with(s, "creaking_heart_state", heart_state);
+        if new != s {
+            self.set_block(pos, new, flag::ALL);
+            if heart_state == "uprooted" {
+                return;
+            }
+        }
+        if heart_state == "awake" {
+            let rule_on = |k: &str| self.p.data.settings.game_rule(k) != Some("false");
+            if rule_on("spawn_mobs") && rule_on("spawn_monsters") && self.difficulty_id() != 0 {
+                self.note(pos, "a creaking spawns if a player is within 32 blocks; players and creakings are not simulated");
+            }
+        }
+    }
+
     /// `CreakingHeartBlock.getAnalogOutputSignal`: the block entity's `outputSignal`, which its
     /// ticker sets from how near its creaking is. Creakings are not simulated, so it stays 0; a
     /// heart with a creaking is noted by its ticker.

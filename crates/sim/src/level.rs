@@ -444,6 +444,7 @@ impl Sim {
             _ if self.p.info(s).is_a("BrewingStandBlock") => self.brewing_tick(pos, s),
             _ if self.p.info(s).is_a("AbstractFurnaceBlock") => self.furnace_tick(pos, s),
             _ if self.p.info(s).is_a("JukeboxBlock") => self.jukebox_tick(pos, s),
+            _ if self.p.info(s).is_a("CreakingHeartBlock") => self.heart_be_tick(pos, s),
             _ => self.idle_ticker(pos, s),
         }
     }
@@ -453,6 +454,7 @@ impl Sim {
 /// a machine can see (lids, sounds, beams, effects on players and mobs).
 pub(crate) const BE_TICKS_COPIED: &[&str] = &[
     "JukeboxBlock",
+    "CreakingHeartBlock",
     "HopperBlock",
     "CrafterBlock",
     "BrewingStandBlock",

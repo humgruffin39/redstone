@@ -367,3 +367,19 @@ fn a_dropper_picks_any_full_slot_by_chance() {
     }
     assert_eq!(firsts.len(), 2, "both slots come up: {firsts:?}");
 }
+
+#[test]
+fn a_creaking_heart_without_its_logs_is_uprooted_within_its_drawn_check() {
+    let mut s = sim(5);
+    put(&mut s, (0, 0, 0), "pale_oak_log[axis=y]");
+    put(&mut s, (0, 2, 0), "pale_oak_log[axis=y]");
+    set(&mut s, (0, 1, 0), "creaking_heart[axis=y,creaking_heart_state=dormant,natural=false]");
+    s.run(30);
+    assert!(!name(&s, (0, 1, 0)).contains("uprooted"));
+    set(&mut s, (0, 2, 0), "air");
+    s.run(1);
+    assert!(!name(&s, (0, 1, 0)).contains("uprooted"), "it waits for its next check");
+    s.run(25);
+    assert!(name(&s, (0, 1, 0)).contains("creaking_heart_state=uprooted"), "{}", name(&s, (0, 1, 0)));
+    assert!(s.notes().iter().any(|n| n.what.contains("how often the heart checks")));
+}

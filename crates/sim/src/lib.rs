@@ -295,6 +295,8 @@ pub struct Sim {
     pub(crate) world_seed: i64,
     /// `MinecraftServer.getRandomSequence`: each loot table's generator, made on first use.
     pub(crate) loot: std::collections::HashMap<String, random::Xoroshiro>,
+    /// `CreakingHeartBlockEntity.ticker`, which is not saved, by block entity.
+    pub(crate) heart_tickers: world::FxMap<u64, i32>,
     /// `PistonMovingBlockEntity.NOCLIP`: the direction of the push in progress, if any.
     pub(crate) noclip: Option<rdk_core::Dir>,
     pub(crate) rules: Rules,
@@ -373,6 +375,7 @@ impl Sim {
             entity_seeds: random::LegacyRandom::new(1),
             world_seed: 0,
             loot: std::collections::HashMap::new(),
+            heart_tickers: Default::default(),
             noclip: None,
             player: using::Player::default(),
             day: time::Day::default(),
