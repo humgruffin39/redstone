@@ -203,12 +203,11 @@ impl Sim {
         }
         let damage = ((n as f32 * per).floor() as i32).min(max) as f32;
         if self.p.info(state).has_tag("minecraft:anvil") && damage > 0.0 {
-            // RANDOM: `this.random.nextFloat() < 0.05F + fallDistanceInt * 0.05F`; the smallest
-            // draw, 0, always passes.
-            let draw = 0.0f32;
-            let pos = self.entities[i].block_pos();
-            self.note(pos, "a falling anvil cracks by chance; the simulator always cracks it");
-            if draw < 0.05f32 + n as f32 * 0.05f32 {
+            // `this.random.nextFloat() < 0.05F + fallDistanceInt * 0.05F`, from the entity's own
+            // generator.
+            if self.entities[i].random.next_float() < 0.05f32 + n as f32 * 0.05f32 {
+                let pos = self.entities[i].block_pos();
+                self.chance(pos, "a falling anvil cracked, by chance");
                 let cracked = self.anvil_damage(state);
                 if let EntityKind::FallingBlock { state, cancel_drop, .. } = &mut self.entities[i].kind {
                     match cracked {

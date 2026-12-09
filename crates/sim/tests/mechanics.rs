@@ -1427,15 +1427,29 @@ fn sand_stands_on_powder_snow_unless_it_falls_far() {
 }
 
 #[test]
-fn a_falling_anvil_cracks_and_a_damaged_one_breaks() {
-    let mut t = T::new(Wires::Vanilla);
-    t.place((0, 3, 0), "anvil[facing=east]");
-    t.place((2, 3, 0), "damaged_anvil[facing=east]");
-    t.sim.run(20);
-    assert_eq!(t.name((0, 1, 0)), "chipped_anvil[facing=east]");
-    assert_eq!(t.name((2, 1, 0)), "air");
-    assert!(t.sim.entities().is_empty(), "a broken anvil drops nothing");
-    assert!(t.sim.notes().iter().any(|n| n.what.contains("anvil cracks by chance")));
+fn a_falling_anvil_cracks_by_chance_and_a_damaged_one_breaks() {
+    // Two blocks down, `fallDistanceInt` is 1: one in ten cracks.
+    let (mut cracked, mut broken) = (0, 0);
+    for seed in 0..400 {
+        let mut t = T::new(Wires::Vanilla);
+        t.sim.seed(seed);
+        t.place((0, 3, 0), "anvil[facing=east]");
+        t.place((2, 3, 0), "damaged_anvil[facing=east]");
+        t.sim.run(20);
+        match t.name((0, 1, 0)).as_str() {
+            "chipped_anvil[facing=east]" => cracked += 1,
+            other => assert_eq!(other, "anvil[facing=east]"),
+        }
+        match t.name((2, 1, 0)).as_str() {
+            "air" => broken += 1,
+            other => assert_eq!(other, "damaged_anvil[facing=east]"),
+        }
+        assert!(t.sim.entities().is_empty(), "a broken anvil drops nothing");
+        let noted = t.sim.notes().iter().filter(|n| n.what.contains("anvil cracked")).count();
+        assert_eq!(noted, (t.name((0, 1, 0)) != "anvil[facing=east]") as usize + (t.name((2, 1, 0)) == "air") as usize);
+    }
+    assert!((20..=60).contains(&cracked), "{cracked} of 400 cracked");
+    assert!((20..=60).contains(&broken), "{broken} of 400 broke");
 }
 
 #[test]
