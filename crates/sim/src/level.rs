@@ -184,7 +184,7 @@ impl Sim {
     }
 
     /// The state a broken block leaves behind: its fluid, or air.
-    fn fluid_left(&mut self, pos: Pos) -> StateId {
+    pub(crate) fn fluid_left(&mut self, pos: Pos) -> StateId {
         self.legacy_block(self.fluid_at(pos))
     }
 
@@ -406,6 +406,8 @@ impl Sim {
                 self.ctx = saved;
             }
         }
+        self.phase = Phase::Entity;
+        self.tick_entities();
         self.phase = Phase::BlockEntity;
         let n = self.bes.begin();
         for i in 0..n {

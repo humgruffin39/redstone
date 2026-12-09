@@ -50,6 +50,9 @@ pub enum Kind {
     Chest,
     /// Grass, mycelium and podzol, which turn snowy under snow.
     Snowy,
+    /// Sand, gravel, anvils and other `FallingBlock`s.
+    Falling,
+    ConcretePowder,
     /// A block whose behaviour the simulator does not copy; its reactions are reported as uncertain.
     Unmodelled,
 }
@@ -93,6 +96,8 @@ const CLASSES: &[(&str, Kind)] = &[
     ("StairBlock", Kind::Stairs),
     ("ChestBlock", Kind::Chest),
     ("SnowyBlock", Kind::Snowy),
+    ("ConcretePowderBlock", Kind::ConcretePowder),
+    ("FallingBlock", Kind::Falling),
 ];
 
 /// Behaviour methods that, overridden by a block the simulator does not copy, make it unmodelled.

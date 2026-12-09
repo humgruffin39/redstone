@@ -109,6 +109,7 @@ impl Sim {
             }
             Kind::Comparator | Kind::Observer | Kind::Piston => keep(base, &[P::Facing]),
             Kind::RedstoneTorch => base,
+            Kind::ConcretePowder if self.should_solidify(pos, self.get(pos)) => self.concrete_of(base),
             Kind::RedstoneWallTorch | Kind::WallTorch => keep(base, &[P::Facing]),
             Kind::Lever | Kind::Button => keep(base, &[P::Face, P::Facing]),
             Kind::Lamp => p.with_flag(base, P::Lit, self.has_neighbor_signal(pos)),

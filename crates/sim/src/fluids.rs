@@ -159,7 +159,7 @@ impl Sim {
     /// The collision face of `s` toward `d`, as 16 rows of 16 bits.
     fn face(&self, s: StateId, d: Dir) -> [u16; 16] {
         match self.p.data.state(s).collision {
-            Collision::Faces(f) => self.p.data.faces[f[d as usize] as usize],
+            Collision::Shape { faces: f, .. } => self.p.data.faces[f[d as usize] as usize],
             _ => [0; 16],
         }
     }

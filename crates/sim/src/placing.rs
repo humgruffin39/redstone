@@ -326,6 +326,7 @@ impl Sim {
                 let top_half = face == Dir::Down || (face != Dir::Up && ctx.hit_y() > 0.5);
                 return self.shape_placement(base, pos, face, ctx.horizontal(), top_half, ctx.click.sneak);
             }
+            Kind::ConcretePowder if self.should_solidify(pos, self.get(pos)) => self.concrete_of(base),
             _ => return self.generic_placement(base, ctx),
         };
         Some(s)

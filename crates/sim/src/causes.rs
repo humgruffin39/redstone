@@ -25,6 +25,8 @@ pub enum Via {
     Queued,
     /// The tick of a block entity the step before made.
     BlockEntity,
+    /// The tick of an entity the step before made.
+    Entity,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -159,6 +161,7 @@ pub fn describe(chain: &[Step]) -> String {
                 Via::Scheduled => format!(", scheduled{on}"),
                 Via::Queued => format!(", queued{on}"),
                 Via::BlockEntity => format!(", a block entity made{on}"),
+                Via::Entity => format!(", an entity made{on}"),
             };
             out.push_str(&how);
         } else if s.via == Via::Action {

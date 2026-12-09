@@ -92,6 +92,18 @@ impl Sim {
             self.liquid_shape(s, pos, dir, ns);
         }
         match self.p.kind(s) {
+            Kind::Falling => {
+                self.schedule(pos, self.block(s), 2, crate::ticks::priority::NORMAL);
+                s
+            }
+            Kind::ConcretePowder => {
+                if self.touches_liquid(pos) {
+                    self.concrete_of(s)
+                } else {
+                    self.schedule(pos, self.block(s), 2, crate::ticks::priority::NORMAL);
+                    s
+                }
+            }
             Kind::Wire => self.wire_update_shape(s, pos, dir, ns),
             Kind::Repeater => self.repeater_update_shape(s, pos, dir, ns),
             Kind::Comparator => {
@@ -202,6 +214,9 @@ impl Sim {
     pub(crate) fn on_place(&mut self, s: StateId, pos: Pos, old: StateId, moved: bool) {
         let fresh = self.block(old) != self.block(s);
         match self.p.kind(s) {
+            Kind::Falling | Kind::ConcretePowder => {
+                self.schedule(pos, self.block(s), 2, crate::ticks::priority::NORMAL)
+            }
             Kind::Wire => self.wire_on_place(s, pos, old),
             Kind::Repeater | Kind::Comparator => self.update_neighbors_in_front(pos, s),
             Kind::RedstoneTorch | Kind::RedstoneWallTorch => self.torch_notify(s, pos),
@@ -259,6 +274,7 @@ impl Sim {
 
     pub(crate) fn tick_block(&mut self, s: StateId, pos: Pos) {
         match self.p.kind(s) {
+            Kind::Falling | Kind::ConcretePowder => self.falling_tick(s, pos),
             Kind::Repeater | Kind::Comparator => self.diode_tick(s, pos),
             Kind::RedstoneTorch | Kind::RedstoneWallTorch => self.torch_tick(s, pos),
             Kind::Observer => self.observer_tick(s, pos),

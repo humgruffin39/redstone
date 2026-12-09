@@ -373,3 +373,31 @@ fn shape_changes_do_not_send_neighbour_updates() {
     assert_eq!(t.prop((1, 1, 0), "east"), "true");
     assert_eq!(t.prop((0, 1, 0), "open"), "true", "a pane joining stone must not wake the trapdoor beside it");
 }
+
+#[test]
+fn sand_falls_onto_stone_but_breaks_on_a_slab() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 6, 0), "sand");
+    t.put((2, 1, 0), "smooth_stone_slab[type=bottom]");
+    t.place((2, 6, 0), "sand");
+    t.sim.run(1);
+    assert_eq!(t.name((0, 6, 0)), "sand");
+    t.sim.run(1);
+    assert_eq!(t.name((0, 6, 0)), "air", "falls on its second tick");
+    // Five blocks down, gaining 0.04 a tick and losing 2% to drag, it lands 16 ticks later.
+    t.sim.run(15);
+    assert_eq!(t.name((0, 1, 0)), "air");
+    t.sim.run(1);
+    assert_eq!(t.name((0, 1, 0)), "sand");
+    assert_eq!(t.name((2, 2, 0)), "air");
+    assert!(t.sim.falling_blocks().is_empty());
+    assert!(t.sim.take_notes().iter().any(|n| n.pos == Pos::new(2, 1, 0) && n.what.contains("drops as an item")));
+}
+
+#[test]
+fn concrete_powder_hardens_in_water() {
+    let mut t = T::new(Wires::Vanilla);
+    t.put((0, 1, 0), "water");
+    t.place((0, 1, 1), "white_concrete_powder");
+    assert_eq!(t.name((0, 1, 1)), "white_concrete");
+}

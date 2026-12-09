@@ -10,6 +10,7 @@ mod behave;
 pub mod blocks;
 mod causes;
 mod diode;
+mod falling;
 mod fluids;
 mod items;
 mod level;
@@ -17,6 +18,7 @@ mod piston;
 mod placing;
 mod shapes;
 pub use causes::{Step, Via, describe};
+pub use falling::FallingBlock;
 pub use placing::Click;
 mod rail;
 mod signal;
@@ -237,6 +239,8 @@ pub struct Sim {
     pub(crate) nodes: Vec<causes::Node>,
     pub(crate) ctx: causes::Ctx,
     pub(crate) tracing: bool,
+    pub(crate) falling: Vec<falling::FallingBlock>,
+    pub(crate) next_entity: u64,
     notes: Vec<Note>,
     note_set: HashSet<(Pos, String)>,
     dropped: Vec<Dropped>,
@@ -257,6 +261,8 @@ impl Sim {
             nodes: Vec::new(),
             ctx: (None, causes::Via::Action),
             tracing: false,
+            falling: Vec::new(),
+            next_entity: 0,
             event_set: HashSet::default(),
             up: Updater::default(),
             time: 0,
