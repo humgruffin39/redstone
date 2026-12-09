@@ -12,4 +12,7 @@ fn dumps_game_data() {
     let text = inst.game_data(&mut |m| eprintln!("{m}")).expect("game data");
     assert!(text.contains("\"minecraft:redstone_wire\""));
     assert!(text.contains("minecraft:walls"));
+    let data = rdk_core::data::GameData::from_json(&text).expect("parse");
+    assert_eq!(data.settings.game_rule("tnt_explodes"), Some("true"));
+    assert_eq!(data.settings.option("josanism", "doubleDoors").and_then(|v| v.as_bool()), Some(true));
 }
