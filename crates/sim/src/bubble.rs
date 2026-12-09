@@ -110,5 +110,9 @@ impl Sim {
             (false, true) => (-0.3f64).max(v[1] - 0.03),
             (false, false) => 0.7f64.min(v[1] + 0.06),
         };
+        if !open {
+            // `onInsideBubbleColumn`.
+            self.entities[i].fall_distance = 0.0;
+        }
     }
 }

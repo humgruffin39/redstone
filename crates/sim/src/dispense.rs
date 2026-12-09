@@ -167,7 +167,10 @@ impl Sim {
         }
         let clicked = if self.is_air(self.get(at.below())) { facing } else { Dir::Up };
         let state = self.p.with_dir(self.p.data.blocks[b as usize].default_state, P::Facing, clicked);
-        if !self.can_survive(state, at) || !self.set_block(at, state, flag::ALL | flag::IMMEDIATE) {
+        if !self.can_survive(state, at)
+            || !self.unobstructed(state, at)
+            || !self.set_block(at, state, flag::ALL | flag::IMMEDIATE)
+        {
             return false;
         }
         let items = st.components.as_deref().and_then(|c| from_snbt(c).ok());

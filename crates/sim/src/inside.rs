@@ -89,7 +89,7 @@ fn clip_point(
 }
 
 /// The static `AABB.clip`: where the segment first enters the box from outside.
-fn clip(b: &Aabb, from: [f64; 3], to: [f64; 3]) -> Option<[f64; 3]> {
+pub(crate) fn clip(b: &Aabb, from: [f64; 3], to: [f64; 3]) -> Option<[f64; 3]> {
     let d = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
     let mut scale = 1.0;
     let mut hit = false;
@@ -451,6 +451,8 @@ impl Sim {
             _ => {
                 let info = self.p.info(s);
                 if info.is_a("WebBlock") {
+                    // `makeStuckInBlock`.
+                    self.entities[i].fall_distance = 0.0;
                     self.entities[i].stuck = [0.25, 0.05f32 as f64, 0.25];
                 } else if info.is_a("BaseFireBlock") {
                     let damage = info.fields.get("fireDamage").and_then(|v| v.as_f64()).unwrap_or(1.0) as f32;
@@ -462,6 +464,7 @@ impl Sim {
                 } else if info.is_a("HoneyBlock") {
                     self.honey_inside(i, p);
                 } else if info.is_a("PowderSnowBlock") {
+                    self.entities[i].fall_distance = 0.0;
                     self.entities[i].stuck = [0.9f32 as f64, 1.5, 0.9f32 as f64];
                     if self.on_fire(i) {
                         self.note(p, "a burning entity in powder snow melts it, which the simulator does not copy");

@@ -72,6 +72,9 @@ impl Sim {
         // `Entity.baseTick`.
         self.fluid_interaction(i);
         self.burn_tick(i);
+        if !self.entities[i].first_tick && self.entities[i].in_lava > 0.0 {
+            self.entities[i].fall_distance *= 0.5;
+        }
         self.entities[i].first_tick = false;
         if !self.entities[i].alive {
             return;
@@ -93,7 +96,7 @@ impl Sim {
         }
         let b = self.entities[i].aabb();
         let inner = [b[0] + 1.0e-7, b[1] + 1.0e-7, b[2] + 1.0e-7, b[3] - 1.0e-7, b[4] - 1.0e-7, b[5] - 1.0e-7];
-        self.entities[i].no_physics = !self.no_collision(&inner);
+        self.entities[i].no_physics = !self.no_collision(&inner, &self.coll_ctx(i));
         if self.entities[i].no_physics {
             let [x, _, z] = self.entities[i].pos;
             self.move_towards_closest_space(i, x, (b[1] + b[4]) / 2.0, z);

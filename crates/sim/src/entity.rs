@@ -3,7 +3,7 @@
 //! the section order `getEntitiesOfClass` returns them in.
 
 use crate::Sim;
-use crate::blocks::Kind;
+use crate::blocks::{Kind, P};
 use crate::causes::{Ctx, Via, What};
 use crate::world::Stack;
 use rdk_core::data::StateId;
@@ -15,9 +15,9 @@ pub(crate) const EPS: f64 = 1.0e-7;
 /// What an entity is.
 #[derive(Clone, Debug)]
 pub enum EntityKind {
-    /// `FallingBlockEntity`.
-    /// `cancel_drop` is `FallingBlockEntity.cancelDrop`: it vanishes where it lands.
-    FallingBlock { state: StateId, time: u32, cancel_drop: bool },
+    /// `FallingBlockEntity`: the block, `time`, `cancelDrop`, and the damage per block fallen
+    /// and its cap when it `hurtEntities`.
+    FallingBlock { state: StateId, time: i32, cancel_drop: bool, hurts: Option<(f32, i32)> },
     /// `ItemEntity`.
     Item { stack: Stack, age: i32, pickup_delay: i32 },
 }
@@ -42,6 +42,8 @@ pub struct Entity {
     /// `remainingFireTicks`, and an item's `health`.
     pub(crate) fire: i32,
     pub(crate) health: i32,
+    /// `fallDistance`.
+    pub(crate) fall_distance: f64,
     /// `pistonDeltas` and the game time they were for.
     piston_deltas: [f64; 3],
     piston_time: u64,
@@ -112,6 +114,49 @@ impl Entity {
     }
 }
 
+/// What `EntityCollisionContext` knows of the entity that some blocks' collision shapes read.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CollCtx {
+    /// `entityBottom`: the entity's y when the context was made.
+    pub(crate) bottom: f64,
+    pub(crate) falling_block: bool,
+    pub(crate) fall_distance: f64,
+}
+
+/// `ClipContext.Block`: the shape a ray meets in each block.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ClipBlock {
+    Collider,
+    FallDamageResetting,
+}
+
+/// `ClipContext.Fluid`: the fluids a ray meets.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ClipFluid {
+    SourceOnly,
+    Water,
+}
+
+/// `VoxelShape.clip` for a shape of `boxes` in block `p`: whether the segment meets it.
+fn shape_clip(boxes: &[Aabb], p: Pos, from: [f64; 3], to: [f64; 3]) -> bool {
+    if boxes.is_empty() {
+        return false;
+    }
+    let d = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+    if len_sqr(d) < 1.0e-7 {
+        return false;
+    }
+    let o = [p.x as f64, p.y as f64, p.z as f64];
+    let test = [0, 1, 2].map(|k| from[k] + d[k] * 0.001 - o[k]);
+    if boxes.iter().any(|b| (0..3).all(|k| b[k] <= test[k] && test[k] < b[k + 3])) {
+        return true;
+    }
+    boxes.iter().any(|b| {
+        let w = [b[0] + o[0], b[1] + o[1], b[2] + o[2], b[3] + o[0], b[4] + o[1], b[5] + o[2]];
+        crate::inside::clip(&w, from, to).is_some()
+    })
+}
+
 /// `Shapes.collide` for one axis against boxes, as `VoxelShape.collideX` does for each.
 pub(crate) fn collide_axis(axis: usize, b: &Aabb, boxes: &[Aabb], mut d: f64) -> f64 {
     let (o1, o2) = ((axis + 1) % 3, (axis + 2) % 3);
@@ -151,8 +196,19 @@ fn normalize(v: [f64; 3]) -> [f64; 3] {
 impl Sim {
     /// Adds an entity at the end of the tick list, as `addFreshEntity` does.
     pub(crate) fn add_entity(&mut self, kind: EntityKind, pos: [f64; 3], vel: [f64; 3]) -> usize {
+        let uid = self.new_entity_id();
+        self.add_entity_as(uid, kind, pos, vel)
+    }
+
+    /// The next `Entity.ENTITY_COUNTER` id, which an entity takes when it is made.
+    pub(crate) fn new_entity_id(&mut self) -> u64 {
         let uid = self.next_entity;
         self.next_entity += 1;
+        uid
+    }
+
+    /// `addFreshEntity` for an entity made earlier, holding the id it took then.
+    pub(crate) fn add_entity_as(&mut self, uid: u64, kind: EntityKind, pos: [f64; 3], vel: [f64; 3]) -> usize {
         let section = section_of(pos);
         let arrived = self.next_arrival();
         // `Entity.random`, seeded uniquely in the game; then `Mth.createInsecureUUID` draws twice.
@@ -173,6 +229,7 @@ impl Sim {
             stuck: [0.0; 3],
             fire: 0,
             health: 5,
+            fall_distance: 0.0,
             piston_deltas: [0.0; 3],
             piston_time: 0,
             vertical_collision: false,
@@ -221,9 +278,46 @@ impl Sim {
         out
     }
 
+    /// `CollisionContext.of(entity)` for entity `i`, as it stands now.
+    pub(crate) fn coll_ctx(&self, i: usize) -> CollCtx {
+        let e = &self.entities[i];
+        CollCtx {
+            bottom: e.pos[1],
+            falling_block: matches!(e.kind, EntityKind::FallingBlock { .. }),
+            fall_distance: e.fall_distance,
+        }
+    }
+
+    /// `BlockState.getCollisionShape(level, pos, context)` for an entity's context, relative to
+    /// the block: the game data holds each shape for the empty context, so only the blocks whose
+    /// shape depends on the entity are worked out here.
+    pub(crate) fn collision_boxes(&self, s: StateId, p: Pos, ctx: &CollCtx) -> Vec<Aabb> {
+        let kind = self.p.kind(s);
+        if kind == Kind::MovingPiston {
+            return self.bes.moving(p).map_or(Vec::new(), |m| self.moving_boxes(m));
+        }
+        let above = |max_y: f64| ctx.bottom > p.y as f64 + max_y - 1.0e-5f32 as f64;
+        if kind == Kind::Scaffolding {
+            // `ScaffoldingBlock.getCollisionShape`: an entity is never descending nor placing.
+            if above(1.0) {
+                return self.p.data.boxes(s).to_vec();
+            }
+            let low = self.p.index(s, P::Distance) != 0 && self.p.flag(s, P::Bottom) && above(0.0);
+            return if low { vec![[0.0, 0.0, 0.0, 1.0, 0.125, 1.0]] } else { Vec::new() };
+        }
+        if self.p.info(s).is_a("PowderSnowBlock") {
+            // `PowderSnowBlock.getCollisionShape`: no entity the simulator moves walks on it.
+            if ctx.fall_distance > 2.5 {
+                return vec![[0.0, 0.0, 0.0, 1.0, 0.9f32 as f64, 1.0]];
+            }
+            return if ctx.falling_block { vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]] } else { Vec::new() };
+        }
+        self.p.data.boxes(s).to_vec()
+    }
+
     /// The collision boxes of the blocks a moving box may touch, in world coordinates, with the
     /// block each belongs to.
-    pub(crate) fn colliders_at(&self, area: &Aabb) -> Vec<(Pos, Aabb)> {
+    pub(crate) fn colliders_at(&self, area: &Aabb, ctx: &CollCtx) -> Vec<(Pos, Aabb)> {
         let mut out = Vec::new();
         for x in cell(area[0] - EPS) - 1..=cell(area[3] + EPS) + 1 {
             for y in cell(area[1] - EPS) - 1..=cell(area[4] + EPS) + 1 {
@@ -231,29 +325,11 @@ impl Sim {
                     let p = Pos::new(x, y, z);
                     let s = self.get(p);
                     let (fx, fy, fz) = (x as f64, y as f64, z as f64);
-                    let mut add = |b: &[f64; 6], d: [f64; 3]| {
-                        let w = [
-                            b[0] + fx + d[0],
-                            b[1] + fy + d[1],
-                            b[2] + fz + d[2],
-                            b[3] + fx + d[0],
-                            b[4] + fy + d[1],
-                            b[5] + fz + d[2],
-                        ];
+                    for b in self.collision_boxes(s, p, ctx) {
+                        let w = [b[0] + fx, b[1] + fy, b[2] + fz, b[3] + fx, b[4] + fy, b[5] + fz];
                         if intersects(&w, area) {
                             out.push((p, w));
                         }
-                    };
-                    if self.p.kind(s) == Kind::MovingPiston {
-                        if let Some(m) = self.bes.moving(p) {
-                            for b in self.moving_boxes(m) {
-                                add(&b, [0.0; 3]);
-                            }
-                        }
-                        continue;
-                    }
-                    for b in self.p.data.boxes(s).to_vec() {
-                        add(&b, [0.0; 3]);
                     }
                 }
             }
@@ -261,17 +337,84 @@ impl Sim {
         out
     }
 
-    pub(crate) fn colliders(&self, area: &Aabb) -> Vec<Aabb> {
-        self.colliders_at(area).into_iter().map(|c| c.1).collect()
+    pub(crate) fn colliders(&self, area: &Aabb, ctx: &CollCtx) -> Vec<Aabb> {
+        self.colliders_at(area, ctx).into_iter().map(|c| c.1).collect()
     }
 
-    /// `Level.noCollision` against blocks.
-    pub(crate) fn no_collision(&self, b: &Aabb) -> bool {
-        self.colliders(b).is_empty()
+    /// `Level.noCollision(entity, box)` against blocks.
+    pub(crate) fn no_collision(&self, b: &Aabb, ctx: &CollCtx) -> bool {
+        self.colliders(b, ctx).is_empty()
+    }
+
+    /// `BlockGetter.clip`: the first block, walking the cells from `from` to `to`, whose shape
+    /// or picked fluid the segment meets; `None` is a miss.
+    pub(crate) fn clip(
+        &self,
+        from: [f64; 3],
+        to: [f64; 3],
+        block: ClipBlock,
+        fluid: ClipFluid,
+        ctx: &CollCtx,
+    ) -> Option<Pos> {
+        if from == to {
+            return None;
+        }
+        // `BlockGetter.traverseBlocks`.
+        let lerp = |d: f64, a: f64, b: f64| a + d * (b - a);
+        let t = [0, 1, 2].map(|k| lerp(-1.0e-7, to[k], from[k]));
+        let f = [0, 1, 2].map(|k| lerp(-1.0e-7, from[k], to[k]));
+        let mut cur = f.map(|v| v.floor() as i32);
+        let at = |c: [i32; 3]| Pos::new(c[0], c[1], c[2]);
+        if self.clip_cell(at(cur), from, to, block, fluid, ctx) {
+            return Some(at(cur));
+        }
+        let d = [0, 1, 2].map(|k| t[k] - f[k]);
+        let sign = d.map(|v| if v == 0.0 { 0 } else if v > 0.0 { 1 } else { -1 });
+        let step = [0, 1, 2].map(|k| if sign[k] == 0 { f64::MAX } else { sign[k] as f64 / d[k] });
+        let frac = |v: f64| v - v.floor();
+        let mut tt = [0, 1, 2].map(|k| step[k] * if sign[k] > 0 { 1.0 - frac(f[k]) } else { frac(f[k]) });
+        while tt[0] <= 1.0 || tt[1] <= 1.0 || tt[2] <= 1.0 {
+            let k = if tt[0] < tt[1] {
+                if tt[0] < tt[2] { 0 } else { 2 }
+            } else if tt[1] < tt[2] {
+                1
+            } else {
+                2
+            };
+            cur[k] += sign[k];
+            tt[k] += step[k];
+            if self.clip_cell(at(cur), from, to, block, fluid, ctx) {
+                return Some(at(cur));
+            }
+        }
+        None
+    }
+
+    /// One cell of `BlockGetter.clip`: whether the block's or the fluid's shape is hit.
+    fn clip_cell(&self, p: Pos, from: [f64; 3], to: [f64; 3], block: ClipBlock, fluid: ClipFluid, ctx: &CollCtx) -> bool {
+        let s = self.get(p);
+        let boxes = match block {
+            ClipBlock::Collider => self.collision_boxes(s, p, ctx),
+            ClipBlock::FallDamageResetting if self.p.info(s).has_tag("minecraft:fall_damage_resetting") => {
+                vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]
+            }
+            ClipBlock::FallDamageResetting => Vec::new(),
+        };
+        if shape_clip(&boxes, p, from, to) {
+            return true;
+        }
+        let picked = match (fluid, self.fluid(s)) {
+            (ClipFluid::SourceOnly, Some(f)) => f.source,
+            (ClipFluid::Water, Some(f)) => f.kind == crate::fluids::FluidKind::Water,
+            _ => false,
+        };
+        // `FlowingFluid.getShape` caches each fluid state's box at the height it had wherever it
+        // was first asked for; the simulator takes the height here.
+        picked && shape_clip(&[[0.0, 0.0, 0.0, 1.0, self.fluid_height(p) as f64, 1.0]], p, from, to)
     }
 
     /// `Entity.collide` for an entity that does not step up: the movement it can make.
-    pub(crate) fn move_box(&self, b: &Aabb, delta: [f64; 3]) -> [f64; 3] {
+    pub(crate) fn move_box(&self, b: &Aabb, delta: [f64; 3], ctx: &CollCtx) -> [f64; 3] {
         if delta == [0.0; 3] {
             return delta;
         }
@@ -283,7 +426,7 @@ impl Sim {
             b[4] + delta[1].max(0.0),
             b[5] + delta[2].max(0.0),
         ];
-        let boxes = self.colliders(&swept);
+        let boxes = self.colliders(&swept, ctx);
         if boxes.is_empty() {
             return delta;
         }
@@ -300,10 +443,11 @@ impl Sim {
     }
 
     /// `CollisionGetter.findSupportingBlock`: the colliding block nearest the entity's feet.
-    fn find_support(&self, e: &Entity, area: &Aabb) -> Option<Pos> {
+    fn find_support(&self, i: usize, area: &Aabb) -> Option<Pos> {
+        let e = &self.entities[i];
         let mut best: Option<(Pos, f64)> = None;
         let mut seen = Vec::new();
-        for (p, _) in self.colliders_at(area) {
+        for (p, _) in self.colliders_at(area, &self.coll_ctx(i)) {
             if seen.contains(&p) {
                 continue;
             }
@@ -329,7 +473,7 @@ impl Sim {
         }
         let b = self.entities[i].aabb();
         let test = [b[0], b[1] - 1.0e-6, b[2], b[3], b[1], b[5]];
-        let mut found = self.find_support(&self.entities[i], &test);
+        let mut found = self.find_support(i, &test);
         if found.is_some() || self.entities[i].on_ground_no_blocks {
             self.entities[i].support = found;
         } else {
@@ -341,7 +485,7 @@ impl Sim {
                 test[4],
                 test[5] - movement[2],
             ];
-            found = self.find_support(&self.entities[i], &moved);
+            found = self.find_support(i, &moved);
             self.entities[i].support = found;
         }
         self.entities[i].on_ground_no_blocks = found.is_none();
@@ -432,9 +576,19 @@ impl Sim {
             self.entities[i].vel = [0.0; 3];
         }
         let b = self.entities[i].aabb();
-        let movement = self.move_box(&b, delta);
+        let movement = self.move_box(&b, delta, &self.coll_ctx(i));
         let len = len_sqr(movement);
         if len > EPS || len_sqr(delta) - len < EPS {
+            if self.entities[i].fall_distance != 0.0 && len >= 1.0 {
+                let reach = len.sqrt().min(8.0);
+                let n = normalize(movement);
+                let from = self.entities[i].pos;
+                let to = [from[0] + n[0] * reach, from[1] + n[1] * reach, from[2] + n[2] * reach];
+                let ctx = self.coll_ctx(i);
+                if self.clip(from, to, ClipBlock::FallDamageResetting, ClipFluid::Water, &ctx).is_some() {
+                    self.entities[i].fall_distance = 0.0;
+                }
+            }
             let p = self.entities[i].pos;
             let to = [p[0] + movement[0], p[1] + movement[1], p[2] + movement[2]];
             self.record_move(i, crate::inside::Movement { from: p, to, asked: Some(delta) });
@@ -454,6 +608,10 @@ impl Sim {
         self.check_support(i, below, movement);
         let effect_pos = self.on_pos(i, 0.2f32 as f64);
         let effect = self.get(effect_pos);
+        self.check_fall_damage(i, movement[1], effect);
+        if !self.entities[i].alive {
+            return;
+        }
         if moved_vertically && self.entities[i].vertical_collision || self.entities[i].horizontal_collision {
             self.restitute(i, effect, x_hit, z_hit, movement);
         }
@@ -461,6 +619,58 @@ impl Sim {
         let v = &mut self.entities[i].vel;
         v[0] *= speed;
         v[2] *= speed;
+    }
+
+    /// `Entity.isInWater`: whether the last fluid update found it touching water. A falling
+    /// block never runs `baseTick`, so it never finds out.
+    pub(crate) fn is_in_water(&self, i: usize) -> bool {
+        let e = &self.entities[i];
+        match e.kind {
+            EntityKind::FallingBlock { .. } => false,
+            EntityKind::Item { .. } => e.in_water > 0.0,
+        }
+    }
+
+    /// `Entity.checkFallDamage`: falling adds up until the entity lands on `on`, which then
+    /// feels the fall.
+    fn check_fall_damage(&mut self, i: usize, dy: f64, on: StateId) {
+        if !self.is_in_water(i) && dy < 0.0 {
+            self.entities[i].fall_distance -= dy as f32 as f64;
+        }
+        if self.entities[i].on_ground {
+            let fall = self.entities[i].fall_distance;
+            if fall > 0.0 {
+                self.fall_on(i, on, fall);
+            }
+            self.entities[i].fall_distance = 0.0;
+        }
+    }
+
+    /// `Block.fallOn` and its overrides, for the entities the simulator moves: only a falling
+    /// block takes notice, through `causeFallDamage`, which ignores the damage modifier.
+    fn fall_on(&mut self, i: usize, on: StateId, fall: f64) {
+        let info = self.p.info(on);
+        let fall = if info.is_a("PowderSnowBlock") {
+            // It only sounds for living entities.
+            return;
+        } else if info.is_a("HayBlock") || info.is_a("HoneyBlock") || info.is_a("SlimeBlock") {
+            // Slime does not hold back a bounce for these entities, and honey only adds sound.
+            fall
+        } else if info.is_a("PointedDripstoneBlock")
+            && self.p.data.get(on, "vertical_direction") == Some("up")
+            && self.p.data.get(on, "thickness") == Some("tip")
+        {
+            fall + 2.5
+        } else {
+            // Farmland first draws `level.getRandom().nextFloat()`, which only a living entity acts
+            // on; the simulator does not follow the game's draws.
+            // `getFallDistanceReduction`: beds and shelf mushrooms halve the fall.
+            let reduction = if info.is_a("BedBlock") || info.is_a("ShelfMushroomBlock") { 0.5f32 } else { 0.0 };
+            fall * (1.0f32 - reduction) as f64
+        };
+        if matches!(self.entities[i].kind, EntityKind::FallingBlock { .. }) {
+            self.falling_fall_damage(i, fall);
+        }
     }
 
     /// `Entity.restituteMovementAfterCollisions`: what is left of the speed after hitting
@@ -547,6 +757,9 @@ impl Sim {
         }
         self.entities[i].in_water = height[0];
         self.entities[i].in_lava = height[1];
+        if count[0] > 0 {
+            self.entities[i].fall_distance = 0.0;
+        }
         for (k, scale) in [(0, 0.014), (1, 0.0023333333333333335)] {
             if height[k] <= 0.0 || count[k] == 0 || len_sqr(flow[k]) < 1.0e-5f32 as f64 {
                 continue;

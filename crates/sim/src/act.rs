@@ -174,7 +174,10 @@ impl Sim {
     /// `setPlacedBy`. Returns the state placed, or `None` when it cannot stand here.
     pub fn place(&mut self, pos: Pos, want: StateId) -> Option<StateId> {
         let s = self.placement_state(want, pos);
-        if !self.can_survive(s, pos) || !self.p.has_flag(self.get(pos), rdk_core::data::flags::REPLACEABLE) {
+        if !self.can_survive(s, pos)
+            || !self.p.has_flag(self.get(pos), rdk_core::data::flags::REPLACEABLE)
+            || !self.unobstructed(s, pos)
+        {
             return None;
         }
         self.place_state(pos, s)

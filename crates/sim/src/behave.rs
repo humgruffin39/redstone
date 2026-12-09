@@ -109,7 +109,7 @@ impl Sim {
         }
         match self.p.kind(s) {
             Kind::Falling => {
-                self.schedule(pos, self.block(s), 2, crate::ticks::priority::NORMAL);
+                self.schedule(pos, self.block(s), self.falling_delay(s), crate::ticks::priority::NORMAL);
                 s
             }
             Kind::BubbleColumn => {
@@ -246,7 +246,7 @@ impl Sim {
         let fresh = self.block(old) != self.block(s);
         match self.p.kind(s) {
             Kind::Falling | Kind::ConcretePowder => {
-                self.schedule(pos, self.block(s), 2, crate::ticks::priority::NORMAL)
+                self.schedule(pos, self.block(s), self.falling_delay(s), crate::ticks::priority::NORMAL)
             }
             Kind::Wire => self.wire_on_place(s, pos, old),
             Kind::Repeater | Kind::Comparator => self.update_neighbors_in_front(pos, s),

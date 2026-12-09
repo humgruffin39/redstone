@@ -3,7 +3,8 @@
 
 use crate::Sim;
 use crate::blocks::{Kind, P};
-use crate::entity::EntityKind;
+use crate::entity::{ClipBlock, ClipFluid, EntityKind, intersects};
+use crate::fluids::FluidKind;
 use crate::level::flag;
 use crate::world::{self, Stack};
 use rdk_core::data::{StateId, Support, flags};
@@ -18,25 +19,34 @@ impl Sim {
             || self.p.has_flag(s, flags::REPLACEABLE)
     }
 
-    /// `FallingBlock.tick`: falls if the block below is free.
-    pub(crate) fn falling_tick(&mut self, s: StateId, pos: Pos) {
-        if !self.is_free(self.get(pos.below())) || pos.y < world::MIN_Y {
-            return;
-        }
-        self.fall(s, pos);
+    /// `FallingBlock.getDelayAfterPlace`: the dragon egg waits longer.
+    pub(crate) fn falling_delay(&self, s: StateId) -> i32 {
+        if self.p.info(s).is_a("DragonEggBlock") { 5 } else { 2 }
     }
 
-    /// `FallingBlockEntity.fall`: the block leaves its fluid behind and starts falling. Returns the
-    /// falling entity.
-    pub(crate) fn fall(&mut self, s: StateId, pos: Pos) -> usize {
-        let mut state = s;
-        if self.p.has(s, P::Waterlogged) {
-            state = self.p.with_flag(s, P::Waterlogged, false);
+    /// `FallingBlock.tick`: falls if the block below is free.
+    pub(crate) fn falling_tick(&mut self, s: StateId, pos: Pos) {
+        if self.is_free(self.get(pos.below())) && pos.y >= world::MIN_Y {
+            let i = self.fall(s, pos);
+            // `FallingBlock.falling`: an anvil hurts what it lands on.
+            if self.p.info(s).is_a("AnvilBlock")
+                && let EntityKind::FallingBlock { hurts, .. } = &mut self.entities[i].kind
+            {
+                *hurts = Some((2.0, 40));
+            }
         }
-        let left = self.fluid_left(pos);
+    }
+
+    /// `FallingBlockEntity.fall`: the entity is made, the block leaves its fluid behind, and the
+    /// entity joins the level.
+    pub(crate) fn fall(&mut self, s: StateId, pos: Pos) -> usize {
+        let uid = self.new_entity_id();
+        let state = if self.p.has(s, P::Waterlogged) { self.p.with_flag(s, P::Waterlogged, false) } else { s };
+        let left = self.legacy_block(self.fluid(s));
         self.set_block(pos, left, flag::ALL);
-        let pos = [pos.x as f64 + 0.5, pos.y as f64, pos.z as f64 + 0.5];
-        self.add_entity(EntityKind::FallingBlock { state, time: 0, cancel_drop: false }, pos, [0.0; 3])
+        let at = [pos.x as f64 + 0.5, pos.y as f64, pos.z as f64 + 0.5];
+        let kind = EntityKind::FallingBlock { state, time: 0, cancel_drop: false, hurts: None };
+        self.add_entity_as(uid, kind, at, [0.0; 3])
     }
 
     /// `FallingBlockEntity.disableDrop`.
@@ -46,67 +56,29 @@ impl Sim {
         }
     }
 
+    fn falling_state(&self, i: usize) -> StateId {
+        match self.entities[i].kind {
+            EntityKind::FallingBlock { state, .. } => state,
+            _ => unreachable!("not a falling block"),
+        }
+    }
+
     /// `FallingBlockEntity.tick`.
     pub(crate) fn falling_entity_tick(&mut self, i: usize) {
-        let EntityKind::FallingBlock { state, cancel_drop, .. } = self.entities[i].kind else { return };
-        if self.p.is_air(state) {
+        // `block` is read before the move, in which a cracking anvil changes the state it holds.
+        let block = self.falling_state(i);
+        if self.p.is_air(block) {
             self.entities[i].alive = false;
             return;
         }
         if let EntityKind::FallingBlock { time, .. } = &mut self.entities[i].kind {
             *time += 1;
         }
-        self.entities[i].vel[1] -= self.entities[i].gravity();
+        self.entities[i].vel[1] += -self.entities[i].gravity();
         self.entity_move(i, self.entities[i].vel);
         self.apply_block_effects(i);
-        let pos = self.entities[i].block_pos();
-        let concrete = self.p.kind(state) == Kind::ConcretePowder;
-        let in_water = concrete && self.fluid_at(pos).is_some_and(|f| f.kind == crate::fluids::FluidKind::Water);
-        let v = self.entities[i].vel;
-        if concrete && v[0] * v[0] + v[1] * v[1] + v[2] * v[2] > 1.0 {
-            self.note(pos, "concrete powder falls fast enough to need a ray check, which the simulator skips");
-        }
-        let time = match self.entities[i].kind {
-            EntityKind::FallingBlock { time, .. } => time,
-            _ => 0,
-        };
-        if !self.entities[i].on_ground && !in_water {
-            if time > 100 && (pos.y <= world::MIN_Y || pos.y > world::MAX_Y) || time > 600 {
-                self.drop_falling(i, state);
-                self.entities[i].alive = false;
-            }
-        } else {
-            let cur = self.get(pos);
-            let v = &mut self.entities[i].vel;
-            v[0] *= 0.7;
-            v[1] *= -0.5;
-            v[2] *= 0.7;
-            if self.p.kind(cur) != Kind::MovingPiston && cancel_drop {
-                self.entities[i].alive = false;
-            } else if self.p.kind(cur) != Kind::MovingPiston {
-                let may_replace = self.p.has_flag(cur, flags::REPLACEABLE);
-                let continues = self.is_free(self.get(pos.below())) && (!concrete || !in_water);
-                let survives = self.can_survive(state, pos) && !continues;
-                self.entities[i].alive = false;
-                if may_replace && survives {
-                    let mut st = state;
-                    if self.p.has(st, P::Waterlogged)
-                        && self.fluid_at(pos).is_some_and(|f| f.kind == crate::fluids::FluidKind::Water)
-                    {
-                        st = self.p.with_flag(st, P::Waterlogged, true);
-                    }
-                    if self.set_block(pos, st, flag::ALL) {
-                        if concrete && self.should_solidify(pos, cur) {
-                            let hard = self.concrete_of(state);
-                            self.set_block(pos, hard, flag::ALL);
-                        }
-                    } else {
-                        self.drop_falling(i, state);
-                    }
-                } else {
-                    self.drop_falling(i, state);
-                }
-            }
+        if self.entities[i].alive {
+            self.falling_settle(i, block);
         }
         let drag = 0.98f32 as f64;
         for a in self.entities[i].vel.iter_mut() {
@@ -114,9 +86,106 @@ impl Sim {
         }
     }
 
-    /// `spawnAtLocation` with the falling block's item.
-    fn drop_falling(&mut self, i: usize, state: StateId) {
-        let item = self.p.info(state).item.clone();
+    /// The server half of `FallingBlockEntity.tick`: giving up after too long, or landing.
+    /// `block` is the block as the tick began, whose `Fallable` hooks run and whose item drops.
+    fn falling_settle(&mut self, i: usize, block: StateId) {
+        let mut pos = self.entities[i].block_pos();
+        let concrete = self.p.kind(self.falling_state(i)) == Kind::ConcretePowder;
+        let mut stuck_in_water = concrete && self.is_water_tag(self.fluid_at(pos));
+        if concrete && crate::entity::len_sqr(self.entities[i].vel) > 1.0 {
+            let (from, to) = (self.entities[i].old_pos, self.entities[i].pos);
+            let ctx = self.coll_ctx(i);
+            if let Some(hit) = self.clip(from, to, ClipBlock::Collider, ClipFluid::SourceOnly, &ctx)
+                && self.is_water_tag(self.fluid_at(hit))
+            {
+                pos = hit;
+                stuck_in_water = true;
+            }
+        }
+        let EntityKind::FallingBlock { time, cancel_drop, .. } = self.entities[i].kind else { return };
+        if !self.entities[i].on_ground && !stuck_in_water {
+            if time > 100 && (pos.y <= world::MIN_Y || pos.y > world::MAX_Y) || time > 600 {
+                // `dropItem` is only ever cleared by a saved entity.
+                self.drop_falling(i, block);
+                self.entities[i].alive = false;
+            }
+            return;
+        }
+        let current = self.get(pos);
+        let v = &mut self.entities[i].vel;
+        *v = [v[0] * 0.7, v[1] * -0.5, v[2] * 0.7];
+        if self.p.kind(current) == Kind::MovingPiston {
+            return;
+        }
+        if cancel_drop {
+            self.entities[i].alive = false;
+            self.broken_after_fall(block, pos);
+            return;
+        }
+        let state = self.falling_state(i);
+        let may_replace = self.replaceable_by_falling(current);
+        let continues = self.is_free(self.get(pos.below())) && (!concrete || !stuck_in_water);
+        let survives = self.can_survive(state, pos) && !continues;
+        if !(may_replace && survives) {
+            self.entities[i].alive = false;
+            self.broken_after_fall(block, pos);
+            self.drop_falling(i, block);
+            return;
+        }
+        let mut state = state;
+        if self.p.has(state, P::Waterlogged)
+            && self.fluid_at(pos).is_some_and(|f| f.kind == FluidKind::Water && f.source)
+        {
+            state = self.p.with_flag(state, P::Waterlogged, true);
+            if let EntityKind::FallingBlock { state: held, .. } = &mut self.entities[i].kind {
+                *held = state;
+            }
+        }
+        if self.set_block(pos, state, flag::ALL) {
+            self.entities[i].alive = false;
+            // `Fallable.onLand`: concrete powder hardens; an anvil only sounds.
+            if concrete && self.should_solidify(pos, current) {
+                let hard = self.concrete_of(block);
+                self.set_block(pos, hard, flag::ALL);
+            }
+            // A falling block only carries block entity data when a command gave it some.
+        } else {
+            self.entities[i].alive = false;
+            self.broken_after_fall(block, pos);
+            self.drop_falling(i, block);
+        }
+    }
+
+    /// `Fallable.onBrokenAfterFall`: anvils only sound, and the other blocks the simulator lets
+    /// fall do nothing.
+    fn broken_after_fall(&mut self, _block: StateId, _pos: Pos) {}
+
+    /// `BlockState.canBeReplaced` with the `DirectionalPlaceContext` a landing block uses: an
+    /// empty hand, placing downward.
+    pub(crate) fn replaceable_by_falling(&self, s: StateId) -> bool {
+        let info = self.p.info(s);
+        if info.is_a("MultifaceBlock") {
+            // `!context.getItemInHand().is(this.asItem())`, and the hand is empty.
+            return true;
+        }
+        if info.is_a("PitcherCropBlock") || info.is_a("ScaffoldingBlock") || info.is_a("SlabBlock") {
+            return false;
+        }
+        if info.is_a("SnowLayerBlock") {
+            return self.p.int(s, P::Layers) == 1;
+        }
+        if info.is_a("VineBlock") {
+            // The clicked block is the vine itself.
+            let faces = ["up", "north", "south", "west", "east"];
+            let count = faces.iter().filter(|f| self.p.data.get(s, f) == Some("true")).count();
+            return count < faces.len();
+        }
+        self.p.has_flag(s, flags::REPLACEABLE)
+    }
+
+    /// `Entity.spawnAtLocation` with the falling block's item.
+    fn drop_falling(&mut self, i: usize, block: StateId) {
+        let item = self.p.info(block).item.clone();
         if item.is_empty() {
             return;
         }
@@ -125,13 +194,74 @@ impl Sim {
         self.spawn_item(at, Stack { item, count: 1, max, components: None }, 10);
     }
 
+    /// `FallingBlockEntity.causeFallDamage`: there are no mobs to hurt, but an anvil may crack.
+    pub(crate) fn falling_fall_damage(&mut self, i: usize, fall: f64) {
+        let EntityKind::FallingBlock { state, hurts: Some((per, max)), .. } = self.entities[i].kind else { return };
+        let n = (fall - 1.0).ceil() as i32;
+        if n < 0 {
+            return;
+        }
+        let damage = ((n as f32 * per).floor() as i32).min(max) as f32;
+        if self.p.info(state).has_tag("minecraft:anvil") && damage > 0.0 {
+            // RANDOM: `this.random.nextFloat() < 0.05F + fallDistanceInt * 0.05F`; the smallest
+            // draw, 0, always passes.
+            let draw = 0.0f32;
+            let pos = self.entities[i].block_pos();
+            self.note(pos, "a falling anvil cracks by chance; the simulator always cracks it");
+            if draw < 0.05f32 + n as f32 * 0.05f32 {
+                let cracked = self.anvil_damage(state);
+                if let EntityKind::FallingBlock { state, cancel_drop, .. } = &mut self.entities[i].kind {
+                    match cracked {
+                        Some(s) => *state = s,
+                        None => *cancel_drop = true,
+                    }
+                }
+            }
+        }
+    }
+
+    /// `AnvilBlock.damage`: the next more damaged anvil, facing the same way, or none.
+    fn anvil_damage(&self, s: StateId) -> Option<StateId> {
+        let next = match self.p.info(s).id.as_str() {
+            "minecraft:anvil" => "minecraft:chipped_anvil",
+            "minecraft:chipped_anvil" => "minecraft:damaged_anvil",
+            _ => return None,
+        };
+        let b = self.p.data.block_index(next)?;
+        let base = self.p.data.blocks[b as usize].default_state;
+        Some(self.p.with_dir(base, P::Facing, self.p.dir(s, P::Facing)))
+    }
+
+    /// `Level.isUnobstructed(state, pos, context)`: no entity that blocks building, which among
+    /// the simulator's entities is a falling block, meets the state's collision shape here.
+    pub(crate) fn unobstructed(&self, s: StateId, pos: Pos) -> bool {
+        let o = [pos.x as f64, pos.y as f64, pos.z as f64];
+        let boxes: Vec<[f64; 6]> = self
+            .p
+            .data
+            .boxes(s)
+            .iter()
+            .map(|b| [b[0] + o[0], b[1] + o[1], b[2] + o[2], b[3] + o[0], b[4] + o[1], b[5] + o[2]])
+            .collect();
+        !self.entities.iter().any(|e| {
+            e.alive
+                && matches!(e.kind, EntityKind::FallingBlock { .. })
+                && boxes.iter().any(|b| intersects(b, &e.aabb()))
+        })
+    }
+
     /// `ConcretePowderBlock.shouldSolidify`.
     pub(crate) fn should_solidify(&self, pos: Pos, replaced: StateId) -> bool {
         self.is_water(replaced) || self.touches_liquid(pos)
     }
 
     fn is_water(&self, s: StateId) -> bool {
-        self.fluid(s).is_some_and(|f| f.kind == crate::fluids::FluidKind::Water)
+        self.is_water_tag(self.fluid(s))
+    }
+
+    /// `FluidState.is(FluidTags.WATER)`.
+    fn is_water_tag(&self, f: Option<crate::fluids::Fluid>) -> bool {
+        f.is_some_and(|f| f.kind == FluidKind::Water)
     }
 
     /// `ConcretePowderBlock.touchesLiquid`, including its odd reading of the block below.

@@ -218,5 +218,6 @@ impl Sim {
         } else {
             v[1] = new_dy;
         }
+        self.entities[i].fall_distance = 0.0;
     }
 }
