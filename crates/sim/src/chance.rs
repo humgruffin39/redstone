@@ -98,6 +98,74 @@ impl Sim {
                 }
             }
             "GrowingPlantHeadBlock" => self.plant_head_grow(s, pos),
+            // `BeetrootBlock` and `TorchflowerCropBlock` skip a third of their ticks.
+            "BeetrootBlock" | "TorchflowerCropBlock" => {
+                if self.random.next_int(3) != 0 {
+                    self.crop_grow(s, pos);
+                }
+            }
+            "CropBlock" => self.crop_grow(s, pos),
+            "PitcherCropBlock" => {
+                let speed = self.growth_speed(self.block(s), pos);
+                if self.random.next_int((25.0f32 / speed) as i32 + 1) == 0 {
+                    self.pitcher_grow(s, pos);
+                }
+            }
+            "StemBlock" => self.stem_grow(s, pos),
+            "SweetBerryBushBlock" => {
+                let age = self.age(s);
+                if age < 3 && self.random.next_int(5) == 0 && self.raw_brightness(pos.above(), 0) >= 9 {
+                    self.chance(pos, "a sweet berry bush grew at a random tick");
+                    self.set_block(pos, self.with_age(s, age + 1), flag::CLIENTS);
+                }
+            }
+            "BambooSaplingBlock" => {
+                if self.random.next_int(3) == 0
+                    && self.is_air(self.get(pos.above()))
+                    && self.raw_brightness(pos.above(), 0) >= 9
+                    && let Some(bamboo) = self.p.data.block_index("minecraft:bamboo")
+                {
+                    self.chance(pos.above(), "bamboo grew from its shoot at a random tick");
+                    let st = self.p.data.with(self.p.default_of(bamboo), "leaves", "small");
+                    self.set_block(pos.above(), st, flag::ALL);
+                }
+            }
+            "BambooStalkBlock" => {
+                if self.p.data.get(s, "stage") == Some("0")
+                    && self.random.next_int(3) == 0
+                    && self.is_air(self.get(pos.above()))
+                    && self.raw_brightness(pos.above(), 0) >= 9
+                {
+                    let height = self.bamboo_height_below(pos) + 1;
+                    if height < 16 {
+                        self.bamboo_grow(s, pos, height);
+                    }
+                }
+            }
+            "IceBlock" => {
+                let dampening = self.p.data.state(s).dampening as i32;
+                if self.block_light(pos) > 11 - dampening {
+                    self.chance(pos, "ice melted at a random tick");
+                    self.ice_melt(pos);
+                }
+            }
+            "SnowLayerBlock" => {
+                if self.block_light(pos) > 11 {
+                    self.chance(pos, "snow melted at a random tick");
+                    self.drop_at(pos, s);
+                    self.remove_block(pos, false);
+                }
+            }
+            "MushroomBlock" => self.mushroom_spread(s, pos),
+            "NyliumBlock" => {
+                let above = self.get(pos.above());
+                if self.light_dampening_into(s, above, Dir::Up) >= 15
+                    && let Some(rack) = self.p.data.block_index("minecraft:netherrack")
+                {
+                    self.chance(pos, "nylium under a cover turned to netherrack at a random tick");
+                    self.set_block(pos, self.p.default_of(rack), flag::ALL);
+                }
+            }
             // `LiquidBlock.randomTick`: the fluid's random tick.
             "LiquidBlock" => self.fluid_random_tick(s, pos),
             _ => self.note(pos, "ticks at random in a way the simulator does not copy yet"),
@@ -324,6 +392,211 @@ impl Sim {
         }
         self.chance(at, "a plant grew at a random tick");
         self.set_block(at, new, flag::ALL);
+    }
+
+    /// `CropBlock.randomTick`.
+    fn crop_grow(&mut self, s: StateId, pos: Pos) {
+        if self.raw_brightness(pos, 0) < 9 {
+            return;
+        }
+        let age = self.age(s);
+        let torchflower = self.p.info(s).is_a("TorchflowerCropBlock");
+        // `getMaxAge`: the age property's top, except a torchflower crop's 2, which is the flower.
+        let max = if torchflower { 2 } else { self.max_age(s) };
+        if age >= max {
+            return;
+        }
+        let speed = self.growth_speed(self.block(s), pos);
+        if self.random.next_int((25.0f32 / speed) as i32 + 1) == 0 {
+            // `getStateForAge`: the default state at that age.
+            let new = if torchflower && age + 1 == 2 {
+                self.p.data.block_index("minecraft:torchflower").map(|b| self.p.default_of(b))
+            } else {
+                Some(self.with_age(self.p.default_of(self.block(s)), age + 1))
+            };
+            if let Some(new) = new {
+                self.chance(pos, "a crop grew at a random tick");
+                self.set_block(pos, new, flag::CLIENTS);
+            }
+        }
+    }
+
+    /// The top value of the state's `age` property.
+    fn max_age(&self, s: StateId) -> i32 {
+        let info = self.p.info(s);
+        info.props.iter().find(|(k, _)| k == "age").and_then(|(_, vs)| vs.iter().filter_map(|v| v.parse().ok()).max()).unwrap_or(0)
+    }
+
+    /// `CropBlock.getGrowthSpeed`.
+    fn growth_speed(&self, this: u32, pos: Pos) -> f32 {
+        let mut speed = 1.0f32;
+        let below = pos.below();
+        for xx in -1..=1 {
+            for zz in -1..=1 {
+                let st = self.get(Pos::new(below.x + xx, below.y, below.z + zz));
+                let mut block_speed = 0.0f32;
+                if self.p.info(st).has_tag("minecraft:grows_crops") {
+                    block_speed = 1.0;
+                    if self.p.data.get(st, "moisture").and_then(|v| v.parse::<i32>().ok()).unwrap_or(0) > 0 {
+                        block_speed = 3.0;
+                    }
+                }
+                if xx != 0 || zz != 0 {
+                    block_speed /= 4.0;
+                }
+                speed += block_speed;
+            }
+        }
+        let is = |p: Pos| self.is(self.get(p), this);
+        let (n, s, w, e) = (pos.offset(Dir::North), pos.offset(Dir::South), pos.offset(Dir::West), pos.offset(Dir::East));
+        let horizontal = is(w) || is(e);
+        let vertical = is(n) || is(s);
+        // Rows both ways, or else any diagonal neighbour, halve the speed.
+        let diagonal = || is(w.offset(Dir::North)) || is(e.offset(Dir::North)) || is(e.offset(Dir::South)) || is(w.offset(Dir::South));
+        if horizontal && vertical || diagonal() {
+            speed /= 2.0;
+        }
+        speed
+    }
+
+    /// `PitcherCropBlock.grow` by one.
+    fn pitcher_grow(&mut self, s: StateId, pos: Pos) {
+        let age = (self.age(s) + 1).min(4);
+        // `canGrow`: not grown, light 8, and room above once it is two blocks tall.
+        let can = self.age(s) < 4
+            && self.raw_brightness(pos, 0) >= 8
+            && pos.above().y <= crate::world::MAX_Y
+            && (age < 3 || {
+                let above = self.get(pos.above());
+                self.is_air(above) || self.p.info(above).id == "minecraft:pitcher_crop"
+            });
+        if !can {
+            return;
+        }
+        self.chance(pos, "a pitcher crop grew at a random tick");
+        let new = self.with_age(s, age);
+        self.set_block(pos, new, flag::CLIENTS);
+        if age >= 3 {
+            self.set_block(pos.above(), self.p.data.with(new, "half", "upper"), flag::ALL);
+        }
+    }
+
+    /// `StemBlock.randomTick`.
+    fn stem_grow(&mut self, s: StateId, pos: Pos) {
+        if self.raw_brightness(pos, 0) < 9 {
+            return;
+        }
+        let speed = self.growth_speed(self.block(s), pos);
+        if self.random.next_int((25.0f32 / speed) as i32 + 1) != 0 {
+            return;
+        }
+        let age = self.age(s);
+        if age < 7 {
+            self.chance(pos, "a stem grew at a random tick");
+            self.set_block(pos, self.with_age(s, age + 1), flag::CLIENTS);
+            return;
+        }
+        // `Direction.Plane.HORIZONTAL.getRandomDirection`: north, east, south, west.
+        let dir = Dir::HORIZONTAL[self.random.next_int(4) as usize];
+        let at = pos.offset(dir);
+        let info = self.p.info(s);
+        let field = |k: &str| info.fields.get(k).and_then(|v| v.as_str()).map(str::to_string);
+        let (Some(fruit), Some(stem), Some(support)) = (field("fruit"), field("attachedStem"), field("fruitSupportBlocks")) else {
+            return;
+        };
+        let below = self.get(at.below());
+        if self.is_air(self.get(at)) && self.p.info(below).has_tag(support.trim_start_matches('#')) {
+            let (Some(fruit), Some(stem)) = (self.p.data.block_index(&fruit), self.p.data.block_index(&stem)) else { return };
+            self.chance(at, "a stem grew its fruit at a random tick");
+            self.set_block(at, self.p.default_of(fruit), flag::ALL);
+            let attached = self.p.data.with(self.p.default_of(stem), "facing", dir.name());
+            self.set_block(pos, attached, flag::ALL);
+        }
+    }
+
+    /// `BambooStalkBlock.getHeightBelowUpToMax`.
+    fn bamboo_height_below(&self, pos: Pos) -> i32 {
+        let this = self.p.data.block_index("minecraft:bamboo");
+        let mut h = 0;
+        while h < 16 && this.is_some_and(|b| self.is(self.get(pos.offset_n(Dir::Down, h + 1)), b)) {
+            h += 1;
+        }
+        h
+    }
+
+    /// `BambooStalkBlock.growBamboo`.
+    fn bamboo_grow(&mut self, s: StateId, pos: Pos, height: i32) {
+        let this = self.block(s);
+        let below = self.get(pos.below());
+        let two_below_pos = pos.offset_n(Dir::Down, 2);
+        let two_below = self.get(two_below_pos);
+        let leaves_of = |st: StateId| self.p.data.get(st, "leaves").unwrap_or("none").to_string();
+        let mut leaves = "none";
+        if height >= 1 {
+            if !self.is(below, this) || leaves_of(below) == "none" {
+                leaves = "small";
+            } else {
+                leaves = "large";
+                if self.is(two_below, this) {
+                    self.set_block(pos.below(), self.p.data.with(below, "leaves", "small"), flag::ALL);
+                    self.set_block(two_below_pos, self.p.data.with(two_below, "leaves", "none"), flag::ALL);
+                }
+            }
+        }
+        let age = if self.p.data.get(s, "age") != Some("1") && !self.is(two_below, this) { 0 } else { 1 };
+        // The draw is made only from a height of 11.
+        let stage = if (height < 11 || self.random.next_float() >= 0.25f32) && height != 15 { 0 } else { 1 };
+        let st = self.p.data.with(self.p.default_of(this), "age", &age.to_string());
+        let st = self.p.data.with(st, "leaves", leaves);
+        let st = self.p.data.with(st, "stage", &stage.to_string());
+        self.chance(pos.above(), "bamboo grew at a random tick");
+        self.set_block(pos.above(), st, flag::ALL);
+    }
+
+    /// `IceBlock.melt` in the overworld, where water does not evaporate.
+    fn ice_melt(&mut self, pos: Pos) {
+        let water = self.p.t.water;
+        self.set_block(pos, self.p.default_of(water), flag::ALL);
+        self.neighbor_changed(pos, water);
+    }
+
+    /// `MushroomBlock.randomTick`.
+    fn mushroom_spread(&mut self, s: StateId, mut pos: Pos) {
+        if self.random.next_int(25) != 0 {
+            return;
+        }
+        // `canSpread`: fewer than five of it in the box around.
+        let this = self.block(s);
+        let mut max = 5;
+        for dx in -4..=4 {
+            for dy in -1..=1 {
+                for dz in -4..=4 {
+                    if self.is(self.get(Pos::new(pos.x + dx, pos.y + dy, pos.z + dz)), this) {
+                        max -= 1;
+                        if max <= 0 {
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+        let step = |sim: &mut Sim, from: Pos| {
+            let dx = sim.random.next_int(3) - 1;
+            let dy = sim.random.next_int(2) - sim.random.next_int(2);
+            let dz = sim.random.next_int(3) - 1;
+            Pos::new(from.x + dx, from.y + dy, from.z + dz)
+        };
+        let mut offset = step(self, pos);
+        for _ in 0..4 {
+            if self.is_air(self.get(offset)) && self.class_can_survive(s, offset) != Some(false) {
+                pos = offset;
+            }
+            offset = step(self, pos);
+        }
+        if self.is_air(self.get(offset)) && self.class_can_survive(s, offset) != Some(false) {
+            self.chance(offset, "a mushroom spread at a random tick");
+            self.set_block(offset, s, flag::CLIENTS);
+        }
     }
 
     /// `FluidState.randomTick`: lava may set fire around it.

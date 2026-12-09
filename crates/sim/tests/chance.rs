@@ -93,3 +93,82 @@ fn copper_weathers_one_stage_at_a_time() {
     }
     assert_eq!(seen, ["copper_block", "exposed_copper", "weathered_copper", "oxidized_copper"]);
 }
+
+/// A stone shell from `lo` to `hi`, hollow inside.
+fn shell(s: &mut Sim, lo: (i32, i32, i32), hi: (i32, i32, i32)) {
+    for x in lo.0..=hi.0 {
+        for y in lo.1..=hi.1 {
+            for z in lo.2..=hi.2 {
+                let edge = x == lo.0 || x == hi.0 || y == lo.1 || y == hi.1 || z == lo.2 || z == hi.2;
+                if edge {
+                    put(s, (x, y, z), "stone");
+                }
+            }
+        }
+    }
+}
+
+fn wheat_field(seed: u64, roofed: bool) -> Sim {
+    let mut s = sim(seed);
+    if roofed {
+        shell(&mut s, (-2, -1, -2), (2, 3, 2));
+    }
+    put(&mut s, (0, 0, 0), "water[level=0]");
+    put(&mut s, (1, 0, 0), "farmland[moisture=7]");
+    put(&mut s, (1, 1, 0), "wheat[age=0]");
+    s
+}
+
+#[test]
+fn wheat_grows_in_light_and_waits_in_the_dark() {
+    let mut s = wheat_field(11, false);
+    s.run(60_000);
+    assert_eq!(name(&s, (1, 1, 0)), "wheat[age=7]");
+    let mut s = wheat_field(11, true);
+    s.run(60_000);
+    assert_eq!(name(&s, (1, 1, 0)), "wheat[age=0]", "no light in a closed box");
+}
+
+#[test]
+fn a_ripe_stem_grows_its_fruit_beside_it() {
+    let mut s = sim(4);
+    put(&mut s, (0, 0, 0), "water[level=0]");
+    for x in -1..=1 {
+        for z in 1..=3 {
+            if (x, z) != (0, 2) {
+                put(&mut s, (x, 0, z), "dirt");
+            }
+        }
+    }
+    put(&mut s, (0, 0, 2), "farmland[moisture=7]");
+    put(&mut s, (0, 1, 2), "pumpkin_stem[age=7]");
+    s.run(100_000);
+    let stem = name(&s, (0, 1, 2));
+    assert!(stem.starts_with("attached_pumpkin_stem[facing="), "{stem}");
+    let pumpkins = s.blocks().filter(|(_, st)| s.data().name(*st) == "pumpkin").count();
+    assert_eq!(pumpkins, 1);
+}
+
+#[test]
+fn ice_by_a_light_melts_and_ice_in_the_dark_stays() {
+    let mut s = sim(9);
+    put(&mut s, (0, 0, 0), "stone");
+    put(&mut s, (0, 1, 0), "ice");
+    put(&mut s, (1, 1, 0), "glowstone");
+    put(&mut s, (14, 0, 0), "stone");
+    put(&mut s, (14, 1, 0), "ice");
+    s.run(40_000);
+    assert!(name(&s, (0, 1, 0)).starts_with("water"), "{}", name(&s, (0, 1, 0)));
+    assert_eq!(name(&s, (14, 1, 0)), "ice", "sky light does not melt ice");
+}
+
+#[test]
+fn mushrooms_spread_in_the_dark_up_to_five() {
+    let mut s = sim(21);
+    shell(&mut s, (-5, 0, -5), (5, 4, 5));
+    put(&mut s, (0, 1, 0), "brown_mushroom");
+    s.run(400_000);
+    let count = s.blocks().filter(|(_, st)| s.data().name(*st) == "brown_mushroom").count();
+    assert!((2..=5).contains(&count), "{count}");
+    assert!(s.notes().iter().any(|n| n.what.contains("mushroom spread")));
+}

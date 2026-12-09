@@ -135,13 +135,14 @@ impl Sim {
                         || self.is(below, self.block(s)) && self.p.int(below, P::Layers) == 8
                 }
             }
-            // A crop also needs light 8, which the simulator does not track; it assumes enough.
-            "VegetationBlock" | "CropBlock" => self.may_place_on(s, pos.below())?,
+            "VegetationBlock" => self.may_place_on(s, pos.below())?,
+            // `CropBlock.hasSufficientLight`: light 8.
+            "CropBlock" => self.raw_brightness(pos, 0) >= 8 && self.may_place_on(s, pos.below())?,
             "PitcherCropBlock" if self.p.data.get(s, "half") == Some("upper") => {
                 let below = self.get(pos.below());
                 self.is(below, self.block(s)) && self.p.data.get(below, "half") == Some("lower")
             }
-            "PitcherCropBlock" => self.may_place_on(s, pos.below())?,
+            "PitcherCropBlock" => self.raw_brightness(pos, 0) >= 8 && self.may_place_on(s, pos.below())?,
             "TallSeagrassBlock" if self.p.data.get(s, "half") == Some("upper") => {
                 let below = self.get(pos.below());
                 self.is(below, self.block(s)) && self.p.data.get(below, "half") == Some("lower")
@@ -155,11 +156,10 @@ impl Sim {
             }
             "MangrovePropaguleBlock" | "SeaPickleBlock" | "FrogspawnBlock" => self.may_place_on(s, pos.below())?,
             "MushroomBlock" => {
-                // Otherwise it needs a light level below 13, which the simulator does not track.
-                if !self.p.info(self.get(pos.below())).has_tag("minecraft:overrides_mushroom_light_requirement") {
-                    return None;
-                }
-                true
+                let below = self.get(pos.below());
+                // `mayPlaceOn`: a solid render shape.
+                self.p.info(below).has_tag("minecraft:overrides_mushroom_light_requirement")
+                    || self.raw_brightness(pos, 0) < 13 && self.p.has_flag(below, rdk_core::data::flags::SOLID_RENDER)
             }
             "AmethystClusterBlock" | "ShelfMushroomBlock" => {
                 self.sturdy_at(pos.offset(facing().opposite()), facing())
