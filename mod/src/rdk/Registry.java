@@ -162,7 +162,8 @@ final class Registry {
         o.add("fields", fields(b));
         o.addProperty("hardness", b.defaultDestroyTime());
         o.addProperty("resistance", b.getExplosionResistance());
-        o.addProperty("ignite", igniteOdds(b));
+        o.addProperty("ignite", fireOdds(b, "igniteOdds"));
+        o.addProperty("burn", fireOdds(b, "burnOdds"));
         o.addProperty("item", BuiltInRegistries.ITEM.getKey(b.asItem()).toString());
         JsonArray tags = new JsonArray();
         b.builtInRegistryHolder().tags().map(t -> t.location().toString()).sorted().forEach(tags::add);
@@ -405,11 +406,14 @@ final class Registry {
      * The crafting recipes in the order `RecipeMap.getRecipesFor` tries them, each as its data file
      * writes it plus its `id`.
      */
-    /** {@code FireBlock.igniteOdds}: how readily fire takes to the block, 0 for never. */
+    /**
+     * {@code FireBlock.igniteOdds} (how readily fire takes to the block) or {@code burnOdds} (how
+     * readily fire burns it away), 0 for never.
+     */
     @SuppressWarnings("unchecked")
-    private static int igniteOdds(Block b) {
+    private static int fireOdds(Block b, String field) {
         try {
-            Field f = net.minecraft.world.level.block.FireBlock.class.getDeclaredField("igniteOdds");
+            Field f = net.minecraft.world.level.block.FireBlock.class.getDeclaredField(field);
             f.setAccessible(true);
             var odds = (it.unimi.dsi.fastutil.objects.Object2IntMap<Block>) f.get(net.minecraft.world.level.block.Blocks.FIRE);
             return odds.getInt(b);

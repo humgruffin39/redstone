@@ -26,6 +26,12 @@ fn put(s: &mut Sim, at: (i32, i32, i32), text: &str) {
     s.put(Pos::new(at.0, at.1, at.2), id);
 }
 
+/// Sets a block as the game would, with its `onPlace`.
+fn set(s: &mut Sim, at: (i32, i32, i32), text: &str) {
+    let id = s.data().id_of(&BlockState::parse(text).unwrap()).unwrap();
+    s.set(Pos::new(at.0, at.1, at.2), id);
+}
+
 fn name(s: &Sim, at: (i32, i32, i32)) -> String {
     s.data().name(s.get(Pos::new(at.0, at.1, at.2))).to_string()
 }
@@ -297,4 +303,42 @@ fn a_wet_dried_ghast_soaks_up_water() {
     s.run(12_000);
     let now = name(&s, (0, 1, 0));
     assert!(!now.contains("hydration=0"), "{now}");
+}
+
+#[test]
+fn fire_on_netherrack_burns_for_ever() {
+    let mut s = sim(3);
+    put(&mut s, (0, 0, 0), "netherrack");
+    set(&mut s, (0, 1, 0), "fire[age=0,east=false,north=false,south=false,up=false,west=false]");
+    s.run(10_000);
+    assert!(name(&s, (0, 1, 0)).starts_with("fire["), "{}", name(&s, (0, 1, 0)));
+}
+
+#[test]
+fn fire_spreads_over_planks_and_burns_them_away() {
+    let mut s = sim(7);
+    for x in -2..=2 {
+        for z in -2..=2 {
+            put(&mut s, (x, -1, z), "stone");
+            put(&mut s, (x, 0, z), "oak_planks");
+        }
+    }
+    set(&mut s, (0, 1, 0), "fire[age=0,east=false,north=false,south=false,up=false,west=false]");
+    let mut most = 0;
+    for _ in 0..200 {
+        s.run(100);
+        most = most.max(count(&s, "fire"));
+    }
+    assert!(most > 1, "it spread");
+    assert!(count(&s, "oak_planks") < 20, "planks burnt away: {}", count(&s, "oak_planks"));
+}
+
+#[test]
+fn fire_lights_tnt_it_burns() {
+    let mut s = sim(9);
+    put(&mut s, (0, -1, 0), "stone");
+    put(&mut s, (0, 0, 0), "tnt[unstable=false]");
+    set(&mut s, (0, 1, 0), "fire[age=0,east=false,north=false,south=false,up=false,west=false]");
+    s.run(3_000);
+    assert!(s.notes().iter().any(|n| n.what.contains("an explosion")), "the TNT caught and blew up");
 }

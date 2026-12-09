@@ -171,6 +171,9 @@ pub struct Rules {
     pub random_tick_speed: i32,
     /// The game rule `spread_vines`.
     pub spread_vines: bool,
+    /// The biome's `increased_fire_burnout` (jungles, swamps and other wet biomes), which the
+    /// simulator cannot see; off by default.
+    pub increased_fire_burnout: bool,
     /// The game rule `advance_time`: whether the clock runs.
     pub advance_time: bool,
 }
@@ -189,6 +192,7 @@ impl Default for Rules {
             lava_source_conversion: false,
             random_tick_speed: 3,
             spread_vines: true,
+            increased_fire_burnout: false,
             advance_time: true,
         }
     }
@@ -239,6 +243,7 @@ impl Rules {
             lava_source_conversion: s.game_rule("lava_source_conversion") == Some("true"),
             random_tick_speed: s.game_rule("random_tick_speed").and_then(|v| v.parse().ok()).unwrap_or(3),
             spread_vines: s.game_rule("spread_vines").is_none_or(|v| v == "true"),
+            increased_fire_burnout: false,
             advance_time: s.game_rule("advance_time") != Some("false"),
         }
     }

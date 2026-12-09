@@ -210,7 +210,7 @@ const COPIED: &[(&str, &str)] = &[
     ("MultifaceBlock", "canAttachTo canSurvive updateShape"),
     ("WallHangingSignBlock", "canAttachTo updateShape"),
     ("SoulFireBlock", "canSurvive updateShape"),
-    ("FireBlock", "canSurvive getStateForPlacement updateShape"),
+    ("FireBlock", "canSurvive getStateForPlacement onPlace tick updateShape"),
     ("BaseFireBlock", "~entityInside onPlace"),
     ("FarmlandBlock", "canSurvive tick updateShape"),
     ("CactusBlock", "canSurvive ~entityInside tick updateShape"),

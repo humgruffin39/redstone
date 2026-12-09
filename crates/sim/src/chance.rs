@@ -801,14 +801,8 @@ impl Sim {
     /// `NetherPortalBlock.randomTick` in the overworld, where portals may let piglins through:
     /// the draw is made only while monsters spawn and the world is not peaceful.
     fn portal_tick(&mut self, pos: Pos) {
-        let settings = &self.p.data.settings;
-        let rule_on = |k: &str| settings.game_rule(k) != Some("false");
-        let difficulty = match settings.difficulty.as_str() {
-            "easy" => 1,
-            "normal" => 2,
-            "hard" => 3,
-            _ => 0,
-        };
+        let rule_on = |k: &str| self.p.data.settings.game_rule(k) != Some("false");
+        let difficulty = self.difficulty_id();
         if !rule_on("spawn_mobs") || !rule_on("spawn_monsters") || difficulty == 0 {
             return;
         }
@@ -1228,10 +1222,7 @@ impl Sim {
         if self.fluid(s).is_none_or(|f| f.kind != crate::fluids::FluidKind::Lava) {
             return;
         }
-        // `ServerLevel.canSpreadFireAround`: a player within the game rule's radius, or any
-        // distance at -1. Random ticks only run near a player, so one is taken to be close.
-        let radius = self.p.data.settings.game_rule("fire_spread_radius_around_player").and_then(|v| v.parse::<i32>().ok());
-        if radius == Some(0) {
+        if !self.can_spread_fire_around() {
             return;
         }
         let lava_lights = |sim: &Self, p: Pos| {

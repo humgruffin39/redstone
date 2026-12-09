@@ -194,6 +194,7 @@ impl Sim {
             // `PathBlock.turnToBaseBlock` is farmland's: lift what lies on it, then dirt.
             "PathBlock" => self.farmland_to_dirt(s, pos),
             "AbstractCauldronBlock" => self.cauldron_drip(s, pos),
+            "FireBlock" => self.fire_tick(s, pos),
             "EyeblossomBlock" => {
                 self.eyeblossom_change(s, pos);
             }

@@ -1,7 +1,7 @@
 //! Fire, as `BaseFireBlock`, `FireBlock` and `SoulFireBlock`: the state fire takes where it is
 //! lit, whether it can stay, a nether portal lit inside an empty frame, and a dispenser's flint
-//! and steel. How fire spreads and burns out is drawn from the game's randomness each tick and is
-//! noted, not copied.
+//! and steel. Fire's tick, which ages it, burns its neighbours away and spreads it, draws from the
+//! level's generator as the game does, in clear weather.
 
 use crate::Sim;
 use crate::level::flag;
@@ -75,14 +75,138 @@ impl Sim {
                 self.create_portal_blocks(&shape);
             } else if !self.fire_can_survive(s, pos) {
                 self.remove_block(pos, false);
-            } else if fire {
-                self.note(pos, "burns; how fire spreads and goes out is drawn from the game's randomness and not simulated");
             }
         }
         if fire {
-            // RANDOM: `FireBlock.getFireTickDelay(level.getRandom())`: `30 + random.nextInt(10)`,
-            // the delay of the fire's tick, which is not simulated.
-            self.random.next_int(10);
+            let delay = self.fire_tick_delay();
+            self.schedule(pos, self.block(s), delay, crate::ticks::priority::NORMAL);
+        }
+    }
+
+    /// `FireBlock.getFireTickDelay(level.getRandom())`.
+    fn fire_tick_delay(&mut self) -> i32 {
+        30 + self.random.next_int(10)
+    }
+
+    /// `Difficulty.getId` of the world's difficulty.
+    pub(crate) fn difficulty_id(&self) -> i32 {
+        match self.p.data.settings.difficulty.as_str() {
+            "easy" => 1,
+            "normal" => 2,
+            "hard" => 3,
+            _ => 0,
+        }
+    }
+
+    /// `ServerLevel.canSpreadFireAround`: a player within the game rule's radius, or any
+    /// distance at -1. Random and fire ticks only run near a player, so one is taken to be close.
+    pub(crate) fn can_spread_fire_around(&self) -> bool {
+        let radius = self.p.data.settings.game_rule("fire_spread_radius_around_player").and_then(|v| v.parse::<i32>().ok());
+        radius != Some(0)
+    }
+
+    /// `FireBlock.getBurnOdds` and `getIgniteOdds(state)`: nothing waterlogged burns.
+    fn fire_odds(&self, s: StateId, burn: bool) -> i32 {
+        if self.p.data.get(s, "waterlogged") == Some("true") {
+            return 0;
+        }
+        let info = self.p.info(s);
+        if burn { info.burn } else { info.ignite }
+    }
+
+    /// `FireBlock.getStateWithAge`.
+    fn fire_with_age(&self, pos: Pos, age: i32) -> Option<StateId> {
+        let st = self.fire_state(pos)?;
+        Some(if self.p.info(st).id == "minecraft:fire" { self.p.data.with(st, "age", &age.to_string()) } else { st })
+    }
+
+    /// `FireBlock.tick`: in clear weather. Fire ages, dies without fuel, burns its neighbours away
+    /// and spreads to the air around, every draw from the level's generator.
+    pub(crate) fn fire_tick(&mut self, s: StateId, pos: Pos) {
+        let delay = self.fire_tick_delay();
+        self.schedule(pos, self.block(s), delay, crate::ticks::priority::NORMAL);
+        if !self.can_spread_fire_around() {
+            return;
+        }
+        if !self.fire_can_survive(s, pos) {
+            // The game goes on with the state it had.
+            self.remove_block(pos, false);
+        }
+        self.chance(pos, "fire ages, burns and spreads by chance");
+        let infiniburn = self.p.info(self.get(pos.below())).has_tag("minecraft:infiniburn_overworld");
+        let age = self.p.data.get(s, "age").and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
+        let new_age = (age + self.random.next_int(3) / 2).min(15);
+        if age != new_age {
+            self.set_block(pos, self.p.data.with(s, "age", &new_age.to_string()), flag::INVISIBLE | flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS);
+        }
+        if !infiniburn {
+            // `isValidFireLocation`.
+            if !Dir::ALL.iter().any(|&d| self.can_burn(self.get(pos.offset(d)))) {
+                if !self.sturdy_at(pos.below(), Dir::Up) || age > 3 {
+                    self.remove_block(pos, false);
+                }
+                return;
+            }
+            if age == 15 && self.random.next_int(4) == 0 && !self.can_burn(self.get(pos.below())) {
+                self.remove_block(pos, false);
+                return;
+            }
+        }
+        // `INCREASED_FIRE_BURNOUT`, set by the biome.
+        let burnout = self.rules.increased_fire_burnout;
+        let extra = if burnout { -50 } else { 0 };
+        for (d, chance) in [(Dir::East, 300), (Dir::West, 300), (Dir::Down, 250), (Dir::Up, 250), (Dir::North, 300), (Dir::South, 300)] {
+            self.fire_burn_out(pos.offset(d), chance + extra, age);
+        }
+        let difficulty = self.difficulty_id();
+        for xx in -1..=1 {
+            for zz in -1..=1 {
+                for yy in -1..=4 {
+                    if xx == 0 && yy == 0 && zz == 0 {
+                        continue;
+                    }
+                    let rate = if yy > 1 { 100 + (yy - 1) * 100 } else { 100 };
+                    let test = Pos::new(pos.x + xx, pos.y + yy, pos.z + zz);
+                    // `getIgniteOdds(level, pos)`: air beside something that catches.
+                    if !self.is_air(self.get(test)) {
+                        continue;
+                    }
+                    let ignite = Dir::ALL.iter().map(|&d| self.fire_odds(self.get(test.offset(d)), false)).max().unwrap_or(0);
+                    if ignite <= 0 {
+                        continue;
+                    }
+                    let mut odds = (ignite + 40 + difficulty * 7) / (age + 30);
+                    if burnout {
+                        odds /= 2;
+                    }
+                    if odds > 0 && self.random.next_int(rate) <= odds {
+                        let spread_age = (age + self.random.next_int(5) / 4).min(15);
+                        if let Some(st) = self.fire_with_age(test, spread_age) {
+                            self.set_block(test, st, flag::ALL);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// `FireBlock.checkBurnOut`: the block burns away, to fire or to nothing; TNT is lit.
+    fn fire_burn_out(&mut self, pos: Pos, chance: i32, age: i32) {
+        let old = self.get(pos);
+        let odds = self.fire_odds(old, true);
+        if self.random.next_int(chance) >= odds {
+            return;
+        }
+        if self.random.next_int(age + 10) < 5 {
+            let new_age = (age + self.random.next_int(5) / 4).min(15);
+            if let Some(st) = self.fire_with_age(pos, new_age) {
+                self.set_block(pos, st, flag::ALL);
+            }
+        } else {
+            self.remove_block(pos, false);
+        }
+        if self.p.info(old).is_a("TntBlock") {
+            self.prime_tnt(pos, false);
         }
     }
 

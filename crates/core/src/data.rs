@@ -61,6 +61,8 @@ pub struct BlockInfo {
     pub resistance: f32,
     /// `FireBlock.igniteOdds`: how readily fire takes to it, 0 for never.
     pub ignite: i32,
+    /// `FireBlock.burnOdds`: how readily fire burns it away, 0 for never.
+    pub burn: i32,
     pub item: String,
     /// Block tags, such as `minecraft:walls`.
     pub tags: Vec<String>,
@@ -342,6 +344,8 @@ struct RawBlock {
     resistance: f32,
     #[serde(default)]
     ignite: i32,
+    #[serde(default)]
+    burn: i32,
     item: String,
     #[serde(default)]
     tags: Vec<String>,
@@ -433,6 +437,7 @@ impl GameData {
                 hardness: b.hardness,
                 resistance: b.resistance,
                 ignite: b.ignite,
+                burn: b.burn,
                 item: b.item,
                 tags: b.tags,
                 instrument: b.instrument,
