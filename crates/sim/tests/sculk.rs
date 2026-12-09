@@ -187,3 +187,23 @@ fn a_placed_powered_sensor_loses_its_power() {
     t.set((0, 1, 0), "sculk_sensor[power=7]");
     assert_eq!(t.prop((0, 1, 0), "power"), "0");
 }
+
+/// Sand falls and lands three blocks away: `hit_ground` has frequency 2, which the comparator
+/// passes on.
+#[test]
+fn sensor_hears_sand_land() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "sculk_sensor");
+    t.put((0, 1, 1), "comparator[facing=north]");
+    t.put((0, 1, 2), "redstone_wire[north=side,south=side]");
+    t.set((3, 6, 0), "sand");
+    let mut ran = 0;
+    while t.prop((0, 1, 0), "sculk_sensor_phase") == "inactive" && ran < 40 {
+        t.sim.run(1);
+        ran += 1;
+    }
+    assert_eq!(t.name((3, 1, 0)), "sand");
+    assert_eq!(t.prop((0, 1, 0), "sculk_sensor_phase"), "active");
+    t.sim.run(2);
+    assert_eq!(t.prop((0, 1, 2), "power"), "2");
+}
