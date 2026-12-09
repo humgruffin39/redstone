@@ -905,3 +905,191 @@ fn cutting_a_tripwire_pulses_its_hooks() {
     assert_eq!(t.prop((4, 1, 0), "attached"), "false");
     assert_eq!(t.prop((1, 1, 0), "attached"), "false");
 }
+
+fn noted(t: &T, what: &str) -> bool {
+    t.sim.notes().iter().any(|n| n.what.contains(what))
+}
+
+#[test]
+fn big_dripleaf_tilts_under_an_item_and_power_sets_it_back() {
+    let mut t = T::new(Wires::Vanilla);
+    t.put((0, 1, 0), "dirt");
+    t.put((0, 2, 0), "big_dripleaf_stem[facing=north,waterlogged=false]");
+    t.put((0, 3, 0), "big_dripleaf[facing=north,tilt=none,waterlogged=false]");
+    t.sim.summon_item([0.5, 4.2, 0.5], [0.0, 0.0, 0.0], "minecraft:stone", 1, 1);
+    let mut n = 0;
+    while t.prop((0, 3, 0), "tilt") == "none" && n < 40 {
+        t.sim.run(1);
+        n += 1;
+    }
+    assert_eq!(t.prop((0, 3, 0), "tilt"), "unstable");
+    t.sim.run(9);
+    assert_eq!(t.prop((0, 3, 0), "tilt"), "unstable");
+    t.sim.run(1);
+    assert_eq!(t.prop((0, 3, 0), "tilt"), "partial");
+    t.sim.run(10);
+    assert_eq!(t.prop((0, 3, 0), "tilt"), "full");
+    t.sim.run(100);
+    assert_eq!(t.prop((0, 3, 0), "tilt"), "none");
+    // A signal sets a tilted leaf back at once.
+    t.put((3, 1, 0), "dirt");
+    t.put((3, 2, 0), "big_dripleaf[facing=north,tilt=partial,waterlogged=false]");
+    t.place((4, 2, 0), "redstone_block");
+    assert_eq!(t.prop((3, 2, 0), "tilt"), "none");
+}
+
+#[test]
+fn big_dripleaf_grows_a_stem_and_falls_with_its_ground() {
+    let mut t = T::new(Wires::Vanilla);
+    t.put((0, 1, 0), "dirt");
+    t.put((0, 2, 0), "big_dripleaf[facing=east,tilt=none,waterlogged=false]");
+    t.place((0, 3, 0), "big_dripleaf[facing=east,tilt=none,waterlogged=false]");
+    assert_eq!(t.name((0, 2, 0)), "big_dripleaf_stem[facing=east,waterlogged=false]");
+    assert!(t.sim.mine(Pos::new(0, 1, 0)));
+    assert_eq!(t.name((0, 2, 0)), "big_dripleaf_stem[facing=east,waterlogged=false]", "the stem waits for its tick");
+    t.sim.run(1);
+    assert_eq!(t.name((0, 2, 0)), "air");
+    assert_eq!(t.name((0, 3, 0)), "air", "the leaf goes at once with nothing under it");
+}
+
+#[test]
+fn chorus_connects_and_falls_without_end_stone() {
+    let mut t = T::new(Wires::Vanilla);
+    t.put((0, 1, 0), "end_stone");
+    t.put((0, 2, 0), "chorus_plant[down=true,east=false,north=false,south=false,up=true,west=false]");
+    t.put((0, 3, 0), "chorus_flower[age=0]");
+    t.place((1, 2, 0), "chorus_flower[age=5]");
+    assert_eq!(t.prop((0, 2, 0), "east"), "true");
+    assert!(t.sim.mine(Pos::new(0, 1, 0)));
+    assert_eq!(t.name((0, 2, 0)), "chorus_plant[down=true,east=true,north=false,south=false,up=true,west=false]");
+    t.sim.run(1);
+    assert_eq!(t.name((0, 2, 0)), "air");
+    t.sim.run(1);
+    assert_eq!(t.name((0, 3, 0)), "air");
+    assert_eq!(t.name((1, 2, 0)), "air");
+}
+
+#[test]
+fn pale_moss_hangs_from_a_full_face_and_carpet_climbs_walls() {
+    let mut t = T::new(Wires::Vanilla);
+    t.put((0, 4, 0), "stone");
+    t.put((0, 3, 0), "pale_hanging_moss[tip=true]");
+    t.place((0, 2, 0), "pale_hanging_moss[tip=true]");
+    assert_eq!(t.prop((0, 3, 0), "tip"), "false");
+    assert!(t.sim.mine(Pos::new(0, 4, 0)));
+    t.sim.run(1);
+    assert_eq!(t.name((0, 3, 0)), "air");
+    t.sim.run(1);
+    assert_eq!(t.name((0, 2, 0)), "air");
+    t.put((3, 1, 0), "pale_moss_carpet[bottom=true,east=none,north=none,south=none,west=none]");
+    t.place((4, 1, 0), "stone");
+    assert_eq!(t.prop((3, 1, 0), "east"), "low");
+    assert!(t.sim.mine(Pos::new(4, 1, 0)));
+    assert_eq!(t.prop((3, 1, 0), "east"), "none");
+    assert!(t.sim.mine(Pos::new(3, 0, 0)));
+    assert_eq!(t.name((3, 1, 0)), "air");
+}
+
+#[test]
+fn a_path_turns_to_dirt_under_a_solid_block_but_not_a_fence_gate() {
+    let mut t = T::new(Wires::Vanilla);
+    t.put((0, 1, 0), "dirt_path");
+    t.put((2, 1, 0), "dirt_path");
+    t.place((0, 2, 0), "stone");
+    t.place((2, 2, 0), "oak_fence_gate[facing=north,in_wall=false,open=false,powered=false]");
+    assert_eq!(t.name((0, 1, 0)), "dirt_path");
+    t.sim.run(1);
+    assert_eq!(t.name((0, 1, 0)), "dirt");
+    assert_eq!(t.name((2, 1, 0)), "dirt_path");
+}
+
+#[test]
+fn dripstone_thickens_and_a_stalagmite_breaks_off_its_ground() {
+    let mut t = T::new(Wires::Vanilla);
+    t.put((0, 5, 0), "stone");
+    t.put((0, 4, 0), "pointed_dripstone[thickness=tip,vertical_direction=down,waterlogged=false]");
+    t.place((0, 3, 0), "pointed_dripstone[thickness=tip,vertical_direction=down,waterlogged=false]");
+    assert_eq!(t.prop((0, 4, 0), "thickness"), "frustum");
+    t.put((2, 1, 0), "pointed_dripstone[thickness=tip,vertical_direction=up,waterlogged=false]");
+    assert!(t.sim.mine(Pos::new(2, 0, 0)));
+    assert_eq!(t.prop((2, 1, 0), "thickness"), "tip", "it waits for its tick");
+    t.sim.run(1);
+    assert_eq!(t.name((2, 1, 0)), "air");
+    // A stalactite whose ceiling goes waits two ticks, then would fall.
+    assert!(t.sim.mine(Pos::new(0, 5, 0)));
+    t.sim.run(1);
+    assert!(!noted(&t, "stalactite falls"));
+    t.sim.run(1);
+    assert!(noted(&t, "stalactite falls"));
+}
+
+#[test]
+fn coral_out_of_water_dies() {
+    let mut t = T::new(Wires::Vanilla);
+    t.put((0, 1, 0), "tube_coral_block");
+    t.place((1, 1, 0), "stone");
+    t.place((3, 1, 0), "tube_coral[waterlogged=false]");
+    t.put((5, 1, 0), "stone");
+    t.place((6, 1, 0), "tube_coral_wall_fan[facing=east,waterlogged=false]");
+    t.place((8, 1, 0), "tube_coral_fan[waterlogged=true]");
+    assert!(noted(&t, "the simulator takes 60"));
+    t.sim.run(59);
+    assert_eq!(t.name((0, 1, 0)), "tube_coral_block");
+    assert_eq!(t.name((3, 1, 0)), "tube_coral[waterlogged=false]");
+    t.sim.run(1);
+    assert_eq!(t.name((0, 1, 0)), "dead_tube_coral_block");
+    assert_eq!(t.name((3, 1, 0)), "dead_tube_coral[waterlogged=false]");
+    assert_eq!(t.name((6, 1, 0)), "dead_tube_coral_wall_fan[facing=east,waterlogged=false]");
+    assert_eq!(t.name((8, 1, 0)), "tube_coral_fan[waterlogged=true]");
+}
+
+#[test]
+fn frogspawn_and_sniffer_eggs_hatch_after_their_shortest_wait() {
+    let mut t = T::new(Wires::Vanilla);
+    for x in -1..=1 {
+        for z in -1..=1 {
+            t.put((x, 1, z), "stone");
+        }
+    }
+    t.put((0, 1, 0), "water[level=0]");
+    t.place((0, 2, 0), "frogspawn");
+    t.put((4, 1, 0), "moss_block");
+    t.place((4, 2, 0), "sniffer_egg[hatch=0]");
+    t.place((6, 1, 0), "sniffer_egg[hatch=0]");
+    t.sim.run(3599);
+    assert_eq!(t.name((0, 2, 0)), "frogspawn");
+    t.sim.run(1);
+    assert_eq!(t.name((0, 2, 0)), "air");
+    assert!(noted(&t, "tadpoles"));
+    t.sim.run(399);
+    assert_eq!(t.prop((4, 2, 0), "hatch"), "0");
+    t.sim.run(1);
+    assert_eq!(t.prop((4, 2, 0), "hatch"), "1", "a boosted egg cracks every 4000 ticks");
+    t.sim.run(4000);
+    assert_eq!(t.prop((4, 2, 0), "hatch"), "2");
+    assert_eq!(t.prop((6, 1, 0), "hatch"), "1", "an egg on stone cracks every 8000 ticks");
+    t.sim.run(4000);
+    assert_eq!(t.name((4, 2, 0)), "air");
+    assert!(noted(&t, "sniffer"));
+}
+
+#[test]
+fn potent_sulfur_follows_the_water_above_and_what_lies_below() {
+    let mut t = T::new(Wires::Vanilla);
+    t.put((0, 1, 0), "magma_block");
+    t.put((0, 2, 0), "potent_sulfur[potent_sulfur_state=dry]");
+    t.put((3, 1, 0), "lava[level=0]");
+    t.put((3, 2, 0), "potent_sulfur[potent_sulfur_state=dry]");
+    t.put((6, 2, 0), "potent_sulfur[potent_sulfur_state=dry]");
+    t.place((0, 3, 0), "water[level=0]");
+    t.place((3, 3, 0), "water[level=0]");
+    t.place((6, 3, 0), "water[level=0]");
+    assert_eq!(t.prop((0, 2, 0), "potent_sulfur_state"), "dormant");
+    assert_eq!(t.prop((3, 2, 0), "potent_sulfur_state"), "continuous");
+    assert_eq!(t.prop((6, 2, 0), "potent_sulfur_state"), "wet");
+    t.sim.run(1);
+    assert!(!noted(&t, "block event"), "the eruption's block event is the sulfur's own");
+    t.put((8, 1, 0), "sand");
+    t.place((8, 2, 0), "turtle_egg[eggs=1,hatch=0]");
+    assert!(!noted(&t, "being placed"));
+}

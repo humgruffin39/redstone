@@ -247,6 +247,24 @@ const COPIED: &[(&str, &str)] = &[
     ("AbstractBedBlock", "updateShape"),
     ("WitherSkullBlock", "setPlacedBy"),
     ("WitherWallSkullBlock", "setPlacedBy"),
+    // nature blocks
+    ("BigDripleafBlock", "canSurvive ~entityInside neighborChanged tick updateShape"),
+    ("BigDripleafStemBlock", "canSurvive tick updateShape"),
+    ("ChorusFlowerBlock", "canSurvive tick updateShape"),
+    ("ChorusPlantBlock", "canSurvive tick updateShape"),
+    ("HangingMossBlock", "canSurvive tick updateShape"),
+    ("MossyCarpetBlock", "canSurvive updateShape"),
+    ("PathBlock", "canSurvive tick updateShape"),
+    ("SpeleothemBlock", "canSurvive updateShape"),
+    ("CoralBlock", "tick updateShape"),
+    ("CoralPlantBlock", "onPlace tick updateShape"),
+    ("CoralFanBlock", "onPlace tick updateShape"),
+    ("CoralWallFanBlock", "onPlace tick updateShape"),
+    ("FrogspawnBlock", "onPlace tick"),
+    ("TurtleEggBlock", "onPlace"),
+    ("SnifferEggBlock", "onPlace tick"),
+    ("DriedGhastBlock", "tick"),
+    ("PotentSulfurBlock", "onPlace triggerEvent updateShape"),
 ];
 
 /// Signal and comparator methods whose answer the data holds when it depends on the state alone:
@@ -268,11 +286,13 @@ fn copied(class: &str, method: &str) -> Option<Copy> {
     if method == "updateShape" && crate::survive::WATER_ONLY.contains(&class) {
         return Some(Copy::Copied);
     }
-    let (_, ms) = COPIED.iter().find(|(c, _)| *c == class)?;
-    ms.split_whitespace().find_map(|m| match m.strip_prefix('~') {
-        Some(m) if m == method => Some(Copy::ForItems),
-        None if m == method => Some(Copy::Copied),
-        _ => None,
+    // A class may have more than one entry, each listing some of its methods.
+    COPIED.iter().filter(|(c, _)| *c == class).find_map(|(_, ms)| {
+        ms.split_whitespace().find_map(|m| match m.strip_prefix('~') {
+            Some(m) if m == method => Some(Copy::ForItems),
+            None if m == method => Some(Copy::Copied),
+            _ => None,
+        })
     })
 }
 

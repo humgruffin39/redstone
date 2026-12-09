@@ -445,6 +445,9 @@ impl Sim {
                     self.tripwire_check(p, true);
                 }
             }
+            _ if self.p.info(s).declarer("entityInside") == Some("BigDripleafBlock") => {
+                self.dripleaf_entity_inside(i, s, p)
+            }
             _ => {
                 let info = self.p.info(s);
                 if info.is_a("WebBlock") {

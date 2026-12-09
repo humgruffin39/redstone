@@ -45,6 +45,9 @@ impl Sim {
         let facing = || self.p.dir(s, P::Facing);
         // `Block.canSurvive` is true for blocks that do not override it.
         let Some(class) = info.declarer("canSurvive") else { return Some(true) };
+        if let Some(v) = self.nature_can_survive(s, pos) {
+            return Some(v);
+        }
         Some(match class {
             "WallSignBlock" => self.solid(pos.offset(facing().opposite())),
             "SugarCaneBlock" => {
@@ -231,6 +234,9 @@ impl Sim {
     /// `updateShape` for a block the simulator has no kind for, chosen by its class; `None` when
     /// it does not know that class's behaviour.
     pub(crate) fn class_update_shape(&mut self, s: StateId, pos: Pos, dir: Dir, ns: StateId) -> Option<StateId> {
+        if let Some(n) = self.nature_update_shape(s, pos, dir, ns) {
+            return Some(n);
+        }
         let class = self.p.info(s).declarer("updateShape")?;
         if WATER_ONLY.contains(&class) {
             return Some(s);
@@ -558,6 +564,9 @@ impl Sim {
     }
 
     pub(crate) fn class_tick(&mut self, s: StateId, pos: Pos) -> bool {
+        if self.nature_tick(s, pos) {
+            return true;
+        }
         let Some(class) = self.p.info(s).declarer("tick") else { return false };
         match class {
             "TripWireBlock" => self.tripwire_tick(pos),
@@ -594,7 +603,7 @@ impl Sim {
 
     /// `FarmlandBlock.turnToBaseBlock` with `Block.pushEntitiesUp`: items lying on it are lifted
     /// onto the fuller block.
-    fn farmland_to_dirt(&mut self, s: StateId, pos: Pos) {
+    pub(crate) fn farmland_to_dirt(&mut self, s: StateId, pos: Pos) {
         let base = self.p.info(s).fields.get("baseBlock").and_then(|v| v.as_str()).unwrap_or("minecraft:dirt");
         let Some(block) = self.p.data.block_index(base) else { return };
         let new = self.p.default_of(block);

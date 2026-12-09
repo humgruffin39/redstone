@@ -26,6 +26,7 @@ mod inside;
 mod item_entity;
 mod items;
 mod level;
+mod nature;
 mod piston;
 mod portal;
 mod placing;

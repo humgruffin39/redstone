@@ -93,7 +93,8 @@ impl Sim {
                     self.set_block(pos, self.p.with_flag(s, P::Powered, signal), flag::ALL);
                 }
             }
-            Kind::Unmodelled if self.p.info(s).overrides("neighborChanged") => {
+            // The classes `nature` copies answer in the guard.
+            Kind::Unmodelled if self.p.info(s).overrides("neighborChanged") && !self.nature_neighbor_changed(s, pos) => {
                 self.note(pos, "reacts to neighbour updates in a way the simulator does not copy")
             }
             _ => {}
@@ -276,7 +277,8 @@ impl Sim {
                     self.tripwire_update_source(pos, s);
                 }
             }
-            Kind::Unmodelled if self.p.info(s).overrides("onPlace") => {
+            // The classes `nature` copies answer in the guard.
+            Kind::Unmodelled if self.p.info(s).overrides("onPlace") && !self.nature_on_place(s, pos) => {
                 self.note(pos, "reacts to being placed in a way the simulator does not copy")
             }
             _ => {}
@@ -378,10 +380,10 @@ impl Sim {
         match self.p.kind(s) {
             Kind::Piston => self.piston_event(s, pos, a, b),
             Kind::NoteBlock => true,
-            Kind::Unmodelled => {
+            Kind::Unmodelled => self.nature_trigger_event(s).unwrap_or_else(|| {
                 self.note(pos, "runs a block event the simulator does not copy");
                 false
-            }
+            }),
             _ => false,
         }
     }
