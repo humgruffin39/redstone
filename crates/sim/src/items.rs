@@ -424,6 +424,88 @@ impl Sim {
         self.set_item(me, slot, Some(left));
     }
 
+    /// `CrafterBlock.dispenseFrom`: crafts what the grid makes, sends the result and the grid's
+    /// remainders out of the front, and uses up one of each item.
+    pub(crate) fn crafter_fire(&mut self, s: StateId, pos: Pos) {
+        let Some(inv) = self.inv(pos) else { return };
+        let grid: [Option<rdk_core::recipes::Cell>; 9] = std::array::from_fn(|i| {
+            inv.items.get(i).cloned().flatten().map(|st| rdk_core::recipes::Cell { item: st.item, components: st.components })
+        });
+        let crafted = match self.p.data.craft(&grid) {
+            Ok(Some(c)) => c,
+            Ok(None) => return,
+            Err(why) => {
+                self.note(pos, why);
+                return;
+            }
+        };
+        let max = self.p.data.item(&crafted.item).map_or(64, |i| i.max_stack);
+        let components = crafted.keep_components_of.and_then(|i| grid[i].as_ref().and_then(|c| c.components.clone()));
+        let result = Stack { item: crafted.item, count: crafted.count, max, components };
+        if let Some(inv) = self.inv_mut(pos) {
+            inv.crafting_ticks = 6;
+        }
+        self.set_block(pos, self.p.with_flag(s, P::Crafting, true), flag::CLIENTS);
+        let front = rdk_core::Dir::parse(self.p.text(s, P::Orientation).split('_').next().unwrap_or("north"))
+            .unwrap_or(Dir::North);
+        self.crafter_dispense(pos, front, result);
+        for cell in grid.iter().flatten() {
+            let Some(rem) = self.p.data.item(&cell.item).and_then(|i| i.remainder.clone()) else { continue };
+            let max = self.p.data.item(&rem).map_or(64, |i| i.max_stack);
+            self.crafter_dispense(pos, front, Stack { item: rem, count: 1, max, components: None });
+        }
+        if let Some(inv) = self.inv_mut(pos) {
+            for slot in inv.items.iter_mut() {
+                if let Some(st) = slot {
+                    st.count -= 1;
+                    if st.count == 0 {
+                        *slot = None;
+                    }
+                }
+            }
+        }
+        self.be_changed(pos);
+    }
+
+    /// `CrafterBlock.dispenseItem`: into the container in front, one at a time into a crafter, or
+    /// else thrown out.
+    fn crafter_dispense(&mut self, pos: Pos, front: Dir, st: Stack) {
+        let me = Cont::One(pos, Rules::Crafter);
+        let mut left = Some(st.clone());
+        if let Some(to) = self.container_at(pos.offset(front)) {
+            let one_by_one = matches!(to, Cont::One(_, Rules::Crafter)) || st.count > st.max.min(99);
+            if one_by_one {
+                let mut rest = st.count;
+                while rest > 0 {
+                    if self.add_item(Some(me), to, Stack { count: 1, ..st.clone() }, Some(front.opposite())).is_some() {
+                        break;
+                    }
+                    rest -= 1;
+                }
+                left = (rest > 0).then_some(Stack { count: rest, ..st });
+            } else {
+                let mut cur = st;
+                loop {
+                    let before = cur.count;
+                    match self.add_item(Some(me), to, cur, Some(front.opposite())) {
+                        None => {
+                            left = None;
+                            break;
+                        }
+                        Some(r) if r.count == before => {
+                            left = Some(r);
+                            break;
+                        }
+                        Some(r) => cur = r,
+                    }
+                }
+            }
+        }
+        if left.is_some() {
+            self.note(pos, "throws out the crafted item; the item is not simulated");
+        }
+    }
+
     /// `CrafterBlockEntity.serverTick`.
     pub(crate) fn crafter_tick(&mut self, pos: Pos, s: StateId) {
         let Some(inv) = self.inv_mut(pos) else { return };

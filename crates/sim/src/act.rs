@@ -54,17 +54,9 @@ impl Sim {
                 if let Some(Nbt::List(items)) = get("Items") {
                     for it in items {
                         let Nbt::Compound(m) = it else { continue };
-                        let (Some(slot), Some(Nbt::String(id))) = (int(m.get("Slot")), m.get("id")) else { continue };
-                        let count = int(m.get("count").or(m.get("Count"))).unwrap_or(1).max(1) as u32;
-                        let item = if id.contains(':') { id.clone() } else { format!("minecraft:{id}") };
-                        let components = m.get("components").map(to_snbt);
-                        let max = match m.get("components") {
-                            Some(Nbt::Compound(c)) => int(c.get("minecraft:max_stack_size")).map(|n| n as u32),
-                            _ => None,
-                        };
-                        let max = max.unwrap_or_else(|| self.p.data.item(&item).map_or(64, |i| i.max_stack));
+                        let (Some(slot), Some(st)) = (int(m.get("Slot")), self.stack_from_nbt(it)) else { continue };
                         if let Some(s) = inv.items.get_mut(slot as usize) {
-                            *s = Some(Stack { item, count, max, components });
+                            *s = Some(st);
                         }
                     }
                 }
@@ -85,6 +77,28 @@ impl Sim {
             be.data = data;
             be.nbt = Some(tag);
         }
+    }
+
+    /// An item stack as the game saves it: `{id, count, components}`, or the older `Count`.
+    pub(crate) fn stack_from_nbt(&self, tag: &Nbt) -> Option<Stack> {
+        let Nbt::Compound(m) = tag else { return None };
+        let int = |v: Option<&Nbt>| match v {
+            Some(Nbt::Byte(n)) => Some(*n as i64),
+            Some(Nbt::Short(n)) => Some(*n as i64),
+            Some(Nbt::Int(n)) => Some(*n as i64),
+            Some(Nbt::Long(n)) => Some(*n),
+            _ => None,
+        };
+        let Some(Nbt::String(id)) = m.get("id") else { return None };
+        let count = int(m.get("count").or(m.get("Count"))).unwrap_or(1).max(1) as u32;
+        let item = if id.contains(':') { id.clone() } else { format!("minecraft:{id}") };
+        let components = m.get("components").map(to_snbt);
+        let max = match m.get("components") {
+            Some(Nbt::Compound(c)) => int(c.get("minecraft:max_stack_size")).map(|n| n as u32),
+            _ => None,
+        };
+        let max = max.unwrap_or_else(|| self.p.data.item(&item).map_or(64, |i| i.max_stack));
+        Some(Stack { item, count, max, components })
     }
 
     /// Sets a block with neighbour updates, as `Level.setBlockAndUpdate` and `/setblock` do.

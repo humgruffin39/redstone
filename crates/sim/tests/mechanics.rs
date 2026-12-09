@@ -417,3 +417,80 @@ fn a_lever_on_a_retracting_piston_stays_on() {
     assert_eq!(t.prop((0, 3, 0), "extended"), "false");
     assert_eq!(t.prop((0, 4, 0), "face"), "floor");
 }
+
+fn dispenser_items(t: &T, at: (i32, i32, i32)) -> Vec<(String, u32)> {
+    match t.sim.block_entity(Pos::new(at.0, at.1, at.2)).map(|b| &b.data) {
+        Some(rdk_sim::world::Data::Container(inv)) => {
+            inv.items.iter().flatten().map(|s| (s.item.trim_start_matches("minecraft:").to_string(), s.count)).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+#[test]
+fn a_dispenser_pours_and_picks_up_water() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 1, 0), "dispenser[facing=east]");
+    t.sim.load_block_entity(Pos::new(0, 1, 0), items("minecraft:water_bucket", 1));
+    t.place((0, 1, -1), "lever[face=floor,facing=east]");
+    t.use_at((0, 1, -1));
+    t.sim.run(5);
+    assert_eq!(t.name((1, 1, 0)), "water[level=0]");
+    assert_eq!(dispenser_items(&t, (0, 1, 0)), vec![("bucket".to_string(), 1)]);
+    t.use_at((0, 1, -1));
+    t.sim.run(2);
+    t.use_at((0, 1, -1));
+    t.sim.run(5);
+    assert_eq!(t.name((1, 1, 0)), "air");
+    assert_eq!(dispenser_items(&t, (0, 1, 0)), vec![("water_bucket".to_string(), 1)]);
+}
+
+#[test]
+fn a_dispenser_places_a_shulker_box_with_its_items() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 1, 0), "dispenser[facing=east]");
+    let tag = rdk_core::nbt::from_snbt(
+        r#"{Items:[{Slot:0b,id:"minecraft:red_shulker_box",count:1,components:{"minecraft:container":[{slot:0,item:{id:"minecraft:stone",count:64}}]}}]}"#,
+    )
+    .unwrap();
+    t.sim.load_block_entity(Pos::new(0, 1, 0), tag);
+    t.place((0, 1, -1), "lever[face=floor,facing=east]");
+    t.use_at((0, 1, -1));
+    t.sim.run(5);
+    assert_eq!(t.name((1, 1, 0)), "red_shulker_box[facing=up]");
+    assert!(dispenser_items(&t, (0, 1, 0)).is_empty());
+    assert_eq!(dispenser_items(&t, (1, 1, 0)), vec![("stone".to_string(), 64)]);
+}
+
+#[test]
+fn a_crafter_crafts_into_the_chest_in_front_and_keeps_remainders() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 1, 0), "crafter[orientation=east_up]");
+    t.place((1, 1, 0), "chest[facing=north]");
+    t.sim.load_block_entity(Pos::new(0, 1, 0), items("minecraft:honey_bottle", 2));
+    t.place((0, 1, -1), "lever[face=floor,facing=east]");
+    t.use_at((0, 1, -1));
+    t.sim.run(5);
+    let mut got = dispenser_items(&t, (1, 1, 0));
+    got.sort();
+    assert_eq!(got, vec![("glass_bottle".to_string(), 1), ("sugar".to_string(), 3)]);
+    assert_eq!(dispenser_items(&t, (0, 1, 0)), vec![("honey_bottle".to_string(), 1)]);
+    assert!(t.name((0, 1, 0)).contains("crafting=true"));
+}
+
+#[test]
+fn a_dispensed_pumpkin_on_snow_blocks_makes_a_snow_golem() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 1, 0), "snow_block");
+    t.place((0, 2, 0), "snow_block");
+    t.place((0, 3, 1), "dispenser[facing=north]");
+    t.sim.load_block_entity(Pos::new(0, 3, 1), items("minecraft:carved_pumpkin", 1));
+    t.place((1, 2, 1), "stone");
+    t.place((1, 3, 1), "lever[face=floor,facing=east]");
+    t.use_at((1, 3, 1));
+    t.sim.run(5);
+    for y in 1..=3 {
+        assert_eq!(t.name((0, y, 0)), "air");
+    }
+    assert!(dispenser_items(&t, (0, 3, 1)).is_empty());
+}

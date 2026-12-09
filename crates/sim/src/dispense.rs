@@ -1,0 +1,213 @@
+//! What a dispenser does with the item it fires, as `DispenserBlock.dispenseFrom` and the
+//! behaviours `DispenseItemBehavior.bootstrap` registers. Copied: placing shulker boxes, emptying
+//! and filling buckets, and the plain throw (the thrown item itself is not simulated). Anything
+//! else is noted and left in the dispenser.
+
+use crate::Sim;
+use crate::blocks::{Kind, P};
+use crate::fluids::FluidKind;
+use crate::level::{UPDATE_LIMIT, flag};
+use crate::world::{Data, Inventory, Stack};
+use rdk_core::data::{StateId, flags};
+use rdk_core::nbt::{Nbt, from_snbt, path};
+use rdk_core::{Dir, Pos};
+
+impl Sim {
+    fn dispenser_inv(&self, pos: Pos) -> Option<&Inventory> {
+        match self.bes.get(pos).map(|b| &b.data) {
+            Some(Data::Container(i)) => Some(i),
+            _ => None,
+        }
+    }
+
+    fn dispenser_set(&mut self, pos: Pos, slot: usize, st: Option<Stack>) {
+        if let Some(Some(Data::Container(i))) = self.bes.get_mut(pos).map(|b| Some(&mut b.data)) {
+            i.items[slot] = st.filter(|s| s.count > 0);
+        }
+        self.block_entity_changed(pos);
+    }
+
+    /// `DispenserBlock.dispenseFrom` for a dispenser (droppers have their own).
+    pub(crate) fn dispenser_fire(&mut self, s: StateId, pos: Pos) {
+        let Some(inv) = self.dispenser_inv(pos) else { return };
+        let full: Vec<usize> = (0..inv.items.len()).filter(|&i| inv.items[i].is_some()).collect();
+        let Some(&slot) = full.first() else { return };
+        let st = inv.items[slot].clone().expect("a full slot");
+        if full.len() > 1 {
+            self.note(pos, "picks a random slot to fire from");
+        }
+        let facing = self.p.dir(s, P::Facing);
+        let front = pos.offset(facing);
+        let how = self.p.data.item(&st.item).map(|i| i.dispense.clone()).unwrap_or_default();
+        let item = st.item.trim_start_matches("minecraft:");
+        let left = if how.starts_with("ShulkerBoxDispenseBehavior") {
+            if self.dispenser_place(front, facing, &st) { Some(Stack { count: st.count - 1, ..st }) } else { Some(st) }
+        } else if item == "water_bucket" || item == "lava_bucket" {
+            let kind = if item == "water_bucket" { FluidKind::Water } else { FluidKind::Lava };
+            if self.empty_bucket(front, kind) {
+                self.consume_with_remainder(pos, slot, st, "minecraft:bucket")
+            } else {
+                self.thrown(pos, st)
+            }
+        } else if item == "bucket" {
+            match self.pickup(front) {
+                Some(filled) => self.consume_with_remainder(pos, slot, st, filled),
+                None => self.thrown(pos, st),
+            }
+        } else if item == "carved_pumpkin" {
+            if self.is_air(self.get(front)) && self.can_spawn_golem(front) {
+                let b = self.p.data.block_index("minecraft:carved_pumpkin").expect("carved pumpkin");
+                self.set_block(front, self.p.data.blocks[b as usize].default_state, flag::ALL);
+                Some(Stack { count: st.count - 1, ..st })
+            } else {
+                self.note(pos, "puts a pumpkin on what stands in front, which the simulator does not check");
+                Some(st)
+            }
+        } else if how.is_empty() || how == "equipment" {
+            if how == "equipment" {
+                self.note(pos, "puts armour on what stands in front, which the simulator does not check");
+            }
+            self.thrown(pos, st)
+        } else {
+            self.note(pos, format!("fires {item}; what that does is not simulated"));
+            Some(st)
+        };
+        if self.dispenser_inv(pos).is_some_and(|i| i.items[slot].as_ref() != left.as_ref()) {
+            self.dispenser_set(pos, slot, left);
+        }
+    }
+
+    /// `DefaultDispenseItemBehavior.execute`: one item flies out.
+    fn thrown(&mut self, pos: Pos, st: Stack) -> Option<Stack> {
+        self.note(pos, "throws an item; the item is not simulated");
+        Some(Stack { count: st.count - 1, ..st })
+    }
+
+    /// `consumeWithRemainder`: the used item turns into `remainder`, which goes back into the
+    /// dispenser (`insertItem`) when more of the item are left.
+    fn consume_with_remainder(&mut self, pos: Pos, slot: usize, st: Stack, remainder: &str) -> Option<Stack> {
+        let max = self.p.data.item(remainder).map_or(64, |i| i.max_stack);
+        let rem = Stack { item: remainder.to_string(), count: 1, max, components: None };
+        if st.count <= 1 {
+            return Some(rem);
+        }
+        let left = Stack { count: st.count - 1, ..st };
+        self.dispenser_set(pos, slot, Some(left.clone()));
+        let inv = self.dispenser_inv(pos).expect("dispenser").clone();
+        let spot = (0..inv.items.len()).find(|&i| match &inv.items[i] {
+            None => true,
+            Some(t) => t.same_kind(&rem) && t.count < t.max.min(99),
+        });
+        match spot {
+            Some(i) => {
+                let now = inv.items[i].as_ref().map_or(0, |t| t.count);
+                self.dispenser_set(pos, i, Some(Stack { count: now + 1, ..rem }));
+            }
+            None => self.note(pos, "throws out an empty bucket; the item is not simulated"),
+        }
+        self.dispenser_inv(pos).and_then(|i| i.items[slot].clone())
+    }
+
+    /// `ShulkerBoxDispenseBehavior`: places the box in front, facing away from the dispenser, or
+    /// up when there is a block below where it lands.
+    fn dispenser_place(&mut self, at: Pos, facing: Dir, st: &Stack) -> bool {
+        let Some(block) = self.p.data.item(&st.item).and_then(|i| i.block.clone()) else { return false };
+        let Some(b) = self.p.data.block_index(&block) else { return false };
+        if !self.p.has_flag(self.get(at), flags::REPLACEABLE) {
+            return false;
+        }
+        let clicked = if self.is_air(self.get(at.below())) { facing } else { Dir::Up };
+        let state = self.p.with_dir(self.p.data.blocks[b as usize].default_state, P::Facing, clicked);
+        if !self.can_survive(state, at) || !self.set_block(at, state, flag::ALL | flag::IMMEDIATE) {
+            return false;
+        }
+        let items = st.components.as_deref().and_then(|c| from_snbt(c).ok());
+        if let Some(Nbt::List(list)) = items.as_ref().and_then(|c| path(c, &["minecraft:container"])) {
+            let stacks: Vec<(usize, Stack)> = list
+                .iter()
+                .filter_map(|e| {
+                    let slot = match path(e, &["slot"]) {
+                        Some(Nbt::Int(n)) => *n as usize,
+                        Some(Nbt::Byte(n)) => *n as usize,
+                        _ => return None,
+                    };
+                    Some((slot, self.stack_from_nbt(path(e, &["item"])?)?))
+                })
+                .collect();
+            if let Some(Data::Container(inv)) = self.bes.get_mut(at).map(|b| &mut b.data) {
+                for (slot, s) in stacks {
+                    if let Some(x) = inv.items.get_mut(slot) {
+                        *x = Some(s);
+                    }
+                }
+            }
+            self.block_entity_changed(at);
+        }
+        true
+    }
+
+    /// `BucketItem.emptyContents` with no player: pours a source block in front.
+    fn empty_bucket(&mut self, at: Pos, kind: FluidKind) -> bool {
+        let s = self.get(at);
+        if self.p.info(s).is_a("EndPortalBlock") || self.p.info(s).is_a("EndGatewayBlock") {
+            return false;
+        }
+        let may_replace = self.p.has_flag(s, flags::REPLACEABLE) || !self.p.has_flag(s, flags::SOLID);
+        let container = kind == FluidKind::Water
+            && self.p.info(s).is_a("SimpleWaterloggedBlock")
+            && self.p.has(s, P::Waterlogged)
+            && !self.p.flag(s, P::Waterlogged);
+        if !(self.is_air(s) || may_replace || container) {
+            return false;
+        }
+        if container {
+            self.set_block(at, self.p.with_flag(s, P::Waterlogged, true), flag::ALL);
+            let water = crate::fluids::Fluid { kind: FluidKind::Water, source: true, amount: 8, falling: false };
+            self.schedule_fluid(at, water, 5);
+            return true;
+        }
+        if may_replace && self.p.kind(s) != Kind::Liquid && !self.is_air(s) {
+            self.destroy_block(at, true, UPDATE_LIMIT);
+        }
+        let source = if kind == FluidKind::Water { self.p.t.water } else { self.p.t.lava };
+        let source = self.p.data.blocks[source as usize].default_state;
+        self.set_block(at, source, flag::ALL | flag::IMMEDIATE) || self.fluid_at(at).is_some_and(|f| f.source)
+    }
+
+    /// `BucketPickup.pickupBlock`: takes a source in front, returning the filled bucket.
+    fn pickup(&mut self, at: Pos) -> Option<&'static str> {
+        let s = self.get(at);
+        let info = self.p.info(s);
+        if self.p.kind(s) == Kind::Liquid {
+            let f = self.fluid(s)?;
+            if !f.source {
+                return None;
+            }
+            self.set_block(at, self.air(), flag::ALL | flag::IMMEDIATE);
+            return Some(if f.kind == FluidKind::Water { "minecraft:water_bucket" } else { "minecraft:lava_bucket" });
+        }
+        if info.is_a("SimpleWaterloggedBlock") && self.p.has(s, P::Waterlogged) {
+            if !self.p.flag(s, P::Waterlogged) {
+                return None;
+            }
+            let dry = self.p.with_flag(s, P::Waterlogged, false);
+            self.set_block(at, dry, flag::ALL);
+            if !self.can_survive(dry, at) {
+                self.destroy_block(at, true, UPDATE_LIMIT);
+            }
+            return Some("minecraft:water_bucket");
+        }
+        if info.is_a("BubbleColumnBlock") {
+            self.set_block(at, self.air(), flag::ALL | flag::IMMEDIATE);
+            return Some("minecraft:water_bucket");
+        }
+        if info.is_a("PowderSnowBlock") {
+            self.set_block(at, self.air(), flag::ALL | flag::IMMEDIATE);
+            return Some("minecraft:powder_snow_bucket");
+        }
+        if info.is_a("BucketPickup") {
+            self.note(at, "a bucket picks something up here that the simulator does not copy");
+        }
+        None
+    }
+}
