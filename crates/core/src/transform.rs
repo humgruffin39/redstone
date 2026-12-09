@@ -72,9 +72,7 @@ impl Mirror {
 
     pub fn dir(self, d: Dir) -> Dir {
         match (self, d) {
-            (Mirror::X, Dir::East | Dir::West) | (Mirror::Z, Dir::North | Dir::South) => {
-                d.opposite()
-            }
+            (Mirror::X, Dir::East | Dir::West) | (Mirror::Z, Dir::North | Dir::South) => d.opposite(),
             _ => d,
         }
     }
@@ -95,12 +93,7 @@ pub fn rotate_state(state: &BlockState, rot: Rotation) -> BlockState {
     if rot == Rotation::None {
         return state.clone();
     }
-    map_state(
-        state,
-        |d| rot.dir(d),
-        |r| (r + 4 * rot.quarter_turns() as i32) % 16,
-        false,
-    )
+    map_state(state, |d| rot.dir(d), |r| (r + 4 * rot.quarter_turns() as i32) % 16, false)
 }
 
 /// Mirrors one block state.
@@ -142,12 +135,7 @@ pub fn mirror_state(state: &BlockState, mirror: Mirror) -> BlockState {
     out
 }
 
-fn map_state(
-    state: &BlockState,
-    d: impl Fn(Dir) -> Dir,
-    r: impl Fn(i32) -> i32,
-    mirror: bool,
-) -> BlockState {
+fn map_state(state: &BlockState, d: impl Fn(Dir) -> Dir, r: impl Fn(i32) -> i32, mirror: bool) -> BlockState {
     let mut out = state.clone();
     if let Some(f) = state.get("facing").and_then(Dir::parse) {
         out = out.with("facing", d(f).name());
@@ -194,20 +182,9 @@ fn rail_shape(shape: &str, d: &impl Fn(Dir) -> Dir) -> Option<String> {
     let (a, b) = shape.split_once('_')?;
     let (a, b) = (d(Dir::parse(a)?), d(Dir::parse(b)?));
     if a.axis() == b.axis() {
-        return Some(
-            if a.axis() == crate::Axis::Z {
-                "north_south"
-            } else {
-                "east_west"
-            }
-            .into(),
-        );
+        return Some(if a.axis() == crate::Axis::Z { "north_south" } else { "east_west" }.into());
     }
-    let (ns, ew) = if a.axis() == crate::Axis::Z {
-        (a, b)
-    } else {
-        (b, a)
-    };
+    let (ns, ew) = if a.axis() == crate::Axis::Z { (a, b) } else { (b, a) };
     Some(format!("{ns}_{ew}"))
 }
 
@@ -222,11 +199,7 @@ pub fn transform_volume(v: &Volume, rot: Rotation, mirror: Mirror) -> Volume {
     for (p, s) in v.solid() {
         out.set(to(p), rotate_state(&mirror_state(s, mirror), rot));
     }
-    out.block_entities = v
-        .block_entities
-        .iter()
-        .map(|(p, n)| (to(*p), n.clone()))
-        .collect();
+    out.block_entities = v.block_entities.iter().map(|(p, n)| (to(*p), n.clone())).collect();
     // A negated axis also moves by one block: a block at 0 spans 0..1 and lands on -1..0.
     let cont = |x: f64, z: f64| -> (f64, f64) {
         let (x, z) = match mirror {
@@ -246,15 +219,8 @@ pub fn transform_volume(v: &Volume, rot: Rotation, mirror: Mirror) -> Volume {
         .iter()
         .map(|e| {
             let mut e = e.clone();
-            let (x, z) = cont(
-                e.pos[0] - v.area.min.x as f64,
-                e.pos[2] - v.area.min.z as f64,
-            );
-            e.pos = [
-                x - shift.x as f64 + v.area.min.x as f64,
-                e.pos[1],
-                z - shift.z as f64 + v.area.min.z as f64,
-            ];
+            let (x, z) = cont(e.pos[0] - v.area.min.x as f64, e.pos[2] - v.area.min.z as f64);
+            e.pos = [x - shift.x as f64 + v.area.min.x as f64, e.pos[1], z - shift.z as f64 + v.area.min.z as f64];
             e
         })
         .collect();
@@ -271,33 +237,15 @@ mod tests {
 
     #[test]
     fn rotates_common_properties() {
+        assert_eq!(rotate_state(&s("repeater[facing=north]"), Rotation::Cw90), s("repeater[facing=east]"));
+        assert_eq!(rotate_state(&s("oak_log[axis=x]"), Rotation::Cw90), s("oak_log[axis=z]"));
+        assert_eq!(rotate_state(&s("rail[shape=north_east]"), Rotation::Cw90), s("rail[shape=south_east]"));
+        assert_eq!(rotate_state(&s("rail[shape=ascending_west]"), Rotation::Cw90), s("rail[shape=ascending_north]"));
         assert_eq!(
-            rotate_state(&s("repeater[facing=north]"), Rotation::Cw90),
-            s("repeater[facing=east]")
-        );
-        assert_eq!(
-            rotate_state(&s("oak_log[axis=x]"), Rotation::Cw90),
-            s("oak_log[axis=z]")
-        );
-        assert_eq!(
-            rotate_state(&s("rail[shape=north_east]"), Rotation::Cw90),
-            s("rail[shape=south_east]")
-        );
-        assert_eq!(
-            rotate_state(&s("rail[shape=ascending_west]"), Rotation::Cw90),
-            s("rail[shape=ascending_north]")
-        );
-        assert_eq!(
-            rotate_state(
-                &s("redstone_wire[east=side,north=up,south=none,west=none]"),
-                Rotation::Cw90
-            ),
+            rotate_state(&s("redstone_wire[east=side,north=up,south=none,west=none]"), Rotation::Cw90),
             s("redstone_wire[east=up,north=none,south=side,west=none]")
         );
-        assert_eq!(
-            rotate_state(&s("oak_sign[rotation=15]"), Rotation::Cw90),
-            s("oak_sign[rotation=3]")
-        );
+        assert_eq!(rotate_state(&s("oak_sign[rotation=15]"), Rotation::Cw90), s("oak_sign[rotation=3]"));
     }
 
     #[test]

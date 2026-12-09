@@ -15,10 +15,7 @@ pub struct BlockState {
 
 impl BlockState {
     pub fn new(name: &str) -> Self {
-        BlockState {
-            name: full_name(name),
-            props: Vec::new(),
-        }
+        BlockState { name: full_name(name), props: Vec::new() }
     }
 
     pub fn air() -> Self {
@@ -36,29 +33,19 @@ impl BlockState {
         }
         let mut props = Vec::new();
         if let Some(rest) = rest {
-            let Some(body) = rest.strip_suffix(']') else {
-                bail!("bad block state `{s}`: missing `]`")
-            };
+            let Some(body) = rest.strip_suffix(']') else { bail!("bad block state `{s}`: missing `]`") };
             for kv in body.split(',').map(str::trim).filter(|kv| !kv.is_empty()) {
-                let Some((k, v)) = kv.split_once('=') else {
-                    bail!("bad property `{kv}` in `{s}`")
-                };
+                let Some((k, v)) = kv.split_once('=') else { bail!("bad property `{kv}` in `{s}`") };
                 props.push((k.trim().to_string(), v.trim().to_string()));
             }
         }
         props.sort();
         props.dedup_by(|a, b| a.0 == b.0);
-        Ok(BlockState {
-            name: full_name(name),
-            props,
-        })
+        Ok(BlockState { name: full_name(name), props })
     }
 
     pub fn get(&self, key: &str) -> Option<&str> {
-        self.props
-            .iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| v.as_str())
+        self.props.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
     }
 
     pub fn with(mut self, key: &str, value: &str) -> Self {
@@ -82,10 +69,7 @@ impl BlockState {
     }
 
     pub fn is_air(&self) -> bool {
-        matches!(
-            self.name.as_str(),
-            "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
-        )
+        matches!(self.name.as_str(), "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air")
     }
 
     /// The block id without the `minecraft:` namespace.
@@ -119,11 +103,7 @@ fn write_props(s: &mut String, props: &[(String, String)]) {
 
 /// Adds the `minecraft:` namespace to a bare id.
 pub fn full_name(name: &str) -> String {
-    if name.contains(':') {
-        name.to_string()
-    } else {
-        format!("minecraft:{name}")
-    }
+    if name.contains(':') { name.to_string() } else { format!("minecraft:{name}") }
 }
 
 impl fmt::Display for BlockState {
@@ -211,10 +191,7 @@ mod tests {
         assert_eq!(s.name, "minecraft:repeater");
         assert_eq!(s.to_string(), "repeater[delay=2,facing=north]");
         assert_eq!(s.full(), "minecraft:repeater[delay=2,facing=north]");
-        assert_eq!(
-            BlockState::parse("mod:thing").unwrap().to_string(),
-            "mod:thing"
-        );
+        assert_eq!(BlockState::parse("mod:thing").unwrap().to_string(), "mod:thing");
         assert!(BlockState::parse("stone[a=1").is_err());
     }
 

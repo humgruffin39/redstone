@@ -8,9 +8,7 @@ pub use fastnbt::Value as Nbt;
 pub fn read(bytes: &[u8]) -> Result<Nbt> {
     if bytes.starts_with(&[0x1f, 0x8b]) {
         let mut raw = Vec::new();
-        flate2::read::GzDecoder::new(bytes)
-            .read_to_end(&mut raw)
-            .context("bad gzip")?;
+        flate2::read::GzDecoder::new(bytes).read_to_end(&mut raw).context("bad gzip")?;
         return fastnbt::from_bytes(&raw).context("bad NBT");
     }
     fastnbt::from_bytes(bytes).context("bad NBT")
@@ -62,10 +60,7 @@ fn snbt(s: &mut String, v: &Nbt) {
                 if i > 0 {
                     s.push(',');
                 }
-                if k.chars()
-                    .all(|c| c.is_ascii_alphanumeric() || "_-.+".contains(c))
-                    && !k.is_empty()
-                {
+                if k.chars().all(|c| c.is_ascii_alphanumeric() || "_-.+".contains(c)) && !k.is_empty() {
                     s.push_str(k);
                 } else {
                     quote(s, k);

@@ -86,7 +86,8 @@ impl Server {
             std::thread::sleep(Duration::from_millis(200));
         };
         stream.set_nodelay(true)?;
-        let mut server = Server { child, stream: BufReader::new(stream), next_id: 1, game: inst.game.clone(), log: log_path };
+        let mut server =
+            Server { child, stream: BufReader::new(stream), next_id: 1, game: inst.game.clone(), log: log_path };
         let hello = server.call("hello", json!({}))?;
         log(&format!("ready in {:.1} s: {}", started.elapsed().as_secs_f64(), hello["game"].as_str().unwrap_or("?")));
         for c in &inst.profile.setup {
