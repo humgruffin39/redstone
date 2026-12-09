@@ -18,7 +18,82 @@ fn side(d: Dir) -> P {
 
 const SIDES: [Dir; 4] = [Dir::North, Dir::East, Dir::South, Dir::West];
 
+/// The property for any face of a `MultifaceBlock`.
+fn face(d: Dir) -> P {
+    match d {
+        Dir::Up => P::Up,
+        Dir::Down => P::Down,
+        d => side(d),
+    }
+}
+
 impl Sim {
+    /// `ScaffoldingBlock.getDistance`.
+    pub(crate) fn scaffolding_distance(&self, pos: Pos) -> u32 {
+        let below = self.get(pos.below());
+        let mut distance = 7;
+        if self.p.kind(below) == Kind::Scaffolding {
+            distance = self.p.index(below, P::Distance);
+        } else if self.sturdy(self.support(pos.below()), Dir::Up, Support::Full) {
+            return 0;
+        }
+        for d in SIDES {
+            let n = self.get(pos.offset(d));
+            if self.p.kind(n) == Kind::Scaffolding {
+                distance = distance.min(self.p.index(n, P::Distance) + 1);
+                if distance == 1 {
+                    break;
+                }
+            }
+        }
+        distance
+    }
+
+    /// `ScaffoldingBlock.tick`: works out its distance again, and falls or breaks at 7.
+    pub(crate) fn scaffolding_tick(&mut self, s: StateId, pos: Pos) {
+        let distance = self.scaffolding_distance(pos);
+        let bottom = distance > 0 && self.p.kind(self.get(pos.below())) != Kind::Scaffolding;
+        let new = self.p.with_flag(self.p.with_index(s, P::Distance, distance), P::Bottom, bottom);
+        if distance == 7 {
+            if self.p.index(s, P::Distance) == 7 {
+                self.fall(new, pos);
+            } else {
+                self.destroy_block(pos, true, 512);
+            }
+        } else if new != s {
+            self.set_block(pos, new, crate::level::flag::ALL);
+        }
+    }
+
+    /// `MultifaceBlock.canAttachTo`: a full face of its support or collision shape.
+    fn multiface_can_attach(&self, toward: Dir, n: Pos) -> bool {
+        let ns = self.support(n);
+        if self.sturdy(ns, toward.opposite(), Support::Full) {
+            return true;
+        }
+        match self.p.data.state(ns).collision {
+            rdk_core::data::Collision::Block => true,
+            rdk_core::data::Collision::Empty => false,
+            rdk_core::data::Collision::Shape { faces, .. } => {
+                self.p.data.faces[faces[toward.opposite() as usize] as usize].iter().all(|r| *r == 0xffff)
+            }
+        }
+    }
+
+    /// `MultifaceBlock.updateShape`: a face whose block is gone comes off, and with none left
+    /// the block goes.
+    pub(crate) fn multiface_update_shape(&self, s: StateId, dir: Dir, npos: Pos) -> StateId {
+        let any = |s: StateId| Dir::ALL.iter().any(|d| self.p.has(s, face(*d)) && self.p.flag(s, face(*d)));
+        if !any(s) {
+            return self.air();
+        }
+        if self.p.has(s, face(dir)) && self.p.flag(s, face(dir)) && !self.multiface_can_attach(dir, npos) {
+            let n = self.p.with_flag(s, face(dir), false);
+            return if any(n) { n } else { self.air() };
+        }
+        s
+    }
+
     /// `Block.isExceptionForConnection`.
     fn exception_for_connection(&self, s: StateId) -> bool {
         let info = self.p.info(s);

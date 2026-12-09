@@ -23,6 +23,11 @@ impl Sim {
         if !self.is_free(self.get(pos.below())) || pos.y < world::MIN_Y {
             return;
         }
+        self.fall(s, pos);
+    }
+
+    /// `FallingBlockEntity.fall`: the block leaves its fluid behind and starts falling.
+    pub(crate) fn fall(&mut self, s: StateId, pos: Pos) {
         let mut state = s;
         if self.p.has(s, P::Waterlogged) {
             state = self.p.with_flag(s, P::Waterlogged, false);

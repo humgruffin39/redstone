@@ -55,6 +55,11 @@ pub enum Kind {
     ConcretePowder,
     CarvedPumpkin,
     Composter,
+    Scaffolding,
+    /// Glow lichen, sculk veins, resin clumps and other `MultifaceBlock`s.
+    Multiface,
+    /// Heads and skulls, which show whether they are powered.
+    Skull,
     /// A block whose behaviour the simulator does not copy; its reactions are reported as uncertain.
     Unmodelled,
 }
@@ -101,6 +106,9 @@ const CLASSES: &[(&str, Kind)] = &[
     ("ConcretePowderBlock", Kind::ConcretePowder),
     ("CarvedPumpkinBlock", Kind::CarvedPumpkin),
     ("ComposterBlock", Kind::Composter),
+    ("ScaffoldingBlock", Kind::Scaffolding),
+    ("MultifaceBlock", Kind::Multiface),
+    ("AbstractSkullBlock", Kind::Skull),
     ("FallingBlock", Kind::Falling),
 ];
 
@@ -155,6 +163,9 @@ pub enum P {
     Up,
     Snowy,
     Level,
+    Down,
+    Distance,
+    Bottom,
 }
 
 const PROP_NAMES: &[(P, &str)] = &[
@@ -190,9 +201,12 @@ const PROP_NAMES: &[(P, &str)] = &[
     (P::Up, "up"),
     (P::Snowy, "snowy"),
     (P::Level, "level"),
+    (P::Down, "down"),
+    (P::Distance, "distance"),
+    (P::Bottom, "bottom"),
 ];
 
-const PROPS: usize = 32;
+const PROPS: usize = 40;
 
 /// Where one property sits in a block's state ids.
 #[derive(Clone, Copy)]

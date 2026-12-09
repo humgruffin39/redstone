@@ -528,3 +528,34 @@ fn a_dropped_item_falls_into_a_hopper_two_blocks_down() {
     assert_eq!(dispenser_items(&t, (0, 1, 0)), vec![("cobblestone".to_string(), 1)]);
     assert!(t.sim.entities().iter().all(|e| !e.alive), "the hopper took it");
 }
+
+#[test]
+fn scaffolding_counts_its_distance_and_breaks_when_its_support_goes() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 1, 0), "stone");
+    t.place((0, 2, 0), "scaffolding");
+    t.place((1, 2, 0), "scaffolding");
+    t.place((2, 2, 0), "scaffolding");
+    t.sim.run(2);
+    assert_eq!(t.name((0, 2, 0)), "scaffolding[bottom=false,distance=0,waterlogged=false]");
+    assert_eq!(t.name((2, 2, 0)), "scaffolding[bottom=true,distance=2,waterlogged=false]");
+    assert!(t.sim.mine(Pos::new(0, 1, 0)));
+    // They count each other up, one step a tick, until they reach 7 and break.
+    t.sim.run(20);
+    assert_eq!(t.name((0, 2, 0)), "air");
+    assert_eq!(t.name((2, 2, 0)), "air");
+}
+
+#[test]
+fn glow_lichen_comes_off_when_its_wall_goes_and_a_head_shows_power() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 1, 0), "stone");
+    t.put((1, 1, 0), "glow_lichen[west=true]");
+    assert!(t.sim.mine(Pos::new(0, 1, 0)));
+    assert_eq!(t.name((1, 1, 0)), "air");
+    t.place((3, 1, 0), "stone");
+    t.place((4, 1, 0), "skeleton_skull");
+    t.place((4, 1, 1), "lever[face=floor,facing=south]");
+    t.use_at((4, 1, 1));
+    assert!(t.name((4, 1, 0)).contains("powered=true"), "{}", t.name((4, 1, 0)));
+}

@@ -263,6 +263,12 @@ impl Sim {
                 p.with_flag(s, P::Enabled, true)
             }
             Kind::Lamp => p.with_flag(base, P::Lit, self.has_neighbor_signal(pos)),
+            Kind::Skull => p.with_flag(base, P::Powered, self.has_neighbor_signal(pos)),
+            Kind::Scaffolding => {
+                let distance = self.scaffolding_distance(pos);
+                let bottom = distance > 0 && p.kind(self.get(pos.below())) != Kind::Scaffolding;
+                p.with_flag(p.with_index(base, P::Distance, distance), P::Bottom, bottom)
+            }
             Kind::NoteBlock => self.note_instrument(base, pos),
             Kind::Lever | Kind::Button => {
                 return ctx.nearest_looking().into_iter().find_map(|d| {

@@ -61,6 +61,12 @@ impl Sim {
                 }
             }
             Kind::Hopper => self.hopper_check(s, pos),
+            Kind::Skull => {
+                let signal = self.has_neighbor_signal(pos);
+                if signal != self.p.flag(s, P::Powered) {
+                    self.set_block(pos, self.p.with_flag(s, P::Powered, signal), flag::CLIENTS);
+                }
+            }
             Kind::Dispenser => {
                 let trigger = self.has_neighbor_signal(pos)
                     || if self.rules.quasi_connectivity != 1 {
@@ -86,7 +92,7 @@ impl Sim {
     }
 
     /// `BlockState.updateShape`: the state the block becomes when its neighbour toward `dir` changes.
-    pub(crate) fn update_shape(&mut self, s: StateId, pos: Pos, dir: Dir, _npos: Pos, ns: StateId) -> StateId {
+    pub(crate) fn update_shape(&mut self, s: StateId, pos: Pos, dir: Dir, npos: Pos, ns: StateId) -> StateId {
         if self.fluid(s).is_some() {
             self.liquid_shape(s, pos, dir, ns);
         }
@@ -137,6 +143,11 @@ impl Sim {
                 }
             }
             Kind::Observer => self.observer_update_shape(s, pos, dir),
+            Kind::Scaffolding => {
+                self.schedule(pos, self.block(s), 1, crate::ticks::priority::NORMAL);
+                s
+            }
+            Kind::Multiface => self.multiface_update_shape(s, dir, npos),
             Kind::PistonHead => {
                 if dir.opposite() == self.p.dir(s, P::Facing) && !self.head_can_survive(s, pos) {
                     self.air()
@@ -238,6 +249,7 @@ impl Sim {
             }
             Kind::Tnt if fresh => self.tnt_check(pos, true),
             Kind::CarvedPumpkin if fresh => self.try_spawn_golem(pos),
+            Kind::Scaffolding => self.schedule(pos, self.block(s), 1, crate::ticks::priority::NORMAL),
             Kind::Composter if self.p.index(s, P::Level) == 7 => {
                 self.schedule(pos, self.block(s), 20, crate::ticks::priority::NORMAL)
             }
@@ -279,6 +291,7 @@ impl Sim {
     pub(crate) fn tick_block(&mut self, s: StateId, pos: Pos) {
         match self.p.kind(s) {
             Kind::Falling | Kind::ConcretePowder => self.falling_tick(s, pos),
+            Kind::Scaffolding => self.scaffolding_tick(s, pos),
             Kind::Repeater | Kind::Comparator => self.diode_tick(s, pos),
             Kind::RedstoneTorch | Kind::RedstoneWallTorch => self.torch_tick(s, pos),
             Kind::Observer => self.observer_tick(s, pos),
