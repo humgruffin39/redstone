@@ -23,6 +23,10 @@ pub const ORIGIN: Pos = Pos { x: 0, y: 100, z: 0 };
 /// Space around a case's blocks that is cleared and watched too.
 const MARGIN: i32 = 3;
 
+/// How much further out the bench is cleared before a case runs: water and lava a case left
+/// outside its area would flow into the next, and water flows 7 blocks.
+const FLOW_MARGIN: i32 = 8;
+
 /// A small world and what a person does to it.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Case {
@@ -200,7 +204,8 @@ impl Case {
         let area = self.area();
         let shift = |p: Pos| json!([p.x + ORIGIN.x, p.y + ORIGIN.y, p.z + ORIGIN.z]);
         let real_area = json!([shift(area.min), shift(area.max)]);
-        server.call("clear", json!({ "area": real_area }))?;
+        let m = Pos::new(FLOW_MARGIN, FLOW_MARGIN, FLOW_MARGIN);
+        server.call("clear", json!({ "area": [shift(area.min - m), shift(area.max + m)] }))?;
         let bes: std::collections::HashMap<(i32, i32, i32), &String> =
             self.block_entities.iter().map(|(x, y, z, b)| ((*x, *y, *z), b)).collect();
         let blocks: Vec<Value> = self
