@@ -1,0 +1,354 @@
+use crate::profile::{ModSource, Profile, expand};
+use anyhow::{Context, Result, anyhow, bail};
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+include!(concat!(env!("OUT_DIR"), "/mod_files.rs"));
+
+/// Dependencies every Fabric server provides itself.
+const BUILT_IN: &[&str] = &["minecraft", "java", "fabricloader", "fabric-loader", "mixinextras"];
+
+/// A server folder for one profile under `.rdk/instances`, ready to launch.
+pub struct Instance {
+    pub profile: Profile,
+    pub dir: PathBuf,
+    pub game: String,
+    pub java: PathBuf,
+    /// Mod ids that will load, with the file each comes from.
+    pub mods: BTreeMap<String, String>,
+}
+
+impl Instance {
+    /// Copies or downloads the game, picks the mods and builds the bench mod, skipping what is current.
+    pub fn prepare(home: &Path, profile: &Profile, log: &mut dyn FnMut(&str)) -> Result<Instance> {
+        let dir = home.join(".rdk").join("instances").join(&profile.name);
+        std::fs::create_dir_all(&dir)?;
+        let java = java(profile);
+        match profile.mirror_dir() {
+            Some(src) => mirror(&src, &dir, log)?,
+            None => download(profile, &dir, &java, log)?,
+        }
+        let game = game_version(&dir)?;
+        let mods = select_mods(profile, &dir, log)?;
+        let inst = Instance { profile: profile.clone(), dir, game, java, mods };
+        inst.build_mod(log)?;
+        Ok(inst)
+    }
+
+    fn build_mod(&self, log: &mut dyn FnMut(&str)) -> Result<()> {
+        let build = self.dir.join(".build");
+        let jar = self.dir.join("mods").join("rdk.jar");
+        let mut hash = sha1_smol::Sha1::new();
+        hash.update(self.game.as_bytes());
+        for (name, bytes) in MOD_FILES {
+            hash.update(name.as_bytes());
+            hash.update(bytes);
+        }
+        let stamp = hash.digest().to_string();
+        let stamp_file = build.join("stamp");
+        if jar.exists() && std::fs::read_to_string(&stamp_file).ok().as_deref() == Some(stamp.as_str()) {
+            return Ok(());
+        }
+        log("building the bench mod");
+        let _ = std::fs::remove_dir_all(&build);
+        let classes = build.join("classes");
+        let mut sources = Vec::new();
+        for (name, bytes) in MOD_FILES {
+            let p = build.join(name);
+            std::fs::create_dir_all(p.parent().unwrap())?;
+            std::fs::write(&p, bytes)?;
+            if name.ends_with(".java") {
+                sources.push(p);
+            }
+        }
+        let mut cp: Vec<PathBuf> = Vec::new();
+        jars_in(&self.dir.join("libraries"), &mut cp);
+        cp.push(self.dir.join("versions").join(&self.game).join(format!("server-{}.jar", self.game)));
+        let sep = if cfg!(windows) { ";" } else { ":" };
+        let cp = cp.iter().map(|p| p.to_string_lossy().into_owned()).collect::<Vec<_>>().join(sep);
+        let javac = sibling(&self.java, "javac");
+        let out = Command::new(&javac)
+            .args(["--release", "21", "-nowarn", "-encoding", "UTF-8", "-cp", &cp, "-d"])
+            .arg(&classes)
+            .args(&sources)
+            .output()
+            .with_context(|| format!("cannot run {}", javac.display()))?;
+        if !out.status.success() {
+            bail!("the bench mod does not compile against {}:\n{}", self.game, String::from_utf8_lossy(&out.stderr));
+        }
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&jar)?);
+        let opts = zip::write::SimpleFileOptions::default();
+        zip.start_file("META-INF/MANIFEST.MF", opts)?;
+        zip.write_all(b"Manifest-Version: 1.0\r\nFabric-Mapping-Namespace: official\r\n\r\n")?;
+        add_tree(&mut zip, &classes, &classes, opts)?;
+        add_tree(&mut zip, &build.join("resources"), &build.join("resources"), opts)?;
+        zip.finish()?;
+        std::fs::write(stamp_file, stamp)?;
+        Ok(())
+    }
+}
+
+fn add_tree(zip: &mut zip::ZipWriter<std::fs::File>, root: &Path, dir: &Path, opts: zip::write::SimpleFileOptions) -> Result<()> {
+    for e in std::fs::read_dir(dir)? {
+        let p = e?.path();
+        if p.is_dir() {
+            add_tree(zip, root, &p, opts)?;
+        } else {
+            let name = p.strip_prefix(root)?.to_string_lossy().replace('\\', "/");
+            zip.start_file(name, opts)?;
+            zip.write_all(&std::fs::read(&p)?)?;
+        }
+    }
+    Ok(())
+}
+
+fn java(profile: &Profile) -> PathBuf {
+    if let Some(j) = &profile.java {
+        return expand(j);
+    }
+    if let Some(home) = std::env::var_os("JAVA_HOME") {
+        let p = PathBuf::from(home).join("bin").join(if cfg!(windows) { "java.exe" } else { "java" });
+        if p.exists() {
+            return p;
+        }
+    }
+    PathBuf::from("java")
+}
+
+fn sibling(java: &Path, tool: &str) -> PathBuf {
+    match java.parent().filter(|p| !p.as_os_str().is_empty()) {
+        Some(dir) => dir.join(if cfg!(windows) { format!("{tool}.exe") } else { tool.to_string() }),
+        None => PathBuf::from(tool),
+    }
+}
+
+fn jars_in(dir: &Path, out: &mut Vec<PathBuf>) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            jars_in(&p, out);
+        } else if p.extension().is_some_and(|x| x == "jar") {
+            out.push(p);
+        }
+    }
+}
+
+/// Copies a file unless the copy already has the same size and is no older.
+fn copy_if_changed(from: &Path, to: &Path) -> Result<bool> {
+    let src = std::fs::metadata(from)?;
+    if let Ok(dst) = std::fs::metadata(to)
+        && dst.len() == src.len()
+        && dst.modified()? >= src.modified()?
+    {
+        return Ok(false);
+    }
+    std::fs::create_dir_all(to.parent().unwrap())?;
+    std::fs::copy(from, to)?;
+    Ok(true)
+}
+
+fn copy_tree(from: &Path, to: &Path) -> Result<usize> {
+    let mut n = 0;
+    for e in std::fs::read_dir(from).with_context(|| format!("cannot read {}", from.display()))? {
+        let p = e?.path();
+        let dest = to.join(p.file_name().unwrap());
+        if p.is_dir() {
+            n += copy_tree(&p, &dest)?;
+        } else if copy_if_changed(&p, &dest)? {
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
+fn mirror(src: &Path, dir: &Path, log: &mut dyn FnMut(&str)) -> Result<()> {
+    if !src.join("fabric-server-launch.jar").exists() {
+        bail!("{} is not a Fabric server folder: it has no fabric-server-launch.jar", src.display());
+    }
+    let mut n = 0;
+    for f in ["fabric-server-launch.jar", "fabric-server-launcher.properties"] {
+        if src.join(f).exists() && copy_if_changed(&src.join(f), &dir.join(f))? {
+            n += 1;
+        }
+    }
+    n += copy_tree(&src.join("libraries"), &dir.join("libraries"))?;
+    n += copy_tree(&src.join("versions"), &dir.join("versions"))?;
+    if n > 0 {
+        log(&format!("copied {n} game files from {}", src.display()));
+    }
+    Ok(())
+}
+
+fn download(profile: &Profile, dir: &Path, java: &Path, log: &mut dyn FnMut(&str)) -> Result<()> {
+    let (mc, loader) = (profile.minecraft.as_deref().unwrap(), profile.loader.as_deref().unwrap());
+    let launcher = dir.join("fabric-server-launch.jar");
+    if !launcher.exists() {
+        let installers: Value = ureq::get("https://meta.fabricmc.net/v2/versions/installer")
+            .call()?
+            .body_mut()
+            .read_json()?;
+        let installer = installers
+            .as_array()
+            .and_then(|a| a.iter().find(|i| i["stable"].as_bool() == Some(true)))
+            .and_then(|i| i["version"].as_str())
+            .ok_or_else(|| anyhow!("no stable Fabric installer listed"))?;
+        let url = format!("https://meta.fabricmc.net/v2/versions/loader/{mc}/{loader}/{installer}/server/jar");
+        log(&format!("downloading {url}"));
+        let bytes = ureq::get(&url).call()?.body_mut().with_config().limit(64 << 20).read_to_vec()?;
+        std::fs::write(&launcher, bytes)?;
+    }
+    if !dir.join("versions").join(mc).exists() {
+        // The launcher fetches the game and libraries, then stops at the unaccepted EULA.
+        log("downloading the game and its libraries");
+        let _ = std::fs::remove_file(dir.join("eula.txt"));
+        let out = Command::new(java).current_dir(dir).args(["-jar", "fabric-server-launch.jar", "nogui"]).output()?;
+        if !dir.join("versions").join(mc).exists() {
+            bail!("the Fabric launcher did not fetch the game:\n{}", String::from_utf8_lossy(&out.stdout));
+        }
+    }
+    Ok(())
+}
+
+fn game_version(dir: &Path) -> Result<String> {
+    let mut versions: Vec<String> = std::fs::read_dir(dir.join("versions"))
+        .context("the server folder has no versions folder")?
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    versions.sort();
+    versions.pop().ok_or_else(|| anyhow!("the server folder has no game version"))
+}
+
+/// One mod jar's identity: what it is, what it provides, what it needs.
+struct ModJar {
+    path: PathBuf,
+    id: String,
+    provides: BTreeSet<String>,
+    depends: Vec<String>,
+}
+
+fn read_mod_json(bytes: &[u8]) -> Option<Value> {
+    let text = String::from_utf8_lossy(bytes);
+    serde_json::from_str(&text)
+        .ok()
+        .or_else(|| serde_json::from_str(&text.replace(['\n', '\r', '\t'], " ")).ok())
+}
+
+fn read_jar(path: &Path) -> Result<Option<ModJar>> {
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(path)?)?;
+    let Some(json) = entry(&mut zip, "fabric.mod.json").and_then(|b| read_mod_json(&b)) else { return Ok(None) };
+    let mut provides: BTreeSet<String> = json["provides"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+        .unwrap_or_default();
+    let nested: Vec<String> = (0..zip.len())
+        .filter_map(|i| zip.by_index(i).ok().and_then(|f| f.name().ok().map(|n| n.to_string())))
+        .filter(|n| n.starts_with("META-INF/jars/") && n.ends_with(".jar"))
+        .collect();
+    for n in nested {
+        let Some(bytes) = entry(&mut zip, &n) else { continue };
+        let Ok(mut inner) = zip::ZipArchive::new(std::io::Cursor::new(bytes)) else { continue };
+        if let Some(j) = entry(&mut inner, "fabric.mod.json").and_then(|b| read_mod_json(&b)) {
+            provides.extend(j["id"].as_str().map(String::from));
+            if let Some(a) = j["provides"].as_array() {
+                provides.extend(a.iter().filter_map(|v| v.as_str().map(String::from)));
+            }
+        }
+    }
+    let id = json["id"].as_str().unwrap_or_default().to_string();
+    provides.insert(id.clone());
+    let depends = json["depends"].as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
+    Ok(Some(ModJar { path: path.to_path_buf(), id, provides, depends }))
+}
+
+fn entry<R: Read + std::io::Seek>(zip: &mut zip::ZipArchive<R>, name: &str) -> Option<Vec<u8>> {
+    let mut f = zip.by_name(name).ok()?;
+    let mut out = Vec::new();
+    f.read_to_end(&mut out).ok()?;
+    Some(out)
+}
+
+/// Puts the profile's mods into the instance: the mirrored server's minus exclusions, plus extras,
+/// keeping any excluded mod that a kept one needs.
+fn select_mods(profile: &Profile, dir: &Path, log: &mut dyn FnMut(&str)) -> Result<BTreeMap<String, String>> {
+    let mut all = Vec::new();
+    if let Some(src) = profile.mirror_dir() {
+        for e in std::fs::read_dir(src.join("mods")).into_iter().flatten().flatten() {
+            if e.path().extension().is_some_and(|x| x == "jar")
+                && let Some(m) = read_jar(&e.path())?
+            {
+                all.push(m);
+            }
+        }
+    }
+    let cache = dir.join(".mods");
+    for m in &profile.mods {
+        let path = match m {
+            ModSource::Path { path } => expand(path),
+            ModSource::Url { url, sha1 } => fetch(url, sha1.as_deref(), &cache, log)?,
+        };
+        all.push(read_jar(&path)?.ok_or_else(|| anyhow!("{} is not a Fabric mod", path.display()))?);
+    }
+    let mut keep: Vec<bool> = all.iter().map(|m| !profile.exclude.contains(&m.id)).collect();
+    loop {
+        let provided: BTreeSet<&str> = all
+            .iter()
+            .zip(&keep)
+            .filter(|(_, k)| **k)
+            .flat_map(|(m, _)| m.provides.iter().map(String::as_str))
+            .collect();
+        let missing: BTreeSet<String> = all
+            .iter()
+            .zip(&keep)
+            .filter(|(_, k)| **k)
+            .flat_map(|(m, _)| m.depends.iter())
+            .filter(|d| !BUILT_IN.contains(&d.as_str()) && !provided.contains(d.as_str()))
+            .cloned()
+            .collect();
+        let mut added = false;
+        for d in &missing {
+            if let Some(i) = (0..all.len()).find(|&i| !keep[i] && all[i].provides.contains(d)) {
+                log(&format!("keeping {} because another mod needs {d}", all[i].id));
+                keep[i] = true;
+                added = true;
+            }
+        }
+        if !added {
+            break;
+        }
+    }
+    let mods_dir = dir.join("mods");
+    let _ = std::fs::remove_dir_all(&mods_dir);
+    std::fs::create_dir_all(&mods_dir)?;
+    let mut out = BTreeMap::new();
+    for (m, k) in all.iter().zip(&keep) {
+        if *k {
+            let name = m.path.file_name().unwrap();
+            std::fs::copy(&m.path, mods_dir.join(name))?;
+            out.insert(m.id.clone(), name.to_string_lossy().into_owned());
+        }
+    }
+    Ok(out)
+}
+
+fn fetch(url: &str, sha1: Option<&str>, cache: &Path, log: &mut dyn FnMut(&str)) -> Result<PathBuf> {
+    std::fs::create_dir_all(cache)?;
+    let name = url.rsplit('/').next().unwrap_or("mod.jar");
+    let path = cache.join(name);
+    if !path.exists() {
+        log(&format!("downloading {url}"));
+        let bytes = ureq::get(url).call()?.body_mut().with_config().limit(256 << 20).read_to_vec()?;
+        if let Some(want) = sha1 {
+            let got = sha1_smol::Sha1::from(&bytes).digest().to_string();
+            if got != want.to_lowercase() {
+                bail!("{url} has sha1 {got}, not {want}");
+            }
+        }
+        std::fs::write(&path, bytes)?;
+    }
+    Ok(path)
+}
