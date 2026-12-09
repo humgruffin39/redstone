@@ -74,7 +74,8 @@ pub fn cause(method: &str) -> Option<Cause> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Copy {
     Copied,
-    /// Copied for the entities the simulator has, items and falling blocks, but not for mobs.
+    /// Copied for the entities the simulator has, items, falling blocks and minecarts, but not for
+    /// mobs.
     ForItems,
     /// Its answer depends on the state alone, which the data already holds.
     FromData,
@@ -82,7 +83,7 @@ pub enum Copy {
 }
 
 /// The block classes and methods the simulator copies: each class, then its methods. A method
-/// marked `~` is copied only for the entities the simulator has, items and falling blocks.
+/// marked `~` is copied only for the entities the simulator has, items, falling blocks and minecarts.
 const COPIED: &[(&str, &str)] = &[
     (
         "RedstoneWireBlock",
@@ -451,6 +452,8 @@ const COPIED: &[(&str, &str)] = &[
     ("DriedGhastBlock", "randomTick"),
     ("NetherPortalBlock", "randomTick"),
     ("SpreadingSnowyBlock", "randomTick"),
+    // minecarts
+    ("DetectorRailBlock", "entityInside getAnalogOutputSignal hasAnalogOutputSignal"),
 ];
 
 /// Signal and comparator methods whose answer the data holds when it depends on the state alone:
@@ -538,7 +541,9 @@ pub fn entity_lines(data: &GameData) -> Vec<(String, Copy)> {
     data.entities
         .iter()
         .map(|(id, _)| {
-            let have = id == "minecraft:item" || id == "minecraft:falling_block";
+            let have = id == "minecraft:item"
+                || id == "minecraft:falling_block"
+                || crate::minecart::CartKind::from_id(id).is_some();
             (id.clone(), if have { Copy::Copied } else { Copy::Missing })
         })
         .collect()

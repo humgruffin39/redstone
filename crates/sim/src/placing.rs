@@ -86,12 +86,12 @@ impl Click {
 const SIN_SCALE: f64 = 10430.378350470453;
 
 /// `Mth.sin`: a 65536-entry table lookup, whose rounding decides ties between directions.
-fn sin(x: f64) -> f32 {
+pub(crate) fn sin(x: f64) -> f32 {
     let i = ((x * SIN_SCALE) as i64 & 65535) as f64;
     (i / SIN_SCALE).sin() as f32
 }
 
-fn cos(x: f64) -> f32 {
+pub(crate) fn cos(x: f64) -> f32 {
     let i = ((x * SIN_SCALE + 16384.0) as i64 & 65535) as f64;
     (i / SIN_SCALE).sin() as f32
 }

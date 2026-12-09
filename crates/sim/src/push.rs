@@ -178,6 +178,9 @@ impl Sim {
         let v = step(d);
         let before = self.entities[i].pos;
         self.entity_move_by(i, [delta * v[0], delta * v[1], delta * v[2]], true);
+        if matches!(self.entities[i].kind, crate::entity::EntityKind::Minecart(_)) {
+            self.minecart_moved(i);
+        }
         let after = self.entities[i].pos;
         self.apply_effects_between(i, before, after);
         self.entities[i].moves.pop();

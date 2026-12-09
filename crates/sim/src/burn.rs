@@ -114,6 +114,11 @@ impl Sim {
 
     /// `Entity.hurtServer`: only items take damage among the entities the simulator moves.
     pub(crate) fn hurt(&mut self, i: usize, source: &'static str, amount: f32) -> bool {
+        if self.entities[i].alive && matches!(self.entities[i].kind, EntityKind::Minecart(_)) {
+            let at = self.entities[i].block_pos();
+            self.note(at, format!("a minecart is hurt by {source}, which can break it; the simulator does not copy that"));
+            return false;
+        }
         if !self.entities[i].alive || !matches!(self.entities[i].kind, EntityKind::Item { .. }) {
             return false;
         }

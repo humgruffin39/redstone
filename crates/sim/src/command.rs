@@ -232,7 +232,7 @@ impl Sim {
 }
 
 /// `String.equalsIgnoreCase`: UTF-16 units compared through their simple upper and lower cases.
-fn java_eq_ignore_case(a: &str, b: &str) -> bool {
+pub(crate) fn java_eq_ignore_case(a: &str, b: &str) -> bool {
     let (a, b): (Vec<u16>, Vec<u16>) = (a.encode_utf16().collect(), b.encode_utf16().collect());
     let one = |c: char, up: bool| {
         let mut m: Vec<char> = if up { c.to_uppercase().collect() } else { c.to_lowercase().collect() };

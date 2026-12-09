@@ -225,7 +225,6 @@ const NOT_FOR_ITEMS: &[&str] = &[
     "LilyPadBlock",
     "CropBlock",
     "ButtonBlock",
-    "DetectorRailBlock",
 ];
 
 /// `AABB.intersects(BlockPos)`.
@@ -434,6 +433,12 @@ impl Sim {
         match self.p.kind(s) {
             Kind::Hopper => self.hopper_entity_inside(p, i),
             Kind::BubbleColumn => self.bubble_inside(i, s, p, precise),
+            // `DetectorRailBlock.entityInside`: any entity makes an unpowered one look for minecarts.
+            Kind::DetectorRail => {
+                if !self.p.flag(s, crate::blocks::P::Powered) {
+                    self.detector_check(s, p);
+                }
+            }
             Kind::PressurePlate => {
                 let old = self.own_signal(s, p);
                 if old == 0 {

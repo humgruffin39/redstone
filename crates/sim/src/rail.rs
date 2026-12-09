@@ -38,7 +38,7 @@ impl Sim {
     }
 
     /// `BaseRailBlock.isRail`.
-    fn is_rail(&self, s: StateId) -> bool {
+    pub(crate) fn is_rail(&self, s: StateId) -> bool {
         let info = self.p.info(s);
         info.has_tag("minecraft:rails") && info.is_a("BaseRailBlock")
     }
@@ -361,22 +361,28 @@ impl Sim {
         self.has_neighbor_signal(pos) || self.powered_rail_signal(pos, s, forward, depth + 1)
     }
 
-    /// `DetectorRailBlock.checkPressed`, with no minecarts in the simulator.
+    /// `DetectorRailBlock.checkPressed`: powered while a minecart is on it, checked again every
+    /// 20 ticks while it is.
     pub(crate) fn detector_check(&mut self, s: StateId, pos: Pos) {
         if !self.can_survive(s, pos) || !self.is(self.get(pos), self.block(s)) {
             return;
         }
-        self.note(pos, "detects minecarts, which the simulator does not have");
-        if self.p.flag(s, P::Powered) {
-            let off = self.p.with_flag(s, P::Powered, false);
-            self.set_block(pos, off, flag::ALL);
-            for c in shape_connections(pos, self.rail_shape(off)) {
+        let was = self.p.flag(s, P::Powered);
+        let should = !self.detector_carts(pos, false).is_empty();
+        if should != was {
+            let new = self.p.with_flag(s, P::Powered, should);
+            self.set_block(pos, new, flag::ALL);
+            // `updatePowerToConnected`.
+            for c in shape_connections(pos, self.rail_shape(new)) {
                 let cs = self.get(c);
                 self.neighbor_changed_full(cs, c, self.block(cs), false);
             }
             let b = self.block(s);
             self.update_neighbors_at(pos, b);
             self.update_neighbors_at(pos.below(), b);
+        }
+        if should {
+            self.schedule(pos, self.block(s), 20, crate::ticks::priority::NORMAL);
         }
         self.update_neighbour_for_output_signal(pos, self.block(s));
     }

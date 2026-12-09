@@ -11,7 +11,7 @@ use rdk_core::{Dir, Pos};
 
 /// The slot rules of a container block entity.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Rules {
+pub(crate) enum Rules {
     Plain,
     Hopper,
     Shulker,
@@ -23,16 +23,19 @@ enum Rules {
 /// A container as `HopperBlockEntity.getContainerAt` finds it: one block entity, or the two
 /// halves of a double chest, first then second.
 #[derive(Clone, Copy, Debug)]
-enum Cont {
+pub(crate) enum Cont {
     One(Pos, Rules),
     Two(Pos, Pos),
     /// `ComposterBlock.getContainer`, which has no block entity: what it takes depends on its level.
     Composter(Pos, Compost),
+    /// A chest or hopper minecart (`AbstractMinecartContainer`), by its index among the entities.
+    /// Its `setChanged` does nothing.
+    Cart(usize),
 }
 
 /// The three containers a composter gives.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Compost {
+pub(crate) enum Compost {
     /// Below level 7: takes one compostable item from above.
     Input,
     /// Level 7, waiting to turn into bone meal: takes and gives nothing.
@@ -50,7 +53,7 @@ fn bone_meal() -> &'static Stack {
 fn slot_rules(c: Cont) -> Rules {
     match c {
         Cont::One(_, r) => r,
-        Cont::Two(..) | Cont::Composter(..) => Rules::Plain,
+        Cont::Two(..) | Cont::Composter(..) | Cont::Cart(_) => Rules::Plain,
     }
 }
 
@@ -72,9 +75,17 @@ impl Sim {
         }
     }
 
-    /// `HopperBlockEntity.getContainerAt`, for block containers; containers whose rules the
-    /// simulator does not copy are noted and treated as absent.
+    /// `HopperBlockEntity.getContainerAt(level, pos)`: the block's container, or else a container
+    /// minecart in the block.
     fn container_at(&mut self, pos: Pos) -> Option<Cont> {
+        let c = [pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5];
+        self.container_at_point(pos, c)
+    }
+
+    /// `HopperBlockEntity.getContainerAt(level, pos, state, x, y, z)`: the block's container, or
+    /// else a container minecart in the block-sized box around the point; containers whose rules
+    /// the simulator does not copy are noted and treated as absent.
+    pub(crate) fn container_at_point(&mut self, pos: Pos, at: [f64; 3]) -> Option<Cont> {
         let s = self.get(pos);
         let info = self.p.info(s);
         if info.is_a("ComposterBlock") {
@@ -104,8 +115,9 @@ impl Sim {
                     .any(|c| info.is_a(c))
             {
                 self.note(pos, "items moving in or out of this block are not simulated");
+                return None;
             }
-            return None;
+            return self.entity_container_at(pos, at).map(Cont::Cart);
         };
         self.inv(pos)?;
         if info.is_a("ChestBlock") && self.p.has(s, P::Type) {
@@ -129,6 +141,7 @@ impl Sim {
 
     fn size(&self, c: Cont) -> usize {
         match c {
+            Cont::Cart(i) => self.cart_inv(i).map_or(0, |inv| inv.items.len()),
             Cont::One(p, _) => self.inv(p).map_or(0, |i| i.items.len()),
             Cont::Two(a, b) => self.size(Cont::One(a, Rules::Plain)) + self.size(Cont::One(b, Rules::Plain)),
             Cont::Composter(_, m) => (m != Compost::Full) as usize,
@@ -139,6 +152,7 @@ impl Sim {
     fn locate(&self, c: Cont, slot: usize) -> (Pos, usize) {
         match c {
             Cont::One(p, _) | Cont::Composter(p, _) => (p, slot),
+            Cont::Cart(_) => unreachable!("a minecart's slots are not in a block entity"),
             Cont::Two(a, b) => {
                 let n = self.inv(a).map_or(0, |i| i.items.len());
                 if slot < n { (a, slot) } else { (b, slot - n) }
@@ -150,11 +164,20 @@ impl Sim {
         if let Cont::Composter(_, m) = c {
             return (m == Compost::Output && slot == 0).then(bone_meal);
         }
+        if let Cont::Cart(i) = c {
+            return self.cart_inv(i)?.items.get(slot)?.as_ref();
+        }
         let (p, i) = self.locate(c, slot);
         self.inv(p)?.items.get(i)?.as_ref()
     }
 
     fn put_stack(&mut self, c: Cont, slot: usize, st: Option<Stack>) {
+        if let Cont::Cart(i) = c {
+            if let Some(inv) = self.cart_inv_mut(i) {
+                inv.items[slot] = st.filter(|s| s.count > 0);
+            }
+            return;
+        }
         let (p, i) = self.locate(c, slot);
         if let Some(inv) = self.inv_mut(p) {
             inv.items[i] = st.filter(|s| s.count > 0);
@@ -272,7 +295,7 @@ impl Sim {
                 let s = self.get(p);
                 self.set_block(p, self.p.with_index(s, P::Level, 0), flag::ALL);
             }
-            Cont::Composter(..) => {}
+            Cont::Composter(..) | Cont::Cart(_) => {}
             Cont::One(p, _) => self.be_changed(p),
             Cont::Two(a, b) => {
                 self.be_changed(a);
@@ -285,6 +308,10 @@ impl Sim {
     /// item in their input slot.
     fn set_item(&mut self, c: Cont, slot: usize, st: Option<Stack>) {
         if let Cont::Composter(..) = c {
+            return;
+        }
+        if let Cont::Cart(_) = c {
+            self.put_stack(c, slot, st);
             return;
         }
         let was = self.item(c, slot).cloned();
@@ -318,14 +345,14 @@ impl Sim {
         let Some(mut st) = self.item(c, slot).cloned() else { return };
         st.count -= 1;
         self.put_stack(c, slot, Some(st));
-        if slot_rules(c) != Rules::Hopper {
+        if slot_rules(c) != Rules::Hopper && !matches!(c, Cont::Cart(_)) {
             let (p, _) = self.locate(c, slot);
             self.be_changed(p);
         }
     }
 
     /// `HopperBlockEntity.addItem(from, container, stack, direction)`: what is left over.
-    fn add_item(&mut self, from: Option<Cont>, to: Cont, mut st: Stack, face: Option<Dir>) -> Option<Stack> {
+    pub(crate) fn add_item(&mut self, from: Option<Cont>, to: Cont, mut st: Stack, face: Option<Dir>) -> Option<Stack> {
         let slots = match face {
             Some(f) if Self::worldly(to) => self.slots_for(to, f),
             _ => (0..self.size(to)).collect(),
@@ -455,10 +482,13 @@ impl Sim {
         false
     }
 
-    /// `HopperBlockEntity.addItem(container, itemEntity)`: true only when it takes all of it.
     fn hopper_take_entity(&mut self, pos: Pos, i: usize) -> bool {
+        self.take_entity_into(Cont::One(pos, Rules::Hopper), i)
+    }
+
+    /// `HopperBlockEntity.addItem(container, itemEntity)`: true only when it takes all of it.
+    pub(crate) fn take_entity_into(&mut self, me: Cont, i: usize) -> bool {
         let Some(st) = self.take_item_entity(i) else { return false };
-        let me = Cont::One(pos, Rules::Hopper);
         let left = self.add_item(None, me, st, None);
         let all = left.is_none();
         self.set_item_entity(i, left);
@@ -482,7 +512,12 @@ impl Sim {
             }
             return false;
         };
-        let me = Cont::One(pos, Rules::Hopper);
+        self.take_from(Cont::One(pos, Rules::Hopper), from)
+    }
+
+    /// The pulling half of `HopperBlockEntity.suckInItems`: one item from the first slot of
+    /// `from` that gives one (`tryTakeInItemFromSlot`).
+    pub(crate) fn take_from(&mut self, me: Cont, from: Cont) -> bool {
         for slot in self.slots_for(from, Dir::Down) {
             let Some(st) = self.item(from, slot).cloned() else { continue };
             if !self.can_take(from, &st, slot, Dir::Down) {

@@ -20,6 +20,8 @@ pub enum EntityKind {
     FallingBlock { state: StateId, time: i32, cancel_drop: bool, hurts: Option<(f32, i32)> },
     /// `ItemEntity`.
     Item { stack: Stack, age: i32, pickup_delay: i32 },
+    /// `AbstractMinecart` and its subclasses.
+    Minecart(Box<crate::minecart::Cart>),
 }
 
 /// An entity the simulator moves.
@@ -88,6 +90,7 @@ impl Entity {
         match self.kind {
             EntityKind::FallingBlock { .. } => (0.98, 0.98),
             EntityKind::Item { .. } => (0.25, 0.25),
+            EntityKind::Minecart(_) => (0.98, 0.7),
         }
     }
 
@@ -109,8 +112,12 @@ impl Entity {
         Pos::new(cell(self.pos[0]), cell(self.pos[1]), cell(self.pos[2]))
     }
 
+    /// `getGravity`: a minecart in water falls slower (`AbstractMinecart.getDefaultGravity`).
     pub(crate) fn gravity(&self) -> f64 {
-        0.04
+        match self.kind {
+            EntityKind::Minecart(_) if self.in_water > 0.0 => 0.005,
+            _ => 0.04,
+        }
     }
 }
 
@@ -627,7 +634,7 @@ impl Sim {
         let e = &self.entities[i];
         match e.kind {
             EntityKind::FallingBlock { .. } => false,
-            EntityKind::Item { .. } => e.in_water > 0.0,
+            EntityKind::Item { .. } | EntityKind::Minecart(_) => e.in_water > 0.0,
         }
     }
 
@@ -668,8 +675,10 @@ impl Sim {
             let reduction = if info.is_a("BedBlock") || info.is_a("ShelfMushroomBlock") { 0.5f32 } else { 0.0 };
             fall * (1.0f32 - reduction) as f64
         };
-        if matches!(self.entities[i].kind, EntityKind::FallingBlock { .. }) {
-            self.falling_fall_damage(i, fall);
+        match self.entities[i].kind {
+            EntityKind::FallingBlock { .. } => self.falling_fall_damage(i, fall),
+            EntityKind::Minecart(_) => self.minecart_fall_damage(i, fall),
+            EntityKind::Item { .. } => {}
         }
     }
 
@@ -704,9 +713,13 @@ impl Sim {
         self.entities[i].vel = after;
     }
 
-    /// `Entity.getBlockSpeedFactor`.
+    /// `Entity.getBlockSpeedFactor`, which a minecart on a rail ignores
+    /// (`AbstractMinecart.getBlockSpeedFactor`).
     fn speed_factor(&self, i: usize) -> f32 {
         let here = self.get(self.entities[i].block_pos());
+        if matches!(self.entities[i].kind, EntityKind::Minecart(_)) && self.p.info(here).has_tag("minecraft:rails") {
+            return 1.0;
+        }
         let f = self.p.data.blocks[self.block(here) as usize].motion[1];
         let id = &self.p.info(here).id;
         if id == "minecraft:water" || id == "minecraft:bubble_column" || f != 1.0 {
@@ -859,6 +872,7 @@ impl Sim {
             match self.entities[i].kind {
                 EntityKind::FallingBlock { .. } => self.falling_entity_tick(i),
                 EntityKind::Item { .. } => self.item_tick(i),
+                EntityKind::Minecart(_) => self.minecart_tick(i),
             }
             self.ctx = saved;
         }

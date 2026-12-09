@@ -270,6 +270,9 @@ impl Sim {
         if info.is_a("ChestBlock") {
             return self.chest_signal(s, pos);
         }
+        if self.p.kind(s) == Kind::DetectorRail {
+            return self.detector_analog(s, pos);
+        }
         if let Some(n) = self.be_analog(s) {
             return n;
         }
@@ -425,11 +428,11 @@ impl Sim {
 }
 
 /// The summed fullness of each slot, as `getRedstoneSignalFromContainer` adds it up.
-fn fill(inv: &crate::world::Inventory) -> f32 {
+pub(crate) fn fill(inv: &crate::world::Inventory) -> f32 {
     inv.items.iter().flatten().map(|st| st.count as f32 / st.max.clamp(1, 99) as f32).sum()
 }
 
 /// `Mth.lerpDiscrete(t, 0, 15)`.
-fn lerp_discrete(t: f32) -> i32 {
+pub(crate) fn lerp_discrete(t: f32) -> i32 {
     (t * 14.0).floor() as i32 + if t > 0.0 { 1 } else { 0 }
 }
