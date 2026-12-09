@@ -102,6 +102,13 @@ impl Sim {
                 self.note(pos, "puts a skull on what stands in front, which the simulator does not check");
                 Some(st)
             }
+        } else if how.starts_with("MinecartDispenseItemBehavior") {
+            // With no rail to put it on, it is thrown out as `DefaultDispenseItemBehavior` would.
+            if self.dispense_minecart(pos, facing, &st.item) {
+                Some(Stack { count: st.count - 1, ..st })
+            } else {
+                self.thrown(pos, st)
+            }
         } else if how.is_empty() || how == "equipment" {
             if how == "equipment" {
                 self.note(pos, "puts armour on what stands in front, which the simulator does not check");
