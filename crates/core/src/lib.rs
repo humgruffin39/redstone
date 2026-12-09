@@ -1,5 +1,7 @@
 //! Positions, block states and volumes shared by every part of the kit.
 
+pub mod brewing;
+pub mod cooking;
 pub mod data;
 mod geom;
 pub mod nbt;

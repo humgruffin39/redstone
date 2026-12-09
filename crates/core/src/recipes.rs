@@ -25,8 +25,8 @@ pub enum RecipeKind {
         max: usize,
         add_count: bool,
     },
-    /// A recipe with code of its own, by its type.
-    Special(String),
+    /// A recipe with code of its own, by its type, with its data file's fields.
+    Special(String, Value),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -110,7 +110,7 @@ impl Recipe {
                     add_count: v.get("add_material_count_to_result").and_then(Value::as_bool).unwrap_or(false),
                 }
             }
-            _ => RecipeKind::Special(ty),
+            _ => RecipeKind::Special(ty, v.clone()),
         };
         Some(Recipe { id, kind, result, count, result_components })
     }
@@ -201,8 +201,11 @@ impl GameData {
                         }
                     }
                 }
-                RecipeKind::Special(ty) => {
-                    special.push(ty.as_str());
+                RecipeKind::Special(ty, v) => {
+                    let cells: Vec<Option<&str>> = input.iter().map(|c| c.map(|c| c.item.as_str())).collect();
+                    if self.special_may_match(ty, v, &cells, w, h) {
+                        special.push(r.id.as_str());
+                    }
                     false
                 }
             };
@@ -236,7 +239,119 @@ impl GameData {
         if special.is_empty() {
             Ok(None)
         } else {
-            Err("no plain recipe matches; a special recipe (dyeing, fireworks and the like) might".to_string())
+            Err(format!("{} may craft this; what it gives is not simulated", special.join(" or ")))
+        }
+    }
+
+    /// Whether a recipe with code of its own may match the grid, by its `matches` as far as items
+    /// tell: what also hangs on components (banner patterns, book contents, map scale, damage)
+    /// counts as a match. `cells` is the grid trimmed to its items, `w` by `h`.
+    fn special_may_match(&self, ty: &str, v: &Value, cells: &[Option<&str>], w: usize, h: usize) -> bool {
+        let ing = |k: &str| v.get(k).and_then(ingredient);
+        let is = |k: &str, item: &str| ing(k).is_some_and(|i| self.takes(&i, item));
+        let items: Vec<&str> = cells.iter().flatten().copied().collect();
+        let n = items.len();
+        let at = |x: usize, y: usize| cells.get(x + y * w).copied().flatten();
+        match ty {
+            "crafting_dye" | "crafting_special_firework_star_fade" => {
+                // The target once, and dyes otherwise; the fade checks for a dye first.
+                let dye_first = ty != "crafting_dye";
+                let mut target = false;
+                let mut dye = false;
+                for &it in &items {
+                    if dye_first && is("dye", it) {
+                        dye = true;
+                    } else if is("target", it) {
+                        if target {
+                            return false;
+                        }
+                        target = true;
+                    } else if is("dye", it) {
+                        dye = true;
+                    } else {
+                        return false;
+                    }
+                }
+                n >= 2 && target && dye
+            }
+            "crafting_imbue" => {
+                w == 3
+                    && h == 3
+                    && n == 9
+                    && (0..3).all(|y| {
+                        (0..3).all(|x| {
+                            at(x, y).is_some_and(|it| is(if (x, y) == (1, 1) { "source" } else { "material" }, it))
+                        })
+                    })
+            }
+            "crafting_decorated_pot" => {
+                w == 3
+                    && h == 3
+                    && n == 4
+                    && [("back", 1, 0), ("left", 0, 1), ("right", 2, 1), ("front", 1, 2)]
+                        .iter()
+                        .all(|&(k, x, y)| at(x, y).is_some_and(|it| is(k, it)))
+            }
+            "crafting_special_bannerduplicate" => n == 2 && items.iter().all(|it| is("banner", it)),
+            "crafting_special_bookcloning" => {
+                let sources = items.iter().filter(|it| is("source", it)).count();
+                n >= 2 && sources == 1 && items.iter().all(|it| is("source", it) || is("material", it))
+            }
+            "crafting_special_firework_rocket" => {
+                let (mut shell, mut fuel) = (0, 0);
+                for &it in &items {
+                    if is("shell", it) {
+                        shell += 1;
+                    } else if is("fuel", it) {
+                        fuel += 1;
+                    } else if !is("star", it) {
+                        return false;
+                    }
+                }
+                n >= 2 && shell == 1 && (1..=3).contains(&fuel)
+            }
+            "crafting_special_firework_star" => {
+                let shapes: Vec<Ingredient> =
+                    v.get("shapes").and_then(Value::as_object).map_or(Vec::new(), |m| {
+                        m.values().filter_map(ingredient).collect()
+                    });
+                let (mut twinkle, mut trail, mut fuel, mut dye, mut shape) = (0, 0, 0, false, 0);
+                for &it in &items {
+                    if is("twinkle", it) {
+                        twinkle += 1;
+                    } else if is("trail", it) {
+                        trail += 1;
+                    } else if is("fuel", it) {
+                        fuel += 1;
+                    } else if is("dye", it) {
+                        dye = true;
+                    } else if shapes.iter().any(|s| self.takes(s, it)) {
+                        shape += 1;
+                    } else {
+                        return false;
+                    }
+                }
+                n >= 2 && twinkle <= 1 && trail <= 1 && fuel == 1 && shape <= 1 && dye
+            }
+            "crafting_special_mapextending" => {
+                w == 3
+                    && h == 3
+                    && n == 9
+                    && (0..3).all(|y| {
+                        (0..3).all(|x| at(x, y).is_some_and(|it| is(if (x, y) == (1, 1) { "map" } else { "material" }, it)))
+                    })
+            }
+            // Two of one item that takes damage; such items stack to one, though not all that do
+            // take damage.
+            "crafting_special_repairitem" => {
+                n == 2 && items[0] == items[1] && self.item(items[0]).is_some_and(|i| i.max_stack == 1)
+            }
+            "crafting_special_shielddecoration" => {
+                let banners = items.iter().filter(|it| is("banner", it)).count();
+                n == 2 && banners == 1 && items.iter().any(|it| !is("banner", it) && is("target", it))
+            }
+            // A kind the simulator has not read may match anything.
+            _ => true,
         }
     }
 

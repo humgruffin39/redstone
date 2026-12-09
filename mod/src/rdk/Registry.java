@@ -49,7 +49,7 @@ final class Registry {
         "useWithoutItem", "useItemOn", "triggerEvent", "getSignal", "getDirectSignal", "isSignalSource",
         "hasAnalogOutputSignal", "getAnalogOutputSignal", "canSurvive", "entityInside", "onProjectileHit",
         "getStateForPlacement", "setPlacedBy", "playerWillDestroy", "onRemove", "stepOn", "fallOn",
-        "shouldRedstoneWireConnectTo", "ownSignal");
+        "shouldRedstoneWireConnectTo", "ownSignal", "mayPlaceOn", "canAttachTo");
 
     static final int AIR = 1, CONDUCTOR = 2, SIGNAL_SOURCE = 4, ANALOG = 8, BLOCK_ENTITY = 16, REPLACEABLE = 32,
         FLUID = 64, FULL_COLLISION = 128, OCCLUDES = 256, RANDOM_TICKS = 512, SOLID = 1024, EMPTY_COLLISION = 2048;
@@ -86,6 +86,16 @@ final class Registry {
             var rem = i.getCraftingRemainder();
             it.add(rem == null ? "" : BuiltInRegistries.ITEM.getKey(rem.item().value()).toString());
             it.add(compost(stack));
+            JsonArray resists = new JsonArray();
+            var resistant = stack.get(DataComponents.DAMAGE_RESISTANT);
+            if (resistant != null) {
+                resistant.types().stream().flatMap(h -> h.unwrapKey().stream())
+                    .map(k -> k.identifier().toString()).sorted().forEach(resists::add);
+            }
+            it.add(resists);
+            it.add(brewingFuel(stack));
+            it.add(stack.getOrDefault(DataComponents.MAX_DAMAGE, 0));
+            it.add(cookingFuel(stack));
             items.add(it);
         }
         o.add("items", items);
@@ -123,6 +133,7 @@ final class Registry {
         o.addProperty("id", BuiltInRegistries.BLOCK.getKey(b).toString());
         JsonArray classes = new JsonArray();
         JsonArray overrides = new JsonArray();
+        JsonObject declared = new JsonObject();
         Set<String> seen = new HashSet<>();
         Set<String> interfaces = new java.util.TreeSet<>();
         for (Class<?> c = b.getClass(); c != null && c != BlockBehaviour.class; c = c.getSuperclass()) {
@@ -134,14 +145,17 @@ final class Registry {
             for (Method m : c.getDeclaredMethods()) {
                 if (BEHAVIOUR.contains(m.getName()) && seen.add(m.getName())) {
                     overrides.add(m.getName());
+                    declared.addProperty(m.getName(), c.getSimpleName());
                 }
             }
         }
         interfaces.forEach(classes::add);
         o.add("classes", classes);
         o.add("overrides", overrides);
+        o.add("declared", declared);
         o.add("fields", fields(b));
         o.addProperty("hardness", b.defaultDestroyTime());
+        o.addProperty("ignite", igniteOdds(b));
         o.addProperty("item", BuiltInRegistries.ITEM.getKey(b.asItem()).toString());
         JsonArray tags = new JsonArray();
         b.builtInRegistryHolder().tags().map(t -> t.location().toString()).sorted().forEach(tags::add);
@@ -299,11 +313,69 @@ final class Registry {
      * The crafting recipes in the order `RecipeMap.getRecipesFor` tries them, each as its data file
      * writes it plus its `id`.
      */
+    /** {@code FireBlock.igniteOdds}: how readily fire takes to the block, 0 for never. */
+    @SuppressWarnings("unchecked")
+    private static int igniteOdds(Block b) {
+        try {
+            Field f = net.minecraft.world.level.block.FireBlock.class.getDeclaredField("igniteOdds");
+            f.setAccessible(true);
+            var odds = (it.unimi.dsi.fastutil.objects.Object2IntMap<Block>) f.get(net.minecraft.world.level.block.Blocks.FIRE);
+            return odds.getInt(b);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Reads brewing fuel as a brewing stand does, through its own loot context. */
+    private static final class FuelProbe extends net.minecraft.world.level.block.entity.BrewingStandBlockEntity {
+        FuelProbe() {
+            super(net.minecraft.core.BlockPos.ZERO, net.minecraft.world.level.block.Blocks.BREWING_STAND.defaultBlockState());
+        }
+
+        JsonElement read(net.minecraft.world.item.component.BrewingFuel fuel) {
+            JsonArray a = new JsonArray();
+            a.add(getUses(Rdk.level(), fuel));
+            a.add(getSpeedMultiplier(Rdk.level(), fuel));
+            return a;
+        }
+    }
+
+    /** Reads cooking fuel as a furnace does, through its own loot context. */
+    private static final class CookProbe extends net.minecraft.world.level.block.entity.FurnaceBlockEntity {
+        CookProbe() {
+            super(net.minecraft.core.BlockPos.ZERO, net.minecraft.world.level.block.Blocks.FURNACE.defaultBlockState());
+        }
+
+        JsonElement read(ItemStack stack) {
+            JsonArray a = new JsonArray();
+            a.add(getBurnDuration(Rdk.level(), stack));
+            a.add(getSpeedMultiplier(Rdk.level(), stack));
+            return a;
+        }
+    }
+
+    /** The burn time and speed multiplier its {@code COOKING_FUEL} gives a furnace, or null. */
+    private static JsonElement cookingFuel(ItemStack stack) {
+        return stack.has(DataComponents.COOKING_FUEL) ? new CookProbe().read(stack) : com.google.gson.JsonNull.INSTANCE;
+    }
+
+    /** The uses and speed multiplier its {@code BREWING_FUEL} gives a brewing stand, or null. */
+    private static JsonElement brewingFuel(ItemStack stack) {
+        var fuel = stack.get(DataComponents.BREWING_FUEL);
+        return fuel == null ? com.google.gson.JsonNull.INSTANCE : new FuelProbe().read(fuel);
+    }
+
     private static JsonArray recipes() {
         var ops = Rdk.server.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
         JsonArray out = new JsonArray();
         for (var h : Rdk.server.getRecipeManager().getRecipes()) {
-            if (h.value().getType() != net.minecraft.world.item.crafting.RecipeType.CRAFTING) {
+            var type = h.value().getType();
+            if (type != net.minecraft.world.item.crafting.RecipeType.CRAFTING
+                && type != net.minecraft.world.item.crafting.RecipeType.BREWING
+                && type != net.minecraft.world.item.crafting.RecipeType.SMELTING
+                && type != net.minecraft.world.item.crafting.RecipeType.BLASTING
+                && type != net.minecraft.world.item.crafting.RecipeType.SMOKING
+                && type != net.minecraft.world.item.crafting.RecipeType.CAMPFIRE_COOKING) {
                 continue;
             }
             var json = net.minecraft.world.item.crafting.Recipe.DIRECT_CODEC.encodeStart(ops, h.value()).result();

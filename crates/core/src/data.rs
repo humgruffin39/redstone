@@ -48,9 +48,13 @@ pub struct BlockInfo {
     pub classes: Vec<String>,
     /// Behaviour methods the block's classes override.
     pub overrides: Vec<String>,
+    /// For each of those, the class whose version the block runs.
+    pub declared: Map<String, Value>,
     /// The block's own settings, such as `ticksToStayPressed` or `isSticky`.
     pub fields: Map<String, Value>,
     pub hardness: f32,
+    /// `FireBlock.igniteOdds`: how readily fire takes to it, 0 for never.
+    pub ignite: i32,
     pub item: String,
     /// Block tags, such as `minecraft:walls`.
     pub tags: Vec<String>,
@@ -75,6 +79,11 @@ impl BlockInfo {
 
     pub fn overrides(&self, method: &str) -> bool {
         self.overrides.iter().any(|m| m == method)
+    }
+
+    /// The class whose version of `method` the block runs, if it overrides it.
+    pub fn declarer(&self, method: &str) -> Option<&str> {
+        self.declared.get(method).and_then(Value::as_str)
     }
 
     pub fn field_i64(&self, name: &str) -> Option<i64> {
@@ -157,6 +166,14 @@ pub struct ItemInfo {
     pub remainder: Option<String>,
     /// The `layers` of its `COMPOSTABLE` component: a number or the int provider it names.
     pub compost: Option<Value>,
+    /// The damage types its `DAMAGE_RESISTANT` component shrugs off, as netherite does fire.
+    pub resists: Vec<String>,
+    /// The uses and speed multiplier its `BREWING_FUEL` gives a brewing stand, as blaze powder's 20.
+    pub brewing_fuel: Option<(i32, f32)>,
+    /// `MAX_DAMAGE`: the damage it breaks at, 0 for items that take none.
+    pub max_damage: i32,
+    /// The burn time and speed multiplier its `COOKING_FUEL` gives a furnace.
+    pub cooking_fuel: Option<(i32, f32)>,
 }
 
 impl ItemInfo {
@@ -173,6 +190,12 @@ pub struct Settings {
     pub game_rules: BTreeMap<String, String>,
     #[serde(default = "default_chain")]
     pub max_chained_neighbor_updates: u32,
+    /// `peaceful`, `easy`, `normal` or `hard`.
+    #[serde(default = "default_difficulty")]
+    pub difficulty: String,
+    /// The lowest block height of the world the machines run in.
+    #[serde(default = "default_min_y")]
+    pub min_y: i32,
     /// Carpet and Carpet Extra rules by name, when those mods are loaded.
     #[serde(default)]
     pub carpet: BTreeMap<String, String>,
@@ -185,11 +208,21 @@ fn default_chain() -> u32 {
     1_000_000
 }
 
+fn default_difficulty() -> String {
+    "normal".to_string()
+}
+
+fn default_min_y() -> i32 {
+    -64
+}
+
 impl Default for Settings {
     fn default() -> Settings {
         Settings {
             game_rules: BTreeMap::new(),
             max_chained_neighbor_updates: default_chain(),
+            difficulty: default_difficulty(),
+            min_y: default_min_y(),
             carpet: BTreeMap::new(),
             options: BTreeMap::new(),
         }
@@ -224,6 +257,10 @@ pub struct GameData {
     pub items: Vec<ItemInfo>,
     /// The crafting recipes, in the order the game tries them.
     pub recipes: Vec<crate::recipes::Recipe>,
+    /// The brewing recipes, in the order the game tries them.
+    pub brewing: Vec<crate::brewing::Brewing>,
+    /// The cooking recipes, by id as the game sorts them.
+    pub cooking: Vec<crate::cooking::Cooking>,
     by_id: HashMap<String, u32>,
     item_by_id: HashMap<String, u32>,
     state_names: Vec<String>,
@@ -247,7 +284,24 @@ struct RawData {
 
 /// One item as dumped: `[id, max stack, block, fuel, fits in containers, tags, dispense, crafting
 /// remainder, compost layers]`.
-type RawItem = (String, u32, String, bool, bool, Vec<String>, String, String, Value);
+/// One item as dumped: `[id, max_stack, block, fuel, fits_in_containers, tags, dispense,
+/// remainder, compost, resists]`; data dumped before `resists` existed lacks it.
+#[derive(Deserialize)]
+struct RawItem(
+    String,
+    u32,
+    String,
+    bool,
+    bool,
+    Vec<String>,
+    String,
+    String,
+    Value,
+    #[serde(default)] Vec<String>,
+    #[serde(default)] Option<(i32, f32)>,
+    #[serde(default)] i32,
+    #[serde(default)] Option<(i32, f32)>,
+);
 
 /// One state as dumped: `[values, flags, push, support, colour, light, weak, strong, analog, fluid, cover,
 /// collision]`.
@@ -258,8 +312,12 @@ struct RawBlock {
     id: String,
     classes: Vec<String>,
     overrides: Vec<String>,
+    #[serde(default)]
+    declared: Map<String, Value>,
     fields: Map<String, Value>,
     hardness: f32,
+    #[serde(default)]
+    ignite: i32,
     item: String,
     #[serde(default)]
     tags: Vec<String>,
@@ -340,8 +398,10 @@ impl GameData {
                 id: b.id,
                 classes: b.classes,
                 overrides: b.overrides,
+                declared: b.declared,
                 fields: b.fields,
                 hardness: b.hardness,
+                ignite: b.ignite,
                 item: b.item,
                 tags: b.tags,
                 instrument: b.instrument,
@@ -358,7 +418,7 @@ impl GameData {
         let items: Vec<ItemInfo> = raw
             .items
             .into_iter()
-            .map(|(id, max_stack, block, fuel, fits_in_containers, tags, dispense, remainder, compost)| ItemInfo {
+            .map(|RawItem(id, max_stack, block, fuel, fits_in_containers, tags, dispense, remainder, compost, resists, brewing_fuel, max_damage, cooking_fuel)| ItemInfo {
                 id,
                 max_stack,
                 block: (!block.is_empty()).then_some(block),
@@ -368,6 +428,10 @@ impl GameData {
                 dispense,
                 remainder: (!remainder.is_empty()).then_some(remainder),
                 compost: (!compost.is_null()).then_some(compost),
+                resists,
+                brewing_fuel,
+                max_damage,
+                cooking_fuel,
             })
             .collect();
         let item_by_id = items.iter().enumerate().map(|(i, it)| (it.id.clone(), i as u32)).collect();
@@ -378,7 +442,21 @@ impl GameData {
             blocks,
             states,
             items,
-            recipes: raw.recipes.iter().filter_map(crate::recipes::Recipe::from_json).collect(),
+            recipes: raw
+                .recipes
+                .iter()
+                .filter(|r| {
+                    let ty = r.get("type").and_then(Value::as_str).unwrap_or("").trim_start_matches("minecraft:");
+                    ty != "brewing" && !crate::cooking::KINDS.contains(&ty)
+                })
+                .filter_map(crate::recipes::Recipe::from_json)
+                .collect(),
+            brewing: raw.recipes.iter().filter_map(crate::brewing::Brewing::from_json).collect(),
+            cooking: {
+                let mut c: Vec<_> = raw.recipes.iter().filter_map(crate::cooking::Cooking::from_json).collect();
+                c.sort_by(|a, b| a.id.cmp(&b.id));
+                c
+            },
             faces: raw.faces,
             shapes: raw.shapes.iter().map(|f| f.as_chunks::<6>().0.to_vec()).collect(),
             by_id,

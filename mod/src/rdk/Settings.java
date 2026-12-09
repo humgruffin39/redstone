@@ -24,6 +24,8 @@ final class Settings {
     static JsonObject dump() {
         JsonObject o = new JsonObject();
         o.add("game_rules", gameRules());
+        o.addProperty("difficulty", Rdk.level().getDifficulty().getSerializedName());
+        o.addProperty("min_y", Rdk.level().getMinY());
         if (Rdk.level().getServer() instanceof DedicatedServer ds) {
             o.addProperty("max_chained_neighbor_updates", ds.getProperties().maxChainedNeighborUpdates);
         }
