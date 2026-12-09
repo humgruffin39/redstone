@@ -342,3 +342,24 @@ fn water_flows_seven_blocks_down_a_channel() {
     t.sim.run(30);
     assert_eq!(t.name((7, 1, 0)), "air", "the slab holds the flow back");
 }
+
+#[test]
+fn a_piston_traces_back_to_the_lever_that_moved_it() {
+    both(|w| {
+        let mut t = T::new(w);
+        t.sim.trace_causes(true);
+        t.place((0, 1, 0), "lever[face=floor,facing=east]");
+        t.place((1, 1, 0), "repeater[facing=west]");
+        t.place((2, 1, 0), "piston[facing=up]");
+        t.use_at((0, 1, 0));
+        t.sim.run(4);
+        assert_eq!(t.prop((2, 1, 0), "extended"), "true");
+        let chain = t.sim.why_changed(Pos::new(2, 1, 0), None).expect("a recorded change");
+        eprint!("{}", rdk_sim::describe(&chain));
+        let last = chain.last().unwrap();
+        assert_eq!(last.pos, Pos::new(0, 1, 0));
+        assert_eq!(last.via, rdk_sim::Via::Action);
+        assert!(chain.iter().any(|s| s.pos == Pos::new(1, 1, 0) && s.what.starts_with("scheduled tick")));
+        assert!(chain.iter().any(|s| s.what.starts_with("block event")));
+    });
+}

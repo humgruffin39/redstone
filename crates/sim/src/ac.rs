@@ -572,7 +572,8 @@ impl Sim {
             return false;
         }
         self.world.set(pos, new);
-        self.record(pos, state, new);
+        let id = self.change_node(pos, state, new);
+        self.record(pos, state, new, id);
         if self.w(wire).added {
             self.update_indirect_neighbour_shapes(state, pos, flag::CLIENTS, UPDATE_LIMIT);
             self.update_neighbour_shapes(new, pos, flag::CLIENTS, UPDATE_LIMIT);

@@ -119,7 +119,8 @@ impl Sim {
     pub(crate) fn schedule_fluid(&mut self, pos: Pos, f: Fluid, delay: i32) {
         let sub = self.next_sub();
         let trigger = (self.time as i64 + delay as i64).max(0) as u64;
-        self.fluid_ticks.schedule(Tick { pos, block: f.type_id(), trigger, priority: priority::NORMAL, sub });
+        let cause = self.ctx;
+        self.fluid_ticks.schedule(Tick { pos, block: f.type_id(), trigger, priority: priority::NORMAL, sub, cause });
     }
 
     /// Runs the fluid ticks due this game tick, as `ServerLevel.tickFluid`.
@@ -128,7 +129,11 @@ impl Sim {
         while let Some(t) = self.fluid_ticks.next_due() {
             self.phase = crate::Phase::FluidTick;
             if self.fluid_at(t.pos).map(Fluid::type_id) == Some(t.block) {
+                let id =
+                    self.queued_node(t.cause, crate::causes::Via::Scheduled, t.pos, crate::causes::What::FluidTicked);
+                let saved = self.enter((id, crate::causes::Via::Direct));
                 self.flowing_tick(t.pos);
+                self.ctx = saved;
             }
         }
         self.fluid_ticks.finish();

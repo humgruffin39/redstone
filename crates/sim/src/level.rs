@@ -2,6 +2,7 @@
 //! Mirrors `Level`, `ServerLevel`, `LevelChunk.setBlockState` and `CollectingNeighborUpdater`.
 
 use crate::blocks::Kind;
+use crate::causes::{Via, What};
 use crate::ticks::Tick;
 use crate::world::{self, Data};
 use crate::{BlockEvent, Phase, Sim};
@@ -70,6 +71,18 @@ impl Sim {
         if !world::in_bounds(pos) {
             return false;
         }
+        let before = self.world.get(pos);
+        if before == state {
+            return false;
+        }
+        let id = self.change_node(pos, before, state);
+        let saved = self.enter((id, Via::Direct));
+        let done = self.set_block_in(pos, state, fl, limit, id);
+        self.ctx = saved;
+        done
+    }
+
+    fn set_block_in(&mut self, pos: Pos, state: StateId, fl: u32, limit: i32, id: Option<u32>) -> bool {
         let Some(old) = self.chunk_set(pos, state, fl) else { return false };
         let now = self.get(pos);
         if now == state {
@@ -85,7 +98,7 @@ impl Sim {
                 self.update_neighbour_shapes(state, pos, nf, limit - 1);
                 self.update_indirect_neighbour_shapes(state, pos, nf, limit - 1);
             }
-            self.record(pos, old, now);
+            self.record(pos, old, now, id);
         }
         true
     }
@@ -135,6 +148,9 @@ impl Sim {
         };
         let ticks = info.ticker;
         self.bes.add(pos, data, None, ticks);
+        if let Some(be) = self.bes.get_mut(pos) {
+            be.cause = self.ctx;
+        }
     }
 
     /// `BlockEntity.preRemoveSideEffects`.
@@ -253,7 +269,8 @@ impl Sim {
         let too_many = self.up.count >= self.rules.max_chained;
         self.up.count += 1;
         if !too_many {
-            if running { self.up.added.push(u) } else { self.up.stack.push(u) }
+            let entry = (u, self.ctx);
+            if running { self.up.added.push(entry) } else { self.up.stack.push(entry) }
         } else if self.up.count - 1 == self.rules.max_chained {
             let at = match u {
                 Update::Shape { pos, .. } | Update::Simple { pos, .. } | Update::Full { pos, .. } => pos,
@@ -288,7 +305,16 @@ impl Sim {
 
     /// Runs one step of the update on top of the stack; false when it is finished.
     fn run_next(&mut self) -> bool {
-        let top = self.up.stack.last_mut().expect("update to run");
+        let (top, (cause, _)) = self.up.stack.last_mut().expect("update to run");
+        let (cause, via) = (*cause, if matches!(top, Update::Shape { .. }) { Via::Shape } else { Via::Neighbor });
+        let saved = self.enter((cause, via));
+        let more = self.run_top();
+        self.ctx = saved;
+        more
+    }
+
+    fn run_top(&mut self) -> bool {
+        let (top, _) = self.up.stack.last_mut().expect("update to run");
         match top {
             Update::Multi { source, block, skip, idx } => {
                 let dir = UPDATE_ORDER[*idx];
@@ -339,14 +365,15 @@ impl Sim {
     pub(crate) fn schedule(&mut self, pos: Pos, block: u32, delay: i32, priority: i8) {
         let sub = self.next_sub();
         let trigger = (self.time as i64 + delay as i64).max(0) as u64;
-        self.ticks.schedule(Tick { pos, block, trigger, priority, sub });
+        let cause = self.ctx;
+        self.ticks.schedule(Tick { pos, block, trigger, priority, sub, cause });
     }
 
     /// `ServerLevel.blockEvent`: queued once per identical event.
     pub(crate) fn block_event(&mut self, pos: Pos, block: u32, a: i32, b: i32) {
         let ev = BlockEvent { pos, block, a, b };
         if self.event_set.insert(ev) {
-            self.events.push_back(ev);
+            self.events.push_back((ev, self.ctx));
         }
     }
 
@@ -359,24 +386,35 @@ impl Sim {
             self.phase = Phase::BlockTick;
             let s = self.get(t.pos);
             if self.block(s) == t.block {
+                let id = self.queued_node(t.cause, Via::Scheduled, t.pos, What::Ticked { block: t.block });
+                let saved = self.enter((id, Via::Direct));
                 self.tick_block(s, t.pos);
+                self.ctx = saved;
             }
         }
         self.ticks.finish();
         self.run_fluid_ticks();
         self.phase = Phase::BlockEvent;
-        while let Some(ev) = self.events.pop_front() {
+        while let Some((ev, cause)) = self.events.pop_front() {
             self.event_set.remove(&ev);
             let s = self.get(ev.pos);
             if self.block(s) == ev.block {
+                let what = What::Event { block: ev.block, a: ev.a, b: ev.b };
+                let id = self.queued_node(cause, Via::Queued, ev.pos, what);
+                let saved = self.enter((id, Via::Direct));
                 self.trigger_event(s, ev.pos, ev.a, ev.b);
+                self.ctx = saved;
             }
         }
         self.phase = Phase::BlockEntity;
         let n = self.bes.begin();
         for i in 0..n {
             if let Some(p) = self.bes.ticker(i) {
+                let cause = self.bes.get(p).map_or((None, Via::Action), |b| b.cause);
+                let id = self.queued_node(cause, Via::BlockEntity, p, What::EntityTicked);
+                let saved = self.enter((id, Via::Direct));
                 self.tick_block_entity(p);
+                self.ctx = saved;
             }
         }
         self.bes.end();

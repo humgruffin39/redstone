@@ -22,6 +22,8 @@ pub struct Tick {
     pub trigger: u64,
     pub priority: i8,
     pub sub: u64,
+    /// The step that scheduled it and how that step reached the block, when causes are traced.
+    pub cause: crate::causes::Ctx,
 }
 
 type Key = (u64, i8, u64);
@@ -29,18 +31,19 @@ type Key = (u64, i8, u64);
 /// The ticks of one chunk column, in `ScheduledTick.DRAIN_ORDER`.
 #[derive(Clone, Default)]
 struct Container {
-    queue: BTreeMap<Key, (Pos, u32)>,
+    queue: BTreeMap<Key, (Pos, u32, crate::causes::Ctx)>,
     set: HashSet<(Pos, u32), BuildHasherDefault<Fx>>,
 }
 
 impl Container {
     fn peek(&self) -> Option<Tick> {
-        self.queue.iter().next().map(|(&(trigger, priority, sub), &(pos, block))| Tick {
+        self.queue.iter().next().map(|(&(trigger, priority, sub), &(pos, block, cause))| Tick {
             pos,
             block,
             trigger,
             priority,
             sub,
+            cause,
         })
     }
 
@@ -76,7 +79,7 @@ impl Ticks {
     pub fn schedule(&mut self, t: Tick) {
         let c = self.chunks.entry(chunk(t.pos)).or_default();
         if c.set.insert((t.pos, t.block)) {
-            c.queue.insert((t.trigger, t.priority, t.sub), (t.pos, t.block));
+            c.queue.insert((t.trigger, t.priority, t.sub), (t.pos, t.block, t.cause));
         }
     }
 
@@ -142,12 +145,13 @@ impl Ticks {
             .chunks
             .values()
             .flat_map(|c| {
-                c.queue.iter().map(|(&(trigger, priority, sub), &(pos, block))| Tick {
+                c.queue.iter().map(|(&(trigger, priority, sub), &(pos, block, cause))| Tick {
                     pos,
                     block,
                     trigger,
                     priority,
                     sub,
+                    cause,
                 })
             })
             .collect();

@@ -8,6 +8,7 @@ mod ac;
 mod act;
 mod behave;
 pub mod blocks;
+mod causes;
 mod diode;
 mod fluids;
 mod items;
@@ -15,6 +16,7 @@ mod level;
 mod piston;
 mod placing;
 mod shapes;
+pub use causes::{Step, Via, describe};
 pub use placing::Click;
 mod rail;
 mod signal;
@@ -68,6 +70,8 @@ pub struct Change {
     pub pos: Pos,
     pub from: StateId,
     pub to: StateId,
+    /// The step to ask [`Sim::why`] about, when causes are traced.
+    pub cause: Option<u32>,
 }
 
 /// Something the simulator could not copy faithfully; check it on the real game.
@@ -202,8 +206,8 @@ pub(crate) struct BlockEvent {
 /// The neighbour update queue, as `CollectingNeighborUpdater`.
 #[derive(Clone, Default)]
 pub(crate) struct Updater {
-    pub stack: Vec<level::Update>,
-    pub added: Vec<level::Update>,
+    pub stack: Vec<(level::Update, causes::Ctx)>,
+    pub added: Vec<(level::Update, causes::Ctx)>,
     pub count: u32,
 }
 
@@ -216,7 +220,7 @@ pub struct Sim {
     pub(crate) bes: Entities,
     pub(crate) ticks: Ticks,
     pub(crate) fluid_ticks: Ticks,
-    pub(crate) events: VecDeque<BlockEvent>,
+    pub(crate) events: VecDeque<(BlockEvent, causes::Ctx)>,
     pub(crate) event_set: HashSet<BlockEvent, std::hash::BuildHasherDefault<Fx>>,
     pub(crate) up: Updater,
     /// Game time; scheduled ticks are due by it.
@@ -230,6 +234,9 @@ pub struct Sim {
     pub(crate) ac: ac::Handler,
     watch: Vec<Area>,
     changes: Vec<Change>,
+    pub(crate) nodes: Vec<causes::Node>,
+    pub(crate) ctx: causes::Ctx,
+    pub(crate) tracing: bool,
     notes: Vec<Note>,
     note_set: HashSet<(Pos, String)>,
     dropped: Vec<Dropped>,
@@ -247,6 +254,9 @@ impl Sim {
             ticks: Ticks::default(),
             fluid_ticks: Ticks::default(),
             events: VecDeque::new(),
+            nodes: Vec::new(),
+            ctx: (None, causes::Via::Action),
+            tracing: false,
             event_set: HashSet::default(),
             up: Updater::default(),
             time: 0,
@@ -337,10 +347,10 @@ impl Sim {
         }
     }
 
-    pub(crate) fn record(&mut self, pos: Pos, from: StateId, to: StateId) {
+    pub(crate) fn record(&mut self, pos: Pos, from: StateId, to: StateId, cause: Option<u32>) {
         if from != to && self.watch.iter().any(|a| a.contains(pos)) {
             let tick = if self.phase == Phase::Action { self.ran } else { self.ran + 1 };
-            self.changes.push(Change { tick, phase: self.phase, pos, from, to });
+            self.changes.push(Change { tick, phase: self.phase, pos, from, to, cause });
         }
     }
 

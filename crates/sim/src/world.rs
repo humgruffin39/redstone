@@ -173,6 +173,8 @@ pub struct BlockEntity {
     pub uid: u64,
     pub data: Data,
     pub nbt: Option<rdk_core::nbt::Nbt>,
+    /// The step that made it and how that step reached the block, when causes are traced.
+    pub cause: crate::causes::Ctx,
 }
 
 /// Block entities and the order the game ticks them in, as `Level.blockEntityTickers`.
@@ -208,7 +210,7 @@ impl Entities {
     pub fn add(&mut self, p: Pos, data: Data, nbt: Option<rdk_core::nbt::Nbt>, ticks: bool) {
         self.next_uid += 1;
         let uid = self.next_uid;
-        self.map.insert(p, BlockEntity { uid, data, nbt });
+        self.map.insert(p, BlockEntity { uid, data, nbt, cause: (None, crate::causes::Via::Action) });
         if !ticks {
             self.remove_ticker(p);
             return;
