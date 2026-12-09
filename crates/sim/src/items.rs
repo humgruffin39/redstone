@@ -203,6 +203,10 @@ impl Sim {
     }
 
     /// `BlockEntity.setChanged`: comparators reading the block are told.
+    pub fn block_entity_changed(&mut self, pos: Pos) {
+        self.be_changed(pos);
+    }
+
     fn be_changed(&mut self, pos: Pos) {
         let s = self.get(pos);
         if !self.is_air(s) {

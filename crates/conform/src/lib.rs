@@ -132,12 +132,17 @@ impl Case {
         let rules = Rules::detect(&data);
         let mut sim = Sim::new(data, rules);
         let at = |p: &Pos| *p + ORIGIN;
+        // As the bench pastes: each block, then its block entity's tag, which marks it changed.
+        let tags: std::collections::HashMap<(i32, i32, i32), &String> =
+            self.block_entities.iter().map(|(x, y, z, b)| ((*x, *y, *z), b)).collect();
         for (x, y, z, s) in &self.setup {
             let id = sim.data().id_of(&s.parse()?)?;
-            sim.put(Pos::new(*x, *y, *z) + ORIGIN, id);
-        }
-        for (x, y, z, b64) in &self.block_entities {
-            sim.load_block_entity(Pos::new(*x, *y, *z) + ORIGIN, decode_nbt(b64)?);
+            let pos = Pos::new(*x, *y, *z) + ORIGIN;
+            sim.put(pos, id);
+            if let Some(b64) = tags.get(&(*x, *y, *z)) {
+                sim.load_block_entity(pos, decode_nbt(b64)?);
+                sim.block_entity_changed(pos);
+            }
         }
         let area = self.area();
         sim.watch(vec![Area::new(area.min + ORIGIN, area.max + ORIGIN)]);
