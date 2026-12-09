@@ -223,10 +223,8 @@ impl Sim {
     /// `CreakingHeartBlock.tick`, with `updateState`.
     fn heart_tick(&mut self, s: StateId, pos: Pos) {
         if self.heart_has_logs(s, pos) && self.heart_state(s) == "uprooted" {
-            // The `creaking_active` attribute follows the time of day (night, 12600 to 23400), which
-            // the simulator does not keep; it takes day, as at time 0.
-            self.note(pos, "wakes by night and sleeps by day; the time of day is not simulated, so it takes day");
-            let new = self.p.data.with(s, "creaking_heart_state", "dormant");
+            let heart_state = if self.creaking_active(pos) { "awake" } else { "dormant" };
+            let new = self.p.data.with(s, "creaking_heart_state", heart_state);
             self.set_block(pos, new, flag::ALL);
         }
     }

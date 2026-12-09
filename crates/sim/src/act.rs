@@ -355,9 +355,11 @@ impl Sim {
                 }
                 true
             }
+            // `DaylightDetectorBlock.useWithoutItem`.
             Kind::DaylightDetector => {
-                self.set_block(pos, p.cycle(s, P::Inverted), flag::CLIENTS);
-                self.note(pos, "its power follows the sky light, which the simulator does not track");
+                let n = p.cycle(s, P::Inverted);
+                self.set_block(pos, n, flag::CLIENTS);
+                self.daylight_update_signal_strength(n, pos);
                 true
             }
             _ => self.class_use(pos, s, face, hit),

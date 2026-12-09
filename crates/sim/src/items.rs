@@ -3,7 +3,7 @@
 //! `DropperBlock.dispenseFrom` and the container classes' slot rules.
 
 use crate::Sim;
-use crate::blocks::{Kind, P};
+use crate::blocks::P;
 use crate::level::flag;
 use crate::world::{Data, Inventory, Stack};
 use rdk_core::data::StateId;
@@ -725,8 +725,11 @@ impl Sim {
             if self.inv(pos).is_some_and(|i| !i.is_empty()) {
                 self.note(pos, "cooks; cooking is not simulated");
             }
-        } else if matches!(self.p.kind(s), Kind::DaylightDetector) {
-            self.note(pos, "follows the daylight, which is not simulated");
+        } else if info.is_a("CreakingHeartBlock") {
+            // `getTicker` gives no ticker to an uprooted heart.
+            if self.p.data.get(s, "creaking_heart_state") != Some("uprooted") {
+                self.note(pos, "wakes and sleeps by night and day on its block entity's ticker, whose cadence is drawn by chance; not simulated");
+            }
         } else if ![
             "ShulkerBoxBlock",
             "ChestBlock",

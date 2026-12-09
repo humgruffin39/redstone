@@ -461,9 +461,8 @@ impl Sim {
                     self.p.info(n).has_tag("minecraft:pale_oak_logs") && self.prop(n, "axis") == axis_name(axis)
                 });
                 if logs && self.prop(s, "creaking_heart_state") == "uprooted" {
-                    // The environment attribute `CREAKING_ACTIVE` is true at night; the simulator
-                    // keeps no time of day and takes it as day.
-                    self.with_prop(s, "creaking_heart_state", "dormant")
+                    let active = self.creaking_active(pos);
+                    self.with_prop(s, "creaking_heart_state", if active { "awake" } else { "dormant" })
                 } else {
                     s
                 }
@@ -885,9 +884,6 @@ impl Sim {
         let info = self.p.info(placed);
         match info.declarer("getStateForPlacement") {
             Some("CoralBlock") | Some("KelpBlock" | "GrowingPlantBlock" | "GrowingPlantHeadBlock") => {}
-            Some("CreakingHeartBlock") if self.prop(placed, "creaking_heart_state") == "dormant" => {
-                self.note(pos, "a creaking heart wakes at night; the simulator keeps no time of day and takes it as day");
-            }
             Some("LecternBlock" | "CommandBlock") | None => {}
             Some(c) if !PLACEMENT_CLASSES.contains(&c) && !self.kind_places(placed) => {
                 self.note(pos, format!("{c}.getStateForPlacement is not simulated"));
