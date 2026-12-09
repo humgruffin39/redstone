@@ -74,7 +74,7 @@ pub fn cause(method: &str) -> Option<Cause> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Copy {
     Copied,
-    /// Copied for item entities, the only entities the simulator has.
+    /// Copied for the entities the simulator has, items and falling blocks, but not for mobs.
     ForItems,
     /// Its answer depends on the state alone, which the data already holds.
     FromData,
@@ -82,7 +82,7 @@ pub enum Copy {
 }
 
 /// The block classes and methods the simulator copies: each class, then its methods. A method
-/// marked `~` is copied for item entities only.
+/// marked `~` is copied only for the entities the simulator has, items and falling blocks.
 const COPIED: &[(&str, &str)] = &[
     (
         "RedstoneWireBlock",
@@ -308,6 +308,14 @@ const COPIED: &[(&str, &str)] = &[
     ("ChestBlock", "tick"),
     ("BarrelBlock", "tick"),
     ("EnderChestBlock", "tick"),
+    // falling blocks
+    ("FarmlandBlock", "~fallOn"),
+    ("HayBlock", "~fallOn"),
+    ("HoneyBlock", "~fallOn"),
+    ("PointedDripstoneBlock", "~fallOn"),
+    ("PowderSnowBlock", "~fallOn"),
+    ("SlimeBlock", "~fallOn"),
+    ("TurtleEggBlock", "~fallOn"),
 ];
 
 /// Signal and comparator methods whose answer the data holds when it depends on the state alone:
@@ -330,12 +338,11 @@ fn copied(class: &str, method: &str) -> Option<Copy> {
         return Some(Copy::Copied);
     }
     // A class may have more than one entry, each listing some of its methods.
-    COPIED.iter().filter(|(c, _)| *c == class).find_map(|(_, ms)| {
-        ms.split_whitespace().find_map(|m| match m.strip_prefix('~') {
-            Some(m) if m == method => Some(Copy::ForItems),
-            None if m == method => Some(Copy::Copied),
-            _ => None,
-        })
+    let mut ms = COPIED.iter().filter(|(c, _)| *c == class).flat_map(|(_, ms)| ms.split_whitespace());
+    ms.find_map(|m| match m.strip_prefix('~') {
+        Some(m) if m == method => Some(Copy::ForItems),
+        None if m == method => Some(Copy::Copied),
+        _ => None,
     })
 }
 
@@ -395,7 +402,10 @@ pub fn ticker_lines(data: &GameData) -> Vec<(String, bool, Vec<String>)> {
 pub fn entity_lines(data: &GameData) -> Vec<(String, Copy)> {
     data.entities
         .iter()
-        .map(|(id, _)| (id.clone(), if id == "minecraft:item" { Copy::Copied } else { Copy::Missing }))
+        .map(|(id, _)| {
+            let have = id == "minecraft:item" || id == "minecraft:falling_block";
+            (id.clone(), if have { Copy::Copied } else { Copy::Missing })
+        })
         .collect()
 }
 
