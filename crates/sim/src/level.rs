@@ -93,7 +93,7 @@ impl Sim {
                 }
             }
             if fl & flag::KNOWN_SHAPE == 0 && limit > 0 {
-                let nf = fl & !(flag::CLIENTS | flag::SUPPRESS_DROPS);
+                let nf = fl & !(flag::NEIGHBORS | flag::SUPPRESS_DROPS);
                 self.update_indirect_neighbour_shapes(old, pos, nf, limit - 1);
                 self.update_neighbour_shapes(state, pos, nf, limit - 1);
                 self.update_indirect_neighbour_shapes(state, pos, nf, limit - 1);

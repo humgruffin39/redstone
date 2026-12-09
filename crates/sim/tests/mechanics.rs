@@ -363,3 +363,13 @@ fn a_piston_traces_back_to_the_lever_that_moved_it() {
         assert!(chain.iter().any(|s| s.what.starts_with("block event")));
     });
 }
+
+#[test]
+fn shape_changes_do_not_send_neighbour_updates() {
+    let mut t = T::new(Wires::Vanilla);
+    t.put((0, 1, 0), "iron_trapdoor[facing=north,open=true,powered=true]");
+    t.put((1, 1, 0), "glass_pane");
+    t.place((2, 1, 0), "stone");
+    assert_eq!(t.prop((1, 1, 0), "east"), "true");
+    assert_eq!(t.prop((0, 1, 0), "open"), "true", "a pane joining stone must not wake the trapdoor beside it");
+}
