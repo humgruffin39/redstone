@@ -100,6 +100,7 @@ final class Registry {
         }
         o.add("items", items);
         o.add("recipes", recipes());
+        o.add("entities", entities());
         JsonArray faces = new JsonArray();
         for (List<Integer> f : FACES) {
             JsonArray rows = new JsonArray();
@@ -145,6 +146,8 @@ final class Registry {
             for (Method m : c.getDeclaredMethods()) {
                 if (BEHAVIOUR.contains(m.getName()) && seen.add(m.getName())) {
                     overrides.add(m.getName());
+                }
+                if (!m.isSynthetic() && BASE.contains(signature(m)) && !declared.has(m.getName())) {
                     declared.addProperty(m.getName(), c.getSimpleName());
                 }
             }
@@ -192,6 +195,47 @@ final class Registry {
         return o;
     }
 
+    /** Every method a block may override: those of {@code BlockBehaviour} and {@code Block}. */
+    private static final Set<String> BASE = baseMethods();
+
+    private static Set<String> baseMethods() {
+        Set<String> out = new HashSet<>();
+        for (Class<?> c : List.of(BlockBehaviour.class, Block.class)) {
+            for (Method m : c.getDeclaredMethods()) {
+                int mod = m.getModifiers();
+                if (!Modifier.isStatic(mod) && !Modifier.isPrivate(mod) && !Modifier.isFinal(mod) && !m.isSynthetic()) {
+                    out.add(signature(m));
+                }
+            }
+        }
+        return out;
+    }
+
+    private static String signature(Method m) {
+        return m.getName() + java.util.Arrays.toString(m.getParameterTypes());
+    }
+
+    /** Each entity type: its id and its classes up to {@code Entity}. */
+    static JsonArray entities() {
+        JsonArray out = new JsonArray();
+        for (var t : BuiltInRegistries.ENTITY_TYPE) {
+            JsonArray e = new JsonArray();
+            e.add(BuiltInRegistries.ENTITY_TYPE.getKey(t).toString());
+            JsonArray classes = new JsonArray();
+            try {
+                var made = t.create(Rdk.level(), net.minecraft.world.entity.EntitySpawnReason.COMMAND);
+                for (Class<?> c = made == null ? null : made.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+                    classes.add(c.getSimpleName());
+                }
+            } catch (RuntimeException ex) {
+                // Some types cannot be made outside their own setting; their id is enough.
+            }
+            e.add(classes);
+            out.add(e);
+        }
+        return out;
+    }
+
     private static void addInterfaces(Class<?> c, Set<String> out) {
         for (Class<?> i : c.getInterfaces()) {
             if (out.add(i.getSimpleName())) {
@@ -200,19 +244,23 @@ final class Registry {
         }
     }
 
-    /** Whether the block's block entity ticks on the server, in its default state. */
+    /** Whether the block's block entity ticks on the server, in any of its states. */
     @SuppressWarnings({"unchecked", "rawtypes"})
     private static boolean ticker(Block b) {
         if (!(b instanceof EntityBlock eb)) {
             return false;
         }
-        BlockState s = b.defaultBlockState();
-        try {
-            BlockEntity be = eb.newBlockEntity(BlockPos.ZERO, s);
-            return be != null && eb.getTicker(Rdk.level(), s, (BlockEntityType) be.getType()) != null;
-        } catch (RuntimeException e) {
-            return false;
+        for (BlockState s : b.getStateDefinition().getPossibleStates()) {
+            try {
+                BlockEntity be = eb.newBlockEntity(BlockPos.ZERO, s);
+                if (be != null && eb.getTicker(Rdk.level(), s, (BlockEntityType) be.getType()) != null) {
+                    return true;
+                }
+            } catch (RuntimeException e) {
+                // A state the block entity cannot be made for.
+            }
         }
+        return false;
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})

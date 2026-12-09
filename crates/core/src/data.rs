@@ -259,6 +259,8 @@ pub struct GameData {
     pub recipes: Vec<crate::recipes::Recipe>,
     /// The brewing recipes, in the order the game tries them.
     pub brewing: Vec<crate::brewing::Brewing>,
+    /// Each entity type's id and its classes, from its own up to `Entity`.
+    pub entities: Vec<(String, Vec<String>)>,
     /// The cooking recipes, by id as the game sorts them.
     pub cooking: Vec<crate::cooking::Cooking>,
     by_id: HashMap<String, u32>,
@@ -276,6 +278,8 @@ struct RawData {
     items: Vec<RawItem>,
     #[serde(default)]
     recipes: Vec<Value>,
+    #[serde(default)]
+    entities: Vec<(String, Vec<String>)>,
     #[serde(default)]
     faces: Vec<[u16; 16]>,
     #[serde(default)]
@@ -452,6 +456,7 @@ impl GameData {
                 .filter_map(crate::recipes::Recipe::from_json)
                 .collect(),
             brewing: raw.recipes.iter().filter_map(crate::brewing::Brewing::from_json).collect(),
+            entities: raw.entities,
             cooking: {
                 let mut c: Vec<_> = raw.recipes.iter().filter_map(crate::cooking::Cooking::from_json).collect();
                 c.sort_by(|a, b| a.id.cmp(&b.id));

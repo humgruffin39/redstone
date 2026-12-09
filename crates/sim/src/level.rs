@@ -440,6 +440,25 @@ impl Sim {
     }
 }
 
+/// Block classes whose block entity ticks the simulator copies, or whose ticking changes nothing
+/// a machine can see (lids, sounds, beams, effects on players and mobs).
+pub(crate) const BE_TICKS_COPIED: &[&str] = &[
+    "HopperBlock",
+    "CrafterBlock",
+    "BrewingStandBlock",
+    "AbstractFurnaceBlock",
+    "MovingPistonBlock",
+    "ShulkerBoxBlock",
+    "ChestBlock",
+    "SignBlock",
+    "AbstractSkullBlock",
+    "EnderChestBlock",
+    "EnchantingTableBlock",
+    "BellBlock",
+    "BeaconBlock",
+    "ConduitBlock",
+];
+
 /// Slots of the containers comparators read, by block class.
 pub(crate) fn container_size(info: &rdk_core::data::BlockInfo) -> Option<usize> {
     const SIZES: &[(&str, usize)] = &[

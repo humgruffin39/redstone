@@ -1,0 +1,379 @@
+//! How much of the game the simulator copies: every behaviour method a block class overrides
+//! (as the game data's `declared` lists them), marked copied or not, with what sets it off; the
+//! block entities that tick; and the entity types. What is not marked copied here is missing.
+
+use rdk_core::data::GameData;
+use std::collections::BTreeMap;
+
+/// What sets a behaviour method off in the game.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Cause {
+    /// Blocks changing, signals, scheduled ticks and block events: what a machine runs on.
+    World,
+    /// An entity standing in, on or falling onto the block, or a projectile hitting it.
+    Entities,
+    /// An explosion.
+    Explosions,
+    /// A player using, hitting, placing or breaking the block.
+    Players,
+    /// A random tick or the weather.
+    Chance,
+}
+
+/// Methods that only draw, sound, light or give the data its tables, by what the data holds
+/// for them or why they do not matter to a machine.
+const UNSEEN: &[(&str, &str)] = &[
+    ("createBlockStateDefinition", "the data lists every state"),
+    ("getShape", "the data holds the shapes"),
+    ("getCollisionShape", "the data holds the shapes"),
+    ("getBlockSupportShape", "the data holds the support faces"),
+    ("getInteractionShape", "only a player's aim"),
+    ("isCollisionShapeFullBlock", "the data holds the shapes"),
+    ("getOcclusionShape", "light and drawing"),
+    ("useShapeForLightOcclusion", "light"),
+    ("propagatesSkylightDown", "light"),
+    ("getLightDampening", "light"),
+    ("getFluidState", "the data holds each state's fluid"),
+    ("getExplosionResistance", "the data holds the resistance"),
+    ("isRandomlyTicking", "the data marks random ticking"),
+    ("rotate", "rotating a schematic, not running it"),
+    ("mirror", "mirroring a schematic, not running it"),
+    ("isPathfindable", "how mobs plan their way"),
+    ("getMenuProvider", "a player's screen"),
+    ("getCloneItemStack", "a player's pick"),
+    ("isPossibleToRespawnInThis", "a player's respawn"),
+    ("animateTick", "drawing"),
+    ("skipRendering", "drawing"),
+    ("getVisualShape", "drawing"),
+    ("getSeed", "drawing"),
+    ("getShadeBrightness", "drawing"),
+    ("getRenderShape", "drawing"),
+    ("spawnDestroyParticles", "drawing"),
+    ("spawnDestroyByEntityParticles", "drawing"),
+    ("getSoundType", "sound"),
+];
+
+/// What sets off each method that matters.
+pub fn cause(method: &str) -> Option<Cause> {
+    if UNSEEN.iter().any(|(m, _)| *m == method) {
+        return None;
+    }
+    Some(match method {
+        "entityInside" | "stepOn" | "fallOn" | "bounceOn" | "onProjectileHit" | "getEntityInsideCollisionShape" => {
+            Cause::Entities
+        }
+        "onExplosionHit" | "wasExploded" | "dropFromExplosion" => Cause::Explosions,
+        "useWithoutItem" | "useItemOn" | "attack" | "playerWillDestroy" | "playerDestroy" | "getStateForPlacement"
+        | "setPlacedBy" | "canBeReplaced" | "destroy" => Cause::Players,
+        "randomTick" | "handlePrecipitation" => Cause::Chance,
+        _ => Cause::World,
+    })
+}
+
+/// How far the simulator copies a method.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Copy {
+    Copied,
+    /// Copied for item entities, the only entities the simulator has.
+    ForItems,
+    /// Its answer depends on the state alone, which the data already holds.
+    FromData,
+    Missing,
+}
+
+/// The block classes and methods the simulator copies: each class, then its methods. A method
+/// marked `~` is copied for item entities only.
+const COPIED: &[(&str, &str)] = &[
+    (
+        "RedstoneWireBlock",
+        "affectNeighborsAfterRemoval canSurvive getDirectSignal getSignal getStateForPlacement isSignalSource \
+         neighborChanged onPlace ownSignal shouldRedstoneWireConnectTo updateShape updateIndirectNeighbourShapes \
+         useWithoutItem",
+    ),
+    ("RepeaterBlock", "getStateForPlacement shouldRedstoneWireConnectTo updateShape useWithoutItem"),
+    ("ComparatorBlock", "tick triggerEvent updateShape useWithoutItem"),
+    (
+        "DiodeBlock",
+        "affectNeighborsAfterRemoval canSurvive getDirectSignal getSignal getStateForPlacement isSignalSource \
+         neighborChanged onPlace ownSignal setPlacedBy tick",
+    ),
+    (
+        "RedstoneTorchBlock",
+        "affectNeighborsAfterRemoval getDirectSignal getSignal isSignalSource neighborChanged onPlace ownSignal tick",
+    ),
+    ("RedstoneWallTorchBlock", "canSurvive getSignal getStateForPlacement updateShape"),
+    ("BaseTorchBlock", "canSurvive updateShape"),
+    ("WallTorchBlock", "canSurvive getStateForPlacement updateShape"),
+    ("LeverBlock", "affectNeighborsAfterRemoval getDirectSignal isSignalSource ownSignal useWithoutItem"),
+    ("ButtonBlock", "affectNeighborsAfterRemoval ~entityInside getDirectSignal isSignalSource ownSignal tick useWithoutItem"),
+    ("FaceAttachedHorizontalDirectionalBlock", "canSurvive getStateForPlacement updateShape"),
+    (
+        "BasePressurePlateBlock",
+        "affectNeighborsAfterRemoval canSurvive ~entityInside getDirectSignal isSignalSource ownSignal tick updateShape",
+    ),
+    ("RedstoneLampBlock", "getStateForPlacement neighborChanged tick"),
+    (
+        "ObserverBlock",
+        "affectNeighborsAfterRemoval getDirectSignal getSignal getStateForPlacement isSignalSource onPlace ownSignal \
+         shouldRedstoneWireConnectTo tick updateShape",
+    ),
+    ("PistonBaseBlock", "getStateForPlacement neighborChanged onPlace setPlacedBy triggerEvent"),
+    ("PistonHeadBlock", "affectNeighborsAfterRemoval canSurvive neighborChanged updateShape"),
+    ("TargetBlock", "isSignalSource onPlace ownSignal tick"),
+    ("NoteBlock", "getStateForPlacement neighborChanged triggerEvent updateShape useWithoutItem"),
+    ("DoorBlock", "canSurvive getStateForPlacement neighborChanged setPlacedBy updateShape useWithoutItem"),
+    ("TrapDoorBlock", "getStateForPlacement neighborChanged updateShape useWithoutItem"),
+    ("FenceGateBlock", "getStateForPlacement neighborChanged updateShape useWithoutItem"),
+    (
+        "HopperBlock",
+        "affectNeighborsAfterRemoval ~entityInside getAnalogOutputSignal getStateForPlacement hasAnalogOutputSignal \
+         neighborChanged onPlace",
+    ),
+    (
+        "CrafterBlock",
+        "affectNeighborsAfterRemoval getAnalogOutputSignal getStateForPlacement hasAnalogOutputSignal neighborChanged \
+         tick",
+    ),
+    (
+        "DispenserBlock",
+        "affectNeighborsAfterRemoval getAnalogOutputSignal getStateForPlacement hasAnalogOutputSignal neighborChanged \
+         tick",
+    ),
+    ("CopperBulbBlock", "getAnalogOutputSignal hasAnalogOutputSignal neighborChanged onPlace"),
+    ("BaseRailBlock", "affectNeighborsAfterRemoval canSurvive getStateForPlacement neighborChanged onPlace updateShape"),
+    ("DetectorRailBlock", "getDirectSignal isSignalSource onPlace ownSignal tick"),
+    ("TntBlock", "neighborChanged onPlace"),
+    ("DaylightDetectorBlock", "isSignalSource ownSignal useWithoutItem"),
+    ("CarpetBlock", "canSurvive updateShape"),
+    ("LiquidBlock", "neighborChanged onPlace tick updateShape"),
+    ("FenceBlock", "getStateForPlacement updateShape"),
+    ("IronBarsBlock", "getStateForPlacement updateShape"),
+    ("WallBlock", "getStateForPlacement updateShape"),
+    ("StairBlock", "getStateForPlacement updateShape"),
+    ("ChestBlock", "affectNeighborsAfterRemoval getAnalogOutputSignal hasAnalogOutputSignal updateShape"),
+    ("SnowyBlock", "updateShape"),
+    ("ConcretePowderBlock", "getStateForPlacement updateShape"),
+    ("CarvedPumpkinBlock", "onPlace"),
+    ("ComposterBlock", "onPlace tick"),
+    ("ScaffoldingBlock", "canSurvive onPlace tick updateShape"),
+    ("MultifaceBlock", "canSurvive updateShape"),
+    ("AbstractSkullBlock", "neighborChanged"),
+    (
+        "ShelfBlock",
+        "affectNeighborsAfterRemoval getAnalogOutputSignal hasAnalogOutputSignal neighborChanged onPlace updateShape",
+    ),
+    ("BubbleColumnBlock", "canSurvive ~entityInside tick updateShape"),
+    ("FallingBlock", "onPlace tick updateShape"),
+    ("WallSignBlock", "canSurvive updateShape"),
+    ("StandingSignBlock", "canSurvive updateShape"),
+    ("CakeBlock", "canSurvive updateShape"),
+    ("LadderBlock", "canSurvive updateShape"),
+    ("TripWireHookBlock", "canSurvive updateShape"),
+    ("BaseCoralWallFanBlock", "canSurvive updateShape"),
+    ("BaseCoralPlantTypeBlock", "canSurvive updateShape"),
+    ("LanternBlock", "canSurvive updateShape"),
+    ("SnowLayerBlock", "canSurvive updateShape"),
+    ("VegetationBlock", "canSurvive updateShape"),
+    ("CropBlock", "canSurvive ~entityInside"),
+    ("SoulFireBlock", "canSurvive updateShape"),
+    ("FireBlock", "canSurvive getStateForPlacement updateShape"),
+    ("BaseFireBlock", "~entityInside onPlace"),
+    ("FarmlandBlock", "canSurvive tick updateShape"),
+    ("CactusBlock", "canSurvive ~entityInside tick updateShape"),
+    ("GrowingPlantBlock", "canSurvive tick"),
+    ("GrowingPlantHeadBlock", "updateShape"),
+    ("GrowingPlantBodyBlock", "updateShape"),
+    ("LeavesBlock", "tick updateShape"),
+    ("NetherPortalBlock", "updateShape"),
+    ("BambooStalkBlock", "canSurvive tick updateShape"),
+    ("BambooSaplingBlock", "canSurvive updateShape"),
+    ("VineBlock", "canSurvive updateShape"),
+    ("AbstractFurnaceBlock", "affectNeighborsAfterRemoval getAnalogOutputSignal hasAnalogOutputSignal"),
+    ("BrewingStandBlock", "affectNeighborsAfterRemoval getAnalogOutputSignal hasAnalogOutputSignal"),
+    ("BarrelBlock", "affectNeighborsAfterRemoval getAnalogOutputSignal hasAnalogOutputSignal"),
+    ("ShulkerBoxBlock", "affectNeighborsAfterRemoval getAnalogOutputSignal hasAnalogOutputSignal"),
+    ("ChiseledBookShelfBlock", "getAnalogOutputSignal hasAnalogOutputSignal"),
+    ("DecoratedPotBlock", "getAnalogOutputSignal hasAnalogOutputSignal"),
+    ("LecternBlock", "getAnalogOutputSignal hasAnalogOutputSignal"),
+    ("CommandBlock", "getAnalogOutputSignal hasAnalogOutputSignal"),
+    ("SculkSensorBlock", "getAnalogOutputSignal hasAnalogOutputSignal"),
+    ("SlimeBlock", "~stepOn"),
+    ("RedStoneOreBlock", "~stepOn"),
+    ("WebBlock", "~entityInside"),
+    ("HoneyBlock", "~entityInside"),
+    ("PowderSnowBlock", "~entityInside"),
+    ("SweetBerryBushBlock", "~entityInside"),
+    ("WitherRoseBlock", "~entityInside"),
+    ("EyeblossomBlock", "~entityInside"),
+    ("LilyPadBlock", "~entityInside"),
+    ("CampfireBlock", "~entityInside"),
+    ("BellBlock", "neighborChanged"),
+    ("WitherSkullBlock", "setPlacedBy"),
+    ("WitherWallSkullBlock", "setPlacedBy"),
+];
+
+/// Signal and comparator methods whose answer the data holds when it depends on the state alone:
+/// the data marks an answer it could not get without a world as unknown.
+const SIGNALS: &[&str] = &["getSignal", "getDirectSignal", "isSignalSource", "ownSignal"];
+
+/// One line of the list: a block class's method, how it is copied, and the blocks that run it.
+#[derive(Clone, Debug)]
+pub struct Line {
+    pub class: String,
+    pub method: String,
+    pub cause: Cause,
+    pub copy: Copy,
+    pub blocks: Vec<String>,
+}
+
+fn copied(class: &str, method: &str) -> Option<Copy> {
+    // Shapes that only schedule the water inside them.
+    if method == "updateShape" && crate::survive::WATER_ONLY.contains(&class) {
+        return Some(Copy::Copied);
+    }
+    let (_, ms) = COPIED.iter().find(|(c, _)| *c == class)?;
+    ms.split_whitespace().find_map(|m| match m.strip_prefix('~') {
+        Some(m) if m == method => Some(Copy::ForItems),
+        None if m == method => Some(Copy::Copied),
+        _ => None,
+    })
+}
+
+/// Every behaviour method the game's blocks override, with how far the simulator copies it.
+pub fn block_lines(data: &GameData) -> Vec<Line> {
+    let mut by: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
+    for b in &data.blocks {
+        for (m, c) in &b.declared {
+            let Some(c) = c.as_str() else { continue };
+            by.entry((c.to_string(), m.clone())).or_default().push(b.id.clone());
+        }
+    }
+    let mut out = Vec::new();
+    for ((class, method), blocks) in by {
+        let Some(cause) = cause(&method) else { continue };
+        let copy = copied(&class, &method).unwrap_or_else(|| {
+            let known = |f: &dyn Fn(&rdk_core::data::StateInfo) -> bool| {
+                blocks.iter().all(|id| {
+                    data.block_index(id).is_some_and(|i| {
+                        let b = &data.blocks[i as usize];
+                        (b.first_state..b.first_state + b.state_count).all(|s| f(data.state(s)))
+                    })
+                })
+            };
+            if method.contains("Analog") && known(&|s| s.analog >= 0)
+                || SIGNALS.contains(&method.as_str()) && known(&|s| s.weak.is_some() && s.strong.is_some())
+            {
+                Copy::FromData
+            } else {
+                Copy::Missing
+            }
+        });
+        out.push(Line { class, method, cause, copy, blocks });
+    }
+    out
+}
+
+/// Every ticking block entity's block class, whether the simulator ticks it the game's way.
+pub fn ticker_lines(data: &GameData) -> Vec<(String, bool, Vec<String>)> {
+    let ticks = |c: &str| crate::level::BE_TICKS_COPIED.contains(&c);
+    let mut by: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for b in data.blocks.iter().filter(|b| b.ticker) {
+        let class = b.classes.first().cloned().unwrap_or_default();
+        by.entry(class).or_default().push(b.id.clone());
+    }
+    by.into_iter()
+        .map(|(c, ids)| {
+            let ok = ticks(&c) || data.block_index(&ids[0]).is_some_and(|i| {
+                data.blocks[i as usize].classes.iter().any(|k| ticks(k))
+            });
+            (c, ok, ids)
+        })
+        .collect()
+}
+
+/// Every entity type, whether the simulator has it.
+pub fn entity_lines(data: &GameData) -> Vec<(String, Copy)> {
+    data.entities
+        .iter()
+        .map(|(id, _)| (id.clone(), if id == "minecraft:item" { Copy::Copied } else { Copy::Missing }))
+        .collect()
+}
+
+/// Entries of the copied list that name no class and method the game's blocks have: a misspelt
+/// or renamed one, which would hide a method as copied.
+pub fn stale_entries(data: &GameData) -> Vec<String> {
+    let mut have = std::collections::HashSet::new();
+    for b in &data.blocks {
+        for (m, c) in &b.declared {
+            if let Some(c) = c.as_str() {
+                have.insert((c.to_string(), m.clone()));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (c, ms) in COPIED {
+        for m in ms.split_whitespace() {
+            let m = m.trim_start_matches('~');
+            if !have.contains(&(c.to_string(), m.to_string())) {
+                out.push(format!("{c}.{m}"));
+            }
+        }
+    }
+    out
+}
+
+/// The list as text: totals by cause, then each missing method with the blocks that run it.
+pub fn report(data: &GameData) -> String {
+    use std::fmt::Write;
+    let lines = block_lines(data);
+    let mut out = String::new();
+    let causes = [Cause::World, Cause::Entities, Cause::Explosions, Cause::Players, Cause::Chance];
+    for cause in causes {
+        let here: Vec<&Line> = lines.iter().filter(|l| l.cause == cause).collect();
+        let count = |c: Copy| here.iter().filter(|l| l.copy == c).count();
+        let _ = writeln!(
+            out,
+            "{cause:?}: {} methods; copied {}, for items {}, from data {}, missing {}",
+            here.len(),
+            count(Copy::Copied),
+            count(Copy::ForItems),
+            count(Copy::FromData),
+            count(Copy::Missing)
+        );
+    }
+    let ticks = ticker_lines(data);
+    let _ = writeln!(
+        out,
+        "ticking block entities: {} classes; copied {}, missing {}",
+        ticks.len(),
+        ticks.iter().filter(|t| t.1).count(),
+        ticks.iter().filter(|t| !t.1).count()
+    );
+    let ents = entity_lines(data);
+    let _ = writeln!(
+        out,
+        "entity types: {}; copied {}, missing {}",
+        ents.len(),
+        ents.iter().filter(|e| e.1 != Copy::Missing).count(),
+        ents.iter().filter(|e| e.1 == Copy::Missing).count()
+    );
+    for cause in causes {
+        let _ = writeln!(out, "\nmissing, {cause:?}:");
+        for l in lines.iter().filter(|l| l.cause == cause && l.copy == Copy::Missing) {
+            let ids: Vec<&str> = l.blocks.iter().take(4).map(|b| b.trim_start_matches("minecraft:")).collect();
+            let more = if l.blocks.len() > 4 { format!(" and {} more", l.blocks.len() - 4) } else { String::new() };
+            let _ = writeln!(out, "  {}.{} ({}{more})", l.class, l.method, ids.join(", "));
+        }
+    }
+    let _ = writeln!(out, "\nmissing ticking block entities:");
+    for (c, ok, ids) in &ticks {
+        if !ok {
+            let _ = writeln!(out, "  {c} ({})", ids.iter().take(4).map(|b| b.trim_start_matches("minecraft:")).collect::<Vec<_>>().join(", "));
+        }
+    }
+    let _ = writeln!(out, "\nmissing entity types:");
+    let missing: Vec<&str> =
+        ents.iter().filter(|e| e.1 == Copy::Missing).map(|e| e.0.trim_start_matches("minecraft:")).collect();
+    let _ = writeln!(out, "  {}", missing.join(", "));
+    out
+}

@@ -11,7 +11,7 @@ use rdk_core::data::{StateId, Support, flags};
 use rdk_core::{Axis, Dir, Pos};
 
 /// Classes whose `updateShape` only schedules a water tick when waterlogged.
-const WATER_ONLY: &[&str] = &[
+pub(crate) const WATER_ONLY: &[&str] = &[
     "BarrierBlock",
     "BaseRailBlock",
     "CandleBlock",

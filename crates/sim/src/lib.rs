@@ -13,6 +13,7 @@ mod burn;
 pub mod blocks;
 mod causes;
 mod cook;
+pub mod coverage;
 mod diode;
 mod dispense;
 mod entity;
