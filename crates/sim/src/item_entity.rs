@@ -233,6 +233,10 @@ impl Sim {
 
     /// `Entity.applyEffectsFromBlocks`: `entityInside` of the blocks the entity is in.
     pub(crate) fn apply_block_effects(&mut self, i: usize) {
+        // `isAffectedByBlocks`: an entity being pushed out of a block touches nothing.
+        if self.entities[i].no_physics {
+            return;
+        }
         let b = self.entities[i].aabb();
         let inner = [b[0] + 1.0e-5, b[1] + 1.0e-5, b[2] + 1.0e-5, b[3] - 1.0e-5, b[4] - 1.0e-5, b[5] - 1.0e-5];
         for x in cell(inner[0])..=cell(inner[3]) {
