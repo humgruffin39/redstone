@@ -559,3 +559,17 @@ fn glow_lichen_comes_off_when_its_wall_goes_and_a_head_shows_power() {
     t.use_at((4, 1, 1));
     assert!(t.name((4, 1, 0)).contains("powered=true"), "{}", t.name((4, 1, 0)));
 }
+
+#[test]
+fn a_lectern_that_says_it_has_a_book_but_holds_none_reads_14() {
+    let mut t = T::new(Wires::Vanilla);
+    t.put((0, 0, 0), "stone");
+    t.put((0, 0, 1), "stone");
+    t.put((0, 0, 2), "stone");
+    t.put((0, 1, 0), "lectern[facing=north,has_book=true,powered=false]");
+    t.place((0, 1, 1), "comparator[facing=north,mode=compare,powered=false]");
+    t.place((0, 1, 2), "redstone_wire");
+    t.sim.run(4);
+    assert!(t.name((0, 1, 1)).contains("powered=true"), "{}", t.name((0, 1, 1)));
+    assert!(t.name((0, 1, 2)).contains("power=14"), "{}", t.name((0, 1, 2)));
+}

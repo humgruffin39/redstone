@@ -166,6 +166,7 @@ pub enum P {
     Down,
     Distance,
     Bottom,
+    HasBook,
 }
 
 const PROP_NAMES: &[(P, &str)] = &[
@@ -204,6 +205,7 @@ const PROP_NAMES: &[(P, &str)] = &[
     (P::Down, "down"),
     (P::Distance, "distance"),
     (P::Bottom, "bottom"),
+    (P::HasBook, "has_book"),
 ];
 
 const PROPS: usize = 40;
