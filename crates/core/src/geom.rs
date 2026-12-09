@@ -97,14 +97,7 @@ pub enum Axis {
 }
 
 impl Dir {
-    pub const ALL: [Dir; 6] = [
-        Dir::Down,
-        Dir::Up,
-        Dir::North,
-        Dir::South,
-        Dir::West,
-        Dir::East,
-    ];
+    pub const ALL: [Dir; 6] = [Dir::Down, Dir::Up, Dir::North, Dir::South, Dir::West, Dir::East];
     /// Clockwise seen from above, starting north, as `Direction.Plane.HORIZONTAL` iterates.
     pub const HORIZONTAL: [Dir; 4] = [Dir::North, Dir::East, Dir::South, Dir::West];
 
@@ -117,6 +110,11 @@ impl Dir {
             Dir::West => Pos::new(-1, 0, 0),
             Dir::East => Pos::new(1, 0, 0),
         }
+    }
+
+    /// The direction with the game's ordinal `i`, as `Direction.from3DDataValue`.
+    pub const fn from_index(i: usize) -> Dir {
+        Dir::ALL[i % 6]
     }
 
     pub const fn index(self) -> usize {
@@ -218,10 +216,7 @@ impl Area {
     }
 
     pub fn at(origin: Pos, size: Pos) -> Self {
-        Area {
-            min: origin,
-            max: origin + size - Pos::new(1, 1, 1),
-        }
+        Area { min: origin, max: origin + size - Pos::new(1, 1, 1) }
     }
 
     pub fn point(p: Pos) -> Self {
@@ -245,24 +240,13 @@ impl Area {
 
     pub fn union(&self, o: &Area) -> Area {
         Area::new(
-            Pos::new(
-                self.min.x.min(o.min.x),
-                self.min.y.min(o.min.y),
-                self.min.z.min(o.min.z),
-            ),
-            Pos::new(
-                self.max.x.max(o.max.x),
-                self.max.y.max(o.max.y),
-                self.max.z.max(o.max.z),
-            ),
+            Pos::new(self.min.x.min(o.min.x), self.min.y.min(o.min.y), self.min.z.min(o.min.z)),
+            Pos::new(self.max.x.max(o.max.x), self.max.y.max(o.max.y), self.max.z.max(o.max.z)),
         )
     }
 
     pub fn grow(&self, n: i32) -> Area {
-        Area {
-            min: self.min - Pos::new(n, n, n),
-            max: self.max + Pos::new(n, n, n),
-        }
+        Area { min: self.min - Pos::new(n, n, n), max: self.max + Pos::new(n, n, n) }
     }
 
     /// Index of `p` in x-fastest, then z, then y order: the order litematics and volumes use.
@@ -275,9 +259,7 @@ impl Area {
     /// Positions in index order.
     pub fn iter(&self) -> impl Iterator<Item = Pos> + '_ {
         let (a, b) = (self.min, self.max);
-        (a.y..=b.y).flat_map(move |y| {
-            (a.z..=b.z).flat_map(move |z| (a.x..=b.x).map(move |x| Pos::new(x, y, z)))
-        })
+        (a.y..=b.y).flat_map(move |y| (a.z..=b.z).flat_map(move |z| (a.x..=b.x).map(move |x| Pos::new(x, y, z))))
     }
 }
 

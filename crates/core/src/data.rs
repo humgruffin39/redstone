@@ -27,11 +27,11 @@ pub mod flags {
 /// How a block reacts to a piston, in the game's `PushReaction` order.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Push {
-    Normal,
-    Destroy,
-    Block,
-    Ignore,
-    PushOnly,
+    PushPull,
+    Push,
+    Popped,
+    Immoveable,
+    IgnoreEntity,
 }
 
 /// The kinds of support a face can give, as the game's `SupportType`.
@@ -52,10 +52,16 @@ pub struct BlockInfo {
     pub fields: Map<String, Value>,
     pub hardness: f32,
     pub item: String,
+    /// Block tags, such as `minecraft:walls`.
+    pub tags: Vec<String>,
+    /// The note block instrument the block gives, such as `harp` or `zombie`.
+    pub instrument: String,
     pub props: Vec<(String, Vec<String>)>,
+    /// How far apart in state ids two neighbouring values of each property are.
+    pub strides: Vec<u32>,
     pub first_state: StateId,
     pub default_state: StateId,
-    lookup: HashMap<Vec<u8>, StateId>,
+    pub state_count: u32,
 }
 
 impl BlockInfo {
@@ -77,6 +83,15 @@ impl BlockInfo {
 
     pub fn prop_index(&self, name: &str) -> Option<usize> {
         self.props.iter().position(|(n, _)| n == name)
+    }
+
+    pub fn has_tag(&self, tag: &str) -> bool {
+        self.tags.iter().any(|t| t == tag)
+    }
+
+    /// The state id for property value indices.
+    pub fn state_for(&self, values: &[u8]) -> StateId {
+        self.first_state + values.iter().zip(&self.strides).map(|(&v, &s)| v as u32 * s).sum::<u32>()
     }
 }
 
@@ -132,6 +147,9 @@ struct RawData {
     items: Vec<(String, u32, String)>,
 }
 
+/// One state as dumped: `[values, flags, push, support, colour, light, weak, strong, analog, fluid]`.
+type RawState = (Vec<u8>, u32, u8, u32, u32, u8, Option<[i8; 6]>, Option<[i8; 6]>, i8, String);
+
 #[derive(Deserialize)]
 struct RawBlock {
     id: String,
@@ -140,8 +158,12 @@ struct RawBlock {
     fields: Map<String, Value>,
     hardness: f32,
     item: String,
+    #[serde(default)]
+    tags: Vec<String>,
+    #[serde(default)]
+    instrument: String,
     props: Vec<(String, Vec<String>)>,
-    states: Vec<(Vec<u8>, u32, u8, u32, u32, u8, Option<[i8; 6]>, Option<[i8; 6]>, i8, String)>,
+    states: Vec<RawState>,
     default: u32,
 }
 
@@ -153,14 +175,23 @@ impl GameData {
         let mut state_names = Vec::new();
         for (bi, b) in raw.blocks.into_iter().enumerate() {
             let first = states.len() as StateId;
-            let mut lookup = HashMap::new();
+            // The game lists states with the last property changing fastest.
+            let mut strides = vec![1u32; b.props.len()];
+            for i in (0..b.props.len().saturating_sub(1)).rev() {
+                strides[i] = strides[i + 1] * b.props[i + 1].1.len() as u32;
+            }
+            let state_count = b.states.len() as u32;
             for (i, s) in b.states.into_iter().enumerate() {
+                let at: u32 = s.0.iter().zip(&strides).map(|(&v, &st)| v as u32 * st).sum();
+                if at != i as u32 {
+                    bail!("states of `{}` are not in the expected order", b.id);
+                }
                 let push = match s.2 {
-                    0 => Push::Normal,
-                    1 => Push::Destroy,
-                    2 => Push::Block,
-                    3 => Push::Ignore,
-                    _ => Push::PushOnly,
+                    0 => Push::PushPull,
+                    1 => Push::Push,
+                    2 => Push::Popped,
+                    3 => Push::Immoveable,
+                    _ => Push::IgnoreEntity,
                 };
                 let mut name = b.id.strip_prefix("minecraft:").unwrap_or(&b.id).to_string();
                 if !b.props.is_empty() {
@@ -170,7 +201,6 @@ impl GameData {
                     name = format!("{name}[{}]", kv.join(","));
                 }
                 state_names.push(name);
-                lookup.insert(s.0.clone(), first + i as StateId);
                 states.push(StateInfo {
                     block: bi as u32,
                     values: s.0,
@@ -192,10 +222,13 @@ impl GameData {
                 fields: b.fields,
                 hardness: b.hardness,
                 item: b.item,
+                tags: b.tags,
+                instrument: b.instrument,
                 props: b.props,
+                strides,
                 first_state: first,
                 default_state: first + b.default,
-                lookup,
+                state_count,
             });
         }
         let by_id = blocks.iter().enumerate().map(|(i, b)| (b.id.clone(), i as u32)).collect();
@@ -264,11 +297,15 @@ impl GameData {
             };
             values[pi] = vi as u8;
         }
-        Ok(b.lookup[&values])
+        Ok(b.state_for(&values))
     }
 
     fn prop_list(&self, b: &BlockInfo) -> String {
-        if b.props.is_empty() { "none".into() } else { b.props.iter().map(|p| p.0.as_str()).collect::<Vec<_>>().join(", ") }
+        if b.props.is_empty() {
+            "none".into()
+        } else {
+            b.props.iter().map(|p| p.0.as_str()).collect::<Vec<_>>().join(", ")
+        }
     }
 
     /// The value of a property of a state, if the block has it.
@@ -285,8 +322,7 @@ impl GameData {
         let b = &self.blocks[s.block as usize];
         let Some(pi) = b.prop_index(prop) else { return id };
         let Some(vi) = b.props[pi].1.iter().position(|x| x == value) else { return id };
-        let mut values = s.values.clone();
-        values[pi] = vi as u8;
-        b.lookup[&values]
+        let (old, stride) = (s.values[pi] as u32, b.strides[pi]);
+        id - old * stride + vi as u32 * stride
     }
 }
