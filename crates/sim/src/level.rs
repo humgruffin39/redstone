@@ -13,6 +13,8 @@ use rdk_core::{Dir, Pos};
 pub mod flag {
     pub const NEIGHBORS: u32 = 1;
     pub const CLIENTS: u32 = 2;
+    /// `UPDATE_INVISIBLE`: only for clients.
+    pub const INVISIBLE: u32 = 4;
     pub const IMMEDIATE: u32 = 8;
     pub const KNOWN_SHAPE: u32 = 16;
     pub const SUPPRESS_DROPS: u32 = 32;
@@ -394,6 +396,8 @@ impl Sim {
         }
         self.ticks.finish();
         self.run_fluid_ticks();
+        self.phase = Phase::RandomTick;
+        self.random_ticks();
         self.phase = Phase::BlockEvent;
         while let Some((ev, cause)) = self.events.pop_front() {
             self.event_set.remove(&ev);

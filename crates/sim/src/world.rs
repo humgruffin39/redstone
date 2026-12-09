@@ -52,11 +52,30 @@ pub struct Blocks {
     sections: FxMap<(i32, i32, i32), Box<[StateId; 4096]>>,
     air: StateId,
     void_air: StateId,
+    /// Whether each state ticks at random, and how many such blocks each section holds
+    /// (`LevelChunkSection.tickingBlockCount`).
+    random_ticks: std::sync::Arc<[bool]>,
+    ticking: FxMap<(i32, i32, i32), u16>,
 }
 
 impl Blocks {
-    pub fn new(air: StateId, void_air: StateId) -> Blocks {
-        Blocks { sections: FxMap::default(), air, void_air }
+    pub fn new(air: StateId, void_air: StateId, random_ticks: std::sync::Arc<[bool]>) -> Blocks {
+        Blocks { sections: FxMap::default(), air, void_air, random_ticks, ticking: FxMap::default() }
+    }
+
+    /// The chunks holding any stored section, by chunk coordinates.
+    pub fn chunks(&self) -> Vec<(i32, i32)> {
+        let mut out: Vec<_> = self.sections.keys().map(|&(x, _, z)| (x, z)).collect();
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    /// The sections holding a block that ticks at random, by section coordinates.
+    pub fn ticking_sections(&self) -> Vec<(i32, i32, i32)> {
+        let mut out: Vec<_> = self.ticking.iter().filter(|(_, n)| **n > 0).map(|(k, _)| *k).collect();
+        out.sort_unstable();
+        out
     }
 
     fn key(p: Pos) -> ((i32, i32, i32), usize) {
@@ -79,7 +98,13 @@ impl Blocks {
             return air;
         }
         let sec = self.sections.entry(k).or_insert_with(|| Box::new([air; 4096]));
-        std::mem::replace(&mut sec[i], s)
+        let old = std::mem::replace(&mut sec[i], s);
+        let (was, now) = (self.random_ticks[old as usize], self.random_ticks[s as usize]);
+        if was != now {
+            let n = self.ticking.entry(k).or_insert(0);
+            if now { *n += 1 } else { *n -= 1 }
+        }
+        old
     }
 
     /// Every stored non-air block.
@@ -96,7 +121,13 @@ impl Blocks {
 
 impl Clone for Blocks {
     fn clone(&self) -> Self {
-        Blocks { sections: self.sections.clone(), air: self.air, void_air: self.void_air }
+        Blocks {
+            sections: self.sections.clone(),
+            air: self.air,
+            void_air: self.void_air,
+            random_ticks: self.random_ticks.clone(),
+            ticking: self.ticking.clone(),
+        }
     }
 }
 

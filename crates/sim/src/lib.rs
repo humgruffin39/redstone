@@ -12,6 +12,7 @@ mod bubble;
 mod burn;
 pub mod blocks;
 mod causes;
+mod chance;
 mod cook;
 mod tripwire;
 pub mod coverage;
@@ -150,6 +151,8 @@ pub struct Rules {
     /// The `water_source_conversion` and `lava_source_conversion` game rules.
     pub water_source_conversion: bool,
     pub lava_source_conversion: bool,
+    /// The game rule `random_tick_speed`: random ticks per section each tick.
+    pub random_tick_speed: i32,
 }
 
 impl Default for Rules {
@@ -164,6 +167,7 @@ impl Default for Rules {
             max_chained: 1_000_000,
             water_source_conversion: true,
             lava_source_conversion: false,
+            random_tick_speed: 3,
         }
     }
 }
@@ -206,6 +210,7 @@ impl Rules {
             max_chained: s.max_chained_neighbor_updates,
             water_source_conversion: s.game_rule("water_source_conversion") != Some("false"),
             lava_source_conversion: s.game_rule("lava_source_conversion") == Some("true"),
+            random_tick_speed: s.game_rule("random_tick_speed").and_then(|v| v.parse().ok()).unwrap_or(3),
         }
     }
 
@@ -287,7 +292,9 @@ pub struct Sim {
 impl Sim {
     pub fn new(data: Arc<GameData>, rules: Rules) -> Sim {
         let p = Arc::new(Props::new(data));
-        let world = world::Blocks::new(p.t.air, p.t.void_air);
+        let random_ticks: Arc<[bool]> =
+            p.data.states.iter().map(|s| s.flags & rdk_core::data::flags::RANDOM_TICKS != 0).collect();
+        let world = world::Blocks::new(p.t.air, p.t.void_air, random_ticks);
         Sim {
             p,
             rules,

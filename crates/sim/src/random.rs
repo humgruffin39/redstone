@@ -119,10 +119,8 @@ impl LegacyRandom {
 
 /// `Level.randValue` and `Level.getBlockRandomPos`: the cheap generator for random tick positions.
 #[derive(Clone, Debug)]
-#[allow(dead_code)]
 pub(crate) struct TickPositions(i32);
 
-#[allow(dead_code)]
 impl TickPositions {
     pub(crate) fn new(seed: i32) -> TickPositions {
         TickPositions(seed)
