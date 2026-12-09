@@ -16,7 +16,8 @@ pub(crate) const EPS: f64 = 1.0e-7;
 #[derive(Clone, Debug)]
 pub enum EntityKind {
     /// `FallingBlockEntity`.
-    FallingBlock { state: StateId, time: u32 },
+    /// `cancel_drop` is `FallingBlockEntity.cancelDrop`: it vanishes where it lands.
+    FallingBlock { state: StateId, time: u32, cancel_drop: bool },
     /// `ItemEntity`.
     Item { stack: Stack, age: i32, pickup_delay: i32 },
 }

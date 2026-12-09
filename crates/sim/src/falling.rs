@@ -26,8 +26,9 @@ impl Sim {
         self.fall(s, pos);
     }
 
-    /// `FallingBlockEntity.fall`: the block leaves its fluid behind and starts falling.
-    pub(crate) fn fall(&mut self, s: StateId, pos: Pos) {
+    /// `FallingBlockEntity.fall`: the block leaves its fluid behind and starts falling. Returns the
+    /// falling entity.
+    pub(crate) fn fall(&mut self, s: StateId, pos: Pos) -> usize {
         let mut state = s;
         if self.p.has(s, P::Waterlogged) {
             state = self.p.with_flag(s, P::Waterlogged, false);
@@ -35,12 +36,19 @@ impl Sim {
         let left = self.fluid_left(pos);
         self.set_block(pos, left, flag::ALL);
         let pos = [pos.x as f64 + 0.5, pos.y as f64, pos.z as f64 + 0.5];
-        self.add_entity(EntityKind::FallingBlock { state, time: 0 }, pos, [0.0; 3]);
+        self.add_entity(EntityKind::FallingBlock { state, time: 0, cancel_drop: false }, pos, [0.0; 3])
+    }
+
+    /// `FallingBlockEntity.disableDrop`.
+    pub(crate) fn cancel_drop(&mut self, i: usize) {
+        if let EntityKind::FallingBlock { cancel_drop, .. } = &mut self.entities[i].kind {
+            *cancel_drop = true;
+        }
     }
 
     /// `FallingBlockEntity.tick`.
     pub(crate) fn falling_entity_tick(&mut self, i: usize) {
-        let EntityKind::FallingBlock { state, .. } = self.entities[i].kind else { return };
+        let EntityKind::FallingBlock { state, cancel_drop, .. } = self.entities[i].kind else { return };
         if self.p.is_air(state) {
             self.entities[i].alive = false;
             return;
@@ -73,7 +81,9 @@ impl Sim {
             v[0] *= 0.7;
             v[1] *= -0.5;
             v[2] *= 0.7;
-            if self.p.kind(cur) != Kind::MovingPiston {
+            if self.p.kind(cur) != Kind::MovingPiston && cancel_drop {
+                self.entities[i].alive = false;
+            } else if self.p.kind(cur) != Kind::MovingPiston {
                 let may_replace = self.p.has_flag(cur, flags::REPLACEABLE);
                 let continues = self.is_free(self.get(pos.below())) && (!concrete || !in_water);
                 let survives = self.can_survive(state, pos) && !continues;
