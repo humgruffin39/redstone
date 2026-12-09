@@ -103,6 +103,9 @@ final class Registry {
         o.add("recipes", recipes());
         o.add("entities", entities());
         o.add("jukebox_songs", jukeboxSongs());
+        o.add("tree_growers", treeGrowers());
+        o.add("features", features());
+        o.add("block_state_providers", blockStateProviders());
         JsonArray faces = new JsonArray();
         for (List<Integer> f : FACES) {
             JsonArray rows = new JsonArray();
@@ -469,6 +472,74 @@ final class Registry {
         return out;
     }
 
+    private static String treeGrowerName(net.minecraft.world.level.block.grower.TreeGrower g) {
+        return net.minecraft.world.level.block.grower.TreeGrower.CODEC.encodeStart(com.mojang.serialization.JsonOps.INSTANCE, g)
+            .result().map(JsonElement::getAsString).orElse("");
+    }
+
+    /**
+     * Every {@code TreeGrower} by name: its {@code trees}, {@code megaTrees} and {@code flowerTrees}
+     * as {@code [feature, weight]} rows in their order, and {@code shortestTreeType}.
+     */
+    @SuppressWarnings("unchecked")
+    private static JsonObject treeGrowers() {
+        JsonObject out = new JsonObject();
+        try {
+            Class<?> c = net.minecraft.world.level.block.grower.TreeGrower.class;
+            Field all = c.getDeclaredField("GROWERS");
+            all.setAccessible(true);
+            for (var e : ((Map<String, ?>) all.get(null)).entrySet()) {
+                JsonObject g = new JsonObject();
+                for (String list : List.of("trees", "megaTrees", "flowerTrees")) {
+                    Field f = c.getDeclaredField(list);
+                    f.setAccessible(true);
+                    JsonArray rows = new JsonArray();
+                    for (var w : ((net.minecraft.util.random.WeightedList<?>) f.get(e.getValue())).unwrap()) {
+                        JsonArray row = new JsonArray();
+                        row.add(((net.minecraft.resources.ResourceKey<?>) w.value()).identifier().toString());
+                        row.add(w.weight());
+                        rows.add(row);
+                    }
+                    g.add(list, rows);
+                }
+                Field shortest = c.getDeclaredField("shortestTreeType");
+                shortest.setAccessible(true);
+                Object k = shortest.get(e.getValue());
+                g.addProperty("shortestTreeType", k == null ? "" : ((net.minecraft.resources.ResourceKey<?>) k).identifier().toString());
+                out.add(e.getKey(), g);
+            }
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+        return out;
+    }
+
+    /** Every feature of the {@code worldgen/feature} registry, as its codec writes it. */
+    private static JsonObject features() {
+        var access = Rdk.server.registryAccess();
+        var ops = access.createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
+        JsonObject out = new JsonObject();
+        var registry = access.lookupOrThrow(net.minecraft.core.registries.Registries.FEATURE);
+        registry.listElements().sorted(java.util.Comparator.comparing(h -> h.key().identifier().toString())).forEach(h -> {
+            var json = net.minecraft.world.level.levelgen.feature.Feature.DIRECT_CODEC.encodeStart(ops, h.value()).result();
+            json.ifPresent(j -> out.add(h.key().identifier().toString(), j));
+        });
+        return out;
+    }
+
+    /** Every provider of the {@code worldgen/block_state_provider} registry, as its codec writes it. */
+    private static JsonObject blockStateProviders() {
+        var access = Rdk.server.registryAccess();
+        var ops = access.createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
+        JsonObject out = new JsonObject();
+        var registry = access.lookupOrThrow(net.minecraft.core.registries.Registries.BLOCK_STATE_PROVIDER);
+        registry.listElements().sorted(java.util.Comparator.comparing(h -> h.key().identifier().toString())).forEach(h -> {
+            var json = net.minecraft.world.level.levelgen.feature.stateproviders.BlockStateProvider.DIRECT_CODEC.encodeStart(ops, h.value()).result();
+            json.ifPresent(j -> out.add(h.key().identifier().toString(), j));
+        });
+        return out;
+    }
+
     private static JsonElement cookingFuel(ItemStack stack) {
         return stack.has(DataComponents.COOKING_FUEL) ? new CookProbe().read(stack) : com.google.gson.JsonNull.INSTANCE;
     }
@@ -694,6 +765,8 @@ final class Registry {
                 id = sb.append(']').toString();
             }
             o.addProperty(name, id);
+        } else if (v instanceof net.minecraft.world.level.block.grower.TreeGrower g) {
+            o.addProperty(name, treeGrowerName(g));
         } else if (v instanceof net.minecraft.tags.TagKey<?> t) {
             o.addProperty(name, "#" + t.location());
         } else if (v instanceof net.minecraft.resources.ResourceKey<?> k) {

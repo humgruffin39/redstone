@@ -281,9 +281,29 @@ pub struct GameData {
     pub jukebox_songs: Vec<(String, u32, u8)>,
     /// The cooking recipes, by id as the game sorts them.
     pub cooking: Vec<crate::cooking::Cooking>,
+    /// Every `TreeGrower`, by name.
+    pub tree_growers: BTreeMap<String, TreeGrower>,
+    /// The `worldgen/feature` registry, each feature as its codec writes it.
+    pub features: Map<String, Value>,
+    /// The `worldgen/block_state_provider` registry, each provider as its codec writes it.
+    pub block_state_providers: Map<String, Value>,
     by_id: HashMap<String, u32>,
     item_by_id: HashMap<String, u32>,
     state_names: Vec<String>,
+}
+
+/// A `TreeGrower`: the features a sapling grows into, each with its weight, in their order.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct TreeGrower {
+    #[serde(rename = "trees")]
+    pub trees: Vec<(String, i32)>,
+    #[serde(rename = "megaTrees")]
+    pub mega_trees: Vec<(String, i32)>,
+    #[serde(rename = "flowerTrees")]
+    pub flower_trees: Vec<(String, i32)>,
+    /// `shortestTreeType`, empty for none.
+    #[serde(rename = "shortestTreeType")]
+    pub shortest_tree_type: String,
 }
 
 #[derive(Deserialize)]
@@ -300,6 +320,12 @@ struct RawData {
     entities: Vec<(String, Vec<String>)>,
     #[serde(default)]
     jukebox_songs: Vec<(String, u32, u8)>,
+    #[serde(default)]
+    tree_growers: BTreeMap<String, TreeGrower>,
+    #[serde(default)]
+    features: Map<String, Value>,
+    #[serde(default)]
+    block_state_providers: Map<String, Value>,
     #[serde(default)]
     faces: Vec<[u16; 16]>,
     #[serde(default)]
@@ -490,6 +516,9 @@ impl GameData {
             brewing: raw.recipes.iter().filter_map(crate::brewing::Brewing::from_json).collect(),
             entities: raw.entities,
             jukebox_songs: raw.jukebox_songs,
+            tree_growers: raw.tree_growers,
+            features: raw.features,
+            block_state_providers: raw.block_state_providers,
             cooking: {
                 let mut c: Vec<_> = raw.recipes.iter().filter_map(crate::cooking::Cooking::from_json).collect();
                 c.sort_by(|a, b| a.id.cmp(&b.id));
