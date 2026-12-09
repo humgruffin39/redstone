@@ -102,6 +102,18 @@ impl Sim {
         }
     }
 
+    /// `CommandBlock.setPlacedBy` from an item without block entity data: `setAutomatic` with the
+    /// block's own `automatic`, then the power around it.
+    pub(crate) fn command_placed(&mut self, s: StateId, pos: Pos) {
+        if self.bes.get(pos).is_none() {
+            return;
+        }
+        let auto = self.p.info(s).field_bool("automatic").unwrap_or(false);
+        self.set_command_flag(pos, "auto", auto);
+        let powered = self.has_neighbor_signal(pos);
+        self.command_set_powered(s, pos, powered);
+    }
+
     /// `CommandBlock.setPoweredAndUpdate`.
     fn command_set_powered(&mut self, s: StateId, pos: Pos, powered: bool) {
         if powered == self.command_flag(pos, "powered") {

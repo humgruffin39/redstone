@@ -846,12 +846,14 @@ impl Sim {
                     self.set_block(pos.above(), topper, flag::ALL);
                 }
             }
-            // `CommandBlock.setPlacedBy` sets its block entity's output tracking, mode and power.
-            "CommandBlock" => self.note(pos, "a command block's block entity settings are not simulated"),
-            // `SignBlock.setPlacedBy` opens the sign editor; `StructureBlock.setPlacedBy` records who
-            // placed it; `JukeboxBlock.setPlacedBy` reads a record from the item, which a plain item
-            // lacks; `DriedGhastBlock.setPlacedBy` plays a sound; `PitcherCropBlock.setPlacedBy` does
-            // nothing.
+            // `CommandBlock.setPlacedBy`: a plain item sets the block's own `automatic` (and output
+            // tracking, which only shows), then its power.
+            "CommandBlock" => self.command_placed(placed, pos),
+            // `SignBlock.setPlacedBy` opens the sign editor for the front.
+            "SignBlock" => self.note(pos, "opens the sign editor, which is not simulated"),
+            // `StructureBlock.setPlacedBy` records who placed it; `JukeboxBlock.setPlacedBy` reads a
+            // record from the item, which a plain item lacks; `DriedGhastBlock.setPlacedBy` plays a
+            // sound; `PitcherCropBlock.setPlacedBy` does nothing.
             _ => {}
         }
     }
