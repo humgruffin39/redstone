@@ -62,7 +62,12 @@ impl Sim {
             }
             Kind::Hopper => self.hopper_check(s, pos),
             Kind::Dispenser => {
-                let trigger = self.has_neighbor_signal(pos) || self.has_neighbor_signal(pos.above());
+                let trigger = self.has_neighbor_signal(pos)
+                    || if self.rules.quasi_connectivity != 1 {
+                        self.quasi_signal(pos)
+                    } else {
+                        self.has_neighbor_signal(pos.above())
+                    };
                 self.trigger_block(s, pos, trigger);
             }
             Kind::Crafter => {
@@ -71,7 +76,7 @@ impl Sim {
             }
             Kind::CopperBulb => self.bulb_check(s, pos),
             Kind::Rail | Kind::PoweredRail | Kind::DetectorRail => self.rail_neighbor_changed(s, pos, block, moved),
-            Kind::Tnt => self.tnt_check(pos),
+            Kind::Tnt => self.tnt_check(pos, false),
             Kind::Unmodelled if self.p.info(s).overrides("neighborChanged") => {
                 self.note(pos, "reacts to neighbour updates in a way the simulator does not copy")
             }
@@ -214,7 +219,7 @@ impl Sim {
                 let s = self.rail_update_state(s, pos, moved);
                 self.detector_check(s, pos);
             }
-            Kind::Tnt if fresh => self.tnt_check(pos),
+            Kind::Tnt if fresh => self.tnt_check(pos, true),
             Kind::Unmodelled if self.p.info(s).overrides("onPlace") => {
                 self.note(pos, "reacts to being placed in a way the simulator does not copy")
             }
@@ -410,8 +415,9 @@ impl Sim {
         }
     }
 
-    fn tnt_check(&mut self, pos: Pos) {
-        if self.has_neighbor_signal(pos) {
+    /// `TntBlock`: power primes it. On placing, Carpet `tntDoNotUpdate` skips the check.
+    fn tnt_check(&mut self, pos: Pos, placed: bool) {
+        if (!placed || self.rules.tnt_checks_power) && self.has_neighbor_signal(pos) {
             self.note(pos, "primed; the explosion is not simulated");
             self.remove_block(pos, false);
         }

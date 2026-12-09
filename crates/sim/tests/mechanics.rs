@@ -23,9 +23,13 @@ struct T {
 
 impl T {
     fn new(wires: Wires) -> T {
-        let data = data();
-        let mut rules = Rules::detect(&data);
+        let mut rules = Rules::detect(&data());
         rules.wires = wires;
+        T::with(rules)
+    }
+
+    fn with(rules: Rules) -> T {
+        let data = data();
         let mut sim = Sim::new(data, rules);
         let stone = sim.data().id_of(&BlockState::parse("stone").unwrap()).unwrap();
         for x in -3..24 {
@@ -216,4 +220,38 @@ fn comparator_subtracts_its_side() {
     assert_eq!(side, 12);
     let out = t.sim.block_entity(Pos::new(0, 1, 0)).map(|b| format!("{:?}", b.data)).unwrap();
     assert!(out.contains("output: 3"), "{out}");
+}
+
+#[test]
+fn rules_come_from_the_server_settings() {
+    let r = Rules::detect(&data());
+    assert!(r.double_doors, "josanism's doubleDoors is on by default");
+    assert_eq!((r.quasi_connectivity, r.push_limit, r.rail_power_limit), (1, 12, 9));
+    assert!(Rules::unmodelled(&data()).is_empty());
+}
+
+#[test]
+fn quasi_connectivity_follows_the_rule() {
+    for (qc, height, fires) in [(0, 3, false), (1, 3, true), (1, 4, false), (2, 4, true)] {
+        let mut t = T::with(Rules { quasi_connectivity: qc, ..Rules::default() });
+        t.place((0, 1, 0), "piston[facing=east]");
+        t.place((0, height, 0), "redstone_block");
+        t.place((0, 1, 1), "stone");
+        t.sim.run(3);
+        assert_eq!(t.prop((0, 1, 0), "extended"), fires.to_string(), "qc {qc}, block at y {height}");
+    }
+}
+
+#[test]
+fn push_limit_follows_the_rule() {
+    for (limit, moves) in [(12, false), (13, true)] {
+        let mut t = T::with(Rules { push_limit: limit, ..Rules::default() });
+        t.place((0, 1, 0), "piston[facing=east]");
+        for x in 1..=13 {
+            t.put((x, 1, 0), "stone");
+        }
+        t.place((0, 1, 1), "redstone_block");
+        t.sim.run(3);
+        assert_eq!(t.prop((0, 1, 0), "extended"), moves.to_string(), "limit {limit}");
+    }
 }

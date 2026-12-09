@@ -291,7 +291,7 @@ impl Sim {
 
     /// `PoweredRailBlock.findPoweredRailSignal`.
     fn powered_rail_signal(&self, pos: Pos, s: StateId, forward: bool, depth: u32) -> bool {
-        if depth >= 8 {
+        if depth + 1 >= self.rules.rail_power_limit {
             return false;
         }
         let (mut x, mut y, mut z) = (pos.x, pos.y, pos.z);

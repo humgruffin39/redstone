@@ -31,9 +31,6 @@ pub const UPDATE_ORDER: [Dir; 6] = [Dir::West, Dir::East, Dir::Down, Dir::Up, Di
 /// `BlockBehaviour.UPDATE_SHAPE_ORDER`.
 pub const SHAPE_ORDER: [Dir; 6] = [Dir::West, Dir::East, Dir::North, Dir::South, Dir::Down, Dir::Up];
 
-/// The game's default `max-chained-neighbor-updates`.
-const MAX_CHAINED: u32 = 1_000_000;
-
 /// A queued neighbour update, as the records in `CollectingNeighborUpdater`.
 #[derive(Clone, Debug)]
 pub enum Update {
@@ -256,11 +253,11 @@ impl Sim {
 
     fn add_and_run(&mut self, u: Update) {
         let running = self.up.count > 0;
-        let too_many = self.up.count >= MAX_CHAINED;
+        let too_many = self.up.count >= self.rules.max_chained;
         self.up.count += 1;
         if !too_many {
             if running { self.up.added.push(u) } else { self.up.stack.push(u) }
-        } else if self.up.count - 1 == MAX_CHAINED {
+        } else if self.up.count - 1 == self.rules.max_chained {
             let at = match u {
                 Update::Shape { pos, .. } | Update::Simple { pos, .. } | Update::Full { pos, .. } => pos,
                 Update::Multi { source, .. } => source,

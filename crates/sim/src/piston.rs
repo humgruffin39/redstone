@@ -9,9 +9,6 @@ use crate::{Phase, Sim};
 use rdk_core::data::{Push, StateId};
 use rdk_core::{Dir, Pos};
 
-/// `PistonStructureResolver.MAX_PUSH_DEPTH`.
-const MAX_PUSH: usize = 12;
-
 struct Resolver {
     piston: Pos,
     extending: bool,
@@ -116,7 +113,7 @@ impl Sim {
             return true;
         }
         let mut count = 1;
-        if count + r.to_push.len() > MAX_PUSH {
+        if count + r.to_push.len() > self.rules.push_limit {
             return false;
         }
         while self.is_slimy(next) {
@@ -131,7 +128,7 @@ impl Sim {
                 break;
             }
             count += 1;
-            if count + r.to_push.len() > MAX_PUSH {
+            if count + r.to_push.len() > self.rules.push_limit {
                 return false;
             }
         }
@@ -164,7 +161,7 @@ impl Sim {
                 r.to_destroy.push(p);
                 return true;
             }
-            if r.to_push.len() >= MAX_PUSH {
+            if r.to_push.len() >= self.rules.push_limit {
                 return false;
             }
             r.to_push.push(p);
@@ -194,8 +191,19 @@ impl Sim {
         if self.has_signal(pos, Dir::Down) {
             return true;
         }
+        if self.rules.quasi_connectivity != 1 {
+            return self.quasi_signal(pos);
+        }
         let above = pos.above();
         Dir::ALL.iter().any(|&d| d != Dir::Down && self.has_signal(above.offset(d), d))
+    }
+
+    /// Carpet's `QuasiConnectivity.hasQuasiSignal`: power at any of the blocks up to the rule's height above.
+    pub(crate) fn quasi_signal(&self, pos: Pos) -> bool {
+        (1..=self.rules.quasi_connectivity as i32)
+            .map(|i| pos.offset_n(Dir::Up, i))
+            .take_while(|p| p.y <= world::MAX_Y)
+            .any(|p| self.has_neighbor_signal(p))
     }
 
     /// `ServerLevel.isHandlingTick`: from the start of a level tick until block events finish.

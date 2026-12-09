@@ -91,21 +91,91 @@ pub enum Wires {
     AlternateCurrent,
 }
 
-/// Rules that change mechanics, taken from the loaded mods and the profile.
+/// Rules that change mechanics, read from the loaded mods and the settings the server ran with.
 #[derive(Clone, Debug, Serialize)]
 pub struct Rules {
     pub wires: Wires,
     /// Josanism's door sync: using a door, trapdoor or fence gate also moves its twin.
     pub double_doors: bool,
+    /// How many blocks above a piston or dispenser can power it (Carpet `quasiConnectivity`).
+    pub quasi_connectivity: u32,
+    /// The most blocks a piston moves (Carpet `pushLimit`).
+    pub push_limit: usize,
+    /// How far power runs along powered rails (Carpet `railPowerLimit`).
+    pub rail_power_limit: u32,
+    /// Whether placed TNT checks for power (Carpet `tntDoNotUpdate` turns it off).
+    pub tnt_checks_power: bool,
+    /// `max-chained-neighbor-updates` from `server.properties`.
+    pub max_chained: u32,
 }
 
+impl Default for Rules {
+    fn default() -> Rules {
+        Rules {
+            wires: Wires::Vanilla,
+            double_doors: false,
+            quasi_connectivity: 1,
+            push_limit: 12,
+            rail_power_limit: 9,
+            tnt_checks_power: true,
+            max_chained: 1_000_000,
+        }
+    }
+}
+
+/// Settings that change machines but that the simulator does not follow, with the value that is safe.
+const UNMODELLED: &[(&str, &str)] = &[
+    ("fastRedstoneDust", "false"),
+    ("movableBlockEntities", "false"),
+    ("movableAmethyst", "false"),
+    ("chainStone", "false"),
+    ("updateSuppressionBlock", "-1"),
+    ("doubleRetraction", "false"),
+    ("repeaterPriorityFix", "false"),
+    ("variableWoodDelays", "false"),
+    ("pistonRedirectsRedstone", "false"),
+    ("comparatorReadsClock", "false"),
+    ("comparatorBetterItemFrames", "vanilla"),
+    ("autoCraftingDropper", "false"),
+    ("dispenserPlacesBlocks", "false"),
+    ("dispensersToggleThings", "false"),
+    ("hopperCounters", "false"),
+    ("rotatorBlock", "false"),
+];
+
 impl Rules {
-    /// The rules the loaded mods imply.
+    /// The rules the loaded mods and their settings imply.
     pub fn detect(data: &GameData) -> Rules {
+        let s = &data.settings;
+        let d = Rules::default();
+        let carpet = |name: &str| s.carpet_rule(name);
+        let num = |name: &str, or: u32| carpet(name).and_then(|v| v.parse().ok()).unwrap_or(or);
         Rules {
             wires: if data.has_mod("alternate-current") { Wires::AlternateCurrent } else { Wires::Vanilla },
-            double_doors: false,
+            double_doors: data.has_mod("josanism")
+                && s.option("josanism", "doubleDoors").and_then(|v| v.as_bool()).unwrap_or(true),
+            quasi_connectivity: num("quasiConnectivity", d.quasi_connectivity),
+            push_limit: num("pushLimit", d.push_limit as u32) as usize,
+            rail_power_limit: num("railPowerLimit", d.rail_power_limit),
+            tnt_checks_power: carpet("tntDoNotUpdate") != Some("true"),
+            max_chained: s.max_chained_neighbor_updates,
         }
+    }
+
+    /// Settings in `data` that change machines in ways the simulator does not follow.
+    /// Results that depend on them need the real game.
+    pub fn unmodelled(data: &GameData) -> Vec<String> {
+        let mut out: Vec<String> = UNMODELLED
+            .iter()
+            .filter_map(|&(name, safe)| {
+                let v = data.settings.carpet_rule(name)?;
+                (v != safe).then(|| format!("Carpet rule {name} = {v}"))
+            })
+            .collect();
+        if data.redstone_experiments {
+            out.push("the redstone experiment is on".to_string());
+        }
+        out
     }
 }
 
