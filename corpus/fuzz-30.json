@@ -1,0 +1,13 @@
+{
+  "name": "fuzz 30",
+  "profile": "josanism",
+  "setup": [
+    [3,0,5,"stone"]
+  ],
+  "steps": [
+    {"do":"place","at":[3,1,5],"state":"redstone_wall_torch[facing=east]"}
+  ],
+  "trace": [
+    [0,"action",3,1,5,"air","redstone_torch[lit=true]"]
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "name": "a torch on a block turns off when the block is powered",
+  "profile": "josanism",
+  "setup": [
+    [0,0,0,"stone"],
+    [1,0,0,"stone"],
+    [2,0,0,"stone"],
+    [3,0,0,"stone"]
+  ],
+  "steps": [
+    {"do":"place","at":[1,1,0],"state":"stone"},
+    {"do":"place","at":[1,2,0],"state":"redstone_torch"},
+    {"do":"place","at":[0,1,0],"state":"lever[face=floor,facing=east]"},
+    {"do":"place","at":[2,2,0],"state":"redstone_lamp"},
+    {"do":"use","at":[0,1,0]},
+    {"do":"wait","ticks":6},
+    {"do":"use","at":[0,1,0]},
+    {"do":"wait","ticks":6}
+  ],
+  "trace": [
+    [0,"action",1,1,0,"air","stone"],
+    [0,"action",1,2,0,"air","redstone_torch[lit=true]"],
+    [0,"action",0,1,0,"air","lever[face=floor,facing=east,powered=false]"],
+    [0,"action",2,2,0,"air","redstone_lamp[lit=true]"],
+    [0,"action",0,1,0,"lever[face=floor,facing=east,powered=false]","lever[face=floor,facing=east,powered=true]"],
+    [6,"action",0,1,0,"lever[face=floor,facing=east,powered=true]","lever[face=floor,facing=east,powered=false]"]
+  ]
+}

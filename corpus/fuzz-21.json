@@ -1,0 +1,14 @@
+{
+  "name": "fuzz 21",
+  "profile": "josanism",
+  "setup": [
+    [5,2,4,"observer[facing=south]"]
+  ],
+  "steps": [
+    {"do":"place","at":[5,2,3],"state":"stone_button[face=floor,facing=east]"}
+  ],
+  "trace": [
+    [0,"action",5,2,3,"air","stone_button[face=wall,facing=north,powered=false]"],
+    [0,"action",5,2,3,"stone_button[face=wall,facing=north,powered=false]","stone_button[face=wall,facing=north,powered=true]"]
+  ]
+}

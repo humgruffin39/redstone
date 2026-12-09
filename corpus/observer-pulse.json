@@ -1,0 +1,31 @@
+{
+  "name": "an observer sees a block placed and pulses a lamp",
+  "profile": "josanism",
+  "setup": [
+    [0,0,0,"stone"],
+    [1,0,0,"stone"],
+    [2,0,0,"stone"],
+    [3,0,0,"stone"]
+  ],
+  "steps": [
+    {"do":"place","at":[1,1,0],"state":"observer[facing=west]"},
+    {"do":"place","at":[2,1,0],"state":"redstone_lamp"},
+    {"do":"place","at":[0,1,0],"state":"stone"},
+    {"do":"wait","ticks":6},
+    {"do":"mine","at":[0,1,0]},
+    {"do":"wait","ticks":6}
+  ],
+  "trace": [
+    [0,"action",1,1,0,"air","observer[facing=west,powered=false]"],
+    [0,"action",2,1,0,"air","redstone_lamp[lit=false]"],
+    [0,"action",0,1,0,"air","stone"],
+    [2,"block_tick",1,1,0,"observer[facing=west,powered=false]","observer[facing=west,powered=true]"],
+    [2,"block_tick",2,1,0,"redstone_lamp[lit=false]","redstone_lamp[lit=true]"],
+    [4,"block_tick",1,1,0,"observer[facing=west,powered=true]","observer[facing=west,powered=false]"],
+    [6,"action",0,1,0,"stone","air"],
+    [8,"block_tick",2,1,0,"redstone_lamp[lit=true]","redstone_lamp[lit=false]"],
+    [8,"block_tick",1,1,0,"observer[facing=west,powered=false]","observer[facing=west,powered=true]"],
+    [8,"block_tick",2,1,0,"redstone_lamp[lit=false]","redstone_lamp[lit=true]"],
+    [10,"block_tick",1,1,0,"observer[facing=west,powered=true]","observer[facing=west,powered=false]"]
+  ]
+}

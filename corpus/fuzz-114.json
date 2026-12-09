@@ -1,0 +1,13 @@
+{
+  "name": "fuzz 114",
+  "profile": "josanism",
+  "setup": [
+    [3,2,3,"observer[facing=west]"]
+  ],
+  "steps": [
+    {"do":"place","at":[3,2,2],"state":"redstone_wall_torch[facing=west]"}
+  ],
+  "trace": [
+    [0,"action",3,2,2,"air","redstone_wall_torch[facing=north,lit=true]"]
+  ]
+}

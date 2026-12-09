@@ -1,0 +1,29 @@
+{
+  "name": "a piston powered two blocks above only moves once updated",
+  "profile": "josanism",
+  "setup": [
+    [0,0,0,"stone"],
+    [0,0,1,"stone"],
+    [1,0,0,"stone"],
+    [1,0,1,"stone"],
+    [2,0,0,"stone"],
+    [2,0,1,"stone"],
+    [3,0,0,"stone"],
+    [3,0,1,"stone"]
+  ],
+  "steps": [
+    {"do":"place","at":[0,1,0],"state":"piston[facing=east]"},
+    {"do":"place","at":[0,3,0],"state":"redstone_block"},
+    {"do":"wait","ticks":2},
+    {"do":"place","at":[0,1,1],"state":"stone"},
+    {"do":"wait","ticks":4}
+  ],
+  "trace": [
+    [0,"action",0,1,0,"air","piston[extended=false,facing=east]"],
+    [0,"action",0,3,0,"air","redstone_block"],
+    [2,"action",0,1,1,"air","stone"],
+    [3,"block_event",1,1,0,"air","moving_piston[facing=east,type=normal]"],
+    [3,"block_event",0,1,0,"piston[extended=false,facing=east]","piston[extended=true,facing=east]"],
+    [5,"block_entity",1,1,0,"moving_piston[facing=east,type=normal]","piston_head[facing=east,short=false,type=normal]"]
+  ]
+}

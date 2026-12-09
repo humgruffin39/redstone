@@ -1,0 +1,15 @@
+{
+  "name": "fuzz 40",
+  "profile": "josanism",
+  "setup": [
+    [3,2,4,"observer[facing=up]"]
+  ],
+  "steps": [
+    {"do":"place","at":[4,2,4],"state":"lever[face=floor,facing=east,powered=false]"}
+  ],
+  "trace": [
+    [0,"action",4,2,4,"air","lever[face=wall,facing=east,powered=false]"],
+    [0,"action",4,2,4,"lever[face=wall,facing=east,powered=false]","lever[face=wall,facing=east,powered=true]"],
+    [0,"action",4,2,4,"lever[face=wall,facing=east,powered=true]","lever[face=wall,facing=east,powered=false]"]
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "name": "fuzz 59",
+  "profile": "josanism",
+  "setup": [
+    [3,2,1,"redstone_block"]
+  ],
+  "steps": [
+    {"do":"place","at":[4,2,1],"state":"stone_button[face=floor,facing=east]"}
+  ],
+  "trace": [
+    [0,"action",4,2,1,"air","stone_button[face=wall,facing=east,powered=false]"],
+    [0,"action",4,2,1,"stone_button[face=wall,facing=east,powered=false]","stone_button[face=wall,facing=east,powered=true]"]
+  ]
+}

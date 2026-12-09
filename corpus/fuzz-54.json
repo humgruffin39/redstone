@@ -1,0 +1,15 @@
+{
+  "name": "fuzz 54",
+  "profile": "josanism",
+  "setup": [
+    [2,2,0,"note_block"]
+  ],
+  "steps": [
+    {"do":"place","at":[2,2,1],"state":"stone_button[face=floor,facing=east]"}
+  ],
+  "trace": [
+    [0,"action",2,2,1,"air","stone_button[face=wall,facing=south,powered=false]"],
+    [0,"action",2,2,0,"note_block[instrument=harp,note=0,powered=false]","note_block[instrument=harp,note=0,powered=true]"],
+    [0,"action",2,2,1,"stone_button[face=wall,facing=south,powered=false]","stone_button[face=wall,facing=south,powered=true]"]
+  ]
+}

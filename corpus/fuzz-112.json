@@ -1,0 +1,13 @@
+{
+  "name": "fuzz 112",
+  "profile": "josanism",
+  "setup": [],
+  "steps": [
+    {"do":"place","at":[0,2,1],"state":"note_block"},
+    {"do":"place","at":[0,2,0],"state":"redstone_torch"}
+  ],
+  "trace": [
+    [0,"action",0,2,1,"air","note_block[instrument=harp,note=0,powered=false]"],
+    [0,"action",0,2,0,"air","redstone_wall_torch[facing=north,lit=true]"]
+  ]
+}
