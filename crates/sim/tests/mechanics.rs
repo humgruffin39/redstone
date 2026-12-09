@@ -255,3 +255,35 @@ fn push_limit_follows_the_rule() {
         assert_eq!(t.prop((0, 1, 0), "extended"), moves.to_string(), "limit {limit}");
     }
 }
+
+#[test]
+fn fences_walls_and_panes_join_their_neighbours() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 1, 0), "oak_fence");
+    t.place((1, 1, 0), "oak_fence");
+    t.place((0, 1, -1), "stone");
+    assert_eq!((t.prop((0, 1, 0), "east"), t.prop((0, 1, 0), "north")), ("true".into(), "true".into()));
+    t.place((5, 1, 0), "cobblestone_wall");
+    assert_eq!(t.prop((5, 1, 0), "up"), "true", "a lone wall has a post");
+    t.place((6, 1, 0), "cobblestone_wall");
+    t.place((4, 1, 0), "cobblestone_wall");
+    assert_eq!((t.prop((5, 1, 0), "east"), t.prop((5, 1, 0), "up")), ("low".into(), "false".into()));
+    t.place((5, 2, 0), "stone");
+    assert_eq!(t.prop((5, 1, 0), "east"), "tall", "covered from above");
+    t.place((10, 1, 0), "glass_pane");
+    t.place((11, 1, 0), "iron_bars");
+    assert_eq!((t.prop((10, 1, 0), "east"), t.prop((11, 1, 0), "west")), ("true".into(), "true".into()));
+}
+
+#[test]
+fn stairs_turn_corners_and_chests_pair() {
+    let mut t = T::new(Wires::Vanilla);
+    t.put((0, 1, 0), "oak_stairs[facing=north]");
+    t.place((0, 1, -1), "oak_stairs[facing=west]");
+    let shape = t.prop((0, 1, 0), "shape");
+    assert!(shape.starts_with("outer"), "{shape}");
+    t.put((5, 1, 0), "chest[facing=north,type=single]");
+    t.put((6, 1, 0), "chest[facing=north,type=single]");
+    t.sim.set(Pos::new(6, 1, 0), t.s("chest[facing=north,type=right]"));
+    assert_eq!(t.prop((5, 1, 0), "type"), "left");
+}

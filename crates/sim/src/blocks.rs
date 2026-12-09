@@ -40,6 +40,14 @@ pub enum Kind {
     Tnt,
     DaylightDetector,
     Carpet,
+    Fence,
+    /// Iron bars, glass panes and other `IronBarsBlock`s.
+    Bars,
+    Wall,
+    Stairs,
+    Chest,
+    /// Grass, mycelium and podzol, which turn snowy under snow.
+    Snowy,
     /// A block whose behaviour the simulator does not copy; its reactions are reported as uncertain.
     Unmodelled,
 }
@@ -76,6 +84,12 @@ const CLASSES: &[(&str, Kind)] = &[
     ("TntBlock", Kind::Tnt),
     ("DaylightDetectorBlock", Kind::DaylightDetector),
     ("CarpetBlock", Kind::Carpet),
+    ("FenceBlock", Kind::Fence),
+    ("IronBarsBlock", Kind::Bars),
+    ("WallBlock", Kind::Wall),
+    ("StairBlock", Kind::Stairs),
+    ("ChestBlock", Kind::Chest),
+    ("SnowyBlock", Kind::Snowy),
 ];
 
 /// Behaviour methods that, overridden by a block the simulator does not copy, make it unmodelled.
@@ -126,6 +140,8 @@ pub enum P {
     Unstable,
     Crafting,
     Orientation,
+    Up,
+    Snowy,
 }
 
 const PROP_NAMES: &[(P, &str)] = &[
@@ -158,9 +174,11 @@ const PROP_NAMES: &[(P, &str)] = &[
     (P::Unstable, "unstable"),
     (P::Crafting, "crafting"),
     (P::Orientation, "orientation"),
+    (P::Up, "up"),
+    (P::Snowy, "snowy"),
 ];
 
-const PROPS: usize = 29;
+const PROPS: usize = 31;
 
 /// Where one property sits in a block's state ids.
 #[derive(Clone, Copy)]

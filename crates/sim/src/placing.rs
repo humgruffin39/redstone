@@ -321,6 +321,11 @@ impl Sim {
                 let ew = matches!(ctx.horizontal(), Dir::East | Dir::West);
                 p.with_text(base, P::Shape, if ew { "east_west" } else { "north_south" })
             }
+            Kind::Fence | Kind::Bars | Kind::Wall | Kind::Stairs | Kind::Chest | Kind::Snowy => {
+                let face = ctx.click.face;
+                let top_half = face == Dir::Down || (face != Dir::Up && ctx.hit_y() > 0.5);
+                return self.shape_placement(base, pos, face, ctx.horizontal(), top_half, ctx.click.sneak);
+            }
             _ => return self.generic_placement(base, ctx),
         };
         Some(s)

@@ -157,6 +157,9 @@ impl Sim {
                 }
                 s
             }
+            Kind::Fence | Kind::Bars | Kind::Wall | Kind::Stairs | Kind::Chest | Kind::Snowy => {
+                self.follow_shape(s, pos, dir, ns).unwrap_or(s)
+            }
             Kind::Unmodelled | Kind::Plain if self.p.info(s).overrides("updateShape") => {
                 self.note(pos, "its shape follows its neighbours, which the simulator does not copy");
                 s

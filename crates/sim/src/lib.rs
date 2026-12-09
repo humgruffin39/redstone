@@ -12,6 +12,7 @@ mod diode;
 mod level;
 mod piston;
 mod placing;
+mod shapes;
 pub use placing::Click;
 mod rail;
 mod signal;

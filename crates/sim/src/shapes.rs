@@ -1,0 +1,252 @@
+//! Blocks whose shape follows their neighbours: fences, panes and bars, walls, stairs, chests and
+//! snowy ground. Each mirrors the block's `updateShape` and `getStateForPlacement`.
+
+use crate::Sim;
+use crate::blocks::{Kind, P};
+use rdk_core::data::{StateId, Support};
+use rdk_core::{Dir, Pos};
+
+/// The property for a horizontal side.
+fn side(d: Dir) -> P {
+    match d {
+        Dir::North => P::North,
+        Dir::East => P::East,
+        Dir::South => P::South,
+        _ => P::West,
+    }
+}
+
+const SIDES: [Dir; 4] = [Dir::North, Dir::East, Dir::South, Dir::West];
+
+impl Sim {
+    /// `Block.isExceptionForConnection`.
+    fn exception_for_connection(&self, s: StateId) -> bool {
+        let info = self.p.info(s);
+        info.is_a("LeavesBlock")
+            || matches!(
+                info.id.as_str(),
+                "minecraft:barrier"
+                    | "minecraft:carved_pumpkin"
+                    | "minecraft:jack_o_lantern"
+                    | "minecraft:melon"
+                    | "minecraft:pumpkin"
+            )
+            || info.has_tag("minecraft:shulker_boxes")
+    }
+
+    fn tagged(&self, s: StateId, tag: &str) -> bool {
+        self.p.info(s).has_tag(tag)
+    }
+
+    /// `FenceGateBlock.connectsToDirection`.
+    fn gate_connects(&self, s: StateId, face: Dir) -> bool {
+        self.p.kind(s) == Kind::FenceGate && self.p.dir(s, P::Facing).axis() == face.clockwise().axis()
+    }
+
+    /// Whether the block at `n`, seen from `pos` toward `d`, takes a connection from a block of `kind`.
+    fn connects(&self, me: StateId, n: StateId, d: Dir) -> bool {
+        let face = d.opposite();
+        let solid = !self.exception_for_connection(n) && self.sturdy(n, face, Support::Full);
+        match self.p.kind(me) {
+            Kind::Fence => {
+                let same = self.tagged(n, "minecraft:fences")
+                    && self.tagged(n, "minecraft:wooden_fences") == self.tagged(me, "minecraft:wooden_fences");
+                solid || same || self.gate_connects(n, face)
+            }
+            Kind::Bars => solid || self.p.kind(n) == Kind::Bars || self.tagged(n, "minecraft:walls"),
+            Kind::Wall => {
+                self.tagged(n, "minecraft:walls")
+                    || solid
+                    || self.p.kind(n) == Kind::Bars
+                    || self.gate_connects(n, face)
+            }
+            _ => false,
+        }
+    }
+
+    /// `WallBlock.updateShape(level, state, topPos, top, north, east, south, west)`.
+    fn wall_shape(&self, s: StateId, top: StateId, conn: [bool; 4]) -> StateId {
+        let p = &self.p;
+        let cover = p.data.state(top).cover;
+        let mut s = s;
+        for (i, d) in SIDES.into_iter().enumerate() {
+            let v = if !conn[i] {
+                "none"
+            } else if cover & (2 << i) != 0 {
+                "tall"
+            } else {
+                "low"
+            };
+            s = p.with_text(s, side(d), v);
+        }
+        let text = |d: Dir| p.text(s, side(d));
+        let none = |d: Dir| text(d) == "none";
+        let tall = |d: Dir| text(d) == "tall";
+        let top_post = p.kind(top) == Kind::Wall && p.flag(top, P::Up);
+        let corner = (none(Dir::North) && none(Dir::South) && none(Dir::West) && none(Dir::East))
+            || none(Dir::North) != none(Dir::South)
+            || none(Dir::West) != none(Dir::East);
+        let post = if top_post || corner {
+            true
+        } else if (tall(Dir::North) && tall(Dir::South)) || (tall(Dir::East) && tall(Dir::West)) {
+            false
+        } else {
+            self.tagged(top, "minecraft:wall_post_override") || cover & 1 != 0
+        };
+        p.with_flag(s, P::Up, post)
+    }
+
+    /// `StairBlock.getStairsShape`.
+    fn stairs_shape(&self, s: StateId, pos: Pos) -> &'static str {
+        let p = &self.p;
+        let facing = p.dir(s, P::Facing);
+        let half = p.text(s, P::Half);
+        let stairs = |q: StateId| p.kind(q) == Kind::Stairs;
+        let can_take = |d: Dir| {
+            let n = self.get(pos.offset(d));
+            !stairs(n) || p.dir(n, P::Facing) != facing || p.text(n, P::Half) != half
+        };
+        let behind = self.get(pos.offset(facing));
+        if stairs(behind) && p.text(behind, P::Half) == half {
+            let bf = p.dir(behind, P::Facing);
+            if bf.axis() != facing.axis() && can_take(bf.opposite()) {
+                return if bf == facing.counter_clockwise() { "outer_left" } else { "outer_right" };
+            }
+        }
+        let front = self.get(pos.offset(facing.opposite()));
+        if stairs(front) && p.text(front, P::Half) == half {
+            let ff = p.dir(front, P::Facing);
+            if ff.axis() != facing.axis() && can_take(ff) {
+                return if ff == facing.counter_clockwise() { "inner_left" } else { "inner_right" };
+            }
+        }
+        "straight"
+    }
+
+    /// `ChestBlock.getConnectedDirection`.
+    fn chest_partner_dir(&self, s: StateId) -> Dir {
+        let f = self.p.dir(s, P::Facing);
+        if self.p.text(s, P::Type) == "left" { f.clockwise() } else { f.counter_clockwise() }
+    }
+
+    /// The new state of a shape-following block after its neighbour toward `dir` became `ns`, or
+    /// `None` for blocks this module does not handle.
+    pub(crate) fn follow_shape(&mut self, s: StateId, pos: Pos, dir: Dir, ns: StateId) -> Option<StateId> {
+        let p = self.p.clone();
+        let kind = p.kind(s);
+        let out = match kind {
+            Kind::Fence | Kind::Bars => {
+                if dir.is_horizontal() {
+                    p.with_flag(s, side(dir), self.connects(s, ns, dir))
+                } else {
+                    s
+                }
+            }
+            Kind::Wall => match dir {
+                Dir::Down => s,
+                Dir::Up => {
+                    let conn = SIDES.map(|d| p.text(s, side(d)) != "none");
+                    self.wall_shape(s, ns, conn)
+                }
+                _ => {
+                    let conn =
+                        SIDES.map(|d| if d == dir { self.connects(s, ns, d) } else { p.text(s, side(d)) != "none" });
+                    self.wall_shape(s, self.get(pos.above()), conn)
+                }
+            },
+            Kind::Stairs => {
+                if dir.is_horizontal() {
+                    p.with_text(s, P::Shape, self.stairs_shape(s, pos))
+                } else {
+                    s
+                }
+            }
+            Kind::Chest => {
+                if p.block(ns) == p.block(s) && dir.is_horizontal() {
+                    let nt = p.text(ns, P::Type);
+                    if p.text(s, P::Type) == "single"
+                        && nt != "single"
+                        && p.dir(s, P::Facing) == p.dir(ns, P::Facing)
+                        && self.chest_partner_dir(ns) == dir.opposite()
+                    {
+                        p.with_text(s, P::Type, if nt == "left" { "right" } else { "left" })
+                    } else {
+                        s
+                    }
+                } else if p.text(s, P::Type) != "single" && self.chest_partner_dir(s) == dir {
+                    p.with_text(s, P::Type, "single")
+                } else {
+                    s
+                }
+            }
+            Kind::Snowy => {
+                if dir == Dir::Up {
+                    p.with_flag(s, P::Snowy, self.tagged(ns, "minecraft:snow"))
+                } else {
+                    s
+                }
+            }
+            _ => return None,
+        };
+        if p.has(s, P::Waterlogged) && p.flag(s, P::Waterlogged) {
+            self.note(pos, "waterlogged; the water's flow is not simulated");
+        }
+        Some(out)
+    }
+
+    /// `getStateForPlacement` of shape-following blocks: `base` with its connections worked out.
+    /// `face` is the face clicked, `horizontal` the way the player faces, `top_half` whether the
+    /// click asks for the upper half, `sneak` whether the player sneaks.
+    pub(crate) fn shape_placement(
+        &self,
+        base: StateId,
+        pos: Pos,
+        face: Dir,
+        horizontal: Dir,
+        top_half: bool,
+        sneak: bool,
+    ) -> Option<StateId> {
+        let p = &self.p;
+        let s = match p.kind(base) {
+            Kind::Fence | Kind::Bars => SIDES
+                .into_iter()
+                .fold(base, |s, d| p.with_flag(s, side(d), self.connects(base, self.get(pos.offset(d)), d))),
+            Kind::Wall => {
+                let conn = SIDES.map(|d| self.connects(base, self.get(pos.offset(d)), d));
+                self.wall_shape(base, self.get(pos.above()), conn)
+            }
+            Kind::Stairs => {
+                let s = p.with_dir(base, P::Facing, horizontal);
+                let s = p.with_text(s, P::Half, if top_half { "top" } else { "bottom" });
+                p.with_text(s, P::Shape, self.stairs_shape(s, pos))
+            }
+            Kind::Chest => {
+                let mut facing = horizontal.opposite();
+                let mut ty = "single";
+                let partner_facing = |d: Dir| {
+                    let n = self.get(pos.offset(d));
+                    (p.block(n) == p.block(base) && p.text(n, P::Type) == "single").then(|| p.dir(n, P::Facing))
+                };
+                if face.is_horizontal()
+                    && sneak
+                    && let Some(nf) = partner_facing(face.opposite())
+                    && nf.axis() != face.axis()
+                {
+                    facing = nf;
+                    ty = if nf.counter_clockwise() == face.opposite() { "right" } else { "left" };
+                }
+                if ty == "single" && !sneak {
+                    if partner_facing(facing.clockwise()) == Some(facing) {
+                        ty = "left";
+                    } else if partner_facing(facing.counter_clockwise()) == Some(facing) {
+                        ty = "right";
+                    }
+                }
+                p.with_text(p.with_dir(base, P::Facing, facing), P::Type, ty)
+            }
+            Kind::Snowy => p.with_flag(base, P::Snowy, self.tagged(self.get(pos.above()), "minecraft:snow")),
+            _ => return None,
+        };
+        Some(s)
+    }
+}
