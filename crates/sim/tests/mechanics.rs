@@ -1032,11 +1032,11 @@ fn coral_out_of_water_dies() {
     t.put((5, 1, 0), "stone");
     t.place((6, 1, 0), "tube_coral_wall_fan[facing=east,waterlogged=false]");
     t.place((8, 1, 0), "tube_coral_fan[waterlogged=true]");
-    assert!(noted(&t, "the simulator takes 60"));
+    assert!(noted(&t, "drawn by chance, 60 to 99 ticks"));
     t.sim.run(59);
     assert_eq!(t.name((0, 1, 0)), "tube_coral_block");
     assert_eq!(t.name((3, 1, 0)), "tube_coral[waterlogged=false]");
-    t.sim.run(1);
+    t.sim.run(40);
     assert_eq!(t.name((0, 1, 0)), "dead_tube_coral_block");
     assert_eq!(t.name((3, 1, 0)), "dead_tube_coral[waterlogged=false]");
     assert_eq!(t.name((6, 1, 0)), "dead_tube_coral_wall_fan[facing=east,waterlogged=false]");
@@ -1044,7 +1044,7 @@ fn coral_out_of_water_dies() {
 }
 
 #[test]
-fn frogspawn_and_sniffer_eggs_hatch_after_their_shortest_wait() {
+fn frogspawn_and_sniffer_eggs_hatch_within_their_waits() {
     let mut t = T::new(Wires::Vanilla);
     for x in -1..=1 {
         for z in -1..=1 {
@@ -1058,17 +1058,19 @@ fn frogspawn_and_sniffer_eggs_hatch_after_their_shortest_wait() {
     t.place((6, 1, 0), "sniffer_egg[hatch=0]");
     t.sim.run(3599);
     assert_eq!(t.name((0, 2, 0)), "frogspawn");
-    t.sim.run(1);
-    assert_eq!(t.name((0, 2, 0)), "air");
-    assert!(noted(&t, "tadpoles"));
-    t.sim.run(399);
     assert_eq!(t.prop((4, 2, 0), "hatch"), "0");
-    t.sim.run(1);
-    assert_eq!(t.prop((4, 2, 0), "hatch"), "1", "a boosted egg cracks every 4000 ticks");
-    t.sim.run(4000);
+    t.sim.run(700);
+    assert_eq!(t.prop((4, 2, 0), "hatch"), "1", "a boosted egg cracks after 4000 to 4299 ticks");
+    t.sim.run(3700);
+    assert_eq!(t.prop((4, 2, 0), "hatch"), "1");
+    assert_eq!(t.prop((6, 1, 0), "hatch"), "0", "an egg on stone waits at least 8000 ticks");
+    t.sim.run(600);
     assert_eq!(t.prop((4, 2, 0), "hatch"), "2");
-    assert_eq!(t.prop((6, 1, 0), "hatch"), "1", "an egg on stone cracks every 8000 ticks");
-    t.sim.run(4000);
+    assert_eq!(t.prop((6, 1, 0), "hatch"), "1");
+    t.sim.run(3402);
+    assert_eq!(t.name((0, 2, 0)), "air", "frogspawn hatches within 11999 ticks");
+    assert!(noted(&t, "tadpoles"));
+    t.sim.run(900);
     assert_eq!(t.name((4, 2, 0)), "air");
     assert!(noted(&t, "sniffer"));
 }
