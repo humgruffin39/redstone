@@ -59,6 +59,8 @@ final class Registry {
     static JsonElement dump() {
         FACES.clear();
         FACE_IDS.clear();
+        BOXES.clear();
+        BOX_IDS.clear();
         JsonObject o = new JsonObject();
         o.add("mods", mods());
         o.addProperty("redstone_experiments", Rdk.level().enabledFeatures().contains(FeatureFlags.REDSTONE_EXPERIMENTS));
@@ -90,6 +92,13 @@ final class Registry {
             faces.add(rows);
         }
         o.add("faces", faces);
+        JsonArray shapes = new JsonArray();
+        for (List<Double> b : BOXES) {
+            JsonArray nums = new JsonArray();
+            b.forEach(nums::add);
+            shapes.add(nums);
+        }
+        o.add("shapes", shapes);
         return o;
     }
 
@@ -134,6 +143,12 @@ final class Registry {
         o.add("tags", tags);
         o.addProperty("instrument", b.defaultBlockState().instrument().getSerializedName());
         o.addProperty("ticker", ticker(b));
+        JsonArray motion = new JsonArray();
+        motion.add(b.getFriction());
+        motion.add(b.getSpeedFactor());
+        motion.add(b.getJumpFactor());
+        motion.add(b.getBounceRestitution());
+        o.add("motion", motion);
 
         List<Property<?>> props = new ArrayList<>(b.getStateDefinition().getProperties());
         JsonArray ps = new JsonArray();
@@ -255,10 +270,15 @@ final class Registry {
     static final List<List<Integer>> FACES = new ArrayList<>();
     private static final Map<List<Integer>, Integer> FACE_IDS = new java.util.HashMap<>();
 
+    /** Collision box lists seen so far, interned: six numbers per box, min x y z then max x y z. */
+    static final List<List<Double>> BOXES = new ArrayList<>();
+    private static final Map<List<Double>, Integer> BOX_IDS = new java.util.HashMap<>();
+
     /**
      * The collision shape as fluids see it (`FlowingFluid.canPassThroughWall`): `[kind, faces...]`,
      * kind 0 for `Shapes.empty()`, 1 for `Shapes.block()`, else 2 followed by six face masks by
-     * direction, each the shape's layer touching that side, as an index into `FACES`.
+     * direction, each the shape's layer touching that side, as an index into `FACES`, then the
+     * shape's boxes for entities to collide with, as an index into `BOXES`.
      */
     private static JsonArray collision(BlockState s) {
         JsonArray a = new JsonArray();
@@ -294,6 +314,14 @@ final class Registry {
                 return FACES.size() - 1;
             }));
         }
+        List<Double> flat = new ArrayList<>();
+        for (net.minecraft.world.phys.AABB b : boxes) {
+            flat.addAll(List.of(b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ));
+        }
+        a.add(BOX_IDS.computeIfAbsent(flat, f -> {
+            BOXES.add(f);
+            return BOXES.size() - 1;
+        }));
         return a;
     }
 

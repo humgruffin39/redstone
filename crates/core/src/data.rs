@@ -58,6 +58,8 @@ pub struct BlockInfo {
     pub instrument: String,
     /// Whether its block entity ticks on the server.
     pub ticker: bool,
+    /// How entities move on it: friction, speed factor, jump factor and bounce restitution.
+    pub motion: [f32; 4],
     pub props: Vec<(String, Vec<String>)>,
     /// How far apart in state ids two neighbouring values of each property are.
     pub strides: Vec<u32>,
@@ -125,8 +127,8 @@ pub enum Collision {
     /// `Shapes.block()`.
     Block,
     /// Anything else: for each direction, the index in [`GameData::faces`] of the shape's layer
-    /// touching that side.
-    Faces([u16; 6]),
+    /// touching that side, and the index in [`GameData::shapes`] of its boxes.
+    Shape { faces: [u16; 6], boxes: u16 },
 }
 
 impl StateInfo {
@@ -210,6 +212,8 @@ pub struct GameData {
     pub states: Vec<StateInfo>,
     /// Collision face masks, each 16 rows of 16 bits on the sixteenth grid; see [`Collision`].
     pub faces: Vec<[u16; 16]>,
+    /// Collision box lists for entities, each box `[min x, y, z, max x, y, z]`; see [`Collision`].
+    pub shapes: Vec<Vec<[f64; 6]>>,
     pub items: Vec<ItemInfo>,
     by_id: HashMap<String, u32>,
     item_by_id: HashMap<String, u32>,
@@ -226,6 +230,8 @@ struct RawData {
     items: Vec<(String, u32, String, bool, bool, Vec<String>)>,
     #[serde(default)]
     faces: Vec<[u16; 16]>,
+    #[serde(default)]
+    shapes: Vec<Vec<f64>>,
 }
 
 /// One state as dumped: `[values, flags, push, support, colour, light, weak, strong, analog, fluid, cover,
@@ -246,9 +252,15 @@ struct RawBlock {
     instrument: String,
     #[serde(default)]
     ticker: bool,
+    #[serde(default = "default_motion")]
+    motion: [f32; 4],
     props: Vec<(String, Vec<String>)>,
     states: Vec<RawState>,
     default: u32,
+}
+
+fn default_motion() -> [f32; 4] {
+    [0.6, 1.0, 1.0, 0.0]
 }
 
 impl GameData {
@@ -301,7 +313,10 @@ impl GameData {
                     collision: match s.11.as_slice() {
                         [0] => Collision::Empty,
                         [1] => Collision::Block,
-                        [2, f @ ..] if f.len() == 6 => Collision::Faces([f[0], f[1], f[2], f[3], f[4], f[5]]),
+                        [2, f @ ..] if f.len() >= 6 => Collision::Shape {
+                            faces: [f[0], f[1], f[2], f[3], f[4], f[5]],
+                            boxes: f.get(6).copied().unwrap_or(u16::MAX),
+                        },
                         _ => Collision::Empty,
                     },
                 });
@@ -316,6 +331,7 @@ impl GameData {
                 tags: b.tags,
                 instrument: b.instrument,
                 ticker: b.ticker,
+                motion: b.motion,
                 props: b.props,
                 strides,
                 first_state: first,
@@ -345,6 +361,7 @@ impl GameData {
             states,
             items,
             faces: raw.faces,
+            shapes: raw.shapes.iter().map(|f| f.as_chunks::<6>().0.to_vec()).collect(),
             by_id,
             item_by_id,
             state_names,
@@ -425,5 +442,17 @@ impl GameData {
         let Some(vi) = b.props[pi].1.iter().position(|x| x == value) else { return id };
         let (old, stride) = (s.values[pi] as u32, b.strides[pi]);
         id - old * stride + vi as u32 * stride
+    }
+}
+
+impl GameData {
+    /// The collision boxes of a state, for entities, relative to its block.
+    pub fn boxes(&self, s: StateId) -> &[[f64; 6]] {
+        const FULL: [[f64; 6]; 1] = [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]];
+        match self.states[s as usize].collision {
+            Collision::Empty => &[],
+            Collision::Block => &FULL,
+            Collision::Shape { boxes, .. } => self.shapes.get(boxes as usize).map_or(&[], |b| b.as_slice()),
+        }
     }
 }
