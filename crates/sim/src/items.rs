@@ -25,12 +25,31 @@ enum Rules {
 enum Cont {
     One(Pos, Rules),
     Two(Pos, Pos),
+    /// `ComposterBlock.getContainer`, which has no block entity: what it takes depends on its level.
+    Composter(Pos, Compost),
+}
+
+/// The three containers a composter gives.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Compost {
+    /// Below level 7: takes one compostable item from above.
+    Input,
+    /// Level 7, waiting to turn into bone meal: takes and gives nothing.
+    Full,
+    /// Level 8: gives one bone meal downward.
+    Output,
+}
+
+/// The bone meal a full composter gives.
+fn bone_meal() -> &'static Stack {
+    static B: std::sync::OnceLock<Stack> = std::sync::OnceLock::new();
+    B.get_or_init(|| Stack { item: "minecraft:bone_meal".into(), count: 1, max: 64, components: None })
 }
 
 fn slot_rules(c: Cont) -> Rules {
     match c {
         Cont::One(_, r) => r,
-        Cont::Two(..) => Rules::Plain,
+        Cont::Two(..) | Cont::Composter(..) => Rules::Plain,
     }
 }
 
@@ -58,8 +77,12 @@ impl Sim {
         let s = self.get(pos);
         let info = self.p.info(s);
         if info.is_a("ComposterBlock") {
-            self.note(pos, "a composter's items are not simulated");
-            return None;
+            let mode = match self.p.index(s, P::Level) {
+                8 => Compost::Output,
+                7 => Compost::Full,
+                _ => Compost::Input,
+            };
+            return Some(Cont::Composter(pos, mode));
         }
         let rules = if info.is_a("HopperBlock") {
             Rules::Hopper
@@ -105,13 +128,14 @@ impl Sim {
         match c {
             Cont::One(p, _) => self.inv(p).map_or(0, |i| i.items.len()),
             Cont::Two(a, b) => self.size(Cont::One(a, Rules::Plain)) + self.size(Cont::One(b, Rules::Plain)),
+            Cont::Composter(_, m) => (m != Compost::Full) as usize,
         }
     }
 
     /// The block entity and slot behind a container slot.
     fn locate(&self, c: Cont, slot: usize) -> (Pos, usize) {
         match c {
-            Cont::One(p, _) => (p, slot),
+            Cont::One(p, _) | Cont::Composter(p, _) => (p, slot),
             Cont::Two(a, b) => {
                 let n = self.inv(a).map_or(0, |i| i.items.len());
                 if slot < n { (a, slot) } else { (b, slot - n) }
@@ -120,6 +144,9 @@ impl Sim {
     }
 
     fn item(&self, c: Cont, slot: usize) -> Option<&Stack> {
+        if let Cont::Composter(_, m) = c {
+            return (m == Compost::Output && slot == 0).then(bone_meal);
+        }
         let (p, i) = self.locate(c, slot);
         self.inv(p)?.items.get(i)?.as_ref()
     }
@@ -137,6 +164,10 @@ impl Sim {
 
     /// `WorldlyContainer.getSlotsForFace`, or every slot for other containers.
     fn slots_for(&self, c: Cont, face: Dir) -> Vec<usize> {
+        if let Cont::Composter(_, m) = c {
+            let open = matches!((m, face), (Compost::Input, Dir::Up) | (Compost::Output, Dir::Down));
+            return if open { vec![0] } else { Vec::new() };
+        }
         match slot_rules(c) {
             Rules::Furnace => match face {
                 Dir::Down => vec![2, 1],
@@ -148,7 +179,7 @@ impl Sim {
     }
 
     fn worldly(c: Cont) -> bool {
-        matches!(slot_rules(c), Rules::Furnace | Rules::Shulker)
+        matches!(c, Cont::Composter(..)) || matches!(slot_rules(c), Rules::Furnace | Rules::Shulker)
     }
 
     /// `HopperBlockEntity.isFullContainer`.
@@ -158,6 +189,9 @@ impl Sim {
 
     /// `Container.canPlaceItem`, then `canPlaceItemThroughFace` for sided containers.
     fn can_place(&self, c: Cont, st: &Stack, slot: usize) -> bool {
+        if let Cont::Composter(_, m) = c {
+            return m == Compost::Input && self.p.data.item(&st.item).is_some_and(|i| i.compost.is_some());
+        }
         match slot_rules(c) {
             Rules::Furnace => match slot {
                 2 => false,
@@ -194,6 +228,9 @@ impl Sim {
 
     /// `canTakeItemThroughFace` for sided containers.
     fn can_take(&self, c: Cont, st: &Stack, slot: usize, face: Dir) -> bool {
+        if let Cont::Composter(_, m) = c {
+            return m == Compost::Output && face == Dir::Down && st.item == "minecraft:bone_meal";
+        }
         match slot_rules(c) {
             Rules::Furnace if face == Dir::Down && slot == 1 => {
                 self.p.data.item(&st.item).is_some_and(|i| i.has_tag("minecraft:furnace_fuel_bottom_takeable"))
@@ -217,6 +254,11 @@ impl Sim {
     /// `Container.setChanged`; a double chest marks both halves, first then second.
     fn changed(&mut self, c: Cont) {
         match c {
+            Cont::Composter(p, Compost::Output) => {
+                let s = self.get(p);
+                self.set_block(p, self.p.with_index(s, P::Level, 0), flag::ALL);
+            }
+            Cont::Composter(..) => {}
             Cont::One(p, _) => self.be_changed(p),
             Cont::Two(a, b) => {
                 self.be_changed(a);
@@ -228,6 +270,9 @@ impl Sim {
     /// The `setChanged` inside `Container.setItem`: hoppers skip it and furnaces only mark a new
     /// item in their input slot.
     fn set_item(&mut self, c: Cont, slot: usize, st: Option<Stack>) {
+        if let Cont::Composter(..) = c {
+            return;
+        }
         let was = self.item(c, slot).cloned();
         let rules = slot_rules(c);
         let changed = match rules {
@@ -250,6 +295,9 @@ impl Sim {
 
     /// `Container.removeItem(slot, 1)`: every container but a hopper marks itself changed.
     fn remove_one(&mut self, c: Cont, slot: usize) {
+        if let Cont::Composter(..) = c {
+            return;
+        }
         let Some(mut st) = self.item(c, slot).cloned() else { return };
         st.count -= 1;
         self.put_stack(c, slot, Some(st));
@@ -277,6 +325,13 @@ impl Sim {
     /// `HopperBlockEntity.tryMoveInItem`.
     fn move_in(&mut self, from: Option<Cont>, to: Cont, mut st: Stack, slot: usize) -> Stack {
         if !self.can_place(to, &st, slot) {
+            return st;
+        }
+        if let Cont::Composter(p, _) = to {
+            // `InputContainer.setChanged` composts the item as soon as it is set.
+            let item = st.item.clone();
+            st.count -= 1;
+            self.composter_add_layer(p, &item);
             return st;
         }
         let was_empty = self.is_empty(to);
@@ -429,7 +484,11 @@ impl Sim {
     pub(crate) fn crafter_fire(&mut self, s: StateId, pos: Pos) {
         let Some(inv) = self.inv(pos) else { return };
         let grid: [Option<rdk_core::recipes::Cell>; 9] = std::array::from_fn(|i| {
-            inv.items.get(i).cloned().flatten().map(|st| rdk_core::recipes::Cell { item: st.item, components: st.components })
+            inv.items
+                .get(i)
+                .cloned()
+                .flatten()
+                .map(|st| rdk_core::recipes::Cell { item: st.item, components: st.components })
         });
         let crafted = match self.p.data.craft(&grid) {
             Ok(Some(c)) => c,
@@ -473,7 +532,8 @@ impl Sim {
         let me = Cont::One(pos, Rules::Crafter);
         let mut left = Some(st.clone());
         if let Some(to) = self.container_at(pos.offset(front)) {
-            let one_by_one = matches!(to, Cont::One(_, Rules::Crafter)) || st.count > st.max.min(99);
+            let limit = if matches!(to, Cont::Composter(..)) { 1 } else { st.max.min(99) };
+            let one_by_one = matches!(to, Cont::One(_, Rules::Crafter)) || st.count > limit;
             if one_by_one {
                 let mut rest = st.count;
                 while rest > 0 {
@@ -504,6 +564,91 @@ impl Sim {
         if left.is_some() {
             self.note(pos, "throws out the crafted item; the item is not simulated");
         }
+    }
+
+    /// `ComposterBlock.addLayer`: the item's `layers` provider decides how many layers it adds.
+    fn composter_add_layer(&mut self, pos: Pos, item: &str) {
+        let s = self.get(pos);
+        let Some(provider) = self.p.data.item(item).and_then(|i| i.compost.clone()) else { return };
+        let layers = self.int_provider(&provider, s, pos);
+        if layers > 0 {
+            let level = (self.p.index(s, P::Level) as i64 + layers).clamp(0, 7) as u32;
+            self.set_block(pos, self.p.with_index(s, P::Level, level), flag::ALL);
+            if level == 7 {
+                self.schedule(pos, self.block(s), 20, crate::ticks::priority::NORMAL);
+            }
+        }
+    }
+
+    /// Evaluates a `ContextIntProvider` as the game writes it, for the kinds composting uses:
+    /// numbers, `constant`, `weighted_list` and `number_dispatcher` over `match_block` cases.
+    /// Chance draws come from the simulator's seeded randomness and are noted.
+    fn int_provider(&mut self, v: &serde_json::Value, s: StateId, pos: Pos) -> i64 {
+        use serde_json::Value;
+        if let Some(n) = v.as_i64() {
+            return n;
+        }
+        let ty = v.get("type").and_then(Value::as_str).unwrap_or("").trim_start_matches("minecraft:");
+        match ty {
+            "constant" => v.get("value").and_then(Value::as_f64).unwrap_or(0.0) as i64,
+            "weighted_list" => {
+                let entries: Vec<(&Value, u64)> = v
+                    .get("distribution")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().filter_map(|e| Some((e.get("data")?, e.get("weight")?.as_u64()?))).collect())
+                    .unwrap_or_default();
+                let total: u64 = entries.iter().map(|e| e.1).sum();
+                if entries.len() > 1 {
+                    self.note(pos, "draws a chance; the simulator uses its own seeded randomness");
+                }
+                let mut roll = self.rng.below(total);
+                for (data, w) in entries {
+                    if roll < w {
+                        return self.int_provider(&data.clone(), s, pos);
+                    }
+                    roll -= w;
+                }
+                0
+            }
+            "number_dispatcher" => {
+                let cases = v.get("cases").and_then(Value::as_array).cloned().unwrap_or_default();
+                for c in cases {
+                    if c.get("condition").is_some_and(|cond| self.block_matches(cond, s))
+                        && let Some(val) = c.get("value")
+                    {
+                        return self.int_provider(val, s, pos);
+                    }
+                }
+                match v.get("default") {
+                    Some(d) => self.int_provider(&d.clone(), s, pos),
+                    None => 0,
+                }
+            }
+            _ => {
+                self.note(pos, format!("uses a number provider of type {ty}, which the simulator does not copy"));
+                0
+            }
+        }
+    }
+
+    /// A `match_block` loot condition on the block itself.
+    fn block_matches(&self, cond: &serde_json::Value, s: StateId) -> bool {
+        use serde_json::Value;
+        if cond.get("type").and_then(Value::as_str) != Some("minecraft:match_block") {
+            return false;
+        }
+        let id = &self.p.info(s).id;
+        let block_ok = match cond.get("blocks") {
+            Some(Value::String(b)) => b == id,
+            Some(Value::Array(a)) => a.iter().any(|b| b.as_str() == Some(id)),
+            _ => true,
+        };
+        let name = self.p.data.name(s);
+        let props: Vec<&str> = name.split_once('[').map_or("", |(_, r)| r.trim_end_matches(']')).split(',').collect();
+        let props_ok = cond.get("state").and_then(Value::as_object).is_none_or(|m| {
+            m.iter().all(|(k, want)| want.as_str().is_some_and(|w| props.contains(&format!("{k}={w}").as_str())))
+        });
+        block_ok && props_ok
     }
 
     /// `CrafterBlockEntity.serverTick`.

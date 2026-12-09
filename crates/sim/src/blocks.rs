@@ -54,6 +54,7 @@ pub enum Kind {
     Falling,
     ConcretePowder,
     CarvedPumpkin,
+    Composter,
     /// A block whose behaviour the simulator does not copy; its reactions are reported as uncertain.
     Unmodelled,
 }
@@ -99,6 +100,7 @@ const CLASSES: &[(&str, Kind)] = &[
     ("SnowyBlock", Kind::Snowy),
     ("ConcretePowderBlock", Kind::ConcretePowder),
     ("CarvedPumpkinBlock", Kind::CarvedPumpkin),
+    ("ComposterBlock", Kind::Composter),
     ("FallingBlock", Kind::Falling),
 ];
 

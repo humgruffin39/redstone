@@ -23,6 +23,7 @@ pub use causes::{Step, Via, describe};
 pub use falling::FallingBlock;
 pub use placing::Click;
 mod rail;
+mod random;
 mod signal;
 pub mod ticks;
 mod wire;
@@ -219,6 +220,7 @@ pub(crate) struct Updater {
 #[derive(Clone)]
 pub struct Sim {
     pub(crate) p: Arc<Props>,
+    pub(crate) rng: random::Rng,
     pub(crate) rules: Rules,
     pub(crate) world: world::Blocks,
     pub(crate) bes: Entities,
@@ -279,7 +281,13 @@ impl Sim {
             notes: Vec::new(),
             note_set: HashSet::new(),
             dropped: Vec::new(),
+            rng: random::Rng::new(0),
         }
+    }
+
+    /// Starts the simulator's own randomness from `seed`; see [`random`](crate::random).
+    pub fn seed(&mut self, seed: u64) {
+        self.rng = random::Rng::new(seed);
     }
 
     pub fn data(&self) -> &GameData {

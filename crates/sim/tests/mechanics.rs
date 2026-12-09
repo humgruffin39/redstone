@@ -494,3 +494,17 @@ fn a_dispensed_pumpkin_on_snow_blocks_makes_a_snow_golem() {
     }
     assert!(dispenser_items(&t, (0, 3, 1)).is_empty());
 }
+
+#[test]
+fn a_hopper_fills_a_composter_and_the_hopper_below_takes_the_bone_meal() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 3, 0), "hopper[facing=down]");
+    t.place((0, 2, 0), "composter[level=0]");
+    t.place((0, 1, 0), "hopper[facing=down]");
+    t.sim.load_block_entity(Pos::new(0, 3, 0), items("minecraft:cake", 7));
+    t.sim.run(7 * 8 + 2);
+    assert_eq!(t.name((0, 2, 0)), "composter[level=7]");
+    t.sim.run(25);
+    assert_eq!(t.name((0, 2, 0)), "composter[level=0]");
+    assert_eq!(dispenser_items(&t, (0, 1, 0)), vec![("bone_meal".to_string(), 1)]);
+}

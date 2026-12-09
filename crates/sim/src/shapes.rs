@@ -152,8 +152,8 @@ impl Sim {
                     self.wall_shape(s, ns, conn)
                 }
                 _ => {
-                    let conn =
-                        SIDES.map(|d| if d == dir { self.connects(s, ns, pos, d) } else { p.text(s, side(d)) != "none" });
+                    let conn = SIDES
+                        .map(|d| if d == dir { self.connects(s, ns, pos, d) } else { p.text(s, side(d)) != "none" });
                     self.wall_shape(s, self.get(pos.above()), conn)
                 }
             },

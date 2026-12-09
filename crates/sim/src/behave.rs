@@ -238,6 +238,9 @@ impl Sim {
             }
             Kind::Tnt if fresh => self.tnt_check(pos, true),
             Kind::CarvedPumpkin if fresh => self.try_spawn_golem(pos),
+            Kind::Composter if self.p.index(s, P::Level) == 7 => {
+                self.schedule(pos, self.block(s), 20, crate::ticks::priority::NORMAL)
+            }
             Kind::Liquid => self.liquid_check(s, pos),
             Kind::Unmodelled if self.p.info(s).overrides("onPlace") => {
                 self.note(pos, "reacts to being placed in a way the simulator does not copy")
@@ -320,6 +323,9 @@ impl Sim {
                 }
             }
             Kind::Crafter => self.crafter_fire(s, pos),
+            Kind::Composter if self.p.index(s, P::Level) == 7 => {
+                self.set_block(pos, self.p.with_index(s, P::Level, 8), flag::ALL);
+            }
             Kind::Unmodelled | Kind::Plain => self.note(pos, "runs a scheduled tick the simulator does not copy"),
             _ => {}
         }

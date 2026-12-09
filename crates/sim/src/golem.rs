@@ -135,7 +135,8 @@ impl Sim {
     fn copper_chest_from(&mut self, at: Pos, copper: StateId, pumpkin: StateId) {
         let id = self.p.info(copper).id.clone();
         let chest = format!("{}_chest", id.trim_end_matches("_block"));
-        let chest = if self.p.data.block_index(&chest).is_some() { chest } else { "minecraft:copper_chest".to_string() };
+        let chest =
+            if self.p.data.block_index(&chest).is_some() { chest } else { "minecraft:copper_chest".to_string() };
         let Some(b) = self.p.data.block_index(&chest) else { return };
         let facing = if self.p.has(pumpkin, P::Facing) { self.p.dir(pumpkin, P::Facing) } else { Dir::North };
         let s = self.p.with_dir(self.p.data.blocks[b as usize].default_state, P::Facing, facing);
