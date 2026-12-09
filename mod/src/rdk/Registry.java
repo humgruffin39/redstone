@@ -270,7 +270,8 @@ final class Registry {
     }
 
     /**
-     * One state: `[values, flags, push, support, colour, light, weak, strong, analog, fluid, cover]`.
+     * One state: `[values, flags, push, support, colour, light, weak, strong, analog, fluid, cover,
+     * collision, lighting]`.
      *
      * `values` are indices into the block's property values. `support` packs the faces that are
      * sturdy for full, centre and rigid support in bits 0-5, 6-11 and 12-17, by direction ordinal.
@@ -331,7 +332,44 @@ final class Registry {
         a.add(f.isEmpty() ? "" : BuiltInRegistries.FLUID.getKey(f.getType()) + ":" + f.getAmount());
         a.add(cover(s));
         a.add(collision(s));
+        a.add(lighting(s));
         return a;
+    }
+
+    /**
+     * How light passes the state: `[dampening, skylight]`, then six face masks of its occlusion
+     * shape by direction, as indices into `FACES`, when the light engine looks at its shape
+     * (`LightEngine.isEmptyShape` false). `skylight` is 1 when skylight goes down through it.
+     */
+    private static JsonArray lighting(BlockState s) {
+        JsonArray a = new JsonArray();
+        a.add(s.getLightDampening());
+        a.add(s.propagatesSkylightDown() ? 1 : 0);
+        if (s.canOcclude() && s.useShapeForLightOcclusion()) {
+            List<net.minecraft.world.phys.AABB> boxes = s.getOcclusionShape().toAabbs();
+            for (Direction d : Direction.values()) {
+                a.add(faceId(boxes, d));
+            }
+        }
+        return a;
+    }
+
+    /** The layer of `boxes` touching side `d`, as an index into `FACES`. */
+    private static int faceId(List<net.minecraft.world.phys.AABB> boxes, Direction d) {
+        List<Integer> rows = new ArrayList<>();
+        for (int v = 0; v < 16; v++) {
+            int row = 0;
+            for (int u = 0; u < 16; u++) {
+                if (covers(boxes, d, (u + 0.5) / 16, (v + 0.5) / 16)) {
+                    row |= 1 << u;
+                }
+            }
+            rows.add(row);
+        }
+        return FACE_IDS.computeIfAbsent(rows, r -> {
+            FACES.add(r);
+            return FACES.size() - 1;
+        });
     }
 
     /**
@@ -491,20 +529,7 @@ final class Registry {
         a.add(2);
         List<net.minecraft.world.phys.AABB> boxes = shape.toAabbs();
         for (Direction d : Direction.values()) {
-            List<Integer> rows = new ArrayList<>();
-            for (int v = 0; v < 16; v++) {
-                int row = 0;
-                for (int u = 0; u < 16; u++) {
-                    if (covers(boxes, d, (u + 0.5) / 16, (v + 0.5) / 16)) {
-                        row |= 1 << u;
-                    }
-                }
-                rows.add(row);
-            }
-            a.add(FACE_IDS.computeIfAbsent(rows, r -> {
-                FACES.add(r);
-                return FACES.size() - 1;
-            }));
+            a.add(faceId(boxes, d));
         }
         List<Double> flat = new ArrayList<>();
         for (net.minecraft.world.phys.AABB b : boxes) {

@@ -125,6 +125,13 @@ pub struct StateInfo {
     /// What the bottom face of the collision shape covers, for walls below it: bit 0 the post test
     /// shape, bits 1-4 the north, east, south and west side test shapes (`WallBlock`).
     pub cover: u8,
+    /// `getLightDampening`: how much light it takes away passing through, 0 to 15.
+    pub dampening: u8,
+    /// `propagatesSkylightDown`.
+    pub skylight: bool,
+    /// The occlusion shape's face masks by direction, as indices into [`GameData::faces`], when
+    /// the light engine looks at its shape (`canOcclude` and `useShapeForLightOcclusion`).
+    pub occlusion: Option<[u16; 6]>,
     pub collision: Collision,
 }
 
@@ -309,7 +316,7 @@ struct RawItem(
 
 /// One state as dumped: `[values, flags, push, support, colour, light, weak, strong, analog, fluid, cover,
 /// collision]`.
-type RawState = (Vec<u8>, u32, u8, u32, u32, u8, Option<[i8; 6]>, Option<[i8; 6]>, i8, String, u8, Vec<u16>);
+type RawState = (Vec<u8>, u32, u8, u32, u32, u8, Option<[i8; 6]>, Option<[i8; 6]>, i8, String, u8, Vec<u16>, Vec<u16>);
 
 #[derive(Deserialize)]
 struct RawBlock {
@@ -387,6 +394,12 @@ impl GameData {
                     analog: s.8,
                     fluid: s.9,
                     cover: s.10,
+                    dampening: s.12.first().copied().unwrap_or(0) as u8,
+                    skylight: s.12.get(1) == Some(&1),
+                    occlusion: match s.12.as_slice() {
+                        [_, _, f @ ..] if f.len() == 6 => Some([f[0], f[1], f[2], f[3], f[4], f[5]]),
+                        _ => None,
+                    },
                     collision: match s.11.as_slice() {
                         [0] => Collision::Empty,
                         [1] => Collision::Block,
