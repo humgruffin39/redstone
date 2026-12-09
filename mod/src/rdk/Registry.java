@@ -173,6 +173,7 @@ final class Registry {
         o.add("tags", tags);
         o.addProperty("instrument", b.defaultBlockState().instrument().getSerializedName());
         o.addProperty("ticker", ticker(b));
+        o.addProperty("requires_tool", b.defaultBlockState().requiresCorrectToolForDrops());
         JsonArray motion = new JsonArray();
         motion.add(b.getFriction());
         motion.add(b.getSpeedFactor());

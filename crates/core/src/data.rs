@@ -70,6 +70,9 @@ pub struct BlockInfo {
     pub instrument: String,
     /// Whether its block entity ticks on the server.
     pub ticker: bool,
+    /// `BlockBehaviour.Properties.requiresCorrectToolForDrops`; `None` in data dumped before it
+    /// existed.
+    pub requires_tool: Option<bool>,
     /// How entities move on it: friction, speed factor, jump factor and bounce restitution.
     pub motion: [f32; 4],
     /// The `OffsetType` its shapes move by: empty for none, `xz` or `xyz`; `None` in data dumped
@@ -382,6 +385,8 @@ struct RawBlock {
     instrument: String,
     #[serde(default)]
     ticker: bool,
+    #[serde(default)]
+    requires_tool: Option<bool>,
     #[serde(default = "default_motion")]
     motion: [f32; 4],
     #[serde(default)]
@@ -473,6 +478,7 @@ impl GameData {
                 tags: b.tags,
                 instrument: b.instrument,
                 ticker: b.ticker,
+                requires_tool: b.requires_tool,
                 motion: b.motion,
                 offset: b.offset,
                 props: b.props,
