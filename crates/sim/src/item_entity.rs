@@ -30,12 +30,17 @@ impl Sim {
     /// `DefaultDispenseItemBehavior.spawnItem`: thrown from `from` toward `dir`, with `accuracy` 6
     /// as dispensers, droppers and crafters use.
     pub(crate) fn throw_item(&mut self, from: [f64; 3], dir: Dir, stack: Stack) {
+        self.throw_item_with(from, dir, stack, 6);
+    }
+
+    /// `DefaultDispenseItemBehavior.spawnItem` with its `accuracy`.
+    pub(crate) fn throw_item_with(&mut self, from: [f64; 3], dir: Dir, stack: Stack, accuracy: i32) {
         let mut at = from;
         at[1] -= if matches!(dir, Dir::Up | Dir::Down) { 0.125 } else { 0.15625 };
         let i = self.spawn_item(at, stack, 0);
         let step = Pos::new(0, 0, 0).offset(dir);
         let pow = self.random.next_double() * 0.1 + 0.2;
-        let spread = 0.0172275 * 6.0;
+        let spread = 0.0172275 * accuracy as f64;
         let v = [
             self.random.triangle(step.x as f64 * pow, spread),
             self.random.triangle(0.2, spread),
@@ -70,6 +75,7 @@ impl Sim {
             return;
         }
         // `Entity.baseTick`.
+        self.handle_portal(i);
         self.fluid_interaction(i);
         self.burn_tick(i);
         if !self.entities[i].first_tick && self.entities[i].in_lava > 0.0 {
@@ -253,6 +259,30 @@ impl Sim {
         if intersects(&rel, &SUCK) {
             self.hopper_try_move_with(pos, Some(i));
         }
+    }
+
+    /// `Containers.dropItemStack`: from a spot in the block drawn by chance, in stacks of 10 to 30
+    /// tossed up at a speed drawn by chance.
+    pub(crate) fn drop_item_stack(&mut self, at: [f64; 3], stack: Stack) {
+        // `EntityTypes.ITEM.getWidth()`.
+        let size = 0.25f32 as f64;
+        let (range, half) = (1.0 - size, size / 2.0);
+        let r = &mut self.random;
+        let x = at[0].floor() + r.next_double() * range + half;
+        let y = at[1].floor() + r.next_double() * range;
+        let z = at[2].floor() + r.next_double() * range + half;
+        let mut left = stack;
+        while left.count > 0 {
+            let n = (self.random.next_int(21) + 10) as u32;
+            let part = Stack { count: n.min(left.count), ..left.clone() };
+            left.count -= part.count;
+            let i = self.spawn_item([x, y, z], part, 0);
+            let spread = 0.11485000171139836;
+            let r = &mut self.random;
+            self.entities[i].vel = [r.triangle(0.0, spread), r.triangle(0.2, spread), r.triangle(0.0, spread)];
+        }
+        let p = Pos::new(cell(at[0]), cell(at[1]), cell(at[2]));
+        self.chance(p, "drops items at a spot and speed drawn by chance");
     }
 
     /// Puts an item entity where `/summon` would, with the game's entity id `eid`, which decides

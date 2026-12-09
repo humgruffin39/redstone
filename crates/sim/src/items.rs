@@ -753,11 +753,7 @@ impl Sim {
     /// A ticking block entity the simulator does not copy: noted when its ticking can matter.
     pub(crate) fn idle_ticker(&mut self, pos: Pos, s: StateId) {
         let info = self.p.info(s);
-        if info.is_a("CampfireBlock") {
-            if self.inv(pos).is_some_and(|i| !i.is_empty()) {
-                self.note(pos, "cooks; cooking is not simulated");
-            }
-        } else if ![
+        if ![
             "ShulkerBoxBlock",
             "ChestBlock",
             "SignBlock",

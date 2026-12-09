@@ -447,6 +447,7 @@ impl Sim {
             _ if self.p.info(s).is_a("JukeboxBlock") => self.jukebox_tick(pos, s),
             _ if self.p.info(s).is_a("CreakingHeartBlock") => self.heart_be_tick(pos, s),
             _ if self.p.info(s).is_a("EndGatewayBlock") => self.gateway_tick(pos),
+            _ if self.p.info(s).is_a("CampfireBlock") => self.campfire_tick(pos, s),
             _ => self.idle_ticker(pos, s),
         }
     }
@@ -473,6 +474,7 @@ pub(crate) const BE_TICKS_COPIED: &[&str] = &[
     "ConduitBlock",
     "DaylightDetectorBlock",
     "EndGatewayBlock",
+    "CampfireBlock",
 ];
 
 /// Slots of the containers comparators read, by block class.

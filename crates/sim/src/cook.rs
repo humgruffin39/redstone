@@ -1,11 +1,23 @@
 //! Furnaces, blast furnaces and smokers, as `AbstractFurnaceBlockEntity.serverTick`: fuel burnt
 //! from the fuel slot while there is something to cook, the input cooked into the result slot
-//! after the recipe's time, and the block lit while fuel burns.
+//! after the recipe's time, and the block lit while fuel burns. Also campfires, as
+//! `CampfireBlockEntity`, which cook up to four items and drop each when it is done.
 
 use crate::Sim;
 use crate::world::{Data, Stack};
 use rdk_core::Pos;
 use rdk_core::data::StateId;
+use rdk_core::nbt::{IntArray, Nbt};
+
+/// `CampfireBlockEntity.NUM_SLOTS`.
+const CAMPFIRE_SLOTS: usize = 4;
+
+/// A campfire's slots as its tag holds them: the items, `cookingProgress` and `cookingTime`.
+struct Campfire {
+    items: [Option<Stack>; CAMPFIRE_SLOTS],
+    progress: [i32; CAMPFIRE_SLOTS],
+    time: [i32; CAMPFIRE_SLOTS],
+}
 
 /// `AbstractFurnaceBlockEntity`'s fields beside its slots.
 #[derive(Clone, Debug, Default)]
@@ -163,5 +175,112 @@ impl Sim {
             items[1] = Some(Stack { item: "minecraft:water_bucket".to_string(), count: 1, max: 1, components: None });
         }
         items[0] = (input.count > 1).then(|| Stack { count: input.count - 1, ..input });
+    }
+}
+
+/// An item stack as `ItemStack.CODEC` saves it, with its slot when it has one.
+pub(crate) fn stack_nbt(st: &Stack, slot: Option<i8>) -> Nbt {
+    let mut m = std::collections::HashMap::new();
+    if let Some(slot) = slot {
+        m.insert("Slot".to_string(), Nbt::Byte(slot));
+    }
+    m.insert("id".to_string(), Nbt::String(st.item.clone()));
+    m.insert("count".to_string(), Nbt::Int(st.count as i32));
+    if let Some(c) = st.components.as_deref().and_then(|c| rdk_core::nbt::from_snbt(c).ok()) {
+        m.insert("components".to_string(), c);
+    }
+    Nbt::Compound(m)
+}
+
+impl Sim {
+    /// `CampfireBlockEntity.loadAdditional`.
+    fn campfire(&self, pos: Pos) -> Campfire {
+        let mut c = Campfire { items: Default::default(), progress: [0; CAMPFIRE_SLOTS], time: [0; CAMPFIRE_SLOTS] };
+        if let Some(Nbt::List(items)) = self.be_tag(pos, "Items") {
+            for it in &items {
+                let Nbt::Compound(m) = it else { continue };
+                let slot = match m.get("Slot") {
+                    Some(Nbt::Byte(n)) => *n as usize,
+                    Some(Nbt::Int(n)) => *n as usize,
+                    _ => continue,
+                };
+                if slot < CAMPFIRE_SLOTS {
+                    c.items[slot] = self.stack_from_nbt(it);
+                }
+            }
+        }
+        for (key, out) in [("CookingTimes", &mut c.progress), ("CookingTotalTimes", &mut c.time)] {
+            if let Some(Nbt::IntArray(a)) = self.be_tag(pos, key) {
+                for (o, v) in out.iter_mut().zip(a.iter()) {
+                    *o = *v;
+                }
+            }
+        }
+        c
+    }
+
+    /// `CampfireBlockEntity.saveAdditional`.
+    fn set_campfire(&mut self, pos: Pos, c: &Campfire) {
+        let items = c.items.iter().enumerate().filter_map(|(k, st)| st.as_ref().map(|st| stack_nbt(st, Some(k as i8))));
+        self.set_be_tag(pos, "Items", Some(Nbt::List(items.collect())));
+        self.set_be_tag(pos, "CookingTimes", Some(Nbt::IntArray(IntArray::new(c.progress.to_vec()))));
+        self.set_be_tag(pos, "CookingTotalTimes", Some(Nbt::IntArray(IntArray::new(c.time.to_vec()))));
+    }
+
+    /// The ticker `CampfireBlock.getTicker` gives on the server: cooking while lit, cooling down
+    /// while not. The smoke is the client's.
+    pub(crate) fn campfire_tick(&mut self, pos: Pos, s: StateId) {
+        if self.p.flag(s, crate::blocks::P::Lit) {
+            self.campfire_cook_tick(pos);
+        } else {
+            self.campfire_cooldown_tick(pos);
+        }
+    }
+
+    /// `CampfireBlockEntity.cookTick`: each item cooks a tick more, and one cooked long enough is
+    /// dropped as its campfire recipe's result, or as itself with none.
+    fn campfire_cook_tick(&mut self, pos: Pos) {
+        let mut c = self.campfire(pos);
+        let mut changed = false;
+        for slot in 0..CAMPFIRE_SLOTS {
+            let Some(item) = c.items[slot].clone() else { continue };
+            changed = true;
+            c.progress[slot] += 1;
+            if c.progress[slot] >= c.time[slot] {
+                let result = match self.p.data.cook("campfire_cooking", &item.item) {
+                    Some(r) => {
+                        let (id, count, components) = r.result.clone();
+                        let max = self.p.data.item(&id).map_or(64, |i| i.max_stack);
+                        Stack { item: id, count, max, components }
+                    }
+                    None => item,
+                };
+                self.drop_item_stack([pos.x as f64, pos.y as f64, pos.z as f64], result);
+                c.items[slot] = None;
+            }
+        }
+        if changed {
+            self.set_campfire(pos, &c);
+            self.block_entity_changed(pos);
+        }
+    }
+
+    /// `CampfireBlockEntity.cooldownTick`: an unlit campfire loses two ticks of each item's
+    /// progress a tick.
+    fn campfire_cooldown_tick(&mut self, pos: Pos) {
+        let mut c = self.campfire(pos);
+        let mut changed = false;
+        for slot in 0..CAMPFIRE_SLOTS {
+            if c.progress[slot] > 0 {
+                changed = true;
+                // `Mth.clamp`.
+                let v = c.progress[slot] - 2;
+                c.progress[slot] = if v < 0 { 0 } else { v.min(c.time[slot]) };
+            }
+        }
+        if changed {
+            self.set_campfire(pos, &c);
+            self.block_entity_changed(pos);
+        }
     }
 }

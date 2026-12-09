@@ -1,5 +1,5 @@
 //! What blocks do to the entities in them, and block entities that tick on their own, against the
-//! game's code: cauldrons, powder snow, frogspawn, portals and end gateways.
+//! game's code: cauldrons, powder snow, frogspawn, portals and end gateways, and campfires.
 
 use rdk_core::data::{GameData, StateId};
 use rdk_core::nbt::{IntArray, Nbt};
@@ -239,4 +239,48 @@ fn an_end_gateway_beams_every_2400_ticks_of_age() {
     assert_eq!(t.gateway_cooldown((0, 1, 0)), 40);
     t.sim.run(1);
     assert_eq!(t.gateway_cooldown((0, 1, 0)), 39);
+}
+
+fn campfire_tag(item: &str, progress: i32, total: i32) -> Nbt {
+    let stack = tag(vec![("Slot", Nbt::Byte(0)), ("id", Nbt::String(item.into())), ("count", Nbt::Int(1))]);
+    tag(vec![
+        ("Items", Nbt::List(vec![stack])),
+        ("CookingTimes", Nbt::IntArray(IntArray::new(vec![progress, 0, 0, 0]))),
+        ("CookingTotalTimes", Nbt::IntArray(IntArray::new(vec![total, 0, 0, 0]))),
+    ])
+}
+
+fn ints(v: Option<Nbt>) -> Vec<i32> {
+    match v {
+        Some(Nbt::IntArray(a)) => a.to_vec(),
+        other => panic!("not an int array: {other:?}"),
+    }
+}
+
+#[test]
+fn a_lit_campfire_drops_what_it_has_cooked() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "campfire[lit=true]");
+    t.sim.load_block_entity(p((0, 1, 0)), campfire_tag("minecraft:beef", 598, 600));
+    t.sim.run(1);
+    assert!(t.items().is_empty());
+    assert_eq!(ints(t.be_field((0, 1, 0), "CookingTimes"))[0], 599);
+    t.sim.run(1);
+    assert_eq!(t.items(), vec![("minecraft:cooked_beef".to_string(), 1)]);
+    assert_eq!(t.be_field((0, 1, 0), "Items"), Some(Nbt::List(vec![])));
+    let e = t.sim.entities().iter().find(|e| e.alive).unwrap();
+    // `Containers.dropItemStack`: somewhere in the campfire's block, above its floor.
+    assert!((0.125..0.875).contains(&e.pos[0]) && (0.125..0.875).contains(&e.pos[2]));
+}
+
+#[test]
+fn an_unlit_campfire_loses_two_ticks_of_progress_a_tick() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "campfire[lit=false]");
+    t.sim.load_block_entity(p((0, 1, 0)), campfire_tag("minecraft:beef", 5, 600));
+    t.sim.run(1);
+    assert_eq!(ints(t.be_field((0, 1, 0), "CookingTimes"))[0], 3);
+    t.sim.run(2);
+    assert_eq!(ints(t.be_field((0, 1, 0), "CookingTimes"))[0], 0);
+    assert!(t.items().is_empty());
 }
