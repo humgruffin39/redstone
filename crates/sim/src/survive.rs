@@ -22,6 +22,7 @@ pub(crate) const WATER_ONLY: &[&str] = &[
     "DriedGhastBlock",
     "EnderChestBlock",
     "HeavyCoreBlock",
+    "LightBlock",
     "LightningRodBlock",
     "MangroveRootsBlock",
     "SculkSensorBlock",
@@ -64,7 +65,7 @@ impl Sim {
                 let below = self.get(pos.below());
                 self.is(below, self.block(s)) && self.p.data.get(below, "half") == Some("lower")
             }
-            "DoublePlantBlock" => self.vegetation_survives(s, pos)?,
+            "DoublePlantBlock" => self.may_place_on(s, pos.below())?,
             "SmallDripleafBlock" => {
                 // `mayPlaceOn`: its own tag, or water source where it stands on a plant's ground.
                 let below = self.p.info(self.get(pos.below()));
@@ -127,22 +128,50 @@ impl Sim {
                         || self.is(below, self.block(s)) && self.p.int(below, P::Layers) == 8
                 }
             }
-            "VegetationBlock" | "CropBlock" => {
+            // A crop also needs light 8, which the simulator does not track; it assumes enough.
+            "VegetationBlock" | "CropBlock" => self.may_place_on(s, pos.below())?,
+            "PitcherCropBlock" if self.p.data.get(s, "half") == Some("upper") => {
                 let below = self.get(pos.below());
-                let tag = match info.declarer("mayPlaceOn") {
-                    Some("VegetationBlock") => "minecraft:supports_vegetation",
-                    Some("CropBlock") => "minecraft:supports_crops",
-                    _ => return None,
-                };
-                // A crop also needs light 8, which the simulator does not track; it assumes enough.
-                self.p.info(below).has_tag(tag)
+                self.is(below, self.block(s)) && self.p.data.get(below, "half") == Some("lower")
             }
+            "PitcherCropBlock" => self.may_place_on(s, pos.below())?,
+            "TallSeagrassBlock" if self.p.data.get(s, "half") == Some("upper") => {
+                let below = self.get(pos.below());
+                self.is(below, self.block(s)) && self.p.data.get(below, "half") == Some("lower")
+            }
+            "TallSeagrassBlock" => {
+                self.may_place_on(s, pos.below())?
+                    && self.fluid_at(pos).is_some_and(|f| f.kind == crate::fluids::FluidKind::Water && f.amount == 8)
+            }
+            "MangrovePropaguleBlock" if self.p.data.get(s, "hanging") == Some("true") => {
+                self.p.info(self.get(pos.above())).has_tag("minecraft:supports_hanging_mangrove_propagule")
+            }
+            "MangrovePropaguleBlock" | "SeaPickleBlock" | "FrogspawnBlock" => self.may_place_on(s, pos.below())?,
+            "MushroomBlock" => {
+                // Otherwise it needs a light level below 13, which the simulator does not track.
+                if !self.p.info(self.get(pos.below())).has_tag("minecraft:overrides_mushroom_light_requirement") {
+                    return None;
+                }
+                true
+            }
+            "AmethystClusterBlock" | "ShelfMushroomBlock" => {
+                self.sturdy_at(pos.offset(facing().opposite()), facing())
+            }
+            "CocoaBlock" => self.p.info(self.get(pos.offset(facing()))).has_tag("minecraft:supports_cocoa"),
+            "SporeBlossomBlock" => {
+                self.sturdy_pos(pos.above(), Dir::Down, Support::Center)
+                    && !self.fluid_at(pos).is_some_and(|f| f.kind == crate::fluids::FluidKind::Water)
+            }
+            "HangingRootsBlock" => self.sturdy_at(pos.above(), Dir::Down),
+            "LeafLitterBlock" => self.sturdy_at(pos.below(), Dir::Up),
+            "GrindstoneBlock" => true,
+            "CandleBlock" => self.sturdy_pos(pos.below(), Dir::Up, Support::Center),
             "GrowingPlantBlock" => {
                 let grow = self.growth_dir(s)?;
                 let at = pos.offset(grow.opposite());
                 let st = self.get(at);
                 let attach = match info.declarer("canAttachTo") {
-                    None => true,
+                    None | Some("GrowingPlantBlock") => true,
                     Some("KelpBlock" | "KelpPlantBlock") => {
                         !self.p.info(st).has_tag("minecraft:cannot_support_kelp")
                     }
@@ -174,6 +203,19 @@ impl Sim {
     /// Whether the collision shape of `s` covers its whole face toward `d` (`Block.isFaceFull`).
     /// `Block.isFaceFull(getCollisionShape(..), d)`; a moving piston's shape is its block
     /// entity's.
+    /// Whether the collision shape at `pos` touches its face `d` at all.
+    fn collision_face_any(&self, pos: Pos, d: Dir) -> bool {
+        let s = self.get(pos);
+        if self.p.kind(s) == crate::blocks::Kind::MovingPiston {
+            return self.sturdy_pos(pos, d, Support::Full);
+        }
+        match self.p.data.state(s).collision {
+            rdk_core::data::Collision::Block => true,
+            rdk_core::data::Collision::Empty => false,
+            rdk_core::data::Collision::Shape { .. } => self.face(s, d).iter().any(|&row| row != 0),
+        }
+    }
+
     fn collision_face_full(&self, pos: Pos, d: Dir) -> bool {
         let s = self.get(pos);
         if self.p.kind(s) == crate::blocks::Kind::MovingPiston {
@@ -218,19 +260,7 @@ impl Sim {
                 }
                 s
             }
-            "DoublePlantBlock" | "SmallDripleafBlock" => {
-                let lower = self.p.data.get(s, "half") == Some("lower");
-                let same_other_half =
-                    self.is(ns, self.block(s)) && self.p.data.get(ns, "half") != self.p.data.get(s, "half");
-                if dir.axis() == Axis::Y && lower == (dir == Dir::Up) && !same_other_half {
-                    air
-                } else if !survives(self)? {
-                    // The lower half's own check on its ground, then `VegetationBlock.updateShape`.
-                    air
-                } else {
-                    s
-                }
-            }
+            "DoublePlantBlock" | "SmallDripleafBlock" => self.double_plant_shape(s, pos, dir, ns)?,
             "CampfireBlock" => {
                 if dir == Dir::Down {
                     let hay = self.p.info(ns).id == "minecraft:hay_block";
@@ -284,8 +314,50 @@ impl Sim {
                 let toward = if self.p.flag(s, P::Hanging) { Dir::Up } else { Dir::Down };
                 if dir == toward && !survives(self)? { air } else { s }
             }
-            "SnowLayerBlock" | "VegetationBlock" => {
+            "SnowLayerBlock" | "VegetationBlock" | "SeaPickleBlock" | "FrogspawnBlock" | "SeagrassBlock" => {
                 if !survives(self)? { air } else { s }
+            }
+            "MangrovePropaguleBlock" => {
+                // Its own check on what it hangs from, then the sapling's on everything.
+                if !survives(self)? { air } else { s }
+            }
+            "AmethystClusterBlock" | "ShelfMushroomBlock" => {
+                if dir == facing().opposite() && !survives(self)? { air } else { s }
+            }
+            "CocoaBlock" => {
+                if dir == facing() && !survives(self)? { air } else { s }
+            }
+            "SporeBlossomBlock" | "HangingRootsBlock" => {
+                if dir == Dir::Up && !survives(self)? { air } else { s }
+            }
+            "FlowerPotBlock" => {
+                if dir == Dir::Down && !survives(self)? { air } else { s }
+            }
+            "PitcherCropBlock" => {
+                if self.p.data.get(s, "age").and_then(|a| a.parse::<u8>().ok())? >= 3 {
+                    self.double_plant_shape(s, pos, dir, ns)?
+                } else if survives(self)? {
+                    s
+                } else {
+                    air
+                }
+            }
+            "HugeMushroomBlock" => {
+                if self.is(ns, self.block(s)) { self.p.data.with(s, dir.name(), "false") } else { s }
+            }
+            "AttachedStemBlock" => {
+                let info = self.p.info(s);
+                let fruit = info.fields.get("fruit").and_then(|v| v.as_str())?;
+                if self.p.info(ns).id != fruit && dir == facing() {
+                    let stem = info.fields.get("stem").and_then(|v| v.as_str())?;
+                    let b = self.p.data.block_index(stem)?;
+                    let d = self.p.data.blocks[b as usize].default_state;
+                    self.p.data.with(d, "age", "7")
+                } else if !survives(self)? {
+                    air
+                } else {
+                    s
+                }
             }
             "SoulFireBlock" | "FireBlock" => self.fire_update_shape(s, pos),
             "FarmlandBlock" => {
@@ -393,14 +465,56 @@ impl Sim {
         st
     }
 
-    /// `VegetationBlock.canSurvive`: what it stands on, by its `mayPlaceOn`.
-    fn vegetation_survives(&self, s: StateId, pos: Pos) -> Option<bool> {
-        let tag = match self.p.info(s).declarer("mayPlaceOn") {
-            Some("VegetationBlock") | None => "minecraft:supports_vegetation",
-            Some("CropBlock") => "minecraft:supports_crops",
+    /// `DoublePlantBlock.updateShape`: off with its other half, or when it cannot stay.
+    fn double_plant_shape(&self, s: StateId, pos: Pos, dir: Dir, ns: StateId) -> Option<StateId> {
+        let lower = self.p.data.get(s, "half") == Some("lower");
+        let same_other_half = self.is(ns, self.block(s)) && self.p.data.get(ns, "half") != self.p.data.get(s, "half");
+        Some(if dir.axis() == Axis::Y && lower == (dir == Dir::Up) && !same_other_half {
+            self.air()
+        } else if !self.class_can_survive(s, pos)? {
+            // The lower half's own check on its ground, then `VegetationBlock.updateShape`.
+            self.air()
+        } else {
+            s
+        })
+    }
+
+    /// `mayPlaceOn`: whether a plant may stand on what is at `at`, by the class that decides it.
+    fn may_place_on(&self, s: StateId, at: Pos) -> Option<bool> {
+        use crate::fluids::FluidKind;
+        let info = self.p.info(s);
+        let ground = self.get(at);
+        let has = |tag: &str| self.p.info(ground).has_tag(tag);
+        // A tag a block keeps in a field, written `#namespace:path`.
+        let field_tag = |name: &str| info.fields.get(name).and_then(|v| v.as_str()?.strip_prefix('#'));
+        let water_source = |p: Pos| self.fluid_at(p).is_some_and(|f| f.kind == FluidKind::Water && f.source);
+        Some(match info.declarer("mayPlaceOn") {
+            Some("VegetationBlock") | None => has("minecraft:supports_vegetation"),
+            Some("CropBlock" | "PitcherCropBlock") => has("minecraft:supports_crops"),
+            Some("AzaleaBlock") => has("minecraft:supports_azalea"),
+            Some("DryVegetationBlock") => has("minecraft:supports_dry_vegetation"),
+            Some("NetherSproutsBlock") => has("minecraft:supports_nether_sprouts"),
+            Some("NetherWartBlock") => has("minecraft:supports_nether_wart"),
+            Some("WitherRoseBlock") => has("minecraft:supports_wither_rose"),
+            Some("MangrovePropaguleBlock") => has("minecraft:supports_mangrove_propagule"),
+            Some("AttachedStemBlock" | "NetherFungusBlock" | "NetherRootsBlock") => has(field_tag("supportBlocks")?),
+            Some("StemBlock") => has(field_tag("stemSupportBlocks")?),
+            Some("CactusFlowerBlock") => {
+                has("minecraft:support_override_cactus_flower") || self.sturdy_pos(at, Dir::Up, Support::Center)
+            }
+            // The fluid tags `supports_lily_pad` and `supports_frogspawn` hold still water.
+            Some("LilyPadBlock") => {
+                (water_source(at) || has("minecraft:supports_lily_pad")) && self.fluid_at(at.above()).is_none()
+            }
+            Some("FrogspawnBlock") => {
+                (water_source(at) || has("minecraft:supports_frogspawn")) && self.fluid_at(at.above()).is_none()
+            }
+            Some("SeaPickleBlock") => self.collision_face_any(at, Dir::Up) || self.sturdy_at(at, Dir::Up),
+            Some("SeagrassBlock" | "TallSeagrassBlock") => {
+                self.sturdy_at(at, Dir::Up) && !has("minecraft:cannot_support_seagrass")
+            }
             _ => return None,
-        };
-        Some(self.p.info(self.get(pos.below())).has_tag(tag))
+        })
     }
 
     /// `BellBlock.getConnectedDirection`.

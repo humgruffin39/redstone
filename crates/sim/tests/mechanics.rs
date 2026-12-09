@@ -841,3 +841,31 @@ fn cane_flowers_beds_and_banners_go_with_what_holds_them() {
     assert!(t.sim.mine(Pos::new(8, 1, 0)));
     assert_eq!(t.name((8, 2, 0)), "air");
 }
+
+#[test]
+fn plants_keep_to_the_ground_their_own_class_allows() {
+    let mut t = T::new(Wires::Vanilla);
+    // A stem whose pumpkin goes turns back into a grown stem.
+    t.put((0, 1, 0), "farmland[moisture=7]");
+    t.put((0, 2, 0), "attached_pumpkin_stem[facing=east]");
+    t.put((1, 2, 0), "pumpkin");
+    assert!(t.sim.mine(Pos::new(1, 2, 0)));
+    assert_eq!(t.name((0, 2, 0)), "pumpkin_stem[age=7]");
+    // Cocoa goes with its log.
+    t.put((3, 2, 0), "jungle_log[axis=y]");
+    t.put((3, 2, 1), "cocoa[age=0,facing=north]");
+    assert!(t.sim.mine(Pos::new(3, 2, 0)));
+    assert_eq!(t.name((3, 2, 1)), "air");
+    // Hanging roots go with the block above.
+    t.put((5, 3, 0), "dirt");
+    t.put((5, 2, 0), "hanging_roots[waterlogged=false]");
+    assert!(t.sim.mine(Pos::new(5, 3, 0)));
+    assert_eq!(t.name((5, 2, 0)), "air");
+    // A fungus stays on nylium and goes when it is mined away.
+    t.put((7, 1, 0), "crimson_nylium");
+    t.put((7, 2, 0), "crimson_fungus");
+    t.place((8, 1, 0), "stone");
+    assert_eq!(t.name((7, 2, 0)), "crimson_fungus");
+    assert!(t.sim.mine(Pos::new(7, 1, 0)));
+    assert_eq!(t.name((7, 2, 0)), "air");
+}

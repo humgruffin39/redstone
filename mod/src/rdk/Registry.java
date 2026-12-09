@@ -147,7 +147,8 @@ final class Registry {
                 if (BEHAVIOUR.contains(m.getName()) && seen.add(m.getName())) {
                     overrides.add(m.getName());
                 }
-                if (!m.isSynthetic() && BASE.contains(signature(m)) && !declared.has(m.getName())) {
+                boolean behaviour = BEHAVIOUR.contains(m.getName()) || BASE.contains(signature(m));
+                if (!m.isSynthetic() && behaviour && !declared.has(m.getName())) {
                     declared.addProperty(m.getName(), c.getSimpleName());
                 }
             }
@@ -626,6 +627,10 @@ final class Registry {
             o.addProperty(name, e.name().toLowerCase());
         } else if (v instanceof Block blk) {
             o.addProperty(name, BuiltInRegistries.BLOCK.getKey(blk).toString());
+        } else if (v instanceof net.minecraft.tags.TagKey<?> t) {
+            o.addProperty(name, "#" + t.location());
+        } else if (v instanceof net.minecraft.resources.ResourceKey<?> k) {
+            o.addProperty(name, k.identifier().toString());
         } else if (v != null && v.getClass().isRecord() && depth > 0) {
             JsonObject r = new JsonObject();
             for (RecordComponent rc : v.getClass().getRecordComponents()) {
