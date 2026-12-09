@@ -211,3 +211,108 @@ fn compare_real_machines() {
     server.stop();
     eprintln!("\n{} machines: {tally:?}", files.len());
 }
+
+/// Drops items onto a few kinds of ground on both sides and checks that they sit in the same
+/// place after every tick.
+#[test]
+#[ignore]
+fn items_move_as_in_the_game() {
+    use rdk_conform::ORIGIN;
+    use rdk_core::BlockState;
+    use serde_json::json;
+    let data = game_data(PROFILE).expect("game data");
+    let mut server = server();
+    type Floor<'a> = (&'a str, &'a [(i32, i32, i32, &'a str)], [f64; 3]);
+    let floors: &[Floor] = &[
+        ("stone", &[(0, 0, 0, "stone"), (1, 0, 0, "stone"), (2, 0, 0, "stone")], [0.12, 0.25, 0.03]),
+        ("ice", &[(0, 0, 0, "ice"), (1, 0, 0, "ice"), (2, 0, 0, "ice"), (3, 0, 0, "ice")], [0.2, 0.1, 0.0]),
+        ("slime", &[(0, 0, 0, "slime_block")], [0.0, 0.0, 0.0]),
+        ("soul sand", &[(0, 0, 0, "soul_sand"), (1, 0, 0, "soul_sand")], [0.15, 0.0, 0.0]),
+        (
+            "flowing water",
+            &[
+                (0, 0, 0, "stone"),
+                (1, 0, 0, "stone"),
+                (2, 0, 0, "stone"),
+                (0, 1, 0, "water[level=1]"),
+                (1, 1, 0, "water[level=2]"),
+                (2, 1, 0, "water[level=3]"),
+            ],
+            [0.0, 0.0, 0.0],
+        ),
+        ("hopper", &[(0, 0, 0, "hopper[facing=down,enabled=true]")], [0.0, 0.0, 0.0]),
+        ("wooden plate", &[(0, 0, 0, "stone"), (0, 1, 0, "oak_pressure_plate[powered=false]")], [0.0, 0.0, 0.0]),
+        ("weighted plate", &[(0, 0, 0, "stone"), (0, 1, 0, "light_weighted_pressure_plate[power=0]")], [0.0, 0.0, 0.0]),
+    ];
+    let mut bad = Vec::new();
+    for (name, blocks, vel) in floors {
+        let area = json!([[ORIGIN.x - 2, ORIGIN.y - 2, ORIGIN.z - 2], [ORIGIN.x + 6, ORIGIN.y + 6, ORIGIN.z + 2]]);
+        server.call("clear", json!({ "area": area })).expect("clear");
+        let set: Vec<_> =
+            blocks.iter().map(|(x, y, z, s)| json!([x + ORIGIN.x, y + ORIGIN.y, z + ORIGIN.z, s])).collect();
+        server.call("set", json!({ "blocks": set, "update": false })).expect("set");
+        let start = [ORIGIN.x as f64 + 0.5, ORIGIN.y as f64 + 3.0, ORIGIN.z as f64 + 0.5];
+        let nbt = format!(
+            "{{Item:{{id:\"minecraft:cobblestone\",count:3}},Motion:[{:?}d,{:?}d,{:?}d],PickupDelay:32767s}}",
+            vel[0], vel[1], vel[2]
+        );
+        let e = server.call("summon", json!({ "entity": "item", "pos": start, "snbt": nbt })).expect("summon");
+        let eid = e["eid"].as_u64().expect("eid");
+        let mut sim = rdk_sim::Sim::new(data.clone(), rdk_sim::Rules::detect(&data));
+        for (x, y, z, s) in blocks.iter() {
+            let id = data.id_of(&BlockState::parse(s).unwrap()).unwrap();
+            sim.put(rdk_core::Pos::new(x + ORIGIN.x, y + ORIGIN.y, z + ORIGIN.z), id);
+        }
+        sim.summon_item(start, *vel, "minecraft:cobblestone", 3, eid);
+        for t in 1..=60 {
+            server.call("tick", json!({ "n": 1 })).expect("tick");
+            sim.run(1);
+            let real = server.call("entities", json!({ "area": area })).expect("entities");
+            let real_raw = real.clone();
+            let real: Vec<[f64; 3]> = real
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| {
+                    let p = e["pos"].as_array().unwrap();
+                    [p[0].as_f64().unwrap(), p[1].as_f64().unwrap(), p[2].as_f64().unwrap()]
+                })
+                .collect();
+            let inside = |p: &[f64; 3]| {
+                let lo = [ORIGIN.x - 2, ORIGIN.y - 2, ORIGIN.z - 2];
+                let hi = [ORIGIN.x + 7, ORIGIN.y + 7, ORIGIN.z + 3];
+                (0..3).all(|k| p[k] >= lo[k] as f64 && p[k] < hi[k] as f64)
+            };
+            let mine: Vec<[f64; 3]> =
+                sim.entities().iter().filter(|e| e.alive && inside(&e.pos)).map(|e| e.pos).collect();
+            if std::env::var("RDK_ITEM_TRACE").is_ok_and(|v| *name == v) {
+                let v: Vec<_> = sim.entities().iter().map(|e| e.vel).collect();
+                eprintln!("{t}: game {real_raw} | sim {mine:?} {v:?}");
+                let col = json!([[ORIGIN.x, ORIGIN.y - 1, ORIGIN.z], [ORIGIN.x + 2, ORIGIN.y + 3, ORIGIN.z]]);
+                let g = server.call("get", json!({ "area": col, "block_entities": false })).expect("get");
+                eprintln!("   blocks {} {}", g["palette"], g["data"]);
+                if let Some(u) = real_raw[0]["uuid"].as_str() {
+                    eprintln!("   probe {}", server.call("probe", json!({ "uuid": u })).expect("probe"));
+                }
+            }
+            for (x, y, z, _) in blocks.iter() {
+                let p = [x + ORIGIN.x, y + ORIGIN.y, z + ORIGIN.z];
+                let got = server.call("get", json!({ "area": [p, p], "block_entities": false })).expect("get");
+                let game = got["palette"][got["data"][0].as_u64().unwrap() as usize].as_str().unwrap_or("").to_string();
+                let game = game.trim_start_matches("minecraft:").to_string();
+                let here = data.name(sim.get(rdk_core::Pos::new(p[0], p[1], p[2]))).to_string();
+                if game != here {
+                    bad.push(format!("{name}: tick {t}: block {p:?} is {game} in the game, {here} in the simulator"));
+                }
+            }
+            let same = real.len() == mine.len()
+                && real.iter().zip(&mine).all(|(a, b)| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-6));
+            if !same {
+                bad.push(format!("{name}: tick {t}: game {real:?}, simulator {mine:?}"));
+                break;
+            }
+        }
+    }
+    server.stop();
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

@@ -1,0 +1,593 @@
+//! Entities and how they move, shared by every kind the simulator copies: `Entity.move` with
+//! `Shapes.collide`, bouncing, block speed and friction, fluid currents, the supporting block, and
+//! the section order `getEntitiesOfClass` returns them in.
+
+use crate::Sim;
+use crate::blocks::Kind;
+use crate::causes::{Ctx, Via, What};
+use crate::world::Stack;
+use rdk_core::data::StateId;
+use rdk_core::{Dir, Pos};
+
+pub(crate) type Aabb = [f64; 6];
+pub(crate) const EPS: f64 = 1.0e-7;
+
+/// What an entity is.
+#[derive(Clone, Debug)]
+pub enum EntityKind {
+    /// `FallingBlockEntity`.
+    FallingBlock { state: StateId, time: u32 },
+    /// `ItemEntity`.
+    Item { stack: Stack, age: i32, pickup_delay: i32 },
+}
+
+/// An entity the simulator moves.
+#[derive(Clone, Debug)]
+pub struct Entity {
+    pub uid: u64,
+    pub kind: EntityKind,
+    pub pos: [f64; 3],
+    pub vel: [f64; 3],
+    pub on_ground: bool,
+    pub alive: bool,
+    /// `tickCount`.
+    pub ticks: u32,
+    pub(crate) cause: Ctx,
+    pub(crate) no_physics: bool,
+    pub(crate) vertical_collision: bool,
+    pub(crate) horizontal_collision: bool,
+    pub(crate) support: Option<Pos>,
+    on_ground_no_blocks: bool,
+    pub(crate) first_tick: bool,
+    /// How deep the entity stands in water and in lava, from the last fluid update.
+    pub(crate) in_water: f64,
+    pub(crate) in_lava: f64,
+    /// The entity section it is in and when it arrived there, for query order.
+    section: (i32, i32, i32),
+    arrived: u64,
+}
+
+pub(crate) fn cell(v: f64) -> i32 {
+    v.floor() as i32
+}
+
+pub(crate) fn intersects(a: &Aabb, b: &Aabb) -> bool {
+    a[0] < b[3] && a[3] > b[0] && a[1] < b[4] && a[4] > b[1] && a[2] < b[5] && a[5] > b[2]
+}
+
+fn section_of(p: [f64; 3]) -> (i32, i32, i32) {
+    (cell(p[0]) >> 4, cell(p[1]) >> 4, cell(p[2]) >> 4)
+}
+
+/// `SectionPos.asLong`, which orders the section set.
+fn section_key(s: (i32, i32, i32)) -> i64 {
+    (((s.0 as i64) & 0x3f_ffff) << 42) | ((s.1 as i64) & 0xf_ffff) | (((s.2 as i64) & 0x3f_ffff) << 20)
+}
+
+impl Entity {
+    /// Width and height, as the entity type's dimensions give them.
+    pub fn size(&self) -> (f64, f64) {
+        match self.kind {
+            EntityKind::FallingBlock { .. } => (0.98, 0.98),
+            EntityKind::Item { .. } => (0.25, 0.25),
+        }
+    }
+
+    pub fn aabb(&self) -> Aabb {
+        let (w, h) = self.size();
+        let [x, y, z] = self.pos;
+        let r = w / 2.0;
+        [x - r, y, z - r, x + r, y + h, z + r]
+    }
+
+    /// `blockPosition`.
+    pub fn block_pos(&self) -> Pos {
+        Pos::new(cell(self.pos[0]), cell(self.pos[1]), cell(self.pos[2]))
+    }
+
+    pub(crate) fn gravity(&self) -> f64 {
+        0.04
+    }
+}
+
+/// `Shapes.collide` for one axis against boxes, as `VoxelShape.collideX` does for each.
+pub(crate) fn collide_axis(axis: usize, b: &Aabb, boxes: &[Aabb], mut d: f64) -> f64 {
+    let (o1, o2) = ((axis + 1) % 3, (axis + 2) % 3);
+    for s in boxes {
+        if d.abs() < EPS {
+            return 0.0;
+        }
+        let overlaps = |o: usize| s[o] < b[o + 3] - EPS && s[o + 3] > b[o] + EPS;
+        if !overlaps(o1) || !overlaps(o2) {
+            continue;
+        }
+        if d > 0.0 && s[axis] >= b[axis + 3] - EPS {
+            let nd = s[axis] - b[axis + 3];
+            if nd >= -EPS {
+                d = d.min(nd);
+            }
+        } else if d < 0.0 && s[axis + 3] <= b[axis] + EPS {
+            let nd = s[axis + 3] - b[axis];
+            if nd <= EPS {
+                d = d.max(nd);
+            }
+        }
+    }
+    d
+}
+
+fn len_sqr(v: [f64; 3]) -> f64 {
+    v[0] * v[0] + v[1] * v[1] + v[2] * v[2]
+}
+
+/// `Vec3.normalize`.
+fn normalize(v: [f64; 3]) -> [f64; 3] {
+    let d = len_sqr(v).sqrt();
+    if d < 1.0e-5f32 as f64 { [0.0; 3] } else { [v[0] / d, v[1] / d, v[2] / d] }
+}
+
+impl Sim {
+    /// Adds an entity at the end of the tick list, as `addFreshEntity` does.
+    pub(crate) fn add_entity(&mut self, kind: EntityKind, pos: [f64; 3], vel: [f64; 3]) -> usize {
+        let uid = self.next_entity;
+        self.next_entity += 1;
+        let section = section_of(pos);
+        let arrived = self.next_arrival();
+        self.entities.push(Entity {
+            uid,
+            kind,
+            pos,
+            vel,
+            on_ground: false,
+            alive: true,
+            ticks: 0,
+            cause: self.ctx,
+            no_physics: false,
+            vertical_collision: false,
+            horizontal_collision: false,
+            support: None,
+            on_ground_no_blocks: false,
+            first_tick: true,
+            in_water: 0.0,
+            in_lava: 0.0,
+            section,
+            arrived,
+        });
+        self.entities.len() - 1
+    }
+
+    fn next_arrival(&mut self) -> u64 {
+        self.arrivals += 1;
+        self.arrivals
+    }
+
+    /// `Entity.setPos`: moving into another section puts it last there.
+    pub(crate) fn set_entity_pos(&mut self, i: usize, pos: [f64; 3]) {
+        self.entities[i].pos = pos;
+        let s = section_of(pos);
+        if s != self.entities[i].section {
+            self.entities[i].section = s;
+            self.entities[i].arrived = self.next_arrival();
+        }
+    }
+
+    /// `Level.getEntities` over a box: living entities whose box meets it, in the game's order.
+    pub(crate) fn entities_in(&self, area: &Aabb, keep: impl Fn(&Entity) -> bool) -> Vec<usize> {
+        let mut out: Vec<usize> = (0..self.entities.len())
+            .filter(|&i| {
+                let e = &self.entities[i];
+                e.alive && intersects(&e.aabb(), area) && keep(e)
+            })
+            .collect();
+        out.sort_by_key(|&i| {
+            let e = &self.entities[i];
+            (e.section.0, section_key((0, e.section.1, e.section.2)) as u64, e.arrived)
+        });
+        out
+    }
+
+    /// The collision boxes of the blocks a moving box may touch, in world coordinates, with the
+    /// block each belongs to.
+    pub(crate) fn colliders_at(&self, area: &Aabb) -> Vec<(Pos, Aabb)> {
+        let mut out = Vec::new();
+        for x in cell(area[0] - EPS) - 1..=cell(area[3] + EPS) + 1 {
+            for y in cell(area[1] - EPS) - 1..=cell(area[4] + EPS) + 1 {
+                for z in cell(area[2] - EPS) - 1..=cell(area[5] + EPS) + 1 {
+                    let p = Pos::new(x, y, z);
+                    let s = self.get(p);
+                    let (fx, fy, fz) = (x as f64, y as f64, z as f64);
+                    let mut add = |b: &[f64; 6], d: [f64; 3]| {
+                        let w = [
+                            b[0] + fx + d[0],
+                            b[1] + fy + d[1],
+                            b[2] + fz + d[2],
+                            b[3] + fx + d[0],
+                            b[4] + fy + d[1],
+                            b[5] + fz + d[2],
+                        ];
+                        if intersects(&w, area) {
+                            out.push((p, w));
+                        }
+                    };
+                    if self.p.kind(s) == Kind::MovingPiston {
+                        if let Some(m) = self.bes.moving(p) {
+                            let e = if m.extending { m.progress - 1.0 } else { 1.0 - m.progress } as f64;
+                            let v = m.dir.vec();
+                            let d = [v.x as f64 * e, v.y as f64 * e, v.z as f64 * e];
+                            for b in self.p.data.boxes(m.moved).to_vec() {
+                                add(&b, d);
+                            }
+                        }
+                        continue;
+                    }
+                    for b in self.p.data.boxes(s).to_vec() {
+                        add(&b, [0.0; 3]);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    pub(crate) fn colliders(&self, area: &Aabb) -> Vec<Aabb> {
+        self.colliders_at(area).into_iter().map(|c| c.1).collect()
+    }
+
+    /// `Level.noCollision` against blocks.
+    pub(crate) fn no_collision(&self, b: &Aabb) -> bool {
+        self.colliders(b).is_empty()
+    }
+
+    /// `Entity.collide` for an entity that does not step up: the movement it can make.
+    pub(crate) fn move_box(&self, b: &Aabb, delta: [f64; 3]) -> [f64; 3] {
+        if delta == [0.0; 3] {
+            return delta;
+        }
+        let swept = [
+            b[0] + delta[0].min(0.0),
+            b[1] + delta[1].min(0.0),
+            b[2] + delta[2].min(0.0),
+            b[3] + delta[0].max(0.0),
+            b[4] + delta[1].max(0.0),
+            b[5] + delta[2].max(0.0),
+        ];
+        let boxes = self.colliders(&swept);
+        if boxes.is_empty() {
+            return delta;
+        }
+        let order = if delta[0].abs() < delta[2].abs() { [1, 2, 0] } else { [1, 0, 2] };
+        let mut done = [0.0; 3];
+        for axis in order {
+            if delta[axis] != 0.0 {
+                let moved =
+                    [b[0] + done[0], b[1] + done[1], b[2] + done[2], b[3] + done[0], b[4] + done[1], b[5] + done[2]];
+                done[axis] = collide_axis(axis, &moved, &boxes, delta[axis]);
+            }
+        }
+        done
+    }
+
+    /// `CollisionGetter.findSupportingBlock`: the colliding block nearest the entity's feet.
+    fn find_support(&self, e: &Entity, area: &Aabb) -> Option<Pos> {
+        let mut best: Option<(Pos, f64)> = None;
+        let mut seen = Vec::new();
+        for (p, _) in self.colliders_at(area) {
+            if seen.contains(&p) {
+                continue;
+            }
+            seen.push(p);
+            let d = (p.x as f64 + 0.5 - e.pos[0]).powi(2)
+                + (p.y as f64 + 0.5 - e.pos[1]).powi(2)
+                + (p.z as f64 + 0.5 - e.pos[2]).powi(2);
+            let later = |a: Pos, b: Pos| (a.y, a.z, a.x) < (b.y, b.z, b.x);
+            if best.is_none_or(|(bp, bd)| d < bd || d == bd && later(bp, p)) {
+                best = Some((p, d));
+            }
+        }
+        best.map(|b| b.0)
+    }
+
+    /// `Entity.checkSupportingBlock`.
+    fn check_support(&mut self, i: usize, on_ground: bool, movement: [f64; 3]) {
+        if !on_ground {
+            let e = &mut self.entities[i];
+            e.on_ground_no_blocks = false;
+            e.support = None;
+            return;
+        }
+        let b = self.entities[i].aabb();
+        let test = [b[0], b[1] - 1.0e-6, b[2], b[3], b[1], b[5]];
+        let mut found = self.find_support(&self.entities[i], &test);
+        if found.is_some() || self.entities[i].on_ground_no_blocks {
+            self.entities[i].support = found;
+        } else {
+            let moved = [
+                test[0] - movement[0],
+                test[1],
+                test[2] - movement[2],
+                test[3] - movement[0],
+                test[4],
+                test[5] - movement[2],
+            ];
+            found = self.find_support(&self.entities[i], &moved);
+            self.entities[i].support = found;
+        }
+        self.entities[i].on_ground_no_blocks = found.is_none();
+    }
+
+    /// `Entity.getOnPos(offset)`.
+    pub(crate) fn on_pos(&self, i: usize, offset: f64) -> Pos {
+        let e = &self.entities[i];
+        if let Some(p) = e.support {
+            if offset <= 1.0e-5f32 as f64 {
+                return p;
+            }
+            let below = self.get(p);
+            let info = self.p.info(below);
+            let keep = (offset <= 0.5 && info.has_tag("minecraft:fences"))
+                || info.has_tag("minecraft:walls")
+                || self.p.kind(below) == Kind::FenceGate;
+            return if keep { p } else { Pos::new(p.x, cell(e.pos[1] - offset), p.z) };
+        }
+        Pos::new(cell(e.pos[0]), cell(e.pos[1] - offset), cell(e.pos[2]))
+    }
+
+    /// `getBlockPosBelowThatAffectsMyMovement`: items look almost a whole block down, so one
+    /// still falls slower once it is less than a block above soul sand.
+    pub(crate) fn below_affecting(&self, i: usize) -> Pos {
+        let offset = match self.entities[i].kind {
+            EntityKind::Item { .. } => 0.999999f32,
+            _ => 0.500001f32,
+        };
+        self.on_pos(i, offset as f64)
+    }
+
+    fn motion(&self, at: Pos) -> [f32; 4] {
+        self.p.data.blocks[self.block(self.get(at)) as usize].motion
+    }
+
+    /// `Entity.move(MoverType.SELF, delta)` for an entity that does not step up.
+    pub(crate) fn entity_move(&mut self, i: usize, delta: [f64; 3]) {
+        if self.entities[i].no_physics {
+            let p = self.entities[i].pos;
+            self.set_entity_pos(i, [p[0] + delta[0], p[1] + delta[1], p[2] + delta[2]]);
+            let e = &mut self.entities[i];
+            e.horizontal_collision = false;
+            e.vertical_collision = false;
+            return;
+        }
+        let b = self.entities[i].aabb();
+        let movement = self.move_box(&b, delta);
+        let len = len_sqr(movement);
+        if len > EPS || len_sqr(delta) - len < EPS {
+            let p = self.entities[i].pos;
+            self.set_entity_pos(i, [p[0] + movement[0], p[1] + movement[1], p[2] + movement[2]]);
+        }
+        let x_hit = (delta[0] - movement[0]).abs() >= 1.0e-5;
+        let z_hit = (delta[2] - movement[2]).abs() >= 1.0e-5;
+        let moved_vertically = delta[1].abs() > 0.0;
+        self.entities[i].horizontal_collision = x_hit || z_hit;
+        if moved_vertically {
+            let vertical = delta[1] != movement[1];
+            let below = vertical && delta[1] < 0.0;
+            self.entities[i].vertical_collision = vertical;
+            self.entities[i].on_ground = below;
+            self.check_support(i, below, movement);
+        }
+        let effect_pos = self.on_pos(i, 0.2f32 as f64);
+        let effect = self.get(effect_pos);
+        if moved_vertically && self.entities[i].vertical_collision || self.entities[i].horizontal_collision {
+            self.restitute(i, effect, x_hit, z_hit, movement);
+        }
+        let speed = self.speed_factor(i) as f64;
+        let v = &mut self.entities[i].vel;
+        v[0] *= speed;
+        v[2] *= speed;
+    }
+
+    /// `Entity.restituteMovementAfterCollisions`: what is left of the speed after hitting
+    /// something, with bouncy blocks bouncing non-living entities at four fifths.
+    fn restitute(&mut self, i: usize, effect: StateId, x_hit: bool, z_hit: bool, movement: [f64; 3]) {
+        let e = &self.entities[i];
+        let cur = e.vel;
+        let gravity = e.gravity();
+        let mut after = cur;
+        let mut r = 0.0f64;
+        if x_hit {
+            after[0] = -cur[0] * r;
+        }
+        if z_hit {
+            after[2] = -cur[2] * r;
+        }
+        if e.vertical_collision {
+            if e.on_ground {
+                let info = self.p.info(effect);
+                let bounce = (info.motion[3] * 0.8f32) as f64;
+                r = if -cur[1] > gravity && !info.has_tag("minecraft:suppresses_bounce") { r.max(bounce) } else { 0.0 };
+            }
+            let (comp, drag) = if r > 0.0 {
+                let portion = movement[1] / cur[1];
+                (portion * gravity, 1.0 + portion * (0.98f32 as f64 - 1.0))
+            } else {
+                (0.0, 1.0)
+            };
+            after[1] = (comp - cur[1]) * drag * r;
+        }
+        self.entities[i].vel = after;
+    }
+
+    /// `Entity.getBlockSpeedFactor`.
+    fn speed_factor(&self, i: usize) -> f32 {
+        let here = self.get(self.entities[i].block_pos());
+        let f = self.p.data.blocks[self.block(here) as usize].motion[1];
+        let id = &self.p.info(here).id;
+        if id == "minecraft:water" || id == "minecraft:bubble_column" || f != 1.0 {
+            return f;
+        }
+        self.motion(self.below_affecting(i))[1]
+    }
+
+    /// The friction of the block under the entity.
+    pub(crate) fn friction_below(&self, i: usize) -> f32 {
+        self.motion(self.below_affecting(i))[0]
+    }
+
+    /// `Entity.updateFluidInteraction`: how deep it stands in water and lava, and the push of
+    /// their currents.
+    pub(crate) fn fluid_interaction(&mut self, i: usize) {
+        let b = self.entities[i].aabb();
+        let bx = [b[0] + 0.001, b[1] + 0.001, b[2] + 0.001, b[3] - 0.001, b[4] - 0.001, b[5] - 0.001];
+        let (x0, y0, z0) = (cell(bx[0]), cell(bx[1]), cell(bx[2]));
+        let (x1, y1, z1) = (bx[3].ceil() as i32 - 1, bx[4].ceil() as i32 - 1, bx[5].ceil() as i32 - 1);
+        let feet = b[1];
+        let mut height = [0.0f64; 2];
+        let mut cur_height = [0.0f64; 2];
+        let mut flow = [[0.0f64; 3]; 2];
+        let mut count = [0u32; 2];
+        for x in x0..=x1 {
+            for y in y0..=y1 {
+                for z in z0..=z1 {
+                    let p = Pos::new(x, y, z);
+                    let Some(f) = self.fluid_at(p) else { continue };
+                    let k = (f.kind == crate::fluids::FluidKind::Lava) as usize;
+                    let top = y as f64 + self.fluid_height(p) as f64;
+                    if top < bx[1] {
+                        continue;
+                    }
+                    height[k] = height[k].max(top - feet);
+                    let mut fl = self.fluid_flow(p);
+                    cur_height[k] = cur_height[k].max(height[k]);
+                    if cur_height[k] < 0.4 {
+                        fl = [fl[0] * cur_height[k], fl[1] * cur_height[k], fl[2] * cur_height[k]];
+                    }
+                    for a in 0..3 {
+                        flow[k][a] += fl[a];
+                    }
+                    count[k] += 1;
+                }
+            }
+        }
+        self.entities[i].in_water = height[0];
+        self.entities[i].in_lava = height[1];
+        for (k, scale) in [(0, 0.014), (1, 0.0023333333333333335)] {
+            if height[k] <= 0.0 || count[k] == 0 || len_sqr(flow[k]) < 1.0e-5f32 as f64 {
+                continue;
+            }
+            let n = normalize(flow[k]);
+            let mut imp = [n[0] * scale, n[1] * scale, n[2] * scale];
+            let v = self.entities[i].vel;
+            if v[0].abs() < 0.003 && v[2].abs() < 0.003 && len_sqr(imp).sqrt() < 0.0045000000000000005 {
+                let m = normalize(imp);
+                imp = [m[0] * 0.0045000000000000005, m[1] * 0.0045000000000000005, m[2] * 0.0045000000000000005];
+            }
+            for a in 0..3 {
+                self.entities[i].vel[a] += imp[a];
+            }
+        }
+    }
+
+    /// `FluidState.getHeight`: full when the same fluid is above, else its amount in ninths.
+    pub(crate) fn fluid_height(&self, p: Pos) -> f32 {
+        let Some(f) = self.fluid_at(p) else { return 0.0 };
+        if self.fluid_at(p.above()).is_some_and(|a| a.kind == f.kind) { 1.0 } else { f.amount as f32 / 9.0 }
+    }
+
+    fn own_height(&self, p: Pos) -> f32 {
+        self.fluid_at(p).map_or(0.0, |f| f.amount as f32 / 9.0)
+    }
+
+    /// `FlowingFluid.getFlow`.
+    pub(crate) fn fluid_flow(&self, p: Pos) -> [f64; 3] {
+        let Some(f) = self.fluid_at(p) else { return [0.0; 3] };
+        let affects = |q: Pos| self.fluid_at(q).is_none_or(|n| n.kind == f.kind);
+        let mine = self.own_height(p);
+        let (mut fx, mut fz) = (0.0f64, 0.0f64);
+        for d in Dir::HORIZONTAL {
+            let n = p.offset(d);
+            if !affects(n) {
+                continue;
+            }
+            let mut nh = self.own_height(n);
+            let mut dist = 0.0f32;
+            if nh == 0.0 {
+                if !self.p.info(self.get(n)).has_tag("minecraft:blocks_fluid_flow") && affects(n.below()) {
+                    nh = self.own_height(n.below());
+                    if nh > 0.0 {
+                        dist = mine - (nh - 0.8888889f32);
+                    }
+                }
+            } else if nh > 0.0 {
+                dist = mine - nh;
+            }
+            if dist != 0.0 {
+                let step = Pos::new(0, 0, 0).offset(d);
+                fx += step.x as f64 * dist as f64;
+                fz += step.z as f64 * dist as f64;
+            }
+        }
+        let mut flow = [fx, 0.0, fz];
+        if f.falling {
+            for d in Dir::HORIZONTAL {
+                let n = p.offset(d);
+                if self.solid_face_for_flow(n, d, f.kind) || self.solid_face_for_flow(n.above(), d, f.kind) {
+                    let m = normalize(flow);
+                    flow = [m[0], m[1] - 6.0, m[2]];
+                    break;
+                }
+            }
+        }
+        normalize(flow)
+    }
+
+    /// `FlowingFluid.isSolidFace`.
+    fn solid_face_for_flow(&self, p: Pos, d: Dir, kind: crate::fluids::FluidKind) -> bool {
+        if self.fluid_at(p).is_some_and(|f| f.kind == kind) {
+            return false;
+        }
+        if d == Dir::Up {
+            return true;
+        }
+        let s = self.get(p);
+        !self.p.info(s).is_a("IceBlock") && self.sturdy(s, d, rdk_core::data::Support::Full)
+    }
+
+    /// Ticks the entities in the order they were added, as `ServerLevel.entityTickList`; those
+    /// added during the pass wait for the next tick.
+    pub(crate) fn tick_entities(&mut self) {
+        let n = self.entities.len();
+        for i in 0..n {
+            if !self.entities[i].alive {
+                continue;
+            }
+            let cause = self.entities[i].cause;
+            let pos = self.entities[i].block_pos();
+            let id = self.queued_node(cause, Via::Entity, pos, What::EntityTicked);
+            let saved = self.enter((id, Via::Direct));
+            self.entities[i].ticks += 1;
+            match self.entities[i].kind {
+                EntityKind::FallingBlock { .. } => self.falling_entity_tick(i),
+                EntityKind::Item { .. } => self.item_tick(i),
+            }
+            self.ctx = saved;
+        }
+        self.entities.retain(|e| e.alive);
+    }
+
+    /// Whether any entity's box comes near the block at `pos`, for what the simulator cannot copy.
+    pub(crate) fn entity_near(&self, pos: Pos) -> bool {
+        let area = [
+            (pos.x - 1) as f64,
+            (pos.y - 1) as f64,
+            (pos.z - 1) as f64,
+            (pos.x + 2) as f64,
+            (pos.y + 2) as f64,
+            (pos.z + 2) as f64,
+        ];
+        self.entities.iter().any(|e| e.alive && intersects(&e.aabb(), &area))
+    }
+
+    /// The entities alive now.
+    pub fn entities(&self) -> &[Entity] {
+        &self.entities
+    }
+}

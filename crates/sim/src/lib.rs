@@ -11,16 +11,18 @@ pub mod blocks;
 mod causes;
 mod diode;
 mod dispense;
+mod entity;
 mod falling;
 mod fluids;
 mod golem;
+mod item_entity;
 mod items;
 mod level;
 mod piston;
 mod placing;
 mod shapes;
 pub use causes::{Step, Via, describe};
-pub use falling::FallingBlock;
+pub use entity::{Entity, EntityKind};
 pub use placing::Click;
 mod rail;
 mod random;
@@ -243,8 +245,9 @@ pub struct Sim {
     pub(crate) nodes: Vec<causes::Node>,
     pub(crate) ctx: causes::Ctx,
     pub(crate) tracing: bool,
-    pub(crate) falling: Vec<falling::FallingBlock>,
+    pub(crate) entities: Vec<entity::Entity>,
     pub(crate) next_entity: u64,
+    pub(crate) arrivals: u64,
     notes: Vec<Note>,
     note_set: HashSet<(Pos, String)>,
     dropped: Vec<Dropped>,
@@ -265,8 +268,9 @@ impl Sim {
             nodes: Vec::new(),
             ctx: (None, causes::Via::Action),
             tracing: false,
-            falling: Vec::new(),
+            entities: Vec::new(),
             next_entity: 0,
+            arrivals: 0,
             event_set: HashSet::default(),
             up: Updater::default(),
             time: 0,

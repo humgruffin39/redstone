@@ -384,6 +384,12 @@ impl Sim {
 
     /// `HopperBlockEntity.tryMoveItems`, pulling from the container above.
     fn hopper_try_move(&mut self, pos: Pos) -> bool {
+        self.hopper_try_move_with(pos, None)
+    }
+
+    /// `HopperBlockEntity.tryMoveItems`, pulling from above or, from `entityInside`, taking the
+    /// given item entity.
+    pub(crate) fn hopper_try_move_with(&mut self, pos: Pos, entity: Option<usize>) -> bool {
         let s = self.get(pos);
         let Some(inv) = self.inv(pos) else { return false };
         if inv.cooldown > 0 || !self.p.flag(s, P::Enabled) {
@@ -397,7 +403,10 @@ impl Sim {
         let full =
             self.inv(pos).is_none_or(|i| i.items.iter().all(|x| x.as_ref().is_some_and(|st| st.count == st.max)));
         if !full {
-            changed |= self.hopper_suck(pos);
+            changed |= match entity {
+                None => self.hopper_suck(pos),
+                Some(i) => self.hopper_take_entity(pos, i),
+            };
         }
         if changed {
             if let Some(inv) = self.inv_mut(pos) {
@@ -429,9 +438,33 @@ impl Sim {
         false
     }
 
-    /// `HopperBlockEntity.suckInItems`; item entities are not simulated.
+    /// `HopperBlockEntity.addItem(container, itemEntity)`: true only when it takes all of it.
+    fn hopper_take_entity(&mut self, pos: Pos, i: usize) -> bool {
+        let Some(st) = self.take_item_entity(i) else { return false };
+        let me = Cont::One(pos, Rules::Hopper);
+        let left = self.add_item(None, me, st, None);
+        let all = left.is_none();
+        self.set_item_entity(i, left);
+        all
+    }
+
+    /// `HopperBlockEntity.suckInItems`: from the container above, or else the items lying there
+    /// unless a full block covers it.
     fn hopper_suck(&mut self, pos: Pos) -> bool {
-        let Some(from) = self.container_at(pos.above()) else { return false };
+        let Some(from) = self.container_at(pos.above()) else {
+            let above = self.get(pos.above());
+            let blocked = matches!(self.p.data.state(above).collision, rdk_core::data::Collision::Block)
+                && !self.p.info(above).has_tag("minecraft:does_not_block_hoppers");
+            if blocked {
+                return false;
+            }
+            for i in self.items_above_hopper(pos) {
+                if self.hopper_take_entity(pos, i) {
+                    return true;
+                }
+            }
+            return false;
+        };
         let me = Cont::One(pos, Rules::Hopper);
         for slot in self.slots_for(from, Dir::Down) {
             let Some(st) = self.item(from, slot).cloned() else { continue };
@@ -472,7 +505,8 @@ impl Sim {
                 }
             }
             None => {
-                self.note(pos, "drops an item; the item is not simulated");
+                let at = Self::dispense_position(pos, facing);
+                self.throw_item(at, facing, Stack { count: 1, ..st.clone() });
                 Stack { count: st.count - 1, ..st }
             }
         };
@@ -561,8 +595,11 @@ impl Sim {
                 }
             }
         }
-        if left.is_some() {
-            self.note(pos, "throws out the crafted item; the item is not simulated");
+        if let Some(rest) = left {
+            let c = [pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5];
+            let s = Pos::new(0, 0, 0).offset(front);
+            let at = [c[0] + 0.7 * s.x as f64, c[1] + 0.7 * s.y as f64, c[2] + 0.7 * s.z as f64];
+            self.throw_item(at, front, rest);
         }
     }
 

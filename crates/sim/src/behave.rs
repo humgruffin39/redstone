@@ -295,14 +295,9 @@ impl Sim {
                 }
             }
             Kind::PressurePlate => {
-                if self.own_signal(s, pos) > 0 {
-                    let off = if self.p.has(s, P::Power) {
-                        self.p.with_index(s, P::Power, 0)
-                    } else {
-                        self.p.with_flag(s, P::Powered, false)
-                    };
-                    self.set_block(pos, off, flag::CLIENTS);
-                    self.plate_notify(s, pos);
+                let old = self.own_signal(s, pos);
+                if old > 0 {
+                    self.plate_check(s, pos, old);
                 }
             }
             Kind::DetectorRail => {
@@ -359,6 +354,42 @@ impl Sim {
         let front = self.attached_dir(s).opposite();
         self.update_neighbors_at(pos, b);
         self.update_neighbors_at(pos.offset(front), b);
+    }
+
+    /// `BasePressurePlateBlock.checkPressed`: counts what stands on the plate and follows it.
+    pub(crate) fn plate_check(&mut self, s: StateId, pos: Pos, old: i32) {
+        let info = self.p.info(s);
+        let field = |k: &str| info.fields.get(k);
+        let everything = field("type")
+            .and_then(|t| t.get("pressurePlateSensitivity"))
+            .and_then(|v| v.as_str())
+            .is_none_or(|v| v == "everything");
+        let weight = field("maxWeight").and_then(|v| v.as_i64());
+        let (x, y, z) = (pos.x as f64, pos.y as f64, pos.z as f64);
+        let area = [x + 0.0625, y, z + 0.0625, x + 0.9375, y + 0.25, z + 0.9375];
+        // Only entities that are not mobs are simulated yet, and only an `everything` plate
+        // feels them.
+        let count = if everything { self.entities_in(&area, |_| true).len() as i64 } else { 0 };
+        let signal = match weight {
+            Some(max) => {
+                let c = count.min(max);
+                if c > 0 { ((c as f32 / max as f32) * 15.0).ceil() as i32 } else { 0 }
+            }
+            None => (count > 0) as i32 * 15,
+        };
+        if old != signal {
+            let new = if self.p.has(s, P::Power) {
+                self.p.with_index(s, P::Power, signal as u32)
+            } else {
+                self.p.with_flag(s, P::Powered, signal > 0)
+            };
+            self.set_block(pos, new, flag::CLIENTS);
+            self.plate_notify(new, pos);
+        }
+        if signal > 0 {
+            let time = if weight.is_some() { 10 } else { 20 };
+            self.schedule(pos, self.block(s), time, crate::ticks::priority::NORMAL);
+        }
     }
 
     fn plate_notify(&mut self, s: StateId, pos: Pos) {

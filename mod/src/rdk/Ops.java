@@ -69,6 +69,7 @@ final class Ops {
             case "summon" -> summon(req);
             case "edit" -> edit(req);
             case "remove" -> remove(req);
+            case "probe" -> probe(req);
             case "use" -> Actor.use(req);
             case "place" -> Actor.place(req);
             case "mine" -> Actor.mine(req);
@@ -246,6 +247,7 @@ final class Ops {
         JsonObject o = new JsonObject();
         o.addProperty("id", EntityType.getKey(e.getType()).toString());
         o.addProperty("uuid", e.getUUID().toString());
+        o.addProperty("eid", e.getId());
         o.add("pos", J.arr(e.position()));
         Vec3 v = e.getDeltaMovement();
         if (v.lengthSqr() > 0) {
@@ -304,7 +306,8 @@ final class Ops {
 
     private static JsonElement summon(JsonObject req) {
         CompoundTag tag = J.nbtOf(req);
-        String id = req.get("id").getAsString();
+        // "id" is the request's own number, so the entity type comes as "entity".
+        String id = req.get("entity").getAsString();
         tag.putString("id", id.contains(":") ? id : "minecraft:" + id);
         Entity e = spawn(Rdk.level(), tag, J.vec(req.get("pos")));
         return describe(e, false);
@@ -326,6 +329,26 @@ final class Ops {
             e.load(TagValueInput.create(r, e.registryAccess(), tag));
         }
         return describe(e, false);
+    }
+
+    /** What decides an entity's movement this tick: the blocks it stands on and is slowed by. */
+    private static JsonElement probe(JsonObject req) {
+        Entity e = entity(req);
+        JsonObject o = new JsonObject();
+        o.add("block", J.arr(e.blockPosition()));
+        o.add("affecting", J.arr(e.getBlockPosBelowThatAffectsMyMovement()));
+        o.addProperty("on_ground", e.onGround());
+        try {
+            java.lang.reflect.Method m = Entity.class.getDeclaredMethod("getBlockSpeedFactor");
+            m.setAccessible(true);
+            o.addProperty("speed_factor", (float) m.invoke(e));
+            java.lang.reflect.Field f = Entity.class.getDeclaredField("mainSupportingBlockPos");
+            f.setAccessible(true);
+            o.addProperty("support", String.valueOf(f.get(e)));
+        } catch (ReflectiveOperationException ex) {
+            o.addProperty("error", ex.toString());
+        }
+        return o;
     }
 
     private static JsonElement remove(JsonObject req) {

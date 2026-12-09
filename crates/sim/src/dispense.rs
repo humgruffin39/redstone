@@ -79,7 +79,9 @@ impl Sim {
 
     /// `DefaultDispenseItemBehavior.execute`: one item flies out.
     fn thrown(&mut self, pos: Pos, st: Stack) -> Option<Stack> {
-        self.note(pos, "throws an item; the item is not simulated");
+        let facing = self.p.dir(self.get(pos), P::Facing);
+        let at = Self::dispense_position(pos, facing);
+        self.throw_item(at, facing, Stack { count: 1, ..st.clone() });
         Some(Stack { count: st.count - 1, ..st })
     }
 
@@ -103,7 +105,11 @@ impl Sim {
                 let now = inv.items[i].as_ref().map_or(0, |t| t.count);
                 self.dispenser_set(pos, i, Some(Stack { count: now + 1, ..rem }));
             }
-            None => self.note(pos, "throws out an empty bucket; the item is not simulated"),
+            None => {
+                let facing = self.p.dir(self.get(pos), P::Facing);
+                let at = Self::dispense_position(pos, facing);
+                self.throw_item(at, facing, rem);
+            }
         }
         self.dispenser_inv(pos).and_then(|i| i.items[slot].clone())
     }

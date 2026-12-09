@@ -390,8 +390,11 @@ fn sand_falls_onto_stone_but_breaks_on_a_slab() {
     t.sim.run(1);
     assert_eq!(t.name((0, 1, 0)), "sand");
     assert_eq!(t.name((2, 2, 0)), "air");
-    assert!(t.sim.falling_blocks().is_empty());
-    assert!(t.sim.take_notes().iter().any(|n| n.pos == Pos::new(2, 1, 0) && n.what.contains("drops as an item")));
+    let left: Vec<_> = t.sim.entities().iter().map(|e| &e.kind).collect();
+    assert!(
+        matches!(left.as_slice(), [rdk_sim::EntityKind::Item { stack, .. }] if stack.item == "minecraft:sand"),
+        "only the sand item is left: {left:?}"
+    );
 }
 
 #[test]
@@ -507,4 +510,21 @@ fn a_hopper_fills_a_composter_and_the_hopper_below_takes_the_bone_meal() {
     t.sim.run(25);
     assert_eq!(t.name((0, 2, 0)), "composter[level=0]");
     assert_eq!(dispenser_items(&t, (0, 1, 0)), vec![("bone_meal".to_string(), 1)]);
+}
+
+#[test]
+fn a_dropped_item_falls_into_a_hopper_two_blocks_down() {
+    let mut t = T::new(Wires::Vanilla);
+    t.put((0, 1, 0), "hopper[facing=down,enabled=true]");
+    t.put((0, 4, 0), "dropper[facing=down,triggered=false]");
+    t.sim.load_block_entity(Pos::new(0, 4, 0), items("minecraft:cobblestone", 2));
+    t.place((1, 4, 0), "stone");
+    t.place((1, 5, 0), "lever[face=floor,facing=east]");
+    t.use_at((1, 5, 0));
+    t.sim.run(4);
+    assert_eq!(dispenser_items(&t, (0, 4, 0)), vec![("cobblestone".to_string(), 1)]);
+    assert_eq!(t.sim.entities().iter().filter(|e| e.alive).count(), 1, "one item is in the air");
+    t.sim.run(30);
+    assert_eq!(dispenser_items(&t, (0, 1, 0)), vec![("cobblestone".to_string(), 1)]);
+    assert!(t.sim.entities().iter().all(|e| !e.alive), "the hopper took it");
 }
