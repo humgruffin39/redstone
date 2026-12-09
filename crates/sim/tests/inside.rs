@@ -1,5 +1,6 @@
 //! What blocks do to the entities in them, and block entities that tick on their own, against the
-//! game's code: cauldrons, powder snow, frogspawn, portals and end gateways, and campfires.
+//! game's code: cauldrons, powder snow, frogspawn, portals and end gateways, campfires, vaults and
+//! potent sulfur geysers.
 
 use rdk_core::data::{GameData, StateId};
 use rdk_core::nbt::{IntArray, Nbt};
@@ -333,4 +334,65 @@ fn an_ejecting_vault_throws_out_its_rewards_last_first_then_goes_inactive() {
     assert_eq!(prop(&t, (0, 1, 0), "vault_state"), "ejecting");
     t.sim.run(20);
     assert_eq!(prop(&t, (0, 1, 0), "vault_state"), "inactive");
+}
+
+/// Potent sulfur at (0, 1, 0) under two blocks of water.
+fn geyser(state: &str) -> T {
+    let mut t = T::new();
+    t.put((0, 1, 0), &format!("potent_sulfur[potent_sulfur_state={state}]"));
+    t.put((0, 2, 0), "water");
+    t.put((0, 3, 0), "water");
+    t
+}
+
+fn vel(t: &T, uid: u64) -> [f64; 3] {
+    t.sim.entities().iter().find(|e| e.uid == uid).unwrap().vel
+}
+
+#[test]
+fn an_erupting_geyser_pushes_up_what_rises_slowly_above_it() {
+    let mut t = geyser("erupting");
+    let slow = t.item("minecraft:stone", [0.5, 6.0, 0.5], 1000);
+    t.sim.run(1);
+    // Gravity and drag first, in the item's own tick, then the push.
+    let expected = -0.04 * 0.98f32 as f64 + 0.2f32 as f64;
+    assert_eq!(vel(&t, slow)[1], expected);
+
+    let mut t = geyser("erupting");
+    t.sim.summon_item([0.5, 6.0, 0.5], [0.0, 1.0, 0.0], "minecraft:stone", 1, 1001);
+    t.sim.run(1);
+    // Two blocks of water push only what rises slower than 0.5 a tick.
+    assert_eq!(vel(&t, 1001)[1], (1.0 - 0.04) * 0.98f32 as f64);
+}
+
+#[test]
+fn a_dry_geyser_pushes_nothing() {
+    let mut t = geyser("dry");
+    t.put((0, 2, 0), "air");
+    t.put((0, 3, 0), "air");
+    let item = t.item("minecraft:stone", [0.5, 6.0, 0.5], 1000);
+    t.sim.run(1);
+    assert_eq!(vel(&t, item)[1], -0.04 * 0.98f32 as f64);
+}
+
+#[test]
+fn a_dormant_geyser_erupts_when_its_countdown_runs_out() {
+    let mut t = geyser("dormant");
+    t.sim.load_block_entity(p((0, 1, 0)), tag(vec![("countdown", Nbt::Int(1))]));
+    t.sim.run(19);
+    assert_eq!(prop(&t, (0, 1, 0), "potent_sulfur_state"), "dormant");
+    t.sim.run(1);
+    assert_eq!(prop(&t, (0, 1, 0), "potent_sulfur_state"), "erupting");
+}
+
+#[test]
+fn a_dormant_geyser_draws_its_wait_from_the_world_seed() {
+    let mut t = geyser("dormant");
+    t.sim.run(20);
+    // `10 * (waterBlocks - 1) + nextIntBetweenInclusive(15, 30)`, less the count on the same tick.
+    let Some(Nbt::Int(n)) = t.be_field((0, 1, 0), "countdown") else { panic!("no countdown") };
+    assert!((24..=39).contains(&n), "{n}");
+    let mut again = geyser("dormant");
+    again.sim.run(20);
+    assert_eq!(again.be_field((0, 1, 0), "countdown"), Some(Nbt::Int(n)));
 }

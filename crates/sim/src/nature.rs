@@ -11,6 +11,7 @@ use crate::fluids::FluidKind;
 use crate::level::{UPDATE_LIMIT, flag};
 use crate::ticks::priority;
 use rdk_core::data::{StateId, flags};
+use rdk_core::nbt::Nbt;
 use rdk_core::{Axis, Dir, Pos};
 
 const SULFUR_STATE: &str = "potent_sulfur_state";
@@ -527,11 +528,118 @@ impl Sim {
             let geyser = erupting || self.prop_is(s, SULFUR_STATE, "dormant");
             if !geyser && self.bes.get(pos).is_some() {
                 // `resetCountdown`.
-                self.note(pos, "a geyser's countdown restarts, which the simulator does not keep");
+                self.set_be_tag(pos, "countdown", Some(Nbt::Int(-1)));
             }
             if erupting { s } else { self.p.data.with(s, SULFUR_STATE, "dormant") }
         } else {
             self.p.data.with(s, SULFUR_STATE, "wet")
+        }
+    }
+
+    /// `PotentSulfurBlockEntity.isGeyserPassableBlock`, with `CollisionContext.positionContext`
+    /// at height `y`.
+    fn geyser_passable(&self, s: StateId, pos: Pos, y: i32) -> bool {
+        if self.is_air(s) || self.id_is(s, "minecraft:water") {
+            return true;
+        }
+        let ctx = crate::entity::CollCtx { bottom: y as f64, falling_block: false, fall_distance: 0.0 };
+        self.collision_boxes(s, pos, &ctx).is_empty()
+    }
+
+    /// `PotentSulfurBlockEntity.findNoxiousGasSourceBlock`: the first open block above the water
+    /// over the sulfur, up to five blocks up.
+    fn noxious_gas_source(&self, origin: Pos) -> Option<Pos> {
+        let max_y = origin.y + 4 + 1;
+        let mut pos = origin.above();
+        while pos.y <= max_y {
+            let s = self.get(pos);
+            let waterlogged = self.fluid_at(pos).is_some_and(|f| f.kind == FluidKind::Water && f.source);
+            if !waterlogged || !self.id_is(s, "minecraft:water") && !self.geyser_passable(s, pos, origin.y) {
+                if self.is_air(s) || self.geyser_passable(s, pos, origin.y) {
+                    return Some(pos);
+                }
+                break;
+            }
+            pos = pos.above();
+        }
+        None
+    }
+
+    /// The ticker `PotentSulfurBlock.getTicker` gives on the server. A wet or dormant sulfur's
+    /// nausea only reaches living entities, which the simulator does not have.
+    pub(crate) fn sulfur_tick(&mut self, pos: Pos, s: StateId) {
+        match self.p.data.get(s, SULFUR_STATE) {
+            Some("dormant") => self.sulfur_countdown(pos, s),
+            Some("erupting") => {
+                self.sulfur_launch(pos);
+                self.sulfur_countdown(pos, s);
+            }
+            Some("continuous") => self.sulfur_launch(pos),
+            _ => {}
+        }
+    }
+
+    /// `PotentSulfurBlockEntity.SERVER_WAITING_COUNTDOWN_TICKER`: every 20 ticks a geyser counts
+    /// down, from a wait drawn from the world seed and its position, and turns from dormant to
+    /// erupting and back when it runs out.
+    fn sulfur_countdown(&mut self, pos: Pos, s: StateId) {
+        if !self.time.is_multiple_of(20) {
+            return;
+        }
+        let Some(source) = self.noxious_gas_source(pos) else { return };
+        let mut countdown = match self.be_tag(pos, "countdown") {
+            Some(Nbt::Int(n)) => n,
+            _ => -1,
+        };
+        let dormant = self.prop_is(s, SULFUR_STATE, "dormant");
+        if countdown <= 0 {
+            let water = source.y - pos.y - 1;
+            // `geyserPositional`: `new XoroshiroRandomSource(seed ^ GEYSER_SALT).forkPositional().at(pos)`.
+            let mut r = crate::random::Xoroshiro::from_seed(self.world_seed ^ -904011478).fork_at(pos.x, pos.y, pos.z);
+            countdown = if dormant {
+                10 * (water - 1) + r.next_int_between(15, 30)
+            } else {
+                r.next_int_any();
+                water - 1 + r.next_int_between(1, 2)
+            };
+        }
+        if countdown > 0 {
+            countdown -= 1;
+        }
+        self.set_be_tag(pos, "countdown", Some(Nbt::Int(countdown)));
+        if countdown == 0 {
+            let next = if dormant { "erupting" } else { "dormant" };
+            self.set_block(pos, self.p.data.with(s, SULFUR_STATE, next), flag::ALL);
+        }
+    }
+
+    /// `PotentSulfurBlockEntity.LAUNCH_ENTITY_TICKER`: entities in the column over an erupting
+    /// geyser, as high as six blocks for each block of water and as nothing blocks it, are pushed
+    /// up while they rise slower than the water is deep allows.
+    fn sulfur_launch(&mut self, pos: Pos) {
+        let Some(source) = self.noxious_gas_source(pos) else { return };
+        let water = source.y - pos.y - 1;
+        // `getUnobstructedBlockCount`.
+        let most = 6 * water;
+        let start = pos.above();
+        let height = (0..most).find(|&k| {
+            let at = Pos::new(start.x, start.y + k, start.z);
+            !self.geyser_passable(self.get(at), at, pos.y)
+        });
+        let height = height.unwrap_or(most);
+        // `new AABB(pos.above()).expandTowards(0, height - 1, 0)`.
+        let (x, y, z) = (start.x as f64, start.y as f64, start.z as f64);
+        let up = (height - 1) as f64;
+        let area = [x, y + up.min(0.0), z, x + 1.0, y + 1.0 + up.max(0.0), z + 1.0];
+        for i in self.entities_in(&area, |_| true) {
+            let vy = self.entities[i].vel[1];
+            // `checkFallDistanceAccumulation`.
+            if vy > -0.5 && self.entities[i].fall_distance > 1.0 {
+                self.entities[i].fall_distance = 1.0;
+            }
+            if vy < 0.3f32 as f64 + water as f64 * 0.1 {
+                self.entities[i].vel[1] += 0.2f32 as f64;
+            }
         }
     }
 }

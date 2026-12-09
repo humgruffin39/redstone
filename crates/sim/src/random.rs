@@ -151,6 +151,13 @@ pub(crate) fn mix(seed: i64) -> i64 {
     stafford13(seed.wrapping_add(GOLDEN))
 }
 
+/// `Mth.getSeed(x, y, z)`: `x * 3129871` multiplies as ints.
+pub(crate) fn position_seed(x: i32, y: i32, z: i32) -> i64 {
+    let seed = (x.wrapping_mul(3129871) as i64) ^ (z as i64).wrapping_mul(116129781) ^ y as i64;
+    let seed = seed.wrapping_mul(seed).wrapping_mul(42317861).wrapping_add(seed.wrapping_mul(11));
+    seed >> 16
+}
+
 /// `RandomSupport.mixStafford13`.
 fn stafford13(z: i64) -> i64 {
     let z = (z ^ ((z as u64) >> 30) as i64).wrapping_mul(-4658895280553007687);
@@ -161,6 +168,21 @@ fn stafford13(z: i64) -> i64 {
 impl Xoroshiro {
     pub(crate) fn new(lo: i64, hi: i64) -> Xoroshiro {
         if lo | hi == 0 { Xoroshiro { lo: GOLDEN, hi: SILVER } } else { Xoroshiro { lo, hi } }
+    }
+
+    /// `new XoroshiroRandomSource(seed)`: `RandomSupport.upgradeSeedTo128bit`.
+    pub(crate) fn from_seed(seed: i64) -> Xoroshiro {
+        let lo = seed ^ SILVER;
+        let hi = lo.wrapping_add(GOLDEN);
+        Xoroshiro::new(stafford13(lo), stafford13(hi))
+    }
+
+    /// `forkPositional().at(pos)`: two longs drawn for the factory, the first mixed with the
+    /// position's `Mth.getSeed`.
+    pub(crate) fn fork_at(&mut self, x: i32, y: i32, z: i32) -> Xoroshiro {
+        let lo = self.next_long();
+        let hi = self.next_long();
+        Xoroshiro::new(position_seed(x, y, z) ^ lo, hi)
     }
 
     /// `new RandomSequence(seed, key).random()`: the seed upgraded to 128 bits, xored with the
