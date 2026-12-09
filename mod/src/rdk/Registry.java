@@ -1,5 +1,10 @@
 package rdk;
 
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.EntityBlock;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.core.component.DataComponents;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -10,6 +15,7 @@ import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
@@ -25,7 +31,11 @@ import net.minecraft.world.level.block.SupportType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
  * Everything the fast simulator needs to know about the game it copies, read from the game itself:
@@ -47,6 +57,8 @@ final class Registry {
     private Registry() {}
 
     static JsonElement dump() {
+        FACES.clear();
+        FACE_IDS.clear();
         JsonObject o = new JsonObject();
         o.add("mods", mods());
         o.addProperty("redstone_experiments", Rdk.level().enabledFeatures().contains(FeatureFlags.REDSTONE_EXPERIMENTS));
@@ -62,9 +74,22 @@ final class Registry {
             it.add(BuiltInRegistries.ITEM.getKey(i).toString());
             it.add(i.getDefaultMaxStackSize());
             it.add(i instanceof BlockItem bi ? BuiltInRegistries.BLOCK.getKey(bi.getBlock()).toString() : "");
+            ItemStack stack = new ItemStack(i);
+            it.add(stack.has(DataComponents.COOKING_FUEL));
+            it.add(i.canFitInsideContainerItems());
+            JsonArray tags = new JsonArray();
+            i.builtInRegistryHolder().tags().map(t -> t.location().toString()).sorted().forEach(tags::add);
+            it.add(tags);
             items.add(it);
         }
         o.add("items", items);
+        JsonArray faces = new JsonArray();
+        for (List<Integer> f : FACES) {
+            JsonArray rows = new JsonArray();
+            f.forEach(rows::add);
+            faces.add(rows);
+        }
+        o.add("faces", faces);
         return o;
     }
 
@@ -85,8 +110,10 @@ final class Registry {
         JsonArray classes = new JsonArray();
         JsonArray overrides = new JsonArray();
         Set<String> seen = new HashSet<>();
+        Set<String> interfaces = new java.util.TreeSet<>();
         for (Class<?> c = b.getClass(); c != null && c != BlockBehaviour.class; c = c.getSuperclass()) {
             classes.add(c.getSimpleName());
+            addInterfaces(c, interfaces);
             if (c == Block.class) {
                 continue;
             }
@@ -96,6 +123,7 @@ final class Registry {
                 }
             }
         }
+        interfaces.forEach(classes::add);
         o.add("classes", classes);
         o.add("overrides", overrides);
         o.add("fields", fields(b));
@@ -105,6 +133,7 @@ final class Registry {
         b.builtInRegistryHolder().tags().map(t -> t.location().toString()).sorted().forEach(tags::add);
         o.add("tags", tags);
         o.addProperty("instrument", b.defaultBlockState().instrument().getSerializedName());
+        o.addProperty("ticker", ticker(b));
 
         List<Property<?>> props = new ArrayList<>(b.getStateDefinition().getProperties());
         JsonArray ps = new JsonArray();
@@ -129,13 +158,36 @@ final class Registry {
         return o;
     }
 
+    private static void addInterfaces(Class<?> c, Set<String> out) {
+        for (Class<?> i : c.getInterfaces()) {
+            if (out.add(i.getSimpleName())) {
+                addInterfaces(i, out);
+            }
+        }
+    }
+
+    /** Whether the block's block entity ticks on the server, in its default state. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static boolean ticker(Block b) {
+        if (!(b instanceof EntityBlock eb)) {
+            return false;
+        }
+        BlockState s = b.defaultBlockState();
+        try {
+            BlockEntity be = eb.newBlockEntity(BlockPos.ZERO, s);
+            return be != null && eb.getTicker(Rdk.level(), s, (BlockEntityType) be.getType()) != null;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     @SuppressWarnings({"unchecked", "rawtypes"})
     private static String name(Property p, Object v) {
         return p.getName((Comparable) v);
     }
 
     /**
-     * One state: `[values, flags, push, support, colour, light, weak, strong, analog, fluid]`.
+     * One state: `[values, flags, push, support, colour, light, weak, strong, analog, fluid, cover]`.
      *
      * `values` are indices into the block's property values. `support` packs the faces that are
      * sturdy for full, centre and rigid support in bits 0-5, 6-11 and 12-17, by direction ordinal.
@@ -194,7 +246,110 @@ final class Registry {
         a.add(s.hasAnalogOutputSignal() ? safeInt(() -> s.getAnalogOutputSignal(null, o, Direction.NORTH), -1) : -1);
         FluidState f = s.getFluidState();
         a.add(f.isEmpty() ? "" : BuiltInRegistries.FLUID.getKey(f.getType()) + ":" + f.getAmount());
+        a.add(cover(s));
+        a.add(collision(s));
         return a;
+    }
+
+    /** Face masks seen so far, interned: each is 16 rows of 16 bits on the sixteenth grid. */
+    static final List<List<Integer>> FACES = new ArrayList<>();
+    private static final Map<List<Integer>, Integer> FACE_IDS = new java.util.HashMap<>();
+
+    /**
+     * The collision shape as fluids see it (`FlowingFluid.canPassThroughWall`): `[kind, faces...]`,
+     * kind 0 for `Shapes.empty()`, 1 for `Shapes.block()`, else 2 followed by six face masks by
+     * direction, each the shape's layer touching that side, as an index into `FACES`.
+     */
+    private static JsonArray collision(BlockState s) {
+        JsonArray a = new JsonArray();
+        VoxelShape shape;
+        try {
+            shape = s.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+        } catch (RuntimeException e) {
+            shape = Shapes.empty();
+        }
+        if (shape == Shapes.empty()) {
+            a.add(0);
+            return a;
+        }
+        if (shape == Shapes.block()) {
+            a.add(1);
+            return a;
+        }
+        a.add(2);
+        List<net.minecraft.world.phys.AABB> boxes = shape.toAabbs();
+        for (Direction d : Direction.values()) {
+            List<Integer> rows = new ArrayList<>();
+            for (int v = 0; v < 16; v++) {
+                int row = 0;
+                for (int u = 0; u < 16; u++) {
+                    if (covers(boxes, d, (u + 0.5) / 16, (v + 0.5) / 16)) {
+                        row |= 1 << u;
+                    }
+                }
+                rows.add(row);
+            }
+            a.add(FACE_IDS.computeIfAbsent(rows, r -> {
+                FACES.add(r);
+                return FACES.size() - 1;
+            }));
+        }
+        return a;
+    }
+
+    /** Whether a box touching side `d` covers the point (u, v) of that side's plane. */
+    private static boolean covers(List<net.minecraft.world.phys.AABB> boxes, Direction d, double u, double v) {
+        Direction.Axis axis = d.getAxis();
+        boolean positive = d.getAxisDirection() == Direction.AxisDirection.POSITIVE;
+        for (net.minecraft.world.phys.AABB b : boxes) {
+            boolean touches = positive ? Math.abs(b.max(axis) - 1) < 1e-7 : Math.abs(b.min(axis)) < 1e-7;
+            if (!touches) {
+                continue;
+            }
+            // (u, v) runs over the other two axes in x, y, z order.
+            double[] lo = {b.minX, b.minY, b.minZ};
+            double[] hi = {b.maxX, b.maxY, b.maxZ};
+            int[] other = axis == Direction.Axis.X ? new int[] {1, 2} : axis == Direction.Axis.Y ? new int[] {0, 2} : new int[] {0, 1};
+            if (lo[other[0]] <= u && u <= hi[other[0]] && lo[other[1]] <= v && v <= hi[other[1]]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** WallBlock's test shapes, read once: the post, then north, east, south and west sides. */
+    private static final VoxelShape[] WALL_TESTS = wallTests();
+
+    @SuppressWarnings("unchecked")
+    private static VoxelShape[] wallTests() {
+        try {
+            Field post = WallBlock.class.getDeclaredField("TEST_SHAPE_POST");
+            Field sides = WallBlock.class.getDeclaredField("TEST_SHAPES_WALL");
+            post.setAccessible(true);
+            sides.setAccessible(true);
+            Map<Direction, VoxelShape> m = (Map<Direction, VoxelShape>) sides.get(null);
+            return new VoxelShape[] {(VoxelShape) post.get(null), m.get(Direction.NORTH), m.get(Direction.EAST),
+                m.get(Direction.SOUTH), m.get(Direction.WEST)};
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Which wall test shapes the bottom face of the state's collision shape covers, as bits. */
+    private static int cover(BlockState s) {
+        VoxelShape bottom;
+        try {
+            bottom = s.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).getFaceShape(Direction.DOWN);
+        } catch (RuntimeException e) {
+            return 0;
+        }
+        int bits = 0;
+        for (int i = 0; i < WALL_TESTS.length; i++) {
+            if (!Shapes.joinIsNotEmpty(WALL_TESTS[i], bottom, BooleanOp.ONLY_FIRST)) {
+                bits |= 1 << i;
+            }
+        }
+        return bits;
     }
 
     private interface Bool {

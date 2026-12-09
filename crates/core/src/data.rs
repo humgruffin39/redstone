@@ -56,6 +56,8 @@ pub struct BlockInfo {
     pub tags: Vec<String>,
     /// The note block instrument the block gives, such as `harp` or `zombie`.
     pub instrument: String,
+    /// Whether its block entity ticks on the server.
+    pub ticker: bool,
     pub props: Vec<(String, Vec<String>)>,
     /// How far apart in state ids two neighbouring values of each property are.
     pub strides: Vec<u32>,
@@ -109,6 +111,22 @@ pub struct StateInfo {
     pub analog: i8,
     /// `minecraft:water:8` for a state holding a fluid, else empty.
     pub fluid: String,
+    /// What the bottom face of the collision shape covers, for walls below it: bit 0 the post test
+    /// shape, bits 1-4 the north, east, south and west side test shapes (`WallBlock`).
+    pub cover: u8,
+    pub collision: Collision,
+}
+
+/// The collision shape as fluids see it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Collision {
+    /// `Shapes.empty()`.
+    Empty,
+    /// `Shapes.block()`.
+    Block,
+    /// Anything else: for each direction, the index in [`GameData::faces`] of the shape's layer
+    /// touching that side.
+    Faces([u16; 6]),
 }
 
 impl StateInfo {
@@ -125,6 +143,17 @@ pub struct ItemInfo {
     pub id: String,
     pub max_stack: u32,
     pub block: Option<String>,
+    /// Whether the item burns in a furnace (`COOKING_FUEL`).
+    pub fuel: bool,
+    /// `Item.canFitInsideContainerItems`: false for shulker boxes and bundles.
+    pub fits_in_containers: bool,
+    pub tags: Vec<String>,
+}
+
+impl ItemInfo {
+    pub fn has_tag(&self, tag: &str) -> bool {
+        self.tags.iter().any(|t| t == tag)
+    }
 }
 
 /// The settings that change how the game behaves, as the server ran with them.
@@ -179,6 +208,8 @@ pub struct GameData {
     pub settings: Settings,
     pub blocks: Vec<BlockInfo>,
     pub states: Vec<StateInfo>,
+    /// Collision face masks, each 16 rows of 16 bits on the sixteenth grid; see [`Collision`].
+    pub faces: Vec<[u16; 16]>,
     pub items: Vec<ItemInfo>,
     by_id: HashMap<String, u32>,
     item_by_id: HashMap<String, u32>,
@@ -192,11 +223,14 @@ struct RawData {
     #[serde(default)]
     settings: Settings,
     blocks: Vec<RawBlock>,
-    items: Vec<(String, u32, String)>,
+    items: Vec<(String, u32, String, bool, bool, Vec<String>)>,
+    #[serde(default)]
+    faces: Vec<[u16; 16]>,
 }
 
-/// One state as dumped: `[values, flags, push, support, colour, light, weak, strong, analog, fluid]`.
-type RawState = (Vec<u8>, u32, u8, u32, u32, u8, Option<[i8; 6]>, Option<[i8; 6]>, i8, String);
+/// One state as dumped: `[values, flags, push, support, colour, light, weak, strong, analog, fluid, cover,
+/// collision]`.
+type RawState = (Vec<u8>, u32, u8, u32, u32, u8, Option<[i8; 6]>, Option<[i8; 6]>, i8, String, u8, Vec<u16>);
 
 #[derive(Deserialize)]
 struct RawBlock {
@@ -210,6 +244,8 @@ struct RawBlock {
     tags: Vec<String>,
     #[serde(default)]
     instrument: String,
+    #[serde(default)]
+    ticker: bool,
     props: Vec<(String, Vec<String>)>,
     states: Vec<RawState>,
     default: u32,
@@ -261,6 +297,13 @@ impl GameData {
                     strong: s.7,
                     analog: s.8,
                     fluid: s.9,
+                    cover: s.10,
+                    collision: match s.11.as_slice() {
+                        [0] => Collision::Empty,
+                        [1] => Collision::Block,
+                        [2, f @ ..] if f.len() == 6 => Collision::Faces([f[0], f[1], f[2], f[3], f[4], f[5]]),
+                        _ => Collision::Empty,
+                    },
                 });
             }
             blocks.push(BlockInfo {
@@ -272,6 +315,7 @@ impl GameData {
                 item: b.item,
                 tags: b.tags,
                 instrument: b.instrument,
+                ticker: b.ticker,
                 props: b.props,
                 strides,
                 first_state: first,
@@ -283,7 +327,14 @@ impl GameData {
         let items: Vec<ItemInfo> = raw
             .items
             .into_iter()
-            .map(|(id, max_stack, block)| ItemInfo { id, max_stack, block: (!block.is_empty()).then_some(block) })
+            .map(|(id, max_stack, block, fuel, fits_in_containers, tags)| ItemInfo {
+                id,
+                max_stack,
+                block: (!block.is_empty()).then_some(block),
+                fuel,
+                fits_in_containers,
+                tags,
+            })
             .collect();
         let item_by_id = items.iter().enumerate().map(|(i, it)| (it.id.clone(), i as u32)).collect();
         Ok(GameData {
@@ -293,6 +344,7 @@ impl GameData {
             blocks,
             states,
             items,
+            faces: raw.faces,
             by_id,
             item_by_id,
             state_names,
