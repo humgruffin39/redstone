@@ -93,6 +93,45 @@ impl Volume {
         v
     }
 
+    /// The part of the volume inside `area` (clipped to the volume's own box).
+    pub fn crop(&self, area: Area) -> Volume {
+        let min =
+            Pos::new(area.min.x.max(self.area.min.x), area.min.y.max(self.area.min.y), area.min.z.max(self.area.min.z));
+        let max =
+            Pos::new(area.max.x.min(self.area.max.x), area.max.y.min(self.area.max.y), area.max.z.min(self.area.max.z));
+        let area = Area::new(min, max);
+        let mut v = Volume::new(area);
+        for p in area.iter() {
+            v.set(p, self.get(p).clone());
+        }
+        v.block_entities = self
+            .block_entities
+            .range(min..=max)
+            .filter(|(p, _)| area.contains(**p))
+            .map(|(p, n)| (*p, n.clone()))
+            .collect();
+        let inside = |e: &&Entity| {
+            area.contains(Pos::new(e.pos[0].floor() as i32, e.pos[1].floor() as i32, e.pos[2].floor() as i32))
+        };
+        v.entities = self.entities.iter().filter(inside).cloned().collect();
+        v
+    }
+
+    /// Copies every block, block entity and entity of `other` that lies in this volume's box.
+    pub fn paste(&mut self, other: &Volume) {
+        let mine = self.area;
+        for p in other.area.iter().filter(|p| mine.contains(*p)) {
+            self.set(p, other.get(p).clone());
+            self.block_entities.remove(&p);
+        }
+        for (p, n) in &other.block_entities {
+            if self.area.contains(*p) {
+                self.block_entities.insert(*p, n.clone());
+            }
+        }
+        self.entities.extend(other.entities.iter().cloned());
+    }
+
     /// The smallest box holding every non-air block, or `None` when there is none.
     pub fn bounds(&self) -> Option<Area> {
         self.solid().map(|(p, _)| Area::point(p)).reduce(|a, b| a.union(&b))
@@ -150,5 +189,26 @@ mod tests {
         assert!(diff(&a, &b, &["powered"]).is_empty());
         assert_eq!(a.bounds(), Some(Area::point(Pos::new(1, 1, 1))));
         assert_eq!(a.moved_to(Pos::new(10, 0, 0)).get(Pos::new(11, 1, 1)).short_name(), "repeater");
+    }
+}
+
+#[cfg(test)]
+mod crop_tests {
+    use super::*;
+
+    #[test]
+    fn crop_and_paste_give_back_the_same_volume() {
+        let area = Area::new(Pos::new(0, 0, 0), Pos::new(9, 4, 6));
+        let mut v = Volume::new(area);
+        for (i, p) in area.iter().enumerate() {
+            if i % 3 == 0 {
+                v.set(p, BlockState::parse(if i % 2 == 0 { "stone" } else { "dirt" }).unwrap());
+            }
+        }
+        let mut out = Volume::new(area);
+        for x in [0, 4, 8] {
+            out.paste(&v.crop(Area::new(Pos::new(x, 0, 0), Pos::new(x + 3, 4, 6))));
+        }
+        assert!(area.iter().all(|p| out.get(p) == v.get(p)));
     }
 }

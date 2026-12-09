@@ -45,6 +45,36 @@ pub fn upgrade(server: &mut rdk_real::Server, s: &Schematic) -> Result<Schematic
     if s.data_version == now || s.data_version == 0 {
         return Ok(s.clone());
     }
+    // Large schematics go over in pieces, so the server's memory is not the limit.
+    const PIECE: i32 = 48;
+    let area = s.volume.area;
+    if area.volume() > (PIECE * PIECE * PIECE) as usize {
+        let meta = |volume: Volume| Schematic {
+            volume,
+            name: s.name.clone(),
+            author: s.author.clone(),
+            data_version: s.data_version,
+        };
+        let mut out = meta(Volume::new(area));
+        let mut x = area.min.x;
+        while x <= area.max.x {
+            let mut y = area.min.y;
+            while y <= area.max.y {
+                let mut z = area.min.z;
+                while z <= area.max.z {
+                    let piece =
+                        rdk_core::Area::new(Pos::new(x, y, z), Pos::new(x + PIECE - 1, y + PIECE - 1, z + PIECE - 1));
+                    let part = meta(s.volume.crop(piece));
+                    out.volume.paste(&upgrade(server, &part)?.volume);
+                    z += PIECE;
+                }
+                y += PIECE;
+            }
+            x += PIECE;
+        }
+        out.data_version = now;
+        return Ok(out);
+    }
     let tag = encode_nbt(&rdk_schematic::to_structure(s))?;
     let r = server.call("upgrade", serde_json::json!({ "structure": tag, "data_version": s.data_version }))?;
     let text = r["structure"].as_str().ok_or_else(|| anyhow::anyhow!("no structure in the reply"))?;
