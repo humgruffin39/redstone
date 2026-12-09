@@ -268,6 +268,9 @@ pub struct GameData {
     pub brewing: Vec<crate::brewing::Brewing>,
     /// Each entity type's id and its classes, from its own up to `Entity`.
     pub entities: Vec<(String, Vec<String>)>,
+    /// What each record plays in a jukebox: its item id, the song's length in ticks
+    /// (`JukeboxSong.lengthInTicks`) and its comparator output.
+    pub jukebox_songs: Vec<(String, u32, u8)>,
     /// The cooking recipes, by id as the game sorts them.
     pub cooking: Vec<crate::cooking::Cooking>,
     by_id: HashMap<String, u32>,
@@ -287,6 +290,8 @@ struct RawData {
     recipes: Vec<Value>,
     #[serde(default)]
     entities: Vec<(String, Vec<String>)>,
+    #[serde(default)]
+    jukebox_songs: Vec<(String, u32, u8)>,
     #[serde(default)]
     faces: Vec<[u16; 16]>,
     #[serde(default)]
@@ -470,6 +475,7 @@ impl GameData {
                 .collect(),
             brewing: raw.recipes.iter().filter_map(crate::brewing::Brewing::from_json).collect(),
             entities: raw.entities,
+            jukebox_songs: raw.jukebox_songs,
             cooking: {
                 let mut c: Vec<_> = raw.recipes.iter().filter_map(crate::cooking::Cooking::from_json).collect();
                 c.sort_by(|a, b| a.id.cmp(&b.id));

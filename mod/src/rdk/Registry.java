@@ -101,6 +101,7 @@ final class Registry {
         o.add("items", items);
         o.add("recipes", recipes());
         o.add("entities", entities());
+        o.add("jukebox_songs", jukeboxSongs());
         JsonArray faces = new JsonArray();
         for (List<Integer> f : FACES) {
             JsonArray rows = new JsonArray();
@@ -442,6 +443,24 @@ final class Registry {
     }
 
     /** The burn time and speed multiplier its {@code COOKING_FUEL} gives a furnace, or null. */
+    /**
+     * The songs records play in a jukebox, by item: `[item, length in ticks, comparator output]`,
+     * from `JukeboxSong.fromStack`.
+     */
+    private static JsonArray jukeboxSongs() {
+        JsonArray out = new JsonArray();
+        for (Item i : BuiltInRegistries.ITEM) {
+            net.minecraft.world.item.JukeboxSong.fromStack(new ItemStack(i)).ifPresent(h -> {
+                JsonArray row = new JsonArray();
+                row.add(BuiltInRegistries.ITEM.getKey(i).toString());
+                row.add(h.value().lengthInTicks());
+                row.add(h.value().comparatorOutput());
+                out.add(row);
+            });
+        }
+        return out;
+    }
+
     private static JsonElement cookingFuel(ItemStack stack) {
         return stack.has(DataComponents.COOKING_FUEL) ? new CookProbe().read(stack) : com.google.gson.JsonNull.INSTANCE;
     }
