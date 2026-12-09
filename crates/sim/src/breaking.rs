@@ -2,7 +2,7 @@
 //! `playerWillDestroy`, `destroy` and `playerDestroy`, and the `attack` a left click starts with.
 
 use crate::Sim;
-use crate::vibration::GameEvent;
+use crate::vibration::{GameEvent, Source};
 use crate::blocks::{Kind, P};
 use crate::level::{UPDATE_LIMIT, flag};
 use crate::world::{Data, Stack};
@@ -60,7 +60,7 @@ impl Sim {
         let s = self.get(pos);
         match self.p.info(s).declarer("attack") {
             // `NoteBlock.attack`.
-            Some("NoteBlock") => self.play_note(s, pos),
+            Some("NoteBlock") => self.play_note(s, pos, Some(Source::Player)),
             // `RedStoneOreBlock.attack`: `interact` lights it.
             Some("RedStoneOreBlock") => {
                 if self.p.data.get(s, "lit") != Some("true") {
