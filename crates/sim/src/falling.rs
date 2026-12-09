@@ -1,5 +1,6 @@
 //! Falling blocks: sand, gravel, concrete powder, anvils and the dragon egg, as `FallingBlock`
-//! and `FallingBlockEntity`.
+//! and `FallingBlockEntity`; stalactites fall from `SpeleothemBlock.tick` in
+//! [`nature`](crate::nature).
 
 use crate::Sim;
 use crate::blocks::{Kind, P};
@@ -158,8 +159,8 @@ impl Sim {
         }
     }
 
-    /// `Fallable.onBrokenAfterFall`: anvils only sound, and the other blocks the simulator lets
-    /// fall do nothing.
+    /// `Fallable.onBrokenAfterFall`: anvils and stalactites only sound, and the other blocks the
+    /// simulator lets fall do nothing.
     fn broken_after_fall(&mut self, _block: StateId, _pos: Pos) {}
 
     /// `Entity.spawnAtLocation` with the falling block's item.

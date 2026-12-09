@@ -1015,12 +1015,75 @@ fn dripstone_thickens_and_a_stalagmite_breaks_off_its_ground() {
     assert_eq!(t.prop((2, 1, 0), "thickness"), "tip", "it waits for its tick");
     t.sim.run(1);
     assert_eq!(t.name((2, 1, 0)), "air");
-    // A stalactite whose ceiling goes waits two ticks, then would fall.
+    // A stalactite whose ceiling goes waits two ticks, then falls.
     assert!(t.sim.mine(Pos::new(0, 5, 0)));
     t.sim.run(1);
-    assert!(!noted(&t, "stalactite falls"));
+    assert_eq!(t.name((0, 4, 0)), "pointed_dripstone[thickness=frustum,vertical_direction=down,waterlogged=false]");
     t.sim.run(1);
-    assert!(noted(&t, "stalactite falls"));
+    assert_eq!(t.name((0, 4, 0)), "air");
+    assert_eq!(t.name((0, 3, 0)), "air");
+}
+
+#[test]
+fn a_stalactite_falls_whole_and_its_tip_carries_the_damage() {
+    let mut t = T::new(Wires::Vanilla);
+    let tip = "pointed_dripstone[thickness=tip,vertical_direction=down,waterlogged=true]";
+    t.put((0, 12, 0), "stone");
+    t.put((0, 11, 0), "pointed_dripstone[thickness=base,vertical_direction=down,waterlogged=false]");
+    t.put((0, 10, 0), "pointed_dripstone[thickness=frustum,vertical_direction=down,waterlogged=false]");
+    t.put((0, 9, 0), tip);
+    // A stalagmite standing under it is not part of the chain.
+    t.put((0, 8, 0), "pointed_dripstone[thickness=tip,vertical_direction=up,waterlogged=false]");
+    t.sim.schedule_tick(Pos::new(0, 11, 0), 1);
+    t.sim.run(1);
+    assert_eq!(t.name((0, 11, 0)), "air");
+    assert_eq!(t.name((0, 10, 0)), "air");
+    // The water in the tip stays behind.
+    assert_eq!(t.name((0, 9, 0)), "water[level=0]");
+    assert_eq!(t.prop((0, 8, 0), "vertical_direction"), "up");
+    let falling: Vec<_> = t
+        .sim
+        .entities()
+        .iter()
+        .filter_map(|e| match &e.kind {
+            rdk_sim::EntityKind::FallingBlock { state, hurts, .. } => {
+                Some((t.sim.data().get(*state, "thickness").unwrap().to_string(), *hurts))
+            }
+            _ => None,
+        })
+        .collect();
+    // Three long, but it hurts as one of six.
+    assert_eq!(
+        falling,
+        [("base".to_string(), None), ("frustum".to_string(), None), ("tip".to_string(), Some((6.0, 40)))]
+    );
+    assert!(entity_names(&t).iter().all(|n| n.ends_with("waterlogged=false]")));
+}
+
+#[test]
+fn a_long_stalactite_hurts_by_its_length() {
+    let mut t = T::new(Wires::Vanilla);
+    t.put((0, 20, 0), "stone");
+    t.put((0, 19, 0), "pointed_dripstone[thickness=base,vertical_direction=down,waterlogged=false]");
+    for y in 13..19 {
+        t.put((0, y, 0), "pointed_dripstone[thickness=middle,vertical_direction=down,waterlogged=false]");
+    }
+    t.put((0, 12, 0), "pointed_dripstone[thickness=frustum,vertical_direction=down,waterlogged=false]");
+    t.put((0, 11, 0), "pointed_dripstone[thickness=tip_merge,vertical_direction=down,waterlogged=false]");
+    t.sim.schedule_tick(Pos::new(0, 19, 0), 1);
+    t.sim.run(1);
+    let hurts: Vec<_> = t
+        .sim
+        .entities()
+        .iter()
+        .filter_map(|e| match &e.kind {
+            rdk_sim::EntityKind::FallingBlock { hurts: Some(h), .. } => Some(*h),
+            _ => None,
+        })
+        .collect();
+    // A merged tip ends the chain too.
+    assert_eq!(hurts, [(9.0, 40)]);
+    assert_eq!(t.sim.entities().len(), 9);
 }
 
 #[test]

@@ -305,7 +305,7 @@ const COPIED: &[(&str, &str)] = &[
     ("HangingMossBlock", "canSurvive tick updateShape"),
     ("MossyCarpetBlock", "canSurvive updateShape"),
     ("PathBlock", "canSurvive tick updateShape"),
-    ("SpeleothemBlock", "canSurvive updateShape"),
+    ("SpeleothemBlock", "canSurvive tick updateShape"),
     ("CoralBlock", "tick updateShape"),
     ("CoralPlantBlock", "onPlace tick updateShape"),
     ("CoralFanBlock", "onPlace tick updateShape"),

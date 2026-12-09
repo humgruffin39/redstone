@@ -201,12 +201,10 @@ impl Sim {
                 self.eyeblossom_change(s, pos);
             }
             "SpeleothemBlock" => {
-                let Some(tip) = self.tip_dir(s) else { return false };
-                if tip == Dir::Up && !self.speleothem_valid(s, pos, tip) {
+                if self.speleothem_toward(s, Dir::Up) && !self.speleothem_valid(s, pos, Dir::Up) {
                     self.destroy_block(pos, true, UPDATE_LIMIT);
-                } else if tip == Dir::Down {
-                    // `spawnFallingStalactite`.
-                    self.note(pos, "a stalactite falls as falling block entities, which the simulator does not copy");
+                } else {
+                    self.spawn_falling_stalactite(s, pos);
                 }
             }
             "CoralBlock" => {
@@ -512,6 +510,26 @@ impl Sim {
     /// `SpeleothemBlock.isSpeleothemWithDirection`.
     pub(crate) fn speleothem_toward(&self, s: StateId, tip: Dir) -> bool {
         self.has_tag_of(s, "minecraft:speleothems") && self.tip_dir(s) == Some(tip)
+    }
+
+    /// `SpeleothemBlock.spawnFallingStalactite`: the stalactite and each one hanging below it
+    /// fall, down to the tip, which carries the damage. The block below is read again after each
+    /// fall, as the fall has updated its shape.
+    fn spawn_falling_stalactite(&mut self, s: StateId, pos: Pos) {
+        let (mut at, mut st) = (pos, s);
+        while self.speleothem_toward(st, Dir::Down) {
+            let i = self.fall(st, at);
+            if self.speleothem_tip(st, true) {
+                // `Math.max`, so a short stalactite hurts as one of six.
+                let size = (1 + pos.y - at.y).max(6);
+                if let crate::entity::EntityKind::FallingBlock { hurts, .. } = &mut self.entities[i].kind {
+                    *hurts = Some((size as f32, 40));
+                }
+                break;
+            }
+            at = at.below();
+            st = self.get(at);
+        }
     }
 
     /// `SpeleothemBlock.isValidSpeleothemPlacement`.

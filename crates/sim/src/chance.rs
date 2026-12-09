@@ -857,7 +857,7 @@ impl Sim {
     // Speleothems: pointed dripstone and sulfur spikes.
 
     /// `SpeleothemBlock.isTip`.
-    fn speleothem_tip(&self, s: StateId, merged: bool) -> bool {
+    pub(crate) fn speleothem_tip(&self, s: StateId, merged: bool) -> bool {
         let t = self.p.data.get(s, "thickness");
         self.p.info(s).has_tag("minecraft:speleothems") && (t == Some("tip") || merged && t == Some("tip_merge"))
     }
