@@ -3,6 +3,7 @@
 pub mod data;
 mod geom;
 pub mod nbt;
+pub mod recipes;
 mod state;
 pub mod transform;
 mod volume;

@@ -150,6 +150,13 @@ pub struct ItemInfo {
     /// `Item.canFitInsideContainerItems`: false for shulker boxes and bundles.
     pub fits_in_containers: bool,
     pub tags: Vec<String>,
+    /// How a dispenser fires it: a behaviour class name, `equipment`, `sulfur_cube`, `spawn_egg`,
+    /// or empty for the plain throw.
+    pub dispense: String,
+    /// `Item.getCraftingRemainder`: what stays in the grid after crafting, as a bucket does.
+    pub remainder: Option<String>,
+    /// The `layers` of its `COMPOSTABLE` component: a number or the int provider it names.
+    pub compost: Option<Value>,
 }
 
 impl ItemInfo {
@@ -215,6 +222,8 @@ pub struct GameData {
     /// Collision box lists for entities, each box `[min x, y, z, max x, y, z]`; see [`Collision`].
     pub shapes: Vec<Vec<[f64; 6]>>,
     pub items: Vec<ItemInfo>,
+    /// The crafting recipes, in the order the game tries them.
+    pub recipes: Vec<crate::recipes::Recipe>,
     by_id: HashMap<String, u32>,
     item_by_id: HashMap<String, u32>,
     state_names: Vec<String>,
@@ -227,12 +236,18 @@ struct RawData {
     #[serde(default)]
     settings: Settings,
     blocks: Vec<RawBlock>,
-    items: Vec<(String, u32, String, bool, bool, Vec<String>)>,
+    items: Vec<RawItem>,
+    #[serde(default)]
+    recipes: Vec<Value>,
     #[serde(default)]
     faces: Vec<[u16; 16]>,
     #[serde(default)]
     shapes: Vec<Vec<f64>>,
 }
+
+/// One item as dumped: `[id, max stack, block, fuel, fits in containers, tags, dispense, crafting
+/// remainder, compost layers]`.
+type RawItem = (String, u32, String, bool, bool, Vec<String>, String, String, Value);
 
 /// One state as dumped: `[values, flags, push, support, colour, light, weak, strong, analog, fluid, cover,
 /// collision]`.
@@ -343,13 +358,16 @@ impl GameData {
         let items: Vec<ItemInfo> = raw
             .items
             .into_iter()
-            .map(|(id, max_stack, block, fuel, fits_in_containers, tags)| ItemInfo {
+            .map(|(id, max_stack, block, fuel, fits_in_containers, tags, dispense, remainder, compost)| ItemInfo {
                 id,
                 max_stack,
                 block: (!block.is_empty()).then_some(block),
                 fuel,
                 fits_in_containers,
                 tags,
+                dispense,
+                remainder: (!remainder.is_empty()).then_some(remainder),
+                compost: (!compost.is_null()).then_some(compost),
             })
             .collect();
         let item_by_id = items.iter().enumerate().map(|(i, it)| (it.id.clone(), i as u32)).collect();
@@ -360,6 +378,7 @@ impl GameData {
             blocks,
             states,
             items,
+            recipes: raw.recipes.iter().filter_map(crate::recipes::Recipe::from_json).collect(),
             faces: raw.faces,
             shapes: raw.shapes.iter().map(|f| f.as_chunks::<6>().0.to_vec()).collect(),
             by_id,

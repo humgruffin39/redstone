@@ -82,9 +82,14 @@ final class Registry {
             JsonArray tags = new JsonArray();
             i.builtInRegistryHolder().tags().map(t -> t.location().toString()).sorted().forEach(tags::add);
             it.add(tags);
+            it.add(dispense(i, stack));
+            var rem = i.getCraftingRemainder();
+            it.add(rem == null ? "" : BuiltInRegistries.ITEM.getKey(rem.item().value()).toString());
+            it.add(compost(stack));
             items.add(it);
         }
         o.add("items", items);
+        o.add("recipes", recipes());
         JsonArray faces = new JsonArray();
         for (List<Integer> f : FACES) {
             JsonArray rows = new JsonArray();
@@ -264,6 +269,72 @@ final class Registry {
         a.add(cover(s));
         a.add(collision(s));
         return a;
+    }
+
+    /**
+     * How many layers the item adds to a composter, as its `layers` provider is written: a number,
+     * or the provider the reference names resolved and written out. Null when it does not compost.
+     */
+    private static JsonElement compost(ItemStack stack) {
+        var comp = stack.get(DataComponents.COMPOSTABLE);
+        if (comp == null) {
+            return com.google.gson.JsonNull.INSTANCE;
+        }
+        var layers = comp.layers();
+        if (layers instanceof net.minecraft.world.level.storage.loot.providers.number.ints.ResolvableInt.Constant k) {
+            return new com.google.gson.JsonPrimitive(k.value());
+        }
+        var ref = (net.minecraft.world.level.storage.loot.providers.number.ints.ResolvableInt.Reference) layers;
+        var lookup = Rdk.server.reloadableRegistries().lookup();
+        var ops = lookup.createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
+        return lookup
+            .lookupOrThrow(net.minecraft.core.registries.Registries.CONTEXT_INT_PROVIDER)
+            .get(ref.key())
+            .flatMap(h -> net.minecraft.world.level.storage.loot.providers.number.ints.ContextIntProviders.DIRECT_CODEC
+                .encodeStart(ops, h.value()).result())
+            .orElse(com.google.gson.JsonNull.INSTANCE);
+    }
+
+    /**
+     * The crafting recipes in the order `RecipeMap.getRecipesFor` tries them, each as its data file
+     * writes it plus its `id`.
+     */
+    private static JsonArray recipes() {
+        var ops = Rdk.server.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
+        JsonArray out = new JsonArray();
+        for (var h : Rdk.server.getRecipeManager().getRecipes()) {
+            if (h.value().getType() != net.minecraft.world.item.crafting.RecipeType.CRAFTING) {
+                continue;
+            }
+            var json = net.minecraft.world.item.crafting.Recipe.DIRECT_CODEC.encodeStart(ops, h.value()).result();
+            JsonObject r = json.isPresent() && json.get().isJsonObject() ? json.get().getAsJsonObject() : new JsonObject();
+            r.addProperty("id", h.id().identifier().toString());
+            out.add(r);
+        }
+        return out;
+    }
+
+    /**
+     * How a dispenser fires the item: the registered behaviour's class (anonymous ones by their
+     * binary name), `equipment` or `sulfur_cube` for the defaults that look at entities, `spawn_egg`,
+     * or empty for the plain throw.
+     */
+    private static String dispense(Item i, ItemStack stack) {
+        Object b = net.minecraft.world.level.block.DispenserBlock.DISPENSER_REGISTRY.get(i);
+        if (b != null) {
+            String n = b.getClass().getName();
+            return n.substring(n.lastIndexOf('.') + 1);
+        }
+        if (stack.has(DataComponents.EQUIPPABLE)) {
+            return "equipment";
+        }
+        if (stack.is(net.minecraft.tags.ItemTags.SULFUR_CUBE_SWALLOWABLE)) {
+            return "sulfur_cube";
+        }
+        if (i instanceof net.minecraft.world.item.SpawnEggItem && stack.has(DataComponents.ENTITY_DATA)) {
+            return "spawn_egg";
+        }
+        return "";
     }
 
     /** Face masks seen so far, interned: each is 16 rows of 16 bits on the sixteenth grid. */
