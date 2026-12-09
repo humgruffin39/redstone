@@ -44,9 +44,12 @@ impl Sim {
     }
 
     /// Whether the block at `n`, seen from `pos` toward `d`, takes a connection from a block of `kind`.
-    fn connects(&self, me: StateId, n: StateId, d: Dir) -> bool {
+    /// A moving block counts by its block entity's shape, as `isFaceSturdy` reads it.
+    fn connects(&self, me: StateId, n: StateId, at: Pos, d: Dir) -> bool {
         let face = d.opposite();
-        let solid = !self.exception_for_connection(n) && self.sturdy(n, face, Support::Full);
+        let n_pos = at.offset(d);
+        let shape = if self.p.kind(n) == Kind::MovingPiston && self.get(n_pos) == n { self.support(n_pos) } else { n };
+        let solid = !self.exception_for_connection(n) && self.sturdy(shape, face, Support::Full);
         match self.p.kind(me) {
             Kind::Fence => {
                 let same = self.tagged(n, "minecraft:fences")
@@ -137,7 +140,7 @@ impl Sim {
         let out = match kind {
             Kind::Fence | Kind::Bars => {
                 if dir.is_horizontal() {
-                    p.with_flag(s, side(dir), self.connects(s, ns, dir))
+                    p.with_flag(s, side(dir), self.connects(s, ns, pos, dir))
                 } else {
                     s
                 }
@@ -150,7 +153,7 @@ impl Sim {
                 }
                 _ => {
                     let conn =
-                        SIDES.map(|d| if d == dir { self.connects(s, ns, d) } else { p.text(s, side(d)) != "none" });
+                        SIDES.map(|d| if d == dir { self.connects(s, ns, pos, d) } else { p.text(s, side(d)) != "none" });
                     self.wall_shape(s, self.get(pos.above()), conn)
                 }
             },
@@ -207,9 +210,9 @@ impl Sim {
         let s = match p.kind(base) {
             Kind::Fence | Kind::Bars => SIDES
                 .into_iter()
-                .fold(base, |s, d| p.with_flag(s, side(d), self.connects(base, self.get(pos.offset(d)), d))),
+                .fold(base, |s, d| p.with_flag(s, side(d), self.connects(base, self.get(pos.offset(d)), pos, d))),
             Kind::Wall => {
-                let conn = SIDES.map(|d| self.connects(base, self.get(pos.offset(d)), d));
+                let conn = SIDES.map(|d| self.connects(base, self.get(pos.offset(d)), pos, d));
                 self.wall_shape(base, self.get(pos.above()), conn)
             }
             Kind::Stairs => {
