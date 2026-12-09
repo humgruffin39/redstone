@@ -1,0 +1,317 @@
+package rdk;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.BooleanSupplier;
+import net.minecraft.SharedConstants;
+import net.minecraft.commands.CommandSource;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntitySpawnRequest;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.storage.TagValueInput;
+import net.minecraft.world.level.storage.TagValueOutput;
+import net.minecraft.world.phys.Vec3;
+
+/** The protocol's operations. Every one runs on the server thread between ticks. */
+final class Ops {
+    /** Places without neighbour updates, shape updates, `onPlace` or drops: a paste. */
+    static final int SILENT = Block.UPDATE_CLIENTS | Block.UPDATE_SKIP_ALL_SIDEEFFECTS;
+
+    private Ops() {}
+
+    static void dispatch(JsonObject req, CompletableFuture<JsonElement> done) {
+        String op = req.get("op").getAsString();
+        if (op.equals("tick")) {
+            Chunks.settle(Rdk.level());
+            tick(req, done);
+            return;
+        }
+        JsonElement result = switch (op) {
+            case "hello" -> hello();
+            case "registry" -> Registry.dump();
+            case "set" -> set(req);
+            case "get" -> get(req);
+            case "clear" -> clear(req);
+            case "watch" -> Trace.watch(req);
+            case "trace" -> Trace.take();
+            case "scheduled" -> Snapshots.scheduled(J.area(req.get("area")));
+            case "snapshot" -> Snapshots.take(J.area(req.get("area")));
+            case "restore" -> Snapshots.restore(req.get("id").getAsInt());
+            case "forget" -> Snapshots.forget(req.get("id").getAsInt());
+            case "entities" -> entities(req);
+            case "summon" -> summon(req);
+            case "edit" -> edit(req);
+            case "remove" -> remove(req);
+            case "use" -> Actor.use(req);
+            case "place" -> Actor.place(req);
+            case "mine" -> Actor.mine(req);
+            case "use_entity" -> Actor.useEntity(req);
+            case "attack" -> Actor.attack(req);
+            case "command" -> command(req);
+            case "stop" -> stop();
+            default -> throw new IllegalArgumentException("unknown op " + op);
+        };
+        Chunks.settle(Rdk.level());
+        done.complete(result);
+    }
+
+    private static JsonElement hello() {
+        JsonObject o = new JsonObject();
+        o.addProperty("game", SharedConstants.getCurrentVersion().name());
+        o.addProperty("tick", Rdk.ticks);
+        o.addProperty("frozen", Rdk.server.tickRateManager().isFrozen());
+        return o;
+    }
+
+    private static JsonElement set(JsonObject req) {
+        ServerLevel level = Rdk.level();
+        int flags = J.bool(req, "update", true) ? Block.UPDATE_ALL : SILENT;
+        Map<String, BlockState> parsed = new HashMap<>();
+        int changed = 0;
+        for (JsonElement e : req.getAsJsonArray("blocks")) {
+            JsonArray b = e.getAsJsonArray();
+            BlockPos p = new BlockPos(b.get(0).getAsInt(), b.get(1).getAsInt(), b.get(2).getAsInt());
+            BlockState s = parsed.computeIfAbsent(b.get(3).getAsString(), J::state);
+            Chunks.ensure(level, p);
+            if (level.setBlock(p, s, flags)) {
+                changed++;
+            }
+            if (b.size() > 4) {
+                loadBlockEntity(level, p, J.nbt(b.get(4).getAsString()));
+            }
+        }
+        JsonObject o = new JsonObject();
+        o.addProperty("changed", changed);
+        return o;
+    }
+
+    static void loadBlockEntity(ServerLevel level, BlockPos p, CompoundTag tag) {
+        BlockEntity be = level.getBlockEntity(p);
+        if (be == null) {
+            return;
+        }
+        try (ProblemReporter.ScopedCollector r = new ProblemReporter.ScopedCollector(Rdk.LOG)) {
+            be.loadWithComponents(TagValueInput.create(r, level.registryAccess(), tag));
+        }
+        be.setChanged();
+        level.sendBlockUpdated(p, be.getBlockState(), be.getBlockState(), Block.UPDATE_ALL);
+    }
+
+    static CompoundTag saveBlockEntity(ServerLevel level, BlockEntity be) {
+        return be.saveWithFullMetadata(level.registryAccess());
+    }
+
+    private static JsonElement get(JsonObject req) {
+        ServerLevel level = Rdk.level();
+        BoundingBox box = J.area(req.get("area"));
+        Map<BlockState, Integer> ids = new HashMap<>();
+        JsonArray palette = new JsonArray();
+        JsonArray data = new JsonArray();
+        JsonArray bes = new JsonArray();
+        boolean withEntities = J.bool(req, "block_entities", true);
+        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        for (int y = box.minY(); y <= box.maxY(); y++) {
+            for (int z = box.minZ(); z <= box.maxZ(); z++) {
+                for (int x = box.minX(); x <= box.maxX(); x++) {
+                    p.set(x, y, z);
+                    BlockState s = level.isLoaded(p) ? level.getBlockState(p) : Blocks.VOID_AIR.defaultBlockState();
+                    Integer id = ids.get(s);
+                    if (id == null) {
+                        id = ids.size();
+                        ids.put(s, id);
+                        palette.add(J.name(s));
+                    }
+                    data.add(id);
+                    if (withEntities && s.hasBlockEntity()) {
+                        BlockEntity be = level.getBlockEntity(p);
+                        if (be != null) {
+                            JsonArray b = J.arr(p.immutable());
+                            b.add(J.b64(saveBlockEntity(level, be)));
+                            bes.add(b);
+                        }
+                    }
+                }
+            }
+        }
+        JsonObject o = new JsonObject();
+        o.add("palette", palette);
+        o.add("data", data);
+        o.add("block_entities", bes);
+        return o;
+    }
+
+    private static JsonElement clear(JsonObject req) {
+        ServerLevel level = Rdk.level();
+        BoundingBox box = J.area(req.get("area"));
+        int removed = 0;
+        for (Entity e : level.getEntities((Entity) null, J.aabb(box), e -> !(e instanceof Player))) {
+            e.discard();
+            removed++;
+        }
+        BlockState air = Blocks.AIR.defaultBlockState();
+        for (BlockPos p : BlockPos.betweenClosed(box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ())) {
+            Chunks.ensure(level, p);
+            level.setBlock(p, air, SILENT);
+        }
+        level.getBlockTicks().clearArea(box);
+        level.getFluidTicks().clearArea(box);
+        level.clearBlockEvents(box);
+        JsonObject o = new JsonObject();
+        o.addProperty("entities", removed);
+        return o;
+    }
+
+    private static void tick(JsonObject req, CompletableFuture<JsonElement> done) {
+        int n = J.integer(req, "n", 1);
+        BooleanSupplier until = req.has("until") ? Conditions.compile(req.get("until")) : null;
+        Rdk.runTicks(n, until, done);
+    }
+
+    static JsonObject describe(Entity e, boolean withNbt) {
+        JsonObject o = new JsonObject();
+        o.addProperty("id", EntityType.getKey(e.getType()).toString());
+        o.addProperty("uuid", e.getUUID().toString());
+        o.add("pos", J.arr(e.position()));
+        Vec3 v = e.getDeltaMovement();
+        if (v.lengthSqr() > 0) {
+            o.add("motion", J.arr(v));
+        }
+        if (e.hasCustomName()) {
+            o.addProperty("name", e.getCustomName().getString());
+        }
+        if (e.getVehicle() != null) {
+            o.addProperty("vehicle", e.getVehicle().getUUID().toString());
+        }
+        if (withNbt) {
+            o.addProperty("nbt", J.b64(save(e)));
+        }
+        return o;
+    }
+
+    static CompoundTag save(Entity e) {
+        try (ProblemReporter.ScopedCollector r = new ProblemReporter.ScopedCollector(Rdk.LOG)) {
+            TagValueOutput out = TagValueOutput.createWithContext(r, e.registryAccess());
+            e.saveWithoutId(out);
+            CompoundTag tag = out.buildResult();
+            tag.putString("id", EntityType.getKey(e.getType()).toString());
+            return tag;
+        }
+    }
+
+    private static JsonElement entities(JsonObject req) {
+        ServerLevel level = Rdk.level();
+        boolean nbt = J.bool(req, "nbt", false);
+        JsonArray out = new JsonArray();
+        for (Entity e : level.getEntities((Entity) null, J.aabb(J.area(req.get("area"))), e -> !(e instanceof Player))) {
+            out.add(describe(e, nbt));
+        }
+        return out;
+    }
+
+    static Entity spawn(ServerLevel level, CompoundTag tag, Vec3 pos) {
+        if (pos != null) {
+            Chunks.ensure(level, BlockPos.containing(pos));
+        }
+        Entity entity = EntityType.loadEntityRecursive(tag, level, new EntitySpawnRequest(EntitySpawnReason.COMMAND, false), e -> {
+            if (pos != null) {
+                e.snapTo(pos.x, pos.y, pos.z, e.getYRot(), e.getXRot());
+            }
+            return e;
+        });
+        if (entity == null) {
+            throw new IllegalArgumentException("cannot make entity " + tag.getStringOr("id", "?"));
+        }
+        if (!level.tryAddFreshEntityWithPassengers(entity)) {
+            throw new IllegalStateException("an entity with uuid " + entity.getUUID() + " already exists");
+        }
+        return entity;
+    }
+
+    private static JsonElement summon(JsonObject req) {
+        CompoundTag tag = J.nbtOf(req);
+        String id = req.get("id").getAsString();
+        tag.putString("id", id.contains(":") ? id : "minecraft:" + id);
+        Entity e = spawn(Rdk.level(), tag, J.vec(req.get("pos")));
+        return describe(e, false);
+    }
+
+    static Entity entity(JsonObject req) {
+        Entity e = Rdk.level().getEntity(UUID.fromString(req.get("uuid").getAsString()));
+        if (e == null) {
+            throw new IllegalArgumentException("no entity " + req.get("uuid").getAsString());
+        }
+        return e;
+    }
+
+    private static JsonElement edit(JsonObject req) {
+        Entity e = entity(req);
+        CompoundTag tag = save(e);
+        tag.merge(J.nbtOf(req));
+        try (ProblemReporter.ScopedCollector r = new ProblemReporter.ScopedCollector(Rdk.LOG)) {
+            e.load(TagValueInput.create(r, e.registryAccess(), tag));
+        }
+        return describe(e, false);
+    }
+
+    private static JsonElement remove(JsonObject req) {
+        entity(req).discard();
+        return new JsonObject();
+    }
+
+    private static JsonElement command(JsonObject req) {
+        List<String> lines = new ArrayList<>();
+        CommandSource capture = new CommandSource() {
+            @Override
+            public void sendSystemMessage(Component message) {
+                lines.add(message.getString());
+            }
+
+            @Override
+            public boolean acceptsSuccess() {
+                return true;
+            }
+
+            @Override
+            public boolean acceptsFailure() {
+                return true;
+            }
+
+            @Override
+            public boolean shouldInformAdmins() {
+                return false;
+            }
+        };
+        CommandSourceStack source = Rdk.server.createCommandSourceStack().withSource(capture);
+        String cmd = req.get("cmd").getAsString();
+        Rdk.server.getCommands().performPrefixedCommand(source, cmd.startsWith("/") ? cmd.substring(1) : cmd);
+        JsonArray out = new JsonArray();
+        lines.forEach(out::add);
+        return out;
+    }
+
+    private static JsonElement stop() {
+        Rdk.server.execute(() -> Rdk.server.halt(false));
+        return new JsonPrimitive(true);
+    }
+}
