@@ -21,6 +21,7 @@ mod level;
 mod piston;
 mod placing;
 mod shapes;
+mod shelf;
 pub use causes::{Step, Via, describe};
 pub use entity::{Entity, EntityKind};
 pub use placing::Click;

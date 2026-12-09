@@ -61,6 +61,7 @@ impl Sim {
                 }
             }
             Kind::Hopper => self.hopper_check(s, pos),
+            Kind::Shelf => self.shelf_neighbor_changed(s, pos),
             Kind::Skull => {
                 let signal = self.has_neighbor_signal(pos);
                 if signal != self.p.flag(s, P::Powered) {
@@ -250,6 +251,7 @@ impl Sim {
             Kind::Tnt if fresh => self.tnt_check(pos, true),
             Kind::CarvedPumpkin if fresh => self.try_spawn_golem(pos),
             Kind::Scaffolding => self.schedule(pos, self.block(s), 1, crate::ticks::priority::NORMAL),
+            Kind::Shelf => self.shelf_on_place(s, pos, old),
             Kind::Composter if self.p.index(s, P::Level) == 7 => {
                 self.schedule(pos, self.block(s), 20, crate::ticks::priority::NORMAL)
             }
@@ -270,6 +272,10 @@ impl Sim {
             Kind::PressurePlate if !moved && self.own_signal(s, pos) > 0 => self.plate_notify(s, pos),
             Kind::Observer => self.observer_after_removal(s, pos),
             Kind::PistonHead => self.head_after_removal(s, pos),
+            Kind::Shelf => {
+                self.update_neighbour_for_output_signal(pos, self.block(s));
+                self.shelf_powering_down(s, pos);
+            }
             Kind::Rail | Kind::PoweredRail | Kind::DetectorRail if !moved => {
                 let b = self.block(s);
                 if self.rail_shape(s).starts_with("ascending") {

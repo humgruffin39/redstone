@@ -39,12 +39,12 @@ impl Sim {
         }
         let ts = self.get(t);
         if self.p.has_flag(ts, flags::ANALOG) {
-            input = self.analog(ts, t);
+            input = self.analog(ts, t, dir.opposite());
         } else if input < 15 && self.conductor(ts) {
             let t2 = t.offset(dir);
             let ts2 = self.get(t2);
             if self.p.has_flag(ts2, flags::ANALOG) {
-                input = self.analog(ts2, t2);
+                input = self.analog(ts2, t2, dir.opposite());
             }
         }
         input

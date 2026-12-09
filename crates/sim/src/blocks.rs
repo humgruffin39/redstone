@@ -60,6 +60,7 @@ pub enum Kind {
     Multiface,
     /// Heads and skulls, which show whether they are powered.
     Skull,
+    Shelf,
     /// A block whose behaviour the simulator does not copy; its reactions are reported as uncertain.
     Unmodelled,
 }
@@ -109,6 +110,7 @@ const CLASSES: &[(&str, Kind)] = &[
     ("ScaffoldingBlock", Kind::Scaffolding),
     ("MultifaceBlock", Kind::Multiface),
     ("AbstractSkullBlock", Kind::Skull),
+    ("ShelfBlock", Kind::Shelf),
     ("FallingBlock", Kind::Falling),
 ];
 
@@ -167,6 +169,7 @@ pub enum P {
     Distance,
     Bottom,
     HasBook,
+    SideChain,
 }
 
 const PROP_NAMES: &[(P, &str)] = &[
@@ -206,6 +209,7 @@ const PROP_NAMES: &[(P, &str)] = &[
     (P::Distance, "distance"),
     (P::Bottom, "bottom"),
     (P::HasBook, "has_book"),
+    (P::SideChain, "side_chain"),
 ];
 
 const PROPS: usize = 40;

@@ -573,3 +573,34 @@ fn a_lectern_that_says_it_has_a_book_but_holds_none_reads_14() {
     assert!(t.name((0, 1, 1)).contains("powered=true"), "{}", t.name((0, 1, 1)));
     assert!(t.name((0, 1, 2)).contains("power=14"), "{}", t.name((0, 1, 2)));
 }
+
+#[test]
+fn a_decorated_pot_with_shears_reads_full() {
+    let mut t = T::new(Wires::Vanilla);
+    t.put((0, 0, 0), "stone");
+    t.put((0, 0, 1), "stone");
+    t.put((0, 1, 0), "decorated_pot[cracked=false,facing=north,waterlogged=false]");
+    let tag = rdk_core::nbt::from_snbt(r#"{item:{id:"minecraft:shears",count:1}}"#).unwrap();
+    t.sim.load_block_entity(Pos::new(0, 1, 0), tag);
+    t.place((0, 1, 1), "comparator[facing=north,mode=compare,powered=false]");
+    t.sim.run(4);
+    assert!(t.name((0, 1, 1)).contains("powered=true"), "{}", t.name((0, 1, 1)));
+}
+
+#[test]
+fn powered_shelves_link_up_three_in_a_row() {
+    let mut t = T::new(Wires::Vanilla);
+    for x in 0..4 {
+        t.put((x, 1, 0), "oak_shelf[facing=south,powered=false,side_chain=unconnected,waterlogged=false]");
+    }
+    // Powered one by one from the east; facing south, west is their left.
+    for x in (0..4).rev() {
+        t.place((x, 1, -1), "redstone_block");
+    }
+    let part = |t: &T, x| t.name((x, 1, 0)).split("side_chain=").nth(1).unwrap().split(',').next().unwrap().to_string();
+    let parts: Vec<String> = (0..4).map(|x| part(&t, x)).collect();
+    assert_eq!(parts, ["unconnected", "left", "center", "right"]);
+    t.sim.mine(Pos::new(2, 1, -1));
+    let parts: Vec<String> = (0..4).map(|x| part(&t, x)).collect();
+    assert_eq!(parts, ["unconnected", "unconnected", "unconnected", "unconnected"]);
+}

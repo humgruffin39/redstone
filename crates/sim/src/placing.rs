@@ -264,6 +264,10 @@ impl Sim {
             }
             Kind::Lamp => p.with_flag(base, P::Lit, self.has_neighbor_signal(pos)),
             Kind::Skull => p.with_flag(base, P::Powered, self.has_neighbor_signal(pos)),
+            Kind::Shelf => {
+                let s = p.with_dir(base, P::Facing, ctx.horizontal().opposite());
+                p.with_flag(s, P::Powered, self.has_neighbor_signal(pos))
+            }
             Kind::Scaffolding => {
                 let distance = self.scaffolding_distance(pos);
                 let bottom = distance > 0 && p.kind(self.get(pos.below())) != Kind::Scaffolding;

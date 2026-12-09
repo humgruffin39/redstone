@@ -266,7 +266,8 @@ impl Sim {
     }
 
     /// `getAnalogOutputSignal`, for blocks with `hasAnalogOutputSignal`.
-    pub(crate) fn analog(&self, s: StateId, pos: Pos) -> i32 {
+    /// `getAnalogOutputSignal`, read from the side `from` (the direction the game passes).
+    pub(crate) fn analog(&self, s: StateId, pos: Pos, from: Dir) -> i32 {
         let info = self.p.info(s);
         if info.is_a("ChestBlock") {
             return self.chest_signal(s, pos);
@@ -282,10 +283,57 @@ impl Sim {
         if let Some(n) = self.container_signal(pos) {
             return n;
         }
+        if info.is_a("DecoratedPotBlock") {
+            return self.pot_signal(pos);
+        }
+        if info.is_a("ChiseledBookShelfBlock") {
+            return match self.be_field(pos, "last_interacted_slot") {
+                Some(rdk_core::nbt::Nbt::Int(n)) => n + 1,
+                _ => 0,
+            };
+        }
+        if info.is_a("ShelfBlock") {
+            if from != self.p.dir(s, P::Facing).opposite() {
+                return 0;
+            }
+            let mut bits = 0;
+            if let Some(rdk_core::nbt::Nbt::List(items)) = self.be_field(pos, "Items") {
+                for it in items {
+                    let rdk_core::nbt::Nbt::Compound(m) = &it else { continue };
+                    let slot = match m.get("Slot") {
+                        Some(rdk_core::nbt::Nbt::Byte(n)) => *n as i32,
+                        Some(rdk_core::nbt::Nbt::Int(n)) => *n,
+                        _ => continue,
+                    };
+                    if (0..3).contains(&slot) && self.stack_from_nbt(&it).is_some_and(|s| s.count > 0) {
+                        bits |= 1 << slot;
+                    }
+                }
+            }
+            return bits;
+        }
         if info.is_a("LecternBlock") {
             return if self.p.flag(s, P::HasBook) { self.lectern_signal(pos) } else { 0 };
         }
         self.p.data.state(s).analog.max(0) as i32
+    }
+
+    fn be_field(&self, pos: Pos, key: &str) -> Option<rdk_core::nbt::Nbt> {
+        match self.bes.get(pos).and_then(|b| b.nbt.as_ref()) {
+            Some(rdk_core::nbt::Nbt::Compound(m)) => m.get(key).cloned(),
+            _ => None,
+        }
+    }
+
+    /// A decorated pot holds one stack, read as a one-slot container.
+    fn pot_signal(&self, pos: Pos) -> i32 {
+        let tag = self.bes.get(pos).and_then(|b| b.nbt.as_ref());
+        let item = match tag {
+            Some(rdk_core::nbt::Nbt::Compound(m)) => m.get("item"),
+            _ => None,
+        };
+        let Some(st) = item.and_then(|i| self.stack_from_nbt(i)) else { return 0 };
+        lerp_discrete(st.count as f32 / st.max.clamp(1, 99) as f32)
     }
 
     /// `LecternBlockEntity.getRedstoneSignal`: how far through its book it is open. A lectern
