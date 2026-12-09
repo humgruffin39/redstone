@@ -7,7 +7,7 @@ use crate::blocks::{Kind, P};
 use crate::level::flag;
 use crate::ticks::priority;
 use rdk_core::data::StateId;
-use rdk_core::{Dir, Pos};
+use rdk_core::{Dir, Pos, StatePattern};
 
 impl Sim {
     /// Writes a block with no updates or reactions, as loading a saved world does. Block entities
@@ -87,6 +87,12 @@ impl Sim {
         if !self.can_survive(s, pos) || !self.p.has_flag(self.get(pos), rdk_core::data::flags::REPLACEABLE) {
             return None;
         }
+        self.place_state(pos, s)
+    }
+
+    /// Puts a block a player's click chose, as `BlockItem.place` does after choosing: set with
+    /// updates, then the block's `setPlacedBy`.
+    fn place_state(&mut self, pos: Pos, s: StateId) -> Option<StateId> {
         if !self.set_block(pos, s, flag::ALL | flag::IMMEDIATE) {
             return None;
         }
@@ -101,6 +107,30 @@ impl Sim {
                 }
                 _ => {}
             }
+        }
+        Some(self.get(pos))
+    }
+
+    /// Places a block as the bench player does: tries every click (see [`Sim::best_click`]), places
+    /// with the one closest to `want`, then right-clicks its top up to 16 times until it matches, as
+    /// for a repeater's delay. Returns the state it ends in, or `None` when no click places it.
+    pub fn place_like_player(&mut self, pos: Pos, want: &StatePattern) -> Option<StateId> {
+        let id = self.p.data.id_of(&want.0).ok()?;
+        let (_, s) = self.best_click(pos, want)?;
+        let first = self.place_state(pos, s)?;
+        let matches = |sim: &Sim, s: StateId| want.matches(&sim.p.data.to_state(s));
+        let mut now = first;
+        for _ in 0..16 {
+            if self.block(now) != self.block(id) || matches(self, now) {
+                break;
+            }
+            // Clicking the top while looking down: the player faces south.
+            self.use_block(pos, Dir::South);
+            let after = self.get(pos);
+            if after == now || after == first {
+                break;
+            }
+            now = after;
         }
         Some(self.get(pos))
     }

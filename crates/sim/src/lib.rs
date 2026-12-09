@@ -11,6 +11,8 @@ pub mod blocks;
 mod diode;
 mod level;
 mod piston;
+mod placing;
+pub use placing::Click;
 mod rail;
 mod signal;
 pub mod ticks;
