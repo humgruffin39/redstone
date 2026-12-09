@@ -77,6 +77,8 @@ pub struct Entity {
     pub(crate) support: Option<Pos>,
     on_ground_no_blocks: bool,
     pub(crate) first_tick: bool,
+    /// `wasTouchingWater`: whether the last fluid update found it in water.
+    pub(crate) was_touching_water: bool,
     /// How deep the entity stands in water and in lava, from the last fluid update.
     pub(crate) in_water: f64,
     pub(crate) in_lava: f64,
@@ -301,6 +303,7 @@ impl Sim {
             support: None,
             on_ground_no_blocks: false,
             first_tick: true,
+            was_touching_water: false,
             in_water: 0.0,
             in_lava: 0.0,
             old_pos: pos,
@@ -833,6 +836,11 @@ impl Sim {
         if count[0] > 0 {
             self.entities[i].fall_distance = 0.0;
         }
+        let in_water = height[0] > 0.0;
+        if in_water && !self.entities[i].was_touching_water && !self.entities[i].first_tick {
+            self.water_splash(i);
+        }
+        self.entities[i].was_touching_water = in_water;
         for (k, scale) in [(0, 0.014), (1, 0.0023333333333333335)] {
             if height[k] <= 0.0 || count[k] == 0 || len_sqr(flow[k]) < 1.0e-5f32 as f64 {
                 continue;
@@ -847,6 +855,29 @@ impl Sim {
             for a in 0..3 {
                 self.entities[i].vel[a] += imp[a];
             }
+        }
+    }
+
+    /// `Entity.doWaterSplashEffect`: the sound's pitch and the bubbles and splashes, which the
+    /// server sends nowhere, still draw from the entity's own generator (which a TNT minecart's
+    /// explosion power, for one, comes from later).
+    fn water_splash(&mut self, i: usize) {
+        let width = self.entities[i].size().0;
+        let r = &mut self.entities[i].random;
+        r.next_float();
+        r.next_float();
+        let mut n = 0;
+        while (n as f32) < 1.0 + width * 20.0 {
+            n += 1;
+        }
+        for _ in 0..n {
+            r.next_double();
+            r.next_double();
+            r.next_double();
+        }
+        for _ in 0..n {
+            r.next_double();
+            r.next_double();
         }
     }
 

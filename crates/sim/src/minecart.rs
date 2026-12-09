@@ -408,11 +408,8 @@ impl Sim {
         // `computeSpeed` only feeds `getKnownMovement`, which is for clients and riders; portals
         // (`handlePortal`) are not simulated, and the portal block notes an entity in it.
         self.old_behavior_tick(i);
-        let was_in_water = self.is_in_water(i);
+        // `updateFluidInteraction`, which splashes on entering water.
         self.fluid_interaction(i);
-        if self.is_in_water(i) && !was_in_water && !self.entities[i].first_tick {
-            self.water_splash(i);
-        }
         if !self.entities[i].first_tick && self.entities[i].in_lava > 0.0 {
             // `lavaIgnite`: a minecart never burns down, as it never runs `baseTick`.
             let e = &mut self.entities[i];
@@ -423,32 +420,6 @@ impl Sim {
         }
         self.entities[i].first_tick = false;
         true
-    }
-
-    /// `Entity.doWaterSplashEffect`: only a sound and particles, but they draw from the entity's
-    /// own generator, which the TNT minecart's explosion power comes from later.
-    fn water_splash(&mut self, i: usize) {
-        let width = self.entities[i].size().0;
-        let r = &mut self.entities[i].random;
-        // RANDOM: `this.random.nextFloat()` twice for the splash sound's pitch, in
-        // `Entity.doWaterSplashEffect`; nothing a machine sees is decided by them.
-        r.next_float();
-        r.next_float();
-        let mut n = 0;
-        while (n as f32) < 1.0f32 + width * 20.0f32 {
-            n += 1;
-        }
-        for _ in 0..n {
-            // RANDOM: `this.random.nextDouble()` three times for each bubble particle.
-            r.next_double();
-            r.next_double();
-            r.next_double();
-        }
-        for _ in 0..n {
-            // RANDOM: `this.random.nextDouble()` twice for each splash particle.
-            r.next_double();
-            r.next_double();
-        }
     }
 
     /// `OldMinecartBehavior.tick` on the server.
