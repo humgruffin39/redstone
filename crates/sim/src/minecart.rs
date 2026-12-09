@@ -898,9 +898,10 @@ impl Sim {
     /// ExplosionInteraction.TNT)` from a TNT minecart: explosions are not simulated here yet.
     /// Its `getBlockExplosionResistance` and `shouldBlockExplode` keep rails (and blocks under
     /// them) from a primed minecart's blast.
-    pub(crate) fn tnt_minecart_explosion(&mut self, _i: usize, at: [f64; 3], power: f32) {
-        let pos = Pos::new(cell(at[0]), cell(at[1]), cell(at[2]));
-        self.note(pos, format!("a TNT minecart explodes with power {power}; explosions are not simulated"));
+    pub(crate) fn tnt_minecart_explosion(&mut self, i: usize, at: [f64; 3], power: f32) {
+        // `level.explode(this, damageSource, null, x, y, z, power, false, TNT)`; every caller here
+        // passes no damage source.
+        self.explode(Some(i), None, None, at, power, false, crate::explosion::Interaction::Tnt);
     }
 
     /// `causeFallDamage` of a minecart: only a TNT minecart minds a fall of three blocks or more.

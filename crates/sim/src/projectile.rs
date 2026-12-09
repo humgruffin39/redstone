@@ -1142,8 +1142,9 @@ impl Sim {
     /// Where `WindCharge.explode` calls `Level.explode` (radius 1.2, `ExplosionInteraction.TRIGGER`,
     /// its own damage calculator): the explosion is ported elsewhere and fills this in.
     pub(crate) fn wind_charge_explode(&mut self, i: usize, at: [f64; 3]) {
-        let _ = i;
-        self.note(containing(at), "a wind charge bursts; its explosion is not simulated yet");
+        // `WindCharge.explode`: radius 1.2, no fire, `TRIGGER`; its particles and sound only show.
+        let calc = Some(crate::explosion::Calculator::WindCharge);
+        self.explode(Some(i), None, calc, at, 1.2, false, crate::explosion::Interaction::Trigger);
     }
 
     /// Whether projectile `i` is on fire (`Entity.isOnFire`).

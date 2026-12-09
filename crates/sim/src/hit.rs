@@ -92,11 +92,8 @@ impl Sim {
     /// `TntBlock.prime` when a burning projectile hits TNT: under `tnt_explodes` it makes a primed
     /// TNT. The primed TNT and its explosion are ported elsewhere and fill this in.
     pub(crate) fn prime_tnt_by_projectile(&mut self, pos: Pos) -> bool {
-        if self.p.data.settings.game_rule("tnt_explodes") == Some("false") {
-            return false;
-        }
-        self.note(pos, "primed by a burning projectile; the explosion is not simulated");
-        true
+        // `TntBlock.prime` with the projectile's owner, which the simulator never has.
+        self.prime_tnt(pos, false)
     }
 
     /// The bounds of a button's shape (`ButtonBlock.makeShapes`), in the world.

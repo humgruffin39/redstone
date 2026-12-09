@@ -105,6 +105,10 @@ impl T {
         self.cart(uid).items.items.iter().flatten().map(|s| s.count).sum()
     }
 
+    fn name(&self, at: (i32, i32, i32)) -> String {
+        self.sim.data().name(self.sim.get(Pos::new(at.0, at.1, at.2))).to_string()
+    }
+
     fn noted(&self, what: &str) -> bool {
         self.sim.notes().iter().any(|n| n.what.contains(what))
     }
@@ -285,15 +289,20 @@ fn a_tnt_minecart_on_a_powered_activator_rail_explodes_after_80_ticks() {
     let mut t = T::new();
     t.put((0, 0, 0), "redstone_block");
     t.put((0, 1, 0), "activator_rail[shape=north_south,powered=true]");
+    t.put((2, 1, 0), "stone");
     let cart = t.summon("tnt_minecart", [0.5, 1.0625, 0.5], [0.0; 3]);
     t.sim.run(1);
     assert_eq!(t.cart(cart).fuse, 79);
     t.sim.run(79);
     assert!(t.alive(cart));
-    assert!(!t.noted("TNT minecart explodes"));
+    assert!(!t.noted("an explosion"));
     t.sim.run(1);
     assert!(!t.alive(cart));
-    assert!(t.noted("a TNT minecart explodes with power 4;"));
+    assert!(t.noted("an explosion"));
+    // A lit TNT minecart spares rails and the blocks under them.
+    assert_eq!(t.name((0, 1, 0)), "activator_rail[powered=true,shape=north_south,waterlogged=false]");
+    assert_eq!(t.name((0, 0, 0)), "redstone_block");
+    assert_eq!(t.name((2, 1, 0)), "air");
 }
 
 #[test]

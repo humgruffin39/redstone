@@ -211,7 +211,7 @@ fn a_dispensed_fire_charge_primes_tnt() {
     t.use_at((0, 1, -1));
     t.sim.run(10);
     assert_eq!(t.name((3, 1, 0)), "air");
-    assert!(noted(&t, "primed by a burning projectile"));
+    assert!(t.sim.entities().iter().any(|e| matches!(e.kind, EntityKind::PrimedTnt { .. })));
 }
 
 #[test]
@@ -220,7 +220,8 @@ fn a_dispensed_wind_charge_bursts_on_the_block_it_hits() {
     t.place((3, 1, 0), "stone");
     t.use_at((0, 1, -1));
     t.sim.run(10);
-    assert!(noted(&t, "a wind charge bursts"));
+    assert!(noted(&t, "an explosion"));
+    assert_eq!(t.sim.data().name(t.sim.get(rdk_core::Pos::new(3, 1, 0))), "stone", "a wind charge breaks nothing");
     assert!(t.sim.entities().iter().all(|e| !matches!(e.kind, EntityKind::WindCharge { .. })));
 }
 

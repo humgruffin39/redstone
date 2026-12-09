@@ -54,6 +54,9 @@ pub(crate) enum Calculator {
     UsedPortal,
     /// `RespawnAnchorBlock.explode`'s: with water by it, the anchor's own place resists as water.
     Anchor { pos: Pos, in_water: bool },
+    /// `WindCharge.EXPLOSION_DAMAGE_CALCULATOR`: it breaks nothing but the blocks tagged against
+    /// it resist; it hurts no one and pushes 1.22 times as hard.
+    WindCharge,
 }
 
 /// One explosion, as `ServerExplosion` holds it.
@@ -221,6 +224,9 @@ impl Sim {
                     self.base_resistance(s)
                 }
             }
+            Some(Calculator::WindCharge) => {
+                self.p.info(s).has_tag("minecraft:blocks_wind_charge_explosions").then_some(3_600_000.0)
+            }
             None => {
                 let r = self.base_resistance(s)?;
                 Some(match b.source {
@@ -234,18 +240,27 @@ impl Sim {
     /// `Entity.getBlockExplosionResistance`, which `EntityBasedExplosionDamageCalculator` asks the
     /// exploding entity: the resistance as it is for the simulator's entities. A TNT minecart
     /// has its own rule.
-    fn entity_block_resistance(&self, _i: usize, _pos: Pos, _s: StateId, resistance: f32) -> f32 {
-        resistance
+    fn entity_block_resistance(&self, i: usize, pos: Pos, s: StateId, resistance: f32) -> f32 {
+        if self.primed_cart_by_rail(i, pos, s) { 0.0 } else { resistance }
+    }
+
+    /// `MinecartTNT`'s own rule: a lit TNT minecart neither meets resistance in nor breaks a rail
+    /// or the block under one.
+    fn primed_cart_by_rail(&self, i: usize, pos: Pos, s: StateId) -> bool {
+        let primed = matches!(&self.entities[i].kind,
+            EntityKind::Minecart(c) if c.kind == crate::minecart::CartKind::Tnt && c.fuse > -1);
+        primed
+            && (self.p.info(s).has_tag("minecraft:rails") || self.p.info(self.get(pos.above())).has_tag("minecraft:rails"))
     }
 
     /// `shouldBlockExplode` of the explosion's calculator.
-    fn should_block_explode(&self, b: &Boom, _pos: Pos, s: StateId, _power: f32) -> bool {
+    fn should_block_explode(&self, b: &Boom, pos: Pos, s: StateId, _power: f32) -> bool {
         match b.calc {
             Some(Calculator::UsedPortal) => self.p.info(s).id != "minecraft:nether_portal",
-            Some(Calculator::Anchor { .. }) => true,
-            // `Entity.shouldBlockExplode`, true for the simulator's entities; a TNT minecart has
-            // its own rule.
-            None => true,
+            Some(Calculator::Anchor { .. } | Calculator::WindCharge) => true,
+            // `Entity.shouldBlockExplode`, true for the simulator's entities but a lit TNT
+            // minecart by a rail.
+            None => !b.source.is_some_and(|i| self.primed_cart_by_rail(i, pos, s)),
         }
     }
 
@@ -345,15 +360,18 @@ impl Sim {
                 _ => [p[0], p[1] + self.entities[i].eye_height() as f64, p[2]],
             };
             let direction = normalize([origin[0] - cx, origin[1] - cy, origin[2] - cz]);
-            // `shouldDamageEntity` is true and `getKnockbackMultiplier` 1 for every calculator here.
-            let knockback_multiplier = 1.0f32;
+            // `shouldDamageEntity` and `getKnockbackMultiplier`: only a wind charge's differ.
+            let wind = matches!(b.calc, Some(Calculator::WindCharge));
+            let knockback_multiplier = if wind { 1.22f32 } else { 1.0f32 };
             let exposure = self.seen_percent(b.center, i);
             // `getEntityDamageAmount`, then `hurtServer`: items lose health, falling blocks and
             // primed TNT take no damage.
             let d = dist_sqr(self.entities[i].pos).sqrt() / dr;
             let pow = (1.0 - d) * exposure as f64;
             let amount = ((pow * pow + pow) / 2.0 * 7.0 * dr + 1.0) as f32;
-            self.hurt(i, b.damage, amount);
+            if !wind {
+                self.hurt(i, b.damage, amount);
+            }
             let knockback_power = (1.0 - dist) * exposure as f64 * knockback_multiplier as f64 * (1.0 - 0.0);
             let knockback = direction.map(|v| v * knockback_power);
             // `pushFromExplosion`.
