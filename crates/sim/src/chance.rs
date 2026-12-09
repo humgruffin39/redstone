@@ -158,6 +158,12 @@ impl Sim {
             }
             "MushroomBlock" => self.mushroom_spread(s, pos),
             "ChorusFlowerBlock" => self.chorus_grow(s, pos),
+            "SpreadingSnowyBlock" => self.grass_spread(s, pos),
+            "EyeblossomBlock" => {
+                self.eyeblossom_change(s, pos);
+            }
+            "FlowerPotBlock" => self.potted_eyeblossom(s, pos),
+            "TurtleEggBlock" => self.turtle_egg_tick(s, pos),
             "PointedDripstoneBlock" => {
                 let r = self.random.next_float();
                 self.dripstone_transfer(s, pos, r);
@@ -685,6 +691,142 @@ impl Sim {
         } else {
             self.chance(pos, "a chorus flower died at a random tick");
             self.set_block(pos, flower(self, 5), flag::CLIENTS);
+        }
+    }
+
+    /// `BlockScanUtils.findBlocks`: the blocks in the box that match, section by section (x,
+    /// then z, then y), and in each section by y, then z, then x.
+    pub(crate) fn find_blocks_in(&self, lo: Pos, hi: Pos, pred: impl Fn(StateId) -> bool) -> Vec<Pos> {
+        let sec = |v: i32| v >> 4;
+        let (min_sy, max_sy) = (sec(lo.y).max(sec(crate::world::MIN_Y)), sec(hi.y).min(sec(crate::world::MAX_Y)));
+        let mut out = Vec::new();
+        for sx in sec(lo.x)..=sec(hi.x) {
+            for sz in sec(lo.z)..=sec(hi.z) {
+                for sy in min_sy..=max_sy {
+                    let (ox, oy, oz) = (sx << 4, sy << 4, sz << 4);
+                    for y in lo.y.max(oy)..=hi.y.min(oy + 15) {
+                        for z in lo.z.max(oz)..=hi.z.min(oz + 15) {
+                            for x in lo.x.max(ox)..=hi.x.min(ox + 15) {
+                                let p = Pos::new(x, y, z);
+                                if pred(self.get(p)) {
+                                    out.push(p);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// `EyeblossomBlock.Type.spawnTransformParticle`: four draws for the particle's flight.
+    fn eyeblossom_particle(&mut self) {
+        for _ in 0..4 {
+            self.random.next_double();
+        }
+    }
+
+    /// `EyeblossomBlock.tryChangingState`: open at night, shut by day; each like blossom near
+    /// it follows after a delay drawn by its distance.
+    pub(crate) fn eyeblossom_change(&mut self, s: StateId, pos: Pos) -> bool {
+        let open = self.p.info(s).fields.get("type").and_then(|v| v.as_str()) == Some("open");
+        if self.eyeblossom_open(pos).to_boolean(open) == open {
+            return false;
+        }
+        let other = if open { "minecraft:closed_eyeblossom" } else { "minecraft:open_eyeblossom" };
+        let Some(other) = self.p.data.block_index(other) else { return false };
+        self.chance(pos, "an eyeblossom turned with the time of day; its neighbours follow after delays drawn by chance");
+        self.set_block(pos, self.p.default_of(other), flag::ALL);
+        self.eyeblossom_particle();
+        let near = self.find_blocks_in(Pos::new(pos.x - 3, pos.y - 2, pos.z - 3), Pos::new(pos.x + 3, pos.y + 2, pos.z + 3), |st| st == s);
+        let block = self.block(s);
+        for n in near {
+            let (dx, dy, dz) = ((n.x - pos.x) as f64, (n.y - pos.y) as f64, (n.z - pos.z) as f64);
+            let d = (dx * dx + dy * dy + dz * dz).sqrt();
+            let delay = self.random.next_int_between((d * 5.0) as i32, (d * 10.0) as i32);
+            self.schedule(n, block, delay, crate::ticks::priority::NORMAL);
+        }
+        true
+    }
+
+    /// `FlowerPotBlock.randomTick`: a potted eyeblossom turns alone.
+    fn potted_eyeblossom(&mut self, s: StateId, pos: Pos) {
+        let id = self.p.info(s).id.as_str();
+        let open = id == "minecraft:potted_open_eyeblossom";
+        if !open && id != "minecraft:potted_closed_eyeblossom" {
+            return;
+        }
+        if self.eyeblossom_open(pos).to_boolean(open) == open {
+            return;
+        }
+        let other = if open { "minecraft:potted_closed_eyeblossom" } else { "minecraft:potted_open_eyeblossom" };
+        let Some(other) = self.p.data.block_index(other) else { return };
+        self.chance(pos, "a potted eyeblossom turned with the time of day at a random tick");
+        self.set_block(pos, self.p.default_of(other), flag::ALL);
+        self.eyeblossom_particle();
+    }
+
+    /// `TurtleEggBlock.randomTick`: on sand, eggs crack by the day's hatch chance, then hatch.
+    fn turtle_egg_tick(&mut self, s: StateId, pos: Pos) {
+        // `shouldUpdateHatchLevel`.
+        let odds = self.turtle_egg_hatch_chance(pos);
+        if odds <= 0.0 || self.random.next_float() >= odds {
+            return;
+        }
+        if !self.p.info(self.get(pos.below())).has_tag("minecraft:sand") {
+            return;
+        }
+        let hatch = self.p.data.get(s, "hatch").and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
+        // The sound's pitch.
+        self.random.next_float();
+        if hatch < 2 {
+            self.chance(pos, "a turtle egg cracked at a random tick");
+            self.set_block(pos, self.p.data.with(s, "hatch", &(hatch + 1).to_string()), flag::CLIENTS);
+        } else {
+            self.chance(pos, "turtle eggs hatched at a random tick");
+            self.remove_block(pos, false);
+            self.note(pos, "baby turtles hatch here, which the simulator does not copy");
+        }
+    }
+
+    /// `SpreadingSnowyBlock.canStayAlive`: thin snow on top, or something light passes through.
+    fn grass_alive(&self, s: StateId, pos: Pos) -> bool {
+        let above = self.get(pos.above());
+        if self.p.info(above).id == "minecraft:snow" && self.p.data.get(above, "layers") == Some("1") {
+            return true;
+        }
+        if self.fluid(above).is_some_and(|f| f.amount == 8) {
+            return false;
+        }
+        self.light_dampening_into(s, above, Dir::Up) < 15
+    }
+
+    /// `SpreadingSnowyBlock.randomTick`: grass and mycelium die under a cover, and in light
+    /// spread to the dirt around.
+    fn grass_spread(&mut self, s: StateId, pos: Pos) {
+        let Some(base) = self.field_block(s, "baseBlock") else { return };
+        if !self.grass_alive(s, pos) {
+            self.chance(pos, "grass under a cover died at a random tick");
+            self.set_block(pos, self.p.default_of(base), flag::ALL);
+            return;
+        }
+        if self.max_local_raw_brightness(pos.above()) < 9 {
+            return;
+        }
+        let grass = self.p.default_of(self.block(s));
+        for _ in 0..4 {
+            let dx = self.random.next_int(3) - 1;
+            let dy = self.random.next_int(5) - 3;
+            let dz = self.random.next_int(3) - 1;
+            let test = Pos::new(pos.x + dx, pos.y + dy, pos.z + dz);
+            // `canPropagate`: alive there, and no water on top.
+            let water_on_top = self.fluid_at(test.above()).is_some_and(|f| f.kind == crate::fluids::FluidKind::Water);
+            if self.is(self.get(test), base) && self.grass_alive(grass, test) && !water_on_top {
+                let snowy = self.p.info(self.get(test.above())).has_tag("minecraft:snow");
+                self.chance(test, "grass spread at a random tick");
+                self.set_block(test, self.p.data.with(grass, "snowy", if snowy { "true" } else { "false" }), flag::ALL);
+            }
         }
     }
 

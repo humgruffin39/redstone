@@ -441,10 +441,14 @@ const COPIED: &[(&str, &str)] = &[
     ("WallSignBlock", "getStateForPlacement"),
     ("WallSkullBlock", "getStateForPlacement"),
     ("WaterloggedTransparentBlock", "getStateForPlacement"),
-    // time of day: nothing new to list. `DaylightDetectorBlock`'s ticker is in
-    // `level::BE_TICKS_COPIED`; its `useWithoutItem` and `CreakingHeartBlock`'s `tick` and
-    // `getStateForPlacement`, listed above, read the clock. `EyeblossomBlock.tick` and the creaking
-    // heart's block entity ticker draw from the level's generator and are left out.
+    // time of day. `DaylightDetectorBlock`'s ticker is in `level::BE_TICKS_COPIED`; its
+    // `useWithoutItem` and `CreakingHeartBlock`'s `tick` and `getStateForPlacement`, listed above,
+    // read the clock. The creaking heart's block entity ticker draws from the level's generator
+    // and is left out.
+    ("EyeblossomBlock", "randomTick tick"),
+    ("FlowerPotBlock", "isRandomlyTicking randomTick"),
+    ("TurtleEggBlock", "randomTick"),
+    ("SpreadingSnowyBlock", "randomTick"),
 ];
 
 /// Signal and comparator methods whose answer the data holds when it depends on the state alone:

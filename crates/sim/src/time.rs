@@ -692,21 +692,18 @@ impl Sim {
 
     /// `getValue(EnvironmentAttributes.EYEBLOSSOM_OPEN, pos)`: true from 12600 to 23400, false
     /// otherwise; `EyeblossomBlock` and `FlowerPotBlock` take `toBoolean` of it.
-    #[allow(dead_code)]
     pub(crate) fn eyeblossom_open(&self, _pos: Pos) -> TriState {
         self.day.env.eyeblossom_open.dimension_value(self.day.clock.total_ticks, CLEAR)
     }
 
     /// `getValue(EnvironmentAttributes.TURTLE_EGG_HATCH_CHANCE, pos)`: 1 from 21062 to 21904,
     /// 0.002 otherwise.
-    #[allow(dead_code)]
     pub(crate) fn turtle_egg_hatch_chance(&self, _pos: Pos) -> f32 {
         self.day.env.turtle_egg_hatch_chance.dimension_value(self.day.clock.total_ticks, CLEAR)
     }
 
     /// `LevelReader.getMaxLocalRawBrightness(pos)`: `getRawBrightness` with the sky darkness,
     /// or 15 beyond the world's horizontal limits.
-    #[allow(dead_code)]
     pub(crate) fn max_local_raw_brightness(&mut self, pos: Pos) -> i32 {
         if pos.x >= -30000000 && pos.z >= -30000000 && pos.x < 30000000 && pos.z < 30000000 {
             self.raw_brightness(pos, self.sky_darken())

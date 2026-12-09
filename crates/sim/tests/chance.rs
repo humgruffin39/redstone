@@ -243,3 +243,48 @@ fn lava_sets_fire_by_planks_above_it() {
     s.run(50_000);
     assert!(s.notes().iter().any(|n| n.what.contains("lava set fire")));
 }
+
+#[test]
+fn grass_spreads_by_day_and_dies_under_stone() {
+    let mut s = sim(6);
+    s.set_clock(1000);
+    for x in -1..=1 {
+        for z in -1..=1 {
+            put(&mut s, (x, 0, z), "dirt");
+        }
+    }
+    put(&mut s, (0, 0, 0), "grass_block[snowy=false]");
+    put(&mut s, (5, 0, 0), "grass_block[snowy=false]");
+    put(&mut s, (5, 1, 0), "stone");
+    s.run(20_000);
+    assert!(count(&s, "grass_block") > 1, "it spread");
+    assert_eq!(name(&s, (5, 0, 0)), "dirt", "no light under stone");
+}
+
+#[test]
+fn eyeblossoms_open_at_night() {
+    let mut s = sim(2);
+    s.set_clock(12_700);
+    for x in 0..3 {
+        put(&mut s, (x, 0, 0), "grass_block[snowy=false]");
+        put(&mut s, (x, 1, 0), "closed_eyeblossom");
+    }
+    put(&mut s, (0, 0, 3), "grass_block[snowy=false]");
+    put(&mut s, (0, 1, 3), "potted_closed_eyeblossom");
+    s.run(9_000);
+    for x in 0..3 {
+        assert_eq!(name(&s, (x, 1, 0)), "open_eyeblossom");
+    }
+    assert_eq!(name(&s, (0, 1, 3)), "potted_open_eyeblossom");
+}
+
+#[test]
+fn turtle_eggs_on_sand_hatch_around_dawn() {
+    let mut s = sim(1);
+    put(&mut s, (0, 0, 0), "sand");
+    put(&mut s, (0, -1, 0), "stone");
+    put(&mut s, (0, 1, 0), "turtle_egg[eggs=2,hatch=0]");
+    s.run(240_000);
+    assert_eq!(name(&s, (0, 1, 0)), "air");
+    assert!(s.notes().iter().any(|n| n.what.contains("baby turtles")));
+}

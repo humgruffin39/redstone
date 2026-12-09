@@ -194,6 +194,9 @@ impl Sim {
             // `PathBlock.turnToBaseBlock` is farmland's: lift what lies on it, then dirt.
             "PathBlock" => self.farmland_to_dirt(s, pos),
             "AbstractCauldronBlock" => self.cauldron_drip(s, pos),
+            "EyeblossomBlock" => {
+                self.eyeblossom_change(s, pos);
+            }
             "SpeleothemBlock" => {
                 let Some(tip) = self.tip_dir(s) else { return false };
                 if tip == Dir::Up && !self.speleothem_valid(s, pos, tip) {
