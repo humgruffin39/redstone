@@ -540,11 +540,8 @@ impl Sim {
     /// `DropperBlock.dispenseFrom`: into a container in front, or out as an item.
     pub(crate) fn dropper_fire(&mut self, s: StateId, pos: Pos) {
         let Some(inv) = self.inv(pos) else { return };
-        let full: Vec<usize> = (0..inv.items.len()).filter(|&i| inv.items[i].is_some()).collect();
-        let Some(&slot) = full.first() else { return };
-        if full.len() > 1 {
-            self.note(pos, "picks a random slot to drop from");
-        }
+        let full: Vec<bool> = inv.items.iter().map(Option::is_some).collect();
+        let Some(slot) = self.random_slot(pos, &full) else { return };
         let me = Cont::One(pos, Rules::Plain);
         let Some(st) = self.item(me, slot).cloned() else { return };
         let facing = self.p.dir(s, P::Facing);

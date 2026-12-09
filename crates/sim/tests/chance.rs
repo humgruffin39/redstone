@@ -342,3 +342,28 @@ fn fire_lights_tnt_it_burns() {
     s.run(3_000);
     assert!(s.notes().iter().any(|n| n.what.contains("an explosion")), "the TNT caught and blew up");
 }
+
+#[test]
+fn a_dropper_picks_any_full_slot_by_chance() {
+    let mut firsts = std::collections::BTreeSet::new();
+    for seed in 0..16 {
+        let mut s = sim(seed);
+        put(&mut s, (0, 0, 0), "dropper[facing=east,triggered=false]");
+        put(&mut s, (1, 0, 0), "chest[facing=north,type=single,waterlogged=false]");
+        let tag = rdk_core::nbt::from_snbt(
+            r#"{Items:[{Slot:0b,id:"minecraft:stone",count:1},{Slot:4b,id:"minecraft:dirt",count:1}]}"#,
+        )
+        .unwrap();
+        s.load_block_entity(Pos::new(0, 0, 0), tag);
+        s.schedule_tick(Pos::new(0, 0, 0), 1);
+        s.run(2);
+        let Some(rdk_sim::world::Data::Container(inv)) = s.block_entity(Pos::new(1, 0, 0)).map(|b| &b.data) else {
+            panic!("a chest")
+        };
+        let got: Vec<_> = inv.items.iter().flatten().map(|st| st.item.clone()).collect();
+        assert_eq!(got.len(), 1);
+        firsts.insert(got[0].clone());
+        assert!(s.notes().iter().any(|n| n.what.contains("the slot it fires from is drawn")));
+    }
+    assert_eq!(firsts.len(), 2, "both slots come up: {firsts:?}");
+}

@@ -27,15 +27,30 @@ impl Sim {
         self.block_entity_changed(pos);
     }
 
+    /// `DispenserBlockEntity.getRandomSlot(level.getRandom())`: each full slot in turn replaces
+    /// the pick with odds of one in how many full slots there have been, so every full slot is as
+    /// likely.
+    pub(crate) fn random_slot(&mut self, pos: Pos, full: &[bool]) -> Option<usize> {
+        let mut pick = None;
+        let mut odds = 1;
+        for (i, _) in full.iter().enumerate().filter(|(_, f)| **f) {
+            if self.random.next_int(odds) == 0 {
+                pick = Some(i);
+            }
+            odds += 1;
+        }
+        if odds > 2 {
+            self.chance(pos, "the slot it fires from is drawn");
+        }
+        pick
+    }
+
     /// `DispenserBlock.dispenseFrom` for a dispenser (droppers have their own).
     pub(crate) fn dispenser_fire(&mut self, s: StateId, pos: Pos) {
         let Some(inv) = self.dispenser_inv(pos) else { return };
-        let full: Vec<usize> = (0..inv.items.len()).filter(|&i| inv.items[i].is_some()).collect();
-        let Some(&slot) = full.first() else { return };
-        let st = inv.items[slot].clone().expect("a full slot");
-        if full.len() > 1 {
-            self.note(pos, "picks a random slot to fire from");
-        }
+        let full: Vec<bool> = inv.items.iter().map(Option::is_some).collect();
+        let Some(slot) = self.random_slot(pos, &full) else { return };
+        let st = self.dispenser_inv(pos).and_then(|i| i.items[slot].clone()).expect("a full slot");
         let facing = self.p.dir(s, P::Facing);
         let front = pos.offset(facing);
         let how = self.p.data.item(&st.item).map(|i| i.dispense.clone()).unwrap_or_default();
