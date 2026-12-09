@@ -106,7 +106,7 @@ const COPIED: &[(&str, &str)] = &[
     ("BaseTorchBlock", "canSurvive updateShape"),
     ("WallTorchBlock", "canSurvive getStateForPlacement updateShape"),
     ("LeverBlock", "affectNeighborsAfterRemoval getDirectSignal isSignalSource ownSignal useWithoutItem"),
-    ("ButtonBlock", "affectNeighborsAfterRemoval ~entityInside getDirectSignal isSignalSource ownSignal tick useWithoutItem"),
+    ("ButtonBlock", "affectNeighborsAfterRemoval entityInside getDirectSignal isSignalSource ownSignal tick useWithoutItem"),
     ("FaceAttachedHorizontalDirectionalBlock", "canSurvive getStateForPlacement updateShape"),
     (
         "BasePressurePlateBlock",
@@ -454,6 +454,17 @@ const COPIED: &[(&str, &str)] = &[
     ("SpreadingSnowyBlock", "randomTick"),
     // minecarts
     ("DetectorRailBlock", "entityInside getAnalogOutputSignal hasAnalogOutputSignal"),
+    // projectiles
+    ("TargetBlock", "onProjectileHit"),
+    ("BellBlock", "onProjectileHit"),
+    ("CampfireBlock", "onProjectileHit"),
+    ("AbstractCandleBlock", "onProjectileHit"),
+    ("AmethystBlock", "onProjectileHit"),
+    ("SpeleothemBlock", "onProjectileHit"),
+    ("BigDripleafBlock", "onProjectileHit"),
+    ("DecoratedPotBlock", "onProjectileHit"),
+    ("ChorusFlowerBlock", "onProjectileHit"),
+    ("TntBlock", "onProjectileHit"),
 ];
 
 /// Signal and comparator methods whose answer the data holds when it depends on the state alone:
@@ -543,7 +554,8 @@ pub fn entity_lines(data: &GameData) -> Vec<(String, Copy)> {
         .map(|(id, _)| {
             let have = id == "minecraft:item"
                 || id == "minecraft:falling_block"
-                || crate::minecart::CartKind::from_id(id).is_some();
+                || crate::minecart::CartKind::from_id(id).is_some()
+                || crate::projectile::COPIED_TYPES.contains(&id.as_str());
             (id.clone(), if have { Copy::Copied } else { Copy::Missing })
         })
         .collect()
