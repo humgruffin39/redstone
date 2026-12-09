@@ -1073,6 +1073,64 @@ fn block_events_reach_block_entities() {
     assert!(!noted(&t, "block event"));
 }
 
+fn be_flag(t: &T, at: (i32, i32, i32), key: &str) -> Option<String> {
+    let be = t.sim.block_entity(Pos::new(at.0, at.1, at.2))?;
+    match be.nbt.as_ref()? {
+        rdk_core::nbt::Nbt::Compound(m) => m.get(key).map(|v| format!("{v:?}")),
+        _ => None,
+    }
+}
+
+#[test]
+fn a_test_block_keeps_its_power_and_a_start_block_gives_its_own() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 1, 0), "test_block[mode=fail]");
+    t.place((1, 1, 0), "lever[face=floor,facing=east]");
+    assert_eq!(be_flag(&t, (0, 1, 0), "powered"), None);
+    t.use_at((1, 1, 0));
+    assert_eq!(be_flag(&t, (0, 1, 0), "powered"), Some("Byte(1)".into()));
+    assert_eq!(be_flag(&t, (0, 1, 0), "mode"), Some("String(\"fail\")".into()));
+    assert!(noted(&t, "test block is triggered"));
+    t.use_at((1, 1, 0));
+    assert_eq!(be_flag(&t, (0, 1, 0), "powered"), Some("Byte(0)".into()));
+
+    // A start block is powered only by a running test, here by its saved tag; it is no signal
+    // source, but powers what reads its signal, until its tick resets it.
+    t.place((4, 1, 0), "test_block[mode=start]");
+    let tag = rdk_core::nbt::from_snbt(r#"{mode:"start",powered:1b,message:""}"#).unwrap();
+    t.sim.load_block_entity(Pos::new(4, 1, 0), tag);
+    t.place((5, 1, 0), "redstone_lamp[lit=false]");
+    assert_eq!(t.prop((5, 1, 0), "lit"), "true");
+    t.place((3, 1, 0), "lever[face=floor,facing=east]");
+    t.use_at((3, 1, 0));
+    assert_eq!(be_flag(&t, (4, 1, 0), "powered"), Some("Byte(1)".into()), "a signal does not trigger a start block");
+    t.sim.schedule_tick(Pos::new(4, 1, 0), 1);
+    t.sim.run(1);
+    assert_eq!(be_flag(&t, (4, 1, 0), "powered"), Some("Byte(0)".into()));
+    t.sim.run(4);
+    assert_eq!(t.prop((5, 1, 0), "lit"), "false");
+}
+
+#[test]
+fn a_structure_block_keeps_its_power_and_notes_what_it_would_do() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 1, 0), "structure_block[mode=load]");
+    t.place((1, 1, 0), "lever[face=floor,facing=east]");
+    t.use_at((1, 1, 0));
+    assert_eq!(be_flag(&t, (0, 1, 0), "powered"), Some("Byte(1)".into()));
+    assert_eq!(be_flag(&t, (0, 1, 0), "mode"), Some("String(\"LOAD\")".into()));
+    assert!(noted(&t, "places a structure"));
+    t.use_at((1, 1, 0));
+    assert_eq!(be_flag(&t, (0, 1, 0), "powered"), Some("Byte(0)".into()));
+
+    // A corner block does nothing in the world.
+    t.place((4, 1, 0), "structure_block[mode=corner]");
+    t.place((5, 1, 0), "lever[face=floor,facing=east]");
+    t.use_at((5, 1, 0));
+    assert_eq!(be_flag(&t, (4, 1, 0), "powered"), Some("Byte(1)".into()));
+    assert_eq!(t.sim.notes().iter().filter(|n| n.what.contains("structure")).count(), 1);
+}
+
 /// The data holds a moved block's shapes as at the origin, where pointed dripstone sits 2 pixels
 /// toward the north west: its hanging tip, `Block.column(6, 5, 16)`, spans 5 to 11 pixels.
 #[test]

@@ -592,7 +592,8 @@ impl Sim {
                 }
             }
             "LightningRodBlock" | "LecternBlock" | "CreakingHeartBlock" | "CommandBlock" | "BrushableBlock"
-            | "BarrelBlock" | "EnderChestBlock" | "SculkSensorBlock" | "SculkShriekerBlock" | "SculkCatalystBlock" => {
+            | "BarrelBlock" | "EnderChestBlock" | "SculkSensorBlock" | "SculkShriekerBlock" | "SculkCatalystBlock"
+            | "TestBlock" => {
                 return self.be_class_tick(s, pos);
             }
             "LeavesBlock" => {

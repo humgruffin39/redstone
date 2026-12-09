@@ -329,6 +329,10 @@ const COPIED: &[(&str, &str)] = &[
         "affectNeighborsAfterRemoval getAnalogOutputSignal hasAnalogOutputSignal tick updateShape",
     ),
     ("CommandBlock", "neighborChanged tick"),
+    // Their power; what a triggered test block or a saving or loading structure block does
+    // beside it is noted.
+    ("TestBlock", "neighborChanged ownSignal tick"),
+    ("StructureBlock", "neighborChanged"),
     ("CopperChestBlock", "shouldChangedStateKeepBlockEntity updateShape"),
     ("CopperGolemStatueBlock", "affectNeighborsAfterRemoval shouldChangedStateKeepBlockEntity"),
     ("BeehiveBlock", "updateShape"),

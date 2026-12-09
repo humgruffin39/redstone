@@ -1,8 +1,8 @@
 //! Blocks with block entities whose reactions are small: lecterns, jukeboxes, chiseled bookshelves,
 //! decorated pots, creaking hearts, copper chests and golem statues, beehives, suspicious sand and
-//! gravel, vaults, and the openers check of chests and barrels. Sculk blocks are dispatched to
-//! [`sculk`](crate::sculk). Also the dispatch of the classes copied in
-//! [`rod`](crate::rod), [`sponge`](crate::sponge) and [`command`](crate::command).
+//! gravel, vaults, test and structure blocks, block events, and the openers check of chests and
+//! barrels. Sculk blocks are dispatched to [`sculk`](crate::sculk). Also the dispatch of the
+//! classes copied in [`rod`](crate::rod), [`sponge`](crate::sponge) and [`command`](crate::command).
 
 use crate::Sim;
 use crate::blocks::P;
@@ -60,6 +60,8 @@ impl Sim {
             // `SpongeBlock.neighborChanged`; `Block.neighborChanged` does nothing more.
             Some("SpongeBlock") => self.sponge_try_absorb(pos),
             Some("CommandBlock") => self.command_neighbor_changed(s, pos),
+            Some("TestBlock") => self.test_neighbor_changed(pos),
+            Some("StructureBlock") => self.structure_neighbor_changed(pos),
             _ => return false,
         }
         true
@@ -97,6 +99,7 @@ impl Sim {
             Some("SculkShriekerBlock") => self.shrieker_tick(s, pos),
             Some("SculkCatalystBlock") => self.catalyst_tick(s, pos),
             Some("ChestBlock" | "BarrelBlock" | "EnderChestBlock") => self.recheck_openers(s, pos),
+            Some("TestBlock") => self.test_tick(pos),
             _ => return false,
         }
         true
@@ -487,6 +490,115 @@ impl Sim {
                 None => _ = shared.remove("display_item"),
             }
             *dirty = true;
+        }
+    }
+
+    // Test blocks and structure blocks. Their block entities keep `mode` and `powered` in their
+    // saved tag; one made in the world has no tag yet and takes its mode from its block.
+
+    /// A game master block entity's `mode`: the block's for a block entity made in the world, else
+    /// the tag's if it names one of `modes`, else `modes[0]`, which a tag without one loads as.
+    /// `from_state` turns the block's mode into the tag's spelling.
+    fn master_mode(&self, pos: Pos, modes: &[&str], from_state: fn(&str) -> String) -> String {
+        match self.bes.get(pos).and_then(|b| b.nbt.as_ref()) {
+            None => from_state(self.p.data.get(self.get(pos), "mode").unwrap_or(modes[0])),
+            Some(_) => match self.be_tag(pos, "mode") {
+                Some(Nbt::String(m)) if modes.contains(&m.as_str()) => m,
+                _ => modes[0].to_string(),
+            },
+        }
+    }
+
+    fn master_powered(&self, pos: Pos) -> bool {
+        matches!(self.be_tag(pos, "powered"), Some(Nbt::Byte(b)) if b != 0)
+    }
+
+    /// `setPowered`. The tag of a block entity made in the world starts with its mode, as
+    /// `saveAdditional` would write it.
+    fn set_master_powered(&mut self, pos: Pos, powered: bool, mode: &str) {
+        if self.bes.get(pos).is_some_and(|b| b.nbt.is_none()) {
+            self.set_be_tag(pos, "mode", Some(Nbt::String(mode.to_string())));
+        }
+        self.set_be_tag(pos, "powered", Some(Nbt::Byte(powered as i8)));
+    }
+
+    /// `TestBlockEntity.getMode`; a loaded tag without one loads as `fail`.
+    fn test_mode(&self, pos: Pos) -> String {
+        self.master_mode(pos, &["fail", "start", "log", "accept"], str::to_string)
+    }
+
+    /// `TestBlock.neighborChanged`: a test block not in start mode is triggered by a rising signal.
+    fn test_neighbor_changed(&mut self, pos: Pos) {
+        if self.bes.get(pos).is_none() {
+            return;
+        }
+        let mode = self.test_mode(pos);
+        if mode == "start" {
+            return;
+        }
+        let trigger = self.has_neighbor_signal(pos);
+        let powered = self.master_powered(pos);
+        if trigger && !powered {
+            self.set_master_powered(pos, true, &mode);
+            self.test_trigger(pos, &mode);
+        } else if !trigger && powered {
+            self.set_master_powered(pos, false, &mode);
+        }
+    }
+
+    /// `TestBlockEntity.trigger`: a start block powers itself; the others only mark themselves
+    /// triggered (and a log block logs its message), which only a running game test reads.
+    fn test_trigger(&mut self, pos: Pos, mode: &str) {
+        if mode == "start" {
+            self.set_master_powered(pos, true, mode);
+            self.update_neighbors_at(pos, self.block(self.get(pos)));
+            // `willTickThisTick` only asks, and the answer is not used.
+        } else {
+            self.note(pos, "a test block is triggered, which only a running game test reads");
+        }
+    }
+
+    /// `TestBlock.tick`: `TestBlockEntity.reset`, which lets a start block's power go.
+    fn test_tick(&mut self, pos: Pos) {
+        if self.bes.get(pos).is_none() {
+            return;
+        }
+        let mode = self.test_mode(pos);
+        if mode == "start" {
+            self.set_master_powered(pos, false, &mode);
+            self.update_neighbors_at(pos, self.block(self.get(pos)));
+        }
+    }
+
+    /// `TestBlock.ownSignal`: 15 to every side from a powered block in start mode, by the block's
+    /// mode and the block entity's power.
+    pub(crate) fn test_signal(&self, s: StateId, pos: Pos) -> i32 {
+        if self.p.data.get(s, "mode") != Some("start") || self.bes.get(pos).is_none() {
+            return 0;
+        }
+        if self.master_powered(pos) { 15 } else { 0 }
+    }
+
+    /// `StructureBlock.neighborChanged`: a rising signal triggers the block by its mode. Its
+    /// `mode` tag is the mode's upper-case name (`StructureMode.LEGACY_CODEC`); a loaded tag
+    /// without one loads as `DATA`.
+    fn structure_neighbor_changed(&mut self, pos: Pos) {
+        if self.bes.get(pos).is_none() {
+            return;
+        }
+        let mode = self.master_mode(pos, &["DATA", "SAVE", "LOAD", "CORNER"], str::to_uppercase);
+        let trigger = self.has_neighbor_signal(pos);
+        let powered = self.master_powered(pos);
+        if trigger && !powered {
+            self.set_master_powered(pos, true, &mode);
+            // `StructureBlock.trigger`; a corner block only forgets a loaded template.
+            match mode.as_str() {
+                "SAVE" => self.note(pos, "a structure block saves a structure, which the simulator does not copy"),
+                "LOAD" => self.note(pos, "a structure block places a structure, which the simulator does not copy"),
+                _ => {}
+            }
+        } else if !trigger && powered {
+            self.set_master_powered(pos, false, &mode);
         }
     }
 }

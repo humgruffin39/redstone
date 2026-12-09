@@ -95,6 +95,7 @@ impl Sim {
             }
             Kind::Target | Kind::DaylightDetector => p.index(s, P::Power) as i32,
             _ if p.info(s).is_a("JukeboxBlock") => self.jukebox_signal(pos),
+            _ if p.info(s).is_a("TestBlock") => self.test_signal(s, pos),
             _ => self.data_signal(s, Dir::Up, false),
         }
     }
@@ -145,6 +146,8 @@ impl Sim {
             | Kind::DetectorRail
             | Kind::DaylightDetector => self.own_signal(s, pos),
             _ if p.info(s).is_a("JukeboxBlock") => self.jukebox_signal(pos),
+            // `BlockBehaviour.getSignal` is `ownSignal`.
+            _ if p.info(s).is_a("TestBlock") => self.test_signal(s, pos),
             _ => self.data_signal(s, dir, false),
         }
     }
