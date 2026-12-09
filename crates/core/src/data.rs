@@ -2,9 +2,9 @@
 
 use crate::{BlockState, Dir};
 use anyhow::{Context, Result, anyhow, bail};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// A global block state id: an index into `GameData::states`.
 pub type StateId = u32;
@@ -127,10 +127,56 @@ pub struct ItemInfo {
     pub block: Option<String>,
 }
 
+/// The settings that change how the game behaves, as the server ran with them.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Settings {
+    /// Every game rule by id, such as `tnt_explodes = "true"`.
+    #[serde(default)]
+    pub game_rules: BTreeMap<String, String>,
+    #[serde(default = "default_chain")]
+    pub max_chained_neighbor_updates: u32,
+    /// Carpet and Carpet Extra rules by name, when those mods are loaded.
+    #[serde(default)]
+    pub carpet: BTreeMap<String, String>,
+    /// Mod options by mod id, then option name.
+    #[serde(default)]
+    pub options: BTreeMap<String, BTreeMap<String, Value>>,
+}
+
+fn default_chain() -> u32 {
+    1_000_000
+}
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings {
+            game_rules: BTreeMap::new(),
+            max_chained_neighbor_updates: default_chain(),
+            carpet: BTreeMap::new(),
+            options: BTreeMap::new(),
+        }
+    }
+}
+
+impl Settings {
+    pub fn game_rule(&self, id: &str) -> Option<&str> {
+        self.game_rules.get(id).map(String::as_str)
+    }
+
+    pub fn carpet_rule(&self, name: &str) -> Option<&str> {
+        self.carpet.get(name).map(String::as_str)
+    }
+
+    pub fn option(&self, mod_id: &str, name: &str) -> Option<&Value> {
+        self.options.get(mod_id)?.get(name)
+    }
+}
+
 /// Every block state and item of one game, with the mods that shaped it.
 pub struct GameData {
     pub mods: Vec<(String, String)>,
     pub redstone_experiments: bool,
+    pub settings: Settings,
     pub blocks: Vec<BlockInfo>,
     pub states: Vec<StateInfo>,
     pub items: Vec<ItemInfo>,
@@ -143,6 +189,8 @@ pub struct GameData {
 struct RawData {
     mods: Vec<(String, String)>,
     redstone_experiments: bool,
+    #[serde(default)]
+    settings: Settings,
     blocks: Vec<RawBlock>,
     items: Vec<(String, u32, String)>,
 }
@@ -241,6 +289,7 @@ impl GameData {
         Ok(GameData {
             mods: raw.mods,
             redstone_experiments: raw.redstone_experiments,
+            settings: raw.settings,
             blocks,
             states,
             items,
