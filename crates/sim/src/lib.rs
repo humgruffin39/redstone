@@ -64,6 +64,8 @@ mod tnt;
 mod vibration;
 pub mod ticks;
 mod time;
+mod tree;
+mod treeparts;
 mod wire;
 pub mod world;
 

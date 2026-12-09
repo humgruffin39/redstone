@@ -119,6 +119,23 @@ impl Sim {
                     self.set_block(pos, self.with_age(s, age + 1), flag::CLIENTS);
                 }
             }
+            "SaplingBlock" => {
+                if self.max_local_raw_brightness(pos.above()) >= 9 && self.random.next_int(7) == 0 {
+                    self.chance(pos, "a sapling grew at a random tick");
+                    self.advance_tree(s, pos);
+                }
+            }
+            "MangrovePropaguleBlock" => {
+                if self.p.data.get(s, "hanging") != Some("true") {
+                    if self.random.next_int(7) == 0 {
+                        self.chance(pos, "a mangrove propagule grew at a random tick");
+                        self.advance_tree(s, pos);
+                    }
+                } else if self.age(s) != 4 {
+                    // Ripening on its own, every random tick.
+                    self.set_block(pos, self.with_age(s, self.age(s) + 1), flag::CLIENTS);
+                }
+            }
             "BambooSaplingBlock" => {
                 if self.random.next_int(3) == 0
                     && self.is_air(self.get(pos.above()))

@@ -289,6 +289,8 @@ const COPIED: &[(&str, &str)] = &[
     ("StemBlock", "randomTick"),
     ("SweetBerryBushBlock", "randomTick"),
     ("BambooSaplingBlock", "randomTick"),
+    ("MangrovePropaguleBlock", "randomTick"),
+    ("SaplingBlock", "randomTick"),
     ("BambooStalkBlock", "randomTick"),
     ("IceBlock", "randomTick"),
     ("SnowLayerBlock", "randomTick"),

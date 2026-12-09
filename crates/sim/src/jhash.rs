@@ -46,7 +46,6 @@ pub(crate) struct PosSet {
     pub(crate) tied: bool,
 }
 
-#[allow(dead_code)] // Tree growth, which takes positions out again, is next to use the rest.
 impl PosSet {
     pub(crate) fn new() -> Self {
         Self::default()
@@ -63,6 +62,7 @@ impl PosSet {
         self.table.iter().flatten().any(|&n| self.nodes[n].tree)
     }
 
+    #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.size
     }
