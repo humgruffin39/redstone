@@ -12,6 +12,7 @@
 use crate::Sim;
 use crate::burn::Effects;
 use crate::entity::{Aabb, CollCtx, EntityKind, cell, intersects, len_sqr};
+use crate::vibration::{Context, GameEvent, Source};
 use crate::world::{self, Stack};
 use rdk_core::data::StateId;
 use rdk_core::nbt::{Nbt, from_snbt, path};
@@ -426,19 +427,20 @@ impl Sim {
         }
     }
 
-    /// `Projectile.tick`'s call up to `Entity.baseTick`: portals, fluids, burning, falling out of
-    /// the world. `hasBeenShot`'s game event only reaches sculk, and with no owner there is no
-    /// owner to leave.
+    /// `Projectile.tick`'s game event of being shot, the first time (`hasBeenShot`, which a new
+    /// projectile has not), then its call up to `Entity.baseTick`: portals, fluids, burning,
+    /// falling out of the world. With no owner there is no owner to leave.
     fn projectile_base_tick(&mut self, i: usize) {
+        if self.entities[i].first_tick {
+            // The owner is the source, and the simulator's projectiles have none.
+            let at = self.entities[i].pos;
+            self.game_event(GameEvent::ProjectileShoot, at, Context::default());
+        }
         self.handle_portal(i);
         if !self.entities[i].alive {
             return;
         }
-        let was_in_water = self.is_in_water(i);
         self.fluid_interaction(i);
-        if self.is_in_water(i) && !was_in_water && !self.entities[i].first_tick {
-            self.splash(i);
-        }
         self.burn_tick(i);
         let e = &mut self.entities[i];
         if !e.first_tick && e.in_lava > 0.0 {
@@ -449,29 +451,6 @@ impl Sim {
             e.alive = false;
         }
         e.first_tick = false;
-    }
-
-    /// The draws of `Entity.doWaterSplashEffect`, whose sound and particles are left out.
-    fn splash(&mut self, i: usize) {
-        let width = self.entities[i].size().0;
-        let r = &mut self.entities[i].random;
-        // RANDOM: 1.0F + (this.random.nextFloat() - this.random.nextFloat()) * 0.4F for the pitch.
-        r.next_float();
-        r.next_float();
-        let mut n = 0;
-        while (n as f32) < 1.0f32 + width * 20.0f32 {
-            n += 1;
-        }
-        // RANDOM: per bubble this.random.nextDouble() for xo, zo and the speed; per splash for xo, zo.
-        for _ in 0..n {
-            r.next_double();
-            r.next_double();
-            r.next_double();
-        }
-        for _ in 0..n {
-            r.next_double();
-            r.next_double();
-        }
     }
 
     /// `Entity.applyEffectsFromBlocks()` for a projectile, with the extinguishing sound's draws.
@@ -958,14 +937,20 @@ impl Sim {
 
     /// `Projectile.onHit` with what each kind adds after it.
     fn on_hit(&mut self, i: usize, hit: Hit) {
+        let me = Some(Source::Entity(self.entities[i].uid));
         match hit {
             Hit::Entity(j, loc) => {
                 if matches!(self.entities[j].kind, EntityKind::WindCharge { .. }) {
                     self.redirected(j);
                 }
                 self.on_hit_entity(i, j, loc);
+                self.game_event(GameEvent::ProjectileLand, loc, Context::source(me));
             }
-            Hit::Block(b) => self.on_hit_block(i, &b),
+            Hit::Block(b) => {
+                self.on_hit_block(i, &b);
+                let s = self.get(b.pos);
+                self.game_event_at(GameEvent::ProjectileLand, b.pos, Context::of(me, Some(s)));
+            }
         }
         let what = match self.entities[i].kind {
             EntityKind::Thrown { what, .. } => Some(what),

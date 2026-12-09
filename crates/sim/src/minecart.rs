@@ -11,6 +11,7 @@ use crate::Sim;
 use crate::blocks::P;
 use crate::entity::{EntityKind, cell, len_sqr};
 use crate::items::Cont;
+use crate::vibration::GameEvent;
 use crate::world::Inventory;
 use rdk_core::data::StateId;
 use rdk_core::{Dir, Pos};

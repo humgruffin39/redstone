@@ -5,6 +5,7 @@
 use crate::Sim;
 use crate::blocks::{Kind, P};
 use crate::causes::{Ctx, Via, What};
+use crate::vibration::{Context, GameEvent, Source};
 use crate::world::Stack;
 use rdk_core::data::StateId;
 use rdk_core::{Dir, Pos};
@@ -718,6 +719,8 @@ impl Sim {
             let fall = self.entities[i].fall_distance;
             if fall > 0.0 {
                 self.fall_on(i, on, fall);
+                let state = self.entities[i].support.map_or(on, |p| self.get(p));
+                self.entity_event(i, GameEvent::HitGround, Some(state));
             }
             self.entities[i].fall_distance = 0.0;
         }
@@ -783,7 +786,19 @@ impl Sim {
             };
             after[1] = (comp - cur[1]) * drag * r;
         }
+        // Bounces sideways need a bounciness of the entity's own, which none of these have.
+        if r > 0.0 {
+            // `bounceOn` of a bed or slime only moves living entities.
+            self.entity_event(i, GameEvent::Bounce, None);
+        }
         self.entities[i].vel = after;
+    }
+
+    /// `Entity.gameEvent` and the like: a game event where entity `i` is, sent by it.
+    pub(crate) fn entity_event(&mut self, i: usize, event: GameEvent, state: Option<StateId>) {
+        let source = Some(Source::Entity(self.entities[i].uid));
+        let at = self.entities[i].pos;
+        self.game_event(event, at, Context::of(source, state));
     }
 
     /// `Entity.getBlockSpeedFactor`, which a minecart on a rail ignores
@@ -889,6 +904,7 @@ impl Sim {
             r.next_double();
             r.next_double();
         }
+        self.entity_event(i, GameEvent::Splash, None);
     }
 
     /// `FluidState.getHeight`: full when the same fluid is above, else its amount in ninths.
