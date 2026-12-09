@@ -52,7 +52,7 @@ final class Registry {
         "shouldRedstoneWireConnectTo", "ownSignal", "mayPlaceOn", "canAttachTo");
 
     static final int AIR = 1, CONDUCTOR = 2, SIGNAL_SOURCE = 4, ANALOG = 8, BLOCK_ENTITY = 16, REPLACEABLE = 32,
-        FLUID = 64, FULL_COLLISION = 128, OCCLUDES = 256, RANDOM_TICKS = 512, SOLID = 1024, EMPTY_COLLISION = 2048;
+        FLUID = 64, FULL_COLLISION = 128, OCCLUDES = 256, RANDOM_TICKS = 512, SOLID = 1024, EMPTY_COLLISION = 2048, SOLID_RENDER = 4096;
 
     private Registry() {}
 
@@ -300,6 +300,7 @@ final class Registry {
         flags |= s.isRandomlyTicking() ? RANDOM_TICKS : 0;
         flags |= s.isSolid() ? SOLID : 0;
         flags |= safe(() -> s.getCollisionShape(g, o).isEmpty()) ? EMPTY_COLLISION : 0;
+        flags |= s.isSolidRender() ? SOLID_RENDER : 0;
         a.add(flags);
         a.add(s.getPistonPushReaction().ordinal());
         int support = 0;
