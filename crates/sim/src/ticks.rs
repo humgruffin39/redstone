@@ -1,0 +1,161 @@
+//! Scheduled block ticks, drained in the game's order. Mirrors `LevelTicks` and `LevelChunkTicks`.
+
+use crate::world::{Fx, FxMap};
+use rdk_core::Pos;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap, HashSet};
+use std::hash::BuildHasherDefault;
+
+/// `TickPriority`, ordered as the game compares it: extremely high first.
+pub mod priority {
+    pub const EXTREMELY_HIGH: i8 = -3;
+    pub const VERY_HIGH: i8 = -2;
+    pub const HIGH: i8 = -1;
+    pub const NORMAL: i8 = 0;
+}
+
+/// One scheduled tick.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Tick {
+    pub pos: Pos,
+    pub block: u32,
+    pub trigger: u64,
+    pub priority: i8,
+    pub sub: u64,
+}
+
+type Key = (u64, i8, u64);
+
+/// The ticks of one chunk column, in `ScheduledTick.DRAIN_ORDER`.
+#[derive(Clone, Default)]
+struct Container {
+    queue: BTreeMap<Key, (Pos, u32)>,
+    set: HashSet<(Pos, u32), BuildHasherDefault<Fx>>,
+}
+
+impl Container {
+    fn peek(&self) -> Option<Tick> {
+        self.queue.iter().next().map(|(&(trigger, priority, sub), &(pos, block))| Tick {
+            pos,
+            block,
+            trigger,
+            priority,
+            sub,
+        })
+    }
+
+    fn poll(&mut self) -> Option<Tick> {
+        let t = self.peek()?;
+        self.queue.remove(&(t.trigger, t.priority, t.sub));
+        self.set.remove(&(t.pos, t.block));
+        Some(t)
+    }
+}
+
+/// The game's limit on ticks run per game tick.
+const MAX_PER_TICK: usize = 65536;
+
+/// Order of ticks due in the same game tick: priority, then the order they were scheduled.
+type Intra = (i8, u64);
+type ChunkKey = (i32, i32);
+
+#[derive(Clone, Default)]
+pub struct Ticks {
+    chunks: FxMap<(i32, i32), Container>,
+    /// Ticks collected for this game tick and not yet run, as `toRunThisTick`.
+    pub due: std::collections::VecDeque<Tick>,
+    due_set: HashSet<(Pos, u32), BuildHasherDefault<Fx>>,
+}
+
+fn chunk(p: Pos) -> (i32, i32) {
+    (p.x >> 4, p.z >> 4)
+}
+
+impl Ticks {
+    /// Adds a tick unless the same block already has one waiting at that position.
+    pub fn schedule(&mut self, t: Tick) {
+        let c = self.chunks.entry(chunk(t.pos)).or_default();
+        if c.set.insert((t.pos, t.block)) {
+            c.queue.insert((t.trigger, t.priority, t.sub), (t.pos, t.block));
+        }
+    }
+
+    /// `hasScheduledTick`: a tick is waiting that has not been collected for running.
+    pub fn has(&self, pos: Pos, block: u32) -> bool {
+        self.chunks.get(&chunk(pos)).is_some_and(|c| c.set.contains(&(pos, block)))
+    }
+
+    /// `willTickThisTick`: collected for this game tick and not yet run.
+    pub fn will_tick_this_tick(&self, pos: Pos, block: u32) -> bool {
+        self.due_set.contains(&(pos, block))
+    }
+
+    /// Collects the ticks due at `now`, merging chunks as `LevelTicks.collectTicks` does.
+    pub fn collect(&mut self, now: u64) {
+        let intra = |t: &Tick| (t.priority, t.sub);
+        let mut heap: BinaryHeap<Reverse<(Intra, ChunkKey)>> = BinaryHeap::new();
+        for (&k, c) in &self.chunks {
+            if let Some(t) = c.peek().filter(|t| t.trigger <= now) {
+                heap.push(Reverse((intra(&t), k)));
+            }
+        }
+        while self.due.len() < MAX_PER_TICK {
+            let Some(Reverse((_, k))) = heap.pop() else { break };
+            let next_best = heap.peek().map(|Reverse((o, _))| *o);
+            let c = self.chunks.get_mut(&k).expect("chunk with ticks");
+            let t = c.poll().expect("peeked tick");
+            self.due.push_back(t);
+            while self.due.len() < MAX_PER_TICK {
+                match c.peek() {
+                    Some(n) if n.trigger <= now && next_best.is_none_or(|o| intra(&n) <= o) => {
+                        c.poll();
+                        self.due.push_back(n);
+                    }
+                    _ => break,
+                }
+            }
+            if let Some(n) = c.peek().filter(|n| n.trigger <= now)
+                && self.due.len() < MAX_PER_TICK
+            {
+                heap.push(Reverse((intra(&n), k)));
+            }
+        }
+        self.due_set = self.due.iter().map(|t| (t.pos, t.block)).collect();
+    }
+
+    /// Takes the next collected tick to run.
+    pub fn next_due(&mut self) -> Option<Tick> {
+        let t = self.due.pop_front()?;
+        self.due_set.remove(&(t.pos, t.block));
+        Some(t)
+    }
+
+    pub fn finish(&mut self) {
+        self.due.clear();
+        self.due_set.clear();
+        self.chunks.retain(|_, c| !c.queue.is_empty());
+    }
+
+    /// Every waiting tick, in drain order.
+    pub fn all(&self) -> Vec<Tick> {
+        let mut v: Vec<Tick> = self
+            .chunks
+            .values()
+            .flat_map(|c| {
+                c.queue.iter().map(|(&(trigger, priority, sub), &(pos, block))| Tick {
+                    pos,
+                    block,
+                    trigger,
+                    priority,
+                    sub,
+                })
+            })
+            .collect();
+        v.sort_by_key(|t| (t.trigger, t.priority, t.sub));
+        v
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.chunks.values().all(|c| c.queue.is_empty())
+    }
+}

@@ -1,0 +1,273 @@
+//! A fast copy of the game's redstone, driven by the game data a bench server dumps.
+//!
+//! The simulator mirrors the game's code paths and their order: block setting, neighbour and
+//! shape updates, scheduled ticks, block events and block entity ticks. Blocks it does not copy
+//! are reported in [`Sim::notes`] so the result can be checked on the real game.
+
+mod ac;
+mod act;
+mod behave;
+pub mod blocks;
+mod diode;
+mod level;
+mod piston;
+mod rail;
+mod signal;
+pub mod ticks;
+mod wire;
+pub mod world;
+
+use blocks::{Kind, Props};
+use rdk_core::data::{GameData, StateId};
+use rdk_core::{Area, Pos};
+use serde::Serialize;
+use std::collections::{HashSet, VecDeque};
+use std::sync::Arc;
+use ticks::Ticks;
+use world::{Entities, Fx};
+
+/// Which part of a game tick a change happened in, named as the real-mode trace names it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Phase {
+    Action,
+    Tick,
+    BlockTick,
+    FluidTick,
+    RandomTick,
+    BlockEvent,
+    Entity,
+    BlockEntity,
+}
+
+impl Phase {
+    pub fn name(self) -> &'static str {
+        match self {
+            Phase::Action => "action",
+            Phase::Tick => "tick",
+            Phase::BlockTick => "block_tick",
+            Phase::FluidTick => "fluid_tick",
+            Phase::RandomTick => "random_tick",
+            Phase::BlockEvent => "block_event",
+            Phase::Entity => "entity",
+            Phase::BlockEntity => "block_entity",
+        }
+    }
+}
+
+/// One recorded block change.
+#[derive(Clone, Copy, Debug)]
+pub struct Change {
+    pub tick: u64,
+    pub phase: Phase,
+    pub pos: Pos,
+    pub from: StateId,
+    pub to: StateId,
+}
+
+/// Something the simulator could not copy faithfully; check it on the real game.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
+pub struct Note {
+    pub pos: Pos,
+    pub block: String,
+    pub what: String,
+}
+
+/// A block that broke and dropped as an item.
+#[derive(Clone, Debug, Serialize)]
+pub struct Dropped {
+    pub tick: u64,
+    pub pos: Pos,
+    pub state: String,
+}
+
+/// How redstone wire computes power.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Wires {
+    /// The game's `DefaultRedstoneWireEvaluator`.
+    Vanilla,
+    /// Alternate Current with its default update order.
+    AlternateCurrent,
+}
+
+/// Rules that change mechanics, taken from the loaded mods and the profile.
+#[derive(Clone, Debug, Serialize)]
+pub struct Rules {
+    pub wires: Wires,
+    /// Josanism's door sync: using a door, trapdoor or fence gate also moves its twin.
+    pub double_doors: bool,
+}
+
+impl Rules {
+    /// The rules the loaded mods imply.
+    pub fn detect(data: &GameData) -> Rules {
+        Rules {
+            wires: if data.has_mod("alternate-current") { Wires::AlternateCurrent } else { Wires::Vanilla },
+            double_doors: false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct BlockEvent {
+    pub pos: Pos,
+    pub block: u32,
+    pub a: i32,
+    pub b: i32,
+}
+
+/// The neighbour update queue, as `CollectingNeighborUpdater`.
+#[derive(Clone, Default)]
+pub(crate) struct Updater {
+    pub stack: Vec<level::Update>,
+    pub added: Vec<level::Update>,
+    pub count: u32,
+}
+
+/// One simulated world.
+#[derive(Clone)]
+pub struct Sim {
+    pub(crate) p: Arc<Props>,
+    pub(crate) rules: Rules,
+    pub(crate) world: world::Blocks,
+    pub(crate) bes: Entities,
+    pub(crate) ticks: Ticks,
+    pub(crate) events: VecDeque<BlockEvent>,
+    pub(crate) event_set: HashSet<BlockEvent, std::hash::BuildHasherDefault<Fx>>,
+    pub(crate) up: Updater,
+    /// Game time; scheduled ticks are due by it.
+    pub(crate) time: u64,
+    sub: u64,
+    /// Game ticks run so far, the trace's clock.
+    pub(crate) ran: u64,
+    pub(crate) phase: Phase,
+    pub(crate) should_signal: bool,
+    pub(crate) torch_toggles: Vec<(Pos, u64)>,
+    pub(crate) ac: ac::Handler,
+    watch: Vec<Area>,
+    changes: Vec<Change>,
+    notes: Vec<Note>,
+    note_set: HashSet<(Pos, String)>,
+    dropped: Vec<Dropped>,
+}
+
+impl Sim {
+    pub fn new(data: Arc<GameData>, rules: Rules) -> Sim {
+        let p = Arc::new(Props::new(data));
+        let world = world::Blocks::new(p.t.air, p.t.void_air);
+        Sim {
+            p,
+            rules,
+            world,
+            bes: Entities::default(),
+            ticks: Ticks::default(),
+            events: VecDeque::new(),
+            event_set: HashSet::default(),
+            up: Updater::default(),
+            time: 0,
+            sub: 0,
+            ran: 0,
+            phase: Phase::Action,
+            should_signal: true,
+            torch_toggles: Vec::new(),
+            ac: ac::Handler::default(),
+            watch: Vec::new(),
+            changes: Vec::new(),
+            notes: Vec::new(),
+            note_set: HashSet::new(),
+            dropped: Vec::new(),
+        }
+    }
+
+    pub fn data(&self) -> &GameData {
+        &self.p.data
+    }
+
+    pub fn rules(&self) -> &Rules {
+        &self.rules
+    }
+
+    /// Game ticks run so far.
+    pub fn ticks_run(&self) -> u64 {
+        self.ran
+    }
+
+    pub fn get(&self, pos: Pos) -> StateId {
+        self.world.get(pos)
+    }
+
+    /// Every non-air block.
+    pub fn blocks(&self) -> impl Iterator<Item = (Pos, StateId)> + '_ {
+        self.world.iter()
+    }
+
+    pub fn kind(&self, s: StateId) -> Kind {
+        self.p.kind(s)
+    }
+
+    /// Records every change inside these areas from now on, clearing what was recorded.
+    pub fn watch(&mut self, areas: Vec<Area>) {
+        self.watch = areas;
+        self.changes.clear();
+    }
+
+    /// The changes recorded since the last call.
+    pub fn take_changes(&mut self) -> Vec<Change> {
+        std::mem::take(&mut self.changes)
+    }
+
+    /// Everything the simulator could not copy so far.
+    pub fn notes(&self) -> &[Note] {
+        &self.notes
+    }
+
+    pub fn take_notes(&mut self) -> Vec<Note> {
+        self.note_set.clear();
+        std::mem::take(&mut self.notes)
+    }
+
+    pub fn take_dropped(&mut self) -> Vec<Dropped> {
+        std::mem::take(&mut self.dropped)
+    }
+
+    /// Waiting scheduled ticks, in the order they will run.
+    pub fn scheduled(&self) -> Vec<ticks::Tick> {
+        self.ticks.all()
+    }
+
+    /// Delay of a scheduled tick from now.
+    pub fn delay(&self, t: &ticks::Tick) -> i64 {
+        t.trigger as i64 - self.time as i64
+    }
+
+    pub fn block_entity(&self, pos: Pos) -> Option<&world::BlockEntity> {
+        self.bes.get(pos)
+    }
+
+    pub(crate) fn note(&mut self, pos: Pos, what: impl Into<String>) {
+        let what = what.into();
+        if self.note_set.insert((pos, what.clone())) {
+            let block = self.p.info(self.world.get(pos)).id.trim_start_matches("minecraft:").to_string();
+            self.notes.push(Note { pos, block, what });
+        }
+    }
+
+    pub(crate) fn record(&mut self, pos: Pos, from: StateId, to: StateId) {
+        if from != to && self.watch.iter().any(|a| a.contains(pos)) {
+            let tick = if self.phase == Phase::Action { self.ran } else { self.ran + 1 };
+            self.changes.push(Change { tick, phase: self.phase, pos, from, to });
+        }
+    }
+
+    pub(crate) fn drop_at(&mut self, pos: Pos, state: StateId) {
+        let tick = if self.phase == Phase::Action { self.ran } else { self.ran + 1 };
+        let state = self.p.data.name(state).to_string();
+        self.dropped.push(Dropped { tick, pos, state });
+    }
+
+    pub(crate) fn next_sub(&mut self) -> u64 {
+        self.sub += 1;
+        self.sub - 1
+    }
+}

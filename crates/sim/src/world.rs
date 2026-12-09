@@ -1,0 +1,259 @@
+//! Block storage, block entities and their tickers.
+
+use rdk_core::data::StateId;
+use rdk_core::{Dir, Pos};
+use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
+
+/// A small fast hasher for positions and ids; the maps never see untrusted keys.
+#[derive(Default)]
+pub struct Fx(u64);
+
+impl Hasher for Fx {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.write_u64(b as u64);
+        }
+    }
+
+    fn write_u32(&mut self, n: u32) {
+        self.write_u64(n as u64);
+    }
+
+    fn write_i32(&mut self, n: i32) {
+        self.write_u64(n as u32 as u64);
+    }
+
+    fn write_u64(&mut self, n: u64) {
+        self.0 = (self.0.rotate_left(5) ^ n).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+
+    fn write_usize(&mut self, n: usize) {
+        self.write_u64(n as u64);
+    }
+}
+
+pub type FxMap<K, V> = HashMap<K, V, BuildHasherDefault<Fx>>;
+
+/// The overworld's build limits, which the bench world uses.
+pub const MIN_Y: i32 = -64;
+pub const MAX_Y: i32 = 319;
+
+pub fn in_bounds(p: Pos) -> bool {
+    (MIN_Y..=MAX_Y).contains(&p.y) && p.x.abs() < 30_000_000 && p.z.abs() < 30_000_000
+}
+
+/// Blocks in 16-cube sections; everything not stored is air.
+pub struct Blocks {
+    sections: FxMap<(i32, i32, i32), Box<[StateId; 4096]>>,
+    air: StateId,
+    void_air: StateId,
+}
+
+impl Blocks {
+    pub fn new(air: StateId, void_air: StateId) -> Blocks {
+        Blocks { sections: FxMap::default(), air, void_air }
+    }
+
+    fn key(p: Pos) -> ((i32, i32, i32), usize) {
+        ((p.x >> 4, p.y >> 4, p.z >> 4), (((p.y & 15) << 8) | ((p.z & 15) << 4) | (p.x & 15)) as usize)
+    }
+
+    pub fn get(&self, p: Pos) -> StateId {
+        if !in_bounds(p) {
+            return self.void_air;
+        }
+        let (k, i) = Self::key(p);
+        self.sections.get(&k).map_or(self.air, |s| s[i])
+    }
+
+    /// Stores a state and returns the one it replaced.
+    pub fn set(&mut self, p: Pos, s: StateId) -> StateId {
+        let (k, i) = Self::key(p);
+        let air = self.air;
+        if s == air && !self.sections.contains_key(&k) {
+            return air;
+        }
+        let sec = self.sections.entry(k).or_insert_with(|| Box::new([air; 4096]));
+        std::mem::replace(&mut sec[i], s)
+    }
+
+    /// Every stored non-air block.
+    pub fn iter(&self) -> impl Iterator<Item = (Pos, StateId)> + '_ {
+        let air = self.air;
+        self.sections.iter().flat_map(move |(&(sx, sy, sz), sec)| {
+            sec.iter().enumerate().filter(move |(_, s)| **s != air).map(move |(i, &s)| {
+                let i = i as i32;
+                (Pos::new(sx * 16 + (i & 15), sy * 16 + (i >> 8), sz * 16 + ((i >> 4) & 15)), s)
+            })
+        })
+    }
+}
+
+impl Clone for Blocks {
+    fn clone(&self) -> Self {
+        Blocks { sections: self.sections.clone(), air: self.air, void_air: self.void_air }
+    }
+}
+
+/// A block moving with a piston, as `PistonMovingBlockEntity`.
+#[derive(Clone, Debug)]
+pub struct Moving {
+    pub moved: StateId,
+    pub dir: Dir,
+    pub extending: bool,
+    pub source: bool,
+    pub progress: f32,
+    pub progress_o: f32,
+    pub last_ticked: u64,
+}
+
+impl Moving {
+    pub fn push_dir(&self) -> Dir {
+        if self.extending { self.dir } else { self.dir.opposite() }
+    }
+}
+
+/// One stack in a container: item id, count and the item's stack limit.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stack {
+    pub item: String,
+    pub count: u32,
+    pub max: u32,
+}
+
+#[derive(Clone, Debug)]
+pub enum Data {
+    Comparator { output: i32 },
+    Moving(Moving),
+    Container { size: usize, slots: Vec<(usize, Stack)> },
+    Other,
+}
+
+/// A block entity, with the tag it was set from so it can be read back unchanged.
+#[derive(Clone, Debug)]
+pub struct BlockEntity {
+    pub uid: u64,
+    pub data: Data,
+    pub nbt: Option<rdk_core::nbt::Nbt>,
+}
+
+/// Block entities and the order the game ticks them in, as `Level.blockEntityTickers`.
+#[derive(Clone, Default)]
+pub struct Entities {
+    pub map: FxMap<Pos, BlockEntity>,
+    next_uid: u64,
+    /// Ticker wrappers in game order; each points at the block entity it currently ticks.
+    tickers: Vec<Option<(Pos, u64)>>,
+    pending: Vec<Option<(Pos, u64)>>,
+    ticking: bool,
+    /// Which wrapper serves each position, as `LevelChunk.tickersInLevel`.
+    wrappers: FxMap<Pos, (bool, usize)>,
+}
+
+impl Entities {
+    pub fn get(&self, p: Pos) -> Option<&BlockEntity> {
+        self.map.get(&p)
+    }
+
+    pub fn get_mut(&mut self, p: Pos) -> Option<&mut BlockEntity> {
+        self.map.get_mut(&p)
+    }
+
+    pub fn moving(&self, p: Pos) -> Option<&Moving> {
+        match self.map.get(&p).map(|b| &b.data) {
+            Some(Data::Moving(m)) => Some(m),
+            _ => None,
+        }
+    }
+
+    /// Adds a block entity, as `LevelChunk.addAndRegisterBlockEntity`; `ticks` says whether it has a ticker.
+    pub fn add(&mut self, p: Pos, data: Data, nbt: Option<rdk_core::nbt::Nbt>, ticks: bool) {
+        self.next_uid += 1;
+        let uid = self.next_uid;
+        self.map.insert(p, BlockEntity { uid, data, nbt });
+        if !ticks {
+            self.remove_ticker(p);
+            return;
+        }
+        match self.wrappers.get(&p) {
+            Some(&(pending, i)) => {
+                let list = if pending { &mut self.pending } else { &mut self.tickers };
+                list[i] = Some((p, uid));
+            }
+            None => {
+                let pending = self.ticking;
+                let list = if pending { &mut self.pending } else { &mut self.tickers };
+                list.push(Some((p, uid)));
+                self.wrappers.insert(p, (pending, list.len() - 1));
+            }
+        }
+    }
+
+    /// Removes a block entity and its ticker, as `LevelChunk.removeBlockEntity`.
+    pub fn remove(&mut self, p: Pos) -> Option<BlockEntity> {
+        let be = self.map.remove(&p);
+        self.remove_ticker(p);
+        be
+    }
+
+    fn remove_ticker(&mut self, p: Pos) {
+        if let Some((pending, i)) = self.wrappers.remove(&p) {
+            let list = if pending { &mut self.pending } else { &mut self.tickers };
+            list[i] = None;
+        }
+    }
+
+    /// Starts the block entity phase and returns how many tickers to visit.
+    pub fn begin(&mut self) -> usize {
+        self.ticking = true;
+        if !self.pending.is_empty() {
+            let base = self.tickers.len();
+            for (i, t) in self.pending.drain(..).enumerate() {
+                if let Some((p, _)) = t
+                    && let Some(w) = self.wrappers.get_mut(&p)
+                {
+                    *w = (false, base + i);
+                }
+                self.tickers.push(t);
+            }
+        }
+        self.tickers.len()
+    }
+
+    /// The live ticker at `i`, if its block entity still exists.
+    pub fn ticker(&self, i: usize) -> Option<Pos> {
+        let (p, uid) = self.tickers.get(i).copied().flatten()?;
+        (self.map.get(&p).map(|b| b.uid) == Some(uid)).then_some(p)
+    }
+
+    /// Ends the phase, dropping removed tickers while keeping the order of the rest.
+    pub fn end(&mut self) {
+        let map = &self.map;
+        let mut kept = Vec::with_capacity(self.tickers.len());
+        for t in self.tickers.drain(..) {
+            if let Some((p, uid)) = t
+                && map.get(&p).map(|b| b.uid) == Some(uid)
+            {
+                kept.push(t);
+            }
+        }
+        self.tickers = kept;
+        self.wrappers.retain(|_, (pending, _)| *pending);
+        for (i, t) in self.tickers.iter().enumerate() {
+            if let Some((p, _)) = t {
+                self.wrappers.insert(*p, (false, i));
+            }
+        }
+        self.ticking = false;
+    }
+
+    /// Positions of ticking block entities, in tick order.
+    pub fn ticking(&self) -> Vec<Pos> {
+        self.tickers.iter().chain(&self.pending).filter_map(|t| t.map(|(p, _)| p)).collect()
+    }
+}

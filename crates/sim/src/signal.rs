@@ -1,0 +1,308 @@
+//! Reading signals, as `SignalGetter` and each block's `getSignal` and `getDirectSignal`.
+
+use crate::Sim;
+use crate::blocks::{Kind, P};
+use crate::world::Data;
+use rdk_core::data::{StateId, Support, flags};
+use rdk_core::{Dir, Pos};
+
+impl Sim {
+    /// `isRedstoneConductor`.
+    pub(crate) fn conductor(&self, s: StateId) -> bool {
+        self.p.has_flag(s, flags::CONDUCTOR)
+    }
+
+    /// `isSignalSource`; wire stops being one while it measures its own input.
+    pub(crate) fn signal_source(&self, s: StateId) -> bool {
+        if self.p.kind(s) == Kind::Wire { self.should_signal } else { self.p.has_flag(s, flags::SIGNAL_SOURCE) }
+    }
+
+    pub(crate) fn sturdy(&self, s: StateId, face: Dir, support: Support) -> bool {
+        self.p.data.state(s).sturdy(face, support)
+    }
+
+    /// `isFaceSturdy` with full support.
+    pub(crate) fn sturdy_at(&self, pos: Pos, face: Dir) -> bool {
+        self.sturdy(self.get(pos), face, Support::Full)
+    }
+
+    pub(crate) fn is_diode(&self, s: StateId) -> bool {
+        matches!(self.p.kind(s), Kind::Repeater | Kind::Comparator)
+    }
+
+    /// The face a lever or button is attached through, as `getConnectedDirection`.
+    pub(crate) fn attached_dir(&self, s: StateId) -> Dir {
+        match self.p.text(s, P::Face) {
+            "ceiling" => Dir::Down,
+            "floor" => Dir::Up,
+            _ => self.p.dir(s, P::Facing),
+        }
+    }
+
+    /// `ownSignal`.
+    pub(crate) fn own_signal(&self, s: StateId, pos: Pos) -> i32 {
+        let p = &self.p;
+        match p.kind(s) {
+            Kind::Wire => p.index(s, P::Power) as i32,
+            Kind::Repeater => {
+                if p.flag(s, P::Powered) {
+                    15
+                } else {
+                    0
+                }
+            }
+            Kind::Comparator => {
+                if p.flag(s, P::Powered) {
+                    self.comparator_output(pos)
+                } else {
+                    0
+                }
+            }
+            Kind::RedstoneTorch | Kind::RedstoneWallTorch => {
+                if p.flag(s, P::Lit) {
+                    15
+                } else {
+                    0
+                }
+            }
+            Kind::Observer | Kind::Lever | Kind::Button | Kind::DetectorRail => {
+                if p.flag(s, P::Powered) {
+                    15
+                } else {
+                    0
+                }
+            }
+            Kind::PressurePlate => {
+                if p.has(s, P::Power) {
+                    p.index(s, P::Power) as i32
+                } else if p.flag(s, P::Powered) {
+                    15
+                } else {
+                    0
+                }
+            }
+            Kind::Target | Kind::DaylightDetector => p.index(s, P::Power) as i32,
+            _ => self.data_signal(s, Dir::Up, false),
+        }
+    }
+
+    pub(crate) fn comparator_output(&self, pos: Pos) -> i32 {
+        match self.bes.get(pos).map(|b| &b.data) {
+            Some(Data::Comparator { output }) => *output,
+            _ => 0,
+        }
+    }
+
+    fn data_signal(&self, s: StateId, dir: Dir, strong: bool) -> i32 {
+        let st = self.p.data.state(s);
+        let a = if strong { st.strong } else { st.weak };
+        a.map_or(0, |a| a[dir.index()] as i32)
+    }
+
+    /// `BlockState.getSignal`. `dir` points from the asking block to this one, as the game passes it.
+    pub(crate) fn state_signal(&self, s: StateId, pos: Pos, dir: Dir) -> i32 {
+        let p = &self.p;
+        match p.kind(s) {
+            Kind::Wire => self.wire_signal(s, pos, dir),
+            Kind::Repeater | Kind::Comparator | Kind::Observer => {
+                if p.dir(s, P::Facing) == dir {
+                    self.own_signal(s, pos)
+                } else {
+                    0
+                }
+            }
+            Kind::RedstoneTorch => {
+                if dir != Dir::Up {
+                    self.own_signal(s, pos)
+                } else {
+                    0
+                }
+            }
+            Kind::RedstoneWallTorch => {
+                if p.dir(s, P::Facing) != dir {
+                    self.own_signal(s, pos)
+                } else {
+                    0
+                }
+            }
+            Kind::Lever
+            | Kind::Button
+            | Kind::Target
+            | Kind::PressurePlate
+            | Kind::DetectorRail
+            | Kind::DaylightDetector => self.own_signal(s, pos),
+            _ => self.data_signal(s, dir, false),
+        }
+    }
+
+    /// `BlockState.getDirectSignal`.
+    pub(crate) fn state_direct_signal(&self, s: StateId, pos: Pos, dir: Dir) -> i32 {
+        let p = &self.p;
+        match p.kind(s) {
+            Kind::Wire => {
+                if self.should_signal {
+                    self.wire_signal(s, pos, dir)
+                } else {
+                    0
+                }
+            }
+            Kind::Repeater | Kind::Comparator | Kind::Observer => self.state_signal(s, pos, dir),
+            Kind::RedstoneTorch | Kind::RedstoneWallTorch => {
+                if dir == Dir::Down {
+                    self.state_signal(s, pos, dir)
+                } else {
+                    0
+                }
+            }
+            Kind::Lever | Kind::Button => {
+                if p.flag(s, P::Powered) && self.attached_dir(s) == dir {
+                    15
+                } else {
+                    0
+                }
+            }
+            Kind::PressurePlate | Kind::DetectorRail => {
+                if dir == Dir::Up {
+                    self.own_signal(s, pos)
+                } else {
+                    0
+                }
+            }
+            Kind::Target | Kind::DaylightDetector => 0,
+            _ => self.data_signal(s, dir, true),
+        }
+    }
+
+    /// `SignalGetter.getDirectSignal`.
+    pub(crate) fn direct_signal(&self, pos: Pos, dir: Dir) -> i32 {
+        self.state_direct_signal(self.get(pos), pos, dir)
+    }
+
+    /// `SignalGetter.getDirectSignalTo`: the strongest strong power into a block.
+    pub(crate) fn direct_signal_to(&self, pos: Pos) -> i32 {
+        let mut best = 0;
+        for d in Dir::ALL {
+            best = best.max(self.direct_signal(pos.offset(d), d));
+            if best >= 15 {
+                return best;
+            }
+        }
+        best
+    }
+
+    /// `SignalGetter.getSignal`: the signal from the block at `pos` toward `dir`, counting strong power through conductors.
+    pub(crate) fn signal(&self, pos: Pos, dir: Dir) -> i32 {
+        let s = self.get(pos);
+        let sig = self.state_signal(s, pos, dir);
+        if self.conductor(s) { sig.max(self.direct_signal_to(pos)) } else { sig }
+    }
+
+    pub(crate) fn has_signal(&self, pos: Pos, dir: Dir) -> bool {
+        self.signal(pos, dir) > 0
+    }
+
+    /// `SignalGetter.hasNeighborSignal`.
+    pub(crate) fn has_neighbor_signal(&self, pos: Pos) -> bool {
+        Dir::ALL.iter().any(|&d| self.signal(pos.offset(d), d) > 0)
+    }
+
+    /// `SignalGetter.getBestNeighborSignal`.
+    pub(crate) fn best_neighbor_signal(&self, pos: Pos) -> i32 {
+        let mut best = 0;
+        for d in Dir::ALL {
+            let s = self.signal(pos.offset(d), d);
+            if s >= 15 {
+                return 15;
+            }
+            best = best.max(s);
+        }
+        best
+    }
+
+    /// `SignalGetter.getControlInputSignal`: a diode's side input.
+    pub(crate) fn control_input_signal(&self, pos: Pos, dir: Dir, only_diodes: bool) -> i32 {
+        let s = self.get(pos);
+        if only_diodes {
+            if self.is_diode(s) { self.direct_signal(pos, dir) } else { 0 }
+        } else if self.is(s, self.p.t.redstone_block) {
+            15
+        } else if self.p.kind(s) == Kind::Wire {
+            self.p.index(s, P::Power) as i32
+        } else if self.signal_source(s) {
+            self.direct_signal(pos, dir)
+        } else {
+            0
+        }
+    }
+
+    /// `shouldRedstoneWireConnectTo`.
+    pub(crate) fn wire_connects(&self, s: StateId, dir: Option<Dir>) -> bool {
+        let p = &self.p;
+        match p.kind(s) {
+            Kind::Wire => true,
+            Kind::Repeater => {
+                let f = p.dir(s, P::Facing);
+                dir == Some(f) || dir == Some(f.opposite())
+            }
+            Kind::Observer => dir == Some(p.dir(s, P::Facing)),
+            _ => self.signal_source(s) && dir.is_some(),
+        }
+    }
+
+    /// `getAnalogOutputSignal`, for blocks with `hasAnalogOutputSignal`.
+    pub(crate) fn analog(&self, s: StateId, pos: Pos) -> i32 {
+        let info = self.p.info(s);
+        if info.is_a("ChestBlock") {
+            return self.chest_signal(s, pos);
+        }
+        if let Some(n) = self.container_signal(pos) {
+            return n;
+        }
+        self.p.data.state(s).analog.max(0) as i32
+    }
+
+    fn container_signal(&self, pos: Pos) -> Option<i32> {
+        match self.bes.get(pos).map(|b| &b.data) {
+            Some(Data::Container { size, slots }) => {
+                let total: f32 = slots.iter().map(|(_, st)| st.count as f32 / st.max.max(1) as f32).sum();
+                Some(lerp_discrete(total / *size as f32))
+            }
+            _ => None,
+        }
+    }
+
+    /// `ChestBlock.getContainer`: a blocked chest reads as empty; a double chest reads both halves.
+    fn chest_signal(&self, s: StateId, pos: Pos) -> i32 {
+        let blocked = |at: Pos| self.conductor(self.get(at.above()));
+        if blocked(pos) {
+            return 0;
+        }
+        let ty = if self.p.has(s, P::Type) { self.p.text(s, P::Type) } else { "single" };
+        let (mut total, mut size) = (0.0f32, 0usize);
+        let mut add = |at: Pos| {
+            if let Some(Data::Container { size: n, slots }) = self.bes.get(at).map(|b| &b.data) {
+                total += slots.iter().map(|(_, st)| st.count as f32 / st.max.max(1) as f32).sum::<f32>();
+                size += n;
+            }
+        };
+        add(pos);
+        if ty != "single" {
+            let f = self.p.dir(s, P::Facing);
+            let other = pos.offset(if ty == "left" { f.clockwise() } else { f.counter_clockwise() });
+            let os = self.get(other);
+            if self.block(os) == self.block(s) && self.p.text(os, P::Type) != "single" && self.p.dir(os, P::Facing) == f
+            {
+                if blocked(other) {
+                    return 0;
+                }
+                add(other);
+            }
+        }
+        if size == 0 { 0 } else { lerp_discrete(total / size as f32) }
+    }
+}
+
+/// `Mth.lerpDiscrete(t, 0, 15)`.
+fn lerp_discrete(t: f32) -> i32 {
+    (t * 14.0).floor() as i32 + if t > 0.0 { 1 } else { 0 }
+}

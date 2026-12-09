@@ -1,0 +1,419 @@
+//! Each block's reactions, dispatched by kind: `neighborChanged`, `updateShape`, `canSurvive`,
+//! `onPlace`, `affectNeighborsAfterRemoval`, `tick` and `triggerEvent`.
+
+use crate::Sim;
+use crate::blocks::{Kind, P};
+use crate::level::flag;
+use crate::ticks::priority;
+use rdk_core::data::{StateId, Support};
+use rdk_core::{Dir, Pos};
+
+/// Instruments that sound from a head above a note block, as `worksAboveNoteBlock`.
+const HEAD_INSTRUMENTS: &[&str] =
+    &["zombie", "skeleton", "creeper", "dragon", "wither_skeleton", "piglin", "custom_head"];
+
+impl Sim {
+    pub(crate) fn handle_neighbor_changed(&mut self, s: StateId, pos: Pos, block: u32, moved: bool) {
+        match self.p.kind(s) {
+            Kind::Wire => self.wire_neighbor_changed(s, pos),
+            Kind::Repeater | Kind::Comparator => self.diode_neighbor_changed(s, pos),
+            Kind::RedstoneTorch | Kind::RedstoneWallTorch => self.torch_neighbor_changed(s, pos),
+            Kind::Lamp => {
+                let lit = self.p.flag(s, P::Lit);
+                if lit != self.has_neighbor_signal(pos) {
+                    if lit {
+                        self.schedule(pos, self.block(s), 4, priority::NORMAL);
+                    } else {
+                        self.set_block(pos, self.p.cycle(s, P::Lit), flag::CLIENTS);
+                    }
+                }
+            }
+            Kind::Piston => self.piston_check(s, pos),
+            Kind::PistonHead => self.head_neighbor_changed(s, pos, block),
+            Kind::NoteBlock => {
+                let signal = self.has_neighbor_signal(pos);
+                if signal != self.p.flag(s, P::Powered) {
+                    if signal {
+                        self.play_note(s, pos);
+                    }
+                    self.set_block(pos, self.p.with_flag(s, P::Powered, signal), flag::ALL);
+                }
+            }
+            Kind::Door => self.door_neighbor_changed(s, pos, block),
+            Kind::Trapdoor => {
+                let signal = self.has_neighbor_signal(pos);
+                if signal != self.p.flag(s, P::Powered) {
+                    let mut n = s;
+                    if self.p.flag(s, P::Open) != signal {
+                        n = self.p.with_flag(n, P::Open, signal);
+                    }
+                    self.set_block(pos, self.p.with_flag(n, P::Powered, signal), flag::CLIENTS);
+                    if self.p.flag(s, P::Waterlogged) {
+                        self.note(pos, "waterlogged; the water's flow is not simulated");
+                    }
+                }
+            }
+            Kind::FenceGate => {
+                let power = self.has_neighbor_signal(pos);
+                if self.p.flag(s, P::Powered) != power {
+                    let n = self.p.with_flag(self.p.with_flag(s, P::Powered, power), P::Open, power);
+                    self.set_block(pos, n, flag::CLIENTS);
+                }
+            }
+            Kind::Hopper => self.hopper_check(s, pos),
+            Kind::Dispenser => {
+                let trigger = self.has_neighbor_signal(pos) || self.has_neighbor_signal(pos.above());
+                self.trigger_block(s, pos, trigger);
+            }
+            Kind::Crafter => {
+                let trigger = self.has_neighbor_signal(pos);
+                self.trigger_block(s, pos, trigger);
+            }
+            Kind::CopperBulb => self.bulb_check(s, pos),
+            Kind::Rail | Kind::PoweredRail | Kind::DetectorRail => self.rail_neighbor_changed(s, pos, block, moved),
+            Kind::Tnt => self.tnt_check(pos),
+            Kind::Unmodelled if self.p.info(s).overrides("neighborChanged") => {
+                self.note(pos, "reacts to neighbour updates in a way the simulator does not copy")
+            }
+            _ => {}
+        }
+    }
+
+    /// `BlockState.updateShape`: the state the block becomes when its neighbour toward `dir` changes.
+    pub(crate) fn update_shape(&mut self, s: StateId, pos: Pos, dir: Dir, _npos: Pos, ns: StateId) -> StateId {
+        match self.p.kind(s) {
+            Kind::Wire => self.wire_update_shape(s, pos, dir, ns),
+            Kind::Repeater => self.repeater_update_shape(s, pos, dir, ns),
+            Kind::Comparator => {
+                if dir == Dir::Down && !self.diode_can_survive_on(ns) {
+                    self.air()
+                } else {
+                    s
+                }
+            }
+            Kind::RedstoneTorch | Kind::Torch => {
+                if dir == Dir::Down && !self.can_survive(s, pos) {
+                    self.air()
+                } else {
+                    s
+                }
+            }
+            Kind::RedstoneWallTorch | Kind::WallTorch => {
+                if dir.opposite() == self.p.dir(s, P::Facing) && !self.can_survive(s, pos) { self.air() } else { s }
+            }
+            Kind::Lever | Kind::Button => {
+                if self.attached_dir(s).opposite() == dir && !self.can_survive(s, pos) {
+                    self.air()
+                } else {
+                    s
+                }
+            }
+            Kind::PressurePlate => {
+                if dir == Dir::Down && !self.can_survive(s, pos) {
+                    self.air()
+                } else {
+                    s
+                }
+            }
+            Kind::Observer => self.observer_update_shape(s, pos, dir),
+            Kind::PistonHead => {
+                if dir.opposite() == self.p.dir(s, P::Facing) && !self.head_can_survive(s, pos) {
+                    self.air()
+                } else {
+                    s
+                }
+            }
+            Kind::NoteBlock => {
+                if dir.axis() == rdk_core::Axis::Y {
+                    self.note_instrument(s, pos)
+                } else {
+                    s
+                }
+            }
+            Kind::Door => self.door_update_shape(s, pos, dir, ns),
+            Kind::FenceGate => {
+                if self.p.dir(s, P::Facing).clockwise().axis() != dir.axis() {
+                    s
+                } else {
+                    let in_wall = self.is_wall(ns) || self.is_wall(self.get(pos.offset(dir.opposite())));
+                    self.p.with_flag(s, P::InWall, in_wall)
+                }
+            }
+            Kind::Carpet => {
+                if !self.can_survive(s, pos) {
+                    self.air()
+                } else {
+                    s
+                }
+            }
+            Kind::Trapdoor | Kind::Rail | Kind::PoweredRail | Kind::DetectorRail => {
+                if self.p.has(s, P::Waterlogged) && self.p.flag(s, P::Waterlogged) {
+                    self.note(pos, "waterlogged; the water's flow is not simulated");
+                }
+                s
+            }
+            Kind::Unmodelled | Kind::Plain if self.p.info(s).overrides("updateShape") => {
+                self.note(pos, "its shape follows its neighbours, which the simulator does not copy");
+                s
+            }
+            _ => s,
+        }
+    }
+
+    /// `BlockState.canSurvive`.
+    pub(crate) fn can_survive(&self, s: StateId, pos: Pos) -> bool {
+        let below = self.get(pos.below());
+        match self.p.kind(s) {
+            Kind::Wire => self.wire_can_survive_on(below),
+            Kind::Repeater | Kind::Comparator => self.diode_can_survive_on(below),
+            Kind::RedstoneTorch | Kind::Torch => self.sturdy(below, Dir::Up, Support::Center),
+            Kind::RedstoneWallTorch | Kind::WallTorch => {
+                let f = self.p.dir(s, P::Facing);
+                self.sturdy_at(pos.offset(f.opposite()), f)
+            }
+            Kind::Lever | Kind::Button => {
+                let d = self.attached_dir(s).opposite();
+                self.sturdy_at(pos.offset(d), d.opposite())
+            }
+            Kind::PressurePlate => {
+                self.sturdy(below, Dir::Up, Support::Rigid) || self.sturdy(below, Dir::Up, Support::Center)
+            }
+            Kind::PistonHead => self.head_can_survive(s, pos),
+            Kind::Door => {
+                if self.p.text(s, P::Half) == "lower" {
+                    self.sturdy(below, Dir::Up, Support::Full)
+                } else {
+                    self.is(below, self.block(s))
+                }
+            }
+            Kind::Carpet => !self.is_air(below),
+            Kind::Rail | Kind::PoweredRail | Kind::DetectorRail => self.sturdy(below, Dir::Up, Support::Rigid),
+            _ => true,
+        }
+    }
+
+    pub(crate) fn on_place(&mut self, s: StateId, pos: Pos, old: StateId, moved: bool) {
+        let fresh = self.block(old) != self.block(s);
+        match self.p.kind(s) {
+            Kind::Wire => self.wire_on_place(s, pos, old),
+            Kind::Repeater | Kind::Comparator => self.update_neighbors_in_front(pos, s),
+            Kind::RedstoneTorch | Kind::RedstoneWallTorch => self.torch_notify(s, pos),
+            Kind::Observer => self.observer_on_place(s, pos, old),
+            Kind::Piston => self.piston_on_place(s, pos, old),
+            Kind::Target => {
+                if fresh && self.p.index(s, P::Power) > 0 && !self.ticks.has(pos, self.block(s)) {
+                    self.set_block(pos, self.p.with_index(s, P::Power, 0), flag::CLIENTS | flag::KNOWN_SHAPE);
+                }
+            }
+            Kind::Hopper if fresh => self.hopper_check(s, pos),
+            Kind::CopperBulb if fresh => self.bulb_check(s, pos),
+            Kind::Rail | Kind::PoweredRail if fresh => {
+                self.rail_update_state(s, pos, moved);
+            }
+            Kind::DetectorRail if fresh => {
+                let s = self.rail_update_state(s, pos, moved);
+                self.detector_check(s, pos);
+            }
+            Kind::Tnt if fresh => self.tnt_check(pos),
+            Kind::Unmodelled if self.p.info(s).overrides("onPlace") => {
+                self.note(pos, "reacts to being placed in a way the simulator does not copy")
+            }
+            _ => {}
+        }
+    }
+
+    pub(crate) fn affect_neighbors_after_removal(&mut self, s: StateId, pos: Pos, moved: bool) {
+        match self.p.kind(s) {
+            Kind::Wire => self.wire_after_removal(s, pos, moved),
+            Kind::Repeater | Kind::Comparator if !moved => self.update_neighbors_in_front(pos, s),
+            Kind::RedstoneTorch | Kind::RedstoneWallTorch if !moved => self.torch_notify(s, pos),
+            Kind::Lever | Kind::Button if !moved && self.p.flag(s, P::Powered) => self.attached_notify(s, pos),
+            Kind::PressurePlate if !moved && self.own_signal(s, pos) > 0 => self.plate_notify(s, pos),
+            Kind::Observer => self.observer_after_removal(s, pos),
+            Kind::PistonHead => self.head_after_removal(s, pos),
+            Kind::Rail | Kind::PoweredRail | Kind::DetectorRail if !moved => {
+                let b = self.block(s);
+                if self.rail_shape(s).starts_with("ascending") {
+                    self.update_neighbors_at(pos.above(), b);
+                }
+                if self.p.kind(s) != Kind::Rail {
+                    self.update_neighbors_at(pos, b);
+                    self.update_neighbors_at(pos.below(), b);
+                }
+            }
+            _ => {
+                if crate::level::container_size(self.p.info(s)).is_some() {
+                    self.update_neighbour_for_output_signal(pos, self.block(s));
+                }
+            }
+        }
+    }
+
+    pub(crate) fn tick_block(&mut self, s: StateId, pos: Pos) {
+        match self.p.kind(s) {
+            Kind::Repeater | Kind::Comparator => self.diode_tick(s, pos),
+            Kind::RedstoneTorch | Kind::RedstoneWallTorch => self.torch_tick(s, pos),
+            Kind::Observer => self.observer_tick(s, pos),
+            Kind::Lamp => {
+                if self.p.flag(s, P::Lit) && !self.has_neighbor_signal(pos) {
+                    self.set_block(pos, self.p.cycle(s, P::Lit), flag::CLIENTS);
+                }
+            }
+            Kind::Button => {
+                if self.p.flag(s, P::Powered) {
+                    let n = self.p.with_flag(s, P::Powered, false);
+                    self.set_block(pos, n, flag::ALL);
+                    self.attached_notify(s, pos);
+                }
+            }
+            Kind::PressurePlate => {
+                if self.own_signal(s, pos) > 0 {
+                    let off = if self.p.has(s, P::Power) {
+                        self.p.with_index(s, P::Power, 0)
+                    } else {
+                        self.p.with_flag(s, P::Powered, false)
+                    };
+                    self.set_block(pos, off, flag::CLIENTS);
+                    self.plate_notify(s, pos);
+                }
+            }
+            Kind::DetectorRail => {
+                if self.p.flag(s, P::Powered) {
+                    self.detector_check(s, pos);
+                }
+            }
+            Kind::Target => {
+                if self.p.index(s, P::Power) != 0 {
+                    self.set_block(pos, self.p.with_index(s, P::Power, 0), flag::ALL);
+                }
+            }
+            Kind::Dispenser => self.note(pos, "fires; what it shoots or places is not simulated"),
+            Kind::Crafter => self.note(pos, "crafts; the crafted item is not simulated"),
+            Kind::Unmodelled | Kind::Plain => self.note(pos, "runs a scheduled tick the simulator does not copy"),
+            _ => {}
+        }
+    }
+
+    /// `BlockState.triggerEvent`.
+    pub(crate) fn trigger_event(&mut self, s: StateId, pos: Pos, a: i32, b: i32) -> bool {
+        match self.p.kind(s) {
+            Kind::Piston => self.piston_event(s, pos, a, b),
+            Kind::NoteBlock => true,
+            Kind::Unmodelled => {
+                self.note(pos, "runs a block event the simulator does not copy");
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// `BlockState.updateIndirectNeighbourShapes`.
+    pub(crate) fn update_indirect_neighbour_shapes(&mut self, s: StateId, pos: Pos, fl: u32, limit: i32) {
+        if self.p.kind(s) == Kind::Wire {
+            self.wire_indirect_shapes(s, pos, fl, limit);
+        }
+    }
+
+    // Levers, buttons and pressure plates.
+
+    /// The neighbour updates of a lever or button: around itself, then around the block it hangs on.
+    pub(crate) fn attached_notify(&mut self, s: StateId, pos: Pos) {
+        let b = self.block(s);
+        let front = self.attached_dir(s).opposite();
+        self.update_neighbors_at(pos, b);
+        self.update_neighbors_at(pos.offset(front), b);
+    }
+
+    fn plate_notify(&mut self, s: StateId, pos: Pos) {
+        let b = self.block(s);
+        self.update_neighbors_at(pos, b);
+        self.update_neighbors_at(pos.below(), b);
+    }
+
+    // Note blocks.
+
+    pub(crate) fn note_instrument(&self, s: StateId, pos: Pos) -> StateId {
+        let above = self.p.info(self.get(pos.above())).instrument.clone();
+        let inst = if HEAD_INSTRUMENTS.contains(&above.as_str()) {
+            above
+        } else {
+            let below = &self.p.info(self.get(pos.below())).instrument;
+            if HEAD_INSTRUMENTS.contains(&below.as_str()) { "harp".to_string() } else { below.clone() }
+        };
+        self.p.with_text(s, P::Instrument, &inst)
+    }
+
+    pub(crate) fn play_note(&mut self, s: StateId, pos: Pos) {
+        if HEAD_INSTRUMENTS.contains(&self.p.text(s, P::Instrument)) || self.is_air(self.get(pos.above())) {
+            self.block_event(pos, self.block(s), 0, 0);
+        }
+    }
+
+    // Doors, trapdoors and fence gates.
+
+    fn door_update_shape(&self, s: StateId, pos: Pos, dir: Dir, ns: StateId) -> StateId {
+        let lower = self.p.text(s, P::Half) == "lower";
+        if dir.axis() != rdk_core::Axis::Y || lower != (dir == Dir::Up) {
+            if lower && dir == Dir::Down && !self.can_survive(s, pos) { self.air() } else { s }
+        } else if self.p.kind(ns) == Kind::Door && self.p.text(ns, P::Half) != self.p.text(s, P::Half) {
+            self.p.with_text(ns, P::Half, self.p.text(s, P::Half))
+        } else {
+            self.air()
+        }
+    }
+
+    fn door_neighbor_changed(&mut self, s: StateId, pos: Pos, block: u32) {
+        let other = if self.p.text(s, P::Half) == "lower" { pos.above() } else { pos.below() };
+        let signal = self.has_neighbor_signal(pos) || self.has_neighbor_signal(other);
+        if self.block(s) != block && signal != self.p.flag(s, P::Powered) {
+            let n = self.p.with_flag(self.p.with_flag(s, P::Powered, signal), P::Open, signal);
+            self.set_block(pos, n, flag::CLIENTS);
+        }
+    }
+
+    fn is_wall(&self, s: StateId) -> bool {
+        self.p.info(s).has_tag("minecraft:walls")
+    }
+
+    // Containers and machines.
+
+    fn hopper_check(&mut self, s: StateId, pos: Pos) {
+        let on = !self.has_neighbor_signal(pos);
+        if on != self.p.flag(s, P::Enabled) {
+            self.set_block(pos, self.p.with_flag(s, P::Enabled, on), flag::CLIENTS);
+        }
+    }
+
+    /// The trigger of a dispenser, dropper or crafter.
+    fn trigger_block(&mut self, s: StateId, pos: Pos, trigger: bool) {
+        let triggered = self.p.flag(s, P::Triggered);
+        if trigger && !triggered {
+            self.schedule(pos, self.block(s), 4, priority::NORMAL);
+            self.set_block(pos, self.p.with_flag(s, P::Triggered, true), flag::CLIENTS);
+        } else if !trigger && triggered {
+            let mut n = self.p.with_flag(s, P::Triggered, false);
+            if self.p.has(n, P::Crafting) {
+                n = self.p.with_flag(n, P::Crafting, false);
+            }
+            self.set_block(pos, n, flag::CLIENTS);
+        }
+    }
+
+    fn bulb_check(&mut self, s: StateId, pos: Pos) {
+        let signal = self.has_neighbor_signal(pos);
+        if signal != self.p.flag(s, P::Powered) {
+            let mut n = s;
+            if !self.p.flag(s, P::Powered) {
+                n = self.p.cycle(n, P::Lit);
+            }
+            self.set_block(pos, self.p.with_flag(n, P::Powered, signal), flag::ALL);
+        }
+    }
+
+    fn tnt_check(&mut self, pos: Pos) {
+        if self.has_neighbor_signal(pos) {
+            self.note(pos, "primed; the explosion is not simulated");
+            self.remove_block(pos, false);
+        }
+    }
+}

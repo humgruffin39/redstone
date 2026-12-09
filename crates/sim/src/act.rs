@@ -1,0 +1,260 @@
+//! What a player or a command does to the world: placing, breaking and using blocks, and loading
+//! blocks without side effects. Mirrors `BlockItem.place`, `ServerPlayerGameMode.destroyBlock` and
+//! each block's `useWithoutItem`.
+
+use crate::Sim;
+use crate::blocks::{Kind, P};
+use crate::level::flag;
+use crate::ticks::priority;
+use rdk_core::data::StateId;
+use rdk_core::{Dir, Pos};
+
+impl Sim {
+    /// Writes a block with no updates or reactions, as loading a saved world does. Block entities
+    /// the block needs are created empty.
+    pub fn put(&mut self, pos: Pos, state: StateId) {
+        if !crate::world::in_bounds(pos) {
+            return;
+        }
+        let old = self.world.set(pos, state);
+        if old == state {
+            return;
+        }
+        if self.has_be(old) {
+            self.bes.remove(pos);
+        }
+        if self.has_be(state) && self.p.kind(state) != Kind::MovingPiston {
+            self.new_block_entity(pos, state);
+        }
+    }
+
+    /// Sets a block with neighbour updates, as `Level.setBlockAndUpdate` and `/setblock` do.
+    pub fn set(&mut self, pos: Pos, state: StateId) -> bool {
+        self.set_block(pos, state, flag::ALL)
+    }
+
+    /// The state a player's placement gives here when aiming for `want`: what the block decides on
+    /// its own, such as lamp light or wire connections, replaces the parts of `want` it controls;
+    /// settings that need clicks after placing, such as repeater delay, start at their defaults.
+    pub fn placement_state(&self, want: StateId, pos: Pos) -> StateId {
+        let p = &self.p;
+        let base = p.default_of(self.block(want));
+        let keep = |s: StateId, props: &[P]| {
+            props.iter().fold(s, |s, &q| if p.has(want, q) { p.with_index(s, q, p.index(want, q)) } else { s })
+        };
+        match p.kind(want) {
+            Kind::Wire => self.wire_placement(pos),
+            Kind::Repeater => {
+                let s = keep(base, &[P::Facing]);
+                p.with_flag(s, P::Locked, self.repeater_locked(pos, s))
+            }
+            Kind::Comparator | Kind::Observer | Kind::Piston => keep(base, &[P::Facing]),
+            Kind::RedstoneTorch => base,
+            Kind::RedstoneWallTorch | Kind::WallTorch => keep(base, &[P::Facing]),
+            Kind::Lever | Kind::Button => keep(base, &[P::Face, P::Facing]),
+            Kind::Lamp => p.with_flag(base, P::Lit, self.has_neighbor_signal(pos)),
+            Kind::Door => {
+                let open = self.has_neighbor_signal(pos) || self.has_neighbor_signal(pos.above());
+                let s = keep(base, &[P::Facing, P::Hinge]);
+                let s = p.with_text(s, P::Half, "lower");
+                p.with_flag(p.with_flag(s, P::Powered, open), P::Open, open)
+            }
+            Kind::Trapdoor => {
+                let open = self.has_neighbor_signal(pos);
+                let s = keep(base, &[P::Facing, P::Half]);
+                p.with_flag(p.with_flag(s, P::Powered, open), P::Open, open)
+            }
+            Kind::FenceGate => {
+                let open = self.has_neighbor_signal(pos);
+                let s = keep(base, &[P::Facing]);
+                let s = p.with_flag(p.with_flag(s, P::Powered, open), P::Open, open);
+                let f = p.dir(s, P::Facing);
+                let wall = |d: Dir| self.p.info(self.get(pos.offset(d))).has_tag("minecraft:walls");
+                p.with_flag(s, P::InWall, wall(f.clockwise()) || wall(f.counter_clockwise()))
+            }
+            Kind::NoteBlock => self.note_instrument(base, pos),
+            Kind::Hopper | Kind::Dispenser | Kind::Crafter => keep(base, &[P::Facing, P::Orientation]),
+            Kind::Rail | Kind::PoweredRail | Kind::DetectorRail => keep(base, &[P::Shape]),
+            Kind::DaylightDetector | Kind::Target | Kind::CopperBulb | Kind::PressurePlate => base,
+            _ => want,
+        }
+    }
+
+    /// A player places a block: `want` adjusted by [`Sim::placement_state`], then the block's
+    /// `setPlacedBy`. Returns the state placed, or `None` when it cannot stand here.
+    pub fn place(&mut self, pos: Pos, want: StateId) -> Option<StateId> {
+        let s = self.placement_state(want, pos);
+        if !self.can_survive(s, pos) || !self.p.has_flag(self.get(pos), rdk_core::data::flags::REPLACEABLE) {
+            return None;
+        }
+        if !self.set_block(pos, s, flag::ALL | flag::IMMEDIATE) {
+            return None;
+        }
+        let placed = self.get(pos);
+        if self.block(placed) == self.block(s) {
+            match self.p.kind(placed) {
+                Kind::Repeater | Kind::Comparator => self.diode_placed(placed, pos),
+                Kind::Piston => self.piston_check(placed, pos),
+                Kind::Door => {
+                    let upper = self.p.with_text(placed, P::Half, "upper");
+                    self.set_block(pos.above(), upper, flag::ALL);
+                }
+                _ => {}
+            }
+        }
+        Some(self.get(pos))
+    }
+
+    /// A player breaks a block: it drops and leaves air, or the fluid it held.
+    pub fn mine(&mut self, pos: Pos) -> bool {
+        let s = self.get(pos);
+        if self.is_air(s) {
+            return false;
+        }
+        self.drop_at(pos, s);
+        self.remove_block(pos, false)
+    }
+
+    /// A player uses a block with an empty hand, looking toward `facing`. Returns whether it reacted.
+    pub fn use_block(&mut self, pos: Pos, facing: Dir) -> bool {
+        let s = self.get(pos);
+        let p = self.p.clone();
+        let by_hand = || {
+            p.info(s).fields.get("type").and_then(|t| t.get("canOpenByHand")).and_then(|v| v.as_bool()).unwrap_or(true)
+        };
+        match p.kind(s) {
+            Kind::Lever => {
+                let n = p.cycle(s, P::Powered);
+                self.set_block(pos, n, flag::ALL);
+                self.attached_notify(n, pos);
+                true
+            }
+            Kind::Button => {
+                if p.flag(s, P::Powered) {
+                    return false;
+                }
+                self.set_block(pos, p.with_flag(s, P::Powered, true), flag::ALL);
+                self.attached_notify(s, pos);
+                let ticks = p.info(s).field_i64("ticksToStayPressed").unwrap_or(20) as i32;
+                self.schedule(pos, self.block(s), ticks, priority::NORMAL);
+                true
+            }
+            Kind::Repeater | Kind::Comparator => {
+                self.diode_use(s, pos);
+                true
+            }
+            Kind::Wire => self.wire_use(s, pos),
+            Kind::NoteBlock => {
+                let n = p.cycle(s, P::Note);
+                self.set_block(pos, n, flag::ALL);
+                self.play_note(n, pos);
+                true
+            }
+            Kind::Door if by_hand() => {
+                let n = p.cycle(s, P::Open);
+                self.set_block(pos, n, flag::CLIENTS | flag::IMMEDIATE);
+                if self.rules.double_doors {
+                    self.sync_double_door(pos);
+                }
+                true
+            }
+            Kind::Trapdoor if by_hand() => {
+                let n = p.cycle(s, P::Open);
+                self.set_block(pos, n, flag::CLIENTS);
+                if self.rules.double_doors {
+                    self.sync_trapdoors(pos);
+                }
+                true
+            }
+            Kind::FenceGate => {
+                let n = if p.flag(s, P::Open) {
+                    p.with_flag(s, P::Open, false)
+                } else {
+                    let s = if p.dir(s, P::Facing) == facing.opposite() { p.with_dir(s, P::Facing, facing) } else { s };
+                    p.with_flag(s, P::Open, true)
+                };
+                self.set_block(pos, n, flag::CLIENTS | flag::IMMEDIATE);
+                if self.rules.double_doors {
+                    self.sync_fence_gates(pos);
+                }
+                true
+            }
+            Kind::DaylightDetector => {
+                self.set_block(pos, p.cycle(s, P::Inverted), flag::CLIENTS);
+                self.note(pos, "its power follows the sky light, which the simulator does not track");
+                true
+            }
+            _ => false,
+        }
+    }
+
+    // Josanism's door sync, from its `DoorBlockMixin`, `TrapDoorBlockMixin` and `FenceGateBlockMixin`.
+
+    fn sync_double_door(&mut self, pos: Pos) {
+        let cur = self.get(pos);
+        if self.p.kind(cur) != Kind::Door {
+            return;
+        }
+        let p = self.p.clone();
+        let facing = p.dir(cur, P::Facing);
+        let left = p.text(cur, P::Hinge) == "left";
+        let open = p.flag(cur, P::Open);
+        let other = pos.offset(if left { facing.clockwise() } else { facing.counter_clockwise() });
+        let o = self.get(other);
+        if self.is(o, self.block(cur))
+            && p.dir(o, P::Facing) == facing
+            && p.text(o, P::Hinge) != p.text(cur, P::Hinge)
+            && p.text(o, P::Half) == p.text(cur, P::Half)
+            && p.flag(o, P::Open) != open
+        {
+            self.set_block(other, p.with_flag(o, P::Open, open), flag::CLIENTS | flag::IMMEDIATE);
+        }
+    }
+
+    fn sync_trapdoors(&mut self, pos: Pos) {
+        let cur = self.get(pos);
+        if self.p.kind(cur) != Kind::Trapdoor {
+            return;
+        }
+        let p = self.p.clone();
+        let facing = p.dir(cur, P::Facing);
+        let open = p.flag(cur, P::Open);
+        for d in Dir::HORIZONTAL {
+            let at = pos.offset(d);
+            let o = self.get(at);
+            if self.is(o, self.block(cur))
+                && p.text(o, P::Half) == p.text(cur, P::Half)
+                && p.flag(o, P::Open) != open
+                && p.dir(o, P::Facing).axis() == facing.axis()
+            {
+                self.set_block(at, p.with_flag(o, P::Open, open), flag::CLIENTS);
+            }
+        }
+    }
+
+    fn sync_fence_gates(&mut self, pos: Pos) {
+        let cur = self.get(pos);
+        if self.p.kind(cur) != Kind::FenceGate {
+            return;
+        }
+        let p = self.p.clone();
+        let facing = p.dir(cur, P::Facing);
+        let open = p.flag(cur, P::Open);
+        for d in [facing.clockwise(), facing.counter_clockwise(), Dir::Up, Dir::Down] {
+            let at = pos.offset(d);
+            let o = self.get(at);
+            if self.is(o, self.block(cur)) && p.dir(o, P::Facing).axis() == facing.axis() && p.flag(o, P::Open) != open
+            {
+                let n = p.with_dir(p.with_flag(o, P::Open, open), P::Facing, facing);
+                self.set_block(at, n, flag::CLIENTS | flag::IMMEDIATE);
+            }
+        }
+    }
+
+    /// Runs `n` game ticks.
+    pub fn run(&mut self, n: u64) {
+        for _ in 0..n {
+            self.tick();
+        }
+    }
+}

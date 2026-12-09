@@ -1,0 +1,412 @@
+//! The world's core mechanics: setting blocks, neighbour and shape updates, ticks and events.
+//! Mirrors `Level`, `ServerLevel`, `LevelChunk.setBlockState` and `CollectingNeighborUpdater`.
+
+use crate::blocks::Kind;
+use crate::ticks::Tick;
+use crate::world::{self, Data};
+use crate::{BlockEvent, Phase, Sim};
+use rdk_core::data::{StateId, flags};
+use rdk_core::{Dir, Pos};
+
+/// `Block.UPDATE_*` flags.
+pub mod flag {
+    pub const NEIGHBORS: u32 = 1;
+    pub const CLIENTS: u32 = 2;
+    pub const IMMEDIATE: u32 = 8;
+    pub const KNOWN_SHAPE: u32 = 16;
+    pub const SUPPRESS_DROPS: u32 = 32;
+    pub const MOVE_BY_PISTON: u32 = 64;
+    pub const SKIP_SHAPE_UPDATE_ON_WIRE: u32 = 128;
+    pub const SKIP_BLOCK_ENTITY_SIDEEFFECTS: u32 = 256;
+    pub const SKIP_ON_PLACE: u32 = 512;
+    pub const ALL: u32 = 3;
+}
+
+/// The limit on recursive shape updates, as `Block.UPDATE_LIMIT`.
+pub const UPDATE_LIMIT: i32 = 512;
+
+/// `NeighborUpdater.UPDATE_ORDER`.
+pub const UPDATE_ORDER: [Dir; 6] = [Dir::West, Dir::East, Dir::Down, Dir::Up, Dir::North, Dir::South];
+
+/// `BlockBehaviour.UPDATE_SHAPE_ORDER`.
+pub const SHAPE_ORDER: [Dir; 6] = [Dir::West, Dir::East, Dir::North, Dir::South, Dir::Down, Dir::Up];
+
+/// The game's default `max-chained-neighbor-updates`.
+const MAX_CHAINED: u32 = 1_000_000;
+
+/// A queued neighbour update, as the records in `CollectingNeighborUpdater`.
+#[derive(Clone, Debug)]
+pub enum Update {
+    Shape { dir: Dir, state: StateId, pos: Pos, from: Pos, flags: u32, limit: i32 },
+    Simple { pos: Pos, block: u32 },
+    Full { state: StateId, pos: Pos, block: u32, moved: bool },
+    Multi { source: Pos, block: u32, skip: Option<Dir>, idx: usize },
+}
+
+impl Sim {
+    pub(crate) fn block(&self, s: StateId) -> u32 {
+        self.p.block(s)
+    }
+
+    pub(crate) fn is(&self, s: StateId, block: u32) -> bool {
+        self.p.block(s) == block
+    }
+
+    pub(crate) fn air(&self) -> StateId {
+        self.p.t.air
+    }
+
+    pub(crate) fn is_air(&self, s: StateId) -> bool {
+        self.p.is_air(s)
+    }
+
+    pub(crate) fn has_be(&self, s: StateId) -> bool {
+        self.p.has_flag(s, flags::BLOCK_ENTITY)
+    }
+
+    /// `Level.setBlock`. Returns whether the block changed.
+    pub(crate) fn set_block(&mut self, pos: Pos, state: StateId, fl: u32) -> bool {
+        self.set_block_limit(pos, state, fl, UPDATE_LIMIT)
+    }
+
+    pub(crate) fn set_block_limit(&mut self, pos: Pos, state: StateId, fl: u32, limit: i32) -> bool {
+        if !world::in_bounds(pos) {
+            return false;
+        }
+        let Some(old) = self.chunk_set(pos, state, fl) else { return false };
+        let now = self.get(pos);
+        if now == state {
+            if fl & flag::NEIGHBORS != 0 {
+                self.update_neighbors_at(pos, self.block(old));
+                if self.p.has_flag(state, flags::ANALOG) {
+                    self.update_neighbour_for_output_signal(pos, self.block(state));
+                }
+            }
+            if fl & flag::KNOWN_SHAPE == 0 && limit > 0 {
+                let nf = fl & !(flag::CLIENTS | flag::SUPPRESS_DROPS);
+                self.update_indirect_neighbour_shapes(old, pos, nf, limit - 1);
+                self.update_neighbour_shapes(state, pos, nf, limit - 1);
+                self.update_indirect_neighbour_shapes(state, pos, nf, limit - 1);
+            }
+            self.record(pos, old, now);
+        }
+        true
+    }
+
+    /// `LevelChunk.setBlockState`: stores the state and runs removal and placement side effects.
+    fn chunk_set(&mut self, pos: Pos, state: StateId, fl: u32) -> Option<StateId> {
+        let old = self.world.get(pos);
+        if old == state {
+            return None;
+        }
+        self.world.set(pos, state);
+        let new_block = self.block(state);
+        let changed = self.block(old) != new_block;
+        let moved = fl & flag::MOVE_BY_PISTON != 0;
+        if changed && self.has_be(old) {
+            if fl & flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS == 0 {
+                self.pre_remove_side_effects(pos, old);
+            }
+            self.bes.remove(pos);
+        }
+        let rail = matches!(self.p.kind(state), Kind::Rail | Kind::PoweredRail | Kind::DetectorRail);
+        if (changed || rail) && (fl & flag::NEIGHBORS != 0 || moved) {
+            self.affect_neighbors_after_removal(old, pos, moved);
+        }
+        if self.block(self.world.get(pos)) != new_block {
+            return None;
+        }
+        if fl & flag::SKIP_ON_PLACE == 0 {
+            self.on_place(state, pos, old, moved);
+        }
+        if self.has_be(state) && self.block(self.world.get(pos)) == new_block && self.bes.get(pos).is_none() {
+            self.new_block_entity(pos, state);
+        }
+        Some(old)
+    }
+
+    /// `EntityBlock.newBlockEntity` for the blocks the simulator models.
+    pub(crate) fn new_block_entity(&mut self, pos: Pos, state: StateId) {
+        let info = self.p.info(state);
+        let data = match self.p.kind(state) {
+            Kind::MovingPiston => return,
+            Kind::Comparator => Data::Comparator { output: 0 },
+            _ => match container_size(info) {
+                Some(size) => Data::Container { size, slots: Vec::new() },
+                None => Data::Other,
+            },
+        };
+        self.bes.add(pos, data, None, false);
+    }
+
+    /// `BlockEntity.preRemoveSideEffects`.
+    fn pre_remove_side_effects(&mut self, pos: Pos, _old: StateId) {
+        let data = self.bes.get(pos).map(|b| b.data.clone());
+        match data {
+            Some(Data::Moving(_)) => self.final_tick(pos),
+            Some(Data::Container { slots, .. }) if !slots.is_empty() => self.note(pos, "its items spill out"),
+            _ => {}
+        }
+    }
+
+    /// `Level.removeBlock`.
+    pub(crate) fn remove_block(&mut self, pos: Pos, moved: bool) -> bool {
+        let fl = flag::ALL | if moved { flag::MOVE_BY_PISTON } else { 0 };
+        let fluid = self.fluid_left(pos);
+        self.set_block(pos, fluid, fl)
+    }
+
+    /// `Level.destroyBlock`.
+    pub(crate) fn destroy_block(&mut self, pos: Pos, drop: bool, limit: i32) -> bool {
+        let s = self.get(pos);
+        if self.is_air(s) {
+            return false;
+        }
+        if drop {
+            self.drop_at(pos, s);
+        }
+        let fluid = self.fluid_left(pos);
+        self.set_block_limit(pos, fluid, flag::ALL, limit)
+    }
+
+    /// The state a broken block leaves behind: its fluid, or air.
+    fn fluid_left(&mut self, pos: Pos) -> StateId {
+        let s = self.get(pos);
+        if !self.p.data.state(s).fluid.is_empty() && !self.p.has_flag(s, flags::FLUID) {
+            self.note(pos, "leaves water behind, which the simulator does not flow");
+        }
+        self.air()
+    }
+
+    /// `Block.updateOrDestroy`.
+    pub(crate) fn update_or_destroy(&mut self, old: StateId, new: StateId, pos: Pos, fl: u32, limit: i32) {
+        if new != old {
+            if self.is_air(new) {
+                self.destroy_block(pos, fl & flag::SUPPRESS_DROPS == 0, limit);
+            } else {
+                self.set_block_limit(pos, new, fl & !flag::SUPPRESS_DROPS, limit);
+            }
+        }
+    }
+
+    /// `Block.updateFromNeighbourShapes`.
+    pub(crate) fn update_from_neighbour_shapes(&mut self, state: StateId, pos: Pos) -> StateId {
+        let mut s = state;
+        for d in SHAPE_ORDER {
+            let n = pos.offset(d);
+            let ns = self.get(n);
+            s = self.update_shape(s, pos, d, n, ns);
+        }
+        s
+    }
+
+    /// `BlockState.updateNeighbourShapes`.
+    pub(crate) fn update_neighbour_shapes(&mut self, state: StateId, pos: Pos, fl: u32, limit: i32) {
+        for d in SHAPE_ORDER {
+            self.neighbor_shape_changed(d.opposite(), pos.offset(d), pos, state, fl, limit);
+        }
+    }
+
+    /// `Level.updateNeighbourForOutputSignal`.
+    pub(crate) fn update_neighbour_for_output_signal(&mut self, pos: Pos, block: u32) {
+        for d in Dir::HORIZONTAL {
+            let mut at = pos.offset(d);
+            let mut s = self.get(at);
+            if self.is(s, self.p.t.comparator) {
+                self.neighbor_changed_full(s, at, block, false);
+            } else if self.conductor(s) {
+                at = at.offset(d);
+                s = self.get(at);
+                if self.is(s, self.p.t.comparator) {
+                    self.neighbor_changed_full(s, at, block, false);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn update_neighbors_at(&mut self, pos: Pos, block: u32) {
+        self.add_and_run(Update::Multi { source: pos, block, skip: None, idx: 0 });
+    }
+
+    pub(crate) fn update_neighbors_except(&mut self, pos: Pos, block: u32, skip: Dir) {
+        let idx = if UPDATE_ORDER[0] == skip { 1 } else { 0 };
+        self.add_and_run(Update::Multi { source: pos, block, skip: Some(skip), idx });
+    }
+
+    pub(crate) fn neighbor_changed(&mut self, pos: Pos, block: u32) {
+        self.add_and_run(Update::Simple { pos, block });
+    }
+
+    pub(crate) fn neighbor_changed_full(&mut self, state: StateId, pos: Pos, block: u32, moved: bool) {
+        self.add_and_run(Update::Full { state, pos, block, moved });
+    }
+
+    /// `Level.neighborShapeChanged`: `pos` hears that `from`, toward `dir`, became `state`.
+    pub(crate) fn neighbor_shape_changed(
+        &mut self,
+        dir: Dir,
+        pos: Pos,
+        from: Pos,
+        state: StateId,
+        fl: u32,
+        limit: i32,
+    ) {
+        self.add_and_run(Update::Shape { dir, state, pos, from, flags: fl, limit });
+    }
+
+    fn add_and_run(&mut self, u: Update) {
+        let running = self.up.count > 0;
+        let too_many = self.up.count >= MAX_CHAINED;
+        self.up.count += 1;
+        if !too_many {
+            if running { self.up.added.push(u) } else { self.up.stack.push(u) }
+        } else if self.up.count - 1 == MAX_CHAINED {
+            let at = match u {
+                Update::Shape { pos, .. } | Update::Simple { pos, .. } | Update::Full { pos, .. } => pos,
+                Update::Multi { source, .. } => source,
+            };
+            self.note(at, "too many chained neighbour updates; the game skips the rest");
+        }
+        if !running {
+            self.run_updates();
+        }
+    }
+
+    fn run_updates(&mut self) {
+        while !self.up.stack.is_empty() || !self.up.added.is_empty() {
+            while let Some(u) = self.up.added.pop() {
+                self.up.stack.push(u);
+            }
+            loop {
+                if !self.run_next() {
+                    self.up.stack.pop();
+                    break;
+                }
+                if !self.up.added.is_empty() {
+                    break;
+                }
+            }
+        }
+        self.up.stack.clear();
+        self.up.added.clear();
+        self.up.count = 0;
+    }
+
+    /// Runs one step of the update on top of the stack; false when it is finished.
+    fn run_next(&mut self) -> bool {
+        let top = self.up.stack.last_mut().expect("update to run");
+        match top {
+            Update::Multi { source, block, skip, idx } => {
+                let dir = UPDATE_ORDER[*idx];
+                *idx += 1;
+                if *idx < 6 && Some(UPDATE_ORDER[*idx]) == *skip {
+                    *idx += 1;
+                }
+                let (more, source, block) = (*idx < 6, *source, *block);
+                let at = source.offset(dir);
+                let s = self.get(at);
+                self.neighbor_changed_now(s, at, block, false);
+                more
+            }
+            Update::Shape { dir, state, pos, from, flags, limit } => {
+                let (dir, state, pos, from, fl, limit) = (*dir, *state, *pos, *from, *flags, *limit);
+                self.shape_update_now(dir, pos, from, state, fl, limit);
+                false
+            }
+            Update::Simple { pos, block } => {
+                let (pos, block) = (*pos, *block);
+                let s = self.get(pos);
+                self.neighbor_changed_now(s, pos, block, false);
+                false
+            }
+            Update::Full { state, pos, block, moved } => {
+                let (state, pos, block, moved) = (*state, *pos, *block, *moved);
+                self.neighbor_changed_now(state, pos, block, moved);
+                false
+            }
+        }
+    }
+
+    /// `NeighborUpdater.executeShapeUpdate`.
+    pub(crate) fn shape_update_now(&mut self, dir: Dir, pos: Pos, from: Pos, from_state: StateId, fl: u32, limit: i32) {
+        let cur = self.get(pos);
+        if fl & flag::SKIP_SHAPE_UPDATE_ON_WIRE == 0 || !self.is(cur, self.p.t.wire) {
+            let new = self.update_shape(cur, pos, dir, from, from_state);
+            self.update_or_destroy(cur, new, pos, fl, limit);
+        }
+    }
+
+    /// `NeighborUpdater.executeUpdate`.
+    pub(crate) fn neighbor_changed_now(&mut self, state: StateId, pos: Pos, block: u32, moved: bool) {
+        self.handle_neighbor_changed(state, pos, block, moved);
+    }
+
+    /// `Level.scheduleTick`. The sub-tick counter advances even when the tick is a duplicate.
+    pub(crate) fn schedule(&mut self, pos: Pos, block: u32, delay: i32, priority: i8) {
+        let sub = self.next_sub();
+        let trigger = (self.time as i64 + delay as i64).max(0) as u64;
+        self.ticks.schedule(Tick { pos, block, trigger, priority, sub });
+    }
+
+    /// `ServerLevel.blockEvent`: queued once per identical event.
+    pub(crate) fn block_event(&mut self, pos: Pos, block: u32, a: i32, b: i32) {
+        let ev = BlockEvent { pos, block, a, b };
+        if self.event_set.insert(ev) {
+            self.events.push_back(ev);
+        }
+    }
+
+    /// Runs one game tick: scheduled ticks, block events, then block entities.
+    pub fn tick(&mut self) {
+        self.phase = Phase::Tick;
+        self.time += 1;
+        self.ticks.collect(self.time);
+        while let Some(t) = self.ticks.next_due() {
+            self.phase = Phase::BlockTick;
+            let s = self.get(t.pos);
+            if self.block(s) == t.block {
+                self.tick_block(s, t.pos);
+            }
+        }
+        self.ticks.finish();
+        self.phase = Phase::BlockEvent;
+        while let Some(ev) = self.events.pop_front() {
+            self.event_set.remove(&ev);
+            let s = self.get(ev.pos);
+            if self.block(s) == ev.block {
+                self.trigger_event(s, ev.pos, ev.a, ev.b);
+            }
+        }
+        self.phase = Phase::BlockEntity;
+        let n = self.bes.begin();
+        for i in 0..n {
+            if let Some(p) = self.bes.ticker(i) {
+                self.tick_block_entity(p);
+            }
+        }
+        self.bes.end();
+        self.ran += 1;
+        self.phase = Phase::Action;
+    }
+
+    fn tick_block_entity(&mut self, pos: Pos) {
+        if self.bes.moving(pos).is_some() {
+            self.tick_moving(pos);
+        }
+    }
+}
+
+/// Slots of the containers comparators read, by block class.
+pub(crate) fn container_size(info: &rdk_core::data::BlockInfo) -> Option<usize> {
+    const SIZES: &[(&str, usize)] = &[
+        ("ChestBlock", 27),
+        ("BarrelBlock", 27),
+        ("ShulkerBoxBlock", 27),
+        ("HopperBlock", 5),
+        ("CrafterBlock", 9),
+        ("DispenserBlock", 9),
+        ("AbstractFurnaceBlock", 3),
+        ("BrewingStandBlock", 5),
+    ];
+    SIZES.iter().find(|(c, _)| info.is_a(c)).map(|&(_, n)| n)
+}

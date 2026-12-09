@@ -1,0 +1,219 @@
+//! Behaviour checks against what the game does, using the game data of the josanism profile.
+//! The data comes from `cargo test -p rdk-real -- --ignored`, which starts the server once.
+
+use rdk_core::data::{GameData, StateId};
+use rdk_core::{BlockState, Dir, Pos};
+use rdk_sim::{Rules, Sim, Wires};
+use std::sync::{Arc, OnceLock};
+
+fn data() -> Arc<GameData> {
+    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
+    DATA.get_or_init(|| {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+        let text = std::fs::read_to_string(path)
+            .unwrap_or_else(|_| panic!("no game data at {path}; run `cargo test -p rdk-real -- --ignored` first"));
+        Arc::new(GameData::from_json(&text).expect("game data"))
+    })
+    .clone()
+}
+
+struct T {
+    sim: Sim,
+}
+
+impl T {
+    fn new(wires: Wires) -> T {
+        let data = data();
+        let mut rules = Rules::detect(&data);
+        rules.wires = wires;
+        let mut sim = Sim::new(data, rules);
+        let stone = sim.data().id_of(&BlockState::parse("stone").unwrap()).unwrap();
+        for x in -3..24 {
+            for z in -3..4 {
+                sim.put(Pos::new(x, 0, z), stone);
+            }
+        }
+        T { sim }
+    }
+
+    fn s(&self, text: &str) -> StateId {
+        self.sim.data().id_of(&BlockState::parse(text).unwrap()).unwrap()
+    }
+
+    fn put(&mut self, at: (i32, i32, i32), text: &str) {
+        let s = self.s(text);
+        self.sim.put(Pos::new(at.0, at.1, at.2), s);
+    }
+
+    fn place(&mut self, at: (i32, i32, i32), text: &str) {
+        let s = self.s(text);
+        self.sim.place(Pos::new(at.0, at.1, at.2), s).expect("placeable");
+    }
+
+    fn use_at(&mut self, at: (i32, i32, i32)) {
+        assert!(self.sim.use_block(Pos::new(at.0, at.1, at.2), Dir::North));
+    }
+
+    fn name(&self, at: (i32, i32, i32)) -> String {
+        self.sim.data().name(self.sim.get(Pos::new(at.0, at.1, at.2))).to_string()
+    }
+
+    fn prop(&self, at: (i32, i32, i32), key: &str) -> String {
+        self.sim.data().get(self.sim.get(Pos::new(at.0, at.1, at.2)), key).unwrap_or("-").to_string()
+    }
+}
+
+fn both(f: impl Fn(Wires)) {
+    f(Wires::Vanilla);
+    f(Wires::AlternateCurrent);
+}
+
+#[test]
+fn wire_carries_fifteen_blocks_and_lamp_turns_off_after_four_ticks() {
+    both(|w| {
+        let mut t = T::new(w);
+        t.place((0, 1, 0), "lever[face=floor,facing=east]");
+        for x in 1..=15 {
+            t.place((x, 1, 0), "redstone_wire");
+        }
+        t.place((16, 1, 0), "redstone_lamp");
+        t.use_at((0, 1, 0));
+        assert_eq!(t.prop((1, 1, 0), "power"), "15", "{w:?}");
+        assert_eq!(t.prop((15, 1, 0), "power"), "1", "{w:?}");
+        assert_eq!(t.prop((16, 1, 0), "lit"), "true", "{w:?}");
+        t.use_at((0, 1, 0));
+        assert_eq!(t.prop((15, 1, 0), "power"), "0", "{w:?}");
+        t.sim.run(3);
+        assert_eq!(t.prop((16, 1, 0), "lit"), "true", "{w:?}");
+        t.sim.run(1);
+        assert_eq!(t.prop((16, 1, 0), "lit"), "false", "{w:?}");
+    });
+}
+
+#[test]
+fn repeater_delays_by_its_setting() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 1, 0), "lever[face=floor,facing=east]");
+    t.place((1, 1, 0), "repeater[facing=west]");
+    t.use_at((1, 1, 0));
+    assert_eq!(t.prop((1, 1, 0), "delay"), "2");
+    t.place((2, 1, 0), "redstone_lamp");
+    t.use_at((0, 1, 0));
+    t.sim.run(3);
+    assert_eq!(t.prop((2, 1, 0), "lit"), "false");
+    t.sim.run(1);
+    assert_eq!(t.prop((1, 1, 0), "powered"), "true");
+    assert_eq!(t.prop((2, 1, 0), "lit"), "true");
+}
+
+#[test]
+fn torch_turns_off_two_ticks_after_its_block_is_powered() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((1, 1, 0), "stone");
+    t.place((0, 1, 0), "lever[face=wall,facing=west]");
+    t.place((2, 1, 0), "redstone_wall_torch[facing=east]");
+    assert_eq!(t.prop((2, 1, 0), "lit"), "true");
+    t.use_at((0, 1, 0));
+    t.sim.run(1);
+    assert_eq!(t.prop((2, 1, 0), "lit"), "true");
+    t.sim.run(1);
+    assert_eq!(t.prop((2, 1, 0), "lit"), "false");
+}
+
+#[test]
+fn piston_pushes_and_sticky_piston_pulls() {
+    for (piston, back) in [("piston", false), ("sticky_piston", true)] {
+        let mut t = T::new(Wires::Vanilla);
+        t.place((0, 1, 0), &format!("{piston}[facing=east]"));
+        t.place((1, 1, 0), "stone");
+        t.place((0, 1, -1), "lever[face=floor,facing=east]");
+        t.use_at((0, 1, -1));
+        t.sim.run(2);
+        assert_eq!(t.name((2, 1, 0)), "moving_piston[facing=east,type=normal]");
+        t.sim.run(1);
+        assert_eq!(t.name((2, 1, 0)), "stone");
+        assert_eq!(t.prop((1, 1, 0), "type"), if back { "sticky" } else { "normal" });
+        assert_eq!(t.prop((0, 1, 0), "extended"), "true");
+        t.use_at((0, 1, -1));
+        t.sim.run(3);
+        assert_eq!(t.prop((0, 1, 0), "extended"), "false");
+        let (here, there) = if back { ("stone", "air") } else { ("air", "stone") };
+        assert_eq!(t.name((1, 1, 0)), here, "{piston}");
+        assert_eq!(t.name((2, 1, 0)), there, "{piston}");
+    }
+}
+
+#[test]
+fn lever_on_a_piston_pops_off_when_it_extends() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 1, 0), "piston[facing=east]");
+    t.place((0, 2, 0), "lever[face=floor,facing=east]");
+    t.use_at((0, 2, 0));
+    t.sim.run(1);
+    assert_eq!(t.name((0, 2, 0)), "air");
+    assert!(t.sim.take_dropped().iter().any(|d| d.state.starts_with("lever")));
+}
+
+#[test]
+fn piston_is_powered_through_quasi_connectivity() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 1, 0), "piston[facing=east]");
+    t.place((0, 3, 0), "redstone_block");
+    assert_eq!(t.prop((0, 1, 0), "extended"), "false");
+    t.place((0, 1, 1), "stone");
+    t.sim.run(3);
+    assert_eq!(t.prop((0, 1, 0), "extended"), "true");
+}
+
+#[test]
+fn observer_sends_a_two_tick_pulse() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 1, 0), "observer[facing=west]");
+    t.place((1, 1, 0), "redstone_lamp");
+    t.put((-1, 1, 0), "stone");
+    t.sim.mine(Pos::new(-1, 1, 0));
+    t.sim.run(2);
+    assert_eq!(t.prop((0, 1, 0), "powered"), "true");
+    assert_eq!(t.prop((1, 1, 0), "lit"), "true");
+    t.sim.run(2);
+    assert_eq!(t.prop((0, 1, 0), "powered"), "false");
+}
+
+#[test]
+fn torch_burns_out_after_eight_toggles() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((1, 1, 0), "stone");
+    t.place((2, 1, 0), "redstone_wall_torch[facing=east]");
+    t.place((0, 1, 0), "lever[face=wall,facing=west]");
+    let mut offs = 0;
+    for _ in 0..12 {
+        t.use_at((0, 1, 0));
+        t.sim.run(3);
+        if t.prop((2, 1, 0), "lit") == "false" {
+            offs += 1;
+        }
+        t.use_at((0, 1, 0));
+        t.sim.run(3);
+    }
+    assert_eq!(t.prop((2, 1, 0), "lit"), "false", "burnt out");
+    assert!(offs >= 8);
+}
+
+#[test]
+fn comparator_subtracts_its_side() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((-1, 1, 0), "redstone_block");
+    t.place((0, 1, 0), "comparator[facing=west]");
+    t.use_at((0, 1, 0));
+    assert_eq!(t.prop((0, 1, 0), "mode"), "subtract");
+    t.place((0, 1, 1), "redstone_wire");
+    t.place((0, 1, 2), "redstone_wire");
+    t.place((-1, 1, 2), "redstone_wire");
+    t.place((-2, 1, 2), "redstone_wire");
+    t.place((-2, 1, 1), "redstone_block");
+    t.sim.run(4);
+    let side: i32 = t.prop((0, 1, 1), "power").parse().unwrap();
+    assert_eq!(side, 12);
+    let out = t.sim.block_entity(Pos::new(0, 1, 0)).map(|b| format!("{:?}", b.data)).unwrap();
+    assert!(out.contains("output: 3"), "{out}");
+}
