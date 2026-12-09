@@ -811,3 +811,33 @@ fn a_dispenser_fills_a_glass_bottle_from_water() {
     got.sort();
     assert_eq!(got, vec![("glass_bottle".to_string(), 1), ("potion".to_string(), 1)]);
 }
+
+#[test]
+fn cane_flowers_beds_and_banners_go_with_what_holds_them() {
+    let mut t = T::new(Wires::Vanilla);
+    t.put((0, 1, 0), "sand");
+    t.put((1, 1, 0), "water[level=0]");
+    t.put((0, 2, 0), "sugar_cane[age=0]");
+    t.put((0, 3, 0), "sugar_cane[age=0]");
+    t.place((1, 1, 0), "stone");
+    assert_eq!(t.name((0, 2, 0)), "sugar_cane[age=0]", "the water's going is not next to the cane");
+    t.place((1, 2, 0), "stone");
+    assert_eq!(t.name((0, 2, 0)), "sugar_cane[age=0]", "the cane waits for its tick");
+    t.sim.run(2);
+    assert_eq!(t.name((0, 2, 0)), "air");
+    t.sim.run(2);
+    assert_eq!(t.name((0, 3, 0)), "air");
+    t.put((3, 1, 0), "grass_block[snowy=false]");
+    t.put((3, 2, 0), "rose_bush[half=lower]");
+    t.put((3, 3, 0), "rose_bush[half=upper]");
+    assert!(t.sim.mine(Pos::new(3, 2, 0)));
+    assert_eq!(t.name((3, 3, 0)), "air");
+    t.put((5, 1, 0), "red_bed[facing=east,occupied=false,part=foot]");
+    t.put((6, 1, 0), "red_bed[facing=east,occupied=false,part=head]");
+    assert!(t.sim.mine(Pos::new(5, 1, 0)));
+    assert_eq!(t.name((6, 1, 0)), "air");
+    t.put((8, 1, 0), "stone");
+    t.put((8, 2, 0), "white_banner[rotation=0]");
+    assert!(t.sim.mine(Pos::new(8, 1, 0)));
+    assert_eq!(t.name((8, 2, 0)), "air");
+}

@@ -29,7 +29,6 @@ pub(crate) const WATER_ONLY: &[&str] = &[
     "ShelfBlock",
     "SignBlock",
     "SlabBlock",
-    "SmallDripleafBlock",
     "TrapDoorBlock",
     "WaterloggedTransparentBlock",
 ];
@@ -43,8 +42,47 @@ impl Sim {
     pub(crate) fn class_can_survive(&self, s: StateId, pos: Pos) -> Option<bool> {
         let info = self.p.info(s);
         let facing = || self.p.dir(s, P::Facing);
-        Some(match info.declarer("canSurvive")? {
+        // `Block.canSurvive` is true for blocks that do not override it.
+        let Some(class) = info.declarer("canSurvive") else { return Some(true) };
+        Some(match class {
             "WallSignBlock" => self.solid(pos.offset(facing().opposite())),
+            "SugarCaneBlock" => {
+                let below = self.get(pos.below());
+                if self.is(below, self.block(s)) {
+                    true
+                } else {
+                    // The fluid tag `supports_sugar_cane_adjacently` holds water.
+                    self.p.info(below).has_tag("minecraft:supports_sugar_cane")
+                        && Dir::HORIZONTAL.iter().any(|&d| {
+                            let n = pos.below().offset(d);
+                            self.fluid_at(n).is_some_and(|f| f.kind == crate::fluids::FluidKind::Water)
+                                || self.p.info(self.get(n)).has_tag("minecraft:supports_sugar_cane_adjacently")
+                        })
+                }
+            }
+            "DoublePlantBlock" | "SmallDripleafBlock" if self.p.data.get(s, "half") == Some("upper") => {
+                let below = self.get(pos.below());
+                self.is(below, self.block(s)) && self.p.data.get(below, "half") == Some("lower")
+            }
+            "DoublePlantBlock" => self.vegetation_survives(s, pos)?,
+            "SmallDripleafBlock" => {
+                // `mayPlaceOn`: its own tag, or water source where it stands on a plant's ground.
+                let below = self.p.info(self.get(pos.below()));
+                below.has_tag("minecraft:supports_small_dripleaf")
+                    || self.fluid_at(pos).is_some_and(|f| f.kind == crate::fluids::FluidKind::Water && f.source)
+                        && below.has_tag("minecraft:supports_vegetation")
+            }
+            "CandleCakeBlock" | "BannerBlock" => self.solid(pos.below()),
+            "WallBannerBlock" => self.solid(pos.offset(facing().opposite())),
+            "CeilingHangingSignBlock" => self.sturdy_pos(pos.above(), Dir::Down, Support::Center),
+            "BellBlock" => {
+                let to = self.bell_connected(s).opposite();
+                if to == Dir::Up {
+                    self.sturdy_pos(pos.above(), Dir::Down, Support::Center)
+                } else {
+                    self.sturdy_at(pos.offset(to), to.opposite())
+                }
+            }
             "StandingSignBlock" | "CakeBlock" => self.solid(pos.below()),
             "LadderBlock" | "BaseCoralWallFanBlock" => self.sturdy_at(pos.offset(facing().opposite()), facing()),
             "TripWireHookBlock" => {
@@ -162,8 +200,56 @@ impl Sim {
             "WallSignBlock" | "LadderBlock" | "TripWireHookBlock" | "BaseCoralWallFanBlock" => {
                 if dir.opposite() == facing() && !survives(self)? { air } else { s }
             }
-            "StandingSignBlock" | "CakeBlock" => {
+            "StandingSignBlock" | "CakeBlock" | "CandleCakeBlock" | "BannerBlock" => {
                 if dir == Dir::Down && !survives(self)? { air } else { s }
+            }
+            "WallBannerBlock" => {
+                if dir == facing().opposite() && !survives(self)? { air } else { s }
+            }
+            "CeilingHangingSignBlock" => {
+                if dir == Dir::Up && !survives(self)? { air } else { s }
+            }
+            "WallHangingSignBlock" => {
+                if dir.axis() == facing().clockwise().axis() && !survives(self)? { air } else { s }
+            }
+            "SugarCaneBlock" => {
+                if !survives(self)? {
+                    self.schedule(pos, self.block(s), 1, priority::NORMAL);
+                }
+                s
+            }
+            "DoublePlantBlock" | "SmallDripleafBlock" => {
+                let lower = self.p.data.get(s, "half") == Some("lower");
+                let same_other_half =
+                    self.is(ns, self.block(s)) && self.p.data.get(ns, "half") != self.p.data.get(s, "half");
+                if dir.axis() == Axis::Y && lower == (dir == Dir::Up) && !same_other_half {
+                    air
+                } else if !survives(self)? {
+                    // The lower half's own check on its ground, then `VegetationBlock.updateShape`.
+                    air
+                } else {
+                    s
+                }
+            }
+            "CampfireBlock" => {
+                if dir == Dir::Down {
+                    let hay = self.p.info(ns).id == "minecraft:hay_block";
+                    self.p.data.with(s, "signal_fire", if hay { "true" } else { "false" })
+                } else {
+                    s
+                }
+            }
+            "BellBlock" => self.bell_update_shape(s, pos, dir, pos.offset(dir))?,
+            "AbstractBedBlock" => {
+                let foot = self.p.data.get(s, "part") == Some("foot");
+                let toward = if foot { facing() } else { facing().opposite() };
+                if dir != toward {
+                    s
+                } else if self.is(ns, self.block(s)) && self.p.data.get(ns, "part") != self.p.data.get(s, "part") {
+                    self.p.data.with(s, "occupied", self.p.data.get(ns, "occupied").unwrap_or("false"))
+                } else {
+                    air
+                }
             }
             "BambooStalkBlock" => {
                 if !survives(self)? {
@@ -307,6 +393,48 @@ impl Sim {
         st
     }
 
+    /// `VegetationBlock.canSurvive`: what it stands on, by its `mayPlaceOn`.
+    fn vegetation_survives(&self, s: StateId, pos: Pos) -> Option<bool> {
+        let tag = match self.p.info(s).declarer("mayPlaceOn") {
+            Some("VegetationBlock") | None => "minecraft:supports_vegetation",
+            Some("CropBlock") => "minecraft:supports_crops",
+            _ => return None,
+        };
+        Some(self.p.info(self.get(pos.below())).has_tag(tag))
+    }
+
+    /// `BellBlock.getConnectedDirection`.
+    fn bell_connected(&self, s: StateId) -> Dir {
+        match self.p.data.get(s, "attachment") {
+            Some("floor") => Dir::Up,
+            Some("ceiling") => Dir::Down,
+            _ => self.p.dir(s, P::Facing).opposite(),
+        }
+    }
+
+    /// `BellBlock.updateShape`: off when what holds it goes, and between one and two walls.
+    fn bell_update_shape(&self, s: StateId, pos: Pos, dir: Dir, npos: Pos) -> Option<StateId> {
+        let attachment = self.p.data.get(s, "attachment");
+        let connected = self.bell_connected(s).opposite();
+        if connected == dir && !self.class_can_survive(s, pos)? && attachment != Some("double_wall") {
+            return Some(self.air());
+        }
+        let facing = self.p.dir(s, P::Facing);
+        if dir.axis() == facing.axis() {
+            if attachment == Some("double_wall") && !self.sturdy_pos(npos, dir, Support::Full) {
+                let single = self.p.data.with(s, "attachment", "single_wall");
+                return Some(self.p.with_dir(single, P::Facing, dir.opposite()));
+            }
+            if attachment == Some("single_wall")
+                && connected.opposite() == dir
+                && self.sturdy_pos(npos, facing, Support::Full)
+            {
+                return Some(self.p.data.with(s, "attachment", "double_wall"));
+            }
+        }
+        Some(s)
+    }
+
     pub(crate) fn class_tick(&mut self, s: StateId, pos: Pos) -> bool {
         let Some(class) = self.p.info(s).declarer("tick") else { return false };
         match class {
@@ -320,7 +448,7 @@ impl Sim {
                     self.farmland_to_dirt(s, pos);
                 }
             }
-            "GrowingPlantBlock" | "BambooStalkBlock" => {
+            "GrowingPlantBlock" | "BambooStalkBlock" | "SugarCaneBlock" => {
                 if self.class_can_survive(s, pos) == Some(false) {
                     self.destroy_block(pos, true, crate::level::UPDATE_LIMIT);
                 }
