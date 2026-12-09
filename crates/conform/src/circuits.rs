@@ -65,7 +65,9 @@ pub fn upgrade(server: &mut rdk_real::Server, s: &Schematic) -> Result<Schematic
                     let piece =
                         rdk_core::Area::new(Pos::new(x, y, z), Pos::new(x + PIECE - 1, y + PIECE - 1, z + PIECE - 1));
                     let part = meta(s.volume.crop(piece));
-                    out.volume.paste(&upgrade(server, &part)?.volume);
+                    // A structure has no position, so the upgraded piece comes back at the origin.
+                    let done = upgrade(server, &part)?.volume.moved_to(part.volume.area.min);
+                    out.volume.paste(&done);
                     z += PIECE;
                 }
                 y += PIECE;
