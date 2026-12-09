@@ -1,6 +1,7 @@
 //! Positions, block states and volumes shared by every part of the kit.
 
 mod geom;
+pub mod data;
 pub mod nbt;
 mod state;
 pub mod transform;
