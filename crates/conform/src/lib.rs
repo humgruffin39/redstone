@@ -131,6 +131,7 @@ impl Case {
     pub fn run_sim(&self, data: Arc<GameData>) -> Result<Run> {
         let rules = Rules::detect(&data);
         let mut sim = Sim::new(data, rules);
+        sim.trace_causes(true);
         let at = |p: &Pos| *p + ORIGIN;
         // As the bench pastes: each block, then its block entity's tag, which marks it changed.
         let tags: std::collections::HashMap<(i32, i32, i32), &String> =
@@ -169,8 +170,12 @@ impl Case {
                 Step::Wait { ticks } => sim.run(*ticks as u64),
             }
         }
-        let events = sim
-            .take_changes()
+        let changes = sim.take_changes();
+        let why = changes
+            .iter()
+            .map(|c| c.cause.map(|id| rdk_sim::describe(&sim.why_upto(id, 8))).unwrap_or_default())
+            .collect();
+        let events = changes
             .into_iter()
             .map(|c| {
                 let d = sim.data();
@@ -187,7 +192,7 @@ impl Case {
             .collect();
         let notes =
             sim.take_notes().into_iter().map(|n| format!("{} at {:?}: {}", n.block, n.pos - ORIGIN, n.what)).collect();
-        Ok(Run { events, notes, issues })
+        Ok(Run { events, notes, issues, why })
     }
 
     /// Runs the case on a bench server, at [`ORIGIN`].
@@ -254,7 +259,7 @@ impl Case {
                 text(6)?,
             ));
         }
-        Ok(Run { events, notes: Vec::new(), issues })
+        Ok(Run { events, notes: Vec::new(), issues, why: Vec::new() })
     }
 }
 
@@ -283,6 +288,8 @@ pub struct Run {
     pub notes: Vec<String>,
     /// Steps that did not go as written, such as a block that could not be placed.
     pub issues: Vec<String>,
+    /// For each simulated event, the start of the chain of updates that caused it.
+    pub why: Vec<String>,
 }
 
 /// Where two traces first part ways.

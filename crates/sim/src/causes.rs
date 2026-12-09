@@ -106,9 +106,14 @@ impl Sim {
 
     /// The chain of causes of step `id`, from it back to where the chain started.
     pub fn why(&self, id: u32) -> Vec<Step> {
+        self.why_upto(id, usize::MAX)
+    }
+
+    /// The first `max` steps of [`Sim::why`]; a clock's chain reaches back through every cycle.
+    pub fn why_upto(&self, id: u32, max: usize) -> Vec<Step> {
         let mut out = Vec::new();
         let mut at = Some(id);
-        while let Some(i) = at {
+        while let Some(i) = at.filter(|_| out.len() < max) {
             let Some(n) = self.nodes.get(i as usize) else { break };
             let name = |s: StateId| self.p.data.name(s).trim_start_matches("minecraft:").to_string();
             let block = |b: u32| self.p.data.blocks[b as usize].id.trim_start_matches("minecraft:").to_string();

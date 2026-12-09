@@ -179,6 +179,9 @@ fn compare_real_machines() {
         *tally.entry("disagree").or_default() += 1;
         let first = m.game.as_ref().or(m.sim.as_ref()).unwrap();
         eprintln!("DISAGREE   {short} ({blocks} blocks, {inputs} inputs){notes}\n{m}");
+        if let Some(why) = sim.why.get(m.index).filter(|w| !w.is_empty()) {
+            eprint!("  why the simulator did it:\n{}", why.lines().map(|l| format!("    {l}\n")).collect::<String>());
+        }
         if !shrinking {
             continue;
         }
