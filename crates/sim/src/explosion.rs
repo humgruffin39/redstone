@@ -584,17 +584,6 @@ impl Sim {
     }
 }
 
-/// Block classes whose `spawnAfterBreak` draws experience for a player's explosion.
-const XP_BLOCKS: &[&str] = &[
-    "DropExperienceBlock",
-    "RedStoneOreBlock",
-    "SculkBlock",
-    "SculkCatalystBlock",
-    "SculkSensorBlock",
-    "SculkShriekerBlock",
-    "SpawnerBlock",
-];
-
 #[cfg(test)]
 mod tests {
     use super::*;
