@@ -401,3 +401,19 @@ fn concrete_powder_hardens_in_water() {
     t.place((0, 1, 1), "white_concrete_powder");
     assert_eq!(t.name((0, 1, 1)), "white_concrete");
 }
+
+#[test]
+fn a_lever_on_a_retracting_piston_stays_on() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 3, 0), "sticky_piston[facing=down]");
+    t.place((0, 4, 0), "lever[face=floor,facing=north]");
+    t.use_at((0, 4, 0));
+    t.sim.run(4);
+    assert_eq!(t.name((0, 2, 0)), "piston_head[facing=down,short=false,type=sticky]");
+    t.use_at((0, 4, 0));
+    t.sim.run(1);
+    assert_eq!(t.prop((0, 4, 0), "powered"), "false", "the extended base still holds the lever up");
+    t.sim.run(3);
+    assert_eq!(t.prop((0, 3, 0), "extended"), "false");
+    assert_eq!(t.prop((0, 4, 0), "face"), "floor");
+}

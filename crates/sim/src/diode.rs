@@ -132,7 +132,7 @@ impl Sim {
         if self.block(self.get(pos)) != self.block(s) {
             return;
         }
-        if self.diode_can_survive_on(self.get(pos.below())) {
+        if self.diode_can_survive_on(self.support(pos.below())) {
             self.diode_check_tick(pos, s);
         } else {
             self.drop_at(pos, s);
@@ -192,8 +192,8 @@ impl Sim {
         }
     }
 
-    pub(crate) fn repeater_update_shape(&self, s: StateId, pos: Pos, dir: Dir, ns: StateId) -> StateId {
-        if dir == Dir::Down && !self.diode_can_survive_on(ns) {
+    pub(crate) fn repeater_update_shape(&self, s: StateId, pos: Pos, dir: Dir, _ns: StateId) -> StateId {
+        if dir == Dir::Down && !self.diode_can_survive_on(self.support(pos.below())) {
             self.air()
         } else if dir.axis() != self.facing(s).axis() {
             self.p.with_flag(s, P::Locked, self.repeater_locked(pos, s))

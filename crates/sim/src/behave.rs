@@ -107,7 +107,7 @@ impl Sim {
             Kind::Wire => self.wire_update_shape(s, pos, dir, ns),
             Kind::Repeater => self.repeater_update_shape(s, pos, dir, ns),
             Kind::Comparator => {
-                if dir == Dir::Down && !self.diode_can_survive_on(ns) {
+                if dir == Dir::Down && !self.diode_can_survive_on(self.support(pos.below())) {
                     self.air()
                 } else {
                     s
@@ -182,10 +182,11 @@ impl Sim {
     /// `BlockState.canSurvive`.
     pub(crate) fn can_survive(&self, s: StateId, pos: Pos) -> bool {
         let below = self.get(pos.below());
+        let support = self.support(pos.below());
         match self.p.kind(s) {
-            Kind::Wire => self.wire_can_survive_on(below),
-            Kind::Repeater | Kind::Comparator => self.diode_can_survive_on(below),
-            Kind::RedstoneTorch | Kind::Torch => self.sturdy(below, Dir::Up, Support::Center),
+            Kind::Wire => self.wire_can_survive_on(support),
+            Kind::Repeater | Kind::Comparator => self.diode_can_survive_on(support),
+            Kind::RedstoneTorch | Kind::Torch => self.sturdy(support, Dir::Up, Support::Center),
             Kind::RedstoneWallTorch | Kind::WallTorch => {
                 let f = self.p.dir(s, P::Facing);
                 self.sturdy_at(pos.offset(f.opposite()), f)
@@ -195,18 +196,18 @@ impl Sim {
                 self.sturdy_at(pos.offset(d), d.opposite())
             }
             Kind::PressurePlate => {
-                self.sturdy(below, Dir::Up, Support::Rigid) || self.sturdy(below, Dir::Up, Support::Center)
+                self.sturdy(support, Dir::Up, Support::Rigid) || self.sturdy(support, Dir::Up, Support::Center)
             }
             Kind::PistonHead => self.head_can_survive(s, pos),
             Kind::Door => {
                 if self.p.text(s, P::Half) == "lower" {
-                    self.sturdy(below, Dir::Up, Support::Full)
+                    self.sturdy(support, Dir::Up, Support::Full)
                 } else {
                     self.is(below, self.block(s))
                 }
             }
             Kind::Carpet => !self.is_air(below),
-            Kind::Rail | Kind::PoweredRail | Kind::DetectorRail => self.sturdy(below, Dir::Up, Support::Rigid),
+            Kind::Rail | Kind::PoweredRail | Kind::DetectorRail => self.sturdy(support, Dir::Up, Support::Rigid),
             _ => true,
         }
     }

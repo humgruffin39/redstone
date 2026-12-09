@@ -23,7 +23,23 @@ impl Sim {
 
     /// `isFaceSturdy` with full support.
     pub(crate) fn sturdy_at(&self, pos: Pos, face: Dir) -> bool {
-        self.sturdy(self.get(pos), face, Support::Full)
+        self.sturdy(self.support(pos), face, Support::Full)
+    }
+
+    /// The state whose shape the block at `pos` holds things up with. A moving piston's shape
+    /// comes from its block entity (`PistonMovingBlockEntity.getCollisionShape`): a retracting
+    /// piston keeps its extended base's shape, and a block at the end of its move its own.
+    pub(crate) fn support(&self, pos: Pos) -> StateId {
+        let s = self.get(pos);
+        if self.p.kind(s) != Kind::MovingPiston {
+            return s;
+        }
+        let Some(m) = self.bes.moving(pos) else { return s };
+        if !m.extending && m.source && self.p.kind(m.moved) == Kind::Piston {
+            return self.p.with_flag(m.moved, P::Extended, true);
+        }
+        let arrived = if m.extending { m.progress >= 1.0 } else { m.progress <= 0.0 };
+        if arrived { m.moved } else { s }
     }
 
     pub(crate) fn is_diode(&self, s: StateId) -> bool {
