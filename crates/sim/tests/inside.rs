@@ -284,3 +284,53 @@ fn an_unlit_campfire_loses_two_ticks_of_progress_a_tick() {
     assert_eq!(ints(t.be_field((0, 1, 0), "CookingTimes"))[0], 0);
     assert!(t.items().is_empty());
 }
+
+fn prop(t: &T, at: (i32, i32, i32), key: &str) -> String {
+    t.sim.data().get(t.sim.get(p(at)), key).unwrap_or("-").to_string()
+}
+
+fn server_field(t: &T, at: (i32, i32, i32), key: &str) -> Option<Nbt> {
+    match t.be_field(at, "server_data") {
+        Some(Nbt::Compound(m)) => m.get(key).cloned(),
+        _ => None,
+    }
+}
+
+#[test]
+fn an_active_vault_with_nobody_about_goes_inactive() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "vault[vault_state=active]");
+    t.sim.run(1);
+    assert_eq!(prop(&t, (0, 1, 0), "vault_state"), "inactive");
+    assert_eq!(server_field(&t, (0, 1, 0), "state_updating_resumes_at"), Some(Nbt::Long(21)));
+}
+
+#[test]
+fn an_unlocking_vault_starts_ejecting() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "vault[vault_state=unlocking]");
+    t.sim.run(1);
+    assert_eq!(prop(&t, (0, 1, 0), "vault_state"), "ejecting");
+}
+
+#[test]
+fn an_ejecting_vault_throws_out_its_rewards_last_first_then_goes_inactive() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "vault[vault_state=ejecting]");
+    let stack = |id: &str| tag(vec![("id", Nbt::String(id.into())), ("count", Nbt::Int(1))]);
+    let items = Nbt::List(vec![stack("minecraft:diamond"), stack("minecraft:emerald")]);
+    let server = tag(vec![("items_to_eject", items), ("state_updating_resumes_at", Nbt::Long(0))]);
+    t.sim.load_block_entity(p((0, 1, 0)), tag(vec![("server_data", server)]));
+    t.sim.run(1);
+    assert_eq!(t.items(), vec![("minecraft:emerald".to_string(), 1)]);
+    // `Vec3.atBottomCenterOf(pos).relative(UP, 1.2)`, an eighth lower for a throw up.
+    let e = t.sim.entities().iter().find(|e| e.alive).unwrap();
+    assert_eq!(e.pos, [0.5, 1.0 + 1.2 - 0.125, 0.5]);
+    t.sim.run(19);
+    assert_eq!(t.items().len(), 1);
+    t.sim.run(1);
+    assert_eq!(t.items().len(), 2);
+    assert_eq!(prop(&t, (0, 1, 0), "vault_state"), "ejecting");
+    t.sim.run(20);
+    assert_eq!(prop(&t, (0, 1, 0), "vault_state"), "inactive");
+}

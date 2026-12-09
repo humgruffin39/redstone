@@ -1,6 +1,6 @@
 //! Blocks with block entities whose reactions are small: lecterns, jukeboxes, chiseled bookshelves,
 //! decorated pots, creaking hearts, copper chests and golem statues, beehives, suspicious sand and
-//! gravel, and the openers check of chests and barrels. Also the dispatch of the classes copied in
+//! gravel, vaults, and the openers check of chests and barrels. Also the dispatch of the classes copied in
 //! [`rod`](crate::rod), [`sponge`](crate::sponge) and [`command`](crate::command).
 
 use crate::Sim;
@@ -349,5 +349,122 @@ impl Sim {
             let b = self.p.data.block_index("minecraft:ender_chest").unwrap_or(self.block(s));
             self.block_event(pos, b, 1, 0);
         }
+    }
+
+    // Vaults.
+
+    /// `VaultBlockEntity.Server.tick` with nobody about, as the simulator has no players: an
+    /// active vault goes inactive at its next update, an unlocking one starts ejecting, and an
+    /// ejecting one throws out its rewards one at a time, 20 ticks apart, then goes inactive.
+    pub(crate) fn vault_tick(&mut self, pos: Pos, s: StateId) {
+        let state = self.p.data.get(s, "vault_state").unwrap_or("inactive").to_string();
+        let time = self.time as i64;
+        let mut server = compound(self.be_tag(pos, "server_data"));
+        let mut shared = compound(self.be_tag(pos, "shared_data"));
+        let (mut server_dirty, mut shared_dirty) = (false, false);
+        // `shouldCycleDisplayItem`.
+        if time % 20 == 0 && state == "active" {
+            self.vault_cycle_display(pos, &state, &mut shared, &mut shared_dirty);
+        }
+        let resumes = match server.get("state_updating_resumes_at") {
+            Some(Nbt::Long(n)) => *n,
+            Some(Nbt::Int(n)) => *n as i64,
+            _ => 0,
+        };
+        if time >= resumes {
+            // `VaultState.tickAndGetNext`; with no players connected the vault is never active.
+            let next = match state.as_str() {
+                "unlocking" => "ejecting",
+                "ejecting" => {
+                    let mut items = match server.get("items_to_eject") {
+                        Some(Nbt::List(l)) => l.clone(),
+                        _ => Vec::new(),
+                    };
+                    match items.pop() {
+                        None => {
+                            // `markEjectionFinished`.
+                            server.insert("total_ejections_needed".into(), Nbt::Int(0));
+                            vault_disconnect(&mut shared, &mut shared_dirty);
+                            "inactive"
+                        }
+                        Some(item) => {
+                            if let Some(st) = self.stack_from_nbt(&item) {
+                                // `ejectResultItem`: the sound and particles aside.
+                                let at = [pos.x as f64 + 0.5, pos.y as f64 + 1.2, pos.z as f64 + 0.5];
+                                self.throw_item_with(at, Dir::Up, st, 2);
+                            }
+                            let shown = items.last().cloned();
+                            server.insert("items_to_eject".into(), Nbt::List(items));
+                            self.vault_set_display(&mut shared, shown, &mut shared_dirty);
+                            "ejecting"
+                        }
+                    }
+                }
+                _ => {
+                    vault_disconnect(&mut shared, &mut shared_dirty);
+                    "inactive"
+                }
+            };
+            server.insert("state_updating_resumes_at".into(), Nbt::Long(time + 20));
+            server_dirty = true;
+            if next != state {
+                // `setVaultState`; leaving and entering play sounds, and only `INACTIVE.onEnter`
+                // changes something.
+                self.set_block(pos, self.p.data.with(s, "vault_state", next), flag::ALL);
+                if next == "inactive" {
+                    self.vault_set_display(&mut shared, None, &mut shared_dirty);
+                }
+            }
+        }
+        self.set_be_tag(pos, "server_data", Some(Nbt::Compound(server)));
+        self.set_be_tag(pos, "shared_data", Some(Nbt::Compound(shared)));
+        if server_dirty || shared_dirty {
+            self.block_entity_changed(pos);
+        }
+    }
+
+    /// `VaultBlockEntity.Server.cycleDisplayItemFromLootTable`.
+    fn vault_cycle_display(&mut self, pos: Pos, state: &str, shared: &mut NbtMap, dirty: &mut bool) {
+        // `canEjectReward`: a key it takes and a state other than inactive. With no `config` the
+        // vault takes the default trial key.
+        let key = match self.be_tag(pos, "config") {
+            None => true,
+            Some(c) => matches!(c, Nbt::Compound(ref m) if m.contains_key("key_item")),
+        };
+        if key && state != "inactive" {
+            self.note(pos, "a vault shows an item drawn from its loot table, which the simulator does not copy");
+        } else {
+            self.vault_set_display(shared, None, dirty);
+        }
+    }
+
+    /// `VaultSharedData.setDisplayItem`: dirty only when the item differs.
+    fn vault_set_display(&self, shared: &mut NbtMap, item: Option<Nbt>, dirty: &mut bool) {
+        let old = shared.get("display_item").and_then(|n| self.stack_from_nbt(n));
+        let new = item.as_ref().and_then(|n| self.stack_from_nbt(n));
+        if old != new {
+            match item {
+                Some(n) => _ = shared.insert("display_item".into(), n),
+                None => _ = shared.remove("display_item"),
+            }
+            *dirty = true;
+        }
+    }
+}
+
+type NbtMap = std::collections::HashMap<String, Nbt>;
+
+fn compound(n: Option<Nbt>) -> NbtMap {
+    match n {
+        Some(Nbt::Compound(m)) => m,
+        _ => NbtMap::new(),
+    }
+}
+
+/// `VaultSharedData.updateConnectedPlayersWithinRange` with no players in range.
+fn vault_disconnect(shared: &mut NbtMap, dirty: &mut bool) {
+    if matches!(shared.get("connected_players"), Some(Nbt::List(l)) if !l.is_empty()) {
+        shared.remove("connected_players");
+        *dirty = true;
     }
 }
