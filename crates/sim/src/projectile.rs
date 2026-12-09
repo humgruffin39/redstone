@@ -426,10 +426,14 @@ impl Sim {
         }
     }
 
-    /// `Projectile.tick`'s call up to `Entity.baseTick`: fluids, burning, falling out of the
-    /// world. `hasBeenShot`'s game event only reaches sculk, and with no owner there is no owner
-    /// to leave; the simulator has no portals for projectiles to take.
+    /// `Projectile.tick`'s call up to `Entity.baseTick`: portals, fluids, burning, falling out of
+    /// the world. `hasBeenShot`'s game event only reaches sculk, and with no owner there is no
+    /// owner to leave.
     fn projectile_base_tick(&mut self, i: usize) {
+        self.handle_portal(i);
+        if !self.entities[i].alive {
+            return;
+        }
         let was_in_water = self.is_in_water(i);
         self.fluid_interaction(i);
         if self.is_in_water(i) && !was_in_water && !self.entities[i].first_tick {
@@ -643,6 +647,9 @@ impl Sim {
             let next = hits.first().map_or(block.loc, |h| h.1);
             self.set_entity_pos(i, next);
             self.projectile_effects_between(i, initial, next);
+            if self.inside_portal_this_tick(i) {
+                self.handle_portal(i);
+            }
             if hits.is_empty() {
                 if self.entities[i].alive && !block.miss {
                     self.hit_target_or_deflect(i, Hit::Block(block));

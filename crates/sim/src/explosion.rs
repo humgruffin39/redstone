@@ -100,7 +100,7 @@ pub(crate) fn shuffle<T>(list: &mut [T], random: &mut LegacyRandom) {
 }
 
 impl Sim {
-    fn rule_on(&self, rule: &str, default: bool) -> bool {
+    pub(crate) fn rule_on(&self, rule: &str, default: bool) -> bool {
         self.p.data.settings.game_rule(rule).map_or(default, |v| v == "true")
     }
 

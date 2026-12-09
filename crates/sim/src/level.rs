@@ -143,6 +143,7 @@ impl Sim {
         let data = match self.p.kind(state) {
             Kind::MovingPiston => return,
             Kind::Comparator => Data::Comparator { output: 0 },
+            _ if info.is_a("EndGatewayBlock") => Data::Gateway { cooldown: 0 },
             _ => match container_size(info) {
                 Some(size) => Data::Container(world::Inventory::new(size)),
                 None => Data::Other,
@@ -445,6 +446,7 @@ impl Sim {
             _ if self.p.info(s).is_a("AbstractFurnaceBlock") => self.furnace_tick(pos, s),
             _ if self.p.info(s).is_a("JukeboxBlock") => self.jukebox_tick(pos, s),
             _ if self.p.info(s).is_a("CreakingHeartBlock") => self.heart_be_tick(pos, s),
+            _ if self.p.info(s).is_a("EndGatewayBlock") => self.gateway_tick(pos),
             _ => self.idle_ticker(pos, s),
         }
     }
@@ -470,6 +472,7 @@ pub(crate) const BE_TICKS_COPIED: &[&str] = &[
     "BeaconBlock",
     "ConduitBlock",
     "DaylightDetectorBlock",
+    "EndGatewayBlock",
 ];
 
 /// Slots of the containers comparators read, by block class.

@@ -7,7 +7,9 @@
 use crate::Sim;
 use crate::burn::{Act, Effect, Effects};
 use crate::entity::{Aabb, cell, len_sqr};
+use crate::portal::Portal;
 use rdk_core::Pos;
+use rdk_core::data::StateId;
 use std::collections::HashSet;
 
 /// `Entity.Movement`: one recorded move, with the speed asked for when it came from `move`.
@@ -224,6 +226,8 @@ const NOT_FOR_ITEMS: &[&str] = &[
     "EyeblossomBlock",
     "LilyPadBlock",
     "CropBlock",
+    // `PitcherCropBlock.entityInside`: only a ravager tramples it.
+    "PitcherCropBlock",
 ];
 
 /// `AABB.intersects(BlockPos)`.
@@ -314,6 +318,11 @@ impl Sim {
         }
     }
 
+    /// `Entity.collidedWithShapeMovingFrom`, against any of the boxes.
+    fn sweeps_into_any(&self, i: usize, from: [f64; 3], to: [f64; 3], parts: &[Aabb]) -> bool {
+        parts.iter().any(|part| self.sweeps_into(i, from, to, part))
+    }
+
     /// `Entity.collidedWithShapeMovingFrom`, against one box.
     fn sweeps_into(&self, i: usize, from: [f64; 3], to: [f64; 3], part: &Aabb) -> bool {
         let b = self.entities[i].box_at(from);
@@ -359,9 +368,9 @@ impl Sim {
                 continue;
             }
             // `getEntityInsideCollisionShape`: the whole cell, but for the blocks that narrow it.
-            let inside_block = match self.inside_shape(s, p) {
+            let inside_block = match self.inside_shape(i, s, p) {
                 None => true,
-                Some(part) => self.sweeps_into(i, from, to, &part),
+                Some(parts) => self.sweeps_into_any(i, from, to, &parts),
             };
             let fluid = self.fluid(s).map(|f| {
                 let h = self.fluid_height(p) as f64;
@@ -392,16 +401,49 @@ impl Sim {
 }
 
 impl Sim {
-    /// `getEntityInsideCollisionShape` where it is narrower than the cell, as a box in the world.
-    fn inside_shape(&mut self, s: rdk_core::data::StateId, p: Pos) -> Option<Aabb> {
+    /// `getEntityInsideCollisionShape` where it is narrower than the cell, as boxes in the world;
+    /// `None` for `Shapes.block()`, which the game takes without sweeping.
+    fn inside_shape(&mut self, i: usize, s: StateId, p: Pos) -> Option<Vec<Aabb>> {
         if self.is_tripwire(s) {
-            return Some(self.tripwire_box(s, p));
+            return Some(vec![self.tripwire_box(s, p)]);
         }
-        let info = self.p.info(s);
-        if info.overrides("getEntityInsideCollisionShape") {
-            self.note(p, "an entity meets a block that narrows where it feels entities, which the simulator does not copy");
+        let declarer = self.p.info(s).declarer("getEntityInsideCollisionShape")?;
+        let at = |b: Aabb| {
+            let (x, y, z) = (p.x as f64, p.y as f64, p.z as f64);
+            [b[0] + x, b[1] + y, b[2] + z, b[3] + x, b[4] + y, b[5] + z]
+        };
+        // `Shapes.or(AbstractCauldronBlock.SHAPE, Block.column(12.0, 4.0, top))`: the cauldron's
+        // own shape is its collision shape, which the data holds.
+        let filled = |sim: &Self, top: f64| {
+            let mut v: Vec<Aabb> = sim.p.data.boxes(s).iter().map(|&b| at(b)).collect();
+            v.push(at([2.0 / 16.0, 4.0 / 16.0, 2.0 / 16.0, 14.0 / 16.0, top / 16.0, 14.0 / 16.0]));
+            Some(v)
+        };
+        match declarer {
+            // `EndPortalBlock`: its shape, `Block.column(16.0, 6.0, 12.0)`.
+            "EndPortalBlock" => Some(vec![at([0.0, 6.0 / 16.0, 0.0, 1.0, 12.0 / 16.0, 1.0])]),
+            // `LavaCauldronBlock.FILLED_SHAPE`.
+            "LavaCauldronBlock" => filled(self, 15.0),
+            // `LayeredCauldronBlock.FILLED_SHAPES`: 6 pixels and 3 more for each level.
+            "LayeredCauldronBlock" => {
+                let level = self.p.data.get(s, "level").and_then(|v| v.parse::<i32>().ok()).unwrap_or(1);
+                filled(self, 6.0 + level as f64 * 3.0)
+            }
+            // `PowderSnowBlock`: its collision shape for the entity, or `Shapes.block()` when that
+            // is empty; a falling block gets `Shapes.block()` too.
+            "PowderSnowBlock" => {
+                let boxes = self.collision_boxes(s, p, &self.coll_ctx(i));
+                if boxes.is_empty() || boxes == [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]] {
+                    None
+                } else {
+                    Some(boxes.into_iter().map(at).collect())
+                }
+            }
+            _ => {
+                self.note(p, "an entity meets a block that narrows where it feels entities, which the simulator does not copy");
+                None
+            }
         }
-        None
     }
 
     /// `Block.stepOn` for the block under an entity on the ground.
@@ -427,7 +469,7 @@ impl Sim {
     }
 
     /// `BlockState.entityInside` for the blocks the simulator copies.
-    pub(crate) fn entity_inside(&mut self, i: usize, s: rdk_core::data::StateId, p: Pos, precise: bool, fx: &mut Effects) {
+    pub(crate) fn entity_inside(&mut self, i: usize, s: StateId, p: Pos, precise: bool, fx: &mut Effects) {
         use crate::blocks::Kind;
         match self.p.kind(s) {
             Kind::Hopper => self.hopper_entity_inside(p, i),
@@ -471,11 +513,30 @@ impl Sim {
                 } else if info.is_a("PowderSnowBlock") {
                     self.entities[i].fall_distance = 0.0;
                     self.entities[i].stuck = [0.9f32 as f64, 1.5, 0.9f32 as f64];
-                    if self.on_fire(i) {
-                        self.note(p, "a burning entity in powder snow melts it, which the simulator does not copy");
-                    }
+                    fx.run_before(Effect::Extinguish, Act::Melt(p));
                     fx.apply(Effect::Freeze);
                     fx.apply(Effect::Extinguish);
+                } else if info.is_a("LavaCauldronBlock") {
+                    fx.apply(Effect::ClearFreeze);
+                    fx.apply(Effect::LavaIgnite);
+                    fx.run_after(Effect::LavaIgnite, Act::LavaHurt);
+                } else if info.is_a("LayeredCauldronBlock") {
+                    fx.run_before(Effect::Extinguish, Act::Douse(p, s));
+                    fx.apply(Effect::Extinguish);
+                } else if info.is_a("FrogspawnBlock") {
+                    // `FrogspawnBlock.entityInside`: a falling block breaks it, dropping nothing.
+                    if matches!(self.entities[i].kind, crate::entity::EntityKind::FallingBlock { .. }) {
+                        self.destroy_block(p, false, crate::level::UPDATE_LIMIT);
+                    }
+                } else if info.is_a("NetherPortalBlock") || info.is_a("EndPortalBlock") {
+                    // `NetherPortalBlock.entityInside` and `EndPortalBlock.entityInside`; only a
+                    // player in the End sees the credits instead.
+                    if self.can_use_portal(i) {
+                        let portal = if info.is_a("NetherPortalBlock") { Portal::Nether } else { Portal::End };
+                        self.set_as_inside_portal(i, portal, p);
+                    }
+                } else if info.is_a("EndGatewayBlock") {
+                    self.gateway_entity_inside(i, p);
                 } else if NOT_FOR_ITEMS.iter().any(|c| info.is_a(c)) {
                     // These act only on mobs, players, boats, arrows or minecarts.
                 } else if info.overrides("entityInside") {
@@ -483,5 +544,30 @@ impl Sim {
                 }
             }
         }
+    }
+}
+
+impl Sim {
+    /// `LayeredCauldronBlock.handleEntityOnFireInside`: a powder snow cauldron turns to water of
+    /// its level first, then `lowerFillLevel` takes a level off, leaving an empty cauldron after
+    /// the last.
+    pub(crate) fn cauldron_douse(&mut self, p: Pos, s: StateId) {
+        let info = self.p.info(s);
+        let snow = info.fields.get("precipitationType").and_then(|v| v.as_str()) == Some("snow");
+        let level = self.p.data.get(s, "level").unwrap_or("1").to_string();
+        let s = if snow {
+            let Some(b) = self.p.data.block_index("minecraft:water_cauldron") else { return };
+            self.p.data.with(self.p.default_of(b), "level", &level)
+        } else {
+            s
+        };
+        let lower = level.parse::<i32>().unwrap_or(1) - 1;
+        let new = if lower == 0 {
+            let Some(b) = self.p.data.block_index("minecraft:cauldron") else { return };
+            self.p.default_of(b)
+        } else {
+            self.p.data.with(s, "level", &lower.to_string())
+        };
+        self.set_block(p, new, crate::level::flag::ALL);
     }
 }

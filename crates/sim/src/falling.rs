@@ -77,6 +77,7 @@ impl Sim {
         self.entities[i].vel[1] += -self.entities[i].gravity();
         self.entity_move(i, self.entities[i].vel);
         self.apply_block_effects(i);
+        self.handle_portal(i);
         if self.entities[i].alive {
             self.falling_settle(i, block);
         }

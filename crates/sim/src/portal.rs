@@ -1,8 +1,14 @@
 //! Nether portals, as `PortalShape`: the frame found around a spot, the portal blocks a fire lit
 //! inside an empty frame becomes, and a portal block going out when its frame is no longer whole.
+//! Also entities taking portals, as `Entity.setAsInsidePortal` and `handlePortal` with
+//! `PortalProcessor`, and end gateways, as `TheEndGatewayBlockEntity`. The simulator holds one
+//! dimension, the overworld: an entity that goes to the Nether or the End leaves it.
 
 use crate::Sim;
+use crate::entity::EntityKind;
 use crate::level::flag;
+use crate::world::Data;
+use rdk_core::nbt::Nbt;
 use rdk_core::data::StateId;
 use rdk_core::{Axis, Dir, Pos};
 
@@ -129,5 +135,205 @@ impl Sim {
         let axis = if self.p.data.get(s, "axis") == Some("z") { Axis::Z } else { Axis::X };
         let wrong = axis != dir.axis() && dir.axis() != Axis::Y;
         if !wrong && !self.is(ns, self.block(s)) && !self.find_portal_shape(pos, axis).complete() { self.air() } else { s }
+    }
+}
+
+/// The block an entity is taking as a portal, which `PortalProcessor.isSamePortal` compares.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Portal {
+    Nether,
+    End,
+    Gateway,
+}
+
+/// `PortalProcessor`.
+#[derive(Clone, Debug)]
+pub(crate) struct Process {
+    portal: Portal,
+    entry: Pos,
+    time: i32,
+    inside: bool,
+}
+
+/// `TheEndGatewayBlockEntity.COOLDOWN_TIME`.
+const GATEWAY_COOLDOWN: i32 = 40;
+
+impl Sim {
+    /// `Entity.canUsePortal(false)`: none of the simulator's entities rides another.
+    pub(crate) fn can_use_portal(&self, i: usize) -> bool {
+        self.entities[i].alive
+    }
+
+    /// `getDimensionChangingDelay`: 2 for a projectile, 10 for a minecart (`VehicleEntity`), 300
+    /// for the rest.
+    fn dimension_changing_delay(&self, i: usize) -> i32 {
+        match self.entities[i].kind {
+            EntityKind::Arrow { .. }
+            | EntityKind::Thrown { .. }
+            | EntityKind::SmallFireball { .. }
+            | EntityKind::WindCharge { .. }
+            | EntityKind::Firework { .. } => 2,
+            EntityKind::Minecart(_) => 10,
+            EntityKind::Item { .. } | EntityKind::FallingBlock { .. } | EntityKind::PrimedTnt { .. } => 300,
+        }
+    }
+
+    /// `Entity.setAsInsidePortal`.
+    pub(crate) fn set_as_inside_portal(&mut self, i: usize, portal: Portal, pos: Pos) {
+        if self.entities[i].portal_cooldown > 0 {
+            self.entities[i].portal_cooldown = self.dimension_changing_delay(i);
+            return;
+        }
+        match &mut self.entities[i].portal {
+            Some(p) if p.portal == portal => {
+                if !p.inside {
+                    p.entry = pos;
+                    p.inside = true;
+                }
+            }
+            slot => *slot = Some(Process { portal, entry: pos, time: 0, inside: true }),
+        }
+    }
+
+    /// Whether the entity was put in a portal this tick, which an arrow checks between its steps.
+    pub(crate) fn inside_portal_this_tick(&self, i: usize) -> bool {
+        self.entities[i].portal.as_ref().is_some_and(|p| p.inside)
+    }
+
+    /// `Entity.handlePortal`. Every portal's `getPortalTransitionTime` is 0 for entities that are
+    /// not players, so an entity goes the tick after it entered.
+    pub(crate) fn handle_portal(&mut self, i: usize) {
+        if self.entities[i].portal_cooldown > 0 {
+            self.entities[i].portal_cooldown -= 1;
+        }
+        let allowed = self.can_use_portal(i);
+        let Some(p) = self.entities[i].portal.as_mut() else { return };
+        // `PortalProcessor.processPortalTeleportation`.
+        let go = if !p.inside {
+            p.time = (p.time - 4).max(0);
+            false
+        } else {
+            p.inside = false;
+            allowed && {
+                let t = p.time;
+                p.time += 1;
+                t >= 0
+            }
+        };
+        if go {
+            let (portal, entry) = (p.portal, p.entry);
+            self.entities[i].portal_cooldown = self.dimension_changing_delay(i);
+            self.portal_destination(i, portal, entry);
+        } else if p.time <= 0 {
+            self.entities[i].portal = None;
+        }
+    }
+
+    /// `Portal.getPortalDestination` and `teleportToPortalDestination`, from the overworld.
+    fn portal_destination(&mut self, i: usize, portal: Portal, entry: Pos) {
+        let at = self.entities[i].block_pos();
+        match portal {
+            Portal::Nether => {
+                // `ServerLevel.isAllowedToEnterPortal`.
+                if !self.rule_on("allow_entering_nether_using_portals", true) {
+                    return;
+                }
+                self.entities[i].alive = false;
+                self.note(at, "an entity goes to the Nether through a portal and leaves the simulated world");
+            }
+            Portal::End => {
+                self.entities[i].alive = false;
+                self.note(at, "an entity goes to the End through a portal and leaves the simulated world");
+            }
+            Portal::Gateway => {
+                if !matches!(self.bes.get(entry).map(|b| &b.data), Some(Data::Gateway { .. })) {
+                    return;
+                }
+                // `getPortalPosition`: outside the End a gateway with no exit sends nowhere.
+                let Some(exit) = self.gateway_exit(entry) else { return };
+                let exact = matches!(self.be_tag(entry, "ExactTeleport"), Some(Nbt::Byte(b)) if b != 0);
+                let what = if exact {
+                    format!("an end gateway teleports an entity to {exit}, which the simulator does not copy")
+                } else {
+                    format!(
+                        "an end gateway teleports an entity onto the tallest block near {exit}, which the simulator does not copy"
+                    )
+                };
+                self.note(at, what);
+            }
+        }
+    }
+
+    /// The gateway's `exit_portal`, when it is within the spawnable bounds.
+    fn gateway_exit(&self, pos: Pos) -> Option<Pos> {
+        let Some(Nbt::IntArray(a)) = self.be_tag(pos, "exit_portal") else { return None };
+        let v: Vec<i32> = a.iter().copied().collect();
+        let [x, y, z] = v[..] else { return None };
+        // `Level.isInSpawnableBounds`.
+        let ok = (-30_000_000..30_000_000).contains(&x)
+            && (-30_000_000..30_000_000).contains(&z)
+            && (-20_000_000..20_000_000).contains(&y);
+        ok.then(|| Pos::new(x, y, z))
+    }
+
+    fn gateway_cooldown(&self, pos: Pos) -> Option<i32> {
+        match self.bes.get(pos).map(|b| &b.data) {
+            Some(Data::Gateway { cooldown }) => Some(*cooldown),
+            _ => None,
+        }
+    }
+
+    fn set_gateway_cooldown(&mut self, pos: Pos, v: i32) {
+        if let Some(Data::Gateway { cooldown }) = self.bes.get_mut(pos).map(|b| &mut b.data) {
+            *cooldown = v;
+        }
+    }
+
+    /// `EndGatewayBlock.entityInside`: a gateway not cooling down takes the entity and cools down.
+    pub(crate) fn gateway_entity_inside(&mut self, i: usize, pos: Pos) {
+        if self.can_use_portal(i) && self.gateway_cooldown(pos).is_some_and(|c| c <= 0) {
+            self.set_as_inside_portal(i, Portal::Gateway, pos);
+            self.gateway_trigger_cooldown(pos);
+        }
+    }
+
+    /// `TheEndGatewayBlockEntity.triggerCooldown`.
+    fn gateway_trigger_cooldown(&mut self, pos: Pos) {
+        self.set_gateway_cooldown(pos, GATEWAY_COOLDOWN);
+        let b = self.block(self.get(pos));
+        self.block_event(pos, b, 1, 0);
+        self.block_entity_changed(pos);
+    }
+
+    /// `TheEndGatewayBlockEntity.triggerEvent`: event 1 starts the cooldown.
+    pub(crate) fn gateway_event(&mut self, pos: Pos, a: i32) -> bool {
+        if a != 1 {
+            return false;
+        }
+        self.set_gateway_cooldown(pos, GATEWAY_COOLDOWN);
+        true
+    }
+
+    /// `TheEndGatewayBlockEntity.portalTick`: it ages, cools down, and every 2400 ticks of age
+    /// beams again, which starts a cooldown; comparators hear when it stops spawning or cooling.
+    pub(crate) fn gateway_tick(&mut self, pos: Pos) {
+        let Some(cooldown) = self.gateway_cooldown(pos) else { return };
+        let age = match self.be_tag(pos, "Age") {
+            Some(Nbt::Long(n)) => n,
+            _ => 0,
+        };
+        let spawning = age < 200;
+        let cooling = cooldown > 0;
+        let age = age + 1;
+        self.set_be_tag(pos, "Age", Some(Nbt::Long(age)));
+        if cooling {
+            self.set_gateway_cooldown(pos, cooldown - 1);
+        } else if age % 2400 == 0 {
+            self.gateway_trigger_cooldown(pos);
+        }
+        let now_cooling = self.gateway_cooldown(pos).is_some_and(|c| c > 0);
+        if spawning != (age < 200) || cooling != now_cooling {
+            self.block_entity_changed(pos);
+        }
     }
 }

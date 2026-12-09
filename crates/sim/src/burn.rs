@@ -26,6 +26,10 @@ pub(crate) enum Act {
     Effect(Effect),
     Hurt(&'static str, f32),
     LavaHurt,
+    /// `LayeredCauldronBlock.handleEntityOnFireInside` for the cauldron as the entity found it.
+    Douse(Pos, rdk_core::data::StateId),
+    /// `PowderSnowBlock.entityInside`'s melting by a burning entity.
+    Melt(Pos),
 }
 
 /// `InsideBlockEffectApplier.StepBasedCollector`.
@@ -33,6 +37,7 @@ pub(crate) enum Act {
 pub(crate) struct Effects {
     step: Option<i32>,
     now: Vec<Effect>,
+    before: Vec<(Effect, Act)>,
     after: Vec<(Effect, Act)>,
     done: Vec<Act>,
 }
@@ -51,12 +56,25 @@ impl Effects {
         }
     }
 
+    pub(crate) fn run_before(&mut self, e: Effect, act: Act) {
+        self.before.push((e, act));
+    }
+
     pub(crate) fn run_after(&mut self, e: Effect, act: Act) {
         self.after.push((e, act));
     }
 
     fn flush(&mut self) {
         for e in ORDER {
+            let mut k = 0;
+            while k < self.before.len() {
+                if self.before[k].0 == e {
+                    let (_, act) = self.before.remove(k);
+                    self.done.push(act);
+                } else {
+                    k += 1;
+                }
+            }
             if let Some(k) = self.now.iter().position(|&x| x == e) {
                 self.now.remove(k);
                 self.done.push(Act::Effect(e));
@@ -104,6 +122,14 @@ impl Sim {
     /// `Entity.isOnFire` on the server.
     pub(crate) fn on_fire(&self, i: usize) -> bool {
         !self.fire_immune(i) && self.entities[i].fire > 0
+    }
+
+    /// Sets an entity's `Fire` ticks, as `/data` would, for checks.
+    #[doc(hidden)]
+    pub fn set_entity_fire(&mut self, uid: u64, ticks: i32) {
+        if let Some(e) = self.entities.iter_mut().find(|e| e.uid == uid) {
+            e.fire = ticks;
+        }
     }
 
     /// `Entity.igniteForTicks`.
@@ -192,6 +218,18 @@ impl Sim {
                 Act::LavaHurt => {
                     if !self.fire_immune(i) {
                         self.hurt(i, "minecraft:lava", 4.0);
+                    }
+                }
+                // `mayInteract` holds for every entity the simulator has: its projectiles have no
+                // owner.
+                Act::Douse(p, s) => {
+                    if self.on_fire(i) {
+                        self.cauldron_douse(p, s);
+                    }
+                }
+                Act::Melt(p) => {
+                    if self.on_fire(i) && self.rule_on("mob_griefing", true) {
+                        self.destroy_block(p, false, crate::level::UPDATE_LIMIT);
                     }
                 }
             }

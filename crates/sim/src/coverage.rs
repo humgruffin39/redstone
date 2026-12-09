@@ -337,6 +337,17 @@ const COPIED: &[(&str, &str)] = &[
     ("PowderSnowBlock", "~fallOn"),
     ("SlimeBlock", "~fallOn"),
     ("TurtleEggBlock", "~fallOn ~stepOn"),
+    // portals, cauldrons and the rest that entities meet
+    ("NetherPortalBlock", "~entityInside"),
+    ("EndPortalBlock", "~entityInside getEntityInsideCollisionShape"),
+    ("EndGatewayBlock", "~entityInside"),
+    ("LavaCauldronBlock", "~entityInside getEntityInsideCollisionShape"),
+    ("LayeredCauldronBlock", "~entityInside getEntityInsideCollisionShape"),
+    ("PowderSnowBlock", "getEntityInsideCollisionShape"),
+    ("FrogspawnBlock", "~entityInside"),
+    ("PitcherCropBlock", "~entityInside"),
+    ("MagmaBlock", "~stepOn"),
+    ("ShelfMushroomBlock", "~bounceOn"),
     // placement and use
     ("AbstractBedBlock", "getStateForPlacement setPlacedBy"),
     ("AbstractFurnaceBlock", "getStateForPlacement"),

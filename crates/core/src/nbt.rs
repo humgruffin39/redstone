@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 use std::fmt::Write;
 use std::io::Read;
 
+pub use fastnbt::IntArray;
 pub use fastnbt::Value as Nbt;
 
 /// Reads NBT that may or may not be gzipped, as schematic files and the game write it.

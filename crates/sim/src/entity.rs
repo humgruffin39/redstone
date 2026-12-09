@@ -87,6 +87,9 @@ pub struct Entity {
     /// `movementThisTick` and `finalMovementsThisTick`.
     pub(crate) moves: Vec<crate::inside::Movement>,
     pub(crate) last_moves: Vec<crate::inside::Movement>,
+    /// `portalCooldown` and `portalProcess`.
+    pub(crate) portal_cooldown: i32,
+    pub(crate) portal: Option<crate::portal::Process>,
     /// The entity section it is in and when it arrived there, for query order.
     section: (i32, i32, i32),
     arrived: u64,
@@ -309,6 +312,8 @@ impl Sim {
             old_pos: pos,
             moves: Vec::new(),
             last_moves: Vec::new(),
+            portal_cooldown: 0,
+            portal: None,
             section,
             arrived,
         });

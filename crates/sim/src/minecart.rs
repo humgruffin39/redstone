@@ -405,8 +405,11 @@ impl Sim {
             self.entities[i].alive = false;
             return false;
         }
-        // `computeSpeed` only feeds `getKnownMovement`, which is for clients and riders; portals
-        // (`handlePortal`) are not simulated, and the portal block notes an entity in it.
+        // `computeSpeed` only feeds `getKnownMovement`, which is for clients and riders.
+        self.handle_portal(i);
+        if !self.entities[i].alive {
+            return false;
+        }
         self.old_behavior_tick(i);
         // `updateFluidInteraction`, which splashes on entering water.
         self.fluid_interaction(i);

@@ -1,0 +1,242 @@
+//! What blocks do to the entities in them, and block entities that tick on their own, against the
+//! game's code: cauldrons, powder snow, frogspawn, portals and end gateways.
+
+use rdk_core::data::{GameData, StateId};
+use rdk_core::nbt::{IntArray, Nbt};
+use rdk_core::{BlockState, Pos};
+use rdk_sim::world::Data;
+use rdk_sim::{EntityKind, Rules, Sim};
+use std::sync::{Arc, OnceLock};
+
+fn data() -> Arc<GameData> {
+    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
+    DATA.get_or_init(|| {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
+        Arc::new(GameData::from_json(&text).expect("game data"))
+    })
+    .clone()
+}
+
+struct T {
+    sim: Sim,
+}
+
+fn p(at: (i32, i32, i32)) -> Pos {
+    Pos::new(at.0, at.1, at.2)
+}
+
+fn tag(fields: Vec<(&str, Nbt)>) -> Nbt {
+    Nbt::Compound(fields.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+}
+
+impl T {
+    /// A stone floor at y 0.
+    fn new() -> T {
+        let data = data();
+        let mut sim = Sim::new(data.clone(), Rules::detect(&data));
+        let stone = sim.data().id_of(&BlockState::parse("stone").unwrap()).unwrap();
+        for x in -3..6 {
+            for z in -3..6 {
+                sim.put(Pos::new(x, 0, z), stone);
+            }
+        }
+        T { sim }
+    }
+
+    fn s(&self, text: &str) -> StateId {
+        self.sim.data().id_of(&BlockState::parse(text).unwrap()).unwrap()
+    }
+
+    fn put(&mut self, at: (i32, i32, i32), text: &str) {
+        let s = self.s(text);
+        self.sim.put(p(at), s);
+    }
+
+    fn name(&self, at: (i32, i32, i32)) -> String {
+        self.sim.data().name(self.sim.get(p(at))).to_string()
+    }
+
+    /// An item of `id` at `at`, still, with the game's entity id `eid`.
+    fn item(&mut self, id: &str, at: [f64; 3], eid: u64) -> u64 {
+        self.sim.summon_item(at, [0.0; 3], id, 1, eid);
+        eid
+    }
+
+    fn alive(&self, uid: u64) -> bool {
+        self.sim.entities().iter().any(|e| e.uid == uid && e.alive)
+    }
+
+    fn noted(&self, what: &str) -> bool {
+        self.sim.notes().iter().any(|n| n.what.contains(what))
+    }
+
+    fn items(&self) -> Vec<(String, u32)> {
+        let items = self.sim.entities().iter().filter(|e| e.alive);
+        items
+            .filter_map(|e| match &e.kind {
+                EntityKind::Item { stack, .. } => Some((stack.item.clone(), stack.count)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn be_field(&self, at: (i32, i32, i32), key: &str) -> Option<Nbt> {
+        match self.sim.block_entity(p(at)).and_then(|b| b.nbt.as_ref()) {
+            Some(Nbt::Compound(m)) => m.get(key).cloned(),
+            _ => None,
+        }
+    }
+
+    fn gateway_cooldown(&self, at: (i32, i32, i32)) -> i32 {
+        match self.sim.block_entity(p(at)).map(|b| &b.data) {
+            Some(Data::Gateway { cooldown }) => *cooldown,
+            other => panic!("not a gateway: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_burning_item_falling_into_a_water_cauldron_is_put_out_and_takes_a_level() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "water_cauldron[level=3]");
+    let item = t.item("minecraft:stone", [0.5, 1.5, 0.5], 1000);
+    t.sim.set_entity_fire(item, 100);
+    t.sim.run(5);
+    assert_eq!(t.name((0, 1, 0)), "water_cauldron[level=2]");
+    assert!(t.alive(item));
+}
+
+#[test]
+fn an_item_not_burning_leaves_the_water_alone() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "water_cauldron[level=3]");
+    t.item("minecraft:stone", [0.5, 1.5, 0.5], 1000);
+    t.sim.run(5);
+    assert_eq!(t.name((0, 1, 0)), "water_cauldron[level=3]");
+}
+
+#[test]
+fn powder_snow_in_a_cauldron_melts_to_water_a_level_lower() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "powder_snow_cauldron[level=2]");
+    let item = t.item("minecraft:stone", [0.5, 1.5, 0.5], 1000);
+    t.sim.set_entity_fire(item, 100);
+    t.sim.run(5);
+    assert_eq!(t.name((0, 1, 0)), "water_cauldron[level=1]");
+}
+
+#[test]
+fn the_last_level_of_water_leaves_an_empty_cauldron() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "water_cauldron[level=1]");
+    let item = t.item("minecraft:stone", [0.5, 1.5, 0.5], 1000);
+    t.sim.set_entity_fire(item, 100);
+    t.sim.run(5);
+    assert_eq!(t.name((0, 1, 0)), "cauldron");
+}
+
+#[test]
+fn an_item_in_a_lava_cauldron_burns_away() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "lava_cauldron");
+    t.put((2, 1, 0), "cauldron");
+    let burnt = t.item("minecraft:stone", [0.5, 1.5, 0.5], 1000);
+    let kept = t.item("minecraft:stone", [2.5, 1.5, 0.5], 1001);
+    t.sim.run(3);
+    assert!(!t.alive(burnt));
+    assert!(t.alive(kept));
+}
+
+#[test]
+fn a_burning_item_melts_powder_snow() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "powder_snow");
+    t.put((2, 1, 0), "powder_snow");
+    let item = t.item("minecraft:stone", [0.5, 1.5, 0.5], 1000);
+    t.sim.set_entity_fire(item, 100);
+    t.item("minecraft:stone", [2.5, 1.5, 0.5], 1001);
+    t.sim.run(1);
+    assert_eq!(t.name((0, 1, 0)), "air");
+    assert_eq!(t.name((2, 1, 0)), "powder_snow");
+}
+
+#[test]
+fn falling_sand_breaks_frogspawn() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "water");
+    t.put((0, 2, 0), "frogspawn");
+    t.put((0, 5, 0), "sand");
+    t.sim.schedule_tick(p((0, 5, 0)), 1);
+    t.sim.run(40);
+    assert_eq!(t.name((0, 2, 0)), "air");
+    assert_eq!(t.name((0, 1, 0)), "sand");
+    // Broken without drops.
+    assert!(t.items().is_empty());
+}
+
+#[test]
+fn an_item_in_a_nether_portal_leaves_the_tick_after() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "nether_portal[axis=x]");
+    let item = t.item("minecraft:stone", [0.5, 1.0, 0.5], 1000);
+    t.sim.run(1);
+    assert!(t.alive(item));
+    t.sim.run(1);
+    assert!(!t.alive(item));
+    assert!(t.noted("goes to the Nether"));
+}
+
+#[test]
+fn an_end_portal_takes_only_what_reaches_its_middle() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "end_portal");
+    t.put((2, 1, 0), "end_portal");
+    // Lying on the floor, below the portal's 6 to 12 pixels.
+    let lying = t.item("minecraft:stone", [0.5, 1.0, 0.5], 1000);
+    let falling = t.item("minecraft:stone", [2.5, 1.5, 0.5], 1001);
+    t.sim.run(5);
+    assert!(t.alive(lying));
+    assert!(!t.alive(falling));
+    assert!(t.noted("goes to the End"));
+}
+
+#[test]
+fn an_end_gateway_cools_down_and_notes_where_it_sends_an_entity() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "end_gateway");
+    let exit = Nbt::IntArray(IntArray::new(vec![100, 70, 100]));
+    let tag = tag(vec![("Age", Nbt::Long(300)), ("exit_portal", exit), ("ExactTeleport", Nbt::Byte(1))]);
+    t.sim.load_block_entity(p((0, 1, 0)), tag);
+    t.item("minecraft:stone", [0.5, 1.0, 0.5], 1000);
+    t.sim.run(1);
+    // Entering starts the cooldown at 40, and the gateway's own tick takes one off.
+    assert_eq!(t.gateway_cooldown((0, 1, 0)), 39);
+    assert!(!t.noted("teleports"));
+    t.sim.run(1);
+    assert!(t.noted("an end gateway teleports an entity to 100 70 100"));
+    // The block event of the first tick sets it back to 40.
+    assert_eq!(t.gateway_cooldown((0, 1, 0)), 39);
+    assert_eq!(t.be_field((0, 1, 0), "Age"), Some(Nbt::Long(302)));
+}
+
+#[test]
+fn an_end_gateway_without_an_exit_sends_nothing_anywhere() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "end_gateway");
+    let item = t.item("minecraft:stone", [0.5, 1.0, 0.5], 1000);
+    t.sim.run(3);
+    assert!(t.alive(item));
+    assert!(!t.noted("teleports"));
+}
+
+#[test]
+fn an_end_gateway_beams_every_2400_ticks_of_age() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "end_gateway");
+    t.sim.load_block_entity(p((0, 1, 0)), tag(vec![("Age", Nbt::Long(2399))]));
+    t.sim.run(1);
+    assert_eq!(t.gateway_cooldown((0, 1, 0)), 40);
+    t.sim.run(1);
+    assert_eq!(t.gateway_cooldown((0, 1, 0)), 39);
+}

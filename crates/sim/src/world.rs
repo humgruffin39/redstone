@@ -246,6 +246,9 @@ pub enum Data {
     Comparator { output: i32 },
     Moving(Moving),
     Container(Inventory),
+    /// `TheEndGatewayBlockEntity.teleportCooldown`, which the game does not save; its age is in
+    /// the tag.
+    Gateway { cooldown: i32 },
     Other,
 }
 
