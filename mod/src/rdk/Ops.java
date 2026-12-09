@@ -15,7 +15,10 @@ import net.minecraft.SharedConstants;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.resources.Identifier;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.ProblemReporter;
@@ -28,6 +31,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
@@ -96,11 +100,42 @@ final class Ops {
         CompoundTag tag = J.nbt(req.get("structure").getAsString());
         int from = req.get("data_version").getAsInt();
         int to = SharedConstants.getCurrentVersion().dataVersion().version();
+        nameBlockEntities(tag);
         CompoundTag out = DataFixTypes.STRUCTURE.update(DataFixers.getDataFixer(), tag, from, to);
         JsonObject o = new JsonObject();
         o.addProperty("structure", J.b64(out));
         o.addProperty("data_version", to);
         return o;
+    }
+
+    /**
+     * Litematica leaves the type out of block entity tags, and the data fixers find a block entity's
+     * fixes by its type: without it, old item counts and names stay unreadable. Fills it in from the
+     * block, where that block still has the same name.
+     */
+    private static void nameBlockEntities(CompoundTag structure) {
+        ListTag palette = structure.getListOrEmpty("palette");
+        for (int i = 0; i < structure.getListOrEmpty("blocks").size(); i++) {
+            CompoundTag block = structure.getListOrEmpty("blocks").getCompoundOrEmpty(i);
+            CompoundTag nbt = block.getCompound("nbt").orElse(null);
+            if (nbt == null || nbt.contains("id")) {
+                continue;
+            }
+            CompoundTag entry = palette.getCompoundOrEmpty(block.getIntOr("state", 0));
+            String name = entry.getStringOr("Name", entry.getStringOr("id", ""));
+            Identifier id = Identifier.tryParse(name);
+            if (id == null) {
+                continue;
+            }
+            BuiltInRegistries.BLOCK.getOptional(id).ifPresent(b -> {
+                if (b instanceof EntityBlock eb) {
+                    BlockEntity be = eb.newBlockEntity(BlockPos.ZERO, b.defaultBlockState());
+                    if (be != null) {
+                        nbt.putString("id", BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(be.getType()).toString());
+                    }
+                }
+            });
+        }
     }
 
     private static JsonElement set(JsonObject req) {
