@@ -1,0 +1,14 @@
+# The JOSANISM server as it runs: its game, loader and mods.
+mirror = "~/Misc/Minecraft/Server"
+
+# Left out because they need players, a network or a real world, and change no game rule.
+exclude = ["geyser-fabric", "floodgate", "distanthorizons", "ledger", "chunky", "spark"]
+
+setup = [
+  "gamerule spawn_mobs false",
+  "gamerule spawn_monsters false",
+  "gamerule spawn_patrols false",
+  "gamerule spawn_phantoms false",
+  "gamerule spawn_wandering_traders false",
+  "gamerule advance_weather false",
+]
