@@ -465,6 +465,17 @@ const COPIED: &[(&str, &str)] = &[
     ("DecoratedPotBlock", "onProjectileHit"),
     ("ChorusFlowerBlock", "onProjectileHit"),
     ("TntBlock", "onProjectileHit"),
+    // explosions
+    ("TntBlock", "dropFromExplosion wasExploded"),
+    ("AbstractCandleBlock", "onExplosionHit"),
+    ("BeehiveBlock", "onExplosionHit"),
+    ("BellBlock", "onExplosionHit"),
+    ("ButtonBlock", "onExplosionHit"),
+    ("CreakingHeartBlock", "onExplosionHit"),
+    ("DoorBlock", "onExplosionHit"),
+    ("FenceGateBlock", "onExplosionHit"),
+    ("LeverBlock", "onExplosionHit"),
+    ("TrapDoorBlock", "onExplosionHit"),
 ];
 
 /// Signal and comparator methods whose answer the data holds when it depends on the state alone:
@@ -553,6 +564,7 @@ pub fn entity_lines(data: &GameData) -> Vec<(String, Copy)> {
         .iter()
         .map(|(id, _)| {
             let have = id == "minecraft:item"
+                || id == "minecraft:tnt"
                 || id == "minecraft:falling_block"
                 || crate::minecart::CartKind::from_id(id).is_some()
                 || crate::projectile::COPIED_TYPES.contains(&id.as_str());
