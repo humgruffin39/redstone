@@ -774,7 +774,7 @@ impl Light {
     }
 
     /// Runs every block change the engines have not seen yet.
-    fn update(&mut self, w: &mut Blocks) {
+    fn update(&mut self, w: &Blocks) {
         let changes = if self.on {
             w.take_log()
         } else {
@@ -850,39 +850,48 @@ fn lowest_source_y(p: &Props, w: &Blocks, x: i32, z: i32) -> i32 {
 impl Sim {
     /// Runs the light updates the block changes so far call for, as the game does at the end of
     /// a tick. The light readers run it themselves.
-    pub fn update_light(&mut self) {
-        self.light.update(&mut self.world);
+    pub fn update_light(&self) {
+        self.light.borrow_mut().update(&self.world);
     }
 
     /// Lights the changes logged so far if there are many, so the log stays small.
-    pub(crate) fn bound_light_log(&mut self) {
+    pub(crate) fn bound_light_log(&self) {
         if self.world.log_len() > LOG_LIMIT {
             self.update_light();
         }
     }
 
     /// The block light at `pos`: `getBrightness(LightLayer.BLOCK, pos)`.
-    pub fn block_light(&mut self, pos: Pos) -> i32 {
+    pub fn block_light(&self, pos: Pos) -> i32 {
         self.update_light();
-        self.light.block.st.value(pos)
+        self.light.borrow().block.st.value(pos)
     }
 
     /// The sky light at `pos`: `getBrightness(LightLayer.SKY, pos)`.
-    pub fn sky_light(&mut self, pos: Pos) -> i32 {
+    pub fn sky_light(&self, pos: Pos) -> i32 {
         self.update_light();
-        self.light.sky.st.value(pos)
+        self.light.borrow().sky.st.value(pos)
     }
 
     /// `Level.getRawBrightness`: the brighter of the block light and the sky light less
     /// `sky_darken` (`Level.getSkyDarken`, 0 at noon and 11 at midnight in clear weather).
-    pub fn raw_brightness(&mut self, pos: Pos, sky_darken: i32) -> i32 {
+    pub fn raw_brightness(&self, pos: Pos, sky_darken: i32) -> i32 {
         let sky = self.sky_light(pos) - sky_darken;
         let block = self.block_light(pos);
         block.max(sky)
     }
 
+    /// `LightEngine.getLightDampeningInto(from, to, direction, to.getLightDampening())`: 16 when
+    /// the two shapes together close the face between them, else how much `to` dims light.
+    pub(crate) fn light_dampening_into(&self, from: StateId, to: StateId, d: rdk_core::Dir) -> i32 {
+        let light = self.light.borrow();
+        let p = &light.props;
+        let simple = p.get(to).dampening as i32;
+        if p.empty_shape(from) && p.empty_shape(to) || !p.shape_occludes(from, to, d) { simple } else { 16 }
+    }
+
     /// `BlockAndLightGetter.canSeeSky`: whether the sky light at `pos` is 15.
-    pub fn can_see_sky(&mut self, pos: Pos) -> bool {
+    pub fn can_see_sky(&self, pos: Pos) -> bool {
         self.sky_light(pos) >= 15
     }
 }

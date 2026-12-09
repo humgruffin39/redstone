@@ -273,7 +273,8 @@ pub struct Sim {
     pub(crate) noclip: Option<rdk_core::Dir>,
     pub(crate) rules: Rules,
     pub(crate) world: world::Blocks,
-    pub(crate) light: light::Light,
+    /// In a cell, so light can be read where the world is only read, as the game's light is.
+    pub(crate) light: std::cell::RefCell<light::Light>,
     pub(crate) bes: Entities,
     pub(crate) ticks: Ticks,
     pub(crate) fluid_ticks: Ticks,
@@ -314,7 +315,7 @@ impl Sim {
             p,
             rules,
             world,
-            light,
+            light: std::cell::RefCell::new(light),
             bes: Entities::default(),
             ticks: Ticks::default(),
             fluid_ticks: Ticks::default(),
