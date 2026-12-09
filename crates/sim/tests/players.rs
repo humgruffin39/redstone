@@ -237,7 +237,7 @@ fn ice_melts_over_stone_and_a_turtle_egg_breaks_one_at_a_time() {
 }
 
 #[test]
-fn tall_plants_drop_once_and_an_iron_door_broken_by_hand_drops_nothing() {
+fn tall_plants_and_doors_drop_once_and_stone_broken_by_hand_drops_nothing() {
     let mut t = T::new();
     t.put((0, 0, 0), "grass_block[snowy=false]");
     t.put((0, 1, 0), "rose_bush[half=lower]");
@@ -255,9 +255,20 @@ fn tall_plants_drop_once_and_an_iron_door_broken_by_hand_drops_nothing() {
     t.put((2, 2, 0), &door.replace("HALF", "upper"));
     assert!(t.sim.mine(p((2, 2, 0))));
     assert_eq!((t.name((2, 1, 0)), t.name((2, 2, 0))), ("air".to_string(), "air".to_string()));
-    // The wrong tool takes the lower half without drops; the upper half then breaks by its shape
-    // update, and its loot table gives nothing.
-    assert_eq!(t.dropped(), vec![door.replace("HALF", "upper")]);
+    // An iron door needs no tool in 26.3: taking the upper half breaks the lower one by its shape
+    // update first, then the upper half drops by `playerDestroy`; the loot table gives the item
+    // for the lower half only.
+    assert_eq!(t.dropped(), vec![door.replace("HALF", "lower"), door.replace("HALF", "upper")]);
+
+    // Stone needs a pickaxe for its drops.
+    t.put((4, 1, 0), "stone");
+    assert!(t.sim.mine(p((4, 1, 0))));
+    assert_eq!(t.name((4, 1, 0)), "air");
+    assert!(t.dropped().is_empty());
+    t.put((4, 1, 0), "stone");
+    let pick = t.sim.held("minecraft:wooden_pickaxe");
+    assert!(t.sim.mine_with(p((4, 1, 0)), Some(&pick)));
+    assert_eq!(t.dropped(), vec!["stone".to_string()]);
 }
 
 #[test]

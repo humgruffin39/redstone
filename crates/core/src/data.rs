@@ -70,14 +70,12 @@ pub struct BlockInfo {
     pub instrument: String,
     /// Whether its block entity ticks on the server.
     pub ticker: bool,
-    /// `BlockBehaviour.Properties.requiresCorrectToolForDrops`; `None` in data dumped before it
-    /// existed.
-    pub requires_tool: Option<bool>,
+    /// `BlockBehaviour.Properties.requiresCorrectToolForDrops`.
+    pub requires_tool: bool,
     /// How entities move on it: friction, speed factor, jump factor and bounce restitution.
     pub motion: [f32; 4],
-    /// The `OffsetType` its shapes move by: empty for none, `xz` or `xyz`; `None` in data dumped
-    /// before it was kept.
-    pub offset: Option<String>,
+    /// The `OffsetType` its shapes move by: empty for none, `xz` or `xyz`.
+    pub offset: String,
     pub props: Vec<(String, Vec<String>)>,
     /// How far apart in state ids two neighbouring values of each property are.
     pub strides: Vec<u32>,
@@ -386,11 +384,11 @@ struct RawBlock {
     #[serde(default)]
     ticker: bool,
     #[serde(default)]
-    requires_tool: Option<bool>,
+    requires_tool: bool,
     #[serde(default = "default_motion")]
     motion: [f32; 4],
     #[serde(default)]
-    offset: Option<String>,
+    offset: String,
     props: Vec<(String, Vec<String>)>,
     states: Vec<RawState>,
     default: u32,

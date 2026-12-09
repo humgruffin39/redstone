@@ -76,13 +76,7 @@ impl Sim {
     /// `Player.hasCorrectToolForDrops`: the block needs no tool, or `tool` is right for it.
     pub(crate) fn correct_tool_for_drops(&self, s: StateId, tool: Option<&Stack>) -> bool {
         let info = self.p.info(s);
-        // Data dumped before `requires_tool` existed: blocks a wooden tool cannot drop, and doors
-        // of metal, need a tool.
-        let requires = info.requires_tool.unwrap_or_else(|| {
-            info.has_tag("minecraft:incorrect_for_wooden_tool")
-                || info.is_a("DoorBlock") && info.has_tag("minecraft:mineable/pickaxe")
-        });
-        !requires || self.tool_correct(s, tool)
+        !info.requires_tool || self.tool_correct(s, tool)
     }
 
     /// `ItemStack.isCorrectToolForDrops` from the vanilla tools' `Tool` rules: a tool of the block's

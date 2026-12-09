@@ -15,61 +15,12 @@ pub enum Offset {
     Xyz,
 }
 
-/// The blocks `Blocks` gives an offset type, for game data dumped before it kept them.
-const XYZ: &[&str] = &["short_grass", "fern", "short_dry_grass", "tall_dry_grass", "small_dripleaf"];
-const XZ: &[&str] = &[
-    "mangrove_propagule",
-    "tall_seagrass",
-    "dandelion",
-    "golden_dandelion",
-    "torchflower",
-    "poppy",
-    "blue_orchid",
-    "allium",
-    "azure_bluet",
-    "red_tulip",
-    "orange_tulip",
-    "white_tulip",
-    "pink_tulip",
-    "oxeye_daisy",
-    "cornflower",
-    "wither_rose",
-    "lily_of_the_valley",
-    "sunflower",
-    "lilac",
-    "rose_bush",
-    "peony",
-    "tall_grass",
-    "large_fern",
-    "pitcher_plant",
-    "bamboo_sapling",
-    "bamboo",
-    "warped_roots",
-    "nether_sprouts",
-    "crimson_roots",
-    "pointed_dripstone",
-    "sulfur_spike",
-    "hanging_roots",
-    "open_eyeblossom",
-    "closed_eyeblossom",
-];
-
-/// The block's offset type, from the data or, in data without it, from the blocks above.
+/// The block's offset type.
 pub(crate) fn offset_type(b: &BlockInfo) -> Offset {
-    match b.offset.as_deref() {
-        Some("xz") => Offset::Xz,
-        Some("xyz") => Offset::Xyz,
-        Some(_) => Offset::None,
-        None => {
-            let id = b.id.trim_start_matches("minecraft:");
-            if XYZ.contains(&id) {
-                Offset::Xyz
-            } else if XZ.contains(&id) {
-                Offset::Xz
-            } else {
-                Offset::None
-            }
-        }
+    match b.offset.as_str() {
+        "xz" => Offset::Xz,
+        "xyz" => Offset::Xyz,
+        _ => Offset::None,
     }
 }
 
