@@ -45,6 +45,7 @@ mod orb;
 pub mod path;
 mod light;
 mod lightning;
+mod living;
 mod minecart;
 mod piston;
 mod portal;
@@ -61,6 +62,10 @@ pub use entity::{Entity, EntityKind};
 pub use attached::{Attached, AttachedKind, PAINTING_VARIANTS, painting_size};
 pub use boat::{Boat, Status as BoatStatus};
 pub use minecart::{Cart, CartKind};
+pub use living::{
+    ArmorStandState, AttributeMap, DamageSource, EffectInstance, Living, LivingOptions, MannequinState, MobState, Modifier,
+    Operation, Slot,
+};
 pub use placing::Click;
 pub use random::LegacyRandom;
 pub use projectile::{Pickup, Throwable};

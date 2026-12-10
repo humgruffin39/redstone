@@ -358,7 +358,7 @@ pub(crate) fn check_neighbour_blocks(ctx: &Ctx, x: i32, y: i32, z: i32, t: PathT
 
 /// `CollisionContext.of(mob)` as far as the simulator's blocks read it.
 pub(crate) fn mob_ctx(mob: &PathMob) -> CollCtx {
-    CollCtx { bottom: mob.pos[1], falling_block: false, fall_distance: mob.fall_distance, who: None }
+    CollCtx { bottom: mob.pos[1], falling_block: false, fall_distance: mob.fall_distance, who: None, walks_on_snow: false }
 }
 
 /// `getCollisionShape(level, pos, CollisionContext.of(mob))`, relative to the block: powder snow

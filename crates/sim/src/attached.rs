@@ -594,7 +594,7 @@ impl Sim {
     /// `HangingEntity.hasLevelCollision`: a block's collision shape meets the box (the world
     /// border is out of reach).
     fn level_collision(&self, b: &Aabb, y: f64) -> bool {
-        let ctx = CollCtx { bottom: y, falling_block: false, fall_distance: 0.0, who: None };
+        let ctx = CollCtx { bottom: y, falling_block: false, fall_distance: 0.0, who: None, walks_on_snow: false };
         !self.colliders(b, &ctx).is_empty()
     }
 
@@ -1061,33 +1061,7 @@ impl Sim {
 
     /// `Cushion.isCoveredBySuffocatingBlocks`.
     fn cushion_covered(&self, b: &Aabb) -> bool {
-        cells(&next_deflated(b)).all(|p| self.suffocating(p))
-    }
-
-    /// `BlockState.isSuffocating`: `#minecraft:causes_suffocation` with a full collision shape,
-    /// unless the block's properties in `Blocks` say otherwise.
-    fn suffocating(&self, p: Pos) -> bool {
-        let s = self.get(p);
-        let info = self.p.info(s);
-        let id = info.id.as_str();
-        if info.is_a("LeavesBlock")
-            || id.ends_with("copper_grate")
-            || matches!(id, "minecraft:mangrove_roots" | "minecraft:glass" | "minecraft:tinted_glass" | "minecraft:moving_piston" | "minecraft:repeater")
-        {
-            return false;
-        }
-        if matches!(id, "minecraft:farmland" | "minecraft:soul_sand" | "minecraft:dirt_path" | "minecraft:mud") {
-            return true;
-        }
-        // `NOT_CLOSED_SHULKER`: no player opens a shulker box here, so it stays closed.
-        if info.is_a("ShulkerBoxBlock") {
-            return true;
-        }
-        // `NOT_EXTENDED_PISTON`.
-        if info.is_a("PistonBaseBlock") {
-            return self.p.data.get(s, "extended") != Some("true");
-        }
-        info.has_tag("minecraft:causes_suffocation") && self.p.has_flag(s, flags::FULL_COLLISION)
+        cells(&next_deflated(b)).all(|p| self.suffocating(self.get(p), p))
     }
 
     /// `Cushion.tickAtCheckInterval`: the fluid at its block acts on it, then fire under it burns it.

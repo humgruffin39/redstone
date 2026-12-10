@@ -218,11 +218,9 @@ pub(crate) fn blocks_between(from: [f64; 3], to: [f64; 3], target: &Aabb) -> Vec
     out
 }
 
-/// Blocks whose `entityInside` only acts on entities the simulator does not have.
+/// Blocks whose `entityInside` only acts on entities the simulator does not have: bees, boats
+/// (handled before), ravagers.
 const NOT_FOR_ITEMS: &[&str] = &[
-    "CampfireBlock",
-    "SweetBerryBushBlock",
-    "WitherRoseBlock",
     "EyeblossomBlock",
     "LilyPadBlock",
     "CropBlock",
@@ -465,6 +463,14 @@ impl Sim {
             }
         } else if info.is_a("SculkSensorBlock") {
             self.sensor_step_on(i, s, at);
+        } else if info.is_a("MagmaBlock") {
+            // `MagmaBlock.stepOn`: hot for a living entity not stepping carefully, as none here do.
+            if self.is_living(i) {
+                self.hurt(i, "minecraft:hot_floor", 1.0);
+            }
+        } else if self.p.info(s).id == "minecraft:turtle_egg" {
+            // `TurtleEggBlock.stepOn`.
+            self.destroy_egg(i, s, at, 100);
         }
         // `SculkShriekerBlock.stepOn` shrieks only for a player, and no entity here is one.
     }
@@ -513,8 +519,25 @@ impl Sim {
                 } else if info.is_a("HoneyBlock") {
                     self.honey_inside(i, p);
                 } else if info.is_a("PowderSnowBlock") {
-                    self.entities[i].fall_distance = 0.0;
-                    self.entities[i].stuck = [0.9f32 as f64, 1.5, 0.9f32 as f64];
+                    // A living entity is held only once its feet are in the snow
+                    // (`getInBlockState`).
+                    let living = self.is_living(i);
+                    let feet_in = self.p.info(self.get(self.entities[i].block_pos())).is_a("PowderSnowBlock");
+                    if !living || feet_in {
+                        self.entities[i].fall_distance = 0.0;
+                        self.entities[i].stuck = [0.9f32 as f64, 1.5, 0.9f32 as f64];
+                        // `getKnownMovement`: moving sideways, it may throw a snowflake, drawn from
+                        // the level's generator (`random.nextBoolean()`, then two
+                        // `Mth.randomBetween` for its speed).
+                        let v = self.entities[i].vel;
+                        if v[0] != 0.0 || v[2] != 0.0 {
+                            if self.random.next_bool() {
+                                self.random.next_float();
+                                self.random.next_float();
+                            }
+                            self.chance(p, "whether an entity moving in powder snow throws a snowflake is drawn by chance");
+                        }
+                    }
                     fx.run_before(Effect::Extinguish, Act::Melt(p));
                     fx.apply(Effect::Freeze);
                     fx.apply(Effect::Extinguish);
@@ -543,6 +566,24 @@ impl Sim {
                     // `LilyPadBlock.entityInside`: a boat breaks it, dropping it.
                     let by = Some(crate::vibration::Source::Entity(self.entities[i].uid));
                     self.destroy_block_by(p, true, by, crate::level::UPDATE_LIMIT);
+                } else if info.is_a("CampfireBlock") {
+                    // `CampfireBlock.entityInside`: a lit one hurts what lives.
+                    if self.p.data.get(s, "lit") == Some("true") && self.is_living(i) {
+                        let damage = info.fields.get("fireDamage").and_then(|v| v.as_f64()).unwrap_or(1.0) as f32;
+                        self.hurt(i, "minecraft:campfire", damage);
+                    }
+                } else if info.is_a("SweetBerryBushBlock") {
+                    self.berry_bush_inside(i, s);
+                } else if info.is_a("WitherRoseBlock") {
+                    // `WitherRoseBlock.entityInside`: withering, unless peaceful or immune.
+                    if self.is_living(i)
+                        && self.difficulty_id() != 0
+                        && !self.living_invulnerable_to(i, &crate::living::DamageSource::of("minecraft:wither"))
+                    {
+                        self.living_add_effect(i, crate::living::EffectInstance::new("minecraft:wither", 40, 0));
+                    }
+                } else if info.is_a("CropBlock") || info.is_a("PitcherCropBlock") {
+                    // Only a ravager tramples crops.
                 } else if NOT_FOR_ITEMS.iter().any(|c| info.is_a(c)) {
                     // These act only on mobs, players, boats, arrows or minecarts.
                 } else if info.overrides("entityInside") {
@@ -554,6 +595,25 @@ impl Sim {
 }
 
 impl Sim {
+    /// `SweetBerryBushBlock.entityInside`: it holds back what lives but foxes and bees, and
+    /// pricks it once grown when it moved this tick.
+    fn berry_bush_inside(&mut self, i: usize, s: StateId) {
+        let id = self.entity_type_id(i);
+        if !self.is_living(i) || id == "minecraft:fox" || id == "minecraft:bee" {
+            return;
+        }
+        self.entities[i].fall_distance = 0.0;
+        self.entities[i].stuck = [0.8f32 as f64, 0.75, 0.8f32 as f64];
+        if self.p.data.get(s, "age") != Some("0") {
+            // `oldPosition().subtract(position())`.
+            let e = &self.entities[i];
+            let (xs, zs) = ((e.old_pos[0] - e.pos[0]).abs(), (e.old_pos[2] - e.pos[2]).abs());
+            if xs * xs + zs * zs > 0.0 && (xs >= 0.003f32 as f64 || zs >= 0.003f32 as f64) {
+                self.hurt(i, "minecraft:sweet_berry_bush", 1.0);
+            }
+        }
+    }
+
     /// `LayeredCauldronBlock.handleEntityOnFireInside`: a powder snow cauldron turns to water of
     /// its level first, then `lowerFillLevel` takes a level off, leaving an empty cauldron after
     /// the last.

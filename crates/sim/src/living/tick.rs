@@ -1,0 +1,554 @@
+//! A living entity's tick: `LivingEntity.tick`, `baseTick` (air and drowning, suffocating in
+//! walls, the void, burning), `aiStep` (jumping, `travel`, freezing in powder snow, pushing and
+//! cramming), and turning the body toward where it walks.
+
+use super::damage::DamageSource;
+use super::{Slot, type_in_tag};
+use crate::Sim;
+use crate::entity::{EntityKind, cell, intersects};
+use crate::minecart::{atan2, wrap_degrees};
+use rdk_core::Pos;
+
+/// `LivingEntity.SPEED_MODIFIER_POWDER_SNOW_ID`.
+const POWDER_SNOW_SLOW: &str = "minecraft:powder_snow";
+
+/// Blocks `Blocks` makes with `isSuffocating(Blocks::never)` or `(Blocks::always)`; all others
+/// suffocate when in `causes_suffocation` with a full collision shape.
+fn suffocation_override(id: &str, classes_leaves: bool) -> Option<bool> {
+    let id = id.trim_start_matches("minecraft:");
+    if classes_leaves
+        || matches!(id, "mangrove_roots" | "glass" | "tinted_glass" | "moving_piston")
+        || id.ends_with("_stained_glass")
+        || id.ends_with("copper_grate")
+    {
+        return Some(false);
+    }
+    if matches!(id, "farmland" | "soul_sand" | "dirt_path" | "mud") {
+        return Some(true);
+    }
+    None
+}
+
+impl Sim {
+    /// `LivingEntity.tick`, after `commonTick`.
+    pub(crate) fn living_tick(&mut self, i: usize) {
+        self.living_base_tick(i);
+        if !self.entities[i].alive {
+            return;
+        }
+        // Arrows and bee stingers stuck in it fall out one by one.
+        let l = self.living_mut(i);
+        if l.arrows > 0 {
+            if l.remove_arrow_time <= 0 {
+                l.remove_arrow_time = 20 * (30 - l.arrows);
+            }
+            l.remove_arrow_time -= 1;
+            if l.remove_arrow_time <= 0 {
+                l.arrows -= 1;
+            }
+        }
+        if l.stingers > 0 {
+            if l.remove_stinger_time <= 0 {
+                l.remove_stinger_time = 20 * (30 - l.stingers);
+            }
+            l.remove_stinger_time -= 1;
+            if l.remove_stinger_time <= 0 {
+                l.stingers -= 1;
+            }
+        }
+        self.detect_equipment_updates(i);
+        if self.entities[i].alive {
+            self.ai_step(i);
+        }
+        if !self.is_living(i) {
+            return;
+        }
+        // The body turns toward where it walked.
+        let e = &self.entities[i];
+        let (xd, zd) = (e.pos[0] - e.old_pos[0], e.pos[2] - e.old_pos[2]);
+        let side = (xd * xd + zd * zd) as f32;
+        let l = self.living(i);
+        let mut body_target = l.y_body_rot;
+        if side > 0.0025000002f32 {
+            let walk = atan2(zd, xd) as f32 * (180.0f32 / std::f32::consts::PI) - 90.0;
+            let diff = (wrap_degrees(l.y_rot) - walk).abs();
+            body_target = if 95.0 < diff && diff < 265.0 { walk - 180.0 } else { walk };
+        }
+        self.tick_head_turn(i, body_target);
+        let l = self.living_mut(i);
+        while l.y_rot - l.y_rot_o < -180.0 {
+            l.y_rot_o -= 360.0;
+        }
+        while l.y_rot - l.y_rot_o >= 180.0 {
+            l.y_rot_o += 360.0;
+        }
+        while l.y_body_rot - l.y_body_rot_o < -180.0 {
+            l.y_body_rot_o -= 360.0;
+        }
+        while l.y_body_rot - l.y_body_rot_o >= 180.0 {
+            l.y_body_rot_o += 360.0;
+        }
+        while l.x_rot - l.x_rot_o < -180.0 {
+            l.x_rot_o -= 360.0;
+        }
+        while l.x_rot - l.x_rot_o >= 180.0 {
+            l.x_rot_o += 360.0;
+        }
+        while l.y_head_rot - l.y_head_rot_o < -180.0 {
+            l.y_head_rot_o -= 360.0;
+        }
+        while l.y_head_rot - l.y_head_rot_o >= 180.0 {
+            l.y_head_rot_o += 360.0;
+        }
+        self.refresh_dirty_attributes(i);
+        self.living_tick_hook(i);
+    }
+
+    /// Where a subclass's own `tick` goes, after `LivingEntity.tick`; nothing yet.
+    pub(crate) fn living_tick_hook(&mut self, _i: usize) {}
+
+    /// `LivingEntity.serverAiStep`: nothing for a plain living entity. `Mob.serverAiStep` goes
+    /// here, setting the input `travel` reads.
+    pub(crate) fn living_server_ai_step(&mut self, _i: usize) {}
+
+    /// `tickHeadTurn`, and `ArmorStand.tickHeadTurn`, which keeps the body on the yaw.
+    fn tick_head_turn(&mut self, i: usize, target: f32) {
+        let l = self.living_mut(i);
+        if l.armor_stand.is_some() {
+            l.y_body_rot_o = l.y_rot_o;
+            l.y_body_rot = l.y_rot;
+            return;
+        }
+        let d = wrap_degrees(target - l.y_body_rot);
+        l.y_body_rot += d * 0.3;
+        let head = wrap_degrees(l.y_rot - l.y_body_rot);
+        // `getMaxHeadRotationRelativeToBody`.
+        let max = 50.0f32;
+        if head.abs() > max {
+            l.y_body_rot += head - head.signum() * max;
+        }
+    }
+
+    /// `detectEquipmentUpdates`: changed equipment swaps its attribute modifiers.
+    fn detect_equipment_updates(&mut self, i: usize) {
+        let mut changed = Vec::new();
+        let l = self.living(i);
+        for slot in Slot::ALL {
+            let now = l.equipment[slot as usize].clone().filter(|s| s.count > 0);
+            let before = l.last_equipment[slot as usize].clone().filter(|s| s.count > 0);
+            if now != before {
+                changed.push((slot, before, now));
+            }
+        }
+        for (slot, before, now) in changed {
+            if let Some(old) = &before {
+                // `stopLocationBasedEffects`, then the old item's modifiers come off.
+                for (attr, id, _, _) in gear_modifiers(&old.item, slot) {
+                    self.living_mut(i).attributes.remove_modifier(attr, id);
+                }
+            }
+            self.living_mut(i).last_equipment[slot as usize] = now.clone();
+            let _ = before;
+        }
+        let l = self.living(i);
+        let mut adds = Vec::new();
+        for slot in Slot::ALL {
+            if let Some(st) = &l.equipment[slot as usize] {
+                let last = &l.last_equipment[slot as usize];
+                if last.as_ref() == Some(st) && st.count > 0 {
+                    adds.push((slot, st.clone()));
+                }
+            }
+        }
+        // Only the changed slots' items add theirs, but adding again is the same.
+        for (slot, st) in adds {
+            if st.components.as_deref().is_some_and(|c| c.contains("attribute_modifiers")) {
+                let p = self.entities[i].block_pos();
+                self.note(
+                    p,
+                    "an item's own attribute modifiers are not copied; the simulator uses its kind's defaults",
+                );
+            }
+            for (attr, id, amount, op) in gear_modifiers(&st.item, slot) {
+                let m = super::Modifier { id: id.to_string(), amount, op: super::Operation::parse(op) };
+                let l = self.living_mut(i);
+                if l.attributes.modifier(attr, id) != Some(&m) {
+                    l.attributes.add_modifier(attr, m);
+                }
+            }
+        }
+    }
+
+    /// `LivingEntity.baseTick`, with `Entity.baseTick` inside it.
+    fn living_base_tick(&mut self, i: usize) {
+        // `Entity.baseTick`: off a vehicle that is gone.
+        if let Some(v) = self.entities[i].vehicle
+            && self.index_of(v).is_none()
+        {
+            self.entity_stop_riding(i);
+        }
+        if self.entities[i].boarding_cooldown > 0 {
+            self.entities[i].boarding_cooldown -= 1;
+        }
+        self.handle_portal(i);
+        if !self.entities[i].alive {
+            return;
+        }
+        let l = self.living_mut(i);
+        l.was_in_powder_snow = l.in_powder_snow;
+        l.in_powder_snow = false;
+        self.fluid_interaction(i);
+        // Burning.
+        self.burn_tick(i);
+        if !self.entities[i].alive {
+            return;
+        }
+        if !self.entities[i].first_tick && self.entities[i].in_lava > 0.0 {
+            self.entities[i].fall_distance *= 0.5;
+        }
+        // `checkBelowWorld`.
+        if self.entities[i].pos[1] < (crate::world::MIN_Y - 64) as f64 {
+            self.living_below_world(i);
+        }
+        self.entities[i].first_tick = false;
+        if !self.entities[i].alive {
+            return;
+        }
+        // `LivingEntity.baseTick`.
+        // `isAlive`: not removed, with health left.
+        if self.entities[i].alive && self.living(i).health > 0.0 {
+            if self.is_in_wall(i) {
+                self.living_hurt(i, &DamageSource::of("minecraft:in_wall"), 1.0);
+            }
+            if !self.entities[i].alive {
+                return;
+            }
+            let e = &self.entities[i];
+            let eye = Pos::new(cell(e.pos[0]), cell(e.pos[1] + e.eye_height() as f64), cell(e.pos[2]));
+            let bubble = self.p.info(self.get(eye)).id == "minecraft:bubble_column";
+            if self.entities[i].eye_in_water && !bubble {
+                let l = self.living(i);
+                let breathes = type_in_tag(&l.id, "minecraft:can_breathe_under_water")
+                    || l.has_effect("minecraft:water_breathing")
+                    || l.has_effect("minecraft:conduit_power");
+                if !breathes {
+                    let air = self.decrease_air(i);
+                    self.living_mut(i).air = air;
+                    if self.living(i).air <= -20 {
+                        self.living_mut(i).air = 0;
+                        self.living_hurt(i, &DamageSource::of("minecraft:drown"), 2.0);
+                    }
+                } else if self.living(i).air < 300 {
+                    // `MobEffectUtil.shouldEffectsRefillAirsupply`: not under breath of the
+                    // nautilus.
+                    if !self.living(i).has_effect("minecraft:breath_of_the_nautilus") {
+                        let l = self.living_mut(i);
+                        l.air = (l.air + 4).min(300);
+                    }
+                }
+                if !self.entities[i].alive {
+                    return;
+                }
+                if let Some(v) = self.entities[i].vehicle
+                    && let Some(vi) = self.index_of(v)
+                    && self.entity_type_is(vi, "minecraft:dismounts_underwater")
+                {
+                    self.entity_stop_riding(i);
+                }
+            } else if self.living(i).air < 300 {
+                let l = self.living_mut(i);
+                l.air = (l.air + 4).min(300);
+            }
+            let p = self.entities[i].block_pos();
+            if self.living(i).last_pos != Some(p) {
+                self.living_mut(i).last_pos = Some(p);
+                self.location_changed(i);
+            }
+        }
+        let l = self.living_mut(i);
+        if l.hurt_time > 0 {
+            l.hurt_time -= 1;
+        }
+        if l.damage_cooldown > 0 {
+            l.damage_cooldown -= 1;
+        }
+        if l.dead_or_dying() {
+            self.tick_death(i);
+            if !self.entities[i].alive {
+                return;
+            }
+        }
+        let ticks = self.entities[i].ticks;
+        if let Some(by) = self.living(i).last_hurt_by_mob {
+            let gone = self.index_of(by).is_none_or(|j| !self.is_living(j) || self.living(j).dead_or_dying());
+            if gone || ticks.wrapping_sub(self.living(i).last_hurt_by_mob_time) > 100 {
+                self.living_mut(i).last_hurt_by_mob = None;
+            }
+        }
+        self.tick_effects(i);
+        if !self.entities[i].alive || !self.is_living(i) {
+            return;
+        }
+        let l = self.living_mut(i);
+        l.y_head_rot_o = l.y_head_rot;
+        l.y_body_rot_o = l.y_body_rot;
+        l.y_rot_o = l.y_rot;
+        l.x_rot_o = l.x_rot;
+    }
+
+    /// `onChangedBlock`: `EnchantmentHelper.runLocationChangedEffects`, which only frost walker
+    /// and soul speed among the vanilla enchantments use.
+    pub(crate) fn location_changed(&mut self, i: usize) {
+        let feet = self.living(i).item(Slot::Feet).cloned();
+        for ench in ["minecraft:frost_walker", "minecraft:soul_speed"] {
+            if crate::loot::enchantment_level(feet.as_ref(), ench) > 0 {
+                let p = self.entities[i].block_pos();
+                self.note(
+                    p,
+                    format!("boots with {ench} act where the wearer walks, which the simulator does not copy"),
+                );
+            }
+        }
+    }
+
+    /// `decreaseAirSupply`: respiration's oxygen bonus may spare a breath.
+    fn decrease_air(&mut self, i: usize) -> i32 {
+        let l = self.living(i);
+        let air = l.air;
+        let bonus = l.attributes.value("minecraft:oxygen_bonus");
+        // `random.nextDouble() >= 1.0 / (oxygenBonus + 1.0)`, drawn only with a bonus.
+        if bonus > 0.0 {
+            let keep = self.entities[i].random.next_double() >= 1.0 / (bonus + 1.0);
+            let p = self.entities[i].block_pos();
+            self.chance(p, "whether respiration spares a breath under water is drawn by chance");
+            if keep {
+                return air;
+            }
+        }
+        air - 1
+    }
+
+    /// `Entity.isInWall` (`LivingEntity.isInWall` adds not sleeping): a suffocating block's
+    /// collision shape meets a thin box at the eyes.
+    pub(crate) fn is_in_wall(&self, i: usize) -> bool {
+        let e = &self.entities[i];
+        if e.no_physics {
+            return false;
+        }
+        let w = (e.size().0 * 0.8f32) as f64;
+        let eye = [e.pos[0], e.pos[1] + e.eye_height() as f64, e.pos[2]];
+        let h = 1.0e-6;
+        let b = [
+            eye[0] - w / 2.0,
+            eye[1] - h / 2.0,
+            eye[2] - w / 2.0,
+            eye[0] + w / 2.0,
+            eye[1] + h / 2.0,
+            eye[2] + w / 2.0,
+        ];
+        let ctx = self.coll_ctx(i);
+        for x in cell(b[0])..=cell(b[3]) {
+            for y in cell(b[1])..=cell(b[4]) {
+                for z in cell(b[2])..=cell(b[5]) {
+                    let p = Pos::new(x, y, z);
+                    let s = self.get(p);
+                    if self.p.is_air(s) || !self.suffocating(s, p) {
+                        continue;
+                    }
+                    let (fx, fy, fz) = (x as f64, y as f64, z as f64);
+                    for c in self.collision_boxes(s, p, &ctx) {
+                        let w = [c[0] + fx, c[1] + fy, c[2] + fz, c[3] + fx, c[4] + fy, c[5] + fz];
+                        if intersects(&w, &b) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    /// `BlockState.isSuffocating`: the overrides in `Blocks`, else `#minecraft:causes_suffocation`
+    /// with a full collision shape.
+    pub(crate) fn suffocating(&self, s: rdk_core::data::StateId, _p: Pos) -> bool {
+        let info = self.p.info(s);
+        if let Some(v) = suffocation_override(&info.id, info.is_a("LeavesBlock")) {
+            return v;
+        }
+        // `NOT_CLOSED_SHULKER`: no player opens a shulker box here, so it stays closed.
+        if info.is_a("ShulkerBoxBlock") {
+            return true;
+        }
+        // `NOT_EXTENDED_PISTON`.
+        if info.is_a("PistonBaseBlock") {
+            return self.p.data.get(s, "extended") != Some("true");
+        }
+        info.has_tag("minecraft:causes_suffocation") && self.p.has_flag(s, rdk_core::data::flags::FULL_COLLISION)
+    }
+
+    /// `LivingEntity.aiStep`.
+    fn ai_step(&mut self, i: usize) {
+        let l = self.living_mut(i);
+        if l.no_jump_delay > 0 {
+            l.no_jump_delay -= 1;
+        }
+        // `equipment.tick`: `inventoryTick` of the worn items, which does nothing for what a
+        // living entity that is not a player wears.
+        let v = self.entities[i].vel;
+        let dx = if v[0].abs() < 0.003 { 0.0 } else { v[0] };
+        let dz = if v[2].abs() < 0.003 { 0.0 } else { v[2] };
+        let dy = if v[1].abs() < 0.003 { 0.0 } else { v[1] };
+        self.entities[i].vel = [dx, dy, dz];
+        // `applyInput`.
+        let l = self.living_mut(i);
+        l.xxa *= 0.98;
+        l.zza *= 0.98;
+        let immobile = l.dead_or_dying() || l.mannequin.as_ref().is_some_and(|m| m.immovable);
+        let effective_ai = self.effective_ai(i);
+        if immobile {
+            let l = self.living_mut(i);
+            l.jumping = false;
+            l.xxa = 0.0;
+            l.zza = 0.0;
+        } else if effective_ai {
+            self.living_server_ai_step(i);
+        }
+        if self.living(i).jumping {
+            self.living_jump(i);
+        } else {
+            self.living_mut(i).no_jump_delay = 0;
+        }
+        let l = self.living(i);
+        let input = [l.xxa as f64, l.yya as f64, l.zza as f64];
+        if l.has_effect("minecraft:slow_falling") || l.has_effect("minecraft:levitation") {
+            self.entities[i].fall_distance = 0.0;
+        }
+        if effective_ai {
+            self.living_travel(i, input);
+        }
+        if !self.entities[i].alive {
+            return;
+        }
+        self.apply_block_effects(i);
+        if !self.entities[i].alive || !self.is_living(i) {
+            return;
+        }
+        // Freezing.
+        let can_freeze = self.can_freeze(i);
+        let l = self.living_mut(i);
+        if !l.in_powder_snow || !can_freeze {
+            l.ticks_frozen = (l.ticks_frozen - 2).max(0);
+        }
+        // `removeFrost`.
+        l.attributes.remove_modifier("minecraft:movement_speed", POWDER_SNOW_SLOW);
+        // `tryAddFrost`.
+        let on = self.on_pos(i, 0.2f32 as f64);
+        if !self.p.is_air(self.get(on)) {
+            let l = self.living_mut(i);
+            if l.ticks_frozen > 0 && l.attributes.has("minecraft:movement_speed") {
+                let percent = l.ticks_frozen.min(140) as f32 / 140.0;
+                let slow = -0.05f32 * percent;
+                let m = super::Modifier {
+                    id: POWDER_SNOW_SLOW.into(),
+                    amount: slow as f64,
+                    op: super::Operation::AddValue,
+                };
+                l.attributes.add_modifier("minecraft:movement_speed", m);
+            }
+        }
+        let l = self.living(i);
+        if self.entities[i].ticks.is_multiple_of(40) && l.ticks_frozen >= 140 && can_freeze {
+            self.living_hurt(i, &DamageSource::of("minecraft:freeze"), 1.0);
+        }
+        if !self.entities[i].alive {
+            return;
+        }
+        self.push_living_entities(i);
+    }
+
+    /// `isEffectiveAi`: an armor stand only with physics, a mannequin only when it may move.
+    pub(crate) fn effective_ai(&self, i: usize) -> bool {
+        let l = self.living(i);
+        if l.mannequin.as_ref().is_some_and(|m| m.immovable) {
+            return false;
+        }
+        l.has_physics()
+    }
+
+    /// `LivingEntity.canFreeze`: not in freeze immune gear, nor of a freeze immune type.
+    pub(crate) fn can_freeze(&self, i: usize) -> bool {
+        let l = self.living(i);
+        for slot in [Slot::Feet, Slot::Legs, Slot::Chest, Slot::Head, Slot::Body] {
+            if let Some(st) = l.item(slot)
+                && self.p.data.item(&st.item).is_some_and(|it| it.has_tag("minecraft:freeze_immune_wearables"))
+            {
+                return false;
+            }
+        }
+        !type_in_tag(&l.id, "minecraft:freeze_immune_entity_types")
+    }
+
+    /// `pushEntities`, and `ArmorStand.pushEntities`, which only nudges rideable minecarts.
+    fn push_living_entities(&mut self, i: usize) {
+        let b = self.entities[i].aabb();
+        if self.living(i).armor_stand.is_some() {
+            let found = self.entities_in(
+                &b,
+                |e| matches!(&e.kind, EntityKind::Minecart(c) if c.kind == crate::minecart::CartKind::Minecart),
+            );
+            for j in found {
+                if j == i {
+                    continue;
+                }
+                let (a, c) = (self.entities[i].pos, self.entities[j].pos);
+                let d = (a[0] - c[0]).powi(2) + (a[1] - c[1]).powi(2) + (a[2] - c[2]).powi(2);
+                if d <= 0.2 {
+                    self.entity_pushed_by(j, i);
+                }
+            }
+            return;
+        }
+        let found: Vec<usize> = self.entities_in(&b, |e| self.pushable(e)).into_iter().filter(|&j| j != i).collect();
+        if found.is_empty() {
+            return;
+        }
+        let max =
+            self.p.data.settings.game_rule("max_entity_cramming").and_then(|v| v.parse::<i32>().ok()).unwrap_or(24);
+        if max > 0 && found.len() as i32 > max - 1 {
+            // `random.nextInt(4) == 0`.
+            let roll = self.entities[i].random.next_int(4);
+            let p = self.entities[i].block_pos();
+            self.chance(p, "whether a crammed entity is hurt this tick is drawn by chance");
+            if roll == 0 {
+                let count = found.iter().filter(|&&j| self.entities[j].vehicle.is_none()).count() as i32;
+                if count > max - 1 {
+                    self.living_hurt(i, &DamageSource::of("minecraft:cramming"), 6.0);
+                }
+            }
+        }
+        for j in found {
+            if !self.entities[i].alive {
+                return;
+            }
+            // `doPush`: `entity.push(this)`.
+            self.entity_pushed_by(j, i);
+        }
+    }
+
+    /// Whether a box meets entity `i`'s box.
+    #[allow(dead_code)]
+    pub(crate) fn touches(&self, i: usize, b: &crate::entity::Aabb) -> bool {
+        intersects(&self.entities[i].aabb(), b)
+    }
+}
+
+/// The default attribute modifiers an item gives in a slot (`ItemStack.forEachModifier`).
+pub(crate) fn gear_modifiers(item: &str, slot: Slot) -> Vec<(&'static str, &'static str, f64, &'static str)> {
+    super::tables::GEAR
+        .iter()
+        .filter(|g| g.item == item)
+        .flat_map(|g| g.modifiers.iter())
+        .filter(|m| slot.in_group(m.4))
+        .map(|m| (m.0, m.1, m.2, m.3))
+        .collect()
+}

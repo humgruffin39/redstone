@@ -49,6 +49,26 @@ pub struct Boat {
     hurt_dir: i32,
 }
 
+/// Whether an entity type is a raft (`Raft`, `ChestRaft`), whose riders sit higher.
+pub(crate) fn is_raft(id: &str) -> bool {
+    id.ends_with("_raft")
+}
+
+/// `AbstractBoat.getMaxPassengers`: one beside a chest, two otherwise.
+pub(crate) fn max_passengers(id: &str) -> usize {
+    if id.contains("_chest_") { 1 } else { 2 }
+}
+
+/// `getSinglePassengerXOffset`: a chest boat seats its rider forward of the chest.
+pub(crate) fn single_passenger_offset(id: &str) -> f32 {
+    if id.contains("_chest_") { 0.15 } else { 0.0 }
+}
+
+/// `deltaRotation`, which turns riders with the boat.
+pub(crate) fn delta_rotation(sim: &Sim, i: usize) -> f32 {
+    sim.boat(i).delta_rotation
+}
+
 /// Whether an entity type is a boat or raft.
 pub fn is_boat(id: &str) -> bool {
     let id = id.trim_start_matches("minecraft:");
@@ -93,7 +113,7 @@ impl Sim {
         }
     }
 
-    fn boat_mut_at(&mut self, i: usize) -> &mut Boat {
+    pub(crate) fn boat_mut_at(&mut self, i: usize) -> &mut Boat {
         match &mut self.entities[i].kind {
             EntityKind::Boat(b) => b,
             _ => unreachable!("not a boat"),
@@ -129,7 +149,7 @@ impl Sim {
         })
     }
 
-    /// `AbstractBoat.tick` on the server, with nobody aboard.
+    /// `AbstractBoat.tick` on the server, with nobody steering.
     pub(crate) fn boat_tick(&mut self, i: usize) {
         let status = self.boat_status(i);
         let b = self.boat_mut_at(i);
@@ -140,12 +160,16 @@ impl Sim {
         } else {
             b.out_of_control = 0.0;
         }
-        // `ejectPassengers` after 60 ticks under water has nobody to eject.
         if b.hurt_time > 0 {
             b.hurt_time -= 1;
         }
         if b.damage > 0.0 {
             b.damage -= 1.0;
+        }
+        // `ejectPassengers` after 60 ticks under water, before the hurt time counts down; the
+        // order does not matter on the server.
+        if self.boat(i).out_of_control >= 60.0 {
+            self.eject_passengers(i);
         }
         // `Entity.tick`, which is `baseTick`.
         self.handle_portal(i);
@@ -369,6 +393,9 @@ impl Sim {
     /// damage nor tells the block it landed on.
     pub(crate) fn boat_fall(&mut self, i: usize, dy: f64) {
         self.boat_mut_at(i).last_yd = self.entities[i].vel[1];
+        if self.entities[i].vehicle.is_some() {
+            return;
+        }
         if self.entities[i].on_ground {
             self.entities[i].fall_distance = 0.0;
         } else if self.water_here(self.entities[i].block_pos().below()).is_none() && dy < 0.0 {
@@ -414,7 +441,10 @@ impl Sim {
         let down = b.bubble_down;
         if diff > 0 && left == 0 {
             b.bubble_time = 0;
-            // Nobody to eject when dragged down; `handleBubbleColumnEffect`.
+            if down {
+                self.eject_passengers(i);
+            }
+            // `handleBubbleColumnEffect`.
             let v = &mut self.entities[i].vel;
             if down {
                 v[1] += -0.7;
@@ -425,27 +455,37 @@ impl Sim {
         self.boat_mut_at(i).above_bubble = false;
     }
 
-    /// The end of `AbstractBoat.tick`: pushable entities close by are pushed. Nothing living is
-    /// here to climb aboard.
+    /// The end of `AbstractBoat.tick` (`pushEntities` there): a living entity narrower than the
+    /// boat climbs aboard if there is room, and the rest close by are pushed.
     fn boat_push_entities(&mut self, i: usize) {
         let b = self.entities[i].aabb();
         let (r, ry) = (0.2f32 as f64, -0.01f32 as f64);
         let area = [b[0] - r, b[1] - ry, b[2] - r, b[3] + r, b[4] + ry, b[5] + r];
-        let found = self.entities_in(&area, crate::entity::is_pushable);
+        // `EntitySelector.pushableBy(this)`: pushable, not riding with it.
+        let found: Vec<usize> = self.entities_in(&area, |e| self.pushable(e)).into_iter().filter(|&j| j != i).collect();
+        if found.is_empty() {
+            return;
+        }
+        // Only when nobody controls it, which nobody here does.
+        let id = self.boat(i).id.clone();
+        let uid = self.entities[i].uid;
         for j in found {
-            if j == i || !self.entities[i].alive {
+            if !self.entities[i].alive {
+                return;
+            }
+            // `entity.hasPassenger(this)`: what this boat rides is not pushed.
+            if self.entities[j].passengers.contains(&uid) {
                 continue;
             }
-            // `AbstractBoat.push`: another boat only when below its top, anything else only when
-            // its bottom is no higher.
-            let (mine, theirs) = (self.entities[i].aabb(), self.entities[j].aabb());
-            let ok = if matches!(self.entities[j].kind, EntityKind::Boat(_)) {
-                theirs[1] < mine[4]
+            let aboard = self.entities[i].passengers.len() < max_passengers(&id)
+                && self.entities[j].vehicle.is_none()
+                && self.entities[j].size().0 < self.entities[i].size().0
+                && self.is_living(j)
+                && !self.entity_type_is(j, "minecraft:cannot_be_pushed_onto_boats");
+            if aboard {
+                self.entity_start_riding(j, i, false);
             } else {
-                theirs[1] <= mine[1]
-            };
-            if ok {
-                self.entity_push(i, j);
+                self.entity_pushed_by(i, j);
             }
         }
     }
@@ -473,7 +513,7 @@ impl Sim {
     /// `VehicleEntity.destroy`, with `AbstractChestBoat.remove` spilling the chest first.
     fn boat_destroy(&mut self, i: usize) {
         // `kill`: removed, which spills a chest boat's slots, then `ENTITY_DIE`.
-        self.entities[i].alive = false;
+        self.remove_entity(i);
         let at = self.entities[i].pos;
         if let Some(inv) = self.boat_mut_at(i).items.take() {
             self.drop_contents(at, &inv);

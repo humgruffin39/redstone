@@ -677,6 +677,8 @@ pub fn entity_lines(data: &GameData) -> Vec<(String, Copy)> {
                         | "minecraft:painting"
                         | "minecraft:leash_knot"
                         | "minecraft:cushion"
+                        | "minecraft:armor_stand"
+                        | "minecraft:mannequin"
                 )
                 || crate::projectile::COPIED_TYPES.contains(&id.as_str())
                 || crate::still::COPIED_TYPES.contains(&id.as_str());

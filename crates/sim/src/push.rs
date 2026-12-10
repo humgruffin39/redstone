@@ -286,7 +286,8 @@ impl Sim {
         let area = Self::at_progress(pos, &[0.0, top, 0.0, 1.0, 1.5000010000000001, 1.0], m);
         let dp = (next - m.progress) as f64;
         let found = self.entities_in(&area, |e| {
-            e.on_ground
+            !crate::living::piston_ignores(e)
+                && e.on_ground
                 && (e.support == Some(pos)
                     || e.pos[0] >= area[0] && e.pos[0] <= area[3] && e.pos[2] >= area[2] && e.pos[2] <= area[5])
         });

@@ -159,10 +159,12 @@ pub(crate) struct Process {
 const GATEWAY_COOLDOWN: i32 = 40;
 
 impl Sim {
-    /// `Entity.canUsePortal(false)`: none of the simulator's entities rides another, and a
-    /// fishing bobber never goes (`FishingHook.canUsePortal`).
+    /// `Entity.canUsePortal(false)`: not while riding, and a fishing bobber never goes
+    /// (`FishingHook.canUsePortal`).
     pub(crate) fn can_use_portal(&self, i: usize) -> bool {
-        self.entities[i].alive && !matches!(self.entities[i].kind, EntityKind::FishingBobber)
+        self.entities[i].alive
+            && self.entities[i].vehicle.is_none()
+            && !matches!(self.entities[i].kind, EntityKind::FishingBobber)
     }
 
     /// `getDimensionChangingDelay`: 2 for a projectile, 10 for a minecart (`VehicleEntity`), 300
@@ -245,11 +247,11 @@ impl Sim {
                 if !self.rule_on("allow_entering_nether_using_portals", true) {
                     return;
                 }
-                self.entities[i].alive = false;
+                self.remove_entity(i);
                 self.note(at, "an entity goes to the Nether through a portal and leaves the simulated world");
             }
             Portal::End => {
-                self.entities[i].alive = false;
+                self.remove_entity(i);
                 self.note(at, "an entity goes to the End through a portal and leaves the simulated world");
             }
             Portal::Gateway => {

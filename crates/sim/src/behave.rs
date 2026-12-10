@@ -432,10 +432,14 @@ impl Sim {
         let weight = field("maxWeight").and_then(|v| v.as_i64());
         let (x, y, z) = (pos.x as f64, pos.y as f64, pos.z as f64);
         let area = [x + 0.0625, y, z + 0.0625, x + 0.9375, y + 0.25, z + 0.9375];
-        // Only entities that are not mobs are simulated yet, and only an `everything` plate
-        // feels them, but not those `isIgnoringBlockTriggers`.
-        let feels = |e: &crate::Entity| !crate::entity::ignores_block_triggers(e);
-        let count = if everything { self.entities_in(&area, feels).len() as i64 } else { 0 };
+        // `getEntityCount`: an `everything` (or weighted) plate counts any entity, a `mobs` one
+        // only living ones, and neither those `isIgnoringBlockTriggers`.
+        let count = self
+            .entities_in(&area, |e| {
+                !crate::entity::ignores_block_triggers(e)
+                    && (everything || weight.is_some() || matches!(e.kind, crate::entity::EntityKind::Living(_)))
+            })
+            .len() as i64;
         let signal = match weight {
             Some(max) => {
                 let c = count.min(max);

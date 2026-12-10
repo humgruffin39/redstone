@@ -252,7 +252,7 @@ fn shape_clip(boxes: &[Aabb], from: [f64; 3], to: [f64; 3], pos: Pos) -> Option<
 
 /// `CollisionContext.empty()`: scaffolding counts as stood on, powder snow as empty.
 pub(crate) fn empty_ctx() -> CollCtx {
-    CollCtx { bottom: f64::INFINITY, falling_block: false, fall_distance: 0.0, who: None }
+    CollCtx { bottom: f64::INFINITY, falling_block: false, fall_distance: 0.0, who: None, walks_on_snow: false }
 }
 
 /// `Mth.ceil` of a double.
@@ -1171,14 +1171,14 @@ impl Sim {
     /// entities only items, boats, minecarts, end crystals and shulker bullets take; attached
     /// entities break.
     fn on_hit_entity(&mut self, i: usize, j: usize, _loc: [f64; 3]) {
-        let me = Some(Source::Entity(self.entities[i].uid));
+        let uid = Some(self.entities[i].uid);
         match self.entities[i].kind {
             EntityKind::Arrow { trident: Some(_), .. } => {
                 // `ThrownTrident.onHitEntity`: 8 damage, then it bounces back whatever happened.
                 if let EntityKind::Arrow { trident: Some(t), .. } = &mut self.entities[i].kind {
                     t.dealt_damage = true;
                 }
-                self.hurt_by(j, "minecraft:trident", 8.0, me);
+                self.hurt_from(j, "minecraft:trident", 8.0, uid, uid);
                 // RANDOM: REVERSE: 170.0F + random.nextFloat() * 20.0F for the turn.
                 self.entities[i].random.next_float();
                 let v = self.entities[i].vel;
@@ -1195,7 +1195,7 @@ impl Sim {
                     self.ignite(j, 100);
                 }
                 // `arrow(this, owner)` with no owner: the arrow itself is behind the damage.
-                if self.hurt_by(j, "minecraft:arrow", damage as f32, me) {
+                if self.hurt_from(j, "minecraft:arrow", damage as f32, uid, uid) {
                     // RANDOM: 1.2F / (this.random.nextFloat() * 0.2F + 0.9F), the hit sound's pitch.
                     self.entities[i].random.next_float();
                     self.entities[i].alive = false;
@@ -1221,33 +1221,33 @@ impl Sim {
             // `Snowball.onHitEntity` (no blaze here), `ThrownEgg.onHitEntity` and
             // `ThrownEnderpearl.onHitEntity`: a hurt of nothing, from nobody.
             EntityKind::Thrown { what: Throwable::Snowball | Throwable::Egg | Throwable::EnderPearl, .. } => {
-                self.hurt_by(j, "minecraft:thrown", 0.0, None);
+                self.hurt_from(j, "minecraft:thrown", 0.0, uid, None);
             }
             // `SmallFireball.onHitEntity`: set alight for five seconds and hurt, by the fireball
             // itself when it has no owner; the fire is taken back when the hurt fails.
             EntityKind::SmallFireball { .. } => {
                 let fire = self.entities[j].fire;
                 self.ignite(j, 100);
-                if !self.hurt_by(j, "minecraft:unattributed_fireball", 5.0, me) {
+                if !self.hurt_from(j, "minecraft:unattributed_fireball", 5.0, uid, uid) {
                     self.entities[j].fire = fire;
                 }
             }
             // `LargeFireball.onHitEntity`: with no owner the fireball itself is behind it.
             EntityKind::LargeFireball { .. } => {
-                self.hurt_by(j, "minecraft:unattributed_fireball", 6.0, me);
+                self.hurt_from(j, "minecraft:unattributed_fireball", 6.0, uid, uid);
             }
             EntityKind::WitherSkull { .. } => {
                 // With no owner, magic damage from nobody; withering reaches only living entities.
-                self.hurt_by(j, "minecraft:magic", 5.0, None);
+                self.hurt_from(j, "minecraft:magic", 5.0, None, None);
             }
             EntityKind::ShulkerBullet(_) => {
                 // `mobProjectile(this, null)`: no causing entity. Levitation reaches only living
                 // entities.
-                self.hurt_by(j, "minecraft:mob_projectile", 4.0, None);
+                self.hurt_from(j, "minecraft:mob_projectile", 4.0, uid, None);
             }
             // `AbstractWindCharge.onHitEntity`: hurt, then the burst.
             EntityKind::WindCharge { .. } => {
-                self.hurt_by(j, "minecraft:wind_charge", 1.0, None);
+                self.hurt_from(j, "minecraft:wind_charge", 1.0, uid, None);
                 let at = self.entities[i].pos;
                 self.wind_charge_explode(i, at);
             }

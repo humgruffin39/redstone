@@ -125,6 +125,9 @@ impl Sim {
     /// `ItemEntity.fireImmune`: an item resisting `in_fire` never catches fire. Primed TNT's
     /// entity type is `fireImmune`.
     pub(crate) fn fire_immune(&self, i: usize) -> bool {
+        if let EntityKind::Living(l) = &self.entities[i].kind {
+            return l.info.fire_immune;
+        }
         matches!(
             self.entities[i].kind,
             EntityKind::PrimedTnt { .. } | EntityKind::AreaEffectCloud(_) | EntityKind::EndCrystal { .. }
@@ -147,8 +150,12 @@ impl Sim {
         }
     }
 
-    /// `Entity.igniteForTicks`.
+    /// `Entity.igniteForTicks`, and `LivingEntity`'s, scaled by `burning_time`.
     pub(crate) fn ignite(&mut self, i: usize, ticks: i32) {
+        if self.is_living(i) {
+            self.ignite_living(i, ticks);
+            return;
+        }
         if self.entities[i].fire < ticks {
             self.entities[i].fire = ticks;
         }
@@ -161,8 +168,37 @@ impl Sim {
         self.hurt_by(i, source, amount, None)
     }
 
+    /// `Entity.hurt` with a full damage source: a living entity reads all of it, the others only
+    /// what `getEntity` is.
+    pub(crate) fn hurt_with(&mut self, i: usize, src: &crate::living::DamageSource, amount: f32) -> bool {
+        if self.is_living(i) {
+            return self.living_hurt(i, src, amount);
+        }
+        self.hurt_by(i, src.kind, amount, src.causing.map(crate::vibration::Source::Entity))
+    }
+
+    /// A hurt from a damage source of `kind` whose direct entity is `direct` and whose
+    /// `getEntity` is `causing`.
+    pub(crate) fn hurt_from(
+        &mut self,
+        i: usize,
+        kind: &'static str,
+        amount: f32,
+        direct: Option<u64>,
+        causing: Option<u64>,
+    ) -> bool {
+        self.hurt_with(i, &crate::living::DamageSource { kind, direct, causing, at: None }, amount)
+    }
+
     /// `hurtServer` from a damage source whose `getEntity` is `by`.
     pub(crate) fn hurt_by(&mut self, i: usize, source: &'static str, amount: f32, by: Option<crate::vibration::Source>) -> bool {
+        if self.is_living(i) {
+            let uid = match by {
+                Some(crate::vibration::Source::Entity(u)) => Some(u),
+                _ => None,
+            };
+            return self.living_hurt(i, &crate::living::DamageSource { kind: source, direct: uid, causing: uid, at: None }, amount);
+        }
         if matches!(self.entities[i].kind, EntityKind::Attached(_)) {
             return self.attached_hurt(i, source, by);
         }
@@ -245,7 +281,22 @@ impl Sim {
                 break;
             }
             match act {
-                Act::Effect(Effect::Freeze | Effect::ClearFreeze) => {}
+                // `InsideBlockEffectType.FREEZE`: in powder snow, freezing up to 140 ticks if it can.
+                Act::Effect(Effect::Freeze) => {
+                    if self.is_living(i) {
+                        let can = self.can_freeze(i);
+                        let l = self.living_mut(i);
+                        l.in_powder_snow = true;
+                        if can {
+                            l.ticks_frozen = (l.ticks_frozen + 1).min(140);
+                        }
+                    }
+                }
+                Act::Effect(Effect::ClearFreeze) => {
+                    if self.is_living(i) {
+                        self.living_mut(i).ticks_frozen = 0;
+                    }
+                }
                 Act::Effect(Effect::FireIgnite) => {
                     // `BaseFireBlock.fireIgnite`.
                     if !self.fire_immune(i) {
@@ -268,8 +319,13 @@ impl Sim {
                 }
                 // `Entity.lavaHurt`: the burn sound's pitch is drawn when it hurts.
                 Act::LavaHurt => {
-                    if !self.fire_immune(i) && self.hurt(i, "minecraft:lava", 4.0) {
-                        // RANDOM: 2.0F + this.random.nextFloat() * 0.4F, the sound's pitch.
+                    // `lavaHurt`: a hurt living entity that is not silent hisses, its pitch drawn
+                    // (`2.0F + random.nextFloat() * 0.4F`).
+                    if !self.fire_immune(i)
+                        && self.hurt(i, "minecraft:lava", 4.0)
+                        && self.is_living(i)
+                        && !self.living(i).silent
+                    {
                         self.entities[i].random.next_float();
                     }
                 }
