@@ -300,9 +300,11 @@ impl Sim {
         set.list()
     }
 
-    /// `ServerExplosion.shouldAffectBlocklikeEntities`: no wind charges explode in the simulator.
+    /// `ServerExplosion.shouldAffectBlocklikeEntities`: never a wind charge's burst; otherwise
+    /// with `mobGriefing` on, or when the explosion destroys blocks.
     fn affects_blocklike(&self, b: &Boom) -> bool {
-        self.rule_on("mob_griefing", true) || b.interaction.affects_blocklike()
+        let not_wind = b.source.is_none_or(|s| !matches!(self.entities[s].kind, EntityKind::WindCharge { .. }));
+        if self.rule_on("mob_griefing", true) { not_wind } else { b.interaction.affects_blocklike() && not_wind }
     }
 
     /// `ServerExplosion.canTriggerBlocks`: only a wind charge's burst triggers blocks.
@@ -330,9 +332,12 @@ impl Sim {
         found.retain(|&i| Some(i) != b.source);
         let blocklike = self.affects_blocklike(b);
         for i in found {
-            // `ignoreExplosion`: items stay out of explosions that leave blocks be.
-            if matches!(self.entities[i].kind, EntityKind::Item { .. }) && !blocklike {
-                continue;
+            // `ignoreExplosion`: items stay out of explosions that leave blocks be, and attached
+            // entities too, or when what exploded is in water.
+            match self.entities[i].kind {
+                EntityKind::Item { .. } if !blocklike => continue,
+                EntityKind::Attached(_) if self.attached_ignores_explosion(b.source, blocklike) => continue,
+                _ => {}
             }
             let p = self.entities[i].pos;
             let dist_sqr = |p: [f64; 3]| {
@@ -358,12 +363,16 @@ impl Sim {
             let pow = (1.0 - d) * exposure as f64;
             let amount = ((pow * pow + pow) / 2.0 * 7.0 * dr + 1.0) as f32;
             if !wind {
-                self.hurt(i, b.damage, amount);
+                // The damage source's `getEntity` is the indirect source: a player, or nobody.
+                let by = b.by_player.then_some(Source::Player);
+                self.hurt_by(i, b.damage, amount, by);
             }
             let knockback_power = (1.0 - dist) * exposure as f64 * knockback_multiplier as f64 * (1.0 - 0.0);
             let knockback = direction.map(|v| v * knockback_power);
-            // `pushFromExplosion`.
-            if knockback.iter().all(|v| v.is_finite()) {
+            // `pushFromExplosion`, which breaks an attached entity it moves at all.
+            if knockback.iter().all(|v| v.is_finite()) && matches!(self.entities[i].kind, EntityKind::Attached(_)) {
+                self.attached_moved(i, knockback);
+            } else if knockback.iter().all(|v| v.is_finite()) {
                 let v = &mut self.entities[i].vel;
                 *v = [v[0] + knockback[0], v[1] + knockback[1], v[2] + knockback[2]];
             }

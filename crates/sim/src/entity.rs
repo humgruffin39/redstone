@@ -48,6 +48,8 @@ pub enum EntityKind {
     PrimedTnt { fuse: i32, power: f32, by_player: bool },
     /// `AbstractBoat` and its subclasses, rafts and chest boats among them.
     Boat(Box<crate::boat::Boat>),
+    /// A `BlockAttachedEntity`: an item frame, painting, leash knot or cushion.
+    Attached(Box<crate::attached::Attached>),
 }
 
 /// An entity the simulator moves.
@@ -147,6 +149,11 @@ impl Entity {
             EntityKind::SmallFireball { .. } | EntityKind::WindCharge { .. } => (0.3125, 0.3125),
             EntityKind::PrimedTnt { .. } => (0.98, 0.98),
             EntityKind::Boat(_) => (crate::boat::WIDTH, crate::boat::HEIGHT),
+            EntityKind::Attached(ref a) => match a.kind {
+                crate::attached::AttachedKind::LeashKnot => (0.375, 0.5),
+                crate::attached::AttachedKind::Cushion { .. } => (1.0, 0.25),
+                _ => (0.5, 0.5),
+            },
         }
     }
 
@@ -159,6 +166,11 @@ impl Entity {
             EntityKind::Arrow { .. } => 0.13,
             EntityKind::WindCharge { .. } => 0.0,
             EntityKind::Boat(_) => crate::boat::HEIGHT,
+            EntityKind::Attached(ref a) => match a.kind {
+                crate::attached::AttachedKind::ItemFrame { .. } => 0.0,
+                crate::attached::AttachedKind::LeashKnot => 0.0625,
+                _ => self.size().1 * 0.85f32,
+            },
             EntityKind::Minecart(_)
             | EntityKind::Thrown { .. }
             | EntityKind::Firework { .. }
@@ -166,7 +178,12 @@ impl Entity {
         }
     }
 
+    /// The bounding box: where the entity is, by its size, or the box an attached entity's
+    /// `recalculateBoundingBox` set.
     pub fn aabb(&self) -> Aabb {
+        if let EntityKind::Attached(a) = &self.kind {
+            return a.bb;
+        }
         self.box_at(self.pos)
     }
 
@@ -205,7 +222,10 @@ impl Entity {
             EntityKind::Thrown { what: Throwable::SplashPotion | Throwable::LingeringPotion, .. } => 0.05,
             EntityKind::Thrown { what: Throwable::ExperienceBottle, .. } => 0.07,
             EntityKind::Thrown { .. } => 0.03,
-            EntityKind::SmallFireball { .. } | EntityKind::WindCharge { .. } | EntityKind::Firework { .. } => 0.0,
+            EntityKind::SmallFireball { .. }
+            | EntityKind::WindCharge { .. }
+            | EntityKind::Firework { .. }
+            | EntityKind::Attached(_) => 0.0,
         }
     }
 }
@@ -345,12 +365,30 @@ impl Sim {
 
     /// `addFreshEntity` for an entity made earlier, holding the id it took then.
     pub(crate) fn add_entity_as(&mut self, uid: u64, kind: EntityKind, pos: [f64; 3], vel: [f64; 3]) -> usize {
-        let section = section_of(pos);
-        let arrived = self.next_arrival();
-        // `Entity.random`, seeded uniquely in the game; then `Mth.createInsecureUUID` draws twice.
+        let random = self.new_entity_random();
+        self.add_made_entity(uid, random, kind, pos, vel)
+    }
+
+    /// `Entity.random` for an entity being made: seeded uniquely in the game, then
+    /// `Mth.createInsecureUUID` draws twice.
+    pub(crate) fn new_entity_random(&mut self) -> crate::random::LegacyRandom {
         let mut random = crate::random::LegacyRandom::new(self.entity_seeds.next_long());
         random.next_long();
         random.next_long();
+        random
+    }
+
+    /// `addFreshEntity` for an entity made earlier with its id and generator.
+    pub(crate) fn add_made_entity(
+        &mut self,
+        uid: u64,
+        random: crate::random::LegacyRandom,
+        kind: EntityKind,
+        pos: [f64; 3],
+        vel: [f64; 3],
+    ) -> usize {
+        let section = section_of(pos);
+        let arrived = self.next_arrival();
         self.entities.push(Entity {
             uid,
             kind,
@@ -1078,6 +1116,7 @@ impl Sim {
                 EntityKind::Minecart(_) => self.minecart_tick(i),
                 EntityKind::PrimedTnt { .. } => self.tnt_tick(i),
                 EntityKind::Boat(_) => self.boat_tick(i),
+                EntityKind::Attached(_) => self.attached_tick(i),
                 _ => self.projectile_tick(i),
             }
             self.ctx = saved;

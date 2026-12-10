@@ -177,7 +177,13 @@ impl Sim {
         self.noclip = Some(noclip);
         let v = step(d);
         let before = self.entities[i].pos;
-        self.entity_move_by(i, [delta * v[0], delta * v[1], delta * v[2]], true);
+        let d = [delta * v[0], delta * v[1], delta * v[2]];
+        if matches!(self.entities[i].kind, crate::entity::EntityKind::Attached(_)) {
+            // `BlockAttachedEntity.move`, which never gets as far as `limitPistonMovement`.
+            self.attached_moved(i, d);
+        } else {
+            self.entity_move_by(i, d, true);
+        }
         if matches!(self.entities[i].kind, crate::entity::EntityKind::Minecart(_)) {
             self.minecart_moved(i);
         }

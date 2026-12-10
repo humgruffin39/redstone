@@ -634,7 +634,13 @@ impl Sim {
                 let b = self.entities[i].aabb();
                 let offset = (slab[4] - (b[1] + 1.0)).max(-1.0);
                 let p = self.entities[i].pos;
-                self.set_entity_pos(i, [p[0], p[1] + 1.0 + offset, p[2]]);
+                let to = [p[0], p[1] + 1.0 + offset, p[2]];
+                // `teleportRelative`, which an attached entity takes through its own `setPos`.
+                if matches!(self.entities[i].kind, crate::entity::EntityKind::Attached(_)) {
+                    self.attached_set_pos(i, to);
+                } else {
+                    self.set_entity_pos(i, to);
+                }
             }
         }
     }

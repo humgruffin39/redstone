@@ -23,7 +23,9 @@ impl Sim {
         if self.p.kind(s) == Kind::Repeater { self.p.int(s, P::Delay) * 2 } else { 2 }
     }
 
-    /// `DiodeBlock.getInputSignal`, with the comparator's analog reading.
+    /// `DiodeBlock.getInputSignal`, with the comparator's analog reading
+    /// (`ComparatorBlock.getInputSignal`): through a conductor, the stronger of the block behind
+    /// it and the one item frame there facing the same way.
     fn diode_input(&self, pos: Pos, s: StateId) -> i32 {
         let dir = self.facing(s);
         let t = pos.offset(dir);
@@ -43,8 +45,10 @@ impl Sim {
         } else if input < 15 && self.conductor(ts) {
             let t2 = t.offset(dir);
             let ts2 = self.get(t2);
-            if self.p.has_flag(ts2, flags::ANALOG) {
-                input = self.analog(ts2, t2, dir.opposite());
+            let frame = self.item_frame_signal(dir, t2);
+            let block = self.p.has_flag(ts2, flags::ANALOG).then(|| self.analog(ts2, t2, dir.opposite()));
+            if let Some(v) = frame.into_iter().chain(block).max() {
+                input = v;
             }
         }
         input
