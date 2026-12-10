@@ -25,6 +25,7 @@ impl Sim {
         if old == state {
             return;
         }
+        self.path_types.get_mut().invalidate(pos);
         if self.has_be(old) {
             self.bes.remove(pos);
         }

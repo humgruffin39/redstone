@@ -40,6 +40,7 @@ mod bonemeal;
 mod feature;
 mod nature;
 mod offset;
+pub mod path;
 mod light;
 mod minecart;
 mod piston;
@@ -56,6 +57,7 @@ pub use entity::{Entity, EntityKind};
 pub use boat::{Boat, Status as BoatStatus};
 pub use minecart::{Cart, CartKind};
 pub use placing::Click;
+pub use random::LegacyRandom;
 pub use projectile::{Pickup, Throwable};
 pub use using::Player;
 mod rail;
@@ -347,6 +349,9 @@ pub struct Sim {
     pub(crate) player: using::Player,
     /// The overworld clock and what follows it.
     pub(crate) day: time::Day,
+    /// `ServerLevel.pathTypesByPosCache`, in a cell so a search can fill it while the world is
+    /// only read.
+    pub(crate) path_types: std::cell::RefCell<path::PathTypeCache>,
 }
 
 impl Sim {
@@ -394,6 +399,7 @@ impl Sim {
             noclip: None,
             player: using::Player::default(),
             day: time::Day::default(),
+            path_types: Default::default(),
         }
     }
 
