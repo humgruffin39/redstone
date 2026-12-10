@@ -145,7 +145,28 @@ pub struct Brain {
     /// `getLastDamageSource().getEntity()` as of the last hurt, which `LivingEntity` keeps on the
     /// source itself.
     pub(crate) last_damage_entity: Option<u64>,
+    /// `schedule`: the environment attribute naming the activity of the time of day.
+    schedule: Option<Schedule>,
+    /// `lastScheduleUpdate`.
+    last_schedule_update: i64,
+    /// Whether [`Sim::brain_tick`] has its sensors and behaviors out.
+    ticking: bool,
+    /// Set on a brain made while the brain it replaced was ticking: the old brain's active
+    /// activities, which the rest of the old brain's tick goes by.
+    replaced_active: Option<Vec<Activity>>,
 }
+
+/// The environment attributes a brain's schedule can follow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Schedule {
+    /// `EnvironmentAttributes.VILLAGER_ACTIVITY`.
+    Villager,
+    /// `EnvironmentAttributes.BABY_VILLAGER_ACTIVITY`.
+    BabyVillager,
+}
+
+/// `Brain.Packed`: the memories that can be saved, with their times to live.
+pub type PackedBrain = Vec<(Memory, MemoryValue, i64)>;
 
 impl Default for Brain {
     fn default() -> Brain {
@@ -167,6 +188,43 @@ impl Brain {
             default_activity: Activity::Idle,
             sensor_stamp: None,
             last_damage_entity: None,
+            schedule: None,
+            last_schedule_update: -9999,
+            ticking: false,
+            replaced_active: None,
+        }
+    }
+
+    /// `setSchedule`.
+    pub fn set_schedule(&mut self, schedule: Schedule) {
+        self.schedule = Some(schedule);
+    }
+
+    /// The schedule followed, if any.
+    pub fn schedule(&self) -> Option<Schedule> {
+        self.schedule
+    }
+
+    /// `pack`: the memories with a codec that have a value.
+    pub fn pack(&self) -> PackedBrain {
+        let mut out = Vec::new();
+        for m in Memory::ALL {
+            if !m.can_serialize() {
+                continue;
+            }
+            if let Some(s) = self.slot(m)
+                && let Some(v) = &s.value
+            {
+                out.push((m, v.clone(), s.ttl));
+            }
+        }
+        out
+    }
+
+    /// The constructor's `setMemoryInternal` for each packed memory: kept only if registered.
+    pub fn unpack(&mut self, packed: PackedBrain) {
+        for (m, v, ttl) in packed {
+            self.set_inner(m, Some(v), ttl);
         }
     }
 
@@ -319,7 +377,11 @@ impl Brain {
 
     fn set_inner(&mut self, m: Memory, v: Option<MemoryValue>, ttl: i64) {
         let Some(slot) = self.memories[m as usize].as_mut() else { return };
-        let v = v.filter(|v| !matches!(v, MemoryValue::Entities(l) if l.is_empty()));
+        let v = v.filter(|v| match v {
+            MemoryValue::Entities(l) => !l.is_empty(),
+            MemoryValue::Positions(l) => !l.is_empty(),
+            _ => true,
+        });
         match v {
             None => slot.clear(),
             Some(v) => {
@@ -352,6 +414,38 @@ impl Brain {
     pub fn get_entity(&self, m: Memory) -> Option<u64> {
         match self.get(m)? {
             MemoryValue::Entity(u) => Some(*u),
+            _ => None,
+        }
+    }
+
+    /// A remembered game time.
+    pub fn get_long(&self, m: Memory) -> Option<i64> {
+        match self.get(m)? {
+            MemoryValue::Long(v) => Some(*v),
+            _ => None,
+        }
+    }
+
+    /// A remembered position (`BlockPos` or `GlobalPos`).
+    pub fn get_pos(&self, m: Memory) -> Option<rdk_core::Pos> {
+        match self.get(m)? {
+            MemoryValue::Pos(p) => Some(*p),
+            _ => None,
+        }
+    }
+
+    /// Remembered positions.
+    pub fn get_positions(&self, m: Memory) -> Option<&Vec<rdk_core::Pos>> {
+        match self.get(m)? {
+            MemoryValue::Positions(p) => Some(p),
+            _ => None,
+        }
+    }
+
+    /// Remembered entities.
+    pub fn get_entities(&self, m: Memory) -> Option<&Vec<u64>> {
+        match self.get(m)? {
+            MemoryValue::Entities(l) => Some(l),
             _ => None,
         }
     }
@@ -418,6 +512,18 @@ impl Brain {
         }
     }
 
+    /// `getSchedule`-driven `updateActivityFromSchedule`, given the activity the schedule's
+    /// attribute has now (`IDLE` with no schedule): at most every 21 ticks, switches to it if it
+    /// is not active and its requirements are met, else to the default.
+    pub fn update_activity_from_schedule(&mut self, game_time: i64, scheduled: Activity) {
+        if game_time - self.last_schedule_update > 20 {
+            self.last_schedule_update = game_time;
+            if !self.is_active(scheduled) {
+                self.set_active_activity_if_possible(scheduled);
+            }
+        }
+    }
+
     /// `setActiveActivity`: unless already active, erases what the other active activities
     /// erase when stopped, and makes the core activities and this one active.
     fn set_active_activity(&mut self, a: Activity) {
@@ -473,9 +579,27 @@ impl Brain {
         self.sensors.iter().map(|s| (s.sensor.name(), s.scan_rate, s.time_to_tick)).collect()
     }
 
+    /// Whether [`Sim::brain_tick`] is ticking this brain now.
+    pub fn is_ticking(&self) -> bool {
+        self.ticking
+    }
+
     /// `isBrainDead`.
     pub fn is_brain_dead(&self) -> bool {
         self.memories.iter().all(Option::is_none) && self.sensors.is_empty() && self.behaviors.is_empty()
+    }
+}
+
+/// `Brain.stopAll`: each running behavior stops, in the brain's order.
+fn stop_running(behaviors: &mut BTreeMap<i32, Vec<BehaviorGroup>>, sim: &mut Sim, me: usize, time: i64) {
+    for groups in behaviors.values_mut() {
+        for g in groups.iter_mut() {
+            for b in g.behaviors.iter_mut() {
+                if b.status() == Status::Running {
+                    b.do_stop(sim, me, time);
+                }
+            }
+        }
     }
 }
 
@@ -522,11 +646,16 @@ impl Sim {
 
     /// `Brain.tick`: memories run down, the sensors tick, the behaviors of the active activities
     /// that are stopped try to start, by priority, and then each running behavior ticks or stops.
+    ///
+    /// A behavior may rebuild the brain ([`Sim::brain_rebuild`], as `Villager.refreshBrain`
+    /// does): the old brain's running behaviors are then stopped, and the rest of the old
+    /// brain's tick runs with the activities it had, as in the game; the new brain is kept.
     pub fn brain_tick(&mut self, me: usize) {
         let uid = self.entities[me].uid;
         let time = self.time as i64;
         let Some(b) = self.brain_of_mut(me) else { return };
         b.forget_outdated_memories();
+        b.ticking = true;
         let mut sensors = std::mem::take(&mut b.sensors);
         for s in &mut sensors {
             s.tick(self, me);
@@ -535,16 +664,29 @@ impl Sim {
         let b = self.brain_of_mut(me).expect("brain");
         b.sensors = sensors;
         let mut behaviors = std::mem::take(&mut b.behaviors);
+        // The old brain's active activities, once a behavior has replaced it.
+        let mut replaced: Option<Vec<Activity>> = None;
+        let mut me = me;
         // `startEachNonRunningBehavior`.
-        for groups in behaviors.values_mut() {
-            for g in groups.iter_mut() {
-                if !self.brain_of(me).is_some_and(|b| b.is_active(g.activity)) {
+        let keys: Vec<i32> = behaviors.keys().copied().collect();
+        for p in &keys {
+            for gi in 0..behaviors[p].len() {
+                let activity = behaviors[p][gi].activity;
+                let active = match &replaced {
+                    Some(acts) => acts.contains(&activity),
+                    None => self.brain_of(me).is_some_and(|b| b.is_active(activity)),
+                };
+                if !active {
                     continue;
                 }
-                for beh in g.behaviors.iter_mut() {
+                for bi in 0..behaviors[p][gi].behaviors.len() {
+                    let beh = &mut behaviors.get_mut(p).expect("priority")[gi].behaviors[bi];
                     if beh.status() == Status::Stopped {
                         beh.try_start(self, me, time);
                     }
+                    let Some(j) = self.brain_index(me, uid) else { return };
+                    me = j;
+                    self.check_brain_replaced(me, &mut replaced, &mut behaviors, time);
                 }
             }
         }
@@ -562,11 +704,61 @@ impl Sim {
         }
         for (p, gi, bi) in running {
             let beh = &mut behaviors.get_mut(&p).expect("priority")[gi].behaviors[bi];
-            beh.tick_or_stop(self, me, time);
+            // One stopped by the old brain's `stopAll` is not ticked again.
+            if beh.status() == Status::Running {
+                beh.tick_or_stop(self, me, time);
+            }
+            let Some(j) = self.brain_index(me, uid) else { return };
+            me = j;
+            self.check_brain_replaced(me, &mut replaced, &mut behaviors, time);
         }
-        if let Some(me) = self.brain_index(me, uid) {
-            self.brain_of_mut(me).expect("brain").behaviors = behaviors;
+        let b = self.brain_of_mut(me).expect("brain");
+        if replaced.is_none() {
+            b.ticking = false;
+            b.behaviors = behaviors;
         }
+    }
+
+    /// Whether the brain ticking has just been replaced: if so, the old brain's running
+    /// behaviors stop (`stopAll`, which the game runs before making the new brain; their
+    /// draws are on the level's generator, the new brain's on the mob's, and the memories
+    /// they erase are erased from the new brain instead, which comes to the same) and the old
+    /// brain's activities are taken for the rest of its tick.
+    fn check_brain_replaced(
+        &mut self,
+        me: usize,
+        replaced: &mut Option<Vec<Activity>>,
+        behaviors: &mut BTreeMap<i32, Vec<BehaviorGroup>>,
+        time: i64,
+    ) {
+        if replaced.is_some() || self.brain_of(me).is_none_or(|b| b.ticking) {
+            return;
+        }
+        let acts = self.brain_of_mut(me).and_then(|b| b.replaced_active.take()).unwrap_or_default();
+        *replaced = Some(acts);
+        stop_running(behaviors, self, me, time);
+    }
+
+    /// Rebuilds the brain of mob `i` as `Villager.refreshBrain` does: `stopAll` on the old
+    /// brain, then `make` builds the new one (its sensors drawing their delays as a new brain's
+    /// do), which gets the old brain's packed memories (`Brain.pack`, the saveable ones).
+    pub fn brain_rebuild(&mut self, i: usize, make: impl FnOnce(&mut Sim, usize) -> Brain) {
+        let time = self.time as i64;
+        let Some(b) = self.brain_of_mut(i) else { return };
+        let ticking = b.ticking;
+        if !ticking {
+            let mut behaviors = std::mem::take(&mut b.behaviors);
+            stop_running(&mut behaviors, self, i, time);
+        }
+        let Some(b) = self.brain_of(i) else { return };
+        let packed = b.pack();
+        let active = b.active.clone();
+        let mut nb = make(self, i);
+        nb.unpack(packed);
+        if ticking {
+            nb.replaced_active = Some(active);
+        }
+        self.mob_mut(i).brain = Some(nb);
     }
 
     /// `/damage <target> <amount> <type> by <entity>`: hurts entity `uid` with a damage type

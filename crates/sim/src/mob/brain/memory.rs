@@ -40,11 +40,152 @@ pub enum Memory {
     DangerDetectedRecently,
     /// `ATTACK_TARGET`: an entity.
     AttackTarget,
+    /// `HOME`: a bed's head (`MemoryValue::Pos`, a `GlobalPos` in the one dimension simulated).
+    Home,
+    /// `JOB_SITE`: a position.
+    JobSite,
+    /// `POTENTIAL_JOB_SITE`: a position.
+    PotentialJobSite,
+    /// `MEETING_POINT`: a position.
+    MeetingPoint,
+    /// `SECONDARY_JOB_SITE`: positions.
+    SecondaryJobSite,
+    /// `VISIBLE_VILLAGER_BABIES`: entities.
+    VisibleVillagerBabies,
+    /// `NEAREST_PLAYERS`: players, nearest first.
+    NearestPlayers,
+    /// `NEAREST_VISIBLE_PLAYER`: a player.
+    NearestVisiblePlayer,
+    /// `NEAREST_VISIBLE_ATTACKABLE_PLAYER`: a player.
+    NearestVisibleAttackablePlayer,
+    /// `NEAREST_VISIBLE_ATTACKABLE_PLAYERS`: players.
+    NearestVisibleAttackablePlayers,
+    /// `ATTACK_COOLING_DOWN`: a flag.
+    AttackCoolingDown,
+    /// `INTERACTION_TARGET`: an entity.
+    InteractionTarget,
+    /// `RIDE_TARGET`: an entity.
+    RideTarget,
+    /// `DOORS_TO_CLOSE`: positions (a `Set<GlobalPos>`, kept in insertion order).
+    DoorsToClose,
+    /// `NEAREST_BED`: a position.
+    NearestBed,
+    /// `AVOID_TARGET`: an entity.
+    AvoidTarget,
+    /// `NEAREST_HOSTILE`: an entity.
+    NearestHostile,
+    /// `NEAREST_ATTACKABLE`: an entity.
+    NearestAttackable,
+    /// `HIDING_PLACE`: a position.
+    HidingPlace,
+    /// `HEARD_BELL_TIME`: a game time.
+    HeardBellTime,
+    /// `GOLEM_DETECTED_RECENTLY`: a flag.
+    GolemDetectedRecently,
+    /// `LAST_SLEPT`: a game time.
+    LastSlept,
+    /// `LAST_WOKEN`: a game time.
+    LastWoken,
+    /// `LAST_WORKED_AT_POI`: a game time.
+    LastWorkedAtPoi,
+    /// `NEAREST_VISIBLE_WANTED_ITEM`: an item entity.
+    NearestVisibleWantedItem,
+    /// `NEAREST_VISIBLE_NEMESIS`: a mob.
+    NearestVisibleNemesis,
+    /// `IS_IN_WATER`: `MemoryValue::Unit`.
+    IsInWater,
+    /// `IS_PREGNANT`: `MemoryValue::Unit`.
+    IsPregnant,
+    /// `ANGRY_AT`: an entity (a UUID in the game).
+    AngryAt,
+    /// `UNIVERSAL_ANGER`: a flag.
+    UniversalAnger,
+    /// `PACIFIED`: a flag.
+    Pacified,
+    /// `ITEM_PICKUP_COOLDOWN_TICKS`: a count.
+    ItemPickupCooldownTicks,
 }
 
 impl Memory {
     /// How many there are, for the brain's table.
-    pub const COUNT: usize = Memory::AttackTarget as usize + 1;
+    pub const COUNT: usize = Memory::ItemPickupCooldownTicks as usize + 1;
+
+    /// Every memory, in declaration order.
+    pub const ALL: [Memory; Memory::COUNT] = [
+        Memory::HurtBy,
+        Memory::HurtByEntity,
+        Memory::IsPanicking,
+        Memory::WalkTarget,
+        Memory::LookTarget,
+        Memory::Path,
+        Memory::CantReachWalkTargetSince,
+        Memory::NearestLivingEntities,
+        Memory::NearestVisibleLivingEntities,
+        Memory::NearestVisibleAdult,
+        Memory::TemptingPlayer,
+        Memory::TemptationCooldownTicks,
+        Memory::GazeCooldownTicks,
+        Memory::BreedTarget,
+        Memory::DangerDetectedRecently,
+        Memory::AttackTarget,
+        Memory::Home,
+        Memory::JobSite,
+        Memory::PotentialJobSite,
+        Memory::MeetingPoint,
+        Memory::SecondaryJobSite,
+        Memory::VisibleVillagerBabies,
+        Memory::NearestPlayers,
+        Memory::NearestVisiblePlayer,
+        Memory::NearestVisibleAttackablePlayer,
+        Memory::NearestVisibleAttackablePlayers,
+        Memory::AttackCoolingDown,
+        Memory::InteractionTarget,
+        Memory::RideTarget,
+        Memory::DoorsToClose,
+        Memory::NearestBed,
+        Memory::AvoidTarget,
+        Memory::NearestHostile,
+        Memory::NearestAttackable,
+        Memory::HidingPlace,
+        Memory::HeardBellTime,
+        Memory::GolemDetectedRecently,
+        Memory::LastSlept,
+        Memory::LastWoken,
+        Memory::LastWorkedAtPoi,
+        Memory::NearestVisibleWantedItem,
+        Memory::NearestVisibleNemesis,
+        Memory::IsInWater,
+        Memory::IsPregnant,
+        Memory::AngryAt,
+        Memory::UniversalAnger,
+        Memory::Pacified,
+        Memory::ItemPickupCooldownTicks,
+    ];
+
+    /// `MemoryModuleType.canSerialize`: whether `Brain.pack` keeps it (it has a codec), so that
+    /// it survives a brain being rebuilt (`Villager.refreshBrain`).
+    pub fn can_serialize(self) -> bool {
+        matches!(
+            self,
+            Memory::Home
+                | Memory::JobSite
+                | Memory::PotentialJobSite
+                | Memory::MeetingPoint
+                | Memory::GolemDetectedRecently
+                | Memory::DangerDetectedRecently
+                | Memory::LastSlept
+                | Memory::LastWoken
+                | Memory::LastWorkedAtPoi
+                | Memory::TemptationCooldownTicks
+                | Memory::GazeCooldownTicks
+                | Memory::IsPanicking
+                | Memory::IsInWater
+                | Memory::IsPregnant
+                | Memory::AngryAt
+                | Memory::UniversalAnger
+                | Memory::ItemPickupCooldownTicks
+        )
+    }
 }
 
 /// `MemoryStatus`.
@@ -179,9 +320,15 @@ pub enum MemoryValue {
     Visible(NearestVisible),
     Walk(WalkTarget),
     Look(PositionTracker),
-    /// A `Path`; the brains only ask whether there is one.
+    /// A `Path`; the brains only ask whether there is one (the mob's navigation has it).
     Path,
     HurtBy(HurtBy),
+    /// A `BlockPos` or a `GlobalPos`.
+    Pos(Pos),
+    /// A `List<GlobalPos>` or a `Set<GlobalPos>`; an empty one is never kept.
+    Positions(Vec<Pos>),
+    /// `Unit.INSTANCE`.
+    Unit,
 }
 
 /// `MemorySlot`: a value, if any, and its time to live (`i64::MAX` for none).

@@ -23,6 +23,7 @@
 //! thunder, where it changes nothing.
 
 use crate::Sim;
+use crate::mob::brain::{Activity, Schedule};
 use crate::blocks::P;
 use crate::level::flag;
 use rdk_core::Pos;
@@ -527,6 +528,9 @@ pub(crate) struct Env {
     bees_stay_in_hive: ValueSampler<bool>,
     /// `EnvironmentAttributes.TURTLE_EGG_HATCH_CHANCE`.
     turtle_egg_hatch_chance: ValueSampler<f32>,
+    /// `EnvironmentAttributes.VILLAGER_ACTIVITY` and `BABY_VILLAGER_ACTIVITY`.
+    villager_activity: ValueSampler<Activity>,
+    baby_villager_activity: ValueSampler<Activity>,
 }
 
 /// `Timelines.OVERWORLD_DAY`'s period.
@@ -601,6 +605,45 @@ impl Env {
                 vec![track(maximum, &[(21062, 1.0), (21905, 0.002)], Easing::Constant, lerp)],
                 unit_float,
             ),
+            // `Timelines.VILLAGER_SCHEDULE`, on the overworld clock with a period of 24000.
+            villager_activity: ValueSampler::new(
+                Activity::Idle,
+                vec![Layer::Timeline(TrackLayer::new(
+                    override_modifier,
+                    TrackSampler::new(
+                        &[
+                            (10, Activity::Idle),
+                            (2000, Activity::Work),
+                            (9000, Activity::Meet),
+                            (11000, Activity::Idle),
+                            (12000, Activity::Rest),
+                        ],
+                        Easing::Linear,
+                        DAY_PERIOD,
+                        step_one,
+                    ),
+                ))],
+                any,
+            ),
+            baby_villager_activity: ValueSampler::new(
+                Activity::Idle,
+                vec![Layer::Timeline(TrackLayer::new(
+                    override_modifier,
+                    TrackSampler::new(
+                        &[
+                            (10, Activity::Idle),
+                            (3000, Activity::Play),
+                            (6000, Activity::Idle),
+                            (10000, Activity::Play),
+                            (12000, Activity::Rest),
+                        ],
+                        Easing::Linear,
+                        DAY_PERIOD,
+                        step_one,
+                    ),
+                ))],
+                any,
+            ),
         }
     }
 
@@ -612,6 +655,8 @@ impl Env {
         self.creaking_active.invalidate_tick_cache();
         self.bees_stay_in_hive.invalidate_tick_cache();
         self.turtle_egg_hatch_chance.invalidate_tick_cache();
+        self.villager_activity.invalidate_tick_cache();
+        self.baby_villager_activity.invalidate_tick_cache();
     }
 }
 
@@ -710,6 +755,27 @@ impl Sim {
     /// otherwise; `EyeblossomBlock` and `FlowerPotBlock` take `toBoolean` of it.
     pub(crate) fn eyeblossom_open(&self, _pos: Pos) -> TriState {
         self.day.env.eyeblossom_open.dimension_value(self.day.clock.total_ticks, CLEAR)
+    }
+
+    /// `getValue(schedule, pos)` for a brain's schedule: `IDLE` from tick 10, `WORK` from 2000,
+    /// `MEET` from 9000, `IDLE` from 11000, `REST` from 12000 for adults; `IDLE`, `PLAY` from
+    /// 3000, `IDLE` from 6000, `PLAY` from 10000, `REST` from 12000 for babies.
+    pub fn scheduled_activity(&self, schedule: Schedule, _pos: Pos) -> Activity {
+        let t = self.day.clock.total_ticks;
+        match schedule {
+            Schedule::Villager => self.day.env.villager_activity.dimension_value(t, CLEAR),
+            Schedule::BabyVillager => self.day.env.baby_villager_activity.dimension_value(t, CLEAR),
+        }
+    }
+
+    /// `Brain.updateActivityFromSchedule(environmentAttributes, gameTime, position)` for mob
+    /// `i`'s brain.
+    pub fn brain_update_activity_from_schedule(&mut self, i: usize) {
+        let pos = self.entities[i].block_pos();
+        let Some(b) = self.brain_of(i) else { return };
+        let scheduled = b.schedule().map_or(Activity::Idle, |s| self.scheduled_activity(s, pos));
+        let time = self.time as i64;
+        self.brain_mut(i).update_activity_from_schedule(time, scheduled);
     }
 
     /// `getValue(EnvironmentAttributes.TURTLE_EGG_HATCH_CHANCE, pos)`: 1 from 21062 to 21904,
