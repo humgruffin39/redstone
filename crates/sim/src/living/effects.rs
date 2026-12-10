@@ -184,6 +184,10 @@ impl Sim {
 
     /// `LivingEntity.addEffect`.
     pub(crate) fn living_add_effect(&mut self, i: usize, new: EffectInstance) -> bool {
+        // `EnderDragon.addEffect` takes nothing.
+        if self.is_mob(i) && !self.mob_kind(i).accepts_effects() {
+            return false;
+        }
         if !self.can_be_affected(i, new.id) {
             return false;
         }

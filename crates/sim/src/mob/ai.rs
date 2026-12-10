@@ -182,6 +182,11 @@ impl Sim {
 
     /// `Entity.getLightLevelDependentMagicValue`: at the eyes.
     pub fn entity_light_magic_value(&self, i: usize) -> f32 {
+        if self.is_mob(i)
+            && let Some(v) = self.mob_kind(i).light_value()
+        {
+            return v;
+        }
         let e = &self.entities[i];
         let p = crate::path::containing(e.pos[0], e.pos[1] + e.eye_height() as f64, e.pos[2]);
         self.light_magic_value(p)
@@ -231,7 +236,7 @@ impl Sim {
             self.mob_reset_ambient_sound_time(i);
             // `playAmbientSound`: `makeSound` draws the pitch only for a sound that is not null.
             let kind = self.mob_kind(i);
-            if kind.has_ambient_sound(self, i) {
+            if kind.ambient_sound(self, i) {
                 self.voice_pitch(i);
             }
         }
@@ -362,6 +367,9 @@ impl Sim {
     /// `Mob.checkDespawn`: gone on peaceful if the type is not allowed there; else, with a player
     /// about, gone when far, and now and then when idle and not near.
     pub(crate) fn mob_check_despawn(&mut self, i: usize) {
+        if !self.mob_kind(i).checks_despawn() {
+            return;
+        }
         let id = self.living(i).id.clone();
         if self.difficulty_id() == 0 && NOT_IN_PEACEFUL.contains(&id.trim_start_matches("minecraft:")) {
             self.remove_entity(i);

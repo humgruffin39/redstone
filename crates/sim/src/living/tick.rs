@@ -410,6 +410,12 @@ impl Sim {
     fn ai_step(&mut self, i: usize) {
         let mob = self.is_mob(i);
         if mob {
+            let kind = self.mob_kind(i);
+            if kind.ai_step(self, i) {
+                return;
+            }
+        }
+        if mob {
             self.mob_ai_step_pre(i);
         }
         self.living_ai_step(i);
@@ -493,6 +499,9 @@ impl Sim {
             self.living_hurt(i, &DamageSource::of("minecraft:freeze"), 1.0);
         }
         if !self.entities[i].alive {
+            return;
+        }
+        if self.is_mob(i) && !self.mob_kind(i).pushes_entities() {
             return;
         }
         self.push_living_entities(i);

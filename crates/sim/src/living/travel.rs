@@ -131,6 +131,12 @@ impl Sim {
 
     /// `LivingEntity.travel`.
     pub(crate) fn living_travel(&mut self, i: usize, input: [f64; 3]) {
+        if self.is_mob(i) {
+            let kind = self.mob_kind(i);
+            if kind.travel(self, i, input) {
+                return;
+            }
+        }
         // `shouldTravelInFluid`: in water or lava, as fluids affect every living entity here.
         let in_liquid =
             self.entities[i].in_water > 0.0 || !self.entities[i].first_tick && self.entities[i].in_lava > 0.0;
@@ -377,7 +383,14 @@ impl Sim {
 
     /// `Entity.applyMovementEmissionAndPlaySound` for a living entity, which emits everything:
     /// a step sound and a `step` vibration each time it has walked a block's length.
-    pub(crate) fn living_movement_emission(&mut self, i: usize, moved: [f64; 3], effect_pos: Pos) {
+    pub(crate) fn living_movement_emission(
+        &mut self,
+        i: usize,
+        moved: [f64; 3],
+        effect_pos: Pos,
+        sounds: bool,
+        events: bool,
+    ) {
         let moved_dist = ((len_sqr(moved)).sqrt() * 0.6f32 as f64) as f32;
         let horizontal = ((moved[0] * moved[0] + moved[2] * moved[2]).sqrt() * 0.6f32 as f64) as f32;
         let support = self.on_pos(i, 1.0e-5f32 as f64);
@@ -392,9 +405,9 @@ impl Sim {
         if l.move_dist > l.next_step && !self.p.is_air(support_state) {
             let only_effect = support == effect_pos;
             let effect_state = self.get(effect_pos);
-            let mut produced = self.step_effects(i, effect_pos, effect_state, true, only_effect, moved);
+            let mut produced = self.step_effects(i, effect_pos, effect_state, sounds, only_effect, moved);
             if !only_effect {
-                produced |= self.step_effects(i, support, support_state, false, true, moved);
+                produced |= self.step_effects(i, support, support_state, false, events, moved);
             }
             if produced {
                 let l = self.living_mut(i);
@@ -402,13 +415,25 @@ impl Sim {
             } else if self.entities[i].in_water > 0.0 {
                 let l = self.living_mut(i);
                 l.next_step = l.move_dist as i32 as f32 + 1.0;
-                // `waterSwimSound`: `1.0F + (random.nextFloat() - random.nextFloat()) * 0.4F`.
-                let r = &mut self.entities[i].random;
-                r.next_float();
-                r.next_float();
+                if sounds {
+                    // `waterSwimSound`: `1.0F + (random.nextFloat() - random.nextFloat()) * 0.4F`.
+                    let r = &mut self.entities[i].random;
+                    r.next_float();
+                    r.next_float();
+                }
+                if events {
+                    let uid = self.entities[i].uid;
+                    let at = self.entities[i].pos;
+                    self.game_event(GameEvent::Swim, at, Context::of(Some(Source::Entity(uid)), None));
+                }
+            }
+        } else if self.p.is_air(support_state) && self.is_mob(i) {
+            // `processFlappingMovement`: a flapping flier makes a `flap` game event.
+            let kind = self.mob_kind(i);
+            if kind.is_flapping(self, i) && events {
                 let uid = self.entities[i].uid;
                 let at = self.entities[i].pos;
-                self.game_event(GameEvent::Swim, at, Context::of(Some(Source::Entity(uid)), None));
+                self.game_event(GameEvent::Flap, at, Context::of(Some(Source::Entity(uid)), None));
             }
         }
     }

@@ -413,6 +413,107 @@ pub trait MobKind: Debug + Sync {
     fn attack_reach(&self) -> f64 {
         (2.04f64).sqrt() - 0.6f32 as f64
     }
+
+    // The hooks below are for types that override `LivingEntity` or `Entity` methods rather
+    // than `Mob` ones (the dragon, shulkers, phantoms, vexes, bats).
+
+    /// Whether `playAmbientSound` plays now, which draws the pitch; a type may draw for it
+    /// (`Bat.getAmbientSound`). By default [`MobKind::has_ambient_sound`].
+    fn ambient_sound(&self, sim: &mut Sim, i: usize) -> bool {
+        self.has_ambient_sound(sim, i)
+    }
+
+    /// A type's own `aiStep` that calls no `super.aiStep()` (`EnderDragon`): true when it ran in
+    /// place of `LivingEntity.aiStep` and the classes' around it.
+    fn ai_step(&self, _sim: &mut Sim, _i: usize) -> bool {
+        false
+    }
+
+    /// A type's own `tickDeath`: true when it ran in place of `LivingEntity.tickDeath`.
+    fn tick_death(&self, _sim: &mut Sim, _i: usize) -> bool {
+        false
+    }
+
+    /// `handleKillingBlow`, which `die` calls: by default the entity is `dead`.
+    fn handle_killing_blow(&self, sim: &mut Sim, i: usize) {
+        sim.living_mut(i).dead = true;
+    }
+
+    /// Whether `checkDespawn` does anything (`EnderDragon` overrides it to nothing).
+    fn checks_despawn(&self) -> bool {
+        true
+    }
+
+    /// A type's own `travel`: true when it ran in place of `LivingEntity.travel`.
+    fn travel(&self, _sim: &mut Sim, _i: usize, _input: [f64; 3]) -> bool {
+        false
+    }
+
+    /// `getDefaultDimensions` from the type's width, height and eye height, for the types whose
+    /// size changes (shulkers peeking, phantoms by size).
+    fn dims(&self, _m: &MobState, base: (f32, f32, f32)) -> (f32, f32, f32) {
+        base
+    }
+
+    /// `makeBoundingBox(position)`, for a type whose box is not its size around its feet.
+    fn make_box(&self, _m: &MobState, _at: [f64; 3]) -> Option<crate::entity::Aabb> {
+        None
+    }
+
+    /// Whether `knockback` moves it now (`EnderDragon` takes none while sitting).
+    fn takes_knockback(&self, _sim: &Sim, _i: usize) -> bool {
+        true
+    }
+
+    /// `isPushable`: whether other entities push it (`Bat` is never pushed).
+    fn pushable(&self) -> bool {
+        true
+    }
+
+    /// Whether its `pushEntities` pushes anything (`Bat` overrides it to nothing).
+    fn pushes_entities(&self) -> bool {
+        true
+    }
+
+    /// Whether its `push(Entity)` moves anything (`Shulker` overrides it to nothing).
+    fn accepts_push(&self) -> bool {
+        true
+    }
+
+    /// `canBeCollidedWith` while alive: other entities stand on and bump into it (`Shulker`).
+    fn solid(&self) -> bool {
+        false
+    }
+
+    /// `isIgnoringBlockTriggers` (`Bat`).
+    fn ignores_block_triggers(&self) -> bool {
+        false
+    }
+
+    /// Whether `checkFallDamage` runs (`Phantom` and `Bat` override it to nothing).
+    fn checks_fall_damage(&self) -> bool {
+        true
+    }
+
+    /// `getMovementEmission`: whether its steps make sounds and game events.
+    fn movement_emission(&self) -> (bool, bool) {
+        (true, true)
+    }
+
+    /// `isFlapping`, which makes a `flap` game event when it moves over air.
+    fn is_flapping(&self, _sim: &Sim, _i: usize) -> bool {
+        false
+    }
+
+    /// `getLightLevelDependentMagicValue`, when the type fixes it (`Vex`).
+    fn light_value(&self) -> Option<f32> {
+        None
+    }
+
+    /// Whether `addEffect` takes effects at all (`EnderDragon` takes none).
+    fn accepts_effects(&self) -> bool {
+        true
+    }
 }
 
 /// Options for [`Sim::summon_mob`].
