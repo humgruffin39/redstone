@@ -1,4 +1,5 @@
-//! The target selector's goals: `TargetGoal`, `NearestAttackableTargetGoal`, `HurtByTargetGoal`.
+//! The target selector's goals: `TargetGoal`, `NearestAttackableTargetGoal`, `HurtByTargetGoal`,
+//! `ResetUniversalAngerTargetGoal`.
 
 use crate::Sim;
 use crate::goal_basics;
@@ -147,14 +148,14 @@ impl NearestAttackableTargetGoal {
     }
 
     /// `getTargetConditions`: for combat, within the follow range.
-    fn conditions(&self, sim: &Sim, me: usize) -> Targeting {
+    pub(crate) fn conditions(&self, sim: &Sim, me: usize) -> Targeting {
         let mut t = Targeting::combat().range(TargetGoal::follow_distance(sim, me));
         t.selector = self.selector;
         t
     }
 
     /// `findTarget`.
-    fn find_target(&mut self, sim: &mut Sim, me: usize) {
+    pub(crate) fn find_target(&mut self, sim: &mut Sim, me: usize) {
         let t = self.conditions(sim, me);
         let p = sim.entities[me].pos;
         let at = [p[0], sim.eye_y(me), p[2]];
@@ -302,5 +303,62 @@ impl Goal for HurtByTargetGoal {
 
     fn stop(&mut self, sim: &mut Sim, me: usize) {
         self.base.stop(sim, me);
+    }
+}
+
+/// `ResetUniversalAngerTargetGoal`: with universal anger on, a neutral mob hurt by a player
+/// since it last looked forgets its target and is angry at everyone, and so may the others of
+/// its class within its follow range.
+#[derive(Clone, Debug)]
+pub struct ResetUniversalAngerTargetGoal {
+    pub alert_others_of_same_type: bool,
+    last_hurt_by_player_timestamp: u32,
+}
+
+impl ResetUniversalAngerTargetGoal {
+    /// `new ResetUniversalAngerTargetGoal(mob, alertOthersOfSameType)`.
+    pub fn new(alert_others_of_same_type: bool) -> ResetUniversalAngerTargetGoal {
+        ResetUniversalAngerTargetGoal { alert_others_of_same_type, last_hurt_by_player_timestamp: 0 }
+    }
+
+    /// `NeutralMob.forgetCurrentTargetAndRefreshUniversalAnger`.
+    fn forget(sim: &mut Sim, j: usize) {
+        sim.neutral_stop_being_angry(j);
+        let kind = sim.mob_kind(j);
+        kind.start_persistent_anger_timer(sim, j);
+    }
+}
+
+impl Goal for ResetUniversalAngerTargetGoal {
+    goal_basics!("ResetUniversalAngerTargetGoal");
+
+    fn flags(&self) -> Flags {
+        Flags::NONE
+    }
+
+    fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
+        if !sim.rule_on("universal_anger", false) {
+            return false;
+        }
+        // `wasHurtByPlayer`.
+        let l = sim.living(me);
+        let by_player = l.last_hurt_by_mob.and_then(|u| sim.index_of(u)).is_some_and(|j| sim.is_player(j));
+        by_player && l.last_hurt_by_mob_time > self.last_hurt_by_player_timestamp
+    }
+
+    fn start(&mut self, sim: &mut Sim, me: usize) {
+        self.last_hurt_by_player_timestamp = sim.living(me).last_hurt_by_mob_time;
+        ResetUniversalAngerTargetGoal::forget(sim, me);
+        if self.alert_others_of_same_type {
+            let within = TargetGoal::follow_distance(sim, me);
+            let p = sim.entities[me].pos;
+            let cube = [p[0], p[1], p[2], p[0] + 1.0, p[1] + 1.0, p[2] + 1.0];
+            let area = inflate(&cube, within, 10.0, within);
+            let mut others = sim.living_in(&area, EntityFilter::Living);
+            others.retain(|&j| j != me && sim.is_mob(j) && sim.same_class(me, j) && !sim.is_spectator(j));
+            for j in others {
+                ResetUniversalAngerTargetGoal::forget(sim, j);
+            }
+        }
     }
 }

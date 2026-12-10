@@ -1,4 +1,5 @@
-//! Goals of fighting: `MeleeAttackGoal`, `LeapAtTargetGoal`.
+//! Goals of fighting: `MeleeAttackGoal` (and `ZombieAttackGoal`), `LeapAtTargetGoal`,
+//! `MoveTowardsTargetGoal`, `OcelotAttackGoal`.
 
 use crate::Sim;
 use crate::goal_basics;
@@ -203,5 +204,179 @@ impl Goal for LeapAtTargetGoal {
             delta = [n[0] * 0.4 + v[0] * 0.2, 0.0, n[2] * 0.4 + v[2] * 0.2];
         }
         sim.entities[me].vel = [delta[0], self.yd as f64, delta[2]];
+    }
+}
+
+/// `ZombieAttackGoal`: a [`MeleeAttackGoal`] that raises the zombie's arms (`setAggressive`)
+/// once it has chased 5 ticks and is past half its attack interval.
+#[derive(Clone, Debug)]
+pub struct ZombieAttackGoal {
+    pub base: MeleeAttackGoal,
+    raise_arm_ticks: i32,
+}
+
+impl ZombieAttackGoal {
+    /// `new ZombieAttackGoal(zombie, speedModifier, trackTarget)`.
+    pub fn new(speed_modifier: f64, track_target: bool) -> ZombieAttackGoal {
+        ZombieAttackGoal { base: MeleeAttackGoal::new(speed_modifier, track_target), raise_arm_ticks: 0 }
+    }
+}
+
+impl Goal for ZombieAttackGoal {
+    goal_basics!("ZombieAttackGoal");
+
+    fn flags(&self) -> Flags {
+        self.base.flags()
+    }
+
+    fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
+        self.base.can_use(sim, me)
+    }
+
+    fn can_continue_to_use(&mut self, sim: &mut Sim, me: usize) -> bool {
+        self.base.can_continue_to_use(sim, me)
+    }
+
+    fn start(&mut self, sim: &mut Sim, me: usize) {
+        self.base.start(sim, me);
+        self.raise_arm_ticks = 0;
+    }
+
+    fn stop(&mut self, sim: &mut Sim, me: usize) {
+        self.base.stop(sim, me);
+        sim.mob_mut(me).aggressive = false;
+    }
+
+    fn requires_update_every_tick(&self) -> bool {
+        true
+    }
+
+    fn tick(&mut self, sim: &mut Sim, me: usize) {
+        self.base.tick(sim, me);
+        self.raise_arm_ticks += 1;
+        // `getAttackInterval`: `adjustedTickDelay(20)`.
+        let interval = adjusted_tick_delay(true, 20);
+        sim.mob_mut(me).aggressive = self.raise_arm_ticks >= 5 && self.base.ticks_until_next_attack < interval / 2;
+    }
+}
+
+/// `MoveTowardsTargetGoal`: walks toward its target, when within `within`, a random spot at a
+/// time.
+#[derive(Clone, Debug)]
+pub struct MoveTowardsTargetGoal {
+    target: Option<u64>,
+    wanted: [f64; 3],
+    pub speed_modifier: f64,
+    pub within: f32,
+}
+
+impl MoveTowardsTargetGoal {
+    /// `new MoveTowardsTargetGoal(mob, speedModifier, within)`.
+    pub fn new(speed_modifier: f64, within: f32) -> MoveTowardsTargetGoal {
+        MoveTowardsTargetGoal { target: None, wanted: [0.0; 3], speed_modifier, within }
+    }
+}
+
+impl Goal for MoveTowardsTargetGoal {
+    goal_basics!("MoveTowardsTargetGoal");
+
+    fn flags(&self) -> Flags {
+        Flags::MOVE
+    }
+
+    fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
+        let t = sim.mob_target(me);
+        self.target = t.map(|t| sim.entities[t].uid);
+        let Some(t) = t else { return false };
+        if sim.dist_sqr_between(t, me) > (self.within * self.within) as f64 {
+            return false;
+        }
+        let at = sim.entities[t].pos;
+        let Some(pos) = sim.mob_default_random_pos_towards(me, 16, 7, at, std::f32::consts::FRAC_PI_2 as f64) else {
+            return false;
+        };
+        self.wanted = pos;
+        true
+    }
+
+    fn can_continue_to_use(&mut self, sim: &mut Sim, me: usize) -> bool {
+        let Some(t) = self.target.and_then(|u| sim.index_of(u)) else { return false };
+        !sim.mob_nav_done(me) && sim.is_alive(t) && sim.dist_sqr_between(t, me) < (self.within * self.within) as f64
+    }
+
+    fn stop(&mut self, _sim: &mut Sim, _me: usize) {
+        self.target = None;
+    }
+
+    fn start(&mut self, sim: &mut Sim, me: usize) {
+        sim.mob_move_to(me, self.wanted, self.speed_modifier);
+    }
+}
+
+/// `OcelotAttackGoal`: runs at its target, faster when close, slower further off, and bites it
+/// every 20 ticks within twice its width.
+#[derive(Clone, Debug, Default)]
+pub struct OcelotAttackGoal {
+    target: Option<u64>,
+    attack_time: i32,
+}
+
+impl OcelotAttackGoal {
+    pub fn new() -> OcelotAttackGoal {
+        OcelotAttackGoal::default()
+    }
+}
+
+impl Goal for OcelotAttackGoal {
+    goal_basics!("OcelotAttackGoal");
+
+    fn flags(&self) -> Flags {
+        Flags::MOVE | Flags::LOOK
+    }
+
+    fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
+        let Some(t) = sim.mob_target(me) else { return false };
+        self.target = Some(sim.entities[t].uid);
+        true
+    }
+
+    fn can_continue_to_use(&mut self, sim: &mut Sim, me: usize) -> bool {
+        let Some(t) = self.target.and_then(|u| sim.index_of(u)) else { return false };
+        if !sim.is_alive(t) {
+            return false;
+        }
+        if sim.dist_sqr_between(me, t) > 225.0 {
+            return false;
+        }
+        !sim.mob_nav_done(me) || self.can_use(sim, me)
+    }
+
+    fn stop(&mut self, sim: &mut Sim, me: usize) {
+        self.target = None;
+        sim.mob_nav_stop(me);
+    }
+
+    fn requires_update_every_tick(&self) -> bool {
+        true
+    }
+
+    fn tick(&mut self, sim: &mut Sim, me: usize) {
+        let Some(t) = self.target.and_then(|u| sim.index_of(u)) else { return };
+        sim.mob_look_at_entity_with(me, t, 30.0, 30.0);
+        let w = sim.entities[me].size().0 * 2.0;
+        let melee = (w * w) as f64;
+        let d = sim.dist_sqr_between(me, t);
+        let mut speed = 0.8;
+        if d > melee && d < 16.0 {
+            speed = 1.33;
+        } else if d < 225.0 {
+            speed = 0.6;
+        }
+        sim.mob_move_to_entity(me, t, speed);
+        self.attack_time = (self.attack_time - 1).max(0);
+        if !(d > melee) && self.attack_time <= 0 {
+            self.attack_time = 20;
+            sim.mob_do_hurt_target(me, t);
+        }
     }
 }
