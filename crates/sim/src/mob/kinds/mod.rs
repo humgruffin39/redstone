@@ -15,6 +15,7 @@ mod fish;
 mod ghast;
 mod guardian;
 mod happy_ghast;
+mod horse;
 mod phantom;
 mod shulker;
 mod silverfish;
@@ -39,6 +40,10 @@ pub use dolphin::{Dolphin, DolphinExt};
 pub use fish::{
     DYE_COLORS, Fish, FishExt, FishType, SalmonVariant, TROPICAL_PATTERNS, common_tropical_variant,
     pack_tropical_variant, tropical_colors, tropical_pattern,
+};
+pub use horse::{
+    Equine, EquineType, HORSE_MARKINGS, HORSE_VARIANTS, HorseExt, LLAMA_VARIANTS, LlamaAttackWolfGoal,
+    LlamaHurtByTargetGoal, SkeletonTrapGoal, TraderLlamaDefendWanderingTraderGoal, create_offspring_attribute,
 };
 pub use silverfish::Silverfish;
 pub use spider::{CaveSpider, Spider, SpiderExt};
@@ -68,6 +73,7 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
         "minecraft:cod" => &fish::COD,
         "minecraft:cow" => &Cow,
         "minecraft:dolphin" => &Dolphin,
+        "minecraft:donkey" => &Equine(EquineType::Donkey),
         "minecraft:elder_guardian" => &ElderGuardian,
         "minecraft:ender_dragon" => &EnderDragon,
         "minecraft:endermite" => &Endermite,
@@ -75,11 +81,17 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
         "minecraft:glow_squid" => &GlowSquid,
         "minecraft:guardian" => &Guardian,
         "minecraft:happy_ghast" => &HappyGhast,
+        "minecraft:horse" => &Equine(EquineType::Horse),
+        "minecraft:llama" => &Equine(EquineType::Llama),
         "minecraft:magma_cube" => &MagmaCube,
+        "minecraft:mule" => &Equine(EquineType::Mule),
         "minecraft:phantom" => &Phantom,
         "minecraft:pufferfish" => &fish::PUFFERFISH,
         "minecraft:salmon" => &fish::SALMON,
         "minecraft:shulker" => &Shulker,
+        "minecraft:skeleton_horse" => &Equine(EquineType::SkeletonHorse),
+        "minecraft:trader_llama" => &Equine(EquineType::TraderLlama),
+        "minecraft:zombie_horse" => &Equine(EquineType::ZombieHorse),
         "minecraft:silverfish" => &Silverfish,
         "minecraft:slime" => &Slime,
         "minecraft:spider" => &Spider,
@@ -100,6 +112,7 @@ pub const COPIED: &[&str] = &[
     "minecraft:cod",
     "minecraft:cow",
     "minecraft:dolphin",
+    "minecraft:donkey",
     "minecraft:elder_guardian",
     "minecraft:ender_dragon",
     "minecraft:endermite",
@@ -107,16 +120,22 @@ pub const COPIED: &[&str] = &[
     "minecraft:glow_squid",
     "minecraft:guardian",
     "minecraft:happy_ghast",
+    "minecraft:horse",
+    "minecraft:llama",
     "minecraft:magma_cube",
+    "minecraft:mule",
     "minecraft:phantom",
     "minecraft:pufferfish",
     "minecraft:salmon",
     "minecraft:shulker",
     "minecraft:silverfish",
+    "minecraft:skeleton_horse",
     "minecraft:slime",
     "minecraft:spider",
     "minecraft:squid",
     "minecraft:sulfur_cube",
+    "minecraft:trader_llama",
     "minecraft:tropical_fish",
     "minecraft:vex",
+    "minecraft:zombie_horse",
 ];

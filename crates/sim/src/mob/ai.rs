@@ -415,26 +415,6 @@ impl Sim {
             || self.mob_kind(i).requires_custom_persistence(self, i)
     }
 
-    /// `Mob.dropCustomDeathLoot` for a mob no player killed: only the slots whose drop chance
-    /// is over 1 (`DropChances.isPreserved`, as `setGuaranteedDrop` makes) drop, each after a
-    /// draw against its chance, and undamaged.
-    pub(crate) fn mob_drop_custom_death_loot(&mut self, i: usize) {
-        for slot in crate::living::Slot::ALL {
-            let chance = self.mob(i).drop_chances[slot as usize];
-            if chance <= 1.0 {
-                continue;
-            }
-            let Some(st) = self.living(i).item(slot).cloned() else { continue };
-            // RANDOM: `this.random.nextFloat() < dropChance`.
-            if self.entities[i].random.next_float() < chance {
-                // `spawnAtLocation(level, itemStack)`.
-                let at = self.entities[i].pos;
-                self.spawn_item(at, st, 10);
-                self.living_mut(i).equipment[slot as usize] = None;
-            }
-        }
-    }
-
     /// `hurtServer` of a mob or a player: by its type.
     pub(crate) fn mob_hurt(&mut self, i: usize, src: &DamageSource, amount: f32) -> bool {
         let kind = self.mob_kind(i);
@@ -525,6 +505,34 @@ impl Sim {
         let e = (m.home.y - p.y) as f64;
         let f = (m.home.z - p.z) as f64;
         d * d + e * e + f * f < (m.home_radius * m.home_radius) as f64
+    }
+
+    /// `Mob.dropCustomDeathLoot`. No player kills anything in the simulator, so only equipment
+    /// whose drop is preserved (a chance above 1, as `setGuaranteedDrop` gives a saddle put on)
+    /// may drop, each after a draw; such an item is never damaged. The killer's looting
+    /// (`processEquipmentDropChance`) and `prevent_equipment_drop` enchantments are not copied.
+    pub(crate) fn mob_drop_custom_death_loot(&mut self, i: usize) {
+        for slot in crate::living::Slot::ALL {
+            let chance = self.mob(i).drop_chances[slot as usize];
+            if chance == 0.0 {
+                continue;
+            }
+            let preserve = chance > 1.0;
+            let Some(st) = self.living(i).item(slot).filter(|s| s.count > 0).cloned() else { continue };
+            if !preserve {
+                continue;
+            }
+            // RANDOM: `this.random.nextFloat() < dropChance`.
+            if self.entities[i].random.next_float() < chance {
+                let at = self.entities[i].pos;
+                self.spawn_item(at, st, 10);
+                // `setItemSlot(slot, EMPTY)`: `onEquipItem` sends out `unequip`.
+                self.living_mut(i).equipment[slot as usize] = None;
+                let uid = self.entities[i].uid;
+                let ctx = crate::vibration::Context::of(Some(crate::vibration::Source::Entity(uid)), None);
+                self.game_event(crate::vibration::GameEvent::Unequip, at, ctx);
+            }
+        }
     }
 
     /// `Entity.getRandomX(spread)`, `getRandomY()` and `getRandomZ(spread)` in that order, from
