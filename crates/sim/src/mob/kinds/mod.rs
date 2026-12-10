@@ -5,10 +5,14 @@
 
 mod armadillo;
 mod cow;
+mod illager;
+mod raider;
 mod silverfish;
 
 pub use armadillo::{Armadillo, ArmadilloExt, ArmadilloState};
 pub use cow::Cow;
+pub use illager::{Pillager, Vindicator};
+pub use raider::RaiderExt;
 pub use silverfish::Silverfish;
 
 use super::MobKind;
@@ -28,10 +32,18 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
     match id {
         "minecraft:armadillo" => &Armadillo,
         "minecraft:cow" => &Cow,
+        "minecraft:pillager" => &Pillager,
+        "minecraft:vindicator" => &Vindicator,
         "minecraft:silverfish" => &Silverfish,
         _ => &Unported,
     }
 }
 
 /// The ids of the types [`kind_of`] knows, for the coverage report.
-pub const COPIED: &[&str] = &["minecraft:armadillo", "minecraft:cow", "minecraft:silverfish"];
+pub const COPIED: &[&str] = &[
+    "minecraft:armadillo",
+    "minecraft:cow",
+    "minecraft:pillager",
+    "minecraft:silverfish",
+    "minecraft:vindicator",
+];

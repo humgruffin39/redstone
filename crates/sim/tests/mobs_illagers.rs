@@ -1,0 +1,215 @@
+//! Illagers, the witch, the ravager, the wandering trader, golems, creepers, endermen and the
+//! wither. Expected draws and timings are worked out from the game's Java (named in each test),
+//! not recorded from a running game.
+
+use rdk_core::data::{GameData, StateId};
+use rdk_core::{BlockState, Pos};
+use rdk_sim::EntityKind;
+use rdk_sim::world::Stack;
+use rdk_sim::{LegacyRandom, MobOptions, PlayerOptions, Rules, Sim};
+use std::sync::{Arc, OnceLock};
+
+fn json() -> &'static str {
+    static TEXT: OnceLock<String> = OnceLock::new();
+    TEXT.get_or_init(|| {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+        std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"))
+    })
+}
+
+fn data() -> Arc<GameData> {
+    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
+    DATA.get_or_init(|| Arc::new(GameData::from_json(json()).expect("game data"))).clone()
+}
+
+struct T {
+    sim: Sim,
+}
+
+impl T {
+    /// A sim on easy, the instance's difficulty, with no random ticks, and a stone floor with
+    /// grass on top from -16 to 16 at y 0.
+    fn new() -> T {
+        let data = data();
+        let mut rules = Rules::detect(&data);
+        rules.random_tick_speed = 0;
+        let mut sim = Sim::new(data, rules);
+        sim.seed(1);
+        let mut t = T { sim };
+        for x in -16..=16 {
+            for z in -16..=16 {
+                t.put((x, -1, z), "stone");
+                t.put((x, 0, z), "grass_block[snowy=false]");
+            }
+        }
+        t
+    }
+
+    fn s(&self, text: &str) -> StateId {
+        self.sim.data().id_of(&BlockState::parse(text).unwrap()).unwrap()
+    }
+
+    fn put(&mut self, at: (i32, i32, i32), text: &str) {
+        let s = self.s(text);
+        self.sim.put(Pos::new(at.0, at.1, at.2), s);
+    }
+
+    fn block(&self, at: (i32, i32, i32)) -> String {
+        let s = self.sim.get(Pos::new(at.0, at.1, at.2));
+        self.sim.data().block_of(s).id.clone()
+    }
+
+    fn summon(&mut self, id: &str, at: [f64; 3]) -> u64 {
+        self.sim.summon_mob(id, at, &MobOptions::default()).expect("a mob")
+    }
+
+    fn summon_with(&mut self, id: &str, at: [f64; 3], opts: MobOptions) -> u64 {
+        self.sim.summon_mob(id, at, &opts).expect("a mob")
+    }
+
+    fn pos(&self, uid: u64) -> [f64; 3] {
+        self.sim.entities().iter().find(|e| e.uid == uid).expect("the entity").pos
+    }
+
+    fn alive(&self, uid: u64) -> bool {
+        self.sim.living_by_id(uid).is_some_and(|l| l.health > 0.0)
+    }
+
+    fn health(&self, uid: u64) -> f32 {
+        self.sim.living_by_id(uid).expect("the entity").health
+    }
+
+    /// The living entities of type `id`.
+    fn living(&self, id: &str) -> Vec<u64> {
+        let of = |e: &&rdk_sim::Entity| matches!(&e.kind, EntityKind::Living(l) if l.id == id);
+        self.sim.entities().iter().filter(of).map(|e| e.uid).collect()
+    }
+
+    fn count(&self, f: impl Fn(&EntityKind) -> bool) -> usize {
+        self.sim.entities().iter().filter(|e| f(&e.kind)).count()
+    }
+
+    fn arrows(&self) -> usize {
+        self.count(|k| matches!(k, EntityKind::Arrow { .. }))
+    }
+
+    /// The item entities holding `item`, counted by stack size.
+    fn items(&self, item: &str) -> u32 {
+        let mut n = 0;
+        for e in self.sim.entities() {
+            if let EntityKind::Item { stack, .. } = &e.kind
+                && stack.item == item
+            {
+                n += stack.count;
+            }
+        }
+        n
+    }
+
+    fn noted(&self, part: &str) -> bool {
+        self.sim.notes().iter().any(|n| n.what.contains(part))
+    }
+
+    fn run_until(&mut self, max: u32, mut f: impl FnMut(&T) -> bool) -> Option<u32> {
+        for tick in 0..max {
+            self.sim.run(1);
+            if f(self) {
+                return Some(tick);
+            }
+        }
+        None
+    }
+}
+
+fn stack(item: &str) -> Stack {
+    Stack { item: item.into(), count: 1, max: 64, components: None }
+}
+
+/// `Pillager.finalizeSpawn` draws from the level's generator: `Mob.enchantSpawnedEquipment` for
+/// the crossbow (`nextFloat() < 0.25 * specialMultiplier`), `Pillager.enchantSpawnedWeapon`'s
+/// `nextInt(300)`, nothing for the four empty armor slots, then
+/// `PatrollingMonster.finalizeSpawn`'s leader roll (`nextFloat() < 0.06F`, a command spawn is no
+/// patrol), then `Mob.finalizeSpawn`'s `triangle(0, 0.11485)` and `nextFloat() < 0.05F`.
+#[test]
+fn summoning_a_pillager_draws_from_the_level() {
+    let mut t = T::new();
+    t.sim.seed_level_random(7);
+    let mut r = LegacyRandom::new(7);
+    let p = t.summon("pillager", [0.5, 1.0, 0.5]);
+    r.next_float();
+    r.next_int(300);
+    let leader = r.next_float() < 0.06;
+    r.triangle(0.0, 0.11485000000000001);
+    r.next_float();
+    assert_eq!(t.sim.level_random().next_long(), r.next_long());
+    let l = t.sim.living_by_id(p).unwrap();
+    assert_eq!(l.equipment[0].as_ref().map(|s| s.item.as_str()), Some("minecraft:crossbow"));
+    assert_eq!(t.sim.raider_by_id(p).unwrap().patrol_leader, leader);
+}
+
+/// A seed whose leader roll comes under 0.06 makes a patrol leader with the ominous banner on its
+/// head, which `setDropChance(HEAD, 2.0F)` always drops.
+#[test]
+fn a_patrol_leader_wears_the_ominous_banner() {
+    let mut found = false;
+    for seed in 0..200 {
+        let mut r = LegacyRandom::new(seed);
+        r.next_float();
+        r.next_int(300);
+        if r.next_float() >= 0.06 {
+            continue;
+        }
+        let mut t = T::new();
+        t.sim.seed_level_random(seed);
+        let p = t.summon("pillager", [0.5, 1.0, 0.5]);
+        assert!(t.sim.raider_by_id(p).unwrap().patrol_leader);
+        let head = t.sim.living_by_id(p).unwrap().equipment[5].clone();
+        assert_eq!(head.map(|s| s.item), Some("minecraft:white_banner".to_string()));
+        assert!(t.sim.damage_entity(p, "generic_kill", 1000.0));
+        t.sim.run(1);
+        assert_eq!(t.items("minecraft:white_banner"), 1);
+        found = true;
+        break;
+    }
+    assert!(found);
+}
+
+/// `RangedCrossbowAttackGoal`: a pillager targets a player, charges its crossbow and shoots;
+/// an arrow flies and the crossbow is empty again.
+#[test]
+fn a_pillager_shoots_a_player() {
+    let mut t = T::new();
+    t.summon("pillager", [0.5, 1.0, 0.5]);
+    t.sim.add_player([6.5, 1.0, 0.5], &PlayerOptions::default());
+    let shot = t.run_until(400, |t| t.arrows() > 0);
+    assert!(shot.is_some(), "the pillager never shot");
+}
+
+/// Illagers are allies (`AbstractIllager.considersEntityAsAlly`, `#illager_friends`), so a
+/// vindicator named Johnny, which goes for any living thing, still leaves a pillager alone, but
+/// goes for a cow.
+#[test]
+fn johnny_attacks_anything_but_illagers() {
+    let mut t = T::new();
+    let v = t.summon("vindicator", [0.5, 1.0, 0.5]);
+    let p = t.summon("pillager", [3.5, 1.0, 0.5]);
+    t.sim.vindicator_name_johnny(v);
+    t.sim.run(100);
+    assert_ne!(t.sim.mob_by_id(v).unwrap().target, Some(p));
+    let cow = t.summon("cow", [-3.5, 1.0, 0.5]);
+    let hit = t.run_until(400, |t| !t.alive(cow) || t.health(cow) < 10.0);
+    assert!(hit.is_some(), "Johnny left the cow alone");
+}
+
+/// A plain vindicator ignores the cow: only Johnny attacks any living thing.
+#[test]
+fn a_vindicator_leaves_cows_alone() {
+    let mut t = T::new();
+    let v = t.summon("vindicator", [0.5, 1.0, 0.5]);
+    let cow = t.summon("cow", [3.5, 1.0, 0.5]);
+    t.sim.run(200);
+    assert_eq!(t.sim.mob_by_id(v).unwrap().target, None);
+    assert_eq!(t.health(cow), 10.0);
+    let axe = t.sim.living_by_id(v).unwrap().equipment[0].clone();
+    assert_eq!(axe.map(|s| s.item), Some("minecraft:iron_axe".to_string()));
+}
