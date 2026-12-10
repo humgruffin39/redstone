@@ -4,7 +4,6 @@
 
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
-use rdk_sim::world::Stack;
 use rdk_sim::{EntityKind, LegacyRandom, MobOptions, PlayerOptions, Rules, Sim};
 use std::sync::{Arc, OnceLock};
 
@@ -29,7 +28,17 @@ impl T {
     /// A sim on easy, the instance's difficulty, with no random ticks, and a stone floor with
     /// grass on top from -16 to 16 at y 0.
     fn new() -> T {
-        let data = data();
+        T::with_data(data())
+    }
+
+    /// The same on a difficulty of its own.
+    fn on(difficulty: &str) -> T {
+        let mut d = GameData::from_json(json()).unwrap();
+        d.settings.difficulty = difficulty.into();
+        T::with_data(Arc::new(d))
+    }
+
+    fn with_data(data: Arc<GameData>) -> T {
         let mut rules = Rules::detect(&data);
         rules.random_tick_speed = 0;
         let mut sim = Sim::new(data, rules);
@@ -319,4 +328,168 @@ fn water_hurts_a_blaze() {
     let blaze = t.summon("blaze", [0.5, 1.0, 0.5], no_spawn());
     t.sim.run(30);
     assert!(t.health(blaze) < 20.0);
+}
+
+// Squids.
+
+/// `SquidRandomMovementGoal` gives a squid in water a movement vector `(cos(a) * 0.2, -0.1 +
+/// nextFloat() * 0.2, sin(a) * 0.2)`, which `Squid.aiStep` takes as its velocity in the second
+/// half of each tentacle stroke; so it swims.
+#[test]
+fn a_squid_swims() {
+    let mut t = T::new();
+    t.fill((-8, 1, -8), (8, 8, 8), "water[level=0]");
+    let squid = t.summon("squid", [0.5, 4.0, 0.5], no_spawn());
+    let start = t.pos(squid);
+    t.sim.run(100);
+    let v = t.sim.squid_movement_vector(squid).unwrap();
+    let h = (v[0] * v[0] + v[2] * v[2]).sqrt();
+    assert!((h - 0.2).abs() < 1e-6, "{v:?}");
+    assert!(v[1] >= -0.1 && v[1] <= 0.1);
+    let p = t.pos(squid);
+    let moved = ((p[0] - start[0]).powi(2) + (p[2] - start[2]).powi(2)).sqrt();
+    assert!(moved > 0.5, "the squid stayed put");
+    assert!(t.alive(squid));
+}
+
+/// `Squid.hurtServer`: hurt by a mob, it squirts ink: `makeSound(getSquirtSound())` draws a voice
+/// pitch (two floats), then 30 particles draw three floats each. Hurt with no attacker, it does
+/// not; the rest of the hurt draws the same either way, so the attacked squid's generator is 92
+/// floats further on.
+#[test]
+fn a_squid_hurt_by_a_mob_squirts_ink() {
+    let run = |by_mob: bool| {
+        let mut t = T::new();
+        t.fill((-8, 1, -8), (8, 8, 8), "water[level=0]");
+        let squid = t.summon("squid", [0.5, 4.0, 0.5], MobOptions { no_ai: true, ..no_spawn() });
+        let cow = t.summon("cow", [5.5, 1.0, 5.5], MobOptions { no_ai: true, ..no_spawn() });
+        if by_mob {
+            // `Squid.hurtServer` is true only when a mob did it.
+            assert!(t.sim.damage_entity_by(squid, "minecraft:mob_attack", 1.0, cow));
+        } else {
+            assert!(!t.sim.damage_entity(squid, "generic", 1.0));
+        }
+        t.sim.entity_random(squid).unwrap()
+    };
+    let mut plain = run(false);
+    let mut inked = run(true);
+    for _ in 0..92 {
+        plain.next_float();
+    }
+    assert_eq!(plain.next_long(), inked.next_long());
+}
+
+/// `GlowSquid.hurtServer`: once its squid self has been hurt by a mob it goes dark for 100 ticks,
+/// counted down in `aiStep`.
+#[test]
+fn a_glow_squid_goes_dark_when_hurt() {
+    let mut t = T::new();
+    t.fill((-8, 1, -8), (8, 8, 8), "water[level=0]");
+    let squid = t.summon("glow_squid", [0.5, 4.0, 0.5], no_spawn());
+    let cow = t.summon("cow", [5.5, 1.0, 5.5], MobOptions { no_ai: true, ..no_spawn() });
+    assert!(t.sim.damage_entity_by(squid, "minecraft:mob_attack", 1.0, cow));
+    assert_eq!(t.sim.glow_squid_dark_ticks(squid), Some(100));
+    t.sim.run(10);
+    assert_eq!(t.sim.glow_squid_dark_ticks(squid), Some(90));
+}
+
+/// `AgeableWaterCreature.handleAirSupply`: out of water a squid loses a breath a tick and, at
+/// -20, takes 2 drowning damage.
+#[test]
+fn a_squid_chokes_on_land() {
+    let mut t = T::new();
+    let squid = t.summon("squid", [0.5, 1.0, 0.5], no_spawn());
+    t.sim.run(330);
+    assert!(t.health(squid) < 10.0);
+}
+
+// Guardians.
+
+/// `GuardianAttackGoal`: it starts at `attackTime` -10, locks the beam on (`setActiveAttackTarget`)
+/// when the count reaches 0, and at `getAttackDuration()`, 80, hurts the target with magic and a
+/// melee hit and lets go.
+#[test]
+fn a_guardian_beam_hits_after_eighty_ticks() {
+    let mut t = T::new();
+    t.fill((-8, 1, -8), (8, 6, 8), "water[level=0]");
+    let guardian = t.summon("guardian", [0.5, 2.0, 0.5], no_spawn());
+    let player = t.sim.add_player([6.5, 1.0, 0.5], &PlayerOptions::default());
+    let mut locked = None;
+    let mut hit = None;
+    for tick in 0..400u64 {
+        t.sim.run(1);
+        if locked.is_none() && t.sim.guardian_beam_target(guardian) == Some(player) {
+            locked = Some(tick);
+        }
+        if hit.is_none() && t.health(player) < 20.0 {
+            hit = Some(tick);
+            break;
+        }
+    }
+    let l = locked.expect("the beam never locked on");
+    assert_eq!(hit, Some(l + 80));
+    // The goal stops, and lets go of the beam, at the selector's next full update.
+    t.sim.run(2);
+    assert_eq!(t.sim.guardian_beam_target(guardian), None);
+}
+
+/// `ElderGuardian.customServerAiStep`: every 1200 ticks by `tickCount + id`, mining fatigue III
+/// for 6000 ticks to survival players within 50 blocks.
+#[test]
+fn an_elder_guardian_tires_players_out() {
+    let mut t = T::new();
+    t.fill((-8, 1, -8), (8, 6, 8), "water[level=0]");
+    t.summon("elder_guardian", [0.5, 2.0, 0.5], no_spawn());
+    let far = t.sim.add_player([40.5, 1.0, 0.5], &PlayerOptions::default());
+    let creative = t.sim.add_player([30.5, 1.0, 0.5], &PlayerOptions { creative: true, ..Default::default() });
+    t.sim.run(1201);
+    let l = t.sim.living_by_id(far).unwrap();
+    let e = l.effect("minecraft:mining_fatigue").expect("no mining fatigue");
+    assert_eq!(e.amplifier, 2);
+    assert!(e.duration > 4800 && e.duration <= 6000);
+    assert!(!t.sim.living_by_id(creative).unwrap().has_effect("minecraft:mining_fatigue"));
+}
+
+// Spiders.
+
+/// `Spider.tick` sets `isClimbing` from `horizontalCollision`, and `onClimbable` is that flag: a
+/// spider chasing a player on top of a wall goes up it.
+#[test]
+fn a_spider_climbs_a_wall() {
+    let mut t = T::new();
+    t.fill((3, 1, -3), (3, 4, 3), "stone");
+    let spider = t.summon("spider", [0.5, 1.0, 0.5], no_spawn());
+    let player = t.sim.add_player([3.5, 5.0, 0.5], &PlayerOptions::default());
+    // `HurtByTargetGoal` ignores a hurt stamped tick 0, its own starting timestamp.
+    t.sim.run(1);
+    assert!(t.sim.damage_entity_by(spider, "minecraft:player_attack", 1.0, player));
+    let mut climbed = false;
+    let mut top: f64 = 0.0;
+    for _ in 0..200 {
+        t.sim.run(1);
+        climbed |= t.sim.spider_climbing(spider) == Some(true);
+        top = top.max(t.pos(spider)[1]);
+    }
+    assert!(climbed, "the spider never climbed");
+    assert!(top > 2.5, "the spider stayed low at {top}");
+}
+
+/// `CaveSpider.doHurtTarget`: on normal, a hit poisons for 7 seconds (140 ticks).
+#[test]
+fn a_cave_spider_bite_poisons() {
+    let mut t = T::on("normal");
+    let spider = t.summon("cave_spider", [0.5, 1.0, 0.5], no_spawn());
+    let player = t.sim.add_player([1.5, 1.0, 0.5], &PlayerOptions::default());
+    t.sim.run(1);
+    assert!(t.sim.damage_entity_by(spider, "minecraft:player_attack", 1.0, player));
+    let mut poisoned = None;
+    for _ in 0..100 {
+        t.sim.run(1);
+        if let Some(e) = t.sim.living_by_id(player).unwrap().effect("minecraft:poison") {
+            poisoned = Some(e.duration);
+            break;
+        }
+    }
+    let d = poisoned.expect("no poison");
+    assert!(d <= 140 && d > 130, "{d}");
 }

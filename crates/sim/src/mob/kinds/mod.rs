@@ -10,6 +10,7 @@ mod cube;
 mod ghast;
 mod guardian;
 mod silverfish;
+mod spider;
 mod squid;
 mod sulfur_cube;
 
@@ -20,6 +21,7 @@ pub use cube::{CubeExt, CubeType, MagmaCube, Slime};
 pub use ghast::{Ghast, GhastExt};
 pub use guardian::{ElderGuardian, Guardian, GuardianExt};
 pub use silverfish::Silverfish;
+pub use spider::{CaveSpider, Spider, SpiderExt};
 pub use squid::{GlowSquid, Squid, SquidExt};
 pub use sulfur_cube::{SulfurCube, SulfurState};
 
@@ -40,6 +42,7 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
     match id {
         "minecraft:armadillo" => &Armadillo,
         "minecraft:blaze" => &Blaze,
+        "minecraft:cave_spider" => &CaveSpider,
         "minecraft:cow" => &Cow,
         "minecraft:elder_guardian" => &ElderGuardian,
         "minecraft:ghast" => &Ghast,
@@ -48,6 +51,7 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
         "minecraft:magma_cube" => &MagmaCube,
         "minecraft:silverfish" => &Silverfish,
         "minecraft:slime" => &Slime,
+        "minecraft:spider" => &Spider,
         "minecraft:squid" => &Squid,
         "minecraft:sulfur_cube" => &SulfurCube,
         _ => &Unported,
@@ -58,6 +62,7 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
 pub const COPIED: &[&str] = &[
     "minecraft:armadillo",
     "minecraft:blaze",
+    "minecraft:cave_spider",
     "minecraft:cow",
     "minecraft:elder_guardian",
     "minecraft:ghast",
@@ -66,6 +71,7 @@ pub const COPIED: &[&str] = &[
     "minecraft:magma_cube",
     "minecraft:silverfish",
     "minecraft:slime",
+    "minecraft:spider",
     "minecraft:squid",
     "minecraft:sulfur_cube",
 ];
