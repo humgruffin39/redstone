@@ -3,6 +3,7 @@
 pub mod brewing;
 pub mod cooking;
 pub mod data;
+pub mod enchant;
 mod geom;
 pub mod nbt;
 pub mod recipes;

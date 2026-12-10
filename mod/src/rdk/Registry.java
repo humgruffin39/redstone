@@ -97,6 +97,8 @@ final class Registry {
             it.add(brewingFuel(stack));
             it.add(stack.getOrDefault(DataComponents.MAX_DAMAGE, 0));
             it.add(cookingFuel(stack));
+            var enchantable = stack.get(DataComponents.ENCHANTABLE);
+            it.add(enchantable == null ? 0 : enchantable.value());
             items.add(it);
         }
         o.add("items", items);
@@ -109,6 +111,13 @@ final class Registry {
         o.add("loot_tables", lootTables());
         o.add("predicates", predicates());
         o.add("trial_spawners", trialSpawners());
+        o.add("enchantments", enchantments());
+        o.add("enchantment_providers", enchantmentProviders());
+        JsonObject registryTags = new JsonObject();
+        registryTags.add("minecraft:enchantment", tagsOf(net.minecraft.core.registries.Registries.ENCHANTMENT));
+        registryTags.add("minecraft:instrument", tagsOf(net.minecraft.core.registries.Registries.INSTRUMENT));
+        registryTags.add("minecraft:potion", tagsOf(net.minecraft.core.registries.Registries.POTION));
+        o.add("registry_tags", registryTags);
         JsonArray faces = new JsonArray();
         for (List<Integer> f : FACES) {
             JsonArray rows = new JsonArray();
@@ -559,6 +568,55 @@ final class Registry {
         registry.listElements().sorted(java.util.Comparator.comparing(h -> h.key().identifier().toString())).forEach(h -> {
             var json = net.minecraft.world.level.block.entity.trialspawner.TrialSpawnerConfig.DIRECT_CODEC.encodeStart(ops, h.value()).result();
             json.ifPresent(j -> out.add(h.key().identifier().toString(), j));
+        });
+        return out;
+    }
+
+    /**
+     * Every enchantment of the {@code enchantment} registry, in the registry's order (the order
+     * {@code listElements} gives, which loot functions draw from): each {@code [id, definition]}
+     * with the definition as {@code Enchantment.DIRECT_CODEC} writes it.
+     */
+    private static JsonArray enchantments() {
+        var access = Rdk.server.registryAccess();
+        var ops = access.createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
+        JsonArray out = new JsonArray();
+        access.lookupOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT).listElements().forEach(h -> {
+            var json = net.minecraft.world.item.enchantment.Enchantment.DIRECT_CODEC.encodeStart(ops, h.value()).result();
+            json.ifPresent(j -> {
+                JsonArray row = new JsonArray();
+                row.add(h.key().identifier().toString());
+                row.add(j);
+                out.add(row);
+            });
+        });
+        return out;
+    }
+
+    /** Every provider of the {@code enchantment_provider} registry, as its codec writes it, by id. */
+    private static JsonObject enchantmentProviders() {
+        var access = Rdk.server.registryAccess();
+        var ops = access.createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
+        JsonObject out = new JsonObject();
+        var registry = access.lookupOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT_PROVIDER);
+        registry.listElements().sorted(java.util.Comparator.comparing(h -> h.key().identifier().toString())).forEach(h -> {
+            var json = net.minecraft.world.item.enchantment.providers.EnchantmentProvider.DIRECT_CODEC.encodeStart(ops, h.value()).result();
+            json.ifPresent(j -> out.add(h.key().identifier().toString(), j));
+        });
+        return out;
+    }
+
+    /**
+     * Every tag of a registry by id, each with its elements' ids in the tag's own order (the order
+     * {@code HolderSet.getRandomElement} and the like draw from).
+     */
+    private static JsonObject tagsOf(net.minecraft.resources.ResourceKey<? extends net.minecraft.core.Registry<?>> key) {
+        JsonObject out = new JsonObject();
+        var registry = Rdk.server.registryAccess().lookupOrThrow(key);
+        registry.listTags().sorted(java.util.Comparator.comparing(t -> t.key().location().toString())).forEach(t -> {
+            JsonArray ids = new JsonArray();
+            t.stream().forEach(h -> h.unwrapKey().ifPresent(k -> ids.add(k.identifier().toString())));
+            out.add(t.key().location().toString(), ids);
         });
         return out;
     }
