@@ -100,7 +100,15 @@ impl Effects {
 
 /// Damage types in `minecraft:is_fire` among those the simulator deals (`DamageTypeTagsProvider`).
 fn is_fire(source: &str) -> bool {
-    matches!(source, "minecraft:in_fire" | "minecraft:on_fire" | "minecraft:lava" | "minecraft:campfire")
+    matches!(
+        source,
+        "minecraft:in_fire"
+            | "minecraft:on_fire"
+            | "minecraft:lava"
+            | "minecraft:campfire"
+            | "minecraft:unattributed_fireball"
+            | "minecraft:fireball"
+    )
 }
 
 impl Sim {
@@ -119,8 +127,11 @@ impl Sim {
         matches!(self.entities[i].kind, EntityKind::PrimedTnt { .. }) || self.resists(i, "minecraft:in_fire")
     }
 
-    /// `Entity.isOnFire` on the server.
+    /// `Entity.isOnFire` on the server; a wither skull and a shulker bullet never say they burn.
     pub(crate) fn on_fire(&self, i: usize) -> bool {
+        if matches!(self.entities[i].kind, EntityKind::WitherSkull { .. } | EntityKind::ShulkerBullet(_)) {
+            return false;
+        }
         !self.fire_immune(i) && self.entities[i].fire > 0
     }
 
@@ -133,13 +144,14 @@ impl Sim {
     }
 
     /// `Entity.igniteForTicks`.
-    fn ignite(&mut self, i: usize, ticks: i32) {
+    pub(crate) fn ignite(&mut self, i: usize, ticks: i32) {
         if self.entities[i].fire < ticks {
             self.entities[i].fire = ticks;
         }
     }
 
-    /// `Entity.hurtServer`: only items take damage among the entities the simulator moves.
+    /// `Entity.hurtServer`: items, boats and shulker bullets take damage among the entities the
+    /// simulator moves; a minecart takes it too, though the simulator does not count it.
     pub(crate) fn hurt(&mut self, i: usize, source: &'static str, amount: f32) -> bool {
         if self.entities[i].alive && matches!(self.entities[i].kind, EntityKind::Boat(_)) {
             return self.boat_hurt(i, source, amount);
@@ -147,7 +159,13 @@ impl Sim {
         if self.entities[i].alive && matches!(self.entities[i].kind, EntityKind::Minecart(_)) {
             let at = self.entities[i].block_pos();
             self.note(at, format!("a minecart is hurt by {source}, which can break it; the simulator does not copy that"));
-            return false;
+            // `VehicleEntity.hurtServer` says it was hurt.
+            return true;
+        }
+        if matches!(self.entities[i].kind, EntityKind::ShulkerBullet(_)) {
+            // `ShulkerBullet.hurtServer`: any damage destroys it, even once it is gone.
+            self.bullet_destroy(i);
+            return true;
         }
         if !self.entities[i].alive || !matches!(self.entities[i].kind, EntityKind::Item { .. }) {
             return false;

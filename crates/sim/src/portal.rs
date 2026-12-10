@@ -159,9 +159,10 @@ pub(crate) struct Process {
 const GATEWAY_COOLDOWN: i32 = 40;
 
 impl Sim {
-    /// `Entity.canUsePortal(false)`: none of the simulator's entities rides another.
+    /// `Entity.canUsePortal(false)`: none of the simulator's entities rides another, and a
+    /// fishing bobber never goes (`FishingHook.canUsePortal`).
     pub(crate) fn can_use_portal(&self, i: usize) -> bool {
-        self.entities[i].alive
+        self.entities[i].alive && !matches!(self.entities[i].kind, EntityKind::FishingBobber)
     }
 
     /// `getDimensionChangingDelay`: 2 for a projectile, 10 for a minecart (`VehicleEntity`), 300
@@ -172,9 +173,18 @@ impl Sim {
             | EntityKind::Thrown { .. }
             | EntityKind::SmallFireball { .. }
             | EntityKind::WindCharge { .. }
-            | EntityKind::Firework { .. } => 2,
+            | EntityKind::Firework { .. }
+            | EntityKind::LargeFireball { .. }
+            | EntityKind::DragonFireball { .. }
+            | EntityKind::WitherSkull { .. }
+            | EntityKind::ShulkerBullet(_)
+            | EntityKind::LlamaSpit
+            | EntityKind::FishingBobber => 2,
             EntityKind::Minecart(_) | EntityKind::Boat(_) => 10,
-            EntityKind::Item { .. } | EntityKind::FallingBlock { .. } | EntityKind::PrimedTnt { .. } => 300,
+            EntityKind::Item { .. }
+            | EntityKind::FallingBlock { .. }
+            | EntityKind::PrimedTnt { .. }
+            | EntityKind::EyeOfEnder { .. } => 300,
         }
     }
 

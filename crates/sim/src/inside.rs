@@ -282,7 +282,7 @@ impl Sim {
     /// `Entity.applyEffectsFromBlocks(List)`.
     fn effects_for(&mut self, i: usize, moves: &[Movement]) {
         // `isAffectedByBlocks`: an entity being pushed out of a block touches nothing.
-        if !self.entities[i].alive || self.entities[i].no_physics {
+        if !self.affected_by_blocks(i) {
             return;
         }
         if self.entities[i].on_ground {

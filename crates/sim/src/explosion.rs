@@ -227,8 +227,13 @@ impl Sim {
 
     /// `Entity.getBlockExplosionResistance`, which `EntityBasedExplosionDamageCalculator` asks the
     /// exploding entity: the resistance as it is for the simulator's entities. A TNT minecart
-    /// has its own rule.
+    /// has its own rule, and a dangerous wither skull (`WitherSkull.getBlockExplosionResistance`)
+    /// meets at most 0.8 in any block a wither can break (`WitherBoss.canDestroy`).
     fn entity_block_resistance(&self, i: usize, pos: Pos, s: StateId, resistance: f32) -> f32 {
+        if matches!(self.entities[i].kind, EntityKind::WitherSkull { dangerous: true, .. }) {
+            let can_destroy = !self.is_air(s) && !self.p.info(s).has_tag("minecraft:wither_immune");
+            return if can_destroy { 0.8f32.min(resistance) } else { resistance };
+        }
         if self.primed_cart_by_rail(i, pos, s) { 0.0 } else { resistance }
     }
 
@@ -362,8 +367,14 @@ impl Sim {
             }
             let knockback_power = (1.0 - dist) * exposure as f64 * knockback_multiplier as f64 * (1.0 - 0.0);
             let knockback = direction.map(|v| v * knockback_power);
-            // `pushFromExplosion`.
-            if knockback.iter().all(|v| v.is_finite()) {
+            // `pushFromExplosion`, which `AbstractWindCharge.push` ignores, as `AbstractArrow.push`
+            // does in the ground.
+            let pushed = match self.entities[i].kind {
+                EntityKind::WindCharge { .. } => false,
+                EntityKind::Arrow { in_ground, .. } => !in_ground,
+                _ => true,
+            };
+            if pushed && knockback.iter().all(|v| v.is_finite()) {
                 let v = &mut self.entities[i].vel;
                 *v = [v[0] + knockback[0], v[1] + knockback[1], v[2] + knockback[2]];
             }

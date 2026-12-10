@@ -42,9 +42,13 @@ impl Sim {
                 // RANDOM: 0.5F + level.getRandom().nextFloat() * 1.2F for the chime's pitch.
                 self.random.next_float();
             }
-            // `SpeleothemBlock`: only a fast trident breaks a pointed dripstone, and dispensers
-            // fire none.
-            "SpeleothemBlock" => {}
+            // `SpeleothemBlock`: a trident flying faster than 0.6 breaks a pointed dripstone.
+            "SpeleothemBlock" => {
+                let fast = crate::entity::len_sqr(self.entities[i].vel).sqrt() > 0.6;
+                if self.projectile_may_break(i) && self.is_trident(i) && fast {
+                    self.destroy_block(pos, true, UPDATE_LIMIT);
+                }
+            }
             "BigDripleafBlock" => self.set_tilt_and_schedule(s, pos, "full"),
             "DecoratedPotBlock" => {
                 if self.projectile_may_break(i) {

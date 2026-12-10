@@ -23,10 +23,12 @@ pub enum EntityKind {
     Item { stack: Stack, age: i32, pickup_delay: i32 },
     /// `AbstractMinecart` and its subclasses.
     Minecart(Box<crate::minecart::Cart>),
-    /// `AbstractArrow`: an `Arrow`, plain or tipped, or with `spectral` a `SpectralArrow`; its
-    /// pickup item, `inGround`, `inGroundTime`, `life`, `shakeTime`, `pickup` and `lastState`.
+    /// `AbstractArrow`: an `Arrow`, plain or tipped, with `spectral` a `SpectralArrow`, or with
+    /// `trident` a `ThrownTrident`; its pickup item, `inGround`, `inGroundTime`, `life`,
+    /// `shakeTime`, `pickup` and `lastState`.
     Arrow {
         spectral: bool,
+        trident: Option<crate::shot::Trident>,
         stack: Stack,
         in_ground: bool,
         in_ground_time: i32,
@@ -39,8 +41,23 @@ pub enum EntityKind {
     Thrown { what: crate::projectile::Throwable, stack: Stack },
     /// `SmallFireball`, with its item and `accelerationPower`.
     SmallFireball { stack: Stack, acceleration: f64 },
-    /// `WindCharge`, with `accelerationPower` and `noDeflectTicks`.
-    WindCharge { acceleration: f64, no_deflect: i32 },
+    /// `WindCharge`, or with `breeze` a `BreezeWindCharge`, with `accelerationPower` and
+    /// `noDeflectTicks` (which a breeze's never has).
+    WindCharge { acceleration: f64, no_deflect: i32, breeze: bool },
+    /// `LargeFireball`, a ghast's, with `accelerationPower` and `explosionPower`.
+    LargeFireball { acceleration: f64, power: i32 },
+    /// `DragonFireball`, with `accelerationPower`.
+    DragonFireball { acceleration: f64 },
+    /// `WitherSkull`, with `accelerationPower` and whether it is the dangerous (blue) kind.
+    WitherSkull { acceleration: f64, dangerous: bool },
+    /// `ShulkerBullet`.
+    ShulkerBullet(Box<crate::shot::Bullet>),
+    /// `LlamaSpit`.
+    LlamaSpit,
+    /// `EyeOfEnder`: its item, the place it flies to, `life` and `surviveAfterDeath`.
+    EyeOfEnder { stack: Stack, target: Option<[f64; 3]>, life: i32, survive: bool },
+    /// `FishingHook`, a fishing bobber.
+    FishingBobber,
     /// `FireworkRocketEntity`: its item, `life`, `lifetime` and whether it was shot at an angle.
     Firework { stack: Stack, life: i32, lifetime: i32, at_angle: bool },
     /// `PrimedTnt`: the fuse, `explosionPower`, and whether its owner (the indirect source of its
@@ -147,6 +164,9 @@ impl Entity {
             EntityKind::SmallFireball { .. } | EntityKind::WindCharge { .. } => (0.3125, 0.3125),
             EntityKind::PrimedTnt { .. } => (0.98, 0.98),
             EntityKind::Boat(_) => (crate::boat::WIDTH, crate::boat::HEIGHT),
+            EntityKind::LargeFireball { .. } | EntityKind::DragonFireball { .. } => (1.0, 1.0),
+            EntityKind::WitherSkull { .. } | EntityKind::ShulkerBullet(_) => (0.3125, 0.3125),
+            EntityKind::LlamaSpit | EntityKind::EyeOfEnder { .. } | EntityKind::FishingBobber => (0.25, 0.25),
         }
     }
 
@@ -162,7 +182,14 @@ impl Entity {
             EntityKind::Minecart(_)
             | EntityKind::Thrown { .. }
             | EntityKind::Firework { .. }
-            | EntityKind::SmallFireball { .. } => self.size().1 * 0.85f32,
+            | EntityKind::SmallFireball { .. }
+            | EntityKind::LargeFireball { .. }
+            | EntityKind::DragonFireball { .. }
+            | EntityKind::WitherSkull { .. }
+            | EntityKind::ShulkerBullet(_)
+            | EntityKind::LlamaSpit
+            | EntityKind::EyeOfEnder { .. }
+            | EntityKind::FishingBobber => self.size().1 * 0.85f32,
         }
     }
 
@@ -206,6 +233,14 @@ impl Entity {
             EntityKind::Thrown { what: Throwable::ExperienceBottle, .. } => 0.07,
             EntityKind::Thrown { .. } => 0.03,
             EntityKind::SmallFireball { .. } | EntityKind::WindCharge { .. } | EntityKind::Firework { .. } => 0.0,
+            EntityKind::LargeFireball { .. }
+            | EntityKind::DragonFireball { .. }
+            | EntityKind::WitherSkull { .. }
+            | EntityKind::EyeOfEnder { .. } => 0.0,
+            EntityKind::ShulkerBullet(_) => 0.04,
+            EntityKind::LlamaSpit => 0.06,
+            // `FishingHook.getDefaultGravity` returns the float 0.03.
+            EntityKind::FishingBobber => 0.03f32 as f64,
         }
     }
 }

@@ -103,7 +103,10 @@ impl Sim {
         let above = self.get(pos.above());
         let open = self.p.data.boxes(above).is_empty() && self.fluid(above).is_none();
         let drag = self.p.flag(s, P::Drag);
-        if self.projectile_bubble(i, open, drag) {
+        if let Some(pushed) = self.projectile_bubble(i, open, drag) {
+            if pushed && open {
+                self.bubble_column_particles();
+            }
             return;
         }
         if open && matches!(self.entities[i].kind, crate::entity::EntityKind::Boat(_)) {
@@ -117,9 +120,24 @@ impl Sim {
             (false, true) => (-0.3f64).max(v[1] - 0.03),
             (false, false) => 0.7f64.min(v[1] + 0.06),
         };
-        if !open {
+        if open {
+            self.bubble_column_particles();
+        } else {
             // `onInsideBubbleColumn`.
             self.entities[i].fall_distance = 0.0;
+        }
+    }
+
+    /// `Entity.sendBubbleColumnParticles`: the splashes and bubbles over a column, whose places
+    /// are drawn from the level's generator.
+    fn bubble_column_particles(&mut self) {
+        for _ in 0..2 {
+            // RANDOM: pos.getX() + random.nextDouble() and pos.getZ() + random.nextDouble() for a
+            // splash, then the same for a bubble, with `level.getRandom()`.
+            self.random.next_double();
+            self.random.next_double();
+            self.random.next_double();
+            self.random.next_double();
         }
     }
 }
