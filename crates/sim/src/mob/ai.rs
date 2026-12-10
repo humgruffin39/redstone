@@ -267,8 +267,7 @@ impl Sim {
             let area = super::sensing::inflate(&self.entities[i].aabb(), 1.0, 0.0, 1.0);
             let items = self.entities_in(&area, |e| matches!(e.kind, EntityKind::Item { .. }));
             if !items.is_empty() {
-                let p = self.entities[i].block_pos();
-                self.note(p, "a mob that picks up loot would pick up items here, which the simulator does not copy");
+                self.mob_pick_up_items(i);
             }
         }
         if self.mob(i).ageable {
@@ -306,9 +305,13 @@ impl Sim {
         let eye = crate::path::containing(e.pos[0], e.pos[1] + e.eye_height() as f64, e.pos[2]);
         if roll && !wet && self.can_see_sky(eye) {
             let slot = crate::living::Slot::Head;
-            if self.living(i).item(slot).is_some() {
-                let p = self.entities[i].block_pos();
-                self.note(p, "the sun wears a mob's helmet down, which the simulator does not copy");
+            if let Some(st) = self.living(i).item(slot) {
+                let max = self.p.data.item(&st.item).map_or(0, |it| it.max_damage);
+                if max > 0 && !st.components.as_deref().is_some_and(|c| c.contains("minecraft:unbreakable")) {
+                    // RANDOM: `sunBlocker.hurtAndBreak(this.random.nextInt(2), this, slot)`.
+                    let amount = self.entities[i].random.next_int(2);
+                    self.mob_hurt_equipment(i, slot, amount);
+                }
             } else {
                 // `igniteForSeconds(8.0F)`.
                 let fire = self.entities[i].fire.max(160);
@@ -420,9 +423,15 @@ impl Sim {
         kind.after_actually_hurt(self, i, src, damage);
     }
 
+    /// `doHurtTarget` of mob `i`, by its type.
+    pub fn mob_do_hurt_target(&mut self, i: usize, j: usize) -> bool {
+        let kind = self.mob_kind(i);
+        kind.do_hurt_target(self, i, j)
+    }
+
     /// `Mob.doHurtTarget`: the attack damage as `mob_attack` damage, and the extra knockback of
     /// `attack_knockback`, along the mob's yaw.
-    pub fn mob_do_hurt_target(&mut self, i: usize, j: usize) -> bool {
+    pub fn mob_base_do_hurt_target(&mut self, i: usize, j: usize) -> bool {
         let dmg = self.living(i).attributes.value("minecraft:attack_damage") as f32;
         if self.living(i).item(crate::living::Slot::MainHand).is_some() {
             let p = self.entities[i].block_pos();

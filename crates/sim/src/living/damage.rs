@@ -417,6 +417,18 @@ impl Sim {
         self.living_mut(i).dead = true;
         let uid = self.entities[i].uid;
         let at = self.entities[i].pos;
+        // `sourceEntity.killedEntity(level, this, source)`: a mob may take the body over.
+        if let Some(k) = src.causing.and_then(|u| self.index_of(u))
+            && self.is_mob(k)
+        {
+            let kind = self.mob_kind(k);
+            if !kind.killed_entity(self, k, i, src) {
+                return;
+            }
+        }
+        if !self.entities[i].alive {
+            return;
+        }
         self.game_event(GameEvent::EntityDie, at, Context::of(Some(Source::Entity(uid)), None));
         self.drop_all_death_loot(i, src);
         // A wither rose grows only for a wither's kill; entity event 3, then `Pose.DYING`, which
@@ -442,6 +454,10 @@ impl Sim {
                 if st.count > 0 {
                     self.spawn_item(at, st, 10);
                 }
+            }
+            // `Mob.dropCustomDeathLoot`: the equipment, by its drop chances.
+            if self.is_mob(i) {
+                self.mob_drop_custom_death_loot(i, src, false);
             }
         }
         let _ = src;

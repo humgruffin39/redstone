@@ -25,6 +25,8 @@ pub struct MoveToBlock {
     pub search_range: i32,
     pub vertical_search_range: i32,
     pub vertical_search_start: i32,
+    /// `acceptedDistance`: 1 unless a subclass says otherwise.
+    pub accepted_distance: f64,
 }
 
 impl MoveToBlock {
@@ -45,6 +47,7 @@ impl MoveToBlock {
             search_range,
             vertical_search_range,
             vertical_search_start: 0,
+            accepted_distance: 1.0,
         }
     }
 
@@ -89,7 +92,7 @@ impl MoveToBlock {
     /// counts up while away (heading there again every 40), down while there.
     pub fn tick(&mut self, sim: &mut Sim, me: usize) {
         let target = self.block_pos.above();
-        if !closer_to_center_than(target, sim.entities[me].pos, 1.0) {
+        if !closer_to_center_than(target, sim.entities[me].pos, self.accepted_distance) {
             self.reached_target = false;
             self.try_ticks += 1;
             if self.try_ticks % 40 == 0 {

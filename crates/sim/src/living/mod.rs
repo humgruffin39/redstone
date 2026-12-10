@@ -32,6 +32,7 @@ mod tick;
 mod travel;
 
 pub(crate) use armor_stand::{ignores_block_triggers, piston_ignores};
+pub(crate) use tick::gear_modifiers;
 pub use attributes::{AttributeMap, Modifier, Operation};
 pub use damage::DamageSource;
 pub use effects::EffectInstance;
@@ -439,6 +440,11 @@ impl Sim {
             l.equipment[*slot as usize] = Some(st.clone());
         }
         let i = self.add_entity(EntityKind::Living(Box::new(l)), at, opts.vel);
+        if classes.iter().any(|c| c == "Mob") {
+            // The `Entity` constructor's `defineSynchedData`, before the yaw.
+            let kind = self.mob_kind(i);
+            kind.define_synched_data(self, i);
+        }
         // `LivingEntity`'s constructor: `setYRot(random.nextFloat() * (float)(Math.PI * 2))`.
         let yaw = self.entities[i].random.next_float() * std::f32::consts::TAU;
         let l = self.living_mut(i);

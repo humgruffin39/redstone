@@ -169,6 +169,9 @@ impl Sim {
 
     /// `LivingEntity.canBeAffected`.
     fn can_be_affected(&self, i: usize, id: &str) -> bool {
+        if self.living(i).mob.as_ref().is_some_and(|m| !m.kind.can_be_affected(id)) {
+            return false;
+        }
         let t = &self.living(i).id;
         let tagged = |tag: &str| super::type_in_tag(t, tag);
         if tagged("minecraft:immune_to_infested") {

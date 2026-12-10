@@ -516,6 +516,9 @@ impl Sim {
     /// `LivingEntity.canFreeze`: not in freeze immune gear, nor of a freeze immune type.
     pub(crate) fn can_freeze(&self, i: usize) -> bool {
         let l = self.living(i);
+        if l.mob.as_ref().is_some_and(|m| !m.kind.can_freeze()) {
+            return false;
+        }
         for slot in [Slot::Feet, Slot::Legs, Slot::Chest, Slot::Head, Slot::Body] {
             if let Some(st) = l.item(slot)
                 && self.p.data.item(&st.item).is_some_and(|it| it.has_tag("minecraft:freeze_immune_wearables"))

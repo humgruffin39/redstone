@@ -44,6 +44,7 @@ mod ai;
 pub mod brain;
 mod classes;
 pub mod control;
+pub mod equipment;
 pub mod goal;
 pub mod goals;
 pub mod kinds;
@@ -191,6 +192,8 @@ pub struct MobState {
     pub brain: Option<brain::Brain>,
     /// The kind's own state.
     pub ext: Option<Box<dyn MobExt>>,
+    /// `isBaby` of a type that keeps it as a flag rather than an age (`Zombie`).
+    pub flag_baby: bool,
 }
 
 impl MobState {
@@ -242,12 +245,13 @@ impl MobState {
             caravan_tail: None,
             brain: None,
             ext: None,
+            flag_baby: false,
         }
     }
 
     /// `AgeableMob.isBaby`.
     pub fn is_baby(&self) -> bool {
-        self.ageable && self.age < 0
+        self.ageable && self.age < 0 || self.flag_baby
     }
 
     /// `Mob.setPathfindingMalus`.
@@ -530,6 +534,84 @@ pub trait MobKind: Debug + Sync {
         sim.living(i).dead_or_dying()
     }
 
+    /// `defineSynchedData`'s draws, which the `Entity` constructor makes before `LivingEntity`
+    /// draws the yaw (a zombie villager's profession). It may set the kind's state, which
+    /// `new_ext` then does not replace.
+    fn define_synched_data(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// The type's `setTarget` before `Mob.setTarget` (a zombified piglin's draws).
+    fn on_set_target(&self, _sim: &mut Sim, _i: usize, _target: Option<usize>) {}
+
+    /// `Entity.killedEntity`: whether the victim dies as usual (drops, `ENTITY_DIE`).
+    fn killed_entity(&self, _sim: &mut Sim, _i: usize, _victim: usize, _src: &DamageSource) -> bool {
+        true
+    }
+
+    /// `doHurtTarget`.
+    fn do_hurt_target(&self, sim: &mut Sim, i: usize, target: usize) -> bool {
+        sim.mob_base_do_hurt_target(i, target)
+    }
+
+    /// `canFreeze`, before `LivingEntity.canFreeze`'s checks.
+    fn can_freeze(&self) -> bool {
+        true
+    }
+
+    /// `canBeAffected`, before `LivingEntity.canBeAffected`'s checks.
+    fn can_be_affected(&self, _effect: &str) -> bool {
+        true
+    }
+
+    /// `travelInWater`: true if the type moved the mob its own way.
+    fn travel_in_water(&self, _sim: &mut Sim, _i: usize, _input: [f64; 3]) -> bool {
+        false
+    }
+
+    /// `isPushedByFluid`.
+    fn pushed_by_fluid(&self, _sim: &Sim, _i: usize) -> bool {
+        true
+    }
+
+    /// `wantsToPickUp`: by default `canHoldItem`.
+    fn wants_to_pick_up(&self, sim: &Sim, i: usize, stack: &Stack) -> bool {
+        self.can_hold_item(sim, i, stack)
+    }
+
+    /// `canHoldItem`.
+    fn can_hold_item(&self, _sim: &Sim, _i: usize, _stack: &Stack) -> bool {
+        true
+    }
+
+    /// `canReplaceCurrentItem`.
+    fn can_replace_current_item(&self, sim: &Sim, i: usize, new: &Stack, current: &Stack, slot: Slot) -> bool {
+        sim.mob_can_replace_current_item(i, new, current, slot)
+    }
+
+    /// `getPreferredWeaponType`, an item tag.
+    fn preferred_weapon_tag(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// `onEquipItem` after an item went into a slot.
+    fn on_equip_item(&self, _sim: &mut Sim, _i: usize, _slot: Slot) {}
+
+    /// `setBaby`, which conversions call; an `AgeableMob`'s by default.
+    fn set_baby(&self, sim: &mut Sim, i: usize, baby: bool) {
+        if sim.mob(i).ageable {
+            sim.mob_set_baby(i, baby);
+        } else {
+            sim.mob_mut(i).flag_baby = baby;
+        }
+    }
+
+    /// `Zombie.canBreakDoors`, which conversions copy.
+    fn can_break_doors(&self, _sim: &Sim, _i: usize) -> bool {
+        false
+    }
+
+    /// `Zombie.setCanBreakDoors`.
+    fn set_can_break_doors(&self, _sim: &mut Sim, _i: usize, _can: bool) {}
+
     /// The kind's own state for a new mob.
     fn new_ext(&self) -> Option<Box<dyn MobExt>> {
         None
@@ -675,7 +757,9 @@ impl Sim {
             m.set_malus(PathType::FireInNeighbor, 16.0);
             m.set_malus(PathType::Fire, -1.0);
         }
-        self.mob_mut(i).ext = kind.new_ext();
+        if self.mob(i).ext.is_none() {
+            self.mob_mut(i).ext = kind.new_ext();
+        }
         kind.register_goals(self, i);
         kind.construct(self, i);
         if !kind.copied() {
@@ -734,6 +818,8 @@ impl Sim {
 
     /// `setTarget`.
     pub fn mob_set_target(&mut self, i: usize, target: Option<usize>) {
+        let kind = self.mob_kind(i);
+        kind.on_set_target(self, i, target);
         let uid = target.map(|j| self.entities[j].uid);
         self.mob_mut(i).target = uid;
     }

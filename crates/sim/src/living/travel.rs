@@ -245,6 +245,12 @@ impl Sim {
 
     /// `travelInWater`.
     fn travel_in_water(&mut self, i: usize, input: [f64; 3], gravity: f64, falling: bool, old_y: f64) {
+        if self.is_mob(i) {
+            let kind = self.mob_kind(i);
+            if kind.travel_in_water(self, i, input) {
+                return;
+            }
+        }
         let l = self.living(i);
         let mut slow = 0.8f32;
         let mut speed = 0.02f32;
