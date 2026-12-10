@@ -356,3 +356,50 @@ fn a_stunned_ravager_roars() {
     assert_eq!(t.health(cow), 4.0);
     assert_eq!(t.health(p), 24.0);
 }
+
+/// `Witch.performRangedAttack`: a player 6 off (under 8, so no slowness) with 20 health (at least
+/// 8) gets a splash potion of poison.
+#[test]
+fn a_witch_throws_poison_at_a_healthy_player() {
+    let mut t = T::new();
+    t.summon("witch", [0.5, 1.0, 0.5]);
+    t.sim.add_player([6.5, 1.0, 0.5], &PlayerOptions::default());
+    let potion = |t: &T| {
+        t.sim.entities().iter().find_map(|e| match &e.kind {
+            EntityKind::Thrown { stack, .. } if stack.item == "minecraft:splash_potion" => stack.components.clone(),
+            _ => None,
+        })
+    };
+    let thrown = t.run_until(400, |t| potion(t).is_some());
+    assert!(thrown.is_some(), "no potion");
+    assert!(potion(&t).unwrap().contains("minecraft:poison"), "{:?}", potion(&t));
+}
+
+/// `Witch.getDamageAfterMagicAbsorb`: `#witch_resistant_to` (magic among them) hurts it for 15%.
+#[test]
+fn witches_resist_magic() {
+    let mut t = T::new();
+    let w = t.summon_with("witch", [0.5, 1.0, 0.5], MobOptions { no_ai: true, ..Default::default() });
+    assert!(t.sim.damage_entity(w, "magic", 10.0));
+    assert!((t.health(w) - (26.0 - 10.0 * 0.15)).abs() < 1.0e-4, "{}", t.health(w));
+}
+
+/// `Witch.aiStep`: hurt, it sooner or later (`nextFloat() < 0.05F`) drinks a potion of healing:
+/// 32 ticks with the potion in hand and 0.25 less speed, then 4 health back (`instant_health`).
+#[test]
+fn a_hurt_witch_drinks_healing() {
+    let mut t = T::new();
+    let w = t.summon("witch", [0.5, 1.0, 0.5]);
+    assert!(t.sim.damage_entity(w, "generic", 10.0));
+    let start = t.run_until(2000, |t| t.sim.witch_drinking(w).unwrap().0);
+    assert!(start.is_some(), "no drink");
+    let (_, held) = t.sim.witch_drinking(w).unwrap();
+    assert!(held.unwrap().components.unwrap().contains("minecraft:healing"));
+    let before = t.health(w);
+    let done = t.run_until(40, |t| !t.sim.witch_drinking(w).unwrap().0).expect("still drinking");
+    // `usingTime-- <= 0` holds on the 33rd tick after the one that started it.
+    assert_eq!(done, 32);
+    t.sim.run(1);
+    assert!(t.health(w) >= before + 4.0 - 1.0e-4, "{} after {before}", t.health(w));
+    assert_eq!(t.sim.witch_drinking(w).unwrap().1, None);
+}
