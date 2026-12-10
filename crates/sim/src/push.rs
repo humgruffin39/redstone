@@ -204,7 +204,8 @@ impl Sim {
         }
         let whole = Self::at_progress(pos, &bounds(&boxes), m);
         let area = minmax(&movement_area(&whole, d, dp), &whole);
-        let found = self.entities_in(&area, |_| true);
+        // A marker armor stand's `PushReaction.IGNORE_ENTITY`.
+        let found = self.entities_in(&area, |e| !crate::living::piston_ignores(e));
         let bounce = self.is(m.moved, self.p.t.slime);
         for i in found {
             if !self.entities[i].alive {
@@ -279,7 +280,8 @@ impl Sim {
         let area = Self::at_progress(pos, &[0.0, top, 0.0, 1.0, 1.5000010000000001, 1.0], m);
         let dp = (next - m.progress) as f64;
         let found = self.entities_in(&area, |e| {
-            e.on_ground
+            !crate::living::piston_ignores(e)
+                && e.on_ground
                 && (e.support == Some(pos)
                     || e.pos[0] >= area[0] && e.pos[0] <= area[3] && e.pos[2] >= area[2] && e.pos[2] <= area[5])
         });
