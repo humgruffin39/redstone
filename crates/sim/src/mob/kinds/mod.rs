@@ -4,12 +4,18 @@
 //! [`MobKind`](super::MobKind), add `mod <family>;` here and one line to [`kind_of`].
 
 mod armadillo;
+mod bat;
 mod cow;
+mod endermite;
 mod silverfish;
+mod vex;
 
 pub use armadillo::{Armadillo, ArmadilloExt, ArmadilloState};
+pub use bat::{Bat, BatExt};
 pub use cow::Cow;
+pub use endermite::{ENDERMITE_MAX_LIFE, Endermite, EndermiteExt};
 pub use silverfish::Silverfish;
+pub use vex::{Vex, VexExt};
 
 use super::MobKind;
 
@@ -27,11 +33,21 @@ impl MobKind for Unported {
 pub fn kind_of(id: &str) -> &'static dyn MobKind {
     match id {
         "minecraft:armadillo" => &Armadillo,
+        "minecraft:bat" => &Bat,
         "minecraft:cow" => &Cow,
+        "minecraft:endermite" => &Endermite,
         "minecraft:silverfish" => &Silverfish,
+        "minecraft:vex" => &Vex,
         _ => &Unported,
     }
 }
 
 /// The ids of the types [`kind_of`] knows, for the coverage report.
-pub const COPIED: &[&str] = &["minecraft:armadillo", "minecraft:cow", "minecraft:silverfish"];
+pub const COPIED: &[&str] = &[
+    "minecraft:armadillo",
+    "minecraft:bat",
+    "minecraft:cow",
+    "minecraft:endermite",
+    "minecraft:silverfish",
+    "minecraft:vex",
+];

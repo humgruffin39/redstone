@@ -392,6 +392,14 @@ pub trait MobKind: Debug + Sync {
         true
     }
 
+    /// `Mob.tickHeadTurn`: the body rotation control's `clientTick`, or a type's own control
+    /// (`Phantom.PhantomBodyRotationControl`).
+    fn body_tick(&self, sim: &mut Sim, i: usize) {
+        if self.body_control_enabled(sim, i) {
+            sim.body_rotation_tick(i);
+        }
+    }
+
     /// `NeutralMob.startPersistentAngerTimer`: each neutral type draws how long from its own
     /// range.
     fn start_persistent_anger_timer(&self, sim: &mut Sim, i: usize) {

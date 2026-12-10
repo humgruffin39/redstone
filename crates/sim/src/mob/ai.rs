@@ -359,9 +359,7 @@ impl Sim {
     /// `Mob.tickHeadTurn`: the body rotation control, if the type has one working.
     pub(crate) fn mob_tick_head_turn(&mut self, i: usize) {
         let kind = self.mob_kind(i);
-        if kind.body_control_enabled(self, i) {
-            self.body_rotation_tick(i);
-        }
+        kind.body_tick(self, i);
     }
 
     /// `Mob.checkDespawn`: gone on peaceful if the type is not allowed there; else, with a player

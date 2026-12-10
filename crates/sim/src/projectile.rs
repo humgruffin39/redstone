@@ -498,7 +498,11 @@ impl Sim {
     /// is while it is there.
     pub(crate) fn affected_by_blocks(&self, i: usize) -> bool {
         let e = &self.entities[i];
-        e.alive && (!e.no_physics || matches!(e.kind, EntityKind::ShulkerBullet(_)))
+        // `Vex.isAffectedByBlocks` ignores the `noPhysics` its tick sets.
+        e.alive
+            && (!e.no_physics
+                || matches!(e.kind, EntityKind::ShulkerBullet(_))
+                || matches!(&e.kind, EntityKind::Living(l) if l.id == "minecraft:vex"))
     }
 
     /// `Entity.applyEffectsFromBlocks()` for a projectile, with the extinguishing sound's draws.
