@@ -56,26 +56,7 @@ impl Sim {
         [(y_sin * x_cos) as f64, -x_sin as f64, (y_cos * x_cos) as f64]
     }
 
-    /// `LivingEntity.travelFlying(input, waterSpeed, lavaSpeed, airSpeed)`.
-    pub(crate) fn travel_flying(&mut self, i: usize, input: [f64; 3], water: f32, lava: f32, air: f32) {
-        let (speed, drag) = if self.is_in_water(i) {
-            (water, 0.8f32 as f64)
-        } else if !self.entities[i].first_tick && self.entities[i].in_lava > 0.0 {
-            (lava, 0.5)
-        } else {
-            (air, 0.91f32 as f64)
-        };
-        self.move_relative(i, speed, input);
-        let v = self.entities[i].vel;
-        self.entity_move(i, v);
-        if !self.entities[i].alive {
-            return;
-        }
-        let v = &mut self.entities[i].vel;
-        v[0] *= drag;
-        v[1] *= drag;
-        v[2] *= drag;
-    }
+    // `LivingEntity.travelFlying` is `Sim::travel_flying` (kinds/phantom.rs).
 
     /// `Heightmap.Types.MOTION_BLOCKING` of a column: one above the highest block that blocks
     /// motion or holds a fluid.

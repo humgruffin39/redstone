@@ -529,7 +529,7 @@ macro_rules! cube_kind {
                 true
             }
 
-            fn light_magic_value(&self) -> Option<f32> {
+            fn light_value(&self) -> Option<f32> {
                 ($cube == CubeType::MagmaCube).then_some(1.0)
             }
 

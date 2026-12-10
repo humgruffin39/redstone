@@ -498,7 +498,11 @@ impl Sim {
     /// is while it is there.
     pub(crate) fn affected_by_blocks(&self, i: usize) -> bool {
         let e = &self.entities[i];
-        e.alive && (!e.no_physics || matches!(e.kind, EntityKind::ShulkerBullet(_)))
+        // `Vex.isAffectedByBlocks` ignores the `noPhysics` its tick sets.
+        e.alive
+            && (!e.no_physics
+                || matches!(e.kind, EntityKind::ShulkerBullet(_))
+                || matches!(&e.kind, EntityKind::Living(l) if l.id == "minecraft:vex"))
     }
 
     /// `Entity.applyEffectsFromBlocks()` for a projectile, with the extinguishing sound's draws.
@@ -977,17 +981,20 @@ impl Sim {
     }
 
     /// `Projectile.getOwner`: the owner while it is in the level.
+    // OWNER: `getOwner`.
     pub(crate) fn projectile_owner(&self, i: usize) -> Option<usize> {
         self.entities[i].owner.and_then(|u| self.index_of(u)).filter(|&o| self.entities[o].alive)
     }
 
     /// `Projectile.checkLeftOwner`: once nothing pickable riding with the owner is near the
     /// projectile's box swept along its motion, it has left the owner for good.
+    // OWNER: `checkLeftOwner`.
     fn check_left_owner(&mut self, i: usize) {
         if self.entities[i].left_owner {
             return;
         }
         let Some(o) = self.projectile_owner(i) else {
+            // OWNER: `leftOwner`.
             self.entities[i].left_owner = true;
             return;
         };
@@ -1000,6 +1007,7 @@ impl Sim {
                 && self.hittable(k)
                 && intersects(&area, &x.aabb())
         });
+        // OWNER: `leftOwner`.
         self.entities[i].left_owner = !near;
     }
 
@@ -1305,6 +1313,7 @@ impl Sim {
 
     /// `DamageSources.fireball(fireball, owner)`: `fireball` from the owner, or with no owner
     /// `unattributed_fireball` from the fireball itself.
+    // OWNER: owner-attributed fireball damage.
     fn fireball_source(&self, i: usize) -> (&'static str, Option<u64>) {
         match self.projectile_owner(i) {
             Some(o) => ("minecraft:fireball", Some(self.entities[o].uid)),

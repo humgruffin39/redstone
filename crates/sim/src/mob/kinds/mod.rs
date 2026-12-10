@@ -4,28 +4,40 @@
 //! [`MobKind`](super::MobKind), add `mod <family>;` here and one line to [`kind_of`].
 
 mod armadillo;
+mod bat;
 mod blaze;
 mod cow;
 mod cube;
+mod dragon;
+mod endermite;
 mod ghast;
 mod guardian;
 mod happy_ghast;
+mod phantom;
+mod shulker;
 mod silverfish;
 mod spider;
 mod squid;
 mod sulfur_cube;
+mod vex;
 
 pub use armadillo::{Armadillo, ArmadilloExt, ArmadilloState};
+pub use bat::{Bat, BatExt};
 pub use blaze::{Blaze, BlazeExt};
 pub use cow::Cow;
 pub use cube::{CubeExt, CubeType, MagmaCube, Slime};
+pub use dragon::{DragonExt, DragonPhase, EnderDragon, Part as DragonPart};
+pub use endermite::{ENDERMITE_MAX_LIFE, Endermite, EndermiteExt};
 pub use ghast::{Ghast, GhastExt};
 pub use guardian::{ElderGuardian, Guardian, GuardianExt};
 pub use happy_ghast::{HappyGhast, HappyGhastExt};
+pub use phantom::{AttackPhase, Phantom, PhantomExt};
+pub use shulker::{Shulker, ShulkerExt, progress_aabb, progress_delta_aabb};
 pub use silverfish::Silverfish;
 pub use spider::{CaveSpider, Spider, SpiderExt};
 pub use squid::{GlowSquid, Squid, SquidExt};
 pub use sulfur_cube::{SulfurCube, SulfurState};
+pub use vex::{Vex, VexExt};
 
 use super::MobKind;
 
@@ -43,20 +55,26 @@ impl MobKind for Unported {
 pub fn kind_of(id: &str) -> &'static dyn MobKind {
     match id {
         "minecraft:armadillo" => &Armadillo,
+        "minecraft:bat" => &Bat,
         "minecraft:blaze" => &Blaze,
         "minecraft:cave_spider" => &CaveSpider,
         "minecraft:cow" => &Cow,
         "minecraft:elder_guardian" => &ElderGuardian,
+        "minecraft:ender_dragon" => &EnderDragon,
+        "minecraft:endermite" => &Endermite,
         "minecraft:ghast" => &Ghast,
         "minecraft:glow_squid" => &GlowSquid,
         "minecraft:guardian" => &Guardian,
         "minecraft:happy_ghast" => &HappyGhast,
         "minecraft:magma_cube" => &MagmaCube,
+        "minecraft:phantom" => &Phantom,
+        "minecraft:shulker" => &Shulker,
         "minecraft:silverfish" => &Silverfish,
         "minecraft:slime" => &Slime,
         "minecraft:spider" => &Spider,
         "minecraft:squid" => &Squid,
         "minecraft:sulfur_cube" => &SulfurCube,
+        "minecraft:vex" => &Vex,
         _ => &Unported,
     }
 }
@@ -64,18 +82,24 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
 /// The ids of the types [`kind_of`] knows, for the coverage report.
 pub const COPIED: &[&str] = &[
     "minecraft:armadillo",
+    "minecraft:bat",
     "minecraft:blaze",
     "minecraft:cave_spider",
     "minecraft:cow",
     "minecraft:elder_guardian",
+    "minecraft:ender_dragon",
+    "minecraft:endermite",
     "minecraft:ghast",
     "minecraft:glow_squid",
     "minecraft:guardian",
     "minecraft:happy_ghast",
     "minecraft:magma_cube",
+    "minecraft:phantom",
+    "minecraft:shulker",
     "minecraft:silverfish",
     "minecraft:slime",
     "minecraft:spider",
     "minecraft:squid",
     "minecraft:sulfur_cube",
+    "minecraft:vex",
 ];

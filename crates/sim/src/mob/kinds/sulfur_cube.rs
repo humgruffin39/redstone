@@ -152,7 +152,7 @@ impl MobKind for SulfurCube {
         true
     }
 
-    fn light_magic_value(&self) -> Option<f32> {
+    fn light_value(&self) -> Option<f32> {
         Some(1.0)
     }
 

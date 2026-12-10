@@ -141,5 +141,6 @@ pub(crate) fn piston_ignores(e: &Entity) -> bool {
 
 /// `isIgnoringBlockTriggers`: a marker sets off no pressure plate or tripwire.
 pub(crate) fn ignores_block_triggers(e: &Entity) -> bool {
-    matches!(&e.kind, EntityKind::Living(l) if l.is_marker())
+    // `Bat.isIgnoringBlockTriggers` too.
+    matches!(&e.kind, EntityKind::Living(l) if l.is_marker() || l.mob.as_ref().is_some_and(|m| m.kind.ignores_block_triggers()))
 }

@@ -173,8 +173,9 @@ macro_rules! guardian_kind {
                 180.0
             }
 
-            fn movement_emits_sounds(&self) -> bool {
-                false
+            /// `MovementEmission.EVENTS`: game events but no sounds, so no pitch draws.
+            fn movement_emission(&self) -> (bool, bool) {
+                (false, true)
             }
 
             /// `Guardian.getWalkTargetValue`: water is worth 10 plus its light.

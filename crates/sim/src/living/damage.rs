@@ -389,6 +389,9 @@ impl Sim {
 
     /// `LivingEntity.knockback`.
     pub(crate) fn living_knockback(&mut self, i: usize, power: f64, xd: f64, zd: f64) {
+        if self.is_mob(i) && !self.mob_kind(i).takes_knockback(self, i) {
+            return;
+        }
         let power = power * (1.0 - self.living(i).attributes.value("minecraft:knockback_resistance"));
         if power <= 0.0 {
             return;
@@ -420,7 +423,12 @@ impl Sim {
             return;
         }
         // `handleKillingBlow`.
-        self.living_mut(i).dead = true;
+        if self.is_mob(i) {
+            let kind = self.mob_kind(i);
+            kind.handle_killing_blow(self, i);
+        } else {
+            self.living_mut(i).dead = true;
+        }
         let uid = self.entities[i].uid;
         let at = self.entities[i].pos;
         self.game_event(GameEvent::EntityDie, at, Context::of(Some(Source::Entity(uid)), None));
@@ -469,6 +477,12 @@ impl Sim {
 
     /// `LivingEntity.tickDeath`.
     pub(crate) fn tick_death(&mut self, i: usize) {
+        if self.is_mob(i) {
+            let kind = self.mob_kind(i);
+            if kind.tick_death(self, i) {
+                return;
+            }
+        }
         let l = self.living_mut(i);
         l.death_time += 1;
         if l.death_time >= 20 && self.entities[i].alive {

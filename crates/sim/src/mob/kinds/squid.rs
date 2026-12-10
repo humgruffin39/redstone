@@ -193,8 +193,9 @@ macro_rules! squid_kind {
                 false
             }
 
-            fn movement_emits_sounds(&self) -> bool {
-                false
+            /// `MovementEmission.EVENTS`: game events but no sounds, so no pitch draws.
+            fn movement_emission(&self) -> (bool, bool) {
+                (false, true)
             }
 
             fn base_tick_post(&self, sim: &mut Sim, i: usize, air_before: i32) {

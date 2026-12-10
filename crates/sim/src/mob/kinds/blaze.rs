@@ -78,7 +78,7 @@ impl MobKind for Blaze {
         Some(Box::new(BlazeExt { allowed_height_offset: 0.5, next_height_offset_change_tick: 0, charged: false }))
     }
 
-    fn light_magic_value(&self) -> Option<f32> {
+    fn light_value(&self) -> Option<f32> {
         Some(1.0)
     }
 

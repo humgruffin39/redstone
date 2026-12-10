@@ -143,6 +143,7 @@ pub struct Entity {
     pub(crate) invulnerable_time: i32,
     /// `Projectile.owner` by entity id, and `leftOwner`: the mob that shot a projectile, and
     /// whether the projectile has cleared it yet. Only projectiles mobs shoot have one.
+    // OWNER: a projectile's owner and `leftOwner`, until the shared projectile owner lands.
     pub(crate) owner: Option<u64>,
     pub(crate) left_owner: bool,
     /// The entity section it is in and when it arrived there, for query order.
@@ -168,7 +169,12 @@ pub(crate) fn ignores_pistons(e: &Entity) -> bool {
 
 /// `Entity.canBeCollidedWith`: among the simulator's entities only a boat stands solid.
 pub(crate) fn can_be_collided_with(e: &Entity) -> bool {
-    matches!(e.kind, EntityKind::Boat(_))
+    match &e.kind {
+        EntityKind::Boat(_) => true,
+        // `Shulker.canBeCollidedWith`: while alive.
+        EntityKind::Living(l) => e.alive && l.health > 0.0 && l.mob.as_ref().is_some_and(|m| m.kind.solid()),
+        _ => false,
+    }
 }
 
 /// `Entity.isPushable` of the vehicles; living entities ask `Sim::pushable`.
@@ -275,6 +281,12 @@ impl Entity {
 
     /// `EntityDimensions.makeBoundingBox`: half the width is taken in floats.
     pub(crate) fn box_at(&self, at: [f64; 3]) -> Aabb {
+        if let EntityKind::Living(l) = &self.kind
+            && let Some(m) = &l.mob
+            && let Some(b) = m.kind.make_box(m, at)
+        {
+            return b;
+        }
         let (w, h) = self.size();
         let [x, y, z] = at;
         let r = (w / 2.0) as f64;
@@ -552,6 +564,12 @@ impl Sim {
 
     /// `Entity.setPos`: moving into another section puts it last there.
     pub(crate) fn set_entity_pos(&mut self, i: usize, pos: [f64; 3]) {
+        let pos = if self.is_mob(i) {
+            let kind = self.mob_kind(i);
+            kind.set_pos(self, i, pos)
+        } else {
+            pos
+        };
         self.entities[i].pos = pos;
         let s = section_of(pos);
         if s != self.entities[i].section {
@@ -672,7 +690,11 @@ impl Sim {
     pub(crate) fn pushable(&self, e: &Entity) -> bool {
         match &e.kind {
             EntityKind::Living(l) => {
-                l.armor_stand.is_none() && e.alive && l.health > 0.0 && !self.climbable_at(e.block_pos())
+                l.armor_stand.is_none()
+                    && l.mob.as_ref().is_none_or(|m| m.kind.pushable())
+                    && e.alive
+                    && l.health > 0.0
+                    && !self.climbable_at(e.block_pos())
             }
             _ => is_pushable(e),
         }
@@ -725,6 +747,8 @@ impl Sim {
                     self.entity_push(j, i);
                 }
             }
+            // `Shulker.push(Entity)` does nothing.
+            EntityKind::Living(ref l) if l.mob.as_ref().is_some_and(|m| !m.kind.accepts_push()) => {}
             _ => {
                 self.entity_push(j, i);
                 // A mob's own `push(Entity)` after `Entity.push` (cube mobs hurt iron golems).
@@ -1011,7 +1035,10 @@ impl Sim {
         // `applyMovementEmissionAndPlaySound`: living entities emit `MovementEmission.ALL`, the
         // others nothing.
         if self.is_living(i) && self.entities[i].vehicle.is_none() {
-            self.living_movement_emission(i, movement, effect_pos);
+            let (sounds, events) = if self.is_mob(i) { self.mob_kind(i).movement_emission() } else { (true, true) };
+            if sounds || events {
+                self.living_movement_emission(i, movement, effect_pos, sounds, events);
+            }
         }
         let speed = self.speed_factor(i) as f64;
         let v = &mut self.entities[i].vel;
@@ -1038,6 +1065,9 @@ impl Sim {
         }
         if let EntityKind::Boat(_) = self.entities[i].kind {
             self.boat_fall(i, dy);
+            return;
+        }
+        if self.is_mob(i) && !self.mob_kind(i).checks_fall_damage() {
             return;
         }
         let living = self.is_living(i);

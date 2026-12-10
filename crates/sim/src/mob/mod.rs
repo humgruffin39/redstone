@@ -414,6 +414,14 @@ pub trait MobKind: Debug + Sync {
         true
     }
 
+    /// `Mob.tickHeadTurn`: the body rotation control's `clientTick`, or a type's own control
+    /// (`Phantom.PhantomBodyRotationControl`).
+    fn body_tick(&self, sim: &mut Sim, i: usize) {
+        if self.body_control_enabled(sim, i) {
+            sim.body_rotation_tick(i);
+        }
+    }
+
     /// `NeutralMob.startPersistentAngerTimer`: each neutral type draws how long from its own
     /// range.
     fn start_persistent_anger_timer(&self, sim: &mut Sim, i: usize) {
@@ -549,8 +557,37 @@ pub trait MobKind: Debug + Sync {
         (2.04f64).sqrt() - 0.6f32 as f64
     }
 
-    /// `travel`, for a type that overrides it whole: returns false to run
-    /// `LivingEntity.travel`.
+    // The hooks below are for types that override `LivingEntity` or `Entity` methods rather
+    // than `Mob` ones (the dragon, shulkers, phantoms, vexes, bats).
+
+    /// Whether `playAmbientSound` plays now, which draws the pitch; a type may draw for it
+    /// (`Bat.getAmbientSound`). By default [`MobKind::has_ambient_sound`].
+    fn ambient_sound(&self, sim: &mut Sim, i: usize) -> bool {
+        self.has_ambient_sound(sim, i)
+    }
+
+    /// A type's own `aiStep` that calls no `super.aiStep()` (`EnderDragon`): true when it ran in
+    /// place of `LivingEntity.aiStep` and the classes' around it.
+    fn ai_step(&self, _sim: &mut Sim, _i: usize) -> bool {
+        false
+    }
+
+    /// A type's own `tickDeath`: true when it ran in place of `LivingEntity.tickDeath`.
+    fn tick_death(&self, _sim: &mut Sim, _i: usize) -> bool {
+        false
+    }
+
+    /// `handleKillingBlow`, which `die` calls: by default the entity is `dead`.
+    fn handle_killing_blow(&self, sim: &mut Sim, i: usize) {
+        sim.living_mut(i).dead = true;
+    }
+
+    /// Whether `checkDespawn` does anything (`EnderDragon` overrides it to nothing).
+    fn checks_despawn(&self) -> bool {
+        true
+    }
+
+    /// A type's own `travel`: true when it ran in place of `LivingEntity.travel`.
     fn travel(&self, _sim: &mut Sim, _i: usize, _input: [f64; 3]) -> bool {
         false
     }
@@ -578,15 +615,51 @@ pub trait MobKind: Debug + Sync {
         None
     }
 
-    /// Whether `checkFallDamage` is `LivingEntity`'s: false for the types that override it with
-    /// nothing.
-    fn checks_fall_damage(&self) -> bool {
+
+    /// `getDefaultDimensions` from the type's width, height and eye height, for the types whose
+    /// size changes (shulkers peeking, phantoms by size).
+    fn dims(&self, _m: &MobState, base: (f32, f32, f32)) -> (f32, f32, f32) {
+        base
+    }
+
+    /// `makeBoundingBox(position)`, for a type whose box is not its size around its feet.
+    fn make_box(&self, _m: &MobState, _at: [f64; 3]) -> Option<crate::entity::Aabb> {
+        None
+    }
+
+    /// Whether `knockback` moves it now (`EnderDragon` takes none while sitting).
+    fn takes_knockback(&self, _sim: &Sim, _i: usize) -> bool {
         true
     }
 
-    /// `getLightLevelDependentMagicValue`, for a type that overrides it.
-    fn light_magic_value(&self) -> Option<f32> {
-        None
+    /// `isPushable`: whether other entities push it (`Bat` is never pushed).
+    fn pushable(&self) -> bool {
+        true
+    }
+
+    /// Whether its `pushEntities` pushes anything (`Bat` overrides it to nothing).
+    fn pushes_entities(&self) -> bool {
+        true
+    }
+
+    /// Whether its `push(Entity)` moves anything (`Shulker` overrides it to nothing).
+    fn accepts_push(&self) -> bool {
+        true
+    }
+
+    /// `canBeCollidedWith` while alive: other entities stand on and bump into it (`Shulker`).
+    fn solid(&self) -> bool {
+        false
+    }
+
+    /// `isIgnoringBlockTriggers` (`Bat`).
+    fn ignores_block_triggers(&self) -> bool {
+        false
+    }
+
+    /// Whether `checkFallDamage` runs (`Phantom` and `Bat` override it to nothing).
+    fn checks_fall_damage(&self) -> bool {
+        true
     }
 
     /// `isSensitiveToWater`: hurt by water in `LivingEntity.aiStep`.
@@ -632,15 +705,35 @@ pub trait MobKind: Debug + Sync {
         true
     }
 
-    /// `getMovementEmission().emitsSounds()`: false for `MovementEmission.EVENTS` (squids),
-    /// whose steps and strokes make no sound and so draw no pitch.
-    fn movement_emits_sounds(&self) -> bool {
-        true
-    }
-
     /// `canBreatheUnderwater`, for a type that overrides it; `None` for the entity type tag.
     fn breathes_under_water(&self, _sim: &Sim, _i: usize) -> Option<bool> {
         None
+    }
+
+    /// `getMovementEmission`: whether its steps make sounds and game events.
+    fn movement_emission(&self) -> (bool, bool) {
+        (true, true)
+    }
+
+    /// `isFlapping`, which makes a `flap` game event when it moves over air.
+    fn is_flapping(&self, _sim: &Sim, _i: usize) -> bool {
+        false
+    }
+
+    /// `getLightLevelDependentMagicValue`, when the type fixes it (`Vex`).
+    fn light_value(&self) -> Option<f32> {
+        None
+    }
+
+    /// `setPos`: where the entity really goes when put at `at` (`Shulker` keeps to block
+    /// centres), with what the type does on the way.
+    fn set_pos(&self, _sim: &mut Sim, _i: usize, at: [f64; 3]) -> [f64; 3] {
+        at
+    }
+
+    /// Whether `addEffect` takes effects at all (`EnderDragon` takes none).
+    fn accepts_effects(&self) -> bool {
+        true
     }
 }
 
