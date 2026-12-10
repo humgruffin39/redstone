@@ -466,6 +466,12 @@ impl Sim {
 
     /// `getAttackBoundingBox(horizontalExpansion)`.
     pub fn mob_attack_box(&self, i: usize, expand: f64) -> Aabb {
+        let b = self.mob_attack_box_default(i, expand);
+        self.mob_kind(i).attack_bounding_box(self, i, b)
+    }
+
+    /// `Mob.getAttackBoundingBox(horizontalExpansion)`.
+    pub fn mob_attack_box_default(&self, i: usize, expand: f64) -> Aabb {
         let own = self.entities[i].aabb();
         let b = match self.entities[i].vehicle.and_then(|v| self.index_of(v)) {
             Some(v) => {

@@ -614,6 +614,11 @@ pub trait MobKind: Debug + Sync {
         false
     }
 
+    /// The type's `getAttackBoundingBox`, given `Mob`'s.
+    fn attack_bounding_box(&self, _sim: &Sim, _i: usize, b: crate::entity::Aabb) -> crate::entity::Aabb {
+        b
+    }
+
     /// `considersEntityAsAlly(other)`: false with no teams, unless the type says otherwise.
     fn considers_entity_as_ally(&self, _sim: &Sim, _i: usize, _other: usize) -> bool {
         false

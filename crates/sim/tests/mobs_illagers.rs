@@ -286,3 +286,73 @@ fn an_illusioner_turns_invisible_and_shoots() {
     assert!(shot.is_some(), "no arrow");
     assert!(t.sim.living_by_id(p).unwrap().effect("minecraft:blindness").is_none());
 }
+
+/// `Ravager.aiStep`: bumping into leaves with mob griefing on (`horizontalCollision`), it
+/// breaks every leaves block within 0.2 of it (`destroyBlock(pos, true, this)`). Leaves cost it
+/// nothing to path through (`setPathfindingMalus(LEAVES, 0)`), so it walks into a hedge on its
+/// way to a player it sees over the top.
+#[test]
+fn a_ravager_tramples_leaves() {
+    let mut t = T::new();
+    for z in -16..=16 {
+        for y in 1..=2 {
+            t.put((3, y, z), "oak_leaves[distance=1,persistent=true,waterlogged=false]");
+        }
+    }
+    for y in 1..=3 {
+        t.put((7, y, 0), "stone");
+    }
+    t.summon("ravager", [0.5, 1.0, 0.5]);
+    t.sim.add_player([7.5, 4.0, 0.5], &PlayerOptions::default());
+    let broke = t.run_until(400, |t| (-16..=16).any(|z| t.block((3, 1, z)) != "minecraft:oak_leaves"));
+    assert!(broke.is_some(), "the leaves stand");
+    assert_eq!(t.items("minecraft:oak_leaves"), 0, "leaves drop nothing without shears");
+}
+
+/// `Ravager.doHurtTarget` sets `attackTick` to 10, which keeps it still (`isImmobile`) for ten
+/// ticks; `Ravager.aiStep` takes one off in the tick of the bite, after `serverAiStep`. It bites
+/// for 12 attack damage, which easy scales to `12 / 2 + 1 = 7`.
+#[test]
+fn a_ravager_bites_and_stands_still() {
+    let mut t = T::new();
+    let r = t.summon("ravager", [0.5, 1.0, 0.5]);
+    let p = t.sim.add_player([4.5, 1.0, 0.5], &PlayerOptions::default());
+    let bit = t.run_until(400, |t| t.health(p) < 20.0);
+    assert!(bit.is_some(), "no bite");
+    assert_eq!(t.health(p), 13.0);
+    assert_eq!(t.sim.ravager_ticks(r).unwrap().0, 9);
+}
+
+/// `blockedByItem`: half the time (`nextDouble() < 0.5`) a stun of 40 ticks, after which
+/// `roarTick` is 20 and at 10 it roars: 6 attack damage to the living within 4 but illagers, and
+/// a shove for all but players.
+#[test]
+fn a_stunned_ravager_roars() {
+    let mut seed = None;
+    for s in 0..64u64 {
+        let mut t = T::new();
+        t.sim.seed(s);
+        let r = t.summon_with("ravager", [0.5, 1.0, 0.5], MobOptions { no_ai: true, ..Default::default() });
+        let p = t.summon_with("pillager", [2.5, 1.0, 0.5], MobOptions { no_ai: true, ..Default::default() });
+        t.sim.ravager_blocked_by_item(r, p);
+        if t.sim.ravager_ticks(r).unwrap().1 == 40 {
+            seed = Some(s);
+            break;
+        }
+    }
+    let seed = seed.expect("no seed stuns");
+    let mut t = T::new();
+    t.sim.seed(seed);
+    let r = t.summon_with("ravager", [0.5, 1.0, 0.5], MobOptions { no_ai: true, ..Default::default() });
+    let p = t.summon_with("pillager", [2.5, 1.0, 0.5], MobOptions { no_ai: true, ..Default::default() });
+    t.sim.ravager_blocked_by_item(r, p);
+    assert_eq!(t.sim.ravager_ticks(r).unwrap().1, 40);
+    let cow = t.summon_with("cow", [-2.5, 1.0, 0.5], MobOptions { no_ai: true, ..Default::default() });
+    t.sim.run(40);
+    assert_eq!(t.sim.ravager_ticks(r).unwrap(), (0, 0, 20));
+    t.sim.run(9);
+    assert_eq!(t.health(cow), 10.0);
+    t.sim.run(1);
+    assert_eq!(t.health(cow), 4.0);
+    assert_eq!(t.health(p), 24.0);
+}

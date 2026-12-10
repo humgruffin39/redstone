@@ -7,6 +7,7 @@ mod armadillo;
 mod cow;
 mod illager;
 mod raider;
+mod ravager;
 mod silverfish;
 mod spellcaster;
 
@@ -14,6 +15,7 @@ pub use armadillo::{Armadillo, ArmadilloExt, ArmadilloState};
 pub use cow::Cow;
 pub use illager::{Pillager, Vindicator};
 pub use raider::RaiderExt;
+pub use ravager::Ravager;
 pub use silverfish::Silverfish;
 pub use spellcaster::{Evoker, Illusioner, Spell, SpellcasterUseSpellGoal};
 
@@ -37,6 +39,7 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
         "minecraft:evoker" => &Evoker,
         "minecraft:illusioner" => &Illusioner,
         "minecraft:pillager" => &Pillager,
+        "minecraft:ravager" => &Ravager,
         "minecraft:vindicator" => &Vindicator,
         "minecraft:silverfish" => &Silverfish,
         _ => &Unported,
@@ -50,6 +53,7 @@ pub const COPIED: &[&str] = &[
     "minecraft:evoker",
     "minecraft:illusioner",
     "minecraft:pillager",
+    "minecraft:ravager",
     "minecraft:silverfish",
     "minecraft:vindicator",
 ];
