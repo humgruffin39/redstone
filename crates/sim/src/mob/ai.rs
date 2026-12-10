@@ -455,7 +455,10 @@ impl Sim {
                 v[2] *= 0.6;
             }
             let target_uid = self.entities[j].uid;
-            self.mob_mut(i).last_hurt_mob = Some(target_uid);
+            let ticks = self.entities[i].ticks;
+            let m = self.mob_mut(i);
+            m.last_hurt_mob = Some(target_uid);
+            m.last_hurt_mob_timestamp = ticks;
         }
         hurt
     }

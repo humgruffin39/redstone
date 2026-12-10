@@ -42,6 +42,8 @@ impl Sim {
         }
         if mob {
             self.mob_base_tick(i);
+            // `updatingUsingItem`.
+            self.mob_updating_using_item(i);
         }
         // Arrows and bee stingers stuck in it fall out one by one.
         let l = self.living_mut(i);

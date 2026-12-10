@@ -16,6 +16,7 @@
 //! - `goal.rs`: `Goal`, `GoalSelector`; `goals/`: the common goals.
 //! - `brain/`: `Brain`, memories, sensors, activities and behaviors.
 //! - `player.rs`: a minimal `Player` entity mobs can see and target.
+//! - `using.rs`: a mob using the item in its hand (`startUsingItem` and the rest).
 //! - `kinds/`: one file per mob family, and the registry.
 //!
 //! # Adding a mob
@@ -48,6 +49,7 @@ pub mod goals;
 pub mod kinds;
 mod player;
 pub mod sensing;
+pub mod using;
 pub mod util;
 
 pub use classes::is_neutral_mob;
@@ -154,6 +156,8 @@ pub struct MobState {
     pub(crate) panic_goals: u32,
     /// `lastHurtMob`, set by `doHurtTarget`.
     pub last_hurt_mob: Option<u64>,
+    /// `lastHurtMobTimestamp`: the `tickCount` when `lastHurtMob` was set.
+    pub last_hurt_mob_timestamp: u32,
     /// `AgeableMob`: whether the type is one, its `age`, `forcedAge`, `forcedAgeTimer`,
     /// `ageLocked` and `ageLockParticleTimer`.
     pub ageable: bool,
@@ -175,6 +179,14 @@ pub struct MobState {
     /// `persistentAngerTarget`.
     pub anger_end_time: i64,
     pub anger_target: Option<u64>,
+    /// The item being used (`useItem`, `useItemRemaining` and the hand): see [`using`].
+    pub using: Option<using::UsingItem>,
+    /// `AbstractSchoolingFish.leader` and `schoolSize`, for `FollowFlockLeaderGoal`.
+    pub school_leader: Option<u64>,
+    pub school_size: i32,
+    /// `Llama.caravanHead` and `caravanTail`, for `LlamaFollowCaravanGoal`.
+    pub caravan_head: Option<u64>,
+    pub caravan_tail: Option<u64>,
     /// The brain, for mobs that have one.
     pub brain: Option<brain::Brain>,
     /// The kind's own state.
@@ -208,6 +220,7 @@ impl MobState {
             home_radius: -1,
             panic_goals: 0,
             last_hurt_mob: None,
+            last_hurt_mob_timestamp: 0,
             ageable,
             age: 0,
             forced_age: 0,
@@ -222,6 +235,11 @@ impl MobState {
             sitting: false,
             anger_end_time: -1,
             anger_target: None,
+            using: None,
+            school_leader: None,
+            school_size: 1,
+            caravan_head: None,
+            caravan_tail: None,
             brain: None,
             ext: None,
         }
@@ -415,6 +433,119 @@ pub trait MobKind: Debug + Sync {
 
     /// What the type's `stopSleeping` does after `LivingEntity.stopSleeping`.
     fn stopped_sleeping(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// `RangedAttackMob.performRangedAttack(target, power)`: what a ranged goal's shot does.
+    fn perform_ranged_attack(&self, sim: &mut Sim, i: usize, _target: usize, _power: f32) {
+        let p = sim.entities[i].block_pos();
+        sim.note(p, "this mob's ranged attack is not copied");
+    }
+
+    /// `CrossbowAttackMob.setChargingCrossbow`.
+    fn set_charging_crossbow(&self, _sim: &mut Sim, _i: usize, _charging: bool) {}
+
+    /// `Mob.ate`, which `EatBlockGoal` calls once the grass is eaten.
+    fn ate(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// `TamableAnimal.wantsToAttack(target, owner)`, which the owner target goals ask.
+    fn wants_to_attack(&self, _sim: &Sim, _i: usize, _target: usize, _owner: usize) -> bool {
+        true
+    }
+
+    /// `TamableAnimal.canFlyToOwner`: whether it may teleport onto leaves.
+    fn can_fly_to_owner(&self) -> bool {
+        false
+    }
+
+    /// `ShoulderRidingEntity.canSitOnShoulder`: its ride cooldown is over.
+    fn can_sit_on_shoulder(&self, _sim: &Sim, _i: usize) -> bool {
+        false
+    }
+
+    /// `ShoulderRidingEntity.setEntityOnShoulder(player)`: whether it got on.
+    fn set_entity_on_shoulder(&self, sim: &mut Sim, i: usize, _owner: usize) -> bool {
+        let p = sim.entities[i].block_pos();
+        sim.note(p, "a mob sitting on a player's shoulder is not copied");
+        false
+    }
+
+    /// `Cat.isLying`, which `CatLieOnBlockGoal` reads.
+    fn is_lying(&self, _sim: &Sim, _i: usize) -> bool {
+        false
+    }
+
+    /// `Cat.setLying`.
+    fn set_lying(&self, _sim: &mut Sim, _i: usize, _lying: bool) {}
+
+    /// `Wolf.setIsInterested`, which `BegGoal` sets.
+    fn set_interested(&self, _sim: &mut Sim, _i: usize, _interested: bool) {}
+
+    /// `AbstractVillager.getTradingPlayer`, by entity id. Nobody trades in the simulator.
+    fn trading_player(&self, _sim: &Sim, _i: usize) -> Option<u64> {
+        None
+    }
+
+    /// `AbstractVillager.setTradingPlayer(null)`.
+    fn clear_trading_player(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// `Villager.getPlayerReputation(player)` of villager `i`, which `DefendVillageTargetGoal`
+    /// asks.
+    fn player_reputation(&self, _sim: &Sim, _i: usize, _player: usize) -> i32 {
+        0
+    }
+
+    /// `Villager.wantsToSpawnGolem(gameTime)` of villager `i`, which
+    /// `GolemRandomStrollInVillageGoal` asks.
+    fn wants_to_spawn_golem(&self, _sim: &Sim, _i: usize, _game_time: u64) -> bool {
+        false
+    }
+
+    /// `IronGolem.offerFlower`.
+    fn offer_flower(&self, _sim: &mut Sim, _i: usize, _offer: bool) {}
+
+    /// `Raider.hasActiveRaid`: raids are not copied, so by default none.
+    fn has_active_raid(&self, _sim: &Sim, _i: usize) -> bool {
+        false
+    }
+
+    /// `AbstractSchoolingFish.getMaxSchoolSize`: `Mob.getMaxSpawnClusterSize`, 4, by default.
+    fn max_school_size(&self) -> i32 {
+        4
+    }
+
+    /// `AbstractHorse.isTamed`.
+    fn horse_is_tamed(&self, _sim: &Sim, _i: usize) -> bool {
+        false
+    }
+
+    /// `AbstractHorse.getTemper` and `getMaxTemper`.
+    fn horse_temper(&self, _sim: &Sim, _i: usize) -> (i32, i32) {
+        (0, 100)
+    }
+
+    /// `AbstractHorse.modifyTemper(amount)`.
+    fn horse_modify_temper(&self, _sim: &mut Sim, _i: usize, _amount: i32) {}
+
+    /// `AbstractHorse.tameWithName(player)`.
+    fn horse_tame_with_name(&self, sim: &mut Sim, i: usize, _player: usize) {
+        let p = sim.entities[i].block_pos();
+        sim.note(p, "taming a horse is not copied");
+    }
+
+    /// `AbstractHorse.makeMad`.
+    fn horse_make_mad(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// `AbstractHorse.standIfPossible`.
+    fn horse_stand_if_possible(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// `AbstractHorse.getAmbientStandInterval`.
+    fn horse_ambient_stand_interval(&self) -> i32 {
+        0
+    }
+
+    /// `AbstractHorse.isImmobile`; by default `LivingEntity.isImmobile`, dead or dying.
+    fn horse_is_immobile(&self, sim: &Sim, i: usize) -> bool {
+        sim.living(i).dead_or_dying()
+    }
 
     /// The kind's own state for a new mob.
     fn new_ext(&self) -> Option<Box<dyn MobExt>> {

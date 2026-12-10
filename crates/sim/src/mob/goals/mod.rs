@@ -2,27 +2,82 @@
 //! its Java class keeps and a constructor taking what the Java constructor takes (without the
 //! mob, which every method gets as an index).
 //!
-//! - `basic.rs`: floating, strolling, looking around and at players, panicking, climbing out of
-//!   powder snow, moving back home.
+//! - `basic.rs`: floating, strolling (on land, in water, in the air, back to a village), looking
+//!   around and at players, panicking, climbing out of powder snow, moving back home.
 //! - `animal.rs`: breeding, being tempted, following a parent.
-//! - `combat.rs`: melee attacks, leaping at a target.
+//! - `combat.rs`: melee attacks (and the zombie's and ocelot's), leaping at a target, moving
+//!   toward it.
+//! - `ranged.rs`: ranged attacks, with a bow or a crossbow, and using an item.
+//! - `flee.rs`: avoiding entities, fleeing and avoiding the sun.
+//! - `door.rs`: opening and breaking doors.
+//! - `block.rs`: moving to a block, removing or eating it, cats lying and sitting on one.
+//! - `water.rs`: finding a liquid, breathing air, dolphin jumps.
+//! - `tame.rs`: what tame animals do: sitting, following the owner, landing on its shoulder,
+//!   begging, and the owner's fights.
+//! - `follow.rs`: following mobs, a fish school's leader, a boat, a llama caravan.
+//! - `horse.rs`: an untamed horse throwing its rider, standing on its hind legs.
+//! - `village.rs`: villages, trading, iron golems.
+//! - `raid.rs`: raiders.
 //! - `target.rs`: `TargetGoal` and the target selector's goals.
 
 mod animal;
 mod basic;
+mod block;
 mod combat;
+mod door;
+mod flee;
+mod follow;
+mod horse;
+mod raid;
+mod ranged;
+mod tame;
 mod target;
+mod village;
+mod water;
 
 pub use animal::{BreedGoal, FollowParentGoal, TemptGoal};
 pub use basic::{
-    ClimbOnTopOfPowderSnowGoal, FloatGoal, LookAtPlayerGoal, MoveTowardsRestrictionGoal, PanicGoal,
+    ClimbOnTopOfPowderSnowGoal, FloatGoal, LookAtPlayerGoal, LookVariant, MoveTowardsRestrictionGoal, PanicGoal,
     RandomLookAroundGoal, RandomStrollGoal, StrollPosition,
 };
-pub use combat::{LeapAtTargetGoal, MeleeAttackGoal};
-pub use target::{HurtByTargetGoal, NearestAttackableTargetGoal, TargetGoal};
+pub use block::{
+    BlockSound, BlockTest, CatLieOnBlockGoal, CatSitOnBlockGoal, EatBlockGoal, MoveToBlock, MoveToBlockGoal,
+    RemoveBlockGoal,
+};
+pub use combat::{LeapAtTargetGoal, MeleeAttackGoal, MoveTowardsTargetGoal, OcelotAttackGoal, ZombieAttackGoal};
+pub use door::{BreakDoorGoal, DifficultyTest, OpenDoorGoal, is_wooden_door};
+pub use flee::{AvoidEntityGoal, FleeSunGoal, RestrictSunGoal};
+pub use follow::{FollowFlockLeaderGoal, FollowMobGoal, FollowPlayerRiddenEntityGoal, LlamaFollowCaravanGoal};
+pub use horse::{RandomStandGoal, RunAroundLikeCrazyGoal};
+pub use raid::{NearestAttackableWitchTargetGoal, NearestHealableRaiderTargetGoal, PathfindToRaidGoal};
+pub use ranged::{CrossbowState, RangedAttackGoal, RangedBowAttackGoal, RangedCrossbowAttackGoal, UseItemGoal};
+pub use tame::{
+    BegGoal, FollowOwnerGoal, LandOnOwnersShoulderGoal, NonTameRandomTargetGoal, OwnerHurtByTargetGoal,
+    OwnerHurtTargetGoal, SitWhenOrderedToGoal,
+};
+pub use target::{HurtByTargetGoal, NearestAttackableTargetGoal, ResetUniversalAngerTargetGoal, TargetGoal};
+pub use village::{
+    DefendVillageTargetGoal, MoveThroughVillageGoal, OfferFlowerGoal, StrollThroughVillageGoal, TradeWithPlayerGoal,
+};
+pub use water::{BreathAirGoal, DolphinJumpGoal, TryFindLiquidGoal};
 
 use crate::Sim;
+use crate::path::NavKind;
 use crate::world::Stack;
+
+/// `Predicate<LivingEntity>` as goals take it, given the simulator and the entity.
+pub type LivingTest = fn(&Sim, usize) -> bool;
+
+/// `EntitySelector.NO_CREATIVE_OR_SPECTATOR`.
+pub fn no_creative_or_spectator(sim: &Sim, j: usize) -> bool {
+    !sim.is_spectator(j) && !sim.is_creative(j)
+}
+
+/// `Level.isBrightOutside`: no fixed time (the overworld has none) and a sky darkened by less
+/// than 4.
+pub(crate) fn bright_outside(sim: &Sim) -> bool {
+    sim.sky_darken() < 4
+}
 
 /// `Predicate<ItemStack>` as goals take it.
 pub type ItemTest = fn(&Sim, &Stack) -> bool;
@@ -92,6 +147,28 @@ impl Sim {
         self.with_nav(i, |sim, nav, pm, r| {
             crate::path::land_pos_away(sim, pm, nav, r, h, v, avoid, &mut |p| sim.walk_target_value(i, p) as f64)
         })
+    }
+
+    /// `navigation.createPath(x, y, z, reach)`.
+    pub fn mob_create_path_at(&mut self, i: usize, at: [f64; 3], reach: i32) -> Option<crate::path::Path> {
+        self.with_nav(i, |sim, nav, pm, r| nav.create_path_xyz(sim, pm, r, at, reach))
+    }
+
+    /// `navigation.setSpeedModifier(speed)`.
+    pub fn mob_nav_set_speed(&mut self, i: usize, speed: f64) {
+        if let Some(n) = self.mob_mut(i).nav.as_mut() {
+            n.set_speed_modifier(speed);
+        }
+    }
+
+    /// `GoalUtils.hasGroundPathNavigation`: a `GroundPathNavigation` (a wall climber's is one).
+    pub fn mob_has_ground_nav(&self, i: usize) -> bool {
+        self.mob(i).nav.as_ref().is_some_and(|n| matches!(n.kind, NavKind::Ground | NavKind::WallClimber))
+    }
+
+    /// `isPathFinding`: the navigation is not done.
+    pub fn mob_is_path_finding(&self, i: usize) -> bool {
+        !self.mob_nav_done(i)
     }
 
     /// `LandRandomPos.getPosTowards(mob, h, v, towards)`.
