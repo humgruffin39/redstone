@@ -243,6 +243,12 @@ impl Sim {
 
     /// `getVoicePitch`: two draws from the entity's own generator, for a sound nobody hears.
     pub(crate) fn voice_pitch(&mut self, i: usize) -> f32 {
+        // A type with its own fixed `getVoicePitch` (happy ghasts) draws nothing.
+        if self.is_mob(i)
+            && let Some(p) = self.mob_kind(i).fixed_voice_pitch()
+        {
+            return p;
+        }
         let baby = self.living(i).is_baby();
         let r = &mut self.entities[i].random;
         // `(random.nextFloat() - random.nextFloat()) * 0.2F + 1.0F` (1.5F for babies).
@@ -386,6 +392,9 @@ impl Sim {
 
     /// `LivingEntity.knockback`.
     pub(crate) fn living_knockback(&mut self, i: usize, power: f64, xd: f64, zd: f64) {
+        if self.is_mob(i) && !self.mob_kind(i).takes_knockback(self, i) {
+            return;
+        }
         let power = power * (1.0 - self.living(i).attributes.value("minecraft:knockback_resistance"));
         if power <= 0.0 {
             return;
@@ -424,7 +433,12 @@ impl Sim {
             self.stop_sleeping(i);
         }
         // `handleKillingBlow`.
-        self.living_mut(i).dead = true;
+        if self.is_mob(i) {
+            let kind = self.mob_kind(i);
+            kind.handle_killing_blow(self, i);
+        } else {
+            self.living_mut(i).dead = true;
+        }
         let uid = self.entities[i].uid;
         let at = self.entities[i].pos;
         self.game_event(GameEvent::EntityDie, at, Context::of(Some(Source::Entity(uid)), None));
@@ -438,12 +452,19 @@ impl Sim {
     pub(crate) fn drop_all_death_loot(&mut self, i: usize, src: &DamageSource) {
         let l = self.living(i);
         // `shouldDropLoot`.
-        if !l.is_baby() && self.rule_on("mob_drops", true) && !l.info.no_loot_table {
+        let drops = !l.is_baby() && self.rule_on("mob_drops", true);
+        if drops && !l.info.no_loot_table {
             let table = format!("minecraft:entities/{}", l.id.trim_start_matches("minecraft:"));
             let at = self.entities[i].pos;
+            let type_of = |sim: &Sim, u: Option<u64>| u.and_then(|u| sim.index_of(u)).map(|j| sim.entity_type_id(j));
+            let damage = Some((type_of(self, src.causing), type_of(self, src.direct)));
+            let cube_size = if self.is_mob(i) { self.mob_kind(i).cube_size(self, i) } else { None };
+            let l = self.living(i);
             let params = LootParams {
                 entity: true,
                 on_fire: self.entities[i].fire > 0 && !l.info.fire_immune,
+                cube_size,
+                damage,
                 ..LootParams::block(self.entities[i].block_pos(), self.air())
             };
             let params = LootParams { state: None, ..params };
@@ -453,6 +474,9 @@ impl Sim {
                     self.spawn_item(at, st, 10);
                 }
             }
+        }
+        if drops && self.is_mob(i) {
+            self.mob_drop_custom_death_loot(i);
         }
         let _ = src;
         // `dropEquipment` drops nothing for a plain `LivingEntity`; `dropExperience` awards orbs
@@ -467,6 +491,12 @@ impl Sim {
 
     /// `LivingEntity.tickDeath`.
     pub(crate) fn tick_death(&mut self, i: usize) {
+        if self.is_mob(i) {
+            let kind = self.mob_kind(i);
+            if kind.tick_death(self, i) {
+                return;
+            }
+        }
         let l = self.living_mut(i);
         l.death_time += 1;
         if l.death_time >= 20 && self.entities[i].alive {
@@ -535,6 +565,14 @@ impl Sim {
     pub(crate) fn remove_entity(&mut self, i: usize) {
         if !self.entities[i].alive {
             return;
+        }
+        // A mob's own `remove(reason)` before `Entity.remove`: cube mobs split.
+        if self.is_mob(i) {
+            let kind = self.mob_kind(i);
+            kind.on_remove(self, i);
+            if !self.entities[i].alive {
+                return;
+            }
         }
         self.entities[i].alive = false;
         self.entity_stop_riding(i);

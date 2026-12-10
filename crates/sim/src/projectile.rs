@@ -498,7 +498,11 @@ impl Sim {
     /// is while it is there.
     pub(crate) fn affected_by_blocks(&self, i: usize) -> bool {
         let e = &self.entities[i];
-        e.alive && (!e.no_physics || matches!(e.kind, EntityKind::ShulkerBullet(_)))
+        // `Vex.isAffectedByBlocks` ignores the `noPhysics` its tick sets.
+        e.alive
+            && (!e.no_physics
+                || matches!(e.kind, EntityKind::ShulkerBullet(_))
+                || matches!(&e.kind, EntityKind::Living(l) if l.id == "minecraft:vex"))
     }
 
     /// `Entity.applyEffectsFromBlocks()` for a projectile, with the extinguishing sound's draws.
@@ -777,6 +781,8 @@ impl Sim {
             EntityKind::WindCharge { acceleration, .. } => (acceleration, 1.0f32, 1.0f32, false),
             _ => return,
         };
+        // A removed owner is no owner (`EntityReference.getEntity`), so the fireball flies on
+        // and `owner.isRemoved()` never discards it here.
         let f = if self.is_in_water(i) { liquid } else { inertia } as f64;
         let v = self.entities[i].vel;
         let n = scale(normalize(v), accel);
@@ -785,6 +791,8 @@ impl Sim {
         let to = if hit.miss() { add(self.entities[i].pos, self.entities[i].vel) } else { hit.loc() };
         self.set_entity_pos(i, to);
         self.projectile_effects(i);
+        // `Projectile.tick`: whether it has left its owner, then `Entity.tick`.
+        self.check_left_owner(i);
         self.projectile_base_tick(i);
         if burns {
             // `shouldBurn`: `igniteForSeconds(1.0F)`.
@@ -918,6 +926,11 @@ impl Sim {
     /// that tag.
     fn hittable(&self, j: usize) -> bool {
         let e = &self.entities[j];
+        // `LivingEntity.isPickable` with `isAlive`: a living entity with health left, but not a
+        // marker armor stand (`ArmorStand.isPickable`) nor a spectator (`Player.isPickable`).
+        if let EntityKind::Living(l) = &e.kind {
+            return e.alive && l.health > 0.0 && !l.is_marker() && !self.is_spectator(j);
+        }
         e.alive
             && matches!(
                 e.kind,
@@ -939,6 +952,14 @@ impl Sim {
         if i == j {
             return false;
         }
+        // `Projectile.canHitEntity`: not what rides with the owner until it has left the owner.
+        if let Some(o) = self.projectile_owner(i)
+            && !self.entities[i].left_owner
+            && self.same_vehicle_e(&self.entities[o], &self.entities[j])
+            && self.hittable(j)
+        {
+            return false;
+        }
         let other = &self.entities[j];
         match self.entities[i].kind {
             // `AbstractHurtingProjectile.canHitEntity` and `ShulkerBullet.canHitEntity`.
@@ -957,6 +978,37 @@ impl Sim {
             }
             _ => self.hittable(j),
         }
+    }
+
+    /// `Projectile.getOwner`: the owner while it is in the level.
+    // OWNER: `getOwner`.
+    pub(crate) fn projectile_owner(&self, i: usize) -> Option<usize> {
+        self.entities[i].owner.and_then(|u| self.index_of(u)).filter(|&o| self.entities[o].alive)
+    }
+
+    /// `Projectile.checkLeftOwner`: once nothing pickable riding with the owner is near the
+    /// projectile's box swept along its motion, it has left the owner for good.
+    // OWNER: `checkLeftOwner`.
+    fn check_left_owner(&mut self, i: usize) {
+        if self.entities[i].left_owner {
+            return;
+        }
+        let Some(o) = self.projectile_owner(i) else {
+            // OWNER: `leftOwner`.
+            self.entities[i].left_owner = true;
+            return;
+        };
+        let e = &self.entities[i];
+        let area = inflate(&expand_towards(&e.aabb(), e.vel), 1.0);
+        let root = self.root_vehicle(&self.entities[o]);
+        let near = self.entities.iter().enumerate().any(|(k, x)| {
+            x.alive
+                && self.root_vehicle(x) == root
+                && self.hittable(k)
+                && intersects(&area, &x.aabb())
+        });
+        // OWNER: `leftOwner`.
+        self.entities[i].left_owner = !near;
     }
 
     /// `level.getEntities(source, area, canHitEntity)`.
@@ -1226,15 +1278,17 @@ impl Sim {
             // `SmallFireball.onHitEntity`: set alight for five seconds and hurt, by the fireball
             // itself when it has no owner; the fire is taken back when the hurt fails.
             EntityKind::SmallFireball { .. } => {
+                let (kind, by) = self.fireball_source(i);
                 let fire = self.entities[j].fire;
                 self.ignite(j, 100);
-                if !self.hurt_from(j, "minecraft:unattributed_fireball", 5.0, uid, uid) {
+                if !self.hurt_from(j, kind, 5.0, uid, by) {
                     self.entities[j].fire = fire;
                 }
             }
             // `LargeFireball.onHitEntity`: with no owner the fireball itself is behind it.
             EntityKind::LargeFireball { .. } => {
-                self.hurt_from(j, "minecraft:unattributed_fireball", 6.0, uid, uid);
+                let (kind, by) = self.fireball_source(i);
+                self.hurt_from(j, kind, 6.0, uid, by);
             }
             EntityKind::WitherSkull { .. } => {
                 // With no owner, magic damage from nobody; withering reaches only living entities.
@@ -1254,6 +1308,16 @@ impl Sim {
             EntityKind::Firework { .. } => self.firework_explode(i),
             // `DragonFireball` and, with no owner, `LlamaSpit` do nothing to what they hit.
             _ => {}
+        }
+    }
+
+    /// `DamageSources.fireball(fireball, owner)`: `fireball` from the owner, or with no owner
+    /// `unattributed_fireball` from the fireball itself.
+    // OWNER: owner-attributed fireball damage.
+    fn fireball_source(&self, i: usize) -> (&'static str, Option<u64>) {
+        match self.projectile_owner(i) {
+            Some(o) => ("minecraft:fireball", Some(self.entities[o].uid)),
+            None => ("minecraft:unattributed_fireball", Some(self.entities[i].uid)),
         }
     }
 
@@ -1313,9 +1377,12 @@ impl Sim {
             }
             EntityKind::SmallFireball { .. } => {
                 self.projectile_hit_block(i, b);
-                // With no owner, `mobGriefing` is not asked.
+                // A mob's fireball sets fire only under `mobGriefing`; with no owner it is not
+                // asked.
+                let by_mob = self.projectile_owner(i).is_some_and(|o| self.is_mob(o));
                 let at = b.pos.offset(b.dir);
-                if self.is_air(self.get(at))
+                if (!by_mob || self.rule_on("mob_griefing", true))
+                    && self.is_air(self.get(at))
                     && let Some(fire) = self.fire_state(at)
                 {
                     self.set_block(at, fire, crate::level::flag::ALL);

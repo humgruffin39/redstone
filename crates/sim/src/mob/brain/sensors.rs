@@ -52,7 +52,7 @@ impl Sim {
 
     /// `Mob.wantsToPickUp` of mob `i`, false for a type whose own is not copied.
     pub fn mob_wants_to_pick_up(&self, i: usize, stack: &crate::world::Stack) -> bool {
-        self.mob_kind(i).wants_to_pick_up(self, i, stack).unwrap_or(false)
+        self.mob_kind(i).wants_to_pick_up(self, i, stack)
     }
 }
 

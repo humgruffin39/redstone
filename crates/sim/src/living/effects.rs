@@ -169,6 +169,10 @@ impl Sim {
 
     /// `LivingEntity.canBeAffected`.
     fn can_be_affected(&self, i: usize, id: &str) -> bool {
+        // The type's own `canBeAffected` first (spiders take no poison).
+        if self.is_mob(i) && !self.mob_kind(i).can_be_affected(self, i, id) {
+            return false;
+        }
         let t = &self.living(i).id;
         let tagged = |tag: &str| super::type_in_tag(t, tag);
         if tagged("minecraft:immune_to_infested") {
@@ -184,6 +188,10 @@ impl Sim {
 
     /// `LivingEntity.addEffect`.
     pub(crate) fn living_add_effect(&mut self, i: usize, new: EffectInstance) -> bool {
+        // `EnderDragon.addEffect` takes nothing.
+        if self.is_mob(i) && !self.mob_kind(i).accepts_effects() {
+            return false;
+        }
         if !self.can_be_affected(i, new.id) {
             return false;
         }

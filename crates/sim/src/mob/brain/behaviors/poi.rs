@@ -18,7 +18,6 @@ use crate::poi::{Occupancy, PoiRandom, PoiType};
 use crate::random::LegacyRandom;
 use crate::vibration::Source;
 use rdk_core::Pos;
-use rdk_core::data::flags;
 
 /// A test of a point of interest's type.
 pub type PoiPredicate = fn(PoiType) -> bool;
@@ -780,21 +779,6 @@ pub fn move_to_sky_seeing_spot(speed: f32) -> Box<dyn BehaviorControl> {
 }
 
 impl Sim {
-    /// `getHeightmapPos(MOTION_BLOCKING, pos).getY()`: one above the highest block in the column
-    /// that blocks motion or holds a fluid.
-    pub fn motion_blocking_height(&self, x: i32, z: i32) -> i32 {
-        for y in (crate::world::MIN_Y..=crate::world::MAX_Y).rev() {
-            let p = Pos::new(x, y, z);
-            let s = self.get(p);
-            let id = self.p.info(s).id.as_str();
-            let blocks = self.p.has_flag(s, flags::SOLID) && id != "minecraft:cobweb" && id != "minecraft:bamboo_sapling";
-            if blocks || self.fluid_at(p).is_some() {
-                return y + 1;
-            }
-        }
-        crate::world::MIN_Y
-    }
-
     /// `MoveToSkySeeingSpot.hasNoBlocksAbove`.
     pub fn has_no_blocks_above(&self, me: usize, target: Pos) -> bool {
         self.can_see_sky(target) && self.motion_blocking_height(target.x, target.z) as f64 <= self.entities[me].pos[1]

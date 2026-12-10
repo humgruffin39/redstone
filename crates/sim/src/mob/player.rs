@@ -17,6 +17,8 @@ pub struct PlayerState {
     pub spectator: bool,
     /// `isCrouching` (`isShiftKeyDown`).
     pub crouching: bool,
+    /// `isSwimming`, as its client would set it (sprinting under water).
+    pub swimming: bool,
 }
 
 /// Options for [`Sim::add_player`].
@@ -42,7 +44,12 @@ impl Sim {
     pub fn add_player(&mut self, at: [f64; 3], opts: &PlayerOptions) -> u64 {
         let info = crate::living::type_info("minecraft:player").expect("player type");
         let mut l = Living::new(info, &[]);
-        l.player = Some(PlayerState { creative: opts.creative, spectator: opts.spectator, crouching: opts.crouching });
+        l.player = Some(PlayerState {
+            creative: opts.creative,
+            spectator: opts.spectator,
+            crouching: opts.crouching,
+            swimming: false,
+        });
         l.equipment[Slot::MainHand as usize] = opts.main_hand.clone();
         l.equipment[Slot::OffHand as usize] = opts.off_hand.clone();
         l.y_rot = opts.y_rot;

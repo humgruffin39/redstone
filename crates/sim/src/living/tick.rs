@@ -36,12 +36,21 @@ impl Sim {
         if mob {
             self.mob_tick_pre(i);
         }
+        let air_before = self.living(i).air;
         self.living_base_tick(i);
         if !self.entities[i].alive {
             return;
         }
         if mob {
             self.mob_base_tick(i);
+            if !self.entities[i].alive {
+                return;
+            }
+            let kind = self.mob_kind(i);
+            kind.base_tick_post(self, i, air_before);
+            if !self.entities[i].alive || !self.is_living(i) {
+                return;
+            }
             // `updatingUsingItem`.
             self.mob_updating_using_item(i);
         }
@@ -256,8 +265,9 @@ impl Sim {
             let eye = Pos::new(cell(e.pos[0]), cell(e.pos[1] + e.eye_height() as f64), cell(e.pos[2]));
             let bubble = self.p.info(self.get(eye)).id == "minecraft:bubble_column";
             if self.entities[i].eye_in_water && !bubble {
+                let own = if self.is_mob(i) { self.mob_kind(i).breathes_under_water(self, i) } else { None };
                 let l = self.living(i);
-                let breathes = type_in_tag(&l.id, "minecraft:can_breathe_under_water")
+                let breathes = own.unwrap_or_else(|| type_in_tag(&l.id, "minecraft:can_breathe_under_water"))
                     || l.has_effect("minecraft:water_breathing")
                     || l.has_effect("minecraft:conduit_power");
                 if !breathes {
@@ -267,12 +277,12 @@ impl Sim {
                         self.living_mut(i).air = 0;
                         self.living_hurt(i, &DamageSource::of("minecraft:drown"), 2.0);
                     }
-                } else if self.living(i).air < 300 {
+                } else if self.living(i).air < self.max_air_supply(i) {
                     // `MobEffectUtil.shouldEffectsRefillAirsupply`: not under breath of the
                     // nautilus.
                     if !self.living(i).has_effect("minecraft:breath_of_the_nautilus") {
-                        let l = self.living_mut(i);
-                        l.air = (l.air + 4).min(300);
+                        let air = self.increase_air_supply(i);
+                        self.living_mut(i).air = air;
                     }
                 }
                 if !self.entities[i].alive {
@@ -284,9 +294,9 @@ impl Sim {
                 {
                     self.entity_stop_riding(i);
                 }
-            } else if self.living(i).air < 300 {
-                let l = self.living_mut(i);
-                l.air = (l.air + 4).min(300);
+            } else if self.living(i).air < self.max_air_supply(i) {
+                let air = self.increase_air_supply(i);
+                self.living_mut(i).air = air;
             }
             let p = self.entities[i].block_pos();
             if self.living(i).last_pos != Some(p) {
@@ -338,6 +348,17 @@ impl Sim {
                 );
             }
         }
+    }
+
+    /// `getMaxAirSupply`: 300, or the mob type's own.
+    pub(crate) fn max_air_supply(&self, i: usize) -> i32 {
+        if self.is_mob(i) { self.mob_kind(i).max_air_supply() } else { 300 }
+    }
+
+    /// `increaseAirSupply(getAirSupply())`: four more up to the most, or the mob type's own.
+    fn increase_air_supply(&self, i: usize) -> i32 {
+        let air = self.living(i).air;
+        if self.is_mob(i) { self.mob_kind(i).increase_air_supply(air) } else { (air + 4).min(300) }
     }
 
     /// `decreaseAirSupply`: respiration's oxygen bonus may spare a breath.
@@ -419,6 +440,12 @@ impl Sim {
     /// it for a mob.
     fn ai_step(&mut self, i: usize) {
         let mob = self.is_mob(i);
+        if mob {
+            let kind = self.mob_kind(i);
+            if kind.ai_step(self, i) {
+                return;
+            }
+        }
         if mob {
             self.mob_ai_step_pre(i);
         }
@@ -505,7 +532,15 @@ impl Sim {
         if !self.entities[i].alive {
             return;
         }
+        if self.is_mob(i) && !self.mob_kind(i).pushes_entities() {
+            return;
+        }
         self.push_living_entities(i);
+        // `isSensitiveToWater() && isInWaterOrRain()`: the simulator has no weather, so only
+        // water hurts.
+        if self.entities[i].alive && self.is_mob(i) && self.mob_kind(i).sensitive_to_water() && self.is_in_water(i) {
+            self.living_hurt(i, &DamageSource::of("minecraft:drown"), 1.0);
+        }
     }
 
     /// `isEffectiveAi`: an armor stand only with physics, a mannequin only when it may move.

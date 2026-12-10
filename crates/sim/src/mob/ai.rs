@@ -182,6 +182,11 @@ impl Sim {
 
     /// `Entity.getLightLevelDependentMagicValue`: at the eyes.
     pub fn entity_light_magic_value(&self, i: usize) -> f32 {
+        if self.is_mob(i)
+            && let Some(v) = self.mob_kind(i).light_value()
+        {
+            return v;
+        }
         let e = &self.entities[i];
         let p = crate::path::containing(e.pos[0], e.pos[1] + e.eye_height() as f64, e.pos[2]);
         self.light_magic_value(p)
@@ -231,7 +236,7 @@ impl Sim {
             self.mob_reset_ambient_sound_time(i);
             // `playAmbientSound`: `makeSound` draws the pitch only for a sound that is not null.
             let kind = self.mob_kind(i);
-            if kind.has_ambient_sound(self, i) {
+            if kind.ambient_sound(self, i) {
                 self.voice_pitch(i);
             }
         }
@@ -263,25 +268,24 @@ impl Sim {
                 return;
             }
         }
-        if self.mob(i).can_pick_up_loot && self.is_alive(i) && self.rule_on("mob_griefing", true) {
+        if self.mob(i).can_pick_up_loot
+            && self.is_alive(i)
+            && !self.living(i).dead
+            && self.rule_on("mob_griefing", true)
+        {
+            // `getPickupReach`: `ITEM_PICKUP_REACH`, 1 across and 0 up.
             let area = super::sensing::inflate(&self.entities[i].aabb(), 1.0, 0.0, 1.0);
             let items = self.entities_in(&area, |e| matches!(e.kind, EntityKind::Item { .. }));
-            let kind = self.mob_kind(i);
             for j in items {
-                let uid = self.entities[j].uid;
-                let Some(j) = self.index_of(uid) else { continue };
                 let EntityKind::Item { stack, pickup_delay, .. } = &self.entities[j].kind else { continue };
+                // `!isRemoved() && !getItem().isEmpty() && !hasPickUpDelay() && wantsToPickUp(...)`.
                 if !self.entities[j].alive || stack.count == 0 || *pickup_delay > 0 {
                     continue;
                 }
-                match kind.wants_to_pick_up(self, i, stack) {
-                    Some(true) => kind.pick_up_item(self, i, j),
-                    Some(false) => {}
-                    None => {
-                        let p = self.entities[i].block_pos();
-                        self.note(p, "a mob that picks up loot would pick up items here, which the simulator does not copy");
-                        break;
-                    }
+                let stack = stack.clone();
+                let kind = self.mob_kind(i);
+                if kind.wants_to_pick_up(self, i, &stack) {
+                    kind.pick_up_item(self, i, j);
                 }
             }
         }
@@ -368,14 +372,15 @@ impl Sim {
     /// `Mob.tickHeadTurn`: the body rotation control, if the type has one working.
     pub(crate) fn mob_tick_head_turn(&mut self, i: usize) {
         let kind = self.mob_kind(i);
-        if kind.body_control_enabled(self, i) {
-            self.body_rotation_tick(i);
-        }
+        kind.body_tick(self, i);
     }
 
     /// `Mob.checkDespawn`: gone on peaceful if the type is not allowed there; else, with a player
     /// about, gone when far, and now and then when idle and not near.
     pub(crate) fn mob_check_despawn(&mut self, i: usize) {
+        if !self.mob_kind(i).checks_despawn() {
+            return;
+        }
         let id = self.living(i).id.clone();
         if self.difficulty_id() == 0 && NOT_IN_PEACEFUL.contains(&id.trim_start_matches("minecraft:")) {
             self.remove_entity(i);
@@ -403,9 +408,31 @@ impl Sim {
         }
     }
 
-    /// `requiresCustomPersistence`: riding something, or on a leash.
+    /// `requiresCustomPersistence`: riding something, on a leash, or by the type's own.
     fn mob_requires_custom_persistence(&self, i: usize) -> bool {
-        self.entities[i].vehicle.is_some() || self.mob(i).leash_holder.is_some()
+        self.entities[i].vehicle.is_some()
+            || self.mob(i).leash_holder.is_some()
+            || self.mob_kind(i).requires_custom_persistence(self, i)
+    }
+
+    /// `Mob.dropCustomDeathLoot` for a mob no player killed: only the slots whose drop chance
+    /// is over 1 (`DropChances.isPreserved`, as `setGuaranteedDrop` makes) drop, each after a
+    /// draw against its chance, and undamaged.
+    pub(crate) fn mob_drop_custom_death_loot(&mut self, i: usize) {
+        for slot in crate::living::Slot::ALL {
+            let chance = self.mob(i).drop_chances[slot as usize];
+            if chance <= 1.0 {
+                continue;
+            }
+            let Some(st) = self.living(i).item(slot).cloned() else { continue };
+            // RANDOM: `this.random.nextFloat() < dropChance`.
+            if self.entities[i].random.next_float() < chance {
+                // `spawnAtLocation(level, itemStack)`.
+                let at = self.entities[i].pos;
+                self.spawn_item(at, st, 10);
+                self.living_mut(i).equipment[slot as usize] = None;
+            }
+        }
     }
 
     /// `hurtServer` of a mob or a player: by its type.
@@ -434,9 +461,15 @@ impl Sim {
         kind.after_actually_hurt(self, i, src, damage);
     }
 
+    /// `doHurtTarget`, the type's own if it overrides it.
+    pub fn mob_do_hurt_target(&mut self, i: usize, j: usize) -> bool {
+        let kind = self.mob_kind(i);
+        kind.do_hurt_target(self, i, j)
+    }
+
     /// `Mob.doHurtTarget`: the attack damage as `mob_attack` damage, and the extra knockback of
     /// `attack_knockback`, along the mob's yaw.
-    pub fn mob_do_hurt_target(&mut self, i: usize, j: usize) -> bool {
+    pub fn mob_do_hurt_target_base(&mut self, i: usize, j: usize) -> bool {
         let dmg = self.living(i).attributes.value("minecraft:attack_damage") as f32;
         if self.living(i).item(crate::living::Slot::MainHand).is_some() {
             let p = self.entities[i].block_pos();

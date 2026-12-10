@@ -155,6 +155,9 @@ pub struct Living {
     pub(crate) y_body_rot_o: f32,
     pub y_head_rot: f32,
     pub(crate) y_head_rot_o: f32,
+    /// The yaw the constructor drew, before any saved rotation: what controls made in the
+    /// constructor see (`AbstractCubeMob.CubeMobMoveControl`).
+    pub(crate) ctor_y_rot: f32,
     /// The input `travel` takes, which an AI sets: `xxa`, `yya`, `zza`, `jumping`, `speed`.
     pub xxa: f32,
     pub yya: f32,
@@ -282,6 +285,7 @@ impl Living {
             y_body_rot_o: 0.0,
             y_head_rot: 0.0,
             y_head_rot_o: 0.0,
+            ctor_y_rot: 0.0,
             xxa: 0.0,
             yya: 0.0,
             zza: 0.0,
@@ -391,10 +395,19 @@ impl Living {
         if self.sleeping.is_some() {
             return (0.2, 0.2);
         }
-        if let Some(m) = &self.mob
-            && m.is_baby()
-        {
-            return (m.baby_dims.0, m.baby_dims.1);
+        if let Some((w, h, _)) = self.mob.as_ref().and_then(|m| m.dims_override) {
+            return (w, h);
+        }
+        if let Some(m) = &self.mob {
+            if m.is_baby() {
+                return (m.baby_dims.0, m.baby_dims.1);
+            }
+            // `getDefaultDimensions(pose)`, scaled by a type that scales its own (a salmon's size,
+            // a pufferfish's puff), then a type whose size changes otherwise.
+            let s = m.kind.dims_scale(m);
+            let base = (self.info.width * s, self.info.height * s, self.info.eye_height * s);
+            let (w, h, _) = m.kind.dims(m, base);
+            return (w, h);
         }
         (self.info.width, self.info.height)
     }
@@ -411,10 +424,16 @@ impl Living {
         if self.sleeping.is_some() {
             return 0.2;
         }
-        if let Some(m) = &self.mob
-            && m.is_baby()
-        {
-            return m.baby_dims.2;
+        if let Some((_, _, e)) = self.mob.as_ref().and_then(|m| m.dims_override) {
+            return e;
+        }
+        if let Some(m) = &self.mob {
+            if m.is_baby() {
+                return m.baby_dims.2;
+            }
+            let s = m.kind.dims_scale(m);
+            let base = (self.info.width * s, self.info.height * s, self.info.eye_height * s);
+            return m.kind.dims(m, base).2;
         }
         // A dying mannequin keeps `Avatar.DEFAULT_EYE_HEIGHT`.
         self.info.eye_height
@@ -455,6 +474,7 @@ impl Sim {
         let l = self.living_mut(i);
         l.y_rot = yaw;
         l.y_head_rot = yaw;
+        l.ctor_y_rot = yaw;
         if let Some(y) = opts.y_rot {
             // `readAdditionalSaveData` then `snapTo`, and an armor stand's `setYBodyRot`.
             l.y_rot = y;

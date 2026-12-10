@@ -1068,11 +1068,11 @@ impl MobKind for Villager {
 
     /// `Villager.wantsToPickUp`: what villagers pick up, food, or what the profession asks
     /// for, if it fits.
-    fn wants_to_pick_up(&self, sim: &Sim, i: usize, stack: &Stack) -> Option<bool> {
+    fn wants_to_pick_up(&self, sim: &Sim, i: usize, stack: &Stack) -> bool {
         let wanted = crate::mob::goals::item_in_tag(sim, stack, "minecraft:villager_picks_up")
             || villager_food(&stack.item).is_some()
             || sim.villager_profession(i).requested_items().contains(&stack.item.as_str());
-        Some(wanted && sim.villager_can_add_item(i, stack))
+        wanted && sim.villager_can_add_item(i, stack)
     }
 
     /// `InventoryCarrier.pickUpItem`.

@@ -119,6 +119,22 @@ impl Sim {
         self.summoned(EntityKind::LargeFireball { acceleration: 0.1, power }, at, vel)
     }
 
+    /// `new SmallFireball(level, mob, direction)` or `new LargeFireball(level, mob, direction,
+    /// power)` (`power` given), then `setPos(at)` and `addFreshEntity`: a fireball mob `i` owns,
+    /// flying along `direction` at the acceleration power, 0.1. Returns its index.
+    pub(crate) fn mob_shoot_fireball(&mut self, i: usize, at: [f64; 3], direction: [f64; 3], power: Option<i32>) -> usize {
+        // `assignDirectionalMovement`: `direction.normalize().scale(accelerationPower)`.
+        let vel = crate::entity::normalize(direction).map(|c| c * 0.1);
+        let kind = match power {
+            Some(power) => EntityKind::LargeFireball { acceleration: 0.1, power },
+            None => EntityKind::SmallFireball { stack: self.stack_of("minecraft:fire_charge"), acceleration: 0.1 },
+        };
+        let j = self.add_entity(kind, at, vel);
+        // OWNER: `setOwner(shooter)`; wire to the shared projectile owner field at merge.
+        self.entities[j].owner = Some(self.entities[i].uid);
+        j
+    }
+
     /// Puts a `minecraft:dragon_fireball` at `at` flying at `vel`, as `/summon` would.
     pub fn summon_dragon_fireball(&mut self, at: [f64; 3], vel: [f64; 3]) -> u64 {
         self.summoned(EntityKind::DragonFireball { acceleration: 0.1 }, at, vel)

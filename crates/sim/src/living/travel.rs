@@ -106,6 +106,12 @@ impl Sim {
     /// `LivingEntity.onClimbable`: in a climbable block, or an open trapdoor over a ladder facing
     /// its way. It remembers the place, as the game does.
     pub(crate) fn on_climbable(&mut self, i: usize) -> bool {
+        // A type's own `onClimbable` (a spider climbs what it bumps into).
+        if self.is_mob(i)
+            && let Some(c) = self.mob_kind(i).on_climbable(self, i)
+        {
+            return c;
+        }
         let p = self.entities[i].block_pos();
         let climb = self.climbable_at(p);
         if climb {
@@ -131,6 +137,12 @@ impl Sim {
 
     /// `LivingEntity.travel`.
     pub(crate) fn living_travel(&mut self, i: usize, input: [f64; 3]) {
+        if self.is_mob(i) {
+            let kind = self.mob_kind(i);
+            if kind.travel(self, i, input) {
+                return;
+            }
+        }
         // `shouldTravelInFluid`: in water or lava, as fluids affect every living entity here.
         let in_liquid =
             self.entities[i].in_water > 0.0 || !self.entities[i].first_tick && self.entities[i].in_lava > 0.0;
@@ -226,7 +238,14 @@ impl Sim {
         let old_y = self.entities[i].pos[1];
         let gravity = self.effective_gravity(i);
         if self.entities[i].in_water > 0.0 {
-            self.travel_in_water(i, input, gravity, falling, old_y);
+            // A type's own `travelInWater` (guardians).
+            let own = self.is_mob(i) && {
+                let kind = self.mob_kind(i);
+                kind.travel_in_water(self, i, input)
+            };
+            if !own {
+                self.travel_in_water(i, input, gravity, falling, old_y);
+            }
         } else {
             self.travel_in_lava(i, input, gravity, falling, old_y);
         }
@@ -245,6 +264,12 @@ impl Sim {
 
     /// `travelInWater`.
     fn travel_in_water(&mut self, i: usize, input: [f64; 3], gravity: f64, falling: bool, old_y: f64) {
+        if self.is_mob(i) {
+            let kind = self.mob_kind(i);
+            if kind.travel_in_water(self, i, input) {
+                return;
+            }
+        }
         let l = self.living(i);
         let mut slow = 0.8f32;
         let mut speed = 0.02f32;
@@ -341,14 +366,26 @@ impl Sim {
 
     /// `LivingEntity.jumpFromGround`.
     pub(crate) fn jump_from_ground(&mut self, i: usize) {
-        let l = self.living(i);
-        let boost = l.effect("minecraft:jump_boost").map_or(0.0, |e| 0.1f32 * (e.amplifier as f32 + 1.0));
-        let power = l.attributes.value("minecraft:jump_strength") as f32 * 1.0 * self.block_jump_factor(i) + boost;
+        if self.is_mob(i) {
+            let kind = self.mob_kind(i);
+            if kind.jump_from_ground(self, i) {
+                return;
+            }
+        }
+        let power = self.jump_power(i);
         if power <= 1.0e-5 {
             return;
         }
         let v = &mut self.entities[i].vel;
         v[1] = (power as f64).max(v[1]);
+    }
+
+    /// `LivingEntity.getJumpPower()`: the jump strength by the block's jump factor, and jump
+    /// boost.
+    pub(crate) fn jump_power(&self, i: usize) -> f32 {
+        let l = self.living(i);
+        let boost = l.effect("minecraft:jump_boost").map_or(0.0, |e| 0.1f32 * (e.amplifier as f32 + 1.0));
+        l.attributes.value("minecraft:jump_strength") as f32 * 1.0 * self.block_jump_factor(i) + boost
     }
 
     /// The jumping part of `aiStep`.
@@ -366,8 +403,14 @@ impl Sim {
                     self.living_mut(i).no_jump_delay = 10;
                 }
             } else {
-                // `jumpInLiquid(LAVA)`.
-                self.entities[i].vel[1] += 0.04f32 as f64;
+                // `jumpInLiquid(LAVA)`, the type's own if it has one (magma cubes).
+                let own = self.is_mob(i) && {
+                    let kind = self.mob_kind(i);
+                    kind.jump_in_lava(self, i)
+                };
+                if !own {
+                    self.entities[i].vel[1] += 0.04f32 as f64;
+                }
             }
         } else {
             // `jumpInLiquid(WATER)`.
@@ -377,7 +420,14 @@ impl Sim {
 
     /// `Entity.applyMovementEmissionAndPlaySound` for a living entity, which emits everything:
     /// a step sound and a `step` vibration each time it has walked a block's length.
-    pub(crate) fn living_movement_emission(&mut self, i: usize, moved: [f64; 3], effect_pos: Pos) {
+    pub(crate) fn living_movement_emission(
+        &mut self,
+        i: usize,
+        moved: [f64; 3],
+        effect_pos: Pos,
+        sounds: bool,
+        events: bool,
+    ) {
         let moved_dist = ((len_sqr(moved)).sqrt() * 0.6f32 as f64) as f32;
         let horizontal = ((moved[0] * moved[0] + moved[2] * moved[2]).sqrt() * 0.6f32 as f64) as f32;
         let support = self.on_pos(i, 1.0e-5f32 as f64);
@@ -392,9 +442,9 @@ impl Sim {
         if l.move_dist > l.next_step && !self.p.is_air(support_state) {
             let only_effect = support == effect_pos;
             let effect_state = self.get(effect_pos);
-            let mut produced = self.step_effects(i, effect_pos, effect_state, true, only_effect, moved);
+            let mut produced = self.step_effects(i, effect_pos, effect_state, sounds, only_effect, moved);
             if !only_effect {
-                produced |= self.step_effects(i, support, support_state, false, true, moved);
+                produced |= self.step_effects(i, support, support_state, false, events, moved);
             }
             if produced {
                 let l = self.living_mut(i);
@@ -402,13 +452,25 @@ impl Sim {
             } else if self.entities[i].in_water > 0.0 {
                 let l = self.living_mut(i);
                 l.next_step = l.move_dist as i32 as f32 + 1.0;
-                // `waterSwimSound`: `1.0F + (random.nextFloat() - random.nextFloat()) * 0.4F`.
-                let r = &mut self.entities[i].random;
-                r.next_float();
-                r.next_float();
+                if sounds {
+                    // `waterSwimSound`: `1.0F + (random.nextFloat() - random.nextFloat()) * 0.4F`.
+                    let r = &mut self.entities[i].random;
+                    r.next_float();
+                    r.next_float();
+                }
+                if events {
+                    let uid = self.entities[i].uid;
+                    let at = self.entities[i].pos;
+                    self.game_event(GameEvent::Swim, at, Context::of(Some(Source::Entity(uid)), None));
+                }
+            }
+        } else if self.p.is_air(support_state) && self.is_mob(i) {
+            // `processFlappingMovement`: a flapping flier makes a `flap` game event.
+            let kind = self.mob_kind(i);
+            if kind.is_flapping(self, i) && events {
                 let uid = self.entities[i].uid;
                 let at = self.entities[i].pos;
-                self.game_event(GameEvent::Swim, at, Context::of(Some(Source::Entity(uid)), None));
+                self.game_event(GameEvent::Flap, at, Context::of(Some(Source::Entity(uid)), None));
             }
         }
     }

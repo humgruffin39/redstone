@@ -141,6 +141,11 @@ pub struct Entity {
     /// `boardingCooldown` and `invulnerableTime`.
     pub(crate) boarding_cooldown: i32,
     pub(crate) invulnerable_time: i32,
+    /// `Projectile.owner` by entity id, and `leftOwner`: the mob that shot a projectile, and
+    /// whether the projectile has cleared it yet. Only projectiles mobs shoot have one.
+    // OWNER: a projectile's owner and `leftOwner`, until the shared projectile owner lands.
+    pub(crate) owner: Option<u64>,
+    pub(crate) left_owner: bool,
     /// The entity section it is in and when it arrived there, for query order.
     section: (i32, i32, i32),
     arrived: u64,
@@ -164,7 +169,12 @@ pub(crate) fn ignores_pistons(e: &Entity) -> bool {
 
 /// `Entity.canBeCollidedWith`: among the simulator's entities only a boat stands solid.
 pub(crate) fn can_be_collided_with(e: &Entity) -> bool {
-    matches!(e.kind, EntityKind::Boat(_))
+    match &e.kind {
+        EntityKind::Boat(_) => true,
+        // `Shulker.canBeCollidedWith`: while alive.
+        EntityKind::Living(l) => e.alive && l.health > 0.0 && l.mob.as_ref().is_some_and(|m| m.kind.solid()),
+        _ => false,
+    }
 }
 
 /// `Entity.isPushable` of the vehicles; living entities ask `Sim::pushable`.
@@ -271,6 +281,12 @@ impl Entity {
 
     /// `EntityDimensions.makeBoundingBox`: half the width is taken in floats.
     pub(crate) fn box_at(&self, at: [f64; 3]) -> Aabb {
+        if let EntityKind::Living(l) = &self.kind
+            && let Some(m) = &l.mob
+            && let Some(b) = m.kind.make_box(m, at)
+        {
+            return b;
+        }
         let (w, h) = self.size();
         let [x, y, z] = at;
         let r = (w / 2.0) as f64;
@@ -533,6 +549,8 @@ impl Sim {
             passengers: Vec::new(),
             boarding_cooldown: 0,
             invulnerable_time: 0,
+            owner: None,
+            left_owner: false,
             section,
             arrived,
         });
@@ -546,6 +564,12 @@ impl Sim {
 
     /// `Entity.setPos`: moving into another section puts it last there.
     pub(crate) fn set_entity_pos(&mut self, i: usize, pos: [f64; 3]) {
+        let pos = if self.is_mob(i) {
+            let kind = self.mob_kind(i);
+            kind.set_pos(self, i, pos)
+        } else {
+            pos
+        };
         self.entities[i].pos = pos;
         let s = section_of(pos);
         if s != self.entities[i].section {
@@ -666,14 +690,18 @@ impl Sim {
     pub(crate) fn pushable(&self, e: &Entity) -> bool {
         match &e.kind {
             EntityKind::Living(l) => {
-                l.armor_stand.is_none() && e.alive && l.health > 0.0 && !self.climbable_at(e.block_pos())
+                l.armor_stand.is_none()
+                    && l.mob.as_ref().is_none_or(|m| m.kind.pushable())
+                    && e.alive
+                    && l.health > 0.0
+                    && !self.climbable_at(e.block_pos())
             }
             _ => is_pushable(e),
         }
     }
 
     /// The vehicle at the bottom of what `e` rides.
-    fn root_vehicle(&self, e: &Entity) -> u64 {
+    pub(crate) fn root_vehicle(&self, e: &Entity) -> u64 {
         let mut uid = e.uid;
         let mut up = e.vehicle;
         while let Some(v) = up {
@@ -719,7 +747,16 @@ impl Sim {
                     self.entity_push(j, i);
                 }
             }
-            _ => self.entity_push(j, i),
+            // `Shulker.push(Entity)` does nothing.
+            EntityKind::Living(ref l) if l.mob.as_ref().is_some_and(|m| !m.kind.accepts_push()) => {}
+            _ => {
+                self.entity_push(j, i);
+                // A mob's own `push(Entity)` after `Entity.push` (cube mobs hurt iron golems).
+                if self.is_mob(j) && self.entities[j].alive {
+                    let kind = self.mob_kind(j);
+                    kind.after_pushed_by(self, j, i);
+                }
+            }
         }
     }
 
@@ -1002,7 +1039,10 @@ impl Sim {
         // `applyMovementEmissionAndPlaySound`: living entities emit `MovementEmission.ALL`, the
         // others nothing.
         if self.is_living(i) && self.entities[i].vehicle.is_none() {
-            self.living_movement_emission(i, movement, effect_pos);
+            let (sounds, events) = if self.is_mob(i) { self.mob_kind(i).movement_emission() } else { (true, true) };
+            if sounds || events {
+                self.living_movement_emission(i, movement, effect_pos, sounds, events);
+            }
         }
         let speed = self.speed_factor(i) as f64;
         let v = &mut self.entities[i].vel;
@@ -1023,8 +1063,15 @@ impl Sim {
     /// `Entity.checkFallDamage`: falling adds up until the entity lands on `on`, which then
     /// feels the fall.
     fn check_fall_damage(&mut self, i: usize, dy: f64, on: StateId, at: Pos) {
+        // A mob type that overrides `checkFallDamage` with nothing (ghasts) never falls.
+        if self.is_mob(i) && !self.mob_kind(i).checks_fall_damage() {
+            return;
+        }
         if let EntityKind::Boat(_) = self.entities[i].kind {
             self.boat_fall(i, dy);
+            return;
+        }
+        if self.is_mob(i) && !self.mob_kind(i).checks_fall_damage() {
             return;
         }
         let living = self.is_living(i);
@@ -1287,6 +1334,10 @@ impl Sim {
             self.water_splash(i);
         }
         self.entities[i].was_touching_water = in_water;
+        // `isPushedByFluid`: a water animal's own swimming is all that moves it.
+        if self.is_mob(i) && !self.mob_kind(i).pushed_by_fluid() {
+            return;
+        }
         for (k, scale) in [(0, 0.014), (1, 0.0023333333333333335)] {
             if height[k] <= 0.0 || count[k] == 0 || len_sqr(flow[k]) < 1.0e-5f32 as f64 {
                 continue;
@@ -1307,7 +1358,7 @@ impl Sim {
     /// `Entity.doWaterSplashEffect`: the sound's pitch and the bubbles and splashes, which the
     /// server sends nowhere, still draw from the entity's own generator (which a TNT minecart's
     /// explosion power, for one, comes from later).
-    fn water_splash(&mut self, i: usize) {
+    pub(crate) fn water_splash(&mut self, i: usize) {
         let width = self.entities[i].size().0;
         let r = &mut self.entities[i].random;
         r.next_float();

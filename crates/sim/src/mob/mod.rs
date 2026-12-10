@@ -189,6 +189,9 @@ pub struct MobState {
     pub caravan_tail: Option<u64>,
     /// The brain, for mobs that have one.
     pub brain: Option<brain::Brain>,
+    /// Dimensions (width, height, eye height) that replace the type's and the baby's, for
+    /// types whose `getDefaultDimensions` reads their own state (a cube mob's size).
+    pub dims_override: Option<(f32, f32, f32)>,
     /// The kind's own state.
     pub ext: Option<Box<dyn MobExt>>,
 }
@@ -241,6 +244,7 @@ impl MobState {
             caravan_head: None,
             caravan_tail: None,
             brain: None,
+            dims_override: None,
             ext: None,
         }
     }
@@ -410,27 +414,20 @@ pub trait MobKind: Debug + Sync {
         true
     }
 
+    /// `Mob.tickHeadTurn`: the body rotation control's `clientTick`, or a type's own control
+    /// (`Phantom.PhantomBodyRotationControl`).
+    fn body_tick(&self, sim: &mut Sim, i: usize) {
+        if self.body_control_enabled(sim, i) {
+            sim.body_rotation_tick(i);
+        }
+    }
+
     /// `NeutralMob.startPersistentAngerTimer`: each neutral type draws how long from its own
     /// range.
     fn start_persistent_anger_timer(&self, sim: &mut Sim, i: usize) {
         let p = sim.entities[i].block_pos();
         sim.note(p, "this neutral mob's anger time is not copied");
     }
-
-    /// `wantsToPickUp`, or `None` where the type's own is not copied (picking up is then
-    /// noted).
-    fn wants_to_pick_up(&self, _sim: &Sim, _i: usize, _stack: &Stack) -> Option<bool> {
-        None
-    }
-
-    /// `pickUpItem` of item entity `item`, for a type whose [`wants_to_pick_up`] is copied.
-    ///
-    /// [`wants_to_pick_up`]: MobKind::wants_to_pick_up
-    fn pick_up_item(&self, _sim: &mut Sim, _i: usize, _item: usize) {}
-
-    /// `ageBoundaryReached`: the type's own, when its age crosses zero (a villager rebuilds its
-    /// brain).
-    fn age_boundary_reached(&self, _sim: &mut Sim, _i: usize) {}
 
     /// What the type's `die` does before `LivingEntity.die` (a villager tells witnesses and
     /// gives up its points of interest).
@@ -573,6 +570,219 @@ pub trait MobKind: Debug + Sync {
     fn attack_reach(&self) -> f64 {
         (2.04f64).sqrt() - 0.6f32 as f64
     }
+
+    /// The factor `getDefaultDimensions` scales an adult's size by (a salmon's size, a
+    /// pufferfish's puff), read from the mob's own state.
+    fn dims_scale(&self, _m: &MobState) -> f32 {
+        1.0
+    }
+
+    /// `getMaxAirSupply`.
+    fn max_air_supply(&self) -> i32 {
+        300
+    }
+
+    /// `increaseAirSupply(currentSupply)`.
+    fn increase_air_supply(&self, current: i32) -> i32 {
+        (current + 4).min(self.max_air_supply())
+    }
+
+    // The hooks below are for types that override `LivingEntity` or `Entity` methods rather
+    // than `Mob` ones (the dragon, shulkers, phantoms, vexes, bats).
+
+    /// Whether `playAmbientSound` plays now, which draws the pitch; a type may draw for it
+    /// (`Bat.getAmbientSound`). By default [`MobKind::has_ambient_sound`].
+    fn ambient_sound(&self, sim: &mut Sim, i: usize) -> bool {
+        self.has_ambient_sound(sim, i)
+    }
+
+    /// A type's own `aiStep` that calls no `super.aiStep()` (`EnderDragon`): true when it ran in
+    /// place of `LivingEntity.aiStep` and the classes' around it.
+    fn ai_step(&self, _sim: &mut Sim, _i: usize) -> bool {
+        false
+    }
+
+    /// A type's own `tickDeath`: true when it ran in place of `LivingEntity.tickDeath`.
+    fn tick_death(&self, _sim: &mut Sim, _i: usize) -> bool {
+        false
+    }
+
+    /// `handleKillingBlow`, which `die` calls: by default the entity is `dead`.
+    fn handle_killing_blow(&self, sim: &mut Sim, i: usize) {
+        sim.living_mut(i).dead = true;
+    }
+
+    /// Whether `checkDespawn` does anything (`EnderDragon` overrides it to nothing).
+    fn checks_despawn(&self) -> bool {
+        true
+    }
+
+    /// A type's own `travel`: true when it ran in place of `LivingEntity.travel`.
+    fn travel(&self, _sim: &mut Sim, _i: usize, _input: [f64; 3]) -> bool {
+        false
+    }
+
+    /// `travelInWater`, for a type that overrides it: returns false to run
+    /// `LivingEntity.travelInWater`.
+    fn travel_in_water(&self, _sim: &mut Sim, _i: usize, _input: [f64; 3]) -> bool {
+        false
+    }
+
+    /// `jumpFromGround`, for a type that overrides it: returns false to run
+    /// `LivingEntity.jumpFromGround`.
+    fn jump_from_ground(&self, _sim: &mut Sim, _i: usize) -> bool {
+        false
+    }
+
+    /// `jumpInLiquid(FluidTags.LAVA)`, for a type that overrides it: returns false for
+    /// `LivingEntity`'s.
+    fn jump_in_lava(&self, _sim: &mut Sim, _i: usize) -> bool {
+        false
+    }
+
+    /// `onClimbable`, for a type that overrides it; `None` for `LivingEntity`'s.
+    fn on_climbable(&self, _sim: &Sim, _i: usize) -> Option<bool> {
+        None
+    }
+
+
+    /// `getDefaultDimensions` from the type's width, height and eye height, for the types whose
+    /// size changes (shulkers peeking, phantoms by size).
+    fn dims(&self, _m: &MobState, base: (f32, f32, f32)) -> (f32, f32, f32) {
+        base
+    }
+
+    /// `makeBoundingBox(position)`, for a type whose box is not its size around its feet.
+    fn make_box(&self, _m: &MobState, _at: [f64; 3]) -> Option<crate::entity::Aabb> {
+        None
+    }
+
+    /// Whether `knockback` moves it now (`EnderDragon` takes none while sitting).
+    fn takes_knockback(&self, _sim: &Sim, _i: usize) -> bool {
+        true
+    }
+
+    /// `isPushable`: whether other entities push it (`Bat` is never pushed).
+    fn pushable(&self) -> bool {
+        true
+    }
+
+    /// Whether its `pushEntities` pushes anything (`Bat` overrides it to nothing).
+    fn pushes_entities(&self) -> bool {
+        true
+    }
+
+    /// Whether its `push(Entity)` moves anything (`Shulker` overrides it to nothing).
+    fn accepts_push(&self) -> bool {
+        true
+    }
+
+    /// `canBeCollidedWith` while alive: other entities stand on and bump into it (`Shulker`).
+    fn solid(&self) -> bool {
+        false
+    }
+
+    /// `isIgnoringBlockTriggers` (`Bat`).
+    fn ignores_block_triggers(&self) -> bool {
+        false
+    }
+
+    /// Whether `checkFallDamage` runs (`Phantom` and `Bat` override it to nothing).
+    fn checks_fall_damage(&self) -> bool {
+        true
+    }
+
+    /// `isSensitiveToWater`: hurt by water in `LivingEntity.aiStep`.
+    fn sensitive_to_water(&self) -> bool {
+        false
+    }
+
+    /// `canBeAffected`, before `LivingEntity`'s: false keeps the effect off.
+    fn can_be_affected(&self, _sim: &Sim, _i: usize, _effect: &str) -> bool {
+        true
+    }
+
+    /// `getVoicePitch`, for a type that fixes it (and draws nothing).
+    fn fixed_voice_pitch(&self) -> Option<f32> {
+        None
+    }
+
+    /// `doHurtTarget`.
+    fn do_hurt_target(&self, sim: &mut Sim, i: usize, target: usize) -> bool {
+        sim.mob_do_hurt_target_base(i, target)
+    }
+
+    /// What `remove(reason)` does before `Entity.remove` (cube mobs split).
+    fn on_remove(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// What the type's `push(Entity)` adds after `Entity.push`, when `other` pushes it.
+    fn after_pushed_by(&self, _sim: &mut Sim, _i: usize, _other: usize) {}
+
+    /// What the type's `baseTick` does after `Mob.baseTick`, given the air supply before it
+    /// (`AgeableWaterCreature.handleAirSupply`).
+    fn base_tick_post(&self, _sim: &mut Sim, _i: usize, _air_before: i32) {}
+
+    /// `AbstractCubeMob.getSize`, for the `type_specific/cube_mob` loot predicate.
+    fn cube_size(&self, _sim: &Sim, _i: usize) -> Option<i32> {
+        None
+    }
+
+    /// `ageBoundaryReached`: a baby grows up or an adult becomes a baby.
+    fn age_boundary_reached(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// `isPushedByFluid`: false for a type the currents do not move.
+    fn pushed_by_fluid(&self) -> bool {
+        true
+    }
+
+    /// `canBreatheUnderwater`, for a type that overrides it; `None` for the entity type tag.
+    fn breathes_under_water(&self, _sim: &Sim, _i: usize) -> Option<bool> {
+        None
+    }
+
+    /// `getMovementEmission`: whether its steps make sounds and game events.
+    fn movement_emission(&self) -> (bool, bool) {
+        (true, true)
+    }
+
+    /// `isFlapping`, which makes a `flap` game event when it moves over air.
+    fn is_flapping(&self, _sim: &Sim, _i: usize) -> bool {
+        false
+    }
+
+    /// `getLightLevelDependentMagicValue`, when the type fixes it (`Vex`).
+    fn light_value(&self) -> Option<f32> {
+        None
+    }
+
+    /// `setPos`: where the entity really goes when put at `at` (`Shulker` keeps to block
+    /// centres), with what the type does on the way.
+    fn set_pos(&self, _sim: &mut Sim, _i: usize, at: [f64; 3]) -> [f64; 3] {
+        at
+    }
+
+    /// Whether `addEffect` takes effects at all (`EnderDragon` takes none).
+    fn accepts_effects(&self) -> bool {
+        true
+
+    }
+
+    /// `requiresCustomPersistence`, beyond riding or a leash.
+    fn requires_custom_persistence(&self, _sim: &Sim, _i: usize) -> bool {
+        false
+    }
+
+    /// `wantsToPickUp(stack)`: `canHoldItem`, true by default.
+    fn wants_to_pick_up(&self, _sim: &Sim, _i: usize, _stack: &Stack) -> bool {
+        true
+    }
+
+    /// `pickUpItem(itemEntity)` for the item entity `item`, which `Mob.aiStep` calls for a mob
+    /// that can pick up loot.
+    fn pick_up_item(&self, sim: &mut Sim, i: usize, _item: usize) {
+        let p = sim.entities[i].block_pos();
+        sim.note(p, "a mob that picks up loot would pick up items here, which the simulator does not copy");
+    }
 }
 
 /// Options for [`Sim::summon_mob`].
@@ -682,7 +892,7 @@ impl Sim {
         if self.mob(i).ageable
             && let Some(a) = opts.age
         {
-            // `AgeableMob.setAge`, as `readAdditionalSaveData` calls it.
+            // `readAdditionalSaveData`'s `setAge`, which reaches the age boundary for a baby.
             self.mob_set_age(i, a);
         }
         if opts.data {
@@ -701,6 +911,8 @@ impl Sim {
     /// navigation, `registerGoals`, and the type's own constructor.
     pub(crate) fn mob_construct(&mut self, i: usize) {
         let kind = self.mob_kind(i);
+        // `DATA_AIR_SUPPLY_ID` starts at `getMaxAirSupply()`.
+        self.living_mut(i).air = kind.max_air_supply();
         if let Some(b) = kind.make_brain(self, i) {
             self.mob_mut(i).brain = Some(b);
         }
