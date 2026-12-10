@@ -544,6 +544,53 @@ pub trait MobKind: Debug + Sync {
     fn attack_reach(&self) -> f64 {
         (2.04f64).sqrt() - 0.6f32 as f64
     }
+
+    /// The factor `getDefaultDimensions` scales an adult's size by (a salmon's size, a
+    /// pufferfish's puff), read from the mob's own state.
+    fn dims_scale(&self, _m: &MobState) -> f32 {
+        1.0
+    }
+
+    /// `getMaxAirSupply`.
+    fn max_air_supply(&self) -> i32 {
+        300
+    }
+
+    /// `increaseAirSupply(currentSupply)`.
+    fn increase_air_supply(&self, current: i32) -> i32 {
+        (current + 4).min(self.max_air_supply())
+    }
+
+    /// What the type's `baseTick` does after `Mob.baseTick`, given the air before it
+    /// (`WaterAnimal.handleAirSupply`).
+    fn base_tick_post(&self, _sim: &mut Sim, _i: usize, _pre_air: i32) {}
+
+    /// The type's own `travelInWater`; returns whether it replaced `LivingEntity`'s.
+    fn travel_in_water(&self, _sim: &mut Sim, _i: usize, _input: [f64; 3]) -> bool {
+        false
+    }
+
+    /// `isPushedByFluid`.
+    fn is_pushed_by_fluid(&self) -> bool {
+        true
+    }
+
+    /// `requiresCustomPersistence`, beyond riding or a leash.
+    fn requires_custom_persistence(&self, _sim: &Sim, _i: usize) -> bool {
+        false
+    }
+
+    /// `wantsToPickUp(stack)`: `canHoldItem`, true by default.
+    fn wants_to_pick_up(&self, _sim: &Sim, _i: usize, _stack: &Stack) -> bool {
+        true
+    }
+
+    /// `pickUpItem(itemEntity)` for the item entity `item`, which `Mob.aiStep` calls for a mob
+    /// that can pick up loot.
+    fn pick_up_item(&self, sim: &mut Sim, i: usize, _item: usize) {
+        let p = sim.entities[i].block_pos();
+        sim.note(p, "a mob that picks up loot would pick up items here, which the simulator does not copy");
+    }
 }
 
 /// Options for [`Sim::summon_mob`].
@@ -663,6 +710,8 @@ impl Sim {
     /// navigation, `registerGoals`, and the type's own constructor.
     pub(crate) fn mob_construct(&mut self, i: usize) {
         let kind = self.mob_kind(i);
+        // `DATA_AIR_SUPPLY_ID` starts at `getMaxAirSupply()`.
+        self.living_mut(i).air = kind.max_air_supply();
         if let Some(b) = kind.make_brain(self, i) {
             self.mob_mut(i).brain = Some(b);
         }

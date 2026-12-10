@@ -383,10 +383,15 @@ impl Living {
         if self.mannequin.is_some() && self.dead {
             return (0.2, 0.2);
         }
-        if let Some(m) = &self.mob
-            && m.is_baby()
-        {
-            return (m.baby_dims.0, m.baby_dims.1);
+        if let Some(m) = &self.mob {
+            if m.is_baby() {
+                return (m.baby_dims.0, m.baby_dims.1);
+            }
+            // `getDefaultDimensions(pose).scale(...)` of a type that scales its own.
+            let s = m.kind.dims_scale(m);
+            if s != 1.0 {
+                return (self.info.width * s, self.info.height * s);
+            }
         }
         (self.info.width, self.info.height)
     }
@@ -400,10 +405,14 @@ impl Living {
                 return 0.9875;
             }
         }
-        if let Some(m) = &self.mob
-            && m.is_baby()
-        {
-            return m.baby_dims.2;
+        if let Some(m) = &self.mob {
+            if m.is_baby() {
+                return m.baby_dims.2;
+            }
+            let s = m.kind.dims_scale(m);
+            if s != 1.0 {
+                return self.info.eye_height * s;
+            }
         }
         // A dying mannequin keeps `Avatar.DEFAULT_EYE_HEIGHT`.
         self.info.eye_height

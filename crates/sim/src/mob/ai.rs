@@ -263,12 +263,25 @@ impl Sim {
                 return;
             }
         }
-        if self.mob(i).can_pick_up_loot && self.is_alive(i) && self.rule_on("mob_griefing", true) {
+        if self.mob(i).can_pick_up_loot
+            && self.is_alive(i)
+            && !self.living(i).dead
+            && self.rule_on("mob_griefing", true)
+        {
+            // `getPickupReach`: `ITEM_PICKUP_REACH`, 1 across and 0 up.
             let area = super::sensing::inflate(&self.entities[i].aabb(), 1.0, 0.0, 1.0);
             let items = self.entities_in(&area, |e| matches!(e.kind, EntityKind::Item { .. }));
-            if !items.is_empty() {
-                let p = self.entities[i].block_pos();
-                self.note(p, "a mob that picks up loot would pick up items here, which the simulator does not copy");
+            for j in items {
+                let EntityKind::Item { stack, pickup_delay, .. } = &self.entities[j].kind else { continue };
+                // `!isRemoved() && !getItem().isEmpty() && !hasPickUpDelay() && wantsToPickUp(...)`.
+                if !self.entities[j].alive || stack.count == 0 || *pickup_delay > 0 {
+                    continue;
+                }
+                let stack = stack.clone();
+                let kind = self.mob_kind(i);
+                if kind.wants_to_pick_up(self, i, &stack) {
+                    kind.pick_up_item(self, i, j);
+                }
             }
         }
         if self.mob(i).ageable {
@@ -389,9 +402,31 @@ impl Sim {
         }
     }
 
-    /// `requiresCustomPersistence`: riding something, or on a leash.
+    /// `requiresCustomPersistence`: riding something, on a leash, or by the type's own.
     fn mob_requires_custom_persistence(&self, i: usize) -> bool {
-        self.entities[i].vehicle.is_some() || self.mob(i).leash_holder.is_some()
+        self.entities[i].vehicle.is_some()
+            || self.mob(i).leash_holder.is_some()
+            || self.mob_kind(i).requires_custom_persistence(self, i)
+    }
+
+    /// `Mob.dropCustomDeathLoot` for a mob no player killed: only the slots whose drop chance
+    /// is over 1 (`DropChances.isPreserved`, as `setGuaranteedDrop` makes) drop, each after a
+    /// draw against its chance, and undamaged.
+    pub(crate) fn mob_drop_custom_death_loot(&mut self, i: usize) {
+        for slot in crate::living::Slot::ALL {
+            let chance = self.mob(i).drop_chances[slot as usize];
+            if chance <= 1.0 {
+                continue;
+            }
+            let Some(st) = self.living(i).item(slot).cloned() else { continue };
+            // RANDOM: `this.random.nextFloat() < dropChance`.
+            if self.entities[i].random.next_float() < chance {
+                // `spawnAtLocation(level, itemStack)`.
+                let at = self.entities[i].pos;
+                self.spawn_item(at, st, 10);
+                self.living_mut(i).equipment[slot as usize] = None;
+            }
+        }
     }
 
     /// `hurtServer` of a mob or a player: by its type.
