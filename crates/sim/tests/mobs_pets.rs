@@ -4,7 +4,7 @@
 
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
-use rdk_sim::mob::kinds::{feline_ext, wolf_ext};
+use rdk_sim::mob::kinds::{feline_ext, parrot_ext, wolf_ext};
 use rdk_sim::world::Stack;
 use rdk_sim::{LegacyRandom, MobOptions, PlayerOptions, Rules, Sim, Slot};
 use std::sync::{Arc, OnceLock};
@@ -403,4 +403,77 @@ fn an_ocelot_runs_from_a_player() {
         fled |= t.sim.mob_by_id(o).unwrap().goals.is_running("OcelotAvoidEntityGoal");
     }
     assert!(fled);
+}
+
+// Parrots.
+
+/// `Parrot.finalizeSpawn`: `Util.getRandom(Variant.values(), level.getRandom())` is a
+/// `nextInt(5)`, then `AgeableMob`'s (no baby: `AgeableMobGroupData(false)`) and `Mob`'s
+/// `triangle` and `nextFloat`.
+#[test]
+fn summoning_a_parrot_draws_its_variant_from_the_level() {
+    let mut t = T::new();
+    t.sim.seed_level_random(5);
+    let mut r = LegacyRandom::new(5);
+    let p = t.summon("parrot", [0.5, 1.0, 0.5]);
+    let v = r.next_int(5) as usize;
+    r.triangle(0.0, 0.11485000000000001);
+    r.next_float();
+    assert_eq!(t.sim.level_random().next_long(), r.next_long());
+    assert_eq!(parrot_ext(&t.sim, p).unwrap().variant, v);
+}
+
+/// `Parrot.mobInteract` with seeds: the eating sound's pitch (two `nextFloat`s), then
+/// `nextInt(10) == 0` tames it; all on the parrot's own generator.
+#[test]
+fn seeds_tame_a_parrot_one_time_in_ten() {
+    let mut t = T::new();
+    let pl = t.player([0.5, 1.0, 2.5], Some(("wheat_seeds", 64)));
+    let p = t.summon("parrot", [0.5, 1.0, 0.5]);
+    let mut n = 0;
+    while t.owner(p).is_none() {
+        let mut r = t.sim.entity_random(p).unwrap();
+        r.next_float();
+        r.next_float();
+        let expect = r.next_int(10) == 0;
+        assert!(t.sim.interact_mob(p, pl, Slot::MainHand));
+        assert_eq!(t.owner(p).is_some(), expect);
+        assert_eq!(t.sim.entity_random(p).unwrap().next_long(), r.next_long());
+        n += 1;
+        assert!(n < 200);
+    }
+    assert_eq!(t.hand(pl).unwrap().count, 64 - n);
+}
+
+/// `Parrot.mobInteract` with a cookie (`#parrot_poisonous_food`): poison, then damage of
+/// `Float.MAX_VALUE` from the player.
+#[test]
+fn a_cookie_kills_a_parrot() {
+    let mut t = T::new();
+    let pl = t.player([0.5, 1.0, 2.5], Some(("cookie", 1)));
+    let p = t.summon("parrot", [0.5, 1.0, 0.5]);
+    assert!(t.sim.interact_mob(p, pl, Slot::MainHand));
+    assert!(!t.alive(p));
+    assert!(t.hand(pl).is_none());
+}
+
+/// `Parrot.calculateFlapping`: off the ground and falling, its fall is cut to 0.6 each tick.
+/// One tick in the air from rest: `(0 - 0.08) * 0.98 * 0.6`.
+#[test]
+fn a_parrot_flaps_to_slow_its_fall() {
+    let mut t = T::new();
+    let p = t.summon("parrot", [0.5, 8.0, 0.5]);
+    t.sim.run(1);
+    let vy = t.sim.entities().iter().find(|e| e.uid == p).unwrap().vel[1];
+    assert!((vy - -0.08 * 0.98 * 0.6).abs() < 1e-6, "{vy}");
+}
+
+/// `ShoulderRidingEntity.tick` counts ticks up before `super.tick()`: a parrot may sit on a
+/// shoulder after 100.
+#[test]
+fn a_parrot_counts_its_ride_cooldown() {
+    let mut t = T::new();
+    let p = t.summon("parrot", [0.5, 1.0, 0.5]);
+    t.sim.run(101);
+    assert_eq!(parrot_ext(&t.sim, p).unwrap().ride_cooldown_counter, 101);
 }

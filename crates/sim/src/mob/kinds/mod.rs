@@ -6,6 +6,7 @@
 mod armadillo;
 mod cow;
 mod feline;
+mod parrot;
 mod silverfish;
 mod tamable;
 mod wolf;
@@ -13,6 +14,7 @@ mod wolf;
 pub use armadillo::{Armadillo, ArmadilloExt, ArmadilloState};
 pub use cow::Cow;
 pub use feline::{Cat, CatRelaxOnOwnerGoal, CatTemptGoal, FelineAvoidEntityGoal, FelineExt, Ocelot, OcelotTemptGoal, feline_ext};
+pub use parrot::{PARROT_VARIANTS, Parrot, ParrotExt, ParrotWanderGoal, parrot_ext};
 pub use silverfish::Silverfish;
 pub use tamable::TamableAnimalPanicGoal;
 pub use wolf::{Wolf, WolfAvoidEntityGoal, WolfExt, wolf_ext};
@@ -36,6 +38,7 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
         "minecraft:cat" => &Cat,
         "minecraft:cow" => &Cow,
         "minecraft:ocelot" => &Ocelot,
+        "minecraft:parrot" => &Parrot,
         "minecraft:silverfish" => &Silverfish,
         "minecraft:wolf" => &Wolf,
         _ => &Unported,
@@ -48,6 +51,7 @@ pub const COPIED: &[&str] = &[
     "minecraft:cat",
     "minecraft:cow",
     "minecraft:ocelot",
+    "minecraft:parrot",
     "minecraft:silverfish",
     "minecraft:wolf",
 ];
