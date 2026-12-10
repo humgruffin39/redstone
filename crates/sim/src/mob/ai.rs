@@ -231,9 +231,7 @@ impl Sim {
             self.mob_reset_ambient_sound_time(i);
             // `playAmbientSound`: `makeSound` draws the pitch only for a sound that is not null.
             let kind = self.mob_kind(i);
-            if kind.has_ambient_sound(self, i) {
-                self.voice_pitch(i);
-            }
+            kind.play_ambient_sound(self, i);
         }
     }
 
@@ -266,9 +264,16 @@ impl Sim {
         if self.mob(i).can_pick_up_loot && self.is_alive(i) && self.rule_on("mob_griefing", true) {
             let area = super::sensing::inflate(&self.entities[i].aabb(), 1.0, 0.0, 1.0);
             let items = self.entities_in(&area, |e| matches!(e.kind, EntityKind::Item { .. }));
-            if !items.is_empty() {
-                let p = self.entities[i].block_pos();
-                self.note(p, "a mob that picks up loot would pick up items here, which the simulator does not copy");
+            let uids: Vec<u64> = items.iter().map(|&j| self.entities[j].uid).collect();
+            for uid in uids {
+                // `!isRemoved() && !getItem().isEmpty() && !hasPickUpDelay()`.
+                let Some(j) = self.index_of(uid) else { continue };
+                let ready = self.entities[j].alive
+                    && matches!(&self.entities[j].kind, EntityKind::Item { stack, pickup_delay, .. } if stack.count > 0 && *pickup_delay == 0);
+                if ready && self.is_alive(i) {
+                    let kind = self.mob_kind(i);
+                    kind.pick_up_item(self, i, j);
+                }
             }
         }
         if self.mob(i).ageable {
@@ -423,6 +428,15 @@ impl Sim {
     /// `Mob.doHurtTarget`: the attack damage as `mob_attack` damage, and the extra knockback of
     /// `attack_knockback`, along the mob's yaw.
     pub fn mob_do_hurt_target(&mut self, i: usize, j: usize) -> bool {
+        let kind = self.mob_kind(i);
+        if let Some(hurt) = kind.do_hurt_target(self, i, j) {
+            return hurt;
+        }
+        self.mob_do_hurt_target_base(i, j)
+    }
+
+    /// `Mob.doHurtTarget` itself, under a type's own.
+    pub fn mob_do_hurt_target_base(&mut self, i: usize, j: usize) -> bool {
         let dmg = self.living(i).attributes.value("minecraft:attack_damage") as f32;
         if self.living(i).item(crate::living::Slot::MainHand).is_some() {
             let p = self.entities[i].block_pos();

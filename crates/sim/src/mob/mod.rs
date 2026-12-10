@@ -530,6 +530,60 @@ pub trait MobKind: Debug + Sync {
         sim.living(i).dead_or_dying()
     }
 
+    /// `playAmbientSound`: by default `makeSound(getAmbientSound())`, which draws a pitch for a
+    /// sound that is not null. Types whose `getAmbientSound` draws override this.
+    fn play_ambient_sound(&self, sim: &mut Sim, i: usize) {
+        if self.has_ambient_sound(sim, i) {
+            sim.voice_pitch(i);
+        }
+    }
+
+    /// `mobInteract(player, hand)`, as [`Sim::interact_mob`] runs it: whether the click was
+    /// used. By default `Animal`'s (food makes an adult fall in love or a baby grow) or `Mob`'s
+    /// (nothing).
+    fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
+        sim.animal_mob_interact(i, player, hand)
+    }
+
+    /// The type's own `doHurtTarget`, or `None` for `Mob.doHurtTarget`.
+    fn do_hurt_target(&self, _sim: &mut Sim, _i: usize, _target: usize) -> Option<bool> {
+        None
+    }
+
+    /// A type's `actuallyHurt` that does not call `super` (a wolf's armor takes the hit): true
+    /// when it handled the damage in full.
+    fn replaces_actually_hurt(&self, _sim: &mut Sim, _i: usize, _src: &DamageSource, _damage: f32) -> bool {
+        false
+    }
+
+    /// What the type's `setTarget` does before `Mob.setTarget`.
+    fn on_set_target(&self, _sim: &mut Sim, _i: usize, _target: Option<usize>) {}
+
+    /// `Animal.canMate`.
+    fn can_mate(&self, sim: &Sim, i: usize, partner: usize) -> bool {
+        sim.animal_can_mate_default(i, partner)
+    }
+
+    /// `HurtByTargetGoal.alertOther(other, hurtByMob)` of mob `i`'s goal.
+    fn alert_other(&self, sim: &mut Sim, _i: usize, other: usize, hurt_by: Option<usize>) {
+        sim.mob_set_target(other, hurt_by);
+    }
+
+    /// `Mob.aiStep`'s pickup for one item entity in reach (`wantsToPickUp`, then `pickUpItem`),
+    /// for a mob that can pick up loot.
+    fn pick_up_item(&self, sim: &mut Sim, i: usize, _item: usize) {
+        let p = sim.entities[i].block_pos();
+        sim.note(p, "a mob that picks up loot would pick up items here, which the simulator does not copy");
+    }
+
+    /// What the type's `dropAllDeathLoot` does before `LivingEntity.dropAllDeathLoot`.
+    fn before_death_loot(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// `Llama.getStrength`, which a wolf asks before fleeing it.
+    fn llama_strength(&self, _sim: &Sim, _i: usize) -> i32 {
+        0
+    }
+
     /// The kind's own state for a new mob.
     fn new_ext(&self) -> Option<Box<dyn MobExt>> {
         None
@@ -734,6 +788,8 @@ impl Sim {
 
     /// `setTarget`.
     pub fn mob_set_target(&mut self, i: usize, target: Option<usize>) {
+        let kind = self.mob_kind(i);
+        kind.on_set_target(self, i, target);
         let uid = target.map(|j| self.entities[j].uid);
         self.mob_mut(i).target = uid;
     }
