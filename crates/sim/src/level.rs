@@ -130,6 +130,8 @@ impl Sim {
                 self.update_indirect_neighbour_shapes(state, pos, nf, limit - 1);
             }
             self.record(pos, old, now, id);
+            // `ServerLevel.onBlockStateChange` -> `updatePOIOnBlockStateChange`.
+            self.update_poi_on_block_state_change(pos, old, now);
         }
         true
     }

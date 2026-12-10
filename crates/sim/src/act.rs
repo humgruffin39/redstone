@@ -26,6 +26,8 @@ impl Sim {
             return;
         }
         self.path_types.get_mut().invalidate(pos);
+        // `PoiManager.checkConsistencyWithBlocks` as the chunk loads: its points follow its blocks.
+        self.update_poi_on_block_state_change(pos, old, state);
         if self.has_be(old) {
             self.bes.remove(pos);
         }

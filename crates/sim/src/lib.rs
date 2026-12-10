@@ -53,6 +53,7 @@ mod portal;
 mod projectile;
 mod placing;
 mod placement;
+pub mod poi;
 mod using;
 mod push;
 mod shapes;
@@ -74,6 +75,7 @@ pub use shot::{Bullet, Trident};
 pub use still::{Cloud, Shown};
 pub use using::Player;
 pub use mob::{MobKind, MobOptions, PlayerOptions, PlayerState, SpawnReason};
+pub use poi::{Occupancy, PoiRandom, PoiRecord, PoiType};
 mod rail;
 mod random;
 mod rod;
@@ -367,6 +369,8 @@ pub struct Sim {
     /// `ServerLevel.pathTypesByPosCache`, in a cell so a search can fill it while the world is
     /// only read.
     pub(crate) path_types: std::cell::RefCell<path::PathTypeCache>,
+    /// `ServerLevel.getPoiManager()`.
+    pub(crate) poi: poi::PoiManager,
 }
 
 impl Sim {
@@ -415,6 +419,7 @@ impl Sim {
             player: using::Player::default(),
             day: time::Day::default(),
             path_types: Default::default(),
+            poi: Default::default(),
         }
     }
 
