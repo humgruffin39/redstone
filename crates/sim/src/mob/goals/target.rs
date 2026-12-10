@@ -238,8 +238,16 @@ impl HurtByTargetGoal {
         let p = sim.entities[me].pos;
         let unit = [p[0], p[1], p[2], p[0] + 1.0, p[1] + 1.0, p[2] + 1.0];
         let area = inflate(&unit, within, 10.0, within);
-        let own = sim.living(me).info.id;
-        let nearby = sim.living_in(&area, EntityFilter::Type(own));
+        // `getEntitiesOfClass(this.mob.getClass(), ...)`: subclasses too.
+        let own_class = sim.type_classes(sim.living(me).info.id).first().cloned();
+        let nearby: Vec<usize> = sim
+            .living_in(&area, EntityFilter::Living)
+            .into_iter()
+            .filter(|&o| match &own_class {
+                Some(c) => sim.type_classes(sim.living(o).info.id).contains(c),
+                None => sim.living(o).info.id == sim.living(me).info.id,
+            })
+            .collect();
         let hurt_by = sim.living(me).last_hurt_by_mob;
         for other in nearby {
             if other == me || sim.is_spectator(other) || sim.mob(other).target.is_some() {

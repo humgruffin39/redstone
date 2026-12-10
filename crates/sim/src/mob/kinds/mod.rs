@@ -19,11 +19,13 @@ mod horse;
 mod phantom;
 mod shulker;
 mod silverfish;
+mod skeleton;
 mod spider;
 mod squid;
 mod sulfur_cube;
 mod vex;
 pub mod villager;
+mod zombie;
 
 pub use armadillo::{Armadillo, ArmadilloExt, ArmadilloState};
 pub use bat::{Bat, BatExt};
@@ -52,6 +54,11 @@ pub use squid::{GlowSquid, Squid, SquidExt};
 pub use sulfur_cube::{SulfurCube, SulfurState};
 pub use vex::{Vex, VexExt};
 pub use villager::{Villager, VillagerExt};
+pub use skeleton::{Bogged, Parched, Skeleton, SkeletonExt, Stray, WitherSkeleton};
+pub use zombie::{
+    Drowned, Giant, Husk, PROFESSIONS, SpearUseGoal, Variant as ZombieVariant, Zombie, ZombieExt, ZombieGroupData,
+    ZombieVillager, ZombifiedPiglin,
+};
 
 use super::MobKind;
 
@@ -95,13 +102,24 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
         "minecraft:trader_llama" => &Equine(EquineType::TraderLlama),
         "minecraft:zombie_horse" => &Equine(EquineType::ZombieHorse),
         "minecraft:silverfish" => &Silverfish,
+        "minecraft:bogged" => &Bogged,
+        "minecraft:drowned" => &Drowned,
+        "minecraft:giant" => &Giant,
+        "minecraft:husk" => &Husk,
+        "minecraft:parched" => &Parched,
+        "minecraft:skeleton" => &Skeleton,
         "minecraft:slime" => &Slime,
         "minecraft:spider" => &Spider,
         "minecraft:squid" => &Squid,
+        "minecraft:stray" => &Stray,
         "minecraft:sulfur_cube" => &SulfurCube,
         "minecraft:tropical_fish" => &fish::TROPICAL_FISH,
         "minecraft:vex" => &Vex,
         "minecraft:villager" => &Villager,
+        "minecraft:wither_skeleton" => &WitherSkeleton,
+        "minecraft:zombie" => &Zombie,
+        "minecraft:zombie_villager" => &ZombieVillager,
+        "minecraft:zombified_piglin" => &ZombifiedPiglin,
         _ => &Unported,
     }
 }
@@ -111,35 +129,46 @@ pub const COPIED: &[&str] = &[
     "minecraft:armadillo",
     "minecraft:bat",
     "minecraft:blaze",
+    "minecraft:bogged",
     "minecraft:cave_spider",
     "minecraft:cod",
     "minecraft:cow",
     "minecraft:dolphin",
     "minecraft:donkey",
+    "minecraft:drowned",
     "minecraft:elder_guardian",
     "minecraft:ender_dragon",
     "minecraft:endermite",
     "minecraft:ghast",
+    "minecraft:giant",
     "minecraft:glow_squid",
     "minecraft:guardian",
     "minecraft:happy_ghast",
     "minecraft:horse",
+    "minecraft:husk",
     "minecraft:llama",
     "minecraft:magma_cube",
     "minecraft:mule",
+    "minecraft:parched",
     "minecraft:phantom",
     "minecraft:pufferfish",
     "minecraft:salmon",
     "minecraft:shulker",
     "minecraft:silverfish",
+    "minecraft:skeleton",
     "minecraft:skeleton_horse",
     "minecraft:slime",
     "minecraft:spider",
     "minecraft:squid",
+    "minecraft:stray",
     "minecraft:sulfur_cube",
     "minecraft:trader_llama",
     "minecraft:tropical_fish",
     "minecraft:vex",
     "minecraft:villager",
+    "minecraft:wither_skeleton",
+    "minecraft:zombie",
     "minecraft:zombie_horse",
+    "minecraft:zombie_villager",
+    "minecraft:zombified_piglin",
 ];

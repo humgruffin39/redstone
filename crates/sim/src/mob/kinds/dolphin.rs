@@ -533,7 +533,7 @@ impl MobKind for Dolphin {
     }
 
     /// `AgeableWaterCreature.isPushedByFluid`.
-    fn pushed_by_fluid(&self) -> bool {
+    fn pushed_by_fluid(&self, _sim: &Sim, _i: usize) -> bool {
         false
     }
 

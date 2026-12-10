@@ -324,9 +324,13 @@ impl Sim {
         let eye = crate::path::containing(e.pos[0], e.pos[1] + e.eye_height() as f64, e.pos[2]);
         if roll && !wet && self.can_see_sky(eye) {
             let slot = crate::living::Slot::Head;
-            if self.living(i).item(slot).is_some() {
-                let p = self.entities[i].block_pos();
-                self.note(p, "the sun wears a mob's helmet down, which the simulator does not copy");
+            if let Some(st) = self.living(i).item(slot) {
+                let max = self.p.data.item(&st.item).map_or(0, |it| it.max_damage);
+                if max > 0 && !st.components.as_deref().is_some_and(|c| c.contains("minecraft:unbreakable")) {
+                    // RANDOM: `sunBlocker.hurtAndBreak(this.random.nextInt(2), this, slot)`.
+                    let amount = self.entities[i].random.next_int(2);
+                    self.mob_hurt_equipment(i, slot, amount);
+                }
             } else {
                 // `igniteForSeconds(8.0F)`.
                 let fire = self.entities[i].fire.max(160);
@@ -505,34 +509,6 @@ impl Sim {
         let e = (m.home.y - p.y) as f64;
         let f = (m.home.z - p.z) as f64;
         d * d + e * e + f * f < (m.home_radius * m.home_radius) as f64
-    }
-
-    /// `Mob.dropCustomDeathLoot`. No player kills anything in the simulator, so only equipment
-    /// whose drop is preserved (a chance above 1, as `setGuaranteedDrop` gives a saddle put on)
-    /// may drop, each after a draw; such an item is never damaged. The killer's looting
-    /// (`processEquipmentDropChance`) and `prevent_equipment_drop` enchantments are not copied.
-    pub(crate) fn mob_drop_custom_death_loot(&mut self, i: usize) {
-        for slot in crate::living::Slot::ALL {
-            let chance = self.mob(i).drop_chances[slot as usize];
-            if chance == 0.0 {
-                continue;
-            }
-            let preserve = chance > 1.0;
-            let Some(st) = self.living(i).item(slot).filter(|s| s.count > 0).cloned() else { continue };
-            if !preserve {
-                continue;
-            }
-            // RANDOM: `this.random.nextFloat() < dropChance`.
-            if self.entities[i].random.next_float() < chance {
-                let at = self.entities[i].pos;
-                self.spawn_item(at, st, 10);
-                // `setItemSlot(slot, EMPTY)`: `onEquipItem` sends out `unequip`.
-                self.living_mut(i).equipment[slot as usize] = None;
-                let uid = self.entities[i].uid;
-                let ctx = crate::vibration::Context::of(Some(crate::vibration::Source::Entity(uid)), None);
-                self.game_event(crate::vibration::GameEvent::Unequip, at, ctx);
-            }
-        }
     }
 
     /// `Entity.getRandomX(spread)`, `getRandomY()` and `getRandomZ(spread)` in that order, from

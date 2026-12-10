@@ -189,7 +189,7 @@ macro_rules! squid_kind {
                 Some((0.5, 0.5, 0.37))
             }
 
-            fn pushed_by_fluid(&self) -> bool {
+            fn pushed_by_fluid(&self, _sim: &Sim, _i: usize) -> bool {
                 false
             }
 
