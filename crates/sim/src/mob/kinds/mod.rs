@@ -6,16 +6,20 @@
 mod armadillo;
 mod bat;
 mod cow;
+mod dragon;
 mod endermite;
 mod phantom;
+mod shulker;
 mod silverfish;
 mod vex;
 
 pub use armadillo::{Armadillo, ArmadilloExt, ArmadilloState};
 pub use bat::{Bat, BatExt};
 pub use cow::Cow;
+pub use dragon::{DragonExt, DragonPhase, EnderDragon, Part as DragonPart};
 pub use endermite::{ENDERMITE_MAX_LIFE, Endermite, EndermiteExt};
 pub use phantom::{AttackPhase, Phantom, PhantomExt};
+pub use shulker::{Shulker, ShulkerExt, progress_aabb, progress_delta_aabb};
 pub use silverfish::Silverfish;
 pub use vex::{Vex, VexExt};
 
@@ -37,8 +41,10 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
         "minecraft:armadillo" => &Armadillo,
         "minecraft:bat" => &Bat,
         "minecraft:cow" => &Cow,
+        "minecraft:ender_dragon" => &EnderDragon,
         "minecraft:endermite" => &Endermite,
         "minecraft:phantom" => &Phantom,
+        "minecraft:shulker" => &Shulker,
         "minecraft:silverfish" => &Silverfish,
         "minecraft:vex" => &Vex,
         _ => &Unported,
@@ -50,8 +56,10 @@ pub const COPIED: &[&str] = &[
     "minecraft:armadillo",
     "minecraft:bat",
     "minecraft:cow",
+    "minecraft:ender_dragon",
     "minecraft:endermite",
     "minecraft:phantom",
+    "minecraft:shulker",
     "minecraft:silverfish",
     "minecraft:vex",
 ];
