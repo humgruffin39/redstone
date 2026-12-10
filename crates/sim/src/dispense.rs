@@ -147,6 +147,12 @@ impl Sim {
             } else {
                 self.thrown(pos, st)
             }
+        } else if how.starts_with("BoatDispenseItemBehavior") {
+            if self.dispense_boat(pos, facing, &st.item) {
+                Some(Stack { count: st.count - 1, ..st })
+            } else {
+                self.thrown(pos, st)
+            }
         } else if how == "ProjectileDispenseBehavior" {
             self.dispense_projectile(pos, facing, st)
         } else if how.is_empty() || how == "equipment" {

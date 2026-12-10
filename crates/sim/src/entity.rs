@@ -46,6 +46,8 @@ pub enum EntityKind {
     /// `PrimedTnt`: the fuse, `explosionPower`, and whether its owner (the indirect source of its
     /// explosion) is a player.
     PrimedTnt { fuse: i32, power: f32, by_player: bool },
+    /// `AbstractBoat` and its subclasses, rafts and chest boats among them.
+    Boat(Box<crate::boat::Boat>),
 }
 
 /// An entity the simulator moves.
@@ -96,6 +98,26 @@ pub struct Entity {
     arrived: u64,
 }
 
+/// `Entity.canBeCollidedWith`: among the simulator's entities only a boat stands solid.
+pub(crate) fn can_be_collided_with(e: &Entity) -> bool {
+    matches!(e.kind, EntityKind::Boat(_))
+}
+
+/// `Entity.isPushable`.
+pub(crate) fn is_pushable(e: &Entity) -> bool {
+    matches!(e.kind, EntityKind::Boat(_) | EntityKind::Minecart(_))
+}
+
+/// `Entity.canCollideWith`: vehicles also bump into what can be pushed (`canVehicleCollide`), and
+/// a wind charge passes through other wind charges.
+pub(crate) fn can_collide_with(me: &Entity, other: &Entity) -> bool {
+    match me.kind {
+        EntityKind::Boat(_) | EntityKind::Minecart(_) => can_be_collided_with(other) || is_pushable(other),
+        EntityKind::WindCharge { .. } => !matches!(other.kind, EntityKind::WindCharge { .. }) && can_be_collided_with(other),
+        _ => can_be_collided_with(other),
+    }
+}
+
 pub(crate) fn cell(v: f64) -> i32 {
     v.floor() as i32
 }
@@ -124,6 +146,7 @@ impl Entity {
             EntityKind::Thrown { .. } | EntityKind::Firework { .. } => (0.25, 0.25),
             EntityKind::SmallFireball { .. } | EntityKind::WindCharge { .. } => (0.3125, 0.3125),
             EntityKind::PrimedTnt { .. } => (0.98, 0.98),
+            EntityKind::Boat(_) => (crate::boat::WIDTH, crate::boat::HEIGHT),
         }
     }
 
@@ -135,6 +158,7 @@ impl Entity {
             EntityKind::PrimedTnt { .. } => 0.15,
             EntityKind::Arrow { .. } => 0.13,
             EntityKind::WindCharge { .. } => 0.0,
+            EntityKind::Boat(_) => crate::boat::HEIGHT,
             EntityKind::Minecart(_)
             | EntityKind::Thrown { .. }
             | EntityKind::Firework { .. }
@@ -170,7 +194,11 @@ impl Entity {
         use crate::projectile::Throwable;
         match self.kind {
             EntityKind::Minecart(_) if self.in_water > 0.0 => 0.005,
-            EntityKind::FallingBlock { .. } | EntityKind::Item { .. } | EntityKind::Minecart(_) | EntityKind::PrimedTnt { .. } => {
+            EntityKind::FallingBlock { .. }
+            | EntityKind::Item { .. }
+            | EntityKind::Minecart(_)
+            | EntityKind::PrimedTnt { .. }
+            | EntityKind::Boat(_) => {
                 0.04
             }
             EntityKind::Arrow { .. } => 0.05,
@@ -189,6 +217,8 @@ pub(crate) struct CollCtx {
     pub(crate) bottom: f64,
     pub(crate) falling_block: bool,
     pub(crate) fall_distance: f64,
+    /// The entity itself, whose own box it never collides with; `None` for no entity.
+    pub(crate) who: Option<usize>,
 }
 
 /// `ClipContext.Block`: the shape a ray meets in each block.
@@ -394,6 +424,7 @@ impl Sim {
             bottom: e.pos[1],
             falling_block: matches!(e.kind, EntityKind::FallingBlock { .. }),
             fall_distance: e.fall_distance,
+            who: Some(i),
         }
     }
 
@@ -450,9 +481,59 @@ impl Sim {
         self.colliders_at(area, ctx).into_iter().map(|c| c.1).collect()
     }
 
-    /// `Level.noCollision(entity, box)` against blocks.
+    /// `Level.noCollision(entity, box)`: no block and no entity the entity collides with.
     pub(crate) fn no_collision(&self, b: &Aabb, ctx: &CollCtx) -> bool {
-        self.colliders(b, ctx).is_empty()
+        self.colliders(b, ctx).is_empty() && self.entity_colliders(ctx.who, b).is_empty()
+    }
+
+    /// `EntityGetter.getEntityCollisions`: the boxes of the entities `source` collides with that
+    /// meet `area`, or with no source those that anything collides with.
+    pub(crate) fn entity_colliders(&self, source: Option<usize>, area: &Aabb) -> Vec<Aabb> {
+        let size = ((area[3] - area[0]) + (area[4] - area[1]) + (area[5] - area[2])) / 3.0;
+        if size < 1.0e-7 {
+            return Vec::new();
+        }
+        let e = 1.0e-7;
+        let test = [area[0] - e, area[1] - e, area[2] - e, area[3] + e, area[4] + e, area[5] + e];
+        let me = source.map(|i| &self.entities[i]);
+        self.entities_in(&test, |o| match me {
+            None => can_be_collided_with(o),
+            Some(me) => !std::ptr::eq(me, o) && can_collide_with(me, o),
+        })
+        .into_iter()
+        .map(|j| self.entities[j].aabb())
+        .collect()
+    }
+
+    /// `Entity.push(Entity)`: entities `i` and `j` shove each other apart.
+    pub(crate) fn entity_push(&mut self, i: usize, j: usize) {
+        if self.entities[i].no_physics || self.entities[j].no_physics {
+            return;
+        }
+        let (a, b) = (self.entities[i].pos, self.entities[j].pos);
+        let (mut xa, mut za) = (b[0] - a[0], b[2] - a[2]);
+        let mut dd = xa.abs().max(za.abs());
+        if dd < 0.01f32 as f64 {
+            return;
+        }
+        dd = dd.sqrt();
+        xa /= dd;
+        za /= dd;
+        let pow = (1.0 / dd).min(1.0);
+        xa *= pow;
+        za *= pow;
+        xa *= 0.05f32 as f64;
+        za *= 0.05f32 as f64;
+        if is_pushable(&self.entities[i]) {
+            let v = &mut self.entities[i].vel;
+            v[0] -= xa;
+            v[2] -= za;
+        }
+        if is_pushable(&self.entities[j]) {
+            let v = &mut self.entities[j].vel;
+            v[0] += xa;
+            v[2] += za;
+        }
     }
 
     /// `BlockGetter.clip`: the first block, walking the cells from `from` to `to`, whose shape
@@ -504,7 +585,8 @@ impl Sim {
             b[4] + delta[1].max(0.0),
             b[5] + delta[2].max(0.0),
         ];
-        let boxes = self.colliders(&swept, ctx);
+        let mut boxes = self.entity_colliders(ctx.who, &swept);
+        boxes.extend(self.colliders(&swept, ctx));
         if boxes.is_empty() {
             return delta;
         }
@@ -712,6 +794,10 @@ impl Sim {
     /// `Entity.checkFallDamage`: falling adds up until the entity lands on `on`, which then
     /// feels the fall.
     fn check_fall_damage(&mut self, i: usize, dy: f64, on: StateId) {
+        if let EntityKind::Boat(_) = self.entities[i].kind {
+            self.boat_fall(i, dy);
+            return;
+        }
         if !self.is_in_water(i) && dy < 0.0 {
             self.entities[i].fall_distance -= dy as f32 as f64;
         }
@@ -991,6 +1077,7 @@ impl Sim {
                 EntityKind::Item { .. } => self.item_tick(i),
                 EntityKind::Minecart(_) => self.minecart_tick(i),
                 EntityKind::PrimedTnt { .. } => self.tnt_tick(i),
+                EntityKind::Boat(_) => self.boat_tick(i),
                 _ => self.projectile_tick(i),
             }
             self.ctx = saved;
@@ -1001,5 +1088,11 @@ impl Sim {
     /// The entities alive now.
     pub fn entities(&self) -> &[Entity] {
         &self.entities
+    }
+
+    /// The entities, to set up checks with.
+    #[doc(hidden)]
+    pub fn entities_mut_for_tests(&mut self) -> &mut [Entity] {
+        &mut self.entities
     }
 }

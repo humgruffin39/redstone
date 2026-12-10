@@ -262,6 +262,7 @@ impl Sim {
     pub(crate) fn cart_inv(&self, i: usize) -> Option<&Inventory> {
         match &self.entities[i].kind {
             EntityKind::Minecart(c) if c.kind.container_size() > 0 => Some(&c.items),
+            EntityKind::Boat(b) => b.items.as_ref(),
             _ => None,
         }
     }
@@ -269,6 +270,7 @@ impl Sim {
     pub(crate) fn cart_inv_mut(&mut self, i: usize) -> Option<&mut Inventory> {
         match &mut self.entities[i].kind {
             EntityKind::Minecart(c) if c.kind.container_size() > 0 => Some(&mut c.items),
+            EntityKind::Boat(b) => b.items.as_mut(),
             _ => None,
         }
     }
@@ -732,14 +734,27 @@ impl Sim {
         }
     }
 
-    /// `OldMinecartBehavior.pushAndPickupEntities`: minecarts touching this one are pushed.
-    /// Among the simulator's entities only minecarts can be pushed or ridden in.
+    /// `OldMinecartBehavior.pushAndPickupEntities`: a plain minecart moving fast enough picks up
+    /// what it can carry and pushes the rest it touches; any other pushes only minecarts.
     fn push_and_pickup_entities(&mut self, i: usize) {
         let b = self.entities[i].aabb();
         let r = 0.2f32 as f64;
         let hitbox = [b[0] - r, b[1], b[2] - r, b[3] + r, b[4], b[5] + r];
-        // Both branches, the rideable minecart moving fast enough to pick up a mob and the
-        // others, push only minecarts here: every one is `isPushable`, and none rides.
+        let v = self.entities[i].vel;
+        if self.cart(i).kind == CartKind::Minecart && v[0] * v[0] + v[2] * v[2] >= 0.01 {
+            for j in self.entities_in(&hitbox, crate::entity::is_pushable) {
+                if j == i {
+                    continue;
+                }
+                if matches!(self.entities[j].kind, EntityKind::Minecart(_)) {
+                    self.minecart_push(j, i);
+                } else {
+                    let at = self.entities[i].block_pos();
+                    self.note(at, "a moving minecart picks up a boat to carry, which the simulator does not copy");
+                }
+            }
+            return;
+        }
         let found = self.entities_in(&hitbox, |e| matches!(e.kind, EntityKind::Minecart(_)));
         for j in found {
             if j != i {
@@ -956,8 +971,11 @@ impl Sim {
     /// around `at`, picked at random when there are several.
     pub(crate) fn entity_container_at(&mut self, pos: Pos, at: [f64; 3]) -> Option<usize> {
         let area = [at[0] - 0.5, at[1] - 0.5, at[2] - 0.5, at[0] + 0.5, at[1] + 0.5, at[2] + 0.5];
-        let found =
-            self.entities_in(&area, |e| matches!(&e.kind, EntityKind::Minecart(c) if c.kind.container_size() > 0));
+        let found = self.entities_in(&area, |e| match &e.kind {
+            EntityKind::Minecart(c) => c.kind.container_size() > 0,
+            EntityKind::Boat(b) => b.items.is_some(),
+            _ => false,
+        });
         if found.is_empty() {
             return None;
         }

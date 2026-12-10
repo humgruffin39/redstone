@@ -240,7 +240,7 @@ fn shape_clip(boxes: &[Aabb], from: [f64; 3], to: [f64; 3], pos: Pos) -> Option<
 
 /// `CollisionContext.empty()`: scaffolding counts as stood on, powder snow as empty.
 pub(crate) fn empty_ctx() -> CollCtx {
-    CollCtx { bottom: f64::INFINITY, falling_block: false, fall_distance: 0.0 }
+    CollCtx { bottom: f64::INFINITY, falling_block: false, fall_distance: 0.0, who: None }
 }
 
 /// `ProjectileUtil.computeMargin`.
@@ -584,7 +584,7 @@ impl Sim {
     fn arrow_should_fall(&self, i: usize) -> bool {
         let p = self.entities[i].pos;
         let area = inflate(&[p[0], p[1], p[2], p[0], p[1], p[2]], 0.06);
-        self.in_ground(i) && self.colliders(&area, &empty_ctx()).is_empty()
+        self.in_ground(i) && self.no_collision(&area, &empty_ctx())
     }
 
     /// `AbstractArrow.startFalling`.

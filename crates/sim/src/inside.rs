@@ -539,6 +539,10 @@ impl Sim {
                     }
                 } else if info.is_a("EndGatewayBlock") {
                     self.gateway_entity_inside(i, p);
+                } else if info.is_a("LilyPadBlock") && matches!(self.entities[i].kind, crate::entity::EntityKind::Boat(_)) {
+                    // `LilyPadBlock.entityInside`: a boat breaks it, dropping it.
+                    let by = Some(crate::vibration::Source::Entity(self.entities[i].uid));
+                    self.destroy_block_by(p, true, by, crate::level::UPDATE_LIMIT);
                 } else if NOT_FOR_ITEMS.iter().any(|c| info.is_a(c)) {
                     // These act only on mobs, players, boats, arrows or minecarts.
                 } else if info.overrides("entityInside") {

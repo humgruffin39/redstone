@@ -630,7 +630,7 @@ impl Sim {
         if self.is_air(s) || self.id_is(s, "minecraft:water") {
             return true;
         }
-        let ctx = crate::entity::CollCtx { bottom: y as f64, falling_block: false, fall_distance: 0.0 };
+        let ctx = crate::entity::CollCtx { bottom: y as f64, falling_block: false, fall_distance: 0.0, who: None };
         self.collision_boxes(s, pos, &ctx).is_empty()
     }
 

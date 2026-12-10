@@ -212,7 +212,7 @@ impl Sim {
     }
 
     /// `Level.isUnobstructed(state, pos, context)`: no entity that blocks building, which among
-    /// the simulator's entities are falling blocks, minecarts and primed TNT, meets the state's collision
+    /// the simulator's entities are falling blocks, minecarts, boats and primed TNT, meets the state's collision
     /// shape here.
     pub(crate) fn unobstructed(&self, s: StateId, pos: Pos) -> bool {
         let o = [pos.x as f64, pos.y as f64, pos.z as f64];
@@ -223,7 +223,10 @@ impl Sim {
             .collect();
         !self.entities.iter().any(|e| {
             e.alive
-                && matches!(e.kind, EntityKind::FallingBlock { .. } | EntityKind::Minecart(_) | EntityKind::PrimedTnt { .. })
+                && matches!(
+                    e.kind,
+                    EntityKind::FallingBlock { .. } | EntityKind::Minecart(_) | EntityKind::PrimedTnt { .. } | EntityKind::Boat(_)
+                )
                 && boxes.iter().any(|b| intersects(b, &e.aabb()))
         })
     }

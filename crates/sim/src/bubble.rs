@@ -106,6 +106,10 @@ impl Sim {
         if self.projectile_bubble(i, open, drag) {
             return;
         }
+        if open && matches!(self.entities[i].kind, crate::entity::EntityKind::Boat(_)) {
+            self.boat_above_bubble(i, drag);
+            return;
+        }
         let v = &mut self.entities[i].vel;
         v[1] = match (open, drag) {
             (true, true) => (-0.9f64).max(v[1] - 0.03),
