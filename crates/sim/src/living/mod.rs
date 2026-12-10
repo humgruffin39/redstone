@@ -394,7 +394,11 @@ impl Living {
             if m.is_baby() {
                 return (m.baby_dims.0, m.baby_dims.1);
             }
-            let (w, h, _) = m.kind.dims(m, (self.info.width, self.info.height, self.info.eye_height));
+            // `getDefaultDimensions(pose)`, scaled by a type that scales its own (a salmon's size,
+            // a pufferfish's puff), then a type whose size changes otherwise.
+            let s = m.kind.dims_scale(m);
+            let base = (self.info.width * s, self.info.height * s, self.info.eye_height * s);
+            let (w, h, _) = m.kind.dims(m, base);
             return (w, h);
         }
         (self.info.width, self.info.height)
@@ -416,7 +420,9 @@ impl Living {
             if m.is_baby() {
                 return m.baby_dims.2;
             }
-            return m.kind.dims(m, (self.info.width, self.info.height, self.info.eye_height)).2;
+            let s = m.kind.dims_scale(m);
+            let base = (self.info.width * s, self.info.height * s, self.info.eye_height * s);
+            return m.kind.dims(m, base).2;
         }
         // A dying mannequin keeps `Avatar.DEFAULT_EYE_HEIGHT`.
         self.info.eye_height

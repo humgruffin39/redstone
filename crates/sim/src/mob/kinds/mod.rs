@@ -8,8 +8,10 @@ mod bat;
 mod blaze;
 mod cow;
 mod cube;
+mod dolphin;
 mod dragon;
 mod endermite;
+mod fish;
 mod ghast;
 mod guardian;
 mod happy_ghast;
@@ -33,6 +35,11 @@ pub use guardian::{ElderGuardian, Guardian, GuardianExt};
 pub use happy_ghast::{HappyGhast, HappyGhastExt};
 pub use phantom::{AttackPhase, Phantom, PhantomExt};
 pub use shulker::{Shulker, ShulkerExt, progress_aabb, progress_delta_aabb};
+pub use dolphin::{Dolphin, DolphinExt};
+pub use fish::{
+    DYE_COLORS, Fish, FishExt, FishType, SalmonVariant, TROPICAL_PATTERNS, common_tropical_variant,
+    pack_tropical_variant, tropical_colors, tropical_pattern,
+};
 pub use silverfish::Silverfish;
 pub use spider::{CaveSpider, Spider, SpiderExt};
 pub use squid::{GlowSquid, Squid, SquidExt};
@@ -58,7 +65,9 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
         "minecraft:bat" => &Bat,
         "minecraft:blaze" => &Blaze,
         "minecraft:cave_spider" => &CaveSpider,
+        "minecraft:cod" => &fish::COD,
         "minecraft:cow" => &Cow,
+        "minecraft:dolphin" => &Dolphin,
         "minecraft:elder_guardian" => &ElderGuardian,
         "minecraft:ender_dragon" => &EnderDragon,
         "minecraft:endermite" => &Endermite,
@@ -68,12 +77,15 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
         "minecraft:happy_ghast" => &HappyGhast,
         "minecraft:magma_cube" => &MagmaCube,
         "minecraft:phantom" => &Phantom,
+        "minecraft:pufferfish" => &fish::PUFFERFISH,
+        "minecraft:salmon" => &fish::SALMON,
         "minecraft:shulker" => &Shulker,
         "minecraft:silverfish" => &Silverfish,
         "minecraft:slime" => &Slime,
         "minecraft:spider" => &Spider,
         "minecraft:squid" => &Squid,
         "minecraft:sulfur_cube" => &SulfurCube,
+        "minecraft:tropical_fish" => &fish::TROPICAL_FISH,
         "minecraft:vex" => &Vex,
         _ => &Unported,
     }
@@ -85,7 +97,9 @@ pub const COPIED: &[&str] = &[
     "minecraft:bat",
     "minecraft:blaze",
     "minecraft:cave_spider",
+    "minecraft:cod",
     "minecraft:cow",
+    "minecraft:dolphin",
     "minecraft:elder_guardian",
     "minecraft:ender_dragon",
     "minecraft:endermite",
@@ -95,11 +109,14 @@ pub const COPIED: &[&str] = &[
     "minecraft:happy_ghast",
     "minecraft:magma_cube",
     "minecraft:phantom",
+    "minecraft:pufferfish",
+    "minecraft:salmon",
     "minecraft:shulker",
     "minecraft:silverfish",
     "minecraft:slime",
     "minecraft:spider",
     "minecraft:squid",
     "minecraft:sulfur_cube",
+    "minecraft:tropical_fish",
     "minecraft:vex",
 ];

@@ -1330,6 +1330,7 @@ impl Sim {
             self.water_splash(i);
         }
         self.entities[i].was_touching_water = in_water;
+        // `isPushedByFluid`: a water animal's own swimming is all that moves it.
         if self.is_mob(i) && !self.mob_kind(i).pushed_by_fluid() {
             return;
         }

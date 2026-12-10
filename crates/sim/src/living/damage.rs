@@ -442,7 +442,8 @@ impl Sim {
     pub(crate) fn drop_all_death_loot(&mut self, i: usize, src: &DamageSource) {
         let l = self.living(i);
         // `shouldDropLoot`.
-        if !l.is_baby() && self.rule_on("mob_drops", true) && !l.info.no_loot_table {
+        let drops = !l.is_baby() && self.rule_on("mob_drops", true);
+        if drops && !l.info.no_loot_table {
             let table = format!("minecraft:entities/{}", l.id.trim_start_matches("minecraft:"));
             let at = self.entities[i].pos;
             let type_of = |sim: &Sim, u: Option<u64>| u.and_then(|u| sim.index_of(u)).map(|j| sim.entity_type_id(j));
@@ -463,6 +464,9 @@ impl Sim {
                     self.spawn_item(at, st, 10);
                 }
             }
+        }
+        if drops && self.is_mob(i) {
+            self.mob_drop_custom_death_loot(i);
         }
         let _ = src;
         // `dropEquipment` drops nothing for a plain `LivingEntity`; `dropExperience` awards orbs

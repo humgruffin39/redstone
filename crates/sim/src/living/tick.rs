@@ -269,12 +269,12 @@ impl Sim {
                         self.living_mut(i).air = 0;
                         self.living_hurt(i, &DamageSource::of("minecraft:drown"), 2.0);
                     }
-                } else if self.living(i).air < 300 {
+                } else if self.living(i).air < self.max_air_supply(i) {
                     // `MobEffectUtil.shouldEffectsRefillAirsupply`: not under breath of the
                     // nautilus.
                     if !self.living(i).has_effect("minecraft:breath_of_the_nautilus") {
-                        let l = self.living_mut(i);
-                        l.air = (l.air + 4).min(300);
+                        let air = self.increase_air_supply(i);
+                        self.living_mut(i).air = air;
                     }
                 }
                 if !self.entities[i].alive {
@@ -286,9 +286,9 @@ impl Sim {
                 {
                     self.entity_stop_riding(i);
                 }
-            } else if self.living(i).air < 300 {
-                let l = self.living_mut(i);
-                l.air = (l.air + 4).min(300);
+            } else if self.living(i).air < self.max_air_supply(i) {
+                let air = self.increase_air_supply(i);
+                self.living_mut(i).air = air;
             }
             let p = self.entities[i].block_pos();
             if self.living(i).last_pos != Some(p) {
@@ -340,6 +340,17 @@ impl Sim {
                 );
             }
         }
+    }
+
+    /// `getMaxAirSupply`: 300, or the mob type's own.
+    pub(crate) fn max_air_supply(&self, i: usize) -> i32 {
+        if self.is_mob(i) { self.mob_kind(i).max_air_supply() } else { 300 }
+    }
+
+    /// `increaseAirSupply(getAirSupply())`: four more up to the most, or the mob type's own.
+    fn increase_air_supply(&self, i: usize) -> i32 {
+        let air = self.living(i).air;
+        if self.is_mob(i) { self.mob_kind(i).increase_air_supply(air) } else { (air + 4).min(300) }
     }
 
     /// `decreaseAirSupply`: respiration's oxygen bonus may spare a breath.
