@@ -291,7 +291,10 @@ fn an_explosion_destroys_items_unless_they_resist_it() {
         .entities()
         .iter()
         .filter_map(|e| match &e.kind {
-            EntityKind::Item { stack, .. } => Some((stack.item.clone(), e.vel)),
+            // The floor the blast breaks drops too; only the two thrown in count here.
+            EntityKind::Item { stack, .. } if ["minecraft:stone", "minecraft:nether_star"].contains(&stack.item.as_str()) => {
+                Some((stack.item.clone(), e.vel))
+            }
             _ => None,
         })
         .collect();

@@ -5,7 +5,7 @@ use crate::Sim;
 use crate::vibration::{GameEvent, Source};
 use crate::blocks::{Kind, P};
 use crate::level::{UPDATE_LIMIT, flag};
-use crate::world::{Data, Stack};
+use crate::world::{BlockEntity, Data, Stack};
 use rdk_core::Pos;
 use rdk_core::data::StateId;
 use rdk_core::nbt::Nbt;
@@ -26,8 +26,8 @@ impl Sim {
 
     /// A player breaks a block holding `tool`, `None` for an empty hand, as
     /// `ServerPlayerGameMode.destroyBlock`: the block's `playerWillDestroy`, its removal, `destroy`,
-    /// then, when the tool is right for its drops, `playerDestroy`, which drops it. Tools carry no
-    /// enchantments. Returns false only for air and for a game master block.
+    /// then, when the tool is right for its drops, `playerDestroy`, which drops it by its loot table,
+    /// which reads the tool's enchantments. Returns false only for air and for a game master block.
     pub fn mine_with(&mut self, pos: Pos, tool: Option<&Stack>) -> bool {
         let s = self.get(pos);
         if self.is_air(s) {
@@ -36,7 +36,7 @@ impl Sim {
         if self.p.info(s).is_a("GameMasterBlock") && !self.player.game_master {
             return false;
         }
-        let be = self.bes.get(pos).map(|b| b.nbt.clone());
+        let be = self.bes.get(pos).cloned();
         let adjusted = self.player_will_destroy(pos, s, tool);
         let changed = self.remove_block(pos, false);
         if changed {
@@ -143,7 +143,7 @@ impl Sim {
                 if creative {
                     self.prevent_drop_from_bottom(pos, s);
                 } else {
-                    self.drop_at(pos, s);
+                    self.drop_resources_with(pos, s, tool, true);
                 }
             }
             // `PistonHeadBlock.playerWillDestroy`: a creative player takes the piston too.
@@ -209,13 +209,14 @@ impl Sim {
     }
 
     /// `playerDestroy`, by the class whose version the block runs: `Block.playerDestroy` drops it,
-    /// and some blocks do more. `be` is the tag of the block entity the block had.
-    fn player_destroy(&mut self, pos: Pos, s: StateId, be: Option<Option<Nbt>>, _tool: Option<&Stack>) {
+    /// and some blocks do more. `be` is the block entity the block had.
+    fn player_destroy(&mut self, pos: Pos, s: StateId, be: Option<BlockEntity>, tool: Option<&Stack>) {
         let class = self.p.info(s).declarer("playerDestroy").map(str::to_string);
         // `DoublePlantBlock.playerDestroy` drops air: the plant dropped in `playerWillDestroy`.
         if class.as_deref() != Some("DoublePlantBlock") {
-            self.drop_at(pos, s);
+            self.drop_resources_from(pos, s, be.clone(), tool, true);
         }
+        let be = be.map(|b| b.nbt);
         match class.as_deref() {
             // `BeehiveBlock.playerDestroy`: the bees come out angry, and comparators hear of it.
             Some("BeehiveBlock") => {

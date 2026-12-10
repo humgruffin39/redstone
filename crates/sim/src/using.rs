@@ -337,11 +337,8 @@ impl Sim {
     /// `Block.popResource`: the item appears within a quarter block of the middle, each axis drawn
     /// by `Mth.nextDouble(random, -0.25, 0.25)`; it starts half its height (0.25) lower.
     pub(crate) fn pop_resource(&mut self, pos: Pos, item: &str, count: u32) {
-        let mut d = || self.random.next_double() * 0.5 - 0.25;
-        let (x, y, z) = (d(), d(), d());
-        let at = [pos.x as f64 + 0.5 + x, pos.y as f64 + 0.5 + y - 0.125, pos.z as f64 + 0.5 + z];
-        self.spawn_stack(at, item, count);
-        self.chance(pos, "a dropped item appears at a place drawn by chance");
+        let max = self.p.data.item(item).map_or(64, |i| i.max_stack);
+        self.pop_stack(pos, Stack { item: item.to_string(), count, max, components: None });
     }
 
     /// `Vec3.atLowerCornerWithOffset(pos, 0.5, 1.01, 0.5).offsetRandomXZ(random, 0.7F)`.

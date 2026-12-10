@@ -106,6 +106,8 @@ final class Registry {
         o.add("tree_growers", treeGrowers());
         o.add("features", features());
         o.add("block_state_providers", blockStateProviders());
+        o.add("loot_tables", lootTables());
+        o.add("predicates", predicates());
         JsonArray faces = new JsonArray();
         for (List<Integer> f : FACES) {
             JsonArray rows = new JsonArray();
@@ -174,6 +176,7 @@ final class Registry {
         o.addProperty("instrument", b.defaultBlockState().instrument().getSerializedName());
         o.addProperty("ticker", ticker(b));
         o.addProperty("requires_tool", b.defaultBlockState().requiresCorrectToolForDrops());
+        o.addProperty("loot", b.getLootTable().map(k -> k.identifier().toString()).orElse(""));
         JsonArray motion = new JsonArray();
         motion.add(b.getFriction());
         motion.add(b.getSpeedFactor());
@@ -541,6 +544,32 @@ final class Registry {
         var registry = access.lookupOrThrow(net.minecraft.core.registries.Registries.FEATURE);
         registry.listElements().sorted(java.util.Comparator.comparing(h -> h.key().identifier().toString())).forEach(h -> {
             var json = net.minecraft.world.level.levelgen.feature.Feature.DIRECT_CODEC.encodeStart(ops, h.value()).result();
+            json.ifPresent(j -> out.add(h.key().identifier().toString(), j));
+        });
+        return out;
+    }
+
+    /** Every loot predicate of the {@code predicate} registry, as its codec writes it, by id. */
+    private static JsonObject predicates() {
+        var lookup = Rdk.server.reloadableRegistries().lookup();
+        var ops = lookup.createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
+        JsonObject out = new JsonObject();
+        var registry = lookup.lookupOrThrow(net.minecraft.core.registries.Registries.PREDICATE);
+        registry.listElements().sorted(java.util.Comparator.comparing(h -> h.key().identifier().toString())).forEach(h -> {
+            var json = net.minecraft.world.level.storage.loot.predicates.LootItemCondition.DIRECT_CODEC.encodeStart(ops, h.value()).result();
+            json.ifPresent(j -> out.add(h.key().identifier().toString(), j));
+        });
+        return out;
+    }
+
+    /** Every loot table, as its codec writes it, by id. */
+    private static JsonObject lootTables() {
+        var lookup = Rdk.server.reloadableRegistries().lookup();
+        var ops = lookup.createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
+        JsonObject out = new JsonObject();
+        var registry = lookup.lookupOrThrow(net.minecraft.core.registries.Registries.LOOT_TABLE);
+        registry.listElements().sorted(java.util.Comparator.comparing(h -> h.key().identifier().toString())).forEach(h -> {
+            var json = net.minecraft.world.level.storage.loot.LootTable.DIRECT_CODEC.encodeStart(ops, h.value()).result();
             json.ifPresent(j -> out.add(h.key().identifier().toString(), j));
         });
         return out;

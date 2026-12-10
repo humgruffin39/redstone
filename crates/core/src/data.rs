@@ -72,6 +72,8 @@ pub struct BlockInfo {
     pub ticker: bool,
     /// `BlockBehaviour.Properties.requiresCorrectToolForDrops`.
     pub requires_tool: bool,
+    /// `Block.getLootTable`: the loot table it drops by, empty for none.
+    pub loot: String,
     /// How entities move on it: friction, speed factor, jump factor and bounce restitution.
     pub motion: [f32; 4],
     /// The `OffsetType` its shapes move by: empty for none, `xz` or `xyz`.
@@ -291,6 +293,10 @@ pub struct GameData {
     pub features: Map<String, Value>,
     /// The `worldgen/block_state_provider` registry, each provider as its codec writes it.
     pub block_state_providers: Map<String, Value>,
+    /// Every loot table, as its codec writes it, by id.
+    pub loot_tables: Map<String, Value>,
+    /// The `predicate` registry, each loot condition as its codec writes it, by id.
+    pub predicates: Map<String, Value>,
     by_id: HashMap<String, u32>,
     item_by_id: HashMap<String, u32>,
     state_names: Vec<String>,
@@ -330,6 +336,10 @@ struct RawData {
     features: Map<String, Value>,
     #[serde(default)]
     block_state_providers: Map<String, Value>,
+    #[serde(default)]
+    loot_tables: Map<String, Value>,
+    #[serde(default)]
+    predicates: Map<String, Value>,
     #[serde(default)]
     faces: Vec<[u16; 16]>,
     #[serde(default)]
@@ -385,6 +395,8 @@ struct RawBlock {
     ticker: bool,
     #[serde(default)]
     requires_tool: bool,
+    #[serde(default)]
+    loot: String,
     #[serde(default = "default_motion")]
     motion: [f32; 4],
     #[serde(default)]
@@ -477,6 +489,7 @@ impl GameData {
                 instrument: b.instrument,
                 ticker: b.ticker,
                 requires_tool: b.requires_tool,
+                loot: b.loot,
                 motion: b.motion,
                 offset: b.offset,
                 props: b.props,
@@ -529,6 +542,8 @@ impl GameData {
             tree_growers: raw.tree_growers,
             features: raw.features,
             block_state_providers: raw.block_state_providers,
+            loot_tables: raw.loot_tables,
+            predicates: raw.predicates,
             cooking: {
                 let mut c: Vec<_> = raw.recipes.iter().filter_map(crate::cooking::Cooking::from_json).collect();
                 c.sort_by(|a, b| a.id.cmp(&b.id));

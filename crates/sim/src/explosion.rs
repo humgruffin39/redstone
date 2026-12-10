@@ -11,6 +11,7 @@ use crate::blocks::{Kind, P};
 use crate::entity::{ClipBlock, ClipFluid, EntityKind};
 use crate::fluids::FluidKind;
 use crate::level::flag;
+use crate::loot::{Collected, LootParams, add_or_append};
 use crate::jhash::PosSet;
 use crate::random::LegacyRandom;
 use crate::ticks::priority;
@@ -412,25 +413,18 @@ impl Sim {
     fn interact_with_blocks(&mut self, b: &Boom, targets: &mut [Pos]) {
         // RANDOM: `Util.shuffle(targetBlocks, this.level.random)`, the order the blocks break in.
         shuffle(targets, &mut self.random);
-        let mut dropped = false;
+        let mut stacks = Vec::new();
         for &pos in targets.iter() {
             let s = self.get(pos);
-            dropped |= self.on_explosion_hit(b, pos, s);
+            self.on_explosion_hit(b, pos, s, &mut stacks);
         }
-        if dropped {
-            let at = Pos::new(b.center[0].floor() as i32, b.center[1].floor() as i32, b.center[2].floor() as i32);
-            // `Block.popResource` for each merged stack draws where it appears from the level's
-            // generator; the simulator records the drops by block and throws no items.
-            self.note(at, "an explosion's drops are recorded, not thrown as items, so the game's draws for where they land are not made");
-            if b.interaction == BlockInteraction::DestroyWithDecay {
-                self.note(at, "an explosion's drops decay by chance in the game (explosion decay), which the simulator does not copy");
-            }
+        for c in stacks {
+            self.pop_stack(c.pos, c.stack);
         }
     }
 
-    /// `BlockBehaviour.onExplosionHit` and the classes that override it. Returns whether the
-    /// block dropped.
-    fn on_explosion_hit(&mut self, b: &Boom, pos: Pos, s: StateId) -> bool {
+    /// `BlockBehaviour.onExplosionHit` and the classes that override it, gathering the drops.
+    fn on_explosion_hit(&mut self, b: &Boom, pos: Pos, s: StateId, stacks: &mut Vec<Collected>) {
         let trigger = self.can_trigger_blocks(b);
         let info = self.p.info(s);
         let class = info.declarer("onExplosionHit").unwrap_or("").to_string();
@@ -516,29 +510,41 @@ impl Sim {
             // are none in the simulator.
             _ => {}
         }
-        self.block_explosion_hit(b, pos, s)
+        self.block_explosion_hit(b, pos, s, stacks);
     }
 
     /// `BlockBehaviour.onExplosionHit`: the block drops, unless it is TNT, and leaves air.
-    /// Returns whether it dropped.
-    fn block_explosion_hit(&mut self, b: &Boom, pos: Pos, s: StateId) -> bool {
+    fn block_explosion_hit(&mut self, b: &Boom, pos: Pos, s: StateId, stacks: &mut Vec<Collected>) {
         if self.is_air(s) || b.interaction == BlockInteraction::TriggerBlock {
-            return false;
+            return;
         }
         let tnt = self.p.kind(s) == Kind::Tnt;
         // `Block.dropFromExplosion`: TNT does not drop.
-        let drops = !tnt;
-        if drops {
-            // `spawnAfterBreak`, with experience only for a player's explosion, then the loot
-            // table's drops, recorded as `destroyBlock` does.
+        if !tnt {
+            let explosive_source = b.source.is_some_and(|i| match &self.entities[i].kind {
+                EntityKind::PrimedTnt { .. } => true,
+                EntityKind::Minecart(c) => c.kind == crate::minecart::CartKind::Tnt,
+                _ => false,
+            });
+            let params = LootParams {
+                entity: b.source.is_some(),
+                be: self.bes.get(pos).cloned(),
+                explosion_radius: (b.interaction == BlockInteraction::DestroyWithDecay).then_some(b.radius),
+                explosive_source,
+                ..LootParams::block(pos, s)
+            };
+            // `spawnAfterBreak`, with experience only for a player's explosion, then the drops.
             self.spawn_after_break(s, pos, b.by_player);
-            self.drop_at(pos, s);
+            let drops = self.block_drops(s, params);
+            self.record_drop(pos, s, &drops);
+            for st in drops {
+                add_or_append(stacks, st, pos);
+            }
         }
         self.set_block(pos, self.air(), flag::ALL);
         if tnt {
             self.tnt_was_exploded(pos, b.by_player);
         }
-        drops
     }
 
     /// `ServerExplosion.createFire`: each place blown may catch fire.

@@ -34,6 +34,7 @@ mod item_entity;
 mod jhash;
 mod items;
 mod level;
+mod loot;
 mod nature;
 mod offset;
 mod light;
@@ -144,6 +145,8 @@ pub struct Dropped {
     pub tick: u64,
     pub pos: Pos,
     pub state: String,
+    /// The stacks its loot table gave, by item id and count.
+    pub items: Vec<(String, u32)>,
 }
 
 /// How redstone wire computes power.
@@ -500,11 +503,17 @@ impl Sim {
         }
     }
 
+    /// `Block.dropResources` with no tool and no entity breaking the block.
     pub(crate) fn drop_at(&mut self, pos: Pos, state: StateId) {
-        self.sculk_after_break(state, pos);
+        self.drop_resources_with(pos, state, None, false);
+    }
+
+    /// Records that the block at `pos` broke and dropped `stacks`.
+    pub(crate) fn record_drop(&mut self, pos: Pos, state: StateId, stacks: &[world::Stack]) {
         let tick = if self.phase == Phase::Action { self.ran } else { self.ran + 1 };
         let state = self.p.data.name(state).to_string();
-        self.dropped.push(Dropped { tick, pos, state });
+        let items = stacks.iter().filter(|s| s.count > 0).map(|s| (s.item.clone(), s.count)).collect();
+        self.dropped.push(Dropped { tick, pos, state, items });
     }
 
     pub(crate) fn next_sub(&mut self) -> u64 {

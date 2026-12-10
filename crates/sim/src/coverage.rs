@@ -514,6 +514,12 @@ const COPIED: &[(&str, &str)] = &[
     ("SculkShriekerBlock", "~spawnAfterBreak"),
     ("SpawnerBlock", "~spawnAfterBreak"),
     ("InfestedBlock", "~spawnAfterBreak"),
+    // drops (`loot`): the block's loot table from the game data, and the classes that change it
+    ("BeehiveBlock", "getDrops"),
+    ("DecoratedPotBlock", "getDrops"),
+    ("LiquidBlock", "getDrops"),
+    ("MovingPistonBlock", "getDrops"),
+    ("ShulkerBoxBlock", "getDrops"),
     // players: using with an item (`held`), using (`using`), breaking and hitting (`breaking`).
     // Screens the bench player opens change nothing; a real player's open screen would also open a
     // chest's, barrel's or shulker box's lid, which is noted.

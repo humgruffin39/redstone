@@ -187,14 +187,4 @@ impl Sim {
             self.note(pos, "sculk spreads from a catalyst's charges, which the simulator does not copy");
         }
     }
-
-    /// `spawnAfterBreak` of the sculk blocks: experience, which only orbs carry.
-    pub(crate) fn sculk_after_break(&mut self, s: StateId, pos: Pos) {
-        if matches!(
-            self.p.info(s).declarer("spawnAfterBreak"),
-            Some("SculkSensorBlock" | "SculkShriekerBlock" | "SculkCatalystBlock")
-        ) {
-            self.note(pos, "drops experience, as orbs the simulator does not have");
-        }
-    }
 }

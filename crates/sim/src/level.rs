@@ -213,7 +213,7 @@ impl Sim {
             return false;
         }
         if drop {
-            self.drop_resources(pos, s);
+            self.drop_resources_with(pos, s, None, breaker.is_some());
         }
         let fluid = self.fluid_left(pos);
         let destroyed = self.set_block_limit(pos, fluid, flag::ALL, limit);
@@ -223,11 +223,6 @@ impl Sim {
         destroyed
     }
 
-    /// `Block.dropResources`: the drops, then `spawnAfterBreak` with experience.
-    pub(crate) fn drop_resources(&mut self, pos: Pos, s: StateId) {
-        self.drop_at(pos, s);
-        self.spawn_after_break(s, pos, true);
-    }
 
     /// `BlockBehaviour.spawnAfterBreak` of the classes that override it, broken with no tool:
     /// experience, whose amount is drawn from the level's generator, and silverfish. The
