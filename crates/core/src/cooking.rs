@@ -17,6 +17,8 @@ pub struct Cooking {
     pub result: (String, u32, Option<String>),
     /// `cookingtime`, in ticks at speed 1.
     pub time: i32,
+    /// `experience`, per item cooked.
+    pub experience: f32,
 }
 
 pub const KINDS: [&str; 4] = ["smelting", "blasting", "smoking", "campfire_cooking"];
@@ -46,6 +48,7 @@ impl Cooking {
             ingredient,
             result: (item, count, components),
             time: v.get("cookingtime")?.as_i64()? as i32,
+            experience: v.get("experience").and_then(Value::as_f64).unwrap_or(0.0) as f32,
         })
     }
 }

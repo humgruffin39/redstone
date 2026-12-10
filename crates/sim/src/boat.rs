@@ -536,7 +536,12 @@ impl Sim {
 
     /// `Containers.dropContents`: every slot draws a spot, empty or not.
     pub(crate) fn drop_contents(&mut self, at: [f64; 3], inv: &Inventory) {
-        for slot in &inv.items {
+        self.drop_stacks(at, &inv.items);
+    }
+
+    /// `Containers.dropContents` of a list of slots.
+    pub(crate) fn drop_stacks(&mut self, at: [f64; 3], items: &[Option<crate::world::Stack>]) {
+        for slot in items {
             match slot {
                 Some(st) if st.count > 0 => self.drop_item_stack(at, st.clone()),
                 _ => {

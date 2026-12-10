@@ -32,6 +32,10 @@ pub struct Cook {
     pub lit_total: i32,
     /// `speedMultiplier`.
     pub speed: f32,
+    /// `recipesUsed`: how many times each recipe has cooked since experience was last given.
+    /// The game keeps them in a map by the recipe key's identity hash, whose order is not the
+    /// same from one run to the next; here they stay in the order they were first used.
+    pub used: Vec<(String, i32)>,
 }
 
 impl Sim {
@@ -118,6 +122,11 @@ impl Sim {
                                 c.spent = 0;
                                 c.total = Self::total_cook_time(recipe.time, c.speed);
                                 Self::burn(&mut items, result);
+                                // `setRecipeUsed`.
+                                match c.used.iter_mut().find(|(id, _)| *id == recipe.id) {
+                                    Some((_, n)) => *n += 1,
+                                    None => c.used.push((recipe.id.clone(), 1)),
+                                }
                                 changed = true;
                             }
                         } else {
@@ -144,6 +153,27 @@ impl Sim {
         }
         if changed {
             self.block_entity_changed(pos);
+        }
+    }
+
+    /// `AbstractFurnaceBlockEntity.getRecipesToAwardAndPopExperience` at `at`: each recipe used
+    /// gives its experience times how often it cooked, the fraction left over given by chance.
+    pub(crate) fn furnace_pop_experience(&mut self, pos: Pos, at: [f64; 3], used: &[(String, i32)]) {
+        let p = self.p.clone();
+        for (id, n) in used {
+            let Some(recipe) = p.data.cooking.iter().find(|r| &r.id == id) else { continue };
+            // `createExperience`: `amount * value` in float.
+            let total = *n as f32 * recipe.experience;
+            let mut reward = total.floor() as i32;
+            let fraction = total - total.floor();
+            // RANDOM: level.getRandom().nextFloat() < xpFraction, only when there is a fraction.
+            if fraction != 0.0 {
+                self.chance(pos, "gives a last point of experience by chance");
+                if self.random.next_float() < fraction {
+                    reward += 1;
+                }
+            }
+            self.award_experience(at, reward);
         }
     }
 
@@ -217,6 +247,11 @@ impl Sim {
             }
         }
         c
+    }
+
+    /// A campfire's four slots.
+    pub(crate) fn campfire_items(&self, pos: Pos) -> Vec<Option<Stack>> {
+        self.campfire(pos).items.to_vec()
     }
 
     /// `CampfireBlockEntity.saveAdditional`.

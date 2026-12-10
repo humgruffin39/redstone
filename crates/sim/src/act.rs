@@ -80,6 +80,10 @@ impl Sim {
                     lit: int(get("lit_time_remaining")).unwrap_or(0) as i32,
                     lit_total: int(get("lit_total_time")).unwrap_or(0) as i32,
                     speed: inv.brew.speed,
+                    used: match get("RecipesUsed") {
+                        Some(Nbt::Compound(m)) => m.iter().filter_map(|(k, v)| int(Some(v)).map(|n| (k.clone(), n as i32))).collect(),
+                        _ => Vec::new(),
+                    },
                 };
                 if let Some(Nbt::IntArray(a)) = get("disabled_slots") {
                     for &i in a.iter() {

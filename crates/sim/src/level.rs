@@ -149,6 +149,10 @@ impl Sim {
                 self.pre_remove_side_effects(pos, old);
             }
             self.bes.remove(pos);
+            // `JukeboxBlockEntity.setRemoved`: a stop event, playing or not.
+            if self.p.info(old).is_a("JukeboxBlock") {
+                self.game_event_at(GameEvent::JukeboxStopPlay, pos, Context::of(None, Some(old)));
+            }
         }
         let rail = matches!(self.p.kind(state), Kind::Rail | Kind::PoweredRail | Kind::DetectorRail);
         if (changed || rail) && (fl & flag::NEIGHBORS != 0 || moved) {
@@ -186,16 +190,76 @@ impl Sim {
         }
     }
 
-    /// `BlockEntity.preRemoveSideEffects`.
+    /// `BlockEntity.preRemoveSideEffects` and its overrides: a container's items spill out at the
+    /// block's corner (`Containers.dropContents`, which draws for every slot, empty or not).
     fn pre_remove_side_effects(&mut self, pos: Pos, old: StateId) {
         let data = self.bes.get(pos).map(|b| b.data.clone());
+        let p = self.p.clone();
+        let info = p.info(old);
+        let corner = [pos.x as f64, pos.y as f64, pos.z as f64];
+        let center = [pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5];
+        if self.be_tag(pos, "LootTable").is_some() {
+            self.note(pos, "its loot table is not rolled before its items spill; the simulator does not copy that");
+        }
         match data {
             Some(Data::Moving(_)) => self.final_tick(pos),
-            Some(Data::Container(inv)) if !inv.is_empty() => self.note(pos, "its items spill out"),
+            // `ShulkerBoxBlockEntity.preRemoveSideEffects` does nothing: the items go with the box.
+            Some(Data::Container(_)) if info.is_a("ShulkerBoxBlock") => {}
+            Some(Data::Container(inv)) => {
+                self.drop_stacks(corner, &inv.items);
+                // `AbstractFurnaceBlockEntity.preRemoveSideEffects`.
+                if info.is_a("AbstractFurnaceBlock") {
+                    self.furnace_pop_experience(pos, center, &inv.cook.used);
+                }
+            }
             // `SculkShriekerBlockEntity.preRemoveSideEffects`.
             Some(Data::Listener(_)) if self.p.data.get(old, "shrieking") == Some("true") => self.shrieker_try_respond(pos),
+            Some(Data::Other) => {
+                if info.is_a("CampfireBlock") {
+                    // `CampfireBlockEntity.preRemoveSideEffects`: its four slots.
+                    let items = self.campfire_items(pos);
+                    self.drop_stacks(corner, &items);
+                } else if info.is_a("ChiseledBookShelfBlock") {
+                    let items = self.be_slots(pos, 6);
+                    self.drop_stacks(corner, &items);
+                } else if info.is_a("DecoratedPotBlock") {
+                    let item = self.be_tag(pos, "item").and_then(|t| self.stack_from_nbt(&t));
+                    self.drop_stacks(corner, &[item]);
+                } else if info.is_a("JukeboxBlock") {
+                    self.jukebox_pop_out(pos, old);
+                } else if info.is_a("LecternBlock") && self.p.data.get(old, "has_book") == Some("true") {
+                    // `LecternBlockEntity.preRemoveSideEffects`: the book a quarter block out front.
+                    if let Some(book) = self.be_tag(pos, "Book").and_then(|t| self.stack_from_nbt(&t)) {
+                        let step = Pos::new(0, 0, 0).offset(self.p.dir(old, crate::blocks::P::Facing));
+                        let (xo, zo) = (0.25f32 * step.x as f32, 0.25f32 * step.z as f32);
+                        let at = [pos.x as f64 + 0.5 + xo as f64, (pos.y + 1) as f64, pos.z as f64 + 0.5 + zo as f64];
+                        self.spawn_item(at, book, 10);
+                    }
+                } else if info.is_a("CreakingHeartBlock") {
+                    self.note(pos, "its creaking would be torn down; the simulator does not copy that yet");
+                }
+            }
             _ => {}
         }
+    }
+
+    /// A block entity's `Items` list as `ContainerHelper.loadAllItems` reads it, `size` slots.
+    pub(crate) fn be_slots(&self, pos: Pos, size: usize) -> Vec<Option<crate::world::Stack>> {
+        let mut out = vec![None; size];
+        if let Some(rdk_core::nbt::Nbt::List(items)) = self.be_tag(pos, "Items") {
+            for it in &items {
+                let rdk_core::nbt::Nbt::Compound(m) = it else { continue };
+                let slot = match m.get("Slot") {
+                    Some(rdk_core::nbt::Nbt::Byte(n)) => *n as usize,
+                    Some(rdk_core::nbt::Nbt::Int(n)) => *n as usize,
+                    _ => continue,
+                };
+                if slot < size {
+                    out[slot] = self.stack_from_nbt(it);
+                }
+            }
+        }
+        out
     }
 
     /// `Level.removeBlock`.
@@ -651,5 +715,90 @@ mod tests {
         let what: Vec<&str> = sim.notes.iter().map(|n| n.what.as_str()).collect();
         assert!(what.iter().any(|w| w.contains("silverfish")));
         assert!(sim.entities.iter().any(|e| matches!(e.kind, crate::EntityKind::ExperienceOrb { .. })));
+    }
+
+    /// A chest that goes spills every slot as `Containers.dropContents` does: three doubles for
+    /// each slot from the level's generator, empty or not, then for a stack a split size and three
+    /// triangle draws per item entity.
+    #[test]
+    fn a_removed_chest_spills_its_slots() {
+        let mut sim = sim();
+        let pos = Pos::new(2, 1, 3);
+        let chest = sim.p.data.block("minecraft:chest").unwrap().default_state;
+        sim.put(pos, chest);
+        let max = 64;
+        let st = |item: &str, count| world::Stack { item: item.into(), count, max, components: None };
+        if let Some(Data::Container(inv)) = sim.bes.map.get_mut(&pos).map(|b| &mut b.data) {
+            inv.items[0] = Some(st("minecraft:stone", 40));
+            inv.items[26] = Some(st("minecraft:dirt", 1));
+        }
+        sim.random = LegacyRandom::new(7);
+        let mut r = LegacyRandom::new(7);
+        let mut want = Vec::new();
+        for slot in 0..27 {
+            let x = pos.x as f64 + r.next_double() * 0.75 + 0.125;
+            let y = pos.y as f64 + r.next_double() * 0.75;
+            let z = pos.z as f64 + r.next_double() * 0.75 + 0.125;
+            let mut left = match slot {
+                0 => 40,
+                26 => 1,
+                _ => 0,
+            };
+            while left > 0 {
+                let n = (r.next_int(21) + 10).min(left);
+                left -= n;
+                let v = [r.triangle(0.0, 0.11485000171139836), r.triangle(0.2, 0.11485000171139836), r.triangle(0.0, 0.11485000171139836)];
+                want.push(([x, y, z], n as u32, v));
+            }
+        }
+        sim.set_block(pos, 0, flag::ALL);
+        let got: Vec<_> = sim
+            .entities
+            .iter()
+            .filter_map(|e| match &e.kind {
+                crate::EntityKind::Item { stack, .. } => Some((e.pos, stack.count, e.vel)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(got, want);
+        assert_eq!(sim.random.next_long(), r.next_long());
+    }
+
+    /// A furnace that goes gives the experience of what it cooked: `createExperience` rounds
+    /// down and draws a float for the fraction, after the three slots' spill draws.
+    #[test]
+    fn a_removed_furnace_gives_its_experience() {
+        let mut sim = sim();
+        let pos = Pos::new(0, 1, 0);
+        let furnace = sim.p.data.block("minecraft:furnace").unwrap().default_state;
+        let recipe = sim.p.data.cooking.iter().find(|c| c.kind == "smelting" && c.result.0 == "minecraft:iron_ingot").unwrap().clone();
+        for (seed, times) in [(1i64, 3), (2, 3), (3, 10)] {
+            sim.put(pos, furnace);
+            if let Some(Data::Container(inv)) = sim.bes.map.get_mut(&pos).map(|b| &mut b.data) {
+                inv.cook.used = vec![(recipe.id.clone(), times)];
+            }
+            sim.entities.clear();
+            sim.random = LegacyRandom::new(seed);
+            let mut r = LegacyRandom::new(seed);
+            for _ in 0..9 {
+                r.next_double();
+            }
+            let total = times as f32 * recipe.experience;
+            let mut xp = total.floor() as i32;
+            let fraction = total - total.floor();
+            if fraction != 0.0 && r.next_float() < fraction {
+                xp += 1;
+            }
+            sim.set_block(pos, 0, flag::ALL);
+            let got: i32 = sim
+                .entities
+                .iter()
+                .map(|e| match e.kind {
+                    crate::EntityKind::ExperienceOrb { value, count, .. } => value * count,
+                    _ => 0,
+                })
+                .sum();
+            assert_eq!(got, xp, "{times} times {}", recipe.experience);
+        }
     }
 }

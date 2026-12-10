@@ -230,6 +230,27 @@ impl Sim {
         }
     }
 
+    /// `JukeboxBlockEntity.popOutTheItem` as the block goes: a song that plays stops and tells
+    /// the neighbours, the record hops out a little to the side, and the neighbours hear again.
+    /// The block is already replaced, so `notifyItemChangedInJukebox` sets nothing.
+    pub(crate) fn jukebox_pop_out(&mut self, pos: Pos, old: StateId) {
+        let Some(record) = self.be_tag(pos, "RecordItem").and_then(|t| self.stack_from_nbt(&t)) else { return };
+        let block = self.block(old);
+        if self.jukebox_ticks(pos).is_some() {
+            // `JukeboxSongPlayer.stop`.
+            self.game_event_at(GameEvent::JukeboxStopPlay, pos, Context::of(None, Some(old)));
+            self.update_neighbors_at(pos, block);
+        }
+        // RANDOM: offsetRandomXZ(level.getRandom(), 0.7F): two nextFloat.
+        self.chance(pos, "throws the record out at a spot drawn by chance");
+        let fx = (self.random.next_float() - 0.5) * 0.7f32;
+        let fz = (self.random.next_float() - 0.5) * 0.7f32;
+        let at = [pos.x as f64 + 0.5 + fx as f64, pos.y as f64 + 1.01, pos.z as f64 + 0.5 + fz as f64];
+        self.spawn_item(at, record, 10);
+        // `onSongChanged`.
+        self.update_neighbors_at(pos, block);
+    }
+
     // Lecterns.
 
     /// `LecternBlock.updateBelow`.
