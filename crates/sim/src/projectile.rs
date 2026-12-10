@@ -11,6 +11,7 @@
 
 use crate::Sim;
 use crate::burn::Effects;
+use crate::living::DamageSource;
 use crate::entity::{Aabb, CollCtx, EntityKind, cell, intersects, len_sqr};
 use crate::vibration::{Context, GameEvent, Source};
 use crate::world::{self, Stack};
@@ -65,6 +66,48 @@ pub enum Pickup {
     Disallowed,
     Allowed,
     CreativeOnly,
+}
+
+/// What an `AbstractArrow` keeps beyond the fields of `EntityKind::Arrow`: `baseDamage`, the
+/// crit flag, `PierceLevel`, `firedFromWeapon`, `piercingIgnoreEntityIds` and
+/// `piercedAndKilledEntities` (by entity id, `None` until the first pierce makes them), and a
+/// `SpectralArrow`'s glowing `duration`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ArrowState {
+    pub base_damage: f64,
+    pub crit: bool,
+    pub pierce_level: u8,
+    pub weapon: Option<Stack>,
+    pub(crate) pierce_ignore: Option<Vec<u64>>,
+    pub(crate) pierced_killed: Option<Vec<u64>>,
+    pub glow_duration: i32,
+}
+
+impl Default for ArrowState {
+    fn default() -> ArrowState {
+        ArrowState {
+            base_damage: 2.0,
+            crit: false,
+            pierce_level: 0,
+            weapon: None,
+            pierce_ignore: None,
+            pierced_killed: None,
+            glow_duration: 200,
+        }
+    }
+}
+
+/// `ProjectileDeflection`: what an entity a projectile hits does to it instead of being hit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Deflection {
+    /// `NONE`: the hit goes on.
+    None,
+    /// `REVERSE`: back the way it came at half speed, turned by a drawn angle.
+    Reverse,
+    /// `AIM_DEFLECT`: along where the deflecting entity looks.
+    AimDeflect,
+    /// `MOMENTUM_DEFLECT`: along the deflecting entity's last movement.
+    MomentumDeflect,
 }
 
 /// A `BlockHitResult`: a miss carries where the ray ended.
@@ -384,6 +427,7 @@ impl Sim {
                     shake: 0,
                     pickup: Pickup::Allowed,
                     last_state: None,
+                    extra: Default::default(),
                 };
                 (self.add_entity(kind, default_at, [0.0; 3]), 1.1f32, 6.0f32)
             }
@@ -423,26 +467,32 @@ impl Sim {
                 (self.add_entity(kind, charge_at, vel), 1.0f32, 6.6666665f32)
             }
             "firework_rocket" => {
-                let flight = 1 + fireworks_of(&one).map_or(0, |f| f.0);
-                let kind = EntityKind::Firework { stack: one, life: 0, lifetime: 0, at_angle: true };
-                let i = self.add_entity(kind, firework_at, [0.0; 3]);
-                // `new FireworkRocketEntity(level, x, y, z, stack)`.
-                let r = &mut self.entities[i].random;
-                // RANDOM: this.random.triangle(0.0, 0.002297) for x, then for z.
-                let vx = r.triangle(0.0, 0.002297);
-                let vz = r.triangle(0.0, 0.002297);
-                // RANDOM: this.lifetime = 10 * flightCount + this.random.nextInt(6) + this.random.nextInt(7).
-                let a = r.next_int(6);
-                let b = r.next_int(7);
-                self.entities[i].vel = [vx, 0.05, vz];
-                if let EntityKind::Firework { lifetime, .. } = &mut self.entities[i].kind {
-                    *lifetime = 10 * flight + a + b;
-                }
+                let i = self.new_firework(one, firework_at);
                 self.chance(pos, "fires a firework rocket whose flight time is drawn by chance");
                 (i, 0.5f32, 1.0f32)
             }
             _ => return None,
         })
+    }
+
+    /// `new FireworkRocketEntity(level, x, y, z, stack)` shot at an angle (`shotAtAngle`, as
+    /// dispensers and crossbows make them): a little sideways drift and its flight time drawn.
+    pub(crate) fn new_firework(&mut self, one: Stack, at: [f64; 3]) -> usize {
+        let flight = 1 + fireworks_of(&one).map_or(0, |f| f.0);
+        let kind = EntityKind::Firework { stack: one, life: 0, lifetime: 0, at_angle: true };
+        let i = self.add_entity(kind, at, [0.0; 3]);
+        let r = &mut self.entities[i].random;
+        // RANDOM: this.random.triangle(0.0, 0.002297) for x, then for z.
+        let vx = r.triangle(0.0, 0.002297);
+        let vz = r.triangle(0.0, 0.002297);
+        // RANDOM: this.lifetime = 10 * flightCount + this.random.nextInt(6) + this.random.nextInt(7).
+        let a = r.next_int(6);
+        let b = r.next_int(7);
+        self.entities[i].vel = [vx, 0.05, vz];
+        if let EntityKind::Firework { lifetime, .. } = &mut self.entities[i].kind {
+            *lifetime = 10 * flight + a + b;
+        }
+        i
     }
 
     /// `Projectile.shoot` (and `AbstractArrow.shoot`, which restarts `life`).
@@ -482,16 +532,19 @@ impl Sim {
         }
     }
 
-    /// `Projectile.tick`'s game event of being shot, the first time (`hasBeenShot`, which a new
-    /// projectile has not), then its call up to `Entity.baseTick`. With no owner there is no
-    /// owner to leave.
+    /// `Projectile.tick`: the game event of being shot the first time (`hasBeenShot`, which a
+    /// new projectile has not), from its owner; `checkLeftOwner`; `Entity.baseTick`; and
+    /// `leftOwnerChecked` cleared for the next tick.
     pub(crate) fn projectile_base_tick(&mut self, i: usize) {
         if self.entities[i].first_tick {
-            // The owner is the source, and the simulator's projectiles have none.
+            // `gameEvent(PROJECTILE_SHOOT, getOwner())`.
+            let owner = self.projectile_owner(i).map(|o| Source::Entity(self.entities[o].uid));
             let at = self.entities[i].pos;
-            self.game_event(GameEvent::ProjectileShoot, at, Context::default());
+            self.game_event(GameEvent::ProjectileShoot, at, Context::source(owner));
         }
+        self.check_left_owner(i);
         self.base_tick(i);
+        self.entities[i].left_owner_checked = false;
     }
 
     /// `Entity.isAffectedByBlocks`: not while passing through blocks, but a shulker bullet always
@@ -547,12 +600,15 @@ impl Sim {
 
     /// `AbstractArrow.tick`, then the server half of `Arrow.tick`; for a trident first the start
     /// of `ThrownTrident.tick`, where one stuck for over four ticks counts as having dealt its
-    /// damage. A trident's loyalty brings it back only to an owner, which it never has here.
+    /// damage, and a loyal one that has (or passes through blocks) flies back to its owner.
     fn arrow_tick(&mut self, i: usize) {
         if let EntityKind::Arrow { trident: Some(t), in_ground_time, .. } = &mut self.entities[i].kind
             && *in_ground_time > 4
         {
             t.dealt_damage = true;
+        }
+        if !self.trident_return(i) {
+            return;
         }
         let trident = matches!(self.entities[i].kind, EntityKind::Arrow { trident: Some(_), .. });
         let physics = !self.entities[i].no_physics;
@@ -616,6 +672,8 @@ impl Sim {
                 let inertia = if trident { 0.99f32 } else { 0.6f32 };
                 self.entities[i].vel = scale(self.entities[i].vel, inertia as f64);
             }
+            // `checkLeftOwner` before the move, which `Projectile.tick` then does not repeat.
+            self.check_left_owner(i);
             if physics {
                 let ctx = self.coll_ctx(i);
                 let hit = self.clip_hit(origin, add(origin, movement), &ctx);
@@ -645,6 +703,48 @@ impl Sim {
                 *stack = Stack { item: "minecraft:arrow".to_string(), count: 1, max, components: None };
             }
         }
+    }
+
+    /// The loyalty half of `ThrownTrident.tick`: false when the trident is gone. An owner that is
+    /// gone, dead or a spectator lets it drop (as an item if anyone may take it); a non-player
+    /// owner within its width and one of its eyes takes it back; otherwise it passes through
+    /// blocks toward the owner's eyes, faster with more loyalty.
+    fn trident_return(&mut self, i: usize) -> bool {
+        let (loyalty, dealt, pickup) = match &self.entities[i].kind {
+            EntityKind::Arrow { trident: Some(t), pickup, .. } => (t.loyalty, t.dealt_damage, *pickup),
+            _ => return true,
+        };
+        let Some(o) = self.projectile_owner(i) else { return true };
+        if loyalty <= 0 || !(dealt || self.entities[i].no_physics) {
+            return true;
+        }
+        // `isAcceptibleReturnOwner`.
+        if !self.entity_is_alive(o) || self.is_player(o) && self.is_spectator(o) {
+            if pickup == Pickup::Allowed
+                && let EntityKind::Arrow { stack, .. } = &self.entities[i].kind
+            {
+                let stack = stack.clone();
+                let p = self.entities[i].pos;
+                self.spawn_item([p[0], p[1] + 0.1f32 as f64, p[2]], stack, 10);
+            }
+            self.entities[i].alive = false;
+            return false;
+        }
+        let eye = [self.entities[o].pos[0], self.entities[o].pos[1] + self.entities[o].eye_height() as f64, self.entities[o].pos[2]];
+        let p = self.entities[i].pos;
+        if !self.is_player(o) && dist_sqr(p, eye).sqrt() < self.entities[o].size().0 as f64 + 1.0 {
+            self.entities[i].alive = false;
+            return false;
+        }
+        self.entities[i].no_physics = true;
+        let vec = sub(eye, p);
+        // `setPosRaw`: only the height, without moving the box's section.
+        let y = p[1] + vec[1] * 0.015 * loyalty as f64;
+        self.set_entity_pos(i, [p[0], y, p[2]]);
+        let accel = 0.05 * loyalty as f64;
+        self.entities[i].vel = add(scale(self.entities[i].vel, 0.95), scale(normalize(vec), accel));
+        // The return sound is played with a fixed pitch.
+        true
     }
 
     /// `AbstractArrow.shouldFall`: nothing to rest on near its tip. Entities that can be stood on
@@ -711,12 +811,21 @@ impl Sim {
                 }
                 break;
             } else if self.entities[i].alive && !self.entities[i].no_physics {
-                // `hitTargetsOrDeflectSelf`: none of the simulator's entities deflects.
+                // `hitTargetsOrDeflectSelf`, until it is gone or deflected; a piercing arrow that
+                // was not deflected looks again from where it is.
+                let mut deflection = Deflection::None;
                 for (j, loc) in hits {
-                    self.hit_target_or_deflect(i, Hit::Entity(j, loc));
-                    if !self.entities[i].alive {
+                    deflection = self.hit_target_or_deflect(i, Hit::Entity(j, loc));
+                    if !self.entities[i].alive || deflection != Deflection::None {
                         break;
                     }
+                }
+                let pierce = match &self.entities[i].kind {
+                    EntityKind::Arrow { extra, .. } => extra.pierce_level,
+                    _ => 0,
+                };
+                if pierce > 0 && deflection == Deflection::None {
+                    continue;
                 }
                 break;
             }
@@ -791,8 +900,6 @@ impl Sim {
         let to = if hit.miss() { add(self.entities[i].pos, self.entities[i].vel) } else { hit.loc() };
         self.set_entity_pos(i, to);
         self.projectile_effects(i);
-        // `Projectile.tick`: whether it has left its owner, then `Entity.tick`.
-        self.check_left_owner(i);
         self.projectile_base_tick(i);
         if burns {
             // `shouldBurn`: `igniteForSeconds(1.0F)`.
@@ -837,9 +944,49 @@ impl Sim {
         }
     }
 
-    /// `FireworkRocketEntity.explode`: its damage reaches only living entities.
+    /// `FireworkRocketEntity.explode`: an explosion game event from its owner, then
+    /// `dealExplosionDamage`, then it is gone.
     fn firework_explode(&mut self, i: usize) {
+        let owner = self.projectile_owner(i).map(|o| Source::Entity(self.entities[o].uid));
+        let at = self.entities[i].pos;
+        self.game_event(GameEvent::Explode, at, Context::source(owner));
+        self.firework_damage(i);
         self.entities[i].alive = false;
+    }
+
+    /// `FireworkRocketEntity.dealExplosionDamage`: a rocket with explosions hurts every living
+    /// entity within five blocks that it sees at its feet or its middle, by 5 and 2 for each
+    /// explosion, less with distance (`fireworks(this, owner)`). Rockets stuck to an entity are
+    /// not made in the simulator.
+    fn firework_damage(&mut self, i: usize) {
+        let n = match &self.entities[i].kind {
+            EntityKind::Firework { stack, .. } => fireworks_of(stack).map_or(0, |f| f.1),
+            _ => 0,
+        };
+        if n == 0 {
+            return;
+        }
+        let amount = 5.0f32 + (n * 2) as f32;
+        let rocket = self.entities[i].pos;
+        let area = inflate(&self.entities[i].aabb(), 5.0);
+        let targets = self.entities_in(&area, |e| matches!(e.kind, EntityKind::Living(_)));
+        let ctx = self.coll_ctx(i);
+        let owner = self.projectile_owner(i);
+        for t in targets {
+            if !self.entities[t].alive || dist_sqr(rocket, self.entities[t].pos) > 25.0 {
+                continue;
+            }
+            let p = self.entities[t].pos;
+            let h = self.entities[t].size().1 as f64;
+            // `target.getY(0.5 * testStep)` for steps 0 and 1.
+            let sees = (0..2).any(|k| self.clip_hit(rocket, [p[0], p[1] + h * (0.5 * k as f64), p[2]], &ctx).miss);
+            if sees {
+                let dist = dist_sqr(rocket, p).sqrt();
+                let damage = amount * ((5.0 - dist) / 5.0).sqrt() as f32;
+                let src = self.source_from(i, "minecraft:fireworks", owner);
+                self.hurt_with(t, &src, damage);
+            }
+        }
     }
 
     // Finding what is hit.
@@ -919,96 +1066,153 @@ impl Sim {
         }
     }
 
-    /// `Entity.canBeHitByProjectile`, alive and `isPickable`: of the simulator's entities, falling
-    /// blocks, primed TNT, minecarts, boats, shulker bullets, end crystals, attached entities
-    /// (`BlockAttachedEntity`), and the projectiles in `minecraft:redirectable_projectile` (ghasts'
-    /// fireballs and wind charges). Arrows would be picked only when flying, but they are not in
-    /// that tag.
-    fn hittable(&self, j: usize) -> bool {
+    /// `Entity.isPickable`: of the simulator's entities, living entities while in the level
+    /// (`LivingEntity.isPickable`) but not a marker armor stand (`ArmorStand.isPickable`), a
+    /// spectator (`Player.isPickable`) or a mob type that says no (the ender dragon, whose parts
+    /// are picked instead); falling blocks, primed TNT, minecarts and boats while in the level;
+    /// shulker bullets, end crystals, attached entities (`BlockAttachedEntity`) and interactions
+    /// always; and the projectiles in `minecraft:redirectable_projectile` (ghasts' fireballs and
+    /// wind charges). Arrows would be picked only when flying, but they are not in that tag.
+    pub(crate) fn pickable(&self, j: usize) -> bool {
         let e = &self.entities[j];
-        // `LivingEntity.isPickable` with `isAlive`: a living entity with health left, but not a
-        // marker armor stand (`ArmorStand.isPickable`) nor a spectator (`Player.isPickable`).
-        if let EntityKind::Living(l) = &e.kind {
-            return e.alive && l.health > 0.0 && !l.is_marker() && !self.is_spectator(j);
+        match &e.kind {
+            EntityKind::Living(l) => {
+                e.alive
+                    && !l.is_marker()
+                    && !self.is_spectator(j)
+                    && (!self.is_mob(j) || self.mob_kind(j).is_pickable(self, j))
+            }
+            EntityKind::FallingBlock { .. } | EntityKind::PrimedTnt { .. } | EntityKind::Minecart(_) | EntityKind::Boat(_) => {
+                e.alive
+            }
+            EntityKind::ShulkerBullet(_)
+            | EntityKind::WindCharge { .. }
+            | EntityKind::LargeFireball { .. }
+            | EntityKind::Attached(_)
+            | EntityKind::EndCrystal { .. }
+            | EntityKind::Interaction { .. } => true,
+            _ => false,
         }
-        e.alive
-            && matches!(
-                e.kind,
-                EntityKind::FallingBlock { .. }
-                    | EntityKind::PrimedTnt { .. }
-                    | EntityKind::Minecart(_)
-                    | EntityKind::Boat(_)
-                    | EntityKind::ShulkerBullet(_)
-                    | EntityKind::WindCharge { .. }
-                    | EntityKind::LargeFireball { .. }
-                    | EntityKind::Attached(_)
-                    | EntityKind::EndCrystal { .. }
-            )
     }
 
-    /// `canHitEntity` of projectile `i` for entity `j`. With no owner, `Projectile`'s own check
-    /// only asks `canBeHitByProjectile`.
+    /// `Entity.canBeHitByProjectile`: `isAlive() && isPickable()`, which an interaction refuses
+    /// (`Interaction.canBeHitByProjectile`). A living entity is alive with health left.
+    pub(crate) fn hittable(&self, j: usize) -> bool {
+        let e = &self.entities[j];
+        let alive = match &e.kind {
+            EntityKind::Living(l) => e.alive && l.health > 0.0,
+            EntityKind::Interaction { .. } => false,
+            _ => e.alive,
+        };
+        alive && self.pickable(j)
+    }
+
+    /// `canHitEntity` of projectile `i` for entity `j`: `Projectile.canHitEntity` (hittable, and
+    /// not riding with the owner until the projectile has left it), with what each kind adds.
     fn can_hit_entity(&self, i: usize, j: usize) -> bool {
         if i == j {
             return false;
         }
-        // `Projectile.canHitEntity`: not what rides with the owner until it has left the owner.
-        if let Some(o) = self.projectile_owner(i)
-            && !self.entities[i].left_owner
-            && self.same_vehicle_e(&self.entities[o], &self.entities[j])
-            && self.hittable(j)
-        {
-            return false;
-        }
         let other = &self.entities[j];
-        match self.entities[i].kind {
+        let base = self.hittable(j)
+            && match self.projectile_owner(i) {
+                None => true,
+                Some(o) => self.entities[i].left_owner || !self.same_vehicle_e(&self.entities[o], other),
+            };
+        match &self.entities[i].kind {
             // `AbstractHurtingProjectile.canHitEntity` and `ShulkerBullet.canHitEntity`.
             EntityKind::SmallFireball { .. }
             | EntityKind::LargeFireball { .. }
             | EntityKind::DragonFireball { .. }
             | EntityKind::WitherSkull { .. }
-            | EntityKind::ShulkerBullet(_) => self.hittable(j) && !other.no_physics,
-            // `AbstractWindCharge.canHitEntity`: never another wind charge.
+            | EntityKind::ShulkerBullet(_) => base && !other.no_physics,
+            // `AbstractWindCharge.canHitEntity`: never another wind charge nor an end crystal.
             EntityKind::WindCharge { .. } => {
-                !matches!(other.kind, EntityKind::WindCharge { .. }) && self.hittable(j) && !other.no_physics
+                !matches!(other.kind, EntityKind::WindCharge { .. } | EntityKind::EndCrystal { .. })
+                    && base
+                    && !other.no_physics
             }
             // `FishingHook.canHitEntity`: items too.
-            EntityKind::FishingBobber => {
-                self.hittable(j) || other.alive && matches!(other.kind, EntityKind::Item { .. })
+            EntityKind::FishingBobber => base || other.alive && matches!(other.kind, EntityKind::Item { .. }),
+            // `AbstractArrow.canHitEntity`: not what it has already pierced. Without teams any
+            // player may harm any other (`Player.canHarmPlayer`).
+            EntityKind::Arrow { extra, .. } => {
+                base && extra.pierce_ignore.as_ref().is_none_or(|ids| !ids.contains(&other.uid))
             }
-            _ => self.hittable(j),
+            _ => base,
         }
     }
 
-    /// `Projectile.getOwner`: the owner while it is in the level.
-    // OWNER: `getOwner`.
+    /// `Projectile.getOwner`: the owner by its id (`EntityReference.getEntity`), while it is in
+    /// the level; a removed owner is no owner.
     pub(crate) fn projectile_owner(&self, i: usize) -> Option<usize> {
-        self.entities[i].owner.and_then(|u| self.index_of(u)).filter(|&o| self.entities[o].alive)
+        self.entities[i].owner.and_then(|u| self.index_of(u))
     }
 
-    /// `Projectile.checkLeftOwner`: once nothing pickable riding with the owner is near the
-    /// projectile's box swept along its motion, it has left the owner for good.
-    // OWNER: `checkLeftOwner`.
-    fn check_left_owner(&mut self, i: usize) {
-        if self.entities[i].left_owner {
-            return;
+    /// `Projectile.setOwner(EntityReference)`: the owner by entity id, or none.
+    pub(crate) fn set_owner_ref(&mut self, i: usize, owner: Option<u64>) {
+        self.entities[i].owner = owner;
+    }
+
+    /// `Projectile.setOwner(Entity)` with `AbstractArrow.setOwner`'s pickup rule: an arrow a
+    /// player owns may be picked up when it could not, and one an ominous item spawner owns may
+    /// not.
+    pub(crate) fn set_projectile_owner(&mut self, i: usize, owner: Option<usize>) {
+        let uid = owner.map(|o| self.entities[o].uid);
+        self.set_owner_ref(i, uid);
+        let by_player = owner.is_some_and(|o| self.is_player(o));
+        let by_spawner = owner.is_some_and(|o| matches!(self.entities[o].kind, EntityKind::OminousItemSpawner { .. }));
+        if let EntityKind::Arrow { pickup, .. } = &mut self.entities[i].kind {
+            if by_player && *pickup == Pickup::Disallowed {
+                *pickup = Pickup::Allowed;
+            } else if by_spawner {
+                *pickup = Pickup::Disallowed;
+            }
         }
-        let Some(o) = self.projectile_owner(i) else {
-            // OWNER: `leftOwner`.
-            self.entities[i].left_owner = true;
-            return;
-        };
+    }
+
+    /// Makes the entity `owner` (or nobody) the owner of projectile `projectile`, as
+    /// `Projectile.setOwner(Entity)` does, with an arrow's pickup rule. False when there is no such
+    /// projectile.
+    pub fn set_owner(&mut self, projectile: u64, owner: Option<u64>) -> bool {
+        let Some(i) = self.index_of(projectile) else { return false };
+        let o = owner.and_then(|u| self.index_of(u));
+        self.set_projectile_owner(i, o);
+        if o.is_none() {
+            self.set_owner_ref(i, owner);
+        }
+        true
+    }
+
+    /// The owner of projectile `projectile` as its `Owner` tag holds it, by entity id.
+    pub fn owner_of(&self, projectile: u64) -> Option<u64> {
+        self.index_of(projectile).and_then(|i| self.entities[i].owner)
+    }
+
+    /// Whether projectile `projectile` has left its owner (`leftOwner`).
+    pub fn left_owner(&self, projectile: u64) -> Option<bool> {
+        self.index_of(projectile).map(|i| self.entities[i].left_owner)
+    }
+
+    /// `Projectile.checkLeftOwner`: once a tick (`leftOwnerChecked`), until it has left.
+    fn check_left_owner(&mut self, i: usize) {
+        if !self.entities[i].left_owner && !self.entities[i].left_owner_checked {
+            self.entities[i].left_owner = self.outside_owner_collision_range(i);
+            self.entities[i].left_owner_checked = true;
+        }
+    }
+
+    /// `Projectile.isOutsideOwnerCollisionRange`: no owner, or none of the pickable entities
+    /// riding with the owner (`getRootVehicle().getSelfAndPassengers()` with `CAN_BE_PICKED`)
+    /// meets the projectile's box swept along its motion and grown by one.
+    fn outside_owner_collision_range(&self, i: usize) -> bool {
+        let Some(o) = self.projectile_owner(i) else { return true };
         let e = &self.entities[i];
         let area = inflate(&expand_towards(&e.aabb(), e.vel), 1.0);
         let root = self.root_vehicle(&self.entities[o]);
-        let near = self.entities.iter().enumerate().any(|(k, x)| {
-            x.alive
-                && self.root_vehicle(x) == root
-                && self.hittable(k)
-                && intersects(&area, &x.aabb())
-        });
-        // OWNER: `leftOwner`.
-        self.entities[i].left_owner = !near;
+        !self.entities.iter().enumerate().any(|(k, x)| {
+            x.alive && self.root_vehicle(x) == root && self.pickable(k) && intersects(&area, &x.aabb())
+        })
     }
 
     /// `level.getEntities(source, area, canHitEntity)`.
@@ -1080,15 +1284,114 @@ impl Sim {
 
     // Hitting.
 
-    /// `Projectile.hitTargetOrDeflectSelf`: only breezes deflect, and the simulator has none; a
-    /// block hit on what has become air is no hit.
-    pub(crate) fn hit_target_or_deflect(&mut self, i: usize, hit: Hit) {
-        if let Hit::Block(b) = hit
-            && self.is_air(self.get(b.pos))
-        {
-            return;
+    /// `Projectile.hitTargetOrDeflectSelf`: an entity that deflects the projectile
+    /// (`Entity.deflection`) turns it instead of being hit, once in a row for the same entity
+    /// (`lastDeflectedBy`); a block hit on what has become air is no hit. The world border is too
+    /// far to meet. Returns the deflection.
+    pub(crate) fn hit_target_or_deflect(&mut self, i: usize, hit: Hit) -> Deflection {
+        match hit {
+            Hit::Entity(j, _) => {
+                let d = self.entity_deflection(j, i);
+                if d != Deflection::None {
+                    let by = self.entities[j].uid;
+                    let owner = self.entities[i].owner;
+                    if self.entities[i].last_deflected_by != Some(by) && self.deflect(i, d, Some(j), owner, false, [1.0; 3]) {
+                        self.entities[i].last_deflected_by = Some(by);
+                    }
+                    return d;
+                }
+            }
+            Hit::Block(b) => {
+                if self.is_air(self.get(b.pos)) {
+                    return Deflection::None;
+                }
+            }
         }
         self.on_hit(i, hit);
+        Deflection::None
+    }
+
+    /// `Entity.deflection(projectile)`: the entity types in `minecraft:deflects_projectiles`
+    /// reverse it, and a mob type may say otherwise (`MobKind::deflection`).
+    pub(crate) fn entity_deflection(&self, j: usize, i: usize) -> Deflection {
+        if self.is_mob(j) {
+            return self.mob_kind(j).deflection(self, j, i);
+        }
+        if self.entity_type_is(j, "minecraft:deflects_projectiles") { Deflection::Reverse } else { Deflection::None }
+    }
+
+    /// `Projectile.deflect(deflection, deflectingEntity, newOwner, byAttack, power)`: the
+    /// deflection moves it, it takes the new owner, and `onDeflection` runs. A wind charge shot
+    /// less than five ticks ago is not deflected (`WindCharge.deflect`).
+    pub(crate) fn deflect(
+        &mut self,
+        i: usize,
+        d: Deflection,
+        by: Option<usize>,
+        new_owner: Option<u64>,
+        by_attack: bool,
+        power: [f64; 3],
+    ) -> bool {
+        if matches!(self.entities[i].kind, EntityKind::WindCharge { no_deflect, .. } if no_deflect > 0) {
+            return false;
+        }
+        match d {
+            Deflection::None => {}
+            Deflection::Reverse => {
+                // RANDOM: REVERSE: 170.0F + random.nextFloat() * 20.0F for the turn.
+                self.entities[i].random.next_float();
+                let v = self.entities[i].vel;
+                self.entities[i].vel = [v[0] * (-power[0] * 0.5), v[1] * (-power[1] * 0.5), v[2] * (-power[2] * 0.5)];
+            }
+            Deflection::AimDeflect => {
+                if let Some(e) = by {
+                    let l = self.look_angle(e);
+                    self.entities[i].vel = [l[0] * power[0], l[1] * power[1], l[2] * power[2]];
+                }
+            }
+            Deflection::MomentumDeflect => {
+                if let Some(e) = by {
+                    let m = normalize(self.known_speed(e));
+                    self.entities[i].vel = [m[0] * power[0], m[1] * power[1], m[2] * power[2]];
+                }
+            }
+        }
+        self.set_owner_ref(i, new_owner);
+        // `AbstractHurtingProjectile.onDeflection`.
+        match &mut self.entities[i].kind {
+            EntityKind::SmallFireball { acceleration, .. }
+            | EntityKind::LargeFireball { acceleration, .. }
+            | EntityKind::DragonFireball { acceleration }
+            | EntityKind::WitherSkull { acceleration, .. }
+            | EntityKind::WindCharge { acceleration, .. } => {
+                if by_attack {
+                    *acceleration = 0.1;
+                } else {
+                    *acceleration *= 0.5;
+                }
+            }
+            _ => {}
+        }
+        true
+    }
+
+    /// `Entity.getLookAngle`: the view vector of its pitch and yaw. Only living entities turn in
+    /// the simulator; the others look along +Z.
+    pub(crate) fn look_angle(&self, e: usize) -> [f64; 3] {
+        let (x_rot, y_rot) = match &self.entities[e].kind {
+            EntityKind::Living(l) => (l.x_rot, l.y_rot),
+            _ => (0.0, 0.0),
+        };
+        crate::shooter::view_vector(x_rot, y_rot)
+    }
+
+    /// `Entity.getKnownSpeed`: how far it moved over the last tick, which the simulator keeps for
+    /// shulker bullets; the others give their speed.
+    fn known_speed(&self, e: usize) -> [f64; 3] {
+        match &self.entities[e].kind {
+            EntityKind::ShulkerBullet(b) => b.known_speed,
+            _ => self.entities[e].vel,
+        }
     }
 
     /// `Projectile.onHit` with what each kind adds after it.
@@ -1096,7 +1399,7 @@ impl Sim {
         let me = Some(Source::Entity(self.entities[i].uid));
         match hit {
             Hit::Entity(j, loc) => {
-                if matches!(self.entities[j].kind, EntityKind::WindCharge { .. } | EntityKind::LargeFireball { .. }) {
+                if self.entity_type_is(j, "minecraft:redirectable_projectile") {
                     self.redirected(i, j);
                 }
                 self.on_hit_entity(i, j, loc);
@@ -1131,10 +1434,12 @@ impl Sim {
                 None
             }
             EntityKind::DragonFireball { .. } => {
-                // `DragonFireball.onHit`: with no owner, whatever it hit, it leaves a cloud of
-                // dragon's breath, which would move onto a living entity within four blocks.
-                self.note(at, "a dragon fireball leaves an area effect cloud of harming, which the simulator does not have");
-                self.entities[i].alive = false;
+                // `DragonFireball.onHit`: unless it hit its owner, a cloud of dragon's breath.
+                let owned = matches!(hit, Hit::Entity(j, _) if self.entities[i].owner == Some(self.entities[j].uid));
+                if !owned {
+                    self.dragon_breath_cloud(i);
+                    self.entities[i].alive = false;
+                }
                 None
             }
             EntityKind::ShulkerBullet(_) => {
@@ -1145,15 +1450,7 @@ impl Sim {
         };
         match what {
             Some(Throwable::Snowball) => {}
-            Some(Throwable::Egg) => {
-                let r = &mut self.entities[i].random;
-                // RANDOM: this.random.nextInt(8) == 0, then this.random.nextInt(32) == 0 for four.
-                if r.next_int(8) == 0 {
-                    let count = if r.next_int(32) == 0 { 4 } else { 1 };
-                    self.note(at, format!("an egg hatches {count} chicken(s); mobs are not simulated"));
-                }
-                self.chance(at, "an egg hatches a chicken or not, by chance");
-            }
+            Some(Throwable::Egg) => self.egg_hatch(i),
             Some(Throwable::ExperienceBottle) => {
                 let r = &mut self.entities[i].random;
                 // RANDOM: 3 + this.random.nextInt(5) + this.random.nextInt(5) experience.
@@ -1168,25 +1465,32 @@ impl Sim {
                 self.award_experience_toward(loc, dir, amount);
             }
             Some(Throwable::SplashPotion | Throwable::LingeringPotion) => {
-                // `AbstractThrownPotion.onHit`: its effects reach only living entities, but a
-                // lingering potion leaves a cloud (`ThrownLingeringPotion.onHitAsPotion`), on the
-                // entity it hit or where it is.
-                let lingering = what == Some(Throwable::LingeringPotion);
+                // `AbstractThrownPotion.onHit`: water first (`affectEntitiesAround`), then a
+                // potion with effects splashes them (`ThrownSplashPotion.onHitAsPotion`) or
+                // leaves a cloud (`ThrownLingeringPotion.onHitAsPotion`), on the entity it hit or
+                // where it is.
                 let stack = match &self.entities[i].kind {
-                    EntityKind::Thrown { stack, .. } => Some(stack.clone()),
-                    _ => None,
+                    EntityKind::Thrown { stack, .. } => stack.clone(),
+                    _ => return,
                 };
-                if let Some(stack) = stack.filter(|s| lingering && potion_has_effects(s)) {
-                    let cloud_at = match hit {
-                        Hit::Entity(j, _) => self.entities[j].pos,
-                        Hit::Block(_) => self.entities[i].pos,
-                    };
-                    self.lingering_cloud(cloud_at, &stack);
+                self.potion_affect_entities_around(i, &stack);
+                if potion_has_effects(&stack) {
+                    if what == Some(Throwable::LingeringPotion) {
+                        let cloud_at = match hit {
+                            Hit::Entity(j, _) => self.entities[j].pos,
+                            Hit::Block(_) => self.entities[i].pos,
+                        };
+                        // `cloud.setOwner(owner)` when it is living: the simulator's clouds keep
+                        // no owner.
+                        self.lingering_cloud(cloud_at, &stack);
+                    } else {
+                        self.splash_potion(i, &stack, hit.loc());
+                    }
                 }
             }
             Some(Throwable::EnderPearl) => {
                 // `ThrownEnderpearl.onHit`: the portal particles' places and speeds are drawn on
-                // the server too; with no owner nobody is teleported.
+                // the server too.
                 let r = &mut self.entities[i].random;
                 for _ in 0..32 {
                     // RANDOM: this.getY() + this.random.nextDouble() * 2.0, then
@@ -1195,129 +1499,343 @@ impl Sim {
                     r.next_gaussian();
                     r.next_gaussian();
                 }
+                if self.entities[i].alive {
+                    self.ender_pearl_teleport(i);
+                }
             }
             None => return,
         }
         self.entities[i].alive = false;
     }
 
-    /// `Projectile.onRedirectProjectile`: projectile `i` turns the projectile `j` it hit and makes
-    /// it speed up (`onDeflection(true)`), unless `j` is a wind charge shot under five ticks ago.
-    /// With no owner, `AIM_DEFLECT` keeps its course; a shulker bullet's `MOMENTUM_DEFLECT` sends
-    /// it the way the bullet last moved, at a speed of one.
+    /// `Projectile.onRedirectProjectile`: projectile `i` turns the projectile `j` it hit toward
+    /// where its owner looks (`AIM_DEFLECT`; with no owner it keeps its course), or a shulker
+    /// bullet sends it the way the bullet last moved (`MOMENTUM_DEFLECT`); `j` takes `i`'s owner
+    /// and speeds up (`onDeflection(true)`).
     fn redirected(&mut self, i: usize, j: usize) {
-        if matches!(self.entities[j].kind, EntityKind::WindCharge { no_deflect, .. } if no_deflect > 0) {
-            return;
-        }
-        if let EntityKind::ShulkerBullet(b) = &self.entities[i].kind {
-            self.entities[j].vel = normalize(b.known_speed);
-        }
-        if let EntityKind::WindCharge { acceleration, .. } | EntityKind::LargeFireball { acceleration, .. } =
-            &mut self.entities[j].kind
-        {
-            *acceleration = 0.1;
+        let owner = self.entities[i].owner;
+        if matches!(self.entities[i].kind, EntityKind::ShulkerBullet(_)) {
+            self.deflect(j, Deflection::MomentumDeflect, Some(i), owner, true, [1.0; 3]);
+        } else {
+            let by = self.projectile_owner(i);
+            self.deflect(j, Deflection::AimDeflect, by, owner, true, [1.0; 3]);
         }
     }
 
-    /// `onHitEntity` of each kind: the damage it deals to entity `j`, which among the simulator's
-    /// entities only items, boats, minecarts, end crystals and shulker bullets take; attached
-    /// entities break.
+    /// The owner of projectile `i` if it is living, by index.
+    fn living_owner(&self, i: usize) -> Option<usize> {
+        self.projectile_owner(i).filter(|&o| self.is_living(o))
+    }
+
+    /// A damage source of `kind` whose direct entity is projectile `i` and whose causing entity
+    /// is `causing` (an index).
+    fn source_from(&self, i: usize, kind: &'static str, causing: Option<usize>) -> DamageSource {
+        DamageSource { kind, direct: Some(self.entities[i].uid), causing: causing.map(|c| self.entities[c].uid), at: None }
+    }
+
+    /// `Entity.isAlive`: in the level, and with health left if living.
+    pub(crate) fn entity_is_alive(&self, j: usize) -> bool {
+        match &self.entities[j].kind {
+            EntityKind::Living(l) => self.entities[j].alive && l.health > 0.0,
+            _ => self.entities[j].alive,
+        }
+    }
+
+    /// `Entity.projectileReceivesSideEffectsOnHit(wasHurt)`: true but for mob types that say
+    /// otherwise (an enderman only when hurt).
+    fn receives_side_effects(&self, j: usize, was_hurt: bool) -> bool {
+        !self.is_mob(j) || self.mob_kind(j).projectile_receives_side_effects_on_hit(self, j, was_hurt)
+    }
+
+    /// `onHitEntity` of each kind: the damage it deals to entity `j` and what follows, from its
+    /// owner when it has one.
     fn on_hit_entity(&mut self, i: usize, j: usize, _loc: [f64; 3]) {
-        let uid = Some(self.entities[i].uid);
+        let owner = self.projectile_owner(i);
         match self.entities[i].kind {
-            EntityKind::Arrow { trident: Some(_), .. } => {
-                // `ThrownTrident.onHitEntity`: 8 damage, then it bounces back whatever happened.
-                if let EntityKind::Arrow { trident: Some(t), .. } = &mut self.entities[i].kind {
-                    t.dealt_damage = true;
-                }
-                self.hurt_from(j, "minecraft:trident", 8.0, uid, uid);
-                // RANDOM: REVERSE: 170.0F + random.nextFloat() * 20.0F for the turn.
-                self.entities[i].random.next_float();
-                let v = self.entities[i].vel;
-                self.entities[i].vel = [v[0] * (-0.02 * 0.5), v[1] * (-0.2 * 0.5), v[2] * (-0.02 * 0.5)];
+            EntityKind::Arrow { trident: Some(_), .. } => self.trident_hit_entity(i, j),
+            EntityKind::Arrow { .. } => self.arrow_hit_entity(i, j),
+            // `Snowball.onHitEntity`: 3 to a blaze, else nothing, thrown by the owner.
+            EntityKind::Thrown { what: Throwable::Snowball, .. } => {
+                let damage = if self.entity_type_id(j) == "minecraft:blaze" { 3.0 } else { 0.0 };
+                let src = self.source_from(i, "minecraft:thrown", owner);
+                self.hurt_with(j, &src, damage);
             }
-            EntityKind::Arrow { pickup, .. } => {
-                // `AbstractArrow.onHitEntity`: a dispensed arrow is never critical nor piercing,
-                // so its damage draws nothing.
-                let pow = len_sqr(self.entities[i].vel).sqrt() as f32;
-                let damage = ceil((pow as f64 * 2.0).clamp(0.0, 2.147483647E9));
-                let fire = self.entities[j].fire;
-                if self.projectile_on_fire(i) {
-                    // `igniteForSeconds(5.0F)`.
-                    self.ignite(j, 100);
-                }
-                // `arrow(this, owner)` with no owner: the arrow itself is behind the damage.
-                if self.hurt_from(j, "minecraft:arrow", damage as f32, uid, uid) {
-                    // RANDOM: 1.2F / (this.random.nextFloat() * 0.2F + 0.9F), the hit sound's pitch.
-                    self.entities[i].random.next_float();
-                    self.entities[i].alive = false;
-                    return;
-                }
-                self.entities[j].fire = fire;
-                // The hurt failed, and it bounces back (`ProjectileDeflection.REVERSE` at 0.2).
-                // RANDOM: REVERSE: 170.0F + random.nextFloat() * 20.0F for the turn.
-                self.entities[i].random.next_float();
-                let v = self.entities[i].vel;
-                self.entities[i].vel = [v[0] * (-0.2 * 0.5), v[1] * (-0.2 * 0.5), v[2] * (-0.2 * 0.5)];
-                if len_sqr(self.entities[i].vel) < 1.0e-7 {
-                    if pickup == Pickup::Allowed
-                        && let EntityKind::Arrow { stack, .. } = &self.entities[i].kind
-                    {
-                        let stack = stack.clone();
-                        let p = self.entities[i].pos;
-                        self.spawn_item([p[0], p[1] + 0.1f32 as f64, p[2]], stack, 10);
-                    }
-                    self.entities[i].alive = false;
-                }
+            // `ThrownEgg.onHitEntity` and `ThrownEnderpearl.onHitEntity`: a hurt of nothing.
+            EntityKind::Thrown { what: Throwable::Egg | Throwable::EnderPearl, .. } => {
+                let src = self.source_from(i, "minecraft:thrown", owner);
+                self.hurt_with(j, &src, 0.0);
             }
-            // `Snowball.onHitEntity` (no blaze here), `ThrownEgg.onHitEntity` and
-            // `ThrownEnderpearl.onHitEntity`: a hurt of nothing, from nobody.
-            EntityKind::Thrown { what: Throwable::Snowball | Throwable::Egg | Throwable::EnderPearl, .. } => {
-                self.hurt_from(j, "minecraft:thrown", 0.0, uid, None);
-            }
-            // `SmallFireball.onHitEntity`: set alight for five seconds and hurt, by the fireball
-            // itself when it has no owner; the fire is taken back when the hurt fails.
+            // `SmallFireball.onHitEntity`: set alight for five seconds and hurt; the fire is
+            // taken back when the hurt fails. `doPostAttackEffects` acts only on direct attacks
+            // among the vanilla enchantments.
             EntityKind::SmallFireball { .. } => {
-                let (kind, by) = self.fireball_source(i);
+                let src = self.fireball_source(i);
                 let fire = self.entities[j].fire;
                 self.ignite(j, 100);
-                if !self.hurt_from(j, kind, 5.0, uid, by) {
+                if !self.hurt_with(j, &src, 5.0) {
                     self.entities[j].fire = fire;
                 }
             }
-            // `LargeFireball.onHitEntity`: with no owner the fireball itself is behind it.
+            // `LargeFireball.onHitEntity`.
             EntityKind::LargeFireball { .. } => {
-                let (kind, by) = self.fireball_source(i);
-                self.hurt_from(j, kind, 6.0, uid, by);
+                let src = self.fireball_source(i);
+                self.hurt_with(j, &src, 6.0);
             }
+            // `WitherSkull.onHitEntity`: 8 from a living owner, who heals 5 when it kills, else
+            // magic 5 from nobody; then withering by the difficulty.
             EntityKind::WitherSkull { .. } => {
-                // With no owner, magic damage from nobody; withering reaches only living entities.
-                self.hurt_from(j, "minecraft:magic", 5.0, None, None);
+                let living = self.living_owner(i);
+                let was_hurt = match living {
+                    Some(o) => {
+                        let src = self.source_from(i, "minecraft:wither_skull", Some(o));
+                        let hurt = self.hurt_with(j, &src, 8.0);
+                        if hurt && !self.entity_is_alive(j) && self.entities[o].alive {
+                            self.living_heal(o, 5.0);
+                        }
+                        hurt
+                    }
+                    None => self.hurt_with(j, &DamageSource::of("minecraft:magic"), 5.0),
+                };
+                if was_hurt && self.is_living(j) && self.entities[j].alive {
+                    let seconds = match self.difficulty_id() {
+                        2 => 10,
+                        3 => 40,
+                        _ => 0,
+                    };
+                    if seconds > 0 {
+                        self.add_effect_from(j, "minecraft:wither", 20 * seconds, 1);
+                    }
+                }
             }
+            // `ShulkerBullet.onHitEntity`: 4 from its living owner, then levitation.
             EntityKind::ShulkerBullet(_) => {
-                // `mobProjectile(this, null)`: no causing entity. Levitation reaches only living
-                // entities.
-                self.hurt_from(j, "minecraft:mob_projectile", 4.0, uid, None);
+                let src = self.source_from(i, "minecraft:mob_projectile", self.living_owner(i));
+                if self.hurt_with(j, &src, 4.0) && self.is_living(j) && self.entities[j].alive {
+                    self.add_effect_from(j, "minecraft:levitation", 200, 0);
+                }
             }
-            // `AbstractWindCharge.onHitEntity`: hurt, then the burst.
+            // `AbstractWindCharge.onHitEntity`: hurt by its living owner, then the burst.
             EntityKind::WindCharge { .. } => {
-                self.hurt_from(j, "minecraft:wind_charge", 1.0, uid, None);
+                let living = self.living_owner(i);
+                if let Some(o) = living {
+                    self.set_last_hurt_mob(o, j);
+                }
+                let src = self.source_from(i, "minecraft:wind_charge", living);
+                self.hurt_with(j, &src, 1.0);
                 let at = self.entities[i].pos;
                 self.wind_charge_explode(i, at);
             }
+            // `LlamaSpit.onHitEntity`: 1 from a living owner, nothing without one.
+            EntityKind::LlamaSpit => {
+                if let Some(o) = self.living_owner(i) {
+                    let src = self.source_from(i, "minecraft:spit", Some(o));
+                    self.hurt_with(j, &src, 1.0);
+                }
+            }
             EntityKind::Firework { .. } => self.firework_explode(i),
-            // `DragonFireball` and, with no owner, `LlamaSpit` do nothing to what they hit.
+            // `FishingHook.onHitEntity`: it hooks what it hit.
+            // A bobber goes in its first tick with no player holding a rod (`bobber_tick`), before
+            // it can hit anything, so `setHookedEntity` and `pullEntity` are not reached.
+            EntityKind::FishingBobber => {}
+            // `DragonFireball` does nothing to what it hits; potions and bottles o' enchanting
+            // act in `onHit`.
             _ => {}
         }
     }
 
     /// `DamageSources.fireball(fireball, owner)`: `fireball` from the owner, or with no owner
     /// `unattributed_fireball` from the fireball itself.
-    // OWNER: owner-attributed fireball damage.
-    fn fireball_source(&self, i: usize) -> (&'static str, Option<u64>) {
+    fn fireball_source(&self, i: usize) -> DamageSource {
         match self.projectile_owner(i) {
-            Some(o) => ("minecraft:fireball", Some(self.entities[o].uid)),
-            None => ("minecraft:unattributed_fireball", Some(self.entities[i].uid)),
+            Some(o) => self.source_from(i, "minecraft:fireball", Some(o)),
+            None => self.source_from(i, "minecraft:unattributed_fireball", Some(i)),
+        }
+    }
+
+    /// `LivingEntity.setLastHurtMob(target)` of a mob (players keep it for nothing the simulator
+    /// asks): the target if living, else none, and the time.
+    pub(crate) fn set_last_hurt_mob(&mut self, o: usize, target: usize) {
+        if !self.is_mob(o) {
+            return;
+        }
+        let uid = self.is_living(target).then(|| self.entities[target].uid);
+        let ticks = self.entities[o].ticks;
+        let m = self.mob_mut(o);
+        m.last_hurt_mob = uid;
+        m.last_hurt_mob_timestamp = ticks;
+    }
+
+    /// The arrow state of arrow `i`.
+    pub(crate) fn arrow_state(&self, i: usize) -> &ArrowState {
+        match &self.entities[i].kind {
+            EntityKind::Arrow { extra, .. } => extra,
+            _ => unreachable!("not an arrow"),
+        }
+    }
+
+    pub(crate) fn arrow_state_mut(&mut self, i: usize) -> &mut ArrowState {
+        match &mut self.entities[i].kind {
+            EntityKind::Arrow { extra, .. } => extra,
+            _ => unreachable!("not an arrow"),
+        }
+    }
+
+    /// `AbstractArrow.getWeaponItem`: the weapon it was fired from; a trident's own item.
+    fn arrow_weapon(&self, i: usize) -> Option<Stack> {
+        match &self.entities[i].kind {
+            EntityKind::Arrow { trident: Some(_), stack, .. } => Some(stack.clone()),
+            EntityKind::Arrow { extra, .. } => extra.weapon.clone(),
+            _ => None,
+        }
+    }
+
+    /// `AbstractArrow.onHitEntity`.
+    fn arrow_hit_entity(&mut self, i: usize, j: usize) {
+        let owner = self.projectile_owner(i);
+        let pow = len_sqr(self.entities[i].vel).sqrt() as f32;
+        let mut arrow_damage = self.arrow_state(i).base_damage;
+        // `arrow(this, owner)`, the arrow itself behind it when it has no owner.
+        let src = self.source_from(i, "minecraft:arrow", Some(owner.unwrap_or(i)));
+        if let Some(w) = self.arrow_weapon(i) {
+            arrow_damage = self.enchant_modify_damage(&w, i, j, arrow_damage as f32) as f64;
+        }
+        let mut damage = ceil((pow as f64 * arrow_damage).clamp(0.0, 2.147483647E9));
+        let pierce = self.arrow_state(i).pierce_level;
+        if pierce > 0 {
+            let uid = self.entities[j].uid;
+            let st = self.arrow_state_mut(i);
+            st.pierced_killed.get_or_insert_with(Vec::new);
+            let ignore = st.pierce_ignore.get_or_insert_with(Vec::new);
+            // `size() >= pierceLevel + 1`.
+            if ignore.len() > pierce as usize {
+                self.entities[i].alive = false;
+                return;
+            }
+            ignore.push(uid);
+        }
+        if self.arrow_state(i).crit {
+            // RANDOM: long dmgIncrease = this.random.nextInt(damage / 2 + 2).
+            let inc = self.entities[i].random.next_int(damage / 2 + 2) as i64;
+            damage = (inc + damage as i64).min(i32::MAX as i64) as i32;
+            let p = self.entities[i].block_pos();
+            self.chance(p, "a critical arrow adds damage drawn by chance");
+        }
+        if let Some(o) = owner.filter(|&o| self.is_living(o)) {
+            self.set_last_hurt_mob(o, j);
+        }
+        let fire = self.entities[j].fire;
+        if self.projectile_on_fire(i) {
+            // `igniteForSeconds(5.0F)`.
+            self.ignite(j, 100);
+        }
+        if self.hurt_with(j, &src, damage as f32) {
+            if self.is_living(j) {
+                if pierce == 0 {
+                    // `setArrowCount(getArrowCount() + 1)`.
+                    self.living_mut(j).arrows += 1;
+                }
+                self.arrow_knockback(i, j);
+                // `doPostAttackEffectsWithItemSource`: no vanilla enchantment of a bow or crossbow
+                // acts after an attack.
+                self.arrow_post_hurt_effects(i, j);
+                if !self.entity_is_alive(j) {
+                    let uid = self.entities[j].uid;
+                    if let Some(k) = self.arrow_state_mut(i).pierced_killed.as_mut() {
+                        k.push(uid);
+                    }
+                }
+            }
+            // RANDOM: playSound(soundEvent, 1.0F, 1.2F / (this.random.nextFloat() * 0.2F + 0.9F)).
+            self.entities[i].random.next_float();
+            if pierce == 0 {
+                self.entities[i].alive = false;
+            }
+        } else if self.receives_side_effects(j, false) {
+            self.entities[j].fire = fire;
+            let owner_ref = self.entities[i].owner;
+            self.deflect(i, Deflection::Reverse, Some(j), owner_ref, false, [0.2; 3]);
+            if len_sqr(self.entities[i].vel) < 1.0e-7 {
+                let pickup = matches!(self.entities[i].kind, EntityKind::Arrow { pickup: Pickup::Allowed, .. });
+                if pickup && let EntityKind::Arrow { stack, .. } = &self.entities[i].kind {
+                    // `spawnAtLocation(level, getPickupItem(), 0.1F)`.
+                    let stack = stack.clone();
+                    let p = self.entities[i].pos;
+                    self.spawn_item([p[0], p[1] + 0.1f32 as f64, p[2]], stack, 10);
+                }
+                self.entities[i].alive = false;
+            }
+        }
+    }
+
+    /// `AbstractArrow.doKnockback`: the weapon's knockback (`EnchantmentHelper.modifyKnockback`
+    /// on `firedFromWeapon`) pushes the target along the arrow's way across.
+    fn arrow_knockback(&mut self, i: usize, j: usize) {
+        let Some(w) = self.arrow_state(i).weapon.clone() else { return };
+        let knockback = self.enchant_modify_knockback(&w, i, 0.0) as f64;
+        if knockback > 0.0 {
+            let resistance = (1.0 - self.living(j).attributes.value("minecraft:knockback_resistance")).max(0.0);
+            let v = self.entities[i].vel;
+            let m = scale(normalize([v[0], 0.0, v[2]]), knockback * 0.6 * resistance);
+            if len_sqr(m) > 0.0 {
+                self.entity_push_by(j, [m[0], 0.1, m[2]]);
+            }
+        }
+    }
+
+    /// `Entity.push(xa, ya, za)`: a finite push adds to the speed.
+    pub(crate) fn entity_push_by(&mut self, j: usize, d: [f64; 3]) {
+        if d.iter().all(|v| v.is_finite()) {
+            let v = &mut self.entities[j].vel;
+            *v = [v[0] + d[0], v[1] + d[1], v[2] + d[2]];
+        }
+    }
+
+    /// `doPostHurtEffects`: a spectral arrow makes the target glow; a tipped arrow gives its
+    /// potion's effects, their durations scaled by the item's `potion_duration_scale`
+    /// (`PotionContents.forEachEffect`), from the arrow's effect source.
+    fn arrow_post_hurt_effects(&mut self, i: usize, j: usize) {
+        let (spectral, stack, glow) = match &self.entities[i].kind {
+            EntityKind::Arrow { spectral, trident: None, stack, extra, .. } => (*spectral, stack.clone(), extra.glow_duration),
+            _ => return,
+        };
+        if spectral {
+            self.add_effect_from(j, "minecraft:glowing", glow, 0);
+            return;
+        }
+        let scale = crate::shooter::potion_duration_scale(&stack);
+        for e in crate::shooter::potion_effects(&stack) {
+            let e = crate::shooter::with_scaled_duration(e, scale);
+            if self.is_living(j) && self.entities[j].alive {
+                self.living_add_effect(j, e);
+            }
+        }
+    }
+
+    /// `ThrownTrident.onHitEntity`: 8 (and impaling) from its owner or itself; it has dealt its
+    /// damage either way, and bounces back unless an enderman dodged it.
+    fn trident_hit_entity(&mut self, i: usize, j: usize) {
+        let owner = self.projectile_owner(i);
+        let src = self.source_from(i, "minecraft:trident", Some(owner.unwrap_or(i)));
+        let stack = self.arrow_weapon(i).expect("a trident's item");
+        let dmg = self.enchant_modify_damage(&stack, i, j, 8.0);
+        if let EntityKind::Arrow { trident: Some(t), .. } = &mut self.entities[i].kind {
+            t.dealt_damage = true;
+        }
+        let was_hurt = self.hurt_with(j, &src, dmg);
+        if was_hurt {
+            // `doPostAttackEffectsWithItemSourceOnBreak`: channeling summons lightning only in a
+            // thunderstorm, which the simulator does not have.
+            if crate::loot::enchantment_level(Some(&stack), "minecraft:channeling") > 0 {
+                let p = self.entities[j].block_pos();
+                self.note(p, "channeling would strike in a thunderstorm; the simulator has no weather");
+            }
+            if self.is_living(j) {
+                self.arrow_knockback(i, j);
+            }
+        }
+        if self.receives_side_effects(j, was_hurt) {
+            let owner_ref = self.entities[i].owner;
+            self.deflect(i, Deflection::Reverse, Some(j), owner_ref, false, [0.02, 0.2, 0.02]);
         }
     }
 
@@ -1339,9 +1857,18 @@ impl Sim {
                 self.entities[i].vel = [0.0; 3];
                 // RANDOM: playSound(..., 1.2F / (this.random.nextFloat() * 0.2F + 0.9F)).
                 self.entities[i].random.next_float();
-                if let EntityKind::Arrow { in_ground, shake, .. } = &mut self.entities[i].kind {
+                if let EntityKind::Arrow { in_ground, shake, extra, .. } = &mut self.entities[i].kind {
                     *in_ground = true;
                     *shake = 7;
+                    // `setCritArrow(false)`, `setPierceLevel(0)` and `resetPiercedEntities`.
+                    extra.crit = false;
+                    extra.pierce_level = 0;
+                    if let Some(v) = extra.pierce_ignore.as_mut() {
+                        v.clear();
+                    }
+                    if let Some(v) = extra.pierced_killed.as_mut() {
+                        v.clear();
+                    }
                 }
             }
             EntityKind::Thrown { what, .. } => {

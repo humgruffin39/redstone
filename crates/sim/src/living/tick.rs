@@ -176,6 +176,9 @@ impl Sim {
                 for (attr, id, _, _) in gear_modifiers(&old.item, slot) {
                     self.living_mut(i).attributes.remove_modifier(attr, id);
                 }
+                for (attr, id, _, _) in enchantment_modifiers(old, slot) {
+                    self.living_mut(i).attributes.remove_modifier(attr, &id);
+                }
             }
             self.living_mut(i).last_equipment[slot as usize] = now.clone();
             let _ = before;
@@ -205,6 +208,21 @@ impl Sim {
                 if l.attributes.modifier(attr, id) != Some(&m) {
                     l.attributes.add_modifier(attr, m);
                 }
+            }
+            for (attr, id, amount, op) in enchantment_modifiers(&st, slot) {
+                let l = self.living_mut(i);
+                let m = super::Modifier { id: id.clone(), amount, op: super::Operation::parse(op) };
+                if l.attributes.modifier(attr, &id) != Some(&m) {
+                    l.attributes.add_modifier(attr, m);
+                }
+            }
+            if slot.is_armor()
+                && ["respiration", "aqua_affinity", "depth_strider", "swift_sneak"]
+                    .iter()
+                    .any(|e| crate::loot::enchantment_level(Some(&st), &format!("minecraft:{e}")) > 0)
+            {
+                let p = self.entities[i].block_pos();
+                self.note(p, "the attribute modifiers of armor enchantments other than blast and fire protection are not copied");
             }
         }
     }
@@ -602,6 +620,30 @@ impl Sim {
     pub(crate) fn touches(&self, i: usize, b: &crate::entity::Aabb) -> bool {
         intersects(&self.entities[i].aabb(), b)
     }
+}
+
+/// The attribute modifiers an item's enchantments give in a slot
+/// (`EnchantmentHelper.forEachModifier`): blast protection's explosion knockback resistance and
+/// fire protection's shorter burning, in armor slots, with ids by slot
+/// (`EnchantmentAttributeEffect.idForSlot`).
+pub(crate) fn enchantment_modifiers(st: &crate::world::Stack, slot: Slot) -> Vec<(&'static str, String, f64, &'static str)> {
+    let mut out = Vec::new();
+    if !slot.is_armor() {
+        return out;
+    }
+    // `LevelBasedValue.perLevel(v)`: `v + v * (level - 1)` in floats.
+    let per_level = |v: f32, l: i32| (v + v * (l - 1) as f32) as f64;
+    let blast = crate::loot::enchantment_level(Some(st), "minecraft:blast_protection");
+    if blast > 0 {
+        let id = format!("minecraft:enchantment.blast_protection/{}", slot.name());
+        out.push(("minecraft:explosion_knockback_resistance", id, per_level(0.15, blast), "add_value"));
+    }
+    let fire = crate::loot::enchantment_level(Some(st), "minecraft:fire_protection");
+    if fire > 0 {
+        let id = format!("minecraft:enchantment.fire_protection/{}", slot.name());
+        out.push(("minecraft:burning_time", id, per_level(-0.15, fire), "add_multiplied_base"));
+    }
+    out
 }
 
 /// The default attribute modifiers an item gives in a slot (`ItemStack.forEachModifier`).

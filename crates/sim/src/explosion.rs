@@ -141,13 +141,19 @@ impl Sim {
             Interaction::Tnt => self.destroy_type("tnt_explosion_drop_decay", false),
             Interaction::Trigger => BlockInteraction::TriggerBlock,
         };
-        // `Explosion.getIndirectSourceEntity`: primed TNT's owner, or a projectile's living owner
-        // (a ghast's fireball); the simulator's other entities have none.
+        // `Explosion.getIndirectSourceEntity`: primed TNT's owner, a living source itself, or a
+        // projectile's living owner (a ghast's fireball).
         let by_player =
             source.is_some_and(|i| matches!(self.entities[i].kind, EntityKind::PrimedTnt { by_player: true, .. }));
-        let indirect = source
-            .and_then(|i| self.entities[i].owner)
-            .filter(|&u| self.index_of(u).is_some_and(|j| self.is_living(j)));
+        let indirect = source.and_then(|i| {
+            if self.is_living(i) {
+                Some(self.entities[i].uid)
+            } else if matches!(self.entities[i].kind, EntityKind::PrimedTnt { .. }) {
+                None
+            } else {
+                self.projectile_owner(i).filter(|&j| self.is_living(j)).map(|j| self.entities[j].uid)
+            }
+        });
         // `DamageSources.explosion(source, indirect)`: `player_explosion` whenever both are
         // there, whoever the indirect source is.
         let damage = damage.unwrap_or(if (by_player || indirect.is_some()) && source.is_some() {
@@ -366,9 +372,12 @@ impl Sim {
                 _ => [p[0], p[1] + self.entities[i].eye_height() as f64, p[2]],
             };
             let direction = normalize([origin[0] - cx, origin[1] - cy, origin[2] - cz]);
-            // `shouldDamageEntity` and `getKnockbackMultiplier`: only a wind charge's differ.
+            // `shouldDamageEntity` and `getKnockbackMultiplier`: only a wind charge's differ; a
+            // breeze's keeps `AbstractWindCharge`'s calculator, which pushes as hard as any.
             let wind = matches!(b.calc, Some(Calculator::WindCharge));
-            let knockback_multiplier = if wind { 1.22f32 } else { 1.0f32 };
+            let breeze =
+                b.source.is_some_and(|s| matches!(self.entities[s].kind, EntityKind::WindCharge { breeze: true, .. }));
+            let knockback_multiplier = if wind && !breeze { 1.22f32 } else { 1.0f32 };
             let exposure = self.seen_percent(b.center, i);
             // `getEntityDamageAmount`, then `hurtServer`: items lose health, falling blocks and
             // primed TNT take no damage.
@@ -411,6 +420,10 @@ impl Sim {
             } else if pushed && knockback.iter().all(|v| v.is_finite()) {
                 let v = &mut self.entities[i].vel;
                 *v = [v[0] + knockback[0], v[1] + knockback[1], v[2] + knockback[2]];
+            }
+            // A redirectable projectile takes the damage source's causing entity as its owner.
+            if self.entity_type_is(i, "minecraft:redirectable_projectile") {
+                self.set_owner_ref(i, b.indirect);
             }
             // `Entity.onExplosionHit` does nothing for these entities.
         }

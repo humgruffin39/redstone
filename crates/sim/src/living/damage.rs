@@ -191,23 +191,44 @@ impl Sim {
             l.last_hurt_by_mob_time = t;
         }
         if took_full && !src.is("minecraft:no_knockback") {
-            // `dealDefaultKnockback`: away from where the damage came from.
+            // `dealDefaultKnockback`: along a projectile's way across
+            // (`calculateHorizontalHurtKnockbackDirection`), else away from where the damage
+            // came from.
             let (mut xd, mut zd) = (0.0, 0.0);
-            if let Some(direct) = src.direct
-                && let Some(j) = self.index_of(direct)
-                && matches!(
+            let projectile = src.direct.and_then(|d| self.index_of(d)).filter(|&j| {
+                matches!(
                     self.entities[j].kind,
                     EntityKind::Arrow { .. }
                         | EntityKind::Thrown { .. }
                         | EntityKind::SmallFireball { .. }
+                        | EntityKind::LargeFireball { .. }
+                        | EntityKind::DragonFireball { .. }
+                        | EntityKind::WitherSkull { .. }
                         | EntityKind::WindCharge { .. }
                         | EntityKind::Firework { .. }
+                        | EntityKind::ShulkerBullet(_)
+                        | EntityKind::LlamaSpit
+                        | EntityKind::FishingBobber
                 )
-            {
-                let p = self.entities[i].block_pos();
-                self.note(p, "a projectile's knockback direction is not copied; the simulator pushes away from it");
-            }
-            if let Some(at) = self.source_position(src) {
+            });
+            if let Some(j) = projectile {
+                // `FireworkRocketEntity` and `AbstractThrownPotion` push from where they are;
+                // the others along their speed.
+                let potion = matches!(
+                    self.entities[j].kind,
+                    EntityKind::Thrown {
+                        what: crate::projectile::Throwable::SplashPotion | crate::projectile::Throwable::LingeringPotion,
+                        ..
+                    }
+                );
+                let (dx, dz) = if potion || matches!(self.entities[j].kind, EntityKind::Firework { .. }) {
+                    (self.entities[i].pos[0] - self.entities[j].pos[0], self.entities[i].pos[2] - self.entities[j].pos[2])
+                } else {
+                    (self.entities[j].vel[0], self.entities[j].vel[2])
+                };
+                xd = -dx;
+                zd = -dz;
+            } else if let Some(at) = self.source_position(src) {
                 xd = at[0] - self.entities[i].pos[0];
                 zd = at[2] - self.entities[i].pos[2];
             }

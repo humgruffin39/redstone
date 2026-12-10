@@ -109,6 +109,7 @@ impl Sim {
             shake: 0,
             pickup,
             last_state: None,
+            extra: Default::default(),
         };
         self.summoned(kind, at, vel)
     }
@@ -130,8 +131,7 @@ impl Sim {
             None => EntityKind::SmallFireball { stack: self.stack_of("minecraft:fire_charge"), acceleration: 0.1 },
         };
         let j = self.add_entity(kind, at, vel);
-        // OWNER: `setOwner(shooter)`; wire to the shared projectile owner field at merge.
-        self.entities[j].owner = Some(self.entities[i].uid);
+        self.set_projectile_owner(j, Some(i));
         j
     }
 

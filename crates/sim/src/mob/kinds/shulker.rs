@@ -570,7 +570,12 @@ impl Goal for AttackGoal {
                 let center = [(b[0] + b[3]) / 2.0, (b[1] + b[4]) / 2.0, (b[2] + b[5]) / 2.0];
                 let target = sim.entities[t].uid;
                 let axis = sim.shulker(me).attach.axis();
-                sim.fire_shulker_bullet(center, target, Some(axis));
+                // `new ShulkerBullet(level, Shulker.this, target, axis)` owns it.
+                if let Some(b) = sim.fire_shulker_bullet(center, target, Some(axis))
+                    && let Some(k) = sim.index_of(b)
+                {
+                    sim.set_projectile_owner(k, Some(me));
+                }
                 // RANDOM: the shoot sound's `(random.nextFloat() - random.nextFloat()) * 0.2F + 1.0F`.
                 let r = &mut sim.entities[me].random;
                 r.next_float();

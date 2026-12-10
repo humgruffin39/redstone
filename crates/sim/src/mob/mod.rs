@@ -667,6 +667,28 @@ pub trait MobKind: Debug + Sync {
         false
     }
 
+    /// `Entity.isPickable` for a living entity of this type, which projectiles and the
+    /// cursor can hit; the ender dragon says no (its parts are hit instead).
+    fn is_pickable(&self, _sim: &Sim, _i: usize) -> bool {
+        true
+    }
+
+    /// `Entity.deflection(projectile)`: how mob `i` turns projectile `projectile` aside instead
+    /// of being hit. By default the types in `minecraft:deflects_projectiles` reverse it.
+    fn deflection(&self, sim: &Sim, i: usize, _projectile: usize) -> crate::projectile::Deflection {
+        if sim.entity_type_is(i, "minecraft:deflects_projectiles") {
+            crate::projectile::Deflection::Reverse
+        } else {
+            crate::projectile::Deflection::None
+        }
+    }
+
+    /// `Entity.projectileReceivesSideEffectsOnHit(wasHurt)`: whether an arrow or trident that
+    /// hit mob `i` bounces back (an enderman lets it through unless it was hurt).
+    fn projectile_receives_side_effects_on_hit(&self, _sim: &Sim, _i: usize, _was_hurt: bool) -> bool {
+        true
+    }
+
     /// `canBeAffected`, before `LivingEntity`'s: false keeps the effect off.
     fn can_be_affected(&self, _sim: &Sim, _i: usize, _effect: &str) -> bool {
         true
