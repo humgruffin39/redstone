@@ -373,12 +373,11 @@ impl Sim {
             // `Blocks.LIGHTNING_ROD`: the copper rods in every stage, waxed or not.
             n if n.ends_with("lightning_rod") => PoiType::LightningRod,
             // `Blocks.BED`: the sixteen colours, head half only.
-            n if n.ends_with("_bed") && self.p.info(s).has_tag("minecraft:beds") => {
-                if self.p.data.get(s, "part") == Some("head") {
-                    PoiType::Home
-                } else {
-                    return None;
-                }
+            n if n.ends_with("_bed")
+                && self.p.info(s).has_tag("minecraft:beds")
+                && self.p.data.get(s, "part") == Some("head") =>
+            {
+                PoiType::Home
             }
             _ => return None,
         })

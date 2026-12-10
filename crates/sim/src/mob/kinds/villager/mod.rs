@@ -47,6 +47,12 @@ use rdk_core::Pos;
 use rdk_core::data::flags;
 use std::any::Any;
 
+/// An activity's behaviors by priority.
+type Package = Vec<(i32, Box<dyn BehaviorControl>)>;
+
+/// An activity's memory requirements.
+type Conditions = Vec<(Memory, MemoryStatus)>;
+
 /// `Villager.SPEED_MODIFIER` as the packages get it.
 const SPEED: f32 = 0.5;
 
@@ -394,7 +400,7 @@ impl Sim {
     fn villager_make_brain(&mut self, i: usize) -> Brain {
         let profession = self.villager_profession(i);
         let baby = self.living(i).is_baby();
-        let mut acts: Vec<(Activity, Vec<(i32, Box<dyn BehaviorControl>)>, Vec<(Memory, MemoryStatus)>)> = Vec::new();
+        let mut acts: Vec<(Activity, Package, Conditions)> = Vec::new();
         if baby {
             acts.push((Activity::Play, play_package(self), Vec::new()));
         } else {
@@ -1093,12 +1099,9 @@ impl MobKind for Villager {
         }
     }
 
-    /// `readAdditionalSaveData`: `AgeableMob`'s `setAge` (a new brain for a baby), then the
-    /// villager's own new brain.
+    /// `Villager.readAdditionalSaveData`: a new brain (after `AgeableMob`'s `setAge`, which
+    /// `summon_mob` has run).
     fn loaded(&self, sim: &mut Sim, i: usize) {
-        if sim.living(i).is_baby() {
-            sim.villager_refresh_brain(i);
-        }
         sim.villager_refresh_brain(i);
     }
 

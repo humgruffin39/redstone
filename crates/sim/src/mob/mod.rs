@@ -678,11 +678,12 @@ impl Sim {
             let m = self.mob_mut(i);
             m.persistent = opts.persistent;
             m.no_ai = opts.no_ai;
-            if m.ageable
-                && let Some(a) = opts.age
-            {
-                m.age = a;
-            }
+        }
+        if self.mob(i).ageable
+            && let Some(a) = opts.age
+        {
+            // `AgeableMob.setAge`, as `readAdditionalSaveData` calls it.
+            self.mob_set_age(i, a);
         }
         if opts.data {
             let kind = self.mob_kind(i);

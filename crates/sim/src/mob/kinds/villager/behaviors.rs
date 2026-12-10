@@ -731,7 +731,7 @@ pub fn harvest_farmland() -> Box<dyn BehaviorControl> {
 impl HarvestFarmland {
     fn valid_pos(sim: &Sim, p: Pos) -> bool {
         let s = sim.get(p);
-        crop_is_max_age(sim, s) == Some(true) || sim.is_air(s) && sim.p.info(sim.get(p.below())).is_a("FarmBlock")
+        crop_is_max_age(sim, s) == Some(true) || sim.is_air(s) && sim.p.info(sim.get(p.below())).is_a("FarmlandBlock")
     }
 
     fn pick(&self, sim: &mut Sim) -> Option<Pos> {
@@ -802,7 +802,7 @@ impl Task for HarvestFarmland {
             && time > self.next_ok_start_time
         {
             let s = sim.get(p);
-            let farmland_below = sim.p.info(sim.get(p.below())).is_a("FarmBlock");
+            let farmland_below = sim.p.info(sim.get(p.below())).is_a("FarmlandBlock");
             let uid = sim.entities[me].uid;
             if crop_is_max_age(sim, s) == Some(true) {
                 // `level.destroyBlock(pos, true, body)`.
@@ -1592,9 +1592,8 @@ impl Trigger for PlayTagWithOtherKids {
             }
             chased.sort_by_key(|c| c.1);
             let target = chased.iter().find(|c| c.1 > 0 && c.1 <= 5).and_then(|c| sim.index_of(c.0));
-            match target.or_else(|| friends.first().copied()) {
-                Some(k) => Self::chase(sim, me, k),
-                None => {}
+            if let Some(k) = target.or_else(|| friends.first().copied()) {
+                Self::chase(sim, me, k);
             }
         } else {
             for _ in 0..10 {
