@@ -6,8 +6,8 @@
 //! `nextInt(4)` here is the same function of the generator's state as in the game.
 //!
 //! The draws still cannot line up one for one with a real server's: its seed is unknown, and it
-//! draws for things the simulator has no part of (mob spawning, weather, the chunks around the
-//! player). So every result that came from a draw is marked in the notes as random, and the same
+//! draws for things the simulator has no part of (mob spawning, the shuffle of the chunks that
+//! spawn mobs, the chunks around the player). So every result that came from a draw is marked in the notes as random, and the same
 //! seed always gives the same run. Running many seeds gives the spread to compare with the game's.
 //! Draws that only pick a sound's pitch or a particle are not taken, since nothing could see them.
 

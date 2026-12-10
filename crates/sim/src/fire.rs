@@ -1,7 +1,7 @@
 //! Fire, as `BaseFireBlock`, `FireBlock` and `SoulFireBlock`: the state fire takes where it is
 //! lit, whether it can stay, a nether portal lit inside an empty frame, and a dispenser's flint
 //! and steel. Fire's tick, which ages it, burns its neighbours away and spreads it, draws from the
-//! level's generator as the game does, in clear weather.
+//! level's generator as the game does; rain puts it out and keeps it from spreading.
 
 use crate::Sim;
 use crate::level::flag;
@@ -121,8 +121,9 @@ impl Sim {
         Some(if self.p.info(st).id == "minecraft:fire" { self.p.data.with(st, "age", &age.to_string()) } else { st })
     }
 
-    /// `FireBlock.tick`: in clear weather. Fire ages, dies without fuel, burns its neighbours away
-    /// and spreads to the air around, every draw from the level's generator.
+    /// `FireBlock.tick`. Fire in or beside the rain may go out; else it ages, dies without fuel,
+    /// burns its neighbours away and spreads to the air around (not into the rain), every draw from
+    /// the level's generator.
     pub(crate) fn fire_tick(&mut self, s: StateId, pos: Pos) {
         let delay = self.fire_tick_delay();
         self.schedule(pos, self.block(s), delay, crate::ticks::priority::NORMAL);
@@ -136,6 +137,16 @@ impl Sim {
         self.chance(pos, "fire ages, burns and spreads by chance");
         let infiniburn = self.p.info(self.get(pos.below())).has_tag("minecraft:infiniburn_overworld");
         let age = self.p.data.get(s, "age").and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
+        // RANDOM: `random.nextFloat() < 0.2F + age * 0.03F`, only in the rain.
+        if !infiniburn
+            && self.is_raining()
+            && self.is_near_rain(pos)
+            && self.random.next_float() < 0.2 + age as f32 * 0.03
+        {
+            self.chance(pos, "the rain put fire out");
+            self.remove_block(pos, false);
+            return;
+        }
         let new_age = (age + self.random.next_int(3) / 2).min(15);
         if age != new_age {
             self.set_block(pos, self.p.data.with(s, "age", &new_age.to_string()), flag::INVISIBLE | flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS);
@@ -180,7 +191,7 @@ impl Sim {
                     if burnout {
                         odds /= 2;
                     }
-                    if odds > 0 && self.random.next_int(rate) <= odds {
+                    if odds > 0 && self.random.next_int(rate) <= odds && (!self.is_raining() || !self.is_near_rain(test)) {
                         let spread_age = (age + self.random.next_int(5) / 4).min(15);
                         if let Some(st) = self.fire_with_age(test, spread_age) {
                             self.set_block(test, st, flag::ALL);
@@ -198,7 +209,7 @@ impl Sim {
         if self.random.next_int(chance) >= odds {
             return;
         }
-        if self.random.next_int(age + 10) < 5 {
+        if self.random.next_int(age + 10) < 5 && !self.is_raining_at(pos) {
             let new_age = (age + self.random.next_int(5) / 4).min(15);
             if let Some(st) = self.fire_with_age(pos, new_age) {
                 self.set_block(pos, st, flag::ALL);

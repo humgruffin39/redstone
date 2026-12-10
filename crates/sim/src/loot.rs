@@ -749,6 +749,12 @@ impl Sim {
             "inverted" => c.get("term").is_some_and(|t| !self.loot_test(t, cx)),
             // `LootItemKilledByPlayerCondition`: nothing here is a player.
             "killed_by_player" => false,
+            // `WeatherCheck`: each given flag matches `isRaining` and `isThundering`.
+            "weather_check" => {
+                let want = |k: &str| c.get(k).and_then(Value::as_bool);
+                want("raining").is_none_or(|w| w == self.is_raining())
+                    && want("thundering").is_none_or(|w| w == self.is_thundering())
+            }
             // `LootItemRandomChanceWithEnchantedBonusCondition`: with no attacker, the chance
             // without the enchantment.
             "random_chance_with_enchanted_bonus" => {

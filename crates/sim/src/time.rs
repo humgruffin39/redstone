@@ -1,4 +1,4 @@
-//! The time of day, for the overworld in clear weather: the overworld clock
+//! The time of day, for the overworld: the overworld clock
 //! (`ServerClockManager`), the environment attributes that follow it (`EnvironmentAttributeSystem`
 //! with `Timelines.OVERWORLD_DAY`), the sky darkness (`Level.updateSkyBrightness`), and the blocks
 //! that read them: the daylight detector and the creaking heart.
@@ -19,8 +19,8 @@
 //! `in_overworld`: `villager_schedule`, `day`, `moon` and `early_game`) only `day` has tracks for
 //! the attributes copied here, and the overworld dimension type sets none of them. No vanilla
 //! biome sets them either, so none is affected by position and each is read as
-//! `getDimensionValue`. The simulator has no weather: the weather layer runs with no rain and no
-//! thunder, where it changes nothing.
+//! `getDimensionValue`. The weather layer (`WeatherAttributes`) reads the level's rain and thunder
+//! levels, which [`weather`](crate::weather) keeps; it darkens the sky and keeps bees in.
 
 use crate::Sim;
 use crate::blocks::P;
@@ -394,9 +394,9 @@ impl<T: Copy> WeatherLayer<T> {
 
 /// `WeatherAttributes.WeatherAccess`: `getRainLevel(1.0F)` and `getThunderLevel(1.0F)`.
 #[derive(Clone, Copy, Debug)]
-struct Weather {
-    rain_level: f32,
-    thunder_level: f32,
+pub(crate) struct Weather {
+    pub(crate) rain_level: f32,
+    pub(crate) thunder_level: f32,
 }
 
 /// `EnvironmentAttributeLayer`: the time-based layers the copied attributes have.
@@ -497,6 +497,17 @@ fn or(subject: bool, argument: bool) -> bool {
     argument || subject
 }
 
+/// `LerpFunction.ofStep(0.0F)`: the state change lerp of attributes that are not interpolated
+/// (`AttributeType.ofNotInterpolated`), which takes the new value at any level of rain.
+fn step_zero<T>(alpha: f32, from: T, to: T) -> T {
+    if alpha >= 0.0 { to } else { from }
+}
+
+/// `WeatherAttributes.RAIN` and `THUNDER` set `BEES_STAY_IN_HIVE`.
+fn bees_stay_in(_v: bool) -> bool {
+    true
+}
+
 /// `LerpFunction.ofStep(threshold)` with the threshold 1: the keyframe lerp of attributes that
 /// are not interpolated (`AttributeType.ofNotInterpolated`) and `LerpFunction.ofConstant`.
 fn step_one<T>(alpha: f32, from: T, to: T) -> T {
@@ -525,6 +536,8 @@ pub(crate) struct Env {
     /// `EnvironmentAttributes.CREAKING_ACTIVE`.
     creaking_active: ValueSampler<bool>,
     bees_stay_in_hive: ValueSampler<bool>,
+    /// `EnvironmentAttributes.MONSTERS_BURN`, which the weather leaves alone.
+    monsters_burn: ValueSampler<bool>,
     /// `EnvironmentAttributes.TURTLE_EGG_HATCH_CHANCE`.
     turtle_egg_hatch_chance: ValueSampler<f32>,
 }
@@ -587,12 +600,27 @@ impl Env {
                 ))],
                 any,
             ),
-            // Rain and thunder keep bees in too; the simulator has no weather.
+            // Rain and thunder keep bees in too.
             bees_stay_in_hive: ValueSampler::new(
+                false,
+                vec![
+                    Layer::Timeline(TrackLayer::new(
+                        or,
+                        TrackSampler::new(&[(12542, true), (23460, false)], Easing::Linear, DAY_PERIOD, step_one),
+                    )),
+                    Layer::Weather(WeatherLayer {
+                        rain: Some(bees_stay_in),
+                        thunder: Some(bees_stay_in),
+                        state_change_lerp: step_zero,
+                    }),
+                ],
+                any,
+            ),
+            monsters_burn: ValueSampler::new(
                 false,
                 vec![Layer::Timeline(TrackLayer::new(
                     or,
-                    TrackSampler::new(&[(12542, true), (23460, false)], Easing::Linear, DAY_PERIOD, step_one),
+                    TrackSampler::new(&[(12542, false), (23460, true)], Easing::Linear, DAY_PERIOD, step_one),
                 ))],
                 any,
             ),
@@ -611,6 +639,7 @@ impl Env {
         self.eyeblossom_open.invalidate_tick_cache();
         self.creaking_active.invalidate_tick_cache();
         self.bees_stay_in_hive.invalidate_tick_cache();
+        self.monsters_burn.invalidate_tick_cache();
         self.turtle_egg_hatch_chance.invalidate_tick_cache();
     }
 }
@@ -628,18 +657,18 @@ impl Default for Day {
     fn default() -> Day {
         let mut day = Day { clock: Clock::default(), env: Env::overworld(), sky_darken: 0 };
         // `ServerLevel`'s constructor ends with `updateSkyBrightness`.
-        day.update_sky_brightness();
+        day.update_sky_brightness(CLEAR);
         day
     }
 }
 
-/// The weather the simulator keeps: none.
-const CLEAR: Weather = Weather { rain_level: 0.0, thunder_level: 0.0 };
+/// No rain and no thunder: a new level's weather.
+pub(crate) const CLEAR: Weather = Weather { rain_level: 0.0, thunder_level: 0.0 };
 
 impl Day {
     /// `Level.updateSkyBrightness`.
-    fn update_sky_brightness(&mut self) {
-        let level = self.env.sky_light_level.dimension_value(self.clock.total_ticks, CLEAR);
+    fn update_sky_brightness(&mut self, weather: Weather) {
+        let level = self.env.sky_light_level.dimension_value(self.clock.total_ticks, weather);
         self.sky_darken = (15.0 - level) as i32;
     }
 }
@@ -661,7 +690,16 @@ impl Sim {
         self.day.clock.total_ticks = total_ticks;
         self.day.clock.partial_tick = 0.0;
         self.day.env.invalidate_tick_cache();
-        self.day.update_sky_brightness();
+        let weather = self.weather_access();
+        self.day.update_sky_brightness(weather);
+    }
+
+    /// `EnvironmentAttributeSystem.invalidateTickCache`, then `Level.updateSkyBrightness`: for
+    /// a change of the weather's levels outside a tick.
+    pub(crate) fn refresh_sky(&mut self) {
+        self.day.env.invalidate_tick_cache();
+        let weather = self.weather_access();
+        self.day.update_sky_brightness(weather);
     }
 
     /// `Level.getGameTime`: the game time, which scheduled ticks and the daylight detector's
@@ -671,7 +709,8 @@ impl Sim {
     }
 
     /// `Level.getSkyDarken`: how much darker the sky light is than at noon, from 0 by day to 11
-    /// at midnight in clear weather. Set at the start of each tick.
+    /// at midnight in clear weather (rain and thunder darken the sky further). Set at the start of
+    /// each tick.
     pub fn sky_darken(&self) -> i32 {
         self.day.sky_darken
     }
@@ -684,38 +723,47 @@ impl Sim {
         }
     }
 
-    /// The start of `ServerLevel.tick` before `tickTime`: `invalidateTickCache`, then
-    /// `updateSkyBrightness`. Nobody sleeps and there is no weather, so nothing else runs.
+    /// The start of `ServerLevel.tick` before `tickTime`: `invalidateTickCache`, the weather
+    /// (`advanceWeatherCycle`), then `updateSkyBrightness`. Nobody sleeps, so the night is never
+    /// skipped and the weather never reset for it (`wakeUpAllPlayers`, `resetWeatherCycle`).
     pub(crate) fn begin_level_tick(&mut self) {
         self.day.env.invalidate_tick_cache();
-        self.day.update_sky_brightness();
+        self.advance_weather_cycle();
+        let weather = self.weather_access();
+        self.day.update_sky_brightness(weather);
     }
 
     /// `getValue(EnvironmentAttributes.SUN_ANGLE, pos)`.
     fn sun_angle(&self, _pos: Pos) -> f32 {
-        self.day.env.sun_angle.dimension_value(self.day.clock.total_ticks, CLEAR)
+        self.day.env.sun_angle.dimension_value(self.day.clock.total_ticks, self.weather_access())
     }
 
     /// `getValue(EnvironmentAttributes.CREAKING_ACTIVE, pos)`: night, from 12600 to 23400.
     pub(crate) fn creaking_active(&self, _pos: Pos) -> bool {
-        self.day.env.creaking_active.dimension_value(self.day.clock.total_ticks, CLEAR)
+        self.day.env.creaking_active.dimension_value(self.day.clock.total_ticks, self.weather_access())
     }
 
-    /// `getValue(EnvironmentAttributes.BEES_STAY_IN_HIVE, pos)`: night, from 12542 to 23459.
+    /// `getValue(EnvironmentAttributes.BEES_STAY_IN_HIVE, pos)`: night, from 12542 to 23459, and
+    /// whenever it rains.
     pub(crate) fn bees_stay_in_hive(&self, _pos: Pos) -> bool {
-        self.day.env.bees_stay_in_hive.dimension_value(self.day.clock.total_ticks, CLEAR)
+        self.day.env.bees_stay_in_hive.dimension_value(self.day.clock.total_ticks, self.weather_access())
+    }
+
+    /// `getValue(EnvironmentAttributes.MONSTERS_BURN, pos)`: day, from 23460 to 12541.
+    pub(crate) fn monsters_burn(&self, _pos: Pos) -> bool {
+        self.day.env.monsters_burn.dimension_value(self.day.clock.total_ticks, self.weather_access())
     }
 
     /// `getValue(EnvironmentAttributes.EYEBLOSSOM_OPEN, pos)`: true from 12600 to 23400, false
     /// otherwise; `EyeblossomBlock` and `FlowerPotBlock` take `toBoolean` of it.
     pub(crate) fn eyeblossom_open(&self, _pos: Pos) -> TriState {
-        self.day.env.eyeblossom_open.dimension_value(self.day.clock.total_ticks, CLEAR)
+        self.day.env.eyeblossom_open.dimension_value(self.day.clock.total_ticks, self.weather_access())
     }
 
     /// `getValue(EnvironmentAttributes.TURTLE_EGG_HATCH_CHANCE, pos)`: 1 from 21062 to 21904,
     /// 0.002 otherwise.
     pub(crate) fn turtle_egg_hatch_chance(&self, _pos: Pos) -> f32 {
-        self.day.env.turtle_egg_hatch_chance.dimension_value(self.day.clock.total_ticks, CLEAR)
+        self.day.env.turtle_egg_hatch_chance.dimension_value(self.day.clock.total_ticks, self.weather_access())
     }
 
     /// `LevelReader.getMaxLocalRawBrightness(pos)`: `getRawBrightness` with the sky darkness,

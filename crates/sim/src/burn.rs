@@ -150,6 +150,12 @@ impl Sim {
         }
     }
 
+    /// An entity's `Fire` ticks, for checks.
+    #[doc(hidden)]
+    pub fn entity_fire(&self, uid: u64) -> Option<i32> {
+        self.entities.iter().find(|e| e.uid == uid).map(|e| e.fire)
+    }
+
     /// `Entity.igniteForTicks`, and `LivingEntity`'s, scaled by `burning_time`.
     pub(crate) fn ignite(&mut self, i: usize, ticks: i32) {
         if self.is_living(i) {
@@ -265,9 +271,13 @@ impl Sim {
         self.entities[i].fire -= 1;
     }
 
-    /// `StepBasedCollector.applyAndClear` and the fire bookkeeping after it.
+    /// `StepBasedCollector.applyAndClear` and the fire bookkeeping after it: rain puts the
+    /// entity out (`isInRain`, `clearFire`).
     pub(crate) fn apply_effects(&mut self, i: usize, fx: Effects, fire_before: i32) {
         self.run_effects(i, fx);
+        if self.is_in_rain(i) {
+            self.entities[i].fire = self.entities[i].fire.min(0);
+        }
         let lit_now = self.entities[i].fire > fire_before;
         if !self.on_fire(i) && !lit_now {
             self.entities[i].fire = 0;

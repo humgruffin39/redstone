@@ -1,8 +1,8 @@
 //! Lightning, as `LightningBolt`: on its first tick it sets fire where it strikes and around it
 //! (on normal and hard), powers a lightning rod it strikes and takes copper it strikes, and some
 //! copper around, back toward unweathered; for as long as it flashes it sets every entity close by
-//! alight and hurts it (`Entity.thunderHit`). There is no weather here, so lightning comes only
-//! from [`Sim::summon_lightning`].
+//! alight and hurts it (`Entity.thunderHit`). Lightning comes from [`Sim::summon_lightning`] and
+//! from thunderstorms (`ServerLevel.tickThunder`, in [`weather`](crate::weather)).
 
 use crate::Sim;
 use crate::entity::{EntityKind, cell};

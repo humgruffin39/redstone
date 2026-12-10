@@ -51,9 +51,6 @@ const UNSEEN: &[(&str, &str)] = &[
     ("spawnDestroyParticles", "drawing"),
     ("spawnDestroyByEntityParticles", "drawing"),
     ("getSoundType", "sound"),
-    // `ServerLevel.tickPrecipitation` calls it only while it rains; the simulator's weather is
-    // always clear, and the draws before it are taken in `chance.rs`.
-    ("handlePrecipitation", "rain and snow, and the simulator's weather is always clear"),
 ];
 
 /// What sets off each method that matters.
@@ -357,7 +354,8 @@ const COPIED: &[(&str, &str)] = &[
     ("EndPortalBlock", "~entityInside getEntityInsideCollisionShape"),
     ("EndGatewayBlock", "~entityInside"),
     ("LavaCauldronBlock", "~entityInside getEntityInsideCollisionShape"),
-    ("LayeredCauldronBlock", "~entityInside getEntityInsideCollisionShape"),
+    ("LayeredCauldronBlock", "~entityInside getEntityInsideCollisionShape handlePrecipitation"),
+    ("CauldronBlock", "handlePrecipitation"),
     ("PowderSnowBlock", "getEntityInsideCollisionShape"),
     ("FrogspawnBlock", "~entityInside"),
     ("PitcherCropBlock", "~entityInside"),

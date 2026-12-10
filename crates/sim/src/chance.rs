@@ -3,8 +3,8 @@
 //! [`random`](crate::random) for why the results still only match the game in their odds.
 //!
 //! Chunks are taken in order of their coordinates: the game walks its ticking chunks in the order
-//! of its chunk map, which the simulator cannot know. The weather is clear and the biome
-//! temperate, so `tickPrecipitation` freezes, snows and fills nothing; it still takes its draws.
+//! of its chunk map, which the simulator cannot know. Before them, `tickThunder` runs for every
+//! chunk, and each chunk's ticks start with `tickPrecipitation`'s; see [`weather`](crate::weather).
 
 use crate::Sim;
 use crate::blocks::P;
@@ -16,23 +16,34 @@ use rdk_core::{Dir, Pos};
 const SCAN: i32 = 4;
 
 impl Sim {
-    /// `ServerChunkCache.tickChunks` and `ServerLevel.tickChunk` for every chunk the simulator
-    /// holds blocks in.
+    /// `ServerChunkCache.tickChunks` for every chunk the simulator holds blocks in: each
+    /// chunk's `ServerLevel.tickThunder` (as a spawning chunk), then each chunk's `tickChunk`.
     pub(crate) fn random_ticks(&mut self) {
         let speed = self.rules.random_tick_speed;
-        let sections = self.world.ticking_sections();
-        for (cx, cz) in self.world.chunks() {
+        let chunks = self.world.chunks();
+        for &(cx, cz) in &chunks {
+            self.tick_thunder(cx, cz);
+        }
+        for (cx, cz) in chunks {
             let (min_x, min_z) = (cx * 16, cz * 16);
             for _ in 0..speed {
+                // RANDOM: `this.random.nextInt(48) == 0`.
                 if self.random.next_int(48) == 0 {
-                    // `tickPrecipitation`: nothing happens in clear weather in a temperate biome.
-                    self.tick_positions.next(min_x, 0, min_z, 15);
+                    // RANDOM: `this.getBlockRandomPos(minX, 0, minZ, 15)` (`randValue`).
+                    let (x, y, z) = self.tick_positions.next(min_x, 0, min_z, 15);
+                    self.tick_precipitation(Pos::new(x, y, z));
                 }
             }
             if speed <= 0 {
                 continue;
             }
-            for &(sx, sy, sz) in sections.iter().filter(|s| s.0 == cx && s.2 == cz) {
+            for sy in crate::world::MIN_Y >> 4..=crate::world::MAX_Y >> 4 {
+                // `section.isRandomlyTicking()`, as the section is now: snow or ice the weather
+                // just made, or a block an earlier section's tick put here, counts.
+                if !self.world.section_ticking((cx, sy, cz)) {
+                    continue;
+                }
+                let (sx, sz) = (cx, cz);
                 let min_y = sy * 16;
                 for _ in 0..speed {
                     let (x, y, z) = self.tick_positions.next(min_x, min_y, min_z, 15);
@@ -346,7 +357,7 @@ impl Sim {
         }
     }
 
-    /// `FarmlandBlock.randomTick`. It never rains in the simulator.
+    /// `FarmlandBlock.randomTick`: water near, or rain on it, keeps it wet.
     fn farmland_moisture(&mut self, s: StateId, pos: Pos) {
         let moisture = self.p.data.get(s, "moisture").and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
         let mut near_water = false;
@@ -361,7 +372,7 @@ impl Sim {
                 }
             }
         }
-        if !near_water {
+        if !near_water && !self.is_raining_at(pos.above()) {
             if moisture > 0 {
                 self.chance(pos, "farmland dried at a random tick");
                 self.set_block(pos, self.p.data.with(s, "moisture", &(moisture - 1).to_string()), flag::CLIENTS);

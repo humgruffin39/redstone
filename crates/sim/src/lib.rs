@@ -9,6 +9,7 @@ mod act;
 mod attached;
 mod beblock;
 mod behave;
+mod biome;
 mod breaking;
 mod brew;
 mod bubble;
@@ -74,6 +75,8 @@ pub use shot::{Bullet, Trident};
 pub use still::{Cloud, Shown};
 pub use using::Player;
 pub use mob::{MobKind, MobOptions, PlayerOptions, PlayerState, SpawnReason};
+pub use biome::{Climate, Precipitation, TemperatureModifier};
+pub use weather::{Forecast, Weather};
 mod rail;
 mod random;
 mod rod;
@@ -89,6 +92,7 @@ mod time;
 mod tree;
 mod treeparts;
 mod wire;
+mod weather;
 pub mod world;
 
 use blocks::{Kind, Props};
@@ -208,6 +212,14 @@ pub struct Rules {
     pub increased_fire_burnout: bool,
     /// The game rule `advance_time`: whether the clock runs.
     pub advance_time: bool,
+    /// The game rule `advance_weather`: whether the weather changes by itself.
+    pub advance_weather: bool,
+    /// The game rule `max_snow_accumulation_height`: the most layers snowfall builds up.
+    pub max_snow_accumulation_height: i32,
+    /// The biome's climate (`Biome.ClimateSettings`), which the simulator cannot see and takes
+    /// to hold everywhere: whether and what it rains, and what freezes; plains' by default. See
+    /// [`biome`](crate::biome).
+    pub biome: Climate,
 }
 
 impl Default for Rules {
@@ -226,6 +238,9 @@ impl Default for Rules {
             spread_vines: true,
             increased_fire_burnout: false,
             advance_time: true,
+            advance_weather: true,
+            max_snow_accumulation_height: 1,
+            biome: Climate::default(),
         }
     }
 }
@@ -277,6 +292,12 @@ impl Rules {
             spread_vines: s.game_rule("spread_vines").is_none_or(|v| v == "true"),
             increased_fire_burnout: false,
             advance_time: s.game_rule("advance_time") != Some("false"),
+            advance_weather: s.game_rule("advance_weather") != Some("false"),
+            max_snow_accumulation_height: s
+                .game_rule("max_snow_accumulation_height")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(1),
+            biome: Climate::default(),
         }
     }
 
@@ -364,6 +385,8 @@ pub struct Sim {
     pub(crate) player: using::Player,
     /// The overworld clock and what follows it.
     pub(crate) day: time::Day,
+    /// `WeatherData` and the level's rain and thunder levels.
+    pub(crate) weather: weather::Weather,
     /// `ServerLevel.pathTypesByPosCache`, in a cell so a search can fill it while the world is
     /// only read.
     pub(crate) path_types: std::cell::RefCell<path::PathTypeCache>,
@@ -414,6 +437,7 @@ impl Sim {
             noclip: None,
             player: using::Player::default(),
             day: time::Day::default(),
+            weather: weather::Weather::default(),
             path_types: Default::default(),
         }
     }
