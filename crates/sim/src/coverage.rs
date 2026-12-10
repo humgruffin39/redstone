@@ -674,7 +674,9 @@ pub fn entity_lines(data: &GameData) -> Vec<(String, Copy)> {
                 || id == "minecraft:falling_block"
                 || crate::minecart::CartKind::from_id(id).is_some()
                 || crate::boat::is_boat(id)
-                || crate::projectile::COPIED_TYPES.contains(&id.as_str());
+                || crate::projectile::COPIED_TYPES.contains(&id.as_str())
+                || id == "minecraft:armor_stand"
+                || id == "minecraft:mannequin";
             (id.clone(), if have { Copy::Copied } else { Copy::Missing })
         })
         .collect()
