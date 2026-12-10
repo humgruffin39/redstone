@@ -127,8 +127,10 @@ impl Sim {
             // experience.
             Some("CreakingHeartBlock") if self.bes.get(pos).is_some() => {
                 if !creative && self.p.data.get(s, "natural") == Some("true") {
-                    self.random.next_int_between(20, 24);
-                    self.chance(pos, "a creaking heart gives experience drawn by chance, which is not simulated");
+                    // RANDOM: `level.getRandom().nextIntBetweenInclusive(20, 24)`.
+                    let n = self.random.next_int_between(20, 24);
+                    self.chance(pos, "a creaking heart gives an amount of experience drawn by chance");
+                    self.pop_experience(pos, n);
                 }
             }
             // `DecoratedPotBlock.playerWillDestroy`: a tool that breaks pots cracks it first.

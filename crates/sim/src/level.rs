@@ -267,22 +267,12 @@ impl Sim {
         }
     }
 
-    /// `Block.popExperience`.
-    fn pop_experience(&mut self, pos: Pos, n: i32) {
+    /// `Block.popExperience`: orbs from the middle of the block.
+    pub(crate) fn pop_experience(&mut self, pos: Pos, n: i32) {
         if self.p.data.settings.game_rule("block_drops") != Some("false") {
-            self.award_experience(pos, n);
+            let at = [pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5];
+            self.award_experience(at, n);
         }
-    }
-
-    /// `ExperienceOrb.award`: the amount in orbs of the game's sizes, each first trying to merge
-    /// into an orb near by. There are none, so each makes an orb, which is noted.
-    pub(crate) fn award_experience(&mut self, pos: Pos, mut n: i32) {
-        while n > 0 {
-            n -= experience_value(n);
-            // RANDOM: `tryMergeToExisting`: `level.getRandom().nextInt(40)`.
-            self.random.next_int(40);
-        }
-        self.note(pos, "drops experience orbs, which the simulator does not have");
     }
 
     /// The state a broken block leaves behind: its fluid, or air.
@@ -621,8 +611,9 @@ mod tests {
     }
 
     /// The level's generator after a block breaks with experience, against the draws the game's
-    /// `spawnAfterBreak` takes: the amount, then one `nextInt(40)` for each orb. A player's
-    /// explosion and a block broken with no tool are the ways the simulator reaches it.
+    /// `spawnAfterBreak` takes: the amount, then one `nextInt(40)` for each orb (`tryMergeToExisting`;
+    /// the orbs draw from their own generators). A player's explosion and a block broken with no
+    /// tool are the ways the simulator reaches it.
     #[test]
     fn experience_draws_its_amount_then_one_number_for_each_orb() {
         let mut sim = sim();
@@ -655,6 +646,6 @@ mod tests {
         }
         let what: Vec<&str> = sim.notes.iter().map(|n| n.what.as_str()).collect();
         assert!(what.iter().any(|w| w.contains("silverfish")));
-        assert!(what.iter().any(|w| w.contains("experience orbs")));
+        assert!(sim.entities.iter().any(|e| matches!(e.kind, crate::EntityKind::ExperienceOrb { .. })));
     }
 }

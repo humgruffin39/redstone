@@ -225,7 +225,11 @@ impl Sim {
             e.alive
                 && matches!(
                     e.kind,
-                    EntityKind::FallingBlock { .. } | EntityKind::Minecart(_) | EntityKind::PrimedTnt { .. } | EntityKind::Boat(_)
+                    EntityKind::FallingBlock { .. }
+                        | EntityKind::Minecart(_)
+                        | EntityKind::PrimedTnt { .. }
+                        | EntityKind::Boat(_)
+                        | EntityKind::EndCrystal { .. }
                 )
                 && boxes.iter().any(|b| intersects(b, &e.aabb()))
         })

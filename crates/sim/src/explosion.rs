@@ -483,8 +483,9 @@ impl Sim {
                     if self.p.data.get(s, "natural") == Some("true") {
                         // RANDOM: `level.getRandom().nextIntBetweenInclusive(20, 24)`, the experience
                         // a natural creaking heart gives a player.
-                        self.random.next_int_between(20, 24);
-                        self.note(pos, "a creaking heart gives experience orbs, which are not simulated");
+                        let n = self.random.next_int_between(20, 24);
+                        self.chance(pos, "a creaking heart gives an amount of experience drawn by chance");
+                        self.pop_experience(pos, n);
                     }
                 }
             }

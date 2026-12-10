@@ -181,11 +181,7 @@ impl Sim {
             | EntityKind::LlamaSpit
             | EntityKind::FishingBobber => 2,
             EntityKind::Minecart(_) | EntityKind::Boat(_) => 10,
-            EntityKind::Item { .. }
-            | EntityKind::FallingBlock { .. }
-            | EntityKind::PrimedTnt { .. }
-            | EntityKind::EyeOfEnder { .. }
-            | EntityKind::Attached(_) => 300,
+            _ => 300,
         }
     }
 

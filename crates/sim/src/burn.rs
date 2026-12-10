@@ -99,15 +99,16 @@ impl Effects {
 }
 
 /// Damage types in `minecraft:is_fire` among those the simulator deals (`DamageTypeTagsProvider`).
-fn is_fire(source: &str) -> bool {
+pub(crate) fn is_fire(source: &str) -> bool {
     matches!(
         source,
         "minecraft:in_fire"
             | "minecraft:on_fire"
             | "minecraft:lava"
             | "minecraft:campfire"
-            | "minecraft:unattributed_fireball"
+            | "minecraft:hot_floor"
             | "minecraft:fireball"
+            | "minecraft:unattributed_fireball"
     )
 }
 
@@ -124,7 +125,10 @@ impl Sim {
     /// `ItemEntity.fireImmune`: an item resisting `in_fire` never catches fire. Primed TNT's
     /// entity type is `fireImmune`.
     pub(crate) fn fire_immune(&self, i: usize) -> bool {
-        matches!(self.entities[i].kind, EntityKind::PrimedTnt { .. }) || self.resists(i, "minecraft:in_fire")
+        matches!(
+            self.entities[i].kind,
+            EntityKind::PrimedTnt { .. } | EntityKind::AreaEffectCloud(_) | EntityKind::EndCrystal { .. }
+        ) || self.resists(i, "minecraft:in_fire")
     }
 
     /// `Entity.isOnFire` on the server; a wither skull and a shulker bullet never say they burn.
@@ -164,6 +168,14 @@ impl Sim {
         }
         if self.entities[i].alive && matches!(self.entities[i].kind, EntityKind::Boat(_)) {
             return self.boat_hurt(i, source, amount);
+        }
+        match self.entities[i].kind {
+            // `ExperienceOrb.hurtServer`; it is not fire immune.
+            EntityKind::ExperienceOrb { .. } => return self.orb_hurt(i, amount),
+            EntityKind::EndCrystal { .. } => return self.crystal_hurt(i, source),
+            // `LightningBolt`, `AreaEffectCloud`, `EvokerFangs`, `OminousItemSpawner`, `Marker`,
+            // `Interaction` and `Display` take no damage.
+            _ => {}
         }
         if self.entities[i].alive && matches!(self.entities[i].kind, EntityKind::Minecart(_)) {
             let at = self.entities[i].block_pos();

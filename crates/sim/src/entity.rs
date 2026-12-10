@@ -67,6 +67,25 @@ pub enum EntityKind {
     Boat(Box<crate::boat::Boat>),
     /// A `BlockAttachedEntity`: an item frame, painting, leash knot or cushion.
     Attached(Box<crate::attached::Attached>),
+    /// `ExperienceOrb`: its `value`, how many orbs it stands for (`count`) and its `age`; its
+    /// `health` is the entity's.
+    ExperienceOrb { value: i32, count: i32, age: i32 },
+    /// `AreaEffectCloud`.
+    AreaEffectCloud(Box<crate::still::Cloud>),
+    /// `LightningBolt`: `life`, `seed`, `flashes`, `visualOnly` and `blocksSetOnFire`.
+    LightningBolt { life: i32, seed: i64, flashes: i32, visual_only: bool, fires: i32 },
+    /// `EndCrystal`: `time` and whether it `showsBottom`.
+    EndCrystal { time: i32, show_bottom: bool },
+    /// `EvokerFangs`: `warmupDelayTicks`, `lifeTicks` and `sentSpikeEvent`.
+    EvokerFangs { warmup: i32, life: i32, sent_spike: bool },
+    /// `OminousItemSpawner`: its item and `spawnItemAfterTicks`.
+    OminousItemSpawner { stack: Option<Stack>, spawn_after: i64 },
+    /// `Marker`.
+    Marker,
+    /// `Interaction`: its `width`, `height` and `response`.
+    Interaction { width: f32, height: f32, response: bool },
+    /// `Display.BlockDisplay`, `Display.ItemDisplay` or `Display.TextDisplay`.
+    Display(crate::still::Shown),
 }
 
 /// An entity the simulator moves.
@@ -101,6 +120,8 @@ pub struct Entity {
     pub(crate) first_tick: bool,
     /// `wasTouchingWater`: whether the last fluid update found it in water.
     pub(crate) was_touching_water: bool,
+    /// Whether the last fluid update found its eyes in water (`isEyeInFluid(FluidTags.WATER)`).
+    pub(crate) eye_in_water: bool,
     /// How deep the entity stands in water and in lava, from the last fluid update.
     pub(crate) in_water: f64,
     pub(crate) in_lava: f64,
@@ -115,6 +136,20 @@ pub struct Entity {
     /// The entity section it is in and when it arrived there, for query order.
     section: (i32, i32, i32),
     arrived: u64,
+}
+
+/// `Entity.isIgnoringBlockTriggers`: markers, interactions, displays and ominous item spawners
+/// press no plate and trip no wire.
+pub(crate) fn ignores_block_triggers(e: &Entity) -> bool {
+    matches!(
+        e.kind,
+        EntityKind::Marker | EntityKind::Interaction { .. } | EntityKind::Display(_) | EntityKind::OminousItemSpawner { .. }
+    )
+}
+
+/// `getPistonPushReaction() == PushReaction.IGNORE_ENTITY`: pistons pass these by.
+pub(crate) fn ignores_pistons(e: &Entity) -> bool {
+    ignores_block_triggers(e) || matches!(e.kind, EntityKind::AreaEffectCloud(_))
 }
 
 /// `Entity.canBeCollidedWith`: among the simulator's entities only a boat stands solid.
@@ -174,6 +209,14 @@ impl Entity {
                 crate::attached::AttachedKind::Cushion { .. } => (1.0, 0.25),
                 _ => (0.5, 0.5),
             },
+            EntityKind::ExperienceOrb { .. } => (0.5, 0.5),
+            // `AreaEffectCloud.getDimensions`: as wide as the cloud.
+            EntityKind::AreaEffectCloud(ref c) => (c.radius * 2.0f32, 0.5),
+            EntityKind::EndCrystal { .. } => (2.0, 2.0),
+            EntityKind::EvokerFangs { .. } => (0.5, 0.8),
+            EntityKind::OminousItemSpawner { .. } => (0.25, 0.25),
+            EntityKind::Interaction { width, height, .. } => (width, height),
+            EntityKind::LightningBolt { .. } | EntityKind::Marker | EntityKind::Display(_) => (0.0, 0.0),
         }
     }
 
@@ -202,6 +245,15 @@ impl Entity {
             | EntityKind::LlamaSpit
             | EntityKind::EyeOfEnder { .. }
             | EntityKind::FishingBobber => self.size().1 * 0.85f32,
+            | EntityKind::ExperienceOrb { .. }
+            | EntityKind::AreaEffectCloud(_)
+            | EntityKind::LightningBolt { .. }
+            | EntityKind::EndCrystal { .. }
+            | EntityKind::EvokerFangs { .. }
+            | EntityKind::OminousItemSpawner { .. }
+            | EntityKind::Marker
+            | EntityKind::Interaction { .. }
+            | EntityKind::Display(_) => self.size().1 * 0.85f32,
         }
     }
 
@@ -249,10 +301,19 @@ impl Entity {
             EntityKind::Thrown { what: Throwable::SplashPotion | Throwable::LingeringPotion, .. } => 0.05,
             EntityKind::Thrown { what: Throwable::ExperienceBottle, .. } => 0.07,
             EntityKind::Thrown { .. } => 0.03,
+            EntityKind::ExperienceOrb { .. } => 0.03,
             EntityKind::SmallFireball { .. }
             | EntityKind::WindCharge { .. }
             | EntityKind::Firework { .. }
-            | EntityKind::Attached(_) => 0.0,
+            | EntityKind::Attached(_)
+            | EntityKind::AreaEffectCloud(_)
+            | EntityKind::LightningBolt { .. }
+            | EntityKind::EndCrystal { .. }
+            | EntityKind::EvokerFangs { .. }
+            | EntityKind::OminousItemSpawner { .. }
+            | EntityKind::Marker
+            | EntityKind::Interaction { .. }
+            | EntityKind::Display(_) => 0.0,
             EntityKind::LargeFireball { .. }
             | EntityKind::DragonFireball { .. }
             | EntityKind::WitherSkull { .. }
@@ -379,7 +440,7 @@ pub(crate) fn len_sqr(v: [f64; 3]) -> f64 {
 }
 
 /// `Vec3.normalize`.
-fn normalize(v: [f64; 3]) -> [f64; 3] {
+pub(crate) fn normalize(v: [f64; 3]) -> [f64; 3] {
     let d = len_sqr(v).sqrt();
     if d < 1.0e-5f32 as f64 { [0.0; 3] } else { [v[0] / d, v[1] / d, v[2] / d] }
 }
@@ -447,6 +508,7 @@ impl Sim {
             on_ground_no_blocks: false,
             first_tick: true,
             was_touching_water: false,
+            eye_in_water: false,
             in_water: 0.0,
             in_lava: 0.0,
             old_pos: pos,
@@ -741,11 +803,11 @@ impl Sim {
         Pos::new(cell(e.pos[0]), cell(e.pos[1] - offset), cell(e.pos[2]))
     }
 
-    /// `getBlockPosBelowThatAffectsMyMovement`: items look almost a whole block down, so one
+    /// `getBlockPosBelowThatAffectsMyMovement`: items and experience orbs look almost a whole block down, so one
     /// still falls slower once it is less than a block above soul sand.
     pub(crate) fn below_affecting(&self, i: usize) -> Pos {
         let offset = match self.entities[i].kind {
-            EntityKind::Item { .. } => 0.999999f32,
+            EntityKind::Item { .. } | EntityKind::ExperienceOrb { .. } => 0.999999f32,
             _ => 0.500001f32,
         };
         self.on_pos(i, offset as f64)
@@ -988,6 +1050,10 @@ impl Sim {
         let (x0, y0, z0) = (cell(bx[0]), cell(bx[1]), cell(bx[2]));
         let (x1, y1, z1) = (bx[3].ceil() as i32 - 1, bx[4].ceil() as i32 - 1, bx[5].ceil() as i32 - 1);
         let feet = b[1];
+        // `isEyeInFluid`: the eyes are in the column the entity stands in.
+        let (eye_x, eye_z) = (cell(self.entities[i].pos[0]), cell(self.entities[i].pos[2]));
+        let eye_y = self.entities[i].pos[1] + self.entities[i].eye_height() as f64;
+        let mut eye_in_water = false;
         let mut height = [0.0f64; 2];
         let mut cur_height = [0.0f64; 2];
         let mut flow = [[0.0f64; 3]; 2];
@@ -1001,6 +1067,12 @@ impl Sim {
                     let top = y as f64 + self.fluid_height(p) as f64;
                     if top < bx[1] {
                         continue;
+                    }
+                    if k == 0 && x == eye_x && z == eye_z && eye_y >= y as f64 {
+                        // `FluidState.getHeightForCamera`: a source under a sturdy face is full.
+                        let sturdy = f.source && self.sturdy_at(p.above(), Dir::Down);
+                        let camera = if sturdy { 1.0 } else { self.fluid_height(p) };
+                        eye_in_water |= eye_y <= y as f64 + camera as f64;
                     }
                     height[k] = height[k].max(top - feet);
                     let mut fl = self.fluid_flow(p);
@@ -1017,11 +1089,14 @@ impl Sim {
         }
         self.entities[i].in_water = height[0];
         self.entities[i].in_lava = height[1];
+        self.entities[i].eye_in_water = eye_in_water;
         if count[0] > 0 {
             self.entities[i].fall_distance = 0.0;
         }
         let in_water = height[0] > 0.0;
-        if in_water && !self.entities[i].was_touching_water && !self.entities[i].first_tick {
+        // `ExperienceOrb.doWaterSplashEffect` does nothing.
+        let splashes = !matches!(self.entities[i].kind, EntityKind::ExperienceOrb { .. });
+        if in_water && !self.entities[i].was_touching_water && !self.entities[i].first_tick && splashes {
             self.water_splash(i);
         }
         self.entities[i].was_touching_water = in_water;
@@ -1152,6 +1227,14 @@ impl Sim {
                 EntityKind::PrimedTnt { .. } => self.tnt_tick(i),
                 EntityKind::Boat(_) => self.boat_tick(i),
                 EntityKind::Attached(_) => self.attached_tick(i),
+                EntityKind::ExperienceOrb { .. } => self.orb_tick(i),
+                EntityKind::AreaEffectCloud(_) => self.cloud_tick(i),
+                EntityKind::LightningBolt { .. } => self.lightning_tick(i),
+                EntityKind::EndCrystal { .. } => self.crystal_tick(i),
+                EntityKind::EvokerFangs { .. } => self.fangs_tick(i),
+                EntityKind::OminousItemSpawner { .. } => self.ominous_spawner_tick(i),
+                // `Marker.tick`, `Interaction.tick` and `Display.tick` do nothing on the server.
+                EntityKind::Marker | EntityKind::Interaction { .. } | EntityKind::Display(_) => {}
                 _ => self.projectile_tick(i),
             }
             self.ctx = saved;
