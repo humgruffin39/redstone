@@ -437,7 +437,15 @@ impl Sim {
         let l = self.living_mut(i);
         l.xxa *= 0.98;
         l.zza *= 0.98;
-        let immobile = l.dead_or_dying() || l.mannequin.as_ref().is_some_and(|m| m.immovable);
+        let mut immobile = l.dead_or_dying() || l.mannequin.as_ref().is_some_and(|m| m.immovable);
+        // A mob's `isImmobile`, which a horse eating or rearing overrides.
+        let rider = if self.is_mob(i) {
+            let kind = self.mob_kind(i);
+            immobile = kind.horse_is_immobile(self, i);
+            kind.controlling_player(self, i)
+        } else {
+            None
+        };
         let effective_ai = self.effective_ai(i);
         if immobile {
             let l = self.living_mut(i);
@@ -457,7 +465,10 @@ impl Sim {
         if l.has_effect("minecraft:slow_falling") || l.has_effect("minecraft:levitation") {
             self.entities[i].fall_distance = 0.0;
         }
-        if effective_ai {
+        if let Some(p) = rider.filter(|_| self.is_alive(i)) {
+            let kind = self.mob_kind(i);
+            kind.travel_ridden(self, i, p);
+        } else if effective_ai {
             self.living_travel(i, input);
         }
         if !self.entities[i].alive {
@@ -508,6 +519,12 @@ impl Sim {
         }
         // `Mob.isEffectiveAi`: not `NoAI`.
         if l.mob.as_ref().is_some_and(|m| m.no_ai) {
+            return false;
+        }
+        // `isLocalInstanceAuthoritative`: not while a player's client steers it.
+        if let Some(m) = l.mob.as_ref()
+            && m.kind.controlling_player(self, i).is_some()
+        {
             return false;
         }
         l.has_physics()

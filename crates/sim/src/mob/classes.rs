@@ -107,8 +107,13 @@ impl Sim {
         }
     }
 
-    /// `Animal.canMate`.
+    /// `canMate` of animal `i`, by its type.
     pub fn animal_can_mate(&self, i: usize, partner: usize) -> bool {
+        self.mob_kind(i).can_mate(self, i, partner)
+    }
+
+    /// `Animal.canMate`.
+    pub fn animal_can_mate_default(&self, i: usize, partner: usize) -> bool {
         partner != i && self.same_class(i, partner) && self.animal_in_love(i) && self.animal_in_love(partner)
     }
 

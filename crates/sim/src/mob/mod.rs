@@ -525,10 +525,35 @@ pub trait MobKind: Debug + Sync {
         0
     }
 
-    /// `AbstractHorse.isImmobile`; by default `LivingEntity.isImmobile`, dead or dying.
+    /// `isImmobile` of a mob, which `LivingEntity.aiStep` asks before the AI runs (the horses
+    /// override it); by default `LivingEntity.isImmobile`, dead or dying.
     fn horse_is_immobile(&self, sim: &Sim, i: usize) -> bool {
         sim.living(i).dead_or_dying()
     }
+
+    /// `AbstractHorse.isMobControlled`, which `RunAroundLikeCrazyGoal` and `MountPanicGoal` ask.
+    fn horse_is_mob_controlled(&self, _sim: &Sim, _i: usize) -> bool {
+        false
+    }
+
+    /// `getControllingPassenger` when it is a player, as an index. A vehicle a player steers is
+    /// moved by that player's client: on the server its AI does not run (`isEffectiveAi` is
+    /// false) and `travelRidden` runs instead of `travel`.
+    fn controlling_player(&self, _sim: &Sim, _i: usize) -> Option<usize> {
+        None
+    }
+
+    /// `LivingEntity.travelRidden` on the server, for a mob with a [`MobKind::controlling_player`].
+    fn travel_ridden(&self, _sim: &mut Sim, _i: usize, _player: usize) {}
+
+    /// `Animal.canMate(partner)`; by default `Animal`'s: another of the same class, both in love.
+    fn can_mate(&self, sim: &Sim, i: usize, partner: usize) -> bool {
+        sim.animal_can_mate_default(i, partner)
+    }
+
+    /// `dropEquipment` on death, after the loot table and `Mob.dropCustomDeathLoot`: what the
+    /// type keeps beyond its equipment slots (a horse's inventory and chest).
+    fn drop_equipment(&self, _sim: &mut Sim, _i: usize) {}
 
     /// The kind's own state for a new mob.
     fn new_ext(&self) -> Option<Box<dyn MobExt>> {
