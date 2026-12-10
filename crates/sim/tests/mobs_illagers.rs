@@ -213,3 +213,76 @@ fn a_vindicator_leaves_cows_alone() {
     let axe = t.sim.living_by_id(v).unwrap().equipment[0].clone();
     assert_eq!(axe.map(|s| s.item), Some("minecraft:iron_axe".to_string()));
 }
+
+fn fangs(t: &T) -> usize {
+    t.count(|k| matches!(k, EntityKind::EvokerFangs { .. }))
+}
+
+/// `EvokerSummonSpellGoal` (priority 4) comes before the fangs: with a target and no vexes about,
+/// `nextInt(8) + 1 > 0` always holds, so the first spell summons three vexes, a block up and
+/// within two blocks of the evoker. The vex's own AI is not copied yet, which is noted.
+#[test]
+fn an_evoker_summons_vexes_first() {
+    let mut t = T::new();
+    let e = t.summon("evoker", [0.5, 1.0, 0.5]);
+    t.sim.add_player([5.5, 1.0, 0.5], &PlayerOptions::default());
+    let summoned = t.run_until(200, |t| !t.living("minecraft:vex").is_empty());
+    assert!(summoned.is_some(), "no vexes");
+    assert_eq!(fangs(&t), 0);
+    let vexes = t.living("minecraft:vex");
+    assert_eq!(vexes.len(), 3);
+    let at = t.pos(e);
+    for v in vexes {
+        let p = t.pos(v);
+        assert!((p[0] - at[0]).abs() < 3.0 && (p[2] - at[2]).abs() < 3.0, "{p:?}");
+    }
+    assert!(t.noted("vex"));
+}
+
+/// `EvokerAttackSpellGoal`: further than 3 off, sixteen fangs in a line toward the target (or
+/// two rings, 5 and 8, closer by); the fangs under the player bite it 8 ticks after their
+/// warm-up with indirect magic (`EvokerFangs.dealDamageTo`).
+#[test]
+fn evoker_fangs_bite_the_target() {
+    let mut t = T::new();
+    t.summon("evoker", [0.5, 1.0, 0.5]);
+    let p = t.sim.add_player([6.5, 1.0, 0.5], &PlayerOptions::default());
+    let cast = t.run_until(400, |t| fangs(t) > 0);
+    assert!(cast.is_some(), "no fangs");
+    let n = fangs(&t);
+    assert!(n == 16 || n == 13, "{n} fangs");
+    let bitten = t.run_until(60, |t| t.health(p) < 20.0);
+    assert!(bitten.is_some(), "the fangs missed");
+}
+
+/// `EvokerFangs` without an owner (as `/summon` makes them) bite anything on them with 6 magic
+/// damage at warm-up -8, and are gone 22 ticks after the warm-up.
+#[test]
+fn unowned_fangs_bite_with_magic() {
+    let mut t = T::new();
+    let cow = t.summon("cow", [0.5, 1.0, 0.5]);
+    let f = t.sim.summon_evoker_fangs([0.5, 1.0, 0.5], 0);
+    t.sim.run(7);
+    assert_eq!(t.health(cow), 10.0);
+    t.sim.run(1);
+    assert_eq!(t.health(cow), 4.0);
+    t.sim.run(14);
+    assert!(t.sim.entities().iter().any(|e| e.uid == f));
+    t.sim.run(1);
+    assert!(!t.sim.entities().iter().any(|e| e.uid == f));
+}
+
+/// `IllusionerMirrorSpellGoal` (priority 4) goes first once it has a target: 1200 ticks of
+/// invisibility. The blindness spell needs a local difficulty over normal, which easy never is.
+/// Then it shoots arrows with its bow (`RangedBowAttackGoal`).
+#[test]
+fn an_illusioner_turns_invisible_and_shoots() {
+    let mut t = T::new();
+    let ill = t.summon("illusioner", [0.5, 1.0, 0.5]);
+    let p = t.sim.add_player([8.5, 1.0, 0.5], &PlayerOptions::default());
+    let hidden = t.run_until(200, |t| t.sim.living_by_id(ill).unwrap().effect("minecraft:invisibility").is_some());
+    assert!(hidden.is_some(), "no mirror spell");
+    let shot = t.run_until(400, |t| t.arrows() > 0);
+    assert!(shot.is_some(), "no arrow");
+    assert!(t.sim.living_by_id(p).unwrap().effect("minecraft:blindness").is_none());
+}

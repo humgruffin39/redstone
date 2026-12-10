@@ -8,12 +8,14 @@ mod cow;
 mod illager;
 mod raider;
 mod silverfish;
+mod spellcaster;
 
 pub use armadillo::{Armadillo, ArmadilloExt, ArmadilloState};
 pub use cow::Cow;
 pub use illager::{Pillager, Vindicator};
 pub use raider::RaiderExt;
 pub use silverfish::Silverfish;
+pub use spellcaster::{Evoker, Illusioner, Spell, SpellcasterUseSpellGoal};
 
 use super::MobKind;
 
@@ -32,6 +34,8 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
     match id {
         "minecraft:armadillo" => &Armadillo,
         "minecraft:cow" => &Cow,
+        "minecraft:evoker" => &Evoker,
+        "minecraft:illusioner" => &Illusioner,
         "minecraft:pillager" => &Pillager,
         "minecraft:vindicator" => &Vindicator,
         "minecraft:silverfish" => &Silverfish,
@@ -43,6 +47,8 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
 pub const COPIED: &[&str] = &[
     "minecraft:armadillo",
     "minecraft:cow",
+    "minecraft:evoker",
+    "minecraft:illusioner",
     "minecraft:pillager",
     "minecraft:silverfish",
     "minecraft:vindicator",
