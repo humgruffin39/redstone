@@ -3,9 +3,8 @@
 //! `StrollThroughVillageGoal`, `OfferFlowerGoal`, `DefendVillageTargetGoal`,
 //! `TradeWithPlayerGoal`.
 //!
-//! The simulator keeps no points of interest, so no section is ever part of a village:
-//! [`sections_to_village`] is always 6, as `ServerLevel.sectionsToVillage` is with no village
-//! point of interest around.
+//! Villages come from the points of interest the simulator keeps ([`crate::poi`]):
+//! [`sections_to_village`] is `PoiManager.sectionsToVillage`, 0 to 7.
 
 use super::TargetGoal;
 use crate::Sim;
@@ -19,20 +18,25 @@ use crate::path::{Path, closer_to_center_than, containing};
 use crate::world::{MAX_Y, MIN_Y};
 use rdk_core::Pos;
 
-/// `ServerLevel.sectionsToVillage(section)`: how many sections away the nearest village point
-/// of interest is, up to 6. There are none in the simulator.
-pub fn sections_to_village(_sim: &Sim, _section: Pos) -> i32 {
-    6
+/// `ServerLevel.sectionsToVillage(section)`: how many sections (Chebyshev) away the nearest
+/// section with an occupied village point of interest is, 7 for none within 6.
+pub fn sections_to_village(sim: &Sim, section: Pos) -> i32 {
+    sim.poi_section_distance_to_village((section.x, section.y, section.z))
 }
 
-/// `ServerLevel.isVillage(pos)`: in a section with a village point of interest.
+/// `ServerLevel.isVillage(pos)`: `isCloseToVillage(pos, 1)`.
 pub fn is_village(sim: &Sim, pos: Pos) -> bool {
-    sections_to_village(sim, section_of(pos)) == 0
+    is_close_to_village(sim, pos, 1)
 }
 
 /// `ServerLevel.isCloseToVillage(pos, sections)`.
 pub fn is_close_to_village(sim: &Sim, pos: Pos, sections: i32) -> bool {
-    sections_to_village(sim, section_of(pos)) <= sections
+    sections <= 6 && sections_to_village(sim, section_of(pos)) <= sections
+}
+
+/// `SectionPos.center()` as `Vec3.atBottomCenterOf`.
+fn section_bottom_center(s: (i32, i32, i32)) -> [f64; 3] {
+    [(s.0 * 16 + 8) as f64 + 0.5, (s.1 * 16 + 8) as f64, (s.2 * 16 + 8) as f64 + 0.5]
 }
 
 /// `SectionPos.of(pos)`.
@@ -61,10 +65,17 @@ pub fn motion_blocking_no_leaves(sim: &Sim, pos: Pos) -> Pos {
 }
 
 /// `MoveBackToVillageGoal.getPosition`: toward the section nearest a village within 2, if it is
-/// not this one. With no village anywhere, `BehaviorUtils.findSectionClosestToVillage` keeps the
-/// mob's own section, so there is nowhere to go.
-pub fn back_to_village_position(_sim: &mut Sim, _me: usize) -> Option<[f64; 3]> {
-    None
+/// not this one.
+pub fn back_to_village_position(sim: &mut Sim, me: usize) -> Option<[f64; 3]> {
+    let b = sim.entities[me].block_pos();
+    let section = (b.x >> 4, b.y >> 4, b.z >> 4);
+    let best = sim.find_section_closest_to_village(section, 2);
+    if best == section {
+        return None;
+    }
+    // RANDOM: `DefaultRandomPos.getPosTowards(this.mob, 10, 7, center, PI / 2)`, from the mob's
+    // generator.
+    sim.mob_default_random_pos_towards(me, 10, 7, section_bottom_center(best), std::f32::consts::FRAC_PI_2 as f64)
 }
 
 /// `GolemRandomStrollInVillageGoal.getPosition`, drawing from the level's generator.
@@ -98,15 +109,42 @@ fn golem_towards_villager(sim: &mut Sim, me: usize) -> Option<[f64; 3]> {
     sim.mob_land_random_pos_towards(me, 10, 7, at)
 }
 
-/// `getPositionTowardsPoi`: toward an occupied point of interest in a random village section
-/// within 2. There are none, so no section is in a village and nothing is drawn.
-fn golem_towards_poi(_sim: &mut Sim, _me: usize) -> Option<[f64; 3]> {
-    None
+/// `getPositionTowardsPoi`: toward a random occupied point of interest near the center of a
+/// random village section within 2.
+fn golem_towards_poi(sim: &mut Sim, me: usize) -> Option<[f64; 3]> {
+    // `getRandomVillageSection`: `SectionPos.cube`, x fastest, then y, then z.
+    let b = sim.entities[me].block_pos();
+    let c = (b.x >> 4, b.y >> 4, b.z >> 4);
+    let mut sections = Vec::new();
+    for z in c.2 - 2..=c.2 + 2 {
+        for y in c.1 - 2..=c.1 + 2 {
+            for x in c.0 - 2..=c.0 + 2 {
+                if sim.poi_section_distance_to_village((x, y, z)) == 0 {
+                    sections.push((x, y, z));
+                }
+            }
+        }
+    }
+    if sections.is_empty() {
+        return None;
+    }
+    // RANDOM: `level.getRandom().nextInt(villageSections.size())`.
+    let s = sections[sim.random.next_int(sections.len() as i32) as usize];
+    // `getRandomPoiWithinSection`.
+    let center = Pos::new(s.0 * 16 + 8, s.1 * 16 + 8, s.2 * 16 + 8);
+    let pois: Vec<Pos> =
+        sim.poi_in_range(|_| true, center, 8, crate::poi::Occupancy::IsOccupied).into_iter().map(|r| r.pos).collect();
+    if pois.is_empty() {
+        return None;
+    }
+    // RANDOM: `level.getRandom().nextInt(pois.size())`.
+    let t = pois[sim.random.next_int(pois.len() as i32) as usize];
+    // RANDOM: `LandRandomPos.getPosTowards(this.mob, 10, 7, atBottomCenterOf(targetPos))`.
+    sim.mob_land_random_pos_towards(me, 10, 7, [t.x as f64 + 0.5, t.y as f64, t.z as f64 + 0.5])
 }
 
 /// `MoveThroughVillageGoal`: at night if asked, near a village, walks to a village point of
-/// interest it has not been to lately. The simulator keeps none, so the search always comes up
-/// empty, after drawing for its land position.
+/// interest it has not been to lately.
 #[derive(Clone, Debug)]
 pub struct MoveThroughVillageGoal {
     pub speed_modifier: f64,
@@ -162,20 +200,65 @@ impl Goal for MoveThroughVillageGoal {
         if !is_close_to_village(sim, pos, 6) {
             return false;
         }
-        // The weight is minus infinity outside a village, and the nearest unvisited village
-        // point of interest's distance inside one; there are no villages.
+        // The weight is minus infinity outside a village, and minus the squared distance to the
+        // first unvisited occupied village point of interest within 10 of the spot inside one.
+        let visited = self.visited.clone();
+        let find = |s: &Sim, at: Pos| -> Option<Pos> {
+            s.poi_in_range(|t| t.is_village(), at, 10, crate::poi::Occupancy::IsOccupied)
+                .into_iter()
+                .map(|r| r.pos)
+                .find(|p| !visited.contains(p))
+        };
         let land = sim.with_nav(me, |s, nav, pm, r| {
             crate::path::land_pos(s, pm, nav, r, 15, 7, &mut |p| {
-                debug_assert!(!is_village(s, p));
-                f64::NEG_INFINITY
+                if !is_village(s, p) {
+                    return f64::NEG_INFINITY;
+                }
+                find(s, p).map_or(f64::NEG_INFINITY, |q| {
+                    let d = [(q.x - pos.x) as f64, (q.y - pos.y) as f64, (q.z - pos.z) as f64];
+                    -(d[0] * d[0] + d[1] * d[1] + d[2] * d[2])
+                })
             })
         });
-        if land.is_none() {
-            return false;
+        let Some(land) = land else { return false };
+        let Some(target) = find(sim, containing(land[0], land[1], land[2])) else { return false };
+        self.poi_pos = target;
+        let doors = (self.can_deal_with_doors)(sim, me);
+        let mut path = sim.with_nav(me, |s, nav, pm, r| {
+            nav.set_can_open_doors(doors);
+            let p = nav.create_path(s, pm, r, target, 0);
+            nav.set_can_open_doors(true);
+            p
+        });
+        if path.is_none() {
+            let towards = [target.x as f64 + 0.5, target.y as f64, target.z as f64 + 0.5];
+            // RANDOM: `DefaultRandomPos.getPosTowards(this.mob, 10, 7, poi, PI / 2)`.
+            let Some(step) = sim.mob_default_random_pos_towards(me, 10, 7, towards, std::f32::consts::FRAC_PI_2 as f64)
+            else {
+                return false;
+            };
+            path = sim.with_nav(me, |s, nav, pm, r| {
+                nav.set_can_open_doors(doors);
+                let p = nav.create_path_xyz(s, pm, r, step, 0);
+                nav.set_can_open_doors(true);
+                p
+            });
+            if path.is_none() {
+                return false;
+            }
         }
-        // `PoiManager.find(...)` around the land position: no points of interest.
-        sim.note(pos, "MoveThroughVillageGoal: village points of interest are not simulated");
-        false
+        let nodes: Vec<(i32, i32, i32)> = path
+            .as_ref()
+            .map(|p| (0..p.node_count()).map(|k| (p.node(k).x, p.node(k).y, p.node(k).z)).collect())
+            .unwrap_or_default();
+        for (x, y, z) in nodes {
+            if super::door::is_wooden_door(sim, Pos::new(x, y + 1, z)) {
+                path = sim.with_nav(me, |s, nav, pm, r| nav.create_path(s, pm, r, Pos::new(x, y, z), 0));
+                break;
+            }
+        }
+        self.path = path;
+        self.path.is_some()
     }
 
     fn can_continue_to_use(&mut self, sim: &mut Sim, me: usize) -> bool {
