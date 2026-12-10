@@ -76,8 +76,8 @@ pub enum EntityKind {
     LightningBolt { life: i32, seed: i64, flashes: i32, visual_only: bool, fires: i32 },
     /// `EndCrystal`: `time` and whether it `showsBottom`.
     EndCrystal { time: i32, show_bottom: bool },
-    /// `EvokerFangs`: `warmupDelayTicks`, `lifeTicks` and `sentSpikeEvent`.
-    EvokerFangs { warmup: i32, life: i32, sent_spike: bool },
+    /// `EvokerFangs`: `warmupDelayTicks`, `lifeTicks`, `sentSpikeEvent` and the owner's id.
+    EvokerFangs { warmup: i32, life: i32, sent_spike: bool, owner: Option<u64> },
     /// `OminousItemSpawner`: its item and `spawnItemAfterTicks`.
     OminousItemSpawner { stack: Option<Stack>, spawn_after: i64 },
     /// `Marker`.

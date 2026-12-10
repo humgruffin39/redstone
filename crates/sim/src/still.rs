@@ -1,7 +1,7 @@
 //! Entities that move by no physics of their own: area effect clouds (`AreaEffectCloud`), end
 //! crystals (`EndCrystal`), evoker fangs (`EvokerFangs`), ominous item spawners
 //! (`OminousItemSpawner`), markers (`Marker`), interactions (`Interaction`) and displays
-//! (`Display`). There are no living entities, so a cloud and fangs touch no one; the end crystal's
+//! (`Display`). Fangs bite the living entities on them; the end crystal's
 //! fire and dragon fight belong to the End, which the simulator does not have.
 
 use crate::Sim;
@@ -202,23 +202,65 @@ impl Sim {
 
     /// Puts evoker fangs at `at` that bite after `warmup` ticks, as an evoker's spell would.
     pub fn summon_evoker_fangs(&mut self, at: [f64; 3], warmup: i32) -> u64 {
-        let i = self.add_entity(EntityKind::EvokerFangs { warmup, life: 22, sent_spike: false }, at, [0.0; 3]);
+        let kind = EntityKind::EvokerFangs { warmup, life: 22, sent_spike: false, owner: None };
+        let i = self.add_entity(kind, at, [0.0; 3]);
         self.entities[i].uid
     }
 
-    /// `EvokerFangs.tick` on the server: after the warm-up they bite (no living entity is there to
-    /// hurt) and are gone 22 ticks later.
+    /// `new EvokerFangs(level, x, y, z, rotationRadians, warmupDelay, owner)`.
+    pub(crate) fn summon_evoker_fangs_by(&mut self, at: [f64; 3], angle: f32, warmup: i32, owner: u64) -> u64 {
+        let kind = EntityKind::EvokerFangs { warmup, life: 22, sent_spike: false, owner: Some(owner) };
+        let i = self.add_entity(kind, at, [0.0; 3]);
+        // `setYRot(rotationRadians * (180F / (float)Math.PI))`: fangs keep no yaw here, and it
+        // changes nothing on the server.
+        let _ = angle;
+        self.entities[i].uid
+    }
+
+    /// `EvokerFangs.tick` on the server: after the warm-up they bite what is on them 8 ticks
+    /// later, and are gone 22 ticks after the warm-up.
     pub(crate) fn fangs_tick(&mut self, i: usize) {
         if !self.base_tick(i) {
             return;
         }
-        let EntityKind::EvokerFangs { warmup, life, sent_spike } = &mut self.entities[i].kind else { return };
+        let EntityKind::EvokerFangs { warmup, .. } = &mut self.entities[i].kind else { return };
         *warmup -= 1;
+        if *warmup == -8 {
+            let area = crate::mob::sensing::inflate(&self.entities[i].aabb(), 0.2, 0.0, 0.2);
+            for j in self.living_in(&area, crate::mob::EntityFilter::Living) {
+                self.fangs_deal_damage_to(i, j);
+            }
+        }
+        let EntityKind::EvokerFangs { warmup, life, sent_spike, .. } = &mut self.entities[i].kind else { return };
         if *warmup < 0 {
             *sent_spike = true;
             *life -= 1;
             if *life < 0 {
                 self.entities[i].alive = false;
+            }
+        }
+    }
+
+    /// `EvokerFangs.dealDamageTo`: 6 magic damage, or indirect magic from the owner, who is
+    /// spared, as are its allies.
+    fn fangs_deal_damage_to(&mut self, i: usize, j: usize) {
+        let EntityKind::EvokerFangs { owner, .. } = self.entities[i].kind else { return };
+        let owner = owner.and_then(|u| self.index_of(u)).filter(|&o| self.is_living(o));
+        if self.living(j).dead_or_dying() || self.living(j).invulnerable || Some(j) == owner {
+            return;
+        }
+        match owner {
+            None => {
+                self.hurt(j, "minecraft:magic", 6.0);
+            }
+            Some(o) => {
+                if self.is_allied_to(o, j) {
+                    return;
+                }
+                let (me, by) = (self.entities[i].uid, self.entities[o].uid);
+                self.hurt_from(j, "minecraft:indirect_magic", 6.0, Some(me), Some(by));
+                let p = self.entities[j].block_pos();
+                self.note(p, "the post-attack enchantment effects of evoker fangs are not copied");
             }
         }
     }
