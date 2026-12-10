@@ -257,8 +257,9 @@ impl Sim {
             let eye = Pos::new(cell(e.pos[0]), cell(e.pos[1] + e.eye_height() as f64), cell(e.pos[2]));
             let bubble = self.p.info(self.get(eye)).id == "minecraft:bubble_column";
             if self.entities[i].eye_in_water && !bubble {
+                let own = if self.is_mob(i) { self.mob_kind(i).breathes_under_water(self, i) } else { None };
                 let l = self.living(i);
-                let breathes = type_in_tag(&l.id, "minecraft:can_breathe_under_water")
+                let breathes = own.unwrap_or_else(|| type_in_tag(&l.id, "minecraft:can_breathe_under_water"))
                     || l.has_effect("minecraft:water_breathing")
                     || l.has_effect("minecraft:conduit_power");
                 if !breathes {

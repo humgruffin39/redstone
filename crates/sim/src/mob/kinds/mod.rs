@@ -9,6 +9,7 @@ mod cow;
 mod cube;
 mod ghast;
 mod guardian;
+mod happy_ghast;
 mod silverfish;
 mod spider;
 mod squid;
@@ -20,6 +21,7 @@ pub use cow::Cow;
 pub use cube::{CubeExt, CubeType, MagmaCube, Slime};
 pub use ghast::{Ghast, GhastExt};
 pub use guardian::{ElderGuardian, Guardian, GuardianExt};
+pub use happy_ghast::{HappyGhast, HappyGhastExt};
 pub use silverfish::Silverfish;
 pub use spider::{CaveSpider, Spider, SpiderExt};
 pub use squid::{GlowSquid, Squid, SquidExt};
@@ -48,6 +50,7 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
         "minecraft:ghast" => &Ghast,
         "minecraft:glow_squid" => &GlowSquid,
         "minecraft:guardian" => &Guardian,
+        "minecraft:happy_ghast" => &HappyGhast,
         "minecraft:magma_cube" => &MagmaCube,
         "minecraft:silverfish" => &Silverfish,
         "minecraft:slime" => &Slime,
@@ -68,6 +71,7 @@ pub const COPIED: &[&str] = &[
     "minecraft:ghast",
     "minecraft:glow_squid",
     "minecraft:guardian",
+    "minecraft:happy_ghast",
     "minecraft:magma_cube",
     "minecraft:silverfish",
     "minecraft:slime",

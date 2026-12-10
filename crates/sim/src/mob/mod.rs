@@ -637,6 +637,11 @@ pub trait MobKind: Debug + Sync {
     fn movement_emits_sounds(&self) -> bool {
         true
     }
+
+    /// `canBreatheUnderwater`, for a type that overrides it; `None` for the entity type tag.
+    fn breathes_under_water(&self, _sim: &Sim, _i: usize) -> Option<bool> {
+        None
+    }
 }
 
 /// Options for [`Sim::summon_mob`].

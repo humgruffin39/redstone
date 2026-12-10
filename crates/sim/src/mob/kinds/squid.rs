@@ -280,7 +280,7 @@ impl Goal for SquidRandomMovementGoal {
             let angle = r.next_float() * (std::f64::consts::PI * 2.0) as f32;
             // RANDOM: `-0.1F + this.squid.getRandom().nextFloat() * 0.2F`.
             let y = -0.1f32 + r.next_float() * 0.2;
-            let v = [(cos(angle as f64) as f32 * 0.2) as f64, y as f64, (sin(angle as f64) as f32 * 0.2) as f64];
+            let v = [(cos(angle as f64) * 0.2) as f64, y as f64, (sin(angle as f64) * 0.2) as f64];
             sim.squid_mut(me).movement_vector = v;
         }
     }

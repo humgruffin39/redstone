@@ -189,10 +189,9 @@ pub enum TemptItems {
     /// A sulfur cube: `#sulfur_cube_food` for a baby, else what it can swallow; and its own
     /// `stopNavigation` and `navigateTowards` (`SulfurCubeTemptGoal`).
     SulfurCube,
-    /// Items in a tag.
-    Tag(&'static str),
-    /// Items in either of two tags.
-    Tags(&'static str, &'static str),
+    /// A happy ghast: `#happy_ghast_tempt_items` for an adult with no harness, else
+    /// `#happy_ghast_food`.
+    HappyGhast,
 }
 
 // SHARED: replace with mob::goals::TemptGoal.ForNonPathfinders once merged
@@ -244,8 +243,14 @@ impl TemptGoalForNonPathfinders {
                     swallowable(sim, stack)
                 }
             }
-            TemptItems::Tag(t) => item_in_tag(sim, stack, t),
-            TemptItems::Tags(a, b) => item_in_tag(sim, stack, a) || item_in_tag(sim, stack, b),
+            TemptItems::HappyGhast => {
+                let l = sim.living(me);
+                if l.item(Slot::Body).is_none() && !l.is_baby() {
+                    item_in_tag(sim, stack, "minecraft:happy_ghast_tempt_items")
+                } else {
+                    item_in_tag(sim, stack, "minecraft:happy_ghast_food")
+                }
+            }
         }
     }
 

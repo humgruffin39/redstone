@@ -4,7 +4,7 @@
 
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
-use rdk_sim::{EntityKind, LegacyRandom, MobOptions, PlayerOptions, Rules, Sim};
+use rdk_sim::{EntityKind, LegacyRandom, LivingOptions, MobOptions, PlayerOptions, Rules, Sim};
 use std::sync::{Arc, OnceLock};
 
 fn json() -> &'static str {
@@ -492,4 +492,54 @@ fn a_cave_spider_bite_poisons() {
     }
     let d = poisoned.expect("no poison");
     assert!(d <= 140 && d > 130, "{d}");
+}
+
+// Happy ghasts.
+
+/// An adult happy ghast drifts like a ghast (`Ghast.RandomFloatAroundGoal(this, 16)`, which
+/// wants points near blocks) on a careful `GhastMoveControl`, and takes no fall damage.
+#[test]
+fn a_happy_ghast_floats_around() {
+    let mut t = T::new();
+    let ghast = t.summon("happy_ghast", [0.5, 6.0, 0.5], no_spawn());
+    let start = t.pos(ghast);
+    let mut moved: f64 = 0.0;
+    for _ in 0..300 {
+        t.sim.run(1);
+        let p = t.pos(ghast);
+        moved = moved.max(((p[0] - start[0]).powi(2) + (p[1] - start[1]).powi(2) + (p[2] - start[2]).powi(2)).sqrt());
+    }
+    assert!(moved > 1.0, "the happy ghast stayed put: {moved}");
+    assert_eq!(t.health(ghast), 20.0);
+}
+
+/// `HappyGhast.tick`: a player standing on top (`scanPlayerAboveGhast`) holds the still timeout
+/// at 10; `HappyGhastLookControl` then squares its yaw to the axes (`Mth.wrapDegrees90`), and
+/// `GhastMoveControl` stops it in place. Once the player is gone it counts down for 10 ticks.
+#[test]
+fn a_happy_ghast_holds_still_under_a_player() {
+    let mut t = T::new();
+    let ghast = t.summon("happy_ghast", [0.5, 6.0, 0.5], MobOptions { living: LivingOptions { y_rot: Some(30.0), ..Default::default() }, ..no_spawn() });
+    // The ghast is 4 high: its top is at 10, and the box reaches 2 above it.
+    t.sim.add_player([0.5, 11.0, 0.5], &PlayerOptions::default());
+    t.sim.run(1);
+    assert_eq!(t.sim.happy_ghast_still(ghast), Some(true));
+    t.sim.run(5);
+    let l = t.sim.living_by_id(ghast).unwrap();
+    assert_eq!(l.y_rot % 90.0, 0.0, "{}", l.y_rot);
+    let e = t.sim.entities().iter().find(|e| e.uid == ghast).unwrap();
+    assert_eq!(e.vel, [0.0; 3]);
+}
+
+/// `HappyGhast`'s brain is made for an adult too: its five sensors each draw a start delay,
+/// `nextInt(20)`, from the ghast's generator after the constructor's yaw draw (`summon_living`).
+/// A baby gets the ghastling's controls (`babyGhastSetup`) and no goals.
+#[test]
+fn a_baby_happy_ghast_has_no_goals() {
+    let mut t = T::new();
+    let ghast = t.summon("happy_ghast", [0.5, 6.0, 0.5], MobOptions { age: Some(-24000), ..no_spawn() });
+    let m = t.sim.mob_by_id(ghast).unwrap();
+    assert!(m.goals.goals.is_empty());
+    let e = t.sim.entities().iter().find(|e| e.uid == ghast).unwrap();
+    assert!((e.size().0 - 4.0 * 0.2375).abs() < 1e-6);
 }
