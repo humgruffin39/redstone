@@ -495,6 +495,17 @@ pub trait MobKind: Debug + Sync {
 
     /// `ageBoundaryReached`: a baby grows up or an adult becomes a baby.
     fn age_boundary_reached(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// `isPushedByFluid`: false for a type the currents do not move.
+    fn pushed_by_fluid(&self) -> bool {
+        true
+    }
+
+    /// `getMovementEmission().emitsSounds()`: false for `MovementEmission.EVENTS` (squids),
+    /// whose steps and strokes make no sound and so draw no pitch.
+    fn movement_emits_sounds(&self) -> bool {
+        true
+    }
 }
 
 /// Options for [`Sim::summon_mob`].

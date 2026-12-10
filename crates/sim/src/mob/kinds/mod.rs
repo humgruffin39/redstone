@@ -8,7 +8,9 @@ mod blaze;
 mod cow;
 mod cube;
 mod ghast;
+mod guardian;
 mod silverfish;
+mod squid;
 mod sulfur_cube;
 
 pub use armadillo::{Armadillo, ArmadilloExt, ArmadilloState};
@@ -16,7 +18,9 @@ pub use blaze::{Blaze, BlazeExt};
 pub use cow::Cow;
 pub use cube::{CubeExt, CubeType, MagmaCube, Slime};
 pub use ghast::{Ghast, GhastExt};
+pub use guardian::{ElderGuardian, Guardian, GuardianExt};
 pub use silverfish::Silverfish;
+pub use squid::{GlowSquid, Squid, SquidExt};
 pub use sulfur_cube::{SulfurCube, SulfurState};
 
 use super::MobKind;
@@ -37,10 +41,14 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
         "minecraft:armadillo" => &Armadillo,
         "minecraft:blaze" => &Blaze,
         "minecraft:cow" => &Cow,
+        "minecraft:elder_guardian" => &ElderGuardian,
         "minecraft:ghast" => &Ghast,
+        "minecraft:glow_squid" => &GlowSquid,
+        "minecraft:guardian" => &Guardian,
         "minecraft:magma_cube" => &MagmaCube,
         "minecraft:silverfish" => &Silverfish,
         "minecraft:slime" => &Slime,
+        "minecraft:squid" => &Squid,
         "minecraft:sulfur_cube" => &SulfurCube,
         _ => &Unported,
     }
@@ -51,9 +59,13 @@ pub const COPIED: &[&str] = &[
     "minecraft:armadillo",
     "minecraft:blaze",
     "minecraft:cow",
+    "minecraft:elder_guardian",
     "minecraft:ghast",
+    "minecraft:glow_squid",
+    "minecraft:guardian",
     "minecraft:magma_cube",
     "minecraft:silverfish",
     "minecraft:slime",
+    "minecraft:squid",
     "minecraft:sulfur_cube",
 ];

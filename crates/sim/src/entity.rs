@@ -1300,6 +1300,9 @@ impl Sim {
             self.water_splash(i);
         }
         self.entities[i].was_touching_water = in_water;
+        if self.is_mob(i) && !self.mob_kind(i).pushed_by_fluid() {
+            return;
+        }
         for (k, scale) in [(0, 0.014), (1, 0.0023333333333333335)] {
             if height[k] <= 0.0 || count[k] == 0 || len_sqr(flow[k]) < 1.0e-5f32 as f64 {
                 continue;
