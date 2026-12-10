@@ -36,12 +36,21 @@ impl Sim {
         if mob {
             self.mob_tick_pre(i);
         }
+        let air_before = self.living(i).air;
         self.living_base_tick(i);
         if !self.entities[i].alive {
             return;
         }
         if mob {
             self.mob_base_tick(i);
+            if !self.entities[i].alive {
+                return;
+            }
+            let kind = self.mob_kind(i);
+            kind.base_tick_post(self, i, air_before);
+            if !self.entities[i].alive || !self.is_living(i) {
+                return;
+            }
         }
         // Arrows and bee stingers stuck in it fall out one by one.
         let l = self.living_mut(i);
@@ -496,6 +505,11 @@ impl Sim {
             return;
         }
         self.push_living_entities(i);
+        // `isSensitiveToWater() && isInWaterOrRain()`: the simulator has no weather, so only
+        // water hurts.
+        if self.entities[i].alive && self.is_mob(i) && self.mob_kind(i).sensitive_to_water() && self.is_in_water(i) {
+            self.living_hurt(i, &DamageSource::of("minecraft:drown"), 1.0);
+        }
     }
 
     /// `isEffectiveAi`: an armor stand only with physics, a mannequin only when it may move.

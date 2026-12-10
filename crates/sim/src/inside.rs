@@ -506,9 +506,12 @@ impl Sim {
             _ => {
                 let info = self.p.info(s);
                 if info.is_a("WebBlock") {
-                    // `makeStuckInBlock`.
-                    self.entities[i].fall_distance = 0.0;
-                    self.entities[i].stuck = [0.25, 0.05f32 as f64, 0.25];
+                    // `makeStuckInBlock`, which `Spider` (and so `CaveSpider`) skips for cobwebs.
+                    let spider = self.is_mob(i) && self.entity_is_class(i, "Spider");
+                    if !(spider && info.id == "minecraft:cobweb") {
+                        self.entities[i].fall_distance = 0.0;
+                        self.entities[i].stuck = [0.25, 0.05f32 as f64, 0.25];
+                    }
                 } else if info.is_a("BaseFireBlock") {
                     let damage = info.fields.get("fireDamage").and_then(|v| v.as_f64()).unwrap_or(1.0) as f32;
                     fx.apply(Effect::ClearFreeze);

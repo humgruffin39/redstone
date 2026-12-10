@@ -177,6 +177,9 @@ pub struct MobState {
     pub anger_target: Option<u64>,
     /// The brain, for mobs that have one.
     pub brain: Option<brain::Brain>,
+    /// Dimensions (width, height, eye height) that replace the type's and the baby's, for
+    /// types whose `getDefaultDimensions` reads their own state (a cube mob's size).
+    pub dims_override: Option<(f32, f32, f32)>,
     /// The kind's own state.
     pub ext: Option<Box<dyn MobExt>>,
 }
@@ -223,6 +226,7 @@ impl MobState {
             anger_end_time: -1,
             anger_target: None,
             brain: None,
+            dims_override: None,
             ext: None,
         }
     }
@@ -413,6 +417,84 @@ pub trait MobKind: Debug + Sync {
     fn attack_reach(&self) -> f64 {
         (2.04f64).sqrt() - 0.6f32 as f64
     }
+
+    /// `travel`, for a type that overrides it whole: returns false to run
+    /// `LivingEntity.travel`.
+    fn travel(&self, _sim: &mut Sim, _i: usize, _input: [f64; 3]) -> bool {
+        false
+    }
+
+    /// `travelInWater`, for a type that overrides it: returns false to run
+    /// `LivingEntity.travelInWater`.
+    fn travel_in_water(&self, _sim: &mut Sim, _i: usize, _input: [f64; 3]) -> bool {
+        false
+    }
+
+    /// `jumpFromGround`, for a type that overrides it: returns false to run
+    /// `LivingEntity.jumpFromGround`.
+    fn jump_from_ground(&self, _sim: &mut Sim, _i: usize) -> bool {
+        false
+    }
+
+    /// `jumpInLiquid(FluidTags.LAVA)`, for a type that overrides it: returns false for
+    /// `LivingEntity`'s.
+    fn jump_in_lava(&self, _sim: &mut Sim, _i: usize) -> bool {
+        false
+    }
+
+    /// `onClimbable`, for a type that overrides it; `None` for `LivingEntity`'s.
+    fn on_climbable(&self, _sim: &Sim, _i: usize) -> Option<bool> {
+        None
+    }
+
+    /// Whether `checkFallDamage` is `LivingEntity`'s: false for the types that override it with
+    /// nothing.
+    fn checks_fall_damage(&self) -> bool {
+        true
+    }
+
+    /// `getLightLevelDependentMagicValue`, for a type that overrides it.
+    fn light_magic_value(&self) -> Option<f32> {
+        None
+    }
+
+    /// `isSensitiveToWater`: hurt by water in `LivingEntity.aiStep`.
+    fn sensitive_to_water(&self) -> bool {
+        false
+    }
+
+    /// `canBeAffected`, before `LivingEntity`'s: false keeps the effect off.
+    fn can_be_affected(&self, _sim: &Sim, _i: usize, _effect: &str) -> bool {
+        true
+    }
+
+    /// `getVoicePitch`, for a type that fixes it (and draws nothing).
+    fn fixed_voice_pitch(&self) -> Option<f32> {
+        None
+    }
+
+    /// `doHurtTarget`.
+    fn do_hurt_target(&self, sim: &mut Sim, i: usize, target: usize) -> bool {
+        sim.mob_do_hurt_target_base(i, target)
+    }
+
+    /// What `remove(reason)` does before `Entity.remove` (cube mobs split).
+    fn on_remove(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// What the type's `push(Entity)` adds after `Entity.push`, when `other` pushes it.
+    fn after_pushed_by(&self, _sim: &mut Sim, _i: usize, _other: usize) {}
+
+    /// What the type's `baseTick` does after `Mob.baseTick`, given the air supply before it
+    /// (`AgeableWaterCreature.handleAirSupply`).
+    fn base_tick_post(&self, _sim: &mut Sim, _i: usize, _air_before: i32) {}
+
+    /// `AbstractCubeMob.getSize`, for the `type_specific/cube_mob` loot predicate.
+    fn cube_size(&self, _sim: &Sim, _i: usize) -> Option<i32> {
+        None
+    }
+
+    /// `ageBoundaryReached`: a baby grows up or an adult becomes a baby.
+    fn age_boundary_reached(&self, _sim: &mut Sim, _i: usize) {}
 }
 
 /// Options for [`Sim::summon_mob`].
@@ -514,11 +596,12 @@ impl Sim {
             let m = self.mob_mut(i);
             m.persistent = opts.persistent;
             m.no_ai = opts.no_ai;
-            if m.ageable
-                && let Some(a) = opts.age
-            {
-                m.age = a;
-            }
+        }
+        if self.mob(i).ageable
+            && let Some(a) = opts.age
+        {
+            // `readAdditionalSaveData`'s `setAge`, which reaches the age boundary for a baby.
+            self.mob_set_age(i, a);
         }
         if let Some(reason) = opts.reason {
             let kind = self.mob_kind(i);

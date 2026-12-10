@@ -68,6 +68,8 @@ struct Boom {
     source: Option<usize>,
     /// Whether `getIndirectSourceEntity` is a player.
     by_player: bool,
+    /// `getIndirectSourceEntity` when it is a mob: the living owner of a projectile.
+    indirect: Option<u64>,
     /// The damage source's type.
     damage: &'static str,
     calc: Option<Calculator>,
@@ -139,17 +141,21 @@ impl Sim {
             Interaction::Tnt => self.destroy_type("tnt_explosion_drop_decay", false),
             Interaction::Trigger => BlockInteraction::TriggerBlock,
         };
-        // `Explosion.getIndirectSourceEntity`: primed TNT's owner; the simulator's other entities
-        // have none.
+        // `Explosion.getIndirectSourceEntity`: primed TNT's owner, or a projectile's living owner
+        // (a ghast's fireball); the simulator's other entities have none.
         let by_player =
             source.is_some_and(|i| matches!(self.entities[i].kind, EntityKind::PrimedTnt { by_player: true, .. }));
-        // `DamageSources.explosion(source, indirect)`.
-        let damage = damage.unwrap_or(if by_player && source.is_some() {
+        let indirect = source
+            .and_then(|i| self.entities[i].owner)
+            .filter(|&u| self.index_of(u).is_some_and(|j| self.is_living(j)));
+        // `DamageSources.explosion(source, indirect)`: `player_explosion` whenever both are
+        // there, whoever the indirect source is.
+        let damage = damage.unwrap_or(if (by_player || indirect.is_some()) && source.is_some() {
             "minecraft:player_explosion"
         } else {
             "minecraft:explosion"
         });
-        let b = Boom { source, by_player, damage, calc, center: at, radius, fire, interaction };
+        let b = Boom { source, by_player, indirect, damage, calc, center: at, radius, fire, interaction };
         self.explode_now(&b);
         // The packets that tell players of the explosion, and its sound and particles, only show.
     }
@@ -372,11 +378,11 @@ impl Sim {
             if !wind {
                 if self.is_living(i) {
                     // `explosion(source, indirect)`: the direct entity is what exploded; the
-                    // simulator's player is not an entity, so nobody causes it.
+                    // simulator's player is not an entity, so only a mob owner causes it.
                     let src = crate::living::DamageSource {
                         kind: b.damage,
                         direct: b.source.map(|s| self.entities[s].uid),
-                        causing: None,
+                        causing: b.indirect,
                         at: None,
                     };
                     self.hurt_with(i, &src, amount);

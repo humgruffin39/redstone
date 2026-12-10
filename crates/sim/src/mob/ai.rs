@@ -182,6 +182,12 @@ impl Sim {
 
     /// `Entity.getLightLevelDependentMagicValue`: at the eyes.
     pub fn entity_light_magic_value(&self, i: usize) -> f32 {
+        // A type that glows (blazes, magma cubes) overrides it.
+        if self.is_mob(i)
+            && let Some(v) = self.mob_kind(i).light_magic_value()
+        {
+            return v;
+        }
         let e = &self.entities[i];
         let p = crate::path::containing(e.pos[0], e.pos[1] + e.eye_height() as f64, e.pos[2]);
         self.light_magic_value(p)
@@ -420,9 +426,15 @@ impl Sim {
         kind.after_actually_hurt(self, i, src, damage);
     }
 
+    /// `doHurtTarget`, the type's own if it overrides it.
+    pub fn mob_do_hurt_target(&mut self, i: usize, j: usize) -> bool {
+        let kind = self.mob_kind(i);
+        kind.do_hurt_target(self, i, j)
+    }
+
     /// `Mob.doHurtTarget`: the attack damage as `mob_attack` damage, and the extra knockback of
     /// `attack_knockback`, along the mob's yaw.
-    pub fn mob_do_hurt_target(&mut self, i: usize, j: usize) -> bool {
+    pub fn mob_do_hurt_target_base(&mut self, i: usize, j: usize) -> bool {
         let dmg = self.living(i).attributes.value("minecraft:attack_damage") as f32;
         if self.living(i).item(crate::living::Slot::MainHand).is_some() {
             let p = self.entities[i].block_pos();

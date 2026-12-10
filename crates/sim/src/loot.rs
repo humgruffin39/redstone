@@ -30,6 +30,11 @@ pub(crate) struct LootParams {
     pub dynamic: Vec<(&'static str, Vec<Stack>)>,
     /// Whether `THIS_ENTITY` is on fire, for a dying entity's `entity_properties` flags.
     pub on_fire: bool,
+    /// `THIS_ENTITY`'s size when it is a cube mob, for `type_specific/cube_mob`.
+    pub cube_size: Option<i32>,
+    /// `DAMAGE_SOURCE` of a death: the entity types of its causing (`getEntity`) and direct
+    /// entities, if any.
+    pub damage: Option<(Option<String>, Option<String>)>,
 }
 
 impl LootParams {
@@ -44,6 +49,8 @@ impl LootParams {
             explosive_source: false,
             dynamic: Vec::new(),
             on_fire: false,
+            cube_size: None,
+            damage: None,
         }
     }
 }
@@ -303,6 +310,8 @@ impl Sim {
                         explosive_source: cx.params.explosive_source,
                         dynamic: Vec::new(),
                         on_fire: cx.params.on_fire,
+                        cube_size: cx.params.cube_size,
+                        damage: cx.params.damage.clone(),
                     };
                     self.loot_table(id, &p)
                 } else {
@@ -678,11 +687,48 @@ impl Sim {
                     {
                         entity && p.pointer("/flags/is_on_fire").and_then(Value::as_bool) == Some(params.on_fire)
                     }
+                    // `SlimePredicate` (`type_specific/cube_mob`): a cube mob's size, exact or in
+                    // a range.
+                    Some(p)
+                        if p.as_object().is_some_and(|m| m.len() == 1)
+                            && p.pointer("/minecraft:type_specific~1cube_mob").is_some_and(|v| {
+                                v.as_object().is_some_and(|m| m.keys().all(|k| k == "size"))
+                            }) =>
+                    {
+                        let want = p.pointer("/minecraft:type_specific~1cube_mob/size");
+                        entity && params.cube_size.is_some_and(|size| int_matches(want, size))
+                    }
                     Some(_) => {
                         cx.unknown.push("a condition on the breaking entity".to_string());
                         false
                     }
                 }
+            }
+            // `DamageSourceCondition`: only the entity types of the causing and direct entities
+            // are known.
+            "damage_source_properties" => {
+                let Some((source, direct)) = params.damage.clone() else { return false };
+                let Some(pred) = c.get("predicate").and_then(Value::as_object) else { return true };
+                let mut ok = true;
+                for (key, want) in pred {
+                    let have = match key.as_str() {
+                        "source_entity" => &source,
+                        "direct_entity" => &direct,
+                        _ => {
+                            cx.unknown.push(format!("a damage source's {key}"));
+                            return false;
+                        }
+                    };
+                    let Some(want) = want.as_object() else { return false };
+                    for (k, v) in want {
+                        if k != "minecraft:entity_type" {
+                            cx.unknown.push(format!("a damage source entity's {k}"));
+                            return false;
+                        }
+                        ok &= have.as_deref().is_some_and(|id| entity_type_matches(v, id));
+                    }
+                }
+                ok
             }
             "any_of" => {
                 for t in c.get("terms").and_then(Value::as_array).into_iter().flatten() {
@@ -951,5 +997,31 @@ impl Sim {
         let at = [pos.x as f64 + 0.5 + x, pos.y as f64 + 0.5 + y - 0.125, pos.z as f64 + 0.5 + z];
         self.spawn_item(at, st, 10);
         self.chance(pos, "a dropped item appears at a place drawn by chance");
+    }
+}
+
+/// `MinMaxBounds.Ints` as a predicate gives it: an exact value or `min`/`max` bounds.
+fn int_matches(want: Option<&Value>, have: i32) -> bool {
+    match want {
+        None => true,
+        Some(Value::Number(n)) => n.as_i64() == Some(have as i64),
+        Some(Value::Object(m)) => {
+            m.get("min").and_then(Value::as_i64).is_none_or(|min| have as i64 >= min)
+                && m.get("max").and_then(Value::as_i64).is_none_or(|max| have as i64 <= max)
+        }
+        Some(_) => false,
+    }
+}
+
+/// `EntityTypePredicate`: an id, a `#tag` or a list of ids.
+fn entity_type_matches(want: &Value, id: &str) -> bool {
+    let is = |v: &str| match v.strip_prefix('#') {
+        Some(tag) => crate::living::type_in_tag(id, tag),
+        None => short(v) == short(id),
+    };
+    match want {
+        Value::String(v) => is(v),
+        Value::Array(l) => l.iter().filter_map(Value::as_str).any(is),
+        _ => false,
     }
 }

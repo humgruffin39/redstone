@@ -141,6 +141,10 @@ pub struct Entity {
     /// `boardingCooldown` and `invulnerableTime`.
     pub(crate) boarding_cooldown: i32,
     pub(crate) invulnerable_time: i32,
+    /// `Projectile.owner` by entity id, and `leftOwner`: the mob that shot a projectile, and
+    /// whether the projectile has cleared it yet. Only projectiles mobs shoot have one.
+    pub(crate) owner: Option<u64>,
+    pub(crate) left_owner: bool,
     /// The entity section it is in and when it arrived there, for query order.
     section: (i32, i32, i32),
     arrived: u64,
@@ -533,6 +537,8 @@ impl Sim {
             passengers: Vec::new(),
             boarding_cooldown: 0,
             invulnerable_time: 0,
+            owner: None,
+            left_owner: false,
             section,
             arrived,
         });
@@ -673,7 +679,7 @@ impl Sim {
     }
 
     /// The vehicle at the bottom of what `e` rides.
-    fn root_vehicle(&self, e: &Entity) -> u64 {
+    pub(crate) fn root_vehicle(&self, e: &Entity) -> u64 {
         let mut uid = e.uid;
         let mut up = e.vehicle;
         while let Some(v) = up {
@@ -719,7 +725,14 @@ impl Sim {
                     self.entity_push(j, i);
                 }
             }
-            _ => self.entity_push(j, i),
+            _ => {
+                self.entity_push(j, i);
+                // A mob's own `push(Entity)` after `Entity.push` (cube mobs hurt iron golems).
+                if self.is_mob(j) && self.entities[j].alive {
+                    let kind = self.mob_kind(j);
+                    kind.after_pushed_by(self, j, i);
+                }
+            }
         }
     }
 
@@ -1019,6 +1032,10 @@ impl Sim {
     /// `Entity.checkFallDamage`: falling adds up until the entity lands on `on`, which then
     /// feels the fall.
     fn check_fall_damage(&mut self, i: usize, dy: f64, on: StateId, at: Pos) {
+        // A mob type that overrides `checkFallDamage` with nothing (ghasts) never falls.
+        if self.is_mob(i) && !self.mob_kind(i).checks_fall_damage() {
+            return;
+        }
         if let EntityKind::Boat(_) = self.entities[i].kind {
             self.boat_fall(i, dy);
             return;
@@ -1303,7 +1320,7 @@ impl Sim {
     /// `Entity.doWaterSplashEffect`: the sound's pitch and the bubbles and splashes, which the
     /// server sends nowhere, still draw from the entity's own generator (which a TNT minecart's
     /// explosion power, for one, comes from later).
-    fn water_splash(&mut self, i: usize) {
+    pub(crate) fn water_splash(&mut self, i: usize) {
         let width = self.entities[i].size().0;
         let r = &mut self.entities[i].random;
         r.next_float();
