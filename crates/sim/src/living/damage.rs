@@ -1,0 +1,542 @@
+//! Hurting and dying: `LivingEntity.hurtServer` and `actuallyHurt` with armor, toughness,
+//! resistance, protection enchantments and absorption; `knockback`; falling (`causeFallDamage`);
+//! `die`, the death loot, and `tickDeath` removing the body after 20 ticks.
+
+use super::{Slot, damage_in_tag, type_in_tag};
+use crate::Sim;
+use crate::entity::EntityKind;
+use crate::loot::{LootParams, enchantment_level};
+use crate::vibration::{Context, GameEvent, Source};
+
+/// Every damage type of `DamageTypes`.
+const DAMAGE_TYPES: &[&str] = &[
+    "minecraft:in_fire",
+    "minecraft:campfire",
+    "minecraft:lightning_bolt",
+    "minecraft:on_fire",
+    "minecraft:lava",
+    "minecraft:hot_floor",
+    "minecraft:sulfur_cube_hot",
+    "minecraft:in_wall",
+    "minecraft:cramming",
+    "minecraft:drown",
+    "minecraft:starve",
+    "minecraft:cactus",
+    "minecraft:fall",
+    "minecraft:ender_pearl",
+    "minecraft:fly_into_wall",
+    "minecraft:out_of_world",
+    "minecraft:generic",
+    "minecraft:magic",
+    "minecraft:wither",
+    "minecraft:dragon_breath",
+    "minecraft:dry_out",
+    "minecraft:sweet_berry_bush",
+    "minecraft:freeze",
+    "minecraft:stalagmite",
+    "minecraft:falling_block",
+    "minecraft:falling_anvil",
+    "minecraft:falling_stalactite",
+    "minecraft:sting",
+    "minecraft:mob_attack",
+    "minecraft:mob_attack_no_aggro",
+    "minecraft:player_attack",
+    "minecraft:spear",
+    "minecraft:arrow",
+    "minecraft:trident",
+    "minecraft:mob_projectile",
+    "minecraft:spit",
+    "minecraft:wind_charge",
+    "minecraft:fireworks",
+    "minecraft:fireball",
+    "minecraft:unattributed_fireball",
+    "minecraft:wither_skull",
+    "minecraft:thrown",
+    "minecraft:indirect_magic",
+    "minecraft:thorns",
+    "minecraft:explosion",
+    "minecraft:player_explosion",
+    "minecraft:sonic_boom",
+    "minecraft:bad_respawn_point",
+    "minecraft:outside_border",
+    "minecraft:generic_kill",
+    "minecraft:mace_smash",
+];
+
+/// The damage type named `id`, as the registry holds it.
+pub(crate) fn damage_type(id: &str) -> Option<&'static str> {
+    let full = format!("minecraft:{}", id.trim_start_matches("minecraft:"));
+    DAMAGE_TYPES.iter().copied().find(|t| *t == full)
+}
+
+/// `DamageSource`: its type, the entity that dealt it directly and the one behind it, and the
+/// place it came from when it has one of its own.
+#[derive(Clone, Debug)]
+pub struct DamageSource {
+    pub kind: &'static str,
+    pub direct: Option<u64>,
+    pub causing: Option<u64>,
+    pub at: Option<[f64; 3]>,
+}
+
+impl DamageSource {
+    /// A source with no entity and no place, as `damageSources().inWall()` and the like.
+    pub fn of(kind: &'static str) -> DamageSource {
+        DamageSource { kind, direct: None, causing: None, at: None }
+    }
+
+    /// `DamageSource.is(TagKey)`.
+    pub fn is(&self, tag: &str) -> bool {
+        damage_in_tag(self.kind, tag)
+    }
+}
+
+/// `CombatRules.getDamageAfterAbsorb`, with no weapon to change how much the armor counts.
+fn after_armor(damage: f32, armor: f32, toughness: f32) -> f32 {
+    let toughness = 2.0f32 + toughness / 4.0f32;
+    let real = (armor - damage / toughness).clamp(armor * 0.2f32, 20.0f32);
+    let fraction = real / 25.0f32;
+    damage * (1.0f32 - fraction)
+}
+
+/// `CombatRules.getDamageAfterMagicAbsorb`.
+fn after_magic(damage: f32, magic_armor: f32) -> f32 {
+    let real = magic_armor.clamp(0.0, 20.0);
+    damage * (1.0f32 - real / 25.0f32)
+}
+
+impl Sim {
+    /// The place a damage source comes from: its own, else where its direct entity is.
+    fn source_position(&self, src: &DamageSource) -> Option<[f64; 3]> {
+        src.at.or_else(|| src.direct.and_then(|u| self.entities.iter().find(|e| e.uid == u)).map(|e| e.pos))
+    }
+
+    /// `hurtServer` for a living entity of any type.
+    pub(crate) fn living_hurt(&mut self, i: usize, src: &DamageSource, amount: f32) -> bool {
+        if self.living(i).armor_stand.is_some() {
+            return self.armor_stand_hurt(i, src, amount);
+        }
+        self.living_hurt_server(i, src, amount)
+    }
+
+    /// `Entity.isInvulnerableToBase`, as `LivingEntity.isInvulnerableTo` asks it. Enchantments
+    /// that make the wearer immune to a damage type are not among the vanilla ones.
+    pub(crate) fn living_invulnerable_to(&self, i: usize, src: &DamageSource) -> bool {
+        let e = &self.entities[i];
+        let l = self.living(i);
+        !e.alive
+            || (l.invulnerable || e.invulnerable_time > 0) && !src.is("minecraft:bypasses_invulnerability")
+            || src.is("minecraft:is_fire") && l.info.fire_immune
+            || src.is("minecraft:is_fall") && type_in_tag(&l.id, "minecraft:fall_damage_immune")
+    }
+
+    /// `LivingEntity.hurtServer`.
+    pub(crate) fn living_hurt_server(&mut self, i: usize, src: &DamageSource, damage: f32) -> bool {
+        if self.living_invulnerable_to(i, src) {
+            return false;
+        }
+        if self.living(i).dead_or_dying() {
+            return false;
+        }
+        if src.is("minecraft:is_fire") && self.living(i).has_effect("minecraft:fire_resistance") {
+            return false;
+        }
+        let mut damage = damage;
+        self.living_mut(i).no_action_time = 0;
+        if damage < 0.0 {
+            damage = 0.0;
+        }
+        // `applyItemBlocking`: nothing here is using a shield.
+        if src.is("minecraft:is_freezing") && type_in_tag(&self.living(i).id, "minecraft:freeze_hurts_extra_types") {
+            damage *= 5.0;
+        }
+        if src.is("minecraft:damages_helmet") && self.living(i).item(Slot::Head).is_some() {
+            // `hurtHelmet` wears nothing for a plain `LivingEntity`.
+            damage *= 0.75;
+        }
+        if damage.is_nan() || damage.is_infinite() {
+            damage = f32::MAX;
+        }
+        let mut took_full = true;
+        if self.living(i).damage_cooldown as f32 > 10.0 && !src.is("minecraft:bypasses_cooldown") {
+            let last = self.living(i).last_hurt;
+            if damage <= last {
+                return false;
+            }
+            self.actually_hurt(i, src, damage - last);
+            self.living_mut(i).last_hurt = damage;
+            took_full = false;
+        } else {
+            let l = self.living_mut(i);
+            l.last_hurt = damage;
+            l.damage_cooldown = 20;
+            self.actually_hurt(i, src, damage);
+            let l = self.living_mut(i);
+            l.hurt_duration = 10;
+            l.hurt_time = 10;
+        }
+        // `resolveMobResponsibleForDamage`.
+        if let Some(by) = src.causing
+            && self.entities.iter().any(|e| e.uid == by && matches!(e.kind, EntityKind::Living(_)))
+        {
+            let t = self.entities[i].ticks;
+            let l = self.living_mut(i);
+            l.last_hurt_by_mob = Some(by);
+            l.last_hurt_by_mob_time = t;
+        }
+        if took_full && !src.is("minecraft:no_knockback") {
+            // `dealDefaultKnockback`: away from where the damage came from.
+            let (mut xd, mut zd) = (0.0, 0.0);
+            if let Some(direct) = src.direct
+                && let Some(j) = self.index_of(direct)
+                && matches!(
+                    self.entities[j].kind,
+                    EntityKind::Arrow { .. }
+                        | EntityKind::Thrown { .. }
+                        | EntityKind::SmallFireball { .. }
+                        | EntityKind::WindCharge { .. }
+                        | EntityKind::Firework { .. }
+                )
+            {
+                let p = self.entities[i].block_pos();
+                self.note(p, "a projectile's knockback direction is not copied; the simulator pushes away from it");
+            }
+            if let Some(at) = self.source_position(src) {
+                xd = at[0] - self.entities[i].pos[0];
+                zd = at[2] - self.entities[i].pos[2];
+            }
+            self.living_knockback(i, 0.4f32 as f64, xd, zd);
+        }
+        if self.living(i).dead_or_dying() {
+            if !self.check_totem(i, src) {
+                if took_full {
+                    // `makeSound(getDeathSound())`: the pitch is drawn even when silent.
+                    self.voice_pitch(i);
+                }
+                self.living_die(i, src);
+            }
+        } else if took_full {
+            // `playHurtSound`.
+            self.voice_pitch(i);
+        }
+        let time = self.time;
+        self.living_mut(i).last_damage = Some((src.kind.to_string(), time));
+        // `MobEffectInstance.onMobHurt`: only `infested` does anything.
+        if self.living(i).has_effect("minecraft:infested") {
+            let p = self.entities[i].block_pos();
+            self.note(p, "an infested entity may let out silverfish when hurt, which the simulator does not copy");
+        }
+        true
+    }
+
+    /// `getVoicePitch`: two draws from the entity's own generator, for a sound nobody hears.
+    pub(crate) fn voice_pitch(&mut self, i: usize) -> f32 {
+        let baby = self.living(i).is_baby();
+        let r = &mut self.entities[i].random;
+        // `(random.nextFloat() - random.nextFloat()) * 0.2F + 1.0F` (1.5F for babies).
+        let a = r.next_float();
+        let b = r.next_float();
+        (a - b) * 0.2 + if baby { 1.5 } else { 1.0 }
+    }
+
+    /// `checkTotemDeathProtection`: a totem of undying in either hand saves the entity.
+    fn check_totem(&mut self, i: usize, src: &DamageSource) -> bool {
+        if src.is("minecraft:bypasses_invulnerability") {
+            return false;
+        }
+        let mut found = false;
+        for slot in [Slot::MainHand, Slot::OffHand] {
+            let l = self.living_mut(i);
+            if let Some(st) = &mut l.equipment[slot as usize]
+                && st.count > 0
+                && st.item == "minecraft:totem_of_undying"
+            {
+                st.count -= 1;
+                found = true;
+                break;
+            }
+        }
+        if !found {
+            return false;
+        }
+        self.living_mut(i).set_health(1.0);
+        // `DeathProtection.TOTEM_OF_UNDYING`: clear every effect, then (with a draw against a
+        // probability of 1) regeneration, absorption and fire resistance.
+        self.living_remove_all_effects(i);
+        // `ApplyStatusEffectsConsumeEffect.apply`: `user.getRandom().nextFloat() >= probability`.
+        self.entities[i].random.next_float();
+        for (id, d, a) in [
+            ("minecraft:regeneration", 900, 1),
+            ("minecraft:absorption", 100, 1),
+            ("minecraft:fire_resistance", 800, 0),
+        ] {
+            let id =
+                super::tables::EFFECTS.iter().find(|e| e.id == id).map(|e| e.id).unwrap_or("minecraft:regeneration");
+            self.living_add_effect(i, super::EffectInstance::new(id, d, a));
+        }
+        true
+    }
+
+    /// `LivingEntity.actuallyHurt`.
+    fn actually_hurt(&mut self, i: usize, src: &DamageSource, damage: f32) {
+        if self.living_invulnerable_to(i, src) {
+            return;
+        }
+        let mut dmg = damage;
+        // `getDamageAfterArmorAbsorb`.
+        if !src.is("minecraft:bypasses_armor") {
+            let l = self.living(i);
+            let armor = l.attributes.value("minecraft:armor").floor() as i32 as f32;
+            let toughness = l.attributes.value("minecraft:armor_toughness") as f32;
+            dmg = after_armor(dmg, armor, toughness);
+        }
+        dmg = self.after_magic_absorb(i, src, dmg);
+        let l = self.living_mut(i);
+        let left = (dmg - l.absorption).max(0.0);
+        let a = l.absorption - (dmg - left);
+        l.set_absorption(a);
+        if left != 0.0 {
+            let h = l.health - left;
+            l.set_health(h);
+            let a = l.absorption - left;
+            l.set_absorption(a);
+            let uid = self.entities[i].uid;
+            let at = self.entities[i].pos;
+            self.game_event(GameEvent::EntityDamage, at, Context::of(Some(Source::Entity(uid)), None));
+        }
+    }
+
+    /// `getDamageAfterMagicAbsorb`: resistance, then the protection enchantments on the armor.
+    fn after_magic_absorb(&mut self, i: usize, src: &DamageSource, damage: f32) -> f32 {
+        if src.is("minecraft:bypasses_effects") {
+            return damage;
+        }
+        let mut damage = damage;
+        if let Some(r) = self.living(i).effect("minecraft:resistance")
+            && !src.is("minecraft:bypasses_resistance")
+        {
+            let absorb = 25 - (r.amplifier + 1) * 5;
+            let v = damage * absorb as f32;
+            damage = (v / 25.0f32).max(0.0);
+        }
+        if damage <= 0.0 {
+            return 0.0;
+        }
+        if src.is("minecraft:bypasses_enchantments") {
+            return damage;
+        }
+        let protection = self.damage_protection(i, src);
+        if protection > 0.0 { after_magic(damage, protection) } else { damage }
+    }
+
+    /// `EnchantmentHelper.getDamageProtection` for the vanilla protection enchantments, as their
+    /// `damage_protection` effects read: on each armor piece, protection gives a point a level,
+    /// the others two (three for feather falling) against their kind of damage.
+    fn damage_protection(&self, i: usize, src: &DamageSource) -> f32 {
+        let l = self.living(i);
+        let mut total = 0.0f32;
+        for slot in [Slot::Feet, Slot::Legs, Slot::Chest, Slot::Head, Slot::Body] {
+            let st = l.item(slot);
+            if st.is_none() {
+                continue;
+            }
+            let level = |id: &str| enchantment_level(st, id) as f32;
+            if !src.is("minecraft:bypasses_invulnerability") {
+                total += level("minecraft:protection");
+            }
+            if src.is("minecraft:is_fire") && !src.is("minecraft:bypasses_invulnerability") {
+                total += 2.0 * level("minecraft:fire_protection");
+            }
+            if src.is("minecraft:is_explosion") && !src.is("minecraft:bypasses_invulnerability") {
+                total += 2.0 * level("minecraft:blast_protection");
+            }
+            if src.is("minecraft:is_projectile") && !src.is("minecraft:bypasses_invulnerability") {
+                total += 2.0 * level("minecraft:projectile_protection");
+            }
+            if src.is("minecraft:is_fall") && !src.is("minecraft:bypasses_invulnerability") && slot == Slot::Feet {
+                total += 3.0 * level("minecraft:feather_falling");
+            }
+        }
+        total
+    }
+
+    /// `LivingEntity.knockback`.
+    pub(crate) fn living_knockback(&mut self, i: usize, power: f64, xd: f64, zd: f64) {
+        let power = power * (1.0 - self.living(i).attributes.value("minecraft:knockback_resistance"));
+        if power <= 0.0 {
+            return;
+        }
+        let (mut xd, mut zd) = (xd, zd);
+        let mut drew = false;
+        while xd * xd + zd * zd < 1.0e-5f32 as f64 {
+            // `xd = (random.nextDouble() - random.nextDouble()) * 0.01`, the same for `zd`.
+            let r = &mut self.entities[i].random;
+            xd = (r.next_double() - r.next_double()) * 0.01;
+            zd = (r.next_double() - r.next_double()) * 0.01;
+            drew = true;
+        }
+        if drew {
+            let p = self.entities[i].block_pos();
+            self.chance(p, "a living entity hurt from nowhere is pushed a way drawn by chance");
+        }
+        let d = (xd * xd + zd * zd).sqrt();
+        let dir = if d < 1.0e-5f32 as f64 { [0.0, 0.0] } else { [xd / d * power, zd / d * power] };
+        let e = &mut self.entities[i];
+        let v = e.vel;
+        e.vel =
+            [v[0] / 2.0 - dir[0], if e.on_ground { (v[1] / 2.0 + power).min(0.4) } else { v[1] }, v[2] / 2.0 - dir[1]];
+    }
+
+    /// `LivingEntity.die`.
+    pub(crate) fn living_die(&mut self, i: usize, src: &DamageSource) {
+        if !self.entities[i].alive || self.living(i).dead {
+            return;
+        }
+        // `handleKillingBlow`.
+        self.living_mut(i).dead = true;
+        let uid = self.entities[i].uid;
+        let at = self.entities[i].pos;
+        self.game_event(GameEvent::EntityDie, at, Context::of(Some(Source::Entity(uid)), None));
+        self.drop_all_death_loot(i, src);
+        // A wither rose grows only for a wither's kill; entity event 3, then `Pose.DYING`, which
+        // shrinks a mannequin (`Living::size`).
+        let _ = at;
+    }
+
+    /// `dropAllDeathLoot`: no player ever hurt it, so it is never `playerKilled`.
+    pub(crate) fn drop_all_death_loot(&mut self, i: usize, src: &DamageSource) {
+        let l = self.living(i);
+        // `shouldDropLoot`.
+        if !l.is_baby() && self.rule_on("mob_drops", true) && !l.info.no_loot_table {
+            let table = format!("minecraft:entities/{}", l.id.trim_start_matches("minecraft:"));
+            let at = self.entities[i].pos;
+            let params = LootParams {
+                entity: true,
+                on_fire: self.entities[i].fire > 0 && !l.info.fire_immune,
+                ..LootParams::block(self.entities[i].block_pos(), self.air())
+            };
+            let params = LootParams { state: None, ..params };
+            for st in self.loot_table(&table, &params) {
+                // `spawnAtLocation`: no item for an empty stack.
+                if st.count > 0 {
+                    self.spawn_item(at, st, 10);
+                }
+            }
+        }
+        let _ = src;
+        // `dropEquipment` drops nothing for a plain `LivingEntity`; `dropExperience` awards orbs
+        // only after a player hurt it or for types that always drop them.
+        let always = false;
+        let last_hurt_by_player = false;
+        if always || last_hurt_by_player {
+            let at = self.entities[i].pos;
+            self.drop_experience(at, 0);
+        }
+    }
+
+    /// `LivingEntity.tickDeath`.
+    pub(crate) fn tick_death(&mut self, i: usize) {
+        let l = self.living_mut(i);
+        l.death_time += 1;
+        if l.death_time >= 20 && self.entities[i].alive {
+            self.remove_entity(i);
+        }
+    }
+
+    /// `LivingEntity.causeFallDamage`.
+    pub(crate) fn living_cause_fall_damage(&mut self, i: usize, fall: f64, modifier: f32, src: &DamageSource) -> bool {
+        let id = self.living(i).id.clone();
+        // `Entity.causeFallDamage`: the passengers fall too.
+        if !type_in_tag(&id, "minecraft:fall_damage_immune") {
+            self.propagate_fall(i, fall, modifier, src);
+        }
+        let dmg = self.calculate_fall_damage(i, fall, modifier);
+        if dmg > 0 {
+            // The fall sounds and `playBlockFallSound` draw nothing.
+            self.hurt_by(i, src, dmg as f32);
+            return true;
+        }
+        false
+    }
+
+    /// `Entity.propagateFallToPassengers`.
+    pub(crate) fn propagate_fall(&mut self, i: usize, fall: f64, modifier: f32, src: &DamageSource) {
+        let passengers = self.entities[i].passengers.clone();
+        for p in passengers {
+            if let Some(j) = self.index_of(p) {
+                self.cause_fall_damage(j, fall, modifier, src);
+            }
+        }
+    }
+
+    /// `causeFallDamage` of any entity: living entities are hurt, vehicles pass it on.
+    pub(crate) fn cause_fall_damage(&mut self, i: usize, fall: f64, modifier: f32, src: &DamageSource) -> bool {
+        match self.entities[i].kind {
+            EntityKind::Living(_) => self.living_cause_fall_damage(i, fall, modifier, src),
+            EntityKind::FallingBlock { .. } => {
+                self.falling_fall_damage(i, fall);
+                false
+            }
+            EntityKind::Minecart(_) => {
+                self.minecart_fall_damage(i, fall);
+                false
+            }
+            _ => {
+                if !self.entity_type_is(i, "minecraft:fall_damage_immune") {
+                    self.propagate_fall(i, fall, modifier, src);
+                }
+                false
+            }
+        }
+    }
+
+    /// `calculateFallDamage`.
+    fn calculate_fall_damage(&self, i: usize, fall: f64, modifier: f32) -> i32 {
+        let l = self.living(i);
+        if type_in_tag(&l.id, "minecraft:fall_damage_immune") {
+            return 0;
+        }
+        let power = fall + 1.0e-6 - l.attributes.value("minecraft:safe_fall_distance");
+        (power * modifier as f64 * l.attributes.value("minecraft:fall_damage_multiplier")).floor() as i32
+    }
+
+    /// `Entity.hurt` for any entity, with a full damage source.
+    pub(crate) fn hurt_by(&mut self, i: usize, src: &DamageSource, amount: f32) -> bool {
+        if self.is_living(i) {
+            return self.living_hurt(i, src, amount);
+        }
+        self.hurt(i, src.kind, amount)
+    }
+
+    /// `Entity.remove(KILLED)` and `setRemoved`: off its vehicle, its passengers off it.
+    pub(crate) fn remove_entity(&mut self, i: usize) {
+        if !self.entities[i].alive {
+            return;
+        }
+        self.entities[i].alive = false;
+        self.entity_stop_riding(i);
+        let passengers = self.entities[i].passengers.clone();
+        for p in passengers {
+            if let Some(j) = self.entities.iter().position(|e| e.uid == p) {
+                self.entity_stop_riding(j);
+            }
+        }
+        if self.is_living(i) {
+            // `onRemoval` then `triggerOnDeathMobEffects` for effects acting on death.
+            for id in ["minecraft:wind_charged", "minecraft:weaving", "minecraft:oozing"] {
+                if self.living(i).has_effect(id) {
+                    let p = self.entities[i].block_pos();
+                    self.note(
+                        p,
+                        format!("a dying entity with {id} sets off its effect, which the simulator does not copy"),
+                    );
+                }
+            }
+        }
+    }
+
+    /// `Entity.onBelowWorld` for a living entity: `fell_out_of_world` damage of 4.
+    pub(crate) fn living_below_world(&mut self, i: usize) {
+        self.living_hurt(i, &DamageSource::of("minecraft:out_of_world"), 4.0);
+    }
+}
