@@ -82,7 +82,6 @@ pub fn manhattan_ordered(origin: rdk_core::Pos, rx: i32, ry: i32, rz: i32, max_d
 }
 
 /// `String.hashCode`.
-#[allow(dead_code)]
 pub(crate) fn java_string_hash(s: &str) -> i32 {
     let mut h: i32 = 0;
     for c in s.encode_utf16() {
@@ -94,7 +93,6 @@ pub(crate) fn java_string_hash(s: &str) -> i32 {
 /// The order a `java.util.HashMap` (or `HashSet`) with default capacity iterates keys whose
 /// `hashCode` values are `hashes`, given in insertion order: by bucket, then by insertion, with
 /// the table grown as it would be by inserting them one by one. Returns the indices in order.
-#[allow(dead_code)]
 pub(crate) fn java_hash_order(hashes: &[i32]) -> Vec<usize> {
     let mut cap = 16usize;
     while hashes.len() > cap * 3 / 4 {

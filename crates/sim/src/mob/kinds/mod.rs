@@ -7,7 +7,7 @@ mod armadillo;
 mod cow;
 mod silverfish;
 
-pub use armadillo::Armadillo;
+pub use armadillo::{Armadillo, ArmadilloExt, ArmadilloState};
 pub use cow::Cow;
 pub use silverfish::Silverfish;
 

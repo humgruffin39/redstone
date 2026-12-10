@@ -405,6 +405,11 @@ impl Sim {
         if self.entity_is_class(i, "Animal") {
             self.mob_mut(i).in_love = 0;
         }
+        // A brain's `HurtBySensor` reads `getLastDamageSource().getEntity()`; the living entity
+        // keeps only the last damage's type, so the brain keeps its entity.
+        if let Some(b) = self.mob_mut(i).brain.as_mut() {
+            b.last_damage_entity = src.causing;
+        }
         let kind = self.mob_kind(i);
         kind.on_actually_hurt(self, i, src, damage);
     }
