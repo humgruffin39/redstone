@@ -67,6 +67,8 @@ pub struct Navigation {
     pub can_path_to_targets_below_surface: bool,
     /// `WallClimberNavigation.pathToPosition`.
     pub path_to_position: Option<Pos>,
+    /// A bee's `FlyingPathNavigation.isStableDestination`: anything but air below.
+    pub stable_over_non_air: bool,
 }
 
 fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
@@ -124,6 +126,7 @@ impl Navigation {
             avoid_sun: false,
             can_path_to_targets_below_surface: false,
             path_to_position: None,
+            stable_over_non_air: false,
         }
     }
 
@@ -609,6 +612,9 @@ impl Navigation {
 
     /// `isStableDestination`: whether a mob may end a random walk at `pos`.
     pub fn is_stable_destination(&self, sim: &Sim, mob: &PathMob, pos: Pos) -> bool {
+        if self.stable_over_non_air {
+            return !sim.p.is_air(sim.get(pos.below()));
+        }
         match self.kind {
             NavKind::Ground | NavKind::WallClimber => sim.p.has_flag(sim.get(pos.below()), flags::SOLID_RENDER),
             NavKind::WaterBound { .. } => !sim.p.has_flag(sim.get(pos), flags::SOLID_RENDER),

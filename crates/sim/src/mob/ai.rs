@@ -339,7 +339,8 @@ impl Sim {
         if !self.entities[i].alive || !self.is_living(i) {
             return;
         }
-        let wanted = self.with_nav(i, |sim, nav, pm, r| nav.tick(sim, pm, r));
+        let kind = self.mob_kind(i);
+        let wanted = if kind.nav_ticks(self, i) { self.with_nav(i, |sim, nav, pm, r| nav.tick(sim, pm, r)) } else { None };
         if let Some(w) = wanted {
             self.mob_mut(i).move_control.set_wanted_position(w.x, w.y, w.z, w.speed);
         }

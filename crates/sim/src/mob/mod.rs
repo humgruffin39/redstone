@@ -584,6 +584,29 @@ pub trait MobKind: Debug + Sync {
         0
     }
 
+    /// `Entity.omnidirectionalAirMover`: air drag slows its rise and fall as it does its
+    /// sideways motion (0.91, not 0.98).
+    fn omnidirectional_air_mover(&self, _sim: &Sim, _i: usize) -> bool {
+        false
+    }
+
+    /// `LivingEntity.jumpInLiquid`: how much a jump in water or lava adds to the vertical
+    /// speed.
+    fn jump_in_liquid_speed(&self) -> f64 {
+        0.04f32 as f64
+    }
+
+    /// Whether `checkFallDamage` runs; a type that overrides it with nothing never falls.
+    fn checks_fall_damage(&self) -> bool {
+        true
+    }
+
+    /// Whether the navigation ticks this tick (`PathNavigation.tick`, which a type's own
+    /// navigation may skip).
+    fn nav_ticks(&self, _sim: &Sim, _i: usize) -> bool {
+        true
+    }
+
     /// The kind's own state for a new mob.
     fn new_ext(&self) -> Option<Box<dyn MobExt>> {
         None

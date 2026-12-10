@@ -170,6 +170,11 @@ impl MobKind for Parrot {
         }
     }
 
+    /// `Parrot.omnidirectionalAirMover`.
+    fn omnidirectional_air_mover(&self, _sim: &Sim, _i: usize) -> bool {
+        true
+    }
+
     fn nav_kind(&self) -> NavKind {
         NavKind::Flying
     }

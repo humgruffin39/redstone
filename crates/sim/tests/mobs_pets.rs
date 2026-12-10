@@ -459,14 +459,15 @@ fn a_cookie_kills_a_parrot() {
 }
 
 /// `Parrot.calculateFlapping`: off the ground and falling, its fall is cut to 0.6 each tick.
-/// One tick in the air from rest: `(0 - 0.08) * 0.98 * 0.6`.
+/// One tick in the air from rest, with the air drag of an `omnidirectionalAirMover` (0.91 up
+/// and down): `(0 - 0.08) * 0.91 * 0.6`.
 #[test]
 fn a_parrot_flaps_to_slow_its_fall() {
     let mut t = T::new();
     let p = t.summon("parrot", [0.5, 8.0, 0.5]);
     t.sim.run(1);
     let vy = t.sim.entities().iter().find(|e| e.uid == p).unwrap().vel[1];
-    assert!((vy - -0.08 * 0.98 * 0.6).abs() < 1e-6, "{vy}");
+    assert!((vy - -0.08 * 0.91 * 0.6).abs() < 1e-6, "{vy}");
 }
 
 /// `ShoulderRidingEntity.tick` counts ticks up before `super.tick()`: a parrot may sit on a
