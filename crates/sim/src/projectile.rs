@@ -167,7 +167,7 @@ pub(crate) fn step(d: Dir) -> [f64; 3] {
 }
 
 /// `BlockPos.containing`.
-fn containing(v: [f64; 3]) -> Pos {
+pub(crate) fn containing(v: [f64; 3]) -> Pos {
     Pos::new(cell(v[0]), cell(v[1]), cell(v[2]))
 }
 
