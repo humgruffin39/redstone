@@ -224,7 +224,10 @@ impl MobKind for Wolf {
         t.add(3, HurtByTargetGoal::new(vec![]).set_alert_others(vec![]));
         t.add(4, NearestAttackableTargetGoal::with(EntityFilter::Player, 10, true, false, Some(angry_at)));
         t.add(5, NonTameRandomTargetGoal::new(EntityFilter::Class("Animal"), false, Some(prey)));
-        t.add(6, NonTameRandomTargetGoal::new(EntityFilter::Type("minecraft:turtle"), false, Some(baby_turtle_on_land)));
+        t.add(
+            6,
+            NonTameRandomTargetGoal::new(EntityFilter::Type("minecraft:turtle"), false, Some(baby_turtle_on_land)),
+        );
         t.add(7, NearestAttackableTargetGoal::new(EntityFilter::Class("AbstractSkeleton"), false));
         t.add(8, ResetUniversalAngerTargetGoal::new(true));
     }

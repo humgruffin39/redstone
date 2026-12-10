@@ -4,7 +4,7 @@
 
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
-use rdk_sim::mob::kinds::wolf_ext;
+use rdk_sim::mob::kinds::{feline_ext, wolf_ext};
 use rdk_sim::world::Stack;
 use rdk_sim::{LegacyRandom, MobOptions, PlayerOptions, Rules, Sim, Slot};
 use std::sync::{Arc, OnceLock};
@@ -243,4 +243,164 @@ fn a_hurt_wolf_turns_on_the_player() {
     let left = m.anger_end_time - t.sim.game_time() as i64;
     assert!((390..=780).contains(&left), "{left}");
     assert!(t.alive(w));
+}
+
+// Cats and ocelots.
+
+/// `Cat.finalizeSpawn` calls `AgeableMob`'s first (`triangle` and `nextFloat` on the level's
+/// generator), then picks a variant: at clock 0 the moon is full, so `all_black` fits beside
+/// the other ten (`nextInt(11)`), then the sound variant (`nextInt(2)`).
+#[test]
+fn summoning_a_cat_draws_its_variant_under_the_full_moon() {
+    let mut t = T::new();
+    t.sim.seed_level_random(11);
+    let mut r = LegacyRandom::new(11);
+    let c = t.summon("cat", [0.5, 1.0, 0.5]);
+    r.triangle(0.0, 0.11485000000000001);
+    r.next_float();
+    let v = r.next_int(11) as usize;
+    let s = r.next_int(2) as usize;
+    assert_eq!(t.sim.level_random().next_long(), r.next_long());
+    let e = feline_ext(&t.sim, c).unwrap();
+    let variants = [
+        "all_black",
+        "black",
+        "british_shorthair",
+        "calico",
+        "jellie",
+        "persian",
+        "ragdoll",
+        "red",
+        "siamese",
+        "tabby",
+        "white",
+    ];
+    assert_eq!(e.variant, format!("minecraft:{}", variants[v]));
+    assert_eq!(e.sound_variant, ["minecraft:classic", "minecraft:royal"][s]);
+}
+
+/// Away from the full moon (clock 24000, a waning gibbous at 0.75), `all_black` does not fit:
+/// `nextInt(10)` over the other ten.
+#[test]
+fn a_cat_is_not_all_black_without_the_full_moon() {
+    let mut t = T::new();
+    t.sim.set_clock(24000);
+    t.sim.seed_level_random(11);
+    let mut r = LegacyRandom::new(11);
+    let c = t.summon("cat", [0.5, 1.0, 0.5]);
+    r.triangle(0.0, 0.11485000000000001);
+    r.next_float();
+    r.next_int(10);
+    r.next_int(2);
+    assert_eq!(t.sim.level_random().next_long(), r.next_long());
+    assert_ne!(feline_ext(&t.sim, c).unwrap().variant, "minecraft:all_black");
+}
+
+fn goal_names(t: &T, uid: u64) -> Vec<&'static str> {
+    t.sim.mob_by_id(uid).unwrap().goals.goals.iter().map(|g| g.goal.name()).collect()
+}
+
+/// `Cat.mobInteract` with fish: `tryToTame`'s `nextInt(3) == 0` on the cat's generator; a
+/// tamed cat sits, and `reassessTameGoals` drops its `CatAvoidEntityGoal`.
+#[test]
+fn fish_tame_a_stray_cat() {
+    let mut t = T::new();
+    let p = t.player([0.5, 1.0, 2.5], Some(("cod", 64)));
+    let c = t.summon("cat", [0.5, 1.0, 0.5]);
+    assert!(goal_names(&t, c).contains(&"CatAvoidEntityGoal"));
+    loop {
+        let mut r = t.sim.entity_random(c).unwrap();
+        let expect = r.next_int(3) == 0;
+        assert!(t.sim.interact_mob(c, p, Slot::MainHand));
+        assert_eq!(t.owner(c).is_some(), expect);
+        if expect {
+            break;
+        }
+    }
+    assert!(t.sim.mob_by_id(c).unwrap().ordered_to_sit);
+    assert!(!goal_names(&t, c).contains(&"CatAvoidEntityGoal"));
+    assert!(t.sim.mob_by_id(c).unwrap().persistent);
+}
+
+/// `CatSitOnBlockGoal`: a tame cat not ordered to sit walks to a chest nearby and sits on it.
+#[test]
+fn a_tame_cat_sits_on_a_chest() {
+    let mut t = T::new();
+    t.put((4, 1, 0), "chest[facing=north,type=single,waterlogged=false]");
+    let p = t.player([0.5, 1.0, 2.5], Some(("cod", 64)));
+    let c = t.summon("cat", [0.5, 1.0, 0.5]);
+    while t.owner(c).is_none() {
+        t.sim.interact_mob(c, p, Slot::MainHand);
+    }
+    t.set_hand(p, None);
+    assert!(t.sim.interact_mob(c, p, Slot::MainHand));
+    assert!(!t.sim.mob_by_id(c).unwrap().ordered_to_sit);
+    let mut sat = false;
+    for _ in 0..1200 {
+        t.sim.run(1);
+        let at = t.pos(c);
+        if t.sim.mob_by_id(c).unwrap().sitting && at[0].floor() as i32 == 4 && at[2].floor() as i32 == 0 {
+            sat = true;
+            break;
+        }
+    }
+    assert!(sat, "the cat did not sit on the chest: {:?}", t.pos(c));
+    assert_eq!(t.block((4, 1, 0)), "minecraft:chest");
+}
+
+/// `Ocelot.mobInteract`: food from a player within 3 blocks while the ocelot is tempted is
+/// used up; `nextInt(3) == 0` makes it trust, and `spawnTrustingParticles` draws seven times
+/// three `nextGaussian`s and a place (three `nextDouble`s) either way. A trusting ocelot loses
+/// its `OcelotAvoidEntityGoal`.
+#[test]
+fn feeding_a_tempted_ocelot_makes_it_trust() {
+    let mut t = T::new();
+    let p = t.player([0.5, 1.0, 2.0], Some(("cod", 64)));
+    t.sim.player_by_id_mut(p).unwrap().creative = true;
+    let o = t.summon("ocelot", [0.5, 1.0, 0.5]);
+    assert!(goal_names(&t, o).contains(&"OcelotAvoidEntityGoal"));
+    let mut trusting = false;
+    for _ in 0..200 {
+        t.sim.run(1);
+        let at = t.pos(o);
+        t.sim.move_player(p, [at[0], 1.0, at[2] + 1.5]);
+        let running = t.sim.mob_by_id(o).unwrap().goals.is_running("OcelotTemptGoal");
+        if !running {
+            continue;
+        }
+        let mut r = t.sim.entity_random(o).unwrap();
+        let expect = r.next_int(3) == 0;
+        for _ in 0..7 {
+            r.next_gaussian();
+            r.next_gaussian();
+            r.next_gaussian();
+            r.next_double();
+            r.next_double();
+            r.next_double();
+        }
+        assert!(t.sim.interact_mob(o, p, Slot::MainHand));
+        assert_eq!(t.sim.entity_random(o).unwrap().next_long(), r.next_long());
+        assert_eq!(feline_ext(&t.sim, o).unwrap().trusting, expect);
+        if expect {
+            trusting = true;
+            break;
+        }
+    }
+    assert!(trusting, "the ocelot never came to trust");
+    assert!(!goal_names(&t, o).contains(&"OcelotAvoidEntityGoal"));
+}
+
+/// `OcelotAvoidEntityGoal`: a wary ocelot runs from a player who comes near with nothing it
+/// likes.
+#[test]
+fn an_ocelot_runs_from_a_player() {
+    let mut t = T::new();
+    let o = t.summon("ocelot", [0.5, 1.0, 0.5]);
+    t.player([2.5, 1.0, 0.5], None);
+    let mut fled = false;
+    for _ in 0..40 {
+        t.sim.run(1);
+        fled |= t.sim.mob_by_id(o).unwrap().goals.is_running("OcelotAvoidEntityGoal");
+    }
+    assert!(fled);
 }

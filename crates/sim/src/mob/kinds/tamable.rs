@@ -16,8 +16,8 @@ pub(crate) fn food_nutrition(item: &str) -> Option<i32> {
         "baked_potato" | "bread" | "cooked_cod" | "cooked_rabbit" => 5,
         "beef" | "carrot" | "porkchop" | "rabbit" => 3,
         "beetroot" | "dried_kelp" | "potato" | "pufferfish" | "tropical_fish" => 1,
-        "beetroot_soup" | "mushroom_stew" | "suspicious_stew" | "cooked_chicken" | "cooked_mutton" | "cooked_salmon"
-        | "golden_carrot" | "honey_bottle" => 6,
+        "beetroot_soup" | "mushroom_stew" | "suspicious_stew" | "cooked_chicken" | "cooked_mutton"
+        | "cooked_salmon" | "golden_carrot" | "honey_bottle" => 6,
         "chicken" | "cod" | "cookie" | "melon_slice" | "mutton" | "poisonous_potato" | "salmon" | "spider_eye"
         | "sweet_berries" | "glow_berries" => 2,
         "cooked_beef" | "cooked_porkchop" | "pumpkin_pie" => 8,

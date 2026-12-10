@@ -5,12 +5,14 @@
 
 mod armadillo;
 mod cow;
+mod feline;
 mod silverfish;
 mod tamable;
 mod wolf;
 
 pub use armadillo::{Armadillo, ArmadilloExt, ArmadilloState};
 pub use cow::Cow;
+pub use feline::{Cat, CatRelaxOnOwnerGoal, CatTemptGoal, FelineAvoidEntityGoal, FelineExt, Ocelot, OcelotTemptGoal, feline_ext};
 pub use silverfish::Silverfish;
 pub use tamable::TamableAnimalPanicGoal;
 pub use wolf::{Wolf, WolfAvoidEntityGoal, WolfExt, wolf_ext};
@@ -31,7 +33,9 @@ impl MobKind for Unported {
 pub fn kind_of(id: &str) -> &'static dyn MobKind {
     match id {
         "minecraft:armadillo" => &Armadillo,
+        "minecraft:cat" => &Cat,
         "minecraft:cow" => &Cow,
+        "minecraft:ocelot" => &Ocelot,
         "minecraft:silverfish" => &Silverfish,
         "minecraft:wolf" => &Wolf,
         _ => &Unported,
@@ -39,4 +43,11 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
 }
 
 /// The ids of the types [`kind_of`] knows, for the coverage report.
-pub const COPIED: &[&str] = &["minecraft:armadillo", "minecraft:cow", "minecraft:silverfish", "minecraft:wolf"];
+pub const COPIED: &[&str] = &[
+    "minecraft:armadillo",
+    "minecraft:cat",
+    "minecraft:cow",
+    "minecraft:ocelot",
+    "minecraft:silverfish",
+    "minecraft:wolf",
+];
