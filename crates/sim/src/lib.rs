@@ -35,6 +35,8 @@ mod jhash;
 mod items;
 mod level;
 mod loot;
+mod bonemeal;
+mod feature;
 mod nature;
 mod offset;
 mod light;

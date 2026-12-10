@@ -42,10 +42,12 @@ pub(crate) enum IntP {
     Uniform(i32, i32),
     /// `WeightedListInt`: an entry by weight, then its own sample.
     Weighted(Vec<(IntP, i32)>),
+    /// `TrapezoidInt`: `min`, `max` and `plateau`.
+    Trapezoid(i32, i32, i32),
 }
 
 impl IntP {
-    fn parse(v: &Value) -> Option<IntP> {
+    pub(crate) fn parse(v: &Value) -> Option<IntP> {
         match v {
             Value::Number(n) => Some(IntP::Const(n.as_i64()? as i32)),
             Value::Object(m) => match m.get("type").and_then(Value::as_str) {
@@ -60,6 +62,7 @@ impl IntP {
                         .collect::<Option<Vec<_>>>()?;
                     (!entries.is_empty()).then_some(IntP::Weighted(entries))
                 }
+                Some("minecraft:trapezoid") => Some(IntP::Trapezoid(int(m, "min")?, int(m, "max")?, int(m, "plateau").unwrap_or(0))),
                 _ => None,
             },
             _ => None,
@@ -73,6 +76,23 @@ impl IntP {
             IntP::Weighted(list) => {
                 let i = pick(list.iter().map(|e| e.1), r).expect("a weighted list with entries");
                 list[i].0.sample(r)
+            }
+            IntP::Trapezoid(min, max, plateau) => {
+                let between = |r: &mut LegacyRandom, a: i32, b: i32| r.next_int(b - a + 1) + a;
+                if *plateau == 0 && *max == -*min {
+                    let a = r.next_int(max + 1);
+                    a - r.next_int(max + 1)
+                } else {
+                    let range = max - min;
+                    if *plateau == range {
+                        between(r, *min, *max)
+                    } else {
+                        let start = (range - plateau) / 2;
+                        let end = range - start;
+                        let a = between(r, 0, end);
+                        min + a + between(r, 0, start)
+                    }
+                }
             }
         }
     }
@@ -122,7 +142,7 @@ pub(crate) enum Blocks {
 }
 
 impl Blocks {
-    fn parse(v: &Value) -> Option<Blocks> {
+    pub(crate) fn parse(v: &Value) -> Option<Blocks> {
         match v {
             Value::String(s) => Some(match s.strip_prefix('#') {
                 Some(tag) => Blocks::Tag(tag.to_string()),
@@ -263,7 +283,7 @@ impl Sim {
     // Reading the configured features.
 
     /// A block state written as `{"id", "properties"}`, or a bare block id for its default.
-    fn json_state(&self, v: &Value) -> Option<StateId> {
+    pub(crate) fn json_state(&self, v: &Value) -> Option<StateId> {
         let (id, props) = match v {
             Value::String(s) => (s.as_str(), None),
             Value::Object(m) => (m.get("id").or_else(|| m.get("Name"))?.as_str()?, m.get("properties").or_else(|| m.get("Properties"))),
@@ -279,7 +299,7 @@ impl Sim {
     }
 
     /// A provider: a name in the registry of providers, a plain state, or one with a type.
-    fn json_provider(&self, v: &Value) -> Option<Provider> {
+    pub(crate) fn json_provider(&self, v: &Value) -> Option<Provider> {
         if let Value::String(name) = v
             && let Some(named) = self.p.data.block_state_providers.get(name)
         {
@@ -489,7 +509,7 @@ impl Sim {
         fallback.as_ref().and_then(|f| self.provide_optional(f, pos))
     }
 
-    fn pred(&self, p: &Pred, pos: Pos) -> bool {
+    pub(crate) fn pred(&self, p: &Pred, pos: Pos) -> bool {
         match p {
             Pred::Tag(tag, o) => self.p.info(self.get(at(pos, o.x, o.y, o.z))).has_tag(tag),
             Pred::Blocks(ids, o) => ids.iter().any(|id| *id == self.p.info(self.get(at(pos, o.x, o.y, o.z))).id),
@@ -775,7 +795,7 @@ impl Sim {
     }
 
     /// Places the configured tree `key` at `pos`, noting one the simulator cannot read.
-    fn grow_feature(&mut self, key: &str, pos: Pos) -> bool {
+    pub(crate) fn grow_feature(&mut self, key: &str, pos: Pos) -> bool {
         match self.tree_feature(key) {
             Some(t) => self.place_tree(&t, pos),
             None => {
@@ -794,7 +814,7 @@ impl Sim {
 
     /// `TreeGrower.findTwoByTwoSaplingPos`: the first 2x2 of the same block that holds `pos`.
     #[allow(clippy::type_complexity)]
-    fn two_by_two(&self, s: StateId, pos: Pos) -> Option<(i32, i32, Vec<(StateId, Pos)>)> {
+    pub(crate) fn two_by_two(&self, s: StateId, pos: Pos) -> Option<(i32, i32, Vec<(StateId, Pos)>)> {
         let block = self.block(s);
         for dx in [0, -1] {
             for dz in [0, -1] {
@@ -809,7 +829,7 @@ impl Sim {
     }
 
     /// `TreeGrower.hasFlowers`: a flower within two blocks across and one up or down.
-    fn has_flowers(&self, pos: Pos) -> bool {
+    pub(crate) fn has_flowers(&self, pos: Pos) -> bool {
         !self.find_blocks_in(at(pos, -2, -1, -2), at(pos, 2, 1, 2), |s| self.p.info(s).has_tag("minecraft:flowers")).is_empty()
     }
 }
@@ -823,7 +843,7 @@ pub(crate) fn axis_name(d: Dir) -> &'static str {
     }
 }
 
-fn json_pred(v: &Value) -> Option<Pred> {
+pub(crate) fn json_pred(v: &Value) -> Option<Pred> {
     let m = v.as_object()?;
     let offset = match m.get("offset") {
         Some(Value::Array(a)) if a.len() == 3 => Pos::new(a[0].as_i64()? as i32, a[1].as_i64()? as i32, a[2].as_i64()? as i32),

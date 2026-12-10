@@ -107,15 +107,15 @@ pub(crate) const PLACEMENT_CLASSES: &[&str] = &[
 const VINE_FACES: [Dir; 5] = [Dir::Up, Dir::North, Dir::East, Dir::South, Dir::West];
 
 impl Sim {
-    fn prop<'a>(&'a self, s: StateId, k: &str) -> &'a str {
+    pub(crate) fn prop<'a>(&'a self, s: StateId, k: &str) -> &'a str {
         self.p.data.get(s, k).unwrap_or("")
     }
 
-    fn with_prop(&self, s: StateId, k: &str, v: &str) -> StateId {
+    pub(crate) fn with_prop(&self, s: StateId, k: &str, v: &str) -> StateId {
         self.p.data.with(s, k, v)
     }
 
-    fn set_bool(&self, s: StateId, k: &str, v: bool) -> StateId {
+    pub(crate) fn set_bool(&self, s: StateId, k: &str, v: bool) -> StateId {
         self.with_prop(s, k, if v { "true" } else { "false" })
     }
 
@@ -127,11 +127,11 @@ impl Sim {
         self.prop(s, k).parse().unwrap_or(0)
     }
 
-    fn is_id(&self, s: StateId, id: &str) -> bool {
+    pub(crate) fn is_id(&self, s: StateId, id: &str) -> bool {
         self.p.info(s).id == id
     }
 
-    fn default_by_id(&self, id: &str) -> Option<StateId> {
+    pub(crate) fn default_by_id(&self, id: &str) -> Option<StateId> {
         self.p.data.block_index(id).map(|b| self.p.default_of(b))
     }
 
@@ -141,12 +141,12 @@ impl Sim {
     }
 
     /// `getFluidState(pos).is(FluidTags.WATER)` (`Level.isWaterAt`): any water.
-    fn water_at(&self, pos: Pos) -> bool {
+    pub(crate) fn water_at(&self, pos: Pos) -> bool {
         self.fluid_at(pos).is_some_and(|f| f.kind == FluidKind::Water)
     }
 
     /// Water of the tag that is also full: `is(FluidTags.WATER) && isFull()`.
-    fn full_water_at(&self, pos: Pos) -> bool {
+    pub(crate) fn full_water_at(&self, pos: Pos) -> bool {
         self.fluid_at(pos).is_some_and(|f| f.kind == FluidKind::Water && f.amount == 8)
     }
 
@@ -670,12 +670,12 @@ impl Sim {
     }
 
     /// `DoublePlantBlock.copyWaterloggedFrom`.
-    fn copy_waterlogged_from(&self, pos: Pos, s: StateId) -> StateId {
+    pub(crate) fn copy_waterlogged_from(&self, pos: Pos, s: StateId) -> StateId {
         if self.p.data.get(s, "waterlogged").is_some() { self.set_bool(s, "waterlogged", self.water_at(pos)) } else { s }
     }
 
     /// `MultifaceBlock.getStateForPlacement(oldState, level, pos, direction)`.
-    fn multiface_placement(&self, base: StateId, old: StateId, pos: Pos, d: Dir) -> Option<StateId> {
+    pub(crate) fn multiface_placement(&self, base: StateId, old: StateId, pos: Pos, d: Dir) -> Option<StateId> {
         let me = self.block(base);
         let supported = self.p.data.get(base, d.name()).is_some();
         let has = self.block(old) == me && self.prop(old, d.name()) == "true";
@@ -707,9 +707,9 @@ impl Sim {
         self.block(above) == vine && self.prop(above, d.name()) == "true"
     }
 
-    /// `MossyCarpetBlock.createTopperWithSideChance(level, pos, random::nextBoolean)`: the carpet
-    /// that grows on top, each side kept on a coin flip, or none.
-    fn carpet_topper(&mut self, pos: Pos) -> Option<StateId> {
+    /// `MossyCarpetBlock.createTopperWithSideChance`: the carpet that grows on top, each side kept
+    /// on a coin flip (`random::nextBoolean`) or always (`() -> true`), or none.
+    pub(crate) fn carpet_topper(&mut self, pos: Pos, flip: bool) -> Option<StateId> {
         let above = pos.above();
         let prev = self.get(above);
         let on_carpet = self.is_id(prev, "minecraft:pale_moss_carpet");
@@ -722,7 +722,7 @@ impl Sim {
         let mut top = self.mossy_carpet_state(top, above, true);
         for d in Dir::HORIZONTAL {
             // The flip is drawn only for a side that is there.
-            if self.prop(top, d.name()) != "none" && !self.random.next_bool() {
+            if self.prop(top, d.name()) != "none" && flip && !self.random.next_bool() {
                 top = self.with_prop(top, d.name(), "none");
             }
         }
@@ -841,7 +841,7 @@ impl Sim {
             }
             // `MossyCarpetBlock.setPlacedBy`.
             "MossyCarpetBlock" => {
-                if let Some(topper) = self.carpet_topper(pos) {
+                if let Some(topper) = self.carpet_topper(pos, true) {
                     self.chance(pos.above(), "a pale moss carpet grew a top layer whose sides are drawn by chance");
                     self.set_block(pos.above(), topper, flag::ALL);
                 }

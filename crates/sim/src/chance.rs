@@ -107,8 +107,8 @@ impl Sim {
             "CropBlock" => self.crop_grow(s, pos),
             "PitcherCropBlock" => {
                 let speed = self.growth_speed(self.block(s), pos);
-                if self.random.next_int((25.0f32 / speed) as i32 + 1) == 0 {
-                    self.pitcher_grow(s, pos);
+                if self.random.next_int((25.0f32 / speed) as i32 + 1) == 0 && self.pitcher_grow(s, pos, 1) {
+                    self.chance(pos, "a pitcher crop grew at a random tick");
                 }
             }
             "StemBlock" => self.stem_grow(s, pos),
@@ -155,6 +155,7 @@ impl Sim {
                 {
                     let height = self.bamboo_height_below(pos) + 1;
                     if height < 16 {
+                        self.chance(pos.above(), "bamboo grew at a random tick");
                         self.bamboo_grow(s, pos, height);
                     }
                 }
@@ -215,11 +216,11 @@ impl Sim {
         }
     }
 
-    fn age(&self, s: StateId) -> i32 {
+    pub(crate) fn age(&self, s: StateId) -> i32 {
         self.p.data.get(s, "age").and_then(|v| v.parse().ok()).unwrap_or(0)
     }
 
-    fn with_age(&self, s: StateId, age: i32) -> StateId {
+    pub(crate) fn with_age(&self, s: StateId, age: i32) -> StateId {
         self.p.data.with(s, "age", &age.to_string())
     }
 
@@ -465,13 +466,13 @@ impl Sim {
     }
 
     /// The top value of the state's `age` property.
-    fn max_age(&self, s: StateId) -> i32 {
+    pub(crate) fn max_age(&self, s: StateId) -> i32 {
         let info = self.p.info(s);
         info.props.iter().find(|(k, _)| k == "age").and_then(|(_, vs)| vs.iter().filter_map(|v| v.parse().ok()).max()).unwrap_or(0)
     }
 
     /// `CropBlock.getGrowthSpeed`.
-    fn growth_speed(&self, this: u32, pos: Pos) -> f32 {
+    pub(crate) fn growth_speed(&self, this: u32, pos: Pos) -> f32 {
         let mut speed = 1.0f32;
         let below = pos.below();
         for xx in -1..=1 {
@@ -502,30 +503,23 @@ impl Sim {
         speed
     }
 
-    /// `PitcherCropBlock.grow` by one.
-    fn pitcher_grow(&mut self, s: StateId, pos: Pos) {
-        let age = (self.age(s) + 1).min(4);
-        // `canGrow`: not grown, light 8, and room above once it is two blocks tall.
-        let can = self.age(s) < 4
-            && self.raw_brightness(pos, 0) >= 8
-            && pos.above().y <= crate::world::MAX_Y
-            && (age < 3 || {
-                let above = self.get(pos.above());
-                self.is_air(above) || self.p.info(above).id == "minecraft:pitcher_crop"
-            });
+    /// `PitcherCropBlock.grow` of the lower half by `increase`; whether it grew.
+    pub(crate) fn pitcher_grow(&mut self, s: StateId, pos: Pos, increase: i32) -> bool {
+        let age = (self.age(s) + increase).min(4);
+        let can = self.pitcher_can_grow(pos, s, age);
         if !can {
-            return;
+            return false;
         }
-        self.chance(pos, "a pitcher crop grew at a random tick");
         let new = self.with_age(s, age);
         self.set_block(pos, new, flag::CLIENTS);
         if age >= 3 {
             self.set_block(pos.above(), self.p.data.with(new, "half", "upper"), flag::ALL);
         }
+        true
     }
 
     /// `StemBlock.randomTick`.
-    fn stem_grow(&mut self, s: StateId, pos: Pos) {
+    pub(crate) fn stem_grow(&mut self, s: StateId, pos: Pos) {
         if self.raw_brightness(pos, 0) < 9 {
             return;
         }
@@ -558,7 +552,7 @@ impl Sim {
     }
 
     /// `BambooStalkBlock.getHeightBelowUpToMax`.
-    fn bamboo_height_below(&self, pos: Pos) -> i32 {
+    pub(crate) fn bamboo_height_below(&self, pos: Pos) -> i32 {
         let this = self.p.data.block_index("minecraft:bamboo");
         let mut h = 0;
         while h < 16 && this.is_some_and(|b| self.is(self.get(pos.offset_n(Dir::Down, h + 1)), b)) {
@@ -568,7 +562,7 @@ impl Sim {
     }
 
     /// `BambooStalkBlock.growBamboo`.
-    fn bamboo_grow(&mut self, s: StateId, pos: Pos, height: i32) {
+    pub(crate) fn bamboo_grow(&mut self, s: StateId, pos: Pos, height: i32) {
         let this = self.block(s);
         let below = self.get(pos.below());
         let two_below_pos = pos.offset_n(Dir::Down, 2);
@@ -592,7 +586,6 @@ impl Sim {
         let st = self.p.data.with(self.p.default_of(this), "age", &age.to_string());
         let st = self.p.data.with(st, "leaves", leaves);
         let st = self.p.data.with(st, "stage", &stage.to_string());
-        self.chance(pos.above(), "bamboo grew at a random tick");
         self.set_block(pos.above(), st, flag::ALL);
     }
 

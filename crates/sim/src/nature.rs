@@ -17,11 +17,11 @@ use rdk_core::{Axis, Dir, Pos};
 const SULFUR_STATE: &str = "potent_sulfur_state";
 
 impl Sim {
-    fn id_is(&self, s: StateId, id: &str) -> bool {
+    pub(crate) fn id_is(&self, s: StateId, id: &str) -> bool {
         self.p.info(s).id == id
     }
 
-    fn has_tag_of(&self, s: StateId, tag: &str) -> bool {
+    pub(crate) fn has_tag_of(&self, s: StateId, tag: &str) -> bool {
         self.p.info(s).has_tag(tag)
     }
 

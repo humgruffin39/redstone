@@ -195,7 +195,6 @@ impl Sim {
             "SweetBerryBushBlock" => {
                 let age = self.p.data.get(s, "age").and_then(|a| a.parse::<i32>().ok()).unwrap_or(0);
                 if age != 3 && is(held, "minecraft:bone_meal") {
-                    self.note(pos, "bone meal grows a sweet berry bush by its own use, which is not simulated");
                     ItemUse::Done(false)
                 } else {
                     ItemUse::TryEmptyHand

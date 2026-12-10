@@ -302,7 +302,11 @@ impl Sim {
             ItemUse::Done(used) => used,
             ItemUse::TryEmptyHand => self.use_without(pos, s, face, hit, facing),
         };
-        if !used && held.is_some() {
+        if !used && let Some(h) = held {
+            // `BoneMealItem.useOn`.
+            if h.item == "minecraft:bone_meal" {
+                return self.bone_meal_use_on(pos, face);
+            }
             self.note(pos, "what the held item does on its own is not simulated");
         }
         used

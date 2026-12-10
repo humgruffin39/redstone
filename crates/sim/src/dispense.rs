@@ -112,6 +112,13 @@ impl Sim {
             }
         } else if item == "tnt" {
             self.dispense_tnt(front, st)
+        } else if item == "bone_meal" {
+            // `growCrop`, else `growWaterPlant`; one is used up either way, none when neither.
+            if self.grow_crop(front) || self.grow_water_plant(front, None) {
+                Some(Stack { count: st.count - 1, ..st })
+            } else {
+                Some(st)
+            }
         } else if item == "flint_and_steel" {
             self.dispense_flint(pos, facing, st)
         } else if item == "wither_skeleton_skull" {
