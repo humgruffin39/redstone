@@ -5,11 +5,15 @@
 
 mod armadillo;
 mod cow;
+mod cube;
 mod silverfish;
+mod sulfur_cube;
 
 pub use armadillo::{Armadillo, ArmadilloExt, ArmadilloState};
 pub use cow::Cow;
+pub use cube::{CubeExt, CubeType, MagmaCube, Slime};
 pub use silverfish::Silverfish;
+pub use sulfur_cube::{SulfurCube, SulfurState};
 
 use super::MobKind;
 
@@ -28,10 +32,20 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
     match id {
         "minecraft:armadillo" => &Armadillo,
         "minecraft:cow" => &Cow,
+        "minecraft:magma_cube" => &MagmaCube,
         "minecraft:silverfish" => &Silverfish,
+        "minecraft:slime" => &Slime,
+        "minecraft:sulfur_cube" => &SulfurCube,
         _ => &Unported,
     }
 }
 
 /// The ids of the types [`kind_of`] knows, for the coverage report.
-pub const COPIED: &[&str] = &["minecraft:armadillo", "minecraft:cow", "minecraft:silverfish"];
+pub const COPIED: &[&str] = &[
+    "minecraft:armadillo",
+    "minecraft:cow",
+    "minecraft:magma_cube",
+    "minecraft:silverfish",
+    "minecraft:slime",
+    "minecraft:sulfur_cube",
+];
