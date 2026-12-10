@@ -31,9 +31,9 @@ impl Goal for RunAroundLikeCrazyGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        // `isMobControlled`: its first passenger is a mob.
-        let tamed = sim.mob_kind(me).horse_is_tamed(sim, me);
-        if sim.mob_has_controlling_passenger(me) || tamed || sim.entities[me].passengers.is_empty() {
+        let kind = sim.mob_kind(me);
+        let tamed = kind.horse_is_tamed(sim, me);
+        if kind.horse_is_mob_controlled(sim, me) || tamed || sim.entities[me].passengers.is_empty() {
             return false;
         }
         let Some(pos) = sim.mob_default_random_pos(me, 5, 4) else { return false };

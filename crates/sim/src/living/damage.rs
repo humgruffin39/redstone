@@ -479,6 +479,11 @@ impl Sim {
             self.mob_drop_custom_death_loot(i);
         }
         let _ = src;
+        // `dropEquipment`, whatever the game rules.
+        if self.is_mob(i) {
+            let kind = self.mob_kind(i);
+            kind.drop_equipment(self, i);
+        }
         // `dropEquipment` drops nothing for a plain `LivingEntity`; `dropExperience` awards orbs
         // only after a player hurt it or for types that always drop them.
         let always = false;
