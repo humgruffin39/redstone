@@ -329,6 +329,13 @@ impl Sim {
 
     /// `getDamageAfterMagicAbsorb`: resistance, then the protection enchantments on the armor.
     fn after_magic_absorb(&mut self, i: usize, src: &DamageSource, damage: f32) -> f32 {
+        let damage = self.living_after_magic_absorb(i, src, damage);
+        // The mob type's own override, after `LivingEntity`'s.
+        if self.is_mob(i) { self.mob_kind(i).damage_after_magic_absorb(self, i, src, damage) } else { damage }
+    }
+
+    /// `LivingEntity.getDamageAfterMagicAbsorb`.
+    fn living_after_magic_absorb(&mut self, i: usize, src: &DamageSource, damage: f32) -> f32 {
         if src.is("minecraft:bypasses_effects") {
             return damage;
         }
@@ -415,6 +422,15 @@ impl Sim {
         }
         // `handleKillingBlow`.
         self.living_mut(i).dead = true;
+        // `sourceEntity.killedEntity(level, this, source)`: a mob behind the blow may stop the
+        // loot.
+        let killer = src.causing.and_then(|u| self.index_of(u)).filter(|&k| self.is_mob(k));
+        if let Some(k) = killer {
+            let kind = self.mob_kind(k);
+            if !kind.killed_entity(self, k, i, src) {
+                return;
+            }
+        }
         let uid = self.entities[i].uid;
         let at = self.entities[i].pos;
         self.game_event(GameEvent::EntityDie, at, Context::of(Some(Source::Entity(uid)), None));
@@ -442,6 +458,10 @@ impl Sim {
                 if st.count > 0 {
                     self.spawn_item(at, st, 10);
                 }
+            }
+            if self.is_mob(i) {
+                let kind = self.mob_kind(i);
+                kind.drop_custom_death_loot(self, i, src);
             }
         }
         let _ = src;
@@ -472,12 +492,16 @@ impl Sim {
             self.propagate_fall(i, fall, modifier, src);
         }
         let dmg = self.calculate_fall_damage(i, fall, modifier);
-        if dmg > 0 {
+        let hurt = dmg > 0;
+        if hurt {
             // The fall sounds and `playBlockFallSound` draw nothing.
             self.hurt_with(i, src, dmg as f32);
-            return true;
         }
-        false
+        if self.is_mob(i) {
+            let kind = self.mob_kind(i);
+            kind.after_cause_fall_damage(self, i, fall);
+        }
+        hurt
     }
 
     /// `Entity.propagateFallToPassengers`.

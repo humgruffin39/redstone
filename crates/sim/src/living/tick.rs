@@ -438,6 +438,7 @@ impl Sim {
         l.xxa *= 0.98;
         l.zza *= 0.98;
         let immobile = l.dead_or_dying() || l.mannequin.as_ref().is_some_and(|m| m.immovable);
+        let immobile = immobile || self.is_mob(i) && self.mob_kind(i).is_immobile(self, i);
         let effective_ai = self.effective_ai(i);
         if immobile {
             let l = self.living_mut(i);
@@ -568,7 +569,11 @@ impl Sim {
             if !self.entities[i].alive {
                 return;
             }
-            // `doPush`: `entity.push(this)`.
+            // `doPush`: the type's own, then `entity.push(this)`.
+            if self.is_mob(i) {
+                let kind = self.mob_kind(i);
+                kind.do_push(self, i, j);
+            }
             self.entity_pushed_by(j, i);
         }
     }

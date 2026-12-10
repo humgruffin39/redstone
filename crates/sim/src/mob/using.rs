@@ -248,6 +248,11 @@ impl Sim {
 
     /// `completeUsingItem`: the item's `finishUsingItem`, then the use stops.
     fn mob_complete_using_item(&mut self, i: usize) {
+        let kind = self.mob_kind(i);
+        if kind.finish_using_item(self, i) {
+            self.mob_stop_using_item(i);
+            return;
+        }
         let p = self.entities[i].block_pos();
         let item = self.mob(i).using.as_ref().map(|u| u.item.item.clone()).unwrap_or_default();
         self.note(p, format!("what a mob finishing using {item} does is not copied"));

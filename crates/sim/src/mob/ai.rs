@@ -91,6 +91,9 @@ impl Sim {
 
     /// `Mob.getMaxFallDistance`.
     fn mob_max_fall_distance(&self, i: usize) -> i32 {
+        if let Some(d) = self.mob_kind(i).max_fall_distance(self, i) {
+            return d;
+        }
         let l = self.living(i);
         if l.mob.as_ref().is_none_or(|m| m.target.is_none()) {
             return 3;
@@ -362,6 +365,10 @@ impl Sim {
     /// `Mob.checkDespawn`: gone on peaceful if the type is not allowed there; else, with a player
     /// about, gone when far, and now and then when idle and not near.
     pub(crate) fn mob_check_despawn(&mut self, i: usize) {
+        let kind = self.mob_kind(i);
+        if kind.check_despawn(self, i) {
+            return;
+        }
         let id = self.living(i).id.clone();
         if self.difficulty_id() == 0 && NOT_IN_PEACEFUL.contains(&id.trim_start_matches("minecraft:")) {
             self.remove_entity(i);
@@ -391,7 +398,9 @@ impl Sim {
 
     /// `requiresCustomPersistence`: riding something, or on a leash.
     fn mob_requires_custom_persistence(&self, i: usize) -> bool {
-        self.entities[i].vehicle.is_some() || self.mob(i).leash_holder.is_some()
+        self.entities[i].vehicle.is_some()
+            || self.mob(i).leash_holder.is_some()
+            || self.mob_kind(i).requires_custom_persistence(self, i)
     }
 
     /// `hurtServer` of a mob or a player: by its type.
@@ -420,9 +429,15 @@ impl Sim {
         kind.after_actually_hurt(self, i, src, damage);
     }
 
+    /// `doHurtTarget`, as the mob's type overrides it.
+    pub fn mob_do_hurt_target(&mut self, i: usize, j: usize) -> bool {
+        let kind = self.mob_kind(i);
+        kind.do_hurt_target(self, i, j)
+    }
+
     /// `Mob.doHurtTarget`: the attack damage as `mob_attack` damage, and the extra knockback of
     /// `attack_knockback`, along the mob's yaw.
-    pub fn mob_do_hurt_target(&mut self, i: usize, j: usize) -> bool {
+    pub fn mob_do_hurt_target_default(&mut self, i: usize, j: usize) -> bool {
         let dmg = self.living(i).attributes.value("minecraft:attack_damage") as f32;
         if self.living(i).item(crate::living::Slot::MainHand).is_some() {
             let p = self.entities[i].block_pos();

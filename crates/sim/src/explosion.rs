@@ -376,7 +376,8 @@ impl Sim {
                     let src = crate::living::DamageSource {
                         kind: b.damage,
                         direct: b.source.map(|s| self.entities[s].uid),
-                        causing: None,
+                        // `getIndirectSourceEntity`: a living entity that explodes is behind it.
+                        causing: b.source.filter(|&s| self.is_living(s)).map(|s| self.entities[s].uid),
                         at: None,
                     };
                     self.hurt_with(i, &src, amount);
