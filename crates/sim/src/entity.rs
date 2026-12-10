@@ -557,6 +557,12 @@ impl Sim {
 
     /// `Entity.setPos`: moving into another section puts it last there.
     pub(crate) fn set_entity_pos(&mut self, i: usize, pos: [f64; 3]) {
+        let pos = if self.is_mob(i) {
+            let kind = self.mob_kind(i);
+            kind.set_pos(self, i, pos)
+        } else {
+            pos
+        };
         self.entities[i].pos = pos;
         let s = section_of(pos);
         if s != self.entities[i].section {

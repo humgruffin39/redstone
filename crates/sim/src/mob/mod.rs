@@ -518,6 +518,12 @@ pub trait MobKind: Debug + Sync {
         None
     }
 
+    /// `setPos`: where the entity really goes when put at `at` (`Shulker` keeps to block
+    /// centres), with what the type does on the way.
+    fn set_pos(&self, _sim: &mut Sim, _i: usize, at: [f64; 3]) -> [f64; 3] {
+        at
+    }
+
     /// Whether `addEffect` takes effects at all (`EnderDragon` takes none).
     fn accepts_effects(&self) -> bool {
         true
