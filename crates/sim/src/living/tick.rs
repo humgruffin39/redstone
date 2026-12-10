@@ -51,6 +51,8 @@ impl Sim {
             if !self.entities[i].alive || !self.is_living(i) {
                 return;
             }
+            // `updatingUsingItem`.
+            self.mob_updating_using_item(i);
         }
         // Arrows and bee stingers stuck in it fall out one by one.
         let l = self.living_mut(i);

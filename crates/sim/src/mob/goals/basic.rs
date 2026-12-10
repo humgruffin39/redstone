@@ -55,9 +55,21 @@ pub enum StrollPosition {
     Default,
     /// `WaterAvoidingRandomStrollGoal.getPosition` with its `probability`.
     WaterAvoiding { probability: f32 },
+    /// `RandomSwimmingGoal.getPosition`: `BehaviorUtils.getRandomSwimmablePos(mob, 10, 7)`.
+    Swimming,
+    /// `WaterAvoidingRandomFlyingGoal.getPosition`: hovering ahead, or anywhere in the air or
+    /// water ahead.
+    WaterAvoidingFlying,
+    /// `MoveBackToVillageGoal`: only outside a village, toward the nearest village section.
+    BackToVillage,
+    /// `GolemRandomStrollInVillageGoal.getPosition`: toward a villager that wants a golem, a
+    /// village point of interest, or anywhere.
+    GolemInVillage,
 }
 
-/// `RandomStrollGoal`, and `WaterAvoidingRandomStrollGoal` by its [`StrollPosition`].
+/// `RandomStrollGoal`, and by its [`StrollPosition`] the subclasses that only change where it
+/// goes: `WaterAvoidingRandomStrollGoal`, `RandomSwimmingGoal`, `WaterAvoidingRandomFlyingGoal`,
+/// `MoveBackToVillageGoal`, `GolemRandomStrollInVillageGoal`.
 #[derive(Clone, Debug)]
 pub struct RandomStrollGoal {
     pub wanted: [f64; 3],
@@ -88,7 +100,33 @@ impl RandomStrollGoal {
 
     /// `new WaterAvoidingRandomStrollGoal(mob, speedModifier)`: probability 0.001.
     pub fn water_avoiding(speed_modifier: f64) -> RandomStrollGoal {
-        RandomStrollGoal { position: StrollPosition::WaterAvoiding { probability: 0.001 }, ..Self::new(speed_modifier) }
+        RandomStrollGoal::water_avoiding_with(speed_modifier, 0.001)
+    }
+
+    /// `new WaterAvoidingRandomStrollGoal(mob, speedModifier, probability)`.
+    pub fn water_avoiding_with(speed_modifier: f64, probability: f32) -> RandomStrollGoal {
+        RandomStrollGoal { position: StrollPosition::WaterAvoiding { probability }, ..Self::new(speed_modifier) }
+    }
+
+    /// `new RandomSwimmingGoal(mob, speedModifier, interval)`.
+    pub fn swimming(speed_modifier: f64, interval: i32) -> RandomStrollGoal {
+        RandomStrollGoal { position: StrollPosition::Swimming, ..Self::with(speed_modifier, interval, true) }
+    }
+
+    /// `new WaterAvoidingRandomFlyingGoal(mob, speedModifier)`.
+    pub fn water_avoiding_flying(speed_modifier: f64) -> RandomStrollGoal {
+        RandomStrollGoal { position: StrollPosition::WaterAvoidingFlying, ..Self::new(speed_modifier) }
+    }
+
+    /// `new MoveBackToVillageGoal(mob, speedModifier, checkNoActionTime)`: interval 10.
+    pub fn back_to_village(speed_modifier: f64, check_no_action_time: bool) -> RandomStrollGoal {
+        RandomStrollGoal { position: StrollPosition::BackToVillage, ..Self::with(speed_modifier, 10, check_no_action_time) }
+    }
+
+    /// `new GolemRandomStrollInVillageGoal(mob, speedModifier)`: interval 240, whatever the
+    /// mob's idle time.
+    pub fn golem_in_village(speed_modifier: f64) -> RandomStrollGoal {
+        RandomStrollGoal { position: StrollPosition::GolemInVillage, ..Self::with(speed_modifier, 240, false) }
     }
 
     /// `trigger`.
@@ -111,6 +149,10 @@ impl RandomStrollGoal {
                     sim.mob_default_random_pos(me, 10, 7)
                 }
             }
+            StrollPosition::Swimming => super::water::random_swimmable_pos(sim, me, 10, 7),
+            StrollPosition::WaterAvoidingFlying => super::water::flying_position(sim, me),
+            StrollPosition::BackToVillage => super::village::back_to_village_position(sim, me),
+            StrollPosition::GolemInVillage => super::village::golem_position(sim, me),
         }
     }
 }
@@ -120,6 +162,10 @@ impl Goal for RandomStrollGoal {
         match self.position {
             StrollPosition::Default => "RandomStrollGoal",
             StrollPosition::WaterAvoiding { .. } => "WaterAvoidingRandomStrollGoal",
+            StrollPosition::Swimming => "RandomSwimmingGoal",
+            StrollPosition::WaterAvoidingFlying => "WaterAvoidingRandomFlyingGoal",
+            StrollPosition::BackToVillage => "MoveBackToVillageGoal",
+            StrollPosition::GolemInVillage => "GolemRandomStrollInVillageGoal",
         }
     }
 
@@ -136,6 +182,12 @@ impl Goal for RandomStrollGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
+        // `MoveBackToVillageGoal.canUse`: nothing to do in a village.
+        if self.position == StrollPosition::BackToVillage
+            && super::village::is_village(sim, sim.entities[me].block_pos())
+        {
+            return false;
+        }
         if sim.mob_has_controlling_passenger(me) {
             return false;
         }
@@ -243,6 +295,18 @@ pub struct LookAtPlayerGoal {
     pub only_horizontal: bool,
     pub look_at_type: EntityFilter,
     context: Targeting,
+    pub variant: LookVariant,
+}
+
+/// The `LookAtPlayerGoal` subclasses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LookVariant {
+    /// `LookAtPlayerGoal` itself.
+    Plain,
+    /// `InteractGoal`: the same, but it also takes `MOVE`, keeping the mob still.
+    Interact,
+    /// `LookAtTradingPlayerGoal`: looks at the player trading with it, while there is one.
+    TradingPlayer,
 }
 
 impl LookAtPlayerGoal {
@@ -265,18 +329,58 @@ impl LookAtPlayerGoal {
             only_horizontal,
             look_at_type,
             context,
+            variant: LookVariant::Plain,
         }
+    }
+
+    /// `new InteractGoal(mob, lookAtType, lookDistance)`.
+    pub fn interact(look_at_type: EntityFilter, look_distance: f32) -> LookAtPlayerGoal {
+        LookAtPlayerGoal { variant: LookVariant::Interact, ..LookAtPlayerGoal::new(look_at_type, look_distance) }
+    }
+
+    /// `new InteractGoal(mob, lookAtType, lookDistance, probability)`.
+    pub fn interact_with(look_at_type: EntityFilter, look_distance: f32, probability: f32) -> LookAtPlayerGoal {
+        let base = LookAtPlayerGoal::with(look_at_type, look_distance, probability, false);
+        LookAtPlayerGoal { variant: LookVariant::Interact, ..base }
+    }
+
+    /// `new LookAtTradingPlayerGoal(villager)`: players within 8, through
+    /// [`trading_player`](crate::mob::MobKind::trading_player).
+    pub fn trading_player() -> LookAtPlayerGoal {
+        LookAtPlayerGoal { variant: LookVariant::TradingPlayer, ..LookAtPlayerGoal::new(EntityFilter::Player, 8.0) }
     }
 }
 
 impl Goal for LookAtPlayerGoal {
-    goal_basics!("LookAtPlayerGoal");
+    fn name(&self) -> &'static str {
+        match self.variant {
+            LookVariant::Plain => "LookAtPlayerGoal",
+            LookVariant::Interact => "InteractGoal",
+            LookVariant::TradingPlayer => "LookAtTradingPlayerGoal",
+        }
+    }
+
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
 
     fn flags(&self) -> Flags {
-        Flags::LOOK
+        match self.variant {
+            LookVariant::Interact => Flags::LOOK | Flags::MOVE,
+            _ => Flags::LOOK,
+        }
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
+        if self.variant == LookVariant::TradingPlayer {
+            let kind = sim.mob_kind(me);
+            self.look_at = kind.trading_player(sim, me);
+            return self.look_at.is_some();
+        }
         // RANDOM: `this.mob.getRandom().nextFloat() >= this.probability`.
         if sim.entities[me].random.next_float() >= self.probability {
             return false;
