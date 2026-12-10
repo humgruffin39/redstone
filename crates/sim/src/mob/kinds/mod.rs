@@ -6,10 +6,17 @@
 mod armadillo;
 mod cow;
 mod silverfish;
+mod skeleton;
+mod zombie;
 
 pub use armadillo::{Armadillo, ArmadilloExt, ArmadilloState};
 pub use cow::Cow;
 pub use silverfish::Silverfish;
+pub use skeleton::{Bogged, Parched, Skeleton, SkeletonExt, Stray, WitherSkeleton};
+pub use zombie::{
+    Drowned, Giant, Husk, PROFESSIONS, SpearUseGoal, Variant as ZombieVariant, Zombie, ZombieExt, ZombieGroupData,
+    ZombieVillager, ZombifiedPiglin,
+};
 
 use super::MobKind;
 
@@ -29,9 +36,35 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
         "minecraft:armadillo" => &Armadillo,
         "minecraft:cow" => &Cow,
         "minecraft:silverfish" => &Silverfish,
+        "minecraft:zombie" => &Zombie,
+        "minecraft:husk" => &Husk,
+        "minecraft:drowned" => &Drowned,
+        "minecraft:zombie_villager" => &ZombieVillager,
+        "minecraft:zombified_piglin" => &ZombifiedPiglin,
+        "minecraft:giant" => &Giant,
+        "minecraft:skeleton" => &Skeleton,
+        "minecraft:stray" => &Stray,
+        "minecraft:bogged" => &Bogged,
+        "minecraft:parched" => &Parched,
+        "minecraft:wither_skeleton" => &WitherSkeleton,
         _ => &Unported,
     }
 }
 
 /// The ids of the types [`kind_of`] knows, for the coverage report.
-pub const COPIED: &[&str] = &["minecraft:armadillo", "minecraft:cow", "minecraft:silverfish"];
+pub const COPIED: &[&str] = &[
+    "minecraft:armadillo",
+    "minecraft:cow",
+    "minecraft:silverfish",
+    "minecraft:zombie",
+    "minecraft:husk",
+    "minecraft:drowned",
+    "minecraft:zombie_villager",
+    "minecraft:zombified_piglin",
+    "minecraft:giant",
+    "minecraft:skeleton",
+    "minecraft:stray",
+    "minecraft:bogged",
+    "minecraft:parched",
+    "minecraft:wither_skeleton",
+];
