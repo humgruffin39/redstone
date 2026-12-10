@@ -228,3 +228,95 @@ fn a_magma_cube_bobs_up_in_lava() {
     assert!(t.alive(cube), "the magma cube burned");
     assert!(top > -1.0, "the magma cube stayed down at {top}");
 }
+
+// Ghasts and blazes.
+
+/// `GhastShootFireballGoal`: with a player in sight within 64 blocks the ghast charges
+/// (`isCharging` past 10 ticks) and at 20 shoots a large fireball it owns, which explodes where
+/// it hits (`LargeFireball.onHit`). The explosion's damage source is `player_explosion` with the
+/// ghast behind it (`DamageSources.explosion(fireball, ghast)`), so the player is hurt.
+#[test]
+fn a_ghast_shoots_a_fireball_at_a_player() {
+    let mut t = T::new();
+    let ghast = t.summon("ghast", [0.5, 6.0, 0.5], no_spawn());
+    let player = t.sim.add_player([12.5, 1.0, 0.5], &PlayerOptions::default());
+    let mut charged = false;
+    let mut fireball = false;
+    for _ in 0..200 {
+        t.sim.run(1);
+        charged |= t.sim.ghast_charging(ghast) == Some(true);
+        fireball |= t.sim.entities().iter().any(|e| matches!(e.kind, EntityKind::LargeFireball { .. }));
+        if t.health(player) < 20.0 {
+            break;
+        }
+    }
+    assert!(charged, "the ghast never charged");
+    assert!(fireball, "no fireball");
+    assert!(t.health(player) < 20.0, "the fireball missed");
+    assert!(t.alive(ghast));
+}
+
+/// A ghast without a target drifts: `RandomFloatAroundGoal` picks `center + (nextFloat() * 2 -
+/// 1) * 16` on each axis and `GhastMoveControl` pushes toward it every two to six ticks; ghasts
+/// never take fall damage (`checkFallDamage` does nothing).
+#[test]
+fn a_ghast_floats_around() {
+    let mut t = T::new();
+    let ghast = t.summon("ghast", [0.5, 10.0, 0.5], no_spawn());
+    let start = t.pos(ghast);
+    let mut moved: f64 = 0.0;
+    for _ in 0..200 {
+        t.sim.run(1);
+        let p = t.pos(ghast);
+        moved = moved.max(((p[0] - start[0]).powi(2) + (p[1] - start[1]).powi(2) + (p[2] - start[2]).powi(2)).sqrt());
+    }
+    assert!(moved > 2.0, "the ghast stayed put: {moved}");
+    assert_eq!(t.health(ghast), 10.0);
+}
+
+/// `BlazeAttackGoal`: once it sees its target beyond two blocks, the blaze charges for 60 ticks
+/// (`setCharged(true)`), then shoots three small fireballs 6 ticks apart, each aimed by
+/// `random.triangle(xd, 2.297 * sqd)` and `random.triangle(zd, ...)` on the blaze's own
+/// generator, and is no longer charged after the third.
+#[test]
+fn a_blaze_fires_a_volley_of_three() {
+    let mut t = T::new();
+    let blaze = t.summon("blaze", [0.5, 1.0, 0.5], no_spawn());
+    t.sim.add_player([10.5, 1.0, 0.5], &PlayerOptions::default());
+    let mut shots: Vec<u64> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut charged_at = None;
+    let mut uncharged_at = None;
+    for tick in 0..200u64 {
+        t.sim.run(1);
+        let charged = t.sim.blaze_charged(blaze) == Some(true);
+        if charged_at.is_none() && charged {
+            charged_at = Some(tick);
+        }
+        if charged_at.is_some() && uncharged_at.is_none() && !charged {
+            uncharged_at = Some(tick);
+        }
+        for e in t.sim.entities() {
+            if matches!(e.kind, EntityKind::SmallFireball { .. }) && seen.insert(e.uid) {
+                shots.push(tick);
+            }
+        }
+    }
+    let c = charged_at.expect("the blaze never charged");
+    assert!(shots.len() >= 3, "{} shots", shots.len());
+    assert_eq!(shots[0], c + 60);
+    assert_eq!(shots[1], shots[0] + 6);
+    assert_eq!(shots[2], shots[1] + 6);
+    // `attackStep` 5 comes 6 ticks after the third shot: 100 ticks of rest, uncharged.
+    assert_eq!(uncharged_at, Some(shots[2] + 6));
+}
+
+/// `Blaze.isSensitiveToWater`: standing in water hurts it by 1 (`drown`) whenever it can be hurt.
+#[test]
+fn water_hurts_a_blaze() {
+    let mut t = T::new();
+    t.fill((-2, 1, -2), (2, 1, 2), "water[level=0]");
+    let blaze = t.summon("blaze", [0.5, 1.0, 0.5], no_spawn());
+    t.sim.run(30);
+    assert!(t.health(blaze) < 20.0);
+}
