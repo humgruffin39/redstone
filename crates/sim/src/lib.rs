@@ -444,6 +444,13 @@ impl Sim {
         self.loot.entry(table.to_string()).or_insert_with(|| random::Xoroshiro::sequence(seed, table))
     }
 
+    /// Runs `f` with `nextInt` on a fresh copy of the random sequence `key`, as
+    /// `getRandomSequence` makes it from the world seed (for checking draws).
+    pub fn with_random_sequence<R>(&self, key: &str, f: impl FnOnce(&mut dyn FnMut(i32) -> i32) -> R) -> R {
+        let mut r = random::Xoroshiro::sequence(self.world_seed, key);
+        f(&mut |bound| r.next_int(bound))
+    }
+
     pub fn data(&self) -> &GameData {
         &self.p.data
     }
