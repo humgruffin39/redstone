@@ -238,7 +238,7 @@ pub(crate) enum ClipFluid {
 }
 
 /// `VoxelShape.clip` for a shape of `boxes` in block `p`: whether the segment meets it.
-fn shape_clip(boxes: &[Aabb], p: Pos, from: [f64; 3], to: [f64; 3]) -> bool {
+pub(crate) fn shape_clip(boxes: &[Aabb], p: Pos, from: [f64; 3], to: [f64; 3]) -> bool {
     if boxes.is_empty() {
         return false;
     }
