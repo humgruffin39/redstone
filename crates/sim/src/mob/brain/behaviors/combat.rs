@@ -1,12 +1,16 @@
 //! Fighting behaviors: `StartAttacking`, `StopAttackingIfTargetInvalid`, `MeleeAttack`,
 //! `SetWalkTargetFromAttackTargetIfTargetOutOfReach`, `BackUpIfTooClose`,
-//! `StopBeingAngryIfTargetDead`, and `BehaviorUtils.isWithinAttackRange`.
+//! `StopBeingAngryIfTargetDead`, `StartCelebratingIfTargetDead`, `CrossbowAttack`, and
+//! `BehaviorUtils.isWithinAttackRange`, `isOtherTargetMuchFurtherAwayThanCurrentAttackTarget` and
+//! `getNearestTarget`.
 //!
 //! The callbacks the Java takes as lambdas are function pointers here, given the simulator and
 //! the mob (and the target where the Java gives one).
 
 use crate::Sim;
-use crate::mob::brain::behavior::{BehaviorControl, OneShot, Trigger};
+use crate::living::Slot;
+use crate::mob::brain::behavior::{Behavior, BehaviorControl, OneShot, Task, Trigger};
+use crate::mob::using::crossbow_charge_duration;
 use crate::mob::brain::memory::{Memory, MemoryStatus, MemoryValue, PositionTracker, WalkTarget};
 use crate::mob::util::rotate_if_necessary;
 
@@ -19,12 +23,21 @@ pub type TargetFinder = fn(&mut Sim, usize) -> Option<usize>;
 
 impl Sim {
     /// `BehaviorUtils.isWithinAttackRange(body, target, margin)`: a mob with a projectile weapon
-    /// it can use (`canUseNonMeleeWeapon`, which `non_melee` answers) needs the weapon's range
-    /// less the margin, which the simulator does not know (noted); others need melee range.
-    pub fn brain_within_attack_range(&mut self, me: usize, target: usize, non_melee: MobTest) -> bool {
-        if non_melee(self, me) {
-            let p = self.entities[me].block_pos();
-            self.note(p, "a mob with a projectile weapon judges its range by the weapon, which the simulator does not copy");
+    /// in its main hand that it can use (`canUseNonMeleeWeapon`, which `non_melee` answers) needs
+    /// to be closer than the weapon's `getDefaultProjectileRange` less the margin; others need
+    /// melee range.
+    pub fn brain_within_attack_range(&mut self, me: usize, target: usize, non_melee: MobTest, margin: i32) -> bool {
+        let range = match self.living(me).item(Slot::MainHand).map(|s| s.item.as_str()) {
+            Some("minecraft:bow") => Some(15),
+            Some("minecraft:crossbow") => Some(8),
+            _ => None,
+        };
+        if let Some(range) = range
+            && non_melee(self, me)
+        {
+            // `Entity.closerThan(other, distance)`: the positions' squared distance.
+            let d = (range - margin) as f64;
+            return self.dist_sqr_between(me, target) < d * d;
         }
         self.mob_within_melee_range(me, target)
     }
@@ -234,7 +247,7 @@ impl Trigger for SetWalkTargetFromAttackTargetIfTargetOutOfReach {
             Some(t) => {
                 sim.brain(me).has_memory(Memory::NearestVisibleLivingEntities)
                     && sim.visible_contains(me, uid)
-                    && sim.brain_within_attack_range(me, t, self.non_melee)
+                    && sim.brain_within_attack_range(me, t, self.non_melee, 1)
             }
             None => false,
         };
@@ -327,5 +340,172 @@ impl Trigger for StopBeingAngryIfTargetDead {
             sim.brain_mut(me).erase(Memory::AngryAt);
         }
         true
+    }
+}
+
+impl Sim {
+    /// `BehaviorUtils.isOtherTargetMuchFurtherAwayThanCurrentAttackTarget(body, other, howMuch)`.
+    pub fn brain_other_target_much_further(&self, me: usize, other: usize, how_much: f64) -> bool {
+        let Some(current) = self.brain_entity(me, Memory::AttackTarget) else { return false };
+        let to_current = self.dist_sqr_between(me, current);
+        let to_other = self.dist_sqr_between(me, other);
+        to_other > to_current + how_much * how_much
+    }
+
+    /// `BehaviorUtils.getNearestTarget(body, target1, target2)`: the second when there is no
+    /// first, else whichever is nearer (the second on a tie).
+    pub fn brain_nearest_target(&self, me: usize, first: Option<usize>, second: usize) -> usize {
+        match first {
+            Some(a) if self.dist_sqr_between(me, a) < self.dist_sqr_between(me, second) => a,
+            _ => second,
+        }
+    }
+}
+
+/// `StartCelebratingIfTargetDead`: once the attack target is dead or dying, remembers where for
+/// a while (dancing too if the test says so) and, unless it was a player and dead players are not
+/// forgiven, forgets it and the anger.
+#[derive(Clone, Debug)]
+pub struct StartCelebratingIfTargetDead {
+    pub duration: i32,
+    /// `dancePredicate`: given the simulator, the mob and the dead target.
+    pub dance: TargetTest,
+}
+
+/// `StartCelebratingIfTargetDead.create(celebrateDuration, dancePredicate)`.
+pub fn start_celebrating_if_target_dead(duration: i32, dance: TargetTest) -> Box<dyn BehaviorControl> {
+    OneShot::boxed(StartCelebratingIfTargetDead { duration, dance })
+}
+
+impl Trigger for StartCelebratingIfTargetDead {
+    fn name(&self) -> &'static str {
+        "StartCelebratingIfTargetDead"
+    }
+
+    fn memories(&self) -> Vec<Memory> {
+        vec![Memory::AttackTarget, Memory::AngryAt, Memory::CelebrateLocation, Memory::Dancing]
+    }
+
+    fn trigger(&mut self, sim: &mut Sim, me: usize, _time: i64) -> bool {
+        let conds = [
+            (Memory::AttackTarget, MemoryStatus::ValuePresent),
+            (Memory::AngryAt, MemoryStatus::Registered),
+            (Memory::CelebrateLocation, MemoryStatus::ValueAbsent),
+            (Memory::Dancing, MemoryStatus::Registered),
+        ];
+        if !sim.brain(me).check_all(&conds) {
+            return false;
+        }
+        // A target that is gone was not seen dying here.
+        let Some(t) = sim.brain_entity(me, Memory::AttackTarget) else { return false };
+        if !sim.is_living(t) || !sim.living(t).dead_or_dying() {
+            return false;
+        }
+        if (self.dance)(sim, me, t) {
+            sim.brain_mut(me).set_with_expiry(Memory::Dancing, MemoryValue::Bool(true), self.duration as i64);
+        }
+        let at = sim.entities[t].block_pos();
+        sim.brain_mut(me).set_with_expiry(Memory::CelebrateLocation, MemoryValue::Pos(at), self.duration as i64);
+        if !sim.is_player(t) || sim.rule_on("forgive_dead_players", true) {
+            let b = sim.brain_mut(me);
+            b.erase(Memory::AttackTarget);
+            b.erase(Memory::AngryAt);
+        }
+        true
+    }
+}
+
+/// `CrossbowAttack.CrossbowState`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CrossbowAttackState {
+    Uncharged,
+    Charging,
+    Charged,
+    ReadyToAttack,
+}
+
+/// `CrossbowAttack`: a mob holding a crossbow that sees its attack target within range charges
+/// the crossbow, waits 20 to 39 ticks and shoots (`performRangedAttack` with power 1).
+#[derive(Clone, Debug)]
+pub struct CrossbowAttack {
+    pub state: CrossbowAttackState,
+    attack_delay: i32,
+    /// `isHoldingUsableNonMeleeWeapon`, which `isWithinAttackRange` asks.
+    pub non_melee: MobTest,
+}
+
+/// `new CrossbowAttack()`: 1200 ticks at most.
+pub fn crossbow_attack(non_melee: MobTest) -> Box<dyn BehaviorControl> {
+    let entry = vec![(Memory::LookTarget, MemoryStatus::Registered), (Memory::AttackTarget, MemoryStatus::ValuePresent)];
+    let t = CrossbowAttack { state: CrossbowAttackState::Uncharged, attack_delay: 0, non_melee };
+    Behavior::new(t, entry, 1200, 1200).boxed()
+}
+
+impl Task for CrossbowAttack {
+    fn name(&self) -> &'static str {
+        "CrossbowAttack"
+    }
+
+    fn check_extra_start_conditions(&mut self, sim: &mut Sim, me: usize) -> bool {
+        let Some(t) = sim.brain_entity(me, Memory::AttackTarget) else { return false };
+        let uid = sim.entities[t].uid;
+        sim.mob_is_holding(me, "minecraft:crossbow")
+            && sim.visible_contains(me, uid)
+            && sim.brain_within_attack_range(me, t, self.non_melee, 0)
+    }
+
+    fn can_still_use(&mut self, sim: &mut Sim, me: usize, _time: i64) -> bool {
+        sim.brain(me).has_memory(Memory::AttackTarget) && self.check_extra_start_conditions(sim, me)
+    }
+
+    fn tick(&mut self, sim: &mut Sim, me: usize, _time: i64) {
+        let Some(t) = sim.brain_entity(me, Memory::AttackTarget) else { return };
+        let uid = sim.entities[t].uid;
+        sim.brain_mut(me).set(Memory::LookTarget, MemoryValue::Look(PositionTracker::entity(uid, true)));
+        let kind = sim.mob_kind(me);
+        match self.state {
+            CrossbowAttackState::Uncharged => {
+                let hand = sim.mob_weapon_hand(me, "minecraft:crossbow");
+                sim.mob_start_using_item(me, hand);
+                self.state = CrossbowAttackState::Charging;
+                kind.set_charging_crossbow(sim, me, true);
+            }
+            CrossbowAttackState::Charging => {
+                if !sim.mob_is_using_item(me) {
+                    self.state = CrossbowAttackState::Uncharged;
+                }
+                let pull = sim.mob_ticks_using_item(me);
+                let used = sim.mob_use_item(me).cloned();
+                if pull >= crossbow_charge_duration(sim, me, used.as_ref()) {
+                    sim.mob_release_using_item(me);
+                    self.state = CrossbowAttackState::Charged;
+                    // RANDOM: `20 + body.getRandom().nextInt(20)`.
+                    self.attack_delay = 20 + sim.entities[me].random.next_int(20);
+                    kind.set_charging_crossbow(sim, me, false);
+                }
+            }
+            CrossbowAttackState::Charged => {
+                self.attack_delay -= 1;
+                if self.attack_delay == 0 {
+                    self.state = CrossbowAttackState::ReadyToAttack;
+                }
+            }
+            CrossbowAttackState::ReadyToAttack => {
+                kind.perform_ranged_attack(sim, me, t, 1.0);
+                self.state = CrossbowAttackState::Uncharged;
+            }
+        }
+    }
+
+    fn stop(&mut self, sim: &mut Sim, me: usize, _time: i64) {
+        if sim.mob_is_using_item(me) {
+            sim.mob_stop_using_item(me);
+        }
+        if sim.mob_is_holding(me, "minecraft:crossbow") {
+            let kind = sim.mob_kind(me);
+            kind.set_charging_crossbow(sim, me, false);
+            // `getUseItem().set(CHARGED_PROJECTILES, EMPTY)`: the use item is empty once the use
+            // stopped, so this changes nothing.
+        }
     }
 }
