@@ -31,13 +31,23 @@ impl MobExt for BatExt {
 }
 
 impl Sim {
-    /// `Bat.isResting`; false for anything that is not a bat.
-    pub fn bat_resting(&self, i: usize) -> bool {
+    /// `Bat.isResting` of the bat `uid`; false for anything that is not a bat.
+    pub fn bat_is_resting(&self, uid: u64) -> bool {
+        self.index_of(uid).is_some_and(|i| self.bat_resting(i))
+    }
+
+    /// `Bat.setResting` of the bat `uid`.
+    pub fn bat_set_resting_by_id(&mut self, uid: u64, resting: bool) {
+        if let Some(i) = self.index_of(uid) {
+            self.bat_set_resting(i, resting);
+        }
+    }
+
+    fn bat_resting(&self, i: usize) -> bool {
         self.is_mob(i) && self.mob_ext::<BatExt>(i).is_some_and(|b| b.resting)
     }
 
-    /// `Bat.setResting`.
-    pub fn bat_set_resting(&mut self, i: usize, resting: bool) {
+    fn bat_set_resting(&mut self, i: usize, resting: bool) {
         if let Some(b) = self.mob_ext_mut::<BatExt>(i) {
             b.resting = resting;
         }

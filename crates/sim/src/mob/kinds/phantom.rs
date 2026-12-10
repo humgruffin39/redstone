@@ -103,8 +103,11 @@ impl Sim {
             let s = self.get(Pos::new(p.x, y, p.z));
             // `blocksMotion`: solid, but not cobweb or a bamboo sapling.
             let id = &self.p.info(s).id;
-            let blocks = self.p.has_flag(s, flags::SOLID) && id != "minecraft:cobweb" && id != "minecraft:bamboo_sapling";
-            if (blocks || self.p.has_flag(s, flags::FLUID)) && !(no_leaves && self.p.info(s).has_tag("minecraft:leaves")) {
+            let blocks =
+                self.p.has_flag(s, flags::SOLID) && id != "minecraft:cobweb" && id != "minecraft:bamboo_sapling";
+            if (blocks || self.p.has_flag(s, flags::FLUID))
+                && !(no_leaves && self.p.info(s).has_tag("minecraft:leaves"))
+            {
                 return Pos::new(p.x, y + 1, p.z);
             }
         }
@@ -423,8 +426,11 @@ impl Goal for SweepAttackGoal {
         if ticks > self.cat_search_tick {
             self.cat_search_tick = ticks + 20;
             let area = inflate(&sim.entities[me].aabb(), 16.0, 16.0, 16.0);
-            let cats: Vec<usize> =
-                sim.living_in(&area, EntityFilter::Type("minecraft:cat")).into_iter().filter(|&c| sim.is_alive(c)).collect();
+            let cats: Vec<usize> = sim
+                .living_in(&area, EntityFilter::Type("minecraft:cat"))
+                .into_iter()
+                .filter(|&c| sim.is_alive(c))
+                .collect();
             for &c in &cats {
                 // RANDOM: `cat.hiss()`: `makeSound` draws the cat's `getVoicePitch()`.
                 sim.voice_pitch(c);

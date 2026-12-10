@@ -68,7 +68,10 @@ impl DragonPhase {
     pub fn is_sitting(self) -> bool {
         matches!(
             self,
-            DragonPhase::SittingFlaming | DragonPhase::SittingScanning | DragonPhase::SittingAttacking | DragonPhase::Hover
+            DragonPhase::SittingFlaming
+                | DragonPhase::SittingScanning
+                | DragonPhase::SittingAttacking
+                | DragonPhase::Hover
         )
     }
 
@@ -1046,7 +1049,7 @@ impl Sim {
         if let Some(c) = self.dragon(i).nearest_crystal {
             if self.index_of(c).is_none_or(|j| !self.entities[j].alive) {
                 self.dragon_mut(i).nearest_crystal = None;
-            } else if self.entities[i].ticks % 10 == 0 {
+            } else if self.entities[i].ticks.is_multiple_of(10) {
                 let l = self.living_mut(i);
                 if l.health < l.max_health() {
                     let h = l.health + 1.0;

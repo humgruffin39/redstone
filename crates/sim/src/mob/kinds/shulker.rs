@@ -3,13 +3,13 @@
 //! grows out of its face as it opens and pushes what is in the way.
 //!
 //! Projectiles here never hit living entities, so its bullets never reach anyone and arrows never
-//! bounce off it closed; [`Sim::shulker_hit`] runs a hurt by a given source as one would.
+//! bounce off it closed; a hurt whose direct entity is a bullet or an arrow (as `/damage ... by`
+//! makes) runs as theirs would.
 
 use crate::Sim;
 use crate::entity::{Aabb, EntityKind};
 use crate::goal_basics;
 use crate::living::DamageSource;
-use crate::{Modifier, Operation};
 use crate::mob::goal::{Flags, Goal};
 use crate::mob::goals::{HurtByTargetGoal, LookAtPlayerGoal, NearestAttackableTargetGoal, RandomLookAroundGoal};
 use crate::mob::sensing::EntityFilter;
@@ -17,6 +17,7 @@ use crate::mob::util::{adjusted_tick_delay, atan2, reduced_tick_delay, rotate_to
 use crate::mob::{LookKind, MobExt, MobKind, MobOptions, MobState, SpawnReason};
 use crate::vibration::{Context, GameEvent, Source};
 use crate::world::MIN_Y;
+use crate::{Modifier, Operation};
 use rdk_core::data::Support;
 use rdk_core::{Dir, Pos};
 
@@ -152,16 +153,6 @@ impl Sim {
         }
     }
 
-    /// `Shulker.hurtServer` with this source, for the hurts projectiles would make here: an
-    /// arrow (`direct` an arrow) bouncing off it closed, or its own kind's bullet (`direct` a
-    /// shulker bullet) making it teleport and maybe split.
-    pub fn shulker_hit(&mut self, uid: u64, src: &DamageSource, amount: f32) -> bool {
-        match self.index_of(uid) {
-            Some(i) => self.living_hurt(i, src, amount),
-            None => false,
-        }
-    }
-
     /// `isClosed`.
     fn shulker_closed(&self, i: usize) -> bool {
         self.shulker(i).peek == 0
@@ -236,7 +227,14 @@ impl Sim {
             let t = Pos::new(old.x + dx, old.y + dy, old.z + dz);
             // The world border is far away.
             let d = 1.0e-6;
-            let cell = [t.x as f64 + d, t.y as f64 + d, t.z as f64 + d, t.x as f64 + 1.0 - d, t.y as f64 + 1.0 - d, t.z as f64 + 1.0 - d];
+            let cell = [
+                t.x as f64 + d,
+                t.y as f64 + d,
+                t.z as f64 + d,
+                t.x as f64 + 1.0 - d,
+                t.y as f64 + 1.0 - d,
+                t.z as f64 + 1.0 - d,
+            ];
             let ctx = self.coll_ctx(i);
             if t.y > MIN_Y && self.is_air(self.get(t)) && self.no_collision(&cell, &ctx) {
                 let Some(face) = self.shulker_attachable_surface(i, t) else { continue };
@@ -270,9 +268,10 @@ impl Sim {
         }
         let area = crate::mob::sensing::inflate(&old_box, 8.0, 8.0, 8.0);
         let count = self
-            .entities_in(&area, |e| {
-                matches!(&e.kind, EntityKind::Living(l) if l.id == "minecraft:shulker" && l.health > 0.0)
-            })
+            .entities_in(
+                &area,
+                |e| matches!(&e.kind, EntityKind::Living(l) if l.id == "minecraft:shulker" && l.health > 0.0),
+            )
             .len();
         let failure = (count as i32 - 1) as f32 / 5.0;
         // RANDOM: `this.level().getRandom().nextFloat() < failureChance`.
@@ -328,8 +327,7 @@ impl Sim {
         let area = progress_delta_aabb(1.0, dir, phys_old, phys, at);
         let me = self.entities[i].uid;
         let my_vehicle = self.entities[i].vehicle;
-        let mut found =
-            self.entities_in(&area, |e| e.uid != me && (my_vehicle.is_none() || e.vehicle != my_vehicle));
+        let mut found = self.entities_in(&area, |e| e.uid != me && (my_vehicle.is_none() || e.vehicle != my_vehicle));
         // `EntitySelector.NO_SPECTATORS`.
         found.retain(|&j| !self.is_spectator(j));
         let v = dir.vec();
@@ -377,7 +375,8 @@ impl MobKind for Shulker {
     fn set_pos(&self, sim: &mut Sim, i: usize, at: [f64; 3]) -> [f64; 3] {
         let e = &sim.entities[i];
         let old = e.block_pos();
-        let at = if e.vehicle.is_some() { at } else { [at[0].floor() + 0.5, (at[1] + 0.5).floor(), at[2].floor() + 0.5] };
+        let at =
+            if e.vehicle.is_some() { at } else { [at[0].floor() + 0.5, (at[1] + 0.5).floor(), at[2].floor() + 0.5] };
         if e.ticks != 0 && crate::path::containing(at[0], at[1], at[2]) != old {
             sim.shulker_mut(i).peek = 0;
         }
@@ -463,7 +462,10 @@ impl MobKind for Shulker {
         if (sim.living(i).health as f64) < half && sim.entities[i].random.next_int(4) == 0 {
             sim.shulker_teleport_somewhere(i);
         } else if src.is("minecraft:is_projectile")
-            && src.direct.and_then(|u| sim.index_of(u)).is_some_and(|d| matches!(sim.entities[d].kind, EntityKind::ShulkerBullet(_)))
+            && src
+                .direct
+                .and_then(|u| sim.index_of(u))
+                .is_some_and(|d| matches!(sim.entities[d].kind, EntityKind::ShulkerBullet(_)))
         {
             sim.shulker_hit_by_bullet(i);
         }
