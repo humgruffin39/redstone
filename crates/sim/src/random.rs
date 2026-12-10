@@ -14,7 +14,7 @@
 /// `LegacyRandomSource`: Java's 48-bit linear congruential generator.
 #[derive(Clone, Debug)]
 #[allow(dead_code)]
-pub(crate) struct LegacyRandom {
+pub struct LegacyRandom {
     seed: i64,
     next_gaussian: Option<f64>,
 }
@@ -25,7 +25,7 @@ const MASK: i64 = (1 << 48) - 1;
 
 #[allow(dead_code)]
 impl LegacyRandom {
-    pub(crate) fn new(seed: i64) -> LegacyRandom {
+    pub fn new(seed: i64) -> LegacyRandom {
         LegacyRandom { seed: (seed ^ MULTIPLIER) & MASK, next_gaussian: None }
     }
 

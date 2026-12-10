@@ -113,6 +113,10 @@ impl Sim {
         let Some(old) = self.chunk_set(pos, state, fl) else { return false };
         let now = self.get(pos);
         if now == state {
+            if fl & flag::CLIENTS != 0 {
+                // `ServerLevel.sendBlockUpdated`.
+                self.path_types.get_mut().invalidate(pos);
+            }
             if fl & flag::NEIGHBORS != 0 {
                 self.update_neighbors_at(pos, self.block(old));
                 if self.p.has_flag(state, flags::ANALOG) {
