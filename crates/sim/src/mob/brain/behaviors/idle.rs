@@ -9,7 +9,7 @@ use crate::mob::util::{clamp, cos, sin, wrap_degrees};
 use crate::random::LegacyRandom;
 
 /// `UniformInt.sample`: `Mth.randomBetweenInclusive`.
-fn sample(r: &mut LegacyRandom, min: i32, max: i32) -> i32 {
+pub fn sample(r: &mut LegacyRandom, min: i32, max: i32) -> i32 {
     r.next_int(max - min + 1) + min
 }
 

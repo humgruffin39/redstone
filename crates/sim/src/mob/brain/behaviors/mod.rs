@@ -11,7 +11,10 @@
 //! [`Trigger`]: super::Trigger
 
 mod basic;
+pub mod combat;
 mod idle;
+pub mod misc;
+pub mod poi;
 
 pub use basic::{
     AnimalPanic, CountDownCooldownTicks, LookAtTargetSink, MoveToTargetSink, Swim, animal_panic,
@@ -22,6 +25,8 @@ pub use idle::{
     SetWalkTargetFromLookTarget, animal_make_love, baby_follow_adult, follow_temptation, random_look_around,
     random_stroll, set_entity_look_target_sometimes, set_walk_target_from_look_target,
 };
+
+pub use idle::sample;
 
 use super::memory::{Memory, MemoryValue, PositionTracker, WalkTarget};
 use crate::Sim;

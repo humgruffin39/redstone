@@ -266,9 +266,23 @@ impl Sim {
         if self.mob(i).can_pick_up_loot && self.is_alive(i) && self.rule_on("mob_griefing", true) {
             let area = super::sensing::inflate(&self.entities[i].aabb(), 1.0, 0.0, 1.0);
             let items = self.entities_in(&area, |e| matches!(e.kind, EntityKind::Item { .. }));
-            if !items.is_empty() {
-                let p = self.entities[i].block_pos();
-                self.note(p, "a mob that picks up loot would pick up items here, which the simulator does not copy");
+            let kind = self.mob_kind(i);
+            for j in items {
+                let uid = self.entities[j].uid;
+                let Some(j) = self.index_of(uid) else { continue };
+                let EntityKind::Item { stack, pickup_delay, .. } = &self.entities[j].kind else { continue };
+                if !self.entities[j].alive || stack.count == 0 || *pickup_delay > 0 {
+                    continue;
+                }
+                match kind.wants_to_pick_up(self, i, stack) {
+                    Some(true) => kind.pick_up_item(self, i, j),
+                    Some(false) => {}
+                    None => {
+                        let p = self.entities[i].block_pos();
+                        self.note(p, "a mob that picks up loot would pick up items here, which the simulator does not copy");
+                        break;
+                    }
+                }
             }
         }
         if self.mob(i).ageable {

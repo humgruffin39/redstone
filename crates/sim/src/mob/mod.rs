@@ -399,6 +399,23 @@ pub trait MobKind: Debug + Sync {
         sim.note(p, "this neutral mob's anger time is not copied");
     }
 
+    /// `wantsToPickUp`, or `None` where the type's own is not copied (picking up is then
+    /// noted).
+    fn wants_to_pick_up(&self, _sim: &Sim, _i: usize, _stack: &Stack) -> Option<bool> {
+        None
+    }
+
+    /// `pickUpItem` of item entity `item`, for a type whose [`wants_to_pick_up`] is copied.
+    ///
+    /// [`wants_to_pick_up`]: MobKind::wants_to_pick_up
+    fn pick_up_item(&self, _sim: &mut Sim, _i: usize, _item: usize) {}
+
+    /// What the type's `startSleeping` does after `LivingEntity.startSleeping` succeeds.
+    fn started_sleeping(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// What the type's `stopSleeping` does after `LivingEntity.stopSleeping`.
+    fn stopped_sleeping(&self, _sim: &mut Sim, _i: usize) {}
+
     /// The kind's own state for a new mob.
     fn new_ext(&self) -> Option<Box<dyn MobExt>> {
         None

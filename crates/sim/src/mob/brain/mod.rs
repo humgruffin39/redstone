@@ -20,6 +20,7 @@ pub mod behavior;
 pub mod behaviors;
 pub mod memory;
 pub mod sensor;
+pub mod sensors;
 
 pub use behavior::{
     Behavior, BehaviorControl, DoNothing, GateBehavior, OneShot, OrderPolicy, RunningPolicy, Status, Task, Trigger,
