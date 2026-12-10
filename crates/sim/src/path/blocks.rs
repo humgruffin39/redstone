@@ -238,7 +238,7 @@ const NEVER: &[&str] = &[
 ];
 
 /// `NodeEvaluator.isBurningBlock`.
-fn is_burning(sim: &Sim, s: StateId) -> bool {
+pub(crate) fn is_burning(sim: &Sim, s: StateId) -> bool {
     let info = sim.p.info(s);
     info.has_tag("minecraft:fire")
         || info.id == "minecraft:lava"

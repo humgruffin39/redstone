@@ -184,7 +184,7 @@ impl Sim {
 
     /// `DismountHelper.nonClimbableShape`: the collision boxes of a block, none for ladders and
     /// open trapdoors.
-    fn non_climbable_shape(&self, pos: Pos) -> Vec<Aabb> {
+    pub(super) fn non_climbable_shape(&self, pos: Pos) -> Vec<Aabb> {
         let s = self.get(pos);
         let info = self.p.info(s);
         if info.has_tag("minecraft:climbable")
@@ -213,7 +213,7 @@ impl Sim {
     }
 
     /// `BlockGetter.getBlockFloorHeight(shape, below)`.
-    fn floor_height(here: &[Aabb], below: impl FnOnce() -> Vec<Aabb>) -> f64 {
+    pub(super) fn floor_height(here: &[Aabb], below: impl FnOnce() -> Vec<Aabb>) -> f64 {
         if !here.is_empty() {
             return here.iter().map(|b| b[4]).fold(f64::MIN, f64::max);
         }
@@ -223,7 +223,7 @@ impl Sim {
     }
 
     /// `DismountHelper.isBlockFloorValid`.
-    fn floor_valid(h: f64) -> bool {
+    pub(super) fn floor_valid(h: f64) -> bool {
         !h.is_infinite() && h < 1.0
     }
 

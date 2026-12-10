@@ -27,6 +27,7 @@ mod attributes;
 mod damage;
 mod effects;
 mod riding;
+mod sleep;
 pub(crate) mod tables;
 mod tick;
 mod travel;
@@ -192,6 +193,8 @@ pub struct Living {
     pub mob: Option<Box<MobState>>,
     /// What a `Player` keeps.
     pub player: Option<crate::mob::PlayerState>,
+    /// `SLEEPING_POS_ID`: the bed slept in, with `Pose.SLEEPING`.
+    pub sleeping: Option<Pos>,
 }
 
 /// What `summon_living` sets on a new living entity besides its type and place, as the NBT of a
@@ -310,6 +313,7 @@ impl Living {
                 Box::new(MobState::new(kind, is("AgeableMob"), baby))
             }),
             player: None,
+            sleeping: None,
         }
     }
 
@@ -383,6 +387,10 @@ impl Living {
         if self.mannequin.is_some() && self.dead {
             return (0.2, 0.2);
         }
+        // `Pose.SLEEPING`: `SLEEPING_DIMENSIONS`.
+        if self.sleeping.is_some() {
+            return (0.2, 0.2);
+        }
         if let Some(m) = &self.mob
             && m.is_baby()
         {
@@ -399,6 +407,9 @@ impl Living {
             if a.small {
                 return 0.9875;
             }
+        }
+        if self.sleeping.is_some() {
+            return 0.2;
         }
         if let Some(m) = &self.mob
             && m.is_baby()

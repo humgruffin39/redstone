@@ -1,0 +1,188 @@
+//! Sleeping in beds: `LivingEntity.startSleeping`, `stopSleeping`, `checkBedExists`, and
+//! `AbstractBedBlock.findStandUpPosition` with `DismountHelper.findSafeDismountLocation`.
+//!
+//! A sleeper has `Pose.SLEEPING` (a 0.2 box, see [`Living::size`](super::Living)); hurting or
+//! killing it wakes it, as does its bed going; it is not pushed.
+
+use crate::Sim;
+use crate::entity::CollCtx;
+use crate::level::flag;
+use crate::mob::util::{cos, sin};
+use rdk_core::{Dir, Pos};
+
+/// `AbstractBedBlock.getSleepHeight`: the top of the bed's outline shape, 9 pixels for every
+/// bed (`BedBlock`'s shapes).
+const BED_SLEEP_HEIGHT: f64 = 0.5625;
+
+impl Sim {
+    /// `isSleeping`.
+    pub fn is_sleeping(&self, i: usize) -> bool {
+        self.is_living(i) && self.living(i).sleeping.is_some()
+    }
+
+    /// Whether the block at `pos` is a bed one can sleep in (`AbstractBedBlock` with a shape).
+    fn is_bed(&self, pos: Pos) -> bool {
+        self.p.info(self.get(pos)).is_a("AbstractBedBlock")
+    }
+
+    /// `checkBedExists`.
+    pub(crate) fn sleeping_bed_exists(&self, i: usize) -> bool {
+        self.living(i).sleeping.is_some_and(|p| self.is_bed(p))
+    }
+
+    /// `startSleeping(bedPosition)`: off any vehicle, onto the bed (0.125 above its top), the
+    /// bed marked occupied, still. The type's own (`Villager.startSleeping`) follows.
+    pub fn start_sleeping(&mut self, i: usize, bed: Pos) -> bool {
+        if !self.is_bed(bed) {
+            return false;
+        }
+        if self.entities[i].vehicle.is_some() {
+            self.entity_stop_riding(i);
+        }
+        let at = [bed.x as f64 + 0.5, bed.y as f64 + BED_SLEEP_HEIGHT + 0.125, bed.z as f64 + 0.5];
+        self.set_entity_pos(i, at);
+        let s = self.get(bed);
+        let occupied = self.with_prop(s, "occupied", "true");
+        self.set_block(bed, occupied, flag::ALL);
+        self.living_mut(i).sleeping = Some(bed);
+        self.entities[i].vel = [0.0; 3];
+        if self.is_mob(i) {
+            let kind = self.mob_kind(i);
+            kind.started_sleeping(self, i);
+        }
+        true
+    }
+
+    /// `stopSleeping`: the bed is freed and the sleeper stands up beside it (or on it), facing
+    /// it; then the type's own (`Villager.stopSleeping` remembers when it woke).
+    pub fn stop_sleeping(&mut self, i: usize) {
+        if let Some(bed) = self.living(i).sleeping
+            && self.is_bed(bed)
+        {
+            let s = self.get(bed);
+            let facing = self.p.data.get(s, "facing").and_then(Dir::parse).unwrap_or(Dir::North);
+            let free = self.with_prop(s, "occupied", "false");
+            self.set_block(bed, free, flag::ALL);
+            // `onStopSleeping`: the overworld's bed rule never destroys the bed.
+            let y_rot = self.living(i).y_rot;
+            let id = self.entity_type_id(i);
+            let stand = self.find_stand_up_position(&id, bed, facing, y_rot).unwrap_or([
+                bed.x as f64 + 0.5,
+                bed.y as f64 + 1.0 + 0.1,
+                bed.z as f64 + 0.5,
+            ]);
+            let bottom = [bed.x as f64 + 0.5, bed.y as f64, bed.z as f64 + 0.5];
+            let d = [bottom[0] - stand[0], bottom[1] - stand[1], bottom[2] - stand[2]];
+            let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+            let (dx, dz) = if len < 1.0e-5 { (0.0, 0.0) } else { (d[0] / len, d[2] / len) };
+            let yaw = crate::mob::util::wrap_degrees(
+                (crate::mob::util::atan2(dz, dx) * 180.0 / std::f64::consts::PI - 90.0) as f32,
+            );
+            self.set_entity_pos(i, stand);
+            let l = self.living_mut(i);
+            l.y_rot = yaw;
+            l.x_rot = 0.0;
+        }
+        let at = self.entities[i].pos;
+        self.living_mut(i).sleeping = None;
+        self.set_entity_pos(i, at);
+        if self.is_mob(i) {
+            let kind = self.mob_kind(i);
+            kind.stopped_sleeping(self, i);
+        }
+    }
+
+    /// `AbstractBedBlock.findStandUpPosition`.
+    fn find_stand_up_position(&self, id: &str, pos: Pos, forward: Dir, yaw: f32) -> Option<[f64; 3]> {
+        let right = forward.clockwise();
+        let side = if is_facing_angle(right, yaw) { right.opposite() } else { right };
+        let surround = bed_surround_offsets(forward, side);
+        let above = bed_above_offsets(forward);
+        if self.is_bed(pos.below()) {
+            // `findBunkBedStandUpPosition`.
+            let below = pos.below();
+            return self
+                .stand_up_at_offset(id, pos, &surround, true)
+                .or_else(|| self.stand_up_at_offset(id, below, &surround, true))
+                .or_else(|| self.stand_up_at_offset(id, pos, &above, true))
+                .or_else(|| self.stand_up_at_offset(id, pos, &surround, false))
+                .or_else(|| self.stand_up_at_offset(id, below, &surround, false))
+                .or_else(|| self.stand_up_at_offset(id, pos, &above, false));
+        }
+        let mut offsets = surround;
+        offsets.extend(above);
+        self.stand_up_at_offset(id, pos, &offsets, true).or_else(|| self.stand_up_at_offset(id, pos, &offsets, false))
+    }
+
+    /// `findStandUpPositionAtOffset`.
+    fn stand_up_at_offset(&self, id: &str, pos: Pos, offsets: &[(i32, i32)], check_dangerous: bool) -> Option<[f64; 3]> {
+        offsets
+            .iter()
+            .find_map(|&(x, z)| self.find_safe_dismount_location(id, Pos::new(pos.x + x, pos.y, pos.z + z), check_dangerous))
+    }
+
+    /// `EntityType.isBlockDangerous` for a type that is not fire immune and immune to nothing.
+    fn block_dangerous(&self, pos: Pos) -> bool {
+        let s = self.get(pos);
+        let info = self.p.info(s);
+        crate::path::is_burning(self, s)
+            || ["minecraft:wither_rose", "minecraft:sweet_berry_bush", "minecraft:cactus", "minecraft:powder_snow"]
+                .contains(&info.id.as_str())
+    }
+
+    /// `DismountHelper.findSafeDismountLocation(type, level, blockPos, checkDangerous)`, with the
+    /// type's standing size (the world border and the player's spawn blocks do not matter).
+    fn find_safe_dismount_location(&self, id: &str, pos: Pos, check_dangerous: bool) -> Option<[f64; 3]> {
+        if check_dangerous && self.block_dangerous(pos) {
+            return None;
+        }
+        let floor = Self::floor_height(&self.non_climbable_shape(pos), || self.non_climbable_shape(pos.below()));
+        if !Self::floor_valid(floor) {
+            return None;
+        }
+        if check_dangerous && floor <= 0.0 && self.block_dangerous(pos.below()) {
+            return None;
+        }
+        let at = [pos.x as f64 + 0.5, pos.y as f64 + floor, pos.z as f64 + 0.5];
+        let info = super::type_info(id)?;
+        let r = (info.width / 2.0) as f64;
+        let bb = [at[0] - r, at[1], at[2] - r, at[0] + r, at[1] + info.height as f64, at[2] + r];
+        let ctx = CollCtx { bottom: f64::MAX, falling_block: false, fall_distance: 0.0, who: None, walks_on_snow: false };
+        if !self.colliders(&bb, &ctx).is_empty() {
+            return None;
+        }
+        Some(at)
+    }
+}
+
+/// `Direction.isFacingAngle(yaw)`.
+fn is_facing_angle(d: Dir, yaw: f32) -> bool {
+    let rad = yaw * (std::f32::consts::PI / 180.0);
+    let dx = -sin(rad as f64);
+    let dz = cos(rad as f64);
+    let v = d.vec();
+    v.x as f32 * dx + v.z as f32 * dz > 0.0
+}
+
+/// `bedSurroundStandUpOffsets(forward, side)`.
+fn bed_surround_offsets(forward: Dir, side: Dir) -> Vec<(i32, i32)> {
+    let (f, s) = (forward.vec(), side.vec());
+    vec![
+        (s.x, s.z),
+        (s.x - f.x, s.z - f.z),
+        (s.x - f.x * 2, s.z - f.z * 2),
+        (-f.x * 2, -f.z * 2),
+        (-s.x - f.x * 2, -s.z - f.z * 2),
+        (-s.x - f.x, -s.z - f.z),
+        (-s.x, -s.z),
+        (-s.x + f.x, -s.z + f.z),
+        (f.x, f.z),
+        (s.x + f.x, s.z + f.z),
+    ]
+}
+
+/// `bedAboveStandUpOffsets(forward)`.
+fn bed_above_offsets(forward: Dir) -> Vec<(i32, i32)> {
+    let f = forward.vec();
+    vec![(0, 0), (-f.x, -f.z)]
+}

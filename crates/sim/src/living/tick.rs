@@ -64,8 +64,16 @@ impl Sim {
             }
         }
         self.detect_equipment_updates(i);
+        // A sleeper whose bed has gone gets up.
+        if self.is_sleeping(i) && !self.sleeping_bed_exists(i) {
+            self.stop_sleeping(i);
+        }
         if self.entities[i].alive {
             self.ai_step(i);
+        }
+        // The end of `aiStep`: a sleeper looks straight ahead.
+        if self.is_living(i) && self.is_sleeping(i) {
+            self.living_mut(i).x_rot = 0.0;
         }
         if !self.is_living(i) {
             return;

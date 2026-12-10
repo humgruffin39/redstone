@@ -725,6 +725,10 @@ impl Sim {
 
     /// `Entity.push(Entity)`: entities `i` and `j` shove each other apart.
     pub(crate) fn entity_push(&mut self, i: usize, j: usize) {
+        // `LivingEntity.push`: a sleeper is not pushed.
+        if self.is_living(i) && self.is_sleeping(i) {
+            return;
+        }
         if self.same_vehicle_e(&self.entities[i], &self.entities[j]) {
             return;
         }

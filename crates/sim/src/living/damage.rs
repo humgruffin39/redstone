@@ -148,6 +148,9 @@ impl Sim {
             return false;
         }
         let mut damage = damage;
+        if self.is_sleeping(i) {
+            self.stop_sleeping(i);
+        }
         self.living_mut(i).no_action_time = 0;
         if damage < 0.0 {
             damage = 0.0;
@@ -412,6 +415,9 @@ impl Sim {
     pub(crate) fn living_die(&mut self, i: usize, src: &DamageSource) {
         if !self.entities[i].alive || self.living(i).dead {
             return;
+        }
+        if self.is_sleeping(i) {
+            self.stop_sleeping(i);
         }
         // `handleKillingBlow`.
         self.living_mut(i).dead = true;
