@@ -293,8 +293,7 @@ impl Sim {
 
 
     /// `BlockBehaviour.spawnAfterBreak` of the classes that override it, broken with no tool:
-    /// experience, whose amount is drawn from the level's generator, and silverfish. The
-    /// simulator has neither orbs nor silverfish, so both are noted.
+    /// experience, whose amount is drawn from the level's generator, and silverfish.
     pub(crate) fn spawn_after_break(&mut self, s: StateId, pos: Pos, xp: bool) {
         let p = self.p.clone();
         let info = p.info(s);
@@ -303,7 +302,7 @@ impl Sim {
             "InfestedBlock" => {
                 // `spawnInfestation`; an empty tool has no enchantment that prevents it.
                 if self.p.data.settings.game_rule("block_drops") != Some("false") {
-                    self.note(pos, "an infested block lets out a silverfish, which the simulator does not have");
+                    self.spawn_infestation(pos);
                 }
                 return;
             }
@@ -712,8 +711,9 @@ mod tests {
             sim.spawn_after_break(s, pos, xp);
             assert_eq!(sim.random.next_long(), r.next_long(), "{id}");
         }
-        let what: Vec<&str> = sim.notes.iter().map(|n| n.what.as_str()).collect();
-        assert!(what.iter().any(|w| w.contains("silverfish")));
+        // `spawnInfestation` lets out a silverfish.
+        let silverfish = |e: &crate::Entity| matches!(&e.kind, crate::EntityKind::Living(l) if l.id == "minecraft:silverfish");
+        assert!(sim.entities.iter().any(silverfish));
         assert!(sim.entities.iter().any(|e| matches!(e.kind, crate::EntityKind::ExperienceOrb { .. })));
     }
 

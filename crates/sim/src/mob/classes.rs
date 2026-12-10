@@ -1,0 +1,277 @@
+//! `AgeableMob`, `Animal`, `TamableAnimal`, `Monster` and `NeutralMob`: what each class adds to
+//! `Mob`, for the kinds whose classes include them.
+
+use crate::Sim;
+
+use rdk_core::Pos;
+
+/// The types implementing `NeutralMob`.
+const NEUTRAL: &[&str] = &[
+    "minecraft:bee",
+    "minecraft:enderman",
+    "minecraft:iron_golem",
+    "minecraft:polar_bear",
+    "minecraft:wolf",
+    "minecraft:zombified_piglin",
+];
+
+/// Whether type `id` implements `NeutralMob`.
+pub fn is_neutral_mob(id: &str) -> bool {
+    NEUTRAL.contains(&id)
+}
+
+impl Sim {
+    /// `AgeableMob.aiStep` after `Mob.aiStep`: the particles of forced growth and of a locked
+    /// age, whose places are drawn, and growing up (or the breeding cooldown running out).
+    pub(crate) fn ageable_ai_step(&mut self, i: usize) {
+        let m = self.mob(i);
+        if m.forced_age_timer > 0 {
+            if m.forced_age_timer % 4 == 0 {
+                // RANDOM: `getRandomX(1.0)`, `getRandomY()`, `getRandomZ(1.0)` for the particle.
+                self.random_xyz(i, 1.0);
+            }
+            self.mob_mut(i).forced_age_timer -= 1;
+        }
+        if self.is_alive(i) {
+            let m = self.mob(i);
+            let age = m.age;
+            if m.is_baby() && !m.age_locked {
+                self.mob_set_age(i, age + 1);
+            } else if age > 0 {
+                self.mob_set_age(i, age - 1);
+            }
+        }
+        // `makeAgeLockedParticle`.
+        let t = self.mob(i).age_lock_particle_timer;
+        if t > 0 {
+            if t % 2 == 0 {
+                // RANDOM: `getRandomX(1.0)`, `getRandomY(0.2)`, `getRandomZ(1.0)`.
+                self.random_xyz(i, 1.0);
+            }
+            self.mob_mut(i).age_lock_particle_timer -= 1;
+        }
+    }
+
+    /// `AgeableMob.setAge`: crossing zero turns a baby into an adult or back, which changes its
+    /// size.
+    pub fn mob_set_age(&mut self, i: usize, age: i32) {
+        let old = self.mob(i).age;
+        self.mob_mut(i).age = age;
+        if (old < 0) != (age < 0) {
+            // `refreshDimensions`: the box follows the new size from where the entity stands.
+            // `ageBoundaryReached`: a grown mob too big for its boat gets off, not copied.
+            if self.entities[i].vehicle.is_some() {
+                let p = self.entities[i].block_pos();
+                self.note(p, "a mob growing up in a boat may not fit, which the simulator does not check");
+            }
+        }
+    }
+
+    /// `AgeableMob.setBaby`.
+    pub fn mob_set_baby(&mut self, i: usize, baby: bool) {
+        self.mob_set_age(i, if baby { -24000 } else { 0 });
+    }
+
+    /// `Animal.aiStep` after `AgeableMob.aiStep`: love runs out, with a heart now and then whose
+    /// speed and place are drawn.
+    pub(crate) fn animal_ai_step(&mut self, i: usize) {
+        if self.mob(i).age != 0 {
+            self.mob_mut(i).in_love = 0;
+        }
+        if self.mob(i).in_love > 0 {
+            self.mob_mut(i).in_love -= 1;
+            if self.mob(i).in_love % 10 == 0 {
+                let r = &mut self.entities[i].random;
+                // RANDOM: `this.random.nextGaussian() * 0.02` three times, then
+                // `getRandomX(1.0)`, `getRandomY()`, `getRandomZ(1.0)`.
+                r.next_gaussian();
+                r.next_gaussian();
+                r.next_gaussian();
+                self.random_xyz(i, 1.0);
+            }
+        }
+    }
+
+    /// `Animal.isInLove`.
+    pub fn animal_in_love(&self, i: usize) -> bool {
+        self.mob(i).in_love > 0
+    }
+
+    /// `Animal.setInLove(player)`.
+    pub fn animal_set_in_love(&mut self, i: usize, player: Option<usize>) {
+        let cause = player.map(|j| self.entities[j].uid);
+        let m = self.mob_mut(i);
+        m.in_love = 600;
+        if cause.is_some() {
+            m.love_cause = cause;
+        }
+    }
+
+    /// `Animal.canMate`.
+    pub fn animal_can_mate(&self, i: usize, partner: usize) -> bool {
+        partner != i && self.same_class(i, partner) && self.animal_in_love(i) && self.animal_in_love(partner)
+    }
+
+    /// `Animal.spawnChildFromBreeding`: the type's offspring as a baby where this parent stands,
+    /// then `finalizeSpawnChildFromBreeding`: both parents wait 6000 ticks, and an experience orb
+    /// worth a drawn amount drops.
+    pub fn animal_spawn_child(&mut self, i: usize, partner: usize) {
+        let kind = self.mob_kind(i);
+        let Some(c) = kind.breed_offspring(self, i, partner) else { return };
+        self.mob_set_baby(c, true);
+        // `snapTo(x, y, z, 0, 0)`.
+        let at = self.entities[i].pos;
+        self.set_entity_pos(c, at);
+        self.entities[c].old_pos = at;
+        let l = self.living_mut(c);
+        l.y_rot = 0.0;
+        l.x_rot = 0.0;
+        l.y_rot_o = 0.0;
+        l.x_rot_o = 0.0;
+        self.mob_set_age(i, 6000);
+        self.mob_set_age(partner, 6000);
+        self.mob_mut(i).in_love = 0;
+        self.mob_mut(partner).in_love = 0;
+        let child_uid = self.entities[c].uid;
+        if self.rule_on("mob_drops", true) {
+            // RANDOM: `this.getRandom().nextInt(7) + 1` for the orb, made before the child joins
+            // the level.
+            let xp = self.entities[i].random.next_int(7) + 1;
+            self.new_orb(at, [0.0; 3], xp);
+        }
+        // `addFreshEntityWithPassengers(offspring)` comes after the orb: the child goes last.
+        if let Some(k) = self.index_of(child_uid) {
+            let e = self.entities.remove(k);
+            self.entities.push(e);
+        }
+        let p = self.entities[i].block_pos();
+        self.chance(p, "breeding drops experience worth an amount drawn by chance");
+    }
+
+    /// `Animal.isFood` of mob `i`.
+    pub fn animal_is_food(&self, i: usize, stack: &crate::world::Stack) -> bool {
+        self.mob_kind(i).is_food(self, stack)
+    }
+
+    /// `TamableAnimal.isTame`.
+    pub fn is_tame(&self, i: usize) -> bool {
+        self.mob(i).owner.is_some()
+    }
+
+    /// `TamableAnimal.getOwner`, as an index.
+    pub fn mob_owner(&self, i: usize) -> Option<usize> {
+        self.mob(i).owner.and_then(|u| self.index_of(u))
+    }
+
+    /// `TamableAnimal.isOrderedToSit`.
+    pub fn is_ordered_to_sit(&self, i: usize) -> bool {
+        self.mob(i).ordered_to_sit
+    }
+
+    /// `TamableAnimal.setInSittingPose`.
+    pub fn set_in_sitting_pose(&mut self, i: usize, sitting: bool) {
+        self.mob_mut(i).sitting = sitting;
+    }
+
+    /// `NeutralMob.isAngry`.
+    pub fn neutral_is_angry(&self, i: usize) -> bool {
+        let end = self.mob(i).anger_end_time;
+        end > 0 && end - self.time as i64 > 0
+    }
+
+    /// `NeutralMob.setTimeToRemainAngry`.
+    pub fn neutral_set_time_to_remain_angry(&mut self, i: usize, ticks: i64) {
+        let t = self.time as i64;
+        self.mob_mut(i).anger_end_time = t + ticks;
+    }
+
+    /// `NeutralMob.stopBeingAngry`.
+    pub fn neutral_stop_being_angry(&mut self, i: usize) {
+        self.living_mut(i).last_hurt_by_mob = None;
+        let m = self.mob_mut(i);
+        m.anger_target = None;
+        m.target = None;
+        m.anger_end_time = -1;
+    }
+
+    /// `NeutralMob.isAngryAtAllPlayers`.
+    pub fn neutral_angry_at_all_players(&self, i: usize) -> bool {
+        self.rule_on("universal_anger", false) && self.neutral_is_angry(i) && self.mob(i).anger_target.is_none()
+    }
+
+    /// `NeutralMob.isValidPlayerTarget`.
+    fn valid_player_target(&self, j: usize) -> bool {
+        self.is_player(j) && !self.is_creative(j) && !self.is_spectator(j) && self.difficulty_id() != 0
+    }
+
+    /// `NeutralMob.isAngryAt`.
+    pub fn neutral_angry_at(&self, i: usize, j: usize) -> bool {
+        if !self.can_attack(i, j) {
+            return false;
+        }
+        if self.valid_player_target(j) && self.neutral_angry_at_all_players(i) {
+            return true;
+        }
+        self.mob(i).anger_target == Some(self.entities[j].uid)
+    }
+
+    /// `NeutralMob.updatePersistentAnger`.
+    pub fn neutral_update_persistent_anger(&mut self, i: usize, stay_angry_if_target_present: bool) {
+        let previous = self.mob(i).target.and_then(|u| self.entities.iter().position(|e| e.uid == u));
+        let anger_target = self.mob(i).anger_target;
+        if let Some(p) = previous
+            && self.is_living(p)
+            && self.living(p).dead_or_dying()
+            && anger_target == Some(self.entities[p].uid)
+            && self.is_mob(p)
+        {
+            self.neutral_stop_being_angry(i);
+            return;
+        }
+        let target = self.mob_target(i);
+        if let Some(t) = target {
+            let uid = self.entities[t].uid;
+            let new_target = anger_target != Some(uid);
+            if new_target {
+                self.mob_mut(i).anger_target = Some(uid);
+            }
+            if new_target || stay_angry_if_target_present {
+                let kind = self.mob_kind(i);
+                kind.start_persistent_anger_timer(self, i);
+            }
+        }
+        if anger_target.is_some()
+            && !self.neutral_is_angry(i)
+            && (target.is_none_or(|t| !self.valid_player_target(t)) || !stay_angry_if_target_present)
+        {
+            self.neutral_stop_being_angry(i);
+        }
+        if let Some(j) = anger_target.and_then(|u| self.index_of(u))
+            && self.is_player(j)
+            && (self.is_creative(j) || self.is_spectator(j) || self.difficulty_id() == 0)
+        {
+            self.neutral_stop_being_angry(i);
+        }
+    }
+
+    /// `Monster.isDarkEnoughToSpawn`: sky light under a draw, block light, then the raw
+    /// brightness under the dimension's monster spawn light test (overworld: uniform 0 to 7).
+    pub fn monster_dark_enough_to_spawn(&mut self, pos: Pos) -> bool {
+        // RANDOM: `level.getBrightness(LightLayer.SKY, pos) > random.nextInt(32)`.
+        if self.sky_light(pos) > self.random.next_int(32) {
+            return false;
+        }
+        // The overworld's `monsterSpawnBlockLightLimit` is 0.
+        if self.block_light(pos) > 0 {
+            return false;
+        }
+        // Thundering is not modelled: `getMaxLocalRawBrightness(pos)`.
+        let br = self.light_magic_brightness(pos);
+        // RANDOM: `dimensionType.monsterSpawnLightTest().sample(random)`: `UniformInt.of(0, 7)`.
+        br <= self.random.next_int_between(0, 7)
+    }
+
+    fn light_magic_brightness(&self, pos: Pos) -> i32 {
+        self.raw_brightness(pos, self.sky_darken())
+    }
+}

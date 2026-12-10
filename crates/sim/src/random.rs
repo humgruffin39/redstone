@@ -41,7 +41,7 @@ impl LegacyRandom {
     }
 
     /// `nextInt(bound)`: `0..bound`.
-    pub(crate) fn next_int(&mut self, bound: i32) -> i32 {
+    pub fn next_int(&mut self, bound: i32) -> i32 {
         assert!(bound > 0, "Bound must be positive");
         if bound & (bound - 1) == 0 {
             return ((bound as i64 * self.next(31) as i64) >> 31) as i32;
@@ -66,31 +66,31 @@ impl LegacyRandom {
     }
 
     /// `nextLong()`.
-    pub(crate) fn next_long(&mut self) -> i64 {
+    pub fn next_long(&mut self) -> i64 {
         let upper = self.next(32) as i64;
         let lower = self.next(32) as i64;
         (upper << 32).wrapping_add(lower)
     }
 
     /// `nextBoolean()`.
-    pub(crate) fn next_bool(&mut self) -> bool {
+    pub fn next_bool(&mut self) -> bool {
         self.next(1) != 0
     }
 
     /// `nextFloat()`.
-    pub(crate) fn next_float(&mut self) -> f32 {
+    pub fn next_float(&mut self) -> f32 {
         self.next(24) as f32 * 5.9604645E-8f32
     }
 
     /// `nextDouble()`. The game multiplies by a float constant, `1.110223E-16F`.
-    pub(crate) fn next_double(&mut self) -> f64 {
+    pub fn next_double(&mut self) -> f64 {
         let upper = self.next(26) as i64;
         let lower = self.next(27) as i64;
         ((upper << 27) + lower) as f64 * 1.110223E-16f32 as f64
     }
 
     /// `nextGaussian()`, by `MarsagliaPolarGaussian`.
-    pub(crate) fn next_gaussian(&mut self) -> f64 {
+    pub fn next_gaussian(&mut self) -> f64 {
         if let Some(g) = self.next_gaussian.take() {
             return g;
         }
@@ -107,7 +107,7 @@ impl LegacyRandom {
     }
 
     /// `triangle(mean, spread)` on doubles.
-    pub(crate) fn triangle(&mut self, mean: f64, spread: f64) -> f64 {
+    pub fn triangle(&mut self, mean: f64, spread: f64) -> f64 {
         mean + spread * (self.next_double() - self.next_double())
     }
 

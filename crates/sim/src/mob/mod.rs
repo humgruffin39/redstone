@@ -1,0 +1,626 @@
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
+//! Mobs: `Mob`, `PathfinderMob`, `AgeableMob`, `Animal`, `TamableAnimal`, `Monster` and
+//! `NeutralMob`, with the two ways the game drives them: goal selectors (`Goal`, `GoalSelector`)
+//! and brains (`Brain`, sensors, behaviors). Every random draw is the game's, from the same
+//! generator (the entity's own or the level's), in the same order.
+//!
+//! # Layout
+//!
+//! - [`MobState`] (here) is what a `Mob` keeps beyond `LivingEntity`. Every living entity whose
+//!   classes include `Mob` gets one in [`Living::mob`](crate::living::Living::mob).
+//! - `ai.rs`: the hooks `LivingEntity` calls (`Mob.tick`, `baseTick`, `aiStep`,
+//!   `serverAiStep`, `checkDespawn`, hurting), `doHurtTarget`, and navigation helpers.
+//! - `classes.rs`: `AgeableMob`, `Animal`, `TamableAnimal`, `Monster`, `NeutralMob`.
+//! - `control.rs`: move, look, jump and body rotation controls.
+//! - `sensing.rs`: line of sight, `TargetingConditions` and the entity queries goals use.
+//! - `goal.rs`: `Goal`, `GoalSelector`; `goals/`: the common goals.
+//! - `brain/`: `Brain`, memories, sensors, activities and behaviors.
+//! - `player.rs`: a minimal `Player` entity mobs can see and target.
+//! - `kinds/`: one file per mob family, and the registry.
+//!
+//! # Adding a mob
+//!
+//! A mob type is a unit struct implementing [`MobKind`] in its own file under `kinds/`, plus one
+//! line in `kinds::kind_of`. The trait's defaults already behave as `Mob` and, by the type's
+//! classes in the game data, as `PathfinderMob`, `AgeableMob`, `Animal` or `Monster`; a kind
+//! overrides only what its Java class overrides:
+//!
+//! - `register_goals` adds goals with `sim.mob_mut(i).goals.add(priority, goal)` (and
+//!   `.targets` for the target selector), in the order of `registerGoals`;
+//! - or `make_brain` returns a [`brain::Brain`] (its sensors' start delays are drawn here, from
+//!   the entity's generator, as `Brain` does in the constructor) and `custom_server_ai_step`
+//!   ticks it, as `customServerAiStep` does;
+//! - `construct` draws what the subclass constructor draws, after goals or brain;
+//! - `finalize_spawn` draws what `finalizeSpawn` draws before or after calling
+//!   [`Sim::mob_finalize_spawn`];
+//! - per-type state goes in an [`MobExt`] made by `new_ext`, read with [`Sim::mob_ext`].
+//!
+//! Mob types without a kind run as a plain `Mob` with no goals: they stand, turn their heads
+//! back to their bodies, and draw for ambient sounds as the game does, but do nothing else; the
+//! simulator notes that their AI is not copied.
+
+mod ai;
+pub mod brain;
+mod classes;
+pub mod control;
+pub mod goal;
+pub mod goals;
+pub mod kinds;
+mod player;
+pub mod sensing;
+pub mod util;
+
+pub use classes::is_neutral_mob;
+pub use control::{BodyRotationControl, LookControl, LookKind, MoveControl, MoveKind, Operation};
+pub use goal::{Flags, Goal, GoalSelector, Selector, WrappedGoal};
+pub use player::{PlayerOptions, PlayerState};
+pub use sensing::{EntityFilter, Sensing, Targeting};
+
+use crate::Sim;
+use crate::entity::EntityKind;
+use crate::living::{DamageSource, Slot};
+use crate::path::{NavKind, Navigation, PathType};
+use crate::world::Stack;
+use rdk_core::Pos;
+use std::any::Any;
+use std::fmt::Debug;
+
+/// `EntitySpawnReason`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpawnReason {
+    Natural,
+    ChunkGeneration,
+    Spawner,
+    Structure,
+    Breeding,
+    MobSummoned,
+    Jockey,
+    Event,
+    Conversion,
+    Reinforcement,
+    Triggered,
+    Bucket,
+    SpawnItemUse,
+    Command,
+    Dispenser,
+    Patrol,
+    TrialSpawner,
+    Load,
+    DimensionTravel,
+}
+
+/// Per-type state a [`MobKind`] keeps on its mobs.
+pub trait MobExt: Debug + Any + MobExtClone {
+    fn as_any(&self) -> &dyn Any;
+    fn as_any_mut(&mut self) -> &mut dyn Any;
+}
+
+pub trait MobExtClone {
+    fn box_clone(&self) -> Box<dyn MobExt>;
+}
+
+impl<T: MobExt + Clone> MobExtClone for T {
+    fn box_clone(&self) -> Box<dyn MobExt> {
+        Box::new(self.clone())
+    }
+}
+
+impl Clone for Box<dyn MobExt> {
+    fn clone(&self) -> Box<dyn MobExt> {
+        self.box_clone()
+    }
+}
+
+/// What a `Mob` keeps beyond `LivingEntity`.
+#[derive(Clone, Debug)]
+pub struct MobState {
+    /// The type's behaviour, from [`kinds::kind_of`].
+    pub kind: &'static dyn MobKind,
+    /// `goalSelector` and `targetSelector`.
+    pub goals: GoalSelector,
+    pub targets: GoalSelector,
+    pub look: LookControl,
+    pub move_control: MoveControl,
+    /// `JumpControl.jump`.
+    pub jump: bool,
+    pub body: BodyRotationControl,
+    pub sensing: Sensing,
+    /// `navigation`; taken out while the path finder runs.
+    pub nav: Option<Navigation>,
+    /// `pathfindingMalus`, set by the constructors.
+    pub malus: [Option<f32>; 27],
+    /// `target`, by entity id.
+    pub target: Option<u64>,
+    /// `ambientSoundTime`.
+    pub ambient_sound_time: i32,
+    /// `persistenceRequired`.
+    pub persistent: bool,
+    /// `canPickUpLoot`.
+    pub can_pick_up_loot: bool,
+    /// `dropChances`, by [`Slot`] order.
+    pub drop_chances: [f32; 8],
+    /// `isLeftHanded`.
+    pub left_handed: bool,
+    /// `isAggressive`.
+    pub aggressive: bool,
+    /// `isNoAi`.
+    pub no_ai: bool,
+    /// `getLeashHolder`, by entity id.
+    pub leash_holder: Option<u64>,
+    /// `homePosition` and `homeRadius` (`restrictTo`), radius -1 for none.
+    pub home: Pos,
+    pub home_radius: i32,
+    /// How many running goals are `PanicGoal`s, for `isPanicking`.
+    pub(crate) panic_goals: u32,
+    /// `lastHurtMob`, set by `doHurtTarget`.
+    pub last_hurt_mob: Option<u64>,
+    /// `AgeableMob`: whether the type is one, its `age`, `forcedAge`, `forcedAgeTimer`,
+    /// `ageLocked` and `ageLockParticleTimer`.
+    pub ageable: bool,
+    pub age: i32,
+    pub forced_age: i32,
+    pub forced_age_timer: i32,
+    pub age_locked: bool,
+    pub age_lock_particle_timer: i32,
+    /// The size as a baby: width, height and eye height.
+    pub(crate) baby_dims: (f32, f32, f32),
+    /// `Animal.inLove` and `loveCause`.
+    pub in_love: i32,
+    pub love_cause: Option<u64>,
+    /// `TamableAnimal`: owner, `orderedToSit` and `isInSittingPose`.
+    pub owner: Option<u64>,
+    pub ordered_to_sit: bool,
+    pub sitting: bool,
+    /// `NeutralMob`: `persistentAngerEndTime` (game time, -1 for none) and
+    /// `persistentAngerTarget`.
+    pub anger_end_time: i64,
+    pub anger_target: Option<u64>,
+    /// The brain, for mobs that have one.
+    pub brain: Option<brain::Brain>,
+    /// The kind's own state.
+    pub ext: Option<Box<dyn MobExt>>,
+}
+
+impl MobState {
+    pub(crate) fn new(kind: &'static dyn MobKind, ageable: bool, baby_dims: (f32, f32, f32)) -> MobState {
+        MobState {
+            kind,
+            goals: GoalSelector::default(),
+            targets: GoalSelector::default(),
+            look: LookControl::new(kind.look_kind()),
+            move_control: MoveControl::new(kind.move_kind()),
+            jump: false,
+            body: BodyRotationControl::default(),
+            sensing: Sensing::default(),
+            nav: None,
+            malus: [None; 27],
+            target: None,
+            ambient_sound_time: 0,
+            persistent: false,
+            can_pick_up_loot: false,
+            // `DropChances.DEFAULT`.
+            drop_chances: [0.085; 8],
+            left_handed: false,
+            aggressive: false,
+            no_ai: false,
+            leash_holder: None,
+            home: Pos::ZERO,
+            home_radius: -1,
+            panic_goals: 0,
+            last_hurt_mob: None,
+            ageable,
+            age: 0,
+            forced_age: 0,
+            forced_age_timer: 0,
+            age_locked: false,
+            age_lock_particle_timer: 0,
+            baby_dims,
+            in_love: 0,
+            love_cause: None,
+            owner: None,
+            ordered_to_sit: false,
+            sitting: false,
+            anger_end_time: -1,
+            anger_target: None,
+            brain: None,
+            ext: None,
+        }
+    }
+
+    /// `AgeableMob.isBaby`.
+    pub fn is_baby(&self) -> bool {
+        self.ageable && self.age < 0
+    }
+
+    /// `Mob.setPathfindingMalus`.
+    pub fn set_malus(&mut self, t: PathType, cost: f32) {
+        self.malus[t as usize] = Some(cost);
+    }
+
+    /// `hasHome`.
+    pub fn has_home(&self) -> bool {
+        self.home_radius != -1
+    }
+
+    /// `restrictTo`.
+    pub fn restrict_to(&mut self, at: Pos, radius: i32) {
+        self.home = at;
+        self.home_radius = radius;
+    }
+
+    /// `clearHome`.
+    pub fn clear_home(&mut self) {
+        self.home_radius = -1;
+    }
+}
+
+/// How one mob type behaves: the overrides its Java class makes. Every method has the default
+/// `Mob` (or, by the type's classes, `PathfinderMob`, `AgeableMob`, `Animal`, `Monster`)
+/// behaviour; see the module documentation.
+pub trait MobKind: Debug + Sync {
+    /// The constructors' `registerGoals`.
+    fn register_goals(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// `makeBrain`, for a mob driven by a brain.
+    fn make_brain(&self, _sim: &mut Sim, _i: usize) -> Option<brain::Brain> {
+        None
+    }
+
+    /// What the type's own constructor does after `Mob`'s: malus settings, draws.
+    fn construct(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// `createNavigation`.
+    fn nav_kind(&self) -> NavKind {
+        NavKind::Ground
+    }
+
+    /// Which `MoveControl` the constructor makes.
+    fn move_kind(&self) -> MoveKind {
+        MoveKind::Default
+    }
+
+    /// Which `LookControl` the constructor makes.
+    fn look_kind(&self) -> LookKind {
+        LookKind::Default { reset_x_rot: true }
+    }
+
+    /// `finalizeSpawn`.
+    fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
+        sim.mob_finalize_spawn(i, reason);
+    }
+
+    /// `getAmbientSoundInterval`: 80, or 120 for an `Animal`.
+    fn ambient_sound_interval(&self, sim: &Sim, i: usize) -> i32 {
+        if sim.entity_is_class(i, "Animal") { 120 } else { 80 }
+    }
+
+    /// Whether `getAmbientSound` is not null now, which decides whether `makeSound` draws a
+    /// pitch.
+    fn has_ambient_sound(&self, _sim: &Sim, _i: usize) -> bool {
+        true
+    }
+
+    /// `customServerAiStep`, after the type's classes' own (`Animal` resets love first).
+    fn custom_server_ai_step(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// The type's `tick` before `super.tick()`.
+    fn tick_pre(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// The type's `tick` after `super.tick()` (after `Mob.tick`'s control flags).
+    fn tick_post(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// The type's `aiStep` before `super.aiStep()`.
+    fn ai_step_pre(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// The type's `aiStep` after its classes' own.
+    fn ai_step_post(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// `hurtServer`.
+    fn hurt(&self, sim: &mut Sim, i: usize, src: &DamageSource, amount: f32) -> bool {
+        sim.living_hurt_server(i, src, amount)
+    }
+
+    /// What `actuallyHurt` does before `LivingEntity.actuallyHurt`, beyond `Animal.resetLove`.
+    fn on_actually_hurt(&self, _sim: &mut Sim, _i: usize, _src: &DamageSource, _damage: f32) {}
+
+    /// `getWalkTargetValue`.
+    fn walk_target_value(&self, sim: &Sim, i: usize, pos: Pos) -> f32 {
+        sim.default_walk_target_value(i, pos)
+    }
+
+    /// `getMaxHeadYRot`.
+    fn max_head_y_rot(&self, _sim: &Sim, _i: usize) -> f32 {
+        75.0
+    }
+
+    /// `getMaxHeadXRot`.
+    fn max_head_x_rot(&self, _sim: &Sim, _i: usize) -> f32 {
+        40.0
+    }
+
+    /// `getHeadRotSpeed`.
+    fn head_rot_speed(&self, _sim: &Sim, _i: usize) -> f32 {
+        10.0
+    }
+
+    /// `Animal.isFood`.
+    fn is_food(&self, _sim: &Sim, _stack: &Stack) -> bool {
+        false
+    }
+
+    /// The type's own `canAttack`, before `LivingEntity.canAttack`.
+    fn can_attack(&self, _sim: &Sim, _i: usize, _target: usize) -> bool {
+        true
+    }
+
+    /// `removeWhenFarAway`: an `Animal` never is.
+    fn removes_when_far_away(&self, sim: &Sim, i: usize, _dist_sqr: f64) -> bool {
+        !sim.entity_is_class(i, "Animal")
+    }
+
+    /// `getBreedOffspring`: makes the child (with its constructor's draws) and returns its index.
+    fn breed_offspring(&self, _sim: &mut Sim, _i: usize, _partner: usize) -> Option<usize> {
+        None
+    }
+
+    /// `getAgeScale` for a baby.
+    fn age_scale(&self) -> f32 {
+        0.5
+    }
+
+    /// The baby's dimensions, when the type gives its own rather than a scaled adult's: width,
+    /// height, eye height.
+    fn baby_dims(&self) -> Option<(f32, f32, f32)> {
+        None
+    }
+
+    /// A [`MoveKind::Custom`] move control's `tick`.
+    fn custom_move_tick(&self, sim: &mut Sim, i: usize) {
+        sim.default_move_tick(i);
+    }
+
+    /// A [`LookKind::Custom`] look control's `tick`.
+    fn custom_look_tick(&self, sim: &mut Sim, i: usize) {
+        sim.default_look_tick(i, true);
+    }
+
+    /// Whether `tickHeadTurn` runs the body rotation control (`createBodyControl`'s).
+    fn body_control_enabled(&self, _sim: &Sim, _i: usize) -> bool {
+        true
+    }
+
+    /// `NeutralMob.startPersistentAngerTimer`: each neutral type draws how long from its own
+    /// range.
+    fn start_persistent_anger_timer(&self, sim: &mut Sim, i: usize) {
+        let p = sim.entities[i].block_pos();
+        sim.note(p, "this neutral mob's anger time is not copied");
+    }
+
+    /// The kind's own state for a new mob.
+    fn new_ext(&self) -> Option<Box<dyn MobExt>> {
+        None
+    }
+
+    /// Whether the type's AI is copied; a type that is not gets a note when summoned.
+    fn copied(&self) -> bool {
+        true
+    }
+
+    /// `getAttackBoundingBox`'s horizontal inflation, `DEFAULT_ATTACK_REACH`.
+    fn attack_reach(&self) -> f64 {
+        (2.04f64).sqrt() - 0.6f32 as f64
+    }
+}
+
+/// Options for [`Sim::summon_mob`].
+#[derive(Clone, Debug)]
+pub struct MobOptions {
+    /// The spawn reason `finalizeSpawn` gets; `None` skips `finalizeSpawn`, as `/summon` with
+    /// NBT does.
+    pub reason: Option<SpawnReason>,
+    /// `Age` for an `AgeableMob`: negative for a baby.
+    pub age: Option<i32>,
+    /// `PersistenceRequired`.
+    pub persistent: bool,
+    /// `NoAI`.
+    pub no_ai: bool,
+    /// The plain living entity options (`Rotation`, `Health`, equipment...).
+    pub living: crate::living::LivingOptions,
+}
+
+impl Default for MobOptions {
+    fn default() -> MobOptions {
+        MobOptions {
+            reason: Some(SpawnReason::Command),
+            age: None,
+            persistent: false,
+            no_ai: false,
+            living: Default::default(),
+        }
+    }
+}
+
+impl Sim {
+    /// The mob state of entity `i`; panics if it is not a mob.
+    pub fn mob(&self, i: usize) -> &MobState {
+        self.living(i).mob.as_deref().expect("entity is not a mob")
+    }
+
+    /// The mob state of entity `i` to change.
+    pub fn mob_mut(&mut self, i: usize) -> &mut MobState {
+        self.living_mut(i).mob.as_deref_mut().expect("entity is not a mob")
+    }
+
+    /// Whether entity `i` is a `Mob`.
+    pub fn is_mob(&self, i: usize) -> bool {
+        matches!(&self.entities[i].kind, EntityKind::Living(l) if l.mob.is_some())
+    }
+
+    /// A mob's state, by its id.
+    pub fn mob_by_id(&self, uid: u64) -> Option<&MobState> {
+        self.living_by_id(uid).and_then(|l| l.mob.as_deref())
+    }
+
+    /// A mob's state to change, by its id.
+    pub fn mob_by_id_mut(&mut self, uid: u64) -> Option<&mut MobState> {
+        self.living_by_id_mut(uid).and_then(|l| l.mob.as_deref_mut())
+    }
+
+    /// The index of entity `uid` in [`Sim::entities`], for the mob accessors.
+    pub fn entity_index(&self, uid: u64) -> Option<usize> {
+        self.index_of(uid)
+    }
+
+    /// A copy of entity `uid`'s own generator (`Entity.random`), for tests that follow its draws.
+    pub fn entity_random(&self, uid: u64) -> Option<crate::LegacyRandom> {
+        self.index_of(uid).map(|i| self.entities[i].random.clone())
+    }
+
+    /// A copy of the level's generator (`Level.random`), for tests that follow its draws.
+    pub fn level_random(&self) -> crate::LegacyRandom {
+        self.random.clone()
+    }
+
+    /// The kind of mob `i`.
+    pub fn mob_kind(&self, i: usize) -> &'static dyn MobKind {
+        self.mob(i).kind
+    }
+
+    /// The kind's own state of mob `i`, as type `T`.
+    pub fn mob_ext<T: 'static>(&self, i: usize) -> Option<&T> {
+        self.mob(i).ext.as_ref()?.as_any().downcast_ref::<T>()
+    }
+
+    /// The kind's own state of mob `i` to change, as type `T`.
+    pub fn mob_ext_mut<T: 'static>(&mut self, i: usize) -> Option<&mut T> {
+        self.mob_mut(i).ext.as_mut()?.as_any_mut().downcast_mut::<T>()
+    }
+
+    /// Summons a mob of type `id` at `at`, as `/summon` does: the entity's constructor (yaw,
+    /// brain sensors, goals, the type's own draws), then, unless the options say otherwise,
+    /// `finalizeSpawn` with the level's generator. Returns its entity id, or `None` for a type
+    /// that is not a mob.
+    pub fn summon_mob(&mut self, id: &str, at: [f64; 3], opts: &MobOptions) -> Option<u64> {
+        let full = format!("minecraft:{}", id.trim_start_matches("minecraft:"));
+        if !self.type_classes(&full).iter().any(|c| c == "Mob") {
+            return None;
+        }
+        let uid = self.summon_living(&full, at, &opts.living)?;
+        let i = self.index_of(uid)?;
+        {
+            let m = self.mob_mut(i);
+            m.persistent = opts.persistent;
+            m.no_ai = opts.no_ai;
+            if m.ageable
+                && let Some(a) = opts.age
+            {
+                m.age = a;
+            }
+        }
+        if let Some(reason) = opts.reason {
+            let kind = self.mob_kind(i);
+            kind.finalize_spawn(self, i, reason);
+        }
+        Some(uid)
+    }
+
+    /// The rest of `Mob`'s constructor, run by `summon_living` right after `LivingEntity`'s
+    /// (whose yaw draw comes first): `makeBrain` with its sensors' draws, the controls and
+    /// navigation, `registerGoals`, and the type's own constructor.
+    pub(crate) fn mob_construct(&mut self, i: usize) {
+        let kind = self.mob_kind(i);
+        if let Some(b) = kind.make_brain(self, i) {
+            self.mob_mut(i).brain = Some(b);
+        }
+        let pm = self.path_mob(i);
+        let nav = Navigation::new(kind.nav_kind(), &pm);
+        self.mob_mut(i).nav = Some(nav);
+        if self.entity_is_class(i, "Animal") {
+            // `Animal`'s constructor.
+            let m = self.mob_mut(i);
+            m.set_malus(PathType::FireInNeighbor, 16.0);
+            m.set_malus(PathType::Fire, -1.0);
+        }
+        self.mob_mut(i).ext = kind.new_ext();
+        kind.register_goals(self, i);
+        kind.construct(self, i);
+        if !kind.copied() {
+            let p = self.entities[i].block_pos();
+            let id = self.living(i).id.clone();
+            self.note(p, format!("{id}'s own AI is not copied: it runs as a plain mob with no goals"));
+        }
+    }
+
+    /// `Mob.finalizeSpawn`, with `AgeableMob`'s part for an ageable mob: the follow range bonus
+    /// and left-handedness from the level's generator.
+    pub fn mob_finalize_spawn(&mut self, i: usize, _reason: SpawnReason) {
+        // `AgeableMob.finalizeSpawn` with no group data makes `AgeableMobGroupData(true)`, whose
+        // group size is 0: it draws nothing for a baby.
+        // RANDOM: `random.triangle(0.0, 0.11485000000000001)` on `level.getRandom()`.
+        let bonus = self.random.triangle(0.0, 0.11485000000000001);
+        let attrs = &mut self.living_mut(i).attributes;
+        if attrs.has("minecraft:follow_range") {
+            attrs.add_modifier(
+                "minecraft:follow_range",
+                crate::living::Modifier {
+                    id: "minecraft:random_spawn_bonus".into(),
+                    amount: bonus,
+                    op: crate::living::Operation::AddMultipliedBase,
+                },
+            );
+        }
+        // RANDOM: `random.nextFloat() < 0.05F` on `level.getRandom()`.
+        let left = self.random.next_float() < 0.05;
+        self.mob_mut(i).left_handed = left;
+        let p = self.entities[i].block_pos();
+        self.chance(p, "a spawned mob's follow range and handedness are drawn by chance");
+    }
+
+    /// The baby size of type `id`.
+    pub(crate) fn mob_baby_dims(kind: &dyn MobKind, info_w: f32, info_h: f32, info_eye: f32) -> (f32, f32, f32) {
+        kind.baby_dims().unwrap_or_else(|| {
+            let s = kind.age_scale();
+            (info_w * s, info_h * s, info_eye * s)
+        })
+    }
+
+    /// `PathfinderMob.isPanicking`: a running `PanicGoal`, or the brain's `IS_PANICKING`.
+    pub fn is_panicking(&self, i: usize) -> bool {
+        let m = self.mob(i);
+        if let Some(b) = &m.brain {
+            return b.has_memory(brain::Memory::IsPanicking);
+        }
+        m.panic_goals > 0
+    }
+
+    /// `getTarget`, as an index.
+    pub fn mob_target(&self, i: usize) -> Option<usize> {
+        self.mob(i).target.and_then(|u| self.index_of(u))
+    }
+
+    /// `setTarget`.
+    pub fn mob_set_target(&mut self, i: usize, target: Option<usize>) {
+        let uid = target.map(|j| self.entities[j].uid);
+        self.mob_mut(i).target = uid;
+    }
+
+    /// `getMaxHeadYRot`.
+    pub fn mob_max_head_y_rot(&self, i: usize) -> f32 {
+        self.mob_kind(i).max_head_y_rot(self, i)
+    }
+
+    /// `getMaxHeadXRot`.
+    pub fn mob_max_head_x_rot(&self, i: usize) -> f32 {
+        self.mob_kind(i).max_head_x_rot(self, i)
+    }
+
+    /// `getHeadRotSpeed`.
+    pub fn mob_head_rot_speed(&self, i: usize) -> f32 {
+        self.mob_kind(i).head_rot_speed(self, i)
+    }
+
+    /// `getItemBySlot(slot)` of any living entity, empty as `None`.
+    pub fn item_in_slot(&self, i: usize, slot: Slot) -> Option<&Stack> {
+        self.living(i).item(slot)
+    }
+}

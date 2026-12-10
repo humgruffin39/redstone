@@ -32,9 +32,16 @@ fn suffocation_override(id: &str, classes_leaves: bool) -> Option<bool> {
 impl Sim {
     /// `LivingEntity.tick`, after `commonTick`.
     pub(crate) fn living_tick(&mut self, i: usize) {
+        let mob = self.is_mob(i);
+        if mob {
+            self.mob_tick_pre(i);
+        }
         self.living_base_tick(i);
         if !self.entities[i].alive {
             return;
+        }
+        if mob {
+            self.mob_base_tick(i);
         }
         // Arrows and bee stingers stuck in it fall out one by one.
         let l = self.living_mut(i);
@@ -104,15 +111,27 @@ impl Sim {
         self.living_tick_hook(i);
     }
 
-    /// Where a subclass's own `tick` goes, after `LivingEntity.tick`; nothing yet.
-    pub(crate) fn living_tick_hook(&mut self, _i: usize) {}
+    /// A subclass's own `tick`, after `LivingEntity.tick`: `Mob.tick`'s.
+    pub(crate) fn living_tick_hook(&mut self, i: usize) {
+        if self.is_mob(i) {
+            self.mob_tick_post(i);
+        }
+    }
 
-    /// `LivingEntity.serverAiStep`: nothing for a plain living entity. `Mob.serverAiStep` goes
-    /// here, setting the input `travel` reads.
-    pub(crate) fn living_server_ai_step(&mut self, _i: usize) {}
+    /// `LivingEntity.serverAiStep`: nothing for a plain living entity; `Mob.serverAiStep` for a
+    /// mob, which sets the input `travel` reads.
+    pub(crate) fn living_server_ai_step(&mut self, i: usize) {
+        if self.is_mob(i) {
+            self.mob_server_ai_step(i);
+        }
+    }
 
     /// `tickHeadTurn`, and `ArmorStand.tickHeadTurn`, which keeps the body on the yaw.
     fn tick_head_turn(&mut self, i: usize, target: f32) {
+        if self.is_mob(i) {
+            self.mob_tick_head_turn(i);
+            return;
+        }
         let l = self.living_mut(i);
         if l.armor_stand.is_some() {
             l.y_body_rot_o = l.y_rot_o;
@@ -386,8 +405,21 @@ impl Sim {
         info.has_tag("minecraft:causes_suffocation") && self.p.has_flag(s, rdk_core::data::flags::FULL_COLLISION)
     }
 
-    /// `LivingEntity.aiStep`.
+    /// `LivingEntity.aiStep`, with what `Monster`, `Mob`, `AgeableMob` and `Animal` add around
+    /// it for a mob.
     fn ai_step(&mut self, i: usize) {
+        let mob = self.is_mob(i);
+        if mob {
+            self.mob_ai_step_pre(i);
+        }
+        self.living_ai_step(i);
+        if mob && self.entities[i].alive && self.is_living(i) {
+            self.mob_ai_step_post(i);
+        }
+    }
+
+    /// `LivingEntity.aiStep` itself.
+    fn living_ai_step(&mut self, i: usize) {
         let l = self.living_mut(i);
         if l.no_jump_delay > 0 {
             l.no_jump_delay -= 1;
@@ -470,6 +502,10 @@ impl Sim {
     pub(crate) fn effective_ai(&self, i: usize) -> bool {
         let l = self.living(i);
         if l.mannequin.as_ref().is_some_and(|m| m.immovable) {
+            return false;
+        }
+        // `Mob.isEffectiveAi`: not `NoAI`.
+        if l.mob.as_ref().is_some_and(|m| m.no_ai) {
             return false;
         }
         l.has_physics()
