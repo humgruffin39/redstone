@@ -8,6 +8,7 @@ use crate::Sim;
 use crate::blocks::P;
 use crate::level::flag;
 use crate::ticks::priority;
+use crate::vibration::{Context, GameEvent, Source};
 use rdk_core::data::StateId;
 use rdk_core::nbt::Nbt;
 use rdk_core::{Dir, Pos};
@@ -351,6 +352,224 @@ impl Sim {
 
     // Beehives.
 
+    /// `BeehiveBlockEntity.serverTick`: each bee inside counts its time, and one in long enough
+    /// leaves when it may; then, with bees inside, the level's generator draws for a sound.
+    pub(crate) fn beehive_tick(&mut self, pos: Pos, s: StateId) {
+        let Some(Nbt::List(bees)) = self.be_tag(pos, "bees") else { return };
+        if bees.is_empty() {
+            return;
+        }
+        let flower = self.be_tag(pos, "flower_pos").is_some();
+        let mut kept = Vec::with_capacity(bees.len());
+        let mut changed = false;
+        for bee in bees {
+            let Nbt::Compound(mut b) = bee else {
+                kept.push(bee);
+                continue;
+            };
+            let int = |b: &std::collections::HashMap<String, Nbt>, k: &str| match b.get(k) {
+                Some(Nbt::Int(n)) => *n,
+                _ => 0,
+            };
+            // `BeeData.tick`: `ticksInHive++ > minTicksInHive`.
+            let ticks = int(&b, "ticks_in_hive");
+            let due = ticks > int(&b, "min_ticks_in_hive");
+            b.insert("ticks_in_hive".to_string(), Nbt::Int(ticks + 1));
+            if due && self.release_bee(pos, s, &b, flower) {
+                changed = true;
+            } else {
+                kept.push(Nbt::Compound(b));
+            }
+        }
+        let inside = !kept.is_empty();
+        self.set_be_tag(pos, "bees", Some(Nbt::List(kept)));
+        if changed {
+            self.block_entity_changed(pos);
+        }
+        // RANDOM: `level.getRandom().nextDouble() < 0.005`, whether the hive hums.
+        if inside {
+            self.random.next_double();
+        }
+    }
+
+    /// `BeehiveBlockEntity.releaseOccupant` for a bee whose time is up, by `state`, the hive as it
+    /// was when the tick began. Returns whether it left.
+    fn release_bee(&mut self, pos: Pos, state: StateId, bee: &std::collections::HashMap<String, Nbt>, flower: bool) -> bool {
+        if self.bees_stay_in_hive(pos) {
+            return false;
+        }
+        let facing = self.p.dir(state, P::Facing);
+        let front = pos.offset(facing);
+        let ctx = crate::projectile::empty_ctx();
+        if !self.collision_boxes(self.get(front), front, &ctx).is_empty() {
+            return false;
+        }
+        let data = match bee.get("entity_data") {
+            Some(Nbt::Compound(m)) => m.clone(),
+            _ => Default::default(),
+        };
+        if !matches!(data.get("id"), Some(Nbt::String(id)) if id == "minecraft:bee") {
+            self.note(pos, "something other than a bee leaves the hive; it is not simulated");
+            return true;
+        }
+        // RANDOM: `random.nextFloat() < 0.9F`, whether the bee remembers the hive's flower.
+        if flower && !data.contains_key("flower_pos") {
+            self.random.next_float();
+        }
+        if matches!(data.get("HasNectar"), Some(Nbt::Byte(1))) && self.p.data.get(state, "honey_level").is_some() {
+            let honey: i32 = self.p.data.get(state, "honey_level").and_then(|h| h.parse().ok()).unwrap_or(0);
+            if honey < 5 {
+                // RANDOM: `random.nextInt(100) == 0`, a second level of honey.
+                let mut more = if self.random.next_int(100) == 0 { 2 } else { 1 };
+                if honey + more > 5 {
+                    more -= 1;
+                }
+                self.chance(pos, "how much honey a bee brings is drawn by chance");
+                let filled = self.p.data.with(state, "honey_level", &(honey + more).to_string());
+                self.set_block(pos, filled, flag::ALL);
+            }
+        }
+        self.game_event_at(GameEvent::BlockChange, pos, Context::of(Some(Source::Other), Some(self.get(pos))));
+        self.note(pos, "a bee leaves the hive; bees are not simulated");
+        true
+    }
+
+    /// `BaseSpawner.serverTick`: nothing happens without a player within its range, and the
+    /// simulator has no players in the world.
+    pub(crate) fn spawner_tick(&mut self, pos: Pos) {
+        self.note(pos, "a spawner works only with a player near it; the simulator has no players in the world");
+    }
+
+    /// The trial spawner's active configuration, `normal_config` or `ominous_config`: a name in
+    /// the registry or written out; `TrialSpawnerConfig.DEFAULT` when missing.
+    fn trial_config(&self, pos: Pos, ominous: bool) -> serde_json::Value {
+        let key = if ominous { "ominous_config" } else { "normal_config" };
+        match self.be_tag(pos, key) {
+            Some(Nbt::String(id)) => self.p.data.trial_spawners.get(&id).cloned().unwrap_or(serde_json::Value::Null),
+            Some(n @ Nbt::Compound(_)) => nbt_json(&n),
+            _ => serde_json::Value::Null,
+        }
+    }
+
+    /// `TrialSpawnerStateData.getOrCreateNextSpawnData`: the saved `spawn_data`, or one drawn
+    /// from the configuration's `spawn_potentials` and saved. Returns whether it names an entity.
+    fn trial_next_spawn(&mut self, pos: Pos, config: &serde_json::Value) -> bool {
+        let names = |d: &Nbt| matches!(d, Nbt::Compound(m) if matches!(m.get("entity"), Some(Nbt::Compound(e)) if matches!(e.get("id"), Some(Nbt::String(_)))));
+        if let Some(d) = self.be_tag(pos, "spawn_data") {
+            return names(&d);
+        }
+        let potentials: Vec<&serde_json::Value> = config.get("spawn_potentials").and_then(|p| p.as_array()).map_or(Vec::new(), |l| l.iter().collect());
+        let weight = |e: &serde_json::Value| e.get("weight").and_then(|w| w.as_i64()).unwrap_or(1) as i32;
+        let total: i32 = potentials.iter().map(|e| weight(e)).sum();
+        let data = if potentials.is_empty() || total <= 0 {
+            Nbt::Compound(Default::default())
+        } else {
+            // RANDOM: `WeightedList.getRandom`: `random.nextInt(totalWeight)`, the mob it spawns next.
+            let mut n = self.random.next_int(total);
+            self.chance(pos, "the mob a trial spawner shows and spawns next is drawn by chance");
+            let mut picked = potentials[potentials.len() - 1];
+            for e in &potentials {
+                n -= weight(e);
+                if n < 0 {
+                    picked = e;
+                    break;
+                }
+            }
+            picked.get("data").map_or(Nbt::Compound(Default::default()), rdk_core::brewing::json_to_nbt)
+        };
+        let named = names(&data);
+        self.set_be_tag(pos, "spawn_data", Some(data));
+        named
+    }
+
+    /// `TrialSpawnerStateData.resetStatistics`.
+    fn trial_reset_statistics(&mut self, pos: Pos) {
+        self.set_be_tag(pos, "registered_players", None);
+        self.set_be_tag(pos, "total_mobs_spawned", None);
+        self.set_be_tag(pos, "next_mob_spawns_at", None);
+        self.set_be_tag(pos, "cooldown_ends_at", None);
+    }
+
+    /// `TrialSpawner.tickServer`, with no players in the world: the mobs it tracks are gone, and
+    /// `TrialSpawnerState.tickAndGetNext` moves between the states that need no players.
+    pub(crate) fn trial_spawner_tick(&mut self, pos: Pos, s: StateId) {
+        let ominous = self.p.data.get(s, "ominous") == Some("true");
+        let config = self.trial_config(pos, ominous);
+        if matches!(self.be_tag(pos, "current_mobs"), Some(Nbt::List(l)) if !l.is_empty()) {
+            let between = config.get("ticks_between_spawn").and_then(|t| t.as_i64()).unwrap_or(40);
+            self.set_be_tag(pos, "current_mobs", None);
+            self.set_be_tag(pos, "next_mob_spawns_at", Some(Nbt::Long(self.time as i64 + between)));
+        }
+        let rule_on = |k: &str| self.p.data.settings.game_rule(k) != Some("false");
+        let can_spawn = rule_on("spawner_blocks_work") && self.difficulty_id() != 0 && rule_on("spawn_mobs");
+        let has_potentials = config.get("spawn_potentials").and_then(|p| p.as_array()).is_some_and(|l| !l.is_empty());
+        let state = self.p.data.get(s, "trial_spawner_state").unwrap_or("inactive").to_string();
+        let next = match state.as_str() {
+            // `getOrCreateDisplayEntity`: a mob to show moves it on.
+            "inactive" => {
+                if self.trial_next_spawn(pos, &config) {
+                    "waiting_for_players"
+                } else {
+                    "inactive"
+                }
+            }
+            "waiting_for_players" => {
+                if !can_spawn {
+                    self.trial_reset_statistics(pos);
+                    "waiting_for_players"
+                } else if !(self.trial_next_spawn(pos, &config) || has_potentials) {
+                    "inactive"
+                } else {
+                    "waiting_for_players"
+                }
+            }
+            "cooldown" => {
+                let ends = match self.be_tag(pos, "cooldown_ends_at") {
+                    Some(Nbt::Long(n)) => n,
+                    Some(Nbt::Int(n)) => n as i64,
+                    _ => 0,
+                };
+                if self.time as i64 >= ends {
+                    // `removeOminous`, then `TrialSpawnerStateData.reset`.
+                    if ominous {
+                        self.set_block(pos, self.p.data.with(s, "ominous", "false"), flag::ALL);
+                    }
+                    self.set_be_tag(pos, "current_mobs", None);
+                    self.set_be_tag(pos, "spawn_data", None);
+                    self.trial_reset_statistics(pos);
+                    "waiting_for_players"
+                } else {
+                    "cooldown"
+                }
+            }
+            "active" => {
+                if !can_spawn {
+                    self.trial_reset_statistics(pos);
+                    "waiting_for_players"
+                } else if !(self.trial_next_spawn(pos, &config) || has_potentials) {
+                    "inactive"
+                } else {
+                    self.note(pos, "an active trial spawner spawns mobs and gives rewards, which the simulator does not copy");
+                    "active"
+                }
+            }
+            other => {
+                self.note(pos, format!("a trial spawner in the state {other}, ejecting its rewards, is not simulated"));
+                return;
+            }
+        };
+        self.trial_set_state(pos, &state, next);
+    }
+
+    /// `TrialSpawnerBlockEntity.setState`: `setChanged`, then the block's state.
+    fn trial_set_state(&mut self, pos: Pos, from: &str, to: &str) {
+        if from != to {
+            self.block_entity_changed(pos);
+            let now = self.get(pos);
+            self.set_block(pos, self.p.data.with(now, "trial_spawner_state", to), flag::ALL);
+        }
+    }
+
     /// `BeehiveBlock.updateShape`: fire beside the hive sends its bees out.
     fn beehive_shape(&mut self, pos: Pos, dir: Dir) {
         let fire = self.p.info(self.get(pos.offset(dir))).is_a("FireBlock");
@@ -617,5 +836,22 @@ fn vault_disconnect(shared: &mut NbtMap, dirty: &mut bool) {
     if matches!(shared.get("connected_players"), Some(Nbt::List(l)) if !l.is_empty()) {
         shared.remove("connected_players");
         *dirty = true;
+    }
+}
+
+/// NBT as JSON, for a configuration written out in a block entity's tag.
+fn nbt_json(n: &Nbt) -> serde_json::Value {
+    use serde_json::Value;
+    match n {
+        Nbt::Byte(b) => Value::from(*b),
+        Nbt::Short(v) => Value::from(*v),
+        Nbt::Int(v) => Value::from(*v),
+        Nbt::Long(v) => Value::from(*v),
+        Nbt::Float(v) => Value::from(*v),
+        Nbt::Double(v) => Value::from(*v),
+        Nbt::String(v) => Value::from(v.clone()),
+        Nbt::List(l) => Value::Array(l.iter().map(nbt_json).collect()),
+        Nbt::Compound(m) => Value::Object(m.iter().map(|(k, v)| (k.clone(), nbt_json(v))).collect()),
+        _ => Value::Null,
     }
 }

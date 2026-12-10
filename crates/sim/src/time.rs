@@ -524,6 +524,7 @@ pub(crate) struct Env {
     eyeblossom_open: ValueSampler<TriState>,
     /// `EnvironmentAttributes.CREAKING_ACTIVE`.
     creaking_active: ValueSampler<bool>,
+    bees_stay_in_hive: ValueSampler<bool>,
     /// `EnvironmentAttributes.TURTLE_EGG_HATCH_CHANCE`.
     turtle_egg_hatch_chance: ValueSampler<f32>,
 }
@@ -586,6 +587,15 @@ impl Env {
                 ))],
                 any,
             ),
+            // Rain and thunder keep bees in too; the simulator has no weather.
+            bees_stay_in_hive: ValueSampler::new(
+                false,
+                vec![Layer::Timeline(TrackLayer::new(
+                    or,
+                    TrackSampler::new(&[(12542, true), (23460, false)], Easing::Linear, DAY_PERIOD, step_one),
+                ))],
+                any,
+            ),
             turtle_egg_hatch_chance: ValueSampler::new(
                 0.002,
                 vec![track(maximum, &[(21062, 1.0), (21905, 0.002)], Easing::Constant, lerp)],
@@ -600,6 +610,7 @@ impl Env {
         self.sun_angle.invalidate_tick_cache();
         self.eyeblossom_open.invalidate_tick_cache();
         self.creaking_active.invalidate_tick_cache();
+        self.bees_stay_in_hive.invalidate_tick_cache();
         self.turtle_egg_hatch_chance.invalidate_tick_cache();
     }
 }
@@ -688,6 +699,11 @@ impl Sim {
     /// `getValue(EnvironmentAttributes.CREAKING_ACTIVE, pos)`: night, from 12600 to 23400.
     pub(crate) fn creaking_active(&self, _pos: Pos) -> bool {
         self.day.env.creaking_active.dimension_value(self.day.clock.total_ticks, CLEAR)
+    }
+
+    /// `getValue(EnvironmentAttributes.BEES_STAY_IN_HIVE, pos)`: night, from 12542 to 23459.
+    pub(crate) fn bees_stay_in_hive(&self, _pos: Pos) -> bool {
+        self.day.env.bees_stay_in_hive.dimension_value(self.day.clock.total_ticks, CLEAR)
     }
 
     /// `getValue(EnvironmentAttributes.EYEBLOSSOM_OPEN, pos)`: true from 12600 to 23400, false

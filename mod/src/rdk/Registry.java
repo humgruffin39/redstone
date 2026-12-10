@@ -108,6 +108,7 @@ final class Registry {
         o.add("block_state_providers", blockStateProviders());
         o.add("loot_tables", lootTables());
         o.add("predicates", predicates());
+        o.add("trial_spawners", trialSpawners());
         JsonArray faces = new JsonArray();
         for (List<Integer> f : FACES) {
             JsonArray rows = new JsonArray();
@@ -544,6 +545,19 @@ final class Registry {
         var registry = access.lookupOrThrow(net.minecraft.core.registries.Registries.FEATURE);
         registry.listElements().sorted(java.util.Comparator.comparing(h -> h.key().identifier().toString())).forEach(h -> {
             var json = net.minecraft.world.level.levelgen.feature.Feature.DIRECT_CODEC.encodeStart(ops, h.value()).result();
+            json.ifPresent(j -> out.add(h.key().identifier().toString(), j));
+        });
+        return out;
+    }
+
+    /** Every trial spawner configuration of the {@code trial_spawner} registry, as its codec writes it. */
+    private static JsonObject trialSpawners() {
+        var access = Rdk.server.registryAccess();
+        var ops = access.createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
+        JsonObject out = new JsonObject();
+        var registry = access.lookupOrThrow(net.minecraft.core.registries.Registries.TRIAL_SPAWNER_CONFIG);
+        registry.listElements().sorted(java.util.Comparator.comparing(h -> h.key().identifier().toString())).forEach(h -> {
+            var json = net.minecraft.world.level.block.entity.trialspawner.TrialSpawnerConfig.DIRECT_CODEC.encodeStart(ops, h.value()).result();
             json.ifPresent(j -> out.add(h.key().identifier().toString(), j));
         });
         return out;

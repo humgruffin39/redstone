@@ -297,6 +297,8 @@ pub struct GameData {
     pub loot_tables: Map<String, Value>,
     /// The `predicate` registry, each loot condition as its codec writes it, by id.
     pub predicates: Map<String, Value>,
+    /// The `trial_spawner` registry, each configuration as its codec writes it, by id.
+    pub trial_spawners: Map<String, Value>,
     by_id: HashMap<String, u32>,
     item_by_id: HashMap<String, u32>,
     state_names: Vec<String>,
@@ -340,6 +342,8 @@ struct RawData {
     loot_tables: Map<String, Value>,
     #[serde(default)]
     predicates: Map<String, Value>,
+    #[serde(default)]
+    trial_spawners: Map<String, Value>,
     #[serde(default)]
     faces: Vec<[u16; 16]>,
     #[serde(default)]
@@ -544,6 +548,7 @@ impl GameData {
             block_state_providers: raw.block_state_providers,
             loot_tables: raw.loot_tables,
             predicates: raw.predicates,
+            trial_spawners: raw.trial_spawners,
             cooking: {
                 let mut c: Vec<_> = raw.recipes.iter().filter_map(crate::cooking::Cooking::from_json).collect();
                 c.sort_by(|a, b| a.id.cmp(&b.id));

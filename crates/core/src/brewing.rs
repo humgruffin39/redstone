@@ -47,7 +47,7 @@ fn potion_ingredient(v: &Value) -> Option<PotionIngredient> {
 }
 
 /// JSON as the game's codecs write it, read back as NBT: whole numbers as ints.
-pub(crate) fn json_to_nbt(v: &Value) -> Nbt {
+pub fn json_to_nbt(v: &Value) -> Nbt {
     match v {
         Value::Null => Nbt::Compound(Default::default()),
         Value::Bool(b) => Nbt::Byte(*b as i8),
