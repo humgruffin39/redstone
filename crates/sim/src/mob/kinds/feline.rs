@@ -97,7 +97,7 @@ fn ext_mut(sim: &mut Sim, i: usize) -> &mut FelineExt {
 
 /// The cat or ocelot state of mob `uid`.
 pub fn feline_ext(sim: &Sim, uid: u64) -> Option<&FelineExt> {
-    sim.index_of(uid).and_then(|i| sim.mob_ext::<FelineExt>(i))
+    sim.index_of(uid).filter(|&i| sim.is_mob(i)).and_then(|i| sim.mob_ext::<FelineExt>(i))
 }
 
 impl Sim {

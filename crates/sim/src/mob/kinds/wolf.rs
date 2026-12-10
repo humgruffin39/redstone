@@ -73,7 +73,7 @@ fn ext_mut(sim: &mut Sim, i: usize) -> &mut WolfExt {
 
 /// The wolf state of mob `uid`, if it is a wolf.
 pub fn wolf_ext(sim: &Sim, uid: u64) -> Option<&WolfExt> {
-    sim.index_of(uid).and_then(|i| sim.mob_ext::<WolfExt>(i))
+    sim.index_of(uid).filter(|&i| sim.is_mob(i)).and_then(|i| sim.mob_ext::<WolfExt>(i))
 }
 
 /// The `wolf_sound_variant` registry in id order, as `Registry.getRandom` sees it.

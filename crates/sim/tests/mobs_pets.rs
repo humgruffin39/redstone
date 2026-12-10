@@ -4,9 +4,10 @@
 
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
-use rdk_sim::mob::kinds::{feline_ext, parrot_ext, wolf_ext};
+
+use rdk_sim::mob::kinds::{feline_ext, fox_ext, parrot_ext, wolf_ext};
 use rdk_sim::world::Stack;
-use rdk_sim::{LegacyRandom, MobOptions, PlayerOptions, Rules, Sim, Slot};
+use rdk_sim::{EntityKind, LegacyRandom, MobOptions, PlayerOptions, Rules, Sim, Slot};
 use std::sync::{Arc, OnceLock};
 
 fn json() -> &'static str {
@@ -476,4 +477,164 @@ fn a_parrot_counts_its_ride_cooldown() {
     let p = t.summon("parrot", [0.5, 1.0, 0.5]);
     t.sim.run(101);
     assert_eq!(parrot_ext(&t.sim, p).unwrap().ride_cooldown_counter, 101);
+}
+
+// Foxes.
+
+fn items_of(t: &T, id: &str) -> u32 {
+    t.sim
+        .entities()
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Item { stack, .. } if e.alive && stack.item == format!("minecraft:{id}") => Some(stack.count),
+            _ => None,
+        })
+        .sum()
+}
+
+fn mouth(t: &T, uid: u64) -> Option<Stack> {
+    t.sim.living_by_id(uid).and_then(|l| l.item(Slot::MainHand).cloned())
+}
+
+/// `Fox.finalizeSpawn` takes red (no biomes), then `populateDefaultEquipmentSlots` draws from
+/// the level's generator: `nextFloat() < 0.2F`, then `nextFloat()` for the item (and
+/// `nextBoolean()` between a rabbit's foot and hide), then `Mob.finalizeSpawn`'s `triangle` and
+/// `nextFloat`.
+#[test]
+fn summoning_a_fox_draws_what_it_holds_from_the_level() {
+    let mut held = 0;
+    // Spread seeds: the first draws of nearby seeds are nearly the same.
+    for seed in (0..40).map(|n: i64| n.wrapping_mul(0x5DEECE66D_i64 * 7919)) {
+        let mut t = T::new();
+        t.sim.seed_level_random(seed);
+        let mut r = LegacyRandom::new(seed);
+        let f = t.summon("fox", [0.5, 1.0, 0.5]);
+        let expect = if r.next_float() < 0.2 {
+            let odds = r.next_float();
+            Some(if odds < 0.05 {
+                "emerald"
+            } else if odds < 0.2 {
+                "egg"
+            } else if odds < 0.4 {
+                if r.next_bool() { "rabbit_foot" } else { "rabbit_hide" }
+            } else if odds < 0.6 {
+                "wheat"
+            } else if odds < 0.8 {
+                "leather"
+            } else {
+                "feather"
+            })
+        } else {
+            None
+        };
+        r.triangle(0.0, 0.11485000000000001);
+        r.next_float();
+        assert_eq!(t.sim.level_random().next_long(), r.next_long(), "seed {seed}");
+        assert_eq!(mouth(&t, f).map(|s| s.item), expect.map(|i| format!("minecraft:{i}")), "seed {seed}");
+        assert_eq!(fox_ext(&t.sim, f).unwrap().variant, "red");
+        held += expect.is_some() as i32;
+    }
+    assert!(held > 0);
+}
+
+/// `Mob.aiStep`'s pickup with `Fox.canHoldItem` and `Fox.pickUpItem`: one of the stack goes in
+/// its mouth and the rest is dropped as a new item.
+#[test]
+fn a_fox_picks_up_one_of_a_stack() {
+    let mut t = T::new();
+    let f = t.summon("fox", [0.5, 1.0, 0.5]);
+    t.sim.living_by_id_mut(f).unwrap().equipment[Slot::MainHand as usize] = None;
+    t.sim.summon_item([0.5, 1.0, 0.5], [0.0; 3], "minecraft:sweet_berries", 5, 900_001);
+    t.sim.run(1);
+    assert_eq!(mouth(&t, f).map(|s| (s.item, s.count)), Some(("minecraft:sweet_berries".to_string(), 1)));
+    assert_eq!(items_of(&t, "sweet_berries"), 4);
+    assert_eq!(fox_ext(&t.sim, f).unwrap().ticks_since_eaten, 0);
+}
+
+/// `Fox.aiStep`: food in its mouth is eaten once `ticksSinceEaten` passes 600 (`canEat`: on the
+/// ground, no target, awake), and one is used up.
+#[test]
+fn a_fox_eats_the_food_in_its_mouth() {
+    let mut t = T::new();
+    let f = t.summon("fox", [0.5, 1.0, 0.5]);
+    t.sim.living_by_id_mut(f).unwrap().equipment[Slot::MainHand as usize] = Some(stack("sweet_berries", 2));
+    t.sim.run(601);
+    assert_eq!(mouth(&t, f).map(|s| s.count), Some(1));
+    assert_eq!(fox_ext(&t.sim, f).unwrap().ticks_since_eaten, 0);
+}
+
+/// `Fox.dropAllDeathLoot`: the item in its mouth is dropped when it dies.
+#[test]
+fn a_dying_fox_drops_what_it_holds() {
+    let mut t = T::new();
+    let f = t.summon("fox", [0.5, 1.0, 0.5]);
+    t.sim.living_by_id_mut(f).unwrap().equipment[Slot::MainHand as usize] = Some(stack("emerald", 1));
+    assert!(t.sim.damage_entity(f, "minecraft:generic_kill", 1000.0));
+    assert!(!t.alive(f));
+    assert_eq!(items_of(&t, "emerald"), 1);
+    assert!(mouth(&t, f).is_none());
+}
+
+/// `Fox.SleepGoal`: by day, under cover, with nothing alarming within 12, after its drawn wait
+/// (`nextInt(reducedTickDelay(140))`) and standing still, the fox falls asleep.
+#[test]
+fn a_fox_sleeps_under_cover_by_day() {
+    let mut t = T::new();
+    for x in -16..=16 {
+        for z in -16..=16 {
+            t.put((x, 3, z), "stone");
+        }
+    }
+    t.sim.set_clock(6000);
+    let f = t.summon("fox", [0.5, 1.0, 0.5]);
+    let mut slept = false;
+    for _ in 0..2000 {
+        t.sim.run(1);
+        if fox_ext(&t.sim, f).unwrap().is_sleeping() {
+            slept = true;
+            break;
+        }
+    }
+    assert!(slept);
+}
+
+/// `Fox.SleepGoal.canSleep` is false at night (`isBrightOutside`), so a fox under cover stays
+/// awake.
+#[test]
+fn a_fox_stays_awake_at_night() {
+    let mut t = T::new();
+    for x in -16..=16 {
+        for z in -16..=16 {
+            t.put((x, 3, z), "stone");
+        }
+    }
+    t.sim.set_clock(18000);
+    let f = t.summon("fox", [0.5, 1.0, 0.5]);
+    for _ in 0..600 {
+        t.sim.run(1);
+        assert!(!fox_ext(&t.sim, f).unwrap().is_sleeping());
+    }
+}
+
+/// `Fox.FoxBreedGoal.breed`: the cub trusts the player whose sweet berries made its parents
+/// fall in love (`addTrustedEntity(loveCause)`, once for the same player).
+#[test]
+fn a_fox_cub_trusts_the_player_who_bred_it() {
+    let mut t = T::new();
+    let pl = t.player([0.5, 1.0, 6.5], Some(("sweet_berries", 64)));
+    let a = t.summon("fox", [0.5, 1.0, 0.5]);
+    let b = t.summon("fox", [1.5, 1.0, 0.5]);
+    assert!(t.sim.interact_mob(a, pl, Slot::MainHand));
+    assert!(t.sim.interact_mob(b, pl, Slot::MainHand));
+    let mut cub = None;
+    for _ in 0..400 {
+        t.sim.run(1);
+        cub = t.sim.entities().iter().map(|e| e.uid).find(|&u| u != a && u != b && fox_ext(&t.sim, u).is_some());
+        if cub.is_some() {
+            break;
+        }
+    }
+    let cub = cub.expect("a cub");
+    assert_eq!(fox_ext(&t.sim, cub).unwrap().trusted, [Some(pl), None]);
+    assert!(t.sim.living_by_id(cub).unwrap().is_baby());
 }

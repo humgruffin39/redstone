@@ -100,7 +100,7 @@ fn ext_mut(sim: &mut Sim, i: usize) -> &mut ParrotExt {
 
 /// The parrot state of mob `uid`.
 pub fn parrot_ext(sim: &Sim, uid: u64) -> Option<&ParrotExt> {
-    sim.index_of(uid).and_then(|i| sim.mob_ext::<ParrotExt>(i))
+    sim.index_of(uid).filter(|&i| sim.is_mob(i)).and_then(|i| sim.mob_ext::<ParrotExt>(i))
 }
 
 impl Sim {
