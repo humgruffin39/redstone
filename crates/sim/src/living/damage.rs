@@ -286,11 +286,20 @@ impl Sim {
         true
     }
 
-    /// `LivingEntity.actuallyHurt`.
+    /// `actuallyHurt` of the entity's class: what a mob does before `LivingEntity.actuallyHurt`,
+    /// that, then what it does after.
     fn actually_hurt(&mut self, i: usize, src: &DamageSource, damage: f32) {
         if self.is_mob(i) {
             self.mob_on_actually_hurt(i, src, damage);
         }
+        self.living_actually_hurt(i, src, damage);
+        if self.is_mob(i) {
+            self.mob_after_actually_hurt(i, src, damage);
+        }
+    }
+
+    /// `LivingEntity.actuallyHurt`.
+    fn living_actually_hurt(&mut self, i: usize, src: &DamageSource, damage: f32) {
         if self.living_invulnerable_to(i, src) {
             return;
         }

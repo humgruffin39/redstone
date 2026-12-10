@@ -414,6 +414,12 @@ impl Sim {
         kind.on_actually_hurt(self, i, src, damage);
     }
 
+    /// What `actuallyHurt` does after `LivingEntity.actuallyHurt` for a mob: the type's own.
+    pub(crate) fn mob_after_actually_hurt(&mut self, i: usize, src: &DamageSource, damage: f32) {
+        let kind = self.mob_kind(i);
+        kind.after_actually_hurt(self, i, src, damage);
+    }
+
     /// `Mob.doHurtTarget`: the attack damage as `mob_attack` damage, and the extra knockback of
     /// `attack_knockback`, along the mob's yaw.
     pub fn mob_do_hurt_target(&mut self, i: usize, j: usize) -> bool {

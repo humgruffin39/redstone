@@ -323,6 +323,9 @@ pub trait MobKind: Debug + Sync {
     /// What `actuallyHurt` does before `LivingEntity.actuallyHurt`, beyond `Animal.resetLove`.
     fn on_actually_hurt(&self, _sim: &mut Sim, _i: usize, _src: &DamageSource, _damage: f32) {}
 
+    /// What the type's `actuallyHurt` does after calling `super.actuallyHurt`.
+    fn after_actually_hurt(&self, _sim: &mut Sim, _i: usize, _src: &DamageSource, _damage: f32) {}
+
     /// `getWalkTargetValue`.
     fn walk_target_value(&self, sim: &Sim, i: usize, pos: Pos) -> f32 {
         sim.default_walk_target_value(i, pos)

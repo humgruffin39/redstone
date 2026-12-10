@@ -196,46 +196,6 @@ pub fn roll_out(sim: &mut Sim, i: usize) {
     switch_to_state(sim, i, ArmadilloState::Idle);
 }
 
-/// Whether `LivingEntity.actuallyHurt` will leave the armadillo dead or dying, worked out before
-/// it runs (the simulator's hook comes before it, `Armadillo.actuallyHurt` acts after): armor,
-/// resistance and absorption, as `actuallyHurt` takes them.
-fn dies_from(sim: &mut Sim, i: usize, src: &DamageSource, damage: f32) -> bool {
-    if sim.living(i).dead_or_dying() {
-        return true;
-    }
-    if sim.living_invulnerable_to(i, src) {
-        return false;
-    }
-    let l = sim.living(i);
-    let mut dmg = damage;
-    if !src.is("minecraft:bypasses_armor") {
-        // `CombatRules.getDamageAfterAbsorb`.
-        let armor = l.attributes.value("minecraft:armor").floor() as i32 as f32;
-        let toughness = 2.0f32 + l.attributes.value("minecraft:armor_toughness") as f32 / 4.0f32;
-        let real = (armor - dmg / toughness).clamp(armor * 0.2f32, 20.0f32);
-        dmg *= 1.0f32 - real / 25.0f32;
-    }
-    if !src.is("minecraft:bypasses_effects") {
-        if let Some(r) = l.effect("minecraft:resistance")
-            && !src.is("minecraft:bypasses_resistance")
-        {
-            let absorb = 25 - (r.amplifier + 1) * 5;
-            dmg = (dmg * absorb as f32 / 25.0f32).max(0.0);
-        }
-        let armored = [crate::living::Slot::Feet, crate::living::Slot::Legs, crate::living::Slot::Chest]
-            .into_iter()
-            .chain([crate::living::Slot::Head, crate::living::Slot::Body])
-            .any(|s| l.item(s).is_some());
-        if dmg > 0.0 && armored && !src.is("minecraft:bypasses_enchantments") {
-            let p = sim.entities[i].block_pos();
-            sim.note(p, "whether a hurt armadillo in armor dies leaves out protection enchantments");
-        }
-    }
-    let l = sim.living(i);
-    let left = (dmg.max(0.0) - l.absorption).max(0.0);
-    l.health - left <= 0.0
-}
-
 /// `ArmadilloAi.ARMADILLO_ROLLING_OUT`: with no danger detected recently, a scared armadillo
 /// rolls out.
 #[derive(Clone, Debug)]
@@ -491,11 +451,11 @@ impl MobKind for Armadillo {
         sim.living_hurt_server(i, src, amount)
     }
 
-    /// `Armadillo.actuallyHurt`, which acts after `LivingEntity.actuallyHurt` unless that left it
-    /// dead: hurt by a living entity, it remembers danger for 80 ticks and rolls up if it can;
-    /// hurt by fire and the like, it rolls out.
-    fn on_actually_hurt(&self, sim: &mut Sim, i: usize, src: &DamageSource, damage: f32) {
-        if sim.mob(i).no_ai || dies_from(sim, i, src, damage) {
+    /// `Armadillo.actuallyHurt`, after `LivingEntity.actuallyHurt`, unless that left it dead: hurt
+    /// by a living entity, it remembers danger for 80 ticks and rolls up if it can; hurt by fire
+    /// and the like, it rolls out.
+    fn after_actually_hurt(&self, sim: &mut Sim, i: usize, src: &DamageSource, _damage: f32) {
+        if sim.mob(i).no_ai || sim.living(i).dead_or_dying() {
             return;
         }
         let by_living = src.causing.and_then(|u| sim.index_of(u)).is_some_and(|j| sim.is_living(j));
