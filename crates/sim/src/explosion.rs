@@ -311,7 +311,8 @@ impl Sim {
     }
 
     /// `ServerExplosion.hurtEntities`: every entity near enough is hurt and pushed by how much of
-    /// it the centre sees. Damage to mobs and players is not simulated; items take it.
+    /// it the centre sees; living entities resist the push by their explosion knockback
+    /// resistance.
     fn hurt_entities(&mut self, b: &Boom) {
         if b.radius < 1.0e-5f32 {
             return;
@@ -331,7 +332,9 @@ impl Sim {
         let blocklike = self.affects_blocklike(b);
         for i in found {
             // `ignoreExplosion`: items stay out of explosions that leave blocks be.
-            if matches!(self.entities[i].kind, EntityKind::Item { .. }) && !blocklike {
+            if matches!(self.entities[i].kind, EntityKind::Item { .. }) && !blocklike
+                || self.ignores_explosion(i, blocklike)
+            {
                 continue;
             }
             let p = self.entities[i].pos;
@@ -358,9 +361,20 @@ impl Sim {
             let pow = (1.0 - d) * exposure as f64;
             let amount = ((pow * pow + pow) / 2.0 * 7.0 * dr + 1.0) as f32;
             if !wind {
-                self.hurt(i, b.damage, amount);
+                let src = crate::living::DamageSource {
+                    kind: b.damage,
+                    direct: b.source.map(|s| self.entities[s].uid),
+                    causing: None,
+                    at: None,
+                };
+                self.hurt_by(i, &src, amount);
             }
-            let knockback_power = (1.0 - dist) * exposure as f64 * knockback_multiplier as f64 * (1.0 - 0.0);
+            let resistance = if self.is_living(i) {
+                self.living(i).attributes.value("minecraft:explosion_knockback_resistance")
+            } else {
+                0.0
+            };
+            let knockback_power = (1.0 - dist) * exposure as f64 * knockback_multiplier as f64 * (1.0 - resistance);
             let knockback = direction.map(|v| v * knockback_power);
             // `pushFromExplosion`.
             if knockback.iter().all(|v| v.is_finite()) {

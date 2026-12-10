@@ -116,6 +116,9 @@ impl Sim {
     /// `ItemEntity.fireImmune`: an item resisting `in_fire` never catches fire. Primed TNT's
     /// entity type is `fireImmune`.
     pub(crate) fn fire_immune(&self, i: usize) -> bool {
+        if let EntityKind::Living(l) = &self.entities[i].kind {
+            return l.info.fire_immune;
+        }
         matches!(self.entities[i].kind, EntityKind::PrimedTnt { .. }) || self.resists(i, "minecraft:in_fire")
     }
 
@@ -132,8 +135,12 @@ impl Sim {
         }
     }
 
-    /// `Entity.igniteForTicks`.
+    /// `Entity.igniteForTicks`, and `LivingEntity`'s, scaled by `burning_time`.
     fn ignite(&mut self, i: usize, ticks: i32) {
+        if self.is_living(i) {
+            self.ignite_living(i, ticks);
+            return;
+        }
         if self.entities[i].fire < ticks {
             self.entities[i].fire = ticks;
         }
@@ -141,6 +148,9 @@ impl Sim {
 
     /// `Entity.hurtServer`: only items take damage among the entities the simulator moves.
     pub(crate) fn hurt(&mut self, i: usize, source: &'static str, amount: f32) -> bool {
+        if self.is_living(i) {
+            return self.living_hurt(i, &crate::living::DamageSource::of(source), amount);
+        }
         if self.entities[i].alive && matches!(self.entities[i].kind, EntityKind::Boat(_)) {
             return self.boat_hurt(i, source, amount);
         }
@@ -197,7 +207,22 @@ impl Sim {
                 break;
             }
             match act {
-                Act::Effect(Effect::Freeze | Effect::ClearFreeze) => {}
+                // `InsideBlockEffectType.FREEZE`: in powder snow, freezing up to 140 ticks if it can.
+                Act::Effect(Effect::Freeze) => {
+                    if self.is_living(i) {
+                        let can = self.can_freeze(i);
+                        let l = self.living_mut(i);
+                        l.in_powder_snow = true;
+                        if can {
+                            l.ticks_frozen = (l.ticks_frozen + 1).min(140);
+                        }
+                    }
+                }
+                Act::Effect(Effect::ClearFreeze) => {
+                    if self.is_living(i) {
+                        self.living_mut(i).ticks_frozen = 0;
+                    }
+                }
                 Act::Effect(Effect::FireIgnite) => {
                     // `BaseFireBlock.fireIgnite`.
                     if !self.fire_immune(i) {
@@ -219,8 +244,14 @@ impl Sim {
                     self.hurt(i, source, amount);
                 }
                 Act::LavaHurt => {
-                    if !self.fire_immune(i) {
-                        self.hurt(i, "minecraft:lava", 4.0);
+                    // `lavaHurt`: a hurt living entity that is not silent hisses, its pitch drawn
+                    // (`2.0F + random.nextFloat() * 0.4F`).
+                    if !self.fire_immune(i)
+                        && self.hurt(i, "minecraft:lava", 4.0)
+                        && self.is_living(i)
+                        && !self.living(i).silent
+                    {
+                        self.entities[i].random.next_float();
                     }
                 }
                 // `mayInteract` holds for every entity the simulator has: its projectiles have no

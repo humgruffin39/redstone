@@ -404,7 +404,7 @@ impl Sim {
         // `hurtTime` and `damage` count down; they only matter to hits, which are not simulated.
         // `checkBelowWorld`.
         if self.entities[i].pos[1] < (crate::world::MIN_Y - 64) as f64 {
-            self.entities[i].alive = false;
+            self.remove_entity(i);
             return false;
         }
         // `computeSpeed` only feeds `getKnownMovement`, which is for clients and riders.
@@ -486,10 +486,12 @@ impl Sim {
     /// `applyNaturalSlowdown` of each minecart class.
     fn natural_slowdown(&mut self, i: usize, v: [f64; 3]) -> [f64; 3] {
         let water = self.is_in_water(i);
+        let vehicle = !self.entities[i].passengers.is_empty();
         let kind = self.cart(i).kind;
         let base = |v: [f64; 3]| {
-            // `AbstractMinecart.applyNaturalSlowdown`, with no rider (`getSlowdownFactor`).
-            let f = 0.96;
+            // `AbstractMinecart.applyNaturalSlowdown`, slowing less with a rider
+            // (`getSlowdownFactor`).
+            let f = if vehicle { 0.997 } else { 0.96 };
             let n = [v[0] * f, v[1] * 0.0, v[2] * f];
             let w = 0.95f32 as f64;
             if water { [n[0] * w, n[1] * w, n[2] * w] } else { n }
@@ -578,7 +580,7 @@ impl Sim {
         }
         let pow = 2.0f64.min(horizontal(m));
         *v = [pow * xd / length, m[1], pow * zd / length];
-        // A player riding it would push it here; riders are not simulated.
+        // A player riding it would push it here; no player rides here.
         if halt_track {
             let m = *v;
             *v = if horizontal(m) < 0.03 { [0.0; 3] } else { [m[0] * 0.5, m[1] * 0.0, m[2] * 0.5] };
@@ -597,10 +599,11 @@ impl Sim {
             ((x - x0) * xd + (z - z0) * zd) * 2.0
         };
         self.set_entity_pos(i, [x0 + xd * progress, y, z0 + zd * progress]);
-        // No rider, so the scale is 1.
+        // Slower with a rider.
+        let scale = if self.entities[i].passengers.is_empty() { 1.0 } else { 0.75 };
         let max = self.cart_max_speed(i);
         let m = self.entities[i].vel;
-        self.minecart_move(i, [clamp(m[0], -max, max), 0.0, clamp(m[2], -max, max)]);
+        self.minecart_move(i, [clamp(scale * m[0], -max, max), 0.0, clamp(scale * m[2], -max, max)]);
         let p = self.entities[i].pos;
         let (fx, fz) = (cell(p[0]) - pos.x, cell(p[2]) - pos.z);
         if e0[1] != 0 && fx == e0[0] && fz == e0[2] {
@@ -730,41 +733,52 @@ impl Sim {
             }
             // `Minecart.activateMinecart` throws its riders out and shakes it, which only players
             // see; the others do nothing.
+            CartKind::Minecart if powered && !self.entities[i].passengers.is_empty() => self.eject_passengers(i),
             _ => {}
         }
     }
 
     /// `OldMinecartBehavior.pushAndPickupEntities`: a plain minecart moving fast enough picks up
-    /// what it can carry and pushes the rest it touches; any other pushes only minecarts.
+    /// what it can carry (anything pushable but a player, an iron golem or a minecart, boats too)
+    /// and pushes the rest it touches; any other pushes only minecarts.
     fn push_and_pickup_entities(&mut self, i: usize) {
         let b = self.entities[i].aabb();
         let r = 0.2f32 as f64;
         let hitbox = [b[0] - r, b[1], b[2] - r, b[3] + r, b[4], b[5] + r];
         let v = self.entities[i].vel;
         if self.cart(i).kind == CartKind::Minecart && v[0] * v[0] + v[2] * v[2] >= 0.01 {
-            for j in self.entities_in(&hitbox, crate::entity::is_pushable) {
-                if j == i {
+            for j in self.entities_in(&hitbox, |e| self.pushable(e)) {
+                if j == i || !self.entities[i].alive {
                     continue;
                 }
-                if matches!(self.entities[j].kind, EntityKind::Minecart(_)) {
-                    self.minecart_push(j, i);
+                let carry = !matches!(self.entities[j].kind, EntityKind::Minecart(_))
+                    && self.entity_type_id(j) != "minecraft:iron_golem"
+                    && self.entities[i].passengers.is_empty()
+                    && self.entities[j].vehicle.is_none();
+                if carry {
+                    self.entity_start_riding(j, i, false);
                 } else {
-                    let at = self.entities[i].block_pos();
-                    self.note(at, "a moving minecart picks up a boat to carry, which the simulator does not copy");
+                    self.entity_pushed_by(j, i);
                 }
             }
             return;
         }
-        let found = self.entities_in(&hitbox, |e| matches!(e.kind, EntityKind::Minecart(_)));
+        let uid = self.entities[i].uid;
+        let found = self.entities_in(&hitbox, |e| matches!(e.kind, EntityKind::Minecart(_)) && self.pushable(e));
         for j in found {
-            if j != i {
+            if j != i && self.entities[j].vehicle != Some(uid) {
                 self.minecart_push(j, i);
             }
         }
     }
 
-    /// `AbstractMinecart.push(Entity)`: minecart `this` is pushed by minecart `by`.
-    fn minecart_push(&mut self, this: usize, by: usize) {
+    /// `AbstractMinecart.push(Entity)`: minecart `this` is pushed by entity `by`; a minecart
+    /// pushes back through `pushOtherMinecart`, anything else is shoved a quarter as hard.
+    pub(crate) fn minecart_push(&mut self, this: usize, by: usize) {
+        let by_uid = self.entities[by].uid;
+        if self.entities[this].passengers.contains(&by_uid) {
+            return;
+        }
         if self.entities[by].no_physics || self.entities[this].no_physics {
             return;
         }
@@ -785,7 +799,16 @@ impl Sim {
         za *= 0.1f32 as f64;
         xa *= 0.5;
         za *= 0.5;
-        self.push_other_minecart(this, by, xa, za);
+        if matches!(self.entities[by].kind, EntityKind::Minecart(_)) {
+            self.push_other_minecart(this, by, xa, za);
+        } else {
+            let v = &mut self.entities[this].vel;
+            v[0] -= xa;
+            v[2] -= za;
+            let v = &mut self.entities[by].vel;
+            v[0] += xa / 4.0;
+            v[2] += za / 4.0;
+        }
     }
 
     /// `AbstractMinecart.pushOtherMinecart` without the experiment: only a minecart facing the
@@ -864,7 +887,7 @@ impl Sim {
     fn tnt_cart_explode(&mut self, i: usize, speed_sqr: f64) {
         if !self.tnt_explodes() {
             if self.cart(i).fuse > -1 {
-                self.entities[i].alive = false;
+                self.remove_entity(i);
             }
             return;
         }
@@ -880,7 +903,7 @@ impl Sim {
             self.chance(pos, "a TNT minecart's explosion power is drawn by chance");
         }
         self.tnt_minecart_explosion(i, at, power);
-        self.entities[i].alive = false;
+        self.remove_entity(i);
     }
 
     /// The hook for `level.explode(minecart, source, null, x, y, z, power, false,

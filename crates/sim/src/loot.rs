@@ -28,6 +28,8 @@ pub(crate) struct LootParams {
     pub explosive_source: bool,
     /// `LootParams.withDynamicDrop`: the stacks a `dynamic` entry of that name gives.
     pub dynamic: Vec<(&'static str, Vec<Stack>)>,
+    /// Whether `THIS_ENTITY` is on fire, for a dying entity's `entity_properties` flags.
+    pub on_fire: bool,
 }
 
 impl LootParams {
@@ -41,6 +43,7 @@ impl LootParams {
             explosion_radius: None,
             explosive_source: false,
             dynamic: Vec::new(),
+            on_fire: false,
         }
     }
 }
@@ -299,6 +302,7 @@ impl Sim {
                         explosion_radius: cx.params.explosion_radius,
                         explosive_source: cx.params.explosive_source,
                         dynamic: Vec::new(),
+                        on_fire: cx.params.on_fire,
                     };
                     self.loot_table(id, &p)
                 } else {
@@ -406,6 +410,8 @@ impl Sim {
                     other => cx.unknown.push(format!("the bonus formula {other}")),
                 }
             }
+            // `EnchantedCountIncreaseFunction`: no attacker, so nothing more.
+            "enchanted_count_increase" => {}
             "limit_count" => {
                 // `IntLimit.clamp`: the bounds given, each read when it applies.
                 let limit = f.get("limit");
@@ -664,6 +670,14 @@ impl Sim {
                 match c.get("predicate") {
                     None => true,
                     Some(p) if p.as_object().is_some_and(|m| m.is_empty()) => entity,
+                    // A dying entity's `flags.is_on_fire`.
+                    Some(p)
+                        if p.as_object().is_some_and(|m| m.len() == 1)
+                            && p.get("flags").and_then(Value::as_object).is_some_and(|f| f.len() == 1)
+                            && p.pointer("/flags/is_on_fire").is_some_and(Value::is_boolean) =>
+                    {
+                        entity && p.pointer("/flags/is_on_fire").and_then(Value::as_bool) == Some(params.on_fire)
+                    }
                     Some(_) => {
                         cx.unknown.push("a condition on the breaking entity".to_string());
                         false
@@ -687,6 +701,14 @@ impl Sim {
                 true
             }
             "inverted" => c.get("term").is_some_and(|t| !self.loot_test(t, cx)),
+            // `LootItemKilledByPlayerCondition`: nothing here is a player.
+            "killed_by_player" => false,
+            // `LootItemRandomChanceWithEnchantedBonusCondition`: with no attacker, the chance
+            // without the enchantment.
+            "random_chance_with_enchanted_bonus" => {
+                let p = c.get("unenchanted_chance").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+                self.loot_float(cx) < p
+            }
             other => {
                 cx.unknown.push(format!("the condition {other}"));
                 false

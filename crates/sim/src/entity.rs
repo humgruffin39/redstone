@@ -48,6 +48,8 @@ pub enum EntityKind {
     PrimedTnt { fuse: i32, power: f32, by_player: bool },
     /// `AbstractBoat` and its subclasses, rafts and chest boats among them.
     Boat(Box<crate::boat::Boat>),
+    /// `LivingEntity` and its subclasses: see the `living` module.
+    Living(Box<crate::living::Living>),
 }
 
 /// An entity the simulator moves.
@@ -93,6 +95,14 @@ pub struct Entity {
     /// `portalCooldown` and `portalProcess`.
     pub(crate) portal_cooldown: i32,
     pub(crate) portal: Option<crate::portal::Process>,
+    /// `vehicle` and `passengers`, by entity id, the passengers in order.
+    pub(crate) vehicle: Option<u64>,
+    pub(crate) passengers: Vec<u64>,
+    /// `boardingCooldown` and `invulnerableTime`.
+    pub(crate) boarding_cooldown: i32,
+    pub(crate) invulnerable_time: i32,
+    /// Whether the last fluid update found its eyes in water (`isEyeInFluid(WATER)`).
+    pub(crate) eye_in_water: bool,
     /// The entity section it is in and when it arrived there, for query order.
     section: (i32, i32, i32),
     arrived: u64,
@@ -103,20 +113,11 @@ pub(crate) fn can_be_collided_with(e: &Entity) -> bool {
     matches!(e.kind, EntityKind::Boat(_))
 }
 
-/// `Entity.isPushable`.
+/// `Entity.isPushable` of the vehicles; living entities ask `Sim::pushable`.
 pub(crate) fn is_pushable(e: &Entity) -> bool {
     matches!(e.kind, EntityKind::Boat(_) | EntityKind::Minecart(_))
 }
 
-/// `Entity.canCollideWith`: vehicles also bump into what can be pushed (`canVehicleCollide`), and
-/// a wind charge passes through other wind charges.
-pub(crate) fn can_collide_with(me: &Entity, other: &Entity) -> bool {
-    match me.kind {
-        EntityKind::Boat(_) | EntityKind::Minecart(_) => can_be_collided_with(other) || is_pushable(other),
-        EntityKind::WindCharge { .. } => !matches!(other.kind, EntityKind::WindCharge { .. }) && can_be_collided_with(other),
-        _ => can_be_collided_with(other),
-    }
-}
 
 pub(crate) fn cell(v: f64) -> i32 {
     v.floor() as i32
@@ -147,6 +148,7 @@ impl Entity {
             EntityKind::SmallFireball { .. } | EntityKind::WindCharge { .. } => (0.3125, 0.3125),
             EntityKind::PrimedTnt { .. } => (0.98, 0.98),
             EntityKind::Boat(_) => (crate::boat::WIDTH, crate::boat::HEIGHT),
+            EntityKind::Living(ref l) => l.size(),
         }
     }
 
@@ -159,6 +161,7 @@ impl Entity {
             EntityKind::Arrow { .. } => 0.13,
             EntityKind::WindCharge { .. } => 0.0,
             EntityKind::Boat(_) => crate::boat::HEIGHT,
+            EntityKind::Living(ref l) => l.eye_height(),
             EntityKind::Minecart(_)
             | EntityKind::Thrown { .. }
             | EntityKind::Firework { .. }
@@ -206,6 +209,14 @@ impl Entity {
             EntityKind::Thrown { what: Throwable::ExperienceBottle, .. } => 0.07,
             EntityKind::Thrown { .. } => 0.03,
             EntityKind::SmallFireball { .. } | EntityKind::WindCharge { .. } | EntityKind::Firework { .. } => 0.0,
+            // `LivingEntity.getDefaultGravity`: the `gravity` attribute.
+            EntityKind::Living(ref l) => {
+                if l.no_gravity {
+                    0.0
+                } else {
+                    l.attributes.value("minecraft:gravity")
+                }
+            }
         }
     }
 }
@@ -219,6 +230,8 @@ pub(crate) struct CollCtx {
     pub(crate) fall_distance: f64,
     /// The entity itself, whose own box it never collides with; `None` for no entity.
     pub(crate) who: Option<usize>,
+    /// `PowderSnowBlock.canEntityWalkOnPowderSnow` for the entity.
+    pub(crate) walks_on_snow: bool,
 }
 
 /// `ClipContext.Block`: the shape a ray meets in each block.
@@ -381,6 +394,11 @@ impl Sim {
             last_moves: Vec::new(),
             portal_cooldown: 0,
             portal: None,
+            vehicle: None,
+            passengers: Vec::new(),
+            boarding_cooldown: 0,
+            invulnerable_time: 0,
+            eye_in_water: false,
             section,
             arrived,
         });
@@ -425,6 +443,7 @@ impl Sim {
             falling_block: matches!(e.kind, EntityKind::FallingBlock { .. }),
             fall_distance: e.fall_distance,
             who: Some(i),
+            walks_on_snow: self.walks_on_powder_snow(i),
         }
     }
 
@@ -446,11 +465,14 @@ impl Sim {
             return if low { vec![[0.0, 0.0, 0.0, 1.0, 0.125, 1.0]] } else { Vec::new() };
         }
         if self.p.info(s).is_a("PowderSnowBlock") {
-            // `PowderSnowBlock.getCollisionShape`: no entity the simulator moves walks on it.
+            // `PowderSnowBlock.getCollisionShape`: solid for a falling block, and for an entity in
+            // leather boots (or of a type that walks on it) standing above it, which is never
+            // descending here.
             if ctx.fall_distance > 2.5 {
                 return vec![[0.0, 0.0, 0.0, 1.0, 0.9f32 as f64, 1.0]];
             }
-            return if ctx.falling_block { vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]] } else { Vec::new() };
+            let solid = ctx.falling_block || ctx.walks_on_snow && above(1.0);
+            return if solid { vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]] } else { Vec::new() };
         }
         self.offset_boxes(s, p, self.p.data.boxes(s).to_vec())
     }
@@ -498,15 +520,80 @@ impl Sim {
         let me = source.map(|i| &self.entities[i]);
         self.entities_in(&test, |o| match me {
             None => can_be_collided_with(o),
-            Some(me) => !std::ptr::eq(me, o) && can_collide_with(me, o),
+            Some(me) => !std::ptr::eq(me, o) && self.can_collide_with(me, o),
         })
         .into_iter()
         .map(|j| self.entities[j].aabb())
         .collect()
     }
 
+    /// `Entity.isPushable`, for any entity: a living one while alive and off ladders, never an
+    /// armor stand.
+    pub(crate) fn pushable(&self, e: &Entity) -> bool {
+        match &e.kind {
+            EntityKind::Living(l) => {
+                l.armor_stand.is_none() && e.alive && l.health > 0.0 && !self.climbable_at(e.block_pos())
+            }
+            _ => is_pushable(e),
+        }
+    }
+
+    /// The vehicle at the bottom of what `e` rides.
+    fn root_vehicle(&self, e: &Entity) -> u64 {
+        let mut uid = e.uid;
+        let mut up = e.vehicle;
+        while let Some(v) = up {
+            uid = v;
+            up = self.entities.iter().find(|o| o.uid == v).and_then(|o| o.vehicle);
+        }
+        uid
+    }
+
+    /// `isPassengerOfSameVehicle`: whether both have the same root vehicle (themselves when
+    /// riding nothing).
+    pub(crate) fn same_vehicle_e(&self, a: &Entity, b: &Entity) -> bool {
+        self.root_vehicle(a) == self.root_vehicle(b)
+    }
+
+    /// `Entity.canCollideWith`: vehicles also bump into what can be pushed, unless it rides
+    /// with them (`canVehicleCollide`), and a wind charge passes through other wind charges.
+    pub(crate) fn can_collide_with(&self, me: &Entity, other: &Entity) -> bool {
+        match me.kind {
+            EntityKind::Boat(_) | EntityKind::Minecart(_) => {
+                (can_be_collided_with(other) || self.pushable(other)) && !self.same_vehicle_e(me, other)
+            }
+            EntityKind::WindCharge { .. } => {
+                !matches!(other.kind, EntityKind::WindCharge { .. }) && can_be_collided_with(other)
+            }
+            _ => can_be_collided_with(other),
+        }
+    }
+
+    /// `entity.push(this)`: entity `j`'s own `push(Entity)` for entity `i`.
+    pub(crate) fn entity_pushed_by(&mut self, j: usize, i: usize) {
+        match self.entities[j].kind {
+            EntityKind::Minecart(_) => self.minecart_push(j, i),
+            EntityKind::Boat(_) => {
+                // `AbstractBoat.push`.
+                let (mine, theirs) = (self.entities[j].aabb(), self.entities[i].aabb());
+                let ok = if matches!(self.entities[i].kind, EntityKind::Boat(_)) {
+                    theirs[1] < mine[4]
+                } else {
+                    theirs[1] <= mine[1]
+                };
+                if ok {
+                    self.entity_push(j, i);
+                }
+            }
+            _ => self.entity_push(j, i),
+        }
+    }
+
     /// `Entity.push(Entity)`: entities `i` and `j` shove each other apart.
     pub(crate) fn entity_push(&mut self, i: usize, j: usize) {
+        if self.same_vehicle_e(&self.entities[i], &self.entities[j]) {
+            return;
+        }
         if self.entities[i].no_physics || self.entities[j].no_physics {
             return;
         }
@@ -524,12 +611,12 @@ impl Sim {
         za *= pow;
         xa *= 0.05f32 as f64;
         za *= 0.05f32 as f64;
-        if is_pushable(&self.entities[i]) {
+        if self.entities[i].passengers.is_empty() && self.pushable(&self.entities[i]) {
             let v = &mut self.entities[i].vel;
             v[0] -= xa;
             v[2] -= za;
         }
-        if is_pushable(&self.entities[j]) {
+        if self.entities[j].passengers.is_empty() && self.pushable(&self.entities[j]) {
             let v = &mut self.entities[j].vel;
             v[0] += xa;
             v[2] += za;
@@ -735,8 +822,7 @@ impl Sim {
             self.entities[i].stuck = [0.0; 3];
             self.entities[i].vel = [0.0; 3];
         }
-        let b = self.entities[i].aabb();
-        let movement = self.move_box(&b, delta, &self.coll_ctx(i));
+        let movement = self.collide_entity(i, delta);
         let len = len_sqr(movement);
         if len > EPS || len_sqr(delta) - len < EPS {
             if self.entities[i].fall_distance != 0.0 && len >= 1.0 {
@@ -768,12 +854,17 @@ impl Sim {
         self.check_support(i, below, movement);
         let effect_pos = self.on_pos(i, 0.2f32 as f64);
         let effect = self.get(effect_pos);
-        self.check_fall_damage(i, movement[1], effect);
+        self.check_fall_damage(i, movement[1], effect, effect_pos);
         if !self.entities[i].alive {
             return;
         }
         if moved_vertically && self.entities[i].vertical_collision || self.entities[i].horizontal_collision {
             self.restitute(i, effect, x_hit, z_hit, movement);
+        }
+        // `applyMovementEmissionAndPlaySound`: living entities emit `MovementEmission.ALL`, the
+        // others nothing.
+        if self.is_living(i) && self.entities[i].vehicle.is_none() {
+            self.living_movement_emission(i, movement, effect_pos);
         }
         let speed = self.speed_factor(i) as f64;
         let v = &mut self.entities[i].vel;
@@ -793,10 +884,21 @@ impl Sim {
 
     /// `Entity.checkFallDamage`: falling adds up until the entity lands on `on`, which then
     /// feels the fall.
-    fn check_fall_damage(&mut self, i: usize, dy: f64, on: StateId) {
+    fn check_fall_damage(&mut self, i: usize, dy: f64, on: StateId, at: Pos) {
         if let EntityKind::Boat(_) = self.entities[i].kind {
             self.boat_fall(i, dy);
             return;
+        }
+        let living = self.is_living(i);
+        if living {
+            // `LivingEntity.checkFallDamage`: the fluids again unless in water, and the boots'
+            // enchantments where it lands; the landing dust draws nothing.
+            if !self.is_in_water(i) {
+                self.fluid_interaction(i);
+            }
+            if self.entities[i].on_ground && self.entities[i].fall_distance > 0.0 {
+                self.location_changed(i);
+            }
         }
         if !self.is_in_water(i) && dy < 0.0 {
             self.entities[i].fall_distance -= dy as f32 as f64;
@@ -804,77 +906,133 @@ impl Sim {
         if self.entities[i].on_ground {
             let fall = self.entities[i].fall_distance;
             if fall > 0.0 {
-                self.fall_on(i, on, fall);
+                self.fall_on(i, on, at, fall);
+                if !self.entities[i].alive {
+                    return;
+                }
                 let state = self.entities[i].support.map_or(on, |p| self.get(p));
                 self.entity_event(i, GameEvent::HitGround, Some(state));
             }
             self.entities[i].fall_distance = 0.0;
         }
+        if living && self.entities[i].on_ground {
+            self.living_mut(i).last_climbable = None;
+        }
     }
 
-    /// `Block.fallOn` and its overrides, for the entities the simulator moves: only a falling
-    /// block takes notice, through `causeFallDamage`, which ignores the damage modifier.
-    fn fall_on(&mut self, i: usize, on: StateId, fall: f64) {
+    /// `Block.fallOn` and its overrides, each ending in `causeFallDamage` with its own damage
+    /// modifier and source.
+    fn fall_on(&mut self, i: usize, on: StateId, at: Pos, fall: f64) {
+        use crate::living::DamageSource;
+        let living = self.is_living(i);
         if self.p.info(on).is_a("FarmlandBlock") {
-            // `FarmlandBlock.fallOn` draws from the level's generator for any entity; only a
-            // living one could trample it.
-            self.random.next_float();
+            // `level.getRandom().nextFloat() < fallDistance - 0.5`, drawn for any entity; only a
+            // big enough living one tramples it, when mobs may grief.
+            let roll = self.random.next_float();
+            if (roll as f64) < fall - 0.5 && living {
+                self.chance(at, "whether a landing entity tramples farmland is drawn by chance");
+                let (w, h) = self.entities[i].size();
+                if self.rule_on("mob_griefing", true) && w * w * h > 0.512f32 {
+                    self.farmland_to_dirt(on, at);
+                    let uid = self.entities[i].uid;
+                    let new = self.get(at);
+                    let c = [at.x as f64 + 0.5, at.y as f64 + 0.5, at.z as f64 + 0.5];
+                    self.game_event(GameEvent::BlockChange, c, Context::of(Some(Source::Entity(uid)), Some(new)));
+                }
+            }
+        }
+        if self.p.info(on).id == "minecraft:turtle_egg" && !self.entity_type_is(i, "minecraft:zombies") {
+            self.destroy_egg(i, on, at, 3);
+            if !self.entities[i].alive {
+                return;
+            }
         }
         let info = self.p.info(on);
-        let fall = if info.is_a("PowderSnowBlock") {
-            // It only sounds for living entities.
+        let fall_src = DamageSource::of("minecraft:fall");
+        let (fall, modifier, src) = if info.is_a("PowderSnowBlock") {
+            // Only a fall sound, for a living entity.
             return;
-        } else if info.is_a("HayBlock") || info.is_a("HoneyBlock") || info.is_a("SlimeBlock") {
-            // Slime does not hold back a bounce for these entities, and honey only adds sound.
-            fall
+        } else if info.is_a("SlimeBlock") {
+            // Nobody here holds back a bounce.
+            (fall, 0.0f32, fall_src)
+        } else if info.is_a("HayBlock") || info.is_a("HoneyBlock") {
+            (fall, 0.2, fall_src)
         } else if info.is_a("PointedDripstoneBlock")
             && self.p.data.get(on, "vertical_direction") == Some("up")
             && self.p.data.get(on, "thickness") == Some("tip")
         {
-            fall + 2.5
+            (fall + 2.5, 2.0, DamageSource::of("minecraft:stalagmite"))
         } else {
             // `getFallDistanceReduction`: beds and shelf mushrooms halve the fall.
             let reduction = if info.is_a("BedBlock") || info.is_a("ShelfMushroomBlock") { 0.5f32 } else { 0.0 };
-            fall * (1.0f32 - reduction) as f64
+            (fall * (1.0f32 - reduction) as f64, 1.0, fall_src)
         };
-        match self.entities[i].kind {
-            EntityKind::FallingBlock { .. } => self.falling_fall_damage(i, fall),
-            EntityKind::Minecart(_) => self.minecart_fall_damage(i, fall),
-            _ => {}
+        self.cause_fall_damage(i, fall, modifier, &src);
+    }
+
+    /// `TurtleEggBlock.destroyEgg`: a living entity other than a turtle or bat may crack an
+    /// egg, one time in `randomness`, when mobs may grief.
+    pub(crate) fn destroy_egg(&mut self, i: usize, s: StateId, at: Pos, randomness: i32) {
+        let id = self.entity_type_id(i);
+        let can = self.is_living(i) && id != "minecraft:turtle" && id != "minecraft:bat" && self.rule_on("mob_griefing", true);
+        if !can {
+            return;
+        }
+        // `level.getRandom().nextInt(randomness) == 0`.
+        let roll = self.random.next_int(randomness);
+        self.chance(at, "whether an entity on turtle eggs cracks one is drawn by chance");
+        if roll != 0 {
+            return;
+        }
+        // `decreaseEggs`: `0.9F + level.getRandom().nextFloat() * 0.2F` for the sound first.
+        self.random.next_float();
+        let eggs = self.p.data.get(s, "eggs").and_then(|v| v.parse::<i32>().ok()).unwrap_or(1);
+        if eggs <= 1 {
+            self.destroy_block(at, false, crate::level::UPDATE_LIMIT);
+        } else {
+            let new = self.p.data.with(s, "eggs", &(eggs - 1).to_string());
+            self.set_block(at, new, 2);
+            let c = [at.x as f64 + 0.5, at.y as f64 + 0.5, at.z as f64 + 0.5];
+            self.game_event(GameEvent::BlockDestroy, c, Context::of(None, Some(s)));
         }
     }
 
     /// `Entity.restituteMovementAfterCollisions`: what is left of the speed after hitting
     /// something, with bouncy blocks bouncing non-living entities at four fifths.
     fn restitute(&mut self, i: usize, effect: StateId, x_hit: bool, z_hit: bool, movement: [f64; 3]) {
+        let living = self.is_living(i);
+        let gravity = self.effective_gravity(i);
+        let air_drag = self.air_drag(i);
         let e = &self.entities[i];
         let cur = e.vel;
-        let gravity = e.gravity();
         let mut after = cur;
-        let mut r = 0.0f64;
+        // `getEntityBounciness`: the `bounciness` attribute of a living entity.
+        let mut r = if living { self.living(i).attributes.value("minecraft:bounciness") } else { 0.0f64 };
         if x_hit {
             after[0] = -cur[0] * r;
         }
         if z_hit {
             after[2] = -cur[2] * r;
         }
+        let mut bounced = r > 0.0 && (x_hit || z_hit);
         if e.vertical_collision {
             if e.on_ground {
                 let info = self.p.info(effect);
-                let bounce = (info.motion[3] * 0.8f32) as f64;
+                // `getBlockBounciness`: four fifths for what is not living.
+                let bounce = if living { info.motion[3] as f64 } else { (info.motion[3] * 0.8f32) as f64 };
                 r = if -cur[1] > gravity && !info.has_tag("minecraft:suppresses_bounce") { r.max(bounce) } else { 0.0 };
             }
             let (comp, drag) = if r > 0.0 {
                 let portion = movement[1] / cur[1];
-                (portion * gravity, 1.0 + portion * (0.98f32 as f64 - 1.0))
+                bounced = true;
+                (portion * gravity, 1.0 + portion * (air_drag - 1.0))
             } else {
                 (0.0, 1.0)
             };
             after[1] = (comp - cur[1]) * drag * r;
         }
-        // Bounces sideways need a bounciness of the entity's own, which none of these have.
-        if r > 0.0 {
-            // `bounceOn` of a bed or slime only moves living entities.
+        if bounced {
+            // `bounceOn` only sounds.
             self.entity_event(i, GameEvent::Bounce, None);
         }
         self.entities[i].vel = after;
@@ -896,10 +1054,17 @@ impl Sim {
         }
         let f = self.p.data.blocks[self.block(here) as usize].motion[1];
         let id = &self.p.info(here).id;
-        if id == "minecraft:water" || id == "minecraft:bubble_column" || f != 1.0 {
-            return f;
+        let base = if id == "minecraft:water" || id == "minecraft:bubble_column" || f != 1.0 {
+            f
+        } else {
+            self.motion(self.below_affecting(i))[1]
+        };
+        if self.is_living(i) {
+            // `LivingEntity.getBlockSpeedFactor`: `Mth.lerp(movement_efficiency, base, 1.0F)`.
+            let eff = self.living(i).attributes.value("minecraft:movement_efficiency") as f32;
+            return base + eff * (1.0 - base);
         }
-        self.motion(self.below_affecting(i))[1]
+        base
     }
 
     /// The friction of the block under the entity.
@@ -911,7 +1076,26 @@ impl Sim {
     /// their currents.
     pub(crate) fn fluid_interaction(&mut self, i: usize) {
         let b = self.entities[i].aabb();
-        let bx = [b[0] + 0.001, b[1] + 0.001, b[2] + 0.001, b[3] - 0.001, b[4] - 0.001, b[5] - 0.001];
+        let mut bx = [b[0] + 0.001, b[1] + 0.001, b[2] + 0.001, b[3] - 0.001, b[4] - 0.001, b[5] - 0.001];
+        // `getFluidInteractionBox`: a boat not under water keeps its riders dry below its rim
+        // (`AbstractBoat.modifyPassengerFluidInteractionBox`).
+        if let Some(v) = self.entities[i].vehicle.and_then(|u| self.entities.iter().position(|e| e.uid == u))
+            && matches!(self.entities[v].kind, EntityKind::Boat(_))
+            && !(self.entities[v].eye_in_water && self.entities[v].in_water > 0.0)
+        {
+            let boat = self.entities[v].aabb();
+            if boat[4] >= bx[4] {
+                self.entities[i].in_water = 0.0;
+                self.entities[i].in_lava = 0.0;
+                self.entities[i].eye_in_water = false;
+                self.entities[i].was_touching_water = false;
+                return;
+            }
+            bx[1] = bx[1].max(boat[4]);
+        }
+        let e = &self.entities[i];
+        let eye = (cell(e.pos[0]), e.pos[1] + e.eye_height() as f64, cell(e.pos[2]));
+        let mut eye_in = [false; 2];
         let (x0, y0, z0) = (cell(bx[0]), cell(bx[1]), cell(bx[2]));
         let (x1, y1, z1) = (bx[3].ceil() as i32 - 1, bx[4].ceil() as i32 - 1, bx[5].ceil() as i32 - 1);
         let feet = b[1];
@@ -929,6 +1113,15 @@ impl Sim {
                     if top < bx[1] {
                         continue;
                     }
+                    if x == eye.0 && z == eye.2 && eye.1 >= y as f64 {
+                        // `FluidState.getHeightForCamera`.
+                        let cover =
+                            f.source && self.sturdy(self.get(p.above()), Dir::Down, rdk_core::data::Support::Full);
+                        let cam = if cover { 1.0 } else { self.fluid_height(p) as f64 };
+                        if eye.1 <= y as f64 + cam {
+                            eye_in[k] = true;
+                        }
+                    }
                     height[k] = height[k].max(top - feet);
                     let mut fl = self.fluid_flow(p);
                     cur_height[k] = cur_height[k].max(height[k]);
@@ -944,6 +1137,7 @@ impl Sim {
         }
         self.entities[i].in_water = height[0];
         self.entities[i].in_lava = height[1];
+        self.entities[i].eye_in_water = eye_in[0];
         if count[0] > 0 {
             self.entities[i].fall_distance = 0.0;
         }
@@ -1059,30 +1253,51 @@ impl Sim {
     }
 
     /// Ticks the entities in the order they were added, as `ServerLevel.entityTickList`; those
-    /// added during the pass wait for the next tick.
+    /// added during the pass wait for the next tick. Passengers tick right after their vehicle,
+    /// never on their own turn (`ServerLevel.tickNonPassenger` and `tickPassenger`).
     pub(crate) fn tick_entities(&mut self) {
         let n = self.entities.len();
         for i in 0..n {
             if !self.entities[i].alive {
                 continue;
             }
+            if let Some(v) = self.entities[i].vehicle {
+                let uid = self.entities[i].uid;
+                let held = self.entities.iter().any(|e| e.uid == v && e.alive && e.passengers.contains(&uid));
+                if held {
+                    continue;
+                }
+                self.entity_stop_riding(i);
+            }
             let cause = self.entities[i].cause;
             let pos = self.entities[i].block_pos();
             let id = self.queued_node(cause, Via::Entity, pos, What::EntityTicked);
             let saved = self.enter((id, Via::Direct));
-            self.entities[i].old_pos = self.entities[i].pos;
-            self.entities[i].ticks += 1;
-            match self.entities[i].kind {
-                EntityKind::FallingBlock { .. } => self.falling_entity_tick(i),
-                EntityKind::Item { .. } => self.item_tick(i),
-                EntityKind::Minecart(_) => self.minecart_tick(i),
-                EntityKind::PrimedTnt { .. } => self.tnt_tick(i),
-                EntityKind::Boat(_) => self.boat_tick(i),
-                _ => self.projectile_tick(i),
-            }
+            self.common_tick(i);
+            self.tick_one(i);
+            self.tick_passengers(i);
             self.ctx = saved;
         }
+        // Riders of what is gone get off before it leaves the list.
+        for i in 0..self.entities.len() {
+            if !self.entities[i].alive && !self.entities[i].passengers.is_empty() {
+                self.eject_passengers(i);
+            }
+        }
         self.entities.retain(|e| e.alive);
+    }
+
+    /// `Entity.tick` of whatever kind entity `i` is.
+    pub(crate) fn tick_one(&mut self, i: usize) {
+        match self.entities[i].kind {
+            EntityKind::FallingBlock { .. } => self.falling_entity_tick(i),
+            EntityKind::Item { .. } => self.item_tick(i),
+            EntityKind::Minecart(_) => self.minecart_tick(i),
+            EntityKind::PrimedTnt { .. } => self.tnt_tick(i),
+            EntityKind::Boat(_) => self.boat_tick(i),
+            EntityKind::Living(_) => self.living_tick(i),
+            _ => self.projectile_tick(i),
+        }
     }
 
     /// The entities alive now.

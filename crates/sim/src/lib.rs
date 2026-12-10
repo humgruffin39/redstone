@@ -41,6 +41,7 @@ mod feature;
 mod nature;
 mod offset;
 mod light;
+mod living;
 mod minecart;
 mod piston;
 mod portal;
@@ -55,6 +56,10 @@ pub use causes::{Step, Via, describe};
 pub use entity::{Entity, EntityKind};
 pub use boat::{Boat, Status as BoatStatus};
 pub use minecart::{Cart, CartKind};
+pub use living::{
+    ArmorStandState, AttributeMap, DamageSource, EffectInstance, Living, LivingOptions, MannequinState, MobState, Modifier,
+    Operation, Slot,
+};
 pub use placing::Click;
 pub use projectile::{Pickup, Throwable};
 pub use using::Player;
