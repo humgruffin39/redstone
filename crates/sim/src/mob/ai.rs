@@ -306,9 +306,8 @@ impl Sim {
         if !self.is_alive(i) {
             return;
         }
-        // `MONSTERS_BURN` is on from 23460 to 12541, the same keyframes as bees staying in.
         let pos = self.entities[i].block_pos();
-        if self.bees_stay_in_hive(pos) {
+        if !self.monsters_burn(pos) {
             return;
         }
         let br = self.entity_light_magic_value(i);
@@ -318,8 +317,7 @@ impl Sim {
         // RANDOM: `this.random.nextFloat() * 30.0F < (br - 0.4F) * 2.0F`.
         let roll = self.entities[i].random.next_float() * 30.0 < (br - 0.4) * 2.0;
         let l = self.living(i);
-        // `isInWaterOrRain`: the simulator has no rain.
-        let wet = self.is_in_water(i) || l.in_powder_snow || l.was_in_powder_snow;
+        let wet = self.is_in_water_or_rain(i) || l.in_powder_snow || l.was_in_powder_snow;
         let e = &self.entities[i];
         let eye = crate::path::containing(e.pos[0], e.pos[1] + e.eye_height() as f64, e.pos[2]);
         if roll && !wet && self.can_see_sky(eye) {

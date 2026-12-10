@@ -315,8 +315,8 @@ impl Sim {
         if self.block_light(pos) > 0 {
             return false;
         }
-        // Thundering is not modelled: `getMaxLocalRawBrightness(pos)`.
-        let br = self.light_magic_brightness(pos);
+        // `isThundering() ? getMaxLocalRawBrightness(pos, 10) : getMaxLocalRawBrightness(pos)`.
+        let br = if self.is_thundering() { self.raw_brightness(pos, 10) } else { self.light_magic_brightness(pos) };
         // RANDOM: `dimensionType.monsterSpawnLightTest().sample(random)`: `UniformInt.of(0, 7)`.
         br <= self.random.next_int_between(0, 7)
     }

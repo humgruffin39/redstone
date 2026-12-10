@@ -112,14 +112,14 @@ impl Sim {
         }
     }
 
-    /// `continuousHeal`: a point every 600 ticks, or every 20 in the clouds (or rain, which the
-    /// simulator does not have).
+    /// `continuousHeal`: a point every 600 ticks, or every 20 in the clouds or in rain or snow.
     fn happy_ghast_heal(&mut self, i: usize) {
         let l = self.living(i);
         if !(self.entities[i].alive && l.health > 0.0) || l.death_time != 0 || l.max_health() == l.health {
             return;
         }
-        let fast = self.in_clouds(i);
+        let fast = self.in_clouds(i)
+            || self.precipitation_at(self.entities[i].block_pos()) != crate::biome::Precipitation::None;
         if self.entities[i].ticks.is_multiple_of(if fast { 20 } else { 600 }) {
             self.living_heal(i, 1.0);
         }

@@ -90,6 +90,17 @@ impl Blocks {
         out
     }
 
+    /// Whether the section at `k` holds a block that ticks at random
+    /// (`LevelChunkSection.isRandomlyTicking`).
+    pub(crate) fn section_ticking(&self, k: (i32, i32, i32)) -> bool {
+        self.ticking.get(&k).is_some_and(|n| *n > 0)
+    }
+
+    /// Whether the section at `k` (section coordinates) is stored; one that is not is all air.
+    pub(crate) fn section_stored(&self, k: (i32, i32, i32)) -> bool {
+        self.sections.contains_key(&k)
+    }
+
     /// Starts or stops logging changes for [`take_log`](Self::take_log).
     pub(crate) fn set_logging(&self, on: bool) {
         self.logging.set(on);

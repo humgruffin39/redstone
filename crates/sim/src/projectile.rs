@@ -577,8 +577,7 @@ impl Sim {
         {
             *shake -= 1;
         }
-        // `isInWaterOrRain`: the simulator has no weather.
-        if self.is_in_water(i) {
+        if self.is_in_water_or_rain(i) {
             self.entities[i].fire = self.entities[i].fire.min(0);
         }
         if self.in_ground(i) && physics {
@@ -1329,8 +1328,11 @@ impl Sim {
                 if let EntityKind::Arrow { last_state, .. } = &mut self.entities[i].kind {
                     *last_state = Some(s);
                 }
-                // A trident's enchantments act here (`hitBlockEnchantmentEffects`); channeling
-                // would need a thunderstorm, and the simulator has no weather.
+                // A trident's enchantments act here (`hitBlockEnchantmentEffects`); the simulator
+                // keeps none but loyalty, so channeling's lightning on a rod in a thunderstorm is left out.
+                if self.is_thundering() && self.p.info(s).has_tag("minecraft:lightning_rods") {
+                    self.note(b.pos, "a channeling trident would call lightning here, which the simulator does not copy");
+                }
                 self.projectile_hit_block(i, b);
                 let v = self.entities[i].vel;
                 let off = scale(v.map(|c| if c > 0.0 { 1.0 } else if c < 0.0 { -1.0 } else { c }), 0.05f32 as f64);

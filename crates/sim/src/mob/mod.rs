@@ -774,8 +774,14 @@ pub trait MobKind: Debug + Sync {
         true
     }
 
-    /// `isSensitiveToWater`: hurt by water in `LivingEntity.aiStep`.
+    /// `isSensitiveToWater`: hurt by water (and rain) in `LivingEntity.aiStep`.
     fn sensitive_to_water(&self) -> bool {
+        false
+    }
+
+    /// `SkeletonHorse.setTrap(true)`, for the horse a thunderstorm's lightning brings
+    /// (`ServerLevel.tickThunder`). Only a skeleton horse has a trap; it returns whether it set it.
+    fn set_trap(&self, _sim: &mut Sim, _i: usize) -> bool {
         false
     }
 

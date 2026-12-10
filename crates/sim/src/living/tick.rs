@@ -547,9 +547,12 @@ impl Sim {
             return;
         }
         self.push_living_entities(i);
-        // `isSensitiveToWater() && isInWaterOrRain()`: the simulator has no weather, so only
-        // water hurts.
-        if self.entities[i].alive && self.is_mob(i) && self.mob_kind(i).sensitive_to_water() && self.is_in_water(i) {
+        // `isSensitiveToWater() && isInWaterOrRain()`.
+        if self.entities[i].alive
+            && self.is_mob(i)
+            && self.mob_kind(i).sensitive_to_water()
+            && self.is_in_water_or_rain(i)
+        {
             self.living_hurt(i, &DamageSource::of("minecraft:drown"), 1.0);
         }
     }
