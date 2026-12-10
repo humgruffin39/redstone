@@ -147,15 +147,16 @@ fn a_dragon_fireball_leaves_a_cloud_where_it_lands() {
 }
 
 /// A wind charge bursts a quarter block off the face it hits, at radius 1.2 or, from a breeze, 3:
-/// an item 2.8 blocks away is beyond twice the small radius and within twice the large one, and
-/// is pushed away by `(1 - distance / 6) * 1.22` of what it sees.
+/// a boat 2.8 blocks away (off to the side, out of the charge's path) is beyond twice the small radius and within twice the large one, and
+/// is pushed away by `(1 - distance / 6) * 1.22` of what it sees. (Items ignore a wind charge's
+/// burst: `shouldAffectBlocklikeEntities` is false for it.)
 #[test]
 fn a_breeze_wind_charge_bursts_wider_than_a_players() {
     for breeze in [false, true] {
         let mut t = T::new();
         t.put((6, 1, 0), "stone");
         t.put((6, 2, 0), "stone");
-        t.sim.summon_item([3.0, 1.0, 0.5], [0.0; 3], "minecraft:stone", 1, 1_000_000);
+        let boat = t.sim.summon_boat("oak_boat", [3.4, 1.0, 2.0], 0.0).expect("a boat");
         let c = t.sim.summon_breeze_wind_charge([1.5, 1.5, 0.5], [0.5, 0.0, 0.0]);
         for e in t.sim.entities_mut_for_tests() {
             if let EntityKind::WindCharge { breeze: b, .. } = &mut e.kind {
@@ -163,7 +164,7 @@ fn a_breeze_wind_charge_bursts_wider_than_a_players() {
             }
         }
         t.until_gone(c, 20).expect("the charge bursts");
-        let item = t.get(1_000_000).expect("the item");
+        let item = t.get(boat).expect("the boat");
         if breeze {
             assert!(item.vel[0] < -0.1, "{:?}", item.vel);
         } else {

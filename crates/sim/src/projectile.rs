@@ -900,9 +900,10 @@ impl Sim {
     }
 
     /// `Entity.canBeHitByProjectile`, alive and `isPickable`: of the simulator's entities, falling
-    /// blocks, primed TNT, minecarts, boats, shulker bullets, and the projectiles in
-    /// `minecraft:redirectable_projectile` (ghasts' fireballs and wind charges). Arrows would be
-    /// picked only when flying, but they are not in that tag.
+    /// blocks, primed TNT, minecarts, boats, shulker bullets, attached entities
+    /// (`BlockAttachedEntity`), and the projectiles in `minecraft:redirectable_projectile` (ghasts'
+    /// fireballs and wind charges). Arrows would be picked only when flying, but they are not in
+    /// that tag.
     fn hittable(&self, j: usize) -> bool {
         let e = &self.entities[j];
         e.alive
@@ -915,6 +916,7 @@ impl Sim {
                     | EntityKind::ShulkerBullet(_)
                     | EntityKind::WindCharge { .. }
                     | EntityKind::LargeFireball { .. }
+                    | EntityKind::Attached(_)
             )
     }
 
@@ -1142,38 +1144,40 @@ impl Sim {
     }
 
     /// `onHitEntity` of each kind: the damage it deals to entity `j`, which among the simulator's
-    /// entities only items, boats, minecarts and shulker bullets take.
+    /// entities only items, boats, minecarts and shulker bullets take; attached entities break.
     fn on_hit_entity(&mut self, i: usize, j: usize, _loc: [f64; 3]) {
+        let me = Some(Source::Entity(self.entities[i].uid));
         match self.entities[i].kind {
             EntityKind::Arrow { trident: Some(_), .. } => {
                 // `ThrownTrident.onHitEntity`: 8 damage, then it bounces back whatever happened.
                 if let EntityKind::Arrow { trident: Some(t), .. } = &mut self.entities[i].kind {
                     t.dealt_damage = true;
                 }
-                self.hurt(j, "minecraft:trident", 8.0);
+                self.hurt_by(j, "minecraft:trident", 8.0, me);
                 // RANDOM: REVERSE: 170.0F + random.nextFloat() * 20.0F for the turn.
                 self.entities[i].random.next_float();
                 let v = self.entities[i].vel;
                 self.entities[i].vel = [v[0] * (-0.02 * 0.5), v[1] * (-0.2 * 0.5), v[2] * (-0.02 * 0.5)];
             }
             EntityKind::Arrow { pickup, .. } => {
-                // `AbstractArrow.onHitEntity`: a dispensed arrow is never critical, so its damage
-                // is its speed times 2, rounded up, and draws nothing.
+                // `AbstractArrow.onHitEntity`: a dispensed arrow is never critical nor piercing,
+                // so its damage draws nothing.
                 let pow = len_sqr(self.entities[i].vel).sqrt() as f32;
                 let damage = ceil((pow as f64 * 2.0).clamp(0.0, 2.147483647E9));
-                let remaining = self.entities[j].fire;
-                if self.on_fire(i) {
+                let fire = self.entities[j].fire;
+                if self.projectile_on_fire(i) {
                     // `igniteForSeconds(5.0F)`.
                     self.ignite(j, 100);
                 }
-                if self.hurt(j, "minecraft:arrow", damage as f32) {
-                    // RANDOM: playSound(..., 1.2F / (this.random.nextFloat() * 0.2F + 0.9F)).
+                // `arrow(this, owner)` with no owner: the arrow itself is behind the damage.
+                if self.hurt_by(j, "minecraft:arrow", damage as f32, me) {
+                    // RANDOM: 1.2F / (this.random.nextFloat() * 0.2F + 0.9F), the hit sound's pitch.
                     self.entities[i].random.next_float();
                     self.entities[i].alive = false;
                     return;
                 }
-                self.entities[j].fire = remaining;
-                // The hurt failed and it bounces back (`ProjectileDeflection.REVERSE` at 0.2).
+                self.entities[j].fire = fire;
+                // The hurt failed, and it bounces back (`ProjectileDeflection.REVERSE` at 0.2).
                 // RANDOM: REVERSE: 170.0F + random.nextFloat() * 20.0F for the turn.
                 self.entities[i].random.next_float();
                 let v = self.entities[i].vel;
@@ -1190,31 +1194,35 @@ impl Sim {
                 }
             }
             // `Snowball.onHitEntity` (no blaze here), `ThrownEgg.onHitEntity` and
-            // `ThrownEnderpearl.onHitEntity`: a hurt of nothing.
+            // `ThrownEnderpearl.onHitEntity`: a hurt of nothing, from nobody.
             EntityKind::Thrown { what: Throwable::Snowball | Throwable::Egg | Throwable::EnderPearl, .. } => {
-                self.hurt(j, "minecraft:thrown", 0.0);
+                self.hurt_by(j, "minecraft:thrown", 0.0, None);
             }
+            // `SmallFireball.onHitEntity`: set alight for five seconds and hurt, by the fireball
+            // itself when it has no owner; the fire is taken back when the hurt fails.
             EntityKind::SmallFireball { .. } => {
-                // `SmallFireball.onHitEntity`: the fire it sets stays only if the hurt took.
-                let remaining = self.entities[j].fire;
+                let fire = self.entities[j].fire;
                 self.ignite(j, 100);
-                if !self.hurt(j, "minecraft:unattributed_fireball", 5.0) {
-                    self.entities[j].fire = remaining;
+                if !self.hurt_by(j, "minecraft:unattributed_fireball", 5.0, me) {
+                    self.entities[j].fire = fire;
                 }
             }
+            // `LargeFireball.onHitEntity`: with no owner the fireball itself is behind it.
             EntityKind::LargeFireball { .. } => {
-                self.hurt(j, "minecraft:unattributed_fireball", 6.0);
+                self.hurt_by(j, "minecraft:unattributed_fireball", 6.0, me);
             }
             EntityKind::WitherSkull { .. } => {
-                // With no owner, magic damage; withering reaches only living entities.
-                self.hurt(j, "minecraft:magic", 5.0);
+                // With no owner, magic damage from nobody; withering reaches only living entities.
+                self.hurt_by(j, "minecraft:magic", 5.0, None);
             }
             EntityKind::ShulkerBullet(_) => {
-                // Levitation reaches only living entities.
-                self.hurt(j, "minecraft:mob_projectile", 4.0);
+                // `mobProjectile(this, null)`: no causing entity. Levitation reaches only living
+                // entities.
+                self.hurt_by(j, "minecraft:mob_projectile", 4.0, None);
             }
+            // `AbstractWindCharge.onHitEntity`: hurt, then the burst.
             EntityKind::WindCharge { .. } => {
-                self.hurt(j, "minecraft:wind_charge", 1.0);
+                self.hurt_by(j, "minecraft:wind_charge", 1.0, None);
                 let at = self.entities[i].pos;
                 self.wind_charge_explode(i, at);
             }

@@ -6,6 +6,7 @@
 
 mod ac;
 mod act;
+mod attached;
 mod beblock;
 mod behave;
 mod breaking;
@@ -54,6 +55,7 @@ mod shot;
 mod shelf;
 pub use causes::{Step, Via, describe};
 pub use entity::{Entity, EntityKind};
+pub use attached::{Attached, AttachedKind, PAINTING_VARIANTS, painting_size};
 pub use boat::{Boat, Status as BoatStatus};
 pub use minecart::{Cart, CartKind};
 pub use placing::Click;

@@ -151,8 +151,17 @@ impl Sim {
     }
 
     /// `Entity.hurtServer`: items, boats and shulker bullets take damage among the entities the
-    /// simulator moves; a minecart takes it too, though the simulator does not count it.
+    /// simulator moves, and attached entities break; a minecart takes it too, though the
+    /// simulator does not count it.
     pub(crate) fn hurt(&mut self, i: usize, source: &'static str, amount: f32) -> bool {
+        self.hurt_by(i, source, amount, None)
+    }
+
+    /// `hurtServer` from a damage source whose `getEntity` is `by`.
+    pub(crate) fn hurt_by(&mut self, i: usize, source: &'static str, amount: f32, by: Option<crate::vibration::Source>) -> bool {
+        if matches!(self.entities[i].kind, EntityKind::Attached(_)) {
+            return self.attached_hurt(i, source, by);
+        }
         if self.entities[i].alive && matches!(self.entities[i].kind, EntityKind::Boat(_)) {
             return self.boat_hurt(i, source, amount);
         }
@@ -210,6 +219,15 @@ impl Sim {
 
     /// `StepBasedCollector.applyAndClear` and the fire bookkeeping after it.
     pub(crate) fn apply_effects(&mut self, i: usize, fx: Effects, fire_before: i32) {
+        self.run_effects(i, fx);
+        let lit_now = self.entities[i].fire > fire_before;
+        if !self.on_fire(i) && !lit_now {
+            self.entities[i].fire = 0;
+        }
+    }
+
+    /// `StepBasedCollector.applyAndClear`.
+    pub(crate) fn run_effects(&mut self, i: usize, fx: Effects) {
         for act in fx.finish() {
             if !self.entities[i].alive {
                 break;
@@ -236,9 +254,11 @@ impl Sim {
                 Act::Hurt(source, amount) => {
                     self.hurt(i, source, amount);
                 }
+                // `Entity.lavaHurt`: the burn sound's pitch is drawn when it hurts.
                 Act::LavaHurt => {
-                    if !self.fire_immune(i) {
-                        self.hurt(i, "minecraft:lava", 4.0);
+                    if !self.fire_immune(i) && self.hurt(i, "minecraft:lava", 4.0) {
+                        // RANDOM: 2.0F + this.random.nextFloat() * 0.4F, the sound's pitch.
+                        self.entities[i].random.next_float();
                     }
                 }
                 // `mayInteract` holds for every entity the simulator has: its projectiles have no
@@ -254,10 +274,6 @@ impl Sim {
                     }
                 }
             }
-        }
-        let lit_now = self.entities[i].fire > fire_before;
-        if !self.on_fire(i) && !lit_now {
-            self.entities[i].fire = 0;
         }
     }
 

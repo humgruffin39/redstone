@@ -294,8 +294,9 @@ impl Sim {
     }
 
     /// `ServerPlayerGameMode.useItemOn`: the block's `useItemOn`, then its `useWithoutItem` when
-    /// that passes the click on. What the item does on its own afterwards (`Item.useOn`, such as
-    /// placing a block, lighting a fire or pouring a bucket) is noted and not simulated.
+    /// that passes the click on. What the item does on its own afterwards (`Item.useOn`) is
+    /// copied for bone meal, item frames, paintings, cushions and leads; the rest, such as placing
+    /// a block, lighting a fire or pouring a bucket, is noted and not simulated.
     fn use_on(&mut self, pos: Pos, held: Option<&Stack>, face: Dir, hit: [f64; 3], facing: Dir) -> bool {
         let s = self.get(pos);
         let used = match self.item_use(pos, s, held, face, hit, facing) {
@@ -306,6 +307,9 @@ impl Sim {
             // `BoneMealItem.useOn`.
             if h.item == "minecraft:bone_meal" {
                 return self.bone_meal_use_on(pos, face);
+            }
+            if let Some(used) = self.attached_item_use_on(pos, h, face, hit, facing) {
+                return used;
             }
             self.note(pos, "what the held item does on its own is not simulated");
         }

@@ -184,7 +184,8 @@ impl Sim {
             EntityKind::Item { .. }
             | EntityKind::FallingBlock { .. }
             | EntityKind::PrimedTnt { .. }
-            | EntityKind::EyeOfEnder { .. } => 300,
+            | EntityKind::EyeOfEnder { .. }
+            | EntityKind::Attached(_) => 300,
         }
     }
 
