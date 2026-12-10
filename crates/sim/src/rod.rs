@@ -1,5 +1,5 @@
-//! Lightning rods, as `LightningRodBlock`: a strike powers the rod for 8 ticks. Lightning itself
-//! is not simulated; a rod placed or loaded powered turns off on time.
+//! Lightning rods, as `LightningRodBlock`: a strike powers the rod for 8 ticks (lightning is in
+//! `lightning.rs`); a rod placed or loaded powered turns off on time.
 
 use crate::Sim;
 use crate::blocks::P;
@@ -24,6 +24,14 @@ impl Sim {
         if self.block(old) != b && self.p.flag(s, P::Powered) && !self.ticks.has(pos, b) {
             self.schedule(pos, b, ACTIVATION_TICKS, priority::NORMAL);
         }
+    }
+
+    /// `LightningRodBlock.onLightningStrike`: powered, the block it stands on told, and off again
+    /// in 8 ticks.
+    pub(crate) fn rod_on_lightning_strike(&mut self, s: StateId, pos: Pos) {
+        self.set_block(pos, self.p.with_flag(s, P::Powered, true), flag::ALL);
+        self.rod_update_neighbours(s, pos);
+        self.schedule(pos, self.block(s), ACTIVATION_TICKS, priority::NORMAL);
     }
 
     /// `LightningRodBlock.tick`.

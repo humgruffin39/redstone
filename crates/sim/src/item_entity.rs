@@ -150,7 +150,7 @@ impl Sim {
     }
 
     /// `Entity.moveTowardsClosestSpace`: pushed out of a block toward the nearest open side.
-    fn move_towards_closest_space(&mut self, i: usize, x: f64, y: f64, z: f64) {
+    pub(crate) fn move_towards_closest_space(&mut self, i: usize, x: f64, y: f64, z: f64) {
         let pos = Pos::new(cell(x), cell(y), cell(z));
         let d = [x - pos.x as f64, y - pos.y as f64, z - pos.z as f64];
         let mut best = Dir::Up;
@@ -174,8 +174,9 @@ impl Sim {
                 best = dir;
             }
         }
+        // RANDOM: `float speed = this.random.nextFloat() * 0.2F + 0.1F`.
         let speed = (self.entities[i].random.next_float() * 0.2 + 0.1) as f64;
-        self.chance(Pos::new(cell(x), cell(y), cell(z)), "pushes an item out of a block at a speed drawn by chance");
+        self.chance(Pos::new(cell(x), cell(y), cell(z)), "pushes an entity out of a block at a speed drawn by chance");
         let step = Pos::new(0, 0, 0).offset(best);
         let v = self.entities[i].vel;
         let mut nv = [v[0] * 0.75, v[1] * 0.75, v[2] * 0.75];

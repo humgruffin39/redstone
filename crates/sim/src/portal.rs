@@ -174,7 +174,7 @@ impl Sim {
             | EntityKind::WindCharge { .. }
             | EntityKind::Firework { .. } => 2,
             EntityKind::Minecart(_) | EntityKind::Boat(_) => 10,
-            EntityKind::Item { .. } | EntityKind::FallingBlock { .. } | EntityKind::PrimedTnt { .. } => 300,
+            _ => 300,
         }
     }
 

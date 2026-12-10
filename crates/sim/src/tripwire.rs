@@ -83,7 +83,7 @@ impl Sim {
         let s = self.get(pos);
         if self.p.flag(s, P::Powered) {
             let area = self.tripwire_box(s, pos);
-            let pressed = !self.entities_in(&area, |_| true).is_empty();
+            let pressed = !self.entities_in(&area, |e| !crate::entity::ignores_block_triggers(e)).is_empty();
             self.tripwire_check(pos, pressed);
         }
     }

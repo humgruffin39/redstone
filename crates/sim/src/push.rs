@@ -204,7 +204,8 @@ impl Sim {
         }
         let whole = Self::at_progress(pos, &bounds(&boxes), m);
         let area = minmax(&movement_area(&whole, d, dp), &whole);
-        let found = self.entities_in(&area, |_| true);
+        // `PushReaction.IGNORE_ENTITY` is passed by.
+        let found = self.entities_in(&area, |e| !crate::entity::ignores_pistons(e));
         let bounce = self.is(m.moved, self.p.t.slime);
         for i in found {
             if !self.entities[i].alive {

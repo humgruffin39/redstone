@@ -235,11 +235,11 @@ const COPIED: &[(&str, &str)] = &[
     ("LecternBlock", "getAnalogOutputSignal hasAnalogOutputSignal"),
     ("CommandBlock", "getAnalogOutputSignal hasAnalogOutputSignal"),
     ("SculkSensorBlock", "getAnalogOutputSignal hasAnalogOutputSignal"),
-    // sculk, with their vibration tickers in `level::BE_TICKS_COPIED`; the experience orbs of
-    // `spawnAfterBreak` are noted
-    ("SculkSensorBlock", "affectNeighborsAfterRemoval onPlace ~spawnAfterBreak ~stepOn tick"),
-    ("SculkShriekerBlock", "~spawnAfterBreak ~stepOn tick"),
-    ("SculkCatalystBlock", "~spawnAfterBreak tick"),
+    // sculk, with their vibration tickers in `level::BE_TICKS_COPIED`, and the experience orbs of
+    // `spawnAfterBreak`
+    ("SculkSensorBlock", "affectNeighborsAfterRemoval onPlace spawnAfterBreak ~stepOn tick"),
+    ("SculkShriekerBlock", "spawnAfterBreak ~stepOn tick"),
+    ("SculkCatalystBlock", "spawnAfterBreak tick"),
     ("FrostedIceBlock", "neighborChanged onPlace tick"),
     ("SlimeBlock", "~stepOn"),
     ("RedStoneOreBlock", "~stepOn"),
@@ -505,14 +505,10 @@ const COPIED: &[(&str, &str)] = &[
     ("FenceGateBlock", "onExplosionHit"),
     ("LeverBlock", "onExplosionHit"),
     ("TrapDoorBlock", "onExplosionHit"),
-    // breaking: the experience drawn and the silverfish let out, noted as there are no orbs or
-    // silverfish
-    ("DropExperienceBlock", "~spawnAfterBreak"),
-    ("RedStoneOreBlock", "~spawnAfterBreak"),
-    ("SculkCatalystBlock", "~spawnAfterBreak"),
-    ("SculkSensorBlock", "~spawnAfterBreak"),
-    ("SculkShriekerBlock", "~spawnAfterBreak"),
-    ("SpawnerBlock", "~spawnAfterBreak"),
+    // breaking: experience orbs, and the silverfish let out, noted as there are no silverfish
+    ("DropExperienceBlock", "spawnAfterBreak"),
+    ("RedStoneOreBlock", "spawnAfterBreak"),
+    ("SpawnerBlock", "spawnAfterBreak"),
     ("InfestedBlock", "~spawnAfterBreak"),
     // drops (`loot`): the block's loot table from the game data, and the classes that change it
     ("BeehiveBlock", "getDrops"),
@@ -674,7 +670,8 @@ pub fn entity_lines(data: &GameData) -> Vec<(String, Copy)> {
                 || id == "minecraft:falling_block"
                 || crate::minecart::CartKind::from_id(id).is_some()
                 || crate::boat::is_boat(id)
-                || crate::projectile::COPIED_TYPES.contains(&id.as_str());
+                || crate::projectile::COPIED_TYPES.contains(&id.as_str())
+                || crate::still::COPIED_TYPES.contains(&id.as_str());
             (id.clone(), if have { Copy::Copied } else { Copy::Missing })
         })
         .collect()

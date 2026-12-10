@@ -106,7 +106,7 @@ fn normalize(v: [f64; 3]) -> [f64; 3] {
     if d < 1.0e-5f32 as f64 { [0.0; 3] } else { [v[0] / d, v[1] / d, v[2] / d] }
 }
 
-fn step(d: Dir) -> [f64; 3] {
+pub(crate) fn step(d: Dir) -> [f64; 3] {
     let v = d.vec();
     [v.x as f64, v.y as f64, v.z as f64]
 }
@@ -267,7 +267,7 @@ fn potion_of(stack: &Stack) -> (Option<String>, bool) {
 }
 
 /// `PotionContents.hasEffects`: the potions without effects are water and the three bases.
-fn potion_has_effects(stack: &Stack) -> bool {
+pub(crate) fn potion_has_effects(stack: &Stack) -> bool {
     let (potion, custom) = potion_of(stack);
     let plain = |p: &str| {
         matches!(p, "minecraft:water" | "minecraft:mundane" | "minecraft:thick" | "minecraft:awkward")
@@ -312,7 +312,48 @@ impl Sim {
         let default_at = [c[0] + (0.7 * s[0] + 0.0), c[1] + (0.7 * s[1] + 0.1), c[2] + (0.7 * s[2] + 0.0)];
         // Fire and wind charges: `getDispensePosition(source, 1.0, Vec3.ZERO)`.
         let charge_at = [c[0] + (1.0 * s[0] + 0.0), c[1] + (1.0 * s[1] + 0.0), c[2] + (1.0 * s[2] + 0.0)];
-        let (i, power, uncertainty) = match item.as_str() {
+        // `FireworkRocketItem.getEntityJustOutsideOfBlockPos`.
+        let k = 0.5000099999997474;
+        let firework_at = [c[0] + s[0] * k, c[1] + s[1] * k, c[2] + s[2] * k];
+        let Some((i, power, uncertainty)) = self.as_projectile(one, [default_at, charge_at, firework_at], s, pos) else {
+            self.note(pos, format!("fires {item}, which the simulator does not copy"));
+            return Some(st);
+        };
+        self.shoot(i, s, power, uncertainty);
+        self.chance(pos, "fires a projectile whose spread is drawn by chance");
+        Some(Stack { count: st.count - 1, ..st })
+    }
+
+    /// Whether an item is a `ProjectileItem`.
+    pub(crate) fn is_projectile_item(item: &str) -> bool {
+        matches!(
+            item.trim_start_matches("minecraft:"),
+            "arrow"
+                | "tipped_arrow"
+                | "spectral_arrow"
+                | "snowball"
+                | "egg"
+                | "blue_egg"
+                | "brown_egg"
+                | "experience_bottle"
+                | "splash_potion"
+                | "lingering_potion"
+                | "fire_charge"
+                | "wind_charge"
+                | "firework_rocket"
+                | "trident"
+        )
+    }
+
+    /// `ProjectileItem.asProjectile` for one item, with the `power` and `uncertainty` of its
+    /// `createDispenseConfig`. `at` is where the caller puts it: most projectiles at the first,
+    /// fire and wind charges at the second, rockets at the third. `s` is the way it is sent, which
+    /// the charges draw their first direction around. `None` for an item the simulator does not
+    /// copy as a projectile.
+    pub(crate) fn as_projectile(&mut self, one: Stack, at: [[f64; 3]; 3], s: [f64; 3], pos: Pos) -> Option<(usize, f32, f32)> {
+        let item = one.item.trim_start_matches("minecraft:").to_string();
+        let [default_at, charge_at, firework_at] = at;
+        Some(match item.as_str() {
             "arrow" | "tipped_arrow" | "spectral_arrow" => {
                 // `ArrowItem.asProjectile` and `SpectralArrowItem.asProjectile`.
                 let kind = EntityKind::Arrow {
@@ -363,12 +404,9 @@ impl Sim {
                 (self.add_entity(kind, charge_at, vel), 1.0f32, 6.6666665f32)
             }
             "firework_rocket" => {
-                // `FireworkRocketItem.getEntityJustOutsideOfBlockPos`.
-                let k = 0.5000099999997474;
-                let at = [c[0] + s[0] * k, c[1] + s[1] * k, c[2] + s[2] * k];
                 let flight = 1 + fireworks_of(&one).map_or(0, |f| f.0);
                 let kind = EntityKind::Firework { stack: one, life: 0, lifetime: 0, at_angle: true };
-                let i = self.add_entity(kind, at, [0.0; 3]);
+                let i = self.add_entity(kind, firework_at, [0.0; 3]);
                 // `new FireworkRocketEntity(level, x, y, z, stack)`.
                 let r = &mut self.entities[i].random;
                 // RANDOM: this.random.triangle(0.0, 0.002297) for x, then for z.
@@ -384,18 +422,12 @@ impl Sim {
                 self.chance(pos, "fires a firework rocket whose flight time is drawn by chance");
                 (i, 0.5f32, 1.0f32)
             }
-            _ => {
-                self.note(pos, format!("fires {item}, which the simulator does not copy"));
-                return Some(st);
-            }
-        };
-        self.shoot(i, s, power, uncertainty);
-        self.chance(pos, "fires a projectile whose spread is drawn by chance");
-        Some(Stack { count: st.count - 1, ..st })
+            _ => return None,
+        })
     }
 
     /// `Projectile.shoot` (and `AbstractArrow.shoot`, which restarts `life`).
-    fn shoot(&mut self, i: usize, d: [f64; 3], power: f32, uncertainty: f32) {
+    pub(crate) fn shoot(&mut self, i: usize, d: [f64; 3], power: f32, uncertainty: f32) {
         let n = normalize(d);
         let spread = 0.0172275 * uncertainty as f64;
         let r = &mut self.entities[i].random;
@@ -827,12 +859,12 @@ impl Sim {
         }
     }
 
-    /// `Entity.canBeHitByProjectile`: of the simulator's entities, falling blocks and wind charges
-    /// (`minecraft:redirectable_projectile`) can be picked; arrows only when flying, and they are
-    /// not in that tag.
+    /// `Entity.canBeHitByProjectile`: of the simulator's entities, falling blocks, end crystals and
+    /// wind charges (`minecraft:redirectable_projectile`) can be picked; arrows only when flying,
+    /// and they are not in that tag.
     fn hittable(&self, j: usize) -> bool {
         let e = &self.entities[j];
-        e.alive && matches!(e.kind, EntityKind::FallingBlock { .. } | EntityKind::WindCharge { .. })
+        e.alive && matches!(e.kind, EntityKind::FallingBlock { .. } | EntityKind::WindCharge { .. } | EntityKind::EndCrystal { .. })
     }
 
     /// `canHitEntity` of projectile `i` for entity `j`.
@@ -973,18 +1005,29 @@ impl Sim {
                 // RANDOM: 3 + this.random.nextInt(5) + this.random.nextInt(5) experience.
                 let mut amount = 3 + r.next_int(5);
                 amount += r.next_int(5);
-                self.award_experience(at, amount);
+                self.chance(at, "a bottle o' enchanting gives an amount of experience drawn by chance");
+                // `awardWithDirection`: off the face hit, or back the way it came.
+                let (loc, dir) = match hit {
+                    Hit::Block(b) => (b.loc, step(b.dir)),
+                    Hit::Entity(_, loc) => (loc, scale(self.entities[i].vel, -1.0)),
+                };
+                self.award_experience_toward(loc, dir, amount);
             }
             Some(Throwable::SplashPotion | Throwable::LingeringPotion) => {
                 // `AbstractThrownPotion.onHit`: its effects reach only living entities, but a
-                // lingering potion leaves a cloud.
+                // lingering potion leaves a cloud (`ThrownLingeringPotion.onHitAsPotion`), on the
+                // entity it hit or where it is.
                 let lingering = what == Some(Throwable::LingeringPotion);
-                let effects = match &self.entities[i].kind {
-                    EntityKind::Thrown { stack, .. } => potion_has_effects(stack),
-                    _ => false,
+                let stack = match &self.entities[i].kind {
+                    EntityKind::Thrown { stack, .. } => Some(stack.clone()),
+                    _ => None,
                 };
-                if lingering && effects {
-                    self.note(at, "leaves an area effect cloud, which the simulator does not have");
+                if let Some(stack) = stack.filter(|s| lingering && potion_has_effects(s)) {
+                    let cloud_at = match hit {
+                        Hit::Entity(j, _) => self.entities[j].pos,
+                        Hit::Block(_) => self.entities[i].pos,
+                    };
+                    self.lingering_cloud(cloud_at, &stack);
                 }
             }
             None => return,
@@ -1003,13 +1046,27 @@ impl Sim {
         }
     }
 
-    /// `onHitEntity` of each kind. The entities a projectile can hit in the simulator, falling
-    /// blocks and wind charges, never take damage, so fire set on them is taken back.
-    fn on_hit_entity(&mut self, i: usize, _j: usize, _loc: [f64; 3]) {
+    /// `onHitEntity` of each kind. Of the entities a projectile can hit in the simulator, only an
+    /// end crystal takes damage; fire set on the others is taken back.
+    fn on_hit_entity(&mut self, i: usize, j: usize, _loc: [f64; 3]) {
         match self.entities[i].kind {
             EntityKind::Arrow { pickup, .. } => {
-                // A dispensed arrow is never critical, so its damage draws nothing; the hurt fails
-                // and it bounces back (`ProjectileDeflection.REVERSE` at 0.2).
+                // A dispensed arrow is never critical, so its damage draws nothing.
+                let pow = len_sqr(self.entities[i].vel).sqrt() as f32;
+                let damage = (pow as f64 * 2.0).clamp(0.0, 2.147483647e9).ceil() as i32;
+                let fire = self.entities[j].fire;
+                if self.on_fire(i) {
+                    // `igniteForSeconds(5.0F)`.
+                    self.entities[j].fire = self.entities[j].fire.max(100);
+                }
+                if self.hurt(j, "minecraft:arrow", damage as f32) {
+                    // RANDOM: playSound(this.soundEvent, 1.0F, 1.2F / (this.random.nextFloat() * 0.2F + 0.9F)).
+                    self.entities[i].random.next_float();
+                    self.entities[i].alive = false;
+                    return;
+                }
+                self.entities[j].fire = fire;
+                // The hurt failed and it bounces back (`ProjectileDeflection.REVERSE` at 0.2).
                 // RANDOM: REVERSE: 170.0F + random.nextFloat() * 20.0F for the turn.
                 self.entities[i].random.next_float();
                 let v = self.entities[i].vel;
@@ -1025,7 +1082,20 @@ impl Sim {
                     self.entities[i].alive = false;
                 }
             }
+            // `Snowball.onHitEntity` and `ThrownEgg.onHitEntity`: no damage, but a hurt all the same.
+            EntityKind::Thrown { what: Throwable::Snowball | Throwable::Egg, .. } => {
+                self.hurt(j, "minecraft:thrown", 0.0);
+            }
+            EntityKind::SmallFireball { .. } => {
+                // With no owner the damage is `unattributed_fireball`.
+                let fire = self.entities[j].fire;
+                self.entities[j].fire = self.entities[j].fire.max(100);
+                if !self.hurt(j, "minecraft:unattributed_fireball", 5.0) {
+                    self.entities[j].fire = fire;
+                }
+            }
             EntityKind::WindCharge { .. } => {
+                self.hurt(j, "minecraft:wind_charge", 1.0);
                 let at = self.entities[i].pos;
                 self.wind_charge_explode(i, at);
             }
