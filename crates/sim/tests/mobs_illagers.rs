@@ -403,3 +403,51 @@ fn a_hurt_witch_drinks_healing() {
     assert!(t.health(w) >= before + 4.0 - 1.0e-4, "{} after {before}", t.health(w));
     assert_eq!(t.sim.witch_drinking(w).unwrap().1, None);
 }
+
+/// `UseItemGoal` with a potion of invisibility when it is dark outside (`isDarkOutside`): 32
+/// ticks of drinking, then `PotionContents.onConsume` gives 3600 ticks of invisibility; by day
+/// the milk bucket clears it again (`ClearAllStatusEffectsConsumeEffect`).
+#[test]
+fn a_wandering_trader_drinks_invisibility_at_night_and_milk_by_day() {
+    let mut t = T::new();
+    t.sim.set_clock(18000);
+    let w = t.summon("wandering_trader", [0.5, 1.0, 0.5]);
+    let drank = t.run_until(100, |t| t.sim.living_by_id(w).unwrap().effect("minecraft:invisibility").is_some());
+    assert!(drank.is_some(), "no invisibility");
+    assert_eq!(t.sim.living_by_id(w).unwrap().effect("minecraft:invisibility").unwrap().duration, 3600);
+    assert_eq!(t.sim.living_by_id(w).unwrap().equipment[0], None);
+    t.sim.set_clock(1000);
+    let milk = t.run_until(100, |t| t.sim.living_by_id(w).unwrap().effect("minecraft:invisibility").is_none());
+    assert!(milk.is_some(), "no milk");
+}
+
+/// `WanderingTrader.maybeDespawn`: the delay counts down each tick and the trader is gone when it
+/// reaches 0, but not while it trades.
+#[test]
+fn a_wandering_trader_leaves_when_its_time_is_up() {
+    let mut t = T::new();
+    t.sim.set_clock(1000);
+    let w = t.summon("wandering_trader", [0.5, 1.0, 0.5]);
+    let p = t.sim.add_player([2.5, 1.0, 0.5], &PlayerOptions::default());
+    t.sim.trader_set_despawn_delay(w, 10);
+    assert!(t.sim.trader_interact(w, p));
+    t.sim.run(20);
+    assert_eq!(t.sim.trader_by_id(w).unwrap().despawn_delay, 10);
+    assert!(t.sim.mob_by_id(w).unwrap().goals.is_running("TradeWithPlayerGoal"));
+    t.sim.trader_stop_trading(w);
+    t.sim.run(9);
+    assert!(t.alive(w));
+    t.sim.run(1);
+    assert!(t.sim.living_by_id(w).is_none());
+}
+
+/// `AvoidEntityGoal(Pillager, 15)`: a trader keeps away from a pillager.
+#[test]
+fn a_wandering_trader_flees_pillagers() {
+    let mut t = T::new();
+    t.sim.set_clock(1000);
+    let w = t.summon("wandering_trader", [0.5, 1.0, 0.5]);
+    t.summon_with("pillager", [-3.5, 1.0, 0.5], MobOptions { no_ai: true, ..Default::default() });
+    t.sim.run(100);
+    assert!(t.pos(w)[0] > 3.0, "{:?}", t.pos(w));
+}

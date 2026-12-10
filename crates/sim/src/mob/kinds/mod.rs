@@ -10,6 +10,7 @@ mod raider;
 mod ravager;
 mod silverfish;
 mod spellcaster;
+mod wandering_trader;
 mod witch;
 
 pub use armadillo::{Armadillo, ArmadilloExt, ArmadilloState};
@@ -18,6 +19,7 @@ pub use illager::{Pillager, Vindicator};
 pub use raider::RaiderExt;
 pub use ravager::Ravager;
 pub use silverfish::Silverfish;
+pub use wandering_trader::{TraderExt, WanderingTrader};
 pub use witch::Witch;
 pub use spellcaster::{Evoker, Illusioner, Spell, SpellcasterUseSpellGoal};
 
@@ -43,6 +45,7 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
         "minecraft:pillager" => &Pillager,
         "minecraft:ravager" => &Ravager,
         "minecraft:vindicator" => &Vindicator,
+        "minecraft:wandering_trader" => &WanderingTrader,
         "minecraft:witch" => &Witch,
         "minecraft:silverfish" => &Silverfish,
         _ => &Unported,
@@ -59,5 +62,6 @@ pub const COPIED: &[&str] = &[
     "minecraft:ravager",
     "minecraft:silverfish",
     "minecraft:vindicator",
+    "minecraft:wandering_trader",
     "minecraft:witch",
 ];
