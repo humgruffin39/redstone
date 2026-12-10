@@ -428,6 +428,18 @@ pub trait MobKind: Debug + Sync {
     /// [`wants_to_pick_up`]: MobKind::wants_to_pick_up
     fn pick_up_item(&self, _sim: &mut Sim, _i: usize, _item: usize) {}
 
+    /// `ageBoundaryReached`: the type's own, when its age crosses zero (a villager rebuilds its
+    /// brain).
+    fn age_boundary_reached(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// What the type's `die` does before `LivingEntity.die` (a villager tells witnesses and
+    /// gives up its points of interest).
+    fn died(&self, _sim: &mut Sim, _i: usize, _src: &DamageSource) {}
+
+    /// The end of the type's `readAdditionalSaveData`, for a mob summoned with data (a villager
+    /// rebuilds its brain).
+    fn loaded(&self, _sim: &mut Sim, _i: usize) {}
+
     /// What the type's `startSleeping` does after `LivingEntity.startSleeping` succeeds.
     fn started_sleeping(&self, _sim: &mut Sim, _i: usize) {}
 
@@ -577,6 +589,9 @@ pub struct MobOptions {
     pub no_ai: bool,
     /// The plain living entity options (`Rotation`, `Health`, equipment...).
     pub living: crate::living::LivingOptions,
+    /// Summoned with saved data: the type's `readAdditionalSaveData` runs (a villager makes a
+    /// new brain).
+    pub data: bool,
 }
 
 impl Default for MobOptions {
@@ -587,6 +602,7 @@ impl Default for MobOptions {
             persistent: false,
             no_ai: false,
             living: Default::default(),
+            data: false,
         }
     }
 }
@@ -667,6 +683,10 @@ impl Sim {
             {
                 m.age = a;
             }
+        }
+        if opts.data {
+            let kind = self.mob_kind(i);
+            kind.loaded(self, i);
         }
         if let Some(reason) = opts.reason {
             let kind = self.mob_kind(i);

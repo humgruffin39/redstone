@@ -416,6 +416,10 @@ impl Sim {
         if !self.entities[i].alive || self.living(i).dead {
             return;
         }
+        if self.is_mob(i) {
+            let kind = self.mob_kind(i);
+            kind.died(self, i, src);
+        }
         if self.is_sleeping(i) {
             self.stop_sleeping(i);
         }

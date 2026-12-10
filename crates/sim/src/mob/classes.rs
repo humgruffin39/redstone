@@ -58,6 +58,8 @@ impl Sim {
         let old = self.mob(i).age;
         self.mob_mut(i).age = age;
         if (old < 0) != (age < 0) {
+            let kind = self.mob_kind(i);
+            kind.age_boundary_reached(self, i);
             // `refreshDimensions`: the box follows the new size from where the entity stands.
             // `ageBoundaryReached`: a grown mob too big for its boat gets off, not copied.
             if self.entities[i].vehicle.is_some() {

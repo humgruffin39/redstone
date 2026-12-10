@@ -9,7 +9,7 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
 mod blocks;
-pub(crate) use blocks::is_burning;
+pub(crate) use blocks::{is_burning, top_face_full};
 mod eval;
 mod finder;
 mod nav;

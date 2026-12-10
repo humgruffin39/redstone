@@ -18,7 +18,7 @@ pub mod poi;
 
 pub use basic::{
     AnimalPanic, CountDownCooldownTicks, LookAtTargetSink, MoveToTargetSink, Swim, animal_panic,
-    count_down_cooldown_ticks, look_at_target_sink, move_to_target_sink, swim,
+    count_down_cooldown_ticks, look_at_target_sink, move_to_target_sink, move_to_target_sink_timed, swim,
 };
 pub use idle::{
     AnimalMakeLove, BabyFollowAdult, FollowTemptation, RandomLookAround, RandomStroll, SetEntityLookTargetSometimes,
