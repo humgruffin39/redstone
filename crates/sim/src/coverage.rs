@@ -505,11 +505,11 @@ const COPIED: &[(&str, &str)] = &[
     ("FenceGateBlock", "onExplosionHit"),
     ("LeverBlock", "onExplosionHit"),
     ("TrapDoorBlock", "onExplosionHit"),
-    // breaking: experience orbs, and the silverfish let out, noted as there are no silverfish
+    // breaking: experience orbs, and the silverfish let out
     ("DropExperienceBlock", "spawnAfterBreak"),
     ("RedStoneOreBlock", "spawnAfterBreak"),
     ("SpawnerBlock", "spawnAfterBreak"),
-    ("InfestedBlock", "~spawnAfterBreak"),
+    ("InfestedBlock", "spawnAfterBreak"),
     // drops (`loot`): the block's loot table from the game data, and the classes that change it
     ("BeehiveBlock", "getDrops"),
     ("DecoratedPotBlock", "getDrops"),
@@ -679,9 +679,11 @@ pub fn entity_lines(data: &GameData) -> Vec<(String, Copy)> {
                         | "minecraft:cushion"
                         | "minecraft:armor_stand"
                         | "minecraft:mannequin"
+                        | "minecraft:player"
                 )
                 || crate::projectile::COPIED_TYPES.contains(&id.as_str())
-                || crate::still::COPIED_TYPES.contains(&id.as_str());
+                || crate::still::COPIED_TYPES.contains(&id.as_str())
+                || crate::mob::kinds::COPIED.contains(&id.as_str());
             (id.clone(), if have { Copy::Copied } else { Copy::Missing })
         })
         .collect()

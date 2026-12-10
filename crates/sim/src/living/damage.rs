@@ -116,6 +116,12 @@ impl Sim {
         if self.living(i).armor_stand.is_some() {
             return self.armor_stand_hurt(i, src, amount);
         }
+        if self.is_mob(i) {
+            return self.mob_hurt(i, src, amount);
+        }
+        if self.is_player(i) {
+            return self.player_hurt(i, src, amount);
+        }
         self.living_hurt_server(i, src, amount)
     }
 
@@ -216,7 +222,10 @@ impl Sim {
                 self.living_die(i, src);
             }
         } else if took_full {
-            // `playHurtSound`.
+            // `playHurtSound`; a mob's (`Mob.playHurtSound`) also puts off its next ambient sound.
+            if self.is_mob(i) {
+                self.mob_reset_ambient_sound_time(i);
+            }
             self.voice_pitch(i);
         }
         let time = self.time;
@@ -279,6 +288,9 @@ impl Sim {
 
     /// `LivingEntity.actuallyHurt`.
     fn actually_hurt(&mut self, i: usize, src: &DamageSource, damage: f32) {
+        if self.is_mob(i) {
+            self.mob_on_actually_hurt(i, src, damage);
+        }
         if self.living_invulnerable_to(i, src) {
             return;
         }

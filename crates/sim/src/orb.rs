@@ -118,7 +118,7 @@ impl Sim {
     /// `new ExperienceOrb(level, pos, roughly, value)`: thrown up and to the side at a speed drawn
     /// from its own generator, turned to go along `roughly`, put a quarter block that way, and
     /// pushed out of a block it starts in.
-    fn new_orb(&mut self, at: [f64; 3], roughly: [f64; 3], value: i32) -> usize {
+    pub(crate) fn new_orb(&mut self, at: [f64; 3], roughly: [f64; 3], value: i32) -> usize {
         let i = self.add_entity(EntityKind::ExperienceOrb { value, count: 1, age: 0 }, at, [0.0; 3]);
         let r = &mut self.entities[i].random;
         // RANDOM: `this.setYRot(this.random.nextFloat() * 360.0F)`.

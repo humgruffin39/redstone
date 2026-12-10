@@ -268,7 +268,9 @@ fn blown_infested_stone_lets_out_a_silverfish_and_ores_give_no_experience() {
         assert_eq!(t.name((1, 1, 0)), "air");
         assert_eq!(t.name((-1, 1, 0)), "air");
         let notes: Vec<String> = t.sim.notes().iter().map(|n| n.what.clone()).collect();
-        assert!(notes.iter().any(|n| n.contains("silverfish")), "{notes:?}");
+        let silverfish =
+            t.sim.entities().iter().any(|e| matches!(&e.kind, EntityKind::Living(l) if l.id == "minecraft:silverfish"));
+        assert!(silverfish, "{notes:?}");
         assert!(!notes.iter().any(|n| n.contains("experience")), "{notes:?}");
         t.tnt()
     };

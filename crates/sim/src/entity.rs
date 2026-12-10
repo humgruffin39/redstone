@@ -1398,6 +1398,17 @@ impl Sim {
             if !self.entities[i].alive {
                 continue;
             }
+            // `checkDespawn`, which only a mob does anything in.
+            if self.is_mob(i) {
+                self.mob_check_despawn(i);
+                if !self.entities[i].alive {
+                    continue;
+                }
+            }
+            // A player moves as its client says, and the simulator has none: it stays put.
+            if self.is_player(i) {
+                continue;
+            }
             if let Some(v) = self.entities[i].vehicle {
                 let uid = self.entities[i].uid;
                 let held = self.entities.iter().any(|e| e.uid == v && e.alive && e.passengers.contains(&uid));

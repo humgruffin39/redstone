@@ -2,22 +2,19 @@
 //! attributes and their modifiers, mob effects, equipment, drowning, suffocating, freezing,
 //! burning, falling, jumping and walking (`travel`), pushing each other and cramming, dying and
 //! dropping loot, and riding vehicles. Two kinds are copied whole: `ArmorStand` and `Mannequin`.
-//! Any other living type can be summoned and runs as a plain `LivingEntity` without AI.
+//! Mobs run their AI from `crate::mob`, which holds a [`MobState`] in [`Living::mob`] for every
+//! type whose classes include `Mob`; players are living entities with a
+//! [`PlayerState`](crate::mob::PlayerState) in [`Living::player`].
 //!
-//! # Extending to mobs
+//! # Hooks for mobs
 //!
-//! `Mob`, `PathfinderMob`, goals, navigation and brains are meant to come later, on top of what is
-//! here, through these hooks:
-//!
-//! - [`Living::mob`] holds a [`MobState`] for every type whose classes include `Mob`; it is empty
-//!   today. Its AI fills it.
 //! - `Sim::living_server_ai_step` is `LivingEntity.serverAiStep`, run from `aiStep` when the
-//!   entity has effective AI. It is where `Mob.serverAiStep` (sensing, goals, navigation, move and
-//!   look and jump control) goes. It may set [`Living::xxa`], [`Living::yya`], [`Living::zza`],
-//!   [`Living::jumping`] and [`Living::speed`], which `travel` reads.
-//! - `Sim::living_tick_hook` runs at the end of `LivingEntity.tick`, for subclasses' own `tick`.
-//! - `Sim::living_type_hurt` and `Sim::living_type_die`-style dispatch lives in `damage.rs`: an
-//!   armor stand has its own `hurtServer`, and other types add theirs there by type id.
+//!   entity has effective AI: `Mob.serverAiStep`.
+//! - `living_tick` runs `Mob.tick`'s own parts before and after, `Mob.baseTick` after the base
+//!   tick, and `Mob.tickHeadTurn` in place of the body turn; `ai_step` runs `Monster.aiStep`
+//!   before and `Mob`, `AgeableMob` and `Animal`'s `aiStep` after.
+//! - `living_hurt` sends a mob's `hurtServer` to its kind and a player's to `Player.hurtServer`;
+//!   `actuallyHurt` and `playHurtSound` call back into the mob.
 //! - Per-type sounds (`getHurtSound`, `getDeathSound`, `getVoicePitch`) are drawn in `damage.rs`.
 //!
 //! Every place in the simulator that once knew only items, falling blocks, minecarts and boats
@@ -113,10 +110,7 @@ pub struct MannequinState {
     pub immovable: bool,
 }
 
-/// What a `Mob` keeps besides `LivingEntity`: goals, navigation, targets. Empty until mobs are
-/// copied; the AI fills it in.
-#[derive(Clone, Debug, Default)]
-pub struct MobState {}
+pub use crate::mob::MobState;
 
 /// A `LivingEntity`, as the entity kind `EntityKind::Living`.
 #[derive(Clone, Debug)]
@@ -146,7 +140,7 @@ pub struct Living {
     pub dead: bool,
     /// `lastHurtByMob` and its timestamp.
     pub last_hurt_by_mob: Option<u64>,
-    last_hurt_by_mob_time: u32,
+    pub(crate) last_hurt_by_mob_time: u32,
     /// `lastDamageSource` and its game time.
     pub last_damage: Option<(String, u64)>,
     /// `noActionTime`.
@@ -194,8 +188,10 @@ pub struct Living {
     pub(crate) info: &'static TypeInfo,
     pub armor_stand: Option<ArmorStandState>,
     pub mannequin: Option<MannequinState>,
-    /// The hook for mobs: see the module documentation.
+    /// What a `Mob` keeps: see the module documentation.
     pub mob: Option<Box<MobState>>,
+    /// What a `Player` keeps.
+    pub player: Option<crate::mob::PlayerState>,
 }
 
 /// What `summon_living` sets on a new living entity besides its type and place, as the NBT of a
@@ -252,7 +248,7 @@ impl std::fmt::Debug for TypeInfo {
 }
 
 impl Living {
-    fn new(info: &'static TypeInfo, classes: &[String]) -> Living {
+    pub(crate) fn new(info: &'static TypeInfo, classes: &[String]) -> Living {
         let attributes = AttributeMap::new(info);
         let health = attributes.value("minecraft:max_health") as f32;
         let is = |c: &str| classes.iter().any(|k| k == c);
@@ -308,7 +304,12 @@ impl Living {
             info,
             armor_stand: is("ArmorStand").then(ArmorStandState::default),
             mannequin: is("Mannequin").then(MannequinState::default),
-            mob: is("Mob").then(|| Box::new(MobState::default())),
+            mob: is("Mob").then(|| {
+                let kind = crate::mob::kinds::kind_of(info.id);
+                let baby = Sim::mob_baby_dims(kind, info.width, info.height, info.eye_height);
+                Box::new(MobState::new(kind, is("AgeableMob"), baby))
+            }),
+            player: None,
         }
     }
 
@@ -354,7 +355,7 @@ impl Living {
 
     /// `isBaby`: a small armor stand counts as one.
     pub fn is_baby(&self) -> bool {
-        self.armor_stand.as_ref().is_some_and(|a| a.small)
+        self.armor_stand.as_ref().is_some_and(|a| a.small) || self.mob.as_ref().is_some_and(|m| m.is_baby())
     }
 
     /// `setHealth`.
@@ -382,6 +383,11 @@ impl Living {
         if self.mannequin.is_some() && self.dead {
             return (0.2, 0.2);
         }
+        if let Some(m) = &self.mob
+            && m.is_baby()
+        {
+            return (m.baby_dims.0, m.baby_dims.1);
+        }
         (self.info.width, self.info.height)
     }
 
@@ -393,6 +399,11 @@ impl Living {
             if a.small {
                 return 0.9875;
             }
+        }
+        if let Some(m) = &self.mob
+            && m.is_baby()
+        {
+            return m.baby_dims.2;
         }
         // A dying mannequin keeps `Avatar.DEFAULT_EYE_HEIGHT`.
         self.info.eye_height
@@ -459,8 +470,8 @@ impl Sim {
             self.living_mut(i).set_health(h);
         }
         if classes.iter().any(|c| c == "Mob") {
-            let p = self.entities[i].block_pos();
-            self.note(p, format!("{} has an AI, which the simulator does not run yet: it stands still", info.id));
+            // The rest of the constructors: brain, goals, the type's own.
+            self.mob_construct(i);
         }
         self.chance(self.entities[i].block_pos(), "a summoned living entity faces a direction drawn by chance");
         Some(self.entities[i].uid)
