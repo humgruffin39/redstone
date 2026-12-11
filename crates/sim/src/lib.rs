@@ -213,6 +213,9 @@ pub struct Rules {
     /// The biome's `increased_fire_burnout` (jungles, swamps and other wet biomes), which the
     /// simulator cannot see; off by default.
     pub increased_fire_burnout: bool,
+    /// The environment attribute `snow_golem_melts` (deserts, savannas, badlands and the
+    /// nether), which the simulator cannot see; off by default.
+    pub snow_golem_melts: bool,
     /// The game rule `advance_time`: whether the clock runs.
     pub advance_time: bool,
     /// The game rule `advance_weather`: whether the weather changes by itself.
@@ -240,6 +243,7 @@ impl Default for Rules {
             random_tick_speed: 3,
             spread_vines: true,
             increased_fire_burnout: false,
+            snow_golem_melts: false,
             advance_time: true,
             advance_weather: true,
             max_snow_accumulation_height: 1,
@@ -294,6 +298,7 @@ impl Rules {
             random_tick_speed: s.game_rule("random_tick_speed").and_then(|v| v.parse().ok()).unwrap_or(3),
             spread_vines: s.game_rule("spread_vines").is_none_or(|v| v == "true"),
             increased_fire_burnout: false,
+            snow_golem_melts: false,
             advance_time: s.game_rule("advance_time") != Some("false"),
             advance_weather: s.game_rule("advance_weather") != Some("false"),
             max_snow_accumulation_height: s

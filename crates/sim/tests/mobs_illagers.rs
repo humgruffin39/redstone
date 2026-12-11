@@ -5,7 +5,6 @@
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
 use rdk_sim::EntityKind;
-use rdk_sim::world::Stack;
 use rdk_sim::{LegacyRandom, MobOptions, PlayerOptions, Rules, Sim};
 use std::sync::{Arc, OnceLock};
 
@@ -119,10 +118,6 @@ impl T {
         }
         None
     }
-}
-
-fn stack(item: &str) -> Stack {
-    Stack { item: item.into(), count: 1, max: 64, components: None }
 }
 
 /// `Pillager.finalizeSpawn` draws from the level's generator: `Mob.enchantSpawnedEquipment` for
@@ -451,3 +446,215 @@ fn a_wandering_trader_flees_pillagers() {
     t.sim.run(100);
     assert!(t.pos(w)[0] > 3.0, "{:?}", t.pos(w));
 }
+
+/// `CarvedPumpkinBlock.trySpawnGolem`: a pumpkin on a T of iron blocks clears it and makes a
+/// player-created iron golem in the middle of the column's bottom block.
+#[test]
+fn a_pumpkin_on_iron_blocks_makes_an_iron_golem() {
+    let mut t = T::new();
+    for at in [(0, 1, 0), (0, 2, 0), (-1, 2, 0), (1, 2, 0)] {
+        t.put(at, "iron_block");
+    }
+    let s = t.s("carved_pumpkin[facing=south]");
+    t.sim.place(Pos::new(0, 3, 0), s).expect("placeable");
+    let golems = t.living("minecraft:iron_golem");
+    assert_eq!(golems.len(), 1);
+    assert_eq!(t.pos(golems[0]), [0.5, 1.05, 0.5]);
+    assert!(t.sim.golem_by_id(golems[0]).unwrap().player_created);
+    for y in 1..=3 {
+        assert_eq!(t.block((0, y, 0)), "minecraft:air");
+    }
+}
+
+/// `IronGolem.mobInteract` with an iron ingot heals 25, and only while hurt.
+#[test]
+fn an_iron_ingot_repairs_an_iron_golem() {
+    let mut t = T::new();
+    let g = t.summon_with("iron_golem", [0.5, 1.0, 0.5], MobOptions { no_ai: true, ..Default::default() });
+    assert!(!t.sim.iron_golem_repair(g));
+    assert!(t.sim.damage_entity(g, "generic", 60.0));
+    assert_eq!(t.health(g), 40.0);
+    // `getCrackiness`: 40 of 100 is under 0.5, so medium (2).
+    assert_eq!(t.sim.iron_golem_crackiness(g), Some(2));
+    assert!(t.sim.iron_golem_repair(g));
+    assert_eq!(t.health(g), 65.0);
+}
+
+/// `NearestAttackableTargetGoal(Mob, .., enemy and not a creeper)`: an iron golem goes for a
+/// zombie and hits it hard (`IronGolem.doHurtTarget`), but leaves a creeper alone.
+#[test]
+fn an_iron_golem_attacks_a_zombie_but_not_a_creeper() {
+    let mut t = T::new();
+    t.sim.set_clock(18000);
+    let g = t.summon("iron_golem", [0.5, 1.0, 0.5]);
+    let c = t.summon_with("creeper", [-3.5, 1.0, 0.5], MobOptions { no_ai: true, ..Default::default() });
+    let z = t.summon_with("zombie", [3.5, 1.0, 0.5], MobOptions { no_ai: true, ..Default::default() });
+    let hit = t.run_until(400, |t| !t.alive(z) || t.health(z) < 20.0);
+    assert!(hit.is_some(), "the golem left the zombie alone");
+    assert_ne!(t.sim.mob_by_id(g).unwrap().target, Some(c));
+    assert_eq!(t.health(c), 20.0);
+}
+
+/// `SnowGolem.aiStep`: it leaves snow where it stands; `shear` takes its pumpkin, which drops.
+#[test]
+fn a_snow_golem_leaves_snow_and_can_be_sheared() {
+    let mut t = T::new();
+    let g = t.summon("snow_golem", [0.5, 1.0, 0.5]);
+    t.sim.run(1);
+    assert_eq!(t.block((0, 1, 0)), "minecraft:snow");
+    assert!(t.sim.snow_golem_shear(g));
+    assert!(!t.sim.golem_by_id(g).unwrap().pumpkin);
+    assert_eq!(t.items("minecraft:carved_pumpkin"), 1);
+    assert!(!t.sim.snow_golem_shear(g));
+}
+
+/// `SnowGolem.performRangedAttack`: a snow golem throws snowballs at a zombie.
+#[test]
+fn a_snow_golem_throws_snowballs() {
+    let mut t = T::new();
+    t.sim.set_clock(18000);
+    t.summon("snow_golem", [0.5, 1.0, 0.5]);
+    t.summon_with("zombie", [6.5, 1.0, 0.5], MobOptions { no_ai: true, ..Default::default() });
+    let snowball = |k: &EntityKind| matches!(k, EntityKind::Thrown { stack, .. } if stack.item == "minecraft:snowball");
+    let thrown = t.run_until(200, |t| t.count(snowball) > 0);
+    assert!(thrown.is_some(), "no snowball");
+}
+
+/// `SwellGoal` and `Creeper.tick`: next to a player it swells for 30 ticks (`maxSwell`) and
+/// explodes, hurting the player, and is gone.
+#[test]
+fn a_creeper_explodes_next_to_a_player() {
+    let mut t = T::new();
+    let c = t.summon("creeper", [0.5, 1.0, 0.5]);
+    let p = t.sim.add_player([2.5, 1.0, 0.5], &PlayerOptions::default());
+    let swelling = t.run_until(100, |t| t.sim.creeper_by_id(c).is_some_and(|k| k.swell > 0));
+    assert!(swelling.is_some(), "it never swelled");
+    let gone = t.run_until(40, |t| t.sim.living_by_id(c).is_none());
+    // The first tick of swelling was seen above: 29 more ticks reach 30.
+    assert_eq!(gone, Some(28));
+    assert!(t.health(p) < 20.0);
+}
+
+/// `Creeper.thunderHit`: lightning charges a creeper (and hurts it for 5).
+#[test]
+fn lightning_charges_a_creeper() {
+    let mut t = T::new();
+    let c = t.summon_with("creeper", [0.5, 1.0, 0.5], MobOptions { no_ai: true, ..Default::default() });
+    assert!(!t.sim.creeper_by_id(c).unwrap().powered);
+    t.sim.summon_lightning([0.5, 1.0, 0.5], false);
+    t.sim.run(2);
+    assert!(t.sim.creeper_by_id(c).unwrap().powered);
+}
+
+/// `Creeper.mobInteract` with flint and steel (`ignite`): lit, it swells to its end with no
+/// target: 30 ticks.
+#[test]
+fn an_ignited_creeper_explodes() {
+    let mut t = T::new();
+    let c = t.summon("creeper", [0.5, 1.0, 0.5]);
+    assert!(t.sim.creeper_ignite(c));
+    let gone = t.run_until(40, |t| t.sim.living_by_id(c).is_none());
+    assert_eq!(gone, Some(29));
+}
+
+/// `EndermanTakeBlockGoal`: dirt is `#enderman_holdable`, so an enderman walled in by it picks
+/// some up before long (from its feet up, within 2 across), carrying its default state.
+#[test]
+fn an_enderman_picks_up_dirt() {
+    let mut t = T::new();
+    t.sim.set_clock(18000);
+    for x in -1..=1 {
+        for z in -1..=1 {
+            if (x, z) != (0, 0) {
+                t.put((x, 1, z), "dirt");
+                t.put((x, 2, z), "dirt");
+            }
+        }
+    }
+    let e = t.summon("enderman", [0.5, 1.0, 0.5]);
+    let took = t.run_until(400, |t| t.sim.enderman_by_id(e).unwrap().carried.is_some());
+    assert!(took.is_some(), "it took nothing");
+    let carried = t.sim.enderman_by_id(e).unwrap().carried.unwrap();
+    assert_eq!(t.sim.data().block_of(carried).id, "minecraft:dirt");
+    let mut dirt = 0;
+    for x in -1..=1 {
+        for y in 1..=2 {
+            for z in -1..=1 {
+                if t.block((x, y, z)) == "minecraft:dirt" {
+                    dirt += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(dirt, 15);
+}
+
+/// `Enderman.hurtServer`: a projectile's damage does not hurt it; it teleports away instead.
+#[test]
+fn an_enderman_dodges_projectiles() {
+    let mut t = T::new();
+    t.sim.set_clock(18000);
+    let e = t.summon_with("enderman", [0.5, 1.0, 0.5], MobOptions { no_ai: true, ..Default::default() });
+    assert!(!t.sim.damage_entity(e, "arrow", 5.0));
+    assert_eq!(t.health(e), 40.0);
+    assert_ne!(t.pos(e), [0.5, 1.0, 0.5]);
+}
+
+/// `Enderman.isSensitiveToWater`: in water it is hurt (`drown`, 1), and, hurt by no living
+/// thing, nine times in ten teleports.
+#[test]
+fn water_hurts_an_enderman() {
+    let mut t = T::new();
+    t.sim.set_clock(18000);
+    t.put((0, 1, 0), "water[level=0]");
+    let e = t.summon_with("enderman", [0.5, 1.0, 0.5], MobOptions { no_ai: true, ..Default::default() });
+    t.sim.run(1);
+    assert_eq!(t.health(e), 39.0);
+}
+
+/// `EndermanLookForPlayerGoal` with `isBeingStaredBy`: a player looking straight at its eyes
+/// from 5 blocks becomes its target after `adjustedTickDelay(5)`.
+#[test]
+fn an_enderman_turns_on_a_player_who_stares() {
+    let mut t = T::new();
+    t.sim.set_clock(18000);
+    let e = t.summon("enderman", [0.5, 1.0, 0.5]);
+    let p = t.sim.add_player([0.5, 1.0, -4.5], &PlayerOptions::default());
+    // Looking along +z (yaw 0), up at its eyes: 2.55 against the player's 1.62.
+    let dy = 2.55f64 - 1.62;
+    let x_rot = -(dy / 5.0).atan().to_degrees() as f32;
+    let l = t.sim.living_by_id_mut(p).unwrap();
+    l.y_rot = 0.0;
+    l.x_rot = x_rot;
+    let angry = t.run_until(40, |t| t.sim.mob_by_id(e).unwrap().target == Some(p));
+    assert!(angry.is_some(), "it never turned on the player");
+    assert!(t.sim.enderman_by_id(e).unwrap().creepy);
+}
+
+/// `WitherSkullBlock.checkSpawn`: three wither skeleton skulls on a T of soul sand make a
+/// wither, charging (`makeInvulnerable`: 220 ticks at a third of 300 health); it heals 10 every
+/// 10 ticks meanwhile, takes no harm, and bursts (a power 7 explosion) when the charge runs out.
+#[test]
+fn a_built_wither_charges_and_bursts() {
+    let mut t = T::new();
+    for at in [(0, 1, 0), (0, 2, 0), (-1, 2, 0), (1, 2, 0)] {
+        t.put(at, "soul_sand");
+    }
+    t.put((-1, 3, 0), "wither_skeleton_skull[rotation=0]");
+    t.put((0, 3, 0), "wither_skeleton_skull[rotation=0]");
+    let s = t.s("wither_skeleton_skull[rotation=0]");
+    t.sim.place(Pos::new(1, 3, 0), s).expect("placeable");
+    let withers = t.living("minecraft:wither");
+    assert_eq!(withers.len(), 1);
+    let w = withers[0];
+    assert_eq!(t.sim.wither_by_id(w).unwrap().invulnerable_ticks, 220);
+    assert_eq!(t.health(w), 100.0);
+    assert!(!t.sim.damage_entity(w, "generic", 5.0));
+    t.sim.run(100);
+    assert!(t.health(w) > 100.0);
+    let burst = t.run_until(200, |t| t.sim.wither_by_id(w).unwrap().invulnerable_ticks == 0);
+    assert!(burst.is_some());
+    assert_eq!(t.block((0, 0, 0)), "minecraft:air");
+    assert!(t.sim.damage_entity(w, "generic", 5.0));
+}
+

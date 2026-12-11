@@ -492,9 +492,11 @@ fn a_dispensed_pumpkin_on_snow_blocks_makes_a_snow_golem() {
     t.place((1, 3, 1), "lever[face=floor,facing=east]");
     t.use_at((1, 3, 1));
     t.sim.run(5);
-    for y in 1..=3 {
+    for y in 2..=3 {
         assert_eq!(t.name((0, y, 0)), "air");
     }
+    // The golem stands where the bottom block was and leaves snow there.
+    assert_eq!(t.name((0, 1, 0)), "snow[layers=1]");
     assert!(dispenser_items(&t, (0, 3, 1)).is_empty());
 }
 

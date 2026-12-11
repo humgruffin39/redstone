@@ -1,6 +1,6 @@
 //! Mobs built from blocks: `BlockPattern.find`, `CarvedPumpkinBlock`'s snow, iron and copper
-//! golem patterns and `WitherSkullBlock`'s wither. The blocks the game clears or changes are
-//! copied; the mob itself is noted until mobs are simulated.
+//! golem patterns and `WitherSkullBlock`'s wither. The snow and iron golems and the wither are
+//! made; the copper golem is noted until its AI is copied.
 
 use crate::Sim;
 use crate::blocks::{Kind, P};
@@ -133,7 +133,9 @@ impl Sim {
         for &c in &cells {
             self.set_block(c, self.air(), flag::CLIENTS);
         }
-        self.note(pos, "spawns a wither; the wither is not simulated");
+        // `witherBoss.snapTo(..)` facing along the pattern, then `makeInvulnerable`.
+        let yaw = if matches!(m.forwards, Dir::East | Dir::West) { 0.0 } else { 90.0 };
+        self.spawn_built_wither(m.at(1, 2), yaw);
         let air = self.block(self.air());
         for &c in &cells {
             self.update_neighbors_at(c, air);
@@ -153,7 +155,11 @@ impl Sim {
             for &c in &cells {
                 self.set_block(c, self.air(), flag::CLIENTS);
             }
-            self.note(top, format!("spawns a {what}; the golem is not simulated"));
+            match what {
+                "snow golem" => self.spawn_built_golem("minecraft:snow_golem", m.at(0, 2), false),
+                "iron golem" => self.spawn_built_golem("minecraft:iron_golem", m.at(1, 2), true),
+                _ => self.note(top, format!("spawns a {what}; the golem is not simulated")),
+            }
             let air = self.block(self.air());
             for &c in &cells {
                 self.update_neighbors_at(c, air);

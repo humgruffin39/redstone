@@ -7,14 +7,17 @@ mod armadillo;
 mod bat;
 mod blaze;
 mod cow;
+mod creeper;
 mod cube;
 mod dolphin;
 mod dragon;
+mod enderman;
 mod endermite;
 mod feline;
 mod fish;
 mod fox;
 mod ghast;
+mod golems;
 mod guardian;
 mod happy_ghast;
 mod horse;
@@ -35,6 +38,7 @@ mod vex;
 pub mod villager;
 mod wandering_trader;
 mod witch;
+mod wither;
 mod wolf;
 mod zombie;
 
@@ -75,6 +79,10 @@ pub use raider::RaiderExt;
 pub use ravager::Ravager;
 pub use wandering_trader::{TraderExt, WanderingTrader};
 pub use witch::Witch;
+pub use creeper::{Creeper, CreeperExt, SwellGoal};
+pub use enderman::{Enderman, EndermanExt};
+pub use golems::{GolemExt, IronGolem, SnowGolem};
+pub use wither::{Wither, WitherExt};
 pub use spellcaster::{Evoker, Illusioner, Spell, SpellcasterUseSpellGoal};
 pub use feline::{
     Cat, CatRelaxOnOwnerGoal, CatTemptGoal, FelineAvoidEntityGoal, FelineExt, Ocelot, OcelotTemptGoal, feline_ext,
@@ -156,6 +164,11 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
         "minecraft:zombie_horse" => &Equine(EquineType::ZombieHorse),
         "minecraft:zombie_villager" => &ZombieVillager,
         "minecraft:zombified_piglin" => &ZombifiedPiglin,
+        "minecraft:creeper" => &Creeper,
+        "minecraft:enderman" => &Enderman,
+        "minecraft:iron_golem" => &IronGolem,
+        "minecraft:snow_golem" => &SnowGolem,
+        "minecraft:wither" => &Wither,
         _ => &Unported,
     }
 }
@@ -219,4 +232,9 @@ pub const COPIED: &[&str] = &[
     "minecraft:zombie_horse",
     "minecraft:zombie_villager",
     "minecraft:zombified_piglin",
+    "minecraft:creeper",
+    "minecraft:enderman",
+    "minecraft:iron_golem",
+    "minecraft:snow_golem",
+    "minecraft:wither",
 ];
