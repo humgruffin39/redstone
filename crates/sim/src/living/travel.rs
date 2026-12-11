@@ -277,7 +277,8 @@ impl Sim {
             }
         }
         let l = self.living(i);
-        let mut slow = 0.8f32;
+        // `getWaterSlowDown`.
+        let mut slow = if self.is_mob(i) { self.mob_kind(i).water_slow_down() } else { 0.8f32 };
         let mut speed = 0.02f32;
         let mut walker = l.attributes.value("minecraft:water_movement_efficiency") as f32;
         if !self.entities[i].on_ground {
@@ -379,11 +380,14 @@ impl Sim {
             }
         }
         let power = self.jump_power(i);
-        if power <= 1.0e-5 {
-            return;
+        if power > 1.0e-5 {
+            let v = &mut self.entities[i].vel;
+            v[1] = (power as f64).max(v[1]);
         }
-        let v = &mut self.entities[i].vel;
-        v[1] = (power as f64).max(v[1]);
+        if self.is_mob(i) {
+            let kind = self.mob_kind(i);
+            kind.after_jump_from_ground(self, i);
+        }
     }
 
     /// `LivingEntity.getJumpPower()`: the jump strength by the block's jump factor, and jump
@@ -391,7 +395,9 @@ impl Sim {
     pub(crate) fn jump_power(&self, i: usize) -> f32 {
         let l = self.living(i);
         let boost = l.effect("minecraft:jump_boost").map_or(0.0, |e| 0.1f32 * (e.amplifier as f32 + 1.0));
-        l.attributes.value("minecraft:jump_strength") as f32 * 1.0 * self.block_jump_factor(i) + boost
+        // `getJumpPower()`: a mob type may pass its own multiplier to `getJumpPower(multiplier)`.
+        let scale = if self.is_mob(i) { self.mob_kind(i).jump_power_scale(self, i) } else { 1.0 };
+        l.attributes.value("minecraft:jump_strength") as f32 * scale * self.block_jump_factor(i) + boost
     }
 
     /// The jumping part of `aiStep`.
@@ -451,6 +457,12 @@ impl Sim {
         let climbing = climbable(self, support_state);
         let l = self.living_mut(i);
         l.move_dist += if climbing { moved_dist } else { horizontal };
+        // `flyDist += movedDistance`, kept by the types that read it.
+        if self.is_mob(i) {
+            let kind = self.mob_kind(i);
+            kind.add_fly_dist(self, i, moved_dist);
+        }
+        let l = self.living(i);
         if l.move_dist > l.next_step && !self.p.is_air(support_state) {
             let only_effect = support == effect_pos;
             let effect_state = self.get(effect_pos);
@@ -459,11 +471,11 @@ impl Sim {
                 produced |= self.step_effects(i, support, support_state, false, events, moved);
             }
             if produced {
-                let l = self.living_mut(i);
-                l.next_step = l.move_dist as i32 as f32 + 1.0;
+                let next = self.next_step(i);
+                self.living_mut(i).next_step = next;
             } else if self.entities[i].in_water > 0.0 {
-                let l = self.living_mut(i);
-                l.next_step = l.move_dist as i32 as f32 + 1.0;
+                let next = self.next_step(i);
+                self.living_mut(i).next_step = next;
                 if sounds {
                     // `waterSwimSound`: `1.0F + (random.nextFloat() - random.nextFloat()) * 0.4F`.
                     let r = &mut self.entities[i].random;
@@ -479,11 +491,23 @@ impl Sim {
         } else if self.p.is_air(support_state) && self.is_mob(i) {
             // `processFlappingMovement`: a flapping flier makes a `flap` game event.
             let kind = self.mob_kind(i);
-            if kind.is_flapping(self, i) && events {
-                let uid = self.entities[i].uid;
-                let at = self.entities[i].pos;
-                self.game_event(GameEvent::Flap, at, Context::of(Some(Source::Entity(uid)), None));
+            if kind.is_flapping(self, i) {
+                kind.on_flap(self, i);
+                if events {
+                    let uid = self.entities[i].uid;
+                    let at = self.entities[i].pos;
+                    self.game_event(GameEvent::Flap, at, Context::of(Some(Source::Entity(uid)), None));
+                }
             }
+        }
+    }
+
+    /// `nextStep`, by the mob type's override.
+    fn next_step(&self, i: usize) -> f32 {
+        if self.is_mob(i) {
+            self.mob_kind(i).next_step(self, i)
+        } else {
+            self.living(i).move_dist as i32 as f32 + 1.0
         }
     }
 

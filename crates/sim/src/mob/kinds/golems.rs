@@ -108,10 +108,9 @@ impl Sim {
         true
     }
 
-    /// `SnowGolem.mobInteract` with shears (`shear`): a golem with its pumpkin loses it, which
-    /// drops by the `shearing/snow_golem` loot table at its eyes.
-    pub fn snow_golem_shear(&mut self, uid: u64) -> bool {
-        let Some(i) = self.index_of(uid) else { return false };
+    /// `SnowGolem.shear` of a golem `readyForShearing` (alive, with its pumpkin): it loses the
+    /// pumpkin, which drops by the `shearing/snow_golem` loot table at its eyes.
+    fn snow_golem_shear(&mut self, i: usize) -> bool {
         if !self.golem_mut(i).is_some_and(|g| g.pumpkin) {
             return false;
         }
@@ -128,7 +127,6 @@ impl Sim {
                 self.spawn_item(at, st, 10);
             }
         }
-        self.entity_event(i, GameEvent::Shear, None);
         true
     }
 
@@ -293,6 +291,10 @@ impl MobKind for IronGolem {
 }
 
 impl MobKind for SnowGolem {
+    fn shear(&self, sim: &mut Sim, i: usize, _tool: Option<&crate::world::Stack>) -> bool {
+        sim.snow_golem_shear(i)
+    }
+
     /// `SnowGolem.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let enemy: crate::mob::sensing::TargetSelector = |sim, _, t| is_enemy(sim, t);

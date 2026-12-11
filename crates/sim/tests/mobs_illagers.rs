@@ -502,10 +502,10 @@ fn a_snow_golem_leaves_snow_and_can_be_sheared() {
     let g = t.summon("snow_golem", [0.5, 1.0, 0.5]);
     t.sim.run(1);
     assert_eq!(t.block((0, 1, 0)), "minecraft:snow");
-    assert!(t.sim.snow_golem_shear(g));
+    assert!(t.sim.shear_mob(g, None, None));
     assert!(!t.sim.golem_by_id(g).unwrap().pumpkin);
     assert_eq!(t.items("minecraft:carved_pumpkin"), 1);
-    assert!(!t.sim.snow_golem_shear(g));
+    assert!(!t.sim.shear_mob(g, None, None));
 }
 
 /// `SnowGolem.performRangedAttack`: a snow golem throws snowballs at a zombie.

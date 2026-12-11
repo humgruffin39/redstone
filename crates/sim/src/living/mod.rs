@@ -255,6 +255,11 @@ impl std::fmt::Debug for TypeInfo {
 }
 
 impl Living {
+    /// The entity type's id, such as `minecraft:pig`.
+    pub fn type_id(&self) -> &'static str {
+        self.info.id
+    }
+
     pub(crate) fn new(info: &'static TypeInfo, classes: &[String]) -> Living {
         let attributes = AttributeMap::new(info);
         let health = attributes.value("minecraft:max_health") as f32;

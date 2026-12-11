@@ -456,8 +456,10 @@ pub trait MobKind: Debug + Sync {
     /// `CrossbowAttackMob.setChargingCrossbow`.
     fn set_charging_crossbow(&self, _sim: &mut Sim, _i: usize, _charging: bool) {}
 
-    /// `Mob.ate`, which `EatBlockGoal` calls once the grass is eaten.
-    fn ate(&self, _sim: &mut Sim, _i: usize) {}
+    /// `Mob.ate`, which `EatBlockGoal` calls once the grass is eaten: an `eat` vibration.
+    fn ate(&self, sim: &mut Sim, i: usize) {
+        sim.mob_game_event(i, crate::vibration::GameEvent::Eat);
+    }
 
     /// `TamableAnimal.wantsToAttack(target, owner)`, which the owner target goals ask.
     fn wants_to_attack(&self, _sim: &Sim, _i: usize, _target: usize, _owner: usize) -> bool {
@@ -858,8 +860,12 @@ pub trait MobKind: Debug + Sync {
     /// What the type's `dropCustomDeathLoot` adds after `Mob.dropCustomDeathLoot`, while
     /// `shouldDropLoot` holds.
     fn drop_custom_death_loot(&self, _sim: &mut Sim, _i: usize, _src: &DamageSource) {}
-    /// What the type's `thunderHit` does after `Entity.thunderHit`.
-    fn thunder_hit(&self, _sim: &mut Sim, _i: usize) {}
+    /// `thunderHit` of a type that overrides it, struck by the bolt `bolt`: returns whether it
+    /// ran in place of `Entity.thunderHit` (fire and five damage), which a type that calls
+    /// `super` runs itself ([`Sim::thunder_hit`]).
+    fn thunder_hit(&self, _sim: &mut Sim, _i: usize, _bolt: u64) -> bool {
+        false
+    }
 
     /// The type's `getDamageAfterMagicAbsorb`, after `LivingEntity`'s.
     fn damage_after_magic_absorb(&self, _sim: &Sim, _i: usize, _src: &DamageSource, damage: f32) -> f32 {
@@ -917,6 +923,65 @@ pub trait MobKind: Debug + Sync {
     /// `getMovementEmission`: whether its steps make sounds and game events.
     fn movement_emission(&self) -> (bool, bool) {
         (true, true)
+    }
+
+    /// `flyDist += moved`, for a type whose `isFlapping` reads it.
+    fn add_fly_dist(&self, _sim: &mut Sim, _i: usize, _moved: f32) {}
+
+    /// `onFlap`, after `isFlapping` held over air.
+    fn on_flap(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// `jumpControl.tick`: by default `JumpControl`'s.
+    fn jump_control_tick(&self, sim: &mut Sim, i: usize) {
+        sim.default_jump_control_tick(i);
+    }
+
+    /// `moveControl.setWantedPosition(x, y, z, speed)`, which a type's own move control may
+    /// override.
+    fn set_wanted_position(&self, sim: &mut Sim, i: usize, at: [f64; 3], speed: f64) {
+        sim.mob_mut(i).move_control.set_wanted_position(at[0], at[1], at[2], speed);
+    }
+
+    /// The multiplier the type's `getJumpPower` passes to `getJumpPower(multiplier)`.
+    fn jump_power_scale(&self, _sim: &Sim, _i: usize) -> f32 {
+        1.0
+    }
+
+    /// What the type's `jumpFromGround` does after `LivingEntity.jumpFromGround`.
+    fn after_jump_from_ground(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// What the type's `positionRider(passenger)` does after `Entity.positionRider`.
+    fn after_position_rider(&self, _sim: &mut Sim, _i: usize, _passenger: usize) {}
+
+    /// What `entity_properties` loot conditions on `this` may read of the mob beyond its flags:
+    /// its components (`minecraft:components`) and its type-specific predicate
+    /// (`minecraft:type_specific/...`), as a predicate object it matches.
+    fn loot_entity_data(&self, _sim: &Sim, _i: usize) -> Option<serde_json::Value> {
+        None
+    }
+
+    /// `getWaterSlowDown`.
+    fn water_slow_down(&self) -> f32 {
+        0.8
+    }
+
+    /// `Entity.nextStep`: the next whole block walked, by default.
+    fn next_step(&self, sim: &Sim, i: usize) -> f32 {
+        sim.living(i).move_dist as i32 as f32 + 1.0
+    }
+
+    /// `playAttackSound`, which `doHurtTarget` plays after a hit.
+    fn play_attack_sound(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// Whether the navigation's `isStableDestination` takes only water (a turtle travelling).
+    fn stable_destination_in_water(&self, _sim: &Sim, _i: usize) -> bool {
+        false
+    }
+
+    /// `Shearable.readyForShearing` and then `shear(level, source, tool)`: returns whether it was
+    /// sheared. `tool` is the shears, for the loot tables that ask for it.
+    fn shear(&self, _sim: &mut Sim, _i: usize, _tool: Option<&Stack>) -> bool {
+        false
     }
 
     /// `isFlapping`, which makes a `flap` game event when it moves over air.
@@ -1185,6 +1250,33 @@ impl Sim {
     }
 
     /// `getTarget`, as an index.
+    /// `Entity.gameEvent(event)`: a vibration where mob `i` is, from it.
+    pub fn mob_game_event(&mut self, i: usize, event: crate::vibration::GameEvent) {
+        let (uid, at) = (self.entities[i].uid, self.entities[i].pos);
+        self.game_event(event, at, crate::vibration::Context::of(Some(crate::vibration::Source::Entity(uid)), None));
+    }
+
+    /// `moveControl.setWantedPosition(x, y, z, speed)` of mob `i`, through its type's override.
+    pub fn mob_set_wanted_position(&mut self, i: usize, at: [f64; 3], speed: f64) {
+        let kind = self.mob_kind(i);
+        kind.set_wanted_position(self, i, at, speed);
+    }
+
+    /// Player `player` uses `shears` on mob `uid` (`mobInteract` with shears): a `Shearable` mob
+    /// that is ready is sheared, then a `shear` vibration comes from where the mob was, caused by
+    /// the player. The shears wearing down is the caller's. Returns whether it was sheared.
+    pub fn shear_mob(&mut self, uid: u64, player: Option<u64>, shears: Option<&Stack>) -> bool {
+        let Some(i) = self.index_of(uid).filter(|&i| self.entities[i].alive && self.is_mob(i)) else { return false };
+        let at = self.entities[i].pos;
+        let kind = self.mob_kind(i);
+        if !kind.shear(self, i, shears) {
+            return false;
+        }
+        let source = player.or(Some(uid)).map(crate::vibration::Source::Entity);
+        self.game_event(crate::vibration::GameEvent::Shear, at, crate::vibration::Context::of(source, None));
+        true
+    }
+
     pub fn mob_target(&self, i: usize) -> Option<usize> {
         self.mob(i).target.and_then(|u| self.index_of(u))
     }

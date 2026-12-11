@@ -111,11 +111,13 @@ impl Goal for Probe {
 #[test]
 fn the_goal_selector_gives_each_flag_to_one_goal() {
     let mut t = T::new();
-    // A pig's AI is not copied, so its selectors hold only what the test adds.
+    // The pig's own goals are taken away, so its selectors hold only what the test adds.
     let pig = t.summon("pig", [0.5, 1.0, 0.5], MobOptions::default());
     let probe = |name, flags, usable| Probe { name, flags, usable, ticks: 0 };
     {
         let m = t.sim.mob_by_id_mut(pig).unwrap();
+        m.goals = Default::default();
+        m.targets = Default::default();
         m.goals.add(2, probe("walk", Flags::MOVE, true));
         m.goals.add(3, probe("stroll", Flags::MOVE, true));
         m.goals.add(4, probe("look", Flags::LOOK, true));
@@ -139,6 +141,7 @@ fn the_goal_selector_gives_each_flag_to_one_goal() {
 fn goals_tick_every_other_tick() {
     let mut t = T::new();
     let pig = t.summon("pig", [0.5, 1.0, 0.5], MobOptions::default());
+    t.sim.mob_by_id_mut(pig).unwrap().goals = Default::default();
     t.sim.mob_by_id_mut(pig).unwrap().goals.add(1, Probe { name: "p", flags: Flags::NONE, usable: true, ticks: 0 });
     t.sim.run(20);
     let ticks = t.sim.mob_by_id(pig).unwrap().goals.find::<Probe>().unwrap().ticks;

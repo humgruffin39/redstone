@@ -384,6 +384,10 @@ impl Sim {
         if matches!(self.entities[v].kind, EntityKind::Boat(_)) {
             self.boat_turn_rider(v, p);
         }
+        if self.is_mob(v) {
+            let kind = self.mob_kind(v);
+            kind.after_position_rider(self, v, p);
+        }
     }
 
     /// The rest of `AbstractBoat.positionRider`: a rider turns with the boat, and

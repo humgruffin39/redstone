@@ -32,6 +32,10 @@ pub(crate) struct LootParams {
     pub on_fire: bool,
     /// `THIS_ENTITY`'s size when it is a cube mob, for `type_specific/cube_mob`.
     pub cube_size: Option<i32>,
+    /// What else `entity_properties` on `THIS_ENTITY` may ask of it: a predicate object it
+    /// matches (its `minecraft:components` and `minecraft:type_specific/...`), from
+    /// [`MobKind::loot_entity_data`](crate::mob::MobKind::loot_entity_data).
+    pub entity_data: Option<Value>,
     /// `DAMAGE_SOURCE` of a death: the entity types of its causing (`getEntity`) and direct
     /// entities, if any.
     pub damage: Option<(Option<String>, Option<String>)>,
@@ -50,8 +54,38 @@ impl LootParams {
             dynamic: Vec::new(),
             on_fire: false,
             cube_size: None,
+            entity_data: None,
             damage: None,
         }
+    }
+}
+
+/// `EntityPredicate.matches` on `THIS_ENTITY` for what the simulator knows of it: a dying
+/// entity's `flags.is_on_fire`, and the parts [`LootParams::entity_data`] gives. `None` for a
+/// predicate on anything else.
+fn entity_predicate(p: &Value, params: &LootParams) -> Option<bool> {
+    let mut all = true;
+    for (k, v) in p.as_object()? {
+        let ok = match short(k) {
+            "flags" => {
+                let f = v.as_object()?;
+                if f.len() != 1 {
+                    return None;
+                }
+                f.get("is_on_fire")?.as_bool()? == params.on_fire
+            }
+            _ => json_subset(v, params.entity_data.as_ref()?.get(k)?),
+        };
+        all &= ok;
+    }
+    Some(all)
+}
+
+/// Whether every field `want` names has the same value in `have`.
+fn json_subset(want: &Value, have: &Value) -> bool {
+    match (want, have) {
+        (Value::Object(w), Value::Object(h)) => w.iter().all(|(k, v)| h.get(k).is_some_and(|hv| json_subset(v, hv))),
+        _ => want == have,
     }
 }
 
@@ -152,15 +186,21 @@ impl Sim {
     /// `LootTable.getRandomItems`: the stacks the table `id` gives, split to their stack size.
     /// Stacks whose count fell to nothing are kept, as `popResource` still draws for them.
     pub(crate) fn loot_table(&mut self, id: &str, params: &LootParams) -> Vec<Stack> {
+        self.loot_table_from(id, params, None)
+    }
+
+    /// `loot_table`, drawing from `src` when it is given: a nested table (`NestedLootTable`)
+    /// draws from its parent's context, not from its own random sequence.
+    fn loot_table_from(&mut self, id: &str, params: &LootParams, src: Option<Src>) -> Vec<Stack> {
         let p = self.p.clone();
         let Some(table) = p.data.loot_tables.get(id) else {
             self.note(params.origin, format!("drops by the loot table {id}, which the game data does not have; dump it again"));
             return Vec::new();
         };
-        let src = match table.get("random_sequence").and_then(Value::as_str) {
+        let src = src.unwrap_or_else(|| match table.get("random_sequence").and_then(Value::as_str) {
             Some(k) => Src::Sequence(k.to_string()),
             None => Src::Level,
-        };
+        });
         let mut cx = Ctx { params, src, drew: false, unknown: Vec::new() };
         let mut out = Vec::new();
         let table_mods: Vec<&Value> = table.get("modifier").into_iter().collect();
@@ -311,9 +351,11 @@ impl Sim {
                         dynamic: Vec::new(),
                         on_fire: cx.params.on_fire,
                         cube_size: cx.params.cube_size,
+                        entity_data: cx.params.entity_data.clone(),
                         damage: cx.params.damage.clone(),
                     };
-                    self.loot_table(id, &p)
+                    // `NestedLootTable` draws from its parent's context, not its own sequence.
+                    self.loot_table_from(id, &p, Some(cx.src.clone()))
                 } else {
                     cx.unknown.push("a loot table written inline".to_string());
                     return;
@@ -698,10 +740,13 @@ impl Sim {
                         let want = p.pointer("/minecraft:type_specific~1cube_mob/size");
                         entity && params.cube_size.is_some_and(|size| int_matches(want, size))
                     }
-                    Some(_) => {
-                        cx.unknown.push("a condition on the breaking entity".to_string());
-                        false
-                    }
+                    Some(p) => match entity_predicate(p, params) {
+                        Some(m) => entity && m,
+                        None => {
+                            cx.unknown.push("a condition on the breaking entity".to_string());
+                            false
+                        }
+                    },
                 }
             }
             // `DamageSourceCondition`: only the entity types of the causing and direct entities

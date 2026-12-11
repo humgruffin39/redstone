@@ -7,6 +7,7 @@ mod armadillo;
 mod bat;
 mod bee;
 mod blaze;
+mod chicken;
 mod cow;
 mod creeper;
 mod cube;
@@ -14,6 +15,7 @@ mod dolphin;
 mod dragon;
 mod enderman;
 mod endermite;
+mod farm_util;
 mod feline;
 mod fish;
 mod fox;
@@ -23,10 +25,16 @@ mod guardian;
 mod happy_ghast;
 mod horse;
 mod illager;
+mod mooshroom;
+mod panda;
 mod parrot;
 mod phantom;
+mod pig;
+mod polar_bear;
+mod rabbit;
 mod raider;
 mod ravager;
+mod sheep;
 mod shulker;
 mod silverfish;
 mod skeleton;
@@ -35,6 +43,7 @@ mod spider;
 mod squid;
 mod sulfur_cube;
 mod tamable;
+mod turtle;
 mod vex;
 pub mod villager;
 mod wandering_trader;
@@ -86,6 +95,14 @@ pub use golems::{GolemExt, IronGolem, SnowGolem};
 pub use wither::{Wither, WitherExt};
 pub use bee::{Bee, BeeExt, bee_ext};
 pub(crate) use bee::{BeeRelease, nbt_pos};
+pub use chicken::{Chicken, ChickenExt};
+pub use mooshroom::{Mooshroom, MooshroomExt};
+pub use panda::{Gene, Panda, PandaExt};
+pub use pig::{Pig, PigExt};
+pub use polar_bear::{PolarBear, PolarBearExt};
+pub use rabbit::{Rabbit, RabbitExt, RabbitVariant};
+pub use sheep::{Sheep, SheepExt};
+pub use turtle::{Turtle, TurtleExt};
 pub use spellcaster::{Evoker, Illusioner, Spell, SpellcasterUseSpellGoal};
 pub use feline::{
     Cat, CatRelaxOnOwnerGoal, CatTemptGoal, FelineAvoidEntityGoal, FelineExt, Ocelot, OcelotTemptGoal, feline_ext,
@@ -173,6 +190,14 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
         "minecraft:snow_golem" => &SnowGolem,
         "minecraft:wither" => &Wither,
         "minecraft:bee" => &Bee,
+        "minecraft:chicken" => &Chicken,
+        "minecraft:mooshroom" => &Mooshroom,
+        "minecraft:panda" => &Panda,
+        "minecraft:pig" => &Pig,
+        "minecraft:polar_bear" => &PolarBear,
+        "minecraft:rabbit" => &Rabbit,
+        "minecraft:sheep" => &Sheep,
+        "minecraft:turtle" => &Turtle,
         _ => &Unported,
     }
 }
@@ -242,4 +267,12 @@ pub const COPIED: &[&str] = &[
     "minecraft:snow_golem",
     "minecraft:wither",
     "minecraft:bee",
+    "minecraft:chicken",
+    "minecraft:mooshroom",
+    "minecraft:panda",
+    "minecraft:pig",
+    "minecraft:polar_bear",
+    "minecraft:rabbit",
+    "minecraft:sheep",
+    "minecraft:turtle",
 ];

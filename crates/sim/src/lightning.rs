@@ -81,7 +81,15 @@ impl Sim {
             let found = self.entities_in(&area, |_| true);
             for j in found {
                 if j != i {
-                    self.thunder_hit(j);
+                    // A mob type's own `thunderHit` in place of `Entity`'s.
+                    let bolt = self.entities[i].uid;
+                    let handled = self.is_mob(j) && {
+                        let kind = self.mob_kind(j);
+                        kind.thunder_hit(self, j, bolt)
+                    };
+                    if !handled {
+                        self.thunder_hit(j);
+                    }
                 }
             }
         }
@@ -140,8 +148,9 @@ impl Sim {
     }
 
     /// `Entity.thunderHit`: one tick more of fire, eight seconds of it if that made none, and five
-    /// damage of `lightning_bolt`. None of the simulator's entities changes it.
-    fn thunder_hit(&mut self, j: usize) {
+    /// damage of `lightning_bolt`. Mob types may have their own
+    /// ([`MobKind::thunder_hit`](crate::mob::MobKind::thunder_hit)).
+    pub(crate) fn thunder_hit(&mut self, j: usize) {
         let e = &mut self.entities[j];
         e.fire += 1;
         if e.fire == 0 {
@@ -149,10 +158,6 @@ impl Sim {
             e.fire = e.fire.max(160);
         }
         self.hurt(j, "minecraft:lightning_bolt", 5.0);
-        if self.is_living(j) && self.is_mob(j) {
-            let kind = self.mob_kind(j);
-            kind.thunder_hit(self, j);
-        }
     }
 
     /// `LightningBolt.clearCopperOnLightningStrike`: copper struck goes back to unweathered, and

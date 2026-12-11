@@ -509,11 +509,13 @@ impl Sim {
             let type_of = |sim: &Sim, u: Option<u64>| u.and_then(|u| sim.index_of(u)).map(|j| sim.entity_type_id(j));
             let damage = Some((type_of(self, src.causing), type_of(self, src.direct)));
             let cube_size = if self.is_mob(i) { self.mob_kind(i).cube_size(self, i) } else { None };
+            let entity_data = if self.is_mob(i) { self.mob_kind(i).loot_entity_data(self, i) } else { None };
             let l = self.living(i);
             let params = LootParams {
                 entity: true,
                 on_fire: self.entities[i].fire > 0 && !l.info.fire_immune,
                 cube_size,
+                entity_data,
                 damage,
                 ..LootParams::block(self.entities[i].block_pos(), self.air())
             };

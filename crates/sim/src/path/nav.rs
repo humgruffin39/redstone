@@ -618,6 +618,7 @@ impl Navigation {
         match self.kind {
             NavKind::Ground | NavKind::WallClimber => sim.p.has_flag(sim.get(pos.below()), flags::SOLID_RENDER),
             NavKind::WaterBound { .. } => !sim.p.has_flag(sim.get(pos), flags::SOLID_RENDER),
+            NavKind::Amphibious if mob.stable_in_water => sim.id_is(sim.get(pos), "minecraft:water"),
             NavKind::Amphibious => !sim.p.is_air(sim.get(pos.below())),
             // `BlockState.entityCanStandOn`.
             NavKind::Flying => top_face_full(&mob_boxes(View::level(sim), sim.get(pos), pos, mob)),

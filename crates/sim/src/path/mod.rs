@@ -158,6 +158,9 @@ pub struct PathMob {
     /// `Mob.homePosition` and `homeRadius`; a radius of -1 is no home.
     pub home_pos: Pos,
     pub home_radius: i32,
+    /// An amphibious navigation's `isStableDestination` takes only water (`TurtlePathNavigation`
+    /// while the turtle travels).
+    pub stable_in_water: bool,
 }
 
 impl PathMob {
@@ -182,6 +185,7 @@ impl PathMob {
             fall_distance: 0.0,
             home_pos: Pos::ZERO,
             home_radius: -1,
+            stable_in_water: false,
         }
     }
 

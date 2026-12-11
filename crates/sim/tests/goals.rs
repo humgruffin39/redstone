@@ -60,7 +60,12 @@ impl T {
     }
 
     fn pig(&mut self, at: [f64; 3], opts: MobOptions) -> u64 {
-        self.sim.summon_mob("pig", at, &opts).expect("a pig")
+        let pig = self.sim.summon_mob("pig", at, &opts).expect("a pig");
+        // A stand-in mob: the pig's own goals are taken away, leaving only the test's.
+        let m = self.sim.mob_by_id_mut(pig).unwrap();
+        m.goals = Default::default();
+        m.targets = Default::default();
+        pig
     }
 
     fn index(&self, uid: u64) -> usize {

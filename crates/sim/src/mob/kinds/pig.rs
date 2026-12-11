@@ -1,0 +1,193 @@
+//! `Pig`: a goal-driven animal that wanders, panics, follows carrots (and a carrot on a stick),
+//! breeds and follows its parents. It takes a saddle, is boosted by a carrot on a stick
+//! (`ItemBasedSteering`), and lightning turns it into a zombified piglin.
+
+use crate::Sim;
+use crate::living::Slot;
+use crate::mob::goals::{
+    BreedGoal, FloatGoal, FollowParentGoal, LookAtPlayerGoal, PanicGoal, RandomLookAroundGoal, RandomStrollGoal,
+    TemptGoal, item_in_tag,
+};
+use crate::mob::{EntityFilter, MobExt, MobKind, MobOptions, SpawnReason};
+use crate::world::Stack;
+use std::any::Any;
+
+/// `minecraft:pig`.
+#[derive(Debug)]
+pub struct Pig;
+
+/// What a `Pig` keeps: its variant and its `ItemBasedSteering` (`boosting`, `boostTime` and
+/// `DATA_BOOST_TIME`, the boost's length).
+#[derive(Clone, Debug)]
+pub struct PigExt {
+    /// `minecraft:temperate`, `minecraft:warm` or `minecraft:cold`.
+    pub variant: &'static str,
+    pub boosting: bool,
+    pub boost_time: i32,
+    pub boost_time_total: i32,
+}
+
+impl MobExt for PigExt {
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
+    }
+}
+
+fn ext(sim: &Sim, i: usize) -> &PigExt {
+    sim.mob_ext::<PigExt>(i).expect("a pig")
+}
+
+fn ext_mut(sim: &mut Sim, i: usize) -> &mut PigExt {
+    sim.mob_ext_mut::<PigExt>(i).expect("a pig")
+}
+
+/// `i -> i.is(Items.CARROT_ON_A_STICK)`.
+fn carrot_on_a_stick(_sim: &Sim, s: &Stack) -> bool {
+    s.item == "minecraft:carrot_on_a_stick"
+}
+
+/// `i -> i.is(ItemTags.PIG_FOOD)`.
+fn pig_food(sim: &Sim, s: &Stack) -> bool {
+    item_in_tag(sim, s, "minecraft:pig_food")
+}
+
+impl MobKind for Pig {
+    /// `Pig.registerGoals`.
+    fn register_goals(&self, sim: &mut Sim, i: usize) {
+        let float = FloatGoal::new(sim, i);
+        let g = &mut sim.mob_mut(i).goals;
+        g.add(0, float);
+        g.add(1, PanicGoal::new(1.25));
+        g.add(3, BreedGoal::new(1.0));
+        g.add(4, TemptGoal::new(1.2, carrot_on_a_stick, false));
+        g.add(4, TemptGoal::new(1.2, pig_food, false));
+        g.add(5, FollowParentGoal::new(1.1));
+        g.add(6, RandomStrollGoal::water_avoiding(1.0));
+        g.add(7, LookAtPlayerGoal::new(EntityFilter::Player, 6.0));
+        g.add(8, RandomLookAroundGoal::new());
+    }
+
+    fn new_ext(&self) -> Option<Box<dyn MobExt>> {
+        Some(Box::new(PigExt { variant: "minecraft:temperate", boosting: false, boost_time: 0, boost_time_total: 0 }))
+    }
+
+    /// `Pig.finalizeSpawn`: the variant for the biome and a sound variant, both from the level's
+    /// generator, then `Animal`'s.
+    fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
+        // RANDOM: `VariantUtils.selectVariantToSpawn` picks among the variants of the highest
+        // priority that fit with `Util.getRandomSafe`: `random.nextInt(1)`. The simulator has
+        // no biomes: only `temperate`, the default, fits.
+        sim.random.next_int(1);
+        // RANDOM: `PigSoundVariants.pickRandomSoundVariant`: `registry.getRandom(random)` over
+        // `classic`, `big` and `mini`: `random.nextInt(3)`.
+        sim.random.next_int(3);
+        let p = sim.entities[i].block_pos();
+        sim.note(p, "a pig's variant depends on the biome, which the simulator takes to be temperate");
+        sim.mob_finalize_spawn(i, reason);
+    }
+
+    fn is_food(&self, sim: &Sim, stack: &Stack) -> bool {
+        pig_food(sim, stack)
+    }
+
+    fn baby_dims(&self) -> Option<(f32, f32, f32)> {
+        Some((0.45, 0.45, 0.40625))
+    }
+
+    /// `Pig.thunderHit`: off peaceful, `convertTo(ZOMBIFIED_PIGLIN, single(this, false, true))`,
+    /// whose callback gives the piglin a golden weapon drawn from the pig's generator and makes
+    /// it persistent; on peaceful, `Entity.thunderHit`.
+    fn thunder_hit(&self, sim: &mut Sim, i: usize, _bolt: u64) -> bool {
+        if sim.difficulty_id() == 0 {
+            return false;
+        }
+        let Some(j) = sim.mob_convert_to(i, "minecraft:zombified_piglin", false, true) else { return false };
+        // `zp.populateDefaultEquipmentSlots(this.getRandom(), ...)`.
+        // RANDOM: `random.nextInt(20) == 0 ? Items.GOLDEN_SPEAR : Items.GOLDEN_SWORD`, on the pig's
+        // generator.
+        let spear = sim.entities[i].random.next_int(20) == 0;
+        let item = if spear { "minecraft:golden_spear" } else { "minecraft:golden_sword" };
+        let st = sim.stack_of(item);
+        sim.living_mut(j).equipment[Slot::MainHand as usize] = Some(st);
+        sim.mob_mut(j).persistent = true;
+        let uid = sim.entities[j].uid;
+        let me = sim.entities[i].uid;
+        sim.mob_finish_conversion(me, uid);
+        true
+    }
+
+    /// `get(DataComponents.PIG_VARIANT)`.
+    fn loot_entity_data(&self, sim: &Sim, i: usize) -> Option<serde_json::Value> {
+        Some(serde_json::json!({ "minecraft:components": { "minecraft:pig/variant": ext(sim, i).variant } }))
+    }
+
+    /// `Pig.getBreedOffspring`: a new pig, then a draw for whose variant it takes.
+    fn breed_offspring(&self, sim: &mut Sim, i: usize, partner: usize) -> Option<usize> {
+        let at = sim.entities[i].pos;
+        let opts = MobOptions { reason: None, ..Default::default() };
+        let uid = sim.summon_mob("minecraft:pig", at, &opts)?;
+        let c = sim.index_of(uid)?;
+        // RANDOM: `this.random.nextBoolean() ? this.getVariant() : partnerPig.getVariant()`.
+        let mine = sim.entities[i].random.next_bool();
+        let v = if mine { ext(sim, i).variant } else { ext(sim, partner).variant };
+        ext_mut(sim, c).variant = v;
+        Some(c)
+    }
+
+    /// A player riding a saddled pig with a carrot on a stick steers it from the client
+    /// (`tickRidden`), which the simulator does not copy.
+    fn tick_post(&self, sim: &mut Sim, i: usize) {
+        let ridden = sim.living(i).item(Slot::Saddle).is_some()
+            && sim.entities[i].passengers.first().and_then(|u| sim.index_of(*u)).is_some_and(|j| sim.is_player(j));
+        if ridden {
+            let p = sim.entities[i].block_pos();
+            sim.note(p, "a player steers a saddled pig with a carrot on a stick, which the simulator does not copy");
+        }
+    }
+}
+
+impl Sim {
+    /// A player puts a saddle on pig `uid` (`Equippable.equipOnTarget`): only a living adult
+    /// pig with no saddle takes it, as a guaranteed drop. Returns whether it did.
+    pub fn saddle_pig(&mut self, uid: u64) -> bool {
+        let Some(i) = self.index_of(uid).filter(|&i| self.is_mob(i)) else { return false };
+        if self.mob_ext::<PigExt>(i).is_none() {
+            return false;
+        }
+        // `isEquippableInSlot` (`canUseSlot(SADDLE)`: alive and not a baby), `!hasItemInSlot`,
+        // `isAlive`.
+        if !self.is_alive(i) || self.living(i).is_baby() || self.living(i).item(Slot::Saddle).is_some() {
+            return false;
+        }
+        let st = self.stack_of("minecraft:saddle");
+        self.living_mut(i).equipment[Slot::Saddle as usize] = Some(st);
+        self.mob_mut(i).drop_chances[Slot::Saddle as usize] = 2.0;
+        true
+    }
+
+    /// `Pig.boost`, as a player's carrot on a stick does (`ItemSteerable.boost`): unless already
+    /// boosting, a boost whose length is drawn. Returns whether it started one.
+    pub fn pig_boost(&mut self, uid: u64) -> bool {
+        let Some(i) = self.index_of(uid).filter(|&i| self.is_mob(i)) else { return false };
+        if self.mob_ext::<PigExt>(i).is_none_or(|e| e.boosting) {
+            return false;
+        }
+        // RANDOM: `ItemBasedSteering.boost`: `random.nextInt(841) + 140` on the pig's generator.
+        let total = self.entities[i].random.next_int(841) + 140;
+        let e = ext_mut(self, i);
+        e.boosting = true;
+        e.boost_time = 0;
+        e.boost_time_total = total;
+        true
+    }
+
+    /// A pig's steering: whether it is boosting and the boost's length (`DATA_BOOST_TIME`).
+    pub fn pig_boost_state(&self, uid: u64) -> Option<(bool, i32)> {
+        let i = self.index_of(uid).filter(|&i| self.is_mob(i))?;
+        let e = self.mob_ext::<PigExt>(i)?;
+        Some((e.boosting, e.boost_time_total))
+    }
+}

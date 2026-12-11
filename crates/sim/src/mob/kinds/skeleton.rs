@@ -156,12 +156,9 @@ impl Sim {
         }
     }
 
-    /// `Bogged.shear` as `mobInteract` with shears does for a player: the mushrooms from the
-    /// `shearing/bogged` table drop at its height, and it is sheared. Returns false (nothing
-    /// done) if it was already sheared. The shears wearing down and the `SHEAR` game event are
-    /// the caller's.
-    pub fn shear_bogged(&mut self, uid: u64, tool: Option<Stack>) -> bool {
-        let Some(i) = self.index_of(uid) else { return false };
+    /// `Bogged.shear` of a bogged `readyForShearing` (not sheared, alive): the mushrooms from
+    /// the `shearing/bogged` table drop at its height, and it is sheared.
+    fn shear_bogged(&mut self, i: usize, tool: Option<Stack>) -> bool {
         if variant(self, i) != Variant::Bogged || ext(self, i).sheared {
             return false;
         }
@@ -294,6 +291,10 @@ fn perform_ranged_attack(v: Variant, sim: &mut Sim, i: usize, target: usize, pow
 macro_rules! skeleton_kind {
     ($t:ty, $v:expr) => {
         impl MobKind for $t {
+            fn shear(&self, sim: &mut Sim, i: usize, tool: Option<&Stack>) -> bool {
+                sim.shear_bogged(i, tool.cloned())
+            }
+
             fn register_goals(&self, sim: &mut Sim, i: usize) {
                 register_goals($v, sim, i);
             }

@@ -249,11 +249,13 @@ impl MobKind for Creeper {
         true
     }
 
-    /// `Creeper.thunderHit`: lightning charges it.
-    fn thunder_hit(&self, sim: &mut Sim, i: usize) {
+    /// `Creeper.thunderHit`: `Entity.thunderHit`, then lightning charges it.
+    fn thunder_hit(&self, sim: &mut Sim, i: usize, _bolt: u64) -> bool {
+        sim.thunder_hit(i);
         if let Some(c) = sim.creeper_mut(i) {
             c.powered = true;
         }
+        true
     }
 
     /// `Creeper.killedEntity`: a charged creeper's victim drops its head once

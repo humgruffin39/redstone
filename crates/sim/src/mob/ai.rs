@@ -85,6 +85,7 @@ impl Sim {
             pm.malus = m.malus;
             pm.home_pos = m.home;
             pm.home_radius = m.home_radius;
+            pm.stable_in_water = m.kind.stable_destination_in_water(self, i);
         }
         pm
     }
@@ -360,7 +361,7 @@ impl Sim {
         let kind = self.mob_kind(i);
         let wanted = if kind.nav_ticks(self, i) { self.with_nav(i, |sim, nav, pm, r| nav.tick(sim, pm, r)) } else { None };
         if let Some(w) = wanted {
-            self.mob_mut(i).move_control.set_wanted_position(w.x, w.y, w.z, w.speed);
+            self.mob_set_wanted_position(i, [w.x, w.y, w.z], w.speed);
         }
         if self.entity_is_class(i, "Animal") && self.mob(i).age != 0 {
             self.mob_mut(i).in_love = 0;
@@ -479,6 +480,8 @@ impl Sim {
             let m = self.mob_mut(i);
             m.last_hurt_mob = Some(target_uid);
             m.last_hurt_mob_timestamp = ticks;
+            let kind = self.mob_kind(i);
+            kind.play_attack_sound(self, i);
         }
         hurt
     }

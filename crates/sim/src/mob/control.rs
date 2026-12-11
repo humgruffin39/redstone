@@ -506,8 +506,14 @@ impl Sim {
         }
     }
 
-    /// `JumpControl.tick`.
+    /// `jumpControl.tick` of whichever kind the mob has.
     pub(crate) fn jump_control_tick(&mut self, i: usize) {
+        let kind = self.mob_kind(i);
+        kind.jump_control_tick(self, i);
+    }
+
+    /// `JumpControl.tick`.
+    pub fn default_jump_control_tick(&mut self, i: usize) {
         let jump = std::mem::take(&mut self.mob_mut(i).jump);
         self.living_mut(i).jumping = jump;
     }

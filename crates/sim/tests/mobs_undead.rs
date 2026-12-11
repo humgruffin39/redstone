@@ -627,11 +627,11 @@ fn a_skeleton_in_powder_snow_becomes_a_stray() {
 fn shearing_a_bogged() {
     let mut t = T::new();
     let b = t.create("bogged", [0.5, 1.0, 0.5]);
-    assert!(t.sim.shear_bogged(b, Some(stack("minecraft:shears"))));
+    assert!(t.sim.shear_mob(b, None, Some(&stack("minecraft:shears"))));
     let items = t.items();
     assert!(!items.is_empty());
     assert!(items.iter().all(|i| i.ends_with("mushroom")), "{items:?}");
-    assert!(!t.sim.shear_bogged(b, Some(stack("minecraft:shears"))));
+    assert!(!t.sim.shear_mob(b, None, Some(&stack("minecraft:shears"))));
 }
 
 /// A parched shrugs off weakness (`Parched.canBeAffected`), and a bogged and a parched shoot
