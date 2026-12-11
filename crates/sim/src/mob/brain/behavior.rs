@@ -222,33 +222,6 @@ impl<T: Trigger> BehaviorControl for OneShot<T> {
     }
 }
 
-/// `BehaviorBuilder.triggerIf(predicate, behavior)`: the behavior's trigger, only when a test of
-/// the mob passes (`sequence(triggerIf(predicate), behavior)`).
-#[derive(Clone, Debug)]
-pub struct TriggerIf<T: Trigger> {
-    pub predicate: fn(&Sim, usize) -> bool,
-    pub inner: T,
-}
-
-/// `BehaviorBuilder.triggerIf(predicate, behavior)`, boxed for a brain.
-pub fn trigger_if<T: Trigger>(predicate: fn(&Sim, usize) -> bool, inner: T) -> Box<dyn BehaviorControl> {
-    OneShot::boxed(TriggerIf { predicate, inner })
-}
-
-impl<T: Trigger> Trigger for TriggerIf<T> {
-    fn name(&self) -> &'static str {
-        self.inner.name()
-    }
-
-    fn memories(&self) -> Vec<Memory> {
-        self.inner.memories()
-    }
-
-    fn trigger(&mut self, sim: &mut Sim, me: usize, time: i64) -> bool {
-        (self.predicate)(sim, me) && self.inner.trigger(sim, me, time)
-    }
-}
-
 /// `GateBehavior.OrderPolicy`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OrderPolicy {

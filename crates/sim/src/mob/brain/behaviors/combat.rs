@@ -352,6 +352,20 @@ impl Sim {
         to_other > to_current + how_much * how_much
     }
 
+    /// `BehaviorUtils.throwItem(entity, stack, targetPos)`: from just below its eyes, at 0.3
+    /// blocks a tick toward the target, picked up after 10 ticks.
+    pub fn behavior_throw_item(&mut self, i: usize, st: crate::world::Stack, target: [f64; 3]) {
+        let p = self.entities[i].pos;
+        // `0.3F`, widened: the hand below the eyes and the throw speed.
+        let f = 0.3f32 as f64;
+        let at = [p[0], self.eye_y(i) - f, p[2]];
+        let k = self.spawn_item(at, st, 10);
+        let d = [target[0] - p[0], target[1] - p[1], target[2] - p[2]];
+        let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+        let v = if len < 1.0e-5 { [0.0; 3] } else { [d[0] / len * f, d[1] / len * f, d[2] / len * f] };
+        self.entities[k].vel = v;
+    }
+
     /// `BehaviorUtils.getNearestTarget(body, target1, target2)`: the second when there is no
     /// first, else whichever is nearer (the second on a tie).
     pub fn brain_nearest_target(&self, me: usize, first: Option<usize>, second: usize) -> usize {

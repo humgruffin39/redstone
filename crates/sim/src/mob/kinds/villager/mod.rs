@@ -86,7 +86,7 @@ pub struct VillagerExt {
     pub restocks_today: i32,
     pub last_restock_check_day: i64,
     /// `inventory`, a `SimpleContainer(8)`.
-    pub inventory: [Option<Stack>; 8],
+    pub inventory: crate::mob::container::SimpleContainer,
     /// `offers`: `None` until first asked for.
     pub offers: Option<Vec<MerchantOffer>>,
     pub unhappy_counter: i32,
@@ -105,7 +105,7 @@ impl Default for VillagerExt {
             last_restock_game_time: 0,
             restocks_today: 0,
             last_restock_check_day: 0,
-            inventory: std::array::from_fn(|_| None),
+            inventory: crate::mob::container::SimpleContainer::new(8),
             offers: None,
             unhappy_counter: 0,
         }
@@ -691,71 +691,32 @@ impl Sim {
     // The inventory (`SimpleContainer`).
 
     pub fn villager_slot(&self, i: usize, k: usize) -> Option<&Stack> {
-        self.villager_ext(i)?.inventory[k].as_ref()
+        self.villager_ext(i)?.inventory.slot(k)
     }
 
     /// Takes `n` from slot `k`, emptying it at zero.
     pub fn villager_shrink_slot(&mut self, i: usize, k: usize, n: i32) {
-        let slot = &mut self.villager_ext_mut(i).inventory[k];
-        if let Some(s) = slot {
-            s.count = s.count.saturating_sub(n.max(0) as u32);
-            if s.count == 0 {
-                *slot = None;
-            }
-        }
+        self.villager_ext_mut(i).inventory.shrink(k, n);
     }
 
     /// `countItem`.
     pub fn villager_count_item(&self, i: usize, id: &str) -> i32 {
-        (0..8).filter_map(|k| self.villager_slot(i, k)).filter(|s| s.item == id).map(|s| s.count as i32).sum()
+        self.villager_ext(i).map_or(0, |e| e.inventory.count_item(id))
     }
 
     /// `removeItemType(item, count)`: from the first slots on.
-    pub fn villager_remove_item_type(&mut self, i: usize, id: &str, mut count: i32) {
-        for k in 0..8 {
-            if count <= 0 {
-                break;
-            }
-            let Some(s) = self.villager_slot(i, k) else { continue };
-            if s.item != id {
-                continue;
-            }
-            let take = count.min(s.count as i32);
-            self.villager_shrink_slot(i, k, take);
-            count -= take;
-        }
+    pub fn villager_remove_item_type(&mut self, i: usize, id: &str, count: i32) {
+        self.villager_ext_mut(i).inventory.remove_item_type(id, count);
     }
 
     /// `canAddItem`.
     pub fn villager_can_add_item(&self, i: usize, st: &Stack) -> bool {
-        (0..8).any(|k| match self.villager_slot(i, k) {
-            None => true,
-            Some(s) => s.same_kind(st) && s.count < s.max,
-        })
+        self.villager_ext(i).is_some_and(|e| e.inventory.can_add_item(st))
     }
 
-    /// `addItem`: tops up stacks of the same kind, then fills the first empty slot; returns
-    /// what did not fit.
-    pub fn villager_add_item(&mut self, i: usize, mut st: Stack) -> Option<Stack> {
-        let inv = &mut self.villager_ext_mut(i).inventory;
-        for s in inv.iter_mut().flatten() {
-            if st.count == 0 {
-                break;
-            }
-            if s.same_kind(&st) {
-                let diff = st.count.min(s.max.min(99).saturating_sub(s.count));
-                s.count += diff;
-                st.count -= diff;
-            }
-        }
-        if st.count == 0 {
-            return None;
-        }
-        if let Some(slot) = inv.iter_mut().find(|s| s.is_none()) {
-            *slot = Some(st);
-            return None;
-        }
-        Some(st)
+    /// `addItem`: returns what did not fit.
+    pub fn villager_add_item(&mut self, i: usize, st: Stack) -> Option<Stack> {
+        self.villager_ext_mut(i).inventory.add_item(st)
     }
 
     fn villager_food_points(&self, i: usize) -> i32 {
@@ -817,13 +778,7 @@ impl Sim {
     /// `BehaviorUtils.throwItem(entity, stack, targetPos)`: from just below its eyes, at 0.3
     /// blocks a tick toward the target, picked up after 10 ticks.
     pub fn villager_throw_item(&mut self, i: usize, st: Stack, target: [f64; 3]) {
-        let p = self.entities[i].pos;
-        let at = [p[0], self.eye_y(i) - 0.3, p[2]];
-        let k = self.spawn_item(at, st, 10);
-        let d = [target[0] - p[0], target[1] - p[1], target[2] - p[2]];
-        let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-        let v = if len < 1.0e-5 { [0.0; 3] } else { [d[0] / len * 0.3, d[1] / len * 0.3, d[2] / len * 0.3] };
-        self.entities[k].vel = v;
+        self.behavior_throw_item(i, st, target);
     }
 
     /// `TradeWithVillager.throwHalfStack`: the first stack of the items over half full (or 24)

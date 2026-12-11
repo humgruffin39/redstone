@@ -43,6 +43,7 @@
 mod ai;
 pub mod brain;
 mod classes;
+pub mod container;
 pub mod control;
 pub mod equipment;
 pub mod goal;

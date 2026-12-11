@@ -24,7 +24,7 @@ pub mod sensors;
 
 pub use behavior::{
     Behavior, BehaviorControl, DoNothing, GateBehavior, OneShot, OrderPolicy, RunningPolicy, Status, Task, Trigger,
-    TriggerIf, run_one, trigger_if,
+    run_one,
 };
 pub use memory::{HurtBy, Memory, MemoryStatus, MemoryValue, NearestVisible, PositionTracker, Slot, WalkTarget};
 pub use sensor::{AdultSensor, HurtBySensor, MobSensor, NearestLivingEntitySensor, Sensor, SensorSlot, TemptingSensor};
