@@ -33,6 +33,7 @@ mod tick;
 mod travel;
 
 pub(crate) use armor_stand::{ignores_block_triggers, piston_ignores};
+pub(crate) use riding::y_rot_vec;
 pub(crate) use tick::gear_modifiers;
 pub use attributes::{AttributeMap, Modifier, Operation};
 pub use damage::DamageSource;

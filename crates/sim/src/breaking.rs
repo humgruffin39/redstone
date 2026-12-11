@@ -99,6 +99,11 @@ impl Sim {
     /// goes on with.
     fn player_will_destroy(&mut self, pos: Pos, s: StateId, tool: Option<&Stack>) -> StateId {
         let creative = self.player.creative;
+        // `Block.playerWillDestroy`: a block piglins guard angers them
+        // (`PiglinAi.angerNearbyPiglins(player, false)`).
+        if self.p.info(s).has_tag("minecraft:guarded_by_piglins") {
+            self.note_piglins_would_anger(pos);
+        }
         let class = self.p.info(s).declarer("playerWillDestroy").map(str::to_string);
         let mut out = s;
         match class.as_deref() {

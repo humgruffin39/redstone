@@ -95,10 +95,10 @@ impl Sim {
         if let Some(d) = self.mob_kind(i).max_fall_distance(self, i) {
             return d;
         }
-        let l = self.living(i);
-        if l.mob.as_ref().is_none_or(|m| m.target.is_none()) {
+        if self.mob_target(i).is_none() {
             return 3;
         }
+        let l = self.living(i);
         let mut sacrifice = (l.health - l.max_health() * 0.33) as i32;
         sacrifice -= (3 - self.difficulty_id()) * 4;
         if sacrifice < 0 {

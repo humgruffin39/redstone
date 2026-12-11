@@ -8,6 +8,7 @@
 //!   `BabyFollowAdult`, `RandomLookAround`, `RandomStroll`, `SetWalkTargetFromLookTarget`.
 //! - `stroll.rs`: `RandomStroll.fly` and `RandomStroll.swim`.
 //! - `charge.rs`: `ChargeAttack`.
+//! - `spear.rs`: `SpearApproach`, `SpearAttack` and `SpearRetreat`.
 //! - `jump.rs`: `LongJumpMidJump`, `LongJumpToRandomPos` and `LongJumpToPreferredBlock`.
 //!
 //! [`Task`]: super::Task
@@ -20,6 +21,7 @@ mod idle;
 pub mod jump;
 pub mod misc;
 pub mod poi;
+pub mod spear;
 mod stroll;
 
 pub use basic::{

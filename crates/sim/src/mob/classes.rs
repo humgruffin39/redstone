@@ -223,7 +223,7 @@ impl Sim {
             return false;
         }
         let age = self.mob(i).age;
-        if age == 0 && self.mob(i).in_love <= 0 {
+        if age == 0 && self.mob_kind(i).can_fall_in_love(self, i) {
             self.use_player_item(player, hand);
             self.animal_set_in_love(i, Some(player));
             return true;

@@ -51,6 +51,8 @@ impl Sim {
 
     /// `Entity.startRiding(vehicle, force, true)`.
     pub(crate) fn entity_start_riding(&mut self, p: usize, v: usize, force: bool) -> bool {
+        // A mob type's own `startRiding` may pick another vehicle first.
+        let v = if self.is_mob(p) { self.mob_kind(p).vehicle_to_ride(self, p, v) } else { v };
         let vuid = self.entities[v].uid;
         if p == v || self.entities[p].vehicle == Some(vuid) {
             return false;

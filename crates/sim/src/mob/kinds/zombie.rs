@@ -1102,7 +1102,7 @@ macro_rules! zombie_kind {
                 sim.mob_can_replace_current_item(i, new, current, slot)
             }
 
-            fn preferred_weapon_tag(&self) -> Option<&'static str> {
+            fn preferred_weapon_tag(&self, _sim: &Sim, _i: usize) -> Option<&'static str> {
                 if $v == Variant::Drowned { Some("minecraft:drowned_preferred_weapons") } else { None }
             }
 
@@ -1375,22 +1375,6 @@ impl SpearUseState {
     }
 }
 
-/// `KineticWeapon.computeDamageUseDuration` of a spear: `(int)(delay * 20)` plus
-/// `(int)(damageTime * 20)`, from `Items`' `spear(...)` arguments.
-fn spear_use_duration(item: &str) -> Option<i32> {
-    let (delay, damage_time): (f32, f32) = match item {
-        "minecraft:wooden_spear" => (0.75, 15.0),
-        "minecraft:stone_spear" => (0.7, 13.75),
-        "minecraft:copper_spear" => (0.65, 12.5),
-        "minecraft:iron_spear" => (0.6, 11.25),
-        "minecraft:golden_spear" => (0.7, 13.75),
-        "minecraft:diamond_spear" => (0.5, 10.0),
-        "minecraft:netherite_spear" => (0.4, 8.75),
-        _ => return None,
-    };
-    Some((delay * 20.0) as i32 + (damage_time * 20.0) as i32)
-}
-
 impl SpearUseGoal {
     /// `new SpearUseGoal(mob, speedWhenCharging, speedWhenRepositioning, approachDistance,
     /// targetInRangeRadius)`.
@@ -1406,15 +1390,11 @@ impl SpearUseGoal {
 
     fn able_to_attack(sim: &Sim, me: usize) -> bool {
         sim.mob(me).target.is_some()
-            && sim.living(me).item(Slot::MainHand).is_some_and(|s| spear_use_duration(&s.item).is_some())
+            && sim.living(me).item(Slot::MainHand).is_some_and(|s| crate::mob::brain::behaviors::spear::kinetic_weapon_use_duration(&s.item).is_some())
     }
 
     fn away(sim: &mut Sim, me: usize, min: f64, max: f64, from: [f64; 3]) -> Option<[f64; 3]> {
-        sim.with_nav(me, |s, nav, pm, r| {
-            crate::path::land_pos_away_between(s, pm, nav, r, min, max, 7, from, &mut |p| {
-                s.walk_target_value(me, p) as f64
-            })
-        })
+        sim.spear_pos_away(me, min, max, from)
     }
 }
 
@@ -1454,8 +1434,8 @@ impl Goal for SpearUseGoal {
         let tp = sim.entities[target].pos;
         let p = sim.entities[me].pos;
         let dist_sqr = (p[0] - tp[0]).powi(2) + (p[1] - tp[1]).powi(2) + (p[2] - tp[2]).powi(2);
-        // `chargeSpeedModifier` of a mob it rides: 1 but for a camel's.
-        let speed = 1.0f32 as f64;
+        // `chargeSpeedModifier` of the mob it rides, if any.
+        let speed = sim.root_vehicle_charge_speed(me) as f64;
         let mount = if sim.entities[me].vehicle.is_some() { 2.0 } else { 0.0 };
         sim.mob_turn_to(me, target, 30.0, 30.0);
         sim.mob_look_at_entity_with(me, target, 30.0, 30.0);
@@ -1466,7 +1446,7 @@ impl Goal for SpearUseGoal {
                 return;
             }
             let item = sim.living(me).item(Slot::MainHand).map(|s| s.item.clone()).unwrap_or_default();
-            state.engage_time = reduced_tick_delay(spear_use_duration(&item).unwrap_or(0));
+            state.engage_time = reduced_tick_delay(crate::mob::brain::behaviors::spear::kinetic_weapon_use_duration(&item).unwrap_or(0));
             sim.mob_start_using_item(me, Slot::MainHand);
         }
         if state.tick_and_check_engagement() {

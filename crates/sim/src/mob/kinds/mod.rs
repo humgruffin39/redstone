@@ -30,6 +30,8 @@ mod panda;
 mod parrot;
 mod phantom;
 mod pig;
+mod hoglin;
+mod piglin;
 mod polar_bear;
 mod rabbit;
 mod raider;
@@ -99,6 +101,8 @@ pub use chicken::{Chicken, ChickenExt};
 pub use mooshroom::{Mooshroom, MooshroomExt};
 pub use panda::{Gene, Panda, PandaExt};
 pub use pig::{Pig, PigExt};
+pub use hoglin::{Hoglin, HoglinExt, HoglinSpecificSensor, Zoglin};
+pub use piglin::{Piglin, PiglinBrute, PiglinBruteSpecificSensor, PiglinExt, PiglinSpecificSensor};
 pub use polar_bear::{PolarBear, PolarBearExt};
 pub use rabbit::{Rabbit, RabbitExt, RabbitVariant};
 pub use sheep::{Sheep, SheepExt};
@@ -195,6 +199,10 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
         "minecraft:panda" => &Panda,
         "minecraft:pig" => &Pig,
         "minecraft:polar_bear" => &PolarBear,
+        "minecraft:hoglin" => &Hoglin,
+        "minecraft:zoglin" => &Zoglin,
+        "minecraft:piglin" => &Piglin,
+        "minecraft:piglin_brute" => &PiglinBrute,
         "minecraft:rabbit" => &Rabbit,
         "minecraft:sheep" => &Sheep,
         "minecraft:turtle" => &Turtle,
@@ -272,6 +280,10 @@ pub const COPIED: &[&str] = &[
     "minecraft:panda",
     "minecraft:pig",
     "minecraft:polar_bear",
+    "minecraft:hoglin",
+    "minecraft:zoglin",
+    "minecraft:piglin",
+    "minecraft:piglin_brute",
     "minecraft:rabbit",
     "minecraft:sheep",
     "minecraft:turtle",

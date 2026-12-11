@@ -216,6 +216,9 @@ pub struct Rules {
     /// The environment attribute `snow_golem_melts` (deserts, savannas, badlands and the
     /// nether), which the simulator cannot see; off by default.
     pub snow_golem_melts: bool,
+    /// The environment attribute `piglins_zombify` (true but in the nether): whether piglins
+    /// and hoglins turn into zombified piglins and zoglins; on by default, as in the overworld.
+    pub piglins_zombify: bool,
     /// The game rule `advance_time`: whether the clock runs.
     pub advance_time: bool,
     /// The game rule `advance_weather`: whether the weather changes by itself.
@@ -244,6 +247,7 @@ impl Default for Rules {
             spread_vines: true,
             increased_fire_burnout: false,
             snow_golem_melts: false,
+            piglins_zombify: true,
             advance_time: true,
             advance_weather: true,
             max_snow_accumulation_height: 1,
@@ -299,6 +303,7 @@ impl Rules {
             spread_vines: s.game_rule("spread_vines").is_none_or(|v| v == "true"),
             increased_fire_burnout: false,
             snow_golem_melts: false,
+            piglins_zombify: true,
             advance_time: s.game_rule("advance_time") != Some("false"),
             advance_weather: s.game_rule("advance_weather") != Some("false"),
             max_snow_accumulation_height: s

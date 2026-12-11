@@ -178,11 +178,29 @@ pub enum Memory {
     AteRecently,
     /// `NEAREST_REPELLENT`: a position.
     NearestRepellent,
+    /// `SPEAR_FLEEING_TIME`: a count.
+    SpearFleeingTime,
+    /// `SPEAR_FLEEING_POSITION`: a point.
+    SpearFleeingPosition,
+    /// `SPEAR_CHARGE_POSITION`: a point.
+    SpearChargePosition,
+    /// `SPEAR_ENGAGE_TIME`: a count.
+    SpearEngageTime,
+    /// `SPEAR_STATUS`: a `SpearAttack.SpearStatus`, as its ordinal (see [`SpearStatus`]).
+    SpearStatus,
+}
+
+/// `SpearAttack.SpearStatus`, kept in `SPEAR_STATUS` as its ordinal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpearStatus {
+    Approach = 0,
+    Charging = 1,
+    Retreat = 2,
 }
 
 impl Memory {
     /// How many there are, for the brain's table.
-    pub const COUNT: usize = Memory::NearestRepellent as usize + 1;
+    pub const COUNT: usize = Memory::SpearStatus as usize + 1;
 
     /// Every memory, in declaration order.
     pub const ALL: [Memory; Memory::COUNT] = [
@@ -271,6 +289,11 @@ impl Memory {
         Memory::NearestPlayerHoldingWantedItem,
         Memory::AteRecently,
         Memory::NearestRepellent,
+        Memory::SpearFleeingTime,
+        Memory::SpearFleeingPosition,
+        Memory::SpearChargePosition,
+        Memory::SpearEngageTime,
+        Memory::SpearStatus,
     ];
 
     /// `MemoryModuleType.canSerialize`: whether `Brain.pack` keeps it (it has a codec), so that

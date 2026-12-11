@@ -647,7 +647,7 @@ pub trait MobKind: Debug + Sync {
     }
 
     /// `getPreferredWeaponType`, an item tag.
-    fn preferred_weapon_tag(&self) -> Option<&'static str> {
+    fn preferred_weapon_tag(&self, _sim: &Sim, _i: usize) -> Option<&'static str> {
         None
     }
 
@@ -996,6 +996,29 @@ pub trait MobKind: Debug + Sync {
         false
     }
 
+    /// Whether `getTarget` is `getTargetFromBrain` (`ATTACK_TARGET`), as for piglins, hoglins
+    /// and other brain mobs that fight.
+    fn targets_from_brain(&self) -> bool {
+        false
+    }
+
+    /// The vehicle the type's `startRiding` rides in place of `vehicle` (a baby piglin climbs to
+    /// the top of a stack of riders on a hoglin): `vehicle` by default.
+    fn vehicle_to_ride(&self, _sim: &Sim, _i: usize, vehicle: usize) -> usize {
+        vehicle
+    }
+
+    /// `Animal.canFallInLove`: not in love already.
+    fn can_fall_in_love(&self, sim: &Sim, i: usize) -> bool {
+        sim.mob(i).in_love <= 0
+    }
+
+    /// `Mob.chargeSpeedModifier`: how fast a mob riding this one charges with a spear; 1 but
+    /// for a camel's.
+    fn charge_speed_modifier(&self, _sim: &Sim, _i: usize) -> f32 {
+        1.0
+    }
+
     /// `isFlapping`, which makes a `flap` game event when it moves over air.
     fn is_flapping(&self, _sim: &Sim, _i: usize) -> bool {
         false
@@ -1301,6 +1324,10 @@ impl Sim {
     }
 
     pub fn mob_target(&self, i: usize) -> Option<usize> {
+        if self.mob_kind(i).targets_from_brain() {
+            // `getTargetFromBrain`: `ATTACK_TARGET`.
+            return self.brain_of(i).and_then(|b| b.get_entity(brain::Memory::AttackTarget)).and_then(|u| self.index_of(u));
+        }
         self.mob(i).target.and_then(|u| self.index_of(u))
     }
 

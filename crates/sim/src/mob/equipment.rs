@@ -185,7 +185,7 @@ fn weapon_damage(item: &str) -> f64 {
 
 /// The slot an item's `EQUIPPABLE` component names, from the gear table; `None` for an item
 /// without one.
-fn equippable_slot(item: &str) -> Option<Slot> {
+pub(crate) fn equippable_slot(item: &str) -> Option<Slot> {
     crate::living::tables::GEAR.iter().find(|g| g.item == item).and_then(|g| Slot::parse(g.slot)).filter(|_| {
         // Items the table lists only for their modifiers have no `EQUIPPABLE`.
         !matches!(item, "minecraft:trident" | "minecraft:mace")
@@ -435,7 +435,7 @@ impl Sim {
             return false;
         }
         // `compareWeapons`.
-        if let Some(tag) = self.mob_kind(i).preferred_weapon_tag() {
+        if let Some(tag) = self.mob_kind(i).preferred_weapon_tag(self, i) {
             let is = |st: &Stack| super::goals::item_in_tag(self, st, tag);
             if is(current) && !is(new) {
                 return false;

@@ -364,7 +364,7 @@ macro_rules! skeleton_kind {
                 !item_in_tag(sim, stack, "minecraft:spears") && self.can_hold_item(sim, i, stack)
             }
 
-            fn preferred_weapon_tag(&self) -> Option<&'static str> {
+            fn preferred_weapon_tag(&self, _sim: &Sim, _i: usize) -> Option<&'static str> {
                 if $v == Variant::WitherSkeleton { None } else { Some("minecraft:skeleton_preferred_weapons") }
             }
 

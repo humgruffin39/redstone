@@ -199,6 +199,11 @@ impl Sim {
                     "opens a screen, which is not simulated"
                 };
                 self.note(pos, what);
+                // `PiglinAi.angerNearbyPiglins(player, true)` for a chest, barrel, ender chest
+                // or shulker box.
+                if matches!(c, "ChestBlock" | "BarrelBlock" | "EnderChestBlock" | "ShulkerBoxBlock") {
+                    self.note_piglins_would_anger(pos);
+                }
                 true
             }
             _ => false,
