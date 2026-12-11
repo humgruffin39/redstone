@@ -221,13 +221,23 @@ impl Sim {
         let be = be.map(|b| b.nbt);
         match class.as_deref() {
             // `BeehiveBlock.playerDestroy`: the bees come out angry, and comparators hear of it.
+            // Not with a tool in `prevents_bee_spawns_when_mining` (silk touch).
             Some("BeehiveBlock") => {
-                if let Some(tag) = be {
-                    let bees = matches!(&tag, Some(Nbt::Compound(m)) if matches!(m.get("bees"), Some(Nbt::List(l)) if !l.is_empty()));
-                    if bees {
-                        self.note(pos, "bees come out of the broken hive; bees are not simulated");
+                if let Some(tag) = be
+                    && crate::loot::enchantment_level(tool, "minecraft:silk_touch") == 0
+                {
+                    // `emptyAllLivingFromHive(player, state, EMERGENCY)` from the removed block
+                    // entity; the simulator's player is not an entity for them to go for.
+                    if let Some(Nbt::Compound(m)) = &tag
+                        && let Some(Nbt::List(bees)) = m.get("bees")
+                        && !bees.is_empty()
+                    {
+                        let flower = crate::mob::kinds::nbt_pos(m.get("flower_pos"));
+                        let status = crate::mob::kinds::BeeRelease::Emergency;
+                        self.beehive_release_list(pos, s, bees.clone(), flower, status);
                     }
                     self.update_neighbour_for_output_signal(pos, self.block(s));
+                    self.beehive_anger_nearby_bees(pos);
                 }
             }
             // `IceBlock.playerDestroy`: ice over something solid or liquid melts into water.

@@ -335,9 +335,12 @@ impl Sim {
         }
         let reset = self.p.data.with(s, "honey_level", "0");
         if !self.smokey_pos(pos) {
-            // `angerNearbyBees` finds no bees, then `releaseBeesAndResetHoneyLevel`.
+            // `angerNearbyBees` while bees are inside, then `releaseBeesAndResetHoneyLevel`.
+            if matches!(self.be_tag(pos, "bees"), Some(Nbt::List(l)) if !l.is_empty()) {
+                self.beehive_anger_nearby_bees(pos);
+            }
             self.set_block(pos, reset, flag::ALL);
-            self.release_bees(pos);
+            self.release_bees(pos, s);
         } else {
             // `resetHoneyLevel`.
             self.set_block(pos, reset, flag::ALL);
@@ -345,15 +348,15 @@ impl Sim {
         ItemUse::Done(true)
     }
 
-    /// `BeehiveBlockEntity.emptyAllLivingFromHive`: the bees inside come out.
-    pub(crate) fn release_bees(&mut self, pos: Pos) {
-        if matches!(self.be_tag(pos, "bees"), Some(Nbt::List(l)) if !l.is_empty()) {
-            self.note(pos, "bees come out of the hive; bees are not simulated");
-        }
+    /// `BeehiveBlockEntity.emptyAllLivingFromHive(player, state, EMERGENCY)`: the bees inside
+    /// come out, by the hive's state `s` before its honey was taken. The simulator's player is not
+    /// an entity, so none of them goes for it.
+    pub(crate) fn release_bees(&mut self, pos: Pos, s: StateId) {
+        self.beehive_empty(pos, s, None, crate::mob::kinds::BeeRelease::Emergency);
     }
 
     /// `CampfireBlock.isSmokeyPos`: a lit campfire up to five blocks below, its smoke not blocked.
-    fn smokey_pos(&self, pos: Pos) -> bool {
+    pub(crate) fn smokey_pos(&self, pos: Pos) -> bool {
         // `SHAPE_VIRTUAL_POST`: `Block.column(4.0, 0.0, 16.0)`.
         let post = [0.375, 0.0, 0.375, 0.625, 1.0, 0.625];
         let lit_campfire = |s: StateId| {

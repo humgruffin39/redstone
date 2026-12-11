@@ -749,9 +749,9 @@ pub trait MobKind: Debug + Sync {
         false
     }
 
-    /// `jumpInLiquid(FluidTags.LAVA)`, for a type that overrides it: returns false for
+    /// `jumpInLiquid(fluid)` in lava or water, for a type that overrides it: returns false for
     /// `LivingEntity`'s.
-    fn jump_in_lava(&self, _sim: &mut Sim, _i: usize) -> bool {
+    fn jump_in_liquid(&self, _sim: &mut Sim, _i: usize, _lava: bool) -> bool {
         false
     }
 

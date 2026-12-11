@@ -5,6 +5,7 @@
 
 mod armadillo;
 mod bat;
+mod bee;
 mod blaze;
 mod cow;
 mod creeper;
@@ -83,6 +84,8 @@ pub use creeper::{Creeper, CreeperExt, SwellGoal};
 pub use enderman::{Enderman, EndermanExt};
 pub use golems::{GolemExt, IronGolem, SnowGolem};
 pub use wither::{Wither, WitherExt};
+pub use bee::{Bee, BeeExt, bee_ext};
+pub(crate) use bee::{BeeRelease, nbt_pos};
 pub use spellcaster::{Evoker, Illusioner, Spell, SpellcasterUseSpellGoal};
 pub use feline::{
     Cat, CatRelaxOnOwnerGoal, CatTemptGoal, FelineAvoidEntityGoal, FelineExt, Ocelot, OcelotTemptGoal, feline_ext,
@@ -169,6 +172,7 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
         "minecraft:iron_golem" => &IronGolem,
         "minecraft:snow_golem" => &SnowGolem,
         "minecraft:wither" => &Wither,
+        "minecraft:bee" => &Bee,
         _ => &Unported,
     }
 }
@@ -237,4 +241,5 @@ pub const COPIED: &[&str] = &[
     "minecraft:iron_golem",
     "minecraft:snow_golem",
     "minecraft:wither",
+    "minecraft:bee",
 ];

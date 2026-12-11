@@ -519,8 +519,8 @@ macro_rules! cube_kind {
                 true
             }
 
-            fn jump_in_lava(&self, sim: &mut Sim, i: usize) -> bool {
-                if $cube != CubeType::MagmaCube {
+            fn jump_in_liquid(&self, sim: &mut Sim, i: usize, lava: bool) -> bool {
+                if !lava || $cube != CubeType::MagmaCube {
                     return false;
                 }
                 // `MagmaCube.jumpInLiquid(LAVA)`.

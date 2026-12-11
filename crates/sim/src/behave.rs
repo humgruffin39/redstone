@@ -109,6 +109,10 @@ impl Sim {
 
     /// `BlockState.updateShape`: the state the block becomes when its neighbour toward `dir` changes.
     pub(crate) fn update_shape(&mut self, s: StateId, pos: Pos, dir: Dir, npos: Pos, ns: StateId) -> StateId {
+        // `BeehiveBlock.updateShape`: fire beside the hive drives the bees out.
+        if self.p.info(s).is_a("BeehiveBlock") && self.p.info(ns).is_a("FireBlock") && self.beehive_at(pos) {
+            self.beehive_empty(pos, s, None, crate::mob::kinds::BeeRelease::Emergency);
+        }
         if self.fluid(s).is_some() {
             self.liquid_shape(s, pos, dir, ns);
         }

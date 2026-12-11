@@ -922,12 +922,15 @@ impl Sim {
             }
             // `BeehiveBlock.getDrops`: blown up by TNT or the like, the bees come out first.
             Some("BeehiveBlock") if params.explosive_source => {
-                if let Some(Some(Nbt::Compound(m))) = params.be.as_mut().map(|b| &mut b.nbt)
+                if let Some(Some(Nbt::Compound(m))) = params.be.as_ref().map(|b| &b.nbt)
                     && matches!(m.get("bees"), Some(Nbt::List(l)) if !l.is_empty())
                 {
-                    m.insert("bees".to_string(), Nbt::List(Vec::new()));
-                    self.set_be_tag(pos, "bees", Some(Nbt::List(Vec::new())));
-                    self.note(pos, "the bees of a blown up hive come out; bees are not simulated");
+                    let s = self.get(pos);
+                    self.beehive_empty(pos, s, None, crate::mob::kinds::BeeRelease::Emergency);
+                    let left = self.be_tag(pos, "bees").unwrap_or(Nbt::List(Vec::new()));
+                    if let Some(Some(Nbt::Compound(m))) = params.be.as_mut().map(|b| &mut b.nbt) {
+                        m.insert("bees".to_string(), left);
+                    }
                 }
             }
             // `DecoratedPotBlock.getDrops`: a cracked pot gives its sherds, left, back, front and

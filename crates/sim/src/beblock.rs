@@ -8,7 +8,7 @@ use crate::Sim;
 use crate::blocks::P;
 use crate::level::flag;
 use crate::ticks::priority;
-use crate::vibration::{Context, GameEvent, Source};
+use crate::vibration::{Context, GameEvent};
 use rdk_core::data::StateId;
 use rdk_core::nbt::Nbt;
 use rdk_core::{Dir, Pos};
@@ -380,7 +380,7 @@ impl Sim {
         if bees.is_empty() {
             return;
         }
-        let flower = self.be_tag(pos, "flower_pos").is_some();
+        let flower = crate::mob::kinds::nbt_pos(self.be_tag(pos, "flower_pos").as_ref());
         let mut kept = Vec::with_capacity(bees.len());
         let mut changed = false;
         for bee in bees {
@@ -414,45 +414,15 @@ impl Sim {
     }
 
     /// `BeehiveBlockEntity.releaseOccupant` for a bee whose time is up, by `state`, the hive as it
-    /// was when the tick began. Returns whether it left.
-    fn release_bee(&mut self, pos: Pos, state: StateId, bee: &std::collections::HashMap<String, Nbt>, flower: bool) -> bool {
-        if self.bees_stay_in_hive(pos) {
-            return false;
-        }
-        let facing = self.p.dir(state, P::Facing);
-        let front = pos.offset(facing);
-        let ctx = crate::projectile::empty_ctx();
-        if !self.collision_boxes(self.get(front), front, &ctx).is_empty() {
-            return false;
-        }
-        let data = match bee.get("entity_data") {
-            Some(Nbt::Compound(m)) => m.clone(),
-            _ => Default::default(),
+    /// was when the tick began: with nectar it delivers honey. Returns whether it left.
+    fn release_bee(&mut self, pos: Pos, state: StateId, bee: &std::collections::HashMap<String, Nbt>, flower: Option<Pos>) -> bool {
+        let status = if matches!(bee.get("entity_data"), Some(Nbt::Compound(d)) if matches!(d.get("HasNectar"), Some(Nbt::Byte(1))))
+        {
+            crate::mob::kinds::BeeRelease::HoneyDelivered
+        } else {
+            crate::mob::kinds::BeeRelease::BeeReleased
         };
-        if !matches!(data.get("id"), Some(Nbt::String(id)) if id == "minecraft:bee") {
-            self.note(pos, "something other than a bee leaves the hive; it is not simulated");
-            return true;
-        }
-        // RANDOM: `random.nextFloat() < 0.9F`, whether the bee remembers the hive's flower.
-        if flower && !data.contains_key("flower_pos") {
-            self.random.next_float();
-        }
-        if matches!(data.get("HasNectar"), Some(Nbt::Byte(1))) && self.p.data.get(state, "honey_level").is_some() {
-            let honey: i32 = self.p.data.get(state, "honey_level").and_then(|h| h.parse().ok()).unwrap_or(0);
-            if honey < 5 {
-                // RANDOM: `random.nextInt(100) == 0`, a second level of honey.
-                let mut more = if self.random.next_int(100) == 0 { 2 } else { 1 };
-                if honey + more > 5 {
-                    more -= 1;
-                }
-                self.chance(pos, "how much honey a bee brings is drawn by chance");
-                let filled = self.p.data.with(state, "honey_level", &(honey + more).to_string());
-                self.set_block(pos, filled, flag::ALL);
-            }
-        }
-        self.game_event_at(GameEvent::BlockChange, pos, Context::of(Some(Source::Other), Some(self.get(pos))));
-        self.note(pos, "a bee leaves the hive; bees are not simulated");
-        true
+        self.beehive_release_occupant(pos, state, bee, status, flower).0
     }
 
     /// `BaseSpawner.serverTick`: nothing happens without a player within its range, and the

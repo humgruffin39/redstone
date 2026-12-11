@@ -409,17 +409,23 @@ impl Sim {
                     self.living_mut(i).no_jump_delay = 10;
                 }
             } else {
-                // `jumpInLiquid(LAVA)`, the type's own if it has one (magma cubes).
-                let own = self.is_mob(i) && {
-                    let kind = self.mob_kind(i);
-                    kind.jump_in_lava(self, i)
-                };
-                if !own {
-                    self.entities[i].vel[1] += 0.04f32 as f64;
-                }
+                // `jumpInLiquid(LAVA)`.
+                self.jump_in_liquid(i, true);
             }
         } else {
             // `jumpInLiquid(WATER)`.
+            self.jump_in_liquid(i, false);
+        }
+    }
+
+    /// `jumpInLiquid(fluid)`: the type's own if it has one (magma cubes in lava, bees), else
+    /// `LivingEntity`'s 0.04 up.
+    fn jump_in_liquid(&mut self, i: usize, lava: bool) {
+        let own = self.is_mob(i) && {
+            let kind = self.mob_kind(i);
+            kind.jump_in_liquid(self, i, lava)
+        };
+        if !own {
             self.entities[i].vel[1] += 0.04f32 as f64;
         }
     }

@@ -59,7 +59,7 @@ pub use target::{HurtByTargetGoal, NearestAttackableTargetGoal, ResetUniversalAn
 pub use village::{
     DefendVillageTargetGoal, MoveThroughVillageGoal, OfferFlowerGoal, StrollThroughVillageGoal, TradeWithPlayerGoal,
 };
-pub use water::{BreathAirGoal, DolphinJumpGoal, TryFindLiquidGoal};
+pub use water::{BreathAirGoal, DolphinJumpGoal, TryFindLiquidGoal, view_vector_old};
 
 use crate::Sim;
 use crate::path::NavKind;

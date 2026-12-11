@@ -1424,7 +1424,13 @@ fn fire_beside_a_beehive_sends_its_bees_out() {
     .unwrap();
     t.sim.load_block_entity(Pos::new(0, 1, 0), tag);
     t.place((1, 1, 0), "fire");
-    assert!(notes_of(&t).iter().any(|n| n.contains("bees")), "{:?}", notes_of(&t));
+    let bee = |e: &&rdk_sim::Entity| matches!(&e.kind, rdk_sim::EntityKind::Living(l) if l.id == "minecraft:bee");
+    assert_eq!(t.sim.entities().iter().filter(bee).count(), 1, "the bee is out");
+    let left = match t.sim.block_entity(Pos::new(0, 1, 0)).and_then(|b| b.nbt.clone()) {
+        Some(rdk_core::nbt::Nbt::Compound(m)) => m.get("bees").cloned(),
+        _ => None,
+    };
+    assert!(matches!(&left, Some(rdk_core::nbt::Nbt::List(l)) if l.is_empty()), "{left:?}");
 }
 
 fn command_block(t: &mut T, at: (i32, i32, i32), state: &str, tag: &str) {

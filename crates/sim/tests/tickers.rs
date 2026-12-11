@@ -52,6 +52,12 @@ impl T {
         }
     }
 
+    /// The positions of the bees out in the world.
+    fn bees_out(&self) -> Vec<[f64; 3]> {
+        let bee = |e: &&rdk_sim::Entity| matches!(&e.kind, rdk_sim::EntityKind::Living(l) if l.id == "minecraft:bee");
+        self.sim.entities().iter().filter(bee).map(|e| e.pos).collect()
+    }
+
     fn noted(&self, what: &str) -> bool {
         self.sim.notes().iter().any(|n| n.what.contains(what))
     }
@@ -77,7 +83,26 @@ fn a_bee_with_nectar_leaves_by_day_and_fills_the_hive() {
     assert_eq!(bees(&t, (0, 0, 0)), 0);
     let honey = t.name((0, 0, 0));
     assert!(honey.contains("honey_level=1") || honey.contains("honey_level=2"), "{honey}");
-    assert!(t.noted("a bee leaves the hive"));
+    // It comes out in front of the hive's south face: 0.55 and half its width beyond the centre,
+    // its feet half its height under the centre.
+    let out = t.bees_out();
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0][0], 0.5);
+    assert!((out[0][2] - (0.5 + 0.55 + 0.35)).abs() < 1e-6, "{:?}", out[0]);
+}
+
+/// `BeeEnterHiveGoal`: a bee beside its hive goes back in once night falls (`addOccupant`).
+#[test]
+fn a_bee_out_of_its_hive_goes_back_in_at_night() {
+    let mut t = T::new();
+    t.sim.set_clock(1000);
+    t.put((0, 0, 0), "beehive[facing=south,honey_level=0]", BEE);
+    t.sim.run(8);
+    assert_eq!(t.bees_out().len(), 1);
+    t.sim.set_clock(13000);
+    t.sim.run(40);
+    assert!(t.bees_out().is_empty(), "{:?}", t.bees_out());
+    assert_eq!(bees(&t, (0, 0, 0)), 1);
 }
 
 #[test]

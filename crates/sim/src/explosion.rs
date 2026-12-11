@@ -565,11 +565,13 @@ impl Sim {
                 }
                 self.open_sound(pos, self.p.flag(n, P::Open), None);
             }
-            // `BeehiveBlock.onExplosionHit` angers the bees near by after the block breaks; there
-            // are none in the simulator.
             _ => {}
         }
         self.block_explosion_hit(b, pos, s, stacks);
+        // `BeehiveBlock.onExplosionHit`: after the block breaks, the bees near by get angry.
+        if self.p.info(s).is_a("BeehiveBlock") {
+            self.beehive_anger_nearby_bees(pos);
+        }
     }
 
     /// `BlockBehaviour.onExplosionHit`: the block drops, unless it is TNT, and leaves air.
