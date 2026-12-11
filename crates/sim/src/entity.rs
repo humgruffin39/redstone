@@ -36,6 +36,8 @@ pub enum EntityKind {
         shake: i32,
         pickup: crate::projectile::Pickup,
         last_state: Option<StateId>,
+        /// The rest of what an arrow keeps (`baseDamage`, crit, piercing, the weapon).
+        extra: Box<crate::projectile::ArrowState>,
     },
     /// A `ThrowableItemProjectile` and its item.
     Thrown { what: crate::projectile::Throwable, stack: Stack },
@@ -141,11 +143,13 @@ pub struct Entity {
     /// `boardingCooldown` and `invulnerableTime`.
     pub(crate) boarding_cooldown: i32,
     pub(crate) invulnerable_time: i32,
-    /// `Projectile.owner` by entity id, and `leftOwner`: the mob that shot a projectile, and
-    /// whether the projectile has cleared it yet. Only projectiles mobs shoot have one.
-    // OWNER: a projectile's owner and `leftOwner`, until the shared projectile owner lands.
+    /// `Projectile.owner` by entity id (`EntityReference`, resolved while the owner is in the
+    /// level), `leftOwner`, `leftOwnerChecked` and `lastDeflectedBy`: see `projectile.rs`. Set
+    /// with `Sim::set_projectile_owner`.
     pub(crate) owner: Option<u64>,
     pub(crate) left_owner: bool,
+    pub(crate) left_owner_checked: bool,
+    pub(crate) last_deflected_by: Option<u64>,
     /// The entity section it is in and when it arrived there, for query order.
     section: (i32, i32, i32),
     arrived: u64,
@@ -551,6 +555,8 @@ impl Sim {
             invulnerable_time: 0,
             owner: None,
             left_owner: false,
+            left_owner_checked: false,
+            last_deflected_by: None,
             section,
             arrived,
         });

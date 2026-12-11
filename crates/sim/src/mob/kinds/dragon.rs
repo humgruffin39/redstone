@@ -769,9 +769,11 @@ impl Sim {
                     // direction.normalize())` moves at its direction normalized again times 0.1,
                     // then is put at the start.
                     let n = normalize(normalize(dir));
-                    self.summon_dragon_fireball([sx, sy, sz], [n[0] * 0.1, n[1] * 0.1, n[2] * 0.1]);
-                    let at = self.entities[i].block_pos();
-                    self.note(at, "the dragon's fireball has no owner here");
+                    let f = self.summon_dragon_fireball([sx, sy, sz], [n[0] * 0.1, n[1] * 0.1, n[2] * 0.1]);
+                    // `new DragonFireball(level, dragon, direction)` owns it.
+                    if let Some(k) = self.index_of(f) {
+                        self.set_projectile_owner(k, Some(i));
+                    }
                     let ph = &mut self.dragon_mut(i).phases;
                     ph.strafe_charge = 0;
                     if let Some(p) = ph.strafe_path.as_mut() {
@@ -1472,6 +1474,12 @@ impl MobKind for EnderDragon {
     }
 
     fn accepts_effects(&self) -> bool {
+        false
+    }
+
+    /// `EnderDragon.isPickable`: only its parts, which the simulator keeps out of the entity
+    /// list, so projectiles pass through the dragon here.
+    fn is_pickable(&self, _sim: &Sim, _i: usize) -> bool {
         false
     }
 

@@ -1274,9 +1274,11 @@ fn drowned_throw_trident(sim: &mut Sim, i: usize, target: usize) {
         // A mob's trident may not be picked up.
         pickup: crate::Pickup::Disallowed,
         last_state: None,
+        extra: Default::default(),
     };
     let k = sim.add_entity(kind, at, [0.0; 3]);
-    // OWNER: the trident's owner is the drowned (`new ThrownTrident(level, this, stack)`).
+    // `new ThrownTrident(level, this, stack)`: owned by the drowned.
+    sim.set_projectile_owner(k, Some(i));
     let tp = sim.entities[target].pos;
     let th = sim.entities[target].size().1 as f64;
     let xd = tp[0] - p[0];

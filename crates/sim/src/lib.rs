@@ -58,6 +58,7 @@ pub mod poi;
 mod using;
 mod push;
 mod shapes;
+mod shooter;
 mod shot;
 mod shelf;
 pub use causes::{Step, Via, describe};
@@ -71,7 +72,7 @@ pub use living::{
 };
 pub use placing::Click;
 pub use random::LegacyRandom;
-pub use projectile::{Pickup, Throwable};
+pub use projectile::{ArrowState, Deflection, Pickup, Throwable};
 pub use shot::{Bullet, Trident};
 pub use still::{Cloud, Shown};
 pub use using::Player;

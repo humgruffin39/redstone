@@ -4,7 +4,6 @@
 
 use super::zombie::turtle_baby_on_land;
 use crate::Sim;
-use crate::entity::EntityKind;
 use crate::goal_basics;
 use crate::living::{DamageSource, EffectInstance, Slot};
 use crate::mob::goal::{Flags, Goal};
@@ -271,74 +270,25 @@ fn finalize_spawn(v: Variant, sim: &mut Sim, i: usize, reason: SpawnReason) {
     }
 }
 
-/// `AbstractSkeleton.performRangedAttack` with the type's `getArrow`: an arrow (or what arrow
-/// it holds) from its eyes at the target's lower third, then the shot sound's pitch.
+/// `AbstractSkeleton.performRangedAttack` with the type's `getArrow`: the shared bow shot,
+/// where a stray, bogged or parched adds its effect to a plain `Arrow` and a wither skeleton
+/// sets the arrow alight.
 fn perform_ranged_attack(v: Variant, sim: &mut Sim, i: usize, target: usize, power: f32) {
-    // `getProjectile(bow)`: an arrow it holds, the off hand first, else a plain one.
-    let l = sim.living(i);
-    let held = [Slot::OffHand, Slot::MainHand]
-        .into_iter()
-        .filter_map(|s| l.item(s))
-        .find(|s| item_in_tag(sim, s, "minecraft:arrows"))
-        .cloned();
-    let mut stack = held.unwrap_or_else(|| sim.stack_of("minecraft:arrow"));
-    stack.count = 1;
-    let spectral = stack.item == "minecraft:spectral_arrow";
-    if !spectral && stack.item != "minecraft:tipped_arrow" {
-        stack.item = "minecraft:arrow".into();
-    }
-    // `Stray`, `Bogged` and `Parched` add an effect to a plain `Arrow`.
-    let effect = match v {
-        Variant::Stray => Some(("minecraft:slowness", 600)),
-        Variant::Bogged => Some(("minecraft:poison", 100)),
-        Variant::Parched => Some(("minecraft:weakness", 600)),
-        _ => None,
-    };
-    if let Some((id, duration)) = effect
-        && !spectral
-        && stack.components.is_none()
-    {
-        stack.components = Some(format!(
-            "{{\"minecraft:potion_contents\":{{custom_effects:[{{id:\"{id}\",duration:{duration}}}]}}}}"
-        ));
-    }
-    let p = sim.entities[i].pos;
-    let at = [p[0], sim.eye_y(i) - 0.1f32 as f64, p[2]];
-    let kind = EntityKind::Arrow {
-        spectral,
-        trident: None,
-        stack,
-        in_ground: false,
-        in_ground_time: 0,
-        life: 0,
-        shake: 0,
-        // A mob's arrow may not be picked up.
-        pickup: crate::Pickup::Disallowed,
-        last_state: None,
-    };
-    let k = sim.add_entity(kind, at, [0.0; 3]);
-    // OWNER: the arrow's owner is the skeleton (`new Arrow(level, mob, stack, bow)`).
-    // RANDOM: `setBaseDamageFromMob`: `this.random.triangle(difficulty.getId() * 0.11, 0.57425)`
-    // on the arrow's generator.
-    let diff = sim.difficulty_id() as f64;
-    let _base_damage = power as f64 * 2.0 + sim.entities[k].random.triangle(diff * 0.11, 0.57425);
-    let bp = sim.entities[i].block_pos();
-    sim.note(bp, "a mob's arrow carries no owner, base damage or effects in the simulator");
-    if v == Variant::WitherSkeleton {
-        // `igniteForSeconds(100.0F)`.
-        sim.entities[k].fire = sim.entities[k].fire.max(2000);
-    }
-    let tp = sim.entities[target].pos;
-    let th = sim.entities[target].size().1 as f64;
-    let xd = tp[0] - p[0];
-    let yd = tp[1] + th * 0.3333333333333333 - at[1];
-    let zd = tp[2] - p[2];
-    let dist = (xd * xd + zd * zd).sqrt();
-    // `RangedAttackMob.rangedAttackUncertainty`: `14 - difficulty * 4`.
-    let uncertainty = (14 - sim.difficulty_id() * 4) as f32;
-    sim.shoot(k, [xd, yd + dist * 0.2f32 as f64, zd], 1.6, uncertainty);
-    // RANDOM: `1.0F / (this.getRandom().nextFloat() * 0.4F + 0.8F)`, the shot sound's pitch.
-    sim.entities[i].random.next_float();
+    sim.mob_bow_attack_with(i, target, power, |sim, k| {
+        let effect = match v {
+            Variant::Stray => Some(("minecraft:slowness", 600)),
+            Variant::Bogged => Some(("minecraft:poison", 100)),
+            Variant::Parched => Some(("minecraft:weakness", 600)),
+            _ => None,
+        };
+        if let Some((id, duration)) = effect {
+            sim.arrow_add_effect(k, id, duration);
+        }
+        if v == Variant::WitherSkeleton {
+            // `igniteForSeconds(100.0F)`.
+            sim.ignite(k, 2000);
+        }
+    });
 }
 
 macro_rules! skeleton_kind {

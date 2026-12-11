@@ -23,7 +23,7 @@ use crate::mob::goals::{
     RunAroundLikeCrazyGoal, TargetGoal, TemptGoal, item_in_tag,
 };
 use crate::mob::sensing::{EntityFilter, Targeting, inflate};
-use crate::mob::util::{cos, reduced_tick_delay, sin};
+use crate::mob::util::reduced_tick_delay;
 use crate::mob::{MobExt, MobKind, MobOptions, SpawnReason};
 use crate::random::LegacyRandom;
 use crate::vibration::{Context, GameEvent, Source};
@@ -797,35 +797,9 @@ fn leashed_to_wandering_trader(sim: &Sim, i: usize) -> bool {
         .is_some_and(|h| sim.entity_type_id(h) == "minecraft:wandering_trader")
 }
 
-/// `Llama.spit`: the spit leaves in front of the llama's face and is shot at the target's lower
-/// third, aimed a little high, with the spit's own generator; the sound's pitch is drawn.
+/// `Llama.spit`: [`Sim::mob_spit`], after which the llama has spat.
 fn spit(sim: &mut Sim, i: usize, target: usize) {
-    let (w, _) = sim.entities[i].size();
-    let body = sim.living(i).y_body_rot * (std::f32::consts::PI / 180.0);
-    let p = sim.entities[i].pos;
-    let reach = (w + 1.0f32) as f64 * 0.5;
-    let at =
-        [p[0] - reach * sin(body as f64) as f64, sim.eye_y(i) - 0.1f32 as f64, p[2] + reach * cos(body as f64) as f64];
-    let uid = sim.summon_llama_spit(at, [0.0; 3]);
-    // OWNER: `setOwner(llama)`: the spit's owner is entity `sim.entities[i].uid`; with one, its hit
-    // deals 1 `spit` damage from the llama.
-    let Some(s) = sim.index_of(uid) else { return };
-    let q = sim.entities[target].pos;
-    let (_, th) = sim.entities[target].size();
-    let xd = q[0] - p[0];
-    let yd = q[1] + th as f64 * 0.3333333333333333 - at[1];
-    let zd = q[2] - p[2];
-    let yo = (xd * xd + zd * zd).sqrt() * 0.2f32 as f64;
-    // `spawnProjectileUsingShoot(spit, level, EMPTY, xd, yd + yo, zd, 1.5F, 10.0F)`.
-    sim.shoot(s, [xd, yd + yo, zd], 1.5, 10.0);
-    let at_block = sim.entities[i].block_pos();
-    sim.note(at_block, "llama spit has no owner in the simulator, so it hurts nothing it hits");
-    if !sim.living(i).silent {
-        // RANDOM: `1.0F + (this.random.nextFloat() - this.random.nextFloat()) * 0.2F`.
-        let r = &mut sim.entities[i].random;
-        r.next_float();
-        r.next_float();
-    }
+    sim.mob_spit(i, target);
     ext_mut(sim, i).did_spit = true;
 }
 
