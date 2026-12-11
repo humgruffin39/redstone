@@ -7,6 +7,7 @@ use crate::living::Slot;
 use crate::mob::goal::{Flags, Goal};
 use crate::mob::sensing::{EntityFilter, Targeting, inflate};
 use crate::mob::util::{adjusted_tick_delay, dist_sqr, reduced_tick_delay};
+use crate::world::Stack;
 
 /// `BreedGoal`: an animal in love finds a partner of its own class within 8 blocks, walks to it,
 /// and after 60 ticks together close by, they breed.
@@ -101,8 +102,27 @@ pub struct TemptGoal {
     calm_down: i32,
     pub is_running: bool,
     pub items: ItemTest,
+    /// What tempts this mob when that depends on the mob (a lambda over `this` in Java): if
+    /// set, used in place of `items`.
+    pub mob_items: Option<fn(&Sim, usize, &Stack) -> bool>,
     pub can_scare: bool,
     pub stop_distance: f64,
+    /// How it stops and goes toward the player.
+    pub nav: TemptNav,
+    name: &'static str,
+    flags: Flags,
+}
+
+/// How a [`TemptGoal`] stops and goes toward the player (`stopNavigation`, `navigateTowards`).
+#[derive(Clone, Copy, Debug)]
+pub enum TemptNav {
+    /// `TemptGoal`: its path navigation.
+    Path,
+    /// `TemptGoal.ForNonPathfinders`: its move control waits, or heads for a point drawn
+    /// between it and the player's eyes.
+    NonPathfinder,
+    /// A subclass's own `stopNavigation` and `navigateTowards(player)`.
+    Custom { stop: fn(&mut Sim, usize), towards: fn(&mut Sim, usize, usize) },
 }
 
 impl TemptGoal {
@@ -120,8 +140,71 @@ impl TemptGoal {
             calm_down: 0,
             is_running: false,
             items,
+            mob_items: None,
             can_scare,
             stop_distance,
+            nav: TemptNav::Path,
+            name: "TemptGoal",
+            flags: Flags::MOVE | Flags::LOOK,
+        }
+    }
+
+    /// `new TemptGoal.ForNonPathfinders(mob, speedModifier, items, canScare, stopDistance)`,
+    /// with what tempts it depending on the mob.
+    pub fn for_non_pathfinders(
+        speed_modifier: f64,
+        items: fn(&Sim, usize, &Stack) -> bool,
+        can_scare: bool,
+        stop_distance: f64,
+    ) -> Self {
+        let mut g = TemptGoal::with_stop_distance(speed_modifier, |_, _| false, can_scare, stop_distance);
+        g.mob_items = Some(items);
+        g.nav = TemptNav::NonPathfinder;
+        g.name = "TemptGoal.ForNonPathfinders";
+        g
+    }
+
+    /// A subclass of `TemptGoal.ForNonPathfinders` with its own name, flags and movement.
+    pub fn subclass(mut self, name: &'static str, flags: Flags, nav: TemptNav) -> Self {
+        self.name = name;
+        self.flags = flags;
+        self.nav = nav;
+        self
+    }
+
+    fn tempts(&self, sim: &Sim, me: usize, stack: &Stack) -> bool {
+        match self.mob_items {
+            Some(f) => f(sim, me, stack),
+            None => (self.items)(sim, stack),
+        }
+    }
+
+    /// `stopNavigation`.
+    fn stop_navigation(&self, sim: &mut Sim, me: usize) {
+        match self.nav {
+            TemptNav::Path => sim.mob_nav_stop(me),
+            TemptNav::NonPathfinder => sim.mob_mut(me).move_control.set_wait(),
+            TemptNav::Custom { stop, .. } => stop(sim, me),
+        }
+    }
+
+    /// `navigateTowards(player)`.
+    fn navigate_towards(&self, sim: &mut Sim, me: usize, j: usize) {
+        match self.nav {
+            TemptNav::Path => {
+                sim.mob_move_to_entity(me, j, self.speed_modifier);
+            }
+            TemptNav::NonPathfinder => {
+                let e = &sim.entities[j];
+                let eye = [e.pos[0], e.pos[1] + e.eye_height() as f64, e.pos[2]];
+                let pos = sim.entities[me].pos;
+                // RANDOM: `.scale(this.mob.getRandom().nextDouble())`.
+                let f = sim.entities[me].random.next_double();
+                let t = [(eye[0] - pos[0]) * f + pos[0], (eye[1] - pos[1]) * f + pos[1], (eye[2] - pos[2]) * f + pos[2]];
+                let speed = self.speed_modifier;
+                sim.mob_mut(me).move_control.set_wanted_position(t[0], t[1], t[2], speed);
+            }
+            TemptNav::Custom { towards, .. } => towards(sim, me, j),
         }
     }
 
@@ -131,10 +214,20 @@ impl TemptGoal {
 }
 
 impl Goal for TemptGoal {
-    goal_basics!("TemptGoal");
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
 
     fn flags(&self) -> Flags {
-        Flags::MOVE | Flags::LOOK
+        self.flags
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
@@ -146,14 +239,13 @@ impl Goal for TemptGoal {
         let t = Targeting::non_combat().ignore_line_of_sight().range(range);
         // `getNearestPlayer(conditions, mob)`: from the mob's feet; the selector (`shouldFollow`)
         // runs inside the test, so only players holding the item count.
-        let items = self.items;
         let candidates: Vec<usize> = sim
             .player_indices()
             .into_iter()
             .filter(|&j| {
                 let l = sim.living(j);
-                l.item(Slot::MainHand).is_some_and(|s| items(sim, s))
-                    || l.item(Slot::OffHand).is_some_and(|s| items(sim, s))
+                l.item(Slot::MainHand).is_some_and(|s| self.tempts(sim, me, s))
+                    || l.item(Slot::OffHand).is_some_and(|s| self.tempts(sim, me, s))
             })
             .collect();
         let at = sim.entities[me].pos;
@@ -193,7 +285,7 @@ impl Goal for TemptGoal {
 
     fn stop(&mut self, sim: &mut Sim, me: usize) {
         self.player = None;
-        sim.mob_nav_stop(me);
+        self.stop_navigation(sim, me);
         self.calm_down = reduced_tick_delay(100);
         self.is_running = false;
     }
@@ -204,9 +296,9 @@ impl Goal for TemptGoal {
         let x = sim.mob_max_head_x_rot(me);
         sim.mob_look_at_entity_with(me, j, y, x);
         if sim.dist_sqr_between(me, j) < self.stop_distance * self.stop_distance {
-            sim.mob_nav_stop(me);
+            self.stop_navigation(sim, me);
         } else {
-            sim.mob_move_to_entity(me, j, self.speed_modifier);
+            self.navigate_towards(sim, me, j);
         }
     }
 }

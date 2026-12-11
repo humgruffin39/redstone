@@ -83,11 +83,12 @@ impl Sim {
     }
 
     /// `canAddPassenger`: a boat takes two (a chest boat one) unless its eyes are under water;
-    /// anything else one.
-    fn can_add_passenger(&self, v: usize, _p: usize) -> bool {
+    /// a mob as its type says; anything else one.
+    fn can_add_passenger(&self, v: usize, p: usize) -> bool {
         let e = &self.entities[v];
         match &e.kind {
             EntityKind::Boat(b) => e.passengers.len() < crate::boat::max_passengers(&b.id) && !e.eye_in_water,
+            EntityKind::Living(l) if l.mob.is_some() => self.mob_kind(v).can_add_passenger(self, v, p),
             _ => e.passengers.is_empty(),
         }
     }

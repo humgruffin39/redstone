@@ -6,27 +6,34 @@
 //!   `CountDownCooldownTicks`.
 //! - `idle.rs`: `SetEntityLookTargetSometimes`, `AnimalMakeLove`, `FollowTemptation`,
 //!   `BabyFollowAdult`, `RandomLookAround`, `RandomStroll`, `SetWalkTargetFromLookTarget`.
+//! - `stroll.rs`: `RandomStroll.fly` and `RandomStroll.swim`.
+//! - `charge.rs`: `ChargeAttack`.
 //!
 //! [`Task`]: super::Task
 //! [`Trigger`]: super::Trigger
 
 mod basic;
+mod charge;
 pub mod combat;
 mod idle;
 pub mod misc;
 pub mod poi;
+mod stroll;
 
 pub use basic::{
     AnimalPanic, CountDownCooldownTicks, LookAtTargetSink, MoveToTargetSink, Swim, animal_panic,
+    animal_panic_flying,
     count_down_cooldown_ticks, look_at_target_sink, move_to_target_sink, move_to_target_sink_timed, swim,
 };
 pub use idle::{
     AnimalMakeLove, BabyFollowAdult, FollowTemptation, RandomLookAround, RandomStroll, SetEntityLookTargetSometimes,
-    SetWalkTargetFromLookTarget, animal_make_love, baby_follow_adult, follow_temptation, random_look_around,
+    SetWalkTargetFromLookTarget, animal_make_love, baby_follow_adult, follow_temptation, follow_temptation_looking, random_look_around,
     random_stroll, set_entity_look_target_sometimes, set_walk_target_from_look_target,
 };
 
+pub use charge::{ChargeAttack, charge_attack};
 pub use idle::sample;
+pub use stroll::{RandomFlyOrSwim, StrollIn, random_stroll_fly, random_stroll_swim, target_fly_pos, target_swim_pos};
 
 use super::memory::{Memory, MemoryValue, PositionTracker, WalkTarget};
 use crate::Sim;

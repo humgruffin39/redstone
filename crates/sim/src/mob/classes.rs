@@ -115,6 +115,9 @@ impl Sim {
 
     /// `AgeableMob.setBaby`.
     pub fn mob_set_baby(&mut self, i: usize, baby: bool) {
+        if !self.mob_kind(i).can_be_a_baby() {
+            return;
+        }
         self.mob_set_age(i, if baby { -24000 } else { 0 });
     }
 

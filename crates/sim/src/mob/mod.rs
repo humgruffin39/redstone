@@ -253,9 +253,9 @@ impl MobState {
         }
     }
 
-    /// `AgeableMob.isBaby`.
+    /// `AgeableMob.isBaby`: never for a type that cannot be one (`canBeABaby`).
     pub fn is_baby(&self) -> bool {
-        self.ageable && self.age < 0 || self.flag_baby
+        self.ageable && self.age < 0 && self.kind.can_be_a_baby() || self.flag_baby
     }
 
     /// `Mob.setPathfindingMalus`.
@@ -390,6 +390,17 @@ pub trait MobKind: Debug + Sync {
     /// `getBreedOffspring`: makes the child (with its constructor's draws) and returns its index.
     fn breed_offspring(&self, _sim: &mut Sim, _i: usize, _partner: usize) -> Option<usize> {
         None
+    }
+
+    /// `AgeableMob.canBeABaby`: false for the types that are never babies (a camel husk, a
+    /// zombie nautilus), whose age then means only the breeding cooldown.
+    fn can_be_a_baby(&self) -> bool {
+        true
+    }
+
+    /// `canAddPassenger(passenger)` of a mob: by default `Entity`'s, no passenger yet.
+    fn can_add_passenger(&self, sim: &Sim, i: usize, _passenger: usize) -> bool {
+        sim.entities[i].passengers.is_empty()
     }
 
     /// `getAgeScale` for a baby.
@@ -1160,6 +1171,7 @@ impl Sim {
             m.no_ai = opts.no_ai;
         }
         if self.mob(i).ageable
+            && self.mob_kind(i).can_be_a_baby()
             && let Some(a) = opts.age
         {
             // `readAdditionalSaveData`'s `setAge`, which reaches the age boundary for a baby.

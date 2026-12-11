@@ -59,12 +59,27 @@ pub struct AnimalPanic {
     pub causes: &'static str,
     /// What a subclass's `start` does before `AnimalPanic.start` (`ArmadilloPanic` rolls out).
     pub before_start: Option<fn(&mut Sim, usize)>,
+    /// A subclass's `checkExtraStartConditions` beyond `AnimalPanic`'s (`CamelPanic`: not
+    /// steered by a mob).
+    pub extra_start: Option<fn(&Sim, usize) -> bool>,
+    /// `new AnimalPanic(speedMultiplier, flyHeight)`: where it runs is
+    /// `AirAndWaterRandomPos.getPos(mob, 5, 4, flyHeight, ...)` the way it looks, not
+    /// `LandRandomPos`.
+    pub fly_height: Option<i32>,
 }
 
 /// `new AnimalPanic(speedMultiplier, panicCausingDamageTypes)`.
 pub fn animal_panic(speed: f32, causes: &'static str) -> Behavior<AnimalPanic> {
     let entry = vec![(Memory::IsPanicking, MemoryStatus::Registered), (Memory::HurtBy, MemoryStatus::Registered)];
-    Behavior::new(AnimalPanic { name: "AnimalPanic", speed, causes, before_start: None }, entry, 100, 120)
+    let t = AnimalPanic { name: "AnimalPanic", speed, causes, before_start: None, extra_start: None, fly_height: None };
+    Behavior::new(t, entry, 100, 120)
+}
+
+/// `new AnimalPanic(speedMultiplier, flyHeight)`: `#panic_causes`, fleeing through the air.
+pub fn animal_panic_flying(speed: f32, fly_height: i32) -> Behavior<AnimalPanic> {
+    let mut b = animal_panic(speed, "minecraft:panic_causes");
+    b.task.fly_height = Some(fly_height);
+    b
 }
 
 impl AnimalPanic {
@@ -75,6 +90,17 @@ impl AnimalPanic {
         {
             // `Vec3.atBottomCenterOf`.
             return Some([w.x as f64 + 0.5, w.y as f64, w.z as f64 + 0.5]);
+        }
+        if let Some(h) = self.fly_height {
+            // RANDOM: `AirAndWaterRandomPos.getPos(mob, 5, 4, flyHeight, view.x, view.z, PI / 2)`,
+            // from the mob's generator.
+            let d = crate::mob::goals::view_vector_old(sim, me);
+            let dir = [d[0], d[2]];
+            return sim.with_nav(me, |s, nav, pm, r| {
+                crate::path::air_and_water_pos(s, pm, nav, r, 5, 4, h, dir, std::f32::consts::FRAC_PI_2 as f64, &mut |p| {
+                    s.walk_target_value(me, p) as f64
+                })
+            });
         }
         // RANDOM: `LandRandomPos.getPos(mob, 5, 4)`, from the mob's generator.
         sim.mob_land_random_pos(me, 5, 4)
@@ -89,7 +115,7 @@ impl Task for AnimalPanic {
     fn check_extra_start_conditions(&mut self, sim: &mut Sim, me: usize) -> bool {
         let b = sim.brain(me);
         let hurt = matches!(b.get(Memory::HurtBy), Some(MemoryValue::HurtBy(h)) if crate::living::damage_in_tag(&h.kind, self.causes));
-        hurt || b.has_memory(Memory::IsPanicking)
+        (hurt || b.has_memory(Memory::IsPanicking)) && self.extra_start.is_none_or(|f| f(sim, me))
     }
 
     fn can_still_use(&mut self, _sim: &mut Sim, _me: usize, _time: i64) -> bool {

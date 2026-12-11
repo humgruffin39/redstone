@@ -9,13 +9,12 @@
 //! with a still ghast (`canBeCollidedWith`).
 
 use super::ghast::RandomFloatAroundGoal;
-use super::sulfur_cube::{TemptGoalForNonPathfinders, TemptItems};
 use crate::Sim;
 use crate::living::Slot;
 use crate::mob::brain::{Brain, HurtBySensor, Memory, NearestLivingEntitySensor, Sensor, TemptingSensor};
 use crate::mob::control::{LookKind, MoveKind};
 use crate::mob::goal::{Flags, Goal, Selector};
-use crate::mob::goals::FloatGoal;
+use crate::mob::goals::{FloatGoal, TemptGoal, item_in_tag};
 use crate::mob::util::atan2;
 use crate::mob::{MobExt, MobKind};
 use crate::path::{NavKind, Navigation};
@@ -161,13 +160,24 @@ impl Sim {
     }
 }
 
+/// What tempts a happy ghast: `#happy_ghast_tempt_items` for an adult with no harness, else
+/// `#happy_ghast_food`.
+fn happy_ghast_tempts(sim: &Sim, me: usize, stack: &crate::world::Stack) -> bool {
+    let l = sim.living(me);
+    if l.item(Slot::Body).is_none() && !l.is_baby() {
+        item_in_tag(sim, stack, "minecraft:happy_ghast_tempt_items")
+    } else {
+        item_in_tag(sim, stack, "minecraft:happy_ghast_food")
+    }
+}
+
 impl MobKind for HappyGhast {
     /// `HappyGhast.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let float = FloatGoal::new(sim, i);
         let m = sim.mob_mut(i);
         m.goals.add(3, HappyGhastFloatGoal(float));
-        m.goals.add(4, TemptGoalForNonPathfinders::new(1.0, TemptItems::HappyGhast, false, 7.0, Flags::MOVE | Flags::LOOK));
+        m.goals.add(4, TemptGoal::for_non_pathfinders(1.0, happy_ghast_tempts, false, 7.0));
         m.goals.add(5, RandomFloatAroundGoal { distance_to_blocks: 16 });
     }
 

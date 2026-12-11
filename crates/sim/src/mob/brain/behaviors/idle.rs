@@ -201,6 +201,16 @@ pub fn follow_temptation(
     speed: fn(&Sim, usize) -> f32,
     close_enough: fn(&Sim, usize) -> f64,
 ) -> Box<dyn BehaviorControl> {
+    follow_temptation_looking(speed, close_enough, false)
+}
+
+/// `new FollowTemptation(speedModifier, closeEnoughDistance, lookInTheEyes)`: with
+/// `look_in_the_eyes`, it walks to the player's eyes (a flier).
+pub fn follow_temptation_looking(
+    speed: fn(&Sim, usize) -> f32,
+    close_enough: fn(&Sim, usize) -> f64,
+    look_in_the_eyes: bool,
+) -> Box<dyn BehaviorControl> {
     let entry = vec![
         (Memory::LookTarget, MemoryStatus::Registered),
         (Memory::WalkTarget, MemoryStatus::Registered),
@@ -209,7 +219,7 @@ pub fn follow_temptation(
         (Memory::BreedTarget, MemoryStatus::ValueAbsent),
         (Memory::IsPanicking, MemoryStatus::ValueAbsent),
     ];
-    Behavior::with_default_duration(FollowTemptation { speed, close_enough, look_in_the_eyes: false }, entry).boxed()
+    Behavior::with_default_duration(FollowTemptation { speed, close_enough, look_in_the_eyes }, entry).boxed()
 }
 
 impl Task for FollowTemptation {

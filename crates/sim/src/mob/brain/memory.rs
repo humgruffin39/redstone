@@ -104,11 +104,15 @@ pub enum Memory {
     Pacified,
     /// `ITEM_PICKUP_COOLDOWN_TICKS`: a count.
     ItemPickupCooldownTicks,
+    /// `CHARGE_COOLDOWN_TICKS`: a count.
+    ChargeCooldownTicks,
+    /// `ATTACK_TARGET_COOLDOWN`: a count.
+    AttackTargetCooldown,
 }
 
 impl Memory {
     /// How many there are, for the brain's table.
-    pub const COUNT: usize = Memory::ItemPickupCooldownTicks as usize + 1;
+    pub const COUNT: usize = Memory::AttackTargetCooldown as usize + 1;
 
     /// Every memory, in declaration order.
     pub const ALL: [Memory; Memory::COUNT] = [
@@ -160,6 +164,8 @@ impl Memory {
         Memory::UniversalAnger,
         Memory::Pacified,
         Memory::ItemPickupCooldownTicks,
+        Memory::ChargeCooldownTicks,
+        Memory::AttackTargetCooldown,
     ];
 
     /// `MemoryModuleType.canSerialize`: whether `Brain.pack` keeps it (it has a codec), so that
@@ -184,6 +190,8 @@ impl Memory {
                 | Memory::AngryAt
                 | Memory::UniversalAnger
                 | Memory::ItemPickupCooldownTicks
+                | Memory::ChargeCooldownTicks
+                | Memory::AttackTargetCooldown
         )
     }
 }

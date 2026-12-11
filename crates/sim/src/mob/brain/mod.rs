@@ -24,7 +24,7 @@ pub mod sensors;
 
 pub use behavior::{
     Behavior, BehaviorControl, DoNothing, GateBehavior, OneShot, OrderPolicy, RunningPolicy, Status, Task, Trigger,
-    run_one,
+    TriggerIf, run_one, trigger_if,
 };
 pub use memory::{HurtBy, Memory, MemoryStatus, MemoryValue, NearestVisible, PositionTracker, Slot, WalkTarget};
 pub use sensor::{AdultSensor, HurtBySensor, MobSensor, NearestLivingEntitySensor, Sensor, SensorSlot, TemptingSensor};
@@ -404,6 +404,13 @@ impl Brain {
         self.get(m) == Some(v)
     }
 
+    /// `clearMemories`: every registered memory loses its value.
+    pub fn clear_memories(&mut self) {
+        for s in self.memories.iter_mut().flatten() {
+            s.clear();
+        }
+    }
+
     /// `forgetOutdatedMemories`.
     pub fn forget_outdated_memories(&mut self) {
         for s in self.memories.iter_mut().flatten() {
@@ -760,6 +767,23 @@ impl Sim {
             nb.replaced_active = Some(active);
         }
         self.mob_mut(i).brain = Some(nb);
+    }
+
+    /// `Brain.stopAll` on mob `i`'s brain, outside its tick: each running behavior stops, in the
+    /// brain's order.
+    pub fn brain_stop_all(&mut self, i: usize) {
+        let time = self.time as i64;
+        let Some(b) = self.brain_of_mut(i) else { return };
+        if b.ticking {
+            let p = self.entities[i].block_pos();
+            self.note(p, "a brain stopped while it ticks stops its behaviors when its tick ends, which is not copied");
+            return;
+        }
+        let mut behaviors = std::mem::take(&mut b.behaviors);
+        stop_running(&mut behaviors, self, i, time);
+        if let Some(b) = self.brain_of_mut(i) {
+            b.behaviors = behaviors;
+        }
     }
 
     /// `/damage <target> <amount> <type> by <entity>`: hurts entity `uid` with a damage type

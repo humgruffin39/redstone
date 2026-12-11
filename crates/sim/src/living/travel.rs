@@ -149,6 +149,11 @@ impl Sim {
                 return;
             }
         }
+        self.living_travel_base(i, input);
+    }
+
+    /// `LivingEntity.travel`, for a type whose own `travel` calls `super.travel`.
+    pub(crate) fn living_travel_base(&mut self, i: usize, input: [f64; 3]) {
         // `shouldTravelInFluid`: in water or lava, as fluids affect every living entity here.
         let in_liquid =
             self.entities[i].in_water > 0.0 || !self.entities[i].first_tick && self.entities[i].in_lava > 0.0;

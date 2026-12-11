@@ -10,9 +10,9 @@ use crate::goal_basics;
 use crate::living::{DamageSource, Slot};
 use crate::mob::control::{LookKind, MoveKind, Operation};
 use crate::mob::goal::{Flags, Goal};
-use crate::mob::goals::item_in_tag;
-use crate::mob::util::{dist_sqr, reduced_tick_delay};
-use crate::mob::{MobExt, MobKind, SpawnReason, Targeting};
+use crate::mob::goals::{TemptGoal, TemptNav, item_in_tag};
+use crate::mob::util::dist_sqr;
+use crate::mob::{MobExt, MobKind, SpawnReason};
 use crate::entity::EntityKind;
 use crate::world::Stack;
 
@@ -52,7 +52,10 @@ impl MobKind for SulfurCube {
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         sim.cube_register_base_goals(i);
         let m = sim.mob_mut(i);
-        m.goals.add(2, TemptGoalForNonPathfinders::new(1.0, TemptItems::SulfurCube, false, 1.0, Flags::LOOK));
+        // `SulfurCube.SulfurCubeTemptGoal`, a `TemptGoal.ForNonPathfinders`.
+        let nav = TemptNav::Custom { stop: sulfur_tempt_stop, towards: sulfur_tempt_towards };
+        let g = TemptGoal::for_non_pathfinders(1.0, sulfur_tempts, false, 1.0).subclass("SulfurCubeTemptGoal", Flags::LOOK, nav);
+        m.goals.add(2, g);
         m.goals.add(3, SulfurCubeSearchForItemsGoal { target_item: None });
     }
 
@@ -183,194 +186,24 @@ impl MobKind for SulfurCube {
     }
 }
 
-/// What a [`TemptGoalForNonPathfinders`] follows players for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TemptItems {
-    /// A sulfur cube: `#sulfur_cube_food` for a baby, else what it can swallow; and its own
-    /// `stopNavigation` and `navigateTowards` (`SulfurCubeTemptGoal`).
-    SulfurCube,
-    /// A happy ghast: `#happy_ghast_tempt_items` for an adult with no harness, else
-    /// `#happy_ghast_food`.
-    HappyGhast,
+/// What tempts a `SulfurCubeTemptGoal`: `#sulfur_cube_food` for a baby, else what it can
+/// swallow.
+fn sulfur_tempts(sim: &Sim, me: usize, stack: &Stack) -> bool {
+    if sim.living(me).is_baby() { item_in_tag(sim, stack, "minecraft:sulfur_cube_food") } else { swallowable(sim, stack) }
 }
 
-// SHARED: replace with mob::goals::TemptGoal.ForNonPathfinders once merged
-/// `TemptGoal.ForNonPathfinders`: a `TemptGoal` for a mob with no path navigation, which sets
-/// its move control toward a point drawn between it and the player's eyes; and
-/// `SulfurCube.SulfurCubeTemptGoal` (`TemptItems::SulfurCube`).
-#[derive(Clone, Debug)]
-pub struct TemptGoalForNonPathfinders {
-    pub speed_modifier: f64,
-    p: [f64; 3],
-    p_rot_x: f64,
-    p_rot_y: f64,
-    pub player: Option<u64>,
-    calm_down: i32,
-    pub is_running: bool,
-    pub items: TemptItems,
-    pub can_scare: bool,
-    pub stop_distance: f64,
-    flags: Flags,
+/// `SulfurCubeTemptGoal.stopNavigation`: `setWantedMovement(0.0)` on the cube's move control.
+fn sulfur_tempt_stop(sim: &mut Sim, me: usize) {
+    let mc = &mut sim.mob_mut(me).move_control;
+    mc.speed_modifier = 0.0;
+    mc.operation = Operation::MoveTo;
 }
 
-impl TemptGoalForNonPathfinders {
-    pub fn new(speed_modifier: f64, items: TemptItems, can_scare: bool, stop_distance: f64, flags: Flags) -> Self {
-        TemptGoalForNonPathfinders {
-            speed_modifier,
-            p: [0.0; 3],
-            p_rot_x: 0.0,
-            p_rot_y: 0.0,
-            player: None,
-            calm_down: 0,
-            is_running: false,
-            items,
-            can_scare,
-            stop_distance,
-            flags,
-        }
-    }
-
-    fn player_index(&self, sim: &Sim) -> Option<usize> {
-        self.player.and_then(|u| sim.index_of(u))
-    }
-
-    fn tempts(&self, sim: &Sim, me: usize, stack: &Stack) -> bool {
-        match self.items {
-            TemptItems::SulfurCube => {
-                if sim.living(me).is_baby() {
-                    item_in_tag(sim, stack, "minecraft:sulfur_cube_food")
-                } else {
-                    swallowable(sim, stack)
-                }
-            }
-            TemptItems::HappyGhast => {
-                let l = sim.living(me);
-                if l.item(Slot::Body).is_none() && !l.is_baby() {
-                    item_in_tag(sim, stack, "minecraft:happy_ghast_tempt_items")
-                } else {
-                    item_in_tag(sim, stack, "minecraft:happy_ghast_food")
-                }
-            }
-        }
-    }
-
-    /// `stopNavigation`.
-    fn stop_navigation(&self, sim: &mut Sim, me: usize) {
-        if self.items == TemptItems::SulfurCube {
-            // `setWantedMovement(0.0)` on the cube's move control.
-            let mc = &mut sim.mob_mut(me).move_control;
-            mc.speed_modifier = 0.0;
-            mc.operation = Operation::MoveTo;
-        } else {
-            sim.mob_mut(me).move_control.set_wait();
-        }
-    }
-
-    /// `navigateTowards`.
-    fn navigate_towards(&self, sim: &mut Sim, me: usize, j: usize) {
-        if self.items == TemptItems::SulfurCube {
-            sim.mob_turn_to(me, j, 10.0, 10.0);
-            let y = sim.living(me).y_rot;
-            sim.cube_set_direction(me, y, true);
-            return;
-        }
-        let e = &sim.entities[j];
-        let eye = [e.pos[0], e.pos[1] + e.eye_height() as f64, e.pos[2]];
-        let pos = sim.entities[me].pos;
-        // RANDOM: `.scale(this.mob.getRandom().nextDouble())`.
-        let f = sim.entities[me].random.next_double();
-        let t = [(eye[0] - pos[0]) * f + pos[0], (eye[1] - pos[1]) * f + pos[1], (eye[2] - pos[2]) * f + pos[2]];
-        let speed = self.speed_modifier;
-        sim.mob_mut(me).move_control.set_wanted_position(t[0], t[1], t[2], speed);
-    }
-}
-
-impl Goal for TemptGoalForNonPathfinders {
-    fn name(&self) -> &'static str {
-        if self.items == TemptItems::SulfurCube { "SulfurCubeTemptGoal" } else { "TemptGoal.ForNonPathfinders" }
-    }
-
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
-        self
-    }
-
-    fn flags(&self) -> Flags {
-        self.flags
-    }
-
-    fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        if self.calm_down > 0 {
-            self.calm_down -= 1;
-            return false;
-        }
-        let range = sim.living(me).attributes.value("minecraft:tempt_range");
-        let t = Targeting::non_combat().ignore_line_of_sight().range(range);
-        let candidates: Vec<usize> = sim
-            .player_indices()
-            .into_iter()
-            .filter(|&j| {
-                let l = sim.living(j);
-                l.item(Slot::MainHand).is_some_and(|s| self.tempts(sim, me, s))
-                    || l.item(Slot::OffHand).is_some_and(|s| self.tempts(sim, me, s))
-            })
-            .collect();
-        let at = sim.entities[me].pos;
-        let found = sim.nearest_of(candidates, &t, Some(me), at);
-        self.player = found.map(|j| sim.entities[j].uid);
-        self.player.is_some()
-    }
-
-    fn can_continue_to_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        if self.can_scare
-            && let Some(j) = self.player_index(sim)
-        {
-            let pp = sim.entities[j].pos;
-            let (rx, ry) = (sim.living(j).x_rot as f64, sim.living(j).y_rot as f64);
-            if sim.dist_sqr_between(me, j) < 36.0 {
-                if dist_sqr(pp, self.p) > 0.010000000000000002 {
-                    return false;
-                }
-                if (rx - self.p_rot_x).abs() > 5.0 || (ry - self.p_rot_y).abs() > 5.0 {
-                    return false;
-                }
-            } else {
-                self.p = pp;
-            }
-            self.p_rot_x = rx;
-            self.p_rot_y = ry;
-        }
-        self.can_use(sim, me)
-    }
-
-    fn start(&mut self, sim: &mut Sim, _me: usize) {
-        if let Some(j) = self.player_index(sim) {
-            self.p = sim.entities[j].pos;
-        }
-        self.is_running = true;
-    }
-
-    fn stop(&mut self, sim: &mut Sim, me: usize) {
-        self.player = None;
-        self.stop_navigation(sim, me);
-        self.calm_down = reduced_tick_delay(100);
-        self.is_running = false;
-    }
-
-    fn tick(&mut self, sim: &mut Sim, me: usize) {
-        let Some(j) = self.player_index(sim) else { return };
-        let y = sim.mob_max_head_y_rot(me) + 20.0;
-        let x = sim.mob_max_head_x_rot(me);
-        sim.mob_look_at_entity_with(me, j, y, x);
-        if sim.dist_sqr_between(me, j) < self.stop_distance * self.stop_distance {
-            self.stop_navigation(sim, me);
-        } else {
-            self.navigate_towards(sim, me, j);
-        }
-    }
+/// `SulfurCubeTemptGoal.navigateTowards`: turns to the player and hops that way.
+fn sulfur_tempt_towards(sim: &mut Sim, me: usize, j: usize) {
+    sim.mob_turn_to(me, j, 10.0, 10.0);
+    let y = sim.living(me).y_rot;
+    sim.cube_set_direction(me, y, true);
 }
 
 /// `SulfurCube.SulfurCubeSearchForItemsGoal`: an adult hops toward the nearest item it could

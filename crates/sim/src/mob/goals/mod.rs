@@ -35,7 +35,7 @@ mod target;
 mod village;
 mod water;
 
-pub use animal::{BreedGoal, FollowParentGoal, TemptGoal};
+pub use animal::{BreedGoal, FollowParentGoal, TemptGoal, TemptNav};
 pub use basic::{
     ClimbOnTopOfPowderSnowGoal, FloatGoal, LookAtPlayerGoal, LookVariant, MoveTowardsRestrictionGoal, PanicGoal,
     RandomLookAroundGoal, RandomStrollGoal, StrollPosition,
@@ -59,7 +59,7 @@ pub use target::{HurtByTargetGoal, NearestAttackableTargetGoal, ResetUniversalAn
 pub use village::{
     DefendVillageTargetGoal, MoveThroughVillageGoal, OfferFlowerGoal, StrollThroughVillageGoal, TradeWithPlayerGoal,
 };
-pub use water::{BreathAirGoal, DolphinJumpGoal, TryFindLiquidGoal, view_vector_old};
+pub use water::{BreathAirGoal, DolphinJumpGoal, TryFindLiquidGoal, random_swimmable_pos, view_vector_old};
 
 use crate::Sim;
 use crate::path::NavKind;
