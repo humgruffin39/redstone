@@ -397,8 +397,10 @@ impl MobKind for Shulker {
     }
 
     /// `Shulker.playAmbientSound`: not while closed.
-    fn ambient_sound(&self, sim: &mut Sim, i: usize) -> bool {
-        !sim.shulker_closed(i)
+    fn play_ambient_sound(&self, sim: &mut Sim, i: usize) {
+        if !sim.shulker_closed(i) {
+            sim.voice_pitch(i);
+        }
     }
 
     /// `AbstractGolem.removeWhenFarAway`.

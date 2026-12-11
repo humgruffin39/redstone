@@ -320,6 +320,12 @@ impl Sim {
     /// that, then what it does after.
     fn actually_hurt(&mut self, i: usize, src: &DamageSource, damage: f32) {
         if self.is_mob(i) {
+            let kind = self.mob_kind(i);
+            if kind.replaces_actually_hurt(self, i, src, damage) {
+                return;
+            }
+        }
+        if self.is_mob(i) {
             self.mob_on_actually_hurt(i, src, damage);
         }
         self.living_actually_hurt(i, src, damage);
@@ -490,6 +496,10 @@ impl Sim {
 
     /// `dropAllDeathLoot`: no player ever hurt it, so it is never `playerKilled`.
     pub(crate) fn drop_all_death_loot(&mut self, i: usize, src: &DamageSource) {
+        if self.is_mob(i) {
+            let kind = self.mob_kind(i);
+            kind.before_death_loot(self, i);
+        }
         let l = self.living(i);
         // `shouldDropLoot`.
         let drops = !l.is_baby() && self.rule_on("mob_drops", true);

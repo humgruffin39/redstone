@@ -576,6 +576,28 @@ pub trait MobKind: Debug + Sync {
     /// `LivingEntity.travelRidden` on the server, for a mob with a [`MobKind::controlling_player`].
     fn travel_ridden(&self, _sim: &mut Sim, _i: usize, _player: usize) {}
 
+
+    /// `playAmbientSound`: by default `makeSound(getAmbientSound())`, which draws a pitch for a
+    /// sound that is not null. Types whose `getAmbientSound` draws override this.
+    fn play_ambient_sound(&self, sim: &mut Sim, i: usize) {
+        if self.has_ambient_sound(sim, i) {
+            sim.voice_pitch(i);
+        }
+    }
+
+    /// `mobInteract(player, hand)`, as [`Sim::interact_mob`] runs it: whether the click was
+    /// used. By default `Animal`'s (food makes an adult fall in love or a baby grow) or `Mob`'s
+    /// (nothing).
+    fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
+        sim.animal_mob_interact(i, player, hand)
+    }
+
+    /// A type's `actuallyHurt` that does not call `super` (a wolf's armor takes the hit): true
+    /// when it handled the damage in full.
+    fn replaces_actually_hurt(&self, _sim: &mut Sim, _i: usize, _src: &DamageSource, _damage: f32) -> bool {
+        false
+    }
+
     /// `Animal.canMate(partner)`; by default `Animal`'s: another of the same class, both in love.
     fn can_mate(&self, sim: &Sim, i: usize, partner: usize) -> bool {
         sim.animal_can_mate_default(i, partner)
@@ -635,6 +657,31 @@ pub trait MobKind: Debug + Sync {
     /// `Zombie.setCanBreakDoors`.
     fn set_can_break_doors(&self, _sim: &mut Sim, _i: usize, _can: bool) {}
 
+    /// `HurtByTargetGoal.alertOther(other, hurtByMob)` of mob `i`'s goal.
+    fn alert_other(&self, sim: &mut Sim, _i: usize, other: usize, hurt_by: Option<usize>) {
+        sim.mob_set_target(other, hurt_by);
+    }
+
+    /// What the type's `dropAllDeathLoot` does before `LivingEntity.dropAllDeathLoot`.
+    fn before_death_loot(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// `Llama.getStrength`, which a wolf asks before fleeing it.
+    fn llama_strength(&self, _sim: &Sim, _i: usize) -> i32 {
+        0
+    }
+
+    /// `Entity.omnidirectionalAirMover`: air drag slows its rise and fall as it does its
+    /// sideways motion (0.91, not 0.98).
+    fn omnidirectional_air_mover(&self, _sim: &Sim, _i: usize) -> bool {
+        false
+    }
+
+    /// Whether the navigation ticks this tick (`PathNavigation.tick`, which a type's own
+    /// navigation may skip).
+    fn nav_ticks(&self, _sim: &Sim, _i: usize) -> bool {
+        true
+    }
+
     /// The kind's own state for a new mob.
     fn new_ext(&self) -> Option<Box<dyn MobExt>> {
         None
@@ -668,12 +715,6 @@ pub trait MobKind: Debug + Sync {
 
     // The hooks below are for types that override `LivingEntity` or `Entity` methods rather
     // than `Mob` ones (the dragon, shulkers, phantoms, vexes, bats).
-
-    /// Whether `playAmbientSound` plays now, which draws the pitch; a type may draw for it
-    /// (`Bat.getAmbientSound`). By default [`MobKind::has_ambient_sound`].
-    fn ambient_sound(&self, sim: &mut Sim, i: usize) -> bool {
-        self.has_ambient_sound(sim, i)
-    }
 
     /// A type's own `aiStep` that calls no `super.aiStep()` (`EnderDragon`): true when it ran in
     /// place of `LivingEntity.aiStep` and the classes' around it.

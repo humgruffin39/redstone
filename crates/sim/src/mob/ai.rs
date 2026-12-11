@@ -239,9 +239,7 @@ impl Sim {
             self.mob_reset_ambient_sound_time(i);
             // `playAmbientSound`: `makeSound` draws the pitch only for a sound that is not null.
             let kind = self.mob_kind(i);
-            if kind.ambient_sound(self, i) {
-                self.voice_pitch(i);
-            }
+            kind.play_ambient_sound(self, i);
         }
     }
 
@@ -279,9 +277,11 @@ impl Sim {
             // `getPickupReach`: `ITEM_PICKUP_REACH`, 1 across and 0 up.
             let area = super::sensing::inflate(&self.entities[i].aabb(), 1.0, 0.0, 1.0);
             let items = self.entities_in(&area, |e| matches!(e.kind, EntityKind::Item { .. }));
-            for j in items {
-                let EntityKind::Item { stack, pickup_delay, .. } = &self.entities[j].kind else { continue };
+            let uids: Vec<u64> = items.iter().map(|&j| self.entities[j].uid).collect();
+            for uid in uids {
                 // `!isRemoved() && !getItem().isEmpty() && !hasPickUpDelay() && wantsToPickUp(...)`.
+                let Some(j) = self.index_of(uid) else { continue };
+                let EntityKind::Item { stack, pickup_delay, .. } = &self.entities[j].kind else { continue };
                 if !self.entities[j].alive || stack.count == 0 || *pickup_delay > 0 {
                     continue;
                 }
@@ -357,7 +357,8 @@ impl Sim {
         if !self.entities[i].alive || !self.is_living(i) {
             return;
         }
-        let wanted = self.with_nav(i, |sim, nav, pm, r| nav.tick(sim, pm, r));
+        let kind = self.mob_kind(i);
+        let wanted = if kind.nav_ticks(self, i) { self.with_nav(i, |sim, nav, pm, r| nav.tick(sim, pm, r)) } else { None };
         if let Some(w) = wanted {
             self.mob_mut(i).move_control.set_wanted_position(w.x, w.y, w.z, w.speed);
         }

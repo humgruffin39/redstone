@@ -65,10 +65,13 @@ impl MobKind for Bat {
         Some(Box::new(BatExt { resting: true, target: None }))
     }
 
-    /// `Bat.getAmbientSound`: a resting bat is silent three times in four.
-    fn ambient_sound(&self, sim: &mut Sim, i: usize) -> bool {
+    /// `playAmbientSound` with `Bat.getAmbientSound`: a resting bat is silent three times in
+    /// four; a sound draws the pitch.
+    fn play_ambient_sound(&self, sim: &mut Sim, i: usize) {
         // RANDOM: `this.isResting() && this.random.nextInt(4) != 0 ? null : SoundEvents.BAT_AMBIENT`.
-        !(sim.bat_resting(i) && sim.entities[i].random.next_int(4) != 0)
+        if !(sim.bat_resting(i) && sim.entities[i].random.next_int(4) != 0) {
+            sim.voice_pitch(i);
+        }
     }
 
     /// `Bat.tick` after `super.tick()`: a resting bat hangs still with its top at the top of its

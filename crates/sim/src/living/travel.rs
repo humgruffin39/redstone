@@ -28,10 +28,16 @@ impl Sim {
     /// `getAirDrag`, which restitution after a bounce uses.
     pub(crate) fn air_drag(&self, i: usize) -> f64 {
         if self.is_living(i) {
-            modified_friction(0.98, self.living(i).attributes.value("minecraft:air_drag_modifier") as f32) as f64
+            let base = if self.omnidirectional_air_mover(i) { 0.91 } else { 0.98 };
+            modified_friction(base, self.living(i).attributes.value("minecraft:air_drag_modifier") as f32) as f64
         } else {
             0.98f32 as f64
         }
+    }
+
+    /// `omnidirectionalAirMover`, which only some mobs override.
+    fn omnidirectional_air_mover(&self, i: usize) -> bool {
+        self.is_mob(i) && self.mob_kind(i).omnidirectional_air_mover(self, i)
     }
 
     /// `maxUpStep`: the `step_height` attribute; nothing else steps up.
@@ -176,7 +182,7 @@ impl Sim {
         let drag_mod = self.living(i).attributes.value("minecraft:air_drag_modifier") as f32;
         let air_drag = modified_friction(0.91, drag_mod);
         let friction = block_friction * air_drag;
-        let vertical = modified_friction(0.98, drag_mod);
+        let vertical = if self.omnidirectional_air_mover(i) { air_drag } else { modified_friction(0.98, drag_mod) };
         self.entities[i].vel = [movement[0] * friction as f64, my * vertical as f64, movement[2] * friction as f64];
     }
 

@@ -11,12 +11,15 @@ mod cube;
 mod dolphin;
 mod dragon;
 mod endermite;
+mod feline;
 mod fish;
+mod fox;
 mod ghast;
 mod guardian;
 mod happy_ghast;
 mod horse;
 mod illager;
+mod parrot;
 mod phantom;
 mod raider;
 mod ravager;
@@ -27,10 +30,12 @@ mod spellcaster;
 mod spider;
 mod squid;
 mod sulfur_cube;
+mod tamable;
 mod vex;
 pub mod villager;
 mod wandering_trader;
 mod witch;
+mod wolf;
 mod zombie;
 
 pub use armadillo::{Armadillo, ArmadilloExt, ArmadilloState};
@@ -71,6 +76,13 @@ pub use ravager::Ravager;
 pub use wandering_trader::{TraderExt, WanderingTrader};
 pub use witch::Witch;
 pub use spellcaster::{Evoker, Illusioner, Spell, SpellcasterUseSpellGoal};
+pub use feline::{
+    Cat, CatRelaxOnOwnerGoal, CatTemptGoal, FelineAvoidEntityGoal, FelineExt, Ocelot, OcelotTemptGoal, feline_ext,
+};
+pub use fox::{Fox, FoxExt, fox_ext};
+pub use parrot::{PARROT_VARIANTS, Parrot, ParrotExt, ParrotWanderGoal, parrot_ext};
+pub use tamable::TamableAnimalPanicGoal;
+pub use wolf::{Wolf, WolfAvoidEntityGoal, WolfExt, wolf_ext};
 
 use super::MobKind;
 
@@ -90,53 +102,58 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
         "minecraft:armadillo" => &Armadillo,
         "minecraft:bat" => &Bat,
         "minecraft:blaze" => &Blaze,
+        "minecraft:bogged" => &Bogged,
+        "minecraft:cat" => &Cat,
         "minecraft:cave_spider" => &CaveSpider,
         "minecraft:cod" => &fish::COD,
         "minecraft:cow" => &Cow,
         "minecraft:dolphin" => &Dolphin,
         "minecraft:donkey" => &Equine(EquineType::Donkey),
+        "minecraft:drowned" => &Drowned,
         "minecraft:elder_guardian" => &ElderGuardian,
         "minecraft:ender_dragon" => &EnderDragon,
         "minecraft:endermite" => &Endermite,
         "minecraft:evoker" => &Evoker,
+        "minecraft:fox" => &Fox,
         "minecraft:ghast" => &Ghast,
+        "minecraft:giant" => &Giant,
         "minecraft:glow_squid" => &GlowSquid,
         "minecraft:guardian" => &Guardian,
         "minecraft:happy_ghast" => &HappyGhast,
         "minecraft:horse" => &Equine(EquineType::Horse),
+        "minecraft:husk" => &Husk,
         "minecraft:illusioner" => &Illusioner,
         "minecraft:llama" => &Equine(EquineType::Llama),
         "minecraft:magma_cube" => &MagmaCube,
         "minecraft:mule" => &Equine(EquineType::Mule),
+        "minecraft:ocelot" => &Ocelot,
+        "minecraft:parched" => &Parched,
+        "minecraft:parrot" => &Parrot,
         "minecraft:phantom" => &Phantom,
         "minecraft:pillager" => &Pillager,
         "minecraft:pufferfish" => &fish::PUFFERFISH,
         "minecraft:ravager" => &Ravager,
         "minecraft:salmon" => &fish::SALMON,
         "minecraft:shulker" => &Shulker,
-        "minecraft:skeleton_horse" => &Equine(EquineType::SkeletonHorse),
-        "minecraft:trader_llama" => &Equine(EquineType::TraderLlama),
-        "minecraft:vindicator" => &Vindicator,
-        "minecraft:wandering_trader" => &WanderingTrader,
-        "minecraft:witch" => &Witch,
-        "minecraft:zombie_horse" => &Equine(EquineType::ZombieHorse),
         "minecraft:silverfish" => &Silverfish,
-        "minecraft:bogged" => &Bogged,
-        "minecraft:drowned" => &Drowned,
-        "minecraft:giant" => &Giant,
-        "minecraft:husk" => &Husk,
-        "minecraft:parched" => &Parched,
         "minecraft:skeleton" => &Skeleton,
+        "minecraft:skeleton_horse" => &Equine(EquineType::SkeletonHorse),
         "minecraft:slime" => &Slime,
         "minecraft:spider" => &Spider,
         "minecraft:squid" => &Squid,
         "minecraft:stray" => &Stray,
         "minecraft:sulfur_cube" => &SulfurCube,
+        "minecraft:trader_llama" => &Equine(EquineType::TraderLlama),
         "minecraft:tropical_fish" => &fish::TROPICAL_FISH,
         "minecraft:vex" => &Vex,
         "minecraft:villager" => &Villager,
+        "minecraft:vindicator" => &Vindicator,
+        "minecraft:wandering_trader" => &WanderingTrader,
+        "minecraft:witch" => &Witch,
         "minecraft:wither_skeleton" => &WitherSkeleton,
+        "minecraft:wolf" => &Wolf,
         "minecraft:zombie" => &Zombie,
+        "minecraft:zombie_horse" => &Equine(EquineType::ZombieHorse),
         "minecraft:zombie_villager" => &ZombieVillager,
         "minecraft:zombified_piglin" => &ZombifiedPiglin,
         _ => &Unported,
@@ -149,6 +166,7 @@ pub const COPIED: &[&str] = &[
     "minecraft:bat",
     "minecraft:blaze",
     "minecraft:bogged",
+    "minecraft:cat",
     "minecraft:cave_spider",
     "minecraft:cod",
     "minecraft:cow",
@@ -159,6 +177,7 @@ pub const COPIED: &[&str] = &[
     "minecraft:ender_dragon",
     "minecraft:endermite",
     "minecraft:evoker",
+    "minecraft:fox",
     "minecraft:ghast",
     "minecraft:giant",
     "minecraft:glow_squid",
@@ -170,7 +189,9 @@ pub const COPIED: &[&str] = &[
     "minecraft:llama",
     "minecraft:magma_cube",
     "minecraft:mule",
+    "minecraft:ocelot",
     "minecraft:parched",
+    "minecraft:parrot",
     "minecraft:phantom",
     "minecraft:pillager",
     "minecraft:pufferfish",
@@ -193,6 +214,7 @@ pub const COPIED: &[&str] = &[
     "minecraft:wandering_trader",
     "minecraft:witch",
     "minecraft:wither_skeleton",
+    "minecraft:wolf",
     "minecraft:zombie",
     "minecraft:zombie_horse",
     "minecraft:zombie_villager",

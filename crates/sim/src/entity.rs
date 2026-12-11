@@ -1081,6 +1081,9 @@ impl Sim {
             return;
         }
         let living = self.is_living(i);
+        if self.is_mob(i) && !self.mob_kind(i).checks_fall_damage() {
+            return;
+        }
         if living {
             // `LivingEntity.checkFallDamage`: the fluids again unless in water, and the boots'
             // enchantments where it lands; the landing dust draws nothing.

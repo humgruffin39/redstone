@@ -261,9 +261,10 @@ impl HurtByTargetGoal {
             {
                 continue;
             }
-            // `alertOther`.
+            // `alertOther`, which a type's goal may override.
             let t = hurt_by.and_then(|u| sim.index_of(u));
-            sim.mob_set_target(other, t);
+            let kind = sim.mob_kind(me);
+            kind.alert_other(sim, me, other, t);
         }
     }
 }

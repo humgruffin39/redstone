@@ -2,6 +2,7 @@
 //! `Mob`, for the kinds whose classes include them.
 
 use crate::Sim;
+use crate::living::Slot;
 
 use rdk_core::Pos;
 
@@ -196,6 +197,75 @@ impl Sim {
         }
         let p = self.entities[i].block_pos();
         self.chance(p, "breeding drops experience worth an amount drawn by chance");
+    }
+
+    /// A player (`player`, an entity id) uses (right-clicks) the mob `uid` with the item in
+    /// `hand`, as `Player.interactOn` runs `Mob.interact` and then the type's `mobInteract`.
+    /// Leads, name tags and spawn eggs are not checked first. Returns whether the click was
+    /// used.
+    pub fn interact_mob(&mut self, uid: u64, player: u64, hand: Slot) -> bool {
+        let (Some(i), Some(p)) = (self.index_of(uid), self.index_of(player)) else { return false };
+        if !self.is_mob(i) || !self.is_alive(i) || self.player_state(p).is_none_or(|s| s.spectator) {
+            return false;
+        }
+        let kind = self.mob_kind(i);
+        kind.mob_interact(self, i, p, hand)
+    }
+
+    /// `Animal.mobInteract`: food makes an adult fall in love or a baby grow; otherwise
+    /// `Mob.mobInteract`, which passes.
+    pub fn animal_mob_interact(&mut self, i: usize, player: usize, hand: Slot) -> bool {
+        let Some(st) = self.living(player).item(hand).cloned() else { return false };
+        if !self.entity_is_class(i, "Animal") || !self.animal_is_food(i, &st) {
+            return false;
+        }
+        let age = self.mob(i).age;
+        if age == 0 && self.mob(i).in_love <= 0 {
+            self.use_player_item(player, hand);
+            self.animal_set_in_love(i, Some(player));
+            return true;
+        }
+        if self.mob(i).is_baby() && !self.mob(i).age_locked {
+            self.use_player_item(player, hand);
+            // `getSpeedUpSecondsWhenFeeding(-age)`.
+            let secs = ((-age / 20) as f32 * 0.1) as i32;
+            self.mob_age_up(i, secs, true);
+            return true;
+        }
+        false
+    }
+
+    /// `Mob.usePlayerItem`: one of the item in the player's hand is used up, unless the player
+    /// is creative. Use remainders (a bowl, a bottle) are not given back.
+    pub fn use_player_item(&mut self, player: usize, hand: Slot) {
+        if self.player_state(player).is_some_and(|s| s.creative) {
+            return;
+        }
+        let l = self.living_mut(player);
+        if let Some(st) = l.equipment[hand as usize].as_mut() {
+            st.count = st.count.saturating_sub(1);
+            if st.count == 0 {
+                l.equipment[hand as usize] = None;
+            }
+        }
+    }
+
+    /// `AgeableMob.ageUp(seconds, forced)`.
+    pub fn mob_age_up(&mut self, i: usize, seconds: i32, forced: bool) {
+        let old = self.mob(i).age;
+        let age = (old + seconds * 20).min(0);
+        self.mob_set_age(i, age);
+        if forced {
+            let m = self.mob_mut(i);
+            m.forced_age += age - old;
+            if m.forced_age_timer == 0 {
+                m.forced_age_timer = 40;
+            }
+        }
+        if self.mob(i).age == 0 {
+            let f = self.mob(i).forced_age;
+            self.mob_set_age(i, f);
+        }
     }
 
     /// `Animal.isFood` of mob `i`.
