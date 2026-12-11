@@ -335,7 +335,7 @@ macro_rules! skeleton_kind {
 
             fn do_hurt_target(&self, sim: &mut Sim, i: usize, target: usize) -> bool {
                 let tuid = sim.entities[target].uid;
-                if !sim.mob_do_hurt_target_base(i, target) {
+                if !sim.mob_do_hurt_target_default(i, target) {
                     return false;
                 }
                 if $v == Variant::WitherSkeleton

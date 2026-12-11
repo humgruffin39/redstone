@@ -81,7 +81,8 @@ impl Sim {
         if s.unseen.contains(&uid) {
             return false;
         }
-        let r = self.has_line_of_sight(i, j);
+        let kind = self.mob_kind(i);
+        let r = kind.has_line_of_sight(self, i, j);
         let s = &mut self.mob_mut(i).sensing;
         if r {
             s.seen.push(uid)
@@ -181,6 +182,12 @@ impl Sim {
         super::util::clamp_d(v, 0.0, 10.0)
     }
 
+    /// `Entity.isAlliedTo(other)`: with no teams, only a mob type's `considersEntityAsAlly`.
+    pub fn is_allied_to(&self, i: usize, j: usize) -> bool {
+        let considers = |a: usize, b: usize| self.is_mob(a) && self.mob_kind(a).considers_entity_as_ally(self, a, b);
+        i == j || considers(i, j) || considers(j, i)
+    }
+
     /// `TargetingConditions.test(level, targeter, target)`.
     pub fn targeting_test(&mut self, t: &Targeting, targeter: Option<usize>, target: usize) -> bool {
         if targeter == Some(target) {
@@ -201,8 +208,8 @@ impl Sim {
                 }
             }
             Some(me) => {
-                // `isAlliedTo`: no teams in the simulator.
-                if t.combat && !self.can_attack(me, target) {
+                // `isAlliedTo`: no teams in the simulator, only the types' own allies.
+                if t.combat && (!self.can_attack(me, target) || self.is_allied_to(me, target)) {
                     return false;
                 }
                 if t.range > 0.0 {

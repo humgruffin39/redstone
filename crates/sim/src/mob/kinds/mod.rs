@@ -16,15 +16,21 @@ mod ghast;
 mod guardian;
 mod happy_ghast;
 mod horse;
+mod illager;
 mod phantom;
+mod raider;
+mod ravager;
 mod shulker;
 mod silverfish;
 mod skeleton;
+mod spellcaster;
 mod spider;
 mod squid;
 mod sulfur_cube;
 mod vex;
 pub mod villager;
+mod wandering_trader;
+mod witch;
 mod zombie;
 
 pub use armadillo::{Armadillo, ArmadilloExt, ArmadilloState};
@@ -59,6 +65,12 @@ pub use zombie::{
     Drowned, Giant, Husk, PROFESSIONS, SpearUseGoal, Variant as ZombieVariant, Zombie, ZombieExt, ZombieGroupData,
     ZombieVillager, ZombifiedPiglin,
 };
+pub use illager::{Pillager, Vindicator};
+pub use raider::RaiderExt;
+pub use ravager::Ravager;
+pub use wandering_trader::{TraderExt, WanderingTrader};
+pub use witch::Witch;
+pub use spellcaster::{Evoker, Illusioner, Spell, SpellcasterUseSpellGoal};
 
 use super::MobKind;
 
@@ -86,20 +98,27 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
         "minecraft:elder_guardian" => &ElderGuardian,
         "minecraft:ender_dragon" => &EnderDragon,
         "minecraft:endermite" => &Endermite,
+        "minecraft:evoker" => &Evoker,
         "minecraft:ghast" => &Ghast,
         "minecraft:glow_squid" => &GlowSquid,
         "minecraft:guardian" => &Guardian,
         "minecraft:happy_ghast" => &HappyGhast,
         "minecraft:horse" => &Equine(EquineType::Horse),
+        "minecraft:illusioner" => &Illusioner,
         "minecraft:llama" => &Equine(EquineType::Llama),
         "minecraft:magma_cube" => &MagmaCube,
         "minecraft:mule" => &Equine(EquineType::Mule),
         "minecraft:phantom" => &Phantom,
+        "minecraft:pillager" => &Pillager,
         "minecraft:pufferfish" => &fish::PUFFERFISH,
+        "minecraft:ravager" => &Ravager,
         "minecraft:salmon" => &fish::SALMON,
         "minecraft:shulker" => &Shulker,
         "minecraft:skeleton_horse" => &Equine(EquineType::SkeletonHorse),
         "minecraft:trader_llama" => &Equine(EquineType::TraderLlama),
+        "minecraft:vindicator" => &Vindicator,
+        "minecraft:wandering_trader" => &WanderingTrader,
+        "minecraft:witch" => &Witch,
         "minecraft:zombie_horse" => &Equine(EquineType::ZombieHorse),
         "minecraft:silverfish" => &Silverfish,
         "minecraft:bogged" => &Bogged,
@@ -139,6 +158,7 @@ pub const COPIED: &[&str] = &[
     "minecraft:elder_guardian",
     "minecraft:ender_dragon",
     "minecraft:endermite",
+    "minecraft:evoker",
     "minecraft:ghast",
     "minecraft:giant",
     "minecraft:glow_squid",
@@ -146,12 +166,15 @@ pub const COPIED: &[&str] = &[
     "minecraft:happy_ghast",
     "minecraft:horse",
     "minecraft:husk",
+    "minecraft:illusioner",
     "minecraft:llama",
     "minecraft:magma_cube",
     "minecraft:mule",
     "minecraft:parched",
     "minecraft:phantom",
+    "minecraft:pillager",
     "minecraft:pufferfish",
+    "minecraft:ravager",
     "minecraft:salmon",
     "minecraft:shulker",
     "minecraft:silverfish",
@@ -166,6 +189,9 @@ pub const COPIED: &[&str] = &[
     "minecraft:tropical_fish",
     "minecraft:vex",
     "minecraft:villager",
+    "minecraft:vindicator",
+    "minecraft:wandering_trader",
+    "minecraft:witch",
     "minecraft:wither_skeleton",
     "minecraft:zombie",
     "minecraft:zombie_horse",

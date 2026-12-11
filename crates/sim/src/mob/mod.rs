@@ -555,9 +555,9 @@ pub trait MobKind: Debug + Sync {
         0
     }
 
-    /// `isImmobile` of a mob, which `LivingEntity.aiStep` asks before the AI runs (the horses
-    /// override it); by default `LivingEntity.isImmobile`, dead or dying.
-    fn horse_is_immobile(&self, sim: &Sim, i: usize) -> bool {
+    /// `isImmobile` of a mob, which `LivingEntity.aiStep` asks before the AI runs (horses and
+    /// ravagers override it); by default `LivingEntity.isImmobile`, dead or dying.
+    fn is_immobile(&self, sim: &Sim, i: usize) -> bool {
         sim.living(i).dead_or_dying()
     }
 
@@ -589,9 +589,6 @@ pub trait MobKind: Debug + Sync {
     /// draws the yaw (a zombie villager's profession). It may set the kind's state, which
     /// `new_ext` then does not replace.
     fn define_synched_data(&self, _sim: &mut Sim, _i: usize) {}
-
-    /// The type's `setTarget` before `Mob.setTarget` (a zombified piglin's draws).
-    fn on_set_target(&self, _sim: &mut Sim, _i: usize, _target: Option<usize>) {}
 
     /// `Entity.killedEntity`: whether the victim dies as usual (drops, `ENTITY_DIE`).
     fn killed_entity(&self, _sim: &mut Sim, _i: usize, _victim: usize, _src: &DamageSource) -> bool {
@@ -692,11 +689,6 @@ pub trait MobKind: Debug + Sync {
     /// `handleKillingBlow`, which `die` calls: by default the entity is `dead`.
     fn handle_killing_blow(&self, sim: &mut Sim, i: usize) {
         sim.living_mut(i).dead = true;
-    }
-
-    /// Whether `checkDespawn` does anything (`EnderDragon` overrides it to nothing).
-    fn checks_despawn(&self) -> bool {
-        true
     }
 
     /// A type's own `travel`: true when it ran in place of `LivingEntity.travel`.
@@ -807,6 +799,43 @@ pub trait MobKind: Debug + Sync {
         true
     }
 
+    /// `doHurtTarget`: by default `Mob.doHurtTarget` ([`Sim::mob_do_hurt_target_default`]).
+    fn do_hurt_target(&self, sim: &mut Sim, i: usize, target: usize) -> bool {
+        sim.mob_do_hurt_target_default(i, target)
+    }
+
+    /// `setTarget`: by default `Mob.setTarget` ([`Sim::mob_set_target_default`]).
+    fn set_target(&self, sim: &mut Sim, i: usize, target: Option<usize>) {
+        sim.mob_set_target_default(i, target);
+    }
+
+    /// `hasLineOfSight(target)`, which `Sensing` caches.
+    fn has_line_of_sight(&self, sim: &Sim, i: usize, target: usize) -> bool {
+        sim.has_line_of_sight(i, target)
+    }
+
+    /// What the type's `dropCustomDeathLoot` adds after `Mob.dropCustomDeathLoot`, while
+    /// `shouldDropLoot` holds.
+    fn drop_custom_death_loot(&self, _sim: &mut Sim, _i: usize, _src: &DamageSource) {}
+    /// What the type's `thunderHit` does after `Entity.thunderHit`.
+    fn thunder_hit(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// The type's `getDamageAfterMagicAbsorb`, after `LivingEntity`'s.
+    fn damage_after_magic_absorb(&self, _sim: &Sim, _i: usize, _src: &DamageSource, damage: f32) -> f32 {
+        damage
+    }
+
+    /// What the type's `doPush(entity)` does before `Entity.doPush`.
+    fn do_push(&self, _sim: &mut Sim, _i: usize, _other: usize) {}
+
+    /// What the type's `causeFallDamage` does after `LivingEntity.causeFallDamage`.
+    fn after_cause_fall_damage(&self, _sim: &mut Sim, _i: usize, _fall: f64) {}
+
+    /// The type's own `getMaxFallDistance`, if it has one.
+    fn max_fall_distance(&self, _sim: &Sim, _i: usize) -> Option<i32> {
+        None
+    }
+
     /// `canBeAffected`, before `LivingEntity`'s: false keeps the effect off.
     fn can_be_affected(&self, _sim: &Sim, _i: usize, _effect: &str) -> bool {
         true
@@ -816,12 +845,6 @@ pub trait MobKind: Debug + Sync {
     fn fixed_voice_pitch(&self) -> Option<f32> {
         None
     }
-
-    /// `doHurtTarget`.
-    fn do_hurt_target(&self, sim: &mut Sim, i: usize, target: usize) -> bool {
-        sim.mob_do_hurt_target_base(i, target)
-    }
-
     /// What `remove(reason)` does before `Entity.remove` (cube mobs split).
     fn on_remove(&self, _sim: &mut Sim, _i: usize) {}
 
@@ -877,6 +900,11 @@ pub trait MobKind: Debug + Sync {
 
     }
 
+    /// The type's own `checkDespawn`: true when it replaces `Mob.checkDespawn`.
+    fn check_despawn(&self, _sim: &mut Sim, _i: usize) -> bool {
+        false
+    }
+
     /// `requiresCustomPersistence`, beyond riding or a leash.
     fn requires_custom_persistence(&self, _sim: &Sim, _i: usize) -> bool {
         false
@@ -891,6 +919,33 @@ pub trait MobKind: Debug + Sync {
     /// that can pick up loot.
     fn pick_up_item(&self, sim: &mut Sim, i: usize, item: usize) {
         sim.mob_pick_up_item_default(i, item);
+    }
+
+    /// What finishing the use of the item in hand does (`Item.finishUsingItem` and
+    /// `LivingEntity.completeUsingItem`): true when the type copies it.
+    fn finish_using_item(&self, _sim: &mut Sim, _i: usize) -> bool {
+        false
+    }
+
+    /// The type's `getAttackBoundingBox`, given `Mob`'s.
+    fn attack_bounding_box(&self, _sim: &Sim, _i: usize, b: crate::entity::Aabb) -> crate::entity::Aabb {
+        b
+    }
+
+    /// `considersEntityAsAlly(other)`: false with no teams, unless the type says otherwise.
+    fn considers_entity_as_ally(&self, _sim: &Sim, _i: usize, _other: usize) -> bool {
+        false
+    }
+
+    /// `Sheep.getColor` as a `DyeColor` id, for a sheep's kind; `None` for other types.
+    fn sheep_color(&self, _sim: &Sim, _i: usize) -> Option<i32> {
+        None
+    }
+
+    /// `Sheep.setColor` with a `DyeColor` id.
+    fn set_sheep_color(&self, sim: &mut Sim, i: usize, _color: i32) {
+        let p = sim.entities[i].block_pos();
+        sim.note(p, "a sheep's colour is not copied");
     }
 }
 
@@ -1093,10 +1148,14 @@ impl Sim {
         self.mob(i).target.and_then(|u| self.index_of(u))
     }
 
-    /// `setTarget`.
+    /// `setTarget`, as the mob's type overrides it.
     pub fn mob_set_target(&mut self, i: usize, target: Option<usize>) {
         let kind = self.mob_kind(i);
-        kind.on_set_target(self, i, target);
+        kind.set_target(self, i, target);
+    }
+
+    /// `Mob.setTarget`.
+    pub fn mob_set_target_default(&mut self, i: usize, target: Option<usize>) {
         let uid = target.map(|j| self.entities[j].uid);
         self.mob_mut(i).target = uid;
     }

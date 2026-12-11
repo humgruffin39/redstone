@@ -237,15 +237,6 @@ fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-/// `Entity.calculateViewVector(xRot, yRot)`.
-fn view_vector(x_rot: f32, y_rot: f32) -> [f64; 3] {
-    let rx = x_rot * (std::f32::consts::PI / 180.0);
-    let ry = -y_rot * (std::f32::consts::PI / 180.0);
-    let (yc, ys) = (cos(ry as f64), sin(ry as f64));
-    let (xc, xs) = (cos(rx as f64), sin(rx as f64));
-    [(ys * xc) as f64, -xs as f64, (yc * xc) as f64]
-}
-
 /// `Vec3i.distToCenterSqr(position)`.
 fn dist_to_center_sqr(p: Pos, at: [f64; 3]) -> f64 {
     let (dx, dy, dz) = (p.x as f64 + 0.5 - at[0], p.y as f64 + 0.5 - at[1], p.z as f64 + 0.5 - at[2]);
@@ -446,11 +437,11 @@ impl Sim {
             let egg = self.dragon_egg(i, true);
             let dist = ((dist_to_center_sqr(egg, self.entities[i].pos).sqrt() as f32) / 4.0).max(1.0);
             let y_offset = 6.0 / dist;
-            view_vector(-y_offset * 1.5 * 5.0, l.y_rot)
+            crate::shooter::view_vector(-y_offset * 1.5 * 5.0, l.y_rot)
         } else if phase.is_sitting() {
-            view_vector(-45.0, l.y_rot)
+            crate::shooter::view_vector(-45.0, l.y_rot)
         } else {
-            view_vector(l.x_rot, l.y_rot)
+            crate::shooter::view_vector(l.x_rot, l.y_rot)
         }
     }
 
@@ -758,7 +749,7 @@ impl Sim {
                 let mut angle = ((d as f64).acos() * 180.0f32 as f64 / std::f32::consts::PI as f64) as f32;
                 angle += 0.5;
                 if self.dragon(i).phases.strafe_charge >= 5 && (0.0..10.0).contains(&angle) {
-                    let view = view_vector(self.living(i).x_rot, self.living(i).y_rot);
+                    let view = crate::shooter::view_vector(self.living(i).x_rot, self.living(i).y_rot);
                     let head = self.dragon(i).parts[HEAD].clone();
                     let sx = head.pos[0] - view[0];
                     let sy = head.y_at(0.5) + 0.5;
@@ -1465,8 +1456,9 @@ impl MobKind for EnderDragon {
         sim.dragon_hurt_part(i, BODY, src, amount)
     }
 
-    fn checks_despawn(&self) -> bool {
-        false
+    /// `EnderDragon.checkDespawn` does nothing.
+    fn check_despawn(&self, _sim: &mut Sim, _i: usize) -> bool {
+        true
     }
 
     fn takes_knockback(&self, sim: &Sim, i: usize) -> bool {

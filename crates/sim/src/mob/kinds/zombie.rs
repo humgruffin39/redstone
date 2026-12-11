@@ -899,7 +899,7 @@ fn hurt(sim: &mut Sim, i: usize, src: &DamageSource, amount: f32) -> bool {
 /// `doHurtTarget` of the zombie types.
 fn do_hurt_target(v: Variant, sim: &mut Sim, i: usize, target: usize) -> bool {
     let tuid = sim.entities[target].uid;
-    if !sim.mob_do_hurt_target_base(i, target) {
+    if !sim.mob_do_hurt_target_default(i, target) {
         return false;
     }
     let pos = sim.entities[i].block_pos();
@@ -1025,7 +1025,8 @@ macro_rules! zombie_kind {
                 }
             }
 
-            fn on_set_target(&self, sim: &mut Sim, i: usize, target: Option<usize>) {
+            fn set_target(&self, sim: &mut Sim, i: usize, target: Option<usize>) {
+                // `ZombifiedPiglin.setTarget`: the anger sounds' delays, then `Mob.setTarget`.
                 if $v == Variant::ZombifiedPiglin && sim.mob(i).target.is_none() && target.is_some() {
                     let r = &mut sim.entities[i].random;
                     // RANDOM: `FIRST_ANGER_SOUND_DELAY.sample(random)` (0 to 20), then
@@ -1036,6 +1037,7 @@ macro_rules! zombie_kind {
                     e.play_first_anger_sound_in = first;
                     e.ticks_until_next_alert = alert;
                 }
+                sim.mob_set_target_default(i, target);
             }
 
             fn start_persistent_anger_timer(&self, sim: &mut Sim, i: usize) {

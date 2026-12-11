@@ -149,7 +149,7 @@ macro_rules! spider_kind {
 
             /// `CaveSpider.doHurtTarget`: poison for 7 seconds on normal, 15 on hard.
             fn do_hurt_target(&self, sim: &mut Sim, i: usize, target: usize) -> bool {
-                if !sim.mob_do_hurt_target_base(i, target) {
+                if !sim.mob_do_hurt_target_default(i, target) {
                     return false;
                 }
                 if $cave && sim.is_living(target) {

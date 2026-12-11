@@ -1581,7 +1581,7 @@ impl MobKind for Equine {
 
     /// `AbstractHorse.isImmobile` (dead, ridden and saddled; or eating; or rearing), or
     /// `Llama`'s (dead or eating).
-    fn horse_is_immobile(&self, sim: &Sim, i: usize) -> bool {
+    fn is_immobile(&self, sim: &Sim, i: usize) -> bool {
         let e = ext(sim, i);
         let dead = sim.living(i).dead_or_dying();
         if self.0.is_llama() {

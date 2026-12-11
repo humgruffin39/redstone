@@ -149,6 +149,10 @@ impl Sim {
             e.fire = e.fire.max(160);
         }
         self.hurt(j, "minecraft:lightning_bolt", 5.0);
+        if self.is_living(j) && self.is_mob(j) {
+            let kind = self.mob_kind(j);
+            kind.thunder_hit(self, j);
+        }
     }
 
     /// `LightningBolt.clearCopperOnLightningStrike`: copper struck goes back to unweathered, and

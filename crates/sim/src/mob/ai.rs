@@ -91,6 +91,9 @@ impl Sim {
 
     /// `Mob.getMaxFallDistance`.
     fn mob_max_fall_distance(&self, i: usize) -> i32 {
+        if let Some(d) = self.mob_kind(i).max_fall_distance(self, i) {
+            return d;
+        }
         let l = self.living(i);
         if l.mob.as_ref().is_none_or(|m| m.target.is_none()) {
             return 3;
@@ -380,7 +383,8 @@ impl Sim {
     /// `Mob.checkDespawn`: gone on peaceful if the type is not allowed there; else, with a player
     /// about, gone when far, and now and then when idle and not near.
     pub(crate) fn mob_check_despawn(&mut self, i: usize) {
-        if !self.mob_kind(i).checks_despawn() {
+        let kind = self.mob_kind(i);
+        if kind.check_despawn(self, i) {
             return;
         }
         let id = self.living(i).id.clone();
@@ -443,7 +447,7 @@ impl Sim {
         kind.after_actually_hurt(self, i, src, damage);
     }
 
-    /// `doHurtTarget`, the type's own if it overrides it.
+    /// `doHurtTarget`, as the mob's type overrides it.
     pub fn mob_do_hurt_target(&mut self, i: usize, j: usize) -> bool {
         let kind = self.mob_kind(i);
         kind.do_hurt_target(self, i, j)
@@ -451,7 +455,7 @@ impl Sim {
 
     /// `Mob.doHurtTarget`: the attack damage as `mob_attack` damage, and the extra knockback of
     /// `attack_knockback`, along the mob's yaw.
-    pub fn mob_do_hurt_target_base(&mut self, i: usize, j: usize) -> bool {
+    pub fn mob_do_hurt_target_default(&mut self, i: usize, j: usize) -> bool {
         let dmg = self.living(i).attributes.value("minecraft:attack_damage") as f32;
         if self.living(i).item(crate::living::Slot::MainHand).is_some() {
             let p = self.entities[i].block_pos();
@@ -480,6 +484,12 @@ impl Sim {
 
     /// `getAttackBoundingBox(horizontalExpansion)`.
     pub fn mob_attack_box(&self, i: usize, expand: f64) -> Aabb {
+        let b = self.mob_attack_box_default(i, expand);
+        self.mob_kind(i).attack_bounding_box(self, i, b)
+    }
+
+    /// `Mob.getAttackBoundingBox(horizontalExpansion)`.
+    pub fn mob_attack_box_default(&self, i: usize, expand: f64) -> Aabb {
         let own = self.entities[i].aabb();
         let b = match self.entities[i].vehicle.and_then(|v| self.index_of(v)) {
             Some(v) => {

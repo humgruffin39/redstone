@@ -359,6 +359,13 @@ impl Sim {
 
     /// `getDamageAfterMagicAbsorb`: resistance, then the protection enchantments on the armor.
     fn after_magic_absorb(&mut self, i: usize, src: &DamageSource, damage: f32) -> f32 {
+        let damage = self.living_after_magic_absorb(i, src, damage);
+        // The mob type's own override, after `LivingEntity`'s.
+        if self.is_mob(i) { self.mob_kind(i).damage_after_magic_absorb(self, i, src, damage) } else { damage }
+    }
+
+    /// `LivingEntity.getDamageAfterMagicAbsorb`.
+    fn living_after_magic_absorb(&mut self, i: usize, src: &DamageSource, damage: f32) -> f32 {
         if src.is("minecraft:bypasses_effects") {
             return damage;
         }
@@ -509,9 +516,12 @@ impl Sim {
             }
         }
         // `Mob.dropCustomDeathLoot`, with the loot table under `shouldDropLoot`: the equipment,
-        // by its drop chances. No player kills anything in the simulator.
+        // by its drop chances, then what the type adds after `super`. No player kills anything
+        // in the simulator.
         if drops && self.is_mob(i) {
             self.mob_drop_custom_death_loot(i, src, false);
+            let kind = self.mob_kind(i);
+            kind.drop_custom_death_loot(self, i, src);
         }
         // `dropEquipment`, whatever the game rules.
         if self.is_mob(i) {
@@ -551,12 +561,16 @@ impl Sim {
             self.propagate_fall(i, fall, modifier, src);
         }
         let dmg = self.calculate_fall_damage(i, fall, modifier);
-        if dmg > 0 {
+        let hurt = dmg > 0;
+        if hurt {
             // The fall sounds and `playBlockFallSound` draw nothing.
             self.hurt_with(i, src, dmg as f32);
-            return true;
         }
-        false
+        if self.is_mob(i) {
+            let kind = self.mob_kind(i);
+            kind.after_cause_fall_damage(self, i, fall);
+        }
+        hurt
     }
 
     /// `Entity.propagateFallToPassengers`.

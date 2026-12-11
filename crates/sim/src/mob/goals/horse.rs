@@ -112,7 +112,7 @@ impl Goal for RandomStandGoal {
             let kind = sim.mob_kind(me);
             self.next_stand = -kind.horse_ambient_stand_interval();
             // RANDOM: `this.horse.getRandom().nextInt(10) == 0`, only when not immobile.
-            !kind.horse_is_immobile(sim, me) && sim.entities[me].random.next_int(10) == 0
+            !kind.is_immobile(sim, me) && sim.entities[me].random.next_int(10) == 0
         } else {
             false
         }

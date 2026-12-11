@@ -494,7 +494,7 @@ impl Sim {
         // A mob's `isImmobile`, which a horse eating or rearing overrides.
         let rider = if self.is_mob(i) {
             let kind = self.mob_kind(i);
-            immobile = kind.horse_is_immobile(self, i);
+            immobile = kind.is_immobile(self, i);
             kind.controlling_player(self, i)
         } else {
             None
@@ -652,7 +652,11 @@ impl Sim {
             if !self.entities[i].alive {
                 return;
             }
-            // `doPush`: `entity.push(this)`.
+            // `doPush`: the type's own, then `entity.push(this)`.
+            if self.is_mob(i) {
+                let kind = self.mob_kind(i);
+                kind.do_push(self, i, j);
+            }
             self.entity_pushed_by(j, i);
         }
     }
