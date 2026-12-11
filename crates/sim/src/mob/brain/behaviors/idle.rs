@@ -379,11 +379,19 @@ impl Task for RandomLookAround {
 pub struct RandomStroll {
     pub speed: f32,
     pub may_stroll_from_water: bool,
+    /// `LandRandomPos.getPos`'s horizontal and vertical distances: 10 and 7 by default.
+    pub max_xz: i32,
+    pub max_y: i32,
 }
 
 /// `RandomStroll.stroll(speedModifier)`.
 pub fn random_stroll(speed: f32) -> Box<dyn BehaviorControl> {
-    OneShot::boxed(RandomStroll { speed, may_stroll_from_water: true })
+    OneShot::boxed(RandomStroll { speed, may_stroll_from_water: true, max_xz: 10, max_y: 7 })
+}
+
+/// `RandomStroll.stroll(speedModifier, maxHorizontalDistance, maxVerticalDistance)`.
+pub fn random_stroll_within(speed: f32, max_xz: i32, max_y: i32) -> Box<dyn BehaviorControl> {
+    OneShot::boxed(RandomStroll { speed, may_stroll_from_water: true, max_xz, max_y })
 }
 
 impl Trigger for RandomStroll {
@@ -402,8 +410,8 @@ impl Trigger for RandomStroll {
         if !self.may_stroll_from_water && sim.is_in_water(me) {
             return false;
         }
-        // RANDOM: `LandRandomPos.getPos(body, 10, 7)`, from the mob's generator.
-        let p = sim.mob_land_random_pos(me, 10, 7);
+        // RANDOM: `LandRandomPos.getPos(body, maxXz, maxY)`, from the mob's generator.
+        let p = sim.mob_land_random_pos(me, self.max_xz, self.max_y);
         let v = p.map(|p| MemoryValue::Walk(WalkTarget::to_point(p, self.speed, 0)));
         sim.brain_mut(me).set_opt(Memory::WalkTarget, v);
         true

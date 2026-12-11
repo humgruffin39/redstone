@@ -138,11 +138,51 @@ pub enum Memory {
     SnifferHappy,
     /// `SNIFF_COOLDOWN`: `MemoryValue::Unit`.
     SniffCooldown,
+    /// `ADMIRING_ITEM`: a flag.
+    AdmiringItem,
+    /// `ADMIRING_DISABLED`: a flag.
+    AdmiringDisabled,
+    /// `DISABLE_WALK_TO_ADMIRE_ITEM`: a flag.
+    DisableWalkToAdmireItem,
+    /// `TIME_TRYING_TO_REACH_ADMIRE_ITEM`: a count.
+    TimeTryingToReachAdmireItem,
+    /// `HUNTED_RECENTLY`: a flag.
+    HuntedRecently,
+    /// `CELEBRATE_LOCATION`: a position.
+    CelebrateLocation,
+    /// `DANCING`: a flag.
+    Dancing,
+    /// `NEAREST_VISIBLE_HUNTABLE_HOGLIN`: a hoglin.
+    NearestVisibleHuntableHoglin,
+    /// `NEAREST_VISIBLE_BABY_HOGLIN`: a hoglin.
+    NearestVisibleBabyHoglin,
+    /// `NEAREST_TARGETABLE_PLAYER_NOT_WEARING_GOLD`: a player.
+    NearestTargetablePlayerNotWearingGold,
+    /// `NEARBY_ADULT_PIGLINS`: piglins.
+    NearbyAdultPiglins,
+    /// `NEAREST_VISIBLE_ADULT_PIGLINS`: piglins.
+    NearestVisibleAdultPiglins,
+    /// `NEAREST_VISIBLE_ADULT_HOGLINS`: hoglins.
+    NearestVisibleAdultHoglins,
+    /// `NEAREST_VISIBLE_ADULT_PIGLIN`: a piglin.
+    NearestVisibleAdultPiglin,
+    /// `NEAREST_VISIBLE_ZOMBIFIED`: a zombified piglin or a zoglin.
+    NearestVisibleZombified,
+    /// `VISIBLE_ADULT_PIGLIN_COUNT`: a count.
+    VisibleAdultPiglinCount,
+    /// `VISIBLE_ADULT_HOGLIN_COUNT`: a count.
+    VisibleAdultHoglinCount,
+    /// `NEAREST_PLAYER_HOLDING_WANTED_ITEM`: a player.
+    NearestPlayerHoldingWantedItem,
+    /// `ATE_RECENTLY`: a flag.
+    AteRecently,
+    /// `NEAREST_REPELLENT`: a position.
+    NearestRepellent,
 }
 
 impl Memory {
     /// How many there are, for the brain's table.
-    pub const COUNT: usize = Memory::SniffCooldown as usize + 1;
+    pub const COUNT: usize = Memory::NearestRepellent as usize + 1;
 
     /// Every memory, in declaration order.
     pub const ALL: [Memory; Memory::COUNT] = [
@@ -211,6 +251,26 @@ impl Memory {
         Memory::SnifferDigging,
         Memory::SnifferHappy,
         Memory::SniffCooldown,
+        Memory::AdmiringItem,
+        Memory::AdmiringDisabled,
+        Memory::DisableWalkToAdmireItem,
+        Memory::TimeTryingToReachAdmireItem,
+        Memory::HuntedRecently,
+        Memory::CelebrateLocation,
+        Memory::Dancing,
+        Memory::NearestVisibleHuntableHoglin,
+        Memory::NearestVisibleBabyHoglin,
+        Memory::NearestTargetablePlayerNotWearingGold,
+        Memory::NearbyAdultPiglins,
+        Memory::NearestVisibleAdultPiglins,
+        Memory::NearestVisibleAdultHoglins,
+        Memory::NearestVisibleAdultPiglin,
+        Memory::NearestVisibleZombified,
+        Memory::VisibleAdultPiglinCount,
+        Memory::VisibleAdultHoglinCount,
+        Memory::NearestPlayerHoldingWantedItem,
+        Memory::AteRecently,
+        Memory::NearestRepellent,
     ];
 
     /// `MemoryModuleType.canSerialize`: whether `Brain.pack` keeps it (it has a codec), so that
@@ -246,6 +306,9 @@ impl Memory {
                 | Memory::LikedNoteblockCooldownTicks
                 | Memory::SnifferExploredPositions
                 | Memory::SniffCooldown
+                | Memory::AdmiringItem
+                | Memory::AdmiringDisabled
+                | Memory::HuntedRecently
         )
     }
 }

@@ -29,8 +29,9 @@ pub use basic::{
 };
 pub use idle::{
     AnimalMakeLove, BabyFollowAdult, FollowTemptation, RandomLookAround, RandomStroll, SetEntityLookTargetSometimes,
-    SetWalkTargetFromLookTarget, animal_make_love, baby_follow_adult, follow_temptation, follow_temptation_looking, random_look_around,
-    random_stroll, set_entity_look_target_sometimes, set_walk_target_from_look_target,
+    SetWalkTargetFromLookTarget, animal_make_love, baby_follow_adult, follow_temptation, follow_temptation_looking,
+    random_look_around, random_stroll, random_stroll_within, set_entity_look_target_sometimes,
+    set_walk_target_from_look_target,
 };
 
 pub use charge::{ChargeAttack, charge_attack};

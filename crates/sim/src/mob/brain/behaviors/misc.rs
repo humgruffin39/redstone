@@ -1,7 +1,8 @@
 //! General behaviors: `EraseMemoryIf`, `CopyMemoryWithExpiry`, `SetLookAndInteract`,
 //! `InteractWith`, `GoToWantedItem`, `Mount`, `DismountOrSkipMounting`, `TriggerGate`,
 //! `BecomePassiveIfMemoryPresent`, `SetEntityLookTarget`, `SetWalkTargetAwayFrom`,
-//! `StayCloseToTarget`; and `MobCategory`, which `SetEntityLookTarget` can filter by.
+//! `StayCloseToTarget`, `GoToTargetLocation`, `BehaviorBuilder.triggerIf` and `sequence`; and
+//! `MobCategory`, which `SetEntityLookTarget` can filter by.
 
 use super::idle::sample;
 use crate::Sim;
@@ -499,7 +500,7 @@ impl Trigger for BecomePassiveIfMemoryPresent {
 }
 
 /// What `SetEntityLookTarget` looks for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 pub enum LookFilter {
     /// `create(maxDist)`.
     Any,
@@ -507,6 +508,8 @@ pub enum LookFilter {
     Type(&'static str),
     /// `create(MobCategory, maxDist)`.
     Category(MobCategory),
+    /// `create(Predicate, maxDist)`: a test of the other entity.
+    Pred(fn(&Sim, usize) -> bool),
 }
 
 /// `SetEntityLookTarget`: looks at the nearest visible entity that passes the filter, within a
@@ -545,6 +548,7 @@ impl Trigger for SetEntityLookTarget {
                 LookFilter::Any => true,
                 LookFilter::Type(t) => s.entity_type_id(j) == t,
                 LookFilter::Category(c) => mob_category(&s.entity_type_id(j)) == c,
+                LookFilter::Pred(p) => p(s, j),
             };
             let uid = s.entities[j].uid;
             pass && s.dist_sqr_between(j, me) <= max && !s.entities[me].passengers.contains(&uid)
@@ -682,6 +686,100 @@ impl Trigger for StayCloseToTarget {
         let b = sim.brain_mut(me);
         b.set(Memory::LookTarget, MemoryValue::Look(t));
         b.set(Memory::WalkTarget, MemoryValue::Walk(w));
+        true
+    }
+}
+
+/// `BehaviorBuilder.triggerIf(predicate)`, or `triggerIf(predicate, behavior)` (which is
+/// `sequence(triggerIf(predicate), behavior)`): fires when the test of the mob passes and, with
+/// a behavior, when that fires too. The behavior is a [`OneShot`], stopped again at once.
+#[derive(Clone, Debug)]
+pub struct TriggerIf {
+    pub predicate: fn(&mut Sim, usize) -> bool,
+    pub then: Option<Box<dyn BehaviorControl>>,
+}
+
+/// `BehaviorBuilder.triggerIf(predicate, behavior)`; `None` for `triggerIf(predicate)` alone.
+pub fn trigger_if(
+    predicate: fn(&mut Sim, usize) -> bool,
+    then: Option<Box<dyn BehaviorControl>>,
+) -> Box<dyn BehaviorControl> {
+    OneShot::boxed(TriggerIf { predicate, then })
+}
+
+impl Trigger for TriggerIf {
+    fn name(&self) -> &'static str {
+        self.then.as_ref().map_or("TriggerIf", |b| b.name())
+    }
+
+    fn memories(&self) -> Vec<Memory> {
+        self.then.as_ref().map(|b| b.required_memories()).unwrap_or_default()
+    }
+
+    fn trigger(&mut self, sim: &mut Sim, me: usize, time: i64) -> bool {
+        if !(self.predicate)(sim, me) {
+            return false;
+        }
+        let Some(b) = self.then.as_mut() else { return true };
+        let fired = b.try_start(sim, me, time);
+        if b.status() == Status::Running {
+            b.do_stop(sim, me, time);
+        }
+        fired
+    }
+}
+
+/// `GoToTargetLocation`: with no attack or walk target, walks near a remembered block (one
+/// beside it drawn at random) until within the distance.
+#[derive(Clone, Debug)]
+pub struct GoToTargetLocation {
+    pub memory: Memory,
+    pub close_enough: i32,
+    pub speed: f32,
+}
+
+/// `GoToTargetLocation.create(locationMemory, closeEnoughDist, speedModifier)`.
+pub fn go_to_target_location(memory: Memory, close_enough: i32, speed: f32) -> Box<dyn BehaviorControl> {
+    OneShot::boxed(GoToTargetLocation { memory, close_enough, speed })
+}
+
+impl Trigger for GoToTargetLocation {
+    fn name(&self) -> &'static str {
+        "GoToTargetLocation"
+    }
+
+    fn memories(&self) -> Vec<Memory> {
+        vec![self.memory, Memory::AttackTarget, Memory::WalkTarget, Memory::LookTarget]
+    }
+
+    fn trigger(&mut self, sim: &mut Sim, me: usize, _time: i64) -> bool {
+        let conds = [
+            (self.memory, MemoryStatus::ValuePresent),
+            (Memory::AttackTarget, MemoryStatus::ValueAbsent),
+            (Memory::WalkTarget, MemoryStatus::ValueAbsent),
+            (Memory::LookTarget, MemoryStatus::Registered),
+        ];
+        if !sim.brain(me).check_all(&conds) {
+            return false;
+        }
+        let Some(at) = sim.brain(me).get_pos(self.memory) else { return false };
+        let body = sim.entities[me].block_pos();
+        // `Vec3i.closerThan(other, distance)`: the squared distance between the blocks.
+        let (dx, dy, dz) = ((at.x - body.x) as f64, (at.y - body.y) as f64, (at.z - body.z) as f64);
+        let d = self.close_enough as f64;
+        if dx * dx + dy * dy + dz * dz >= d * d {
+            // RANDOM: `getNearbyPos`: `random.nextInt(3) - 1` for x, then for z, on
+            // `level.getRandom()`.
+            let ox = sim.random.next_int(3) - 1;
+            let oz = sim.random.next_int(3) - 1;
+            let p = rdk_core::Pos::new(at.x + ox, at.y, at.z + oz);
+            // `setWalkAndLookTargetMemories(body, pos, speed, closeEnough)`.
+            let t = PositionTracker::block(p);
+            let b = sim.brain_mut(me);
+            b.set(Memory::LookTarget, MemoryValue::Look(t.clone()));
+            let w = WalkTarget { target: t, speed: self.speed, close_enough: self.close_enough };
+            b.set(Memory::WalkTarget, MemoryValue::Walk(w));
+        }
         true
     }
 }
