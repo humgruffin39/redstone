@@ -195,6 +195,9 @@ pub struct ItemInfo {
     pub max_damage: i32,
     /// The burn time and speed multiplier its `COOKING_FUEL` gives a furnace.
     pub cooking_fuel: Option<(i32, f32)>,
+    /// The value of its `ENCHANTABLE` component, 0 for items without one (and in data dumped
+    /// before it was).
+    pub enchantable: i32,
 }
 
 impl ItemInfo {
@@ -299,6 +302,12 @@ pub struct GameData {
     pub predicates: Map<String, Value>,
     /// The `trial_spawner` registry, each configuration as its codec writes it, by id.
     pub trial_spawners: Map<String, Value>,
+    /// The `enchantment` registry, its tags and the `enchantment_provider` registry; empty in data
+    /// dumped before they were.
+    pub enchantments: crate::enchant::Enchantments,
+    /// The tags of other registries the simulator reads (`minecraft:instrument`,
+    /// `minecraft:potion`), by registry, then tag id, each tag's ids in its order.
+    pub registry_tags: BTreeMap<String, BTreeMap<String, Vec<String>>>,
     by_id: HashMap<String, u32>,
     item_by_id: HashMap<String, u32>,
     state_names: Vec<String>,
@@ -344,16 +353,22 @@ struct RawData {
     predicates: Map<String, Value>,
     #[serde(default)]
     trial_spawners: Map<String, Value>,
+    /// `[[id, definition], ...]` in the registry's order.
+    #[serde(default)]
+    enchantments: Vec<(String, Value)>,
+    #[serde(default)]
+    enchantment_providers: Map<String, Value>,
+    #[serde(default)]
+    registry_tags: BTreeMap<String, BTreeMap<String, Vec<String>>>,
     #[serde(default)]
     faces: Vec<[u16; 16]>,
     #[serde(default)]
     shapes: Vec<Vec<f64>>,
 }
 
-/// One item as dumped: `[id, max stack, block, fuel, fits in containers, tags, dispense, crafting
-/// remainder, compost layers]`.
 /// One item as dumped: `[id, max_stack, block, fuel, fits_in_containers, tags, dispense,
-/// remainder, compost, resists]`; data dumped before `resists` existed lacks it.
+/// remainder, compost, resists, brewing_fuel, max_damage, cooking_fuel, enchantable]`; data dumped
+/// before the later fields existed lacks them.
 #[derive(Deserialize)]
 struct RawItem(
     String,
@@ -369,6 +384,7 @@ struct RawItem(
     #[serde(default)] Option<(i32, f32)>,
     #[serde(default)] i32,
     #[serde(default)] Option<(i32, f32)>,
+    #[serde(default)] i32,
 );
 
 /// One state as dumped: `[values, flags, push, support, colour, light, weak, strong, analog, fluid, cover,
@@ -507,7 +523,7 @@ impl GameData {
         let items: Vec<ItemInfo> = raw
             .items
             .into_iter()
-            .map(|RawItem(id, max_stack, block, fuel, fits_in_containers, tags, dispense, remainder, compost, resists, brewing_fuel, max_damage, cooking_fuel)| ItemInfo {
+            .map(|RawItem(id, max_stack, block, fuel, fits_in_containers, tags, dispense, remainder, compost, resists, brewing_fuel, max_damage, cooking_fuel, enchantable)| ItemInfo {
                 id,
                 max_stack,
                 block: (!block.is_empty()).then_some(block),
@@ -521,6 +537,7 @@ impl GameData {
                 brewing_fuel,
                 max_damage,
                 cooking_fuel,
+                enchantable,
             })
             .collect();
         let item_by_id = items.iter().enumerate().map(|(i, it)| (it.id.clone(), i as u32)).collect();
@@ -549,6 +566,12 @@ impl GameData {
             loot_tables: raw.loot_tables,
             predicates: raw.predicates,
             trial_spawners: raw.trial_spawners,
+            enchantments: crate::enchant::Enchantments::new(
+                &raw.enchantments,
+                raw.registry_tags.get("minecraft:enchantment").cloned().unwrap_or_default(),
+                raw.enchantment_providers,
+            ),
+            registry_tags: raw.registry_tags,
             cooking: {
                 let mut c: Vec<_> = raw.recipes.iter().filter_map(crate::cooking::Cooking::from_json).collect();
                 c.sort_by(|a, b| a.id.cmp(&b.id));
@@ -572,6 +595,12 @@ impl GameData {
 
     pub fn block(&self, id: &str) -> Option<&BlockInfo> {
         self.block_index(id).map(|i| &self.blocks[i as usize])
+    }
+
+    /// The ids of the tag `tag` (with or without `#`) of the registry `registry`, such as
+    /// `minecraft:instrument`, in the tag's order; empty when the data lacks it.
+    pub fn registry_tag(&self, registry: &str, tag: &str) -> &[String] {
+        self.registry_tags.get(registry).and_then(|t| t.get(tag.trim_start_matches('#'))).map_or(&[], Vec::as_slice)
     }
 
     pub fn item(&self, id: &str) -> Option<&ItemInfo> {
@@ -648,5 +677,37 @@ impl GameData {
             Collision::Block => &FULL,
             Collision::Shape { boxes, .. } => self.shapes.get(boxes as usize).map_or(&[], |b| b.as_slice()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn enchantments_tags_and_enchantability_load_and_old_data_still_does() {
+        let old = r#"{"mods": [], "redstone_experiments": false, "blocks": [],
+            "items": [["minecraft:book", 64, "", false, true, [], "", "", null]]}"#;
+        let d = GameData::from_json(old).unwrap();
+        assert!(d.enchantments.is_empty());
+        assert_eq!(d.item("minecraft:book").unwrap().enchantable, 0);
+        assert!(d.registry_tag("minecraft:instrument", "#minecraft:goat_horns").is_empty());
+
+        let new = r##"{"mods": [], "redstone_experiments": false, "blocks": [],
+            "items": [["minecraft:book", 64, "", false, true, [], "", "", null, [], null, 0, null, 1]],
+            "enchantments": [["minecraft:mending", {"anvil_cost": 4, "description": {"translate": "enchantment.minecraft.mending"},
+                "max_cost": {"base": 75, "per_level_above_first": 25}, "max_level": 1,
+                "min_cost": {"base": 25, "per_level_above_first": 25}, "slots": ["any"],
+                "supported_items": "#minecraft:enchantable/durability", "weight": 2}]],
+            "enchantment_providers": {"minecraft:enderman_loot_drop": {"type": "minecraft:single",
+                "enchantment": "minecraft:silk_touch", "level": 1}},
+            "registry_tags": {"minecraft:enchantment": {"minecraft:treasure": ["minecraft:mending"]},
+                "minecraft:instrument": {"minecraft:goat_horns": ["minecraft:ponder_goat_horn", "minecraft:sing_goat_horn"]}}}"##;
+        let d = GameData::from_json(new).unwrap();
+        assert_eq!(d.item("minecraft:book").unwrap().enchantable, 1);
+        assert_eq!(d.enchantments.get("minecraft:mending").unwrap().weight, 2);
+        assert_eq!(d.enchantments.tag("minecraft:treasure"), ["minecraft:mending"]);
+        assert!(d.enchantments.providers.contains_key("minecraft:enderman_loot_drop"));
+        assert_eq!(d.registry_tag("minecraft:instrument", "#minecraft:goat_horns")[1], "minecraft:sing_goat_horn");
     }
 }
