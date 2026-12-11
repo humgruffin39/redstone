@@ -108,11 +108,41 @@ pub enum Memory {
     ChargeCooldownTicks,
     /// `ATTACK_TARGET_COOLDOWN`: a count.
     AttackTargetCooldown,
+    /// `LONG_JUMP_COOLDOWN_TICKS`: a count.
+    LongJumpCooldownTicks,
+    /// `LONG_JUMP_MID_JUMP`: a flag.
+    LongJumpMidJump,
+    /// `RAM_COOLDOWN_TICKS`: a count.
+    RamCooldownTicks,
+    /// `RAM_TARGET`: a point (`MemoryValue::Vec3`).
+    RamTarget,
+    /// `PLAY_DEAD_TICKS`: a count.
+    PlayDeadTicks,
+    /// `HAS_HUNTING_COOLDOWN`: a flag.
+    HasHuntingCooldown,
+    /// `UNREACHABLE_TONGUE_TARGETS`: entities (UUIDs in the game).
+    UnreachableTongueTargets,
+    /// `LIKED_PLAYER`: a player (a UUID in the game).
+    LikedPlayer,
+    /// `LIKED_NOTEBLOCK_POSITION`: a position.
+    LikedNoteblockPosition,
+    /// `LIKED_NOTEBLOCK_COOLDOWN_TICKS`: a count.
+    LikedNoteblockCooldownTicks,
+    /// `SNIFFER_EXPLORED_POSITIONS`: positions, newest first.
+    SnifferExploredPositions,
+    /// `SNIFFER_SNIFFING_TARGET`: a position.
+    SnifferSniffingTarget,
+    /// `SNIFFER_DIGGING`: a flag.
+    SnifferDigging,
+    /// `SNIFFER_HAPPY`: a flag.
+    SnifferHappy,
+    /// `SNIFF_COOLDOWN`: `MemoryValue::Unit`.
+    SniffCooldown,
 }
 
 impl Memory {
     /// How many there are, for the brain's table.
-    pub const COUNT: usize = Memory::AttackTargetCooldown as usize + 1;
+    pub const COUNT: usize = Memory::SniffCooldown as usize + 1;
 
     /// Every memory, in declaration order.
     pub const ALL: [Memory; Memory::COUNT] = [
@@ -166,6 +196,21 @@ impl Memory {
         Memory::ItemPickupCooldownTicks,
         Memory::ChargeCooldownTicks,
         Memory::AttackTargetCooldown,
+        Memory::LongJumpCooldownTicks,
+        Memory::LongJumpMidJump,
+        Memory::RamCooldownTicks,
+        Memory::RamTarget,
+        Memory::PlayDeadTicks,
+        Memory::HasHuntingCooldown,
+        Memory::UnreachableTongueTargets,
+        Memory::LikedPlayer,
+        Memory::LikedNoteblockPosition,
+        Memory::LikedNoteblockCooldownTicks,
+        Memory::SnifferExploredPositions,
+        Memory::SnifferSniffingTarget,
+        Memory::SnifferDigging,
+        Memory::SnifferHappy,
+        Memory::SniffCooldown,
     ];
 
     /// `MemoryModuleType.canSerialize`: whether `Brain.pack` keeps it (it has a codec), so that
@@ -192,6 +237,15 @@ impl Memory {
                 | Memory::ItemPickupCooldownTicks
                 | Memory::ChargeCooldownTicks
                 | Memory::AttackTargetCooldown
+                | Memory::LongJumpCooldownTicks
+                | Memory::RamCooldownTicks
+                | Memory::PlayDeadTicks
+                | Memory::HasHuntingCooldown
+                | Memory::LikedPlayer
+                | Memory::LikedNoteblockPosition
+                | Memory::LikedNoteblockCooldownTicks
+                | Memory::SnifferExploredPositions
+                | Memory::SniffCooldown
         )
     }
 }
@@ -337,6 +391,8 @@ pub enum MemoryValue {
     Positions(Vec<Pos>),
     /// `Unit.INSTANCE`.
     Unit,
+    /// A `Vec3`.
+    Vec3([f64; 3]),
 }
 
 /// `MemorySlot`: a value, if any, and its time to live (`i64::MAX` for none).

@@ -349,7 +349,7 @@ impl Sim {
     }
 
     /// `SmoothSwimmingMoveControl.tick`.
-    fn smooth_swimming_move_tick(
+    pub(crate) fn smooth_swimming_move_tick(
         &mut self,
         i: usize,
         max_turn_x: i32,
@@ -477,7 +477,7 @@ impl Sim {
     }
 
     /// `SmoothSwimmingLookControl.tick`.
-    fn smooth_swimming_look_tick(&mut self, i: usize, max_from_center: i32) {
+    pub(crate) fn smooth_swimming_look_tick(&mut self, i: usize, max_from_center: i32) {
         let lc = self.mob(i).look.clone();
         if lc.look_at_cooldown > 0 {
             self.mob_mut(i).look.look_at_cooldown -= 1;

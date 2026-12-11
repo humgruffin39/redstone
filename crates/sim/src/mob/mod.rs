@@ -1027,6 +1027,16 @@ pub trait MobKind: Debug + Sync {
         false
     }
 
+    /// `canPickUpLoot`, for a type that overrides it (`Allay`); the mob's flag by default.
+    fn can_pick_up_loot(&self, sim: &Sim, i: usize) -> bool {
+        sim.mob(i).can_pick_up_loot
+    }
+
+    /// `getPickupReach`: `ITEM_PICKUP_REACH`, 1 across and 0 up, by default.
+    fn pickup_reach(&self) -> [f64; 3] {
+        [1.0, 0.0, 1.0]
+    }
+
     /// `wantsToPickUp(stack)`: by default `canHoldItem`.
     fn wants_to_pick_up(&self, sim: &Sim, i: usize, stack: &Stack) -> bool {
         self.can_hold_item(sim, i, stack)

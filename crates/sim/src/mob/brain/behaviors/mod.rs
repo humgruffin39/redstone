@@ -8,6 +8,7 @@
 //!   `BabyFollowAdult`, `RandomLookAround`, `RandomStroll`, `SetWalkTargetFromLookTarget`.
 //! - `stroll.rs`: `RandomStroll.fly` and `RandomStroll.swim`.
 //! - `charge.rs`: `ChargeAttack`.
+//! - `jump.rs`: `LongJumpMidJump`, `LongJumpToRandomPos` and `LongJumpToPreferredBlock`.
 //!
 //! [`Task`]: super::Task
 //! [`Trigger`]: super::Trigger
@@ -16,6 +17,7 @@ mod basic;
 mod charge;
 pub mod combat;
 mod idle;
+pub mod jump;
 pub mod misc;
 pub mod poi;
 mod stroll;

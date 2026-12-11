@@ -293,7 +293,7 @@ impl Trigger for GoToWantedItem {
         if sim.brain(me).has_memory(Memory::ItemPickupCooldownTicks)
             || !(self.predicate)(sim, me)
             || !sim.closer_than(item, me, self.max_dist as f64)
-            || !sim.mob(me).can_pick_up_loot
+            || !sim.mob_kind(me).can_pick_up_loot(sim, me)
         {
             return false;
         }

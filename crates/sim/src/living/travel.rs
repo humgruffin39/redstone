@@ -184,6 +184,10 @@ impl Sim {
         } else {
             my -= self.effective_gravity(i);
         }
+        if self.living(i).discard_friction {
+            self.entities[i].vel = [movement[0], my, movement[2]];
+            return;
+        }
         let drag_mod = self.living(i).attributes.value("minecraft:air_drag_modifier") as f32;
         let air_drag = modified_friction(0.91, drag_mod);
         let friction = block_friction * air_drag;

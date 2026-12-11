@@ -164,6 +164,8 @@ pub struct Living {
     pub yya: f32,
     pub zza: f32,
     pub jumping: bool,
+    /// `discardFriction`: the air and the ground do not slow it (a long jump).
+    pub discard_friction: bool,
     pub speed: f32,
     pub(crate) no_jump_delay: i32,
     /// `TicksFrozen`, `isInPowderSnow` and `wasInPowderSnow`.
@@ -296,6 +298,7 @@ impl Living {
             yya: 0.0,
             zza: 0.0,
             jumping: false,
+            discard_friction: false,
             speed: 0.0,
             no_jump_delay: 0,
             ticks_frozen: 0,

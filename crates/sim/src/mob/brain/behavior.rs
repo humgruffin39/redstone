@@ -80,6 +80,11 @@ pub trait Task: Debug + Clone + 'static {
 
     /// `stop`.
     fn stop(&mut self, _sim: &mut Sim, _me: usize, _time: i64) {}
+
+    /// `stop` for a subclass that asks `timedOut(time)` in it: given whether it has.
+    fn stop_timed(&mut self, sim: &mut Sim, me: usize, time: i64, _timed_out: bool) {
+        self.stop(sim, me, time);
+    }
 }
 
 /// `Behavior`: a [`Task`] with its entry conditions and its duration range.
@@ -148,7 +153,9 @@ impl<T: Task> BehaviorControl for Behavior<T> {
 
     fn do_stop(&mut self, sim: &mut Sim, me: usize, time: i64) {
         self.status = Status::Stopped;
-        self.task.stop(sim, me, time);
+        // `timedOut(time)`: `time > this.endTimestamp`.
+        let timed_out = time > self.end_timestamp;
+        self.task.stop_timed(sim, me, time, timed_out);
     }
 }
 

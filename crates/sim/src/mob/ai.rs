@@ -270,13 +270,14 @@ impl Sim {
                 return;
             }
         }
-        if self.mob(i).can_pick_up_loot
+        if self.mob_kind(i).can_pick_up_loot(self, i)
             && self.is_alive(i)
             && !self.living(i).dead
             && self.rule_on("mob_griefing", true)
         {
-            // `getPickupReach`: `ITEM_PICKUP_REACH`, 1 across and 0 up.
-            let area = super::sensing::inflate(&self.entities[i].aabb(), 1.0, 0.0, 1.0);
+            // `getPickupReach`.
+            let reach = self.mob_kind(i).pickup_reach();
+            let area = super::sensing::inflate(&self.entities[i].aabb(), reach[0], reach[1], reach[2]);
             let items = self.entities_in(&area, |e| matches!(e.kind, EntityKind::Item { .. }));
             let uids: Vec<u64> = items.iter().map(|&j| self.entities[j].uid).collect();
             for uid in uids {
