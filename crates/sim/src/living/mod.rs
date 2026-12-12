@@ -410,7 +410,9 @@ impl Living {
         }
         if let Some(m) = &self.mob {
             if m.is_baby() {
-                return (m.baby_dims.0, m.baby_dims.1);
+                // A type whose size changes otherwise changes the baby's too (a long jumping goat).
+                let (w, h, _) = m.kind.dims(m, m.baby_dims);
+                return (w, h);
             }
             // `getDefaultDimensions(pose)`, scaled by a type that scales its own (a salmon's size,
             // a pufferfish's puff), then a type whose size changes otherwise.
@@ -439,7 +441,7 @@ impl Living {
         }
         if let Some(m) = &self.mob {
             if m.is_baby() {
-                return m.baby_dims.2;
+                return m.kind.dims(m, m.baby_dims).2;
             }
             let s = m.kind.dims_scale(m);
             let base = (self.info.width * s, self.info.height * s, self.info.eye_height * s);
@@ -484,6 +486,7 @@ impl Sim {
             let kind = self.mob_kind(i);
             kind.define_synched_data(self, i);
         }
+        let clamp_head = (self.is_mob(i) && self.mob_kind(i).clamps_y_head_rot()).then(|| self.mob_max_head_y_rot(i));
         // `LivingEntity`'s constructor: `setYRot(random.nextFloat() * (float)(Math.PI * 2))`.
         let yaw = self.entities[i].random.next_float() * std::f32::consts::TAU;
         let l = self.living_mut(i);
@@ -498,6 +501,11 @@ impl Sim {
             l.y_head_rot_o = y;
             l.y_body_rot = y;
             l.y_body_rot_o = y;
+            // `snapTo`'s `setYHeadRot` comes before `setYBodyRot`: a type that keeps its head
+            // near its body measures it against the body as it was, facing 0.
+            if let Some(max) = clamp_head {
+                l.y_head_rot = crate::mob::util::wrap_degrees(y).clamp(-max, max);
+            }
         }
         // `ArmorStand.readAdditionalSaveData`: `noPhysics = !hasPhysics()`.
         if l.armor_stand.is_some() {

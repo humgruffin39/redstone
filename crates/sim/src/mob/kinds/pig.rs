@@ -55,6 +55,11 @@ fn pig_food(sim: &Sim, s: &Stack) -> bool {
 }
 
 impl MobKind for Pig {
+    /// `playEatingSound`: `makeSound` of its sound set's eating sound.
+    fn play_eating_sound(&self, sim: &mut Sim, i: usize) {
+        sim.voice_pitch(i);
+    }
+
     /// `Pig.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let float = FloatGoal::new(sim, i);

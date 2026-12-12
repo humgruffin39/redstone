@@ -3,6 +3,7 @@
 
 use crate::Sim;
 use crate::living::Slot;
+use crate::world::Stack;
 
 use rdk_core::Pos;
 
@@ -226,6 +227,7 @@ impl Sim {
         if age == 0 && self.mob_kind(i).can_fall_in_love(self, i) {
             self.use_player_item(player, hand);
             self.animal_set_in_love(i, Some(player));
+            self.mob_kind(i).play_eating_sound(self, i);
             return true;
         }
         if self.mob(i).is_baby() && !self.mob(i).age_locked {
@@ -233,6 +235,7 @@ impl Sim {
             // `getSpeedUpSecondsWhenFeeding(-age)`.
             let secs = ((-age / 20) as f32 * 0.1) as i32;
             self.mob_age_up(i, secs, true);
+            self.mob_kind(i).play_eating_sound(self, i);
             return true;
         }
         false
@@ -250,6 +253,24 @@ impl Sim {
             if st.count == 0 {
                 l.equipment[hand as usize] = None;
             }
+        }
+    }
+
+    /// `player.setItemInHand(hand, ItemUtils.createFilledResult(held, player, filled))`: a
+    /// creative player keeps what it holds; otherwise one is used up, and the filled item takes
+    /// its place when it was the last. (Into the inventory otherwise, which is not simulated.)
+    pub fn player_fill_held(&mut self, player: usize, hand: Slot, filled: Stack) {
+        if self.player_state(player).is_some_and(|s| s.creative) {
+            return;
+        }
+        let l = self.living_mut(player);
+        let Some(st) = l.equipment[hand as usize].as_mut() else { return };
+        st.count = st.count.saturating_sub(1);
+        if st.count == 0 {
+            l.equipment[hand as usize] = Some(filled);
+        } else {
+            let p = self.entities[player].block_pos();
+            self.note(p, "a filled item goes into the player's inventory, which is not simulated");
         }
     }
 

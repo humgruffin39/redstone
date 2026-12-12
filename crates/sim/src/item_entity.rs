@@ -27,6 +27,16 @@ impl Sim {
         i
     }
 
+    /// `new ItemEntity(level, x, y, z, stack, deltaX, deltaY, deltaZ)`: moving as given.
+    pub(crate) fn spawn_item_moving(&mut self, at: [f64; 3], stack: Stack, vel: [f64; 3]) -> usize {
+        let i = self.add_entity(EntityKind::Item { stack, age: 0, pickup_delay: 0 }, at, vel);
+        // Its own generator: `bobOffs` and the yaw.
+        let r = &mut self.entities[i].random;
+        r.next_float();
+        r.next_float();
+        i
+    }
+
     /// `DefaultDispenseItemBehavior.spawnItem`: thrown from `from` toward `dir`, with `accuracy` 6
     /// as dispensers, droppers and crafters use.
     pub(crate) fn throw_item(&mut self, from: [f64; 3], dir: Dir, stack: Stack) {

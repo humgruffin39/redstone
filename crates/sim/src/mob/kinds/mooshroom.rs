@@ -3,7 +3,9 @@
 //! cow when sheared, dropping its mushrooms.
 
 use super::farm_util::{mob_loot_params, one_of};
+use super::cow::cow_mob_interact;
 use crate::Sim;
+use crate::living::Slot;
 use crate::mob::goals::{
     BreedGoal, FloatGoal, FollowParentGoal, LookAtPlayerGoal, PanicGoal, RandomLookAroundGoal, RandomStrollGoal,
     TemptGoal, item_in_tag,
@@ -136,6 +138,39 @@ impl MobKind for Mooshroom {
         };
         ext_mut(sim, c).brown = baby;
         Some(c)
+    }
+
+    /// `MushroomCow.mobInteract`: a bowl on an adult takes its stew; shears on an adult shear it
+    /// (the shears wearing down is not simulated); a brown adult eats a flower it has no effects
+    /// from yet (and only puffs smoke when it has); otherwise `AbstractCow`'s.
+    fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
+        let held = sim.living(player).item(hand).cloned();
+        let item = held.as_ref().map_or("", |s| s.item.as_str());
+        let adult = !sim.living(i).is_baby();
+        let uid = sim.entities[i].uid;
+        if item == "minecraft:bowl" && adult {
+            if let Some(stew) = sim.milk_mooshroom(uid) {
+                sim.player_fill_held(player, hand, stew);
+            }
+            return true;
+        }
+        if item == "minecraft:shears" && adult {
+            let p = sim.entities[player].uid;
+            sim.shear_mob(uid, Some(p), held.as_ref());
+            return true;
+        }
+        if ext(sim, i).brown
+            && adult
+            && let Some(effect) = suspicious_effects(item)
+        {
+            if ext(sim, i).stew_effects.is_none() {
+                // `itemStack.consume(1, player)`; the eating sound has a fixed pitch.
+                sim.use_player_item(player, hand);
+                ext_mut(sim, i).stew_effects = Some(vec![effect]);
+            }
+            return true;
+        }
+        cow_mob_interact(sim, i, player, hand)
     }
 
     /// `MushroomCow.shear` (`readyForShearing`: not a baby): it becomes a cow

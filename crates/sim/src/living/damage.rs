@@ -623,7 +623,8 @@ impl Sim {
             return 0;
         }
         let power = fall + 1.0e-6 - l.attributes.value("minecraft:safe_fall_distance");
-        (power * modifier as f64 * l.attributes.value("minecraft:fall_damage_multiplier")).floor() as i32
+        let dmg = (power * modifier as f64 * l.attributes.value("minecraft:fall_damage_multiplier")).floor() as i32;
+        if self.is_mob(i) { dmg - self.mob_kind(i).fall_damage_reduction() } else { dmg }
     }
 
     /// `Entity.remove(KILLED)` and `setRemoved`: off its vehicle, its passengers off it.

@@ -21,6 +21,7 @@ mod idle;
 pub mod jump;
 pub mod misc;
 pub mod poi;
+pub mod ram;
 pub mod spear;
 mod stroll;
 

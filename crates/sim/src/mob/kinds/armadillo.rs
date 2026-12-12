@@ -300,6 +300,11 @@ fn armadillo_food(sim: &Sim, s: &Stack) -> bool {
 }
 
 impl MobKind for Armadillo {
+    /// `playEatingSound`: `makeSound(ARMADILLO_EAT)`.
+    fn play_eating_sound(&self, sim: &mut Sim, i: usize) {
+        sim.voice_pitch(i);
+    }
+
     /// `Armadillo.BRAIN_PROVIDER.makeBrain`: `ArmadilloAi.getActivities()` makes the behaviors
     /// (each `RunOne` seeding its own generator), then the `Brain` constructor makes the sensors
     /// in order, each drawing its start delay from the armadillo's generator, and adds the core,

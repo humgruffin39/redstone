@@ -2,6 +2,7 @@
 //! hurt, follows wheat, breeds and follows its parents.
 
 use crate::Sim;
+use crate::living::Slot;
 use crate::mob::goals::{
     BreedGoal, FloatGoal, FollowParentGoal, LookAtPlayerGoal, PanicGoal, RandomLookAroundGoal, RandomStrollGoal,
     TemptGoal, item_in_tag,
@@ -18,7 +19,22 @@ fn cow_food(sim: &Sim, s: &Stack) -> bool {
     item_in_tag(sim, s, "minecraft:cow_food")
 }
 
+/// `AbstractCow.mobInteract`: a bucket on an adult becomes a milk bucket; otherwise `Animal`'s.
+pub(crate) fn cow_mob_interact(sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
+    let bucket = sim.living(player).item(hand).is_some_and(|s| s.item == "minecraft:bucket");
+    if bucket && !sim.living(i).is_baby() {
+        let milk = sim.stack_of("minecraft:milk_bucket");
+        sim.player_fill_held(player, hand, milk);
+        return true;
+    }
+    sim.animal_mob_interact(i, player, hand)
+}
+
 impl MobKind for Cow {
+    fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
+        cow_mob_interact(sim, i, player, hand)
+    }
+
     /// `AbstractCow.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let float = FloatGoal::new(sim, i);

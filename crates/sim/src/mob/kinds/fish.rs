@@ -230,11 +230,12 @@ fn puff_targeting() -> Targeting {
     Targeting::non_combat().ignore_invisibility_testing().ignore_line_of_sight().selector(scary_mob)
 }
 
-/// `Entity.refreshDimensions` after a pufferfish's size changed from `old`: grown, outside its
+/// `Entity.refreshDimensions` after a mob's size changed from `old` (a pufferfish puffing, a
+/// goat landing from a long jump): grown, outside its
 /// first tick, it is moved by `fudgePositionAfterSizeChange` to keep its old center. That finds
 /// the free place nearest the old center; the simulator copies the common case where the old
 /// center is free of the blocks around, so that it stays.
-fn refresh_dimensions(sim: &mut Sim, i: usize, old: (f32, f32)) {
+pub(crate) fn refresh_dimensions(sim: &mut Sim, i: usize, old: (f32, f32)) {
     let new = sim.entities[i].size();
     let e = &sim.entities[i];
     let small = new.0 <= 4.0 && new.1 <= 4.0;
@@ -262,7 +263,7 @@ fn refresh_dimensions(sim: &mut Sim, i: usize, old: (f32, f32)) {
     });
     if blocked {
         let at = sim.entities[i].block_pos();
-        sim.note(at, "a pufferfish puffing up against blocks is moved to the nearest free place, which is not copied");
+        sim.note(at, "a mob growing against blocks is moved to the nearest free place, which is not copied");
         return;
     }
     sim.set_entity_pos(i, [center[0], center[1] - h / 2.0, center[2]]);

@@ -6,7 +6,7 @@ use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
 use rdk_sim::mob::kinds::{Gene, RabbitVariant};
 use rdk_sim::world::Stack;
-use rdk_sim::{EntityKind, LegacyRandom, MobOptions, PlayerOptions, Rules, Sim};
+use rdk_sim::{EntityKind, LegacyRandom, MobOptions, PlayerOptions, Rules, Sim, Slot};
 use std::sync::{Arc, OnceLock};
 
 fn data() -> Arc<GameData> {
@@ -343,6 +343,43 @@ fn a_brown_mooshroom_fed_a_flower_gives_suspicious_stew() {
     let c = stew.components.unwrap();
     assert!(c.contains("fire_resistance") && c.contains("60"), "{c}");
     assert_eq!(t.sim.milk_mooshroom(m).unwrap().item, "minecraft:mushroom_stew");
+}
+
+/// `AbstractCow.mobInteract`: a bucket on an adult cow becomes a milk bucket; one of a stack is
+/// used up and the milk goes elsewhere.
+#[test]
+fn a_cow_fills_a_bucket_with_milk() {
+    let mut t = T::new();
+    let c = t.summon("cow", [0.5, 1.0, 0.5]);
+    let one = Stack { item: "minecraft:bucket".into(), count: 1, max: 16, components: None };
+    let pl = t.sim.add_player([2.5, 1.0, 0.5], &PlayerOptions { main_hand: Some(one.clone()), ..Default::default() });
+    assert!(t.sim.interact_mob(c, pl, Slot::MainHand));
+    let hand = |t: &T| t.sim.living_by_id(pl).unwrap().equipment[Slot::MainHand as usize].clone().unwrap();
+    assert_eq!(hand(&t).item, "minecraft:milk_bucket");
+    t.sim.living_by_id_mut(pl).unwrap().equipment[Slot::MainHand as usize] = Some(Stack { count: 3, ..one });
+    assert!(t.sim.interact_mob(c, pl, Slot::MainHand));
+    assert_eq!((hand(&t).item.as_str(), hand(&t).count), ("minecraft:bucket", 2));
+}
+
+/// `MushroomCow.mobInteract` from a player's hand: a brown mooshroom eats a flower, a bowl
+/// takes the suspicious stew, and shears turn it into a cow.
+#[test]
+fn a_player_feeds_milks_and_shears_a_mooshroom() {
+    let mut t = T::new();
+    let m = t.summon("mooshroom", [0.5, 1.0, 0.5]);
+    t.sim.set_mooshroom_variant(m, "brown");
+    let st = |item: &str| Stack { item: item.into(), count: 1, max: 64, components: None };
+    let pl = t.sim.add_player([2.5, 1.0, 0.5], &PlayerOptions { main_hand: Some(st("minecraft:allium")), ..Default::default() });
+    assert!(t.sim.interact_mob(m, pl, Slot::MainHand));
+    assert!(t.sim.living_by_id(pl).unwrap().equipment[Slot::MainHand as usize].is_none());
+    assert_eq!(t.sim.mooshroom_state(m), Some(("brown", true)));
+    t.sim.living_by_id_mut(pl).unwrap().equipment[Slot::MainHand as usize] = Some(st("minecraft:bowl"));
+    assert!(t.sim.interact_mob(m, pl, Slot::MainHand));
+    let hand = t.sim.living_by_id(pl).unwrap().equipment[Slot::MainHand as usize].clone().unwrap();
+    assert_eq!(hand.item, "minecraft:suspicious_stew");
+    t.sim.living_by_id_mut(pl).unwrap().equipment[Slot::MainHand as usize] = Some(st("minecraft:shears"));
+    assert!(t.sim.interact_mob(m, pl, Slot::MainHand));
+    assert_eq!(t.of_type("minecraft:cow").len(), 1);
 }
 
 // --- rabbit ------------------------------------------------------------------------------------

@@ -816,6 +816,20 @@ pub trait MobKind: Debug + Sync {
         false
     }
 
+    /// `setYHeadRot` overridden to keep the head within `getMaxHeadYRot` of the body (a goat).
+    fn clamps_y_head_rot(&self) -> bool {
+        false
+    }
+
+    /// `Animal.playEatingSound`, when a player feeds it: nothing by default; `makeSound` draws
+    /// the voice pitch, and a goat draws its pitch from the level's generator.
+    fn play_eating_sound(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// What a type's `calculateFallDamage` takes off `LivingEntity`'s (a goat's 10).
+    fn fall_damage_reduction(&self) -> i32 {
+        0
+    }
+
     /// Whether `checkFallDamage` runs (`Phantom` and `Bat` override it to nothing).
     fn checks_fall_damage(&self) -> bool {
         true
@@ -1373,6 +1387,19 @@ impl Sim {
     /// `getMaxHeadYRot`.
     pub fn mob_max_head_y_rot(&self, i: usize) -> f32 {
         self.mob_kind(i).max_head_y_rot(self, i)
+    }
+
+    /// `Mob.setYHeadRot`: as is, or for a type that keeps its head near its body, within
+    /// `getMaxHeadYRot` of `yBodyRot`.
+    pub fn mob_set_y_head_rot(&mut self, i: usize, v: f32) {
+        let v = if self.mob_kind(i).clamps_y_head_rot() {
+            let max = self.mob_max_head_y_rot(i);
+            let body = self.living(i).y_body_rot;
+            body + crate::mob::util::wrap_degrees(v - body).clamp(-max, max)
+        } else {
+            v
+        };
+        self.living_mut(i).y_head_rot = v;
     }
 
     /// `getMaxHeadXRot`.

@@ -468,11 +468,12 @@ impl Sim {
             let l = self.living_mut(i);
             l.y_head_rot = rotate_towards(l.y_head_rot, l.y_body_rot, 10.0);
         }
-        // `clampHeadRotationToBody`.
+        // `clampHeadRotationToBody`, through `setYHeadRot`.
         if !self.mob_nav_done(i) {
             let max = self.mob_max_head_y_rot(i);
-            let l = self.living_mut(i);
-            l.y_head_rot = rotate_if_necessary(l.y_head_rot, l.y_body_rot, max);
+            let l = self.living(i);
+            let head = rotate_if_necessary(l.y_head_rot, l.y_body_rot, max);
+            self.mob_set_y_head_rot(i, head);
         }
     }
 
