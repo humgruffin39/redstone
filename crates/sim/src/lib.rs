@@ -363,6 +363,8 @@ pub struct Sim {
     pub(crate) loot: std::collections::HashMap<String, random::Xoroshiro>,
     /// The state of each `CreakingHeartBlockEntity`, by block entity.
     pub(crate) hearts: world::FxMap<u64, mob::kinds::Heart>,
+    /// Each chest block entity's opener count and widest interaction range, by its id.
+    pub(crate) chest_openers: world::FxMap<u64, (i32, f64)>,
     /// `PistonMovingBlockEntity.NOCLIP`: the direction of the push in progress, if any.
     pub(crate) noclip: Option<rdk_core::Dir>,
     pub(crate) rules: Rules,
@@ -449,6 +451,7 @@ impl Sim {
             world_seed: 0,
             loot: std::collections::HashMap::new(),
             hearts: Default::default(),
+            chest_openers: Default::default(),
             noclip: None,
             player: using::Player::default(),
             day: time::Day::default(),

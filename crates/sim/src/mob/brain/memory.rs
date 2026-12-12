@@ -230,6 +230,12 @@ pub enum Memory {
     BreezeJumpTarget,
     /// `BREEZE_LEAVING_WATER`: a flag.
     BreezeLeavingWater,
+    /// `TRANSPORT_ITEMS_COOLDOWN_TICKS`: ticks left.
+    TransportItemsCooldownTicks,
+    /// `VISITED_BLOCK_POSITIONS`: positions.
+    VisitedBlockPositions,
+    /// `UNREACHABLE_TRANSPORT_BLOCK_POSITIONS`: positions.
+    UnreachableTransportBlockPositions,
 }
 
 /// `SpearAttack.SpearStatus`, kept in `SPEAR_STATUS` as its ordinal.
@@ -242,7 +248,7 @@ pub enum SpearStatus {
 
 impl Memory {
     /// How many there are, for the brain's table.
-    pub const COUNT: usize = Memory::BreezeLeavingWater as usize + 1;
+    pub const COUNT: usize = Memory::UnreachableTransportBlockPositions as usize + 1;
 
     /// Every memory, in declaration order.
     pub const ALL: [Memory; Memory::COUNT] = [
@@ -357,6 +363,9 @@ impl Memory {
         Memory::BreezeJumpInhaling,
         Memory::BreezeJumpTarget,
         Memory::BreezeLeavingWater,
+        Memory::TransportItemsCooldownTicks,
+        Memory::VisitedBlockPositions,
+        Memory::UnreachableTransportBlockPositions,
     ];
 
     /// `MemoryModuleType.canSerialize`: whether `Brain.pack` keeps it (it has a codec), so that
@@ -365,6 +374,8 @@ impl Memory {
         matches!(
             self,
             Memory::Home
+                | Memory::VisitedBlockPositions
+                | Memory::UnreachableTransportBlockPositions
                 | Memory::JobSite
                 | Memory::PotentialJobSite
                 | Memory::MeetingPoint

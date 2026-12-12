@@ -1,6 +1,6 @@
 //! Mobs built from blocks: `BlockPattern.find`, `CarvedPumpkinBlock`'s snow, iron and copper
-//! golem patterns and `WitherSkullBlock`'s wither. The snow and iron golems and the wither are
-//! made; the copper golem is noted until its AI is copied.
+//! golem patterns and `WitherSkullBlock`'s wither. All four are made; the copper golem's
+//! copper block becomes a copper chest beside it.
 
 use crate::Sim;
 use crate::blocks::{Kind, P};
@@ -155,17 +155,22 @@ impl Sim {
             for &c in &cells {
                 self.set_block(c, self.air(), flag::CLIENTS);
             }
-            match what {
+            let golem = match what {
                 "snow golem" => self.spawn_built_golem("minecraft:snow_golem", m.at(0, 2), false),
                 "iron golem" => self.spawn_built_golem("minecraft:iron_golem", m.at(1, 2), true),
-                _ => self.note(top, format!("spawns a {what}; the golem is not simulated")),
-            }
+                _ => self.spawn_built_golem("minecraft:copper_golem", m.at(0, 0), false),
+            };
             let air = self.block(self.air());
             for &c in &cells {
                 self.update_neighbors_at(c, air);
             }
             if copper {
                 self.copper_chest_from(m.at(0, 1), copper_block, pumpkin);
+                // `copperGolem.spawn(getWeatherStateFromPattern(match))`.
+                if let Some(uid) = golem {
+                    let weather = self.copper_weather_of(copper_block);
+                    self.copper_golem_spawn(uid, weather);
+                }
             }
             return;
         }

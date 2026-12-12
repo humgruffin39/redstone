@@ -289,6 +289,8 @@ pub struct Entities {
     /// The block entities that listen for vibrations, as the chunks' game event listener
     /// registries hold them.
     pub listeners: std::collections::BTreeSet<Pos>,
+    /// Each chunk's `blockEntities` map, as the positions it walks in order.
+    chunk_order: FxMap<(i32, i32), crate::jhash::PosSet>,
 }
 
 impl Entities {
@@ -298,6 +300,12 @@ impl Entities {
 
     pub fn get_mut(&mut self, p: Pos) -> Option<&mut BlockEntity> {
         self.map.get_mut(&p)
+    }
+
+    /// The block entities of chunk (`cx`, `cz`) in the order `LevelChunk.getBlockEntities()`
+    /// walks them: a `HashMap` filled as they were added.
+    pub(crate) fn in_chunk(&self, cx: i32, cz: i32) -> Vec<Pos> {
+        self.chunk_order.get(&(cx, cz)).map_or_else(Vec::new, |c| c.list())
     }
 
     pub fn moving(&self, p: Pos) -> Option<&Moving> {
@@ -317,6 +325,7 @@ impl Entities {
             self.listeners.remove(&p);
         }
         self.map.insert(p, BlockEntity { uid, data, nbt, cause: (None, crate::causes::Via::Action) });
+        self.chunk_order.entry((p.x >> 4, p.z >> 4)).or_default().add(p);
         if !ticks {
             self.remove_ticker(p);
             return;
@@ -338,6 +347,9 @@ impl Entities {
     /// Removes a block entity and its ticker, as `LevelChunk.removeBlockEntity`.
     pub fn remove(&mut self, p: Pos) -> Option<BlockEntity> {
         let be = self.map.remove(&p);
+        if let Some(c) = self.chunk_order.get_mut(&(p.x >> 4, p.z >> 4)) {
+            c.remove(p);
+        }
         self.listeners.remove(&p);
         self.remove_ticker(p);
         be

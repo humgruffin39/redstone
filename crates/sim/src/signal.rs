@@ -95,6 +95,8 @@ impl Sim {
             }
             Kind::Target | Kind::DaylightDetector => p.index(s, P::Power) as i32,
             _ if p.info(s).is_a("JukeboxBlock") => self.jukebox_signal(pos),
+            // `TrappedChestBlock.getSignal`: how many hold it open.
+            _ if p.info(s).is_a("TrappedChestBlock") => self.chest_open_count(pos).clamp(0, 15),
             _ if p.info(s).is_a("TestBlock") => self.test_signal(s, pos),
             _ => self.data_signal(s, Dir::Up, false),
         }
@@ -146,6 +148,7 @@ impl Sim {
             | Kind::DetectorRail
             | Kind::DaylightDetector => self.own_signal(s, pos),
             _ if p.info(s).is_a("JukeboxBlock") => self.jukebox_signal(pos),
+            _ if p.info(s).is_a("TrappedChestBlock") => self.own_signal(s, pos),
             // `BlockBehaviour.getSignal` is `ownSignal`.
             _ if p.info(s).is_a("TestBlock") => self.test_signal(s, pos),
             _ => self.data_signal(s, dir, false),
@@ -186,6 +189,14 @@ impl Sim {
                 }
             }
             Kind::Target | Kind::DaylightDetector => 0,
+            // `TrappedChestBlock.getDirectSignal`: upward only.
+            _ if p.info(s).is_a("TrappedChestBlock") => {
+                if dir == Dir::Up {
+                    self.own_signal(s, pos)
+                } else {
+                    0
+                }
+            }
             _ => self.data_signal(s, dir, true),
         }
     }
@@ -400,30 +411,13 @@ impl Sim {
     }
 
     /// `ChestBlock.getContainer`: a blocked chest reads as empty; a double chest reads both halves.
-    fn chest_signal(&self, s: StateId, pos: Pos) -> i32 {
-        let blocked = |at: Pos| self.conductor(self.get(at.above()));
-        if blocked(pos) {
-            return 0;
-        }
-        let ty = if self.p.has(s, P::Type) { self.p.text(s, P::Type) } else { "single" };
+    fn chest_signal(&self, _s: StateId, pos: Pos) -> i32 {
+        let Some(halves) = self.chest_halves(pos, false) else { return 0 };
         let (mut total, mut size) = (0.0f32, 0usize);
-        let mut add = |at: Pos| {
+        for at in halves {
             if let Some(Data::Container(inv)) = self.bes.get(at).map(|b| &b.data) {
                 total += fill(inv);
                 size += inv.items.len();
-            }
-        };
-        add(pos);
-        if ty != "single" {
-            let f = self.p.dir(s, P::Facing);
-            let other = pos.offset(if ty == "left" { f.clockwise() } else { f.counter_clockwise() });
-            let os = self.get(other);
-            let same = self.block(os) == self.block(s);
-            if same && !["single", ty].contains(&self.p.text(os, P::Type)) && self.p.dir(os, P::Facing) == f {
-                if blocked(other) {
-                    return 0;
-                }
-                add(other);
             }
         }
         if size == 0 { 0 } else { lerp_discrete(total / size as f32) }

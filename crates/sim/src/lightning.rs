@@ -213,12 +213,12 @@ impl Sim {
     }
 
     /// `instanceof WeatheringCopper`: the copper blocks that weather.
-    fn is_weathering_copper(&self, s: StateId) -> bool {
+    pub(crate) fn is_weathering_copper(&self, s: StateId) -> bool {
         self.p.info(s).classes.iter().any(|c| c.starts_with("Weathering"))
     }
 
     /// `HoneycombItem.WAX_OFF_BY_BLOCK`: the block a waxed copper block is without its wax.
-    fn wax_off(&self, s: StateId) -> Option<u32> {
+    pub(crate) fn wax_off(&self, s: StateId) -> Option<u32> {
         let id = self.p.info(s).id.strip_prefix("minecraft:waxed_")?;
         self.p.data.block_index(&format!("minecraft:{id}"))
     }

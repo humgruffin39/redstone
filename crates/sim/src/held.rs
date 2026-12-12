@@ -768,9 +768,8 @@ impl Sim {
         }
         let age = self.p.info(s).fields.get("weatheringState").and_then(|v| v.as_str()).unwrap_or("unaffected");
         if age == "unaffected" {
-            // `removeStatue` makes the golem.
-            self.note(pos, "the statue comes alive as a copper golem, which is not simulated");
-            self.remove_block(pos, false);
+            // `removeStatue` makes the golem; the axe does not wear in the simulator.
+            self.statue_to_copper_golem(pos, s);
             return ItemUse::Done(true);
         }
         ItemUse::Done(false)

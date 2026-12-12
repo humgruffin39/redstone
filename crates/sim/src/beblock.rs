@@ -542,21 +542,193 @@ impl Sim {
 
     // Chests, barrels and ender chests.
 
-    /// `recheckOpen` with `ContainerOpenersCounter.recheckOpeners`. Only players and copper golems
-    /// open containers, and the simulator has neither, so the count stays 0; `openerCountChanged`
-    /// still runs with 0 and 0. A chest and an ender chest send their lid event, which only moves
-    /// the lid; a trapped chest updates its neighbours only on a change; a barrel does nothing.
+    /// `recheckOpen` with `ContainerOpenersCounter.recheckOpeners`. Of the entities that open
+    /// containers, the simulator has copper golems, which open chests; the player's screens are
+    /// not simulated, so a barrel's and an ender chest's count stays 0, and `openerCountChanged`
+    /// runs with 0 and 0: an ender chest sends its lid event, which only moves the lid, and a
+    /// barrel does nothing.
     fn recheck_openers(&mut self, s: StateId, pos: Pos) {
         if self.bes.get(pos).is_none() {
             return;
         }
         let info = self.p.info(s);
         if info.is_a("ChestBlock") {
-            self.block_event(pos, self.block(s), 1, 0);
+            self.chest_recheck_openers(pos, s);
         } else if info.is_a("EnderChestBlock") {
             let b = self.p.data.block_index("minecraft:ender_chest").unwrap_or(self.block(s));
             self.block_event(pos, b, 1, 0);
         }
+    }
+
+    /// The opener count and widest interaction range of the chest at `pos`
+    /// (`ChestBlockEntity.openersCounter`).
+    fn chest_counter(&mut self, pos: Pos) -> Option<&mut (i32, f64)> {
+        let uid = self.bes.get(pos)?.uid;
+        Some(self.chest_openers.entry(uid).or_insert((0, 0.0)))
+    }
+
+    /// `ChestBlockEntity.getOpenCount`.
+    pub(crate) fn chest_open_count(&self, pos: Pos) -> i32 {
+        self.bes.get(pos).and_then(|b| self.chest_openers.get(&b.uid)).map_or(0, |c| c.0)
+    }
+
+    /// `ContainerOpenersCounter.getEntitiesWithContainerOpen` of the chest at `pos`: the
+    /// entities near it, other than spectators, that hold it open.
+    pub(crate) fn chest_users(&self, pos: Pos) -> Vec<usize> {
+        let range = self.bes.get(pos).and_then(|b| self.chest_openers.get(&b.uid)).map_or(0.0, |c| c.1) + 4.0;
+        let (x, y, z) = (pos.x as f64, pos.y as f64, pos.z as f64);
+        let area = [x - range, y - range, z - range, x + 1.0 + range, y + 1.0 + range, z + 1.0 + range];
+        (0..self.entities.len())
+            .filter(|&j| {
+                self.entities[j].alive
+                    && crate::entity::intersects(&self.entities[j].aabb(), &area)
+                    && self.is_living(j)
+                    && !self.is_spectator(j)
+                    && crate::mob::kinds::copper_golem_has_container_open(self, j, pos)
+            })
+            .collect()
+    }
+
+    /// `ChestBlockEntity.playSound`: a chest's left half is silent; the pitch is drawn.
+    fn chest_lid_sound(&mut self, s: StateId) {
+        if self.p.text(s, P::Type) != "left" {
+            // RANDOM: `level.getRandom().nextFloat() * 0.1F + 0.9F` for the pitch.
+            self.random.next_float();
+        }
+    }
+
+    /// `ChestBlockEntity.signalOpenCount`: the lid event, and for a trapped chest whose count
+    /// changed, its neighbours and those of the block below are updated.
+    fn chest_signal_open_count(&mut self, pos: Pos, s: StateId, previous: i32, current: i32) {
+        let block = self.block(s);
+        self.block_event(pos, block, 1, current);
+        if self.p.info(s).is_a("TrappedChestBlock") && previous != current {
+            self.update_neighbors_at(pos, block);
+            self.update_neighbors_at(pos.below(), block);
+        }
+    }
+
+    /// `ChestBlockEntity.startOpen` with `ContainerOpenersCounter.incrementOpeners`, by entity
+    /// `who`, which reaches `range` blocks.
+    pub(crate) fn chest_start_open(&mut self, pos: Pos, who: usize, range: f64) {
+        if self.is_spectator(who) {
+            return;
+        }
+        let s = self.get(pos);
+        let Some(c) = self.chest_counter(pos) else { return };
+        let previous = c.0;
+        c.0 += 1;
+        let current = c.0;
+        if previous == 0 {
+            self.chest_lid_sound(s);
+            let uid = self.entities[who].uid;
+            let ctx = Context::of(Some(crate::vibration::Source::Entity(uid)), None);
+            self.game_event_at(GameEvent::ContainerOpen, pos, ctx);
+            self.schedule(pos, self.block(s), 5, priority::NORMAL);
+        }
+        self.chest_signal_open_count(pos, s, previous, current);
+        if let Some(c) = self.chest_counter(pos) {
+            c.1 = c.1.max(range);
+        }
+    }
+
+    /// `ChestBlockEntity.stopOpen` with `ContainerOpenersCounter.decrementOpeners`.
+    pub(crate) fn chest_stop_open(&mut self, pos: Pos, who: usize) {
+        if self.is_spectator(who) {
+            return;
+        }
+        let s = self.get(pos);
+        let Some(c) = self.chest_counter(pos) else { return };
+        let previous = c.0;
+        c.0 -= 1;
+        let current = c.0;
+        if current == 0 {
+            self.chest_lid_sound(s);
+            let uid = self.entities[who].uid;
+            let ctx = Context::of(Some(crate::vibration::Source::Entity(uid)), None);
+            self.game_event_at(GameEvent::ContainerClose, pos, ctx);
+            if let Some(c) = self.chest_counter(pos) {
+                c.1 = 0.0;
+            }
+        }
+        self.chest_signal_open_count(pos, s, previous, current);
+    }
+
+    /// `ContainerOpenersCounter.recheckOpeners` of a chest: the count becomes the number of
+    /// entities holding it open, and while there are any it checks again in 5 ticks.
+    fn chest_recheck_openers(&mut self, pos: Pos, s: StateId) {
+        let users = self.chest_users(pos);
+        let range = users.iter().map(|_| 3.0).fold(0.0f64, f64::max);
+        let count = users.len() as i32;
+        let Some(c) = self.chest_counter(pos) else { return };
+        c.1 = range;
+        let previous = c.0;
+        if previous != count {
+            if count != 0 && previous == 0 {
+                self.chest_lid_sound(s);
+                self.game_event_at(GameEvent::ContainerOpen, pos, Context::of(None, None));
+            } else if count == 0 {
+                self.chest_lid_sound(s);
+                self.game_event_at(GameEvent::ContainerClose, pos, Context::of(None, None));
+            }
+            if let Some(c) = self.chest_counter(pos) {
+                c.0 = count;
+            }
+        }
+        self.chest_signal_open_count(pos, s, previous, count);
+        if count > 0 {
+            self.schedule(pos, self.block(s), 5, priority::NORMAL);
+        }
+    }
+
+    /// `ChestBlock.isChestBlockedAt`: a conductor on top, or a cat sitting there.
+    pub(crate) fn chest_blocked_at(&self, pos: Pos) -> bool {
+        if self.conductor(self.get(pos.above())) {
+            return true;
+        }
+        let (x, y, z) = (pos.x as f64, pos.y as f64, pos.z as f64);
+        let area = [x, y + 1.0, z, x + 1.0, y + 2.0, z + 1.0];
+        (0..self.entities.len()).any(|j| {
+            self.entities[j].alive
+                && self.is_mob(j)
+                && self.living(j).id == "minecraft:cat"
+                && crate::entity::intersects(&self.entities[j].aabb(), &area)
+                && self.mob(j).sitting
+        })
+    }
+
+    /// `ChestBlock.getContainer(block, state, level, pos, ignoreBeingBlocked)` through
+    /// `DoubleBlockCombiner.combineWithNeigbour`: the chest's halves, first then second (a
+    /// double chest's right half is its first), or none for a chest without its block entity or
+    /// a blocked one.
+    pub(crate) fn chest_halves(&self, pos: Pos, ignore_blocked: bool) -> Option<Vec<Pos>> {
+        let s = self.get(pos);
+        if !self.p.info(s).is_a("ChestBlock") || !matches!(self.bes.get(pos).map(|b| &b.data), Some(crate::world::Data::Container(_))) {
+            return None;
+        }
+        let blocked = |at: Pos| !ignore_blocked && self.chest_blocked_at(at);
+        if blocked(pos) {
+            return None;
+        }
+        let ty = self.p.text(s, P::Type);
+        if ty == "single" {
+            return Some(vec![pos]);
+        }
+        let other = pos.offset(self.chest_partner_dir(s));
+        let os = self.get(other);
+        if self.block(os) == self.block(s)
+            && self.p.text(os, P::Type) != "single"
+            && self.p.text(os, P::Type) != ty
+            && self.p.dir(os, P::Facing) == self.p.dir(s, P::Facing)
+        {
+            if blocked(other) {
+                return None;
+            }
+            if matches!(self.bes.get(other).map(|b| &b.data), Some(crate::world::Data::Container(_))) {
+                return Some(if ty == "right" { vec![pos, other] } else { vec![other, pos] });
+            }
+        }
+        Some(vec![pos])
     }
 
     // Vaults.

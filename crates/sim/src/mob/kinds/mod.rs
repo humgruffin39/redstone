@@ -9,6 +9,7 @@ mod bee;
 mod blaze;
 mod breeze;
 mod chicken;
+mod copper_golem;
 mod cow;
 mod creaking;
 mod creeper;
@@ -121,6 +122,8 @@ pub use axolotl::{Axolotl, AxolotlExt};
 pub use nautilus::{Nautilus, NautilusExt};
 pub use warden::{AngerLevel, Warden, WardenExt, WardenPose};
 pub use breeze::{Breeze, BreezeExt, BreezePose};
+pub use copper_golem::{CopperGolem, CopperGolemExt, CopperGolemState, TransportItemsBetweenContainers, WEATHER_STATES};
+pub(crate) use copper_golem::copper_golem_has_container_open;
 pub use creaking::{Creaking, CreakingExt, Heart};
 pub(crate) use warden::apply_darkness_around;
 pub use sniffer::{Sniffer, SnifferExt, SnifferState};
@@ -235,6 +238,7 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
         "minecraft:zombie_nautilus" => &Nautilus { zombie: true },
         "minecraft:warden" => &Warden,
         "minecraft:breeze" => &Breeze,
+        "minecraft:copper_golem" => &CopperGolem,
         "minecraft:creaking" => &Creaking,
         "minecraft:allay" => &Allay,
         "minecraft:tadpole" => &fish::TADPOLE,
@@ -257,6 +261,7 @@ pub const COPIED: &[&str] = &[
     "minecraft:cat",
     "minecraft:cave_spider",
     "minecraft:cod",
+    "minecraft:copper_golem",
     "minecraft:cow",
     "minecraft:creaking",
     "minecraft:dolphin",

@@ -349,3 +349,175 @@ fn a_mob_without_ai_stays_put() {
     t.sim.run(200);
     assert_eq!(t.pos(cow), [0.5, 1.0, 0.5]);
 }
+
+// Copper golems.
+
+fn stack(id: &str, count: u32) -> Stack {
+    Stack { item: id.to_string(), count, max: 64, components: None }
+}
+
+/// A container block entity tag holding `count` of `id` in slot 0.
+fn items(id: &str, count: i32) -> rdk_core::nbt::Nbt {
+    use rdk_core::nbt::Nbt;
+    let item = Nbt::Compound(
+        [
+            ("Slot".to_string(), Nbt::Byte(0)),
+            ("id".to_string(), Nbt::String(id.to_string())),
+            ("count".to_string(), Nbt::Int(count)),
+        ]
+        .into_iter()
+        .collect(),
+    );
+    Nbt::Compound([("Items".to_string(), Nbt::List(vec![item]))].into_iter().collect())
+}
+
+/// The stacks in the container at `at`.
+fn chest_items(t: &T, at: (i32, i32, i32)) -> Vec<(String, u32)> {
+    match t.sim.block_entity(Pos::new(at.0, at.1, at.2)).map(|b| &b.data) {
+        Some(rdk_sim::world::Data::Container(inv)) => {
+            inv.items.iter().flatten().map(|s| (s.item.clone(), s.count)).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// `TransportItemsBetweenContainers`: after its first rest, a copper golem walks to the copper
+/// chest, holds it open for three seconds, takes 16 of its 20 stone, and puts them in the
+/// chest.
+#[test]
+fn a_copper_golem_carries_items_from_a_copper_chest_to_a_chest() {
+    use rdk_sim::mob::kinds::CopperGolemState;
+    let mut t = T::new();
+    t.put((4, 1, 0), "copper_chest[facing=west,type=single,waterlogged=false]");
+    t.sim.load_block_entity(Pos::new(4, 1, 0), items("minecraft:stone", 20));
+    t.put((-4, 1, 0), "chest[facing=east,type=single,waterlogged=false]");
+    let g = t.summon("minecraft:copper_golem", [0.5, 1.0, 0.5], MobOptions::default());
+    let mut opened_copper = false;
+    let mut done = false;
+    for _ in 0..1500 {
+        t.sim.run(1);
+        let (_, state, opened, _) = t.sim.copper_golem_state(g).unwrap();
+        if state == CopperGolemState::GettingItem && opened == Some(Pos::new(4, 1, 0)) {
+            opened_copper = true;
+        }
+        if chest_items(&t, (-4, 1, 0)) == [("minecraft:stone".to_string(), 16)] {
+            done = true;
+            break;
+        }
+    }
+    assert!(opened_copper, "it never opened the copper chest");
+    assert!(done, "the chest got {:?}", chest_items(&t, (-4, 1, 0)));
+    assert_eq!(chest_items(&t, (4, 1, 0)), [("minecraft:stone".to_string(), 4)]);
+    assert!(t.sim.living_by_id(g).unwrap().equipment[rdk_sim::Slot::MainHand as usize].is_none());
+}
+
+/// `TrappedChestBlockEntity.signalOpenCount`: a trapped chest a copper golem holds open powers
+/// the lamp beside it, which goes out after the golem lets go and the chest checks again.
+#[test]
+fn a_trapped_chest_a_copper_golem_holds_open_gives_a_signal() {
+    let mut t = T::new();
+    t.put((-4, 1, 0), "trapped_chest[facing=east,type=single,waterlogged=false]");
+    t.put((-4, 1, 1), "redstone_lamp[lit=false]");
+    let mut opts = MobOptions::default();
+    opts.living.equipment = vec![(rdk_sim::Slot::MainHand, stack("minecraft:stone", 5))];
+    t.summon("minecraft:copper_golem", [0.5, 1.0, 0.5], opts);
+    let lit = |t: &T| t.sim.data().name(t.sim.get(Pos::new(-4, 1, 1))).contains("lit=true");
+    let mut on = None;
+    for k in 0..1500 {
+        t.sim.run(1);
+        if lit(&t) {
+            on = Some(k);
+            break;
+        }
+    }
+    let on = on.expect("the lamp never lit");
+    let mut off = None;
+    for k in on..on + 200 {
+        t.sim.run(1);
+        if !lit(&t) {
+            off = Some(k);
+            break;
+        }
+    }
+    assert!(off.is_some_and(|k| k - on >= 55), "the lamp went out at {off:?}, lit at {on}");
+    assert_eq!(chest_items(&t, (-4, 1, 0)), [("minecraft:stone".to_string(), 5)]);
+}
+
+/// `CarvedPumpkinBlock.trySpawnGolem`: a carved pumpkin on weathered copper makes a weathered
+/// copper golem, and the copper becomes a weathered copper chest; honeycomb waxes it, and an
+/// axe takes the wax and then a stage off.
+#[test]
+fn a_copper_golem_is_built_weathered_and_waxed_and_scraped() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "weathered_copper");
+    let pumpkin = t.s("carved_pumpkin[facing=south]");
+    t.sim.place(Pos::new(0, 2, 0), pumpkin);
+    let g = t
+        .sim
+        .entities()
+        .iter()
+        .find(|e| t.sim.living_by_id(e.uid).is_some_and(|l| l.id == "minecraft:copper_golem"))
+        .map(|e| e.uid)
+        .expect("no copper golem");
+    assert_eq!(t.pos(g), [0.5, 2.05, 0.5]);
+    assert!(t.sim.data().name(t.sim.get(Pos::new(0, 1, 0))).starts_with("weathered_copper_chest"));
+    assert_eq!(t.sim.copper_golem_state(g).unwrap().0, 2);
+    let p = t.sim.add_player([2.5, 1.0, 0.5], &PlayerOptions { main_hand: Some(stack("minecraft:honeycomb", 2)), ..Default::default() });
+    assert!(t.sim.interact_mob(g, p, rdk_sim::Slot::MainHand));
+    assert!(t.sim.copper_golem_state(g).unwrap().3, "waxed");
+    t.sim.living_by_id_mut(p).unwrap().equipment[rdk_sim::Slot::MainHand as usize] = Some(stack("minecraft:iron_axe", 1));
+    assert!(t.sim.interact_mob(g, p, rdk_sim::Slot::MainHand));
+    let s = t.sim.copper_golem_state(g).unwrap();
+    assert!(!s.3 && s.0 == 2, "the wax goes first: {s:?}");
+    assert!(t.sim.interact_mob(g, p, rdk_sim::Slot::MainHand));
+    assert_eq!(t.sim.copper_golem_state(g).unwrap().0, 1);
+}
+
+/// `WeatheringCopperGolemStatueBlock.useItemOn`: an axe on an unweathered statue brings back a
+/// copper golem facing its way.
+#[test]
+fn an_axe_brings_a_copper_golem_statue_to_life() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "copper_golem_statue[copper_golem_pose=sitting,facing=east,waterlogged=false]");
+    let axe = stack("minecraft:iron_axe", 1);
+    assert!(t.sim.use_item_on(Pos::new(0, 1, 0), &axe, rdk_core::Dir::Up, [0.5, 1.0, 0.5], rdk_core::Dir::North));
+    assert_eq!(t.block([0.5, 1.0, 0.5]), "minecraft:air");
+    let golem = t
+        .sim
+        .entities()
+        .iter()
+        .find(|e| t.sim.living_by_id(e.uid).is_some_and(|l| l.id == "minecraft:copper_golem"))
+        .expect("no copper golem");
+    assert_eq!(golem.pos, [0.5, 1.0, 0.5]);
+    assert_eq!(t.sim.living_by_id(golem.uid).unwrap().y_rot, 270.0);
+}
+
+/// `CopperGolem.updateWeathering`: a fully oxidized golem standing in air sooner or later
+/// becomes an oxidized statue where it stands.
+#[test]
+fn an_oxidized_copper_golem_turns_into_a_statue() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "oxidized_copper");
+    let pumpkin = t.s("carved_pumpkin[facing=south]");
+    t.sim.place(Pos::new(0, 2, 0), pumpkin);
+    let g = t
+        .sim
+        .entities()
+        .iter()
+        .find(|e| t.sim.living_by_id(e.uid).is_some_and(|l| l.id == "minecraft:copper_golem"))
+        .map(|e| e.uid)
+        .expect("no copper golem");
+    assert_eq!(t.sim.copper_golem_state(g).unwrap().0, 3);
+    let mut at = None;
+    for _ in 0..5000 {
+        let p = t.pos(g);
+        t.sim.run(1);
+        if !t.alive(g) {
+            at = Some(p);
+            break;
+        }
+    }
+    let at = at.expect("it never turned");
+    let name = t.sim.data().name(t.sim.get(Pos::new(at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32))).to_string();
+    assert!(name.starts_with("oxidized_copper_golem_statue"), "{name}");
+}

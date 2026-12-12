@@ -132,14 +132,15 @@ impl Sim {
 
     /// The golems a pumpkin completes (`CarvedPumpkinBlock.spawnGolemInWorld`): made without
     /// `finalizeSpawn`, in the middle of the block 0.05 up, facing south.
-    pub(crate) fn spawn_built_golem(&mut self, id: &str, at: Pos, player_created: bool) {
+    pub(crate) fn spawn_built_golem(&mut self, id: &str, at: Pos, player_created: bool) -> Option<u64> {
         let mut opts = MobOptions { reason: None, ..Default::default() };
         opts.living.y_rot = Some(0.0);
         let p = [at.x as f64 + 0.5, at.y as f64 + 0.05, at.z as f64 + 0.5];
-        let Some(uid) = self.summon_mob(id, p, &opts) else { return };
+        let uid = self.summon_mob(id, p, &opts)?;
         if player_created {
             self.iron_golem_set_player_created(uid, true);
         }
+        Some(uid)
     }
 }
 
