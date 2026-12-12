@@ -470,7 +470,7 @@ impl MobKind for Allay {
             sim.spawn_item(at, st, 10);
         }
         if let Some(held) = sim.living(i).item(Slot::MainHand).cloned().filter(|s| s.count > 0)
-            && crate::loot::enchantment_level(Some(&held), "minecraft:vanishing_curse") == 0
+            && !sim.ench_has(&held, "minecraft:prevent_equipment_drop")
         {
             sim.spawn_item(at, held, 10);
             sim.mob_set_item_slot(i, Slot::MainHand, None);

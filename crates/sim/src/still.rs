@@ -258,9 +258,10 @@ impl Sim {
                     return;
                 }
                 let (me, by) = (self.entities[i].uid, self.entities[o].uid);
-                self.hurt_from(j, "minecraft:indirect_magic", 6.0, Some(me), Some(by));
-                let p = self.entities[j].block_pos();
-                self.note(p, "the post-attack enchantment effects of evoker fangs are not copied");
+                let src = crate::DamageSource { kind: "minecraft:indirect_magic", direct: Some(me), causing: Some(by), at: None };
+                if self.hurt_with(j, &src, 6.0) {
+                    self.ench_post_attack_effects(j, &src);
+                }
             }
         }
     }

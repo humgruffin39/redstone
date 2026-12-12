@@ -285,13 +285,20 @@ impl Sim {
             Some(Ok(Nbt::Compound(m))) => m,
             _ => Default::default(),
         };
-        if comps.contains_key("minecraft:enchantments") {
-            self.note(pos, "wears an enchanted item; whether unbreaking spares it is random");
+        if !crate::mob::equipment::damageable(self, &st) {
+            return Some(st);
         }
-        let damage = match comps.get("minecraft:damage") {
+        // `processDurabilityChange`: unbreaking may spare it, on the level's generator.
+        let c = [pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5];
+        let change = self.ench_durability_change(&st, 1, c);
+        if change == 0 {
+            return Some(st);
+        }
+        let damage = (match comps.get("minecraft:damage") {
             Some(Nbt::Int(n)) => *n,
             _ => 0,
-        } + 1;
+        } + change)
+            .min(max);
         if damage >= max {
             return (st.count > 1).then(|| Stack { count: st.count - 1, ..st });
         }

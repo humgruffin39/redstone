@@ -1084,11 +1084,15 @@ impl SkeletonTrapGoal {
             let helmet = sim.stack_of("minecraft:iron_helmet");
             sim.living_mut(s).equipment[Slot::Head as usize] = Some(helmet);
         }
-        let p = sim.entities[s].block_pos();
-        sim.note(
-            p,
-            "a skeleton trap's riders have their weapon and helmet enchanted from the skeleton's generator, which the simulator does not copy",
-        );
+        // `enchant`: the item's enchantments emptied, then `MOB_SPAWN_EQUIPMENT` on the
+        // skeleton's generator, at the difficulty where the horse is.
+        let special = sim.special_multiplier(sim.entities[horse].block_pos());
+        for slot in [Slot::MainHand, Slot::Head] {
+            if let Some(st) = sim.living_mut(s).equipment[slot as usize].as_mut() {
+                crate::enchant::clear_enchantments(st);
+            }
+            sim.mob_enchant_from_provider(s, slot, "minecraft:mob_spawn_equipment", special, crate::enchant::Rng::Entity(s));
+        }
         Some(s)
     }
 }
@@ -1697,7 +1701,10 @@ impl MobKind for Equine {
         let at = sim.entities[i].pos;
         let inv: Vec<Stack> = ext(sim, i).inventory.iter().flatten().filter(|s| s.count > 0).cloned().collect();
         for st in inv {
-            sim.spawn_item(at, st, 10);
+            // Not what has `PREVENT_EQUIPMENT_DROP` (curse of vanishing).
+            if !sim.ench_has(&st, "minecraft:prevent_equipment_drop") {
+                sim.spawn_item(at, st, 10);
+            }
         }
         // `AbstractChestedHorse.dropEquipment`: the chest.
         if self.0.is_chested() && ext(sim, i).chest {

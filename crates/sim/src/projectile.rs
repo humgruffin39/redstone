@@ -1583,20 +1583,22 @@ impl Sim {
                 self.hurt_with(j, &src, 0.0);
             }
             // `SmallFireball.onHitEntity`: set alight for five seconds and hurt; the fire is
-            // taken back when the hurt fails. `doPostAttackEffects` acts only on direct attacks
-            // among the vanilla enchantments.
+            // taken back when the hurt fails, else the post-attack enchantment effects act.
             EntityKind::SmallFireball { .. } => {
                 let src = self.fireball_source(i);
                 let fire = self.entities[j].fire;
                 self.ignite(j, 100);
                 if !self.hurt_with(j, &src, 5.0) {
                     self.entities[j].fire = fire;
+                } else {
+                    self.ench_post_attack_effects(j, &src);
                 }
             }
-            // `LargeFireball.onHitEntity`.
+            // `LargeFireball.onHitEntity`: hurt, then the post-attack enchantment effects either way.
             EntityKind::LargeFireball { .. } => {
                 let src = self.fireball_source(i);
                 self.hurt_with(j, &src, 6.0);
+                self.ench_post_attack_effects(j, &src);
             }
             // `WitherSkull.onHitEntity`: 8 from a living owner, who heals 5 when it kills, else
             // magic 5 from nobody; then withering by the difficulty.
@@ -1606,7 +1608,9 @@ impl Sim {
                     Some(o) => {
                         let src = self.source_from(i, "minecraft:wither_skull", Some(o));
                         let hurt = self.hurt_with(j, &src, 8.0);
-                        if hurt && !self.entity_is_alive(j) && self.entities[o].alive {
+                        if hurt && self.entity_is_alive(j) {
+                            self.ench_post_attack_effects(j, &src);
+                        } else if hurt && self.entities[o].alive {
                             self.living_heal(o, 5.0);
                         }
                         hurt
@@ -1627,8 +1631,11 @@ impl Sim {
             // `ShulkerBullet.onHitEntity`: 4 from its living owner, then levitation.
             EntityKind::ShulkerBullet(_) => {
                 let src = self.source_from(i, "minecraft:mob_projectile", self.living_owner(i));
-                if self.hurt_with(j, &src, 4.0) && self.is_living(j) && self.entities[j].alive {
-                    self.add_effect_from(j, "minecraft:levitation", 200, 0);
+                if self.hurt_with(j, &src, 4.0) {
+                    self.ench_post_attack_effects(j, &src);
+                    if self.is_living(j) && self.entities[j].alive {
+                        self.add_effect_from(j, "minecraft:levitation", 200, 0);
+                    }
                 }
             }
             // `AbstractWindCharge.onHitEntity`: hurt by its living owner, then the burst.
@@ -1638,7 +1645,9 @@ impl Sim {
                     self.set_last_hurt_mob(o, j);
                 }
                 let src = self.source_from(i, "minecraft:wind_charge", living);
-                self.hurt_with(j, &src, 1.0);
+                if self.hurt_with(j, &src, 1.0) && self.is_living(j) {
+                    self.ench_post_attack_effects(j, &src);
+                }
                 let at = self.entities[i].pos;
                 self.wind_charge_explode(i, at);
             }
@@ -1646,7 +1655,9 @@ impl Sim {
             EntityKind::LlamaSpit => {
                 if let Some(o) = self.living_owner(i) {
                     let src = self.source_from(i, "minecraft:spit", Some(o));
-                    self.hurt_with(j, &src, 1.0);
+                    if self.hurt_with(j, &src, 1.0) {
+                        self.ench_post_attack_effects(j, &src);
+                    }
                 }
             }
             EntityKind::Firework { .. } => self.firework_explode(i),
@@ -1698,11 +1709,25 @@ impl Sim {
     }
 
     /// `AbstractArrow.getWeaponItem`: the weapon it was fired from; a trident's own item.
-    fn arrow_weapon(&self, i: usize) -> Option<Stack> {
+    pub(crate) fn arrow_weapon(&self, i: usize) -> Option<Stack> {
         match &self.entities[i].kind {
             EntityKind::Arrow { trident: Some(_), stack, .. } => Some(stack.clone()),
             EntityKind::Arrow { extra, .. } => extra.weapon.clone(),
             _ => None,
+        }
+    }
+
+    /// Puts back the weapon an arrow was shot from (a trident's own item), as its enchantments
+    /// left it.
+    fn put_arrow_weapon(&mut self, i: usize, w: Option<Stack>) {
+        match &mut self.entities[i].kind {
+            EntityKind::Arrow { trident: Some(_), stack, .. } => {
+                if let Some(w) = w {
+                    *stack = w;
+                }
+            }
+            EntityKind::Arrow { extra, .. } => extra.weapon = w,
+            _ => {}
         }
     }
 
@@ -1714,7 +1739,7 @@ impl Sim {
         // `arrow(this, owner)`, the arrow itself behind it when it has no owner.
         let src = self.source_from(i, "minecraft:arrow", Some(owner.unwrap_or(i)));
         if let Some(w) = self.arrow_weapon(i) {
-            arrow_damage = self.enchant_modify_damage(&w, i, j, arrow_damage as f32) as f64;
+            arrow_damage = self.enchant_modify_damage(&w, j, &src, arrow_damage as f32) as f64;
         }
         let mut damage = ceil((pow as f64 * arrow_damage).clamp(0.0, 2.147483647E9));
         let pierce = self.arrow_state(i).pierce_level;
@@ -1751,9 +1776,12 @@ impl Sim {
                     // `setArrowCount(getArrowCount() + 1)`.
                     self.living_mut(j).arrows += 1;
                 }
-                self.arrow_knockback(i, j);
-                // `doPostAttackEffectsWithItemSource`: no vanilla enchantment of a bow or crossbow
-                // acts after an attack.
+                self.arrow_knockback(i, j, &src);
+                // `doPostAttackEffectsWithItemSource` with `getWeaponItem`.
+                let w = self.arrow_weapon(i);
+                if let Some(left) = self.ench_post_attack(j, &src, w, false) {
+                    self.put_arrow_weapon(i, Some(left));
+                }
                 self.arrow_post_hurt_effects(i, j);
                 if !self.entity_is_alive(j) {
                     let uid = self.entities[j].uid;
@@ -1786,9 +1814,9 @@ impl Sim {
 
     /// `AbstractArrow.doKnockback`: the weapon's knockback (`EnchantmentHelper.modifyKnockback`
     /// on `firedFromWeapon`) pushes the target along the arrow's way across.
-    fn arrow_knockback(&mut self, i: usize, j: usize) {
+    fn arrow_knockback(&mut self, i: usize, j: usize, src: &DamageSource) {
         let Some(w) = self.arrow_state(i).weapon.clone() else { return };
-        let knockback = self.enchant_modify_knockback(&w, i, 0.0) as f64;
+        let knockback = self.enchant_modify_knockback(&w, j, src, 0.0) as f64;
         if knockback > 0.0 {
             let resistance = (1.0 - self.living(j).attributes.value("minecraft:knockback_resistance")).max(0.0);
             let v = self.entities[i].vel;
@@ -1834,20 +1862,23 @@ impl Sim {
         let owner = self.projectile_owner(i);
         let src = self.source_from(i, "minecraft:trident", Some(owner.unwrap_or(i)));
         let stack = self.arrow_weapon(i).expect("a trident's item");
-        let dmg = self.enchant_modify_damage(&stack, i, j, 8.0);
+        let dmg = self.enchant_modify_damage(&stack, j, &src, 8.0);
         if let EntityKind::Arrow { trident: Some(t), .. } = &mut self.entities[i].kind {
             t.dealt_damage = true;
         }
         let was_hurt = self.hurt_with(j, &src, dmg);
         if was_hurt {
-            // `doPostAttackEffectsWithItemSourceOnBreak`: channeling summons lightning only in a
-            // thunderstorm, which the simulator does not have.
-            if crate::loot::enchantment_level(Some(&stack), "minecraft:channeling") > 0 {
-                let p = self.entities[j].block_pos();
-                self.note(p, "channeling would strike in a thunderstorm; the simulator has no weather");
+            // `doPostAttackEffectsWithItemSourceOnBreak`: channeling's lightning in a thunderstorm;
+            // a weapon that breaks with no living thrower takes the trident with it.
+            let left = self.ench_post_attack(j, &src, Some(stack), true);
+            if let Some(left) = left {
+                if left.count == 0 && owner.is_none_or(|o| !self.is_living(o)) {
+                    self.entities[i].alive = false;
+                }
+                self.put_arrow_weapon(i, Some(left));
             }
             if self.is_living(j) {
-                self.arrow_knockback(i, j);
+                self.arrow_knockback(i, j, &src);
             }
         }
         if self.receives_side_effects(j, was_hurt) {
@@ -1864,12 +1895,27 @@ impl Sim {
                 if let EntityKind::Arrow { last_state, .. } = &mut self.entities[i].kind {
                     *last_state = Some(s);
                 }
-                // A trident's enchantments act here (`hitBlockEnchantmentEffects`); the simulator
-                // keeps none but loyalty, so channeling's lightning on a rod in a thunderstorm is left out.
-                if self.is_thundering() && self.p.info(s).has_tag("minecraft:lightning_rods") {
-                    self.note(b.pos, "a channeling trident would call lightning here, which the simulator does not copy");
-                }
                 self.projectile_hit_block(i, b);
+                // `hitBlockEnchantmentEffects` at the hit clamped into the block: channeling's
+                // lightning on a rod. A weapon that breaks is dropped by an arrow and takes a
+                // trident with it.
+                if let Some(w) = self.arrow_weapon(i) {
+                    let c = |v: f64, lo: i32| v.clamp(lo as f64 + 1.0e-5f32 as f64, lo as f64 + 1.0 - 1.0e-5f32 as f64);
+                    let at = [c(b.loc[0], b.pos.x), c(b.loc[1], b.pos.y), c(b.loc[2], b.pos.z)];
+                    let owner = self.projectile_owner(i).filter(|&o| self.is_living(o));
+                    let state = self.get(b.pos);
+                    let left = self.ench_hit_block(&w, owner, i, at, state);
+                    let trident = matches!(self.entities[i].kind, EntityKind::Arrow { trident: Some(_), .. });
+                    if left.count == 0 {
+                        if trident {
+                            self.entities[i].alive = false;
+                        } else {
+                            self.arrow_state_mut(i).weapon = None;
+                        }
+                    } else {
+                        self.put_arrow_weapon(i, Some(left));
+                    }
+                }
                 let v = self.entities[i].vel;
                 let off = scale(v.map(|c| if c > 0.0 { 1.0 } else if c < 0.0 { -1.0 } else { c }), 0.05f32 as f64);
                 let p = self.entities[i].pos;

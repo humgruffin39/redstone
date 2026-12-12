@@ -302,6 +302,7 @@ impl Sim {
             let r = &mut self.entities[i].random;
             r.next_float();
             r.next_float();
+            self.ench_post_attack_effects(target, &src);
         }
     }
 

@@ -108,12 +108,7 @@ impl Sim {
         let src = DamageSource { kind: "minecraft:mob_attack", direct: Some(uid), causing: Some(uid), at: None };
         let hurt = self.living_hurt(j, &src, damage);
         if hurt {
-            // `EnchantmentHelper.doPostAttackEffects`: the target's own enchantments (thorns),
-            // which the simulator does not apply.
-            if self.living(j).equipment.iter().flatten().any(|s| s.components.as_deref().is_some_and(|c| c.contains("enchantments"))) {
-                let p = self.entities[j].block_pos();
-                self.note(p, "the post-attack effects of enchantments are not copied");
-            }
+            self.ench_post_attack_effects(j, &src);
             if !baby && self.index_of(self.entities[j].uid).is_some() {
                 self.hoglin_throw_target(i, j);
             }

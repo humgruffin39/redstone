@@ -263,7 +263,8 @@ impl MobKind for IronGolem {
             atk
         };
         let uid = sim.entities[i].uid;
-        let hurt = sim.hurt_from(target, "minecraft:mob_attack", damage, Some(uid), Some(uid));
+        let src = crate::DamageSource { kind: "minecraft:mob_attack", direct: Some(uid), causing: Some(uid), at: None };
+        let hurt = sim.hurt_with(target, &src, damage);
         if hurt {
             let res = if sim.is_living(target) {
                 sim.living(target).attributes.value("minecraft:knockback_resistance")
@@ -272,8 +273,7 @@ impl MobKind for IronGolem {
             };
             let scale = (1.0 - res).max(0.0);
             sim.entities[target].vel[1] += 0.4f32 as f64 * scale;
-            let p = sim.entities[target].block_pos();
-            sim.note(p, "the post-attack enchantment effects of an iron golem's blow are not copied");
+            sim.ench_post_attack_effects(target, &src);
         }
         hurt
     }

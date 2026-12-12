@@ -140,6 +140,8 @@ impl TickPositions {
 pub(crate) struct Xoroshiro {
     lo: i64,
     hi: i64,
+    /// `MarsagliaPolarGaussian`'s second value, kept for the next call.
+    gaussian: Option<f64>,
 }
 
 /// `RandomSupport.GOLDEN_RATIO_64` and `SILVER_RATIO_64`.
@@ -167,7 +169,11 @@ fn stafford13(z: i64) -> i64 {
 
 impl Xoroshiro {
     pub(crate) fn new(lo: i64, hi: i64) -> Xoroshiro {
-        if lo | hi == 0 { Xoroshiro { lo: GOLDEN, hi: SILVER } } else { Xoroshiro { lo, hi } }
+        if lo | hi == 0 {
+            Xoroshiro { lo: GOLDEN, hi: SILVER, gaussian: None }
+        } else {
+            Xoroshiro { lo, hi, gaussian: None }
+        }
     }
 
     /// `new XoroshiroRandomSource(seed)`: `RandomSupport.upgradeSeedTo128bit`.
@@ -246,6 +252,23 @@ impl Xoroshiro {
     #[allow(dead_code)]
     pub(crate) fn next_double(&mut self) -> f64 {
         self.next_bits(53) as f64 * 1.110223E-16f32 as f64
+    }
+
+    /// `nextGaussian()`, by `MarsagliaPolarGaussian`.
+    pub(crate) fn next_gaussian(&mut self) -> f64 {
+        if let Some(g) = self.gaussian.take() {
+            return g;
+        }
+        loop {
+            let x = 2.0 * self.next_double() - 1.0;
+            let y = 2.0 * self.next_double() - 1.0;
+            let r = x * x + y * y;
+            if r < 1.0 && r != 0.0 {
+                let m = (-2.0 * r.ln() / r).sqrt();
+                self.gaussian = Some(y * m);
+                return x * m;
+            }
+        }
     }
 }
 

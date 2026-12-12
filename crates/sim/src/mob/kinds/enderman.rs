@@ -602,12 +602,14 @@ impl MobKind for Enderman {
         result
     }
 
-    /// `Enderman.dropCustomDeathLoot`: the block it carries, as a silk touch diamond axe would
-    /// break it (`ENDERMAN_LOOT_DROP` is a single fixed enchantment, which draws nothing).
+    /// `Enderman.dropCustomDeathLoot`: the block it carries, as a diamond axe enchanted from
+    /// `ENDERMAN_LOOT_DROP` (silk touch) on its own generator would break it.
     fn drop_custom_death_loot(&self, sim: &mut Sim, i: usize, _src: &DamageSource) {
         let Some(carried) = sim.enderman(i).and_then(|e| e.carried) else { return };
         let mut tool = sim.stack_of("minecraft:diamond_axe");
-        tool.components = Some("{\"minecraft:enchantments\":{\"minecraft:silk_touch\":1}}".into());
+        let p = sim.entities[i].block_pos();
+        let special = sim.special_multiplier(p);
+        sim.ench_from_provider(&mut tool, "minecraft:enderman_loot_drop", special, crate::enchant::Rng::Entity(i), p);
         // `ORIGIN` is its position; the block position under it stands in.
         let params =
             LootParams { tool: Some(tool), entity: true, state: None, ..LootParams::block(sim.entities[i].block_pos(), carried) };

@@ -272,8 +272,7 @@ impl Task for RamTarget {
             };
             let dmg = sim.living(me).attributes.value("minecraft:attack_damage") as f32;
             if sim.living_hurt(j, &src, dmg) {
-                // `EnchantmentHelper.doPostAttackEffects`: the target's thorns and the like.
-                sim.note(sim.entities[me].block_pos(), "a ram's enchantment post-attack effects are not copied");
+                sim.ench_post_attack_effects(j, &src);
             }
             if let Some(j) = sim.index_of(uid) {
                 let level = |id: &str| sim.living(me).effect(id).map_or(0, |e| e.amplifier + 1);

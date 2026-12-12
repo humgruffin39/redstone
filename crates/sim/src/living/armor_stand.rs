@@ -98,7 +98,7 @@ impl Sim {
         let p = self.entities[i].block_pos().above();
         for slot in Slot::ALL {
             let Some(st) = self.living_mut(i).equipment[slot as usize].take() else { continue };
-            if st.count > 0 && crate::loot::enchantment_level(Some(&st), "minecraft:vanishing_curse") == 0 {
+            if st.count > 0 && !self.ench_has(&st, "minecraft:prevent_equipment_drop") {
                 self.pop_stack(p, st);
             }
         }

@@ -50,7 +50,7 @@ impl BlockInteraction {
 /// An `ExplosionDamageCalculator` a caller hands to `explode`. Without one, an explosion with a
 /// source entity asks that entity (`EntityBasedExplosionDamageCalculator`), and one without asks
 /// the plain `ExplosionDamageCalculator`.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 #[allow(dead_code)]
 pub(crate) enum Calculator {
     /// `PrimedTnt.USED_PORTAL_DAMAGE_CALCULATOR`: nether portal blocks neither resist nor break.
@@ -60,6 +60,10 @@ pub(crate) enum Calculator {
     /// `WindCharge.EXPLOSION_DAMAGE_CALCULATOR`: it breaks nothing but the blocks tagged against
     /// it resist; it hurts no one and pushes 1.22 times as hard.
     WindCharge,
+    /// `SimpleExplosionDamageCalculator`, as an enchantment's `explode` effect makes it: whether
+    /// blocks break and entities are hurt, the knockback multiplier if it has one, and the
+    /// blocks immune to it (a `#tag`, or ids joined by commas), which alone resist when given.
+    Simple { blocks: bool, damages: bool, knockback: Option<f32>, immune: Option<&'static str> },
 }
 
 /// One explosion, as `ServerExplosion` holds it.
@@ -227,6 +231,15 @@ impl Sim {
             Some(Calculator::WindCharge) => {
                 self.p.info(s).has_tag("minecraft:blocks_wind_charge_explosions").then_some(3_600_000.0)
             }
+            Some(Calculator::Simple { immune: Some(set), .. }) => {
+                let info = self.p.info(s);
+                let is = match set.strip_prefix('#') {
+                    Some(tag) => info.has_tag(tag),
+                    None => set.split(',').any(|id| info.id == id),
+                };
+                is.then_some(3_600_000.0)
+            }
+            Some(Calculator::Simple { immune: None, .. }) => self.base_resistance(s),
             None => {
                 let r = self.base_resistance(s)?;
                 Some(match b.source {
@@ -263,6 +276,7 @@ impl Sim {
         match b.calc {
             Some(Calculator::UsedPortal) => self.p.info(s).id != "minecraft:nether_portal",
             Some(Calculator::Anchor { .. } | Calculator::WindCharge) => true,
+            Some(Calculator::Simple { blocks, .. }) => blocks,
             // `Entity.shouldBlockExplode`, true for the simulator's entities but a lit TNT
             // minecart by a rail.
             None => !b.source.is_some_and(|i| self.primed_cart_by_rail(i, pos, s)),
@@ -377,14 +391,19 @@ impl Sim {
             let wind = matches!(b.calc, Some(Calculator::WindCharge));
             let breeze =
                 b.source.is_some_and(|s| matches!(self.entities[s].kind, EntityKind::WindCharge { breeze: true, .. }));
-            let knockback_multiplier = if wind && !breeze { 1.22f32 } else { 1.0f32 };
+            let mut knockback_multiplier = if wind && !breeze { 1.22f32 } else { 1.0f32 };
+            let mut damages = !wind;
+            if let Some(Calculator::Simple { damages: d, knockback, .. }) = b.calc {
+                damages = d;
+                knockback_multiplier = knockback.unwrap_or(1.0);
+            }
             let exposure = self.seen_percent(b.center, i);
             // `getEntityDamageAmount`, then `hurtServer`: items lose health, falling blocks and
             // primed TNT take no damage.
             let d = dist_sqr(self.entities[i].pos).sqrt() / dr;
             let pow = (1.0 - d) * exposure as f64;
             let amount = ((pow * pow + pow) / 2.0 * 7.0 * dr + 1.0) as f32;
-            if !wind {
+            if damages {
                 if self.is_living(i) {
                     // `explosion(source, indirect)`: the direct entity is what exploded; the
                     // simulator's player is not an entity, so only a mob owner causes it.

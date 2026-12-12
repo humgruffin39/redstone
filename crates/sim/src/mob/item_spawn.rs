@@ -18,6 +18,8 @@ pub(crate) enum FromItem<'a> {
     Egg(&'a Stack),
     /// A mob bucket: its components, then its `BUCKET_ENTITY_DATA`.
     Bucket(&'a Stack),
+    /// No item: `EntityType.spawn(level, pos, reason)`.
+    Nothing,
 }
 
 /// A stack's components, by id.
@@ -80,6 +82,7 @@ impl Sim {
                 let kind = self.mob_kind(g);
                 kind.loaded(self, g);
             }
+            FromItem::Nothing => {}
             FromItem::Bucket(st) => {
                 self.apply_item_components(g, st);
                 let data = match components(st).remove("minecraft:bucket_entity_data") {

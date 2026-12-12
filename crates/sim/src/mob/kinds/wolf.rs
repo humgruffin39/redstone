@@ -356,13 +356,19 @@ impl MobKind for Wolf {
         }
         let Some(mut st) = sim.living(i).item(Slot::Body).cloned() else { return false };
         let max = sim.p.data.item(&st.item).map_or(0, |it| it.max_damage);
-        let p = sim.entities[i].block_pos();
-        if st.components.as_deref().is_some_and(|c| c.contains("minecraft:enchantments")) {
-            sim.note(p, "enchanted wolf armor may be spared wear by unbreaking, which is not copied");
+        // `hurtAndBreak(Mth.ceil(damage), this, BODY)`: through its enchantments first.
+        let at = sim.entities[i].pos;
+        let change = if crate::mob::equipment::damageable(sim, &st) && damage.ceil() as i32 > 0 {
+            sim.ench_durability_change(&st, damage.ceil() as i32, at)
+        } else {
+            0
+        };
+        if change == 0 {
+            return true;
         }
-        // `hurtAndBreak(Mth.ceil(damage), this, BODY)`.
-        let d = item_damage(&st) + damage.ceil() as i32;
+        let d = (item_damage(&st) + change).min(max.max(0));
         if max > 0 && d >= max {
+            sim.equipped_item_broken(i, Slot::Body, &st);
             sim.living_mut(i).equipment[Slot::Body as usize] = None;
         } else {
             set_item_damage(&mut st, d);

@@ -708,7 +708,7 @@ fn can_replace_current_item_in_slot(sim: &Sim, i: usize, new: &Stack) -> bool {
 /// `Piglin.canReplaceCurrentItem(new, current, slot)`: loved items and the preferred weapons
 /// first, then `Mob`'s comparison.
 fn piglin_can_replace(sim: &Sim, i: usize, new: &Stack, current: &Stack, slot: Slot) -> bool {
-    if crate::loot::enchantment_level(Some(current), "minecraft:binding_curse") > 0 {
+    if sim.ench_has(current, "minecraft:prevent_armor_change") {
         return false;
     }
     let preferred = !sim.living(i).is_baby();

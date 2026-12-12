@@ -128,7 +128,9 @@ impl Task for ChargeAttack {
         let me_uid = sim.entities[me].uid;
         let src = DamageSource { kind: "minecraft:mob_attack", direct: Some(me_uid), causing: Some(me_uid), at: None };
         let dmg = sim.living(me).attributes.value("minecraft:attack_damage") as f32;
-        sim.living_hurt(j, &src, dmg);
+        if sim.living_hurt(j, &src, dmg) {
+            sim.ench_post_attack_effects(j, &src);
+        }
         if let Some(j) = sim.index_of(uid) {
             self.deal_knockback(sim, me, j);
         }

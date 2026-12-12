@@ -39,6 +39,8 @@ pub(crate) struct LootParams {
     /// `DAMAGE_SOURCE` of a death: the entity types of its causing (`getEntity`) and direct
     /// entities, if any.
     pub damage: Option<(Option<String>, Option<String>)>,
+    /// `ATTACKING_ENTITY` of a death, when living: for the looting functions and conditions.
+    pub attacker: Option<usize>,
 }
 
 impl LootParams {
@@ -56,6 +58,7 @@ impl LootParams {
             cube_size: None,
             entity_data: None,
             damage: None,
+            attacker: None,
         }
     }
 }
@@ -103,6 +106,15 @@ struct Ctx<'a> {
     drew: bool,
     /// The kinds of loot the simulator does not copy, met on the way.
     unknown: Vec<String>,
+}
+
+/// The enchantment engine's name for the table's generator; using it counts as a draw.
+fn loot_rng(cx: &mut Ctx) -> crate::enchant::Rng {
+    cx.drew = true;
+    match &cx.src {
+        Src::Sequence(k) => crate::enchant::Rng::Sequence(crate::enchant::intern(k)),
+        Src::Level => crate::enchant::Rng::Level,
+    }
 }
 
 fn obj_type(v: &Value) -> &str {
@@ -353,6 +365,7 @@ impl Sim {
                         cube_size: cx.params.cube_size,
                         entity_data: cx.params.entity_data.clone(),
                         damage: cx.params.damage.clone(),
+                        attacker: cx.params.attacker,
                     };
                     // `NestedLootTable` draws from its parent's context, not its own sequence.
                     self.loot_table_from(id, &p, Some(cx.src.clone()))
@@ -461,8 +474,23 @@ impl Sim {
                     other => cx.unknown.push(format!("the bonus formula {other}")),
                 }
             }
-            // `EnchantedCountIncreaseFunction`: no attacker, so nothing more.
-            "enchanted_count_increase" => {}
+            // `EnchantedCountIncreaseFunction`: the living attacker's level of the enchantment
+            // where it counts (`getEnchantmentLevel`) times the count, rounded, up to the limit.
+            "enchanted_count_increase" => {
+                if let Some(a) = cx.params.attacker {
+                    let ench = f.get("enchantment").and_then(Value::as_str).unwrap_or("");
+                    let level = self.ench_level_on(a, ench);
+                    if level != 0 {
+                        let per = f.get("count").map_or(0.0, |v| self.loot_float_number(v, cx));
+                        let addition = level as f32 * per;
+                        // `Math.round(float)`.
+                        *count += (addition + 0.5).floor() as i32;
+                        if let Some(limit) = f.get("limit").and_then(Value::as_i64).filter(|l| *l > 0) {
+                            *count = (*count).min(limit as i32);
+                        }
+                    }
+                }
+            }
             "limit_count" => {
                 // `IntLimit.clamp`: the bounds given, each read when it applies.
                 let limit = f.get("limit");
@@ -508,6 +536,66 @@ impl Sim {
                         }
                     }
                 }
+            }
+            // `EnchantRandomlyFunction`: one of the options (every enchantment when none are
+            // given) that can go on the item, unless it is a book or `only_compatible` is off,
+            // at a random level; a book becomes an enchanted book.
+            "enchant_randomly" => {
+                let book = st.item == "minecraft:book";
+                let check = !book && f.get("only_compatible").and_then(Value::as_bool).unwrap_or(true);
+                let options = match f.get("options") {
+                    Some(o) => self.holder_list(Some(o), "minecraft:enchantment"),
+                    None => self.p.data.enchantments.list.iter().map(|e| e.id.clone()).collect(),
+                };
+                let fits: Vec<String> = options.into_iter().filter(|id| !check || self.ench_supported_item(id, &st.item)).collect();
+                if fits.is_empty() {
+                    return;
+                }
+                let r = loot_rng(cx);
+                // RANDOM: `Util.getRandomSafe`, then `Mth.nextInt(random, min, max)`.
+                let id = fits[self.rng_int_pub(r, fits.len() as i32) as usize].clone();
+                let Some(e) = self.p.data.enchantments.get(&id) else { return };
+                let (lo, hi) = (e.min_level(), e.max_level);
+                let level = if lo >= hi { lo } else { self.rng_int_pub(r, hi - lo + 1) + lo };
+                if book {
+                    *st = self.loot_stack("minecraft:enchanted_book", 1);
+                    *count = 1;
+                }
+                crate::enchant::upgrade_enchantments(st, &[(id, level)]);
+            }
+            // `EnchantWithLevelsFunction`: `EnchantmentHelper.enchantItem` at the cost given, from
+            // the options (every enchantment when none are given); a book becomes a new enchanted
+            // book.
+            "enchant_with_levels" => {
+                let cost = f.get("levels").map_or(0, |v| self.loot_number(v, cx));
+                let options = match f.get("options") {
+                    Some(o) => self.holder_list(Some(o), "minecraft:enchantment"),
+                    None => self.p.data.enchantments.list.iter().map(|e| e.id.clone()).collect(),
+                };
+                let r = loot_rng(cx);
+                let picked = self.ench_select(r, st, cost, &options);
+                if st.item == "minecraft:book" {
+                    *st = self.loot_stack("minecraft:enchanted_book", 1);
+                    *count = 1;
+                }
+                crate::enchant::upgrade_enchantments(st, &picked);
+            }
+            // `SetEnchantmentsFunction`: each level set (or added to what it has), within 0 and
+            // 255; a book becomes an enchanted book with its count.
+            "set_enchantments" => {
+                if st.item == "minecraft:book" {
+                    st.item = "minecraft:enchanted_book".into();
+                }
+                let add = f.get("add").and_then(Value::as_bool).unwrap_or(false);
+                let have = crate::enchant::item_enchantments(Some(&Stack { count: 1, ..st.clone() }));
+                let mut set: Vec<(String, i32)> = Vec::new();
+                for (id, v) in f.get("enchantments").and_then(Value::as_object).into_iter().flatten() {
+                    let n = self.loot_number(v, cx);
+                    let old = have.iter().find(|h| &h.0 == id).map_or(0, |h| h.1);
+                    let level = if add { (old + n).clamp(0, 255) } else { n.clamp(0, 255) };
+                    set.push((id.clone(), level));
+                }
+                crate::enchant::set_enchantment_levels(st, &set);
             }
             other => cx.unknown.push(format!("the item modifier {other}")),
         }
@@ -800,10 +888,16 @@ impl Sim {
                 want("raining").is_none_or(|w| w == self.is_raining())
                     && want("thundering").is_none_or(|w| w == self.is_thundering())
             }
-            // `LootItemRandomChanceWithEnchantedBonusCondition`: with no attacker, the chance
-            // without the enchantment.
+            // `LootItemRandomChanceWithEnchantedBonusCondition`: the enchanted chance at the
+            // living attacker's level of the enchantment, else the chance without it.
             "random_chance_with_enchanted_bonus" => {
-                let p = c.get("unenchanted_chance").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+                let ench = c.get("enchantment").and_then(Value::as_str).unwrap_or("");
+                let level = cx.params.attacker.map_or(0, |a| self.ench_level_on(a, ench));
+                let p = if level > 0 {
+                    c.get("enchanted_chance").map_or(0.0, |v| crate::enchant::level_value(v, level))
+                } else {
+                    c.get("unenchanted_chance").and_then(Value::as_f64).unwrap_or(0.0) as f32
+                };
                 self.loot_float(cx) < p
             }
             other => {
@@ -1037,7 +1131,7 @@ impl Sim {
         for st in stacks {
             self.pop_stack(pos, st);
         }
-        self.spawn_after_break(s, pos, true);
+        self.spawn_after_break_with(s, pos, true, tool);
     }
 
     /// `Block.popResource`: the place is drawn even for a stack that turned out empty, which then

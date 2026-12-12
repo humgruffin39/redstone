@@ -5,6 +5,7 @@
 //! `ConversionType.SINGLE`).
 
 use crate::Sim;
+use crate::enchant::Rng;
 use crate::entity::EntityKind;
 use crate::living::{DamageSource, Slot};
 use crate::vibration::GameEvent;
@@ -374,11 +375,17 @@ impl Sim {
         }
         // RANDOM: `random.nextFloat() < chance * difficulty.getSpecialMultiplier()`.
         if self.random.next_float() < chance * diff.special_multiplier() {
-            // `EnchantmentHelper.enchantItemFromProvider(MOB_SPAWN_EQUIPMENT)` picks enchantments
-            // by cost and weight with more draws; the enchantment registry is not in the data.
-            let p = self.entities[i].block_pos();
-            self.note(p, "a spawned mob's equipment would be enchanted here; the enchantments and their draws are not copied");
+            self.mob_enchant_from_provider(i, slot, "minecraft:mob_spawn_equipment", diff.special_multiplier(), Rng::Level);
         }
+    }
+
+    /// `EnchantmentHelper.enchantItemFromProvider` on the item in `slot`, then `setItemSlot`
+    /// with the same stack (no equip sound: it is the same item).
+    pub(crate) fn mob_enchant_from_provider(&mut self, i: usize, slot: Slot, provider: &str, special: f32, r: Rng) {
+        let Some(mut st) = self.living(i).item(slot).cloned() else { return };
+        let p = self.entities[i].block_pos();
+        self.ench_from_provider(&mut st, provider, special, r, p);
+        self.living_mut(i).equipment[slot as usize] = Some(st);
     }
 
     /// `Mob.dropCustomDeathLoot`: each piece of equipment with a drop chance drops if the kill
@@ -391,15 +398,14 @@ impl Sim {
                 continue;
             }
             let preserve = chance > 1.0;
-            if let Some(by) = src.causing.and_then(|u| self.index_of(u))
-                && self.is_living(by)
-                && crate::loot::enchantment_level(self.living(by).item(Slot::MainHand), "minecraft:looting") > 0
-            {
-                let p = self.entities[i].block_pos();
-                self.note(p, "looting raises an equipment drop chance; not copied");
-            }
-            let Some(mut st) = self.living(i).item(slot).cloned() else { continue };
-            if crate::loot::enchantment_level(Some(&st), "minecraft:vanishing_curse") > 0 {
+            // `processEquipmentDropChance` with the living killer (looting).
+            let chance = match src.causing.and_then(|u| self.index_of(u)).filter(|&by| self.is_living(by)) {
+                Some(by) => self.ench_equipment_drop_chance(by, src, chance),
+                None => chance,
+            };
+            let Some(mut st) = self.living(i).item(slot).cloned().filter(|s| s.count > 0) else { continue };
+            // `PREVENT_EQUIPMENT_DROP` (curse of vanishing).
+            if self.ench_has(&st, "minecraft:prevent_equipment_drop") {
                 continue;
             }
             if !(killed_by_player || preserve) {
@@ -428,15 +434,17 @@ impl Sim {
     }
 
     /// `ItemStack.hurtAndBreak(amount, level, null, onBreak)` of an item no one holds, as a
-    /// dispenser's shears or brush: its damage goes up, at most to its most, and at its most it
-    /// breaks (one fewer).
+    /// dispenser's shears or brush: the change goes through its enchantments
+    /// (`processDurabilityChange`, unbreaking), its damage goes up, at most to its most, and at
+    /// its most it breaks (one fewer).
     pub(crate) fn hurt_and_break_unowned(&mut self, st: &mut Stack, amount: i32, at: Pos) {
         if !damageable(self, st) || amount <= 0 {
             return;
         }
-        if crate::loot::enchantment_level(Some(st), "minecraft:unbreaking") > 0 {
-            // `EnchantmentHelper.processDurabilityChange`.
-            self.note(at, "unbreaking may spare a dispensed tool, on draws that are not copied");
+        let c = [at.x as f64 + 0.5, at.y as f64 + 0.5, at.z as f64 + 0.5];
+        let amount = self.ench_durability_change(st, amount, c);
+        if amount == 0 {
+            return;
         }
         let max = self.p.data.item(&st.item).map_or(0, |it| it.max_damage);
         let d = (damage_value(st) + amount).clamp(0, max);
@@ -446,22 +454,39 @@ impl Sim {
         }
     }
 
-    /// `ItemStack.hurtAndBreak(amount, owner, slot)` of a mob's own equipment: no draw for an
-    /// item without unbreaking; at its most damage it breaks.
+    /// `LivingEntity.onEquippedItemBroken`: `stopLocationBasedEffects` of the broken item, its
+    /// attribute modifiers off, then its enchantments' active effects.
+    pub(crate) fn equipped_item_broken(&mut self, i: usize, slot: Slot, broken: &Stack) {
+        for (attr, id, _, _) in crate::living::gear_modifiers(&broken.item, slot) {
+            self.living_mut(i).attributes.remove_modifier(attr, id);
+        }
+        for (attr, m) in self.ench_attribute_modifiers(broken, slot) {
+            self.living_mut(i).attributes.remove_modifier(&attr, &m.id);
+        }
+        self.ench_stop_item(i, slot, broken);
+    }
+
+    /// `ItemStack.hurtAndBreak(amount, owner, slot)` of a mob's own equipment: the change goes
+    /// through its enchantments (unbreaking draws on the level's generator); at its most damage
+    /// it breaks, and a broken item stops its location based enchantment effects.
     pub(crate) fn mob_hurt_equipment(&mut self, i: usize, slot: Slot, amount: i32) {
         let Some(mut st) = self.living(i).item(slot).cloned() else { return };
         if !damageable(self, &st) || amount <= 0 {
             return;
         }
-        if crate::loot::enchantment_level(Some(&st), "minecraft:unbreaking") > 0 {
-            let p = self.entities[i].block_pos();
-            self.note(p, "unbreaking may spare a mob's equipment, on draws that are not copied");
+        let at = self.entities[i].pos;
+        let amount = self.ench_durability_change(&st, amount, at);
+        if amount == 0 {
+            return;
         }
         let max = self.p.data.item(&st.item).map_or(0, |it| it.max_damage);
-        let d = damage_value(&st) + amount;
+        let d = (damage_value(&st) + amount).clamp(0, max);
         set_damage_value(&mut st, d);
         if d >= max {
-            // `isBroken`: the stack shrinks; `onEquippedItemBroken` only tells clients.
+            // `isBroken`: the stack shrinks; `onEquippedItemBroken` tells clients and stops the
+            // broken item's modifiers and location based enchantment effects.
+            let broken = st.clone();
+            self.equipped_item_broken(i, slot, &broken);
             st.count -= 1;
             let left = if st.count > 0 { Some(st) } else { None };
             self.living_mut(i).equipment[slot as usize] = left;
@@ -534,7 +559,7 @@ impl Sim {
     pub fn mob_can_replace_current_item(&self, i: usize, new: &Stack, current: &Stack, slot: Slot) -> bool {
         if slot.is_armor() {
             // `compareArmor`.
-            if crate::loot::enchantment_level(Some(current), "minecraft:binding_curse") > 0 {
+            if self.ench_has(current, "minecraft:prevent_armor_change") {
                 return false;
             }
             let attr = |st: &Stack, a: &str| -> f64 {

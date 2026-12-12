@@ -143,7 +143,10 @@ impl Sim {
                 }
             }
             // `DecoratedPotBlock.playerWillDestroy`: a tool that breaks pots cracks it first.
-            Some("DecoratedPotBlock") if self.held_tagged(tool, "minecraft:breaks_decorated_pots") => {
+            Some("DecoratedPotBlock")
+                if self.held_tagged(tool, "minecraft:breaks_decorated_pots")
+                    && !tool.is_some_and(|t| self.ench_has_tag(t, "minecraft:prevents_decorated_pot_shattering")) =>
+            {
                 out = self.p.data.with(s, "cracked", "true");
                 self.set_block(pos, out, flag::INVISIBLE | flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS);
             }
@@ -233,7 +236,7 @@ impl Sim {
             // Not with a tool in `prevents_bee_spawns_when_mining` (silk touch).
             Some("BeehiveBlock") => {
                 if let Some(tag) = be
-                    && crate::loot::enchantment_level(tool, "minecraft:silk_touch") == 0
+                    && !tool.is_some_and(|t| self.ench_has_tag(t, "minecraft:prevents_bee_spawns_when_mining"))
                 {
                     // `emptyAllLivingFromHive(player, state, EMERGENCY)` from the removed block
                     // entity; the simulator's player is not an entity for them to go for.
@@ -249,8 +252,9 @@ impl Sim {
                     self.beehive_anger_nearby_bees(pos);
                 }
             }
-            // `IceBlock.playerDestroy`: ice over something solid or liquid melts into water.
-            Some("IceBlock") => {
+            // `IceBlock.playerDestroy`: ice over something solid or liquid melts into water, unless
+            // the tool has an enchantment in `prevents_ice_melting`.
+            Some("IceBlock") if !tool.is_some_and(|t| self.ench_has_tag(t, "minecraft:prevents_ice_melting")) => {
                 let below = self.get(pos.below());
                 if self.p.info(below).has_tag("minecraft:ice_melts_when_destroyed_above") || self.p.kind(below) == Kind::Liquid {
                     self.set_block(pos, self.p.default_of(self.p.t.water), flag::ALL);

@@ -167,7 +167,9 @@ impl Sim {
         }
     }
 
-    /// `detectEquipmentUpdates`: changed equipment swaps its attribute modifiers.
+    /// `detectEquipmentUpdates` (`collectEquipmentChanges`): each changed slot's old item stops
+    /// its location based enchantment effects and takes its attribute modifiers off, then each
+    /// new item puts its modifiers on and runs its `location_changed` effects.
     fn detect_equipment_updates(&mut self, i: usize) {
         let mut changed = Vec::new();
         let l = self.living(i);
@@ -178,31 +180,26 @@ impl Sim {
                 changed.push((slot, before, now));
             }
         }
-        for (slot, before, now) in changed {
-            if let Some(old) = &before {
-                // `stopLocationBasedEffects`, then the old item's modifiers come off.
-                for (attr, id, _, _) in gear_modifiers(&old.item, slot) {
+        for (slot, before, _) in &changed {
+            if let Some(old) = before {
+                // `stopLocationBasedEffects`: the old item's modifiers come off, then its
+                // enchantments' active effects.
+                for (attr, id, _, _) in gear_modifiers(&old.item, *slot) {
                     self.living_mut(i).attributes.remove_modifier(attr, id);
                 }
-                for (attr, id, _, _) in enchantment_modifiers(old, slot) {
-                    self.living_mut(i).attributes.remove_modifier(attr, &id);
+                for (attr, m) in self.ench_attribute_modifiers(old, *slot) {
+                    self.living_mut(i).attributes.remove_modifier(&attr, &m.id);
                 }
-            }
-            self.living_mut(i).last_equipment[slot as usize] = now.clone();
-            let _ = before;
-        }
-        let l = self.living(i);
-        let mut adds = Vec::new();
-        for slot in Slot::ALL {
-            if let Some(st) = &l.equipment[slot as usize] {
-                let last = &l.last_equipment[slot as usize];
-                if last.as_ref() == Some(st) && st.count > 0 {
-                    adds.push((slot, st.clone()));
-                }
+                self.ench_stop_item(i, *slot, old);
             }
         }
-        // Only the changed slots' items add theirs, but adding again is the same.
-        for (slot, st) in adds {
+        for (slot, _, now) in &changed {
+            let Some(st) = now else { continue };
+            // `isBroken`: worn down to its most.
+            let max = self.p.data.item(&st.item).map_or(0, |d| d.max_damage);
+            if max > 0 && crate::mob::equipment::damage_value(st) >= max {
+                continue;
+            }
             if st.components.as_deref().is_some_and(|c| c.contains("attribute_modifiers")) {
                 let p = self.entities[i].block_pos();
                 self.note(
@@ -210,33 +207,35 @@ impl Sim {
                     "an item's own attribute modifiers are not copied; the simulator uses its kind's defaults",
                 );
             }
-            for (attr, id, amount, op) in gear_modifiers(&st.item, slot) {
+            for (attr, id, amount, op) in gear_modifiers(&st.item, *slot) {
                 let m = super::Modifier { id: id.to_string(), amount, op: super::Operation::parse(op) };
                 let l = self.living_mut(i);
-                if l.attributes.modifier(attr, id) != Some(&m) {
-                    l.attributes.add_modifier(attr, m);
-                }
+                l.attributes.remove_modifier(attr, id);
+                l.attributes.add_modifier(attr, m);
             }
-            for (attr, id, amount, op) in enchantment_modifiers(&st, slot) {
+            for (attr, m) in self.ench_attribute_modifiers(st, *slot) {
                 let l = self.living_mut(i);
-                let m = super::Modifier { id: id.clone(), amount, op: super::Operation::parse(op) };
-                if l.attributes.modifier(attr, &id) != Some(&m) {
-                    l.attributes.add_modifier(attr, m);
-                }
+                l.attributes.remove_modifier(&attr, &m.id);
+                l.attributes.add_modifier(&attr, m);
             }
-            if slot.is_armor()
-                && ["respiration", "aqua_affinity", "depth_strider", "swift_sneak"]
-                    .iter()
-                    .any(|e| crate::loot::enchantment_level(Some(&st), &format!("minecraft:{e}")) > 0)
-            {
-                let p = self.entities[i].block_pos();
-                self.note(p, "the attribute modifiers of armor enchantments other than blast and fire protection are not copied");
+            self.ench_location_changed_item(i, *slot, st);
+            if !self.entities[i].alive || !self.is_living(i) {
+                return;
             }
+        }
+        // `handleEquipmentChanges`: the new items are remembered.
+        for (slot, _, now) in changed {
+            self.living_mut(i).last_equipment[slot as usize] = now;
         }
     }
 
     /// `LivingEntity.baseTick`, with `Entity.baseTick` inside it.
     fn living_base_tick(&mut self, i: usize) {
+        // `EnchantmentHelper.tickEffects`, before `Entity.baseTick`.
+        self.ench_tick(i);
+        if !self.entities[i].alive || !self.is_living(i) {
+            return;
+        }
         // `Entity.baseTick`: off a vehicle that is gone.
         if let Some(v) = self.entities[i].vehicle
             && self.index_of(v).is_none()
@@ -359,19 +358,9 @@ impl Sim {
         l.x_rot_o = l.x_rot;
     }
 
-    /// `onChangedBlock`: `EnchantmentHelper.runLocationChangedEffects`, which only frost walker
-    /// and soul speed among the vanilla enchantments use.
+    /// `onChangedBlock`: `EnchantmentHelper.runLocationChangedEffects`.
     pub(crate) fn location_changed(&mut self, i: usize) {
-        let feet = self.living(i).item(Slot::Feet).cloned();
-        for ench in ["minecraft:frost_walker", "minecraft:soul_speed"] {
-            if crate::loot::enchantment_level(feet.as_ref(), ench) > 0 {
-                let p = self.entities[i].block_pos();
-                self.note(
-                    p,
-                    format!("boots with {ench} act where the wearer walks, which the simulator does not copy"),
-                );
-            }
-        }
+        self.ench_location_changed(i);
     }
 
     /// `getMaxAirSupply`: 300, or the mob type's own.
@@ -672,30 +661,6 @@ impl Sim {
     pub(crate) fn touches(&self, i: usize, b: &crate::entity::Aabb) -> bool {
         intersects(&self.entities[i].aabb(), b)
     }
-}
-
-/// The attribute modifiers an item's enchantments give in a slot
-/// (`EnchantmentHelper.forEachModifier`): blast protection's explosion knockback resistance and
-/// fire protection's shorter burning, in armor slots, with ids by slot
-/// (`EnchantmentAttributeEffect.idForSlot`).
-pub(crate) fn enchantment_modifiers(st: &crate::world::Stack, slot: Slot) -> Vec<(&'static str, String, f64, &'static str)> {
-    let mut out = Vec::new();
-    if !slot.is_armor() {
-        return out;
-    }
-    // `LevelBasedValue.perLevel(v)`: `v + v * (level - 1)` in floats.
-    let per_level = |v: f32, l: i32| (v + v * (l - 1) as f32) as f64;
-    let blast = crate::loot::enchantment_level(Some(st), "minecraft:blast_protection");
-    if blast > 0 {
-        let id = format!("minecraft:enchantment.blast_protection/{}", slot.name());
-        out.push(("minecraft:explosion_knockback_resistance", id, per_level(0.15, blast), "add_value"));
-    }
-    let fire = crate::loot::enchantment_level(Some(st), "minecraft:fire_protection");
-    if fire > 0 {
-        let id = format!("minecraft:enchantment.fire_protection/{}", slot.name());
-        out.push(("minecraft:burning_time", id, per_level(-0.15, fire), "add_multiplied_base"));
-    }
-    out
 }
 
 /// The default attribute modifiers an item gives in a slot (`ItemStack.forEachModifier`).

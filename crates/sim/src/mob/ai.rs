@@ -470,19 +470,25 @@ impl Sim {
         kind.do_hurt_target(self, i, j)
     }
 
-    /// `Mob.doHurtTarget`: the attack damage as `mob_attack` damage, and the extra knockback of
-    /// `attack_knockback`, along the mob's yaw.
+    /// `Mob.doHurtTarget`: the attack damage, changed by the weapon's enchantments, as the
+    /// weapon's damage source; the extra knockback of `attack_knockback` and the weapon's
+    /// enchantments along the mob's yaw; the post-attack enchantment effects; and the main
+    /// hand's post-piercing ones whether it hit or not.
     pub fn mob_do_hurt_target_default(&mut self, i: usize, j: usize) -> bool {
-        let dmg = self.living(i).attributes.value("minecraft:attack_damage") as f32;
-        if self.living(i).item(crate::living::Slot::MainHand).is_some() {
-            let p = self.entities[i].block_pos();
-            self.note(p, "a mob's weapon enchantments and bonuses are not copied");
+        let mut dmg = self.living(i).attributes.value("minecraft:attack_damage") as f32;
+        let weapon = self.living(i).item(crate::living::Slot::MainHand).cloned().filter(|s| s.count > 0);
+        let src = self.weapon_damage_source(i, weapon.as_ref());
+        if let Some(w) = &weapon {
+            dmg = self.enchant_modify_damage(w, j, &src, dmg);
         }
-        let uid = self.entities[i].uid;
-        let src = DamageSource { kind: "minecraft:mob_attack", direct: Some(uid), causing: Some(uid), at: None };
         let hurt = if self.is_living(j) { self.living_hurt(j, &src, dmg) } else { self.hurt_with(j, &src, dmg) };
         if hurt {
-            let knockback = self.living(i).attributes.value("minecraft:attack_knockback") as f32 / 2.0;
+            // `causeExtraKnockback(target, getKnockback(target, source), ...)`.
+            let base = self.living(i).attributes.value("minecraft:attack_knockback") as f32;
+            let knockback = match &weapon {
+                Some(w) => self.enchant_modify_knockback(w, j, &src, base),
+                None => base,
+            } / 2.0;
             if knockback > 0.0 && self.index_of(self.entities[j].uid).is_some() && self.is_living(j) {
                 let y = self.living(i).y_rot * (std::f32::consts::PI / 180.0);
                 self.living_knockback(j, knockback as f64, sin(y as f64) as f64, -cos(y as f64) as f64);
@@ -490,6 +496,12 @@ impl Sim {
                 v[0] *= 0.6;
                 v[2] *= 0.6;
             }
+            // `weaponItem.hurtEnemy`: only the mace's own does anything.
+            if weapon.as_ref().is_some_and(|w| w.item == "minecraft:mace") && self.entities[i].fall_distance > 1.5 {
+                let p = self.entities[i].block_pos();
+                self.note(p, "a falling mob's mace smash is not copied");
+            }
+            self.ench_post_attack_effects(j, &src);
             let target_uid = self.entities[j].uid;
             let ticks = self.entities[i].ticks;
             let m = self.mob_mut(i);
@@ -498,7 +510,29 @@ impl Sim {
             let kind = self.mob_kind(i);
             kind.play_attack_sound(self, i);
         }
+        // `postPiercingAttack`.
+        if self.entities[i].alive && self.is_living(i) {
+            self.ench_post_piercing_attack(i);
+        }
         hurt
+    }
+
+    /// `ItemStack.getDamageSource(attacker)`: the item's `damage_type`, the mace's smash when
+    /// falling, else `mob_attack`.
+    pub(crate) fn weapon_damage_source(&mut self, i: usize, weapon: Option<&crate::world::Stack>) -> DamageSource {
+        let uid = self.entities[i].uid;
+        let own = weapon.and_then(|w| w.components.as_deref()).and_then(|c| rdk_core::nbt::from_snbt(c).ok()).and_then(|c| {
+            match rdk_core::nbt::path(&c, &["minecraft:damage_type"]) {
+                Some(rdk_core::nbt::Nbt::String(t)) => Some(crate::enchant::intern(t)),
+                _ => None,
+            }
+        });
+        let kind = match own {
+            Some(k) => k,
+            None if weapon.is_some_and(|w| w.item == "minecraft:mace") && self.entities[i].fall_distance > 1.5 => "minecraft:mace_smash",
+            None => "minecraft:mob_attack",
+        };
+        DamageSource { kind, direct: Some(uid), causing: Some(uid), at: None }
     }
 
     /// `getAttackBoundingBox(horizontalExpansion)`.

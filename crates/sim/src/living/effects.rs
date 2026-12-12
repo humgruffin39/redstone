@@ -7,6 +7,7 @@ use super::damage::DamageSource;
 use super::tables::EFFECTS;
 use super::{Modifier, Operation};
 use crate::Sim;
+use rdk_core::Pos;
 
 /// `MobEffectInstance`.
 #[derive(Clone, Debug, PartialEq)]
@@ -413,6 +414,139 @@ impl Sim {
                 }
                 _ => {}
             }
+        }
+    }
+}
+
+/// `HashSet<BlockPos>`'s order for a set of at most 12 (`HashMap`'s 16 buckets): by bucket
+/// (`hash ^ hash >>> 16` of `Vec3i.hashCode`), then as put in.
+fn java_hash_set_order(list: &[Pos]) -> Vec<Pos> {
+    let bucket = |p: &Pos| {
+        let h = (p.y.wrapping_add(p.z.wrapping_mul(31))).wrapping_mul(31).wrapping_add(p.x);
+        ((h ^ ((h as u32) >> 16) as i32) & 15) as u32
+    };
+    let mut v = list.to_vec();
+    v.sort_by_key(bucket);
+    v
+}
+
+impl Sim {
+    /// `LivingEntity.triggerOnDeathMobEffects(level, KILLED)`: each effect's `onMobRemoved`
+    /// (wind charged bursts, weaving spins cobwebs, oozing leaves slimes), then the effects are
+    /// cleared.
+    pub(crate) fn living_death_mob_effects(&mut self, i: usize) {
+        let effects: Vec<&'static str> = self.living(i).effects.iter().map(|e| e.id).collect();
+        let acting =
+            effects.iter().filter(|id| matches!(**id, "minecraft:wind_charged" | "minecraft:weaving" | "minecraft:oozing")).count();
+        if acting > 1 {
+            let p = self.entities[i].block_pos();
+            self.chance(p, "a dying entity's effects act in the order of an identity hash, which is not fixed");
+        }
+        for id in effects {
+            match id {
+                "minecraft:wind_charged" => self.wind_charged_burst(i),
+                "minecraft:weaving" => self.weaving_cobwebs(i),
+                "minecraft:oozing" => self.oozing_slimes(i),
+                _ => {}
+            }
+        }
+        // `activeEffects.clear()`, with no `onEffectsRemoved`.
+        self.living_mut(i).effects.clear();
+    }
+
+    /// `WindChargedMobEffect.onMobRemoved`: a burst of 3 to 5 from the middle of its height, by
+    /// the wind charge's damage calculator, with `ExplosionInteraction.TRIGGER`.
+    fn wind_charged_burst(&mut self, i: usize) {
+        let [x, y, z] = self.entities[i].pos;
+        let h = self.entities[i].size().1;
+        let at = [x, y + (h / 2.0f32) as f64, z];
+        // RANDOM: `3.0F + mob.getRandom().nextFloat() * 2.0F`.
+        let gust = 3.0f32 + self.entities[i].random.next_float() * 2.0f32;
+        let calc = Some(crate::explosion::Calculator::WindCharge);
+        self.explode(Some(i), None, calc, at, gust, false, crate::explosion::Interaction::Trigger);
+    }
+
+    /// `WeavingMobEffect.onMobRemoved`: for a player, or under `mob_griefing`, two or three
+    /// cobwebs on replaceable places over a sturdy top, from up to 15 random places in the cube
+    /// around it.
+    fn weaving_cobwebs(&mut self, i: usize) {
+        if !(self.living(i).player.is_some() || self.rule_on("mob_griefing", true)) {
+            return;
+        }
+        let center = self.entities[i].block_pos();
+        // RANDOM: `Mth.randomBetweenInclusive(random, 2, 3)` on the mob's generator.
+        let count = 2 + self.entities[i].random.next_int(2);
+        let mut chosen: Vec<Pos> = Vec::new();
+        // `BlockPos.randomInCube(random, 15, pos, 1)`: x, y and z each `nextInt(3)`, drawn as
+        // the loop asks for the next place.
+        for _ in 0..15 {
+            let r = &mut self.entities[i].random;
+            let x = center.x - 1 + r.next_int(3);
+            let y = center.y - 1 + r.next_int(3);
+            let z = center.z - 1 + r.next_int(3);
+            let p = Pos::new(x, y, z);
+            let below = p.below();
+            if !chosen.contains(&p)
+                && self.p.has_flag(self.get(p), rdk_core::data::flags::REPLACEABLE)
+                && self.sturdy_at(below, rdk_core::Dir::Up)
+            {
+                chosen.push(p);
+                if chosen.len() as i32 >= count {
+                    break;
+                }
+            }
+        }
+        let cobweb = self.p.data.block("minecraft:cobweb").map(|b| b.default_state);
+        let Some(cobweb) = cobweb else { return };
+        for p in java_hash_set_order(&chosen) {
+            // `setBlockAndUpdate`; level event 3018 only shows.
+            self.set_block(p, cobweb, crate::level::flag::ALL);
+        }
+    }
+
+    /// `OozingMobEffect.onMobRemoved`: two slimes of size 2 half a block up, fewer as nearby
+    /// slimes fill `max_entity_cramming`.
+    fn oozing_slimes(&mut self, i: usize) {
+        let requested = 2;
+        let cramming =
+            self.p.data.settings.game_rule("max_entity_cramming").and_then(|v| v.parse::<i32>().ok()).unwrap_or(24);
+        let n = if cramming < 1 {
+            requested
+        } else {
+            // `NearbySlimes.closeTo`: slimes other than it in its box grown by 2, at most
+            // `cramming` of them.
+            let b = self.entities[i].aabb();
+            let area = [b[0] - 2.0, b[1] - 2.0, b[2] - 2.0, b[3] + 2.0, b[4] + 2.0, b[5] + 2.0];
+            let near = (0..self.entities.len())
+                .filter(|&j| {
+                    j != i
+                        && self.entities[j].alive
+                        && self.is_living(j)
+                        && self.living(j).id == "minecraft:slime"
+                        && crate::entity::intersects(&self.entities[j].aabb(), &area)
+                })
+                .take(cramming as usize)
+                .count() as i32;
+            0.max(cramming - near).min(requested)
+        };
+        let [x, y, z] = self.entities[i].pos;
+        let at = [x, y + 0.5, z];
+        for _ in 0..n {
+            // `EntityTypes.SLIME.create(TRIGGERED)`, `setSize(2, true)`, then `snapTo` with a yaw
+            // from the level's generator.
+            let opts = crate::mob::MobOptions { reason: None, ..Default::default() };
+            let Some(uid) = self.summon_mob("minecraft:slime", at, &opts) else { continue };
+            let Some(j) = self.index_of(uid) else { continue };
+            self.cube_set_size(j, 2, true);
+            // RANDOM: `level.getRandom().nextFloat() * 360.0F`.
+            let yaw = self.random.next_float() * 360.0;
+            self.set_entity_pos(j, at);
+            self.entities[j].old_pos = at;
+            let l = self.living_mut(j);
+            l.y_rot = yaw;
+            l.y_rot_o = yaw;
+            l.x_rot = 0.0;
+            l.x_rot_o = 0.0;
         }
     }
 }

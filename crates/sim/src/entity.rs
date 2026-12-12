@@ -278,6 +278,20 @@ impl Entity {
 
     /// The bounding box: where the entity is, by its size, or the box an attached entity's
     /// `recalculateBoundingBox` set.
+    /// `Entity.blocksBuilding`: living entities, boats, minecarts, primed TNT, falling blocks
+    /// and end crystals.
+    pub(crate) fn blocks_building(&self) -> bool {
+        matches!(
+            self.kind,
+            EntityKind::Living(_)
+                | EntityKind::Boat(_)
+                | EntityKind::Minecart(_)
+                | EntityKind::PrimedTnt { .. }
+                | EntityKind::FallingBlock { .. }
+                | EntityKind::EndCrystal { .. }
+        )
+    }
+
     pub fn aabb(&self) -> Aabb {
         if let EntityKind::Attached(a) = &self.kind {
             return a.bb;

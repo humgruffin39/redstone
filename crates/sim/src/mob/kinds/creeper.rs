@@ -114,10 +114,8 @@ impl Sim {
             };
             self.summon_area_effect_cloud(at, cloud);
         }
-        let p = self.entities[i].block_pos();
-        if !effects.is_empty() {
-            self.note(p, "a creeper's effects' own removal (`triggerOnDeathMobEffects`) is not copied");
-        }
+        // `triggerOnDeathMobEffects(KILLED)`, then `discard`, whose own trigger finds none.
+        self.living_death_mob_effects(i);
         self.entities[i].alive = false;
     }
 }

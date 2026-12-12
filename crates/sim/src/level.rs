@@ -298,13 +298,23 @@ impl Sim {
     /// `BlockBehaviour.spawnAfterBreak` of the classes that override it, broken with no tool:
     /// experience, whose amount is drawn from the level's generator, and silverfish.
     pub(crate) fn spawn_after_break(&mut self, s: StateId, pos: Pos, xp: bool) {
+        self.spawn_after_break_with(s, pos, xp, None);
+    }
+
+    /// [`Sim::spawn_after_break`] with the tool it was broken with: its enchantments change
+    /// the experience (`processBlockExperience`), and one in `prevents_infested_spawns` keeps
+    /// the silverfish in.
+    pub(crate) fn spawn_after_break_with(&mut self, s: StateId, pos: Pos, xp: bool, tool: Option<&crate::world::Stack>) {
+        let tool = tool.filter(|t| t.count > 0).cloned();
         let p = self.p.clone();
         let info = p.info(s);
         let Some(class) = info.declarer("spawnAfterBreak") else { return };
         let range = match class {
             "InfestedBlock" => {
-                // `spawnInfestation`; an empty tool has no enchantment that prevents it.
-                if self.p.data.settings.game_rule("block_drops") != Some("false") {
+                // `spawnInfestation`, unless the tool has an enchantment in
+                // `prevents_infested_spawns`.
+                let kept = tool.as_ref().is_some_and(|t| self.ench_has_tag(t, "minecraft:prevents_infested_spawns"));
+                if self.p.data.settings.game_rule("block_drops") != Some("false") && !kept {
                     self.spawn_infestation(pos);
                 }
                 return;
@@ -322,7 +332,7 @@ impl Sim {
             }
             _ => return,
         };
-        // `tryDropExperience`: `processBlockExperience` keeps the amount for an empty tool.
+        // `tryDropExperience`: the amount, then the tool's `block_experience` effects.
         let n = match range {
             Some(Xp::Constant(n)) => n,
             // RANDOM: `UniformInt.sample`, `Mth.randomBetweenInclusive`.
@@ -331,6 +341,13 @@ impl Sim {
                 self.note(pos, "the block drops experience by a kind of range the simulator does not copy");
                 return;
             }
+        };
+        let n = match &tool {
+            Some(t) => {
+                let c = [pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5];
+                self.ench_block_experience(t, n, c)
+            }
+            None => n,
         };
         if n > 0 {
             self.pop_experience(pos, n);

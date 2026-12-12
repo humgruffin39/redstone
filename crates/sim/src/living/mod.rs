@@ -207,6 +207,9 @@ pub struct Living {
     pub player: Option<crate::mob::PlayerState>,
     /// `SLEEPING_POS_ID`: the bed slept in, with `Pose.SLEEPING`.
     pub sleeping: Option<Pos>,
+    /// `activeLocationDependentEnchantments`: the `location_changed` effects that are on, as
+    /// the slot, the enchantment and the effect's place in its list.
+    pub(crate) location_effects: Vec<(Slot, String, usize)>,
 }
 
 /// What `summon_living` sets on a new living entity besides its type and place, as the NBT of a
@@ -336,6 +339,7 @@ impl Living {
             }),
             player: None,
             sleeping: None,
+            location_effects: Vec::new(),
         }
     }
 

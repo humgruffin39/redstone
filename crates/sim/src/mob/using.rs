@@ -126,13 +126,14 @@ pub fn set_crossbow_charged(stack: &mut Stack, charged: bool) {
     stack.components = if comps.is_empty() { None } else { Some(to_snbt(&Nbt::Compound(comps))) };
 }
 
-/// `CrossbowItem.getChargeDuration`: 1.25 seconds, which Quick Charge would shorten.
+/// `CrossbowItem.getChargeDuration`: 1.25 seconds changed by the crossbow's
+/// `crossbow_charge_time` (quick charge), on the holder's generator, in whole ticks.
 pub fn crossbow_charge_duration(sim: &mut Sim, i: usize, stack: Option<&Stack>) -> i32 {
-    if stack.and_then(|s| s.components.as_deref()).is_some_and(|c| c.contains("quick_charge")) {
-        let p = sim.entities[i].block_pos();
-        sim.note(p, "Quick Charge on a mob's crossbow is not copied");
-    }
-    25
+    let secs = match stack {
+        Some(st) => sim.ench_unfiltered(st, "minecraft:crossbow_charge_time", i, 1.25).max(0.0),
+        None => 1.25,
+    };
+    (secs * 20.0).floor() as i32
 }
 
 impl Sim {
@@ -228,13 +229,12 @@ impl Sim {
             }
             Use::Crossbow => {
                 // `CrossbowItem.onUseTick`: the charging sounds draw nothing; once charged it loads
-                // an arrow (a monster's `getProjectile`) and plays the end sound.
+                // (`tryLoadProjectiles`) and plays the end sound.
                 let charge = crossbow_charge_duration(self, i, Some(&u.item));
                 let percent = (use_duration(&u.item) - u.remaining) as f32 / charge as f32;
-                if percent >= 1.0 && !crossbow_charged(&u.item) {
+                let mut st = u.item.clone();
+                if percent >= 1.0 && !crossbow_charged(&u.item) && self.crossbow_load(i, &mut st) {
                     let hand = u.hand;
-                    let mut st = u.item.clone();
-                    set_crossbow_charged(&mut st, true);
                     self.living_mut(i).equipment[hand as usize] = Some(st.clone());
                     self.mob_mut(i).using.as_mut().expect("in use").item = st;
                     // RANDOM: `1.0F / (level.getRandom().nextFloat() * 0.5F + 1.0F) + 0.2F`, the

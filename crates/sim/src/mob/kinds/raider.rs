@@ -7,6 +7,7 @@
 //! need one never start, and what a raid would do is noted where the game would do it.
 
 use crate::Sim;
+use crate::enchant::Rng;
 use crate::goal_basics;
 use crate::living::{DamageSource, Slot};
 use crate::mob::goal::{Flags, Goal};
@@ -144,7 +145,7 @@ pub(super) fn special_multiplier(effective: f32) -> f32 {
 }
 
 /// `Mob.enchantSpawnedEquipment(level, slot, random, chance, difficulty)`: a draw for an item in
-/// the slot; enchanting it (`MOB_SPAWN_EQUIPMENT`) is noted.
+/// the slot, then enchanting it from `MOB_SPAWN_EQUIPMENT`.
 fn enchant_spawned_equipment(sim: &mut Sim, i: usize, slot: Slot, chance: f32, special: f32) {
     if sim.living(i).item(slot).is_none() {
         return;
@@ -152,8 +153,7 @@ fn enchant_spawned_equipment(sim: &mut Sim, i: usize, slot: Slot, chance: f32, s
     // RANDOM: `random.nextFloat() < chance * difficulty.getSpecialMultiplier()`, on
     // `level.getRandom()`.
     if sim.random.next_float() < chance * special {
-        let p = sim.entities[i].block_pos();
-        sim.note(p, "enchanting a spawned mob's equipment is not copied; the game would draw on from here");
+        sim.mob_enchant_from_provider(i, slot, "minecraft:mob_spawn_equipment", special, Rng::Level);
     }
 }
 
@@ -168,7 +168,7 @@ pub(super) fn populate_default_equipment_enchantments(sim: &mut Sim, i: usize, p
         // RANDOM: `random.nextInt(300) == 0`, on `level.getRandom()`.
         if sim.random.next_int(300) == 0 && sim.living(i).item(Slot::MainHand).is_some_and(|s| s.item == "minecraft:crossbow")
         {
-            sim.note(p, "a pillager's crossbow enchanted at spawn (`PILLAGER_SPAWN_CROSSBOW`) is not copied");
+            sim.mob_enchant_from_provider(i, Slot::MainHand, "minecraft:pillager_spawn_crossbow", special, Rng::Level);
         }
     }
     for slot in [Slot::Feet, Slot::Legs, Slot::Chest, Slot::Head] {

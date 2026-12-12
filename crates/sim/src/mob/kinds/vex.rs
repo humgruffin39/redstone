@@ -115,7 +115,7 @@ impl MobKind for Vex {
         // RANDOM: `enchantSpawnedWeapon`: `random.nextFloat() < 0.25F * getSpecialMultiplier()` on
         // `level.getRandom()`; the armor slots are empty and draw nothing.
         if sim.random.next_float() < 0.25 * special {
-            sim.note(at, "a vex's sword would be enchanted here, which the simulator does not copy");
+            sim.mob_enchant_from_provider(i, Slot::MainHand, "minecraft:mob_spawn_equipment", special, crate::enchant::Rng::Level);
         }
         sim.mob_finalize_spawn(i, reason);
     }

@@ -1091,6 +1091,7 @@ impl Sim {
             if !self.dragon(i).phase.is_sitting() && !recent {
                 let src = DamageSource { kind: "minecraft:mob_attack", direct: Some(me), causing: Some(me), at: None };
                 self.living_hurt(j, &src, 5.0);
+                self.ench_post_attack_effects(j, &src);
             }
         }
     }
@@ -1103,6 +1104,7 @@ impl Sim {
             if self.is_living(j) {
                 let src = DamageSource { kind: "minecraft:mob_attack", direct: Some(me), causing: Some(me), at: None };
                 self.living_hurt(j, &src, 10.0);
+                self.ench_post_attack_effects(j, &src);
             }
         }
     }

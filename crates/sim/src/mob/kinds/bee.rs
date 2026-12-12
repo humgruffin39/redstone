@@ -554,6 +554,7 @@ impl Sim {
         let dmg = self.living(i).attributes.value("minecraft:attack_damage") as i32 as f32;
         let hurt = if self.is_living(t) { self.living_hurt(t, &src, dmg) } else { self.hurt_with(t, &src, dmg) };
         if hurt {
+            self.ench_post_attack_effects(t, &src);
             if self.index_of(self.entities[t].uid).is_some() && self.is_living(t) {
                 self.living_mut(t).stingers += 1;
                 let poison = match self.difficulty_id() {

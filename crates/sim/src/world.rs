@@ -47,6 +47,11 @@ pub fn in_bounds(p: Pos) -> bool {
     (MIN_Y..=MAX_Y).contains(&p.y) && p.x.abs() < 30_000_000 && p.z.abs() < 30_000_000
 }
 
+/// `Level.isInSpawnableBounds`: within 20 000 000 up and down and the world's border lines.
+pub fn in_spawnable_bounds(p: Pos) -> bool {
+    (-20_000_000..20_000_000).contains(&p.y) && (-30_000_000..30_000_000).contains(&p.x) && (-30_000_000..30_000_000).contains(&p.z)
+}
+
 /// Blocks in 16-cube sections; everything not stored is air.
 pub struct Blocks {
     sections: FxMap<(i32, i32, i32), Box<[StateId; 4096]>>,

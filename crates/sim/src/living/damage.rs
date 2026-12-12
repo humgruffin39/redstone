@@ -5,7 +5,7 @@
 use super::{Slot, damage_in_tag, type_in_tag};
 use crate::Sim;
 use crate::entity::EntityKind;
-use crate::loot::{LootParams, enchantment_level};
+use crate::loot::LootParams;
 use crate::vibration::{Context, GameEvent, Source};
 
 /// Every damage type of `DamageTypes`.
@@ -91,12 +91,11 @@ impl DamageSource {
     }
 }
 
-/// `CombatRules.getDamageAfterAbsorb`, with no weapon to change how much the armor counts.
-fn after_armor(damage: f32, armor: f32, toughness: f32) -> f32 {
+/// `CombatRules.getDamageAfterAbsorb`'s armor fraction, before the weapon changes it.
+fn armor_fraction(damage: f32, armor: f32, toughness: f32) -> f32 {
     let toughness = 2.0f32 + toughness / 4.0f32;
     let real = (armor - damage / toughness).clamp(armor * 0.2f32, 20.0f32);
-    let fraction = real / 25.0f32;
-    damage * (1.0f32 - fraction)
+    real / 25.0f32
 }
 
 /// `CombatRules.getDamageAfterMagicAbsorb`.
@@ -125,16 +124,20 @@ impl Sim {
         self.living_hurt_server(i, src, amount)
     }
 
-    /// `Entity.isInvulnerableToBase`, as `LivingEntity.isInvulnerableTo` asks it. Enchantments
-    /// that make the wearer immune to a damage type are not among the vanilla ones.
-    pub(crate) fn living_invulnerable_to(&self, i: usize, src: &DamageSource) -> bool {
+    /// `LivingEntity.isInvulnerableTo`: the mob type's own reasons first (the breeze's and the
+    /// warden's come before the rest), then `Entity.isInvulnerableToBase`, then
+    /// `EnchantmentHelper.isImmuneToDamage`.
+    pub(crate) fn living_invulnerable_to(&mut self, i: usize, src: &DamageSource) -> bool {
+        if self.is_mob(i) && self.mob_kind(i).invulnerable_to(self, i, src) {
+            return true;
+        }
         let e = &self.entities[i];
         let l = self.living(i);
-        !e.alive
+        let base = !e.alive
             || (l.invulnerable || e.invulnerable_time > 0) && !src.is("minecraft:bypasses_invulnerability")
             || src.is("minecraft:is_fire") && l.info.fire_immune
-            || src.is("minecraft:is_fall") && type_in_tag(&l.id, "minecraft:fall_damage_immune")
-            || self.is_mob(i) && self.mob_kind(i).invulnerable_to(self, i, src)
+            || src.is("minecraft:is_fall") && type_in_tag(&l.id, "minecraft:fall_damage_immune");
+        base || self.ench_immune_to_damage(i, src)
     }
 
     /// `LivingEntity.hurtServer`.
@@ -329,6 +332,24 @@ impl Sim {
         }
     }
 
+    /// `DamageSource.getWeaponItem`: the direct entity's (`getWeaponItem`): a living one's main
+    /// hand, an arrow's weapon, a trident's own item.
+    pub(crate) fn source_weapon(&self, src: &DamageSource) -> Option<crate::world::Stack> {
+        let d = src.direct.and_then(|u| self.index_of(u))?;
+        if self.is_living(d) {
+            return Some(self.living(d).item(Slot::MainHand).cloned().unwrap_or_else(|| crate::world::Stack {
+                item: "minecraft:air".into(),
+                count: 0,
+                max: 64,
+                components: None,
+            }));
+        }
+        match self.entities[d].kind {
+            crate::entity::EntityKind::Arrow { .. } => self.arrow_weapon(d),
+            _ => None,
+        }
+    }
+
     /// `LivingEntity.actuallyHurt`.
     fn living_actually_hurt(&mut self, i: usize, src: &DamageSource, damage: f32) {
         if self.living_invulnerable_to(i, src) {
@@ -340,7 +361,13 @@ impl Sim {
             let l = self.living(i);
             let armor = l.attributes.value("minecraft:armor").floor() as i32 as f32;
             let toughness = l.attributes.value("minecraft:armor_toughness") as f32;
-            dmg = after_armor(dmg, armor, toughness);
+            // `CombatRules.getDamageAfterAbsorb`: the weapon (`source.getWeaponItem`) changes
+            // how much the armor counts (`armor_effectiveness`, breach).
+            let mut fraction = armor_fraction(dmg, armor, toughness);
+            if let Some(w) = self.source_weapon(src) {
+                fraction = self.ench_damage_value(&w, "minecraft:armor_effectiveness", i, src, fraction).clamp(0.0, 1.0);
+            }
+            dmg *= 1.0f32 - fraction;
         }
         dmg = self.after_magic_absorb(i, src, dmg);
         let l = self.living_mut(i);
@@ -388,35 +415,10 @@ impl Sim {
         if protection > 0.0 { after_magic(damage, protection) } else { damage }
     }
 
-    /// `EnchantmentHelper.getDamageProtection` for the vanilla protection enchantments, as their
-    /// `damage_protection` effects read: on each armor piece, protection gives a point a level,
-    /// the others two (three for feather falling) against their kind of damage.
-    fn damage_protection(&self, i: usize, src: &DamageSource) -> f32 {
-        let l = self.living(i);
-        let mut total = 0.0f32;
-        for slot in [Slot::Feet, Slot::Legs, Slot::Chest, Slot::Head, Slot::Body] {
-            let st = l.item(slot);
-            if st.is_none() {
-                continue;
-            }
-            let level = |id: &str| enchantment_level(st, id) as f32;
-            if !src.is("minecraft:bypasses_invulnerability") {
-                total += level("minecraft:protection");
-            }
-            if src.is("minecraft:is_fire") && !src.is("minecraft:bypasses_invulnerability") {
-                total += 2.0 * level("minecraft:fire_protection");
-            }
-            if src.is("minecraft:is_explosion") && !src.is("minecraft:bypasses_invulnerability") {
-                total += 2.0 * level("minecraft:blast_protection");
-            }
-            if src.is("minecraft:is_projectile") && !src.is("minecraft:bypasses_invulnerability") {
-                total += 2.0 * level("minecraft:projectile_protection");
-            }
-            if src.is("minecraft:is_fall") && !src.is("minecraft:bypasses_invulnerability") && slot == Slot::Feet {
-                total += 3.0 * level("minecraft:feather_falling");
-            }
-        }
-        total
+    /// `EnchantmentHelper.getDamageProtection`: the `damage_protection` effects of what entity
+    /// `i` wears.
+    fn damage_protection(&mut self, i: usize, src: &DamageSource) -> f32 {
+        self.ench_damage_protection(i, src)
     }
 
     /// `LivingEntity.knockback`.
@@ -546,6 +548,7 @@ impl Sim {
                 cube_size,
                 entity_data,
                 damage,
+                attacker: src.causing.and_then(|u| self.index_of(u)).filter(|&a| self.is_living(a)),
                 ..LootParams::block(self.entities[i].block_pos(), self.air())
             };
             let params = LootParams { state: None, ..params };
@@ -575,7 +578,12 @@ impl Sim {
         let last_hurt_by_player = false;
         if always || last_hurt_by_player {
             let at = self.entities[i].pos;
-            self.drop_experience(at, 0);
+            // `getExperienceReward(level, killer)`: the killer's `mob_experience` effects.
+            let amount = match src.causing.and_then(|u| self.index_of(u)) {
+                Some(k) => self.ench_mob_experience(k, i, 0),
+                None => 0,
+            };
+            self.drop_experience(at, amount);
         }
     }
 
@@ -669,24 +677,16 @@ impl Sim {
                 return;
             }
         }
+        // `LivingEntity.remove`: `triggerOnDeathMobEffects` before `Entity.remove`.
+        if self.is_living(i) {
+            self.living_death_mob_effects(i);
+        }
         self.entities[i].alive = false;
         self.entity_stop_riding(i);
         let passengers = self.entities[i].passengers.clone();
         for p in passengers {
             if let Some(j) = self.entities.iter().position(|e| e.uid == p) {
                 self.entity_stop_riding(j);
-            }
-        }
-        if self.is_living(i) {
-            // `onRemoval` then `triggerOnDeathMobEffects` for effects acting on death.
-            for id in ["minecraft:wind_charged", "minecraft:weaving", "minecraft:oozing"] {
-                if self.living(i).has_effect(id) {
-                    let p = self.entities[i].block_pos();
-                    self.note(
-                        p,
-                        format!("a dying entity with {id} sets off its effect, which the simulator does not copy"),
-                    );
-                }
             }
         }
     }
