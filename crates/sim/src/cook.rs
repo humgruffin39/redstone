@@ -100,8 +100,10 @@ impl Sim {
                     };
                     if result.count > 0 && fits {
                         if !lit {
-                            let fuel = items[1].as_ref().and_then(|f| self.p.data.item(&f.item)).and_then(|i| i.cooking_fuel);
-                            let (burn, speed) = fuel.unwrap_or((0, 1.0));
+                            let (burn, speed) = match items[1].clone() {
+                                Some(f) => self.fuel_burn(pos, s, &f.item),
+                                None => (0, 1.0),
+                            };
                             c.lit = burn;
                             c.lit_total = burn;
                             c.speed = speed;
@@ -175,6 +177,20 @@ impl Sim {
             }
             self.award_experience(at, reward);
         }
+    }
+
+    /// `getBurnDuration` and `getSpeedMultiplier` of fuel `item` in the furnace at `pos`
+    /// (`ResolvableInt.getFromItem` over `COOKING_FUEL`, in the container's loot context): a blast
+    /// furnace and a smoker burn it half as long, twice as fast, as the game data says.
+    fn fuel_burn(&mut self, pos: Pos, s: StateId, item: &str) -> (i32, f32) {
+        let Some(info) = self.p.data.item(item) else { return (0, 1.0) };
+        let Some(c) = info.cooking_fuel_component.clone() else { return info.cooking_fuel.unwrap_or((0, 1.0)) };
+        let params = crate::loot::LootParams { be: self.bes.get(pos).cloned(), ..crate::loot::LootParams::block(pos, s) };
+        let mut cx = Sim::loot_context(&params, None);
+        let burn = c.get("burn_time").map_or(0, |v| self.context_int(v, &mut cx));
+        let speed = c.get("speed_multiplier").map_or(1.0, |v| self.context_float(v, &mut cx));
+        self.loot_context_done(cx, pos, "how long the fuel burns");
+        (burn, speed)
     }
 
     /// `consumeFuel`: one fuel used; a fuel that leaves something behind, as a lava bucket its

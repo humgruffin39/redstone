@@ -661,86 +661,19 @@ impl Sim {
     pub(crate) fn composter_add_layer(&mut self, pos: Pos, item: &str) {
         let s = self.get(pos);
         let Some(provider) = self.p.data.item(item).and_then(|i| i.compost.clone()) else { return };
-        let layers = self.int_provider(&provider, s, pos);
+        // `compostable.layers().get(lootContext, 0)` with the block state and the middle of the
+        // block, drawing from the level's generator.
+        let params = crate::loot::LootParams::block(pos, s);
+        let mut cx = Sim::loot_context(&params, None);
+        let layers = self.context_int(&provider, &mut cx);
+        self.loot_context_done(cx, pos, "how many layers it adds");
         if layers > 0 {
-            let level = (self.p.index(s, P::Level) as i64 + layers).clamp(0, 7) as u32;
+            let level = (self.p.index(s, P::Level) as i32 + layers).clamp(0, 7) as u32;
             self.set_block(pos, self.p.with_index(s, P::Level, level), flag::ALL);
             if level == 7 {
                 self.schedule(pos, self.block(s), 20, crate::ticks::priority::NORMAL);
             }
         }
-    }
-
-    /// Evaluates a `ContextIntProvider` as the game writes it, for the kinds composting uses:
-    /// numbers, `constant`, `weighted_list` and `number_dispatcher` over `match_block` cases.
-    /// Chance draws come from the level's randomness and are noted.
-    fn int_provider(&mut self, v: &serde_json::Value, s: StateId, pos: Pos) -> i64 {
-        use serde_json::Value;
-        if let Some(n) = v.as_i64() {
-            return n;
-        }
-        let ty = v.get("type").and_then(Value::as_str).unwrap_or("").trim_start_matches("minecraft:");
-        match ty {
-            "constant" => v.get("value").and_then(Value::as_f64).unwrap_or(0.0) as i64,
-            "weighted_list" => {
-                let entries: Vec<(&Value, u64)> = v
-                    .get("distribution")
-                    .and_then(Value::as_array)
-                    .map(|a| a.iter().filter_map(|e| Some((e.get("data")?, e.get("weight")?.as_u64()?))).collect())
-                    .unwrap_or_default();
-                let total: u64 = entries.iter().map(|e| e.1).sum();
-                if entries.len() > 1 {
-                    self.chance(pos, "how many layers it adds is drawn by chance");
-                }
-                // `WeightedList.getRandom`.
-                let mut roll = if total > 0 { self.random.next_int(total as i32) as u64 } else { 0 };
-                for (data, w) in entries {
-                    if roll < w {
-                        return self.int_provider(&data.clone(), s, pos);
-                    }
-                    roll -= w;
-                }
-                0
-            }
-            "number_dispatcher" => {
-                let cases = v.get("cases").and_then(Value::as_array).cloned().unwrap_or_default();
-                for c in cases {
-                    if c.get("condition").is_some_and(|cond| self.block_matches(cond, s))
-                        && let Some(val) = c.get("value")
-                    {
-                        return self.int_provider(val, s, pos);
-                    }
-                }
-                match v.get("default") {
-                    Some(d) => self.int_provider(&d.clone(), s, pos),
-                    None => 0,
-                }
-            }
-            _ => {
-                self.note(pos, format!("uses a number provider of type {ty}, which the simulator does not copy"));
-                0
-            }
-        }
-    }
-
-    /// A `match_block` loot condition on the block itself.
-    fn block_matches(&self, cond: &serde_json::Value, s: StateId) -> bool {
-        use serde_json::Value;
-        if cond.get("type").and_then(Value::as_str) != Some("minecraft:match_block") {
-            return false;
-        }
-        let id = &self.p.info(s).id;
-        let block_ok = match cond.get("blocks") {
-            Some(Value::String(b)) => b == id,
-            Some(Value::Array(a)) => a.iter().any(|b| b.as_str() == Some(id)),
-            _ => true,
-        };
-        let name = self.p.data.name(s);
-        let props: Vec<&str> = name.split_once('[').map_or("", |(_, r)| r.trim_end_matches(']')).split(',').collect();
-        let props_ok = cond.get("state").and_then(Value::as_object).is_none_or(|m| {
-            m.iter().all(|(k, want)| want.as_str().is_some_and(|w| props.contains(&format!("{k}={w}").as_str())))
-        });
-        block_ok && props_ok
     }
 
     /// `CrafterBlockEntity.serverTick`.

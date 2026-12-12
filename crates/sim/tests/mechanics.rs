@@ -778,6 +778,24 @@ fn a_furnace_smelts_in_200_ticks_and_lights_while_it_burns() {
     assert_eq!(dispenser_items(&t, (0, 1, 0)), vec![("raw_iron".to_string(), 1), ("iron_ingot".to_string(), 1)]);
 }
 
+/// `getBurnDuration` and `getSpeedMultiplier` over coal's `COOKING_FUEL` in a blast furnace:
+/// `cooking/time_coal` divides 1600 by 2 and `cooking/speed_default` gives 2 where
+/// `block/fast_cooking` matches, so the 200-tick blasting recipe takes `ceil(200 / 2)` = 100.
+#[test]
+fn a_blast_furnace_burns_coal_twice_as_fast() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 1, 0), "blast_furnace[facing=north]");
+    let tag = rdk_core::nbt::from_snbt(
+        r#"{cooking_total_time:200,Items:[{Slot:0b,id:"minecraft:raw_iron",count:2},{Slot:1b,id:"minecraft:coal",count:1}]}"#,
+    )
+    .unwrap();
+    t.sim.load_block_entity(Pos::new(0, 1, 0), tag);
+    t.sim.run(99);
+    assert_eq!(dispenser_items(&t, (0, 1, 0)), vec![("raw_iron".to_string(), 2)]);
+    t.sim.run(1);
+    assert_eq!(dispenser_items(&t, (0, 1, 0)), vec![("raw_iron".to_string(), 1), ("iron_ingot".to_string(), 1)]);
+}
+
 #[test]
 fn snow_stays_on_a_full_block_and_vines_and_bamboo_go_with_their_support() {
     let mut t = T::new(Wires::Vanilla);
