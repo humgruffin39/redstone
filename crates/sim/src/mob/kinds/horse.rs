@@ -30,6 +30,8 @@ use crate::vibration::{Context, GameEvent, Source};
 use crate::world::Stack;
 use std::any::Any;
 
+mod camel;
+
 /// Which equine an [`Equine`] kind is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EquineType {
@@ -40,10 +42,12 @@ pub enum EquineType {
     ZombieHorse,
     Llama,
     TraderLlama,
+    Camel,
+    CamelHusk,
 }
 
 /// The kind of every equine type: `minecraft:horse`, `donkey`, `mule`, `skeleton_horse`,
-/// `zombie_horse`, `llama` and `trader_llama`.
+/// `zombie_horse`, `llama`, `trader_llama`, `camel` and `camel_husk`.
 #[derive(Debug)]
 pub struct Equine(pub EquineType);
 
@@ -93,6 +97,12 @@ pub struct HorseExt {
     trap_goal_stale: bool,
     /// `TraderLlama.despawnDelay`.
     pub despawn_delay: i32,
+    /// `Camel.LAST_POSE_CHANGE_TICK`: the game time it last stood up, or less that it last sat
+    /// down.
+    pub camel_pose_tick: i64,
+    /// `Camel.DASH` and `dashCooldown`.
+    pub dashing: bool,
+    pub dash_cooldown: i32,
 }
 
 impl Default for HorseExt {
@@ -118,6 +128,9 @@ impl Default for HorseExt {
             trap_time: 0,
             trap_goal_stale: false,
             despawn_delay: DEFAULT_DESPAWN_DELAY,
+            camel_pose_tick: 0,
+            dashing: false,
+            dash_cooldown: 0,
         }
     }
 }
@@ -152,6 +165,8 @@ fn equine_type(sim: &Sim, i: usize) -> Option<EquineType> {
         "minecraft:zombie_horse" => EquineType::ZombieHorse,
         "minecraft:llama" => EquineType::Llama,
         "minecraft:trader_llama" => EquineType::TraderLlama,
+        "minecraft:camel" => EquineType::Camel,
+        "minecraft:camel_husk" => EquineType::CamelHusk,
         _ => return None,
     })
 }
@@ -166,9 +181,14 @@ impl EquineType {
         matches!(self, EquineType::Donkey | EquineType::Mule | EquineType::Llama | EquineType::TraderLlama)
     }
 
-    /// `canPerformRearing`: not a llama.
+    /// `Camel`, which `CamelHusk` extends.
+    fn is_camel(self) -> bool {
+        matches!(self, EquineType::Camel | EquineType::CamelHusk)
+    }
+
+    /// `canPerformRearing`: not a llama or a camel.
     fn can_perform_rearing(self) -> bool {
-        !self.is_llama()
+        !self.is_llama() && !self.is_camel()
     }
 
     /// `getEatingSound` is not null: all but the skeleton horse.
@@ -205,6 +225,8 @@ impl EquineType {
             EquineType::ZombieHorse => "minecraft:zombie_horse",
             EquineType::Llama => "minecraft:llama",
             EquineType::TraderLlama => "minecraft:trader_llama",
+            EquineType::Camel => "minecraft:camel",
+            EquineType::CamelHusk => "minecraft:camel_husk",
         }
     }
 }
@@ -326,6 +348,8 @@ fn randomize_attributes(sim: &mut Sim, i: usize, t: EquineType) {
             set.push(("minecraft:jump_strength", generate_zombie_horse_jump_strength(&mut || r.next_double())));
             set.push(("minecraft:movement_speed", generate_zombie_horse_speed(&mut || r.next_double())));
         }
+        // `AbstractHorse`'s, which draws nothing.
+        EquineType::Camel | EquineType::CamelHusk => {}
     }
     sim.random = r;
     for (attr, v) in set {
@@ -473,10 +497,12 @@ fn equippable(sim: &Sim, st: &Stack) -> Option<(Slot, bool, Allowed)> {
     None
 }
 
-/// `canUseSlot`: a donkey or a mule takes a saddle only alive, grown and tamed; the other types
-/// override it to take anything.
+/// `canUseSlot`: a donkey, a mule or a camel takes a saddle only alive, grown and tamed; the
+/// other types override it to take anything.
 fn can_use_slot(sim: &Sim, i: usize, t: EquineType, slot: Slot) -> bool {
-    if matches!(t, EquineType::Donkey | EquineType::Mule) && slot == Slot::Saddle {
+    if matches!(t, EquineType::Donkey | EquineType::Mule | EquineType::Camel | EquineType::CamelHusk)
+        && slot == Slot::Saddle
+    {
         return sim.is_alive(i) && !sim.mob(i).is_baby() && ext(sim, i).tamed;
     }
     true
@@ -655,7 +681,7 @@ fn animal_interact(sim: &mut Sim, i: usize, p: usize, hand: Slot, t: EquineType)
     let Some(st) = held(sim, p, hand) else { return false };
     if sim.animal_is_food(i, &st) {
         let age = sim.mob(i).age;
-        let can_fall_in_love = t != EquineType::ZombieHorse && sim.mob(i).in_love <= 0;
+        let can_fall_in_love = !matches!(t, EquineType::ZombieHorse | EquineType::CamelHusk) && sim.mob(i).in_love <= 0;
         if age == 0 && can_fall_in_love {
             consume_held(sim, p, hand);
             sim.animal_set_in_love(i, Some(p));
@@ -707,6 +733,9 @@ fn abstract_horse_interact(sim: &mut Sim, i: usize, p: usize, hand: Slot, t: Equ
 
 /// `mobInteract` of each type.
 fn mob_interact(sim: &mut Sim, i: usize, p: usize, hand: Slot, t: EquineType) -> bool {
+    if t.is_camel() {
+        return camel::mob_interact(sim, i, p, hand, t);
+    }
     let tamed = ext(sim, i).tamed;
     if t == EquineType::SkeletonHorse {
         return tamed && abstract_horse_interact(sim, i, p, hand, t);
@@ -750,8 +779,8 @@ fn mob_interact(sim: &mut Sim, i: usize, p: usize, hand: Slot, t: EquineType) ->
 
 /// `Mob.interact` for one hand.
 fn interact(sim: &mut Sim, i: usize, p: usize, hand: Slot, t: EquineType) -> bool {
-    if t == EquineType::ZombieHorse {
-        // `ZombieHorse.interact`: any click keeps it.
+    if matches!(t, EquineType::ZombieHorse | EquineType::CamelHusk) {
+        // `ZombieHorse.interact` and `CamelHusk.interact`: any click keeps it.
         sim.mob_mut(i).persistent = true;
     }
     if !sim.is_alive(i) {
@@ -1287,6 +1316,9 @@ impl Equine {
 
 impl MobKind for Equine {
     fn register_goals(&self, sim: &mut Sim, i: usize) {
+        if self.0.is_camel() {
+            return;
+        }
         if self.0.is_llama() {
             self.register_llama_goals(sim, i);
         } else {
@@ -1298,8 +1330,62 @@ impl MobKind for Equine {
         Some(Box::new(HorseExt::default()))
     }
 
-    /// `Llama`'s constructor: `navigation.setRequiredPathLength(40.0F)`.
+    fn make_brain(&self, sim: &mut Sim, i: usize) -> Option<crate::mob::brain::Brain> {
+        if self.0.is_camel() { camel::make_brain(sim, i) } else { None }
+    }
+
+    fn move_kind(&self) -> crate::mob::MoveKind {
+        if self.0.is_camel() { crate::mob::MoveKind::Custom } else { crate::mob::MoveKind::Default }
+    }
+
+    fn look_kind(&self) -> crate::mob::control::LookKind {
+        if self.0.is_camel() {
+            crate::mob::control::LookKind::Custom
+        } else {
+            crate::mob::control::LookKind::Default { reset_x_rot: true }
+        }
+    }
+
+    fn custom_move_tick(&self, sim: &mut Sim, i: usize) {
+        camel::move_tick(sim, i);
+    }
+
+    fn custom_look_tick(&self, sim: &mut Sim, i: usize) {
+        camel::look_tick(sim, i);
+    }
+
+    /// `CamelBodyRotationControl`: not while it will not move.
+    fn body_control_enabled(&self, sim: &Sim, i: usize) -> bool {
+        !self.0.is_camel() || !camel::refuse_to_move(sim, i)
+    }
+
+    /// `Camel.travel`.
+    fn travel(&self, sim: &mut Sim, i: usize, input: [f64; 3]) -> bool {
+        if !self.0.is_camel() {
+            return false;
+        }
+        camel::travel(sim, i, input);
+        true
+    }
+
+    /// `Camel.actuallyHurt`: it stands up at once first.
+    fn replaces_actually_hurt(&self, sim: &mut Sim, i: usize, _src: &DamageSource, _damage: f32) -> bool {
+        if self.0.is_camel() {
+            camel::stand_up_instantly(sim, i);
+        }
+        false
+    }
+
+    /// `Llama`'s constructor: `navigation.setRequiredPathLength(40.0F)`; `Camel`'s: the
+    /// navigation floats and walks over fences, and a camel is always tamed (`isTamed`).
     fn construct(&self, sim: &mut Sim, i: usize) {
+        if self.0.is_camel() {
+            ext_mut(sim, i).tamed = true;
+            if let Some(n) = sim.mob_mut(i).nav.as_mut() {
+                n.set_can_float(true);
+                n.set_can_walk_over_fences(true);
+            }
+        }
         if self.0.is_llama() {
             let pm = sim.path_mob(i);
             if let Some(n) = sim.mob_mut(i).nav.as_mut() {
@@ -1312,6 +1398,13 @@ impl MobKind for Equine {
     /// `AgeableMob`'s and `Mob`'s. The group data a lone spawn makes has a group size of 0, so
     /// `AgeableMob` draws no baby.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
+        if self.0.is_camel() {
+            // `CamelAi.initMemories` (nothing), standing since long ago, then `AbstractHorse`'s,
+            // whose attributes draw nothing.
+            camel::reset_to_full_stand(sim, i);
+            sim.mob_finalize_spawn(i, reason);
+            return;
+        }
         match self.0 {
             EquineType::Horse => {
                 // RANDOM: `Util.getRandom(Variant.values(), random)`, then
@@ -1424,6 +1517,10 @@ impl MobKind for Equine {
 
     /// After the goal selectors: a trap goal that turned itself off goes.
     fn custom_server_ai_step(&self, sim: &mut Sim, i: usize) {
+        if self.0.is_camel() {
+            camel::server_ai_step(sim, i);
+            return;
+        }
         if ext(sim, i).trap_goal_stale {
             ext_mut(sim, i).trap_goal_stale = false;
             if !ext(sim, i).trap {
@@ -1459,6 +1556,9 @@ impl MobKind for Equine {
         if !e.standing {
             e.allow_stand_sliding = false;
         }
+        if self.0.is_camel() {
+            camel::tick(sim, i);
+        }
     }
 
     /// `AbstractHorse.hurtServer`: when hurt, a one in three chance to rear.
@@ -1475,22 +1575,77 @@ impl MobKind for Equine {
         match self.0 {
             EquineType::ZombieHorse => zombie_horse_food(sim, stack),
             EquineType::Llama | EquineType::TraderLlama => llama_food(sim, stack),
+            EquineType::Camel => item_in_tag(sim, stack, "minecraft:camel_food"),
+            EquineType::CamelHusk => item_in_tag(sim, stack, "minecraft:camel_husk_food"),
             _ => horse_food(sim, stack),
         }
     }
 
-    /// `ZombieHorse.removeWhenFarAway`: always.
+    /// `ZombieHorse.removeWhenFarAway` and `CamelHusk`'s: always.
     fn removes_when_far_away(&self, _sim: &Sim, _i: usize, _dist_sqr: f64) -> bool {
-        self.0 == EquineType::ZombieHorse
+        matches!(self.0, EquineType::ZombieHorse | EquineType::CamelHusk)
     }
 
+    /// `getBreedOffspring`: none for a camel husk.
     fn breed_offspring(&self, sim: &mut Sim, i: usize, partner: usize) -> Option<usize> {
+        if self.0 == EquineType::CamelHusk {
+            return None;
+        }
         self.offspring(sim, i, partner)
     }
 
-    /// `AbstractHorse.BABY_SCALE` for the horses; the chested ones and llamas are half size.
+    /// `AbstractHorse.BABY_SCALE` for the horses; the chested ones and llamas are half size,
+    /// camels `Camel.BABY_SCALE`.
     fn age_scale(&self) -> f32 {
-        if self.0.is_chested() { 0.5 } else { 0.7 }
+        if self.0.is_camel() {
+            camel::BABY_SCALE
+        } else if self.0.is_chested() {
+            0.5
+        } else {
+            0.7
+        }
+    }
+
+    /// `Camel.BABY_STANDING_DIMENSIONS`.
+    fn baby_dims(&self) -> Option<(f32, f32, f32)> {
+        self.0.is_camel().then_some(camel::BABY_STANDING)
+    }
+
+    /// `Camel.getDefaultDimensions`: lower while it sits.
+    fn dims(&self, m: &crate::mob::MobState, base: (f32, f32, f32)) -> (f32, f32, f32) {
+        if !self.0.is_camel() {
+            return base;
+        }
+        let sitting = m.ext.as_ref().and_then(|e| e.as_any().downcast_ref::<HorseExt>()).is_some_and(|h| h.camel_pose_tick < 0);
+        if !sitting {
+            return base;
+        }
+        camel::dims_for(m.is_baby(), true, base)
+    }
+
+    /// `Camel.MAX_HEAD_Y_ROT`.
+    fn max_head_y_rot(&self, _sim: &Sim, _i: usize) -> f32 {
+        if self.0.is_camel() { 30.0 } else { 75.0 }
+    }
+
+    /// `CamelHusk.canBeABaby`.
+    fn can_be_a_baby(&self) -> bool {
+        self.0 != EquineType::CamelHusk
+    }
+
+    /// `CamelHusk.canFallInLove`: never.
+    fn can_fall_in_love(&self, sim: &Sim, i: usize) -> bool {
+        self.0 != EquineType::CamelHusk && sim.mob(i).in_love <= 0
+    }
+
+    /// `Camel.canAddPassenger`: up to two riders (it checks before adding, so a third fits).
+    fn can_add_passenger(&self, sim: &Sim, i: usize, _passenger: usize) -> bool {
+        if self.0.is_camel() { sim.entities[i].passengers.len() <= 2 } else { sim.entities[i].passengers.is_empty() }
+    }
+
+    /// `CamelHusk.chargeSpeedModifier`.
+    fn charge_speed_modifier(&self, _sim: &Sim, _i: usize) -> f32 {
+        if self.0 == EquineType::CamelHusk { 4.0 } else { 1.0 }
     }
 
     /// `AbstractHorse.canMate` (never), `Horse`'s and `Donkey`'s (a horse or a donkey), `Llama`'s
@@ -1504,6 +1659,8 @@ impl MobKind for Equine {
                 matches!(equine_type(sim, partner), Some(EquineType::Horse | EquineType::Donkey))
             }
             EquineType::Llama | EquineType::TraderLlama => sim.entity_is_class(partner, "Llama"),
+            // `instanceof Camel`, which a camel husk is, though it never mates itself.
+            EquineType::Camel => equine_type(sim, partner).is_some_and(EquineType::is_camel),
             _ => false,
         };
         ok && can_parent(sim, i) && can_parent(sim, partner)
@@ -1577,7 +1734,7 @@ impl MobKind for Equine {
 
     /// `ZombieHorse.isMobControlled`: a mob rides in front.
     fn horse_is_mob_controlled(&self, sim: &Sim, i: usize) -> bool {
-        self.0 == EquineType::ZombieHorse
+        matches!(self.0, EquineType::ZombieHorse | EquineType::CamelHusk)
             && sim.entities[i].passengers.first().and_then(|u| sim.index_of(*u)).is_some_and(|j| sim.is_mob(j))
     }
 

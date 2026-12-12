@@ -422,7 +422,6 @@ impl Sim {
         {
             self.entity_start_riding(pi, c, false);
         }
-        self.note(p, "a camel husk's own AI is not copied; the jockey sits on a plain mob");
     }
 
     /// `Drowned.finalizeSpawn` after `Zombie`'s: a nautilus shell now and then, and a

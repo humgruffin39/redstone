@@ -625,3 +625,115 @@ fn skeleton_horses_ignore_untamed_clicks() {
     assert!(t.sim.horse_interact(h, p));
     assert_eq!(t.sim.vehicle_of(p), Some(h));
 }
+
+// --- camels ------------------------------------------------------------------------------------
+
+fn height(t: &T, uid: u64) -> f32 {
+    let i = t.sim.entity_index(uid).unwrap();
+    t.sim.entities()[i].size().1
+}
+
+/// `Camel.finalizeSpawn`: `CamelAi.initMemories` and `AbstractHorse.randomizeAttributes` draw
+/// nothing, so only `Mob`'s draws come from the level. It starts as if it stood up long ago,
+/// which at the start of the world is still mid-transition; a camel is always tamed.
+#[test]
+fn summoning_a_camel_draws_only_the_mob_finalize() {
+    let mut t = T::new();
+    let mut r = t.sim.level_random();
+    let c = t.summon("camel", [0.5, 1.0, 0.5]);
+    mob_finalize(&mut r);
+    assert_eq!(t.sim.level_random().next_long(), r.next_long());
+    assert!(t.state(c).tamed);
+    assert_eq!(height(&t, c), 2.375);
+    t.sim.run(60);
+    assert_eq!(t.sim.camel_pose(c), Some((false, false)));
+}
+
+/// `Camel.sitDown`: the sound's pitch is drawn, it is 1.43 lower, and for two seconds it is
+/// sitting down; hurt, it stands up at once (`actuallyHurt`'s `standUpInstantly`).
+#[test]
+fn a_sitting_camel_is_lower_and_stands_up_when_hurt() {
+    let mut t = T::new();
+    let c = t.summon("camel", [0.5, 1.0, 0.5]);
+    t.sim.run(60);
+    let mut r = t.sim.entity_random(c).unwrap();
+    t.sim.camel_set_sitting(c, true);
+    r.next_float();
+    r.next_float();
+    assert_eq!(t.sim.entity_random(c).unwrap().next_long(), r.next_long());
+    assert_eq!(t.sim.camel_pose(c), Some((true, true)));
+    assert!((height(&t, c) - (2.375 - 1.43f32)).abs() < 1e-6);
+    t.sim.run(41);
+    assert_eq!(t.sim.camel_pose(c), Some((true, false)));
+    assert!(t.sim.damage_entity(c, "generic", 1.0));
+    assert_eq!(t.sim.camel_pose(c).map(|p| p.0), Some(false));
+    assert_eq!(height(&t, c), 2.375);
+}
+
+/// `Camel.tick`: a sitting camel in water stands up at once.
+#[test]
+fn a_sitting_camel_stands_up_in_water() {
+    let mut t = T::new();
+    let c = t.summon("camel", [0.5, 1.0, 0.5]);
+    t.sim.run(60);
+    t.sim.camel_set_sitting(c, true);
+    t.put((0, 1, 0), "water");
+    t.sim.run(2);
+    assert_eq!(t.sim.camel_pose(c).map(|p| p.0), Some(false));
+}
+
+/// `Camel.handleEating`: a grown camel (always tamed) fed a cactus falls in love, the eating
+/// sound's pitch drawn; two in love make a baby camel.
+#[test]
+fn camels_fed_cactus_breed() {
+    let mut t = T::new();
+    let a = t.summon("camel", [0.5, 1.0, 0.5]);
+    let b = t.summon("camel", [3.5, 1.0, 0.5]);
+    let p = t.player([2.0, 1.0, 4.5], Some("minecraft:cactus"), 2);
+    let mut r = t.sim.entity_random(a).unwrap();
+    assert!(t.sim.horse_interact(a, p));
+    r.next_float();
+    r.next_float();
+    assert_eq!(t.sim.entity_random(a).unwrap().next_long(), r.next_long());
+    assert_eq!(t.held(p), Some(1));
+    assert!(t.sim.horse_interact(b, p));
+    for _ in 0..600 {
+        t.sim.run(1);
+        if t.count_of("minecraft:camel") == 3 {
+            break;
+        }
+    }
+    assert_eq!(t.count_of("minecraft:camel"), 3);
+}
+
+/// `Camel.mobInteract`: a saddle goes on, then two players get on and a third does not.
+#[test]
+fn a_saddled_camel_carries_two() {
+    let mut t = T::new();
+    let c = t.summon("camel", [0.5, 1.0, 0.5]);
+    t.sim.run(1);
+    let p = t.player([1.5, 1.0, 0.5], Some("minecraft:saddle"), 1);
+    assert!(t.sim.horse_interact(c, p));
+    assert_eq!(t.sim.living_by_id(c).unwrap().equipment[7].as_ref().unwrap().item, "minecraft:saddle");
+    let q = t.player([1.5, 1.0, 1.5], None, 0);
+    let s = t.player([1.5, 1.0, 2.5], None, 0);
+    assert!(t.sim.horse_interact(c, p));
+    assert!(t.sim.horse_interact(c, q));
+    assert!(!t.sim.horse_interact(c, s));
+    assert_eq!(t.sim.vehicle_of(p), Some(c));
+    assert_eq!(t.sim.vehicle_of(q), Some(c));
+    assert_eq!(t.sim.vehicle_of(s), None);
+}
+
+/// `CamelHusk`: never a baby, never in love, kept once a player clicks it, and gone when far
+/// from players.
+#[test]
+fn a_camel_husk_never_breeds_and_is_kept_once_clicked() {
+    let mut t = T::new();
+    let c = t.summon("camel_husk", [0.5, 1.0, 0.5]);
+    let p = t.player([2.0, 1.0, 4.5], Some("minecraft:rabbit_foot"), 2);
+    t.sim.horse_interact(c, p);
+    assert!(t.sim.mob_by_id(c).unwrap().in_love <= 0);
+    assert!(t.sim.mob_by_id(c).unwrap().persistent);
+    assert!(!t.sim.mob_by_id(c).unwrap().is_baby());
+}
