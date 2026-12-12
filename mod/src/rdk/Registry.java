@@ -113,6 +113,12 @@ final class Registry {
         o.add("trial_spawners", trialSpawners());
         o.add("enchantments", enchantments());
         o.add("enchantment_providers", enchantmentProviders());
+        o.add("villager_trades", registryJson(net.minecraft.core.registries.Registries.VILLAGER_TRADE, net.minecraft.world.item.trading.VillagerTrade.CODEC));
+        o.add("trade_sets", registryJson(net.minecraft.core.registries.Registries.TRADE_SET, net.minecraft.world.item.trading.TradeSet.CODEC));
+        o.add("potions", registryIds(net.minecraft.core.registries.BuiltInRegistries.POTION));
+        o.add("item_modifiers", registryJson(net.minecraft.core.registries.Registries.ITEM_MODIFIER, net.minecraft.world.level.storage.loot.functions.LootItemFunctions.TYPED_CODEC));
+        o.add("context_int_providers", registryJson(net.minecraft.core.registries.Registries.CONTEXT_INT_PROVIDER, net.minecraft.world.level.storage.loot.providers.number.ints.ContextIntProviders.DIRECT_CODEC));
+        o.add("context_float_providers", registryJson(net.minecraft.core.registries.Registries.CONTEXT_FLOAT_PROVIDER, net.minecraft.world.level.storage.loot.providers.number.floats.ContextFloatProviders.DIRECT_CODEC));
         JsonObject registryTags = new JsonObject();
         registryTags.add("minecraft:enchantment", tagsOf(net.minecraft.core.registries.Registries.ENCHANTMENT));
         registryTags.add("minecraft:instrument", tagsOf(net.minecraft.core.registries.Registries.INSTRUMENT));
@@ -120,6 +126,7 @@ final class Registry {
         registryTags.add("minecraft:entity_type", tagsOf(net.minecraft.core.registries.Registries.ENTITY_TYPE));
         registryTags.add("minecraft:damage_type", tagsOf(net.minecraft.core.registries.Registries.DAMAGE_TYPE));
         registryTags.add("minecraft:mob_effect", tagsOf(net.minecraft.core.registries.Registries.MOB_EFFECT));
+        registryTags.add("minecraft:villager_trade", tagsOf(net.minecraft.core.registries.Registries.VILLAGER_TRADE));
         o.add("registry_tags", registryTags);
         JsonArray faces = new JsonArray();
         for (List<Integer> f : FACES) {
@@ -606,6 +613,37 @@ final class Registry {
             var json = net.minecraft.world.item.enchantment.providers.EnchantmentProvider.DIRECT_CODEC.encodeStart(ops, h.value()).result();
             json.ifPresent(j -> out.add(h.key().identifier().toString(), j));
         });
+        return out;
+    }
+
+    /**
+     * Every element of a registry the server loaded with its data, as {@code codec} writes it,
+     * by id; references to other registries' elements stay ids. The reloadable registries (item
+     * modifiers, the number providers loot data loads) are read too.
+     */
+    private static <T> JsonObject registryJson(net.minecraft.resources.ResourceKey<? extends net.minecraft.core.Registry<T>> key, com.mojang.serialization.Codec<T> codec) {
+        JsonObject out = new JsonObject();
+        net.minecraft.core.HolderLookup.Provider[] sources = {Rdk.server.registryAccess(), Rdk.server.reloadableRegistries().lookup()};
+        for (var source : sources) {
+            var ops = source.createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
+            var registry = source.lookup(key);
+            if (registry.isEmpty()) {
+                continue;
+            }
+            registry.get().listElements().sorted(java.util.Comparator.comparing(h -> h.key().identifier().toString())).forEach(h -> {
+                var json = codec.encodeStart(ops, h.value()).result();
+                json.ifPresent(j -> out.add(h.key().identifier().toString(), j));
+            });
+        }
+        return out;
+    }
+
+    /** The ids of a built-in registry, in its order. */
+    private static <T> JsonArray registryIds(net.minecraft.core.Registry<T> registry) {
+        JsonArray out = new JsonArray();
+        for (T value : registry) {
+            out.add(registry.getKey(value).toString());
+        }
         return out;
     }
 
