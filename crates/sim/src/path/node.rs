@@ -64,6 +64,12 @@ impl Node {
         (xd * xd + yd * yd + zd * zd).sqrt()
     }
 
+    /// `Node.distanceToXZ`, in floats.
+    pub fn distance_to_xz(&self, x: i32, z: i32) -> f32 {
+        let (xd, zd) = ((x - self.x) as f32, (z - self.z) as f32);
+        (xd * xd + zd * zd).sqrt()
+    }
+
     /// `Node.distanceManhattan`, in floats.
     pub fn distance_manhattan(&self, x: i32, y: i32, z: i32) -> f32 {
         let (xd, yd, zd) = ((x - self.x).abs() as f32, (y - self.y).abs() as f32, (z - self.z).abs() as f32);

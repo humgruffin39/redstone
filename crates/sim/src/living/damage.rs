@@ -134,6 +134,7 @@ impl Sim {
             || (l.invulnerable || e.invulnerable_time > 0) && !src.is("minecraft:bypasses_invulnerability")
             || src.is("minecraft:is_fire") && l.info.fire_immune
             || src.is("minecraft:is_fall") && type_in_tag(&l.id, "minecraft:fall_damage_immune")
+            || self.is_mob(i) && self.mob_kind(i).invulnerable_to(self, i, src)
     }
 
     /// `LivingEntity.hurtServer`.

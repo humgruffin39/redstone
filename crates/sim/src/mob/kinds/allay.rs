@@ -20,7 +20,7 @@ use crate::mob::container::SimpleContainer;
 use crate::mob::control::LookKind;
 use crate::mob::{MobExt, MobKind, MobOptions, MoveKind};
 use crate::path::NavKind;
-use crate::vibration::{Context, GameEvent, Source, containing};
+use crate::vibration::{Context, GameEvent, VibrationInfo, containing};
 use crate::world::Stack;
 use rdk_core::Pos;
 use std::any::Any;
@@ -541,11 +541,10 @@ impl MobKind for Allay {
         sim: &mut Sim,
         i: usize,
         at: Pos,
-        event: GameEvent,
-        _source: Option<Source>,
+        info: VibrationInfo,
         _distance: f32,
     ) {
-        if event == GameEvent::NoteBlockPlay {
+        if info.event == GameEvent::NoteBlockPlay {
             hear_noteblock(sim, i, at);
         }
     }

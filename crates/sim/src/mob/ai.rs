@@ -431,7 +431,7 @@ impl Sim {
     }
 
     /// `requiresCustomPersistence`: riding something, on a leash, or by the type's own.
-    fn mob_requires_custom_persistence(&self, i: usize) -> bool {
+    pub(crate) fn mob_requires_custom_persistence(&self, i: usize) -> bool {
         self.entities[i].vehicle.is_some()
             || self.mob(i).leash_holder.is_some()
             || self.mob_kind(i).requires_custom_persistence(self, i)

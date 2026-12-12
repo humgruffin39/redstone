@@ -22,6 +22,8 @@ pub struct Player {
     pub game_master: bool,
     /// A creative player: `preventsBlockDrops` and `instabuild`.
     pub creative: bool,
+    /// Its `WardenSpawnTracker`.
+    pub warden_tracker: crate::sculk::WardenSpawnTracker,
 }
 
 /// Classes whose `useWithoutItem` only opens a screen.

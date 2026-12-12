@@ -19,6 +19,8 @@ pub struct PlayerState {
     pub crouching: bool,
     /// `isSwimming`, as its client would set it (sprinting under water).
     pub swimming: bool,
+    /// `ServerPlayer.wardenSpawnTracker`.
+    pub warden_tracker: crate::sculk::WardenSpawnTracker,
 }
 
 /// Options for [`Sim::add_player`].
@@ -49,6 +51,7 @@ impl Sim {
             spectator: opts.spectator,
             crouching: opts.crouching,
             swimming: false,
+            warden_tracker: Default::default(),
         });
         l.equipment[Slot::MainHand as usize] = opts.main_hand.clone();
         l.equipment[Slot::OffHand as usize] = opts.off_hand.clone();

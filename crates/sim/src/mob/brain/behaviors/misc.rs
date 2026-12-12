@@ -510,6 +510,9 @@ pub enum LookFilter {
     Category(MobCategory),
     /// `create(Predicate, maxDist)`: a test of the other entity.
     Pred(fn(&Sim, usize) -> bool),
+    /// `create(Predicate, maxDist)` with a predicate that knows the looker: a test of the
+    /// looker and the other entity.
+    PredOf(fn(&Sim, usize, usize) -> bool),
 }
 
 /// `SetEntityLookTarget`: looks at the nearest visible entity that passes the filter, within a
@@ -549,6 +552,7 @@ impl Trigger for SetEntityLookTarget {
                 LookFilter::Type(t) => s.entity_type_id(j) == t,
                 LookFilter::Category(c) => mob_category(&s.entity_type_id(j)) == c,
                 LookFilter::Pred(p) => p(s, j),
+                LookFilter::PredOf(p) => p(s, me, j),
             };
             let uid = s.entities[j].uid;
             pass && s.dist_sqr_between(j, me) <= max && !s.entities[me].passengers.contains(&uid)

@@ -70,7 +70,7 @@ impl Sim {
             }
         }
         // `canRide`: nobody here sneaks.
-        let can_ride = self.entities[p].boarding_cooldown <= 0;
+        let can_ride = self.entities[p].boarding_cooldown <= 0 && (!self.is_mob(p) || self.mob_kind(p).can_ride());
         if !force && !(can_ride && self.can_add_passenger(v, p)) {
             return false;
         }

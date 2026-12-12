@@ -51,6 +51,7 @@ pub mod goals;
 pub mod kinds;
 mod player;
 pub mod sensing;
+pub mod spawn_util;
 pub mod using;
 pub mod util;
 
@@ -654,14 +655,14 @@ pub trait MobKind: Debug + Sync {
     }
 
     /// `VibrationSystem.User.onReceiveVibration`: `at` is where it came from, `distance` in
-    /// whole blocks to where the listener is now.
+    /// whole blocks to where the listener is now; `info` holds the event, what made it and,
+    /// for a projectile, its owner.
     fn on_receive_vibration(
         &self,
         _sim: &mut Sim,
         _i: usize,
         _at: Pos,
-        _event: crate::vibration::GameEvent,
-        _source: Option<crate::vibration::Source>,
+        _info: crate::vibration::VibrationInfo,
         _distance: f32,
     ) {
     }
@@ -877,8 +878,24 @@ pub trait MobKind: Debug + Sync {
         true
     }
 
-    /// `isPushable`: whether other entities push it (`Bat` is never pushed).
-    fn pushable(&self) -> bool {
+    /// `isPushable`: whether other entities push it (`Bat` is never pushed, a warden not while
+    /// it digs or emerges).
+    fn pushable(&self, _m: &MobState) -> bool {
+        true
+    }
+
+    /// The type's own `isInvulnerableTo`, before `Entity`'s (a warden digging or emerging).
+    fn invulnerable_to(&self, _sim: &Sim, _i: usize, _src: &DamageSource) -> bool {
+        false
+    }
+
+    /// `ignoreExplosion` (a warden digging or emerging).
+    fn ignores_explosion(&self, _sim: &Sim, _i: usize) -> bool {
+        false
+    }
+
+    /// `canRide(vehicle)` beyond the boarding cooldown: a warden never rides.
+    fn can_ride(&self) -> bool {
         true
     }
 

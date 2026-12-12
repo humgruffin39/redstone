@@ -13,6 +13,8 @@ use rdk_core::Pos;
 pub struct PathFinder {
     pub max_visited_nodes: i32,
     pub evaluator: NodeEvaluator,
+    /// `distance(from, to)` is `distanceToXZ`, as a warden's path finder has it.
+    pub xz_distance: bool,
 }
 
 /// `HashMap.hash`: the high bits folded into the low, which pick the bucket.
@@ -46,7 +48,7 @@ fn expected_size_table(n: usize) -> usize {
 
 impl PathFinder {
     pub fn new(evaluator: NodeEvaluator, max_visited_nodes: i32) -> PathFinder {
-        PathFinder { max_visited_nodes, evaluator }
+        PathFinder { max_visited_nodes, evaluator, xz_distance: false }
     }
 
     /// `PathFinder.findPath`: the best path from where the mob is to the nearest of `targets`,
@@ -88,7 +90,7 @@ impl PathFinder {
         let max = (self.max_visited_nodes as f32 * max_visited_nodes_multiplier) as i32;
         let path = {
             let mut search = Search::new(ctx, mob, &self.evaluator, random);
-            run(&mut search, targets, max_path_length, reach_range, max)
+            run(&mut search, targets, max_path_length, reach_range, max, self.xz_distance)
         };
         if amphibious {
             mob.set_malus(PathType::Walkable, old.0);
@@ -102,7 +104,7 @@ impl PathFinder {
 }
 
 /// `PathFinder.findPath` once the evaluator is ready.
-fn run(s: &mut Search, asked: &[Pos], max_path_length: f32, reach_range: i32, max_visited: i32) -> Option<Path> {
+fn run(s: &mut Search, asked: &[Pos], max_path_length: f32, reach_range: i32, max_visited: i32, xz: bool) -> Option<Path> {
     let from = s.get_start()?;
     // `Collectors.toMap` into a `HashMap` keyed on the targets, which iterates in bucket order.
     let mut made: Vec<Target> = Vec::new();
@@ -149,7 +151,12 @@ fn run(s: &mut Search, asked: &[Pos], max_path_length: f32, reach_range: i32, ma
         }
         for n in s.get_neighbors(current) {
             let c = s.nodes[current];
-            let distance = c.distance_to(s.nodes[n].x, s.nodes[n].y, s.nodes[n].z);
+            // `distance(current, neighbor)`.
+            let distance = if xz {
+                c.distance_to_xz(s.nodes[n].x, s.nodes[n].z)
+            } else {
+                c.distance_to(s.nodes[n].x, s.nodes[n].y, s.nodes[n].z)
+            };
             s.nodes[n].walked_distance = c.walked_distance + distance;
             let tentative = c.g + distance + s.nodes[n].cost_malus;
             let node = s.nodes[n];

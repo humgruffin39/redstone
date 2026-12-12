@@ -342,6 +342,42 @@ impl Sim {
         }
     }
 
+    /// `MobEffectUtil.addEffectToPlayersAround(level, source, position, radius, effect,
+    /// displayEffectLimit)`: the survival players nearer than `radius` that lack as strong an
+    /// effect lasting past the limit get a copy. Teams are not modelled, so no player is the
+    /// source's ally. Returns them.
+    pub(crate) fn add_effect_to_players_around(
+        &mut self,
+        at: [f64; 3],
+        radius: f64,
+        effect: &EffectInstance,
+        display_limit: i32,
+    ) -> Vec<usize> {
+        let mut out = Vec::new();
+        for j in self.player_indices() {
+            if self.is_creative(j) || self.is_spectator(j) {
+                continue;
+            }
+            let p = self.entities[j].pos;
+            let d = (p[0] - at[0]).powi(2) + (p[1] - at[1]).powi(2) + (p[2] - at[2]).powi(2);
+            if d >= radius * radius {
+                continue;
+            }
+            let ok = match self.living(j).effect(effect.id) {
+                None => true,
+                // `getAmplifier() < amplifier || endsWithin(displayEffectLimit - 1)`.
+                Some(e) => e.amplifier < effect.amplifier || e.duration != -1 && e.duration < display_limit,
+            };
+            if ok {
+                out.push(j);
+            }
+        }
+        for &j in &out {
+            self.living_add_effect(j, effect.clone());
+        }
+        out
+    }
+
     /// `LivingEntity.heal`.
     pub(crate) fn living_heal(&mut self, i: usize, amount: f32) {
         let l = self.living_mut(i);

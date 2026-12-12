@@ -27,6 +27,7 @@ mod horse;
 mod illager;
 mod mooshroom;
 mod nautilus;
+mod warden;
 mod panda;
 mod parrot;
 mod phantom;
@@ -116,6 +117,8 @@ pub use goat::{Goat, GoatExt};
 pub use frog::{Frog, FrogExt, FrogPose};
 pub use axolotl::{Axolotl, AxolotlExt};
 pub use nautilus::{Nautilus, NautilusExt};
+pub use warden::{AngerLevel, Warden, WardenExt, WardenPose};
+pub(crate) use warden::apply_darkness_around;
 pub use sniffer::{Sniffer, SnifferExt, SnifferState};
 pub use allay::{Allay, AllayExt};
 pub use rabbit::{Rabbit, RabbitExt, RabbitVariant};
@@ -226,6 +229,7 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
         "minecraft:sniffer" => &Sniffer,
         "minecraft:nautilus" => &Nautilus { zombie: false },
         "minecraft:zombie_nautilus" => &Nautilus { zombie: true },
+        "minecraft:warden" => &Warden,
         "minecraft:allay" => &Allay,
         "minecraft:tadpole" => &fish::TADPOLE,
         "minecraft:rabbit" => &Rabbit,
@@ -318,6 +322,7 @@ pub const COPIED: &[&str] = &[
     "minecraft:sniffer",
     "minecraft:nautilus",
     "minecraft:zombie_nautilus",
+    "minecraft:warden",
     "minecraft:allay",
     "minecraft:tadpole",
     "minecraft:rabbit",

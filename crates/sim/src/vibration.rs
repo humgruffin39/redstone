@@ -157,7 +157,7 @@ impl GameEvent {
     }
 
     /// In `#minecraft:vibrations`: every event but these.
-    fn is_vibration(self) -> bool {
+    pub(crate) fn is_vibration(self) -> bool {
         !matches!(
             self,
             E::ItemInteractStart | E::JukeboxPlay | E::JukeboxStopPlay | E::SculkSensorTendrilsClicking | E::Shriek
@@ -207,6 +207,8 @@ pub struct VibrationInfo {
     pub distance: f32,
     pub pos: [f64; 3],
     pub source: Option<Source>,
+    /// `projectileOwnerUuid`: when what made it is a projectile, its owner then.
+    pub owner: Option<u64>,
 }
 
 /// A sculk sensor's or shrieker's `VibrationSystem.Data`, with the field its block entity keeps
@@ -383,7 +385,7 @@ impl Sim {
         }
         let d = [from[0] - dest[0], from[1] - dest[1], from[2] - dest[2]];
         let distance = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() as f32;
-        let info = VibrationInfo { event, distance, pos: from, source: ctx.source };
+        let info = VibrationInfo { event, distance, pos: from, source: ctx.source, owner: self.vibration_owner(ctx.source) };
         let time = self.time as i64;
         if let Some(l) = self.mob_mut(i).vibration.as_mut() {
             select_candidate(l, info, time);
@@ -411,7 +413,7 @@ impl Sim {
             let dest = containing(self.listener_position(i));
             let distance = dist_sqr(origin, dest).sqrt() as f32;
             let kind = self.mob_kind(i);
-            kind.on_receive_vibration(self, i, origin, cur.event, cur.source, distance);
+            kind.on_receive_vibration(self, i, origin, cur, distance);
             if self.entities[i].alive
                 && let Some(l) = self.mob_mut(i).vibration.as_mut()
             {
@@ -472,7 +474,7 @@ impl Sim {
     fn schedule_vibration(&mut self, pos: Pos, event: GameEvent, ctx: Context, from: [f64; 3], dest: [f64; 3]) {
         let d = [from[0] - dest[0], from[1] - dest[1], from[2] - dest[2]];
         let distance = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() as f32;
-        let info = VibrationInfo { event, distance, pos: from, source: ctx.source };
+        let info = VibrationInfo { event, distance, pos: from, source: ctx.source, owner: self.vibration_owner(ctx.source) };
         let time = self.time as i64;
         let Some(l) = self.listening_mut(pos) else { return };
         select_candidate(l, info, time);
@@ -487,34 +489,65 @@ impl Sim {
         listens && self.valid_source(event, ctx)
     }
 
-    /// The rest of `isValidVibration`: what made the event and the state it affected.
-    fn valid_source(&self, _event: GameEvent, ctx: Context) -> bool {
-        if let Some(Source::Entity(uid)) = ctx.source {
-            // No entity the simulator has is a spectator or steps carefully, which would silence
-            // `#minecraft:ignore_vibrations_sneaking`; an item in `#minecraft:dampens_vibrations`
-            // dampens.
-            if self.entities.iter().any(|e| e.uid == uid && self.entity_dampens(e)) {
+    /// The rest of `isValidVibration`: what made the event and the state it affected. A
+    /// spectator makes none, nor does a crouching player (`isSteppingCarefully`) make those in
+    /// `#minecraft:ignore_vibrations_sneaking`.
+    fn valid_source(&self, event: GameEvent, ctx: Context) -> bool {
+        if let Some(Source::Entity(uid)) = ctx.source
+            && let Some(j) = self.index_of(uid)
+        {
+            if let Some(p) = self.player_state(j) {
+                let sneaking_event = matches!(
+                    event,
+                    E::HitGround | E::ProjectileShoot | E::Step | E::Swim | E::ItemInteractStart | E::ItemInteractFinish
+                );
+                if p.spectator || p.crouching && sneaking_event {
+                    return false;
+                }
+            }
+            if self.entity_dampens(&self.entities[j]) {
                 return false;
             }
         }
         ctx.state.is_none_or(|s| !self.p.info(s).has_tag("minecraft:dampens_vibrations"))
     }
 
-    /// `Entity.dampensVibrations`: an item whose stack is in `#minecraft:dampens_vibrations`.
+    /// `Entity.dampensVibrations`: an item whose stack is in `#minecraft:dampens_vibrations`,
+    /// and a warden.
     fn entity_dampens(&self, e: &crate::entity::Entity) -> bool {
         match &e.kind {
             crate::entity::EntityKind::Item { stack, .. } => {
                 self.p.data.item(&stack.item).is_some_and(|i| i.has_tag("minecraft:dampens_vibrations"))
             }
+            crate::entity::EntityKind::Living(l) => l.id == "minecraft:warden",
             _ => false,
         }
+    }
+
+    /// `VibrationInfo.getProjectileOwner(entity)`: the owner of the projectile that made it, if
+    /// that owner is about.
+    fn vibration_owner(&self, source: Option<Source>) -> Option<u64> {
+        let Some(Source::Entity(uid)) = source else { return None };
+        let j = self.index_of(uid)?;
+        if !crate::projectile::is_projectile(&self.entities[j]) {
+            return None;
+        }
+        self.entities[j].owner.filter(|&o| self.index_of(o).is_some())
     }
 
     /// `VibrationSystem.User.canReceiveVibration` of each user; `at` is where the event came from.
     pub(crate) fn can_receive_vibration(&self, pos: Pos, user: User, at: Pos, event: GameEvent, ctx: Context) -> bool {
         let s = self.get(pos);
         match user {
-            User::Shrieker => self.p.data.get(s, "shrieking") != Some("true") && ctx.source == Some(Source::Player),
+            // `tryGetPlayer(context.sourceEntity()) != null`.
+            User::Shrieker => {
+                self.p.data.get(s, "shrieking") != Some("true")
+                    && match ctx.source {
+                        Some(Source::Player) => true,
+                        Some(Source::Entity(u)) => self.shrieker_player_of(u).is_some(),
+                        _ => false,
+                    }
+            }
             User::Calibrated => {
                 // `getBackSignal`.
                 let d = self.p.dir(s, crate::blocks::P::Facing).opposite();
@@ -570,7 +603,7 @@ impl Sim {
             // `receiveVibration`: the listener's neighbouring chunks are taken to be ticking.
             let origin = containing(cur.pos);
             let distance = dist_sqr(origin, pos).sqrt() as f32;
-            self.receive_vibration(pos, origin, cur.event, cur.source, distance);
+            self.receive_vibration(pos, origin, cur, distance);
             if let Some(l) = self.listening_mut(pos) {
                 l.current = None;
             }
@@ -578,7 +611,8 @@ impl Sim {
     }
 
     /// `VibrationSystem.User.onReceiveVibration` of each user.
-    fn receive_vibration(&mut self, pos: Pos, _origin: Pos, event: GameEvent, source: Option<Source>, distance: f32) {
+    fn receive_vibration(&mut self, pos: Pos, _origin: Pos, info: VibrationInfo, distance: f32) {
+        let (event, source) = (info.event, info.source);
         let s = self.get(pos);
         match self.vibration_user(pos) {
             Some(user @ (User::Sensor | User::Calibrated)) => {
@@ -591,8 +625,7 @@ impl Sim {
                     self.sensor_activate(source, s, pos, power, frequency);
                 }
             }
-            // Projectiles in the simulator have no owner, so the player is the source itself.
-            Some(User::Shrieker) => self.shrieker_try_shriek(pos, source),
+            Some(User::Shrieker) => self.shrieker_hear(pos, source, info.owner),
             None => {}
         }
     }
@@ -628,7 +661,7 @@ impl Sim {
                 _ => return None,
             };
             let source = e.get("source").map(|_| Source::Other);
-            Some(VibrationInfo { event, distance, pos, source })
+            Some(VibrationInfo { event, distance, pos, source, owner: None })
         };
         let level = int(m.get("last_vibration_frequency").or(m.get("warning_level"))).unwrap_or(0) as i32;
         let Some(Nbt::Compound(l)) = m.get("listener") else { return Listening { level, ..Default::default() } };

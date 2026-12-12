@@ -536,58 +536,13 @@ impl Sim {
     /// `SpawnUtil.trySpawnMob(IRON_GOLEM, MOB_SUMMONED, level, start, 10, 8, 6,
     /// LEGACY_IRON_GOLEM, false)`.
     pub fn try_spawn_iron_golem(&mut self, start: Pos) -> Option<usize> {
-        for _ in 0..10 {
-            // RANDOM: `Mth.randomBetweenInclusive(random, -8, 8)` twice (dx, then dz) on
-            // `level.getRandom()`.
-            let dx = self.random.next_int(17) - 8;
-            let dz = self.random.next_int(17) - 8;
-            let mut pos = Pos::new(start.x + dx, start.y + 6, start.z + dz);
-            // `moveToPossibleSpawnPosition`.
-            let mut above = self.get(pos);
-            let mut found = false;
-            for _ in (-6..=6).rev() {
-                pos = pos.below();
-                let cur = self.get(pos);
-                if self.legacy_iron_golem_can_spawn_on(cur, above) {
-                    pos = pos.above();
-                    found = true;
-                    break;
-                }
-                above = cur;
-            }
-            if !found {
-                continue;
-            }
-            // `EntityType.create(level, null, pos, reason, false, false)`: the constructor,
-            // `snapTo` with a yaw from the level's generator, then `finalizeSpawn`.
-            let at = [pos.x as f64 + 0.5, pos.y as f64, pos.z as f64 + 0.5];
-            let opts = MobOptions { reason: None, ..Default::default() };
-            let uid = self.summon_mob("minecraft:iron_golem", at, &opts)?;
-            let g = self.index_of(uid)?;
-            // RANDOM: `Mth.wrapDegrees(level.getRandom().nextFloat() * 360.0F)`.
-            let yaw = crate::minecart::wrap_degrees(self.random.next_float() * 360.0);
-            {
-                let l = self.living_mut(g);
-                l.y_rot = yaw;
-                l.y_rot_o = yaw;
-                l.y_head_rot = yaw;
-                l.y_body_rot = yaw;
-            }
-            let kind = self.mob_kind(g);
-            kind.finalize_spawn(self, g, SpawnReason::MobSummoned);
-            // `checkSpawnRules` (a walk target value of 0) and `IronGolem.checkSpawnObstruction`.
-            if self.iron_golem_spawn_unobstructed(g) {
-                self.note(start, "villagers summon an iron golem");
-                // `playAmbientSound`: an iron golem has none, so nothing is drawn.
-                return Some(g);
-            }
-            self.remove_entity(g);
-        }
-        None
+        let g = self.try_spawn_mob(&crate::mob::spawn_util::SpawnMob::iron_golem(start))?;
+        self.note(start, "villagers summon an iron golem");
+        Some(g)
     }
 
     /// `SpawnUtil.Strategy.LEGACY_IRON_GOLEM.canSpawnOn`.
-    fn legacy_iron_golem_can_spawn_on(&self, s: rdk_core::data::StateId, above: rdk_core::data::StateId) -> bool {
+    pub(crate) fn legacy_iron_golem_can_spawn_on(&self, s: rdk_core::data::StateId, above: rdk_core::data::StateId) -> bool {
         const EXCLUDED: [&str; 12] = [
             "minecraft:cobweb",
             "minecraft:cactus",
@@ -631,7 +586,7 @@ impl Sim {
     }
 
     /// `IronGolem.checkSpawnObstruction`.
-    fn iron_golem_spawn_unobstructed(&self, g: usize) -> bool {
+    pub(crate) fn iron_golem_spawn_unobstructed(&self, g: usize) -> bool {
         let pos = self.entities[g].block_pos();
         let below = pos.below();
         let boxes = self.collision_boxes(self.get(below), below, &self.coll_ctx(g));
@@ -646,8 +601,12 @@ impl Sim {
         if !self.valid_empty_spawn_block_for_golem(pos, true) {
             return false;
         }
-        // `isUnobstructed(this)`: no other entity that blocks building (living entities and
-        // the vehicles and blocks the simulator has) meets its box.
+        self.entity_unobstructed(g)
+    }
+
+    /// `isUnobstructed(entity)`: no other entity that blocks building (living entities and the
+    /// vehicles and blocks the simulator has) meets its box.
+    pub(crate) fn entity_unobstructed(&self, g: usize) -> bool {
         let bb = self.entities[g].aabb();
         !self.entities.iter().enumerate().any(|(k, e)| {
             k != g

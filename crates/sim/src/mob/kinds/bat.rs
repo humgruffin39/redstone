@@ -6,7 +6,7 @@ use crate::Sim;
 use crate::living::DamageSource;
 use crate::mob::sensing::Targeting;
 use crate::mob::util::{atan2, wrap_degrees};
-use crate::mob::{MobExt, MobKind};
+use crate::mob::{MobExt, MobKind, MobState};
 use rdk_core::Pos;
 use rdk_core::data::flags;
 
@@ -179,7 +179,7 @@ impl MobKind for Bat {
         sim.living_hurt_server(i, src, amount)
     }
 
-    fn pushable(&self) -> bool {
+    fn pushable(&self, _m: &MobState) -> bool {
         false
     }
 

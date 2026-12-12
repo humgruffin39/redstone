@@ -188,6 +188,32 @@ pub enum Memory {
     SpearEngageTime,
     /// `SPEAR_STATUS`: a `SpearAttack.SpearStatus`, as its ordinal (see [`SpearStatus`]).
     SpearStatus,
+    /// `RECENT_PROJECTILE`: a flag.
+    RecentProjectile,
+    /// `TOUCH_COOLDOWN`: a flag.
+    TouchCooldown,
+    /// `VIBRATION_COOLDOWN`: a flag.
+    VibrationCooldown,
+    /// `DIG_COOLDOWN`: a flag.
+    DigCooldown,
+    /// `IS_EMERGING`: a flag.
+    IsEmerging,
+    /// `ROAR_TARGET`: an entity.
+    RoarTarget,
+    /// `ROAR_SOUND_DELAY`: a flag.
+    RoarSoundDelay,
+    /// `ROAR_SOUND_COOLDOWN`: a flag.
+    RoarSoundCooldown,
+    /// `IS_SNIFFING`: a flag.
+    IsSniffing,
+    /// `DISTURBANCE_LOCATION`: a position.
+    DisturbanceLocation,
+    /// `SONIC_BOOM_COOLDOWN`: a flag.
+    SonicBoomCooldown,
+    /// `SONIC_BOOM_SOUND_COOLDOWN`: a flag.
+    SonicBoomSoundCooldown,
+    /// `SONIC_BOOM_SOUND_DELAY`: a flag.
+    SonicBoomSoundDelay,
 }
 
 /// `SpearAttack.SpearStatus`, kept in `SPEAR_STATUS` as its ordinal.
@@ -200,7 +226,7 @@ pub enum SpearStatus {
 
 impl Memory {
     /// How many there are, for the brain's table.
-    pub const COUNT: usize = Memory::SpearStatus as usize + 1;
+    pub const COUNT: usize = Memory::SonicBoomSoundDelay as usize + 1;
 
     /// Every memory, in declaration order.
     pub const ALL: [Memory; Memory::COUNT] = [
@@ -294,6 +320,19 @@ impl Memory {
         Memory::SpearChargePosition,
         Memory::SpearEngageTime,
         Memory::SpearStatus,
+        Memory::RecentProjectile,
+        Memory::TouchCooldown,
+        Memory::VibrationCooldown,
+        Memory::DigCooldown,
+        Memory::IsEmerging,
+        Memory::RoarTarget,
+        Memory::RoarSoundDelay,
+        Memory::RoarSoundCooldown,
+        Memory::IsSniffing,
+        Memory::DisturbanceLocation,
+        Memory::SonicBoomCooldown,
+        Memory::SonicBoomSoundCooldown,
+        Memory::SonicBoomSoundDelay,
     ];
 
     /// `MemoryModuleType.canSerialize`: whether `Brain.pack` keeps it (it has a codec), so that
@@ -332,6 +371,17 @@ impl Memory {
                 | Memory::AdmiringItem
                 | Memory::AdmiringDisabled
                 | Memory::HuntedRecently
+                | Memory::RecentProjectile
+                | Memory::TouchCooldown
+                | Memory::VibrationCooldown
+                | Memory::DigCooldown
+                | Memory::IsEmerging
+                | Memory::RoarSoundDelay
+                | Memory::RoarSoundCooldown
+                | Memory::IsSniffing
+                | Memory::SonicBoomCooldown
+                | Memory::SonicBoomSoundCooldown
+                | Memory::SonicBoomSoundDelay
         )
     }
 }

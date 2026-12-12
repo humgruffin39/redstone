@@ -463,6 +463,8 @@ impl Sim {
             }
         } else if info.is_a("SculkSensorBlock") {
             self.sensor_step_on(i, s, at);
+        } else if info.is_a("SculkShriekerBlock") {
+            self.shrieker_step_on(i, at);
         } else if info.is_a("MagmaBlock") {
             // `MagmaBlock.stepOn`: hot for a living entity not stepping carefully, as none here do.
             if self.is_living(i) {

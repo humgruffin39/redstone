@@ -5,6 +5,7 @@ use crate::Sim;
 use crate::blocks::P;
 use crate::level::flag;
 use crate::ticks::priority;
+use crate::mob::spawn_util::SpawnMob;
 use crate::vibration::{Context, GameEvent, Source};
 use crate::world::Data;
 use rdk_core::data::StateId;
@@ -15,6 +16,46 @@ use rdk_core::{Dir, Pos};
 const COOLDOWN_TICKS: i32 = 10;
 /// `SculkShriekerBlockEntity.SHRIEKING_TICKS`.
 const SHRIEKING_TICKS: i32 = 90;
+
+/// A player a shrieker answers: the one the simulator acts as, or a player entity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShriekPlayer {
+    Hand,
+    Entity(usize),
+}
+
+/// `WardenSpawnTracker`: a player's warnings toward a warden.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WardenSpawnTracker {
+    pub ticks_since_last_warning: i32,
+    pub warning_level: i32,
+    pub cooldown_ticks: i32,
+}
+
+impl WardenSpawnTracker {
+    /// `tick`: a warning wears off every ten minutes.
+    pub fn tick(&mut self) {
+        if self.ticks_since_last_warning >= 12000 {
+            self.warning_level = (self.warning_level - 1).clamp(0, 4);
+            self.ticks_since_last_warning = 0;
+        } else {
+            self.ticks_since_last_warning += 1;
+        }
+        if self.cooldown_ticks > 0 {
+            self.cooldown_ticks -= 1;
+        }
+    }
+
+    /// `increaseWarningLevel`.
+    fn increase_warning_level(&mut self) {
+        if self.cooldown_ticks <= 0 {
+            self.ticks_since_last_warning = 0;
+            self.cooldown_ticks = 200;
+            self.warning_level = (self.warning_level + 1).clamp(0, 4);
+        }
+    }
+}
+
 
 impl Sim {
     fn sensor_phase(&self, s: StateId) -> &str {
@@ -134,41 +175,167 @@ impl Sim {
             && self.p.data.settings.game_rule("spawn_wardens") != Some("false")
     }
 
-    /// `SculkShriekerBlockEntity.tryRespond`: a warning answered by a warden's sound or a warden.
+    /// `SculkShriekerBlockEntity.tryRespond`: a warning answered by a warden emerging at the
+    /// fourth, else by a warden's sound somewhere about, and darkness on the players near.
     pub(crate) fn shrieker_try_respond(&mut self, pos: Pos) {
         let warning = self.listening(pos).map_or(0, |l| l.level);
-        if self.shrieker_can_respond(pos) && warning > 0 {
-            self.note(pos, "a shrieker answers its warning with a warden or its sound, which the simulator does not copy");
+        if !self.shrieker_can_respond(pos) || warning <= 0 {
+            return;
+        }
+        // `trySummonWarden`.
+        let summoned = warning >= 4 && self.try_spawn_mob(&SpawnMob::warden(pos)).is_some();
+        if !summoned && (1..=4).contains(&warning) {
+            // `playWardenReplySound`: RANDOM: `Mth.randomBetweenInclusive(level.getRandom(),
+            // -10, 10)` for x, y and z.
+            for _ in 0..3 {
+                self.random.next_int(21);
+            }
+        }
+        if summoned {
+            self.note(pos, "a shrieker summons a warden");
+        }
+        crate::mob::kinds::apply_darkness_around(self, crate::vibration::center(pos), 40.0);
+    }
+
+    /// `SculkShriekerBlockEntity.tryGetPlayer`: the player that is the entity, steers it, or
+    /// owns it as a projectile. An item's owner is not kept.
+    pub(crate) fn shrieker_player_of(&self, uid: u64) -> Option<ShriekPlayer> {
+        let j = self.index_of(uid)?;
+        if self.is_player(j) {
+            return Some(ShriekPlayer::Entity(j));
+        }
+        if let Some(p) = self.controlling_player_of(j) {
+            return Some(ShriekPlayer::Entity(p));
+        }
+        if crate::projectile::is_projectile(&self.entities[j])
+            && let Some(o) = self.entities[j].owner.and_then(|o| self.index_of(o))
+            && self.is_player(o)
+        {
+            return Some(ShriekPlayer::Entity(o));
+        }
+        None
+    }
+
+    /// `getControllingPassenger` when it is a player: a mob's rider that steers it, or a boat's
+    /// first passenger.
+    fn controlling_player_of(&self, j: usize) -> Option<usize> {
+        if self.is_mob(j) {
+            return self.mob_kind(j).controlling_player(self, j);
+        }
+        if matches!(self.entities[j].kind, crate::entity::EntityKind::Boat(_)) {
+            let first = self.entities[j].passengers.first().and_then(|&u| self.index_of(u))?;
+            return self.is_player(first).then_some(first);
+        }
+        None
+    }
+
+    /// The shrieker's `onReceiveVibration`: `tryGetPlayer` of the projectile's owner, else of
+    /// what made it.
+    pub(crate) fn shrieker_hear(&mut self, pos: Pos, source: Option<Source>, owner: Option<u64>) {
+        let player = match (owner, source) {
+            (Some(o), _) => self.shrieker_player_of(o),
+            (None, Some(Source::Player)) => Some(ShriekPlayer::Hand),
+            (None, Some(Source::Entity(u))) => self.shrieker_player_of(u),
+            (None, Some(Source::Other) | None) => None,
+        };
+        if let Some(p) = player {
+            self.shrieker_try_shriek(pos, p);
         }
     }
 
-    /// `SculkShriekerBlockEntity.tryShriek` for the player `tryGetPlayer` finds: only the
-    /// player's actions are the simulator's, so only they set it off.
-    pub(crate) fn shrieker_try_shriek(&mut self, pos: Pos, source: Option<Source>) {
-        let s = self.get(pos);
-        match source {
-            Some(Source::Player) => {}
-            Some(Source::Other) => {
-                self.note(pos, "a shrieker heard a vibration a loaded entity made, which may be a player's");
-                return;
-            }
-            _ => return,
+    /// `SculkShriekerBlock.stepOn`: a player, or what one steers, stepping on it.
+    pub(crate) fn shrieker_step_on(&mut self, i: usize, pos: Pos) {
+        let uid = self.entities[i].uid;
+        if let Some(p) = self.shrieker_player_of(uid) {
+            self.shrieker_try_shriek(pos, p);
         }
-        if self.p.data.get(s, "shrieking") == Some("true") {
+    }
+
+    /// `SculkShriekerBlockEntity.tryShriek`: a shrieker that can summon shrieks only when the
+    /// players' warnings let it.
+    pub(crate) fn shrieker_try_shriek(&mut self, pos: Pos, player: ShriekPlayer) {
+        let s = self.get(pos);
+        if self.bes.get(pos).is_none() || self.p.data.get(s, "shrieking") == Some("true") {
             return;
         }
         if let Some(Data::Listener(l)) = self.bes.get_mut(pos).map(|b| &mut b.data) {
             l.level = 0;
         }
         if self.shrieker_can_respond(pos) {
-            // `tryToWarn`: `WardenSpawnTracker.tryWarn` keeps the player's warnings.
-            self.note(pos, "a shrieker that can summon shrieks only when the player's warden warnings allow, which the simulator does not copy");
-            return;
+            // `tryToWarn`.
+            let Some(warning) = self.warden_try_warn(pos, player) else { return };
+            if let Some(Data::Listener(l)) = self.bes.get_mut(pos).map(|b| &mut b.data) {
+                l.level = warning;
+            }
         }
         // `shriek`.
         self.set_block(pos, self.p.data.with(s, "shrieking", "true"), flag::CLIENTS);
         self.schedule(pos, self.block(s), SHRIEKING_TICKS, priority::NORMAL);
-        self.game_event_at(GameEvent::Shriek, pos, Context::source(source));
+        let source = match player {
+            ShriekPlayer::Hand => Source::Player,
+            ShriekPlayer::Entity(j) => Source::Entity(self.entities[j].uid),
+        };
+        self.game_event_at(GameEvent::Shriek, pos, Context::source(Some(source)));
+    }
+
+    /// The warden warnings of player entity `player`, or with none of the player the simulator
+    /// acts as: `(ticksSinceLastWarning, warningLevel, cooldownTicks)`.
+    pub fn warden_warnings(&self, player: Option<u64>) -> Option<(i32, i32, i32)> {
+        let t = match player {
+            None => self.player.warden_tracker,
+            Some(u) => self.player_state(self.index_of(u)?)?.warden_tracker,
+        };
+        Some((t.ticks_since_last_warning, t.warning_level, t.cooldown_ticks))
+    }
+
+    /// The warden spawn tracker of a player.
+    fn warden_tracker_mut(&mut self, p: ShriekPlayer) -> &mut WardenSpawnTracker {
+        match p {
+            ShriekPlayer::Hand => &mut self.player.warden_tracker,
+            ShriekPlayer::Entity(j) => {
+                &mut self.living_mut(j).player.as_mut().expect("a player").warden_tracker
+            }
+        }
+    }
+
+    /// `WardenSpawnTracker.tryWarn`: none with a warden within 24 or a player about cooling
+    /// down; else the most warned player about is warned once more, and the rest take its count.
+    fn warden_try_warn(&mut self, pos: Pos, trigger: ShriekPlayer) -> Option<i32> {
+        let c = crate::vibration::center(pos);
+        let area = [c[0] - 24.0, c[1] - 24.0, c[2] - 24.0, c[0] + 24.0, c[1] + 24.0, c[2] + 24.0];
+        if self.warden_in(&area) {
+            return None;
+        }
+        // `getNearbyPlayers`, in the level's order, then the one that set it off.
+        let mut players: Vec<ShriekPlayer> = self
+            .player_indices()
+            .into_iter()
+            .filter(|&j| {
+                let p = self.entities[j].pos;
+                let d = (p[0] - c[0]).powi(2) + (p[1] - c[1]).powi(2) + (p[2] - c[2]).powi(2);
+                !self.is_spectator(j) && d < 16.0 * 16.0 && self.is_alive(j)
+            })
+            .map(ShriekPlayer::Entity)
+            .collect();
+        if !players.contains(&trigger) {
+            players.push(trigger);
+        }
+        if players.iter().any(|&p| self.warden_tracker_mut(p).cooldown_ticks > 0) {
+            return None;
+        }
+        // `Stream.max`: the first of the most warned.
+        let mut best = *self.warden_tracker_mut(players[0]);
+        for &p in &players[1..] {
+            let t = *self.warden_tracker_mut(p);
+            if t.warning_level > best.warning_level {
+                best = t;
+            }
+        }
+        best.increase_warning_level();
+        for &p in &players {
+            *self.warden_tracker_mut(p) = best;
+        }
+        Some(best.warning_level)
     }
 
     // Catalysts.

@@ -1,9 +1,11 @@
-//! Slimes, magma cubes, sulfur cubes, ghasts, happy ghasts, blazes, squids, guardians and
-//! spiders. Expected draws, sizes and timings are worked out from the game's Java (named in each
+//! Slimes, magma cubes, sulfur cubes, ghasts, happy ghasts, blazes, squids, guardians, spiders
+//! and wardens. Expected draws, sizes and timings are worked out from the game's Java (named in each
 //! test), not recorded from a running game.
 
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
+use rdk_sim::mob::brain::Memory;
+use rdk_sim::mob::kinds::{AngerLevel, WardenPose};
 use rdk_sim::{EntityKind, LegacyRandom, LivingOptions, MobOptions, PlayerOptions, Rules, Sim};
 use std::sync::{Arc, OnceLock};
 
@@ -542,4 +544,195 @@ fn a_baby_happy_ghast_has_no_goals() {
     assert!(m.goals.goals.is_empty());
     let e = t.sim.entities().iter().find(|e| e.uid == ghast).unwrap();
     assert!((e.size().0 - 4.0 * 0.2375).abs() < 1e-6);
+}
+
+// Wardens.
+
+impl T {
+    fn idx(&self, uid: u64) -> usize {
+        self.sim.entity_index(uid).expect("the entity")
+    }
+
+    fn place(&mut self, at: (i32, i32, i32), text: &str) {
+        let s = self.s(text);
+        self.sim.place(Pos::new(at.0, at.1, at.2), s).expect("placeable");
+    }
+}
+
+fn no_ai() -> MobOptions {
+    MobOptions { no_ai: true, ..Default::default() }
+}
+
+/// `Warden.finalizeSpawn`: a minute before it may dig, drawing nothing but `Mob`'s own on the
+/// level's generator; summoned otherwise than by a shrieker, it stands.
+#[test]
+fn a_spawned_warden_waits_a_minute_before_it_may_dig() {
+    let mut t = T::new();
+    let mut r = t.sim.level_random();
+    let w = t.summon("warden", [0.5, 1.0, 0.5], MobOptions::default());
+    r.triangle(0.0, 0.11485000000000001);
+    r.next_float();
+    assert_eq!(t.sim.level_random().next_long(), r.next_long());
+    let b = t.sim.brain(t.idx(w));
+    assert!(b.has_memory(Memory::DigCooldown));
+    assert!(!b.has_memory(Memory::IsEmerging));
+    assert_eq!(t.sim.warden_pose(w), Some(WardenPose::Standing));
+    let e = t.sim.entities().iter().find(|e| e.uid == w).unwrap();
+    assert!((e.size().1 - 2.9).abs() < 1e-6);
+}
+
+/// `VibrationUser.onReceiveVibration`: a block the player places six blocks off reaches the
+/// warden once it has travelled; it cools down for two seconds and, calm, goes to see where
+/// it came from (`setDisturbanceLocation`). Its own steps never reach it (`dampensVibrations`).
+#[test]
+fn a_warden_goes_to_see_a_block_placed_near_it() {
+    let mut t = T::new();
+    let w = t.summon("warden", [0.5, 1.0, 0.5], MobOptions::default());
+    t.sim.run(2);
+    t.place((6, 1, 0), "stone");
+    let i = t.idx(w);
+    let mut heard = None;
+    for k in 0..20 {
+        t.sim.run(1);
+        if let Some(p) = t.sim.brain(i).get_pos(Memory::DisturbanceLocation) {
+            heard = Some((k, p));
+            break;
+        }
+    }
+    let (k, p) = heard.expect("it never heard the block");
+    assert_eq!(p, Pos::new(6, 1, 0));
+    assert!(k >= 5, "the vibration travels a tick a block");
+    assert!(t.sim.brain(i).has_memory(Memory::VibrationCooldown));
+}
+
+/// `Warden.hurtServer`: whoever hurts it is angered at by 100, past angry, and if it strikes
+/// directly becomes its target at once; it walks up and hits for 30.
+#[test]
+fn a_warden_hurt_by_a_mob_fights_it() {
+    let mut t = T::new();
+    let w = t.summon("warden", [0.5, 1.0, 0.5], MobOptions::default());
+    let pig = t.summon("pig", [4.5, 1.0, 0.5], no_ai());
+    t.sim.run(2);
+    assert!(t.sim.damage_entity_by(w, "minecraft:mob_attack", 1.0, pig));
+    assert_eq!(t.sim.warden_anger(w, pig), Some(100));
+    assert_eq!(t.sim.warden_anger_level(w), Some(AngerLevel::Angry));
+    let i = t.idx(w);
+    assert_eq!(t.sim.brain(i).get_entity(Memory::AttackTarget), Some(pig));
+    // `setAttackTarget`: no sonic boom for ten seconds.
+    assert!(t.sim.brain(i).has_memory(Memory::SonicBoomCooldown));
+    for _ in 0..200 {
+        t.sim.run(1);
+        if !t.alive(pig) {
+            break;
+        }
+    }
+    assert!(!t.alive(pig), "the warden never killed the pig");
+}
+
+/// `doPush` and `Roar`: a mob it keeps bumping into angers it by 35 a second (and sniffing it
+/// out adds more), until, angry, it roars at it for 84 ticks and then fights it.
+#[test]
+fn a_warden_bumped_into_roars_then_fights() {
+    let mut t = T::new();
+    t.fill((-3, 1, -3), (3, 3, 3), "glass");
+    t.fill((-2, 1, -2), (2, 3, 2), "air");
+    let w = t.summon("warden", [0.5, 1.0, 0.5], MobOptions::default());
+    let pig = t.summon("pig", [0.9, 1.0, 0.9], no_ai());
+    let mut roared_at = None;
+    for k in 0..2000 {
+        t.sim.run(1);
+        if roared_at.is_none() && t.sim.warden_pose(w) == Some(WardenPose::Roaring) {
+            roared_at = Some(k);
+            assert!(t.sim.warden_anger(w, pig).unwrap() >= 80);
+        }
+        if !t.alive(pig) {
+            break;
+        }
+    }
+    let roared = roared_at.expect("it never roared");
+    assert!(!t.alive(pig), "the warden never killed the pig");
+    assert!(roared > 0);
+}
+
+/// `SonicBoom`: a target it cannot reach, up on a pillar, is struck through the air once the
+/// ten seconds `setAttackTarget` holds it back are over, 34 ticks into the charge, for 10.
+#[test]
+fn a_warden_sonic_booms_a_target_it_cannot_reach() {
+    let mut t = T::new();
+    t.fill((8, 1, 0), (8, 3, 0), "stone");
+    let w = t.summon("warden", [0.5, 1.0, 0.5], MobOptions::default());
+    let pig = t.summon("pig", [8.5, 4.0, 0.5], no_ai());
+    t.sim.run(2);
+    assert!(t.sim.damage_entity_by(w, "minecraft:mob_attack", 1.0, pig));
+    let mut died = None;
+    for k in 0..400 {
+        t.sim.run(1);
+        if !t.alive(pig) {
+            died = Some(k);
+            break;
+        }
+    }
+    let k = died.expect("the pig was never struck");
+    assert!(k >= 200 + 34, "struck at {k}, before the sonic boom could charge");
+}
+
+/// `Digging`: with no one to fight and its dig cooldown over, it digs down for 100 ticks, a
+/// block tall and unhurt meanwhile, then is gone.
+#[test]
+fn a_warden_left_alone_digs_down_and_is_gone() {
+    let mut t = T::new();
+    let w = t.summon("warden", [0.5, 1.0, 0.5], MobOptions::default());
+    t.sim.run(2);
+    let i = t.idx(w);
+    t.sim.brain_mut(i).erase(Memory::DigCooldown);
+    let mut dug = 0;
+    for _ in 0..300 {
+        t.sim.run(1);
+        if !t.alive(w) {
+            break;
+        }
+        if t.sim.warden_pose(w) == Some(WardenPose::Digging) {
+            if dug == 0 {
+                let e = t.sim.entities().iter().find(|e| e.uid == w).unwrap();
+                assert!((e.size().1 - 1.0).abs() < 1e-6);
+                assert!(!t.sim.damage_entity(w, "minecraft:generic", 5.0));
+            }
+            dug += 1;
+        }
+    }
+    assert!(!t.alive(w), "it never dug down");
+    assert!((99..=101).contains(&dug), "dug for {dug} ticks");
+}
+
+/// `SculkShriekerBlockEntity.tryShriek` and `WardenSpawnTracker.tryWarn`: a shrieker that can
+/// summon answers the player a sensor heard with a warning each time, ten seconds apart at
+/// least, which the player near shares; the first three answer with a warden's sound (three
+/// draws for where it plays) and darkness, the fourth with a warden that emerges.
+#[test]
+fn a_shrieker_warns_three_times_then_a_warden_emerges() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "sculk_shrieker[can_summon=true]");
+    t.put((0, 1, 2), "sculk_sensor");
+    let near = t.sim.add_player([2.5, 1.0, -3.5], &PlayerOptions::default());
+    for warning in 1..=4 {
+        t.place((3, 1, 2 + warning), "stone");
+        t.sim.run(20);
+        assert_eq!(t.sim.warden_warnings(None).unwrap().1, warning, "warning {warning}");
+        assert_eq!(t.sim.warden_warnings(Some(near)).unwrap().1, warning);
+        if warning < 4 {
+            t.sim.run(230);
+            assert!(t.all("minecraft:warden").is_empty());
+            let l = t.sim.living_by_id(near).unwrap();
+            assert!(l.has_effect("minecraft:darkness"));
+        }
+    }
+    t.sim.run(100);
+    let wardens = t.all("minecraft:warden");
+    assert_eq!(wardens.len(), 1, "no warden emerged");
+    let w = wardens[0];
+    assert_eq!(t.sim.warden_pose(w), Some(WardenPose::Emerging));
+    let p = t.pos(w);
+    assert!((p[0] - 0.5).abs() <= 5.0 && (p[2] - 0.5).abs() <= 5.0 && p[1] == 1.0);
+    t.sim.run(150);
+    assert_eq!(t.sim.warden_pose(w), Some(WardenPose::Standing));
 }

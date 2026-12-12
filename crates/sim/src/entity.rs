@@ -713,7 +713,7 @@ impl Sim {
         match &e.kind {
             EntityKind::Living(l) => {
                 l.armor_stand.is_none()
-                    && l.mob.as_ref().is_none_or(|m| m.kind.pushable())
+                    && l.mob.as_ref().is_none_or(|m| m.kind.pushable(m))
                     && e.alive
                     && l.health > 0.0
                     && !self.climbable_at(e.block_pos())
@@ -1476,6 +1476,9 @@ impl Sim {
     /// added during the pass wait for the next tick. Passengers tick right after their vehicle,
     /// never on their own turn (`ServerLevel.tickNonPassenger` and `tickPassenger`).
     pub(crate) fn tick_entities(&mut self) {
+        // The player the simulator acts as is not an entity: its warden warnings are kept
+        // first.
+        self.player.warden_tracker.tick();
         let n = self.entities.len();
         for i in 0..n {
             if !self.entities[i].alive {
@@ -1489,7 +1492,11 @@ impl Sim {
                 }
             }
             // A player moves as its client says, and the simulator has none: it stays put.
+            // `ServerPlayer.tick` keeps its warden warnings.
             if self.is_player(i) {
+                if let Some(p) = self.living_mut(i).player.as_mut() {
+                    p.warden_tracker.tick();
+                }
                 continue;
             }
             if let Some(v) = self.entities[i].vehicle {

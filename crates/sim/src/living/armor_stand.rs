@@ -117,7 +117,7 @@ impl Sim {
         match &self.entities[i].kind {
             EntityKind::Living(l) => match &l.armor_stand {
                 Some(a) => !blocklike || a.invisible,
-                None => false,
+                None => self.is_mob(i) && self.mob_kind(i).ignores_explosion(self, i),
             },
             _ => false,
         }

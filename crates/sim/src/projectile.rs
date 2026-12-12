@@ -359,6 +359,24 @@ fn fireworks_of(stack: &Stack) -> Option<(i32, usize)> {
 }
 
 
+/// Whether entity `e` is a `Projectile`.
+pub(crate) fn is_projectile(e: &crate::entity::Entity) -> bool {
+    matches!(
+        e.kind,
+        EntityKind::Arrow { .. }
+            | EntityKind::Thrown { .. }
+            | EntityKind::SmallFireball { .. }
+            | EntityKind::WindCharge { .. }
+            | EntityKind::LargeFireball { .. }
+            | EntityKind::DragonFireball { .. }
+            | EntityKind::WitherSkull { .. }
+            | EntityKind::ShulkerBullet(_)
+            | EntityKind::LlamaSpit
+            | EntityKind::FishingBobber
+            | EntityKind::Firework { .. }
+    )
+}
+
 impl Sim {
     // Dispensing.
 
