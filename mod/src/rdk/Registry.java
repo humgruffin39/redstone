@@ -117,6 +117,9 @@ final class Registry {
         registryTags.add("minecraft:enchantment", tagsOf(net.minecraft.core.registries.Registries.ENCHANTMENT));
         registryTags.add("minecraft:instrument", tagsOf(net.minecraft.core.registries.Registries.INSTRUMENT));
         registryTags.add("minecraft:potion", tagsOf(net.minecraft.core.registries.Registries.POTION));
+        registryTags.add("minecraft:entity_type", tagsOf(net.minecraft.core.registries.Registries.ENTITY_TYPE));
+        registryTags.add("minecraft:damage_type", tagsOf(net.minecraft.core.registries.Registries.DAMAGE_TYPE));
+        registryTags.add("minecraft:mob_effect", tagsOf(net.minecraft.core.registries.Registries.MOB_EFFECT));
         o.add("registry_tags", registryTags);
         JsonArray faces = new JsonArray();
         for (List<Integer> f : FACES) {
