@@ -398,7 +398,7 @@ fn a_zombie_villager_draws_its_profession_first() {
     let mut t = T::new();
     let zv = t.create("zombie_villager", [2.5, 1.0, 0.5]);
     let e = t.zombie_ext(zv);
-    assert!(e.profession < 15);
+    assert_eq!(e.villager_data.level, 1);
     assert_eq!(e.villager_conversion_time, -1);
 }
 
@@ -733,4 +733,44 @@ fn a_giant_does_nothing() {
     assert!(t.alive(g));
     assert!(t.sim.mob_by_id(g).unwrap().goals.goals.is_empty());
     assert!(!t.notes_say("own AI is not copied"));
+}
+
+/// `Zombie.convertVillagerToZombieVillager` keeps the villager's data, gossip, trades (made
+/// first if it had none) and experience on the zombie villager; `finishConversion` gives them
+/// back, and the player who cured it gains major and minor positive gossip (20 and 25).
+#[test]
+fn a_cured_zombie_villager_keeps_its_profession_trades_and_gossip() {
+    use rdk_sim::mob::kinds::villager::{GossipType, Profession, VillagerData, VillagerExt};
+    let mut t = T::new();
+    let player = t.sim.add_player([8.5, 1.0, 0.5], &PlayerOptions::default());
+    let v = t.create("villager", [0.5, 1.0, 0.5]);
+    let i = t.index(v);
+    {
+        let e = t.sim.mob_ext_mut::<VillagerExt>(i).unwrap();
+        e.data = VillagerData { profession: Profession::Librarian, level: 2, ..e.data };
+        e.xp = 15;
+        e.gossips.add(77, GossipType::Trading, 9);
+    }
+    let offers = t.sim.villager_offers(i);
+    assert!(!offers.is_empty());
+    assert!(t.sim.convert_villager_to_zombie_villager(i));
+    let zv = t.of_type("minecraft:zombie_villager")[0];
+    let z = t.zombie_ext(zv);
+    assert_eq!((z.villager_data.profession, z.villager_data.level, z.villager_xp), (Profession::Librarian, 2, 15));
+    assert_eq!(z.trade_offers.as_ref(), Some(&offers));
+    assert_eq!(z.gossips.as_ref().map(|g| g.get(77, GossipType::Trading)), Some(9));
+
+    let zi = t.index(zv);
+    t.sim.add_effect(zv, "minecraft:weakness", 2000, 0);
+    assert!(t.sim.cure_zombie_villager(zv, Some(player)));
+    t.sim.mob_ext_mut::<ZombieExt>(zi).unwrap().villager_conversion_time = 2;
+    t.sim.run(2);
+    let back = t.of_type("minecraft:villager");
+    assert_eq!(back.len(), 1);
+    let e = t.sim.mob_ext::<VillagerExt>(t.index(back[0])).unwrap();
+    assert_eq!((e.data.profession, e.data.level, e.xp), (Profession::Librarian, 2, 15));
+    assert_eq!(e.offers.as_ref(), Some(&offers));
+    assert_eq!(e.gossips.get(77, GossipType::Trading), 9);
+    assert_eq!(e.gossips.get(player, GossipType::MajorPositive), 20);
+    assert_eq!(e.gossips.get(player, GossipType::MinorPositive), 25);
 }

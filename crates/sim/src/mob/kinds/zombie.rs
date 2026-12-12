@@ -15,6 +15,7 @@ use crate::mob::goals::{
     NearestAttackableTargetGoal, RandomLookAroundGoal, RandomStrollGoal, RangedAttackGoal, RemoveBlockGoal,
     ResetUniversalAngerTargetGoal, ZombieAttackGoal, bright_outside, item_in_tag,
 };
+use crate::mob::kinds::villager::{GossipContainer, GossipType, MerchantOffer, Profession, VillagerData, VillagerType};
 use crate::mob::util::{reduced_tick_delay, yaw_toward};
 use crate::mob::{EntityFilter, MobExt, MobKind, MobOptions, MoveKind, Selector, SpawnReason};
 use crate::path::{NavKind, PathType};
@@ -87,11 +88,14 @@ pub struct ZombieExt {
     pub swimming: bool,
     /// `wasEyeInWater`: the eyes were in water at the end of the last tick's fluid update.
     pub was_eye_in_water: bool,
-    /// `ZombieVillager`'s villager data: the profession's index in [`PROFESSIONS`], whether
-    /// it is final, and the experience.
-    pub profession: usize,
+    /// `ZombieVillager`'s villager data (`DATA_VILLAGER_DATA`), whether it is final, its
+    /// `villagerXp`, and the `gossips` and `tradeOffers` it keeps from the villager it was
+    /// (`None` when it was never one).
+    pub villager_data: VillagerData,
     pub villager_data_finalized: bool,
     pub villager_xp: i32,
+    pub gossips: Option<GossipContainer>,
+    pub trade_offers: Option<Vec<MerchantOffer>>,
     /// `DATA_CONVERTING_ID`, `villagerConversionTime` and `conversionStarter`.
     pub villager_converting: bool,
     pub villager_conversion_time: i32,
@@ -205,11 +209,13 @@ impl Sim {
         let first_new = self.entities.len();
         let pos = self.entities[i].block_pos();
         if v == Variant::ZombieVillager {
-            // `finalizeVillagerType`: the type of the biome, which the simulator does not keep.
+            // `finalizeVillagerType`: the type of the biome, which the simulator takes as plains,
+            // as it does for a villager.
             let e = ext_mut(self, i);
             if !e.villager_data_finalized {
                 e.villager_data_finalized = true;
-                self.note(pos, "a zombie villager's type comes from its biome, which the simulator does not keep");
+                e.villager_data.kind = VillagerType::Plains;
+                self.note(pos, "a zombie villager takes its type from the biome, which the simulator takes as plains");
             }
         }
         let diff = self.current_difficulty_at(pos);
@@ -699,7 +705,8 @@ impl Sim {
         amount
     }
 
-    /// `ZombieVillager.finishConversion`: back into a villager, as far as the simulator has one.
+    /// `ZombieVillager.finishConversion`: back into a villager that keeps its villager data,
+    /// gossip, trades and experience; a player who cured it is liked for it.
     fn zombie_villager_finish_conversion(&mut self, i: usize) {
         let from = self.entities[i].uid;
         let p = self.entities[i].block_pos();
@@ -707,23 +714,54 @@ impl Sim {
         let to = self.entities[t].uid;
         let Some(i) = self.index_of(from) else { return };
         // `dropPreservedEquipment`: what is kept (chance over 1) without the curse of binding
-        // drops; the rest the villager would wear in its offset slots.
+        // drops; what has the curse goes into the villager's inventory at the slot's index.
+        let mut kept: Vec<(usize, Stack)> = Vec::new();
         for slot in Slot::ALL {
-            if self.mob(i).drop_chances[slot as usize] > 1.0
-                && let Some(st) = self.living(i).item(slot).cloned()
-                && crate::loot::enchantment_level(Some(&st), "minecraft:binding_curse") == 0
-            {
-                self.mob_spawn_at_location(i, st, 0.0);
+            let Some(st) = self.living(i).item(slot).cloned().filter(|s| s.count > 0) else { continue };
+            if crate::loot::enchantment_level(Some(&st), "minecraft:binding_curse") > 0 {
+                // `EquipmentSlot.getIndex`.
+                let index = match slot {
+                    Slot::MainHand | Slot::Feet | Slot::Body | Slot::Saddle => 0,
+                    Slot::OffHand | Slot::Legs => 1,
+                    Slot::Chest => 2,
+                    Slot::Head => 3,
+                };
+                kept.push((index, st));
+            } else if self.mob(i).drop_chances[slot as usize] > 1.0 {
                 self.living_mut(i).equipment[slot as usize] = None;
+                self.mob_spawn_at_location(i, st, 0.0);
             }
         }
-        let prof = PROFESSIONS[ext(self, i).profession];
-        self.note(p, format!("a cured zombie villager's villager data ({prof}), gossip and trades are not copied to the villager"));
+        if kept.iter().enumerate().any(|(n, a)| kept[..n].iter().any(|b| b.0 == a.0)) {
+            // The slots come from a `HashSet`, whose order is the enum constants' identity hashes.
+            self.chance(p, "two cursed items a cured zombie villager wears go into one inventory slot, in an order that is not fixed");
+        }
+        let Some(t) = self.index_of(to) else { return };
+        for (index, st) in kept {
+            self.villager_ext_mut(t).inventory.items[index] = Some(st);
+        }
+        let z = ext(self, i).clone();
+        self.villager_ext_mut(t).finalized = z.villager_data_finalized;
+        self.villager_set_data(t, z.villager_data);
+        if let Some(g) = z.gossips {
+            // `setGossips`: `putAll` into the new villager's empty container.
+            self.villager_ext_mut(t).gossips = g;
+        }
+        if let Some(o) = z.trade_offers {
+            self.villager_ext_mut(t).offers = Some(o);
+        }
+        self.villager_ext_mut(t).xp = z.villager_xp;
         let kind = self.mob_kind(t);
         kind.finalize_spawn(self, t, SpawnReason::Conversion);
-        if let Some(t) = self.index_of(to) {
-            self.living_add_effect(t, EffectInstance::new("minecraft:nausea", 200, 0));
+        let Some(t) = self.index_of(to) else { return };
+        self.villager_refresh_brain(t);
+        // `onReputationEvent(ZOMBIE_VILLAGER_CURED, player, villager)`, for a player who is here.
+        if let Some(player) = z.conversion_starter.filter(|&u| self.index_of(u).is_some_and(|k| self.is_player(k))) {
+            let g = &mut self.villager_ext_mut(t).gossips;
+            g.add(player, GossipType::MajorPositive, 20);
+            g.add(player, GossipType::MinorPositive, 25);
         }
+        self.living_add_effect(t, EffectInstance::new("minecraft:nausea", 200, 0));
         self.mob_finish_conversion(from, to);
     }
 
@@ -770,16 +808,30 @@ impl Sim {
     /// with group data that is not a baby and may be a jockey. Returns whether it did.
     pub fn convert_villager_to_zombie_villager(&mut self, villager: usize) -> bool {
         let from = self.entities[villager].uid;
-        let p = self.entities[villager].block_pos();
+        // `villager.getOffers()` makes the villager's trades if it has none yet. The game asks
+        // after the zombie villager's `finalizeSpawn`, but the trades draw only from their trade
+        // sets' sequences, so asking first changes nothing.
+        let offers = self.villager_offers(villager);
+        let finalized = self.villager_ext(villager).is_some_and(|e| e.finalized);
+        let data = self.villager_data(villager);
+        let gossips = self.villager_ext(villager).map(|e| e.gossips.clone()).unwrap_or_default();
+        let xp = self.villager_xp(villager);
         let Some(t) = self.mob_convert_to(villager, "minecraft:zombie_villager", true, true) else { return false };
         let to = self.entities[t].uid;
-        ext_mut(self, t).villager_data_finalized = true;
+        ext_mut(self, t).villager_data_finalized = finalized;
         self.zombie_finalize_spawn(
             self.index_of(to).expect("the zombie villager"),
             SpawnReason::Conversion,
             Some(ZombieGroupData { is_baby: false, can_spawn_jockey: true }),
         );
-        self.note(p, "an infected villager's profession, gossip, trades and experience are not copied to the zombie villager");
+        if let Some(t) = self.index_of(to) {
+            let e = ext_mut(self, t);
+            // `setVillagerData`: a new profession forgets the trades, which are set next anyway.
+            e.villager_data = data;
+            e.gossips = Some(gossips);
+            e.trade_offers = Some(offers);
+            e.villager_xp = xp;
+        }
         self.mob_finish_conversion(from, to);
         true
     }
@@ -956,7 +1008,8 @@ macro_rules! zombie_kind {
                 if $v == Variant::ZombieVillager {
                     // RANDOM: `BuiltInRegistries.VILLAGER_PROFESSION.getRandom(random)`:
                     // `nextInt(15)` on the new entity's generator.
-                    e.profession = sim.entities[i].random.next_int(PROFESSIONS.len() as i32) as usize;
+                    let k = sim.entities[i].random.next_int(PROFESSIONS.len() as i32) as usize;
+                    e.villager_data = VillagerData { profession: Profession::ALL[k], ..VillagerData::default() };
                     e.villager_conversion_time = -1;
                 }
                 sim.mob_mut(i).ext = Some(Box::new(e));
