@@ -126,6 +126,8 @@ pub struct Entity {
     pub(crate) was_touching_water: bool,
     /// Whether the last fluid update found its eyes in water (`isEyeInFluid(FluidTags.WATER)`).
     pub(crate) eye_in_water: bool,
+    /// The same for lava (`isEyeInFluid(FluidTags.LAVA)`).
+    pub(crate) eye_in_lava: bool,
     /// How deep the entity stands in water and in lava, from the last fluid update.
     pub(crate) in_water: f64,
     pub(crate) in_lava: f64,
@@ -368,6 +370,9 @@ pub(crate) struct CollCtx {
     pub(crate) who: Option<usize>,
     /// `PowderSnowBlock.canEntityWalkOnPowderSnow` for the entity.
     pub(crate) walks_on_snow: bool,
+    /// A living entity that stands on lava (`canStandOnFluid`) with a liquid collision shape
+    /// half a block high (`getLiquidCollisionShape`): a strider.
+    pub(crate) stands_on_lava: bool,
 }
 
 /// `ClipContext.Block`: the shape a ray meets in each block.
@@ -542,6 +547,7 @@ impl Sim {
             first_tick: true,
             was_touching_water: false,
             eye_in_water: false,
+            eye_in_lava: false,
             in_water: 0.0,
             in_lava: 0.0,
             old_pos: pos,
@@ -608,6 +614,7 @@ impl Sim {
             fall_distance: e.fall_distance,
             who: Some(i),
             walks_on_snow: self.walks_on_powder_snow(i),
+            stands_on_lava: self.stands_on_lava(i),
         }
     }
 
@@ -637,6 +644,15 @@ impl Sim {
             }
             let solid = ctx.falling_block || ctx.walks_on_snow && above(1.0);
             return if solid { vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]] } else { Vec::new() };
+        }
+        if ctx.stands_on_lava && self.p.info(s).is_a("LiquidBlock") {
+            // `LiquidBlock.getCollisionShape`: a lava source bears a strider standing above its
+            // liquid collision shape, unless lava is above it too.
+            let stands = self.p.data.get(s, "level") == Some("0")
+                && self.fluid(s).is_some_and(|f| f.kind == crate::fluids::FluidKind::Lava)
+                && above(0.5)
+                && self.fluid_at(p.above()).is_none_or(|a| a.kind != crate::fluids::FluidKind::Lava);
+            return if stands { vec![[0.0, 0.0, 0.0, 1.0, 0.5, 1.0]] } else { Vec::new() };
         }
         self.offset_boxes(s, p, self.p.data.boxes(s).to_vec())
     }
@@ -1069,21 +1085,19 @@ impl Sim {
     /// `Entity.checkFallDamage`: falling adds up until the entity lands on `on`, which then
     /// feels the fall.
     fn check_fall_damage(&mut self, i: usize, dy: f64, on: StateId, at: Pos) {
-        // A mob type that overrides `checkFallDamage` with nothing (ghasts) never falls.
-        if self.is_mob(i) && !self.mob_kind(i).checks_fall_damage() {
-            return;
+        // A mob type that overrides `checkFallDamage` with nothing (ghasts) never falls; a
+        // strider in lava forgets its fall.
+        if self.is_mob(i) {
+            let kind = self.mob_kind(i);
+            if !kind.checks_fall_damage() || kind.check_fall_damage(self, i) {
+                return;
+            }
         }
         if let EntityKind::Boat(_) = self.entities[i].kind {
             self.boat_fall(i, dy);
             return;
         }
-        if self.is_mob(i) && !self.mob_kind(i).checks_fall_damage() {
-            return;
-        }
         let living = self.is_living(i);
-        if self.is_mob(i) && !self.mob_kind(i).checks_fall_damage() {
-            return;
-        }
         if living {
             // `LivingEntity.checkFallDamage`: the fluids again unless in water, and the boots'
             // enchantments where it lands; the landing dust draws nothing.
@@ -1282,6 +1296,7 @@ impl Sim {
                 self.entities[i].in_water = 0.0;
                 self.entities[i].in_lava = 0.0;
                 self.entities[i].eye_in_water = false;
+                self.entities[i].eye_in_lava = false;
                 self.entities[i].was_touching_water = false;
                 return;
             }
@@ -1333,6 +1348,7 @@ impl Sim {
         self.entities[i].in_water = height[0];
         self.entities[i].in_lava = height[1];
         self.entities[i].eye_in_water = eye_in[0];
+        self.entities[i].eye_in_lava = eye_in[1];
         if count[0] > 0 {
             self.entities[i].fall_distance = 0.0;
         }

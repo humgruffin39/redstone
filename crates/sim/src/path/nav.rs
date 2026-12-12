@@ -612,6 +612,9 @@ impl Navigation {
 
     /// `isStableDestination`: whether a mob may end a random walk at `pos`.
     pub fn is_stable_destination(&self, sim: &Sim, mob: &PathMob, pos: Pos) -> bool {
+        if mob.stable_in_lava && sim.id_is(sim.get(pos), "minecraft:lava") {
+            return true;
+        }
         if self.stable_over_non_air {
             return !sim.p.is_air(sim.get(pos.below()));
         }

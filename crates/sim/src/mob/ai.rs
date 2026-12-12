@@ -86,6 +86,18 @@ impl Sim {
             pm.home_pos = m.home;
             pm.home_radius = m.home_radius;
             pm.stable_in_water = m.kind.stable_destination_in_water(self, i);
+            pm.stable_in_lava = m.kind.stable_destination_in_lava();
+            pm.stands_on_lava = m.kind.stands_on_lava();
+            // `Mob.getPathfindingMalus`: the malus of the vehicle it steers
+            // (`getControlledVehicle`), if that one's passengers inherit it.
+            if let Some(v) = e.vehicle.and_then(|u| self.index_of(u))
+                && self.is_mob(v)
+                && self.mob_kind(v).passengers_inherit_malus()
+                && self.mob_has_controlling_passenger(v)
+                && self.entities[v].passengers.first() == Some(&e.uid)
+            {
+                pm.malus = self.mob(v).malus;
+            }
         }
         pm
     }

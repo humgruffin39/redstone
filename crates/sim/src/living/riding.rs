@@ -162,6 +162,11 @@ impl Sim {
 
     /// `getDismountLocationForPassenger` of the vehicle.
     fn dismount_location(&self, v: usize, p: usize) -> [f64; 3] {
+        if self.is_mob(v)
+            && let Some(at) = self.mob_kind(v).dismount_location(self, v, p)
+        {
+            return at;
+        }
         match &self.entities[v].kind {
             EntityKind::Boat(_) => self.boat_dismount(v, p),
             EntityKind::Minecart(c) => self.minecart_dismount(v, p, c.flipped, c.y_rot),
@@ -176,7 +181,7 @@ impl Sim {
     }
 
     /// `Entity.getCollisionHorizontalEscapeVector`.
-    fn escape_vector(collider_width: f64, colliding_width: f64, deg: f32) -> [f64; 3] {
+    pub(crate) fn escape_vector(collider_width: f64, colliding_width: f64, deg: f32) -> [f64; 3] {
         let distance = (collider_width + colliding_width + 1.0e-5f32 as f64) / 2.0;
         let rad = deg * (std::f32::consts::PI / 180.0);
         let dx = -(sin(rad as f64) as f64);
@@ -199,13 +204,14 @@ impl Sim {
     }
 
     /// `getCollisionShape(level, pos)` in the empty context, relative to the block.
-    fn block_shape(&self, pos: Pos) -> Vec<Aabb> {
+    pub(crate) fn block_shape(&self, pos: Pos) -> Vec<Aabb> {
         let ctx = crate::entity::CollCtx {
             bottom: f64::MAX,
             falling_block: false,
             fall_distance: 0.0,
             who: None,
             walks_on_snow: false,
+            stands_on_lava: false,
         };
         let s = self.get(pos);
         let (fx, fy, fz) = (pos.x as f64, pos.y as f64, pos.z as f64);
@@ -216,7 +222,7 @@ impl Sim {
     }
 
     /// `BlockGetter.getBlockFloorHeight(shape, below)`.
-    pub(super) fn floor_height(here: &[Aabb], below: impl FnOnce() -> Vec<Aabb>) -> f64 {
+    pub(crate) fn floor_height(here: &[Aabb], below: impl FnOnce() -> Vec<Aabb>) -> f64 {
         if !here.is_empty() {
             return here.iter().map(|b| b[4]).fold(f64::MIN, f64::max);
         }
@@ -226,17 +232,17 @@ impl Sim {
     }
 
     /// `DismountHelper.isBlockFloorValid`.
-    pub(super) fn floor_valid(h: f64) -> bool {
+    pub(crate) fn floor_valid(h: f64) -> bool {
         !h.is_infinite() && h < 1.0
     }
 
     /// `DismountHelper.canDismountTo`: no block collides with the box.
-    fn can_dismount_to(&self, p: usize, b: &Aabb) -> bool {
+    pub(crate) fn can_dismount_to(&self, p: usize, b: &Aabb) -> bool {
         self.colliders(b, &self.coll_ctx(p)).is_empty()
     }
 
     /// The passenger's standing box at `at` (`getLocalBoundsForPose(STANDING)`).
-    fn standing_box(&self, p: usize, at: [f64; 3]) -> Aabb {
+    pub(crate) fn standing_box(&self, p: usize, at: [f64; 3]) -> Aabb {
         let (w, h) = self.entities[p].size();
         let r = (w / 2.0) as f64;
         [at[0] - r, at[1], at[2] - r, at[0] + r, at[1] + h as f64, at[2] + r]

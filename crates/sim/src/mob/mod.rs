@@ -821,6 +821,28 @@ pub trait MobKind: Debug + Sync {
         true
     }
 
+    /// A type's own `checkFallDamage` before `Entity`'s: returns true when it handled it (a
+    /// strider in lava resets its fall).
+    fn check_fall_damage(&self, _sim: &mut Sim, _i: usize) -> bool {
+        false
+    }
+
+    /// `canStandOnFluid` for lava, with a liquid collision shape half a block high
+    /// (`getLiquidCollisionShape`): a strider walks on lava sources and does not swim in lava.
+    fn stands_on_lava(&self) -> bool {
+        false
+    }
+
+    /// `shouldPassengersInheritMalus`: a mob it carries and that steers it paths with its malus.
+    fn passengers_inherit_malus(&self) -> bool {
+        false
+    }
+
+    /// `getDismountLocationForPassenger`, for a type with its own; `None` takes `Entity`'s.
+    fn dismount_location(&self, _sim: &Sim, _i: usize, _passenger: usize) -> Option<[f64; 3]> {
+        None
+    }
+
     /// `isSensitiveToWater`: hurt by water (and rain) in `LivingEntity.aiStep`.
     fn sensitive_to_water(&self) -> bool {
         false
@@ -987,6 +1009,11 @@ pub trait MobKind: Debug + Sync {
 
     /// Whether the navigation's `isStableDestination` takes only water (a turtle travelling).
     fn stable_destination_in_water(&self, _sim: &Sim, _i: usize) -> bool {
+        false
+    }
+
+    /// Whether the navigation's `isStableDestination` also takes lava (`StriderPathNavigation`).
+    fn stable_destination_in_lava(&self) -> bool {
         false
     }
 

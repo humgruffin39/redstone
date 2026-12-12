@@ -147,7 +147,7 @@ impl Sim {
         let info = super::type_info(id)?;
         let r = (info.width / 2.0) as f64;
         let bb = [at[0] - r, at[1], at[2] - r, at[0] + r, at[1] + info.height as f64, at[2] + r];
-        let ctx = CollCtx { bottom: f64::MAX, falling_block: false, fall_distance: 0.0, who: None, walks_on_snow: false };
+        let ctx = CollCtx { bottom: f64::MAX, falling_block: false, fall_distance: 0.0, who: None, walks_on_snow: false, stands_on_lava: false };
         if !self.colliders(&bb, &ctx).is_empty() {
             return None;
         }

@@ -594,7 +594,7 @@ impl Sim {
     /// `HangingEntity.hasLevelCollision`: a block's collision shape meets the box (the world
     /// border is out of reach).
     fn level_collision(&self, b: &Aabb, y: f64) -> bool {
-        let ctx = CollCtx { bottom: y, falling_block: false, fall_distance: 0.0, who: None, walks_on_snow: false };
+        let ctx = CollCtx { bottom: y, falling_block: false, fall_distance: 0.0, who: None, walks_on_snow: false, stands_on_lava: false };
         !self.colliders(b, &ctx).is_empty()
     }
 

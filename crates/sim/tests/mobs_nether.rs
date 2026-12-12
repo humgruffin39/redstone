@@ -323,3 +323,81 @@ fn a_zoglin_attacks_other_mobs() {
     let i = t.idx(z);
     assert_eq!(t.sim.brain(i).get_entity(Memory::AttackTarget), Some(pig));
 }
+
+// --- strider -----------------------------------------------------------------------------------
+
+impl T {
+    fn pos(&self, uid: u64) -> [f64; 3] {
+        self.sim.entities().iter().find(|e| e.uid == uid).expect("the entity").pos
+    }
+
+    /// A pool of lava sources from -3 to 3 in place of the floor.
+    fn lava_pool(&mut self) {
+        for x in -3..=3 {
+            for z in -3..=3 {
+                self.put((x, 0, z), "lava[level=0]");
+            }
+        }
+    }
+}
+
+/// `Strider.finalizeSpawn` for an adult on the level's generator: `nextInt(30)` for a
+/// zombified piglin rider, `nextInt(10)` for a baby strider rider, then `Mob`'s. With neither,
+/// nothing rides it.
+#[test]
+fn a_spawned_strider_draws_for_a_rider_from_the_level() {
+    let mut t = T::new(false);
+    let mut r = t.sim.level_random();
+    let s = t.summon("strider", [0.5, 1.0, 0.5]);
+    if r.next_int(30) == 0 || r.next_int(10) == 0 {
+        return;
+    }
+    mob_finalize(&mut r);
+    assert_eq!(t.sim.level_random().next_long(), r.next_long());
+    assert!(t.sim.entities().iter().all(|e| t.sim.vehicle_of(e.uid) != Some(s)));
+}
+
+/// `LiquidBlock.getCollisionShape` with `Strider.getLiquidCollisionShape`: a strider stands on
+/// a lava source half a block up, warm (`isSuffocating` false), where it would sink otherwise.
+#[test]
+fn a_strider_stands_on_lava_and_is_warm_there() {
+    let mut t = T::new(false);
+    t.lava_pool();
+    let s = t.adult("strider", [0.5, 1.2, 0.5]);
+    t.sim.run(40);
+    let y = t.pos(s)[1];
+    assert!((y - 0.5).abs() < 0.05, "it stands on the lava at {y}");
+    assert_eq!(t.sim.strider_suffocating(s), Some(false));
+}
+
+/// `Strider.tick`: off warm blocks and out of lava it is cold and slowed by a third.
+#[test]
+fn a_strider_on_cold_ground_suffocates_and_slows() {
+    let mut t = T::new(false);
+    for x in -16..=16 {
+        for z in -16..=16 {
+            t.put((x, 0, z), "stone");
+        }
+    }
+    let s = t.adult("strider", [0.5, 1.0, 0.5]);
+    t.sim.run(2);
+    assert_eq!(t.sim.strider_suffocating(s), Some(true));
+    let speed = t.sim.living_by_id(s).unwrap().attributes.value("minecraft:movement_speed");
+    assert!((speed - 0.175f32 as f64 * (1.0 - 0.34f32 as f64)).abs() < 1e-6, "{speed}");
+}
+
+/// `Strider.mobInteract`: a saddle goes on, and then an empty hand gets on; a player holding a
+/// warped fungus on a stick steers it (`getControllingPassenger`).
+#[test]
+fn a_saddled_strider_takes_a_rider() {
+    let mut t = T::new(false);
+    let s = t.adult("strider", [0.5, 1.0, 0.5]);
+    let opts = PlayerOptions { main_hand: Some(stack("minecraft:saddle", 1)), ..Default::default() };
+    let pl = t.sim.add_player([2.5, 1.0, 0.5], &opts);
+    assert!(t.sim.interact_mob(s, pl, Slot::MainHand));
+    assert_eq!(t.held(s, Slot::Saddle).as_deref(), Some("minecraft:saddle"));
+    assert!(t.sim.interact_mob(s, pl, Slot::MainHand));
+    assert_eq!(t.sim.vehicle_of(pl), Some(s));
+    assert!(t.sim.strider_boost(s));
+    assert!(!t.sim.strider_boost(s));
+}

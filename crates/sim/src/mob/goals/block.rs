@@ -105,6 +105,11 @@ impl MoveToBlock {
         }
     }
 
+    /// Sets `reachedTarget`, for a subclass's own `tick`.
+    pub fn set_reached_target(&mut self, reached: bool) {
+        self.reached_target = reached;
+    }
+
     /// `isReachedTarget`.
     pub fn is_reached_target(&self) -> bool {
         self.reached_target

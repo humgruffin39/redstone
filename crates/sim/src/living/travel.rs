@@ -154,9 +154,13 @@ impl Sim {
 
     /// `LivingEntity.travel`, for a type whose own `travel` calls `super.travel`.
     pub(crate) fn living_travel_base(&mut self, i: usize, input: [f64; 3]) {
-        // `shouldTravelInFluid`: in water or lava, as fluids affect every living entity here.
+        // `shouldTravelInFluid`: in water or lava, as fluids affect every living entity here,
+        // unless it stands on the fluid where it is (a strider on lava).
         let in_liquid =
             self.entities[i].in_water > 0.0 || !self.entities[i].first_tick && self.entities[i].in_lava > 0.0;
+        let in_liquid = in_liquid
+            && !(self.stands_on_lava(i)
+                && self.fluid_at(self.entities[i].block_pos()).is_some_and(|f| f.kind == crate::fluids::FluidKind::Lava));
         if in_liquid {
             self.travel_in_fluid(i, input);
         } else {
@@ -216,6 +220,11 @@ impl Sim {
     }
 
     /// `PowderSnowBlock.canEntityWalkOnPowderSnow`.
+    /// `LivingEntity.canStandOnFluid(lava)` for entity `i`: a strider.
+    pub(crate) fn stands_on_lava(&self, i: usize) -> bool {
+        self.is_mob(i) && self.mob_kind(i).stands_on_lava()
+    }
+
     pub(crate) fn walks_on_powder_snow(&self, i: usize) -> bool {
         if !self.is_living(i) {
             return false;

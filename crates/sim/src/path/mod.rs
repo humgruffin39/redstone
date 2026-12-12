@@ -161,6 +161,8 @@ pub struct PathMob {
     /// An amphibious navigation's `isStableDestination` takes only water (`TurtlePathNavigation`
     /// while the turtle travels).
     pub stable_in_water: bool,
+    /// `StriderPathNavigation.isStableDestination`: lava too.
+    pub stable_in_lava: bool,
 }
 
 impl PathMob {
@@ -186,6 +188,7 @@ impl PathMob {
             home_pos: Pos::ZERO,
             home_radius: -1,
             stable_in_water: false,
+            stable_in_lava: false,
         }
     }
 

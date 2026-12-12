@@ -33,6 +33,7 @@ mod pig;
 mod hoglin;
 mod piglin;
 mod polar_bear;
+mod strider;
 mod rabbit;
 mod raider;
 mod ravager;
@@ -104,6 +105,7 @@ pub use pig::{Pig, PigExt};
 pub use hoglin::{Hoglin, HoglinExt, HoglinSpecificSensor, Zoglin};
 pub use piglin::{Piglin, PiglinBrute, PiglinBruteSpecificSensor, PiglinExt, PiglinSpecificSensor};
 pub use polar_bear::{PolarBear, PolarBearExt};
+pub use strider::{Strider, StriderExt};
 pub use rabbit::{Rabbit, RabbitExt, RabbitVariant};
 pub use sheep::{Sheep, SheepExt};
 pub use turtle::{Turtle, TurtleExt};
@@ -203,6 +205,7 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
         "minecraft:zoglin" => &Zoglin,
         "minecraft:piglin" => &Piglin,
         "minecraft:piglin_brute" => &PiglinBrute,
+        "minecraft:strider" => &Strider,
         "minecraft:rabbit" => &Rabbit,
         "minecraft:sheep" => &Sheep,
         "minecraft:turtle" => &Turtle,
@@ -284,6 +287,7 @@ pub const COPIED: &[&str] = &[
     "minecraft:zoglin",
     "minecraft:piglin",
     "minecraft:piglin_brute",
+    "minecraft:strider",
     "minecraft:rabbit",
     "minecraft:sheep",
     "minecraft:turtle",
