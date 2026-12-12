@@ -1,4 +1,4 @@
-//! Wild animals with brains: goats. Expected draws and outcomes are worked out from the game's
+//! Wild animals with brains: goats, frogs and tadpoles. Expected draws and outcomes are worked out from the game's
 //! Java (named in each test), not recorded from a running game.
 
 use rdk_core::data::{GameData, StateId};
@@ -216,4 +216,182 @@ fn a_goat_takes_ten_less_fall_damage() {
     t.sim.run(60);
     assert_eq!(t.health(g), 10.0);
     assert!(t.health(p) < 10.0);
+}
+
+// --- frog and tadpole --------------------------------------------------------------------------
+
+impl T {
+    fn of_type(&self, id: &str) -> Vec<u64> {
+        self.sim
+            .entities()
+            .iter()
+            .filter(|e| e.alive)
+            .filter(|e| self.sim.living_by_id(e.uid).is_some_and(|l| l.type_id() == id))
+            .map(|e| e.uid)
+            .collect()
+    }
+}
+
+/// `Frog.finalizeSpawn` on the level's generator: the variant (`nextInt(1)` among those that
+/// fit), the first long jump (`FrogAi.initMemories`), then `Mob`'s.
+#[test]
+fn a_spawned_frog_draws_its_variant_and_first_long_jump_from_the_level() {
+    let mut t = T::new();
+    let mut r = t.sim.level_random();
+    let f = t.summon("frog", [0.5, 1.0, 0.5]);
+    r.next_int(1);
+    let jump = sample(&mut r, 100, 140);
+    mob_finalize(&mut r);
+    assert_eq!(t.sim.level_random().next_long(), r.next_long());
+    assert_eq!(t.sim.brain(t.idx(f)).get_int(Memory::LongJumpCooldownTicks), Some(jump));
+    assert!(!t.sim.living_by_id(f).unwrap().is_baby());
+}
+
+/// `ShootTongue` after `FrogAttackablesSensor` and `StartAttacking`: a frog walks up to a size 1
+/// slime, pulls it in and eats it (10 damage), and the slime is gone at once.
+#[test]
+fn a_frog_eats_a_small_slime_with_its_tongue() {
+    let mut t = T::new();
+    let f = t.summon("frog", [0.5, 1.0, 0.5]);
+    let i = t.idx(f);
+    t.sim.brain_mut(i).set(Memory::LongJumpCooldownTicks, MemoryValue::Int(100_000));
+    let s = t.summon("slime", [4.5, 1.0, 0.5]);
+    t.sim.cube_set_size_by_id(s, 1);
+    t.sim.mob_by_id_mut(s).unwrap().no_ai = true;
+    let mut eaten = false;
+    for _ in 0..400 {
+        t.sim.run(1);
+        if !t.sim.entities().iter().any(|e| e.uid == s && e.alive) {
+            eaten = true;
+            break;
+        }
+    }
+    assert!(eaten, "the frog ate the slime");
+    // No smaller slimes split off.
+    assert!(t.of_type("minecraft:slime").is_empty());
+}
+
+/// `Frog.canEat`: a cube mob bigger than size 1 is not food.
+#[test]
+fn a_frog_leaves_a_big_slime_alone() {
+    let mut t = T::new();
+    let f = t.summon("frog", [0.5, 1.0, 0.5]);
+    let i = t.idx(f);
+    t.sim.brain_mut(i).set(Memory::LongJumpCooldownTicks, MemoryValue::Int(100_000));
+    let s = t.summon("slime", [4.5, 1.0, 0.5]);
+    t.sim.cube_set_size_by_id(s, 2);
+    t.sim.mob_by_id_mut(s).unwrap().no_ai = true;
+    t.sim.run(200);
+    assert!(t.sim.entities().iter().any(|e| e.uid == s && e.alive));
+    assert!(!t.sim.brain(t.idx(f)).has_memory(Memory::AttackTarget));
+}
+
+/// `Frog.spawnChildFromBreeding`: two frogs in love make no child; the one that breeds is
+/// pregnant (`IS_PREGNANT`), and both wait to breed again.
+#[test]
+fn breeding_frogs_make_one_pregnant_and_no_child() {
+    let mut t = T::new();
+    let a = t.summon("frog", [0.5, 1.0, 0.5]);
+    let b = t.summon("frog", [1.5, 1.0, 0.5]);
+    let opts = PlayerOptions { main_hand: Some(stack("minecraft:slime_ball", 2)), ..Default::default() };
+    let pl = t.sim.add_player([3.5, 1.0, 3.5], &opts);
+    assert!(t.sim.interact_mob(a, pl, Slot::MainHand));
+    assert!(t.sim.interact_mob(b, pl, Slot::MainHand));
+    let pregnant = |t: &T| [a, b].into_iter().filter(|&u| t.sim.brain(t.idx(u)).has_memory(Memory::IsPregnant)).count();
+    for _ in 0..400 {
+        t.sim.run(1);
+        if pregnant(&t) > 0 {
+            break;
+        }
+    }
+    assert_eq!(pregnant(&t), 1);
+    assert_eq!(t.of_type("minecraft:frog").len(), 2);
+    assert!(t.of_type("minecraft:tadpole").is_empty());
+    // 6000, less the tick each has aged since (one may tick after the other bred).
+    for u in [a, b] {
+        assert!((5999..=6000).contains(&t.sim.mob_by_id(u).unwrap().age));
+    }
+}
+
+/// `TryLaySpawnOnFluidNearLand`: a pregnant frog on land beside still water lays frogspawn on
+/// it and is no longer pregnant.
+#[test]
+fn a_pregnant_frog_lays_frogspawn_on_water_by_land() {
+    let mut t = T::new();
+    for z in -16..=16 {
+        t.put((3, 0, z), "water");
+    }
+    let f = t.summon("frog", [2.5, 1.0, 0.5]);
+    let i = t.idx(f);
+    let b = t.sim.brain_mut(i);
+    b.set(Memory::LongJumpCooldownTicks, MemoryValue::Int(100_000));
+    b.set(Memory::IsPregnant, MemoryValue::Unit);
+    let spawn = |t: &T| (-16..=16).filter(|&z| t.sim.get(Pos::new(3, 1, z)) == t.s("frogspawn")).count();
+    for _ in 0..1200 {
+        t.sim.run(1);
+        if spawn(&t) > 0 {
+            break;
+        }
+    }
+    assert_eq!(spawn(&t), 1);
+    assert!(!t.sim.brain(t.idx(f)).has_memory(Memory::IsPregnant));
+}
+
+/// `FrogspawnBlock.hatchFrogspawn`: the frogspawn goes and two to five tadpoles come, kept for
+/// good, half a block down, in the block's column.
+#[test]
+fn frogspawn_hatches_into_tadpoles() {
+    let mut t = T::new();
+    t.put((0, 0, 0), "water");
+    t.put((0, 1, 0), "frogspawn");
+    t.sim.schedule_tick(Pos::new(0, 1, 0), 1);
+    t.sim.run(1);
+    assert_eq!(t.sim.get(Pos::new(0, 1, 0)), t.s("air"));
+    let tadpoles = t.of_type("minecraft:tadpole");
+    assert!((2..=5).contains(&tadpoles.len()), "{}", tadpoles.len());
+    for u in tadpoles {
+        assert!(t.sim.mob_by_id(u).unwrap().persistent);
+    }
+}
+
+/// `Tadpole.setAge`: at 24000 a tadpole becomes a frog, kept for good.
+#[test]
+fn a_tadpole_grows_up_into_a_frog() {
+    let mut t = T::new();
+    t.put((0, 0, 0), "water");
+    let p = t.summon("tadpole", [0.5, 0.1, 0.5]);
+    t.sim.set_tadpole_age(p, 23_998);
+    t.sim.run(1);
+    assert_eq!(t.sim.tadpole_age(p), Some((23_999, false)));
+    t.sim.run(1);
+    assert!(t.of_type("minecraft:tadpole").is_empty());
+    let frogs = t.of_type("minecraft:frog");
+    assert_eq!(frogs.len(), 1);
+    assert!(t.sim.mob_by_id(frogs[0]).unwrap().persistent);
+}
+
+/// `Tadpole.mobInteract`: slime balls age it up by a tenth of what is left; a golden dandelion
+/// locks its age; a water bucket scoops it up with its age.
+#[test]
+fn a_tadpole_is_fed_locked_and_scooped_up() {
+    let mut t = T::new();
+    t.put((0, 0, 0), "water");
+    let p = t.summon("tadpole", [0.5, 0.1, 0.5]);
+    let opts = PlayerOptions { main_hand: Some(stack("minecraft:slime_ball", 1)), ..Default::default() };
+    let pl = t.sim.add_player([2.5, 1.0, 0.5], &opts);
+    assert!(t.sim.interact_mob(p, pl, Slot::MainHand));
+    // 24000 left: 120 seconds, 2400 ticks.
+    assert_eq!(t.sim.tadpole_age(p), Some((2400, false)));
+    t.sim.living_by_id_mut(pl).unwrap().equipment[Slot::MainHand as usize] =
+        Some(stack("minecraft:golden_dandelion", 1));
+    assert!(t.sim.interact_mob(p, pl, Slot::MainHand));
+    assert_eq!(t.sim.tadpole_age(p), Some((0, true)));
+    t.sim.run(5);
+    assert_eq!(t.sim.tadpole_age(p), Some((0, true)));
+    t.sim.living_by_id_mut(pl).unwrap().equipment[Slot::MainHand as usize] = Some(stack("minecraft:water_bucket", 1));
+    assert!(t.sim.interact_mob(p, pl, Slot::MainHand));
+    let bucket = t.sim.living_by_id(pl).unwrap().equipment[Slot::MainHand as usize].clone().unwrap();
+    assert_eq!(bucket.item, "minecraft:tadpole_bucket");
+    assert!(bucket.components.unwrap().contains("AgeLocked:1b"));
+    assert!(t.of_type("minecraft:tadpole").is_empty());
 }

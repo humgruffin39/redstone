@@ -59,13 +59,17 @@ pub fn flying_position(sim: &mut Sim, me: usize) -> Option<[f64; 3]> {
     })
 }
 
-/// Whether the fluid at `pos` is in a fluid tag: `minecraft:water`, `minecraft:lava`, or
-/// `minecraft:dolphin_tries_to_find` (only still water, `FluidTagsProvider`).
+/// Whether the fluid at `pos` is in a fluid tag: `minecraft:water`, `minecraft:lava`, or one
+/// of the tags of only still water (`FluidTagsProvider`).
 pub fn fluid_in_tag(sim: &Sim, pos: Pos, tag: &str) -> bool {
     let Some(f) = sim.fluid_at(pos) else { return false };
     match tag {
         "minecraft:water" => f.kind == FluidKind::Water,
-        "minecraft:dolphin_tries_to_find" => f.kind == FluidKind::Water && f.source,
+        "minecraft:dolphin_tries_to_find"
+        | "minecraft:axolotl_tries_to_find"
+        | "minecraft:frog_tries_to_find_land_near"
+        | "minecraft:supports_frogspawn"
+        | "minecraft:supports_lily_pad" => f.kind == FluidKind::Water && f.source,
         "minecraft:lava" => f.kind == FluidKind::Lava,
         _ => false,
     }

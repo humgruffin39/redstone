@@ -227,13 +227,9 @@ impl Sim {
                 if self.class_can_survive(s, pos) == Some(false) {
                     self.destroy_block(pos, false, UPDATE_LIMIT);
                 } else {
-                    // `hatchFrogspawn`.
+                    // `hatchFrogspawn`, then `spawnTadpoles`.
                     self.destroy_block(pos, false, UPDATE_LIMIT);
-                    // `random.nextInt(2, 6)` tadpoles at places drawn by chance; none are made.
-                    self.note(
-                        pos,
-                        "frogspawn hatches into a random number of tadpoles, which the simulator does not have",
-                    );
+                    self.hatch_tadpoles(pos);
                 }
             }
             "SnifferEggBlock" => {
@@ -263,6 +259,36 @@ impl Sim {
             _ => return false,
         }
         true
+    }
+
+    /// `FrogspawnBlock.spawnTadpoles`: two to five tadpoles, each made (as a breeding spawn,
+    /// with no `finalizeSpawn`) and then placed at a drawn spot and yaw half a block down, kept
+    /// for good.
+    fn hatch_tadpoles(&mut self, pos: Pos) {
+        // RANDOM: `random.nextInt(2, 6)` on the level's generator.
+        let n = self.random.next_int_range(2, 6);
+        for _ in 0..n {
+            let opts = crate::mob::MobOptions { reason: None, persistent: true, ..Default::default() };
+            let Some(uid) = self.summon_mob("minecraft:tadpole", [pos.x as f64 + 0.5, pos.y as f64, pos.z as f64 + 0.5], &opts)
+            else {
+                continue;
+            };
+            // RANDOM: `getRandomTadpolePositionOffset` for x then z, `random.nextInt(1, 361)`.
+            let x = pos.x as f64 + self.random.next_double().clamp(0.2f32 as f64, 0.7999999970197678);
+            let z = pos.z as f64 + self.random.next_double().clamp(0.2f32 as f64, 0.7999999970197678);
+            let y_rot = self.random.next_int_range(1, 361) as f32;
+            let Some(i) = self.index_of(uid) else { continue };
+            // `snapTo(x, y, z, yRot, 0)`.
+            let at = [x, pos.y as f64 - 0.5, z];
+            self.set_entity_pos(i, at);
+            self.entities[i].old_pos = at;
+            let l = self.living_mut(i);
+            l.y_rot = y_rot;
+            l.y_rot_o = y_rot;
+            l.x_rot = 0.0;
+            l.x_rot_o = 0.0;
+        }
+        self.chance(pos, "frogspawn hatches a number of tadpoles drawn by chance, at drawn spots");
     }
 
     /// `onPlace` of the classes here; false for other classes.

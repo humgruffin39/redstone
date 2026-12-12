@@ -97,7 +97,7 @@ impl Navigation {
         let mut evaluator = NodeEvaluator::new(match kind {
             NavKind::Ground | NavKind::WallClimber => EvaluatorKind::Walk,
             NavKind::WaterBound { allow_breaching } => EvaluatorKind::Swim { allow_breaching },
-            NavKind::Amphibious => EvaluatorKind::Amphibious { prefers_shallow_swimming: false },
+            NavKind::Amphibious => EvaluatorKind::Amphibious { prefers_shallow_swimming: false, frog: false },
             NavKind::Flying => EvaluatorKind::Fly,
         });
         if let NavKind::WaterBound { .. } = kind {
@@ -607,6 +607,10 @@ impl Navigation {
 
     /// `canCutCorner`.
     pub fn can_cut_corner(&self, t: PathType) -> bool {
+        // `FrogPathNavigation.canCutCorner`: not by water's edge.
+        if matches!(self.finder.evaluator.kind, EvaluatorKind::Amphibious { frog: true, .. }) && t == PathType::WaterBorder {
+            return false;
+        }
         t != PathType::FireInNeighbor && t != PathType::DamagingInNeighbor && t != PathType::WalkableDoor
     }
 

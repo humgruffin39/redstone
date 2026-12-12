@@ -33,7 +33,7 @@ mod ranged;
 mod tame;
 mod target;
 mod village;
-mod water;
+pub(crate) mod water;
 
 pub use animal::{BreedGoal, FollowParentGoal, TemptGoal, TemptNav};
 pub use basic::{

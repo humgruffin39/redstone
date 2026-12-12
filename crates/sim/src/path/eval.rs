@@ -15,8 +15,9 @@ use rdk_core::Pos;
 pub enum EvaluatorKind {
     /// `WalkNodeEvaluator`.
     Walk,
-    /// `AmphibiousNodeEvaluator` and its `prefersShallowSwimming`.
-    Amphibious { prefers_shallow_swimming: bool },
+    /// `AmphibiousNodeEvaluator` and its `prefersShallowSwimming`; `frog` for a frog's
+    /// `FrogNodeEvaluator`.
+    Amphibious { prefers_shallow_swimming: bool, frog: bool },
     /// `SwimNodeEvaluator` and its `allowBreaching`.
     Swim { allow_breaching: bool },
     /// `FlyNodeEvaluator`.
@@ -139,12 +140,14 @@ impl<'a> Search<'a> {
     pub fn get_start(&mut self) -> Option<usize> {
         match self.eval.kind {
             EvaluatorKind::Walk => Some(self.walk_start()),
-            EvaluatorKind::Amphibious { .. } => {
+            EvaluatorKind::Amphibious { frog, .. } => {
                 if !self.mob.in_water {
                     return Some(self.walk_start());
                 }
                 let bb = self.mob.bb();
-                Some(self.start_node(Pos::new(floor(bb[0]), floor(bb[1] + 0.5), floor(bb[2]))))
+                // `FrogNodeEvaluator.getStart`: the box's lowest corner, not half a block up.
+                let y = if frog { floor(bb[1]) } else { floor(bb[1] + 0.5) };
+                Some(self.start_node(Pos::new(floor(bb[0]), y, floor(bb[2]))))
             }
             EvaluatorKind::Swim { .. } => {
                 let bb = self.mob.bb();
@@ -158,7 +161,7 @@ impl<'a> Search<'a> {
     pub fn get_neighbors(&mut self, pos: usize) -> Vec<usize> {
         match self.eval.kind {
             EvaluatorKind::Walk => self.walk_neighbors(pos),
-            EvaluatorKind::Amphibious { prefers_shallow_swimming } => {
+            EvaluatorKind::Amphibious { prefers_shallow_swimming, .. } => {
                 self.amphibious_neighbors(pos, prefers_shallow_swimming)
             }
             EvaluatorKind::Swim { allow_breaching } => self.swim_neighbors(pos, allow_breaching),
@@ -170,6 +173,12 @@ impl<'a> Search<'a> {
     pub fn path_type(&mut self, x: i32, y: i32, z: i32) -> PathType {
         match self.eval.kind {
             EvaluatorKind::Walk => get_path_type_static(&self.ctx, x, y, z),
+            // `FrogNodeEvaluator.getPathType`: open above a block frogs like to jump to.
+            EvaluatorKind::Amphibious { frog: true, .. }
+                if self.ctx.view.sim.p.info(self.ctx.state(Pos::new(x, y - 1, z))).has_tag("minecraft:frog_prefer_jump_to") =>
+            {
+                PathType::Open
+            }
             EvaluatorKind::Amphibious { .. } => self.amphibious_path_type(x, y, z),
             EvaluatorKind::Swim { .. } => self.swim_path_type_of_mob(x, y, z),
             EvaluatorKind::Fly => self.fly_path_type(x, y, z),

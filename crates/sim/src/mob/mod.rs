@@ -393,6 +393,12 @@ pub trait MobKind: Debug + Sync {
         None
     }
 
+    /// A type's own `spawnChildFromBreeding` (a frog becomes pregnant instead): true when it
+    /// handled it.
+    fn spawn_child_from_breeding(&self, _sim: &mut Sim, _i: usize, _partner: usize) -> bool {
+        false
+    }
+
     /// `AgeableMob.canBeABaby`: false for the types that are never babies (a camel husk, a
     /// zombie nautilus), whose age then means only the breeding cooldown.
     fn can_be_a_baby(&self) -> bool {

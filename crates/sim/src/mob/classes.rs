@@ -172,6 +172,9 @@ impl Sim {
     /// worth a drawn amount drops.
     pub fn animal_spawn_child(&mut self, i: usize, partner: usize) {
         let kind = self.mob_kind(i);
+        if kind.spawn_child_from_breeding(self, i, partner) {
+            return;
+        }
         let Some(c) = kind.breed_offspring(self, i, partner) else { return };
         self.mob_set_baby(c, true);
         // `snapTo(x, y, z, 0, 0)`.
@@ -183,21 +186,27 @@ impl Sim {
         l.x_rot = 0.0;
         l.y_rot_o = 0.0;
         l.x_rot_o = 0.0;
-        self.mob_set_age(i, 6000);
-        self.mob_set_age(partner, 6000);
-        self.mob_mut(i).in_love = 0;
-        self.mob_mut(partner).in_love = 0;
         let child_uid = self.entities[c].uid;
-        if self.rule_on("mob_drops", true) {
-            // RANDOM: `this.getRandom().nextInt(7) + 1` for the orb, made before the child joins
-            // the level.
-            let xp = self.entities[i].random.next_int(7) + 1;
-            self.new_orb(at, [0.0; 3], xp);
-        }
+        self.animal_finalize_spawn_child_from_breeding(i, partner);
         // `addFreshEntityWithPassengers(offspring)` comes after the orb: the child goes last.
         if let Some(k) = self.index_of(child_uid) {
             let e = self.entities.remove(k);
             self.entities.push(e);
+        }
+    }
+
+    /// `Animal.finalizeSpawnChildFromBreeding`: both parents wait 6000 ticks and forget their
+    /// love, and an experience orb worth a drawn amount drops where this parent stands.
+    pub fn animal_finalize_spawn_child_from_breeding(&mut self, i: usize, partner: usize) {
+        self.mob_set_age(i, 6000);
+        self.mob_set_age(partner, 6000);
+        self.mob_mut(i).in_love = 0;
+        self.mob_mut(partner).in_love = 0;
+        if self.rule_on("mob_drops", true) {
+            // RANDOM: `this.getRandom().nextInt(7) + 1` for the orb.
+            let xp = self.entities[i].random.next_int(7) + 1;
+            let at = self.entities[i].pos;
+            self.new_orb(at, [0.0; 3], xp);
         }
         let p = self.entities[i].block_pos();
         self.chance(p, "breeding drops experience worth an amount drawn by chance");
@@ -238,7 +247,32 @@ impl Sim {
             self.mob_kind(i).play_eating_sound(self, i);
             return true;
         }
-        false
+        self.ageable_mob_interact(i, player, hand)
+    }
+
+    /// `AgeableMob.mobInteract`: a golden dandelion on a baby that may be age locked (and has
+    /// not just been) locks its age, or unlocks it, from the start of babyhood.
+    pub fn ageable_mob_interact(&mut self, i: usize, player: usize, hand: Slot) -> bool {
+        let golden = self.living(player).item(hand).is_some_and(|s| s.item == "minecraft:golden_dandelion");
+        let m = self.mob(i);
+        if !golden
+            || !m.is_baby()
+            || m.age_lock_particle_timer != 0
+            || self.entity_type_is(i, "minecraft:cannot_be_age_locked")
+        {
+            return false;
+        }
+        // `setAgeLockedData`: flip, back to `getBabyStartAge`, and the particles' timer.
+        let locked = !m.age_locked;
+        self.mob_mut(i).age_locked = locked;
+        self.mob_set_age(i, -24000);
+        self.mob_mut(i).age_lock_particle_timer = 40;
+        // `itemInHand.consume(1, player)`.
+        self.use_player_item(player, hand);
+        if locked {
+            self.mob_mut(i).persistent = true;
+        }
+        true
     }
 
     /// `Mob.usePlayerItem`: one of the item in the player's hand is used up, unless the player

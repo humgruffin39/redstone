@@ -669,24 +669,7 @@ fn animal_interact(sim: &mut Sim, i: usize, p: usize, hand: Slot, t: EquineType)
             return true;
         }
     }
-    // `AgeableMob.canUseGoldenDandelion`.
-    let m = sim.mob(i);
-    if st.item == "minecraft:golden_dandelion"
-        && m.is_baby()
-        && m.age_lock_particle_timer == 0
-        && !sim.entity_type_is(i, "minecraft:cannot_be_age_locked")
-    {
-        let locked = !m.age_locked;
-        sim.mob_mut(i).age_locked = locked;
-        sim.mob_set_age(i, -24000);
-        sim.mob_mut(i).age_lock_particle_timer = 40;
-        consume_held(sim, p, hand);
-        if locked {
-            sim.mob_mut(i).persistent = true;
-        }
-        return true;
-    }
-    false
+    sim.ageable_mob_interact(i, p, hand)
 }
 
 /// `AbstractHorse.mobInteract`.

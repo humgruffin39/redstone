@@ -3,7 +3,8 @@
 //! stings what touches it) and `TropicalFish` (with its packed variant). Fish swim about at
 //! random, panic when hurt, keep away from players, flop about on land (where they run out of
 //! air), and the schooling ones follow a leader of their kind. A player with a water bucket can
-//! scoop one up: [`Sim::bucket_fish`].
+//! scoop one up: [`Sim::bucket_fish`]. A `Tadpole` is a fish with a brain that grows into a frog
+//! ([`super::frog`]).
 //!
 //! `WaterAnimal.getBaseExperienceReward` draws `1 + random.nextInt(3)`, but only when the
 //! experience drops, after a player's kill, which the simulator never has.
@@ -16,6 +17,9 @@ use crate::mob::goal::{Flags, Goal};
 use crate::mob::goals::{AvoidEntityGoal, FollowFlockLeaderGoal, PanicGoal, RandomStrollGoal};
 use crate::mob::sensing::{EntityFilter, Targeting, inflate};
 use crate::mob::util::yaw_toward;
+use crate::living::Slot;
+use crate::mob::brain::{Activity, Brain};
+use crate::mob::control::LookKind;
 use crate::mob::{MobExt, MobKind, MobState, MoveKind, SpawnReason};
 use crate::path::{NavKind, PathType};
 use crate::world::Stack;
@@ -29,10 +33,11 @@ pub enum FishType {
     Salmon,
     Pufferfish,
     TropicalFish,
+    Tadpole,
 }
 
-/// The kind of the four fish types: `minecraft:cod`, `minecraft:salmon`,
-/// `minecraft:pufferfish`, `minecraft:tropical_fish`.
+/// The kind of the fish types: `minecraft:cod`, `minecraft:salmon`, `minecraft:pufferfish`,
+/// `minecraft:tropical_fish` and `minecraft:tadpole`.
 #[derive(Debug)]
 pub struct Fish(pub FishType);
 
@@ -40,11 +45,12 @@ pub static COD: Fish = Fish(FishType::Cod);
 pub static SALMON: Fish = Fish(FishType::Salmon);
 pub static PUFFERFISH: Fish = Fish(FishType::Pufferfish);
 pub static TROPICAL_FISH: Fish = Fish(FishType::TropicalFish);
+pub static TADPOLE: Fish = Fish(FishType::Tadpole);
 
 impl Fish {
     /// `instanceof AbstractSchoolingFish`.
     fn schooling(&self) -> bool {
-        self.0 != FishType::Pufferfish
+        !matches!(self.0, FishType::Pufferfish | FishType::Tadpole)
     }
 }
 
@@ -165,10 +171,14 @@ pub fn common_tropical_variant(index: usize) -> i32 {
 
 /// What a fish keeps: `AbstractFish.FROM_BUCKET`; a salmon's `DATA_TYPE`; a pufferfish's
 /// `PUFF_STATE`, `inflateCounter` and `deflateTimer`; a tropical fish's
-/// `DATA_ID_TYPE_VARIANT` and `isSchool`.
+/// `DATA_ID_TYPE_VARIANT` and `isSchool`; a tadpole's `age`, `AGE_LOCKED` and
+/// `ageLockParticleTimer`.
 #[derive(Clone, Debug)]
 pub struct FishExt {
     pub from_bucket: bool,
+    pub age: i32,
+    pub age_locked: bool,
+    pub age_lock_particle_timer: i32,
     pub salmon_variant: SalmonVariant,
     pub puff_state: i32,
     pub inflate_counter: i32,
@@ -186,11 +196,11 @@ impl MobExt for FishExt {
     }
 }
 
-fn ext(sim: &Sim, i: usize) -> &FishExt {
+pub(crate) fn ext(sim: &Sim, i: usize) -> &FishExt {
     sim.mob_ext::<FishExt>(i).expect("a fish")
 }
 
-fn ext_mut(sim: &mut Sim, i: usize) -> &mut FishExt {
+pub(crate) fn ext_mut(sim: &mut Sim, i: usize) -> &mut FishExt {
     sim.mob_ext_mut::<FishExt>(i).expect("a fish")
 }
 
@@ -203,6 +213,7 @@ fn fish_type(sim: &Sim, i: usize) -> Option<FishType> {
         "minecraft:salmon" => Some(FishType::Salmon),
         "minecraft:pufferfish" => Some(FishType::Pufferfish),
         "minecraft:tropical_fish" => Some(FishType::TropicalFish),
+        "minecraft:tadpole" => Some(FishType::Tadpole),
         _ => None,
     }
 }
@@ -242,7 +253,14 @@ pub(crate) fn refresh_dimensions(sim: &mut Sim, i: usize, old: (f32, f32)) {
     if e.first_tick || e.no_physics || !small || !(new.0 > old.0 || new.1 > old.1) {
         return;
     }
-    let p = e.pos;
+    fudge_position_after_size_change(sim, i, old);
+}
+
+/// `Entity.fudgePositionAfterSizeChange(previous)`: a mob that has grown from `old` keeps its
+/// old center where that is free of the blocks around.
+pub(crate) fn fudge_position_after_size_change(sim: &mut Sim, i: usize, old: (f32, f32)) {
+    let new = sim.entities[i].size();
+    let p = sim.entities[i].pos;
     let center = [p[0], p[1] + old.1 as f64 / 2.0, p[2]];
     let wd = (new.0 - old.0).max(0.0) as f64 + 1.0e-6;
     let hd = (new.1 - old.1).max(0.0) as f64 + 1.0e-6;
@@ -283,7 +301,7 @@ fn set_puff_state(sim: &mut Sim, i: usize, state: i32) {
 /// `AbstractSchoolingFish.canRandomSwim`: not while following; any other fish always.
 fn can_random_swim(sim: &Sim, i: usize) -> bool {
     match fish_type(sim, i) {
-        Some(FishType::Pufferfish) | None => true,
+        Some(FishType::Pufferfish | FishType::Tadpole) | None => true,
         Some(_) => !sim.fish_is_follower(i),
     }
 }
@@ -451,14 +469,18 @@ impl MobKind for Fish {
         if self.schooling() {
             let flock = FollowFlockLeaderGoal::new(sim, i);
             sim.mob_mut(i).goals.add(5, flock);
-        } else {
+        } else if self.0 == FishType::Pufferfish {
             sim.mob_mut(i).goals.add(1, PufferfishPuffGoal);
         }
     }
 
     fn new_ext(&self) -> Option<Box<dyn MobExt>> {
         Some(Box::new(FishExt {
-            from_bucket: false,
+            // `Tadpole.fromBucket`: always.
+            from_bucket: self.0 == FishType::Tadpole,
+            age: 0,
+            age_locked: false,
+            age_lock_particle_timer: 0,
             salmon_variant: SalmonVariant::Medium,
             puff_state: 0,
             inflate_counter: 0,
@@ -480,9 +502,58 @@ impl MobKind for Fish {
         NavKind::WaterBound { allow_breaching: false }
     }
 
-    /// `AbstractFish.FishMoveControl`.
+    /// `AbstractFish.FishMoveControl`; a tadpole's `SmoothSwimmingMoveControl`.
     fn move_kind(&self) -> MoveKind {
+        if self.0 == FishType::Tadpole {
+            return MoveKind::SmoothSwimming {
+                max_turn_x: 85,
+                max_turn_y: 10,
+                in_water_speed: 0.02,
+                outside_water_speed: 0.1,
+                gravity: true,
+            };
+        }
         MoveKind::Custom
+    }
+
+    /// A tadpole's `SmoothSwimmingLookControl(10)`.
+    fn look_kind(&self) -> LookKind {
+        if self.0 == FishType::Tadpole {
+            LookKind::SmoothSwimming { max_y_rot_from_center: 10 }
+        } else {
+            LookKind::Default { reset_x_rot: true }
+        }
+    }
+
+    fn make_brain(&self, sim: &mut Sim, i: usize) -> Option<Brain> {
+        (self.0 == FishType::Tadpole).then(|| super::frog::tadpole_brain(sim, i))
+    }
+
+    /// `Tadpole.customServerAiStep`: the brain, then `TadpoleAi.updateActivity`.
+    fn custom_server_ai_step(&self, sim: &mut Sim, i: usize) {
+        if self.0 == FishType::Tadpole {
+            sim.brain_tick(i);
+            if sim.is_living(i) && sim.brain_of(i).is_some() {
+                sim.brain_mut(i).set_active_activity_to_first_valid(&[Activity::Idle]);
+            }
+        }
+    }
+
+    /// `AbstractFish.mobInteract`: a water bucket scoops it up (`Bucketable.bucketMobPickup`);
+    /// a tadpole first eats its food or takes a golden dandelion.
+    fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
+        if self.0 == FishType::Tadpole && super::frog::tadpole_interact(sim, i, player, hand) {
+            return true;
+        }
+        let Some(held) = sim.living(player).item(hand).cloned() else { return false };
+        let uid = sim.entities[i].uid;
+        match sim.bucket_fish(uid, &held) {
+            Some(filled) => {
+                sim.player_fill_held(player, hand, filled);
+                true
+            }
+            None => false,
+        }
     }
 
     /// `finalizeSpawn`: a salmon's size from its own generator first; `Mob`'s; a tropical
@@ -532,9 +603,10 @@ impl MobKind for Fish {
         120
     }
 
-    /// A pufferfish has no ambient sound (`Mob.getAmbientSound`); the others have theirs.
+    /// A pufferfish and a tadpole have no ambient sound (`Mob.getAmbientSound`); the others
+    /// have theirs.
     fn has_ambient_sound(&self, _sim: &Sim, _i: usize) -> bool {
-        self.0 != FishType::Pufferfish
+        !matches!(self.0, FishType::Pufferfish | FishType::Tadpole)
     }
 
     fn tick_pre(&self, sim: &mut Sim, i: usize) {
@@ -584,8 +656,10 @@ impl MobKind for Fish {
     }
 
     fn ai_step_post(&self, sim: &mut Sim, i: usize) {
-        if self.0 == FishType::Pufferfish {
-            self.pufferfish_ai_step(sim, i);
+        match self.0 {
+            FishType::Pufferfish => self.pufferfish_ai_step(sim, i),
+            FishType::Tadpole => super::frog::tadpole_ai_step(sim, i),
+            _ => {}
         }
     }
 
@@ -704,6 +778,7 @@ impl Sim {
             FishType::Salmon => "minecraft:salmon_bucket",
             FishType::Pufferfish => "minecraft:pufferfish_bucket",
             FishType::TropicalFish => "minecraft:tropical_fish_bucket",
+            FishType::Tadpole => "minecraft:tadpole_bucket",
         };
         let mut bucket = self.stack_of(item);
         // `Bucketable.saveDefaultDataToBucketTag`.
@@ -726,6 +801,12 @@ impl Sim {
             data.insert("PersistenceRequired".to_string(), Nbt::Byte(1));
         }
         data.insert("Health".to_string(), Nbt::Float(l.health));
+        if kind == FishType::Tadpole {
+            // `Tadpole.saveToBucketTag`.
+            let e = ext(self, i);
+            data.insert("Age".to_string(), Nbt::Int(e.age));
+            data.insert("AgeLocked".to_string(), Nbt::Byte(e.age_locked as i8));
+        }
         let mut comps = std::collections::HashMap::new();
         comps.insert("minecraft:bucket_entity_data".to_string(), Nbt::Compound(data));
         let e = ext(self, i);
@@ -752,8 +833,9 @@ impl Sim {
     /// Marks fish `uid` as let out of a bucket (`setFromBucket`, as `MobBucketItem` does), so it
     /// never despawns.
     pub fn fish_set_from_bucket(&mut self, uid: u64, from_bucket: bool) {
+        // `Tadpole.setFromBucket` does nothing.
         if let Some(i) = self.index_of(uid)
-            && fish_type(self, i).is_some()
+            && fish_type(self, i).is_some_and(|t| t != FishType::Tadpole)
         {
             ext_mut(self, i).from_bucket = from_bucket;
         }
