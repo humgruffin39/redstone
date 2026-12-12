@@ -468,15 +468,25 @@ fn entity_event(sim: &mut Sim, i: usize, event: GameEvent, source: usize) {
 
 /// Who an `Equippable` lets wear it.
 #[derive(Clone, Copy)]
-enum Allowed {
+pub(super) enum Allowed {
     Tag(&'static str),
     Llamas,
+}
+
+impl Allowed {
+    /// Whether mob `i` may wear it.
+    pub(super) fn allows(self, sim: &Sim, i: usize) -> bool {
+        match self {
+            Allowed::Tag(tag) => sim.entity_type_is(i, tag),
+            Allowed::Llamas => equine_type(sim, i).is_some_and(|t| t.is_llama()),
+        }
+    }
 }
 
 /// The `equippable` component of the items whose slot is the body or the saddle, hard-coded from
 /// `Items` and `Equippable` (the game data has no components): the slot, `equipOnInteract`, and
 /// who may wear it.
-fn equippable(sim: &Sim, st: &Stack) -> Option<(Slot, bool, Allowed)> {
+pub(super) fn equippable(sim: &Sim, st: &Stack) -> Option<(Slot, bool, Allowed)> {
     let id = st.item.as_str();
     if id == "minecraft:saddle" {
         return Some((Slot::Saddle, true, Allowed::Tag("minecraft:can_equip_saddle")));
@@ -530,7 +540,7 @@ fn has_valid_equippable(sim: &Sim, i: usize, t: EquineType, slot: Slot) -> bool 
 
 /// `setItemSlot` with `onEquipItem`, and `setGuaranteedDrop`: the equip sound's seed is drawn
 /// unless silent, and an `equip` vibration goes out.
-fn equip(sim: &mut Sim, i: usize, slot: Slot, st: Stack) {
+pub(super) fn equip(sim: &mut Sim, i: usize, slot: Slot, st: Stack) {
     let old = sim.living(i).item(slot).cloned();
     sim.living_mut(i).equipment[slot as usize] = Some(st.clone());
     sim.mob_mut(i).drop_chances[slot as usize] = 2.0;
@@ -548,7 +558,7 @@ fn equip(sim: &mut Sim, i: usize, slot: Slot, st: Stack) {
 
 // Players' items.
 
-fn held(sim: &Sim, p: usize, hand: Slot) -> Option<Stack> {
+pub(super) fn held(sim: &Sim, p: usize, hand: Slot) -> Option<Stack> {
     sim.living(p).item(hand).filter(|s| s.count > 0).cloned()
 }
 
@@ -561,7 +571,7 @@ fn consume_held(sim: &mut Sim, p: usize, hand: Slot) {
 }
 
 /// `ItemStack.split(1)`: one taken even in creative.
-fn split_held(sim: &mut Sim, p: usize, hand: Slot) {
+pub(super) fn split_held(sim: &mut Sim, p: usize, hand: Slot) {
     let slot = &mut sim.living_mut(p).equipment[hand as usize];
     if let Some(st) = slot {
         st.count = st.count.saturating_sub(1);

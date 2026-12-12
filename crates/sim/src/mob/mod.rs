@@ -381,6 +381,17 @@ pub trait MobKind: Debug + Sync {
         false
     }
 
+    /// `Animal.isFood` of mob `i`, for a type whose food depends on the mob (a wild nautilus
+    /// takes only what tames it); [`MobKind::is_food`] by default.
+    fn is_food_of(&self, sim: &Sim, _i: usize, stack: &Stack) -> bool {
+        self.is_food(sim, stack)
+    }
+
+    /// `Mob.sunProtectionSlot`: the slot whose item shades it from the sun.
+    fn sun_protection_slot(&self) -> Slot {
+        Slot::Head
+    }
+
     /// The type's own `canAttack`, before `LivingEntity.canAttack`.
     fn can_attack(&self, _sim: &Sim, _i: usize, _target: usize) -> bool {
         true

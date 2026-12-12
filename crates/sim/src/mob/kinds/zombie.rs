@@ -456,7 +456,6 @@ impl Sim {
                 if let (Some(k), Some(i)) = (self.index_of(n), self.index_of(uid)) {
                     self.entity_start_riding(i, k, false);
                 }
-                self.note(p, "a zombie nautilus's own AI is not copied: a drowned rides a plain mob");
             }
         }
     }

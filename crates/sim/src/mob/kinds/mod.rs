@@ -26,6 +26,7 @@ mod happy_ghast;
 mod horse;
 mod illager;
 mod mooshroom;
+mod nautilus;
 mod panda;
 mod parrot;
 mod phantom;
@@ -114,6 +115,7 @@ pub use strider::{Strider, StriderExt};
 pub use goat::{Goat, GoatExt};
 pub use frog::{Frog, FrogExt, FrogPose};
 pub use axolotl::{Axolotl, AxolotlExt};
+pub use nautilus::{Nautilus, NautilusExt};
 pub use sniffer::{Sniffer, SnifferExt, SnifferState};
 pub use allay::{Allay, AllayExt};
 pub use rabbit::{Rabbit, RabbitExt, RabbitVariant};
@@ -222,6 +224,8 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
         "minecraft:frog" => &Frog,
         "minecraft:axolotl" => &Axolotl,
         "minecraft:sniffer" => &Sniffer,
+        "minecraft:nautilus" => &Nautilus { zombie: false },
+        "minecraft:zombie_nautilus" => &Nautilus { zombie: true },
         "minecraft:allay" => &Allay,
         "minecraft:tadpole" => &fish::TADPOLE,
         "minecraft:rabbit" => &Rabbit,
@@ -312,6 +316,8 @@ pub const COPIED: &[&str] = &[
     "minecraft:frog",
     "minecraft:axolotl",
     "minecraft:sniffer",
+    "minecraft:nautilus",
+    "minecraft:zombie_nautilus",
     "minecraft:allay",
     "minecraft:tadpole",
     "minecraft:rabbit",

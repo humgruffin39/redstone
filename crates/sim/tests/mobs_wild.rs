@@ -1,11 +1,11 @@
-//! Wild animals with brains: goats, frogs, tadpoles, axolotls and allays. Expected draws and outcomes are worked out from the game's
+//! Wild animals with brains: goats, frogs, tadpoles, axolotls, allays, sniffers and nautiluses. Expected draws and outcomes are worked out from the game's
 //! Java (named in each test), not recorded from a running game.
 
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::mob::brain::{Memory, MemoryValue};
 use rdk_sim::world::Stack;
-use rdk_sim::{EntityKind, LegacyRandom, MobOptions, PlayerOptions, Rules, Sim, Slot};
+use rdk_sim::{EntityKind, LegacyRandom, LivingOptions, MobOptions, PlayerOptions, Rules, Sim, Slot};
 use std::sync::{Arc, OnceLock};
 
 fn data() -> Arc<GameData> {
@@ -789,4 +789,161 @@ fn a_sniffer_digs_up_a_seed_and_remembers_the_spot() {
     assert!(b.has_memory(Memory::SniffCooldown));
     assert_eq!(b.get(Memory::SnifferHappy), Some(&MemoryValue::Bool(true)));
     assert!(!b.has_memory(Memory::SnifferDigging));
+}
+
+// --- nautilus ----------------------------------------------------------------------------------
+
+impl T {
+    fn hand_player(&mut self, at: [f64; 3], item: Option<&str>, count: u32) -> u64 {
+        let main_hand = item.map(|i| stack(i, count));
+        self.sim.add_player(at, &PlayerOptions { main_hand, ..Default::default() })
+    }
+
+    fn hand_count(&self, player: u64) -> Option<u32> {
+        self.sim.living_by_id(player).unwrap().equipment[0].as_ref().map(|s| s.count)
+    }
+}
+
+/// `Nautilus.finalizeSpawn` on the level's generator: `NautilusAi.initMemories` (the wait
+/// before it hunts), then `Mob`'s; a zombie nautilus draws its variant first.
+#[test]
+fn a_spawned_nautilus_draws_its_first_hunting_wait_from_the_level() {
+    let mut t = T::new();
+    t.pool(3);
+    let mut r = t.sim.level_random();
+    let n = t.summon("nautilus", [0.5, 1.0, 0.5]);
+    let wait = sample(&mut r, 2400, 3600);
+    mob_finalize(&mut r);
+    assert_eq!(t.sim.level_random().next_long(), r.next_long());
+    assert_eq!(t.sim.brain(t.idx(n)).get_int(Memory::AttackTargetCooldown), Some(wait));
+    let mut r = t.sim.level_random();
+    let z = t.summon("zombie_nautilus", [2.5, 1.0, 0.5]);
+    r.next_int(1);
+    let wait = sample(&mut r, 2400, 3600);
+    mob_finalize(&mut r);
+    assert_eq!(t.sim.level_random().next_long(), r.next_long());
+    assert_eq!(t.sim.brain(t.idx(z)).get_int(Memory::AttackTargetCooldown), Some(wait));
+    assert_eq!(t.sim.zombie_nautilus_is_warm(z), Some(false));
+}
+
+/// `AbstractNautilus.mobInteract` and `tryToTame`: a wild nautilus wants only pufferfish, and
+/// each one fed tames it when `nextInt(3) == 0`; the eating sound draws its pitch after.
+#[test]
+fn a_wild_nautilus_is_tamed_by_pufferfish_one_time_in_three() {
+    let mut t = T::new();
+    t.pool(3);
+    let n = t.summon("nautilus", [0.5, 1.0, 0.5]);
+    let cod = t.hand_player([1.5, 1.0, 0.5], Some("minecraft:cod"), 4);
+    assert!(!t.sim.interact_mob(n, cod, Slot::MainHand));
+    assert_eq!(t.hand_count(cod), Some(4));
+    let p = t.hand_player([1.5, 1.0, 1.5], Some("minecraft:pufferfish"), 40);
+    let mut fed = 0;
+    loop {
+        let mut r = t.sim.entity_random(n).unwrap();
+        let tames = r.next_int(3) == 0;
+        r.next_float();
+        r.next_float();
+        assert!(t.sim.interact_mob(n, p, Slot::MainHand));
+        fed += 1;
+        assert_eq!(t.sim.entity_random(n).unwrap().next_long(), r.next_long());
+        assert_eq!(t.hand_count(p), Some(40 - fed));
+        assert_eq!(t.sim.mob_by_id(n).unwrap().owner == Some(p), tames);
+        if tames {
+            break;
+        }
+        assert!(fed < 39, "never tamed");
+    }
+    assert!(t.sim.mob_by_id(n).unwrap().persistent);
+}
+
+/// A tame nautilus takes a saddle, then carries its owner, who breathes with the breath of
+/// the nautilus (`applyEffects`); being tame, it keeps a home where it is (`checkRestriction`).
+#[test]
+fn a_tame_nautilus_takes_a_saddle_and_its_rider_breathes() {
+    let mut t = T::new();
+    t.pool(3);
+    let n = t.summon("nautilus", [0.5, 1.0, 0.5]);
+    let p = t.hand_player([1.5, 1.0, 0.5], Some("minecraft:saddle"), 1);
+    t.sim.mob_by_id_mut(n).unwrap().owner = Some(p);
+    assert!(t.sim.interact_mob(n, p, Slot::MainHand));
+    assert_eq!(t.held(n, Slot::Saddle).as_deref(), Some("minecraft:saddle"));
+    assert_eq!(t.hand_count(p), None);
+    t.sim.run(1);
+    let m = t.sim.mob_by_id(n).unwrap();
+    assert_eq!(m.home_radius, 16, "a saddled one stays within 16 blocks");
+    assert!(t.sim.interact_mob(n, p, Slot::MainHand));
+    assert_eq!(t.sim.vehicle_of(p), Some(n));
+    t.sim.run(1);
+    let e = t.sim.living_by_id(p).unwrap().effect("minecraft:breath_of_the_nautilus").cloned();
+    assert!(e.is_some_and(|e| e.duration > 50 && e.amplifier == 0));
+}
+
+/// `Nautilus.handleAirSupply`: out of water it loses air each tick and at -20 dries out for 2;
+/// a zombie nautilus does not (at night, out of the sun).
+#[test]
+fn a_nautilus_dries_out_on_land() {
+    let mut t = T::new();
+    let n = t.summon("nautilus", [0.5, 1.0, 0.5]);
+    t.sim.living_by_id_mut(n).unwrap().air = -18;
+    t.sim.run(1);
+    assert_eq!(t.sim.living_by_id(n).unwrap().air, -19);
+    assert_eq!(t.health(n), 15.0);
+    t.sim.run(1);
+    assert_eq!(t.sim.living_by_id(n).unwrap().air, 0);
+    assert_eq!(t.health(n), 13.0);
+    t.sim.set_clock(18000);
+    let z = t.summon("zombie_nautilus", [4.5, 1.0, 0.5]);
+    t.sim.run(40);
+    assert_eq!(t.health(z), 15.0);
+}
+
+/// `AbstractNautilus.hurtServer` angers it at its attacker (`NautilusAi.setAngerTarget`); in
+/// the water it then charges them (`ChargeAttack`) and hits for its attack damage.
+#[test]
+fn a_hurt_nautilus_charges_its_attacker_in_the_water() {
+    let mut t = T::new();
+    t.pool(4);
+    let n = t.summon("nautilus", [0.5, 2.0, 0.5]);
+    let cod = t.summon("cod", [3.5, 2.0, 0.5]);
+    t.sim.mob_by_id_mut(cod).unwrap().no_ai = true;
+    t.sim.run(1);
+    assert!(t.sim.damage_entity_by(n, "minecraft:mob_attack", 1.0, cod));
+    let b = t.sim.brain(t.idx(n));
+    assert_eq!(b.get_entity(Memory::AngryAt), Some(cod));
+    let mut hit = false;
+    for _ in 0..200 {
+        t.sim.run(1);
+        if !t.sim.entities().iter().any(|e| e.uid == cod && e.alive) || t.health(cod) < 3.0 {
+            hit = true;
+            break;
+        }
+    }
+    assert!(hit, "the nautilus charged the cod");
+    let b = t.sim.brain(t.idx(n));
+    assert!(b.has_memory(Memory::ChargeCooldownTicks));
+}
+
+/// `ZombieNautilus.sunProtectionSlot`: in daylight a bare zombie nautilus burns; one in
+/// nautilus armor does not, and a helmet would not have helped.
+#[test]
+fn a_zombie_nautilus_burns_in_daylight_unless_armored() {
+    let mut t = T::new();
+    t.sim.set_clock(6000);
+    let bare = t.summon("zombie_nautilus", [0.5, 1.0, 0.5]);
+    let opts = MobOptions {
+        living: LivingOptions {
+            equipment: vec![(Slot::Body, stack("minecraft:iron_nautilus_armor", 1))],
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let armored = t.sim.summon_mob("zombie_nautilus", [6.5, 1.0, 0.5], &opts).unwrap();
+    let mut burned = false;
+    for _ in 0..300 {
+        t.sim.run(1);
+        burned |= t.sim.entity_fire(bare) > 0;
+        assert_eq!(t.sim.entity_fire(armored), 0);
+    }
+    assert!(burned);
+    assert!(!t.sim.mob_by_id(bare).unwrap().is_baby());
 }

@@ -339,7 +339,7 @@ impl Sim {
         let e = &self.entities[i];
         let eye = crate::path::containing(e.pos[0], e.pos[1] + e.eye_height() as f64, e.pos[2]);
         if roll && !wet && self.can_see_sky(eye) {
-            let slot = crate::living::Slot::Head;
+            let slot = self.mob_kind(i).sun_protection_slot();
             if let Some(st) = self.living(i).item(slot) {
                 let max = self.p.data.item(&st.item).map_or(0, |it| it.max_damage);
                 if max > 0 && !st.components.as_deref().is_some_and(|c| c.contains("minecraft:unbreakable")) {

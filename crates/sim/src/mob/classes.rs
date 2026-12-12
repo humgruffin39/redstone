@@ -222,8 +222,17 @@ impl Sim {
         if !self.is_mob(i) || !self.is_alive(i) || self.player_state(p).is_none_or(|s| s.spectator) {
             return false;
         }
+        let at = self.entities[i].pos;
         let kind = self.mob_kind(i);
-        kind.mob_interact(self, i, p, hand)
+        let used = kind.mob_interact(self, i, p, hand);
+        if used {
+            // `gameEvent(GameEvent.ENTITY_INTERACT, player)` where the mob is (or was, if the
+            // click took it away).
+            let at = self.index_of(uid).map_or(at, |i| self.entities[i].pos);
+            let ctx = crate::vibration::Context::of(Some(crate::vibration::Source::Entity(player)), None);
+            self.game_event(crate::vibration::GameEvent::EntityInteract, at, ctx);
+        }
+        used
     }
 
     /// `Animal.mobInteract`: food makes an adult fall in love or a baby grow; otherwise
@@ -330,7 +339,7 @@ impl Sim {
 
     /// `Animal.isFood` of mob `i`.
     pub fn animal_is_food(&self, i: usize, stack: &crate::world::Stack) -> bool {
-        self.mob_kind(i).is_food(self, stack)
+        self.mob_kind(i).is_food_of(self, i, stack)
     }
 
     /// `TamableAnimal.isTame`.
