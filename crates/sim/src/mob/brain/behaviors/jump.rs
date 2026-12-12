@@ -216,18 +216,19 @@ impl LongJumpToRandomPos {
         let jump = sim.living(me).attributes.value("minecraft:jump_strength");
         let max_velocity = (jump * self.max_jump_velocity_multiplier as f64) as f32;
         let dims = (self.jumping_dims)(sim, me);
-        angles.into_iter().find_map(|a| jump_vector_for_angle(sim, me, target, max_velocity, a, dims))
+        angles.into_iter().find_map(|a| jump_vector_for_angle(sim, me, target, max_velocity, a, Some(dims)))
     }
 }
 
-/// `LongJumpUtil.calculateJumpVectorForAngle` with the collision check.
+/// `LongJumpUtil.calculateJumpVectorForAngle`; with `dims`, the jumping size, the path is checked
+/// for collisions (`checkCollision`).
 pub fn jump_vector_for_angle(
     sim: &Sim,
     me: usize,
     target: [f64; 3],
     max_velocity: f32,
     angle: i32,
-    dims: (f32, f32),
+    dims: Option<(f32, f32)>,
 ) -> Option<[f64; 3]> {
     let p = sim.entities[me].pos;
     let plane = normalize([target[0] - p[0], 0.0, target[2] - p[2]]);
@@ -255,6 +256,8 @@ pub fn jump_vector_for_angle(
     }
     let v0r = v0 * cosangrad;
     let v0y = v0 * sinangrad;
+    let s = 0.95f32 as f64;
+    let Some(dims) = dims else { return Some([v0r * cosxz * s, v0y * s, v0r * sinxz * s]) };
     let samples = (r / v0r).ceil() as i32 * 2;
     let mut ri = 0.0;
     let mut previous: Option<[f64; 3]> = None;
@@ -269,7 +272,6 @@ pub fn jump_vector_for_angle(
         }
         previous = Some(sample_pos);
     }
-    let s = 0.95f32 as f64;
     Some([v0r * cosxz * s, v0y * s, v0r * sinxz * s])
 }
 

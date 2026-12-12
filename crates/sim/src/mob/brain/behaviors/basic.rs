@@ -195,19 +195,29 @@ pub fn move_to_target_sink(refuse: Option<fn(&Sim, usize) -> bool>) -> Box<dyn B
     move_to_target_sink_timed(150, 250, refuse)
 }
 
+impl MoveToTargetSink {
+    /// The task of a `MoveToTargetSink`, for a subclass to wrap.
+    pub fn new(refuse: Option<fn(&Sim, usize) -> bool>) -> MoveToTargetSink {
+        MoveToTargetSink { remaining_cooldown: 0, path: None, last_target_pos: None, speed_modifier: 0.0, refuse }
+    }
+
+    /// Its entry conditions.
+    pub fn entry() -> Vec<(Memory, MemoryStatus)> {
+        vec![
+            (Memory::CantReachWalkTargetSince, MemoryStatus::Registered),
+            (Memory::Path, MemoryStatus::ValueAbsent),
+            (Memory::WalkTarget, MemoryStatus::ValuePresent),
+        ]
+    }
+}
+
 /// `new MoveToTargetSink(minTimeout, maxTimeout)`.
 pub fn move_to_target_sink_timed(
     min: i32,
     max: i32,
     refuse: Option<fn(&Sim, usize) -> bool>,
 ) -> Box<dyn BehaviorControl> {
-    let entry = vec![
-        (Memory::CantReachWalkTargetSince, MemoryStatus::Registered),
-        (Memory::Path, MemoryStatus::ValueAbsent),
-        (Memory::WalkTarget, MemoryStatus::ValuePresent),
-    ];
-    let t = MoveToTargetSink { remaining_cooldown: 0, path: None, last_target_pos: None, speed_modifier: 0.0, refuse };
-    Behavior::new(t, entry, min, max).boxed()
+    Behavior::new(MoveToTargetSink::new(refuse), MoveToTargetSink::entry(), min, max).boxed()
 }
 
 impl MoveToTargetSink {

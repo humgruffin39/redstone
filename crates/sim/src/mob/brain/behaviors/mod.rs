@@ -40,6 +40,7 @@ pub use idle::{
 
 pub use charge::{ChargeAttack, charge_attack};
 pub use idle::sample;
+pub(crate) use idle::direction_from_rotation;
 pub use stroll::{RandomFlyOrSwim, StrollIn, random_stroll_fly, random_stroll_swim, target_fly_pos, target_swim_pos};
 
 use super::memory::{Memory, MemoryValue, PositionTracker, WalkTarget};

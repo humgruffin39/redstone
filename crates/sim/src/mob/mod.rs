@@ -1071,6 +1071,11 @@ pub trait MobKind: Debug + Sync {
         None
     }
 
+    /// The type's own `getFluidJumpThreshold` (a breeze's is its eye height).
+    fn fluid_jump_threshold(&self, _sim: &Sim, _i: usize) -> Option<f64> {
+        None
+    }
+
     /// `getMovementEmission`: whether its steps make sounds and game events.
     fn movement_emission(&self) -> (bool, bool) {
         (true, true)

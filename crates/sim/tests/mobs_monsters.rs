@@ -1,12 +1,12 @@
 //! Slimes, magma cubes, sulfur cubes, ghasts, happy ghasts, blazes, squids, guardians, spiders
-//! and wardens. Expected draws, sizes and timings are worked out from the game's Java (named in each
+//! wardens and breezes. Expected draws, sizes and timings are worked out from the game's Java (named in each
 //! test), not recorded from a running game.
 
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
 use rdk_sim::mob::brain::Memory;
-use rdk_sim::mob::kinds::{AngerLevel, WardenPose};
-use rdk_sim::{EntityKind, LegacyRandom, LivingOptions, MobOptions, PlayerOptions, Rules, Sim};
+use rdk_sim::mob::kinds::{AngerLevel, BreezePose, WardenPose};
+use rdk_sim::{EntityKind, LegacyRandom, LivingOptions, MobOptions, Pickup, PlayerOptions, Rules, Sim};
 use std::sync::{Arc, OnceLock};
 
 fn json() -> &'static str {
@@ -735,4 +735,94 @@ fn a_shrieker_warns_three_times_then_a_warden_emerges() {
     assert!((p[0] - 0.5).abs() <= 5.0 && (p[2] - 0.5).abs() <= 5.0 && p[1] == 1.0);
     t.sim.run(150);
     assert_eq!(t.sim.warden_pose(w), Some(WardenPose::Standing));
+}
+
+// Breezes.
+
+/// `Breeze.canAttack` and `BreezeAttackEntitySensor`: it goes for an iron golem, never a pig.
+#[test]
+fn a_breeze_attacks_an_iron_golem_and_leaves_a_pig_alone() {
+    let mut t = T::new();
+    let b = t.summon("breeze", [0.5, 1.0, 0.5], MobOptions::default());
+    let pig = t.summon("pig", [3.5, 1.0, 0.5], no_ai());
+    t.sim.run(40);
+    let i = t.idx(b);
+    assert_eq!(t.sim.brain(i).get_entity(Memory::AttackTarget), None);
+    let golem = t.summon("iron_golem", [-8.5, 1.0, 0.5], no_ai());
+    t.sim.run(40);
+    let i = t.idx(b);
+    assert_eq!(t.sim.brain(i).get_entity(Memory::AttackTarget), Some(golem));
+    assert!(t.alive(pig));
+}
+
+/// `Shoot`: its target close, it draws breath for 15 ticks and shoots wind charges, then
+/// slides, leaps behind it (`LongJump`) and keeps on shooting.
+#[test]
+fn a_breeze_shoots_wind_charges_and_leaps_at_an_iron_golem() {
+    let mut t = T::new();
+    let b = t.summon("breeze", [0.5, 1.0, 0.5], MobOptions::default());
+    let golem = t.summon("iron_golem", [-9.5, 1.0, 0.5], no_ai());
+    let (mut shot, mut leapt, mut charged) = (0, false, false);
+    let mut seen = Vec::new();
+    for _ in 0..600 {
+        t.sim.run(1);
+        let charges = t
+            .sim
+            .entities()
+            .iter()
+            .filter(|e| e.alive && matches!(e.kind, EntityKind::WindCharge { breeze: true, .. }))
+            .map(|e| e.uid)
+            .collect::<Vec<_>>();
+        for c in charges {
+            if !seen.contains(&c) {
+                seen.push(c);
+                shot += 1;
+            }
+        }
+        match t.sim.breeze_pose(b) {
+            Some(BreezePose::LongJumping) => leapt = true,
+            Some(BreezePose::Shooting) => charged = true,
+            _ => {}
+        }
+    }
+    assert!(charged, "it never drew breath to shoot");
+    assert!(shot >= 2, "it shot {shot} wind charges");
+    assert!(leapt, "it never leapt");
+    assert!(t.health(golem) < 100.0, "the golem was never hurt");
+}
+
+/// `Breeze.deflection`: a trident thrown at it is turned back and does not hurt it.
+#[test]
+fn a_breeze_turns_a_trident_back() {
+    let mut t = T::new();
+    let b = t.summon("breeze", [0.5, 1.0, 0.5], no_ai());
+    let tr = t.sim.summon_trident([-3.5, 2.0, 0.5], [1.5, 0.0, 0.0], 0, Pickup::Disallowed);
+    let mut turned = false;
+    for _ in 0..10 {
+        t.sim.run(1);
+        let e = t.sim.entities().iter().find(|e| e.uid == tr).unwrap();
+        if e.vel[0] < 0.0 {
+            turned = true;
+            break;
+        }
+    }
+    assert!(turned, "the trident went on");
+    assert_eq!(t.health(b), 30.0);
+}
+
+/// `Breeze.deflection` and `isInvulnerableTo`: a wind charge is not turned back, and one no breeze
+/// owns hurts it; whatever another breeze does to it does not.
+#[test]
+fn a_wind_charge_hits_a_breeze_but_another_breeze_cannot_hurt_it() {
+    let mut t = T::new();
+    let b = t.summon("breeze", [0.5, 1.0, 0.5], no_ai());
+    let other = t.summon("breeze", [6.5, 1.0, 6.5], no_ai());
+    assert!(!t.sim.damage_entity_by(b, "minecraft:mob_attack", 3.0, other));
+    assert_eq!(t.health(b), 30.0);
+    let c = t.sim.summon_breeze_wind_charge([-3.5, 2.0, 0.5], [1.0, 0.0, 0.0]);
+    for _ in 0..10 {
+        t.sim.run(1);
+    }
+    assert!(!t.sim.entities().iter().any(|e| e.uid == c && e.alive), "the wind charge was not spent");
+    assert_eq!(t.health(b), 29.0);
 }

@@ -379,6 +379,11 @@ impl Sim {
 
     /// `getFluidJumpThreshold`.
     pub(crate) fn fluid_jump_threshold(&self, i: usize) -> f64 {
+        if self.is_mob(i)
+            && let Some(t) = self.mob_kind(i).fluid_jump_threshold(self, i)
+        {
+            return t;
+        }
         if (self.entities[i].eye_height() as f64) < 0.4 { 0.0 } else { 0.4 }
     }
 

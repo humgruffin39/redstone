@@ -7,6 +7,7 @@ mod armadillo;
 mod bat;
 mod bee;
 mod blaze;
+mod breeze;
 mod chicken;
 mod cow;
 mod creeper;
@@ -118,6 +119,7 @@ pub use frog::{Frog, FrogExt, FrogPose};
 pub use axolotl::{Axolotl, AxolotlExt};
 pub use nautilus::{Nautilus, NautilusExt};
 pub use warden::{AngerLevel, Warden, WardenExt, WardenPose};
+pub use breeze::{Breeze, BreezeExt, BreezePose};
 pub(crate) use warden::apply_darkness_around;
 pub use sniffer::{Sniffer, SnifferExt, SnifferState};
 pub use allay::{Allay, AllayExt};
@@ -230,6 +232,7 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
         "minecraft:nautilus" => &Nautilus { zombie: false },
         "minecraft:zombie_nautilus" => &Nautilus { zombie: true },
         "minecraft:warden" => &Warden,
+        "minecraft:breeze" => &Breeze,
         "minecraft:allay" => &Allay,
         "minecraft:tadpole" => &fish::TADPOLE,
         "minecraft:rabbit" => &Rabbit,
@@ -245,6 +248,7 @@ pub const COPIED: &[&str] = &[
     "minecraft:bat",
     "minecraft:blaze",
     "minecraft:bogged",
+    "minecraft:breeze",
     "minecraft:camel",
     "minecraft:camel_husk",
     "minecraft:cat",

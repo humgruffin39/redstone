@@ -122,7 +122,7 @@ impl Sim {
     }
 
     /// `EntityType.isBlockDangerous` for a type that is not fire immune and immune to nothing.
-    fn block_dangerous(&self, pos: Pos) -> bool {
+    pub(crate) fn block_dangerous(&self, pos: Pos) -> bool {
         let s = self.get(pos);
         let info = self.p.info(s);
         crate::path::is_burning(self, s)

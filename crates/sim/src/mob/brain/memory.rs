@@ -214,6 +214,22 @@ pub enum Memory {
     SonicBoomSoundCooldown,
     /// `SONIC_BOOM_SOUND_DELAY`: a flag.
     SonicBoomSoundDelay,
+    /// `BREEZE_JUMP_COOLDOWN`: a flag.
+    BreezeJumpCooldown,
+    /// `BREEZE_SHOOT`: a flag.
+    BreezeShoot,
+    /// `BREEZE_SHOOT_CHARGING`: a flag.
+    BreezeShootCharging,
+    /// `BREEZE_SHOOT_RECOVERING`: a flag.
+    BreezeShootRecovering,
+    /// `BREEZE_SHOOT_COOLDOWN`: a flag.
+    BreezeShootCooldown,
+    /// `BREEZE_JUMP_INHALING`: a flag.
+    BreezeJumpInhaling,
+    /// `BREEZE_JUMP_TARGET`: a position.
+    BreezeJumpTarget,
+    /// `BREEZE_LEAVING_WATER`: a flag.
+    BreezeLeavingWater,
 }
 
 /// `SpearAttack.SpearStatus`, kept in `SPEAR_STATUS` as its ordinal.
@@ -226,7 +242,7 @@ pub enum SpearStatus {
 
 impl Memory {
     /// How many there are, for the brain's table.
-    pub const COUNT: usize = Memory::SonicBoomSoundDelay as usize + 1;
+    pub const COUNT: usize = Memory::BreezeLeavingWater as usize + 1;
 
     /// Every memory, in declaration order.
     pub const ALL: [Memory; Memory::COUNT] = [
@@ -333,6 +349,14 @@ impl Memory {
         Memory::SonicBoomCooldown,
         Memory::SonicBoomSoundCooldown,
         Memory::SonicBoomSoundDelay,
+        Memory::BreezeJumpCooldown,
+        Memory::BreezeShoot,
+        Memory::BreezeShootCharging,
+        Memory::BreezeShootRecovering,
+        Memory::BreezeShootCooldown,
+        Memory::BreezeJumpInhaling,
+        Memory::BreezeJumpTarget,
+        Memory::BreezeLeavingWater,
     ];
 
     /// `MemoryModuleType.canSerialize`: whether `Brain.pack` keeps it (it has a codec), so that
@@ -382,6 +406,14 @@ impl Memory {
                 | Memory::SonicBoomCooldown
                 | Memory::SonicBoomSoundCooldown
                 | Memory::SonicBoomSoundDelay
+                | Memory::BreezeJumpCooldown
+                | Memory::BreezeShoot
+                | Memory::BreezeShootCharging
+                | Memory::BreezeShootRecovering
+                | Memory::BreezeShootCooldown
+                | Memory::BreezeJumpInhaling
+                | Memory::BreezeJumpTarget
+                | Memory::BreezeLeavingWater
         )
     }
 }

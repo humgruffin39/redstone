@@ -373,7 +373,7 @@ pub fn random_look_around(
 }
 
 /// `Vec3.directionFromRotation(rotX, rotY)`.
-fn direction_from_rotation(rot_x: f32, rot_y: f32) -> [f64; 3] {
+pub(crate) fn direction_from_rotation(rot_x: f32, rot_y: f32) -> [f64; 3] {
     let rad = std::f32::consts::PI / 180.0;
     let y_cos = cos((-rot_y * rad - std::f32::consts::PI) as f64);
     let y_sin = sin((-rot_y * rad - std::f32::consts::PI) as f64);
