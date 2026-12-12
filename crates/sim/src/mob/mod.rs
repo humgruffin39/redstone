@@ -198,6 +198,8 @@ pub struct MobState {
     pub ext: Option<Box<dyn MobExt>>,
     /// `isBaby` of a type that keeps it as a flag rather than an age (`Zombie`).
     pub flag_baby: bool,
+    /// The `VibrationSystem.Data` of a type that listens for vibrations (an allay, a warden).
+    pub vibration: Option<crate::vibration::Listening>,
 }
 
 impl MobState {
@@ -251,6 +253,7 @@ impl MobState {
             dims_override: None,
             ext: None,
             flag_baby: false,
+            vibration: kind.vibration_radius().map(|_| Default::default()),
         }
     }
 
@@ -604,6 +607,51 @@ pub trait MobKind: Debug + Sync {
             sim.voice_pitch(i);
         }
     }
+
+    /// `VibrationSystem.User.getListenerRadius` of a type that listens for vibrations (its
+    /// `DynamicGameEventListener` of a `VibrationSystem.Listener`); `None` for the rest.
+    fn vibration_radius(&self) -> Option<i32> {
+        None
+    }
+
+    /// `getListenableEvents`: whether the type's vibration listener hears `event`.
+    fn listens_to(&self, _event: crate::vibration::GameEvent) -> bool {
+        false
+    }
+
+    /// `VibrationSystem.User.canReceiveVibration`, given where the event came from.
+    fn can_receive_vibration(
+        &self,
+        _sim: &Sim,
+        _i: usize,
+        _at: Pos,
+        _event: crate::vibration::GameEvent,
+        _ctx: crate::vibration::Context,
+    ) -> bool {
+        true
+    }
+
+    /// `VibrationSystem.User.onReceiveVibration`: `at` is where it came from, `distance` in
+    /// whole blocks to where the listener is now.
+    fn on_receive_vibration(
+        &self,
+        _sim: &mut Sim,
+        _i: usize,
+        _at: Pos,
+        _event: crate::vibration::GameEvent,
+        _source: Option<crate::vibration::Source>,
+        _distance: f32,
+    ) {
+    }
+
+    /// The radius of a game event listener the type has that is told of events at once
+    /// (`DeliveryMode.UNSPECIFIED`, an allay's jukebox listener).
+    fn direct_listener_radius(&self) -> Option<i32> {
+        None
+    }
+
+    /// That listener's `handleGameEvent`.
+    fn handle_game_event(&self, _sim: &mut Sim, _i: usize, _event: crate::vibration::GameEvent, _at: [f64; 3]) {}
 
     /// `canBeSeenAsEnemy` beyond `LivingEntity`'s: an axolotl playing dead is not.
     fn can_be_seen_as_enemy(&self, _sim: &Sim, _i: usize) -> bool {

@@ -1,8 +1,8 @@
-//! Wild animals with brains: goats, frogs, tadpoles and axolotls. Expected draws and outcomes are worked out from the game's
+//! Wild animals with brains: goats, frogs, tadpoles, axolotls and allays. Expected draws and outcomes are worked out from the game's
 //! Java (named in each test), not recorded from a running game.
 
 use rdk_core::data::{GameData, StateId};
-use rdk_core::{BlockState, Pos};
+use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::mob::brain::{Memory, MemoryValue};
 use rdk_sim::world::Stack;
 use rdk_sim::{EntityKind, LegacyRandom, MobOptions, PlayerOptions, Rules, Sim, Slot};
@@ -551,4 +551,140 @@ fn splash_water_rehydrates_an_axolotl() {
     t.sim.run(1);
     // Its own tick first: a no-AI axolotl breathes as any living entity (+4); then the 1800.
     assert_eq!(t.sim.living_by_id(a).unwrap().air, 1904);
+}
+
+// --- allay -------------------------------------------------------------------------------------
+
+impl T {
+    fn main_hand(&self, uid: u64) -> Option<Stack> {
+        self.sim.living_by_id(uid).unwrap().equipment[Slot::MainHand as usize].clone()
+    }
+
+    fn item_entities(&self) -> Vec<(u64, [f64; 3], Stack)> {
+        self.sim
+            .entities()
+            .iter()
+            .filter(|e| e.alive)
+            .filter_map(|e| match &e.kind {
+                EntityKind::Item { stack, .. } => Some((e.uid, e.pos, stack.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// `Allay.mobInteract`: an empty-handed allay takes one of what the player holds and likes
+/// the player, who then cannot hurt it; an empty main hand takes it back.
+#[test]
+fn an_allay_takes_an_item_likes_the_player_and_gives_it_back() {
+    let mut t = T::new();
+    let a = t.summon("allay", [0.5, 2.0, 0.5]);
+    let opts = PlayerOptions { main_hand: Some(stack("minecraft:diamond", 2)), ..Default::default() };
+    let pl = t.sim.add_player([2.5, 1.0, 0.5], &opts);
+    assert!(t.sim.interact_mob(a, pl, Slot::MainHand));
+    assert_eq!(t.main_hand(a).map(|s| (s.item, s.count)), Some(("minecraft:diamond".into(), 1)));
+    assert_eq!(t.main_hand(pl).map(|s| s.count), Some(1));
+    assert_eq!(t.sim.brain(t.idx(a)).get(Memory::LikedPlayer), Some(&MemoryValue::Entity(pl)));
+    // `hurtServer`: the player it likes cannot hurt it.
+    assert!(!t.sim.damage_entity_by(a, "minecraft:player_attack", 2.0, pl));
+    assert_eq!(t.sim.living_by_id(a).unwrap().health, 20.0);
+    t.sim.living_by_id_mut(pl).unwrap().equipment[Slot::MainHand as usize] = None;
+    assert!(t.sim.interact_mob(a, pl, Slot::MainHand));
+    assert!(t.main_hand(a).is_none());
+    assert_eq!(t.main_hand(pl).map(|s| s.item), Some("minecraft:diamond".into()));
+    assert_eq!(t.sim.brain(t.idx(a)).get(Memory::LikedPlayer), None);
+}
+
+/// `GoToWantedItem`, `InventoryCarrier.pickUpItem` and `GoAndGiveItemsToTarget`: an allay that
+/// holds a diamond flies to a diamond on the ground, takes it, and throws it to the player it
+/// likes.
+#[test]
+fn an_allay_gathers_a_matching_item_and_throws_it_to_its_player() {
+    let mut t = T::new();
+    let a = t.summon("allay", [0.5, 2.0, 0.5]);
+    let opts = PlayerOptions { main_hand: Some(stack("minecraft:diamond", 1)), ..Default::default() };
+    let pl = t.sim.add_player([-6.5, 1.0, 0.5], &opts);
+    assert!(t.sim.interact_mob(a, pl, Slot::MainHand));
+    t.sim.summon_item([6.5, 1.0, 0.5], [0.0; 3], "minecraft:diamond", 1, 9000);
+    let mut gathered = false;
+    let mut thrown = false;
+    for _ in 0..600 {
+        t.sim.run(1);
+        let (inv, _, _) = t.sim.allay_state(a).unwrap();
+        if !inv.is_empty() {
+            gathered = true;
+        }
+        if gathered && inv.is_empty() {
+            thrown = true;
+            break;
+        }
+    }
+    assert!(gathered, "it took the diamond");
+    assert!(thrown, "it threw the diamond");
+    let items = t.item_entities();
+    assert_eq!(items.len(), 1);
+    assert_ne!(items[0].0, 9000, "a new item, thrown");
+    assert!(t.sim.brain(t.idx(a)).has_memory(Memory::ItemPickupCooldownTicks));
+}
+
+/// `Allay.VibrationUser`: an allay hears a note block played within 16 blocks and likes it for
+/// 30 seconds, once the vibration has travelled (a tick a block).
+#[test]
+fn an_allay_hears_and_likes_a_note_block() {
+    let mut t = T::new();
+    let a = t.summon("allay", [0.5, 2.0, 0.5]);
+    t.put((6, 1, 0), "note_block");
+    assert!(t.sim.use_block(Pos::new(6, 1, 0), Dir::North));
+    let mut liked = None;
+    for _ in 0..20 {
+        t.sim.run(1);
+        if let Some(MemoryValue::Pos(p)) = t.sim.brain(t.idx(a)).get(Memory::LikedNoteblockPosition) {
+            liked = Some(*p);
+            break;
+        }
+    }
+    assert_eq!(liked, Some(Pos::new(6, 1, 0)));
+    assert!(t.sim.brain(t.idx(a)).get_int(Memory::LikedNoteblockCooldownTicks).is_some_and(|c| c > 590));
+}
+
+/// `Allay.JukeboxListener` and `duplicateAllay`: an allay by a playing jukebox dances; an
+/// amethyst shard then makes a second allay, and both rest from it for five minutes.
+#[test]
+fn a_dancing_allay_duplicates_for_an_amethyst_shard() {
+    let mut t = T::new();
+    let a = t.summon("allay", [0.5, 2.0, 0.5]);
+    t.sim.mob_by_id_mut(a).unwrap().no_ai = false;
+    t.put((3, 1, 0), "jukebox[has_record=false]");
+    let disc = stack("minecraft:music_disc_cat", 1);
+    assert!(t.sim.use_item_on(Pos::new(3, 1, 0), &disc, Dir::Up, [3.5, 2.0, 0.5], Dir::North));
+    t.sim.run(2);
+    assert_eq!(t.sim.allay_state(a).map(|s| s.1), Some(true), "it dances");
+    let opts = PlayerOptions { main_hand: Some(stack("minecraft:amethyst_shard", 3)), ..Default::default() };
+    let pl = t.sim.add_player([-2.5, 1.0, 0.5], &opts);
+    assert!(t.sim.interact_mob(a, pl, Slot::MainHand));
+    assert_eq!(t.main_hand(pl).map(|s| s.count), Some(2));
+    let allays: Vec<u64> = t
+        .sim
+        .entities()
+        .iter()
+        .filter(|e| e.alive && t.sim.living_by_id(e.uid).is_some_and(|l| l.type_id() == "minecraft:allay"))
+        .map(|e| e.uid)
+        .collect();
+    assert_eq!(allays.len(), 2);
+    for u in allays {
+        assert_eq!(t.sim.allay_state(u).unwrap().2, 6000);
+    }
+    // Resting, it does not split again.
+    assert!(!t.sim.interact_mob(a, pl, Slot::MainHand) || t.main_hand(a).is_some());
+}
+
+/// `Allay.aiStep`: it heals one every ten ticks.
+#[test]
+fn an_allay_heals_every_half_second() {
+    let mut t = T::new();
+    let a = t.summon("allay", [0.5, 2.0, 0.5]);
+    t.sim.damage_entity(a, "minecraft:generic", 5.0);
+    assert_eq!(t.sim.living_by_id(a).unwrap().health, 15.0);
+    t.sim.run(20);
+    assert_eq!(t.sim.living_by_id(a).unwrap().health, 17.0);
 }

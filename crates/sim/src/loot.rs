@@ -124,7 +124,7 @@ fn text(v: &Value) -> String {
 }
 
 /// The component `key` of a stack, read from its text form.
-fn component(st: &Stack, key: &str) -> Option<Nbt> {
+pub(crate) fn component(st: &Stack, key: &str) -> Option<Nbt> {
     match from_snbt(st.components.as_deref()?).ok()? {
         Nbt::Compound(mut m) => m.remove(key),
         _ => None,

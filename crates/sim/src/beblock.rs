@@ -219,11 +219,14 @@ impl Sim {
         if ticks >= len as i64 + 20 {
             // `stop`, then `onSongChanged`.
             set(self, None);
+            self.game_event_at(GameEvent::JukeboxStopPlay, pos, Context::state(s));
             self.update_neighbors_at(pos, self.block(s));
             self.block_entity_changed(pos);
         } else {
             if ticks % 20 == 0 {
-                // `spawnMusicParticles`: the colour comes from the level's generator.
+                // `JUKEBOX_PLAY`, then `spawnMusicParticles`: the colour comes from the level's
+                // generator.
+                self.game_event_at(GameEvent::JukeboxPlay, pos, Context::state(s));
                 self.random.next_int(4);
             }
             set(self, Some(ticks + 1));

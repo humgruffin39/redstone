@@ -257,6 +257,22 @@ fn dist_sqr(a: Pos, b: Pos) -> f64 {
     dx * dx + dy * dy + dz * dz
 }
 
+/// `VibrationSelector.addCandidate`: the nearest event of a game time wins, and of two as near
+/// the one of higher frequency.
+fn select_candidate(l: &mut Listening, info: VibrationInfo, time: i64) {
+    let replace = match &l.candidate {
+        None => true,
+        Some((old, tick)) => {
+            *tick == time
+                && (info.distance < old.distance
+                    || info.distance <= old.distance && info.event.frequency() > old.event.frequency())
+        }
+    };
+    if replace {
+        l.candidate = Some((info, time));
+    }
+}
+
 /// `VibrationSystem.getRedstoneStrengthForDistance`.
 pub(crate) fn strength_for_distance(distance: f32, radius: i32) -> i32 {
     let scale = 15.0 / radius as f64;
@@ -279,24 +295,127 @@ impl Sim {
     /// order that matters, as each only chooses among what it hears; sculk catalysts hear only
     /// living entities dying, which the simulator has none of.
     pub(crate) fn game_event(&mut self, event: GameEvent, at: [f64; 3], ctx: Context) {
-        if self.bes.listeners.is_empty() {
+        let entities = self.entity_listeners();
+        if self.bes.listeners.is_empty() && entities.is_empty() {
             return;
         }
         let r = event.radius();
         let c = containing(at);
-        let (lo, hi) = (Pos::new((c.x - r) >> 4, (c.y - r) >> 4, (c.z - r) >> 4), Pos::new((c.x + r) >> 4, (c.y + r) >> 4, (c.z + r) >> 4));
+        let (lo, hi) = (
+            Pos::new((c.x - r) >> 4, (c.y - r) >> 4, (c.z - r) >> 4),
+            Pos::new((c.x + r) >> 4, (c.y + r) >> 4, (c.z + r) >> 4),
+        );
+        let in_sections = |p: Pos| {
+            (lo.x..=hi.x).contains(&(p.x >> 4))
+                && (lo.y..=hi.y).contains(&(p.y >> 4))
+                && (lo.z..=hi.z).contains(&(p.z >> 4))
+        };
+        // Entities' listeners, in the section of where they listen from: the ones told at once,
+        // then the vibration listeners.
+        for i in entities {
+            if !self.entities[i].alive {
+                continue;
+            }
+            let from = self.listener_position(i);
+            let lp = containing(from);
+            if !in_sections(lp) {
+                continue;
+            }
+            let kind = self.mob_kind(i);
+            if let Some(radius) = kind.direct_listener_radius()
+                && dist_sqr(lp, c) <= (radius * radius) as f64
+            {
+                kind.handle_game_event(self, i, event, at);
+            }
+            if let Some(radius) = kind.vibration_radius()
+                && self.entities[i].alive
+                && dist_sqr(lp, c) <= (radius * radius) as f64
+            {
+                self.entity_handle_vibration(i, event, ctx, at);
+            }
+        }
+        if self.bes.listeners.is_empty() {
+            return;
+        }
         let near: Vec<Pos> = self
             .bes
             .listeners
             .iter()
             .copied()
-            .filter(|p| (lo.x..=hi.x).contains(&(p.x >> 4)) && (lo.y..=hi.y).contains(&(p.y >> 4)) && (lo.z..=hi.z).contains(&(p.z >> 4)))
+            .filter(|&p| in_sections(p))
             .collect();
         for p in near {
             // `getPostableListenerPosition`.
             let Some(user) = self.vibration_user(p) else { continue };
             if dist_sqr(p, c) <= (user.radius() * user.radius()) as f64 {
                 self.handle_game_event(p, user, event, ctx, at);
+            }
+        }
+    }
+
+    /// The mobs with game event listeners of their own.
+    fn entity_listeners(&self) -> Vec<usize> {
+        (0..self.entities.len())
+            .filter(|&i| self.entities[i].alive && self.is_mob(i))
+            .filter(|&i| {
+                let k = self.mob_kind(i);
+                k.vibration_radius().is_some() || k.direct_listener_radius().is_some()
+            })
+            .collect()
+    }
+
+    /// `EntityPositionSource(entity, getEyeHeight())`: where an entity listens from.
+    pub(crate) fn listener_position(&self, i: usize) -> [f64; 3] {
+        let p = self.entities[i].pos;
+        [p[0], p[1] + self.entities[i].eye_height() as f64, p[2]]
+    }
+
+    /// `VibrationSystem.Listener.handleGameEvent` for an entity's listener.
+    fn entity_handle_vibration(&mut self, i: usize, event: GameEvent, ctx: Context, from: [f64; 3]) {
+        let kind = self.mob_kind(i);
+        let Some(l) = self.mob(i).vibration.as_ref() else { return };
+        if l.current.is_some() || !kind.listens_to(event) || !self.valid_source(event, ctx) {
+            return;
+        }
+        let dest = self.listener_position(i);
+        if !kind.can_receive_vibration(self, i, containing(from), event, ctx) || self.occluded(from, dest) {
+            return;
+        }
+        let d = [from[0] - dest[0], from[1] - dest[1], from[2] - dest[2]];
+        let distance = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() as f32;
+        let info = VibrationInfo { event, distance, pos: from, source: ctx.source };
+        let time = self.time as i64;
+        if let Some(l) = self.mob_mut(i).vibration.as_mut() {
+            select_candidate(l, info, time);
+        }
+    }
+
+    /// `VibrationSystem.Ticker.tick` for an entity's listener: the chosen candidate of an
+    /// earlier game time sets off, travels a tick a block, then is received where the entity is
+    /// by then.
+    pub(crate) fn entity_vibration_tick(&mut self, i: usize) {
+        let time = self.time as i64;
+        let Some(l) = self.mob_mut(i).vibration.as_mut() else { return };
+        if l.current.is_none()
+            && let Some((info, tick)) = l.candidate
+            && tick < time
+        {
+            l.current = Some(info);
+            l.travel = info.distance.floor() as i32;
+            l.candidate = None;
+        }
+        let Some(cur) = l.current else { return };
+        l.travel = (l.travel - 1).max(0);
+        if l.travel <= 0 {
+            let origin = containing(cur.pos);
+            let dest = containing(self.listener_position(i));
+            let distance = dist_sqr(origin, dest).sqrt() as f32;
+            let kind = self.mob_kind(i);
+            kind.on_receive_vibration(self, i, origin, cur.event, cur.source, distance);
+            if self.entities[i].alive
+                && let Some(l) = self.mob_mut(i).vibration.as_mut()
+            {
+                l.current = None;
             }
         }
     }
@@ -356,17 +475,7 @@ impl Sim {
         let info = VibrationInfo { event, distance, pos: from, source: ctx.source };
         let time = self.time as i64;
         let Some(l) = self.listening_mut(pos) else { return };
-        let replace = match &l.candidate {
-            None => true,
-            Some((old, tick)) => {
-                *tick == time
-                    && (distance < old.distance
-                        || distance <= old.distance && event.frequency() > old.event.frequency())
-            }
-        };
-        if replace {
-            l.candidate = Some((info, time));
-        }
+        select_candidate(l, info, time);
     }
 
     /// `VibrationSystem.User.isValidVibration`, with the user's `getListenableEvents`.
@@ -375,9 +484,11 @@ impl Sim {
             User::Shrieker => event == E::SculkSensorTendrilsClicking,
             User::Sensor | User::Calibrated => event.is_vibration(),
         };
-        if !listens {
-            return false;
-        }
+        listens && self.valid_source(event, ctx)
+    }
+
+    /// The rest of `isValidVibration`: what made the event and the state it affected.
+    fn valid_source(&self, _event: GameEvent, ctx: Context) -> bool {
         if let Some(Source::Entity(uid)) = ctx.source {
             // No entity the simulator has is a spectator or steps carefully, which would silence
             // `#minecraft:ignore_vibrations_sneaking`; an item in `#minecraft:dampens_vibrations`
