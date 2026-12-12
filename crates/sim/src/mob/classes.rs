@@ -119,7 +119,8 @@ impl Sim {
         if !self.mob_kind(i).can_be_a_baby() {
             return;
         }
-        self.mob_set_age(i, if baby { -24000 } else { 0 });
+        let start = self.mob_kind(i).baby_start_age();
+        self.mob_set_age(i, if baby { start } else { 0 });
     }
 
     /// `Animal.aiStep` after `AgeableMob.aiStep`: love runs out, with a heart now and then whose
@@ -265,7 +266,8 @@ impl Sim {
         // `setAgeLockedData`: flip, back to `getBabyStartAge`, and the particles' timer.
         let locked = !m.age_locked;
         self.mob_mut(i).age_locked = locked;
-        self.mob_set_age(i, -24000);
+        let start = self.mob_kind(i).baby_start_age();
+        self.mob_set_age(i, start);
         self.mob_mut(i).age_lock_particle_timer = 40;
         // `itemInHand.consume(1, player)`.
         self.mob_kind(i).use_player_item(self, i, player, hand);

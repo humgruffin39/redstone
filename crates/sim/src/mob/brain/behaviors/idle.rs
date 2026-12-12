@@ -99,6 +99,15 @@ pub struct AnimalMakeLove {
 
 /// `new AnimalMakeLove(partnerType, speedModifier, closeEnoughDistance)`.
 pub fn animal_make_love(partner_type: &'static str, speed: f32, close_enough: i32) -> Box<dyn BehaviorControl> {
+    animal_make_love_behavior(partner_type, speed, close_enough).boxed()
+}
+
+/// [`animal_make_love`], unboxed.
+pub fn animal_make_love_behavior(
+    partner_type: &'static str,
+    speed: f32,
+    close_enough: i32,
+) -> Behavior<AnimalMakeLove> {
     let entry = vec![
         (Memory::NearestVisibleLivingEntities, MemoryStatus::ValuePresent),
         (Memory::BreedTarget, MemoryStatus::ValueAbsent),
@@ -107,7 +116,7 @@ pub fn animal_make_love(partner_type: &'static str, speed: f32, close_enough: i3
         (Memory::IsPanicking, MemoryStatus::ValueAbsent),
     ];
     let t = AnimalMakeLove { partner_type, speed, close_enough, spawn_child_at: 0 };
-    Behavior::new(t, entry, 110, 110).boxed()
+    Behavior::new(t, entry, 110, 110)
 }
 
 impl AnimalMakeLove {
@@ -211,6 +220,15 @@ pub fn follow_temptation_looking(
     close_enough: fn(&Sim, usize) -> f64,
     look_in_the_eyes: bool,
 ) -> Box<dyn BehaviorControl> {
+    follow_temptation_behavior(speed, close_enough, look_in_the_eyes).boxed()
+}
+
+/// [`follow_temptation_looking`], unboxed.
+pub fn follow_temptation_behavior(
+    speed: fn(&Sim, usize) -> f32,
+    close_enough: fn(&Sim, usize) -> f64,
+    look_in_the_eyes: bool,
+) -> Behavior<FollowTemptation> {
     let entry = vec![
         (Memory::LookTarget, MemoryStatus::Registered),
         (Memory::WalkTarget, MemoryStatus::Registered),
@@ -219,7 +237,7 @@ pub fn follow_temptation_looking(
         (Memory::BreedTarget, MemoryStatus::ValueAbsent),
         (Memory::IsPanicking, MemoryStatus::ValueAbsent),
     ];
-    Behavior::with_default_duration(FollowTemptation { speed, close_enough, look_in_the_eyes }, entry).boxed()
+    Behavior::with_default_duration(FollowTemptation { speed, close_enough, look_in_the_eyes }, entry)
 }
 
 impl Task for FollowTemptation {

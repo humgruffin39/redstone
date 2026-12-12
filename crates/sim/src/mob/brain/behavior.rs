@@ -114,6 +114,61 @@ impl<T: Task> Behavior<T> {
     pub fn boxed(self) -> Box<dyn BehaviorControl> {
         Box::new(self)
     }
+
+    /// The behavior as an anonymous subclass whose `start` does `before` first, then the
+    /// behavior's own (a sniffer that stops sniffing to panic).
+    pub fn start_first(self, before: fn(&mut Sim, usize)) -> Box<dyn BehaviorControl> {
+        let Behavior { task, entry, min_duration, max_duration, .. } = self;
+        Behavior::new(StartFirst { inner: task, before }, entry, min_duration, max_duration).boxed()
+    }
+}
+
+/// A [`Task`] whose `start` runs a function before the task's own.
+#[derive(Clone)]
+pub struct StartFirst<T: Task> {
+    pub inner: T,
+    pub before: fn(&mut Sim, usize),
+}
+
+impl<T: Task> Debug for StartFirst<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.inner.fmt(f)
+    }
+}
+
+impl<T: Task> Task for StartFirst<T> {
+    fn name(&self) -> &'static str {
+        self.inner.name()
+    }
+
+    fn check_extra_start_conditions(&mut self, sim: &mut Sim, me: usize) -> bool {
+        self.inner.check_extra_start_conditions(sim, me)
+    }
+
+    fn can_still_use(&mut self, sim: &mut Sim, me: usize, time: i64) -> bool {
+        self.inner.can_still_use(sim, me, time)
+    }
+
+    fn times_out(&self) -> bool {
+        self.inner.times_out()
+    }
+
+    fn start(&mut self, sim: &mut Sim, me: usize, time: i64) {
+        (self.before)(sim, me);
+        self.inner.start(sim, me, time);
+    }
+
+    fn tick(&mut self, sim: &mut Sim, me: usize, time: i64) {
+        self.inner.tick(sim, me, time);
+    }
+
+    fn stop(&mut self, sim: &mut Sim, me: usize, time: i64) {
+        self.inner.stop(sim, me, time);
+    }
+
+    fn stop_timed(&mut self, sim: &mut Sim, me: usize, time: i64, timed_out: bool) {
+        self.inner.stop_timed(sim, me, time, timed_out);
+    }
 }
 
 impl<T: Task> BehaviorControl for Behavior<T> {

@@ -234,11 +234,13 @@ impl Sim {
             }
             "SnifferEggBlock" => {
                 let hatch = self.p.data.get(s, "hatch").and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
+                // RANDOM: `0.9F + random.nextFloat() * 0.2F` for the crack's or the hatch's pitch.
+                self.random.next_float();
                 if hatch != 2 {
                     self.set_block(pos, self.p.data.with(s, "hatch", &(hatch + 1).to_string()), flag::CLIENTS);
                 } else {
                     self.destroy_block(pos, false, UPDATE_LIMIT);
-                    self.note(pos, "a sniffer egg hatches into a sniffer, which the simulator does not have");
+                    self.hatch_sniffer(pos);
                 }
             }
             "DriedGhastBlock" => {

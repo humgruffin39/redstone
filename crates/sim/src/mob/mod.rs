@@ -396,6 +396,17 @@ pub trait MobKind: Debug + Sync {
         None
     }
 
+    /// `onPathfindingStart`: whether water costs nothing while a walking search runs (a
+    /// sniffer on fire or in water).
+    fn water_free_while_pathing(&self, _sim: &Sim, _i: usize) -> bool {
+        false
+    }
+
+    /// `AgeableMob.getBabyStartAge`.
+    fn baby_start_age(&self) -> i32 {
+        -24000
+    }
+
     /// A type's own `spawnChildFromBreeding` (a frog becomes pregnant instead): true when it
     /// handled it.
     fn spawn_child_from_breeding(&self, _sim: &mut Sim, _i: usize, _partner: usize) -> bool {

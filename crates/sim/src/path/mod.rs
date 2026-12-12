@@ -163,6 +163,9 @@ pub struct PathMob {
     pub stable_in_water: bool,
     /// `StriderPathNavigation.isStableDestination`: lava too.
     pub stable_in_lava: bool,
+    /// A sniffer's `onPathfindingStart`: water costs nothing while a walking search runs (it
+    /// is on fire or in water), and `onPathfindingDone` puts it back.
+    pub water_free_while_pathing: bool,
 }
 
 impl PathMob {
@@ -189,6 +192,7 @@ impl PathMob {
             home_radius: -1,
             stable_in_water: false,
             stable_in_lava: false,
+            water_free_while_pathing: false,
         }
     }
 

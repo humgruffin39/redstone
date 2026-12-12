@@ -78,6 +78,12 @@ impl PathFinder {
             old.1 = mob.get_malus(PathType::WaterBorder);
             mob.set_malus(PathType::WaterBorder, 4.0);
         }
+        // `Sniffer.onPathfindingStart` from `WalkNodeEvaluator.prepare`, and `onPathfindingDone`.
+        let sniffer_water = mob.water_free_while_pathing && matches!(self.evaluator.kind, EvaluatorKind::Walk);
+        let water_before = mob.get_malus(PathType::Water);
+        if sniffer_water {
+            mob.set_malus(PathType::Water, 0.0);
+        }
         let ctx = Ctx { view: View::region(sim, region.0, region.1), mob_pos: mob.block_pos() };
         let max = (self.max_visited_nodes as f32 * max_visited_nodes_multiplier) as i32;
         let path = {
@@ -87,6 +93,9 @@ impl PathFinder {
         if amphibious {
             mob.set_malus(PathType::Walkable, old.0);
             mob.set_malus(PathType::WaterBorder, old.1);
+        }
+        if sniffer_water {
+            mob.set_malus(PathType::Water, water_before);
         }
         path
     }

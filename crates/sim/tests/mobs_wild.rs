@@ -688,3 +688,105 @@ fn an_allay_heals_every_half_second() {
     t.sim.run(20);
     assert_eq!(t.sim.living_by_id(a).unwrap().health, 17.0);
 }
+
+// --- sniffer -----------------------------------------------------------------------------------
+
+/// `SnifferEggBlock.tick`: a cracking egg cracks further (and its new state schedules the next
+/// crack); at the last crack it hatches a baby sniffer, a baby for twice as long as most, facing
+/// a way drawn from the level after the hatch sound's pitch.
+#[test]
+fn a_sniffer_egg_cracks_then_hatches_a_baby() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "sniffer_egg[hatch=1]");
+    t.sim.schedule_tick(Pos::new(0, 1, 0), 1);
+    t.sim.run(1);
+    assert_eq!(t.sim.get(Pos::new(0, 1, 0)), t.s("sniffer_egg[hatch=2]"));
+    assert!(t.of_type("minecraft:sniffer").is_empty());
+    t.put((0, 1, 2), "sniffer_egg[hatch=2]");
+    t.sim.schedule_tick(Pos::new(0, 1, 2), 1);
+    let mut r = t.sim.level_random();
+    t.sim.run(1);
+    assert_eq!(t.sim.get(Pos::new(0, 1, 2)), t.s("air"));
+    let s = t.of_type("minecraft:sniffer");
+    assert_eq!(s.len(), 1);
+    let m = t.sim.mob_by_id(s[0]).unwrap();
+    assert!((-48000..=-47999).contains(&m.age), "{}", m.age);
+    r.next_float();
+    let yaw = r.next_float() * 360.0;
+    let yaw = if yaw >= 180.0 { yaw - 360.0 } else { yaw };
+    assert_eq!(t.sim.living_by_id(s[0]).unwrap().y_rot, yaw);
+}
+
+/// `Sniffer.spawnChildFromBreeding`: two sniffers in love lay an egg item rather than a child.
+#[test]
+fn breeding_sniffers_drop_an_egg() {
+    let mut t = T::new();
+    let a = t.summon("sniffer", [0.5, 1.0, 0.5]);
+    let b = t.summon("sniffer", [3.5, 1.0, 0.5]);
+    let opts = PlayerOptions { main_hand: Some(stack("minecraft:torchflower_seeds", 2)), ..Default::default() };
+    let pl = t.sim.add_player([2.0, 1.0, 4.5], &opts);
+    let mut r = t.sim.level_random();
+    assert!(t.sim.interact_mob(a, pl, Slot::MainHand));
+    // `Animal`'s eating sound and the sniffer's own, each from the level's generator.
+    r.next_float();
+    r.next_float();
+    assert_eq!(t.sim.level_random().next_long(), r.next_long());
+    assert!(t.sim.interact_mob(b, pl, Slot::MainHand));
+    let eggs = |t: &T| t.items().iter().filter(|s| s.item == "minecraft:sniffer_egg").count();
+    for _ in 0..600 {
+        t.sim.run(1);
+        if eggs(&t) > 0 {
+            break;
+        }
+    }
+    assert_eq!(eggs(&t), 1);
+    assert_eq!(t.of_type("minecraft:sniffer").len(), 2);
+    for u in [a, b] {
+        assert!((5999..=6000).contains(&t.sim.mob_by_id(u).unwrap().age));
+    }
+}
+
+/// `SnifferAi.Digging` and `FinishedDigging`: a sniffer set to dig with grass ahead of it digs
+/// there, lower while it does, drops a torchflower seed or a pitcher pod, then rises, remembers
+/// where it stood, rests from sniffing and is happy.
+#[test]
+fn a_sniffer_digs_up_a_seed_and_remembers_the_spot() {
+    use rdk_sim::mob::brain::Activity;
+    use rdk_sim::mob::kinds::SnifferState;
+    let mut t = T::new();
+    for x in -16..=16 {
+        for z in -16..=16 {
+            t.put((x, 0, z), "grass_block");
+        }
+    }
+    let s = t.summon("sniffer", [0.5, 1.0, 0.5]);
+    let i = t.idx(s);
+    let b = t.sim.brain_mut(i);
+    b.set(Memory::SnifferDigging, MemoryValue::Bool(true));
+    b.set_active_activity_to_first_valid(&[Activity::Dig, Activity::Sniff, Activity::Idle]);
+    let mut lowered = false;
+    let mut seeds = 0;
+    for _ in 0..260 {
+        t.sim.run(1);
+        let i = t.idx(s);
+        if t.sim.sniffer_state(i).unwrap().0 == SnifferState::Digging {
+            lowered |= (t.sim.entities()[i].size().1 - 1.35).abs() < 1e-6;
+        }
+        seeds = t
+            .items()
+            .iter()
+            .filter(|st| st.item == "minecraft:torchflower_seeds" || st.item == "minecraft:pitcher_pod")
+            .count();
+        if !t.sim.sniffer_state(i).unwrap().1.is_empty() {
+            break;
+        }
+    }
+    let i = t.idx(s);
+    assert!(lowered);
+    assert_eq!(seeds, 1);
+    assert_eq!(t.sim.sniffer_state(i).unwrap().1, vec![Pos::new(0, 0, 0)]);
+    let b = t.sim.brain(i);
+    assert!(b.has_memory(Memory::SniffCooldown));
+    assert_eq!(b.get(Memory::SnifferHappy), Some(&MemoryValue::Bool(true)));
+    assert!(!b.has_memory(Memory::SnifferDigging));
+}

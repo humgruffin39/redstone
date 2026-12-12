@@ -88,6 +88,7 @@ impl Sim {
             pm.stable_in_water = m.kind.stable_destination_in_water(self, i);
             pm.stable_in_lava = m.kind.stable_destination_in_lava();
             pm.stands_on_lava = m.kind.stands_on_lava();
+            pm.water_free_while_pathing = m.kind.water_free_while_pathing(self, i);
             // `Mob.getPathfindingMalus`: the malus of the vehicle it steers
             // (`getControlledVehicle`), if that one's passengers inherit it.
             if let Some(v) = e.vehicle.and_then(|u| self.index_of(u))

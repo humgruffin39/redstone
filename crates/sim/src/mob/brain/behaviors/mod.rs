@@ -32,8 +32,9 @@ pub use basic::{
 };
 pub use idle::{
     AnimalMakeLove, BabyFollowAdult, FollowTemptation, RandomLookAround, RandomStroll, SetEntityLookTargetSometimes,
-    SetWalkTargetFromLookTarget, animal_make_love, baby_follow_adult, follow_temptation, follow_temptation_looking,
-    baby_follow_adult_with, random_look_around, random_stroll, random_stroll_from_water, random_stroll_within,
+    SetWalkTargetFromLookTarget, animal_make_love, animal_make_love_behavior, baby_follow_adult,
+    baby_follow_adult_with, follow_temptation, follow_temptation_behavior, follow_temptation_looking,
+    random_look_around, random_stroll, random_stroll_from_water, random_stroll_within,
     set_entity_look_target_sometimes, set_walk_target_from_look_target, set_walk_target_from_look_target_if,
 };
 
