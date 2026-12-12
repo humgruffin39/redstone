@@ -183,8 +183,6 @@ pub struct MobState {
     /// `persistentAngerTarget`.
     pub anger_end_time: i64,
     pub anger_target: Option<u64>,
-    /// The item being used (`useItem`, `useItemRemaining` and the hand): see [`using`].
-    pub using: Option<using::UsingItem>,
     /// `AbstractSchoolingFish.leader` and `schoolSize`, for `FollowFlockLeaderGoal`.
     pub school_leader: Option<u64>,
     pub school_size: i32,
@@ -246,7 +244,6 @@ impl MobState {
             sitting: false,
             anger_end_time: -1,
             anger_target: None,
-            using: None,
             school_leader: None,
             school_size: 1,
             caravan_head: None,

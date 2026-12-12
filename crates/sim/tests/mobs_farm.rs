@@ -427,7 +427,8 @@ fn the_killer_bunny_attacks_players() {
     let p = t.sim.add_player([3.5, 1.0, 0.5], &PlayerOptions::default());
     let full = t.sim.living_by_id(p).unwrap().health;
     t.sim.run(200);
-    assert!(t.sim.living_by_id(p).unwrap().health < full);
+    // Hurt, or gone: the player's own tick ends each hit's cooldown, so it may be killed.
+    assert!(t.sim.living_by_id(p).is_none_or(|l| l.health < full));
 }
 
 /// `RabbitMoveControl` and `Rabbit.customServerAiStep`: a rabbit only moves by hopping; going
@@ -559,7 +560,7 @@ fn a_polar_bear_with_a_cub_attacks_a_nearby_player() {
         stood |= t.sim.polar_bear_state(bear).unwrap().0;
     }
     assert!(stood, "the bear never stood up");
-    assert!(t.sim.living_by_id(p).unwrap().health < full);
+    assert!(t.sim.living_by_id(p).is_none_or(|l| l.health < full));
 }
 
 /// With no cub around, an adult bear leaves a player alone.

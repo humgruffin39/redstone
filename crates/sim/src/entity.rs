@@ -1532,11 +1532,10 @@ impl Sim {
                 }
             }
             // A player moves as its client says, and the simulator has none: it stays put.
-            // `ServerPlayer.tick` keeps its warden warnings.
+            // `ServerPlayer.tick` keeps its warden warnings; the rest of its tick comes after the
+            // level's (`tick_players`).
             if self.is_player(i) {
-                if let Some(p) = self.living_mut(i).player.as_mut() {
-                    p.warden_tracker.tick();
-                }
+                self.server_player_tick(i);
                 continue;
             }
             if let Some(v) = self.entities[i].vehicle {
@@ -1573,6 +1572,8 @@ impl Sim {
             EntityKind::Minecart(_) => self.minecart_tick(i),
             EntityKind::PrimedTnt { .. } => self.tnt_tick(i),
             EntityKind::Boat(_) => self.boat_tick(i),
+            // A player's own `Player.tick` comes after the level's (`tick_players`).
+            EntityKind::Living(_) if self.is_player(i) => self.server_player_tick(i),
             EntityKind::Living(_) => self.living_tick(i),
             EntityKind::Attached(_) => self.attached_tick(i),
             EntityKind::ExperienceOrb { .. } => self.orb_tick(i),

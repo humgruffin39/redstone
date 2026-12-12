@@ -20,8 +20,7 @@ pub struct Ravager;
 
 impl Sim {
     /// `Ravager.blockedByItem`: a shield's block stuns an unroaring ravager for 40 ticks half
-    /// the time, else knocks the defender back hard. The simulator has no shields in use; this is
-    /// what the game would do.
+    /// the time, else knocks the defender back hard.
     pub fn ravager_blocked_by_item(&mut self, uid: u64, defender: u64) {
         let (Some(i), Some(d)) = (self.index_of(uid), self.index_of(defender)) else { return };
         if self.raider(i).is_none_or(|r| r.roar_tick != 0) {

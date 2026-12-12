@@ -147,44 +147,6 @@ pub(crate) fn damageable(sim: &Sim, st: &Stack) -> bool {
     sim.p.data.item(&st.item).is_some_and(|i| i.max_damage > 0) && !components(st).contains_key("minecraft:unbreakable")
 }
 
-/// The `ATTACK_DAMAGE` modifier a weapon gives in the main hand (`Item.Properties.sword`,
-/// `tool`, `spear`, `TridentItem`, `MaceItem`): the baseline plus the material's bonus
-/// (`ToolMaterial`). The game data has no item attribute modifiers for tools, so they are
-/// copied here.
-fn weapon_damage(item: &str) -> f64 {
-    let id = item.trim_start_matches("minecraft:");
-    match id {
-        "trident" => return 8.0,
-        "mace" => return 5.0,
-        _ => {}
-    }
-    let Some((material, tool)) = id.rsplit_once('_') else { return 0.0 };
-    let bonus = match material {
-        "wooden" | "golden" => 0.0,
-        "stone" | "copper" => 1.0,
-        "iron" => 2.0,
-        "diamond" => 3.0,
-        "netherite" => 4.0,
-        _ => return 0.0,
-    };
-    let base = match (tool, material) {
-        ("sword", _) => 3.0,
-        ("shovel", _) => 1.5,
-        ("pickaxe", _) => 1.0,
-        ("spear", _) => 0.0,
-        ("axe", "wooden" | "golden" | "iron") => 6.0,
-        ("axe", "stone" | "copper") => 7.0,
-        ("axe", _) => 5.0,
-        ("hoe", "wooden" | "golden") => 0.0,
-        ("hoe", "stone" | "copper") => -1.0,
-        ("hoe", "iron") => -2.0,
-        ("hoe", "diamond") => -3.0,
-        ("hoe", _) => -4.0,
-        _ => return 0.0,
-    };
-    base + bonus
-}
-
 /// The slot an item's `EQUIPPABLE` component names, from the gear table; `None` for an item
 /// without one.
 pub(crate) fn equippable_slot(item: &str) -> Option<Slot> {
@@ -457,8 +419,8 @@ impl Sim {
     /// `LivingEntity.onEquippedItemBroken`: `stopLocationBasedEffects` of the broken item, its
     /// attribute modifiers off, then its enchantments' active effects.
     pub(crate) fn equipped_item_broken(&mut self, i: usize, slot: Slot, broken: &Stack) {
-        for (attr, id, _, _) in crate::living::gear_modifiers(&broken.item, slot) {
-            self.living_mut(i).attributes.remove_modifier(attr, id);
+        for (attr, id, _, _) in self.item_modifiers(broken, slot) {
+            self.living_mut(i).attributes.remove_modifier(&attr, &id);
         }
         for (attr, m) in self.ench_attribute_modifiers(broken, slot) {
             self.living_mut(i).attributes.remove_modifier(&attr, &m.id);
@@ -557,18 +519,18 @@ impl Sim {
 
     /// `Mob.canReplaceCurrentItem` with the type's preferred weapons.
     pub fn mob_can_replace_current_item(&self, i: usize, new: &Stack, current: &Stack, slot: Slot) -> bool {
+        // `getApproximateAttributeWith`: the mob's base value of the attribute (nothing if it
+        // has none) with the stack's modifiers in the slot.
+        let attr = |st: &Stack, a: &str| -> f64 {
+            let attrs = &self.living(i).attributes;
+            let base = if attrs.has(a) { attrs.base(a) } else { 0.0 };
+            self.item_attribute_with(st, a, base, slot)
+        };
         if slot.is_armor() {
             // `compareArmor`.
             if self.ench_has(current, "minecraft:prevent_armor_change") {
                 return false;
             }
-            let attr = |st: &Stack, a: &str| -> f64 {
-                crate::living::gear_modifiers(&st.item, slot)
-                    .iter()
-                    .filter(|m| m.0 == a && m.3 == "add_value")
-                    .map(|m| m.2)
-                    .sum()
-            };
             let (nd, od) = (attr(new, "minecraft:armor"), attr(current, "minecraft:armor"));
             if nd != od {
                 return nd > od;
@@ -592,7 +554,7 @@ impl Sim {
                 return true;
             }
         }
-        let (n, o) = (weapon_damage(&new.item), weapon_damage(&current.item));
+        let (n, o) = (attr(new, "minecraft:attack_damage"), attr(current, "minecraft:attack_damage"));
         if n != o { n > o } else { self.can_replace_equal_item(new, current) }
     }
 

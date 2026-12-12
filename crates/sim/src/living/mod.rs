@@ -24,6 +24,7 @@
 
 mod armor_stand;
 mod attributes;
+mod blocking;
 mod damage;
 mod effects;
 mod riding;
@@ -34,8 +35,8 @@ mod travel;
 
 pub(crate) use armor_stand::{ignores_block_triggers, piston_ignores};
 pub(crate) use riding::y_rot_vec;
-pub(crate) use tick::gear_modifiers;
 pub use attributes::{AttributeMap, Modifier, Operation};
+pub use blocking::ItemCooldowns;
 pub use damage::DamageSource;
 pub use effects::EffectInstance;
 
@@ -137,6 +138,9 @@ pub struct Living {
     pub death_time: i32,
     /// `invulnerableTime` in older names: `damageCooldownTime`.
     pub damage_cooldown: i32,
+    /// The item being used (`useItem`, `useItemRemaining` and the hand): see
+    /// [`crate::mob::using`].
+    pub using: Option<crate::mob::using::UsingItem>,
     /// `lastHurt`.
     pub last_hurt: f32,
     /// `dead`.
@@ -288,6 +292,7 @@ impl Living {
             hurt_duration: 0,
             death_time: 0,
             damage_cooldown: 0,
+            using: None,
             last_hurt: 0.0,
             dead: false,
             last_hurt_by_mob: None,

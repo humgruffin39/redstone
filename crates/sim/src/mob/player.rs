@@ -21,6 +21,8 @@ pub struct PlayerState {
     pub swimming: bool,
     /// `ServerPlayer.wardenSpawnTracker`.
     pub warden_tracker: crate::sculk::WardenSpawnTracker,
+    /// `Player.cooldowns`.
+    pub cooldowns: crate::living::ItemCooldowns,
 }
 
 /// Options for [`Sim::add_player`].
@@ -64,6 +66,7 @@ impl Sim {
             crouching: opts.crouching,
             swimming: false,
             warden_tracker: Default::default(),
+            cooldowns: Default::default(),
         });
         l.equipment[Slot::MainHand as usize] = opts.main_hand.clone();
         l.equipment[Slot::OffHand as usize] = opts.off_hand.clone();
@@ -101,6 +104,54 @@ impl Sim {
 
     /// `Player.hurtServer`: nothing in creative, and damage from a living non-player scaled by
     /// the difficulty.
+    /// `ServerPlayer.tick`, in the level's entity pass: its warden warnings.
+    pub(crate) fn server_player_tick(&mut self, i: usize) {
+        if let Some(p) = self.living_mut(i).player.as_mut() {
+            p.warden_tracker.tick();
+        }
+    }
+
+    /// `ServerGamePacketListenerImpl.tickPlayer` of each player, once the level has ticked:
+    /// `ServerPlayer.doTick` runs `Player.tick` (the living tick, a turtle shell's water
+    /// breathing, then `cooldowns.tick()`), and
+    /// then the player goes back where its client last put it (`absSnapTo`), with the client's
+    /// rotations: the simulator has no client to move it.
+    pub(crate) fn tick_players(&mut self) {
+        let n = self.entities.len();
+        for i in 0..n {
+            if !self.entities[i].alive || !self.is_player(i) {
+                continue;
+            }
+            let pos = self.entities[i].pos;
+            let l = self.living(i);
+            let (y_rot, x_rot, head) = (l.y_rot, l.x_rot, l.y_head_rot);
+            let uid = self.entities[i].uid;
+            self.living_tick(i);
+            let Some(i) = self.index_of(uid) else { continue };
+            if !self.is_living(i) {
+                continue;
+            }
+            // `turtleHelmetTick`: out of water, a turtle shell gives 10 seconds of water
+            // breathing, without particles but with its icon.
+            if !self.entities[i].eye_in_water
+                && self.living(i).item(Slot::Head).is_some_and(|h| h.item == "minecraft:turtle_helmet")
+            {
+                let mut e = crate::living::EffectInstance::new("minecraft:water_breathing", 200, 0);
+                e.visible = false;
+                e.show_icon = true;
+                self.living_add_effect(i, e);
+            }
+            if let Some(p) = self.living_mut(i).player.as_mut() {
+                p.cooldowns.tick();
+            }
+            self.entities[i].pos = pos;
+            let l = self.living_mut(i);
+            l.y_rot = y_rot;
+            l.x_rot = x_rot;
+            l.y_head_rot = head;
+        }
+    }
+
     pub(crate) fn player_hurt(&mut self, i: usize, src: &DamageSource, damage: f32) -> bool {
         if self.living_invulnerable_to(i, src) {
             return false;

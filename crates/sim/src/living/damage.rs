@@ -106,7 +106,7 @@ fn after_magic(damage: f32, magic_armor: f32) -> f32 {
 
 impl Sim {
     /// The place a damage source comes from: its own, else where its direct entity is.
-    fn source_position(&self, src: &DamageSource) -> Option<[f64; 3]> {
+    pub(crate) fn source_position(&self, src: &DamageSource) -> Option<[f64; 3]> {
         src.at.or_else(|| src.direct.and_then(|u| self.entities.iter().find(|e| e.uid == u)).map(|e| e.pos))
     }
 
@@ -159,7 +159,14 @@ impl Sim {
         if damage < 0.0 {
             damage = 0.0;
         }
-        // `applyItemBlocking`: nothing here is using a shield.
+        // `applyItemBlocking`: what the item in use takes.
+        let item_in_use = self.living(i).using.as_ref().map(|u| u.item.clone());
+        let damage_blocked = self.apply_item_blocking(i, src, damage);
+        damage -= damage_blocked;
+        let blocked = damage_blocked > 0.0;
+        if !self.is_living(i) || !self.entities[i].alive {
+            return false;
+        }
         if src.is("minecraft:is_freezing") && type_in_tag(&self.living(i).id, "minecraft:freeze_hurts_extra_types") {
             damage *= 5.0;
         }
@@ -190,7 +197,15 @@ impl Sim {
         }
         self.resolve_mob_responsible(i, src);
         self.resolve_player_responsible(i, src);
-        if took_full && !src.is("minecraft:no_knockback") {
+        // `BlocksAttacks.onBlocked` (the block sound) for a block, else the damage event.
+        if took_full
+            && blocked
+            && let Some(b) = item_in_use.as_ref().and_then(|st| self.item_component(st, "minecraft:blocks_attacks"))
+        {
+            self.on_blocked(&b);
+        }
+        let fully_blocked = blocked && damage <= 0.0;
+        if took_full && !src.is("minecraft:no_knockback") && !fully_blocked {
             // `dealDefaultKnockback`: along a projectile's way across
             // (`calculateHorizontalHurtKnockbackDirection`), else away from where the damage
             // came from.
@@ -249,15 +264,19 @@ impl Sim {
             }
             self.voice_pitch(i);
         }
-        let time = self.time;
-        self.living_mut(i).last_damage = Some((src.kind.to_string(), time));
-        self.living_mut(i).last_damage_by = src.causing;
-        // `MobEffectInstance.onMobHurt`: only `infested` does anything.
-        if self.living(i).has_effect("minecraft:infested") {
-            let p = self.entities[i].block_pos();
-            self.note(p, "an infested entity may let out silverfish when hurt, which the simulator does not copy");
+        // A hit the item took all of is no success: nothing is kept of it.
+        let success = !blocked || damage > 0.0;
+        if success {
+            let time = self.time;
+            self.living_mut(i).last_damage = Some((src.kind.to_string(), time));
+            self.living_mut(i).last_damage_by = src.causing;
+            // `MobEffectInstance.onMobHurt`: only `infested` does anything.
+            if self.living(i).has_effect("minecraft:infested") {
+                let p = self.entities[i].block_pos();
+                self.note(p, "an infested entity may let out silverfish when hurt, which the simulator does not copy");
+            }
         }
-        true
+        success
     }
 
     /// `getVoicePitch`: two draws from the entity's own generator, for a sound nobody hears.

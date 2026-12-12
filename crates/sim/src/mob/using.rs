@@ -139,7 +139,7 @@ pub fn crossbow_charge_duration(sim: &mut Sim, i: usize, stack: Option<&Stack>) 
 impl Sim {
     /// `isUsingItem`.
     pub fn mob_is_using_item(&self, i: usize) -> bool {
-        self.mob(i).using.is_some()
+        self.living(i).using.is_some()
     }
 
     /// `Mob.isHolding(item)`: in the main hand or the off hand.
@@ -166,26 +166,26 @@ impl Sim {
             self.note(p, format!("using {} is not copied", stack.item));
         }
         let remaining = use_duration(&stack);
-        self.mob_mut(i).using = Some(UsingItem { hand, item: stack, remaining });
+        self.living_mut(i).using = Some(UsingItem { hand, item: stack, remaining });
         self.entity_event(i, GameEvent::ItemInteractStart, None);
     }
 
     /// `getTicksUsingItem`.
     pub fn mob_ticks_using_item(&self, i: usize) -> i32 {
-        self.mob(i).using.as_ref().map_or(0, |u| use_duration(&u.item) - u.remaining)
+        self.living(i).using.as_ref().map_or(0, |u| use_duration(&u.item) - u.remaining)
     }
 
     /// `getUseItem`, if any.
     pub fn mob_use_item(&self, i: usize) -> Option<&Stack> {
-        self.mob(i).using.as_ref().map(|u| &u.item)
+        self.living(i).using.as_ref().map(|u| &u.item)
     }
 
     /// `updatingUsingItem`: the use goes on while the same item stays in the hand.
     pub(crate) fn mob_updating_using_item(&mut self, i: usize) {
-        let Some(u) = self.mob(i).using.clone() else { return };
+        let Some(u) = self.living(i).using.clone() else { return };
         match self.living(i).item(u.hand).cloned() {
             Some(held) if held.item == u.item.item => {
-                self.mob_mut(i).using.as_mut().expect("in use").item = held;
+                self.living_mut(i).using.as_mut().expect("in use").item = held;
                 self.mob_update_using_item(i);
             }
             _ => self.mob_stop_using_item(i),
@@ -195,9 +195,9 @@ impl Sim {
     /// `updateUsingItem`: `onUseTick`, then the count down, which finishes the use at 0 for an
     /// item not used on release.
     fn mob_update_using_item(&mut self, i: usize) {
-        let u = self.mob(i).using.clone().expect("in use");
+        let u = self.living(i).using.clone().expect("in use");
         self.mob_on_use_tick(i, &u);
-        let Some(u) = self.mob_mut(i).using.as_mut() else { return };
+        let Some(u) = self.living_mut(i).using.as_mut() else { return };
         u.remaining -= 1;
         let crossbow = use_of_stack(&u.item) == Use::Crossbow;
         if u.remaining == 0 && !crossbow {
@@ -236,7 +236,7 @@ impl Sim {
                 if percent >= 1.0 && !crossbow_charged(&u.item) && self.crossbow_load(i, &mut st) {
                     let hand = u.hand;
                     self.living_mut(i).equipment[hand as usize] = Some(st.clone());
-                    self.mob_mut(i).using.as_mut().expect("in use").item = st;
+                    self.living_mut(i).using.as_mut().expect("in use").item = st;
                     // RANDOM: `1.0F / (level.getRandom().nextFloat() * 0.5F + 1.0F) + 0.2F`, the
                     // loading end sound's pitch.
                     self.random.next_float();
@@ -248,21 +248,23 @@ impl Sim {
 
     /// `completeUsingItem`: the item's `finishUsingItem`, then the use stops.
     fn mob_complete_using_item(&mut self, i: usize) {
-        let kind = self.mob_kind(i);
-        if kind.finish_using_item(self, i) {
-            self.mob_stop_using_item(i);
-            return;
+        if self.is_mob(i) {
+            let kind = self.mob_kind(i);
+            if kind.finish_using_item(self, i) {
+                self.mob_stop_using_item(i);
+                return;
+            }
         }
         let p = self.entities[i].block_pos();
-        let item = self.mob(i).using.as_ref().map(|u| u.item.item.clone()).unwrap_or_default();
-        self.note(p, format!("what a mob finishing using {item} does is not copied"));
+        let item = self.living(i).using.as_ref().map(|u| u.item.item.clone()).unwrap_or_default();
+        self.note(p, format!("what finishing using {item} does is not copied"));
         self.mob_stop_using_item(i);
     }
 
     /// `releaseUsingItem`: the item's `releaseUsing` (a bow's or crossbow's does nothing a mob
     /// needs), then the use stops.
     pub fn mob_release_using_item(&mut self, i: usize) {
-        if let Some(u) = self.mob(i).using.clone()
+        if let Some(u) = self.living(i).using.clone()
             && self.living(i).item(u.hand).is_some_and(|h| h.item == u.item.item)
             && use_of_stack(&u.item) == Use::Crossbow
         {
@@ -274,7 +276,7 @@ impl Sim {
 
     /// `stopUsingItem`, with an `ITEM_INTERACT_FINISH` vibration if an item was in use.
     pub fn mob_stop_using_item(&mut self, i: usize) {
-        let was = self.mob_mut(i).using.take().is_some();
+        let was = self.living_mut(i).using.take().is_some();
         if was {
             self.entity_event(i, GameEvent::ItemInteractFinish, None);
         }

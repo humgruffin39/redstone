@@ -603,6 +603,8 @@ impl Sim {
             }
         }
         self.bes.end();
+        self.phase = Phase::Entity;
+        self.tick_players();
         self.bound_light_log();
         self.ran += 1;
         self.phase = Phase::Action;

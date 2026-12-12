@@ -7,7 +7,9 @@ use super::{Slot, type_in_tag};
 use crate::Sim;
 use crate::entity::{EntityKind, cell, intersects};
 use crate::minecart::{atan2, wrap_degrees};
+use crate::world::Stack;
 use rdk_core::Pos;
+use serde_json::Value;
 
 /// `LivingEntity.SPEED_MODIFIER_POWDER_SNOW_ID`.
 const POWDER_SNOW_SLOW: &str = "minecraft:powder_snow";
@@ -51,9 +53,9 @@ impl Sim {
             if !self.entities[i].alive || !self.is_living(i) {
                 return;
             }
-            // `updatingUsingItem`.
-            self.mob_updating_using_item(i);
         }
+        // `updatingUsingItem`.
+        self.mob_updating_using_item(i);
         // Arrows and bee stingers stuck in it fall out one by one.
         let l = self.living_mut(i);
         if l.arrows > 0 {
@@ -184,8 +186,8 @@ impl Sim {
             if let Some(old) = before {
                 // `stopLocationBasedEffects`: the old item's modifiers come off, then its
                 // enchantments' active effects.
-                for (attr, id, _, _) in gear_modifiers(&old.item, *slot) {
-                    self.living_mut(i).attributes.remove_modifier(attr, id);
+                for (attr, id, _, _) in self.item_modifiers(old, *slot) {
+                    self.living_mut(i).attributes.remove_modifier(&attr, &id);
                 }
                 for (attr, m) in self.ench_attribute_modifiers(old, *slot) {
                     self.living_mut(i).attributes.remove_modifier(&attr, &m.id);
@@ -200,18 +202,11 @@ impl Sim {
             if max > 0 && crate::mob::equipment::damage_value(st) >= max {
                 continue;
             }
-            if st.components.as_deref().is_some_and(|c| c.contains("attribute_modifiers")) {
-                let p = self.entities[i].block_pos();
-                self.note(
-                    p,
-                    "an item's own attribute modifiers are not copied; the simulator uses its kind's defaults",
-                );
-            }
-            for (attr, id, amount, op) in gear_modifiers(&st.item, *slot) {
-                let m = super::Modifier { id: id.to_string(), amount, op: super::Operation::parse(op) };
+            for (attr, id, amount, op) in self.item_modifiers(st, *slot) {
+                let m = super::Modifier { id: id.clone(), amount, op: super::Operation::parse(&op) };
                 let l = self.living_mut(i);
-                l.attributes.remove_modifier(attr, id);
-                l.attributes.add_modifier(attr, m);
+                l.attributes.remove_modifier(&attr, &id);
+                l.attributes.add_modifier(&attr, m);
             }
             for (attr, m) in self.ench_attribute_modifiers(st, *slot) {
                 let l = self.living_mut(i);
@@ -664,12 +659,55 @@ impl Sim {
 }
 
 /// The default attribute modifiers an item gives in a slot (`ItemStack.forEachModifier`).
-pub(crate) fn gear_modifiers(item: &str, slot: Slot) -> Vec<(&'static str, &'static str, f64, &'static str)> {
+fn gear_modifiers(item: &str, slot: Slot) -> Vec<(String, String, f64, String)> {
     super::tables::GEAR
         .iter()
         .filter(|g| g.item == item)
         .flat_map(|g| g.modifiers.iter())
         .filter(|m| slot.in_group(m.4))
-        .map(|m| (m.0, m.1, m.2, m.3))
+        .map(|m| (m.0.to_string(), m.1.to_string(), m.2, m.3.to_string()))
         .collect()
+}
+
+impl Sim {
+    /// `ItemStack.forEachModifier(slot)`: the stack's `ATTRIBUTE_MODIFIERS` (its own, else its
+    /// item's from the game data) that apply in `slot`, as (attribute, modifier id, amount,
+    /// operation). Game data dumped before items carried their components falls back to the
+    /// gear table.
+    pub(crate) fn item_modifiers(&self, st: &Stack, slot: Slot) -> Vec<(String, String, f64, String)> {
+        let Some(v) = self.item_component(st, "minecraft:attribute_modifiers") else {
+            let dumped = self.p.data.item("minecraft:shield").is_some_and(|i| !i.components.is_empty());
+            let removed = st.components.as_deref().is_some_and(|c| c.contains("\"!minecraft:attribute_modifiers\""));
+            return if dumped || removed { Vec::new() } else { gear_modifiers(&st.item, slot) };
+        };
+        let list = v.as_array().or_else(|| v.get("modifiers").and_then(Value::as_array)).cloned().unwrap_or_default();
+        list.iter()
+            .filter(|m| slot.in_group(m.get("slot").and_then(Value::as_str).unwrap_or("any")))
+            .filter_map(|m| {
+                Some((
+                    m.get("type")?.as_str()?.to_string(),
+                    m.get("id")?.as_str()?.to_string(),
+                    m.get("amount")?.as_f64()?,
+                    m.get("operation")?.as_str()?.to_string(),
+                ))
+            })
+            .collect()
+    }
+
+    /// `ItemAttributeModifiers.compute(attribute, base, slot)`, as `Mob.getApproximateAttributeWith`
+    /// uses it: each of the stack's modifiers to `attr` in `slot` in turn.
+    pub(crate) fn item_attribute_with(&self, st: &Stack, attr: &str, base: f64, slot: Slot) -> f64 {
+        let mut value = base;
+        for (a, _, amount, op) in self.item_modifiers(st, slot) {
+            if a != attr {
+                continue;
+            }
+            value += match op.as_str() {
+                "add_multiplied_base" => amount * base,
+                "add_multiplied_total" => amount * value,
+                _ => amount,
+            };
+        }
+        value
+    }
 }

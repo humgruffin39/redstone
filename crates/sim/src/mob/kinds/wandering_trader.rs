@@ -257,7 +257,7 @@ impl MobKind for WanderingTrader {
     /// the milk (`ClearAllStatusEffectsConsumeEffect`), after `Consumable.onConsume`'s
     /// `emitParticlesAndSounds`, which draws even for a drink.
     fn finish_using_item(&self, sim: &mut Sim, i: usize) -> bool {
-        let Some(u) = sim.mob(i).using.clone() else { return false };
+        let Some(u) = sim.living(i).using.clone() else { return false };
         if sim.living(i).item(u.hand).is_none_or(|h| h.item != u.item.item) {
             return false;
         }
