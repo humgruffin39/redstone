@@ -254,6 +254,7 @@ impl Sim {
         }
         let time = self.time;
         self.living_mut(i).last_damage = Some((src.kind.to_string(), time));
+        self.living_mut(i).last_damage_by = src.causing;
         // `MobEffectInstance.onMobHurt`: only `infested` does anything.
         if self.living(i).has_effect("minecraft:infested") {
             let p = self.entities[i].block_pos();

@@ -105,6 +105,12 @@ impl Sim {
         Some(kind.as_str())
     }
 
+    /// `getLastDamageSource().getEntity()`: who caused the last hurt, forgotten with it.
+    pub fn last_damage_entity(&self, i: usize) -> Option<u64> {
+        self.last_damage_source(i)?;
+        self.living(i).last_damage_by
+    }
+
     /// `DefaultRandomPos.getPos(mob, h, v)`, weighed by the mob's walk target value.
     pub fn mob_default_random_pos(&mut self, i: usize, h: i32, v: i32) -> Option<[f64; 3]> {
         self.with_nav(i, |sim, nav, pm, r| {

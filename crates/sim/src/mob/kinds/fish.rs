@@ -12,14 +12,14 @@
 use crate::Sim;
 use crate::goal_basics;
 use crate::living::DamageSource;
+use crate::living::Slot;
+use crate::mob::brain::{Activity, Brain};
+use crate::mob::control::LookKind;
 use crate::mob::control::{Operation, rotlerp};
 use crate::mob::goal::{Flags, Goal};
 use crate::mob::goals::{AvoidEntityGoal, FollowFlockLeaderGoal, PanicGoal, RandomStrollGoal};
 use crate::mob::sensing::{EntityFilter, Targeting, inflate};
 use crate::mob::util::yaw_toward;
-use crate::living::Slot;
-use crate::mob::brain::{Activity, Brain};
-use crate::mob::control::LookKind;
 use crate::mob::{MobExt, MobKind, MobState, MoveKind, SpawnReason};
 use crate::path::{NavKind, PathType};
 use crate::world::Stack;
@@ -781,26 +781,7 @@ impl Sim {
             FishType::Tadpole => "minecraft:tadpole_bucket",
         };
         let mut bucket = self.stack_of(item);
-        // `Bucketable.saveDefaultDataToBucketTag`.
-        let mut data = std::collections::HashMap::new();
-        let m = self.mob(i);
-        let l = self.living(i);
-        if m.no_ai {
-            data.insert("NoAI".to_string(), Nbt::Byte(1));
-        }
-        if l.silent {
-            data.insert("Silent".to_string(), Nbt::Byte(1));
-        }
-        if l.no_gravity {
-            data.insert("NoGravity".to_string(), Nbt::Byte(1));
-        }
-        if l.invulnerable {
-            data.insert("Invulnerable".to_string(), Nbt::Byte(1));
-        }
-        if m.persistent {
-            data.insert("PersistenceRequired".to_string(), Nbt::Byte(1));
-        }
-        data.insert("Health".to_string(), Nbt::Float(l.health));
+        let mut data = bucket_default_data(self, i);
         if kind == FishType::Tadpole {
             // `Tadpole.saveToBucketTag`.
             let e = ext(self, i);
@@ -877,4 +858,24 @@ impl Sim {
         }
         self.mob_ext_mut::<FishExt>(i)
     }
+}
+
+/// `Bucketable.saveDefaultDataToBucketTag`: the flags that are set, and the health.
+pub(crate) fn bucket_default_data(sim: &Sim, i: usize) -> std::collections::HashMap<String, Nbt> {
+    let mut data = std::collections::HashMap::new();
+    let m = sim.mob(i);
+    let l = sim.living(i);
+    for (on, key) in [
+        (m.no_ai, "NoAI"),
+        (l.silent, "Silent"),
+        (l.no_gravity, "NoGravity"),
+        (l.invulnerable, "Invulnerable"),
+        (m.persistent, "PersistenceRequired"),
+    ] {
+        if on {
+            data.insert(key.to_string(), Nbt::Byte(1));
+        }
+    }
+    data.insert("Health".to_string(), Nbt::Float(l.health));
+    data
 }

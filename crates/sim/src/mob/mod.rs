@@ -605,6 +605,16 @@ pub trait MobKind: Debug + Sync {
         }
     }
 
+    /// `canBeSeenAsEnemy` beyond `LivingEntity`'s: an axolotl playing dead is not.
+    fn can_be_seen_as_enemy(&self, _sim: &Sim, _i: usize) -> bool {
+        true
+    }
+
+    /// `Mob.usePlayerItem`: one of what the player holds is used up.
+    fn use_player_item(&self, sim: &mut Sim, _i: usize, player: usize, hand: Slot) {
+        sim.use_player_item(player, hand);
+    }
+
     /// `mobInteract(player, hand)`, as [`Sim::interact_mob`] runs it: whether the click was
     /// used. By default `Animal`'s (food makes an adult fall in love or a baby grow) or `Mob`'s
     /// (nothing).

@@ -36,6 +36,7 @@ mod polar_bear;
 mod strider;
 mod goat;
 mod frog;
+mod axolotl;
 mod rabbit;
 mod raider;
 mod ravager;
@@ -110,6 +111,7 @@ pub use polar_bear::{PolarBear, PolarBearExt};
 pub use strider::{Strider, StriderExt};
 pub use goat::{Goat, GoatExt};
 pub use frog::{Frog, FrogExt, FrogPose};
+pub use axolotl::{Axolotl, AxolotlExt};
 pub use rabbit::{Rabbit, RabbitExt, RabbitVariant};
 pub use sheep::{Sheep, SheepExt};
 pub use turtle::{Turtle, TurtleExt};
@@ -212,6 +214,7 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
         "minecraft:strider" => &Strider,
         "minecraft:goat" => &Goat,
         "minecraft:frog" => &Frog,
+        "minecraft:axolotl" => &Axolotl,
         "minecraft:tadpole" => &fish::TADPOLE,
         "minecraft:rabbit" => &Rabbit,
         "minecraft:sheep" => &Sheep,
@@ -297,6 +300,7 @@ pub const COPIED: &[&str] = &[
     "minecraft:strider",
     "minecraft:goat",
     "minecraft:frog",
+    "minecraft:axolotl",
     "minecraft:tadpole",
     "minecraft:rabbit",
     "minecraft:sheep",

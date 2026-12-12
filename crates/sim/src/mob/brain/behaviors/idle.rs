@@ -266,6 +266,8 @@ pub struct BabyFollowAdult {
     /// `followRange`, inclusive.
     pub range: (i32, i32),
     pub speed: f32,
+    /// The `Function<LivingEntity, Float>` form of the speed, which `speed` stands for if none.
+    pub speed_fn: Option<fn(&Sim, usize) -> f32>,
     /// `nearestVisibleType`.
     pub memory: Memory,
     pub target_eye: bool,
@@ -273,7 +275,18 @@ pub struct BabyFollowAdult {
 
 /// `BabyFollowAdult.create(followRange, speedModifier)`.
 pub fn baby_follow_adult(range: (i32, i32), speed: f32) -> Box<dyn BehaviorControl> {
-    OneShot::boxed(BabyFollowAdult { range, speed, memory: Memory::NearestVisibleAdult, target_eye: false })
+    OneShot::boxed(BabyFollowAdult { range, speed, speed_fn: None, memory: Memory::NearestVisibleAdult, target_eye: false })
+}
+
+/// `BabyFollowAdult.create(followRange, speedModifier, nearestVisibleType, targetEyeHeight)`
+/// with the speed given by a function of the mob.
+pub fn baby_follow_adult_with(
+    range: (i32, i32),
+    speed: fn(&Sim, usize) -> f32,
+    memory: Memory,
+    target_eye: bool,
+) -> Box<dyn BehaviorControl> {
+    OneShot::boxed(BabyFollowAdult { range, speed: 0.0, speed_fn: Some(speed), memory, target_eye })
 }
 
 impl Trigger for BabyFollowAdult {
@@ -299,9 +312,10 @@ impl Trigger for BabyFollowAdult {
         let (min, max) = self.range;
         if sim.closer_than(me, adult, (max + 1) as f64) && !sim.closer_than(me, adult, min as f64) {
             let eye = self.target_eye;
+            let speed = self.speed_fn.map_or(self.speed, |f| f(sim, me));
             let w = WalkTarget {
                 target: PositionTracker::Entity { uid, track_eye: eye, target_eye: eye },
-                speed: self.speed,
+                speed,
                 close_enough: min - 1,
             };
             let b = sim.brain_mut(me);
@@ -389,6 +403,11 @@ pub fn random_stroll(speed: f32) -> Box<dyn BehaviorControl> {
     OneShot::boxed(RandomStroll { speed, may_stroll_from_water: true, max_xz: 10, max_y: 7 })
 }
 
+/// `RandomStroll.stroll(speedModifier, mayStrollFromWater)`.
+pub fn random_stroll_from_water(speed: f32, may_stroll_from_water: bool) -> Box<dyn BehaviorControl> {
+    OneShot::boxed(RandomStroll { speed, may_stroll_from_water, max_xz: 10, max_y: 7 })
+}
+
 /// `RandomStroll.stroll(speedModifier, maxHorizontalDistance, maxVerticalDistance)`.
 pub fn random_stroll_within(speed: f32, max_xz: i32, max_y: i32) -> Box<dyn BehaviorControl> {
     OneShot::boxed(RandomStroll { speed, may_stroll_from_water: true, max_xz, max_y })
@@ -423,11 +442,24 @@ impl Trigger for RandomStroll {
 pub struct SetWalkTargetFromLookTarget {
     pub speed: f32,
     pub close_enough: i32,
+    /// `canSetWalkTargetPredicate` and the speed as a function of the mob, if given.
+    pub can_set: Option<fn(&Sim, usize) -> bool>,
+    pub speed_fn: Option<fn(&Sim, usize) -> f32>,
 }
 
 /// `SetWalkTargetFromLookTarget.create(speedModifier, closeEnoughDistance)`.
 pub fn set_walk_target_from_look_target(speed: f32, close_enough: i32) -> Box<dyn BehaviorControl> {
-    OneShot::boxed(SetWalkTargetFromLookTarget { speed, close_enough })
+    OneShot::boxed(SetWalkTargetFromLookTarget { speed, close_enough, can_set: None, speed_fn: None })
+}
+
+/// `SetWalkTargetFromLookTarget.create(canSetWalkTargetPredicate, speedModifier,
+/// closeEnoughDistance)`.
+pub fn set_walk_target_from_look_target_if(
+    can_set: fn(&Sim, usize) -> bool,
+    speed: fn(&Sim, usize) -> f32,
+    close_enough: i32,
+) -> Box<dyn BehaviorControl> {
+    OneShot::boxed(SetWalkTargetFromLookTarget { speed: 0.0, close_enough, can_set: Some(can_set), speed_fn: Some(speed) })
 }
 
 impl Trigger for SetWalkTargetFromLookTarget {
@@ -444,8 +476,12 @@ impl Trigger for SetWalkTargetFromLookTarget {
         if !sim.brain(me).check_all(&conds) {
             return false;
         }
+        if self.can_set.is_some_and(|f| !f(sim, me)) {
+            return false;
+        }
         let Some(t) = sim.brain(me).look_target().cloned() else { return false };
-        let w = WalkTarget { target: t, speed: self.speed, close_enough: self.close_enough };
+        let speed = self.speed_fn.map_or(self.speed, |f| f(sim, me));
+        let w = WalkTarget { target: t, speed, close_enough: self.close_enough };
         sim.brain_mut(me).set(Memory::WalkTarget, MemoryValue::Walk(w));
         true
     }

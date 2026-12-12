@@ -140,7 +140,8 @@ impl Sim {
     /// `LivingEntity.canBeSeenAsEnemy`: not invulnerable (a creative player's abilities count).
     pub fn can_be_seen_as_enemy(&self, j: usize) -> bool {
         let invulnerable = self.living(j).invulnerable || self.player_state(j).is_some_and(|p| p.creative);
-        !invulnerable && self.can_be_seen_by_anyone(j)
+        let kind_lets = !self.is_mob(j) || self.mob_kind(j).can_be_seen_as_enemy(self, j);
+        !invulnerable && self.can_be_seen_by_anyone(j) && kind_lets
     }
 
     /// `canAttack` of the living entity `i`: `Mob.canAttack` also refuses ghasts.

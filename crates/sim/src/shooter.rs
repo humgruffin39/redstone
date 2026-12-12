@@ -241,8 +241,8 @@ impl Sim {
 
     /// `AbstractThrownPotion.affectEntitiesAround`: water (every potion tag holds only
     /// `minecraft:water`) hurts water-sensitive living entities within four blocks of potion
-    /// `i` (`indirectMagic(this, owner)`, 1) and puts out the burning ones. Axolotls are not in
-    /// the simulator.
+    /// `i` (`indirectMagic(this, owner)`, 1), puts out the burning ones, then rehydrates the
+    /// axolotls in the area.
     pub(crate) fn potion_affect_entities_around(&mut self, i: usize, stack: &Stack) {
         let potion = potion_effects_id(stack);
         if potion.as_deref() != Some("minecraft:water") {
@@ -273,6 +273,13 @@ impl Sim {
                     *f = (*f).min(0);
                 }
             }
+        }
+        // `REHYDRATES_AXOLOTLS`.
+        let axolotls = self.entities_in(&area, |e| e.alive && matches!(e.kind, EntityKind::Living(_)));
+        let axolotls: Vec<usize> =
+            axolotls.into_iter().filter(|&k| self.living(k).type_id() == "minecraft:axolotl").collect();
+        for k in axolotls {
+            self.axolotl_rehydrate(k);
         }
     }
 

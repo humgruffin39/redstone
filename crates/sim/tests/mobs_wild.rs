@@ -1,4 +1,4 @@
-//! Wild animals with brains: goats, frogs and tadpoles. Expected draws and outcomes are worked out from the game's
+//! Wild animals with brains: goats, frogs, tadpoles and axolotls. Expected draws and outcomes are worked out from the game's
 //! Java (named in each test), not recorded from a running game.
 
 use rdk_core::data::{GameData, StateId};
@@ -394,4 +394,161 @@ fn a_tadpole_is_fed_locked_and_scooped_up() {
     assert_eq!(bucket.item, "minecraft:tadpole_bucket");
     assert!(bucket.components.unwrap().contains("AgeLocked:1b"));
     assert!(t.of_type("minecraft:tadpole").is_empty());
+}
+
+// --- axolotl -----------------------------------------------------------------------------------
+
+impl T {
+    /// Water from y 1 to `top` over x and z in -4..=4, walled by the stone floor's edge.
+    fn pool(&mut self, top: i32) {
+        for x in -4..=4 {
+            for z in -4..=4 {
+                for y in 1..=top {
+                    self.put((x, y, z), "water");
+                }
+            }
+        }
+    }
+}
+
+/// `Axolotl.finalizeSpawn` on the level's generator: two common variants for the group
+/// (`Util.getRandom` over four), one of them picked, then `Mob`'s.
+#[test]
+fn a_spawned_axolotl_draws_its_group_variants_from_the_level() {
+    let mut t = T::new();
+    let mut r = t.sim.level_random();
+    let a = t.summon("axolotl", [0.5, 1.0, 0.5]);
+    let v1 = r.next_int(4);
+    let v2 = r.next_int(4);
+    let v = if r.next_int(2) == 0 { v1 } else { v2 };
+    mob_finalize(&mut r);
+    assert_eq!(t.sim.level_random().next_long(), r.next_long());
+    let names = ["lucy", "wild", "gold", "cyan"];
+    assert_eq!(t.sim.axolotl_state(a), Some((names[v as usize], false, false)));
+}
+
+/// `Axolotl.handleAirSupply`: out of water it loses air each tick and at -20 dries out for 2;
+/// back in water its air is full (6000).
+#[test]
+fn an_axolotl_dries_out_on_land_and_breathes_in_water() {
+    let mut t = T::new();
+    let a = t.summon("axolotl", [0.5, 1.0, 0.5]);
+    t.sim.mob_by_id_mut(a).unwrap().no_ai = false;
+    t.sim.living_by_id_mut(a).unwrap().air = -18;
+    t.sim.run(1);
+    assert_eq!(t.sim.living_by_id(a).unwrap().air, -19);
+    assert_eq!(t.sim.living_by_id(a).unwrap().health, 14.0);
+    t.sim.run(1);
+    assert_eq!(t.sim.living_by_id(a).unwrap().air, 0);
+    assert_eq!(t.sim.living_by_id(a).unwrap().health, 12.0);
+    let mut t = T::new();
+    t.pool(2);
+    let a = t.summon("axolotl", [0.5, 1.0, 0.5]);
+    t.sim.living_by_id_mut(a).unwrap().air = 10;
+    t.sim.run(1);
+    assert_eq!(t.sim.living_by_id(a).unwrap().air, 6000);
+}
+
+/// `Axolotl.hurtServer`: hurt in water by something, it plays dead when `nextInt(3) == 0` and
+/// then `nextInt(3) < damage` (or it is below half health); then `PlayDead` gives it
+/// regeneration, and it lies still, unseen as an enemy.
+#[test]
+fn a_hurt_axolotl_in_water_plays_dead_as_drawn() {
+    let mut t = T::new();
+    t.pool(3);
+    let a = t.summon("axolotl", [0.5, 1.0, 0.5]);
+    let pig = t.summon("pig", [6.5, 1.0, 6.5]);
+    let mut played = false;
+    for _ in 0..200 {
+        let mut r = t.sim.entity_random(a).unwrap();
+        let health = t.sim.living_by_id(a).unwrap().health;
+        let expect = r.next_int(3) == 0 && ((r.next_int(3) as f32) < 1.0 || health / 14.0 < 0.5);
+        t.sim.damage_entity_by(a, "minecraft:mob_attack", 1.0, pig);
+        let has = t.sim.brain(t.idx(a)).has_memory(Memory::PlayDeadTicks);
+        assert_eq!(has, expect);
+        if has {
+            played = true;
+            break;
+        }
+        t.sim.living_by_id_mut(a).unwrap().health = 14.0;
+        t.sim.run(1);
+    }
+    assert!(played);
+    t.sim.run(1);
+    let (_, dead, _) = t.sim.axolotl_state(a).unwrap();
+    assert!(dead, "it plays dead the tick after");
+    assert_eq!(t.sim.brain(t.idx(a)).get_int(Memory::PlayDeadTicks), Some(199));
+    // `PlayDead` starts in the `PLAY_DEAD` activity once `HurtBySensor` (every 20 ticks) has
+    // set `HURT_BY_ENTITY`.
+    let mut waited = 0;
+    while t.sim.living_by_id(a).unwrap().effect("minecraft:regeneration").is_none() {
+        assert!(waited < 21, "it plays dead within a sensor scan");
+        t.sim.run(1);
+        waited += 1;
+    }
+    assert!(t.sim.brain(t.idx(a)).has_memory(Memory::HurtByEntity));
+    let e = t.sim.living_by_id(a).unwrap().effect("minecraft:regeneration").unwrap().clone();
+    assert_eq!((e.duration, e.amplifier), (200, 0));
+    assert_eq!(t.sim.axolotl_state(a).map(|s| s.1), Some(true));
+}
+
+/// `AxolotlAttackablesSensor`, `StartAttacking` and `MeleeAttack`: an axolotl hunts a cod in
+/// the water, then rests from hunting for two minutes (`HAS_HUNTING_COOLDOWN`).
+#[test]
+fn an_axolotl_hunts_a_cod_then_rests() {
+    let mut t = T::new();
+    t.pool(3);
+    let a = t.summon("axolotl", [0.5, 1.0, 0.5]);
+    let cod = t.summon("cod", [3.5, 2.0, 0.5]);
+    t.sim.mob_by_id_mut(cod).unwrap().no_ai = true;
+    let mut dead = false;
+    for _ in 0..600 {
+        t.sim.run(1);
+        if !t.sim.entities().iter().any(|e| e.uid == cod && e.alive) {
+            dead = true;
+            break;
+        }
+    }
+    assert!(dead, "the axolotl killed the cod");
+    t.sim.run(2);
+    let b = t.sim.brain(t.idx(a));
+    assert!(b.has_memory(Memory::HasHuntingCooldown));
+    assert!(!b.has_memory(Memory::AttackTarget));
+}
+
+/// `Bucketable.bucketMobPickup` and `Axolotl.saveToBucketTag`: a water bucket takes the axolotl
+/// with its variant and age; a bucket of tropical fish feeds one and leaves a water bucket.
+#[test]
+fn an_axolotl_is_fed_from_a_fish_bucket_and_scooped_up() {
+    let mut t = T::new();
+    t.pool(2);
+    let a = t.summon("axolotl", [0.5, 1.0, 0.5]);
+    t.sim.set_axolotl_variant(a, "gold");
+    let opts = PlayerOptions { main_hand: Some(stack("minecraft:tropical_fish_bucket", 1)), ..Default::default() };
+    let pl = t.sim.add_player([2.5, 1.0, 0.5], &opts);
+    assert!(t.sim.interact_mob(a, pl, Slot::MainHand));
+    assert!(t.sim.mob_by_id(a).unwrap().in_love > 0);
+    let held = t.sim.living_by_id(pl).unwrap().equipment[Slot::MainHand as usize].clone().unwrap();
+    assert_eq!(held.item, "minecraft:water_bucket");
+    assert!(t.sim.interact_mob(a, pl, Slot::MainHand));
+    let bucket = t.sim.living_by_id(pl).unwrap().equipment[Slot::MainHand as usize].clone().unwrap();
+    assert_eq!(bucket.item, "minecraft:axolotl_bucket");
+    let c = bucket.components.unwrap();
+    assert!(c.contains("gold") && c.contains("Age:0"), "{c}");
+    assert!(t.sim.axolotl_state(a).is_none());
+}
+
+/// `AbstractThrownPotion.affectEntitiesAround`: a splash of water gives an axolotl 1800 air.
+#[test]
+fn splash_water_rehydrates_an_axolotl() {
+    let mut t = T::new();
+    let a = t.summon("axolotl", [0.5, 1.0, 0.5]);
+    t.sim.mob_by_id_mut(a).unwrap().no_ai = true;
+    t.sim.living_by_id_mut(a).unwrap().air = 100;
+    let mut water = stack("minecraft:splash_potion", 1);
+    water.components = Some("{\"minecraft:potion_contents\":{potion:\"minecraft:water\"}}".into());
+    t.sim.summon_projectile(water, [-0.5, 1.2, 0.5], [1.0, 0.0, 0.0], None).unwrap();
+    t.sim.run(1);
+    // Its own tick first: a no-AI axolotl breathes as any living entity (+4); then the 1800.
+    assert_eq!(t.sim.living_by_id(a).unwrap().air, 1904);
 }

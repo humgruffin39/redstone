@@ -146,6 +146,8 @@ pub struct Living {
     pub(crate) last_hurt_by_mob_time: u32,
     /// `lastDamageSource` and its game time.
     pub last_damage: Option<(String, u64)>,
+    /// The `getEntity()` of `lastDamageSource`.
+    pub last_damage_by: Option<u64>,
     /// `noActionTime`.
     pub no_action_time: i32,
     /// `yRot`, `xRot` and their old values, `yBodyRot`, `yHeadRot` and theirs.
@@ -285,6 +287,7 @@ impl Living {
             last_hurt_by_mob: None,
             last_hurt_by_mob_time: 0,
             last_damage: None,
+            last_damage_by: None,
             no_action_time: 0,
             y_rot: 0.0,
             x_rot: 0.0,

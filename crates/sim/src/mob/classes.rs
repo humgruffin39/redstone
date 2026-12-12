@@ -234,13 +234,13 @@ impl Sim {
         }
         let age = self.mob(i).age;
         if age == 0 && self.mob_kind(i).can_fall_in_love(self, i) {
-            self.use_player_item(player, hand);
+            self.mob_kind(i).use_player_item(self, i, player, hand);
             self.animal_set_in_love(i, Some(player));
             self.mob_kind(i).play_eating_sound(self, i);
             return true;
         }
         if self.mob(i).is_baby() && !self.mob(i).age_locked {
-            self.use_player_item(player, hand);
+            self.mob_kind(i).use_player_item(self, i, player, hand);
             // `getSpeedUpSecondsWhenFeeding(-age)`.
             let secs = ((-age / 20) as f32 * 0.1) as i32;
             self.mob_age_up(i, secs, true);
@@ -268,7 +268,7 @@ impl Sim {
         self.mob_set_age(i, -24000);
         self.mob_mut(i).age_lock_particle_timer = 40;
         // `itemInHand.consume(1, player)`.
-        self.use_player_item(player, hand);
+        self.mob_kind(i).use_player_item(self, i, player, hand);
         if locked {
             self.mob_mut(i).persistent = true;
         }
