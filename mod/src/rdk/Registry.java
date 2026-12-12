@@ -100,6 +100,7 @@ final class Registry {
             var enchantable = stack.get(DataComponents.ENCHANTABLE);
             it.add(enchantable == null ? 0 : enchantable.value());
             it.add(cookingFuelComponent(stack));
+            it.add(defaultComponents(stack));
             items.add(it);
         }
         o.add("items", items);
@@ -713,6 +714,29 @@ final class Registry {
         }
         var ops = Rdk.server.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
         return DataComponents.COOKING_FUEL.codecOrThrow().encodeStart(ops, fuel).result().orElse(com.google.gson.JsonNull.INSTANCE);
+    }
+
+    /**
+     * The item's own components the simulator reads as the codec writes them, by id: its
+     * {@code BLOCKS_ATTACKS} (how it blocks), {@code WEAPON} (what a hit with it wears and how
+     * long it keeps a shield down) and {@code ATTRIBUTE_MODIFIERS} when it has any.
+     */
+    private static JsonObject defaultComponents(ItemStack stack) {
+        JsonObject out = new JsonObject();
+        var ops = Rdk.server.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
+        var blocks = stack.get(DataComponents.BLOCKS_ATTACKS);
+        if (blocks != null) {
+            DataComponents.BLOCKS_ATTACKS.codecOrThrow().encodeStart(ops, blocks).result().ifPresent(j -> out.add("minecraft:blocks_attacks", j));
+        }
+        var weapon = stack.get(DataComponents.WEAPON);
+        if (weapon != null) {
+            DataComponents.WEAPON.codecOrThrow().encodeStart(ops, weapon).result().ifPresent(j -> out.add("minecraft:weapon", j));
+        }
+        var modifiers = stack.get(DataComponents.ATTRIBUTE_MODIFIERS);
+        if (modifiers != null && !modifiers.modifiers().isEmpty()) {
+            DataComponents.ATTRIBUTE_MODIFIERS.codecOrThrow().encodeStart(ops, modifiers).result().ifPresent(j -> out.add("minecraft:attribute_modifiers", j));
+        }
+        return out;
     }
 
     private static JsonElement cookingFuel(ItemStack stack) {

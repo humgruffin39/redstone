@@ -198,6 +198,9 @@ pub struct ItemInfo {
     /// Its `COOKING_FUEL` component as the codec writes it: `burn_time` and `speed_multiplier`,
     /// numbers or the context providers they name, which depend on the furnace kind.
     pub cooking_fuel_component: Option<Value>,
+    /// The item's own components the simulator reads, as the codec writes them, by id:
+    /// `minecraft:blocks_attacks`, `minecraft:weapon` and `minecraft:attribute_modifiers`.
+    pub components: Map<String, Value>,
     /// The value of its `ENCHANTABLE` component, 0 for items without one (and in data dumped
     /// before it was).
     pub enchantable: i32,
@@ -394,7 +397,7 @@ struct RawData {
 
 /// One item as dumped: `[id, max_stack, block, fuel, fits_in_containers, tags, dispense,
 /// remainder, compost, resists, brewing_fuel, max_damage, cooking_fuel, enchantable,
-/// cooking_fuel_component]`; data dumped before the later fields existed lacks them.
+/// cooking_fuel_component, components]`; data dumped before the later fields existed lacks them.
 #[derive(Deserialize)]
 struct RawItem(
     String,
@@ -412,6 +415,7 @@ struct RawItem(
     #[serde(default)] Option<(i32, f32)>,
     #[serde(default)] i32,
     #[serde(default)] Value,
+    #[serde(default)] Map<String, Value>,
 );
 
 /// One state as dumped: `[values, flags, push, support, colour, light, weak, strong, analog, fluid, cover,
@@ -550,7 +554,7 @@ impl GameData {
         let items: Vec<ItemInfo> = raw
             .items
             .into_iter()
-            .map(|RawItem(id, max_stack, block, fuel, fits_in_containers, tags, dispense, remainder, compost, resists, brewing_fuel, max_damage, cooking_fuel, enchantable, cooking_fuel_component)| ItemInfo {
+            .map(|RawItem(id, max_stack, block, fuel, fits_in_containers, tags, dispense, remainder, compost, resists, brewing_fuel, max_damage, cooking_fuel, enchantable, cooking_fuel_component, components)| ItemInfo {
                 id,
                 max_stack,
                 block: (!block.is_empty()).then_some(block),
@@ -565,6 +569,7 @@ impl GameData {
                 max_damage,
                 cooking_fuel,
                 cooking_fuel_component: Some(cooking_fuel_component).filter(|v| !v.is_null()),
+                components,
                 enchantable,
             })
             .collect();
