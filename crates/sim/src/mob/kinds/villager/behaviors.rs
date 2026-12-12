@@ -946,7 +946,7 @@ impl Task for UseBonemeal {
 #[derive(Clone, Debug, Default)]
 pub struct ShowTradesToPlayer {
     player_item: Option<Option<String>>,
-    display: Vec<(String, i32)>,
+    display: Vec<crate::world::Stack>,
     cycle_counter: i32,
     display_index: usize,
     look_time: i32,
@@ -970,9 +970,8 @@ impl ShowTradesToPlayer {
         Some(t)
     }
 
-    fn hold(sim: &mut Sim, me: usize, item: Option<&(String, i32)>, chance: f32) {
-        let st = item.map(|(id, n)| sim.villager_stack(id, *n));
-        sim.living_mut(me).equipment[Slot::MainHand as usize] = st;
+    fn hold(sim: &mut Sim, me: usize, item: Option<&crate::world::Stack>, chance: f32) {
+        sim.living_mut(me).equipment[Slot::MainHand as usize] = item.cloned();
         sim.mob_mut(me).drop_chances[Slot::MainHand as usize] = chance;
     }
 }
@@ -1015,7 +1014,8 @@ impl Task for ShowTradesToPlayer {
         }
         if changed && let Some(h) = &held {
             for o in sim.villager_offers(me) {
-                let pays = o.cost_a.0 == *h || o.cost_b.as_ref().is_some_and(|b| b.0 == *h);
+                // `ItemStack.isSameItem` with either cost.
+                let pays = o.cost_a.item == *h || o.cost_b.as_ref().is_some_and(|b| b.item == *h);
                 if !o.is_out_of_stock() && pays {
                     self.display.push(o.result.clone());
                 }

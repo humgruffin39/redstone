@@ -300,6 +300,17 @@ pub struct GameData {
     pub loot_tables: Map<String, Value>,
     /// The `predicate` registry, each loot condition as its codec writes it, by id.
     pub predicates: Map<String, Value>,
+    /// The `villager_trade` registry, each trade as its codec writes it, by id.
+    pub villager_trades: Map<String, Value>,
+    /// The `trade_set` registry, each set as its codec writes it, by id.
+    pub trade_sets: Map<String, Value>,
+    /// The `item_modifier`, `context_int_provider` and `context_float_provider` registries, each
+    /// element as its codec writes it, by id: what a loot function or number names.
+    pub item_modifiers: Map<String, Value>,
+    pub context_int_providers: Map<String, Value>,
+    pub context_float_providers: Map<String, Value>,
+    /// The `potion` registry's ids, in its order.
+    pub potions: Vec<String>,
     /// The `trial_spawner` registry, each configuration as its codec writes it, by id.
     pub trial_spawners: Map<String, Value>,
     /// The `enchantment` registry, its tags and the `enchantment_provider` registry; empty in data
@@ -351,6 +362,18 @@ struct RawData {
     loot_tables: Map<String, Value>,
     #[serde(default)]
     predicates: Map<String, Value>,
+    #[serde(default)]
+    villager_trades: Map<String, Value>,
+    #[serde(default)]
+    trade_sets: Map<String, Value>,
+    #[serde(default)]
+    item_modifiers: Map<String, Value>,
+    #[serde(default)]
+    context_int_providers: Map<String, Value>,
+    #[serde(default)]
+    context_float_providers: Map<String, Value>,
+    #[serde(default)]
+    potions: Vec<String>,
     #[serde(default)]
     trial_spawners: Map<String, Value>,
     /// `[[id, definition], ...]` in the registry's order.
@@ -565,6 +588,12 @@ impl GameData {
             block_state_providers: raw.block_state_providers,
             loot_tables: raw.loot_tables,
             predicates: raw.predicates,
+            villager_trades: raw.villager_trades,
+            trade_sets: raw.trade_sets,
+            item_modifiers: raw.item_modifiers,
+            context_int_providers: raw.context_int_providers,
+            context_float_providers: raw.context_float_providers,
+            potions: raw.potions,
             trial_spawners: raw.trial_spawners,
             enchantments: crate::enchant::Enchantments::new(
                 &raw.enchantments,

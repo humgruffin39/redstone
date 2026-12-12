@@ -778,6 +778,58 @@ impl Sim {
         self.day.update_sky_brightness(weather);
     }
 
+    /// `getValue(attribute, pos)` as a float (`AttributeType.toFloat`), for the float attributes
+    /// the simulator copies; `None` for any other.
+    pub(crate) fn env_float(&self, id: &str, pos: Pos) -> Option<f32> {
+        let w = self.weather_access();
+        let t = self.day.clock.total_ticks;
+        Some(match id.trim_start_matches("minecraft:") {
+            "visual/sun_angle" => self.sun_angle(pos),
+            "gameplay/sky_light_level" => self.day.env.sky_light_level.dimension_value(t, w),
+            "gameplay/turtle_egg_hatch_chance" => self.turtle_egg_hatch_chance(pos),
+            _ => return None,
+        })
+    }
+
+    /// `EnvironmentAttributeCheck.test`: whether the attribute `id` where `pos` is equals `want`
+    /// as its codec writes it; `None` for an attribute the simulator does not copy.
+    pub(crate) fn env_equals(&self, id: &str, want: &serde_json::Value, pos: Pos) -> Option<bool> {
+        let t = self.day.clock.total_ticks;
+        let b = |v: bool| want.as_bool() == Some(v);
+        Some(match id.trim_start_matches("minecraft:") {
+            "gameplay/creaking_active" => b(self.creaking_active(pos)),
+            "gameplay/bees_stay_in_hive" => b(self.bees_stay_in_hive(pos)),
+            "gameplay/monsters_burn" => b(self.monsters_burn(pos)),
+            // `TriState.CODEC`: a boolean or `"true"`, `"false"`, `"default"`.
+            "gameplay/eyeblossom_open" => {
+                let have = self.eyeblossom_open(pos);
+                match want {
+                    serde_json::Value::Bool(true) => have == TriState::True,
+                    serde_json::Value::Bool(false) => have == TriState::False,
+                    serde_json::Value::String(s) => match s.as_str() {
+                        "true" => have == TriState::True,
+                        "false" => have == TriState::False,
+                        "default" => have == TriState::Default,
+                        _ => false,
+                    },
+                    _ => false,
+                }
+            }
+            "gameplay/villager_activity" | "gameplay/baby_villager_activity" => {
+                let a = if id.ends_with("baby_villager_activity") {
+                    self.day.env.baby_villager_activity.dimension_value(t, CLEAR)
+                } else {
+                    self.day.env.villager_activity.dimension_value(t, CLEAR)
+                };
+                want.as_str().map(|w| w.trim_start_matches("minecraft:")) == Some(a.name())
+            }
+            other => {
+                let f = self.env_float(other, pos)?;
+                want.as_f64().is_some_and(|w| w as f32 == f)
+            }
+        })
+    }
+
     /// `getValue(EnvironmentAttributes.SUN_ANGLE, pos)`.
     fn sun_angle(&self, _pos: Pos) -> f32 {
         self.day.env.sun_angle.dimension_value(self.day.clock.total_ticks, self.weather_access())

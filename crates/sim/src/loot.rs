@@ -41,13 +41,25 @@ pub(crate) struct LootParams {
     pub damage: Option<(Option<String>, Option<String>)>,
     /// `ATTACKING_ENTITY` of a death, when living: for the looting functions and conditions.
     pub attacker: Option<usize>,
+    /// `THIS_ENTITY` itself, when the simulator has it (a villager making its offers): its
+    /// conditions are checked in full.
+    pub this: Option<usize>,
+    /// `ORIGIN` exactly, when it is not the middle of [`LootParams::origin`].
+    pub at: Option<[f64; 3]>,
+    /// `ADDITIONAL_COST_COMPONENT_ALLOWED`: enchanting adds a trade's extra cost.
+    pub additional_cost: bool,
 }
 
 impl LootParams {
     pub(crate) fn block(pos: Pos, state: StateId) -> LootParams {
+        LootParams { state: Some(state), ..LootParams::origin(pos) }
+    }
+
+    /// Only `ORIGIN`, at the middle of `pos`.
+    pub(crate) fn origin(pos: Pos) -> LootParams {
         LootParams {
             origin: pos,
-            state: Some(state),
+            state: None,
             tool: None,
             entity: false,
             be: None,
@@ -59,6 +71,9 @@ impl LootParams {
             entity_data: None,
             damage: None,
             attacker: None,
+            this: None,
+            at: None,
+            additional_cost: false,
         }
     }
 }
@@ -100,12 +115,12 @@ enum Src {
 }
 
 /// `LootContext` while a table runs: its generator, and whether it drew.
-struct Ctx<'a> {
+pub(crate) struct Ctx<'a> {
     params: &'a LootParams,
     src: Src,
     drew: bool,
     /// The kinds of loot the simulator does not copy, met on the way.
-    unknown: Vec<String>,
+    pub(crate) unknown: Vec<String>,
 }
 
 /// The enchantment engine's name for the table's generator; using it counts as a draw.
@@ -143,8 +158,52 @@ pub(crate) fn component(st: &Stack, key: &str) -> Option<Nbt> {
     }
 }
 
+/// `DyeColor.getTextureDiffuseColor`, in `DyeColor.VALUES` order.
+const DYE_DIFFUSE: [i32; 16] = [
+    16383998, 16351261, 13061821, 3847130, 16701501, 8439583, 15961002, 4673362, 10329495, 1481884, 8991416, 3949738,
+    8606770, 6192150, 11546150, 1908001,
+];
+
+/// `DyedItemColor.applyDyes`: the colors averaged, scaled back to their average brightness.
+fn apply_dyes(current: Option<i32>, dyes: &[i32]) -> i32 {
+    let (mut r_total, mut g_total, mut b_total, mut intensity, mut n) = (0i32, 0i32, 0i32, 0i32, 0i32);
+    for c in current.into_iter().chain(dyes.iter().copied()) {
+        let (r, g, b) = ((c >> 16) & 255, (c >> 8) & 255, c & 255);
+        intensity += r.max(g.max(b));
+        r_total += r;
+        g_total += g;
+        b_total += b;
+        n += 1;
+    }
+    let (r, g, b) = (r_total / n, g_total / n, b_total / n);
+    let average = intensity as f32 / n as f32;
+    let result = r.max(g.max(b)) as f32;
+    let scale = |c: i32| (c as f32 * average / result) as i32;
+    ((scale(r) & 255) << 16) | ((scale(g) & 255) << 8) | (scale(b) & 255)
+}
+
+/// `itemStack.update(POTION_CONTENTS, EMPTY, potion, PotionContents::withPotion)`.
+fn set_potion(st: &mut Stack, id: &str) {
+    let mut m = match component(st, "minecraft:potion_contents") {
+        Some(Nbt::Compound(m)) => m,
+        _ => HashMap::new(),
+    };
+    m.insert("potion".to_string(), Nbt::String(id.to_string()));
+    set_component(st, "minecraft:potion_contents", Nbt::Compound(m));
+}
+
+/// Takes the component `key` off a stack.
+pub(crate) fn remove_component(st: &mut Stack, key: &str) {
+    let mut m = match st.components.as_deref().map(from_snbt) {
+        Some(Ok(Nbt::Compound(m))) => m,
+        _ => return,
+    };
+    m.remove(key);
+    st.components = if m.is_empty() { None } else { Some(to_snbt(&Nbt::Compound(m))) };
+}
+
 /// Sets the component `key` of a stack.
-fn set_component(st: &mut Stack, key: &str, v: Nbt) {
+pub(crate) fn set_component(st: &mut Stack, key: &str, v: Nbt) {
     let mut m = match st.components.as_deref().map(from_snbt) {
         Some(Ok(Nbt::Compound(m))) => m,
         _ => HashMap::new(),
@@ -173,6 +232,27 @@ fn enchantments(st: Option<&Stack>) -> Vec<(String, i32)> {
     m.iter().filter_map(|(k, v)| Some((k.clone(), nbt_int(v)?))).filter(|(_, l)| *l > 0).collect()
 }
 
+/// The enchantments in the component `key` of `st`.
+fn enchantments_in(st: &Stack, key: &str) -> Vec<(String, i32)> {
+    let Some(Nbt::Compound(m)) = component(st, key) else { return Vec::new() };
+    let m = match m.get("levels") {
+        Some(Nbt::Compound(l)) => l.clone(),
+        _ => m,
+    };
+    m.iter().filter_map(|(k, v)| Some((k.clone(), nbt_int(v)?))).filter(|(_, l)| *l > 0).collect()
+}
+
+/// `NbtUtils.compareNbt(want, have, true)`: every tag of `want` is in `have`; a list's items
+/// each match one of `have`'s.
+pub(crate) fn nbt_subset(want: &Nbt, have: &Nbt) -> bool {
+    match (want, have) {
+        (Nbt::Compound(w), Nbt::Compound(h)) => w.iter().all(|(k, v)| h.get(k).is_some_and(|hv| nbt_subset(v, hv))),
+        (Nbt::List(w), Nbt::List(h)) if w.is_empty() => h.is_empty(),
+        (Nbt::List(w), Nbt::List(h)) => w.iter().all(|x| h.iter().any(|y| nbt_subset(x, y))),
+        _ => want == have,
+    }
+}
+
 /// `EnchantmentHelper.getItemEnchantmentLevel`.
 pub(crate) fn enchantment_level(st: Option<&Stack>, id: &str) -> i32 {
     enchantments(st).into_iter().find(|(k, _)| short(k) == short(id)).map_or(0, |(_, l)| l)
@@ -193,6 +273,80 @@ impl Sim {
             Src::Sequence(k) => self.loot_random(&k.clone()).next_float(),
             Src::Level => self.random.next_float(),
         }
+    }
+
+    /// `LootContext.Builder.create(randomSequence)`: a context drawing from the random sequence
+    /// `sequence`, or from the level's generator without one.
+    pub(crate) fn loot_context<'a>(params: &'a LootParams, sequence: Option<&str>) -> Ctx<'a> {
+        let src = match sequence {
+            Some(k) => Src::Sequence(k.to_string()),
+            None => Src::Level,
+        };
+        Ctx { params, src, drew: false, unknown: Vec::new() }
+    }
+
+    /// What a context met on the way: a chance note if it drew, `what` naming what was drawn,
+    /// and a note for each kind of loot the simulator does not copy.
+    pub(crate) fn loot_context_done(&mut self, mut cx: Ctx, at: Pos, what: &str) {
+        if cx.drew {
+            self.chance(at, format!("{what} is drawn by chance"));
+        }
+        cx.unknown.sort();
+        cx.unknown.dedup();
+        for u in cx.unknown {
+            self.note(at, format!("{what} uses {u}, which the simulator does not copy"));
+        }
+    }
+
+    /// `ContextIntProvider.getInt` in a context.
+    pub(crate) fn context_int(&mut self, v: &Value, cx: &mut Ctx) -> i32 {
+        self.loot_number(v, cx)
+    }
+
+    /// `ContextFloatProvider.getFloat` in a context.
+    pub(crate) fn context_float(&mut self, v: &Value, cx: &mut Ctx) -> f32 {
+        self.loot_float_number(v, cx)
+    }
+
+    /// `LootItemCondition.test` in a context.
+    pub(crate) fn context_test(&mut self, c: &Value, cx: &mut Ctx) -> bool {
+        self.loot_test(c, cx)
+    }
+
+    /// `nextInt(bound)` from a context's generator.
+    pub(crate) fn context_next_int(&mut self, cx: &mut Ctx, bound: i32) -> i32 {
+        self.loot_int(cx, bound)
+    }
+
+    /// `LootItemFunction.apply` to a stack in a context; an emptied stack comes back as air.
+    pub(crate) fn context_apply(&mut self, f: &Value, st: &mut Stack, cx: &mut Ctx) {
+        let mut count = st.count as i32;
+        self.loot_modify(f, st, &mut count, cx);
+        if count <= 0 || st.item == "minecraft:air" {
+            *st = self.loot_stack("minecraft:air", 0);
+        } else {
+            st.count = count as u32;
+        }
+    }
+
+    /// `ItemStackTemplate.create`: the item, its count and its component patch.
+    pub(crate) fn stack_from_template(&self, v: &Value) -> Stack {
+        let (id, count, patch) = match v {
+            Value::String(id) => (id.as_str(), 1, None),
+            v => (
+                v.get("id").and_then(Value::as_str).unwrap_or("minecraft:air"),
+                v.get("count").and_then(Value::as_i64).unwrap_or(1) as i32,
+                v.get("components").and_then(Value::as_object),
+            ),
+        };
+        let mut st = self.loot_stack(id, count);
+        for (k, v) in patch.into_iter().flatten() {
+            match k.strip_prefix('!') {
+                Some(gone) => remove_component(&mut st, gone),
+                None => set_component(&mut st, k, rdk_core::brewing::json_to_nbt(v)),
+            }
+        }
+        st
     }
 
     /// `LootTable.getRandomItems`: the stacks the table `id` gives, split to their stack size.
@@ -366,6 +520,9 @@ impl Sim {
                         entity_data: cx.params.entity_data.clone(),
                         damage: cx.params.damage.clone(),
                         attacker: cx.params.attacker,
+                        this: cx.params.this,
+                        at: cx.params.at,
+                        additional_cost: cx.params.additional_cost,
                     };
                     // `NestedLootTable` draws from its parent's context, not its own sequence.
                     self.loot_table_from(id, &p, Some(cx.src.clone()))
@@ -384,7 +541,7 @@ impl Sim {
         }
     }
 
-    fn loot_stack(&self, id: &str, count: i32) -> Stack {
+    pub(crate) fn loot_stack(&self, id: &str, count: i32) -> Stack {
         let max = self.p.data.item(id).map_or(64, |i| i.max_stack);
         Stack { item: id.to_string(), count: count.max(0) as u32, max, components: None }
     }
@@ -417,8 +574,13 @@ impl Sim {
             }
             return;
         }
-        if f.is_string() {
-            cx.unknown.push(format!("the item modifier {}", text(f)));
+        // A reference to the `item_modifier` registry.
+        if let Value::String(id) = f {
+            let p = self.p.clone();
+            match p.data.item_modifiers.get(id) {
+                Some(m) => self.loot_modify(m, st, count, cx),
+                None => cx.unknown.push(format!("the item modifier {id}, which the game data does not have")),
+            }
             return;
         }
         // `LootItemConditionalFunction.apply`.
@@ -562,6 +724,11 @@ impl Sim {
                     *count = 1;
                 }
                 crate::enchant::upgrade_enchantments(st, &[(id, level)]);
+                if f.get("include_additional_cost_component").and_then(Value::as_bool) == Some(true) && cx.params.additional_cost {
+                    // RANDOM: `2 + random.nextInt(5 + level * 10) + 3 * level`.
+                    let extra = 2 + self.rng_int_pub(r, 5 + level * 10) + 3 * level;
+                    set_component(st, "minecraft:additional_trade_cost", Nbt::Int(extra));
+                }
             }
             // `EnchantWithLevelsFunction`: `EnchantmentHelper.enchantItem` at the cost given, from
             // the options (every enchantment when none are given); a book becomes a new enchanted
@@ -579,6 +746,110 @@ impl Sim {
                     *count = 1;
                 }
                 crate::enchant::upgrade_enchantments(st, &picked);
+                let empty = *count <= 0 || st.item == "minecraft:air";
+                if f.get("include_additional_cost_component").and_then(Value::as_bool) == Some(true)
+                    && cx.params.additional_cost
+                    && !empty
+                    && cost > 0
+                {
+                    set_component(st, "minecraft:additional_trade_cost", Nbt::Int(cost));
+                }
+            }
+            // `FilteredFunction`: `on_pass` when the stack matches `item_filter`, else `on_fail`.
+            "filtered" => {
+                let here = Stack { count: (*count).max(0) as u32, ..st.clone() };
+                let pass = match f.get("item_filter") {
+                    Some(p) => self.item_check(p, Some(&here), &mut cx.unknown),
+                    None => true,
+                };
+                if let Some(next) = f.get(if pass { "on_pass" } else { "on_fail" }) {
+                    self.loot_modify(next, st, count, cx);
+                }
+            }
+            // `DiscardItem`: `ItemStack.EMPTY`.
+            "discard" => {
+                *st = self.loot_stack("minecraft:air", 0);
+                *count = 0;
+            }
+            // `SetComponentsFunction`: the patch applied; a `!` key takes a component off.
+            "set_components" => {
+                for (k, v) in f.get("components").and_then(Value::as_object).into_iter().flatten() {
+                    match k.strip_prefix('!') {
+                        Some(gone) => remove_component(st, gone),
+                        None => set_component(st, k, rdk_core::brewing::json_to_nbt(v)),
+                    }
+                }
+            }
+            // `SetPotionFunction`: `PotionContents.withPotion`.
+            "set_potion" => {
+                if let Some(id) = f.get("id").and_then(Value::as_str) {
+                    set_potion(st, id);
+                }
+            }
+            // `SetRandomPotionFunction`: one of the options, or of every potion.
+            "set_random_potion" => {
+                let options = match f.get("options") {
+                    Some(o) => self.holder_list(Some(o), "minecraft:potion"),
+                    None => self.p.data.potions.clone(),
+                };
+                if !options.is_empty() {
+                    // RANDOM: `Util.getRandomSafe`.
+                    let k = self.loot_int(cx, options.len() as i32) as usize;
+                    set_potion(st, &options[k]);
+                }
+            }
+            // `SetStewEffectFunction`: one of the effects added to a suspicious stew, its
+            // duration in seconds unless the effect is instant.
+            "set_stew_effect" => {
+                let effects: Vec<Value> = f.get("effects").and_then(Value::as_array).cloned().unwrap_or_default();
+                if st.item == "minecraft:suspicious_stew" && !effects.is_empty() {
+                    // RANDOM: `Util.getRandom(effects)`.
+                    let e = &effects[self.loot_int(cx, effects.len() as i32) as usize];
+                    let id = e.get("type").and_then(Value::as_str).unwrap_or("").to_string();
+                    let mut duration = e.get("duration").map_or(0, |d| self.loot_number(d, cx));
+                    let instant =
+                        crate::living::tables::EFFECTS.iter().find(|x| short(x.id) == short(&id)).is_some_and(|x| x.instantaneous);
+                    if !instant {
+                        duration = duration.wrapping_mul(20);
+                    }
+                    let mut entry = HashMap::new();
+                    entry.insert("id".to_string(), Nbt::String(id));
+                    // `lenientOptionalFieldOf("duration", 160)` leaves the default out.
+                    if duration != 160 {
+                        entry.insert("duration".to_string(), Nbt::Int(duration));
+                    }
+                    let mut list = match component(st, "minecraft:suspicious_stew_effects") {
+                        Some(Nbt::List(l)) => l,
+                        _ => Vec::new(),
+                    };
+                    list.push(Nbt::Compound(entry));
+                    set_component(st, "minecraft:suspicious_stew_effects", Nbt::List(list));
+                }
+            }
+            // `SetRandomDyesFunction`: that many dyes drawn from the sixteen and mixed in, as
+            // `DyedItemColor.applyDyes`, onto a copy of one.
+            "set_random_dyes" => {
+                let rolls = f.get("number_of_dyes").map_or(0, |n| self.loot_number(n, cx));
+                if rolls > 0 {
+                    let mut dyes = Vec::with_capacity(rolls as usize);
+                    for _ in 0..rolls {
+                        // RANDOM: `Util.getRandom(DyeColor.VALUES)`.
+                        dyes.push(DYE_DIFFUSE[self.loot_int(cx, 16) as usize]);
+                    }
+                    let current = match component(st, "minecraft:dyed_color") {
+                        Some(Nbt::Int(c)) => Some(c),
+                        _ => None,
+                    };
+                    *count = 1;
+                    set_component(st, "minecraft:dyed_color", Nbt::Int(apply_dyes(current, &dyes)));
+                }
+            }
+            // `ExplorationMapFunction`: a map of the nearest structure of the destination; the
+            // simulator's world has none, so it finds none and the stack stays as it was.
+            "exploration_map" => {
+                if *count > 0 && st.item != "minecraft:air" {
+                    cx.unknown.push("an exploration map, which finds no structure in the simulator's world".to_string());
+                }
             }
             // `SetEnchantmentsFunction`: each level set (or added to what it has), within 0 and
             // 255; a book becomes an enchanted book with its count.
@@ -684,52 +955,307 @@ impl Sim {
     }
 
     /// `ContextIntProvider.getInt`.
+    /// `ContextIntProvider.getInt`: nothing where the game's arithmetic throws.
     fn loot_number(&mut self, v: &Value, cx: &mut Ctx) -> i32 {
-        if let Some(n) = v.as_f64() {
-            return n as i32;
+        self.ctx_int(v, cx).unwrap_or(0)
+    }
+
+    /// `ContextFloatProvider.getFloat`: nothing where it throws or is not finite.
+    fn loot_float_number(&mut self, v: &Value, cx: &mut Ctx) -> f32 {
+        match self.ctx_float(v, cx) {
+            Ok(f) if f.is_finite() => f,
+            _ => 0.0,
         }
+    }
+
+    /// The providers of a `HolderSet` field: a list, or one.
+    fn provider_list(v: Option<&Value>) -> Vec<Value> {
+        match v {
+            Some(Value::Array(a)) => a.clone(),
+            Some(x) => vec![x.clone()],
+            None => Vec::new(),
+        }
+    }
+
+    /// `WeightedList.getRandomOrThrow` over `distribution`: `nextInt(total)`, then by weight.
+    fn ctx_weighted(&mut self, v: &Value, cx: &mut Ctx) -> Result<Value, ()> {
+        let entries: Vec<(Value, i32)> = v
+            .get("distribution")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|e| Some((e.get("data")?.clone(), e.get("weight").and_then(Value::as_i64).unwrap_or(1) as i32)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let total: i32 = entries.iter().map(|e| e.1).sum();
+        if total <= 0 {
+            return Err(());
+        }
+        let mut k = self.loot_int(cx, total);
+        for (data, w) in entries {
+            k -= w;
+            if k < 0 {
+                return Ok(data);
+            }
+        }
+        Err(())
+    }
+
+    /// `ConditionalProvider` and `DispatcherProvider`: the value whose condition passes.
+    fn ctx_select(&mut self, v: &Value, cx: &mut Ctx) -> Option<Value> {
         match short(obj_type(v)) {
-            "constant" => v.get("value").map_or(0, |n| self.loot_number(n, cx)),
+            "conditional" => {
+                let pass = v.get("condition").is_some_and(|c| self.loot_test(c, cx));
+                if pass { v.get("on_true").cloned() } else { v.get("on_false").cloned() }
+            }
+            _ => {
+                for c in v.get("cases").and_then(Value::as_array).into_iter().flatten() {
+                    if c.get("condition").is_some_and(|k| self.loot_test(k, cx)) {
+                        return c.get("value").cloned();
+                    }
+                }
+                v.get("default").cloned()
+            }
+        }
+    }
+
+    /// `ContextIntProvider.getIntUnsafe`; `Err` where the game throws `ArithmeticException`.
+    fn ctx_int(&mut self, v: &Value, cx: &mut Ctx) -> Result<i32, ()> {
+        if let Value::String(id) = v {
+            let p = self.p.clone();
+            return match p.data.context_int_providers.get(id) {
+                Some(x) => self.ctx_int(x, cx),
+                None => {
+                    cx.unknown.push(format!("the number provider {id}, which the game data does not have"));
+                    Ok(0)
+                }
+            };
+        }
+        if let Some(n) = v.as_i64() {
+            return Ok(n as i32);
+        }
+        if let Some(n) = v.as_f64() {
+            return Ok(n as i32);
+        }
+        let field = |k: &str| v.get(k).cloned().unwrap_or(Value::from(0));
+        // `ContextIntProvider.longToIntSafe`.
+        let narrow = |x: i64| i32::try_from(x).map_err(|_| ());
+        match short(obj_type(v)) {
+            "constant" => self.ctx_int(&field("value"), cx),
             "uniform" => {
-                let lo = v.get("min").map_or(0, |n| self.loot_number(n, cx));
-                let hi = v.get("max").map_or(0, |n| self.loot_number(n, cx));
+                let lo = self.ctx_int(&field("min"), cx)?;
+                let hi = self.ctx_int(&field("max"), cx)?;
                 // `Mth.nextInt`.
-                if lo >= hi { lo } else { self.loot_int(cx, hi - lo + 1) + lo }
+                Ok(if lo >= hi { lo } else { self.loot_int(cx, hi.wrapping_sub(lo).wrapping_add(1)).wrapping_add(lo) })
             }
             "binomial" => {
-                let n = v.get("n").map_or(0, |n| self.loot_number(n, cx));
-                let p = v.get("p").map_or(0.0, |p| self.loot_float_number(p, cx));
+                let n = self.ctx_int(&field("n"), cx)?;
+                let p = self.ctx_float(&field("p"), cx)?;
+                if !p.is_finite() {
+                    return Err(());
+                }
                 let mut k = 0;
                 for _ in 0..n {
                     if self.loot_float(cx) < p {
                         k += 1;
                     }
                 }
-                k
+                Ok(k)
+            }
+            "abs" => self.ctx_int(&field("input"), cx)?.checked_abs().ok_or(()),
+            "negate" => self.ctx_int(&field("input"), cx)?.checked_neg().ok_or(()),
+            "from_float" => {
+                // `floatToIntSafe`: a finite value, cast to a long, then narrowed.
+                let f = self.ctx_float(&field("input"), cx)?;
+                if !f.is_finite() {
+                    return Err(());
+                }
+                narrow(f as i64)
+            }
+            "add" | "mul" | "avg" | "max" | "min" => {
+                let ty = short(obj_type(v)).to_string();
+                let mut vals = Vec::new();
+                for x in Self::provider_list(v.get("inputs")) {
+                    vals.push(self.ctx_int(&x, cx)? as i64);
+                }
+                match ty.as_str() {
+                    "add" => narrow(vals.iter().fold(0i64, |a, b| a.wrapping_add(*b))),
+                    "mul" => narrow(vals.iter().fold(1i64, |a, b| a.wrapping_mul(*b))),
+                    "avg" if vals.is_empty() => Err(()),
+                    "avg" => narrow(vals.iter().fold(0i64, |a, b| a.wrapping_add(*b)) / vals.len() as i64),
+                    "max" => Ok(vals.iter().fold(i32::MIN, |a, b| a.max(*b as i32))),
+                    _ => Ok(vals.iter().fold(i32::MAX, |a, b| a.min(*b as i32))),
+                }
+            }
+            "sub" | "floor_mod" | "floor_div" | "mod" | "div" => {
+                let ty = short(obj_type(v)).to_string();
+                let a = self.ctx_int(&field("left"), cx)?;
+                let b = self.ctx_int(&field("right"), cx)?;
+                match ty.as_str() {
+                    "sub" => a.checked_sub(b).ok_or(()),
+                    _ if b == 0 => Err(()),
+                    // `Math.floorMod`.
+                    "floor_mod" => {
+                        let r = a.wrapping_rem_euclid(b);
+                        Ok(if b < 0 && r != 0 { r + b } else { r })
+                    }
+                    // `Math.floorDivExact`.
+                    "floor_div" => {
+                        if a == i32::MIN && b == -1 {
+                            return Err(());
+                        }
+                        let q = a / b;
+                        Ok(if (a % b != 0) && ((a < 0) != (b < 0)) { q - 1 } else { q })
+                    }
+                    // Java's `%` and `/`, which overflow quietly.
+                    "mod" => Ok(a.wrapping_rem(b)),
+                    _ => Ok(a.wrapping_div(b)),
+                }
+            }
+            "pow" => {
+                let base = self.ctx_int(&field("base"), cx)?;
+                let exp = self.ctx_int(&field("exponent"), cx)?;
+                // `Math.powExact`.
+                if (base == 0 && exp == 0) || exp < 0 {
+                    return Err(());
+                }
+                base.checked_pow(exp as u32).ok_or(())
+            }
+            "weighted_list" => {
+                let x = self.ctx_weighted(v, cx)?;
+                self.ctx_int(&x, cx)
+            }
+            "conditional" | "number_dispatcher" => match self.ctx_select(v, cx) {
+                Some(x) => self.ctx_int(&x, cx),
+                None => Ok(0),
+            },
+            "score" | "storage" => {
+                cx.unknown.push(format!("the number provider {}, read from the server", short(obj_type(v))));
+                self.ctx_int(&field("fallback"), cx)
+            }
+            // `EnvironmentAttributeValue`: only integer attributes, none of which the simulator
+            // copies.
+            "environment_attribute" => {
+                cx.unknown.push(format!("the environment attribute {}", text(&field("attribute"))));
+                Ok(0)
             }
             other => {
                 cx.unknown.push(format!("the number provider {other}"));
-                0
+                Ok(0)
             }
         }
     }
 
-    /// `ContextFloatProvider.getFloat`.
-    fn loot_float_number(&mut self, v: &Value, cx: &mut Ctx) -> f32 {
-        if let Some(n) = v.as_f64() {
-            return n as f32;
+    /// `ContextFloatProvider.getFloatUnsafe`; `Err` where the game throws.
+    fn ctx_float(&mut self, v: &Value, cx: &mut Ctx) -> Result<f32, ()> {
+        if let Value::String(id) = v {
+            let p = self.p.clone();
+            return match p.data.context_float_providers.get(id) {
+                Some(x) => self.ctx_float(x, cx),
+                None => {
+                    cx.unknown.push(format!("the number provider {id}, which the game data does not have"));
+                    Ok(0.0)
+                }
+            };
         }
+        if let Some(n) = v.as_f64() {
+            return Ok(n as f32);
+        }
+        let field = |k: &str| v.get(k).cloned().unwrap_or(Value::from(0));
         match short(obj_type(v)) {
-            "constant" => v.get("value").map_or(0.0, |n| self.loot_float_number(n, cx)),
+            "constant" => self.ctx_float(&field("value"), cx),
             "uniform" => {
-                let lo = v.get("min").map_or(0.0, |n| self.loot_float_number(n, cx));
-                let hi = v.get("max").map_or(0.0, |n| self.loot_float_number(n, cx));
+                let lo = self.ctx_float(&field("min"), cx)?;
+                let hi = self.ctx_float(&field("max"), cx)?;
                 // `Mth.nextFloat`.
-                if lo >= hi { lo } else { self.loot_float(cx) * (hi - lo) + lo }
+                Ok(if lo >= hi { lo } else { self.loot_float(cx) * (hi - lo) + lo })
+            }
+            "abs" => Ok(self.ctx_float(&field("input"), cx)?.abs()),
+            "negate" => Ok(-self.ctx_float(&field("input"), cx)?),
+            // `Mth.ceil`: an int, widened.
+            "ceil" => {
+                let f = self.ctx_float(&field("input"), cx)?;
+                let i = f as i32;
+                Ok((if (i as f32) < f { i + 1 } else { i }) as f32)
+            }
+            "floor" => Ok((self.ctx_float(&field("input"), cx)? as f64).floor() as f32),
+            // `Math.round(float)`.
+            "round" => {
+                let f = self.ctx_float(&field("input"), cx)?;
+                Ok(if f.is_nan() { 0.0 } else { ((f + 0.5f32).floor() as i32) as f32 })
+            }
+            "truncate" => {
+                let f = self.ctx_float(&field("input"), cx)? as f64;
+                Ok(if f > 0.0 { f.floor() } else { f.ceil() } as f32)
+            }
+            "sin" => Ok(crate::placing::sin(self.ctx_float(&field("input"), cx)? as f64)),
+            "cos" => Ok(crate::placing::cos(self.ctx_float(&field("input"), cx)? as f64)),
+            "sqrt" => Ok((self.ctx_float(&field("input"), cx)? as f64).sqrt() as f32),
+            "from_int" => Ok(self.ctx_int(&field("input"), cx)? as f32),
+            "add" | "mul" | "avg" | "max" | "min" | "length" => {
+                let ty = short(obj_type(v)).to_string();
+                let mut vals = Vec::new();
+                for x in Self::provider_list(v.get("inputs")) {
+                    vals.push(self.ctx_float(&x, cx)?);
+                }
+                Ok(match ty.as_str() {
+                    "add" => vals.iter().fold(0.0f32, |a, b| a + b),
+                    "mul" => vals.iter().fold(1.0f32, |a, b| a * b),
+                    "avg" => vals.iter().fold(0.0f32, |a, b| a + b) / vals.len() as f32,
+                    // `Math.max` and `Math.min`, which keep a NaN.
+                    "max" => vals.iter().fold(-f32::MAX, |a, b| if a.is_nan() || b.is_nan() { f32::NAN } else { a.max(*b) }),
+                    "min" => vals.iter().fold(f32::MAX, |a, b| if a.is_nan() || b.is_nan() { f32::NAN } else { a.min(*b) }),
+                    _ => (vals.iter().fold(0.0f32, |a, b| a + b * b) as f64).sqrt() as f32,
+                })
+            }
+            // `Modulus` reads the right side first, and the left only when it is not 0.
+            "mod" => {
+                let b = self.ctx_float(&field("right"), cx)?;
+                if b == 0.0 {
+                    return Ok(f32::NAN);
+                }
+                Ok(self.ctx_float(&field("left"), cx)? % b)
+            }
+            "sub" | "div" => {
+                let ty = short(obj_type(v)).to_string();
+                let a = self.ctx_float(&field("left"), cx)?;
+                let b = self.ctx_float(&field("right"), cx)?;
+                Ok(if ty == "sub" { a - b } else { a / b })
+            }
+            "pow" => {
+                let base = self.ctx_float(&field("base"), cx)?;
+                let exp = self.ctx_float(&field("exponent"), cx)?;
+                Ok(if base == 0.0 && exp == 0.0 { f32::NAN } else { (base as f64).powf(exp as f64) as f32 })
+            }
+            // `EnvironmentAttributeValue`: the attribute where `ORIGIN` is.
+            "environment_attribute" => {
+                let id = v.get("attribute").and_then(Value::as_str).unwrap_or("");
+                match self.env_float(id, cx.params.origin) {
+                    Some(f) => Ok(f),
+                    None => {
+                        cx.unknown.push(format!("the environment attribute {id}"));
+                        Ok(0.0)
+                    }
+                }
+            }
+            // `EnchantmentLevelProvider`: no `ENCHANTMENT_LEVEL` in a table's context.
+            "enchantment_level" => Ok(v.get("amount").map_or(0.0, |a| crate::enchant::level_value(a, 0))),
+            "weighted_list" => {
+                let x = self.ctx_weighted(v, cx)?;
+                self.ctx_float(&x, cx)
+            }
+            "conditional" | "number_dispatcher" => match self.ctx_select(v, cx) {
+                Some(x) => self.ctx_float(&x, cx),
+                None => Ok(0.0),
+            },
+            "score" | "storage" => {
+                cx.unknown.push(format!("the number provider {}, read from the server", short(obj_type(v))));
+                self.ctx_float(&field("fallback"), cx)
             }
             other => {
                 cx.unknown.push(format!("the number provider {other}"));
-                0.0
+                Ok(0.0)
             }
         }
     }
@@ -782,6 +1308,37 @@ impl Sim {
                 None => true,
                 Some(p) => self.item_matches(p, params.tool.as_ref(), cx),
             },
+            // With the villager itself in hand, `LocationPredicate.matches` in full at the exact
+            // origin.
+            "location_check" if params.this.is_some() => {
+                let off = |k: &str| c.get(k).and_then(Value::as_i64).unwrap_or(0) as f64;
+                let o = params.at.unwrap_or([params.origin.x as f64 + 0.5, params.origin.y as f64 + 0.5, params.origin.z as f64 + 0.5]);
+                match c.get("predicate") {
+                    Some(p) => self.location_predicate(p, [o[0] + off("offsetX"), o[1] + off("offsetY"), o[2] + off("offsetZ")]),
+                    None => true,
+                }
+            }
+            "entity_properties" if params.this.is_some() => {
+                let target = c.get("entity").and_then(Value::as_str).unwrap_or("this");
+                let o = params.at.unwrap_or([params.origin.x as f64 + 0.5, params.origin.y as f64 + 0.5, params.origin.z as f64 + 0.5]);
+                // Only `THIS_ENTITY` is given to a trade's context.
+                let j = if target == "this" { params.this } else { None };
+                match (c.get("predicate"), j) {
+                    (None, _) => true,
+                    (Some(_), None) => false,
+                    (Some(p), Some(j)) => self.entity_predicate(p, j, o),
+                }
+            }
+            "environment_attribute_check" => {
+                let id = c.get("attribute").and_then(Value::as_str).unwrap_or("");
+                match self.env_equals(id, c.get("value").unwrap_or(&Value::Null), params.origin) {
+                    Some(ok) => ok,
+                    None => {
+                        cx.unknown.push(format!("the environment attribute {id}"));
+                        false
+                    }
+                }
+            }
             "location_check" => {
                 let off = |k: &str| c.get(k).and_then(Value::as_i64).unwrap_or(0) as i32;
                 let at = Pos::new(params.origin.x + off("offsetX"), params.origin.y + off("offsetY"), params.origin.z + off("offsetZ"));
@@ -944,8 +1501,15 @@ impl Sim {
 
     /// `ItemPredicate.test`: the items (an id, a list or a `#tag`), the count, and enchantments.
     fn item_matches(&mut self, p: &Value, tool: Option<&Stack>, cx: &mut Ctx) -> bool {
-        let item = tool.map_or("minecraft:air", |t| t.item.as_str());
-        let count = tool.map_or(0, |t| t.count as i64);
+        self.item_check(p, tool, &mut cx.unknown)
+    }
+
+    /// `ItemPredicate.test`: the items, the count, the exact components and the component
+    /// predicates. What it cannot judge goes into `unknown`, and fails.
+    pub(crate) fn item_check(&self, p: &Value, st: Option<&Stack>, unknown: &mut Vec<String>) -> bool {
+        let st = st.filter(|t| t.count > 0 && t.item != "minecraft:air");
+        let item = st.map_or("minecraft:air", |t| t.item.as_str());
+        let count = st.map_or(0, |t| t.count as i64);
         let data = self.p.clone();
         let is = |v: &str| match v.strip_prefix('#') {
             Some(tag) => data.data.item(item).is_some_and(|i| i.has_tag(tag)),
@@ -970,48 +1534,95 @@ impl Sim {
                 return false;
             }
         }
-        if p.get("components").is_some() {
-            cx.unknown.push("a tool condition on its components".to_string());
-            return false;
+        // `DataComponentExactPredicate`: each component equal to the one given.
+        if let Some(Value::Object(want)) = p.get("components") {
+            for (k, v) in want {
+                let have = st.and_then(|t| component(t, k));
+                if have.as_ref() != Some(&rdk_core::brewing::json_to_nbt(v)) {
+                    return false;
+                }
+            }
         }
         let Some(preds) = p.get("predicates").and_then(Value::as_object) else { return true };
         for (k, v) in preds {
-            if short(k) != "enchantments" {
-                cx.unknown.push(format!("the tool condition {k}"));
+            let ok = match short(k) {
+                "enchantments" | "stored_enchantments" => {
+                    let key = if short(k) == "enchantments" { "minecraft:enchantments" } else { "minecraft:stored_enchantments" };
+                    let applied = st.map_or(Vec::new(), |t| enchantments_in(t, key));
+                    self.enchantments_check(v, &applied)
+                }
+                // `DamagePredicate`: a damageable item's damage and what is left of it.
+                "damage" => {
+                    let max = st.and_then(|t| self.p.data.item(&t.item)).map_or(0, |i| i.max_damage);
+                    let dmg = st.map_or(0, crate::mob::equipment::damage_value);
+                    max > 0
+                        && v.get("damage").is_none_or(|w| crate::enchant::in_range(w, dmg as f64))
+                        && v.get("durability").is_none_or(|w| crate::enchant::in_range(w, (max - dmg) as f64))
+                }
+                // `DyedColorPredicate`: dyed, and of that color if it gives one.
+                "dyed_color" => match st.and_then(|t| component(t, "minecraft:dyed_color")) {
+                    None => false,
+                    Some(c) => {
+                        let rgb = match &c {
+                            Nbt::Int(n) => Some(*n),
+                            Nbt::Compound(m) => m.get("rgb").and_then(nbt_int),
+                            _ => None,
+                        };
+                        v.get("rgb").and_then(Value::as_i64).is_none_or(|w| rgb == Some(w as i32))
+                    }
+                },
+                // `MapIdPredicate`: a map, of that id if it gives one.
+                "map_id" => match st.and_then(|t| component(t, "minecraft:map_id")) {
+                    None => false,
+                    Some(c) => v.as_i64().is_none_or(|w| nbt_int(&c) == Some(w as i32)),
+                },
+                // `CustomDataPredicate`: the custom data holds what is given.
+                "custom_data" => {
+                    let want = match v {
+                        Value::String(s) => from_snbt(s).ok(),
+                        other => Some(rdk_core::brewing::json_to_nbt(other)),
+                    };
+                    match (want, st.and_then(|t| component(t, "minecraft:custom_data"))) {
+                        (Some(w), Some(h)) => nbt_subset(&w, &h),
+                        _ => false,
+                    }
+                }
+                other => {
+                    unknown.push(format!("the item condition {other}"));
+                    false
+                }
+            };
+            if !ok {
                 return false;
             }
-            // `EnchantmentsPredicate`: each listed enchantment check must find a match.
-            for e in v.as_array().into_iter().flatten() {
-                let ids: Vec<String> = match e.get("enchantments") {
-                    Some(Value::String(s)) => vec![s.clone()],
-                    Some(Value::Array(l)) => l.iter().map(text).collect(),
-                    _ => Vec::new(),
-                };
-                // `EnchantmentPredicate.containedIn`: a level of nothing never matches.
-                let in_range = |level: i32| {
-                    level > 0
-                        && match e.get("levels") {
-                            None => true,
-                            Some(Value::Number(n)) => n.as_i64() == Some(level as i64),
-                            Some(r) => {
-                                r.get("min").and_then(Value::as_i64).is_none_or(|m| level as i64 >= m)
-                                    && r.get("max").and_then(Value::as_i64).is_none_or(|m| level as i64 <= m)
-                            }
-                        }
-                };
-                if ids.iter().any(|id| id.starts_with('#')) {
-                    cx.unknown.push("a tool condition on a tag of enchantments".to_string());
-                    return false;
-                }
-                let found = if ids.is_empty() {
-                    let applied = enchantments(tool);
-                    if e.get("levels").is_some() { applied.iter().any(|(_, l)| in_range(*l)) } else { !applied.is_empty() }
-                } else {
-                    ids.iter().any(|id| in_range(enchantment_level(tool, id)))
-                };
-                if !found {
-                    return false;
-                }
+        }
+        true
+    }
+
+    /// `EnchantmentsPredicate`: each listed check must find a match among `applied`.
+    fn enchantments_check(&self, v: &Value, applied: &[(String, i32)]) -> bool {
+        for e in v.as_array().into_iter().flatten() {
+            let ids: Vec<String> = match e.get("enchantments") {
+                Some(x @ Value::String(_)) => self.holder_list(Some(x), "minecraft:enchantment"),
+                Some(Value::Array(l)) => l.iter().map(text).collect(),
+                _ => Vec::new(),
+            };
+            let in_range = |level: i32| e.get("levels").is_none_or(|w| crate::enchant::in_range(w, level as f64));
+            let level_of = |id: &str| applied.iter().find(|(k, _)| short(k) == short(id)).map_or(0, |(_, l)| *l);
+            // `EnchantmentPredicate.containedIn`: a listed one in range; else any in range;
+            // else any at all.
+            let found = if e.get("enchantments").is_some() {
+                ids.iter().any(|id| {
+                    let l = level_of(id);
+                    l > 0 && in_range(l)
+                })
+            } else if e.get("levels").is_some() {
+                applied.iter().any(|(_, l)| in_range(*l))
+            } else {
+                !applied.is_empty()
+            };
+            if !found {
+                return false;
             }
         }
         true
@@ -1171,5 +1782,133 @@ fn entity_type_matches(want: &Value, id: &str) -> bool {
         Value::String(v) => is(v),
         Value::Array(l) => l.iter().filter_map(Value::as_str).any(is),
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn new_sim() -> Sim {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
+        let data = std::sync::Arc::new(rdk_core::data::GameData::from_json(&text).expect("game data"));
+        let mut sim = Sim::new(data.clone(), crate::Rules::detect(&data));
+        sim.seed(1);
+        sim
+    }
+
+    fn int(sim: &mut Sim, v: Value) -> i32 {
+        let params = LootParams::origin(Pos::new(0, 0, 0));
+        let mut cx = Sim::loot_context(&params, None);
+        let n = sim.context_int(&v, &mut cx);
+        assert!(cx.unknown.is_empty(), "{:?}", cx.unknown);
+        n
+    }
+
+    fn float(sim: &mut Sim, v: Value) -> f32 {
+        let params = LootParams::origin(Pos::new(0, 0, 0));
+        let mut cx = Sim::loot_context(&params, None);
+        let f = sim.context_float(&v, &mut cx);
+        assert!(cx.unknown.is_empty(), "{:?}", cx.unknown);
+        f
+    }
+
+    /// The `ContextIntProvider`s that draw nothing, with Java's arithmetic: `floorDiv` and
+    /// `floorMod` round down, `/` and `%` toward zero, and what throws (`powExact`'s overflow and
+    /// `0^0`, `absExact(MIN_VALUE)`, a narrowed sum or product out of range, a float that is
+    /// not finite) gives 0 through `getInt`.
+    #[test]
+    fn int_providers_do_javas_arithmetic() {
+        let mut sim = new_sim();
+        let cases = [
+            (json!({"type": "minecraft:add", "inputs": [1, 2, 3]}), 6),
+            (json!({"type": "minecraft:sub", "left": 2, "right": 5}), -3),
+            (json!({"type": "minecraft:floor_div", "left": -7, "right": 2}), -4),
+            (json!({"type": "minecraft:div", "left": -7, "right": 2}), -3),
+            (json!({"type": "minecraft:floor_mod", "left": -7, "right": 2}), 1),
+            (json!({"type": "minecraft:mod", "left": -7, "right": 2}), -1),
+            (json!({"type": "minecraft:floor_div", "left": 1, "right": 0}), 0),
+            (json!({"type": "minecraft:pow", "base": 2, "exponent": 10}), 1024),
+            (json!({"type": "minecraft:pow", "base": 0, "exponent": 0}), 0),
+            (json!({"type": "minecraft:pow", "base": 2, "exponent": 31}), 0),
+            (json!({"type": "minecraft:abs", "input": i32::MIN}), 0),
+            (json!({"type": "minecraft:negate", "input": 5}), -5),
+            (json!({"type": "minecraft:avg", "inputs": [1, 2]}), 1),
+            (json!({"type": "minecraft:max", "inputs": []}), i32::MIN),
+            (json!({"type": "minecraft:min", "inputs": []}), i32::MAX),
+            (json!({"type": "minecraft:mul", "inputs": [65536, 65536]}), 0),
+            (json!({"type": "minecraft:add", "inputs": [i32::MAX, 1]}), 0),
+            (json!({"type": "minecraft:from_float", "input": 2.9}), 2),
+            (json!({"type": "minecraft:from_float", "input": {"type": "minecraft:div", "left": 0, "right": 0}}), 0),
+            (json!({"type": "minecraft:constant", "value": 7}), 7),
+            (json!({"type": "minecraft:conditional", "condition": {"type": "minecraft:all_of", "terms": []}, "on_true": 7}), 7),
+            (json!({"type": "minecraft:conditional", "condition": {"type": "minecraft:any_of", "terms": []}, "on_true": 7}), 0),
+            (
+                json!({"type": "minecraft:number_dispatcher", "cases": [
+                    {"condition": {"type": "minecraft:any_of", "terms": []}, "value": 1},
+                    {"condition": {"type": "minecraft:all_of", "terms": []}, "value": 2}
+                ], "default": 3}),
+                2,
+            ),
+        ];
+        for (v, want) in cases {
+            assert_eq!(int(&mut sim, v.clone()), want, "{v}");
+        }
+    }
+
+    /// The `ContextFloatProvider`s that draw nothing: `Mth.ceil`, `Math.round` (halves up),
+    /// truncation toward zero, `Mth.sin`'s table, and `getFloat`'s 0 for what is not finite.
+    #[test]
+    fn float_providers_do_javas_arithmetic() {
+        let mut sim = new_sim();
+        let cases = [
+            (json!({"type": "minecraft:ceil", "input": 1.2}), 2.0),
+            (json!({"type": "minecraft:floor", "input": -1.5}), -2.0),
+            (json!({"type": "minecraft:round", "input": 2.5}), 3.0),
+            (json!({"type": "minecraft:round", "input": -2.5}), -2.0),
+            (json!({"type": "minecraft:truncate", "input": -1.7}), -1.0),
+            (json!({"type": "minecraft:mod", "left": 5, "right": 0}), 0.0),
+            (json!({"type": "minecraft:div", "left": 1, "right": 0}), 0.0),
+            (json!({"type": "minecraft:length", "inputs": [3, 4]}), 5.0),
+            (json!({"type": "minecraft:max", "inputs": []}), -f32::MAX),
+            (json!({"type": "minecraft:pow", "base": 2, "exponent": 0.5}), std::f32::consts::SQRT_2),
+            (json!({"type": "minecraft:from_int", "input": {"type": "minecraft:sub", "left": 1, "right": 4}}), -3.0),
+            (json!({"type": "minecraft:sin", "input": std::f64::consts::FRAC_PI_2}), crate::placing::sin(std::f64::consts::FRAC_PI_2)),
+        ];
+        for (v, want) in cases {
+            assert_eq!(float(&mut sim, v.clone()), want, "{v}");
+        }
+    }
+
+    /// The providers that draw take the level's generator in order: `Mth.nextInt` for
+    /// `uniform`, a `nextFloat` per trial of `binomial`, and `nextInt(totalWeight)` for
+    /// `weighted_list`.
+    #[test]
+    fn drawing_providers_draw_in_the_games_order() {
+        let mut sim = new_sim();
+        let mut r = sim.random.clone();
+        let uniform = r.next_int(4) + 3;
+        let trials = (0..3).filter(|_| r.next_float() < 0.5).count() as i32;
+        let pick = if r.next_int(4) < 1 { 5 } else { 9 };
+        assert_eq!(int(&mut sim, json!({"type": "minecraft:uniform", "min": 3, "max": 6})), uniform);
+        assert_eq!(int(&mut sim, json!({"type": "minecraft:binomial", "n": 3, "p": 0.5})), trials);
+        let weighted = json!({"type": "minecraft:weighted_list", "distribution": [{"data": 5, "weight": 1}, {"data": 9, "weight": 3}]});
+        assert_eq!(int(&mut sim, weighted), pick);
+        // Equal bounds draw nothing.
+        let mut after = sim.random.clone();
+        assert_eq!(int(&mut sim, json!({"type": "minecraft:uniform", "min": 4, "max": 4})), 4);
+        assert_eq!(sim.random.next_int(1000), after.next_int(1000));
+    }
+
+    /// `DyedItemColor.applyDyes`: one red dye on undyed leather is red's diffuse color.
+    #[test]
+    fn one_dye_is_its_own_color() {
+        assert_eq!(apply_dyes(None, &[DYE_DIFFUSE[14]]), DYE_DIFFUSE[14] & 0xFFFFFF);
+        // White and black: (254+29)/2 and the like, scaled to the average brightness.
+        let mixed = apply_dyes(None, &[DYE_DIFFUSE[0], DYE_DIFFUSE[15]]);
+        let (r, g, b) = ((mixed >> 16) & 255, (mixed >> 8) & 255, mixed & 255);
+        assert!(r > 100 && r < 160 && g > 100 && b > 100, "{mixed:x}");
     }
 }

@@ -1,65 +1,33 @@
 //! Trades: `MerchantOffer`, `VillagerTrade.getOffer`, `TradeSet` and
-//! `AbstractVillager.addOffersFromTradeSet`. The trades and trade sets themselves are in
-//! `trade_data.rs`, generated from the game's bootstrap code.
+//! `AbstractVillager.addOffersFromTradeSet`, read from the game's `villager_trade` and
+//! `trade_set` registries as the bench mod dumps them.
 //!
-//! A trade set's draws come from its random sequence (`trade_set/<profession>/level_<n>`), as
-//! the game's `LootContext` takes them. Trades whose result an item function changes
-//! (enchantments, dyes, maps, stew effects, tipped arrows) give the unchanged result, with a
-//! note: the functions' own draws from the same sequence are not copied, so the draws after them
-//! differ from the game's.
+//! A trade set's draws come from its random sequence (`trade_set/<profession>/level_<n>`) through
+//! the loot context the game builds, with the merchant as `THIS_ENTITY`: the amount, the trades
+//! drawn, their conditions, the item functions on what they give (enchantments, dyes, potions,
+//! stew effects, exploration maps) and their numbers, in the game's order.
 
-use super::profession::VillagerType;
 use crate::Sim;
+use crate::loot::LootParams;
 use crate::world::Stack;
-use rdk_core::Pos;
+use serde_json::Value;
 
-/// A `VillagerTrade` as the bootstrap registers it.
-#[derive(Clone, Copy, Debug)]
-pub struct TradeDef {
-    pub key: &'static str,
-    /// `wants`: item and count.
-    pub wants: (&'static str, i32),
-    /// `additionalWants`.
-    pub additional_wants: Option<(&'static str, i32)>,
-    /// `gives`: item and count.
-    pub gives: (&'static str, i32),
-    pub max_uses: i32,
-    pub xp: i32,
-    /// `reputationDiscount`, the offer's price multiplier.
-    pub price_multiplier: f32,
-    /// `merchantPredicate`'s `villagerTypeRestriction`: the villager types it is offered to
-    /// (empty for any).
-    pub villager_types: &'static [&'static str],
-    /// The item functions and the like the simulator does not copy, if any.
-    pub unported: Option<&'static str>,
-}
-
-/// A `TradeSet`: its trades (the tag's, in order) and how many it offers (`amount`, always
-/// exact); none allows duplicates.
-#[derive(Clone, Copy, Debug)]
-pub struct TradeSetDef {
-    pub key: &'static str,
-    pub trades: &'static [&'static str],
-    pub amount: i32,
-}
-
-/// The trade registered as `key` (`minecraft:farmer/1/wheat_emerald`).
-pub fn trade(key: &str) -> Option<&'static TradeDef> {
-    super::trade_data::TRADES.iter().find(|t| t.key == key)
-}
-
-/// The trade set registered as `key` (`minecraft:farmer/level_1`).
-pub fn trade_set(key: &str) -> Option<&'static TradeSetDef> {
-    super::trade_data::TRADE_SETS.iter().find(|t| t.key == key)
+/// `ItemCost`: the item a trade wants, how many, and the components it must have exactly (as
+/// SNBT).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ItemCost {
+    pub item: String,
+    pub count: i32,
+    pub components: Option<String>,
 }
 
 /// `MerchantOffer`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MerchantOffer {
-    /// `baseCostA`: item and count.
-    pub cost_a: (String, i32),
-    pub cost_b: Option<(String, i32)>,
-    pub result: (String, i32),
+    /// `baseCostA`.
+    pub cost_a: ItemCost,
+    pub cost_b: Option<ItemCost>,
+    pub result: Stack,
     pub uses: i32,
     pub max_uses: i32,
     pub reward_exp: bool,
@@ -74,7 +42,7 @@ pub struct MerchantOffer {
 impl MerchantOffer {
     /// `getModifiedCostCount(baseCostA)`, given the item's stack size.
     pub fn modified_cost_count(&self, max_stack: i32) -> i32 {
-        let base = self.cost_a.1;
+        let base = self.cost_a.count;
         let demand_diff = 0.max((base as f32 * self.demand as f32 * self.price_multiplier).floor() as i32);
         (base + demand_diff + self.special_price_diff).clamp(1, max_stack)
     }
@@ -110,59 +78,129 @@ impl Sim {
         self.p.data.item(id).map_or(64, |i| i.max_stack as i32)
     }
 
-    /// `VillagerTrade.getOffer(lootContext)` for a villager of type `kind`.
-    fn trade_offer(&mut self, t: &'static TradeDef, kind: VillagerType, at: Pos) -> Option<MerchantOffer> {
-        if !t.villager_types.is_empty() && !t.villager_types.contains(&kind.name()) {
+    /// `TradeCost.toItemCost(lootContext, additionalCost)`: the count drawn, plus the extra cost,
+    /// within nothing and the item's stack size.
+    fn trade_cost(&mut self, v: &Value, add: i32, cx: &mut crate::loot::Ctx) -> ItemCost {
+        let item = v.get("id").and_then(Value::as_str).unwrap_or("minecraft:air").to_string();
+        let n = v.get("count").map_or(1, |c| self.context_int(c, cx));
+        let count = n.wrapping_add(add).clamp(0, self.item_max_stack(&item));
+        let components = v
+            .get("components")
+            .filter(|c| c.as_object().is_some_and(|m| !m.is_empty()))
+            .map(|c| rdk_core::nbt::to_snbt(&rdk_core::brewing::json_to_nbt(c)));
+        ItemCost { item, count, components }
+    }
+
+    /// `VillagerTrade.getOffer(lootContext)`.
+    fn trade_offer(&mut self, key: &str, t: &Value, cx: &mut crate::loot::Ctx) -> Option<MerchantOffer> {
+        if let Some(c) = t.get("merchant_predicate")
+            && !self.context_test(c, cx)
+        {
             return None;
         }
-        if let Some(what) = t.unported {
-            self.note(at, format!("the trade {} uses {what}, which the simulator does not copy", t.key));
+        let mut result = self.stack_from_template(t.get("gives")?);
+        if let Some(f) = t.get("given_item_modifier") {
+            self.context_apply(f, &mut result, cx);
+            if result.count == 0 || result.item == "minecraft:air" {
+                return None;
+            }
         }
-        // `TradeCost.toItemCost(lootContext, additionalCost)`.
-        let count = t.wants.1.clamp(0, self.item_max_stack(t.wants.0));
-        if count < 1 {
+        let mut additional = 0i32;
+        if let Some(rdk_core::nbt::Nbt::Int(n)) = crate::loot::component(&result, "minecraft:additional_trade_cost") {
+            crate::loot::remove_component(&mut result, "minecraft:additional_trade_cost");
+            additional = additional.wrapping_add(n);
+        }
+        if let Some(d) = t.get("double_trade_price_enchantments") {
+            let doubled = self.holder_list(Some(d), "minecraft:enchantment");
+            let stored = crate::loot::component(&result, "minecraft:stored_enchantments");
+            let has = |id: &String| match &stored {
+                Some(rdk_core::nbt::Nbt::Compound(m)) => {
+                    let levels = match m.get("levels") {
+                        Some(rdk_core::nbt::Nbt::Compound(l)) => l,
+                        _ => m,
+                    };
+                    levels.contains_key(id)
+                }
+                _ => false,
+            };
+            if doubled.iter().any(has) {
+                additional = additional.wrapping_mul(2);
+            }
+        }
+        let cost_a = self.trade_cost(t.get("wants")?, additional, cx);
+        if cost_a.count < 1 {
             return None;
         }
-        let b = t.additional_wants.map(|(id, n)| (id.to_string(), n.clamp(0, self.item_max_stack(id))));
-        if b.as_ref().is_some_and(|b| b.1 < 1) {
-            return None;
-        }
+        let cost_b = match t.get("additional_wants") {
+            Some(w) => {
+                let b = self.trade_cost(w, 0, cx);
+                if b.count < 1 {
+                    return None;
+                }
+                Some(b)
+            }
+            None => None,
+        };
+        let max_uses = t.get("max_uses").map_or(4, |v| self.context_int(v, cx)).max(1);
+        let xp = t.get("xp").map_or(1, |v| self.context_int(v, cx)).max(0);
+        let price_multiplier = t.get("reputation_discount").map_or(0.0, |v| self.context_float(v, cx)).max(0.0);
         Some(MerchantOffer {
-            cost_a: (t.wants.0.to_string(), count),
-            cost_b: b,
-            result: (t.gives.0.to_string(), t.gives.1),
+            cost_a,
+            cost_b,
+            result,
             uses: 0,
-            max_uses: t.max_uses.max(1),
+            max_uses,
             reward_exp: true,
             special_price_diff: 0,
             demand: 0,
-            price_multiplier: t.price_multiplier.max(0.0),
-            xp: t.xp.max(0),
-            trade: t.key,
+            price_multiplier,
+            xp,
+            trade: crate::enchant::intern(key),
         })
     }
 
-    /// `AbstractVillager.addOffersFromTradeSet` with `addOffersFromItemListingsWithoutDuplicates`:
-    /// draws trades from the set without putting them back until it has its amount.
-    pub fn add_offers_from_trade_set(&mut self, offers: &mut Vec<MerchantOffer>, set: &str, kind: VillagerType, at: Pos) {
-        let Some(def) = trade_set(set) else {
+    /// `AbstractVillager.addOffersFromTradeSet` for merchant `i`: the set's amount, then trades
+    /// drawn from it (`addOffersFromItemListings`, or `...WithoutDuplicates`, which takes each
+    /// drawn trade out) until it has that many or runs out.
+    pub fn add_offers_from_trade_set(&mut self, offers: &mut Vec<MerchantOffer>, set: &str, i: usize) {
+        let p = self.p.clone();
+        let Some(def) = p.data.trade_sets.get(set) else {
             // `LOGGER.debug("Missing expected trade set {}")`.
             return;
         };
-        let sequence = format!("minecraft:trade_set/{}", set.trim_start_matches("minecraft:"));
-        let mut leftover: Vec<&'static str> = def.trades.to_vec();
+        let pos = self.entities[i].pos;
+        let at = self.entities[i].block_pos();
+        let params = LootParams { entity: true, this: Some(i), at: Some(pos), additional_cost: true, ..LootParams::origin(at) };
+        let sequence = def.get("random_sequence").and_then(Value::as_str);
+        let mut cx = Sim::loot_context(&params, sequence);
+        let amount = def.get("amount").map_or(0, |v| self.context_int(v, &mut cx));
+        let mut potential = self.holder_list(def.get("trades"), "minecraft:villager_trade");
+        let duplicates = def.get("allow_duplicates").and_then(Value::as_bool).unwrap_or(false);
         let mut found = 0;
-        while found < def.amount && !leftover.is_empty() {
-            // RANDOM: `lootContext.getRandom().nextInt(leftoverOffers.size())`, the trade set's
-            // random sequence.
-            let k = self.loot_random(&sequence).next_int(leftover.len() as i32) as usize;
-            let key = leftover.remove(k);
-            let Some(t) = trade(key) else { continue };
-            if let Some(o) = self.trade_offer(t, kind, at) {
-                offers.push(o);
-                found += 1;
+        while found < amount && !potential.is_empty() {
+            // RANDOM: `lootContext.getRandom().nextInt(size)`.
+            let k = self.context_next_int(&mut cx, potential.len() as i32) as usize;
+            let key = if duplicates { potential[k].clone() } else { potential.remove(k) };
+            let offer = match p.data.villager_trades.get(&key) {
+                Some(t) => self.trade_offer(&key, t, &mut cx),
+                None => {
+                    cx.unknown.push(format!("the trade {key}, which the game data does not have"));
+                    None
+                }
+            };
+            match offer {
+                Some(o) => {
+                    offers.push(o);
+                    found += 1;
+                }
+                None if duplicates => {
+                    potential.remove(k);
+                }
+                None => {}
             }
         }
+        let what = format!("what the trade set {} offers", set.trim_start_matches("minecraft:"));
+        self.loot_context_done(cx, at, &what);
     }
 
     /// A stack of `count` of `id`.

@@ -28,6 +28,8 @@ pub struct TraderExt {
     pub despawn_delay: i32,
     /// `wanderTarget`.
     pub wander_target: Option<Pos>,
+    /// `offers`: `None` until first asked for.
+    pub offers: Option<Vec<crate::mob::kinds::villager::MerchantOffer>>,
 }
 
 impl MobExt for TraderExt {
@@ -61,25 +63,46 @@ impl Sim {
         }
     }
 
+    /// `getOffers` of the wandering trader with id `uid`: made on first asking
+    /// (`updateTrades`).
+    pub fn trader_offers(&mut self, uid: u64) -> Vec<crate::mob::kinds::villager::MerchantOffer> {
+        let Some(i) = self.index_of(uid) else { return Vec::new() };
+        let Some(t) = self.mob_ext::<TraderExt>(i) else { return Vec::new() };
+        if t.offers.is_none() {
+            self.trader_update_trades(i);
+        }
+        self.mob_ext::<TraderExt>(i).and_then(|t| t.offers.clone()).unwrap_or_default()
+    }
+
+    /// `WanderingTrader.updateTrades`: what it buys, then its uncommon and common trades.
+    fn trader_update_trades(&mut self, i: usize) {
+        let mut offers = Vec::new();
+        for set in ["minecraft:wandering_trader/buying", "minecraft:wandering_trader/uncommon", "minecraft:wandering_trader/common"] {
+            self.add_offers_from_trade_set(&mut offers, set, i);
+        }
+        if let Some(t) = self.mob_ext_mut::<TraderExt>(i) {
+            t.offers = Some(offers);
+        }
+    }
+
     /// `WanderingTrader.mobInteract` by player `player` without a villager spawn egg: an adult,
-    /// living trader that is not trading starts trading with the player. Its offers come from
-    /// data-driven trade sets the simulator does not have, so none are drawn (`updateTrades`'s
-    /// draws are noted), and with no offers the game would not start trading at all.
+    /// living trader that is not trading starts trading with the player, if it has any offers.
+    /// Whether it started.
     pub fn trader_interact(&mut self, uid: u64, player: u64) -> bool {
         let Some(i) = self.index_of(uid) else { return false };
         if !self.is_alive(i) || self.living(i).is_baby() {
             return false;
         }
-        let Some(t) = self.mob_ext_mut::<TraderExt>(i) else { return false };
-        if t.trading_player.is_some() {
+        if self.mob_ext::<TraderExt>(i).is_none_or(|t| t.trading_player.is_some()) {
             return false;
         }
-        t.trading_player = Some(player);
-        let p = self.entities[i].block_pos();
-        self.note(
-            p,
-            "a wandering trader's offers come from trade sets the simulator does not have; it trades as if it had some",
-        );
+        // `getOffers().isEmpty()`: consumed, but no trading.
+        if self.trader_offers(uid).is_empty() {
+            return false;
+        }
+        if let Some(t) = self.mob_ext_mut::<TraderExt>(i) {
+            t.trading_player = Some(player);
+        }
         true
     }
 

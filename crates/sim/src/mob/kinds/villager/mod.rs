@@ -9,13 +9,12 @@
 mod behaviors;
 mod gossip;
 mod profession;
-mod trade_data;
 mod trades;
 
 pub use behaviors::*;
 pub use gossip::{GossipContainer, GossipType};
 pub use profession::{Profession, VillagerData, VillagerType};
-pub use trades::{MerchantOffer, TradeDef, TradeSetDef, trade, trade_set};
+pub use trades::{ItemCost, MerchantOffer};
 
 use super::super::brain::behaviors::misc::{
     LookFilter, MobCategory, go_to_wanted_item, interact_with, interact_with_type, set_entity_look_target,
@@ -816,8 +815,7 @@ impl Sim {
         let d = self.villager_data(i);
         let Some(set) = d.profession.trades(d.level) else { return };
         let mut offers = self.villager_ext(i).and_then(|e| e.offers.clone()).unwrap_or_default();
-        let at = self.entities[i].block_pos();
-        self.add_offers_from_trade_set(&mut offers, &set, d.kind, at);
+        self.add_offers_from_trade_set(&mut offers, &set, i);
         self.villager_ext_mut(i).offers = Some(offers);
     }
 

@@ -426,6 +426,10 @@ fn a_wandering_trader_leaves_when_its_time_is_up() {
     let p = t.sim.add_player([2.5, 1.0, 0.5], &PlayerOptions::default());
     t.sim.trader_set_despawn_delay(w, 10);
     assert!(t.sim.trader_interact(w, p));
+    // `updateTrades`: 2 it buys, 2 uncommon and 5 common; what it buys pays emeralds.
+    let offers = t.sim.trader_offers(w);
+    assert_eq!(offers.len(), 9);
+    assert!(offers[..2].iter().all(|o| o.result.item == "minecraft:emerald"), "{offers:?}");
     t.sim.run(20);
     assert_eq!(t.sim.trader_by_id(w).unwrap().despawn_delay, 10);
     assert!(t.sim.mob_by_id(w).unwrap().goals.is_running("TradeWithPlayerGoal"));

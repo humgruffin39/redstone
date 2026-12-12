@@ -5,7 +5,7 @@
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
 use rdk_sim::mob::brain::{Activity, Brain, Memory, MemoryValue};
-use rdk_sim::mob::kinds::villager::{GossipType, Profession, VillagerExt, trade, trade_set};
+use rdk_sim::mob::kinds::villager::{GossipType, Profession, VillagerExt};
 use rdk_sim::poi::PoiType;
 use rdk_sim::world::Stack;
 use rdk_sim::{EntityKind, LegacyRandom, MobOptions, Rules, Sim};
@@ -299,34 +299,127 @@ fn panicking_villagers_summon_an_iron_golem() {
 }
 
 /// `AbstractVillager.addOffersFromTradeSet` for a farmer of level 1: the trade set
-/// `minecraft:farmer/level_1` offers its `amount`, drawing `nextInt(leftover.size())` from the
+/// `minecraft:farmer/level_1` offers its `amount` (2), drawing `nextInt(leftover.size())` from the
 /// random sequence `trade_set/farmer/level_1` and removing each pick
-/// (`addOffersFromItemListingsWithoutDuplicates`), skipping trades for other villager types.
+/// (`addOffersFromItemListingsWithoutDuplicates`); none of its trades draws anything more.
 #[test]
 fn a_farmers_first_trades_follow_the_trade_sets_sequence() {
     let mut t = T::new(Some(11));
     let uid = t.villager([0.5, 1.0, 0.5], None);
     let i = t.idx(uid);
     t.sim.villager_set_profession(i, Profession::Farmer);
-    let set = trade_set("minecraft:farmer/level_1").expect("the trade set");
-    let expected: Vec<&str> = t.sim.with_random_sequence("minecraft:trade_set/farmer/level_1", |next| {
-        let mut left: Vec<&str> = set.trades.to_vec();
-        let mut out = Vec::new();
-        while (out.len() as i32) < set.amount && !left.is_empty() {
-            let k = next(left.len() as i32) as usize;
-            let key = left.remove(k);
-            let tr = trade(key).expect("the trade");
-            if tr.villager_types.is_empty() || tr.villager_types.contains(&"plains") {
-                out.push(key);
-            }
-        }
-        out
+    let set = data().registry_tag("minecraft:villager_trade", "minecraft:farmer/level_1").to_vec();
+    assert_eq!(set.len(), 5);
+    let expected: Vec<String> = t.sim.with_random_sequence("minecraft:trade_set/farmer/level_1", |next| {
+        let mut left = set.clone();
+        (0..2).map(|_| left.remove(next(left.len() as i32) as usize)).collect()
     });
     let offers = t.sim.villager_offers(i);
-    assert_eq!(offers.len(), set.amount as usize);
-    assert_eq!(offers.iter().map(|o| o.trade).collect::<Vec<_>>(), expected);
+    assert_eq!(offers.iter().map(|o| o.trade.to_string()).collect::<Vec<_>>(), expected);
+    // `farmer/1/wheat_emerald`: 20 wheat for an emerald, 16 uses, 2 xp, a discount of 0.05.
+    if let Some(o) = offers.iter().find(|o| o.trade == "minecraft:farmer/1/wheat_emerald") {
+        assert_eq!((o.cost_a.item.as_str(), o.cost_a.count), ("minecraft:wheat", 20));
+        assert_eq!((o.result.item.as_str(), o.result.count), ("minecraft:emerald", 1));
+        assert_eq!((o.max_uses, o.xp, o.price_multiplier), (16, 2, 0.05));
+    }
     // Asking again makes nothing new.
     assert_eq!(t.sim.villager_offers(i), offers);
+}
+
+/// The stored enchantment of an enchanted book, as `(id, level)`.
+fn stored_enchantment(st: &Stack) -> Option<(String, i32)> {
+    use rdk_core::nbt::{Nbt, from_snbt};
+    let Ok(Nbt::Compound(m)) = from_snbt(st.components.as_deref()?) else { return None };
+    let Some(Nbt::Compound(e)) = m.get("minecraft:stored_enchantments") else { return None };
+    let e = match e.get("levels") {
+        Some(Nbt::Compound(l)) => l.clone(),
+        _ => e.clone(),
+    };
+    assert_eq!(e.len(), 1);
+    e.into_iter().next().and_then(|(k, v)| match v {
+        Nbt::Int(n) => Some((k, n)),
+        _ => None,
+    })
+}
+
+/// A librarian's first trades: `librarian/1/emerald_and_book_enchanted_book` runs
+/// `EnchantRandomlyFunction` on a book from the set's own sequence (`Util.getRandomSafe` over
+/// `#minecraft:tradeable`, `Mth.nextInt` for the level), which adds `ADDITIONAL_TRADE_COST`
+/// (`2 + nextInt(5 + level * 10) + 3 * level`) since the trade context allows it; `getOffer`
+/// takes it off, doubles it for `#minecraft:double_trade_price`, and asks that many emeralds
+/// (at most 64) and a book. The trades a structure offers find none in the simulator's world.
+#[test]
+fn a_librarians_enchanted_book_is_drawn_from_the_trade_sets_sequence() {
+    let d = data();
+    let tradeable = d.registry_tag("minecraft:enchantment", "minecraft:tradeable").to_vec();
+    let doubled = d.registry_tag("minecraft:enchantment", "minecraft:double_trade_price").to_vec();
+    let set = d.registry_tag("minecraft:villager_trade", "minecraft:librarian/level_1").to_vec();
+    let mut books = 0;
+    for seed in 0..40 {
+        let mut t = T::new(Some(seed));
+        let uid = t.villager([0.5, 1.0, 0.5], None);
+        let i = t.idx(uid);
+        t.sim.villager_set_profession(i, Profession::Librarian);
+        type Want = (String, i32, Option<(String, i32)>);
+        let expected: Vec<Want> = t.sim.with_random_sequence("minecraft:trade_set/librarian/level_1", |next| {
+            let mut left = set.clone();
+            let mut out = Vec::new();
+            while out.len() < 2 && !left.is_empty() {
+                let key = left.remove(next(left.len() as i32) as usize);
+                match key.as_str() {
+                    "minecraft:librarian/1/paper_emerald" => out.push((key, 24, None)),
+                    "minecraft:librarian/1/emerald_bookshelf" => out.push((key, 9, None)),
+                    "minecraft:librarian/1/emerald_and_book_enchanted_book" => {
+                        let id = tradeable[next(tradeable.len() as i32) as usize].clone();
+                        let e = d.enchantments.get(&id).expect("the enchantment");
+                        let (lo, hi) = (e.min_level(), e.max_level);
+                        let level = if lo >= hi { lo } else { next(hi - lo + 1) + lo };
+                        let mut cost = 2 + next(5 + level * 10) + 3 * level;
+                        if doubled.contains(&id) {
+                            cost *= 2;
+                        }
+                        out.push((key, cost.min(64), Some((id, level))));
+                    }
+                    _ => {}
+                }
+            }
+            out
+        });
+        let offers = t.sim.villager_offers(i);
+        let got: Vec<Want> =
+            offers.iter().map(|o| (o.trade.to_string(), o.cost_a.count, stored_enchantment(&o.result))).collect();
+        assert_eq!(got, expected, "seed {seed}");
+        for o in &offers {
+            if o.result.item == "minecraft:enchanted_book" {
+                books += 1;
+                assert_eq!(o.cost_b.as_ref().map(|b| (b.item.as_str(), b.count)), Some(("minecraft:book", 1)));
+                assert_eq!((o.max_uses, o.xp, o.price_multiplier), (12, 1, 0.2));
+                assert!(!o.result.components.as_deref().unwrap_or("").contains("additional_trade_cost"));
+            }
+        }
+    }
+    assert!(books > 0, "no seed offered a book");
+}
+
+/// A leatherworker's dyed armor: `SetRandomDyesFunction` mixes 1 + binomial(2, 0.75) dyes onto a
+/// single piece, and the `filtered` check that follows keeps it since it is dyed.
+#[test]
+fn a_leatherworkers_armor_comes_dyed() {
+    let mut dyed = 0;
+    for seed in 0..20 {
+        let mut t = T::new(Some(seed));
+        let uid = t.villager([0.5, 1.0, 0.5], None);
+        let i = t.idx(uid);
+        t.sim.villager_set_profession(i, Profession::Leatherworker);
+        let offers = t.sim.villager_offers(i);
+        assert_eq!(offers.len(), 2);
+        for o in offers.iter().filter(|o| o.result.item.starts_with("minecraft:leather_")) {
+            dyed += 1;
+            assert_eq!(o.result.count, 1);
+            assert!(o.result.components.as_deref().is_some_and(|c| c.contains("minecraft:dyed_color")), "{:?}", o.result);
+        }
+    }
+    assert!(dyed > 0, "no seed offered dyed armor");
 }
 
 /// `Villager.maybeDecayGossip` from `tick`: once a day (24000 ticks after the last decay)
