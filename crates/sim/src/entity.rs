@@ -380,6 +380,8 @@ pub(crate) struct CollCtx {
 pub(crate) enum ClipBlock {
     Collider,
     FallDamageResetting,
+    /// `VISUAL`: `getVisualShape`.
+    Visual,
 }
 
 /// `ClipContext.Fluid`: the fluids a ray meets.
@@ -833,6 +835,29 @@ impl Sim {
         traverse_blocks(from, to, |p| self.clip_cell(p, from, to, block, fluid, ctx))
     }
 
+    /// `getVisualShape`: the collision shape, but for the blocks that see through (glass, bars
+    /// and panes, powder snow), the blocks that sink (mud, soul sand, whole), snow (its layers)
+    /// and fences (their outline, a block tall).
+    fn visual_boxes(&self, s: StateId, p: Pos, ctx: &CollCtx) -> Vec<Aabb> {
+        let info = self.p.info(s);
+        if info.is_a("TransparentBlock") || info.is_a("IronBarsBlock") || info.is_a("PowderSnowBlock") {
+            Vec::new()
+        } else if info.is_a("MudBlock") || info.is_a("SoulSandBlock") {
+            vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]
+        } else if info.is_a("SnowLayerBlock") {
+            let layers = self.p.data.get(s, "layers").and_then(|v| v.parse::<i32>().ok()).unwrap_or(1);
+            vec![[0.0, 0.0, 0.0, 1.0, (layers * 2) as f64 / 16.0, 1.0]]
+        } else if info.is_a("FenceBlock") {
+            let mut boxes = self.collision_boxes(s, p, ctx);
+            for b in &mut boxes {
+                b[4] = b[4].min(1.0);
+            }
+            boxes
+        } else {
+            self.collision_boxes(s, p, ctx)
+        }
+    }
+
     /// One cell of `BlockGetter.clip`: whether the block's or the fluid's shape is hit.
     fn clip_cell(&self, p: Pos, from: [f64; 3], to: [f64; 3], block: ClipBlock, fluid: ClipFluid, ctx: &CollCtx) -> bool {
         let s = self.get(p);
@@ -842,6 +867,7 @@ impl Sim {
                 vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]
             }
             ClipBlock::FallDamageResetting => Vec::new(),
+            ClipBlock::Visual => self.visual_boxes(s, p, ctx),
         };
         if shape_clip(&boxes, p, from, to) {
             return true;

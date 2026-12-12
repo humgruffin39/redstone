@@ -172,7 +172,21 @@ impl<'a> Search<'a> {
     /// `getPathType(context, x, y, z)`, as each evaluator overrides it.
     pub fn path_type(&mut self, x: i32, y: i32, z: i32) -> PathType {
         match self.eval.kind {
-            EvaluatorKind::Walk => get_path_type_static(&self.ctx, x, y, z),
+            EvaluatorKind::Walk => {
+                // `Creaking.HomeNodeEvaluator.getPathType`.
+                if let Some(h) = self.mob.creaking_home {
+                    let d = |a: Pos, x: i32, y: i32, z: i32| {
+                        let (dx, dy, dz) = ((a.x - x) as f64, (a.y - y) as f64, (a.z - z) as f64);
+                        dx * dx + dy * dy + dz * dz
+                    };
+                    let home = d(h, x, y, z);
+                    let m = self.ctx.mob_pos;
+                    if home > 1024.0 && home >= d(h, m.x, m.y, m.z) {
+                        return PathType::Blocked;
+                    }
+                }
+                get_path_type_static(&self.ctx, x, y, z)
+            }
             // `FrogNodeEvaluator.getPathType`: open above a block frogs like to jump to.
             EvaluatorKind::Amphibious { frog: true, .. }
                 if self.ctx.view.sim.p.info(self.ctx.state(Pos::new(x, y - 1, z))).has_tag("minecraft:frog_prefer_jump_to") =>

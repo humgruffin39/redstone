@@ -159,12 +159,13 @@ pub(crate) struct Process {
 const GATEWAY_COOLDOWN: i32 = 40;
 
 impl Sim {
-    /// `Entity.canUsePortal(false)`: not while riding, and a fishing bobber never goes
-    /// (`FishingHook.canUsePortal`).
+    /// `Entity.canUsePortal(false)`: not while riding; a fishing bobber never goes
+    /// (`FishingHook.canUsePortal`), nor a creaking bound to a heart.
     pub(crate) fn can_use_portal(&self, i: usize) -> bool {
         self.entities[i].alive
             && self.entities[i].vehicle.is_none()
             && !matches!(self.entities[i].kind, EntityKind::FishingBobber)
+            && !(self.is_mob(i) && self.mob_kind(i).path_home(self, i).is_some() && self.living(i).id == "minecraft:creaking")
     }
 
     /// `getDimensionChangingDelay`: 2 for a projectile, 10 for a minecart (`VehicleEntity`), 300

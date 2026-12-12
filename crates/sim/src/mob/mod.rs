@@ -873,6 +873,23 @@ pub trait MobKind: Debug + Sync {
         None
     }
 
+    /// Whether its `push(x, y, z)` moves it now (a creaking that may not move is not pushed by
+    /// explosions or throws).
+    fn accepts_impulse(&self, _sim: &Sim, _i: usize) -> bool {
+        true
+    }
+
+    /// `fireImmune` beyond the type's: a creaking bound to a heart.
+    fn fire_immune(&self, _sim: &Sim, _i: usize) -> bool {
+        false
+    }
+
+    /// A home its path finder keeps to (`Creaking.HomeNodeEvaluator`): nothing more than 32 blocks
+    /// from it, unless the mob is farther still.
+    fn path_home(&self, _sim: &Sim, _i: usize) -> Option<Pos> {
+        None
+    }
+
     /// Whether `knockback` moves it now (`EnderDragon` takes none while sitting).
     fn takes_knockback(&self, _sim: &Sim, _i: usize) -> bool {
         true

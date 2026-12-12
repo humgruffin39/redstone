@@ -185,15 +185,8 @@ impl Sim {
             l.hurt_duration = 10;
             l.hurt_time = 10;
         }
-        // `resolveMobResponsibleForDamage`.
-        if let Some(by) = src.causing
-            && self.entities.iter().any(|e| e.uid == by && matches!(e.kind, EntityKind::Living(_)))
-        {
-            let t = self.entities[i].ticks;
-            let l = self.living_mut(i);
-            l.last_hurt_by_mob = Some(by);
-            l.last_hurt_by_mob_time = t;
-        }
+        self.resolve_mob_responsible(i, src);
+        self.resolve_player_responsible(i, src);
         if took_full && !src.is("minecraft:no_knockback") {
             // `dealDefaultKnockback`: along a projectile's way across
             // (`calculateHorizontalHurtKnockbackDirection`), else away from where the damage
@@ -454,6 +447,40 @@ impl Sim {
         let v = e.vel;
         e.vel =
             [v[0] / 2.0 - dir[0], if e.on_ground { (v[1] / 2.0 + power).min(0.4) } else { v[1] }, v[2] / 2.0 - dir[1]];
+    }
+
+    /// `resolveMobResponsibleForDamage`: the living entity that caused it is remembered, unless
+    /// the damage angers no one, or is a wind charge's and the entity is not angered by those.
+    pub(crate) fn resolve_mob_responsible(&mut self, i: usize, src: &DamageSource) {
+        if let Some(by) = src.causing
+            && self.entities.iter().any(|e| e.uid == by && matches!(e.kind, EntityKind::Living(_)))
+            && !src.is("minecraft:no_anger")
+            && !(src.kind == "minecraft:wind_charge" && self.entity_type_is(i, "minecraft:no_anger_from_wind_charge"))
+        {
+            let t = self.entities[i].ticks;
+            let l = self.living_mut(i);
+            l.last_hurt_by_mob = Some(by);
+            l.last_hurt_by_mob_time = t;
+        }
+    }
+
+    /// `resolvePlayerResponsibleForDamage`: a player who caused it, or the owner of a tame wolf
+    /// that did, is remembered for 100 ticks; the player remembered, if still there.
+    pub(crate) fn resolve_player_responsible(&mut self, i: usize, src: &DamageSource) -> Option<usize> {
+        if let Some(c) = src.causing.and_then(|u| self.index_of(u)) {
+            if self.is_player(c) {
+                let uid = self.entities[c].uid;
+                let l = self.living_mut(i);
+                l.last_hurt_by_player = Some(uid);
+                l.last_hurt_by_player_time = 100;
+            } else if self.is_mob(c) && self.living(c).id == "minecraft:wolf" && self.mob(c).owner.is_some() {
+                let owner = self.mob(c).owner;
+                let l = self.living_mut(i);
+                l.last_hurt_by_player = owner;
+                l.last_hurt_by_player_time = 100;
+            }
+        }
+        self.living(i).last_hurt_by_player.and_then(|u| self.index_of(u)).filter(|&j| self.is_player(j))
     }
 
     /// `LivingEntity.die`.

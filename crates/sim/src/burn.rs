@@ -126,7 +126,7 @@ impl Sim {
     /// entity type is `fireImmune`.
     pub(crate) fn fire_immune(&self, i: usize) -> bool {
         if let EntityKind::Living(l) = &self.entities[i].kind {
-            return l.info.fire_immune;
+            return l.info.fire_immune || self.is_mob(i) && self.mob_kind(i).fire_immune(self, i);
         }
         matches!(
             self.entities[i].kind,

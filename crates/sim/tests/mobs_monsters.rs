@@ -1,5 +1,5 @@
 //! Slimes, magma cubes, sulfur cubes, ghasts, happy ghasts, blazes, squids, guardians, spiders
-//! wardens and breezes. Expected draws, sizes and timings are worked out from the game's Java (named in each
+//! wardens, breezes and creakings. Expected draws, sizes and timings are worked out from the game's Java (named in each
 //! test), not recorded from a running game.
 
 use rdk_core::data::{GameData, StateId};
@@ -31,6 +31,14 @@ impl T {
     /// grass on top from -16 to 16 at y 0.
     fn new() -> T {
         T::with_data(data())
+    }
+
+    /// The same with mobs and monsters spawning, as a world's defaults have it.
+    fn spawning() -> T {
+        let mut d = GameData::from_json(json()).unwrap();
+        d.settings.game_rules.insert("spawn_mobs".into(), "true".into());
+        d.settings.game_rules.insert("spawn_monsters".into(), "true".into());
+        T::with_data(Arc::new(d))
     }
 
     /// The same on a difficulty of its own.
@@ -825,4 +833,100 @@ fn a_wind_charge_hits_a_breeze_but_another_breeze_cannot_hurt_it() {
     }
     assert!(!t.sim.entities().iter().any(|e| e.uid == c && e.alive), "the wind charge was not spent");
     assert_eq!(t.health(b), 29.0);
+}
+
+// Creakings.
+
+/// `Creaking.checkCanMove`: a player who looks at it from within 12 blocks wakes it and it
+/// freezes while looked at; turned away from, it hunts the player.
+#[test]
+fn a_creaking_freezes_while_looked_at_and_hunts_when_not() {
+    let mut t = T::new();
+    let c = t.summon("creaking", [0.5, 1.0, 6.5], MobOptions::default());
+    let p = t.sim.add_player([0.5, 1.0, 0.5], &PlayerOptions { y_rot: 180.0, ..Default::default() });
+    t.sim.run(30);
+    assert_eq!(t.sim.creaking_state(c), Some((true, false, None)), "nobody looked at it yet");
+    t.sim.set_player_rotation(p, 0.0, 0.0);
+    t.sim.run(25);
+    assert_eq!(t.sim.creaking_state(c), Some((false, true, None)), "looked at, it wakes and freezes");
+    let at = t.pos(c);
+    t.sim.run(20);
+    assert_eq!(t.pos(c), at, "frozen, it does not move");
+    t.sim.set_player_rotation(p, 180.0, 0.0);
+    let mut hurt = false;
+    for _ in 0..200 {
+        t.sim.run(1);
+        if t.health(p) < 20.0 {
+            hurt = true;
+            break;
+        }
+    }
+    assert!(hurt, "it never reached the player");
+    assert_eq!(t.sim.creaking_state(c).map(|s| s.1), Some(true));
+}
+
+/// A night-time heart between two pale oak logs: the heart's creaking, summoned near the
+/// player.
+fn heart_with_creaking() -> (T, u64, u64) {
+    let mut t = T::spawning();
+    t.put((0, 1, 0), "pale_oak_log[axis=y]");
+    let heart = t.s("creaking_heart[axis=y,creaking_heart_state=awake,natural=true]");
+    t.sim.set(Pos::new(0, 2, 0), heart);
+    t.put((0, 3, 0), "pale_oak_log[axis=y]");
+    t.sim.set_clock(18000);
+    // Looking straight up, the player wakes nothing.
+    let p = t.sim.add_player([6.5, 1.0, 0.5], &PlayerOptions::default());
+    t.sim.set_player_rotation(p, 0.0, -90.0);
+    let mut c = None;
+    for _ in 0..60 {
+        t.sim.run(1);
+        if let Some(u) = t.sim.heart_creaking(Pos::new(0, 2, 0)) {
+            c = Some(u);
+            break;
+        }
+    }
+    let c = c.expect("the heart summoned no creaking");
+    assert_eq!(t.sim.creaking_state(c).and_then(|s| s.2), Some(Pos::new(0, 2, 0)));
+    (t, c, p)
+}
+
+/// `Creaking.hurtServer` and `CreakingHeartBlockEntity.creakingHurt`: the bound creaking only
+/// shudders, and the heart, awake, spreads resin on its logs.
+#[test]
+fn a_heart_bound_creaking_is_not_hurt_and_its_heart_spreads_resin() {
+    let (mut t, c, p) = heart_with_creaking();
+    assert!(t.sim.damage_entity_by(c, "minecraft:player_attack", 5.0, p));
+    assert_eq!(t.health(c), 1.0);
+    let mut resin = 0;
+    for x in -1..=1 {
+        for y in 0..=4 {
+            for z in -1..=1 {
+                if t.sim.data().name(t.sim.get(Pos::new(x, y, z))).starts_with("resin_clump") {
+                    resin += 1;
+                }
+            }
+        }
+    }
+    assert!((1..=3).contains(&resin), "{resin} resin clumps");
+}
+
+/// `CreakingHeartBlock.playerWillDestroy`: breaking the heart kills its creaking, which twitches
+/// for 45 ticks and crumbles.
+#[test]
+fn breaking_the_heart_kills_its_creaking() {
+    let (mut t, c, _) = heart_with_creaking();
+    assert!(t.sim.mine(Pos::new(0, 2, 0)));
+    assert!(t.sim.entities().iter().any(|e| e.uid == c && e.alive), "it twitches first");
+    t.sim.run(50);
+    assert!(!t.sim.entities().iter().any(|e| e.uid == c && e.alive), "it never crumbled");
+}
+
+/// `CreakingHeartBlockEntity.serverTick`: by day the heart lets its creaking crumble.
+#[test]
+fn a_creaking_crumbles_when_day_comes() {
+    let (mut t, c, _) = heart_with_creaking();
+    t.sim.set_clock(1000);
+    t.sim.run(30);
+    assert!(!t.alive(c), "it outlived the night");
+    assert_eq!(t.sim.heart_creaking(Pos::new(0, 2, 0)), None);
 }

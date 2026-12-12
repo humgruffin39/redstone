@@ -335,6 +335,12 @@ impl Sim {
                 return;
             }
         }
+        let l = self.living_mut(i);
+        if l.last_hurt_by_player_time > 0 {
+            l.last_hurt_by_player_time -= 1;
+        } else {
+            l.last_hurt_by_player = None;
+        }
         let ticks = self.entities[i].ticks;
         if let Some(by) = self.living(i).last_hurt_by_mob {
             let gone = self.index_of(by).is_none_or(|j| !self.is_living(j) || self.living(j).dead_or_dying());

@@ -276,7 +276,7 @@ impl Sim {
         if self.p.kind(s) == Kind::DetectorRail {
             return self.detector_analog(s, pos);
         }
-        if let Some(n) = self.be_analog(s) {
+        if let Some(n) = self.be_analog(s, pos) {
             return n;
         }
         // Blocks whose output the game reads from the world, which the data cannot hold.

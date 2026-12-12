@@ -413,7 +413,7 @@ impl Sim {
             let pushed = match self.entities[i].kind {
                 EntityKind::WindCharge { .. } => false,
                 EntityKind::Arrow { in_ground, .. } => !in_ground,
-                _ => true,
+                _ => !self.is_mob(i) || self.mob_kind(i).accepts_impulse(self, i),
             };
             if pushed && knockback.iter().all(|v| v.is_finite()) && matches!(self.entities[i].kind, EntityKind::Attached(_)) {
                 self.attached_moved(i, knockback);
@@ -514,8 +514,17 @@ impl Sim {
                     self.game_event_at(GameEvent::BlockActivate, pos, Context::default());
                 }
             }
-            // `CreakingHeartBlock.onExplosionHit`: the creaking it protects is not simulated.
+            // `CreakingHeartBlock.onExplosionHit`: the creaking it protects dies of the explosion.
             "CreakingHeartBlock" => {
+                if self.bes.get(pos).is_some() && b.interaction.affects_blocklike() {
+                    let src = crate::living::DamageSource {
+                        kind: b.damage,
+                        direct: b.source.map(|s| self.entities[s].uid),
+                        causing: b.indirect,
+                        at: None,
+                    };
+                    self.heart_remove_protector(pos, Some(src));
+                }
                 if self.bes.get(pos).is_some() && b.interaction.affects_blocklike() && b.by_player {
                     // `tryAwardExperience`.
                     if self.p.data.get(s, "natural") == Some("true") {

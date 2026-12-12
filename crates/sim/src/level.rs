@@ -238,7 +238,8 @@ impl Sim {
                         self.spawn_item(at, book, 10);
                     }
                 } else if info.is_a("CreakingHeartBlock") {
-                    self.note(pos, "its creaking would be torn down; the simulator does not copy that yet");
+                    // `CreakingHeartBlockEntity.preRemoveSideEffects`.
+                    self.heart_remove_protector(pos, None);
                 }
             }
             _ => {}

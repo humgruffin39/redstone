@@ -140,6 +140,9 @@ impl Sim {
         let n = if len < 1.0e-5f32 as f64 { [0.0; 3] } else { [xd / len, 0.0, zd / len] };
         let push = y_rot_vec([n[0] * horizontal, 0.0, n[2] * horizontal], angle);
         let vertical = effective * self.random.next_float() as f64 * 0.5;
+        if self.is_mob(j) && !self.mob_kind(j).accepts_impulse(self, j) {
+            return;
+        }
         let v = &mut self.entities[j].vel;
         v[0] += push[0];
         v[1] += vertical;

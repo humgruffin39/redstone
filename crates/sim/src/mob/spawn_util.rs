@@ -1,5 +1,5 @@
 //! `SpawnUtil.trySpawnMob`: a mob summoned onto a fitting block near a place, as villagers
-//! summon an iron golem and a shrieker a warden.
+//! summon an iron golem, a shrieker a warden and a creaking heart its creaking.
 
 use super::{MobOptions, SpawnReason};
 use crate::Sim;
@@ -13,9 +13,11 @@ pub enum SpawnStrategy {
     LegacyIronGolem,
     /// `ON_TOP_OF_COLLIDER`: a full top face with nothing solid above.
     OnTopOfCollider,
+    /// `ON_TOP_OF_COLLIDER_NO_LEAVES`: the same, but not on leaves.
+    OnTopOfColliderNoLeaves,
 }
 
-/// The arguments of `trySpawnMob`; `checkCollisions` is false for every caller copied.
+/// The arguments of `trySpawnMob`.
 #[derive(Clone, Copy, Debug)]
 pub struct SpawnMob {
     pub type_id: &'static str,
@@ -25,6 +27,8 @@ pub struct SpawnMob {
     pub range_xz: i32,
     pub range_y: i32,
     pub strategy: SpawnStrategy,
+    /// `checkCollisions`: the type's spawn box at the place must be clear first.
+    pub check_collisions: bool,
 }
 
 impl SpawnMob {
@@ -39,6 +43,7 @@ impl SpawnMob {
             range_xz: 8,
             range_y: 6,
             strategy: SpawnStrategy::LegacyIronGolem,
+            check_collisions: false,
         }
     }
 
@@ -53,6 +58,22 @@ impl SpawnMob {
             range_xz: 5,
             range_y: 6,
             strategy: SpawnStrategy::OnTopOfCollider,
+            check_collisions: false,
+        }
+    }
+
+    /// A creaking heart's `trySpawnMob(CREAKING, SPAWNER, level, pos, 5, 16, 8,
+    /// ON_TOP_OF_COLLIDER_NO_LEAVES, true)`.
+    pub fn creaking(start: Pos) -> SpawnMob {
+        SpawnMob {
+            type_id: "minecraft:creaking",
+            reason: SpawnReason::Spawner,
+            start,
+            attempts: 5,
+            range_xz: 16,
+            range_y: 8,
+            strategy: SpawnStrategy::OnTopOfColliderNoLeaves,
+            check_collisions: true,
         }
     }
 }
@@ -84,6 +105,10 @@ impl Sim {
             if !found {
                 continue;
             }
+            // `level.noCollision(entityType.getSpawnAABB(x + 0.5, y, z + 0.5))`.
+            if m.check_collisions && !self.spawn_box_clear(m.type_id, pos) {
+                continue;
+            }
             // `EntityType.create(level, null, pos, reason, false, false)`: the constructor,
             // `snapTo` with a yaw from the level's generator, then `finalizeSpawn`.
             let at = [pos.x as f64 + 0.5, pos.y as f64, pos.z as f64 + 0.5];
@@ -108,8 +133,10 @@ impl Sim {
                 self.mob_kind(g).walk_target_value(self, g, p) >= 0.0
             };
             if rules && self.check_spawn_obstruction(g) {
-                // `playAmbientSound`: an iron golem has none, nor a warden emerging, so nothing
-                // is drawn.
+                // `playAmbientSound`: an iron golem has none, nor a warden emerging; a creaking's
+                // draws a pitch.
+                let kind = self.mob_kind(g);
+                kind.play_ambient_sound(self, g);
                 return Some(g);
             }
             self.remove_entity(g);
@@ -121,12 +148,24 @@ impl Sim {
     fn can_spawn_on(&self, strategy: SpawnStrategy, s: StateId, pos: Pos, above: StateId, above_pos: Pos) -> bool {
         match strategy {
             SpawnStrategy::LegacyIronGolem => self.legacy_iron_golem_can_spawn_on(s, above),
-            SpawnStrategy::OnTopOfCollider => {
+            SpawnStrategy::OnTopOfCollider | SpawnStrategy::OnTopOfColliderNoLeaves => {
                 let ctx = super::control::empty_ctx();
                 self.collision_boxes(above, above_pos, &ctx).is_empty()
+                    && !(strategy == SpawnStrategy::OnTopOfColliderNoLeaves
+                        && self.p.info(s).has_tag("minecraft:leaves"))
                     && crate::path::top_face_full(&self.collision_boxes(s, pos, &ctx))
             }
         }
+    }
+
+    /// Whether `EntityType.getSpawnAABB` of `type_id` at the middle of `pos`'s bottom meets no
+    /// block.
+    fn spawn_box_clear(&self, type_id: &str, pos: Pos) -> bool {
+        let Some(t) = crate::living::type_info(type_id) else { return true };
+        let (x, y, z) = (pos.x as f64 + 0.5, pos.y as f64, pos.z as f64 + 0.5);
+        let w = (t.width / 2.0) as f64;
+        let b = [x - w, y, z - w, x + w, y + t.height as f64, z + w];
+        self.no_collision(&b, &super::control::empty_ctx())
     }
 
     /// `checkSpawnObstruction` of the types summoned this way.

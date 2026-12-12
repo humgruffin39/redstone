@@ -131,6 +131,10 @@ impl Sim {
             // `CreakingHeartBlock.playerWillDestroy`: its creaking goes, and a natural heart gives
             // experience.
             Some("CreakingHeartBlock") if self.bes.get(pos).is_some() => {
+                // `removeProtector(player.damageSources().playerAttack(player))`: the player the
+                // simulator acts as is not an entity.
+                let src = crate::living::DamageSource::of("minecraft:player_attack");
+                self.heart_remove_protector(pos, Some(src));
                 if !creative && self.p.data.get(s, "natural") == Some("true") {
                     // RANDOM: `level.getRandom().nextIntBetweenInclusive(20, 24)`.
                     let n = self.random.next_int_between(20, 24);

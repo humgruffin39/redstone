@@ -166,6 +166,9 @@ pub struct PathMob {
     /// A sniffer's `onPathfindingStart`: water costs nothing while a walking search runs (it
     /// is on fire or in water), and `onPathfindingDone` puts it back.
     pub water_free_while_pathing: bool,
+    /// `Creaking.HomeNodeEvaluator`'s home: a place more than 32 blocks from it, and no nearer
+    /// than the mob, is blocked.
+    pub creaking_home: Option<Pos>,
 }
 
 impl PathMob {
@@ -193,6 +196,7 @@ impl PathMob {
             stable_in_water: false,
             stable_in_lava: false,
             water_free_while_pathing: false,
+            creaking_home: None,
         }
     }
 

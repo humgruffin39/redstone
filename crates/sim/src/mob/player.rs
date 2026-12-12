@@ -42,6 +42,18 @@ const ALWAYS_SCALES: &[&str] =
     &["minecraft:explosion", "minecraft:player_explosion", "minecraft:sonic_boom", "minecraft:bad_respawn_point"];
 
 impl Sim {
+    /// Turns the player entity `uid` to face `y_rot` (its head and body too) and `x_rot`, as the
+    /// player moving its mouse would.
+    pub fn set_player_rotation(&mut self, uid: u64, y_rot: f32, x_rot: f32) -> bool {
+        let Some(i) = self.index_of(uid).filter(|&i| self.is_player(i)) else { return false };
+        let l = self.living_mut(i);
+        l.y_rot = y_rot;
+        l.y_head_rot = y_rot;
+        l.y_body_rot = y_rot;
+        l.x_rot = x_rot;
+        true
+    }
+
     /// Puts a player at `at`, as one joining the server; returns its entity id.
     pub fn add_player(&mut self, at: [f64; 3], opts: &PlayerOptions) -> u64 {
         let info = crate::living::type_info("minecraft:player").expect("player type");
