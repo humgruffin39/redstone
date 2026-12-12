@@ -99,6 +99,7 @@ final class Registry {
             it.add(cookingFuel(stack));
             var enchantable = stack.get(DataComponents.ENCHANTABLE);
             it.add(enchantable == null ? 0 : enchantable.value());
+            it.add(cookingFuelComponent(stack));
             items.add(it);
         }
         o.add("items", items);
@@ -699,6 +700,19 @@ final class Registry {
             json.ifPresent(j -> out.add(h.key().identifier().toString(), j));
         });
         return out;
+    }
+
+    /**
+     * Its {@code COOKING_FUEL} component as the codec writes it, or null: the burn time and speed
+     * multiplier as numbers or the providers they name, which the furnace kind decides.
+     */
+    private static JsonElement cookingFuelComponent(ItemStack stack) {
+        var fuel = stack.get(DataComponents.COOKING_FUEL);
+        if (fuel == null) {
+            return com.google.gson.JsonNull.INSTANCE;
+        }
+        var ops = Rdk.server.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
+        return DataComponents.COOKING_FUEL.codecOrThrow().encodeStart(ops, fuel).result().orElse(com.google.gson.JsonNull.INSTANCE);
     }
 
     private static JsonElement cookingFuel(ItemStack stack) {
