@@ -1325,6 +1325,16 @@ impl Equine {
 }
 
 impl MobKind for Equine {
+    fn can_use_slot(&self, sim: &Sim, i: usize, slot: Slot) -> bool {
+        can_use_slot(sim, i, self.0, slot)
+    }
+
+    /// `AbstractHorse.canDispenserEquipIntoSlot`: the body and the saddle when tamed, else as
+    /// `Mob`.
+    fn can_dispenser_equip_into_slot(&self, sim: &Sim, i: usize, slot: Slot) -> bool {
+        matches!(slot, Slot::Body | Slot::Saddle) && ext(sim, i).tamed || self.can_pick_up_loot(sim, i)
+    }
+
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         if self.0.is_camel() {
             return;
@@ -1819,6 +1829,14 @@ impl Sim {
             return None;
         }
         self.mob_ext_mut::<HorseExt>(i)
+    }
+
+    /// `AbstractChestedHorse`: for a donkey, mule or llama, whether it has a chest and whether it
+    /// is tamed.
+    pub(crate) fn chested_horse(&self, i: usize) -> Option<(bool, bool)> {
+        equine_type(self, i).filter(|t| t.is_chested())?;
+        let e = ext(self, i);
+        Some((e.chest, e.tamed))
     }
 
     /// The equine `horse` puts a chest on or off and remakes its inventory, as its NBT would.

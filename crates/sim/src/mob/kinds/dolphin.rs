@@ -380,6 +380,11 @@ fn is_nautilus(sim: &Sim, j: usize) -> bool {
 }
 
 impl MobKind for Dolphin {
+    /// `Dolphin.canDispenserEquipIntoSlot`: only the main hand, and only when it picks up loot.
+    fn can_dispenser_equip_into_slot(&self, sim: &Sim, i: usize, slot: Slot) -> bool {
+        slot == Slot::MainHand && self.can_pick_up_loot(sim, i)
+    }
+
     /// `Dolphin.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let g = &mut sim.mob_mut(i).goals;

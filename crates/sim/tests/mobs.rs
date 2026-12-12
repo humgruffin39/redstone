@@ -521,3 +521,197 @@ fn an_oxidized_copper_golem_turns_into_a_statue() {
     let name = t.sim.data().name(t.sim.get(Pos::new(at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32))).to_string();
     assert!(name.starts_with("oxidized_copper_golem_statue"), "{name}");
 }
+
+/// A dispenser tag holding `count` of `id` in slot 0, with the components in `components`
+/// (SNBT) when given.
+fn dispenser_load(id: &str, count: i32, components: Option<&str>) -> rdk_core::nbt::Nbt {
+    use rdk_core::nbt::{Nbt, from_snbt};
+    let mut item: std::collections::BTreeMap<String, Nbt> = [
+        ("Slot".to_string(), Nbt::Byte(0)),
+        ("id".to_string(), Nbt::String(id.to_string())),
+        ("count".to_string(), Nbt::Int(count)),
+    ]
+    .into_iter()
+    .collect();
+    if let Some(c) = components {
+        item.insert("components".to_string(), from_snbt(c).expect("components"));
+    }
+    Nbt::Compound([("Items".to_string(), Nbt::List(vec![Nbt::Compound(item.into_iter().collect())]))].into_iter().collect())
+}
+
+/// A dispenser at (0, 1, 0) facing east holding `count` of `id` fires once, powered by a
+/// redstone block put behind it; the block in front is (1, 1, 0).
+fn fire(t: &mut T, id: &str, count: i32, components: Option<&str>) {
+    t.put((0, 1, 0), "dispenser[facing=east,triggered=false]");
+    t.sim.load_block_entity(Pos::new(0, 1, 0), dispenser_load(id, count, components));
+    let s = t.s("redstone_block");
+    t.sim.place(Pos::new(-1, 1, 0), s).expect("placeable");
+    t.sim.run(5);
+}
+
+/// The item entities about, by item and count.
+fn loose_items(t: &T) -> Vec<(String, u32)> {
+    t.sim
+        .entities()
+        .iter()
+        .filter(|e| e.alive)
+        .filter_map(|e| match &e.kind {
+            rdk_sim::EntityKind::Item { stack, .. } => Some((stack.item.clone(), stack.count)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `EquipmentDispenseItemBehavior`: a saddle goes onto the pig in front, which then keeps it
+/// and stays; with no one in front it is thrown.
+#[test]
+fn a_dispenser_saddles_a_pig_in_front() {
+    let mut t = T::new();
+    let pig = t.summon("minecraft:pig", [1.5, 1.0, 0.5], MobOptions { no_ai: true, ..Default::default() });
+    fire(&mut t, "minecraft:saddle", 1, None);
+    let saddle = &t.sim.living_by_id(pig).unwrap().equipment[rdk_sim::Slot::Saddle as usize];
+    assert_eq!(saddle.as_ref().map(|s| s.item.as_str()), Some("minecraft:saddle"));
+    assert!(chest_items(&t, (0, 1, 0)).is_empty());
+    assert!(loose_items(&t).is_empty());
+
+    let mut t = T::new();
+    fire(&mut t, "minecraft:saddle", 1, None);
+    assert_eq!(loose_items(&t), [("minecraft:saddle".to_string(), 1)]);
+}
+
+/// `SpawnEggItemBehavior`: the egg's cow appears in the middle of the block in front, standing
+/// on the ground, and the egg is used up.
+#[test]
+fn a_dispensed_spawn_egg_makes_its_mob_in_front() {
+    let mut t = T::new();
+    fire(&mut t, "minecraft:cow_spawn_egg", 2, None);
+    let cows: Vec<[f64; 3]> =
+        t.sim.entities().iter().filter(|e| e.alive && t.sim.living_by_id(e.uid).is_some_and(|l| l.id == "minecraft:cow")).map(|e| e.pos).collect();
+    assert_eq!(cows.len(), 1);
+    assert!((cows[0][0] - 1.5).abs() < 0.2 && (cows[0][2] - 0.5).abs() < 0.2, "{:?}", cows[0]);
+    assert!((cows[0][1] - 1.0).abs() < 0.01, "{:?}", cows[0]);
+    assert_eq!(chest_items(&t, (0, 1, 0)), [("minecraft:cow_spawn_egg".to_string(), 1)]);
+}
+
+/// `MobBucketItem`: a bucket of a blue axolotl pours its water, lets the axolotl out as the
+/// bucket kept it, and leaves an empty bucket.
+#[test]
+fn a_dispensed_axolotl_bucket_lets_out_its_axolotl() {
+    let mut t = T::new();
+    fire(&mut t, "minecraft:axolotl_bucket", 1, Some("{\"minecraft:axolotl/variant\":\"minecraft:blue\",\"minecraft:bucket_entity_data\":{Age:-200}}"));
+    assert_eq!(t.block([1.5, 1.5, 0.5]), "minecraft:water");
+    let a = t.sim.entities().iter().find(|e| e.alive && t.sim.axolotl_state(e.uid).is_some()).map(|e| e.uid).expect("an axolotl");
+    let (variant, _, from_bucket) = t.sim.axolotl_state(a).unwrap();
+    assert_eq!(variant, "blue");
+    assert!(from_bucket);
+    assert_eq!(chest_items(&t, (0, 1, 0)), [("minecraft:bucket".to_string(), 1)]);
+}
+
+/// The chest behaviour: a tamed donkey in front takes the chest; an untamed one does not, so
+/// it is thrown.
+#[test]
+fn a_dispenser_puts_a_chest_on_a_tamed_donkey() {
+    let mut t = T::new();
+    let d = t.summon("minecraft:donkey", [1.5, 1.0, 0.5], MobOptions { no_ai: true, ..Default::default() });
+    t.sim.horse_state_mut(d).unwrap().tamed = true;
+    fire(&mut t, "minecraft:chest", 1, None);
+    assert!(t.sim.horse_state(d).unwrap().chest);
+    assert!(loose_items(&t).is_empty());
+
+    let mut t = T::new();
+    let d = t.summon("minecraft:donkey", [1.5, 1.0, 0.5], MobOptions { no_ai: true, ..Default::default() });
+    fire(&mut t, "minecraft:chest", 1, None);
+    assert!(!t.sim.horse_state(d).unwrap().chest);
+    assert_eq!(loose_items(&t), [("minecraft:chest".to_string(), 1)]);
+}
+
+/// `ShearsDispenseItemBehavior`: the sheep in front is sheared and the shears wear by one.
+#[test]
+fn dispensed_shears_shear_a_sheep() {
+    let mut t = T::new();
+    let sheep = t.summon("minecraft:sheep", [1.5, 1.0, 0.5], MobOptions { no_ai: true, ..Default::default() });
+    fire(&mut t, "minecraft:shears", 1, None);
+    assert!(t.sim.sheep_wool(sheep).unwrap().1);
+    assert!(loose_items(&t).iter().any(|(id, _)| id.ends_with("_wool")));
+    let shears = t.sim.block_entity(Pos::new(0, 1, 0)).map(|b| match &b.data {
+        rdk_sim::world::Data::Container(inv) => inv.items[0].clone(),
+        _ => None,
+    });
+    let comps = shears.flatten().and_then(|s| s.components).unwrap_or_default();
+    assert!(comps.contains("minecraft:damage") && comps.contains('1'), "{comps}");
+}
+
+/// `ShearsDispenseItemBehavior.tryShearBeehive`: a full hive gives three honeycomb and goes
+/// back to empty.
+#[test]
+fn dispensed_shears_take_honeycomb_from_a_full_hive() {
+    let mut t = T::new();
+    t.put((1, 1, 0), "beehive[facing=west,honey_level=5]");
+    fire(&mut t, "minecraft:shears", 1, None);
+    assert_eq!(t.sim.data().name(t.sim.get(Pos::new(1, 1, 0))), "beehive[facing=west,honey_level=0]");
+    assert_eq!(loose_items(&t), [("minecraft:honeycomb".to_string(), 3)]);
+}
+
+/// The glowstone behaviour: an anchor in front takes a charge.
+#[test]
+fn dispensed_glowstone_charges_a_respawn_anchor() {
+    let mut t = T::new();
+    t.put((1, 1, 0), "respawn_anchor[charges=0]");
+    fire(&mut t, "minecraft:glowstone", 2, None);
+    assert_eq!(t.sim.data().name(t.sim.get(Pos::new(1, 1, 0))), "respawn_anchor[charges=1]");
+    assert_eq!(chest_items(&t, (0, 1, 0)), [("minecraft:glowstone".to_string(), 1)]);
+}
+
+/// The honeycomb behaviour: a copper block in front is waxed.
+#[test]
+fn dispensed_honeycomb_waxes_copper() {
+    let mut t = T::new();
+    t.put((1, 1, 0), "copper_block");
+    fire(&mut t, "minecraft:honeycomb", 1, None);
+    assert_eq!(t.block([1.5, 1.5, 0.5]), "minecraft:waxed_copper_block");
+}
+
+/// The potion behaviour: a water bottle turns dirt in front to mud and leaves a glass bottle.
+#[test]
+fn a_dispensed_water_bottle_turns_dirt_to_mud() {
+    let mut t = T::new();
+    t.put((1, 1, 0), "dirt");
+    fire(&mut t, "minecraft:potion", 1, Some("{\"minecraft:potion_contents\":{potion:\"minecraft:water\"}}"));
+    assert_eq!(t.block([1.5, 1.5, 0.5]), "minecraft:mud");
+    assert_eq!(chest_items(&t, (0, 1, 0)), [("minecraft:glass_bottle".to_string(), 1)]);
+}
+
+/// The armor stand behaviour: a stand appears in front, facing the way the dispenser does.
+#[test]
+fn a_dispenser_places_an_armor_stand_facing_its_way() {
+    let mut t = T::new();
+    fire(&mut t, "minecraft:armor_stand", 1, None);
+    let stand = t.sim.entities().iter().find_map(|e| t.sim.living_by_id(e.uid).filter(|l| l.id == "minecraft:armor_stand")).expect("a stand");
+    assert_eq!(stand.y_rot, 270.0);
+    assert!(chest_items(&t, (0, 1, 0)).is_empty());
+}
+
+/// `SulfurCubeBlockDispenseItemBehavior`: a sulfur cube in front swallows a block of stone.
+#[test]
+fn a_sulfur_cube_swallows_a_dispensed_block() {
+    let mut t = T::new();
+    let c = t.summon("minecraft:sulfur_cube", [1.5, 1.0, 0.5], MobOptions { no_ai: true, ..Default::default() });
+    fire(&mut t, "minecraft:stone", 3, None);
+    let body = &t.sim.living_by_id(c).unwrap().equipment[rdk_sim::Slot::Body as usize];
+    assert_eq!(body.as_ref().map(|s| (s.item.as_str(), s.count)), Some(("minecraft:stone", 1)));
+    assert_eq!(chest_items(&t, (0, 1, 0)), [("minecraft:stone".to_string(), 2)]);
+}
+
+/// The brush behaviour: an armadillo in front gives a scute and the brush wears by 16.
+#[test]
+fn a_dispensed_brush_brushes_an_armadillo() {
+    let mut t = T::new();
+    t.summon("minecraft:armadillo", [1.5, 1.0, 0.5], MobOptions { no_ai: true, ..Default::default() });
+    fire(&mut t, "minecraft:brush", 1, None);
+    assert_eq!(loose_items(&t), [("minecraft:armadillo_scute".to_string(), 1)]);
+    let comps = t.sim.block_entity(Pos::new(0, 1, 0)).and_then(|b| match &b.data {
+        rdk_sim::world::Data::Container(inv) => inv.items[0].clone().and_then(|s| s.components),
+        _ => None,
+    });
+    assert!(comps.is_some_and(|c| c.contains("16")));
+}

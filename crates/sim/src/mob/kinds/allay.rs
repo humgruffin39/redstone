@@ -426,6 +426,11 @@ impl MobKind for Allay {
     }
 
     /// `canPickUpLoot`: holding something, and not resting from a throw.
+    /// `Allay.canDispenserEquipIntoSlot`: never.
+    fn can_dispenser_equip_into_slot(&self, _sim: &Sim, _i: usize, _slot: Slot) -> bool {
+        false
+    }
+
     fn can_pick_up_loot(&self, sim: &Sim, i: usize) -> bool {
         !sim.brain(i).has_memory(Memory::ItemPickupCooldownTicks) && has_item_in_hand(sim, i)
     }

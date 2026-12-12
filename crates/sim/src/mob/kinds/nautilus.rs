@@ -370,6 +370,15 @@ fn make_brain(sim: &mut Sim, i: usize, zombie: bool) -> Brain {
 }
 
 impl MobKind for Nautilus {
+    fn can_use_slot(&self, sim: &Sim, i: usize, slot: Slot) -> bool {
+        can_use_slot(sim, i, slot)
+    }
+
+    /// `AbstractNautilus.canDispenserEquipIntoSlot`: the body and the saddle, else as `Mob`.
+    fn can_dispenser_equip_into_slot(&self, sim: &Sim, i: usize, slot: Slot) -> bool {
+        matches!(slot, Slot::Body | Slot::Saddle) || self.can_pick_up_loot(sim, i)
+    }
+
     fn new_ext(&self) -> Option<Box<dyn MobExt>> {
         Some(Box::new(NautilusExt::default()))
     }

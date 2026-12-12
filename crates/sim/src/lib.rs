@@ -23,6 +23,7 @@ mod tripwire;
 pub mod coverage;
 mod diode;
 mod dispense;
+mod dispense_behaviors;
 mod entity;
 mod explosion;
 mod falling;

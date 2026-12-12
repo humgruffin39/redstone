@@ -23,11 +23,13 @@ pub struct SulfurState {
     pub push_sound_cooldown: i32,
     /// `fuse`: -1 when not primed. Only an explosive archetype primes it.
     pub fuse: i32,
+    /// `FROM_BUCKET`.
+    pub from_bucket: bool,
 }
 
 impl Default for SulfurState {
     fn default() -> SulfurState {
-        SulfurState { pickup_timer: 0, push_sound_cooldown: 0, fuse: -1 }
+        SulfurState { pickup_timer: 0, push_sound_cooldown: 0, fuse: -1, from_bucket: false }
     }
 }
 
@@ -40,6 +42,37 @@ impl Sim {
     fn sulfur_has_body_item(&self, i: usize) -> bool {
         self.living(i).item(Slot::Body).is_some_and(|s| s.count > 0)
     }
+
+    /// `getAttachments().getAverage(EntityAttachment.PASSENGER)`: the top of its box.
+    fn sulfur_passenger_offset(&self, i: usize) -> [f64; 3] {
+        let b = self.entities[i].aabb();
+        let p = self.entities[i].pos;
+        [p[0], p[1] + (b[4] - b[1]), p[2]]
+    }
+
+    /// `SulfurCube.equipItem`: a grown cube swallows one of `held`, spitting out the block it
+    /// had unless that is the same item; the new one drops for sure when it dies and keeps
+    /// it from despawning. Returns whether it swallowed.
+    pub(crate) fn sulfur_cube_equip_item(&mut self, i: usize, held: &Stack) -> bool {
+        if self.living(i).is_baby() {
+            return false;
+        }
+        if self.sulfur_has_body_item(i) {
+            let swallowed = self.living(i).item(Slot::Body).cloned().expect("a body item");
+            if swallowed.item == held.item {
+                return false;
+            }
+            // `spawnAtLocation(level, body item, passenger offset)`.
+            let at = self.sulfur_passenger_offset(i);
+            self.spawn_item(at, swallowed, 10);
+        }
+        // `setItemSlotAndDropWhenKilled(BODY, heldItem.copyWithCount(1))`; the swallowed block's
+        // attribute changes (`collectEquipmentChanges`) come from the archetype, not copied.
+        self.mob_set_item_slot(i, Slot::Body, Some(Stack { count: 1, ..held.clone() }));
+        self.mob_set_guaranteed_drop(i, Slot::Body);
+        self.mob_mut(i).persistent = true;
+        true
+    }
 }
 
 /// `SulfurCube.isSwallowableItem`.
@@ -48,6 +81,16 @@ fn swallowable(sim: &Sim, stack: &Stack) -> bool {
 }
 
 impl MobKind for SulfurCube {
+    /// `SulfurCube.canUseSlot`: the body only alive and grown.
+    fn can_use_slot(&self, sim: &Sim, i: usize, slot: Slot) -> bool {
+        slot != Slot::Body || sim.is_alive(i) && !sim.living(i).is_baby()
+    }
+
+    /// `SulfurCube.canDispenserEquipIntoSlot`: only the body.
+    fn can_dispenser_equip_into_slot(&self, _sim: &Sim, _i: usize, slot: Slot) -> bool {
+        slot == Slot::Body
+    }
+
     /// `AbstractCubeMob.registerGoals` with `SulfurCube.addBehaviourGoals`; it targets nothing.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         sim.cube_register_base_goals(i);
@@ -61,6 +104,66 @@ impl MobKind for SulfurCube {
 
     fn construct(&self, sim: &mut Sim, i: usize) {
         sim.cube_construct(i);
+    }
+
+    /// `SulfurCube.loadFromBucketTag`: its age and age lock; then `setFromBucket(true)`.
+    fn load_from_bucket(&self, sim: &mut Sim, i: usize, tag: &std::collections::HashMap<String, rdk_core::nbt::Nbt>) {
+        use rdk_core::nbt::Nbt;
+        let age = match tag.get("age") {
+            Some(Nbt::Int(a)) => *a,
+            _ => 0,
+        };
+        sim.mob_set_age(i, age);
+        sim.mob_mut(i).age_locked = matches!(tag.get("age_locked"), Some(Nbt::Byte(b)) if *b != 0);
+        sim.cube_mut(i).sulfur.from_bucket = true;
+    }
+
+    /// `SulfurCube.requiresCustomPersistence`: also with a block swallowed or once let out of a
+    /// bucket.
+    fn requires_custom_persistence(&self, sim: &Sim, i: usize) -> bool {
+        sim.sulfur_has_body_item(i) || sim.cube(i).sulfur.from_bucket
+    }
+
+    /// `SulfurCube.canPickUpLoot`: while it has nothing swallowed.
+    fn can_pick_up_loot(&self, sim: &Sim, i: usize) -> bool {
+        !sim.sulfur_has_body_item(i)
+    }
+
+    /// `SulfurCube.canHoldItem`: a grown cube with nothing swallowed, of what it can swallow.
+    fn can_hold_item(&self, sim: &Sim, i: usize, stack: &Stack) -> bool {
+        !sim.sulfur_has_body_item(i) && swallowable(sim, stack) && !sim.living(i).is_baby()
+    }
+
+    /// `SulfurCube.pickUpItem`: one of the item goes into its body, once its pickup timer is
+    /// done.
+    fn pick_up_item(&self, sim: &mut Sim, i: usize, item: usize) {
+        let EntityKind::Item { stack, .. } = &sim.entities[item].kind else { return };
+        let stack = stack.clone();
+        if !self.can_hold_item(sim, i, &stack) || sim.cube(i).sulfur.pickup_timer > 0 {
+            return;
+        }
+        if let EntityKind::Item { stack, .. } = &mut sim.entities[item].kind {
+            stack.count -= 1;
+            if stack.count == 0 {
+                sim.entities[item].alive = false;
+            }
+        }
+        sim.mob_set_item_slot(i, Slot::Body, Some(Stack { count: 1, ..stack }));
+        sim.mob_set_guaranteed_drop(i, Slot::Body);
+    }
+
+    /// `SulfurCube.shear` of a cube `readyForShearing` (with a body item): the block comes out
+    /// at its top and it will not pick up another for 5 seconds.
+    fn shear(&self, sim: &mut Sim, i: usize, _tool: Option<&Stack>) -> bool {
+        if !sim.sulfur_has_body_item(i) {
+            return false;
+        }
+        let at = sim.sulfur_passenger_offset(i);
+        let st = sim.living(i).item(Slot::Body).cloned().expect("a body item");
+        sim.mob_set_item_slot(i, Slot::Body, None);
+        sim.spawn_item(at, st, 10);
+        sim.cube_mut(i).sulfur.pickup_timer = 100;
+        true
     }
 
     fn new_ext(&self) -> Option<Box<dyn MobExt>> {

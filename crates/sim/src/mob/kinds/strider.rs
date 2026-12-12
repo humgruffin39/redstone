@@ -138,6 +138,16 @@ impl Goal for StriderGoToLavaGoal {
 }
 
 impl MobKind for Strider {
+    /// `Strider.canUseSlot`: the saddle only alive and grown.
+    fn can_use_slot(&self, sim: &Sim, i: usize, slot: Slot) -> bool {
+        slot != Slot::Saddle || sim.is_alive(i) && !sim.living(i).is_baby()
+    }
+
+    /// `Strider.canDispenserEquipIntoSlot`: the saddle, else as `Mob`.
+    fn can_dispenser_equip_into_slot(&self, sim: &Sim, i: usize, slot: Slot) -> bool {
+        slot == Slot::Saddle || self.can_pick_up_loot(sim, i)
+    }
+
     fn copied(&self) -> bool {
         true
     }

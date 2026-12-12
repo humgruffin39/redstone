@@ -48,6 +48,7 @@ pub mod control;
 pub mod equipment;
 pub mod goal;
 pub mod goals;
+pub(crate) mod item_spawn;
 pub mod kinds;
 mod player;
 pub mod sensing;
@@ -484,6 +485,16 @@ pub trait MobKind: Debug + Sync {
     /// The end of the type's `readAdditionalSaveData`, for a mob summoned with data (a villager
     /// rebuilds its brain).
     fn loaded(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// `applyImplicitComponent` for one of the type's own components on the item it came from
+    /// (a bucket's or a spawn egg's variant), by its id: whether the type takes it.
+    fn apply_item_component(&self, _sim: &mut Sim, _i: usize, _key: &str, _value: &rdk_core::nbt::Nbt) -> bool {
+        false
+    }
+
+    /// `Bucketable.loadFromBucketTag` beyond `loadDefaultDataFromBucketTag`, then
+    /// `setFromBucket(true)`, for a mob let out of a bucket.
+    fn load_from_bucket(&self, _sim: &mut Sim, _i: usize, _tag: &std::collections::HashMap<String, rdk_core::nbt::Nbt>) {}
 
     /// What the type's `startSleeping` does after `LivingEntity.startSleeping` succeeds.
     fn started_sleeping(&self, _sim: &mut Sim, _i: usize) {}
@@ -1220,6 +1231,16 @@ pub trait MobKind: Debug + Sync {
     /// `canPickUpLoot`, for a type that overrides it (`Allay`); the mob's flag by default.
     fn can_pick_up_loot(&self, sim: &Sim, i: usize) -> bool {
         sim.mob(i).can_pick_up_loot
+    }
+
+    /// `canUseSlot`: any slot by default.
+    fn can_use_slot(&self, _sim: &Sim, _i: usize, _slot: Slot) -> bool {
+        true
+    }
+
+    /// `canDispenserEquipIntoSlot`: `Mob`'s, whether it picks up loot.
+    fn can_dispenser_equip_into_slot(&self, sim: &Sim, i: usize, _slot: Slot) -> bool {
+        self.can_pick_up_loot(sim, i)
     }
 
     /// `getPickupReach`: `ITEM_PICKUP_REACH`, 1 across and 0 up, by default.

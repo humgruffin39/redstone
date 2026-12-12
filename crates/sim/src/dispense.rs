@@ -1,7 +1,9 @@
-//! What a dispenser does with the item it fires, as `DispenserBlock.dispenseFrom` and the
-//! behaviours `DispenseItemBehavior.bootstrap` registers. Copied: placing shulker boxes, emptying
-//! and filling buckets, projectiles (`projectile.rs`), and the plain throw. Anything
-//! else is noted and left in the dispenser.
+//! What a dispenser does with the item it fires, as `DispenserBlock.dispenseFrom` picks it
+//! (`getDispenseMethod`: the item's own behaviour from `DispenseItemBehavior.bootstrap`, else
+//! equipment, a block a sulfur cube swallows, a spawn egg, or the plain throw). Here: shulker
+//! boxes, buckets, bottles, carved pumpkins, wither skulls, bone meal and the plain throw; the
+//! others are in their own files (`dispense_behaviors.rs`, `projectile.rs`, `tnt.rs`,
+//! `fire.rs`, `minecart.rs`, `boat.rs`).
 
 use crate::Sim;
 use crate::blocks::{Kind, P};
@@ -59,27 +61,20 @@ impl Sim {
         let facing = self.p.dir(s, P::Facing);
         let front = pos.offset(facing);
         let how = self.p.data.item(&st.item).map(|i| i.dispense.clone()).unwrap_or_default();
-        let item = st.item.trim_start_matches("minecraft:");
+        let item = st.item.trim_start_matches("minecraft:").to_string();
+        let item = item.as_str();
+        let mut st = st;
         let left = if how.starts_with("ShulkerBoxDispenseBehavior") {
             if self.dispenser_place(front, facing, &st) { Some(Stack { count: st.count - 1, ..st }) } else { Some(st) }
-        } else if item == "water_bucket" || item == "lava_bucket" {
-            let kind = if item == "water_bucket" { FluidKind::Water } else { FluidKind::Lava };
-            if self.empty_bucket(front, kind) {
-                // `BucketItem.playEmptySound`.
-                self.game_event_at(GameEvent::FluidPlace, front, Context::default());
-                self.consume_with_remainder(pos, slot, st, "minecraft:bucket")
-            } else {
-                self.thrown(pos, st)
-            }
+        } else if how == "DispenseItemBehavior$3" {
+            self.dispense_filled_bucket(pos, slot, front, st)
         } else if item == "glass_bottle" {
             let f = self.get(front);
             let honey = self.p.data.get(f, "honey_level").and_then(|l| l.parse::<i32>().ok());
-            if self.p.info(f).has_tag("minecraft:beehives") && honey.is_some_and(|l| l >= 5) {
-                // `releaseBeesAndResetHoneyLevel`: the bees inside are not simulated.
+            if self.p.info(f).has_tag("minecraft:beehives") && self.p.info(f).is_a("BeehiveBlock") && honey.is_some_and(|l| l >= 5) {
+                // `releaseBeesAndResetHoneyLevel(level, state, target, null, BEE_RELEASED)`.
                 self.set_block(front, self.p.data.with(f, "honey_level", "0"), flag::ALL);
-                if self.bes.get(front).is_some() {
-                    self.note(front, "lets its bees out; bees are not simulated");
-                }
+                self.beehive_empty(front, f, None, crate::mob::kinds::BeeRelease::BeeReleased);
                 self.game_event_at(GameEvent::FluidPickup, pos, Context::default());
                 self.consume_with_remainder(pos, slot, st, "minecraft:honey_bottle")
             } else if self.fluid_at(front).is_some_and(|w| w.kind == FluidKind::Water) {
@@ -107,7 +102,8 @@ impl Sim {
                 self.game_event_at(GameEvent::BlockPlace, front, Context::default());
                 Some(Stack { count: st.count - 1, ..st })
             } else {
-                self.note(pos, "puts a pumpkin on what stands in front, which the simulator does not check");
+                // `EquipmentDispenseItemBehavior.dispenseEquipment`, and nothing is thrown.
+                self.dispense_equipment(front, &mut st);
                 Some(st)
             }
         } else if item == "tnt" {
@@ -137,7 +133,8 @@ impl Sim {
                 self.try_spawn_wither(front);
                 Some(Stack { count: st.count - 1, ..st })
             } else {
-                self.note(pos, "puts a skull on what stands in front, which the simulator does not check");
+                // `EquipmentDispenseItemBehavior.dispenseEquipment`, and nothing is thrown.
+                self.dispense_equipment(front, &mut st);
                 Some(st)
             }
         } else if how.starts_with("MinecartDispenseItemBehavior") {
@@ -155,10 +152,27 @@ impl Sim {
             }
         } else if how == "ProjectileDispenseBehavior" {
             self.dispense_projectile(pos, facing, st)
-        } else if how.is_empty() || how == "equipment" {
-            if how == "equipment" {
-                self.note(pos, "puts armour on what stands in front, which the simulator does not check");
-            }
+        } else if item == "armor_stand" {
+            self.dispense_armor_stand(pos, facing, st)
+        } else if item == "chest" {
+            self.dispense_chest(pos, facing, st)
+        } else if item == "glowstone" {
+            self.dispense_glowstone(pos, facing, st)
+        } else if item == "shears" {
+            self.dispense_shears(pos, facing, st)
+        } else if item == "brush" {
+            self.dispense_brush(pos, facing, st)
+        } else if item == "honeycomb" {
+            self.dispense_honeycomb(pos, facing, st)
+        } else if item == "potion" {
+            self.dispense_potion(pos, facing, slot, st)
+        } else if how == "equipment" {
+            if self.dispense_equipment(front, &mut st) { Some(st) } else { self.thrown(pos, st) }
+        } else if how == "sulfur_cube" {
+            if self.dispense_into_sulfur_cube(front, &mut st) { Some(st) } else { self.thrown(pos, st) }
+        } else if how == "spawn_egg" {
+            self.dispense_spawn_egg(pos, facing, st)
+        } else if how.is_empty() {
             self.thrown(pos, st)
         } else {
             self.note(pos, format!("fires {item}; what that does is not simulated"));
@@ -167,6 +181,54 @@ impl Sim {
         if self.dispenser_inv(pos).is_some_and(|i| i.items[slot].as_ref() != left.as_ref()) {
             self.dispenser_set(pos, slot, left);
         }
+    }
+
+    /// `DefaultDispenseItemBehavior.execute`, as the behaviours that fall back on it call it.
+    pub(crate) fn dispense_thrown(&mut self, pos: Pos, st: Stack) -> Option<Stack> {
+        self.thrown(pos, st)
+    }
+
+    /// `consumeWithRemainder`, as the behaviours elsewhere call it.
+    pub(crate) fn dispense_consume_with_remainder(&mut self, pos: Pos, slot: usize, st: Stack, remainder: &str) -> Option<Stack> {
+        self.consume_with_remainder(pos, slot, st, remainder)
+    }
+
+    /// The filled bucket behaviour: the bucket is emptied in front (`emptyContents`): water or
+    /// lava poured, powder snow placed in air, a mob bucket's water poured (with no
+    /// `fluid_place`, its own sound instead) and its mob let out (`checkExtraContent`); a sulfur
+    /// cube bucket holds no water. It leaves an empty bucket; when it cannot be emptied it is
+    /// thrown. Returns what stays in the slot.
+    fn dispense_filled_bucket(&mut self, pos: Pos, slot: usize, front: Pos, st: Stack) -> Option<Stack> {
+        let item = st.item.trim_start_matches("minecraft:").to_string();
+        let emptied = match item.as_str() {
+            "water_bucket" | "lava_bucket" => {
+                let kind = if item == "water_bucket" { FluidKind::Water } else { FluidKind::Lava };
+                let done = self.empty_bucket(front, kind);
+                if done {
+                    // `BucketItem.playEmptySound`.
+                    self.game_event_at(GameEvent::FluidPlace, front, Context::default());
+                }
+                done
+            }
+            "powder_snow_bucket" => {
+                // `SolidBucketItem.emptyContents`.
+                let done = crate::world::in_bounds(front) && self.is_air(self.get(front));
+                if done {
+                    let b = self.p.data.block_index("minecraft:powder_snow").expect("powder snow");
+                    self.set_block(front, self.p.data.blocks[b as usize].default_state, flag::ALL);
+                    self.game_event_at(GameEvent::FluidPlace, front, Context::default());
+                }
+                done
+            }
+            // `MobBucketItem.emptyContents` with no fluid: only its sound.
+            "sulfur_cube_bucket" => true,
+            _ => self.empty_bucket(front, FluidKind::Water),
+        };
+        if !emptied {
+            return self.thrown(pos, st);
+        }
+        self.mob_bucket_spawn(&st, front);
+        self.consume_with_remainder(pos, slot, st, "minecraft:bucket")
     }
 
     /// `DefaultDispenseItemBehavior.execute`: one item flies out.

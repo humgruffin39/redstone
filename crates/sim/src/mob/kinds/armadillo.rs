@@ -5,7 +5,7 @@
 
 use crate::Sim;
 use crate::entity::intersects;
-use crate::living::DamageSource;
+use crate::living::{DamageSource, Slot};
 use crate::loot::LootParams;
 use crate::mob::brain::behaviors::{
     animal_make_love, animal_panic, baby_follow_adult, count_down_cooldown_ticks, follow_temptation,
@@ -299,7 +299,41 @@ fn armadillo_food(sim: &Sim, s: &Stack) -> bool {
     item_in_tag(sim, s, "minecraft:armadillo_food")
 }
 
+impl Sim {
+    /// `Armadillo.brushOffScute(interactingEntity, tool)`: a grown armadillo drops what the
+    /// `brush/armadillo` table gives where it stands, and makes an `entity_interact` game event.
+    /// Returns whether it was brushed.
+    pub(crate) fn armadillo_brush_off_scute(&mut self, i: usize) -> bool {
+        if self.living(i).is_baby() {
+            return false;
+        }
+        // `dropFromEntityInteractLootTable(level, ARMADILLO_BRUSH, ..., this::spawnAtLocation)`.
+        let params = crate::mob::kinds::farm_util::mob_loot_params(self, i);
+        for st in self.loot_table("minecraft:brush/armadillo", &params) {
+            let at = self.entities[i].pos;
+            self.spawn_item(at, st, 10);
+        }
+        self.entity_event(i, GameEvent::EntityInteract, None);
+        true
+    }
+}
+
 impl MobKind for Armadillo {
+    /// `Armadillo.mobInteract`: a brush takes a scute off a grown armadillo; a scared one turns
+    /// every other click away; else `Animal`'s.
+    fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
+        let brush = sim.living(player).item(hand).is_some_and(|s| s.item == "minecraft:brush" && s.count > 0);
+        if brush && sim.armadillo_brush_off_scute(i) {
+            // `itemStack.hurtAndBreak(16, player, hand)`: players' items do not wear in the
+            // simulator.
+            return true;
+        }
+        if is_scared(sim, i) {
+            return false;
+        }
+        sim.animal_mob_interact(i, player, hand)
+    }
+
     /// `playEatingSound`: `makeSound(ARMADILLO_EAT)`.
     fn play_eating_sound(&self, sim: &mut Sim, i: usize) {
         sim.voice_pitch(i);

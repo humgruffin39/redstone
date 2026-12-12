@@ -303,6 +303,36 @@ impl MobKind for Axolotl {
         true
     }
 
+    /// `Axolotl.applyImplicitComponent`: its variant.
+    fn apply_item_component(&self, sim: &mut Sim, i: usize, key: &str, value: &Nbt) -> bool {
+        if key != "minecraft:axolotl/variant" {
+            return false;
+        }
+        if let Nbt::String(name) = value
+            && let Some(k) = VARIANTS.iter().position(|v| v.0 == name.trim_start_matches("minecraft:"))
+        {
+            ext_mut(sim, i).variant = k;
+        }
+        true
+    }
+
+    /// `Axolotl.loadFromBucketTag`: its age, age lock and hunting cooldown; then
+    /// `setFromBucket(true)`.
+    fn load_from_bucket(&self, sim: &mut Sim, i: usize, tag: &std::collections::HashMap<String, Nbt>) {
+        let age = match tag.get("Age") {
+            Some(Nbt::Int(a)) => *a,
+            _ => 0,
+        };
+        sim.mob_set_age(i, age);
+        sim.mob_mut(i).age_locked = matches!(tag.get("AgeLocked"), Some(Nbt::Byte(b)) if *b != 0);
+        let b = sim.brain_mut(i);
+        match tag.get("HuntingCooldown") {
+            Some(Nbt::Long(t)) => b.set_with_expiry(Memory::HasHuntingCooldown, MemoryValue::Bool(true), *t),
+            _ => b.erase(Memory::HasHuntingCooldown),
+        }
+        ext_mut(sim, i).from_bucket = true;
+    }
+
     fn new_ext(&self) -> Option<Box<dyn MobExt>> {
         Some(Box::new(AxolotlExt::default()))
     }

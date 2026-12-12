@@ -181,9 +181,8 @@ impl Sim {
             "RespawnAnchorBlock" => {
                 let charges = self.p.data.get(s, "charges").and_then(|c| c.parse::<u32>().ok()).unwrap_or(0);
                 if is(held, "minecraft:glowstone") && charges < 4 {
-                    // `charge`.
-                    let n = self.p.data.with(s, "charges", &(charges + 1).to_string());
-                    self.set_block(pos, n, flag::ALL);
+                    // `charge(player, level, pos, state)`; the player is not an entity here.
+                    self.respawn_anchor_charge(pos, s, None);
                     ItemUse::Done(true)
                 } else {
                     ItemUse::TryEmptyHand

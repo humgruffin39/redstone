@@ -308,6 +308,11 @@ fn handle_eating(sim: &mut Sim, i: usize) {
 }
 
 impl MobKind for Panda {
+    /// `Panda.canDispenserEquipIntoSlot`: only the main hand, and only when it picks up loot.
+    fn can_dispenser_equip_into_slot(&self, sim: &Sim, i: usize, slot: Slot) -> bool {
+        slot == Slot::MainHand && self.can_pick_up_loot(sim, i)
+    }
+
     /// `Panda.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let float = FloatGoal::new(sim, i);

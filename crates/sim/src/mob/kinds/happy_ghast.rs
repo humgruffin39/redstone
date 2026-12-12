@@ -172,6 +172,16 @@ fn happy_ghast_tempts(sim: &Sim, me: usize, stack: &crate::world::Stack) -> bool
 }
 
 impl MobKind for HappyGhast {
+    /// `HappyGhast.canUseSlot`: the body only alive and grown.
+    fn can_use_slot(&self, sim: &Sim, i: usize, slot: Slot) -> bool {
+        slot != Slot::Body || sim.is_alive(i) && !sim.living(i).is_baby()
+    }
+
+    /// `HappyGhast.canDispenserEquipIntoSlot`: only the body.
+    fn can_dispenser_equip_into_slot(&self, _sim: &Sim, _i: usize, slot: Slot) -> bool {
+        slot == Slot::Body
+    }
+
     /// `HappyGhast.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let float = FloatGoal::new(sim, i);

@@ -7,6 +7,7 @@
 use crate::Sim;
 use crate::entity::EntityKind;
 use crate::living::{DamageSource, Slot};
+use crate::vibration::GameEvent;
 use crate::world::Stack;
 use rdk_core::Pos;
 use rdk_core::nbt::{Nbt, from_snbt, to_snbt};
@@ -141,7 +142,7 @@ fn enchantment_count(st: &Stack) -> usize {
 }
 
 /// `ItemStack.isDamageableItem`: it has a most damage and is not unbreakable.
-fn damageable(sim: &Sim, st: &Stack) -> bool {
+pub(crate) fn damageable(sim: &Sim, st: &Stack) -> bool {
     sim.p.data.item(&st.item).is_some_and(|i| i.max_damage > 0) && !components(st).contains_key("minecraft:unbreakable")
 }
 
@@ -193,6 +194,71 @@ pub(crate) fn equippable_slot(item: &str) -> Option<Slot> {
 }
 
 impl Sim {
+    /// `Equippable.canBeEquippedBy`: the entity types an item's `allowedEntities` names, hard-coded
+    /// from `Items` and `Equippable`; any type for the rest.
+    pub(crate) fn equippable_allows(&self, st: &Stack, i: usize) -> bool {
+        let id = st.item.as_str();
+        let ty = self.living(i).id.as_str();
+        if id == "minecraft:saddle" {
+            self.entity_type_is(i, "minecraft:can_equip_saddle")
+        } else if id.ends_with("_horse_armor") {
+            self.entity_type_is(i, "minecraft:can_wear_horse_armor")
+        } else if id.ends_with("_harness") {
+            self.entity_type_is(i, "minecraft:can_equip_harness")
+        } else if id.ends_with("nautilus_armor") {
+            self.entity_type_is(i, "minecraft:can_wear_nautilus_armor")
+        } else if id == "minecraft:wolf_armor" {
+            ty == "minecraft:wolf"
+        } else if crate::mob::goals::item_in_tag(self, st, "minecraft:wool_carpets") {
+            // `Equippable.llamaSwag`.
+            matches!(ty, "minecraft:llama" | "minecraft:trader_llama")
+        } else {
+            true
+        }
+    }
+
+    /// `canUseSlot`: an armor stand has no body or saddle slot and none it has disabled
+    /// (`isDisabled`: by its bits, and the hands unless it shows its arms); a mob as its type
+    /// says; anything else uses every slot.
+    pub(crate) fn living_can_use_slot(&self, i: usize, slot: Slot) -> bool {
+        if let Some(a) = &self.living(i).armor_stand {
+            // `EquipmentSlot.getFilterBit(0)`.
+            let bit = match slot {
+                Slot::MainHand => 0,
+                Slot::OffHand => 5,
+                Slot::Feet => 1,
+                Slot::Legs => 2,
+                Slot::Chest => 3,
+                Slot::Head => 4,
+                Slot::Body => 6,
+                Slot::Saddle => 7,
+            };
+            let hand = matches!(slot, Slot::MainHand | Slot::OffHand);
+            let disabled = a.disabled_slots & (1 << bit) != 0 || hand && !a.show_arms;
+            return !matches!(slot, Slot::Body | Slot::Saddle) && !disabled;
+        }
+        if self.is_mob(i) {
+            return self.mob_kind(i).can_use_slot(self, i, slot);
+        }
+        true
+    }
+
+    /// `LivingEntity.canEquipWithDispenser`: an entity alive and not watching takes an
+    /// equippable item into its slot when it can use that slot, the item may go on its type,
+    /// the slot is empty, and `canDispenserEquipIntoSlot` lets it.
+    pub(crate) fn can_equip_with_dispenser(&self, i: usize, st: &Stack) -> bool {
+        if !self.is_alive(i) || self.is_spectator(i) {
+            return false;
+        }
+        // Every `Equippable` the game makes is `dispensable`.
+        let Some(slot) = equippable_slot(&st.item) else { return false };
+        if !self.living_can_use_slot(i, slot) || !self.equippable_allows(st, i) {
+            return false;
+        }
+        let empty = self.living(i).item(slot).is_none_or(|s| s.count == 0);
+        empty && (!self.is_mob(i) || self.mob_kind(i).can_dispenser_equip_into_slot(self, i, slot))
+    }
+
     /// `ServerLevel.getCurrentDifficultyAt(pos)`: the overworld clock, the chunk's inhabited
     /// time and the moon. The simulator does not count how long players stayed in a chunk, so
     /// the inhabited time is 0.
@@ -217,11 +283,49 @@ impl Sim {
         self.mob_set_drop_chance(i, slot, 2.0);
     }
 
-    /// `setItemSlot`, then the type's `onEquipItem`.
+    /// `setItemSlot` and `onEquipItem`, then what the type's own `setItemSlot` adds.
     pub fn mob_set_item_slot(&mut self, i: usize, slot: Slot, stack: Option<Stack>) {
-        self.living_mut(i).equipment[slot as usize] = stack;
+        let old = std::mem::replace(&mut self.living_mut(i).equipment[slot as usize], stack.clone());
+        self.living_on_equip_item(i, slot, old.as_ref(), stack.as_ref());
         let kind = self.mob_kind(i);
         kind.on_equip_item(self, i, slot);
+    }
+
+    /// `LivingEntity.setItemSlot` for any living entity: a mob's type may add to it.
+    pub(crate) fn living_set_item_slot(&mut self, i: usize, slot: Slot, stack: Option<Stack>) {
+        if self.is_mob(i) {
+            self.mob_set_item_slot(i, slot, stack);
+            return;
+        }
+        let old = std::mem::replace(&mut self.living_mut(i).equipment[slot as usize], stack.clone());
+        self.living_on_equip_item(i, slot, old.as_ref(), stack.as_ref());
+    }
+
+    /// `LivingEntity.onEquipItem`: once past its first tick, a new item (by kind and
+    /// components) plays its equip sound when it is equippable in that slot, whose seed is
+    /// drawn from the entity's generator unless it is silent, and makes an `equip` game event
+    /// (`unequip` for an item that is not equippable or none); a player makes one only for
+    /// armor. A spectator does neither.
+    pub(crate) fn living_on_equip_item(&mut self, i: usize, slot: Slot, old: Option<&Stack>, new: Option<&Stack>) {
+        let (old, new) = (old.filter(|s| s.count > 0), new.filter(|s| s.count > 0));
+        let same = match (old, new) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.item == b.item && a.components == b.components,
+            _ => false,
+        };
+        if same || self.entities[i].first_tick || self.is_spectator(i) {
+            return;
+        }
+        let own = new.and_then(|s| equippable_slot(&s.item));
+        if !self.living(i).silent && own == Some(slot) {
+            // RANDOM: `playSeededSound(..., this.random.nextLong())`.
+            self.entities[i].random.next_long();
+        }
+        let player = self.player_state(i).is_some();
+        if !player || matches!(slot, Slot::Feet | Slot::Legs | Slot::Chest | Slot::Head) {
+            let ev = if own.is_some() { GameEvent::Equip } else { GameEvent::Unequip };
+            self.entity_event(i, ev, None);
+        }
     }
 
     /// `Mob.populateDefaultEquipmentSlots`: now and then armor of a drawn material, the head
@@ -320,6 +424,25 @@ impl Sim {
             let uid = self.entities[i].uid;
             let ctx = crate::vibration::Context::of(Some(crate::vibration::Source::Entity(uid)), None);
             self.game_event(crate::vibration::GameEvent::Unequip, at, ctx);
+        }
+    }
+
+    /// `ItemStack.hurtAndBreak(amount, level, null, onBreak)` of an item no one holds, as a
+    /// dispenser's shears or brush: its damage goes up, at most to its most, and at its most it
+    /// breaks (one fewer).
+    pub(crate) fn hurt_and_break_unowned(&mut self, st: &mut Stack, amount: i32, at: Pos) {
+        if !damageable(self, st) || amount <= 0 {
+            return;
+        }
+        if crate::loot::enchantment_level(Some(st), "minecraft:unbreaking") > 0 {
+            // `EnchantmentHelper.processDurabilityChange`.
+            self.note(at, "unbreaking may spare a dispensed tool, on draws that are not copied");
+        }
+        let max = self.p.data.item(&st.item).map_or(0, |it| it.max_damage);
+        let d = (damage_value(st) + amount).clamp(0, max);
+        set_damage_value(st, d);
+        if d >= max {
+            st.count = st.count.saturating_sub(1);
         }
     }
 

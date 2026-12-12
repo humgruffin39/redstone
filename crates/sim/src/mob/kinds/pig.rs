@@ -55,6 +55,16 @@ fn pig_food(sim: &Sim, s: &Stack) -> bool {
 }
 
 impl MobKind for Pig {
+    /// `Pig.canUseSlot`: the saddle only alive and grown.
+    fn can_use_slot(&self, sim: &Sim, i: usize, slot: Slot) -> bool {
+        slot != Slot::Saddle || sim.is_alive(i) && !sim.living(i).is_baby()
+    }
+
+    /// `Pig.canDispenserEquipIntoSlot`: the saddle, else as `Mob`.
+    fn can_dispenser_equip_into_slot(&self, sim: &Sim, i: usize, slot: Slot) -> bool {
+        slot == Slot::Saddle || self.can_pick_up_loot(sim, i)
+    }
+
     /// `playEatingSound`: `makeSound` of its sound set's eating sound.
     fn play_eating_sound(&self, sim: &mut Sim, i: usize) {
         sim.voice_pitch(i);

@@ -455,6 +455,58 @@ fn pufferfish_touch(sim: &mut Sim, i: usize, j: usize) {
 }
 
 impl MobKind for Fish {
+    /// `Salmon.applyImplicitComponent` (its size) and `TropicalFish`'s (its pattern and two
+    /// colours, each put into the packed variant on its own).
+    fn apply_item_component(&self, sim: &mut Sim, i: usize, key: &str, value: &Nbt) -> bool {
+        let Nbt::String(name) = value else { return false };
+        let name = name.trim_start_matches("minecraft:");
+        match (self.0, key) {
+            (FishType::Salmon, "minecraft:salmon/size") => {
+                let v = [SalmonVariant::Small, SalmonVariant::Medium, SalmonVariant::Large].into_iter().find(|v| v.name() == name);
+                if let Some(v) = v {
+                    ext_mut(sim, i).salmon_variant = v;
+                }
+                true
+            }
+            (FishType::TropicalFish, "minecraft:tropical_fish/pattern") => {
+                let v = ext(sim, i).tropical_variant;
+                let (b, c) = tropical_colors(v);
+                if let Some(p) = TROPICAL_PATTERNS.iter().find(|p| p.0 == name) {
+                    ext_mut(sim, i).tropical_variant = pack_tropical_variant(p.1, b as i32, c as i32);
+                }
+                true
+            }
+            (FishType::TropicalFish, "minecraft:tropical_fish/base_color" | "minecraft:tropical_fish/pattern_color") => {
+                let v = ext(sim, i).tropical_variant;
+                let (mut b, mut c) = tropical_colors(v);
+                if let Some(k) = DYE_COLORS.iter().position(|d| *d == name) {
+                    if key.ends_with("base_color") {
+                        b = k;
+                    } else {
+                        c = k;
+                    }
+                    let pattern = TROPICAL_PATTERNS[tropical_pattern(v)].1;
+                    ext_mut(sim, i).tropical_variant = pack_tropical_variant(pattern, b as i32, c as i32);
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// `AbstractFish.loadFromBucketTag` (nothing of its own) or `Tadpole`'s (its age and age
+    /// lock), then `setFromBucket(true)`, which a tadpole ignores.
+    fn load_from_bucket(&self, sim: &mut Sim, i: usize, tag: &std::collections::HashMap<String, Nbt>) {
+        if self.0 == FishType::Tadpole {
+            if let Some(Nbt::Int(a)) = tag.get("Age") {
+                ext_mut(sim, i).age = *a;
+            }
+            ext_mut(sim, i).age_locked = matches!(tag.get("AgeLocked"), Some(Nbt::Byte(b)) if *b != 0);
+            return;
+        }
+        ext_mut(sim, i).from_bucket = true;
+    }
+
     /// `AbstractFish.registerGoals` (panic, keeping away from players who are not spectators,
     /// swimming about), then `AbstractSchoolingFish`'s flock goal, which draws its first wait, or
     /// `Pufferfish`'s puff goal.
