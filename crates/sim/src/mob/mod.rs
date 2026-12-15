@@ -46,6 +46,7 @@ mod classes;
 pub mod container;
 pub mod control;
 pub mod equipment;
+pub mod inventory;
 pub mod goal;
 pub mod goals;
 pub(crate) mod item_spawn;

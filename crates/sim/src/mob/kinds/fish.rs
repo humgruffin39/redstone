@@ -875,8 +875,7 @@ impl Sim {
     }
 
     /// A player `player` touches pufferfish `fish` (`Pufferfish.playerTouch`, which the
-    /// player's own `aiStep` calls for what its box meets; players do not tick in the
-    /// simulator, so a caller decides when). A puffed-up fish stings: 1 more damage than its
+    /// player's own `aiStep` calls for what its box meets). A puffed-up fish stings: 1 more damage than its
     /// puff state, and poison for 3 seconds a state. Returns whether the player was hurt.
     pub fn pufferfish_touch_player(&mut self, fish: u64, player: u64) -> bool {
         let (Some(i), Some(j)) = (self.index_of(fish), self.index_of(player)) else { return false };

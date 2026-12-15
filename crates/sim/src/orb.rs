@@ -3,7 +3,8 @@
 //! in (`unstuckIfPossible`, with `CollisionGetter.findFreePosition`); then falling, floating,
 //! sliding and bouncing, merging with orbs whose id matches theirs, and gone after 6000 ticks.
 //!
-//! There are no players, so an orb follows no one and is never picked up.
+//! An orb follows the nearest player within 8 blocks, which takes it in its own tick (see
+//! [`crate::mob::inventory`]).
 
 use crate::Sim;
 use crate::entity::{Aabb, EntityKind, cell, len_sqr, normalize};
@@ -119,7 +120,7 @@ impl Sim {
     /// from its own generator, turned to go along `roughly`, put a quarter block that way, and
     /// pushed out of a block it starts in.
     pub(crate) fn new_orb(&mut self, at: [f64; 3], roughly: [f64; 3], value: i32) -> usize {
-        let i = self.add_entity(EntityKind::ExperienceOrb { value, count: 1, age: 0 }, at, [0.0; 3]);
+        let i = self.add_entity(EntityKind::ExperienceOrb { value, count: 1, age: 0, following: None }, at, [0.0; 3]);
         let r = &mut self.entities[i].random;
         // RANDOM: `this.setYRot(this.random.nextFloat() * 360.0F)`.
         r.next_float();
@@ -220,11 +221,11 @@ impl Sim {
     /// Puts an experience orb of `value` at `at` and still, as `/summon` would. Its id is the
     /// next entity id.
     pub fn summon_experience_orb(&mut self, at: [f64; 3], value: i32) -> u64 {
-        let i = self.add_entity(EntityKind::ExperienceOrb { value, count: 1, age: 0 }, at, [0.0; 3]);
+        let i = self.add_entity(EntityKind::ExperienceOrb { value, count: 1, age: 0, following: None }, at, [0.0; 3]);
         self.entities[i].uid
     }
 
-    /// `ExperienceOrb.tick` on the server, with no player to follow.
+    /// `ExperienceOrb.tick` on the server.
     pub(crate) fn orb_tick(&mut self, i: usize) {
         if !self.base_tick(i) {
             return;
@@ -251,9 +252,11 @@ impl Sim {
         if self.entities[i].ticks % 20 == 1 {
             self.orb_scan_for_merges(i);
         }
-        // `followNearbyPlayer` finds no player; with none to follow, an orb stuck in a block that
-        // would still be stuck after its move is pushed toward open space.
-        if colliding {
+        self.orb_follow_nearby_player(i);
+        // With no player to follow, an orb stuck in a block that would still be stuck after its
+        // move is pushed toward open space.
+        let following = matches!(self.entities[i].kind, EntityKind::ExperienceOrb { following: Some(_), .. });
+        if !following && colliding {
             let b = self.entities[i].aabb();
             let v = self.entities[i].vel;
             let moved = [b[0] + v[0], b[1] + v[1], b[2] + v[2], b[3] + v[0], b[4] + v[1], b[5] + v[2]];
@@ -285,6 +288,49 @@ impl Sim {
                 self.entities[i].alive = false;
             }
         }
+    }
+
+    /// `followNearbyPlayer`: a player that is gone, a spectator or more than 8 blocks off is
+    /// let go of, and the nearest within 8 that is no spectator and not dying taken up; the orb
+    /// speeds toward half the player's eye height, the more the closer.
+    fn orb_follow_nearby_player(&mut self, i: usize) {
+        let EntityKind::ExperienceOrb { following, .. } = self.entities[i].kind else { return };
+        let me = self.entities[i].pos;
+        let dist = |s: &Sim, j: usize| {
+            let p = s.entities[j].pos;
+            (p[0] - me[0]).powi(2) + (p[1] - me[1]).powi(2) + (p[2] - me[2]).powi(2)
+        };
+        let mut f = following.and_then(|u| self.index_of(u)).filter(|&j| self.is_living(j) && self.is_player(j));
+        if f.is_none_or(|j| self.is_spectator(j) || dist(self, j) > 64.0) {
+            // `getNearestPlayer(this, 8.0)`: no spectators, the nearest under 8 blocks.
+            let mut best: Option<(usize, f64)> = None;
+            for j in self.player_indices() {
+                if self.is_spectator(j) {
+                    continue;
+                }
+                let d = dist(self, j);
+                if d < 64.0 && best.is_none_or(|b| d < b.1) {
+                    best = Some((j, d));
+                }
+            }
+            f = best.map(|b| b.0).filter(|&j| !self.living(j).dead_or_dying());
+        }
+        let uid = f.map(|j| self.entities[j].uid);
+        if let EntityKind::ExperienceOrb { following, .. } = &mut self.entities[i].kind {
+            *following = uid;
+        }
+        let Some(j) = f else { return };
+        let p = self.entities[j].pos;
+        let eye = self.living(j).eye_height() as f64;
+        let d = [p[0] - me[0], p[1] + eye / 2.0 - me[1], p[2] - me[2]];
+        let length = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+        let power = 1.0 - length.sqrt() / 8.0;
+        let n = normalize(d);
+        let s = power * power * 0.1;
+        let v = &mut self.entities[i].vel;
+        v[0] += n[0] * s;
+        v[1] += n[1] * s;
+        v[2] += n[2] * s;
     }
 
     /// `ExperienceOrb.scanForMerges`: orbs of the same value within half a block whose ids are

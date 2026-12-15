@@ -265,22 +265,14 @@ impl Sim {
         c.was_on_ground = on_ground;
         // `decreaseSquish`.
         c.target_squish *= if cube == CubeType::MagmaCube { 0.9 } else { 0.6 };
-        if self.cube_can_deal_damage(i) {
-            self.cube_note_player_touch(i);
-        }
     }
 
-    /// `playerTouch`: a player's own tick touches what is near it; the simulator's players do
-    /// not tick.
-    fn cube_note_player_touch(&mut self, i: usize) {
-        let me = self.entities[i].aabb();
-        let touching = self.player_indices().into_iter().any(|j| {
-            let b = crate::mob::sensing::inflate(&self.entities[j].aabb(), 1.0, 0.5, 1.0);
-            crate::entity::intersects(&b, &me)
-        });
-        if touching {
-            let p = self.entities[i].block_pos();
-            self.note(p, "a player touching a cube mob is hurt from the player's own tick, which the simulator does not run");
+    /// `playerTouch` of cube mob `i` by player `player`, from the player's own tick: it hurts
+    /// the player if it can (`dealDamage`). A sulfur cube's `playerPush` scales its push by how
+    /// fast the player's client says it moves, which here is not at all: it pushes nothing.
+    pub(crate) fn cube_player_touch(&mut self, i: usize, player: usize) {
+        if self.cube_can_deal_damage(i) {
+            self.cube_deal_damage(i, player);
         }
     }
 

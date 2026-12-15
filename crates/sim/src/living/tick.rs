@@ -454,12 +454,24 @@ impl Sim {
                 return;
             }
         }
+        let player = self.is_player(i);
         if mob {
             self.mob_ai_step_pre(i);
+        }
+        if player {
+            // `Player.aiStep`: `tickRegeneration` first.
+            self.player_tick_regeneration(i);
         }
         self.living_ai_step(i);
         if mob && self.entities[i].alive && self.is_living(i) {
             self.mob_ai_step_post(i);
+        }
+        if player && self.entities[i].alive && self.is_living(i) {
+            // The end of `Player.aiStep`: the head turns with the body's yaw, and it touches
+            // what is near it.
+            let l = self.living_mut(i);
+            l.y_head_rot = l.y_rot;
+            self.player_touch_around(i);
         }
     }
 

@@ -273,7 +273,7 @@ pub(crate) fn upgrade_enchantments(st: &mut Stack, adds: &[(String, i32)]) {
 
 impl Sim {
     /// The entries of `component` in enchantment `id`'s effects.
-    fn ench_effects(&self, id: &str, component: &str) -> Vec<Value> {
+    pub(crate) fn ench_effects(&self, id: &str, component: &str) -> Vec<Value> {
         let Some(e) = self.p.data.enchantments.get(id) else { return Vec::new() };
         match e.effects.get(component) {
             Some(Value::Array(a)) => a.clone(),
@@ -283,7 +283,7 @@ impl Sim {
     }
 
     /// `Enchantment.matchingSlot`.
-    fn ench_matches_slot(&self, id: &str, slot: Slot) -> bool {
+    pub(crate) fn ench_matches_slot(&self, id: &str, slot: Slot) -> bool {
         self.p.data.enchantments.get(id).is_some_and(|e| e.slots.iter().any(|g| group_holds(g, slot)))
     }
 
@@ -1200,8 +1200,9 @@ impl Sim {
                 self.note(at, format!("an enchantment runs the function {f}, which the simulator does not run"));
             }
             "minecraft:apply_exhaustion" => {
+                // `ApplyExhaustion`: `causeFoodExhaustion` of a player.
                 if self.is_player(target) {
-                    self.note(at, "an enchantment tires a player, whose food the simulator does not keep");
+                    self.player_exhaust(target, lv("amount"));
                 }
             }
             "minecraft:apply_impulse" => {
@@ -1406,6 +1407,11 @@ impl Sim {
     /// the level's generator.
     pub(crate) fn ench_durability_change(&mut self, st: &Stack, amount: i32, at: [f64; 3]) -> i32 {
         self.ench_item_value(st, "minecraft:item_damage", amount as f32, at) as i32
+    }
+
+    /// `EnchantmentHelper.modifyDurabilityToRepairFromXp` (`repair_with_xp`): at least nothing.
+    pub(crate) fn ench_repair_from_xp(&mut self, st: &Stack, amount: i32, at: [f64; 3]) -> i32 {
+        (self.ench_item_value(st, "minecraft:repair_with_xp", amount as f32, at) as i32).max(0)
     }
 
     /// `EnchantmentHelper.processAmmoUse` (`ammo_use`), with the ammo as the tool.

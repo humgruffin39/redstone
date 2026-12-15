@@ -226,6 +226,9 @@ pub struct Rules {
     pub advance_time: bool,
     /// The game rule `advance_weather`: whether the weather changes by itself.
     pub advance_weather: bool,
+    /// The game rule `natural_health_regeneration`: whether players heal as their food lets
+    /// them.
+    pub natural_health_regeneration: bool,
     /// The game rule `max_snow_accumulation_height`: the most layers snowfall builds up.
     pub max_snow_accumulation_height: i32,
     /// The biome's climate (`Biome.ClimateSettings`), which the simulator cannot see and takes
@@ -253,6 +256,7 @@ impl Default for Rules {
             piglins_zombify: true,
             advance_time: true,
             advance_weather: true,
+            natural_health_regeneration: true,
             max_snow_accumulation_height: 1,
             biome: Climate::default(),
         }
@@ -309,6 +313,7 @@ impl Rules {
             piglins_zombify: true,
             advance_time: s.game_rule("advance_time") != Some("false"),
             advance_weather: s.game_rule("advance_weather") != Some("false"),
+            natural_health_regeneration: s.game_rule("natural_health_regeneration") != Some("false"),
             max_snow_accumulation_height: s
                 .game_rule("max_snow_accumulation_height")
                 .and_then(|v| v.parse().ok())

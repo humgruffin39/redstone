@@ -71,7 +71,13 @@ pub enum EntityKind {
     Attached(Box<crate::attached::Attached>),
     /// `ExperienceOrb`: its `value`, how many orbs it stands for (`count`) and its `age`; its
     /// `health` is the entity's.
-    ExperienceOrb { value: i32, count: i32, age: i32 },
+    ExperienceOrb {
+        value: i32,
+        count: i32,
+        age: i32,
+        /// `followingPlayer`, by entity id.
+        following: Option<u64>,
+    },
     /// `AreaEffectCloud`.
     AreaEffectCloud(Box<crate::still::Cloud>),
     /// `LightningBolt`: `life`, `seed`, `flashes`, `visualOnly` and `blocksSetOnFire`.

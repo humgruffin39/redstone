@@ -180,8 +180,12 @@ fn a_piglin_takes_a_gold_ingot_admires_it_and_barters() {
     t.sim.run(130);
     assert_eq!(t.held(p, Slot::OffHand), None);
     assert!(!t.has_memory(p, Memory::AdmiringItem));
-    assert!(!t.items().is_empty(), "it threw something for the ingot");
-    assert!(t.items().iter().all(|(i, _)| i != "minecraft:gold_ingot"));
+    // What it throws goes toward the player, who picks it up once its pickup delay is out.
+    let mut got: Vec<String> = t.items().into_iter().map(|(i, _)| i).collect();
+    let inv = t.sim.player_inventory(pl);
+    got.extend(inv.iter().enumerate().filter(|&(n, _)| n != 0).filter_map(|(_, s)| s.as_ref().map(|s| s.item.clone())));
+    assert!(!got.is_empty(), "it threw something for the ingot");
+    assert!(got.iter().all(|i| i != "minecraft:gold_ingot"));
 }
 
 /// A baby piglin admires nothing a player hands it (`canAdmire` wants an adult).

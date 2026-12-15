@@ -1,7 +1,8 @@
-//! A minimal `Player`: a living entity of type `minecraft:player` that stands where it is put,
-//! holds items, and can be creative, a spectator or crouching, so that mobs can see, follow,
-//! be tempted by and attack it. It does not tick: a server moves players only as their clients
-//! say, and the simulator has no client.
+//! A `Player`: a living entity of type `minecraft:player` that stands where it is put, holds
+//! items, and can be creative, a spectator or crouching, so that mobs can see, follow, be
+//! tempted by and attack it. It ticks after the level as a server player does, but goes back
+//! where it was each tick: a server moves players only as their clients say, and the simulator
+//! has no client. What it keeps and touches is in [`crate::mob::inventory`].
 
 use crate::Sim;
 use crate::entity::EntityKind;
@@ -23,6 +24,14 @@ pub struct PlayerState {
     pub warden_tracker: crate::sculk::WardenSpawnTracker,
     /// `Player.cooldowns`.
     pub cooldowns: crate::living::ItemCooldowns,
+    /// `Player.inventory`: see [`crate::mob::inventory`].
+    pub inventory: crate::mob::inventory::Inventory,
+    /// `Player.foodData`.
+    pub food: crate::mob::inventory::FoodData,
+    /// `experienceLevel`, `experienceProgress`, `totalExperience` and the score.
+    pub experience: crate::mob::inventory::Experience,
+    /// `takeXpDelay`: ticks before it takes another experience orb.
+    pub take_xp_delay: i32,
 }
 
 /// Options for [`Sim::add_player`].
@@ -67,6 +76,10 @@ impl Sim {
             swimming: false,
             warden_tracker: Default::default(),
             cooldowns: Default::default(),
+            inventory: Default::default(),
+            food: Default::default(),
+            experience: Default::default(),
+            take_xp_delay: 0,
         });
         l.equipment[Slot::MainHand as usize] = opts.main_hand.clone();
         l.equipment[Slot::OffHand as usize] = opts.off_hand.clone();
@@ -126,6 +139,12 @@ impl Sim {
             let l = self.living(i);
             let (y_rot, x_rot, head) = (l.y_rot, l.x_rot, l.y_head_rot);
             let uid = self.entities[i].uid;
+            // `Player.tick` counts down `takeXpDelay` first.
+            if let Some(p) = self.living_mut(i).player.as_mut()
+                && p.take_xp_delay > 0
+            {
+                p.take_xp_delay -= 1;
+            }
             self.living_tick(i);
             let Some(i) = self.index_of(uid) else { continue };
             if !self.is_living(i) {
@@ -143,6 +162,12 @@ impl Sim {
             }
             if let Some(p) = self.living_mut(i).player.as_mut() {
                 p.cooldowns.tick();
+            }
+            // `foodData.tick`, after `Player.tick`.
+            self.player_food_tick(i);
+            let Some(i) = self.index_of(uid) else { continue };
+            if !self.is_living(i) {
+                continue;
             }
             self.entities[i].pos = pos;
             let l = self.living_mut(i);

@@ -394,6 +394,12 @@ impl Sim {
         let a = l.absorption - (dmg - left);
         l.set_absorption(a);
         if left != 0.0 {
+            // `Player.actuallyHurt`: `causeFoodExhaustion` of the damage type's exhaustion.
+            if self.is_player(i) {
+                let e = self.damage_exhaustion(src.kind);
+                self.player_exhaust(i, e);
+            }
+            let l = self.living_mut(i);
             let h = l.health - left;
             l.set_health(h);
             let a = l.absorption - left;

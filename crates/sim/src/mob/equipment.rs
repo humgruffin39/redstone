@@ -108,7 +108,7 @@ fn equipment_for_slot(slot: Slot, kind: i32) -> Option<&'static str> {
 }
 
 /// The item's components as a compound.
-fn components(st: &Stack) -> std::collections::HashMap<String, Nbt> {
+pub(crate) fn components(st: &Stack) -> std::collections::HashMap<String, Nbt> {
     match st.components.as_deref().map(from_snbt) {
         Some(Ok(Nbt::Compound(m))) => m.into_iter().collect(),
         _ => Default::default(),
