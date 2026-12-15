@@ -54,7 +54,12 @@ impl Sim {
         if !incremental && !kill {
             return false;
         }
-        // No player hits here, so none is in creative mode or may not build.
+        // Adventure mode is not modelled, so every player may build. `isCreativePlayer`: a
+        // creative player's hit takes it away, without its drops.
+        if src.causing.and_then(|u| self.index_of(u)).is_some_and(|p| self.is_player(p) && self.is_creative(p)) {
+            self.armor_stand_kill(i);
+            return true;
+        }
         let time = self.time as i64;
         if time - a.last_hit > 5 && !kill {
             // Entity event 32, then `ENTITY_DAMAGE` with the attacker as the source.

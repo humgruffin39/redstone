@@ -615,7 +615,11 @@ impl Sim {
 
     /// Whether `by` is a player with `hasInfiniteMaterials`.
     fn creative(&self, by: Option<Source>) -> bool {
-        by == Some(Source::Player) && self.player.creative
+        match by {
+            Some(Source::Player) => self.player.creative,
+            Some(Source::Entity(u)) => self.index_of(u).is_some_and(|p| self.is_player(p) && self.is_creative(p)),
+            _ => false,
+        }
     }
 
     /// `BlockAttachedEntity.kill(level, attributedTo)`: an item frame forgets its map first.
@@ -760,7 +764,7 @@ impl Sim {
     pub(crate) fn attached_hurt(&mut self, i: usize, source: &str, by: Option<Source>) -> bool {
         let a = self.attached(i).clone();
         let bypasses = matches!(source, "minecraft:fell_out_of_world" | "minecraft:generic_kill");
-        let creative = by == Some(Source::Player) && self.player.creative;
+        let creative = self.creative(by);
         // `isInvulnerableToBase`: removed, or invulnerable to what does not bypass it.
         let invulnerable = !self.entities[i].alive || a.invulnerable && !bypasses && !creative;
         if let AttachedKind::ItemFrame { fixed, item, .. } = &a.kind {
@@ -783,10 +787,16 @@ impl Sim {
         self.attached_hurt_base(i, invulnerable, by)
     }
 
-    /// `BlockAttachedEntity.hurtServer`: mobs could be kept from it by `mobGriefing`, but none
-    /// exist.
+    /// `BlockAttachedEntity.hurtServer`: a mob's damage does nothing without `mobGriefing`.
     fn attached_hurt_base(&mut self, i: usize, invulnerable: bool, by: Option<Source>) -> bool {
         if invulnerable {
+            return false;
+        }
+        let by_mob = match by {
+            Some(Source::Entity(u)) => self.index_of(u).is_some_and(|m| self.is_mob(m)),
+            _ => false,
+        };
+        if by_mob && !self.rule_on("mob_griefing", true) {
             return false;
         }
         if self.entities[i].alive {

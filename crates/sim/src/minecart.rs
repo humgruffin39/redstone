@@ -11,6 +11,7 @@ use crate::Sim;
 use crate::blocks::P;
 use crate::entity::{EntityKind, cell, len_sqr};
 use crate::items::Cont;
+use crate::vibration::{Context, GameEvent, Source};
 use crate::world::Inventory;
 use rdk_core::data::StateId;
 use rdk_core::nbt::Nbt;
@@ -38,6 +39,14 @@ impl CartKind {
         CartKind::Spawner,
         CartKind::CommandBlock,
     ];
+
+    /// `VehicleEntity.getDropItem`: the spawner and command block minecarts drop a plain one.
+    pub fn drop_item(self) -> &'static str {
+        match self {
+            CartKind::Spawner | CartKind::CommandBlock => "minecraft:minecart",
+            k => k.id(),
+        }
+    }
 
     /// The entity type's id.
     pub fn id(self) -> &'static str {
@@ -112,6 +121,10 @@ pub struct Cart {
     last_activated: i32,
     /// `MinecartSpawner.spawner`: its `BaseSpawner`'s saved data (`Delay`, `SpawnData`...).
     pub spawner: Nbt,
+    /// `VehicleEntity`'s synced `DATA_ID_DAMAGE`, `DATA_ID_HURT` and `DATA_ID_HURTDIR`.
+    pub damage: f32,
+    pub hurt_time: i32,
+    hurt_dir: i32,
 }
 
 impl Cart {
@@ -138,6 +151,9 @@ impl Cart {
             update_last_execution: true,
             last_activated: 0,
             spawner: Nbt::Compound(Default::default()),
+            damage: 0.0,
+            hurt_time: 0,
+            hurt_dir: 1,
         }
     }
 }
@@ -404,10 +420,17 @@ impl Sim {
 
     /// `AbstractMinecart.tick`. False when the minecart fell out of the world.
     fn abstract_minecart_tick(&mut self, i: usize) -> bool {
-        // `hurtTime` and `damage` count down; they only matter to hits, which are not simulated.
+        // `hurtTime` and `damage` count down.
+        let c = self.cart_mut(i);
+        if c.hurt_time > 0 {
+            c.hurt_time -= 1;
+        }
+        if c.damage > 0.0 {
+            c.damage -= 1.0;
+        }
         // `checkBelowWorld`.
         if self.entities[i].pos[1] < (crate::world::MIN_Y - 64) as f64 {
-            self.remove_entity(i);
+            self.minecart_remove(i);
             return false;
         }
         // `computeSpeed` only feeds `getKnownMovement`, which is for clients and riders.
@@ -877,6 +900,102 @@ impl Sim {
                 self.tnt_cart_explode(i, speed_sqr);
             }
         }
+    }
+
+    /// `VehicleEntity.hurtServer` of minecart `i`, with `MinecartTNT`'s: a burning arrow sets
+    /// off a TNT minecart first. Each hit adds ten times the damage, which wears off a point a
+    /// tick; past 40 it breaks, and a creative player's hit takes it away whatever the damage.
+    pub(crate) fn minecart_hurt(&mut self, i: usize, src: &crate::living::DamageSource, amount: f32) -> bool {
+        if !self.entities[i].alive {
+            return true;
+        }
+        let uid = self.entities[i].uid;
+        if self.cart(i).kind == CartKind::Tnt
+            && let Some(d) = src.direct.and_then(|u| self.index_of(u))
+            && matches!(self.entities[d].kind, EntityKind::Arrow { .. })
+            && self.entities[d].fire > 0
+        {
+            let v = self.entities[d].vel;
+            self.tnt_cart_explode(i, v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+            if self.index_of(uid).is_none_or(|k| !self.entities[k].alive) {
+                // `hurtServer` of a removed entity says it was hurt.
+                return true;
+            }
+        }
+        let c = self.cart_mut(i);
+        c.hurt_dir = -c.hurt_dir;
+        c.hurt_time = 10;
+        c.damage += amount * 10.0;
+        let damage = c.damage;
+        let pos = self.entities[i].pos;
+        let by = src.causing.map(Source::Entity);
+        self.game_event(GameEvent::EntityDamage, pos, Context::of(by, None));
+        let creative = src.causing.and_then(|u| self.index_of(u)).is_some_and(|p| self.is_player(p) && self.is_creative(p));
+        if creative || damage <= 40.0 {
+            if creative {
+                // `discard`: gone without its item, though a container still spills.
+                self.minecart_remove(i);
+            }
+        } else {
+            self.minecart_destroy(i, src);
+        }
+        true
+    }
+
+    /// `VehicleEntity.destroy(level, source)`, with `MinecartTNT`'s: a TNT minecart moving or
+    /// hit by fire or an explosion lights instead, its fuse drawn.
+    fn minecart_destroy(&mut self, i: usize, src: &crate::living::DamageSource) {
+        let kind = self.cart(i).kind;
+        if kind == CartKind::Tnt {
+            let v = self.entities[i].vel;
+            let moving = v[0] * v[0] + v[2] * v[2] >= 0.01f32 as f64;
+            let fire = match src.direct.and_then(|u| self.index_of(u)) {
+                Some(d) if crate::projectile::is_projectile(&self.entities[d]) => self.entities[d].fire > 0,
+                _ => src.is("minecraft:is_fire") || src.is("minecraft:is_explosion"),
+            };
+            if moving || fire {
+                if self.cart(i).fuse < 0 {
+                    self.prime_fuse(i);
+                    // RANDOM: `random.nextInt(20) + random.nextInt(20)` on the minecart's own
+                    // generator, its fuse.
+                    let r = &mut self.entities[i].random;
+                    let fuse = r.next_int(20) + r.next_int(20);
+                    self.cart_mut(i).fuse = fuse;
+                    let p = self.entities[i].block_pos();
+                    self.chance(p, "the fuse of a TNT minecart lit by breaking it is drawn by chance");
+                }
+                return;
+            }
+        }
+        // `kill`: removed, which spills a container's slots, then `ENTITY_DIE`.
+        let at = self.entities[i].pos;
+        let container = self.minecart_remove(i);
+        let uid = self.entities[i].uid;
+        self.game_event(GameEvent::EntityDie, at, Context::of(Some(Source::Entity(uid)), None));
+        if self.rule_on("entity_drops", true) {
+            let id = kind.drop_item();
+            let max = self.p.data.item(id).map_or(1, |it| it.max_stack);
+            self.spawn_item(at, crate::world::Stack { item: id.to_string(), count: 1, max, components: None }, 10);
+            // `chestVehicleDestroyed` finds the slots already empty, yet still draws for each.
+            if let Some(n) = container {
+                self.drop_contents(at, &Inventory::new(n));
+            }
+        }
+    }
+
+    /// `Entity.remove` with `AbstractMinecartContainer.remove`: a container spills its slots.
+    /// Gives the container's size.
+    fn minecart_remove(&mut self, i: usize) -> Option<usize> {
+        let held = std::mem::replace(&mut self.cart_mut(i).items, Inventory::new(0));
+        let n = held.items.len();
+        self.remove_entity(i);
+        if n == 0 {
+            return None;
+        }
+        let at = self.entities[i].pos;
+        self.drop_contents(at, &held);
+        self.cart_mut(i).items = Inventory::new(n);
+        Some(n)
     }
 
     /// `MinecartTNT.primeFuse`.

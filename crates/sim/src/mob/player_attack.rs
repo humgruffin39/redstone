@@ -128,11 +128,33 @@ impl Sim {
             && !sprinting
     }
 
+    /// `Player.cannotAttack`: `isAttackable` and `skipAttackInteraction`. Falling blocks, eyes
+    /// of ender, fireworks and arrows cannot be hit; an attached entity takes the hit as
+    /// `hurtOrSimulate` of nothing, and an interaction entity that does not respond keeps it.
+    fn player_cannot_attack(&mut self, i: usize, j: usize) -> bool {
+        match self.entities[j].kind {
+            EntityKind::FallingBlock { .. }
+            | EntityKind::Item { .. }
+            | EntityKind::ExperienceOrb { .. }
+            | EntityKind::EyeOfEnder { .. }
+            | EntityKind::Firework { .. }
+            | EntityKind::Arrow { .. } => true,
+            EntityKind::Attached(_) => {
+                let by = Some(crate::vibration::Source::Entity(self.entities[i].uid));
+                self.attached_hurt(j, "minecraft:player_attack", by)
+            }
+            EntityKind::Interaction { response, .. } => {
+                let p = self.entities[j].block_pos();
+                self.note(p, "an interaction entity's record of who attacked it is not kept");
+                !response
+            }
+            _ => false,
+        }
+    }
+
     /// `Player.attack(entity)`.
     fn player_attack_entity(&mut self, i: usize, j: usize) {
-        if !self.is_living(j) {
-            let p = self.entities[j].block_pos();
-            self.note(p, "a player hitting an entity that is not living is not simulated");
+        if self.player_cannot_attack(i, j) {
             return;
         }
         let uid = self.entities[i].uid;
@@ -156,6 +178,13 @@ impl Sim {
             let p = self.entities[i].block_pos();
             self.note(p, "a falling player's mace smash bonus is not simulated");
         }
+        // `deflectProjectile`: a fireball or wind charge is turned back the way the player looks.
+        if matches!(self.entities[j].kind, EntityKind::LargeFireball { .. } | EntityKind::WindCharge { .. }) {
+            let p = self.entities[j].block_pos();
+            self.note(p, "a player turning back a fireball or wind charge is not simulated");
+            self.ench_post_piercing_attack(i);
+            return;
+        }
         let crit = full && self.player_can_crit(i, j);
         if crit {
             base *= 1.5;
@@ -176,7 +205,7 @@ impl Sim {
                 .is_some_and(|w| self.p.data.item(&w.item).is_some_and(|d| d.has_tag("minecraft:swords")));
         let target_is_player = self.is_player(j);
         let old_vel = self.entities[j].vel;
-        let hurt = self.living_hurt(j, &src, total);
+        let hurt = self.hurt_with(j, &src, total);
         let Some(i) = self.index_of(uid) else { return };
         if hurt {
             // `causeExtraKnockback(target, getKnockback + 0.5 for a sprint hit, ...)`.
@@ -188,8 +217,18 @@ impl Sim {
                 + if knockback_attack { 0.5 } else { 0.0 };
             let y = self.living(i).y_rot * (std::f32::consts::PI / 180.0);
             if kb > 0.0 {
-                if let Some(j) = self.index_of(target).filter(|&j| self.is_living(j)) {
-                    self.living_knockback(j, kb as f64, sin(y as f64) as f64, -cos(y as f64) as f64);
+                match self.index_of(target) {
+                    Some(j) if self.is_living(j) => {
+                        self.living_knockback(j, kb as f64, sin(y as f64) as f64, -cos(y as f64) as f64)
+                    }
+                    // `Entity.push`.
+                    Some(j) => {
+                        let v = &mut self.entities[j].vel;
+                        v[0] += (-sin(y as f64) * kb) as f64;
+                        v[1] += 0.1;
+                        v[2] += (cos(y as f64) * kb) as f64;
+                    }
+                    None => {}
                 }
                 let v = &mut self.entities[i].vel;
                 v[0] *= 0.6;
@@ -217,8 +256,10 @@ impl Sim {
                 .as_ref()
                 .and_then(|w| self.item_component(w, "minecraft:weapon"))
                 .map(|c| c.get("item_damage_per_attack").and_then(|v| v.as_i64()).unwrap_or(1) as i32);
+            let living = self.index_of(target).is_some_and(|j| self.is_living(j));
             if let Some(n) = wear
                 && n > 0
+                && living
                 && !self.is_creative(i)
                 && self.living(i).item(Slot::MainHand) == weapon.as_ref()
             {

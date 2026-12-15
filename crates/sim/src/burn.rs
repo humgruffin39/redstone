@@ -174,6 +174,9 @@ impl Sim {
         if self.is_living(i) {
             return self.living_hurt(i, src, amount);
         }
+        if matches!(self.entities[i].kind, EntityKind::Minecart(_)) {
+            return self.minecart_hurt(i, src, amount);
+        }
         self.hurt_by(i, src.kind, amount, src.causing.map(crate::vibration::Source::Entity))
     }
 
@@ -203,7 +206,11 @@ impl Sim {
             return self.attached_hurt(i, source, by);
         }
         if self.entities[i].alive && matches!(self.entities[i].kind, EntityKind::Boat(_)) {
-            return self.boat_hurt(i, source, amount);
+            let uid = match by {
+                Some(crate::vibration::Source::Entity(u)) => Some(u),
+                _ => None,
+            };
+            return self.boat_hurt(i, uid, amount);
         }
         match self.entities[i].kind {
             // `ExperienceOrb.hurtServer`; it is not fire immune.
@@ -213,11 +220,13 @@ impl Sim {
             // `Interaction` and `Display` take no damage.
             _ => {}
         }
-        if self.entities[i].alive && matches!(self.entities[i].kind, EntityKind::Minecart(_)) {
-            let at = self.entities[i].block_pos();
-            self.note(at, format!("a minecart is hurt by {source}, which can break it; the simulator does not copy that"));
-            // `VehicleEntity.hurtServer` says it was hurt.
-            return true;
+        if matches!(self.entities[i].kind, EntityKind::Minecart(_)) {
+            let uid = match by {
+                Some(crate::vibration::Source::Entity(u)) => Some(u),
+                _ => None,
+            };
+            let src = crate::living::DamageSource { kind: source, direct: uid, causing: uid, at: None };
+            return self.minecart_hurt(i, &src, amount);
         }
         if matches!(self.entities[i].kind, EntityKind::ShulkerBullet(_)) {
             // `ShulkerBullet.hurtServer`: any damage destroys it, even once it is gone.

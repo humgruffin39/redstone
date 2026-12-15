@@ -123,3 +123,112 @@ fn a_creative_player_spares_its_sword() {
     assert_eq!(damage_value(sim.living_by_id(p).unwrap().item(Slot::MainHand).unwrap()), 0);
     assert_eq!(sim.player_food(p).unwrap().exhaustion, 0.0);
 }
+
+fn alive(sim: &Sim, uid: u64) -> bool {
+    sim.entities().iter().any(|e| e.uid == uid && e.alive)
+}
+
+fn items(sim: &Sim, id: &str) -> u32 {
+    sim.entities()
+        .iter()
+        .filter_map(|e| match &e.kind {
+            rdk_sim::EntityKind::Item { stack, .. } if e.alive && stack.item == id => Some(stack.count),
+            _ => None,
+        })
+        .sum()
+}
+
+/// `VehicleEntity.hurtServer`: each hit adds ten times its damage, which wears off a point a
+/// tick, and past 40 the minecart breaks into its item. A fist's 1 every 5 ticks, as soon as
+/// it is at full strength, gains 5 a hit: the eighth reaches 45.
+#[test]
+fn fists_break_a_minecart() {
+    let mut sim = sim();
+    let p = sim.add_player([0.5, 1.0, 0.5], &PlayerOptions::default());
+    let c = sim.summon_minecart("minecraft:minecart", [2.5, 1.0, 0.5], [0.0; 3]).expect("a minecart");
+    for n in 1..8 {
+        sim.run(5);
+        assert!(sim.player_attack(p, c), "hit {n}");
+        assert!(alive(&sim, c), "broken by hit {n}");
+    }
+    sim.run(5);
+    assert!(sim.player_attack(p, c));
+    assert!(!alive(&sim, c));
+    assert_eq!(items(&sim, "minecraft:minecart"), 1);
+}
+
+/// A creative player's hit discards a minecart at once, dropping nothing of its own; a chest
+/// minecart still spills what it holds.
+#[test]
+fn a_creative_hit_takes_a_chest_minecart_away() {
+    let mut sim = sim();
+    let opts = PlayerOptions { creative: true, ..Default::default() };
+    let p = sim.add_player([0.5, 1.0, 0.5], &opts);
+    let c = sim.summon_minecart("minecraft:chest_minecart", [2.5, 1.0, 0.5], [0.0; 3]).expect("a minecart");
+    sim.minecart_mut(c).unwrap().items.items[3] =
+        Some(Stack { item: "minecraft:diamond".to_string(), count: 5, max: 64, components: None });
+    sim.run(10);
+    assert!(sim.player_attack(p, c));
+    assert!(!alive(&sim, c));
+    assert_eq!(items(&sim, "minecraft:chest_minecart"), 0);
+    assert_eq!(items(&sim, "minecraft:diamond"), 5);
+}
+
+/// A sword's 7 breaks a chest minecart at once: the minecart item, then what it held.
+#[test]
+fn a_sword_breaks_a_chest_minecart_and_spills_it() {
+    let mut sim = sim();
+    let opts = PlayerOptions { main_hand: Some(sword()), ..Default::default() };
+    let p = sim.add_player([0.5, 1.0, 0.5], &opts);
+    let c = sim.summon_minecart("minecraft:chest_minecart", [2.5, 1.0, 0.5], [0.0; 3]).expect("a minecart");
+    sim.minecart_mut(c).unwrap().items.items[0] =
+        Some(Stack { item: "minecraft:diamond".to_string(), count: 5, max: 64, components: None });
+    sim.run(10);
+    assert!(sim.player_attack(p, c));
+    assert!(!alive(&sim, c));
+    assert_eq!(items(&sim, "minecraft:chest_minecart"), 1);
+    assert_eq!(items(&sim, "minecraft:diamond"), 5);
+    // A minecart is not living: the sword is not worn.
+    assert_eq!(sim.living_by_id(p).unwrap().item(Slot::MainHand).map(damage_value), Some(0));
+}
+
+/// `BlockAttachedEntity.skipAttackInteraction`: a hit breaks an item frame by `hurtOrSimulate`
+/// of nothing, and the rest of the attack never happens.
+#[test]
+fn a_hit_breaks_an_empty_item_frame() {
+    let mut sim = sim();
+    let stone = sim.data().id_of(&BlockState::parse("stone").unwrap()).unwrap();
+    sim.put(Pos::new(2, 1, 0), stone);
+    let p = sim.add_player([0.5, 1.0, 0.5], &PlayerOptions::default());
+    let f = sim.summon_item_frame(false, Pos::new(1, 1, 0), rdk_core::Dir::West, None, 0);
+    sim.run(10);
+    sim.player_attack(p, f);
+    assert!(!alive(&sim, f));
+    assert_eq!(items(&sim, "minecraft:item_frame"), 1);
+}
+
+/// `ArmorStand.hurtServer`: a player's first hit only shakes it; a second within 5 ticks
+/// breaks it into its item. A creative player's hit takes it away at once with nothing.
+#[test]
+fn two_quick_hits_break_an_armor_stand() {
+    let mut sim = sim();
+    let p = sim.add_player([0.5, 1.0, 0.5], &PlayerOptions::default());
+    let opts = rdk_sim::LivingOptions::default();
+    let a = sim.summon_living("armor_stand", [2.5, 1.0, 0.5], &opts).expect("an armor stand");
+    sim.run(10);
+    assert!(sim.player_attack(p, a));
+    assert!(alive(&sim, a));
+    sim.run(3);
+    assert!(sim.player_attack(p, a));
+    assert!(!alive(&sim, a));
+    assert_eq!(items(&sim, "minecraft:armor_stand"), 1);
+
+    let creative = PlayerOptions { creative: true, ..Default::default() };
+    let c = sim.add_player([0.5, 1.0, 4.5], &creative);
+    let b = sim.summon_living("armor_stand", [2.5, 1.0, 4.5], &opts).expect("an armor stand");
+    sim.run(10);
+    let before = items(&sim, "minecraft:armor_stand");
+    assert!(sim.player_attack(c, b));
+    assert!(!alive(&sim, b));
+    assert_eq!(items(&sim, "minecraft:armor_stand"), before);
+}

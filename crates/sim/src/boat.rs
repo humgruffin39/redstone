@@ -491,7 +491,7 @@ impl Sim {
     }
 
     /// `VehicleEntity.hurtServer` for a boat: damage adds up ten to one, and past 40 it breaks.
-    pub(crate) fn boat_hurt(&mut self, i: usize, source: &str, amount: f32) -> bool {
+    pub(crate) fn boat_hurt(&mut self, i: usize, by: Option<u64>, amount: f32) -> bool {
         if !self.entities[i].alive {
             return true;
         }
@@ -499,14 +499,21 @@ impl Sim {
         b.hurt_dir = -b.hurt_dir;
         b.hurt_time = 10;
         b.damage += amount * 10.0;
-        let broken = b.damage > 40.0;
-        // The damage has no entity behind it among those the simulator deals.
+        let damage = b.damage;
         let pos = self.entities[i].pos;
-        self.game_event(GameEvent::EntityDamage, pos, Context::of(None, None));
-        if broken {
+        self.game_event(GameEvent::EntityDamage, pos, Context::of(by.map(Source::Entity), None));
+        // A creative player's hit discards it whatever the damage: a chest boat still spills.
+        let creative = by.and_then(|u| self.index_of(u)).is_some_and(|p| self.is_player(p) && self.is_creative(p));
+        if creative {
+            self.remove_entity(i);
+            let at = self.entities[i].pos;
+            if let Some(inv) = self.boat_mut_at(i).items.take() {
+                self.drop_contents(at, &inv);
+                self.boat_mut_at(i).items = Some(Inventory::new(27));
+            }
+        } else if damage > 40.0 {
             self.boat_destroy(i);
         }
-        let _ = source;
         true
     }
 
