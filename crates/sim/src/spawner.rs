@@ -1,4 +1,4 @@
-//! Monster spawners (`BaseSpawner` as `SpawnerBlockEntity` runs it): with a player near, the
+//! Monster spawners (`BaseSpawner`, as a spawner block and a spawner minecart run it): with a player near, the
 //! delay counts down, then up to `SpawnCount` mobs of the next spawn data are tried at random
 //! spots around the block, as many as the spawn rules and the crowd near allow.
 
@@ -58,16 +58,57 @@ fn spawn_dimensions_scale(id: &str) -> f32 {
     }
 }
 
+/// Where a spawner keeps its data: a spawner block's entity, or a spawner minecart by entity id.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Host {
+    Block(Pos),
+    Cart(u64),
+}
+
 impl Sim {
+    /// A field of the spawner's saved data.
+    fn spawner_field(&self, host: Host, key: &str) -> Option<Nbt> {
+        match host {
+            Host::Block(p) => self.be_tag(p, key),
+            Host::Cart(uid) => match self.index_of(uid).map(|i| &self.entities[i].kind) {
+                Some(crate::entity::EntityKind::Minecart(c)) => match &c.spawner {
+                    Nbt::Compound(m) => m.get(key).cloned(),
+                    _ => None,
+                },
+                _ => None,
+            },
+        }
+    }
+
+    /// Sets or, with `None`, removes a field of the spawner's saved data.
+    fn set_spawner_field(&mut self, host: Host, key: &str, v: Option<Nbt>) {
+        match host {
+            Host::Block(p) => self.set_be_tag(p, key, v),
+            Host::Cart(uid) => {
+                let Some(i) = self.index_of(uid) else { return };
+                let crate::entity::EntityKind::Minecart(c) = &mut self.entities[i].kind else { return };
+                if !matches!(c.spawner, Nbt::Compound(_)) {
+                    c.spawner = Nbt::Compound(Default::default());
+                }
+                if let Nbt::Compound(m) = &mut c.spawner {
+                    match v {
+                        Some(v) => _ = m.insert(key.to_string(), v),
+                        None => _ = m.remove(key),
+                    }
+                }
+            }
+        }
+    }
+
     /// A number field of the spawner's tag, as `ValueInput.getIntOr` reads it.
-    fn spawner_int(&self, pos: Pos, key: &str, default: i32) -> i32 {
-        self.be_tag(pos, key).as_ref().and_then(nbt_int).unwrap_or(default)
+    fn spawner_int(&self, host: Host, key: &str, default: i32) -> i32 {
+        self.spawner_field(host, key).as_ref().and_then(nbt_int).unwrap_or(default)
     }
 
     /// `SpawnPotentials` with their weights; missing, the one entry `load` makes of the saved
     /// `SpawnData` (or an empty one).
-    fn spawner_potentials(&self, pos: Pos) -> Vec<(Nbt, i32)> {
-        match self.be_tag(pos, "SpawnPotentials") {
+    fn spawner_potentials(&self, host: Host) -> Vec<(Nbt, i32)> {
+        match self.spawner_field(host, "SpawnPotentials") {
             Some(Nbt::List(l)) => l
                 .into_iter()
                 .filter_map(|e| match e {
@@ -81,14 +122,14 @@ impl Sim {
                 .collect(),
             _ => {
                 let empty = || Nbt::Compound([("entity".to_string(), Nbt::Compound(Default::default()))].into_iter().collect());
-                vec![(self.be_tag(pos, "SpawnData").unwrap_or_else(empty), 1)]
+                vec![(self.spawner_field(host, "SpawnData").unwrap_or_else(empty), 1)]
             }
         }
     }
 
     /// `WeightedList.getRandom` of the spawn potentials.
-    fn spawner_pick(&mut self, pos: Pos) -> Option<Nbt> {
-        let list = self.spawner_potentials(pos);
+    fn spawner_pick(&mut self, host: Host, pos: Pos) -> Option<Nbt> {
+        let list = self.spawner_potentials(host);
         let total: i32 = list.iter().map(|(_, w)| w).sum();
         if total <= 0 {
             return None;
@@ -108,20 +149,20 @@ impl Sim {
     }
 
     /// `BaseSpawner.getOrCreateNextSpawnData`.
-    fn spawner_next_spawn_data(&mut self, pos: Pos) -> Nbt {
-        if let Some(d) = self.be_tag(pos, "SpawnData") {
+    fn spawner_next_spawn_data(&mut self, host: Host, pos: Pos) -> Nbt {
+        if let Some(d) = self.spawner_field(host, "SpawnData") {
             return d;
         }
-        let d = self.spawner_pick(pos).unwrap_or_else(|| Nbt::Compound(Default::default()));
-        self.set_be_tag(pos, "SpawnData", Some(d.clone()));
+        let d = self.spawner_pick(host, pos).unwrap_or_else(|| Nbt::Compound(Default::default()));
+        self.set_spawner_field(host, "SpawnData", Some(d.clone()));
         d
     }
 
     /// `BaseSpawner.delay`: a new delay between the minimum and maximum, the next spawn data
     /// drawn, and block event 1, which only the client acts on.
-    fn spawner_delay(&mut self, pos: Pos) {
-        let min = self.spawner_int(pos, "MinSpawnDelay", 200);
-        let max = self.spawner_int(pos, "MaxSpawnDelay", 800);
+    fn spawner_delay(&mut self, host: Host, pos: Pos) {
+        let min = self.spawner_int(host, "MinSpawnDelay", 200);
+        let max = self.spawner_int(host, "MaxSpawnDelay", 800);
         let delay = if max <= min {
             min
         } else {
@@ -130,13 +171,16 @@ impl Sim {
             self.chance(pos, "a spawner's next delay is drawn by chance");
             d
         };
-        self.set_be_tag(pos, "Delay", Some(Nbt::Short(delay as i16)));
-        if let Some(d) = self.spawner_pick(pos) {
-            self.set_be_tag(pos, "SpawnData", Some(d));
+        self.set_spawner_field(host, "Delay", Some(Nbt::Short(delay as i16)));
+        if let Some(d) = self.spawner_pick(host, pos) {
+            self.set_spawner_field(host, "SpawnData", Some(d));
         }
-        let s = self.get(pos);
-        let block = self.block(s);
-        self.block_event(pos, block, 1, 0);
+        // `broadcastEvent`: a block event for a block, an entity event for a minecart.
+        if let Host::Block(at) = host {
+            let s = self.get(at);
+            let block = self.block(s);
+            self.block_event(at, block, 1, 0);
+        }
     }
 
     /// `Level.hasNearbyAlivePlayer`: a living player that is no spectator closer than `range`
@@ -152,23 +196,41 @@ impl Sim {
         })
     }
 
-    /// `BaseSpawner.serverTick`.
+    /// Sets spawner minecart `uid`'s spawner data, as its saved `Delay`, `SpawnData` and the
+    /// rest would.
+    pub fn set_minecart_spawner(&mut self, uid: u64, data: Nbt) -> bool {
+        let Some(i) = self.index_of(uid) else { return false };
+        match &mut self.entities[i].kind {
+            crate::entity::EntityKind::Minecart(c) if c.kind == crate::minecart::CartKind::Spawner => {
+                c.spawner = data;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// `SpawnerBlockEntity.serverTick`.
     pub(crate) fn spawner_tick(&mut self, pos: Pos) {
+        self.base_spawner_tick(Host::Block(pos), pos);
+    }
+
+    /// `BaseSpawner.serverTick` of the spawner kept by `host`, at `pos`.
+    pub(crate) fn base_spawner_tick(&mut self, host: Host, pos: Pos) {
         let centre = [pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5];
-        let range = self.spawner_int(pos, "RequiredPlayerRange", 16) as f64;
+        let range = self.spawner_int(host, "RequiredPlayerRange", 16) as f64;
         if !self.has_nearby_alive_player(centre, range) || self.p.data.settings.game_rule("spawner_blocks_work") == Some("false") {
             return;
         }
-        if self.spawner_int(pos, "Delay", 20) == -1 {
-            self.spawner_delay(pos);
+        if self.spawner_int(host, "Delay", 20) == -1 {
+            self.spawner_delay(host, pos);
         }
-        let delay = self.spawner_int(pos, "Delay", 20);
+        let delay = self.spawner_int(host, "Delay", 20);
         if delay > 0 {
-            self.set_be_tag(pos, "Delay", Some(Nbt::Short((delay - 1) as i16)));
+            self.set_spawner_field(host, "Delay", Some(Nbt::Short((delay - 1) as i16)));
             return;
         }
-        let data = self.spawner_next_spawn_data(pos);
-        let Nbt::Compound(data) = data else { return self.spawner_delay(pos) };
+        let data = self.spawner_next_spawn_data(host, pos);
+        let Nbt::Compound(data) = data else { return self.spawner_delay(host, pos) };
         let entity = match data.get("entity") {
             Some(Nbt::Compound(e)) => e.clone(),
             _ => Default::default(),
@@ -177,17 +239,17 @@ impl Sim {
             Some(Nbt::Compound(r)) => Some((light_range(r.get("block_light_limit")), light_range(r.get("sky_light_limit")))),
             _ => None,
         };
-        let count = self.spawner_int(pos, "SpawnCount", 4);
-        let spawn_range = self.spawner_int(pos, "SpawnRange", 4) as f64;
-        let max_nearby = self.spawner_int(pos, "MaxNearbyEntities", 6) as usize;
+        let count = self.spawner_int(host, "SpawnCount", 4);
+        let spawn_range = self.spawner_int(host, "SpawnRange", 4) as f64;
+        let max_nearby = self.spawner_int(host, "MaxNearbyEntities", 6) as usize;
         let mut delayed = false;
         for _ in 0..count {
             // `EntityType.by`: no known type puts it off.
             let id = match entity.get("id") {
                 Some(Nbt::String(id)) => format!("minecraft:{}", id.trim_start_matches("minecraft:")),
-                _ => return self.spawner_delay(pos),
+                _ => return self.spawner_delay(host, pos),
             };
-            let Some(info) = crate::living::type_info(&id) else { return self.spawner_delay(pos) };
+            let Some(info) = crate::living::type_info(&id) else { return self.spawner_delay(host, pos) };
             let at = match entity.get("Pos") {
                 Some(Nbt::List(l)) if l.len() == 3 => {
                     [nbt_f64(&l[0]).unwrap_or(0.0), nbt_f64(&l[1]).unwrap_or(0.0), nbt_f64(&l[2]).unwrap_or(0.0)]
@@ -229,9 +291,9 @@ impl Sim {
             let opts = MobOptions { reason: None, ..Default::default() };
             let Some(uid) = self.summon_mob(&id, at, &opts) else {
                 self.note(pos, format!("a spawner spawning {id}, which is not a mob, is not simulated"));
-                return self.spawner_delay(pos);
+                return self.spawner_delay(host, pos);
             };
-            let Some(i) = self.index_of(uid) else { return self.spawner_delay(pos) };
+            let Some(i) = self.index_of(uid) else { return self.spawner_delay(host, pos) };
             if entity.keys().any(|k| k != "id" && k != "Pos") {
                 self.note(pos, "a spawner's mob is made from its type alone; the rest of its saved data is not applied");
             }
@@ -245,7 +307,7 @@ impl Sim {
                 .count();
             if near >= max_nearby {
                 self.entities[i].alive = false;
-                return self.spawner_delay(pos);
+                return self.spawner_delay(host, pos);
             }
             // RANDOM: `random.nextFloat() * 360.0F` on the level's generator, its yaw.
             let yaw = self.random.next_float() * 360.0;
@@ -272,7 +334,7 @@ impl Sim {
             delayed = true;
         }
         if delayed {
-            self.spawner_delay(pos);
+            self.spawner_delay(host, pos);
         }
     }
 }

@@ -21,6 +21,15 @@ fn data() -> Arc<GameData> {
 /// A room of stone from -8 to 8 with a floor at y 0 and a roof at y 6, dark inside, and a
 /// spawner at (0, 1, 0) with tag `tag`.
 fn room(tag: &str) -> Sim {
+    let mut sim = empty_room();
+    let spawner = sim.data().id_of(&BlockState::parse("spawner").unwrap()).unwrap();
+    sim.put(Pos::new(0, 1, 0), spawner);
+    sim.load_block_entity(Pos::new(0, 1, 0), from_snbt(tag).unwrap());
+    sim
+}
+
+/// The room with no spawner in it.
+fn empty_room() -> Sim {
     let data = data();
     let mut rules = Rules::detect(&data);
     rules.random_tick_speed = 0;
@@ -38,9 +47,6 @@ fn room(tag: &str) -> Sim {
             }
         }
     }
-    let spawner = data.id_of(&BlockState::parse("spawner").unwrap()).unwrap();
-    sim.put(Pos::new(0, 1, 0), spawner);
-    sim.load_block_entity(Pos::new(0, 1, 0), from_snbt(tag).unwrap());
     sim
 }
 
@@ -145,4 +151,18 @@ fn custom_spawn_rules_keep_mobs_out_of_the_light() {
     // Open sky is 15, and the sky darkens by at most 11: never 0.
     assert!(zombies(&sim).is_empty());
     assert_eq!(delay(&sim), Some(0));
+}
+
+/// A spawner minecart runs the same spawner at the block it is in, here (0, 1, 0).
+#[test]
+fn a_spawner_minecart_spawns_with_a_player_near() {
+    let mut sim = empty_room();
+    let cart = sim.summon_minecart("minecraft:spawner_minecart", [0.5, 1.0, 0.5], [0.0; 3]).expect("a minecart");
+    assert!(sim.set_minecart_spawner(cart, from_snbt(ZOMBIES).unwrap()));
+    sim.add_player([5.5, 1.0, 0.5], &PlayerOptions::default());
+    sim.run(20);
+    assert!(zombies(&sim).is_empty());
+    sim.run(1);
+    let z = zombies(&sim);
+    assert!((1..=4).contains(&z.len()), "{z:?}");
 }

@@ -13,6 +13,7 @@ use crate::entity::{EntityKind, cell, len_sqr};
 use crate::items::Cont;
 use crate::world::Inventory;
 use rdk_core::data::StateId;
+use rdk_core::nbt::Nbt;
 use rdk_core::{Dir, Pos};
 
 /// Which minecart an entity is.
@@ -109,6 +110,8 @@ pub struct Cart {
     pub last_execution: i64,
     pub update_last_execution: bool,
     last_activated: i32,
+    /// `MinecartSpawner.spawner`: its `BaseSpawner`'s saved data (`Delay`, `SpawnData`...).
+    pub spawner: Nbt,
 }
 
 impl Cart {
@@ -134,6 +137,7 @@ impl Cart {
             last_execution: -1,
             update_last_execution: true,
             last_activated: 0,
+            spawner: Nbt::Compound(Default::default()),
         }
     }
 }
@@ -288,10 +292,6 @@ impl Sim {
     /// `AbstractMinecart.createMinecart` and `addFreshEntity`.
     fn create_minecart(&mut self, kind: CartKind, at: [f64; 3]) -> usize {
         let i = self.add_entity(EntityKind::Minecart(Box::new(Cart::new(kind))), at, [0.0; 3]);
-        if kind == CartKind::Spawner {
-            let pos = self.entities[i].block_pos();
-            self.note(pos, "a spawner minecart spawns mobs near players, which the simulator does not have");
-        }
         i
     }
 
@@ -392,9 +392,12 @@ impl Sim {
             CartKind::Furnace => self.furnace_cart_tick(i),
             CartKind::Tnt => self.tnt_cart_tick(i),
             CartKind::Hopper => self.hopper_cart_consume(i),
-            // `BaseSpawner.serverTick` does nothing without a player in range, and the simulator
-            // has none (noted when the minecart is made). A command block minecart and a plain
-            // minecart only add what players see.
+            // `MinecartSpawner.tick`: its spawner at the block it is in.
+            CartKind::Spawner => {
+                let (uid, pos) = (self.entities[i].uid, self.entities[i].block_pos());
+                self.base_spawner_tick(crate::spawner::Host::Cart(uid), pos);
+            }
+            // A command block minecart and a plain minecart only add what players see.
             _ => {}
         }
     }
