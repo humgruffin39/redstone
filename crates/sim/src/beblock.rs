@@ -381,12 +381,6 @@ impl Sim {
         self.beehive_release_occupant(pos, state, bee, status, flower).0
     }
 
-    /// `BaseSpawner.serverTick`: nothing happens without a player within its range, and the
-    /// simulator has no players in the world.
-    pub(crate) fn spawner_tick(&mut self, pos: Pos) {
-        self.note(pos, "a spawner works only with a player near it; the simulator has no players in the world");
-    }
-
     /// The trial spawner's active configuration, `normal_config` or `ominous_config`: a name in
     /// the registry or written out; `TrialSpawnerConfig.DEFAULT` when missing.
     fn trial_config(&self, pos: Pos, ominous: bool) -> serde_json::Value {

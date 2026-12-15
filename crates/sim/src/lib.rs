@@ -64,6 +64,8 @@ mod shapes;
 mod shooter;
 mod shot;
 mod shelf;
+mod spawner;
+mod spawn_rules;
 pub use causes::{Step, Via, describe};
 pub use entity::{Entity, EntityKind};
 pub use attached::{Attached, AttachedKind, PAINTING_VARIANTS, painting_size};

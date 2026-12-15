@@ -57,10 +57,6 @@ impl T {
         let bee = |e: &&rdk_sim::Entity| matches!(&e.kind, rdk_sim::EntityKind::Living(l) if l.id == "minecraft:bee");
         self.sim.entities().iter().filter(bee).map(|e| e.pos).collect()
     }
-
-    fn noted(&self, what: &str) -> bool {
-        self.sim.notes().iter().any(|n| n.what.contains(what))
-    }
 }
 
 const BEE: &str = r#"{bees:[{entity_data:{id:"minecraft:bee",HasNectar:1b},ticks_in_hive:0,min_ticks_in_hive:5}]}"#;
@@ -122,12 +118,14 @@ fn a_bee_stays_in_at_night_and_before_a_blocked_entrance() {
     assert!(t.name((0, 0, 0)).contains("honey_level=0"));
 }
 
+/// `BaseSpawner.serverTick` does nothing, its delay included, with no player near.
 #[test]
 fn a_spawner_waits_for_a_player() {
     let mut t = T::new();
     t.put((0, 0, 0), "spawner", r#"{SpawnData:{entity:{id:"minecraft:zombie"}}}"#);
-    t.sim.run(5);
-    assert!(t.noted("a spawner works only with a player near it"));
+    t.sim.run(40);
+    assert_eq!(t.field((0, 0, 0), "Delay"), None);
+    assert!(t.sim.entities().iter().all(|e| !matches!(&e.kind, rdk_sim::EntityKind::Living(_))));
 }
 
 #[test]
