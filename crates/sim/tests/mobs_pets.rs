@@ -177,6 +177,21 @@ fn the_owner_makes_a_tame_wolf_sit_and_stand() {
     assert!(!t.sim.mob_by_id(w).unwrap().sitting);
 }
 
+/// `OwnerHurtTargetGoal`: a tame wolf standing goes for what its owner hit (`getLastHurtMob`).
+#[test]
+fn a_tame_wolf_goes_for_what_its_owner_hits() {
+    let mut t = T::new();
+    let p = t.player([0.5, 1.0, 2.5], None);
+    let w = tame_wolf(&mut t, [0.5, 1.0, 0.5], p);
+    t.set_hand(p, None);
+    assert!(t.sim.interact_mob(w, p, Slot::MainHand));
+    let c = t.summon("cow", [2.5, 1.0, 2.5]);
+    t.sim.run(10);
+    assert!(t.sim.player_attack(p, c));
+    t.sim.run(2);
+    assert_eq!(t.sim.mob_by_id(w).unwrap().target, Some(c));
+}
+
 /// `Wolf.mobInteract`: wolf armor goes on a tame wolf of its owner's, and `actuallyHurt` lets
 /// the armor take the damage (by its ceiling) instead of the wolf.
 #[test]

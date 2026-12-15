@@ -518,7 +518,7 @@ impl Sim {
     }
 
     /// `ItemStack.getDamageSource(attacker)`: the item's `damage_type`, the mace's smash when
-    /// falling, else `mob_attack`.
+    /// falling, else `player_attack` for a player and `mob_attack` for the rest.
     pub(crate) fn weapon_damage_source(&mut self, i: usize, weapon: Option<&crate::world::Stack>) -> DamageSource {
         let uid = self.entities[i].uid;
         let own = weapon.and_then(|w| w.components.as_deref()).and_then(|c| rdk_core::nbt::from_snbt(c).ok()).and_then(|c| {
@@ -530,6 +530,7 @@ impl Sim {
         let kind = match own {
             Some(k) => k,
             None if weapon.is_some_and(|w| w.item == "minecraft:mace") && self.entities[i].fall_distance > 1.5 => "minecraft:mace_smash",
+            None if self.is_player(i) => "minecraft:player_attack",
             None => "minecraft:mob_attack",
         };
         DamageSource { kind, direct: Some(uid), causing: Some(uid), at: None }

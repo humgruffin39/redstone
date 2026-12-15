@@ -1680,17 +1680,19 @@ impl Sim {
         }
     }
 
-    /// `LivingEntity.setLastHurtMob(target)` of a mob (players keep it for nothing the simulator
-    /// asks): the target if living, else none, and the time.
+    /// `LivingEntity.setLastHurtMob(target)` of a mob or a player: the target if living, else
+    /// none, and the time.
     pub(crate) fn set_last_hurt_mob(&mut self, o: usize, target: usize) {
-        if !self.is_mob(o) {
-            return;
-        }
         let uid = self.is_living(target).then(|| self.entities[target].uid);
         let ticks = self.entities[o].ticks;
-        let m = self.mob_mut(o);
-        m.last_hurt_mob = uid;
-        m.last_hurt_mob_timestamp = ticks;
+        if self.is_mob(o) {
+            let m = self.mob_mut(o);
+            m.last_hurt_mob = uid;
+            m.last_hurt_mob_timestamp = ticks;
+        } else if let Some(p) = self.living_mut(o).player.as_mut() {
+            p.last_hurt_mob = uid;
+            p.last_hurt_mob_timestamp = ticks;
+        }
     }
 
     /// The arrow state of arrow `i`.

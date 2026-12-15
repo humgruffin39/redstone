@@ -109,14 +109,8 @@ fn look_angle(sim: &Sim, i: usize) -> [f64; 3] {
     [(ys * xc) as f64, -xs as f64, (yc * xc) as f64]
 }
 
-/// `LivingEntity.getLastHurtMob` and its timestamp: only mobs hit anything in the simulator.
 fn last_hurt_mob(sim: &Sim, j: usize) -> (Option<u64>, u32) {
-    if sim.is_mob(j) {
-        let m = sim.mob(j);
-        (m.last_hurt_mob.filter(|u| sim.index_of(*u).is_some_and(|k| sim.is_alive(k))), m.last_hurt_mob_timestamp)
-    } else {
-        (None, 0)
-    }
+    sim.last_hurt_mob_of(j)
 }
 
 /// `Fox.isConsumableFood`: the `FOOD` and `CONSUMABLE` components, which the foods have.

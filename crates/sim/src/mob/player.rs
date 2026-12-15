@@ -32,6 +32,14 @@ pub struct PlayerState {
     pub experience: crate::mob::inventory::Experience,
     /// `takeXpDelay`: ticks before it takes another experience orb.
     pub take_xp_delay: i32,
+    /// `isSprinting`, as its client would set it.
+    pub sprinting: bool,
+    /// `attackStrengthTicker` and `lastItemInMainHand`.
+    pub attack_strength_ticker: i32,
+    pub last_item_in_main_hand: Option<crate::world::Stack>,
+    /// `LivingEntity.lastHurtMob` and `lastHurtMobTimestamp`, by entity id and tick count.
+    pub last_hurt_mob: Option<u64>,
+    pub last_hurt_mob_timestamp: u32,
 }
 
 /// Options for [`Sim::add_player`].
@@ -40,6 +48,8 @@ pub struct PlayerOptions {
     pub creative: bool,
     pub spectator: bool,
     pub crouching: bool,
+    /// `isSprinting`.
+    pub sprinting: bool,
     /// The item in the main hand and the off hand.
     pub main_hand: Option<Stack>,
     pub off_hand: Option<Stack>,
@@ -80,6 +90,11 @@ impl Sim {
             food: Default::default(),
             experience: Default::default(),
             take_xp_delay: 0,
+            sprinting: opts.sprinting,
+            attack_strength_ticker: 0,
+            last_item_in_main_hand: None,
+            last_hurt_mob: None,
+            last_hurt_mob_timestamp: 0,
         });
         l.equipment[Slot::MainHand as usize] = opts.main_hand.clone();
         l.equipment[Slot::OffHand as usize] = opts.off_hand.clone();
@@ -150,6 +165,7 @@ impl Sim {
             if !self.is_living(i) {
                 continue;
             }
+            self.player_attack_strength_tick(i);
             // `turtleHelmetTick`: out of water, a turtle shell gives 10 seconds of water
             // breathing, without particles but with its icon.
             if !self.entities[i].eye_in_water

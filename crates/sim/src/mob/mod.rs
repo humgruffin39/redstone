@@ -52,6 +52,7 @@ pub mod goals;
 pub(crate) mod item_spawn;
 pub mod kinds;
 mod player;
+mod player_attack;
 pub mod sensing;
 pub mod spawn_util;
 pub mod using;

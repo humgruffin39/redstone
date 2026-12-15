@@ -399,16 +399,8 @@ impl Goal for OwnerHurtByTargetGoal {
     }
 }
 
-/// `LivingEntity.getLastHurtMob` and `getLastHurtMobTimestamp`: only mobs hit anything in the
-/// simulator, so a player's are always nothing and 0.
 fn last_hurt_mob(sim: &Sim, j: usize) -> (Option<u64>, u32) {
-    if sim.is_mob(j) {
-        let m = sim.mob(j);
-        // `baseTick` forgets a dead `lastHurtMob`.
-        (m.last_hurt_mob.filter(|u| sim.index_of(*u).is_some_and(|k| sim.is_alive(k))), m.last_hurt_mob_timestamp)
-    } else {
-        (None, 0)
-    }
+    sim.last_hurt_mob_of(j)
 }
 
 /// `OwnerHurtTargetGoal`: a tame animal not sitting targets whatever its owner last hit, once
