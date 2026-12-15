@@ -352,7 +352,7 @@ impl Sim {
 
     /// `Mob.dropCustomDeathLoot`: each piece of equipment with a drop chance drops if the kill
     /// was a player's or the piece is kept (chance over 1), on a draw; a piece that is not kept
-    /// comes off worn by a drawn amount. No player kills anything in the simulator.
+    /// comes off worn by a drawn amount.
     pub(crate) fn mob_drop_custom_death_loot(&mut self, i: usize, src: &DamageSource, killed_by_player: bool) {
         for slot in Slot::ALL {
             let chance = self.mob(i).drop_chances[slot as usize];

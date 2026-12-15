@@ -7,7 +7,7 @@
 //! player puts items in frames and turns them, and the items place them (`HangingEntityItem`,
 //! `CushionItem`).
 //!
-//! No mobs exist, so no knot ever holds a leash and no player sits on a cushion.
+//! No player sits on a cushion.
 
 use crate::Sim;
 use crate::burn::{Act, Effect, Effects};
@@ -866,7 +866,7 @@ impl Sim {
             AttachedKind::LeashKnot | AttachedKind::Painting { .. } => false,
             // `Cushion.interact`: the player sits down.
             AttachedKind::Cushion { .. } => {
-                self.note(at, "the player sits on the cushion; players are not simulated");
+                self.note(at, "the player sits on the cushion, which is not simulated");
                 true
             }
         }

@@ -5,7 +5,7 @@
 //! Also how they are put on rails (`MinecartItem.useOn`, `MinecartDispenseItemBehavior`) and what
 //! detector rails read of them.
 //!
-//! Riders, hits and breaking a minecart are not simulated: there are no players or mobs.
+//! Hits and breaking a minecart are not simulated.
 
 use crate::Sim;
 use crate::blocks::P;
@@ -583,7 +583,7 @@ impl Sim {
         }
         let pow = 2.0f64.min(horizontal(m));
         *v = [pow * xd / length, m[1], pow * zd / length];
-        // A player riding it would push it here; no player rides here.
+        // A player riding it would push it here with its move intent, which no player here has.
         if halt_track {
             let m = *v;
             *v = if horizontal(m) < 0.03 { [0.0; 3] } else { [m[0] * 0.5, m[1] * 0.0, m[2] * 0.5] };
@@ -755,6 +755,7 @@ impl Sim {
                     continue;
                 }
                 let carry = !matches!(self.entities[j].kind, EntityKind::Minecart(_))
+                    && !self.is_player(j)
                     && self.entity_type_id(j) != "minecraft:iron_golem"
                     && self.entities[i].passengers.is_empty()
                     && self.entities[j].vehicle.is_none();

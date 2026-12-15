@@ -93,6 +93,20 @@ fn a_moving_minecart_picks_up_a_mannequin() {
     assert_eq!(t.sim.vehicle_of(m), Some(c));
 }
 
+/// `OldMinecartBehavior.pushAndPickupEntities`: a moving minecart never takes a player on; it
+/// pushes one instead.
+#[test]
+fn a_moving_minecart_does_not_pick_up_a_player() {
+    let mut t = T::new();
+    t.floor(0, "stone");
+    t.rails(1, -4, 24);
+    let p = t.sim.add_player([5.5, 1.0, 0.5], &rdk_sim::PlayerOptions::default());
+    let c = t.sim.summon_minecart("minecraft:minecart", [0.5, 1.0, 0.5], [0.4, 0.0, 0.0]).unwrap();
+    t.sim.run(30);
+    assert_eq!(t.sim.vehicle_of(p), None);
+    assert!(t.sim.passengers_of(c).is_empty());
+}
+
 #[test]
 fn a_moving_minecart_picks_up_a_boat_which_then_rides_it() {
     let mut t = T::new();
