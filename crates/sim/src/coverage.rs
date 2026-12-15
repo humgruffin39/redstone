@@ -360,7 +360,7 @@ const COPIED: &[(&str, &str)] = &[
     ("FrogspawnBlock", "entityInside"),
     ("PitcherCropBlock", "entityInside"),
     ("MagmaBlock", "stepOn"),
-    ("ShelfMushroomBlock", "~bounceOn"),
+    ("ShelfMushroomBlock", "bounceOn"),
     // placement and use
     ("AbstractBedBlock", "getStateForPlacement setPlacedBy"),
     ("AbstractFurnaceBlock", "getStateForPlacement"),
