@@ -310,6 +310,9 @@ pub struct GameData {
     pub villager_trades: Map<String, Value>,
     /// The `trade_set` registry, each set as its codec writes it, by id.
     pub trade_sets: Map<String, Value>,
+    /// The `damage_type` registry, each type as its codec writes it, by id: its
+    /// `exhaustion`, `scaling` and `effects`.
+    pub damage_types: Map<String, Value>,
     /// The `item_modifier`, `context_int_provider` and `context_float_provider` registries, each
     /// element as its codec writes it, by id: what a loot function or number names.
     pub item_modifiers: Map<String, Value>,
@@ -372,6 +375,8 @@ struct RawData {
     villager_trades: Map<String, Value>,
     #[serde(default)]
     trade_sets: Map<String, Value>,
+    #[serde(default)]
+    damage_types: Map<String, Value>,
     #[serde(default)]
     item_modifiers: Map<String, Value>,
     #[serde(default)]
@@ -600,6 +605,7 @@ impl GameData {
             predicates: raw.predicates,
             villager_trades: raw.villager_trades,
             trade_sets: raw.trade_sets,
+            damage_types: raw.damage_types,
             item_modifiers: raw.item_modifiers,
             context_int_providers: raw.context_int_providers,
             context_float_providers: raw.context_float_providers,
