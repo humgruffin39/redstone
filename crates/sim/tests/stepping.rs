@@ -19,7 +19,11 @@ fn data() -> Arc<GameData> {
 
 /// A sim with a stone floor at y 0 and `block` at the origin of it, and a player standing on it.
 fn on(block: &str, crouching: bool) -> (Sim, u64) {
-    let data = data();
+    on_with(data(), block, crouching)
+}
+
+/// [`on`] with game data of its own.
+fn on_with(data: Arc<GameData>, block: &str, crouching: bool) -> (Sim, u64) {
     let mut rules = Rules::detect(&data);
     rules.random_tick_speed = 0;
     let mut sim = Sim::new(data.clone(), rules);
@@ -126,4 +130,15 @@ fn weaving_loosens_a_cobweb() {
         let e = sim.entities().iter().find(|e| e.uid == p).unwrap();
         assert_eq!(e.stuck_speed_multiplier(), want, "weaving {weaving}");
     }
+}
+
+/// `TurtleEggBlock.canDestroyEgg`: a player may crack turtle eggs even when mobs may not grief.
+#[test]
+fn a_player_cracks_turtle_eggs_without_mob_griefing() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+    let mut d = GameData::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
+    d.settings.game_rules.insert("mob_griefing".into(), "false".into());
+    let (mut sim, _) = on_with(Arc::new(d), "turtle_egg[eggs=4,hatch=0]", false);
+    sim.run(2);
+    assert!(sim.notes().iter().any(|n| n.what.contains("cracks one")));
 }

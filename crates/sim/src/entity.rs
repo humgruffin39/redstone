@@ -1187,11 +1187,13 @@ impl Sim {
         if self.p.info(on).is_a("FarmlandBlock") {
             // `level.getRandom().nextFloat() < fallDistance - 0.5`, drawn for any entity; only a
             // big enough living one tramples it, when mobs may grief.
+            // A player tramples it whatever `mobGriefing` says; spawn protection is not copied.
             let roll = self.random.next_float();
             if (roll as f64) < fall - 0.5 && living {
                 self.chance(at, "whether a landing entity tramples farmland is drawn by chance");
                 let (w, h) = self.entities[i].size();
-                if self.rule_on("mob_griefing", true) && w * w * h > 0.512f32 {
+                let may = self.is_player(i) || self.rule_on("mob_griefing", true);
+                if may && w * w * h > 0.512f32 {
                     self.farmland_to_dirt(on, at);
                     let uid = self.entities[i].uid;
                     let new = self.get(at);
@@ -1212,8 +1214,9 @@ impl Sim {
             // Only a fall sound, for a living entity.
             return;
         } else if info.is_a("SlimeBlock") {
-            // Nobody here holds back a bounce.
-            (fall, 0.0f32, fall_src)
+            // `SlimeBlock.fallOn`: no damage, unless the bounce is held back, when it is a block
+            // like any other.
+            (fall, if self.suppressing_bounce(i) { 1.0 } else { 0.0f32 }, fall_src)
         } else if info.is_a("HayBlock") || info.is_a("HoneyBlock") {
             (fall, 0.2, fall_src)
         } else if info.is_a("PointedDripstoneBlock")
@@ -1229,11 +1232,13 @@ impl Sim {
         self.cause_fall_damage(i, fall, modifier, &src);
     }
 
-    /// `TurtleEggBlock.destroyEgg`: a living entity other than a turtle or bat may crack an
-    /// egg, one time in `randomness`, when mobs may grief.
+    /// `TurtleEggBlock.destroyEgg`: a player, or another living entity than a turtle or bat
+    /// when mobs may grief, may crack an egg one time in `randomness`; spawn protection is not
+    /// copied.
     pub(crate) fn destroy_egg(&mut self, i: usize, s: StateId, at: Pos, randomness: i32) {
         let id = self.entity_type_id(i);
-        let can = self.is_living(i) && id != "minecraft:turtle" && id != "minecraft:bat" && self.rule_on("mob_griefing", true);
+        let can = self.is_player(i)
+            || self.is_living(i) && id != "minecraft:turtle" && id != "minecraft:bat" && self.rule_on("mob_griefing", true);
         if !can {
             return;
         }
@@ -1256,6 +1261,11 @@ impl Sim {
         }
     }
 
+    /// `Entity.isSuppressingBounce`: `isShiftKeyDown`, which only a player crouching has.
+    fn suppressing_bounce(&self, i: usize) -> bool {
+        self.player_state(i).is_some_and(|p| p.crouching)
+    }
+
     /// `Entity.restituteMovementAfterCollisions`: what is left of the speed after hitting
     /// something, with bouncy blocks bouncing non-living entities at four fifths.
     fn restitute(&mut self, i: usize, effect: StateId, x_hit: bool, z_hit: bool, movement: [f64; 3]) {
@@ -1266,7 +1276,9 @@ impl Sim {
         let cur = e.vel;
         let mut after = cur;
         // `getEntityBounciness`: the `bounciness` attribute of a living entity.
-        let mut r = if living { self.living(i).attributes.value("minecraft:bounciness") } else { 0.0f64 };
+        // `isSuppressingBounce`: a crouching player holds back every bounce.
+        let suppressed = self.suppressing_bounce(i);
+        let mut r = if living && !suppressed { self.living(i).attributes.value("minecraft:bounciness") } else { 0.0f64 };
         if x_hit {
             after[0] = -cur[0] * r;
         }
@@ -1279,7 +1291,11 @@ impl Sim {
                 let info = self.p.info(effect);
                 // `getBlockBounciness`: four fifths for what is not living.
                 let bounce = if living { info.motion[3] as f64 } else { (info.motion[3] * 0.8f32) as f64 };
-                r = if -cur[1] > gravity && !info.has_tag("minecraft:suppresses_bounce") { r.max(bounce) } else { 0.0 };
+                r = if -cur[1] > gravity && !suppressed && !info.has_tag("minecraft:suppresses_bounce") {
+                    r.max(bounce)
+                } else {
+                    0.0
+                };
             }
             let (comp, drag) = if r > 0.0 {
                 let portion = movement[1] / cur[1];

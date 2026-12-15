@@ -461,7 +461,6 @@ impl Sim {
         } else if info.is_a("RedStoneOreBlock") {
             if !careful && !self.p.flag(s, crate::blocks::P::Lit) {
                 self.set_block(at, self.p.with_flag(s, crate::blocks::P::Lit, true), crate::level::flag::ALL);
-                self.note(at, "redstone ore lit by an entity goes dark at a random tick, which the simulator does not copy");
             }
         } else if info.is_a("SculkSensorBlock") {
             self.sensor_step_on(i, s, at);
