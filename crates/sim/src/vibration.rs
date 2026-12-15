@@ -294,9 +294,20 @@ impl Sim {
 
     /// `GameEventDispatcher.post`: every listener in the sections the event's radius reaches and
     /// within its own radius hears it. Sculk sensors and shriekers handle it at once and in no
-    /// order that matters, as each only chooses among what it hears; sculk catalysts hear only
-    /// living entities dying, which the simulator has none of.
+    /// order that matters, as each only chooses among what it hears; sculk catalysts, which
+    /// hear only living entities dying, are told after them, nearest first
+    /// (`DeliveryMode.BY_DISTANCE`).
     pub(crate) fn game_event(&mut self, event: GameEvent, at: [f64; 3], ctx: Context) {
+        self.post_to_listeners(event, at, ctx);
+        if event == E::EntityDie
+            && let Some(Source::Entity(uid)) = ctx.source
+        {
+            self.catalysts_hear_death(uid, at);
+        }
+    }
+
+    /// `post` for every listener but the sculk catalysts.
+    fn post_to_listeners(&mut self, event: GameEvent, at: [f64; 3], ctx: Context) {
         let entities = self.entity_listeners();
         if self.bes.listeners.is_empty() && entities.is_empty() {
             return;

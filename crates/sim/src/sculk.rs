@@ -347,6 +347,76 @@ impl Sim {
         }
     }
 
+    /// `SculkCatalystBlockEntity.CatalystListener.handleGameEvent` of every catalyst within 8
+    /// blocks of where living entity `uid` died, nearest first: the first takes its experience as
+    /// a charge for the sculk to spread, and each that finds it not yet taken blooms.
+    pub(crate) fn catalysts_hear_death(&mut self, uid: u64, at: [f64; 3]) {
+        let Some(i) = self.index_of(uid).filter(|&i| self.is_living(i)) else { return };
+        let c = crate::vibration::containing(at);
+        let mut near: Vec<(f64, Pos)> = Vec::new();
+        for x in c.x - 8..=c.x + 8 {
+            for y in c.y - 8..=c.y + 8 {
+                for z in c.z - 8..=c.z + 8 {
+                    let p = Pos::new(x, y, z);
+                    if self.bes.get(p).is_none() || !self.p.info(self.get(p)).is_a("SculkCatalystBlock") {
+                        continue;
+                    }
+                    // `BlockPositionSource`: the middle of the block.
+                    let d = [x as f64 + 0.5 - at[0], y as f64 + 0.5 - at[1], z as f64 + 0.5 - at[2]];
+                    let d = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+                    if d <= 64.0 {
+                        near.push((d, p));
+                    }
+                }
+            }
+        }
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (_, p) in near {
+            if self.living(i).experience_consumed {
+                continue;
+            }
+            let killer = self.last_damage_entity(i).and_then(|u| self.index_of(u));
+            let xp = self.experience_reward(i, killer);
+            if self.should_drop_experience(i) && xp > 0 {
+                let from = crate::vibration::containing([at[0], at[1] + 0.5, at[2]]);
+                self.catalyst_add_cursors(p, from, xp);
+            }
+            // `skipDropExperience`, then `bloom`.
+            self.living_mut(i).experience_consumed = true;
+            let s = self.get(p);
+            self.set_block(p, self.p.data.with(s, "bloom", "true"), flag::ALL);
+            let block = self.block(s);
+            self.schedule(p, block, 8, priority::NORMAL);
+            // RANDOM: `0.6F + random.nextFloat() * 0.4F` for the bloom sound's pitch.
+            self.random.next_float();
+        }
+    }
+
+    /// `SculkSpreader.addCursors`: charges of at most 1000 each, while it holds fewer than 32.
+    fn catalyst_add_cursors(&mut self, pos: Pos, from: Pos, mut charge: i32) {
+        let mut cursors = match self.be_tag(pos, "cursors") {
+            Some(Nbt::List(l)) => l,
+            _ => Vec::new(),
+        };
+        while charge > 0 {
+            let n = charge.min(1000);
+            if cursors.len() < 32 {
+                // `ChargeCursor(pos, charge)`: a decay delay of 1 and an update delay of 0.
+                let cursor = [
+                    ("pos".to_string(), Nbt::IntArray(rdk_core::nbt::IntArray::new(vec![from.x, from.y, from.z]))),
+                    ("charge".to_string(), Nbt::Int(n)),
+                    ("decay_delay".to_string(), Nbt::Int(1)),
+                    ("update_delay".to_string(), Nbt::Int(0)),
+                ]
+                .into_iter()
+                .collect();
+                cursors.push(Nbt::Compound(cursor));
+            }
+            charge -= n;
+        }
+        self.set_be_tag(pos, "cursors", Some(Nbt::List(cursors)));
+    }
+
     /// `SculkCatalystBlockEntity.serverTick`: `SculkSpreader.updateCursors` does nothing without
     /// cursors, which only a mob dying near by adds.
     pub(crate) fn catalyst_tick_entity(&mut self, pos: Pos) {

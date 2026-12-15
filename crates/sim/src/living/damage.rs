@@ -550,8 +550,14 @@ impl Sim {
         let _ = at;
     }
 
-    /// `dropAllDeathLoot`: no player ever hurt it, so it is never `playerKilled`.
+    /// `dropAllDeathLoot`: `playerKilled` while it remembers a player hurting it.
     pub(crate) fn drop_all_death_loot(&mut self, i: usize, src: &DamageSource) {
+        let player_killed = self.living(i).last_hurt_by_player_time > 0;
+        // `getLastHurtByPlayer`: the player remembered, if still there.
+        let killer_player =
+            self.living(i).last_hurt_by_player.and_then(|u| self.index_of(u)).filter(|&j| self.is_player(j));
+        let killer_player = killer_player.filter(|_| player_killed);
+        let luck = killer_player.map_or(0.0, |j| self.living(j).attributes.value("minecraft:luck") as f32);
         if self.is_mob(i) {
             let kind = self.mob_kind(i);
             kind.before_death_loot(self, i);
@@ -574,6 +580,8 @@ impl Sim {
                 entity_data,
                 damage,
                 attacker: src.causing.and_then(|u| self.index_of(u)).filter(|&a| self.is_living(a)),
+                killer_player: killer_player.is_some(),
+                luck,
                 ..LootParams::block(self.entities[i].block_pos(), self.air())
             };
             let params = LootParams { state: None, ..params };
@@ -585,10 +593,9 @@ impl Sim {
             }
         }
         // `Mob.dropCustomDeathLoot`, with the loot table under `shouldDropLoot`: the equipment,
-        // by its drop chances, then what the type adds after `super`. No player kills anything
-        // in the simulator.
+        // by its drop chances, then what the type adds after `super`.
         if drops && self.is_mob(i) {
-            self.mob_drop_custom_death_loot(i, src, false);
+            self.mob_drop_custom_death_loot(i, src, player_killed);
             let kind = self.mob_kind(i);
             kind.drop_custom_death_loot(self, i, src);
         }
@@ -597,17 +604,16 @@ impl Sim {
             let kind = self.mob_kind(i);
             kind.drop_equipment(self, i);
         }
-        // `dropEquipment` drops nothing for a plain `LivingEntity`; `dropExperience` awards orbs
-        // only after a player hurt it or for types that always drop them.
-        let always = false;
-        let last_hurt_by_player = false;
-        if always || last_hurt_by_player {
+        // `dropExperience`: for a player always, else after a player hurt it, when it drops
+        // experience at all and mobs drop things.
+        let always = self.is_player(i);
+        if self.living(i).experience_consumed {
+            return;
+        }
+        if always || player_killed && self.should_drop_experience(i) && self.rule_on("mob_drops", true) {
             let at = self.entities[i].pos;
-            // `getExperienceReward(level, killer)`: the killer's `mob_experience` effects.
-            let amount = match src.causing.and_then(|u| self.index_of(u)) {
-                Some(k) => self.ench_mob_experience(k, i, 0),
-                None => 0,
-            };
+            let killer = src.causing.and_then(|u| self.index_of(u));
+            let amount = self.experience_reward(i, killer);
             self.drop_experience(at, amount);
         }
     }

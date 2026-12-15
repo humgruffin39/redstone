@@ -48,6 +48,10 @@ pub(crate) struct LootParams {
     pub at: Option<[f64; 3]>,
     /// `ADDITIONAL_COST_COMPONENT_ALLOWED`: enchanting adds a trade's extra cost.
     pub additional_cost: bool,
+    /// Whether `LAST_DAMAGE_PLAYER` is given: a player killed the entity.
+    pub killer_player: bool,
+    /// `LootParams.getLuck`: the killing player's luck.
+    pub luck: f32,
 }
 
 impl LootParams {
@@ -74,6 +78,8 @@ impl LootParams {
             this: None,
             at: None,
             additional_cost: false,
+            killer_player: false,
+            luck: 0.0,
         }
     }
 }
@@ -394,9 +400,9 @@ impl Sim {
         let mut mods: Vec<&Value> = pool.get("modifier").into_iter().collect();
         mods.extend_from_slice(outer);
         let rolls = pool.get("rolls").map_or(1, |r| self.loot_number(r, cx));
-        // The bonus rolls, times a luck of nothing.
+        // The bonus rolls, times the luck.
         let bonus = pool.get("bonus_rolls").map_or(0.0, |r| self.loot_float_number(r, cx));
-        let n = rolls + (bonus * 0.0f32).floor() as i32;
+        let n = rolls + (bonus * cx.params.luck).floor() as i32;
         for _ in 0..n {
             self.loot_add_random(pool, cx, &mods, out);
         }
@@ -408,10 +414,12 @@ impl Sim {
         for e in pool.get("entries").and_then(Value::as_array).into_iter().flatten() {
             self.loot_expand(e, cx, &[], &mut valid);
         }
+        let luck = cx.params.luck;
         let weight = |e: &Value| {
-            let w = e.get("weight").and_then(Value::as_i64).unwrap_or(1) as i32;
-            // `Mth.floor(weight + quality * luck)` with no luck.
-            w.max(0)
+            let w = e.get("weight").and_then(Value::as_i64).unwrap_or(1) as f32;
+            let q = e.get("quality").and_then(Value::as_i64).unwrap_or(0) as f32;
+            // `Math.max(Mth.floor(weight + quality * luck), 0)`.
+            ((w + q * luck).floor() as i32).max(0)
         };
         valid.retain(|(e, _)| weight(e) > 0);
         let total: i32 = valid.iter().map(|(e, _)| weight(e)).sum();
@@ -523,6 +531,8 @@ impl Sim {
                         this: cx.params.this,
                         at: cx.params.at,
                         additional_cost: cx.params.additional_cost,
+                        killer_player: cx.params.killer_player,
+                        luck: cx.params.luck,
                     };
                     // `NestedLootTable` draws from its parent's context, not its own sequence.
                     self.loot_table_from(id, &p, Some(cx.src.clone()))
@@ -1437,8 +1447,8 @@ impl Sim {
                 true
             }
             "inverted" => c.get("term").is_some_and(|t| !self.loot_test(t, cx)),
-            // `LootItemKilledByPlayerCondition`: nothing here is a player.
-            "killed_by_player" => false,
+            // `LootItemKilledByPlayerCondition`.
+            "killed_by_player" => cx.params.killer_player,
             // `WeatherCheck`: each given flag matches `isRaining` and `isThundering`.
             "weather_check" => {
                 let want = |k: &str| c.get(k).and_then(Value::as_bool);

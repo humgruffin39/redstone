@@ -1291,7 +1291,8 @@ pub struct MobOptions {
     /// The spawn reason `finalizeSpawn` gets; `None` skips `finalizeSpawn`, as `/summon` with
     /// NBT does.
     pub reason: Option<SpawnReason>,
-    /// `Age` for an `AgeableMob`: negative for a baby.
+    /// `Age` for an `AgeableMob`: negative for a baby. For a zombie or a piglin, a negative age
+    /// stands for `IsBaby`.
     pub age: Option<i32>,
     /// `PersistenceRequired`.
     pub persistent: bool,
@@ -1389,12 +1390,17 @@ impl Sim {
             m.persistent = opts.persistent;
             m.no_ai = opts.no_ai;
         }
-        if self.mob(i).ageable
-            && self.mob_kind(i).can_be_a_baby()
+        if self.mob_kind(i).can_be_a_baby()
             && let Some(a) = opts.age
         {
-            // `readAdditionalSaveData`'s `setAge`, which reaches the age boundary for a baby.
-            self.mob_set_age(i, a);
+            if self.mob(i).ageable {
+                // `readAdditionalSaveData`'s `setAge`, which reaches the age boundary for a baby.
+                self.mob_set_age(i, a);
+            } else if self.entity_is_class(i, "Zombie") || self.entity_type_id(i) == "minecraft:piglin" {
+                // `IsBaby` of a zombie or a piglin, which are no `AgeableMob`.
+                let kind = self.mob_kind(i);
+                kind.set_baby(self, i, a < 0);
+            }
         }
         if opts.data {
             let kind = self.mob_kind(i);

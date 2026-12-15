@@ -27,6 +27,7 @@ mod attributes;
 mod blocking;
 mod damage;
 mod effects;
+mod reward;
 mod riding;
 mod sleep;
 pub(crate) mod tables;
@@ -151,6 +152,8 @@ pub struct Living {
     /// `lastHurtByPlayer` and `lastHurtByPlayerMemoryTime`.
     pub(crate) last_hurt_by_player: Option<u64>,
     pub(crate) last_hurt_by_player_time: i32,
+    /// `wasExperienceConsumed`: a sculk catalyst took its experience as it died.
+    pub(crate) experience_consumed: bool,
     /// `lastDamageSource` and its game time.
     pub last_damage: Option<(String, u64)>,
     /// The `getEntity()` of `lastDamageSource`.
@@ -299,6 +302,7 @@ impl Living {
             last_hurt_by_mob_time: 0,
             last_hurt_by_player: None,
             last_hurt_by_player_time: 0,
+            experience_consumed: false,
             last_damage: None,
             last_damage_by: None,
             no_action_time: 0,
