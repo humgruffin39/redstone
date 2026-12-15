@@ -444,37 +444,50 @@ impl Sim {
         }
     }
 
+    /// `Entity.isSteppingCarefully`: a player holding sneak (`isShiftKeyDown`), and a cat or an
+    /// ocelot creeping (their `isCrouching` override).
+    pub(crate) fn is_stepping_carefully(&self, i: usize) -> bool {
+        if let Some(p) = self.player_state(i) {
+            return p.crouching;
+        }
+        let id = self.entity_type_id(i);
+        (id == "minecraft:cat" || id == "minecraft:ocelot") && self.feline_crouching(i)
+    }
+
     /// `Block.stepOn` for the block under an entity on the ground.
     fn step_on(&mut self, i: usize, at: Pos) {
         let s = self.get(at);
         let info = self.p.info(s);
+        let careful = self.is_stepping_carefully(i);
         if info.is_a("SlimeBlock") {
             let v = &mut self.entities[i].vel;
             let dy = v[1].abs();
-            if dy < 0.1 {
+            if dy < 0.1 && !careful {
                 let scale = 0.4 + dy * 0.2;
                 v[0] *= scale;
                 v[2] *= scale;
             }
         } else if info.is_a("RedStoneOreBlock") {
-            if !self.p.flag(s, crate::blocks::P::Lit) {
+            if !careful && !self.p.flag(s, crate::blocks::P::Lit) {
                 self.set_block(at, self.p.with_flag(s, crate::blocks::P::Lit, true), crate::level::flag::ALL);
                 self.note(at, "redstone ore lit by an entity goes dark at a random tick, which the simulator does not copy");
             }
         } else if info.is_a("SculkSensorBlock") {
             self.sensor_step_on(i, s, at);
         } else if info.is_a("SculkShriekerBlock") {
+            // `SculkShriekerBlock.stepOn`: a player, or what a player rides, shot or threw.
             self.shrieker_step_on(i, at);
         } else if info.is_a("MagmaBlock") {
-            // `MagmaBlock.stepOn`: hot for a living entity not stepping carefully, as none here do.
-            if self.is_living(i) {
+            // `MagmaBlock.stepOn`: hot for a living entity not stepping carefully.
+            if self.is_living(i) && !careful {
                 self.hurt(i, "minecraft:hot_floor", 1.0);
             }
         } else if self.p.info(s).id == "minecraft:turtle_egg" {
             // `TurtleEggBlock.stepOn`.
-            self.destroy_egg(i, s, at, 100);
+            if !careful {
+                self.destroy_egg(i, s, at, 100);
+            }
         }
-        // `SculkShriekerBlock.stepOn` shrieks only for a player, and no entity here is one.
     }
 
     /// `BlockState.entityInside` for the blocks the simulator copies.

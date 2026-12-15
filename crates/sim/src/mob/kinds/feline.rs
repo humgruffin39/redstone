@@ -87,6 +87,13 @@ impl MobExt for FelineExt {
     }
 }
 
+impl Sim {
+    /// Whether cat or ocelot `i` is creeping (`Pose.CROUCHING`).
+    pub(crate) fn feline_crouching(&self, i: usize) -> bool {
+        self.mob_ext::<FelineExt>(i).is_some_and(|e| e.crouching)
+    }
+}
+
 fn ext(sim: &Sim, i: usize) -> &FelineExt {
     sim.mob_ext::<FelineExt>(i).expect("a cat or ocelot")
 }
