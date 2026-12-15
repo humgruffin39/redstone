@@ -174,3 +174,22 @@ fn a_bubble_column_does_not_lift_a_player() {
     let e = sim.entities().iter().find(|e| e.uid == p).unwrap();
     assert!(e.vel[1] <= 0.0, "{:?}", e.vel);
 }
+
+/// `NetherPortalBlock.getPortalTransitionTime`: a survival player waits the 80 ticks of
+/// `players_nether_portal_default_delay` before it goes; a creative one goes at once.
+#[test]
+fn a_player_waits_in_a_nether_portal() {
+    for (creative, gone_by) in [(false, 82), (true, 2)] {
+        let (mut sim, _) = on("stone", false);
+        let portal = sim.data().id_of(&BlockState::parse("nether_portal[axis=x]").unwrap()).unwrap();
+        sim.put(Pos::new(2, 1, 2), portal);
+        sim.put(Pos::new(2, 2, 2), portal);
+        let opts = PlayerOptions { creative, ..Default::default() };
+        let p = sim.add_player([2.5, 1.0, 2.5], &opts);
+        let here = |sim: &Sim| sim.entities().iter().any(|e| e.uid == p && e.alive);
+        sim.run(gone_by - 2);
+        assert!(here(&sim), "creative {creative}: gone too soon");
+        sim.run(2);
+        assert!(!here(&sim), "creative {creative}: still here");
+    }
+}

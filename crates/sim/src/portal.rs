@@ -168,8 +168,8 @@ impl Sim {
             && !(self.is_mob(i) && self.mob_kind(i).path_home(self, i).is_some() && self.living(i).id == "minecraft:creaking")
     }
 
-    /// `getDimensionChangingDelay`: 2 for a projectile, 10 for a minecart (`VehicleEntity`), 300
-    /// for the rest.
+    /// `getDimensionChangingDelay`: 2 for a projectile, 10 for a minecart or boat
+    /// (`VehicleEntity`) or a player, and 300 for the rest unless a player rides first on it.
     fn dimension_changing_delay(&self, i: usize) -> i32 {
         match self.entities[i].kind {
             EntityKind::Arrow { .. }
@@ -184,8 +184,26 @@ impl Sim {
             | EntityKind::LlamaSpit
             | EntityKind::FishingBobber => 2,
             EntityKind::Minecart(_) | EntityKind::Boat(_) => 10,
-            _ => 300,
+            _ if self.is_player(i) => 10,
+            _ => {
+                let first = self.entities[i].passengers.first().and_then(|&u| self.index_of(u));
+                if first.is_some_and(|p| self.is_player(p)) { 10 } else { 300 }
+            }
         }
+    }
+
+    /// `Portal.getPortalTransitionTime`: a player waits in a Nether portal as long as a game
+    /// rule says, by whether it is invulnerable (creative or spectator); everything else goes
+    /// at once.
+    fn portal_transition_time(&self, i: usize, portal: Portal) -> i32 {
+        if portal != Portal::Nether || !self.is_player(i) {
+            return 0;
+        }
+        let invulnerable = self.is_creative(i) || self.is_spectator(i);
+        let rule = if invulnerable { "players_nether_portal_creative_delay" } else { "players_nether_portal_default_delay" };
+        let default = if invulnerable { 0 } else { 80 };
+        let v = self.p.data.settings.game_rule(rule).and_then(|v| v.parse::<i32>().ok()).unwrap_or(default);
+        v.max(0)
     }
 
     /// `Entity.setAsInsidePortal`.
@@ -210,13 +228,13 @@ impl Sim {
         self.entities[i].portal.as_ref().is_some_and(|p| p.inside)
     }
 
-    /// `Entity.handlePortal`. Every portal's `getPortalTransitionTime` is 0 for entities that are
-    /// not players, so an entity goes the tick after it entered.
+    /// `Entity.handlePortal`.
     pub(crate) fn handle_portal(&mut self, i: usize) {
         if self.entities[i].portal_cooldown > 0 {
             self.entities[i].portal_cooldown -= 1;
         }
         let allowed = self.can_use_portal(i);
+        let wait = self.entities[i].portal.as_ref().map_or(0, |p| self.portal_transition_time(i, p.portal));
         let Some(p) = self.entities[i].portal.as_mut() else { return };
         // `PortalProcessor.processPortalTeleportation`.
         let go = if !p.inside {
@@ -227,7 +245,7 @@ impl Sim {
             allowed && {
                 let t = p.time;
                 p.time += 1;
-                t >= 0
+                t >= wait
             }
         };
         if go {

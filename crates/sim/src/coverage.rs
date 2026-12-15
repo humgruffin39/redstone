@@ -299,7 +299,7 @@ const COPIED: &[(&str, &str)] = &[
     ("SpeleothemBlock", "randomTick"),
     ("AbstractCauldronBlock", "tick"),
     // nature blocks
-    ("BigDripleafBlock", "canSurvive ~entityInside neighborChanged tick updateShape"),
+    ("BigDripleafBlock", "canSurvive entityInside neighborChanged tick updateShape"),
     ("BigDripleafStemBlock", "canSurvive tick updateShape"),
     ("ChorusFlowerBlock", "canSurvive tick updateShape"),
     ("ChorusPlantBlock", "canSurvive tick updateShape"),
@@ -350,8 +350,8 @@ const COPIED: &[(&str, &str)] = &[
     ("SlimeBlock", "fallOn"),
     ("TurtleEggBlock", "fallOn stepOn"),
     // portals, cauldrons and the rest that entities meet
-    ("NetherPortalBlock", "~entityInside"),
-    ("EndPortalBlock", "~entityInside getEntityInsideCollisionShape"),
+    ("NetherPortalBlock", "entityInside"),
+    ("EndPortalBlock", "entityInside getEntityInsideCollisionShape"),
     ("EndGatewayBlock", "~entityInside"),
     ("LavaCauldronBlock", "entityInside getEntityInsideCollisionShape"),
     ("LayeredCauldronBlock", "entityInside getEntityInsideCollisionShape handlePrecipitation"),
