@@ -216,7 +216,7 @@ impl Sim {
                     if self.bes.get(pos).is_none() {
                         return ItemUse::TryEmptyHand;
                     }
-                    self.note(pos, "a key unlocks a vault and draws its loot, which is not simulated");
+                    self.note(pos, "a vault takes a key only from a player entity (`use_vault`), so the bench player's is not simulated");
                     ItemUse::Done(true)
                 } else {
                     ItemUse::TryEmptyHand

@@ -1,5 +1,6 @@
-//! The block entities that tick with mobs about them, in a world with no players: bees leaving
-//! their hive, spawners waiting for a player, and trial spawners moving between their states.
+//! The block entities that tick with mobs about them, with no player near: bees leaving their
+//! hive, spawners waiting for a player, and trial spawners moving between the states that need
+//! none. Trial spawners with players are in `trial_spawner.rs`.
 
 use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt};

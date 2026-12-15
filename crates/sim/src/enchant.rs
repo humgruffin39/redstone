@@ -112,6 +112,8 @@ pub(crate) enum Rng {
     Entity(usize),
     /// A loot table's random sequence, by its key.
     Sequence(&'static str),
+    /// The generator a loot table made from a seed of its own draws from (`Sim::loot_seeded`).
+    Seeded,
 }
 
 /// The loot context of an enchanted check (`LootContextParamSets.ENCHANTED_*`).
@@ -319,6 +321,7 @@ impl Sim {
             Rng::Level => self.random.next_float(),
             Rng::Entity(i) => self.entities[i].random.next_float(),
             Rng::Sequence(k) => self.loot_random(k).next_float(),
+            Rng::Seeded => self.loot_seeded.next_float(),
         }
     }
 
@@ -327,6 +330,7 @@ impl Sim {
             Rng::Level => self.random.next_double(),
             Rng::Entity(i) => self.entities[i].random.next_double(),
             Rng::Sequence(k) => self.loot_random(k).next_double(),
+            Rng::Seeded => self.loot_seeded.next_double(),
         }
     }
 
@@ -340,6 +344,7 @@ impl Sim {
             Rng::Level => self.random.next_int(bound),
             Rng::Entity(i) => self.entities[i].random.next_int(bound),
             Rng::Sequence(k) => self.loot_random(k).next_int(bound),
+            Rng::Seeded => self.loot_seeded.next_int(bound),
         }
     }
 
@@ -348,6 +353,7 @@ impl Sim {
             Rng::Level => self.random.next_gaussian(),
             Rng::Entity(i) => self.entities[i].random.next_gaussian(),
             Rng::Sequence(k) => self.loot_random(k).next_gaussian(),
+            Rng::Seeded => self.loot_seeded.next_gaussian(),
         }
     }
 

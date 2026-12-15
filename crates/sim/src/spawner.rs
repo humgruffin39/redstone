@@ -9,7 +9,7 @@ use crate::vibration::{Context, GameEvent, Source};
 use rdk_core::Pos;
 use rdk_core::nbt::Nbt;
 
-fn nbt_int(v: &Nbt) -> Option<i32> {
+pub(crate) fn nbt_int(v: &Nbt) -> Option<i32> {
     match v {
         Nbt::Byte(n) => Some(*n as i32),
         Nbt::Short(n) => Some(*n as i32),
@@ -19,7 +19,7 @@ fn nbt_int(v: &Nbt) -> Option<i32> {
     }
 }
 
-fn nbt_f64(v: &Nbt) -> Option<f64> {
+pub(crate) fn nbt_f64(v: &Nbt) -> Option<f64> {
     match v {
         Nbt::Float(n) => Some(*n as f64),
         Nbt::Double(n) => Some(*n),
@@ -29,7 +29,7 @@ fn nbt_f64(v: &Nbt) -> Option<f64> {
 
 /// An `InclusiveRange<Integer>` as `InclusiveRange.INT` reads it: one number, or
 /// `min_inclusive` and `max_inclusive`. Missing, it is 0 to 15.
-fn light_range(v: Option<&Nbt>) -> (i32, i32) {
+pub(crate) fn light_range(v: Option<&Nbt>) -> (i32, i32) {
     match v {
         Some(Nbt::Compound(m)) => (
             m.get("min_inclusive").and_then(nbt_int).unwrap_or(0),
@@ -50,7 +50,7 @@ const MONSTERS: &[&str] = &[
 ];
 
 /// `EntityType.Builder.spawnDimensionsScale`: only slimes, magma cubes and sulfur cubes set it.
-fn spawn_dimensions_scale(id: &str) -> f32 {
+pub(crate) fn spawn_dimensions_scale(id: &str) -> f32 {
     match id {
         "minecraft:slime" | "minecraft:magma_cube" => 4.0,
         "minecraft:sulfur_cube" => 2.0,

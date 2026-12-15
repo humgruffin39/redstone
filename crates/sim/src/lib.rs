@@ -66,6 +66,8 @@ mod shot;
 mod shelf;
 mod spawner;
 mod spawn_rules;
+mod trial_spawner;
+mod vault;
 pub use causes::{Step, Via, describe};
 pub use entity::{Entity, EntityKind};
 pub use attached::{Attached, AttachedKind, PAINTING_VARIANTS, painting_size};
@@ -371,10 +373,15 @@ pub struct Sim {
     pub(crate) world_seed: i64,
     /// `MinecraftServer.getRandomSequence`: each loot table's generator, made on first use.
     pub(crate) loot: std::collections::HashMap<String, random::Xoroshiro>,
+    /// The generator of a loot table run with a seed of its own (`RandomSource.create(seed)`).
+    pub(crate) loot_seeded: random::LegacyRandom,
     /// The state of each `CreakingHeartBlockEntity`, by block entity.
     pub(crate) hearts: world::FxMap<u64, mob::kinds::Heart>,
     /// Each chest block entity's opener count and widest interaction range, by its id.
     pub(crate) chest_openers: world::FxMap<u64, (i32, f64)>,
+    /// The vault block entities whose `isDirty` is set outside their tick, by id: their next
+    /// tick calls `setChanged`.
+    pub(crate) vaults_dirty: world::FxMap<u64, ()>,
     /// `PistonMovingBlockEntity.NOCLIP`: the direction of the push in progress, if any.
     pub(crate) noclip: Option<rdk_core::Dir>,
     pub(crate) rules: Rules,
@@ -460,8 +467,10 @@ impl Sim {
             entity_seeds: random::LegacyRandom::new(1),
             world_seed: 0,
             loot: std::collections::HashMap::new(),
+            loot_seeded: random::LegacyRandom::new(0),
             hearts: Default::default(),
             chest_openers: Default::default(),
+            vaults_dirty: Default::default(),
             noclip: None,
             player: using::Player::default(),
             day: time::Day::default(),

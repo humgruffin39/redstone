@@ -8,7 +8,7 @@
 // The searches keep Java's negated comparisons, which differ from the plain ones on NaN.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
-mod blocks;
+pub(crate) mod blocks;
 pub(crate) use blocks::{is_burning, top_face_full};
 mod eval;
 mod finder;

@@ -905,7 +905,7 @@ fn turn_to_statue(sim: &mut Sim, i: usize) {
 }
 
 /// `Mob.dropPreservedEquipment`: each piece sure to drop comes off and drops.
-fn drop_preserved_equipment(sim: &mut Sim, i: usize) {
+pub(crate) fn drop_preserved_equipment(sim: &mut Sim, i: usize) {
     for slot in Slot::ALL {
         let Some(st) = sim.living(i).item(slot).cloned() else { continue };
         if sim.mob(i).drop_chances[slot as usize] > 1.0 {

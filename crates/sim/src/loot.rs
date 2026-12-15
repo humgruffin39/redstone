@@ -118,6 +118,8 @@ fn json_subset(want: &Value, have: &Value) -> bool {
 enum Src {
     Sequence(String),
     Level,
+    /// `LootContext.Builder.withOptionalRandomSeed`: a generator of its own, `Sim::loot_seeded`.
+    Seeded,
 }
 
 /// `LootContext` while a table runs: its generator, and whether it drew.
@@ -135,6 +137,7 @@ fn loot_rng(cx: &mut Ctx) -> crate::enchant::Rng {
     match &cx.src {
         Src::Sequence(k) => crate::enchant::Rng::Sequence(crate::enchant::intern(k)),
         Src::Level => crate::enchant::Rng::Level,
+        Src::Seeded => crate::enchant::Rng::Seeded,
     }
 }
 
@@ -270,6 +273,7 @@ impl Sim {
         match &cx.src {
             Src::Sequence(k) => self.loot_random(&k.clone()).next_int(bound),
             Src::Level => self.random.next_int(bound),
+            Src::Seeded => self.loot_seeded.next_int(bound),
         }
     }
 
@@ -278,6 +282,7 @@ impl Sim {
         match &cx.src {
             Src::Sequence(k) => self.loot_random(&k.clone()).next_float(),
             Src::Level => self.random.next_float(),
+            Src::Seeded => self.loot_seeded.next_float(),
         }
     }
 
@@ -359,6 +364,22 @@ impl Sim {
     /// Stacks whose count fell to nothing are kept, as `popResource` still draws for them.
     pub(crate) fn loot_table(&mut self, id: &str, params: &LootParams) -> Vec<Stack> {
         self.loot_table_from(id, params, None)
+    }
+
+    /// `LootTable.getRandomItems(params, level.getRandom())`: the table `id` drawing from the
+    /// level's generator, whatever random sequence it names.
+    pub(crate) fn loot_table_level(&mut self, id: &str, params: &LootParams) -> Vec<Stack> {
+        self.loot_table_from(id, params, Some(Src::Level))
+    }
+
+    /// `LootTable.getRandomItems(params, seed)`: the table `id` drawing from
+    /// `RandomSource.create(seed)`, or as [`Sim::loot_table`] for a seed of 0.
+    pub(crate) fn loot_table_seeded(&mut self, id: &str, params: &LootParams, seed: i64) -> Vec<Stack> {
+        if seed == 0 {
+            return self.loot_table(id, params);
+        }
+        self.loot_seeded = crate::random::LegacyRandom::new(seed);
+        self.loot_table_from(id, params, Some(Src::Seeded))
     }
 
     /// `loot_table`, drawing from `src` when it is given: a nested table (`NestedLootTable`)

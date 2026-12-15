@@ -123,7 +123,7 @@ pub use nautilus::{Nautilus, NautilusExt};
 pub use warden::{AngerLevel, Warden, WardenExt, WardenPose};
 pub use breeze::{Breeze, BreezeExt, BreezePose};
 pub use copper_golem::{CopperGolem, CopperGolemExt, CopperGolemState, TransportItemsBetweenContainers, WEATHER_STATES};
-pub(crate) use copper_golem::copper_golem_has_container_open;
+pub(crate) use copper_golem::{copper_golem_has_container_open, drop_preserved_equipment};
 pub use creaking::{Creaking, CreakingExt, Heart};
 pub(crate) use warden::apply_darkness_around;
 pub use sniffer::{Sniffer, SnifferExt, SnifferState};
