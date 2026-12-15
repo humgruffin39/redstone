@@ -315,6 +315,13 @@ impl Sim {
                     if !self.fire_immune(i) {
                         if self.entities[i].fire < 0 {
                             self.entities[i].fire += 1;
+                        } else if self.is_player(i) {
+                            // RANDOM: `level.getRandom().nextInt(1, 3)`, the fire ticks a player
+                            // gains.
+                            let add = self.random.next_int_range(1, 3);
+                            self.entities[i].fire += add;
+                            let p = self.entities[i].block_pos();
+                            self.chance(p, "how long a player in fire burns is drawn by chance");
                         }
                         if self.entities[i].fire >= 0 {
                             self.ignite(i, 160);
@@ -342,19 +349,32 @@ impl Sim {
                         self.entities[i].random.next_float();
                     }
                 }
-                // `mayInteract` holds for every entity the simulator has: its projectiles have no
-                // owner.
                 Act::Douse(p, s) => {
-                    if self.on_fire(i) {
+                    if self.on_fire(i) && self.may_interact(i) {
                         self.cauldron_douse(p, s);
                     }
                 }
                 Act::Melt(p) => {
-                    if self.on_fire(i) && self.rule_on("mob_griefing", true) {
+                    if self.on_fire(i)
+                        && (self.is_player(i) || self.rule_on("mob_griefing", true))
+                        && self.may_interact(i)
+                    {
                         self.destroy_block(p, false, crate::level::UPDATE_LIMIT);
                     }
                 }
             }
+        }
+    }
+
+    /// `Entity.mayInteract`, with `Projectile.mayInteract`: a projectile acts for its owner, and
+    /// one a mob owns only when mobs may grief. Spawn protection is not copied.
+    pub(crate) fn may_interact(&self, i: usize) -> bool {
+        if !crate::projectile::is_projectile(&self.entities[i]) {
+            return true;
+        }
+        match self.projectile_owner(i) {
+            None => true,
+            Some(o) => self.is_player(o) || self.rule_on("mob_griefing", true),
         }
     }
 
@@ -381,5 +401,19 @@ impl Sim {
             v[1] = new_dy;
         }
         self.entities[i].fall_distance = 0.0;
+        // `maybeDoSlideEffects`: a living entity, minecart, primed TNT or boat may sound and
+        // show particles.
+        let slides = self.is_living(i)
+            || matches!(
+                self.entities[i].kind,
+                EntityKind::Minecart(_) | EntityKind::PrimedTnt { .. } | EntityKind::Boat(_)
+            );
+        if slides {
+            // RANDOM: `random.nextInt(5)` twice on the level's generator, for the slide sound and
+            // its particles.
+            self.random.next_int(5);
+            self.random.next_int(5);
+            self.chance(p, "whether sliding down honey sounds and shows particles is drawn by chance");
+        }
     }
 }

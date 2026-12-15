@@ -13,7 +13,6 @@ use rdk_core::{Axis, Pos};
 
 impl Sim {
     /// `Projectile.onHitBlock`: `BlockState.onProjectileHit` of the block hit, for projectile `i`.
-    /// The projectile has no owner, so `mayInteract` always holds.
     pub(crate) fn projectile_hit_block(&mut self, i: usize, b: &BlockHit) {
         let pos = b.pos;
         let s = self.get(pos);
@@ -26,7 +25,7 @@ impl Sim {
             }
             "CampfireBlock" => {
                 let lit = self.p.flag(s, P::Lit);
-                if self.projectile_on_fire(i) && !lit && !self.p.flag(s, P::Waterlogged) {
+                if self.projectile_on_fire(i) && self.may_interact(i) && !lit && !self.p.flag(s, P::Waterlogged) {
                     self.set_block(pos, self.p.with_flag(s, P::Lit, true), flag::ALL | flag::IMMEDIATE);
                 }
             }
@@ -45,25 +44,25 @@ impl Sim {
             // `SpeleothemBlock`: a trident flying faster than 0.6 breaks a pointed dripstone.
             "SpeleothemBlock" => {
                 let fast = crate::entity::len_sqr(self.entities[i].vel).sqrt() > 0.6;
-                if self.projectile_may_break(i) && self.is_trident(i) && fast {
+                if self.may_interact(i) && self.projectile_may_break(i) && self.is_trident(i) && fast {
                     self.destroy_block(pos, true, UPDATE_LIMIT);
                 }
             }
             "BigDripleafBlock" => self.set_tilt_and_schedule(s, pos, "full"),
             "DecoratedPotBlock" => {
-                if self.projectile_may_break(i) {
+                if self.may_interact(i) && self.projectile_may_break(i) {
                     let cracked = self.p.data.with(s, "cracked", "true");
                     self.set_block(pos, cracked, flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS | flag::INVISIBLE);
                     self.destroy_block(pos, true, UPDATE_LIMIT);
                 }
             }
             "ChorusFlowerBlock" => {
-                if self.projectile_may_break(i) {
+                if self.may_interact(i) && self.projectile_may_break(i) {
                     self.destroy_block(pos, true, UPDATE_LIMIT);
                 }
             }
             "TntBlock" => {
-                if self.projectile_on_fire(i) && self.prime_tnt_by_projectile(pos) {
+                if self.projectile_on_fire(i) && self.may_interact(i) && self.prime_tnt_by_projectile(i, pos) {
                     self.remove_block(pos, false);
                 }
             }
@@ -94,11 +93,10 @@ impl Sim {
         }
     }
 
-    /// `TntBlock.prime` when a burning projectile hits TNT: under `tnt_explodes` it makes a primed
-    /// TNT. The primed TNT and its explosion are ported elsewhere and fill this in.
-    pub(crate) fn prime_tnt_by_projectile(&mut self, pos: Pos) -> bool {
-        // `TntBlock.prime` with the projectile's owner, which the simulator never has.
-        self.prime_tnt(pos, false)
+    /// `TntBlock.prime` when burning projectile `i` hits TNT, lit for its owner.
+    pub(crate) fn prime_tnt_by_projectile(&mut self, i: usize, pos: Pos) -> bool {
+        let by_player = self.projectile_owner(i).is_some_and(|o| self.is_player(o));
+        self.prime_tnt(pos, by_player)
     }
 
     /// The bounds of a button's shape (`ButtonBlock.makeShapes`), in the world.

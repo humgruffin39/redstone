@@ -256,3 +256,34 @@ fn a_dispensed_firework_flies_out_its_lifetime() {
     t.sim.run(40);
     assert!(t.sim.entities().iter().all(|e| !matches!(e.kind, EntityKind::Firework { .. })));
 }
+
+/// `TntBlock.onProjectileHit` with `Projectile.mayInteract`: a burning arrow a mob shot lights
+/// TNT only when mobs may grief; one with no owner always does.
+#[test]
+fn a_mobs_burning_arrow_lights_tnt_only_when_mobs_may_grief() {
+    for (griefing, owned, lit) in [(false, false, true), (true, true, true), (false, true, false)] {
+        let mut d = GameData::from_json(
+            &std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json"))
+                .unwrap(),
+        )
+        .unwrap();
+        d.settings.game_rules.insert("mob_griefing".into(), griefing.to_string());
+        let mut sim = Sim::new(Arc::new(d), Rules::detect(&data()));
+        let stone = sim.data().id_of(&BlockState::parse("stone").unwrap()).unwrap();
+        for x in -3..8 {
+            sim.put(Pos::new(x, 0, 0), stone);
+        }
+        let tnt = sim.data().id_of(&BlockState::parse("tnt").unwrap()).unwrap();
+        sim.put(Pos::new(5, 1, 0), tnt);
+        let opts = rdk_sim::MobOptions { reason: None, no_ai: true, ..Default::default() };
+        let owner = owned.then(|| sim.summon_mob("skeleton", [-2.5, 1.0, 0.5], &opts).expect("a skeleton"));
+        let arrow = rdk_sim::world::Stack { item: "minecraft:arrow".into(), count: 1, max: 64, components: None };
+        let a = sim.summon_projectile(arrow, [0.5, 1.5, 0.5], [1.0, 0.0, 0.0], owner).expect("an arrow");
+        sim.set_entity_fire(a, 100);
+        sim.run(10);
+        let primed = sim.entities().iter().any(|e| e.alive && matches!(e.kind, EntityKind::PrimedTnt { .. }));
+        assert_eq!(primed, lit, "griefing {griefing}, owned {owned}");
+        let name = sim.data().name(sim.get(Pos::new(5, 1, 0))).to_string();
+        assert_eq!(name.starts_with("tnt"), !lit, "griefing {griefing}, owned {owned}");
+    }
+}
