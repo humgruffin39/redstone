@@ -1538,9 +1538,10 @@ impl Sim {
                 }
             }
             // A player moves as its client says, and the simulator has none: it stays put.
-            // `ServerPlayer.tick` keeps its warden warnings; the rest of its tick comes after the
-            // level's (`tick_players`).
+            // `tickNonPassenger` runs its `commonTick`, then `ServerPlayer.tick` keeps its warden
+            // warnings; the rest of its tick comes after the level's (`tick_players`).
             if self.is_player(i) {
+                self.common_tick(i);
                 self.server_player_tick(i);
                 continue;
             }
