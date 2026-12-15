@@ -154,7 +154,14 @@ impl Sim {
             let l = self.living(i);
             let (y_rot, x_rot, head) = (l.y_rot, l.x_rot, l.y_head_rot);
             let uid = self.entities[i].uid;
-            // `Player.tick` counts down `takeXpDelay` first.
+            // `Player.tick`: a spectator passes through everything, and neither it nor a rider
+            // stands on the ground.
+            let spectator = self.is_spectator(i);
+            self.entities[i].no_physics = spectator;
+            if spectator || self.entities[i].vehicle.is_some() {
+                self.entities[i].on_ground = false;
+            }
+            // `Player.tick` counts down `takeXpDelay` next.
             if let Some(p) = self.living_mut(i).player.as_mut()
                 && p.take_xp_delay > 0
             {

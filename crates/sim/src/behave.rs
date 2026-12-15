@@ -437,10 +437,13 @@ impl Sim {
         let (x, y, z) = (pos.x as f64, pos.y as f64, pos.z as f64);
         let area = [x + 0.0625, y, z + 0.0625, x + 0.9375, y + 0.25, z + 0.9375];
         // `getEntityCount`: an `everything` (or weighted) plate counts any entity, a `mobs` one
-        // only living ones, and neither those `isIgnoringBlockTriggers`.
+        // only living ones, and neither spectators nor those `isIgnoringBlockTriggers`.
         let count = self
             .entities_in(&area, |e| {
-                !crate::entity::ignores_block_triggers(e)
+                let spectator = matches!(&e.kind, crate::entity::EntityKind::Living(l)
+                    if l.player.as_ref().is_some_and(|p| p.spectator));
+                !spectator
+                    && !crate::entity::ignores_block_triggers(e)
                     && (everything || weight.is_some() || matches!(e.kind, crate::entity::EntityKind::Living(_)))
             })
             .len() as i64;

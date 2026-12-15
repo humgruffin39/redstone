@@ -112,7 +112,7 @@ const COPIED: &[(&str, &str)] = &[
     ("FaceAttachedHorizontalDirectionalBlock", "canSurvive getStateForPlacement updateShape"),
     (
         "BasePressurePlateBlock",
-        "affectNeighborsAfterRemoval canSurvive ~entityInside getDirectSignal isSignalSource ownSignal tick updateShape",
+        "affectNeighborsAfterRemoval canSurvive entityInside getDirectSignal isSignalSource ownSignal tick updateShape",
     ),
     ("RedstoneLampBlock", "getStateForPlacement neighborChanged tick"),
     (

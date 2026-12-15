@@ -142,3 +142,20 @@ fn a_player_cracks_turtle_eggs_without_mob_griefing() {
     sim.run(2);
     assert!(sim.notes().iter().any(|n| n.what.contains("cracks one")));
 }
+
+/// `Player.tick` sets `noPhysics` for a spectator, so it presses no plate
+/// (`isAffectedByBlocks`), and a plate's count leaves spectators out (`NO_SPECTATORS`); a
+/// survival player presses it.
+#[test]
+fn a_spectator_presses_no_plate() {
+    for (spectator, pressed) in [(true, "false"), (false, "true")] {
+        let (mut sim, _) = on("stone", false);
+        let plate = sim.data().id_of(&BlockState::parse("stone_pressure_plate").unwrap()).unwrap();
+        sim.put(Pos::new(2, 1, 2), plate);
+        let opts = PlayerOptions { spectator, ..Default::default() };
+        sim.add_player([2.5, 1.0, 2.5], &opts);
+        sim.run(2);
+        let s = sim.get(Pos::new(2, 1, 2));
+        assert_eq!(sim.data().get(s, "powered"), Some(pressed), "spectator {spectator}");
+    }
+}
