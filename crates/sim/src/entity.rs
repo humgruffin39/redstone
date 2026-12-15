@@ -213,6 +213,11 @@ fn section_key(s: (i32, i32, i32)) -> i64 {
 }
 
 impl Entity {
+    /// `stuckSpeedMultiplier`: what a cobweb or powder snow holds its next move to.
+    pub fn stuck_speed_multiplier(&self) -> [f64; 3] {
+        self.stuck
+    }
+
     /// Width and height, as the entity type's dimensions give them, in the game's floats.
     pub fn size(&self) -> (f32, f32) {
         match self.kind {

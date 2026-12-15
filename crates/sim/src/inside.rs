@@ -219,8 +219,6 @@ pub(crate) fn blocks_between(from: [f64; 3], to: [f64; 3], target: &Aabb) -> Vec
 }
 
 /// Blocks whose `entityInside` acts only on bees and boats (handled before).
-const NOT_FOR_ITEMS: &[&str] = &["EyeblossomBlock", "LilyPadBlock"];
-
 /// `AABB.intersects(BlockPos)`.
 pub(crate) fn meets_block(b: &Aabb, p: Pos) -> bool {
     let (x, y, z) = (p.x as f64, p.y as f64, p.z as f64);
@@ -517,8 +515,10 @@ impl Sim {
                     // `makeStuckInBlock`, which `Spider` (and so `CaveSpider`) skips for cobwebs.
                     let spider = self.is_mob(i) && self.entity_is_class(i, "Spider");
                     if !(spider && info.id == "minecraft:cobweb") {
+                        // `WebBlock.entityInside`: weaving lets it through faster.
+                        let weaving = self.is_living(i) && self.living(i).has_effect("minecraft:weaving");
                         self.entities[i].fall_distance = 0.0;
-                        self.entities[i].stuck = [0.25, 0.05f32 as f64, 0.25];
+                        self.entities[i].stuck = if weaving { [0.5, 0.25, 0.5] } else { [0.25, 0.05f32 as f64, 0.25] };
                     }
                 } else if info.is_a("BaseFireBlock") {
                     let damage = info.fields.get("fireDamage").and_then(|v| v.as_f64()).unwrap_or(1.0) as f32;
@@ -600,8 +600,18 @@ impl Sim {
                         let by = Some(crate::vibration::Source::Entity(self.entities[i].uid));
                         self.destroy_block_by(p, true, by, crate::level::UPDATE_LIMIT);
                     }
-                } else if NOT_FOR_ITEMS.iter().any(|c| info.is_a(c)) {
-                    // These act only on mobs, players, boats, arrows or minecarts.
+                } else if info.is_a("EyeblossomBlock") {
+                    // `EyeblossomBlock.entityInside`: an open one bees are drawn to poisons a bee
+                    // for 25 ticks, but not on peaceful.
+                    if self.entity_type_id(i) == "minecraft:bee"
+                        && self.difficulty_id() != 0
+                        && crate::mob::kinds::attracts_bees(self, p)
+                        && !self.living(i).has_effect("minecraft:poison")
+                    {
+                        self.living_add_effect(i, crate::living::EffectInstance::new("minecraft:poison", 25, 0));
+                    }
+                } else if info.is_a("LilyPadBlock") {
+                    // Only a boat breaks it.
                 } else if info.overrides("entityInside") {
                     self.note(p, "an entity is inside a block whose effect on it is not simulated");
                 }

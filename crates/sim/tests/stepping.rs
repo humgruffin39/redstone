@@ -94,3 +94,36 @@ fn a_shrieker_shrieks_under_a_player() {
         assert!(name(&sim).contains("shrieking=true"), "{crouching}: {}", name(&sim));
     }
 }
+
+/// `EyeblossomBlock.entityInside`: an open eyeblossom poisons a bee in it for 25 ticks; a
+/// closed one, which bees are not drawn to, does not.
+#[test]
+fn an_open_eyeblossom_poisons_a_bee() {
+    for (block, poisoned) in [("open_eyeblossom", true), ("closed_eyeblossom", false)] {
+        let (mut sim, _) = on("stone", false);
+        let s = sim.data().id_of(&BlockState::parse(block).unwrap()).unwrap();
+        sim.put(Pos::new(2, 1, 2), s);
+        let opts = rdk_sim::MobOptions { reason: None, no_ai: true, ..Default::default() };
+        let b = sim.summon_mob("bee", [2.5, 1.0, 2.5], &opts).expect("a bee");
+        sim.run(1);
+        let l = sim.living_by_id(b).unwrap();
+        assert_eq!(l.has_effect("minecraft:poison"), poisoned, "{block}");
+    }
+}
+
+/// `WebBlock.entityInside`: a cobweb holds a player to a quarter sideways and a twentieth up
+/// and down; with weaving, to a half and a quarter.
+#[test]
+fn weaving_loosens_a_cobweb() {
+    for (weaving, want) in [(false, [0.25, 0.05f32 as f64, 0.25]), (true, [0.5, 0.25, 0.5])] {
+        let (mut sim, p) = on("stone", false);
+        let web = sim.data().id_of(&BlockState::parse("cobweb").unwrap()).unwrap();
+        sim.put(Pos::new(0, 1, 0), web);
+        if weaving {
+            sim.add_effect(p, "minecraft:weaving", 200, 0);
+        }
+        sim.run(1);
+        let e = sim.entities().iter().find(|e| e.uid == p).unwrap();
+        assert_eq!(e.stuck_speed_multiplier(), want, "weaving {weaving}");
+    }
+}

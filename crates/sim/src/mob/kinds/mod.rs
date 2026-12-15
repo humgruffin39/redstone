@@ -67,6 +67,7 @@ mod zombie;
 
 pub use armadillo::{Armadillo, ArmadilloExt, ArmadilloState};
 pub use bat::{Bat, BatExt};
+pub(crate) use bee::attracts_bees;
 pub use blaze::{Blaze, BlazeExt};
 pub use cow::Cow;
 pub use cube::{CubeExt, CubeType, MagmaCube, Slime};
