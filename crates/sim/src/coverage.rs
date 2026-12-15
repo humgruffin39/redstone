@@ -164,7 +164,7 @@ const COPIED: &[(&str, &str)] = &[
         "ShelfBlock",
         "affectNeighborsAfterRemoval getAnalogOutputSignal hasAnalogOutputSignal neighborChanged onPlace updateShape",
     ),
-    ("BubbleColumnBlock", "canSurvive ~entityInside tick updateShape"),
+    ("BubbleColumnBlock", "canSurvive entityInside tick updateShape"),
     ("FallingBlock", "onPlace tick updateShape"),
     ("WallSignBlock", "canSurvive updateShape"),
     ("StandingSignBlock", "canSurvive updateShape"),

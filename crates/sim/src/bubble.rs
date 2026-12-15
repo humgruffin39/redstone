@@ -113,13 +113,16 @@ impl Sim {
             self.boat_above_bubble(i, drag);
             return;
         }
-        let v = &mut self.entities[i].vel;
-        v[1] = match (open, drag) {
-            (true, true) => (-0.9f64).max(v[1] - 0.03),
-            (true, false) => 1.8f64.min(v[1] + 0.1),
-            (false, true) => (-0.3f64).max(v[1] - 0.03),
-            (false, false) => 0.7f64.min(v[1] + 0.06),
-        };
+        // `canSimulateMovement`: a player's client moves it, not the server.
+        if !self.is_player(i) {
+            let v = &mut self.entities[i].vel;
+            v[1] = match (open, drag) {
+                (true, true) => (-0.9f64).max(v[1] - 0.03),
+                (true, false) => 1.8f64.min(v[1] + 0.1),
+                (false, true) => (-0.3f64).max(v[1] - 0.03),
+                (false, false) => 0.7f64.min(v[1] + 0.06),
+            };
+        }
         if open {
             self.bubble_column_particles();
         } else {

@@ -159,3 +159,18 @@ fn a_spectator_presses_no_plate() {
         assert_eq!(sim.data().get(s, "powered"), Some(pressed), "spectator {spectator}");
     }
 }
+
+/// `Entity.handleOnAboveBubbleColumn` moves only what the server simulates: a player's client
+/// moves it, so a column does not lift it.
+#[test]
+fn a_bubble_column_does_not_lift_a_player() {
+    let (mut sim, _) = on("stone", false);
+    let sand = sim.data().id_of(&BlockState::parse("soul_sand").unwrap()).unwrap();
+    let column = sim.data().id_of(&BlockState::parse("bubble_column[drag=false]").unwrap()).unwrap();
+    sim.put(Pos::new(2, 0, 2), sand);
+    sim.put(Pos::new(2, 1, 2), column);
+    let p = sim.add_player([2.5, 1.0, 2.5], &PlayerOptions::default());
+    sim.run(1);
+    let e = sim.entities().iter().find(|e| e.uid == p).unwrap();
+    assert!(e.vel[1] <= 0.0, "{:?}", e.vel);
+}
