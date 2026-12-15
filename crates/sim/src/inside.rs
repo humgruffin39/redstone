@@ -218,15 +218,8 @@ pub(crate) fn blocks_between(from: [f64; 3], to: [f64; 3], target: &Aabb) -> Vec
     out
 }
 
-/// Blocks whose `entityInside` only acts on entities the simulator does not have: bees, boats
-/// (handled before), ravagers.
-const NOT_FOR_ITEMS: &[&str] = &[
-    "EyeblossomBlock",
-    "LilyPadBlock",
-    "CropBlock",
-    // `PitcherCropBlock.entityInside`: only a ravager tramples it.
-    "PitcherCropBlock",
-];
+/// Blocks whose `entityInside` acts only on bees and boats (handled before).
+const NOT_FOR_ITEMS: &[&str] = &["EyeblossomBlock", "LilyPadBlock"];
 
 /// `AABB.intersects(BlockPos)`.
 pub(crate) fn meets_block(b: &Aabb, p: Pos) -> bool {
@@ -601,7 +594,12 @@ impl Sim {
                         self.living_add_effect(i, crate::living::EffectInstance::new("minecraft:wither", 40, 0));
                     }
                 } else if info.is_a("CropBlock") || info.is_a("PitcherCropBlock") {
-                    // Only a ravager tramples crops.
+                    // `CropBlock.entityInside` and `PitcherCropBlock.entityInside`: a ravager
+                    // tramples crops, dropping them, when mobs may grief.
+                    if self.entity_type_id(i) == "minecraft:ravager" && self.rule_on("mob_griefing", true) {
+                        let by = Some(crate::vibration::Source::Entity(self.entities[i].uid));
+                        self.destroy_block_by(p, true, by, crate::level::UPDATE_LIMIT);
+                    }
                 } else if NOT_FOR_ITEMS.iter().any(|c| info.is_a(c)) {
                     // These act only on mobs, players, boats, arrows or minecarts.
                 } else if info.overrides("entityInside") {

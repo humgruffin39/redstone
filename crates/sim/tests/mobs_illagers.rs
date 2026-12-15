@@ -304,6 +304,24 @@ fn a_ravager_tramples_leaves() {
     assert_eq!(t.items("minecraft:oak_leaves"), 0, "leaves drop nothing without shears");
 }
 
+/// `CropBlock.entityInside`: a ravager standing in wheat breaks it, dropping what it would by
+/// hand; a zombie standing in it does not.
+#[test]
+fn a_ravager_tramples_crops() {
+    let mut t = T::new();
+    t.put((0, 0, 0), "farmland[moisture=7]");
+    t.put((0, 1, 0), "wheat[age=7]");
+    t.put((4, 0, 0), "farmland[moisture=7]");
+    t.put((4, 1, 0), "wheat[age=7]");
+    let opts = MobOptions { reason: None, no_ai: true, ..Default::default() };
+    t.summon_with("ravager", [0.5, 1.0, 0.5], opts.clone());
+    t.summon_with("zombie", [4.5, 1.0, 0.5], opts);
+    t.sim.run(2);
+    assert_eq!(t.block((0, 1, 0)), "minecraft:air");
+    assert!(t.items("minecraft:wheat") >= 1);
+    assert_eq!(t.block((4, 1, 0)), "minecraft:wheat");
+}
+
 /// `Ravager.doHurtTarget` sets `attackTick` to 10, which keeps it still (`isImmobile`) for ten
 /// ticks; `Ravager.aiStep` takes one off in the tick of the bite, after `serverAiStep`. It bites
 /// for 12 attack damage, which easy scales to `12 / 2 + 1 = 7`.
