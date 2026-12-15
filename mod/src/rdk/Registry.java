@@ -117,6 +117,7 @@ final class Registry {
         o.add("enchantment_providers", enchantmentProviders());
         o.add("villager_trades", registryJson(net.minecraft.core.registries.Registries.VILLAGER_TRADE, net.minecraft.world.item.trading.VillagerTrade.CODEC));
         o.add("trade_sets", registryJson(net.minecraft.core.registries.Registries.TRADE_SET, net.minecraft.world.item.trading.TradeSet.CODEC));
+        o.add("damage_types", registryJson(net.minecraft.core.registries.Registries.DAMAGE_TYPE, net.minecraft.world.damagesource.DamageType.DIRECT_CODEC));
         o.add("potions", registryIds(net.minecraft.core.registries.BuiltInRegistries.POTION));
         o.add("item_modifiers", registryJson(net.minecraft.core.registries.Registries.ITEM_MODIFIER, net.minecraft.world.level.storage.loot.functions.LootItemFunctions.TYPED_CODEC));
         o.add("context_int_providers", registryJson(net.minecraft.core.registries.Registries.CONTEXT_INT_PROVIDER, net.minecraft.world.level.storage.loot.providers.number.ints.ContextIntProviders.DIRECT_CODEC));
