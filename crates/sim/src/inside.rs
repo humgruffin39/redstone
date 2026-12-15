@@ -501,8 +501,10 @@ impl Sim {
                 }
             }
             _ if self.is_tripwire(s) => {
+                // `checkPressed(level, pos, List.of(entity))`: only this entity counts.
                 if !self.p.flag(s, crate::blocks::P::Powered) && !self.ticks.has(p, self.block(s)) {
-                    self.tripwire_check(p, true);
+                    let pressed = !crate::entity::ignores_block_triggers(&self.entities[i]);
+                    self.tripwire_check(p, pressed);
                 }
             }
             _ if self.p.info(s).declarer("entityInside") == Some("BigDripleafBlock") => {

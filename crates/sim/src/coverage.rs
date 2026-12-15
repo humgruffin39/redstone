@@ -129,7 +129,7 @@ const COPIED: &[(&str, &str)] = &[
     ("FenceGateBlock", "getStateForPlacement neighborChanged updateShape useWithoutItem"),
     (
         "HopperBlock",
-        "affectNeighborsAfterRemoval ~entityInside getAnalogOutputSignal getStateForPlacement hasAnalogOutputSignal \
+        "affectNeighborsAfterRemoval entityInside getAnalogOutputSignal getStateForPlacement hasAnalogOutputSignal \
          neighborChanged onPlace",
     ),
     (
@@ -170,7 +170,7 @@ const COPIED: &[(&str, &str)] = &[
     ("StandingSignBlock", "canSurvive updateShape"),
     ("CakeBlock", "canSurvive updateShape"),
     ("TripWireHookBlock", "affectNeighborsAfterRemoval canSurvive setPlacedBy tick updateShape"),
-    ("TripWireBlock", "affectNeighborsAfterRemoval ~entityInside getEntityInsideCollisionShape onPlace tick updateShape"),
+    ("TripWireBlock", "affectNeighborsAfterRemoval entityInside getEntityInsideCollisionShape onPlace tick updateShape"),
     ("BaseCoralWallFanBlock", "canSurvive updateShape"),
     ("BaseCoralPlantTypeBlock", "canSurvive updateShape"),
     ("LanternBlock", "canSurvive updateShape"),

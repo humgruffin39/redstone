@@ -914,6 +914,20 @@ fn an_item_on_a_tripwire_powers_both_hooks() {
     assert_eq!(t.prop((4, 1, 0), "powered"), "true");
 }
 
+/// `TripWireBlock.entityInside` checks only the entity in it: a bat, which ignores block
+/// triggers, trips nothing.
+#[test]
+fn a_bat_in_a_tripwire_trips_nothing() {
+    let mut t = T::new(Wires::Vanilla);
+    tripwire_line(&mut t);
+    let opts = rdk_sim::MobOptions { reason: None, no_ai: true, ..Default::default() };
+    let b = t.sim.summon_mob("bat", [2.5, 1.0, 0.5], &opts).expect("a bat");
+    t.sim.run(5);
+    assert!(t.sim.entities().iter().any(|e| e.uid == b && e.alive && e.pos[1] < 1.5));
+    assert_eq!(t.prop((2, 1, 0), "powered"), "false");
+    assert_eq!(t.prop((1, 1, 0), "powered"), "false");
+}
+
 #[test]
 fn cutting_a_tripwire_pulses_its_hooks() {
     let mut t = T::new(Wires::Vanilla);
