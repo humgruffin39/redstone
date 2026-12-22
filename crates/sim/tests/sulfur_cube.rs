@@ -135,13 +135,14 @@ fn every_swallowable_block_has_one_archetype() {
     assert!(n > 300);
 }
 
-/// Without the archetype tags the block's effects are not known, which is noted.
+/// Without the archetypes and their tags the block's effects are not known, which is noted.
 #[test]
 fn game_data_without_the_archetype_tags_is_noted() {
     let mut d = GameData::from_json(json()).unwrap();
     for it in &mut d.items {
         it.tags.retain(|t| !t.starts_with("minecraft:sulfur_cube_archetype/"));
     }
+    d.sulfur_cube_archetypes.clear();
     let mut t = T::with(Arc::new(d));
     t.cube([0.5, 1.0, 0.5], "minecraft:stone");
     assert!(t.sim.notes().iter().any(|n| n.what.contains("sulfur_cube_archetype")));
@@ -433,4 +434,42 @@ fn dumped_archetypes_are_used_as_they_are() {
     let c = t.cube([0.5, 1.0, 0.5], "minecraft:white_wool");
     assert_eq!(t.state(c).knockback, (0.4125, 0.18));
     assert!(t.sim.notes().iter().any(|n| n.what.contains("sulfur cube archetypes")));
+}
+
+/// The registry as the game dumps it (`SulfurCubeArchetypes.bootstrap` through its codec) gives a
+/// block of each archetype just what the simulator's own table does. Data dumped before the
+/// registry was has nothing to compare.
+#[test]
+fn the_games_archetypes_are_the_vanilla_ones() {
+    let d = data();
+    if d.sulfur_cube_archetypes.is_empty() {
+        return;
+    }
+    let mut old = GameData::from_json(json()).unwrap();
+    old.sulfur_cube_archetypes.clear();
+    let old = Arc::new(old);
+    let names = [
+        "regular", "bouncy", "slow_bouncy", "slow_flat", "fast_flat", "light", "fast_sliding", "slow_sliding", "sticky",
+        "high_resistance", "explosive", "hot",
+    ];
+    assert_eq!(d.sulfur_cube_archetypes.len(), names.len());
+    for name in names {
+        let tag = format!("minecraft:sulfur_cube_archetype/{name}");
+        let block = d.items.iter().find(|i| i.has_tag(&tag)).unwrap_or_else(|| panic!("no block is {name}")).id.clone();
+        let given = |d: &Arc<GameData>| {
+            let mut t = T::with(d.clone());
+            let c = t.cube([0.5, 1.0, 0.5], &block);
+            assert_eq!(t.sim.notes().iter().any(|n| n.what.contains("sulfur cube archetypes")), Arc::ptr_eq(d, &old));
+            let attributes = [
+                "knockback_resistance", "explosion_knockback_resistance", "bounciness", "friction_modifier", "air_drag_modifier",
+            ];
+            let s = t.state(c);
+            let gifts = (s.floats, s.explosion, s.contact, s.knockback, s.push_sound);
+            (attributes.map(|a| t.attr(c, &format!("minecraft:{a}"))), format!("{gifts:?}"))
+        };
+        let ((a, gifts), (b, own)) = (given(&d), given(&old));
+        assert_eq!(gifts, own, "{name}: {block}");
+        // The data's decimals may be a last bit off the constants they were written from.
+        assert!(a.iter().zip(&b).all(|(a, b)| (a - b).abs() < 1e-15), "{name}: {a:?} {b:?}");
+    }
 }

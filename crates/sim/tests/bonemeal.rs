@@ -7,14 +7,23 @@ use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::{Rules, Sim};
 use std::sync::{Arc, OnceLock};
 
+fn load() -> GameData {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+    let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
+    GameData::from_json(&text).expect("game data")
+}
+
 fn data() -> Arc<GameData> {
     static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        Arc::new(GameData::from_json(&text).expect("game data"))
-    })
-    .clone()
+    DATA.get_or_init(|| Arc::new(load())).clone()
+}
+
+/// Game data dumped before the biomes and their tags were.
+fn without_biomes() -> Arc<GameData> {
+    let mut d = load();
+    d.biomes.clear();
+    d.registry_tags.remove("minecraft:worldgen/biome");
+    Arc::new(d)
 }
 
 fn p(at: (i32, i32, i32)) -> Pos {
@@ -28,7 +37,10 @@ struct T {
 impl T {
     /// A floor of `floor` at y 0 from -6 to 6.
     fn new(floor: &str, seed: u64) -> T {
-        let data = data();
+        T::on(data(), floor, seed)
+    }
+
+    fn on(data: Arc<GameData>, floor: &str, seed: u64) -> T {
         let mut sim = Sim::new(data.clone(), Rules::detect(&data));
         sim.seed(seed);
         let mut t = T { sim };
@@ -143,7 +155,7 @@ fn a_sapling_grows_into_a_tree_after_some_bone_meal() {
 
 #[test]
 fn grass_grows_short_grass_around_and_flowers_are_left_to_the_biome() {
-    let mut t = T::new("grass_block", 2);
+    let mut t = T::on(without_biomes(), "grass_block", 2);
     assert!(t.meal((0, 0, 0)));
     let grass = t.count("minecraft:short_grass", 6, 1..=1) + t.count("minecraft:tall_grass", 6, 1..=2);
     assert!(grass > 3, "{grass}");
@@ -196,7 +208,7 @@ fn moss_spreads_over_stone_and_nylium_grows_roots() {
 
 #[test]
 fn bone_meal_in_water_grows_seagrass() {
-    let mut t = T::new("sand", 6);
+    let mut t = T::on(without_biomes(), "sand", 6);
     for x in -4..=4 {
         for z in -4..=4 {
             t.put((x, 1, z), "water[level=0]");

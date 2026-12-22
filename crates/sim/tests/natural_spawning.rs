@@ -5,11 +5,12 @@
 
 use rdk_core::data::GameData;
 use rdk_core::{Area, BlockState, Pos};
+use rdk_sim::mob::SpawnReason;
 use rdk_sim::natural_spawner::MobCategory;
-use rdk_sim::{LegacyRandom, MobOptions, PlayerOptions, Rules, Sim};
+use rdk_sim::{Dimension, LegacyRandom, MobOptions, PlayerOptions, Rules, Sim};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// Just past midnight of a day with a new moon, in ticks of the clock: at 18000 itself
 /// `VillageSiege` draws.
@@ -426,7 +427,10 @@ fn a_structure_is_found_by_its_whole_id() {
 /// once, however many spots are tried.
 #[test]
 fn missing_data_is_noted() {
-    let d = Arc::new(load());
+    let mut d = load();
+    d.biomes.clear();
+    d.settings.game_rules.insert("spawn_mobs".into(), "false".into());
+    let d = Arc::new(d);
     let mut rules = Rules::detect(&d);
     rules.natural_spawning = true;
     rules.random_tick_speed = 0;
@@ -438,7 +442,6 @@ fn missing_data_is_noted() {
     }
     let n = |what: &str| s.notes().iter().filter(|n| n.what.contains(what)).count();
     assert_eq!(n("does not have the biome minecraft:plains"), 1, "{:?}", s.notes());
-    // The instance's rules turn `spawn_mobs` off.
     assert_eq!(n("the game rule spawn_mobs is off"), 1);
     assert!(mobs(&s).is_empty());
 }
@@ -558,4 +561,288 @@ fn the_end_spawns_endermen_under_its_sky() {
         let n = mobs(&s).iter().filter(|m| m.1 == "minecraft:enderman").count();
         assert!(n > 10, "{n} at {clock}");
     }
+}
+
+// The instance's own biomes and structures.
+
+/// The game data alone with the spawning rules on, or `None` where it was dumped before the
+/// biomes were.
+fn real() -> Option<Arc<GameData>> {
+    static DATA: OnceLock<Option<Arc<GameData>>> = OnceLock::new();
+    DATA.get_or_init(|| {
+        let mut d = load();
+        for rule in MONSTERS {
+            d.settings.game_rules.insert(rule.to_string(), "true".into());
+        }
+        d.settings.difficulty = "easy".into();
+        Some(d).filter(|d| !d.biomes.is_empty()).map(Arc::new)
+    })
+    .clone()
+}
+
+/// A world of the instance's biome `biome` with a player at its bottom, two ticks before creatures
+/// may come.
+fn real_world(d: &Arc<GameData>, dimension: Dimension, biome: &str, clock: i64, seed: u64) -> Sim {
+    real_world_at(d, dimension, biome, clock, seed, dimension.kind().min_y + 1)
+}
+
+/// The same with the player at height `y`.
+fn real_world_at(d: &Arc<GameData>, dimension: Dimension, biome: &str, clock: i64, seed: u64, y: i32) -> Sim {
+    let mut rules = Rules::detect(d);
+    rules.random_tick_speed = 0;
+    rules.advance_weather = false;
+    rules.advance_time = false;
+    rules.natural_spawning = true;
+    rules.dimension = dimension;
+    assert!(rules.set_biome(d, biome), "{biome}");
+    let mut s = Sim::new(d.clone(), rules);
+    s.seed(seed);
+    s.start_at(398, clock);
+    s.add_player([0.5, y as f64, 0.5], &PlayerOptions { creative: true, ..Default::default() });
+    s
+}
+
+/// Runs `ticks` and gives each mob that came, by where it was first seen.
+fn arrivals(s: &mut Sim, ticks: usize) -> Vec<(String, [f64; 3])> {
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for _ in 0..ticks {
+        s.tick();
+        out.extend(mobs(s).into_iter().filter(|m| seen.insert(m.0)).map(|(_, id, at)| (id.trim_start_matches("minecraft:").to_string(), at)));
+    }
+    for what in ["the game data does not", "which the simulator does not", "is not copied"] {
+        assert!(s.notes().iter().all(|n| !n.what.contains(what)), "{:?}", s.notes());
+    }
+    out
+}
+
+/// The kinds that come to worlds made by `make`, one for each seed.
+fn kinds_in(seeds: u64, ticks: usize, mut make: impl FnMut(u64) -> Sim) -> BTreeSet<String> {
+    (0..seeds).flat_map(|seed| arrivals(&mut make(seed), ticks)).map(|m| m.0).collect()
+}
+
+/// All of `must` came, and nothing that is in neither list.
+fn only(got: &BTreeSet<String>, must: &[&str], may: &[&str], what: &str) {
+    let missing: Vec<_> = must.iter().filter(|m| !got.contains(**m)).collect();
+    let strange: Vec<_> = got.iter().filter(|m| !must.contains(&m.as_str()) && !may.contains(&m.as_str())).collect();
+    assert!(missing.is_empty() && strange.is_empty(), "{what}: missing {missing:?}, strange {strange:?}");
+}
+
+/// `BiomeDefaultFeatures.plainsSpawns`, `desertSpawns`, `farmAnimals` and `swampSpawns`: by night
+/// the monsters, by day the animals. A zombie rides each zombie horse
+/// (`ZombieHorse.finalizeSpawn`), and a husk may ride a camel husk with a parched
+/// (`Husk.finalizeSpawn`). Animals on grass come by night too, as only the light the sky could
+/// give counts (`Animal.isBrightEnoughToSpawn`).
+#[test]
+fn the_games_overworld_biomes_spawn_their_own() {
+    let Some(d) = real() else { return };
+    let come = |biome: &str, floor: &str, clock: i64| {
+        kinds_in(if clock == NOON { 10 } else { 20 }, 6, |seed| {
+            let mut s = real_world(&d, Dimension::Overworld, biome, clock, seed);
+            fill(&mut s, (32, FLOOR, -32), (95, FLOOR, 31), floor);
+            s
+        })
+    };
+    let grass = "grass_block[snowy=false]";
+    let common = ["spider", "zombie", "zombie_villager", "skeleton", "creeper", "enderman", "witch"];
+    let farm = ["sheep", "pig", "chicken", "cow"];
+
+    only(&come("plains", grass, MIDNIGHT), &[&common[..], &["zombie_horse"]].concat(), &[&farm[..], &["slime", "horse", "donkey"]].concat(), "plains by night");
+    // Slimes in their chunks mind no light.
+    only(&come("plains", grass, NOON), &[&farm[..], &["horse"]].concat(), &["donkey", "slime"], "plains by day");
+    only(&come("desert", "sand", MIDNIGHT), &["spider", "zombie", "skeleton", "creeper", "enderman", "witch", "husk", "parched", "camel_husk"], &["zombie_villager", "slime", "chicken"], "desert by night");
+    only(&come("desert", "sand", NOON), &["rabbit", "camel"], &["slime"], "desert by day");
+    only(&come("swamp", grass, MIDNIGHT), &[&common[..], &["bogged"]].concat(), &[&farm[..], &["slime", "frog"]].concat(), "swamp by night");
+    only(&come("swamp", grass, NOON), &[&farm[..], &["frog"]].concat(), &["slime"], "swamp by day");
+}
+
+/// `#allows_surface_slime_spawns`: swamps have slimes between y 50 and 70 under a full moon.
+#[test]
+fn slimes_come_to_the_surface_of_the_games_swamps() {
+    let Some(d) = real() else { return };
+    let allowed = |biome: &str| {
+        let mut s = real_world(&d, Dimension::Overworld, biome, 18000, 1);
+        fill(&mut s, (32, 59, 0), (32, 59, 0), "grass_block[snowy=false]");
+        (0..400).filter(|_| s.spawn_rules_allow("minecraft:slime", SpawnReason::Natural, Pos::new(32, 60, 0))).count()
+    };
+    assert!(allowed("swamp") > 40 && allowed("mangrove_swamp") > 40);
+    assert_eq!((allowed("plains"), allowed("desert")), (0, 0));
+}
+
+/// `NetherBiomes`: each biome's own on its floor, and striders in lava. A zombified piglin may
+/// ride a strider, and a baby one a chicken (`Zombie.finalizeSpawn`).
+#[test]
+fn the_games_nether_biomes_spawn_their_own() {
+    let Some(d) = real() else { return };
+    for (biome, floor, must, may) in [
+        ("nether_wastes", "netherrack", &["ghast", "zombified_piglin", "piglin", "strider"][..], &["magma_cube", "enderman", "chicken"][..]),
+        ("soul_sand_valley", "soul_sand", &["skeleton", "ghast", "strider"], &["enderman", "zombified_piglin", "chicken"]),
+        ("crimson_forest", "crimson_nylium", &["zombified_piglin", "hoglin", "piglin", "strider"], &["chicken"]),
+        ("warped_forest", "warped_nylium", &["enderman", "strider"], &["zombified_piglin", "chicken"]),
+        ("basalt_deltas", "basalt[axis=y]", &["ghast", "magma_cube", "strider"], &["zombified_piglin", "chicken"]),
+    ] {
+        let got = kinds_in(16, 8, |seed| {
+            let mut s = real_world(&d, Dimension::TheNether, biome, NOON, seed);
+            fill(&mut s, (32, 0, -32), (79, 0, 31), floor);
+            fill(&mut s, (80, 0, -32), (95, 0, 31), "bedrock");
+            fill(&mut s, (80, 1, -32), (95, 1, 31), "lava[level=0]");
+            s
+        });
+        only(&got, must, may, biome);
+    }
+}
+
+/// `Structures.FORTRESS` as the instance has it: its list on nether bricks anywhere in its box
+/// and on other floors in its pieces, the biome's elsewhere.
+#[test]
+fn the_games_fortress_spawns_its_own() {
+    let Some(d) = real() else { return };
+    let (mut fortress, mut wastes) = (BTreeSet::new(), BTreeSet::new());
+    for seed in 0..16 {
+        let mut s = real_world(&d, Dimension::TheNether, "nether_wastes", NOON, seed);
+        fill(&mut s, (32, 0, -32), (47, 0, 31), "nether_bricks");
+        fill(&mut s, (48, 0, -32), (95, 0, 31), "netherrack");
+        let piece = |a: (i32, i32), b: (i32, i32)| Area::new(Pos::new(a.0, 0, a.1), Pos::new(b.0, 20, b.1));
+        assert!(s.add_generated_structure("fortress", vec![piece((32, -32), (33, -31)), piece((48, -32), (63, 31))]));
+        for (id, at) in arrivals(&mut s, 8) {
+            if at[0] < 62.0 {
+                fortress.insert(id);
+            } else if at[0] > 66.0 {
+                wastes.insert(id);
+            }
+        }
+    }
+    only(&fortress, &["blaze", "zombified_piglin", "wither_skeleton", "skeleton", "magma_cube"], &["chicken"], "fortress");
+    only(&wastes, &["ghast", "zombified_piglin", "piglin"], &["magma_cube", "enderman", "chicken"], "wastes");
+}
+
+/// `Structures.OCEAN_MONUMENT` as the instance has it: guardians in place of the ocean's monsters,
+/// neither glow squid nor axolotl, and the ocean's other swimmers as before.
+#[test]
+fn the_games_monument_spawns_guardians() {
+    let Some(d) = real() else { return };
+    let come = |monument: bool, deep: bool| {
+        kinds_in(3, 160, |seed| {
+            let (bottom, top) = if deep { (-50, -30) } else { (42, 62) };
+            // Fish come within 64 blocks of the player.
+            let mut s = real_world_at(&d, Dimension::Overworld, "deep_ocean", MIDNIGHT, seed, top);
+            fill(&mut s, (32, bottom - 1, -16), (63, top, 15), "stone");
+            fill(&mut s, (33, bottom, -15), (62, top, 14), "water[level=0]");
+            if deep {
+                fill(&mut s, (32, top + 1, -16), (63, top + 1, 15), "stone");
+            }
+            if monument {
+                // One piece in a corner and one in the other: its whole box counts.
+                let corner = |x, y, z| Area::new(Pos::new(x, y, z), Pos::new(x, y, z));
+                assert!(s.add_generated_structure("monument", vec![corner(32, bottom - 1, -16), corner(63, top + 2, 15)]));
+            }
+            s
+        })
+    };
+    let swimmers = ["squid", "dolphin", "nautilus", "cod"];
+    // What stands on the pool's rim and lid is the overworld's.
+    let ashore = ["spider", "zombie", "zombie_villager", "skeleton", "creeper", "slime", "enderman", "witch", "drowned"];
+    only(&come(false, false), &swimmers, &ashore, "ocean");
+    only(&come(true, false), &[&swimmers[..], &["guardian"]].concat(), &[], "monument");
+    only(&come(false, true), &["glow_squid"], &ashore, "deep water");
+    only(&come(true, true), &["guardian"], &[], "deep in a monument");
+}
+
+/// The structures packs add or change, as their `spawn_overrides` have them: a keep on nether
+/// bricks is no fortress, so only its pieces count, an outpost's box is grown by 12, an empty list lets nothing come, and
+/// cats in a hut of `#cats_spawn_as_black` are black.
+#[test]
+fn the_packs_structures_spawn_their_own() {
+    let Some(d) = real() else { return };
+    let has = |id: &str| d.structures.iter().any(|s| s.0 == id);
+    let here = |dimension: Dimension, biome: &str, id: &str, floor: &str, pieces: &[((i32, i32), (i32, i32))], seed: u64| {
+        let mut s = real_world(&d, dimension, biome, MIDNIGHT, seed);
+        let y = s.dimension_type().min_y;
+        fill(&mut s, (36, y, -12), (59, y, 11), floor);
+        let area = |&((ax, az), (bx, bz)): &((i32, i32), (i32, i32))| Area::new(Pos::new(ax, y, az), Pos::new(bx, y + 20, bz));
+        assert!(s.add_generated_structure(id, pieces.iter().map(area).collect()));
+        assert_eq!(s.generated_structures()[0].id, id);
+        s
+    };
+    let whole = &[((36, -12), (59, 11))][..];
+    let nether = Dimension::TheNether;
+    if has("nova_structures:nether_keep") {
+        let keep = |pieces: &[((i32, i32), (i32, i32))]| {
+            kinds_in(16, 8, |n| here(nether, "nether_wastes", "nova_structures:nether_keep", "nether_bricks", pieces, n))
+        };
+        only(&keep(whole), &["blaze", "wither_skeleton", "skeleton", "magma_cube"], &["zombified_piglin", "ghast", "chicken"], "nether keep");
+        // Two pieces past the corners: the bricks between are in its box, but in no piece.
+        let corners = keep(&[((34, -14), (34, -14)), ((61, 13), (61, 13))]);
+        only(&corners, &["zombified_piglin", "piglin"], &["ghast", "magma_cube", "enderman", "chicken"], "around a nether keep");
+    }
+    if has("nova_structures:piglin_donjon") {
+        let got = kinds_in(4, 20, |n| here(nether, "nether_wastes", "nova_structures:piglin_donjon", "netherrack", whole, n));
+        only(&got, &[], &[], "piglin donjon");
+    }
+    if has("nova_structures:end_castle") {
+        // `PathfinderMob.checkSpawnRules`: the End's sky is bright, so an endermite comes only
+        // under a roof; to an enderman any place is as good (`EnderMan.getWalkTargetValue`).
+        let castle = |roof: bool| {
+            kinds_in(8, 8, |n| {
+                let mut s = here(Dimension::TheEnd, "the_end", "nova_structures:end_castle", "end_stone", whole, n);
+                if roof {
+                    fill(&mut s, (36, 4, -12), (59, 4, 11), "end_stone");
+                }
+                s
+            })
+        };
+        only(&castle(false), &["phantom", "enderman"], &[], "end castle in the open");
+        only(&castle(true), &["phantom", "enderman", "endermite"], &[], "end castle");
+    }
+    if has("ctov:pillager_outpost_desert") {
+        let middle = &[((48, 0), (48, 0))][..];
+        let got = kinds_in(4, 20, |n| here(Dimension::Overworld, "desert", "ctov:pillager_outpost_desert", "sand", middle, n));
+        only(&got, &["pillager"], &[], "desert outpost");
+    }
+    if has("nova_structures:dappled_witch_hut") {
+        let mut cats = 0;
+        for seed in 0..8 {
+            let hut = "nova_structures:dappled_witch_hut";
+            let mut s = here(Dimension::Overworld, "dappled_forest", hut, "grass_block[snowy=false]", whole, seed);
+            let got: BTreeSet<_> = arrivals(&mut s, 8).into_iter().map(|m| m.0).collect();
+            only(&got, &["witch"], &["cat"], hut);
+            for (uid, id, _) in mobs(&s) {
+                if id == "minecraft:cat" {
+                    assert_eq!(rdk_sim::mob::kinds::feline_ext(&s, uid).unwrap().variant, "minecraft:all_black");
+                    cats += 1;
+                }
+            }
+        }
+        assert!(cats > 0);
+    }
+}
+
+/// Every structure of the instance is found by its id, and every mob a biome or structure lists
+/// is one the simulator makes.
+#[test]
+fn everything_the_game_data_spawns_is_known() {
+    let Some(d) = real() else { return };
+    let mut types = BTreeSet::new();
+    let mut lists: Vec<&Value> = Vec::new();
+    for b in d.biomes.values() {
+        lists.extend(b["attributes"]["minecraft:gameplay/natural_mob_spawns"]["argument"]["spawns_by_category"].as_object().unwrap().values());
+    }
+    for (_, s) in &d.structures {
+        lists.extend(s["spawn_overrides"].as_object().unwrap().values().map(|o| &o["spawns"]));
+    }
+    for e in lists.iter().flat_map(|l| l.as_array().unwrap()) {
+        types.insert(e["type"].as_str().unwrap().to_string());
+    }
+    assert!(types.len() > 50, "{types:?}");
+    let mut s = real_world(&d, Dimension::Overworld, "plains", NOON, 1);
+    for id in &types {
+        assert_ne!(MobCategory::of(id), MobCategory::Misc, "{id}");
+        let opts = MobOptions { reason: None, ..Default::default() };
+        assert!(s.summon_mob(id, [30.5, ON as f64, 0.5], &opts).is_some(), "{id}");
+    }
+    for (id, _) in &d.structures {
+        s.add_generated_structure(id, vec![Area::new(Pos::new(0, 0, 0), Pos::new(1, 1, 1))]);
+    }
+    assert_eq!(s.generated_structures().len(), d.structures.len());
+    assert!(s.notes().iter().all(|n| !n.what.contains("does not have the structure")));
 }

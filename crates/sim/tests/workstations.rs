@@ -2,10 +2,12 @@
 //! enchanting table, loom, cartography table and beacon. Expected values are worked out from the game's Java.
 
 use rdk_core::data::GameData;
+use rdk_core::recipes::{Recipe, RecipeKind};
 use rdk_core::{BlockState, Pos};
 use rdk_sim::menu::ContainerInput as Input;
 use rdk_sim::world::Stack;
 use rdk_sim::{EntityKind, PlayerOptions, Rules, Sim};
+use serde_json::json;
 use std::sync::{Arc, OnceLock};
 
 const AT: Pos = Pos::new(0, 1, 0);
@@ -19,23 +21,56 @@ fn data() -> &'static Arc<GameData> {
     DATA.get_or_init(|| Arc::new(read()))
 }
 
-fn read() -> GameData {
+/// The game data as it is dumped.
+fn dump() -> GameData {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
     let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-    // The bench mod does not dump these recipes and patterns yet; the game's own data files have them.
-    let recipes = r##""recipes":[
-        {"id": "minecraft:stone_slab_from_stone_stonecutting", "type": "minecraft:stonecutting",
-         "ingredient": "minecraft:stone", "result": {"id": "minecraft:stone_slab", "count": 2}},
-        {"id": "minecraft:stone_stairs_from_stone_stonecutting", "type": "minecraft:stonecutting",
-         "ingredient": "minecraft:stone", "result": {"id": "minecraft:stone_stairs"}},
-        {"id": "minecraft:netherite_sword_smithing", "type": "minecraft:smithing_transform",
-         "template": "minecraft:netherite_upgrade_smithing_template", "base": "minecraft:diamond_sword",
-         "addition": "#minecraft:netherite_tool_materials", "result": {"id": "minecraft:netherite_sword"}},"##;
-    let tags = r##""registry_tags":{"minecraft:banner_pattern": {
-        "minecraft:no_item_required": ["minecraft:square_bottom_left", "minecraft:stripe_bottom"],
-        "minecraft:pattern_item/creeper": ["minecraft:creeper"]},"##;
-    let text = text.replacen("\"recipes\":[", recipes, 1).replacen("\"registry_tags\":{", tags, 1);
     GameData::from_json(&text).expect("game data")
+}
+
+/// The game data, with the few of the game's own recipes and patterns these tests need where it
+/// was dumped before they were.
+fn read() -> GameData {
+    let mut d = dump();
+    for r in [
+        json!({ "id": "minecraft:stone_slab_from_stone_stonecutting", "type": "minecraft:stonecutting",
+            "ingredient": "minecraft:stone", "result": { "id": "minecraft:stone_slab", "count": 2 } }),
+        json!({ "id": "minecraft:stone_stairs_from_stone_stonecutting", "type": "minecraft:stonecutting",
+            "ingredient": "minecraft:stone", "result": { "id": "minecraft:stone_stairs" } }),
+        json!({ "id": "minecraft:netherite_sword_smithing", "type": "minecraft:smithing_transform",
+            "template": "minecraft:netherite_upgrade_smithing_template", "base": "minecraft:diamond_sword",
+            "addition": "#minecraft:netherite_tool_materials", "result": { "id": "minecraft:netherite_sword" } }),
+    ] {
+        let r = Recipe::from_json(&r).unwrap();
+        if d.recipes.iter().all(|had| had.id != r.id) {
+            d.recipes.push(r);
+        }
+    }
+    let ids = |l: &[&str]| l.iter().map(|p| format!("minecraft:{p}")).collect::<Vec<_>>();
+    d.registry_tags.entry("minecraft:banner_pattern".into()).or_insert_with(|| {
+        let tags = [("no_item_required", ids(&["square_bottom_left", "stripe_bottom"])), ("pattern_item/creeper", ids(&["creeper"]))];
+        tags.into_iter().map(|(t, l)| (format!("minecraft:{t}"), l)).collect()
+    });
+    d
+}
+
+/// The game data alone, or `None` where it was dumped before what the benches read was.
+fn real() -> Option<Arc<GameData>> {
+    static DATA: OnceLock<Option<Arc<GameData>>> = OnceLock::new();
+    DATA.get_or_init(|| Some(dump()).filter(|d| d.has_component_defaults("minecraft:dye")).map(Arc::new)).clone()
+}
+
+/// The loom's button for `pattern` without a pattern item.
+fn pattern_button(sim: &Sim, pattern: &str) -> i32 {
+    let patterns = sim.data().registry_tag("minecraft:banner_pattern", "minecraft:no_item_required");
+    patterns.iter().position(|p| p.trim_start_matches("minecraft:") == pattern).expect("the pattern") as i32
+}
+
+/// The stonecutter's button for cutting stone into `result`.
+fn cut_button(sim: &Sim, result: &str) -> i32 {
+    let of_stone = |r: &&Recipe| matches!(&r.kind, RecipeKind::Special(ty, v) if ty == "stonecutting" && v["ingredient"] == "minecraft:stone");
+    let made = |r: &Recipe| r.result.as_deref().map(|m| m.trim_start_matches("minecraft:")) == Some(result);
+    sim.data().recipes.iter().filter(of_stone).position(made).expect("the recipe") as i32
 }
 
 fn sim_with(data: Arc<GameData>) -> Sim {
@@ -216,12 +251,13 @@ fn a_stonecutter_cuts_and_a_smithing_table_upgrades() {
     let p = open(&mut sim, "stonecutter", false, &[("stone", 3)]);
     sim.player_click(p, 29, 0, Input::QuickMove);
     assert_eq!((at(&sim, p, 0).1, at(&sim, p, 1).1), (3, 0));
-    assert!(sim.player_menu_button(p, 0));
-    assert!(!sim.player_menu_button(p, 0));
+    let (slab, stairs) = (cut_button(&sim, "stone_slab"), cut_button(&sim, "stone_stairs"));
+    assert!(sim.player_menu_button(p, slab));
+    assert!(!sim.player_menu_button(p, slab));
     assert_eq!(at(&sim, p, 1), ("stone_slab".into(), 2));
     sim.player_click(p, 1, 0, Input::Pickup);
     assert_eq!((held(&sim, p), at(&sim, p, 0).1, at(&sim, p, 1).1), (2, 2, 2));
-    assert!(sim.player_menu_button(p, 1));
+    assert!(sim.player_menu_button(p, stairs));
     assert_eq!(at(&sim, p, 1), ("stone_stairs".into(), 1));
 
     put(&mut sim, AT, "smithing_table");
@@ -329,7 +365,7 @@ fn paper_around_a_map_makes_it_larger() {
     }
 }
 
-/// `LoomMenu`: two patterns wait for a choice, a pattern item's only one is chosen at once.
+/// `LoomMenu`: several patterns wait for a choice, a pattern item's only one is chosen at once.
 #[test]
 fn a_loom_adds_a_pattern() {
     let mut sim = sim();
@@ -337,7 +373,8 @@ fn a_loom_adds_a_pattern() {
     sim.player_click(p, 31, 0, Input::QuickMove);
     sim.player_click(p, 32, 0, Input::QuickMove);
     assert_eq!(at(&sim, p, 3).1, 0);
-    assert!(sim.player_menu_button(p, 1));
+    let stripe = pattern_button(&sim, "stripe_bottom");
+    assert!(sim.player_menu_button(p, stripe));
     assert!(components(&sim, p, 3).contains("stripe_bottom"));
     sim.player_click(p, 33, 0, Input::QuickMove);
     let made = components(&sim, p, 3);
@@ -449,10 +486,14 @@ fn a_copied_map_result_is_a_new_map() {
     assert!(!copy.components.unwrap().contains("post_processing"));
 }
 
-/// Game data with these components and names of its items, as the bench mod dumps them.
+/// Game data with these components and names of its items, as the bench mod dumps them, and with
+/// no others of what the benches read.
 fn dumped(own: &[(&str, &str, serde_json::Value)], names: &[(&str, &str)]) -> Arc<GameData> {
     let mut d = read();
     for it in &mut d.items {
+        for k in ["repairable", "dye", "provides_banner_patterns"] {
+            it.components.remove(&format!("minecraft:{k}"));
+        }
         let id = it.id.trim_start_matches("minecraft:");
         for (_, key, v) in own.iter().filter(|(item, ..)| *item == id) {
             it.components.insert(format!("minecraft:{key}"), v.clone());
@@ -467,7 +508,7 @@ fn dumped(own: &[(&str, &str, serde_json::Value)], names: &[(&str, &str)]) -> Ar
 #[test]
 fn an_items_own_name_is_no_new_name() {
     let noted = |sim: &Sim| sim.notes().iter().any(|n| n.what.contains("item's own"));
-    for (d, want) in [(dumped(&[], &[("diamond_sword", "Diamond Sword")]), 0), (data().clone(), 1)] {
+    for (d, want) in [(dumped(&[], &[("diamond_sword", "Diamond Sword")]), 0), (dumped(&[], &[]), 1)] {
         let mut sim = sim_with(d);
         let p = open(&mut sim, "anvil", true, &[("diamond_sword", 1)]);
         sim.player_click(p, 30, 0, Input::QuickMove);
@@ -501,7 +542,8 @@ fn dumped_components_say_what_repairs_dyes_and_patterns() {
     for n in [31, 32, 33] {
         sim.player_click(p, n, 0, Input::QuickMove);
     }
-    assert!(sim.player_menu_button(p, 1));
+    let stripe = pattern_button(&sim, "stripe_bottom");
+    assert!(sim.player_menu_button(p, stripe));
     let made = components(&sim, p, 3);
     assert!(made.contains("stripe_bottom") && made.contains("lime"), "{made}");
     sim.player_click(p, 1, 0, Input::QuickMove);
@@ -532,13 +574,7 @@ fn missing_components_are_noted() {
         ("red_dye", "dye", serde_json::json!("red")),
         ("creeper_banner_pattern", "provides_banner_patterns", serde_json::json!("#minecraft:pattern_item/creeper")),
     ];
-    let mut bare = read();
-    for it in &mut bare.items {
-        for k in ["repairable", "dye", "provides_banner_patterns"] {
-            it.components.remove(&format!("minecraft:{k}"));
-        }
-    }
-    let bare = Arc::new(bare);
+    let bare = dumped(&[], &[]);
     for (block, keys) in [("anvil", vec!["repairable"]), ("loom", vec!["dye", "provides_banner_patterns"])] {
         for (d, missing) in [(dumped(&own, &[]), false), (bare.clone(), true)] {
             let mut sim = sim_with(d);
@@ -548,5 +584,163 @@ fn missing_components_are_noted() {
                 assert_eq!(sim.notes().iter().any(|n| n.what.contains(&what)), missing, "{block} {k}");
             }
         }
+    }
+}
+
+/// What no bench may say on the game data as it is dumped now.
+fn nothing_missing(sim: &Sim) {
+    let missing = |n: &&rdk_sim::Note| n.what.contains("the game data") || n.what.contains("cannot tell");
+    assert_eq!(sim.notes().iter().find(missing).map(|n| &n.what), None);
+}
+
+/// `BannerPatternTagsProvider`: the 32 patterns that need no item in the tag's order, and the one
+/// of each pattern item; `Items`: each dye is its color.
+#[test]
+fn the_games_patterns_and_dyes_are_the_looms() {
+    let Some(d) = real() else { return };
+    let free = [
+        "square_bottom_left", "square_bottom_right", "square_top_left", "square_top_right", "stripe_bottom", "stripe_top",
+        "stripe_left", "stripe_right", "stripe_center", "stripe_middle", "stripe_downright", "stripe_downleft",
+        "small_stripes", "cross", "straight_cross", "triangle_bottom", "triangle_top", "triangles_bottom", "triangles_top",
+        "diagonal_left", "diagonal_up_right", "diagonal_up_left", "diagonal_right", "circle", "rhombus", "half_vertical",
+        "half_horizontal", "half_vertical_right", "half_horizontal_bottom", "border", "gradient", "gradient_up",
+    ];
+    let layer = |sim: &Sim, p: u64| {
+        let c = rdk_core::nbt::from_snbt(&components(sim, p, 3)).unwrap();
+        let Some(rdk_core::nbt::Nbt::List(l)) = rdk_core::nbt::path(&c, &["minecraft:banner_patterns"]) else { panic!("{c:?}") };
+        assert_eq!(l.len(), 1);
+        ["pattern", "color"].map(|k| match rdk_core::nbt::path(&l[0], &[k]) {
+            Some(rdk_core::nbt::Nbt::String(s)) => s.trim_start_matches("minecraft:").to_string(),
+            v => panic!("{v:?}"),
+        })
+    };
+    let mut sim = sim_with(d.clone());
+    let p = open(&mut sim, "loom", false, &[("white_banner", 1), ("red_dye", 1)]);
+    sim.player_click(p, 31, 0, Input::QuickMove);
+    sim.player_click(p, 32, 0, Input::QuickMove);
+    for (n, pattern) in free.iter().enumerate() {
+        assert!(sim.player_menu_button(p, n as i32), "{pattern}");
+        assert_eq!(layer(&sim, p), [*pattern, "red"]);
+    }
+    assert!(!sim.player_menu_button(p, free.len() as i32));
+    nothing_missing(&sim);
+
+    let items = [
+        ("flower", "flower"), ("creeper", "creeper"), ("skull", "skull"), ("mojang", "mojang"), ("globe", "globe"),
+        ("piglin", "piglin"), ("flow", "flow"), ("guster", "guster"), ("field_masoned", "bricks"),
+        ("bordure_indented", "curly_border"),
+    ];
+    let colors = [
+        "white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple", "blue",
+        "brown", "green", "red", "black",
+    ];
+    for (n, color) in colors.iter().enumerate() {
+        let (item, pattern) = items[n % items.len()];
+        let mut sim = sim_with(d.clone());
+        let (dye, item) = (format!("{color}_dye"), format!("{item}_banner_pattern"));
+        let p = open(&mut sim, "loom", false, &[("white_banner", 1), (&dye, 1), (&item, 1)]);
+        for slot in 31..=33 {
+            sim.player_click(p, slot, 0, Input::QuickMove);
+        }
+        assert_eq!(layer(&sim, p), [pattern, color]);
+        nothing_missing(&sim);
+    }
+}
+
+/// `VanillaRecipeProvider`'s stonecutting recipes for stone, which `RecipeManager.prepare` sorts
+/// by id.
+#[test]
+fn a_stonecutter_offers_the_games_recipes_in_order() {
+    let Some(d) = real() else { return };
+    let mut sim = sim_with(d);
+    let p = open(&mut sim, "stonecutter", false, &[("stone", 1), ("dirt", 1)]);
+    sim.player_click(p, 29, 0, Input::QuickMove);
+    let want = [
+        ("chiseled_stone_bricks", 1), ("cobblestone", 1), ("cobblestone_slab", 2), ("cobblestone_stairs", 1),
+        ("cobblestone_wall", 1), ("stone_brick_slab", 2), ("stone_brick_stairs", 1), ("stone_brick_wall", 1),
+        ("stone_bricks", 1), ("stone_slab", 2), ("stone_stairs", 1),
+    ];
+    for (n, (item, count)) in want.iter().enumerate() {
+        assert!(sim.player_menu_button(p, n as i32));
+        assert_eq!(at(&sim, p, 1), (item.to_string(), *count));
+    }
+    // `clickMenuButton` answers yes to a button past the last, which changes nothing.
+    assert!(sim.player_menu_button(p, want.len() as i32));
+    assert_eq!(at(&sim, p, 1), ("stone_stairs".into(), 1));
+    nothing_missing(&sim);
+}
+
+/// `VanillaRecipeProvider.netheriteSmithing` for every piece of diamond, and `SmithingTrimRecipe`:
+/// the material of the addition (`PROVIDES_TRIM_MATERIAL`) and the template's pattern, unless the
+/// armor has that trim already.
+#[test]
+fn a_smithing_table_makes_the_games_upgrades_and_trims() {
+    let Some(d) = real() else { return };
+    let mut smith = |template: &str, base: &str, own: Option<&str>, addition: &str| {
+        let mut sim = sim_with(d.clone());
+        let p = open(&mut sim, "smithing_table", false, &[(template, 1), (base, 1), (addition, 1)]);
+        if let Some(own) = own {
+            give(&mut sim, p, 1, base, 1, own);
+        }
+        for n in 31..=33 {
+            sim.player_click(p, n, 0, Input::QuickMove);
+        }
+        nothing_missing(&sim);
+        (at(&sim, p, 3).0, components(&sim, p, 3))
+    };
+    let pieces = [
+        "axe", "boots", "chestplate", "helmet", "hoe", "horse_armor", "leggings", "nautilus_armor", "pickaxe", "shovel",
+        "spear", "sword",
+    ];
+    for piece in pieces {
+        let made = smith("netherite_upgrade_smithing_template", &format!("diamond_{piece}"), None, "netherite_ingot");
+        assert_eq!(made.0, format!("netherite_{piece}"));
+    }
+    assert_eq!(smith("netherite_upgrade_smithing_template", "iron_sword", None, "netherite_ingot").0, "");
+    for (addition, material) in [("lapis_lazuli", "lapis"), ("amethyst_shard", "amethyst"), ("resin_brick", "resin")] {
+        let (item, trimmed) = smith("coast_armor_trim_smithing_template", "iron_chestplate", None, addition);
+        assert_eq!(item, "iron_chestplate");
+        let c = rdk_core::nbt::from_snbt(&trimmed).unwrap();
+        for (k, want) in [("material", material), ("pattern", "coast")] {
+            let got = rdk_core::nbt::path(&c, &["minecraft:trim", k]);
+            assert!(matches!(got, Some(rdk_core::nbt::Nbt::String(s)) if *s == format!("minecraft:{want}")), "{got:?}");
+        }
+        assert_eq!(smith("coast_armor_trim_smithing_template", "iron_chestplate", Some(&trimmed), addition).0, "");
+    }
+}
+
+/// `Items`' `REPAIRABLE` and names: what mends each thing, and that its own name is no new one.
+#[test]
+fn the_games_items_say_what_mends_them_and_their_names() {
+    let Some(d) = real() else { return };
+    for (item, with, mends) in [
+        ("iron_sword", "iron_ingot", true),
+        ("iron_sword", "gold_ingot", false),
+        ("iron_chestplate", "iron_ingot", true),
+        ("diamond_pickaxe", "diamond", true),
+        ("elytra", "phantom_membrane", true),
+        ("shield", "oak_planks", true),
+        ("mace", "breeze_rod", true),
+        ("wolf_armor", "armadillo_scute", true),
+        ("turtle_helmet", "turtle_scute", true),
+        ("bow", "stick", false),
+    ] {
+        let mut sim = sim_with(d.clone());
+        let p = open(&mut sim, "anvil", true, &[("stone", 1), (with, 1)]);
+        give(&mut sim, p, 0, item, 1, r#"{"minecraft:damage":40}"#);
+        sim.player_click(p, 30, 0, Input::QuickMove);
+        sim.player_click(p, 31, 0, Input::QuickMove);
+        assert_eq!(at(&sim, p, 2).1 == 1, mends, "{with} on {item}");
+        nothing_missing(&sim);
+    }
+    for (item, name) in [("diamond_sword", "Diamond Sword"), ("creeper_banner_pattern", "Creeper Charge Banner Pattern")] {
+        let mut sim = sim_with(d.clone());
+        let p = open(&mut sim, "anvil", true, &[(item, 1)]);
+        sim.player_click(p, 30, 0, Input::QuickMove);
+        sim.player_rename_item(p, name);
+        assert_eq!(at(&sim, p, 2).1, 0, "{item}");
+        sim.player_rename_item(p, &name.to_lowercase());
+        assert_eq!(at(&sim, p, 2).1, 1, "{item}");
+        nothing_missing(&sim);
     }
 }
