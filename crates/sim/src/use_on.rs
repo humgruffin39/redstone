@@ -482,8 +482,8 @@ impl Sim {
         {
             *show_bottom = false;
         }
-        // Only the End has a dragon fight to start again.
         self.player_event(GameEvent::EntityPlace, above, None);
+        self.dragon_fight_try_respawn();
         self.hand_consume(1);
         UseResult::Success
     }

@@ -244,7 +244,13 @@ impl Sim {
         match self.entities[i].kind {
             // `ExperienceOrb.hurtServer`; it is not fire immune.
             EntityKind::ExperienceOrb { .. } => return self.orb_hurt(i, amount),
-            EntityKind::EndCrystal { .. } => return self.crystal_hurt(i, source),
+            EntityKind::EndCrystal { .. } => {
+                let by = match by {
+                    Some(Source::Entity(u)) => Some(u),
+                    _ => None,
+                };
+                return self.crystal_hurt(i, source, by);
+            }
             // `LightningBolt`, `AreaEffectCloud`, `EvokerFangs`, `OminousItemSpawner`, `Marker`,
             // `Interaction` and `Display` take no damage.
             _ => {}

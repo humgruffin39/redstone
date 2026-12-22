@@ -615,7 +615,15 @@ impl Sim {
                             put("potion_duration_scale", Nbt::Float(c.potion_duration_scale));
                         }
                     }
-                    EntityKind::EndCrystal { show_bottom, .. } => put("ShowBottom", flag(*show_bottom)),
+                    EntityKind::EndCrystal { show_bottom, beam_target, invulnerable, .. } => {
+                        put("ShowBottom", flag(*show_bottom));
+                        if let Some(b) = beam_target {
+                            put("beam_target", block_pos(*b));
+                        }
+                        if *invulnerable {
+                            put("Invulnerable", flag(true));
+                        }
+                    }
                     EntityKind::EvokerFangs { warmup, owner, .. } => {
                         put("Warmup", Nbt::Int(*warmup));
                         if let Some(o) = owner {

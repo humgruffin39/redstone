@@ -53,6 +53,7 @@ mod lectern;
 mod level;
 mod component_check;
 pub mod dimension;
+pub mod dragon_fight;
 mod load;
 mod structures;
 mod loot;
@@ -526,6 +527,8 @@ pub struct Sim {
     pub(crate) command_storage: HashMap<String, rdk_core::nbt::Nbt>,
     /// `MinecraftServer.getScoreboard`.
     pub(crate) scoreboard: commands::Scoreboard,
+    /// The End's `EnderDragonFight`.
+    pub(crate) dragon_fight: Option<dragon_fight::DragonFight>,
     /// The entities that went to another dimension.
     pub(crate) departed: Vec<portal::Departure>,
     /// The maps drawn (`MapItemSavedData`).
@@ -544,6 +547,7 @@ impl Sim {
             p.data.states.iter().map(|s| s.flags & rdk_core::data::flags::RANDOM_TICKS != 0).collect();
         let world = world::Blocks::new(p.t.air, p.t.void_air, random_ticks, rules.dimension.kind());
         let day = time::Day::new(rules.dimension);
+        let dragon_fight = rules.dimension.kind().has_ender_dragon_fight.then(|| dragon_fight::DragonFight::won(0));
         let light = light::Light::new(&p.data, p.t.air, rules.dimension.kind().has_skylight);
         Sim {
             p,
@@ -605,6 +609,7 @@ impl Sim {
             player_names: Default::default(),
             command_storage: Default::default(),
             scoreboard: Default::default(),
+            dragon_fight,
             departed: Vec::new(),
             maps: maps::Maps::default(),
             natural: Default::default(),
@@ -625,6 +630,9 @@ impl Sim {
         self.entity_seeds = random::LegacyRandom::new(seeds.next_long());
         self.world_seed = seed as i64;
         self.custom_spawners.seed(random::mix(!mixed));
+        if let Some(f) = self.dragon_fight.as_mut() {
+            f.gateways = dragon_fight::DragonFight::won(self.world_seed).gateways;
+        }
         self.loot.clear();
     }
 

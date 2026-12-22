@@ -865,7 +865,17 @@ impl Sim {
             EntityKind::EndCrystal { time, .. } => {
                 read.push("ShowBottom");
                 projectile = false;
-                EntityKind::EndCrystal { time: *time, show_bottom: input.flag_or("ShowBottom", true) }
+                let beam_target = match input.0.get("beam_target") {
+                    Some(Nbt::IntArray(v)) if v.len() == 3 => Some(Pos::new(v[0], v[1], v[2])),
+                    _ => None,
+                };
+                read.push("beam_target");
+                EntityKind::EndCrystal {
+                    time: *time,
+                    show_bottom: input.flag_or("ShowBottom", true),
+                    beam_target,
+                    invulnerable: input.flag_or("Invulnerable", false),
+                }
             }
             EntityKind::EvokerFangs { life, sent_spike, .. } => {
                 read.extend(["Warmup", "Owner"]);

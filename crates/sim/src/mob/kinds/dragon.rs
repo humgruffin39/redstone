@@ -1,11 +1,8 @@
 //! `EnderDragon`: the boss, with its eight parts, its phases (`boss/enderdragon/phases`), the
 //! node graph it flies between, crystal healing, the blocks it flies through, and its death.
 //!
-//! There is no `EnderDragonFight` here: the game makes one for the End
-//! alone, and here even the End has none. Every `getDragonFight() == null` branch is the one
-//! taken, so the inner rings of nodes are used, the experience is 500, and a crystal's
-//! destruction reaches the dragon only through [`Sim::dragon_on_crystal_destroyed`], which the
-//! fight would call. The parts are kept by the dragon, not added to the level: other entities'
+//! The dragon of the End's fight ([`crate::dragon_fight`]) also flies round the outer ring of
+//! nodes; any other keeps to the inner rings. The parts are kept by the dragon, not added to the level: other entities'
 //! searches (explosions, pushes) do not see them, and the dragon is hit only through its own
 //! box, as its body.
 
@@ -178,6 +175,8 @@ pub struct DragonExt {
     pub y_rot_a: f32,
     pub nearest_crystal: Option<u64>,
     pub fight_origin: Pos,
+    /// Whether `dragonFight` is set: it is the dragon of the End's fight.
+    pub in_fight: bool,
     pub sitting_damage: f32,
     /// `nodes`, worked out the first time they are needed.
     pub nodes: Option<Vec<Node>>,
@@ -254,7 +253,12 @@ fn node_dist(a: &Node, b: &Node) -> f32 {
     a.distance_to(b.x, b.y, b.z)
 }
 
-/// The target node index for a holding pattern with no fight: one of the inner eight.
+/// The target node index for a holding pattern: one of the outer twelve in a fight with
+/// crystals, or one of the inner eight.
+fn ring(target: i32, outer: bool) -> usize {
+    if outer { target.rem_euclid(12) as usize } else { inner_ring(target) }
+}
+
 fn inner_ring(target: i32) -> usize {
     (((target - 12) & 7) + 12) as usize
 }
@@ -284,6 +288,23 @@ impl Sim {
         {
             self.dragon_phase_to(i, phase);
         }
+    }
+
+    /// `setDragonFight`.
+    pub(crate) fn dragon_set_in_fight(&mut self, uid: u64) {
+        if let Some(i) = self.index_of(uid).filter(|&i| self.mob_ext::<DragonExt>(i).is_some()) {
+            self.dragon_mut(i).in_fight = true;
+        }
+    }
+
+    /// `getDragonFight().aliveCrystals()`, `None` without a fight.
+    fn dragon_crystals(&self, i: usize) -> Option<i32> {
+        self.dragon_fight().filter(|_| self.dragon(i).in_fight).map(|f| f.alive_crystals)
+    }
+
+    /// The first node that counts for a path: the outer ring only with crystals about.
+    fn dragon_first_node(&self, i: usize) -> usize {
+        if self.dragon_crystals(i).unwrap_or(0) == 0 { 12 } else { 0 }
     }
 
     /// `setFightOrigin`: where its podium is.
@@ -480,13 +501,13 @@ impl Sim {
         self.dragon_closest_node_at(i, p[0], p[1], p[2])
     }
 
-    /// `findClosestNode(x, y, z)`: only the inner rings count with no fight.
+    /// `findClosestNode(x, y, z)`.
     fn dragon_closest_node_at(&self, i: usize, x: f64, y: f64, z: f64) -> usize {
         let here = Node::new(x.floor() as i32, y.floor() as i32, z.floor() as i32);
         let mut best = 10000.0f32;
         let mut index = 0;
         if let Some(nodes) = &self.dragon(i).nodes {
-            for (k, n) in nodes.iter().enumerate().skip(12) {
+            for (k, n) in nodes.iter().enumerate().skip(self.dragon_first_node(i)) {
                 let d = node_dist_sqr(n, &here);
                 if d < best {
                     best = d;
@@ -497,7 +518,7 @@ impl Sim {
         index
     }
 
-    /// `findPath(startIndex, endIndex, finalNode)`: A* over the node graph's inner rings, with
+    /// `findPath(startIndex, endIndex, finalNode)`: A* over the node graph, with
     /// `last` put after the end if given; the way to the closest node reached if the end is not.
     fn dragon_find_path(&mut self, i: usize, start: usize, end: usize, last: Option<Node>) -> Option<Path> {
         self.dragon_init_nodes(i);
@@ -517,8 +538,7 @@ impl Sim {
         let mut open = BinaryHeap::default();
         open.insert(&mut nodes, from);
         let mut closest = from;
-        // No fight: only the inner rings.
-        let minimum = 12;
+        let minimum = self.dragon_first_node(i);
         while !open.is_empty() {
             let n = open.pop(&mut nodes);
             if nodes[n].same_as(&nodes[to]) {
@@ -569,9 +589,9 @@ impl Sim {
         }
     }
 
-    /// The node after the current one round the inner ring, sometimes across the ring and the
+    /// The node after the current one round the `outer` or inner ring, sometimes across the ring and the
     /// other way round (`random.nextInt(8) == 0`).
-    fn dragon_ring_path(&mut self, i: usize, clockwise: &mut bool) -> Option<Path> {
+    fn dragon_ring_path(&mut self, i: usize, clockwise: &mut bool, outer: bool) -> Option<Path> {
         let current = self.dragon_closest_node(i);
         let mut target = current as i32;
         // RANDOM: `this.dragon.getRandom().nextInt(8) == 0`.
@@ -584,8 +604,7 @@ impl Sim {
         } else {
             target -= 1;
         }
-        // No fight: `targetNodeIndex -= 12; &= 7; += 12`.
-        let mut path = self.dragon_find_path(i, current, inner_ring(target), None);
+        let mut path = self.dragon_find_path(i, current, ring(target, outer), None);
         if let Some(p) = path.as_mut() {
             p.advance();
         }
@@ -668,7 +687,7 @@ impl Sim {
         let mut path = self.dragon_mut(i).phases.holding_path.take();
         if path.as_ref().is_some_and(|p| p.is_done()) {
             let egg = self.dragon_egg(i, true);
-            let crystals = 0;
+            let crystals = self.dragon_crystals(i).unwrap_or(0);
             // RANDOM: `this.dragon.getRandom().nextInt(crystals + 3) == 0`.
             if self.entities[i].random.next_int(crystals + 3) == 0 {
                 self.dragon_mut(i).phases.holding_path = path;
@@ -695,7 +714,9 @@ impl Sim {
         }
         if path.as_ref().is_none_or(|p| p.is_done()) {
             let mut clockwise = self.dragon(i).phases.holding_clockwise;
-            path = self.dragon_ring_path(i, &mut clockwise);
+            // The game tests `aliveCrystals() >= 0` here: the outer ring in any fight.
+            let outer = self.dragon_crystals(i).is_some();
+            path = self.dragon_ring_path(i, &mut clockwise, outer);
             self.dragon_mut(i).phases.holding_clockwise = clockwise;
         }
         let t = self.dragon_next_node_target(i, &mut path);
@@ -729,7 +750,8 @@ impl Sim {
             let mut path = self.dragon_mut(i).phases.strafe_path.take();
             if path.as_ref().is_none_or(|p| p.is_done()) {
                 let mut clockwise = self.dragon(i).phases.strafe_clockwise;
-                path = self.dragon_ring_path(i, &mut clockwise);
+                let outer = self.dragon_crystals(i).unwrap_or(0) > 0;
+                path = self.dragon_ring_path(i, &mut clockwise, outer);
                 self.dragon_mut(i).phases.strafe_clockwise = clockwise;
             }
             let nt = self.dragon_next_node_target(i, &mut path);
@@ -850,7 +872,7 @@ impl Sim {
         let current = self.dragon_closest_node(i);
         let look = self.dragon_head_look(i);
         let target = self.dragon_closest_node_at(i, -look[0] * 40.0, 105.0, -look[2] * 40.0);
-        let target = inner_ring(target as i32);
+        let target = ring(target as i32, self.dragon_crystals(i).unwrap_or(0) > 0);
         let mut path = self.dragon_find_path(i, current, target, None);
         // `navigateToNextPathNode`, which advances once first.
         let mut next = None;
@@ -1178,6 +1200,11 @@ impl Sim {
         }
         let d = self.dragon_mut(i);
         d.o_flap_time = d.flap_time;
+        // `maybeOurFight`.
+        let uid = self.entities[i].uid;
+        if self.dragon_fight().is_some_and(|f| f.dragon == Some(uid)) {
+            self.dragon_mut(i).in_fight = true;
+        }
         if self.living(i).dead_or_dying() {
             let r = &mut self.entities[i].random;
             // RANDOM: the explosion particle's three `(this.random.nextFloat() - 0.5F) * n`,
@@ -1337,6 +1364,10 @@ impl Sim {
         in_wall |= self.dragon_check_walls(i, boxes[2]);
         let d = self.dragon_mut(i);
         d.in_wall = in_wall;
+        if d.in_fight {
+            self.dragon_fight_saw(self.entities[i].uid);
+        }
+        let d = self.dragon_mut(i);
         for (part, o) in d.parts.iter_mut().zip(old) {
             part.old = o;
         }
@@ -1345,6 +1376,9 @@ impl Sim {
     /// `EnderDragon.tickDeath`: rises for ten seconds, giving out experience from 7.5 seconds,
     /// then is gone.
     fn dragon_tick_death(&mut self, i: usize) {
+        if self.dragon(i).in_fight {
+            self.dragon_fight_saw(self.entities[i].uid);
+        }
         let d = self.dragon_mut(i);
         d.death_time += 1;
         let t = d.death_time;
@@ -1356,8 +1390,9 @@ impl Sim {
             r.next_float();
             r.next_float();
         }
-        // No fight, so never a first kill: 500 rather than 12000.
-        let xp = 500;
+        // The first kill of the fight gives more.
+        let first = self.dragon(i).in_fight && self.dragon_fight().is_some_and(|f| !f.previously_killed);
+        let xp = if first { 12000 } else { 500 };
         let drops = self.rule_on("mob_drops", true);
         if t > 150 && t % 5 == 0 && drops {
             let at = self.entities[i].pos;
@@ -1376,6 +1411,9 @@ impl Sim {
             }
             let uid = self.entities[i].uid;
             let at = self.entities[i].pos;
+            if self.dragon(i).in_fight {
+                self.dragon_fight_killed(uid);
+            }
             self.remove_entity(i);
             self.game_event(GameEvent::EntityDie, at, Context::of(Some(Source::Entity(uid)), None));
         }
@@ -1412,6 +1450,7 @@ impl MobKind for EnderDragon {
             y_rot_a: 0.0,
             nearest_crystal: None,
             fight_origin: Pos::new(0, 0, 0),
+            in_fight: false,
             sitting_damage: 0.0,
             nodes: None,
             history: vec![(0.0, 0.0); 64],

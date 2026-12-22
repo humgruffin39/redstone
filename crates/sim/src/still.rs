@@ -1,13 +1,14 @@
 //! Entities that move by no physics of their own: area effect clouds (`AreaEffectCloud`), end
 //! crystals (`EndCrystal`), evoker fangs (`EvokerFangs`), ominous item spawners
 //! (`OminousItemSpawner`), markers (`Marker`), interactions (`Interaction`) and displays
-//! (`Display`). Fangs bite the living entities on them; the end crystal's
-//! fire and dragon fight belong to the End, which the simulator does not have.
+//! (`Display`). Fangs bite the living entities on them; an end crystal tells
+//! the End's dragon fight when it goes.
 
 use crate::Sim;
 use crate::entity::EntityKind;
 use crate::explosion::Interaction;
-use crate::living::EffectInstance;
+use crate::level::flag;
+use crate::living::{DamageSource, EffectInstance};
 use crate::shooter::{potion_contents_effects, with_scaled_duration};
 use crate::vibration::{Context, GameEvent, Source};
 use crate::world::Stack;
@@ -243,7 +244,7 @@ impl Sim {
 
     /// Puts an end crystal at `at`, as `/summon` would.
     pub fn summon_end_crystal(&mut self, at: [f64; 3]) -> u64 {
-        let i = self.add_entity(EntityKind::EndCrystal { time: 0, show_bottom: true }, at, [0.0; 3]);
+        let i = self.add_entity(EntityKind::EndCrystal { time: 0, show_bottom: true, beam_target: None, invulnerable: false }, at, [0.0; 3]);
         // RANDOM: `this.time = this.random.nextInt(100000)`; only the beam's spin.
         let t = self.entities[i].random.next_int(100000);
         if let EntityKind::EndCrystal { time, .. } = &mut self.entities[i].kind {
@@ -252,7 +253,7 @@ impl Sim {
         self.entities[i].uid
     }
 
-    /// `EndCrystal.tick`: no `baseTick`, and the fire it keeps under it needs the End's dragon
+    /// `EndCrystal.tick`: no `baseTick`, and a fire kept burning in it where there is a dragon
     /// fight.
     pub(crate) fn crystal_tick(&mut self, i: usize) {
         if let EntityKind::EndCrystal { time, .. } = &mut self.entities[i].kind {
@@ -263,12 +264,30 @@ impl Sim {
             return;
         }
         self.handle_portal(i);
+        let pos = self.entities[i].block_pos();
+        if self.dragon_fight().is_some()
+            && self.is_air(self.get(pos))
+            && let Some(fire) = self.fire_state(pos)
+        {
+            self.set_block(pos, fire, flag::ALL);
+        }
     }
 
-    /// `EndCrystal.hurtServer`: anything but fire breaks it, and anything but an explosion makes
-    /// it blow up with a power of 6.
-    pub(crate) fn crystal_hurt(&mut self, i: usize, source: &'static str) -> bool {
+    /// `EndCrystal.hurtServer`: anything but fire and the dragon breaks it, and anything but an
+    /// explosion makes it blow up with a power of 6; then the dragon fight hears of it.
+    pub(crate) fn crystal_hurt(&mut self, i: usize, source: &'static str, by: Option<u64>) -> bool {
         if !self.entities[i].alive || crate::burn::is_fire(source) {
+            return false;
+        }
+        let causing = by.and_then(|u| self.index_of(u));
+        let src = DamageSource { kind: source, direct: by, causing: by, at: None };
+        if matches!(self.entities[i].kind, EntityKind::EndCrystal { invulnerable: true, .. })
+            && !src.is("minecraft:bypasses_invulnerability")
+            && !causing.is_some_and(|j| self.is_creative(j))
+        {
+            return false;
+        }
+        if causing.is_some_and(|j| self.entity_type_id(j) == "minecraft:ender_dragon") {
             return false;
         }
         self.entities[i].alive = false;
@@ -281,8 +300,12 @@ impl Sim {
         );
         if !explosion {
             let at = self.entities[i].pos;
-            self.explode(Some(i), None, None, at, 6.0, false, Interaction::Block);
+            // `damageSources().explosion(this, source.getEntity())`.
+            let kind = by.map(|_| "minecraft:player_explosion");
+            self.explode_caused(Some(i), kind, by, None, at, 6.0, false, Interaction::Block);
         }
+        let (uid, pos) = (self.entities[i].uid, self.entities[i].block_pos());
+        self.dragon_fight_crystal_destroyed(uid, pos, &src);
         true
     }
 

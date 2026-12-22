@@ -602,6 +602,7 @@ impl Sim {
             }
         }
         self.phase = Phase::Entity;
+        self.dragon_fight_tick();
         self.tick_entities();
         self.phase = Phase::BlockEntity;
         let n = self.bes.begin();
