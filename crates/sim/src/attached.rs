@@ -1160,10 +1160,24 @@ impl Sim {
     /// `CushionItem.useOn`: a cushion goes on the top of a block, where it has something under
     /// it, is not buried, and no other cushion is.
     fn cushion_use_on(&mut self, pos: Pos, held: &Stack, face: Dir, hit: [f64; 3], facing: Dir) -> UseResult {
-        // `recalculateContextForSpecialCollisionShapes` follows the player's eye to the
+        // `recalculateContextForSpecialCollisionShapes`: the player's eye is followed to the
         // collision shape.
-        if self.p.info(self.get(pos)).has_tag("minecraft:cushion_uses_collision_shape") {
-            self.note(pos, "a cushion aimed at this block follows the player's line of sight to its collision shape; the click is taken as it is");
+        let clicked = self.get(pos);
+        let (mut face, mut hit) = (face, hit);
+        if self.p.info(clicked).has_tag("minecraft:cushion_uses_collision_shape")
+            && let Some(i) = self.actor()
+        {
+            let [x, _, z] = self.entities[i].pos;
+            let from = [x, self.eye_y(i), z];
+            let ray = [hit[0] - from[0], hit[1] - from[1], hit[2] - from[2]];
+            // `Vec3.normalize`, which gives nothing for next to nothing.
+            let len = crate::entity::len_sqr(ray).sqrt();
+            let on = |k: usize| if len < 1.0e-5f32 as f64 { 0.0 } else { ray[k] / len * 0.001 };
+            let to = [hit[0] + on(0), hit[1] + on(1), hit[2] + on(2)];
+            let boxes = self.collision_boxes(clicked, pos, &crate::entity::CollCtx::EMPTY);
+            if let Some(met) = crate::projectile::shape_clip(&boxes, from, to, pos) {
+                (face, hit) = (met.dir, met.loc);
+            }
         }
         if face != Dir::Up {
             return UseResult::Fail;
