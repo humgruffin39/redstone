@@ -1,5 +1,5 @@
 use super::act::name;
-use super::blueprint::may_write;
+use super::blueprint::{make_folder, may_write, open, whole};
 use super::{Tool, integer, object, parse, string};
 use crate::app::App;
 use crate::show;
@@ -82,10 +82,16 @@ fn run(app: &mut App, args: Value) -> Result<String> {
                 bail!("{}: the name must end in .litematic, .schem or .nbt", to.display());
             }
             may_write(&to, a.overwrite)?;
-            let old = rdk_schematic::read(&path)?;
+            let old = open(&path)?;
             let new = rdk_bench::upgrade(app.server()?, &old)?;
+            make_folder(&to)?;
             rdk_schematic::write(&to, &new)?;
-            Ok(format!("upgraded data version {} to {} into {}", old.data_version, new.data_version, to.display()))
+            Ok(format!(
+                "upgraded data version {} to {} into {}",
+                old.data_version,
+                new.data_version,
+                whole(&to).display()
+            ))
         }
         Action::Compare => {
             let world = a.world.context("`world` names the world")?;

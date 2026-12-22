@@ -182,7 +182,12 @@ fn a_machine_is_built_run_traced_tested_and_saved() {
     );
     has(&c.good("look", json!({ "world": "w", "entities": [[0, 60, -3], [9, 70, 5]] })), &["1 entities", "1 stone"]);
 
-    let file = std::env::temp_dir().join(format!("rdk-mcp-{}.litematic", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("rdk-mcp-{}", std::process::id()));
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("notes.txt"), "").unwrap();
+    let file = folder.join("new").join("deeper").join("machine.litematic");
+    let missing = c.bad("blueprint", json!({ "action": "load", "world": "w", "path": file }));
+    has(&missing, &["there is no file", "rdk-mcp-", "holds no blueprints"]);
     let save = json!({ "action": "save", "world": "w", "path": file, "in": [[0, 64, 0], [4, 67, 1]] });
     has(&c.good("blueprint", save.clone()), &["wrote 16 blocks, 1 block entities and 1 entities"]);
     has(&c.bad("blueprint", save), &["is there already", "overwrite"]);
@@ -213,7 +218,71 @@ fn a_machine_is_built_run_traced_tested_and_saved() {
     );
     let turned = c.good("look", json!({ "world": "copy", "find": "repeater", "in": [[90, 60, 90], [110, 80, 110]] }));
     has(&turned, &["1 repeater", "101 71 102 repeater[delay=2,powered=true]"]);
-    std::fs::remove_file(file).ok();
+    let info = c.good("blueprint", json!({ "action": "info", "path": file.parent() }));
+    assert_eq!(info.lines().skip(1).collect::<Vec<_>>(), ["machine.litematic"], "{info}");
+    has(&c.good("blueprint", json!({ "action": "info", "path": folder })), &["holds:\nnew/"]);
+    std::fs::remove_dir_all(folder).ok();
+    c.end();
+}
+
+#[test]
+fn what_is_repeated_is_told_once() {
+    let mut c = Client::start(true);
+    c.good("world", json!({ "action": "create", "world": "w" }));
+    has(
+        &c.bad(
+            "test",
+            json!({ "world": "w", "cases": [{ "name": "a", "expect": [{ "check": { "at": [0, 0, 0] } }] }] }),
+        ),
+        &["asks nothing"],
+    );
+    let lit = json!([{ "name": "a", "expect": [{ "check": { "at": [4, 65, 0], "is": LIT } }] }]);
+    has(&c.good("test", json!({ "world": "w", "cases": lit })), &["0 of 1 cases pass; the world has no blocks"]);
+    c.good("act", json!({ "world": "w", "ops": machine() }));
+    // Each press drops one of the three stones and each round takes one, so the second round finds none.
+    let press = json!({ "do": "repeat", "times": 5, "ops": [
+        { "do": "use", "at": [0, 65, 0] }, { "do": "tick", "n": 30 },
+        { "do": "take", "at": [4, 65, 1], "count": 1 }
+    ] });
+    let ran = c.good("act", json!({ "world": "w", "changes": 0, "ops": [press] }));
+    has(
+        &ran,
+        &[
+            "4 of 15 FAILED; tick 0 -> 150;",
+            "\nops[0.0] (5 times) use 0 65 0: stone_button",
+            "\nops[0.2] take 4 65 1: took 1 stone",
+            "\nops[0.2] (4 times, first ops[0.2 in round 2]) take 4 65 1: FAILED: nothing there",
+        ],
+    );
+    // Lit 4 ticks after each press; out 20 ticks and twice the repeater's delay later, and 4 more of its own.
+    let lamp = c.good("trace", json!({ "world": "w", "block": "redstone_lamp", "by_block": true, "ticks": [1, 60] }));
+    assert_eq!(lamp, "4 65 0 redstone_lamp lit: t4 true, t28 false, t34 true, t58 false");
+    let bad = json!([{ "do": "repeat", "times": 2, "ops": [{ "do": "tick", "n": 1 }, { "do": "tick" }] }]);
+    has(&c.bad("act", json!({ "world": "w", "ops": bad })), &["ops[0.1] (tick)", "Nothing was done"]);
+    // Of several changes in a tick only the last is told.
+    let ops = json!([{ "do": "set", "at": [9, 65, 0], "state": "stone" }, { "do": "set", "at": [9, 65, 0], "state": "air" },
+                     { "do": "set", "at": [9, 65, 0], "state": "dirt" }]);
+    c.good("act", json!({ "world": "w", "ops": ops }));
+    let one = c.good("trace", json!({ "world": "w", "in": [[9, 65, 0], [9, 65, 0]], "by_block": true }));
+    assert_eq!(one, "9 65 0 block: t150 dirt");
+    has(&c.good("trace", json!({ "world": "w", "limit": 200 })), &["`by_block` tells the same in"]);
+    let named = json!({ "world": "w", "checks": { "floor": { "in": [[0, 64, 0], [4, 64, 1]], "is": "stone" } },
+        "cases": [{ "name": "a", "expect": [{ "check": "floor", "hold": 3 }] }, { "name": "b", "expect": [{ "check": "flor" }] }] });
+    has(&c.bad("test", named.clone()), &["case `b`", "no `flor`, but floor"]);
+    let mut named = named;
+    named["cases"][1]["expect"][0]["check"] = "floor".into();
+    has(&c.good("test", named), &["2 of 2 cases pass"]);
+    c.good("act", json!({ "world": "w", "ops": [{ "do": "set", "at": [0, 64, 5], "state": "barrel" },
+        { "do": "insert", "at": [0, 64, 5], "item": "ender_pearl", "count": 200 }, { "do": "insert", "at": [0, 64, 5], "item": "dirt" }] }));
+    let barrel = |nbt: bool| json!({ "world": "w", "at": [[0, 64, 5]], "nbt": nbt });
+    has(&c.good("look", barrel(false)), &["items: 1 dirt, 200 ender_pearl in 14 slots"]);
+    has(&c.good("look", barrel(true)), &["[13] 1 dirt"]);
+    let much = json!([{ "do": "repeat", "times": 1_000_000, "ops": [{ "do": "tick", "n": 1 }] }]);
+    has(&c.bad("act", json!({ "world": "w", "ops": much })), &["ops[0] (repeat)", "200000 steps"]);
+    let seen = |power: bool| json!({ "world": "w", "layers": [[0, 64, 0], [4, 65, 1]], "power": power });
+    c.good("act", json!({ "world": "w", "ops": [{ "do": "use", "at": [0, 65, 0] }] }));
+    has(&c.good("look", seen(false)), &["not told apart: power, powered; `power` does"]);
+    assert!(!c.good("look", seen(true)).contains("not told apart"));
     c.end();
 }
 

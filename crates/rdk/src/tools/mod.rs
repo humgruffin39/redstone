@@ -86,7 +86,7 @@ fn object(required: &[&str], properties: Value) -> Value {
 fn check() -> Value {
     json!({
         "type": "object",
-        "description": "What must hold: {at, is|not: block with some properties}; {at, changed: true}; {at, item, count, most} \
+        "description": "What must hold: {at, is|not: block with some properties}; {in: area, is|not} the same of every block there; {at, changed: true}; {at, item, count, most} \
             items in a container; {entity, in: area, count, most}; {entity: \"item\", item, in} items lying about; {all|any: [checks]}. \
             `count` is the least (1), `most` the most.",
         "properties": {
@@ -116,7 +116,7 @@ fn ops() -> Value {
             "properties": {
                 "do": { "type": "string", "enum": [
                     "build", "set", "fill", "place", "use", "mine", "insert", "take", "summon", "remove", "player",
-                    "open", "close", "command", "tick", "until"
+                    "open", "close", "command", "tick", "until", "repeat"
                 ] },
                 "at": pos("the block, or the lowest north-west corner of a drawing"),
                 "state": string("block state"),
@@ -139,7 +139,9 @@ fn ops() -> Value {
                 "cmd": string("a command"),
                 "n": integer("game ticks"),
                 "check": check(),
-                "max": integer("game ticks at most")
+                "max": integer("game ticks at most"),
+                "times": integer("how often to do the inner `ops`"),
+                "ops": { "type": "array", "items": { "type": "object" }, "description": "what to repeat, each like these" }
             },
             "required": ["do"]
         }

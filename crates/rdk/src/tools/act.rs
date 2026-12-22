@@ -2,10 +2,11 @@ use super::world::notes;
 use super::{Tool, integer, object, ops, parse, string};
 use crate::app::{App, Bench};
 use crate::show;
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, bail};
 use rdk_bench::Op;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 
 pub const TOOL: Tool = Tool {
     name: "act",
@@ -24,6 +25,7 @@ pub const TOOL: Tool = Tool {
         - player {pos, creative?}: the one bystander mobs and spawners look for.\n\
         - command {cmd}: with absolute places only.\n\
         - tick {n}; until {check, max}: lets the game run.\n\
+        - repeat {times, ops}: does a list of these again and again, such as presses with ticks between.\n\
         A thing the game refuses is told as failed and the rest goes on; one that makes no sense ends the list, and what came \
         before it stays done.",
     schema,
@@ -50,16 +52,129 @@ struct Args {
     changes: Option<usize>,
 }
 
-/// How many things are told about one by one.
+/// How many different things are told about.
 const TOLD: usize = 40;
 
-/// The operations in a list, with the number of the one that is not right.
-pub fn read(ops: Vec<Value>) -> Result<Vec<Op>> {
-    let one = |(i, v): (usize, Value)| {
+/// The most steps a list may come to with everything repeated.
+const MOST_STEPS: usize = 200_000;
+
+/// One operation of a list, with everything repeated written out.
+pub struct Step {
+    /// Its place in the list, `3.1` being the second of those the fourth repeats.
+    pub place: String,
+    /// Which time it is done, from 1; 0 where nothing repeats it.
+    pub round: usize,
+    pub op: Op,
+}
+
+impl Step {
+    /// Its place, with the round where it has one.
+    pub fn told(&self) -> String {
+        if self.round == 0 { self.place.clone() } else { format!("{} in round {}", self.place, self.round) }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Repeat {
+    #[serde(rename = "do")]
+    _do: String,
+    times: usize,
+    ops: Vec<Value>,
+}
+
+/// The operations in a list, with the place of the one that is not right.
+pub fn read(ops: Vec<Value>) -> Result<Vec<Step>> {
+    let mut out = Vec::new();
+    write_out(ops, "", &mut out)?;
+    Ok(out)
+}
+
+fn write_out(ops: Vec<Value>, above: &str, out: &mut Vec<Step>) -> Result<()> {
+    for (i, v) in ops.into_iter().enumerate() {
+        let place = format!("{above}{i}");
         let what = v["do"].as_str().unwrap_or("?").to_string();
-        serde_json::from_value(v).map_err(|e| anyhow!("ops[{i}] ({what}): {e}. Nothing was done"))
-    };
-    ops.into_iter().enumerate().map(one).collect()
+        let wrong = |e: serde_json::Error| anyhow!("ops[{place}] ({what}): {e}. Nothing was done");
+        if what != "repeat" {
+            out.push(Step { op: serde_json::from_value(v).map_err(wrong)?, place, round: 0 });
+            continue;
+        }
+        let r: Repeat = serde_json::from_value(v).map_err(wrong)?;
+        let mut once = Vec::new();
+        write_out(r.ops, &format!("{place}."), &mut once)?;
+        if out.len() + once.len().saturating_mul(r.times) > MOST_STEPS {
+            bail!("ops[{place}] (repeat): that comes to more than {MOST_STEPS} steps. Nothing was done");
+        }
+        let rounds = once.iter().map(|s| s.round).max().unwrap_or(0).max(1);
+        for time in 0..r.times {
+            out.extend(once.iter().map(|s| Step {
+                place: s.place.clone(),
+                round: time * rounds + s.round.max(1),
+                op: s.op.clone(),
+            }));
+        }
+    }
+    Ok(())
+}
+
+/// What some steps came to, those that came to the same told once.
+#[derive(Default)]
+struct Told {
+    lines: Vec<Line>,
+    known: HashMap<(String, String), usize>,
+}
+
+struct Line {
+    /// The places of the steps, each once.
+    places: Vec<String>,
+    times: usize,
+    /// Where the first of them stands, with its round.
+    first: String,
+    failed: bool,
+}
+
+impl Told {
+    fn add(&mut self, step: &Step, said: String, failed: bool) {
+        let key = (name(&step.op), said);
+        if let Some(i) = self.known.get(&key) {
+            let line = &mut self.lines[*i];
+            line.times += 1;
+            if line.places.last() != Some(&step.place) && !line.places.contains(&step.place) {
+                line.places.push(step.place.clone());
+            }
+            return;
+        }
+        self.known.insert(key, self.lines.len());
+        self.lines.push(Line { places: vec![step.place.clone()], times: 1, first: step.told(), failed });
+    }
+
+    /// The first `most` lines, and as many more of those that failed.
+    fn text(&self, most: usize) -> Vec<String> {
+        let mut by_line: Vec<_> = self.known.iter().collect();
+        by_line.sort_by_key(|(_, i)| **i);
+        let (mut out, mut hidden) = (Vec::new(), 0);
+        for ((what, said), i) in by_line {
+            let l = &self.lines[*i];
+            if out.len() >= most && !(l.failed && out.len() < 2 * most) {
+                hidden += 1;
+                continue;
+            }
+            let places = match &l.places[..] {
+                [first, second, .., last] if l.places.len() > 8 => format!("{first},{second}..{last}"),
+                all => all.join(","),
+            };
+            let times = match l.times {
+                1 => String::new(),
+                n if l.failed => format!(" ({n} times, first ops[{}])", l.first),
+                n => format!(" ({n} times)"),
+            };
+            out.push(format!("ops[{places}]{times} {what}: {said}"));
+        }
+        if hidden > 0 {
+            out.push(format!("... and {hidden} more"));
+        }
+        out
+    }
 }
 
 /// An operation in a few words.
@@ -92,11 +207,12 @@ fn run(app: &mut App, args: Value) -> Result<String> {
     let b = app.bench(&a.world)?;
     let (start, first) = (b.tick(), b.log.end());
     let elsewhere: Vec<usize> = b.others.iter().map(|o| o.log.end()).collect();
-    let (mut lines, mut failed, mut hidden) = (Vec::new(), 0, 0);
+    let (mut told, mut failed) = (Told::default(), 0);
     let mut end = Ok(());
     // What a drawing or a fill itself sets is known already and would crowd out the rest.
     let mut drawn = Vec::new();
-    for (i, op) in ops.iter().enumerate() {
+    for (i, step) in ops.iter().enumerate() {
+        let op = &step.op;
         let from = b.log.end();
         let done = b.run(op);
         if matches!(op, Op::Build { .. } | Op::Fill { .. }) {
@@ -112,16 +228,13 @@ fn run(app: &mut App, args: Value) -> Result<String> {
                 if matches!(op, Op::Until { .. }) && !done.failed {
                     said = format!("after {} ticks: {said}", done.ticks);
                 }
-                if lines.len() < TOLD || done.failed && lines.len() < 2 * TOLD {
-                    lines.push(format!("ops[{i}] {}: {said}", name(op)));
-                } else {
-                    hidden += 1;
-                }
+                told.add(step, said, done.failed);
             }
             Err(e) => {
                 end = Err(e).with_context(|| {
                     format!(
-                        "ops[{i}] ({}) could not be done; the {i} before it stay done, the {} after it were not tried",
+                        "ops[{}] ({}) could not be done; the {i} before it stay done, the {} after it were not tried",
+                        step.told(),
                         name(op),
                         ops.len() - i - 1
                     )
@@ -130,10 +243,7 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             }
         }
     }
-    if hidden > 0 {
-        lines.push(format!("... and {hidden} more"));
-    }
-    let mut after = summary(b, start, first, &drawn, a.changes.unwrap_or(20), &lines);
+    let mut after = summary(b, start, first, &drawn, a.changes.unwrap_or(20), &told.text(TOLD));
     for (o, from) in b.others.iter().zip(elsewhere).filter(|(o, from)| o.log.end() > *from) {
         after += &format!("\n{} block changes in {}; `world` `enter` goes there", o.log.end() - from, o.dimension.id());
     }

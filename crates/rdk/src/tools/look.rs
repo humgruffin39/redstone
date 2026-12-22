@@ -3,11 +3,12 @@ use crate::app::App;
 use crate::show;
 use anyhow::{Result, bail};
 use rdk_bench::{Seen, container_size, items, number, short, slots_of};
-use rdk_core::{Area, Axis, Pos, StatePattern};
+use rdk_core::role::{Role, role};
+use rdk_core::{Area, Axis, BlockState, Pos, StatePattern, Volume};
 use rdk_sim::Sim;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub const TOOL: Tool = Tool {
     name: "look",
@@ -28,14 +29,14 @@ fn schema() -> Value {
             "world": string("the world's name"),
             "layers": area("what to draw"),
             "axis": axis(),
-            "power": boolean("in the drawing, tell powered from unpowered and lit from unlit"),
+            "power": boolean("in the drawing, tell apart what comes and goes: power, lit, moisture and the like"),
             "cells": integer("the most blocks to draw; 6000 by default, 60000 at most"),
             "at": { "type": "array", "items": pos("a block"), "description": "blocks to tell about, 50 at most" },
             "find": string("block pattern, such as hopper or lever[powered=true]"),
             "entities": area("where to look for entities"),
             "scheduled": area("where to look for scheduled ticks"),
             "in": area("where `find` looks; everywhere without it"),
-            "nbt": boolean("tell the whole tags of entities and of the blocks in `at`, not the start"),
+            "nbt": boolean("tell the whole tags of entities and of the blocks in `at`, not the start, and every slot"),
             "limit": integer("the most lines of each list; 50 by default, 1000 at most"),
             "offset": integer("how many lines of each list to skip")
         }),
@@ -63,6 +64,13 @@ struct Args {
     offset: Option<usize>,
 }
 
+/// The properties that come and go in some state of `v`, which a drawing leaves out unasked.
+fn passing(v: &Volume) -> Vec<&str> {
+    let on = |s: &BlockState, k: &str, v: &str| role(s, k) == Role::Passing && !matches!(v, "false" | "0");
+    let all = v.palette.iter().flat_map(|s| s.props.iter().filter(|(k, v)| on(s, k, v)).map(|(k, _)| k.as_str()));
+    all.collect::<BTreeSet<_>>().into_iter().collect()
+}
+
 /// The largest box that is read for a drawing.
 const MOST_DRAWN: usize = 20_000_000;
 
@@ -80,14 +88,19 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             }
             Some(full) => {
                 let (axis, cells) = (a.axis.unwrap_or(Axis::Y), a.cells.unwrap_or(6000).clamp(1, 60_000));
-                let (text, next) = show::layers(&b.world.volume(full)?, axis, a.power, cells);
+                let v = b.world.volume(full)?;
+                let (text, next) = show::layers(&v, axis, a.power, cells);
                 parts.push(text);
+                let left_out = passing(&v);
+                if !a.power && !left_out.is_empty() {
+                    parts.push(format!("not told apart: {}; `power` does", left_out.join(", ")));
+                }
                 parts.extend(next.map(|n| show::go_on(area, axis, n)));
             }
         }
     }
     for p in a.at.iter().flatten().take(50) {
-        parts.push(block(b.sim(), *p, if a.nbt { 100_000 } else { 300 }));
+        parts.push(block(b.sim(), *p, a.nbt));
     }
     if let Some(n) = a.at.as_ref().map(Vec::len).filter(|n| *n > 50) {
         parts.push(format!("50 of {n} blocks told about; ask for the others by themselves"));
@@ -138,7 +151,11 @@ fn list(head: &str, lines: impl Iterator<Item = String>, all: usize, limit: usiz
     format!("{head}{}{body}{more}", if all == 0 { "" } else { ":" })
 }
 
-fn block(sim: &Sim, p: Pos, most: usize) -> String {
+/// The most filled slots that are listed one by one unasked.
+const MOST_SLOTS: usize = 9;
+
+fn block(sim: &Sim, p: Pos, nbt: bool) -> String {
+    let most = if nbt { 100_000 } else { 300 };
     let name = short(sim.data().name(sim.peek(p)));
     let mut out = format!("{p} {name}");
     out += &format!("\n  signal in: {}", sim.neighbor_signal(p));
@@ -155,9 +172,23 @@ fn block(sim: &Sim, p: Pos, most: usize) -> String {
                     format!("[{}] {} {}{parts}", s.slot, s.count, s.item)
                 })
                 .collect();
-            out += &format!("\n  items: {}", if have.is_empty() { "none".into() } else { have.join(", ") });
+            let told = match have.len() {
+                0 => "none".into(),
+                n if n > MOST_SLOTS && !nbt => {
+                    let mut sums: BTreeMap<&str, u32> = BTreeMap::new();
+                    slots.iter().for_each(|s| *sums.entry(&s.item).or_default() += s.count);
+                    let sums: Vec<String> = sums.iter().map(|(i, n)| format!("{n} {i}")).collect();
+                    format!("{} in {n} slots; `nbt` lists the slots", sums.join(", "))
+                }
+                _ => have.join(", "),
+            };
+            out += &format!("\n  items: {told}");
         }
-        if let Some(t) = show::tag(&tag, &["Items", "id", "x", "y", "z", "components"], most) {
+        // A hopper that waits for nothing has nothing to tell.
+        let waits = number(rdk_core::nbt::path(&tag, &["TransferCooldown"])).is_some_and(|n| n > 0.0);
+        let mut known = vec!["Items", "id", "x", "y", "z", "components"];
+        known.extend((!waits).then_some("TransferCooldown"));
+        if let Some(t) = show::tag(&tag, &known, most) {
             out += &format!("\n  tag: {t}");
         }
     }

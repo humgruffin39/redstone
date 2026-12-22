@@ -1,4 +1,4 @@
-use super::act::{name, read};
+use super::act::{Step, name, read};
 use super::world::notes;
 use super::{Tool, boolean, check, integer, object, parse, string};
 use crate::app::{App, Bench};
@@ -7,6 +7,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use rdk_bench::{Check, Op, Watch};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 pub const TOOL: Tool = Tool {
     name: "test",
@@ -24,7 +25,7 @@ fn schema() -> Value {
     let expect = object(
         &["check"],
         json!({
-            "check": check(),
+            "check": { "anyOf": [check(), { "type": "string", "description": "a name from `checks`" }] },
             "within": integer("ticks until it must hold"),
             "hold": integer("ticks it must go on holding")
         }),
@@ -42,6 +43,7 @@ fn schema() -> Value {
         json!({
             "world": string("the world's name"),
             "save": string("begin from this save in place of now"),
+            "checks": { "type": "object", "additionalProperties": check(), "description": "checks that several cases ask for by name, {\"open\": {...}}, to write them once" },
             "cases": { "type": "array", "items": case, "minItems": 1 },
             "changes": integer("how many of the last block changes to show for a case that fails; 10 by default"),
             "all_notes": boolean("show notes for cases that pass too")
@@ -54,6 +56,8 @@ fn schema() -> Value {
 struct Args {
     world: String,
     save: Option<String>,
+    #[serde(default)]
+    checks: BTreeMap<String, Check>,
     cases: Vec<Case>,
     changes: Option<usize>,
     #[serde(default)]
@@ -72,7 +76,7 @@ struct Case {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Expect {
-    check: Check,
+    check: Value,
     #[serde(default)]
     within: u32,
     #[serde(default)]
@@ -100,14 +104,24 @@ fn run(app: &mut App, args: Value) -> Result<String> {
         b.restore_into(save, &mut base)?;
     }
     base.told = base.sim().notes().len();
+    let empty = base.sim().blocks().next().is_none();
     let (mut out, mut passed, all) = (Vec::new(), 0, a.cases.len());
     for case in a.cases {
         let ops = read(case.ops).with_context(|| format!("case `{}`", case.name))?;
         if case.expect.is_empty() {
             bail!("case `{}` expects nothing", case.name);
         }
+        let named = |(i, e): (usize, &Expect)| match &e.check {
+            Value::String(name) => a.checks.get(name).cloned().with_context(|| {
+                let there: Vec<&str> = a.checks.keys().map(String::as_str).collect();
+                format!("case `{}`: `checks` has no `{name}`, but {}", case.name, there.join(", "))
+            }),
+            c => Check::deserialize(c).with_context(|| format!("case `{}`: expect[{i}]", case.name)),
+        };
+        let checks: Vec<Check> = case.expect.iter().enumerate().map(named).collect::<Result<_>>()?;
         let mut b = base.fork();
-        let (good, mut lines) = one(&mut b, &ops, &case.expect).with_context(|| format!("case `{}`", case.name))?;
+        let (good, mut lines) =
+            one(&mut b, &ops, &case.expect, &checks).with_context(|| format!("case `{}`", case.name))?;
         passed += good as usize;
         if !good {
             let (first, most) = (base.log.end(), a.changes.unwrap_or(10));
@@ -133,20 +147,22 @@ fn run(app: &mut App, args: Value) -> Result<String> {
         out.push(format!("{} {}", if good { "PASS" } else { "FAIL" }, case.name));
         out.extend(lines.iter().map(|l| format!("  {l}")));
     }
-    Ok(format!("{passed} of {all} cases pass\n{}", out.join("\n")))
+    let empty =
+        if empty && passed < all { "; the world has no blocks, so nothing was built or loaded yet" } else { "" };
+    Ok(format!("{passed} of {all} cases pass{empty}\n{}", out.join("\n")))
 }
 
-fn one(b: &mut Bench, ops: &[Op], expect: &[Expect]) -> Result<(bool, Vec<String>)> {
-    let watches: Vec<Watch> = expect
+fn one(b: &mut Bench, ops: &[Step], expect: &[Expect], checks: &[Check]) -> Result<(bool, Vec<String>)> {
+    let watches: Vec<Watch> = checks
         .iter()
         .enumerate()
-        .map(|(i, e)| e.check.watch(&mut b.world).map_err(|e| anyhow!("expect[{i}]: {e:#}")))
+        .map(|(i, c)| c.watch(&mut b.world).map_err(|e| anyhow!("expect[{i}]: {e:#}")))
         .collect::<Result<_>>()?;
     let mut lines = Vec::new();
-    for (i, op) in ops.iter().enumerate() {
-        let done = b.run(op).with_context(|| format!("do[{i}] ({})", name(op)))?;
+    for s in ops {
+        let done = b.run(&s.op).with_context(|| format!("do[{}] ({})", s.told(), name(&s.op)))?;
         if done.failed {
-            lines.push(format!("do[{i}] {} FAILED: {}", name(op), done.said.unwrap_or_default()));
+            lines.push(format!("do[{}] {} FAILED: {}", s.told(), name(&s.op), done.said.unwrap_or_default()));
         }
     }
     let mut stands: Vec<Stand> = expect.iter().map(|_| Stand::Waiting).collect();

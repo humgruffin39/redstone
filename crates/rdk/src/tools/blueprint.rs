@@ -18,8 +18,8 @@ pub const TOOL: Tool = Tool {
     name: "blueprint",
     title: "Blueprint files",
     description: "Reads and writes Litematica .litematic, WorldEdit .schem and structure .nbt files. `info` tells what a file \
-        holds and, when asked, its `layers` as a drawing or the `materials` to build it. `load` pastes one into a world with its lowest corner at `at`, with items and entities and without any update, so \
-        nothing runs until something acts on it. `save` writes an area of a world. `compare` tells how an \
+        holds and, when asked, its `layers` as a drawing or the `materials` to build it; of a folder, which files are in it. `load` pastes one into a world with its lowest corner at `at`, with items and entities and without any update, so \
+        nothing runs until something acts on it. `save` writes an area of a world, making the folder if there is none. `compare` tells how an \
         area of a world, or the file `with`, differs from the file, however it is moved or turned. `draw` makes a PNG picture `to` \
         of a file or an area of a world, from a corner or, with `axis`, slice by slice. Files of older game versions may name blocks \
         this game does not know: `real` with `upgrade` converts them whole, `replace` only renames blocks.",
@@ -33,7 +33,7 @@ fn schema() -> Value {
         &["action"],
         json!({
             "action": { "type": "string", "enum": ["info", "load", "save", "compare", "draw"] },
-            "path": string("the file, best as an absolute path"),
+            "path": string("the file, best as an absolute path; for info also a folder"),
             "world": string("the world's name; for compare and draw, in place of a file"),
             "at": pos("for load: where the lowest north-west corner goes; [0,64,0] by default"),
             "rotate": { "type": "string", "enum": ["none", "cw90", "cw180", "ccw90"], "description": "for load, seen from above" },
@@ -108,7 +108,11 @@ fn run(app: &mut App, args: Value) -> Result<String> {
     let world = || a.world.as_deref().context("`world` names the world");
     match a.action {
         Action::Info => {
-            let s = rdk_schematic::read(&path?)?;
+            let path = path?;
+            if path.is_dir() {
+                return Ok(listing(&path, a.limit.unwrap_or(25)));
+            }
+            let s = open(&path)?;
             let mut out = info(app, &s, a.limit.unwrap_or(25))?;
             if let Some(area) = a.layers {
                 let part = s.volume.crop(overlap(area, s.volume.area)?);
@@ -127,7 +131,7 @@ fn run(app: &mut App, args: Value) -> Result<String> {
         Action::Load => {
             let world = world()?;
             app.bench(world)?;
-            let file = rdk_schematic::read(&path?)?;
+            let file = open(&path?)?;
             let (mut v, version) = (file.volume, file.data_version);
             let rotate = a.rotate.as_deref().map(Rotation::parse).transpose()?.unwrap_or_default();
             let mirror = a.mirror.as_deref().map(Mirror::parse).transpose()?.unwrap_or_default();
@@ -175,11 +179,9 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             })
         }
         Action::Compare => {
-            let expected = rdk_schematic::read(&path?)?.volume;
+            let expected = open(&path?)?.volume;
             let (actual, opts) = match (&a.with, a.area) {
-                (Some(with), None) => {
-                    (rdk_schematic::read(&rdk_real::expand(with))?.volume, compare::Options::default())
-                }
+                (Some(with), None) => (open(&rdk_real::expand(with))?.volume, compare::Options::default()),
                 (None, Some(area)) => (world_volume(app, world()?, area)?, compare::Options::in_world()),
                 _ => bail!("compare the file with another file, `with`, or with an area of a world, `world` and `in`"),
             };
@@ -193,14 +195,15 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             may_write(&to, a.overwrite)?;
             let v = match a.area {
                 Some(area) => world_volume(app, world()?, area)?,
-                None => rdk_schematic::read(&path?)?.volume,
+                None => open(&path?)?.volume,
             };
             let picture = match a.axis {
                 Some(axis) => image::sections(&v, axis, None),
                 None => image::oblique(&v, a.rotate.as_deref().map(Rotation::parse).transpose()?.unwrap_or_default()),
             };
+            make_folder(&to)?;
             std::fs::write(&to, picture.png()).with_context(|| format!("cannot write {}", to.display()))?;
-            Ok(format!("drew {} ({} x {} pixels)", to.display(), picture.width, picture.height))
+            Ok(format!("drew {} ({} x {} pixels)", whole(&to).display(), picture.width, picture.height))
         }
         Action::Save => {
             let path = path?;
@@ -222,13 +225,14 @@ fn run(app: &mut App, args: Value) -> Result<String> {
                 author: "rdk".into(),
                 data_version: rdk_schematic::DATA_VERSION,
             };
+            make_folder(&path)?;
             rdk_schematic::write(&path, &s)?;
             Ok(format!(
                 "wrote {} blocks, {} block entities and {} entities to {}",
                 s.volume.count_solid(),
                 s.volume.block_entities.len(),
                 s.volume.entities.len(),
-                path.display()
+                whole(&path).display()
             ))
         }
     }
@@ -329,15 +333,68 @@ fn strange(data: &GameData, v: &Volume) -> Vec<String> {
     v.counts().iter().filter(|(b, _)| data.id_of(b).is_err()).map(|(b, _)| b.to_string()).collect()
 }
 
+/// The path from the root, for the reader to find a relative one by.
+pub fn whole(path: &Path) -> PathBuf {
+    std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Reads a blueprint, or tells what there is in its place.
+pub fn open(path: &Path) -> Result<Schematic> {
+    if path.is_dir() {
+        bail!("{} is a folder; name a file.\n{}", path.display(), listing(path, 25));
+    }
+    if !path.exists() {
+        let full = whole(path);
+        let near = full.ancestors().skip(1).find(|p| p.is_dir());
+        bail!("there is no file {}\n{}", full.display(), near.map_or(String::new(), |p| listing(p, 25)));
+    }
+    rdk_schematic::read(path)
+}
+
+/// The folders and blueprints in a folder.
+fn listing(folder: &Path, most: usize) -> String {
+    let there = match std::fs::read_dir(folder) {
+        Ok(d) => d.flatten().map(|e| e.path()),
+        Err(e) => return format!("cannot read the folder {}: {e}", folder.display()),
+    };
+    let name = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let (folders, files): (Vec<_>, Vec<_>) = there.partition(|p| p.is_dir());
+    let mut all: Vec<String> = files.iter().filter(|p| Format::from_path(p).is_some()).map(|p| name(p)).collect();
+    let mut folders: Vec<String> = folders.iter().map(|p| name(p) + "/").collect();
+    all.sort();
+    folders.sort();
+    all.extend(folders);
+    let left = all.len().saturating_sub(most);
+    let more = if left > 0 { format!("\nand {left} more") } else { String::new() };
+    match all.len() {
+        0 => format!("{} holds no blueprints", folder.display()),
+        n => format!("{} holds:\n{}{more}", folder.display(), all[..n.min(most)].join("\n")),
+    }
+}
+
+/// Makes the folder a file goes into. [`may_write`] comes first.
+pub fn make_folder(path: &Path) -> Result<()> {
+    match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => {
+            std::fs::create_dir_all(p).with_context(|| format!("cannot make the folder {}", p.display()))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Refuses to write over a file unasked, or anywhere in a server folder a profile copies from.
 pub fn may_write(path: &Path, overwrite: bool) -> Result<()> {
-    let folder = match path.parent() {
-        Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
-        _ => PathBuf::from("."),
-    };
-    let folder = folder.canonicalize().with_context(|| format!("there is no folder {}", folder.display()))?;
-    // A link at the path itself would be written through.
-    let place = path.canonicalize().unwrap_or_else(|_| folder.join(path.file_name().unwrap_or_default()));
+    let full = whole(path);
+    // A link anywhere on the way would be written through, so the part that is there is followed.
+    let there = full
+        .ancestors()
+        .find(|p| p.symlink_metadata().is_ok())
+        .with_context(|| format!("no part of {} is there", full.display()))?;
+    let rest = full.strip_prefix(there).expect("it is an ancestor");
+    if rest.components().any(|c| c == std::path::Component::ParentDir) {
+        bail!("{}: name the folder without `..`", path.display());
+    }
+    let place = there.canonicalize().with_context(|| format!("cannot read {}", there.display()))?.join(rest);
     let home = rdk_real::home();
     for name in rdk_real::Profile::list(&home) {
         let mirror = rdk_real::Profile::load(&home, &name).ok().and_then(|p| p.mirror_dir());
@@ -356,6 +413,23 @@ pub fn may_write(path: &Path, overwrite: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The folders are only named: nothing is made, and nothing is written.
+    #[test]
+    fn nothing_is_written_into_the_live_server() {
+        let home = rdk_real::home();
+        let live = rdk_real::Profile::load(&home, "josanism").unwrap().mirror_dir().unwrap();
+        if !live.is_dir() {
+            return;
+        }
+        for name in ["new.litematic", "new/deeper/new.litematic"] {
+            let e = may_write(&live.join(name), true).unwrap_err().to_string();
+            assert!(e.contains("only reads"), "{e}");
+        }
+        let e = may_write(&live.join("no such/../../new.litematic"), true);
+        assert!(e.is_err() || !whole(&live.join("no such/../../new.litematic")).starts_with(&live));
+        may_write(&std::env::temp_dir().join("rdk no such folder/new.litematic"), false).unwrap();
+    }
 
     #[test]
     fn exchanged_blocks_keep_the_properties_both_have() {
