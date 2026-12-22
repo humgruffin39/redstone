@@ -249,6 +249,7 @@ impl Sim {
                     // `tickWaterlogged`.
                     if level != 3 {
                         self.set_block(pos, self.p.data.with(s, "hydration", &(level + 1).to_string()), flag::CLIENTS);
+                        self.game_event_at(crate::vibration::GameEvent::BlockChange, pos, crate::vibration::Context::state(s));
                     } else {
                         // `spawnGhastling`.
                         self.remove_block(pos, false);
@@ -256,6 +257,7 @@ impl Sim {
                     }
                 } else if level > 0 {
                     self.set_block(pos, self.p.data.with(s, "hydration", &(level - 1).to_string()), flag::CLIENTS);
+                    self.game_event_at(crate::vibration::GameEvent::BlockChange, pos, crate::vibration::Context::state(s));
                 }
             }
             _ => return false,

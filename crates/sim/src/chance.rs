@@ -771,6 +771,7 @@ impl Sim {
         let Some(other) = self.p.data.block_index(other) else { return false };
         self.chance(pos, "an eyeblossom turned with the time of day; its neighbours follow after delays drawn by chance");
         self.set_block(pos, self.p.default_of(other), flag::ALL);
+        self.game_event_at(crate::vibration::GameEvent::BlockChange, pos, crate::vibration::Context::state(s));
         self.eyeblossom_particle();
         let near = self.find_blocks_in(Pos::new(pos.x - 3, pos.y - 2, pos.z - 3), Pos::new(pos.x + 3, pos.y + 2, pos.z + 3), |st| st == s);
         let block = self.block(s);
@@ -816,9 +817,11 @@ impl Sim {
         if hatch < 2 {
             self.chance(pos, "a turtle egg cracked at a random tick");
             self.set_block(pos, self.p.data.with(s, "hatch", &(hatch + 1).to_string()), flag::CLIENTS);
+            self.game_event_at(crate::vibration::GameEvent::BlockChange, pos, crate::vibration::Context::state(s));
         } else {
             self.chance(pos, "turtle eggs hatched at a random tick");
             self.remove_block(pos, false);
+            self.game_event_at(crate::vibration::GameEvent::BlockDestroy, pos, crate::vibration::Context::state(s));
             let eggs = self.p.data.get(s, "eggs").and_then(|v| v.parse::<i32>().ok()).unwrap_or(1);
             for i in 0..eggs {
                 // `EntityTypes.TURTLE.create`, with no `finalizeSpawn`; its home is the nest.

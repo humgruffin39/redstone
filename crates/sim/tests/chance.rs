@@ -470,3 +470,41 @@ fn a_creaking_heart_without_its_logs_is_uprooted_within_its_drawn_check() {
     assert!(name(&s, (0, 1, 0)).contains("creaking_heart_state=uprooted"), "{}", name(&s, (0, 1, 0)));
     assert!(s.notes().iter().any(|n| n.what.contains("how often the heart checks")));
 }
+
+/// Runs until the block at (0, 1, 0) is no longer `block`, then whether a sculk sensor two blocks
+/// away hears it within the next few ticks.
+fn sensor_hears_change(s: &mut Sim, block: &str) -> bool {
+    put(s, (2, 1, 0), "sculk_sensor");
+    let mut left = 240_000;
+    while name(s, (0, 1, 0)) == block {
+        s.run(1);
+        left -= 1;
+        assert!(left > 0, "{block} never changed");
+    }
+    (0..6).any(|_| {
+        s.run(1);
+        name(s, (2, 1, 0)).contains("sculk_sensor_phase=active")
+    })
+}
+
+/// `TurtleEggBlock.randomTick`, `EyeblossomBlock.tryChangingState` and `DriedGhastBlock.tick` give
+/// off `BLOCK_CHANGE` for a crack, a turn and a soaking or drying, and hatching turtle eggs
+/// `BLOCK_DESTROY`.
+#[test]
+fn blocks_changing_by_themselves_are_heard() {
+    for (ground, block) in [
+        ("sand", "turtle_egg[eggs=1,hatch=0]"),
+        ("sand", "turtle_egg[eggs=1,hatch=2]"),
+        ("grass_block[snowy=false]", "closed_eyeblossom"),
+        ("grass_block[snowy=false]", "open_eyeblossom"),
+        ("stone", "dried_ghast[facing=north,hydration=0,waterlogged=true]"),
+        ("stone", "dried_ghast[facing=north,hydration=2,waterlogged=false]"),
+    ] {
+        let mut s = sim(4);
+        put(&mut s, (0, 0, 0), ground);
+        put(&mut s, (0, -1, 0), "stone");
+        put(&mut s, (0, 1, 0), block);
+        assert_eq!(name(&s, (0, 1, 0)), block);
+        assert!(sensor_hears_change(&mut s, block), "{block}");
+    }
+}
