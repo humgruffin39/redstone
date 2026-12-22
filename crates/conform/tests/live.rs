@@ -225,7 +225,8 @@ fn schematics(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
 #[test]
 #[ignore]
 fn compare_real_machines() {
-    use rdk_conform::circuits::{case_from_volume, crop, shrink_blocks, upgrade};
+    use rdk_conform::bench::upgrade;
+    use rdk_conform::circuits::{case_from_volume, crop, shrink_blocks};
     let only = std::env::var("RDK_ONLY").unwrap_or_default();
     let shrinking = std::env::var("RDK_SHRINK").is_ok();
     let root = home().join(".rdk").join("downloads");

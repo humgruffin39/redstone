@@ -5,11 +5,15 @@
 //! or a list of [`Op`]s and lives in a module of its own beside these.
 
 mod ops;
+mod replay;
 mod trace;
+mod upgrade;
 mod world;
 
 pub use ops::{Check, Done, Op, Slot, Watch, bounds, container_size, slots_of};
+pub use replay::{Disagreement, Replay, replay};
 pub use trace::{Event, Mismatch, compare, event_of, events_of};
+pub use upgrade::upgrade;
 pub use world::*;
 
 use anyhow::{Result, bail};

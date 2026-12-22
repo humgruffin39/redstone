@@ -10,6 +10,7 @@ base64.workspace = true
 fastnbt.workspace = true
 rdk-core.workspace = true
 rdk-real.workspace = true
+rdk-schematic.workspace = true
 rdk-sim.workspace = true
 serde.workspace = true
 serde_json.workspace = true
