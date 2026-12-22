@@ -128,8 +128,8 @@ pub enum Op {
 
 /// Something that holds in a world or does not.
 ///
-/// `at` with `is`, `not`, `changed` or `item` asks about a block; `entity` with `in` counts
-/// entities, or with `item` the items lying there; `all` and `any` join others.
+/// `at` with `is`, `not`, `changed` or `item` asks about a block, and `in` with `is` or `not` about
+/// each block of a box; `entity` with `in` counts entities, or with `item` the items lying there; `all` and `any` join others.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Check {
@@ -311,6 +311,9 @@ pub fn container_size(name: &str) -> Option<u32> {
     })
 }
 
+/// The largest box a check looks through, each tick.
+const MOST_CHECKED: usize = 32_768;
+
 /// A [`Check`] made ready: names checked and what to compare with looked up.
 #[derive(Clone, Debug)]
 pub struct Watch(Kind);
@@ -318,6 +321,7 @@ pub struct Watch(Kind);
 #[derive(Clone, Debug)]
 enum Kind {
     Block { at: Pos, want: StatePattern, negate: bool },
+    Box { area: Area, want: StatePattern, negate: bool },
     Changed { at: Pos, before: String },
     Items { at: Pos, item: String, min: u32, max: u32 },
     Entities { id: String, item: Option<String>, area: Area, min: u32, max: u32 },
@@ -347,6 +351,18 @@ impl Check {
             }
             found.push(Kind::Entities { id: short(id), item: item.map(|i| short(&i)), area, min, max });
         }
+        if let (Some(area), None, None) = (self.area, &self.entity, self.at) {
+            if area.volume() > MOST_CHECKED {
+                bail!("a check looks at {MOST_CHECKED} blocks at most, and that box has {}", area.volume());
+            }
+            for (state, negate) in [(&self.is, false), (&self.not, true)] {
+                if let Some(state) = state {
+                    let want = StatePattern::parse(state)?;
+                    name_help(w.data(), &want.0)?;
+                    found.push(Kind::Box { area, want, negate });
+                }
+            }
+        }
         if let Some(at) = self.at {
             for (state, negate) in [(&self.is, false), (&self.not, true)] {
                 if let Some(state) = state {
@@ -370,7 +386,7 @@ impl Check {
         }
         match found.len() {
             0 => bail!(
-                "a check asks nothing: give `at` with `is`, `not`, `changed` or `item`; `entity` with `in`; or `all` or `any`"
+                "a check asks nothing: give `at` with `is`, `not`, `changed` or `item`; `in` with `is` or `not`; `entity` with `in`; or `all` or `any`"
             ),
             1 => Ok(found.remove(0)),
             _ => Ok(Kind::Join { all: true, parts: found }),
@@ -413,6 +429,14 @@ impl Kind {
     fn holds(&self, w: &mut World) -> Result<bool> {
         Ok(match self {
             Kind::Block { at, want, negate } => want.matches(&BlockState::parse(&w.block(*at)?)?) != *negate,
+            Kind::Box { area, want, negate } => {
+                for p in area.iter() {
+                    if want.matches(&BlockState::parse(&w.block(p)?)?) == *negate {
+                        return Ok(false);
+                    }
+                }
+                true
+            }
             Kind::Changed { at, before } => w.block(*at)? != *before,
             Kind::Items { min, max, .. } | Kind::Entities { min, max, .. } => (*min..=*max).contains(&self.count(w)?),
             Kind::Join { all, parts } => {
@@ -429,6 +453,20 @@ impl Kind {
     fn found(&self, w: &mut World) -> Result<String> {
         Ok(match self {
             Kind::Block { at, .. } => format!("{at} is {}", w.block(*at)?),
+            Kind::Box { area, want, negate } => {
+                let mut other = Vec::new();
+                for p in area.iter() {
+                    let now = w.block(p)?;
+                    if want.matches(&BlockState::parse(&now)?) == *negate {
+                        other.push(format!("{p} is {now}"));
+                    }
+                }
+                match other.len() {
+                    0 => format!("all {} blocks fit", area.volume()),
+                    n if n > 3 => format!("{} and {} more", other[..3].join(", "), n - 3),
+                    _ => other.join(", "),
+                }
+            }
             Kind::Changed { at, before } => {
                 let now = w.block(*at)?;
                 if now == *before {
@@ -805,6 +843,23 @@ mod tests {
         assert!(done.iter().all(|d| !d.failed), "{done:?}");
         assert_eq!(w.block(Pos::new(3, 61, 0)).unwrap(), "redstone_lamp[lit=true]");
         assert!(w.block(Pos::new(2, 61, 0)).unwrap().contains("power=15"));
+    }
+
+    #[test]
+    fn a_check_of_a_box_asks_about_each_block() {
+        let mut w = world();
+        run(
+            &mut w,
+            r#"[{"do":"fill","from":[0,60,0],"to":[2,60,1],"state":"stone"},{"do":"set","at":[1,60,1],"state":"dirt"}]"#,
+        );
+        let mut ask = |check: &str| {
+            let watch = serde_json::from_str::<Check>(check).unwrap().watch(&mut w).unwrap();
+            (watch.holds(&mut w).unwrap(), watch.found(&mut w).unwrap())
+        };
+        assert!(ask(r#"{"in":[[0,60,0],[2,60,0]],"is":"stone"}"#).0);
+        assert_eq!(ask(r#"{"in":[[0,60,0],[2,60,1]],"is":"stone"}"#), (false, "1 60 1 is dirt".into()));
+        assert!(ask(r#"{"in":[[0,61,0],[2,61,1]],"not":"stone"}"#).0);
+        assert!(!ask(r#"{"in":[[0,60,0],[2,60,1]],"not":"dirt"}"#).0);
     }
 
     #[test]
