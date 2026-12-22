@@ -356,3 +356,24 @@ fn a_charged_respawn_anchor_blows_up_with_fire_outside_the_nether() {
     assert!(fires > 0, "some places catch fire");
     assert!(t.name((0, 0, 0)) != "stone", "the floor under it breaks");
 }
+
+/// `Level.getEntities(source, box)` leaves out spectators, so an explosion that hurts and pushes a
+/// player in survival does neither to a spectator in the same place.
+#[test]
+fn an_explosion_passes_spectators_by() {
+    for spectator in [false, true] {
+        let mut t = T::new();
+        t.put((0, 1, 0), "tnt[unstable=false]");
+        let options = rdk_sim::PlayerOptions { spectator, ..Default::default() };
+        let p = t.sim.add_player([6.5, 1.0, 0.5], &options);
+        t.sim.set(Pos::new(0, 1, 1), t.s("redstone_block"));
+        assert_eq!(t.tnt().len(), 1);
+        t.sim.run(79);
+        let speed = |t: &T| t.sim.entities().iter().find(|e| e.uid == p).unwrap().vel[0];
+        assert_eq!((t.sim.living_by_id(p).unwrap().health, speed(&t)), (20.0, 0.0));
+        t.sim.run(1);
+        assert!(t.tnt().is_empty());
+        assert_eq!(t.sim.living_by_id(p).unwrap().health < 20.0, !spectator);
+        assert_eq!(speed(&t) > 0.0, !spectator, "{}", speed(&t));
+    }
+}

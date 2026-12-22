@@ -424,3 +424,20 @@ fn sensor_hears_a_boat_drift_by() {
         assert_eq!(heard(&t, (4, 1, 4)), frequency, "at speed {speed}");
     }
 }
+
+/// `BrushableBlock.onBrokenAfterFall`: suspicious sand breaks as it lands and gives off
+/// `block_destroy`, with frequency 12, over the `hit_ground` of any falling block.
+#[test]
+fn sensor_hears_suspicious_sand_break() {
+    let mut t = T::new();
+    listener(&mut t, (0, 1, 0));
+    t.set((3, 6, 0), "suspicious_sand[dusted=0]");
+    let mut ran = 0;
+    while t.prop((0, 1, 0), "sculk_sensor_phase") == "inactive" && ran < 40 {
+        t.sim.run(1);
+        ran += 1;
+    }
+    assert_eq!(t.name((3, 1, 0)), "air");
+    t.sim.run(2);
+    assert_eq!(heard(&t, (0, 1, 0)), "12");
+}
