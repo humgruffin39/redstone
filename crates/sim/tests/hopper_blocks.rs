@@ -240,3 +240,78 @@ fn a_crafter_puts_a_book_in_a_bookshelf() {
     sim.run(6);
     assert_eq!(slots(&sim), [(0, 1)]);
 }
+
+/// `ComposterBlock.OutputContainer`: taking the bone meal empties the composter at once, with a
+/// `BLOCK_CHANGE`, and it is lost when the hopper has no place for it.
+#[test]
+fn a_composter_empties_as_its_bone_meal_is_taken() {
+    let full = [(0, "stone", 1), (1, "dirt", 1), (2, "sand", 1), (3, "gravel", 1), (4, "glass", 1)];
+    for (items, got) in [(&full[..], 0), (&full[..4], 1)] {
+        let mut sim = sim();
+        put(&mut sim, Pos::new(0, 1, 0), "stone");
+        put(&mut sim, AT, "composter[level=8]");
+        hopper(&mut sim, BELOW, items);
+        put(&mut sim, Pos::new(3, 3, 0), "sculk_sensor");
+        put(&mut sim, Pos::new(3, 3, 1), "comparator[facing=north]");
+        put(&mut sim, Pos::new(3, 2, 1), "stone");
+        put(&mut sim, Pos::new(3, 2, 2), "stone");
+        put(&mut sim, Pos::new(3, 3, 2), "redstone_wire[north=side,south=side]");
+        sim.run(1);
+        assert_eq!((prop(&sim, AT, "level"), held(&sim, BELOW, "bone_meal")), ("0".into(), got));
+        sim.run(12);
+        assert_eq!(prop(&sim, Pos::new(3, 3, 2), "power"), "11", "`block_change` is heard");
+    }
+}
+
+/// `ComposterBlock.InputContainer` takes one item and no more, so a crafter throws out the rest.
+#[test]
+fn a_crafter_puts_one_of_its_cookies_in_a_composter() {
+    let mut sim = sim();
+    put(&mut sim, AT, "composter[level=0]");
+    put(&mut sim, ABOVE, "crafter[crafting=false,orientation=down_north,triggered=false]");
+    load(
+        &mut sim,
+        ABOVE,
+        r#"{Items:[{Slot:0b,id:"minecraft:wheat",count:1},{Slot:1b,id:"minecraft:cocoa_beans",count:1},{Slot:2b,id:"minecraft:wheat",count:1}]}"#,
+    );
+    let power = sim.data().id_of(&BlockState::parse("redstone_block").unwrap()).unwrap();
+    sim.set(Pos::new(1, 4, 0), power);
+    sim.run(6);
+    let thrown: u32 = sim
+        .entities()
+        .iter()
+        .filter_map(|e| if let rdk_sim::EntityKind::Item { stack, .. } = &e.kind { Some(stack.count) } else { None })
+        .sum();
+    assert_eq!((prop(&sim, AT, "level"), thrown), ("1".into(), 7));
+}
+
+/// `ChiseledBookShelfBlockEntity.removeItem` gives the whole stack, however many were asked for.
+#[test]
+fn a_hopper_takes_a_whole_stack_from_a_bookshelf_slot() {
+    let mut sim = sim();
+    put(&mut sim, Pos::new(0, 1, 0), "stone");
+    put(&mut sim, AT, "chiseled_bookshelf[facing=north,slot_1_occupied=true]");
+    load(&mut sim, AT, r#"{Items:[{Slot:1b,id:"minecraft:book",count:3}]}"#);
+    hopper(&mut sim, BELOW, &[]);
+    sim.run(1);
+    assert_eq!((slots(&sim), held(&sim, BELOW, "book")), (vec![], 3));
+}
+
+/// `getRedstoneSignalFromContainer` adds the 54 slots of a double chest one after another in a
+/// `float`: 27 slots at 4/5 and 27 at 1/5 come to just half, which two sums would miss.
+#[test]
+fn a_double_chest_is_summed_slot_by_slot() {
+    let mut sim = sim();
+    let right = Pos::new(1, 3, 0);
+    for (pos, side, count) in [(AT, "left", 1), (right, "right", 4)] {
+        put(&mut sim, pos, &format!("chest[facing=north,type={side}]"));
+        let items: Vec<String> = (0..27)
+            .map(|n| format!(r#"{{Slot:{n}b,id:"minecraft:stone",count:{count},components:{{"minecraft:max_stack_size":5}}}}"#))
+            .collect();
+        load(&mut sim, pos, &format!("{{Items:[{}]}}", items.join(",")));
+    }
+    comparator(&mut sim);
+    sim.block_entity_changed(AT);
+    sim.run(4);
+    assert_eq!(power(&sim), "8");
+}

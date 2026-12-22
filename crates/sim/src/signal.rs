@@ -400,13 +400,14 @@ impl Sim {
         }
     }
 
-    /// `ChestBlock.getContainer`: a blocked chest reads as empty; a double chest reads both halves.
+    /// `ChestBlock.getContainer`: a blocked chest reads as empty; a double chest reads both halves,
+    /// slot after slot into one `float`.
     fn chest_signal(&self, _s: StateId, pos: Pos) -> i32 {
         let Some(halves) = self.chest_halves(pos, false) else { return 0 };
         let (mut total, mut size) = (0.0f32, 0usize);
         for at in halves {
             if let Some(Data::Container(inv)) = self.bes.get(at).map(|b| &b.data) {
-                total += fill(inv);
+                total = fullness(inv).fold(total, |sum, f| sum + f);
                 size += inv.items.len();
             }
         }
@@ -416,7 +417,11 @@ impl Sim {
 
 /// The summed fullness of each slot, as `getRedstoneSignalFromContainer` adds it up.
 pub(crate) fn fill(inv: &crate::world::Inventory) -> f32 {
-    inv.items.iter().flatten().map(|st| st.count as f32 / st.max.clamp(1, 99) as f32).sum()
+    fullness(inv).sum()
+}
+
+fn fullness(inv: &crate::world::Inventory) -> impl Iterator<Item = f32> {
+    inv.items.iter().flatten().map(|st| st.count as f32 / st.max.clamp(1, 99) as f32)
 }
 
 /// `Mth.lerpDiscrete(t, 0, 15)`.

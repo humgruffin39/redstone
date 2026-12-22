@@ -362,8 +362,10 @@ impl Sim {
     pub(crate) fn changed(&mut self, c: Cont) {
         match c {
             Cont::Composter(p, Compost::Output) => {
-                let s = self.get(p);
-                self.set_block(p, self.p.with_index(s, P::Level, 0), flag::ALL);
+                // `ComposterBlock.empty`.
+                let emptied = self.p.with_index(self.get(p), P::Level, 0);
+                self.set_block(p, emptied, flag::ALL);
+                self.game_event_at(GameEvent::BlockChange, p, Context::state(emptied));
             }
             Cont::Composter(..) | Cont::Cart(_) => {}
             Cont::Kept(p, k) => self.kept_changed(p, k),
@@ -379,7 +381,7 @@ impl Sim {
     /// item in their input slot.
     pub(crate) fn set_item(&mut self, c: Cont, slot: usize, st: Option<Stack>) {
         if let Cont::Composter(..) = c {
-            return;
+            return self.changed(c);
         }
         if let Cont::Cart(_) = c {
             self.put_stack(c, slot, st);
@@ -415,7 +417,8 @@ impl Sim {
     /// `Container.removeItem(slot, 1)`: every container but a hopper marks itself changed.
     fn remove_one(&mut self, c: Cont, slot: usize) {
         if let Cont::Composter(..) = c {
-            return;
+            // `SimpleContainer.removeItem` marks it changed, which empties the composter.
+            return self.changed(c);
         }
         if let Cont::Kept(p, k) = c {
             self.kept_remove_one(p, k, slot);
@@ -639,7 +642,10 @@ impl Sim {
                 continue;
             }
             self.remove_one(from, slot);
-            if self.add_item(Some(from), me, Stack { count: 1, ..st.clone() }, None).is_none() {
+            // `removeItem` of a bookshelf or a jukebox gives all the slot holds.
+            let whole = matches!(from, Cont::Kept(_, Kept::Books | Kept::Record));
+            let taken = Stack { count: if whole { st.count } else { 1 }, ..st.clone() };
+            if self.add_item(Some(from), me, taken, None).is_none() {
                 self.changed(from);
                 return true;
             }
@@ -756,6 +762,10 @@ impl Sim {
                         break;
                     }
                     rest -= 1;
+                    // `InputContainer.changed`: a composter takes no second item.
+                    if matches!(to, Cont::Composter(..)) {
+                        break;
+                    }
                 }
                 left = (rest > 0).then_some(Stack { count: rest, ..st });
             } else {
