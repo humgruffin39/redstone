@@ -3,7 +3,7 @@
 use rdk_core::data::flags;
 use rdk_core::{Area, Axis, Dir, Pos};
 use rdk_sim::blocks::Kind;
-use rdk_sim::{Click, Sim};
+use rdk_sim::{Click, Eyes, Sim};
 use serde::Serialize;
 use std::collections::{HashMap, VecDeque};
 
@@ -34,6 +34,27 @@ impl Hand {
     /// The way the person looks: level, unless looking steeply.
     pub fn look(&self) -> Dir {
         self.click().ordered_by_nearest()[0]
+    }
+
+    /// Where on the face the click has to land, when its middle would not do: `the upper part of `.
+    pub fn spot(&self) -> String {
+        let at = [self.block.x, self.block.y, self.block.z];
+        let part = |k: usize, low: &'static str, high: &'static str| {
+            let f = self.hit[k] - at[k] as f64;
+            if f < 0.3 {
+                Some(low)
+            } else if f > 0.7 {
+                Some(high)
+            } else {
+                None
+            }
+        };
+        let on = |k: usize| (self.face.axis() as usize) != k;
+        let mut said: Vec<&str> = Vec::new();
+        said.extend(part(1, "lower", "upper").filter(|_| on(1)));
+        said.extend(part(2, "north", "south").filter(|_| on(2)));
+        said.extend(part(0, "west", "east").filter(|_| on(0)));
+        if said.is_empty() { String::new() } else { format!("the {} part of ", said.join(" ")) }
     }
 
     fn click(&self) -> Click {
@@ -199,7 +220,7 @@ impl Access {
 fn look_at(sim: &Sim, p: Pos) -> Cell {
     let none = Cell::default();
     let s = sim.get(p);
-    if harmful(sim, p) || harmful(sim, p.above()) {
+    if harmful(sim, p) || harmful(sim, p.above()) || reacts_to_feet(sim, p) || reacts_to_feet(sim, p.below()) {
         return none;
     }
     let top = |p: Pos| sim.data().boxes(sim.get(p)).iter().fold(0.0f64, |t, b| t.max(b[4]));
@@ -239,9 +260,25 @@ fn harmful(sim: &Sim, p: Pos) -> bool {
         || info.id.ends_with("campfire")
 }
 
+/// Whether the block at `p` hurts or answers one who steps on it.
+fn reacts_to_feet(sim: &Sim, p: Pos) -> bool {
+    matches!(
+        sim.data().block_of(sim.get(p)).id.trim_start_matches("minecraft:"),
+        "magma_block"
+            | "cactus"
+            | "redstone_ore"
+            | "deepslate_redstone_ore"
+            | "big_dripleaf"
+            | "turtle_egg"
+            | "sculk_sensor"
+            | "calibrated_sculk_sensor"
+            | "sculk_shrieker"
+    )
+}
+
 /// The points worth clicking on a face of a block: the middle of each of its boxes, then nearer to
 /// the edges, which decide slabs, stairs and hinges.
-fn points(sim: &Sim, block: Pos, face: Dir, held: Option<&str>, edges: bool) -> Vec<[f64; 3]> {
+fn points(eyes: &Eyes, sim: &Sim, block: Pos, face: Dir, held: Option<&str>, edges: bool) -> Vec<[f64; 3]> {
     let along: &[f64] = if edges { &[0.03, 0.5, 0.97] } else { &[0.5, 0.2, 0.8] };
     let origin = [block.x as f64, block.y as f64, block.z as f64];
     let k = match face.axis() {
@@ -251,8 +288,13 @@ fn points(sim: &Sim, block: Pos, face: Dir, held: Option<&str>, edges: bool) -> 
     };
     let (i, j) = ((k + 1) % 3, (k + 2) % 3);
     let positive = matches!(face, Dir::Up | Dir::South | Dir::East);
+    // Nothing shows of a face right against a whole block.
+    let covered = eyes.fills(block.offset(face));
     let mut out = Vec::new();
     for b in sim.outline(block, held) {
+        if covered && if positive { b[k + 3] >= 1.0 } else { b[k] <= 0.0 } {
+            continue;
+        }
         for &u in along {
             for &v in along {
                 let mut p = [0.0; 3];
@@ -294,10 +336,11 @@ fn search(sim: &Sim, access: &Access, feet: [f64; 3], aim: &Aim, close: bool) ->
         Aim::Use { at, item, .. } => (*at, *item),
         Aim::Pour { at, .. } => (*at, None),
     };
+    let eyes = Eyes::new(sim, held);
     // Each block and face to click, the points on it, and whether to sneak.
     let mut targets: Vec<Target> = Vec::new();
     let mut add = |block: Pos, face: Dir, sneak: &'static [bool]| {
-        targets.push((block, face, points(sim, block, face, held, close), sneak));
+        targets.push((block, face, points(&eyes, sim, block, face, held, close), sneak));
     };
     match aim {
         Aim::Place { block, .. } => {
@@ -318,9 +361,15 @@ fn search(sim: &Sim, access: &Access, feet: [f64; 3], aim: &Aim, close: bool) ->
         // Water goes into a block that can hold it, else in front of the face clicked.
         Aim::Pour { .. } if holds_water(at) => Dir::ALL.into_iter().for_each(|f| add(at, f, &[false])),
         Aim::Pour { .. } => {
+            // `BucketItem.use` puts water into any `LiquidBlockContainer` it clicks, and it is lost
+            // on the plants that stand in water.
+            let plant = |p: Pos| {
+                let id = data.block_of(sim.get(p)).id.trim_start_matches("minecraft:");
+                water && matches!(id, "kelp" | "kelp_plant" | "seagrass" | "tall_seagrass")
+            };
             for face in Dir::ALL {
                 let b = at.offset(face.opposite());
-                if solid(b) && !holds_water(b) {
+                if solid(b) && !holds_water(b) && !plant(b) {
                     add(b, face, if sim.answers_clicks(b) { &[true] } else { &[false] });
                 }
             }
@@ -339,12 +388,18 @@ fn search(sim: &Sim, access: &Access, feet: [f64; 3], aim: &Aim, close: bool) ->
     }
     // What a click gives depends on where it lands, the order of the ways the person looks and, for
     // signs and heads, the sixteenth of a turn.
+    let turns = |block: u32| data.blocks[block as usize].props.iter().any(|p| p.0 == "rotation");
+    let turns = matches!(aim, Aim::Place { block, .. } if turns(*block));
     let mut known: HashMap<(usize, usize, bool, [Dir; 6], i32), bool> = HashMap::new();
     for (mut feet, low, footing) in stands {
         if close {
             for (k, c) in [(0, at.x), (2, at.z)] {
                 let d = c as f64 + 0.5 - feet[k];
                 feet[k] += if d == 0.0 { 0.0 } else { 0.19 * d.signum() };
+            }
+            // Something in the cell, such as an open trapdoor, may leave room in its middle only.
+            if !sim.room_for_player(feet, low) {
+                continue;
             }
         }
         for (t, (block, face, points, sneaks)) in targets.iter().enumerate() {
@@ -363,14 +418,15 @@ fn search(sim: &Sim, access: &Access, feet: [f64; 3], aim: &Aim, close: bool) ->
                     let hand = Hand { feet, yaw, pitch, block: *block, face: *face, hit, sneak, scaffold: !footing };
                     if let Aim::Place { block, fits, .. } = aim {
                         let click = hand.click();
-                        let key = (t, n, sneak, click.ordered_by_nearest(), (yaw / 22.5).round() as i32);
+                        let sixteenth = if turns { (yaw / 22.5).round() as i32 } else { 0 };
+                        let key = (t, n, sneak, click.ordered_by_nearest(), sixteenth);
                         let gives = || sim.state_for_click(*block, at, &click).is_some_and(fits);
                         if !*known.entry(key).or_insert_with(gives) {
                             continue;
                         }
                     }
                     let past = std::array::from_fn(|k| eye[k] + d[k] * 1.01);
-                    if sim.sight(eye, past, held).is_some_and(|s| s.pos == *block && s.face == *face) {
+                    if eyes.sight(eye, past).is_some_and(|s| s.pos == *block && s.face == *face) {
                         return Some(hand);
                     }
                 }

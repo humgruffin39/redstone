@@ -5,6 +5,7 @@ use super::{Act, Step};
 use crate::{Op, slots_of};
 use rdk_core::Volume;
 use rdk_core::nbt::to_snbt;
+use rdk_schematic::materials::in_flight;
 
 /// The operations that carry out `steps` on `design`, resting `pause` ticks between parts.
 ///
@@ -42,7 +43,7 @@ pub fn ops(design: &Volume, steps: &[Step], pause: u32) -> Vec<Op> {
         let same = steps.get(i + 1).is_some_and(|n| n.at == at);
         out.push(Op::Tick { n: if same { PACE as u32 } else { pause } });
     }
-    for e in &design.entities {
+    for e in design.entities.iter().filter(|e| !in_flight(&e.id)) {
         out.push(Op::Summon { entity: e.id.clone(), pos: e.pos, nbt: e.nbt.as_ref().map(to_snbt) });
     }
     out

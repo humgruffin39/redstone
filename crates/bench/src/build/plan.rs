@@ -1,7 +1,7 @@
 //! Finding an order: building greedily from the ground up, taking back every step that sets
 //! something off, and building again with what that taught.
 
-use super::rehearse::prepare;
+use super::rehearse::{again, prepare};
 use super::site::{Fail, Goal, Site, Task, TaskKind};
 use super::{Act, Care, Options, Plan, Step, Trouble, TroubleKind};
 use anyhow::Result;
@@ -9,6 +9,7 @@ use rdk_core::data::GameData;
 use rdk_core::{Area, Dir, Pos, Volume};
 use rdk_sim::blocks::Kind;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// How far the rules are bent when nothing more can be done within them, one after another.
@@ -31,8 +32,12 @@ mod bend {
 /// The most stuck parts whose way is looked for after each try.
 const FREED: usize = 16;
 
+/// How near a block must be to a part to change whether there is a hand for it: a person stands up
+/// to 6 blocks away and needs the blocks around the feet.
+const REACHES: i32 = 8;
+
 struct Search {
-    goal: Arc<Goal>,
+    goal: Rc<Goal>,
     opts: Options,
     tasks: Vec<Task>,
     /// By block: its task.
@@ -83,7 +88,9 @@ pub fn plan(data: &Arc<GameData>, design: &Volume, opts: &Options) -> Result<Pla
         }
     }
     let t = best.expect("built at least once");
-    Ok(s.report(t, passes))
+    let mut p = s.report(t, passes);
+    s.check(&mut p)?;
+    Ok(p)
 }
 
 /// Whether a block makes or carries power.
@@ -106,14 +113,13 @@ fn powers(kind: Kind, id: &str) -> bool {
 }
 
 impl Search {
-    fn new(goal: Arc<Goal>, opts: &Options) -> Search {
+    fn new(goal: Rc<Goal>, opts: &Options) -> Search {
         let tasks = Site::tasks(&goal);
         let of = |k: TaskKind| -> BTreeMap<Pos, usize> {
             tasks.iter().enumerate().filter(|(_, t)| t.kind == k).map(|(i, t)| (t.at, i)).collect()
         };
         let block = of(TaskKind::Block);
-        let sim = super::site::empty(&goal.data, Area::point(Pos::ZERO), &Options { ground: None, ..opts.clone() });
-        let kind = |p: Pos| goal.state(p).map(|s| sim.kind(s));
+        let kind = |p: Pos| goal.state(p).map(|s| goal.ground.kind(s));
         let id = |p: Pos| goal.state(p).map_or("", |s| goal.data.block_of(s).id.as_str());
         let facing = |p: Pos| goal.state(p).and_then(|s| goal.data.get(s, "facing")).and_then(Dir::parse);
         let watches = |p: Pos| facing(p).filter(|_| kind(p) == Some(Kind::Observer)).map(|d| p.offset(d));
@@ -132,10 +138,14 @@ impl Search {
                 k if powers(k, id(t.at)) => 3,
                 _ => 2,
             };
-            let phase = t.kind as u8;
+            let wet_first = t.kind == TaskKind::Block && goal.wet_first(t.at);
+            let phase = if wet_first { TaskKind::Fluid } else { t.kind } as u8;
             groups.entry((phase, t.at.y, if phase == 0 { class } else { 0 })).or_default().push(i);
             let mut waits: Vec<Pos> = Vec::new();
             match t.kind {
+                TaskKind::Block if wet_first => {
+                    waits.extend(Area::point(t.at).grow(1).iter().filter(|p| !goal.wet_first(*p)))
+                }
                 TaskKind::Block => {
                     let near = Area::point(t.at).grow(2);
                     // What it stands on, which nothing but its fall would tell.
@@ -185,13 +195,18 @@ impl Search {
         let mut left: Vec<Vec<usize>> = self.groups.clone();
         let mut last = self.goal.design.area.min;
         let (mut bend, mut progress) = (bend::NONE, false);
-        // Parts for which there was no hand even with helpers, and how many were done then.
-        let mut hopeless: HashMap<usize, usize> = HashMap::new();
+        // How many parts were done when there was last no hand for a part, without helpers and with
+        // them, and when something was last done near it: until then trying again is no use.
+        let mut hopeless: [Vec<Option<usize>>; 2] = [vec![None; n], vec![None; n]];
+        let mut stirred = vec![0; n];
+        let worth = |i: usize, bend: u8, hopeless: &[Vec<Option<usize>>; 2], stirred: &[usize]| {
+            hopeless[usize::from(bend >= bend::HELPERS)][i].is_none_or(|n| n < stirred[i])
+        };
         loop {
             let next = left.iter().find_map(|g| {
                 g.iter()
                     .copied()
-                    .filter(|&i| !failed[i] && self.ready(i, &done, bend) && hopeless.get(&i) != Some(&out.order.len()))
+                    .filter(|&i| !failed[i] && self.ready(i, &done, bend) && worth(i, bend, &hopeless, &stirred))
                     .min_by_key(|&i| {
                         let p = self.tasks[i].at;
                         (p.manhattan(last), p)
@@ -224,16 +239,23 @@ impl Search {
                     last = self.tasks[i].at;
                     progress = true;
                     // What stands near it may go now.
-                    for (j, f) in failed.iter_mut().enumerate().filter(|(_, f)| **f) {
+                    for (j, f) in failed.iter_mut().enumerate().filter(|(j, _)| !done[*j]) {
                         let d = self.tasks[j].at - last;
-                        *f = d.x.abs().max(d.y.abs()).max(d.z.abs()) > 2;
+                        let far = d.x.abs().max(d.y.abs()).max(d.z.abs());
+                        *f &= far > 2;
+                        if far <= REACHES {
+                            stirred[j] = out.order.len();
+                        }
                     }
                 }
                 Err((fail, troubles)) => {
                     site.restore(before);
                     failed[i] = true;
-                    if bend >= bend::HELPERS && matches!(fail, Fail::NoHand(_)) {
-                        hopeless.insert(i, out.order.len());
+                    if matches!(fail, Fail::NoHand(_)) {
+                        hopeless[0][i] = Some(out.order.len());
+                        if bend >= bend::HELPERS {
+                            hopeless[1][i] = Some(out.order.len());
+                        }
                     }
                     why.insert(i, fail);
                     if !troubles.is_empty() {
@@ -432,6 +454,66 @@ impl Search {
         id.trim_start_matches("minecraft:").to_string()
     }
 
+    /// Builds once more by the plan's steps alone and adds what comes out otherwise than designed,
+    /// so that a plan without troubles is one that was seen to work.
+    fn check(&self, p: &mut Plan) -> Result<()> {
+        let r = again(&self.goal, &p.steps, &self.opts)?;
+        let mut known: BTreeSet<Pos> = p.troubles.iter().map(|t| t.at).collect();
+        let mut add = |at: Pos, kind, what: String, step, why| {
+            if known.insert(at) {
+                p.troubles.push(Trouble { at, kind, what, step, why });
+            }
+        };
+        for t in r.troubles {
+            add(t.at, t.kind, t.what, t.step, t.why);
+        }
+        let unstable: BTreeSet<Pos> = r.unstable.iter().copied().collect();
+        for d in r.outcome.differences() {
+            let mut what = format!("the finished build differs, {}: {}", d.fault.name(), d.what);
+            if unstable.contains(&d.at) {
+                what += "; the design rests as drawn only until a neighbour changes";
+            }
+            add(d.at, TroubleKind::Differs, what, None, None);
+        }
+        for i in r.inputs.iter().filter(|i| !i.same) {
+            let how = if i.order_only { "only in the order within a tick" } else { "from the design" };
+            let what = format!("using the {} works differently, {how}: {}", i.block, i.first.as_deref().unwrap_or(""));
+            add(i.at, TroubleKind::Differs, what, None, None);
+        }
+        p.outcome = Some(r.outcome);
+        p.inputs = r.inputs;
+        (p.restless, p.stale) = (r.restless, r.stale);
+        Ok(())
+    }
+
+    /// The blocks that no step makes, which nobody would miss otherwise.
+    fn unmade(&self) -> Vec<Trouble> {
+        let goal = &self.goal;
+        let mut out = Vec::new();
+        for (&at, &s) in &goal.states {
+            let r = &goal.recipes[&at];
+            let state = goal.is(s);
+            let name = state.short_name();
+            let other = match (state.get("half"), state.get("part"), state.get("facing").and_then(Dir::parse)) {
+                (Some("upper"), ..) => Some(at.below()),
+                (_, Some("head"), Some(d)) => Some(at.offset(d.opposite())),
+                _ => None,
+            };
+            let what = match (other, &r.note) {
+                (Some(q), _) if goal.state(q).is_some_and(|o| goal.data.state(o).block == goal.data.state(s).block) => {
+                    continue;
+                }
+                (Some(q), _) => format!("{name} comes with its other half, which the design does not have at {q}"),
+                (None, Some(note)) if r.unobtainable || r.item.is_none() && r.then.is_empty() && !r.water => {
+                    note.clone()
+                }
+                _ => continue,
+            };
+            out.push(Trouble { at, kind: TroubleKind::Unplaced, what, step: None, why: None });
+        }
+        out
+    }
+
     fn report(&self, t: Try, passes: usize) -> Plan {
         let mut cares: Vec<Care> = Vec::new();
         let when: HashMap<usize, usize> = t.order.iter().enumerate().map(|(n, &i)| (i, n)).collect();
@@ -454,11 +536,12 @@ impl Search {
             let what = &troubles[0];
             care(*i, j, format!("too soon, {} at {}", what.what, what.at));
         }
-        let mut troubles = t.troubles;
+        let mut troubles = self.unmade();
+        troubles.extend(t.troubles);
         for (i, fail) in t.stuck {
             let what = format!("{} cannot be put: {}", self.name(i), fail.why());
             troubles.push(Trouble { at: self.tasks[i].at, kind: TroubleKind::Unplaced, what, step: None, why: None });
         }
-        Plan { steps: t.steps, cares, troubles, passes }
+        Plan { steps: t.steps, cares, troubles, passes, ..Plan::default() }
     }
 }

@@ -7,14 +7,17 @@ use rdk_core::data::{GameData, StateId, flags};
 use rdk_core::nbt::Nbt;
 use rdk_core::role::{self, Role};
 use rdk_core::{Area, BlockState, Dir, Pos, Volume};
-use rdk_schematic::compare::{Fault, compare_states, items};
+use rdk_schematic::compare::{Fault, Held, compare_states, held, items};
 use rdk_schematic::materials::{Recipe, recipe};
 use rdk_sim::blocks::Kind;
 use rdk_sim::world::Stack;
 use rdk_sim::{EntityKind, Phase, PlayerOptions, PlayerPose, Rules, Sim, Slot, UseResult};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
 
+/// `DetectorRailBlock` and `BasePressurePlateBlock` look for what weighs on them every 20 ticks.
+const WEIGHED: u64 = 20;
 /// Ticks between two clicks of a person who does not hurry: the client's own delay.
 pub(super) const PACE: u64 = 4;
 /// How long nothing has to change, once fluids flow, for them to have come to rest: lava in the
@@ -31,6 +34,9 @@ pub(super) struct Goal {
     pub restless: HashSet<Pos>,
     /// The height a person walks at around the build.
     pub floor: i32,
+    /// The world before anything is built, and where a person can stand in it.
+    pub ground: Sim,
+    pub around: Access,
 }
 
 impl Goal {
@@ -40,6 +46,30 @@ impl Goal {
 
     pub fn is(&self, s: StateId) -> BlockState {
         self.data.to_state(s)
+    }
+
+    /// How full the design has the composter at `p`, if there is one with anything in it.
+    fn compost(&self, p: Pos) -> Option<u32> {
+        let s = self.state(p).filter(|s| self.data.block_of(*s).id == "minecraft:composter")?;
+        self.data.get(s, "level")?.parse().ok().filter(|l| *l > 0)
+    }
+
+    /// Whether `now` is the end of a plant that turns into what the design has at `p` once more of it
+    /// stands on it, as kelp does.
+    fn grows_on(&self, p: Pos, now: &BlockState) -> bool {
+        let first = self.recipes.get(&p).and_then(|r| r.first.as_ref());
+        self.state(p).is_some_and(|s| self.data.block_of(s).id.ends_with("_plant"))
+            && first.is_some_and(|f| f.name == now.name)
+    }
+
+    /// Whether the block at `p` has to go into water that is there already: a click with a bucket
+    /// opens a chest or a trapdoor instead, and kelp grows in water only.
+    pub fn wet_first(&self, p: Pos) -> bool {
+        let Some(s) = self.state(p).filter(|_| self.recipes[&p].water && self.recipes[&p].item.is_some()) else {
+            return false;
+        };
+        let id = self.data.block_of(s).id.trim_start_matches("minecraft:");
+        matches!(id, "kelp" | "kelp_plant" | "seagrass") || self.ground.state_answers_clicks(s)
     }
 
     /// What of `now` is not as designed at `p`, power and the like aside.
@@ -112,13 +142,15 @@ pub(super) struct Site {
     pub sim: Sim,
     pub player: u64,
     pub feet: [f64; 3],
-    pub goal: Arc<Goal>,
+    pub goal: Rc<Goal>,
     pub access: Access,
     /// Where the design's blocks have been put.
     pub done: HashSet<Pos>,
     pub filled: HashSet<Pos>,
     /// Blocks standing in for a moment, to click against.
     pub helpers: HashSet<Pos>,
+    /// Which of the design's entities a replay has put.
+    brought: HashSet<usize>,
     /// A bucket has been emptied since the world last rested.
     poured: bool,
     settle: u64,
@@ -139,12 +171,12 @@ fn flat(p: Pos) -> [f64; 3] {
 }
 
 impl Site {
-    pub fn new(goal: Arc<Goal>, opts: &Options) -> Site {
+    pub fn new(goal: Rc<Goal>, opts: &Options) -> Site {
         let area = goal.design.area;
-        let mut sim = empty(&goal.data, area, opts);
+        let mut sim = goal.ground.clone();
         let feet = flat(Pos::new(area.min.x - 2, goal.floor, area.min.z - 2));
         let player = sim.add_player(feet, &PlayerOptions::default());
-        let access = Access::new(&sim, area, goal.floor);
+        let access = goal.around.clone();
         let none = HashSet::new;
         Site {
             sim,
@@ -155,6 +187,7 @@ impl Site {
             done: none(),
             filled: none(),
             helpers: none(),
+            brought: HashSet::new(),
             poured: false,
             settle: opts.settle.into(),
         }
@@ -187,10 +220,10 @@ impl Site {
             if (r.item.is_some() || !r.then.is_empty()) && !lava {
                 add(TaskKind::Block);
             }
-            if r.water || lava {
+            if (r.water || lava) && !goal.wet_first(at) {
                 add(TaskKind::Fluid);
             }
-            if goal.design.block_entities.get(&at).is_some_and(holds_something) {
+            if goal.design.block_entities.get(&at).is_some_and(holds_something) || goal.compost(at).is_some() {
                 add(TaskKind::Fill);
             }
             if goal.data.block_of(s).is_a("LeverBlock") && goal.data.get(s, "powered") == Some("true") {
@@ -255,7 +288,7 @@ impl Site {
             Act::Place { item } | Act::Pour { item } => {
                 let Some(hand) = &step.hand else { return Err(Fail::Refused("the step has no click".into())) };
                 self.click(hand, Some(item))?;
-                self.poured = matches!(step.act, Act::Pour { .. });
+                self.poured |= matches!(step.act, Act::Pour { .. });
                 if step.helper {
                     self.helpers.insert(step.at);
                 } else {
@@ -272,7 +305,15 @@ impl Site {
                 }
                 self.done.insert(step.at);
             }
-            Act::Entity { .. } => {}
+            Act::Entity { id } => {
+                let goal = self.goal.clone();
+                let mut all = goal.design.entities.iter().enumerate();
+                let next = all.find(|(i, e)| !self.brought.contains(i) && e.id == *id && cell_of(e.pos) == step.at);
+                if let Some((i, e)) = next {
+                    self.brought.insert(i);
+                    load_entity(&mut self.sim, e);
+                }
+            }
         }
         let now = self.goal.is(self.sim.get(step.at));
         self.access.refresh(&self.sim, [step.at]);
@@ -361,6 +402,11 @@ impl Site {
         let r = &goal.recipes[&at];
         let want = goal.state(at).expect("a task is for a block");
         let mut steps = Vec::new();
+        if goal.wet_first(at) {
+            steps.extend(self.pour(at)?);
+            // The water does not spread before the block is in it.
+            self.sim.run(PACE);
+        }
         if let Some((item, count)) = &r.item {
             let first = r.first.as_ref().and_then(|f| data.id_of(f).ok()).unwrap_or(want);
             let block = data.state(first).block;
@@ -453,6 +499,18 @@ impl Site {
     /// Puts the design's items into the block at `at`, slot by slot, and gives it its other data.
     fn fill(&mut self, at: Pos) -> Result<Vec<Step>, Fail> {
         let goal = self.goal.clone();
+        if let Some(level) = goal.compost(at) {
+            let hand = self.reach(at, &Dir::ALL, None)?;
+            // How much it takes is up to chance, one level at a time.
+            for l in 1..=level {
+                let now = self.sim.get(at);
+                self.sim.set(at, goal.data.with(now, "level", &l.to_string()));
+            }
+            self.filled.insert(at);
+            let mut step = self.step(at, Act::Fill { items: Vec::new() }, Some(hand));
+            step.note = Some(format!("use what composts on it until it is at level {level}"));
+            return Ok(vec![step]);
+        }
         let Some(tag) = goal.design.block_entities.get(&at) else { return Ok(Vec::new()) };
         if self.sim.block_entity(at).is_none() {
             return Err(Fail::Refused("nothing is there to fill".into()));
@@ -473,15 +531,22 @@ impl Site {
                 m.insert("Items".into(), Nbt::List(all[..n.min(all.len())].to_vec()));
             }
             self.sim.load_block_entity(at, part);
+            // A book or a record put in shows on the block.
+            let now = self.sim.get(at);
+            let full = goal.state(at).map_or(now, |want| with_contents(&goal.data, want, now));
+            if n >= all.len() && full != now {
+                self.sim.set(at, full);
+            }
             self.sim.block_entity_changed(at);
             if n < all.len() {
                 self.sim.run(PACE);
             }
         }
         self.filled.insert(at);
-        let list = items(tag).iter().map(|h| (h.slot, h.to_string())).collect();
+        let list: Vec<(i64, String)> = inside(tag).iter().map(|h| (h.slot, h.to_string())).collect();
+        let bare = list.is_empty();
         let mut step = self.step(at, Act::Fill { items: list }, Some(hand));
-        if all.is_empty() {
+        if bare {
             step.note = Some("give it the text or other data the design has".into());
         }
         Ok(vec![step])
@@ -668,7 +733,13 @@ impl Site {
                 }
             }
             changes.extend(new);
-            let waits = self.sim.scheduled().iter().any(|t| !restless(&t.pos));
+            // A rail or a plate that something rests on looks again every so often, for ever.
+            let held = |p: Pos| {
+                let s = self.sim.get(p);
+                let weighs = matches!(self.sim.kind(s), Kind::DetectorRail | Kind::PressurePlate);
+                weighs && ran - last > WEIGHED && !matches!(goal.data.get(s, "powered"), Some("false"))
+            };
+            let waits = self.sim.scheduled().iter().any(|t| !restless(&t.pos) && !held(t.pos));
             let still = ran - last >= if flows { STILL } else { 2 };
             if ran >= PACE && !waits && moving.is_empty() && still {
                 break true;
@@ -689,6 +760,9 @@ impl Site {
         for &p in touched.iter().filter(|p| !restless(p)) {
             let now = self.sim.get(p);
             let state = goal.is(now);
+            if self.is_done(p) && goal.grows_on(p, &state) {
+                continue;
+            }
             if self.is_done(p) {
                 match goal.fault(p, now) {
                     // Rails bend, chests join and gates move as their neighbours come.
@@ -748,13 +822,17 @@ impl Site {
         let mut out = Vec::new();
         for e in &goal.design.entities {
             let made = load_entity(&mut self.sim, e);
-            let at = Pos::new(e.pos[0].floor() as i32, e.pos[1].floor() as i32, e.pos[2].floor() as i32);
+            let at = cell_of(e.pos);
             let mut step = self.step(at, Act::Entity { id: e.id.clone() }, None);
             step.note = (!made).then(|| "the simulator cannot make it".to_string());
             out.push(step);
         }
         out
     }
+}
+
+fn cell_of(p: [f64; 3]) -> Pos {
+    Pos::new(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32)
 }
 
 /// Makes an entity of a design; whether the simulator can.
@@ -771,6 +849,24 @@ pub(super) fn load_entity(sim: &mut Sim, e: &rdk_core::Entity) -> bool {
         m.insert("block_pos".into(), Nbt::IntArray(rdk_core::nbt::IntArray::new(q.to_vec())));
     }
     sim.load_entity(&Nbt::Compound(m), Some(e.pos)).is_some()
+}
+
+/// What a tag holds: items by slot, or the one item of a lectern, a jukebox or a pot.
+fn inside(tag: &Nbt) -> Vec<Held> {
+    let mut out = items(tag);
+    if let Nbt::Compound(m) = tag {
+        out.extend(["Book", "RecordItem", "item"].iter().filter_map(|k| m.get(*k)).filter_map(held));
+    }
+    out
+}
+
+/// `now` with what the design's state `want` shows of its contents.
+fn with_contents(data: &GameData, want: StateId, now: StateId) -> StateId {
+    if data.state(want).block != data.state(now).block {
+        return now;
+    }
+    let shows = |k: &str| matches!(k, "has_book" | "has_record") || k.starts_with("slot_") && k.ends_with("_occupied");
+    data.to_state(want).props.iter().filter(|(k, _)| shows(k)).fold(now, |s, (k, v)| data.with(s, k, v))
 }
 
 /// Whether a block entity's tag has anything a person must put there.

@@ -415,6 +415,135 @@ fn random_machine(seed: u64, size: i32, layers: i32) -> Volume {
     taken(&sim, Area::new(area.min - at(1, 0, 1), area.max + at(1, 1, 1)))
 }
 
+fn with_items(v: &mut Volume, p: Pos, snbt: &str) {
+    v.block_entities.insert(p, rdk_core::nbt::from_snbt(snbt).unwrap());
+}
+
+/// The block put for a moment above an open hopper drops nothing for it to take when it goes.
+#[test]
+fn a_helper_leaves_nothing_in_a_hopper() {
+    let v = design(&[
+        ((0, 0, 0), "barrel[facing=up]"),
+        ((0, 1, 0), "hopper[facing=down]"),
+        ((0, 3, 0), "observer[facing=east]"),
+    ]);
+    let (p, r) = builds(&v);
+    assert!(p.steps.iter().any(|s| s.helper), "{}", p.text());
+    assert_eq!(r.outcome.differences().count(), 0);
+}
+
+/// A book turns the lectern's state, which a comparator reads.
+#[test]
+fn a_book_goes_into_its_lectern() {
+    let mut v = design(&[
+        ((0, 0, 0), "lectern[facing=north,has_book=true]"),
+        ((1, 0, 0), "comparator[facing=west,powered=true]"),
+        ((2, 0, 0), "redstone_wire[east=side,power=1,west=side]"),
+    ]);
+    let book = r#"{Book:{id:"minecraft:writable_book",count:1},Page:0}"#;
+    with_items(&mut v, at(0, 0, 0), book);
+    let (p, _) = builds(&v);
+    let put = p.steps.iter().find(|s| matches!(s.act, Act::Fill { .. })).unwrap();
+    assert!(put.text().contains("writable_book"), "{}", put.text());
+}
+
+/// A composter is a signal strength as often as not.
+#[test]
+fn a_composter_is_filled_to_its_level() {
+    let v = design(&[
+        ((0, 0, 0), "composter[level=3]"),
+        ((1, 0, 0), "comparator[facing=west,powered=true]"),
+        ((2, 0, 0), "redstone_wire[east=side,power=3,west=side]"),
+    ]);
+    let (p, _) = builds(&v);
+    assert!(p.text().contains("until it is at level 3"), "{}", p.text());
+}
+
+/// A cart on a rail holds it down, in the replay too.
+#[test]
+fn a_cart_is_put_on_its_rail() {
+    let mut v = design(&[
+        ((0, 0, 0), "stone"),
+        ((0, 1, 0), "detector_rail[powered=true,shape=north_south]"),
+        ((1, 0, 0), "redstone_lamp[lit=true]"),
+        ((1, 1, 0), "redstone_wire[power=15,west=side,east=side]"),
+    ]);
+    v.entities.push(rdk_core::Entity { id: "minecart".into(), pos: [0.5, 1.0625, 0.5], uuid: None, nbt: None });
+    let (p, r) = builds(&v);
+    assert!(p.steps.iter().any(|s| matches!(s.act, Act::Entity { .. })));
+    // Without the cart the build is not the design, and that is seen.
+    let bare: Vec<_> = p.steps.iter().filter(|s| !matches!(s.act, Act::Entity { .. })).cloned().collect();
+    let less = replay(data(), &v, &bare, &Options::default()).unwrap();
+    assert!(r.is_same() && !less.is_same(), "{}", less.text());
+}
+
+/// A piston drawn out with nothing to power it goes back at the first update, and a sticky one takes
+/// what is before it along, so no plan of it is clean, and it says why.
+#[test]
+fn what_no_build_can_give_is_told() {
+    let v = design(&[
+        ((0, 0, 0), "stone"),
+        ((0, 1, 0), "sticky_piston[facing=up,extended=true]"),
+        ((0, 2, 0), "piston_head[facing=up,type=sticky]"),
+        ((0, 3, 0), "stone"),
+    ]);
+    let p = plan(data(), &v, &Options::default()).unwrap();
+    assert!(!p.is_clean());
+    assert!(p.text().contains("only until a neighbour changes"), "{}", p.text());
+}
+
+#[test]
+fn blocks_that_no_step_makes_are_told() {
+    for (drawn, said) in
+        [("oak_door[facing=west,half=upper]", "other half"), ("bedrock", "survival"), ("end_portal", "end_portal")]
+    {
+        let v = design(&[((0, 0, 0), "stone"), ((2, 0, 0), drawn)]);
+        let p = plan(data(), &v, &Options::default()).unwrap();
+        let t = p.troubles.iter().find(|t| t.at == at(2, 0, 0)).unwrap_or_else(|| panic!("{drawn}: {}", p.text()));
+        assert!(t.what.contains(said), "{drawn}: {}", t.what);
+    }
+}
+
+/// A bucket used on a trapdoor or a chest opens it, so the water is there first; kelp and the
+/// plants that hang grow from their ends.
+#[test]
+fn what_sits_in_water_goes_into_water() {
+    let mut blocks: Vec<((i32, i32, i32), &str)> = Vec::new();
+    for y in 0..3 {
+        for (x, z) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
+            if y == 0 || (x, z) != (0, 0) {
+                blocks.push(((x, y, z), "stone"));
+            }
+        }
+    }
+    let within = |parts: &[(i32, &'static str)]| {
+        let mut all = blocks.clone();
+        all.extend(parts.iter().map(|&(y, s)| ((0, y, 0), s)));
+        design(&all)
+    };
+    for part in [
+        "oak_trapdoor[facing=north,half=bottom,waterlogged=true]",
+        "chest[facing=north,waterlogged=true]",
+        "smooth_stone_slab[type=bottom,waterlogged=true]",
+    ] {
+        builds(&within(&[(1, part)]));
+    }
+    builds(&within(&[(1, "kelp_plant"), (2, "kelp")]));
+}
+
+/// The words name the part of the face to click where its middle would not do.
+#[test]
+fn the_words_tell_the_part_of_a_face_that_matters() {
+    let v = design(&[((0, 0, 0), "stone"), ((1, 0, 0), "smooth_stone_slab[type=top]")]);
+    let (p, _) = builds(&v);
+    let slab = p.steps.iter().find(|s| s.at == at(1, 0, 0) && !s.helper).unwrap();
+    assert!(slab.text().contains("click the upper"), "{}", slab.text());
+    let v = design(&[((0, 0, 0), "stone"), ((0, 1, 0), "oak_sign[rotation=3]")]);
+    let (p, _) = builds(&v);
+    let sign = p.steps.iter().find(|s| s.at == at(0, 1, 0)).unwrap();
+    assert!(sign.text().contains(", yaw "), "{}", sign.text());
+}
+
 /// Whatever a plan calls clean goes without a hitch and gives the machine drawn.
 #[test]
 fn clean_plans_of_random_machines_hold() {
@@ -447,11 +576,19 @@ fn clean_plans_of_random_machines_hold() {
     assert!(wrong.is_empty());
 }
 
+/// Plans machines of the sizes `RDK_SIZES` names, such as `14x4,28x5`, for ten minutes at most.
 #[test]
 #[ignore]
 fn how_long_a_big_machine_takes() {
-    for (size, layers) in [(8, 3), (14, 4)] {
-        let v = random_machine(5, size, layers);
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(590));
+        eprintln!("== not done after 590 seconds");
+        std::process::exit(3);
+    });
+    for size in std::env::var("RDK_SIZES").as_deref().unwrap_or("8x3,14x4").split(',') {
+        let (size, layers) = size.split_once('x').expect("a width and layers, as 14x4");
+        let v = random_machine(5, size.parse().unwrap(), layers.parse().unwrap());
+        eprintln!("-- {} blocks", v.count_solid());
         let start = std::time::Instant::now();
         let p = plan(data(), &v, &Options::default()).unwrap();
         eprintln!(
@@ -462,56 +599,4 @@ fn how_long_a_big_machine_takes() {
             p.troubles.len()
         );
     }
-}
-
-/// Plans the designs in the folder `RDK_DESIGNS`, those of up to `RDK_MOST` blocks, `RDK_COUNT` of
-/// them spread over all, and tells how each went.
-#[test]
-#[ignore]
-fn designs_of_a_folder_are_planned() {
-    fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-            let p = e.path();
-            if p.is_dir() {
-                walk(&p, out);
-            } else if p.extension().is_some_and(|x| x == "litematic") {
-                out.push(p);
-            }
-        }
-    }
-    let number = |k: &str, or: usize| std::env::var(k).map_or(or, |n| n.parse().unwrap());
-    let (most, count) = (number("RDK_MOST", 300), number("RDK_COUNT", 40));
-    let mut files = Vec::new();
-    walk(std::path::Path::new(&std::env::var("RDK_DESIGNS").expect("RDK_DESIGNS names a folder")), &mut files);
-    files.sort();
-    let step = (files.len() / (count * 6)).max(1);
-    let (mut tried, mut clean, mut same, mut wrong) = (0, 0, 0, 0);
-    for f in files.iter().step_by(step) {
-        if tried == count {
-            break;
-        }
-        let Ok(s) = rdk_schematic::read(f) else { continue };
-        let v = s.volume;
-        if !(10..=most).contains(&v.count_solid()) || v.area.volume() > 200_000 {
-            continue;
-        }
-        let start = std::time::Instant::now();
-        // A design from another version may hold blocks this game does not know.
-        let Ok(p) = plan(data(), &v, &Options::default()) else { continue };
-        let took = start.elapsed();
-        let r = replay(data(), &v, &p.steps, &Options::default()).unwrap();
-        tried += 1;
-        clean += usize::from(p.is_clean());
-        same += usize::from(p.is_clean() && r.is_same());
-        wrong += usize::from(p.is_clean() && !r.is_same());
-        let name = f.file_name().unwrap().to_string_lossy();
-        eprintln!("== {name}: {} blocks, {took:?}, clean {}, same {}", v.count_solid(), p.is_clean(), r.is_same());
-        for t in p.troubles.iter().take(6) {
-            eprintln!("  PLAN {} {}", t.at, t.what);
-        }
-        if !r.is_same() {
-            eprintln!("{}", r.text().lines().take(12).collect::<Vec<_>>().join("\n"));
-        }
-    }
-    eprintln!("{tried} tried, {clean} clean, {same} the same after, {wrong} called clean but not");
 }

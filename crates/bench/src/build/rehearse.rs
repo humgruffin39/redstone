@@ -1,16 +1,19 @@
 //! Building in a given order without taking anything back, and comparing what comes of it.
 
+use super::hand::Access;
 use super::site::{Fail, Goal, PACE, Site, Task, TaskKind, empty, load_entity, recipes};
 use super::{Act, Options, Step, Trouble, TroubleKind};
 use crate::TIME_PERIOD;
 use anyhow::{Context, Result, bail};
 use rdk_core::data::{GameData, StateId};
-use rdk_core::{Area, BlockState, Dir, Pos, Volume, role};
+use rdk_core::{Area, BlockState, Dir, Entity, Pos, Volume, role};
 use rdk_schematic::compare::{self, Comparison, Fault};
+use rdk_schematic::materials::in_flight;
 use rdk_sim::Sim;
 use rdk_sim::blocks::Kind;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// How long a design just put down gets to come to rest, and how long it is then watched for parts
@@ -33,6 +36,9 @@ pub struct Rehearsal {
     /// Blocks drawn with power or a shape they do not keep; the outcome is compared with what they
     /// turn to.
     pub stale: usize,
+    /// Places that rest as drawn only until a neighbour changes, so that building by hand cannot
+    /// give them.
+    pub unstable: Vec<Pos>,
 }
 
 /// One lever or button used on the finished build and on the design.
@@ -81,12 +87,16 @@ impl Rehearsal {
         if self.stale > 0 {
             out += &format!("{} blocks are drawn with power or a shape they do not keep\n", self.stale);
         }
+        if !self.unstable.is_empty() {
+            let n = self.unstable.len();
+            out += &format!("{n} blocks of the design rest as drawn only until a neighbour changes\n");
+        }
         out
     }
 }
 
 /// Reads the design and finds which parts of it never rest.
-pub(super) fn prepare(data: &Arc<GameData>, design: &Volume, opts: &Options) -> Result<Arc<Goal>> {
+pub(super) fn prepare(data: &Arc<GameData>, design: &Volume, opts: &Options) -> Result<Rc<Goal>> {
     let mut states = BTreeMap::new();
     for (p, s) in design.solid() {
         let id = data.id_of(s).with_context(|| format!("this game does not know {s} at {p}"))?;
@@ -97,7 +107,10 @@ pub(super) fn prepare(data: &Arc<GameData>, design: &Volume, opts: &Options) -> 
     if states.is_empty() {
         bail!("there is nothing to build in the design");
     }
-    let mut sim = put_down(data, design, opts)?;
+    let mut design = design.clone();
+    design.entities.retain(|e| !in_flight(&e.id));
+    let ground = empty(data, design.area, opts);
+    let mut sim = put_down(data, &design, &ground)?;
     let mut restless = HashSet::new();
     // A clock may stand still when pasted and start at the first update.
     for _ in 0..2 {
@@ -109,12 +122,13 @@ pub(super) fn prepare(data: &Arc<GameData>, design: &Volume, opts: &Options) -> 
     }
     let floor = design.area.min.y - if opts.ground.is_some() { 0 } else { 3 };
     let recipes = recipes(data, &states);
-    Ok(Arc::new(Goal { data: data.clone(), design: design.clone(), states, recipes, restless, floor }))
+    let around = Access::new(&ground, design.area, floor);
+    Ok(Rc::new(Goal { data: data.clone(), design, states, recipes, restless, floor, ground, around }))
 }
 
 /// The design put down whole with no updates, as pasting does.
-fn put_down(data: &Arc<GameData>, design: &Volume, opts: &Options) -> Result<Sim> {
-    let mut sim = empty(data, design.area, opts);
+fn put_down(data: &Arc<GameData>, design: &Volume, ground: &Sim) -> Result<Sim> {
+    let mut sim = ground.clone();
     for (p, s) in design.solid() {
         sim.put(p, data.id_of(s)?);
     }
@@ -134,7 +148,12 @@ fn volume(sim: &Sim, area: Area) -> Volume {
     let mut ids: BTreeMap<StateId, u32> = BTreeMap::new();
     let mut blocks = Vec::with_capacity(area.volume());
     for p in area.iter() {
-        let s = sim.get(p);
+        let mut s = sim.get(p);
+        // `GrowingPlantHeadBlock` takes its age by chance when it is put.
+        let id = sim.data().block_of(s).id.trim_start_matches("minecraft:");
+        if matches!(id, "kelp" | "weeping_vines" | "twisting_vines" | "cave_vines") {
+            s = sim.data().with(s, "age", "0");
+        }
         blocks.push(*ids.entry(s).or_insert_with(|| {
             palette.push(sim.data().to_state(s));
             palette.len() as u32 - 1
@@ -142,6 +161,16 @@ fn volume(sim: &Sim, area: Area) -> Volume {
     }
     let mut v = Volume::from_parts(area, palette, blocks);
     v.block_entities = area.iter().filter_map(|p| Some((p, sim.block_entity_data(p)?))).collect();
+    // Mobs walk about by chance, so only what stays where it is put is told apart.
+    let stays = |id: &str| {
+        ["minecart", "_boat", "_raft", "item_frame"].iter().any(|t| id.ends_with(t))
+            || matches!(id, "armor_stand" | "painting" | "end_crystal")
+    };
+    for e in sim.entities().iter().filter(|e| e.alive) {
+        let Some(tag) = sim.entity_data(e.uid) else { continue };
+        let Some(id) = compare::entity_id(&tag).filter(|id| stays(id)) else { continue };
+        v.entities.push(Entity { id, pos: e.pos, uuid: None, nbt: Some(tag) });
+    }
     v
 }
 
@@ -159,24 +188,39 @@ fn rest(sim: &mut Sim, restless: &HashSet<Pos>, most: u64) {
     sim.take_changes();
 }
 
-/// The design at rest, and how many of its blocks were drawn in a passing state they do not keep:
-/// updated once where that changes nothing else, else as it was pasted.
-fn reference(goal: &Goal, opts: &Options) -> Result<(Sim, usize)> {
-    let mut pasted = put_down(&goal.data, &goal.design, opts)?;
+/// The design at rest: updated once where that changes nothing else, else as it was pasted.
+struct Reference {
+    sim: Sim,
+    /// How many of its blocks were drawn in a passing state they do not keep.
+    stale: usize,
+    /// The places that rest as drawn only until a neighbour changes, as one does when the design
+    /// is built by hand.
+    unstable: Vec<Pos>,
+}
+
+fn reference(goal: &Goal) -> Result<Reference> {
+    let mut pasted = put_down(&goal.data, &goal.design, &goal.ground)?;
     rest(&mut pasted, &goal.restless, WARM_UP * 2);
     let mut nudged = pasted.clone();
     goal.states.keys().for_each(|&p| nudged.nudge(p));
     rest(&mut nudged, &goal.restless, WARM_UP * 2);
-    let mut stale = 0;
+    let (mut stale, mut keeps) = (0, true);
+    let mut unstable = Vec::new();
     for p in goal.design.area.iter().filter(|p| !goal.restless.contains(p)) {
+        if pasted.get(p) != nudged.get(p) {
+            unstable.push(p);
+        }
         let (was, now) = (goal.design.get(p), goal.data.to_state(nudged.get(p)));
         match compare::compare_states(was, &now) {
             None => {}
             Some((Fault::Passing, _)) if role::is_unbuilt(was) == role::is_unbuilt(&now) => stale += 1,
-            Some(_) => return Ok((pasted, 0)),
+            Some(_) => keeps = false,
         }
     }
-    Ok((nudged, stale))
+    if keeps {
+        return Ok(Reference { sim: nudged, stale, unstable: Vec::new() });
+    }
+    Ok(Reference { sim: pasted, stale: 0, unstable })
 }
 
 /// Compares the two worlds at rest, then uses each lever and button on both.
@@ -193,7 +237,7 @@ fn judge(goal: &Goal, mut design: Sim, mut built: Sim, opts: &Options) -> (Compa
             v.block_entities.remove(p);
         }
     }
-    let how = compare::Options { align: false, passing: true, entities: false, ..compare::Options::default() };
+    let how = compare::Options { align: false, passing: true, ..compare::Options::default() };
     let outcome = compare::compare(&a, &b, &how);
 
     let mut inputs = Vec::new();
@@ -253,14 +297,17 @@ fn differ(data: &GameData, want: &[Change], got: &[Change]) -> Option<String> {
 
 fn finish(goal: &Goal, mut site: Site, steps: Vec<Step>, troubles: Vec<Trouble>, opts: &Options) -> Result<Rehearsal> {
     site.leave();
-    let (design, stale) = reference(goal, opts)?;
-    let (outcome, inputs) = judge(goal, design, site.sim, opts);
-    Ok(Rehearsal { steps, troubles, outcome, inputs, restless: goal.restless.len(), stale })
+    let Reference { sim, stale, unstable } = reference(goal)?;
+    let (outcome, inputs) = judge(goal, sim, site.sim, opts);
+    Ok(Rehearsal { steps, troubles, outcome, inputs, restless: goal.restless.len(), stale, unstable })
 }
 
 /// Builds by the steps of a plan, from nothing and exactly as they say.
 pub fn replay(data: &Arc<GameData>, design: &Volume, steps: &[Step], opts: &Options) -> Result<Rehearsal> {
-    let goal = prepare(data, design, opts)?;
+    again(&prepare(data, design, opts)?, steps, opts)
+}
+
+pub(super) fn again(goal: &Rc<Goal>, steps: &[Step], opts: &Options) -> Result<Rehearsal> {
     let mut site = Site::new(goal.clone(), opts);
     site.sim.trace_causes(true);
     let mut troubles = Vec::new();
@@ -277,7 +324,7 @@ pub fn replay(data: &Arc<GameData>, design: &Volume, steps: &[Step], opts: &Opti
             troubles.extend(site.settle().into_iter().map(|t| Trouble { step: Some(i), ..t }));
         }
     }
-    finish(&goal, site, steps.to_vec(), troubles, opts)
+    finish(goal, site, steps.to_vec(), troubles, opts)
 }
 
 /// Builds in the order given, whatever it sets off, and goes on. Blocks of the design that `order`
@@ -326,7 +373,7 @@ pub fn by_layer(design: &Volume) -> Vec<Pos> {
 /// and once each block hears of its neighbours, as it does when it is built by hand.
 pub fn paste(data: &Arc<GameData>, design: &Volume, opts: &Options) -> Result<Rehearsal> {
     let goal = prepare(data, design, opts)?;
-    let mut sim = put_down(data, design, opts)?;
+    let mut sim = put_down(data, design, &goal.ground)?;
     rest(&mut sim, &goal.restless, WARM_UP * 2);
     let mut troubles = Vec::new();
     let mut told = HashSet::new();
@@ -348,5 +395,13 @@ pub fn paste(data: &Arc<GameData>, design: &Volume, opts: &Options) -> Result<Re
     rest(&mut nudged, &goal.restless, WARM_UP * 2);
     tell(&nudged, "stays only until a neighbour changes");
     let (outcome, inputs) = judge(&goal, sim, nudged, opts);
-    Ok(Rehearsal { steps: Vec::new(), troubles, outcome, inputs, restless: goal.restless.len(), stale: 0 })
+    Ok(Rehearsal {
+        steps: Vec::new(),
+        troubles,
+        outcome,
+        inputs,
+        restless: goal.restless.len(),
+        stale: 0,
+        unstable: Vec::new(),
+    })
 }

@@ -19,6 +19,7 @@ pub use plan::plan;
 pub use rehearse::{InputRun, Rehearsal, by_layer, paste, rehearse, replay};
 
 use rdk_core::Pos;
+use rdk_schematic::compare::Comparison;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -32,7 +33,8 @@ pub struct Options {
     pub settle: u32,
     /// How many times to build from nothing again with what was learnt.
     pub passes: usize,
-    /// The block put for a moment where there is nothing to click against.
+    /// The block put for a moment where there is nothing to click against. Glass passes no power on
+    /// and drops nothing when it is broken, which a hopper below could take.
     pub helper: String,
     /// How many levers and buttons to try on the finished build.
     pub inputs: usize,
@@ -46,7 +48,7 @@ impl Default for Options {
             ground: Some("stone".into()),
             settle: 60,
             passes: 6,
-            helper: "minecraft:dirt".into(),
+            helper: "minecraft:glass".into(),
             inputs: 12,
             watch: 80,
         }
@@ -137,10 +139,20 @@ pub struct Plan {
     pub troubles: Vec<Trouble>,
     /// How often the design was built to find the order.
     pub passes: usize,
+    /// How a build by these steps alone differs from the design at rest. Whatever does is among the
+    /// troubles too.
+    pub outcome: Option<Comparison>,
+    /// What each lever and button does on that build, against the design.
+    pub inputs: Vec<InputRun>,
+    /// Blocks that never rest, which were not compared.
+    pub restless: usize,
+    /// Blocks drawn with power or a shape they do not keep.
+    pub stale: usize,
 }
 
 impl Plan {
-    /// Whether everything can be put with nothing going wrong.
+    /// Whether everything can be put with nothing going wrong, and a build by these steps came out
+    /// and worked as designed.
     pub fn is_clean(&self) -> bool {
         self.troubles.is_empty()
     }
@@ -154,6 +166,19 @@ impl Plan {
             write!(out, ", {helpers} blocks put only for a moment").unwrap();
         }
         out.push('\n');
+        if self.is_clean() {
+            out.push_str("built again by these steps, it comes out as designed");
+            if !self.inputs.is_empty() {
+                write!(out, ", and {} levers and buttons work as designed", self.inputs.len()).unwrap();
+            }
+            out.push('\n');
+        }
+        if self.restless > 0 {
+            writeln!(out, "{} blocks never rest and could not be compared", self.restless).unwrap();
+        }
+        if self.stale > 0 {
+            writeln!(out, "{} blocks are drawn with power or a shape they do not keep", self.stale).unwrap();
+        }
         for t in &self.troubles {
             let step = t.step.map_or(String::new(), |s| format!(" in step {}", s + 1));
             writeln!(out, "TROUBLE{step} at {}: {}", t.at, t.what).unwrap();
@@ -166,7 +191,8 @@ impl Plan {
         }
         let mut i = 0;
         while i < self.steps.len() {
-            let plain = |s: &Step| matches!(s.act, Act::Place { .. }) && !s.helper && s.note.is_none() && !turned(&s.makes);
+            let plain =
+                |s: &Step| matches!(s.act, Act::Place { .. }) && !s.helper && s.note.is_none() && !turned(&s.makes);
             let s = &self.steps[i];
             let mut j = i + 1;
             if plain(s) {
@@ -199,7 +225,9 @@ impl Plan {
 
 /// Whether the way a state was put matters, so its click is told.
 fn turned(state: &str) -> bool {
-    ["facing=", "axis=", "half=", "type=", "rotation=", "orientation=", "face="].iter().any(|k| state.contains(k))
+    ["facing=", "axis=", "half=", "type=", "rotation=", "orientation=", "face=", "shape=", "hanging=", "hinge="]
+        .iter()
+        .any(|k| state.contains(k))
 }
 
 impl Step {
@@ -226,7 +254,19 @@ impl Step {
             && (turned(&self.makes) || !matches!(self.act, Act::Place { .. }))
         {
             let [x, y, z] = h.feet;
-            write!(out, "; stand at {x} {y} {z} looking {}, click the {} side of {}", h.look(), h.face, h.block).unwrap();
+            write!(
+                out,
+                "; stand at {x} {y} {z} looking {}, click {}the {} side of {}",
+                h.look(),
+                h.spot(),
+                h.face,
+                h.block
+            )
+            .unwrap();
+            // Signs, banners and heads turn by sixteenths.
+            if self.makes.contains("rotation=") {
+                write!(out, ", yaw {:.0}", h.yaw).unwrap();
+            }
             if h.sneak {
                 out.push_str(", sneaking");
             }
