@@ -445,6 +445,34 @@ mod tests {
         sends("stone", (None, None), &[(here, true, None)], same, plain);
     }
 
+    /// `RedstoneWireBlock.updatesOnShapeChange`: after the block's own update, one orientation is
+    /// turned toward each side that joined, past a conductor and without the way back.
+    #[test]
+    fn a_dot_made_a_cross_sends_one_orientation_toward_each_side() {
+        let at = Pos::new(0, 1, 0);
+        let around = [((1, 1, 0), "stone"), ((-1, 1, 0), "stone"), ((0, 1, 1), "stone"), ((0, 1, -1), "glass")];
+        for seed in 0..40 {
+            let mut sim = world(true, &around);
+            let wire = id(WIRE);
+            let dot = Dir::HORIZONTAL.iter().fold(wire, |s, d| sim.p.data.with(s, d.name(), "none"));
+            sim.put(at, dot);
+            sim.seed(seed);
+            let mut twin = sim.clone();
+            let own = twin.initial_orientation(None, None).unwrap();
+            let shape = twin.initial_orientation(None, Some(Dir::Up)).unwrap();
+            let mut want: Vec<_> = UPDATE_ORDER.iter().map(|&d| (at.offset(d), own.with_front(d).index())).collect();
+            for d in [Dir::East, Dir::South, Dir::West] {
+                let toward = shape.with_front(d);
+                let dirs = UPDATE_ORDER.iter().filter(|&&e| e != d.opposite());
+                want.extend(dirs.map(|&e| (at.offset(d).offset(e), toward.with_front(e).index())));
+            }
+            assert!(sim.wire_use(dot, at));
+            let heard: Vec<_> = sim.up.heard.iter().map(|h| (h.0, h.2.unwrap().index())).collect();
+            assert_eq!(heard, want);
+            assert_eq!(sim.random.next_long(), twin.random.next_long());
+        }
+    }
+
     /// `MultiNeighborUpdate.runNext` draws for an update that came without an orientation, once.
     #[test]
     fn a_bare_update_draws_one_orientation_away_from_the_side_it_skips() {
