@@ -79,20 +79,23 @@ impl Sim {
     fn tick_delay(&self, kind: FluidKind) -> i32 {
         match kind {
             FluidKind::Water => 5,
+            FluidKind::Lava if self.dimension_type().fast_lava => 10,
             FluidKind::Lava => 30,
         }
     }
 
-    fn drop_off(kind: FluidKind) -> i32 {
+    fn drop_off(&self, kind: FluidKind) -> i32 {
         match kind {
             FluidKind::Water => 1,
+            FluidKind::Lava if self.dimension_type().fast_lava => 1,
             FluidKind::Lava => 2,
         }
     }
 
-    fn slope_find_distance(kind: FluidKind) -> i32 {
+    fn slope_find_distance(&self, kind: FluidKind) -> i32 {
         match kind {
             FluidKind::Water => 4,
+            FluidKind::Lava if self.dimension_type().fast_lava => 4,
             FluidKind::Lava => 2,
         }
     }
@@ -244,7 +247,7 @@ impl Sim {
         if Self::same_kind(self.fluid(above), kind) && self.can_pass_wall(Dir::Up, s, above) {
             return Some(Fluid::flowing(kind, 8, true));
         }
-        let amount = highest as i32 - Self::drop_off(kind);
+        let amount = highest as i32 - self.drop_off(kind);
         (amount > 0).then(|| Fluid::flowing(kind, amount as u8, false))
     }
 
@@ -261,7 +264,7 @@ impl Sim {
                 if self.is_hole(kind, ts, self.get(tp.below())) {
                     return pass;
                 }
-                if pass < Self::slope_find_distance(kind) {
+                if pass < self.slope_find_distance(kind) {
                     lowest = lowest.min(self.slope_distance(kind, tp, pass + 1, d.opposite(), ts));
                 }
             }
@@ -381,7 +384,7 @@ impl Sim {
     }
 
     fn spread_to_sides(&mut self, pos: Pos, f: Fluid, s: StateId) {
-        let n = if f.falling { 7 } else { f.amount as i32 - Self::drop_off(f.kind) };
+        let n = if f.falling { 7 } else { f.amount as i32 - self.drop_off(f.kind) };
         if n > 0 {
             for (d, nf) in self.get_spread(f.kind, pos, s) {
                 let np = pos.offset(d);
@@ -405,6 +408,10 @@ impl Sim {
                 self.place_liquid(pos, s, t);
             }
             return;
+        }
+        // `WaterFluid.beforeDestroyingBlock`: water washes the block's drops out; lava burns them.
+        if kind == FluidKind::Water && !self.is_air(s) && self.p.kind(s) != Kind::Liquid {
+            self.drop_at(pos, s);
         }
         self.set_block(pos, self.legacy_block(target), flag::ALL);
     }
