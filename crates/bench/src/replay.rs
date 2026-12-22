@@ -3,13 +3,15 @@
 use crate::{Done, Event, Mismatch, Op, Setup, Start, World, compare, slots_of};
 use anyhow::{Context, Result};
 use rdk_core::{Difference, Pos, Volume, diff};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// What a list of operations led to on one side.
 #[derive(Clone, Debug)]
 pub struct Replay {
     /// When it started, for the other side to start alike.
     pub start: Start,
+    /// The entity ids the game gave to what was summoned, for the simulator to give out too.
+    pub ids: VecDeque<u64>,
     pub done: Vec<Done>,
     pub events: Vec<Event>,
     /// The area of the setup at the end.
@@ -25,7 +27,14 @@ pub fn replay<'a>(w: &mut World, setup: &Setup, ops: impl IntoIterator<Item = &'
     for (i, op) in ops.into_iter().enumerate() {
         done.push(w.run(op).with_context(|| format!("step {i}"))?);
     }
-    Ok(Replay { start, done, events: w.changes()?, end: w.volume(setup.area)?, notes: w.take_notes() })
+    Ok(Replay {
+        start,
+        ids: w.ids.clone(),
+        done,
+        events: w.changes()?,
+        end: w.volume(setup.area)?,
+        notes: w.take_notes(),
+    })
 }
 
 /// How the game's run and the simulator's differ.

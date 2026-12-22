@@ -80,6 +80,29 @@ enum Side<'a> {
     Sim { sim: Box<Sim>, seed: u64, starts: VecDeque<Start>, player: Option<u64>, opener: Option<u64> },
 }
 
+/// What a pasted entity loads, and where its feet go when `0 0 0` lies at `o`.
+///
+/// As `StructureTemplate.placeEntities`: a copy is an entity of its own, and what hangs on a block
+/// hangs where it is put.
+fn pasted(e: &rdk_core::Entity, o: Pos) -> (Nbt, [f64; 3]) {
+    let mut m = match &e.nbt {
+        Some(Nbt::Compound(m)) => m.clone(),
+        _ => HashMap::new(),
+    };
+    let at = abs3(e.pos, o);
+    let id = if e.id.contains(':') { e.id.clone() } else { format!("minecraft:{}", e.id) };
+    m.insert("id".into(), Nbt::String(id));
+    m.insert("Pos".into(), Nbt::List(at.iter().map(|v| Nbt::Double(*v)).collect()));
+    m.remove("UUID");
+    // `TileX` and the like are `block_pos` before 1.21.5.
+    let older = ["TileX", "TileY", "TileZ"].map(|k| m.remove(k).is_some()).contains(&true);
+    if older || m.contains_key("block_pos") {
+        let [x, y, z] = at.map(|v| v.floor() as i32);
+        m.insert("block_pos".into(), Nbt::IntArray(rdk_core::nbt::IntArray::new(vec![x, y, z])));
+    }
+    (Nbt::Compound(m), at)
+}
+
 /// A world on one of the two sides.
 pub struct World<'a> {
     side: Side<'a>,
@@ -102,7 +125,12 @@ pub struct World<'a> {
 /// A world to go back to, from [`World::save`].
 #[derive(Clone)]
 pub enum Saved {
-    Sim { sim: Box<Sim>, player: Option<u64>, opener: Option<u64>, seen: Vec<Event> },
+    Sim {
+        sim: Box<Sim>,
+        player: Option<u64>,
+        opener: Option<u64>,
+        seen: Vec<Event>,
+    },
     /// A snapshot the bench mod keeps.
     Game(u64),
 }
@@ -771,22 +799,7 @@ impl<'a> World<'a> {
         }
         let mut failed = Vec::new();
         for e in &v.entities {
-            let mut m = match &e.nbt {
-                Some(Nbt::Compound(m)) => m.clone(),
-                _ => HashMap::new(),
-            };
-            let id = if e.id.contains(':') { e.id.clone() } else { format!("minecraft:{}", e.id) };
-            m.insert("id".into(), Nbt::String(id));
-            // As `StructureTemplate.placeEntities`: a copy is an entity of its own, and what hangs
-            // on a block hangs where it is put.
-            m.remove("UUID");
-            // `TileX` and the like are `block_pos` before 1.21.5.
-            let older = ["TileX", "TileY", "TileZ"].map(|k| m.remove(k).is_some()).contains(&true);
-            if older || m.contains_key("block_pos") {
-                let q = Pos::new(e.pos[0].floor() as i32, e.pos[1].floor() as i32, e.pos[2].floor() as i32) + o;
-                m.insert("block_pos".into(), Nbt::IntArray(rdk_core::nbt::IntArray::new(vec![q.x, q.y, q.z])));
-            }
-            let (tag, at) = (Nbt::Compound(m), abs3(e.pos, o));
+            let (tag, at) = pasted(e, o);
             let made = match &mut self.side {
                 Side::Game { server, .. } => server
                     .call("summon", json!({ "entity": e.id, "pos": at, "nbt": encode_nbt(&tag)? }))
@@ -1080,18 +1093,15 @@ mod tests {
 
     /// `BlockAttachedEntity` reads `block_pos`, which files from before 1.21.5 do not have.
     #[test]
-    fn an_item_frame_from_an_older_file_hangs_where_it_is_pasted() {
-        let data = crate::game_data("josanism").unwrap();
-        let mut v = Volume::new(Area::new(Pos::ZERO, Pos::new(1, 0, 0)));
-        v.set(Pos::ZERO, BlockState::new("stone"));
-        let tag = "{Facing:5b,TileX:812,TileY:70,TileZ:-33}";
-        let nbt = Some(rdk_core::nbt::from_snbt(tag).unwrap());
-        v.entities.push(rdk_core::Entity { id: "item_frame".into(), pos: [1.03125, 0.5, 0.5], uuid: None, nbt });
-        let mut w = World::sim(data, 1, Vec::new());
-        w.reset(&Setup::new((-3, 0, -3), (4, 4, 3))).unwrap();
-        assert_eq!(w.paste(&v).unwrap(), Vec::<String>::new());
-        w.tick(210).unwrap();
-        let left: Vec<String> = w.entities(v.area.grow(1)).unwrap().into_iter().map(|e| e.id).collect();
-        assert_eq!(left, ["item_frame"], "it stays on the stone");
+    fn what_hangs_on_a_block_is_told_where_it_is_pasted() {
+        for old in ["TileX:812,TileY:70,TileZ:-33", "block_pos:[I;812,70,-33]"] {
+            let tag = format!("{{Facing:5b,Pos:[812.03d,70.5d,-32.5d],UUID:[I;1,2,3,4],{old}}}");
+            let nbt = Some(rdk_core::nbt::from_snbt(&tag).unwrap());
+            let frame = rdk_core::Entity { id: "item_frame".into(), pos: [1.03125, 0.5, -0.5], uuid: None, nbt };
+            let (tag, at) = pasted(&frame, Pos::new(10, 60, 10));
+            assert_eq!(at, [11.03125, 60.5, 9.5]);
+            let want = "{Facing:5b,id:\"minecraft:item_frame\",Pos:[11.03125d,60.5d,9.5d],block_pos:[I;11,60,9]}";
+            assert_eq!(tag, rdk_core::nbt::from_snbt(want).unwrap(), "{old}");
+        }
     }
 }
