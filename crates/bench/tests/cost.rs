@@ -260,7 +260,7 @@ fn each_rig_does_its_work() {
         ("covered hoppers", (Work::HopperIdle, "hopper", 256.0)),
         ("hoppers that pass items on", (Work::HopperMoved, "hopper", 30.0)),
         ("full hoppers", (Work::HopperBlocked, "hopper", 256.0)),
-        ("hoppers offered what they do not take", (Work::ItemOffer, "hopper", 256.0 * 27.0)),
+        ("hoppers offered what they do not take", (Work::ItemOffer, "hopper", 64.0 * 27.0)),
         ("locked hoppers", (Work::HopperLocked, "hopper", 256.0)),
         ("hopper clocks", (Work::HopperMoved, "hopper", 1.0)),
         ("observer clocks", (Work::BlockTick, "observer", 1.0)),
@@ -535,13 +535,13 @@ fn calibrates_on_the_real_game() {
     let inst = Instance::prepare(&home, &profile, &mut |m| eprintln!("{m}")).expect("instance");
     let mut server = Server::launch(&inst, &mut |m| eprintln!("{m}")).expect("server");
     let began = std::time::Instant::now();
-    let mut run = |list: Vec<(&'static str, Job)>| -> Vec<(Sample, Timing)> {
+    let mut run = |list: &[(&'static str, Job)]| -> Vec<(Sample, Timing)> {
         let all = list.len();
         let mut done = Vec::new();
-        for (i, (name, job)) in list.into_iter().enumerate() {
+        for (i, (name, job)) in list.iter().enumerate() {
             let from = std::time::Instant::now();
-            let l = load(&job);
-            let t = time(&mut server, &data(), &job, &plan(&job)).expect(name);
+            let l = load(job);
+            let t = time(&mut server, &data(), job, &plan(job)).expect(name);
             let s = Sample::new(name, &l, &t);
             eprintln!(
                 "{}/{all} {name}: {:.0} ns a tick, give or take {:.0}{}; took {:.0} s, {:.0} s in all; {:?} {:?}",
@@ -558,9 +558,19 @@ fn calibrates_on_the_real_game() {
         }
         done
     };
-    let samples = run(rigs());
+    let (rigs, proofs) = (rigs(), proofs());
+    let list: Vec<_> = rigs.iter().chain(&proofs).cloned().collect();
+    let mut samples = run(&list);
+    // Other programs come and go in minutes, so what they spoilt is timed again after the rest.
+    for _ in 0..2 {
+        let spoilt: Vec<usize> = (0..list.len()).filter(|&i| !samples[i].1.doubts.is_empty()).collect();
+        eprintln!("{} of {} are doubtful", spoilt.len(), list.len());
+        let again = run(&spoilt.iter().map(|&i| list[i].clone()).collect::<Vec<_>>());
+        spoilt.into_iter().zip(again).for_each(|(i, s)| samples[i] = s);
+    }
+    let proven: Vec<Sample> = samples.split_off(rigs.len()).into_iter().map(|(s, _)| s).collect();
     let mut rates = Rates::fit(samples.iter().map(|(s, t)| (s.clone(), t)).collect()).expect("rates");
-    rates.prove(&run(proofs()).into_iter().map(|(s, _)| s).collect::<Vec<_>>());
+    rates.prove(&proven);
     eprintln!("{:#?}\nentangled: {:?}", rates.ns, rates.entangled);
     for (s, _) in &samples {
         let reckoned: f64 = s.work.iter().map(|(w, n)| n * rates.ns[w]).sum();

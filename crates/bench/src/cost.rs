@@ -911,7 +911,7 @@ pub fn rigs() -> Vec<(&'static str, Job)> {
             let full = stocked("barrel", 27, "stone", 64);
             vec![fill(n, 1, &full), fill(n, 2, &stocked("hopper[facing=down]", 5, "dirt", 1)), fill(n, 3, "stone")]
         }),
-        ("hoppers offered what they do not take", 16, |n| {
+        ("hoppers offered what they do not take", 8, |n| {
             let above = stocked("barrel", 27, "stone", 1);
             vec![fill(n, 1, &stocked("hopper[facing=down]", 5, "dirt", 1)), fill(n, 2, &above)]
         }),
