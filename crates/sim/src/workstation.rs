@@ -191,6 +191,15 @@ impl Sim {
         match self.menu(i).map(|m| m.kind) {
             Some(Kind::Smithing) => self.note_no_recipes(i, "smithing_"),
             Some(Kind::Stonecutter) => self.note_no_recipes(i, "stonecutting"),
+            Some(Kind::Anvil) => self.note_no_component(i, "minecraft:repairable", "what repairs an item is vanilla's"),
+            Some(Kind::Loom) => {
+                self.note_no_component(i, "minecraft:dye", "an item is the dye its id says");
+                self.note_no_component(
+                    i,
+                    "minecraft:provides_banner_patterns",
+                    "a banner pattern gives the patterns its id says",
+                );
+            }
             _ => {}
         }
     }
@@ -534,6 +543,14 @@ impl Sim {
         if !self.p.data.recipes.iter().any(has) {
             let at = self.entities[i].block_pos();
             self.note(at, format!("the game data has no {} recipes, so nothing is made", kind.trim_end_matches('_')));
+        }
+    }
+
+    /// Notes that no item's own `key` component is in the game data, and what is taken instead.
+    fn note_no_component(&mut self, i: usize, key: &str, instead: &str) {
+        if !self.p.data.has_component_defaults(key) {
+            let at = self.entities[i].block_pos();
+            self.note(at, format!("the game data has no `{key}` components, so {instead}; dump the data again"));
         }
     }
 

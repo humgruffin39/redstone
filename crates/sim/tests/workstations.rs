@@ -522,3 +522,31 @@ fn missing_recipes_are_noted() {
         }
     }
 }
+
+/// Without the items' own components the simulator's stand-ins are used, which is noted when the
+/// menu opens.
+#[test]
+fn missing_components_are_noted() {
+    let own = [
+        ("diamond_sword", "repairable", serde_json::json!({ "items": "minecraft:stick" })),
+        ("red_dye", "dye", serde_json::json!("red")),
+        ("creeper_banner_pattern", "provides_banner_patterns", serde_json::json!("#minecraft:pattern_item/creeper")),
+    ];
+    let mut bare = read();
+    for it in &mut bare.items {
+        for k in ["repairable", "dye", "provides_banner_patterns"] {
+            it.components.remove(&format!("minecraft:{k}"));
+        }
+    }
+    let bare = Arc::new(bare);
+    for (block, keys) in [("anvil", vec!["repairable"]), ("loom", vec!["dye", "provides_banner_patterns"])] {
+        for (d, missing) in [(dumped(&own, &[]), false), (bare.clone(), true)] {
+            let mut sim = sim_with(d);
+            open(&mut sim, block, false, &[]);
+            for k in &keys {
+                let what = format!("`minecraft:{k}` components");
+                assert_eq!(sim.notes().iter().any(|n| n.what.contains(&what)), missing, "{block} {k}");
+            }
+        }
+    }
+}

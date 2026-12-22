@@ -362,6 +362,21 @@ fn dumped_structures_say_what_spawns_in_them() {
     assert_eq!(kinds(json!({ "spawn_overrides": {}, "terrain_adaptation": "bury" })), ["minecraft:creeper"]);
 }
 
+/// A structure keeps its own namespace, and one the game data does not have is noted.
+#[test]
+fn a_structure_is_found_by_its_whole_id() {
+    let mut d = made_data(json!({ "monster": one("minecraft:creeper", 4) }), json!({}), MONSTERS);
+    d.structures = vec![("pack:keep".into(), json!({ "spawn_overrides": {}, "terrain_adaptation": "bury" }))];
+    let mut s = world_with(Arc::new(d), MIDNIGHT, 2, |_| {});
+    let block = Area::new(Pos::new(48, FLOOR, 0), Pos::new(48, FLOOR, 0));
+    let noted = |s: &Sim| s.notes().iter().any(|n| n.what.contains("does not have the structure"));
+    s.add_generated_structure("pack:keep", vec![block]);
+    assert_eq!((s.generated_structures()[0].id.as_str(), noted(&s)), ("pack:keep", false));
+    assert_eq!(s.generated_structures()[0].bounds.min, Pos::new(36, FLOOR - 12, -12));
+    s.add_generated_structure("fortress", vec![block]);
+    assert_eq!((s.generated_structures()[1].id.as_str(), noted(&s)), ("minecraft:fortress", true));
+}
+
 /// Without the biome in the game data nothing spawns, and a note says why; each note is made
 /// once, however many spots are tried.
 #[test]

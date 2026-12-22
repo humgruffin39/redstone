@@ -394,9 +394,13 @@ impl Sim {
     /// spawns there over the biome's. False for no pieces.
     pub fn add_generated_structure(&mut self, id: &str, pieces: Vec<Area>) -> bool {
         let Some(&first) = pieces.first() else { return false };
-        let id = format!("minecraft:{}", id.trim_start_matches("minecraft:"));
+        let id = if id.contains(':') { id.to_string() } else { format!("minecraft:{id}") };
         let all = pieces.iter().skip(1).fold(first, |a, b| a.union(b));
         let dumped = self.p.data.structures.iter().find(|(s, _)| *s == id).map(|(_, v)| dumped_structure(v));
+        if dumped.is_none() {
+            let what = format!("the game data does not have the structure {id}, so what spawns in it is vanilla's, if it is one of vanilla's");
+            self.note(first.min, what);
+        }
         let (overrides, m) = dumped.unwrap_or_else(|| (spawn_overrides(&id), bounds_margin(&id)));
         let m = Pos::new(m, m, m);
         let bounds = Area::new(all.min - m, all.max + m);
