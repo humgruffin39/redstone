@@ -531,6 +531,7 @@ impl Sim {
             p.data.states.iter().map(|s| s.flags & rdk_core::data::flags::RANDOM_TICKS != 0).collect();
         let world = world::Blocks::new(p.t.air, p.t.void_air, random_ticks);
         let light = light::Light::new(&p.data, p.t.air);
+        let day = time::Day::new(rules.dimension);
         Sim {
             p,
             rules,
@@ -577,7 +578,7 @@ impl Sim {
             noclip: None,
             player: using::Player::default(),
             acting: None,
-            day: time::Day::default(),
+            day,
             weather: weather::Weather::default(),
             path_types: Default::default(),
             poi: Default::default(),

@@ -281,7 +281,13 @@ impl MobKind for Strider {
         let uid = sim.entities[i].uid;
         // RANDOM: `random.nextInt(30) == 0` on `level.getRandom()`, then (when monsters spawn)
         // the jockey; else `random.nextInt(10) == 0`.
-        let piglin = sim.random.next_int(30) == 0 && sim.rule_on("spawn_monsters", true) && sim.difficulty_id() != 0;
+        let piglin = sim.random.next_int(30) == 0 && sim.spawning_monsters();
+        if piglin && sim.difficulty_id() == 0 {
+            // `EntityType.create` gives no zombified piglin on peaceful: no draw, and the group
+            // data stays what it was.
+            sim.mob_finalize_spawn(i, reason);
+            return;
+        }
         if piglin {
             // RANDOM: `Zombie.getSpawnAsBabyOdds(random)`: `random.nextFloat() < 0.05F`.
             let baby = sim.random.next_float() < 0.05;

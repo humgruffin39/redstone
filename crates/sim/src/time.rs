@@ -1,4 +1,4 @@
-//! The time of day, for the overworld: the overworld clock
+//! The time of day: the overworld clock
 //! (`ServerClockManager`), the environment attributes that follow it (`EnvironmentAttributeSystem`
 //! with `Timelines.OVERWORLD_DAY`), the sky darkness (`Level.updateSkyBrightness`), and the blocks
 //! that read them: the daylight detector and the creaking heart.
@@ -19,12 +19,14 @@
 //! `in_overworld`: `villager_schedule`, `day`, `moon` and `early_game`) only `day` has tracks for
 //! the attributes copied here, and the overworld dimension type sets none of them. No vanilla
 //! biome sets them either, so none is affected by position and each is read as
-//! `getDimensionValue`. The weather layer (`WeatherAttributes`) reads the level's rain and thunder
+//! `getDimensionValue`. The Nether and the End have only `villager_schedule` of them and no weather
+//! layer. The weather layer (`WeatherAttributes`) reads the level's rain and thunder
 //! levels, which [`weather`](crate::weather) keeps; it darkens the sky and keeps bees in.
 
 use crate::Sim;
 use crate::mob::brain::{Activity, Schedule};
 use crate::blocks::P;
+use crate::dimension::Dimension;
 use crate::level::flag;
 use rdk_core::Pos;
 use rdk_core::data::StateId;
@@ -675,6 +677,23 @@ impl Env {
         }
     }
 
+    /// The layers of `dimension`. The Nether's and the End's timelines are only `#universal`, the
+    /// villagers' schedule, and neither has weather (`Level.canHaveWeather`), so every other
+    /// attribute keeps its default or the dimension type's value.
+    fn of(dimension: Dimension) -> Env {
+        let mut env = Env::overworld();
+        if dimension != Dimension::Overworld {
+            env.sky_light_level = ValueSampler::new(dimension.kind().sky_light_level, Vec::new(), sky_light_range);
+            env.sun_angle.layers.clear();
+            env.eyeblossom_open.layers.clear();
+            env.creaking_active.layers.clear();
+            env.bees_stay_in_hive.layers.clear();
+            env.monsters_burn.layers.clear();
+            env.turtle_egg_hatch_chance.layers.clear();
+        }
+        env
+    }
+
     /// `EnvironmentAttributeSystem.invalidateTickCache`.
     pub(crate) fn invalidate_tick_cache(&mut self) {
         self.sky_light_level.invalidate_tick_cache();
@@ -689,7 +708,7 @@ impl Env {
     }
 }
 
-/// The overworld's clock, attributes and sky darkness.
+/// The overworld's clock, and the dimension's attributes and sky darkness.
 #[derive(Clone, Debug)]
 pub(crate) struct Day {
     clock: Clock,
@@ -698,19 +717,18 @@ pub(crate) struct Day {
     sky_darken: i32,
 }
 
-impl Default for Day {
-    fn default() -> Day {
-        let mut day = Day { clock: Clock::default(), env: Env::overworld(), sky_darken: 0 };
-        // `ServerLevel`'s constructor ends with `updateSkyBrightness`.
-        day.update_sky_brightness(CLEAR);
-        day
-    }
-}
-
 /// No rain and no thunder: a new level's weather.
 pub(crate) const CLEAR: Weather = Weather { rain_level: 0.0, thunder_level: 0.0 };
 
 impl Day {
+    /// A new world's, in `dimension`.
+    pub(crate) fn new(dimension: Dimension) -> Day {
+        let mut day = Day { clock: Clock::default(), env: Env::of(dimension), sky_darken: 0 };
+        // `ServerLevel`'s constructor ends with `updateSkyBrightness`.
+        day.update_sky_brightness(CLEAR);
+        day
+    }
+
     /// `Level.updateSkyBrightness`.
     fn update_sky_brightness(&mut self, weather: Weather) {
         let level = self.env.sky_light_level.dimension_value(self.clock.total_ticks, weather);
@@ -1039,7 +1057,7 @@ mod tests {
 
     #[test]
     fn the_attributes_follow_the_game_through_the_day() {
-        let mut day = Day::default();
+        let mut day = Day::new(Dimension::Overworld);
         for &(clock, sun, sky, turtle, eyeblossom) in ROWS {
             day.clock.total_ticks = clock;
             day.env.invalidate_tick_cache();
@@ -1061,7 +1079,7 @@ mod tests {
 
     #[test]
     fn a_value_is_kept_until_the_cache_is_emptied() {
-        let mut day = Day::default();
+        let mut day = Day::new(Dimension::Overworld);
         let noon = day.env.sky_light_level.dimension_value(6000, CLEAR);
         assert_eq!(day.env.sky_light_level.dimension_value(18000, CLEAR), noon);
         day.env.invalidate_tick_cache();

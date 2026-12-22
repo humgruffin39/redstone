@@ -2,6 +2,7 @@
 //! `Mob`, for the kinds whose classes include them.
 
 use crate::Sim;
+use crate::dimension::LightTest;
 use crate::entity::EntityKind;
 use crate::living::Slot;
 
@@ -536,21 +537,26 @@ impl Sim {
         }
     }
 
-    /// `Monster.isDarkEnoughToSpawn`: sky light under a draw, block light, then the raw
-    /// brightness under the dimension's monster spawn light test (overworld: uniform 0 to 7).
+    /// `Monster.isDarkEnoughToSpawn`: sky light under a draw, block light within the dimension's
+    /// limit, then the raw brightness under its monster spawn light test (overworld: uniform 0
+    /// to 7).
     pub fn monster_dark_enough_to_spawn(&mut self, pos: Pos) -> bool {
         // RANDOM: `level.getBrightness(LightLayer.SKY, pos) > random.nextInt(32)`.
         if self.sky_light(pos) > self.random.next_int(32) {
             return false;
         }
-        // The overworld's `monsterSpawnBlockLightLimit` is 0.
-        if self.block_light(pos) > 0 {
+        let limit = self.dimension_type().monster_spawn_block_light_limit;
+        if limit < 15 && self.block_light(pos) > limit {
             return false;
         }
         // `isThundering() ? getMaxLocalRawBrightness(pos, 10) : getMaxLocalRawBrightness(pos)`.
         let br = if self.is_thundering() { self.raw_brightness(pos, 10) } else { self.light_magic_brightness(pos) };
-        // RANDOM: `dimensionType.monsterSpawnLightTest().sample(random)`: `UniformInt.of(0, 7)`.
-        br <= self.random.next_int_between(0, 7)
+        // RANDOM: `dimensionType.monsterSpawnLightTest().sample(random)`: a `UniformInt` draws, a
+        // `ConstantInt` does not.
+        br <= match self.dimension_type().monster_spawn_light_test {
+            LightTest::Uniform(min, max) => self.random.next_int_between(min, max),
+            LightTest::Constant(n) => n,
+        }
     }
 
     fn light_magic_brightness(&self, pos: Pos) -> i32 {

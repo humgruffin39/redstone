@@ -274,9 +274,19 @@ impl Sim {
     fn is_dark_enough_to_spawn(&mut self, pos: Pos) -> bool {
         let brightness =
             if self.is_thundering() { self.raw_brightness(pos, 10) } else { self.max_local_raw_brightness(pos) };
-        // The sky light draw decides only with some sky light, the brightness draw only from 1 to
-        // 7; any block light refuses outright.
-        if self.block_light(pos) == 0 && brightness <= 7 && (self.sky_light(pos) > 0 || brightness > 0) {
+        // The sky light draw decides only with some sky light, the brightness draw only within a
+        // uniform test's range (1 to 7 in the overworld); block light over the limit refuses
+        // outright.
+        let kind = self.dimension_type();
+        let limit = kind.monster_spawn_block_light_limit;
+        let (min, max) = match kind.monster_spawn_light_test {
+            crate::dimension::LightTest::Uniform(min, max) => (min, max),
+            crate::dimension::LightTest::Constant(n) => (n, n),
+        };
+        if (limit >= 15 || self.block_light(pos) <= limit)
+            && brightness <= max
+            && (self.sky_light(pos) > 0 || brightness > min && min < max)
+        {
             self.chance(pos, "whether it is dark enough for a monster to spawn is drawn by chance");
         }
         self.monster_dark_enough_to_spawn(pos)

@@ -3,7 +3,7 @@
 
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Pos};
-use rdk_sim::{Climate, Dimension, MobOptions, Rules, Sim, TemperatureModifier};
+use rdk_sim::{Climate, Dimension, MobOptions, Rules, Sim, SpawnReason, TemperatureModifier};
 use rdk_sim::mob::goal::Goal;
 use rdk_sim::mob::goals::RestrictSunGoal;
 use serde_json::json;
@@ -147,6 +147,93 @@ fn it_is_never_bright_outside_where_time_is_fixed() {
     };
     assert!(restricts(Dimension::Overworld));
     assert!(!restricts(Dimension::TheEnd));
+}
+
+/// A world of `dimension` with a stone floor from -12 to 12 at y 10, its clock at `clock`.
+fn floor(dimension: Dimension, clock: i64) -> Sim {
+    let mut sim = Sim::new(data(), rules(dimension));
+    sim.seed(1);
+    sim.start_at(1, clock);
+    let stone = data().id_of(&BlockState::parse("stone").unwrap()).unwrap();
+    for x in -12..=12 {
+        for z in -12..=12 {
+            sim.put(Pos::new(x, 10, z), stone);
+        }
+    }
+    sim
+}
+
+/// `LevelLightEngine` has no sky engine without `hasSkyLight`; `Level.updateSkyBrightness` reads
+/// `SKY_LIGHT_LEVEL`, 4 in the Nether and 15 in the End, where no timeline or weather changes it.
+#[test]
+fn sky_light_and_its_darkness_follow_the_dimension() {
+    let pos = Pos::new(0, 11, 0);
+    for (dimension, sky, by_day, by_night) in
+        [(Dimension::Overworld, 15, 0, 11), (Dimension::TheNether, 0, 11, 11), (Dimension::TheEnd, 15, 0, 0)]
+    {
+        for (clock, darken) in [(6000, by_day), (18000, by_night)] {
+            let mut sim = floor(dimension, clock);
+            assert_eq!(sim.sky_darken(), darken, "{dimension:?} at {clock}");
+            sim.run(1);
+            assert_eq!(sim.sky_darken(), darken, "{dimension:?} at {clock}");
+            assert_eq!(sim.sky_light(pos), sky);
+            assert_eq!(sim.can_see_sky(pos), sky == 15);
+            assert_eq!(sim.raw_brightness(pos, 0), sky);
+        }
+    }
+}
+
+/// `MONSTERS_BURN` is true only by the overworld's day (`Timelines.OVERWORLD_DAY`).
+#[test]
+fn a_zombie_burns_only_under_the_overworld_s_sun() {
+    let burnt = |dimension| {
+        let mut sim = floor(dimension, 6000);
+        let opts = MobOptions { no_ai: true, persistent: true, reason: None, ..Default::default() };
+        let z = sim.summon_mob("zombie", [0.5, 11.0, 0.5], &opts).expect("a zombie");
+        sim.run(200);
+        sim.living_by_id(z).is_none_or(|l| l.health < 20.0)
+    };
+    assert_eq!(Dimension::ALL.map(burnt), [true, false, false]);
+}
+
+/// `Monster.isDarkEnoughToSpawn` in the Nether: a block light limit of 15 refuses nothing, and
+/// `ConstantInt.of(7)` allows a brightness up to 7 without a draw.
+#[test]
+fn nether_monsters_spawn_in_a_light_of_seven() {
+    let mut sim = floor(Dimension::TheNether, 6000);
+    let glowstone = data().id_of(&BlockState::parse("glowstone").unwrap()).unwrap();
+    sim.put(Pos::new(0, 11, 0), glowstone);
+    for light in 4..=14 {
+        let pos = Pos::new(15 - light, 11, 0);
+        assert_eq!(sim.block_light(pos), light);
+        for _ in 0..40 {
+            let mut r = sim.level_random();
+            assert_eq!(sim.spawn_rules_allow("minecraft:wither_skeleton", SpawnReason::Natural, pos), light <= 7, "{light}");
+            r.next_int(32);
+            assert_eq!(sim.level_random().next_long(), r.next_long(), "one draw at {light}");
+        }
+    }
+}
+
+/// The same in the End: `ConstantInt.of(15)` allows any brightness of the sky, which refuses only
+/// by `15 > nextInt(32)`; a block light limit of 0 refuses the least block light.
+#[test]
+fn endermen_spawn_under_the_end_s_sky() {
+    let mut sim = floor(Dimension::TheEnd, 6000);
+    let pos = Pos::new(12, 11, 0);
+    let mut came = 0;
+    for _ in 0..200 {
+        let mut r = sim.level_random();
+        let dark = r.next_int(32) >= 15;
+        assert_eq!(sim.spawn_rules_allow("minecraft:enderman", SpawnReason::Natural, pos), dark);
+        assert_eq!(sim.level_random().next_long(), r.next_long());
+        came += dark as i32;
+    }
+    assert!((60..=150).contains(&came), "{came}");
+    let glowstone = data().id_of(&BlockState::parse("glowstone").unwrap()).unwrap();
+    sim.put(Pos::new(0, 11, 0), glowstone);
+    assert_eq!(sim.block_light(pos), 3);
+    assert!((0..40).all(|_| !sim.spawn_rules_allow("minecraft:enderman", SpawnReason::Natural, pos)));
 }
 
 /// `BaseFireBlock.inPortalDimension`: fire in an obsidian frame opens a portal in the overworld

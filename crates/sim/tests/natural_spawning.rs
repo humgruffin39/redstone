@@ -256,6 +256,40 @@ fn nothing_spawns_for_a_spectator() {
     assert!(mobs(&s).is_empty());
 }
 
+/// The chunks about a spectator raise the global cap (`getNaturalSpawnChunkCount`), unless
+/// `spectators_generate_chunks` is off: 70 zombies fill the cap of 289 chunks, not that of 578.
+#[test]
+fn a_spectator_s_chunks_raise_the_cap() {
+    let spawned = |rule: &str| {
+        let mut n = 0;
+        for seed in 0..10 {
+            let mut d = load();
+            let settings = json!({ "spawns_by_category": { "monster": one("minecraft:creeper", 4) }, "spawn_costs": {} });
+            let attributes = json!({ "minecraft:gameplay/natural_mob_spawns": { "modifier": "overlay", "argument": settings } });
+            d.biomes.insert("minecraft:test".into(), json!({ "has_precipitation": false, "temperature": 0.8, "attributes": attributes }));
+            d.registry_tags.insert("minecraft:worldgen/biome".into(), Default::default());
+            for (rule, on) in [("spawn_mobs", "true"), ("spawn_monsters", "true"), ("spectators_generate_chunks", rule)] {
+                d.settings.game_rules.insert(rule.into(), on.into());
+            }
+            let mut s = world_with(Arc::new(d), MIDNIGHT, seed, |_| {});
+            fill(&mut s, (30, FLOOR, -16), (61, FLOOR, 15), "stone");
+            player(&mut s, 0.5, 0.5);
+            s.add_player([2000.5, ON as f64, 0.5], &PlayerOptions { spectator: true, ..Default::default() });
+            // Far from the other player, whose own cap they leave alone; they despawn after the
+            // chunks of the first tick have counted them.
+            for k in 0..70 {
+                let opts = MobOptions { no_ai: true, reason: None, ..Default::default() };
+                s.summon_mob("minecraft:zombie", [1000.5 + k as f64, ON as f64, 0.5], &opts).unwrap();
+            }
+            s.tick();
+            n += mobs(&s).iter().filter(|m| m.1 == "minecraft:creeper").count();
+        }
+        n
+    };
+    assert_eq!(spawned("false"), 0);
+    assert!(spawned("true") > 0);
+}
+
 /// `PotentialCalculator`: with a charge of 0.7 and a budget of 0.15, as skeletons in a soul sand
 /// valley, one more fits only where 0.7 * sum(0.7 / distance) <= 0.15, over 3.27 blocks from any
 /// other.
@@ -442,6 +476,25 @@ fn categories_are_the_games() {
     );
 }
 
+/// `EntityType.getCategory`, as `EntityTypes` registers a few of each.
+#[test]
+fn types_are_in_the_game_s_categories() {
+    for (category, types) in [
+        (MobCategory::Monster, &["zombie", "slime", "phantom", "shulker", "zombified_piglin", "zombie_horse", "camel_husk"][..]),
+        (MobCategory::Creature, &["sheep", "strider", "skeleton_horse", "tadpole", "wandering_trader", "happy_ghast"]),
+        (MobCategory::Ambient, &["bat"]),
+        (MobCategory::Axolotls, &["axolotl"]),
+        (MobCategory::UndergroundWaterCreature, &["glow_squid"]),
+        (MobCategory::WaterCreature, &["dolphin", "nautilus", "squid"]),
+        (MobCategory::WaterAmbient, &["cod", "pufferfish", "salmon", "tropical_fish"]),
+        (MobCategory::Misc, &["villager", "iron_golem", "snow_golem", "copper_golem", "player", "item"]),
+    ] {
+        for t in types {
+            assert_eq!(MobCategory::of(&format!("minecraft:{t}")), category, "{t}");
+        }
+    }
+}
+
 /// The Nether's floor is at y 0 (`level.getMinY()`), from which `getRandomPosWithin` draws, and
 /// its custom spawners are none (`MinecraftServer.createLevels`).
 #[test]
@@ -457,4 +510,41 @@ fn the_nether_spawns_from_its_own_floor() {
     // Half the spots drawn between 0 and 1 are on the floor; between -64 and 1 one in 66 is.
     assert!(all.len() > 15, "{}", all.len());
     assert!(all.iter().all(|m| m.1 == "minecraft:magma_cube"));
+}
+
+/// Lit by lava or fire, the Nether still spawns monsters: a block light up to 7 passes, with no
+/// sky light to refuse some of them.
+#[test]
+fn the_nether_spawns_monsters_in_dim_light() {
+    let spawns = json!({ "monster": one("minecraft:wither_skeleton", 4) });
+    let mut s = world_with(data(spawns, json!({}), MONSTERS), NOON, 6, |r| r.dimension = rdk_sim::Dimension::TheNether);
+    fill(&mut s, (30, 0, -16), (61, 0, 15), "netherrack");
+    // Magma blocks light the blocks above them to 2 and those next to that to 1.
+    for x in (30..=61).step_by(2) {
+        fill(&mut s, (x, 0, -16), (x, 0, 15), "magma_block");
+    }
+    s.add_player([0.5, 1.0, 0.5], &PlayerOptions { creative: true, ..Default::default() });
+    s.tick();
+    assert!((30..=61).all(|x| (1..=7).contains(&s.block_light(Pos::new(x, 1, 0)))));
+    for _ in 0..40 {
+        s.tick();
+    }
+    let n = mobs(&s).len();
+    assert!(n > 15, "{n}");
+}
+
+/// The End's open islands spawn endermen at any time of the overworld's day.
+#[test]
+fn the_end_spawns_endermen_under_its_sky() {
+    for clock in [NOON, MIDNIGHT] {
+        let spawns = json!({ "monster": one("minecraft:enderman", 4) });
+        let mut s = world_with(data(spawns, json!({}), MONSTERS), clock, 6, |r| r.dimension = rdk_sim::Dimension::TheEnd);
+        fill(&mut s, (30, 0, -16), (61, 0, 15), "end_stone");
+        s.add_player([0.5, 1.0, 0.5], &PlayerOptions { creative: true, ..Default::default() });
+        for _ in 0..40 {
+            s.tick();
+        }
+        let n = mobs(&s).iter().filter(|m| m.1 == "minecraft:enderman").count();
+        assert!(n > 10, "{n} at {clock}");
+    }
 }

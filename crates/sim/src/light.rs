@@ -868,8 +868,12 @@ impl Sim {
         self.light.borrow().block.st.value(pos)
     }
 
-    /// The sky light at `pos`: `getBrightness(LightLayer.SKY, pos)`.
+    /// The sky light at `pos`: `getBrightness(LightLayer.SKY, pos)`, 0 in a dimension without sky
+    /// light, whose `LevelLightEngine` has no sky engine.
     pub fn sky_light(&self, pos: Pos) -> i32 {
+        if !self.dimension_type().has_skylight {
+            return 0;
+        }
         self.update_light();
         self.light.borrow().sky.st.value(pos)
     }

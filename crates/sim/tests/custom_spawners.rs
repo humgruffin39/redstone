@@ -14,7 +14,7 @@ const NOON: i64 = 5 * 24000 + 6000;
 const MIDNIGHT: i64 = 5 * 24000 + 18000;
 
 /// Game data with the biome `minecraft:test`, in which nothing spawns by itself, and with the
-/// game rules `on` true and the other spawning rules false.
+/// game rules `on` true and the other spawning rules false; `hard` in `on` is the difficulty.
 fn data(on: &[&str]) -> Arc<GameData> {
     static MADE: Mutex<BTreeMap<String, Arc<GameData>>> = Mutex::new(BTreeMap::new());
     let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
@@ -31,6 +31,9 @@ fn data(on: &[&str]) -> Arc<GameData> {
             d.registry_tags.insert("minecraft:worldgen/biome".into(), tags.into_iter().collect());
             for rule in ["spawn_mobs", "spawn_monsters", "spawn_phantoms", "spawn_patrols", "spawn_wandering_traders"] {
                 d.settings.game_rules.insert(rule.into(), on.contains(&rule).to_string());
+            }
+            if on.contains(&"hard") {
+                d.settings.difficulty = "hard".into();
             }
             Arc::new(d)
         })
@@ -115,6 +118,31 @@ fn a_new_phantom_delay_is_drawn_at_the_first_tick() {
         r.next_int(1 << 20);
     }
     assert_eq!(after.iter().position(|l| *l == next(&a).next_long()), Some(1));
+}
+
+/// Each delay is `(60 + nextInt(60)) * 20` ticks: phantoms come only at ticks a multiple of 20
+/// after the last draw, and the second draw is 1200 to 2380 ticks after the count began.
+#[test]
+fn phantoms_wait_one_to_two_minutes() {
+    let on = &["spawn_mobs", "spawn_monsters", "spawn_phantoms", "hard"];
+    let mut second = Vec::new();
+    for seed in 0..4 {
+        let (mut s, p) = world(on, "test", MIDNIGHT + 1, seed);
+        assert!(s.set_player_time_since_rest(p, 1_000_000_000));
+        let mut seen = std::collections::BTreeSet::new();
+        for t in 1..=2380 {
+            s.tick();
+            let new = of(&s, "minecraft:phantom").into_iter().filter(|m| seen.insert(m.0)).count();
+            if new > 0 && t > 1 {
+                second.push(t);
+                break;
+            }
+        }
+    }
+    // On hard at least three draws in four bring some.
+    assert!(second.len() >= 2, "{second:?}");
+    assert!(second.iter().all(|t| t % 20 == 0 && *t >= 1200), "{second:?}");
+    assert!(second.iter().any(|t| *t != second[0]), "{second:?}");
 }
 
 /// `PatrolSpawner`: by day, one time in five when the timer ends, `ceil(effective difficulty) + 1`

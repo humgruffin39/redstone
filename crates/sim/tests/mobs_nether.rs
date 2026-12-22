@@ -361,6 +361,39 @@ fn a_spawned_strider_draws_for_a_rider_from_the_level() {
     assert!(t.sim.entities().iter().all(|e| t.sim.vehicle_of(e.uid) != Some(s)));
 }
 
+/// The rider needs `ServerLevel.isSpawningMonsters`, both `spawn_mobs` and `spawn_monsters`; else
+/// `nextInt(10)` is drawn. On peaceful `EntityType.create` gives none, and nothing more is drawn.
+#[test]
+fn a_strider_s_rider_needs_monsters_to_spawn() {
+    let run = |spawn_mobs: &str, difficulty: &str| {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+        let mut d = GameData::from_json(&std::fs::read_to_string(path).unwrap()).expect("game data");
+        d.settings.difficulty = difficulty.into();
+        d.settings.game_rules.insert("spawn_mobs".into(), spawn_mobs.into());
+        d.settings.game_rules.insert("spawn_monsters".into(), "true".into());
+        let rules = Rules::detect(&d);
+        let mut sim = Sim::new(Arc::new(d), rules);
+        // The first `nextInt(30)` is 0, the `nextInt(10)` after it is not.
+        let seed = (0..).find(|&seed| {
+            sim.seed(seed);
+            let mut r = sim.level_random();
+            r.next_int(30) == 0 && r.next_int(10) != 0
+        });
+        sim.seed(seed.unwrap());
+        let mut r = sim.level_random();
+        sim.summon_mob("strider", [0.5, 1.0, 0.5], &MobOptions::default()).expect("a strider");
+        r.next_int(30);
+        if spawn_mobs == "false" {
+            r.next_int(10);
+        }
+        mob_finalize(&mut r);
+        (sim.entities().len(), sim.level_random().next_long() == r.next_long())
+    };
+    assert_eq!(run("false", "easy"), (1, true));
+    assert_eq!(run("true", "peaceful"), (1, true));
+    assert_eq!(run("true", "easy").0, 2);
+}
+
 /// `LiquidBlock.getCollisionShape` with `Strider.getLiquidCollisionShape`: a strider stands on
 /// a lava source half a block up, warm (`isSuffocating` false), where it would sink otherwise.
 #[test]
