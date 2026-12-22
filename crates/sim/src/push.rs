@@ -211,7 +211,9 @@ impl Sim {
         let whole = Self::at_progress(pos, &bounds(&boxes), m);
         let area = minmax(&movement_area(&whole, d, dp), &whole);
         // `PushReaction.IGNORE_ENTITY` is passed by.
-        let found = self.entities_in(&area, |e| !crate::entity::ignores_pistons(e));
+        let mut found = self.entities_in(&area, |e| !crate::entity::ignores_pistons(e));
+        // `Level.getEntities(null, box)` passes spectators by.
+        found.retain(|&i| !self.is_spectator(i));
         let bounce = self.is(m.moved, self.p.t.slime);
         for i in found {
             if !self.entities[i].alive {

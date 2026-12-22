@@ -83,7 +83,9 @@ impl Sim {
         let s = self.get(pos);
         if self.p.flag(s, P::Powered) {
             let area = self.tripwire_box(s, pos);
-            let pressed = !self.entities_in(&area, |e| !crate::entity::ignores_block_triggers(e)).is_empty();
+            // `Level.getEntities(null, box)` passes spectators by.
+            let found = self.entities_in(&area, |e| !crate::entity::ignores_block_triggers(e));
+            let pressed = found.into_iter().any(|i| !self.is_spectator(i));
             self.tripwire_check(pos, pressed);
         }
     }

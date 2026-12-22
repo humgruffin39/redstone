@@ -367,9 +367,12 @@ impl Sim {
         if self.rule_on("mob_griefing", true) { not_wind } else { b.interaction.affects_blocklike() && not_wind }
     }
 
-    /// `ServerExplosion.canTriggerBlocks`: only a wind charge's burst triggers blocks.
+    /// `ServerExplosion.canTriggerBlocks`: only a wind charge's burst triggers blocks, a breeze's
+    /// only with `mob_griefing` on.
     fn can_trigger_blocks(&self, b: &Boom) -> bool {
-        b.interaction == BlockInteraction::TriggerBlock
+        let breeze =
+            b.source.is_some_and(|s| matches!(self.entities[s].kind, EntityKind::WindCharge { breeze: true, .. }));
+        b.interaction == BlockInteraction::TriggerBlock && (!breeze || self.rule_on("mob_griefing", true))
     }
 
     /// `ServerExplosion.hurtEntities`: every entity near enough is hurt and pushed by how much of
@@ -390,7 +393,8 @@ impl Sim {
         let z1 = (cz + dr + 1.0).floor() as i32;
         let area = [x0 as f64, y0 as f64, z0 as f64, x1 as f64, y1 as f64, z1 as f64];
         let mut found = self.entities_in(&area, |_| true);
-        found.retain(|&i| Some(i) != b.source);
+        // `Level.getEntities(source, box)` passes spectators by.
+        found.retain(|&i| Some(i) != b.source && !self.is_spectator(i));
         let blocklike = self.affects_blocklike(b);
         for i in found {
             // `ignoreExplosion`: items stay out of explosions that leave blocks be, attached
