@@ -131,13 +131,17 @@ final class Registry {
         spawnVariants.add("minecraft:frog_variant", registryList(net.minecraft.core.registries.Registries.FROG_VARIANT, net.minecraft.world.entity.animal.frog.FrogVariant.DIRECT_CODEC));
         spawnVariants.add("minecraft:zombie_nautilus_variant", registryList(net.minecraft.core.registries.Registries.ZOMBIE_NAUTILUS_VARIANT, net.minecraft.world.entity.animal.nautilus.ZombieNautilusVariant.DIRECT_CODEC));
         o.add("spawn_variants", spawnVariants);
+        o.add("painting_variants", registryList(net.minecraft.core.registries.Registries.PAINTING_VARIANT, net.minecraft.world.entity.decoration.painting.PaintingVariant.DIRECT_CODEC));
         o.add("potions", registryIds(net.minecraft.core.registries.BuiltInRegistries.POTION));
+        o.add("potion_names", potionNames());
+        o.add("component_names", componentNames());
         o.add("item_modifiers", registryJson(net.minecraft.core.registries.Registries.ITEM_MODIFIER, net.minecraft.world.level.storage.loot.functions.LootItemFunctions.TYPED_CODEC));
         o.add("context_int_providers", registryJson(net.minecraft.core.registries.Registries.CONTEXT_INT_PROVIDER, net.minecraft.world.level.storage.loot.providers.number.ints.ContextIntProviders.DIRECT_CODEC));
         o.add("context_float_providers", registryJson(net.minecraft.core.registries.Registries.CONTEXT_FLOAT_PROVIDER, net.minecraft.world.level.storage.loot.providers.number.floats.ContextFloatProviders.DIRECT_CODEC));
         JsonObject registryTags = new JsonObject();
         registryTags.add("minecraft:enchantment", tagsOf(net.minecraft.core.registries.Registries.ENCHANTMENT));
         registryTags.add("minecraft:instrument", tagsOf(net.minecraft.core.registries.Registries.INSTRUMENT));
+        registryTags.add("minecraft:painting_variant", tagsOf(net.minecraft.core.registries.Registries.PAINTING_VARIANT));
         registryTags.add("minecraft:potion", tagsOf(net.minecraft.core.registries.Registries.POTION));
         registryTags.add("minecraft:entity_type", tagsOf(net.minecraft.core.registries.Registries.ENTITY_TYPE));
         registryTags.add("minecraft:damage_type", tagsOf(net.minecraft.core.registries.Registries.DAMAGE_TYPE));
@@ -704,6 +708,46 @@ final class Registry {
     }
 
     /** The ids of a built-in registry, in its order. */
+    /** {@code Potion.name} of each potion, which ends the translation key of the items that hold it. */
+    private static JsonObject potionNames() {
+        JsonObject out = new JsonObject();
+        for (var potion : BuiltInRegistries.POTION) {
+            out.addProperty(BuiltInRegistries.POTION.getKey(potion).toString(), potion.name());
+        }
+        return out;
+    }
+
+    /**
+     * The text of each translation key {@code Item.getName} may take from a component: potions and
+     * tipped arrows, shields with a base colour, a player's head and a compass with a lodestone.
+     */
+    private static JsonObject componentNames() {
+        var language = net.minecraft.locale.Language.getInstance();
+        Set<String> keys = new java.util.TreeSet<>();
+        for (Item i : BuiltInRegistries.ITEM) {
+            String id = i.getDescriptionId();
+            if (i instanceof net.minecraft.world.item.PotionItem || i instanceof net.minecraft.world.item.TippedArrowItem) {
+                keys.add(id);
+                keys.add(id + ".effect.empty");
+                for (var potion : BuiltInRegistries.POTION) {
+                    keys.add(id + ".effect." + potion.name());
+                }
+            } else if (i instanceof net.minecraft.world.item.ShieldItem) {
+                for (var colour : net.minecraft.world.item.DyeColor.values()) {
+                    keys.add(id + "." + colour.getName());
+                }
+            } else if (i instanceof net.minecraft.world.item.PlayerHeadItem) {
+                keys.add(id + ".named");
+            }
+        }
+        keys.add("item.minecraft.lodestone_compass");
+        JsonObject out = new JsonObject();
+        for (String key : keys) {
+            out.addProperty(key, language.getOrDefault(key));
+        }
+        return out;
+    }
+
     private static <T> JsonArray registryIds(net.minecraft.core.Registry<T> registry) {
         JsonArray out = new JsonArray();
         for (T value : registry) {

@@ -326,6 +326,14 @@ pub struct GameData {
     pub context_float_providers: Map<String, Value>,
     /// The `potion` registry's ids, in its order.
     pub potions: Vec<String>,
+    /// The `painting_variant` registry in its order, each as `DIRECT_CODEC` writes it; empty in
+    /// data dumped before it was.
+    pub painting_variants: Vec<(String, Value)>,
+    /// `Potion.name` by potion id, and the text of each translation key an item takes its name
+    /// from by a component (`item.minecraft.potion.effect.swiftness`); empty in data dumped before
+    /// they were.
+    pub potion_names: BTreeMap<String, String>,
+    pub component_names: BTreeMap<String, String>,
     /// The `trial_spawner` registry, each configuration as its codec writes it, by id.
     pub trial_spawners: Map<String, Value>,
     /// The `sulfur_cube_archetype` registry in its order, each as `DIRECT_CODEC` writes it; empty
@@ -404,6 +412,12 @@ struct RawData {
     context_float_providers: Map<String, Value>,
     #[serde(default)]
     potions: Vec<String>,
+    #[serde(default)]
+    painting_variants: Vec<(String, Value)>,
+    #[serde(default)]
+    potion_names: BTreeMap<String, String>,
+    #[serde(default)]
+    component_names: BTreeMap<String, String>,
     #[serde(default)]
     trial_spawners: Map<String, Value>,
     #[serde(default)]
@@ -639,6 +653,9 @@ impl GameData {
             context_int_providers: raw.context_int_providers,
             context_float_providers: raw.context_float_providers,
             potions: raw.potions,
+            painting_variants: raw.painting_variants,
+            potion_names: raw.potion_names,
+            component_names: raw.component_names,
             trial_spawners: raw.trial_spawners,
             sulfur_cube_archetypes: raw.sulfur_cube_archetypes,
             biomes: raw.biomes,
