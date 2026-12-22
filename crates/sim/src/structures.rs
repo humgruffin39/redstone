@@ -141,6 +141,17 @@ fn list<'a>(m: &'a Map, k: &str) -> &'a [Nbt] {
     }
 }
 
+/// `StructureBlockEntity.loadAdditional` keeps the corner within 48 blocks and the size to 48; a
+/// scan or a structure's own size may go past that until the block is next loaded.
+pub(crate) fn clamp_area(tag: &mut Nbt) {
+    let Nbt::Compound(m) = tag else { return };
+    for (k, low) in [("posX", -48), ("posY", -48), ("posZ", -48), ("sizeX", 0), ("sizeY", 0), ("sizeZ", 0)] {
+        if let Some(n) = Input(m).int(k) {
+            m.insert(k.into(), Nbt::Int(n.clamp(low, 48)));
+        }
+    }
+}
+
 impl Sim {
     /// Puts a structure among the world's saved ones under `name`, from the root of its `.nbt`
     /// file (`StructureTemplate.load`). False when the name or the file is no structure's.
@@ -580,10 +591,12 @@ impl Sim {
         }
         let Some(uid) = self.load_entity_at(&tag, None) else { return };
         let Some(i) = self.index_of(uid) else { return };
-        if let EntityKind::Attached(a) = &mut self.entities[i].kind {
+        if let EntityKind::Attached(a) = &mut self.entities[i].kind
+            && !matches!(a.kind, crate::attached::AttachedKind::Cushion { .. })
+        {
             // `HangingEntity.rotate` and `mirror` turn its direction; a frame or painting turned
             // up or down stays.
-            if !matches!(a.kind, crate::attached::AttachedKind::LeashKnot | crate::attached::AttachedKind::Cushion { .. }) {
+            if !matches!(a.kind, crate::attached::AttachedKind::LeashKnot) {
                 a.facing = rotation.dir(a.facing);
                 a.facing = mirror_rotation(mirror, a.facing).dir(a.facing);
             }
@@ -605,10 +618,15 @@ impl Sim {
             Mirror::Z => 180.0 - wrapped,
         };
         let y_rot = turned + (mirrored - y);
-        self.set_entity_pos(i, pos);
+        if matches!(self.entities[i].kind, EntityKind::Attached(_)) {
+            self.attached_set_pos(i, pos);
+        } else {
+            self.set_entity_pos(i, pos);
+        }
         self.entities[i].old_pos = pos;
         let (_, x_rot) = self.entity_rot(i);
-        self.set_entity_rot(i, y_rot % 360.0, x_rot);
+        // `snapTo` and the head and body turns take the sum as it is, past a turn too.
+        self.set_entity_rot(i, y_rot, x_rot);
     }
 
     /// Whether the block's block entity is a `RandomizableContainer`.
@@ -620,13 +638,17 @@ impl Sim {
     }
 
     /// `BlockEntity.loadWithComponents` of a block entity already in the level: a structure
-    /// block's `updateBlockState` shows the mode it was given.
+    /// block's `updateBlockState` shows the mode it was given, and a command block may start.
     pub(crate) fn load_block_entity_placed(&mut self, pos: Pos, mut tag: Map) {
         for k in ["id", "x", "y", "z"] {
             tag.remove(k);
         }
+        let was_auto = self.command_auto(pos);
         self.load_block_entity(pos, Nbt::Compound(tag));
         let s = self.get(pos);
+        if self.p.info(s).is_a("CommandBlock") {
+            self.command_loaded(pos, was_auto);
+        }
         if self.p.info(s).id == "minecraft:structure_block" {
             let mode = self.structure_mode(pos);
             self.set_block(pos, self.p.data.with(s, "mode", &mode.to_lowercase()), flag::CLIENTS);
@@ -661,9 +683,8 @@ impl Sim {
         let m = self.structure_tag(pos);
         let input = Input(&m);
         let name = input.text("name").and_then(identifier);
-        let at = |k: &str, or: i32| input.int_or(k, or).clamp(-48, 48);
-        let size = |k: &str| input.int_or(k, 0).clamp(0, 48);
-        let off = Pos::new(at("posX", 0), at("posY", 1), at("posZ", 0));
+        let size = |k: &str| input.int_or(k, 0);
+        let off = Pos::new(input.int_or("posX", 0), input.int_or("posY", 1), input.int_or("posZ", 0));
         (name, pos + off, Pos::new(size("sizeX"), size("sizeY"), size("sizeZ")))
     }
 

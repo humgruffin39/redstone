@@ -189,7 +189,7 @@ impl Sim {
                 }
             }
             let record = data.contains_key("RecordItem");
-            self.load_block_entity(pos, Nbt::Compound(tag));
+            self.load_block_entity_placed(pos, tag);
             // `JukeboxBlock.setPlacedBy`.
             if record && self.p.info(s).is_a("JukeboxBlock") {
                 s = self.p.data.with(s, "has_record", "true");

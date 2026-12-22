@@ -160,6 +160,11 @@ const NOT_WRITTEN: &[(&str, &[&str])] = &[
     ("Mannequin", &["profile", "hidden_layers", "main_hand", "pose", "description", "hide_description"]),
     ("Raider", &["RaidId"]),
     ("Warden", &["anger", "listener"]),
+    ("Pillager", &["Inventory"]),
+    ("ArmorStand", &["Pose"]),
+    ("AbstractArrow", &["SoundEvent"]),
+    ("LargeFireball", &["Item"]),
+    ("MinecartCommandBlock", &["TrackOutput", "LastOutput"]),
     ("ZombieVillager", &["Offers", "Gossips"]),
     ("AbstractVillager", &["Offers", "Inventory"]),
     ("Villager", &["Gossips"]),
@@ -169,7 +174,7 @@ const NOT_WRITTEN: &[(&str, &[&str])] = &[
     ("Display", &[
         "transformation", "billboard", "interpolation_duration", "teleport_duration", "view_range", "shadow_radius",
         "shadow_strength", "brightness", "item_display", "line_width", "background", "text_opacity", "shadow",
-        "see_through", "default_background", "alignment",
+        "see_through", "default_background", "alignment", "width", "height", "glow_color_override",
     ]),
     ("Player", &[
         "Inventory", "SelectedItemSlot", "SleepTimer", "XpP", "XpLevel", "XpTotal", "XpSeed", "Score", "abilities",
@@ -446,6 +451,18 @@ impl Sim {
             self.phantom_set_size(uid, input.int_or("size", 0));
             read.push("size");
         }
+        if self.entity_is_class(i, "Turtle") {
+            // Its `blockPosition()` without the key: the saved place, before anything moves it.
+            let here = input.numbers::<3>("Pos").unwrap_or([0.0; 3]).map(|v| v.floor() as i32);
+            if let Some(e) = self.mob_ext_mut::<TurtleExt>(i) {
+                e.home_pos = input.block_pos("home_pos").unwrap_or(Pos::new(here[0], here[1], here[2]));
+            }
+        }
+        if self.entity_is_class(i, "Creaking")
+            && let Some(home) = input.block_pos("home_pos")
+        {
+            self.creaking_set_transient(i, home);
+        }
         if self.entity_is_class(i, "AbstractHorse") {
             self.mob_mut(i).owner = m.get("Owner").and_then(|v| self.entity_by_uuid(v));
             read.push("Owner");
@@ -492,7 +509,7 @@ mod tests {
             life_ticks:21,wasOnGround:1b,pickup_timer:22,fuse:23,IsImmuneToZombification:1b,TimeInOverworld:24,
             CannotBeHunted:1b,CannotHunt:1b,sheared:1b,FoodLevel:9b,Xp:25,LastRestock:26L,LastGossipDecay:27L,
             RestocksToday:1,wander_target:[I;3,3,3],MainGene:"lazy",HiddenGene:"weak",BatFlags:1b,scute_time:28,
-            DuplicationCooldown:29L,carriedBlockState:"minecraft:dirt",LeftHanded:1b}"#;
+            DuplicationCooldown:29L,carriedBlockState:"minecraft:dirt",LeftHanded:1b,home_pos:[I;6,5,4]}"#;
         let Ok(Nbt::Compound(fields)) = from_snbt(fields) else { panic!("bad data") };
         // Loaded only in part, and noted: `Variant` of these types and `variant`.
         let kept = |id: &str, k: &str| {

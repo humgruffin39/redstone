@@ -59,10 +59,7 @@ impl Accessor {
         match self {
             Accessor::Block(pos) => {
                 if sim.bes.get(*pos).is_some() {
-                    for k in ["id", "x", "y", "z"] {
-                        data.remove(k);
-                    }
-                    sim.load_block_entity(*pos, Nbt::Compound(data));
+                    sim.load_block_entity_placed(*pos, data);
                     sim.block_entity_changed(*pos);
                 }
             }

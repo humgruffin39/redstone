@@ -146,10 +146,19 @@ const SHOWN: &[&str] = &[
     "transformation", "interpolation_duration", "start_interpolation", "teleport_duration", "billboard", "view_range",
     "shadow_radius", "shadow_strength", "glow_color_override", "brightness", "item_display", "line_width",
     "text_opacity", "background", "shadow", "see_through", "default_background", "alignment",
-    // Armor stands and mannequins, minecarts, clouds, crystals.
+    // Armor stands and mannequins, minecarts, primed TNT, fireballs, clouds, crystals.
     "Pose", "profile", "hidden_layers", "main_hand", "hide_description", "description", "DisplayState", "DisplayOffset",
-    "custom_particle", "beam_target", "SoundEvent", "locator_bar_icon", "TrackOutput", "LastOutput", "sound_variant",
+    "block_state", "Item", "width", "height", "custom_particle", "beam_target", "SoundEvent", "locator_bar_icon", "TrackOutput", "LastOutput", "sound_variant",
 ];
+
+/// Whether a key the game always saves holds what an entity has anyway.
+fn is_default(k: &str, v: &Nbt) -> bool {
+    match (k, v) {
+        ("FallFlying" | "current_impulse_context_reset_grace_time", v) => number(v) == Some(0.0),
+        ("Brain", Nbt::Compound(b)) => !matches!(b.get("memories"), Some(Nbt::Compound(m)) if !m.is_empty()),
+        _ => false,
+    }
+}
 
 impl Sim {
     /// `EntityReference.read`: the entity a saved UUID stands for.
@@ -339,8 +348,8 @@ impl Sim {
             self.entities[i].old_pos = p;
         }
         let rot = input.numbers::<2>("Rotation").unwrap_or([0.0; 2]).map(|v| v as f32);
-        // `setRot` keeps each within a turn.
-        self.set_entity_rot(i, rot[0] % 360.0, rot[1] % 360.0);
+        // `setYRot` and `setXRot` keep each within a turn, and the pitch within a quarter.
+        self.set_entity_rot(i, rot[0] % 360.0, (rot[1] % 360.0).clamp(-90.0, 90.0));
         let tags = match m.get("Tags") {
             Some(Nbt::List(l)) => {
                 l.iter().filter_map(|t| if let Nbt::String(s) = t { Some(s.clone()) } else { None }).collect()
@@ -375,7 +384,7 @@ impl Sim {
         }
         let rest: Map = m.iter().filter(|(k, _)| !read.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
         let mut odd: Vec<&String> =
-            rest.keys().filter(|k| !SHOWN.contains(&k.as_str()) && self.entities[i].rest.get(*k) != rest.get(*k)).collect();
+            rest.iter().filter(|(k, v)| !SHOWN.contains(&k.as_str()) && !is_default(k, v) && self.entities[i].rest.get(*k) != Some(v)).map(|(k, _)| k).collect();
         odd.sort();
         for k in odd {
             self.note_unread(i, k);
@@ -432,6 +441,7 @@ impl Sim {
             }
             EntityKind::Boat(b) => b.y_rot = y_rot,
             EntityKind::Minecart(c) => c.set_y_rot(y_rot),
+            EntityKind::Attached(a) if matches!(a.kind, crate::attached::AttachedKind::Cushion { .. }) => a.y_rot = y_rot,
             _ => {}
         }
     }
@@ -441,8 +451,12 @@ impl Sim {
         let input = Input(m);
         let mut read = vec![
             "Health", "HurtTime", "DeathTime", "AbsorptionAmount", "sleeping_pos", "active_effects", "equipment",
-            "attributes",
+            "attributes", "last_hurt_by_player", "last_hurt_by_player_memory_time", "last_hurt_by_mob",
+            "ticks_since_last_hurt_by_mob",
         ];
+        let by = |k: &str| m.get(k).and_then(|v| self.entity_by_uuid(v));
+        let (by_player, by_mob) = (by("last_hurt_by_player"), by("last_hurt_by_mob"));
+        let ticks = self.entities[i].ticks;
         let is_mob = self.is_mob(i);
         if self.entity_is_class(i, "AbstractCubeMob") {
             read.push("Size");
@@ -492,6 +506,10 @@ impl Sim {
         l.set_health(input.float_or("Health", max));
         l.hurt_time = input.short_or("HurtTime", 0);
         l.death_time = input.short_or("DeathTime", 0);
+        l.last_hurt_by_player = by_player;
+        l.last_hurt_by_player_time = input.int_or("last_hurt_by_player_memory_time", 0);
+        l.last_hurt_by_mob = by_mob;
+        l.last_hurt_by_mob_time = ticks.wrapping_sub(input.int_or("ticks_since_last_hurt_by_mob", 0) as u32);
         l.equipment = Default::default();
         for (slot, st) in equipment {
             l.equipment[slot as usize] = Some(st);
@@ -568,7 +586,7 @@ impl Sim {
             mob.age_locked = input.flag("AgeLocked");
             read.extend(["Age", "ForcedAge", "AgeLocked"]);
         }
-        if self.entity_is_class(i, "Zombie") || id == "minecraft:piglin" {
+        if self.entity_is_class(i, "Zombie") || ["minecraft:piglin", "minecraft:zoglin"].contains(&&*id) {
             kind.set_baby(self, i, input.flag("IsBaby"));
             read.push("IsBaby");
         }
@@ -868,7 +886,6 @@ impl Sim {
                 }
             }
             EntityKind::Display(shown) => {
-                read.extend(["width", "height"]);
                 projectile = false;
                 EntityKind::Display(match shown {
                     Shown::Block(_) => {

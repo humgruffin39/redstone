@@ -885,6 +885,11 @@ impl Sim {
         self.hearts.get(&b.uid)?.creaking.map(|(u, _)| u).filter(|&u| u != UNKNOWN_CREAKING)
     }
 
+    /// `Creaking.readAdditionalSaveData` of the heart it is bound to.
+    pub(crate) fn creaking_set_transient(&mut self, i: usize, home: Pos) {
+        set_transient(self, i, home);
+    }
+
     /// `Creaking.setTransient`: binds the creaking with id `uid` to the heart at `home`, as a
     /// heart does the creaking it summons.
     pub fn bind_creaking(&mut self, uid: u64, home: Pos) -> bool {

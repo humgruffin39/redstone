@@ -42,6 +42,9 @@ fn defaults(kind: &str) -> &'static str {
             r#"{name:"minecraft:empty",target:"minecraft:empty",pool:"minecraft:empty",final_state:"minecraft:air",joint:"rollable",placement_priority:0,selection_priority:0}"#
         }
         "test_block" => r#"{mode:"start",message:"",powered:0b}"#,
+        "test_instance_block" => {
+            r#"{data:{size:[I;0,0,0],rotation:"none",ignore_entities:0b,status:"cleared"}}"#
+        }
         "beehive" => "{bees:[]}",
         "campfire" => "{Items:[],CookingTimes:[I;0,0,0,0],CookingTotalTimes:[I;0,0,0,0]}",
         "chiseled_bookshelf" => "{Items:[],last_interacted_slot:-1}",
@@ -140,6 +143,15 @@ impl Sim {
         if kind == "command_block" {
             m.insert("auto".into(), flag(self.p.info(s).field_bool("automatic").unwrap_or(false)));
         }
+        // A new one takes the mode of its block; loading leaves these without the key.
+        let mode = match (kind, &be.nbt) {
+            ("structure_block", None) => self.p.data.get(s, "mode").map(str::to_uppercase),
+            ("test_block", None) => self.p.data.get(s, "mode").map(str::to_string),
+            ("structure_block", Some(_)) => Some("DATA".to_string()),
+            ("test_block", Some(_)) => Some("fail".to_string()),
+            _ => None,
+        };
+        m.extend(mode.map(|mode| ("mode".to_string(), Nbt::String(mode))));
         if let Some(Nbt::Compound(tag)) = &be.nbt {
             m.extend(tag.iter().map(|(k, v)| (k.clone(), v.clone())));
         }
@@ -291,7 +303,7 @@ impl Sim {
             EntityKind::PrimedTnt { fuse, power, .. } => {
                 put("fuse", Nbt::Short(*fuse as i16));
                 let tnt = self.p.data.block_index("minecraft:tnt").map(|b| self.p.default_of(b));
-                if let Some(s) = tnt {
+                if let Some(s) = tnt.filter(|_| !e.rest.contains_key("block_state")) {
                     put("block_state", self.saved_state(s));
                 }
                 if *power != 4.0 {
@@ -458,7 +470,7 @@ impl Sim {
             out.push(("ForcedAge", Nbt::Int(mob.forced_age)));
             out.push(("AgeLocked", flag(mob.age_locked)));
         }
-        if self.entity_is_class(j, "Zombie") || id == "minecraft:piglin" {
+        if self.entity_is_class(j, "Zombie") || ["minecraft:piglin", "minecraft:zoglin"].contains(&&*id) {
             out.push(("IsBaby", flag(self.living(j).is_baby())));
         }
         if self.raider(j).is_some_and(|r| r.johnny) {

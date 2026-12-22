@@ -57,7 +57,7 @@ impl Sim {
     }
 
     /// `isAutomatic`. A loaded tag without `auto` loads as false.
-    fn command_auto(&self, pos: Pos) -> bool {
+    pub(crate) fn command_auto(&self, pos: Pos) -> bool {
         match self.bes.get(pos).and_then(|b| b.nbt.as_ref()) {
             None => self.p.info(self.get(pos)).field_bool("automatic").unwrap_or(false),
             Some(_) => self.command_flag(pos, "auto"),
@@ -120,6 +120,16 @@ impl Sim {
         self.set_command_flag(pos, "auto", auto);
         let powered = self.has_neighbor_signal(pos);
         self.command_set_powered(s, pos, powered);
+    }
+
+    /// `setAutomatic` as `CommandBlockEntity.loadAdditional` calls it in a level: one that was not
+    /// automatic and becomes so without power runs in a tick.
+    pub(crate) fn command_loaded(&mut self, pos: Pos, was_auto: bool) {
+        let mode = self.command_mode(pos);
+        if !was_auto && self.command_auto(pos) && !self.command_flag(pos, "powered") && mode != Mode::Sequence {
+            self.mark_condition_met(pos);
+            self.schedule(pos, self.block(self.get(pos)), 1, priority::NORMAL);
+        }
     }
 
     /// `CommandBlock.setPoweredAndUpdate`.

@@ -413,3 +413,140 @@ fn a_loaded_arrow_is_shot_only_once() {
         assert_eq!(prop(&sim, (3, 1, 0), "sculk_sensor_phase") == "active", !shot);
     }
 }
+
+/// `StructureTemplate.placeEntities` turns an entity by `snapTo` and `setYRot` with the sum of
+/// `rotate` and `mirror` as it is: 170 and 270 are 440.
+#[test]
+fn a_placed_entitys_yaw_may_pass_a_turn() {
+    let mut sim = sim();
+    let tag = snbt(r#"{id:"minecraft:armor_stand",Rotation:[170.0f,120.0f]}"#);
+    let uid = sim.load_entity(&tag, Some([0.5, 1.0, 0.5])).unwrap();
+    // `Entity.setXRot` keeps the pitch within a quarter turn.
+    assert_eq!(path(&sim.entity_data(uid).unwrap(), &["Rotation"]), Some(&snbt("[170.0f,90.0f]")));
+    save(&mut sim, "stand", (1, 1, 1), ",ignoreEntities:0b");
+    load(&mut sim, "stand", ",ignoreEntities:0b,rotation:\"COUNTERCLOCKWISE_90\"");
+    let new = sim.entities().iter().rfind(|e| e.alive).unwrap().uid;
+    let l = sim.living_by_id(new).unwrap();
+    assert_eq!((l.y_rot, l.y_head_rot, l.x_rot), (440.0, 440.0, 90.0));
+}
+
+/// A cushion turns as any entity does, and keeps the block its point is in.
+#[test]
+fn a_cushion_turns_with_the_structure() {
+    let mut sim = sim();
+    let tag = snbt(r#"{id:"minecraft:cushion",color:"red",block_pos:[I;0,1,0],Rotation:[90.0f,0.0f]}"#);
+    let uid = sim.load_entity(&tag, Some([0.5, 1.0, 0.25])).unwrap();
+    assert_eq!(path(&sim.entity_data(uid).unwrap(), &["Rotation"]), Some(&snbt("[90.0f,0.0f]")));
+    save(&mut sim, "cushion", (1, 1, 1), ",ignoreEntities:0b");
+    load(&mut sim, "cushion", ",ignoreEntities:0b,rotation:\"CLOCKWISE_90\"");
+    let e = sim.entities().iter().rfind(|e| e.alive).unwrap();
+    let (uid, pos) = (e.uid, e.pos);
+    assert_eq!((pos, sim.attached_by_id(uid).unwrap().pos), ([20.75, 1.0, 0.5], at((20, 1, 0))));
+    assert_eq!(path(&sim.entity_data(uid).unwrap(), &["Rotation"]), Some(&snbt("[180.0f,0.0f]")));
+}
+
+/// `detectSize` sets a size past 48, which `saveStructure` uses; only `loadAdditional` cuts it.
+#[test]
+fn a_scanned_size_is_cut_only_when_the_block_is_loaded() {
+    let mut sim = sim();
+    let p = sim.add_player([0.5, 5.0, 5.5], &PlayerOptions { creative: true, ..Default::default() });
+    sim.player_by_id_mut(p).unwrap().operator = true;
+    for c in [(0, 1, 0), (60, 5, 4)] {
+        put(&mut sim, c, "structure_block[mode=corner]");
+        sim.load_block_entity(at(c), snbt(r#"{mode:"CORNER",name:"long"}"#));
+    }
+    put(&mut sim, (-3, 1, 0), "structure_block[mode=save]");
+    let block = at((-3, 1, 0));
+    assert!(sim.set_structure_block(p, block, &snbt(r#"{mode:"SAVE",name:"long"}"#), StructureUpdate::Scan));
+    let power = sim.data().id_of(&BlockState::parse("redstone_block").unwrap()).unwrap();
+    sim.set(at((-3, 0, 0)), power);
+    assert_eq!(path(&sim.structure("long").unwrap(), &["size"]), Some(&snbt("[59,3,3]")));
+    // The screen sends the fields back, which are read again.
+    assert!(sim.set_structure_block(p, block, &snbt("{}"), StructureUpdate::Save));
+    assert_eq!(path(&sim.structure("long").unwrap(), &["size"]), Some(&snbt("[48,3,3]")));
+}
+
+/// `CommandBlockEntity.loadAdditional` calls `setAutomatic`: a repeating block placed with `auto`
+/// starts by itself, and one without does not.
+#[test]
+fn a_placed_automatic_command_block_starts() {
+    for auto in [false, true] {
+        let mut sim = sim();
+        put(&mut sim, (0, 1, 0), "repeating_command_block");
+        let tag = format!("{{Command:\"setblock 20 3 0 stone\",auto:{}b}}", auto as i8);
+        sim.load_block_entity(at((0, 1, 0)), snbt(&tag));
+        save(&mut sim, "auto", (1, 1, 1), "");
+        load(&mut sim, "auto", "");
+        sim.run(3);
+        assert_eq!(state(&sim, (20, 3, 0)) == "stone", auto);
+    }
+}
+
+/// A new structure or test block saves the mode of its block (their constructors).
+#[test]
+fn a_new_block_entity_saves_its_blocks_mode() {
+    let mut sim = sim();
+    put(&mut sim, (0, 1, 0), "structure_block[mode=corner]");
+    put(&mut sim, (1, 1, 0), "test_block[mode=log]");
+    save(&mut sim, "modes", (2, 1, 1), "");
+    let Some(Nbt::Compound(root)) = sim.structure("modes") else { panic!("no structure") };
+    let Some(Nbt::List(blocks)) = root.get("blocks") else { panic!("no blocks") };
+    let mut modes: Vec<Option<Nbt>> = blocks.iter().map(|b| path(b, &["nbt", "mode"]).cloned()).collect();
+    modes.sort_by_key(|m| m.as_ref().map(to_snbt));
+    assert_eq!(modes, [Some(Nbt::String("CORNER".into())), Some(Nbt::String("log".into()))]);
+}
+
+/// `Turtle` and `Creaking` read `home_pos`, a turtle's its place without it, and `Zoglin` reads
+/// `IsBaby`; `LivingEntity` reads who hurt it.
+#[test]
+fn homes_babies_and_attackers_are_loaded() {
+    let mut sim = sim();
+    let get = |sim: &Sim, tag: &str, k: &str| {
+        let mut sim = sim.clone();
+        let uid = sim.load_entity(&snbt(tag), None).unwrap();
+        path(&sim.entity_data(uid).unwrap(), &[k]).cloned()
+    };
+    for (tag, home) in [
+        (r#"{id:"minecraft:turtle",Pos:[3.5,1.0,-0.5],home_pos:[I;7,8,9]}"#, "[I;7,8,9]"),
+        (r#"{id:"minecraft:turtle",Pos:[3.5,1.0,-0.5]}"#, "[I;3,1,-1]"),
+        (r#"{id:"minecraft:creaking",home_pos:[I;7,8,9]}"#, "[I;7,8,9]"),
+    ] {
+        assert_eq!(get(&sim, tag, "home_pos"), Some(snbt(home)), "{tag}");
+    }
+    assert_eq!(get(&sim, r#"{id:"minecraft:creaking"}"#, "home_pos"), None);
+    assert_eq!(get(&sim, r#"{id:"minecraft:zoglin",IsBaby:1b}"#, "IsBaby"), Some(Nbt::Byte(1)));
+    let cow = sim.load_entity(&snbt(r#"{id:"minecraft:cow"}"#), Some([5.5, 1.0, 5.5])).unwrap();
+    let Nbt::Compound(cow) = sim.entity_data(cow).unwrap() else { panic!() };
+    let tag = format!(
+        "{{id:\"minecraft:wolf\",last_hurt_by_mob:{0},ticks_since_last_hurt_by_mob:30,last_hurt_by_player:{0},last_hurt_by_player_memory_time:40}}",
+        to_snbt(&cow["UUID"])
+    );
+    for (k, want) in [
+        ("last_hurt_by_mob", cow["UUID"].clone()),
+        ("ticks_since_last_hurt_by_mob", Nbt::Int(30)),
+        ("last_hurt_by_player", cow["UUID"].clone()),
+        ("last_hurt_by_player_memory_time", Nbt::Int(40)),
+    ] {
+        assert_eq!(get(&sim, &tag, k), Some(want), "{k}");
+    }
+}
+
+/// What the game always saves but holds nothing out of the ordinary is not noted; what the
+/// simulator does not follow is, and all of it stays.
+#[test]
+fn only_what_is_not_followed_is_noted() {
+    let mut sim = sim();
+    let plain = r#"{id:"minecraft:armor_stand",FallFlying:0b,Brain:{memories:{}},current_impulse_context_reset_grace_time:0}"#;
+    sim.load_entity(&snbt(plain), Some([0.5, 1.0, 0.5])).unwrap();
+    sim.load_entity(&snbt(r#"{id:"minecraft:tnt",fuse:80s,block_state:"minecraft:stone"}"#), Some([0.5, 1.0, 0.5])).unwrap();
+    let ball = r#"{id:"minecraft:fireball",Item:{id:"minecraft:stick",count:1}}"#;
+    let ball = sim.load_entity(&snbt(ball), Some([0.5, 1.0, 0.5])).unwrap();
+    let shown = sim.load_entity(&snbt(r#"{id:"minecraft:block_display",width:2.0f}"#), Some([0.5, 1.0, 0.5])).unwrap();
+    assert!(!sim.notes().iter().any(|n| n.what.contains("is loaded with")), "{:?}", sim.notes());
+    assert_eq!(path(&sim.entity_data(ball).unwrap(), &["Item", "id"]), Some(&Nbt::String("minecraft:stick".into())));
+    assert_eq!(path(&sim.entity_data(shown).unwrap(), &["width"]), Some(&Nbt::Float(2.0)));
+    let tnt = sim.entities().iter().find(|e| matches!(e.kind, rdk_sim::EntityKind::PrimedTnt { .. })).unwrap().uid;
+    assert_eq!(path(&sim.entity_data(tnt).unwrap(), &["block_state"]), Some(&Nbt::String("minecraft:stone".into())));
+    sim.load_entity(&snbt(r#"{id:"minecraft:armor_stand",FallFlying:1b}"#), Some([0.5, 1.0, 0.5])).unwrap();
+    assert!(sim.notes().iter().any(|n| n.what.contains("`FallFlying`")));
+}

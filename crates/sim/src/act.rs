@@ -40,7 +40,10 @@ impl Sim {
     /// Loads a block entity's saved tag into the block at `pos`, as loading a world does: container
     /// items (`Items`, with `Slot`, `id` and `count`) and a comparator's `OutputSignal` are read; the
     /// tag is kept as it is for reading back.
-    pub fn load_block_entity(&mut self, pos: Pos, tag: Nbt) {
+    pub fn load_block_entity(&mut self, pos: Pos, mut tag: Nbt) {
+        if self.p.info(self.get(pos)).is_a("StructureBlock") {
+            crate::structures::clamp_area(&mut tag);
+        }
         let get = |k: &str| match &tag {
             Nbt::Compound(m) => m.get(k),
             _ => None,

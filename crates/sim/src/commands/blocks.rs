@@ -122,7 +122,9 @@ impl Sim {
             let s = self.get(pos);
             let saved = |sim: &Sim| sim.bes.get(pos).map(|be| sim.saved_block_entity_data(be, s));
             if let Some(before) = saved(self) {
-                self.load_block_entity(pos, tag.clone());
+                if let rdk_core::nbt::Nbt::Compound(tag) = tag {
+                    self.load_block_entity_placed(pos, tag.clone());
+                }
                 if saved(self).is_some_and(|after| after != before) {
                     affected = true;
                     self.block_entity_changed(pos);
