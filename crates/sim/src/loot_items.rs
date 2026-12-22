@@ -278,6 +278,7 @@ impl Sim {
             "attacker" => cx.params.attacker,
             "direct_attacker" => cx.params.direct,
             "attacking_player" => cx.params.killer_player,
+            "target_entity" => cx.params.target,
             other => {
                 cx.unknown.push(format!("the entity `{other}`"));
                 None

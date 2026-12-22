@@ -392,6 +392,7 @@ impl Sim {
                 }
             }
         } else {
+            self.set_camera(i, None);
             if flying && self.near_ground(i) {
                 self.living_mut(i).player.as_mut().expect("a player").flying = false;
             }

@@ -42,6 +42,8 @@ pub(crate) struct LootParams {
     pub active: Option<bool>,
     /// `ADDITIONAL_COST_COMPONENT_ALLOWED`: enchanting adds a trade's extra cost.
     pub additional_cost: bool,
+    /// `TARGET_ENTITY`, of `/compute`.
+    pub target: Option<usize>,
     /// `LAST_DAMAGE_PLAYER`: the player that killed the entity.
     pub killer_player: Option<usize>,
     /// `LootParams.getLuck`: the killing player's luck.
@@ -72,6 +74,7 @@ impl LootParams {
             level: 0,
             active: None,
             additional_cost: false,
+            target: None,
             killer_player: None,
             luck: 0.0,
         }
@@ -311,6 +314,16 @@ impl Sim {
     /// `ContextFloatProvider.getFloat` in a context.
     pub(crate) fn context_float(&mut self, v: &Value, cx: &mut Ctx) -> f32 {
         self.loot_float_number(v, cx)
+    }
+
+    /// `ContextIntProvider.getIntUnsafe`: `None` where the game throws `ArithmeticException`.
+    pub(crate) fn context_int_unsafe(&mut self, v: &Value, cx: &mut Ctx) -> Option<i32> {
+        self.ctx_int(v, cx).ok()
+    }
+
+    /// `ContextFloatProvider.getFloatUnsafe`: `None` where the game throws.
+    pub(crate) fn context_float_unsafe(&mut self, v: &Value, cx: &mut Ctx) -> Option<f32> {
+        self.ctx_float(v, cx).ok()
     }
 
     /// `LootItemCondition.test` in a context.
@@ -1170,7 +1183,7 @@ impl Sim {
     fn ctx_int(&mut self, v: &Value, cx: &mut Ctx) -> Result<i32, ()> {
         if let Value::String(id) = v {
             let p = self.p.clone();
-            return match p.data.context_int_providers.get(id) {
+            return match p.data.context_int_providers.get(&crate::living::full_id(id)) {
                 Some(x) => self.ctx_int(x, cx),
                 None => {
                     cx.unknown.push(format!("the number provider {id}, which the game data does not have"));
@@ -1336,7 +1349,7 @@ impl Sim {
     fn ctx_float(&mut self, v: &Value, cx: &mut Ctx) -> Result<f32, ()> {
         if let Value::String(id) = v {
             let p = self.p.clone();
-            return match p.data.context_float_providers.get(id) {
+            return match p.data.context_float_providers.get(&crate::living::full_id(id)) {
                 Some(x) => self.ctx_float(x, cx),
                 None => {
                     cx.unknown.push(format!("the number provider {id}, which the game data does not have"));

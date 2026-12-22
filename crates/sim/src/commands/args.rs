@@ -84,6 +84,11 @@ pub(crate) enum ArgType {
     PoiType,
     /// `ResourceOrIdArgument` of a feature.
     Feature,
+    /// `ResourceOrIdArgument` of a context's float and int providers.
+    FloatProvider,
+    IntProvider,
+    /// `HexColorArgument`: an opaque colour.
+    HexColour,
     /// `MessageArgument`.
     Message,
     /// `ParticleArgument`.
@@ -548,6 +553,22 @@ impl ArgType {
                     return Err(if tag { back(r, e) } else { e });
                 }
                 Value::Text(if tag { format!("#{id}") } else { id })
+            }
+            ArgType::FloatProvider => {
+                read_or_id(r, "context_float_provider", |id| sim.p.data.context_float_providers.contains_key(id))?
+            }
+            ArgType::IntProvider => {
+                read_or_id(r, "context_int_provider", |id| sim.p.data.context_int_providers.contains_key(id))?
+            }
+            ArgType::HexColour => {
+                let text = r.read_unquoted();
+                let digits: Option<Vec<i32>> = text.chars().map(|c| c.to_digit(16).map(|d| d as i32)).collect();
+                let parts = match digits.as_deref() {
+                    Some([r, g, b]) => [r * 17, g * 17, b * 17],
+                    Some([r, s, g, h, b, c]) => [r * 16 + s, g * 16 + h, b * 16 + c],
+                    _ => return Err(r.error(format!("argument.hexcolor.invalid: {text}"))),
+                };
+                Value::Int(parts.iter().fold(-1, |colour, part| colour << 8 | part))
             }
             ArgType::Feature => read_or_id(r, "worldgen/feature", |id| sim.p.data.features.contains_key(id))?,
             ArgType::Message => Value::Message(super::display::read_message(sim, r)?),

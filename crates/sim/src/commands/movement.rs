@@ -243,6 +243,10 @@ fn perform_teleport(sim: &mut Sim, c: &Context, uid: u64, mut to: Transition, lo
         // `stopSleepInBed(true, true)`.
         sim.stop_sleep_in_bed(i, true);
     }
+    if player {
+        // `resetCamera`.
+        sim.set_camera(i, None);
+    }
     sim.teleport(i, &to, false);
     // Neighbouring items may have taken this one in.
     let Some(i) = sim.index_of(uid) else { return Ok(()) };

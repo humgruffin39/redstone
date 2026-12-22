@@ -108,7 +108,13 @@ fn to_json(key: &str, v: &Nbt) -> Json {
         Nbt::Compound(_) if matches!(key, "tag" | "nbt" | "custom_data") => Json::from(to_snbt(v)),
         Nbt::Compound(_) if key == "components" => plain_json(v),
         Nbt::Compound(m) => {
-            let of = |k: &str, v: &Nbt| to_json(if key == "toggles" { key } else { k }, v);
+            // A number provider's two operands are no keys a player holds.
+            let operand = |k: &str| m.contains_key("type") && matches!(k, "left" | "right");
+            let of = |k: &str, v: &Nbt| match k {
+                _ if key == "toggles" => to_json(key, v),
+                _ if operand(k) => to_json("", v),
+                _ => to_json(k, v),
+            };
             Json::Object(m.iter().map(|(k, v)| (k.clone(), of(k, v))).collect())
         }
         Nbt::String(_) | Nbt::ByteArray(_) | Nbt::IntArray(_) | Nbt::LongArray(_) => plain_json(v),
@@ -578,7 +584,9 @@ pub(super) fn read_slots(r: &mut Reader) -> Parsed<String> {
 /// `ResourceOrIdArgument.parse`: the id of an element that `has` knows, or an element written out.
 /// Of the latter only that a modifier or a predicate names its type is checked here.
 pub(super) fn read_or_id(r: &mut Reader, registry: &str, has: impl Fn(&str) -> bool) -> Parsed<Value> {
-    if !matches!(r.peek(), Some('{' | '[')) {
+    let provider = registry.ends_with("_provider");
+    // The id is tried first, so a plain number reads as one unless a sign no id has leads it.
+    if !matches!(r.peek(), Some('{' | '[')) && !(provider && r.peek() == Some('+')) {
         let id = read_identifier(r)?;
         let unknown = format!("argument.resource_or_id.no_such_element: {id} {registry}");
         return if has(&id) { Ok(Value::Text(id)) } else { Err(r.error(unknown)) };
@@ -588,7 +596,7 @@ pub(super) fn read_or_id(r: &mut Reader, registry: &str, has: impl Fn(&str) -> b
     let right = match (registry, &tag) {
         ("loot_table", tag) => matches!(tag, Nbt::Compound(_)),
         ("item_modifier", Nbt::List(all)) => all.iter().all(typed),
-        (_, tag) => typed(tag),
+        (_, tag) => typed(tag) || provider && crate::load::number(tag).is_some(),
     };
     let wrong = format!("argument.resource_or_id.failed_to_parse: {}", rdk_core::nbt::to_snbt(&tag));
     if right { Ok(Value::Nbt(tag)) } else { Err(r.error(wrong)) }

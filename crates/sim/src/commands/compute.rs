@@ -1,0 +1,89 @@
+//! `/compute`: `ComputeCommand` and `LootContextSources`.
+
+use super::args::{ArgType, Value};
+use super::blocks::loaded_pos;
+use super::items::element;
+use super::loot::source_params;
+use super::reader::{CommandError, Parsed};
+use super::tree::{Context, NodeId, Tree};
+use crate::Sim;
+use crate::loot::LootParams;
+use rdk_core::Pos;
+
+/// `LootContextSources`: what the provider may look at besides the source.
+#[derive(Clone, Copy)]
+enum Looks {
+    Default,
+    Block,
+    Entity,
+}
+
+pub(super) fn register(t: &mut Tree) {
+    let root = t.command("compute", 2);
+    let default = t.literal(root, "default");
+    providers(t, default, Looks::Default);
+    let block = t.literal(root, "block");
+    let block = t.argument(block, "computePos", ArgType::BlockPos);
+    providers(t, block, Looks::Block);
+    let entity = t.literal(root, "entity");
+    let entity = t.argument(entity, "computeTarget", ArgType::Entities { single: true });
+    providers(t, entity, Looks::Entity);
+}
+
+fn providers(t: &mut Tree, parent: NodeId, looks: Looks) {
+    let float = t.literal(parent, "float");
+    let provider = t.argument(float, "provider", ArgType::FloatProvider);
+    let scale = t.argument(provider, "scale", ArgType::Float { min: f32::MIN, max: f32::MAX });
+    t.runs(provider, move |sim, c| compute_float(sim, c, looks, 1.0));
+    t.runs(scale, move |sim, c| compute_float(sim, c, looks, c.double("scale") as f32));
+    let int = t.literal(parent, "integer");
+    let provider = t.argument(int, "provider", ArgType::IntProvider);
+    t.runs(provider, move |sim, c| {
+        let params = params(sim, c, looks)?;
+        let Some(v) = element(c, "provider") else { return Ok(0) };
+        let mut cx = Sim::loot_context(&params, None);
+        let n = sim.context_int_unsafe(&v, &mut cx);
+        sim.loot_context_done(cx, c.source.noted_at, "a number `/compute` gives");
+        n.ok_or_else(|| invalid(c, "an arithmetic exception"))
+    });
+}
+
+/// `createContext`, which draws from the level's generator.
+fn params(sim: &mut Sim, c: &Context, looks: Looks) -> Parsed<LootParams> {
+    let [x, y, z] = c.source.pos.map(|v| v.floor() as i32);
+    let mut params = source_params(sim, c, LootParams::origin(Pos::new(x, y, z)));
+    params.at = Some(c.source.pos);
+    match looks {
+        Looks::Default => {}
+        Looks::Block => {
+            let pos = loaded_pos(sim, c, "computePos")?;
+            params.state = Some(sim.get(pos));
+            params.be = sim.bes.get(pos).cloned();
+        }
+        Looks::Entity => params.target = Some(sim.entity_arg(c, "computeTarget")?),
+    }
+    Ok(params)
+}
+
+fn compute_float(sim: &mut Sim, c: &Context, looks: Looks, scale: f32) -> Parsed<i32> {
+    let params = params(sim, c, looks)?;
+    let Some(v) = element(c, "provider") else { return Ok(0) };
+    let mut cx = Sim::loot_context(&params, None);
+    let n = sim.context_float_unsafe(&v, &mut cx);
+    sim.loot_context_done(cx, c.source.noted_at, "a number `/compute` gives");
+    match n {
+        None => Err(invalid(c, "an arithmetic exception")),
+        Some(n) if n.is_nan() => Err(invalid(c, "NaN")),
+        Some(n) if n.is_infinite() => Err(invalid(c, if n > 0.0 { "Infinity" } else { "-Infinity" })),
+        // `Mth.floor(float)`.
+        Some(n) => Ok((n * scale).floor() as i32),
+    }
+}
+
+/// `throwInvalidValue`.
+fn invalid(c: &Context, value: &str) -> CommandError {
+    CommandError::failed(match c.arg("provider") {
+        Some(Value::Text(id)) => format!("command.compute.result.named.invalid: {id} {value}"),
+        _ => format!("command.compute.result.unnamed.invalid: {value}"),
+    })
+}

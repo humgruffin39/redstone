@@ -130,7 +130,7 @@ fn here(c: &Context) -> Pos {
 }
 
 /// `params` with the source's entity as `THIS_ENTITY`.
-fn source_params(sim: &Sim, c: &Context, params: LootParams) -> LootParams {
+pub(super) fn source_params(sim: &Sim, c: &Context, params: LootParams) -> LootParams {
     let this = c.source.entity.and_then(|uid| sim.find_entity(uid));
     LootParams { this, entity: this.is_some(), ..params }
 }

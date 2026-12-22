@@ -7,6 +7,7 @@
 use crate::Sim;
 use crate::entity::EntityKind;
 use crate::living::{DamageSource, Living, Slot};
+use crate::portal::Transition;
 use crate::world::Stack;
 
 /// What a player entity keeps beyond `LivingEntity`.
@@ -86,6 +87,10 @@ pub struct PlayerState {
     /// `ServerPlayer.shoulderEntityLeft`, `shoulderEntityRight` and `timeEntitySatOnShoulder`.
     pub shoulders: [Option<Box<crate::mob::kinds::ShoulderParrot>>; 2],
     pub time_entity_sat_on_shoulder: u64,
+    /// `ServerPlayer.postEffects`.
+    pub post_effects: Vec<String>,
+    /// `ServerPlayer.camera`: the entity a spectator looks through, unless it is the player.
+    pub camera: Option<u64>,
 }
 
 /// The poses of `Player.getDismountPoses`, in its order.
@@ -197,6 +202,8 @@ impl Sim {
             digging: Default::default(),
             shoulders: [None, None],
             time_entity_sat_on_shoulder: 0,
+            post_effects: Vec::new(),
+            camera: None,
         });
         l.equipment[Slot::MainHand as usize] = opts.main_hand.clone();
         l.equipment[Slot::OffHand as usize] = opts.off_hand.clone();
@@ -291,6 +298,44 @@ impl Sim {
             p.warden_tracker.tick();
         }
         self.check_container_menu(i);
+        self.follow_camera(i);
+    }
+
+    /// `ServerPlayer.setCamera`: a new one is where the player goes, and `None` is itself.
+    pub(crate) fn set_camera(&mut self, i: usize, camera: Option<u64>) {
+        let camera = camera.filter(|&u| u != self.entities[i].uid);
+        let Some(p) = self.living_mut(i).player.as_mut() else { return };
+        if std::mem::replace(&mut p.camera, camera) == camera {
+            return;
+        }
+        let at = camera.and_then(|u| self.index_of(u)).unwrap_or(i);
+        let to = Transition {
+            pos: self.entities[at].pos,
+            y_rot: self.entity_y_rot(i),
+            x_rot: self.entity_rot(i).1,
+            keeps: [false; 3],
+            keeps_y_rot: false,
+            keeps_x_rot: false,
+            keeps_delta: [false; 3],
+        };
+        self.teleport(i, &to, false);
+    }
+
+    /// `ServerPlayer.tick`: a spectator goes where its camera is, until that is gone or the
+    /// player sneaks.
+    fn follow_camera(&mut self, i: usize) {
+        let Some(camera) = self.player_state(i).and_then(|p| p.camera) else { return };
+        let there = self.index_of(camera).filter(|&k| self.is_alive(k));
+        if let Some(k) = there {
+            let (y_rot, x_rot) = (self.entity_y_rot(k), self.entity_rot(k).1);
+            self.set_entity_pos(i, self.entities[k].pos);
+            self.entities[i].old_pos = self.entities[i].pos;
+            let l = self.living_mut(i);
+            (l.y_rot, l.y_rot_o, l.x_rot, l.x_rot_o) = (y_rot, y_rot, x_rot.clamp(-90.0, 90.0), x_rot.clamp(-90.0, 90.0));
+        }
+        if there.is_none() || self.player_state(i).is_some_and(|p| p.crouching) {
+            self.set_camera(i, None);
+        }
     }
 
     /// `ServerGamePacketListenerImpl.tickPlayer` of each player, once the level has ticked:

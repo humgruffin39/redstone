@@ -8,7 +8,7 @@
 
 use crate::Sim;
 use crate::entity::EntityKind;
-use crate::living::{LivingOptions, Modifier, Operation, Slot};
+use crate::living::{LivingOptions, Modifier, Operation, Slot, WaypointIcon};
 use crate::mob::MobOptions;
 use crate::projectile::{Pickup, Throwable};
 use crate::still::{Cloud, Shown};
@@ -162,7 +162,7 @@ const SHOWN: &[&str] = &[
     "text_opacity", "background", "shadow", "see_through", "default_background", "alignment",
     // Armor stands and mannequins, minecarts, primed TNT, fireballs, clouds, crystals.
     "Pose", "profile", "hidden_layers", "main_hand", "hide_description", "description", "DisplayState", "DisplayOffset",
-    "block_state", "Item", "width", "height", "custom_particle", "beam_target", "SoundEvent", "locator_bar_icon", "TrackOutput", "LastOutput",
+    "block_state", "Item", "width", "height", "custom_particle", "beam_target", "SoundEvent", "TrackOutput", "LastOutput",
 ];
 
 /// Whether a key the game always saves holds what an entity has anyway.
@@ -520,7 +520,7 @@ impl Sim {
             "Health", "HurtTime", "DeathTime", "AbsorptionAmount", "sleeping_pos", "active_effects", "equipment",
             "attributes", "last_hurt_by_player", "last_hurt_by_player_memory_time", "last_hurt_by_mob",
             "ticks_since_last_hurt_by_mob", "Brain", "current_impulse_context_reset_grace_time",
-            "current_explosion_impact_pos",
+            "current_explosion_impact_pos", "locator_bar_icon",
         ];
         let by = |k: &str| m.get(k).and_then(|v| self.entity_by_uuid(v));
         let (by_player, by_mob) = (by("last_hurt_by_player"), by("last_hurt_by_mob"));
@@ -576,6 +576,17 @@ impl Sim {
         l.death_time = input.short_or("DeathTime", 0);
         l.impulse_grace = input.int_or("current_impulse_context_reset_grace_time", 0);
         l.impulse_pos = input.numbers::<3>("current_explosion_impact_pos");
+        l.waypoint_icon = match m.get("locator_bar_icon") {
+            Some(Nbt::Compound(icon)) if matches!(icon.get("style"), Some(Nbt::String(_))) => {
+                let icon = Input(icon);
+                let style = crate::living::full_id(icon.text("style").unwrap_or_default());
+                // `ARGB.colorFromFloat` of a colour written as three floats.
+                let parts = icon.numbers::<3>("color").map(|c| c.map(|v| (v as f32 * 255.0).floor() as i32));
+                let parts = parts.map(|c| c.iter().fold(-1, |colour, part| colour << 8 | part));
+                WaypointIcon { style, colour: icon.0.get("color").and_then(number).map(|n| n as i32).or(parts) }
+            }
+            _ => WaypointIcon::default(),
+        };
         l.last_hurt_by_player = by_player;
         l.last_hurt_by_player_time = input.int_or("last_hurt_by_player_memory_time", 0);
         l.last_hurt_by_mob = by_mob;

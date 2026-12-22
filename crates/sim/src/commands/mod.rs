@@ -6,6 +6,7 @@ mod blocks;
 pub(crate) mod bossbar;
 mod callback;
 mod clone;
+mod compute;
 mod data;
 mod display;
 mod entities;
@@ -29,6 +30,7 @@ mod source;
 mod team;
 mod text;
 mod tree;
+mod views;
 mod world;
 
 pub(crate) use callback::Callback;
@@ -48,6 +50,7 @@ fn commands() -> &'static tree::Tree {
         let mut t = tree::Tree::new();
         blocks::register(&mut t);
         clone::register(&mut t);
+        compute::register(&mut t);
         data::register(&mut t);
         entities::register(&mut t);
         execute::register(&mut t);
@@ -57,6 +60,7 @@ fn commands() -> &'static tree::Tree {
         loot::register(&mut t);
         movement::register(&mut t);
         scoreboard::register(&mut t);
+        views::register(&mut t);
         world::register(&mut t);
         team::register(&mut t);
         players::register(&mut t);
@@ -73,8 +77,8 @@ fn commands() -> &'static tree::Tree {
 
 /// The game's commands that a command block may run and the simulator cannot.
 const UNSUPPORTED: &[&str] = &[
-    "advancement", "compute", "datapack", "fetchprofile", "fillbiome", "help", "posteffect",
-    "recipe", "reload", "serverpack", "spectate", "stopwatch", "test", "waypoint",
+    "advancement", "datapack", "fetchprofile", "fillbiome", "help", "recipe", "reload", "serverpack",
+    "stopwatch", "test",
 ];
 
 impl Sim {

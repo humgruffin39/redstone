@@ -356,6 +356,11 @@ impl Sim {
                 if let Some(p) = l.impulse_pos {
                     put("current_explosion_impact_pos", vec3(p));
                 }
+                if l.waypoint_icon != Default::default() {
+                    let mut icon = Map::from([("style".to_string(), Nbt::String(l.waypoint_icon.style.clone()))]);
+                    icon.extend(l.waypoint_icon.colour.map(|c| ("color".to_string(), Nbt::Int(c))));
+                    put("locator_bar_icon", Nbt::Compound(icon));
+                }
                 if let Some(p) = l.sleeping {
                     put("sleeping_pos", block_pos(p));
                 }

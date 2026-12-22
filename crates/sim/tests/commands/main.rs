@@ -10,6 +10,7 @@ mod place;
 mod players;
 mod team;
 mod team_hooks;
+mod views;
 mod world;
 
 use rdk_core::data::GameData;

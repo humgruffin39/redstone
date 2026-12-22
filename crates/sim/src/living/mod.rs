@@ -120,6 +120,19 @@ pub struct MannequinState {
     pub immovable: bool,
 }
 
+/// `Waypoint.Icon`: how the locator bar shows an entity.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WaypointIcon {
+    pub style: String,
+    pub colour: Option<i32>,
+}
+
+impl Default for WaypointIcon {
+    fn default() -> WaypointIcon {
+        WaypointIcon { style: "minecraft:default".to_string(), colour: None }
+    }
+}
+
 pub use crate::mob::MobState;
 
 /// A `LivingEntity`, as the entity kind `EntityKind::Living`.
@@ -201,6 +214,9 @@ pub struct Living {
     /// count from after a smash or a wind charge, and the ticks it is kept for at least.
     pub(crate) impulse_pos: Option<[f64; 3]>,
     pub(crate) impulse_grace: i32,
+    /// `locatorBarIcon`, and whether a command had the level's waypoints take the entity in.
+    pub waypoint_icon: WaypointIcon,
+    pub(crate) waypoint_tracked: bool,
     /// `recentKineticEnemies`: what a spear held out has hit, and at which game time.
     pub(crate) recent_kinetic: Option<Vec<(u64, i64)>>,
     pub stingers: i32,
@@ -259,7 +275,7 @@ pub(crate) fn type_info(id: &str) -> Option<&'static TypeInfo> {
     tables::TYPES.iter().find(|t| t.id == full)
 }
 
-fn full_id(id: &str) -> String {
+pub(crate) fn full_id(id: &str) -> String {
     format!("minecraft:{}", id.trim_start_matches("minecraft:"))
 }
 
@@ -343,6 +359,8 @@ impl Living {
             remove_arrow_time: 0,
             impulse_pos: None,
             impulse_grace: 0,
+            waypoint_icon: WaypointIcon::default(),
+            waypoint_tracked: false,
             recent_kinetic: None,
             stingers: 0,
             remove_stinger_time: 0,
