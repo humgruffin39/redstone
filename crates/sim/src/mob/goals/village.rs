@@ -15,7 +15,6 @@ use crate::mob::goal::{Flags, Goal};
 use crate::mob::sensing::{EntityFilter, Targeting, inflate};
 use crate::mob::util::{adjusted_tick_delay, reduced_tick_delay};
 use crate::path::{Path, closer_to_center_than, containing};
-use crate::world::{MAX_Y, MIN_Y};
 use rdk_core::Pos;
 
 /// `ServerLevel.sectionsToVillage(section)`: how many sections (Chebyshev) away the nearest
@@ -48,8 +47,8 @@ fn section_of(pos: Pos) -> Pos {
 /// the column that blocks motion (not cobwebs or bamboo saplings) or holds a fluid, and is not
 /// leaves.
 pub fn motion_blocking_no_leaves(sim: &Sim, pos: Pos) -> Pos {
-    let mut y = MAX_Y;
-    while y >= MIN_Y {
+    let mut y = sim.max_y();
+    while y >= sim.min_y() {
         let p = Pos::new(pos.x, y, pos.z);
         let s = sim.get(p);
         let blocks = sim.p.has_flag(s, flags::SOLID)
@@ -61,7 +60,7 @@ pub fn motion_blocking_no_leaves(sim: &Sim, pos: Pos) -> Pos {
         }
         y -= 1;
     }
-    Pos::new(pos.x, MIN_Y, pos.z)
+    Pos::new(pos.x, sim.min_y(), pos.z)
 }
 
 /// `MoveBackToVillageGoal.getPosition`: toward the section nearest a village within 2, if it is

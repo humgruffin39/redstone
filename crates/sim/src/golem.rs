@@ -148,12 +148,12 @@ impl Sim {
 
     /// `WitherSkullBlock.canSpawnMob`, which a dispenser checks before placing a wither skull.
     pub(crate) fn can_spawn_wither(&self, pos: Pos) -> bool {
-        pos.y >= self.p.data.settings.min_y + 2 && !self.peaceful() && self.find(&WITHER_BASE, pos).is_some()
+        pos.y >= self.min_y() + 2 && !self.peaceful() && self.find(&WITHER_BASE, pos).is_some()
     }
 
     /// `WitherSkullBlock.checkSpawn`: a third wither skeleton skull on soul sand makes a wither.
     pub(crate) fn try_spawn_wither(&mut self, pos: Pos) {
-        if !self.cell_takes(WitherSkull, self.get(pos)) || pos.y < self.p.data.settings.min_y || self.peaceful() {
+        if !self.cell_takes(WitherSkull, self.get(pos)) || pos.y < self.min_y() || self.peaceful() {
             return;
         }
         let Some(m) = self.find(&WITHER_FULL, pos) else { return };

@@ -834,9 +834,8 @@ pub(super) fn illager_can_attack(sim: &Sim, target: usize) -> bool {
 /// `Level.getHeightmapPos(MOTION_BLOCKING_NO_LEAVES, pos)`, as the village goals compute it
 /// (their copy is private to `mob/goals`).
 pub(super) fn motion_blocking_no_leaves(sim: &Sim, pos: Pos) -> Pos {
-    use crate::world::{MAX_Y, MIN_Y};
-    let mut y = MAX_Y;
-    while y >= MIN_Y {
+    let mut y = sim.max_y();
+    while y >= sim.min_y() {
         let p = Pos::new(pos.x, y, pos.z);
         let s = sim.get(p);
         let blocks = sim.p.has_flag(s, rdk_core::data::flags::SOLID)
@@ -848,7 +847,7 @@ pub(super) fn motion_blocking_no_leaves(sim: &Sim, pos: Pos) -> Pos {
         }
         y -= 1;
     }
-    Pos::new(pos.x, MIN_Y, pos.z)
+    Pos::new(pos.x, sim.min_y(), pos.z)
 }
 
 /// `Raider.hurtServer`: `Mob`'s, after its raid's boss bar, which the simulator does not keep.

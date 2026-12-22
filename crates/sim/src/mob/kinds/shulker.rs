@@ -16,7 +16,6 @@ use crate::mob::sensing::EntityFilter;
 use crate::mob::util::{adjusted_tick_delay, atan2, reduced_tick_delay, rotate_towards, sin};
 use crate::mob::{LookKind, MobExt, MobKind, MobOptions, MobState, SpawnReason};
 use crate::vibration::{Context, GameEvent, Source};
-use crate::world::MIN_Y;
 use crate::{Modifier, Operation};
 use rdk_core::data::Support;
 use rdk_core::{Dir, Pos};
@@ -235,7 +234,7 @@ impl Sim {
                 t.z as f64 + 1.0 - d,
             ];
             let ctx = self.coll_ctx(i);
-            if t.y > MIN_Y && self.is_air(self.get(t)) && self.border.contains_block(t) && self.no_collision(&cell, &ctx) {
+            if t.y > self.min_y() && self.is_air(self.get(t)) && self.border.contains_block(t) && self.no_collision(&cell, &ctx) {
                 let Some(face) = self.shulker_attachable_surface(i, t) else { continue };
                 if self.p.info(self.get(t.offset(face))).has_tag("minecraft:shulker_does_not_teleport_to") {
                     continue;

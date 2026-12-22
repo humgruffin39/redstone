@@ -89,7 +89,7 @@ fn fill_modes(t: &mut Tree, node: NodeId) {
 pub(super) fn loaded_pos(sim: &Sim, c: &Context, name: &str) -> Parsed<Pos> {
     let Some(Value::Coordinates(at)) = c.arg(name) else { return Err(CommandError::unsupported(name)) };
     let pos = at.block_pos(sim, &c.source);
-    if crate::world::in_bounds(pos) { Ok(pos) } else { Err(CommandError::failed("argument.pos.outofworld")) }
+    if sim.in_bounds(pos) { Ok(pos) } else { Err(CommandError::failed("argument.pos.outofworld")) }
 }
 
 fn block<'a>(c: &'a Context) -> Parsed<&'a BlockInput> {

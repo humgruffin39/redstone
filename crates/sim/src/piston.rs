@@ -5,7 +5,7 @@ use crate::blocks::P;
 use crate::level::{UPDATE_LIMIT, flag};
 use crate::vibration::{Context, GameEvent};
 use crate::wire::java_hash_order;
-use crate::world::{self, Data, Moving};
+use crate::world::{Data, Moving};
 use crate::{Phase, Sim};
 use rdk_core::data::{Push, StateId};
 use rdk_core::{Dir, Pos};
@@ -35,13 +35,13 @@ impl Sim {
 
     /// `PistonBaseBlock.isPushable`.
     fn is_pushable(&self, s: StateId, pos: Pos, dir: Dir, allow_destroy: bool, connection: Dir) -> bool {
-        if pos.y < world::MIN_Y || pos.y > world::MAX_Y || !world::in_bounds(pos) || !self.border.contains_block(pos) {
+        if pos.y < self.min_y() || pos.y > self.max_y() || !self.in_bounds(pos) || !self.border.contains_block(pos) {
             return false;
         }
         if self.is_air(s) {
             return true;
         }
-        if (dir == Dir::Down && pos.y == world::MIN_Y) || (dir == Dir::Up && pos.y == world::MAX_Y) {
+        if (dir == Dir::Down && pos.y == self.min_y()) || (dir == Dir::Up && pos.y == self.max_y()) {
             return false;
         }
         if !self.is_piston(s) {
@@ -203,7 +203,7 @@ impl Sim {
     pub(crate) fn quasi_signal(&self, pos: Pos) -> bool {
         (1..=self.rules.quasi_connectivity as i32)
             .map(|i| pos.offset_n(Dir::Up, i))
-            .take_while(|p| p.y <= world::MAX_Y)
+            .take_while(|p| p.y <= self.max_y())
             .any(|p| self.has_neighbor_signal(p))
     }
 

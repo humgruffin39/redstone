@@ -531,7 +531,7 @@ impl Sim {
         let p = Arc::new(Props::new(data));
         let random_ticks: Arc<[bool]> =
             p.data.states.iter().map(|s| s.flags & rdk_core::data::flags::RANDOM_TICKS != 0).collect();
-        let world = world::Blocks::new(p.t.air, p.t.void_air, random_ticks);
+        let world = world::Blocks::new(p.t.air, p.t.void_air, random_ticks, rules.dimension.kind());
         let light = light::Light::new(&p.data, p.t.air);
         let day = time::Day::new(rules.dimension);
         Sim {

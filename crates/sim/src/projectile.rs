@@ -14,7 +14,7 @@ use crate::burn::Effects;
 use crate::living::DamageSource;
 use crate::entity::{Aabb, CollCtx, EntityKind, cell, intersects, len_sqr};
 use crate::vibration::{Context, GameEvent, Source};
-use crate::world::{self, Stack};
+use crate::world::Stack;
 use rdk_core::data::StateId;
 use rdk_core::nbt::{Nbt, from_snbt, path};
 use rdk_core::{Dir, Pos};
@@ -913,7 +913,7 @@ impl Sim {
     /// skulls. Every chunk the simulator has is loaded, and with no owner none is gone.
     fn hurting_tick(&mut self, i: usize) {
         let wind = matches!(self.entities[i].kind, EntityKind::WindCharge { .. });
-        if wind && self.entities[i].block_pos().y > world::MAX_Y + 30 {
+        if wind && self.entities[i].block_pos().y > self.max_y() + 30 {
             let at = self.entities[i].pos;
             self.wind_charge_explode(i, at);
             self.entities[i].alive = false;

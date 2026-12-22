@@ -17,7 +17,7 @@ use crate::mob::util::reduced_tick_delay;
 use crate::projectile::Throwable;
 use crate::mob::{EntityFilter, MobExt, MobKind};
 use crate::vibration::{Context, GameEvent, Source};
-use crate::world::{self, Stack};
+use crate::world::Stack;
 use rdk_core::Pos;
 use rdk_core::data::StateId;
 use std::any::Any;
@@ -157,7 +157,7 @@ impl Sim {
         let mut y = at[1];
         let at = self.border.clamp(at);
         let mut pos = Pos::new(at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32);
-        while pos.y > world::MIN_Y {
+        while pos.y > self.min_y() {
             pos = pos.below();
             let s = self.get(pos);
             if self.p.info(s).has_tag("minecraft:entities_can_teleport_to") {
@@ -219,8 +219,8 @@ impl Sim {
             let x = p[0] + (r.next_double() - 0.5) * 16.0;
             let y = p[1] + (r.next_double() - 0.5) * 16.0;
             let z = p[2] + (r.next_double() - 0.5) * 16.0;
-            // `getMinY() + getLogicalHeight() - 1`.
-            let y = y.clamp(world::MIN_Y as f64, world::MAX_Y as f64);
+            let top = self.min_y() + self.dimension_type().logical_height - 1;
+            let y = y.clamp(self.min_y() as f64, top as f64);
             self.entity_stop_riding(i);
             let old = self.entities[i].pos;
             let avoid = |sim: &Sim, s: StateId| sim.p.info(s).has_tag("minecraft:consumable_does_not_teleport_to");

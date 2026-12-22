@@ -46,7 +46,7 @@
 //! light can reach from below the simulated floor.
 
 use crate::Sim;
-use crate::world::{Blocks, FxMap, MAX_Y, MIN_Y};
+use crate::world::{Blocks, FxMap};
 use rdk_core::data::{GameData, StateId, flags};
 use rdk_core::{Dir, Pos};
 use std::collections::{HashSet, VecDeque};
@@ -432,7 +432,7 @@ struct Ctx<'a> {
 impl Ctx<'_> {
     /// `LightEngine.getState`: the chunk's block, air outside the build height.
     fn state(&self, p: Pos) -> StateId {
-        if p.y < MIN_Y || p.y > MAX_Y { self.p.air } else { self.w.get(p) }
+        if p.y < self.w.min_y() || p.y > self.w.max_y() { self.p.air } else { self.w.get(p) }
     }
 
     /// `SkyLightEngine.getLowestSourceY`; every chunk is loaded.
@@ -838,7 +838,7 @@ impl Light {
 /// edge between two blocks that light cannot pass straight down, or `i32::MIN` when there is none.
 fn lowest_source_y(p: &Props, w: &Blocks, x: i32, z: i32) -> i32 {
     let mut top = p.air;
-    for y in (MIN_Y..=MAX_Y).rev() {
+    for y in (w.min_y()..=w.max_y()).rev() {
         let bottom = w.get(Pos::new(x, y, z));
         if p.edge_occluded(top, bottom) {
             return y + 1;

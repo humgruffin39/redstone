@@ -7,7 +7,6 @@ use crate::mob::goal::{Flags, Goal};
 use crate::mob::sensing::{EntityFilter, Targeting, inflate};
 use crate::mob::util::{adjusted_tick_delay, atan2, cos, reduced_tick_delay, sin, wrap_degrees};
 use crate::mob::{LookKind, MobExt, MobKind, MobState, MoveKind, SpawnReason};
-use crate::world::{MAX_Y, MIN_Y};
 use rdk_core::Pos;
 use rdk_core::data::flags;
 
@@ -92,7 +91,7 @@ impl Sim {
     /// above the highest that blocks motion or holds fluid (leaves skipped if `no_leaves`), or the
     /// bottom of the world.
     pub(crate) fn heightmap_pos(&self, p: Pos, no_leaves: bool) -> Pos {
-        for y in (MIN_Y..=MAX_Y).rev() {
+        for y in (self.min_y()..=self.max_y()).rev() {
             let s = self.get(Pos::new(p.x, y, p.z));
             // `blocksMotion`: solid, but not cobweb or a bamboo sapling.
             let id = &self.p.info(s).id;
@@ -104,7 +103,7 @@ impl Sim {
                 return Pos::new(p.x, y + 1, p.z);
             }
         }
-        Pos::new(p.x, MIN_Y, p.z)
+        Pos::new(p.x, self.min_y(), p.z)
     }
 
     /// `LivingEntity.travelFlying(input, waterSpeed, lavaSpeed, airSpeed)`.

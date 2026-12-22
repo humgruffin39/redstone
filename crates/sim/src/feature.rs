@@ -7,15 +7,9 @@ use crate::Sim;
 use crate::jhash::PosSet;
 use crate::level::flag;
 use crate::tree::{Blocks, IntP, Pred, at, json_pred, pick};
-use crate::world::{MAX_Y, MIN_Y};
 use rdk_core::data::{StateId, flags};
 use rdk_core::{Dir, Pos};
 use serde_json::Value;
-
-/// `isInsideBuildHeight`.
-pub(crate) fn inside(pos: Pos) -> bool {
-    (MIN_Y..=MAX_Y).contains(&pos.y)
-}
 
 fn float(v: &Value, k: &str, default: f32) -> f32 {
     v.get(k).and_then(Value::as_f64).map_or(default, |x| x as f32)
@@ -150,7 +144,7 @@ impl Sim {
                 return vec![pos];
             }
             pos = pos.offset(dir);
-            if !inside(pos) {
+            if !self.inside(pos) {
                 return Vec::new();
             }
             if !self.pred(allowed, pos) {
@@ -341,7 +335,7 @@ impl Sim {
         // `isValidPosition`; the red cap's radius for the room it needs is worked out with a
         // tree height of -1, as the game passes, so only its stem's column is looked at.
         let y = origin.y;
-        if y < MIN_Y + 1 || y + height + 1 > MAX_Y || !self.pred(&on, origin.below()) {
+        if y < self.min_y() + 1 || y + height + 1 > self.max_y() || !self.pred(&on, origin.below()) {
             return Some(false);
         }
         for dy in 0..=height {
@@ -429,7 +423,7 @@ impl Sim {
         if self.random.next_int(12) == 0 {
             height *= 2;
         }
-        if !planted && origin.y + height + 1 > MAX_Y - MIN_Y {
+        if !planted && origin.y + height + 1 > self.max_y() - self.min_y() {
             return Some(false);
         }
         let huge = !planted && self.random.next_float() < 0.06;

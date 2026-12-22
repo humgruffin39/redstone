@@ -16,7 +16,6 @@ use crate::jhash::PosSet;
 use crate::random::LegacyRandom;
 use crate::ticks::priority;
 use crate::vibration::{Context, GameEvent, Source};
-use crate::world;
 use rdk_core::data::{StateId, flags};
 use rdk_core::{Dir, Pos};
 
@@ -99,9 +98,9 @@ fn normalize(v: [f64; 3]) -> [f64; 3] {
     if d < 1.0e-5f32 as f64 { [0.0; 3] } else { [v[0] / d, v[1] / d, v[2] / d] }
 }
 
-/// `Level.isInWorldBounds`.
-fn in_world_bounds(p: Pos) -> bool {
-    (world::MIN_Y..=world::MAX_Y).contains(&p.y)
+/// `Level.isInWorldBounds`, in a dimension of these heights.
+fn in_world_bounds(p: Pos, heights: std::ops::RangeInclusive<i32>) -> bool {
+    heights.contains(&p.y)
         && p.x >= -30_000_000
         && p.z >= -30_000_000
         && p.x < 30_000_000
@@ -335,7 +334,7 @@ impl Sim {
                     let [mut xp, mut yp, mut zp] = b.center;
                     while power > 0.0f32 {
                         let pos = Pos::new(xp.floor() as i32, yp.floor() as i32, zp.floor() as i32);
-                        if !in_world_bounds(pos) {
+                        if !in_world_bounds(pos, self.min_y()..=self.max_y()) {
                             break;
                         }
                         let s = self.get(pos);

@@ -83,7 +83,7 @@ impl Sim {
         let right = if axis == Axis::X { Dir::West } else { Dir::South };
         let none = |bottom_left| Shape { axis, portal_blocks: 0, right, bottom_left, width: 0, height: 0 };
         // `calculateBottomLeft`.
-        let min_y = (self.p.data.settings.min_y).max(pos.y - 21);
+        let min_y = (self.min_y()).max(pos.y - 21);
         let mut p = pos;
         while p.y > min_y && self.portal_empty(self.get(p.below())) {
             p = p.below();
@@ -352,7 +352,7 @@ impl Sim {
                 if (x, z) == (exit.x, exit.z) {
                     continue;
                 }
-                let floor = tallest.map_or(world::MIN_Y, |p: Pos| p.y);
+                let floor = tallest.map_or(self.min_y(), |p: Pos| p.y);
                 for y in (floor + 1..self.heightmap_world_surface(x, z)).rev() {
                     let at = Pos::new(x, y, z);
                     let s = self.get(at);

@@ -10,7 +10,7 @@ use crate::explosion::Interaction;
 use crate::living::EffectInstance;
 use crate::shooter::{potion_contents_effects, with_scaled_duration};
 use crate::vibration::{Context, GameEvent, Source};
-use crate::world::{self, Stack};
+use crate::world::Stack;
 use rdk_core::data::StateId;
 use rdk_core::nbt::{Nbt, from_snbt, path};
 
@@ -96,7 +96,7 @@ impl Sim {
         if !self.entities[i].first_tick && self.entities[i].in_lava > 0.0 {
             self.entities[i].fall_distance *= 0.5;
         }
-        if self.entities[i].pos[1] < (world::MIN_Y - 64) as f64 {
+        if self.entities[i].pos[1] < (self.min_y() - 64) as f64 {
             self.entities[i].alive = false;
             return false;
         }

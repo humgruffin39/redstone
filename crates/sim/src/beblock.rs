@@ -493,7 +493,7 @@ impl Sim {
     /// `BrushableBlock.tick`.
     fn brushable_tick(&mut self, s: StateId, pos: Pos) {
         self.brushable_check_reset(pos);
-        if self.is_free(self.get(pos.below())) && pos.y >= crate::world::MIN_Y {
+        if self.is_free(self.get(pos.below())) && pos.y >= self.min_y() {
             // `FallingBlockEntity.fall`, then `disableDrop`.
             let i = self.fall(s, pos);
             self.cancel_drop(i);

@@ -214,7 +214,7 @@ impl Sim {
             }
             "powder_snow_bucket" => {
                 // `SolidBucketItem.emptyContents`.
-                let done = crate::world::in_bounds(front) && self.is_air(self.get(front));
+                let done = self.in_bounds(front) && self.is_air(self.get(front));
                 if done {
                     let b = self.p.data.block_index("minecraft:powder_snow").expect("powder snow");
                     self.set_block(front, self.p.data.blocks[b as usize].default_state, flag::ALL);

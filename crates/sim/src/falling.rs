@@ -8,7 +8,7 @@ use crate::entity::{ClipBlock, ClipFluid, EntityKind, intersects};
 use crate::fluids::FluidKind;
 use crate::level::flag;
 use crate::vibration::{Context, GameEvent, Source};
-use crate::world::{self, Stack};
+use crate::world::Stack;
 use rdk_core::data::{StateId, Support, flags};
 use rdk_core::{Dir, Pos};
 
@@ -28,7 +28,7 @@ impl Sim {
 
     /// `FallingBlock.tick`: falls if the block below is free.
     pub(crate) fn falling_tick(&mut self, s: StateId, pos: Pos) {
-        if self.is_free(self.get(pos.below())) && pos.y >= world::MIN_Y {
+        if self.is_free(self.get(pos.below())) && pos.y >= self.min_y() {
             let i = self.fall(s, pos);
             // `FallingBlock.falling`: an anvil hurts what it lands on.
             if self.p.info(s).is_a("AnvilBlock")
@@ -107,7 +107,7 @@ impl Sim {
         }
         let EntityKind::FallingBlock { time, cancel_drop, .. } = self.entities[i].kind else { return };
         if !self.entities[i].on_ground && !stuck_in_water {
-            if time > 100 && (pos.y <= world::MIN_Y || pos.y > world::MAX_Y) || time > 600 {
+            if time > 100 && (pos.y <= self.min_y() || pos.y > self.max_y()) || time > 600 {
                 // `dropItem` is only ever cleared by a saved entity.
                 if self.rule_on("entity_drops", true) {
                     self.drop_falling(i, block);

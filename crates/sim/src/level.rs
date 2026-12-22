@@ -95,7 +95,7 @@ impl Sim {
     }
 
     pub(crate) fn set_block_limit(&mut self, pos: Pos, state: StateId, fl: u32, limit: i32) -> bool {
-        if !world::in_bounds(pos) {
+        if !self.in_bounds(pos) {
             return false;
         }
         let before = self.world.get(pos);

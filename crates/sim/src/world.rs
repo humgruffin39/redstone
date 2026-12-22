@@ -39,14 +39,6 @@ impl Hasher for Fx {
 
 pub type FxMap<K, V> = HashMap<K, V, BuildHasherDefault<Fx>>;
 
-/// The overworld's build limits, which the bench world uses.
-pub const MIN_Y: i32 = -64;
-pub const MAX_Y: i32 = 319;
-
-pub fn in_bounds(p: Pos) -> bool {
-    (MIN_Y..=MAX_Y).contains(&p.y) && p.x.abs() < 30_000_000 && p.z.abs() < 30_000_000
-}
-
 /// `Level.isInSpawnableBounds`: within 20 000 000 up and down and the world's border lines.
 pub fn in_spawnable_bounds(p: Pos) -> bool {
     (-20_000_000..20_000_000).contains(&p.y) && (-30_000_000..30_000_000).contains(&p.x) && (-30_000_000..30_000_000).contains(&p.z)
@@ -57,6 +49,9 @@ pub struct Blocks {
     sections: FxMap<(i32, i32, i32), Box<[StateId; 4096]>>,
     air: StateId,
     void_air: StateId,
+    /// The dimension's build limits.
+    min_y: i32,
+    max_y: i32,
     /// Whether each state ticks at random, and how many such blocks each section holds
     /// (`LevelChunkSection.tickingBlockCount`).
     random_ticks: std::sync::Arc<[bool]>,
@@ -68,16 +63,33 @@ pub struct Blocks {
 }
 
 impl Blocks {
-    pub fn new(air: StateId, void_air: StateId, random_ticks: std::sync::Arc<[bool]>) -> Blocks {
+    pub fn new(air: StateId, void_air: StateId, random_ticks: std::sync::Arc<[bool]>, kind: &crate::DimensionType) -> Blocks {
         Blocks {
             sections: FxMap::default(),
             air,
             void_air,
+            min_y: kind.min_y,
+            max_y: kind.max_y(),
             random_ticks,
             ticking: FxMap::default(),
             log: Default::default(),
             logging: Default::default(),
         }
+    }
+
+    /// `LevelHeightAccessor.getMinY`: the lowest block.
+    pub fn min_y(&self) -> i32 {
+        self.min_y
+    }
+
+    /// `LevelHeightAccessor.getMaxY`: the highest block.
+    pub fn max_y(&self) -> i32 {
+        self.max_y
+    }
+
+    /// Whether the dimension has a block at `p`.
+    pub fn in_bounds(&self, p: Pos) -> bool {
+        (self.min_y..=self.max_y).contains(&p.y) && p.x.abs() < 30_000_000 && p.z.abs() < 30_000_000
     }
 
     /// The chunks holding any stored section, by chunk coordinates.
@@ -126,7 +138,7 @@ impl Blocks {
     }
 
     pub fn get(&self, p: Pos) -> StateId {
-        if !in_bounds(p) {
+        if !self.in_bounds(p) {
             return self.void_air;
         }
         let (k, i) = Self::key(p);
@@ -171,6 +183,8 @@ impl Clone for Blocks {
             sections: self.sections.clone(),
             air: self.air,
             void_air: self.void_air,
+            min_y: self.min_y,
+            max_y: self.max_y,
             random_ticks: self.random_ticks.clone(),
             ticking: self.ticking.clone(),
             log: self.log.clone(),

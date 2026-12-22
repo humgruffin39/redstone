@@ -7,7 +7,7 @@ use super::{PathComputationType, PathMob, PathType, floor, is_pathfindable};
 use crate::Sim;
 use crate::fluids::{Fluid, FluidKind};
 use crate::random::LegacyRandom;
-use crate::world::{FxMap, MIN_Y};
+use crate::world::FxMap;
 use rdk_core::Pos;
 
 /// Which evaluator a navigation made, with its own settings.
@@ -233,7 +233,7 @@ impl<'a> Search<'a> {
                 start_y = floor(mob.pos[1] + 0.5);
             } else {
                 let mut y = floor(mob.pos[1] + 1.0);
-                while y > MIN_Y {
+                while y > self.ctx.view.sim.min_y() {
                     start_y = y;
                     y -= 1;
                     let below = self.ctx.state(Pos::new(fx, y, fz));
@@ -508,7 +508,7 @@ impl<'a> Search<'a> {
     /// `WalkNodeEvaluator.tryFindFirstNonWaterBelow`: a mob that sinks takes the lowest water.
     fn try_find_first_non_water_below(&mut self, x: i32, mut y: i32, z: i32, mut best: Option<usize>) -> Option<usize> {
         y -= 1;
-        while y > MIN_Y {
+        while y > self.ctx.view.sim.min_y() {
             let t = self.cached(x, y, z);
             if t != PathType::Water {
                 return best;
@@ -524,7 +524,7 @@ impl<'a> Search<'a> {
     /// past its `getMaxFallDistance`.
     fn try_find_first_ground_node_below(&mut self, x: i32, y: i32, z: i32) -> usize {
         let mut cy = y - 1;
-        while cy >= MIN_Y {
+        while cy >= self.ctx.view.sim.min_y() {
             if y - cy > self.mob.max_fall_distance {
                 return self.blocked_node(x, cy, z);
             }
@@ -875,7 +875,7 @@ impl<'a> Search<'a> {
     /// cactus, cocoa or a fence (other than the one the mob is on) takes their type.
     fn fly_path_type(&mut self, x: i32, y: i32, z: i32) -> PathType {
         let mut t = self.ctx.type_from_state(x, y, z);
-        if t == PathType::Open && y > MIN_Y {
+        if t == PathType::Open && y > self.ctx.view.sim.min_y() {
             let below = self.ctx.type_from_state(x, y - 1, z);
             t = match below {
                 PathType::Fire | PathType::Lava => PathType::Fire,

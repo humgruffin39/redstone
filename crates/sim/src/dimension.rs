@@ -255,4 +255,29 @@ impl crate::Sim {
     pub fn dimension_type(&self) -> &'static DimensionType {
         self.rules.dimension.kind()
     }
+
+    /// `LevelHeightAccessor.getMinY`: the lowest block.
+    pub fn min_y(&self) -> i32 {
+        self.world.min_y()
+    }
+
+    /// `LevelHeightAccessor.getMaxY`: the highest block.
+    pub fn max_y(&self) -> i32 {
+        self.world.max_y()
+    }
+
+    /// `Level.getSeaLevel`.
+    pub fn sea_level(&self) -> i32 {
+        self.dimension_type().sea_level
+    }
+
+    /// `LevelHeightAccessor.isInsideBuildHeight`.
+    pub(crate) fn inside(&self, pos: rdk_core::Pos) -> bool {
+        (self.min_y()..=self.max_y()).contains(&pos.y)
+    }
+
+    /// Whether the dimension has a block at `pos`.
+    pub(crate) fn in_bounds(&self, pos: rdk_core::Pos) -> bool {
+        self.world.in_bounds(pos)
+    }
 }

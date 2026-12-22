@@ -32,7 +32,6 @@ use crate::entity::cell;
 use crate::level::flag;
 use crate::mob::MobOptions;
 use crate::vibration::{Context, GameEvent};
-use crate::world::{MAX_Y, MIN_Y};
 use rdk_core::Pos;
 use rdk_core::data::{StateId, flags};
 
@@ -211,7 +210,7 @@ impl Sim {
     /// meets it, or the bottom of the world. Sections the simulator does not hold are air.
     fn heightmap(&self, x: i32, z: i32, meets: impl Fn(&Sim, StateId) -> bool) -> i32 {
         let (cx, cz) = (x >> 4, z >> 4);
-        for sy in (MIN_Y >> 4..=MAX_Y >> 4).rev() {
+        for sy in (self.min_y() >> 4..=self.max_y() >> 4).rev() {
             if !self.world.section_stored((cx, sy, cz)) {
                 continue;
             }
@@ -221,7 +220,7 @@ impl Sim {
                 }
             }
         }
-        MIN_Y
+        self.min_y()
     }
 
     /// `Heightmap.Types.MOTION_BLOCKING`: blocks that block motion (`blocksMotion`: solid, but
@@ -382,8 +381,8 @@ impl Sim {
             return rod;
         }
         // `AABB.encapsulatingFullBlocks(center, center.atY(getMaxY() + 1)).inflate(3.0)`.
-        let top = (MAX_Y + 1).max(center.y);
-        let bottom = (MAX_Y + 1).min(center.y);
+        let top = (self.max_y() + 1).max(center.y);
+        let bottom = (self.max_y() + 1).min(center.y);
         let area = [
             center.x as f64 - 3.0,
             bottom as f64 - 3.0,
@@ -403,7 +402,7 @@ impl Sim {
             self.chance(center, "lightning picks one of the living entities under the sky by chance");
             return self.entities[found[k]].block_pos();
         }
-        if center.y == MIN_Y - 1 {
+        if center.y == self.min_y() - 1 {
             center = Pos::new(center.x, center.y + 2, center.z);
         }
         center

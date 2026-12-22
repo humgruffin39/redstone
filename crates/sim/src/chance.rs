@@ -58,7 +58,7 @@ impl Sim {
             if speed <= 0 {
                 continue;
             }
-            for sy in crate::world::MIN_Y >> 4..=crate::world::MAX_Y >> 4 {
+            for sy in self.min_y() >> 4..=self.max_y() >> 4 {
                 // `section.isRandomlyTicking()`, as the section is now: snow or ice the weather
                 // just made, or a block an earlier section's tick put here, counts.
                 if !self.world.section_ticking((cx, sy, cz)) {
@@ -687,7 +687,7 @@ impl Sim {
     fn chorus_grow(&mut self, s: StateId, pos: Pos) {
         let above = pos.above();
         let age = self.age(s);
-        if !self.is_air(self.get(above)) || above.y > crate::world::MAX_Y || age >= 5 {
+        if !self.is_air(self.get(above)) || above.y > self.max_y() || age >= 5 {
             return;
         }
         let Some(plant) = self.field_block(s, "plant") else { return };
@@ -751,7 +751,7 @@ impl Sim {
     /// then z, then y), and in each section by y, then z, then x.
     pub(crate) fn find_blocks_in(&self, lo: Pos, hi: Pos, pred: impl Fn(StateId) -> bool) -> Vec<Pos> {
         let sec = |v: i32| v >> 4;
-        let (min_sy, max_sy) = (sec(lo.y).max(sec(crate::world::MIN_Y)), sec(hi.y).min(sec(crate::world::MAX_Y)));
+        let (min_sy, max_sy) = (sec(lo.y).max(sec(self.min_y())), sec(hi.y).min(sec(self.max_y())));
         let mut out = Vec::new();
         for sx in sec(lo.x)..=sec(hi.x) {
             for sz in sec(lo.z)..=sec(hi.z) {
@@ -977,7 +977,7 @@ impl Sim {
             if target(self, st) {
                 return Some(p);
             }
-            if !(crate::world::MIN_Y..=crate::world::MAX_Y).contains(&p.y) || !path(self, p, st) {
+            if !(self.min_y()..=self.max_y()).contains(&p.y) || !path(self, p, st) {
                 return None;
             }
         }
@@ -1270,7 +1270,7 @@ impl Sim {
             }
             return;
         }
-        if dir == Dir::Up && pos.y < crate::world::MAX_Y {
+        if dir == Dir::Up && pos.y < self.max_y() {
             if self.vine_supports_at(this, pos, Dir::Up) {
                 self.chance(pos, "a vine took its top at a random tick");
                 self.set_block(pos, self.p.data.with(s, "up", "true"), flag::CLIENTS);
@@ -1293,7 +1293,7 @@ impl Sim {
                 return;
             }
         }
-        if pos.y > crate::world::MIN_Y {
+        if pos.y > self.min_y() {
             let below = pos.below();
             let bs = self.get(below);
             if self.is_air(bs) || self.is(bs, this) {
@@ -1322,7 +1322,7 @@ impl Sim {
             return;
         }
         let lava_lights = |sim: &Self, p: Pos| {
-            (crate::world::MIN_Y..=crate::world::MAX_Y).contains(&p.y)
+            (sim.min_y()..=sim.max_y()).contains(&p.y)
                 && sim.p.has_flag(sim.get(p), rdk_core::data::flags::IGNITED_BY_LAVA)
         };
         let passes = self.random.next_int(3);

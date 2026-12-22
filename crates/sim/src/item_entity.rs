@@ -92,7 +92,7 @@ impl Sim {
             self.entities[i].fall_distance *= 0.5;
         }
         // `checkBelowWorld`.
-        if self.entities[i].pos[1] < (crate::world::MIN_Y - 64) as f64 {
+        if self.entities[i].pos[1] < (self.min_y() - 64) as f64 {
             self.entities[i].alive = false;
         }
         self.entities[i].first_tick = false;

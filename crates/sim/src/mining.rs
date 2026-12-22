@@ -156,7 +156,7 @@ impl Sim {
     /// Whether `handleBlockBreakAction` acts on the block at all: within a block more than the
     /// player's reach and not above the world.
     fn may_dig(&self, i: usize, pos: Pos) -> bool {
-        self.in_container_range(i, pos, 1.0) && pos.y <= crate::world::MAX_Y
+        self.in_container_range(i, pos, 1.0) && pos.y <= self.max_y()
     }
 
     /// A player entity starts to break the block at `pos` (`START_DESTROY_BLOCK`): a creative

@@ -537,7 +537,7 @@ impl Sim {
             c.damage -= 1.0;
         }
         // `checkBelowWorld`.
-        if self.entities[i].pos[1] < (crate::world::MIN_Y - 64) as f64 {
+        if self.entities[i].pos[1] < (self.min_y() - 64) as f64 {
             self.minecart_remove(i);
             return false;
         }

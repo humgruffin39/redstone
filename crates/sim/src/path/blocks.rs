@@ -7,7 +7,6 @@ use super::{PathComputationType, PathMob, PathType};
 use crate::Sim;
 use crate::entity::{Aabb, CollCtx, EPS, cell, intersects};
 use crate::fluids::{Fluid, FluidKind};
-use crate::world::{MAX_Y, MIN_Y};
 use rdk_core::Pos;
 use rdk_core::data::{StateId, flags};
 
@@ -34,7 +33,7 @@ impl<'a> View<'a> {
     /// `EmptyLevelChunk`) outside its chunks.
     pub fn get(&self, p: Pos) -> StateId {
         let Some([x0, x1, z0, z1]) = self.chunks else { return self.sim.get(p) };
-        if p.y < MIN_Y || p.y > MAX_Y {
+        if p.y < self.sim.min_y() || p.y > self.sim.max_y() {
             return self.sim.p.t.air;
         }
         let (cx, cz) = (p.x >> 4, p.z >> 4);
@@ -319,7 +318,7 @@ pub fn path_type_static(sim: &Sim, pos: Pos) -> PathType {
 /// below, and walkable ground from the blocks around.
 pub(crate) fn get_path_type_static(ctx: &Ctx, x: i32, y: i32, z: i32) -> PathType {
     let t = ctx.type_from_state(x, y, z);
-    if t != PathType::Open || y < MIN_Y + 1 {
+    if t != PathType::Open || y < ctx.view.sim.min_y() + 1 {
         return t;
     }
     match ctx.type_from_state(x, y - 1, z) {

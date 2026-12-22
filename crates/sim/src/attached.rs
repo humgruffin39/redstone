@@ -17,7 +17,7 @@ use crate::fluids::FluidKind;
 use crate::placing::Ctx;
 use crate::random::LegacyRandom;
 use crate::vibration::{Context, GameEvent, Source};
-use crate::world::{self, Stack};
+use crate::world::Stack;
 use rdk_core::data::flags;
 use rdk_core::nbt::Nbt;
 use rdk_core::{Axis, Dir, Pos};
@@ -564,7 +564,7 @@ impl Sim {
     /// checks it can stay, and breaks with its drops when it cannot.
     pub(crate) fn attached_tick(&mut self, i: usize) {
         // `checkBelowWorld`.
-        if self.entities[i].pos[1] < (world::MIN_Y - 64) as f64 {
+        if self.entities[i].pos[1] < (self.min_y() - 64) as f64 {
             self.entities[i].alive = false;
         }
         let a = self.attached_mut(i);
@@ -990,7 +990,7 @@ impl Sim {
         let painting = held.item == "minecraft:painting";
         // `mayPlace`: a painting only on a wall, a frame anywhere in the build height; the bench
         // player may use items everywhere.
-        let may = if painting { face.is_horizontal() } else { (world::MIN_Y..=world::MAX_Y).contains(&at.y) };
+        let may = if painting { face.is_horizontal() } else { (self.min_y()..=self.max_y()).contains(&at.y) };
         if !may {
             return UseResult::Fail;
         }

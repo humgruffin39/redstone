@@ -5,7 +5,7 @@
 use crate::Sim;
 use crate::blocks::P;
 use crate::level::{UPDATE_LIMIT, flag};
-use crate::world::{self, FxMap};
+use crate::world::FxMap;
 use rdk_core::data::{StateId, flags};
 use rdk_core::{Dir, Pos};
 use std::collections::VecDeque;
@@ -568,7 +568,7 @@ impl Sim {
         self.wm(wire).current = power;
         let new = self.p.with_index(state, P::Power, power as u32);
         self.ac.arena[wire].state = new;
-        if pos.y < world::MIN_Y || pos.y > world::MAX_Y || new == state {
+        if pos.y < self.min_y() || pos.y > self.max_y() || new == state {
             return false;
         }
         self.world.set(pos, new);

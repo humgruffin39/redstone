@@ -468,7 +468,7 @@ impl Sim {
                 }
             }
             "DoublePlantBlock" => {
-                if pos.y < crate::world::MAX_Y && self.replaceable_by(self.get(pos.above()), ctx) {
+                if pos.y < self.max_y() && self.replaceable_by(self.get(pos.above()), ctx) {
                     sup()?
                 } else {
                     return None;

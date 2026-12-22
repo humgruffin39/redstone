@@ -204,7 +204,7 @@ impl Sim {
         let near = |p: i32, h: f64| (h - (p as f64 + 0.5)).abs() < 1.0000001;
         if !self.in_container_range(i, pos, 1.0)
             || !(near(pos.x, hit[0]) && near(pos.y, hit[1]) && near(pos.z, hit[2]))
-            || !(crate::world::MIN_Y..=crate::world::MAX_Y).contains(&pos.y)
+            || !(self.min_y()..=self.max_y()).contains(&pos.y)
             // `Level.mayInteract`.
             || !self.border.contains_block(pos)
         {

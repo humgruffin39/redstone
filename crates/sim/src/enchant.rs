@@ -1087,7 +1087,7 @@ impl Sim {
             "minecraft:replaceable" => self.p.has_flag(s, rdk_core::data::flags::REPLACEABLE),
             // `BlockState.isSolid`.
             "minecraft:solid" => self.p.has_flag(s, rdk_core::data::flags::SOLID),
-            "minecraft:inside_world_bounds" => crate::world::in_bounds(at),
+            "minecraft:inside_world_bounds" => self.in_bounds(at),
             "minecraft:not" => v.get("predicate").is_some_and(|q| !self.world_block_predicate(q, pos)),
             "minecraft:all_of" => list("predicates").iter().all(|q| self.world_block_predicate(q, pos)),
             "minecraft:any_of" => list("predicates").iter().any(|q| self.world_block_predicate(q, pos)),

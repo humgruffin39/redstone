@@ -110,7 +110,7 @@ impl MobKind for Bat {
         }
         let mut target = sim.mob_ext::<BatExt>(i).and_then(|b| b.target);
         if let Some(t) = target
-            && (!sim.is_air(sim.get(t)) || t.y <= crate::world::MIN_Y)
+            && (!sim.is_air(sim.get(t)) || t.y <= sim.min_y())
         {
             target = None;
         }

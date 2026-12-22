@@ -8,7 +8,6 @@ use super::{PathMob, closer_to_center_than, containing, path_type_static};
 use crate::Sim;
 use crate::fluids::FluidKind;
 use crate::random::LegacyRandom;
-use crate::world::{MAX_Y, MIN_Y};
 use rdk_core::Pos;
 use rdk_core::data::flags;
 
@@ -32,7 +31,7 @@ impl Env<'_, '_> {
 
     /// `GoalUtils.isOutsideLimits`.
     fn outside_limits(&self, p: Pos) -> bool {
-        p.y < MIN_Y || p.y > MAX_Y
+        p.y < self.sim.min_y() || p.y > self.sim.max_y()
     }
 
     /// `GoalUtils.isRestricted`.
@@ -137,7 +136,7 @@ impl Env<'_, '_> {
             return p;
         }
         let mut q = p.above();
-        while q.y <= MAX_Y && self.solid(q) {
+        while q.y <= self.sim.max_y() && self.solid(q) {
             q = q.above();
         }
         q
@@ -150,11 +149,11 @@ impl Env<'_, '_> {
             return p;
         }
         let mut q = p.above();
-        while q.y <= MAX_Y && self.solid(q) {
+        while q.y <= self.sim.max_y() && self.solid(q) {
             q = q.above();
         }
         let first = q.y;
-        while q.y <= MAX_Y && q.y - first < above {
+        while q.y <= self.sim.max_y() && q.y - first < above {
             q = q.above();
             if self.solid(q) {
                 q = q.below();

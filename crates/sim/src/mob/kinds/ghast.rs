@@ -12,7 +12,6 @@ use crate::mob::goal::{Flags, Goal};
 use crate::mob::goals::NearestAttackableTargetGoal;
 use crate::mob::util::{atan2, cos, sin};
 use crate::mob::{EntityFilter, MobExt, MobKind};
-use crate::world::{MAX_Y, MIN_Y};
 use rdk_core::Pos;
 use rdk_core::data::flags;
 use std::any::Any;
@@ -61,7 +60,7 @@ impl Sim {
     /// `Heightmap.Types.MOTION_BLOCKING` of a column: one above the highest block that blocks
     /// motion or holds a fluid.
     pub(crate) fn motion_blocking_height(&self, x: i32, z: i32) -> i32 {
-        for y in (MIN_Y..=MAX_Y).rev() {
+        for y in (self.min_y()..=self.max_y()).rev() {
             let p = Pos::new(x, y, z);
             let s = self.get(p);
             let id = &self.p.info(s).id;
@@ -70,7 +69,7 @@ impl Sim {
                 return y + 1;
             }
         }
-        MIN_Y
+        self.min_y()
     }
 
     /// `GhastMoveControl.tick`: every two to six ticks a push toward the wanted point, if the
@@ -413,7 +412,7 @@ impl RandomFloatAroundGoal {
         };
         let p = crate::path::containing(r[0], r[1], r[2]);
         let height = sim.motion_blocking_height(p.x, p.z);
-        if height < p.y && height > MIN_Y {
+        if height < p.y && height > sim.min_y() {
             let y = sim.entities[me].pos[1];
             r[1] = y - (y - r[1]).abs();
         }

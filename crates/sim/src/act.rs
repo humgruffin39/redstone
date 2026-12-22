@@ -19,7 +19,7 @@ impl Sim {
     /// Writes a block with no updates or reactions, as loading a saved world does. Block entities
     /// the block needs are created empty.
     pub fn put(&mut self, pos: Pos, state: StateId) {
-        if !crate::world::in_bounds(pos) {
+        if !self.in_bounds(pos) {
             return;
         }
         let old = self.world.set(pos, state);

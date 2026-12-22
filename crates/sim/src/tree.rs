@@ -10,7 +10,6 @@ use crate::jhash::PosSet;
 use crate::level::flag;
 use crate::noise::NormalNoise;
 use crate::random::LegacyRandom;
-use crate::world::{MAX_Y, MIN_Y};
 use rdk_core::data::StateId;
 use rdk_core::{Dir, Pos};
 use serde_json::{Map, Value};
@@ -660,7 +659,7 @@ impl Sim {
         };
         let min_y = origin.y.min(trunk_origin.y);
         let max_y = origin.y.max(trunk_origin.y) + tree_height + 1;
-        if min_y < MIN_Y + 1 || max_y > MAX_Y + 1 {
+        if min_y < self.min_y() + 1 || max_y > self.max_y() + 1 {
             return false;
         }
         let clipped = self.max_free_tree_height(t, tree_height, trunk_origin);

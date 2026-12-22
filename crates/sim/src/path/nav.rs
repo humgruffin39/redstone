@@ -12,7 +12,6 @@ use crate::Sim;
 use crate::entity::{shape_clip, traverse_blocks};
 use crate::fluids::FluidKind;
 use crate::random::LegacyRandom;
-use crate::world::{MAX_Y, MIN_Y};
 use rdk_core::Pos;
 use rdk_core::data::flags;
 
@@ -272,7 +271,7 @@ impl Navigation {
         max_path_length: Option<f32>,
     ) -> Option<Path> {
         let max_path_length = max_path_length.unwrap_or_else(|| self.max_path_length(mob));
-        if targets.is_empty() || mob.pos[1] < MIN_Y as f64 || !self.can_update_path(mob) {
+        if targets.is_empty() || mob.pos[1] < sim.min_y() as f64 || !self.can_update_path(mob) {
             return None;
         }
         if let Some(p) = &self.path
@@ -711,14 +710,14 @@ fn find_surface_position(sim: &Sim, mut pos: Pos) -> Pos {
     let solid = |p: Pos| sim.p.has_flag(sim.get(p), flags::SOLID);
     if air(pos) {
         let mut col = pos.below();
-        while col.y >= MIN_Y && air(col) {
+        while col.y >= sim.min_y() && air(col) {
             col = col.below();
         }
-        if col.y >= MIN_Y {
+        if col.y >= sim.min_y() {
             return col.above();
         }
         col.y = pos.y + 1;
-        while col.y <= MAX_Y && air(col) {
+        while col.y <= sim.max_y() && air(col) {
             col = col.above();
         }
         pos = col;
@@ -727,7 +726,7 @@ fn find_surface_position(sim: &Sim, mut pos: Pos) -> Pos {
         return pos;
     }
     let mut col = pos.above();
-    while col.y <= MAX_Y && solid(col) {
+    while col.y <= sim.max_y() && solid(col) {
         col = col.above();
     }
     col

@@ -446,7 +446,7 @@ impl Sim {
             if self.is_air(self.get(to))
                 && !self.is_air(self.get(to.below()))
                 && self.border.contains_block(to)
-                && (crate::world::MIN_Y..=crate::world::MAX_Y).contains(&to.y)
+                && (self.min_y()..=self.max_y()).contains(&to.y)
             {
                 self.chance(to, "the dragon egg teleported to a place drawn by chance");
                 self.set_block(to, s, flag::CLIENTS);

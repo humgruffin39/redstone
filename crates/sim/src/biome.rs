@@ -17,7 +17,6 @@
 
 use crate::Sim;
 use crate::random::LegacyRandom;
-use crate::world::{MAX_Y, MIN_Y};
 use rdk_core::{Dir, Pos};
 use serde::Serialize;
 use serde_json::Value;
@@ -263,11 +262,6 @@ impl Climate {
     }
 }
 
-/// `LevelHeightAccessor.isInsideBuildHeight`.
-fn inside_build_height(y: i32) -> bool {
-    (MIN_Y..=MAX_Y).contains(&y)
-}
-
 impl crate::Rules {
     /// Puts the whole world in the biome `id`: its climate and the gameplay attributes it sets
     /// (`EnvironmentAttributeMap`) over what the dimension sets. False, with only the id taken, when the game data does not
@@ -427,7 +421,7 @@ impl Sim {
         if self.climate().warm_enough_to_rain(pos) {
             return false;
         }
-        if inside_build_height(pos.y) && self.block_light(pos) < 10 {
+        if self.inside(pos) && self.block_light(pos) < 10 {
             let s = self.get(pos);
             // `fluidState.is(Fluids.WATER)`: a source, and `instanceof LiquidBlock`: not waterlogged.
             let source_water = self.fluid(s).is_some_and(|f| f.kind == crate::fluids::FluidKind::Water && f.source);
@@ -452,7 +446,7 @@ impl Sim {
         if self.climate().precipitation_at(pos) != Precipitation::Snow {
             return false;
         }
-        if inside_build_height(pos.y) && self.block_light(pos) < 10 {
+        if self.inside(pos) && self.block_light(pos) < 10 {
             let s = self.get(pos);
             let Some(snow) = self.p.data.block_index("minecraft:snow") else { return false };
             let snow = self.p.default_of(snow);

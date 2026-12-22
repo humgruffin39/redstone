@@ -279,7 +279,7 @@ impl Sim {
         let mut horizontal = 0;
         let mut at = pos.offset(direction);
         while horizontal < 7 {
-            if !crate::world::in_bounds(at) {
+            if !self.in_bounds(at) {
                 break;
             }
             let replaced = self.get(at);
@@ -426,7 +426,7 @@ impl Sim {
                 });
             }
             Kind::Door => {
-                if pos.y >= crate::world::MAX_Y || !self.replaceable_by(self.get(pos.above()), ctx) {
+                if pos.y >= self.max_y() || !self.replaceable_by(self.get(pos.above()), ctx) {
                     return None;
                 }
                 let powered = self.has_neighbor_signal(pos) || self.has_neighbor_signal(pos.above());

@@ -631,7 +631,7 @@ impl Trigger for InsideBrownianWalk {
         let free = sim.colliders(&sim.entities[me].aabb(), &ctx).is_empty();
         let target = poses
             .into_iter()
-            .find(|&p| !sim.can_see_sky(p) && crate::world::in_bounds(p) && sim.collision_face_full(p, rdk_core::Dir::Up) && free);
+            .find(|&p| !sim.can_see_sky(p) && sim.in_bounds(p) && sim.collision_face_full(p, rdk_core::Dir::Up) && free);
         if let Some(t) = target {
             sim.brain_mut(me).set(Memory::WalkTarget, walk_to_block(t, self.speed, 0));
         }
