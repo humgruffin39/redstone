@@ -535,12 +535,19 @@ impl Sim {
         if !self.entities[i].alive || self.living(i).dead {
             return;
         }
+        // `getKillCredit`: the player remembered, else the mob, if still there.
+        let l = self.living(i);
+        let killer = l.last_hurt_by_player.or(l.last_hurt_by_mob).and_then(|u| self.index_of(u)).map(|k| self.entities[k].uid);
         if self.is_mob(i) {
             let kind = self.mob_kind(i);
             kind.died(self, i, src);
         }
         if self.is_sleeping(i) {
             self.stop_sleeping(i);
+        }
+        // `ServerPlayer.die` is its own and does not stop the player using an item.
+        if !self.is_player(i) {
+            self.mob_stop_using_item(i);
         }
         // `handleKillingBlow`.
         if self.is_mob(i) {
@@ -570,9 +577,31 @@ impl Sim {
             self.tell_neutral_mobs_player_died(i);
         }
         self.drop_all_death_loot(i, src);
-        // A wither rose grows only for a wither's kill; entity event 3, then `Pose.DYING`, which
-        // shrinks a mannequin (`Living::size`).
-        let _ = at;
+        self.create_wither_rose(i, killer);
+        // Entity event 3, then `Pose.DYING`, which shrinks a mannequin (`Living::size`).
+    }
+
+    /// `LivingEntity.createWitherRose`: what a wither killed leaves a wither rose, planted where
+    /// it died if mobs may grief and the rose can stand there, else as an item.
+    fn create_wither_rose(&mut self, i: usize, killer: Option<u64>) {
+        let Some(k) = killer.and_then(|u| self.index_of(u)) else { return };
+        if self.entity_type_id(k) != "minecraft:wither" {
+            return;
+        }
+        let pos = self.entities[i].block_pos();
+        if self.rule_on("mob_griefing", true)
+            && let Some(rose) = self.p.data.block_index("minecraft:wither_rose")
+        {
+            let rose = self.p.default_of(rose);
+            if self.is_air(self.get(pos)) && self.can_survive(rose, pos) {
+                self.set_block(pos, rose, crate::level::flag::ALL);
+                return;
+            }
+        }
+        let at = self.entities[i].pos;
+        let rose = self.stack_of("minecraft:wither_rose");
+        // `new ItemEntity`, with no default pickup delay.
+        self.spawn_item(at, rose, 0);
     }
 
     /// `dropAllDeathLoot`: `playerKilled` while it remembers a player hurting it.
@@ -588,8 +617,9 @@ impl Sim {
             kind.before_death_loot(self, i);
         }
         let l = self.living(i);
-        // `shouldDropLoot`.
-        let drops = !l.is_baby() && self.rule_on("mob_drops", true);
+        // `shouldDropLoot`: a baby drops nothing, unless it is a `Monster`, whose own asks only the
+        // game rule.
+        let drops = (!l.is_baby() || self.entity_is_class(i, "Monster")) && self.rule_on("mob_drops", true);
         if drops && !l.info.no_loot_table {
             let table = format!("minecraft:entities/{}", l.id.trim_start_matches("minecraft:"));
             let at = self.entities[i].pos;

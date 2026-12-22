@@ -6,7 +6,7 @@
 use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt};
 use rdk_core::{BlockState, Pos};
-use rdk_sim::{EntityKind, MobOptions, PlayerOptions, Rules, Sim};
+use rdk_sim::{EntityKind, MobOptions, PlayerOptions, Rules, Sim, Slot};
 use rdk_sim::world::Stack;
 use std::sync::{Arc, OnceLock};
 
@@ -225,4 +225,61 @@ fn a_frog_s_kill_gives_its_froglight() {
     sim.cube_set_size_by_id(cube, 1);
     sim.damage_entity_by(cube, "minecraft:mob_attack", 100.0, frog);
     assert_eq!(items(&sim, "minecraft:ochre_froglight"), 1);
+}
+
+/// `Monster.shouldDropLoot` asks only the game rule, so a baby zombie drops its loot (up to two
+/// rotten flesh); any other baby drops nothing (`LivingEntity.shouldDropLoot`).
+#[test]
+fn baby_monsters_drop_loot_and_other_babies_do_not() {
+    for (id, item, drops) in [("zombie", "minecraft:rotten_flesh", true), ("pig", "minecraft:porkchop", false)] {
+        let (mut sim, _) = sim();
+        for n in 0..20 {
+            let m = mob(&mut sim, id, [n as f64 * 1.5 - 15.0, 1.0, 0.5], Some(-24000));
+            assert!(sim.living_by_id(m).unwrap().is_baby());
+            sim.damage_entity(m, "minecraft:generic", 100.0);
+        }
+        assert_eq!(items(&sim, item) > 0, drops, "{id}");
+    }
+}
+
+/// `LivingEntity.createWitherRose`: what a wither killed leaves a rose, planted when mobs may
+/// grief and it can stand there, else as an item. Another killer leaves none.
+#[test]
+fn a_wither_s_kill_leaves_a_wither_rose() {
+    for (killer, ground, griefing, planted, dropped) in [
+        ("wither", "dirt", true, true, 0),
+        ("wither", "dirt", false, false, 1),
+        ("wither", "stone", true, false, 1),
+        ("zombie", "dirt", true, false, 0),
+    ] {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+        let mut d = GameData::from_json(&std::fs::read_to_string(path).expect("game data")).expect("game data");
+        d.settings.game_rules.insert("mob_griefing".into(), griefing.to_string());
+        let d = Arc::new(d);
+        let mut rules = Rules::detect(&d);
+        rules.random_tick_speed = 0;
+        let mut sim = Sim::new(d.clone(), rules);
+        sim.seed(1);
+        sim.put(Pos::new(0, 0, 0), d.id_of(&BlockState::parse(ground).unwrap()).unwrap());
+        let k = mob(&mut sim, killer, [8.5, 1.0, 0.5], None);
+        let pig = mob(&mut sim, "pig", [0.5, 1.0, 0.5], None);
+        assert!(sim.damage_entity_by(pig, "minecraft:mob_attack", 100.0, k));
+        let case = format!("{killer} {ground} {griefing}");
+        assert_eq!(d.name(sim.get(Pos::new(0, 1, 0))) == "wither_rose", planted, "{case}");
+        assert_eq!(items(&sim, "minecraft:wither_rose"), dropped, "{case}");
+    }
+}
+
+/// `LivingEntity.die` stops the use of an item: a skeleton killed with its bow drawn lets go.
+#[test]
+fn a_dying_mob_stops_using_its_item() {
+    let (mut sim, _) = sim();
+    let s = mob(&mut sim, "skeleton", [0.5, 1.0, 0.5], None);
+    let bow = Stack { item: "minecraft:bow".into(), count: 1, max: 1, components: None };
+    let i = sim.entity_index(s).unwrap();
+    sim.living_by_id_mut(s).unwrap().equipment[Slot::MainHand as usize] = Some(bow);
+    sim.mob_start_using_item(i, Slot::MainHand);
+    assert!(sim.mob_is_using_item(i));
+    sim.damage_entity(s, "minecraft:generic", 100.0);
+    assert!(!sim.mob_is_using_item(i));
 }
