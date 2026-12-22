@@ -562,3 +562,17 @@ fn closing_a_lost_chest_minecart_is_heard() {
         assert!(heard, "lava: {lava}");
     }
 }
+
+/// `Entity.restituteMovementAfterCollisions` with `AbstractMinecart.getAirDrag`, 0.95: slime gives a
+/// minecart back four fifths of its speed, corrected for the part of the tick it fell.
+#[test]
+fn a_minecart_bounces_on_slime_with_its_own_air_drag() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "slime_block");
+    let cart = t.summon("minecart", [0.5, 2.25, 0.5], [0.0, -0.5, 0.0]);
+    t.sim.run(1);
+    let v = -0.5 - 0.04;
+    let portion = -0.25 / v;
+    let drag = 1.0 + portion * (0.95f32 as f64 - 1.0);
+    assert_eq!(t.vel(cart)[1], (portion * 0.04 - v) * drag * 0.8f32 as f64);
+}

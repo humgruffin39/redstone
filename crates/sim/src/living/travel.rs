@@ -31,7 +31,15 @@ impl Sim {
             let base = if self.omnidirectional_air_mover(i) { 0.91 } else { 0.98 };
             modified_friction(base, self.living(i).attributes.value("minecraft:air_drag_modifier") as f32) as f64
         } else {
-            0.98f32 as f64
+            // `AbstractMinecart`, `AbstractBoat`, `AbstractArrow`, `ThrowableProjectile` and
+            // `LlamaSpit` have their own.
+            let drag = match self.entities[i].kind {
+                EntityKind::Minecart(_) => 0.95f32,
+                EntityKind::Boat(_) => 1.0,
+                EntityKind::Arrow { .. } | EntityKind::Thrown { .. } | EntityKind::LlamaSpit => 0.99,
+                _ => 0.98,
+            };
+            drag as f64
         }
     }
 
