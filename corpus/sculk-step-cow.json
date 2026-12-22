@@ -1,0 +1,16 @@
+{
+  "name": "a cow standing on a sculk sensor sets it off",
+  "profile": "josanism",
+  "setup": [
+    [0,0,0,"stone"]
+  ],
+  "steps": [
+    {"do":"place","at":[0,1,0],"state":"sculk_sensor"},
+    {"do":"summon_mob","at":[0,1,0],"mob":"cow","height_16":8},
+    {"do":"wait","ticks":3}
+  ],
+  "trace": [
+    [0,"action",0,1,0,"air","sculk_sensor[power=0,sculk_sensor_phase=inactive,waterlogged=false]"],
+    [3,"block_entity",0,1,0,"sculk_sensor[power=0,sculk_sensor_phase=inactive,waterlogged=false]","sculk_sensor[power=15,sculk_sensor_phase=active,waterlogged=false]"]
+  ]
+}

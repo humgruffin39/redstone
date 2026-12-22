@@ -1,7 +1,7 @@
 //! Runs cases on a real bench server: records the corpus's missing traces, and fuzzes the simulator
 //! against the game. Slow and needs Java, so ignored by default:
 //!
-//! `cargo test -p rdk-conform --test live -- --ignored --nocapture`
+//! `cargo test -p rdk-conform --test live -- --ignored --nocapture --test-threads=1`
 //!
 //! `RDK_FUZZ` sets how many random cases to try (default 100), `RDK_SEED` the first seed.
 
@@ -36,6 +36,55 @@ fn record_missing_traces() {
         eprintln!("recorded {} changes for {}", run.events.len(), path.display());
         case.trace = Some(run.events);
         case.save(&path).expect("save");
+    }
+    server.stop();
+}
+
+/// Checks the sensor traces and that both mobs stand on the sensor in the game.
+#[test]
+#[ignore]
+fn sculk_sensor_step_on_matches_the_game() {
+    use rdk_conform::ORIGIN;
+    use rdk_core::{BlockState, Pos};
+    use serde_json::json;
+
+    let mut server = server();
+    let data = game_data(PROFILE).expect("game data");
+    let sensor = Pos::new(0, 1, 0);
+    let at = sensor + ORIGIN;
+    let fixtures: &[(&str, &[&str])] = &[("cow", &["inactive", "active"]), ("warden", &["inactive"])];
+    for &(mob, phases) in fixtures {
+        let case = Case::load(&corpus_dir().join(format!("sculk-step-{mob}.json"))).expect("case");
+        let real = case.run_real(&mut server).expect("real run");
+        assert!(real.issues.is_empty(), "{mob}: {:?}", real.issues);
+
+        let entities = server.call("entities", json!({ "area": [at, at] })).expect("entities");
+        let [entity] = entities.as_array().expect("entity list").as_slice() else {
+            panic!("{mob}: expected one entity on the sensor, got {entities}");
+        };
+        assert_eq!(entity["id"], format!("minecraft:{mob}"), "unexpected entity: {entity}");
+        let uuid = entity["uuid"].as_str().expect("mob UUID");
+        let probe = server.call("probe", json!({ "uuid": uuid })).expect("probe");
+        assert_eq!(probe["on_ground"], true, "{mob} is not grounded: {probe}");
+        assert_eq!(probe["block"], json!(at), "{mob} is outside the sensor block: {probe}");
+        let y = entity["pos"][1].as_f64().expect("feet height");
+        let top = f64::from(at.y) + 0.5;
+        assert!((y - top).abs() < 1e-6, "{mob} stands at y={y}, expected the sensor's top at y={top}");
+
+        let changes: Vec<_> = real.events.iter().filter(|e| Pos::new(e.2, e.3, e.4) == sensor).collect();
+        assert_eq!(changes.len(), phases.len(), "{mob}: expected sensor phases {phases:?}, got {changes:?}");
+        assert_eq!(changes[0].5, "air");
+        for (change, phase) in changes.into_iter().zip(phases) {
+            let state = BlockState::parse(&change.6).expect("sensor state");
+            assert!(state.is("sculk_sensor"), "{mob}: {change}");
+            assert_eq!(state.get("sculk_sensor_phase"), Some(*phase), "{mob}: {change}");
+        }
+
+        let sim = case.run_sim(data.clone()).expect("sim run");
+        assert!(sim.issues.is_empty(), "{mob}: {:?}", sim.issues);
+        if let Some(m) = compare(&real.events, &sim.events) {
+            panic!("{mob}: {m}");
+        }
     }
     server.stop();
 }

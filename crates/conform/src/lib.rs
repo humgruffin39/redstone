@@ -10,7 +10,7 @@ pub mod fuzz;
 use anyhow::{Context, Result, anyhow, bail};
 use rdk_core::data::GameData;
 use rdk_core::{Area, Dir, Pos, StatePattern};
-use rdk_sim::{Rules, Sim};
+use rdk_sim::{MobOptions, Rules, Sim};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fmt;
@@ -64,8 +64,31 @@ pub enum Step {
     },
     /// Breaks a block with an empty hand.
     Mine { at: Pos },
+    /// Summons a mob centred over `at`, its feet `height_16` sixteenths above the block's base.
+    SummonMob {
+        at: Pos,
+        mob: String,
+        #[serde(default)]
+        height_16: u8,
+    },
     /// Lets the game run.
     Wait { ticks: u32 },
+}
+
+impl Step {
+    /// The block the step acts on, or the block containing the mob's feet.
+    fn target(&self) -> Option<Pos> {
+        match self {
+            Step::Place { at, .. } | Step::Use { at, .. } | Step::Mine { at } => Some(*at),
+            Step::SummonMob { at, height_16, .. } => Some(at.offset_n(Dir::Up, i32::from(height_16 / 16))),
+            Step::Wait { .. } => None,
+        }
+    }
+}
+
+fn mob_pos(at: Pos, height_16: u8) -> [f64; 3] {
+    let p = at + ORIGIN;
+    [p.x as f64 + 0.5, p.y as f64 + f64::from(height_16) / 16.0, p.z as f64 + 0.5]
 }
 
 /// One block change: `[tick, phase, x, y, z, from, to]`, the tick counted from the case's start.
@@ -86,10 +109,7 @@ impl Case {
     /// The blocks the case can touch: its blocks and the places its steps act on, with a margin.
     pub fn area(&self) -> Area {
         let mut ps: Vec<Pos> = self.setup.iter().map(|&(x, y, z, _)| Pos::new(x, y, z)).collect();
-        ps.extend(self.steps.iter().filter_map(|s| match s {
-            Step::Place { at, .. } | Step::Use { at, .. } | Step::Mine { at } => Some(*at),
-            Step::Wait { .. } => None,
-        }));
+        ps.extend(self.steps.iter().filter_map(Step::target));
         let first = ps.first().copied().unwrap_or(Pos::new(0, 0, 0));
         let (lo, hi) = ps.iter().fold((first, first), |(lo, hi), p| {
             (
@@ -171,6 +191,12 @@ impl Case {
                 Step::Mine { at: pos } => {
                     sim.mine(at(pos));
                 }
+                Step::SummonMob { at, mob, height_16 } => {
+                    // The bench loads the mob from NBT, skipping finalizeSpawn.
+                    let opts = MobOptions { reason: None, ..Default::default() };
+                    sim.summon_mob(mob, mob_pos(*at, *height_16), &opts)
+                        .with_context(|| format!("step {i}: cannot summon mob {mob}"))?;
+                }
                 Step::Wait { ticks } => sim.run(*ticks as u64),
             }
         }
@@ -242,6 +268,9 @@ impl Case {
                 }
                 Step::Mine { at } => {
                     server.call("mine", json!({ "pos": shift(*at) }))?;
+                }
+                Step::SummonMob { at, mob, height_16 } => {
+                    server.call("summon", json!({ "entity": mob, "pos": mob_pos(*at, *height_16) }))?;
                 }
                 Step::Wait { ticks } => {
                     server.call("tick", json!({ "n": ticks }))?;

@@ -94,10 +94,7 @@ pub fn crop(case: &Case, center: Pos, radius: i32) -> Case {
     let mut c = case.clone();
     c.setup.retain(|&(x, y, z, _)| near(x, y, z));
     c.block_entities.retain(|&(x, y, z, _)| near(x, y, z));
-    c.steps.retain(|s| match s {
-        Step::Use { at, .. } | Step::Mine { at } | Step::Place { at, .. } => near(at.x, at.y, at.z),
-        Step::Wait { .. } => true,
-    });
+    c.steps.retain(|s| s.target().is_none_or(|p| near(p.x, p.y, p.z)));
     c
 }
 
@@ -137,6 +134,24 @@ pub fn shrink_blocks(case: &Case, mut fails: impl FnMut(&Case) -> bool) -> Case 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounds_and_crops_follow_the_mobs_feet() {
+        let case: Case = serde_json::from_value(serde_json::json!({
+            "name": "mob bounds", "profile": "p", "setup": [],
+            "steps": [
+                {"do":"summon_mob","at":[-9,1,0],"mob":"cow","height_16":24},
+                {"do":"summon_mob","at":[9,1,0],"mob":"warden"},
+                {"do":"wait","ticks":3}
+            ]
+        }))
+        .unwrap();
+        let feet = Pos::new(-9, 2, 0);
+        assert_eq!(crate::mob_pos(feet.below(), 24), [-8.5, 102.5, 0.5]);
+        assert!(case.area().contains(feet));
+        assert!(case.area().contains(Pos::new(9, 1, 0)));
+        assert_eq!(crop(&case, feet, 0).steps, [case.steps[0].clone(), Step::Wait { ticks: 3 }]);
+    }
 
     #[test]
     fn ddmin_finds_the_two_blocks_that_matter() {
