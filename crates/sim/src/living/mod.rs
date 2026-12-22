@@ -37,6 +37,7 @@ pub(crate) use travel::{input_vector, offset as moved_box};
 
 pub(crate) use armor_stand::{ignores_block_triggers, piston_ignores};
 pub(crate) use riding::{NOT_SAVED, y_rot_vec};
+pub(crate) use sleep::look_at_yaw;
 pub use attributes::{AttributeMap, Modifier, Operation};
 pub use blocking::ItemCooldowns;
 pub(crate) use blocking::component_removed;

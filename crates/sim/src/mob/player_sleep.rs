@@ -22,6 +22,8 @@ pub struct Respawn {
     pub pos: Pos,
     pub y_rot: f32,
     pub x_rot: f32,
+    /// Whether it needs no bed or anchor there, as `/spawnpoint` sets it.
+    pub forced: bool,
 }
 
 impl Sim {
@@ -32,7 +34,7 @@ impl Sim {
     }
 
     /// `BedRule.Rule.test`, with `Level.isDarkOutside`.
-    fn bed_rule_holds(&self, when: When) -> bool {
+    pub(crate) fn bed_rule_holds(&self, when: When) -> bool {
         match when {
             When::Always => true,
             When::WhenDark => !self.dimension_type().has_fixed_time && self.sky_darken() >= 4,
@@ -119,7 +121,8 @@ impl Sim {
         }
         let rule = self.bed_rule(s);
         if self.bed_rule_holds(rule.can_set_spawn) {
-            let respawn = Respawn { dimension: self.dimension(), pos, y_rot: self.living(i).y_rot, x_rot: self.living(i).x_rot };
+            let (y_rot, x_rot) = (self.living(i).y_rot, self.living(i).x_rot);
+            let respawn = Respawn { dimension: self.dimension(), pos, y_rot, x_rot, forced: false };
             if let Some(p) = self.living_mut(i).player.as_mut() {
                 p.respawn = Some(respawn);
             }

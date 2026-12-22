@@ -363,7 +363,7 @@ fn spawnable_pos(sim: &Sim, c: &Context) -> Parsed<Pos> {
 fn set_spawn(sim: &mut Sim, c: &Context, players: &[u64]) -> Parsed<i32> {
     let pos = spawnable_pos(sim, c)?;
     let (y_rot, x_rot) = respawn_rotation(c);
-    let spawn = Respawn { dimension: c.source.dimension, pos, y_rot, x_rot };
+    let spawn = Respawn { dimension: c.source.dimension, pos, y_rot, x_rot, forced: true };
     let mut tracker = Tracker::default();
     for &uid in players {
         sim.with_entity(uid, |sim, i| {

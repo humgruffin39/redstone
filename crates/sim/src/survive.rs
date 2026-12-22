@@ -35,7 +35,7 @@ pub(crate) const WATER_ONLY: &[&str] = &[
 ];
 
 impl Sim {
-    fn solid(&self, pos: Pos) -> bool {
+    pub(crate) fn solid(&self, pos: Pos) -> bool {
         self.p.has_flag(self.get(pos), flags::SOLID)
     }
 

@@ -22,7 +22,7 @@ impl Sim {
     }
 
     /// Whether the block at `pos` is a bed one can sleep in (`AbstractBedBlock` with a shape).
-    fn is_bed(&self, pos: Pos) -> bool {
+    pub(crate) fn is_bed(&self, pos: Pos) -> bool {
         self.p.info(self.get(pos)).is_a("AbstractBedBlock")
     }
 
@@ -93,13 +93,7 @@ impl Sim {
                 bed.y as f64 + 1.0 + 0.1,
                 bed.z as f64 + 0.5,
             ]);
-            let bottom = [bed.x as f64 + 0.5, bed.y as f64, bed.z as f64 + 0.5];
-            let d = [bottom[0] - stand[0], bottom[1] - stand[1], bottom[2] - stand[2]];
-            let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-            let (dx, dz) = if len < 1.0e-5 { (0.0, 0.0) } else { (d[0] / len, d[2] / len) };
-            let yaw = crate::mob::util::wrap_degrees(
-                (crate::mob::util::atan2(dz, dx) * 180.0 / std::f64::consts::PI - 90.0) as f32,
-            );
+            let yaw = look_at_yaw(stand, bed);
             self.set_entity_pos(i, stand);
             let l = self.living_mut(i);
             l.y_rot = yaw;
@@ -119,8 +113,21 @@ impl Sim {
         }
     }
 
+    /// `RespawnAnchorBlock.findStandUpPosition` for a player.
+    pub(crate) fn anchor_stand_up_position(&self, pos: Pos) -> Option<[f64; 3]> {
+        const AROUND: [(i32, i32); 8] = [(0, -1), (-1, 0), (0, 1), (1, 0), (-1, -1), (1, -1), (-1, 1), (1, 1)];
+        let find = |check: bool| {
+            [0, -1, 1]
+                .iter()
+                .flat_map(|&y| AROUND.iter().map(move |&(x, z)| Pos::new(x, y, z)))
+                .chain([Pos::new(0, 1, 0)])
+                .find_map(|d| self.find_safe_dismount_location("minecraft:player", pos + d, check))
+        };
+        find(true).or_else(|| find(false))
+    }
+
     /// `AbstractBedBlock.findStandUpPosition`.
-    fn find_stand_up_position(&self, id: &str, pos: Pos, forward: Dir, yaw: f32) -> Option<[f64; 3]> {
+    pub(crate) fn find_stand_up_position(&self, id: &str, pos: Pos, forward: Dir, yaw: f32) -> Option<[f64; 3]> {
         let right = forward.clockwise();
         let side = if is_facing_angle(right, yaw) { right.opposite() } else { right };
         let surround = bed_surround_offsets(forward, side);
@@ -184,6 +191,14 @@ impl Sim {
         }
         self.border.contains_box(&bb).then_some(at)
     }
+}
+
+/// `ServerPlayer.RespawnPosAngle.calculateLookAtYaw`: the yaw that looks from `at` to `block`.
+pub(crate) fn look_at_yaw(at: [f64; 3], block: Pos) -> f32 {
+    let d = [block.x as f64 + 0.5 - at[0], block.y as f64 - at[1], block.z as f64 + 0.5 - at[2]];
+    let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+    let (dx, dz) = if len < 1.0e-5 { (0.0, 0.0) } else { (d[0] / len, d[2] / len) };
+    crate::mob::util::wrap_degrees((crate::mob::util::atan2(dz, dx) * 180.0 / std::f64::consts::PI - 90.0) as f32)
 }
 
 /// `Direction.isFacingAngle(yaw)`.

@@ -313,6 +313,63 @@ fn the_end_s_portal_leads_to_the_world_s_spawn() {
     assert_eq!(y_rot(l.level(Overworld), pig), before + 30.0);
 }
 
+/// A player who has seen the credits goes from the End to where it comes back
+/// (`ServerPlayer.findRespawnAndUseSpawnBlock`): beside its bed or its anchor, turned to it, or at
+/// the very place `/spawnpoint` gave. An anchor keeps its charge. With its bed gone it goes to the
+/// world's spawn.
+#[test]
+fn a_player_goes_from_the_end_to_where_it_comes_back() {
+    let from_end = |forced: bool, build: &dyn Fn(&mut Levels), command: &str| {
+        let mut l = levels();
+        floor(l.level(Overworld), 0, 12);
+        floor(l.level(TheNether), 40, 12);
+        build(&mut l);
+        assert_eq!(l.level(Overworld).run_command(Pos::new(0, 1, 0), "setworldspawn 9 90 9 0 0"), []);
+        let end = l.level(TheEnd);
+        floor(end, 59, 2);
+        let p = end.add_player([0.5, 60.0, 0.5], &PlayerOptions { creative: true, ..Default::default() });
+        assert_eq!(end.run_command(Pos::new(0, 60, 0), command), []);
+        let state = end.player_by_id_mut(p).unwrap();
+        state.seen_credits = true;
+        state.respawn.as_mut().unwrap().forced = forced;
+        put(end, (0, 60, 0), "end_portal");
+        go(&mut l);
+        let found = [Overworld, TheNether, TheEnd].into_iter().find_map(|d| {
+            let sim = l.level(d);
+            at(sim, p).map(|pos| (d, pos, y_rot(sim, p)))
+        });
+        (l, found.expect("the player"))
+    };
+    let bed = |l: &mut Levels| {
+        put(l.level(Overworld), (3, 1, 3), "red_bed[facing=north,part=head]");
+        put(l.level(Overworld), (3, 1, 4), "red_bed[facing=north,part=foot]");
+    };
+    let to_bed = "execute in overworld run spawnpoint @a 3 1 3 0 0";
+    let (_, (d, pos, yaw)) = from_end(false, &bed, to_bed);
+    assert_eq!((d, pos, yaw), (Overworld, [4.5, 1.0, 3.5], 90.0));
+
+    let anchor = |charges: i32| {
+        move |l: &mut Levels| put(l.level(TheNether), (3, 41, 3), &format!("respawn_anchor[charges={charges}]"))
+    };
+    let to_anchor = "execute in the_nether run spawnpoint @a 3 41 3 0 0";
+    let (mut l, (d, pos, yaw)) = from_end(false, &anchor(2), to_anchor);
+    assert_eq!((d, pos, yaw), (TheNether, [3.5, 41.0, 2.5], 0.0));
+    let nether = l.level(TheNether);
+    assert_eq!(nether.data().get(nether.get(Pos::new(3, 41, 3)), "charges"), Some("2"));
+
+    // The last chance is over the world's spawn point.
+    let world = (Overworld, [9.5, 1.0, 9.5], 0.0);
+    assert_eq!(from_end(false, &anchor(0), to_anchor).1, world);
+    assert_eq!(from_end(false, &|_| (), to_bed).1, world);
+
+    let to_place = "execute in overworld run spawnpoint @a -4 1 3 35 0";
+    let (_, (d, pos, yaw)) = from_end(true, &|_| (), to_place);
+    assert_eq!((d, yaw), (Overworld, 35.0));
+    assert_eq!([pos[0], pos[2]], [-3.5, 3.5]);
+    let blocked = |l: &mut Levels| put(l.level(Overworld), (-4, 2, 3), "stone");
+    assert_eq!(from_end(true, &blocked, to_place).1, world);
+}
+
 /// `forceTickAfterTeleportToDuplicate`: a block that lands in an End portal is both here and there.
 #[test]
 fn a_falling_block_is_doubled() {

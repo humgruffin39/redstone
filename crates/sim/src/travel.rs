@@ -6,6 +6,8 @@
 //! An entity that crosses is saved, made anew in the other level and loaded, as `restoreFrom` does,
 //! under the UUID it had and a new `Entity.getId`. A player is carried over as it is.
 
+use crate::living::look_at_yaw;
+use crate::mob::player_sleep::Respawn;
 use crate::entity::{CollCtx, Entity, EntityKind};
 use crate::level::{UPDATE_LIMIT, flag};
 use crate::load::Map;
@@ -366,7 +368,7 @@ impl Sim {
     }
 
     /// `EndPortalBlock.getPortalDestination`: to the End's platform, which is made whole, or from the
-    /// End to the world's spawn point.
+    /// End to the world's spawn point, or to where a player comes back.
     fn end_portal_exit(&mut self, i: usize) -> Option<Exit> {
         let player = self.is_player(i);
         let kept = Transition {
@@ -387,12 +389,20 @@ impl Sim {
             return Some((Dimension::TheEnd, Transition { pos, y_rot: 90.0, ..kept }, None));
         }
         let at = self.entities[i].block_pos();
+        // `findRespawnPositionAndUseSpawnBlock(false, ...)`, whose transition has no relatives.
+        let own = self.player_state(i).and_then(|p| p.respawn);
+        if let Some(own) = own
+            && let Some((pos, y_rot, x_rot)) = self.in_level(own.dimension, |s| s.respawn_place(&own)).flatten()
+        {
+            let there = Transition { pos, y_rot, x_rot, keeps_x_rot: false, keeps_delta: [false; 3], turns_delta: false, ..kept };
+            return Some((own.dimension, there, None));
+        }
         let spawn = self.world_spawn();
         if spawn.is_none() {
             self.note(at, "the world's spawn point, where the End's portal leads, is not known: it is taken to be at 0 0");
         }
         if player {
-            self.note(at, "a player from the End comes out over the world's spawn point, not at its bed or a random spot around");
+            self.note(at, "a player from the End comes out over the world's spawn point, not at a random spot around");
         }
         let (to, x, z, yaw, pitch) =
             spawn.map_or((Dimension::Overworld, 0, 0, 0.0, 0.0), |s| (s.dimension, s.pos.x, s.pos.z, s.yaw, s.pitch));
@@ -405,6 +415,29 @@ impl Sim {
                 Transition { keeps_y_rot: false, keeps_x_rot: false, keeps_delta: [false; 3], turns_delta: false, ..transition };
         }
         Some((to, transition, None))
+    }
+
+    /// `ServerPlayer.findRespawnAndUseSpawnBlock` in this level, without using up an anchor's
+    /// charge: where the player stands, its yaw and its pitch, or `None` when its bed is gone.
+    fn respawn_place(&self, at: &Respawn) -> Option<([f64; 3], f32, f32)> {
+        let (pos, s) = (at.pos, self.get(at.pos));
+        let beside = |stand: [f64; 3]| (stand, look_at_yaw(stand, pos), 0.0);
+        let charged = || at.forced || self.p.data.get(s, "charges") != Some("0");
+        if self.p.info(s).is_a("RespawnAnchorBlock") && charged() && self.dimension_type().respawn_anchor_works {
+            return self.anchor_stand_up_position(pos).map(beside);
+        }
+        if self.is_bed(pos) && self.bed_rule_holds(self.bed_rule(s).can_set_spawn) {
+            let facing = self.p.data.get(s, "facing").and_then(Dir::parse)?;
+            return self.find_stand_up_position("minecraft:player", pos, facing, at.y_rot).map(beside);
+        }
+        // `Block.isPossibleToRespawnInThis`.
+        let free = |p: Pos| {
+            let info = self.p.info(self.get(p));
+            let always = ["BasePressurePlateBlock", "SignBlock", "AbstractBannerBlock"];
+            always.iter().any(|c| info.is_a(c)) || !self.solid(p) && !info.is_a("LiquidBlock") && !info.is_a("BubbleColumnBlock")
+        };
+        let [x, y, z] = [pos.x as f64 + 0.5, pos.y as f64 + 0.1, pos.z as f64 + 0.5];
+        (at.forced && free(pos) && free(pos.above())).then_some(([x, y, z], at.y_rot, at.x_rot))
     }
 
     /// `EndPlatformFeature.createEndPlatform(level, origin, true)`.

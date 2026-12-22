@@ -186,7 +186,8 @@ impl Sim {
                     return UseResult::Success;
                 }
                 let Some(i) = self.actor() else { return UseResult::Success };
-                let spawn = crate::mob::player_sleep::Respawn { dimension: self.dimension(), pos, y_rot: 0.0, x_rot: 0.0 };
+                let dimension = self.dimension();
+                let spawn = crate::mob::player_sleep::Respawn { dimension, pos, y_rot: 0.0, x_rot: 0.0, forced: false };
                 match self.living_mut(i).player.as_mut() {
                     Some(p) if p.respawn.is_none_or(|r| (r.dimension, r.pos) != (spawn.dimension, pos)) => {
                         p.respawn = Some(spawn);
