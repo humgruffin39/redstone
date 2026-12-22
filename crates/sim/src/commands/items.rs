@@ -106,7 +106,9 @@ fn to_json(key: &str, v: &Nbt) -> Json {
     match v {
         Nbt::List(l) => l.iter().map(|v| to_json(key, v)).collect(),
         Nbt::Compound(_) if matches!(key, "tag" | "nbt" | "custom_data") => Json::from(to_snbt(v)),
-        Nbt::Compound(_) if key == "components" => plain_json(v),
+        Nbt::Compound(m) if key == "components" => {
+            Json::Object(m.iter().map(|(k, v)| (k.clone(), typed_json(v))).collect())
+        }
         Nbt::Compound(m) => {
             // A number provider's two operands are no keys a player holds.
             let operand = |k: &str| m.contains_key("type") && matches!(k, "left" | "right");
@@ -121,6 +123,21 @@ fn to_json(key: &str, v: &Nbt) -> Json {
         number if FLAGS.contains(&key) => Json::from(crate::sign::nbt_flag(number)),
         Nbt::Byte(n) => Json::from(*n),
         number => plain_json(number),
+    }
+}
+
+/// NBT as JSON that `json_to_nbt` gives back with the types its numbers have.
+fn typed_json(v: &Nbt) -> Json {
+    match v {
+        Nbt::Compound(m) => Json::Object(m.iter().map(|(k, v)| (k.clone(), typed_json(v))).collect()),
+        Nbt::List(l) => l.iter().map(typed_json).collect(),
+        _ => {
+            let plain = plain_json(v);
+            if rdk_core::brewing::json_to_nbt(&plain) == *v {
+                return plain;
+            }
+            Json::Object([(rdk_core::brewing::TYPED.to_string(), Json::from(to_snbt(v)))].into_iter().collect())
+        }
     }
 }
 

@@ -360,8 +360,8 @@ impl Sim {
         let mut st = self.loot_stack(id, count);
         for (k, v) in patch.into_iter().flatten() {
             match k.strip_prefix('!') {
-                Some(gone) => remove_component(&mut st, gone),
-                None => set_component(&mut st, k, rdk_core::brewing::json_to_nbt(v)),
+                Some(gone) => remove_component(&mut st, &crate::living::full_id(gone)),
+                None => set_component(&mut st, &crate::living::full_id(k), rdk_core::brewing::json_to_nbt(v)),
             }
         }
         st
@@ -920,8 +920,8 @@ impl Sim {
             "set_components" => {
                 for (k, v) in f.get("components").and_then(Value::as_object).into_iter().flatten() {
                     match k.strip_prefix('!') {
-                        Some(gone) => remove_component(st, gone),
-                        None => set_component(st, k, rdk_core::brewing::json_to_nbt(v)),
+                        Some(gone) => remove_component(st, &crate::living::full_id(gone)),
+                        None => set_component(st, &crate::living::full_id(k), rdk_core::brewing::json_to_nbt(v)),
                     }
                 }
             }

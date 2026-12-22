@@ -3,7 +3,7 @@
 //! what a bottle turns into.
 
 use crate::data::GameData;
-use crate::nbt::{Nbt, to_snbt};
+use crate::nbt::{Nbt, from_snbt, to_snbt};
 use serde_json::Value;
 
 /// `PotionIngredient`: the items it takes, each an item id or `#tag`, and when given, the
@@ -46,9 +46,15 @@ fn potion_ingredient(v: &Value) -> Option<PotionIngredient> {
     Some(PotionIngredient { items, potions })
 }
 
+/// The only key of an object that stands for a tag JSON has no type for, written as SNBT.
+pub const TYPED: &str = "\0snbt";
+
 /// JSON as the game's codecs write it, read back as NBT: whole numbers as ints.
 pub fn json_to_nbt(v: &Value) -> Nbt {
     match v {
+        Value::Object(m) if m.len() == 1 && m.contains_key(TYPED) => {
+            m[TYPED].as_str().and_then(|t| from_snbt(t).ok()).unwrap_or(Nbt::Byte(0))
+        }
         Value::Null => Nbt::Compound(Default::default()),
         Value::Bool(b) => Nbt::Byte(*b as i8),
         Value::Number(n) => match n.as_i64() {
