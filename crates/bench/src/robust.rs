@@ -115,6 +115,25 @@ pub struct Condition {
     pub away: Option<Away>,
 }
 
+/// One of the [`Axes`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Turn,
+    Move,
+    Seed,
+    Start,
+    Late,
+    Restart,
+    Unload,
+}
+
+impl Kind {
+    /// In the order of [`Axes`].
+    const ALL: [Kind; 7] =
+        [Kind::Turn, Kind::Move, Kind::Seed, Kind::Start, Kind::Late, Kind::Restart, Kind::Unload];
+}
+
 /// One thing a [`Condition`] changes.
 const FACTORS: [&str; 10] = ["turn", "mirror", "x", "y", "z", "seed", "start", "late", "restart", "away"];
 
@@ -178,6 +197,20 @@ impl Condition {
         } else {
             None
         }
+    }
+
+    /// The kinds of change it makes.
+    pub fn kinds(&self) -> Vec<Kind> {
+        let all = [
+            (Kind::Turn, self.turn != Turn::NONE),
+            (Kind::Move, self.shift != Pos::ZERO),
+            (Kind::Seed, self.seed != 0),
+            (Kind::Start, self.start != 0),
+            (Kind::Late, self.late.is_some()),
+            (Kind::Restart, self.restart.is_some()),
+            (Kind::Unload, self.away.is_some()),
+        ];
+        all.into_iter().filter(|(_, is)| *is).map(|(k, _)| k).collect()
     }
 
     /// What it changes, and to what.
@@ -555,6 +588,10 @@ pub struct Report {
     /// Ticks the plain run took.
     pub ticks: u32,
     pub tried: usize,
+    /// Of each kind of change, how many values were tried alone and how many there are.
+    pub kinds: Vec<(Kind, usize, usize)>,
+    /// How many conditions to ask for so that each value is tried alone.
+    pub enough: usize,
     pub failed: usize,
     pub breaks: Vec<Break>,
     /// Conditions that are fine by the checks though the run was not the same.
@@ -1365,8 +1402,14 @@ fn begin(
     let outcome = first(plain);
     let mut axes = o.axes.clone().unwrap_or_else(|| Axes::usual(trial, &Course::of(plain), plain.ticks));
     choose(&mut axes);
+    axes.late.retain(|l| moved(&trial.ops, *l).is_ok());
     let mut conditions = axes.conditions(o.limit);
     conditions.retain(|c| possible(trial, c));
+    let (singles, taken) = (axes.singles(), conditions.iter().copied().collect::<HashSet<Condition>>());
+    let count = |l: &Vec<Condition>| l.iter().filter(|c| taken.contains(c)).count();
+    let kinds = Kind::ALL.iter().zip(&singles).map(|(k, l)| (*k, count(l), l.len())).collect();
+    // [`Axes::conditions`] keeps a tenth for combinations.
+    let enough = singles.iter().map(Vec::len).sum::<usize>() * 10 / 9 + 1;
     let mut notes = plain.notes.clone();
     if !conditions.is_empty() && plain.changes.is_empty() {
         notes.push("the plain run changes no block, so there is little to compare".into());
@@ -1388,6 +1431,8 @@ fn begin(
         plain: outcome,
         ticks: plain.ticks,
         tried: 0,
+        kinds,
+        enough,
         failed: 0,
         breaks: Vec::new(),
         parted: 0,

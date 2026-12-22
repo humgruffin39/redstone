@@ -101,7 +101,15 @@ pub fn write(path: &Path, s: &Schematic) -> Result<()> {
         Some(Format::Structure) => structure::write(s),
         Some(Format::Legacy) | None => bail!("{}: use .litematic, .schem or .nbt", path.display()),
     };
-    std::fs::write(path, nbt::write_gzip(&root)?).with_context(|| format!("cannot write {}", path.display()))
+    // Written beside it first, so that a write that breaks off spoils no file that was there.
+    let bytes = nbt::write_gzip(&root)?;
+    let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let mut part = path.clone().into_os_string();
+    part.push(format!(".{}.part", std::process::id()));
+    std::fs::write(&part, bytes).and_then(|()| std::fs::rename(&part, &path)).with_context(|| {
+        _ = std::fs::remove_file(&part);
+        format!("cannot write {}", path.display())
+    })
 }
 
 /// The schematic as a structure file's NBT, the form the game's data fixers upgrade.

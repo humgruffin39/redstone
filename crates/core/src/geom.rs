@@ -71,9 +71,15 @@ impl Serialize for Pos {
     }
 }
 
+/// The furthest a position that is read may be from zero: `BlockPos` packs x and z into 26 bits.
+const FURTHEST: i32 = 1 << 25;
+
 impl<'de> Deserialize<'de> for Pos {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let [x, y, z] = <[i32; 3]>::deserialize(d)?;
+        let all @ [x, y, z] = <[i32; 3]>::deserialize(d)?;
+        if all.iter().any(|c| !(-FURTHEST..=FURTHEST).contains(c)) {
+            return Err(serde::de::Error::custom(format!("[{x}, {y}, {z}] is further out than any block can be")));
+        }
         Ok(Pos::new(x, y, z))
     }
 }
@@ -230,7 +236,7 @@ impl Area {
 
     pub fn volume(&self) -> usize {
         let s = self.size();
-        s.x as usize * s.y as usize * s.z as usize
+        (s.x as usize).saturating_mul(s.y as usize).saturating_mul(s.z as usize)
     }
 
     pub fn contains(&self, p: Pos) -> bool {
@@ -294,6 +300,15 @@ mod tests {
             assert_eq!(a.index(p), i);
         }
         assert_eq!(a.volume(), 18);
+    }
+
+    #[test]
+    fn a_place_no_block_can_be_at_is_not_read() {
+        let whole: Area =
+            serde_json::from_str("[[-33554432,-33554432,-33554432],[33554432,33554432,33554432]]").unwrap();
+        assert_eq!(whole.volume(), usize::MAX);
+        assert!(serde_json::from_str::<Pos>("[2147483647,0,0]").is_err());
+        assert!(serde_json::from_str::<Pos>("[0,0,-2147483648]").is_err());
     }
 
     #[test]

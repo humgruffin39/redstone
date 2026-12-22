@@ -64,6 +64,16 @@ impl Vigil {
         Ok(open)
     }
 
+    /// Whether all that is expected holds in `w` now.
+    pub fn holds(&self, w: &mut World) -> Result<bool> {
+        for (watch, ..) in &self.all {
+            if !watch.holds(w)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     /// Whether every expectation was met.
     pub fn met(&self) -> bool {
         self.stands.iter().all(|s| matches!(s, Stand::Met(_)))

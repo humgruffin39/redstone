@@ -160,8 +160,9 @@ pub struct Check {
     pub is: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub not: Option<String>,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub changed: bool,
+    /// Whether the block differs from when the wait began, or must not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub changed: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub item: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -278,6 +279,27 @@ fn state_help(data: &GameData, state: &str) -> Result<()> {
     name_help(data, &BlockState::parse(state.split('{').next().unwrap_or(state))?)
 }
 
+/// The entity type's id, without `minecraft:`.
+fn entity_help(data: &GameData, id: &str) -> Result<String> {
+    let id = short(id);
+    if !data.entities.iter().any(|(e, _)| short(e) == id) {
+        return Err(unknown("entity", &id, data.entities.iter().map(|(e, _)| e.as_str())));
+    }
+    if id == "player" {
+        bail!("players are not looked for: name another entity");
+    }
+    Ok(id)
+}
+
+/// Refuses a place no entity can be put at (`Level.isInSpawnableBounds`).
+fn spawnable(pos: &[f64; 3]) -> Result<()> {
+    let [x, y, z] = *pos;
+    if x.abs() < 3e7 && z.abs() < 3e7 && y.abs() < 2e7 {
+        return Ok(());
+    }
+    bail!("{x} {y} {z} is outside the world")
+}
+
 /// The item id in text that may go on with components, in full.
 fn item_help(data: &GameData, item: &str) -> Result<String> {
     let id = rdk_core::full_name(item.split('[').next().unwrap_or(item).trim());
@@ -357,6 +379,9 @@ pub fn other_half(block: &str, p: Pos) -> Option<(Pos, bool)> {
 /// The largest box a check looks through, each tick.
 const MOST_CHECKED: usize = 32_768;
 
+const ASKS_NOTHING: &str = "a check asks nothing: give `at` with `is`, `not`, `changed`, `item` or `count`; `in` with `is` or `not`; \
+    `entity` with `in`; or `all` or `any`";
+
 /// A [`Check`] made ready: names checked and what to compare with looked up.
 #[derive(Clone, Debug)]
 pub struct Watch(Kind);
@@ -376,6 +401,7 @@ enum Kind {
     Changed {
         at: Pos,
         before: String,
+        want: bool,
     },
     /// Items in a container, those of every kind without `item`.
     Items {
@@ -409,7 +435,42 @@ impl Check {
         Ok(Watch(self.kind(w)?))
     }
 
+    /// Refuses a question of which a part would go unasked, or whose answer is known before.
+    fn sound(&self) -> Result<()> {
+        let block = self.is.is_some() || self.not.is_some();
+        let amount = self.item.is_some() || self.count.is_some() || self.most.is_some();
+        let own = block || amount || self.changed.is_some() || self.entity.is_some();
+        if let (Some(least), Some(most)) = (self.count, self.most)
+            && least > most
+        {
+            bail!("`count` {least} is the least and `most` {most} the most, so it can never hold");
+        }
+        if self.count == Some(0) && self.most.is_none() {
+            bail!("`count` 0 always holds; `most` 0 asks that there is none");
+        }
+        if self.entity.is_some() && (self.at.is_some() || block || self.changed.is_some()) {
+            bail!("`entity` goes with `in`, `item`, `count` and `most` only: join it with other checks by `all`");
+        }
+        if self.at.is_some() && self.area.is_some() {
+            bail!("give `at` or `in`, not both: `all` joins two checks");
+        }
+        if self.area.is_some() && self.entity.is_none() && (amount || self.changed.is_some()) {
+            bail!("of the blocks `in` an area only `is` and `not` can be asked");
+        }
+        if own && self.at.is_none() && self.area.is_none() {
+            bail!("say where: `at` for a block, `in` for an area");
+        }
+        if !own && (self.at.is_some() || self.area.is_some()) {
+            bail!(ASKS_NOTHING);
+        }
+        Ok(())
+    }
+
     fn kind(&self, w: &mut World) -> Result<Kind> {
+        self.sound()?;
+        if let Some(area) = self.at.map(Area::point).or(self.area.filter(|_| self.entity.is_none())) {
+            w.inside(area)?;
+        }
         let (min, max) = (self.count.unwrap_or(self.most.is_none() as u32), self.most.unwrap_or(u32::MAX));
         let mut found = Vec::new();
         if let Some(id) = &self.entity {
@@ -418,7 +479,8 @@ impl Check {
             if item.is_some() && short(id) != "item" {
                 bail!("`item` with `entity` counts items lying about: use entity `item`");
             }
-            found.push(Kind::Entities { id: short(id), item: item.map(|i| short(&i)), area, min, max });
+            let id = entity_help(w.data(), id)?;
+            found.push(Kind::Entities { id, item: item.map(|i| short(&i)), area, min, max });
         }
         if let (Some(area), None, None) = (self.area, &self.entity, self.at) {
             if area.volume() > MOST_CHECKED {
@@ -440,8 +502,8 @@ impl Check {
                     found.push(Kind::Block { at, want, negate });
                 }
             }
-            if self.changed {
-                found.push(Kind::Changed { at, before: w.block(at)? });
+            if let Some(want) = self.changed {
+                found.push(Kind::Changed { at, before: w.block(at)?, want });
             }
             if self.entity.is_none() && (self.item.is_some() || self.count.is_some() || self.most.is_some()) {
                 let item = self.item.as_deref().map(|i| item_help(w.data(), i)).transpose()?;
@@ -455,9 +517,7 @@ impl Check {
             }
         }
         match found.len() {
-            0 => bail!(
-                "a check asks nothing: give `at` with `is`, `not`, `changed`, `item` or `count`; `in` with `is` or `not`; `entity` with `in`; or `all` or `any`"
-            ),
+            0 => bail!(ASKS_NOTHING),
             1 => Ok(found.remove(0)),
             _ => Ok(Kind::Join { all: true, parts: found }),
         }
@@ -508,7 +568,9 @@ impl Kind {
                 }
                 true
             }
-            Kind::Changed { at, before } => w.block(*at)? != *before,
+            Kind::Changed { at, before, want } => (w.block(*at)? != *before) == *want,
+            // What holds no items does not answer how many of them there are.
+            Kind::Items { at, .. } if !w.holds_items(*at)? => false,
             Kind::Items { min, max, .. } | Kind::Entities { min, max, .. } => (*min..=*max).contains(&self.count(w)?),
             Kind::Join { all, parts } => {
                 for p in parts {
@@ -538,13 +600,16 @@ impl Kind {
                     _ => other.join(", "),
                 }
             }
-            Kind::Changed { at, before } => {
+            Kind::Changed { at, before, .. } => {
                 let now = w.block(*at)?;
                 if now == *before {
                     format!("{at} is still {now}")
                 } else {
                     format!("{at} went from {before} to {now}")
                 }
+            }
+            Kind::Items { at, .. } if !w.holds_items(*at)? => {
+                format!("{at} is {}, which holds no items", w.block(*at)?)
             }
             Kind::Items { at, item, .. } => {
                 format!("{at} holds {} {}", self.count(w)?, item.as_deref().unwrap_or("items"))
@@ -617,10 +682,7 @@ impl World<'_> {
                         let id = item_help(&data, item)?;
                         self.use_with(*at, face, Some(&id), *sneak)?
                     }
-                    None => {
-                        self.use_with(*at, face, None, *sneak)?;
-                        true
-                    }
+                    None => self.use_with(*at, face, None, *sneak)?,
                 };
                 let after = self.block(*at)?;
                 if before != after {
@@ -633,8 +695,9 @@ impl World<'_> {
             }
             Op::Interact { entity, area, item, sneak } => {
                 let item = item.as_deref().map(|i| item_help(&data, i)).transpose()?;
-                let Some(who) = self.nearest(&short(entity), *area)? else {
-                    return Ok(Done::fail(format!("no {} in {area:?}", short(entity))));
+                let entity = entity_help(&data, entity)?;
+                let Some(who) = self.nearest(&entity, *area)? else {
+                    return Ok(Done::fail(format!("no {entity} in {area:?}")));
                 };
                 match self.interact(&who, item.as_deref(), *sneak)? {
                     true => Done::say(format!("used on {}", who.told())),
@@ -643,8 +706,9 @@ impl World<'_> {
             }
             Op::Attack { entity, area, item } => {
                 let item = item.as_deref().map(|i| item_help(&data, i)).transpose()?;
-                let Some(who) = self.nearest(&short(entity), *area)? else {
-                    return Ok(Done::fail(format!("no {} in {area:?}", short(entity))));
+                let entity = entity_help(&data, entity)?;
+                let Some(who) = self.nearest(&entity, *area)? else {
+                    return Ok(Done::fail(format!("no {entity} in {area:?}")));
                 };
                 match (who.health, self.attack(&who, item.as_deref())?) {
                     (Some(a), Some(b)) if a != b => Done::say(format!("{}: health {a} -> {b}", who.told())),
@@ -664,7 +728,8 @@ impl World<'_> {
             Op::Insert { at, item, count, slot } => self.insert(*at, item, *count, *slot)?,
             Op::Take { at, item, count, slot } => self.take(*at, item.as_deref(), *count, *slot)?,
             Op::Summon { entity, pos, nbt } => {
-                self.summon(&short(entity), *pos, nbt.as_deref().unwrap_or("{}"))?;
+                spawnable(pos)?;
+                self.summon(&entity_help(&data, entity)?, *pos, nbt.as_deref().unwrap_or("{}"))?;
                 Done::default()
             }
             Op::Remove { area } => {
@@ -672,6 +737,7 @@ impl World<'_> {
                 Done::default()
             }
             Op::Player { pos, creative } => {
+                spawnable(pos)?;
                 self.player(*pos, *creative)?;
                 Done::default()
             }
@@ -776,6 +842,24 @@ impl World<'_> {
             }
         }
         Ok(None)
+    }
+
+    /// Refuses an area that is partly where no block can be.
+    fn inside(&self, area: Area) -> Result<()> {
+        // The game is only asked what the simulator was asked before.
+        let Some(sim) = self.simulator() else { return Ok(()) };
+        let (low, high) = (sim.min_y() - self.origin().y, sim.max_y() - self.origin().y);
+        let far = [area.min, area.max].iter().any(|p| p.x.abs() > 30_000_000 || p.z.abs() > 30_000_000);
+        if far || area.min.y < low || area.max.y > high {
+            bail!("{area:?} is not all in the world, which goes from y {low} to {high}");
+        }
+        Ok(())
+    }
+
+    /// Whether the block at `p` is one that can hold items.
+    fn holds_items(&mut self, p: Pos) -> Result<bool> {
+        Ok(container_size(&self.block(p)?).is_some()
+            || self.block_tag(p)?.is_some_and(|t| path(&t, &["Items"]).is_some() || !slots_of(&t).is_empty()))
     }
 
     /// The size of the container at `p` and its filled slots, those of both halves of a double chest.
@@ -1072,6 +1156,59 @@ mod tests {
         assert_eq!(ask(r#"{"in":[[0,60,0],[2,60,1]],"is":"stone"}"#), (false, "1 60 1 is dirt".into()));
         assert!(ask(r#"{"in":[[0,61,0],[2,61,1]],"not":"stone"}"#).0);
         assert!(!ask(r#"{"in":[[0,60,0],[2,60,1]],"not":"dirt"}"#).0);
+    }
+
+    /// A check that is only partly asked, or that nothing could fail, would give false comfort.
+    #[test]
+    fn a_check_that_would_hold_whatever_happens_is_refused() {
+        let mut w = world();
+        run(&mut w, r#"[{"do":"set","at":[0,60,0],"state":"stone"},{"do":"set","at":[1,60,0],"state":"barrel"}]"#);
+        let watch = |w: &mut World, check: &str| serde_json::from_str::<Check>(check).unwrap().watch(w);
+        for (check, why) in [
+            (r#"{"at":[0,5000,0],"not":"stone"}"#, "y -64 to 319"),
+            (r#"{"at":[33000000,60,0],"not":"stone"}"#, "not all in the world"),
+            (r#"{"in":[[0,300,0],[0,320,0]],"not":"stone"}"#, "y -64 to 319"),
+            (r#"{"entity":"zombi","in":[[0,60,0],[1,61,1]],"most":0}"#, "did you mean zombie"),
+            (r#"{"entity":"player","in":[[0,60,0],[1,61,1]],"most":0}"#, "players"),
+            (r#"{"entity":"cow","in":[[0,60,0],[1,61,1]],"is":"stone","most":0}"#, "`entity` goes with"),
+            (r#"{"at":[1,60,0],"count":0}"#, "always holds"),
+            (r#"{"at":[1,60,0],"count":5,"most":3}"#, "never hold"),
+            (r#"{"in":[[0,60,0],[1,60,0]],"is":"stone","count":9}"#, "only `is` and `not`"),
+            (r#"{"at":[0,60,0],"in":[[0,60,0],[1,60,0]],"is":"stone"}"#, "not both"),
+            (r#"{"item":"stone","most":0}"#, "say where"),
+            (r#"{"in":[[0,60,0],[1,60,0]],"any":[{"at":[0,60,0],"is":"stone"}]}"#, "asks nothing"),
+        ] {
+            let e = watch(&mut w, check).map(|_| ()).unwrap_err().to_string();
+            assert!(e.contains(why), "{check}: {e}");
+        }
+        let none = watch(&mut w, r#"{"at":[0,60,0],"item":"stone","most":0}"#).unwrap();
+        assert!(!none.holds(&mut w).unwrap());
+        assert_eq!(none.found(&mut w).unwrap(), "0 60 0 is stone, which holds no items");
+        assert!(watch(&mut w, r#"{"at":[1,60,0],"most":0}"#).unwrap().holds(&mut w).unwrap());
+        let same = watch(&mut w, r#"{"at":[0,60,0],"changed":false}"#).unwrap();
+        assert!(same.holds(&mut w).unwrap());
+        run(&mut w, r#"[{"do":"set","at":[0,60,0],"state":"dirt"}]"#);
+        assert!(!same.holds(&mut w).unwrap());
+    }
+
+    /// `ButtonBlock.useWithoutItem` takes the click while it is pressed too; stone and air pass it on.
+    #[test]
+    fn a_click_that_nothing_reacts_to_fails() {
+        let mut w = world();
+        let done = run(
+            &mut w,
+            r#"[{"do":"set","at":[0,60,0],"state":"stone_button[face=floor]","strict":true},{"do":"use","at":[0,60,0]},
+                {"do":"use","at":[0,60,0]},{"do":"set","at":[2,60,0],"state":"stone"},{"do":"use","at":[2,60,0]},
+                {"do":"use","at":[4,60,0]}]"#,
+        );
+        assert_eq!(
+            done.iter().map(|d| d.failed).collect::<Vec<_>>(),
+            [false, false, false, false, true, true],
+            "{done:?}"
+        );
+        assert_eq!(done[5].said.as_deref(), Some("air does not react to that"));
+        let far: Op = serde_json::from_str(r#"{"do":"summon","entity":"cow","pos":[1e18,64,0]}"#).unwrap();
+        assert!(w.run(&far).unwrap_err().to_string().contains("outside the world"));
     }
 
     #[test]
