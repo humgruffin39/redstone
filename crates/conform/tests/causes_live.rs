@@ -5,21 +5,16 @@
 //!
 //! `RDK_ONLY` keeps corpus cases whose path contains it.
 
+use rdk_conform::bench::causes::{Recorded, compare_causes, record};
+use rdk_conform::bench::{Op, Setup, World};
 use rdk_conform::{Case, ORIGIN, corpus_dir, game_data, load_corpus};
 use rdk_core::Pos;
-use rdk_real::{CauseRecord, Ended, Instance, Profile, Server, home};
+use rdk_real::{CauseRecord, Ended, Server};
 use rdk_sim::{Step, Via, describe};
 use serde_json::{Value, json};
 
-const PROFILE: &str = "josanism";
-
-fn server() -> Server {
-    let home = home();
-    let profile = Profile::load(&home, PROFILE).expect("profile");
-    let inst = Instance::prepare(&home, &profile, &mut |m| eprintln!("{m}")).expect("instance");
-    inst.game_data(&mut |m| eprintln!("{m}")).expect("game data");
-    Server::launch(&inst, &mut |m| eprintln!("{m}")).expect("server")
-}
+mod bench_server;
+use bench_server::{PROFILE, server, server_with};
 
 fn case(setup: Value, steps: Value, random: i32) -> Case {
     let case = json!({
@@ -115,32 +110,68 @@ fn commands_and_limits_show_in_the_record() {
     server.stop();
 }
 
-/// Runs the corpus on both sides and tells where the causes part. Only the changes must agree:
-/// a difference in causes alone is for a person to look into.
+/// Runs the corpus on both sides and tells where the causes part. The changes must agree, but for
+/// the cases marked as known to drift; a difference in causes alone is for a person to look into.
 #[test]
 #[ignore]
 fn causes_in_the_corpus() {
     let only = std::env::var("RDK_ONLY").unwrap_or_default();
     let data = game_data(PROFILE).expect("game data");
-    let mut server = server();
-    let (mut agree, mut causes, mut changes) = (0, 0, 0);
-    for (path, case) in load_corpus(&corpus_dir()).expect("corpus") {
-        if case.profile != PROFILE || !path.to_string_lossy().contains(&only) {
-            continue;
+    let mut cases = load_corpus(&corpus_dir()).expect("corpus");
+    // The bench does not run cases that leave chunks unloaded.
+    cases.retain(|(_, case)| case.profile == PROFILE && case.chunks.is_none());
+    cases.retain(|(path, _)| path.to_string_lossy().contains(&only));
+    assert!(!cases.is_empty(), "no case in {} has {only:?} in its path", corpus_dir().display());
+    // A world has its experiments from its start, so each set of them takes a server.
+    cases.sort_by(|a, b| a.1.experiments.cmp(&b.1.experiments));
+    let (mut agree, mut causes, mut drift, mut parted) = (0, 0, 0, Vec::new());
+    for group in cases.chunk_by(|a, b| a.1.experiments == b.1.experiments) {
+        let mut server = server_with(&group[0].1.experiments);
+        for (path, case) in group {
+            let found = case.explain(&mut server, data.clone()).expect("both runs");
+            if found.mismatch.is_some() && case.drift.is_some() {
+                drift += 1;
+            } else if found.mismatch.is_some() {
+                parted.push(path.file_name().expect("a file").to_string_lossy().into_owned());
+            } else if found.split.is_some() {
+                causes += 1;
+            } else {
+                agree += 1;
+                continue;
+            }
+            eprintln!("{}:\n{found}", path.display());
         }
-        let found = case.explain(&mut server, data.clone()).expect("both runs");
-        if found.mismatch.is_some() {
-            changes += 1;
-        } else if found.split.is_some() {
-            causes += 1;
-        } else {
-            agree += 1;
-            continue;
-        }
-        eprintln!("{}:\n{found}", path.display());
+        server.stop();
     }
-    server.stop();
-    eprintln!("{agree} cases agree, {causes} part in causes alone, {changes} part in their changes");
+    eprintln!("{agree} cases agree, {causes} part in causes alone, {drift} drift as known, {} part", parted.len());
+    assert!(parted.is_empty(), "the changes part in {parted:?}");
+}
+
+/// A lever, a repeater and a lamp.
+fn lamp() -> (Setup, Vec<Op>) {
+    let ops = json!([
+        { "do": "fill", "from": [0, 0, 0], "to": [2, 0, 0], "state": "stone" },
+        { "do": "set", "at": [0, 1, 0], "state": "lever[face=floor,facing=east]" },
+        { "do": "set", "at": [1, 1, 0], "state": "repeater[delay=2,facing=west]" },
+        { "do": "set", "at": [2, 1, 0], "state": "redstone_lamp" },
+        { "do": "use", "at": [0, 1, 0] },
+        { "do": "tick", "n": 10 }
+    ]);
+    (Setup::new((-2, -1, -2), (4, 4, 2)), serde_json::from_value(ops).expect("ops"))
+}
+
+/// Whether every op went as written and the lamp was lit.
+fn lit(r: &Recorded) -> bool {
+    r.done.iter().all(|d| !d.failed)
+        && r.causes.history.changes.iter().any(|c| c.pos == Pos::new(2, 1, 0) && c.to.ends_with("[lit=true]"))
+}
+
+/// The ops of [`the_bench_compares_causes`] do what they are for, which needs no server.
+#[test]
+fn the_ops_compared_light_the_lamp() {
+    let (setup, ops) = lamp();
+    let mut w = World::sim(game_data(PROFILE).expect("game data"), 1, Vec::new());
+    assert!(lit(&record(&mut w, &setup, &ops, 100).expect("run")));
 }
 
 /// The same ops on both sides through the bench: a lever, a repeater and a lamp agree down to
@@ -148,22 +179,14 @@ fn causes_in_the_corpus() {
 #[test]
 #[ignore]
 fn the_bench_compares_causes() {
-    use rdk_conform::bench::{Op, Setup, World, causes::compare_causes};
-    let ops: Vec<Op> = serde_json::from_value(json!([
-        { "do": "fill", "from": [0, 0, 0], "to": [2, 0, 0], "state": "stone" },
-        { "do": "set", "at": [0, 1, 0], "state": "lever[face=floor,facing=east]" },
-        { "do": "set", "at": [1, 1, 0], "state": "repeater[delay=2,facing=west]" },
-        { "do": "set", "at": [2, 1, 0], "state": "redstone_lamp" },
-        { "do": "use", "at": [0, 1, 0] },
-        { "do": "wait", "ticks": 10 }
-    ]))
-    .expect("ops");
+    let (setup, ops) = lamp();
     let mut server = server();
     let mut game = World::game(&mut server, game_data(PROFILE).expect("game data"));
-    let found = compare_causes(&mut game, &Setup::new((-2, -1, -2), (4, 4, 2)), &ops, 100).expect("both runs");
+    let found = compare_causes(&mut game, &setup, &ops, 100).expect("both runs");
     eprintln!("gaps: {:?}", found.game.causes.gaps);
     if let Some(s) = found.split {
         panic!("{s}");
     }
+    assert!(lit(&found.game) && lit(&found.sim));
     server.stop();
 }
