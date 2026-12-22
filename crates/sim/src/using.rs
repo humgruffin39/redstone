@@ -53,6 +53,35 @@ impl Sim {
         &mut self.player
     }
 
+    /// `AbstractBedBlock.useWithoutItem`: the bench cannot sleep, but can wake a villager.
+    fn bench_use_bed(&mut self, pos: Pos, s: StateId) -> bool {
+        let Some(facing) = self.p.data.get(s, "facing").and_then(Dir::parse) else { return true };
+        let (other, part, head) = match self.p.data.get(s, "part") {
+            Some("head") => (pos.offset(facing.opposite()), "foot", pos),
+            Some("foot") => {
+                let head = pos.offset(facing);
+                (head, "head", head)
+            }
+            _ => return true,
+        };
+        let counterpart = self.get(other);
+        if self.block(counterpart) != self.block(s)
+            || self.p.data.get(counterpart, "part") != Some(part)
+            || self.p.data.get(self.get(head), "occupied") != Some("true")
+        {
+            return true;
+        }
+        let (x, y, z) = (f64::from(head.x), f64::from(head.y), f64::from(head.z));
+        let sleepers = self.entities_in(
+            &[x, y, z, x + 1.0, y + 1.0, z + 1.0],
+            |e| matches!(&e.kind, EntityKind::Living(l) if l.id == "minecraft:villager" && l.sleeping.is_some()),
+        );
+        if let Some(i) = sleepers.into_iter().next() {
+            self.stop_sleeping(i);
+        }
+        true
+    }
+
     /// `useWithoutItem`, by the class whose version the block runs.
     pub(crate) fn use_without_item(&mut self, pos: Pos, s: StateId, face: Dir, hit: [f64; 3], facing: Dir) -> bool {
         let info = self.p.info(s);
@@ -165,10 +194,7 @@ impl Sim {
             }
             // `FenceBlock.useWithoutItem` ties the player's leashed mobs to it; the simulator has none.
             "FenceBlock" => false,
-            "AbstractBedBlock" => {
-                self.note(pos, "sleeping in a bed is not simulated");
-                true
-            }
+            "AbstractBedBlock" => self.bench_use_bed(pos, s),
             // `LecternBlock.useWithoutItem`: a book opens its screen; without one the click is used.
             "LecternBlock" => {
                 if self.p.flag(s, P::HasBook) {

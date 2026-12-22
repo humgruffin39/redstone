@@ -3,7 +3,7 @@
 //! game's Java (named in each test), not recorded from a running game.
 
 use rdk_core::data::{GameData, StateId};
-use rdk_core::{BlockState, Pos};
+use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::mob::brain::{Activity, Brain, Memory, MemoryValue};
 use rdk_sim::mob::kinds::villager::{GossipType, Profession, VillagerExt};
 use rdk_sim::poi::PoiType;
@@ -456,4 +456,35 @@ fn gossip_decays_once_a_day() {
     t.sim.run(1);
     // 5 - 20 is below `DISCARD_THRESHOLD`, so the gossip is dropped.
     assert_eq!(t.ext(uid).gossips.get(42, GossipType::MinorNegative), 0);
+}
+
+#[test]
+fn a_bench_bed_click_wakes_a_villager_from_either_half() {
+    let head = Pos::new(0, 1, 0);
+    let foot = Pos::new(0, 1, 1);
+    for click in [head, foot] {
+        let mut t = T::new(Some(1));
+        t.bed((0, 1, 0));
+        let v = t.villager([0.5, 1.0, 0.5], None);
+        let i = t.idx(v);
+        assert!(t.sim.start_sleeping(i, head));
+        assert!(t.sim.is_sleeping(i));
+        assert!(t.sim.use_block(click, Dir::North));
+        assert!(!t.sim.is_sleeping(i));
+        assert_eq!(t.sim.get(head), t.s("red_bed[facing=north,part=head,occupied=false]"));
+        assert_eq!(t.sim.get(foot), t.s("red_bed[facing=north,part=foot,occupied=false]"));
+    }
+}
+
+#[test]
+fn a_bench_bed_click_ignores_a_mismatched_foot() {
+    let head = Pos::new(0, 1, 0);
+    let mut t = T::new(Some(1));
+    t.bed((0, 1, 0));
+    let v = t.villager([0.5, 1.0, 0.5], None);
+    let i = t.idx(v);
+    assert!(t.sim.start_sleeping(i, head));
+    t.put((0, 1, 1), "blue_bed[facing=north,part=foot,occupied=true]");
+    assert!(t.sim.use_block(head, Dir::North));
+    assert!(t.sim.is_sleeping(i));
 }
