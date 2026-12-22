@@ -5,7 +5,7 @@
 //! [`Sim::paddle_boat`] and [`Sim::move_vehicle`] move a boat for the player that steers it.
 
 use crate::Sim;
-use crate::entity::{Aabb, EntityKind, cell, intersects};
+use crate::entity::{Aabb, EntityKind, cell};
 use crate::fluids::FluidKind;
 use crate::vibration::{Context, GameEvent, Source};
 use crate::world::{Inventory, Stack};
@@ -305,7 +305,7 @@ impl Sim {
                 for z in cell(bb[2])..bb[5].ceil() as i32 {
                     let p = Pos::new(x, y, z);
                     if let Some(f) = self.water_here(p)
-                        && max_y < y as f64 + self.fluid_height(p) as f64
+                        && max_y < (y as f32 + self.fluid_height(p)) as f64
                     {
                         if !f.source {
                             return Some(Status::UnderFlowingWater);
@@ -390,8 +390,10 @@ impl Sim {
                         continue;
                     }
                     let (fx, fy, fz) = (x as f64, y as f64, z as f64);
+                    // `Shapes.joinIsNotEmpty`, which an overlap under 1e-7 is not enough for.
                     let meets = self.collision_boxes(s, p, &ctx).iter().any(|b| {
-                        intersects(&[b[0] + fx, b[1] + fy, b[2] + fz, b[3] + fx, b[4] + fy, b[5] + fz], &slab)
+                        let w = [b[0] + fx, b[1] + fy, b[2] + fz, b[3] + fx, b[4] + fy, b[5] + fz];
+                        (0..3).all(|k| w[k + 3].min(slab[k + 3]) - w[k].max(slab[k]) >= 1.0e-7)
                     });
                     if meets {
                         friction += info.motion[0];

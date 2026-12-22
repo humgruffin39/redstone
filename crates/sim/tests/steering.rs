@@ -273,3 +273,38 @@ fn slime_on_a_piston_does_not_throw_a_steered_pig() {
         assert_eq!(most == 1.0, !steered, "steered: {steered}, {most}");
     }
 }
+
+/// `AbstractBoat.getGroundFriction` asks `Shapes.joinIsNotEmpty`, which a stone floor 5e-8 under the
+/// boat's side is not enough for: only the ice counts.
+#[test]
+fn a_boat_a_hair_over_stone_slides_as_on_ice() {
+    let mut t = T::new();
+    for x in -2..1 {
+        for z in -3..4 {
+            t.put((x, 0, z), "packed_ice");
+        }
+    }
+    let b = t.sim.summon_boat("oak_boat", [1.0 - 1.375 / 2.0 + 5.0e-8, 1.0, 0.5], 0.0).unwrap();
+    t.sim.entities_mut_for_tests().iter_mut().find(|e| e.uid == b).unwrap().vel = [0.0, 0.0, 0.1];
+    t.sim.run(1);
+    assert!((t.vel(b)[2] - 0.098).abs() < 1.0e-6, "{:?}", t.vel(b));
+}
+
+/// `AbstractBoat.isUnderwater` adds the water's height to its block's in floats, here 5e-8 under the
+/// exact sum: a boat between the two still floats, and rises.
+#[test]
+fn a_boat_finds_the_water_over_it_in_floats() {
+    let mut t = T::new();
+    for x in -2..3 {
+        for z in -2..3 {
+            t.put((x, 1, z), "water");
+        }
+    }
+    let height = 8.0f32 / 9.0;
+    let (float, exact) = ((1.0f32 + height) as f64, 1.0 + height as f64);
+    assert!(float < exact);
+    let y = (float + exact) / 2.0 - 0.001 - 0.5625;
+    let b = t.sim.summon_boat("oak_boat", [0.5, y, 0.5], 0.0).unwrap();
+    t.sim.run(1);
+    assert!(t.vel(b)[1] > 0.0, "{:?}", t.vel(b));
+}
