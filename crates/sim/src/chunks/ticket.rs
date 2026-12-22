@@ -1,5 +1,6 @@
 //! The tickets that keep chunks loaded and running (`TicketType`, `Ticket` and `TicketStorage`).
 
+use super::moonrise::expiring;
 use super::table::{Chunk, Table};
 use serde::Serialize;
 
@@ -22,6 +23,8 @@ pub enum TicketType {
     Forced,
     Portal,
     EnderPearl,
+    /// Moonrise's `ServerEntityLookup.ENDER_PEARL_TICKER`: a chunk that a pearl is in.
+    EnderPearlTicker,
     /// Whatever reads a block of a chunk that is not loaded.
     Unknown,
 }
@@ -34,7 +37,11 @@ impl TicketType {
             TicketType::SpawnSearch | TicketType::Unknown => 1,
             TicketType::Portal => 300,
             TicketType::EnderPearl => 40,
-            TicketType::Dragon | TicketType::PlayerLoading | TicketType::PlayerSimulation | TicketType::Forced => 0,
+            TicketType::Dragon
+            | TicketType::PlayerLoading
+            | TicketType::PlayerSimulation
+            | TicketType::Forced
+            | TicketType::EnderPearlTicker => 0,
         }
     }
 
@@ -51,13 +58,13 @@ impl TicketType {
     /// `doesSimulate`: whether what is in the chunks around runs.
     pub fn simulates(self) -> bool {
         use TicketType::*;
-        matches!(self, Dragon | PlayerSimulation | Forced | Portal | EnderPearl)
+        matches!(self, Dragon | PlayerSimulation | Forced | Portal | EnderPearl | EnderPearlTicker)
     }
 
     /// `shouldKeepDimensionActive`.
     pub fn keeps_dimension_active(self) -> bool {
         use TicketType::*;
-        matches!(self, PlayerSimulation | Forced | Portal | EnderPearl)
+        matches!(self, PlayerSimulation | Forced | Portal | EnderPearl | EnderPearlTicker)
     }
 }
 
@@ -82,21 +89,22 @@ pub(crate) struct Moved {
 #[derive(Clone, Debug)]
 pub(crate) struct TicketStorage {
     tickets: Table<Vec<Ticket>>,
+    /// Whether tickets go as Moonrise's `ChunkHolderManager` has them go.
+    moonrise: bool,
 }
 
-impl Default for TicketStorage {
-    fn default() -> TicketStorage {
-        TicketStorage { tickets: Table::new(4) }
-    }
-}
-
-/// `getTicketLevelAt`: the lowest level, or one past the last.
-fn level_of(tickets: &[Ticket], simulation: bool) -> i32 {
-    let counts = |t: &&Ticket| if simulation { t.kind.simulates() } else { t.kind.loads() };
+/// `getTicketLevelAt`: the lowest level, or one past the last. All tickets count with Moonrise,
+/// whose players' tickets both load and run chunks.
+fn level_of(tickets: &[Ticket], simulation: bool, moonrise: bool) -> i32 {
+    let counts = |t: &&Ticket| moonrise || if simulation { t.kind.simulates() } else { t.kind.loads() };
     tickets.iter().filter(counts).map(|t| t.level).min().unwrap_or(MAX_LEVEL + 1)
 }
 
 impl TicketStorage {
+    pub(crate) fn new(moonrise: bool) -> TicketStorage {
+        TicketStorage { tickets: Table::new(4), moonrise }
+    }
+
     /// `addTicket`: false when the same ticket was there, whose time starts again.
     pub(crate) fn add(&mut self, chunk: Chunk, kind: TicketType, level: i32, moved: &mut Vec<Moved>) -> bool {
         if self.tickets.get(chunk).is_none() {
@@ -107,8 +115,8 @@ impl TicketStorage {
             t.left = kind.timeout();
             return false;
         }
-        for (simulation, counts) in [(true, kind.simulates()), (false, kind.loads())] {
-            if counts && level < level_of(list, simulation) {
+        for (simulation, counts) in [(true, kind.simulates()), (false, kind.loads() || self.moonrise)] {
+            if counts && level < level_of(list, simulation, self.moonrise) {
                 moved.push(Moved { chunk, level, only_decreased: true, simulation });
             }
         }
@@ -121,9 +129,13 @@ impl TicketStorage {
         let Some(list) = self.tickets.get_mut(chunk) else { return false };
         let Some(i) = list.iter().position(|t| t.kind == kind && t.level == level) else { return false };
         list.remove(i);
-        for (simulation, counts) in [(true, kind.simulates()), (false, kind.loads())] {
+        // `removeTicketAtLevel`: another keeps the level until tickets run out next.
+        if self.moonrise && level_of(list, false, true) > level {
+            list.push(Ticket { kind: TicketType::Unknown, level, left: TicketType::Unknown.timeout() });
+        }
+        for (simulation, counts) in [(true, kind.simulates()), (false, kind.loads() || self.moonrise)] {
             if counts {
-                moved.push(Moved { chunk, level: level_of(list, simulation), only_decreased: false, simulation });
+                moved.push(Moved { chunk, level: level_of(list, simulation, self.moonrise), only_decreased: false, simulation });
             }
         }
         if list.is_empty() {
@@ -135,36 +147,45 @@ impl TicketStorage {
     /// `purgeStaleTickets`: a tick goes by for each ticket that runs out, and those past their
     /// last go. In a chunk that is not `ready`, only a ticket whose type can expire if unloaded
     /// runs out.
+    ///
+    /// With Moonrise (`tickTicket`) a ticket goes as soon as it has no tick left, ready or not.
     pub(crate) fn purge(&mut self, ready: impl Fn(Chunk) -> bool, moved: &mut Vec<Moved>) {
-        let chunks: Vec<Chunk> = self.tickets.iter().map(|(c, _)| c).collect();
+        let mut chunks: Vec<Chunk> = self.tickets.iter().map(|(c, _)| c).collect();
+        if self.moonrise {
+            chunks = expiring(chunks.into_iter());
+        }
+        let least = i64::from(self.moonrise);
         for chunk in chunks {
             let Some(list) = self.tickets.get_mut(chunk) else { continue };
             let (mut loading, mut running) = (false, false);
             list.retain_mut(|t| {
-                if t.kind.timeout() == 0 || t.kind != TicketType::Unknown && !ready(chunk) {
+                if t.kind.timeout() == 0 || !self.moonrise && t.kind != TicketType::Unknown && !ready(chunk) {
                     return true;
                 }
                 t.left -= 1;
-                if t.left < 0 {
-                    loading |= t.kind.loads();
+                if t.left < least {
+                    loading |= t.kind.loads() || self.moonrise;
                     running |= t.kind.simulates();
                 }
-                t.left >= 0
+                t.left >= least
             });
             for (simulation, gone) in [(false, loading), (true, running)] {
                 if gone {
-                    moved.push(Moved { chunk, level: level_of(list, simulation), only_decreased: false, simulation });
+                    moved.push(Moved { chunk, level: level_of(list, simulation, self.moonrise), only_decreased: false, simulation });
                 }
             }
             if list.is_empty() {
-                self.tickets.remove_iterated(chunk);
+                match self.moonrise {
+                    true => _ = self.tickets.remove(chunk),
+                    false => self.tickets.remove_iterated(chunk),
+                }
             }
         }
     }
 
     /// `getTicketLevelAt`.
     pub(crate) fn level_at(&self, chunk: Chunk, simulation: bool) -> i32 {
-        level_of(self.tickets.get(chunk).map_or(&[], Vec::as_slice), simulation)
+        level_of(self.tickets.get(chunk).map_or(&[], Vec::as_slice), simulation, self.moonrise)
     }
 
     /// `packTickets` after `deactivateTicketsOnClosing`, in the order `activateAllDeactivatedTickets`

@@ -23,6 +23,27 @@
 //! Entities are saved apart from their chunk, whenever it is unloaded. Block events are never
 //! saved: they stay in the level, and wait for the chunk.
 //!
+//! # With Moonrise
+//!
+//! [`ChunkSystem::Moonrise`] is how version 1.2.3 of the mod does it, which replaces the game's code
+//! for all of this:
+//!
+//! - a chunk is also saved for its scheduled ticks, if any wait, ran or were added, so none is
+//!   lost and none comes back; what a hopper that cools down leaves unmarked still goes back;
+//! - nothing is saved every ten seconds, but each chunk five minutes after it was loaded;
+//! - at most 50 chunks are unloaded in a tick, or a twentieth of those waiting: first the ring
+//!   around those that were loaded, which only generating them needed, then they. A forced chunk
+//!   has 704 around it, so it is still in memory, and does not run, for some 14 ticks. What waits
+//!   there gets due meanwhile, and all goes on as it was if a ticket comes back in time;
+//! - a ticket that is taken away holds until tickets run out next, after the scheduled ticks of
+//!   the next tick, and one that runs out does so a tick sooner;
+//! - reading a chunk that is there asks for no ticket, and one that is not is held for one tick;
+//! - entities are loaded, saved and unloaded with their chunk, so nothing waits a tick for them;
+//! - a chunk with an ender pearl in it stays loaded and runs.
+//!
+//! What it leaves to chance is left out: chunks can also load in the middle of a tick, and those
+//! around a player come at the rate its queues allow.
+//!
 //! # What is assumed
 //!
 //! What the game does on other threads is done here before the next tick begins, or
@@ -33,6 +54,7 @@
 //! [`Rules::chunks`]: crate::Rules::chunks
 
 mod graph;
+mod moonrise;
 mod state;
 pub(crate) mod table;
 mod ticket;
@@ -46,13 +68,30 @@ use crate::projectile::Throwable;
 use crate::ticks::SavedTick;
 use crate::world::FxMap;
 use rdk_core::Pos;
-use rdk_core::data::StateId;
+use rdk_core::data::{GameData, StateId};
 use rdk_core::nbt::Nbt;
 use serde::{Deserialize, Serialize};
 use state::{EntityLoad, Event, State, Visibility};
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use ticket::{ENTITY_TICKING, FULL};
+
+/// The code that loads, saves and unloads chunks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChunkSystem {
+    /// The game's own.
+    Vanilla,
+    /// The one the mod Moonrise puts in its place.
+    Moonrise,
+}
+
+impl ChunkSystem {
+    /// The one a game with these mods has.
+    pub fn of(data: &GameData) -> ChunkSystem {
+        if data.has_mod("moonrise") { ChunkSystem::Moonrise } else { ChunkSystem::Vanilla }
+    }
+}
 
 /// What loads chunks and how far players keep them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,6 +108,8 @@ pub struct ChunkRules {
     pub load_delay: u32,
     /// How many ticks go by before the server saves all chunks for the first time.
     pub autosave_in: u32,
+    /// The code that does it; what the game data's mods make it if none.
+    pub system: Option<ChunkSystem>,
 }
 
 impl Default for ChunkRules {
@@ -79,6 +120,7 @@ impl Default for ChunkRules {
             forced: Vec::new(),
             load_delay: 0,
             autosave_in: state::AUTOSAVE_INTERVAL,
+            system: None,
         }
     }
 }
@@ -113,6 +155,7 @@ struct Saved {
 pub(crate) struct Chunks {
     /// Whether chunks that are not loaded do not run.
     pub(crate) on: bool,
+    pub(crate) system: ChunkSystem,
     state: RefCell<State>,
     /// `ServerChunkCache.lastChunk`: the chunks read last, which take no new ticket.
     last: Cell<[Option<Chunk>; 4]>,
@@ -131,6 +174,8 @@ pub(crate) struct Chunks {
     players: BTreeMap<u64, Chunk>,
     /// `ThrownEnderpearl.ticketTimer`.
     pearls: FxMap<u64, i64>,
+    /// `ServerEntityLookup.enderPearlChunkCount` of Moonrise, but for the numbers.
+    pearl_chunks: BTreeSet<Chunk>,
     /// `ServerLevel.emptyTime`.
     empty_time: u32,
     /// Whether `on` comes back once the server has started again.
@@ -146,15 +191,18 @@ fn chunk_at(pos: [f64; 3]) -> Chunk {
 }
 
 impl Chunks {
-    pub(crate) fn new(rules: Option<&ChunkRules>) -> Chunks {
+    pub(crate) fn new(rules: Option<&ChunkRules>, data: &GameData) -> Chunks {
         let on = rules.is_some();
         let rules = rules.cloned().unwrap_or_default();
-        let mut state = State::new(&rules, on);
+        // Where every chunk is loaded only the tickets are kept, which go the game's way.
+        let system = if on { rules.system.unwrap_or_else(|| ChunkSystem::of(data)) } else { ChunkSystem::Vanilla };
+        let mut state = State::new(&rules, on, system);
         for &c in &rules.forced {
             state.add_ticket(c, TicketType::Forced, ENTITY_TICKING);
         }
         Chunks {
             on,
+            system,
             state: RefCell::new(state),
             last: Cell::new([None; 4]),
             tick_list: Vec::new(),
@@ -164,6 +212,7 @@ impl Chunks {
             files: FxMap::default(),
             players: BTreeMap::new(),
             pearls: FxMap::default(),
+            pearl_chunks: BTreeSet::new(),
             empty_time: 0,
             reopens: false,
         }
@@ -357,6 +406,7 @@ impl Sim {
             self.chunks.state.get_mut().light_changed(c);
         }
         self.track_players();
+        self.track_pearls();
         if self.chunks.state.get_mut().settle(hurry) {
             self.chunks.last.set([None; 4]);
         }
@@ -400,13 +450,23 @@ impl Sim {
         for (c, unsaved) in self.chunks.state.get_mut().drop_chunks() {
             self.chunks.hold(c);
             let now = self.pack_chunk(c);
+            let unsaved = unsaved || self.ticks_unsaved(c);
             let file = self.chunks.files.remove(&c).filter(|_| !unsaved);
             if let Some(file) = &file {
                 self.note_reverted(&now, file);
             }
             self.read_chunk(c, file.unwrap_or(now));
         }
-        let eager = self.chunks.state.get_mut().eager_saves();
+        let eager = match self.chunks.system {
+            ChunkSystem::Vanilla => self.chunks.state.get_mut().eager_saves(),
+            ChunkSystem::Moonrise => {
+                // `ChunkEntitySlices.save` and `unload`.
+                let state = self.chunks.state.get_mut();
+                let gone: Vec<Chunk> = self.chunks.hidden.keys().copied().filter(|&c| !state.held(c)).collect();
+                gone.into_iter().for_each(|c| self.store_entities(c));
+                self.chunks.state.borrow_mut().autosaves(|c| self.ticks_unsaved(c))
+            }
+        };
         self.save_chunks(eager);
         self.chunks.last.set([None; 4]);
     }
@@ -415,10 +475,15 @@ impl Sim {
     pub(crate) fn end_chunk_tick(&mut self) {
         if self.chunks.on {
             let last = self.chunks.last.get();
-            let all = self.chunks.state.get_mut().end_tick();
+            let all = self.chunks.state.borrow_mut().end_tick(|c| self.ticks_unsaved(c));
             self.save_chunks(all);
             self.chunks.last.set(last);
         }
+    }
+
+    /// Whether chunk `c` is saved though nothing marked it: with Moonrise, for its scheduled ticks.
+    fn ticks_unsaved(&self, c: Chunk) -> bool {
+        self.chunks.system == ChunkSystem::Moonrise && (self.ticks.unsaved(c) || self.fluid_ticks.unsaved(c))
     }
 
     fn save_chunks(&mut self, chunks: Vec<Chunk>) {
@@ -426,6 +491,8 @@ impl Sim {
             self.chunks.hold(c);
             let file = self.pack_chunk(c);
             self.chunks.files.insert(c, file);
+            self.ticks.saved(c);
+            self.fluid_ticks.saved(c);
         }
     }
 
@@ -493,11 +560,12 @@ impl Sim {
             "chunks load here before the next tick begins, or as many ticks later as `load_delay` says; in the game \
              that takes as long as its other threads need",
         );
-        if self.p.data.has_mod("moonrise") {
-            self.note(
-                Pos::default(),
-                "Moonrise replaces how the game loads chunks; the simulator does it as the game without it does",
-            );
+        if self.chunks.system != ChunkSystem::of(&self.p.data) {
+            let how = match self.chunks.system {
+                ChunkSystem::Vanilla => "chunks load and unload here as without Moonrise, which this game has",
+                ChunkSystem::Moonrise => "chunks load and unload here as with Moonrise, which this game does not have",
+            };
+            self.note(Pos::default(), how);
         }
     }
 
@@ -508,7 +576,15 @@ impl Sim {
         }
         for e in std::mem::take(&mut self.chunks.state.get_mut().events) {
             match e {
-                Event::Registered(c) => self.start_block_entities(c),
+                Event::Registered(c) => {
+                    // `fullTaskLoadEntityChunk`.
+                    if self.chunks.system == ChunkSystem::Moonrise {
+                        for tag in self.chunks.saved.remove(&c).unwrap_or_default() {
+                            self.load_entity(&tag, None);
+                        }
+                    }
+                    self.start_block_entities(c);
+                }
                 // `LevelChunk.unpackTicks`.
                 Event::Unpacked(c) => {
                     self.ticks.unpack(c, self.time);
@@ -529,13 +605,32 @@ impl Sim {
         }
         let was = std::mem::replace(&mut self.chunks.players, now.clone());
         let state = self.chunks.state.get_mut();
-        let ids: std::collections::BTreeSet<u64> = was.keys().chain(now.keys()).copied().collect();
+        let ids: BTreeSet<u64> = was.keys().chain(now.keys()).copied().collect();
         for uid in ids {
             let (old, new) = (was.get(&uid), now.get(&uid));
             if old != new {
                 old.inspect(|c| state.remove_player(**c));
                 new.inspect(|c| state.add_player(**c));
             }
+        }
+    }
+
+    /// Moonrise's `ServerEntityLookup.addEnderPearl` and `removeEnderPearl`: each chunk that has a
+    /// pearl in it is kept, whoever threw it.
+    fn track_pearls(&mut self) {
+        if self.chunks.system != ChunkSystem::Moonrise {
+            return;
+        }
+        let all = self.entities.iter().chain(self.chunks.hidden.values().flatten());
+        let pearls = all.filter(|e| e.alive && matches!(e.kind, EntityKind::Thrown { what: Throwable::EnderPearl, .. }));
+        let now: BTreeSet<Chunk> = pearls.map(|e| chunk_at(e.pos)).collect();
+        let was = std::mem::replace(&mut self.chunks.pearl_chunks, now.clone());
+        let state = self.chunks.state.get_mut();
+        for &c in now.difference(&was) {
+            state.add_ticket(c, TicketType::EnderPearlTicker, ENTITY_TICKING);
+        }
+        for &c in was.difference(&now) {
+            state.remove_ticket(c, TicketType::EnderPearlTicker, ENTITY_TICKING);
         }
     }
 
@@ -645,10 +740,12 @@ impl Sim {
         }
         let seen = state.changes();
         drop(state);
+        let one_list = self.chunks.system == ChunkSystem::Moonrise;
         // Those that arrived by themselves come in the order they did, after the chunks that
         // changed, each by its sections.
         new.sort_by_key(|&(since, section, arrived, _)| {
-            let by_section = if since == u64::MAX { (0, 0, 0) } else { (section.1, section.0, section.2) };
+            // Moonrise goes through a chunk's entities in one list.
+            let by_section = if since == u64::MAX || one_list { (0, 0, 0) } else { (section.1, section.0, section.2) };
             (since, by_section, arrived)
         });
         self.chunks.seen = seen;
@@ -664,8 +761,10 @@ impl Sim {
     /// `PersistentEntitySectionManager.tick`: the entities asked for arrive, and those of chunks
     /// that are not loaded are saved.
     /// All of them arrive if `hurry`.
+    ///
+    /// Moonrise has this do nothing.
     pub(crate) fn tick_entity_manager(&mut self, hurry: bool) {
-        if !self.chunks.on {
+        if !self.chunks.on || self.chunks.system == ChunkSystem::Moonrise {
             return;
         }
         let left = self.enter(crate::causes::UNKNOWN);
@@ -751,10 +850,11 @@ impl Sim {
         chunks.seen = 0;
         chunks.players.clear();
         chunks.pearls.clear();
+        chunks.pearl_chunks.clear();
         chunks.empty_time = 0;
         self.entities.extend(std::mem::take(&mut chunks.hidden).into_values().flatten());
         for c in old {
-            if let Some(file) = files.remove(&c) {
+            if let Some(file) = files.remove(&c).filter(|_| !self.ticks_unsaved(c)) {
                 let now = self.pack_chunk(c);
                 self.note_reverted(&now, &file);
                 self.read_chunk(c, file);

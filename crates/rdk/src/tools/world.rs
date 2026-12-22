@@ -4,7 +4,7 @@ use crate::show;
 use anyhow::{Context, Result, bail};
 use rdk_bench::{Op, Setup};
 use rdk_core::{Area, Pos};
-use rdk_sim::{ChunkRules, Dimension, NoteKind, Rules};
+use rdk_sim::{ChunkRules, ChunkSystem, Dimension, NoteKind, Rules};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -52,7 +52,9 @@ fn schema() -> Value {
                     "view_distance": integer("in chunks; 10 by default"),
                     "simulation_distance": integer("in chunks; 10 by default"),
                     "load_delay": integer("ticks a chunk or its entities take to be read from the disk; 0 by default"),
-                    "autosave_in": integer("ticks until the server first saves all chunks; 6000 by default")
+                    "autosave_in": integer("ticks until the server first saves all chunks; 6000 by default"),
+                    "system": { "type": "string", "enum": ["vanilla", "moonrise"], "description": "whose code saves and unloads \
+                        chunks: the game's own, or that of the mod Moonrise; by default the profile's" }
                 },
                 "additionalProperties": false
             },
@@ -91,12 +93,13 @@ struct Chunks {
     simulation_distance: i32,
     load_delay: u32,
     autosave_in: u32,
+    system: Option<ChunkSystem>,
 }
 
 impl Default for Chunks {
     fn default() -> Chunks {
-        let ChunkRules { view_distance, simulation_distance, forced, load_delay, autosave_in } = ChunkRules::default();
-        Chunks { forced: Forced::Here(forced), view_distance, simulation_distance, load_delay, autosave_in }
+        let ChunkRules { view_distance, simulation_distance, forced, load_delay, autosave_in, system } = ChunkRules::default();
+        Chunks { forced: Forced::Here(forced), view_distance, simulation_distance, load_delay, autosave_in, system }
     }
 }
 
@@ -114,12 +117,12 @@ type ForcedIn = Vec<(Dimension, Vec<(i32, i32)>)>;
 impl Chunks {
     /// The rules for a world that begins in `home`, and the forced chunks of the others.
     fn rules(self, home: Dimension) -> (ChunkRules, ForcedIn) {
-        let Chunks { forced, view_distance, simulation_distance, load_delay, autosave_in } = self;
+        let Chunks { forced, view_distance, simulation_distance, load_delay, autosave_in, system } = self;
         let (forced, others) = match forced {
             Forced::Here(list) => (list, Vec::new()),
             Forced::In(mut all) => (all.remove(&home).unwrap_or_default(), all.into_iter().collect()),
         };
-        (ChunkRules { view_distance, simulation_distance, forced, load_delay, autosave_in }, others)
+        (ChunkRules { view_distance, simulation_distance, forced, load_delay, autosave_in, system }, others)
     }
 }
 
@@ -190,7 +193,11 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             );
             if let Some(c) = &setup.chunks {
                 said += &format!(
-                    "\nchunks load by tickets: {} forced, view distance {}, simulation distance {}",
+                    "\nchunks load by tickets, {}: {} forced, view distance {}, simulation distance {}",
+                    match c.system.unwrap_or_else(|| ChunkSystem::of(&data)) {
+                        ChunkSystem::Vanilla => "saved and unloaded as without Moonrise",
+                        ChunkSystem::Moonrise => "saved and unloaded as with Moonrise",
+                    },
                     c.forced.len() + setup.forced_elsewhere.iter().map(|(_, c)| c.len()).sum::<usize>(),
                     c.view_distance,
                     c.simulation_distance

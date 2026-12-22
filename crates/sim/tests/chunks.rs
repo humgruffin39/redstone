@@ -4,7 +4,8 @@ use rdk_core::data::{GameData, StateId};
 use rdk_core::nbt::{Nbt, from_snbt};
 use rdk_core::{BlockState, Pos};
 use rdk_sim::world::Stack;
-use rdk_sim::{ChunkRules, Dimension, FullStatus, Levels, PlayerOptions, Restart, Rules, Sim, TicketType};
+use rdk_sim::{ChunkRules, ChunkSystem, Dimension, FullStatus, Levels, PlayerOptions, Restart, Rules, Sim, TicketType};
+use ChunkSystem::{Moonrise, Vanilla};
 use std::sync::{Arc, OnceLock};
 
 fn data() -> Arc<GameData> {
@@ -59,7 +60,7 @@ fn forcing_a_chunk_twice_changes_nothing() {
 fn sim_with(chunks: ChunkRules) -> Sim {
     let mut rules = Rules::detect(&data());
     rules.random_tick_speed = 0;
-    rules.chunks = Some(chunks);
+    rules.chunks = Some(ChunkRules { system: chunks.system.or(Some(ChunkSystem::Vanilla)), ..chunks });
     let mut s = Sim::new(data(), rules);
     s.seed(1);
     s
@@ -348,10 +349,17 @@ fn riders_and_block_entities_come_back() {
     assert_eq!((before, after), (7, 6));
 }
 
+/// In how many ticks a chunk that is not forced any more is unloaded: Moonrise unloads 50 a tick,
+/// and those of two forced chunks and of the 13 chunks around them are 756.
+fn gone(system: ChunkSystem) -> u64 {
+    if system == Moonrise { 16 } else { 3 }
+}
+
 /// A repeater in chunk (1, 0) whose input is across the edge, in chunk (0, 0), and which begins
 /// to turn on; both chunks then unload and come back. Whether it turned on in the end.
-fn repeater_across_the_edge(input: [&str; 2], also: Option<&str>) -> (bool, Sim) {
-    let mut s = sim_with(ChunkRules { forced: vec![(0, 0), (1, 0)], ..Default::default() });
+fn repeater_across_the_edge(input: [&str; 2], also: Option<&str>, system: ChunkSystem) -> (bool, Sim) {
+    let mut s =
+        sim_with(ChunkRules { forced: vec![(0, 0), (1, 0)], system: Some(system), ..Default::default() });
     s.load_chunks();
     let p = Pos::new(16, 1, 8);
     for x in 14..=17 {
@@ -371,7 +379,7 @@ fn repeater_across_the_edge(input: [&str; 2], also: Option<&str>) -> (bool, Sim)
     for c in [(0, 0), (1, 0)] {
         s.set_chunk_forced(c, false);
     }
-    s.run(3);
+    s.run(gone(system));
     assert_eq!((s.chunk_status(1, 0), s.scheduled().len()), (FullStatus::Inaccessible, 0));
     for c in [(0, 0), (1, 0)] {
         s.set_chunk_forced(c, true);
@@ -386,7 +394,7 @@ const LEVER: [&str; 2] = ["lever[face=floor,facing=east]", "lever[face=floor,fac
 /// lever's chunk is saved with the lever on, the repeater's is not saved with its tick.
 #[test]
 fn a_tick_scheduled_from_the_next_chunk_is_lost_when_nothing_marks_its_own() {
-    let (on, s) = repeater_across_the_edge(LEVER, None);
+    let (on, s) = repeater_across_the_edge(LEVER, None, Vanilla);
     assert!(!on && seen(&s, Pos::new(15, 1, 8)).contains("powered=true"));
     assert!(s.notes().iter().any(|n| n.what.contains("this scheduled tick is lost")), "{:?}", s.notes());
 }
@@ -395,23 +403,24 @@ fn a_tick_scheduled_from_the_next_chunk_is_lost_when_nothing_marks_its_own() {
 /// (`ChunkHolder.sectionLightChanged`): a block of redstone shades the block beside it.
 #[test]
 fn a_chunk_marked_by_a_block_or_by_light_is_saved_with_its_ticks() {
-    assert!(repeater_across_the_edge(LEVER, Some("stone")).0);
-    assert!(repeater_across_the_edge(["air", "redstone_block"], None).0);
+    assert!(repeater_across_the_edge(LEVER, Some("stone"), Vanilla).0);
+    assert!(repeater_across_the_edge(["air", "redstone_block"], None, Vanilla).0);
 }
 
-/// A hopper with a cooldown of 1000 ticks, as it comes back after its chunk ran `ticks` ticks,
+/// A hopper with a cooldown of 10000 ticks, as it comes back after its chunk ran `ticks` ticks,
 /// was marked once in the fifth, and unloaded.
-fn cooldown_after(ticks: u64, autosave_in: u32) -> i32 {
-    let mut s = sim_with(ChunkRules { forced: vec![(0, 0)], autosave_in, ..Default::default() });
+fn cooldown_after(ticks: u64, autosave_in: u32, system: ChunkSystem) -> i32 {
+    let system = Some(system);
+    let mut s = sim_with(ChunkRules { forced: vec![(0, 0)], autosave_in, system, ..Default::default() });
     s.load_chunks();
     let p = mid(0);
     put(&mut s, p, "hopper[facing=down]");
-    s.load_block_entity(p, from_snbt("{TransferCooldown:1000}").unwrap());
+    s.load_block_entity(p, from_snbt("{TransferCooldown:10000}").unwrap());
     s.run(4);
     put(&mut s, p + Pos::new(0, 5, 0), "stone");
     s.run(ticks - 4);
     s.set_chunk_forced((0, 0), false);
-    s.run(3);
+    s.run(gone(system.unwrap()));
     assert_eq!(s.chunk_status(0, 0), FullStatus::Inaccessible);
     match s.block_entity_data(p) {
         Some(Nbt::Compound(m)) => match m.get("TransferCooldown") {
@@ -427,11 +436,11 @@ fn cooldown_after(ticks: u64, autosave_in: u32) -> i32 {
 #[test]
 fn a_marked_chunk_is_saved_after_ten_seconds_or_with_all_others() {
     // Unloaded with its mark, it is saved as it is.
-    assert_eq!(cooldown_after(100, 6000), 900);
+    assert_eq!(cooldown_after(100, 6000, Vanilla), 9900);
     // The 201st tick saves it before its block entities run.
-    assert_eq!(cooldown_after(210, 6000), 800);
+    assert_eq!(cooldown_after(210, 6000, Vanilla), 9800);
     // The tenth tick ends with the server saving all.
-    assert_eq!(cooldown_after(100, 10), 990);
+    assert_eq!(cooldown_after(100, 10, Vanilla), 9990);
 }
 
 /// With `load_delay`, what is asked for comes that many ticks later, and a portal's ticket does
@@ -513,7 +522,8 @@ fn a_restart_loads_what_the_saved_tickets_ask_for() {
 #[test]
 fn levels_load_their_own_chunks() {
     let mut rules = Rules::detect(&data());
-    rules.chunks = Some(ChunkRules { forced: vec![(0, 0)], ..Default::default() });
+    rules.chunks =
+        Some(ChunkRules { forced: vec![(0, 0)], system: Some(ChunkSystem::Vanilla), ..Default::default() });
     let mut l = Levels::new(data(), rules);
     l.level(Dimension::TheNether).place_portal_ticket(mid(20));
     l.tick();
@@ -534,4 +544,113 @@ fn every_chunk_runs_by_default() {
     s.run(5);
     assert_eq!((s.chunk_status(50, 0), age(&s, uid)), (FullStatus::EntityTicking, Some(5)));
     assert!(s.notes().is_empty(), "{:?}", s.notes());
+}
+
+fn with_moonrise() -> Sim {
+    let mut s = sim_with(ChunkRules { forced: vec![(0, 0)], system: Some(Moonrise), ..Default::default() });
+    s.load_chunks();
+    s
+}
+
+/// `ChunkHolderManager.processUnloads` takes 50 of the 729 chunks a tick. They wait in four
+/// sections of 64 chunks a side, in the order the level reaches them: (-1, -1), (0, -1), (-1, 0) and
+/// (0, 0), with 169, 182, 182 and 196 chunks. In each, those that were loaded come last, so 720 go
+/// before chunk (0, 0). A tick that waits there goes on counting.
+#[test]
+fn moonrise_unloads_the_chunks_around_a_forced_one_first() {
+    let run = |away: u64| {
+        let mut s = with_moonrise();
+        let p = mid(0);
+        put(&mut s, p.below(), "stone");
+        put(&mut s, p, "repeater[facing=west,delay=4]");
+        s.run(1);
+        let power = id(&s, "redstone_block");
+        s.set(p + Pos::new(-1, 0, 0), power);
+        s.set_chunk_forced((0, 0), false);
+        s.run(away);
+        assert_eq!(s.chunk_status(0, 0), FullStatus::Inaccessible);
+        let left = s.scheduled().len();
+        s.set_chunk_forced((0, 0), true);
+        s.run(1);
+        (left, seen(&s, p).contains("powered=true"))
+    };
+    // Eight ticks of delay are over by then, and it runs in the first tick that the chunk does.
+    assert_eq!((run(5), run(14), run(15)), ((1, false), (1, true), (0, true)));
+}
+
+/// `removeTicketAtLevel` leaves an `UNKNOWN` ticket for the one removed, which `tickTicket` takes
+/// away after the scheduled ticks of the next tick.
+#[test]
+fn moonrise_lets_go_of_a_chunk_in_the_middle_of_a_tick() {
+    for (system, turns_on) in [(Vanilla, false), (Moonrise, true)] {
+        let mut s = sim_with(ChunkRules { forced: vec![(0, 0)], system: Some(system), ..Default::default() });
+        s.load_chunks();
+        let p = mid(0);
+        put(&mut s, p.below(), "stone");
+        put(&mut s, p, "repeater[facing=west,delay=1]");
+        s.run(1);
+        let power = id(&s, "redstone_block");
+        s.set(p + Pos::new(-1, 0, 0), power);
+        s.run(1);
+        s.set_chunk_forced((0, 0), false);
+        s.run(1);
+        assert_eq!(seen(&s, p).contains("powered=true"), turns_on, "{system:?}");
+    }
+}
+
+/// `LevelChunkMixin.isUnsaved` also asks `LevelChunkTicks.moonrise$isDirty`.
+#[test]
+fn moonrise_saves_a_chunk_for_its_scheduled_ticks() {
+    let (on, s) = repeater_across_the_edge(LEVER, None, Moonrise);
+    assert!(on, "{:?}", s.notes());
+}
+
+/// Nothing is saved every ten seconds. What is marked by nothing still goes back to when the server
+/// saved all, or to the chunk's own `autoSave`: 25 chunks are due in the 6000th tick after they
+/// loaded, of which the first 12 are saved, (0, 0) the eleventh by `CoordinateUtils.getChunkKey`.
+#[test]
+fn moonrise_saves_each_chunk_after_five_minutes() {
+    assert_eq!(cooldown_after(210, 10_000, Moonrise), 9790);
+    assert_eq!(cooldown_after(100, 10, Moonrise), 9990);
+    assert_eq!(cooldown_after(6100, 10_000, Moonrise), 10_000 - 5999);
+}
+
+/// `ServerChunkCacheMixin.syncLoad` holds a chunk only until it is there; what it leaves lasts
+/// until tickets run out next.
+#[test]
+fn moonrise_loads_a_chunk_that_is_read_for_one_tick() {
+    let mut s = with_moonrise();
+    s.get(mid(9));
+    assert_eq!((s.chunk_status(9, 0), s.chunk_levels(9, 0)), (FullStatus::Full, (33, 33)));
+    s.run(1);
+    assert_eq!(s.chunk_status(9, 0), FullStatus::Inaccessible);
+}
+
+/// `NewChunkHolder.unloadStage2` saves entities with their chunk, and they are there as soon as it
+/// is; until then they are only out of reach.
+#[test]
+fn moonrise_keeps_entities_with_their_chunk() {
+    let mut s = with_moonrise();
+    let uid = item(&mut s, mid(0));
+    s.run(3);
+    s.set_chunk_forced((0, 0), false);
+    // The falling item read blocks in the last tick, but asks for nothing where the chunk is there.
+    s.run(14);
+    assert_eq!((age(&s, uid), s.unloaded_entities(), s.entities().len()), (None, 1, 0));
+    s.run(20);
+    s.set_chunk_forced((0, 0), true);
+    s.run(1);
+    assert_eq!((age(&s, uid), s.unloaded_entities()), (Some(4), 0));
+}
+
+/// `ServerEntityLookup.addEnderPearl`: a pearl nobody threw keeps its chunk too.
+#[test]
+fn moonrise_keeps_the_chunk_a_pearl_is_in() {
+    let mut s = with_moonrise();
+    let pearl = r#"{id:"minecraft:ender_pearl",Pos:[8.5d,200d,8.5d],Motion:[3d,1d,0d]}"#;
+    let pearl = s.load_entity(&from_snbt(pearl).unwrap(), None).unwrap();
+    s.run(40);
+    let x = s.entities().iter().find(|e| e.uid == pearl).unwrap().pos[0];
+    assert!(x > 90.0, "{x}");
+    assert_eq!(s.chunk_status(x as i32 >> 4, 0), FullStatus::EntityTicking);
 }

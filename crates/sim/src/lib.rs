@@ -116,7 +116,7 @@ mod trial_spawner;
 mod vault;
 pub use commands::{CommandError, ErrorKind, ItemTest};
 pub use causes::{Happening, Start, Step, Via, describe};
-pub use chunks::{ChunkRules, FullStatus, TicketType};
+pub use chunks::{ChunkRules, ChunkSystem, FullStatus, TicketType};
 pub use entity::{Entity, EntityKind};
 pub use attached::{Attached, AttachedKind, PAINTING_VARIANTS, painting_size};
 pub use boat::{Boat, Status as BoatStatus};
@@ -629,15 +629,19 @@ impl Sim {
         let day = time::Day::new(rules.dimension);
         let dragon_fight = rules.dimension.kind().has_ender_dragon_fight.then(|| dragon_fight::DragonFight::won(0));
         let light = light::Light::new(&p.data, p.t.air, rules.dimension.kind().has_skylight);
-        let chunks = chunks::Chunks::new(rules.chunks.as_ref());
+        let chunks = chunks::Chunks::new(rules.chunks.as_ref(), &p.data);
+        let mut ticks = Ticks::default();
+        if chunks.system == ChunkSystem::Moonrise {
+            ticks.keep_changes();
+        }
         Sim {
             p,
             rules,
             world,
             light: std::cell::RefCell::new(light),
             bes: Entities::default(),
-            ticks: Ticks::default(),
-            fluid_ticks: Ticks::default(),
+            fluid_ticks: ticks.clone(),
+            ticks,
             events: VecDeque::new(),
             nodes: Vec::new(),
             forgotten: 0,

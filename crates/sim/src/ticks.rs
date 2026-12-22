@@ -89,6 +89,9 @@ pub struct Ticks {
     ran: Vec<Tick>,
     /// How many ticks were ever scheduled.
     scheduled: u64,
+    /// `LevelChunkTicksMixin.dirty` of Moonrise, where that is kept: the chunks whose ticks changed
+    /// since they were saved.
+    dirty: Option<HashSet<(i32, i32), BuildHasherDefault<Fx>>>,
 }
 
 impl Default for Ticks {
@@ -101,6 +104,7 @@ impl Default for Ticks {
             due_set: HashSet::default(),
             ran: Vec::new(),
             scheduled: 0,
+            dirty: None,
         }
     }
 }
@@ -151,10 +155,27 @@ fn chunk(p: Pos) -> (i32, i32) {
 }
 
 impl Ticks {
+    /// Keeps which chunks' ticks change, for [`Ticks::unsaved`].
+    pub(crate) fn keep_changes(&mut self) {
+        self.dirty = Some(HashSet::default());
+    }
+
+    /// `LevelChunkTicksMixin.moonrise$isDirty`: whether chunk `c` is to be saved for its ticks. One
+    /// that was saved in this very tick is counted too, as what is saved again is the same.
+    pub(crate) fn unsaved(&self, c: (i32, i32)) -> bool {
+        self.dirty.as_ref().is_some_and(|d| d.contains(&c)) || self.chunks.get(&c).is_some_and(|c| !c.queue.is_empty())
+    }
+
+    /// Chunk `c` was saved or read.
+    pub(crate) fn saved(&mut self, c: (i32, i32)) {
+        self.dirty.iter_mut().for_each(|d| _ = d.remove(&c));
+    }
+
     /// Adds a tick unless the same block already has one waiting at that position.
     pub fn schedule(&mut self, t: Tick) {
         let c = self.chunks.entry(chunk(t.pos)).or_default();
         if c.set.insert((t.pos, t.block)) {
+            self.dirty.iter_mut().for_each(|d| _ = d.insert(chunk(t.pos)));
             self.scheduled += 1;
             let key = (t.trigger, t.priority, t.sub, self.scheduled);
             c.queue.insert(key, (t.pos, t.block, t.cause));
@@ -225,6 +246,7 @@ impl Ticks {
         while self.due.len() < MAX_PER_TICK {
             let Some(k) = heap.poll() else { break };
             let next_best = heap.0.first().map(|(o, _)| *o);
+            self.dirty.iter_mut().for_each(|d| _ = d.insert(k));
             let c = chunks.get_mut(&k).expect("chunk with ticks");
             let t = c.poll().expect("peeked tick");
             self.due.push_back(t);
@@ -289,6 +311,7 @@ impl Ticks {
     /// Chunk `c` is read again with the ticks `saved`, which wait for [`Ticks::unpack`].
     pub(crate) fn read(&mut self, c: (i32, i32), saved: Vec<SavedTick>) {
         self.next.remove(c);
+        self.saved(c);
         if saved.is_empty() {
             self.chunks.remove(&c);
             return;

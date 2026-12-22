@@ -5,7 +5,7 @@ use rdk_core::data::GameData;
 use rdk_core::nbt::from_snbt;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::world::Stack;
-use rdk_sim::{ChunkRules, Dimension, EntityKind, FullStatus, Levels, MobOptions, PlayerOptions, Rules, Sim};
+use rdk_sim::{ChunkRules, ChunkSystem, Dimension, EntityKind, FullStatus, Levels, MobOptions, PlayerOptions, Rules, Sim};
 use std::sync::{Arc, OnceLock};
 
 use Dimension::{Overworld, TheEnd, TheNether};
@@ -444,7 +444,11 @@ fn an_item_goes_through_as_it_is() {
 fn a_portal_loads_the_other_side() {
     let mut rules = Rules::detect(&data());
     rules.random_tick_speed = 0;
-    rules.chunks = Some(ChunkRules { forced: vec![(5, 1)], ..Default::default() });
+    rules.chunks = Some(ChunkRules {
+        forced: vec![(5, 1)],
+        system: Some(ChunkSystem::Vanilla),
+        ..Default::default()
+    });
     let mut l = Levels::new(data(), rules);
     l.seed(5);
     portal(l.level(TheNether), (10, 40, 3), "z", 2, 3);
@@ -472,7 +476,9 @@ fn a_portal_loads_the_other_side() {
 fn with_chunks(forced: Vec<(i32, i32)>) -> Levels {
     let mut rules = Rules::detect(&data());
     rules.random_tick_speed = 0;
-    rules.chunks = Some(ChunkRules { view_distance: 2, simulation_distance: 2, forced, ..ChunkRules::default() });
+    let system = Some(ChunkSystem::Vanilla);
+    rules.chunks =
+        Some(ChunkRules { view_distance: 2, simulation_distance: 2, forced, system, ..ChunkRules::default() });
     let mut l = Levels::new(data(), rules);
     l.seed(5);
     l
