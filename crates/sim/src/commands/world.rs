@@ -375,7 +375,9 @@ fn register_forceload(t: &mut Tree) {
         if !adds {
             let all = t.literal(node, "all");
             t.runs(all, |sim, _| {
-                sim.forced_chunks.clear();
+                for chunk in sim.forced_chunks() {
+                    sim.set_chunk_forced(chunk, false);
+                }
                 Ok(0)
             });
         }
@@ -386,11 +388,11 @@ fn register_forceload(t: &mut Tree) {
         }
     }
     let query = t.literal(force, "query");
-    t.runs(query, |sim, _| Ok(sim.forced_chunks.len() as i32));
+    t.runs(query, |sim, _| Ok(sim.forced_chunks().len() as i32));
     let pos = t.argument(query, "pos", ArgType::Column);
     t.runs(pos, |sim, c| {
         let [x, z] = flat(sim, c, "pos").map(|v| v.floor() as i32 >> 4);
-        if sim.forced_chunks.contains(&(x, z)) {
+        if sim.forced_chunks().contains(&(x, z)) {
             return Ok(1);
         }
         Err(CommandError::failed(format!("commands.forceload.query.failure: [{x}, {z}]")))
@@ -412,8 +414,7 @@ fn change_force_load(sim: &mut Sim, c: &Context, end: &str, add: bool) -> Parsed
     let mut tracker = Tracker::default();
     for x in min[0]..=max[0] {
         for z in min[1]..=max[1] {
-            let chunk = (x, z);
-            tracker.track(if add { sim.forced_chunks.insert(chunk) } else { sim.forced_chunks.remove(&chunk) });
+            tracker.track(sim.set_chunk_forced((x, z), add));
         }
     }
     tracker.result(if add { "commands.forceload.added.failure" } else { "commands.forceload.removed.failure" })

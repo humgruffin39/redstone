@@ -22,6 +22,7 @@ mod burn;
 pub mod blocks;
 mod causes;
 mod chance;
+mod chunks;
 mod command;
 mod commands;
 mod custom_spawners;
@@ -104,6 +105,7 @@ mod trial_spawner;
 mod vault;
 pub use commands::{CommandError, ErrorKind};
 pub use causes::{Step, Via, describe};
+pub use chunks::TicketType;
 pub use entity::{Entity, EntityKind};
 pub use attached::{Attached, AttachedKind, PAINTING_VARIANTS, painting_size};
 pub use boat::{Boat, Status as BoatStatus};
@@ -443,8 +445,8 @@ pub struct Sim {
     pub(crate) changed: settings::Changed,
     /// `CustomBossEvents`.
     pub(crate) boss_bars: Vec<commands::bossbar::BossBar>,
-    /// `ServerLevel.getForceLoadedChunks`.
-    pub(crate) forced_chunks: std::collections::BTreeSet<(i32, i32)>,
+    /// The level's chunk tickets.
+    pub(crate) chunks: chunks::Chunks,
     /// `RandomSequences.setSeedDefaults`: the salt, and whether the world's seed and the
     /// sequence's id go in.
     pub(crate) sequence_seeds: (i32, bool, bool),
@@ -591,7 +593,7 @@ impl Sim {
             entity_seeds: random::LegacyRandom::new(1),
             changed: settings::Changed::default(),
             boss_bars: Vec::new(),
-            forced_chunks: Default::default(),
+            chunks: Default::default(),
             sequence_seeds: (0, true, true),
             world_seed: 0,
             loot: std::collections::HashMap::new(),
