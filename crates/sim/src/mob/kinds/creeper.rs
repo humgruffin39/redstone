@@ -4,7 +4,7 @@
 use crate::Sim;
 use crate::explosion::Interaction;
 use crate::goal_basics;
-use crate::living::DamageSource;
+use crate::living::{DamageSource, Slot};
 use crate::loot::LootParams;
 use crate::mob::goal::{Flags, Goal};
 use crate::mob::goals::{
@@ -170,6 +170,24 @@ impl Goal for SwellGoal {
 }
 
 impl MobKind for Creeper {
+    /// `Creeper.mobInteract`: `#creeper_igniters` light it; one that wears out wears by one, and
+    /// another is used up, even by a creative player.
+    fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
+        let Some(st) = sim.living(player).item(hand).cloned() else { return false };
+        if !crate::mob::goals::item_in_tag(sim, &st, "minecraft:creeper_igniters") {
+            return false;
+        }
+        let uid = sim.entities[i].uid;
+        sim.creeper_ignite(uid);
+        if sim.p.data.item(&st.item).is_some_and(|it| it.max_damage > 0) {
+            sim.player_hurt_held(player, hand, 1);
+        } else {
+            sim.living_mut(player).equipment[hand as usize] =
+                (st.count > 1).then_some(crate::world::Stack { count: st.count - 1, ..st });
+        }
+        true
+    }
+
     /// `Creeper.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let float = FloatGoal::new(sim, i);

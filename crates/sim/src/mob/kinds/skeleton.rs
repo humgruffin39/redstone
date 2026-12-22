@@ -293,6 +293,11 @@ fn perform_ranged_attack(v: Variant, sim: &mut Sim, i: usize, target: usize, pow
 macro_rules! skeleton_kind {
     ($t:ty, $v:expr) => {
         impl MobKind for $t {
+            /// `Bogged.mobInteract`: shears take its mushrooms.
+            fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
+                $v == Variant::Bogged && sim.player_shears_mob(i, player, hand)
+            }
+
             fn shear(&self, sim: &mut Sim, i: usize, tool: Option<&Stack>) -> bool {
                 sim.shear_bogged(i, tool.cloned())
             }

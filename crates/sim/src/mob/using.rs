@@ -234,8 +234,10 @@ impl Sim {
                     // RANDOM: `Mth.randomBetween(random, 0.9F, 1.0F)`, the drinking pitch.
                     r.next_float();
                     if !drink {
-                        let p = self.entities[i].block_pos();
-                        self.note(p, "the particles of a mob eating are not copied");
+                        // RANDOM: `spawnItemParticles(stack, 5)`: four `nextFloat()`s for each.
+                        for _ in 0..5 * 4 {
+                            r.next_float();
+                        }
                     }
                 }
             }

@@ -703,6 +703,9 @@ pub trait MobKind: Debug + Sync {
         sim.use_player_item(player, hand);
     }
 
+    /// `Mob.onOffspringSpawnedFromEgg(spawner, offspring)`.
+    fn offspring_from_egg(&self, _sim: &mut Sim, _i: usize, _player: usize, _baby: usize) {}
+
     /// `mobInteract(player, hand)`, as [`Sim::interact_mob`] runs it: whether the click was
     /// used. By default `Animal`'s (food makes an adult fall in love or a baby grow) or `Mob`'s
     /// (nothing).
@@ -758,12 +761,10 @@ pub trait MobKind: Debug + Sync {
     /// `onEquipItem` after an item went into a slot.
     fn on_equip_item(&self, _sim: &mut Sim, _i: usize, _slot: Slot) {}
 
-    /// `setBaby`, which conversions call; an `AgeableMob`'s by default.
+    /// `setBaby`: an `AgeableMob`'s by default; `Mob`'s own does nothing.
     fn set_baby(&self, sim: &mut Sim, i: usize, baby: bool) {
         if sim.mob(i).ageable {
             sim.mob_set_baby(i, baby);
-        } else {
-            sim.mob_mut(i).flag_baby = baby;
         }
     }
 

@@ -163,8 +163,8 @@ impl Sim {
     }
 
     /// `LivingEntity.getVisibilityPercent`: crouching players and the invisible are harder to
-    /// see; mob heads worn by the target (`MOB_VISIBILITY`) are not copied.
-    pub fn visibility_percent(&self, j: usize, _targeter: Option<usize>) -> f64 {
+    /// see, as is who wears the head of `targeter`'s type (`MobVisibility`, a half).
+    pub fn visibility_percent(&self, j: usize, targeter: Option<usize>) -> f64 {
         let mut v = 1.0;
         if self.player_state(j).is_some_and(|p| p.crouching) {
             v *= 0.8;
@@ -179,6 +179,19 @@ impl Sim {
                 cover = 0.1;
             }
             v *= 0.7 * cover as f64;
+        }
+        if let (Some(t), Some(head)) = (targeter, l.item(super::Slot::Head)) {
+            // `Item.Properties.loweredMobVisibility`, by head.
+            let fooled: &[&str] = match head.item.as_str() {
+                "minecraft:skeleton_skull" => &["minecraft:skeleton"],
+                "minecraft:zombie_head" => &["minecraft:zombie"],
+                "minecraft:creeper_head" => &["minecraft:creeper"],
+                "minecraft:piglin_head" => &["minecraft:piglin", "minecraft:piglin_brute"],
+                _ => &[],
+            };
+            if self.is_living(t) && fooled.contains(&self.living(t).type_id()) {
+                v *= 0.5;
+            }
         }
         super::util::clamp_d(v, 0.0, 10.0)
     }

@@ -140,8 +140,8 @@ impl MobKind for Mooshroom {
         Some(c)
     }
 
-    /// `MushroomCow.mobInteract`: a bowl on an adult takes its stew; shears on an adult shear it
-    /// (the shears wearing down is not simulated); a brown adult eats a flower it has no effects
+    /// `MushroomCow.mobInteract`: a bowl on an adult takes its stew; shears on an adult shear it;
+    /// a brown adult eats a flower it has no effects
     /// from yet (and only puffs smoke when it has); otherwise `AbstractCow`'s.
     fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
         let held = sim.living(player).item(hand).cloned();
@@ -155,8 +155,7 @@ impl MobKind for Mooshroom {
             return true;
         }
         if item == "minecraft:shears" && adult {
-            let p = sim.entities[player].uid;
-            sim.shear_mob(uid, Some(p), held.as_ref());
+            sim.player_shears_mob(i, player, hand);
             return true;
         }
         if ext(sim, i).brown

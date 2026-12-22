@@ -1105,6 +1105,15 @@ macro_rules! zombie_kind {
                 }
             }
 
+            /// `Zombie.onOffspringSpawnedFromEgg`: whether the baby picks things up.
+            fn offspring_from_egg(&self, sim: &mut Sim, i: usize, _player: usize, baby: usize) {
+                let at = sim.entities[baby].block_pos();
+                let special = sim.special_multiplier(at);
+                // RANDOM: `this.random.nextFloat() < 0.55F * difficultyModifier`.
+                let can = sim.entities[i].random.next_float() < 0.55 * special;
+                sim.mob_mut(baby).can_pick_up_loot = can;
+            }
+
             fn removes_when_far_away(&self, sim: &Sim, i: usize, _dist_sqr: f64) -> bool {
                 if $v == Variant::ZombieVillager {
                     let e = ext(sim, i);

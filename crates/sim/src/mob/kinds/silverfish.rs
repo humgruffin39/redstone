@@ -10,7 +10,7 @@ use crate::mob::goals::{
     RandomStrollGoal,
 };
 use crate::mob::util::{adjusted_tick_delay, reduced_tick_delay};
-use crate::mob::{EntityFilter, MobKind, MobOptions};
+use crate::mob::{EntityFilter, MobExt, MobKind, MobOptions};
 use rdk_core::{Dir, Pos};
 
 /// `minecraft:silverfish`.
@@ -65,7 +65,7 @@ impl MobKind for Silverfish {
         let m = sim.mob_mut(i);
         m.goals.add(1, float);
         m.goals.add(1, ClimbOnTopOfPowderSnowGoal);
-        m.goals.add(3, WakeUpFriendsGoal { look_for_friends: 0 });
+        m.goals.add(3, WakeUpFriendsGoal);
         m.goals.add(4, MeleeAttackGoal::new(1.0, false));
         m.goals.add(5, MergeWithStoneGoal::new());
         m.targets.add(1, HurtByTargetGoal::new(Vec::new()).set_alert_others(Vec::new()));
@@ -79,18 +79,17 @@ impl MobKind for Silverfish {
             return false;
         }
         if src.causing.is_some() || src.is("minecraft:always_triggers_silverfish") {
-            if let Some(g) = sim.mob_mut(i).goals.find_mut::<WakeUpFriendsGoal>() {
-                // `notifyHurt`.
-                if g.look_for_friends == 0 {
-                    g.look_for_friends = adjusted_tick_delay(false, 20);
-                }
-            } else {
-                // The goal is out of the mob while its selector runs: a hurt from inside a goal.
-                let p = sim.entities[i].block_pos();
-                sim.note(p, "a silverfish hurt by its own goals does not call its friends here");
+            // `SilverfishWakeUpFriendsGoal.notifyHurt`.
+            let e = ext_mut(sim, i);
+            if e.look_for_friends == 0 {
+                e.look_for_friends = adjusted_tick_delay(false, 20);
             }
         }
         sim.living_hurt_server(i, src, amount)
+    }
+
+    fn new_ext(&self) -> Option<Box<dyn MobExt>> {
+        Some(Box::new(SilverfishExt::default()))
     }
 
     /// `Silverfish.tick`: the body follows the yaw before anything else.
@@ -105,11 +104,29 @@ impl MobKind for Silverfish {
     }
 }
 
-/// `Silverfish.SilverfishWakeUpFriendsGoal`.
-#[derive(Clone, Debug)]
-pub struct WakeUpFriendsGoal {
+/// What a silverfish keeps: `SilverfishWakeUpFriendsGoal.lookForFriends`, which a hurt from
+/// inside its own goals sets too.
+#[derive(Clone, Debug, Default)]
+pub struct SilverfishExt {
     pub look_for_friends: i32,
 }
+
+impl MobExt for SilverfishExt {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
+}
+
+fn ext_mut(sim: &mut Sim, i: usize) -> &mut SilverfishExt {
+    sim.mob_ext_mut::<SilverfishExt>(i).expect("a silverfish")
+}
+
+/// `Silverfish.SilverfishWakeUpFriendsGoal`.
+#[derive(Clone, Debug)]
+pub struct WakeUpFriendsGoal;
 
 /// The offsets `SilverfishWakeUpFriendsGoal.tick` tries along one axis: 0, 1, -1, 2, -2...
 fn spiral(max: i32) -> Vec<i32> {
@@ -129,13 +146,14 @@ impl Goal for WakeUpFriendsGoal {
         Flags::NONE
     }
 
-    fn can_use(&mut self, _sim: &mut Sim, _me: usize) -> bool {
-        self.look_for_friends > 0
+    fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
+        ext_mut(sim, me).look_for_friends > 0
     }
 
     fn tick(&mut self, sim: &mut Sim, me: usize) {
-        self.look_for_friends -= 1;
-        if self.look_for_friends > 0 {
+        let e = ext_mut(sim, me);
+        e.look_for_friends -= 1;
+        if e.look_for_friends > 0 {
             return;
         }
         let base = sim.entities[me].block_pos();

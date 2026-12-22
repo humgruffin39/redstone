@@ -344,3 +344,9 @@ pub const COPIED: &[&str] = &[
     "minecraft:sheep",
     "minecraft:turtle",
 ];
+
+/// Whether the item is one a mount wears on its body or as a saddle, all of which shears take
+/// off (`Equippable.canBeSheared`).
+pub(crate) fn has_mount_equippable(sim: &crate::Sim, st: &crate::world::Stack) -> bool {
+    horse::equippable(sim, st).is_some()
+}

@@ -4,6 +4,7 @@
 
 use super::farm_util::{age_up, can_age_up, mob_loot_params, one_of};
 use crate::Sim;
+use crate::living::Slot;
 use crate::mob::goals::{
     BreedGoal, EatBlockGoal, FloatGoal, FollowParentGoal, LookAtPlayerGoal, PanicGoal, RandomLookAroundGoal,
     RandomStrollGoal, TemptGoal, item_in_tag,
@@ -186,6 +187,15 @@ impl MobKind for Sheep {
         let mixed = mixed_color(sim, a, b);
         ext_mut(sim, c).color = mixed;
         Some(c)
+    }
+
+    /// `Sheep.mobInteract`: shears take its wool, and do nothing else to one with none.
+    fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
+        if sim.living(player).item(hand).is_some_and(|s| s.item == "minecraft:shears") {
+            sim.player_shears_mob(i, player, hand);
+            return true;
+        }
+        sim.animal_mob_interact(i, player, hand)
     }
 
     /// `Sheep.shear` of a sheep `readyForShearing` (not sheared, not a baby): the `shearing/sheep`

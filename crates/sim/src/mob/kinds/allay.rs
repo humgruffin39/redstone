@@ -510,10 +510,9 @@ impl MobKind for Allay {
                 sim.behavior_throw_item(i, st, at);
             }
             sim.brain_mut(i).erase(Memory::LikedPlayer);
-            // `player.addItem`: into the empty main hand, taken to be the first free slot.
-            sim.living_mut(player).equipment[Slot::MainHand as usize] = Some(held);
-            let p = sim.entities[i].block_pos();
-            sim.note(p, "the item taken from an allay goes to the player's first free slot, here the main hand");
+            // `player.addItem`.
+            let mut held = held;
+            sim.inventory_add(player, &mut held);
             return true;
         }
         false

@@ -191,16 +191,29 @@ impl Sim {
 
     /// A player (`player`, an entity id) uses (right-clicks) the mob `uid` with the item in
     /// `hand`, as `Player.interactOn` runs `Mob.interact` and then the type's `mobInteract`.
-    /// Leads, name tags and spawn eggs are not checked first. Returns whether the click was
-    /// used.
+    /// A spawn egg of its type and shears come first; leads and name tags are not copied.
+    /// Returns whether the click was used.
     pub fn interact_mob(&mut self, uid: u64, player: u64, hand: Slot) -> bool {
         let (Some(i), Some(p)) = (self.index_of(uid), self.index_of(player)) else { return false };
         if !self.is_mob(i) || !self.is_alive(i) || self.player_state(p).is_none_or(|s| s.spectator) {
             return false;
         }
         let at = self.entities[i].pos;
-        let kind = self.mob_kind(i);
-        let used = kind.mob_interact(self, i, p, hand);
+        // `checkAndHandleImportantInteractions`, then `Entity.interact`.
+        let mut used = self.spawn_offspring_from_egg(i, p, hand);
+        if !used {
+            if self.shears_take_leash_or_equipment(i, p, hand) {
+                return true;
+            }
+            if let Some(st) = self.living(p).item(hand)
+                && matches!(st.item.as_str(), "minecraft:lead" | "minecraft:name_tag")
+            {
+                let item = st.item.clone();
+                self.note(self.entities[i].block_pos(), format!("what {item} does to a mob is not copied"));
+            }
+            let kind = self.mob_kind(i);
+            used = kind.mob_interact(self, i, p, hand);
+        }
         if used {
             // `gameEvent(GameEvent.ENTITY_INTERACT, player)` where the mob is (or was, if the
             // click took it away).
@@ -277,22 +290,111 @@ impl Sim {
         }
     }
 
-    /// `player.setItemInHand(hand, ItemUtils.createFilledResult(held, player, filled))`: a
-    /// creative player keeps what it holds; otherwise one is used up, and the filled item takes
-    /// its place when it was the last. (Into the inventory otherwise, which is not simulated.)
+    /// `player.setItemInHand(hand, ItemUtils.createFilledResult(held, player, filled))`.
     pub fn player_fill_held(&mut self, player: usize, hand: Slot, filled: Stack) {
-        if self.player_state(player).is_some_and(|s| s.creative) {
-            return;
+        self.player_filled_result(player, hand, filled, true);
+    }
+
+    /// A click with shears on `Shearable` mob `i` (its `mobInteract`): one that is ready is
+    /// sheared, with a `shear` game event, and the shears wear by one. Returns whether it was.
+    pub(crate) fn player_shears_mob(&mut self, i: usize, player: usize, hand: Slot) -> bool {
+        let shears = self.living(player).item(hand).filter(|s| s.item == "minecraft:shears").cloned();
+        if shears.is_none() {
+            return false;
         }
-        let l = self.living_mut(player);
-        let Some(st) = l.equipment[hand as usize].as_mut() else { return };
-        st.count = st.count.saturating_sub(1);
-        if st.count == 0 {
-            l.equipment[hand as usize] = Some(filled);
+        let (uid, by) = (self.entities[i].uid, self.entities[player].uid);
+        if !self.shear_mob(uid, Some(by), shears.as_ref()) {
+            return false;
+        }
+        if let Some(p) = self.index_of(by) {
+            self.player_hurt_held(p, hand, 1);
+        }
+        true
+    }
+
+    /// `itemStack.hurtAndBreak(amount, player, hand)`, which a creative player's items ignore.
+    pub(crate) fn player_hurt_held(&mut self, player: usize, hand: Slot, amount: i32) {
+        if !self.is_creative(player) {
+            self.mob_hurt_equipment(player, hand, amount);
+        }
+    }
+
+    /// `SpawnEggItem.spawnOffspringFromSpawnEgg`: an egg of the mob's own type makes a baby of
+    /// it (`getBreedOffspring` with itself) where it stands, and is used up.
+    fn spawn_offspring_from_egg(&mut self, i: usize, player: usize, hand: Slot) -> bool {
+        let Some(egg) = self.living(player).item(hand).cloned() else { return false };
+        let id = self.living(i).type_id();
+        if self.spawn_egg_type(&egg).as_deref() != Some(id) {
+            return false;
+        }
+        let (uid, by) = (self.entities[i].uid, self.entities[player].uid);
+        let at = self.entities[i].pos;
+        let made = if self.entity_is_class(i, "AgeableMob") {
+            self.mob_kind(i).breed_offspring(self, i, i).map(|c| self.entities[c].uid)
         } else {
-            let p = self.entities[player].block_pos();
-            self.note(p, "a filled item goes into the player's inventory, which is not simulated");
+            self.summon_mob(id, at, &super::MobOptions { reason: None, ..Default::default() })
+        };
+        let Some(baby) = made else { return false };
+        let Some(c) = self.index_of(baby) else { return false };
+        self.mob_kind(c).set_baby(self, c, true);
+        if !self.living(c).is_baby() {
+            self.remove_entity(c);
+            return false;
         }
+        self.set_entity_pos(c, at);
+        self.entities[c].old_pos = at;
+        let l = self.living_mut(c);
+        l.y_rot = 0.0;
+        l.x_rot = 0.0;
+        l.y_rot_o = 0.0;
+        l.x_rot_o = 0.0;
+        self.apply_item_components(c, &egg);
+        if let Some(p) = self.index_of(by) {
+            self.player_consume(p, hand, 1);
+        }
+        if let (Some(i), Some(c), Some(p)) = (self.index_of(uid), self.index_of(baby), self.index_of(by)) {
+            self.mob_kind(i).offspring_from_egg(self, i, p, c);
+        }
+        true
+    }
+
+    /// The shears part of `Entity.interact`: every leash held by or on the mob is cut, or else
+    /// the first piece of its equipment that shears may take (`Mob.attemptToShearEquipment`)
+    /// drops at its passenger's seat.
+    fn shears_take_leash_or_equipment(&mut self, i: usize, player: usize, hand: Slot) -> bool {
+        if self.living(player).item(hand).is_none_or(|s| s.item != "minecraft:shears") {
+            return false;
+        }
+        if self.shear_off_all_leash_connections(i) {
+            self.player_hurt_held(player, hand, 1);
+            return true;
+        }
+        // `canShearEquipment`: with nobody on it; a wolf's by its owner.
+        let can = if self.living(i).type_id() == "minecraft:wolf" {
+            self.tamable_is_owned_by(i, player)
+        } else {
+            self.entities[i].passengers.is_empty()
+        };
+        if !can || self.player_state(player).is_some_and(|p| p.crouching) {
+            return false;
+        }
+        // Only the body and the saddle hold what `Equippable.canBeSheared` lets go.
+        for slot in [Slot::Body, Slot::Saddle] {
+            let Some(st) = self.living(i).item(slot).cloned() else { continue };
+            let sheared = st.item == "minecraft:wolf_armor" || super::kinds::has_mount_equippable(self, &st);
+            if !sheared || self.ench_has(&st, "minecraft:prevent_armor_change") && !self.is_creative(player) {
+                continue;
+            }
+            self.player_hurt_held(player, hand, 1);
+            let seat = self.passenger_attachment_average(i);
+            self.mob_set_item_slot(i, slot, None);
+            let at = self.entities[i].pos;
+            let by = Some(crate::vibration::Source::Entity(self.entities[player].uid));
+            self.game_event(crate::vibration::GameEvent::Shear, at, crate::vibration::Context::of(by, None));
+            self.spawn_item([at[0] + seat[0], at[1] + seat[1], at[2] + seat[2]], st, 10);
+            return true;
+        }
+        false
     }
 
     /// `AgeableMob.ageUp(seconds, forced)`.

@@ -1012,7 +1012,6 @@ impl MobKind for CopperGolem {
 
     /// `mobInteract`: an empty hand takes what it carries; shears take its antenna's flower;
     /// honeycomb waxes it; an axe takes the wax off, or else scrapes a stage of weathering off.
-    /// Tools do not wear in the simulator.
     fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
         let held = sim.living(player).item(hand).cloned();
         if held.is_none()
@@ -1025,9 +1024,7 @@ impl MobKind for CopperGolem {
         }
         let item = held.as_ref().map_or("", |s| s.item.as_str());
         if item == "minecraft:shears" && ready_for_shearing(sim, i) {
-            let (uid, p) = (sim.entities[i].uid, sim.entities[player].uid);
-            sim.shear_mob(uid, Some(p), held.as_ref());
-            return true;
+            return sim.player_shears_mob(i, player, hand);
         }
         let axe = held.as_ref().is_some_and(|s| item_in_tag(sim, s, "minecraft:axes"));
         let next = ext(sim, i).next_weathering_tick;
@@ -1039,12 +1036,14 @@ impl MobKind for CopperGolem {
         }
         if axe && next == IGNORE_WEATHERING_TICK {
             ext_mut(sim, i).next_weathering_tick = UNSET_WEATHERING_TICK;
+            sim.player_hurt_held(player, hand, 1);
             return true;
         }
         if axe && ext(sim, i).weather != 0 {
             let x = ext_mut(sim, i);
             x.next_weathering_tick = UNSET_WEATHERING_TICK;
             x.weather -= 1;
+            sim.player_hurt_held(player, hand, 1);
             return true;
         }
         false

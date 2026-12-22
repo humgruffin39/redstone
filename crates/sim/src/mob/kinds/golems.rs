@@ -4,6 +4,7 @@
 
 use super::raider::is_enemy;
 use crate::Sim;
+use crate::living::Slot;
 use crate::loot::LootParams;
 use crate::mob::goals::{
     DefendVillageTargetGoal, HurtByTargetGoal, LookAtPlayerGoal, MeleeAttackGoal, MoveTowardsTargetGoal,
@@ -292,6 +293,11 @@ impl MobKind for IronGolem {
 }
 
 impl MobKind for SnowGolem {
+    /// `SnowGolem.mobInteract`: shears take its pumpkin.
+    fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
+        sim.player_shears_mob(i, player, hand)
+    }
+
     fn shear(&self, sim: &mut Sim, i: usize, _tool: Option<&crate::world::Stack>) -> bool {
         sim.snow_golem_shear(i)
     }

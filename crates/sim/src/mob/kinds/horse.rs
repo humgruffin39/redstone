@@ -796,13 +796,6 @@ fn interact(sim: &mut Sim, i: usize, p: usize, hand: Slot, t: EquineType) -> boo
     if !sim.is_alive(i) {
         return false;
     }
-    if let Some(st) = held(sim, p, hand)
-        && matches!(st.item.as_str(), "minecraft:name_tag" | "minecraft:lead")
-    {
-        let at = sim.entities[i].block_pos();
-        sim.note(at, "name tags and leads used on a mob are not copied");
-        return false;
-    }
     let used = mob_interact(sim, i, p, hand, t);
     if used {
         entity_event(sim, i, GameEvent::EntityInteract, p);
@@ -1021,12 +1014,9 @@ fn trader_llama_maybe_despawn(sim: &mut Sim, i: usize) {
     if !can_despawn {
         return;
     }
-    if to_trader {
-        let at = sim.entities[i].block_pos();
-        sim.note(at, "a trader llama takes its wandering trader's despawn delay, which the simulator does not copy; it counts down its own");
-    }
+    let traders = if to_trader { m.leash_holder.and_then(|h| sim.trader_by_id(h)).map(|t| t.despawn_delay) } else { None };
     let e = ext_mut(sim, i);
-    e.despawn_delay -= 1;
+    e.despawn_delay = traders.unwrap_or(e.despawn_delay) - 1;
     if e.despawn_delay <= 0 {
         sim.mob_mut(i).leash_holder = None;
         sim.remove_entity(i);

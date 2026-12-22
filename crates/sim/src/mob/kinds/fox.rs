@@ -506,6 +506,12 @@ impl MobKind for Fox {
         Some(Box::new(FoxExt { variant: "red", ..Default::default() }))
     }
 
+    /// `Fox.onOffspringSpawnedFromEgg`: it trusts who used the egg.
+    fn offspring_from_egg(&self, sim: &mut Sim, _i: usize, player: usize, baby: usize) {
+        let uid = sim.entities[player].uid;
+        sim.fox_add_trusted(baby, uid);
+    }
+
     /// `Fox.finalizeSpawn`: the variant for the biome (red, as the simulator has none), the
     /// target goals for its prey, `populateDefaultEquipmentSlots` from the level's generator,
     /// then `AgeableMob`'s (with `FoxGroupData`, no baby).

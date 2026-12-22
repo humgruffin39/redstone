@@ -525,6 +525,19 @@ impl Sim {
         [e.pos[0] + point[0], e.pos[1] + point[1], e.pos[2] + point[2]]
     }
 
+    /// `getAttachments().getAverage(EntityAttachment.PASSENGER)` of living entity `i`.
+    pub(crate) fn passenger_attachment_average(&self, i: usize) -> [f64; 3] {
+        let l = self.living(i);
+        let points = type_info(&l.id).map_or(&[][..], |t| t.passengers);
+        if points.is_empty() {
+            return [0.0, l.size().1 as f64, 0.0];
+        }
+        let n = (1.0f32 / points.len() as f32) as f64;
+        let scale = l.scale as f64;
+        let sum = points.iter().fold([0.0; 3], |s, q| [s[0] + q[0] * scale, s[1] + q[1] * scale, s[2] + q[2] * scale]);
+        [sum[0] * n, sum[1] * n, sum[2] * n]
+    }
+
     /// The passenger's `getVehicleAttachmentPoint`.
     fn vehicle_attachment(&self, p: usize) -> [f64; 3] {
         let id = self.entity_type_id(p);
