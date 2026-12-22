@@ -400,3 +400,20 @@ fn categories_are_the_games() {
         ]
     );
 }
+
+/// The Nether's floor is at y 0 (`level.getMinY()`), from which `getRandomPosWithin` draws, and
+/// its custom spawners are none (`MinecraftServer.createLevels`).
+#[test]
+fn the_nether_spawns_from_its_own_floor() {
+    let spawns = json!({ "monster": one("minecraft:magma_cube", 4) });
+    let mut s = world_with(data(spawns, json!({}), MONSTERS), NOON, 6, |r| r.dimension = rdk_sim::Dimension::TheNether);
+    fill(&mut s, (30, 0, -16), (61, 0, 15), "netherrack");
+    s.add_player([0.5, 1.0, 0.5], &PlayerOptions { creative: true, ..Default::default() });
+    for _ in 0..40 {
+        s.tick();
+    }
+    let all = mobs(&s);
+    // Half the spots drawn between 0 and 1 are on the floor; between -64 and 1 one in 66 is.
+    assert!(all.len() > 15, "{}", all.len());
+    assert!(all.iter().all(|m| m.1 == "minecraft:magma_cube"));
+}
