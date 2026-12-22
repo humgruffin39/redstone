@@ -15,7 +15,8 @@ pub const TOOL: Tool = Tool {
     description: "Makes and keeps simulated worlds. Actions: `create` an empty one; `list` all; `info` (size, blocks, \
         saves, and every note on what was left to chance or not copied from the game); `save` and `restore` a named state \
         (blocks, items, entities, pending ticks, time and random numbers, exactly); `fork` into a second world `to`, from \
-        now or from the save `name`; `drop` a world, or only its save `name`. A world made with `levels` has all three \
+        now or from the save `name`; `drop` a world, or only its save `name`. `save` replaces a save of that name, `restore` gives up \
+        what came after it, and `drop` cannot be undone. A world made with `levels` has all three \
         dimensions, ticking together with portals between them: `enter` goes to a `dimension`, where every tool then \
         works, so a build is loaded into each by entering it first.",
     schema,
@@ -161,8 +162,10 @@ fn run(app: &mut App, args: Value) -> Result<String> {
         Action::Save => {
             let name = save()?;
             let b = app.bench(&world)?;
+            let old = b.saves.get(name).map(|s| s.tick);
             b.save(name)?;
-            Ok(format!("saved `{world}` at tick {} as `{name}`", b.tick()))
+            let old = old.map_or(String::new(), |t| format!("; the save of that name from tick {t} is gone"));
+            Ok(format!("saved `{world}` at tick {} as `{name}`{old}", b.tick()))
         }
         Action::Restore => {
             let name = save()?;
@@ -236,17 +239,19 @@ fn info(b: &mut Bench, within: Option<Area>) -> Result<String> {
         let saves: Vec<String> = b.saves.iter().map(|(n, s)| format!("{n} (tick {})", s.tick)).collect();
         out += &format!("\nsaves: {}", saves.join(", "));
     }
-    let notes = notes(b, 0, 15);
+    let notes = notes(b, 0, 15, false);
     if !notes.is_empty() {
         out += &format!("\n{notes}");
     }
     Ok(out)
 }
 
-/// The simulator's notes from the `from`th on, those alike told once.
-pub fn notes(b: &Bench, from: usize, most: usize) -> String {
+/// The simulator's notes from the `from`th on, those alike told once; `uncopied` leaves out what was only
+/// drawn by chance.
+pub fn notes(b: &Bench, from: usize, most: usize, uncopied: bool) -> String {
     let mut alike: Vec<(String, usize, Pos)> = Vec::new();
-    for n in b.sim().notes().iter().skip(from) {
+    let new = b.sim().notes().iter().skip(from);
+    for n in new.filter(|n| !uncopied || matches!(n.kind, NoteKind::NotCopied)) {
         let kind = match n.kind {
             NoteKind::Random => "by chance",
             NoteKind::NotCopied => "not copied",

@@ -11,6 +11,7 @@ use std::collections::HashSet;
 use std::io::{BufRead, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
 
 const MODERN: &str = "2026-07-28";
 /// The revisions with a handshake, newest first.
@@ -32,6 +33,12 @@ struct Requests {
     running: Option<String>,
 }
 
+/// How long what was asked before standard input ended may go on.
+const GRACE: Duration = Duration::from_secs(5);
+
+/// The most characters of an answer: clients cut longer ones, or put them where they are not read.
+const MOST_TEXT: usize = 40_000;
+
 struct Fault {
     code: i64,
     message: String,
@@ -45,16 +52,24 @@ fn fault(code: i64, message: impl Into<String>) -> Fault {
 /// Answers requests until standard input ends.
 pub fn serve(mut app: App) -> Result<()> {
     let requests = Arc::new(Mutex::new(Requests::default()));
-    let (send, receive) = mpsc::channel::<Result<Value, Fault>>();
+    let (send, receive) = mpsc::channel::<Result<Value, (Value, Fault)>>();
     let (theirs, stop) = (requests.clone(), app.stop.clone());
     // Reading goes on while a tool runs, so that it can be cancelled.
-    std::thread::spawn(move || read(send, &theirs, &stop));
+    std::thread::spawn(move || {
+        read(send, &theirs, &stop);
+        // Nobody waits for ticks that still run a while after the client is gone.
+        std::thread::sleep(GRACE);
+        loop {
+            stop.store(true, Ordering::Relaxed);
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    });
     let mut legacy = false;
     for message in receive {
         let message = match message {
             Ok(m) => m,
-            Err(f) => {
-                write(&error(Value::Null, f));
+            Err((id, f)) => {
+                write(&error(id, f));
                 continue;
             }
         };
@@ -74,7 +89,7 @@ pub fn serve(mut app: App) -> Result<()> {
     Ok(())
 }
 
-fn read(send: mpsc::Sender<Result<Value, Fault>>, requests: &Mutex<Requests>, stop: &AtomicBool) {
+fn read(send: mpsc::Sender<Result<Value, (Value, Fault)>>, requests: &Mutex<Requests>, stop: &AtomicBool) {
     for line in std::io::stdin().lock().split(b'\n') {
         let Ok(line) = line else { return };
         if line.iter().all(u8::is_ascii_whitespace) {
@@ -83,11 +98,11 @@ fn read(send: mpsc::Sender<Result<Value, Fault>>, requests: &Mutex<Requests>, st
         let message = match serde_json::from_slice::<Value>(&line) {
             Ok(m) if m.is_object() => m,
             Ok(_) => {
-                _ = send.send(Err(fault(INVALID_REQUEST, "a message is one JSON object")));
+                _ = send.send(Err((Value::Null, fault(INVALID_REQUEST, "a message is one JSON object"))));
                 continue;
             }
             Err(e) => {
-                _ = send.send(Err(fault(PARSE_ERROR, format!("not JSON: {e}"))));
+                _ = send.send(Err((Value::Null, fault(PARSE_ERROR, format!("not JSON: {e}")))));
                 continue;
             }
         };
@@ -108,6 +123,9 @@ fn read(send: mpsc::Sender<Result<Value, Fault>>, requests: &Mutex<Requests>, st
                 if send.send(Ok(message)).is_err() {
                     return;
                 }
+            }
+            (Some(id), None) if message.get("result").is_none() && message.get("error").is_none() => {
+                _ = send.send(Err((id.clone(), fault(INVALID_REQUEST, "`method` says what is asked"))));
             }
             // Other notifications ask nothing, and this server sends no requests to be answered.
             _ => {}
@@ -204,7 +222,7 @@ fn answer(app: &mut App, message: &Value, legacy: &mut bool) -> Result<Value, Fa
                         "inputSchema": (t.schema)(),
                         "annotations": {
                             "readOnlyHint": t.reads,
-                            "destructiveHint": false,
+                            "destructiveHint": !t.reads,
                             "openWorldHint": false,
                         },
                     })
@@ -225,6 +243,17 @@ fn answer(app: &mut App, message: &Value, legacy: &mut bool) -> Result<Value, Fa
         result["_meta"] = json!({ "io.modelcontextprotocol/serverInfo": server_info() });
     }
     Ok(result)
+}
+
+/// `text` up to the last line that fits, and how much was left out.
+fn shortened(mut text: String) -> String {
+    let Some((end, _)) = text.char_indices().nth(MOST_TEXT) else { return text };
+    let left = text[end..].lines().count();
+    let end = text[..end].rfind('\n').filter(|n| *n > end / 2).unwrap_or(end);
+    text.truncate(end);
+    text + &format!(
+        "\nCUT here, with about {left} more lines: ask for less at a time, by a smaller area, `limit` or fewer cases"
+    )
 }
 
 fn call(app: &mut App, params: &Value) -> Result<Value, Fault> {
@@ -253,5 +282,5 @@ fn call(app: &mut App, params: &Value) -> Result<Value, Fault> {
         Err(e) => (format!("{e:#}"), true),
     };
     app.progress = Box::new(|_| {});
-    Ok(json!({ "content": [{ "type": "text", "text": text }], "isError": failed }))
+    Ok(json!({ "content": [{ "type": "text", "text": shortened(text) }], "isError": failed }))
 }

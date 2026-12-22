@@ -1,7 +1,8 @@
-use super::act::read;
+use super::act::{Step, name, read};
 use super::{Tool, area, integer, object, parse, string};
 use crate::app::App;
 use anyhow::{Context, Result};
+use rdk_bench::Done;
 use rdk_bench::cost::{self, Estimate, Load, Rates};
 use rdk_core::Area;
 use rdk_sim::meter::Work;
@@ -58,17 +59,20 @@ fn run(app: &mut App, args: Value) -> Result<String> {
     let (first, during) = (read(a.first).context("do")?, read(a.during).context("during")?);
     let ticks = a.ticks.unwrap_or(if during.is_empty() { 1000 } else { 0 });
     let top = a.top.unwrap_or(3).clamp(1, 50);
+    let mut failed = Vec::new();
     let mut count = |world: &str| -> Result<Load> {
         let mut b = app.bench(world)?.fork();
         for s in &first {
-            b.run(&s.op).with_context(|| format!("do[{}] in `{world}`", s.told()))?;
+            let done = b.run(&s.op).with_context(|| format!("do[{}] in `{world}`", s.told()))?;
+            failed.extend(refused(&done, "do", s, world));
         }
         let blocks = b.sim().blocks().map(|(p, _)| Area::point(p)).reduce(|a, b| a.union(&b));
         let whole = a.area.or(blocks).with_context(|| format!("`{world}` has no blocks"))?;
         b.world.tick(a.settle.unwrap_or(100))?;
         cost::measure(&mut b.world, whole, a.area.is_some(), |w| {
             for s in &during {
-                w.run(&s.op).with_context(|| format!("during[{}] in `{world}`", s.told()))?;
+                let done = w.run(&s.op).with_context(|| format!("during[{}] in `{world}`", s.told()))?;
+                failed.extend(refused(&done, "during", s, world));
             }
             w.tick(ticks)
         })
@@ -76,10 +80,23 @@ fn run(app: &mut App, args: Value) -> Result<String> {
     let one = count(&a.world)?;
     let two = a.with.as_deref().map(count).transpose()?;
     let rates = Rates::load(&app.profile()?)?;
-    Ok(match two {
+    let mut out = match two {
         None => alone(&one, rates.as_ref(), top),
         Some(two) => beside(&one, &two, rates.as_ref(), top),
-    })
+    };
+    for f in failed.iter().take(5) {
+        out += &format!("\n{f}");
+    }
+    if failed.len() > 5 {
+        out += &format!("\nand {} more steps FAILED", failed.len() - 5);
+    }
+    Ok(out)
+}
+
+/// What to tell of a step that did not go as asked: what is counted is then not what was meant.
+fn refused(done: &Done, list: &str, s: &Step, world: &str) -> Option<String> {
+    let said = done.said.as_deref().unwrap_or_default();
+    done.failed.then(|| format!("{list}[{}] {} in `{world}` FAILED: {said}", s.told(), name(&s.op)))
 }
 
 /// A number with as many places as tell something.

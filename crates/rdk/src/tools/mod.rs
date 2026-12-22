@@ -89,14 +89,14 @@ fn object(required: &[&str], properties: Value) -> Value {
 fn check() -> Value {
     json!({
         "type": "object",
-        "description": "What must hold: {at, is|not: block with some properties}; {in: area, is|not} the same of every block there; {at, changed: true}; {at, item, count, most} \
+        "description": "What must hold: {at, is|not: block with some properties}; {in: area, is|not} the same of every block there; {at, changed: true|false}; {at, item, count, most} \
             items in a container, of every kind without `item`; {entity, in: area, count, most}; {entity: \"item\", item, in} items lying about; {all|any: [checks]}. \
-            `count` is the least (1), `most` the most.",
+            `count` is the least (1), `most` the most; a block that holds no items never fits.",
         "properties": {
             "at": pos("the block"),
             "is": string("block pattern, such as redstone_lamp[lit=true]"),
             "not": string("block pattern it must not match"),
-            "changed": boolean("it differs from when the wait began"),
+            "changed": boolean("whether it must differ from when the wait began, or be the same"),
             "item": string("item id"),
             "entity": string("entity type"),
             "in": area("where"),

@@ -21,6 +21,9 @@ pub const TOOL: Tool = Tool {
     run,
 };
 
+const PHASES: [&str; 8] =
+    ["action", "tick", "block_tick", "fluid_tick", "random_tick", "block_event", "entity", "block_entity"];
+
 fn schema() -> Value {
     object(
         &["world"],
@@ -28,9 +31,7 @@ fn schema() -> Value {
             "world": string("the world's name"),
             "in": area("only changes here"),
             "block": string("only changes from or to this block pattern, such as repeater or observer[powered=true]"),
-            "phase": { "type": "string", "enum": [
-                "action", "tick", "block_tick", "fluid_tick", "random_tick", "block_event", "entity", "block_entity"
-            ] },
+            "phase": { "type": "string", "enum": PHASES },
             "ticks": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2, "description": "first and last tick" },
             "by_block": boolean("a line for each block, with the ticks and the new values"),
             "why": integer("the number of a change"),
@@ -96,10 +97,17 @@ fn run(app: &mut App, args: Value) -> Result<String> {
         return Ok(out);
     }
     let want = a.block.as_deref().map(StatePattern::parse).transpose()?;
-    if let Some(w) = &want
-        && data.block_index(&w.0.name).is_none()
-    {
-        bail!("there is no block `{}`", w.0.short_name());
+    if let Some(w) = &want {
+        data.id_of(&w.0)?;
+    }
+    if let Some([first, last]) = a.ticks.filter(|[first, last]| first > last) {
+        bail!("`ticks` are the first and the last: {first} comes after {last}");
+    }
+    if let Some(p) = a.phase.as_deref().filter(|p| !PHASES.contains(p)) {
+        bail!("there is no phase `{p}`, but {}", PHASES.join(", "));
+    }
+    if b.log.end() == 0 {
+        return Ok("nothing changed yet".into());
     }
     let mut known = HashMap::new();
     let mut fits = |id| {
@@ -121,7 +129,7 @@ fn run(app: &mut App, args: Value) -> Result<String> {
         false => shown.iter().map(|(n, c)| show::change(data, *n, c)).collect(),
     };
     if lines.is_empty() {
-        return Ok(format!("no such changes among #{} to #{}", offset.max(b.log.dropped), b.log.end()));
+        return Ok(format!("no such changes among #{} to #{}", offset.max(b.log.dropped), b.log.end() - 1));
     }
     if let Some((next, _)) = found.next() {
         let left = found.count() + 1;

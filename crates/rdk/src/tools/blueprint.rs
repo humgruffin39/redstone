@@ -247,6 +247,16 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             if a.entities == Some(false) {
                 v.entities.clear();
             }
+            if v.count_solid() == 0 && v.entities.is_empty() {
+                bail!("there is nothing in {}, so no file was written", show::area(area));
+            }
+            let around = area.grow(1);
+            let sim = app.bench(world()?)?.sim();
+            let beside = sim.blocks().filter(|(p, _)| around.contains(*p) && !area.contains(*p)).count();
+            let beside = match beside {
+                0 => String::new(),
+                n => format!("\n{n} blocks right beside that area are not in the file"),
+            };
             let name = a
                 .name
                 .unwrap_or_else(|| path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
@@ -259,7 +269,7 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             make_folder(&path)?;
             rdk_schematic::write(&path, &s)?;
             Ok(format!(
-                "wrote {} blocks, {} block entities and {} entities to {}",
+                "wrote {} blocks, {} block entities and {} entities to {}{beside}",
                 s.volume.count_solid(),
                 s.volume.block_entities.len(),
                 s.volume.entities.len(),

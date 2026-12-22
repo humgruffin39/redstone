@@ -125,7 +125,15 @@ fn a_machine_is_built_run_traced_tested_and_saved() {
     let tools = l["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["world", "blueprint", "act", "look", "trace", "test", "cost", "real"]);
-    assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object" && t["description"].is_string()));
+    assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object"));
+    // Clients cut longer ones off.
+    assert!(d["result"]["instructions"].as_str().unwrap().len() <= 2048);
+    for t in tools {
+        let (name, long) = (&t["name"], t["description"].as_str().unwrap().len());
+        assert!(long <= 2048, "{name}: {long}");
+        let reads = ["look", "trace", "test", "cost"].contains(&name.as_str().unwrap());
+        assert_eq!(t["annotations"]["destructiveHint"], !reads, "{name}");
+    }
     assert!(l["result"]["ttlMs"].is_u64() && l["result"]["cacheScope"].is_string());
 
     c.good("world", json!({ "action": "create", "world": "w" }));
@@ -191,6 +199,14 @@ fn a_machine_is_built_run_traced_tested_and_saved() {
     let save = json!({ "action": "save", "world": "w", "path": file, "in": [[0, 64, 0], [4, 67, 1]] });
     has(&c.good("blueprint", save.clone()), &["wrote 16 blocks, 1 block entities and 1 entities"]);
     has(&c.bad("blueprint", save), &["is there already", "overwrite"]);
+    // An area with nothing in it does not take the place of a file, and what an area cuts off is told.
+    let area = |x: i32| json!({ "action": "save", "world": "w", "path": file, "overwrite": true, "in": [[0, 64, 0], [x, 67, 1]] });
+    let mut nothing = area(4);
+    nothing["in"] = json!([[50, 64, 0], [54, 67, 1]]);
+    has(&c.bad("blueprint", nothing), &["there is nothing in", "no file was written"]);
+    has(&c.good("blueprint", area(3)), &["wrote 12 blocks", "\n4 blocks right beside that area are not in the file"]);
+    assert!(!c.good("blueprint", area(4)).contains("beside"));
+    assert_eq!(std::fs::read_dir(file.parent().unwrap()).unwrap().count(), 1, "nothing else is left there");
     let same = json!({ "action": "compare", "path": file, "world": "w", "in": [[-2, 62, -2], [7, 68, 4]] });
     has(&c.good("blueprint", same.clone()), &["16 blocks the same", "no differences"]);
     c.good(
@@ -442,6 +458,126 @@ fn a_case_is_tried_in_other_ways_too() {
     c.end();
 }
 
+/// What a case leaves untested is told, and what cannot test anything is refused.
+#[test]
+fn a_test_does_not_pass_for_nothing() {
+    let mut c = Client::start(true);
+    c.good("world", json!({ "action": "create", "world": "w" }));
+    c.good("act", json!({ "world": "w", "ops": machine() }));
+    let press = json!({ "do": "use", "at": [0, 65, 0] });
+    let lit = json!({ "check": { "at": [4, 65, 0], "is": LIT }, "within": 4 });
+    let test = |case: Value, more: Value| {
+        let mut a = json!({ "world": "w", "cases": [case] });
+        a.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        a
+    };
+    let none = json!({});
+
+    let beside = json!({ "name": "a", "do": [{ "do": "use", "at": [0, 80, 0] }],
+        "expect": [{ "check": { "at": [4, 65, 0], "is": "redstone_lamp[lit=false]" }, "hold": 9 }] });
+    has(
+        &c.good("test", test(beside, none.clone())),
+        &["1 of 1 cases pass; in 1 a step of `do` FAILED\nheld before `do` as well", "air does not react to that"],
+    );
+    let late = json!({ "name": "a", "do": [press, { "do": "until", "check": lit["check"], "max": 3 }, { "do": "tick", "n": 9 }],
+        "expect": [lit] });
+    has(
+        &c.good("test", test(late, none.clone())),
+        &["0 of 1 cases pass", "FAIL a", "until FAILED: not within 3 ticks"],
+    );
+
+    let mut each = json!({ "name": "a", "with": { "k": { "from": 1, "to": 12 } }, "do": [press], "expect": [lit] });
+    has(&c.bad("test", test(each.clone(), none.clone())), &["`with` gives values for `k`", "stands nowhere"]);
+    each["do"] = json!([press, { "do": "tick", "n": "$k" }]);
+    has(&c.good("test", test(each.clone(), none.clone())), &["\n  PASS k=4 to k=12 (9 cases): expect[0] at t+0"]);
+    let named = json!({ "name": "a", "with": { "v": ["true", "false"] }, "do": [press], "expect": [{ "check": "lamp", "within": 4 }] });
+    let checks = json!({ "checks": { "lamp": { "at": [4, 65, 0], "is": "redstone_lamp[lit=$v]" }, "other": { "at": [0, 64, 0], "is": "air" } } });
+    let told = c.good("test", test(named, checks));
+    has(&told, &["2 of 2 cases pass\nno case asks for these `checks`: other\n"]);
+
+    let case = json!({ "name": "a", "do": [press], "expect": [lit] });
+    let by = |kind: &str| json!({ "vary": 50, "vary_by": [kind] });
+    has(
+        &c.good("test", test(case.clone(), by("late"))),
+        &["0 BREAK when varied, 1 could not be varied", "none of the changes asked for"],
+    );
+    let few = c.good("test", test(case.clone(), json!({ "vary": 3 })));
+    has(&few, &["passes in all 3 ways; only turn ", "tries each; the case has nothing to vary by late"]);
+    let enough = few.split("`vary` ").nth(1).and_then(|s| s.split(' ').next()).unwrap().parse::<u32>().unwrap();
+    for (vary, all) in [(enough, true), (enough / 2, false)] {
+        let told = c.good("test", test(case.clone(), json!({ "vary": vary })));
+        assert_eq!(!told.contains("; only "), all, "{vary}: {told}");
+    }
+    assert!(!c.good("test", test(case.clone(), by("turn"))).contains("only"));
+
+    c.good("world", json!({ "action": "create", "world": "c", "chunks": { "forced": [[0, 0]] } }));
+    c.good("act", json!({ "world": "c", "ops": machine() }));
+    let mut loaded = test(case, json!({ "vary": 5 }));
+    loaded["world"] = "c".into();
+    has(&c.good("test", loaded), &["1 could not be varied", "without `chunks`"]);
+    let steps = json!({ "world": "w", "do": [{ "do": "use", "at": [0, 80, 0] }], "ticks": 20 });
+    has(&c.good("cost", steps), &["do[0] use 0 80 0 in `w` FAILED: air does not react"]);
+    c.end();
+}
+
+/// A spawner runs only with someone near (`BaseSpawner.isNearPlayer`), and a detector tells the hour.
+#[test]
+fn a_varied_world_keeps_its_bystander_and_its_hour() {
+    let mut c = Client::start(true);
+    c.good("world", json!({ "action": "create", "world": "w", "clock": 6000 }));
+    let ops = json!([{ "do": "fill", "from": [0, 64, 0], "to": [4, 64, 4], "state": "stone" },
+        { "do": "player", "pos": [1.5, 65, 1.5] }, { "do": "command", "cmd": "time set 18000" },
+        { "do": "set", "at": [4, 65, 4], "state": "daylight_detector[inverted=true]" }, { "do": "tick", "n": 40 },
+        { "do": "set", "at": [2, 65, 3], "state": "spawner{Delay:5s,SpawnData:{entity:{id:\"minecraft:armor_stand\"}}}" }]);
+    c.good("act", json!({ "world": "w", "changes": 0, "ops": ops }));
+    let cases = json!([{ "name": "spawned",
+            "expect": [{ "check": { "entity": "armor_stand", "in": [[-9, 60, -9], [14, 70, 14]] }, "within": 20 }] },
+        { "name": "night", "do": [{ "do": "tick", "n": 41 }],
+            "expect": [{ "check": { "at": [4, 65, 4], "is": "daylight_detector[power=11]" } }] }]);
+    let told = c.good("test", json!({ "world": "w", "vary": 12, "vary_by": ["turn", "move"], "cases": cases }));
+    has(&told, &["2 of 2 cases pass\n"]);
+    assert_eq!(told.matches("varied: passes in all 12 ways").count(), 2, "{told}");
+    c.end();
+}
+
+#[test]
+fn a_long_answer_is_cut_at_a_line() {
+    let mut c = Client::start(true);
+    c.good("world", json!({ "action": "create", "world": "w" }));
+    let ops = json!([{ "do": "fill", "from": [0, 64, 0], "to": [19, 64, 49], "state": "barrel" }]);
+    c.good("act", json!({ "world": "w", "ops": ops }));
+    let told = c.good("look", json!({ "world": "w", "find": "barrel", "limit": 1000 }));
+    assert!(!told.contains("CUT"), "{}", told.len());
+    let steps: Vec<Value> = (0..2000)
+        .map(|i| {
+            json!({ "name": format!("a case with a long name {i}"),
+        "expect": [{ "check": { "at": [0, 64, 0], "is": "barrel" } }] })
+        })
+        .collect();
+    let told = c.good("test", json!({ "world": "w", "cases": steps }));
+    assert!(told.len() < 41_000 && told.starts_with("2000 of 2000"), "{}", told.len());
+    let last: Vec<&str> = told.lines().rev().take(2).collect();
+    assert!(last[0].starts_with("CUT here") && last[1].starts_with("PASS a case"), "{last:?}");
+    c.end();
+}
+
+/// Ticks nobody waits for any more do not keep the server alive.
+#[test]
+fn a_server_whose_client_is_gone_ends() {
+    let mut c = Client::start(true);
+    c.good("world", json!({ "action": "create", "world": "w" }));
+    let ops = json!([{ "do": "set", "at": [0, 64, 0], "state": "observer[facing=east]" },
+                     { "do": "set", "at": [1, 64, 0], "state": "observer[facing=west]" }, { "do": "tick", "n": 2_000_000_000 }]);
+    c.send("tools/call", json!({ "name": "act", "arguments": { "world": "w", "ops": ops } }));
+    drop(c.input.take());
+    let ended = (0..600).any(|_| {
+        std::thread::sleep(Duration::from_millis(100));
+        c.child.try_wait().unwrap().is_some()
+    });
+    c.child.kill().ok();
+    assert!(ended);
+}
+
 #[test]
 fn a_design_is_built_by_hand() {
     let mut c = Client::start(true);
@@ -547,6 +683,9 @@ fn mistakes_are_answered_with_what_to_do() {
     let a = c.read();
     assert_eq!(code(&a), Some(-32022));
     assert_eq!(a["error"]["data"], json!({ "supported": ["2026-07-28"], "requested": "2031-01-01" }));
+    c.write(r#"{"jsonrpc":"2.0","id":8}"#);
+    let a = c.read();
+    assert_eq!((code(&a), &a["id"]), (Some(-32600), &json!(8)));
     assert_eq!(code(&c.ask("prompts/list", json!({}))), Some(-32601));
     assert_eq!(code(&c.ask("tools/call", json!({ "name": "nothing" }))), Some(-32602));
 
@@ -555,6 +694,14 @@ fn mistakes_are_answered_with_what_to_do() {
     let ops = json!([{ "do": "set", "at": [0, 64, 0], "state": "stone" }, { "do": "tick", "ticks": 3 }]);
     has(&c.bad("act", json!({ "world": "w", "ops": ops })), &["ops[1] (tick)", "Nothing was done"]);
     has(&c.good("world", json!({ "action": "info", "world": "w" })), &["no blocks"]);
+    // Places so far out that adding to them would overflow.
+    let far = json!([[-2147483648i64, 0, 0], [2147483647, 0, 0]]);
+    has(&c.bad("look", json!({ "world": "w", "entities": far })), &["further out than any block"]);
+    let ops = json!([{ "do": "repeat", "times": 2, "with": { "k": [1, 2] }, "ops": [{ "do": "tick", "n": 1 }] }]);
+    has(&c.bad("act", json!({ "world": "w", "ops": ops })), &["values for `k`", "Nothing was done"]);
+    has(&c.good("trace", json!({ "world": "w" })), &["nothing changed yet"]);
+    has(&c.bad("trace", json!({ "world": "w", "ticks": [4, 3] })), &["4 comes after 3"]);
+    has(&c.bad("trace", json!({ "world": "w", "block": "repeater[powerd=true]" })), &["powerd"]);
     let ops = json!([{ "do": "set", "at": [0, 64, 0], "state": "stone" }, { "do": "set", "at": [1, 64, 0], "state": "stnoe" },
                      { "do": "tick", "n": 9 }]);
     let told = c.bad("act", json!({ "world": "w", "ops": ops }));
@@ -656,11 +803,17 @@ fn the_real_game_agrees_about_the_machine() {
         { "do": "set", "at": [5, 65, 0], "state": "chest[facing=north,type=left]" },
         { "do": "set", "at": [6, 65, 0], "state": "chest[facing=north,type=right]" },
         { "do": "insert", "at": [5, 65, 0], "item": "stone", "count": 1729 },
-        { "do": "use", "at": [5, 65, 0], "item": "stone", "sneak": true }, { "do": "tick", "n": 40 }]);
-    has(&c.good("act", json!({ "world": "e", "changes": 0, "ops": ops })), &["9 done"]);
+        { "do": "use", "at": [5, 65, 0], "item": "stone", "sneak": true },
+        { "do": "take", "at": [6, 65, 0], "item": "stone", "count": 1729 }, { "do": "tick", "n": 40 },
+        // What nothing reacts to must fail in the game too.
+        { "do": "use", "at": [0, 64, 0] }, { "do": "interact", "entity": "cow", "in": area, "item": "stick" }]);
+    has(&c.good("act", json!({ "world": "e", "changes": 0, "ops": ops })), &["2 of 12 FAILED"]);
     let told = c.good("real", json!({ "action": "compare", "world": "e" }));
     println!("{told}");
     assert!(told.starts_with("AGREE"), "{told}");
+    let told = c.good("real", json!({ "action": "causes", "world": "e" }));
+    println!("{told}");
+    assert!(told.starts_with("AGREE") || told.contains("the game's record lacks"), "{told}");
     has(&c.good("real", json!({ "action": "status" })), &["the real game runs"]);
     has(&c.good("real", json!({ "action": "stop" })), &["stopped"]);
     c.end();

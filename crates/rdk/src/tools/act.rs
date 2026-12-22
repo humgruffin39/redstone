@@ -17,7 +17,7 @@ pub const TOOL: Tool = Tool {
         - set {at, state, strict?}: /setblock; `state` may end in a tag: chest{Items:[...]}. `strict` sends no updates.\n\
         - fill {from, to, state, only?, strict?}: /fill.\n\
         - place {at, state}: a player places it, choosing where to click, then clicks it until it matches.\n\
-        - use {at, face?, item?, sneak?}: right-click with an empty hand or an item: buttons, levers, doors, buckets.\n\
+        - use {at, face?, item?, sneak?}: right-click with an empty hand or an item: buttons, levers, doors, buckets. Fails if nothing reacts.\n\
         - interact {entity, in, item?, sneak?} / attack {entity, in, item?}: right-click or hit, at full strength, the entity of \
         that type nearest to the middle of `in`. Nobody stays there, so nothing is ridden, led or traded with.\n\
         - mine {at, tool?}: a survival player breaks it.\n\
@@ -168,6 +168,23 @@ pub fn filled(v: &Value, values: &[(String, Value)]) -> Value {
     }
 }
 
+/// Refuses names of `with` that stand nowhere in `parts`: every round would be the same.
+pub fn all_used<'a>(values: &[(String, Value)], parts: impl IntoIterator<Item = &'a Value>) -> Result<()> {
+    fn named(v: &Value, name: &str) -> bool {
+        match v {
+            Value::String(s) => s.contains(name),
+            Value::Array(l) => l.iter().any(|v| named(v, name)),
+            Value::Object(m) => m.values().any(|v| named(v, name)),
+            _ => false,
+        }
+    }
+    let parts: Vec<&Value> = parts.into_iter().collect();
+    match values.iter().find(|(name, _)| !parts.iter().any(|v| named(v, &format!("${name}")))) {
+        Some((name, _)) => bail!("`with` gives values for `{name}`, but \"${name}\" stands nowhere"),
+        None => Ok(()),
+    }
+}
+
 /// The operations in a list, with the place of the one that is not right.
 pub fn read(ops: Vec<Value>) -> Result<Vec<Step>> {
     let mut out = Vec::new();
@@ -187,6 +204,9 @@ fn write_out(ops: Vec<Value>, above: &str, out: &mut Vec<Step>) -> Result<()> {
         let r: Repeat = serde_json::from_value(v).map_err(wrong)?;
         let why = |e: anyhow::Error| anyhow!("ops[{place}] (repeat): {e:#}. Nothing was done");
         let rounds = r.with.as_ref().map(With::rounds).transpose().map_err(why)?;
+        if let Some(first) = rounds.iter().flatten().next() {
+            all_used(first, &r.ops).map_err(why)?;
+        }
         let times = match (r.times, &rounds) {
             (Some(n), Some(r)) if n != r.len() => {
                 return Err(why(anyhow!(
@@ -403,7 +423,7 @@ fn summary(
     if b.log.dropped > first {
         out += &format!("\nthe changes before #{} were thrown away to save memory", b.log.dropped);
     }
-    let new = notes(b, b.told, 8);
+    let new = notes(b, b.told, 8, false);
     b.told = b.sim().notes().len();
     if !new.is_empty() {
         out += &format!("\n{new}");

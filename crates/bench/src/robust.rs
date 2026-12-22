@@ -199,20 +199,6 @@ impl Condition {
         }
     }
 
-    /// The kinds of change it makes.
-    pub fn kinds(&self) -> Vec<Kind> {
-        let all = [
-            (Kind::Turn, self.turn != Turn::NONE),
-            (Kind::Move, self.shift != Pos::ZERO),
-            (Kind::Seed, self.seed != 0),
-            (Kind::Start, self.start != 0),
-            (Kind::Late, self.late.is_some()),
-            (Kind::Restart, self.restart.is_some()),
-            (Kind::Unload, self.away.is_some()),
-        ];
-        all.into_iter().filter(|(_, is)| *is).map(|(k, _)| k).collect()
-    }
-
     /// What it changes, and to what.
     fn factors(&self) -> Vec<(&'static str, String)> {
         FACTORS.iter().filter_map(|f| Some((*f, self.value(f)?))).collect()
@@ -1402,12 +1388,12 @@ fn begin(
     let outcome = first(plain);
     let mut axes = o.axes.clone().unwrap_or_else(|| Axes::usual(trial, &Course::of(plain), plain.ticks));
     choose(&mut axes);
-    axes.late.retain(|l| moved(&trial.ops, *l).is_ok());
     let mut conditions = axes.conditions(o.limit);
     conditions.retain(|c| possible(trial, c));
     let (singles, taken) = (axes.singles(), conditions.iter().copied().collect::<HashSet<Condition>>());
     let count = |l: &Vec<Condition>| l.iter().filter(|c| taken.contains(c)).count();
-    let kinds = Kind::ALL.iter().zip(&singles).map(|(k, l)| (*k, count(l), l.len())).collect();
+    let can = |l: &Vec<Condition>| l.iter().filter(|c| possible(trial, c)).count();
+    let kinds = Kind::ALL.iter().zip(&singles).map(|(k, l)| (*k, count(l), can(l))).collect();
     // [`Axes::conditions`] keeps a tenth for combinations.
     let enough = singles.iter().map(Vec::len).sum::<usize>() * 10 / 9 + 1;
     let mut notes = plain.notes.clone();

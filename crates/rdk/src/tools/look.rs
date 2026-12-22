@@ -108,9 +108,7 @@ fn run(app: &mut App, args: Value) -> Result<String> {
         let want = StatePattern::parse(find)?;
         let sim = b.sim();
         let data = sim.data();
-        if data.block_index(&want.0.name).is_none() {
-            bail!("there is no block `{}`", want.0.short_name());
-        }
+        data.id_of(&want.0)?;
         let mut known = HashMap::new();
         let mut found: Vec<(Pos, u32)> = sim
             .blocks()
@@ -162,7 +160,7 @@ fn block(b: &mut Bench, p: Pos, nbt: bool) -> Result<String> {
     // A double chest is one container, so what is told are the slots of both halves.
     let held = b.world.container(p).ok();
     let sim = b.sim();
-    let most = if nbt { 100_000 } else { 300 };
+    let most = if nbt { 20_000 } else { 300 };
     let name = short(sim.data().name(sim.peek(p)));
     let mut out = format!("{p} {name}");
     out += &format!("\n  signal in: {}", sim.neighbor_signal(p));
@@ -229,7 +227,7 @@ fn entity(e: &Seen, whole: bool) -> String {
         let have: Vec<String> = slots.iter().map(|s| format!("[{}] {} {}", s.slot, s.count, s.item)).collect();
         out += &format!(", items {}", have.join(", "));
     }
-    if whole && let Some(t) = show::tag(&e.nbt, &[], 100_000) {
+    if whole && let Some(t) = show::tag(&e.nbt, &[], 20_000) {
         out += &format!("\n  {t}");
     }
     out

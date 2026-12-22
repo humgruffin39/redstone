@@ -1,16 +1,16 @@
-use super::act::{Step, With, filled, name, read};
+use super::act::{Step, With, all_used, filled, name, read};
 use super::world::notes;
 use super::{Tool, boolean, check, integer, object, parse, string, with};
 use crate::app::{App, Bench};
 use crate::show;
 use anyhow::{Context, Result, bail};
-use rdk_bench::robust::{self, Options, Report, Trial};
+use rdk_bench::robust::{self, Kind, Options, Report, Trial};
 use rdk_bench::{Check, Expect, Op, Setup, Stand, Vigil, bounds};
 use rdk_core::{Area, Pos};
 use rdk_sim::Change;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
@@ -19,8 +19,9 @@ pub const TOOL: Tool = Tool {
     title: "Test a world",
     description: "Runs cases, each on a copy of the world, which itself stays as it is. A case does its `do` list, then every \
         `expect` is watched side by side from that moment: with `within` it must come true in that many ticks (0, at once, \
-        without it), with `hold` it must then stay true that many ticks. {\"check\":{\"at\":[4,65,0],\"is\":\"redstone_lamp[lit=true]\"},\
-        \"within\":10,\"hold\":20}. `changed` compares with before the case began. \
+        without it), with `hold` it must then stay true that many ticks. An `until` in `do` that runs out fails the case; \
+        other steps that fail are only told. {\"check\":{\"at\":[4,65,0],\"is\":\"redstone_lamp[lit=true]\"},\
+        \"within\":10,\"hold\":20}. `changed` compares with before `do`. \
         `with` makes many cases of one: {\"name\":\"a second press\",\"with\":{\"k\":{\"from\":1,\"to\":40}},\"do\":[...{\"do\":\"tick\",\"n\":\"$k\"}...]} \
         runs it for each k; a list, [3,10,18], does too, and `within`, `hold` and what is asked may hold \"$k\" as well. \
         With `vary`, each case that passes is run again that many ways, on several threads: the machine pasted afresh as from a file and turned, mirrored, moved to \
@@ -58,7 +59,7 @@ fn schema() -> Value {
             "save": string("begin from this save in place of now"),
             "checks": { "type": "object", "additionalProperties": check(), "description": "checks that several cases ask for by name, {\"open\": {...}}, to write them once" },
             "cases": { "type": "array", "items": case, "minItems": 1 },
-            "vary": integer("in how many other ways to run each case that passes; 200 covers every kind of change by itself, 2000 at most"),
+            "vary": integer("in how many other ways to run each case that passes, 2000 at most; 200 is usual, and it is told when that does not cover every change by itself"),
             "vary_by": { "type": "array", "items": { "type": "string", "enum": ["turn", "move", "seed", "start", "late", "restart", "unload"] }, "description": "which kinds of change `vary` makes; all but unload by default. unload leaves the machine for 40 ticks, all or some of its chunks unloaded, so give `within` that much more" },
             "changes": integer("how many of the last block changes to show for a case that fails; 10 by default"),
             "all_notes": boolean("show notes for cases that pass too")
@@ -72,11 +73,11 @@ struct Args {
     world: String,
     save: Option<String>,
     #[serde(default)]
-    checks: BTreeMap<String, Check>,
+    checks: BTreeMap<String, Value>,
     cases: Vec<Case>,
     vary: Option<usize>,
     #[serde(default)]
-    vary_by: Vec<Way>,
+    vary_by: Vec<Kind>,
     changes: Option<usize>,
     #[serde(default)]
     all_notes: bool,
@@ -90,19 +91,6 @@ struct Case {
     #[serde(default, rename = "do")]
     ops: Vec<Value>,
     expect: Vec<Wanted>,
-}
-
-/// A kind of change a case is varied by.
-#[derive(Clone, Copy, Deserialize, PartialEq)]
-#[serde(rename_all = "snake_case")]
-enum Way {
-    Turn,
-    Move,
-    Seed,
-    Start,
-    Late,
-    Restart,
-    Unload,
 }
 
 #[derive(Deserialize)]
@@ -129,7 +117,10 @@ fn run(app: &mut App, args: Value) -> Result<String> {
     base.told = base.sim().notes().len();
     let empty = base.sim().blocks().next().is_none();
     let (mut out, mut passed, mut all) = (Vec::new(), 0, 0);
-    let (mut broken, mut unvaried) = (0, 0);
+    let (mut broken, mut unvaried, mut refused, mut uncopied) = (0, 0, 0, 0);
+    let mut asked: BTreeSet<String> = BTreeSet::new();
+    // Cases in which nothing that is expected had to come about.
+    let mut idle: Vec<String> = Vec::new();
     for case in a.cases {
         if case.expect.is_empty() {
             bail!("case `{}` expects nothing", case.name);
@@ -137,11 +128,19 @@ fn run(app: &mut App, args: Value) -> Result<String> {
         let rounds = case.with.as_ref().map(With::rounds).transpose();
         let rounds = rounds.with_context(|| format!("case `{}`", case.name))?;
         let several = rounds.is_some();
+        let named: Vec<&str> = case.expect.iter().filter_map(|e| e.check.as_str()).collect();
+        asked.extend(named.iter().map(|n| n.to_string()));
+        if let Some(first) = rounds.iter().flatten().next() {
+            let expect = case.expect.iter().flat_map(|e| [&e.check, &e.within, &e.hold]);
+            let checks = named.iter().filter_map(|n| a.checks.get(*n));
+            all_used(first, case.ops.iter().chain(expect).chain(checks))
+                .with_context(|| format!("case `{}`", case.name))?;
+        }
         let rounds = rounds.unwrap_or_else(|| vec![Vec::new()]);
         if all + rounds.len() > MOST_CASES {
             bail!("that comes to more than {MOST_CASES} cases");
         }
-        let (mut good_ones, mut told) = (0, Vec::new());
+        let (mut good_ones, mut held_ones, mut told) = (0, 0, Vec::new());
         for values in &rounds {
             let mut with: Vec<String> = values.iter().map(|(k, v)| format!("{k}={v}")).collect();
             with.sort();
@@ -150,13 +149,15 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             let ops = case.ops.iter().map(|v| filled(v, values)).collect();
             let ops = read(ops).with_context(|| format!("case `{name}`"))?;
             let expect = |(i, e): (usize, &Wanted)| {
-                let check = match filled(&e.check, values) {
-                    Value::String(asked) => a.checks.get(&asked).cloned().with_context(|| {
+                let check = match &e.check {
+                    Value::String(asked) => a.checks.get(asked).with_context(|| {
                         let there: Vec<&str> = a.checks.keys().map(String::as_str).collect();
                         format!("case `{name}`: `checks` has no `{asked}`, but {}", there.join(", "))
                     })?,
-                    c => Check::deserialize(c).with_context(|| format!("case `{name}`: expect[{i}]"))?,
+                    c => c,
                 };
+                let check =
+                    Check::deserialize(filled(check, values)).with_context(|| format!("case `{name}`: expect[{i}]"))?;
                 let ticks = |v: &Value| match filled(v, values) {
                     Value::Null => Ok(0),
                     v => u32::deserialize(&v)
@@ -166,16 +167,20 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             };
             let expect: Vec<Expect> = case.expect.iter().enumerate().map(expect).collect::<Result<_>>()?;
             let mut b = base.fork();
-            let (good, mut lines, failed) = one(&mut b, &ops, &expect).with_context(|| format!("case `{name}`"))?;
+            let Outcome { good, mut lines, failed, refused: some, held } =
+                one(&mut b, &ops, &expect).with_context(|| format!("case `{name}`"))?;
             // The first of several that fails stands for the others.
             let first = told.len() == good_ones;
             if !good && first {
                 lines.extend(last_changes(&base, &b, &failed, a.changes.unwrap_or(10)));
             }
-            if !good && first || a.all_notes {
-                let new = notes(&b, b.told, 5);
-                lines.extend(new.lines().map(str::to_string));
-            }
+            refused += some as usize;
+            held_ones += (good && held) as usize;
+            // What chance decided is for those who look into it; what is not copied puts a result in doubt.
+            let lacking = notes(&b, b.told, 5, true);
+            uncopied += !lacking.is_empty() as usize;
+            let new = if !good && first || a.all_notes { notes(&b, b.told, 5, false) } else { lacking };
+            lines.extend(new.lines().map(str::to_string));
             if let Some(ways) = a.vary.filter(|n| *n > 0 && good) {
                 match vary(&mut base, &b, &ops, &expect, ways.min(2000), &a.vary_by, &stop) {
                     Ok((all, told)) => {
@@ -192,11 +197,24 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             told.push((good, with, lines));
         }
         passed += good_ones;
+        if held_ones == rounds.len() {
+            idle.push(case.name.clone());
+        }
         all += rounds.len();
         let word = |good: bool| if good { "PASS" } else { "FAIL" };
         let count = if several { format!(": {good_ones} of {}", rounds.len()) } else { String::new() };
         out.push(format!("{} {}{count}", word(good_ones == rounds.len()), case.name));
-        for (good, with, lines) in &told {
+        let mut next = 0;
+        while let Some((good, with, lines)) = told.get(next) {
+            let alike = told[next..].iter().take_while(|t| *good && t.0 && t.2 == *lines).count();
+            next += 1;
+            let with = match alike {
+                3.. => {
+                    next += alike - 1;
+                    format!("{with} to {} ({alike} cases)", told[next - 1].1)
+                }
+                _ => with.clone(),
+            };
             if !several {
                 out.extend(lines.iter().map(|l| format!("  {l}")));
             } else if let [] | [_] = lines[..] {
@@ -215,7 +233,31 @@ fn run(app: &mut App, args: Value) -> Result<String> {
         (_, b, 0) => format!("; {b} BREAK when varied"),
         (_, b, u) => format!("; {b} BREAK when varied, {u} could not be varied"),
     };
-    Ok(format!("{passed} of {all} cases pass{varied}{empty}\n{}", out.join("\n")))
+    let mut head = format!("{passed} of {all} cases pass{varied}{empty}");
+    if refused > 0 {
+        head += &format!("; in {refused} a step of `do` FAILED");
+    }
+    if uncopied > 0 {
+        head += &format!("; {uncopied} met what the simulator does not copy, so check on `real`");
+    }
+    if !idle.is_empty() {
+        head += &format!("\nheld before `do` as well, so these only tell that nothing broke it: {}", listed(&idle));
+    }
+    let unasked: Vec<String> = a.checks.into_keys().filter(|c| !asked.contains(c)).collect();
+    if !unasked.is_empty() {
+        head += &format!("\nno case asks for these `checks`: {}", listed(&unasked));
+    }
+    let before = notes(&base, 0, 5, true);
+    if !before.is_empty() {
+        head += &format!("\nthe world met this before the cases began, so check on `real`:\n{before}");
+    }
+    Ok(format!("{head}\n{}", out.join("\n")))
+}
+
+/// Up to eight names.
+fn listed(names: &[String]) -> String {
+    let more = if names.len() > 8 { format!(" and {} more", names.len() - 8) } else { String::new() };
+    names[..names.len().min(8)].join(", ") + &more
 }
 
 /// The most cases one call runs, each `with` written out.
@@ -250,13 +292,29 @@ fn last_changes(base: &Bench, b: &Bench, asked: &[&Check], most: usize) -> Vec<S
     if lines.is_empty() { Vec::new() } else { std::iter::once(head.to_string()).chain(lines).collect() }
 }
 
-/// Runs a case in `b` and returns whether it passes, what to tell of it and the checks that failed.
-fn one<'a>(b: &mut Bench, ops: &[Step], expect: &'a [Expect]) -> Result<(bool, Vec<String>, Vec<&'a Check>)> {
+/// What a case came to.
+struct Outcome<'a> {
+    good: bool,
+    lines: Vec<String>,
+    /// The checks that failed.
+    failed: Vec<&'a Check>,
+    /// Whether a step of `do` failed.
+    refused: bool,
+    /// Whether all that is expected held before `do` already.
+    held: bool,
+}
+
+/// Runs a case in `b`.
+fn one<'a>(b: &mut Bench, ops: &[Step], expect: &'a [Expect]) -> Result<Outcome<'a>> {
     let mut vigil = Vigil::new(&mut b.world, expect)?;
+    let held = !ops.is_empty() && vigil.holds(&mut b.world)?;
     let mut lines = Vec::new();
+    let (mut refused, mut ran_out) = (false, false);
     for s in ops {
         let done = b.run(&s.op).with_context(|| format!("do[{}] ({})", s.told(), name(&s.op)))?;
         if done.failed {
+            refused = true;
+            ran_out |= matches!(s.op, Op::Until { .. });
             lines.push(format!("do[{}] {} FAILED: {}", s.told(), name(&s.op), done.said.unwrap_or_default()));
         }
     }
@@ -276,7 +334,7 @@ fn one<'a>(b: &mut Bench, ops: &[Step], expect: &'a [Expect]) -> Result<(bool, V
             _ => {}
         }
     }
-    Ok((vigil.met(), lines, failed))
+    Ok(Outcome { good: vigil.met() && !ran_out, lines, failed, refused, held })
 }
 
 /// The most blocks a varied machine and what is around it may span: each way copies them.
@@ -293,16 +351,22 @@ fn vary(
     ops: &[Step],
     expect: &[Expect],
     ways: usize,
-    by: &[Way],
+    by: &[Kind],
     stop: &Arc<AtomicBool>,
 ) -> Result<(bool, Vec<String>)> {
     if base.setup.levels {
         bail!("only one dimension is pasted afresh: make a world without `levels`");
     }
+    if base.setup.chunks.is_some() {
+        bail!(
+            "the chunks that are loaded do not move with the machine: make a world without `chunks`; `unload` leaves it"
+        );
+    }
     let sim = base.sim();
     // A paste loses the ticks that are scheduled, so what never rests is built again as it was.
-    let history: Vec<Op> = match sim.scheduled().is_empty() {
-        true => Vec::new(),
+    let rests = sim.unsettled().is_empty();
+    let history: Vec<Op> = match rests {
+        true => around(&base.ops),
         false => base.ops.iter().map(|o| Op::clone(o)).collect(),
     };
     let ran: u64 = history.iter().map(|o| if let Op::Tick { n } = o { *n as u64 } else { 0 }).sum();
@@ -312,7 +376,7 @@ fn vary(
              make the machine in a new world, or let it settle"
         );
     }
-    let since = if history.is_empty() { base.log.end() } else { 0 };
+    let since = if rests { base.log.end() } else { 0 };
     let built = sim.blocks().map(|(p, _)| Area::point(p));
     let moved = done.log.since(since).map(|(_, c)| Area::point(c.pos));
     let asked = expect.iter().filter_map(|e| e.check.bounds());
@@ -329,10 +393,11 @@ fn vary(
     }
     let before = history.len();
     let list: Vec<Op> = history.into_iter().chain(ops.iter().map(|s| s.op.clone())).collect();
-    let setup = Setup { area, causes: false, ..base.setup.clone() };
-    let mut trial = match before {
-        0 => Trial::of(&mut base.world, setup, list, Vec::new())?,
-        _ => Trial::new(setup, None, list, Vec::new()),
+    let clock = if rests { sim.clock() } else { base.setup.clock };
+    let setup = Setup { area, clock, causes: false, ..base.setup.clone() };
+    let mut trial = match rests {
+        true => Trial::of(&mut base.world, setup, list, Vec::new())?,
+        false => Trial::new(setup, None, list, Vec::new()),
     };
     trial.expects = expect.to_vec();
     trial.same = false;
@@ -340,45 +405,79 @@ fn vary(
     let options = Options { limit: ways, stop: Some(stop.clone()), ..Options::default() };
     let report = robust::check_axes(base.world.data(), &trial, &options, |axes| {
         axes.late.retain(|l| l.op >= before);
-        let keep = |w: Way| by.is_empty() || by.contains(&w);
-        if !keep(Way::Turn) {
+        let keep = |w: Kind| by.is_empty() || by.contains(&w);
+        if !keep(Kind::Turn) {
             axes.turns.clear();
         }
-        if !keep(Way::Move) {
+        if !keep(Kind::Move) {
             axes.shifts.clear();
         }
-        if !keep(Way::Seed) {
+        if !keep(Kind::Seed) {
             axes.seeds.clear();
         }
-        if !keep(Way::Start) {
+        if !keep(Kind::Start) {
             axes.starts.clear();
         }
-        if !keep(Way::Late) {
+        if !keep(Kind::Late) {
             axes.late.clear();
         }
-        if !keep(Way::Restart) {
+        if !keep(Kind::Restart) {
             axes.restarts.clear();
         }
         // Time stands still for what is unloaded, which fails nearly any `within` that is not made for it.
-        if !by.contains(&Way::Unload) {
+        if !by.contains(&Kind::Unload) {
             axes.away.clear();
         }
         axes.also.retain(|c| match c.away {
-            Some(_) => by.contains(&Way::Unload),
-            None => keep(Way::Restart),
+            Some(_) => by.contains(&Kind::Unload),
+            None => keep(Kind::Restart),
         });
     })?;
-    Ok((report.ok, told(&report, ops, before)))
+    if report.plain.ok && report.tried == 0 {
+        bail!("none of the changes asked for can be made to this case");
+    }
+    Ok((report.ok, told(&report, ops, before, by)))
+}
+
+/// What a paste leaves out of a world at rest: its last bystander, and the commands that set how it goes on.
+fn around(ops: &[Arc<Op>]) -> Vec<Op> {
+    let rule = |cmd: &str| {
+        let word = cmd.trim_start_matches('/').split_whitespace().next();
+        word.is_some_and(|w| ["gamerule", "weather", "difficulty"].contains(&w))
+    };
+    let rules = ops.iter().filter(|o| matches!(&***o, Op::Command { cmd } if rule(cmd)));
+    let player = ops.iter().rfind(|o| matches!(***o, Op::Player { .. }));
+    rules.chain(player).map(|o| Op::clone(o)).collect()
+}
+
+/// Which changes were not tried each by itself, if any.
+fn untried(r: &Report, by: &[Kind]) -> String {
+    let word = |k: &Kind| serde_json::to_value(k).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
+    let wanted = |k: &Kind| if by.is_empty() { *k != Kind::Unload } else { by.contains(k) };
+    let kinds: Vec<_> = r.kinds.iter().filter(|(k, ..)| wanted(k)).collect();
+    let part: Vec<String> =
+        kinds.iter().filter(|(_, n, all)| n < all).map(|(k, n, all)| format!("{} {n} of {all}", word(k))).collect();
+    let none: Vec<String> = kinds.iter().filter(|(.., all)| *all == 0).map(|(k, ..)| word(k)).collect();
+    let mut out = String::new();
+    if !part.is_empty() {
+        out += &format!("; only {} were tried, `vary` {} tries each", part.join(", "), r.enough);
+    }
+    if !none.is_empty() {
+        out += &format!("; the case has nothing to vary by {}", none.join(", "));
+    }
+    out
 }
 
 /// What varying came to, in words; `before` operations of the trial come before `ops`.
-fn told(r: &Report, ops: &[Step], before: usize) -> Vec<String> {
+fn told(r: &Report, ops: &[Step], before: usize, by: &[Kind]) -> Vec<String> {
     // The analysis counts the written-out steps; the reader knows their places in the list.
     let place = |text: &str| {
         (0..ops.len()).rev().fold(text.to_string(), |t, i| {
             t.replace(&format!("op {} by", before + i), &format!("do[{}] by", ops[i].told()))
+                .replace(&format!("operation {} ", before + i), &format!("do[{}] ", ops[i].told()))
         })
     };
+    let untried = untried(r, by);
     if !r.plain.ok {
         let why = r.plain.wrong.join("; ");
         return vec![format!(
@@ -391,16 +490,20 @@ fn told(r: &Report, ops: &[Step], before: usize) -> Vec<String> {
             0 => String::new(),
             n => format!(", though in {n} not every block went the same way"),
         };
-        return vec![format!("varied: passes in all {} ways{apart}", r.tried)];
+        return vec![format!("varied: passes in all {} ways{apart}{untried}", r.tried)];
     }
-    let mut out = vec![format!("varied: BREAKS in {} of {} ways", r.failed, r.tried)];
+    let mut out = vec![format!("varied: BREAKS in {} of {} ways{untried}", r.failed, r.tried)];
     for b in &r.breaks {
         let some = b.values.iter().take(6).map(|v| place(v)).collect::<Vec<_>>().join("; ");
         let more = if b.values.len() > 6 { format!(" and {} more", b.values.len() - 6) } else { String::new() };
         let of = if b.tried > 0 { format!(" ({} of {} tried)", b.values.len(), b.tried) } else { String::new() };
         out.push(format!("  {}: {some}{more}{of}", b.change));
         let why = &b.example.wrong;
-        out.push(format!("    with {}: {}", place(&b.example.condition.to_string()), show::cut(&why.join("; "), 300)));
+        out.push(format!(
+            "    with {}: {}",
+            place(&b.example.condition.to_string()),
+            show::cut(&place(&why.join("; ")), 300)
+        ));
         if let Some(p) = &b.example.parting {
             out.push(format!("    it first goes another way at {p}"));
         }
