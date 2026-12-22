@@ -2,7 +2,7 @@
 //! The data comes from `cargo test -p rdk-real -- --ignored`, which starts the server once.
 
 use rdk_core::data::{GameData, StateId};
-use rdk_core::{BlockState, Dir, Pos};
+use rdk_core::{Area, BlockState, Dir, Pos};
 use rdk_sim::{Rules, Sim, Wires};
 use std::sync::{Arc, OnceLock};
 
@@ -362,6 +362,26 @@ fn a_piston_traces_back_to_the_lever_that_moved_it() {
         assert!(chain.iter().any(|s| s.pos == Pos::new(1, 1, 0) && s.what.starts_with("scheduled tick")));
         assert!(chain.iter().any(|s| s.what.starts_with("block event")));
     });
+}
+
+#[test]
+fn causes_let_go_are_not_taken_for_later_ones() {
+    let mut t = T::new(Wires::Vanilla);
+    t.sim.trace_causes(true);
+    t.sim.watch(vec![Area::new(Pos::new(-3, 0, -3), Pos::new(9, 9, 9))]);
+    t.place((0, 1, 0), "lever[face=floor,facing=east]");
+    t.place((1, 1, 0), "repeater[facing=west,delay=4]");
+    t.use_at((0, 1, 0));
+    let old = t.sim.take_changes().last().and_then(|c| c.cause).expect("a traced change");
+    t.sim.forget_causes(0);
+    assert_eq!(t.sim.causes_kept(), 0);
+    // The repeater's tick was scheduled by a step that is gone.
+    t.sim.run(9);
+    let change = t.sim.take_changes().into_iter().find(|c| c.pos == Pos::new(1, 1, 0)).expect("the repeater turns on");
+    let chain = t.sim.why(change.cause.unwrap());
+    assert_eq!(chain.len(), 2, "the change and the tick it came in: {chain:?}");
+    assert!(t.sim.why(old).is_empty(), "a step that is gone has no chain");
+    assert_eq!(t.sim.why_changed(Pos::new(1, 1, 0), None), Some(chain));
 }
 
 #[test]

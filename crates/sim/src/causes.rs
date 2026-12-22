@@ -72,8 +72,21 @@ impl Sim {
     pub fn trace_causes(&mut self, on: bool) {
         self.tracing = on;
         if !on {
-            self.nodes.clear();
+            self.forget_causes(0);
         }
+    }
+
+    /// How many steps are kept.
+    pub fn causes_kept(&self) -> usize {
+        self.nodes.len()
+    }
+
+    /// Lets go of all but the latest `keep` steps; chains then end where the rest began.
+    pub fn forget_causes(&mut self, keep: usize) {
+        let gone = self.nodes.len().saturating_sub(keep);
+        self.nodes.drain(..gone);
+        // Steps keep their numbers, so a cause that is gone is not taken for another.
+        self.forgotten += gone as u32;
     }
 
     /// Adds a step caused by the current one, if causes are being traced.
@@ -83,14 +96,14 @@ impl Sim {
         }
         let tick = if self.phase == Phase::Action { self.ran } else { self.ran + 1 };
         self.nodes.push(Node { parent, via, after: None, tick, phase: self.phase, pos, what });
-        Some(self.nodes.len() as u32 - 1)
+        Some(self.forgotten + self.nodes.len() as u32 - 1)
     }
 
     /// Adds a step for queued work (a tick, event or block entity tick) when it runs.
     pub(crate) fn queued_node(&mut self, cause: Ctx, via: Via, pos: Pos, what: What) -> Option<u32> {
         let id = self.node(cause.0, via, pos, what)?;
         if cause.0.is_some() && cause.1 != Via::Direct {
-            self.nodes[id as usize].after = Some(cause.1);
+            self.nodes.last_mut()?.after = Some(cause.1);
         }
         Some(id)
     }
@@ -116,7 +129,7 @@ impl Sim {
         let mut out = Vec::new();
         let mut at = Some(id);
         while let Some(i) = at.filter(|_| out.len() < max) {
-            let Some(n) = self.nodes.get(i as usize) else { break };
+            let Some(n) = i.checked_sub(self.forgotten).and_then(|i| self.nodes.get(i as usize)) else { break };
             let name = |s: StateId| self.p.data.name(s).trim_start_matches("minecraft:").to_string();
             let block = |b: u32| self.p.data.blocks[b as usize].id.trim_start_matches("minecraft:").to_string();
             let what = match n.what {
@@ -137,7 +150,7 @@ impl Sim {
         let i = self.nodes.iter().rposition(|n| {
             n.pos == pos && matches!(n.what, What::Changed { .. }) && tick.is_none_or(|t| n.tick <= t)
         })?;
-        Some(self.why(i as u32))
+        Some(self.why(self.forgotten + i as u32))
     }
 }
 

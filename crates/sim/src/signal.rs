@@ -287,7 +287,19 @@ impl Sim {
         }
     }
 
-    /// `getAnalogOutputSignal`, for blocks with `hasAnalogOutputSignal`.
+    /// The strongest signal the block at `pos` gets from its neighbours, as `getBestNeighborSignal`.
+    pub fn neighbor_signal(&self, pos: Pos) -> i32 {
+        self.best_neighbor_signal(pos)
+    }
+
+    /// What a comparator reads from the block at `pos`, or `None` when it has nothing to read. A
+    /// shelf is read from behind, the one side that answers.
+    pub fn read_by_comparator(&self, pos: Pos) -> Option<i32> {
+        let s = self.get(pos);
+        let from = if self.p.info(s).is_a("ShelfBlock") { self.p.dir(s, P::Facing).opposite() } else { Dir::North };
+        self.p.has_flag(s, flags::ANALOG).then(|| self.analog(s, pos, from))
+    }
+
     /// `getAnalogOutputSignal`, read from the side `from` (the direction the game passes).
     pub(crate) fn analog(&self, s: StateId, pos: Pos, from: Dir) -> i32 {
         let info = self.p.info(s);

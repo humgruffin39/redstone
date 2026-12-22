@@ -513,6 +513,8 @@ pub struct Sim {
     watch: Vec<Area>,
     changes: Vec<Change>,
     pub(crate) nodes: Vec<causes::Node>,
+    /// How many steps before the first of `nodes` were let go.
+    pub(crate) forgotten: u32,
     pub(crate) ctx: causes::Ctx,
     pub(crate) tracing: bool,
     pub(crate) entities: Vec<entity::Entity>,
@@ -596,6 +598,7 @@ impl Sim {
             fluid_ticks: Ticks::default(),
             events: VecDeque::new(),
             nodes: Vec::new(),
+            forgotten: 0,
             ctx: (None, causes::Via::Action),
             tracing: false,
             entities: Vec::new(),
