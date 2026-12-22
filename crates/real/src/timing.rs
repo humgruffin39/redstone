@@ -7,6 +7,12 @@
 //! work in one tick of eight; the ticks a collection fell into are left out and told of apart. What
 //! the design adds is the median over the pairs of rounds, with its quartiles for the spread.
 //!
+//! What else the machine does is told as well as it can be: how long the server thread was kept off
+//! its processor, and how much of the processors other programs had. A steady neighbour, such as
+//! another server, slows both rounds of a pair alike, so the difference stands but may be a little
+//! large; one that comes and goes spoils pairs, which are run again. [`Timing::doubts`] holds every
+//! reason not to trust the numbers.
+//!
 //! The times hold for the machine, the JVM and the mods they were measured with, Lithium and
 //! Moonrise among them: a hopper Lithium has put to sleep costs next to nothing here.
 
@@ -37,7 +43,7 @@ pub struct Plan {
 
 impl Plan {
     pub fn new(area: Area) -> Plan {
-        Plan { area, ticks: 1000, settle: 100, rounds: 10, warm_up: 40, detail: 4 }
+        Plan { area, ticks: 1000, settle: 100, rounds: 10, warm_up: 40, detail: 6 }
     }
 }
 
@@ -113,7 +119,8 @@ pub struct Round {
     cpu: f64,
     gc_ms: f64,
     jit_ms: f64,
-    load: f64,
+    /// The part of all processors other programs had; below 0 where that is not known.
+    others: f64,
     processors: u64,
     java: String,
     mods: BTreeMap<String, String>,
@@ -161,7 +168,7 @@ impl Round {
             cpu: num("cpu_ns")?,
             gc_ms: num("gc_ms")?,
             jit_ms: num("jit_ms")?,
-            load: num("load")?,
+            others: num("others")?,
             processors: v["processors"].as_u64().unwrap_or(1),
             java: text(&v["java"]),
             mods: v["mods"].as_object().into_iter().flatten().map(|(k, v)| (k.clone(), text(v))).collect(),
@@ -189,6 +196,15 @@ impl Round {
     fn disturbed(&self) -> bool {
         self.wall >= 250.0e6 && self.cpu < 0.9 * self.wall
     }
+}
+
+/// Other programs with this part of all processors slow the server down, though it is never kept
+/// waiting: they share its memory and take from its clock rate.
+const BUSY: f64 = 0.25;
+
+/// Whether something else spoilt one round of a pair, or slowed one more than the other.
+fn spoilt(a: &Round, b: &Round) -> bool {
+    a.disturbed() || b.disturbed() || a.others > BUSY || b.others > BUSY || (a.others - b.others).abs() > 0.1
 }
 
 /// A median and the quartiles around it.
@@ -223,9 +239,22 @@ pub struct Cost {
     pub design: Spread,
     pub empty: Spread,
     pub added: Spread,
-    /// Whether the quartiles of `added` lie on one side of zero; if not, the difference is not
-    /// told from noise.
+    /// Whether a design that adds nothing would come out so far on one side less than once in 20
+    /// times; if not, the difference is not told from noise.
     pub clear: bool,
+}
+
+/// The sign test: whether so few of the differences lie on the other side of zero that chance does
+/// not explain it. It asks nothing of how the noise is spread; fewer than 6 never tell.
+fn one_sided(diffs: &[f64]) -> bool {
+    let n = diffs.len();
+    let few = diffs.iter().filter(|d| **d <= 0.0).count().min(diffs.iter().filter(|d| **d >= 0.0).count());
+    let (mut ways, mut sum) = (1.0, 1.0);
+    for k in 0..few {
+        ways *= (n - k) as f64 / (k + 1) as f64;
+        sum += ways;
+    }
+    n > 0 && 2.0 * sum / 2f64.powi(n as i32) <= 0.05
 }
 
 impl Cost {
@@ -234,7 +263,7 @@ impl Cost {
         let (d, e) = (values(design), values(empty));
         let diffs: Vec<f64> = d.iter().zip(&e).map(|(a, b)| a - b).collect();
         let added = Spread::of(&diffs);
-        Cost { design: Spread::of(&d), empty: Spread::of(&e), added, clear: added.low > 0.0 || added.high < 0.0 }
+        Cost { design: Spread::of(&d), empty: Spread::of(&e), added, clear: one_sided(&diffs) }
     }
 }
 
@@ -274,18 +303,74 @@ pub struct Timing {
     pub java: String,
     /// The mods that change how long things take.
     pub mods: BTreeMap<String, String>,
+    /// The part of all processors other programs had in the rounds; `None` where that is not known.
+    #[serde(default)]
+    pub others: Option<Spread>,
+    /// The machine and the day (UTC) it was measured on.
+    #[serde(default)]
+    pub machine: String,
+    #[serde(default)]
+    pub when: String,
     /// What to know when reading the numbers.
     pub notes: Vec<String>,
+    /// Why not to trust them; empty when nothing speaks against them.
+    #[serde(default)]
+    pub doubts: Vec<String>,
 }
 
-/// Whether the last three rounds of each kind lie within 5% of one another and the JVM compiled
-/// for less than 2% of the last: warm enough to measure.
+/// This machine, as rates are kept for: its processor and system.
+pub fn machine() -> String {
+    let run = |cmd: &str, args: &[&str]| {
+        let out = std::process::Command::new(cmd).args(args).output().ok()?;
+        Some(String::from_utf8_lossy(&out.stdout).into_owned())
+    };
+    let name = match std::env::consts::OS {
+        "windows" => {
+            run("reg", &["query", r"HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "/v", "ProcessorNameString"])
+                .and_then(|t| Some(t.split("REG_SZ").nth(1)?.to_string()))
+        }
+        "macos" => run("sysctl", &["-n", "machdep.cpu.brand_string"]),
+        _ => std::fs::read_to_string("/proc/cpuinfo")
+            .ok()
+            .and_then(|t| Some(t.lines().find(|l| l.starts_with("model name"))?.split(':').nth(1)?.to_string())),
+    };
+    let name = name.map(|n| n.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|n| !n.is_empty());
+    let cores = std::thread::available_parallelism().map_or(0, |n| n.get());
+    format!("{}, {cores} threads, {}", name.unwrap_or_else(|| std::env::consts::ARCH.into()), std::env::consts::OS)
+}
+
+/// The day it is, in UTC, as `2026-01-31`.
+pub fn today() -> String {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    date(since.map_or(0, |d| d.as_secs() / 86400) as i64)
+}
+
+/// The date so many days after 1970 began, by eras of 400 years that start in March.
+fn date(days: i64) -> String {
+    let z = days + 719_468;
+    let (era, of_era) = (z.div_euclid(146_097), z.rem_euclid(146_097));
+    let year = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
+    let of_year = of_era - (365 * year + year / 4 - year / 100);
+    let month = (5 * of_year + 2) / 153;
+    let day = of_year - (153 * month + 2) / 5 + 1;
+    let (month, next) = if month < 10 { (month + 3, 0) } else { (month - 9, 1) };
+    format!("{:04}-{month:02}-{day:02}", year + era * 400 + next)
+}
+
+/// Whether the JVM compiled for less than 2% of the last pair and the times have stopped falling:
+/// the last three rounds of each kind lie within 5% of one another, or, where the times are too
+/// noisy for that, the last five are no quicker than the five before by more than 2%.
 fn steady(rounds: &[(Round, Round)]) -> bool {
     let Some(last) = rounds.len().checked_sub(3).map(|n| &rounds[n..]) else { return false };
+    let level = |f: fn(&(Round, Round)) -> f64| {
+        let Some(from) = rounds.len().checked_sub(10) else { return false };
+        let median = |r: &[(Round, Round)]| Spread::of(&r.iter().map(f).collect::<Vec<_>>()).median;
+        median(&rounds[from + 5..]) >= 0.98 * median(&rounds[from..from + 5])
+    };
     let close = |f: fn(&(Round, Round)) -> f64| {
         let v: Vec<f64> = last.iter().map(f).collect();
         let (lo, hi) = (v.iter().copied().fold(f64::MAX, f64::min), v.iter().copied().fold(0.0, f64::max));
-        hi <= lo * 1.05
+        hi <= lo * 1.05 || level(f)
     };
     let (d, e) = &last[2];
     close(|r| r.0.whole()) && close(|r| r.1.whole()) && (d.jit_ms + e.jit_ms) * 1.0e6 < 0.02 * (d.wall + e.wall)
@@ -331,19 +416,19 @@ fn judge(plan: &Plan, round: &mut dyn FnMut(bool, bool) -> Result<Round>) -> Res
     }
     let warm = steady(&warming);
 
-    let (mut design, mut empty, mut spoilt) = (Vec::new(), Vec::new(), Vec::new());
-    while design.len() < plan.rounds as usize && design.len() + spoilt.len() < 2 * plan.rounds as usize {
+    let (mut design, mut empty, mut bad) = (Vec::new(), Vec::new(), Vec::new());
+    while design.len() < plan.rounds as usize && design.len() + bad.len() < 2 * plan.rounds as usize {
         let (d, e) = pair(false)?;
-        if d.disturbed() || e.disturbed() {
-            spoilt.push((d, e));
+        if spoilt(&d, &e) {
+            bad.push((d, e));
         } else {
             design.push(d);
             empty.push(e);
         }
     }
-    let disturbed = spoilt.len();
+    let disturbed = bad.len();
     let lacking = design.len() < plan.rounds as usize;
-    for (d, e) in spoilt.into_iter().take(plan.rounds as usize - design.len()) {
+    for (d, e) in bad.into_iter().take(plan.rounds as usize - design.len()) {
         design.push(d);
         empty.push(e);
     }
@@ -367,7 +452,7 @@ fn judge(plan: &Plan, round: &mut dyn FnMut(bool, bool) -> Result<Round>) -> Res
     let per_tick = |r: &Round, n: f64| n / r.ticks.len() as f64;
     let whole = Cost::of(&design, &empty, Round::whole);
 
-    let mut notes = Vec::new();
+    let (mut notes, mut doubts) = (Vec::new(), Vec::new());
     let mods: Vec<String> = first.mods.iter().map(|(m, v)| format!("{m} {v}")).collect();
     notes.push(match mods.len() {
         0 => "Measured with none of the mods that change how long work takes, such as Lithium.".to_string(),
@@ -375,19 +460,35 @@ fn judge(plan: &Plan, round: &mut dyn FnMut(bool, bool) -> Result<Round>) -> Res
     });
     notes.extend(first.missing.iter().map(|m| format!("{m}.")));
     if !warm {
-        notes.push(format!("The times had not settled after {} rounds of warming up.", warming.len()));
+        doubts.push(format!("The times had not settled after {} rounds of warming up.", warming.len()));
     }
-    if disturbed > 0 {
-        let kept = if lacking { "some had to be kept" } else { "they were run again" };
-        notes.push(format!("Other programs held up {disturbed} pairs of rounds; {kept}."));
+    if lacking {
+        doubts.push(format!("Other programs held up {disturbed} pairs of rounds, too many to run all of them again."));
+    } else if disturbed > 0 {
+        notes.push(format!("Other programs held up {disturbed} pairs of rounds; they were run again."));
     }
     if !whole.clear {
         notes.push("What the design adds to the whole tick is not told from noise.".to_string());
     }
-    let load = design.iter().chain(&empty).map(|r| r.load).fold(-1.0, f64::max);
-    if load > 0.75 * first.processors as f64 {
-        notes.push(format!("The machine was busy: a load of {load:.1} on {} processors.", first.processors));
+    let others: Vec<f64> = design.iter().chain(&empty).map(|r| r.others).collect();
+    let others = others.iter().all(|o| *o >= 0.0).then(|| Spread::of(&others));
+    match &others {
+        Some(o) => notes.push(format!(
+            "Other programs had {:.0}% of the {} processors meanwhile ({:.0}% to {:.0}%).",
+            100.0 * o.median,
+            first.processors,
+            100.0 * o.low,
+            100.0 * o.high
+        )),
+        None => doubts.push("The system does not tell whether other programs were busy meanwhile.".to_string()),
     }
+    if design.iter().chain(&empty).all(|r| r.wall < 250.0e6) {
+        notes.push(
+            "The rounds were too short to tell whether the server was kept waiting; give more ticks.".to_string(),
+        );
+    }
+    // The bench saves nothing, has no players and gives light no time of its own to be seen in.
+    notes.push("Saving chunks, light on its own thread and sending to players are not in these times.".to_string());
 
     Ok(Timing {
         whole,
@@ -402,7 +503,11 @@ fn judge(plan: &Plan, round: &mut dyn FnMut(bool, bool) -> Result<Round>) -> Res
         rounds: plan.rounds,
         java: first.java.clone(),
         mods: first.mods.clone(),
+        others,
+        machine: machine(),
+        when: today(),
         notes,
+        doubts,
     })
 }
 
@@ -439,7 +544,7 @@ mod tests {
 
     fn plan() -> Plan {
         let area = Area::new(Pos::new(0, 0, 0), Pos::new(1, 1, 1));
-        Plan { ticks: 8, rounds: 5, detail: 2, ..Plan::new(area) }
+        Plan { ticks: 8, rounds: 6, detail: 6, ..Plan::new(area) }
     }
 
     /// A round as the mod answers it, its ticks taking `ns`.
@@ -447,7 +552,7 @@ mod tests {
         let ticks: Vec<Value> = ns.iter().map(|&n| json!([n, n - 10, 10, 64, 0])).collect();
         json!({
             "parts": ["other", "block_entities"], "ticks": ticks, "items": [], "between_ns": 0, "clock_ns": 20.0,
-            "wall_ns": 1_000_000_000u64, "cpu_ns": 990_000_000u64, "gc_ms": 0, "jit_ms": 0, "load": 1.0,
+            "wall_ns": 1_000_000_000u64, "cpu_ns": 990_000_000u64, "gc_ms": 0, "jit_ms": 0, "others": 0.05,
             "processors": 8, "java": "HotSpot 25", "mods": { "lithium": "0.26" }, "missing": [],
         })
     }
@@ -470,7 +575,9 @@ mod tests {
         assert_eq!((t.whole.added.median, t.whole.clear), (100.0, true));
         assert_eq!((t.whole.design.median, t.whole.empty.median, t.longest), (200.0, 100.0, 900.0));
         assert_eq!(t.parts["block_entities"].design.median, 10.0);
-        assert_eq!(t.notes, ["The times include what these mods save or add: lithium 0.26."]);
+        assert_eq!(t.notes[0], "The times include what these mods save or add: lithium 0.26.");
+        assert_eq!(t.notes[1], "Other programs had 5% of the 8 processors meanwhile (5% to 5%).");
+        assert_eq!((t.notes.len(), t.doubts.len()), (3, 0), "{:?} {:?}", t.notes, t.doubts);
     }
 
     #[test]
@@ -500,15 +607,18 @@ mod tests {
         // The first twelve rounds fall from ten times the time they settle at.
         let cold = |n: usize| if n <= 12 { 1000 - 75 * n as u64 } else { 100 };
         let t = run(|n, _, _| answer(&[cold(n); 8]));
-        assert_eq!((t.whole.design, t.notes.len()), (Spread { median: 100.0, low: 100.0, high: 100.0 }, 2));
-        let never = run(|n, _, _| answer(&[if n.div_ceil(2) % 2 == 0 { 100 } else { 200 }; 8]));
-        assert!(never.notes.iter().any(|n| n.contains("had not settled after 40 rounds")), "{:?}", never.notes);
+        assert_eq!((t.whole.design, t.doubts.len()), (Spread { median: 100.0, low: 100.0, high: 100.0 }, 0));
+        let never = run(|n, _, _| answer(&[1_000_000 / n as u64; 8]));
+        assert!(never.doubts.iter().any(|n| n.contains("had not settled after 40 rounds")), "{:?}", never.doubts);
+        // Noise that goes up and down for ever is no warming up.
+        let noisy = run(|n, _, _| answer(&[if n.div_ceil(2) % 2 == 0 { 100 } else { 120 }; 8]));
+        assert_eq!(noisy.doubts, Vec::<String>::new());
         let compiling = run(|_, _, _| {
             let mut v = answer(&[100; 8]);
             v["jit_ms"] = json!(30);
             v
         });
-        assert!(compiling.notes.iter().any(|n| n.contains("had not settled")));
+        assert!(compiling.doubts.iter().any(|n| n.contains("had not settled")));
     }
 
     #[test]
@@ -524,6 +634,42 @@ mod tests {
         });
         assert_eq!(t.whole.added, Spread { median: 50.0, low: 50.0, high: 50.0 });
         assert!(t.notes.contains(&"Other programs held up 1 pairs of rounds; they were run again.".to_string()));
+    }
+
+    /// Another server that is always there does not spoil a round; one that takes a third of the
+    /// machine, or comes and goes between the rounds of a pair, does.
+    #[test]
+    fn a_busy_machine_is_told_of() {
+        let with = |others: fn(usize) -> f64| {
+            run(move |n, design, _| {
+                let mut v = answer(&[if design { 150 } else { 100 }; 8]);
+                v["others"] = json!(others(n));
+                v
+            })
+        };
+        assert_eq!(with(|_| 0.08).doubts, Vec::<String>::new());
+        for t in [with(|_| 0.33), with(|n| if n % 2 == 0 { 0.02 } else { 0.2 })] {
+            assert!(t.doubts.iter().any(|d| d.contains("held up 12 pairs of rounds, too many")), "{:?}", t.doubts);
+        }
+        assert!(with(|_| -1.0).doubts[0].contains("does not tell"));
+    }
+
+    /// Ten throws of a coin fall 9 to 1 or further apart 22 times in 1024, and 8 to 2 or further
+    /// 112 times.
+    #[test]
+    fn a_difference_is_clear_when_chance_does_not_explain_it() {
+        let diffs = |below: usize, n: usize| (0..n).map(|i| if i < below { -1.0 } else { 5.0 }).collect::<Vec<f64>>();
+        assert!(one_sided(&diffs(1, 10)) && one_sided(&diffs(9, 10)) && one_sided(&diffs(0, 6)));
+        assert!(!one_sided(&diffs(2, 10)) && !one_sided(&diffs(0, 5)) && !one_sided(&[0.0; 20]) && !one_sided(&[]));
+    }
+
+    #[test]
+    fn days_become_dates() {
+        let days = [(0, "1970-01-01"), (11_016, "2000-02-29"), (11_017, "2000-03-01"), (20_819, "2027-01-01")];
+        for (n, want) in days {
+            assert_eq!(date(n), want);
+        }
+        assert!(machine().contains("threads"));
     }
 
     #[test]

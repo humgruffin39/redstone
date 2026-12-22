@@ -74,6 +74,8 @@ public final class Timing {
 
     private static final com.sun.management.ThreadMXBean THREAD =
         (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+    private static final com.sun.management.OperatingSystemMXBean SYSTEM =
+        (com.sun.management.OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
     private static final List<GarbageCollectorMXBean> COLLECTORS = ManagementFactory.getGarbageCollectorMXBeans();
     private static long allocated;
     private static long collections;
@@ -101,6 +103,9 @@ public final class Timing {
         cpuFrom = 0;
         wallFrom = 0;
         ticking = false;
+        // Both count from when they were last asked, so what came before the round is dropped here.
+        SYSTEM.getCpuLoad();
+        SYSTEM.getProcessCpuLoad();
         on = true;
         return new JsonObject();
     }
@@ -109,6 +114,8 @@ public final class Timing {
     static JsonElement take() {
         on = false;
         ticking = false;
+        double all = SYSTEM.getCpuLoad();
+        double mine = SYSTEM.getProcessCpuLoad();
         JsonObject r = new JsonObject();
         JsonArray parts = new JsonArray();
         for (String p : PARTS) {
@@ -149,7 +156,8 @@ public final class Timing {
         r.addProperty("gc_count", collections() - collections);
         r.addProperty("gc_ms", collectionMs() - collectionMs);
         r.addProperty("jit_ms", compileMs() - compileMs);
-        r.addProperty("load", ManagementFactory.getOperatingSystemMXBean().getSystemLoadAverage());
+        // The part of all processors that other programs had, below 0 where the system does not tell.
+        r.addProperty("others", all >= 0 && mine >= 0 ? Math.max(0, all - mine) : -1);
         r.addProperty("processors", Runtime.getRuntime().availableProcessors());
         r.addProperty("java", System.getProperty("java.vm.name") + " " + System.getProperty("java.version"));
         JsonObject mods = new JsonObject();

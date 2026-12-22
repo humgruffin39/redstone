@@ -1,6 +1,6 @@
 //! Times designs on a real server. Slow and need Java, so they run only when asked:
 //! `cargo test --release -p rdk-real --test timing -- --ignored --nocapture --test-threads=1`.
-//! Nothing else should run on the machine meanwhile.
+//! Nothing else should run on the machine meanwhile; each test prints what speaks against its times.
 
 use rdk_core::{Area, Pos};
 use rdk_real::timing::{Plan, Standing, Timing, measure};
@@ -35,6 +35,9 @@ fn time(server: &mut Server, name: &str, row: Row) -> Timing {
     server.call("set", json!({ "blocks": blocks, "update": false })).unwrap();
     let mut rig = Standing::new(server, area).unwrap();
     let t = measure(server, &mut rig, &Plan::new(area)).unwrap();
+    if !t.doubts.is_empty() {
+        eprintln!("== {name}: DOUBTFUL, run it again when the machine is idle: {:?}", t.doubts);
+    }
     let short = Timing { singles: t.singles.iter().take(5).cloned().collect(), ..t.clone() };
     eprintln!("== {name}\n{}", serde_json::to_string_pretty(&short).unwrap());
     t
@@ -74,4 +77,8 @@ fn times_hoppers() {
     assert!(clocks.singles.iter().any(|s| s.kind == "block_entity" && s.what == "hopper" && s.pos.is_some()));
     let added = clocks.parts["block_entities"];
     assert!(added.clear && added.added.median > 0.0, "{added:?}");
+    // Nothing adds nothing: what it is said to add is the least that can be told at all.
+    let least = nothing.whole.added;
+    eprintln!("nothing adds {:.0} ns, {:.0} to {:.0}", least.median, least.low, least.high);
+    assert!(clocks.whole.added.median > 3.0 * least.median.abs(), "{least:?} of {:?}", clocks.whole.added);
 }
