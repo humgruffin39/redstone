@@ -113,8 +113,9 @@ impl Sim {
         let amplifier = i32::from(levels >= 4 && secondary == Some(primary));
         let duration = (9 + levels * 2) * 20;
         let [x, y, z] = [pos.x, pos.y, pos.z].map(f64::from);
-        // The box reaches up by the level's height, past where the simulator's data ends.
-        let area = [x - range, y - range, z - range, x + 1.0 + range, f64::INFINITY, z + 1.0 + range];
+        // `expandTowards(0.0, level.getHeight(), 0.0)`.
+        let top = y + 1.0 + range + f64::from(self.dimension_type().height);
+        let area = [x - range, y - range, z - range, x + 1.0 + range, top, z + 1.0 + range];
         let players = self.entities_in(&area, |e| matches!(&e.kind, EntityKind::Living(l) if l.player.is_some()));
         let mut give = |effect: &str, amplifier: i32| {
             let Some(id) = EFFECTS.iter().find(|e| e.id == effect).map(|e| e.id) else { return };
