@@ -385,6 +385,35 @@ fn a_value_changes_from_round_to_round() {
 }
 
 #[test]
+fn somebody_in_a_machine_is_watched() {
+    let mut c = Client::start(true);
+    c.good("world", json!({ "action": "create", "world": "w" }));
+    let ops = json!([{ "do": "fill", "from": [0, 64, 0], "to": [4, 64, 4], "state": "stone" },
+        { "do": "summon", "entity": "mannequin", "pos": [1.5, 65, 1.5] },
+        { "do": "summon", "entity": "pig", "pos": [3.5, 65, 3.5], "nbt": "{NoAI:1b}" }, { "do": "tick", "n": 5 }]);
+    has(&c.good("act", json!({ "world": "w", "ops": ops })), &["summon pig: with NoAI it does not fall when its floor goes"]);
+    let well = |who: &str| json!({ "check": { "entity": who, "in": [[0, 60, 0], [4, 68, 4]], "health": 10, "feet": 65, "stuck": false }, "hold": 40 });
+    let test = |who: &str, doing: Value| json!({ "world": "w", "changes": 0, "cases": [{ "name": "well", "do": [doing], "expect": [well(who)] }] });
+    let set = |at: [i32; 3], state: &str| json!({ "do": "set", "at": at, "state": state });
+    let quiet = c.good("test", test("mannequin", set([4, 65, 4], "stone")));
+    has(&quiet, &["1 of 1 cases pass, 1 only HELD", "\nHELD well"]);
+    has(&c.good("test", test("mannequin", set([1, 64, 1], "air"))), &["FAIL well", "held at t+0 but not at t+", "0 of 1 mannequin in ", "feet at 1.500 64.", ", health 20"]);
+    // Its eyes are 1.62 above its feet.
+    has(&c.good("test", test("mannequin", set([1, 66, 1], "stone"))), &["not by t+0: 0 of 1 mannequin", "feet at 1.500 65.000 1.500, health 20, eyes in a block"]);
+    let hurt = json!({ "do": "command", "cmd": "damage @e[type=mannequin,limit=1] 15" });
+    has(&c.good("test", test("mannequin", hurt)), &["FAIL well", ", health 5"]);
+    // One without its AI hangs in the air.
+    has(&c.good("test", test("pig", set([3, 64, 3], "air"))), &["\nHELD well"]);
+    let mut moved = test("mannequin", set([4, 65, 4], "stone"));
+    (moved["vary"], moved["vary_by"]) = (20.into(), json!(["move"]));
+    has(&c.good("test", moved), &["varied: passes in all "]);
+    let blocks = json!({ "world": "w", "cases": [{ "name": "a", "expect": [{ "check": { "at": [0, 64, 0], "feet": 3 } }] }] });
+    has(&c.bad("test", blocks), &["are asked of an `entity`"]);
+    has(&c.bad("test", test("player", set([4, 65, 4], "stone"))), &["such as a summoned mannequin"]);
+    c.end();
+}
+
+#[test]
 fn values_are_tried_each_with_each() {
     let mut c = Client::start(true);
     c.good("world", json!({ "action": "create", "world": "w" }));
@@ -483,7 +512,7 @@ fn a_case_is_tried_in_other_ways_too() {
     has(
         &told,
         &[
-            "2 of 2 cases pass; 1 BREAK when varied",
+            "2 of 2 cases pass, 1 only HELD (true before `do` too); 1 BREAK when varied",
             "varied: passes in all ",
             "varied: BREAKS in ",
             "  late: do[2] by -2; do[2] by +1; do[2] by +2; do[2] by +3; do[2] by +4 (5 of 6 tried)",
@@ -492,7 +521,7 @@ fn a_case_is_tried_in_other_ways_too() {
     );
     assert!(!told.contains("  turn") && !told.contains("  x"), "{told}");
     let told = c.good("test", json!({ "world": "w", "vary": 200, "vary_by": ["turn", "seed"], "cases": cases }));
-    has(&told, &["2 of 2 cases pass\n", "varied: passes in all 39 ways"]);
+    has(&told, &["2 of 2 cases pass, 1 only HELD (true before `do` too)\n", "varied: passes in all 39 ways"]);
     let named = json!([{ "name": "a", "do": [{ "do": "command", "cmd": "setblock 0 70 0 stone" }],
                          "expect": [{ "check": { "at": [0, 70, 0], "is": "stone" } }] }]);
     has(
@@ -530,7 +559,7 @@ fn a_test_does_not_pass_for_nothing() {
         "expect": [{ "check": { "at": [4, 65, 0], "is": "redstone_lamp[lit=false]" }, "hold": 9 }] });
     has(
         &c.good("test", test(beside, none.clone())),
-        &["1 of 1 cases pass; in 1 a step of `do` FAILED\nheld before `do` as well", "air does not react to that"],
+        &["1 of 1 cases pass, 1 only HELD (true before `do` too); ", "in 1 a step of `do` FAILED\nHELD a\n", "air does not react to that"],
     );
     let late = json!({ "name": "a", "do": [press, { "do": "until", "check": lit["check"], "max": 3 }, { "do": "tick", "n": 9 }],
         "expect": [lit] });
@@ -546,7 +575,7 @@ fn a_test_does_not_pass_for_nothing() {
     let named = json!({ "name": "a", "with": { "v": ["true", "false"] }, "do": [press], "expect": [{ "check": "lamp", "within": 4 }] });
     let checks = json!({ "checks": { "lamp": { "at": [4, 65, 0], "is": "redstone_lamp[lit=$v]" }, "other": { "at": [0, 64, 0], "is": "air" } } });
     let told = c.good("test", test(named, checks));
-    has(&told, &["2 of 2 cases pass\nno case asks for these `checks`: other\n"]);
+    has(&told, &["2 of 2 cases pass, 1 only HELD (true before `do` too)\nno case asks for these `checks`: other\n"]);
 
     let case = json!({ "name": "a", "do": [press], "expect": [lit] });
     let by = |kind: &str| json!({ "vary": 50, "vary_by": [kind] });
@@ -588,7 +617,7 @@ fn a_varied_world_keeps_its_bystander_and_its_hour() {
         { "name": "night", "do": [{ "do": "tick", "n": 41 }],
             "expect": [{ "check": { "at": [4, 65, 4], "is": "daylight_detector[power=11]" } }] }]);
     let told = c.good("test", json!({ "world": "w", "vary": 12, "vary_by": ["turn", "move"], "cases": cases }));
-    has(&told, &["2 of 2 cases pass\n"]);
+    has(&told, &["2 of 2 cases pass, 1 only HELD", "\nHELD night\n"]);
     assert_eq!(told.matches("varied: passes in all 12 ways").count(), 2, "{told}");
     c.end();
 }

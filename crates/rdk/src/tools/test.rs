@@ -26,7 +26,7 @@ pub const TOOL: Tool = Tool {
         `with` makes many cases of one: {\"name\":\"a second press\",\"with\":{\"k\":{\"from\":1,\"to\":40}},\"do\":[...{\"do\":\"tick\",\"n\":\"$k\"}...]} \
         runs it for each k; a list, [3,10,18], does too, and `within`, `hold` and what is asked may hold \"$k\" as well. \
         [{\"k\":{..}},{\"gap\":{..}},{\"at\":[[0,65,0],[0,65,4]]}] tries each with each, such as two presses at every distance; \
-        those that fail are told as ranges, k=5..9, gap=2..6. \
+        those that fail are told as ranges, k=5..9, gap=2..6. HELD in place of PASS: it was true before `do` already. \
         With `vary`, each case that passes is run again that many ways, on several threads: the machine pasted afresh as from a file and turned, mirrored, moved to \
         other places, with other random numbers, at other game times, with actions some ticks early or late, with the server restarted \
         halfway. It tells which of these break it and where that run first goes another way. This takes the place of loading a saved file \
@@ -123,7 +123,7 @@ fn run(app: &mut App, args: Value) -> Result<String> {
     let (mut broken, mut unvaried, mut refused, mut uncopied) = (0, 0, 0, 0);
     let mut asked: BTreeSet<String> = BTreeSet::new();
     // Cases in which nothing that is expected had to come about.
-    let mut idle: Vec<String> = Vec::new();
+    let mut idle = 0;
     for case in a.cases {
         if case.expect.is_empty() {
             bail!("case `{}` expects nothing", case.name);
@@ -165,7 +165,7 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             }
             // What chance decided is for those who look into it; what is not copied puts a result in doubt.
             let lacking = notes(&b, b.told, 5, true);
-            let mut done = Ran { refused, held: good && held, uncopied: !lacking.is_empty(), ..Ran::default() };
+            let mut done = Ran { refused, uncopied: !lacking.is_empty(), ..Ran::default() };
             if leads || a.all_notes {
                 let known: Vec<&str> = lacking.lines().collect();
                 let new = notes(&b, b.told, 5, false);
@@ -185,7 +185,7 @@ fn run(app: &mut App, args: Value) -> Result<String> {
                     }
                 }
             }
-            Ok(Ran { row: Row { good, lines, detail }, ..done })
+            Ok(Ran { row: Row { good, held: good && held, lines, detail }, ..done })
         })?;
         let count = |what: fn(&Ran) -> bool| ran.iter().filter(|r| what(r)).count();
         let good_ones = count(|r| r.row.good);
@@ -194,11 +194,14 @@ fn run(app: &mut App, args: Value) -> Result<String> {
         refused += count(|r| r.refused);
         uncopied += count(|r| r.uncopied);
         passed += good_ones;
-        if count(|r| r.held) == rounds.len() {
-            idle.push(case.name.clone());
-        }
+        let held = count(|r| r.row.held);
+        idle += held;
         all += rounds.len();
-        let word = if good_ones == rounds.len() { "PASS" } else { "FAIL" };
+        let word = match rounds.len() {
+            n if n > good_ones => "FAIL",
+            n if n == held => "HELD",
+            _ => "PASS",
+        };
         let mut rows: Vec<Row> = ran.into_iter().map(|r| r.row).collect();
         if several {
             // A later round may have been the first to fail for a while.
@@ -220,15 +223,16 @@ fn run(app: &mut App, args: Value) -> Result<String> {
         (_, b, 0) => format!("; {b} BREAK when varied"),
         (_, b, u) => format!("; {b} BREAK when varied, {u} could not be varied"),
     };
-    let mut head = format!("{passed} of {all} cases pass{varied}{empty}");
+    let mut head = format!("{passed} of {all} cases pass");
+    if idle > 0 {
+        head += &format!(", {idle} only HELD (true before `do` too)");
+    }
+    head += &format!("{varied}{empty}");
     if refused > 0 {
         head += &format!("; in {refused} a step of `do` FAILED");
     }
     if uncopied > 0 {
         head += &format!("; {uncopied} met what the simulator does not copy, so check on `real`");
-    }
-    if !idle.is_empty() {
-        head += &format!("\nheld before `do` as well, so these only tell that nothing broke it: {}", listed(&idle));
     }
     let unasked: Vec<String> = a.checks.into_keys().filter(|c| !asked.contains(c)).collect();
     if !unasked.is_empty() {
@@ -246,7 +250,6 @@ fn run(app: &mut App, args: Value) -> Result<String> {
 struct Ran {
     row: Row,
     refused: bool,
-    held: bool,
     uncopied: bool,
     broken: bool,
     unvaried: bool,

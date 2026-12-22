@@ -18,9 +18,21 @@ type Part = Vec<(usize, usize)>;
 #[derive(Default)]
 pub struct Row {
     pub good: bool,
+    /// Whether what is asked held before anything was done.
+    pub held: bool,
     pub lines: Vec<String>,
     /// What is told of the first of several like it only.
     pub detail: Vec<String>,
+}
+
+impl Row {
+    pub fn word(&self) -> &'static str {
+        match (self.good, self.held) {
+            (false, _) => "FAIL",
+            (true, true) => "HELD",
+            (true, false) => "PASS",
+        }
+    }
 }
 
 /// What the cases of one `with` came to, those alike together; `rows` go with the last axis fastest.
@@ -28,17 +40,17 @@ pub fn grouped(axes: &[Axis], rows: &[Row]) -> Vec<String> {
     let blank = |r: &Row| r.lines.iter().map(|l| pieces(l).0.join("#")).collect::<Vec<_>>().join("\n");
     let exact: std::collections::BTreeSet<&[String]> = rows.iter().filter(|r| r.good).map(|r| &r.lines[..]).collect();
     let fine = exact.len() <= MOST_ALIKE;
-    let mut groups: BTreeMap<(bool, String), Vec<usize>> = BTreeMap::new();
+    let mut groups: BTreeMap<(bool, bool, String), Vec<usize>> = BTreeMap::new();
     for (i, r) in rows.iter().enumerate() {
         let key = if r.good && fine { r.lines.join("\n") } else { blank(r) };
-        groups.entry((r.good, key)).or_default().push(i);
+        groups.entry((r.good, r.held, key)).or_default().push(i);
     }
     let mut groups: Vec<Vec<usize>> = groups.into_values().collect();
     groups.sort_by_key(|g| g[0]);
     let mut out = Vec::new();
     for all in groups {
         let first = &rows[all[0]];
-        let word = if first.good { "PASS" } else { "FAIL" };
+        let word = first.word();
         let head = format!("  {word} {}", places(axes, &all));
         let mut lines: Vec<String> = (0..first.lines.len())
             .map(|k| joined(&all.iter().map(|i| rows[*i].lines[k].as_str()).collect::<Vec<_>>()))
@@ -240,7 +252,7 @@ mod tests {
                 let (a, b) = (value(0, s[0].0), value(1, s[1].0));
                 let good = !fails(a, b);
                 let lines = vec![if good { "met".into() } else { format!("not by t+{b}: 4 -65 0 is off") }];
-                Row { good, lines, detail: Vec::new() }
+                Row { good, lines, ..Row::default() }
             })
             .collect();
         grouped(axes, &rows)
