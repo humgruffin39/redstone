@@ -55,6 +55,7 @@ pub mod kinds;
 mod player;
 pub(crate) mod melee;
 mod player_attack;
+mod player_glide;
 mod player_move;
 pub(crate) mod player_sleep;
 mod player_items;

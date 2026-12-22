@@ -545,6 +545,9 @@ impl Sim {
         } else {
             self.living_mut(i).no_jump_delay = 0;
         }
+        if player {
+            self.player_glide_tick(i);
+        }
         let l = self.living(i);
         let input = [l.xxa as f64, l.yya as f64, l.zza as f64];
         if l.has_effect("minecraft:slow_falling") || l.has_effect("minecraft:levitation") {

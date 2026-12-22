@@ -445,8 +445,11 @@ impl Sim {
     // Entities.
 
     /// `FireworkRocketItem.useOn`: a rocket goes off a little out from the face clicked. (A player
-    /// gliding would keep it; here none glides.)
+    /// gliding keeps it.)
     fn firework_use_on(&mut self, held: &Stack, face: Dir, hit: [f64; 3]) -> UseResult {
+        if self.actor().is_some_and(|p| self.is_gliding(p)) {
+            return UseResult::Pass;
+        }
         let v = face.vec();
         let at = [hit[0] + v.x as f64 * 0.15, hit[1] + v.y as f64 * 0.15, hit[2] + v.z as f64 * 0.15];
         let i = self.new_firework(held.clone(), at);

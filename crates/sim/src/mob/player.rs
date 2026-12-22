@@ -69,6 +69,8 @@ pub struct PlayerState {
     /// `autoSpinAttackTicks`, `autoSpinAttackDmg` and `autoSpinAttackItemStack`, while a riptide
     /// trident carries it.
     pub(crate) spin_attack: Option<(i32, f32, Stack)>,
+    /// `fallFlyTicks` while it glides (`isFallFlying`).
+    pub(crate) gliding: Option<i32>,
     /// `ServerPlayer.respawnConfig`, set by a bed.
     pub respawn: Option<super::player_sleep::Respawn>,
     /// Whether the server put it elsewhere this tick, which its client follows.
@@ -178,6 +180,7 @@ impl Sim {
             swing_ticks: 0,
             sleep_counter: 0,
             spin_attack: None,
+            gliding: None,
             respawn: None,
             teleported: false,
             digging: Default::default(),
@@ -349,8 +352,8 @@ impl Sim {
             return;
         }
         let Some(p) = self.player_state(i) else { return };
-        // `Pose.SPIN_ATTACK` is as big as swimming.
-        let wanted = if p.swimming || p.spin_attack.is_some() {
+        // `Pose.FALL_FLYING` and `SPIN_ATTACK` are as big as swimming.
+        let wanted = if p.swimming || p.gliding.is_some() || p.spin_attack.is_some() {
             PlayerPose::Swimming
         } else if p.crouching {
             PlayerPose::Crouching

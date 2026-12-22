@@ -131,6 +131,7 @@ impl Sim {
             }
             _ if crate::boat::is_boat(&held.item) => self.use_boat(i, held),
             _ if id.ends_with("_spawn_egg") => self.use_spawn_egg(i, held),
+            "glass_bottle" => self.use_glass_bottle(i),
             "snowball" => self.use_throwable(i, held, Throwable::Snowball, 0.0, 1.5),
             "egg" | "blue_egg" | "brown_egg" => self.use_throwable(i, held, Throwable::Egg, 0.0, 1.5),
             "ender_pearl" => self.use_throwable(i, held, Throwable::EnderPearl, 0.0, 1.5),
@@ -174,7 +175,7 @@ impl Sim {
                 self.note(here, "opens a book, whose screen is not simulated");
                 UseResult::Success
             }
-            // `FireworkRocketItem.use` acts for a gliding player only, and none glides here.
+            "firework_rocket" => self.use_firework_gliding(i, held),
             "fishing_rod" => self.use_fishing_rod(i, hand, held),
             "warped_fungus_on_a_stick" | "carrot_on_a_stick" => self.use_food_on_a_stick(i, hand, held),
             "ender_eye" => {
@@ -286,6 +287,41 @@ impl Sim {
             let empty = self.stack_of("minecraft:bucket");
             self.hand_fill(empty, true);
         }
+        UseResult::Success
+    }
+
+    /// `BottleItem.use`: fills with the dragon's breath of a cloud by the player, or with the water
+    /// source it looks at.
+    fn use_glass_bottle(&mut self, i: usize) -> UseResult {
+        let area = crate::mob::sensing::inflate(&self.entities[i].aabb(), 2.0, 2.0, 2.0);
+        let of_dragon = |o: Option<u64>| {
+            let o = o.and_then(|u| self.index_of(u));
+            o.is_some_and(|o| self.is_living(o) && self.living(o).id == "minecraft:ender_dragon")
+        };
+        let cloud = self
+            .entities_in(&area, |e| e.alive && matches!(e.kind, EntityKind::AreaEffectCloud(_)) && of_dragon(e.owner))
+            .first()
+            .copied();
+        let by = Some(self.actor_source());
+        if let Some(c) = cloud {
+            if let EntityKind::AreaEffectCloud(c) = &mut self.entities[c].kind {
+                c.radius = (c.radius - 0.5).clamp(0.0, 32.0);
+            }
+            let at = self.entities[i].pos;
+            self.game_event(GameEvent::FluidPickup, at, Context::of(by, None));
+            let breath = self.stack_of("minecraft:dragon_breath");
+            self.hand_fill(breath, true);
+            return UseResult::Success;
+        }
+        let hit = self.player_pov_hit(i, PickFluid::SourceOnly);
+        let water = !hit.miss && self.fluid_at(hit.pos).is_some_and(|f| f.kind == FluidKind::Water);
+        if !water || !self.border.contains_block(hit.pos) {
+            return UseResult::Pass;
+        }
+        self.game_event_at(GameEvent::FluidPickup, hit.pos, Context::of(by, None));
+        let water = "{\"minecraft:potion_contents\":{potion:\"minecraft:water\"}}";
+        let bottle = Stack { components: Some(water.into()), ..self.stack_of("minecraft:potion") };
+        self.hand_fill(bottle, true);
         UseResult::Success
     }
 
@@ -458,7 +494,7 @@ impl Sim {
     }
 
     /// `ItemStack.nextDamageWillBreak`.
-    fn next_damage_will_break(&self, st: &Stack) -> bool {
+    pub(crate) fn next_damage_will_break(&self, st: &Stack) -> bool {
         let max = self.p.data.item(&st.item).map_or(0, |it| it.max_damage);
         max > 0 && crate::mob::equipment::damage_value(st) >= max - 1
     }

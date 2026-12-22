@@ -60,8 +60,9 @@ pub enum EntityKind {
     EyeOfEnder { stack: Stack, target: Option<[f64; 3]>, life: i32, survive: bool },
     /// `FishingHook`, a fishing bobber.
     FishingBobber(crate::fishing::Hook),
-    /// `FireworkRocketEntity`: its item, `life`, `lifetime` and whether it was shot at an angle.
-    Firework { stack: Stack, life: i32, lifetime: i32, at_angle: bool },
+    /// `FireworkRocketEntity`: its item, `life`, `lifetime`, whether it was shot at an angle and
+    /// the entity it is stuck to.
+    Firework { stack: Stack, life: i32, lifetime: i32, at_angle: bool, attached: Option<u64> },
     /// `PrimedTnt`: the fuse, `explosionPower`, and whether its owner (the indirect source of its
     /// explosion) is a player.
     PrimedTnt { fuse: i32, power: f32, by_player: bool },

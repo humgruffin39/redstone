@@ -522,7 +522,7 @@ impl Sim {
     /// dispensers and crossbows make them): a little sideways drift and its flight time drawn.
     pub(crate) fn new_firework(&mut self, one: Stack, at: [f64; 3]) -> usize {
         let flight = 1 + fireworks_of(&one).map_or(0, |f| f.0);
-        let kind = EntityKind::Firework { stack: one, life: 0, lifetime: 0, at_angle: true };
+        let kind = EntityKind::Firework { stack: one, life: 0, lifetime: 0, at_angle: true, attached: None };
         let i = self.add_entity(kind, at, [0.0; 3]);
         let r = &mut self.entities[i].random;
         // RANDOM: this.random.triangle(0.0, 0.002297) for x, then for z.
@@ -960,17 +960,21 @@ impl Sim {
     /// `FireworkRocketEntity.tick` for a rocket on its own.
     fn firework_tick(&mut self, i: usize) {
         self.projectile_base_tick(i);
-        let at_angle = matches!(self.entities[i].kind, EntityKind::Firework { at_angle: true, .. });
-        if !at_angle {
+        let EntityKind::Firework { at_angle, attached, .. } = self.entities[i].kind else { return };
+        if let Some(j) = attached.and_then(|u| self.index_of(u)) {
+            self.firework_carries(i, j);
+        } else if attached.is_none() && !at_angle {
             let h = if self.entities[i].horizontal_collision { 1.0 } else { 1.15 };
             let v = self.entities[i].vel;
             self.entities[i].vel = [v[0] * h, v[1] * 1.0 + 0.04, v[2] * h];
         }
         let movement = self.entities[i].vel;
         let hit = self.hit_on_move_vector(i);
-        self.entity_move(i, movement);
-        self.projectile_effects(i);
-        self.entities[i].vel = movement;
+        if attached.is_none() {
+            self.entity_move(i, movement);
+            self.projectile_effects(i);
+            self.entities[i].vel = movement;
+        }
         if !self.entities[i].no_physics && self.entities[i].alive && !hit.miss() {
             self.hit_target_or_deflect(i, hit);
         }
@@ -998,12 +1002,12 @@ impl Sim {
 
     /// `FireworkRocketEntity.dealExplosionDamage`: a rocket with explosions hurts every living
     /// entity within five blocks that it sees at its feet or its middle, by 5 and 2 for each
-    /// explosion, less with distance (`fireworks(this, owner)`). Rockets stuck to an entity are
-    /// not made in the simulator.
+    /// explosion, less with distance (`fireworks(this, owner)`), and the entity it is stuck to in
+    /// full.
     fn firework_damage(&mut self, i: usize) {
-        let n = match &self.entities[i].kind {
-            EntityKind::Firework { stack, .. } => fireworks_of(stack).map_or(0, |f| f.1),
-            _ => 0,
+        let (n, attached) = match &self.entities[i].kind {
+            EntityKind::Firework { stack, attached, .. } => (fireworks_of(stack).map_or(0, |f| f.1), *attached),
+            _ => (0, None),
         };
         if n == 0 {
             return;
@@ -1014,8 +1018,12 @@ impl Sim {
         let targets = self.entities_in(&area, |e| matches!(e.kind, EntityKind::Living(_)));
         let ctx = self.coll_ctx(i);
         let owner = self.projectile_owner(i);
+        if let Some(j) = attached.and_then(|u| self.index_of(u)) {
+            let src = self.source_from(i, "minecraft:fireworks", owner);
+            self.hurt_with(j, &src, amount);
+        }
         for t in targets {
-            if !self.entities[t].alive || dist_sqr(rocket, self.entities[t].pos) > 25.0 {
+            if !self.entities[t].alive || attached == Some(self.entities[t].uid) || dist_sqr(rocket, self.entities[t].pos) > 25.0 {
                 continue;
             }
             let p = self.entities[t].pos;

@@ -21,10 +21,16 @@ impl Sim {
         }
         let start = self.entities[i].pos;
         let step = [at[0] - start[0], at[1] - start[1], at[2] - start[2]];
-        // `shouldCheckPlayerMovement`: more than 10 blocks past its speed is too quick.
+        // `shouldCheckPlayerMovement`: more than 10 blocks past its speed is too quick, and
+        // for a glider more than 17.
         let v = self.entities[i].vel;
         let sqr = |v: [f64; 3]| v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
-        if sqr(step) - sqr(v) > 100.0 && self.rule_on("player_movement_check", true) {
+        let glides = self.is_gliding(i);
+        let limit = if glides { 300.0 } else { 100.0 };
+        if sqr(step) - sqr(v) > limit
+            && self.rule_on("player_movement_check", true)
+            && (!glides || self.rule_on("elytra_movement_check", true))
+        {
             return false;
         }
         let old_box = self.entities[i].aabb();
@@ -65,7 +71,7 @@ impl Sim {
         let e = &self.entities[i];
         let in_liquid = e.vel[1] < 1.0e-5f32 as f64 && (e.in_water > 0.0 || e.in_lava > 0.0);
         let spins = self.player_state(i).is_some_and(|p| p.spin_attack.is_some());
-        if on_ground || in_liquid || self.on_climbable(i) || self.is_spectator(i) || spins {
+        if on_ground || in_liquid || self.on_climbable(i) || self.is_spectator(i) || spins || self.is_gliding(i) {
             self.try_reset_impulse(i);
         }
         true

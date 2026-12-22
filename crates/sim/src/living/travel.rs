@@ -119,6 +119,9 @@ impl Sim {
             return c;
         }
         let p = self.entities[i].block_pos();
+        if self.is_gliding(i) && self.p.info(self.get(p)).has_tag("minecraft:can_glide_through") {
+            return false;
+        }
         let climb = self.climbable_at(p);
         if climb {
             self.living_mut(i).last_climbable = Some(p);

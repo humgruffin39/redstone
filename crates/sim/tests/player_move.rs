@@ -3,7 +3,8 @@
 
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Pos};
-use rdk_sim::{PlayerOptions, Rules, Sim};
+use rdk_sim::mob::equipment::damage_value;
+use rdk_sim::{EntityKind, PlayerOptions, Rules, Sim, Slot, UseResult};
 use std::sync::{Arc, OnceLock};
 
 fn data() -> Arc<GameData> {
@@ -78,4 +79,32 @@ fn a_player_is_hurt_by_a_fall() {
         sim.run(1);
     }
     assert_eq!(sim.living_by_id(p).unwrap().health, 13.0);
+}
+
+/// `updateFallFlying`: every 20 ticks of gliding wear the elytra by one, a rocket used in the air
+/// goes along with the player, and landing ends it.
+#[test]
+fn a_player_glides_with_an_elytra() {
+    let (mut sim, p) = sim();
+    assert!(!sim.player_start_gliding(p));
+    sim.move_player(p, [0.5, 40.0, 0.5]);
+    assert!(!sim.player_start_gliding(p), "without an elytra");
+    let elytra = sim.held("elytra");
+    sim.living_by_id_mut(p).unwrap().equipment[Slot::Chest as usize] = Some(elytra);
+    assert!(sim.player_start_gliding(p));
+    let worn = |sim: &Sim| damage_value(sim.living_by_id(p).unwrap().item(Slot::Chest).unwrap());
+    sim.run(19);
+    assert_eq!(worn(&sim), 0);
+    sim.run(1);
+    assert_eq!(worn(&sim), 1);
+    let rocket = sim.held("firework_rocket");
+    sim.set_player_inventory_slot(p, 0, Some(rocket));
+    assert_eq!(sim.player_use_item(p, Slot::MainHand), UseResult::Success);
+    sim.run(1);
+    let at = sim.entities().iter().find(|e| matches!(e.kind, EntityKind::Firework { .. })).expect("a rocket").pos;
+    assert_eq!(at[1], 40.0);
+    sim.move_player(p, [0.5, 1.0, 0.5]);
+    sim.run(1);
+    sim.set_player_inventory_slot(p, 0, Some(sim.held("firework_rocket")));
+    assert_eq!(sim.player_use_item(p, Slot::MainHand), UseResult::Pass);
 }

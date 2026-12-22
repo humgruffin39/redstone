@@ -620,3 +620,16 @@ fn an_armor_stand_is_dressed_and_undressed() {
     assert_eq!(t.slot(0), some("iron_helmet", 1));
     assert_eq!(worn(&t, Slot::Head), None);
 }
+
+/// `BottleItem.use`: a bottle fills from the water source looked at, which stays.
+#[test]
+fn a_glass_bottle_fills_from_water() {
+    let mut t = T::new(false);
+    t.give(0, "glass_bottle", 2);
+    assert_eq!(t.use_item(), UseResult::Pass);
+    t.put(AT, "water[level=0]");
+    assert_eq!(t.use_item(), UseResult::Success);
+    assert_eq!(t.slot(0), some("glass_bottle", 1));
+    assert_eq!(t.slot(1), some("potion", 1));
+    assert_eq!(t.block(AT), "water[level=0]");
+}

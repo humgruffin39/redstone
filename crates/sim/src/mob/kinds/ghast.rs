@@ -344,8 +344,7 @@ impl MobKind for Ghast {
             .is_some_and(|j| matches!(sim.entities[j].kind, EntityKind::LargeFireball { .. }));
         let by_player = src.causing.and_then(|u| sim.index_of(u)).is_some_and(|j| sim.is_player(j));
         if direct_fireball && by_player {
-            // `isInvulnerableTo` lets a reflected fireball through; the simulator's players do
-            // not hit fireballs, so this never comes about.
+            // `isInvulnerableTo` lets a reflected fireball through.
             sim.living_hurt_server(i, src, 1000.0);
             return true;
         }
