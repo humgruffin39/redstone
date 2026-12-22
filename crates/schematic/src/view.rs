@@ -216,7 +216,8 @@ pub(crate) fn slices(area: Area, axis: Axis) -> std::ops::RangeInclusive<i32> {
     }
 }
 
-/// The build as text: every layer from the bottom up, alike ones once, then the legend.
+/// The build as text: every layer from the bottom up, alike ones once and without the empty rows
+/// around it, then the legend.
 pub fn layers(v: &Volume, opts: &Options) -> String {
     let axis = opts.axis.unwrap_or(Axis::Y);
     let area = match &opts.only {
@@ -229,24 +230,41 @@ pub fn layers(v: &Volume, opts: &Options) -> String {
     let shown = |p: Pos| opts.only.as_ref().is_none_or(|o| o.contains(&p));
     let states = v.solid().filter(|(p, _)| shown(*p)).map(|(_, s)| (s, 1));
     let legend = Legend::of(states, opts.passing);
-    let page = Page::new(area, axis);
     let ends = |c: &[i32]| format!("{}..{}", c[0], c[c.len() - 1]);
-    let span = format!("{} {} right, {} {} down", page.across, ends(&page.columns), page.down, ends(&page.rows));
     let mut out = String::new();
     let mut last: Option<(i32, i32, String)> = None;
     let name = ['x', 'y', 'z'][axis as usize];
     let mut flush = |last: &mut Option<(i32, i32, String)>| {
         if let Some((from, to, map)) = last.take() {
             let range = if from == to { format!("{from}") } else { format!("{from}..{to}, all alike") };
-            writeln!(out, "{name}={range} ({span})").unwrap();
-            out.push_str(&map);
+            write!(out, "{name}={range}").unwrap();
+            out.push_str(if map.is_empty() { ": no blocks\n" } else { &map });
         }
     };
     for slice in slices(area, axis) {
         if opts.only.as_ref().is_some_and(|o| !o.iter().any(|p| slices(Area::point(*p), axis).contains(&slice))) {
             continue;
         }
-        let map = map(v, &page, slice, &legend, &shown, opts.only.is_some());
+        let mut page = Page::new(area, axis);
+        if opts.only.is_none() {
+            // Rows with no block before the first that has one and after the last say nothing.
+            let bare = |row: &i32| {
+                page.columns.iter().all(|c| v.try_get(page.at(slice, *c, *row)).is_none_or(BlockState::is_air))
+            };
+            let (first, last) = (page.rows.iter().position(|r| !bare(r)), page.rows.iter().rposition(|r| !bare(r)));
+            page.rows = match (first, last) {
+                (Some(a), Some(b)) => page.rows[a..=b].to_vec(),
+                _ => Vec::new(),
+            };
+        }
+        let map = match page.rows.is_empty() {
+            true => String::new(),
+            false => {
+                let span =
+                    format!(" ({} {} right, {} {} down)\n", page.across, ends(&page.columns), page.down, ends(&page.rows));
+                span + &map(v, &page, slice, &legend, &shown, opts.only.is_some())
+            }
+        };
         match &mut last {
             Some((_, to, m)) if *m == map && *to == slice - 1 => *to = slice,
             _ => {
@@ -348,10 +366,9 @@ mod tests {
     fn a_layer_reads_as_a_map() {
         let text = layers(&sample(), &Options::default());
         let want = "\
-y=0 (x 0..3 right, z 0..1 down)
+y=0 (x 0..3 right, z 0..0 down)
   0 1 2 3
 0 # # # .
-1 . . . .
 y=1 (x 0..3 right, z 0..1 down)
   0 1 2 3
 0 + R<A<.
@@ -374,7 +391,7 @@ y=1 (x 0..3 right, z 0..1 down)
         let text = layers(&sample(), &Options { axis: Some(Axis::X), ..Options::default() });
         // From the east, west is away and north is right.
         assert!(text.contains("x=1 (z 1..0 right, y 1..0 down)\n  1 0\n1 . Rd\n0 . #\n"), "{text}");
-        assert!(text.contains("x=3 (z 1..0 right, y 1..0 down)\n  1 0\n1 O^.\n0 . .\n"), "{text}");
+        assert!(text.contains("x=3 (z 1..0 right, y 1..1 down)\n  1 0\n1 O^.\n"), "{text}");
     }
 
     #[test]
@@ -383,6 +400,17 @@ y=1 (x 0..3 right, z 0..1 down)
         let text = layers(&sample(), &Options { only: Some(only), ..Options::default() });
         assert!(!text.contains("y=0"), "{text}");
         assert!(text.contains("\n0 : R<!\n1 . . :\n"), "{text}");
+    }
+
+    #[test]
+    fn an_empty_layer_is_told_in_a_line() {
+        let mut v = sample();
+        (0..4).for_each(|x| v.set(Pos::new(x, 2, 0), v.get(Pos::new(x, 1, 0)).clone()));
+        for p in Area::new(Pos::new(0, 1, 0), Pos::new(3, 1, 1)).iter() {
+            v.set(p, BlockState::new("air"));
+        }
+        let text = layers(&v, &Options::default());
+        assert!(text.contains("\ny=1: no blocks\ny=2 (x 0..2 right, z 0..0 down)\n"), "{text}");
     }
 
     #[test]
