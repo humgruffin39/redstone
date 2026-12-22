@@ -165,6 +165,13 @@ impl Clock {
             }
             None => out += "; how far they are off is not known",
         }
+        if !r.entangled.is_empty() {
+            out += &format!(
+                "; how the time divides between {} is a guess, so a machine that does far more of one of them \
+                 than of the rest can be off by more",
+                r.entangled.join(", ")
+            );
+        }
         if !r.doubts.is_empty() {
             out += &format!(
                 "\nDOUBTFUL, so go by the counts and measure again: {}",
@@ -413,8 +420,12 @@ mod tests {
         ] {
             assert!(out.contains(want), "no `{want}` in:\n{out}");
         }
-        assert!(!out.contains("DOUBTFUL"));
-        let doubtful = Clock::of(Some(rates(&data, &["Other programs were busy."])), &data, "here", 1);
+        assert!(!out.contains("DOUBTFUL") && !out.contains("is a guess"));
+        let mut rates = rates(&data, &[]);
+        rates.entangled = vec!["block_change".into(), "block_tick".into()];
+        let tied = Clock::of(Some(rates), &data, "here", 1);
+        assert!(alone(&load(50), &tied, 3).contains("divides between block_change, block_tick is a guess"));
+        let doubtful = Clock::of(Some(self::rates(&data, &["Other programs were busy."])), &data, "here", 1);
         assert!(alone(&load(50), &doubtful, 3).contains("DOUBTFUL"));
     }
 
