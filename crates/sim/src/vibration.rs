@@ -501,22 +501,20 @@ impl Sim {
     }
 
     /// The rest of `isValidVibration`: what made the event and the state it affected. A
-    /// spectator makes none, nor does a crouching player (`isSteppingCarefully`) make those in
-    /// `#minecraft:ignore_vibrations_sneaking`.
+    /// spectator makes none. A crouching player, cat or ocelot (`isSteppingCarefully`) makes
+    /// none in `#minecraft:ignore_vibrations_sneaking`.
     fn valid_source(&self, event: GameEvent, ctx: Context) -> bool {
         if let Some(Source::Entity(uid)) = ctx.source
-            && let Some(j) = self.index_of(uid)
+            && let Some(j) = self.find_entity(uid)
         {
-            if let Some(p) = self.player_state(j) {
-                let sneaking_event = matches!(
-                    event,
-                    E::HitGround | E::ProjectileShoot | E::Step | E::Swim | E::ItemInteractStart | E::ItemInteractFinish
-                );
-                if p.spectator || p.crouching && sneaking_event {
-                    return false;
-                }
-            }
-            if self.entity_dampens(&self.entities[j]) {
+            let sneaking_event = matches!(
+                event,
+                E::HitGround | E::ProjectileShoot | E::Step | E::Swim | E::ItemInteractStart | E::ItemInteractFinish
+            );
+            if self.is_spectator(j)
+                || sneaking_event && self.is_stepping_carefully(j)
+                || self.entity_dampens(&self.entities[j])
+            {
                 return false;
             }
         }
