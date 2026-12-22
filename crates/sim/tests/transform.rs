@@ -88,6 +88,190 @@ fn every_state_turns_back_and_only_the_named_classes_mirror_oddly() {
     assert!(strange.is_empty(), "{strange:?}");
 }
 
+/// How a class turns its states, from its own `rotate` and `mirror`.
+#[derive(Clone, Copy, PartialEq)]
+enum Rule {
+    /// `FACING` or `HORIZONTAL_FACING`, mirrored by `Mirror.getRotation` or `Mirror.mirror`.
+    Facing,
+    /// `facing`, with no `mirror`.
+    Anvil,
+    Door,
+    Stairs,
+    /// `ROTATION`, of 16 steps.
+    Sixteen,
+    /// `NORTH`, `EAST`, `SOUTH` and `WEST`.
+    Sides,
+    /// `AXIS`, with no `mirror`.
+    Axis,
+    /// `ORIENTATION`, by `FrontAndTop`.
+    Orientation,
+    Rail,
+}
+
+/// Every class of the game that overrides `rotate` or `mirror`.
+const RULES: [(Rule, &[&str]); 9] = [
+    (
+        Rule::Facing,
+        &[
+            "AbstractFurnaceBlock",
+            "AmethystClusterBlock",
+            "AttachedStemBlock",
+            "BarrelBlock",
+            "BaseCoralWallFanBlock",
+            "BeehiveBlock",
+            "BellBlock",
+            "CalibratedSculkSensorBlock",
+            "CampfireBlock",
+            "ChestBlock",
+            "ChiseledBookShelfBlock",
+            "CommandBlock",
+            "CopperGolemStatueBlock",
+            "DecoratedPotBlock",
+            "DispenserBlock",
+            "EndPortalFrameBlock",
+            "EnderChestBlock",
+            "FlowerBedBlock",
+            "GrindstoneBlock",
+            "HopperBlock",
+            "HorizontalDirectionalBlock",
+            "LadderBlock",
+            "LeafLitterBlock",
+            "LecternBlock",
+            "MovingPistonBlock",
+            "ObserverBlock",
+            "PistonBaseBlock",
+            "PistonHeadBlock",
+            "RedstoneWallTorchBlock",
+            "RodBlock",
+            "ShelfBlock",
+            "ShulkerBoxBlock",
+            "SmallDripleafBlock",
+            "StonecutterBlock",
+            "TripWireHookBlock",
+            "VaultBlock",
+            "WallBannerBlock",
+            "WallHangingSignBlock",
+            "WallSignBlock",
+            "WallSkullBlock",
+            "WallTorchBlock",
+        ],
+    ),
+    (Rule::Anvil, &["AnvilBlock"]),
+    (Rule::Door, &["DoorBlock"]),
+    (Rule::Stairs, &["StairBlock"]),
+    (Rule::Sixteen, &["BannerBlock", "CeilingHangingSignBlock", "SkullBlock", "StandingSignBlock"]),
+    (
+        Rule::Sides,
+        &[
+            "CrossCollisionBlock",
+            "HugeMushroomBlock",
+            "MossyCarpetBlock",
+            "MultifaceBlock",
+            "RedstoneWireBlock",
+            "TripWireBlock",
+            "VineBlock",
+            "WallBlock",
+        ],
+    ),
+    (Rule::Axis, &["CreakingHeartBlock", "InfestedRotatedPillarBlock", "NetherPortalBlock", "RotatedPillarBlock"]),
+    (Rule::Orientation, &["CrafterBlock", "JigsawBlock"]),
+    (Rule::Rail, &["DetectorRailBlock", "PoweredRailBlock", "RailBlock"]),
+];
+
+/// The direction called `d` after `mirror`, 0 for none, 1 for `FRONT_BACK` and 2 for
+/// `LEFT_RIGHT`, and then `quarters` clockwise.
+fn turned(d: &str, mirror: usize, quarters: usize) -> &str {
+    const ROUND: [&str; 4] = ["north", "east", "south", "west"];
+    let Some(i) = ROUND.iter().position(|r| *r == d) else { return d };
+    let i = if mirror == 1 && i % 2 == 1 || mirror == 2 && i % 2 == 0 { i + 2 } else { i };
+    ROUND[(i + quarters) % 4]
+}
+
+/// What the game's classes make of the properties of a state.
+fn by_class(rule: Rule, old: &[(String, String)], mirror: usize, quarters: usize) -> Vec<(String, String)> {
+    let get = |k: &str| old.iter().find(|p| p.0 == k).map_or("", |p| p.1.as_str());
+    let turn = |d: &str| turned(d, mirror, quarters).to_string();
+    let value = |k: &str, v: &str| -> String {
+        match (rule, k) {
+            (Rule::Facing | Rule::Door | Rule::Stairs, "facing") => turn(v),
+            (Rule::Anvil, "facing") => turned(v, 0, quarters).into(),
+            (Rule::Door, "hinge") if mirror != 0 => if v == "left" { "right" } else { "left" }.into(),
+            (Rule::Stairs, "shape") => {
+                // `LEFT_RIGHT` along z swaps both kinds, `FRONT_BACK` along x the outer ones.
+                let flips = match mirror {
+                    1 => matches!(get("facing"), "east" | "west") && v.starts_with("outer"),
+                    2 => matches!(get("facing"), "north" | "south"),
+                    _ => false,
+                };
+                match v.split_once('_') {
+                    Some((kind, side)) if flips => format!("{kind}_{}", if side == "left" { "right" } else { "left" }),
+                    _ => v.into(),
+                }
+            }
+            (Rule::Sixteen, "rotation") => {
+                let r: i32 = v.parse().unwrap();
+                let near = if r > 8 { r - 16 } else { r };
+                let r = [r, (16 - near) % 16, (8 - near + 16) % 16][mirror];
+                ((r + 4 * quarters as i32) % 16).to_string()
+            }
+            (Rule::Axis, "axis") if quarters % 2 == 1 => match v {
+                "x" => "z",
+                "z" => "x",
+                v => v,
+            }
+            .into(),
+            (Rule::Orientation, "orientation") => {
+                let (front, top) = v.split_once('_').unwrap();
+                format!("{}_{}", turn(front), turn(top))
+            }
+            (Rule::Rail, "shape") => match v.split_once('_').unwrap() {
+                ("ascending", d) => format!("ascending_{}", turn(d)),
+                (a, b) => {
+                    let ends = [turn(a), turn(b)];
+                    let has = |d: &str| ends.iter().any(|e| e == d);
+                    let along = if has("north") { "north" } else { "south" };
+                    match (has("north") && has("south"), has("east") && has("west")) {
+                        (true, _) => "north_south".into(),
+                        (_, true) => "east_west".into(),
+                        _ => format!("{along}_{}", if has("east") { "east" } else { "west" }),
+                    }
+                }
+            },
+            _ => v.into(),
+        }
+    };
+    let name = |k: &str| if rule == Rule::Sides { turn(k) } else { k.to_string() };
+    let mut new: Vec<_> = old.iter().map(|(k, v)| (name(k), value(k, v))).collect();
+    new.sort();
+    new
+}
+
+#[test]
+fn every_state_turns_and_mirrors_as_its_class_says() {
+    let d = data();
+    let mut used = BTreeSet::new();
+    for s in 0..d.states.len() as u32 {
+        // Classes are listed from the block's own up.
+        let rule = d.block_of(s).classes.iter().find_map(|c| {
+            let (rule, name) = RULES.iter().find_map(|(r, l)| l.iter().find(|n| *n == c).map(|n| (*r, *n)))?;
+            used.insert(name);
+            Some(rule)
+        });
+        let old: Vec<(String, String)> = d.to_state(s).props.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        for turn in Turn::all() {
+            let new: BTreeSet<_> = d.to_state(d.turned(s, turn, Style::Game)).props.into_iter().collect();
+            let want = match rule {
+                Some(r) => by_class(r, &old, turn.mirror as usize, turn.rotation as usize),
+                // `BlockBehaviour` keeps the state.
+                None => old.clone(),
+            };
+            assert_eq!(new, want.into_iter().collect(), "{} {turn:?}", d.name(s));
+        }
+    }
+    let missing: Vec<_> = RULES.iter().flat_map(|(_, l)| *l).filter(|c| !used.contains(*c)).collect();
+    assert!(missing.is_empty(), "no block is a {missing:?}");
+}
+
 #[test]
 fn the_game_s_mirror_keeps_what_it_keeps() {
     // `ChestBlock.mirror` turns the chest and keeps its side.

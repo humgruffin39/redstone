@@ -247,17 +247,25 @@ impl Placement {
     /// A block entity's tag, turned exactly: of those that name a direction, a moving block's.
     fn block_entity(&self, tag: &Nbt) -> Nbt {
         let mut tag = tag.clone();
+        move_places(&mut tag, &|p| if self.from.contains(p) { self.pos(p) } else { p });
         let Nbt::Compound(m) = &mut tag else { return tag };
-        if m.contains_key("blockState")
-            && let Some(Nbt::Int(d @ 0..6)) = m.get("facing")
-        {
-            let d = self.turn.dir(Dir::from_index(*d as usize));
-            m.insert("facing".into(), Nbt::Int(d.index() as i32));
+        if m.contains_key("blockState") {
+            self.saved_direction(m, "facing");
             if let Some(Nbt::Compound(s)) = m.get_mut("blockState") {
                 self.saved_state(s);
             }
         }
         tag
+    }
+
+    /// Turns a direction in the form `Direction.LEGACY_ID_CODEC` writes it, a byte, or as an int.
+    fn saved_direction(&self, m: &mut HashMap<String, Nbt>, key: &str) {
+        let turned = |d: usize| self.turn.dir(Dir::from_index(d)).index();
+        match m.get_mut(key) {
+            Some(Nbt::Byte(d @ 0..6)) => *d = turned(*d as usize) as i8,
+            Some(Nbt::Int(d @ 0..6)) => *d = turned(*d as usize) as i32,
+            _ => {}
+        }
     }
 
     /// Turns a state in the form `BlockState.CODEC` writes it.
@@ -335,9 +343,16 @@ impl Placement {
         {
             m.insert("Motion".into(), Nbt::List(self.turn.vector([x, y, z]).map(Nbt::Double).to_vec()));
         }
-        for key in ["sleeping_pos", "home_pos", "beam_target", "leash"] {
-            if let Some(p) = m.get(key).and_then(read_pos).filter(|p| self.from.contains(*p)) {
-                m.insert(key.into(), pos_tag(self.pos(p)));
+        let to = |p| if self.from.contains(p) { self.pos(p) } else { p };
+        move_named_places(m, &to);
+        if let Some(brain) = m.get_mut("Brain") {
+            move_places(brain, &to);
+        }
+        // `Shulker`, `FallingBlockEntity` and `EnderMan`.
+        self.saved_direction(m, "AttachFace");
+        for key in ["BlockState", "carriedBlockState"] {
+            if let Some(Nbt::Compound(s)) = m.get_mut(key) {
+                self.saved_state(s);
             }
         }
         if let Some(Nbt::List(riders)) = m.get_mut("Passengers") {
@@ -350,6 +365,46 @@ impl Placement {
                 }
                 self.entity_tag(r, &id, cell, style);
             }
+        }
+    }
+}
+
+/// The keys under which entities and block entities save a place in the world, but for `block_pos`,
+/// which goes with the entity.
+const PLACES: [&str; 10] = [
+    "sleeping_pos",
+    "home_pos",
+    "beam_target",
+    "leash",
+    "hive_pos",
+    "flower_pos",
+    "anchor_pos",
+    "bound_pos",
+    "patrol_target",
+    "wander_target",
+];
+
+/// Changes every place in the world a saved entity or block entity names, those of its brain and
+/// of what rides it too.
+pub fn move_places(tag: &mut Nbt, to: &impl Fn(Pos) -> Pos) {
+    match tag {
+        Nbt::Compound(m) => {
+            move_named_places(m, to);
+            m.values_mut().for_each(|v| move_places(v, to));
+        }
+        Nbt::List(l) => l.iter_mut().for_each(|v| move_places(v, to)),
+        _ => {}
+    }
+}
+
+fn move_named_places(m: &mut HashMap<String, Nbt>, to: &impl Fn(Pos) -> Pos) {
+    // `GlobalPos.CODEC`, as brains remember places.
+    let global = ["pos"].into_iter().filter(|_| m.contains_key("dimension")).collect::<Vec<_>>();
+    for key in PLACES.into_iter().chain(global) {
+        if let Some(v) = m.get_mut(key)
+            && let Some(p) = read_pos(v).map(to)
+        {
+            *v = Nbt::IntArray(IntArray::new(vec![p.x, p.y, p.z]));
         }
     }
 }
@@ -561,6 +616,36 @@ mod tests {
                 assert_eq!(centre, [r.x as f64 + 0.5, r.y as f64, r.z as f64 + 0.5], "{turn:?}");
             }
         }
+    }
+
+    #[test]
+    fn what_saved_tags_name_turns_with_the_build() {
+        use crate::nbt::{from_snbt, path, to_snbt};
+        let from = Area::new(Pos::ZERO, Pos::new(3, 3, 3));
+        let to = Placement::new(from, Turn::new(Mirror::None, Rotation::Cw90), Pos::ZERO);
+        // `PistonMovingBlockEntity.saveAdditional`: `Direction.LEGACY_ID_CODEC` writes a byte.
+        let moving = "{facing:5b,blockState:{id:\"minecraft:observer\",properties:{facing:\"east\"}}}";
+        let tag = to.block_entity(&from_snbt(moving).unwrap());
+        assert_eq!(path(&tag, &["facing"]), Some(&Nbt::Byte(Dir::South.index() as i8)));
+        assert!(to_snbt(&tag).contains("facing:\"south\""), "{}", to_snbt(&tag));
+        let hive = to.block_entity(&from_snbt("{flower_pos:[I;1,2,0]}").unwrap());
+        assert_eq!(to_snbt(&hive), "{flower_pos:[I;3,2,1]}");
+
+        let turned = |id: &str, nbt: &str| {
+            let e = crate::volume::Entity { id: id.into(), pos: [0.5; 3], uuid: None, nbt: Some(from_snbt(nbt).unwrap()) };
+            to.entity(&e, Style::Exact).nbt.unwrap()
+        };
+        let bee = turned("bee", "{hive_pos:[I;1,2,0],flower_pos:[I;50,2,0]}");
+        assert_eq!(path(&bee, &["hive_pos"]).map(to_snbt).as_deref(), Some("[I;3,2,1]"));
+        // A place outside the build stays.
+        assert_eq!(path(&bee, &["flower_pos"]).map(to_snbt).as_deref(), Some("[I;50,2,0]"));
+        let site = "{Brain:{memories:{\"minecraft:job_site\":{value:{dimension:\"minecraft:overworld\",pos:[I;1,2,0]}}}}}";
+        let villager = to_snbt(&turned("villager", site));
+        assert!(villager.contains("pos:[I;3,2,1]"), "{villager}");
+        let shulker = turned("shulker", "{AttachFace:5b}");
+        assert_eq!(path(&shulker, &["AttachFace"]), Some(&Nbt::Byte(Dir::South.index() as i8)));
+        let falling = turned("falling_block", "{BlockState:{id:\"minecraft:anvil\",properties:{facing:\"east\"}}}");
+        assert!(to_snbt(&falling).contains("facing:\"south\""), "{}", to_snbt(&falling));
     }
 
     #[test]

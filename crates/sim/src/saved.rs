@@ -191,7 +191,8 @@ impl Sim {
             Data::Comparator { output } => _ = m.insert("OutputSignal".into(), Nbt::Int(*output)),
             Data::Moving(v) => {
                 m.insert("blockState".into(), self.saved_state(v.moved));
-                m.insert("facing".into(), Nbt::Int(v.dir as i32));
+                // `Direction.LEGACY_ID_CODEC`.
+                m.insert("facing".into(), Nbt::Byte(v.dir as i8));
                 m.insert("progress".into(), rdk_core::nbt::float(v.progress_o));
                 m.insert("extending".into(), flag(v.extending));
                 m.insert("source".into(), flag(v.source));
