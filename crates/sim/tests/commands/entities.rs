@@ -237,3 +237,52 @@ fn clone_copies_the_tick_that_runs_it() {
     assert!(to.sub > from.sub);
     assert!(at(0, 9).is_some(), "the tick that ran the command is copied too");
 }
+
+#[test]
+fn a_score_given_to_a_removed_entity_stays() {
+    let mut s = sim();
+    run(&mut s, "scoreboard objectives add o dummy");
+    run(&mut s, "summon minecart 5 1 5 {UUID:[I;0,0,0,5]}");
+    s.add_function("a:b", "scoreboard players set @s o 1\nkill @s\nscoreboard players add @s o 5").unwrap();
+    // The removal takes the 1 away; the 5 comes after it.
+    run(&mut s, "execute as @e[type=minecart] run function a:b");
+    s.run(1);
+    assert!(s.entities().is_empty());
+    assert_eq!(s.score("00000000-0000-0000-0000-000000000005", "o"), Some(5));
+}
+
+/// The same for one that a command removes on its way, not `kill`.
+#[test]
+fn an_entity_another_command_removes_loses_its_scores_at_once() {
+    let mut s = sim();
+    run(&mut s, "scoreboard objectives add o dummy");
+    run(&mut s, "summon minecart 5 1 5 {UUID:[I;0,0,0,5]}");
+    s.add_function("a:b", "scoreboard players set @s o 1\ndamage @s 100\nscoreboard players add @s o 5").unwrap();
+    run(&mut s, "execute as @e[type=minecart] run function a:b");
+    assert_eq!(s.score("00000000-0000-0000-0000-000000000005", "o"), Some(5));
+}
+
+#[test]
+fn names_come_from_the_items_of_the_type() {
+    let mut s = sim();
+    for (kind, name) in [
+        ("chest_minecart", "Minecart with Chest"),
+        ("oak_chest_boat", "Oak Boat with Chest"),
+        ("zombified_piglin", "Zombified Piglin"),
+    ] {
+        run(&mut s, &format!("summon {kind} 5 1 5 {{NoGravity:1b}}"));
+        assert_eq!(run(&mut s, &format!("execute if entity @e[name=\"{name}\"]")), None, "{kind}");
+        run(&mut s, "kill @e");
+        s.run(1);
+    }
+    run(&mut s, r#"summon item 5 1 5 {Item:{id:"tnt",count:1}}"#);
+    assert_eq!(run(&mut s, "execute if entity @e[name=TNT]"), None);
+    let guessed = |s: &Sim| s.notes().iter().any(|n| n.what.contains("lacks the name"));
+    assert!(!guessed(&s));
+    // Only the entity's own name could tell, so it is noted.
+    run(&mut s, "summon tnt 5 1 5");
+    assert!(run(&mut s, "execute if entity @e[type=pig,name=\"Primed TNT\"]").is_some());
+    assert!(!guessed(&s));
+    assert!(run(&mut s, "execute if entity @e[name=\"Primed TNT\"]").is_some());
+    assert!(guessed(&s));
+}

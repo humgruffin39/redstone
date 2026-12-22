@@ -569,9 +569,11 @@ impl Sim {
     pub fn tick(&mut self) {
         self.phase = Phase::Tick;
         self.end_client_ticks();
+        self.tick_functions();
         self.tick_clocks();
         self.begin_level_tick();
         self.time += 1;
+        self.run_scheduled_functions(self.time as i64);
         self.ticks.collect(self.time);
         while let Some(t) = self.ticks.next_due() {
             self.phase = Phase::BlockTick;

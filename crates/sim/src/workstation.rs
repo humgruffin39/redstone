@@ -145,6 +145,10 @@ fn bookshelf_offsets() -> impl Iterator<Item = (i32, i32, i32)> {
         .filter(|&(x, _, z): &(i32, i32, i32)| x.abs() == 2 || z.abs() == 2)
 }
 
+/// The components that `Item.getName` names some items after.
+const NAMED_AFTER: [&str; 4] =
+    ["minecraft:potion_contents", "minecraft:profile", "minecraft:base_color", "minecraft:lodestone_tracker"];
+
 impl Sim {
     fn bench_menu(&mut self, i: usize) -> &mut Bench {
         &mut self.menu_mut(i).expect("a player").bench
@@ -516,19 +520,23 @@ impl Sim {
         Some(price)
     }
 
+    /// `ItemStack.getItemName`, or nothing where the simulator cannot tell.
+    pub(crate) fn own_name(&self, st: &Stack) -> Option<String> {
+        if let Some(own) = component(st, "minecraft:item_name") {
+            return Some(text(&own));
+        }
+        let plain = !NAMED_AFTER.iter().any(|k| component(st, k).is_some());
+        self.p.data.item(&st.item).filter(|_| plain)?.name.clone()
+    }
+
     /// Whether `name` is what a stack without a custom name is called (`getHoverName`). Noted
     /// where the simulator cannot tell: game data without the names, and the items named after
     /// their components (`Item.getName`: potions, tipped arrows, heads, shields and compasses).
     fn is_own_name(&mut self, i: usize, st: &Stack, name: &str) -> bool {
-        if let Some(own) = component(st, "minecraft:item_name") {
-            return text(&own) == name;
-        }
-        let named_after = ["potion_contents", "profile", "base_color", "lodestone_tracker"];
-        let plain = !named_after.iter().any(|k| component(st, &format!("minecraft:{k}")).is_some());
-        let own = self.p.data.item(&st.item).and_then(|it| it.name.as_deref()).filter(|_| plain);
-        if let Some(own) = own {
+        if let Some(own) = self.own_name(st) {
             return own == name;
         }
+        let plain = !NAMED_AFTER.iter().any(|k| component(st, k).is_some());
         let id = st.item.split(':').next_back().unwrap_or("").replace('_', " ");
         if !plain || id.eq_ignore_ascii_case(name) {
             let at = self.entities[i].block_pos();

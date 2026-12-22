@@ -1,6 +1,7 @@
 //! The command tree and its parser, as Brigadier's `CommandDispatcher` and `CommandNode`.
 
 use super::args::{ArgType, Value};
+use super::functions::Special;
 use super::reader::{CommandError, Parsed, Reader};
 use super::source::Source;
 use crate::Sim;
@@ -29,6 +30,7 @@ pub(crate) struct Node {
     redirect: Option<NodeId>,
     modify: Option<Modify>,
     forks: bool,
+    special: Option<Special>,
 }
 
 /// The nodes by id; the root is node 0.
@@ -44,6 +46,7 @@ pub(crate) struct Context {
     pub(crate) run: Option<Run>,
     pub(crate) modify: Option<Modify>,
     pub(crate) forks: bool,
+    pub(crate) special: Option<Special>,
     /// Whether any node was read, as `getRange().isEmpty()` tells.
     read_any: bool,
     child: Option<Box<Context>>,
@@ -51,7 +54,7 @@ pub(crate) struct Context {
 
 impl Context {
     fn new(source: Source) -> Context {
-        Context { source, args: Vec::new(), run: None, modify: None, forks: false, read_any: false, child: None }
+        Context { source, args: Vec::new(), run: None, modify: None, forks: false, special: None, read_any: false, child: None }
     }
 
     /// The same stage for another source.
@@ -110,6 +113,7 @@ impl Tree {
             redirect: None,
             modify: None,
             forks: false,
+            special: None,
         });
         self.nodes.len() - 1
     }
@@ -150,6 +154,11 @@ impl Tree {
         run: impl Fn(&mut Sim, &Context) -> Parsed<i32> + Send + Sync + 'static,
     ) {
         self.nodes[node].run = Some(Arc::new(run));
+    }
+
+    /// `executes` or `fork` with what acts on the queue itself.
+    pub(crate) fn special(&mut self, node: NodeId, special: Special) {
+        self.nodes[node].special = Some(special);
     }
 
     /// `redirect` without a modifier: what follows is read as after `to`.
@@ -233,6 +242,7 @@ impl Tree {
             }
             context.read_any = true;
             (context.run, context.modify, context.forks) = (child.run.clone(), child.modify.clone(), child.forks);
+            context.special = child.special;
             if !reader.can_read(if child.redirect.is_none() { 2 } else { 1 }) {
                 potentials.push(Parse { context, reader, errors: Vec::new() });
                 continue;
@@ -270,7 +280,11 @@ impl Tree {
             next = stage.child.take();
             stages.push(*stage);
         }
-        if stages.last().is_none_or(|s| s.run.is_none()) {
+        let runs = |s: &Context| match s.special {
+            Some(special) => !matches!(special, Special::ReturnRun | Special::IfFunction(_)),
+            None => s.run.is_some(),
+        };
+        if !stages.last().is_some_and(runs) {
             return Err(done.reader.error("command.unknown.command"));
         }
         Ok(stages)

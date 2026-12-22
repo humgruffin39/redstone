@@ -29,6 +29,8 @@ pub(crate) struct Scoreboard {
     pub(super) teams: Vec<Team>,
     /// `teamsByPlayer`: which team each holder is on.
     pub(super) members: BTreeMap<String, String>,
+    /// The entities removed in this tick whose scores are gone; what is set after that stays.
+    pub(crate) forgotten: std::collections::HashSet<u64>,
 }
 
 /// `ObjectiveCriteria.isReadOnly`.
@@ -63,6 +65,18 @@ impl Scoreboard {
         }
     }
 
+    pub(super) fn is_trigger(&self, objective: &str) -> bool {
+        self.objective(objective).is_some_and(|o| o.criteria == "trigger")
+    }
+
+    /// `TriggerCommand.getScore` and the change: the new value of a score that was enabled, which
+    /// it no longer is.
+    pub(super) fn pull(&mut self, who: &str, objective: &str, change: impl Fn(i32) -> i32) -> Option<i32> {
+        let score = self.scores.get_mut(who)?.get_mut(objective).filter(|s| !s.locked)?;
+        *score = Score { value: change(score.value), locked: true };
+        Some(score.value)
+    }
+
     pub(crate) fn tracked(&self) -> Vec<String> {
         self.scores.keys().cloned().collect()
     }
@@ -86,11 +100,8 @@ impl Sim {
     /// `Scoreboard.entityRemoved`: an entity that is gone, unless a player, loses its scores
     /// and its team.
     pub(crate) fn forget_scores_of_the_dead(&mut self) {
-        if self.scoreboard.scores.is_empty() && self.scoreboard.members.is_empty() {
-            return;
-        }
         for i in 0..self.entities.len() {
-            if !self.entities[i].alive && !self.is_player(i) {
+            if !self.entities[i].alive && !self.is_player(i) && self.scoreboard.forgotten.insert(self.entities[i].uid) {
                 let who = self.scoreboard_name(i);
                 self.scoreboard.scores.remove(&who);
                 self.scoreboard.members.remove(&who);
@@ -245,7 +256,7 @@ pub(super) fn register(t: &mut Tree) {
     let enable = targets_and_objective(t, players, "enable");
     t.runs(enable, |s, c| {
         let (who, what) = (s.holders(c, "targets")?, s.objective_arg(c, "objective")?);
-        if s.scoreboard.objective(&what).is_none_or(|o| o.criteria != "trigger") {
+        if !s.scoreboard.is_trigger(&what) {
             return Err(CommandError::failed("commands.scoreboard.players.enable.invalid"));
         }
         let count = who.iter().filter(|w| std::mem::take(&mut s.scoreboard.entry(w, &what).locked)).count();

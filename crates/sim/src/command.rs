@@ -110,8 +110,9 @@ impl Sim {
         }
     }
 
-    /// `CommandBlock.setPlacedBy`: `setAutomatic` with the block's own `automatic` for a `plain`
-    /// item, one without block entity data, then the power around it.
+    /// `CommandBlock.setPlacedBy`: `setTrackOutput` with the game rule and `setAutomatic` with
+    /// the block's own `automatic` for a `plain` item, one without block entity data, then the power
+    /// around it.
     pub(crate) fn command_placed(&mut self, s: StateId, pos: Pos, plain: bool) {
         if self.bes.get(pos).is_none() {
             return;
@@ -120,6 +121,10 @@ impl Sim {
         if plain || self.bes.get(pos).is_some_and(|b| b.nbt.is_none()) {
             let auto = self.p.info(s).field_bool("automatic").unwrap_or(false);
             self.set_command_flag(pos, "auto", auto);
+        }
+        if plain {
+            let tracks = self.game_rule("send_command_feedback").is_none_or(|v| v == "true");
+            self.set_command_flag(pos, "TrackOutput", tracks);
         }
         let powered = self.has_neighbor_signal(pos);
         self.command_set_powered(s, pos, powered);

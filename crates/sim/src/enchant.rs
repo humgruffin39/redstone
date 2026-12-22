@@ -204,7 +204,7 @@ pub(crate) fn enchantments_in(st: &Stack, key: &str) -> Vec<(String, i32)> {
 }
 
 /// The component an item keeps its enchantments in (`EnchantmentHelper.getComponentType`).
-fn enchantments_component(st: &Stack) -> &'static str {
+pub(crate) fn enchantments_component(st: &Stack) -> &'static str {
     if st.item == "minecraft:enchanted_book" { "minecraft:stored_enchantments" } else { "minecraft:enchantments" }
 }
 

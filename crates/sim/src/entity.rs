@@ -1679,6 +1679,7 @@ impl Sim {
         self.menus_keep_gone_entities();
         self.forget_scores_of_the_dead();
         self.entities.retain(|e| e.alive);
+        self.scoreboard.forgotten.clear();
     }
 
     /// `Entity.tick` of whatever kind entity `i` is.

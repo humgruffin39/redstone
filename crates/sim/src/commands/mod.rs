@@ -10,11 +10,13 @@ mod data;
 mod entities;
 mod execute;
 mod execution;
+mod functions;
 mod inventory;
 mod items;
 mod living;
 mod movement;
 mod path;
+mod players;
 mod range;
 mod reader;
 mod scoreboard;
@@ -27,6 +29,7 @@ mod tree;
 mod world;
 
 pub(crate) use callback::Callback;
+pub(crate) use functions::Functions;
 pub(crate) use data::merge_into;
 pub use reader::{CommandError, ErrorKind};
 pub(crate) use scoreboard::Scoreboard;
@@ -45,12 +48,14 @@ fn commands() -> &'static tree::Tree {
         data::register(&mut t);
         entities::register(&mut t);
         execute::register(&mut t);
+        functions::register(&mut t);
         inventory::register(&mut t);
         living::register(&mut t);
         movement::register(&mut t);
         scoreboard::register(&mut t);
         world::register(&mut t);
         team::register(&mut t);
+        players::register(&mut t);
         bossbar::register(&mut t);
         for name in UNSUPPORTED {
             t.command(name, 2);
@@ -62,15 +67,14 @@ fn commands() -> &'static tree::Tree {
 
 /// The game's commands that a command block may run and the simulator cannot.
 const UNSUPPORTED: &[&str] = &[
-    "advancement", "attribute", "compute", "datapack",
-    "defaultgamemode", "dialog", "enchant", "experience", "fetchprofile",
-    "fillbiome", "function", "gamemode", "help", "list",
-    "locate", "loot", "me", "msg", "particle", "place", "playsound", "posteffect", "recipe", "reload", "return",
-    "say", "schedule", "seed", "serverpack", "setworldspawn", "spawnpoint",
-    "spectate", "spreadplayers", "stopsound", "stopwatch", "swing", "teammsg",
-    "tell", "tellraw", "title", "tm", "trigger", "version", "w", "waypoint",
-    "xp",
-];
+    "advancement", "compute", "datapack",
+    "defaultgamemode", "dialog", "fetchprofile",
+    "fillbiome", "gamemode", "help", "list",
+    "locate", "loot", "me", "msg", "particle", "place", "playsound", "posteffect", "recipe", "reload",
+    "say", "seed", "serverpack", "setworldspawn", "spawnpoint",
+    "spectate", "stopsound", "stopwatch", "swing", "teammsg",
+    "tell", "tellraw", "title", "tm", "version", "w", "waypoint",
+    ];
 
 impl Sim {
     /// `Commands.performPrefixedCommand`: runs a command, notes what the simulator cannot do or
@@ -86,7 +90,13 @@ impl Sim {
             }
             Err(e) => vec![e],
         };
-        for e in &errors {
+        self.note_errors(at, command, &errors);
+        errors
+    }
+
+    /// Notes what the simulator cannot do or read of a command.
+    fn note_errors(&mut self, at: Pos, command: &str, errors: &[CommandError]) {
+        for e in errors {
             let place = e.cursor.map_or(String::new(), |c| format!(" at character {c}"));
             match e.kind {
                 ErrorKind::Syntax => self.note(at, format!("`{command}` does not parse{place}: {}", e.message)),
@@ -94,7 +104,6 @@ impl Sim {
                 ErrorKind::Failed => {}
             }
         }
-        errors
     }
 
     /// Runs a command as a command block at `pos` would, without its success count.

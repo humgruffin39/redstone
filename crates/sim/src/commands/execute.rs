@@ -4,6 +4,7 @@ use super::args::{ArgType, Coordinates, Value};
 use super::blocks::loaded_pos;
 use super::callback::Callback;
 use super::data::{Accessor, NUMBERS, PROVIDERS, path_arg};
+use super::functions::Special;
 use super::living::{ENTITY_TYPE, create_entity};
 use super::reader::{CommandError, Parsed};
 use super::source::{Anchor, Source};
@@ -310,7 +311,12 @@ fn conditions(t: &mut Tree, execute: NodeId, expected: bool) {
 
     super::inventory::conditions(t, execute, parent, expected);
 
-    for name in ["predicate", "function", "stopwatch"] {
+    let function = t.literal(parent, "function");
+    let name = t.argument(function, "name", ArgType::Function);
+    t.forks(name, execute, |_, c| Ok(vec![c.source.clone()]));
+    t.special(name, Special::IfFunction(expected));
+
+    for name in ["predicate", "stopwatch"] {
         t.unsupported(parent, name);
     }
 }

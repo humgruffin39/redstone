@@ -846,8 +846,8 @@ impl Sim {
                     self.set_block(pos.above(), topper, flag::ALL);
                 }
             }
-            // `CommandBlock.setPlacedBy`: a plain item sets the block's own `automatic` (and output
-            // tracking, which only shows), then its power.
+            // `CommandBlock.setPlacedBy`: a plain item sets the block's own `automatic` and whether
+            // it tracks its output, then its power.
             "CommandBlock" => {
                 let data = held.and_then(|h| crate::loot::component(h, "minecraft:block_entity_data"));
                 self.command_placed(placed, pos, data.is_none());

@@ -1,6 +1,7 @@
 //! `CommandResultCallback`: what hears whether a command succeeded and with what result.
 
 use super::data::Accessor;
+use super::execution::Total;
 use super::path::Path;
 use crate::Sim;
 use rdk_core::Pos;
@@ -17,6 +18,8 @@ pub(crate) enum Callback {
     Data { accessor: Accessor, path: Path, number: fn(f64) -> Nbt, scale: f64, result: bool },
     /// The same for a boss bar's value or most.
     BossBar { id: String, field: &'static str, result: bool },
+    /// `FunctionCommand`'s accumulator, and the test of `execute if function`.
+    Sum(Total),
     /// `ExecuteCommand.storeValue`: the result, or whether it succeeded, becomes these scores.
     Score { names: Vec<String>, objective: String, result: bool },
 }
@@ -30,6 +33,10 @@ impl Sim {
             Callback::Score { names, objective, result: of_result } => {
                 let value = if *of_result { result } else { success as i32 };
                 names.iter().for_each(|n| self.scoreboard.set(n, objective, value));
+            }
+            Callback::Sum(total) => {
+                let mut total = total.lock().unwrap();
+                *total = Some(total.unwrap_or(0).wrapping_add(result));
             }
             Callback::BossBar { id, field, result: of_result } => {
                 self.store_boss_bar(id, field, if *of_result { result } else { success as i32 });

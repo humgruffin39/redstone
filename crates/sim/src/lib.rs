@@ -525,6 +525,8 @@ pub struct Sim {
     pub(crate) structures: structures::Structures,
     /// The names of the players, by entity id. See [`Sim::set_player_name`].
     pub(crate) player_names: HashMap<u64, String>,
+    /// The functions commands may run, and when `/schedule` runs them.
+    pub(crate) functions: commands::Functions,
     /// The UUIDs from saved data, with the entity ids they stand for. See [`Sim::meet_uuids`].
     pub(crate) uuids: HashMap<[i32; 4], u64>,
     /// `CommandStorage`, by id.
@@ -612,6 +614,7 @@ impl Sim {
             spawn_group: None,
             structures: Default::default(),
             player_names: Default::default(),
+            functions: Default::default(),
             uuids: Default::default(),
             command_storage: Default::default(),
             scoreboard: Default::default(),

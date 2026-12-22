@@ -229,10 +229,15 @@ fn merge(sim: &mut Sim, c: &Context) -> Parsed<i32> {
     Ok(1)
 }
 
-/// `getSingleTag`.
+/// `getSingleTag` of the target at the path.
 fn single(sim: &mut Sim, c: &Context) -> Parsed<Nbt> {
     let data = Accessor::find(sim, c, "target")?.read(sim);
-    let mut found = path_arg(c, "path")?.get(&data)?;
+    single_tag(path_arg(c, "path")?, &data)
+}
+
+/// `getSingleTag`.
+pub(super) fn single_tag(path: &Path, data: &Nbt) -> Parsed<Nbt> {
+    let mut found = path.get(data)?;
     if found.len() > 1 { Err(CommandError::failed("commands.data.get.multiple")) } else { Ok(found.remove(0)) }
 }
 

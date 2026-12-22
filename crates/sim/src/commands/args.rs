@@ -51,6 +51,8 @@ pub(crate) enum ArgType {
     Entities { single: bool },
     /// `EntityArgument.players`.
     Players,
+    /// `EntityArgument.player`.
+    Player,
     /// `ScoreHolderArgument`.
     Holders { many: bool },
     /// `RangeArgument.intRange`.
@@ -65,6 +67,8 @@ pub(crate) enum ArgType {
     Heightmap,
     /// `ResourceOrTagArgument` of a biome; a tag keeps its `#`.
     Biome,
+    /// `FunctionArgument`; a tag keeps its `#`.
+    Function,
     /// `ItemArgument` and `ItemPredicateArgument`.
     Item,
     ItemPredicate,
@@ -491,6 +495,7 @@ impl ArgType {
                 other => return Err(r.error_at(start, format!("argument.anchor.invalid: {other}"))),
             },
             ArgType::Entities { single } => Value::Selector(Selector::parse_argument(sim, r, *single, false)?),
+            ArgType::Player => Value::Selector(Selector::parse_argument(sim, r, true, true)?),
             ArgType::Players => Value::Selector(Selector::parse_argument(sim, r, false, true)?),
             ArgType::Item => Value::Item(ItemInput::read(sim, r).map_err(|e| back(r, e))?),
             ArgType::ItemPredicate => Value::ItemPredicate(ItemPredicate::read(sim, r)?),
@@ -535,6 +540,14 @@ impl ArgType {
                 Value::Nbt(v)
             }
             ArgType::Id => Value::Text(read_identifier(r)?),
+            ArgType::Function => {
+                let tag = r.peek() == Some('#');
+                if tag {
+                    r.skip();
+                }
+                let id = read_identifier(r)?;
+                Value::Text(if tag { format!("#{id}") } else { id })
+            }
             ArgType::Biome => {
                 let tag = r.peek() == Some('#');
                 if tag {

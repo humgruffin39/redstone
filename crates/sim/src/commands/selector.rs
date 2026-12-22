@@ -6,6 +6,7 @@ use super::reader::{CommandError, Parsed, Reader};
 use super::snbt::{matches, read_compound};
 use super::source::Source;
 use crate::Sim;
+use crate::mob::kinds::villager::Profession;
 use crate::minecart::wrap_degrees;
 use rdk_core::nbt::Nbt;
 
@@ -114,21 +115,39 @@ impl Sim {
         format!("{}-{}-{}-{}-{}", &h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..])
     }
 
-    /// Whether `getPlainTextName` is `want`. An entity without a custom name goes by its type,
-    /// a dropped item by its item, whose English name is taken from the id.
-    fn plain_name_is(&self, i: usize, want: &str) -> bool {
+    /// `getPlainTextName`, and whether that is sure. An entity without a custom name goes by its
+    /// type. The game data has the names of items only: a mob's is on its spawn egg, and a boat or
+    /// a minecart is called what its item is. Any other is guessed from the id.
+    fn plain_name(&self, i: usize) -> (String, bool) {
         if let Some(name) = self.entity_plain_name(i) {
-            return name == want;
+            return (name, true);
         }
-        let id = match &self.entities[i].kind {
-            crate::EntityKind::Item { stack, .. } => stack.item.clone(),
-            _ => self.entity_type_id(i),
+        let mut id = self.entity_type_id(i);
+        let item_name = |id: &str| self.p.data.item(id).and_then(|it| it.name.clone());
+        let known = match &self.entities[i].kind {
+            crate::EntityKind::Item { stack, .. } => {
+                id = stack.item.clone();
+                self.own_name(stack)
+            }
+            crate::EntityKind::Boat(_) | crate::EntityKind::Minecart(_) => item_name(&id),
+            // `Villager.getTypeName` is its profession's.
+            _ if id == "minecraft:villager" => {
+                let work = self.villager_profession(i);
+                if work != Profession::None {
+                    id = work.name().to_string();
+                }
+                None
+            }
+            _ => item_name(&format!("{id}_spawn_egg")).and_then(|n| n.strip_suffix(" Spawn Egg").map(str::to_string)),
         };
-        let words = id.trim_start_matches("minecraft:").split('_').map(|w| {
+        if let Some(name) = known {
+            return (name, true);
+        }
+        let words = id.split(':').next_back().unwrap_or("").split('_').map(|w| {
             let (first, rest) = w.split_at(w.len().min(1));
             format!("{}{rest}", first.to_uppercase())
         });
-        words.collect::<Vec<_>>().join(" ") == want
+        (words.collect::<Vec<_>>().join(" "), false)
     }
 }
 
@@ -429,7 +448,8 @@ impl Selector {
             (false, Some(a)) if self.entities => sim.entities_in(&a, |_| true),
             _ => (0..sim.entities.len()).filter(|&i| sim.entities[i].alive).collect(),
         };
-        found.retain(|&i| self.matches(sim, i, pos, area));
+        self.note_guessed_names(sim, &found, pos, area, source);
+        found.retain(|&i| self.matches(sim, i, pos, area, true));
         let distance = |sim: &Sim, i: usize| {
             let p = sim.entities[i].pos;
             crate::entity::len_sqr([p[0] - pos[0], p[1] - pos[1], p[2] - pos[2]])
@@ -465,9 +485,33 @@ impl Selector {
         Some([low[0], low[1], low[2], high[0], high[1], high[2]])
     }
 
-    fn matches(&self, sim: &Sim, i: usize, pos: [f64; 3], area: Option<[f64; 6]>) -> bool {
+    /// Notes the entities that only a name the simulator is not sure of picks or leaves out.
+    fn note_guessed_names(
+        &self,
+        sim: &mut Sim,
+        found: &[usize],
+        pos: [f64; 3],
+        area: Option<[f64; 6]>,
+        source: &Source,
+    ) {
+        if !self.tests.iter().any(|t| matches!(t, Test::Name(..))) {
+            return;
+        }
+        for &i in found {
+            let (name, sure) = sim.plain_name(i);
+            if !sure && self.matches(sim, i, pos, area, false) {
+                let id = sim.entity_type_id(i);
+                let what = format!("the game data lacks the name of {id}, which `name=` takes to be `{name}`");
+                sim.note(source.noted_at, what);
+            }
+        }
+    }
+
+    /// Whether everything holds for an entity; without `names`, whatever it is called.
+    fn matches(&self, sim: &Sim, i: usize, pos: [f64; 3], area: Option<[f64; 6]>, names: bool) -> bool {
         let e = &sim.entities[i];
-        if !self.entities && !sim.is_player(i) || !self.tests.iter().all(|t| t.holds(sim, i)) {
+        let holds = |t: &Test| !names && matches!(t, Test::Name(..)) || t.holds(sim, i);
+        if !self.entities && !sim.is_player(i) || !self.tests.iter().all(holds) {
             return false;
         }
         if area.is_some_and(|a| !crate::entity::intersects(&a, &e.aabb())) {
@@ -506,7 +550,7 @@ impl Test {
         match self {
             // `LivingEntity.isAlive` also asks for health.
             Test::Alive => e.alive && (!sim.is_living(i) || sim.living(i).health > 0.0),
-            Test::Name(name, not) => sim.plain_name_is(i, name) != *not,
+            Test::Name(name, not) => (sim.plain_name(i).0 == *name) != *not,
             Test::XRot(min, max) => turned(sim.entity_rot(i).1, *min, *max),
             Test::YRot(min, max) => turned(sim.entity_y_rot(i), *min, *max),
             Test::Level(range) => sim.player_experience(e.uid).is_some_and(|x| range.holds(x.level)),

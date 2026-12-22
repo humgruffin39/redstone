@@ -47,8 +47,8 @@ pub(super) fn register(t: &mut Tree) {
 
     let clear = t.command("clear", 2);
     t.runs(clear, |sim, c| {
-        let me = c.source.entity.filter(|&u| sim.find_entity(u).is_some_and(|i| sim.is_player(i)));
-        let me = me.ok_or_else(|| CommandError::failed("permissions.requires.player"))?;
+        let me = sim.source_player(c)?;
+        let me = sim.entities[me].uid;
         clear_inventory(sim, c, vec![me], -1)
     });
     let targets = t.argument(clear, "targets", ArgType::Players);
@@ -142,6 +142,18 @@ impl Sim {
     pub(super) fn players_arg(&mut self, c: &Context, name: &str) -> Parsed<Vec<u64>> {
         let found = self.optional_entities(c, name)?;
         if found.is_empty() { Err(CommandError::failed("argument.entity.notfound.player")) } else { Ok(found) }
+    }
+
+    /// `EntityArgument.getPlayer`.
+    pub(super) fn player_arg(&mut self, c: &Context, name: &str) -> Parsed<usize> {
+        let found = self.players_arg(c, name)?;
+        self.index_of(found[0]).ok_or_else(|| CommandError::failed("argument.entity.notfound.player"))
+    }
+
+    /// `getPlayerOrException`.
+    pub(super) fn source_player(&self, c: &Context) -> Parsed<usize> {
+        let me = c.source.entity.and_then(|u| self.find_entity(u)).filter(|&i| self.is_player(i));
+        me.ok_or_else(|| CommandError::failed("permissions.requires.player"))
     }
 }
 

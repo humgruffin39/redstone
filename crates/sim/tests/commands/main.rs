@@ -2,7 +2,9 @@
 //! `SetBlockCommand`, `FillCommand` and the argument types.
 
 mod entities;
+mod functions;
 mod items;
+mod players;
 mod team;
 mod team_hooks;
 mod world;

@@ -360,3 +360,17 @@ fn a_pale_moss_carpet_by_a_wall_sometimes_grows_a_top_layer() {
     // One side to keep, kept on a coin flip.
     assert!((10..=30).contains(&grew), "{grew} of 40");
 }
+
+/// `CommandBlock.setPlacedBy`: a placed one tracks its output if the game tells commands' results.
+#[test]
+fn a_placed_command_block_tracks_output_by_the_game_rule() {
+    for on in [true, false] {
+        let mut t = T::new();
+        // It is on already; setting it so again is a failure.
+        let set = t.sim.run_command(p((9, 9, 9)), &format!("gamerule send_command_feedback {on}"));
+        assert_eq!(set.is_empty(), !on, "{set:?}");
+        assert_eq!(t.click("command_block", (0, 0, 0), Dir::Up, Dir::Down), Some(p((0, 1, 0))));
+        let test = format!("execute if data block 0 1 0 {{TrackOutput:{}b}}", on as i8);
+        assert!(t.sim.run_command(p((9, 9, 9)), &test).is_empty(), "{on}");
+    }
+}
