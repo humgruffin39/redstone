@@ -630,13 +630,14 @@ fn work_is_counted_and_compared() {
     has(
         &told,
         &[
-            "3 blocks in 3 x 1 x 1; 80 ticks counted, in 0",
-            "\nblock_entity_tick 3.0 (waiting 3.0",
+            "3 blocks in 3 x 1 x 1; 80 ticks counted: working in 0, waiting in 80, full in 0",
+            "\nnot seen working or full:",
+            "\nblock_entity_tick 3.0 (working -, waiting 3.0, full -; most 3 at +0)",
             "hopper 100% in 3 places",
         ],
     );
     let beside = c.good("cost", json!({ "world": "one", "with": "three", "ticks": 80 }));
-    has(&beside, &["1 / 3 blocks", "\nblock_entity_tick 1.0 / 3.0: hopper 1.0 / 3.0", "hopper 1 / 3"]);
+    has(&beside, &["the first is LIGHTER", "1 / 3 blocks", "\nblock_entity_tick 1.0 / 3.0, most 1 / 3: hopper 1.0 / 3.0", "hopper 1 / 3"]);
     let part = json!({ "world": "three", "in": [[0, 64, 0], [0, 64, 0]], "ticks": 80 });
     has(&c.good("cost", part), &["1 blocks", "\nblock_entity_tick 1.0 "]);
     // The world itself goes on where it was.
@@ -802,7 +803,7 @@ fn the_real_game_agrees_about_the_machine() {
     assert!(told.starts_with("AGREE") || told.contains("the game's record lacks"), "{told}");
     let told = c.good("real", json!({ "action": "time", "world": "w", "ticks": 200 }));
     println!("{told}");
-    has(&told, &["added by the machine"]);
+    has(&told, &["added by the machine", "measured 20", "by the simulator it works in 0"]);
     // What a player does to entities, sneaking and with a double chest.
     c.good("world", json!({ "action": "create", "world": "e" }));
     let area = json!([[0, 65, 0], [2, 66, 2]]);

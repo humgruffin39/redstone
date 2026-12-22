@@ -23,7 +23,8 @@ pub const TOOL: Tool = Tool {
         and tells where they part: step results, the first block change that differs with the simulator's cause, and blocks, items \
         and entities at the end, in every dimension of a world made with `levels` (there, let both sides of a portal stand: one the \
         game has to make goes where its own terrain has room). `causes` does the same but compares what led to each change, so it finds a wrong order that a compare \
-        passes. `time` measures what a machine as it stands now adds to a tick, against an empty world in turn, in microseconds; it takes minutes. `upgrade` converts a blueprint of an older game version with the game's own converters. `status` \
+        passes. `time` measures what a machine as it stands now adds to a tick, against an empty world in turn, in microseconds; it takes minutes. \
+        `during` works it meanwhile, for one that rests until it is used. `upgrade` converts a blueprint of an older game version with the game's own converters. `status` \
         and `stop` are about the copy, which starts by itself when needed (about a minute) and stays up. The world is not changed.",
     schema,
     reads: false,
@@ -39,6 +40,7 @@ fn schema() -> Value {
             "margin": integer("how far around the machine to watch; 4 by default, 1 for time"),
             "ticks": integer("for causes: the last tick to record, 2000 by default; for time: ticks in a round, best a multiple of the machine's cycle, 1000 by default"),
             "limit": integer("for compare: how many differences of each kind to list; for time: how many blocks and entities; 10 by default"),
+            "during": { "type": "array", "items": { "type": "object" }, "description": "for time: what to do in each round, `tick`s included; `ticks` more follow, 0 by default then" },
             "path": string("for upgrade: the old file"),
             "to": string("for upgrade: the file to write"),
             "overwrite": super::boolean("for upgrade: replace a file that is there")
@@ -54,6 +56,8 @@ struct Args {
     margin: Option<i32>,
     limit: Option<usize>,
     ticks: Option<u32>,
+    #[serde(default)]
+    during: Vec<Value>,
     path: Option<String>,
     to: Option<String>,
     #[serde(default)]
@@ -139,9 +143,13 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             } else {
                 job.start = b.ops.iter().map(|o| Op::clone(o)).collect();
             }
-            job.ticks = a.ticks.unwrap_or(1000).max(1);
+            job.during = super::act::read(a.during).context("during")?.into_iter().map(|s| s.op).collect();
+            job.ticks = a.ticks.unwrap_or(if job.during.is_empty() { 1000 } else { 0 });
+            // What it is at in the ticks timed, without which the time says little.
+            let load =
+                cost::count(&mut World::sim(data.clone(), b.seed, Vec::new()), &job).context("on the simulator")?;
             let t = cost::time(app.server()?, &data, &job, &cost::plan(&job))?;
-            Ok(timed(&t, a.limit.unwrap_or(10)))
+            Ok(format!("{}\n{}", timed(&t, a.limit.unwrap_or(10)), at_work(&load)))
         }
         Action::Compare => {
             let data = app.data()?;
@@ -228,12 +236,31 @@ fn causes(game: &Recorded, sim: &Recorded) -> String {
     out
 }
 
+/// What a machine was at while it was timed.
+fn at_work(l: &cost::Load) -> String {
+    let mut out = format!(
+        "by the simulator it works in {}, waits in {} and is full in {} of the {} ticks of a round",
+        l.active_ticks,
+        l.idle_ticks(),
+        l.blocked_ticks,
+        l.ticks
+    );
+    if let left @ [_, ..] = l.unseen().as_slice() {
+        out += &format!("; this time is not what it takes {}", left.join(" or "));
+    }
+    out
+}
+
 /// How long a machine takes the real game, in words.
 fn timed(t: &Timing, most: usize) -> String {
     let us =
         |s: &rdk_real::timing::Spread| format!("{:.2} ({:.2} to {:.2})", s.median / 1e3, s.low / 1e3, s.high / 1e3);
+    let doubts: String = t.doubts.iter().map(|d| format!("DOUBTFUL: {d}\n")).collect();
     let mut out = format!(
-        "microseconds a tick, the median of {} rounds of {} ticks and its quartiles:\nadded by the machine {}\nthe whole tick {}, without the machine {}",
+        "{doubts}measured {} on {}, {}\nmicroseconds a tick, the median of {} rounds of {} ticks and its quartiles:\nadded by the machine {}\nthe whole tick {}, without the machine {}",
+        t.when,
+        t.machine,
+        t.java,
         t.rounds,
         t.ticks,
         us(&t.whole.added),
