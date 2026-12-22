@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import net.minecraft.SharedConstants;
 import net.minecraft.commands.CommandSource;
@@ -132,7 +133,9 @@ final class Ops {
 
     /**
      * Sets what a case starts with: the overworld clock, with the sky as dark as that makes it, and
-     * the game rule `random_tick_speed`, or the server's own where the request leaves it out.
+     * the game rule `random_tick_speed`, or the server's own where the request leaves it out. The
+     * next entity's id is made a multiple of 240, as it picks the ticks a resting item moves in:
+     * else two runs of one case could differ.
      */
     private static JsonElement start(JsonObject req) {
         ServerLevel level = Rdk.level();
@@ -144,6 +147,13 @@ final class Ops {
         JsonElement speed = req.get("random_tick_speed");
         int n = speed == null || speed.isJsonNull() ? usualTickSpeed : speed.getAsInt();
         level.getGameRules().set(GameRules.RANDOM_TICK_SPEED, n, Rdk.server);
+        try {
+            Field counter = ServerLevel.class.getDeclaredField("ENTITY_COUNTER");
+            counter.setAccessible(true);
+            ((AtomicInteger) counter.get(null)).updateAndGet(last -> (last / 240 + 1) * 240 - 1);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
         return new JsonObject();
     }
 
