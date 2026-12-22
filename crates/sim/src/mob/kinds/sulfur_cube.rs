@@ -289,21 +289,6 @@ impl Sim {
         }
     }
 
-    /// `ServerPlayer.getKnownSpeed`: the movement its client sends, which is none while it
-    /// stands; on a vehicle no player steers, how far that vehicle went last tick.
-    fn player_known_speed(&self, player: usize) -> [f64; 3] {
-        let Some(v) = self.entities[player].vehicle.and_then(|v| self.index_of(v)) else { return [0.0; 3] };
-        let steered = match self.entities[v].kind {
-            // `AbstractBoat.getControllingPassenger`: the first passenger.
-            EntityKind::Boat(_) => {
-                let first = self.entities[v].passengers.first().and_then(|&u| self.index_of(u));
-                first.is_some_and(|j| self.is_player(j))
-            }
-            _ => self.is_mob(v) && self.mob_kind(v).controlling_player(self, v).is_some(),
-        };
-        if steered { [0.0; 3] } else { self.entities[v].last_known_speed }
-    }
-
     /// `playerPush` of cube `cube` by `player`, whose vehicle went `speed` last tick, for tests.
     #[doc(hidden)]
     pub fn sulfur_push_at_speed(&mut self, cube: u64, player: u64, speed: [f64; 3]) {
@@ -334,7 +319,7 @@ impl Sim {
         let knockback = (1.0 - resistance).max(0.0);
         let dir = normalize([dx, 0.0, dz]).map(|v| v * knockback);
         let scale = if riding { 0.16f32 } else { 0.3f32 };
-        let v = self.player_known_speed(player);
+        let v = self.known_speed(player);
         let speed = ((v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt() * 2.0 * scale as f64).clamp(0.0, 0.5);
         let up = if self.entities[i].on_ground { knockback * 0.3f32 as f64 } else { 0.0 };
         let push = [dir[0] * speed, up * speed, dir[2] * speed];

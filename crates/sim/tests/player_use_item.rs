@@ -544,3 +544,79 @@ fn a_bundle_is_emptied_stack_by_stack() {
         .collect();
     assert_eq!(counts, [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 3]);
 }
+
+// Entities.
+
+/// An empty frame takes one of the item held, then each click turns it an eighth, which a
+/// comparator behind it reads.
+#[test]
+fn an_item_frame_takes_an_item_and_turns() {
+    let mut t = T::new(false);
+    t.put(Pos::new(2, 1, 0), "stone");
+    let frame = t.sim.summon_item_frame(false, Pos::new(1, 1, 0), rdk_core::Dir::West, None, 0);
+    t.give(0, "diamond", 3);
+    let shown = |t: &T| {
+        t.sim.entities().iter().find_map(|e| match &e.kind {
+            EntityKind::Attached(a) => match &a.kind {
+                rdk_sim::AttachedKind::ItemFrame { item, rotation, .. } => Some((item.clone().map(|s| (s.item, s.count)), *rotation)),
+                _ => None,
+            },
+            _ => None,
+        })
+    };
+    assert!(t.sim.player_interact(t.player, frame, Slot::MainHand));
+    assert_eq!(shown(&t), Some((Some(("minecraft:diamond".into(), 1)), 0)));
+    assert_eq!(t.slot(0), some("diamond", 2));
+    assert!(t.sim.player_interact(t.player, frame, Slot::MainHand));
+    assert_eq!(shown(&t).unwrap().1, 1);
+    assert_eq!(t.slot(0), some("diamond", 2));
+}
+
+/// `Cushion.interact`: one player sits on it, unless sneaking.
+#[test]
+fn a_player_sits_on_a_cushion() {
+    let mut t = T::new(false);
+    let cushion = t.sim.summon_cushion([1.5, 1.0, 0.5], "red").expect("a cushion");
+    t.sim.player_by_id_mut(t.player).unwrap().crouching = true;
+    assert!(!t.sim.player_interact(t.player, cushion, Slot::MainHand));
+    t.sim.player_by_id_mut(t.player).unwrap().crouching = false;
+    assert!(t.sim.player_interact(t.player, cushion, Slot::MainHand));
+    assert_eq!(t.sim.vehicle_of(t.player), Some(cushion));
+}
+
+/// `MinecartFurnace.interact`: coal is burnt and pushes it away; anything else is only a click.
+#[test]
+fn a_furnace_minecart_is_fed() {
+    let mut t = T::new(false);
+    let cart = t.sim.summon_minecart("furnace_minecart", [1.5, 1.0, 0.5], [0.0; 3]).expect("a cart");
+    t.give(0, "coal", 2);
+    assert!(t.sim.player_interact(t.player, cart, Slot::MainHand));
+    assert_eq!(t.slot(0), some("coal", 1));
+    t.give(0, "stick", 1);
+    assert!(t.sim.player_interact(t.player, cart, Slot::MainHand));
+    assert_eq!(t.slot(0), some("stick", 1));
+}
+
+/// `ArmorStand.interact`: armour goes where it is worn, a sword needs arms, and an empty hand
+/// takes what is at the height clicked.
+#[test]
+fn an_armor_stand_is_dressed_and_undressed() {
+    let mut t = T::new(false);
+    let stand = t.sim.summon_living("minecraft:armor_stand", [1.5, 1.0, 0.5], &Default::default()).expect("a stand");
+    let worn = |t: &T, s: Slot| t.sim.living_by_id(stand).unwrap().item(s).map(|s| s.item.clone());
+    t.give(0, "iron_helmet", 1);
+    assert!(t.sim.player_interact(t.player, stand, Slot::MainHand));
+    assert_eq!(worn(&t, Slot::Head).as_deref(), Some("minecraft:iron_helmet"));
+    assert_eq!(t.slot(0), None);
+    t.give(0, "iron_boots", 1);
+    assert!(t.sim.player_interact(t.player, stand, Slot::MainHand));
+    t.give(0, "iron_sword", 1);
+    assert!(!t.sim.player_interact(t.player, stand, Slot::MainHand));
+    t.sim.set_player_inventory_slot(t.player, 0, None);
+    assert!(t.sim.player_interact_at(t.player, stand, Slot::MainHand, 0.2));
+    assert_eq!(t.slot(0), some("iron_boots", 1));
+    t.sim.set_player_inventory_slot(t.player, 0, None);
+    assert!(t.sim.player_interact_at(t.player, stand, Slot::MainHand, 1.7));
+    assert_eq!(t.slot(0), some("iron_helmet", 1));
+    assert_eq!(worn(&t, Slot::Head), None);
+}

@@ -321,7 +321,7 @@ impl Sim {
         let bb = [l[0] - half, l[1], l[2] - half, l[0] + half, l[1] + h as f64, l[2] + half];
         let ctx = CollCtx { bottom: l[1], ..crate::projectile::empty_ctx() };
         let blocked = !self.colliders(&bb, &ctx).is_empty()
-            || self.entities_in(&bb, |e| crate::entity::can_be_collided_with(e) || self.pushable(e)).len() > 0
+            || self.entities_in(&bb, |e| crate::entity::can_be_collided_with(e, None) || self.pushable(e)).len() > 0
             || !self.world_border().contains_box(&bb);
         if blocked {
             return UseResult::Fail;

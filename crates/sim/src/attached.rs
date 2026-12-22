@@ -765,6 +765,19 @@ impl Sim {
         }
     }
 
+    /// `ItemFrame.interact` by player `p`: an empty frame takes one of the item held, a full one
+    /// turns by an eighth.
+    pub(crate) fn frame_interact(&mut self, i: usize, p: usize, hand: crate::living::Slot) -> UseResult {
+        let empty = matches!(&self.attached(i).kind, AttachedKind::ItemFrame { item: None, .. });
+        let held = self.living(p).item(hand).cloned();
+        let (frame, player) = (self.entities[i].uid, self.entities[p].uid);
+        let used = self.acting_as(player, hand, |sim| sim.use_entity(frame, held.as_ref()));
+        if used && empty {
+            self.player_consume(p, hand, 1);
+        }
+        used.into()
+    }
+
     /// `ItemFrame.setRotation(rotation, true)`.
     fn set_frame_rotation(&mut self, i: usize, r: i32) {
         if let AttachedKind::ItemFrame { rotation, .. } = &mut self.attached_mut(i).kind {

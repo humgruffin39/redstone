@@ -4,6 +4,7 @@
 //! `LeadItem.bindPlayerMobs`). Saved leashes are not read.
 
 use crate::Sim;
+use crate::actor::UseResult;
 use crate::attached::AttachedKind;
 use crate::entity::EntityKind;
 use crate::living::{Slot, y_rot_vec};
@@ -396,7 +397,10 @@ impl Sim {
         }
         match self.controlling_player(i) {
             Some(_) if self.is_alive(i) => self.known_movement(i),
-            _ => self.entities[i].last_known_speed,
+            _ => match &self.entities[i].kind {
+                EntityKind::ShulkerBullet(b) => b.known_speed,
+                _ => self.entities[i].last_known_speed,
+            },
         }
     }
 
@@ -517,40 +521,101 @@ impl Sim {
         false
     }
 
-    /// A player uses (right-clicks) a mob, boat, minecart or leash knot with the item in `hand`,
-    /// as `Player.interactOn` does. Returns whether the click was used.
+    /// A player uses (right-clicks) an entity with the item in `hand`, as `handleInteract` and
+    /// `Player.interactOn` do. Returns whether the click was used.
     pub fn player_interact(&mut self, player: u64, entity: u64, hand: Slot) -> bool {
+        // An armor stand gives up what is at the height clicked; the middle is as good as any.
+        let height = self.index_of(entity).map_or(0.0, |i| self.entities[i].size().1 as f64 / 2.0);
+        self.player_interact_at(player, entity, hand, height)
+    }
+
+    /// [`Sim::player_interact`] with the click `height` above the entity's feet, which picks what
+    /// an armor stand gives up.
+    pub fn player_interact_at(&mut self, player: u64, entity: u64, hand: Slot, height: f64) -> bool {
         let (Some(p), Some(i)) = (self.index_of(player), self.index_of(entity)) else { return false };
         let Some(state) = self.player_state(p) else { return false };
         // `ServerGamePacketListenerImpl.handleInteract`.
-        let (spectator, sneaks) = (state.spectator, state.crouching);
-        if spectator || !self.border.contains_block(self.entities[i].block_pos()) || !self.in_entity_range(p, i, 3.0) {
+        let spectator = state.spectator;
+        if !self.entities[i].alive
+            || !self.border.contains_block(self.entities[i].block_pos())
+            || !self.in_entity_range(p, i, 3.0)
+        {
             return false;
         }
+        if spectator {
+            // Its menu shows, but the click passes.
+            self.player_open_vehicle(player, entity);
+            return false;
+        }
+        let used = self.interact_with(p, i, hand, height);
+        if used == UseResult::Success
+            && let Some(p) = self.index_of(player).filter(|&p| self.is_player(p))
+        {
+            self.player_swing_and_reset(p);
+        }
+        matches!(used, UseResult::Success | UseResult::Consume)
+    }
+
+    /// `Entity.interact` of each kind of entity.
+    fn interact_with(&mut self, p: usize, i: usize, hand: Slot, height: f64) -> UseResult {
+        let (player, entity) = (self.entities[p].uid, self.entities[i].uid);
+        let sneaks = self.player_state(p).is_some_and(|s| s.crouching);
         if self.is_mob(i) {
-            return self.interact_mob(entity, player, hand);
+            return self.interact_mob(entity, player, hand).into();
         }
         if self.is_leash_knot(i) {
-            return self.knot_interact(i, p, hand);
+            return self.knot_interact(i, p, hand).into();
         }
         match &self.entities[i].kind {
             // `AbstractBoat.interact`, then `AbstractChestBoat`'s.
             EntityKind::Boat(b) => {
                 let (free, chest) = (b.out_of_control < 60.0, b.items.is_some());
-                self.leash_interact(i, p, hand)
+                let used = self.leash_interact(i, p, hand)
                     || !sneaks && free && self.entity_start_riding(p, i, false)
-                    || chest && self.player_open_vehicle(player, entity)
+                    || chest && self.player_open_vehicle(player, entity);
+                used.into()
             }
             // `Minecart.interact`, whose empty seat uses the click even if the player cannot sit.
             EntityKind::Minecart(c) if c.kind == crate::minecart::CartKind::Minecart => {
                 if sneaks || !self.entities[i].passengers.is_empty() {
-                    return false;
+                    return UseResult::Pass;
                 }
-                self.entity_start_riding(p, i, false);
-                true
+                if self.entity_start_riding(p, i, false) { UseResult::Success } else { UseResult::Consume }
             }
-            EntityKind::Minecart(c) if c.items.items.len() > 0 => self.player_open_vehicle(player, entity),
-            _ => false,
+            // `MinecartFurnace.interact`: used even when it takes no fuel.
+            EntityKind::Minecart(c) if c.kind == crate::minecart::CartKind::Furnace => {
+                if let Some(st) = self.living(p).item(hand).cloned().filter(|s| s.count > 0) {
+                    let from = self.entities[p].pos;
+                    if self.fuel_furnace_minecart(entity, from, &st.item) {
+                        self.player_consume(p, hand, 1);
+                    }
+                }
+                UseResult::Success
+            }
+            EntityKind::Minecart(c) if c.items.items.len() > 0 => self.player_open_vehicle(player, entity).into(),
+            EntityKind::Attached(a) => match a.kind {
+                AttachedKind::ItemFrame { fixed: true, .. } => UseResult::Pass,
+                AttachedKind::ItemFrame { .. } => self.frame_interact(i, p, hand),
+                // `Cushion.interact`.
+                AttachedKind::Cushion { .. } => {
+                    if sneaks || !self.entities[i].passengers.is_empty() {
+                        UseResult::Pass
+                    } else if self.entity_start_riding(p, i, false) {
+                        UseResult::Success
+                    } else {
+                        UseResult::Consume
+                    }
+                }
+                _ => UseResult::Pass,
+            },
+            // `Interaction.interact` only records who clicked it.
+            EntityKind::Interaction { .. } => {
+                let at = self.entities[i].block_pos();
+                self.note(at, "an interaction entity's record of who used it is not kept");
+                UseResult::Consume
+            }
+            EntityKind::Living(l) if l.armor_stand.is_some() => self.armor_stand_interact(i, p, hand, height),
+            _ => UseResult::Pass,
         }
     }
 }

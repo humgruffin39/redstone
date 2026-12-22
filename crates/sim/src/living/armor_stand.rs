@@ -5,10 +5,95 @@
 use super::Slot;
 use super::damage::DamageSource;
 use crate::Sim;
+use crate::actor::UseResult;
 use crate::entity::{Entity, EntityKind};
 use crate::vibration::{Context, GameEvent};
+use crate::world::Stack;
 
 impl Sim {
+    /// `ArmorStand.interact` by player `p`: an empty hand takes what is at the `height` clicked, or
+    /// else what the hand holds; anything else goes where it is worn, or in the hands of a
+    /// stand that shows its arms.
+    pub(crate) fn armor_stand_interact(&mut self, i: usize, p: usize, hand: Slot, height: f64) -> UseResult {
+        let a = self.living(i).armor_stand.clone().unwrap_or_default();
+        let held = self.living(p).item(hand).cloned().filter(|s| s.count > 0);
+        if a.marker || held.as_ref().is_some_and(|s| s.item == "minecraft:name_tag") {
+            return UseResult::Pass;
+        }
+        // `EquipmentSlot.getFilterBit(0)`.
+        let bit = |s: Slot| match s {
+            Slot::MainHand => 0,
+            Slot::Feet => 1,
+            Slot::Legs => 2,
+            Slot::Chest => 3,
+            Slot::Head => 4,
+            Slot::OffHand => 5,
+            Slot::Body => 6,
+            Slot::Saddle => 7,
+        };
+        let is_hand = |s: Slot| matches!(s, Slot::MainHand | Slot::OffHand);
+        let disabled = |s: Slot| a.disabled_slots & 1 << bit(s) != 0 || is_hand(s) && !a.show_arms;
+        let own = held.as_ref().map_or(Slot::MainHand, |st| self.equipment_slot_for_item(i, st));
+        let slot = if held.is_some() {
+            if disabled(own) {
+                return UseResult::Fail;
+            }
+            own
+        } else {
+            let clicked = self.armor_stand_clicked_slot(i, a.small, height);
+            let slot = if disabled(clicked) { own } else { clicked };
+            if self.living(i).item(slot).is_none() {
+                return UseResult::Pass;
+            }
+            slot
+        };
+        // `swapItem`: bits 8 up forbid taking, bits 16 up putting.
+        let worn = self.living(i).item(slot).cloned();
+        let forbidden = a.disabled_slots & 1 << (bit(slot) + if worn.is_some() { 8 } else { 16 }) != 0;
+        if forbidden {
+            return UseResult::Pass;
+        }
+        match held {
+            Some(st) if self.is_creative(p) && worn.is_none() => {
+                self.living_set_item_slot(i, slot, Some(Stack { count: 1, ..st }));
+            }
+            Some(st) if st.count > 1 => {
+                if worn.is_some() {
+                    return UseResult::Pass;
+                }
+                self.living_set_item_slot(i, slot, Some(Stack { count: 1, ..st.clone() }));
+                self.living_set_item_slot(p, hand, Some(Stack { count: st.count - 1, ..st }));
+            }
+            held => {
+                self.living_set_item_slot(i, slot, held);
+                self.living_set_item_slot(p, hand, worn);
+            }
+        }
+        UseResult::Success
+    }
+
+    /// `ArmorStand.getClickedSlot`: the slot at the `height` clicked, if it holds something.
+    fn armor_stand_clicked_slot(&self, i: usize, small: bool, height: f64) -> Slot {
+        let l = self.living(i);
+        // `getScale() * getAgeScale()`.
+        let y = height / (l.attributes.value("minecraft:scale") * if small { 0.5 } else { 1.0 });
+        let has = |s: Slot| l.item(s).is_some();
+        let within = |from: f64, by: f64| y >= from && y < from + by;
+        if within(0.1, if small { 0.8 } else { 0.45 }) && has(Slot::Feet) {
+            Slot::Feet
+        } else if (if small { within(1.2, 0.7) } else { within(0.9, 0.7) }) && has(Slot::Chest) {
+            Slot::Chest
+        } else if within(0.4, if small { 1.0 } else { 0.8 }) && has(Slot::Legs) {
+            Slot::Legs
+        } else if y >= 1.6 && has(Slot::Head) {
+            Slot::Head
+        } else if !has(Slot::MainHand) && has(Slot::OffHand) {
+            Slot::OffHand
+        } else {
+            Slot::MainHand
+        }
+    }
+
     /// `ArmorStand.hurtServer`.
     pub(crate) fn armor_stand_hurt(&mut self, i: usize, src: &DamageSource, amount: f32) -> bool {
         let _ = amount;

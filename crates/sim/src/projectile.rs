@@ -1448,15 +1448,6 @@ impl Sim {
         crate::shooter::view_vector(x_rot, y_rot)
     }
 
-    /// `Entity.getKnownSpeed`: how far it moved over the last tick, which the simulator keeps for
-    /// shulker bullets; the others give their speed.
-    fn known_speed(&self, e: usize) -> [f64; 3] {
-        match &self.entities[e].kind {
-            EntityKind::ShulkerBullet(b) => b.known_speed,
-            _ => self.entities[e].vel,
-        }
-    }
-
     /// `Projectile.onHit` with what each kind adds after it.
     fn on_hit(&mut self, i: usize, hit: Hit) {
         let me = Some(Source::Entity(self.entities[i].uid));
