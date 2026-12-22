@@ -44,10 +44,10 @@ impl Sim {
         }
     }
 
-    /// How many of a bar's players are in the level.
+    /// How many of a bar's players are on the server.
     fn boss_bar_players(&mut self, c: &Context) -> Parsed<i32> {
         let players = self.boss_bar(c)?.players.clone();
-        Ok(players.into_iter().filter(|&u| self.index_of(u).is_some()).count() as i32)
+        Ok(players.into_iter().filter(|&u| self.level_of(u).is_some()).count() as i32)
     }
 }
 

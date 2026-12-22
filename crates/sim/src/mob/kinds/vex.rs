@@ -81,10 +81,15 @@ impl Sim {
 
     /// `OwnableEntity.getOwner` of a vex, as an index; none for anything else.
     pub(crate) fn vex_owner(&self, i: usize) -> Option<usize> {
+        self.vex_owner_id(i).and_then(|u| self.index_of(u)).filter(|&j| self.is_living(j))
+    }
+
+    /// The id of the same, which may be of another level.
+    pub(crate) fn vex_owner_id(&self, i: usize) -> Option<u64> {
         if !self.is_mob(i) {
             return None;
         }
-        self.mob_ext::<VexExt>(i)?.owner.and_then(|u| self.index_of(u)).filter(|&j| self.is_living(j))
+        self.mob_ext::<VexExt>(i)?.owner
     }
     // `DifficultyInstance.getSpecialMultiplier` is `Sim::special_multiplier` (mob/classes.rs).
 }

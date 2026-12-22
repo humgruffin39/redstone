@@ -3,7 +3,7 @@
 use super::data::Accessor;
 use super::execution::{Results, Total};
 use super::path::Path;
-use crate::Sim;
+use crate::{Dimension, Sim};
 use rdk_core::Pos;
 use rdk_core::nbt::Nbt;
 
@@ -11,7 +11,7 @@ use rdk_core::nbt::Nbt;
 pub(crate) enum Callback {
     /// `BaseCommandBlock.performCommand`: each success adds one to the count of the command block's
     /// block entity, by its id.
-    BlockCount(Pos, u64),
+    BlockCount(Dimension, Pos, u64),
     /// The same for a command block minecart.
     CartCount(u64),
     /// `ExecuteCommand.storeData`: the result, or whether it succeeded, times `scale`, as a number of some type at a path.
@@ -30,8 +30,8 @@ impl Sim {
     /// `CommandResultCallback.onResult`.
     pub(super) fn command_callback(&mut self, callback: &Callback, success: bool, result: i32) {
         match callback {
-            Callback::BlockCount(pos, uid) if success => self.add_success(*pos, *uid),
-            Callback::CartCount(uid) if success => self.cart_add_success(*uid),
+            Callback::BlockCount(level, pos, uid) if success => _ = self.in_level(*level, |s| s.add_success(*pos, *uid)),
+            Callback::CartCount(uid) if success => _ = self.with_entity(*uid, |s, _| s.cart_add_success(*uid)),
             Callback::Score { names, objective, result: of_result } => {
                 let value = if *of_result { result } else { success as i32 };
                 names.iter().for_each(|n| self.scoreboard.set(n, objective, value));

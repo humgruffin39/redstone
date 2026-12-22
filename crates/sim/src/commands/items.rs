@@ -367,10 +367,20 @@ impl Sim {
         passes
     }
 
+    /// The source's entity as `THIS_ENTITY` of a loot context, which is one of the source's level.
+    pub(super) fn source_entity_here(&mut self, c: &Context) -> Option<usize> {
+        let uid = c.source.entity?;
+        let here = self.find_entity(uid);
+        if here.is_none() && self.entity_in_levels(uid).is_some() {
+            self.note(c.source.noted_at, "loot tables, modifiers and predicates do not see a source's entity that is in another level");
+        }
+        here
+    }
+
     /// `ItemCommands.applyModifier` to a stack, by the source of the command.
     pub(super) fn apply_modifier(&mut self, c: &Context, modifier: &Json, stacks: Vec<Stack>) -> Vec<Stack> {
         let at = c.source.pos.map(|v| v.floor() as i32);
-        let this = c.source.entity.and_then(|u| self.find_entity(u));
+        let this = self.source_entity_here(c);
         let origin = Pos::new(at[0], at[1], at[2]);
         let params = LootParams { at: Some(c.source.pos), this, entity: this.is_some(), ..LootParams::origin(origin) };
         let mut cx = Sim::loot_context(&params, None);

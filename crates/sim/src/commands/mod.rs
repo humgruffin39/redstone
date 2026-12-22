@@ -122,6 +122,6 @@ impl Sim {
     /// Runs a command as a command block at `pos` would, without its success count.
     pub fn run_command(&mut self, pos: Pos, command: &str) -> Vec<CommandError> {
         let centre = [pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5];
-        self.perform_prefixed_command(command, Source::new(centre, 2, pos))
+        self.perform_prefixed_command(command, Source::new(self.dimension(), centre, 2, pos))
     }
 }

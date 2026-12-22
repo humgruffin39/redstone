@@ -6,14 +6,14 @@ use super::path::{Path, too_deep};
 use super::reader::{CommandError, Parsed};
 use super::snbt::primitive_text;
 use super::tree::{Context, NodeId, Tree};
-use crate::Sim;
+use crate::{Dimension, Sim};
 use rdk_core::Pos;
 use rdk_core::nbt::Nbt;
 
 /// `DataAccessor`.
 #[derive(Clone, Debug)]
 pub(crate) enum Accessor {
-    Block(Pos),
+    Block(Dimension, Pos),
     Entity(u64),
     Storage(String),
 }
@@ -37,17 +37,20 @@ impl Accessor {
             Some(Value::Coordinates(_)) => {
                 let pos = loaded_pos(sim, c, name)?;
                 let none = || CommandError::failed("commands.data.block.invalid");
-                sim.bes.get(pos).map(|_| Accessor::Block(pos)).ok_or_else(none)
+                sim.bes.get(pos).map(|_| Accessor::Block(sim.dimension(), pos)).ok_or_else(none)
             }
             _ => Ok(Accessor::Storage(c.text(name).to_string())),
         }
     }
 
     /// `getData`.
-    pub(super) fn read(&self, sim: &Sim) -> Nbt {
+    pub(super) fn read(&self, sim: &mut Sim) -> Nbt {
         let found = match self {
-            Accessor::Block(pos) => sim.bes.get(*pos).map(|be| sim.saved_block_entity(be, sim.get(*pos), *pos)),
-            Accessor::Entity(uid) => sim.find_entity(*uid).map(|i| sim.entity_tag_to_compare(i)),
+            Accessor::Block(level, pos) => {
+                let saved = |sim: &mut Sim| sim.bes.get(*pos).map(|be| sim.saved_block_entity(be, sim.get(*pos), *pos));
+                sim.in_level(*level, saved).flatten()
+            }
+            Accessor::Entity(uid) => sim.with_entity(*uid, |sim, i| sim.entity_tag_to_compare(i)),
             Accessor::Storage(id) => sim.command_storage.get(id).cloned(),
         };
         found.unwrap_or_else(|| Nbt::Compound(Default::default()))
@@ -57,20 +60,25 @@ impl Accessor {
     pub(super) fn write(&self, sim: &mut Sim, data: Nbt) -> Parsed<()> {
         let Nbt::Compound(mut data) = data else { return Ok(()) };
         match self {
-            Accessor::Block(pos) => {
-                if sim.bes.get(*pos).is_some() {
-                    sim.load_block_entity_placed(*pos, data);
-                    sim.block_entity_changed(*pos);
-                }
+            Accessor::Block(level, pos) => {
+                sim.in_level(*level, |sim| {
+                    if sim.bes.get(*pos).is_some() {
+                        sim.load_block_entity_placed(*pos, data);
+                        sim.block_entity_changed(*pos);
+                    }
+                });
             }
             Accessor::Entity(uid) => {
-                let Some(i) = sim.find_entity(*uid) else { return Ok(()) };
-                if sim.is_player(i) {
-                    return Err(CommandError::failed("commands.data.entity.invalid"));
-                }
-                // The UUID stays; riders are not read.
-                data.insert("UUID".into(), sim.saved_uuid(*uid));
-                sim.read_entity(i, &data);
+                let read = |sim: &mut Sim, i: usize| {
+                    if sim.is_player(i) {
+                        return Err(CommandError::failed("commands.data.entity.invalid"));
+                    }
+                    // The UUID stays; riders are not read.
+                    data.insert("UUID".into(), sim.saved_uuid(*uid));
+                    sim.read_entity(i, &data);
+                    Ok(())
+                };
+                return sim.with_entity(*uid, read).unwrap_or(Ok(()));
             }
             // An empty compound takes the entry away.
             Accessor::Storage(id) if data.is_empty() => _ = sim.command_storage.remove(id),

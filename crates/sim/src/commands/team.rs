@@ -170,9 +170,7 @@ pub(super) fn register(t: &mut Tree) {
     t.runs(team, |sim, c| {
         let name = sim.team_arg(c)?.name.clone();
         let me = source_entity(c)?;
-        if let Some(i) = sim.index_of(me) {
-            sim.scoreboard.join_team(sim.scoreboard_name(i), &name);
-        }
+        sim.with_found(|s| s.index_of(me), |s, i| s.scoreboard.join_team(s.scoreboard_name(i), &name));
         Ok(1)
     });
     let who = t.argument(team, "members", ArgType::Holders { many: true });

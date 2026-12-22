@@ -88,7 +88,7 @@ fn sources(t: &mut Tree, target: NodeId, output: Output) {
     let who = t.argument(kill, "target", ArgType::Entities { single: true });
     t.runs(who, move |sim, c| {
         let uid = sim.entities_arg(c, "target")?[0];
-        let drops = kill_drops(sim, c, uid)?;
+        let drops = sim.with_entity(uid, |sim, i| kill_drops(sim, c, i)).unwrap_or(Ok(Vec::new()))?;
         drop(sim, c, output, drops)
     });
 
@@ -130,8 +130,8 @@ fn here(c: &Context) -> Pos {
 }
 
 /// `params` with the source's entity as `THIS_ENTITY`.
-pub(super) fn source_params(sim: &Sim, c: &Context, params: LootParams) -> LootParams {
-    let this = c.source.entity.and_then(|uid| sim.find_entity(uid));
+pub(super) fn source_params(sim: &mut Sim, c: &Context, params: LootParams) -> LootParams {
+    let this = sim.source_entity_here(c);
     LootParams { this, entity: this.is_some(), ..params }
 }
 
@@ -141,9 +141,11 @@ fn tool_of(sim: &mut Sim, c: &Context, tool: Tool) -> Parsed<Option<Stack>> {
         Tool::None => Ok(None),
         Tool::Item => sim.item_arg(c, "tool", 1).map(Some),
         Tool::Hand(slot) => {
-            let i = sim.find_entity(source_entity(c)?).filter(|&i| sim.is_living(i));
-            let i = i.ok_or_else(|| CommandError::failed("commands.drop.no_held_items"))?;
-            Ok(sim.entity_slot(i, slot).ok().flatten().filter(|s| s.count > 0))
+            let held = |sim: &mut Sim, i: usize| {
+                sim.is_living(i).then(|| sim.entity_slot(i, slot).ok().flatten().filter(|s| s.count > 0))
+            };
+            let held = sim.with_entity(source_entity(c)?, held).flatten();
+            held.ok_or_else(|| CommandError::failed("commands.drop.no_held_items"))
         }
     }
 }
@@ -158,16 +160,15 @@ fn table_drops(sim: &mut Sim, c: &Context, params: &LootParams) -> Vec<Stack> {
 }
 
 /// `dropKillLoot`: what the entity's table gives, without what `dropCustomDeathLoot` adds.
-fn kill_drops(sim: &mut Sim, c: &Context, uid: u64) -> Parsed<Vec<Stack>> {
-    let id = sim.find_entity(uid).map(|i| (i, sim.entity_type_id(i)));
-    let Some((i, id)) = id else { return Ok(Vec::new()) };
+fn kill_drops(sim: &mut Sim, c: &Context, i: usize) -> Parsed<Vec<Stack>> {
+    let id = sim.entity_type_id(i);
     let own = if sim.is_mob(i) { sim.mob(i).death_loot.as_ref().map(|(table, _)| table.clone()) } else { None };
     let has = crate::living::type_info(&id).is_some_and(|t| !t.no_loot_table);
     let usual = has.then(|| format!("minecraft:entities/{}", id.trim_start_matches("minecraft:")));
     let Some(table) = own.or(usual) else {
         return Err(CommandError::failed(format!("commands.drop.no_loot_table.entity: {id}")));
     };
-    let killer = c.source.entity.and_then(|uid| sim.find_entity(uid));
+    let killer = sim.source_entity_here(c);
     let params = LootParams {
         entity: true,
         this: Some(i),
@@ -199,8 +200,7 @@ fn drop(sim: &mut Sim, c: &Context, output: Output, drops: Vec<Stack>) -> Parsed
             let players = sim.players_arg(c, "players")?;
             for st in drops {
                 for &uid in &players {
-                    let Some(i) = sim.find_entity(uid) else { continue };
-                    used += sim.inventory_add(i, &mut st.clone()) as i32;
+                    used += (sim.with_entity(uid, |sim, i| sim.inventory_add(i, &mut st.clone())) == Some(true)) as i32;
                 }
             }
         }
@@ -235,17 +235,16 @@ fn drop(sim: &mut Sim, c: &Context, output: Output, drops: Vec<Stack>) -> Parsed
             let count = if counted { c.int("count") } else { drops.len() as i32 };
             for uid in sim.entities_arg(c, "entities")? {
                 for k in 0..count {
-                    let Some(i) = sim.find_entity(uid) else { break };
                     let st = drops.get(k as usize).cloned().unwrap_or_else(empty);
-                    match sim.entity_slot(i, first + k) {
-                        Ok(Some(_)) => used += sim.set_entity_slot(i, first + k, Some(st)) as i32,
-                        Ok(None) => {}
+                    let set = sim.with_entity(uid, |sim, i| match sim.entity_slot(i, first + k) {
+                        Ok(Some(_)) => Ok(sim.set_entity_slot(i, first + k, Some(st))),
+                        Ok(None) => Ok(false),
                         Err(()) => {
                             let (who, k) = (sim.entity_type_id(i), first + k);
-                            let why = format!("the simulator does not keep slot {k} of {who}");
-                            return Err(CommandError::unsupported(why));
+                            Err(CommandError::unsupported(format!("the simulator does not keep slot {k} of {who}")))
                         }
-                    }
+                    });
+                    used += set.unwrap_or(Ok(false))? as i32;
                 }
             }
         }

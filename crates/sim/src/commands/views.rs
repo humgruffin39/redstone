@@ -38,19 +38,18 @@ pub(super) fn register(t: &mut Tree) {
 }
 
 /// `SpectateCommand.spectate`.
-fn spectate(sim: &mut Sim, target: Option<usize>, player: usize) -> Parsed<i32> {
+fn spectate(sim: &mut Sim, target: Option<u64>, player: u64) -> Parsed<i32> {
     if target == Some(player) {
         return Err(CommandError::failed("commands.spectate.self"));
     }
-    if !sim.is_spectator(player) {
+    if sim.with_entity(player, |sim, i| sim.is_spectator(i)) != Some(true) {
         return Err(CommandError::failed("commands.spectate.not_spectator"));
     }
     // A marker is the only type with a `clientTrackingRange` of 0.
-    if target.is_some_and(|i| sim.entity_type_id(i) == "minecraft:marker") {
+    if target.and_then(|uid| sim.with_entity(uid, |sim, i| sim.entity_type_id(i))).as_deref() == Some("minecraft:marker") {
         return Err(CommandError::failed("commands.spectate.cannot_spectate"));
     }
-    let target = target.map(|i| sim.entities[i].uid);
-    sim.set_camera(player, target);
+    sim.with_entity(player, |sim, i| sim.set_camera(i, target));
     Ok(1)
 }
 
@@ -73,7 +72,8 @@ fn recipes(t: &mut Tree) {
                 }
                 vec![id.to_string()]
             };
-            let changed: u32 = players.iter().map(|&uid| sim.change_recipes(uid, &recipes, gives)).sum();
+            let change = |&uid| sim.with_entity(uid, |sim, _| sim.change_recipes(uid, &recipes, gives)).unwrap_or(0);
+            let changed: u32 = players.iter().map(change).sum();
             // `CommandResponseTracker` fails when no player's book changed.
             if changed == 0 { Err(CommandError::failed(none)) } else { Ok(changed as i32) }
         };
@@ -101,7 +101,10 @@ fn post_effects(t: &mut Tree) {
             let mut tracker = Tracker::default();
             for uid in sim.players_arg(c, "targets")? {
                 let id = if name == "clear" { "" } else { c.text("posteffect") };
-                tracker.track(sim.player_by_id_mut(uid).is_some_and(|p| change(&mut p.post_effects, id)));
+                let changed = sim.with_entity(uid, |sim, _| {
+                    sim.player_by_id_mut(uid).is_some_and(|p| change(&mut p.post_effects, id))
+                });
+                tracker.track(changed == Some(true));
             }
             tracker.result(none)
         });
@@ -109,8 +112,8 @@ fn post_effects(t: &mut Tree) {
     let list = t.literal(root, "list");
     let target = t.argument(list, "target", ArgType::Player);
     t.runs(target, |sim, c| {
-        let i = sim.player_arg(c, "target")?;
-        Ok(sim.player_state(i).map_or(0, |p| p.post_effects.len() as i32))
+        let uid = sim.player_arg(c, "target")?;
+        Ok(sim.with_entity(uid, |sim, i| sim.player_state(i).map_or(0, |p| p.post_effects.len() as i32)).unwrap_or(0))
     });
 }
 
@@ -159,15 +162,18 @@ fn waypoints(t: &mut Tree) {
 /// `mutateIcon`, whose commands all give 0.
 fn changes_icon(t: &mut Tree, node: NodeId, change: fn(&Context, &mut WaypointIcon)) {
     t.runs(node, move |sim, c| {
-        let i = sim.entity_arg(c, "waypoint")?;
-        // `WaypointArgument.getWaypoint`: only living entities transmit.
-        if !sim.is_living(i) {
-            return Err(CommandError::failed("argument.waypoint.invalid"));
-        }
-        change(c, &mut sim.living_mut(i).waypoint_icon);
-        // `trackWaypoint` takes in even one that transmits nothing.
-        sim.living_mut(i).waypoint_tracked = true;
-        Ok(0)
+        let uid = sim.entity_arg(c, "waypoint")?;
+        let changed = sim.with_entity(uid, |sim, i| {
+            // `WaypointArgument.getWaypoint`: only living entities transmit.
+            if !sim.is_living(i) {
+                return false;
+            }
+            change(c, &mut sim.living_mut(i).waypoint_icon);
+            // `trackWaypoint` takes in even one that transmits nothing.
+            sim.living_mut(i).waypoint_tracked = true;
+            true
+        });
+        if changed == Some(true) { Ok(0) } else { Err(CommandError::failed("argument.waypoint.invalid")) }
     });
 }
 

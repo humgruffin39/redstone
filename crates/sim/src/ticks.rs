@@ -89,15 +89,21 @@ impl Ticks {
         }
     }
 
-    /// `copyAreaFrom` within one level: the ticks of the box from `min` to `max` again at
-    /// `offset`, after every one of them, those already run in this game tick too.
-    pub fn copy_area(&mut self, min: Pos, max: Pos, offset: Pos) {
+    /// The ticks of the box from `min` to `max`, those already run in this game tick too, for
+    /// [`copy_from`](Self::copy_from).
+    pub fn in_area(&self, min: Pos, max: Pos) -> Vec<Tick> {
         let inside = |p: Pos| {
             (min.x..=max.x).contains(&p.x) && (min.y..=max.y).contains(&p.y) && (min.z..=max.z).contains(&p.z)
         };
         let mut found: Vec<Tick> = self.ran.iter().chain(&self.due).copied().collect();
         found.extend(self.all());
         found.retain(|t| inside(t.pos));
+        found
+    }
+
+    /// `copyAreaFrom`: the ticks `found` in an area of a level again at `offset`, after every one
+    /// of them.
+    pub fn copy_from(&mut self, found: Vec<Tick>, offset: Pos) {
         let subs = || found.iter().map(|t| t.sub);
         let (Some(least), Some(most)) = (subs().min(), subs().max()) else { return };
         for t in found {

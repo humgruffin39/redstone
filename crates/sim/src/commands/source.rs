@@ -1,7 +1,7 @@
 //! `CommandSourceStack`: who runs a command, where, and who hears its result.
 
 use super::callback::Callback;
-use crate::Sim;
+use crate::{Dimension, Sim};
 use crate::minecart::wrap_degrees;
 use rdk_core::Pos;
 
@@ -14,6 +14,8 @@ pub(crate) enum Anchor {
 
 #[derive(Clone, Debug)]
 pub(crate) struct Source {
+    /// `getLevel`.
+    pub(crate) dimension: Dimension,
     pub(crate) pos: [f64; 3],
     /// `Vec2`: the pitch, then the yaw.
     pub(crate) rot: [f32; 2],
@@ -27,16 +29,27 @@ pub(crate) struct Source {
 }
 
 impl Source {
-    pub(crate) fn new(pos: [f64; 3], level: u8, noted_at: Pos) -> Source {
-        Source { pos, rot: [0.0; 2], entity: None, anchor: Anchor::Feet, level, callbacks: Vec::new(), noted_at }
+    pub(crate) fn new(dimension: Dimension, pos: [f64; 3], level: u8, noted_at: Pos) -> Source {
+        Source { dimension, pos, rot: [0.0; 2], entity: None, anchor: Anchor::Feet, level, callbacks: Vec::new(), noted_at }
+    }
+
+    /// `withLevel`: across, the place changes with the scales of the dimensions.
+    pub(crate) fn in_level(self, to: Dimension) -> Source {
+        if to == self.dimension {
+            return self;
+        }
+        // `DimensionType.getTeleportationScale`.
+        let scale = self.dimension.kind().coordinate_scale / to.kind().coordinate_scale;
+        let [x, y, z] = self.pos;
+        Source { dimension: to, pos: [x * scale, y, z * scale], ..self }
     }
 
     /// `Anchor.apply(source)`: eye height is added only for a source with an entity.
     pub(crate) fn anchored(&self, sim: &Sim) -> [f64; 3] {
-        let entity = self.entity.and_then(|uid| sim.find_entity(uid));
+        let entity = self.entity.and_then(|uid| sim.entity_in_levels(uid));
         match (self.anchor, entity) {
-            (Anchor::Eyes, Some(i)) => {
-                let eyes = sim.entities[i].eye_height() as f64;
+            (Anchor::Eyes, Some(e)) => {
+                let eyes = e.eye_height() as f64;
                 [self.pos[0], self.pos[1] + eyes, self.pos[2]]
             }
             _ => self.pos,

@@ -436,12 +436,49 @@ impl Selector {
             return Err(CommandError::unsupported(format!("the simulator has no `{what}` for a selector")));
         }
         if let Some(name) = &self.name {
-            return Ok(sim.player_named(name).map(|i| sim.entities[i].uid).into_iter().collect());
+            return Ok(sim.with_found(|s| s.player_named(name), |s, i| s.entities[i].uid).into_iter().collect());
         }
         if let Some(uuid) = self.uuid {
-            return Ok(sim.entity_with_uuid(uuid).map(|i| sim.entities[i].uid).into_iter().collect());
+            return Ok(sim.with_found(|s| s.entity_with_uuid(uuid), |s, i| s.entities[i].uid).into_iter().collect());
         }
         let pos: [f64; 3] = std::array::from_fn(|k| self.at[k].unwrap_or(source.pos[k]));
+        // `isWorldLimited`: a place or a distance keeps to the level of the source.
+        let limited = self.distance.is_some() || self.at.iter().chain(&self.delta).any(Option::is_some);
+        let levels = match source.entity.filter(|_| self.current) {
+            Some(uid) => sim.with_entity(uid, |s, _| s.dimension()).into_iter().collect(),
+            None if limited || self.current => vec![source.dimension],
+            None => sim.all_levels(),
+        };
+        let mut found = Vec::new();
+        for d in levels {
+            found.extend(sim.in_level(d, |s| self.find_in_level(s, pos, source)).unwrap_or_default());
+        }
+        if !self.entities && !limited {
+            // `PlayerList.getPlayers`: in the order they joined.
+            found.sort_by_key(|f| f.0);
+        }
+        let distance = |p: [f64; 3]| crate::entity::len_sqr([p[0] - pos[0], p[1] - pos[1], p[2] - pos[2]]);
+        if found.len() > 1 {
+            match self.order {
+                Order::Arbitrary => {}
+                Order::Nearest => found.sort_by(|a, b| distance(a.1).total_cmp(&distance(b.1))),
+                Order::Furthest => found.sort_by(|a, b| distance(b.1).total_cmp(&distance(a.1))),
+                Order::Random => {
+                    // `Collections.shuffle` with a generator of its own, seeded by the clock.
+                    let mut random = crate::random::LegacyRandom::new(sim.entity_seeds.next_long());
+                    for k in (2..=found.len()).rev() {
+                        found.swap(k - 1, random.next_int(k as i32) as usize);
+                    }
+                    sim.chance(source.noted_at, "which entities a random selector picks is drawn by chance");
+                }
+            }
+        }
+        found.truncate(self.max);
+        Ok(found.into_iter().map(|(uid, _)| uid).collect())
+    }
+
+    /// `addEntities`: the ids of what the selector fits in one level, each with its place.
+    fn find_in_level(&self, sim: &mut Sim, pos: [f64; 3], source: &Source) -> Vec<(u64, [f64; 3])> {
         let area = self.area().map(|a| -> [f64; 6] { std::array::from_fn(|k| a[k] + pos[k % 3]) });
         let mut found: Vec<usize> = match (self.current, area) {
             // The sender itself, even one that an earlier command removed.
@@ -465,24 +502,7 @@ impl Selector {
         if let (false, true, Some(area)) = (self.current, self.entities, area) {
             self.add_dragon_parts(sim, &near, &mut found, pos, &area, source);
         }
-        let distance = |p: [f64; 3]| crate::entity::len_sqr([p[0] - pos[0], p[1] - pos[1], p[2] - pos[2]]);
-        if found.len() > 1 {
-            match self.order {
-                Order::Arbitrary => {}
-                Order::Nearest => found.sort_by(|a, b| distance(a.1).total_cmp(&distance(b.1))),
-                Order::Furthest => found.sort_by(|a, b| distance(b.1).total_cmp(&distance(a.1))),
-                Order::Random => {
-                    // `Collections.shuffle` with a generator of its own, seeded by the clock.
-                    let mut random = crate::random::LegacyRandom::new(sim.entity_seeds.next_long());
-                    for k in (2..=found.len()).rev() {
-                        found.swap(k - 1, random.next_int(k as i32) as usize);
-                    }
-                    sim.chance(source.noted_at, "which entities a random selector picks is drawn by chance");
-                }
-            }
-        }
-        found.truncate(self.max);
-        Ok(found.into_iter().map(|(i, _)| sim.entities[i].uid).collect())
+        found.into_iter().map(|(i, at)| (sim.entities[i].uid, at)).collect()
     }
 
     /// The parts `Level.getEntities` in a box offers right after each ender dragon, which stand

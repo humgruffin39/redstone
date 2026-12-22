@@ -30,8 +30,8 @@ pub(super) fn register(t: &mut Tree) {
     for name in ["points", "levels"] {
         let node = t.literal(target, name);
         t.runs(node, move |sim, c| {
-            let i = sim.player_arg(c, "target")?;
-            let Some(x) = sim.player_experience(sim.entities[i].uid) else { return Ok(0) };
+            let uid = sim.player_arg(c, "target")?;
+            let Some(x) = sim.with_entity(uid, |sim, _| sim.player_experience(uid)).flatten() else { return Ok(0) };
             Ok(if name == "levels" {
                 x.level
             } else {
@@ -85,24 +85,25 @@ fn change_experience(sim: &mut Sim, c: &Context, add: bool, levels: bool) -> Par
     let amount = c.int("amount");
     let mut tracker = Tracker::default();
     for uid in sim.players_arg(c, "target")? {
-        let Some(p) = sim.living_by_id_mut(uid).and_then(|l| l.player.as_mut()) else { continue };
-        let x = &mut p.experience;
-        let limit = x.needed_for_next_level();
-        match (add, levels) {
-            (true, true) => x.give_levels(amount),
-            (true, false) => x.give_points(amount),
-            (false, true) => x.level = amount,
-            (false, false) if amount >= limit => {
-                tracker.track(false);
-                continue;
+        let changed = sim.with_entity(uid, |sim, i| {
+            let x = &mut sim.living_mut(i).player.as_mut()?.experience;
+            let limit = x.needed_for_next_level();
+            match (add, levels) {
+                (true, true) => x.give_levels(amount),
+                (true, false) => x.give_points(amount),
+                (false, true) => x.level = amount,
+                (false, false) if amount >= limit => return Some(false),
+                // `ServerPlayer.setExperiencePoints`.
+                (false, false) => {
+                    let limit = limit as f32;
+                    x.progress = (amount as f32 / limit).clamp(0.0, (limit - 1.0) / limit);
+                }
             }
-            // `ServerPlayer.setExperiencePoints`.
-            (false, false) => {
-                let limit = limit as f32;
-                x.progress = (amount as f32 / limit).clamp(0.0, (limit - 1.0) / limit);
-            }
+            Some(true)
+        });
+        if let Some(changed) = changed.flatten() {
+            tracker.track(changed);
         }
-        tracker.track(true);
     }
     tracker.result("commands.experience.set.points.invalid")
 }
@@ -118,32 +119,37 @@ fn enchant_items(sim: &mut Sim, c: &Context, level: i32) -> Parsed<i32> {
     let single = targets.len() == 1;
     let mut tracker = Tracker::default();
     for uid in targets {
-        let Some(i) = sim.index_of(uid) else { continue };
-        let refusal = if !sim.is_living(i) {
-            "entity"
-        } else if let Some(mut stack) = sim.living(i).item(Slot::MainHand).filter(|s| s.count > 0).cloned() {
-            let table = &sim.p.data.enchantments;
-            let have = enchantments_in(&stack, enchantments_component(&stack));
-            let fits = sim.ench_supported_item(id, &stack.item);
-            // An enchantment is not compatible with itself, so no item gets a better one.
-            if fits && have.iter().all(|(other, _)| table.compatible(other, id)) {
-                // `ItemEnchantments.Mutable.upgrade` does nothing with level 0.
-                if level > 0 {
-                    upgrade_enchantments(&mut stack, &[(id.to_string(), level)]);
-                    sim.living_mut(i).equipment[Slot::MainHand as usize] = Some(stack);
-                }
-                tracker.track(true);
-                continue;
+        match sim.with_found(|s| s.index_of(uid), |sim, i| enchant_item(sim, i, id, level)) {
+            Some(None) => tracker.track(true),
+            Some(Some(refusal)) if single => {
+                return Err(CommandError::failed(format!("commands.enchant.failed.{refusal}")));
             }
-            "incompatible"
-        } else {
-            "itemless"
-        };
-        if single {
-            return Err(CommandError::failed(format!("commands.enchant.failed.{refusal}")));
+            _ => {}
         }
     }
     tracker.result("commands.enchant.failed")
+}
+
+/// The part of `enchant` for one entity: why it fails, if it does.
+fn enchant_item(sim: &mut Sim, i: usize, id: &str, level: i32) -> Option<&'static str> {
+    if !sim.is_living(i) {
+        return Some("entity");
+    }
+    let Some(mut stack) = sim.living(i).item(Slot::MainHand).filter(|s| s.count > 0).cloned() else {
+        return Some("itemless");
+    };
+    let table = &sim.p.data.enchantments;
+    let have = enchantments_in(&stack, enchantments_component(&stack));
+    // An enchantment is not compatible with itself, so no item gets a better one.
+    if !sim.ench_supported_item(id, &stack.item) || !have.iter().all(|(other, _)| table.compatible(other, id)) {
+        return Some("incompatible");
+    }
+    // `ItemEnchantments.Mutable.upgrade` does nothing with level 0.
+    if level > 0 {
+        upgrade_enchantments(&mut stack, &[(id.to_string(), level)]);
+        sim.living_mut(i).equipment[Slot::MainHand as usize] = Some(stack);
+    }
+    None
 }
 
 /// `AttributeCommand`.
@@ -171,32 +177,32 @@ fn register_attribute(t: &mut Tree) {
     ];
     for (node, read) in readings {
         t.runs(node, move |sim, c| {
-            let i = attribute_holder(sim, c)?;
-            read(sim, c, i).map(|v| v as i32)
+            with_attribute(sim, c, |sim, i| read(sim, c, i).map(|v| v as i32))
         });
         let scale = t.argument(node, "scale", ArgType::Double);
         t.runs(scale, move |sim, c| {
-            let i = attribute_holder(sim, c)?;
-            read(sim, c, i).map(|v| (v * c.double("scale")) as i32)
+            with_attribute(sim, c, |sim, i| read(sim, c, i).map(|v| (v * c.double("scale")) as i32))
         });
     }
 
     let set = t.literal(base, "set");
     let to = t.argument(set, "value", ArgType::Double);
     t.runs(to, |sim, c| {
-        let i = attribute_holder(sim, c)?;
-        sim.living_mut(i).attributes.set_base(c.text("attribute"), c.double("value"));
-        Ok(1)
+        with_attribute(sim, c, |sim, i| {
+            sim.living_mut(i).attributes.set_base(c.text("attribute"), c.double("value"));
+            Ok(1)
+        })
     });
     let reset = t.literal(base, "reset");
     t.runs(reset, |sim, c| {
-        let i = attribute_holder(sim, c)?;
-        let id = c.text("attribute");
-        let usual = sim.living(i).info.attributes.iter().find(|(a, _)| *a == id).map(|a| a.1);
-        if let Some(usual) = usual {
-            sim.living_mut(i).attributes.set_base(id, usual);
-        }
-        Ok(1)
+        with_attribute(sim, c, |sim, i| {
+            let id = c.text("attribute");
+            let usual = sim.living(i).info.attributes.iter().find(|(a, _)| *a == id).map(|a| a.1);
+            if let Some(usual) = usual {
+                sim.living_mut(i).attributes.set_base(id, usual);
+            }
+            Ok(1)
+        })
     });
 
     let add = t.literal(modifier, "add");
@@ -209,23 +215,25 @@ fn register_attribute(t: &mut Tree) {
     ] {
         let node = t.literal(amount, name);
         t.runs(node, move |sim, c| {
-            let i = attribute_holder(sim, c)?;
-            let (attribute, id) = (c.text("attribute"), c.text("id"));
-            let attributes = &mut sim.living_mut(i).attributes;
-            if attributes.modifier(attribute, id).is_some() {
-                let why = format!("commands.attribute.failed.modifier_already_present: {id} {attribute}");
-                return Err(CommandError::failed(why));
-            }
-            attributes.add_modifier(attribute, Modifier { id: id.to_string(), amount: c.double("value"), op });
-            Ok(1)
+            with_attribute(sim, c, |sim, i| {
+                let (attribute, id) = (c.text("attribute"), c.text("id"));
+                let attributes = &mut sim.living_mut(i).attributes;
+                if attributes.modifier(attribute, id).is_some() {
+                    let why = format!("commands.attribute.failed.modifier_already_present: {id} {attribute}");
+                    return Err(CommandError::failed(why));
+                }
+                attributes.add_modifier(attribute, Modifier { id: id.to_string(), amount: c.double("value"), op });
+                Ok(1)
+            })
         });
     }
     let remove = t.literal(modifier, "remove");
     let id = t.argument(remove, "id", ArgType::Id);
     t.runs(id, |sim, c| {
-        let i = attribute_holder(sim, c)?;
-        let removed = sim.living_mut(i).attributes.remove_modifier(c.text("attribute"), c.text("id"));
-        if removed { Ok(1) } else { Err(no_modifier(c)) }
+        with_attribute(sim, c, |sim, i| {
+            let removed = sim.living_mut(i).attributes.remove_modifier(c.text("attribute"), c.text("id"));
+            if removed { Ok(1) } else { Err(no_modifier(c)) }
+        })
     });
 }
 
@@ -234,17 +242,20 @@ fn no_modifier(c: &Context) -> CommandError {
     CommandError::failed(format!("commands.attribute.failed.no_modifier: {attribute} {id}"))
 }
 
-/// `getEntityWithAttribute`.
-fn attribute_holder(sim: &mut Sim, c: &Context) -> Parsed<usize> {
-    let i = sim.entity_arg(c, "target")?;
-    if !sim.is_living(i) {
-        return Err(CommandError::failed("commands.attribute.failed.entity"));
-    }
+/// Runs `f` for the target, a living entity with the attribute (`getEntityWithAttribute`).
+fn with_attribute(sim: &mut Sim, c: &Context, f: impl FnOnce(&mut Sim, usize) -> Parsed<i32>) -> Parsed<i32> {
+    let uid = sim.entity_arg(c, "target")?;
     let id = c.text("attribute");
-    if !sim.living(i).attributes.has(id) {
-        return Err(CommandError::failed(format!("commands.attribute.failed.no_attribute: {id}")));
-    }
-    Ok(i)
+    let done = sim.with_entity(uid, |sim, i| {
+        if !sim.is_living(i) {
+            return Err(CommandError::failed("commands.attribute.failed.entity"));
+        }
+        if !sim.living(i).attributes.has(id) {
+            return Err(CommandError::failed(format!("commands.attribute.failed.no_attribute: {id}")));
+        }
+        f(sim, i)
+    });
+    done.unwrap_or(Ok(0))
 }
 
 /// `TriggerCommand`: changes the score of the player that runs it, once for each time it is
@@ -255,7 +266,7 @@ fn pull_trigger(sim: &mut Sim, c: &Context, change: impl Fn(i32) -> i32) -> Pars
     if !sim.scoreboard.is_trigger(&objective) {
         return Err(CommandError::failed("commands.trigger.failed.invalid"));
     }
-    let who = sim.scoreboard_name(me);
+    let who = sim.with_entity(me, |sim, i| sim.scoreboard_name(i)).unwrap_or_default();
     let changed = sim.scoreboard.pull(&who, &objective, change);
     changed.ok_or_else(|| CommandError::failed("commands.trigger.failed.unprimed"))
 }
@@ -385,8 +396,11 @@ fn spread_players(sim: &mut Sim, c: &Context, most: i32) -> Parsed<i32> {
             place_of.push(k);
             continue;
         }
-        let i = sim.index_of(uid).filter(|&i| sim.is_player(i));
-        let team = i.and_then(|i| sim.team_of(i)).map(|t| t.name.clone());
+        let team = sim.with_found(
+            |s| s.index_of(uid).filter(|&i| s.is_player(i)),
+            |s, i| s.team_of(i).map(|t| t.name.clone()),
+        );
+        let team = team.flatten();
         let at = groups.iter().position(|g| *g == team).unwrap_or_else(|| {
             groups.push(team);
             groups.len() - 1
@@ -407,24 +421,25 @@ fn spread_players(sim: &mut Sim, c: &Context, most: i32) -> Parsed<i32> {
         return Err(CommandError::failed(why));
     }
     for (uid, at) in targets.into_iter().zip(place_of) {
-        let Some(i) = sim.index_of(uid) else { continue };
         let p = places[at];
-        let to = [p.x.floor() + 0.5, p.spawn_y(sim, most) as f64, p.z.floor() + 0.5];
-        // `ServerPlayer.teleportTo`.
-        if sim.is_player(i) && sim.is_sleeping(i) {
-            sim.stop_sleep_in_bed(i, true);
-        }
-        let to = Transition {
-            pos: to,
-            y_rot: sim.entity_y_rot(i),
-            x_rot: sim.entity_rot(i).1,
-            keeps: [false; 3],
-            keeps_y_rot: false,
-            keeps_x_rot: false,
-            keeps_delta: [false; 3],
-            turns_delta: false,
-        };
-        sim.teleport(i, &to, false);
+        let pos = [p.x.floor() + 0.5, p.spawn_y(sim, most) as f64, p.z.floor() + 0.5];
+        sim.with_found(|s| s.index_of(uid), |sim, i| {
+            // `ServerPlayer.teleportTo`.
+            if sim.is_player(i) && sim.is_sleeping(i) {
+                sim.stop_sleep_in_bed(i, true);
+            }
+            let to = Transition {
+                pos,
+                y_rot: sim.entity_y_rot(i),
+                x_rot: sim.entity_rot(i).1,
+                keeps: [false; 3],
+                keeps_y_rot: false,
+                keeps_x_rot: false,
+                keeps_delta: [false; 3],
+                turns_delta: false,
+            };
+            sim.teleport_to(i, c.source.dimension, &to, false);
+        });
     }
     Ok(count as i32)
 }

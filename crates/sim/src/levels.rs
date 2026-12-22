@@ -161,6 +161,41 @@ impl Sim {
         Some(out)
     }
 
+    /// Runs `f` in the first level where `find` gives the index of an entity, this one before the
+    /// others, and comes back; `None` if there is no such level.
+    pub(crate) fn with_found<R>(
+        &mut self,
+        find: impl Fn(&Sim) -> Option<usize>,
+        f: impl FnOnce(&mut Sim, usize) -> R,
+    ) -> Option<R> {
+        if let Some(i) = find(self) {
+            return Some(f(self, i));
+        }
+        let home = self.dimension();
+        for d in self.all_levels() {
+            if d == home || !self.enter_level(d) {
+                continue;
+            }
+            if let Some(i) = find(self) {
+                let out = f(self, i);
+                self.enter_level(home);
+                return Some(out);
+            }
+        }
+        self.enter_level(home);
+        None
+    }
+
+    /// Runs `f` for entity `uid`, dead or alive, in the level it is in, and comes back.
+    pub(crate) fn with_entity<R>(&mut self, uid: u64, f: impl FnOnce(&mut Sim, usize) -> R) -> Option<R> {
+        self.with_found(|s| s.find_entity(uid), f)
+    }
+
+    /// Entity `uid`, dead or alive, whichever level it is in.
+    pub(crate) fn entity_in_levels(&self, uid: u64) -> Option<&crate::Entity> {
+        std::iter::once(self).chain(self.other_levels()).find_map(|s| s.find_entity(uid).map(|i| &s.entities[i]))
+    }
+
     /// Runs `f` in every level in turn, and comes back.
     pub(crate) fn each_level(&mut self, mut f: impl FnMut(&mut Sim)) {
         for d in self.all_levels() {

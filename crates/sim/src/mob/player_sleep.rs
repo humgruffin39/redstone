@@ -18,6 +18,7 @@ const DAY: i64 = 24000;
 /// `ServerPlayer.RespawnConfig`: where a player comes back, and which way it looks then.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Respawn {
+    pub dimension: crate::Dimension,
     pub pos: Pos,
     pub y_rot: f32,
     pub x_rot: f32,
@@ -118,7 +119,7 @@ impl Sim {
         }
         let rule = self.bed_rule(s);
         if self.bed_rule_holds(rule.can_set_spawn) {
-            let respawn = Respawn { pos, y_rot: self.living(i).y_rot, x_rot: self.living(i).x_rot };
+            let respawn = Respawn { dimension: self.dimension(), pos, y_rot: self.living(i).y_rot, x_rot: self.living(i).x_rot };
             if let Some(p) = self.living_mut(i).player.as_mut() {
                 p.respawn = Some(respawn);
             }

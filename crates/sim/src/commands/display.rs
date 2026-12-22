@@ -49,7 +49,11 @@ pub(super) fn register(t: &mut Tree) {
     let list = t.command("list", 0);
     let uuids = t.literal(list, "uuids");
     for node in [list, uuids] {
-        t.runs(node, |sim, _| Ok((0..sim.entities.len()).filter(|&i| sim.is_player(i)).count() as i32));
+        t.runs(node, |sim, _| {
+            let mut count = 0;
+            sim.each_level(|sim| count += (0..sim.entities.len()).filter(|&i| sim.is_player(i) && sim.entities[i].moved_to.is_none()).count());
+            Ok(count as i32)
+        });
     }
     let version = t.command("version", 2);
     t.runs(version, |_, _| Ok(1));
@@ -64,7 +68,7 @@ pub(super) fn register(t: &mut Tree) {
     let own = t.argument(gamemode, "gamemode", mode());
     t.runs(own, |sim, c| {
         let me = sim.source_player(c)?;
-        set_mode(sim, c, &[sim.entities[me].uid])
+        set_mode(sim, c, &[me])
     });
     let target = t.argument(own, "target", ArgType::Players);
     t.runs(target, |sim, c| {
@@ -79,7 +83,7 @@ pub(super) fn register(t: &mut Tree) {
     let spawnpoint = t.command("spawnpoint", 2);
     t.runs(spawnpoint, |sim, c| {
         let me = sim.source_player(c)?;
-        set_spawn(sim, c, &[sim.entities[me].uid])
+        set_spawn(sim, c, &[me])
     });
     let targets = t.argument(spawnpoint, "targets", ArgType::Players);
     let pos = t.argument(targets, "pos", ArgType::BlockPos);
@@ -137,12 +141,17 @@ fn register_chat(t: &mut Tree) {
     let team = t.command("teammsg", 0);
     let message = t.argument(team, "message", ArgType::Message);
     t.runs(message, |sim, c| {
-        let me = sim.find_entity(source_entity(c)?).ok_or_else(|| CommandError::failed("permissions.requires.entity"))?;
-        let Some(team) = sim.team_of(me).map(|t| t.name.clone()) else {
+        let team = sim.with_entity(source_entity(c)?, |sim, i| sim.team_of(i).map(|t| t.name.clone()));
+        let Some(team) = team.ok_or_else(|| CommandError::failed("permissions.requires.entity"))? else {
             return Err(CommandError::failed("commands.teammsg.failed.noteam"));
         };
-        let hears = |i: usize| sim.is_player(i) && sim.team_of(i).is_some_and(|t| t.name == team);
-        let count = (0..sim.entities.len()).filter(|&i| hears(i)).count() as i32;
+        let mut count = 0;
+        sim.each_level(|sim| {
+            let hears = |i: usize| {
+                sim.is_player(i) && sim.entities[i].moved_to.is_none() && sim.team_of(i).is_some_and(|t| t.name == team)
+            };
+            count += (0..sim.entities.len()).filter(|&i| hears(i)).count() as i32;
+        });
         if count > 0 {
             resolve_message(sim, c, "message")?;
         }
@@ -273,7 +282,7 @@ fn resolve_message(sim: &mut Sim, c: &Context, name: &str) -> Parsed<()> {
 fn swing_all(sim: &mut Sim, targets: &[u64]) -> Parsed<i32> {
     let mut tracker = Tracker::default();
     for &uid in targets {
-        tracker.track(sim.find_entity(uid).is_some_and(|i| sim.is_living(i)));
+        tracker.track(sim.with_entity(uid, |sim, i| sim.is_living(i)) == Some(true));
     }
     tracker.result("commands.swing.failed.notliving")
 }
@@ -299,7 +308,7 @@ fn send_particles(sim: &mut Sim, c: &Context, reach: f64) -> Parsed<i32> {
 fn play_sound(sim: &mut Sim, c: &Context) -> Parsed<i32> {
     let players = match c.arg("targets") {
         Some(_) => sim.players_arg(c, "targets")?,
-        None => c.source.entity.filter(|&u| sim.find_entity(u).is_some_and(|i| sim.is_player(i))).into_iter().collect(),
+        None => sim.source_player(c).into_iter().collect(),
     };
     let at = vec3_arg(sim, c, "pos");
     let volume = if c.arg("volume").is_some() { c.double("volume") as f32 } else { 1.0 };
@@ -322,7 +331,8 @@ fn set_mode(sim: &mut Sim, c: &Context, players: &[u64]) -> Parsed<i32> {
     let mode = c.text("gamemode");
     let mut count = 0;
     for &uid in players {
-        count += sim.set_game_mode(uid, mode) as i32;
+        let set = sim.with_entity(uid, |sim, _| sim.set_game_mode(uid, mode));
+        count += (set == Some(true)) as i32;
     }
     Ok(count)
 }
@@ -353,12 +363,14 @@ fn spawnable_pos(sim: &Sim, c: &Context) -> Parsed<Pos> {
 fn set_spawn(sim: &mut Sim, c: &Context, players: &[u64]) -> Parsed<i32> {
     let pos = spawnable_pos(sim, c)?;
     let (y_rot, x_rot) = respawn_rotation(c);
-    let spawn = Respawn { pos, y_rot, x_rot };
+    let spawn = Respawn { dimension: c.source.dimension, pos, y_rot, x_rot };
     let mut tracker = Tracker::default();
     for &uid in players {
-        if let Some(p) = sim.living_by_id_mut(uid).and_then(|l| l.player.as_mut()) {
-            p.respawn = Some(spawn);
-        }
+        sim.with_entity(uid, |sim, i| {
+            if let Some(p) = sim.living_mut(i).player.as_mut() {
+                p.respawn = Some(spawn);
+            }
+        });
         tracker.track(true);
     }
     tracker.result("commands.spawnpoint.failed")

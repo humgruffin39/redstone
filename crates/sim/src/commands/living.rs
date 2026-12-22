@@ -41,18 +41,15 @@ pub(super) fn register(t: &mut Tree) {
     let hurt = |sim: &mut Sim, c: &Context| {
         let target = sim.entity_arg(c, "target")?;
         let uid = |sim: &mut Sim, name: &str| -> Parsed<Option<u64>> {
-            if c.arg(name).is_none() {
-                return Ok(None);
-            }
-            let i = sim.entity_arg(c, name)?;
-            Ok(Some(sim.entities[i].uid))
+            c.arg(name).map(|_| sim.entity_arg(c, name)).transpose()
         };
         let direct = uid(sim, "entity")?;
         let causing = uid(sim, "cause")?.or(direct);
         let kind = damage_type(c.text("damageType")).unwrap_or("minecraft:generic");
         let at = c.arg("location").map(|_| vec3_arg(sim, c, "location"));
         let amount = c.double("amount") as f32;
-        if sim.entities[target].alive && sim.hurt_with(target, &DamageSource { kind, direct, causing, at }, amount) {
+        let source = DamageSource { kind, direct, causing, at };
+        if sim.with_entity(target, |sim, i| sim.entities[i].alive && sim.hurt_with(i, &source, amount)) == Some(true) {
             Ok(1)
         } else {
             Err(CommandError::failed("commands.damage.invulnerable"))
@@ -86,9 +83,7 @@ pub(super) fn register(t: &mut Tree) {
     t.runs(which, |sim, c| {
         let mut tracker = Tracker::default();
         for uid in sim.entities_arg(c, "targets")? {
-            if let Some(i) = living(sim, uid) {
-                tracker.track(sim.living_remove_effect(i, c.text("effect")));
-            }
+            tracker.track(change_living(sim, uid, |sim, i| sim.living_remove_effect(i, c.text("effect"))));
         }
         tracker.result("commands.effect.clear.specific.failed")
     });
@@ -110,9 +105,9 @@ fn amplified(t: &mut Tree, node: NodeId, run: fn(&mut Sim, &Context) -> Parsed<i
     t.runs(hide, run);
 }
 
-/// The index of a living entity, dying or not.
-fn living(sim: &Sim, uid: u64) -> Option<usize> {
-    sim.find_entity(uid).filter(|&i| sim.is_living(i))
+/// Whether `change` did anything to entity `uid`, if it is a living one, dying or not.
+fn change_living(sim: &mut Sim, uid: u64, change: impl FnOnce(&mut Sim, usize) -> bool) -> bool {
+    sim.with_entity(uid, |sim, i| sim.is_living(i) && change(sim, i)) == Some(true)
 }
 
 /// `SummonCommand.createEntity`; nothing for one that is discarded as it is made, which the
@@ -180,9 +175,7 @@ fn give_effect(sim: &mut Sim, c: &Context, seconds: Option<i32>) -> Parsed<i32> 
     };
     let mut tracker = Tracker::default();
     for uid in sim.entities_arg(c, "targets")? {
-        if let Some(i) = living(sim, uid) {
-            tracker.track(sim.living_add_effect(i, instance.clone()));
-        }
+        tracker.track(change_living(sim, uid, |sim, i| sim.living_add_effect(i, instance.clone())));
     }
     tracker.result("commands.effect.give.failed")
 }
@@ -191,9 +184,7 @@ fn give_effect(sim: &mut Sim, c: &Context, seconds: Option<i32>) -> Parsed<i32> 
 fn clear_effects(sim: &mut Sim, who: &[u64]) -> Parsed<i32> {
     let mut tracker = Tracker::default();
     for &uid in who {
-        if let Some(i) = living(sim, uid) {
-            tracker.track(sim.living_remove_all_effects(i));
-        }
+        tracker.track(change_living(sim, uid, |sim, i| sim.living_remove_all_effects(i)));
     }
     tracker.result("commands.effect.clear.everything.failed")
 }

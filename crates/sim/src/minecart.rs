@@ -1252,7 +1252,7 @@ impl Sim {
         let last = if c.update_last_execution { time } else { -1 };
         let uid = self.entities[i].uid;
         if let Some(command) = command {
-            let mut source = crate::commands::Source::new(self.entities[i].pos, 2, pos);
+            let mut source = crate::commands::Source::new(self.dimension(), self.entities[i].pos, 2, pos);
             source.rot = [self.entity_rot(i).1, self.entity_y_rot(i)];
             source.entity = Some(uid);
             source.callbacks.push(crate::commands::Callback::CartCount(uid));

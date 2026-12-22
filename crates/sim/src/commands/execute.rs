@@ -9,7 +9,7 @@ use super::living::{ENTITY_TYPE, create_entity};
 use super::reader::{CommandError, Parsed};
 use super::source::{Anchor, Source};
 use super::tree::{Context, NodeId, Tree};
-use crate::{EntityKind, Sim};
+use crate::{Dimension, EntityKind, Sim};
 use rdk_core::Pos;
 use std::sync::Arc;
 
@@ -26,7 +26,7 @@ pub(super) fn register(t: &mut Tree) {
 
     for_each_entity(t, execute, execute, "as", |_, _, source, uid| Source { entity: Some(uid), ..source });
     for_each_entity(t, execute, execute, "at", |sim, i, source, _| {
-        Source { pos: sim.entities[i].pos, rot: rotation_of(sim, i), ..source }
+        Source { dimension: sim.dimension(), pos: sim.entities[i].pos, rot: rotation_of(sim, i), ..source }
     });
 
     let positioned = t.literal(execute, "positioned");
@@ -61,8 +61,7 @@ pub(super) fn register(t: &mut Tree) {
     t.forks(anchor, execute, |sim, c| {
         let eyes = matches!(c.arg("anchor"), Some(Value::Anchor(Anchor::Eyes)));
         let found = sim.optional_entities(c, "targets")?;
-        let at = found.into_iter().filter_map(|uid| sim.find_entity(uid)).map(|i| {
-            let e = &sim.entities[i];
+        let at = found.into_iter().filter_map(|uid| sim.entity_in_levels(uid)).map(|e| {
             let up = if eyes { e.eye_height() as f64 } else { 0.0 };
             c.source.clone().facing(sim, [e.pos[0], e.pos[1] + up, e.pos[2]])
         });
@@ -90,15 +89,15 @@ pub(super) fn register(t: &mut Tree) {
     let dimension = t.literal(execute, "in");
     let dimension = t.argument(dimension, "dimension", ArgType::Id);
     t.redirects(dimension, execute, |sim, c| {
-        if dimension_arg(sim, c, "dimension")? { Ok(c.source.clone()) } else { Err(CommandError::unsupported("the simulator holds one dimension")) }
+        Ok(c.source.clone().in_level(level_arg(sim, c, "dimension")?))
     });
 
     let on = t.literal(execute, "on");
     for (name, relation) in RELATIONS {
         let n = t.literal(on, name);
         t.forks(n, execute, move |sim, c| {
-            let Some(i) = c.source.entity.and_then(|uid| sim.find_entity(uid)) else { return Ok(Vec::new()) };
-            let found = relation(sim, i).into_iter().filter(|&uid| sim.index_of(uid).is_some());
+            let found = c.source.entity.and_then(|uid| sim.with_entity(uid, |sim, i| relation(sim, i)));
+            let found = found.into_iter().flatten().filter(|&uid| sim.level_of(uid).is_some());
             Ok(found.map(|uid| Source { entity: Some(uid), ..c.source.clone() }).collect())
         });
     }
@@ -152,8 +151,11 @@ const RELATIONS: [(&str, Relation); 8] = [
         if !sim.is_mob(i) {
             return Vec::new();
         }
-        let owner = sim.vex_owner(i).or(sim.mob_owner(i)).filter(|&o| sim.is_living(o));
-        owner.map(|o| sim.entities[o].uid).into_iter().collect()
+        // `EntityReference.getLivingEntity` looks in every level.
+        let living = |uid: &u64| {
+            sim.level_of(*uid).is_some() && sim.entity_in_levels(*uid).is_some_and(|e| matches!(e.kind, EntityKind::Living(_)))
+        };
+        sim.vex_owner_id(i).filter(living).or(sim.mob(i).owner.filter(living)).into_iter().collect()
     }),
     ("leasher", |sim, i| sim.leash_holder(i).into_iter().collect()),
     ("target", |sim, i| {
@@ -186,7 +188,7 @@ const RELATIONS: [(&str, Relation); 8] = [
         let owner = match &e.kind {
             EntityKind::AreaEffectCloud(cloud) => cloud.owner,
             EntityKind::EvokerFangs { owner, .. } => *owner,
-            EntityKind::Living(_) => sim.vex_owner(i).map(|o| sim.entities[o].uid),
+            EntityKind::Living(_) => sim.vex_owner_id(i),
             _ => e.owner,
         };
         owner.into_iter().collect()
@@ -218,18 +220,22 @@ fn for_each_entity(
     let targets = t.argument(n, "targets", ArgType::Entities { single: false });
     t.forks(targets, execute, move |sim, c| {
         let found = sim.optional_entities(c, "targets")?;
-        let each = found.into_iter().filter_map(|uid| Some((sim.find_entity(uid)?, uid)));
-        Ok(each.map(|(i, uid)| change(sim, i, c.source.clone(), uid)).collect())
+        let each = found.into_iter();
+        Ok(each.filter_map(|uid| sim.with_entity(uid, |sim, i| change(sim, i, c.source.clone(), uid))).collect())
     });
 }
 
-/// `DimensionArgument.getDimension` compared with the source's level.
-pub(super) fn dimension_arg(sim: &Sim, c: &Context, name: &str) -> Parsed<bool> {
+/// `DimensionArgument.getDimension`.
+fn dimension_arg(c: &Context, name: &str) -> Parsed<Dimension> {
     let name = c.text(name);
-    match name.parse::<crate::Dimension>() {
-        Ok(d) => Ok(d == sim.dimension()),
-        Err(_) => Err(CommandError::failed(format!("argument.dimension.invalid: {name}"))),
-    }
+    name.parse().map_err(|_| CommandError::failed(format!("argument.dimension.invalid: {name}")))
+}
+
+/// The same for a level to work in, which the simulator has to hold.
+pub(super) fn level_arg(sim: &Sim, c: &Context, name: &str) -> Parsed<Dimension> {
+    let d = dimension_arg(c, name)?;
+    let held = sim.all_levels().contains(&d);
+    if held { Ok(d) } else { Err(CommandError::unsupported("the simulator holds one dimension")) }
 }
 
 /// `addConditionals` under `if` or `unless`.
@@ -262,7 +268,7 @@ fn conditions(t: &mut Tree, execute: NodeId, expected: bool) {
 
     let dimension = t.literal(parent, "dimension");
     let which = t.argument(dimension, "dimension", ArgType::Id);
-    condition(t, execute, which, expected, |sim, c| dimension_arg(sim, c, "dimension"));
+    condition(t, execute, which, expected, |_, c| Ok(dimension_arg(c, "dimension")? == c.source.dimension));
 
     let score = t.literal(parent, "score");
     let target = t.argument(score, "target", ArgType::Holders { many: false });
@@ -333,7 +339,8 @@ fn conditions(t: &mut Tree, execute: NodeId, expected: bool) {
     let which = t.argument(predicate, "predicate", ArgType::Predicate);
     condition(t, execute, which, expected, |sim, c| {
         let Some(test) = super::items::element(c, "predicate") else { return Ok(false) };
-        Ok(sim.predicate_holds(&test, c.source.entity.and_then(|u| sim.find_entity(u)), c.source.pos, c.source.noted_at))
+        let this = sim.source_entity_here(c);
+        Ok(sim.predicate_holds(&test, this, c.source.pos, c.source.noted_at))
     });
 
     t.unsupported(parent, "stopwatch");

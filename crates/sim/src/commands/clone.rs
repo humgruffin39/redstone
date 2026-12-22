@@ -2,7 +2,7 @@
 
 use super::args::{ArgType, Value};
 use super::blocks::{PLACE, STRICT, change_limit, loaded_pos};
-use super::execute::dimension_arg;
+use super::execute::level_arg;
 use super::reader::{CommandError, Parsed};
 use super::tree::{Context, NodeId, Tree};
 use crate::Sim;
@@ -73,26 +73,25 @@ fn modes(t: &mut Tree, node: NodeId, strict: bool) {
 
 /// `CloneCommands.clone`.
 fn clone(sim: &mut Sim, c: &Context, keeps: Keeps, mode: Mode, strict: bool) -> Parsed<i32> {
-    for name in ["sourceDimension", "targetDimension"] {
-        if c.arg(name).is_some() && !dimension_arg(sim, c, name)? {
-            return Err(CommandError::unsupported("the simulator holds one dimension"));
-        }
-    }
-    let (a, b, to) = (loaded_pos(sim, c, "begin")?, loaded_pos(sim, c, "end")?, loaded_pos(sim, c, "destination")?);
+    let level = |sim: &Sim, name: &str| if c.arg(name).is_some() { level_arg(sim, c, name) } else { Ok(c.source.dimension) };
+    let (there, here) = (level(sim, "sourceDimension")?, level(sim, "targetDimension")?);
+    let limit = change_limit(sim);
+    let corner = |sim: &mut Sim, d, name: &str| sim.in_level(d, |sim| loaded_pos(sim, c, name)).expect("a level that is held");
+    let (a, b, to) = (corner(sim, there, "begin")?, corner(sim, there, "end")?, corner(sim, here, "destination")?);
     let min = Pos::new(a.x.min(b.x), a.y.min(b.y), a.z.min(b.z));
     let max = Pos::new(a.x.max(b.x), a.y.max(b.y), a.z.max(b.z));
     let meets = |to: i32, lo: i32, hi: i32| to <= hi && to + (hi - lo) >= lo;
-    if mode == Mode::Normal && meets(to.x, min.x, max.x) && meets(to.y, min.y, max.y) && meets(to.z, min.z, max.z) {
+    if mode == Mode::Normal && there == here && meets(to.x, min.x, max.x) && meets(to.y, min.y, max.y) && meets(to.z, min.z, max.z) {
         return Err(CommandError::failed("commands.clone.overlap"));
     }
     let area = [max.x - min.x, max.y - min.y, max.z - min.z].iter().map(|&n| n as i64 + 1).product::<i64>();
-    let limit = change_limit(sim);
     if area > limit {
         return Err(CommandError::failed(format!("commands.clone.toobig: {limit} {area}")));
     }
     let offset = to - min;
     let (mut solid, mut with_data, mut other) = (Vec::new(), Vec::new(), Vec::new());
     let mut cleared = std::collections::VecDeque::new();
+    sim.enter_level(there);
     for z in min.z..=max.z {
         for y in min.y..=max.y {
             for x in min.x..=max.x {
@@ -108,7 +107,7 @@ fn clone(sim: &mut Sim, c: &Context, keeps: Keeps, mode: Mode, strict: bool) -> 
                 }
                 let pos = from + offset;
                 let data = sim.bes.get(from).map(|be| Nbt::Compound(sim.saved_block_entity_data(be, state)));
-                let info = Cloned { pos, state, data, previous: sim.get(pos) };
+                let info = Cloned { pos, state, data, previous: sim.air() };
                 let whole = sim.p.has_flag(state, flags::SOLID_RENDER) || sim.p.has_flag(state, flags::FULL_COLLISION);
                 if info.data.is_some() {
                     with_data.push(info);
@@ -127,6 +126,10 @@ fn clone(sim: &mut Sim, c: &Context, keeps: Keeps, mode: Mode, strict: bool) -> 
     let quiet = flag::KNOWN_SHAPE | flag::SUPPRESS_DROPS | flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS | flag::SKIP_ON_PLACE;
     let flags = if strict { STRICT } else { PLACE & !flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS };
     let barrier = sim.default_by_id("minecraft:barrier").unwrap_or(sim.air());
+    // What stands at the destination now, before anything is cleared.
+    for b in solid.iter_mut().chain(&mut with_data).chain(&mut other) {
+        b.previous = sim.in_level(here, |sim| sim.get(b.pos)).unwrap_or(b.state);
+    }
     if mode == Mode::Move {
         for &pos in &cleared {
             sim.set_block(pos, barrier, flags | quiet);
@@ -138,6 +141,8 @@ fn clone(sim: &mut Sim, c: &Context, keeps: Keeps, mode: Mode, strict: bool) -> 
     }
     let data = solid.len()..solid.len() + with_data.len();
     let blocks: Vec<Cloned> = solid.into_iter().chain(with_data).chain(other).collect();
+    let ticks = sim.ticks.in_area(min, max);
+    sim.enter_level(here);
     for b in blocks.iter().rev() {
         sim.set_block(b.pos, barrier, flags | quiet);
     }
@@ -160,6 +165,8 @@ fn clone(sim: &mut Sim, c: &Context, keeps: Keeps, mode: Mode, strict: bool) -> 
             sim.update_neighbours_on_block_set(b.pos, b.previous);
         }
     }
-    sim.ticks.copy_area(min, max, offset);
+    let ticks = if there == here { sim.ticks.in_area(min, max) } else { ticks };
+    sim.ticks.copy_from(ticks, offset);
+    sim.enter_level(c.source.dimension);
     if count == 0 { Err(CommandError::failed("commands.clone.failed")) } else { Ok(count) }
 }

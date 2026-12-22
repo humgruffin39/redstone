@@ -4,7 +4,7 @@ use super::args::{ArgType, Value};
 use super::reader::{CommandError, Parsed};
 use super::source::{Anchor, Source};
 use super::tree::{Context, NodeId, Tree};
-use crate::Sim;
+use crate::{Dimension, Sim};
 use crate::minecart::wrap_degrees;
 use crate::portal::Transition;
 
@@ -21,19 +21,18 @@ enum LookAt {
 impl LookAt {
     /// `LookAt.perform`: `Entity.lookAt(source.getAnchor(), to)`.
     fn perform(self, sim: &mut Sim, source: &Source, i: usize) {
-        let above = |sim: &Sim, i: usize, anchor| {
-            let e = &sim.entities[i];
+        let above = |e: &crate::Entity, anchor| {
             let up = if anchor == Anchor::Eyes { e.eye_height() as f64 } else { 0.0 };
             [e.pos[0], e.pos[1] + up, e.pos[2]]
         };
         let to = match self {
             LookAt::Position(at) => at,
-            LookAt::Entity(uid, anchor) => match sim.find_entity(uid) {
-                Some(j) => above(sim, j, anchor),
+            LookAt::Entity(uid, anchor) => match sim.entity_in_levels(uid) {
+                Some(e) => above(e, anchor),
                 None => return,
             },
         };
-        let from = Source { pos: above(sim, i, source.anchor), anchor: Anchor::Feet, ..source.clone() };
+        let from = Source { pos: above(&sim.entities[i], source.anchor), anchor: Anchor::Feet, ..source.clone() };
         let [pitch, yaw] = from.facing(sim, to).rot;
         sim.turn_with_head(i, yaw, pitch.clamp(-90.0, 90.0));
         // `LivingEntity.lookAt` turns the body too.
@@ -84,23 +83,26 @@ pub(super) fn register(t: &mut Tree) {
     let target = t.argument(rotate, "target", ArgType::Entities { single: true });
     let rotation = t.argument(target, "rotation", ArgType::Rotation);
     t.runs(rotation, |sim, c| {
-        let i = sim.entity_arg(c, "target")?;
+        let target = sim.entity_arg(c, "target")?;
         let Some(Value::Coordinates(at)) = c.arg("rotation") else { return Ok(0) };
         // `Entity.forceSetRotation`.
         let [mut x, mut y] = at.rotation(&c.source);
-        let (yaw, pitch) = (sim.entity_y_rot(i), sim.entity_rot(i).1);
-        if at.is_relative(1) {
-            y = yaw + (y - yaw);
-        }
-        if at.is_relative(0) {
-            x = pitch + (x - pitch);
-        }
-        sim.turn_with_head(i, y, x.clamp(-90.0, 90.0));
+        sim.with_entity(target, |sim, i| {
+            let (yaw, pitch) = (sim.entity_y_rot(i), sim.entity_rot(i).1);
+            if at.is_relative(1) {
+                y = yaw + (y - yaw);
+            }
+            if at.is_relative(0) {
+                x = pitch + (x - pitch);
+            }
+            sim.turn_with_head(i, y, x.clamp(-90.0, 90.0));
+        });
         Ok(1)
     });
     facing(t, target, |sim, c, look| {
-        let i = sim.entity_arg(c, "target")?;
-        look(sim, c)?.perform(sim, &c.source, i);
+        let target = sim.entity_arg(c, "target")?;
+        let at = look(sim, c)?;
+        sim.with_entity(target, |sim, i| at.perform(sim, &c.source, i));
         Ok(1)
     });
 
@@ -109,31 +111,39 @@ pub(super) fn register(t: &mut Tree) {
     let mount = t.literal(target, "mount");
     let vehicle = t.argument(mount, "vehicle", ArgType::Entities { single: true });
     t.runs(vehicle, |sim, c| {
-        let (p, v) = (sim.entity_arg(c, "target")?, sim.entity_arg(c, "vehicle")?);
+        let (target, vehicle) = (sim.entity_arg(c, "target")?, sim.entity_arg(c, "vehicle")?);
         let fail = |why: &str| Err(CommandError::failed(format!("commands.ride.{why}")));
-        if sim.entities[p].vehicle.is_some() {
-            return fail("already_riding");
-        }
-        if sim.is_player(v) {
-            return fail("mount.failure.cant_ride_players");
-        }
-        if p == v || sim.rides_on(v, p) {
-            return fail("mount.failure.loop");
-        }
-        if sim.entity_start_riding_with(p, v, true, true) { Ok(1) } else { fail("mount.failure.generic") }
+        let player = sim.with_entity(vehicle, |sim, v| sim.is_player(v)) == Some(true);
+        let mounted = sim.with_entity(target, |sim, p| {
+            if sim.entities[p].vehicle.is_some() {
+                return fail("already_riding");
+            }
+            if player {
+                return fail("mount.failure.cant_ride_players");
+            }
+            let Some(v) = sim.find_entity(vehicle) else { return fail("mount.failure.wrong_dimension") };
+            if p == v || sim.rides_on(v, p) {
+                return fail("mount.failure.loop");
+            }
+            if sim.entity_start_riding_with(p, v, true, true) { Ok(1) } else { fail("mount.failure.generic") }
+        });
+        mounted.unwrap_or(Ok(0))
     });
     let dismount = t.literal(target, "dismount");
     t.runs(dismount, |sim, c| {
-        let i = sim.entity_arg(c, "target")?;
-        if sim.entities[i].vehicle.is_none() {
-            return Err(CommandError::failed("commands.ride.not_riding"));
-        }
-        if sim.is_player(i) {
-            sim.remove_vehicle(i);
-        } else {
-            sim.entity_stop_riding(i);
-        }
-        Ok(1)
+        let target = sim.entity_arg(c, "target")?;
+        let dismounted = sim.with_entity(target, |sim, i| {
+            if sim.entities[i].vehicle.is_none() {
+                return Err(CommandError::failed("commands.ride.not_riding"));
+            }
+            if sim.is_player(i) {
+                sim.remove_vehicle(i);
+            } else {
+                sim.entity_stop_riding(i);
+            }
+            Ok(1)
+        });
+        dismounted.unwrap_or(Ok(0))
     });
 }
 
@@ -143,12 +153,12 @@ fn facing(t: &mut Tree, parent: NodeId, run: fn(&mut Sim, &Context, Look) -> Par
     let entity = t.literal(facing, "entity");
     let entity = t.argument(entity, "facingEntity", ArgType::Entities { single: true });
     let at_entity: Look = |sim, c| {
-        let i = sim.entity_arg(c, "facingEntity")?;
+        let entity = sim.entity_arg(c, "facingEntity")?;
         let anchor = match c.arg("facingAnchor") {
             Some(Value::Anchor(anchor)) => *anchor,
             _ => Anchor::Feet,
         };
-        Ok(LookAt::Entity(sim.entities[i].uid, anchor))
+        Ok(LookAt::Entity(entity, anchor))
     };
     t.runs(entity, move |sim, c| run(sim, c, at_entity));
     let anchor = t.argument(entity, "facingAnchor", ArgType::Anchor);
@@ -177,28 +187,30 @@ pub(super) fn in_spawnable_bounds(at: [f64; 3]) -> bool {
     (-20_000_000..20_000_000).contains(&y) && across(x) && across(z)
 }
 
-/// `teleportToEntity`.
+/// `teleportToEntity`: to the level the destination is in.
 fn teleport_to_entity(sim: &mut Sim, c: &Context, who: &[u64]) -> Parsed<i32> {
-    let j = sim.entity_arg(c, "destination")?;
-    let destination = sim.entities[j].uid;
+    let destination = sim.entity_arg(c, "destination")?;
     for &uid in who {
-        let Some(j) = sim.find_entity(destination) else { break };
-        let to = Transition {
-            pos: sim.entities[j].pos,
-            y_rot: sim.entity_y_rot(j),
-            x_rot: sim.entity_rot(j).1,
-            keeps: [false; 3],
-            keeps_y_rot: false,
-            keeps_x_rot: false,
-            keeps_delta: [false; 3],
-            turns_delta: false,
-        };
-        perform_teleport(sim, c, uid, to, None)?;
+        let to = sim.with_entity(destination, |sim, j| {
+            let to = Transition {
+                pos: sim.entities[j].pos,
+                y_rot: sim.entity_y_rot(j),
+                x_rot: sim.entity_rot(j).1,
+                keeps: [false; 3],
+                keeps_y_rot: false,
+                keeps_x_rot: false,
+                keeps_delta: [false; 3],
+                turns_delta: false,
+            };
+            (sim.dimension(), to)
+        });
+        let Some((level, to)) = to else { break };
+        perform_teleport(sim, c, uid, level, to, None)?;
     }
     Ok(who.len() as i32)
 }
 
-/// `teleportToPos`: every target counts.
+/// `teleportToPos`: every target counts, and comes to the level of the source.
 fn teleport_to_pos(sim: &mut Sim, c: &Context, who: &[u64], look: Option<LookAt>) -> Parsed<i32> {
     let Some(Value::Coordinates(at)) = c.arg("location") else { return Ok(0) };
     let pos = at.position(sim, &c.source);
@@ -206,53 +218,74 @@ fn teleport_to_pos(sim: &mut Sim, c: &Context, who: &[u64], look: Option<LookAt>
         Some(Value::Coordinates(r)) => Some((r.rotation(&c.source), r)),
         _ => None,
     };
+    let level = c.source.dimension;
     let relative: [bool; 3] = std::array::from_fn(|k| at.is_relative(k));
     for &uid in who {
-        let Some(i) = sim.find_entity(uid) else { continue };
-        let [x_rot, y_rot] = rotation.map_or([sim.entity_rot(i).1, sim.entity_y_rot(i)], |r| r.0);
+        let stands = sim.with_entity(uid, |sim, i| (sim.dimension(), [sim.entity_rot(i).1, sim.entity_y_rot(i)]));
+        let Some((from, own)) = stands else { continue };
+        let [x_rot, y_rot] = rotation.map_or(own, |r| r.0);
         let to = Transition {
             pos,
             y_rot,
             x_rot,
-            keeps: relative,
-            // `getRelatives`: without a rotation both stay.
+            // `getRelatives`: a place in another level is never relative, the movement still is.
+            keeps: relative.map(|r| r && from == level),
+            // Without a rotation both stay.
             keeps_y_rot: rotation.is_none_or(|(_, r)| r.is_relative(1)),
             keeps_x_rot: rotation.is_none_or(|(_, r)| r.is_relative(0)),
             keeps_delta: relative,
             turns_delta: false,
         };
-        perform_teleport(sim, c, uid, to, look)?;
+        perform_teleport(sim, c, uid, level, to, look)?;
     }
     Ok(who.len() as i32)
 }
 
 /// `performTeleport`: `to` is given as it is meant to end, and made relative here.
-fn perform_teleport(sim: &mut Sim, c: &Context, uid: u64, mut to: Transition, look: Option<LookAt>) -> Parsed<()> {
+fn perform_teleport(
+    sim: &mut Sim,
+    c: &Context,
+    uid: u64,
+    level: Dimension,
+    mut to: Transition,
+    look: Option<LookAt>,
+) -> Parsed<()> {
     if !in_spawnable_bounds(to.pos) {
         return Err(CommandError::failed("commands.teleport.invalidPosition"));
     }
     // `Entity.teleport` does nothing to one that was removed.
-    let Some(i) = sim.index_of(uid) else { return Ok(()) };
-    for k in 0..3 {
-        if to.keeps[k] {
-            to.pos[k] -= sim.entities[i].pos[k];
+    sim.with_found(|s| s.index_of(uid), |sim, i| {
+        for k in 0..3 {
+            if to.keeps[k] {
+                to.pos[k] -= sim.entities[i].pos[k];
+            }
         }
-    }
-    to.y_rot = wrap_degrees(if to.keeps_y_rot { to.y_rot - sim.entity_y_rot(i) } else { to.y_rot });
-    to.x_rot = wrap_degrees(if to.keeps_x_rot { to.x_rot - sim.entity_rot(i).1 } else { to.x_rot });
-    let player = sim.is_player(i);
-    if player && sim.is_sleeping(i) {
-        // `stopSleepInBed(true, true)`.
-        sim.stop_sleep_in_bed(i, true);
-    }
-    if player {
-        // `resetCamera`.
-        sim.set_camera(i, None);
-    }
-    sim.teleport(i, &to, false);
+        to.y_rot = wrap_degrees(if to.keeps_y_rot { to.y_rot - sim.entity_y_rot(i) } else { to.y_rot });
+        to.x_rot = wrap_degrees(if to.keeps_x_rot { to.x_rot - sim.entity_rot(i).1 } else { to.x_rot });
+        let player = sim.is_player(i);
+        if player && sim.is_sleeping(i) {
+            // `stopSleepInBed(true, true)`.
+            sim.stop_sleep_in_bed(i, true);
+        }
+        if player {
+            // `resetCamera`.
+            sim.set_camera(i, None);
+        }
+        let from = sim.dimension();
+        // What follows acts on the entity the command found, and only a player is still that one
+        // in another level.
+        if sim.teleport_to(i, level, &to, false).is_some() && (player || from == level) {
+            sim.in_level(level, |sim| after_teleport(sim, c, uid, &to, look));
+        }
+    });
+    Ok(())
+}
+
+/// What `ServerPlayer.teleportTo` and `performTeleport` do once the entity is there.
+fn after_teleport(sim: &mut Sim, c: &Context, uid: u64, to: &Transition, look: Option<LookAt>) {
     // Neighbouring items may have taken this one in.
-    let Some(i) = sim.index_of(uid) else { return Ok(()) };
-    if player && to.keeps_y_rot {
+    let Some(i) = sim.index_of(uid) else { return };
+    if sim.is_player(i) && to.keeps_y_rot {
         // `ServerPlayer.teleportTo` turns the head once more.
         sim.living_mut(i).y_head_rot += to.y_rot;
     }
@@ -266,14 +299,12 @@ fn perform_teleport(sim: &mut Sim, c: &Context, uid: u64, mut to: Transition, lo
     if sim.entity_is_class(i, "PathfinderMob") {
         sim.mob_nav_stop(i);
     }
-    Ok(())
 }
 
 impl Sim {
-    /// `EntityArgument.getEntity`: the index of the one entity.
-    pub(super) fn entity_arg(&mut self, c: &Context, name: &str) -> Parsed<usize> {
-        let found = self.entities_arg(c, name)?;
-        self.find_entity(found[0]).ok_or_else(|| CommandError::failed("argument.entity.notfound.entity"))
+    /// `EntityArgument.getEntity`: the id of the one entity.
+    pub(super) fn entity_arg(&mut self, c: &Context, name: &str) -> Parsed<u64> {
+        Ok(self.entities_arg(c, name)?[0])
     }
 
     /// Whether `i` rides `vehicle` at any depth.

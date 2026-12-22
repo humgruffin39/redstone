@@ -4,7 +4,7 @@ use super::args::{ArgType, Value};
 use super::blocks::loaded_pos;
 use super::entities::Tracker;
 use super::execute::counted;
-use super::items::element;
+use super::items::{ItemPredicate, element};
 use super::reader::{CommandError, Parsed};
 use super::tree::{Context, NodeId, Tree};
 use crate::items::Cont;
@@ -48,7 +48,6 @@ pub(super) fn register(t: &mut Tree) {
     let clear = t.command("clear", 2);
     t.runs(clear, |sim, c| {
         let me = sim.source_player(c)?;
-        let me = sim.entities[me].uid;
         clear_inventory(sim, c, vec![me], -1)
     });
     let targets = t.argument(clear, "targets", ArgType::Players);
@@ -145,14 +144,13 @@ impl Sim {
     }
 
     /// `EntityArgument.getPlayer`.
-    pub(super) fn player_arg(&mut self, c: &Context, name: &str) -> Parsed<usize> {
-        let found = self.players_arg(c, name)?;
-        self.index_of(found[0]).ok_or_else(|| CommandError::failed("argument.entity.notfound.player"))
+    pub(super) fn player_arg(&mut self, c: &Context, name: &str) -> Parsed<u64> {
+        Ok(self.players_arg(c, name)?[0])
     }
 
     /// `getPlayerOrException`.
-    pub(super) fn source_player(&self, c: &Context) -> Parsed<usize> {
-        let me = c.source.entity.and_then(|u| self.find_entity(u)).filter(|&i| self.is_player(i));
+    pub(super) fn source_player(&mut self, c: &Context) -> Parsed<u64> {
+        let me = c.source.entity.filter(|&u| self.with_entity(u, |sim, i| sim.is_player(i)) == Some(true));
         me.ok_or_else(|| CommandError::failed("permissions.requires.player"))
     }
 }
@@ -168,31 +166,69 @@ fn give_item(sim: &mut Sim, c: &Context, count: i32) -> Parsed<i32> {
     for &uid in &players {
         let mut left = count;
         while left > 0 {
-            let Some(i) = sim.find_entity(uid) else { break };
             let size = left.min(one.max as i32);
             left -= size;
             let mut st = Stack { count: size as u32, ..one.clone() };
-            if sim.inventory_add(i, &mut st) && st.count == 0 {
-                // An item that nobody can pick up and that lasts a tick shows what came.
-                if let Some(j) = sim.create_item_to_drop(i, one.clone(), false)
-                    && let EntityKind::Item { age, pickup_delay, .. } = &mut sim.entities[j].kind
-                {
-                    *pickup_delay = 32767;
-                    *age = 5999;
+            sim.with_entity(uid, |sim, i| {
+                if sim.inventory_add(i, &mut st) && st.count == 0 {
+                    // An item that nobody can pick up and that lasts a tick shows what came.
+                    if let Some(j) = sim.create_item_to_drop(i, one.clone(), false)
+                        && let EntityKind::Item { age, pickup_delay, .. } = &mut sim.entities[j].kind
+                    {
+                        *pickup_delay = 32767;
+                        *age = 5999;
+                    }
+                    // The pitch of `ITEM_PICKUP`.
+                    let r = &mut sim.entities[i].random;
+                    r.next_float();
+                    r.next_float();
+                } else if let Some(j) = sim.create_item_to_drop(i, st, false) {
+                    sim.entities[j].target = Some(uid);
+                    if let EntityKind::Item { pickup_delay, .. } = &mut sim.entities[j].kind {
+                        *pickup_delay = 0;
+                    }
                 }
-                // The pitch of `ITEM_PICKUP`.
-                let r = &mut sim.entities[i].random;
-                r.next_float();
-                r.next_float();
-            } else if let Some(j) = sim.create_item_to_drop(i, st, false) {
-                sim.entities[j].target = Some(uid);
-                if let EntityKind::Item { pickup_delay, .. } = &mut sim.entities[j].kind {
-                    *pickup_delay = 0;
-                }
-            }
+            });
         }
     }
     Ok(players.len() as i32)
+}
+
+/// `Inventory.clearOrCountMatchingItems` of one player: how many of the items `wanted` there were in
+/// the inventory with what is worn, the crafting grid, and what the pointer carries.
+fn clear_player(sim: &mut Sim, c: &Context, i: usize, wanted: Option<&ItemPredicate>, most: i32) -> i32 {
+    let mut count = 0;
+    for slot in 0..48 {
+        let st = match slot {
+            0..43 => sim.inv_get(i, slot),
+            43..47 => sim.inventory_craft_slot(i, slot - 43),
+            _ => sim.carried(i),
+        };
+        let Some(mut st) = st.filter(|s| s.count > 0) else { continue };
+        if !wanted.is_none_or(|p| sim.item_passes(p, &st, c.source.noted_at)) {
+            continue;
+        }
+        if most == 0 {
+            count += st.count as i32;
+            continue;
+        }
+        let gone = if most < 0 { st.count } else { st.count.min((most - count) as u32) };
+        if gone == 0 {
+            continue;
+        }
+        count += gone as i32;
+        st.count -= gone;
+        let rest = (st.count > 0).then_some(st);
+        match slot {
+            0..43 => sim.inv_set(i, slot, rest),
+            43..47 => sim.set_inventory_craft_slot(i, slot - 43, rest),
+            _ => sim.set_carried(i, rest),
+        }
+    }
+    if most != 0 {
+        sim.inventory_menu_changed(i);
+    }
+    count
 }
 
 /// `ClearInventoryCommands.clearInventory`: at most `most` of each player, all if it is negative,
@@ -201,41 +237,8 @@ fn clear_inventory(sim: &mut Sim, c: &Context, players: Vec<u64>, most: i32) -> 
     let wanted = if c.arg("item").is_some() { Some(sim.item_predicate_arg(c, "item")?) } else { None };
     let mut total = 0;
     for &uid in &players {
-        let Some(i) = sim.find_entity(uid) else { continue };
-        // `Inventory.clearOrCountMatchingItems`: the inventory with what is worn, the crafting
-        // grid, and what the pointer carries.
-        let mut count = 0;
-        for slot in 0..48 {
-            let st = match slot {
-                0..43 => sim.inv_get(i, slot),
-                43..47 => sim.inventory_craft_slot(i, slot - 43),
-                _ => sim.carried(i),
-            };
-            let Some(mut st) = st.filter(|s| s.count > 0) else { continue };
-            if !wanted.as_ref().is_none_or(|p| sim.item_passes(p, &st, c.source.noted_at)) {
-                continue;
-            }
-            if most == 0 {
-                count += st.count as i32;
-                continue;
-            }
-            let gone = if most < 0 { st.count } else { st.count.min((most - count) as u32) };
-            if gone == 0 {
-                continue;
-            }
-            count += gone as i32;
-            st.count -= gone;
-            let rest = (st.count > 0).then_some(st);
-            match slot {
-                0..43 => sim.inv_set(i, slot, rest),
-                43..47 => sim.set_inventory_craft_slot(i, slot - 43, rest),
-                _ => sim.set_carried(i, rest),
-            }
-        }
-        if most != 0 {
-            sim.inventory_menu_changed(i);
-        }
-        total += count;
+        let count = sim.with_entity(uid, |sim, i| clear_player(sim, c, i, wanted.as_ref(), most));
+        total += count.unwrap_or(0);
     }
     if total == 0 {
         let key = if players.len() == 1 { "clear.failed.single" } else { "clear.failed.multiple" };
@@ -264,31 +267,33 @@ fn find_slots(sim: &mut Sim, c: &Context, name: &str, range: &str) -> Parsed<Vec
     }
     let mut out = Vec::new();
     for uid in sim.entities_arg(c, name)? {
-        let Some(i) = sim.find_entity(uid) else { continue };
-        let mut slots = Vec::new();
-        for &slot in &range {
-            match sim.entity_slot(i, slot) {
-                Ok(Some(_)) => slots.push((Holder::Entity(uid), slot)),
-                Ok(None) => {}
-                Err(()) => {
-                    let who = sim.entity_type_id(i);
-                    let why = format!("the simulator does not keep slot {slot} of {who}");
-                    return Err(CommandError::unsupported(why));
+        let slots = sim.with_entity(uid, |sim, i| {
+            let mut slots = Vec::new();
+            for &slot in &range {
+                match sim.entity_slot(i, slot) {
+                    Ok(Some(_)) => slots.push((Holder::Entity(uid), slot)),
+                    Ok(None) => {}
+                    Err(()) => {
+                        let who = sim.entity_type_id(i);
+                        let why = format!("the simulator does not keep slot {slot} of {who}");
+                        return Err(CommandError::unsupported(why));
+                    }
                 }
             }
-        }
-        if !slots.is_empty() && sim.cart_inv(i).is_some() {
-            sim.unpack_vehicle_loot(i, None);
-        }
-        out.push(slots);
+            if !slots.is_empty() && sim.cart_inv(i).is_some() {
+                sim.unpack_vehicle_loot(i, None);
+            }
+            Ok(slots)
+        });
+        out.extend(slots.transpose()?);
     }
     Ok(out)
 }
 
-fn read_slot(sim: &Sim, holder: Holder, slot: i32) -> Stack {
+fn read_slot(sim: &mut Sim, holder: Holder, slot: i32) -> Stack {
     let st = match holder {
         Holder::Block(cont) => sim.item(cont, slot as usize).map(|s| s.into_owned()),
-        Holder::Entity(uid) => sim.find_entity(uid).and_then(|i| sim.entity_slot(i, slot).ok().flatten()),
+        Holder::Entity(uid) => sim.with_entity(uid, |sim, i| sim.entity_slot(i, slot).ok().flatten()).flatten(),
     };
     st.unwrap_or_else(empty)
 }
@@ -300,7 +305,7 @@ fn write_slot(sim: &mut Sim, holder: Holder, slot: i32, st: Stack) -> bool {
             sim.set_item(cont, slot as usize, Some(st).filter(|s| s.count > 0 && s.item != "minecraft:air"));
             true
         }
-        Holder::Entity(uid) => sim.find_entity(uid).is_some_and(|i| sim.set_entity_slot(i, slot, Some(st))),
+        Holder::Entity(uid) => sim.with_entity(uid, |sim, i| sim.set_entity_slot(i, slot, Some(st))) == Some(true),
     }
 }
 

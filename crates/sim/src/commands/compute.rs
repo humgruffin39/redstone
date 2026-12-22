@@ -60,7 +60,13 @@ fn params(sim: &mut Sim, c: &Context, looks: Looks) -> Parsed<LootParams> {
             params.state = Some(sim.get(pos));
             params.be = sim.bes.get(pos).cloned();
         }
-        Looks::Entity => params.target = Some(sim.entity_arg(c, "computeTarget")?),
+        Looks::Entity => {
+            let uid = sim.entity_arg(c, "computeTarget")?;
+            params.target = sim.find_entity(uid);
+            if params.target.is_none() {
+                sim.note(c.source.noted_at, "a number `/compute` gives does not see a target that is in another level");
+            }
+        }
     }
     Ok(params)
 }

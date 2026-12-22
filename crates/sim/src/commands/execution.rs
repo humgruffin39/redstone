@@ -99,7 +99,16 @@ impl Execution {
         self.start(sim, Action::Call { lines, source, returns, ends_parent: false });
     }
 
+    /// Runs everything `action` leads to, each command in the level of its source, and comes back
+    /// to the level it started in.
     fn start(&mut self, sim: &mut Sim, action: Action) {
+        let home = sim.dimension();
+        self.run_queue(sim, action);
+        sim.enter_level(home);
+    }
+
+    /// `runCommandQueue`.
+    fn run_queue(&mut self, sim: &mut Sim, action: Action) {
         self.queue.push_back(Entry { frame: Frame { depth: 0, returns: Default::default(), discards: 0 }, action });
         while self.quota > 0 {
             let Some(Entry { frame, action }) = self.queue.pop_front() else { return };
@@ -234,7 +243,8 @@ impl Execution {
             self.quota -= 1;
             let mut next = Vec::new();
             for source in sources {
-                sim.forget_scores_of_the_dead();
+                sim.each_level(Sim::forget_scores_of_the_dead);
+                sim.enter_level(source.dimension);
                 match modify(sim, &stage.with_source(source)) {
                     Ok(new) => {
                         if next.len() + new.len() >= self.fork_limit {
@@ -263,6 +273,7 @@ impl Execution {
         let Some(last) = stages.last() else { return };
         if let Some(special) = last.special {
             for source in sources {
+                sim.enter_level(source.dimension);
                 functions::run_special(self, sim, frame, &last.with_source(source), special, modifiers);
                 if self.crashed {
                     return;
@@ -284,7 +295,8 @@ impl Execution {
     fn execute(&mut self, sim: &mut Sim, stages: &[Context], source: &Source, forked: bool) {
         self.quota -= 1;
         let Some((stage, run)) = stages.last().and_then(|s| Some((s, s.run.clone()?))) else { return };
-        sim.forget_scores_of_the_dead();
+        sim.each_level(Sim::forget_scores_of_the_dead);
+        sim.enter_level(source.dimension);
         let result = run(sim, &stage.with_source(source.clone()));
         let told = result.as_ref().map_or((false, 0), |&n| (true, n));
         if let Err(e) = result {

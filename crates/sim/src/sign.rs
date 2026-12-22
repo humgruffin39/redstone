@@ -199,7 +199,7 @@ impl Sim {
                     if allowed && let Some(Nbt::String(command)) = path(root(&line), &["click_event", "command"]) {
                         // SignBlockEntity.createCommandSourceStack: from the sign, as the player.
                         let centre = [pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5];
-                        let mut source = crate::commands::Source::new(centre, 2, pos);
+                        let mut source = crate::commands::Source::new(self.dimension(), centre, 2, pos);
                         source.entity = self.actor().map(|i| self.entities[i].uid);
                         self.perform_prefixed_command(command, source);
                     }

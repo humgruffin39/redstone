@@ -109,7 +109,7 @@ pub(super) fn register(t: &mut Tree) {
     let list = t.literal(targets, "list");
     t.runs(list, |sim, c| {
         let found = sim.entities_arg(c, "targets")?;
-        let held = found.iter().filter_map(|&u| sim.find_entity(u)).flat_map(|i| &sim.entities[i].tags);
+        let held = found.iter().filter_map(|&u| sim.entity_in_levels(u)).flat_map(|e| &e.tags);
         Ok(held.collect::<std::collections::BTreeSet<_>>().len() as i32)
     });
 }
@@ -117,11 +117,9 @@ pub(super) fn register(t: &mut Tree) {
 /// `KillCommand.kill`: every victim counts, hurt or not.
 fn kill_all(sim: &mut Sim, victims: &[u64]) -> i32 {
     for &uid in victims {
-        if let Some(i) = sim.find_entity(uid) {
-            sim.kill_entity(i);
-        }
+        sim.with_entity(uid, |sim, i| sim.kill_entity(i));
     }
-    sim.forget_scores_of_the_dead();
+    sim.each_level(Sim::forget_scores_of_the_dead);
     victims.len() as i32
 }
 
@@ -129,9 +127,8 @@ fn kill_all(sim: &mut Sim, victims: &[u64]) -> i32 {
 fn change_tags(sim: &mut Sim, c: &Context, none: &str, change: fn(&mut Vec<String>, &str) -> bool) -> Parsed<i32> {
     let mut count = 0;
     for uid in sim.entities_arg(c, "targets")? {
-        if let Some(i) = sim.find_entity(uid) {
-            count += change(&mut sim.entities[i].tags, c.text("name")) as i32;
-        }
+        let changed = sim.with_entity(uid, |sim, i| change(&mut sim.entities[i].tags, c.text("name")));
+        count += (changed == Some(true)) as i32;
     }
     if count == 0 { Err(CommandError::failed(none)) } else { Ok(count) }
 }

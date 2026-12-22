@@ -141,16 +141,17 @@ impl Sim {
     pub(super) fn named_holders(&mut self, c: &Context, name: &str) -> Parsed<Vec<String>> {
         let found = match c.arg(name) {
             Some(Value::Holders(Holders::Name(text))) => {
-                let entity = match super::selector::parse_uuid(text) {
+                let uuid = super::selector::parse_uuid(text);
+                let find = |s: &Sim| match uuid {
                     _ if text.starts_with('#') => None,
-                    Some(uuid) => self.entity_with_uuid(uuid),
-                    None => self.player_named(text),
+                    Some(uuid) => s.entity_with_uuid(uuid),
+                    None => s.player_named(text),
                 };
-                vec![entity.map_or_else(|| text.clone(), |i| self.scoreboard_name(i))]
+                vec![self.with_found(find, |s, i| s.scoreboard_name(i)).unwrap_or_else(|| text.clone())]
             }
             Some(Value::Holders(Holders::Selector(s))) => {
                 let found = s.find(self, &c.source)?;
-                found.into_iter().filter_map(|uid| self.find_entity(uid)).map(|i| self.scoreboard_name(i)).collect()
+                found.into_iter().filter_map(|uid| self.with_entity(uid, |s, i| s.scoreboard_name(i))).collect()
             }
             _ => Vec::new(),
         };

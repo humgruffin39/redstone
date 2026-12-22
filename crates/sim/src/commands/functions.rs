@@ -309,7 +309,7 @@ impl Sim {
     /// `ServerFunctionManager.getGameLoopSender`.
     fn server_source(&self) -> Source {
         let at = self.world_spawn().map_or(Pos::new(0, 0, 0), |s| s.pos);
-        Source::new([at.x as f64, at.y as f64, at.z as f64], 2, at)
+        Source::new(self.dimension(), [at.x as f64, at.y as f64, at.z as f64], 2, at)
     }
 
     /// `ServerFunctionManager.tick`.
