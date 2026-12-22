@@ -4,7 +4,7 @@
 //! `Entity.applyMovementEmissionAndPlaySound` sends as vibrations.
 
 use crate::Sim;
-use crate::entity::{Aabb, cell, collide_axis};
+use crate::entity::{Aabb, EntityKind, cell, collide_axis};
 use crate::placing::{cos, sin};
 use crate::vibration::{Context, GameEvent, Source};
 use rdk_core::Pos;
@@ -470,9 +470,30 @@ impl Sim {
         }
     }
 
-    /// `Entity.applyMovementEmissionAndPlaySound` for a living entity, which emits everything:
-    /// a step sound and a `step` vibration each time it has walked a block's length.
-    pub(crate) fn living_movement_emission(
+    /// `Entity.getMovementEmission`: whether moving makes sounds, and game events.
+    pub(crate) fn movement_emission(&self, i: usize) -> (bool, bool) {
+        match &self.entities[i].kind {
+            EntityKind::Minecart(_) | EntityKind::Boat(_) => (false, true),
+            EntityKind::FallingBlock { .. }
+            | EntityKind::Item { .. }
+            | EntityKind::PrimedTnt { .. }
+            | EntityKind::Arrow { .. }
+            | EntityKind::FishingBobber
+            | EntityKind::ExperienceOrb { .. }
+            | EntityKind::EndCrystal { .. } => (false, false),
+            EntityKind::Living(l) if l.mob.is_some() => self.mob_kind(i).movement_emission(),
+            // `Player.getMovementEmission`: none while crouching on the ground.
+            EntityKind::Living(l) if l.player.as_ref().is_some_and(|p| p.crouching) => {
+                let loud = !self.entities[i].on_ground;
+                (loud, loud)
+            }
+            _ => (true, true),
+        }
+    }
+
+    /// `Entity.applyMovementEmissionAndPlaySound`: a step sound and a `step` vibration each time
+    /// the entity has gone a block's length on the ground or on rails, `swim` in water.
+    pub(crate) fn emit_movement(
         &mut self,
         i: usize,
         moved: [f64; 3],
@@ -489,15 +510,14 @@ impl Sim {
             info.has_tag("minecraft:climbable") || info.id == "minecraft:powder_snow"
         };
         let climbing = climbable(self, support_state);
-        let l = self.living_mut(i);
-        l.move_dist += if climbing { moved_dist } else { horizontal };
+        self.entities[i].move_dist += if climbing { moved_dist } else { horizontal };
         // `flyDist += movedDistance`, kept by the types that read it.
         if self.is_mob(i) {
             let kind = self.mob_kind(i);
             kind.add_fly_dist(self, i, moved_dist);
         }
-        let l = self.living(i);
-        if l.move_dist > l.next_step && !self.p.is_air(support_state) {
+        let e = &self.entities[i];
+        if e.move_dist > e.next_step && !self.p.is_air(support_state) {
             let only_effect = support == effect_pos;
             let effect_state = self.get(effect_pos);
             let mut produced = self.step_effects(i, effect_pos, effect_state, sounds, only_effect, moved);
@@ -506,10 +526,10 @@ impl Sim {
             }
             if produced {
                 let next = self.next_step(i);
-                self.living_mut(i).next_step = next;
+                self.entities[i].next_step = next;
             } else if self.entities[i].in_water > 0.0 {
                 let next = self.next_step(i);
-                self.living_mut(i).next_step = next;
+                self.entities[i].next_step = next;
                 if sounds {
                     // `waterSwimSound`: `1.0F + (random.nextFloat() - random.nextFloat()) * 0.4F`.
                     let r = &mut self.entities[i].random;
@@ -541,7 +561,7 @@ impl Sim {
         if self.is_mob(i) {
             self.mob_kind(i).next_step(self, i)
         } else {
-            self.living(i).move_dist as i32 as f32 + 1.0
+            self.entities[i].move_dist as i32 as f32 + 1.0
         }
     }
 
@@ -560,15 +580,17 @@ impl Sim {
         }
         let info = self.p.info(s);
         let climbable = info.has_tag("minecraft:climbable") || info.id == "minecraft:powder_snow";
-        let _ = moved;
-        if !(self.entities[i].on_ground || climbable) {
+        let player = self.player_state(i);
+        let sneaking = player.is_some_and(|p| p.crouching) && moved[1] == 0.0;
+        let on_rails = matches!(&self.entities[i].kind, EntityKind::Minecart(c) if c.on_rails);
+        if !(self.entities[i].on_ground || climbable || sneaking || on_rails) || player.is_some_and(|p| p.swimming) {
             return false;
         }
         if sound {
             // `walkingStepSound`: an amethyst block's chime draws its pitch.
             let crystal = self.p.info(s).has_tag("minecraft:crystal_sound_blocks");
             let ticks = self.entities[i].ticks as i32;
-            let l = self.living_mut(i);
+            let l = &mut self.entities[i];
             if crystal && ticks >= l.last_crystal_tick + 20 {
                 l.crystal_intensity *= 0.997f64.powi(ticks - l.last_crystal_tick) as f32;
                 l.crystal_intensity = (l.crystal_intensity + 0.07).min(1.0);

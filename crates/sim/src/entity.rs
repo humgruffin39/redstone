@@ -154,6 +154,12 @@ pub struct Entity {
     /// `vehicle` and `passengers`, by entity id, the passengers in order.
     pub(crate) vehicle: Option<u64>,
     pub(crate) passengers: Vec<u64>,
+    /// `moveDist` and `nextStep`, for step sounds and vibrations.
+    pub(crate) move_dist: f32,
+    pub(crate) next_step: f32,
+    /// `crystalSoundIntensity` and `lastCrystalSoundPlayTick`.
+    pub(crate) crystal_intensity: f32,
+    pub(crate) last_crystal_tick: i32,
     /// `boardingCooldown` and `invulnerableTime`.
     pub(crate) boarding_cooldown: i32,
     pub(crate) invulnerable_time: i32,
@@ -594,6 +600,10 @@ impl Sim {
             eye_in_water: false,
             eye_in_lava: false,
             in_water: 0.0,
+            move_dist: 0.0,
+            next_step: 1.0,
+            crystal_intensity: 0.0,
+            last_crystal_tick: 0,
             in_lava: 0.0,
             old_pos: pos,
             last_known_speed: [0.0; 3],
@@ -1137,13 +1147,9 @@ impl Sim {
         if moved_vertically && self.entities[i].vertical_collision || self.entities[i].horizontal_collision {
             self.restitute(i, effect, x_hit, z_hit, movement);
         }
-        // `applyMovementEmissionAndPlaySound`: living entities emit `MovementEmission.ALL`, the
-        // others nothing.
-        if self.is_living(i) && self.entities[i].vehicle.is_none() {
-            let (sounds, events) = if self.is_mob(i) { self.mob_kind(i).movement_emission() } else { (true, true) };
-            if sounds || events {
-                self.living_movement_emission(i, movement, effect_pos, sounds, events);
-            }
+        let (sounds, events) = self.movement_emission(i);
+        if (sounds || events) && self.entities[i].vehicle.is_none() {
+            self.emit_movement(i, movement, effect_pos, sounds, events);
         }
         let speed = self.speed_factor(i) as f64;
         let v = &mut self.entities[i].vel;

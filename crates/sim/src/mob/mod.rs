@@ -1205,7 +1205,7 @@ pub trait MobKind: Debug + Sync {
 
     /// `Entity.nextStep`: the next whole block walked, by default.
     fn next_step(&self, sim: &Sim, i: usize) -> f32 {
-        sim.living(i).move_dist as i32 as f32 + 1.0
+        sim.entities[i].move_dist as i32 as f32 + 1.0
     }
 
     /// `playAttackSound`, which `doHurtTarget` plays after a hit.

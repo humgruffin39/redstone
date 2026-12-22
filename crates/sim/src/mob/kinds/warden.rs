@@ -1071,7 +1071,7 @@ impl MobKind for Warden {
     }
 
     fn next_step(&self, sim: &Sim, i: usize) -> f32 {
-        sim.living(i).move_dist + 0.55
+        sim.entities[i].move_dist + 0.55
     }
 
     /// `getAmbientSound`: none while roaring, digging or emerging.

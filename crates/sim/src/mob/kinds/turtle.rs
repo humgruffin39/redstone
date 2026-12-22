@@ -162,7 +162,7 @@ impl MobKind for Turtle {
 
     /// `Turtle.nextStep`: a step sound every 0.15 blocks walked.
     fn next_step(&self, sim: &Sim, i: usize) -> f32 {
-        sim.living(i).move_dist + 0.15
+        sim.entities[i].move_dist + 0.15
     }
 
     /// `Turtle.getWalkTargetValue`: water (unless going home) and sand are worth 10.

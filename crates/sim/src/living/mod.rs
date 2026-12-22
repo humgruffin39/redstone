@@ -189,12 +189,6 @@ pub struct Living {
     last_pos: Option<Pos>,
     /// `lastClimbablePos`.
     pub(crate) last_climbable: Option<Pos>,
-    /// `moveDist`, `flyDist`, `nextStep`, for step sounds and vibrations.
-    pub(crate) move_dist: f32,
-    pub(crate) next_step: f32,
-    /// `crystalSoundIntensity` and `lastCrystalSoundPlayTick`.
-    pub(crate) crystal_intensity: f32,
-    pub(crate) last_crystal_tick: i32,
     /// `arrowCount`, `removeArrowTime`, `stingerCount`, `removeStingerTime`.
     pub arrows: i32,
     remove_arrow_time: i32,
@@ -329,10 +323,6 @@ impl Living {
             was_in_powder_snow: false,
             last_pos: None,
             last_climbable: None,
-            move_dist: 0.0,
-            next_step: 1.0,
-            crystal_intensity: 0.0,
-            last_crystal_tick: 0,
             arrows: 0,
             remove_arrow_time: 0,
             stingers: 0,

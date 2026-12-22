@@ -372,3 +372,55 @@ fn charges_that_meet_merge() {
         assert_eq!(cursors(&t, (8, 1, 0)).iter().map(|c| c.0).sum::<i64>(), 2 * charge);
     }
 }
+
+/// The frequency of what the sensor at `at` last heard, 0 while it hears nothing.
+fn heard(t: &T, at: (i32, i32, i32)) -> String {
+    t.prop((at.0, at.1, at.2 + 2), "power")
+}
+
+/// A sensor whose comparator powers a wire with the frequency it hears.
+fn listener(t: &mut T, at: (i32, i32, i32)) {
+    t.put(at, "sculk_sensor");
+    t.put((at.0, at.1, at.2 + 1), "comparator[facing=north]");
+    t.put((at.0, at.1, at.2 + 2), "redstone_wire[north=side,south=side]");
+}
+
+/// `AbstractMinecart` emits `MovementEmission.EVENTS` and `isOnRails` counts as walking, so a
+/// moving minecart steps, with frequency 1; one that stands still makes nothing.
+#[test]
+fn sensor_hears_a_minecart_roll_by() {
+    for (speed, frequency) in [(0.4, "1"), (0.0, "0")] {
+        let mut t = T::new();
+        listener(&mut t, (3, 1, 3));
+        for x in 0..12 {
+            t.put((x, 0, 0), "stone");
+            t.put((x, 1, 0), "rail[shape=east_west]");
+        }
+        t.sim.summon_minecart("minecraft:minecart", [1.5, 1.0625, 0.5], [speed, 0.0, 0.0]).unwrap();
+        t.sim.run(20);
+        assert_eq!(heard(&t, (3, 1, 3)), frequency, "at speed {speed}");
+    }
+}
+
+/// Afloat, a boat makes no step but `swim`, with frequency 1 too.
+#[test]
+fn sensor_hears_a_boat_drift_by() {
+    for (speed, frequency) in [(0.6, "1"), (0.0, "0")] {
+        let mut t = T::new();
+        listener(&mut t, (4, 1, 4));
+        for x in -1..14 {
+            for z in -3..3 {
+                t.put((x, 0, z), "stone");
+                t.put((x, 1, z), if x == -1 || x == 13 || z == -3 || z == 2 { "stone" } else { "water" });
+            }
+        }
+        let b = t.sim.summon_boat("oak_boat", [2.5, 1.5, 0.0], 0.0).unwrap();
+        for e in t.sim.entities_mut_for_tests() {
+            if e.uid == b {
+                e.vel[0] = speed;
+            }
+        }
+        t.sim.run(25);
+        assert_eq!(heard(&t, (4, 1, 4)), frequency, "at speed {speed}");
+    }
+}
