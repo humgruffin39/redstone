@@ -6,6 +6,7 @@
 //! A name after the `--` runs that test alone, as in `-- golem_trap --exact --ignored --nocapture`.
 //!
 //! `RDK_FUZZ` sets how many random cases to try (default 100), `RDK_SEED` the first seed.
+//! `RDK_EXPERIMENTS` lists the experiments to fuzz with, as in `redstone_experiments`.
 
 use rdk_conform::bench::World;
 use rdk_conform::fuzz::{random_case, shrink};
@@ -17,22 +18,51 @@ use std::sync::Arc;
 const PROFILE: &str = "josanism";
 
 fn server() -> Server {
+    server_with(&[])
+}
+
+/// A server whose world has the game's experiments of these data packs. Its game data stays that
+/// of the plain server, which a case adds its experiments to.
+fn server_with(experiments: &[String]) -> Server {
     let home = home();
     let profile = Profile::load(&home, PROFILE).expect("profile");
-    let inst = Instance::prepare(&home, &profile, &mut |m| eprintln!("{m}")).expect("instance");
+    let mut inst = Instance::prepare(&home, &profile, &mut |m| eprintln!("{m}")).expect("instance");
     inst.game_data(&mut |m| eprintln!("{m}")).expect("game data");
-    Server::launch(&inst, &mut |m| eprintln!("{m}")).expect("server")
+    if !experiments.is_empty() {
+        let packs = format!("vanilla,{}", experiments.join(","));
+        inst.profile.properties.insert("initial-enabled-packs".into(), packs);
+    }
+    let mut server = Server::launch(&inst, &mut |m| eprintln!("{m}")).expect("server");
+    if experiments.iter().any(|e| e == "redstone_experiments") {
+        let data = server.call("registry", serde_json::Value::Null).expect("game data");
+        assert_eq!(data["redstone_experiments"], true, "the world has no redstone experiment");
+    }
+    server
 }
 
 #[test]
 #[ignore]
 fn record_missing_traces() {
-    let mut server = server();
-    for (path, mut case) in load_corpus(&corpus_dir()).expect("corpus") {
-        if case.trace.is_some() || case.profile != PROFILE {
+    let mut missing = load_corpus(&corpus_dir()).expect("corpus");
+    missing.retain(|(_, c)| c.trace.is_none() && c.profile == PROFILE);
+    missing.sort_by(|a, b| a.1.experiments.cmp(&b.1.experiments));
+    let mut running: Option<(Vec<String>, Server)> = None;
+    for (path, mut case) in missing {
+        if running.as_ref().is_none_or(|(e, _)| *e != case.experiments) {
+            if let Some((_, old)) = running.take() {
+                old.stop();
+            }
+            running = Some((case.experiments.clone(), server_with(&case.experiments)));
+        }
+        let server = &mut running.as_mut().expect("server").1;
+        let run = case.run_real(server).expect("run");
+        // Updates draw directions with an experiment on, which a case must not hang on.
+        if !case.experiments.is_empty()
+            && let Some(m) = compare(&run.events, &case.run_real(server).expect("run").events)
+        {
+            eprintln!("{}: the game itself runs it two ways, so it is not recorded: {m}", path.display());
             continue;
         }
-        let run = case.run_real(&mut server).expect("run");
         for i in &run.issues {
             eprintln!("{}: {i}", path.display());
         }
@@ -41,7 +71,9 @@ fn record_missing_traces() {
         case.trace = Some(run.events);
         case.save(&path).expect("save");
     }
-    server.stop();
+    if let Some((_, server)) = running {
+        server.stop();
+    }
 }
 
 /// Checks the sensor traces and that both mobs stand on the sensor in the game.
@@ -129,11 +161,14 @@ fn fuzz_against_the_game() {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs());
-    let mut server = server();
+    let experiments: Vec<String> = std::env::var("RDK_EXPERIMENTS")
+        .map(|v| v.split(',').filter(|e| !e.is_empty()).map(String::from).collect())
+        .unwrap_or_default();
+    let mut server = server_with(&experiments);
     let data = game_data(PROFILE).expect("game data");
     let (mut found, mut random) = (Vec::new(), 0);
     for seed in first..first + n {
-        let case = random_case(seed, PROFILE);
+        let case = Case { experiments: experiments.clone(), ..random_case(seed, PROFILE) };
         match judge(&mut server, &case, &data) {
             Verdict::Agree => continue,
             Verdict::Random => {
@@ -144,7 +179,8 @@ fn fuzz_against_the_game() {
         }
         let mut small = shrink(&case, |c| judge(&mut server, c, &data) == Verdict::Disagree);
         record(&mut server, &mut small);
-        let path = corpus_dir().join(format!("fuzz-{seed}.json"));
+        let kind = if experiments.is_empty() { "fuzz" } else { "experiment-fuzz" };
+        let path = corpus_dir().join(format!("{kind}-{seed}.json"));
         small.save(&path).expect("save");
         let sim = small.run_sim(data.clone()).unwrap();
         match compare(small.trace.as_ref().unwrap(), &sim.events) {

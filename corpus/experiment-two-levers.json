@@ -1,0 +1,31 @@
+{
+  "name": "a wire line fed from both ends with the redstone experiment",
+  "profile": "josanism",
+  "experiments": ["redstone_experiments"],
+  "setup": [
+    [0,0,0,"stone"],
+    [1,0,0,"stone"],
+    [2,0,0,"stone"],
+    [3,0,0,"stone"],
+    [4,0,0,"stone"],
+    [5,0,0,"stone"],
+    [6,0,0,"stone"]
+  ],
+  "steps": [
+    {"do":"place","at":[0,1,0],"state":"lever[face=floor,facing=east]"},
+    {"do":"place","at":[1,1,0],"state":"redstone_wire"},
+    {"do":"place","at":[2,1,0],"state":"redstone_wire"},
+    {"do":"place","at":[3,1,0],"state":"redstone_wire"},
+    {"do":"place","at":[4,1,0],"state":"redstone_wire"},
+    {"do":"place","at":[5,1,0],"state":"redstone_wire"},
+    {"do":"place","at":[6,1,0],"state":"lever[face=floor,facing=east]"},
+    {"do":"use","at":[0,1,0]},
+    {"do":"wait","ticks":2},
+    {"do":"use","at":[6,1,0]},
+    {"do":"wait","ticks":2},
+    {"do":"use","at":[0,1,0]},
+    {"do":"wait","ticks":2},
+    {"do":"use","at":[6,1,0]},
+    {"do":"wait","ticks":4}
+  ]
+}

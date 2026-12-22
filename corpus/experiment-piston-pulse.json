@@ -1,0 +1,30 @@
+{
+  "name": "a sticky piston on a one tick pulse leaves its block with the redstone experiment",
+  "profile": "josanism",
+  "experiments": ["redstone_experiments"],
+  "setup": [
+    [0,0,0,"stone"],
+    [1,0,0,"stone"],
+    [2,0,0,"stone"],
+    [3,0,0,"stone"],
+    [4,0,0,"stone"],
+    [4,0,1,"stone"],
+    [3,1,0,"sticky_piston[extended=false,facing=east]"],
+    [4,1,0,"stone"],
+    [5,0,0,"stone"],
+    [4,1,1,"stone"]
+  ],
+  "steps": [
+    {"do":"place","at":[0,1,0],"state":"lever[face=floor,facing=east]"},
+    {"do":"place","at":[1,1,0],"state":"redstone_wire"},
+    {"do":"place","at":[2,1,0],"state":"redstone_wire"},
+    {"do":"use","at":[0,1,0]},
+    {"do":"wait","ticks":1},
+    {"do":"use","at":[0,1,0]},
+    {"do":"wait","ticks":6},
+    {"do":"use","at":[0,1,0]},
+    {"do":"wait","ticks":6},
+    {"do":"use","at":[0,1,0]},
+    {"do":"wait","ticks":6}
+  ]
+}

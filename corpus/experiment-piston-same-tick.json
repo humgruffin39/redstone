@@ -1,0 +1,33 @@
+{
+  "name": "a sticky piston out and back within one tick with the redstone experiment",
+  "profile": "josanism",
+  "experiments": ["redstone_experiments"],
+  "setup": [
+    [-4,0,0,"stone"],
+    [-3,0,0,"stone"],
+    [-2,0,-2,"stone"],
+    [-2,0,-1,"stone"],
+    [-2,0,0,"stone"],
+    [-1,0,-2,"stone"],
+    [-1,0,0,"stone"],
+    [0,0,-2,"stone"],
+    [0,0,-1,"stone"],
+    [0,0,0,"stone"],
+    [-2,1,0,"stone"],
+    [-3,1,0,"sticky_piston[extended=false,facing=west]"],
+    [-4,1,0,"stone"],
+    [-2,1,-1,"glass"],
+    [-2,1,-2,"piston[extended=false,facing=south]"]
+  ],
+  "steps": [
+    {"do":"place","at":[-1,1,0],"state":"redstone_wire"},
+    {"do":"place","at":[0,1,-1],"state":"redstone_wire"},
+    {"do":"place","at":[0,1,-2],"state":"redstone_wire"},
+    {"do":"place","at":[-1,1,-2],"state":"redstone_wire"},
+    {"do":"place","at":[0,1,0],"state":"lever[face=floor,facing=east]"},
+    {"do":"use","at":[0,1,0]},
+    {"do":"wait","ticks":8},
+    {"do":"use","at":[0,1,0]},
+    {"do":"wait","ticks":8}
+  ]
+}

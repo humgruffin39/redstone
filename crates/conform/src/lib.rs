@@ -52,6 +52,10 @@ pub struct Case {
     /// The game rule `random_tick_speed` while the case runs, where the server's own is not wanted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub random_tick_speed: Option<i32>,
+    /// The game's experiments the case needs, by the id of the data pack that turns each on, such
+    /// as `redstone_experiments`. A world has them from its start, so they take a server of their own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub experiments: Vec<String>,
     /// Why the simulator is known to disagree, when it is. Replay then expects a mismatch, so a fix
     /// shows up as a case to unmark.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -170,6 +174,9 @@ impl Case {
         if let Some(d) = &self.drift {
             s += &format!("  \"drift\": {},\n", line(d));
         }
+        if !self.experiments.is_empty() {
+            s += &format!("  \"experiments\": {},\n", line(&self.experiments));
+        }
         s += &list("setup", self.setup.iter().map(|b| line(b)));
         s += ",\n";
         if !self.block_entities.is_empty() {
@@ -197,6 +204,11 @@ impl Case {
     /// Runs the case on the simulator, at [`ORIGIN`] as on the game: the game orders some updates by
     /// where blocks are, so the same case elsewhere can run differently.
     pub fn run_sim(&self, data: Arc<GameData>) -> Result<Run> {
+        self.run_sim_drawing(data, None)
+    }
+
+    /// [`Case::run_sim`] with the simulator's draws starting from `seed`.
+    pub fn run_sim_drawing(&self, data: Arc<GameData>, seed: Option<u64>) -> Result<Run> {
         let mut rules = Rules::detect(&data);
         if let Some(d) = self.dimension {
             rules.set_dimension(&data, d);
@@ -204,7 +216,16 @@ impl Case {
         if let Some(n) = self.random_tick_speed {
             rules.random_tick_speed = n;
         }
+        for e in &self.experiments {
+            match e.as_str() {
+                "redstone_experiments" => rules.redstone_experiments = true,
+                _ => bail!("the simulator does not know the experiment {e}"),
+            }
+        }
         let mut sim = Sim::new(data, rules);
+        if let Some(seed) = seed {
+            sim.seed(seed);
+        }
         let start = self.start.unwrap_or_default();
         sim.start_at(start.game_time, start.clock);
         sim.trace_causes(true);
@@ -567,7 +588,8 @@ mod tests {
     fn a_saved_case_keeps_its_start() {
         let c = case(json!({
             "name": "s", "profile": "p", "setup": [], "steps": [],
-            "start": { "game_time": 480, "clock": 18000 }, "dimension": "the_nether", "random_tick_speed": 0
+            "start": { "game_time": 480, "clock": 18000 }, "dimension": "the_nether", "random_tick_speed": 0,
+            "experiments": ["redstone_experiments"]
         }));
         let path = std::env::temp_dir().join(format!("rdk-case-{}.json", std::process::id()));
         c.save(&path).unwrap();
@@ -575,5 +597,6 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         let back = back.unwrap();
         assert_eq!((back.start, back.dimension, back.random_tick_speed), (c.start, Some(Dimension::TheNether), Some(0)));
+        assert_eq!(back.experiments, c.experiments);
     }
 }
