@@ -6,7 +6,7 @@
 use rdk_core::nbt::{Nbt, to_snbt};
 use rdk_core::role::{self, Role};
 use rdk_core::transform::{Mirror, Rotation, mirror_state, rotate_state};
-use rdk_core::{Area, BlockState, Entity, Pos, Volume, full_name};
+use rdk_core::{Area, BlockState, Dir, Entity, Pos, Volume, full_name};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
@@ -134,6 +134,9 @@ pub struct Comparison {
     pub passing: usize,
     /// The biggest group first.
     pub groups: Vec<Group>,
+    /// An item or two left over from building in a container the design has empty, where nothing
+    /// reads it: not a difference of the machine.
+    pub leftovers: Vec<Difference>,
 }
 
 impl Comparison {
@@ -143,6 +146,12 @@ impl Comparison {
 
     pub fn differences(&self) -> impl Iterator<Item = &Difference> {
         self.groups.iter().flat_map(|g| &g.differences)
+    }
+
+    /// Forgets the differences for which `out` holds.
+    pub fn leave_out(&mut self, out: impl Fn(&Difference) -> bool) {
+        let kept = std::mem::take(&mut self.groups).into_iter().flat_map(|g| g.differences);
+        self.groups = group(kept.filter(|d| !out(d)).collect());
     }
 
     pub fn count(&self, fault: Fault) -> usize {
@@ -168,8 +177,14 @@ impl Comparison {
             write!(out, " ({} differ only in power or shape)", self.passing).unwrap();
         }
         let total = self.differences().count();
+        let left = |out: &mut String| {
+            for d in &self.leftovers {
+                writeln!(out, "left over from building, harmless, take it out: {} at {}", d.what, d.at).unwrap();
+            }
+        };
         if total == 0 {
             out.push_str(", no differences\n");
+            left(&mut out);
             return out;
         }
         writeln!(out, ", {total} differences in {} places", self.groups.len()).unwrap();
@@ -190,6 +205,7 @@ impl Comparison {
         if self.groups.len() > groups {
             writeln!(out, "and {} more places", self.groups.len() - groups).unwrap();
         }
+        left(&mut out);
         out
     }
 }
@@ -310,6 +326,7 @@ pub fn compare(expected: &Volume, actual: &Volume, opts: &Options) -> Comparison
     let mut verdicts = Verdicts::new(expected, &actual);
     let mut found = Vec::new();
     let mut push = |fault, at, what| found.push(Difference { fault, at, actual_at: alignment.to_actual(at), what });
+    let mut leftovers = Vec::new();
     let (mut same, mut passing) = (0, 0);
     for (i, p) in expected.area.iter().enumerate() {
         let e = expected.blocks[i];
@@ -329,9 +346,17 @@ pub fn compare(expected: &Volume, actual: &Volume, opts: &Options) -> Comparison
             }
         }
         if opts.contents && there {
-            for what in contents(expected.block_entities.get(&p), actual.block_entities.get(&p)) {
+            let (x, y) = (expected.block_entities.get(&p), actual.block_entities.get(&p));
+            let left = is_left_over(expected, p, x, y);
+            for what in contents(x, y) {
                 let name = expected.palette[e as usize].short_name();
-                push(Fault::Contents, p, format!("{name}: {what}"));
+                let what = format!("{name}: {what}");
+                if left {
+                    let actual_at = alignment.to_actual(p);
+                    leftovers.push(Difference { fault: Fault::Contents, at: p, actual_at, what });
+                } else {
+                    push(Fault::Contents, p, what);
+                }
             }
         }
     }
@@ -347,7 +372,7 @@ pub fn compare(expected: &Volume, actual: &Volume, opts: &Options) -> Comparison
             push(fault, at, what);
         }
     }
-    Comparison { alignment, same, passing, groups: group(found) }
+    Comparison { alignment, same, passing, groups: group(found), leftovers }
 }
 
 /// The build mirrored, then turned, with its lowest corner where it was.
@@ -549,6 +574,8 @@ const PASSING_FIELDS: &[&str] = &[
     "total_brew_time", "Fuel", "total_fuel", "speed_multiplier", "RecipesUsed", "crafting_ticks_remaining",
     "triggered", "last_interacted_slot", "last_vibration_frequency", "listener", "powered", "condition_met",
     "ticks_since_song_started", "Delay", "Items",
+    // `SignsOpFlagFix` marks every sign of an older world with it.
+    "allow_op_features",
 ];
 
 /// An item in a slot, as it is compared and shown.
@@ -594,6 +621,30 @@ fn blank(v: &Nbt) -> bool {
         Nbt::IntArray(a) => a.is_empty(),
         v => crate::float(Some(v)) == Some(0.0),
     }
+}
+
+/// Whether all that differs at `p` is a few items in a container that only stores or passes on
+/// items, which the design has empty, with no comparator to read it.
+fn is_left_over(expected: &Volume, p: Pos, x: Option<&Nbt>, y: Option<&Nbt>) -> bool {
+    const FEW: i64 = 3;
+    let state = expected.get(p);
+    let id = state.short_name();
+    let stores = matches!(id, "barrel" | "chest" | "trapped_chest" | "hopper") || id.ends_with("shulker_box");
+    let (Some(Nbt::Compound(m)), true) = (y, stores && x.is_none_or(|x| items(x).is_empty())) else { return false };
+    let n: i64 = y.map(items).unwrap_or_default().iter().map(|h| h.count).sum();
+    let mut bare = m.clone();
+    bare.remove("Items");
+    if !(1..=FEW).contains(&n) || !contents(x, Some(&Nbt::Compound(bare))).is_empty() {
+        return false;
+    }
+    // A comparator reads what is right behind it, or behind one block.
+    let reads = |q: Pos, d: Dir| {
+        expected.try_get(q).is_some_and(|c| c.is("comparator") && c.get("facing") == Some(d.opposite().name()))
+    };
+    ![Dir::North, Dir::East, Dir::South, Dir::West].iter().any(|&d| {
+        let next = p.offset(d);
+        reads(next, d) || expected.try_get(next).is_some_and(|s| !s.is_air()) && reads(next.offset(d), d)
+    })
 }
 
 /// How two block entities' lasting data differ.
@@ -812,6 +863,31 @@ mod tests {
         assert_eq!(passing("water[level=0]", "air"), Some(Fault::Missing));
         // It is a source all the same.
         assert_eq!(passing("water[level=0]", "bubble_column[drag=true]"), None);
+    }
+
+    #[test]
+    fn an_item_left_over_is_no_difference_unless_something_reads_it() {
+        let build = |items: &str, comparator: &str| {
+            let mut v = Volume::new(Area::new(Pos::ZERO, Pos::new(3, 0, 0)));
+            v.set(Pos::ZERO, s("barrel[facing=up,open=false]"));
+            v.set(Pos::new(1, 0, 0), s("stone"));
+            v.set(Pos::new(2, 0, 0), s(comparator));
+            v.block_entities.insert(Pos::ZERO, from_snbt(&format!("{{Items:[{items}]}}")).unwrap());
+            v
+        };
+        let (reads, away) = ("comparator[facing=west]", "comparator[facing=east]");
+        let few = r#"{Slot:0b,id:"minecraft:dirt",count:3}"#;
+        let many = r#"{Slot:0b,id:"minecraft:dirt",count:4}"#;
+        let told = |was: &str, now: &str, comparator: &str| {
+            let c = compare(&build(was, comparator), &build(now, comparator), &Options::default());
+            assert_eq!(c.leftovers.len() + c.count(Fault::Contents), 1, "{}", c.text(9));
+            assert_eq!(c.is_same(), c.text(9).contains("harmless, take it out: barrel: slot 0 holds"));
+            c.is_same()
+        };
+        assert!(told("", few, away));
+        assert!(!told("", few, reads), "the comparator reads it");
+        assert!(!told("", many, away), "that is more than what building leaves");
+        assert!(!told(few, "", away), "the design has it there");
     }
 
     #[test]
