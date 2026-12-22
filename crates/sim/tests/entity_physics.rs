@@ -294,3 +294,42 @@ fn any_worn_glider_glides() {
     sim.living_by_id_mut(p).unwrap().equipment[Slot::Chest as usize] = Some(elytra);
     assert!(!sim.player_start_gliding(p), "it flies");
 }
+
+/// `Shapes.collide` gives nothing once less than 1e-7 is left and shapes remain, but what the
+/// last one leaves however little. `Cursor3D` comes to the stone, further along z, last.
+#[test]
+fn blocks_are_met_along_x_first() {
+    let mut sim = floor();
+    put(&mut sim, (1, 4, 0), "dirt_path");
+    put(&mut sim, (0, 4, 1), "stone");
+    sim.summon_tnt([1.0, 5.0 + 5.0e-8, 1.0], [0.25, -0.5, 0.0], 80, 5000);
+    sim.run(1);
+    let at = pos(&sim, 5000);
+    assert_eq!((at[0], at[1]), (1.25, 5.0));
+}
+
+/// `PistonHeadBlock.SHAPES`: a long head facing up is the one facing north turned, whose grid
+/// across has planes only at the sides of its arm. What is stuck in its plate stops there.
+#[test]
+fn a_piston_head_facing_up_keeps_the_grid_of_one_facing_north() {
+    let mut sim = floor();
+    put(&mut sim, (0, 5, 0), "piston_head[facing=up,short=false]");
+    let half = (0.98f32 / 2.0) as f64;
+    sim.summon_tnt([0.2 - half, 5.85, 0.5], [1.0, 0.0, 0.0], 80, 5000);
+    sim.run(1);
+    let x = pos(&sim, 5000)[0];
+    assert!((x - (0.375 - half)).abs() < 1e-9, "{x}");
+}
+
+/// `Player.onClimbable` is false for one that flies, so `isPushable` holds for it in a vine.
+#[test]
+fn a_flying_player_in_a_vine_is_pushed() {
+    for flying in [false, true] {
+        let mut sim = floor();
+        put(&mut sim, (0, 1, 0), "vine[east=true]");
+        let p = sim.add_player([0.6, 1.0, 0.5], &PlayerOptions { creative: true, flying, ..Default::default() });
+        sim.summon_mob("cow", [1.2, 1.0, 0.5], &MobOptions { no_ai: true, ..Default::default() }).unwrap();
+        sim.run(2);
+        assert_eq!(vel(&sim, p)[0] < 0.0, flying, "{:?}", vel(&sim, p));
+    }
+}

@@ -184,11 +184,11 @@ pub(crate) fn collide_with(d: [f64; 3], b: &Aabb, solids: &[Solid]) -> [f64; 3] 
 
 impl Sim {
     /// The blocks whose collision shapes meet `area`, as `BlockCollisions` finds them, with
-    /// their boxes relative to them.
+    /// their boxes relative to them. `Cursor3D` goes along x first, then y, then z.
     pub(crate) fn touched_blocks(&self, area: &Aabb, ctx: &CollCtx, mut found: impl FnMut(Pos, StateId, Vec<Aabb>)) {
-        for x in cell(area[0] - EPS) - 1..=cell(area[3] + EPS) + 1 {
+        for z in cell(area[2] - EPS) - 1..=cell(area[5] + EPS) + 1 {
             for y in cell(area[1] - EPS) - 1..=cell(area[4] + EPS) + 1 {
-                for z in cell(area[2] - EPS) - 1..=cell(area[5] + EPS) + 1 {
+                for x in cell(area[0] - EPS) - 1..=cell(area[3] + EPS) + 1 {
                     let p = Pos::new(x, y, z);
                     let s = self.get(p);
                     let (fx, fy, fz) = (x as f64, y as f64, z as f64);
@@ -238,6 +238,19 @@ impl Sim {
                 *c = moved_box(&[1.0 - c[5], c[1], c[0], 1.0 - c[2], c[4], c[3]], at);
             }
             solid.ys.iter_mut().for_each(|y| *y += at[1]);
+            return solid;
+        }
+        // `PistonHeadBlock.SHAPES`: likewise a long head facing up is the one facing north turned.
+        let prop = |key| self.p.data.get(s, key);
+        if self.p.info(s).is_a("PistonHeadBlock") && prop("facing") == Some("up") && prop("short") == Some("false") {
+            let north = self.p.data.with(s, "facing", "north");
+            let mut solid = Solid::of(self.p.data.boxes(north), &[]);
+            for c in &mut solid.cells {
+                *c = moved_box(&[c[0], 1.0 - c[5], c[1], c[3], 1.0 - c[2], c[4]], at);
+            }
+            solid.ys = solid.cells.iter().flat_map(|c| [c[1], c[4]]).collect();
+            solid.ys.sort_by(f64::total_cmp);
+            solid.ys.dedup();
             return solid;
         }
         Solid::of(boxes, &[at])

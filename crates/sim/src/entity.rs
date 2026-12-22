@@ -799,9 +799,14 @@ impl Sim {
         match &e.kind {
             EntityKind::Living(l) => {
                 let climbs = l.mob.as_ref().and_then(|m| m.kind.on_climbable(m));
+                // `Player.onClimbable`, and `LivingEntity`'s for a glider.
+                let passes = l.player.as_ref().is_some_and(|p| {
+                    let through = || self.p.info(self.get(e.block_pos())).has_tag("minecraft:can_glide_through");
+                    p.flying && p.creative || p.gliding.is_some() && through()
+                });
                 let base = l.health > 0.0
                     && l.player.as_ref().is_none_or(|p| !p.spectator)
-                    && !climbs.unwrap_or_else(|| self.climbable_at(e.block_pos()));
+                    && !climbs.unwrap_or_else(|| !passes && self.climbable_at(e.block_pos()));
                 l.armor_stand.is_none()
                     && e.alive
                     && l.mob.as_ref().map_or(base, |m| m.kind.pushable(m, !e.passengers.is_empty(), base))
