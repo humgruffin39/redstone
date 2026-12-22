@@ -419,10 +419,14 @@ fn causes_let_go_are_not_taken_for_later_ones() {
     // The repeater's tick was scheduled by a step that is gone.
     t.sim.run(9);
     let change = t.sim.take_changes().into_iter().find(|c| c.pos == Pos::new(1, 1, 0)).expect("the repeater turns on");
+    // By now there are more steps than when the old ones went.
+    for _ in 0..old {
+        t.use_at((0, 1, 0));
+    }
     let chain = t.sim.why(change.cause.unwrap());
     assert_eq!(chain.len(), 2, "the change and the tick it came in: {chain:?}");
     assert!(t.sim.why(old).is_empty(), "a step that is gone has no chain");
-    assert_eq!(t.sim.why_changed(Pos::new(1, 1, 0), None), Some(chain));
+    assert_eq!(t.sim.why_changed(Pos::new(1, 1, 0), Some(change.tick)), Some(chain));
 }
 
 #[test]
