@@ -2,9 +2,11 @@
 //! buttons used in turn. Cases made this way are big, so shrinking starts by cutting away what is
 //! far from where the traces part, then drops blocks in halves, quarters and so on.
 
-use crate::{Case, Step, encode_nbt};
+use crate::{Case, Elsewhere, Step, encode_nbt};
 use anyhow::Result;
+use rdk_core::nbt::Nbt;
 use rdk_core::{Pos, Volume};
+use rdk_sim::Dimension;
 
 /// Ticks to let a machine settle after pasting, and after each input.
 const SETTLE: u32 = 40;
@@ -42,11 +44,22 @@ pub fn case_from_volume(v: &Volume, name: &str, profile: &str) -> Result<Case> {
         steps,
         start: None,
         dimension: None,
+        elsewhere: Vec::new(),
         random_tick_speed: None,
         experiments: Vec::new(),
         drift: None,
         trace: None,
     })
+}
+
+/// Adds a schematic to a case as what stands in another dimension, its lowest corner at `at`.
+pub fn build_elsewhere(case: &mut Case, dimension: Dimension, v: &Volume, at: Pos) -> Result<()> {
+    let moved = v.moved_to(at);
+    let setup = moved.solid().map(|(p, s)| (p.x, p.y, p.z, s.full())).collect();
+    let tag = |(p, t): (&Pos, &Nbt)| Ok((p.x, p.y, p.z, encode_nbt(t)?));
+    let block_entities = moved.block_entities.iter().map(tag).collect::<Result<_>>()?;
+    case.elsewhere.push(Elsewhere { dimension, setup, block_entities });
+    Ok(())
 }
 
 /// The case with only the blocks within `radius` of `center` (and their block entities).
@@ -117,6 +130,21 @@ mod tests {
     }
 
     #[test]
+    fn a_schematic_is_built_in_another_dimension() {
+        let mut v = Volume::new(rdk_core::Area::new(Pos::new(3, 3, 3), Pos::new(4, 3, 3)));
+        v.set(Pos::new(4, 3, 3), "barrel[facing=up,open=false]".parse().unwrap());
+        let tag = rdk_core::nbt::from_snbt("{Items:[]}").unwrap();
+        v.block_entities.insert(Pos::new(4, 3, 3), tag.clone());
+        let mut case = case_from_volume(&v, "t", "p").unwrap();
+        build_elsewhere(&mut case, Dimension::TheEnd, &v, Pos::new(0, 1, 0)).unwrap();
+        let [end] = &case.elsewhere[..] else { panic!("{:?}", case.elsewhere) };
+        assert_eq!(end.dimension, Dimension::TheEnd);
+        let [(1, 1, 0, state)] = &end.setup[..] else { panic!("{:?}", end.setup) };
+        assert!(state.contains("barrel["), "{state}");
+        assert_eq!(end.block_entities, [(1, 1, 0, encode_nbt(&tag).unwrap())]);
+    }
+
+    #[test]
     fn ddmin_finds_the_two_blocks_that_matter() {
         let setup: Vec<_> = (0..300).map(|i| (i, 0, 0, "stone".to_string())).collect();
         let case = Case {
@@ -127,6 +155,7 @@ mod tests {
             steps: Vec::new(),
             start: None,
             dimension: None,
+            elsewhere: Vec::new(),
             random_tick_speed: None,
             experiments: Vec::new(),
             drift: None,

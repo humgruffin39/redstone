@@ -121,6 +121,7 @@ pub fn random_case(seed: u64, profile: &str) -> Case {
         steps,
         start: None,
         dimension: None,
+        elsewhere: Vec::new(),
         random_tick_speed: None,
         experiments: Vec::new(),
         drift: None,

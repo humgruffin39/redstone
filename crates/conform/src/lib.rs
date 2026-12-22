@@ -19,7 +19,7 @@ use rdk_bench::{FLOW_MARGIN, NOON, TIME_PERIOD, event_of, events_of};
 use rdk_core::data::GameData;
 use rdk_core::{Area, Dir, Pos, StatePattern};
 use rdk_real::{CauseRecord, Ended};
-use rdk_sim::{Dimension, MobOptions, Rules, Sim, Wires};
+use rdk_sim::{Dimension, Levels, MobOptions, Rules, Sim, Wires};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -47,6 +47,9 @@ pub struct Case {
     /// The dimension the case runs in, where it is not the overworld.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dimension: Option<Dimension>,
+    /// What stands in other dimensions of the same server, which then all run.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub elsewhere: Vec<Elsewhere>,
     /// The game rule `random_tick_speed` while the case runs, where the server's own is not wanted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub random_tick_speed: Option<i32>,
@@ -61,6 +64,17 @@ pub struct Case {
     /// The game's block changes, once recorded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trace: Option<Vec<Event>>,
+}
+
+/// The part of a case in a dimension other than its own. The steps act in the case's own.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Elsewhere {
+    pub dimension: Dimension,
+    /// As [`Case::setup`].
+    pub setup: Vec<(i32, i32, i32, String)>,
+    /// As [`Case::block_entities`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub block_entities: Vec<(i32, i32, i32, String)>,
 }
 
 /// One thing the person does.
@@ -105,20 +119,63 @@ fn mob_pos(at: Pos, height_16: u8) -> [f64; 3] {
     [p.x as f64 + 0.5, p.y as f64 + f64::from(height_16) / 16.0, p.z as f64 + 0.5]
 }
 
+/// The box around blocks and other places, with the margin a case is watched with.
+fn area_of(setup: &[(i32, i32, i32, String)], places: impl Iterator<Item = Pos>) -> Area {
+    let mut ps: Vec<Pos> = setup.iter().map(|&(x, y, z, _)| Pos::new(x, y, z)).collect();
+    ps.extend(places);
+    let first = ps.first().copied().unwrap_or(Pos::new(0, 0, 0));
+    let (lo, hi) = ps.iter().fold((first, first), |(lo, hi), p| {
+        (Pos::new(lo.x.min(p.x), lo.y.min(p.y), lo.z.min(p.z)), Pos::new(hi.x.max(p.x), hi.y.max(p.y), hi.z.max(p.z)))
+    });
+    let m = MARGIN;
+    Area::new(Pos::new(lo.x - m, lo.y - 1, lo.z - m), Pos::new(hi.x + m, hi.y + m, hi.z + m))
+}
+
+/// Writes blocks as the bench pastes: each block, then its block entity's tag, which marks it changed.
+fn paste(sim: &mut Sim, setup: &[(i32, i32, i32, String)], block_entities: &[(i32, i32, i32, String)]) -> Result<()> {
+    let tags: std::collections::HashMap<(i32, i32, i32), &String> =
+        block_entities.iter().map(|(x, y, z, b)| ((*x, *y, *z), b)).collect();
+    for (x, y, z, s) in setup {
+        let id = sim.data().id_of(&s.parse()?)?;
+        let pos = Pos::new(*x, *y, *z) + ORIGIN;
+        sim.put(pos, id);
+        if let Some(b64) = tags.get(&(*x, *y, *z)) {
+            sim.load_block_entity(pos, decode_nbt(b64)?);
+            sim.block_entity_changed(pos);
+        }
+    }
+    Ok(())
+}
+
+/// Blocks as the bench's `set` takes them, at [`ORIGIN`].
+fn real_blocks(setup: &[(i32, i32, i32, String)], block_entities: &[(i32, i32, i32, String)]) -> Vec<Value> {
+    let bes: std::collections::HashMap<(i32, i32, i32), &String> =
+        block_entities.iter().map(|(x, y, z, b)| ((*x, *y, *z), b)).collect();
+    setup
+        .iter()
+        .map(|(x, y, z, s)| match bes.get(&(*x, *y, *z)) {
+            Some(b) => json!([x + ORIGIN.x, y + ORIGIN.y, z + ORIGIN.z, s, b]),
+            None => json!([x + ORIGIN.x, y + ORIGIN.y, z + ORIGIN.z, s]),
+        })
+        .collect()
+}
+
 impl Case {
+    /// An error if two parts of the case are in one dimension.
+    fn check_dimensions(&self) -> Result<()> {
+        let mut met = vec![self.dimension.unwrap_or_default()];
+        for e in &self.elsewhere {
+            if met.contains(&e.dimension) {
+                bail!("the case has two parts in {}", e.dimension.id());
+            }
+            met.push(e.dimension);
+        }
+        Ok(())
+    }
+
     /// The blocks the case can touch: its blocks and the places its steps act on, with a margin.
     pub fn area(&self) -> Area {
-        let mut ps: Vec<Pos> = self.setup.iter().map(|&(x, y, z, _)| Pos::new(x, y, z)).collect();
-        ps.extend(self.steps.iter().filter_map(Step::target));
-        let first = ps.first().copied().unwrap_or(Pos::new(0, 0, 0));
-        let (lo, hi) = ps.iter().fold((first, first), |(lo, hi), p| {
-            (
-                Pos::new(lo.x.min(p.x), lo.y.min(p.y), lo.z.min(p.z)),
-                Pos::new(hi.x.max(p.x), hi.y.max(p.y), hi.z.max(p.z)),
-            )
-        });
-        let m = MARGIN;
-        Area::new(Pos::new(lo.x - m, lo.y - 1, lo.z - m), Pos::new(hi.x + m, hi.y + m, hi.z + m))
+        area_of(&self.setup, self.steps.iter().filter_map(Step::target))
     }
 
     /// The case with no random ticks on either side.
@@ -154,6 +211,10 @@ impl Case {
         }
         if let Some(d) = &self.dimension {
             s += &format!("  \"dimension\": {},\n", line(d));
+        }
+        if !self.elsewhere.is_empty() {
+            s += &list("elsewhere", self.elsewhere.iter().map(|e| line(e)));
+            s += ",\n";
         }
         if let Some(n) = &self.random_tick_speed {
             s += &format!("  \"random_tick_speed\": {},\n", line(n));
@@ -200,26 +261,53 @@ impl Case {
         }
         // `Rules::unmodelled` knows only the experiments of the game data, not those of a case.
         let mixed = rules.redstone_experiments && rules.wires == Wires::AlternateCurrent;
-        let mut sim = Sim::new(data, rules);
-        if let Some(seed) = seed {
-            sim.seed(seed);
+        let mut run = self.run_levels(data, rules, seed, causes)?;
+        if mixed {
+            run.notes.push("the redstone experiment is on with Alternate Current".to_string());
         }
+        Ok(run)
+    }
+
+    /// Runs the case in one level, or in those of a server where it has parts elsewhere.
+    fn run_levels(&self, data: Arc<GameData>, rules: Rules, seed: Option<u64>, causes: bool) -> Result<Run> {
         let start = self.start.unwrap_or_default();
-        sim.start_at(start.game_time, start.clock);
+        self.check_dimensions()?;
+        if self.elsewhere.is_empty() {
+            let mut sim = Sim::new(data, rules);
+            if let Some(seed) = seed {
+                sim.seed(seed);
+            }
+            sim.start_at(start.game_time, start.clock);
+            return self.run_steps(&mut sim, start, causes);
+        }
+        let home = rules.dimension;
+        let mut levels = Levels::new(data, rules);
+        if let Some(seed) = seed {
+            levels.seed(seed);
+        }
+        levels.level(home).start_at(start.game_time, start.clock);
+        for e in &self.elsewhere {
+            let sim = levels.level(e.dimension);
+            paste(sim, &e.setup, &e.block_entities)?;
+            let area = area_of(&e.setup, std::iter::empty());
+            sim.watch(vec![Area::new(area.min + ORIGIN, area.max + ORIGIN)]);
+        }
+        let mut run = self.run_steps(levels.level(home), start, causes)?;
+        for e in &self.elsewhere {
+            let sim = levels.level(e.dimension);
+            let changes = sim.take_changes();
+            run.elsewhere.push((e.dimension, changes.iter().map(|c| event_of(sim.data(), c, ORIGIN)).collect()));
+            let place = e.dimension.id();
+            run.notes.extend(sim.take_notes().into_iter().map(|n| format!("{place}: {}", note_of(n))));
+        }
+        Ok(run)
+    }
+
+    /// Pastes the case's own part into a level and does the steps there.
+    fn run_steps(&self, sim: &mut Sim, start: Start, causes: bool) -> Result<Run> {
         sim.trace_causes(true);
         let at = |p: &Pos| *p + ORIGIN;
-        // As the bench pastes: each block, then its block entity's tag, which marks it changed.
-        let tags: std::collections::HashMap<(i32, i32, i32), &String> =
-            self.block_entities.iter().map(|(x, y, z, b)| ((*x, *y, *z), b)).collect();
-        for (x, y, z, s) in &self.setup {
-            let id = sim.data().id_of(&s.parse()?)?;
-            let pos = Pos::new(*x, *y, *z) + ORIGIN;
-            sim.put(pos, id);
-            if let Some(b64) = tags.get(&(*x, *y, *z)) {
-                sim.load_block_entity(pos, decode_nbt(b64)?);
-                sim.block_entity_changed(pos);
-            }
-        }
+        paste(sim, &self.setup, &self.block_entities)?;
         let area = self.area();
         sim.watch(vec![Area::new(area.min + ORIGIN, area.max + ORIGIN)]);
         let mut issues = Vec::new();
@@ -262,21 +350,36 @@ impl Case {
             gaps: Vec::new(),
         });
         let events = changes.into_iter().map(|c| event_of(sim.data(), &c, ORIGIN)).collect();
-        let mut notes: Vec<String> =
-            sim.take_notes().into_iter().map(|n| format!("{} at {:?}: {}", n.block, n.pos - ORIGIN, n.what)).collect();
-        if mixed {
-            notes.push("the redstone experiment is on with Alternate Current".to_string());
-        }
-        Ok(Run { events, notes, issues, why, start, causes })
+        let notes = sim.take_notes().into_iter().map(note_of).collect();
+        Ok(Run { events, elsewhere: Vec::new(), notes, issues, why, start, causes })
     }
 
-    /// Runs the case on a bench server, at [`ORIGIN`].
+    /// Empties the case's other dimensions on a bench server, builds its parts there if `build`,
+    /// and goes back to the case's own.
+    fn set_elsewhere(&self, server: &mut rdk_real::Server, build: bool) -> Result<()> {
+        let shift = |p: Pos| json!([p.x + ORIGIN.x, p.y + ORIGIN.y, p.z + ORIGIN.z]);
+        let m = Pos::new(FLOW_MARGIN, FLOW_MARGIN, FLOW_MARGIN);
+        for e in &self.elsewhere {
+            server.call("dimension", json!({ "dimension": e.dimension.id() }))?;
+            let area = area_of(&e.setup, std::iter::empty());
+            server.call("clear", json!({ "area": [shift(area.min - m), shift(area.max + m)] }))?;
+            if build {
+                server.call("set", json!({ "blocks": real_blocks(&e.setup, &e.block_entities), "update": false }))?;
+            }
+        }
+        server.call("dimension", json!({ "dimension": self.dimension.unwrap_or_default().id() }))?;
+        Ok(())
+    }
+
+    /// Runs the case on a bench server, at [`ORIGIN`]. The bench records one dimension, so what
+    /// happens in the case's others shows only by what comes back.
     pub fn run_real(&self, server: &mut rdk_real::Server) -> Result<Run> {
         self.run_real_with(server, false)
     }
 
     /// [`Case::run_real`], with [`Run::causes`] if `causes`.
     pub fn run_real_with(&self, server: &mut rdk_real::Server, causes: bool) -> Result<Run> {
+        self.check_dimensions()?;
         server.call("dimension", json!({ "dimension": self.dimension.unwrap_or_default().id() }))?;
         let area = self.area();
         let shift = |p: Pos| json!([p.x + ORIGIN.x, p.y + ORIGIN.y, p.z + ORIGIN.z]);
@@ -298,16 +401,10 @@ impl Case {
         server.call("tick", json!({ "n": ahead }))?;
         let clock = self.start.map_or(NOON, |s| s.clock);
         server.call("start", json!({ "clock": clock, "random_tick_speed": self.random_tick_speed }))?;
-        let bes: std::collections::HashMap<(i32, i32, i32), &String> =
-            self.block_entities.iter().map(|(x, y, z, b)| ((*x, *y, *z), b)).collect();
-        let blocks: Vec<Value> = self
-            .setup
-            .iter()
-            .map(|(x, y, z, s)| match bes.get(&(*x, *y, *z)) {
-                Some(b) => json!([x + ORIGIN.x, y + ORIGIN.y, z + ORIGIN.z, s, b]),
-                None => json!([x + ORIGIN.x, y + ORIGIN.y, z + ORIGIN.z, s]),
-            })
-            .collect();
+        if !self.elsewhere.is_empty() {
+            self.set_elsewhere(server, true)?;
+        }
+        let blocks = real_blocks(&self.setup, &self.block_entities);
         server.call("set", json!({ "blocks": blocks, "update": false }))?;
         server.call("watch", json!({ "areas": [real_area] }))?;
         let hello = server.call("hello", Value::Null)?;
@@ -360,7 +457,10 @@ impl Case {
             c.history = std::mem::take(&mut c.history).relative_to(ORIGIN);
         }
         let events = events_of(&trace, base, ORIGIN)?;
-        Ok(Run { events, notes: Vec::new(), issues, why: Vec::new(), start, causes })
+        if !self.elsewhere.is_empty() {
+            self.set_elsewhere(server, false)?;
+        }
+        Ok(Run { events, elsewhere: Vec::new(), notes: Vec::new(), issues, why: Vec::new(), start, causes })
     }
 }
 
@@ -381,10 +481,17 @@ mod erased {
     }
 }
 
+/// A note of the simulator, placed from [`ORIGIN`].
+fn note_of(n: rdk_sim::Note) -> String {
+    format!("{} at {:?}: {}", n.block, n.pos - ORIGIN, n.what)
+}
+
 /// What one run of a case did.
 #[derive(Clone, Debug, Default)]
 pub struct Run {
     pub events: Vec<Event>,
+    /// The changes in each of the case's other dimensions, on the simulator.
+    pub elsewhere: Vec<(Dimension, Vec<Event>)>,
     /// What the simulator could not copy, from its notes.
     pub notes: Vec<String>,
     /// Steps that did not go as written, such as a block that could not be placed.
@@ -525,11 +632,43 @@ mod tests {
         assert!(!part(&[e("random_tick"), e("block_tick")], &[e("random_tick")]));
     }
 
+    /// Sand that falls into an End portal is in the case's own dimension and in the End, where it
+    /// lands on the platform the portal makes (`EndPortalBlock.getPortalDestination`). A furnace in
+    /// the Nether burns out with its fuel (`AbstractFurnaceBlockEntity.serverTick`).
+    #[test]
+    fn a_case_runs_the_dimensions_it_builds_in() {
+        let fuel = encode_nbt(&rdk_core::nbt::from_snbt("{lit_time_remaining:3s,lit_total_time:3s}").unwrap()).unwrap();
+        let c = case(json!({
+            "name": "both", "profile": "josanism",
+            "setup": [[0, 0, 0, "stone"], [0, 1, 0, "end_portal"], [0, 4, 0, "sand"], [0, 3, 0, "stone"]],
+            "elsewhere": [
+                {
+                    "dimension": "the_nether", "setup": [[0, 0, 0, "furnace[facing=north,lit=true]"]],
+                    "block_entities": [[0, 0, 0, fuel]]
+                },
+                { "dimension": "the_end", "setup": [[100, -52, 0, "stone"]] }
+            ],
+            "random_tick_speed": 0,
+            "steps": [{ "do": "mine", "at": [0, 3, 0] }, { "do": "wait", "ticks": 60 }]
+        }));
+        let run = c.run_sim(game_data("josanism").unwrap()).unwrap();
+        let [(nether, burnt), (end, changed)] = &run.elsewhere[..] else { panic!("{:?}", run.elsewhere) };
+        assert_eq!((*nether, *end), (Dimension::TheNether, Dimension::TheEnd));
+        let [out] = &burnt[..] else { panic!("{burnt:?}") };
+        assert_eq!((out.0, out.6.as_str()), (3, "furnace[facing=north,lit=false]"));
+        assert!(changed.iter().any(|e| (e.2, e.4) == (100, 0) && e.6 == "sand"), "{changed:?}");
+        // The case's own trace has none of it.
+        assert!(run.events.iter().all(|e| e.2 < 50), "{:?}", run.events);
+        let twice = Case { dimension: Some(Dimension::TheEnd), ..c };
+        assert!(twice.run_sim(game_data("josanism").unwrap()).is_err());
+    }
+
     #[test]
     fn a_saved_case_keeps_its_start() {
         let c = case(json!({
             "name": "s", "profile": "p", "setup": [], "steps": [],
             "start": { "game_time": 480, "clock": 18000 }, "dimension": "the_nether", "random_tick_speed": 0,
+            "elsewhere": [{ "dimension": "the_end", "setup": [[0, 1, 2, "stone"]] }],
             "experiments": ["redstone_experiments"]
         }));
         let path = std::env::temp_dir().join(format!("rdk-case-{}.json", std::process::id()));
@@ -539,5 +678,7 @@ mod tests {
         let back = back.unwrap();
         assert_eq!((back.start, back.dimension, back.random_tick_speed), (c.start, Some(Dimension::TheNether), Some(0)));
         assert_eq!(back.experiments, c.experiments);
+        let [end] = &back.elsewhere[..] else { panic!("{:?}", back.elsewhere) };
+        assert_eq!((end.dimension, &end.setup), (Dimension::TheEnd, &c.elsewhere[0].setup));
     }
 }
