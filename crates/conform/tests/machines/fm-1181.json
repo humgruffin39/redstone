@@ -1,0 +1,21 @@
+{
+  "name": "FM-1181",
+  "speed": 3.333,
+  "flies": true,
+  "size": [5, 3, 5],
+  "palette": [
+    "air",
+    "slime_block",
+    "piston[extended=false,facing=east]",
+    "piston[extended=false,facing=north]",
+    "redstone_block"
+  ],
+  "layers": [
+    ["a....", "a....", "aaaaa", ".....", "....."],
+    ["b....", ".aa..", ".cb.a", ".....", "...c."],
+    [".....", ".da..", "..a.d", "..a..", "..aa."]
+  ],
+  "starts": [
+    [{"do": "touch", "at": [1, 1, 3]}]
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "name": "FM-1375",
+  "speed": 3.333,
+  "size": [6, 3, 5],
+  "palette": [
+    "air",
+    "slime_block",
+    "piston[extended=false,facing=east]",
+    "piston[extended=false,facing=north]",
+    "redstone_block"
+  ],
+  "layers": [
+    ["a.....", "a.....", "aaaaaa", "......", "......"],
+    ["b.....", ".aaa..", ".c.b.a", "......", "....c."],
+    ["......", ".d.a..", "...a.d", "...a..", "...aa."]
+  ],
+  "starts": [
+    [{"do": "touch", "at": [1, 1, 3]}],
+    [{"do": "touch", "at": [0, 2, 0]}]
+  ]
+}

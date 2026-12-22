@@ -1,0 +1,24 @@
+{
+  "name": "FM-1508",
+  "speed": 4.444,
+  "size": [3, 3, 6],
+  "palette": [
+    "air",
+    "slime_block",
+    "piston_head[facing=north,short=false,type=sticky]",
+    "sticky_piston[extended=true,facing=north]",
+    "piston[extended=false,facing=south]",
+    "sticky_piston[extended=false,facing=north]",
+    "redstone_block",
+    "glass"
+  ],
+  "layers": [
+    ["a..", "aaa", "b..", "cde", "...", ".af"],
+    ["aad", "...", "d.g", "aaa", "...", ".f."],
+    [".ae", "...", "..f", "f.a", "...", "..."]
+  ],
+  "starts": [
+    [{"do": "touch", "at": [-1, 1, 2]}],
+    [{"do": "touch", "at": [0, -1, 3]}]
+  ]
+}

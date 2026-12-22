@@ -1,0 +1,30 @@
+{
+  "name": "FM-1366",
+  "speed": 1.667,
+  "size": [5, 4, 9],
+  "palette": [
+    "air",
+    "glass",
+    "orange_glazed_terracotta[facing=west]",
+    "slime_block",
+    "sticky_piston[extended=false,facing=north]",
+    "piston[extended=false,facing=south]",
+    "cobblestone",
+    "observer[facing=south,powered=false]",
+    "honey_block",
+    "observer[facing=north,powered=false]",
+    "orange_glazed_terracotta[facing=north]"
+  ],
+  "layers": [
+    [".....", "..a..", ".aaa.", ".aba.", ".aaa.", ".aaa.", ".aaa.", ".....", "....."],
+    ["..a..", ".aca.", "acdca", "adcda", "ae.ea", "f.d.f", "ghccg", "iagai", "....."],
+    ["..a..", ".aha.", "ahdha", "adcda", "a.gea", "a...f", "aa.hg", "..ahi", "...a."],
+    [".....", "..a..", ".aaa.", ".aja.", ".aaa.", ".aaa.", ".aaa.", "...a.", "....."]
+  ],
+  "starts": [
+    [{"do": "fire", "at": [0, 1, 6]}, {"do": "fire", "at": [4, 1, 6]}, {"do": "fire", "at": [0, 1, 7]}, {"do": "fire", "at": [2, 1, 7]}, {"do": "fire", "at": [4, 1, 7]}, {"do": "fire", "at": [2, 2, 4]}, {"do": "fire", "at": [4, 2, 6]}, {"do": "fire", "at": [4, 2, 7]}],
+    [{"do": "fire", "at": [0, 1, 6]}],
+    [{"do": "fire", "at": [2, 1, 7]}],
+    [{"do": "fire", "at": [2, 2, 4]}]
+  ]
+}

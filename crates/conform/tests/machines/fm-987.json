@@ -1,0 +1,28 @@
+{
+  "name": "FM-987",
+  "speed": 5.0,
+  "size": [5, 5, 4],
+  "palette": [
+    "air",
+    "slime_block",
+    "sticky_piston[extended=false,facing=north]",
+    "redstone_block",
+    "piston[extended=false,facing=south]",
+    "piston[extended=true,facing=up]",
+    "light_blue_glazed_terracotta[facing=south]",
+    "piston_head[facing=north,short=false,type=sticky]",
+    "sticky_piston[extended=true,facing=north]",
+    "piston_head[facing=up,short=false,type=normal]"
+  ],
+  "layers": [
+    [".....", ".aaaa", "..bb.", "....."],
+    ["cd...", "aaddd", ".....", "..aaa"],
+    ["eaaaa", ".fbbg", "....h", "..ccc"],
+    ["iddd.", ".....", ".aaaa", "....."],
+    [".....", ".....", ".ccc.", "....."]
+  ],
+  "starts": [
+    [{"do": "touch", "at": [1, 1, -1]}],
+    [{"do": "touch", "at": [2, -1, 2]}]
+  ]
+}

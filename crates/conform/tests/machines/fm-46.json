@@ -1,0 +1,26 @@
+{
+  "name": "FM-46",
+  "speed": 4.444,
+  "flies": true,
+  "size": [5, 3, 4],
+  "palette": [
+    "air",
+    "redstone_block",
+    "sticky_piston[extended=true,facing=east]",
+    "piston_head[facing=east,short=false,type=sticky]",
+    "slime_block",
+    "piston[extended=false,facing=west]",
+    "piston[extended=false,facing=north]",
+    "sticky_piston[extended=false,facing=south]",
+    "glass",
+    "piston[extended=false,facing=east]"
+  ],
+  "layers": [
+    [".abcd", ".de.d", ".f.gd", ".dddh"],
+    ["..d..", ".ad..", "add.e", ".i.f."],
+    [".....", ".....", "..a..", "....."]
+  ],
+  "starts": [
+    [{"do": "touch", "at": [2, -1, 1]}]
+  ]
+}

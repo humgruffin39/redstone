@@ -1,0 +1,39 @@
+{
+  "name": "21",
+  "ticks": 150,
+  "size": [6, 4, 3],
+  "palette": [
+    "air",
+    "slime_block",
+    "piston[extended=false,facing=west]",
+    "observer[facing=north,powered=false]",
+    "sticky_piston[extended=false,facing=east]",
+    "sticky_piston[extended=false,facing=west]",
+    "redstone_block"
+  ],
+  "layers": [
+    ["......", "...ab.", ".....a"],
+    ["...c..", "...ad.", "...d.a"],
+    ["......", "a.ba..", "aa.e.a"],
+    ["......", "a.da..", ".f.d.a"]
+  ],
+  "starts": [
+    [{"do": "fire", "at": [3, 1, 0]}],
+    [{"do": "touch", "at": [4, -1, 1]}]
+  ],
+  "end": [
+    [6, 0, 1, "piston[extended=false,facing=west]"],
+    [6, 0, 2, "slime_block"],
+    [6, 1, 1, "sticky_piston[extended=false,facing=east]"],
+    [5, 1, 2, "sticky_piston[extended=false,facing=east]"],
+    [6, 1, 2, "slime_block"],
+    [6, 2, 2, "slime_block"],
+    [6, 3, 2, "slime_block"],
+    [4, 0, 1, "air"],
+    [5, 0, 2, "air"],
+    [4, 1, 1, "air"],
+    [3, 1, 2, "air"],
+    [5, 2, 2, "air"],
+    [5, 3, 2, "air"]
+  ]
+}

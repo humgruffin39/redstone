@@ -1,0 +1,24 @@
+{
+  "name": "FM-1365",
+  "speed": 1.667,
+  "flies": true,
+  "size": [5, 5, 6],
+  "palette": [
+    "air",
+    "glass",
+    "slime_block",
+    "sticky_piston[extended=false,facing=north]",
+    "observer[facing=north,powered=false]",
+    "observer[facing=south,powered=false]"
+  ],
+  "layers": [
+    [".....", "..a..", "..a..", "..a..", "..b..", "....."],
+    [".....", ".aba.", ".aca.", ".a.a.", "..b..", "....."],
+    ["..a..", "abdba", "acbca", "a...a", "bacab", "..e.."],
+    ["..b..", ".aba.", ".aca.", ".a.a.", "..a..", "....."],
+    [".....", "..a..", "..a..", "..a..", "..b..", "....."]
+  ],
+  "starts": [
+    [{"do": "fire", "at": [2, 2, 5]}]
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "name": "FM-1374",
+  "speed": 3.333,
+  "flies": true,
+  "size": [3, 5, 5],
+  "palette": [
+    "air",
+    "slime_block",
+    "piston[extended=false,facing=up]",
+    "piston[extended=false,facing=south]",
+    "redstone_block"
+  ],
+  "layers": [
+    ["...", "...", ".aa", ".b.", "..."],
+    ["...", "...", "..a", "...", "..."],
+    ["a..", "aba", "aca", "a..", "aa."],
+    ["a..", ".aa", "...", "...", ".d."],
+    ["ac.", ".d.", "...", "...", "..."]
+  ],
+  "starts": [
+    [{"do": "touch", "at": [1, 1, 1]}]
+  ]
+}

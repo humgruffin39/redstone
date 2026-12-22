@@ -1,0 +1,30 @@
+{
+  "name": "FM-1360",
+  "speed": 1.111,
+  "size": [9, 5, 9],
+  "palette": [
+    "air",
+    "honey_block",
+    "slime_block",
+    "observer[facing=north,powered=false]",
+    "sticky_piston[extended=false,facing=south]",
+    "sticky_piston[extended=false,facing=west]",
+    "observer[facing=east,powered=false]",
+    "piston[extended=false,facing=east]",
+    "piston[extended=false,facing=north]",
+    "redstone_block"
+  ],
+  "layers": [
+    ["......a..", ".....ba..", "....abaaa", "...babbb.", "..abaaa..", ".babbb...", ".baaa....", ".bbb.....", "........."],
+    ["......c..", ".....cdb.", "....cdaef", "...cdbef.", "..cdaef..", ".cdbef...", "cdaef....", "dbef.....", "bef......"],
+    [".........", ".......b.", ".........", ".........", ".........", ".........", "b........", "b........", "bbb......"],
+    [".........", ".....g.b.", "..g..b...", "..b.bbbh.", ".gbbh....", ".b.......", "gbbh.....", ".........", "..h......"],
+    [".........", ".......i.", ".........", "....i....", "..i......", ".........", ".i.......", ".........", "........."]
+  ],
+  "starts": [
+    [{"do": "fire", "at": [0, 1, 6]}],
+    [{"do": "touch", "at": [4, 3, 5]}],
+    [{"do": "touch", "at": [-1, 3, 6]}],
+    [{"do": "fire", "at": [6, 1, 0]}, {"do": "fire", "at": [5, 1, 1]}, {"do": "fire", "at": [4, 1, 2]}, {"do": "fire", "at": [8, 1, 2]}, {"do": "fire", "at": [3, 1, 3]}, {"do": "fire", "at": [7, 1, 3]}, {"do": "fire", "at": [2, 1, 4]}, {"do": "fire", "at": [6, 1, 4]}, {"do": "fire", "at": [1, 1, 5]}, {"do": "fire", "at": [5, 1, 5]}, {"do": "fire", "at": [0, 1, 6]}, {"do": "fire", "at": [4, 1, 6]}, {"do": "fire", "at": [3, 1, 7]}, {"do": "fire", "at": [2, 1, 8]}]
+  ]
+}
