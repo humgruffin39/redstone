@@ -243,13 +243,18 @@ fn creatures_come_every_400th_tick() {
     assert!(born.iter().all(|t| t % 400 == 0), "{born:?}");
 }
 
-/// A spectator loads chunks but nothing spawns for it.
+/// A spectator loads chunks but nothing spawns for it, alone or with another player far away.
 #[test]
 fn nothing_spawns_for_a_spectator() {
     let spawns = json!({ "monster": one("minecraft:zombie", 4) });
     let mut s = world(spawns, json!({}), MONSTERS, MIDNIGHT, 1);
     fill(&mut s, (30, FLOOR, -16), (61, FLOOR, 15), "stone");
     s.add_player([0.5, ON as f64, 0.5], &PlayerOptions { spectator: true, ..Default::default() });
+    for _ in 0..60 {
+        s.tick();
+    }
+    assert!(mobs(&s).is_empty());
+    player(&mut s, 1000.5, 0.5);
     for _ in 0..60 {
         s.tick();
     }
