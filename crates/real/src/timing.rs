@@ -115,7 +115,9 @@ pub struct Round {
     items: Vec<Item>,
     between: f64,
     clock: f64,
+    /// From the first tick to the last; the server rests between ticks.
     wall: f64,
+    /// What the server thread had of a processor in the ticks.
     cpu: f64,
     gc_ms: f64,
     jit_ms: f64,
@@ -191,11 +193,25 @@ impl Round {
         self.mean(|t| t.whole)
     }
 
-    /// Whether the server thread was kept off the processor. Its clock is coarse (16 ms on
-    /// Windows), so a short round cannot tell.
-    fn disturbed(&self) -> bool {
-        self.wall >= 250.0e6 && self.cpu < 0.9 * self.wall
+    /// The time in the ticks, collections and all.
+    fn inside(&self) -> f64 {
+        self.ticks.iter().map(|t| t.whole).sum()
     }
+
+    fn disturbed(&self) -> bool {
+        kept_waiting(self.cpu, self.inside())
+    }
+}
+
+/// How far the part of `inside` that a thread's clock puts down to it may be off by chance. The
+/// clock steps by 16 ms on Windows, and a step falls to whatever runs just then.
+fn chance(inside: f64) -> f64 {
+    2.0 * (15.625e6 / inside).sqrt()
+}
+
+/// Whether the server thread was kept off the processor in ticks that took `inside` nanoseconds.
+fn kept_waiting(cpu: f64, inside: f64) -> bool {
+    cpu / inside < 0.9 - chance(inside)
 }
 
 /// Other programs with this part of all processors slow the server down, though it is never kept
@@ -494,15 +510,13 @@ fn judge(plan: &Plan, round: &mut dyn FnMut(bool, bool) -> Result<Round>) -> Res
         )),
         None => doubts.push("The system does not tell whether other programs were busy meanwhile.".to_string()),
     }
-    // The coarse clock of the thread is as often ahead as behind, so many short rounds tell together.
+    // Many rounds tell together what a short one cannot.
     let sum = |f: fn(&Round) -> f64| design.iter().chain(&empty).map(f).sum::<f64>();
-    let ran = sum(|r| r.cpu) / sum(|r| r.wall);
-    if sum(|r| r.wall) < 1.0e9 {
-        notes.push(
-            "The rounds were too short to tell whether the server was kept waiting; give more ticks.".to_string(),
-        );
-    } else if ran < 0.9 {
-        doubts.push(format!("The server thread had a processor for only {:.0}% of the time.", 100.0 * ran));
+    let (cpu, inside) = (sum(|r| r.cpu), sum(Round::inside));
+    if chance(inside) > 0.4 {
+        notes.push("The ticks were too short to tell whether the server thread was kept waiting.".to_string());
+    } else if kept_waiting(cpu, inside) {
+        doubts.push(format!("The server thread had a processor for only {:.0}% of its ticks.", 100.0 * cpu / inside));
     }
     // The bench saves nothing, has no players and gives light no time of its own to be seen in.
     notes.push("Saving chunks, light on its own thread and sending to players are not in these times.".to_string());
@@ -564,12 +578,12 @@ mod tests {
         Plan { ticks: 8, rounds: 6, detail: 6, ..Plan::new(area) }
     }
 
-    /// A round as the mod answers it, its ticks taking `ns`.
+    /// A round as the mod answers it, its ticks taking `ns` and the thread always running.
     fn answer(ns: &[u64]) -> Value {
         let ticks: Vec<Value> = ns.iter().map(|&n| json!([n, n - 10, 10, 64, 0])).collect();
         json!({
             "parts": ["other", "block_entities"], "ticks": ticks, "items": [], "between_ns": 0, "clock_ns": 20.0,
-            "wall_ns": 1_000_000_000u64, "cpu_ns": 990_000_000u64, "gc_ms": 0, "jit_ms": 0, "others": 0.05,
+            "wall_ns": 1_000_000_000u64, "cpu_ns": ns.iter().sum::<u64>(), "gc_ms": 0, "jit_ms": 0, "others": 0.05,
             "processors": 8, "java": "HotSpot 25", "mods": { "lithium": "0.26" }, "missing": [],
         })
     }
@@ -594,7 +608,7 @@ mod tests {
         assert_eq!(t.parts["block_entities"].design.median, 10.0);
         assert_eq!(t.notes[0], "The times include what these mods save or add: lithium 0.26.");
         assert_eq!(t.notes[1], "Other programs had 5% of the 8 processors meanwhile (5% to 5%).");
-        assert_eq!((t.notes.len(), t.doubts.len()), (3, 0), "{:?} {:?}", t.notes, t.doubts);
+        assert_eq!((t.notes.len(), t.doubts.len()), (4, 0), "{:?} {:?}", t.notes, t.doubts);
     }
 
     #[test]
@@ -644,8 +658,8 @@ mod tests {
         let t = run(|n, design, _| {
             let mut v = answer(&[if design { 150 } else { 100 }; 8]);
             if n == 9 {
-                v = answer(&[5000; 8]);
-                v["cpu_ns"] = json!(500_000_000u64);
+                v = answer(&[500_000_000; 8]);
+                v["cpu_ns"] = json!(2_000_000_000u64);
             }
             v
         });
@@ -671,20 +685,24 @@ mod tests {
         assert!(with(|_| -1.0).doubts[0].contains("does not tell"));
     }
 
-    /// Rounds too short for the thread's coarse clock tell together that the server was kept waiting.
+    /// Rounds too short for the thread's coarse clock tell together that the server was kept waiting,
+    /// and the rest between ticks is no waiting.
     #[test]
     fn a_server_kept_waiting_is_told_of_over_short_rounds() {
-        let with = |cpu: fn(usize) -> u64| {
-            run(move |n, design, _| {
-                let mut v = answer(&[if design { 150 } else { 100 }; 8]);
-                (v["wall_ns"], v["cpu_ns"]) = (json!(100_000_000u64), json!(cpu(n)));
+        // Twelve rounds of 80 ms, in steps of 15.6 ms.
+        let with = |steps: fn(usize) -> f64| {
+            run(move |n, _, _| {
+                let mut v = answer(&[10_000_000; 8]);
+                v["cpu_ns"] = json!(steps(n) * 15.625e6);
                 v
             })
         };
-        let coarse = with(|n| if n % 2 == 0 { 93_750_000 } else { 109_375_000 });
+        let coarse = with(|n| [4.0, 6.0][n % 2]);
         assert_eq!(coarse.doubts, Vec::<String>::new());
-        let kept = with(|n| if n % 2 == 0 { 62_500_000 } else { 78_125_000 });
-        assert!(kept.doubts[0].contains("only 70% of the time"), "{:?}", kept.doubts);
+        let kept = with(|n| [2.0, 3.0][n % 2]);
+        assert!(kept.doubts[0].contains("only 49% of its ticks"), "{:?}", kept.doubts);
+        let short = run(|_, _, _| answer(&[1000; 8]));
+        assert!(short.notes.iter().any(|n| n.contains("too short to tell")) && short.doubts.is_empty());
     }
 
     /// Ten throws of a coin fall 9 to 1 or further apart 22 times in 1024, and 8 to 2 or further

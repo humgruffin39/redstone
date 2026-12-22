@@ -81,8 +81,9 @@ public final class Timing {
     private static long collections;
     private static long collectionMs;
     private static long compileMs;
+    /** The thread's time on a processor in the ticks timed, and as the tick now running began. */
+    private static long cpu;
     private static long cpuFrom;
-    private static long cpuTo;
     private static long wallFrom;
     private static long wallTo;
 
@@ -100,7 +101,7 @@ public final class Timing {
         collections = collections();
         collectionMs = collectionMs();
         compileMs = compileMs();
-        cpuFrom = 0;
+        cpu = 0;
         wallFrom = 0;
         ticking = false;
         // Both count from when they were last asked, or from up to half a second before on Windows.
@@ -152,7 +153,7 @@ public final class Timing {
         r.addProperty("between_ns", between);
         r.addProperty("clock_ns", clockCost());
         r.addProperty("wall_ns", wallTo - wallFrom);
-        r.addProperty("cpu_ns", cpuTo - cpuFrom);
+        r.addProperty("cpu_ns", cpu);
         r.addProperty("gc_count", collections() - collections);
         r.addProperty("gc_ms", collectionMs() - collectionMs);
         r.addProperty("jit_ms", compileMs() - compileMs);
@@ -232,11 +233,11 @@ public final class Timing {
         item = null;
         if (wallFrom == 0) {
             wallFrom = System.nanoTime();
-            cpuFrom = THREAD.getCurrentThreadCpuTime();
         }
         seenCollections = collections();
         allocated = THREAD.getCurrentThreadAllocatedBytes();
         ticking = true;
+        cpuFrom = THREAD.getCurrentThreadCpuTime();
         began = System.nanoTime();
         last = began;
     }
@@ -248,6 +249,7 @@ public final class Timing {
         long now = System.nanoTime();
         ticking = false;
         spent[STACK[depth]] += now - last;
+        cpu += THREAD.getCurrentThreadCpuTime() - cpuFrom;
         long bytes = THREAD.getCurrentThreadAllocatedBytes() - allocated;
         long[] s = new long[PARTS.length + 3];
         s[0] = now - began;
@@ -256,7 +258,6 @@ public final class Timing {
         s[PARTS.length + 2] = collections() - seenCollections;
         samples.add(s);
         wallTo = System.nanoTime();
-        cpuTo = THREAD.getCurrentThreadCpuTime();
     }
 
     public static void enter(int part) {
