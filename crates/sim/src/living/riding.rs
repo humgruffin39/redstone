@@ -155,11 +155,17 @@ impl Sim {
         } else {
             let (p, w) = (self.entities[i].pos, self.entities[v].pos);
             let (wd, ht) = self.entities[i].size();
+            let at = [p[0], p[1].max(w[1]), p[2]];
             if wd <= 4.0 && ht <= 4.0 {
-                let at = self.entities[i].block_pos();
-                self.note(at, "a rider whose vehicle is gone looks for a free place near it, which the simulator does not copy; it stays where it was");
+                let half = ht as f64 / 2.0;
+                let (wd, ht) = (wd as f64, ht as f64);
+                let c = [at[0], at[1] + half, at[2]];
+                let r = wd / 2.0;
+                let allowed = [c[0] - r, c[1] - half, c[2] - r, c[0] + r, c[1] + half, c[2] + r];
+                self.find_free_position(i, &allowed, c, wd, ht, wd).map_or(at, |f| [f[0], f[1] - half, f[2]])
+            } else {
+                at
             }
-            [p[0], p[1].max(w[1]), p[2]]
         };
         // `dismountTo`: `teleportTo`, which brings its own passengers along.
         self.set_entity_pos(i, target);

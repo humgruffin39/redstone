@@ -20,7 +20,7 @@ mod enderman;
 mod endermite;
 mod farm_util;
 mod feline;
-mod fish;
+pub(crate) mod fish;
 mod fox;
 mod ghast;
 mod golems;

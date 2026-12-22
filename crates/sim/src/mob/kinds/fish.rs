@@ -242,10 +242,8 @@ fn puff_targeting() -> Targeting {
 }
 
 /// `Entity.refreshDimensions` after a mob's size changed from `old` (a pufferfish puffing, a
-/// goat landing from a long jump): grown, outside its
-/// first tick, it is moved by `fudgePositionAfterSizeChange` to keep its old center. That finds
-/// the free place nearest the old center; the simulator copies the common case where the old
-/// center is free of the blocks around, so that it stays.
+/// goat landing from a long jump): grown, outside its first tick, it is moved by
+/// `fudgePositionAfterSizeChange` to keep its old center.
 pub(crate) fn refresh_dimensions(sim: &mut Sim, i: usize, old: (f32, f32)) {
     let new = sim.entities[i].size();
     let e = &sim.entities[i];
@@ -256,35 +254,32 @@ pub(crate) fn refresh_dimensions(sim: &mut Sim, i: usize, old: (f32, f32)) {
     fudge_position_after_size_change(sim, i, old);
 }
 
-/// `Entity.fudgePositionAfterSizeChange(previous)`: a mob that has grown from `old` keeps its
-/// old center where that is free of the blocks around.
-pub(crate) fn fudge_position_after_size_change(sim: &mut Sim, i: usize, old: (f32, f32)) {
+/// `Entity.fudgePositionAfterSizeChange(previous)`: a mob that has grown from `old` goes to the
+/// free place nearest its old center, else, when it is both wider and higher, to the nearest one
+/// at its old height. False when there is none.
+pub(crate) fn fudge_position_after_size_change(sim: &mut Sim, i: usize, old: (f32, f32)) -> bool {
     let new = sim.entities[i].size();
     let p = sim.entities[i].pos;
     let center = [p[0], p[1] + old.1 as f64 / 2.0, p[2]];
     let wd = (new.0 - old.0).max(0.0) as f64 + 1.0e-6;
     let hd = (new.1 - old.1).max(0.0) as f64 + 1.0e-6;
-    let allowed = [
-        center[0] - wd / 2.0,
-        center[1] - hd / 2.0,
-        center[2] - wd / 2.0,
-        center[0] + wd / 2.0,
-        center[1] + hd / 2.0,
-        center[2] + wd / 2.0,
-    ];
-    let (w, h) = (new.0 as f64, new.1 as f64);
-    let search = inflate(&allowed, w, h, w);
-    let ctx = sim.coll_ctx(i);
-    let blocked = sim.colliders(&search, &ctx).iter().any(|b| {
-        let b = inflate(b, w / 2.0, h / 2.0, w / 2.0);
-        (0..3).all(|a| b[a] < center[a] && center[a] < b[a + 3])
-    });
-    if blocked {
-        let at = sim.entities[i].block_pos();
-        sim.note(at, "a mob growing against blocks is moved to the nearest free place, which is not copied");
-        return;
+    let around = |h: f64| {
+        let [x, y, z] = center;
+        [x - wd / 2.0, y - h / 2.0, z - wd / 2.0, x + wd / 2.0, y + h / 2.0, z + wd / 2.0]
+    };
+    let (w, h, old_h) = (new.0 as f64, new.1 as f64, old.1 as f64);
+    if let Some(c) = sim.find_free_position(i, &around(hd), center, w, h, w) {
+        sim.set_entity_pos(i, [c[0], c[1] - h / 2.0, c[2]]);
+        true
+    } else if new.0 > old.0
+        && new.1 > old.1
+        && let Some(c) = sim.find_free_position(i, &around(1.0e-6), center, w, old_h, w)
+    {
+        sim.set_entity_pos(i, [c[0], c[1] + (-old_h / 2.0 + 1.0e-6), c[2]]);
+        true
+    } else {
+        false
     }
-    sim.set_entity_pos(i, [center[0], center[1] - h / 2.0, center[2]]);
 }
 
 /// `Pufferfish.setPuffState`: the synched data changes only to a new value, and only then are

@@ -2,6 +2,7 @@
 //! `Mob`, for the kinds whose classes include them.
 
 use crate::Sim;
+use crate::entity::EntityKind;
 use crate::living::Slot;
 use crate::world::Stack;
 
@@ -100,13 +101,19 @@ impl Sim {
     /// size.
     pub fn mob_set_age(&mut self, i: usize, age: i32) {
         let old = self.mob(i).age;
+        let size = self.entities[i].size();
         self.mob_mut(i).age = age;
         if (old < 0) != (age < 0) {
-            // `refreshDimensions`: the box follows the new size from where the entity stands.
-            // `ageBoundaryReached`: a grown mob too big for its boat gets off, not copied.
-            if self.entities[i].vehicle.is_some() {
-                let p = self.entities[i].block_pos();
-                self.note(p, "a mob growing up in a boat may not fit, which the simulator does not check");
+            // `onSyncedDataUpdated` of the baby flag.
+            super::kinds::fish::refresh_dimensions(self, i, size);
+            // `ageBoundaryReached`: a grown mob too big for its boat gets off.
+            let boat = self.entities[i].vehicle.and_then(|v| self.index_of(v));
+            if age >= 0
+                && let Some(b) = boat
+                && matches!(self.entities[b].kind, EntityKind::Boat(_))
+                && self.entities[i].size().0 >= self.entities[b].size().0
+            {
+                self.entity_stop_riding(i);
             }
             // The type's own `ageBoundaryReached`.
             let kind = self.mob_kind(i);

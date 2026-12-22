@@ -65,14 +65,7 @@ impl Sim {
         let old = self.entities[i].size();
         self.phantom_mut(i).size = size;
         self.living_mut(i).attributes.set_base("minecraft:attack_damage", (6 + size) as f64);
-        // `refreshDimensions`: the box follows the size; a phantom grown after its first tick
-        // would be moved to fit (`fudgePositionAfterSizeChange`).
-        let new = self.entities[i].size();
-        let e = &self.entities[i];
-        if !e.first_tick && !e.no_physics && new.0 <= 4.0 && new.1 <= 4.0 && (new.0 > old.0 || new.1 > old.1) {
-            let at = e.block_pos();
-            self.note(at, "a grown phantom is not moved to fit (`fudgePositionAfterSizeChange`)");
-        }
+        super::fish::refresh_dimensions(self, i, old);
     }
 
     /// `Phantom.getPhantomSize`.

@@ -369,6 +369,12 @@ impl Sim {
             return;
         }
         let pos = self.entities[i].pos;
+        let variant = match &self.entities[i].kind {
+            EntityKind::Thrown { stack, .. } => self
+                .item_component(stack, "minecraft:chicken/variant")
+                .and_then(|v| v.as_str().map(str::to_string)),
+            _ => None,
+        };
         for _ in 0..count {
             let opts = crate::mob::MobOptions {
                 reason: None,
@@ -376,11 +382,17 @@ impl Sim {
                 living: crate::living::LivingOptions { y_rot: Some(0.0), ..Default::default() },
                 ..Default::default()
             };
-            // `fudgePositionAfterSizeChange` from a zero size only moves a chicken stuck in a
-            // block, which is not copied.
-            self.summon_mob("minecraft:chicken", pos, &opts);
+            let Some(uid) = self.summon_mob("minecraft:chicken", pos, &opts) else { return };
+            if let Some(v) = &variant {
+                self.set_chicken_variant(uid, v);
+            }
+            // `fudgePositionAfterSizeChange` from no size at all; with no room for it none follow.
+            let Some(c) = self.index_of(uid) else { return };
+            if !crate::mob::kinds::fish::fudge_position_after_size_change(self, c, (0.0, 0.0)) {
+                self.remove_entity(c);
+                break;
+            }
         }
-        self.note(at, "a hatched chicken's position fudge and variant are not copied");
     }
 
     /// The teleport half of `ThrownEnderpearl.onHit`: an owner in the level, alive and not

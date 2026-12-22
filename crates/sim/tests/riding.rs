@@ -212,3 +212,57 @@ fn a_boat_held_under_water_throws_out_its_riders() {
     t.sim.run(200);
     assert_eq!(t.sim.vehicle_of(m), None);
 }
+
+/// `LivingEntity.dismountVehicle` with the vehicle gone: the free place nearest where the rider
+/// was, whose box is clear of the blocks around.
+#[test]
+fn a_rider_whose_vehicle_is_gone_goes_to_the_nearest_free_place() {
+    let mut t = T::new();
+    t.floor(0, "stone");
+    let c = t.sim.summon_minecart("minecraft:minecart", [0.5, 1.0, 0.5], [0.0; 3]).unwrap();
+    let m = t.mannequin([3.5, 1.0, 0.5]);
+    assert!(t.sim.start_riding(m, c));
+    t.sim.run(2);
+    for e in t.sim.entities_mut_for_tests() {
+        if e.uid == c {
+            e.alive = false;
+        }
+    }
+    t.sim.run(1);
+    assert_eq!(t.sim.vehicle_of(m), None);
+    // It sat 0.4125 lower than the minecart's floor, so it is lifted out of the ground; the
+    // maximum of both heights already is.
+    assert!((t.pos(m)[1] - 1.0).abs() < 1.0e-6, "{:?}", t.pos(m));
+}
+
+/// `AgeableMob.ageBoundaryReached`: a mob as wide as its boat or wider gets off when it grows up.
+#[test]
+fn a_mob_grown_too_wide_for_its_boat_gets_off() {
+    // A horse is 1.3965 wide, a cow 0.9 and a boat 1.375.
+    for (id, stays) in [("minecraft:cow", true), ("minecraft:horse", false)] {
+        let mut t = T::new();
+        t.floor(0, "stone");
+        let b = t.sim.summon_boat("oak_boat", [0.5, 1.0, 0.5], 0.0).unwrap();
+        let opts = rdk_sim::MobOptions { age: Some(-3), ..Default::default() };
+        let m = t.sim.summon_mob(id, [3.5, 1.0, 0.5], &opts).unwrap();
+        assert!(t.sim.start_riding(m, b));
+        t.sim.run(6);
+        assert_eq!(t.sim.vehicle_of(m) == Some(b), stays, "{id}");
+    }
+}
+
+/// `Entity.fudgePositionAfterSizeChange`: a grown mob is moved out of the wall beside it.
+#[test]
+fn a_mob_growing_up_beside_a_wall_is_moved_clear_of_it() {
+    let mut t = T::new();
+    t.floor(0, "stone");
+    for z in -2..3 {
+        t.put((1, 1, z), "stone");
+        t.put((1, 2, z), "stone");
+    }
+    // A calf's half width is 0.225, a cow's 0.45.
+    let opts = rdk_sim::MobOptions { age: Some(-3), ..Default::default() };
+    let m = t.sim.summon_mob("minecraft:cow", [0.7, 1.0, 0.5], &opts).unwrap();
+    t.sim.run(6);
+    assert!(t.pos(m)[0] <= 1.0 - 0.45 + 1.0e-6, "{:?}", t.pos(m));
+}
