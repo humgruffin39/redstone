@@ -2,7 +2,8 @@
 //! are read from `DimensionTypes.bootstrap` and the code each test names.
 
 use rdk_core::data::GameData;
-use rdk_sim::{Climate, Dimension, Rules, TemperatureModifier};
+use rdk_core::{BlockState, Pos};
+use rdk_sim::{Climate, Dimension, MobOptions, Rules, Sim, TemperatureModifier};
 use serde_json::json;
 use std::sync::{Arc, OnceLock};
 
@@ -75,4 +76,32 @@ fn only_the_overworld_can_have_weather() {
     assert_eq!(Dimension::ALL.map(Dimension::can_have_weather), [true, false, false]);
     assert_eq!(Dimension::ALL.map(|d| (d.kind().min_y, d.kind().max_y())), [(-64, 319), (0, 255), (0, 255)]);
     assert_eq!(rules(Dimension::TheNether).dimension, Dimension::TheNether);
+}
+
+/// `Entity.updateFluidInteraction`: flowing lava pushes by 0.007 a tick where `FAST_LAVA` is on, and
+/// elsewhere by 0.00233, raised to 0.0045 for what hardly moves.
+#[test]
+fn nether_lava_pushes_harder() {
+    let pushed = |dimension| {
+        let mut sim = Sim::new(data(), rules(dimension));
+        sim.seed(1);
+        let s = |text: &str| data().id_of(&BlockState::parse(text).unwrap()).unwrap();
+        for x in -3..=3 {
+            for z in -3..=3 {
+                sim.put(Pos::new(x, 9, z), s("stone"));
+            }
+        }
+        for (x, level) in [(-1, 0), (0, 2), (1, 4)] {
+            sim.put(Pos::new(x, 10, 0), s(&format!("lava[level={level}]")));
+            for z in [-1, 1] {
+                sim.put(Pos::new(x, 10, z), s("stone"));
+            }
+        }
+        let opts = MobOptions { no_ai: true, reason: None, ..Default::default() };
+        let m = sim.summon_mob("magma_cube", [0.5, 10.0, 0.5], &opts).expect("a magma cube");
+        sim.run(1);
+        sim.entities().iter().find(|e| e.uid == m).unwrap().vel[0]
+    };
+    let (overworld, nether) = (pushed(Dimension::Overworld), pushed(Dimension::TheNether));
+    assert!(overworld > 0.0 && nether > overworld * 1.2, "{overworld} {nether}");
 }

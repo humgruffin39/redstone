@@ -1513,7 +1513,9 @@ impl Sim {
                 return;
             }
         }
-        for (k, scale) in [(0, 0.014), (1, 0.0023333333333333335)] {
+        // `FAST_LAVA`: the Nether's lava pushes harder.
+        let lava = if self.dimension_type().fast_lava { 0.007 } else { 0.0023333333333333335 };
+        for (k, scale) in [(0, 0.014), (1, lava)] {
             if height[k] <= 0.0 || count[k] == 0 || len_sqr(flow[k]) < 1.0e-5f32 as f64 {
                 continue;
             }
