@@ -688,3 +688,19 @@ fn a_sweep_spares_the_players_wolf() {
     assert_eq!(health(&t, beside), 9.0);
     assert_eq!(health(&t, w), before);
 }
+
+/// `Fox.spitOutItem`: `setThrower(this)` on what it lets go of for food.
+#[test]
+fn a_fox_is_the_thrower_of_what_it_spits_out() {
+    let mut t = T::new();
+    let f = t.summon("fox", [0.5, 1.0, 0.5]);
+    t.sim.living_by_id_mut(f).unwrap().equipment[Slot::MainHand as usize] = Some(stack("stick", 1));
+    t.sim.run(2);
+    let at = t.pos(f);
+    t.sim.summon_item(at, [0.0; 3], "minecraft:sweet_berries", 1, 900_001);
+    t.sim.run(1);
+    assert_eq!(mouth(&t, f).map(|s| s.item), Some("minecraft:sweet_berries".to_string()));
+    let stick = |e: &&rdk_sim::Entity| matches!(&e.kind, EntityKind::Item { stack, .. } if stack.item == "minecraft:stick");
+    let uid = t.sim.entities().iter().find(stick).expect("the stick").uid;
+    assert_eq!(t.sim.owner_of(uid), Some(f));
+}

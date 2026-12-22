@@ -475,3 +475,52 @@ fn an_item_kept_for_a_player_is_left_by_the_others() {
     let has = |p: u64| t.sim.player_inventory(p).into_iter().flatten().map(|s| s.count).sum::<u32>();
     assert_eq!((has(stranger), has(owner)), (0, 1));
 }
+
+/// `ThrownEnderpearl.onHit`: one pearl in 20 of a player's brings an endermite, but only under
+/// `spawn_mobs` and `spawn_monsters` (`isSpawningMonsters`) and off peaceful.
+#[test]
+fn a_pearl_brings_an_endermite_only_where_monsters_spawn() {
+    let cases = [("true", "true", "easy"), ("false", "true", "easy"), ("true", "false", "easy"), ("true", "true", "peaceful")];
+    let came = cases.map(|(mobs, monsters, difficulty)| {
+        let mut d = GameData::from_json(json()).unwrap();
+        d.settings.difficulty = difficulty.into();
+        d.settings.game_rules.insert("spawn_mobs".into(), mobs.into());
+        d.settings.game_rules.insert("spawn_monsters".into(), monsters.into());
+        let data = Arc::new(d);
+        let mut rules = Rules::detect(&data);
+        rules.random_tick_speed = 0;
+        let mut t = T { sim: Sim::new(data, rules) };
+        t.sim.seed(1);
+        let p = t.sim.add_player([-4.5, 2.5, 4.5], &PlayerOptions { creative: true, ..Default::default() });
+        let mut came = false;
+        for _ in 0..200 {
+            let pearl = pearl_at_wall(&mut t, p);
+            t.sim.run(1);
+            assert!(!t.alive(pearl));
+            let mite = |e: &rdk_sim::Entity| t.sim.living_by_id(e.uid).is_some_and(|l| l.type_id() == "minecraft:endermite");
+            came |= t.sim.entities().iter().any(mite);
+        }
+        came
+    });
+    assert_eq!(came, [true, false, false, false]);
+}
+
+/// `AbstractThrownPotion.douseFire`: water puts out candles and campfires with `BLOCK_CHANGE`,
+/// frequency 11, which the sensor takes over the landing's 2 from the same block.
+#[test]
+fn water_putting_out_a_flame_is_heard() {
+    let heard = ["candle[lit=true]", "campfire[lit=true]"].map(|lit| {
+        let mut t = T::new();
+        t.put((3, 1, 0), lit);
+        t.put((0, 1, 0), "sculk_sensor");
+        t.put((0, 1, 1), "comparator[facing=north]");
+        t.put((0, 1, 2), "redstone_wire[north=side,south=side]");
+        let water = T::stack("minecraft:splash_potion", Some("{\"minecraft:potion_contents\":{potion:\"minecraft:water\"}}"));
+        t.sim.summon_projectile(water, [3.5, 2.0, 0.5], [0.0, -1.5, 0.0], None).unwrap();
+        t.sim.run(10);
+        let get = |at: (i32, i32, i32), key: &str| t.sim.data().get(t.sim.get(Pos::new(at.0, at.1, at.2)), key).unwrap();
+        assert_eq!(get((3, 1, 0), "lit"), "false", "{lit}");
+        get((0, 1, 2), "power").to_string()
+    });
+    assert_eq!(heard, ["11", "11"]);
+}

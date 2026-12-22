@@ -275,3 +275,22 @@ fn neutral_mobs_forgive_a_dead_player() {
     assert_eq!(t.sim.mob_by_id(near).unwrap().anger_end_time, -1);
     assert_eq!(t.sim.mob_by_id(other).unwrap().anger_target, Some(near));
 }
+
+/// `LandOnOwnersShoulderGoal.canUse`: not on an owner that flies, even one at the ground.
+#[test]
+fn a_parrot_does_not_land_on_a_flying_owner() {
+    let mut t = T::new();
+    let owner = t.sim.add_player([0.5, 1.0, 0.5], &PlayerOptions { creative: true, flying: true, ..Default::default() });
+    t.sim.run(1);
+    let p = t.summon("parrot", t.pos(owner), MobOptions { reason: None, ..Default::default() });
+    t.sim.mob_by_id_mut(p).unwrap().owner = Some(owner);
+    let i = t.sim.entity_index(p).unwrap();
+    t.sim.mob_ext_mut::<ParrotExt>(i).unwrap().ride_cooldown_counter = 200;
+    for _ in 0..10 {
+        t.sim.run(1);
+        assert!(t.sim.entity_index(p).is_some(), "it landed");
+    }
+    t.sim.set_player_flying(owner, false);
+    t.sim.run(10);
+    assert_eq!(t.sim.parrots_on_shoulders(owner), 1);
+}

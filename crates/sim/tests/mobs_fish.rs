@@ -10,7 +10,7 @@ use rdk_sim::mob::kinds::{
     tropical_colors, tropical_pattern,
 };
 use rdk_sim::world::Stack;
-use rdk_sim::{LegacyRandom, MobOptions, PlayerOptions, Rules, Sim, Slot};
+use rdk_sim::{EntityKind, LegacyRandom, MobOptions, PlayerOptions, Rules, Sim, Slot};
 use std::sync::{Arc, OnceLock};
 
 fn json() -> &'static str {
@@ -567,4 +567,22 @@ fn a_fish_out_of_a_bucket_stays() {
         assert_eq!(left.len(), 1, "{id}");
         assert!(t.fish(left[0]).from_bucket, "{id}");
     }
+}
+
+/// `Dolphin.PlayWithItemsGoal.drop`: `setThrower(Dolphin.this)` on what it tosses.
+#[test]
+fn a_dolphin_is_the_thrower_of_what_it_tosses() {
+    let mut t = T::new(true);
+    let d = t.summon("dolphin", [0.5, 2.0, 0.5], MobOptions::default());
+    let stick = t.sim.held("stick");
+    t.sim.living_by_id_mut(d).unwrap().equipment[Slot::MainHand as usize] = Some(stick);
+    for _ in 0..100 {
+        t.sim.run(1);
+        let item = t.sim.entities().iter().find(|e| matches!(e.kind, EntityKind::Item { .. }));
+        if let Some(uid) = item.map(|e| e.uid) {
+            assert_eq!(t.sim.owner_of(uid), Some(d));
+            return;
+        }
+    }
+    panic!("it kept the stick");
 }
