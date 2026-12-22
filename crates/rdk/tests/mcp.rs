@@ -292,6 +292,24 @@ fn a_cancelled_call_stops_and_is_not_answered() {
     c.end();
 }
 
+/// Two chunks from a forced one blocks can be placed and used, but a repeater does not run.
+#[test]
+fn a_world_may_leave_chunks_unloaded() {
+    let mut c = Client::start(true);
+    for (world, forced, runs) in [("near", 0, true), ("far", 2, false)] {
+        let made = json!({ "action": "create", "world": world, "chunks": { "forced": [[forced, 0]] } });
+        has(&c.good("world", made), &["chunks load by tickets: 1 forced, view distance 10"]);
+        c.good("act", json!({ "world": world, "ops": machine() }));
+        let ops = json!([
+            { "do": "use", "at": [0, 65, 0] },
+            { "do": "until", "check": { "at": [4, 65, 0], "is": LIT }, "max": 40 }
+        ]);
+        let ran = c.good("act", json!({ "world": world, "ops": ops }));
+        has(&ran, &[if runs { "after 4 ticks" } else { "FAILED: not within 40 ticks" }]);
+    }
+    c.bad("world", json!({ "action": "create", "world": "x", "chunks": { "force": [[0, 0]] } }));
+}
+
 #[test]
 fn the_same_calls_run_from_a_command() {
     let mut calls = json!({ "tool": "world", "action": "create", "world": "w" }).to_string() + "\n";

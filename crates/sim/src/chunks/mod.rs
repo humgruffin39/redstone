@@ -39,7 +39,7 @@ use ticket::{ENTITY_TICKING, FULL};
 
 /// What loads chunks and how far players keep them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct ChunkRules {
     /// `view-distance` of `server.properties`: how far around a player chunks are loaded.
     pub view_distance: i32,

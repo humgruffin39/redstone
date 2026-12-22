@@ -139,7 +139,7 @@ fn list(head: &str, lines: impl Iterator<Item = String>, all: usize, limit: usiz
 }
 
 fn block(sim: &Sim, p: Pos, most: usize) -> String {
-    let name = short(sim.data().name(sim.get(p)));
+    let name = short(sim.data().name(sim.peek(p)));
     let mut out = format!("{p} {name}");
     out += &format!("\n  signal in: {}", sim.neighbor_signal(p));
     if let Some(n) = sim.read_by_comparator(p) {

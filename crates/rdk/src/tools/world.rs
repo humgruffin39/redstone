@@ -4,7 +4,7 @@ use crate::show;
 use anyhow::{Context, Result, bail};
 use rdk_bench::Setup;
 use rdk_core::{Area, Pos};
-use rdk_sim::{Dimension, NoteKind, Rules};
+use rdk_sim::{ChunkRules, Dimension, NoteKind, Rules};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -33,6 +33,21 @@ fn schema() -> Value {
             "clock": integer("for create: time of day; 6000 is noon (the default), 18000 midnight"),
             "random_tick_speed": integer("for create: 0 by default so runs repeat; the game's own is 3 (crops, ice, leaves...)"),
             "spawning": string("for create: the biome id mobs spawn by, such as plains; none spawn without it. Put a `player` near"),
+            "chunks": {
+                "type": "object",
+                "description": "for create: let chunks load and unload as in the game, by tickets of players, portals, ender pearls \
+                    and `forced` chunks (also /forceload). Without it every chunk is loaded and runs. Not for `real`",
+                "properties": {
+                    "forced": {
+                        "type": "array",
+                        "items": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 },
+                        "description": "force-loaded chunks as [chunk x, chunk z]: block x and z divided by 16, rounded down"
+                    },
+                    "view_distance": integer("in chunks; 10 by default"),
+                    "simulation_distance": integer("in chunks; 10 by default")
+                },
+                "additionalProperties": false
+            },
             "seed": integer("for create: what chance is drawn from; 1 by default"),
             "in": area("for info: count blocks only here")
         }),
@@ -50,6 +65,7 @@ struct Args {
     clock: Option<i64>,
     random_tick_speed: Option<i32>,
     spawning: Option<String>,
+    chunks: Option<ChunkRules>,
     seed: Option<u64>,
     #[serde(rename = "in")]
     area: Option<Area>,
@@ -97,6 +113,7 @@ fn run(app: &mut App, args: Value) -> Result<String> {
                 dimension: a.dimension.unwrap_or_default(),
                 random_tick_speed: a.random_tick_speed.unwrap_or(0),
                 spawning: a.spawning,
+                chunks: a.chunks,
                 ..Setup::new((0, 0, 0), (0, 0, 0))
             };
             setup.clock = a.clock.unwrap_or(setup.clock);
@@ -108,6 +125,14 @@ fn run(app: &mut App, args: Value) -> Result<String> {
                 setup.clock,
                 setup.spawning.as_ref().map_or("no mobs spawn".into(), |b| format!("mobs spawn as in {b}"))
             );
+            if let Some(c) = &setup.chunks {
+                said += &format!(
+                    "\nchunks load by tickets: {} forced, view distance {}, simulation distance {}",
+                    c.forced.len(),
+                    c.view_distance,
+                    c.simulation_distance
+                );
+            }
             let odd = Rules::unmodelled(&data);
             if !odd.is_empty() {
                 said += &format!("\nsettings the simulator does not follow, so check on `real`: {}", odd.join("; "));
