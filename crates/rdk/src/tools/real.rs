@@ -94,6 +94,9 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             if b.ops.is_empty() {
                 bail!("nothing was done to `{world}` yet");
             }
+            if b.setup.levels {
+                bail!("`{world}` has all three dimensions and the real game is recorded in one only: compare a world without `levels`");
+            }
             let (ops, seed, base) = (b.ops.clone(), b.seed, b.setup.clone());
             let changed = b.log.since(0).map(|(_, c)| Area::point(c.pos));
             let area = bounds(ops.iter().map(Arc::as_ref)).into_iter().chain(changed).reduce(|a, b| a.union(&b));

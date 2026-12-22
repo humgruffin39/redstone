@@ -5,7 +5,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use rdk_bench::{Op, Saved, Setup, World, game_data};
 use rdk_core::data::GameData;
 use rdk_real::{Instance, Profile, Server, home};
-use rdk_sim::{Change, Sim};
+use rdk_sim::{Change, Dimension, Sim};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -40,12 +40,23 @@ pub struct Bench {
     pub saves: BTreeMap<String, Save>,
     /// How many of its notes were shown.
     pub told: usize,
+    /// The dimensions of the world but the one it is in.
+    pub others: Vec<Other>,
+}
+
+/// What a [`Bench`] keeps for a dimension its world is not in now.
+#[derive(Clone)]
+pub struct Other {
+    pub dimension: Dimension,
+    pub log: Log,
+    told: usize,
 }
 
 pub struct Save {
     saved: Saved,
     ops: Vec<Arc<Op>>,
     log: Log,
+    others: Vec<Other>,
     pub tick: u64,
 }
 
@@ -94,7 +105,11 @@ impl Bench {
         let mut world = World::sim(data, seed, Vec::new());
         world.stop = Some(stop);
         world.reset(&setup)?;
-        Ok(Bench { world, setup, seed, ops: Vec::new(), log: Log::default(), saves: BTreeMap::new(), told: 0 })
+        let all = world.simulator().map(Sim::all_levels).unwrap_or_default();
+        let others = all.into_iter().filter(|d| *d != setup.dimension);
+        let others = others.map(|dimension| Other { dimension, log: Log::default(), told: 0 }).collect();
+        let log = Log::default();
+        Ok(Bench { world, setup, seed, ops: Vec::new(), log, saves: BTreeMap::new(), told: 0, others })
     }
 
     pub fn sim(&self) -> &Sim {
@@ -108,6 +123,7 @@ impl Bench {
     /// Does one thing and remembers it.
     pub fn run(&mut self, op: &Op) -> Result<rdk_bench::Done> {
         let before = self.tick();
+        let home = self.sim().dimension();
         let done = match op {
             // Long runs go in stretches, so what they leave behind stays small.
             Op::Tick { n } => {
@@ -124,6 +140,12 @@ impl Bench {
             Op::Until { check, max } => self.until(check, *max),
             _ => self.world.run(op),
         };
+        let now = self.sim().dimension();
+        if let Some(o) = self.others.iter_mut().find(|o| o.dimension == now) {
+            std::mem::swap(&mut self.log, &mut o.log);
+            std::mem::swap(&mut self.told, &mut o.told);
+            o.dimension = home;
+        }
         self.gather();
         if matches!(op, Op::Paste(_)) {
             // The world tells every block of a paste as a change, which nobody asks to see.
@@ -163,9 +185,16 @@ impl Bench {
     fn gather(&mut self) {
         let sim = self.world.simulator_mut().expect("a bench holds a simulated world");
         self.log.add(sim.take_changes());
+        let home = sim.dimension();
+        for o in &mut self.others {
+            sim.enter_level(o.dimension);
+            o.log.add(sim.take_changes());
+        }
+        sim.enter_level(home);
         if sim.causes_kept() > MOST_CAUSES {
             sim.forget_causes(MOST_CAUSES / 2);
             self.log.forgot = true;
+            self.others.iter_mut().for_each(|o| o.log.forgot = true);
         }
     }
 
@@ -178,12 +207,14 @@ impl Bench {
             log: self.log.clone(),
             saves: BTreeMap::new(),
             told: self.told,
+            others: self.others.clone(),
         }
     }
 
     pub fn save(&mut self, name: &str) -> Result<()> {
         let saved = self.world.save()?;
-        let save = Save { saved, ops: self.ops.clone(), log: self.log.clone(), tick: self.tick() };
+        let (log, others) = (self.log.clone(), self.others.clone());
+        let save = Save { saved, ops: self.ops.clone(), log, others, tick: self.tick() };
         self.saves.insert(name.to_string(), save);
         Ok(())
     }
@@ -202,6 +233,7 @@ impl Bench {
         let save = &self.saves[name];
         self.world.restore(&save.saved)?;
         (self.ops, self.log, self.told) = (save.ops.clone(), save.log.clone(), 0);
+        self.others = save.others.clone();
         Ok(())
     }
 
@@ -210,6 +242,7 @@ impl Bench {
         let save = self.kept(name)?;
         other.world.restore(&save.saved)?;
         (other.ops, other.log, other.told) = (save.ops.clone(), save.log.clone(), 0);
+        other.others = save.others.clone();
         Ok(())
     }
 }

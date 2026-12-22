@@ -5,6 +5,7 @@ use anyhow::{Result, bail};
 use rdk_core::data::{GameData, Support};
 use rdk_core::nbt::{Nbt, path};
 use rdk_core::{Area, BlockState, Dir, Pos, StatePattern, Volume};
+use rdk_sim::Dimension;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -120,6 +121,9 @@ pub enum Op {
     /// Pastes a volume with no updates.
     #[serde(skip)]
     Paste(Arc<Volume>),
+    /// Goes to another dimension of the world; see [`World::enter`].
+    #[serde(skip)]
+    Enter(Dimension),
 }
 
 /// Something that holds in a world or does not.
@@ -198,7 +202,7 @@ pub fn bounds<'a>(ops: impl IntoIterator<Item = &'a Op>) -> Option<Area> {
             Op::Until { check, .. } => check.bounds(),
             Op::Remove { area } => Some(*area),
             Op::Paste(v) => Some(v.area),
-            Op::Command { .. } | Op::Tick { .. } => None,
+            Op::Command { .. } | Op::Tick { .. } | Op::Enter(_) => None,
         })
         .reduce(|a, b| a.union(&b))
 }
@@ -563,6 +567,10 @@ impl World<'_> {
                     0 => Done::default(),
                     n => Done::fail(format!("{n} entities could not be made: {}", missing[..n.min(5)].join("; "))),
                 }
+            }
+            Op::Enter(d) => {
+                self.enter(*d)?;
+                Done::default()
             }
         })
     }

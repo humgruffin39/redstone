@@ -217,6 +217,46 @@ fn a_machine_is_built_run_traced_tested_and_saved() {
     c.end();
 }
 
+/// One file goes into two dimensions, and a machine in each runs while the world is in the other.
+#[test]
+fn a_file_is_loaded_into_each_dimension_of_a_world() {
+    let mut c = Client::start(true);
+    c.good("world", json!({ "action": "create", "world": "w" }));
+    c.good("act", json!({ "world": "w", "ops": machine() }));
+    let file = std::env::temp_dir().join(format!("rdk-levels-{}.litematic", std::process::id()));
+    c.good("blueprint", json!({ "action": "save", "world": "w", "path": file, "in": [[0, 64, 0], [4, 66, 1]] }));
+    let enter = |world: &str, d: &str| json!({ "action": "enter", "world": world, "dimension": d });
+    has(&c.bad("world", enter("w", "the_nether")), &["only", "overworld"]);
+
+    let made = c.good("world", json!({ "action": "create", "world": "all", "levels": true }));
+    has(&made, &["with the other two dimensions"]);
+    let load = json!({ "action": "load", "world": "all", "path": file, "at": [0, 64, 0] });
+    has(&c.good("blueprint", load.clone()), &["pasted 16 blocks"]);
+    has(&c.good("world", enter("all", "the_nether")), &["the_nether now"]);
+    has(&c.good("world", json!({ "action": "info", "world": "all" })), &["no blocks", "there are also", "overworld"]);
+    has(&c.good("blueprint", load), &["pasted 16 blocks"]);
+    std::fs::remove_file(file).ok();
+
+    let lamp = json!({ "world": "all", "at": [[4, 65, 0]] });
+    c.good("act", json!({ "world": "all", "ops": [{ "do": "use", "at": [0, 65, 0] }] }));
+    c.good("world", enter("all", "overworld"));
+    c.good("world", json!({ "action": "save", "world": "all", "name": "pressed" }));
+    // The repeater in the Nether takes 4 ticks.
+    has(&c.good("act", json!({ "world": "all", "ops": [{ "do": "tick", "n": 4 }] })), &["changes in", "the_nether"]);
+    has(&c.good("look", lamp.clone()), &["lit=false"]);
+    c.good("world", enter("all", "the_nether"));
+    has(&c.good("look", lamp.clone()), &["lit=true"]);
+    let why = c.good("trace", json!({ "world": "all", "why_at": [4, 65, 0] }));
+    has(&why, &["at 2 65 0: scheduled tick of repeater", "at 0 65 0: stone_button"]);
+    has(&c.bad("real", json!({ "action": "compare", "world": "all" })), &["one only"]);
+    // A save goes back to the dimension it was made in, with the others as they were.
+    c.good("world", json!({ "action": "restore", "world": "all", "name": "pressed" }));
+    has(&c.good("world", json!({ "action": "info", "world": "all" })), &["in minecraft:overworld now"]);
+    c.good("world", enter("all", "the_nether"));
+    has(&c.good("look", lamp), &["lit=false"]);
+    c.end();
+}
+
 #[test]
 fn clients_with_a_handshake_are_served_too() {
     let mut c = Client::start(false);

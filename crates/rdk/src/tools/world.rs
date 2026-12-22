@@ -1,8 +1,8 @@
-use super::{Tool, area, integer, object, parse, string};
+use super::{Tool, area, boolean, integer, object, parse, string};
 use crate::app::{App, Bench};
 use crate::show;
 use anyhow::{Context, Result, bail};
-use rdk_bench::Setup;
+use rdk_bench::{Op, Setup};
 use rdk_core::{Area, Pos};
 use rdk_sim::{ChunkRules, Dimension, NoteKind, Rules};
 use serde::Deserialize;
@@ -15,7 +15,9 @@ pub const TOOL: Tool = Tool {
     description: "Makes and keeps simulated worlds. Actions: `create` an empty one; `list` all; `info` (size, blocks, \
         saves, and every note on what was left to chance or not copied from the game); `save` and `restore` a named state \
         (blocks, items, entities, pending ticks, time and random numbers, exactly); `fork` into a second world `to`, from \
-        now or from the save `name`; `drop` a world, or only its save `name`.",
+        now or from the save `name`; `drop` a world, or only its save `name`. A world made with `levels` has all three \
+        dimensions, ticking together with portals between them: `enter` goes to a `dimension`, where every tool then \
+        works, so a build is loaded into each by entering it first.",
     schema,
     reads: false,
     run,
@@ -25,11 +27,12 @@ fn schema() -> Value {
     object(
         &["action"],
         json!({
-            "action": { "type": "string", "enum": ["create", "list", "info", "save", "restore", "fork", "drop"] },
+            "action": { "type": "string", "enum": ["create", "list", "info", "enter", "save", "restore", "fork", "drop"] },
             "world": string("the world's name; needed but for `list`"),
             "name": string("the save's name, for save, restore, fork and drop"),
             "to": string("the new world's name, for fork"),
-            "dimension": { "type": "string", "enum": ["overworld", "the_nether", "the_end"], "description": "for create" },
+            "dimension": { "type": "string", "enum": ["overworld", "the_nether", "the_end"], "description": "for create and enter" },
+            "levels": boolean("for create: with the other two dimensions too; `dimension` is where it begins and where mobs spawn"),
             "clock": integer("for create: time of day; 6000 is noon (the default), 18000 midnight"),
             "random_tick_speed": integer("for create: 0 by default so runs repeat; the game's own is 3 (crops, ice, leaves...)"),
             "spawning": string("for create: the biome id mobs spawn by, such as plains; none spawn without it. Put a `player` near"),
@@ -62,6 +65,8 @@ struct Args {
     name: Option<String>,
     to: Option<String>,
     dimension: Option<Dimension>,
+    #[serde(default)]
+    levels: bool,
     clock: Option<i64>,
     random_tick_speed: Option<i32>,
     spawning: Option<String>,
@@ -77,6 +82,7 @@ enum Action {
     Create,
     List,
     Info,
+    Enter,
     Save,
     Restore,
     Fork,
@@ -111,6 +117,7 @@ fn run(app: &mut App, args: Value) -> Result<String> {
                 origin: Pos::ZERO,
                 causes: true,
                 dimension: a.dimension.unwrap_or_default(),
+                levels: a.levels,
                 random_tick_speed: a.random_tick_speed.unwrap_or(0),
                 spawning: a.spawning,
                 chunks: a.chunks,
@@ -119,8 +126,9 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             setup.clock = a.clock.unwrap_or(setup.clock);
             let data = app.data()?;
             let mut said = format!(
-                "made `{world}`: {}, random tick speed {}, clock {}, {}",
+                "made `{world}`: {}{}, random tick speed {}, clock {}, {}",
                 setup.dimension.id(),
+                if setup.levels { " with the other two dimensions" } else { "" },
                 setup.random_tick_speed,
                 setup.clock,
                 setup.spawning.as_ref().map_or("no mobs spawn".into(), |b| format!("mobs spawn as in {b}"))
@@ -142,6 +150,12 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             Ok(said)
         }
         Action::Info => info(app.bench(&world)?, a.area),
+        Action::Enter => {
+            let d = a.dimension.context("`dimension` names where to go")?;
+            let b = app.bench(&world)?;
+            b.run(&Op::Enter(d))?;
+            Ok(format!("`{world}` is in {} now", d.id()))
+        }
         Action::Save => {
             let name = save()?;
             let b = app.bench(&world)?;
@@ -211,6 +225,11 @@ fn info(b: &mut Bench, within: Option<Area>) -> Result<String> {
     }
     let alive = sim.entities().iter().filter(|e| e.alive).count();
     out += &format!("\n{alive} entities, {} scheduled ticks, {} changes recorded", sim.scheduled().len(), b.log.end());
+    if !b.others.is_empty() {
+        let others: Vec<String> =
+            b.others.iter().map(|o| format!("{} ({} changes)", o.dimension.id(), o.log.end())).collect();
+        out += &format!("\nin {} now; there are also {}", sim.dimension().id(), others.join(" and "));
+    }
     if !b.saves.is_empty() {
         let saves: Vec<String> = b.saves.iter().map(|(n, s)| format!("{n} (tick {})", s.tick)).collect();
         out += &format!("\nsaves: {}", saves.join(", "));

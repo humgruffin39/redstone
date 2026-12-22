@@ -502,7 +502,7 @@ impl Op {
                     bail!("`{cmd}` names a place, which cannot be moved with the build: use another operation");
                 }
             }
-            Op::Tick { .. } => {}
+            Op::Tick { .. } | Op::Enter(_) => {}
             Op::Until { check, .. } => *check = check.placed(to)?,
             Op::Paste(v) => *v = Arc::new(to.volume(data, v, Style::Exact)?),
         }

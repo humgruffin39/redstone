@@ -10,7 +10,7 @@ use rdk_core::data::{GameData, StateId};
 use rdk_core::nbt::{Nbt, from_snbt, path};
 use rdk_core::{Area, BlockState, Dir, Pos, StatePattern, Volume};
 use rdk_real::Server;
-use rdk_sim::{ChunkRules, Dimension, ErrorKind, PlayerOptions, Rules, Sim};
+use rdk_sim::{ChunkRules, Dimension, ErrorKind, Levels, PlayerOptions, Rules, Sim};
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -20,6 +20,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[derive(Clone, Debug)]
 pub struct Setup {
     pub dimension: Dimension,
+    /// Whether the simulator has the other dimensions too, as one server; see [`World::enter`].
+    /// Mobs spawn by themselves only in `dimension`. The real game refuses this, as the bench
+    /// records one dimension.
+    pub levels: bool,
     /// What is cleared first and watched for block changes.
     pub area: Area,
     pub clock: i64,
@@ -42,6 +46,7 @@ impl Setup {
         let p = |(x, y, z)| Pos::new(x, y, z);
         Setup {
             dimension: Dimension::Overworld,
+            levels: false,
             area: Area::new(p(min), p(max)),
             clock: NOON,
             random_tick_speed: 0,
@@ -247,6 +252,9 @@ impl<'a> World<'a> {
                 if setup.chunks.is_some() {
                     bail!("the game's bench keeps every chunk loaded");
                 }
+                if setup.levels {
+                    bail!("the bench of the real game records one dimension, so it cannot run a world with all of them");
+                }
                 server.call("player", json!({}))?;
                 let notes = &mut self.notes;
                 for rule in ["spawn_mobs", "spawn_monsters"] {
@@ -287,20 +295,45 @@ impl<'a> World<'a> {
                 rules.set_dimension(data, setup.dimension);
                 rules.random_tick_speed = setup.random_tick_speed;
                 rules.chunks = setup.chunks.clone();
+                let plain = rules.clone();
                 if let Some(biome) = &setup.spawning {
                     rules.natural_spawning = true;
                     if !rules.set_biome(data, biome) {
                         bail!("the game data has no biome {biome}");
                     }
                 }
-                **sim = Sim::new(data.clone(), rules);
                 // Another seed each time, so that repeated fixtures draw anew.
-                sim.seed(*seed + 1000 * self.starts.len() as u64);
+                let seed = *seed + 1000 * self.starts.len() as u64;
+                **sim = if setup.levels {
+                    let all = [Dimension::Overworld, Dimension::TheNether, Dimension::TheEnd].map(|d| {
+                        let mut r = if d == setup.dimension { rules.clone() } else { plain.clone() };
+                        if d != setup.dimension {
+                            r.set_dimension(data, d);
+                            // The chunks named are those of the world's own dimension.
+                            r.chunks.iter_mut().for_each(|c| c.forced.clear());
+                        }
+                        if d != Dimension::Overworld {
+                            r.respawn_point = None;
+                        }
+                        r
+                    });
+                    let mut levels = Levels::with_rules(data.clone(), all);
+                    levels.seed(seed);
+                    levels.into_level(setup.dimension)
+                } else {
+                    let mut sim = Sim::new(data.clone(), rules);
+                    sim.seed(seed);
+                    sim
+                };
                 let start = starts.pop_front().unwrap_or(Start { game_time: TIME_PERIOD, clock: setup.clock });
                 sim.start_at(start.game_time, start.clock);
                 sim.load_chunks();
                 sim.trace_causes(setup.causes);
-                sim.watch(vec![Area::new(setup.area.min + o, setup.area.max + o)]);
+                for d in sim.all_levels() {
+                    sim.enter_level(d);
+                    sim.watch(vec![Area::new(setup.area.min + o, setup.area.max + o)]);
+                }
+                sim.enter_level(setup.dimension);
                 (*player, *opener) = (None, None);
                 start
             }
@@ -314,14 +347,36 @@ impl<'a> World<'a> {
         Ok(())
     }
 
-    fn keep_notes(&mut self) {
-        if let Side::Sim { sim, .. } = &mut self.side {
-            for n in sim.take_notes() {
-                let note = format!("{}: {}", n.block, n.what);
-                if !self.notes.contains(&note) {
-                    self.notes.push(note);
+    /// Goes to another dimension of a world made with [`Setup::levels`]: what is done and asked
+    /// from then on is there. All of them go on ticking together.
+    pub fn enter(&mut self, d: Dimension) -> Result<()> {
+        match &mut self.side {
+            Side::Game { .. } => bail!("the bench of the real game records one dimension"),
+            Side::Sim { sim, opener, .. } => {
+                if opener.is_some() {
+                    bail!("close the container that is open first");
+                }
+                if !sim.enter_level(d) {
+                    bail!("this world has only {}: it was made without the other dimensions", sim.dimension().id());
                 }
             }
+        }
+        Ok(())
+    }
+
+    fn keep_notes(&mut self) {
+        if let Side::Sim { sim, .. } = &mut self.side {
+            let home = sim.dimension();
+            for d in sim.all_levels() {
+                sim.enter_level(d);
+                for n in sim.take_notes() {
+                    let note = format!("{}: {}", n.block, n.what);
+                    if !self.notes.contains(&note) {
+                        self.notes.push(note);
+                    }
+                }
+            }
+            sim.enter_level(home);
         }
     }
 
@@ -496,7 +551,12 @@ impl<'a> World<'a> {
             }
             Side::Sim { sim, player, .. } => {
                 if let Some(who) = player.take() {
-                    sim.entities_mut_for_tests().iter_mut().filter(|e| e.uid == who).for_each(|e| e.alive = false);
+                    let home = sim.dimension();
+                    for d in sim.all_levels() {
+                        sim.enter_level(d);
+                        sim.entities_mut_for_tests().iter_mut().filter(|e| e.uid == who).for_each(|e| e.alive = false);
+                    }
+                    sim.enter_level(home);
                 }
                 *player = Some(sim.add_player(abs3(pos, o), &PlayerOptions { creative, ..Default::default() }));
             }

@@ -92,6 +92,12 @@ impl Levels {
         &mut self.now
     }
 
+    /// The level `d` with the others behind it, which [`Sim::enter_level`] goes to.
+    pub fn into_level(mut self, d: Dimension) -> Sim {
+        self.now.enter_level(d);
+        self.now
+    }
+
     /// The level worked on last.
     pub fn current(&self) -> &Sim {
         &self.now
@@ -135,13 +141,13 @@ impl Sim {
     }
 
     /// `MinecraftServer.getAllLevels`.
-    pub(crate) fn all_levels(&self) -> Vec<Dimension> {
+    pub fn all_levels(&self) -> Vec<Dimension> {
         if self.others.is_empty() { vec![self.dimension()] } else { self.level_order.clone() }
     }
 
     /// Makes `d` the level worked on; false, and nothing changes, if the server does not have it.
     /// Indices of entities stay good for the level they are of.
-    pub(crate) fn enter_level(&mut self, d: Dimension) -> bool {
+    pub fn enter_level(&mut self, d: Dimension) -> bool {
         if self.dimension() == d {
             return true;
         }

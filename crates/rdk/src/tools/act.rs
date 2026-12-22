@@ -82,6 +82,7 @@ pub fn name(op: &Op) -> String {
         Op::Tick { n } => format!("tick {n}"),
         Op::Until { .. } => "until".into(),
         Op::Paste(_) => "paste".into(),
+        Op::Enter(d) => format!("enter {}", d.id()),
     }
 }
 
@@ -90,6 +91,7 @@ fn run(app: &mut App, args: Value) -> Result<String> {
     let ops = read(a.ops)?;
     let b = app.bench(&a.world)?;
     let (start, first) = (b.tick(), b.log.end());
+    let elsewhere: Vec<usize> = b.others.iter().map(|o| o.log.end()).collect();
     let (mut lines, mut failed, mut hidden) = (Vec::new(), 0, 0);
     let mut end = Ok(());
     // What a drawing or a fill itself sets is known already and would crowd out the rest.
@@ -131,7 +133,10 @@ fn run(app: &mut App, args: Value) -> Result<String> {
     if hidden > 0 {
         lines.push(format!("... and {hidden} more"));
     }
-    let after = summary(b, start, first, &drawn, a.changes.unwrap_or(20), &lines);
+    let mut after = summary(b, start, first, &drawn, a.changes.unwrap_or(20), &lines);
+    for (o, from) in b.others.iter().zip(elsewhere).filter(|(o, from)| o.log.end() > *from) {
+        after += &format!("\n{} block changes in {}; `world` `enter` goes there", o.log.end() - from, o.dimension.id());
+    }
     match end {
         Ok(()) => {
             let head =
