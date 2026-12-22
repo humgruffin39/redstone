@@ -19,7 +19,10 @@ import net.minecraft.server.level.ChunkTaskDispatcher;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ThreadedLevelLightEngine;
 import net.minecraft.util.Util;
+import net.minecraft.util.thread.ConsecutiveExecutor;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.storage.EntityStorage;
+import net.minecraft.world.level.entity.PersistentEntitySectionManager;
 
 /**
  * Keeps every chunk the bench touches force-loaded and fully ticking.
@@ -34,6 +37,8 @@ import net.minecraft.world.level.ChunkPos;
  * frozen level does nothing at all, so that a run depends on its ticks alone.
  */
 final class Chunks {
+    /** Moonrise loads chunks and their entities in its own way. */
+    private static final boolean MOONRISE = FabricLoader.getInstance().isModLoaded("moonrise");
     private static final Map<ServerLevel, LongSet> FORCED = new HashMap<>();
     private static final Map<ServerLevel, LongSet> PENDING = new HashMap<>();
     /** The chunks pasted into or cleared since their light was last waited for. */
@@ -62,7 +67,7 @@ final class Chunks {
         if (!free) {
             return new JsonObject();
         }
-        if (FabricLoader.getInstance().isModLoaded("moonrise")) {
+        if (MOONRISE) {
             free = false;
             throw new IllegalStateException("Moonrise replaces how chunks load; take it out of the profile");
         }
@@ -139,6 +144,7 @@ final class Chunks {
                 while (level.getChunkSource().pollTask()) {
                     busy = true;
                 }
+                readEntities(level);
                 busy |= !busy(level).isEmpty();
             }
             quiet = busy ? 0 : quiet + 1;
@@ -153,6 +159,17 @@ final class Chunks {
                 throw new IllegalStateException(e);
             }
         }
+    }
+
+    /**
+     * Turns the entities read from the disk into entities. The game does so in a task of the
+     * server thread, which gets to none while it waits here.
+     */
+    private static PersistentEntitySectionManager<?> readEntities(ServerLevel level) {
+        var entities = (PersistentEntitySectionManager<?>) read(ServerLevel.class, "entityManager", level);
+        Object storage = read(PersistentEntitySectionManager.class, "permanentStorage", entities);
+        ((ConsecutiveExecutor) read(EntityStorage.class, "entityDeserializerQueue", storage)).runAll();
+        return entities;
     }
 
     /** What is left to do for the chunks of a level, by dimension and chunk; empty if nothing is. */
@@ -230,6 +247,10 @@ final class Chunks {
         while (true) {
             level.getChunkSource().tick(() -> false, false);
             while (level.getChunkSource().pollTask()) {}
+            if (!MOONRISE) {
+                // `ServerLevel.tick` would add them to the level, but no tick runs while this waits.
+                readEntities(level).processPendingLoads();
+            }
             pending.removeIf(key -> level.isPositionTickingWithEntitiesLoaded(key)
                 && level.areEntitiesActuallyLoadedAndTicking(new ChunkPos(ChunkPos.getX(key), ChunkPos.getZ(key))));
             if (pending.isEmpty()) {
