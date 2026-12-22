@@ -234,8 +234,8 @@ const COPIED: &[(&str, &str)] = &[
     ("SculkSensorBlock", "getAnalogOutputSignal hasAnalogOutputSignal"),
     // sculk, with their vibration tickers in `level::BE_TICKS_COPIED`, and the experience orbs of
     // `spawnAfterBreak`
-    ("SculkSensorBlock", "affectNeighborsAfterRemoval onPlace spawnAfterBreak ~stepOn tick"),
-    ("SculkShriekerBlock", "spawnAfterBreak ~stepOn tick"),
+    ("SculkSensorBlock", "affectNeighborsAfterRemoval onPlace spawnAfterBreak stepOn tick"),
+    ("SculkShriekerBlock", "spawnAfterBreak stepOn tick"),
     ("SculkCatalystBlock", "spawnAfterBreak tick"),
     ("FrostedIceBlock", "neighborChanged onPlace tick"),
     ("SlimeBlock", "stepOn"),

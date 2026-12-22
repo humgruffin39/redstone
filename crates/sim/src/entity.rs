@@ -151,10 +151,9 @@ pub struct Entity {
     /// `boardingCooldown` and `invulnerableTime`.
     pub(crate) boarding_cooldown: i32,
     pub(crate) invulnerable_time: i32,
-    /// `Projectile.owner` by entity id (`EntityReference`, resolved while the owner is in the
-    /// level), `leftOwner`, `leftOwnerChecked` and `lastDeflectedBy`: see `projectile.rs`. Set
-    /// with `Sim::set_projectile_owner`.
+    /// `Projectile.owner` or an item's thrower, resolved while the owner is in the level.
     pub(crate) owner: Option<u64>,
+    /// `Projectile.leftOwner`, `leftOwnerChecked` and `lastDeflectedBy`.
     pub(crate) left_owner: bool,
     pub(crate) left_owner_checked: bool,
     pub(crate) last_deflected_by: Option<u64>,

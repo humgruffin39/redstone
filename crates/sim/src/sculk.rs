@@ -198,7 +198,7 @@ impl Sim {
     }
 
     /// `SculkShriekerBlockEntity.tryGetPlayer`: the player that is the entity, steers it, or
-    /// owns it as a projectile. An item's owner is not kept.
+    /// threw it as a projectile or an item.
     pub(crate) fn shrieker_player_of(&self, uid: u64) -> Option<ShriekPlayer> {
         let j = self.index_of(uid)?;
         if self.is_player(j) {
@@ -207,8 +207,9 @@ impl Sim {
         if let Some(p) = self.controlling_player_of(j) {
             return Some(ShriekPlayer::Entity(p));
         }
-        if crate::projectile::is_projectile(&self.entities[j])
-            && let Some(o) = self.entities[j].owner.and_then(|o| self.index_of(o))
+        let entity = &self.entities[j];
+        if (crate::projectile::is_projectile(entity) || matches!(entity.kind, crate::EntityKind::Item { .. }))
+            && let Some(o) = entity.owner.and_then(|o| self.index_of(o))
             && self.is_player(o)
         {
             return Some(ShriekPlayer::Entity(o));
@@ -236,6 +237,9 @@ impl Sim {
             (Some(o), _) => self.shrieker_player_of(o),
             (None, Some(Source::Player)) => Some(ShriekPlayer::Hand),
             (None, Some(Source::Entity(u))) => self.shrieker_player_of(u),
+            (None, Some(Source::Retained { owner, .. })) => {
+                owner.and_then(|u| self.index_of(u)).filter(|&j| self.is_player(j)).map(ShriekPlayer::Entity)
+            }
             (None, Some(Source::Other) | None) => None,
         };
         if let Some(p) = player {

@@ -595,6 +595,7 @@ impl Sim {
         let p = self.entities[i].pos;
         let at = [p[0], self.eye_y(i) - hand as f64, p[2]];
         let k = self.spawn_item(at, st, 10);
+        self.set_owner_ref(k, Some(self.entities[i].uid));
         let d = [target[0] - p[0], target[1] - p[1], target[2] - p[2]];
         let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
         let n = if len < 1.0e-5 { [0.0; 3] } else { [d[0] / len, d[1] / len, d[2] / len] };

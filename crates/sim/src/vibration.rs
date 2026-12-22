@@ -176,6 +176,8 @@ impl GameEvent {
 pub enum Source {
     Player,
     Entity(u64),
+    /// The item or projectile that `VibrationInfo` holds even after it leaves the level.
+    Retained { uid: u64, owner: Option<u64>, projectile: bool, dampens: bool },
     Other,
 }
 
@@ -394,9 +396,7 @@ impl Sim {
         if !kind.can_receive_vibration(self, i, containing(from), event, ctx) || self.occluded(from, dest) {
             return;
         }
-        let d = [from[0] - dest[0], from[1] - dest[1], from[2] - dest[2]];
-        let distance = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() as f32;
-        let info = VibrationInfo { event, distance, pos: from, source: ctx.source, owner: self.vibration_owner(ctx.source) };
+        let info = self.vibration_info(event, ctx.source, from, dest);
         let time = self.time as i64;
         if let Some(l) = self.mob_mut(i).vibration.as_mut() {
             select_candidate(l, info, time);
@@ -424,6 +424,7 @@ impl Sim {
             let dest = containing(self.listener_position(i));
             let distance = dist_sqr(origin, dest).sqrt() as f32;
             let kind = self.mob_kind(i);
+            let cur = self.resolve_vibration(cur);
             kind.on_receive_vibration(self, i, origin, cur, distance);
             if self.entities[i].alive
                 && let Some(l) = self.mob_mut(i).vibration.as_mut()
@@ -483,9 +484,7 @@ impl Sim {
     /// `scheduleVibration`, with `VibrationSelector.addCandidate`: the nearest event of a game
     /// time wins, and of two as near the one of higher frequency.
     fn schedule_vibration(&mut self, pos: Pos, event: GameEvent, ctx: Context, from: [f64; 3], dest: [f64; 3]) {
-        let d = [from[0] - dest[0], from[1] - dest[1], from[2] - dest[2]];
-        let distance = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() as f32;
-        let info = VibrationInfo { event, distance, pos: from, source: ctx.source, owner: self.vibration_owner(ctx.source) };
+        let info = self.vibration_info(event, ctx.source, from, dest);
         let time = self.time as i64;
         let Some(l) = self.listening_mut(pos) else { return };
         select_candidate(l, info, time);
@@ -504,6 +503,9 @@ impl Sim {
     /// spectator makes none. A crouching player, cat or ocelot (`isSteppingCarefully`) makes
     /// none in `#minecraft:ignore_vibrations_sneaking`.
     fn valid_source(&self, event: GameEvent, ctx: Context) -> bool {
+        if matches!(ctx.source, Some(Source::Retained { dampens: true, .. })) {
+            return false;
+        }
         if let Some(Source::Entity(uid)) = ctx.source
             && let Some(j) = self.find_entity(uid)
         {
@@ -533,15 +535,42 @@ impl Sim {
         }
     }
 
-    /// `VibrationInfo.getProjectileOwner(entity)`: the owner of the projectile that made it, if
-    /// that owner is about.
-    fn vibration_owner(&self, source: Option<Source>) -> Option<u64> {
-        let Some(Source::Entity(uid)) = source else { return None };
-        let j = self.index_of(uid)?;
-        if !crate::projectile::is_projectile(&self.entities[j]) {
-            return None;
+    /// `VibrationInfo` keeps a reference to the source, not just its id. A thrown item may be
+    /// picked up or a projectile discarded before a sensor passes it on with its click.
+    fn vibration_info(&self, event: GameEvent, source: Option<Source>, from: [f64; 3], dest: [f64; 3]) -> VibrationInfo {
+        let d = [from[0] - dest[0], from[1] - dest[1], from[2] - dest[2]];
+        let distance = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() as f32;
+        let mut source = source;
+        if let Some(Source::Entity(uid)) = source
+            && let Some(j) = self.find_entity(uid)
+        {
+            let e = &self.entities[j];
+            let projectile = crate::projectile::is_projectile(e);
+            if projectile || matches!(e.kind, crate::EntityKind::Item { .. }) {
+                source = Some(Source::Retained { uid, owner: e.owner, projectile, dampens: self.entity_dampens(e) });
+            }
         }
-        self.entities[j].owner.filter(|&o| self.index_of(o).is_some())
+        // Only a projectile has a separate `projectileOwnerUuid`, never a dropped item.
+        let owner = match source {
+            Some(Source::Retained { projectile: true, owner, .. }) => owner.filter(|&o| self.index_of(o).is_some()),
+            _ => None,
+        };
+        VibrationInfo { event, distance, pos: from, source, owner }
+    }
+
+    /// `VibrationInfo.getEntity` and `getProjectileOwner` at receipt: use the source as it is
+    /// now, with the saved projectile owner as a fallback if the current owner cannot be found.
+    fn resolve_vibration(&self, mut info: VibrationInfo) -> VibrationInfo {
+        if let Some(Source::Retained { uid, projectile, .. }) = info.source
+            && let Some(j) = self.index_of(uid)
+        {
+            info.source = Some(Source::Entity(uid));
+            if projectile {
+                info.owner = self.projectile_owner(j).map(|o| self.entities[o].uid).or(info.owner);
+            }
+        }
+        info.owner = info.owner.filter(|&u| self.index_of(u).is_some());
+        info
     }
 
     /// `VibrationSystem.User.canReceiveVibration` of each user; `at` is where the event came from.
@@ -554,6 +583,9 @@ impl Sim {
                     && match ctx.source {
                         Some(Source::Player) => true,
                         Some(Source::Entity(u)) => self.shrieker_player_of(u).is_some(),
+                        Some(Source::Retained { owner, .. }) => {
+                            owner.and_then(|u| self.index_of(u)).is_some_and(|j| self.is_player(j))
+                        }
                         _ => false,
                     }
             }
@@ -612,6 +644,7 @@ impl Sim {
             // `receiveVibration`: the listener's neighbouring chunks are taken to be ticking.
             let origin = containing(cur.pos);
             let distance = dist_sqr(origin, pos).sqrt() as f32;
+            let cur = self.resolve_vibration(cur);
             self.receive_vibration(pos, origin, cur, distance);
             if let Some(l) = self.listening_mut(pos) {
                 l.current = None;

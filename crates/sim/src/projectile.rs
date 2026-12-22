@@ -1188,11 +1188,10 @@ impl Sim {
         }
     }
 
-    /// Makes the entity `owner` (or nobody) the owner of projectile `projectile`, as
-    /// `Projectile.setOwner(Entity)` does, with an arrow's pickup rule. False when there is no such
-    /// projectile.
-    pub fn set_owner(&mut self, projectile: u64, owner: Option<u64>) -> bool {
-        let Some(i) = self.index_of(projectile) else { return false };
+    /// Sets a projectile's owner or a dropped item's thrower. Mirrors `Projectile.setOwner`
+    /// (including an arrow's pickup rule) and `ItemEntity.setThrower`.
+    pub fn set_owner(&mut self, entity: u64, owner: Option<u64>) -> bool {
+        let Some(i) = self.index_of(entity) else { return false };
         let o = owner.and_then(|u| self.index_of(u));
         self.set_projectile_owner(i, o);
         if o.is_none() {
@@ -1201,9 +1200,9 @@ impl Sim {
         true
     }
 
-    /// The owner of projectile `projectile` as its `Owner` tag holds it, by entity id.
-    pub fn owner_of(&self, projectile: u64) -> Option<u64> {
-        self.index_of(projectile).and_then(|i| self.entities[i].owner)
+    /// The projectile's owner or dropped item's thrower, by entity id.
+    pub fn owner_of(&self, entity: u64) -> Option<u64> {
+        self.index_of(entity).and_then(|i| self.entities[i].owner)
     }
 
     /// Whether projectile `projectile` has left its owner (`leftOwner`).
