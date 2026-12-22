@@ -34,7 +34,7 @@ the game's own code, tick by tick; the real game can repeat it as the last check
 Usual way: `world` create -> `act` (draw the machine with `build`, or `blueprint` load a file) -> `look` at the \
 layers -> `act` with a button and `tick`/`until` -> `trace` when something surprises -> `test` the cases that \
 must hold, with `vary` once they pass -> `cost` when it must be cheap to run -> `real` to run the same steps on the real \
-game -> `blueprint` save.
+game -> `blueprint` save, and `build` when a player is to build it by hand.
 
 - Every call names its `world`. Worlds live until the server ends; `world` save, restore and fork are cheap ways to try things.
 - Positions are [x,y,z] in the world, y up, x east, z south. Areas are two corners, both included. The game orders some \

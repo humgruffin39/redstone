@@ -440,6 +440,25 @@ fn a_case_is_tried_in_other_ways_too() {
 }
 
 #[test]
+fn a_design_is_built_by_hand() {
+    let mut c = Client::start(true);
+    c.good("world", json!({ "action": "create", "world": "w" }));
+    // The wire put last sets the observer off, and the piston throws the glass.
+    let ops = json!([{ "do": "build", "at": [0, 64, 0],
+        "legend": { "S": "stone", "O": "observer[facing=south]", "w": "redstone_wire", "P": "piston[facing=east]", "g": "glass" },
+        "layers": [["SS", "S.", "S."], ["Pg", "O.", "w."]] }, { "do": "tick", "n": 40 }]);
+    c.good("act", json!({ "world": "w", "ops": ops }));
+    let build = |order: &str, limit: u32| json!({ "action": "build", "world": "w", "in": [[0, 64, 0], [1, 65, 2]], "order": order, "limit": limit });
+    let found = c.good("blueprint", build("find", 100));
+    has(&found, &["FINE: it ends up and works as designed", " steps", "put observer[facing=south"]);
+    has(&c.good("blueprint", build("find", 1)), &["1 of ", "go on with offset 1"]);
+    let by_layer = c.good("blueprint", build("layers", 100));
+    has(&by_layer, &["NOT as designed", "piston moves at 0 65 0", "scheduled tick of observer"]);
+    c.good("blueprint", build("paste", 100));
+    c.end();
+}
+
+#[test]
 fn work_is_counted_and_compared() {
     let mut c = Client::start(true);
     let hopper = |n: i32| json!([{ "do": "fill", "from": [0, 64, 0], "to": [n - 1, 64, 0], "state": "hopper" }]);
@@ -603,6 +622,21 @@ fn the_real_game_agrees_about_the_machine() {
     let told = c.good("real", json!({ "action": "time", "world": "w", "ticks": 200 }));
     println!("{told}");
     has(&told, &["added by the machine"]);
+    // What a player does to entities, sneaking and with a double chest.
+    c.good("world", json!({ "action": "create", "world": "e" }));
+    let area = json!([[0, 65, 0], [2, 66, 2]]);
+    let ops = json!([{ "do": "fill", "from": [-2, 64, -2], "to": [6, 64, 6], "state": "stone" },
+        { "do": "summon", "entity": "cow", "pos": [1.5, 65, 1.5], "nbt": "{NoAI:1b}" },
+        { "do": "interact", "entity": "cow", "in": area, "item": "bucket" },
+        { "do": "attack", "entity": "cow", "in": area, "item": "iron_sword" },
+        { "do": "set", "at": [5, 65, 0], "state": "chest[facing=north,type=left]" },
+        { "do": "set", "at": [6, 65, 0], "state": "chest[facing=north,type=right]" },
+        { "do": "insert", "at": [5, 65, 0], "item": "stone", "count": 1729 },
+        { "do": "use", "at": [5, 65, 0], "item": "stone", "sneak": true }, { "do": "tick", "n": 40 }]);
+    has(&c.good("act", json!({ "world": "e", "changes": 0, "ops": ops })), &["9 done"]);
+    let told = c.good("real", json!({ "action": "compare", "world": "e" }));
+    println!("{told}");
+    assert!(told.starts_with("AGREE"), "{told}");
     has(&c.good("real", json!({ "action": "status" })), &["the real game runs"]);
     has(&c.good("real", json!({ "action": "stop" })), &["stopped"]);
     c.end();

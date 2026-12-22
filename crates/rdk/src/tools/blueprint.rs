@@ -2,7 +2,7 @@ use super::{Tool, area, axis, boolean, integer, object, parse, pos, string};
 use crate::app::App;
 use crate::show;
 use anyhow::{Context, Result, bail};
-use rdk_bench::Op;
+use rdk_bench::{Op, build};
 use rdk_core::data::GameData;
 use rdk_core::transform::{Mirror, Placement, Rotation, Style, Turn};
 use rdk_core::{Area, Axis, BlockState, Pos, StatePattern, Volume};
@@ -21,7 +21,11 @@ pub const TOOL: Tool = Tool {
         holds and, when asked, its `layers` as a drawing or the `materials` to build it; of a folder, which files are in it. `load` pastes one into a world with its lowest corner at `at`, with items and entities and without any update, so \
         nothing runs until something acts on it. `save` writes an area of a world, making the folder if there is none. `compare` tells how an \
         area of a world, or the file `with`, differs from the file, however it is moved or turned. `draw` makes a PNG picture `to` \
-        of a file or an area of a world, from a corner or, with `axis`, slice by slice. Files of older game versions may name blocks \
+        of a file or an area of a world, from a corner or, with `axis`, slice by slice. `build` finds the \
+        order in which a player can put the blocks of a file, or of an area of a world, one by one from places to stand at, so that nothing \
+        starts, breaks or ends up otherwise on the way; then it builds that in a new world and tells how the outcome and each lever and button \
+        differ from the design. With `order` it tries another way in place of finding one: `layers`, from the ground up, or `paste`, all at once \
+        with no update, and tells what goes wrong. Files of older game versions may name blocks \
         this game does not know: `real` with `upgrade` converts them whole, `replace` only renames blocks.",
     schema,
     reads: false,
@@ -32,9 +36,9 @@ fn schema() -> Value {
     object(
         &["action"],
         json!({
-            "action": { "type": "string", "enum": ["info", "load", "save", "compare", "draw"] },
+            "action": { "type": "string", "enum": ["info", "load", "save", "compare", "draw", "build"] },
             "path": string("the file, best as an absolute path; for info also a folder"),
-            "world": string("the world's name; for compare and draw, in place of a file"),
+            "world": string("the world's name; for compare, draw and build, in place of a file"),
             "at": pos("for load: where the lowest north-west corner goes; [0,64,0] by default"),
             "rotate": { "type": "string", "enum": ["none", "cw90", "cw180", "ccw90"], "description": "for load, seen from above" },
             "mirror": { "type": "string", "enum": ["none", "x", "z"], "description": "for load, before turning: the axis that is flipped" },
@@ -45,7 +49,9 @@ fn schema() -> Value {
                 "additionalProperties": { "type": "string" },
                 "description": "for load: blocks to exchange, {\"chain\": \"iron_chain\"}; properties both have are kept, `air` leaves them out"
             },
-            "in": area("for save, compare and draw: the area of the world"),
+            "in": area("for save, compare, draw and build: the area of the world"),
+            "order": { "type": "string", "enum": ["find", "layers", "paste"], "description": "for build: how; find by default" },
+            "offset": integer("for build: how many lines of the steps to leave out"),
             "layers": area("for info: what to draw as text; the file's lowest corner is [0,0,0]"),
             "axis": axis(),
             "cells": integer("for info: the most blocks to draw; 6000 by default, 60000 at most"),
@@ -54,7 +60,7 @@ fn schema() -> Value {
             "to": string("for draw: the .png to write"),
             "name": string("for save: the name in the file"),
             "overwrite": boolean("replace a file that is there"),
-            "limit": integer("for info: how many kinds of block to list, 25 by default; for compare: how many places, 10 by default")
+            "limit": integer("for info: how many kinds of block to list, 25 by default; for compare: how many places, 10 by default; for build: how many lines of the steps, 100 by default")
         }),
     )
 }
@@ -86,6 +92,19 @@ struct Args {
     #[serde(default)]
     overwrite: bool,
     limit: Option<usize>,
+    offset: Option<usize>,
+    #[serde(default)]
+    order: Order,
+}
+
+/// How `build` puts the blocks.
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Order {
+    #[default]
+    Find,
+    Layers,
+    Paste,
 }
 
 fn exact() -> Style {
@@ -100,6 +119,7 @@ enum Action {
     Save,
     Compare,
     Draw,
+    Build,
 }
 
 fn run(app: &mut App, args: Value) -> Result<String> {
@@ -187,6 +207,17 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             };
             Ok(compare::compare(&expected, &actual, &opts).text(a.limit.unwrap_or(10)).trim_end().to_string())
         }
+        Action::Build => {
+            let design = match a.area {
+                Some(area) => world_volume(app, world()?, area)?,
+                None => open(&path?)?.volume,
+            };
+            let blocks = design.count_solid();
+            if blocks > MOST_BUILT {
+                bail!("that has {blocks} blocks, and {MOST_BUILT} is the most that is tried: build it part by part");
+            }
+            build(&app.data()?, &design, a.order, a.offset.unwrap_or(0), a.limit.unwrap_or(100))
+        }
         Action::Draw => {
             let to = rdk_real::expand(a.to.as_deref().context("`to` names the picture to write")?);
             if to.extension().is_none_or(|e| e != "png") {
@@ -243,6 +274,31 @@ fn world_volume(app: &mut App, world: &str, area: Area) -> Result<Volume> {
         bail!("that area has {} blocks; 100000000 is the most", area.volume());
     }
     app.bench(world)?.world.volume(area)
+}
+
+/// The most blocks of a design that is built by hand.
+const MOST_BUILT: usize = 5000;
+
+/// Builds a design by hand in a new world and tells the steps and what became of it.
+fn build(data: &Arc<GameData>, design: &Volume, order: Order, offset: usize, most: usize) -> Result<String> {
+    let opts = build::Options::default();
+    let (steps, done) = match order {
+        Order::Find => {
+            let plan = build::plan(data, design, &opts)?;
+            (Some(plan.text()), build::replay(data, design, &plan.steps, &opts)?)
+        }
+        Order::Layers => (None, build::rehearse(data, design, &build::by_layer(design), &opts)?),
+        Order::Paste => (None, build::paste(data, design, &opts)?),
+    };
+    let mut out =
+        String::from(if done.is_same() { "FINE: it ends up and works as designed" } else { "NOT as designed" });
+    out += &format!("\n{}", done.text().trim_end());
+    if let Some(steps) = steps {
+        let lines: Vec<&str> = steps.trim_end().lines().collect();
+        let shown: Vec<&str> = lines.iter().skip(offset).take(most).copied().collect();
+        out += &format!("\n{}{}", shown.join("\n"), super::more(shown.len(), offset, lines.len()));
+    }
+    Ok(out)
 }
 
 /// The part of `a` inside `whole`.
