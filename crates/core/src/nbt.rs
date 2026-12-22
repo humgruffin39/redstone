@@ -118,13 +118,13 @@ pub fn snbt_prefix(text: &str) -> Result<(Nbt, usize)> {
     Ok((v, p.i))
 }
 
-/// `NbtUtils.compareNbt(want, have, true)`: every tag of `want` is in `have`; a list's items
-/// each match one of `have`'s.
+/// `NbtUtils.compareNbt(want, have, true)`: every tag of `want` is in `have`; a list has
+/// no more items than `have`'s, and each matches one of them.
 pub fn subset(want: &Nbt, have: &Nbt) -> bool {
     match (want, have) {
         (Nbt::Compound(w), Nbt::Compound(h)) => w.iter().all(|(k, v)| h.get(k).is_some_and(|hv| subset(v, hv))),
         (Nbt::List(w), Nbt::List(h)) if w.is_empty() => h.is_empty(),
-        (Nbt::List(w), Nbt::List(h)) => w.iter().all(|x| h.iter().any(|y| subset(x, y))),
+        (Nbt::List(w), Nbt::List(h)) => w.len() <= h.len() && w.iter().all(|x| h.iter().any(|y| subset(x, y))),
         _ => want == have,
     }
 }
@@ -290,5 +290,14 @@ mod snbt_tests {
         assert_eq!(from_snbt(&to_snbt(&v)).unwrap(), v);
         assert_eq!(path(&v, &["a"]), Some(&Nbt::Byte(1)));
         assert_eq!(path(&v, &["d"]), Some(&Nbt::String("x\"y".into())));
+    }
+
+    /// `NbtUtils.compareNbt`: a longer list is never part of a shorter one.
+    #[test]
+    fn a_list_is_no_part_of_a_shorter_one() {
+        let part = |want: &str, have: &str| subset(&from_snbt(want).unwrap(), &from_snbt(have).unwrap());
+        assert!(part("[1,2]", "[2,3,1]") && part("[1,1]", "[1,2]") && part("[]", "[]"));
+        assert!(!part("[1,1]", "[1]") && !part("[]", "[1]") && !part("[4]", "[1,2]"));
+        assert!(!part("{a:[{b:1},{b:1}]}", "{a:[{b:1,c:2}]}"));
     }
 }
