@@ -2,7 +2,7 @@
 //! `MinecraftServer.tickChildren` runs them.
 
 use rdk_core::data::GameData;
-use rdk_core::{BlockState, Pos};
+use rdk_core::{Area, BlockState, Pos};
 use rdk_sim::{Dimension, Levels, MobOptions, Rules, Sim};
 use std::sync::{Arc, OnceLock};
 
@@ -133,6 +133,22 @@ fn the_server_s_state_is_seen_in_every_level() {
     // `canHaveWeather` is false there, so its rain level never moves.
     assert_eq!(levels.level(TheNether).weather().rain_level, 0.0);
     assert_eq!(levels.level(TheNether).clock(), 18001);
+}
+
+/// Causes are kept once for all levels, and so is how many of them were let go.
+#[test]
+fn causes_let_go_in_one_level_are_gone_in_all() {
+    let mut levels = levels();
+    let sim = levels.level(Overworld);
+    sim.trace_causes(true);
+    run(sim, "setblock 0 1 0 stone");
+    sim.forget_causes(0);
+    let nether = levels.level(TheNether);
+    nether.watch(vec![Area::new(Pos::ZERO, Pos::new(9, 9, 9))]);
+    run(nether, "setblock 3 1 3 stone");
+    let id = nether.take_changes()[0].cause.expect("a traced change");
+    assert_eq!(nether.why(id)[0].pos, Pos::new(3, 1, 3));
+    assert_eq!(levels.level(Overworld).why(id)[0].pos, Pos::new(3, 1, 3));
 }
 
 /// `ServerFunctionManager.getGameLoopSender` stands in the overworld, whichever level is looked
