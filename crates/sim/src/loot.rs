@@ -112,6 +112,13 @@ struct Picked<'v> {
     only: Option<usize>,
 }
 
+/// Where an entry that `LootPoolEntryContainer.expand` gives goes: kept for a pool to draw from,
+/// or made into stacks at once, before the next entry is tested.
+enum Expanded<'a, 'v> {
+    Kept(&'a mut Vec<Picked<'v>>),
+    Made(&'a mut Vec<Stack>),
+}
+
 /// The enchantment engine's name for the table's generator; using it counts as a draw.
 fn loot_rng(cx: &mut Ctx) -> crate::enchant::Rng {
     cx.drew = true;
@@ -436,7 +443,7 @@ impl Sim {
     fn loot_add_random(&mut self, pool: &Value, cx: &mut Ctx, mods: &[&Value], out: &mut Vec<Stack>) {
         let mut valid: Vec<Picked> = Vec::new();
         for e in pool.get("entries").and_then(Value::as_array).into_iter().flatten() {
-            self.loot_expand(e, cx, &[], &mut valid);
+            self.loot_expand(e, cx, &[], &mut Expanded::Kept(&mut valid));
         }
         let luck = cx.params.luck;
         let weight = |e: &Value| {
@@ -471,7 +478,7 @@ impl Sim {
 
     /// `LootPoolEntryContainer.expand`: the single entries this one gives, each with the modifiers
     /// of the composites it sits in, innermost first. Returns whether it ran.
-    fn loot_expand<'v>(&mut self, e: &'v Value, cx: &mut Ctx, outer: &[&'v Value], out: &mut Vec<Picked<'v>>) -> bool {
+    fn loot_expand<'v>(&mut self, e: &'v Value, cx: &mut Ctx, outer: &[&'v Value], out: &mut Expanded<'_, 'v>) -> bool {
         if let Some(c) = e.get("condition")
             && !self.loot_test(c, cx)
         {
@@ -489,11 +496,13 @@ impl Sim {
                 }
                 false
             }
+            // `EntryGroup.compose`: a group of one is that entry, and passes when it does.
             "group" => {
+                let mut passed = true;
                 for c in children() {
-                    self.loot_expand(c, cx, &mods, out);
+                    passed = self.loot_expand(c, cx, &mods, out);
                 }
-                true
+                passed || children().count() > 1
             }
             "sequence" => {
                 for c in children() {
@@ -507,21 +516,40 @@ impl Sim {
             // of this entry's weight.
             kind @ ("tag" | "loot_table") if e.get("expand").and_then(Value::as_bool) == Some(true) => {
                 let n = if kind == "tag" { self.loot_tag_items(e, cx).len() } else { self.loot_nested(e, cx).len() };
-                out.extend((0..n).map(|i| Picked { entry: e, mods: mods.clone(), only: Some(i) }));
+                for i in 0..n {
+                    self.loot_expanded(Picked { entry: e, mods: mods.clone(), only: Some(i) }, cx, out);
+                }
                 true
             }
             _ => {
-                out.push(Picked { entry: e, mods, only: None });
+                self.loot_expanded(Picked { entry: e, mods, only: None }, cx, out);
                 true
             }
         }
     }
 
-    /// The items a `tag` entry names: its `items`, a `HolderSet`, a tag's in registry order.
+    /// The consumer `expand` hands an entry to.
+    fn loot_expanded<'v>(&mut self, p: Picked<'v>, cx: &mut Ctx, out: &mut Expanded<'_, 'v>) {
+        match out {
+            Expanded::Kept(l) => l.push(p),
+            Expanded::Made(l) => self.loot_create(&p, cx, l),
+        }
+    }
+
+    /// The items a `tag` entry names: its `items`, a `HolderSet`, a tag's in the tag's order.
     fn loot_tag_items(&self, e: &Value, cx: &mut Ctx) -> Vec<String> {
         match e.get("items") {
             Some(Value::String(t)) if t.starts_with('#') => {
-                self.p.data.items.iter().filter(|i| i.has_tag(&t[1..])).map(|i| i.id.clone()).collect()
+                let known = self.p.data.registry_tags.get("minecraft:item").and_then(|m| m.get(&t[1..]));
+                if let Some(ids) = known {
+                    return ids.clone();
+                }
+                let ids: Vec<String> =
+                    self.p.data.items.iter().filter(|i| i.has_tag(&t[1..])).map(|i| i.id.clone()).collect();
+                if ids.len() > 1 {
+                    cx.unknown.push(format!("the order of the item tag {t}, which the game data does not have; dump it again"));
+                }
+                ids
             }
             Some(Value::String(id)) => vec![id.clone()],
             Some(Value::Array(l)) => l.iter().map(text).collect(),
@@ -613,6 +641,17 @@ impl Sim {
         }
     }
 
+    /// The options a modifier draws from, a `HolderSet` of `registry`; a tag that the game data
+    /// lacks is unknown.
+    pub(crate) fn loot_options(&self, options: &Value, registry: &str, cx: &mut Ctx) -> Vec<String> {
+        if let Some(tag) = options.as_str().and_then(|s| s.strip_prefix('#'))
+            && !self.p.data.registry_tags.get(registry).is_some_and(|m| m.contains_key(tag))
+        {
+            cx.unknown.push(format!("the {} tag #{tag}, which the game data does not have; dump it again", short(registry)));
+        }
+        self.holder_list(Some(options), registry)
+    }
+
     pub(crate) fn loot_stack(&self, id: &str, count: i32) -> Stack {
         let max = self.p.data.item(id).map_or(64, |i| i.max_stack);
         Stack { item: id.to_string(), count: count.max(0) as u32, max, components: None }
@@ -628,15 +667,11 @@ impl Sim {
         out.push(st);
     }
 
-    /// The entries of `set_contents`: each expanded and made, with no weight drawn.
+    /// The entries of `set_contents`: each made as it is expanded, with no weight drawn.
     pub(crate) fn loot_entries(&mut self, entries: Option<&Value>, cx: &mut Ctx) -> Vec<Stack> {
         let mut raw = Vec::new();
         for e in entries.and_then(Value::as_array).into_iter().flatten() {
-            let mut picked = Vec::new();
-            self.loot_expand(e, cx, &[], &mut picked);
-            for p in &picked {
-                self.loot_create(p, cx, &mut raw);
-            }
+            self.loot_expand(e, cx, &[], &mut Expanded::Made(&mut raw));
         }
         let mut out = Vec::new();
         for st in raw {
@@ -728,7 +763,7 @@ impl Sim {
                         let per = f.get("count").map_or(0.0, |v| self.loot_float_number(v, cx));
                         let addition = level as f32 * per;
                         // `Math.round(float)`.
-                        *count += (addition + 0.5).floor() as i32;
+                        *count += (addition as f64 + 0.5).floor() as i32;
                         if let Some(limit) = f.get("limit").and_then(Value::as_i64).filter(|l| *l > 0) {
                             *count = (*count).min(limit as i32);
                         }
@@ -741,7 +776,8 @@ impl Sim {
                 let lo = limit.and_then(|l| l.get("min")).map(|v| self.loot_number(v, cx));
                 let hi = limit.and_then(|l| l.get("max")).map(|v| self.loot_number(v, cx));
                 *count = match (lo, hi) {
-                    (Some(lo), Some(hi)) => (*count).clamp(lo, hi.max(lo)),
+                    // `Mth.clamp`: the upper bound holds when the two cross.
+                    (Some(lo), Some(hi)) => (*count).max(lo).min(hi),
                     (Some(lo), None) => (*count).max(lo),
                     (None, Some(hi)) => (*count).min(hi),
                     (None, None) => *count,
@@ -793,7 +829,7 @@ impl Sim {
                 let book = st.item == "minecraft:book";
                 let check = !book && f.get("only_compatible").and_then(Value::as_bool).unwrap_or(true);
                 let options = match f.get("options") {
-                    Some(o) => self.holder_list(Some(o), "minecraft:enchantment"),
+                    Some(o) => self.loot_options(o, "minecraft:enchantment", cx),
                     None => self.p.data.enchantments.list.iter().map(|e| e.id.clone()).collect(),
                 };
                 let fits: Vec<String> = options.into_iter().filter(|id| !check || self.ench_supported_item(id, &st.item)).collect();
@@ -823,7 +859,7 @@ impl Sim {
             "enchant_with_levels" => {
                 let cost = f.get("levels").map_or(0, |v| self.loot_number(v, cx));
                 let options = match f.get("options") {
-                    Some(o) => self.holder_list(Some(o), "minecraft:enchantment"),
+                    Some(o) => self.loot_options(o, "minecraft:enchantment", cx),
                     None => self.p.data.enchantments.list.iter().map(|e| e.id.clone()).collect(),
                 };
                 let r = loot_rng(cx);
@@ -876,7 +912,7 @@ impl Sim {
             // `SetRandomPotionFunction`: one of the options, or of every potion.
             "set_random_potion" => {
                 let options = match f.get("options") {
-                    Some(o) => self.holder_list(Some(o), "minecraft:potion"),
+                    Some(o) => self.loot_options(o, "minecraft:potion", cx),
                     None => self.p.data.potions.clone(),
                 };
                 if !options.is_empty() {
@@ -941,8 +977,8 @@ impl Sim {
             // `SetEnchantmentsFunction`: each level set (or added to what it has), within 0 and
             // 255; a book becomes an enchanted book with its count.
             "set_enchantments" => {
-                if st.item == "minecraft:book" {
-                    st.item = "minecraft:enchanted_book".into();
+                if st.item == "minecraft:book" && *count > 0 {
+                    self.transmute(st, "minecraft:enchanted_book");
                 }
                 let add = f.get("add").and_then(Value::as_bool).unwrap_or(false);
                 let have = crate::enchant::item_enchantments(Some(&Stack { count: 1, ..st.clone() }));
@@ -1279,7 +1315,7 @@ impl Sim {
             // `Math.round(float)`.
             "round" => {
                 let f = self.ctx_float(&field("input"), cx)?;
-                Ok(if f.is_nan() { 0.0 } else { ((f + 0.5f32).floor() as i32) as f32 })
+                Ok(if f.is_nan() { 0.0 } else { ((f as f64 + 0.5).floor() as i32) as f32 })
             }
             "truncate" => {
                 let f = self.ctx_float(&field("input"), cx)? as f64;
@@ -1447,6 +1483,10 @@ impl Sim {
             }
             // `TimeCheck`: the clock's total ticks, modulo the period.
             "time_check" => {
+                if let Some(clock) = c.get("clock").and_then(Value::as_str).filter(|k| short(k) != "overworld") {
+                    cx.unknown.push(format!("the time of the clock {clock}"));
+                    return false;
+                }
                 let mut t = self.clock() as i64;
                 if let Some(period) = c.get("period").and_then(Value::as_i64).filter(|p| *p != 0) {
                     t %= period;
@@ -1829,6 +1869,8 @@ mod tests {
             (json!({"type": "minecraft:floor", "input": -1.5}), -2.0),
             (json!({"type": "minecraft:round", "input": 2.5}), 3.0),
             (json!({"type": "minecraft:round", "input": -2.5}), -2.0),
+            // The float below a half, to which adding a half in floats gives 1.
+            (json!({"type": "minecraft:round", "input": 0.49999997}), 0.0),
             (json!({"type": "minecraft:truncate", "input": -1.7}), -1.0),
             (json!({"type": "minecraft:mod", "left": 5, "right": 0}), 0.0),
             (json!({"type": "minecraft:div", "left": 1, "right": 0}), 0.0),
@@ -1861,6 +1903,106 @@ mod tests {
         let mut after = sim.random.clone();
         assert_eq!(int(&mut sim, json!({"type": "minecraft:uniform", "min": 4, "max": 4})), 4);
         assert_eq!(sim.random.next_int(1000), after.next_int(1000));
+    }
+
+    fn entries(sim: &mut Sim, v: Value) -> (Vec<(String, u32)>, Vec<String>) {
+        let params = LootParams::origin(Pos::new(0, 0, 0));
+        let mut cx = Sim::loot_context(&params, None);
+        let got = sim.loot_entries(Some(&v), &mut cx);
+        (got.into_iter().map(|s| (s.item, s.count)).collect(), cx.unknown)
+    }
+
+    /// `EntryGroup.compose`: one child stands for the group, so `alternatives` goes on when it
+    /// fails; a group of two always passes.
+    #[test]
+    fn a_group_of_one_passes_when_its_entry_does() {
+        let mut sim = new_sim();
+        let never = json!({ "type": "minecraft:item", "name": "minecraft:egg", "condition": { "type": "minecraft:any_of", "terms": [] } });
+        let stone = json!({ "type": "minecraft:item", "name": "minecraft:stone" });
+        let of = |group: Value| {
+            json!([{ "type": "minecraft:alternatives", "children": [{ "type": "minecraft:group", "children": group }, stone] }])
+        };
+        let one = entries(&mut sim, of(json!([never])));
+        assert_eq!(one, (vec![("minecraft:stone".to_string(), 1)], Vec::new()));
+        assert_eq!(entries(&mut sim, of(json!([never, never]))), (Vec::new(), Vec::new()));
+    }
+
+    /// `SetContainerContents.run` makes each stack inside `expand`, so a group's second entry is
+    /// tested after its first one's modifiers have drawn.
+    #[test]
+    fn contents_are_made_as_they_are_expanded() {
+        for seed in 0..16 {
+            let mut sim = new_sim();
+            sim.seed(seed);
+            let mut r = sim.random.clone();
+            let mut want = vec![("minecraft:stone".to_string(), r.next_int(16) as u32 + 1)];
+            if r.next_float() < 0.5 {
+                want.push(("minecraft:egg".to_string(), 1));
+            }
+            let count = json!({ "type": "minecraft:set_count", "count": { "type": "minecraft:uniform", "min": 1, "max": 16 } });
+            let got = entries(&mut sim, json!([{ "type": "minecraft:group", "children": [
+                { "type": "minecraft:item", "name": "minecraft:stone", "modifier": count },
+                { "type": "minecraft:item", "name": "minecraft:egg", "condition": { "type": "minecraft:random_chance", "chance": 0.5 } }
+            ] }]));
+            assert_eq!(got, (want, Vec::new()), "seed {seed}");
+        }
+    }
+
+    /// A tag entry goes through the tag in its own order; data without the order says so.
+    #[test]
+    fn a_tag_entry_keeps_the_tags_order() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+        let mut data = rdk_core::data::GameData::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
+        // `mangrove_propagule` comes before `azalea` among the items, and after it in the tag.
+        let order = ["minecraft:azalea", "minecraft:mangrove_propagule"].map(str::to_string).to_vec();
+        data.registry_tags.entry("minecraft:item".into()).or_default().insert("minecraft:saplings".into(), order.clone());
+        data.registry_tags.get_mut("minecraft:item").unwrap().remove("minecraft:mushrooms");
+        let data = std::sync::Arc::new(data);
+        let mut sim = Sim::new(data.clone(), crate::Rules::detect(&data));
+        let tag = |t: &str| json!([{ "type": "minecraft:tag", "items": t, "expand": true }]);
+        let (got, unknown) = entries(&mut sim, tag("#minecraft:saplings"));
+        assert_eq!((got.into_iter().map(|g| g.0).collect::<Vec<_>>(), unknown), (order, Vec::new()));
+        let (got, unknown) = entries(&mut sim, tag("#minecraft:mushrooms"));
+        assert!(got.len() > 1 && unknown.iter().all(|u| u.contains("#minecraft:mushrooms")) && !unknown.is_empty(), "{got:?} {unknown:?}");
+    }
+
+    fn modify(sim: &mut Sim, f: Value, item: &str, n: i32) -> (Stack, Vec<String>) {
+        let params = LootParams::origin(Pos::new(0, 0, 0));
+        let mut cx = Sim::loot_context(&params, None);
+        let mut st = sim.loot_stack(item, n);
+        sim.context_apply(&f, &mut st, &mut cx);
+        (st, cx.unknown)
+    }
+
+    /// `Mth.clamp` is `min(max(value, min), max)`.
+    #[test]
+    fn a_count_limit_whose_bounds_cross_gives_the_upper() {
+        let mut sim = new_sim();
+        let f = json!({ "type": "minecraft:limit_count", "limit": { "min": 5, "max": 2 } });
+        assert_eq!(modify(&mut sim, f, "minecraft:stone", 9).0.count, 2);
+    }
+
+    /// `transmuteCopy(ENCHANTED_BOOK)`: enchanted books do not stack.
+    #[test]
+    fn an_enchanted_book_made_from_a_book_stacks_to_one() {
+        let mut sim = new_sim();
+        let f = json!({ "type": "minecraft:set_enchantments", "enchantments": { "minecraft:sharpness": 1 } });
+        let (st, _) = modify(&mut sim, f, "minecraft:book", 2);
+        assert_eq!((st.item.as_str(), st.count, st.max), ("minecraft:enchanted_book", 2, 1));
+    }
+
+    #[test]
+    fn options_the_data_lacks_are_noted() {
+        let mut sim = new_sim();
+        for kind in ["enchant_randomly", "enchant_with_levels", "set_random_potion", "set_instrument"] {
+            let f = json!({ "type": format!("minecraft:{kind}"), "options": "#rdk:nowhere", "levels": 5 });
+            let (_, unknown) = modify(&mut sim, f, "minecraft:book", 1);
+            assert!(unknown.iter().any(|u| u.contains("#rdk:nowhere")), "{kind}: {unknown:?}");
+        }
+        let params = LootParams::origin(Pos::new(0, 0, 0));
+        let mut cx = Sim::loot_context(&params, None);
+        let c = json!({ "type": "minecraft:time_check", "clock": "minecraft:the_end", "value": 0 });
+        assert!(!sim.context_test(&c, &mut cx) && cx.unknown.len() == 1);
     }
 
     /// `DyedItemColor.applyDyes`: one red dye on undyed leather is red's diffuse color.

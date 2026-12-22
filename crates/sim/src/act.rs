@@ -72,7 +72,9 @@ impl Sim {
                 if inv.brew.time > 0 {
                     inv.brew.ingredient = inv.items.get(3).cloned().flatten().map(|st| st.item);
                 }
+                inv.brew.total_time = int(get("total_brew_time")).unwrap_or(400) as i32;
                 inv.brew.fuel = int(get("Fuel")).unwrap_or(0) as i32;
+                inv.brew.total_fuel = int(get("total_fuel")).unwrap_or(20) as i32;
                 inv.brew.speed = match get("speed_multiplier") {
                     Some(Nbt::Float(f)) => *f,
                     _ => 1.0,

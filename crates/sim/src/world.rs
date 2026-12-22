@@ -237,8 +237,12 @@ pub struct Inventory {
 pub struct Brew {
     /// `brewTime`: ticks left of the brew under way, or 0.
     pub time: i32,
+    /// `totalBrewTime`: what `time` began at.
+    pub total_time: i32,
     /// `fuel`: brews left before more fuel is taken.
     pub fuel: i32,
+    /// `totalFuel`: what `fuel` began at.
+    pub total_fuel: i32,
     /// `speedMultiplier`.
     pub speed: f32,
     /// `ingredient`: the ingredient the brew under way started with.

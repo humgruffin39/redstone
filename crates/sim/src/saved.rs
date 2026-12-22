@@ -169,7 +169,9 @@ impl Sim {
                     }
                     "brewing_stand" => {
                         put("BrewTime", Nbt::Int(inv.brew.time));
+                        put("total_brew_time", Nbt::Int(inv.brew.total_time));
                         put("Fuel", Nbt::Int(inv.brew.fuel));
+                        put("total_fuel", Nbt::Int(inv.brew.total_fuel));
                         put("speed_multiplier", Nbt::Float(inv.brew.speed));
                     }
                     "furnace" | "smoker" | "blast_furnace" => {
@@ -655,4 +657,33 @@ fn saved_effect(e: &crate::living::EffectInstance) -> Nbt {
         m.insert("hidden_effect".into(), saved_effect(h));
     }
     Nbt::Compound(m)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn new_sim() -> Sim {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
+        let data = std::sync::Arc::new(rdk_core::data::GameData::from_json(&text).expect("game data"));
+        Sim::new(data.clone(), crate::Rules::detect(&data))
+    }
+
+    /// `BrewingStandBlockEntity.serverTick` keeps what the fuel began at, which
+    /// `saveAdditional` writes.
+    #[test]
+    fn a_brewing_stand_saves_what_its_fuel_began_at() {
+        let mut sim = new_sim();
+        let pos = Pos::new(1, 2, 3);
+        let s = sim.p.data.block_index("minecraft:brewing_stand").map(|b| sim.p.default_of(b)).unwrap();
+        sim.put(pos, s);
+        let powder = sim.stack_of("minecraft:blaze_powder");
+        let Some(Data::Container(inv)) = sim.bes.get_mut(pos).map(|b| &mut b.data) else { panic!() };
+        inv.items[4] = Some(powder);
+        let uses = sim.p.data.item("minecraft:blaze_powder").and_then(|i| i.brewing_fuel).expect("a fuel").0;
+        sim.brewing_tick(pos, s);
+        let m = sim.saved_block_entity_data(sim.bes.get(pos).unwrap(), s);
+        assert_eq!((&m["Fuel"], &m["total_fuel"], &m["total_brew_time"]), (&Nbt::Int(uses), &Nbt::Int(uses), &Nbt::Int(0)));
+    }
 }

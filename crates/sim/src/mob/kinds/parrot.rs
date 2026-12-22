@@ -246,6 +246,11 @@ fn parrot_food(sim: &Sim, s: &Stack) -> bool {
 }
 
 impl MobKind for Parrot {
+    /// `canBeABaby`: never.
+    fn can_be_a_baby(&self) -> bool {
+        false
+    }
+
     /// `Parrot.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let float = FloatGoal::new(sim, i);

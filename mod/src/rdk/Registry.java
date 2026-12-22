@@ -144,7 +144,8 @@ final class Registry {
         registryTags.add("minecraft:loot_table", tagsOf(net.minecraft.core.registries.Registries.LOOT_TABLE));
         registryTags.add("minecraft:worldgen/biome", tagsOf(net.minecraft.core.registries.Registries.BIOME));
         registryTags.add("minecraft:worldgen/structure", tagsOf(net.minecraft.core.registries.Registries.STRUCTURE));
-        // Blocks carry their tags already; this keeps the order a tag is drawn from in.
+        // Items and blocks carry their tags already; these keep the order a tag is drawn from in.
+        registryTags.add("minecraft:item", tagsOf(net.minecraft.core.registries.Registries.ITEM));
         registryTags.add("minecraft:block", tagsOf(net.minecraft.core.registries.Registries.BLOCK));
         o.add("registry_tags", registryTags);
         JsonArray faces = new JsonArray();

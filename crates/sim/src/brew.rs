@@ -38,6 +38,7 @@ impl Sim {
             && let Some((uses, speed)) = self.p.data.item(&fuel.item).and_then(|i| i.brewing_fuel)
         {
             b.fuel = uses;
+            b.total_fuel = uses;
             b.speed = speed;
             let rem = self.p.data.item(&fuel.item).and_then(|i| i.remainder.clone());
             let left = Stack { count: fuel.count - 1, ..fuel };
@@ -65,6 +66,7 @@ impl Sim {
             let speed = if b.speed > 0.0 { b.speed } else { 1.0 };
             b.fuel -= 1;
             b.time = (400.0f32 / speed).ceil() as i32;
+            b.total_time = b.time;
             b.ingredient = items[3].as_ref().map(|i| i.item.clone());
             changed = true;
         }

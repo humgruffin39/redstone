@@ -428,6 +428,14 @@ impl Sim {
         Some(self.saved_entity(j))
     }
 
+    /// `ItemStack.transmuteCopy`: `st` becomes `item` with the same changes to its components.
+    pub(crate) fn transmute(&self, st: &mut Stack, item: &str) {
+        let made = self.loot_stack(item, 1);
+        let max = component(st, "minecraft:max_stack_size").as_ref().and_then(nbt_int);
+        st.max = max.map_or(made.max, |n| n.max(1) as u32);
+        st.item = made.item;
+    }
+
     /// `ItemAttributeModifiers.withModifierAdded`: in place of one of the same attribute and id.
     fn add_attribute(list: &mut Vec<Nbt>, attribute: &str, id: &str, entry: Map) {
         let is = |m: &Map, k: &str, want: &str| matches!(m.get(k), Some(Nbt::String(s)) if short(s) == short(want));
@@ -536,10 +544,7 @@ impl Sim {
                     *count = 0;
                     return;
                 }
-                let made = self.loot_stack(str_of("item").unwrap_or("minecraft:air"), 1);
-                let max = component(st, "minecraft:max_stack_size").as_ref().and_then(nbt_int);
-                st.max = max.map_or(made.max, |n| n.max(1) as u32);
-                st.item = made.item;
+                self.transmute(st, str_of("item").unwrap_or("minecraft:air"));
             }
             "set_loot_table" => {
                 if empty {
@@ -554,14 +559,16 @@ impl Sim {
             }
             "set_ominous_bottle_amplifier" => {
                 let n = f.get("amplifier").map_or(0, |v| self.context_int(v, cx)).clamp(0, 4);
-                set_component(st, "minecraft:ominous_bottle_amplifier", Nbt::Int(n));
+                if n == 0 && st.item == "minecraft:ominous_bottle" {
+                    // The item's own.
+                    remove_component(st, "minecraft:ominous_bottle_amplifier");
+                } else {
+                    set_component(st, "minecraft:ominous_bottle_amplifier", Nbt::Int(n));
+                }
             }
             "set_instrument" => {
-                let options = self.holder_list(f.get("options"), "minecraft:instrument");
+                let options = f.get("options").map_or(Vec::new(), |o| self.loot_options(o, "minecraft:instrument", cx));
                 if options.is_empty() {
-                    if str_of("options").is_some_and(|o| o.starts_with('#')) {
-                        cx.unknown.push("an instrument tag the game data does not have".to_string());
-                    }
                     return;
                 }
                 // RANDOM: `HolderSet.getRandomElement`, `Util.getRandomSafe`.
@@ -569,7 +576,12 @@ impl Sim {
                 set_component(st, "minecraft:instrument", Nbt::String(options[k].clone()));
             }
             "set_fireworks" => {
-                let mut m = compound(st, "minecraft:fireworks");
+                // A rocket's own is a flight of one and no explosions.
+                let own = crate::component_check::empty_default(&st.item, "minecraft:fireworks");
+                let mut m = match component(st, "minecraft:fireworks").or_else(|| own.clone()) {
+                    Some(Nbt::Compound(m)) => m,
+                    _ => Map::new(),
+                };
                 if let Some(n) = f.get("flight_duration").and_then(Value::as_i64) {
                     m.insert("flight_duration".into(), Nbt::Byte(n as i8));
                 }
@@ -581,7 +593,12 @@ impl Sim {
                     let l = list_operation(op, list_in(&m, "explosions"), json_list(op.get("values")), usize::MAX);
                     put_list(&mut m, "explosions", l);
                 }
-                set_component(st, "minecraft:fireworks", Nbt::Compound(m));
+                let new = Nbt::Compound(m);
+                if own.as_ref() == Some(&new) {
+                    remove_component(st, "minecraft:fireworks");
+                } else {
+                    set_component(st, "minecraft:fireworks", new);
+                }
             }
             "set_firework_explosion" => {
                 let mut m = compound(st, "minecraft:firework_explosion");
@@ -966,6 +983,15 @@ mod tests {
         let f = json!({ "type": "set_fireworks", "flight_duration": 2, "explosions": { "mode": "append", "values": [{ "shape": "star" }] } });
         let st = modify(&mut sim, f, "minecraft:firework_rocket", 1);
         assert_eq!(component(&st, "minecraft:fireworks"), snbt("{flight_duration:2b,explosions:[{shape:\"star\"}]}"));
+        // `Items.FIREWORK_ROCKET` has `Fireworks(1, [])` of its own, which the explosions join.
+        let f = json!({ "type": "set_fireworks", "explosions": { "mode": "append", "values": [{ "shape": "star" }] } });
+        let st = modify(&mut sim, f, "minecraft:firework_rocket", 1);
+        assert_eq!(component(&st, "minecraft:fireworks"), snbt("{flight_duration:1b,explosions:[{shape:\"star\"}]}"));
+        let f = json!({ "type": "set_fireworks", "flight_duration": 1 });
+        assert_eq!(component(&modify(&mut sim, f, "minecraft:firework_rocket", 1), "minecraft:fireworks"), None);
+        // `Items.OMINOUS_BOTTLE` has an amplifier of 0 of its own.
+        let f = json!({ "type": "set_ominous_bottle_amplifier", "amplifier": 0 });
+        assert_eq!(modify(&mut sim, f, "minecraft:ominous_bottle", 1).components, None);
         let f = json!({ "type": "set_lore", "mode": "append", "lore": ["a", "b"] });
         let st = modify(&mut sim, f, "minecraft:stick", 1);
         assert_eq!(component(&st, "minecraft:lore"), snbt("[\"a\",\"b\"]"));

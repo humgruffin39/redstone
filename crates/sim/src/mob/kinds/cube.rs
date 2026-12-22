@@ -468,6 +468,11 @@ pub struct MagmaCube;
 macro_rules! cube_kind {
     ($t:ty, $cube:expr) => {
         impl MobKind for $t {
+            /// `canBeABaby`: never.
+            fn can_be_a_baby(&self) -> bool {
+                false
+            }
+
             fn register_goals(&self, sim: &mut Sim, i: usize) {
                 register_hunting_goals(sim, i);
             }
