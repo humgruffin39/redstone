@@ -2,7 +2,7 @@
 //! blocks that are not structure void.
 
 use crate::{
-    DATA_VERSION, Schematic, compound, float, get, int, list, state_from_compound, state_to_compound, text, triple,
+    DATA_VERSION, Schematic, compound, entity_parts, float, get, int, list, state_from_compound, state_to_compound, text, triple,
 };
 use anyhow::{Context, Result, bail};
 use rdk_core::nbt::Nbt;
@@ -69,6 +69,18 @@ pub fn write(s: &Schematic) -> Nbt {
             compound(pairs)
         })
         .collect();
+    let entities = v
+        .entities
+        .iter()
+        .map(|e| {
+            let (id, pos, mut tag) = entity_parts(e, v.area.min);
+            tag.insert("id".into(), Nbt::String(id));
+            tag.insert("Pos".into(), pos.clone());
+            let block = |i: usize, min: i32| Nbt::Int(e.pos[i].floor() as i32 - min);
+            let at = vec![block(0, v.area.min.x), block(1, v.area.min.y), block(2, v.area.min.z)];
+            compound(vec![("pos", pos), ("blockPos", Nbt::List(at)), ("nbt", Nbt::Compound(tag))])
+        })
+        .collect();
     let version = if s.data_version > 0 { s.data_version } else { DATA_VERSION };
     compound(vec![
         ("DataVersion", Nbt::Int(version)),
@@ -80,6 +92,6 @@ pub fn write(s: &Schematic) -> Nbt {
             ),
         ),
         ("blocks", Nbt::List(blocks)),
-        ("entities", Nbt::List(Vec::new())),
+        ("entities", Nbt::List(entities)),
     ])
 }

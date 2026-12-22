@@ -1,7 +1,7 @@
 //! The Sponge schematic format WorldEdit saves as `.schem`: version 2 (fields at the top) and
 //! version 3 (fields under `Schematic`, blocks under `Blocks`). Blocks are varint palette indices.
 
-use crate::{DATA_VERSION, Schematic, compound, float, get, int, list, text, triple};
+use crate::{DATA_VERSION, Schematic, compound, entity_parts, float, get, int, list, text, triple};
 use anyhow::{Context, Result, bail};
 use fastnbt::{ByteArray, IntArray};
 use rdk_core::nbt::Nbt;
@@ -136,6 +136,15 @@ pub fn write(s: &Schematic) -> Nbt {
             ])
         })
         .collect();
+    let entities = v
+        .entities
+        .iter()
+        .map(|e| {
+            let (id, pos, mut tag) = entity_parts(e, v.area.min);
+            tag.retain(|k, _| k != "id" && k != "Pos");
+            compound(vec![("Pos", pos), ("Id", Nbt::String(id)), ("Data", Nbt::Compound(tag))])
+        })
+        .collect();
     let blocks = compound(vec![
         ("Palette", palette),
         ("Data", Nbt::ByteArray(ByteArray::new(to_varints(&v.blocks)))),
@@ -154,6 +163,7 @@ pub fn write(s: &Schematic) -> Nbt {
             ("Length", Nbt::Short(size.z as i16)),
             ("Offset", Nbt::IntArray(IntArray::new(vec![0, 0, 0]))),
             ("Blocks", blocks),
+            ("Entities", Nbt::List(entities)),
         ]),
     )])
 }

@@ -1,7 +1,7 @@
 //! Litematica's format: named regions, each a palette and tightly packed indices in a long array.
 
 use crate::{
-    DATA_VERSION, Schematic, compound, float, get, int, list, state_from_compound, state_to_compound, text, triple,
+    DATA_VERSION, Schematic, compound, entity_parts, float, get, int, list, state_from_compound, state_to_compound, text, triple,
 };
 use anyhow::{Context, Result, bail};
 use fastnbt::LongArray;
@@ -171,13 +171,23 @@ pub fn write(s: &Schematic) -> Nbt {
             t
         })
         .collect();
+    let entities = v
+        .entities
+        .iter()
+        .map(|e| {
+            let (id, pos, mut tag) = entity_parts(e, v.area.min);
+            tag.insert("id".into(), Nbt::String(id));
+            tag.insert("Pos".into(), pos);
+            Nbt::Compound(tag)
+        })
+        .collect();
     let region = compound(vec![
         ("Position", xyz(Pos::new(0, 0, 0))),
         ("Size", xyz(size)),
         ("BlockStatePalette", Nbt::List(v.palette.iter().map(|st| state_to_compound(st, false)).collect())),
         ("BlockStates", Nbt::LongArray(LongArray::new(pack(&v.blocks, bits)))),
         ("TileEntities", Nbt::List(tiles)),
-        ("Entities", Nbt::List(Vec::new())),
+        ("Entities", Nbt::List(entities)),
         ("PendingBlockTicks", Nbt::List(Vec::new())),
         ("PendingFluidTicks", Nbt::List(Vec::new())),
     ]);

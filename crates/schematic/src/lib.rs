@@ -15,7 +15,7 @@ pub mod view;
 
 use anyhow::{Context, Result, bail};
 use rdk_core::nbt::{self, Nbt};
-use rdk_core::{BlockState, Volume};
+use rdk_core::{BlockState, Entity, Pos, Volume};
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -155,6 +155,17 @@ pub(crate) fn compound(pairs: Vec<(&str, Nbt)>) -> Nbt {
     Nbt::Compound(pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect::<HashMap<_, _>>())
 }
 
+/// An entity's saved fields with its full id, and its place in the volume whose lowest corner is `min`.
+pub(crate) fn entity_parts(e: &Entity, min: Pos) -> (String, Nbt, HashMap<String, Nbt>) {
+    let id = if e.id.contains(':') { e.id.clone() } else { format!("minecraft:{}", e.id) };
+    let at = [e.pos[0] - min.x as f64, e.pos[1] - min.y as f64, e.pos[2] - min.z as f64];
+    let tag = match &e.nbt {
+        Some(Nbt::Compound(m)) => m.clone(),
+        _ => HashMap::new(),
+    };
+    (id, Nbt::List(at.into_iter().map(Nbt::Double).collect()), tag)
+}
+
 /// The data version from which the game writes block states as `{id, properties}` instead of
 /// `{Name, Properties}` (`BlockStateFieldNamesFix`).
 pub const LOWERCASE_STATE_KEYS: i32 = 5006;
@@ -192,7 +203,7 @@ pub const DATA_VERSION: i32 = 5023;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rdk_core::{Area, Pos};
+    use rdk_core::Area;
 
     fn sample() -> Schematic {
         let mut v = Volume::new(Area::new(Pos::new(0, 0, 0), Pos::new(4, 2, 3)));
@@ -203,6 +214,16 @@ mod tests {
             v.set(Pos::new(i % 5, 1, i / 5 % 4), BlockState::parse(&format!("note_block[note={i}]")).unwrap());
         }
         v.block_entities.insert(Pos::new(2, 0, 0), compound(vec![("id", Nbt::String("minecraft:chest".into()))]));
+        v.entities.push(Entity {
+            id: "armor_stand".into(),
+            pos: [3.5, 1.0, 2.25],
+            uuid: None,
+            nbt: Some(compound(vec![
+                ("id", Nbt::String("minecraft:armor_stand".into())),
+                ("Pos", Nbt::List(vec![Nbt::Double(103.5), Nbt::Double(65.0), Nbt::Double(-7.75)])),
+                ("Small", Nbt::Byte(1)),
+            ])),
+        });
         Schematic { volume: v, name: "sample".into(), author: "rdk".into(), data_version: DATA_VERSION }
     }
 
@@ -220,6 +241,9 @@ mod tests {
                 assert_eq!(back.volume.get(p), s.volume.get(p), "{ext} at {p:?}");
             }
             assert!(back.volume.block_entities.contains_key(&Pos::new(2, 0, 0)), "{ext}");
+            let [e] = &back.volume.entities[..] else { panic!("{ext}: {:?}", back.volume.entities) };
+            assert_eq!((e.id.as_str(), e.pos), ("armor_stand", [3.5, 1.0, 2.25]), "{ext}");
+            assert_eq!(e.nbt.as_ref().and_then(|n| int(get(n, "Small"))), Some(1), "{ext}");
         }
         std::fs::remove_dir_all(&dir).ok();
     }
