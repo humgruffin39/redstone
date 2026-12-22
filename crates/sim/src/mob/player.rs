@@ -18,6 +18,8 @@ pub struct PlayerState {
     pub operator: bool,
     /// Spectator mode.
     pub spectator: bool,
+    /// `abilities.flying` in creative mode; a spectator always flies.
+    pub(crate) flying: bool,
     /// `isCrouching` (`isShiftKeyDown`).
     pub crouching: bool,
     /// `ServerPlayer.lastClientInput`.
@@ -122,6 +124,8 @@ pub struct PlayerInput {
 pub struct PlayerOptions {
     pub creative: bool,
     pub spectator: bool,
+    /// Whether a creative player flies.
+    pub flying: bool,
     pub crouching: bool,
     /// `isSprinting`.
     pub sprinting: bool,
@@ -158,6 +162,7 @@ impl Sim {
             creative: opts.creative,
             operator: false,
             spectator: opts.spectator,
+            flying: opts.flying,
             crouching: opts.crouching,
             input: PlayerInput::default(),
             known_movement: [0.0; 3],
@@ -233,6 +238,29 @@ impl Sim {
             }
             self.player_rests(i);
         }
+    }
+
+    /// `handlePlayerAbilities`: player `uid` starts or stops flying, which only one in creative
+    /// or spectator mode may. Whether it flies now.
+    pub fn set_player_flying(&mut self, uid: u64, flying: bool) -> bool {
+        let Some(p) = self.player_by_id_mut(uid) else { return false };
+        p.flying = flying;
+        self.index_of(uid).is_some_and(|i| self.is_flying(i))
+    }
+
+    /// `abilities.mayfly`: creative and spectator mode.
+    pub(crate) fn may_fly(&self, i: usize) -> bool {
+        self.is_creative(i) || self.is_spectator(i)
+    }
+
+    /// `abilities.flying` of a player.
+    pub(crate) fn is_flying(&self, i: usize) -> bool {
+        self.is_spectator(i) || self.player_state(i).is_some_and(|p| p.flying && p.creative)
+    }
+
+    /// `Player.isSwimming`.
+    pub(crate) fn is_swimming(&self, i: usize) -> bool {
+        self.player_state(i).is_some_and(|p| p.swimming) && !self.is_flying(i)
     }
 
     /// The player state of a player entity to change, by its id.
@@ -363,11 +391,12 @@ impl Sim {
         if !fits(self, PlayerPose::Swimming) {
             return;
         }
+        let (swims, flies) = (self.is_swimming(i), self.is_flying(i));
         let Some(p) = self.player_state(i) else { return };
         // `Pose.FALL_FLYING` and `SPIN_ATTACK` are as big as swimming.
-        let wanted = if p.swimming || p.gliding.is_some() || p.spin_attack.is_some() {
+        let wanted = if swims || p.gliding.is_some() || p.spin_attack.is_some() {
             PlayerPose::Swimming
-        } else if p.crouching {
+        } else if p.crouching && !flies {
             PlayerPose::Crouching
         } else {
             PlayerPose::Standing

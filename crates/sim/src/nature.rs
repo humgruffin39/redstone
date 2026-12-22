@@ -766,13 +766,21 @@ impl Sim {
         let (x, y, z) = (start.x as f64, start.y as f64, start.z as f64);
         let up = (height - 1) as f64;
         let area = [x, y + up.min(0.0), z, x + 1.0, y + 1.0 + up.max(0.0), z + 1.0];
+        // `NO_SPECTATORS` and `ENTITY_STILL_ALIVE`.
         for i in self.entities_in(&area, |_| true) {
+            if self.is_spectator(i) || !self.is_alive(i) {
+                continue;
+            }
             let vy = self.entities[i].vel[1];
             // `checkFallDistanceAccumulation`.
             if vy > -0.5 && self.entities[i].fall_distance > 1.0 {
                 self.entities[i].fall_distance = 1.0;
             }
-            if vy < 0.3f32 as f64 + water as f64 * 0.1 {
+            let launched = self.can_simulate_movement(i)
+                && !self.is_flying(i)
+                && self.entities[i].vehicle.is_none()
+                && !self.entity_type_is(i, "minecraft:not_affected_by_geysers");
+            if launched && vy < 0.3f32 as f64 + water as f64 * 0.1 {
                 self.entities[i].vel[1] += 0.2f32 as f64;
             }
         }

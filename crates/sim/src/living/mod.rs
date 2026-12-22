@@ -39,6 +39,7 @@ pub(crate) use armor_stand::{ignores_block_triggers, piston_ignores};
 pub(crate) use riding::{NOT_SAVED, y_rot_vec};
 pub use attributes::{AttributeMap, Modifier, Operation};
 pub use blocking::ItemCooldowns;
+pub(crate) use blocking::component_removed;
 pub use damage::DamageSource;
 pub(crate) use damage::damage_type;
 pub use effects::EffectInstance;

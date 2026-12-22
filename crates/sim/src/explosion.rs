@@ -437,6 +437,10 @@ impl Sim {
                 damages = d;
                 knockback_multiplier = knockback.unwrap_or(1.0);
             }
+            // `SimpleExplosionDamageCalculator.getKnockbackMultiplier`, which wind charges use too.
+            if self.is_flying(i) && (wind || matches!(b.calc, Some(Calculator::Simple { .. }))) {
+                knockback_multiplier = 0.0;
+            }
             let exposure = self.seen_percent(b.center, i);
             // `getEntityDamageAmount`, then `hurtServer`: items lose health, falling blocks and
             // primed TNT take no damage.

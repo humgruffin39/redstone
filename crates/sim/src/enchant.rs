@@ -792,16 +792,15 @@ impl Sim {
         let e = &self.entities[j];
         let living = self.is_living(j);
         let player = living.then(|| self.living(j).player.as_ref()).flatten();
-        // Mobs never sprint or fall-fly in the simulator; a player glides, but its creative flight
-        // is not kept.
+        // Mobs never sprint or fall-fly in the simulator.
         let fall_flying = self.is_gliding(j);
         let checks = [
             ("is_on_ground", e.on_ground),
             ("is_on_fire", self.on_fire(j)),
             ("is_sneaking", player.is_some_and(|p| p.crouching)),
             ("is_sprinting", player.is_some_and(|p| p.sprinting)),
-            ("is_swimming", player.is_some_and(|p| p.swimming)),
-            ("is_flying", living && fall_flying),
+            ("is_swimming", self.is_swimming(j)),
+            ("is_flying", living && (fall_flying || self.is_flying(j))),
             ("is_in_water", e.in_water > 0.0 || e.was_touching_water),
         ];
         for (k, have) in checks {

@@ -160,19 +160,21 @@ fn a_spectator_presses_no_plate() {
     }
 }
 
-/// `Entity.handleOnAboveBubbleColumn` moves only what the server simulates: a player's client
-/// moves it, so a column does not lift it.
+/// `Entity.handleOnAboveBubbleColumn`: the server simulates a player's speed too, sunk by 0.005
+/// in the water and then lifted by 0.1; `Player.onAboveBubbleColumn` spares one that flies.
 #[test]
-fn a_bubble_column_does_not_lift_a_player() {
+fn a_bubble_column_lifts_a_player_that_does_not_fly() {
     let (mut sim, _) = on("stone", false);
     let sand = sim.data().id_of(&BlockState::parse("soul_sand").unwrap()).unwrap();
     let column = sim.data().id_of(&BlockState::parse("bubble_column[drag=false]").unwrap()).unwrap();
     sim.put(Pos::new(2, 0, 2), sand);
     sim.put(Pos::new(2, 1, 2), column);
-    let p = sim.add_player([2.5, 1.0, 2.5], &PlayerOptions::default());
+    let creative = PlayerOptions { creative: true, ..Default::default() };
+    let p = sim.add_player([2.5, 1.0, 2.5], &creative);
+    let flier = sim.add_player([2.5, 1.0, 2.5], &PlayerOptions { flying: true, ..creative });
     sim.run(1);
-    let e = sim.entities().iter().find(|e| e.uid == p).unwrap();
-    assert!(e.vel[1] <= 0.0, "{:?}", e.vel);
+    let up = |uid: u64| sim.entities().iter().find(|e| e.uid == uid).unwrap().vel[1];
+    assert_eq!((up(p), up(flier)), (0.1 - 0.005, 0.0));
 }
 
 /// `NetherPortalBlock.getPortalTransitionTime`: a survival player waits the 80 ticks of

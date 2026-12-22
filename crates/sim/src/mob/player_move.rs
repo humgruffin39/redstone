@@ -13,7 +13,8 @@ impl Sim {
     /// Call it at most once before each tick; the game drops a client that sends more. Whether
     /// the player went.
     ///
-    /// The step of a sneaking player is taken as its client has cut it short at an edge.
+    /// A sneaking player goes no further than the edge of what it stands on
+    /// (`maybeBackOffFromEdge`), so a step well past it is taken back.
     pub fn walk_player(&mut self, uid: u64, at: [f64; 3], on_ground: bool) -> bool {
         self.step_player(uid, at, on_ground, None)
     }
@@ -126,7 +127,7 @@ impl Sim {
         let across = cm(d[0] * d[0] + d[2] * d[2]);
         let e = &self.entities[i];
         let (under, wet, on_ground) = (e.eye_in_water, e.in_water > 0.0, e.on_ground);
-        let (swims, sprints) = self.player_state(i).map_or((false, false), |p| (p.swimming && !p.spectator, p.sprinting));
+        let (swims, sprints) = self.player_state(i).map_or((false, false), |p| (self.is_swimming(i), p.sprinting));
         let tired = if swims || under {
             0.01f32 * far * 0.01
         } else if wet {

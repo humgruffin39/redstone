@@ -236,8 +236,8 @@ impl Goal for LandOnOwnersShoulderGoal {
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
         let Some(o) = sim.mob_owner(me).filter(|&o| sim.is_player(o)) else { return false };
-        // Players do not fly in the simulator.
-        let can_be_sat_on = !sim.is_spectator(o) && !sim.is_in_water(o) && !sim.living(o).in_powder_snow;
+        // `is_flying` holds for a spectator.
+        let can_be_sat_on = !sim.is_flying(o) && !sim.is_in_water(o) && !sim.living(o).in_powder_snow;
         !sim.is_ordered_to_sit(me) && can_be_sat_on && sim.mob_kind(me).can_sit_on_shoulder(sim, me)
     }
 

@@ -236,7 +236,7 @@ fn swim_with_player_targeting() -> Targeting {
 
 /// `Player.isSwimming`.
 fn player_swimming(sim: &Sim, j: usize) -> bool {
-    sim.player_state(j).is_some_and(|p| p.swimming)
+    sim.is_swimming(j)
 }
 
 /// `Dolphin.DolphinSwimWithPlayerGoal`: swims beside the nearest swimming player within 10,

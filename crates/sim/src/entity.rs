@@ -924,9 +924,7 @@ impl Sim {
         let s = self.get(p);
         let boxes = match block {
             ClipBlock::Collider => self.collision_boxes(s, p, ctx),
-            ClipBlock::FallDamageResetting if self.p.info(s).has_tag("minecraft:fall_damage_resetting") => {
-                vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]
-            }
+            ClipBlock::FallDamageResetting if self.resets_fall(s, ctx) => vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]],
             ClipBlock::FallDamageResetting => Vec::new(),
             ClipBlock::Visual => self.visual_boxes(s, p, ctx),
         };
@@ -941,6 +939,21 @@ impl Sim {
         // `FlowingFluid.getShape` caches each fluid state's box at the height it had wherever it
         // was first asked for; the simulator takes the height here.
         picked && shape_clip(&[[0.0, 0.0, 0.0, 1.0, self.fluid_height(p) as f64, 1.0]], p, from, to)
+    }
+
+    /// `ClipContext.Block.FALLDAMAGE_RESETTING`: the tag, and for a player the portals that take
+    /// it away at once.
+    fn resets_fall(&self, s: StateId, ctx: &CollCtx) -> bool {
+        let info = self.p.info(s);
+        info.has_tag("minecraft:fall_damage_resetting")
+            || ctx.who.is_some_and(|i| self.is_player(i))
+                && match info.id.as_str() {
+                    "minecraft:end_gateway" | "minecraft:end_portal" => true,
+                    "minecraft:nether_portal" => {
+                        self.p.data.settings.game_rule("players_nether_portal_default_delay") == Some("0")
+                    },
+                    _ => false,
+                }
     }
 
     /// `Entity.collide` for an entity that does not step up: the movement it can make.
@@ -1092,6 +1105,9 @@ impl Sim {
             self.entities[i].stuck = [0.0; 3];
             self.entities[i].vel = [0.0; 3];
         }
+        if !piston {
+            delta = self.back_off_from_edge(i, delta);
+        }
         let movement = self.collide_entity(i, delta);
         let len = len_sqr(movement);
         if len > EPS || len_sqr(delta) - len < EPS {
@@ -1134,7 +1150,7 @@ impl Sim {
         if !self.entities[i].alive {
             return;
         }
-        if !steered
+        if self.can_simulate_movement(i)
             && (moved_vertically && self.entities[i].vertical_collision || self.entities[i].horizontal_collision)
         {
             self.restitute(i, effect, x_hit, z_hit, movement);
@@ -1375,7 +1391,7 @@ impl Sim {
     /// (`AbstractMinecart.getBlockSpeedFactor`).
     pub(crate) fn speed_factor(&self, i: usize) -> f32 {
         // `Player.getBlockSpeedFactor`.
-        if self.is_gliding(i) {
+        if self.is_gliding(i) || self.is_flying(i) {
             return 1.0;
         }
         let here = self.get(self.entities[i].block_pos());
@@ -1475,8 +1491,8 @@ impl Sim {
             self.entities[i].fall_distance = 0.0;
         }
         let in_water = height[0] > 0.0;
-        // `ExperienceOrb.doWaterSplashEffect` does nothing.
-        let splashes = !matches!(self.entities[i].kind, EntityKind::ExperienceOrb { .. });
+        // `doWaterSplashEffect` of an experience orb or a spectator does nothing.
+        let splashes = !matches!(self.entities[i].kind, EntityKind::ExperienceOrb { .. }) && !self.is_spectator(i);
         if in_water && !self.entities[i].was_touching_water && !self.entities[i].first_tick && splashes {
             self.water_splash(i);
         }
@@ -1488,13 +1504,18 @@ impl Sim {
                 return;
             }
         }
+        if self.is_flying(i) {
+            return;
+        }
         // `FAST_LAVA`: the Nether's lava pushes harder.
         let lava = if self.dimension_type().fast_lava { 0.007 } else { 0.0023333333333333335 };
         for (k, scale) in [(0, 0.014), (1, lava)] {
             if height[k] <= 0.0 || count[k] == 0 || len_sqr(flow[k]) < 1.0e-5f32 as f64 {
                 continue;
             }
-            let n = normalize(flow[k]);
+            // `CurrentAccumulator.applyTo`: a player feels the mean of the currents.
+            let mean = 1.0 / count[k] as f64;
+            let n = if self.is_player(i) { flow[k].map(|c| c * mean) } else { normalize(flow[k]) };
             let mut imp = [n[0] * scale, n[1] * scale, n[2] * scale];
             let v = self.entities[i].vel;
             if v[0].abs() < 0.003 && v[2].abs() < 0.003 && len_sqr(imp).sqrt() < 0.0045000000000000005 {

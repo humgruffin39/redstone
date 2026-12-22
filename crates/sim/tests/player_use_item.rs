@@ -132,6 +132,27 @@ fn a_creative_player_keeps_its_bucket() {
     assert_eq!(t.slot(0), some("lava_bucket", 1));
 }
 
+/// `BucketItem.emptyContents`: a bubble column is a liquid (`blockState.liquid()`), so what is
+/// poured over it destroys nothing: a sensor for `block_destroy` (frequency 12) hears none.
+#[test]
+fn a_bucket_breaks_no_bubble_column() {
+    for (block, breaks) in [("bubble_column[drag=false]", false), ("short_grass", true)] {
+        let mut t = T::new(false);
+        t.put(AT, block);
+        t.put(Pos::new(4, 1, 3), "calibrated_sculk_sensor[facing=north]");
+        t.put(Pos::new(4, 1, 4), "target[power=12]");
+        t.give(0, "lava_bucket", 1);
+        assert_eq!(t.use_item(), UseResult::Success);
+        assert_eq!(t.block(AT), "lava[level=0]");
+        let mut heard = false;
+        for _ in 0..12 {
+            t.ticks(1);
+            heard |= t.prop(Pos::new(4, 1, 3), "sculk_sensor_phase") == "active";
+        }
+        assert_eq!(heard, breaks, "{block}");
+    }
+}
+
 /// Water goes into the block looked at when that takes it, unless the player sneaks.
 #[test]
 fn water_waterlogs_the_block_looked_at_unless_sneaking() {
@@ -216,6 +237,32 @@ fn an_ender_pearl_rests_for_a_second() {
     assert_eq!(t.use_item(), UseResult::Pass);
     t.ticks(1);
     assert_eq!(t.use_item(), UseResult::Success);
+}
+
+/// `UseCooldown.ticks`: the seconds of the stack's own component, `(int)(seconds * 20.0F)`, or
+/// none once it is taken away. A bow let go rests too (`ItemStack.releaseUsing`).
+#[test]
+fn a_component_sets_the_cooldown() {
+    let mut t = T::new(true);
+    let with = |t: &T, item: &str, c: &str| Stack { count: 2, components: Some(c.into()), ..t.sim.held(item) };
+    let pearl = with(&t, "ender_pearl", "{\"minecraft:use_cooldown\":{seconds:0.29f}}");
+    t.sim.set_player_inventory_slot(t.player, 0, Some(pearl));
+    assert_eq!(t.use_item(), UseResult::Success);
+    t.ticks(4);
+    assert_eq!(t.use_item(), UseResult::Pass);
+    t.ticks(1);
+    assert_eq!(t.use_item(), UseResult::Success);
+    let mut t = T::new(true);
+    let pearl = with(&t, "ender_pearl", "{\"!minecraft:use_cooldown\":{}}");
+    t.sim.set_player_inventory_slot(t.player, 0, Some(pearl));
+    assert_eq!((t.use_item(), t.use_item()), (UseResult::Success, UseResult::Success));
+    let mut t = T::new(true);
+    let bow = Stack { count: 1, ..with(&t, "bow", "{\"minecraft:use_cooldown\":{seconds:1.0f}}") };
+    t.sim.set_player_inventory_slot(t.player, 0, Some(bow));
+    assert_eq!(t.use_item(), UseResult::Consume);
+    t.ticks(20);
+    assert!(t.sim.player_release_item(t.player));
+    assert_eq!(t.use_item(), UseResult::Pass);
 }
 
 // Weapons.
@@ -564,13 +611,18 @@ fn a_riptide_trident_spins_the_player_into_a_mob() {
     assert!(me(&t).1[0] < 0.0);
 }
 
-/// `checkAutoSpinAttack`: a client that spins into a wall spins no more, and the next mob it touches
-/// is not hurt.
+/// `checkAutoSpinAttack`: a player whose speed takes it into a wall spins no more, and the next mob
+/// it touches is not hurt. The server's own move decides that: its client saying so is not enough.
 #[test]
 fn a_wall_ends_a_riptide_spin() {
-    for wall in [false, true] {
+    for (wall, claimed) in [(false, false), (false, true), (true, true)] {
         let mut t = T::new(false);
         t.put(Pos::new(0, 1, 0), "water[level=0]");
+        t.sim.set_player_rotation(t.player, -90.0, 0.0);
+        if wall {
+            t.put(Pos::new(2, 2, 0), "stone");
+            t.put(Pos::new(2, 3, 0), "stone");
+        }
         let trident =
             Stack { components: Some("{\"minecraft:enchantments\":{\"minecraft:riptide\":3}}".into()), ..t.sim.held("trident") };
         t.sim.set_player_inventory_slot(t.player, 0, Some(trident));
@@ -578,12 +630,12 @@ fn a_wall_ends_a_riptide_spin() {
         assert_eq!(t.use_item(), UseResult::Consume);
         t.ticks(10);
         t.sim.player_release_item(t.player);
-        assert!(t.sim.walk_player_into(t.player, [1.0, 2.2, 0.5], false, wall));
+        assert!(t.sim.walk_player_into(t.player, [1.0, 2.2, 0.5], false, claimed));
         t.ticks(1);
         let cow = t.sim.summon_mob("cow", [4.5, 2.0, 0.5], &MobOptions { no_ai: true, ..Default::default() }).expect("a cow");
         t.sim.move_player(t.player, [4.2, 2.0, 0.5]);
         t.ticks(1);
-        assert_eq!(t.sim.living_by_id(cow).unwrap().health < 10.0, !wall, "{wall}");
+        assert_eq!(t.sim.living_by_id(cow).unwrap().health < 10.0, !wall, "{wall} {claimed}");
     }
 }
 

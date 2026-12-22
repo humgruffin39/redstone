@@ -460,11 +460,14 @@ impl Sim {
         }
     }
 
-    /// `Entity.makeStuckInBlock`, which a wither overrides to do nothing.
+    /// `Entity.makeStuckInBlock`, which does nothing to a wither or a flying player.
     fn make_stuck(&mut self, i: usize, speed: [f64; 3]) {
-        if self.entity_type_id(i) != "minecraft:wither" {
+        if self.entity_type_id(i) != "minecraft:wither" && !self.is_flying(i) {
             self.entities[i].fall_distance = 0.0;
             self.entities[i].stuck = speed;
+        }
+        if self.is_player(i) {
+            self.try_reset_impulse(i);
         }
     }
 

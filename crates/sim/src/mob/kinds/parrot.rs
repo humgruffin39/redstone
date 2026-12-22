@@ -163,9 +163,9 @@ impl Sim {
             r.next_float();
             r.next_float();
         }
-        // Players do not fly in the simulator.
         let l = self.living(i);
-        if self.entities[i].fall_distance > 0.5 || self.is_in_water(i) || l.sleeping.is_some() || l.in_powder_snow {
+        let leaves = self.is_in_water(i) || self.is_flying(i) || l.sleeping.is_some() || l.in_powder_snow;
+        if self.entities[i].fall_distance > 0.5 || leaves {
             self.player_remove_shoulder_entities(i);
         }
     }

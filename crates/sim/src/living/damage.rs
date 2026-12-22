@@ -693,6 +693,10 @@ impl Sim {
 
     /// `LivingEntity.causeFallDamage`.
     pub(crate) fn living_cause_fall_damage(&mut self, i: usize, fall: f64, modifier: f32, src: &DamageSource) -> bool {
+        // `Player.causeFallDamage`: not one that may fly.
+        if self.may_fly(i) {
+            return false;
+        }
         let id = self.living(i).id.clone();
         let landed = fall;
         let fall = self.impulse_fall(i, fall);

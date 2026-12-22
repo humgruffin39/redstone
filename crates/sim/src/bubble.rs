@@ -113,9 +113,12 @@ impl Sim {
             self.boat_above_bubble(i, drag);
             return;
         }
-        // `canSimulateMovement`: not what a player steers. The game pushes a player's own speed on
-        // the server too, which the simulator leaves to its client.
-        if !self.is_player(i) && self.can_simulate_movement(i) {
+        // `Player.onAboveBubbleColumn` and `onInsideBubbleColumn`.
+        if self.is_flying(i) {
+            return;
+        }
+        // `canSimulateMovement`: not what a player steers.
+        if self.can_simulate_movement(i) {
             let v = &mut self.entities[i].vel;
             v[1] = match (open, drag) {
                 (true, true) => (-0.9f64).max(v[1] - 0.03),

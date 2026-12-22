@@ -481,6 +481,9 @@ impl Sim {
             // `Player.aiStep`: `tickRegeneration` first.
             self.player_tick_regeneration(i);
             self.player_inventory_tick(i);
+            if self.is_flying(i) && self.entities[i].vehicle.is_none() {
+                self.entities[i].fall_distance = 0.0;
+            }
         }
         self.living_ai_step(i);
         if mob && self.entities[i].alive && self.is_living(i) {
@@ -509,9 +512,8 @@ impl Sim {
             self.player_equipment_tick(i);
         }
         let mut v = self.entities[i].vel;
-        // `!canSimulateMovement()`: a mob a player steers. A player's own speed wears off by it too,
-        // standing in for the `travel` the server runs on players, which is not copied.
-        if player || !self.can_simulate_movement(i) {
+        // `!canSimulateMovement()`: a mob a player steers.
+        if !self.can_simulate_movement(i) {
             v = v.map(|c| c * 0.98);
         }
         let slow = player && v[0] * v[0] + v[2] * v[2] < 9.0e-6;
@@ -549,6 +551,7 @@ impl Sim {
         if player {
             self.player_glide_tick(i);
         }
+        let before = self.entities[i].aabb();
         let l = self.living(i);
         let input = [l.xxa as f64, l.yya as f64, l.zza as f64];
         if l.has_effect("minecraft:slow_falling") || l.has_effect("minecraft:levitation") {
@@ -557,10 +560,10 @@ impl Sim {
         if let Some(p) = rider.filter(|_| self.is_alive(i)) {
             let kind = self.mob_kind(i);
             kind.travel_ridden(self, i, p);
-        } else if effective_ai && !player {
+        } else if effective_ai {
             self.living_travel(i, input);
         }
-        if !self.entities[i].alive {
+        if !self.entities[i].alive || !self.is_living(i) {
             return;
         }
         self.apply_block_effects(i);
@@ -601,7 +604,7 @@ impl Sim {
             return;
         }
         if player {
-            self.player_spin_attack_tick(i);
+            self.player_spin_attack_tick(i, before);
             if !self.entities[i].alive {
                 return;
             }

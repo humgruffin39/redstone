@@ -3,7 +3,8 @@
 
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Pos};
-use rdk_sim::{LivingOptions, MobOptions, PlayerOptions, Rules, Sim};
+use rdk_sim::world::Stack;
+use rdk_sim::{LivingOptions, MobOptions, PlayerOptions, Rules, Sim, Slot};
 use std::sync::{Arc, OnceLock};
 
 fn json() -> &'static str {
@@ -85,4 +86,211 @@ fn a_minecart_does_not_push_a_frozen_creaking() {
     sim.run(5);
     assert!(pos(&sim, cart)[0] > at[0] + 0.7, "the minecart was not pushed");
     assert_eq!(pos(&sim, c), at);
+}
+
+// A player's own speed on the server.
+
+fn vel(sim: &Sim, uid: u64) -> [f64; 3] {
+    sim.entities().iter().find(|e| e.uid == uid).expect("the entity").vel
+}
+
+/// `Player.travel` runs on the server too and leaves its speed: held in the air by its client, a
+/// player gains `(v - 0.08) * 0.98F` a tick, and one flying keeps 0.6 of what it had.
+#[test]
+fn the_server_moves_a_player_s_speed() {
+    let mut sim = floor();
+    let creative = PlayerOptions { creative: true, ..Default::default() };
+    let p = sim.add_player([0.5, 30.0, 0.5], &creative);
+    let flier = sim.add_player([4.5, 30.0, 0.5], &PlayerOptions { flying: true, ..creative });
+    let drag = 0.98f32 as f64;
+    let first = (0.0 - 0.08) * drag;
+    sim.run(1);
+    assert_eq!((vel(&sim, p)[1], vel(&sim, flier)[1]), (first, 0.0));
+    assert_eq!(pos(&sim, p), [0.5, 30.0, 0.5], "it goes back where its client is");
+    sim.run(1);
+    assert_eq!(vel(&sim, p)[1], (first - 0.08) * drag);
+    assert!(sim.set_player_flying(p, true));
+    sim.run(1);
+    assert_eq!(vel(&sim, p)[1], (first - 0.08) * drag * 0.6);
+}
+
+/// `getFluidFallingAdjustedMovement`: in water a player sinks by a sixteenth of its gravity,
+/// unless it sprints. A swimmer is drawn toward where it looks (`Player.travel`), here straight
+/// down: `(-1 - 0) * 0.085` before the water's 0.8.
+#[test]
+fn a_player_sinks_in_water_unless_it_sprints() {
+    for (sprinting, swims, expected) in
+        [(false, false, -0.005), (true, false, 0.0), (true, true, -0.085 * 0.8f32 as f64)]
+    {
+        let mut sim = floor();
+        for y in 1..12 {
+            for (x, z) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
+                put(&mut sim, (x, y, z), "water[level=0]");
+            }
+        }
+        let p = sim.add_player([0.5, 6.0, 0.5], &PlayerOptions { sprinting, ..Default::default() });
+        sim.set_player_rotation(p, 0.0, 90.0);
+        sim.set_player_swimming(p, swims);
+        sim.run(1);
+        let y = vel(&sim, p)[1];
+        assert!((y - expected).abs() < 1e-12, "{sprinting} {swims}: {y}");
+    }
+}
+
+/// `CurrentAccumulator.applyTo`: a current pushes a player by the mean of the flows it stands in,
+/// and anything else by their direction alone.
+#[test]
+fn a_current_pushes_a_player_by_its_mean() {
+    let push = |player: bool| {
+        let mut sim = floor();
+        // Shallow water, whose flow counts for as much as it is deep under 0.4.
+        put(&mut sim, (0, 1, 0), "water[level=6]");
+        put(&mut sim, (1, 1, 0), "water[level=7]");
+        for (x, z) in [(-1, 0), (2, 0), (0, 1), (0, -1), (1, 1), (1, -1)] {
+            put(&mut sim, (x, 1, z), "stone");
+        }
+        let at = [0.5, 1.0, 0.5];
+        let uid = match player {
+            true => sim.add_player(at, &PlayerOptions::default()),
+            false => sim.summon_living("mannequin", at, &LivingOptions::default()).unwrap(),
+        };
+        sim.run(1);
+        vel(&sim, uid)[0]
+    };
+    let (own, other) = (push(true), push(false));
+    assert!(own > 0.0 && own < 0.5 * other, "{own} {other}");
+}
+
+/// `Player.maybeBackOffFromEdge`: the server cuts the step of a sneaking player short where it
+/// would drop, in steps of 0.05, so a step far past the edge is taken back.
+#[test]
+fn a_sneaking_player_stops_at_an_edge() {
+    for (crouching, flying) in [(true, false), (false, false), (true, true)] {
+        let mut sim = floor();
+        for x in 1..=8 {
+            for z in -8..=8 {
+                put(&mut sim, (x, 0, z), "air");
+            }
+        }
+        let opts = PlayerOptions { crouching, flying, creative: flying, ..Default::default() };
+        let p = sim.add_player([0.5, 1.0, 0.5], &opts);
+        assert!(sim.walk_player(p, [1.2, 1.0, 0.5], true), "still over the block");
+        let past = sim.walk_player(p, [2.0, 1.0, 0.5], false);
+        assert_eq!(past, !crouching || flying, "{crouching} {flying}");
+        assert_eq!(pos(&sim, p)[0], if past { 2.0 } else { 1.2 });
+    }
+}
+
+/// `Player.makeStuckInBlock` lets a flying player through a cobweb.
+#[test]
+fn a_cobweb_does_not_hold_a_flying_player() {
+    for flying in [false, true] {
+        let mut sim = floor();
+        put(&mut sim, (0, 5, 0), "cobweb");
+        let p = sim.add_player([0.5, 5.0, 0.5], &PlayerOptions { creative: true, flying, ..Default::default() });
+        sim.run(1);
+        let stuck = sim.entities().iter().find(|e| e.uid == p).unwrap().stuck_speed_multiplier();
+        assert_eq!(stuck == [0.0; 3], flying);
+    }
+}
+
+/// `SimpleExplosionDamageCalculator.getKnockbackMultiplier`: a wind charge's burst does not push
+/// a flying player, though TNT's does.
+#[test]
+fn a_wind_charge_does_not_push_a_flying_player() {
+    for flying in [false, true] {
+        let mut sim = floor();
+        let p = sim.add_player([1.5, 1.0, 0.5], &PlayerOptions { creative: true, flying, ..Default::default() });
+        sim.summon_breeze_wind_charge([0.0, 1.5, 0.5], [0.0, -1.0, 0.0]);
+        sim.run(2);
+        assert_eq!(vel(&sim, p)[0] == 0.0, flying, "{:?}", vel(&sim, p));
+    }
+    let mut sim = floor();
+    let p = sim.add_player([1.5, 1.0, 0.5], &PlayerOptions { creative: true, flying: true, ..Default::default() });
+    sim.summon_tnt([0.0, 1.0, 0.5], [0.0; 3], 1, 5000);
+    sim.run(1);
+    assert!(vel(&sim, p)[0] > 0.0);
+}
+
+/// `ClipContext.Block.FALLDAMAGE_RESETTING`: a step of a block or more through an end gateway
+/// forgets the fall of a player.
+#[test]
+fn a_gateway_ends_a_player_s_fall() {
+    for (block, fell) in [("air", 4.0), ("end_gateway", 2.0)] {
+        let mut sim = floor();
+        put(&mut sim, (0, 6, 0), block);
+        let p = sim.add_player([0.5, 10.0, 0.5], &PlayerOptions::default());
+        assert!(sim.walk_player(p, [0.5, 8.0, 0.5], false));
+        assert!(sim.walk_player(p, [0.5, 6.0, 0.5], false));
+        let e = sim.entities().iter().find(|e| e.uid == p).unwrap();
+        assert_eq!(e.fall_distance, fell, "{block}");
+    }
+}
+
+// Gliding.
+
+/// A player in the air at (0.5, `y`, 0.5) looking level to the south, gliding with `item` on its
+/// chest if it can.
+fn glider(sim: &mut Sim, y: f64, item: Stack) -> Option<u64> {
+    let p = sim.add_player([0.5, y, 0.5], &PlayerOptions::default());
+    sim.living_by_id_mut(p).unwrap().equipment[Slot::Chest as usize] = Some(item);
+    sim.player_start_gliding(p).then_some(p)
+}
+
+/// `updateFallFlyingMovement` from rest, looking level: gravity less its lift is `-0.08 * 0.25`,
+/// a tenth of which turns into speed forward, less a tenth and the drag. `getBlockSpeedFactor`
+/// leaves a glider's speed alone over soul sand.
+#[test]
+fn a_glider_turns_its_fall_into_speed() {
+    for ground in ["stone", "soul_sand"] {
+        let mut sim = floor();
+        put(&mut sim, (0, 0, 0), ground);
+        let elytra = sim.held("elytra");
+        let p = glider(&mut sim, 1.3, elytra).expect("a glider");
+        sim.run(1);
+        let v = vel(&sim, p);
+        assert!((v[1] + 0.018 * 0.98f32 as f64).abs() < 1e-12, "{ground} {v:?}");
+        assert!((v[2] - 0.0018 * 0.99f32 as f64).abs() < 1e-9, "{ground} {v:?}");
+    }
+}
+
+/// `handleFallFlyingCollisions`: a glider flung at a wall loses its speed there and is hurt by ten
+/// times that less 3.
+#[test]
+fn a_glider_is_hurt_by_a_wall() {
+    let mut sim = floor();
+    for y in 1..12 {
+        put(&mut sim, (0, y, 2), "stone");
+    }
+    let elytra = sim.held("elytra");
+    let p = glider(&mut sim, 6.0, elytra).expect("a glider");
+    let rocket = sim.held("firework_rocket");
+    sim.set_player_inventory_slot(p, 0, Some(rocket));
+    sim.player_use_item(p, Slot::MainHand);
+    sim.run(3);
+    assert!(sim.living_by_id(p).unwrap().health < 20.0);
+}
+
+/// `LivingEntity.canGlideUsing` asks for the `GLIDER` component on what is worn where
+/// `EQUIPPABLE` says, not for an elytra.
+#[test]
+fn any_worn_glider_glides() {
+    let with = |sim: &Sim, item: &str, c: &str| Stack { components: Some(c.into()), ..sim.held(item) };
+    for (item, components, glides) in [
+        ("elytra", "{}", true),
+        ("elytra", "{\"!minecraft:glider\":{}}", false),
+        ("diamond_chestplate", "{}", false),
+        ("diamond_chestplate", "{\"minecraft:glider\":{}}", true),
+        ("diamond_helmet", "{\"minecraft:glider\":{}}", false),
+        ("diamond_helmet", "{\"minecraft:glider\":{},\"minecraft:equippable\":{slot:\"chest\"}}", true),
+    ] {
+        let mut sim = floor();
+        let st = with(&sim, item, components);
+        assert_eq!(glider(&mut sim, 20.0, st).is_some(), glides, "{item} {components}");
+    }
+    let mut sim = floor();
+    let elytra = sim.held("elytra");
+    let p = sim.add_player([0.5, 20.0, 0.5], &PlayerOptions { creative: true, flying: true, ..Default::default() });
+    sim.living_by_id_mut(p).unwrap().equipment[Slot::Chest as usize] = Some(elytra);
+    assert!(!sim.player_start_gliding(p), "it flies");
 }

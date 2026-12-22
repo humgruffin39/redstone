@@ -7,7 +7,7 @@ use crate::actor::UseResult;
 use crate::entity::{CollCtx, EntityKind};
 use crate::fluids::FluidKind;
 use crate::held::component;
-use crate::living::{EffectInstance, Slot};
+use crate::living::{EffectInstance, Slot, component_removed};
 use crate::mob::using::{consumable, crossbow_charge_duration, crossbow_charged, use_duration};
 use crate::outline::PickFluid;
 use crate::projectile::{Pickup, Throwable};
@@ -54,8 +54,8 @@ fn use_remainder(item: &str) -> Option<&'static str> {
     }
 }
 
-/// `UseCooldown.apply`: the ticks an item rests after a use.
-fn use_cooldown(item: &str) -> Option<i32> {
+/// The ticks an item rests after a use with the `USE_COOLDOWN` `Items` gives it.
+fn default_use_cooldown(item: &str) -> Option<i32> {
     match item.trim_start_matches("minecraft:") {
         "ender_pearl" | "chorus_fruit" => Some(20),
         "wind_charge" => Some(10),
@@ -108,8 +108,18 @@ impl Sim {
         true
     }
 
+    /// `UseCooldown.ticks` of a stack: its own component's seconds, or its item's.
+    fn use_cooldown_ticks(&self, st: &Stack) -> Option<i32> {
+        if let Some(c) = self.item_component(st, "minecraft:use_cooldown") {
+            let seconds = c.get("seconds").and_then(serde_json::Value::as_f64)? as f32;
+            return Some((seconds * 20.0) as i32);
+        }
+        default_use_cooldown(&st.item).filter(|_| !component_removed(st, "minecraft:use_cooldown"))
+    }
+
+    /// `UseCooldown.apply`.
     fn apply_use_cooldown(&mut self, i: usize, used: &Stack) {
-        if let Some(ticks) = use_cooldown(&used.item) {
+        if let Some(ticks) = self.use_cooldown_ticks(used) {
             let group = self.cooldown_group(used);
             if let Some(p) = self.living_mut(i).player.as_mut() {
                 p.cooldowns.add(&group, ticks);
@@ -478,25 +488,30 @@ impl Sim {
     /// `ItemStack.releaseUsing` for player `i`, letting go of `held` after `time` ticks. A
     /// crossbow loads while it is used and does nothing here.
     pub(crate) fn player_release_using(&mut self, i: usize, hand: Slot, held: &Stack, time: i32) {
-        match held.item.as_str() {
+        let released = match held.item.as_str() {
             "minecraft:bow" => self.release_bow(i, hand, held, time),
             "minecraft:trident" => self.release_trident(i, hand, held, time),
             "minecraft:crossbow" => {
                 // RANDOM: the charge time is worked out again, `getPowerForTime`.
-                crossbow_charge_duration(self, i, Some(held));
+                let full = time >= crossbow_charge_duration(self, i, Some(held));
+                let charged = component(Some(held), "minecraft:charged_projectiles");
+                full && matches!(charged, Some(Nbt::List(l)) if !l.is_empty())
             }
-            _ => {}
+            _ => false,
+        };
+        if released {
+            self.apply_use_cooldown(i, held);
         }
     }
 
-    /// `BowItem.releaseUsing`.
-    fn release_bow(&mut self, i: usize, hand: Slot, bow: &Stack, time: i32) {
+    /// `BowItem.releaseUsing`: whether it shot.
+    fn release_bow(&mut self, i: usize, hand: Slot, bow: &Stack, time: i32) -> bool {
         if self.player_projectile(i, false).is_none() {
-            return;
+            return false;
         }
         let pow = bow_power(time);
         if (pow as f64) < 0.1 {
-            return;
+            return false;
         }
         let drawn = self.draw_projectiles(i, bow, false);
         if !drawn.is_empty() {
@@ -504,6 +519,7 @@ impl Sim {
         }
         // RANDOM: 1.0F / (level.getRandom().nextFloat() * 0.4F + 1.2F) + pow * 0.5F, the pitch.
         self.random.next_float();
+        true
     }
 
     /// `ItemStack.nextDamageWillBreak`.
@@ -518,16 +534,16 @@ impl Sim {
     }
 
     /// `TridentItem.releaseUsing`: thrown after half a second, or with riptide in water or rain
-    /// the player is flung along with it.
-    fn release_trident(&mut self, i: usize, hand: Slot, held: &Stack, time: i32) {
+    /// the player is flung along with it. Whether it went.
+    fn release_trident(&mut self, i: usize, hand: Slot, held: &Stack, time: i32) -> bool {
         if time < 10 {
-            return;
+            return false;
         }
         let spin = self.trident_spin_strength(i, held);
         if spin > 0.0 && (!self.is_in_water_or_rain(i) || self.entities[i].vehicle.is_some())
             || self.next_damage_will_break(held)
         {
-            return;
+            return false;
         }
         // `hurtWithoutBreaking(1, player)`.
         let mut worn = held.clone();
@@ -551,7 +567,7 @@ impl Sim {
             {
                 *pickup = Pickup::CreativeOnly;
             }
-            return;
+            return true;
         }
         // The push is worked out in floats.
         let (x_rot, y_rot) = (self.living(i).x_rot, self.living(i).y_rot);
@@ -571,6 +587,7 @@ impl Sim {
         if self.entities[i].on_ground {
             self.entity_move(i, [0.0, 1.1999999f32 as f64, 0.0]);
         }
+        true
     }
 
     /// `BundleItem.dropContent`: throws the first stack out of the bundle in `hand`.

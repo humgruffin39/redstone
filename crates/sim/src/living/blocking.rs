@@ -64,13 +64,18 @@ fn nbt_json(n: &rdk_core::nbt::Nbt) -> Value {
     }
 }
 
+/// Whether a stack takes away the component `key` its item has.
+pub(crate) fn component_removed(st: &Stack, key: &str) -> bool {
+    st.components.as_deref().is_some_and(|c| c.contains(&format!("\"!{key}\"")))
+}
+
 impl Sim {
     /// `ItemStack.get(component)`: the stack's own, else the item's.
     pub(crate) fn item_component(&self, st: &Stack, key: &str) -> Option<Value> {
         if let Some(c) = crate::loot::component(st, key) {
             return Some(nbt_json(&c));
         }
-        if st.components.as_deref().is_some_and(|c| c.contains(&format!("\"!{key}\""))) {
+        if component_removed(st, key) {
             return None;
         }
         self.p.data.item(&st.item).and_then(|i| i.components.get(key).cloned())

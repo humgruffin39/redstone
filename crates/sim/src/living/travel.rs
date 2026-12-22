@@ -116,6 +116,10 @@ impl Sim {
     /// `LivingEntity.onClimbable`: in a climbable block, or an open trapdoor over a ladder facing
     /// its way. It remembers the place, as the game does.
     pub(crate) fn on_climbable(&mut self, i: usize) -> bool {
+        // `Player.onClimbable`.
+        if self.is_flying(i) {
+            return false;
+        }
         // A type's own `onClimbable` (a spider climbs what it bumps into).
         if self.is_mob(i)
             && let Some(c) = self.mob_kind(i).on_climbable(self.mob(i))
@@ -156,20 +160,47 @@ impl Sim {
                 return;
             }
         }
+        if self.is_player(i) {
+            return self.player_travel(i, input);
+        }
         self.living_travel_base(i, input);
+    }
+
+    /// `Player.travel`. The server runs it too and keeps the speed it leaves, though the player
+    /// then goes back where its client is.
+    fn player_travel(&mut self, i: usize, input: [f64; 3]) {
+        if self.entities[i].vehicle.is_some() {
+            return self.living_travel_base(i, input);
+        }
+        if self.is_swimming(i) {
+            let look = self.look_angle(i)[1];
+            let p = self.entities[i].pos;
+            let head = Pos::new(cell(p[0]), cell(p[1] + 1.0 - 0.1), cell(p[2]));
+            if look <= 0.0 || self.living(i).jumping || self.fluid_at(head).is_some() {
+                let v = &mut self.entities[i].vel;
+                v[1] += (look - v[1]) * if look < -0.2 { 0.085 } else { 0.06 };
+            }
+        }
+        let y = self.entities[i].vel[1];
+        self.living_travel_base(i, input);
+        if self.is_living(i) && self.is_flying(i) {
+            self.entities[i].vel[1] = y * 0.6;
+        }
     }
 
     /// `LivingEntity.travel`, for a type whose own `travel` calls `super.travel`.
     pub(crate) fn living_travel_base(&mut self, i: usize, input: [f64; 3]) {
-        // `shouldTravelInFluid`: in water or lava, as fluids affect every living entity here,
-        // unless it stands on the fluid where it is (a strider on lava).
+        // `shouldTravelInFluid`: in water or lava, unless it is a flying player or stands on the fluid where it is (a strider on lava).
         let in_liquid =
             self.entities[i].in_water > 0.0 || !self.entities[i].first_tick && self.entities[i].in_lava > 0.0;
         let in_liquid = in_liquid
+            && !self.is_flying(i)
             && !(self.stands_on_lava(i)
                 && self.fluid_at(self.entities[i].block_pos()).is_some_and(|f| f.kind == crate::fluids::FluidKind::Lava));
         if in_liquid {
             self.travel_in_fluid(i, input);
+        } else if self.is_gliding(i) {
+            self.travel_fall_flying(i, input);
         } else {
             self.travel_in_air(i, input);
         }
@@ -249,7 +280,13 @@ impl Sim {
         self.entities[i].fall_distance = 0.0;
         let max = 0.15f32 as f64;
         let v = self.entities[i].vel;
-        self.entities[i].vel = [v[0].clamp(-max, max), v[1].max(-max), v[2].clamp(-max, max)];
+        let mut y = v[1].max(-max);
+        // `isSuppressingSlidingDownLadder`: a sneaking player holds on.
+        let holds = self.player_state(i).is_some_and(|p| p.crouching);
+        if y < 0.0 && holds && self.p.info(self.get(self.entities[i].block_pos())).id != "minecraft:scaffolding" {
+            y = 0.0;
+        }
+        self.entities[i].vel = [v[0].clamp(-max, max), y, v[2].clamp(-max, max)];
     }
 
     /// `getFrictionInfluencedSpeed`.
@@ -306,8 +343,13 @@ impl Sim {
             }
         }
         let l = self.living(i);
+        let sprints = self.player_state(i).is_some_and(|p| p.sprinting);
         // `getWaterSlowDown`.
-        let mut slow = if self.is_mob(i) { self.mob_kind(i).water_slow_down() } else { 0.8f32 };
+        let mut slow = match () {
+            _ if sprints => 0.9f32,
+            _ if self.is_mob(i) => self.mob_kind(i).water_slow_down(),
+            _ => 0.8f32,
+        };
         let mut speed = 0.02f32;
         let mut walker = l.attributes.value("minecraft:water_movement_efficiency") as f32;
         if !self.entities[i].on_ground {
@@ -331,8 +373,102 @@ impl Sim {
             m[1] = 0.2;
         }
         let m = [m[0] * slow as f64, m[1] * 0.8f32 as f64, m[2] * slow as f64];
-        self.entities[i].vel = fluid_falling_adjusted(gravity, falling, m);
+        self.entities[i].vel = self.fluid_falling_adjusted(i, gravity, falling, m);
         self.jump_out_of_fluid(i, old_y);
+    }
+
+    /// `getFluidFallingAdjustedMovement`: only a player sprints here, and then does not sink.
+    fn fluid_falling_adjusted(&self, i: usize, gravity: f64, falling: bool, m: [f64; 3]) -> [f64; 3] {
+        if gravity == 0.0 || self.player_state(i).is_some_and(|p| p.sprinting) {
+            return m;
+        }
+        let yd = if falling && (m[1] - 0.005).abs() >= 0.003 && (m[1] - gravity / 16.0).abs() < 0.003 {
+            -0.003
+        } else {
+            m[1] - gravity / 16.0
+        };
+        [m[0], yd, m[2]]
+    }
+
+    /// `travelFallFlying`: a glider that meets a ladder stops, and one that hits a wall is hurt
+    /// by the speed it loses.
+    fn travel_fall_flying(&mut self, i: usize, input: [f64; 3]) {
+        if self.on_climbable(i) {
+            self.travel_in_air(i, input);
+            if self.is_living(i) {
+                self.set_gliding(i, None);
+            }
+            return;
+        }
+        let across = |v: [f64; 3]| (v[0] * v[0] + v[2] * v[2]).sqrt();
+        let last = across(self.entities[i].vel);
+        let v = self.fall_flying_movement(i, self.entities[i].vel);
+        self.entities[i].vel = v;
+        self.entity_move(i, v);
+        // `handleFallFlyingCollisions`.
+        let damage = ((last - across(self.entities[i].vel)) * 10.0 - 3.0) as f32;
+        if self.entities[i].horizontal_collision && damage > 0.0 {
+            self.living_hurt(i, &super::DamageSource::of("minecraft:fly_into_wall"), damage);
+        }
+    }
+
+    /// `updateFallFlyingMovement`.
+    fn fall_flying_movement(&self, i: usize, v: [f64; 3]) -> [f64; 3] {
+        let look = self.look_angle(i);
+        let lean = self.living(i).x_rot * (std::f32::consts::PI / 180.0);
+        let look_across = (look[0] * look[0] + look[2] * look[2]).sqrt();
+        let move_across = (v[0] * v[0] + v[2] * v[2]).sqrt();
+        let lift = (lean as f64).cos() * (lean as f64).cos();
+        let mut m = [v[0], v[1] + self.effective_gravity(i) * (-1.0 + lift * 0.75), v[2]];
+        if m[1] < 0.0 && look_across > 0.0 {
+            let convert = m[1] * -0.1 * lift;
+            m = [m[0] + look[0] * convert / look_across, m[1] + convert, m[2] + look[2] * convert / look_across];
+        }
+        if lean < 0.0 && look_across > 0.0 {
+            let convert = move_across * -sin(lean as f64) as f64 * 0.04;
+            m = [m[0] + -look[0] * convert / look_across, m[1] + convert * 3.2, m[2] + -look[2] * convert / look_across];
+        }
+        if look_across > 0.0 {
+            m[0] += (look[0] / look_across * move_across - m[0]) * 0.1;
+            m[2] += (look[2] / look_across * move_across - m[2]) * 0.1;
+        }
+        [m[0] * 0.99f32 as f64, m[1] * 0.98f32 as f64, m[2] * 0.99f32 as f64]
+    }
+
+    /// `Player.maybeBackOffFromEdge`: a sneaking player on the ground goes no further, in steps
+    /// of 0.05, than where it would drop more than it can step.
+    pub(crate) fn back_off_from_edge(&self, i: usize, delta: [f64; 3]) -> [f64; 3] {
+        if delta[1] > 0.0 || self.is_flying(i) || !self.player_state(i).is_some_and(|p| p.crouching) {
+            return delta;
+        }
+        let down = self.max_up_step(i);
+        let e = &self.entities[i];
+        let (b, fell) = (e.aabb(), e.fall_distance);
+        let ctx = self.coll_ctx(i);
+        // `canFallAtLeast`.
+        let falls = |x: f64, z: f64, height: f64| {
+            let e = 1.0e-7;
+            self.no_collision(&[b[0] + e + x, b[1] - height - e, b[2] + e + z, b[3] - e + x, b[1], b[5] - e + z], &ctx)
+        };
+        // `isAboveGround`.
+        if !(e.on_ground || fell < down as f64 && !falls(0.0, 0.0, down as f64 - fell)) {
+            return delta;
+        }
+        let less = |d: f64, step: f64| if d.abs() <= 0.05 { 0.0 } else { d - step };
+        let [mut x, y, mut z] = delta;
+        // `Math.signum`, which is zero for zero.
+        let step = |d: f64| if d == 0.0 { 0.0 } else { d.signum() * 0.05 };
+        let (step_x, step_z) = (step(x), step(z));
+        while x != 0.0 && falls(x, 0.0, down as f64) {
+            x = less(x, step_x);
+        }
+        while z != 0.0 && falls(0.0, z, down as f64) {
+            z = less(z, step_z);
+        }
+        while x != 0.0 && z != 0.0 && falls(x, z, down as f64) {
+            (x, z) = (less(x, step_x), less(z, step_z));
+        }
+        [x, y, z]
     }
 
     /// `travelInLava`.
@@ -346,7 +482,7 @@ impl Sim {
         if self.entities[i].in_lava <= self.fluid_jump_threshold(i) {
             let v = self.entities[i].vel;
             let m = [v[0] * 0.5, v[1] * 0.8f32 as f64, v[2] * 0.5];
-            self.entities[i].vel = fluid_falling_adjusted(gravity, falling, m);
+            self.entities[i].vel = self.fluid_falling_adjusted(i, gravity, falling, m);
         } else {
             let v = &mut self.entities[i].vel;
             *v = [v[0] * 0.5, v[1] * 0.5, v[2] * 0.5];
@@ -493,9 +629,10 @@ impl Sim {
             | EntityKind::ExperienceOrb { .. }
             | EntityKind::EndCrystal { .. } => (false, false),
             EntityKind::Living(l) if l.mob.is_some() => self.mob_kind(i).movement_emission(),
-            // `Player.getMovementEmission`: none while crouching on the ground.
-            EntityKind::Living(l) if l.player.as_ref().is_some_and(|p| p.crouching) => {
-                let loud = !self.entities[i].on_ground;
+            // `Player.getMovementEmission`: none while flying, or crouching on the ground.
+            EntityKind::Living(l) if l.player.is_some() => {
+                let quiet = l.player.as_ref().is_some_and(|p| p.crouching) && self.entities[i].on_ground;
+                let loud = !quiet && !self.is_flying(i);
                 (loud, loud)
             }
             _ => (true, true),
@@ -594,7 +731,7 @@ impl Sim {
         let player = self.player_state(i);
         let sneaking = player.is_some_and(|p| p.pose == crate::mob::PlayerPose::Crouching) && moved[1] == 0.0;
         let on_rails = matches!(&self.entities[i].kind, EntityKind::Minecart(c) if c.on_rails);
-        if !(self.entities[i].on_ground || climbable || sneaking || on_rails) || player.is_some_and(|p| p.swimming) {
+        if !(self.entities[i].on_ground || climbable || sneaking || on_rails) || self.is_swimming(i) {
             return false;
         }
         if sound {
@@ -631,19 +768,6 @@ pub(crate) fn input_vector(input: [f64; 3], speed: f32, y_rot: f32) -> [f64; 3] 
     let s = sin((y_rot * (std::f32::consts::PI / 180.0)) as f64) as f64;
     let c = cos((y_rot * (std::f32::consts::PI / 180.0)) as f64) as f64;
     [m[0] * c - m[2] * s, m[1], m[2] * c + m[0] * s]
-}
-
-/// `getFluidFallingAdjustedMovement`, for an entity that is never sprinting.
-fn fluid_falling_adjusted(gravity: f64, falling: bool, m: [f64; 3]) -> [f64; 3] {
-    if gravity == 0.0 {
-        return m;
-    }
-    let yd = if falling && (m[1] - 0.005).abs() >= 0.003 && (m[1] - gravity / 16.0).abs() < 0.003 {
-        -0.003
-    } else {
-        m[1] - gravity / 16.0
-    };
-    [m[0], yd, m[2]]
 }
 
 fn len_sqr(v: [f64; 3]) -> f64 {

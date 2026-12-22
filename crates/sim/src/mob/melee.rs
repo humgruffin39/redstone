@@ -19,10 +19,10 @@ struct Condition {
 }
 
 impl Condition {
-    fn test(self, ticks: i32, speed: f64, relative: f64, factor: f32) -> bool {
+    fn test(self, ticks: i32, speed: f64, relative: f64, factor: f64) -> bool {
         ticks <= self.max_ticks
-            && speed >= (self.min_speed * factor) as f64
-            && relative >= (self.min_relative_speed * factor) as f64
+            && speed >= self.min_speed as f64 * factor
+            && relative >= self.min_relative_speed as f64 * factor
     }
 
     fn from_json(v: &Value) -> Option<Condition> {
@@ -286,7 +286,7 @@ impl Sim {
         let look = self.look_angle(i);
         let along = |v: [f64; 3]| look[0] * v[0] + look[1] * v[1] + look[2] * v[2];
         let speed = along(self.kinetic_motion(i));
-        let factor = if self.is_player(i) { 1.0 } else { 0.2 };
+        let factor = if self.is_player(i) { 1.0 } else { 0.2f32 as f64 };
         let base = self.living(i).attributes.base("minecraft:attack_damage");
         let range = self.attack_range_with(i, Some(st));
         let me = self.entities[i].uid;
@@ -513,7 +513,7 @@ impl Sim {
             let pet = self.is_mob(k) && self.is_tame(k) && self.mob_owner(k) == Some(j);
             if k == i
                 || k == j
-                || self.is_player(k) && self.is_spectator(k)
+                || self.is_player(k) && self.is_flying(k)
                 || self.is_allied_to(i, k)
                 || pet
                 || self.living(k).is_marker()
@@ -571,5 +571,19 @@ impl Sim {
             self.try_reset_impulse(i);
         }
         effective
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `Condition.test` takes the factor as a double: `5.1F * 0.2F` is 1.0199999961256978 in
+    /// doubles and 1.0199999809265137 in floats.
+    #[test]
+    fn a_mob_s_spear_asks_for_a_fifth_of_the_speed_in_doubles() {
+        let c = Condition { max_ticks: 10, min_speed: 5.1, min_relative_speed: 0.0 };
+        assert!(!c.test(0, 1.01999999, 0.0, 0.2f32 as f64));
+        assert!(c.test(0, 1.019999997, 0.0, 0.2f32 as f64));
     }
 }

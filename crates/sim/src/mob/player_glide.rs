@@ -1,10 +1,10 @@
-//! A player gliding with an elytra. Its client flies it; the server keeps whether it glides,
-//! wears the elytra, tells sculk, and lets a rocket carry it (`LivingEntity.updateFallFlying`).
+//! A player gliding, with an elytra or another glider. Its client flies it; the server keeps
+//! whether it glides, wears the glider, tells sculk, and lets a rocket carry it (`LivingEntity.updateFallFlying`).
 
 use crate::Sim;
 use crate::actor::UseResult;
 use crate::entity::EntityKind;
-use crate::living::Slot;
+use crate::living::{Slot, component_removed};
 use crate::projectile::{add, scale};
 use crate::vibration::GameEvent;
 use crate::world::Stack;
@@ -25,22 +25,39 @@ impl Sim {
         starts
     }
 
-    fn set_gliding(&mut self, i: usize, ticks: Option<i32>) {
+    pub(crate) fn set_gliding(&mut self, i: usize, ticks: Option<i32>) {
         if let Some(p) = self.living_mut(i).player.as_mut() {
             p.gliding = ticks;
         }
     }
 
-    /// `LivingEntity.canGlide`: in the air with an elytra on that a hit more would not break.
+    /// The slots whose item its wearer can glide with (`LivingEntity.canGlideUsing`): one with
+    /// the `GLIDER` component worn where it belongs, that a hit more would not break.
+    fn glider_slots(&self, i: usize) -> Vec<Slot> {
+        let worn = |&slot: &Slot| {
+            self.living(i).item(slot).filter(|s| s.count > 0).is_some_and(|s| {
+                // The game data leaves out the components the elytra has by default.
+                let glider = self.item_component(s, "minecraft:glider").is_some()
+                    || s.item == "minecraft:elytra" && !component_removed(s, "minecraft:glider");
+                let fits = match self.item_component(s, "minecraft:equippable") {
+                    Some(c) => c.get("slot").and_then(|v| Slot::parse(v.as_str()?)),
+                    None if component_removed(s, "minecraft:equippable") => None,
+                    None => crate::mob::equipment::equippable_slot(&s.item),
+                };
+                glider && fits == Some(slot) && !self.next_damage_will_break(s)
+            })
+        };
+        Slot::ALL.into_iter().filter(worn).collect()
+    }
+
+    /// `Player.canGlide`: in the air, not flying, with something to glide with on.
     fn can_glide(&self, i: usize) -> bool {
         let e = &self.entities[i];
-        !e.on_ground
+        !self.is_flying(i)
+            && !e.on_ground
             && e.vehicle.is_none()
             && !self.living(i).has_effect("minecraft:levitation")
-            && self
-                .living(i)
-                .item(Slot::Chest)
-                .is_some_and(|s| s.item == "minecraft:elytra" && !self.next_damage_will_break(s))
+            && !self.glider_slots(i).is_empty()
     }
 
     /// `LivingEntity.updateFallFlying`: every ten ticks of gliding sculk hears it, and every
@@ -62,10 +79,11 @@ impl Sim {
             return;
         }
         if ticks % 20 == 0 {
-            // RANDOM: `Util.getRandom(slotsWithGliders, this.random)`, of the one slot.
-            self.entities[i].random.next_int(1);
+            let slots = self.glider_slots(i);
+            // RANDOM: `Util.getRandom(slotsWithGliders, this.random)`.
+            let slot = slots[self.entities[i].random.next_int(slots.len() as i32) as usize];
             if !self.is_creative(i) {
-                self.mob_hurt_equipment(i, Slot::Chest, 1);
+                self.mob_hurt_equipment(i, slot, 1);
             }
         }
         self.entity_event(i, GameEvent::ElytraGlide, None);

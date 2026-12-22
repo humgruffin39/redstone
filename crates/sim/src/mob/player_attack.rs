@@ -3,7 +3,7 @@
 //! knockback and sword sweeps, and the attack strength ticker of `Player.tick`.
 
 use crate::Sim;
-use crate::entity::EntityKind;
+use crate::entity::{Aabb, EntityKind};
 use crate::living::{DamageSource, Slot};
 use crate::placing::{cos, sin};
 
@@ -154,12 +154,14 @@ impl Sim {
 
     /// `LivingEntity.checkAutoSpinAttack`: for 20 ticks a riptide trident hits the first living
     /// entity the player touches, which ends the spin and turns the player back, as a wall ends it.
-    pub(crate) fn player_spin_attack_tick(&mut self, i: usize) {
+    pub(crate) fn player_spin_attack_tick(&mut self, i: usize, before: Aabb) {
         let Some((ticks, ..)) = self.living_mut(i).player.as_mut().and_then(|p| p.spin_attack.as_mut()) else { return };
         *ticks -= 1;
         let mut over = *ticks <= 0;
         let uid = self.entities[i].uid;
-        let area = self.entities[i].aabb();
+        // What it touches on the way from `before` too.
+        let now = self.entities[i].aabb();
+        let area = std::array::from_fn(|k| if k < 3 { before[k].min(now[k]) } else { before[k].max(now[k]) });
         let touched: Vec<usize> = self
             .entities_in(&area, |e| e.uid != uid && e.alive)
             .into_iter()
