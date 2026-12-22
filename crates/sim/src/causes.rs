@@ -293,6 +293,9 @@ impl Sim {
 
     /// Makes `ctx` current and returns what [`Sim::leave`] needs to go back.
     pub(crate) fn enter(&mut self, ctx: Ctx) -> Left {
+        if !self.tracing {
+            return Left { ctx: self.ctx, from: 0, speaker: None };
+        }
         let made = &mut self.made;
         let left = Left { ctx: self.ctx, from: made.from, speaker: made.speaker.take() };
         made.from = made.list.len();
@@ -301,6 +304,9 @@ impl Sim {
     }
 
     pub(crate) fn leave(&mut self, left: Left) {
+        if !self.tracing {
+            return;
+        }
         self.made.list.truncate(self.made.from);
         (self.ctx, self.made.from, self.made.speaker) = (left.ctx, left.from, left.speaker);
     }
@@ -329,6 +335,9 @@ impl Sim {
 
     /// Runs `f`, in which the block at `pos` tells its neighbours something.
     pub(crate) fn speaking<R>(&mut self, pos: Pos, f: impl FnOnce(&mut Sim) -> R) -> R {
+        if !self.tracing {
+            return f(self);
+        }
         let before = self.made.speaker.replace(pos);
         let out = f(self);
         self.made.speaker = before;
