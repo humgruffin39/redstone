@@ -290,10 +290,10 @@ impl Trigger for GoToWantedItem {
             return false;
         }
         let Some(item) = sim.brain_entity(me, Memory::NearestVisibleWantedItem) else { return false };
-        // The world border is far beyond the simulated area.
         if sim.brain(me).has_memory(Memory::ItemPickupCooldownTicks)
             || !(self.predicate)(sim, me)
             || !sim.closer_than(item, me, self.max_dist as f64)
+            || !sim.world_border().contains_block(sim.entities[item].block_pos())
             || !sim.mob_kind(me).can_pick_up_loot(sim, me)
         {
             return false;

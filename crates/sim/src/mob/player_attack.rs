@@ -64,7 +64,7 @@ impl Sim {
         required > 0.0 && optimistic < required
     }
 
-    /// A player's left click on entity `target`: `handleAttack` (in reach of the eyes, by the
+    /// A player's left click on entity `target`: `handleAttack` (inside the world border, in reach of the eyes, by the
     /// main hand's `AttackRange` or the entity interaction range, plus 3; a spectator attacks
     /// nothing), then `handlePunch`'s swing, which starts the attack strength again. False when
     /// no attack was made.
@@ -75,7 +75,7 @@ impl Sim {
         }
         let main = self.living(i).item(Slot::MainHand).cloned().filter(|s| s.count > 0);
         let mut attacked = false;
-        if self.player_in_attack_range(i, j) {
+        if self.border.contains_block(self.entities[j].block_pos()) && self.player_in_attack_range(i, j) {
             if main.as_ref().is_some_and(|m| self.item_component(m, "minecraft:piercing_weapon").is_some()) {
                 let p = self.entities[i].block_pos();
                 self.note(p, "a spear's thrust is not simulated");
@@ -139,6 +139,11 @@ impl Sim {
             | EntityKind::EyeOfEnder { .. }
             | EntityKind::Firework { .. }
             | EntityKind::Arrow { .. } => true,
+            // `Level.mayInteract`: not beyond the world border.
+            EntityKind::Attached(ref a) if !self.border.contains_block(a.pos) => true,
+            EntityKind::Living(ref l) if l.armor_stand.is_some() => {
+                !self.border.contains_block(self.entities[j].block_pos())
+            }
             EntityKind::Attached(_) => {
                 let by = Some(crate::vibration::Source::Entity(self.entities[i].uid));
                 self.attached_hurt(j, "minecraft:player_attack", by)

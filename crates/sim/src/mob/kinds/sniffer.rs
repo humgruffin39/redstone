@@ -171,14 +171,15 @@ fn can_dig(sim: &mut Sim, i: usize) -> bool {
     can_dig_at(sim, i, below)
 }
 
-/// `calculateDigPosition`: the first of five random land spots, ever farther, whose block below
-/// it could dig. The world border holds every spot the simulator has.
+/// `calculateDigPosition`: the first of five random land spots, ever farther, inside the
+/// world border whose block below it could dig.
 fn calculate_dig_position(sim: &mut Sim, i: usize) -> Option<Pos> {
     for idx in 0..5 {
         // RANDOM: `LandRandomPos.getPos(this, 10 + 2 * idx, 3)`, from its own generator.
         let Some(p) = sim.mob_land_random_pos(i, 10 + 2 * idx, 3) else { continue };
-        let below = Pos::new(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32).below();
-        if can_dig_at(sim, i, below) {
+        let spot = Pos::new(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32);
+        let below = spot.below();
+        if sim.world_border().contains_block(spot) && can_dig_at(sim, i, below) {
             return Some(below);
         }
     }

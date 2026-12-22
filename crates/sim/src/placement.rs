@@ -273,9 +273,8 @@ impl Sim {
                 facing(base, ctx.horizontal().opposite())
             }
             "AbstractBedBlock" => {
-                // The world border is taken to be far away.
                 let f = ctx.horizontal();
-                if !self.replaceable_by(self.get(pos.offset(f)), ctx) {
+                if !self.replaceable_by(self.get(pos.offset(f)), ctx) || !self.border.contains_block(pos.offset(f)) {
                     return None;
                 }
                 facing(base, f)

@@ -225,7 +225,6 @@ impl Sim {
             let dy = r.next_int(17) - 8;
             let dz = r.next_int(17) - 8;
             let t = Pos::new(old.x + dx, old.y + dy, old.z + dz);
-            // The world border is far away.
             let d = 1.0e-6;
             let cell = [
                 t.x as f64 + d,
@@ -236,7 +235,7 @@ impl Sim {
                 t.z as f64 + 1.0 - d,
             ];
             let ctx = self.coll_ctx(i);
-            if t.y > MIN_Y && self.is_air(self.get(t)) && self.no_collision(&cell, &ctx) {
+            if t.y > MIN_Y && self.is_air(self.get(t)) && self.border.contains_block(t) && self.no_collision(&cell, &ctx) {
                 let Some(face) = self.shulker_attachable_surface(i, t) else { continue };
                 if self.p.info(self.get(t.offset(face))).has_tag("minecraft:shulker_does_not_teleport_to") {
                     continue;

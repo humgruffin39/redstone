@@ -553,7 +553,7 @@ impl Sim {
                 if *fixed {
                     return true;
                 }
-                if self.level_collision(&a.pop_box(), y) {
+                if self.level_collision(a, &a.pop_box(), y) {
                     return false;
                 }
                 let s = self.get(a.pos.offset(a.facing.opposite()));
@@ -563,7 +563,7 @@ impl Sim {
             // `HangingEntity.survives`: every block behind is solid or a diode, and no other
             // painting, nor a frame facing the same way, overlaps it.
             AttachedKind::Painting { .. } => {
-                if self.level_collision(&a.pop_box(), y) {
+                if self.level_collision(a, &a.pop_box(), y) {
                     return false;
                 }
                 let n = a.facing.vec();
@@ -591,11 +591,14 @@ impl Sim {
         }
     }
 
-    /// `HangingEntity.hasLevelCollision`: a block's collision shape meets the box (the world
-    /// border is out of reach).
-    fn level_collision(&self, b: &Aabb, y: f64) -> bool {
+    /// `HangingEntity.hasLevelCollision`: a block's collision shape meets the box or the world
+    /// border does.
+    fn level_collision(&self, a: &Attached, b: &Aabb, y: f64) -> bool {
         let ctx = CollCtx { bottom: y, falling_block: false, fall_distance: 0.0, who: None, walks_on_snow: false, stands_on_lava: false };
-        !self.colliders(b, &ctx).is_empty()
+        // The entity's place is the middle of its box.
+        let c = a.bb;
+        let at = [(c[0] + c[3]) / 2.0, y, (c[2] + c[5]) / 2.0];
+        !self.colliders(b, &ctx).is_empty() || !self.no_border_collision(Some(at), b)
     }
 
     /// `HangingEntity.canCoexist`: no other hanging entity in the pop box that is of the same
@@ -612,6 +615,15 @@ impl Sim {
     }
 
     // Breaking.
+
+    /// Whether `by` is a player.
+    fn by_player(&self, by: Option<Source>) -> bool {
+        match by {
+            Some(Source::Player) => true,
+            Some(Source::Entity(u)) => self.index_of(u).is_some_and(|p| self.is_player(p)),
+            _ => false,
+        }
+    }
 
     /// Whether `by` is a player with `hasInfiniteMaterials`.
     fn creative(&self, by: Option<Source>) -> bool {
@@ -783,7 +795,10 @@ impl Sim {
                 return true;
             }
         }
-        // `Cushion.hurtServer` refuses players who may not build, which the bench player may.
+        // `Cushion.isBreakingDeniedAtPosFor`; every player may build.
+        if matches!(a.kind, AttachedKind::Cushion { .. }) && self.by_player(by) && !self.border.contains_block(a.pos) {
+            return false;
+        }
         self.attached_hurt_base(i, invulnerable, by)
     }
 
@@ -847,6 +862,10 @@ impl Sim {
     pub fn use_entity(&mut self, uid: u64, held: Option<&Stack>) -> bool {
         let Some(i) = self.entities.iter().position(|e| e.uid == uid && e.alive) else { return false };
         let at = self.entities[i].block_pos();
+        // `handleInteract`: nothing beyond the world border.
+        if !self.border.contains_block(at) {
+            return false;
+        }
         let EntityKind::Attached(a) = &self.entities[i].kind else {
             self.note(at, "using this entity is not simulated");
             return false;

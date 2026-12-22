@@ -277,6 +277,14 @@ impl Sim {
         if self.entities[i].alive && self.living(i).health > 0.0 {
             if self.is_in_wall(i) {
                 self.living_hurt(i, &DamageSource::of("minecraft:in_wall"), 1.0);
+            } else if self.is_player(i) && !self.border.contains_box(&self.entities[i].aabb()) {
+                let p = self.entities[i].pos;
+                let dist = self.border.distance(p[0], p[2]) + self.border.safe_zone;
+                let per_block = self.border.damage_per_block;
+                if dist < 0.0 && per_block > 0.0 {
+                    let damage = ((-dist * per_block).floor() as i32).max(1) as f32;
+                    self.living_hurt(i, &DamageSource::of("minecraft:outside_border"), damage);
+                }
             }
             if !self.entities[i].alive {
                 return;

@@ -152,9 +152,10 @@ impl Sim {
 
     /// `LivingEntity.randomTeleport`: down from the point to the first block entities may stand
     /// on (`#entities_can_teleport_to`), and there if it fits, out of liquid and away from the
-    /// blocks it avoids. The world border and unloaded chunks are not simulated.
+    /// blocks it avoids, inside the world border. Every chunk is loaded.
     fn random_teleport(&mut self, i: usize, at: [f64; 3], invalid: fn(&Sim, StateId) -> bool) -> bool {
         let mut y = at[1];
+        let at = self.border.clamp(at);
         let mut pos = Pos::new(at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32);
         while pos.y > world::MIN_Y {
             pos = pos.below();
@@ -175,7 +176,7 @@ impl Sim {
         let (w, h) = self.entities[i].size();
         let (w, h) = (w as f64, h as f64);
         let b = [at[0] - w / 2.0, at[1], at[2] - w / 2.0, at[0] + w / 2.0, at[1] + h, at[2] + w / 2.0];
-        if !self.no_collision(&b, &self.coll_ctx(i)) || self.contains_any_liquid(&b) {
+        if !self.no_collision(&b, &crate::projectile::empty_ctx()) || self.contains_any_liquid(&b) {
             return false;
         }
         // `findBlocksIn(aabb).filterState(isInvalidPosition).anyMatched()`.

@@ -155,7 +155,7 @@ fn dead_or_dying(sim: &Sim, i: usize) -> bool {
 }
 
 /// `canTargetEntity`: a living entity, not a creative or spectating player, no ally, armor
-/// stand or warden, not invulnerable and not dying. The world border is not modelled.
+/// stand or warden, not invulnerable, not dying and inside the world border.
 fn can_target(sim: &Sim, i: usize, j: usize) -> bool {
     if !sim.entities[j].alive || !sim.is_living(j) {
         return false;
@@ -168,6 +168,7 @@ fn can_target(sim: &Sim, i: usize, j: usize) -> bool {
         && l.id != "minecraft:warden"
         && !l.invulnerable
         && l.health > 0.0
+        && sim.world_border().contains_box(&sim.entities[j].aabb())
 }
 
 /// `canTargetEntity` of the entity with id `uid`, which is none if it is gone.
@@ -333,9 +334,10 @@ fn set_dig_cooldown(sim: &mut Sim, i: usize) {
     }
 }
 
-/// `WardenAi.setDisturbanceLocation`: unless it is angry at someone or fighting.
+/// `WardenAi.setDisturbanceLocation`: inside the world border, unless it is angry at someone or
+/// fighting.
 fn set_disturbance_location(sim: &mut Sim, i: usize, pos: Pos) {
-    if entity_angry_at(sim, i).is_some() || sim.brain(i).has_memory(Memory::AttackTarget) {
+    if !sim.world_border().contains_block(pos) || entity_angry_at(sim, i).is_some() || sim.brain(i).has_memory(Memory::AttackTarget) {
         return;
     }
     set_dig_cooldown(sim, i);
@@ -1094,13 +1096,14 @@ impl MobKind for Warden {
             || matches!(event, GameEvent::Shriek | GameEvent::SculkSensorTendrilsClicking)
     }
 
-    /// `canReceiveVibration`: not with no AI, dying, cooling down, digging or emerging; and not
-    /// from a living entity it cannot target.
-    fn can_receive_vibration(&self, sim: &Sim, i: usize, _at: Pos, _event: GameEvent, ctx: Context) -> bool {
+    /// `canReceiveVibration`: not with no AI, dying, cooling down, digging or emerging; not from
+    /// beyond the world border; and not from a living entity it cannot target.
+    fn can_receive_vibration(&self, sim: &Sim, i: usize, at: Pos, _event: GameEvent, ctx: Context) -> bool {
         if sim.mob(i).no_ai
             || dead_or_dying(sim, i)
             || sim.brain(i).has_memory(Memory::VibrationCooldown)
             || digging_or_emerging(sim, i)
+            || !sim.world_border().contains_block(at)
         {
             return false;
         }

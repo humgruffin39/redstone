@@ -601,7 +601,10 @@ impl Sim {
         self.phase = Phase::BlockEntity;
         let n = self.bes.begin();
         for i in 0..n {
-            if let Some(p) = self.bes.ticker(i) {
+            // `LevelChunk.isTicking`: none beyond the world border.
+            if let Some(p) = self.bes.ticker(i)
+                && self.border.contains_block(p)
+            {
                 let cause = self.bes.get(p).map_or((None, Via::Action), |b| b.cause);
                 let id = self.queued_node(cause, Via::BlockEntity, p, What::EntityTicked);
                 let saved = self.enter((id, Via::Direct));

@@ -27,7 +27,7 @@ impl Sim {
             }
             "CampfireBlock" => {
                 let lit = self.p.flag(s, P::Lit);
-                if self.projectile_on_fire(i) && self.may_interact(i) && !lit && !self.p.flag(s, P::Waterlogged) {
+                if self.projectile_on_fire(i) && self.may_interact(i, pos) && !lit && !self.p.flag(s, P::Waterlogged) {
                     self.set_block(pos, self.p.with_flag(s, P::Lit, true), flag::ALL | flag::IMMEDIATE);
                 }
             }
@@ -46,25 +46,25 @@ impl Sim {
             // `SpeleothemBlock`: a trident flying faster than 0.6 breaks a pointed dripstone.
             "SpeleothemBlock" => {
                 let fast = crate::entity::len_sqr(self.entities[i].vel).sqrt() > 0.6;
-                if self.may_interact(i) && self.projectile_may_break(i) && self.is_trident(i) && fast {
+                if self.may_interact(i, pos) && self.projectile_may_break(i) && self.is_trident(i) && fast {
                     self.destroy_block(pos, true, UPDATE_LIMIT);
                 }
             }
             "BigDripleafBlock" => self.set_tilt_and_schedule(s, pos, "full"),
             "DecoratedPotBlock" => {
-                if self.may_interact(i) && self.projectile_may_break(i) {
+                if self.may_interact(i, pos) && self.projectile_may_break(i) {
                     let cracked = self.p.data.with(s, "cracked", "true");
                     self.set_block(pos, cracked, flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS | flag::INVISIBLE);
                     self.destroy_block(pos, true, UPDATE_LIMIT);
                 }
             }
             "ChorusFlowerBlock" => {
-                if self.may_interact(i) && self.projectile_may_break(i) {
+                if self.may_interact(i, pos) && self.projectile_may_break(i) {
                     self.destroy_block(pos, true, UPDATE_LIMIT);
                 }
             }
             "TntBlock" => {
-                if self.projectile_on_fire(i) && self.may_interact(i) && self.prime_tnt_by_projectile(i, pos) {
+                if self.projectile_on_fire(i) && self.may_interact(i, pos) && self.prime_tnt_by_projectile(i, pos) {
                     self.remove_block(pos, false);
                 }
             }

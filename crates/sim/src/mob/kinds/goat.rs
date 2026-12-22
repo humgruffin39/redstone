@@ -70,10 +70,11 @@ const TIME_BETWEEN_RAMS: (i32, i32) = (600, 6000);
 const TIME_BETWEEN_RAMS_SCREAMER: (i32, i32) = (100, 300);
 
 /// `GoatAi.RAM_TARGET_CONDITIONS`'s selector: not a goat, an armor stand only when mobs may
-/// grief, and inside the world border (which the simulator does not draw in).
+/// grief, and inside the world border.
 fn ram_selector(sim: &Sim, _me: Option<usize>, j: usize) -> bool {
     let id = sim.living(j).id.as_str();
     id != "minecraft:goat" && (sim.rule_on("mob_griefing", true) || id != "minecraft:armor_stand")
+        && sim.world_border().contains_box(&sim.entities[j].aabb())
 }
 
 fn ram_targeting() -> Targeting {

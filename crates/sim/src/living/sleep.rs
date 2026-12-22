@@ -131,7 +131,7 @@ impl Sim {
     }
 
     /// `DismountHelper.findSafeDismountLocation(type, level, blockPos, checkDangerous)`, with the
-    /// type's standing size (the world border and the player's spawn blocks do not matter).
+    /// type's standing size.
     fn find_safe_dismount_location(&self, id: &str, pos: Pos, check_dangerous: bool) -> Option<[f64; 3]> {
         if check_dangerous && self.block_dangerous(pos) {
             return None;
@@ -151,7 +151,11 @@ impl Sim {
         if !self.colliders(&bb, &ctx).is_empty() {
             return None;
         }
-        Some(at)
+        let invalid = |p: Pos| self.p.info(self.get(p)).has_tag("minecraft:invalid_spawn_inside");
+        if id == "minecraft:player" && (invalid(pos) || invalid(pos.above())) {
+            return None;
+        }
+        self.border.contains_box(&bb).then_some(at)
     }
 }
 

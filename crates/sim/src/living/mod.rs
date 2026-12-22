@@ -584,6 +584,13 @@ impl Sim {
         self.entity_start_riding(p, v, false)
     }
 
+    /// `Entity.stopRiding`: the entity `passenger` gets off what it rides.
+    pub fn stop_riding(&mut self, passenger: u64) {
+        if let Some(i) = self.index_of(passenger) {
+            self.entity_stop_riding(i);
+        }
+    }
+
     /// Gives a living entity a mob effect, as `/effect give` does (`addEffect`).
     pub fn add_effect(&mut self, uid: u64, id: &str, duration: i32, amplifier: i32) -> bool {
         let Some(i) = self.index_of(uid) else { return false };

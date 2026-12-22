@@ -166,7 +166,7 @@ pub(crate) fn rotlerp_plain(a: f32, b: f32, max: f32) -> f32 {
 
 /// `CollisionContext.empty()`.
 pub(crate) fn empty_ctx() -> CollCtx {
-    CollCtx { bottom: -f64::MAX, falling_block: false, fall_distance: 0.0, who: None, walks_on_snow: false, stands_on_lava: false }
+    CollCtx { bottom: f64::INFINITY, falling_block: false, fall_distance: 0.0, who: None, walks_on_snow: false, stands_on_lava: false }
 }
 
 impl Sim {

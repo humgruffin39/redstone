@@ -35,7 +35,7 @@ impl Sim {
 
     /// `PistonBaseBlock.isPushable`.
     fn is_pushable(&self, s: StateId, pos: Pos, dir: Dir, allow_destroy: bool, connection: Dir) -> bool {
-        if pos.y < world::MIN_Y || pos.y > world::MAX_Y || !world::in_bounds(pos) {
+        if pos.y < world::MIN_Y || pos.y > world::MAX_Y || !world::in_bounds(pos) || !self.border.contains_block(pos) {
             return false;
         }
         if self.is_air(s) {

@@ -739,7 +739,7 @@ impl Sim {
     pub(crate) fn no_collision(&self, b: &Aabb, ctx: &CollCtx) -> bool {
         self.colliders(b, ctx).is_empty()
             && self.entity_colliders(ctx.who, b).is_empty()
-            && self.no_border_collision(ctx.who, b)
+            && self.no_border_collision(ctx.who.map(|i| self.entities[i].pos), b)
     }
 
     /// `EntityGetter.getEntityCollisions`: the boxes of the entities `source` collides with that
@@ -948,7 +948,7 @@ impl Sim {
             b[5] + delta[2].max(0.0),
         ];
         let mut boxes = self.entity_colliders(ctx.who, &swept);
-        boxes.extend(self.border_colliders(ctx.who, &swept));
+        boxes.extend(self.border_colliders(ctx.who.map(|i| self.entities[i].pos), &swept));
         boxes.extend(self.colliders(&swept, ctx));
         if boxes.is_empty() {
             return delta;

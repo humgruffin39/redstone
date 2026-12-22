@@ -117,6 +117,8 @@ pub(crate) struct BlockHit {
     pub(crate) loc: [f64; 3],
     pub(crate) dir: Dir,
     pub(crate) pos: Pos,
+    /// `isWorldBorderHit`.
+    pub(crate) border: bool,
 }
 
 /// A `HitResult` of a projectile's move: a block (or a miss), or an entity and where it was met.
@@ -272,7 +274,7 @@ fn boxes_clip(boxes: &[Aabb], from: [f64; 3], to: [f64; 3], pos: Pos) -> Option<
         dir = box_direction(&moved, from, &mut scale, dir, d);
     }
     let dir = dir?;
-    Some(BlockHit { miss: false, loc: [from[0] + scale * d[0], from[1] + scale * d[1], from[2] + scale * d[2]], dir, pos })
+    Some(BlockHit { miss: false, loc: [from[0] + scale * d[0], from[1] + scale * d[1], from[2] + scale * d[2]], dir, pos, border: false })
 }
 
 /// `VoxelShape.clip`: a start inside the shape is hit at once, from the side the ray looks back
@@ -288,7 +290,7 @@ fn shape_clip(boxes: &[Aabb], from: [f64; 3], to: [f64; 3], pos: Pos) -> Option<
     let test = add(from, scale(diff, 0.001));
     let rel = [test[0] - pos.x as f64, test[1] - pos.y as f64, test[2] - pos.z as f64];
     if boxes.iter().any(|b| contains(b, rel)) {
-        return Some(BlockHit { miss: false, loc: test, dir: approximate_nearest(diff).opposite(), pos });
+        return Some(BlockHit { miss: false, loc: test, dir: approximate_nearest(diff).opposite(), pos, border: false });
     }
     boxes_clip(boxes, from, to, pos)
 }
@@ -693,7 +695,7 @@ impl Sim {
             self.check_left_owner(i);
             if physics {
                 let ctx = self.coll_ctx(i);
-                let hit = self.clip_hit(origin, add(origin, movement), &ctx);
+                let hit = self.clip_including_border(origin, add(origin, movement), &ctx);
                 self.arrow_step(i, hit);
             } else {
                 self.set_entity_pos(i, add(origin, movement));
@@ -1008,10 +1010,20 @@ impl Sim {
 
     // Finding what is hit.
 
-    /// `BlockGetter.clip` with `ClipContext.Block.COLLIDER` and `ClipContext.Fluid.NONE`, as
-    /// `Level.clipIncludingBorder` runs it; the world border is too far to meet.
+    /// `CollisionGetter.clipIncludingBorder`: `clip_hit`, but a ray from inside the world border
+    /// ends there.
+    fn clip_including_border(&self, from: [f64; 3], to: [f64; 3], ctx: &CollCtx) -> BlockHit {
+        let hit = self.clip_hit(from, to, ctx);
+        if !self.border.contains(from[0], from[2]) || self.border.contains(hit.loc[0], hit.loc[2]) {
+            return hit;
+        }
+        let loc = self.border.clamp(hit.loc);
+        BlockHit { miss: false, loc, dir: approximate_nearest(sub(hit.loc, from)), pos: containing(loc), border: true }
+    }
+
+    /// `BlockGetter.clip` with `ClipContext.Block.COLLIDER` and `ClipContext.Fluid.NONE`.
     pub(crate) fn clip_hit(&self, from: [f64; 3], to: [f64; 3], ctx: &CollCtx) -> BlockHit {
-        let miss = BlockHit { miss: true, loc: to, dir: approximate_nearest(sub(from, to)), pos: containing(to) };
+        let miss = BlockHit { miss: true, loc: to, dir: approximate_nearest(sub(from, to)), pos: containing(to), border: false };
         if from == to {
             return miss;
         }
@@ -1243,7 +1255,7 @@ impl Sim {
         let (from, delta, margin, b) = (e.pos, e.vel, compute_margin(e.ticks), e.aabb());
         let mut to = add(from, delta);
         let ctx = self.coll_ctx(i);
-        let block = self.clip_hit(from, to, &ctx);
+        let block = self.clip_including_border(from, to, &ctx);
         if !block.miss {
             to = block.loc;
         }
@@ -1286,7 +1298,7 @@ impl Sim {
             } else if margin > 0.0 || margin.is_nan() {
                 let Some(outside) = crate::inside::clip(&inflate(&b, margin as f64), from, to) else { continue };
                 let mut towards = [(b[0] + b[3]) * 0.5, (b[1] + b[4]) * 0.5, (b[2] + b[5]) * 0.5];
-                let block = self.clip_hit(outside, towards, &ctx);
+                let block = self.clip_including_border(outside, towards, &ctx);
                 if !block.miss {
                     towards = block.loc;
                 }
@@ -1302,8 +1314,8 @@ impl Sim {
 
     /// `Projectile.hitTargetOrDeflectSelf`: an entity that deflects the projectile
     /// (`Entity.deflection`) turns it instead of being hit, once in a row for the same entity
-    /// (`lastDeflectedBy`); a block hit on what has become air is no hit. The world border is too
-    /// far to meet. Returns the deflection.
+    /// (`lastDeflectedBy`); a block hit on what has become air is no hit; arrows and fishing
+    /// bobbers bounce off the world border (`shouldBounceOnWorldBorder`). Returns the deflection.
     pub(crate) fn hit_target_or_deflect(&mut self, i: usize, hit: Hit) -> Deflection {
         match hit {
             Hit::Entity(j, _) => {
@@ -1315,6 +1327,13 @@ impl Sim {
                         self.entities[i].last_deflected_by = Some(by);
                     }
                     return d;
+                }
+            }
+            Hit::Block(b) if b.border => {
+                let bounces = matches!(self.entities[i].kind, EntityKind::Arrow { .. } | EntityKind::FishingBobber);
+                let owner = self.entities[i].owner;
+                if bounces && self.deflect(i, Deflection::Reverse, None, owner, false, [0.2; 3]) {
+                    return Deflection::Reverse;
                 }
             }
             Hit::Block(b) => {

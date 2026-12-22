@@ -62,7 +62,7 @@ impl Sim {
         let entity_colliders = self.entity_colliders(Some(i), &towards);
         let collide_with = |area: &Aabb, b: &Aabb, m: [f64; 3]| -> [f64; 3] {
             let mut boxes = entity_colliders.clone();
-            boxes.extend(self.border_colliders(Some(i), area));
+            boxes.extend(self.border_colliders(Some(self.entities[i].pos), area));
             boxes.extend(self.colliders(area, &ctx));
             with_shapes(m, b, &boxes)
         };
@@ -79,7 +79,7 @@ impl Sim {
                 up = expand_towards(&up, [0.0, -1.0e-5f32 as f64, 0.0]);
             }
             let mut colliders = entity_colliders.clone();
-            colliders.extend(self.border_colliders(Some(i), &up));
+            colliders.extend(self.border_colliders(Some(self.entities[i].pos), &up));
             colliders.extend(self.colliders(&up, &ctx));
             let skip = movement_step[1] as f32;
             for h in candidate_heights(&grounded, &colliders, step, skip) {

@@ -305,6 +305,10 @@ impl Sim {
     /// copied for bone meal, honeycomb, signs, item frames, paintings, cushions and leads; the rest,
     /// such as lighting a fire or pouring a bucket, is noted and not simulated.
     fn use_on(&mut self, pos: Pos, held: Option<&Stack>, face: Dir, hit: [f64; 3], facing: Dir) -> bool {
+        // `Level.mayInteract`.
+        if !self.border.contains_block(pos) {
+            return false;
+        }
         let s = self.get(pos);
         let used = match self.item_use(pos, s, held, face, hit, facing) {
             ItemUse::Done(used) => used,

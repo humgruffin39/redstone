@@ -592,8 +592,12 @@ impl Sim {
     }
 
     /// `SpawnPlacements.isSpawnPositionOk`: `ON_GROUND` for the zombies (a block below it may
-    /// spawn on, the two blocks it fills empty), `IN_WATER` for a drowned.
+    /// spawn on, the two blocks it fills empty), `IN_WATER` for a drowned; inside the world
+    /// border.
     fn zombie_spawn_position_ok(&self, id: &str, pos: Pos) -> bool {
+        if !self.border.contains_block(pos) {
+            return false;
+        }
         if id == "minecraft:drowned" {
             let water = self.fluid_at(pos).is_some_and(|f| f.kind == crate::fluids::FluidKind::Water);
             return water && !self.conductor_at(pos.above());

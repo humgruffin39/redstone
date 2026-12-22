@@ -1,9 +1,10 @@
 //! The world border: its size and tests, and what the game keeps inside it.
 
 use rdk_core::data::{GameData, StateId};
-use rdk_core::{BlockState, Pos};
+use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::border::{MAX_SIZE, WorldBorder};
-use rdk_sim::{LivingOptions, Rules, Sim};
+use rdk_sim::world::{Data, Stack};
+use rdk_sim::{LivingOptions, PlayerOptions, Rules, Sim};
 use std::sync::{Arc, OnceLock};
 
 fn data() -> Arc<GameData> {
@@ -144,4 +145,93 @@ fn a_walking_entity_does_not_step_over_the_border() {
     }
     t.sim.run(5);
     assert!((t.pos(m)[0] - (5.0 - 0.3)).abs() < 1.0e-6, "{:?}", t.pos(m));
+}
+
+/// `PistonBaseBlock.isPushable` fails for a block outside; air outside takes one from inside.
+#[test]
+fn a_piston_pushes_nothing_over_the_border() {
+    for (x, extends) in [(3, true), (4, false)] {
+        let mut t = T::new(10.0);
+        t.put((x, 1, 0), "piston[facing=east]");
+        t.put((x + 1, 1, 0), "stone");
+        let lever = t.s("redstone_block");
+        t.sim.set(Pos::new(x - 1, 1, 0), lever);
+        t.sim.run(4);
+        let extended = t.sim.data().get(t.sim.get(Pos::new(x, 1, 0)), "extended") == Some("true");
+        assert_eq!(extended, extends, "a piston at x = {x}");
+    }
+}
+
+/// `LevelChunk.isTicking`.
+#[test]
+fn a_block_entity_outside_the_border_does_not_tick() {
+    for (x, moves) in [(4, true), (5, false)] {
+        let mut t = T::new(10.0);
+        t.put((x, 1, 0), "hopper[facing=down]");
+        t.put((x, 0, 0), "barrel");
+        t.sim.summon_item([x as f64 + 0.5, 2.0, 0.5], [0.0; 3], "minecraft:stone", 1, 900);
+        t.sim.run(30);
+        let Data::Container(inv) = &t.sim.block_entity(Pos::new(x, 0, 0)).unwrap().data else { panic!("a barrel") };
+        assert_eq!(inv.items.iter().flatten().count() == 1, moves, "a hopper at x = {x}");
+    }
+}
+
+/// `Projectile.hitTargetOrDeflectSelf`: `REVERSE` at a power of 0.2, a tenth of the speed back.
+#[test]
+fn an_arrow_bounces_off_the_border_and_a_snowball_breaks() {
+    let mut t = T::new(10.0);
+    let shot = |item: &str| Stack { item: item.into(), count: 1, max: 64, components: None };
+    let a = t.sim.summon_projectile(shot("minecraft:arrow"), [4.0, 10.0, 0.5], [2.0, 0.0, 0.0], None).unwrap();
+    let s = t.sim.summon_projectile(shot("minecraft:snowball"), [4.0, 20.0, 0.5], [2.0, 0.0, 0.0], None).unwrap();
+    t.sim.tick();
+    assert_eq!(t.pos(a)[0], 5.0 - 1.0e-5f32 as f64);
+    let vel = t.sim.entities().iter().find(|e| e.uid == a).unwrap().vel;
+    assert!((vel[0] - 2.0 * -0.1 * 0.99f32 as f64).abs() < 1.0e-9, "{vel:?}");
+    assert!(!t.sim.entities().iter().any(|e| e.uid == s && e.alive));
+}
+
+/// `LivingEntity.baseTick`: past the safe zone, `max(1, floor(-dist * damagePerBlock))`.
+#[test]
+fn a_player_outside_the_border_is_hurt_past_the_safe_zone() {
+    for (x, damage) in [(9.5, 0.0), (11.5, 1.0), (25.5, 3.0)] {
+        let mut t = T::new(10.0);
+        t.put((x as i32, 0, 0), "stone");
+        let p = t.sim.add_player([x, 1.0, 0.5], &PlayerOptions::default());
+        t.sim.run(2);
+        let l = t.sim.living_by_id(p).unwrap();
+        assert_eq!(l.health, 20.0 - damage, "at x = {x}");
+    }
+}
+
+/// `ServerLevel.mayInteract`.
+#[test]
+fn a_player_uses_and_breaks_nothing_outside_the_border() {
+    let mut t = T::new(10.0);
+    for (x, works) in [(4, true), (5, false)] {
+        t.put((x, 0, 0), "stone");
+        t.put((x, 1, 0), "lever[face=floor,facing=north,powered=false]");
+        assert_eq!(t.sim.use_block(Pos::new(x, 1, 0), Dir::South), works);
+        assert_eq!(t.sim.mine(Pos::new(x, 1, 0)), works);
+    }
+}
+
+/// `DismountHelper.canDismountTo`: the place beside a minecart must be inside the border.
+#[test]
+fn a_rider_gets_off_inside_the_border() {
+    let mut t = T::new(10.0);
+    t.floor(0, "stone");
+    let c = t.sim.summon_minecart("minecraft:minecart", [4.4, 1.0, 0.5], [0.0; 3]).unwrap();
+    let m = t.sim.summon_living("mannequin", [4.4, 1.0, 2.5], &LivingOptions::default()).unwrap();
+    assert!(t.sim.start_riding(m, c));
+    for x in 3..5 {
+        for z in -1..2 {
+            // Everything inside the border but one place is taken.
+            if (x, z) != (3, 1) {
+                t.put((x, 1, z), if (x, z) == (4, 0) { "air" } else { "stone" });
+                t.put((x, 2, z), if (x, z) == (4, 0) { "air" } else { "stone" });
+            }
+        }
+    }
+    t.sim.stop_riding(m);
+    assert_eq!(t.pos(m), [3.5, 1.0, 1.5]);
 }

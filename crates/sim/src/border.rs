@@ -236,20 +236,20 @@ impl Sim {
         &mut self.border
     }
 
-    /// The border's shape when entity `who`, moving through `area`, is inside and close enough
+    /// The border's shape when an entity at `at`, moving through `area`, is inside and close enough
     /// to it to run into it (`CollisionGetter.borderCollision`).
-    pub(crate) fn border_colliders(&self, who: Option<usize>, area: &Aabb) -> Vec<Aabb> {
-        match who {
-            Some(i) if self.border.is_inside_close(self.entities[i].pos, area) => self.border.collision_shape().to_vec(),
+    pub(crate) fn border_colliders(&self, at: Option<[f64; 3]>, area: &Aabb) -> Vec<Aabb> {
+        match at {
+            Some(at) if self.border.is_inside_close(at, area) => self.border.collision_shape().to_vec(),
             _ => Vec::new(),
         }
     }
 
-    /// `CollisionGetter.noBorderCollision`.
-    pub(crate) fn no_border_collision(&self, who: Option<usize>, b: &Aabb) -> bool {
+    /// `CollisionGetter.noBorderCollision` for an entity at `at`; nothing stops at it without one.
+    pub(crate) fn no_border_collision(&self, at: Option<[f64; 3]>, b: &Aabb) -> bool {
         // `Shapes.joinIsNotEmpty` takes edges within 1.0E-7 of each other for one.
         !self
-            .border_colliders(who, b)
+            .border_colliders(at, b)
             .iter()
             .any(|c| c[0] < b[3] - EPS && c[3] > b[0] + EPS && c[2] < b[5] - EPS && c[5] > b[2] + EPS)
     }

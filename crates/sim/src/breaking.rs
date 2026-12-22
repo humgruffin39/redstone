@@ -27,10 +27,11 @@ impl Sim {
     /// A player breaks a block holding `tool`, `None` for an empty hand, as
     /// `ServerPlayerGameMode.destroyBlock`: the block's `playerWillDestroy`, its removal, `destroy`,
     /// then, when the tool is right for its drops, `playerDestroy`, which drops it by its loot table,
-    /// which reads the tool's enchantments. Returns false only for air and for a game master block.
+    /// which reads the tool's enchantments. Returns false only for air, for a game
+    /// master block and beyond the world border.
     pub fn mine_with(&mut self, pos: Pos, tool: Option<&Stack>) -> bool {
         let s = self.get(pos);
-        if self.is_air(s) {
+        if self.is_air(s) || !self.border.contains_block(pos) {
             return false;
         }
         if self.p.info(s).is_a("GameMasterBlock") && !self.player.game_master {
@@ -53,6 +54,9 @@ impl Sim {
     /// `ServerPlayerGameMode.handleBlockBreakAction` runs it. A creative player breaks the block
     /// instead. Breaking a block that breaks at once is left to [`Sim::mine`].
     pub fn attack(&mut self, pos: Pos) {
+        if !self.border.contains_block(pos) {
+            return;
+        }
         if self.player.creative {
             self.mine(pos);
             return;

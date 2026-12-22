@@ -253,9 +253,10 @@ impl Sim {
         !h.is_infinite() && h < 1.0
     }
 
-    /// `DismountHelper.canDismountTo`: no block collides with the box.
+    /// `DismountHelper.canDismountTo`: no block collides with the box and it is inside the world
+    /// border.
     pub(crate) fn can_dismount_to(&self, p: usize, b: &Aabb) -> bool {
-        self.colliders(b, &self.coll_ctx(p)).is_empty()
+        self.colliders(b, &self.coll_ctx(p)).is_empty() && self.border.contains_box(b)
     }
 
     /// The passenger's standing box at `at` (`getLocalBoundsForPose(STANDING)`).

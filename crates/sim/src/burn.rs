@@ -350,14 +350,14 @@ impl Sim {
                     }
                 }
                 Act::Douse(p, s) => {
-                    if self.on_fire(i) && self.may_interact(i) {
+                    if self.on_fire(i) && self.may_interact(i, p) {
                         self.cauldron_douse(p, s);
                     }
                 }
                 Act::Melt(p) => {
                     if self.on_fire(i)
                         && (self.is_player(i) || self.rule_on("mob_griefing", true))
-                        && self.may_interact(i)
+                        && self.may_interact(i, p)
                     {
                         self.destroy_block(p, false, crate::level::UPDATE_LIMIT);
                     }
@@ -367,14 +367,16 @@ impl Sim {
     }
 
     /// `Entity.mayInteract`, with `Projectile.mayInteract`: a projectile acts for its owner, and
-    /// one a mob owns only when mobs may grief. Spawn protection is not copied.
-    pub(crate) fn may_interact(&self, i: usize) -> bool {
+    /// one a mob owns only when mobs may grief; a player only inside the world border. Spawn
+    /// protection is not copied.
+    pub(crate) fn may_interact(&self, i: usize, pos: Pos) -> bool {
         if !crate::projectile::is_projectile(&self.entities[i]) {
-            return true;
+            return !self.is_player(i) || self.border.contains_block(pos);
         }
         match self.projectile_owner(i) {
             None => true,
-            Some(o) => self.is_player(o) || self.rule_on("mob_griefing", true),
+            Some(o) if self.is_player(o) => self.border.contains_block(pos),
+            Some(_) => self.rule_on("mob_griefing", true),
         }
     }
 

@@ -295,11 +295,13 @@ fn set_anger_target(sim: &mut Sim, i: usize, target: usize) {
     }
 }
 
-/// `NautilusAi.ATTACK_TARGET_CONDITIONS`: not an armor stand unless mobs may grief. The world
-/// border is not simulated.
+/// `NautilusAi.ATTACK_TARGET_CONDITIONS`: not an armor stand unless mobs may grief, and
+/// inside the world border.
 fn attack_target_conditions() -> Targeting {
-    Targeting::combat()
-        .selector(|sim, _, j| sim.rule_on("mob_griefing", true) || sim.entity_type_id(j) != "minecraft:armor_stand")
+    Targeting::combat().selector(|sim, _, j| {
+        (sim.rule_on("mob_griefing", true) || sim.entity_type_id(j) != "minecraft:armor_stand")
+            && sim.world_border().contains_box(&sim.entities[j].aabb())
+    })
 }
 
 /// The swim about once nothing else wants it to go anywhere: `RandomStroll.swim(1.0F)` and

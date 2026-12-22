@@ -7,7 +7,7 @@
 //! [`crate::mob::inventory`]).
 
 use crate::Sim;
-use crate::entity::{Aabb, EntityKind, cell, len_sqr, normalize};
+use crate::entity::{Aabb, CollCtx, EntityKind, cell, len_sqr, normalize};
 use crate::level::experience_value;
 use crate::projectile::empty_ctx;
 use rdk_core::Pos;
@@ -161,8 +161,20 @@ impl Sim {
         }
     }
 
+    /// `VoxelShape.bounds` of the collision shape of the block at `p`, which has one.
+    fn block_bounds(&self, p: Pos, ctx: &CollCtx) -> Aabb {
+        let mut out = [f64::MAX, f64::MAX, f64::MAX, f64::MIN, f64::MIN, f64::MIN];
+        for b in self.collision_boxes(self.get(p), p, ctx) {
+            for (k, at) in [p.x, p.y, p.z].into_iter().enumerate() {
+                out[k] = out[k].min(b[k] + at as f64);
+                out[k + 3] = out[k + 3].max(b[k + 3] + at as f64);
+            }
+        }
+        out
+    }
+
     /// `CollisionGetter.findFreePosition`: the point of `allowed` nearest `preferred` that leaves
-    /// a box of the given size clear of the blocks entity `i` collides with. The free part is cut
+    /// a box of the given size clear of the blocks inside the world border entity `i` collides with. The free part is cut
     /// into boxes as the game's voxel shapes do, and the first nearest corner wins a tie.
     pub(crate) fn find_free_position(
         &self,
@@ -180,10 +192,12 @@ impl Sim {
         let search =
             [allowed[0] - sx, allowed[1] - sy, allowed[2] - sz, allowed[3] + sx, allowed[4] + sy, allowed[5] + sz];
         let (hx, hy, hz) = (sx / 2.0, sy / 2.0, sz / 2.0);
+        let ctx = self.coll_ctx(i);
         let walls: Vec<Aabb> = self
-            .colliders(&search, &self.coll_ctx(i))
+            .colliders_at(&search, &ctx)
             .into_iter()
-            .map(|b| [b[0] - hx, b[1] - hy, b[2] - hz, b[3] + hx, b[4] + hy, b[5] + hz])
+            .filter(|(p, _)| self.border.contains_box(&self.block_bounds(*p, &ctx)))
+            .map(|(_, b)| [b[0] - hx, b[1] - hy, b[2] - hz, b[3] + hx, b[4] + hy, b[5] + hz])
             .collect();
         let coords: Vec<Vec<f64>> = (0..3)
             .map(|k| merged_coords(allowed[k], allowed[k + 3], walls.iter().flat_map(|w| [w[k], w[k + 3]])))

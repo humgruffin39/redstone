@@ -81,7 +81,7 @@ impl SpawnMob {
 impl Sim {
     /// `SpawnUtil.trySpawnMob`: up to `attempts` places drawn about `start`, each searched
     /// downward for a block to stand on; the first mob that passes its spawn rules and is not
-    /// obstructed stays. The world border is not modelled.
+    /// obstructed stays. A place beyond the world border is no place.
     pub(crate) fn try_spawn_mob(&mut self, m: &SpawnMob) -> Option<usize> {
         for _ in 0..m.attempts {
             // RANDOM: `Mth.randomBetweenInclusive(random, -rangeXZ, rangeXZ)` twice (dx, then
@@ -89,6 +89,9 @@ impl Sim {
             let dx = self.random.next_int(2 * m.range_xz + 1) - m.range_xz;
             let dz = self.random.next_int(2 * m.range_xz + 1) - m.range_xz;
             let mut pos = Pos::new(m.start.x + dx, m.start.y + m.range_y, m.start.z + dz);
+            if !self.border.contains_block(pos) {
+                continue;
+            }
             // `moveToPossibleSpawnPosition`.
             let mut above = self.get(pos);
             let mut found = false;
