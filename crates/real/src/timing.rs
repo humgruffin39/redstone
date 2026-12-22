@@ -253,7 +253,7 @@ pub struct Single {
 }
 
 /// What [`measure`] found. Times are nanoseconds a tick.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Timing {
     pub whole: Cost,
     /// The whole by part, as the detailed rounds split it. Each leaves out the parts inside it.
