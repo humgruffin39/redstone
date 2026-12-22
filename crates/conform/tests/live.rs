@@ -9,6 +9,7 @@
 //! `RDK_EXPERIMENTS` lists the experiments to fuzz with, as in `redstone_experiments`.
 
 use rdk_conform::bench::World;
+use rdk_conform::chance::{Verdict, rule};
 use rdk_conform::fuzz::{random_case, shrink};
 use rdk_conform::{Case, compare, corpus_dir, game_data, load_corpus};
 use rdk_core::data::GameData;
@@ -129,15 +130,6 @@ fn sculk_sensor_step_on_matches_the_game() {
     server.stop();
 }
 
-/// How a case compares across the two sides.
-#[derive(PartialEq, Debug)]
-enum Verdict {
-    Agree,
-    Disagree,
-    /// The game itself runs the case two ways, as when a dropped item lands by chance.
-    Random,
-}
-
 /// Records the game's trace into the case, and when it started.
 fn record(server: &mut Server, case: &mut Case) {
     let run = case.run_real(server).expect("real run");
@@ -145,15 +137,17 @@ fn record(server: &mut Server, case: &mut Case) {
     case.trace = Some(run.events);
 }
 
-/// Runs the case twice on the game and once on the simulator.
+/// Runs the case on the simulator and twice on the game, or more where chance may be at work. One
+/// the game runs two ways at once is not looked into further.
 fn judge(server: &mut Server, case: &Case, data: &Arc<GameData>) -> Verdict {
     let a = case.run_real(server).expect("real run");
     let b = case.run_real(server).expect("real run");
     if a.events != b.events {
         return Verdict::Random;
     }
-    let sim = Case { start: Some(a.start), ..case.clone() }.run_sim(data.clone()).expect("sim run");
-    if compare(&a.events, &sim.events).is_some() { Verdict::Disagree } else { Verdict::Agree }
+    let case = Case { start: Some(a.start), ..case.clone() };
+    let sim = case.run_sim(data.clone()).expect("sim run");
+    rule(&case, data, [&a, &b], &sim, &mut || case.run_real(server)).expect("ruling").verdict
 }
 
 #[test]
@@ -174,7 +168,7 @@ fn fuzz_against_the_game() {
         let case = Case { experiments: experiments.clone(), ..random_case(seed, PROFILE) };
         match judge(&mut server, &case, &data) {
             Verdict::Agree => continue,
-            Verdict::Random => {
+            Verdict::Random | Verdict::Unsettled => {
                 random += 1;
                 continue;
             }
@@ -225,6 +219,9 @@ fn schematics(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
 /// Pastes each downloaded machine (`.rdk/downloads`), lets it run, uses its levers and buttons, and
 /// compares the game with the simulator. `RDK_ONLY` keeps files whose path contains it; `RDK_SHRINK`
 /// shrinks disagreements into corpus cases.
+///
+/// `RANDOM` is chance alone, `UNSETTLED` chance that may hide a difference, to be read by a person;
+/// see [`rdk_conform::chance`].
 #[test]
 #[ignore]
 fn compare_real_machines() {
@@ -237,20 +234,20 @@ fn compare_real_machines() {
     let files: Vec<_> = schematics(&root).into_iter().filter(wanted).collect();
     let mut server = server();
     let data = game_data(PROFILE).expect("game data");
-    let mut tally = std::collections::BTreeMap::<&str, usize>::new();
+    let mut tally = std::collections::BTreeMap::<String, usize>::new();
     'files: for path in &files {
         let short = path.strip_prefix(&root).unwrap_or(path).display().to_string();
         let s = match rdk_schematic::read(path).and_then(|s| upgrade(&mut server, &s)) {
             Ok(s) => s,
             Err(e) => {
                 eprintln!("UNREADABLE {short}: {e:#}");
-                *tally.entry("unreadable").or_default() += 1;
+                *tally.entry("unreadable".into()).or_default() += 1;
                 continue;
             }
         };
         if s.volume.area.size().y > 200 {
             eprintln!("TOO TALL   {short}");
-            *tally.entry("too tall").or_default() += 1;
+            *tally.entry("too tall".into()).or_default() += 1;
             continue;
         }
         let mut case = case_from_volume(&s.volume, &short, PROFILE).expect("case");
@@ -259,14 +256,14 @@ fn compare_real_machines() {
         // A machine that parts at a random tick runs again without them, and is tallied apart: what
         // its random ticks do stays unchecked.
         let mut still = "";
-        let (sim, notes, m) = loop {
+        let (sim, m) = loop {
             // A schematic may hold blocks of mods the server does not run.
             let runs = case.run_real(&mut server).and_then(|a| Ok((a, case.run_real(&mut server)?)));
             let (a, b) = match runs {
                 Ok(r) => r,
                 Err(e) if server.alive() => {
                     eprintln!("REFUSED    {short}: {e:#}");
-                    *tally.entry("refused").or_default() += 1;
+                    *tally.entry("refused".into()).or_default() += 1;
                     continue 'files;
                 }
                 Err(e) => panic!("real run of {short}: {e:#}"),
@@ -276,7 +273,7 @@ fn compare_real_machines() {
                 Ok(r) => r,
                 Err(e) => {
                     eprintln!("SIM ERROR  {short}: {e:#}");
-                    *tally.entry("sim error").or_default() += 1;
+                    *tally.entry("sim error".into()).or_default() += 1;
                     continue 'files;
                 }
             };
@@ -288,29 +285,34 @@ fn compare_real_machines() {
                 still = " without random ticks";
                 continue;
             }
-            if let Some(m) = game {
-                let sides = [&a, &b].map(|r| if compare(&r.events, &sim.events).is_none() { "agrees" } else { "disagrees" });
-                eprintln!("RANDOM     {short} ({blocks} blocks){still}\n  the game's second run, as `sim`, against its first: {m}");
-                eprintln!("{}", rdk_conform::report::differences(["run 1", "run 2"], &a.events, &b.events));
-                eprintln!("  the simulator {} with run 1 and {} with run 2", sides[0], sides[1]);
-                *tally.entry(if still.is_empty() { "random" } else { "random without random ticks" }).or_default() += 1;
-                continue 'files;
+            let ruling = rule(&case, &data, [&a, &b], &sim, &mut || case.run_real(&mut server))
+                .unwrap_or_else(|e| panic!("judging {short}: {e:#}"));
+            if still.is_empty() && ruling.at_random_tick {
+                eprintln!("RANDOM TICK {short}: {}", ruling.said);
+                case = case.without_random_ticks();
+                still = " without random ticks";
+                continue;
             }
             let mut kinds: Vec<String> =
                 sim.notes.iter().map(|n| n.split(": ").nth(1).unwrap_or(n).to_string()).collect();
             kinds.sort();
             kinds.dedup();
             let notes = if kinds.is_empty() { String::new() } else { format!(" notes: {}", kinds.join("; ")) };
-            let Some(m) = found else {
-                eprintln!("AGREE      {short} ({blocks} blocks, {inputs} inputs, {} changes){still}{notes}", a.events.len());
-                *tally.entry(if still.is_empty() { "agree" } else { "agree without random ticks" }).or_default() += 1;
-                continue 'files;
+            let (name, kind) = match ruling.verdict {
+                Verdict::Agree => ("AGREE     ", "agree"),
+                Verdict::Random => ("RANDOM    ", "random"),
+                Verdict::Unsettled => ("UNSETTLED ", "unsettled"),
+                Verdict::Disagree => ("DISAGREE  ", "disagree"),
             };
-            break (sim, notes, m);
+            eprintln!("{name} {short} ({blocks} blocks, {inputs} inputs, {} changes){still}{notes}", a.events.len());
+            eprint!("{}", ruling.said);
+            *tally.entry(format!("{kind}{still}")).or_default() += 1;
+            match found.or(game) {
+                Some(m) if ruling.verdict == Verdict::Disagree => break (sim, m),
+                _ => continue 'files,
+            }
         };
-        *tally.entry(if still.is_empty() { "disagree" } else { "disagree without random ticks" }).or_default() += 1;
         let first = m.game.as_ref().or(m.sim.as_ref()).unwrap();
-        eprintln!("DISAGREE   {short} ({blocks} blocks, {inputs} inputs){still}{notes}\n{m}");
         if let Some(why) = sim.why.get(m.index).filter(|w| !w.is_empty()) {
             eprint!("  why the simulator did it:\n{}", why.lines().map(|l| format!("    {l}\n")).collect::<String>());
         }

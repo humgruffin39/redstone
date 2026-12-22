@@ -4,6 +4,7 @@
 //! trace into the case; the corpus keeps those cases, so `cargo test` checks the simulator against
 //! the game with no server. [`fuzz`] makes random cases and shrinks the ones that disagree.
 
+pub mod chance;
 pub mod circuits;
 pub mod explain;
 pub mod fuzz;
@@ -136,6 +137,31 @@ fn area_of(setup: &[(i32, i32, i32, String)], places: impl Iterator<Item = Pos>)
     Area::new(Pos::new(lo.x - m, lo.y - 1, lo.z - m), Pos::new(hi.x + m, hi.y + m, hi.z + m))
 }
 
+/// What a case runs in on the simulator.
+#[derive(Clone)]
+enum SimWorld {
+    One(Box<Sim>),
+    /// A server's levels, and the case's own among them.
+    Several(Levels, Dimension),
+}
+
+impl SimWorld {
+    /// The case's own level. Ticking it ticks all there are.
+    fn home(&mut self) -> &mut Sim {
+        match self {
+            SimWorld::One(sim) => sim,
+            SimWorld::Several(levels, home) => levels.level(*home),
+        }
+    }
+
+    fn seed(&mut self, seed: u64) {
+        match self {
+            SimWorld::One(sim) => sim.seed(seed),
+            SimWorld::Several(levels, _) => levels.seed(seed),
+        }
+    }
+}
+
 /// Writes blocks as the bench pastes: each block, then its block entity's tag, which marks it changed.
 fn paste(sim: &mut Sim, setup: &[(i32, i32, i32, String)], block_entities: &[(i32, i32, i32, String)]) -> Result<()> {
     let tags: std::collections::HashMap<(i32, i32, i32), &String> =
@@ -253,6 +279,46 @@ impl Case {
     }
 
     fn run_sim_as(&self, data: Arc<GameData>, seed: Option<u64>, causes: bool) -> Result<Run> {
+        let mut world = self.start_sim(data, seed, true)?;
+        let sim = world.home();
+        let mut issues = Vec::new();
+        for (i, step) in self.steps.iter().enumerate() {
+            self.sim_step(sim, i, step, &mut issues)?;
+        }
+        let changes = sim.take_changes();
+        let why = changes
+            .iter()
+            .map(|c| c.cause.map(|id| rdk_sim::describe(&sim.why_upto(id, 8))).unwrap_or_default())
+            .collect();
+        let causes = causes.then(|| CauseRecord {
+            history: sim.history(&changes).relative_to(ORIGIN),
+            ended: Ended::Taken,
+            gaps: Vec::new(),
+        });
+        let events = changes.into_iter().map(|c| event_of(sim.data(), &c, ORIGIN)).collect();
+        let mut notes: Vec<String> = sim.take_notes().into_iter().map(note_of).collect();
+        // `Rules::unmodelled` knows only the experiments of the game data, not those of a case.
+        let rules = sim.rules();
+        let mixed = rules.redstone_experiments && rules.wires == Wires::AlternateCurrent;
+        let mut elsewhere = Vec::new();
+        if let SimWorld::Several(levels, _) = &mut world {
+            for e in &self.elsewhere {
+                let sim = levels.level(e.dimension);
+                let changes = sim.take_changes();
+                elsewhere.push((e.dimension, changes.iter().map(|c| event_of(sim.data(), c, ORIGIN)).collect()));
+                let place = e.dimension.id();
+                notes.extend(sim.take_notes().into_iter().map(|n| format!("{place}: {}", note_of(n))));
+            }
+        }
+        if mixed {
+            notes.push("the redstone experiment is on with Alternate Current".to_string());
+        }
+        Ok(Run { events, elsewhere, notes, issues, why, start: self.start.unwrap_or_default(), causes })
+    }
+
+    /// The case before its first step on the simulator: one level, or those of a server where it
+    /// has parts elsewhere.
+    fn start_sim(&self, data: Arc<GameData>, seed: Option<u64>, trace: bool) -> Result<SimWorld> {
         let mut rules = Rules::detect(&data);
         if let Some(d) = self.dimension {
             rules.set_dimension(&data, d);
@@ -267,8 +333,6 @@ impl Case {
                 _ => bail!("the simulator does not know the experiment {e}"),
             }
         }
-        // `Rules::unmodelled` knows only the experiments of the game data, not those of a case.
-        let mixed = rules.redstone_experiments && rules.wires == Wires::AlternateCurrent;
         if let Some(mut c) = self.chunks.clone() {
             for (x, z) in &mut c.forced {
                 *x += ORIGIN.x >> 4;
@@ -276,98 +340,65 @@ impl Case {
             }
             rules.chunks = Some(c);
         }
-        let mut run = self.run_levels(data, rules, seed, causes)?;
-        if mixed {
-            run.notes.push("the redstone experiment is on with Alternate Current".to_string());
-        }
-        Ok(run)
-    }
-
-    /// Runs the case in one level, or in those of a server where it has parts elsewhere.
-    fn run_levels(&self, data: Arc<GameData>, rules: Rules, seed: Option<u64>, causes: bool) -> Result<Run> {
         let start = self.start.unwrap_or_default();
         self.check_dimensions()?;
-        if self.elsewhere.is_empty() {
-            let mut sim = Sim::new(data, rules);
-            if let Some(seed) = seed {
-                sim.seed(seed);
-            }
-            sim.start_at(start.game_time, start.clock);
-            return self.run_steps(&mut sim, start, causes);
-        }
         let home = rules.dimension;
-        let mut levels = Levels::new(data, rules);
+        let mut world = if self.elsewhere.is_empty() {
+            SimWorld::One(Box::new(Sim::new(data, rules)))
+        } else {
+            SimWorld::Several(Levels::new(data, rules), home)
+        };
         if let Some(seed) = seed {
-            levels.seed(seed);
+            world.seed(seed);
         }
-        levels.level(home).start_at(start.game_time, start.clock);
-        for e in &self.elsewhere {
-            let sim = levels.level(e.dimension);
-            paste(sim, &e.setup, &e.block_entities)?;
-            let area = area_of(&e.setup, std::iter::empty());
-            sim.watch(vec![Area::new(area.min + ORIGIN, area.max + ORIGIN)]);
+        world.home().start_at(start.game_time, start.clock);
+        if let SimWorld::Several(levels, _) = &mut world {
+            for e in &self.elsewhere {
+                let sim = levels.level(e.dimension);
+                paste(sim, &e.setup, &e.block_entities)?;
+                let area = area_of(&e.setup, std::iter::empty());
+                sim.watch(vec![Area::new(area.min + ORIGIN, area.max + ORIGIN)]);
+            }
         }
-        let mut run = self.run_steps(levels.level(home), start, causes)?;
-        for e in &self.elsewhere {
-            let sim = levels.level(e.dimension);
-            let changes = sim.take_changes();
-            run.elsewhere.push((e.dimension, changes.iter().map(|c| event_of(sim.data(), c, ORIGIN)).collect()));
-            let place = e.dimension.id();
-            run.notes.extend(sim.take_notes().into_iter().map(|n| format!("{place}: {}", note_of(n))));
-        }
-        Ok(run)
-    }
-
-    /// Pastes the case's own part into a level and does the steps there.
-    fn run_steps(&self, sim: &mut Sim, start: Start, causes: bool) -> Result<Run> {
-        sim.trace_causes(true);
-        let at = |p: &Pos| *p + ORIGIN;
+        let sim = world.home();
+        sim.trace_causes(trace);
         paste(sim, &self.setup, &self.block_entities)?;
         sim.load_chunks();
         let area = self.area();
         sim.watch(vec![Area::new(area.min + ORIGIN, area.max + ORIGIN)]);
-        let mut issues = Vec::new();
-        for (i, step) in self.steps.iter().enumerate() {
-            match step {
-                Step::Place { at: pos, state } => {
-                    let want = StatePattern::parse(state)?;
-                    match sim.place_like_player(at(pos), &want) {
-                        None => issues.push(format!("step {i}: cannot place {state}")),
-                        Some(s) if !want.matches(&sim.data().to_state(s)) => {
-                            issues.push(format!("step {i}: placed {} instead of {state}", sim.data().name(s)))
-                        }
-                        Some(_) => {}
+        Ok(world)
+    }
+
+    /// Does step `i` in the case's own level on the simulator.
+    fn sim_step(&self, sim: &mut Sim, i: usize, step: &Step, issues: &mut Vec<String>) -> Result<()> {
+        let at = |p: &Pos| *p + ORIGIN;
+        match step {
+            Step::Place { at: pos, state } => {
+                let want = StatePattern::parse(state)?;
+                match sim.place_like_player(at(pos), &want) {
+                    None => issues.push(format!("step {i}: cannot place {state}")),
+                    Some(s) if !want.matches(&sim.data().to_state(s)) => {
+                        issues.push(format!("step {i}: placed {} instead of {state}", sim.data().name(s)))
                     }
+                    Some(_) => {}
                 }
-                Step::Use { at: pos, look } => {
-                    let facing = look.filter(|d| d.is_horizontal()).unwrap_or(Dir::South);
-                    sim.use_block(at(pos), facing);
-                }
-                Step::Mine { at: pos } => {
-                    sim.mine(at(pos));
-                }
-                Step::SummonMob { at, mob, height_16 } => {
-                    // The bench loads the mob from NBT, skipping finalizeSpawn.
-                    let opts = MobOptions { reason: None, ..Default::default() };
-                    sim.summon_mob(mob, mob_pos(*at, *height_16), &opts)
-                        .with_context(|| format!("step {i}: cannot summon mob {mob}"))?;
-                }
-                Step::Wait { ticks } => sim.run(*ticks as u64),
             }
+            Step::Use { at: pos, look } => {
+                let facing = look.filter(|d| d.is_horizontal()).unwrap_or(Dir::South);
+                sim.use_block(at(pos), facing);
+            }
+            Step::Mine { at: pos } => {
+                sim.mine(at(pos));
+            }
+            Step::SummonMob { at, mob, height_16 } => {
+                // The bench loads the mob from NBT, skipping finalizeSpawn.
+                let opts = MobOptions { reason: None, ..Default::default() };
+                sim.summon_mob(mob, mob_pos(*at, *height_16), &opts)
+                    .with_context(|| format!("step {i}: cannot summon mob {mob}"))?;
+            }
+            Step::Wait { ticks } => sim.run(*ticks as u64),
         }
-        let changes = sim.take_changes();
-        let why = changes
-            .iter()
-            .map(|c| c.cause.map(|id| rdk_sim::describe(&sim.why_upto(id, 8))).unwrap_or_default())
-            .collect();
-        let causes = causes.then(|| CauseRecord {
-            history: sim.history(&changes).relative_to(ORIGIN),
-            ended: Ended::Taken,
-            gaps: Vec::new(),
-        });
-        let events = changes.into_iter().map(|c| event_of(sim.data(), &c, ORIGIN)).collect();
-        let notes = sim.take_notes().into_iter().map(note_of).collect();
-        Ok(Run { events, elsewhere: Vec::new(), notes, issues, why, start, causes })
+        Ok(())
     }
 
     /// Empties the case's other dimensions on a bench server, builds its parts there if `build`,
