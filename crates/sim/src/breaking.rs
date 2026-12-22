@@ -169,14 +169,19 @@ impl Sim {
             }
             // `ShulkerBoxBlock.playerWillDestroy`.
             Some("ShulkerBoxBlock") => {
-                let empty = !matches!(self.bes.get(pos).map(|b| &b.data), Some(Data::Container(inv)) if !inv.is_empty());
-                if creative && !empty {
+                // `isEmpty` rolls the loot table too.
+                self.unpack_container_loot(pos, None);
+                let be = self.bes.get(pos).cloned();
+                let filled = be.filter(|b| matches!(&b.data, Data::Container(inv) if !inv.is_empty()));
+                if let Some(be) = filled.filter(|_| creative) {
                     let item = self.p.info(s).item.clone();
-                    let stack = Stack { count: 1, ..self.held(&item) };
+                    let mut stack = Stack { count: 1, ..self.held(&item) };
+                    for (k, v) in self.be_components(&be, Some(s)) {
+                        if !self.default_component(&stack.item, &k, &v) {
+                            crate::loot::set_component(&mut stack, &k, v);
+                        }
+                    }
                     self.spawn_item([pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5], stack, 10);
-                    self.note(pos, "the dropped shulker box keeps its items, which the item does not hold here");
-                } else if self.be_tag(pos, "LootTable").is_some() {
-                    self.note(pos, "a shulker box's loot table fills it by chance, which is not simulated");
                 }
             }
             // `TntBlock.playerWillDestroy`: unstable TNT lights.

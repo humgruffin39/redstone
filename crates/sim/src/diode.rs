@@ -42,7 +42,7 @@ impl Sim {
         let ts = self.get(t);
         if self.p.has_flag(ts, flags::ANALOG) {
             input = self.analog(ts, t, dir.opposite());
-        } else if input < 15 && self.conductor(ts) {
+        } else if input < 15 && self.conductor_at(t) {
             let t2 = t.offset(dir);
             let ts2 = self.get(t2);
             let frame = self.item_frame_signal(dir, t2);

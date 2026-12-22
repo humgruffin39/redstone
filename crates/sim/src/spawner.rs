@@ -269,7 +269,7 @@ impl Sim {
             let half = (scale * info.width / 2.0) as f64;
             let height = (scale * info.height) as f64;
             let spawn_box = [at[0] - half, at[1], at[2] - half, at[0] + half, at[1] + height, at[2] + half];
-            let empty = CollCtx { bottom: -f64::MAX, falling_block: false, fall_distance: 0.0, who: None, walks_on_snow: false, stands_on_lava: false };
+            let empty = CollCtx::EMPTY;
             if !self.no_collision(&spawn_box, &empty) {
                 continue;
             }

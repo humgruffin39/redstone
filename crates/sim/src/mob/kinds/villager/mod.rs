@@ -572,7 +572,7 @@ impl Sim {
     fn valid_empty_spawn_block_for_golem(&self, pos: Pos, ignore_fluid: bool) -> bool {
         let s = self.get(pos);
         let info = self.p.info(s);
-        let full = self.p.has_flag(s, flags::FULL_COLLISION);
+        let full = self.full_collision_at(pos);
         // `EntityType.isBlockDangerous`: an iron golem is not fire immune.
         let dangerous = crate::path::is_burning(self, s)
             || ["minecraft:wither_rose", "minecraft:sweet_berry_bush", "minecraft:cactus", "minecraft:powder_snow"]

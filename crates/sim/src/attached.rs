@@ -1045,7 +1045,10 @@ impl Sim {
         let search = [anchor[0], anchor[1] - 0.125, anchor[2], anchor[3], anchor[4], anchor[5]];
         cells(&search).any(|p| {
             let s = self.get(p);
-            let boxes = self.offset_boxes(s, p, self.p.data.boxes(s).to_vec());
+            let boxes = match self.open_shulker_shape(p) {
+                Some(b) => vec![b],
+                None => self.offset_boxes(s, p, self.p.data.boxes(s).to_vec()),
+            };
             if boxes.is_empty() {
                 return false;
             }

@@ -60,14 +60,7 @@ pub(crate) fn block_dist_sqr(a: Pos, b: Pos) -> f64 {
 }
 
 /// `CollisionContext.empty()`.
-pub(crate) const NO_ENTITY: CollCtx = CollCtx {
-    bottom: -f64::MAX,
-    falling_block: false,
-    fall_distance: 0.0,
-    who: None,
-    walks_on_snow: false,
-    stands_on_lava: false,
-};
+pub(crate) const NO_ENTITY: CollCtx = CollCtx::EMPTY;
 
 fn centre(pos: Pos) -> [f64; 3] {
     [pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5]

@@ -515,13 +515,13 @@ const COPIED: &[(&str, &str)] = &[
     ("MovingPistonBlock", "getDrops"),
     ("ShulkerBoxBlock", "getDrops"),
     // players: using with an item (`held`), using (`using`), breaking and hitting (`breaking`).
-    // Screens the bench player opens change nothing; a real player's open screen would also open a
-    // chest's, barrel's or shulker box's lid, which is noted.
+    // Screens the bench player opens change nothing; a player added to the world opens a chest,
+    // barrel, ender chest or shulker box through `container`, and its lid with it.
     ("AbstractBedBlock", "playerWillDestroy ~useWithoutItem"),
     ("AbstractCauldronBlock", "useItemOn"),
     ("AbstractFurnaceBlock", "useWithoutItem"),
     ("AnvilBlock", "useWithoutItem"),
-    ("BarrelBlock", "~useWithoutItem"),
+    ("BarrelBlock", "useWithoutItem"),
     ("BaseFireBlock", "playerWillDestroy"),
     ("BeaconBlock", "useWithoutItem"),
     ("BeehiveBlock", "~playerDestroy ~playerWillDestroy ~useItemOn"),
@@ -532,7 +532,7 @@ const COPIED: &[(&str, &str)] = &[
     ("CandleCakeBlock", "useItemOn"),
     ("CartographyTableBlock", "useWithoutItem"),
     ("CeilingHangingSignBlock", "~useItemOn"),
-    ("ChestBlock", "~useWithoutItem"),
+    ("ChestBlock", "useWithoutItem"),
     ("ChiseledBookShelfBlock", "useItemOn"),
     ("CommandBlock", "setPlacedBy ~useWithoutItem"),
     ("ComposterBlock", "useItemOn"),
@@ -546,7 +546,7 @@ const COPIED: &[(&str, &str)] = &[
     ("DoublePlantBlock", "playerDestroy playerWillDestroy"),
     ("DragonEggBlock", "attack"),
     ("EnchantingTableBlock", "useWithoutItem"),
-    ("EnderChestBlock", "~useWithoutItem"),
+    ("EnderChestBlock", "useWithoutItem"),
     ("FlowerPotBlock", "useItemOn"),
     ("GrindstoneBlock", "useWithoutItem"),
     ("HopperBlock", "useWithoutItem"),
@@ -562,7 +562,7 @@ const COPIED: &[(&str, &str)] = &[
     ("RedStoneOreBlock", "attack useItemOn"),
     ("RespawnAnchorBlock", "useItemOn"),
     ("ShelfBlock", "~useItemOn"),
-    ("ShulkerBoxBlock", "~playerWillDestroy ~useWithoutItem"),
+    ("ShulkerBoxBlock", "playerWillDestroy useWithoutItem"),
     ("SignBlock", "~setPlacedBy ~useItemOn ~useWithoutItem"),
     ("SmithingTableBlock", "useWithoutItem"),
     ("StonecutterBlock", "useWithoutItem"),

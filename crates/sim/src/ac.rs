@@ -120,7 +120,7 @@ impl Sim {
         if let Some(w) = &node.wire {
             node.priority = w.virt.clamp(0, 15);
         } else {
-            node.conductor = self.conductor(state);
+            node.conductor = self.conductor_at(pos);
             node.source = self.p.has_flag(state, flags::SIGNAL_SOURCE);
         }
         self.ac.arena.push(node);
@@ -129,7 +129,7 @@ impl Sim {
 
     /// `Node.set` with neighbours kept.
     fn reset_node(&mut self, i: usize, state: StateId) {
-        let conductor = self.conductor(state);
+        let conductor = self.conductor_at(self.ac.arena[i].pos);
         let source = self.p.has_flag(state, flags::SIGNAL_SOURCE);
         let n = &mut self.ac.arena[i];
         n.state = state;

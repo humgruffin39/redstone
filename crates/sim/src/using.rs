@@ -41,7 +41,6 @@ const SCREENS: &[&str] = &[
     "GrindstoneBlock",
     "HopperBlock",
     "LoomBlock",
-    "ShulkerBoxBlock",
     "SmithingTableBlock",
     "StonecutterBlock",
 ];
@@ -203,7 +202,7 @@ impl Sim {
             }
             "SignBlock" => self.sign_use_without_item(pos, s, hit, facing),
             // `RdkPlayer.openMenu` opens nothing. A player entity uses `player_open_container`.
-            "ChestBlock" | "BarrelBlock" | "EnderChestBlock" => {
+            "ChestBlock" | "BarrelBlock" | "EnderChestBlock" | "ShulkerBoxBlock" => {
                 if self.container_menu_at(pos).is_some() {
                     self.note_piglins_would_anger(pos);
                 }
@@ -217,12 +216,7 @@ impl Sim {
                 self.player.game_master
             }
             c if SCREENS.contains(&c) => {
-                if c == "ShulkerBoxBlock" {
-                    self.note(pos, "opens a screen, which is not simulated; a player's open screen opens the lid");
-                    self.note_piglins_would_anger(pos);
-                } else {
-                    self.note(pos, "opens a screen, which is not simulated");
-                }
+                self.note(pos, "opens a screen, which is not simulated");
                 true
             }
             _ => false,

@@ -7,7 +7,7 @@ use crate::explosion::shuffle;
 use crate::feature::inside;
 use crate::level::flag;
 use crate::tree::at;
-use rdk_core::data::{StateId, flags};
+use rdk_core::data::StateId;
 use rdk_core::{Dir, Pos};
 use serde_json::Value;
 
@@ -632,7 +632,7 @@ impl Sim {
                 let dy = (self.random.next_int(3) - 1) * self.random.next_int(3) / 2;
                 let dz = self.random.next_int(3) - 1;
                 t = at(t, dx, dy, dz);
-                if self.p.has_flag(self.get(t), flags::FULL_COLLISION) {
+                if self.full_collision_at(t) {
                     continue 'walks;
                 }
             }
@@ -679,7 +679,7 @@ impl Sim {
                 let dz = self.random.next_int(3) - 1;
                 t = at(t, dx, dy, dz);
                 // `stopBonemealSpread`.
-                if !self.is(self.get(t.below()), me) || self.p.has_flag(self.get(t), flags::FULL_COLLISION) {
+                if !self.is(self.get(t.below()), me) || self.full_collision_at(t) {
                     continue 'walks;
                 }
             }

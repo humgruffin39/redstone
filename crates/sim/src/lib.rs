@@ -63,6 +63,7 @@ pub mod poi;
 mod using;
 mod push;
 mod shapes;
+mod shulker_box;
 mod shooter;
 mod shot;
 mod shelf;
@@ -383,6 +384,8 @@ pub struct Sim {
     pub(crate) hearts: world::FxMap<u64, mob::kinds::Heart>,
     /// Opener count and widest interaction range by chest, barrel or ender chest block entity id.
     pub(crate) chest_openers: world::FxMap<u64, (i32, f64)>,
+    /// The lid of each shulker box that is not at rest closed, by block entity id.
+    pub(crate) shulker_lids: world::FxMap<u64, shulker_box::Lid>,
     /// The vault block entities whose `isDirty` is set outside their tick, by id: their next
     /// tick calls `setChanged`.
     pub(crate) vaults_dirty: world::FxMap<u64, ()>,
@@ -476,6 +479,7 @@ impl Sim {
             loot_seeded: random::LegacyRandom::new(0),
             hearts: Default::default(),
             chest_openers: Default::default(),
+            shulker_lids: Default::default(),
             vaults_dirty: Default::default(),
             noclip: None,
             player: using::Player::default(),

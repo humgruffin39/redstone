@@ -10,7 +10,7 @@ use crate::level::flag;
 use crate::projectile::Throwable;
 use crate::spawner::nbt_f64;
 use crate::world::{self, Data};
-use rdk_core::data::{StateId, flags};
+use rdk_core::data::StateId;
 use rdk_core::nbt::Nbt;
 use rdk_core::{Axis, Dir, Pos};
 
@@ -334,7 +334,7 @@ impl Sim {
                 for y in (floor + 1..self.heightmap_world_surface(x, z)).rev() {
                     let at = Pos::new(x, y, z);
                     let s = self.get(at);
-                    if self.p.has_flag(s, flags::FULL_COLLISION) && self.p.info(s).id != "minecraft:bedrock" {
+                    if self.full_collision_at(at) && self.p.info(s).id != "minecraft:bedrock" {
                         tallest = Some(at);
                         break;
                     }

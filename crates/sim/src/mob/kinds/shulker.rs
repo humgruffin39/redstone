@@ -213,7 +213,7 @@ impl Sim {
     }
 
     /// `teleportSomewhere`: five tries at a random place within 8 blocks it could hold on to.
-    fn shulker_teleport_somewhere(&mut self, i: usize) -> bool {
+    pub(crate) fn shulker_teleport_somewhere(&mut self, i: usize) -> bool {
         if self.mob(i).no_ai || !self.is_alive(i) {
             return false;
         }

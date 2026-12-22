@@ -35,6 +35,9 @@ impl Sim {
         {
             return crate::push::boxes_support(&self.moving_boxes(m), face, support);
         }
+        if let Some(holds) = self.open_shulker_supports(pos, face, support) {
+            return holds;
+        }
         self.sturdy(s, face, support)
     }
 
@@ -222,7 +225,7 @@ impl Sim {
     pub(crate) fn signal(&self, pos: Pos, dir: Dir) -> i32 {
         let s = self.get(pos);
         let sig = self.state_signal(s, pos, dir);
-        if self.conductor(s) { sig.max(self.direct_signal_to(pos)) } else { sig }
+        if self.conductor(s) && self.conductor_at(pos) { sig.max(self.direct_signal_to(pos)) } else { sig }
     }
 
     pub(crate) fn has_signal(&self, pos: Pos, dir: Dir) -> bool {

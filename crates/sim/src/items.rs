@@ -219,7 +219,7 @@ impl Sim {
     }
 
     /// `Container.canPlaceItem`, then `canPlaceItemThroughFace` for sided containers.
-    fn can_place(&self, c: Cont, st: &Stack, slot: usize) -> bool {
+    pub(crate) fn can_place(&self, c: Cont, st: &Stack, slot: usize) -> bool {
         if let Cont::Composter(_, m) = c {
             return m == Compost::Input && self.p.data.item(&st.item).is_some_and(|i| i.compost.is_some());
         }
@@ -707,7 +707,6 @@ impl Sim {
     pub(crate) fn idle_ticker(&mut self, pos: Pos, s: StateId) {
         let info = self.p.info(s);
         if ![
-            "ShulkerBoxBlock",
             "ChestBlock",
             "SignBlock",
             "AbstractSkullBlock",

@@ -127,7 +127,7 @@ impl Sim {
     fn connects(&self, me: StateId, n: StateId, at: Pos, d: Dir) -> bool {
         let face = d.opposite();
         let n_pos = at.offset(d);
-        let sturdy = if self.p.kind(n) == Kind::MovingPiston && self.get(n_pos) == n {
+        let sturdy = if self.get(n_pos) == n {
             self.sturdy_pos(n_pos, face, Support::Full)
         } else {
             self.sturdy(n, face, Support::Full)

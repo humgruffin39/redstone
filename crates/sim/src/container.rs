@@ -1,4 +1,4 @@
-//! A player entity looking into a chest, barrel or ender chest. The bench player has no
+//! A player entity looking into a chest, barrel, ender chest or shulker box. The bench player has no
 //! client and opens no menus. The lid, signal and vibrations go through the same opener
 //! counters as a copper golem's, in [`crate::beblock`].
 
@@ -17,6 +17,7 @@ use rdk_core::nbt::Nbt;
 pub struct Menu {
     halves: Vec<(Pos, u64)>,
     ender: bool,
+    shulker: bool,
 }
 
 /// `ChestMenu.addChestGrid` and `AbstractContainerMenu.addStandardInventorySlots`.
@@ -43,7 +44,7 @@ impl Menu {
         let first = self.halves[0].0;
         let block = match self.halves.get(1) {
             Some(&(second, _)) => Cont::Two(first, second),
-            None => Cont::One(first, Rules::Plain),
+            None => Cont::One(first, if self.shulker { Rules::Shulker } else { Rules::Plain }),
         };
         MenuSlot::Block(block, index)
     }
@@ -87,6 +88,14 @@ impl MenuSlot {
         }
     }
 
+    /// `Slot.mayPlace`: a shulker box takes no shulker box.
+    fn may_place(self, sim: &Sim, stack: &Stack) -> bool {
+        match self {
+            Self::Block(c, slot) => sim.can_place(c, stack, slot),
+            Self::Ender(_) | Self::Player(_) => true,
+        }
+    }
+
     fn changed(self, sim: &mut Sim) {
         if let Self::Block(c, _) = self {
             sim.changed(c);
@@ -101,16 +110,23 @@ impl Sim {
         let info = self.p.info(self.get(pos));
         let positions = if info.is_a("ChestBlock") {
             self.chest_halves(pos, false)?
-        } else if info.is_a("BarrelBlock") || info.is_a("EnderChestBlock") && !self.conductor(self.get(pos.above())) {
+        } else if info.is_a("BarrelBlock")
+            || info.is_a("ShulkerBoxBlock") && self.shulker_box_can_open(pos)
+            || info.is_a("EnderChestBlock") && !self.conductor_at(pos.above()) {
             vec![pos]
         } else {
             return None;
         };
+        self.container_menu_of(&positions)
+    }
+
+    fn container_menu_of(&self, positions: &[Pos]) -> Option<Menu> {
+        let info = self.p.info(self.get(*positions.first()?));
         let mut halves = Vec::with_capacity(positions.len());
-        for p in positions {
+        for &p in positions {
             halves.push((p, self.bes.get(p)?.uid));
         }
-        Some(Menu { halves, ender: info.is_a("EnderChestBlock") })
+        Some(Menu { halves, ender: info.is_a("EnderChestBlock"), shulker: info.is_a("ShulkerBoxBlock") })
     }
 
     /// `ContainerUser.getContainerInteractionRange`: a copper golem reaches three blocks;
@@ -146,7 +162,8 @@ impl Sim {
         ok
     }
 
-    /// A player added by [`Sim::add_player`] tries to open a chest, barrel or ender chest.
+    /// A player added by [`Sim::add_player`] tries to open a chest, barrel, ender chest
+    /// or shulker box.
     /// Returns whether it got a menu, not whether the block consumed the click. Unlike
     /// [`Sim::use_block`], this holds the container open until the player closes it, opens
     /// another, moves out of range or loses the block entity.
@@ -169,7 +186,13 @@ impl Sim {
         {
             return false;
         }
-        let Some(menu) = self.container_menu_at(pos) else { return false };
+        // `ShulkerBoxBlock` checks its lid's room in `useWithoutItem`, which a spectator skips.
+        let menu = if spectator && self.p.info(self.get(pos)).is_a("ShulkerBoxBlock") {
+            self.container_menu_of(&[pos])
+        } else {
+            self.container_menu_at(pos)
+        };
+        let Some(menu) = menu else { return false };
         // `ServerPlayer.openMenu` closes the previous menu before `createMenu` checks the
         // lock. A blocked chest has no provider, so it never gets this far.
         self.player_close_container(player);
@@ -184,7 +207,11 @@ impl Sim {
             let range = self.container_interaction_range(i);
             for &(p, uid) in &menu.halves {
                 if self.bes.get(p).is_some_and(|b| b.uid == uid) {
-                    self.chest_start_open(p, i, range);
+                    if menu.shulker {
+                        self.shulker_box_start_open(p, i);
+                    } else {
+                        self.chest_start_open(p, i, range);
+                    }
                 }
             }
             if let Some(p) = self.player_by_id_mut(player) {
@@ -204,7 +231,11 @@ impl Sim {
         let Some(menu) = self.player_by_id_mut(player).and_then(|p| p.container_menu.take()) else { return false };
         for (pos, uid) in menu.halves {
             if self.bes.get(pos).is_some_and(|b| b.uid == uid) {
-                self.chest_stop_open(pos, i);
+                if menu.shulker {
+                    self.shulker_box_stop_open(pos, i);
+                } else {
+                    self.chest_stop_open(pos, i);
+                }
             }
         }
         true
@@ -278,7 +309,7 @@ impl Sim {
             if stack.count == 0 || stack.max == 0 {
                 break;
             }
-            if target.get(self, i).is_none() {
+            if target.get(self, i).is_none() && target.may_place(self, &stack) {
                 let add = stack.count.min(stack.max.min(99));
                 stack.count -= add;
                 target.put(self, i, Some(Stack { count: add, ..stack.clone() }), true);

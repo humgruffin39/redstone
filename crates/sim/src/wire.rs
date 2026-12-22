@@ -163,7 +163,7 @@ impl Sim {
                 };
             }
         }
-        if !self.wire_connects(rs, Some(d)) && (self.conductor(rs) || !self.wire_connects(self.get(rel.below()), None))
+        if !self.wire_connects(rs, Some(d)) && (self.conductor_at(rel) || !self.wire_connects(self.get(rel.below()), None))
         {
             Side::None
         } else {
@@ -270,9 +270,9 @@ impl Sim {
             let np = pos.offset(d);
             let ns = self.get(np);
             ws = ws.max(self.wire_power(ns));
-            if self.conductor(ns) && !self.conductor(self.get(pos.above())) {
+            if self.conductor_at(np) && !self.conductor_at(pos.above()) {
                 ws = ws.max(self.wire_power(self.get(np.above())));
-            } else if !self.conductor(ns) {
+            } else if !self.conductor_at(np) {
                 ws = ws.max(self.wire_power(self.get(np.below())));
             }
         }
@@ -315,7 +315,7 @@ impl Sim {
         }
         for d in Dir::HORIZONTAL {
             let t = pos.offset(d);
-            if self.conductor(self.get(t)) {
+            if self.conductor_at(t) {
                 self.check_corner_change_at(t.above());
             } else {
                 self.check_corner_change_at(t.below());
@@ -358,7 +358,7 @@ impl Sim {
         self.set_block(pos, new, flag::ALL);
         for d in Dir::HORIZONTAL {
             let rel = pos.offset(d);
-            if self.side(s, d).connected() != self.side(new, d).connected() && self.conductor(self.get(rel)) {
+            if self.side(s, d).connected() != self.side(new, d).connected() && self.conductor_at(rel) {
                 self.update_neighbors_except(rel, self.p.t.wire, d.opposite());
             }
         }

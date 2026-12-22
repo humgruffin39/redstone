@@ -596,12 +596,11 @@ impl Sim {
     fn zombie_spawn_position_ok(&self, id: &str, pos: Pos) -> bool {
         if id == "minecraft:drowned" {
             let water = self.fluid_at(pos).is_some_and(|f| f.kind == crate::fluids::FluidKind::Water);
-            let above = self.get(pos.above());
-            return water && !self.conductor(above);
+            return water && !self.conductor_at(pos.above());
         }
         let below = self.get(pos.below());
         // `isValidSpawn`: by default a sturdy top face and a light under 14.
-        let valid = self.sturdy(below, rdk_core::Dir::Up, rdk_core::data::Support::Full)
+        let valid = self.sturdy_at(pos.below(), rdk_core::Dir::Up)
             && (self.p.data.states[below as usize].light as i32) < 14
             && !self.id_is(below, "minecraft:barrier");
         let empty = |p: Pos| {
@@ -1354,7 +1353,7 @@ fn drowned_beach_valid(sim: &Sim, pos: Pos) -> bool {
     let above = pos.above();
     sim.p.is_air(sim.get(above))
         && sim.p.is_air(sim.get(above.above()))
-        && sim.sturdy(sim.get(pos), rdk_core::Dir::Up, rdk_core::data::Support::Full)
+        && sim.sturdy_at(pos, rdk_core::Dir::Up)
 }
 
 /// `Zombie.ZombieAttackTurtleEggGoal`: a [`RemoveBlockGoal`] for turtle eggs that stomps from a

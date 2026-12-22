@@ -436,14 +436,14 @@ impl Sim {
 
     /// `BlockState.isSuffocating`: the overrides in `Blocks`, else `#minecraft:causes_suffocation`
     /// with a full collision shape.
-    pub(crate) fn suffocating(&self, s: rdk_core::data::StateId, _p: Pos) -> bool {
+    pub(crate) fn suffocating(&self, s: rdk_core::data::StateId, p: Pos) -> bool {
         let info = self.p.info(s);
         if let Some(v) = suffocation_override(&info.id, info.is_a("LeavesBlock")) {
             return v;
         }
-        // `NOT_CLOSED_SHULKER`: no player opens a shulker box here, so it stays closed.
+        // `NOT_CLOSED_SHULKER`.
         if info.is_a("ShulkerBoxBlock") {
-            return true;
+            return self.shulker_box_closed(p);
         }
         // `NOT_EXTENDED_PISTON`.
         if info.is_a("PistonBaseBlock") {

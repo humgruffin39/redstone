@@ -405,6 +405,19 @@ pub(crate) struct CollCtx {
     pub(crate) stands_on_lava: bool,
 }
 
+impl CollCtx {
+    /// `CollisionContext.empty()`, which is above everything (`isAbove` gives its default, true
+    /// where scaffolding asks).
+    pub(crate) const EMPTY: CollCtx = CollCtx {
+        bottom: f64::INFINITY,
+        falling_block: false,
+        fall_distance: 0.0,
+        who: None,
+        walks_on_snow: false,
+        stands_on_lava: false,
+    };
+}
+
 /// `ClipContext.Block`: the shape a ray meets in each block.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum ClipBlock {
@@ -688,6 +701,9 @@ impl Sim {
                 && above(0.5)
                 && self.fluid_at(p.above()).is_none_or(|a| a.kind != crate::fluids::FluidKind::Lava);
             return if stands { vec![[0.0, 0.0, 0.0, 1.0, 0.5, 1.0]] } else { Vec::new() };
+        }
+        if let Some(b) = self.open_shulker_shape(p) {
+            return vec![b];
         }
         self.offset_boxes(s, p, self.p.data.boxes(s).to_vec())
     }
@@ -1405,7 +1421,7 @@ impl Sim {
                     if x == eye.0 && z == eye.2 && eye.1 >= y as f64 {
                         // `FluidState.getHeightForCamera`.
                         let cover =
-                            f.source && self.sturdy(self.get(p.above()), Dir::Down, rdk_core::data::Support::Full);
+                            f.source && self.sturdy_at(p.above(), Dir::Down);
                         let cam = if cover { 1.0 } else { self.fluid_height(p) as f64 };
                         if eye.1 <= y as f64 + cam {
                             eye_in[k] = true;
@@ -1548,7 +1564,7 @@ impl Sim {
             return true;
         }
         let s = self.get(p);
-        !self.p.info(s).is_a("IceBlock") && self.sturdy(s, d, rdk_core::data::Support::Full)
+        !self.p.info(s).is_a("IceBlock") && self.sturdy_at(p, d)
     }
 
     /// Ticks the entities in the order they were added, as `ServerLevel.entityTickList`; those

@@ -904,7 +904,7 @@ impl Sim {
     }
 
     /// `BlockEntity.collectComponents`, for the block entities whose components loot tables copy.
-    fn be_components(&self, be: &crate::world::BlockEntity, state: Option<StateId>) -> Vec<(String, Nbt)> {
+    pub(crate) fn be_components(&self, be: &crate::world::BlockEntity, state: Option<StateId>) -> Vec<(String, Nbt)> {
         let mut out = Vec::new();
         let tag = |k: &str| match &be.nbt {
             Some(Nbt::Compound(m)) => m.get(k).cloned(),
@@ -966,7 +966,7 @@ impl Sim {
 
     /// Whether `v` is the item's own value of the component `key`: an empty container or hive for
     /// the items that carry one, and four bricks on a decorated pot.
-    fn default_component(&self, item: &str, key: &str, v: &Nbt) -> bool {
+    pub(crate) fn default_component(&self, item: &str, key: &str, v: &Nbt) -> bool {
         match short(key) {
             "container" => matches!(v, Nbt::List(l) if l.is_empty()),
             "bees" => matches!(v, Nbt::List(l) if l.is_empty()) && matches!(short(item), "beehive" | "bee_nest"),

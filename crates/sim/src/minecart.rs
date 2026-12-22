@@ -665,7 +665,7 @@ impl Sim {
                 self.entities[i].vel = [v[0] + v[0] / speed * 0.06, v[1] + 0.0, v[2] + v[2] / speed * 0.06];
             } else {
                 let (mut dx, mut dz) = (v[0], v[2]);
-                let conductor = |at: Pos| self.conductor(self.get(at));
+                let conductor = |at: Pos| self.conductor_at(at);
                 if shape == "east_west" {
                     if conductor(pos.offset(Dir::West)) {
                         dx = 0.02;

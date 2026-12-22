@@ -482,7 +482,7 @@ impl Sim {
     fn door_hinge(&self, ctx: &Ctx) -> &'static str {
         let pos = ctx.pos;
         let d = ctx.horizontal();
-        let full = |q: Pos| self.p.has_flag(self.get(q), flags::FULL_COLLISION);
+        let full = |q: Pos| self.full_collision_at(q);
         let (l, r) = (d.counter_clockwise(), d.clockwise());
         let (lp, rp, up) = (pos.offset(l), pos.offset(r), pos.above());
         let balance = -(full(lp) as i32) - (full(up.offset(l)) as i32) + full(rp) as i32 + full(up.offset(r)) as i32;

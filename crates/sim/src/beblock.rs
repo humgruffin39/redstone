@@ -152,10 +152,7 @@ impl Sim {
             Some("BellBlock" | "ChestBlock" | "EnderChestBlock" | "SpawnerBlock") => a == 1,
             // `wobbleStartedAtTick`, which only times the wobble drawn.
             Some("DecoratedPotBlock") => a == 1 && (0..2).contains(&b),
-            Some("ShulkerBoxBlock") if a == 1 => {
-                self.note(pos, "a shulker box opens or closes its lid, which pushes entities; the simulator does not copy it");
-                true
-            }
+            Some("ShulkerBoxBlock") => self.shulker_box_event(pos, a, b),
             Some("EndGatewayBlock") => self.gateway_event(pos, a),
             _ => false,
         }
@@ -538,7 +535,7 @@ impl Sim {
 
     /// `ChestBlock.isChestBlockedAt`: a conductor on top, or a cat sitting there.
     pub(crate) fn chest_blocked_at(&self, pos: Pos) -> bool {
-        if self.conductor(self.get(pos.above())) {
+        if self.conductor_at(pos.above()) {
             return true;
         }
         let (x, y, z) = (pos.x as f64, pos.y as f64, pos.z as f64);

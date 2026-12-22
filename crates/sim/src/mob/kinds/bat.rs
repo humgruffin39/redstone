@@ -8,7 +8,6 @@ use crate::mob::sensing::Targeting;
 use crate::mob::util::{atan2, wrap_degrees};
 use crate::mob::{MobExt, MobKind, MobState};
 use rdk_core::Pos;
-use rdk_core::data::flags;
 
 /// `minecraft:bat`.
 #[derive(Debug)]
@@ -51,11 +50,6 @@ impl Sim {
         if let Some(b) = self.mob_ext_mut::<BatExt>(i) {
             b.resting = resting;
         }
-    }
-
-    /// `BlockState.isRedstoneConductor` of the block at `p`.
-    fn conductor_at(&self, p: Pos) -> bool {
-        self.p.has_flag(self.get(p), flags::CONDUCTOR)
     }
 }
 

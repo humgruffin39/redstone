@@ -410,7 +410,7 @@ impl Sim {
             let mut s = self.get(at);
             if self.is(s, self.p.t.comparator) {
                 self.neighbor_changed_full(s, at, block, false);
-            } else if self.conductor(s) {
+            } else if self.conductor_at(at) {
                 at = at.offset(d);
                 s = self.get(at);
                 if self.is(s, self.p.t.comparator) {
@@ -642,6 +642,7 @@ impl Sim {
                 self.vibration_tick(pos)
             }
             _ if self.p.info(s).is_a("SculkCatalystBlock") => self.spreader_update_cursors(pos),
+            _ if self.p.info(s).is_a("ShulkerBoxBlock") => self.shulker_box_tick(pos, s),
             _ => self.idle_ticker(pos, s),
         }
     }
