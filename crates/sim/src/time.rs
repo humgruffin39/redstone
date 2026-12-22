@@ -768,6 +768,22 @@ impl Sim {
         self.day.sky_darken
     }
 
+    /// `ServerClockManager.moveToTimeMarker` to the marker `at` of a timeline of `period` ticks:
+    /// on to when it comes next, unless it is now.
+    pub(crate) fn move_clock_to(&mut self, at: i64, period: i64) {
+        let clock = &mut self.day.clock;
+        let now = clock.total_ticks % period;
+        if now != at {
+            clock.total_ticks += if at > now { at - now } else { period + at - now };
+            clock.partial_tick = 0.0;
+        }
+    }
+
+    /// The day clock's `totalTicks`.
+    pub fn day_time(&self) -> i64 {
+        self.day.clock.total_ticks
+    }
+
     /// The `clocks` step of `MinecraftServer.tickChildren`: `ServerClockManager.tick`, which
     /// stops while the game rule `advance_time` is false.
     pub(crate) fn tick_clocks(&mut self) {
@@ -777,12 +793,13 @@ impl Sim {
     }
 
     /// The start of `ServerLevel.tick` before `tickTime`: `invalidateTickCache`, the world
-    /// border, the weather (`advanceWeatherCycle`), then `updateSkyBrightness`. Nobody sleeps, so the night is never
-    /// skipped and the weather never reset for it (`wakeUpAllPlayers`, `resetWeatherCycle`).
+    /// border, the weather (`advanceWeatherCycle`), then `updateSkyBrightness`. The night is
+    /// skipped before the last.
     pub(crate) fn begin_level_tick(&mut self) {
         self.day.env.invalidate_tick_cache();
         self.border.tick();
         self.advance_weather_cycle();
+        self.skip_night();
         let weather = self.weather_access();
         self.day.update_sky_brightness(weather);
     }

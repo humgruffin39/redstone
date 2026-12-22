@@ -3,10 +3,11 @@
 //! the game's Java, not recorded from a running game.
 
 use rdk_core::data::GameData;
+use rdk_core::nbt::from_snbt;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::mob::equipment::damage_value;
 use rdk_sim::world::Stack;
-use rdk_sim::{EntityKind, Pickup, PlayerOptions, Rules, Sim, Slot, UseResult};
+use rdk_sim::{EntityKind, MobOptions, Pickup, PlayerOptions, Rules, Sim, Slot, UseResult};
 use std::sync::{Arc, OnceLock};
 
 fn data() -> Arc<GameData> {
@@ -371,4 +372,175 @@ fn a_goat_horn_wakes_a_sculk_sensor() {
     t.ticks(8);
     assert_eq!(t.prop(Pos::new(4, 1, 0), "sculk_sensor_phase"), "active");
     assert_eq!(t.use_item(), UseResult::Pass);
+}
+
+// The brush.
+
+/// The tenth brush, 10 ticks after each other, frees what the sand hides beside the face
+/// brushed, leaves sand and wears the brush by one.
+#[test]
+fn a_brush_digs_out_what_sand_hides() {
+    let mut t = T::new(false);
+    t.put(FLOOR.below(), "stone");
+    t.put(FLOOR, "suspicious_sand[dusted=0]");
+    t.sim.load_block_entity(FLOOR, from_snbt("{item:{id:\"minecraft:emerald\",count:1}}").unwrap());
+    t.give(0, "brush", 1);
+    let hit = [2.12, 1.0, 0.5];
+    assert_eq!(t.sim.player_use_item_on(t.player, Slot::MainHand, FLOOR, rdk_core::Dir::Up, hit), UseResult::Consume);
+    let mut dusted = Vec::new();
+    for _ in 0..94 {
+        t.ticks(1);
+        dusted.push(t.prop(FLOOR, "dusted"));
+    }
+    // The fifth tick of every ten brushes; one, three and six brushes show.
+    assert_eq!([3, 4, 23, 24, 53, 54, 93].map(|k| dusted[k].clone()), ["0", "1", "1", "2", "2", "3", "3"]);
+    t.ticks(1);
+    assert_eq!(t.block(FLOOR), "sand");
+    let item = t.sim.entities().iter().find_map(|e| match &e.kind {
+        EntityKind::Item { stack, .. } => Some((stack.item.clone(), e.pos)),
+        _ => None,
+    });
+    assert_eq!(item.map(|i| i.0).as_deref(), Some("minecraft:emerald"));
+    let brush = t.sim.player_inventory(t.player)[0].clone().expect("the brush");
+    assert_eq!(damage_value(&brush), 1);
+}
+
+/// `checkReset`: 40 ticks after the last brush the dust settles again.
+#[test]
+fn sand_left_alone_settles_again() {
+    let mut t = T::new(false);
+    t.put(FLOOR.below(), "stone");
+    t.put(FLOOR, "suspicious_sand[dusted=0]");
+    t.sim.load_block_entity(FLOOR, from_snbt("{item:{id:\"minecraft:emerald\",count:1}}").unwrap());
+    t.give(0, "brush", 1);
+    t.sim.player_use_item_on(t.player, Slot::MainHand, FLOOR, rdk_core::Dir::Up, [2.12, 1.0, 0.5]);
+    t.ticks(6);
+    assert_eq!(t.prop(FLOOR, "dusted"), "1");
+    t.sim.player_release_item(t.player);
+    t.ticks(36);
+    assert_eq!(t.prop(FLOOR, "dusted"), "1");
+    t.ticks(8);
+    assert_eq!(t.prop(FLOOR, "dusted"), "0");
+}
+
+// Fishing.
+
+/// A pool of still water two deep under the player's look, wide enough to be open water.
+fn pool(t: &mut T) {
+    for x in 0..=8 {
+        for z in -4..=4 {
+            t.put(Pos::new(x, -2, z), "stone");
+            for y in -1..=0 {
+                let wall = x == 0 || x == 8 || z.abs() == 4;
+                t.put(Pos::new(x, y, z), if wall { "stone" } else { "water[level=0]" });
+            }
+        }
+    }
+}
+
+/// The bobber leaves 0.3 before the player's eyes. A fish bites after 100 to 600 ticks and the
+/// 20 to 80 it swims; reeled in then it gives one thing and experience, and wears the rod by 1.
+#[test]
+fn a_fish_bites_and_is_landed() {
+    let mut t = T::new(false);
+    pool(&mut t);
+    t.give(0, "fishing_rod", 1);
+    assert_eq!(t.use_item(), UseResult::Success);
+    let (uid, _) = t.sim.fishing_hook(t.player).expect("a bobber");
+    let at = t.sim.entities().iter().find(|e| e.uid == uid).unwrap().pos;
+    assert!((at[0] - 0.8).abs() < 1e-6 && (at[1] - 2.62).abs() < 1e-5 && (at[2] - 0.5).abs() < 1e-3, "{at:?}");
+    let mut waited = 0;
+    while !t.sim.fishing_hook(t.player).expect("the bobber").1.biting() {
+        t.ticks(1);
+        waited += 1;
+        assert!(waited < 1500, "no fish");
+    }
+    assert!(waited > 120, "{waited}");
+    assert!(t.sim.fishing_hook(t.player).unwrap().1.open_water());
+    assert_eq!(t.use_item(), UseResult::Success);
+    assert!(t.sim.fishing_hook(t.player).is_none());
+    let count = |f: fn(&EntityKind) -> bool| t.sim.entities().iter().filter(|e| e.alive && f(&e.kind)).count();
+    assert_eq!(count(|k| matches!(k, EntityKind::Item { .. })), 1);
+    assert_eq!(count(|k| matches!(k, EntityKind::ExperienceOrb { value: 1..=6, .. })), 1);
+    assert_eq!(damage_value(t.sim.player_inventory(t.player)[0].as_ref().unwrap()), 1);
+}
+
+/// A bobber hooks the mob it hits, and pulls it a tenth of the way to the player for 5 damage.
+#[test]
+fn a_bobber_hooks_a_mob_and_pulls_it() {
+    let mut t = T::new(false);
+    t.sim.set_player_rotation(t.player, -90.0, 10.0);
+    let opts = MobOptions { no_ai: true, ..Default::default() };
+    let cow = t.sim.summon_mob("cow", [4.5, 1.0, 0.5], &opts).expect("a cow");
+    t.give(0, "fishing_rod", 1);
+    t.use_item();
+    t.ticks(20);
+    let (uid, hook) = t.sim.fishing_hook(t.player).expect("a bobber");
+    assert_eq!(hook.hooked(), Some(cow));
+    let of = |t: &T, id: u64| t.sim.entities().iter().find(|e| e.uid == id).map(|e| (e.pos, e.vel)).unwrap();
+    let (bobber, before) = (of(&t, uid).0, of(&t, cow).1);
+    t.use_item();
+    let after = of(&t, cow).1;
+    let want = (0.5 - bobber[0]) * 0.1;
+    assert!((after[0] - before[0] - want).abs() < 1e-9, "{before:?} {after:?} {want}");
+    assert_eq!(damage_value(t.sim.player_inventory(t.player)[0].as_ref().unwrap()), 5);
+}
+
+/// `shouldStopFishing`: the bobber goes when no hand holds a rod.
+#[test]
+fn a_bobber_goes_when_the_rod_is_put_away() {
+    let mut t = T::new(false);
+    pool(&mut t);
+    t.give(0, "fishing_rod", 1);
+    t.use_item();
+    t.ticks(5);
+    assert!(t.sim.fishing_hook(t.player).is_some());
+    t.give(0, "stick", 1);
+    t.ticks(1);
+    assert!(t.sim.fishing_hook(t.player).is_none());
+}
+
+/// Riptide in rain flings the player 3 blocks a tick for level 3, lifts it off the ground by 1.2,
+/// and the first mob it touches takes the spin's 8 damage and turns it back.
+#[test]
+fn a_riptide_trident_spins_the_player_into_a_mob() {
+    let mut t = T::new(false);
+    t.put(Pos::new(0, 1, 0), "water[level=0]");
+    t.sim.set_player_rotation(t.player, -90.0, 0.0);
+    let trident = Stack { components: Some("{\"minecraft:enchantments\":{\"minecraft:riptide\":3}}".into()), ..t.sim.held("trident") };
+    t.sim.set_player_inventory_slot(t.player, 0, Some(trident));
+    t.ticks(1);
+    assert_eq!(t.use_item(), UseResult::Consume);
+    t.ticks(10);
+    t.sim.player_release_item(t.player);
+    let me = |t: &T| t.sim.entities().iter().find(|e| e.uid == t.player).map(|e| (e.pos, e.vel)).unwrap();
+    let (pos, vel) = me(&t);
+    assert!((pos[1] - 2.2).abs() < 1e-6, "{pos:?}");
+    assert!((vel[0] - 3.0).abs() < 1e-5, "{vel:?}");
+    let opts = MobOptions { no_ai: true, ..Default::default() };
+    let cow = t.sim.summon_mob("cow", [4.5, 2.0, 0.5], &opts).expect("a cow");
+    t.sim.move_player(t.player, [4.2, 2.0, 0.5]);
+    t.ticks(1);
+    // The attack strength counts from the last swing: 11 ticks of the trident's 18 or more.
+    let health = t.sim.living_by_id(cow).unwrap().health;
+    assert!(health < 10.0, "{health}");
+    assert!(me(&t).1[0] < 0.0);
+}
+
+/// `BundleItem.onUseTick`: one stack at once, the next on the 12th tick, then every other tick.
+#[test]
+fn a_bundle_is_emptied_stack_by_stack() {
+    let mut t = T::new(false);
+    let list = ["dirt", "stone", "sand"].map(|id| format!("{{id:\"minecraft:{id}\",count:2}}")).join(",");
+    let bundle = Stack { components: Some(format!("{{\"minecraft:bundle_contents\":[{list}]}}")), ..t.sim.held("bundle") };
+    t.sim.set_player_inventory_slot(t.player, 0, Some(bundle));
+    assert_eq!(t.use_item(), UseResult::Success);
+    let out = |t: &T| t.sim.entities().iter().filter(|e| matches!(e.kind, EntityKind::Item { .. })).count();
+    let counts: Vec<usize> = (0..16)
+        .map(|_| {
+            t.ticks(1);
+            out(&t)
+        })
+        .collect();
+    assert_eq!(counts, [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 3]);
 }

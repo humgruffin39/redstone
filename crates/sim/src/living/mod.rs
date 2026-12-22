@@ -678,7 +678,7 @@ impl Sim {
             EntityKind::ShulkerBullet(_) => "minecraft:shulker_bullet".into(),
             EntityKind::LlamaSpit => "minecraft:llama_spit".into(),
             EntityKind::EyeOfEnder { .. } => "minecraft:eye_of_ender".into(),
-            EntityKind::FishingBobber => "minecraft:fishing_bobber".into(),
+            EntityKind::FishingBobber(_) => "minecraft:fishing_bobber".into(),
             EntityKind::Firework { .. } => "minecraft:firework_rocket".into(),
             EntityKind::Thrown { what, .. } => match what {
                 Throwable::Snowball => "minecraft:snowball".into(),

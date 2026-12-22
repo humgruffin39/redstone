@@ -258,7 +258,7 @@ impl Sim {
                     | EntityKind::Firework { .. }
                     | EntityKind::ShulkerBullet(_)
                     | EntityKind::LlamaSpit
-                    | EntityKind::FishingBobber
+                    | EntityKind::FishingBobber(_)
             )
         });
         if let Some(j) = projectile {

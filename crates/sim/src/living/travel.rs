@@ -471,7 +471,7 @@ impl Sim {
             | EntityKind::Item { .. }
             | EntityKind::PrimedTnt { .. }
             | EntityKind::Arrow { .. }
-            | EntityKind::FishingBobber
+            | EntityKind::FishingBobber(_)
             | EntityKind::ExperienceOrb { .. }
             | EntityKind::EndCrystal { .. } => (false, false),
             EntityKind::Living(l) if l.mob.is_some() => self.mob_kind(i).movement_emission(),

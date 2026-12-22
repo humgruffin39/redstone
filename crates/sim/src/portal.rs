@@ -167,7 +167,7 @@ impl Sim {
         let e = &self.entities[i];
         match &e.kind {
             EntityKind::Thrown { .. } => true,
-            EntityKind::FishingBobber => false,
+            EntityKind::FishingBobber(_) => false,
             _ if e.vehicle.is_some() || !self.entity_is_alive(i) => false,
             EntityKind::Living(l) => match l.id.as_str() {
                 "minecraft:ender_dragon" | "minecraft:wither" => false,
@@ -192,7 +192,7 @@ impl Sim {
             | EntityKind::WitherSkull { .. }
             | EntityKind::ShulkerBullet(_)
             | EntityKind::LlamaSpit
-            | EntityKind::FishingBobber => 2,
+            | EntityKind::FishingBobber(_) => 2,
             EntityKind::Minecart(_) | EntityKind::Boat(_) => 10,
             _ if self.is_player(i) => 10,
             _ => {

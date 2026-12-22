@@ -45,6 +45,7 @@ fn use_of(item: &str) -> Use {
         "bow" | "trident" | "shield" => Use::Hold,
         "crossbow" => Use::Crossbow,
         "brush" => Use::Timed(200),
+        id if id == "bundle" || id.ends_with("_bundle") => Use::Timed(200),
         "spyglass" => Use::Timed(1200),
         "goat_horn" => Use::Timed(140),
         // `Consumables.DEFAULT_DRINK`, `MILK_BUCKET` and `OMINOUS_BOTTLE`: 1.6 seconds.
@@ -246,6 +247,17 @@ impl Sim {
     fn mob_on_use_tick(&mut self, i: usize, u: &UsingItem) {
         if self.is_kinetic_weapon(&u.item) {
             self.kinetic_damage_entities(i, &u.item, u.remaining, u.hand);
+            return;
+        }
+        if u.item.item == "minecraft:brush" && self.is_player(i) {
+            self.brush_tick(i, u.remaining);
+            return;
+        }
+        if u.item.item.ends_with("bundle") && self.is_player(i) {
+            // `BundleItem.onUseTick`: one stack at once, then from the 11th tick every other tick.
+            if u.remaining == 200 || u.remaining < 190 && u.remaining % 2 == 0 {
+                self.drop_from_bundle(i, u.hand);
+            }
             return;
         }
         match use_of_stack(&u.item) {

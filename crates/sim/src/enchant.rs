@@ -767,11 +767,9 @@ impl Sim {
                     // Without `in_open_water` the condition passes for anything.
                     if v.get("in_open_water").is_none() {
                         true
-                    } else if !matches!(self.entities[j].kind, crate::entity::EntityKind::FishingBobber) {
-                        false
+                    } else if let crate::entity::EntityKind::FishingBobber(h) = &self.entities[j].kind {
+                        v.get("in_open_water").and_then(Value::as_bool) == Some(h.open_water())
                     } else {
-                        let p = self.entities[j].block_pos();
-                        self.note(p, "a condition asks whether a fishing bobber is in open water, which is not copied");
                         false
                     }
                 }
@@ -1525,6 +1523,11 @@ impl Sim {
     /// `EnchantmentHelper.getTridentReturnToOwnerAcceleration` (`trident_return_acceleration`).
     pub(crate) fn ench_trident_return(&mut self, weapon: &Stack, trident: usize) -> i32 {
         (self.ench_entity_value(weapon, "minecraft:trident_return_acceleration", trident, 0.0) as i32).max(0)
+    }
+
+    /// `EnchantmentHelper.getFishingTimeReduction` and `getFishingLuckBonus`, by the component.
+    pub(crate) fn ench_fishing(&mut self, rod: &Stack, component: &str, fisher: usize) -> f32 {
+        self.ench_entity_value(rod, component, fisher, 0.0)
     }
 
     /// `EnchantmentHelper.processMobExperience` (`mob_experience`) of a living killer.

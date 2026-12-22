@@ -175,7 +175,22 @@ impl Sim {
                 UseResult::Success
             }
             // `FireworkRocketItem.use` acts for a gliding player only, and none glides here.
-            "fishing_rod" | "ender_eye" | "map" | "bundle" | "warped_fungus_on_a_stick" | "carrot_on_a_stick" => {
+            "fishing_rod" => self.use_fishing_rod(i, hand, held),
+            "warped_fungus_on_a_stick" | "carrot_on_a_stick" => self.use_food_on_a_stick(i, hand, held),
+            "ender_eye" => {
+                let hit = self.player_pov_hit(i, PickFluid::None);
+                if !hit.miss && self.p.info(self.get(hit.pos)).is_a("EndPortalFrameBlock") {
+                    return UseResult::Pass;
+                }
+                self.mob_start_using_item(i, hand);
+                self.note(here, "an ender eye finds no stronghold, as the simulator knows of no structures");
+                UseResult::Consume
+            }
+            _ if id == "bundle" || id.ends_with("_bundle") => {
+                self.mob_start_using_item(i, hand);
+                UseResult::Success
+            }
+            "map" => {
                 self.note(here, format!("using {id} in the air is not copied"));
                 UseResult::Pass
             }
@@ -498,8 +513,30 @@ impl Sim {
         let dist = (xd * xd + yd * yd + zd * zd).sqrt();
         let push = [xd, yd, zd].map(|c| (c * (spin / dist)) as f64);
         self.entity_push_by(i, push);
-        let at = self.entities[i].block_pos();
-        self.note(at, "the spin attack of a riptide trident is not copied, only its push");
+        // `startAutoSpinAttack(20, 8.0F, itemStack)`.
+        if let Some(p) = self.living_mut(i).player.as_mut() {
+            p.spin_attack = Some((20, 8.0, worn));
+        }
+        self.player_remove_shoulder_entities(i);
+        if self.entities[i].on_ground {
+            self.entity_move(i, [0.0, 1.1999999f32 as f64, 0.0]);
+        }
+    }
+
+    /// `BundleItem.dropContent`: throws the first stack out of the bundle in `hand`.
+    pub(crate) fn drop_from_bundle(&mut self, i: usize, hand: Slot) {
+        const KEY: &str = "minecraft:bundle_contents";
+        let Some(mut bundle) = self.living(i).item(hand).cloned() else { return };
+        let Some(Nbt::List(mut items)) = crate::loot::component(&bundle, KEY).filter(|l| matches!(l, Nbt::List(l) if !l.is_empty()))
+        else {
+            return;
+        };
+        let first = self.stack_from_nbt(&items.remove(0));
+        crate::loot::set_component(&mut bundle, KEY, Nbt::List(items));
+        self.living_mut(i).equipment[hand as usize] = Some(bundle);
+        if let Some(st) = first {
+            self.player_drop(i, st, true);
+        }
     }
 
     // Eating and drinking.

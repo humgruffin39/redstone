@@ -59,7 +59,7 @@ pub enum EntityKind {
     /// `EyeOfEnder`: its item, the place it flies to, `life` and `surviveAfterDeath`.
     EyeOfEnder { stack: Stack, target: Option<[f64; 3]>, life: i32, survive: bool },
     /// `FishingHook`, a fishing bobber.
-    FishingBobber,
+    FishingBobber(crate::fishing::Hook),
     /// `FireworkRocketEntity`: its item, `life`, `lifetime` and whether it was shot at an angle.
     Firework { stack: Stack, life: i32, lifetime: i32, at_angle: bool },
     /// `PrimedTnt`: the fuse, `explosionPower`, and whether its owner (the indirect source of its
@@ -246,7 +246,7 @@ impl Entity {
             EntityKind::Boat(_) => (crate::boat::WIDTH, crate::boat::HEIGHT),
             EntityKind::LargeFireball { .. } | EntityKind::DragonFireball { .. } => (1.0, 1.0),
             EntityKind::WitherSkull { .. } | EntityKind::ShulkerBullet(_) => (0.3125, 0.3125),
-            EntityKind::LlamaSpit | EntityKind::EyeOfEnder { .. } | EntityKind::FishingBobber => (0.25, 0.25),
+            EntityKind::LlamaSpit | EntityKind::EyeOfEnder { .. } | EntityKind::FishingBobber(_) => (0.25, 0.25),
             EntityKind::Attached(ref a) => match a.kind {
                 crate::attached::AttachedKind::LeashKnot => (0.375, 0.5),
                 crate::attached::AttachedKind::Cushion { .. } => (1.0, 0.25),
@@ -289,7 +289,7 @@ impl Entity {
             | EntityKind::ShulkerBullet(_)
             | EntityKind::LlamaSpit
             | EntityKind::EyeOfEnder { .. }
-            | EntityKind::FishingBobber => self.size().1 * 0.85f32,
+            | EntityKind::FishingBobber(_) => self.size().1 * 0.85f32,
             | EntityKind::ExperienceOrb { .. }
             | EntityKind::AreaEffectCloud(_)
             | EntityKind::LightningBolt { .. }
@@ -386,7 +386,7 @@ impl Entity {
             EntityKind::ShulkerBullet(_) => 0.04,
             EntityKind::LlamaSpit => 0.06,
             // `FishingHook.getDefaultGravity` returns the float 0.03.
-            EntityKind::FishingBobber => 0.03f32 as f64,
+            EntityKind::FishingBobber(_) => 0.03f32 as f64,
             // `LivingEntity.getDefaultGravity`: the `gravity` attribute.
             EntityKind::Living(ref l) => {
                 if l.no_gravity {

@@ -517,7 +517,7 @@ const COPIED: &[(&str, &str)] = &[
     // players: using with an item (`held`), using (`using`), breaking and hitting (`breaking`).
     // Screens the bench player opens change nothing; a player added to the world opens and clicks in
     // the menus `menu` has, through `container`.
-    ("AbstractBedBlock", "playerWillDestroy ~useWithoutItem"),
+    ("AbstractBedBlock", "playerWillDestroy useWithoutItem"),
     ("AbstractCauldronBlock", "useItemOn"),
     ("AbstractFurnaceBlock", "useWithoutItem"),
     ("AnvilBlock", "useWithoutItem"),
@@ -575,7 +575,7 @@ const COPIED: &[(&str, &str)] = &[
     ("TurtleEggBlock", "playerDestroy"),
     ("VaultBlock", "useItemOn"),
     ("WallHangingSignBlock", "useItemOn"),
-    ("WeatheringCopperGolemStatueBlock", "~useItemOn"),
+    ("WeatheringCopperGolemStatueBlock", "useItemOn"),
 ];
 
 /// Signal and comparator methods whose answer the data holds when it depends on the state alone:

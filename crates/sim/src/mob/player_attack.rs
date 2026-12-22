@@ -104,7 +104,7 @@ impl Sim {
 
     /// `ServerPlayer.getEnchantedDamage`: the weapon's enchantments on `damage` against `j`.
     fn player_enchanted_damage(&mut self, i: usize, j: usize, damage: f32, src: &DamageSource) -> f32 {
-        match self.living(i).item(Slot::MainHand).cloned().filter(|s| s.count > 0) {
+        match self.player_weapon(i) {
             Some(w) => self.enchant_modify_damage(&w, j, src, damage),
             None => damage,
         }
@@ -152,6 +152,44 @@ impl Sim {
         }
     }
 
+    /// `LivingEntity.checkAutoSpinAttack`: for 20 ticks a riptide trident hits the first living
+    /// entity the player touches, which ends the spin and turns the player back, as a wall ends it.
+    pub(crate) fn player_spin_attack_tick(&mut self, i: usize) {
+        let Some((ticks, ..)) = self.living_mut(i).player.as_mut().and_then(|p| p.spin_attack.as_mut()) else { return };
+        *ticks -= 1;
+        let mut over = *ticks <= 0;
+        let uid = self.entities[i].uid;
+        let area = self.entities[i].aabb();
+        let touched: Vec<usize> = self
+            .entities_in(&area, |e| e.uid != uid && e.alive)
+            .into_iter()
+            .filter(|&j| !(self.is_living(j) && self.is_spectator(j)))
+            .collect();
+        if touched.is_empty() {
+            over |= self.entities[i].horizontal_collision;
+        } else if let Some(&j) = touched.iter().find(|&&j| self.is_living(j)) {
+            self.player_attack_entity(i, j);
+            over = true;
+            if let Some(i) = self.index_of(uid) {
+                self.entities[i].vel = self.entities[i].vel.map(|c| c * -0.2);
+            }
+        }
+        if over
+            && let Some(i) = self.index_of(uid)
+            && let Some(p) = self.living_mut(i).player.as_mut()
+        {
+            p.spin_attack = None;
+        }
+    }
+
+    /// `Player.getWeaponItem`: the trident it spins with, else what the main hand holds.
+    fn player_weapon(&self, i: usize) -> Option<crate::world::Stack> {
+        match self.player_state(i).and_then(|p| p.spin_attack.as_ref()) {
+            Some((_, _, st)) => Some(st.clone()),
+            None => self.living(i).item(Slot::MainHand).cloned().filter(|s| s.count > 0),
+        }
+    }
+
     /// `Player.attack(entity)`.
     fn player_attack_entity(&mut self, i: usize, j: usize) {
         if self.player_cannot_attack(i, j) {
@@ -159,8 +197,11 @@ impl Sim {
         }
         let uid = self.entities[i].uid;
         let target = self.entities[j].uid;
-        let mut base = self.living(i).attributes.value("minecraft:attack_damage") as f32;
-        let weapon = self.living(i).item(Slot::MainHand).cloned().filter(|s| s.count > 0);
+        let mut base = match self.player_state(i).and_then(|p| p.spin_attack.as_ref()) {
+            Some(&(_, damage, _)) => damage,
+            None => self.living(i).attributes.value("minecraft:attack_damage") as f32,
+        };
+        let weapon = self.player_weapon(i);
         let src = self.weapon_damage_source(i, weapon.as_ref());
         let scale = self.attack_strength_scale(i, 0.5);
         let magic = scale * (self.player_enchanted_damage(i, j, base, &src) - base);

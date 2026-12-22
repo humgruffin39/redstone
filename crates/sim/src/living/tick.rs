@@ -596,6 +596,12 @@ impl Sim {
         if self.is_mob(i) && !self.mob_kind(i).pushes_entities() {
             return;
         }
+        if player {
+            self.player_spin_attack_tick(i);
+            if !self.entities[i].alive {
+                return;
+            }
+        }
         self.push_living_entities(i);
         // `isSensitiveToWater() && isInWaterOrRain()`.
         if self.entities[i].alive

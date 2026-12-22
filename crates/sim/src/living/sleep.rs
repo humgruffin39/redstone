@@ -10,9 +10,10 @@ use crate::level::flag;
 use crate::mob::util::{cos, sin};
 use rdk_core::{Dir, Pos};
 
-/// `AbstractBedBlock.getSleepHeight`: the top of the bed's outline shape, 9 pixels for every
-/// bed (`BedBlock`'s shapes).
+/// `getSleepHeight`: the top of the bed's outline shape, 9 pixels for a `BedBlock` and 4 for the
+/// foot of a `StrawBedBlock`.
 const BED_SLEEP_HEIGHT: f64 = 0.5625;
+const STRAW_BED_SLEEP_HEIGHT: f64 = 0.25;
 
 impl Sim {
     /// `isSleeping`.
@@ -39,7 +40,9 @@ impl Sim {
         if self.entities[i].vehicle.is_some() {
             self.entity_stop_riding(i);
         }
-        let at = [bed.x as f64 + 0.5, bed.y as f64 + BED_SLEEP_HEIGHT + 0.125, bed.z as f64 + 0.5];
+        let straw = self.p.info(self.get(bed)).is_a("StrawBedBlock");
+        let height = if straw { STRAW_BED_SLEEP_HEIGHT } else { BED_SLEEP_HEIGHT };
+        let at = [bed.x as f64 + 0.5, bed.y as f64 + height + 0.125, bed.z as f64 + 0.5];
         self.set_entity_pos(i, at);
         let s = self.get(bed);
         let occupied = self.with_prop(s, "occupied", "true");
@@ -63,7 +66,11 @@ impl Sim {
             let facing = self.p.data.get(s, "facing").and_then(Dir::parse).unwrap_or(Dir::North);
             let free = self.with_prop(s, "occupied", "false");
             self.set_block(bed, free, flag::ALL);
-            // `onStopSleeping`: the overworld's bed rule never destroys the bed.
+            // `onStopSleeping`: the overworld's bed rules destroy a straw bed only.
+            if self.p.info(s).is_a("StrawBedBlock") {
+                let air = self.air();
+                self.set_block(bed, air, flag::ALL);
+            }
             let y_rot = self.living(i).y_rot;
             let id = self.entity_type_id(i);
             let stand = self.find_stand_up_position(&id, bed, facing, y_rot).unwrap_or([
@@ -85,6 +92,11 @@ impl Sim {
         }
         let at = self.entities[i].pos;
         self.living_mut(i).sleeping = None;
+        if let Some(p) = self.living_mut(i).player.as_mut() {
+            // `stopSleepInBed(true, true)` and `connection.teleport`.
+            p.sleep_counter = 0;
+            p.teleported = true;
+        }
         self.set_entity_pos(i, at);
         if self.is_mob(i) {
             let kind = self.mob_kind(i);

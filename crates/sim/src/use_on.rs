@@ -53,6 +53,7 @@ impl Sim {
             "end_crystal" => return self.end_crystal_use_on(pos),
             "ender_eye" => return self.ender_eye_use_on(pos),
             "armor_stand" => return self.armor_stand_use_on(pos, held, face, hit, facing),
+            "brush" => return self.use_brush_on(),
             "shears" => return self.shears_use_on(pos),
             "potion" => return self.potion_use_on(pos, held, face),
             "compass" => return self.compass_use_on(pos, held),
@@ -165,7 +166,7 @@ impl Sim {
         if self.bes.get(pos).is_none() {
             return s;
         }
-        // `updateCustomBlockEntityTag`: the types of `BlockEntityType.OP_ONLY_CUSTOM_DATA` need an
+        // `updateCustomBlockEntityTag`: only data of the same block entity type, and the types of `BlockEntityType.OP_ONLY_CUSTOM_DATA` need an
         // operator.
         let info = self.p.info(s);
         let op_only = info.is_a("CommandBlock")
@@ -175,6 +176,7 @@ impl Sim {
             || info.is_a("TrialSpawnerBlock");
         if let Some(Nbt::Compound(data)) = comps.get("minecraft:block_entity_data")
             && !info.is_a("SignBlock")
+            && matches!(data.get("id"), Some(Nbt::String(id)) if *id == self.block_entity_type(s))
             && (!op_only || self.actor_game_master())
         {
             let mut tag = match self.bes.get(pos).and_then(|b| b.nbt.clone()) {

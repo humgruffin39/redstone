@@ -207,7 +207,7 @@ impl Sim {
     /// Puts a `minecraft:fishing_bobber` at `at` flying at `vel`. The game will not summon one; a
     /// bobber without its player is gone in its first tick.
     pub fn summon_fishing_bobber(&mut self, at: [f64; 3], vel: [f64; 3]) -> u64 {
-        self.summoned(EntityKind::FishingBobber, at, vel)
+        self.summoned(EntityKind::FishingBobber(crate::fishing::Hook::new(0, 0)), at, vel)
     }
 
     // Shulker bullets.
@@ -484,14 +484,6 @@ impl Sim {
             }
             // Otherwise level event 2003 only shows it breaking.
         }
-    }
-
-    // Fishing bobbers.
-
-    /// `FishingHook.tick`: `Projectile.tick`, then with no player to hold the rod it goes.
-    pub(crate) fn bobber_tick(&mut self, i: usize) {
-        self.projectile_base_tick(i);
-        self.entities[i].alive = false;
     }
 }
 

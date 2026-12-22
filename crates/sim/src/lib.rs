@@ -16,6 +16,7 @@ mod noise;
 mod breaking;
 mod brew;
 mod bubble;
+mod brush;
 mod burn;
 pub mod blocks;
 mod causes;
@@ -34,6 +35,7 @@ mod entity;
 mod explosion;
 mod falling;
 mod fire;
+mod fishing;
 mod fluids;
 mod golem;
 mod held;
@@ -101,6 +103,7 @@ pub use placing::Click;
 pub use raid::{Raid, RaidStatus};
 pub use random::LegacyRandom;
 pub use projectile::{ArrowState, Deflection, Pickup, Throwable};
+pub use fishing::Hook;
 pub use shot::{Bullet, Trident};
 pub use still::{Cloud, Shown};
 pub use using::Player;
@@ -408,6 +411,8 @@ pub struct Sim {
     /// The state of each `CreakingHeartBlockEntity`, by block entity.
     pub(crate) hearts: world::FxMap<u64, mob::kinds::Heart>,
     /// Opener count and widest interaction range by chest, barrel or ender chest block entity id.
+    /// `BrushableBlockEntity`, by its id, while it is being brushed.
+    pub(crate) brushing: world::FxMap<u64, brush::Brushing>,
     pub(crate) chest_openers: world::FxMap<u64, (i32, f64)>,
     /// The beam of each beacon that has ticked, by block entity id.
     pub(crate) beacons: world::FxMap<u64, beacon::Beacon>,
@@ -520,6 +525,7 @@ impl Sim {
             loot: std::collections::HashMap::new(),
             loot_seeded: random::LegacyRandom::new(0),
             hearts: Default::default(),
+            brushing: Default::default(),
             chest_openers: Default::default(),
             inhabited: HashMap::new(),
             beacons: Default::default(),

@@ -24,7 +24,7 @@
 //! The overworld, which can have weather (`canHaveWeather`), with its sea level of 63. The biome
 //! is the world-wide [`Rules::biome`](crate::Rules::biome) (see [`biome`](crate::biome)). A new
 //! world's weather data is all zero: clear, with the first durations drawn on the first tick the
-//! game rule `advance_weather` allows. Nobody sleeps, so the weather is never reset for it.
+//! game rule `advance_weather` allows. Sleeping through the night ends it.
 
 use crate::Sim;
 use crate::biome::Precipitation;

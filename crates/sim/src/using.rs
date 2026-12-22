@@ -207,7 +207,10 @@ impl Sim {
             // `FenceBlock.useWithoutItem`.
             "FenceBlock" if self.actor().is_some_and(|p| self.bind_player_mobs(p, pos)) => UseResult::Success,
             "FenceBlock" => UseResult::Pass,
-            "AbstractBedBlock" => self.bench_use_bed(pos, s),
+            "AbstractBedBlock" => match self.actor() {
+                Some(i) => self.player_use_bed(i, pos, s),
+                None => self.bench_use_bed(pos, s),
+            },
             // `LecternBlock.useWithoutItem`: a book opens its screen; without one the click is used.
             "LecternBlock" => {
                 if self.p.flag(s, P::HasBook) {

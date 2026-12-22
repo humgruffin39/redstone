@@ -1,0 +1,133 @@
+//! A player sleeping: when a bed takes it, what wakes it and the night it skips
+//! (`ServerPlayer.startSleepInBed`, `SleepStatus`). Expected values are read from the game's
+//! Java, not recorded from a running game.
+
+use rdk_core::data::GameData;
+use rdk_core::{BlockState, Dir, Pos};
+use rdk_sim::{Forecast, MobOptions, PlayerOptions, Rules, Sim, Slot, UseResult};
+use std::sync::{Arc, OnceLock};
+
+fn data() -> Arc<GameData> {
+    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
+    DATA.get_or_init(|| {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
+        Arc::new(GameData::from_json(&text).expect("game data"))
+    })
+    .clone()
+}
+
+const HEAD: Pos = Pos { x: 2, y: 1, z: 0 };
+const FOOT: Pos = Pos { x: 1, y: 1, z: 0 };
+
+fn put(sim: &mut Sim, at: Pos, text: &str) {
+    let s = sim.data().id_of(&BlockState::parse(text).unwrap()).unwrap();
+    sim.put(at, s);
+}
+
+/// A bed facing east beside a player, on stone, at `time` of the day.
+fn sim(bed: &str, time: i64) -> (Sim, u64) {
+    let data = data();
+    let mut rules = Rules::detect(&data);
+    rules.random_tick_speed = 0;
+    rules.advance_time = true;
+    rules.advance_weather = true;
+    let mut sim = Sim::new(data, rules);
+    sim.seed(1);
+    for x in -16..=16 {
+        for z in -16..=16 {
+            put(&mut sim, Pos::new(x, 0, z), "stone");
+        }
+    }
+    put(&mut sim, FOOT, &format!("{bed}[facing=east,part=foot]"));
+    put(&mut sim, HEAD, &format!("{bed}[facing=east,part=head]"));
+    sim.start_at(0, time);
+    let p = sim.add_player([1.5, 1.0, 1.5], &PlayerOptions::default());
+    sim.run(1);
+    (sim, p)
+}
+
+fn lie_down(sim: &mut Sim, p: u64) -> bool {
+    let hit = [FOOT.x as f64 + 0.5, FOOT.y as f64 + 0.5625, FOOT.z as f64 + 0.5];
+    assert_eq!(sim.player_use_item_on(p, Slot::MainHand, FOOT, Dir::Up, hit), UseResult::Success);
+    sim.living_by_id(p).unwrap().sleeping.is_some()
+}
+
+fn occupied(sim: &Sim) -> bool {
+    sim.data().get(sim.get(HEAD), "occupied") == Some("true")
+}
+
+/// The player lies on the head of the bed, 9 sixteenths up and an eighth over it, and after 100
+/// ticks of sleep the clock is at the next morning, the rain is over and it stands by the bed.
+#[test]
+fn a_night_is_slept_through() {
+    let (mut sim, p) = sim("red_bed", 14000);
+    sim.set_weather(Forecast::Rain, Some(10000));
+    sim.run(100);
+    assert!(lie_down(&mut sim, p));
+    assert!(occupied(&sim));
+    let at = sim.entities().iter().find(|e| e.uid == p).unwrap().pos;
+    assert_eq!(at, [2.5, 1.0 + 0.5625 + 0.125, 0.5]);
+    sim.run(100);
+    assert!(sim.living_by_id(p).unwrap().sleeping.is_some());
+    sim.run(1);
+    assert!(sim.living_by_id(p).unwrap().sleeping.is_none());
+    assert!(!occupied(&sim));
+    let time = sim.day_time();
+    assert!((24000..24003).contains(&time), "{time}");
+    assert!(!sim.weather().raining);
+    let at = sim.entities().iter().find(|e| e.uid == p).unwrap().pos;
+    assert_eq!(at[1], 1.0);
+    assert!((at[0] - 2.5).abs() <= 2.0 && (at[2] - 0.5).abs() == 1.0, "{at:?}");
+}
+
+/// By day nobody sleeps, but the bed is where the player comes back.
+#[test]
+fn a_bed_by_day_only_sets_the_spawn() {
+    let (mut sim, p) = sim("red_bed", 6000);
+    assert!(!lie_down(&mut sim, p));
+    let respawn = sim.living_by_id(p).unwrap().player.as_ref().unwrap().respawn.expect("a spawn");
+    assert_eq!(respawn.pos, HEAD);
+}
+
+/// A monster within 8 blocks, or a block over the bed, keeps the player up.
+#[test]
+fn nobody_sleeps_near_monsters_or_under_a_block() {
+    let (mut sim, p) = sim("red_bed", 14000);
+    let opts = MobOptions { reason: None, no_ai: true, ..Default::default() };
+    let zombie = sim.summon_mob("zombie", [9.5, 1.0, 0.5], &opts).expect("a zombie");
+    assert!(!lie_down(&mut sim, p));
+    sim.living_by_id_mut(zombie).unwrap().health = 0.0;
+    sim.run(25);
+    put(&mut sim, HEAD.above(), "stone");
+    assert!(!lie_down(&mut sim, p));
+    put(&mut sim, HEAD.above(), "air");
+    assert!(lie_down(&mut sim, p));
+}
+
+/// Of two players both must sleep, by `players_sleeping_percentage`'s 100.
+#[test]
+fn one_of_two_players_skips_no_night() {
+    let (mut sim, p) = sim("red_bed", 14000);
+    sim.add_player([5.5, 1.0, 5.5], &PlayerOptions::default());
+    assert!(lie_down(&mut sim, p));
+    sim.run(200);
+    assert!(sim.living_by_id(p).unwrap().sleeping.is_some());
+    assert!(sim.day_time() < 15000);
+    assert!(sim.player_leave_bed(p));
+    assert!(!occupied(&sim));
+}
+
+/// `BedRule.DESTROY_ON_LEAVE`: a straw bed falls apart, and sets no spawn.
+#[test]
+fn a_straw_bed_goes_when_left() {
+    let (mut sim, p) = sim("straw_bed", 14000);
+    assert!(lie_down(&mut sim, p));
+    let at = sim.entities().iter().find(|e| e.uid == p).unwrap().pos;
+    assert_eq!(at[1], 1.0 + 0.25 + 0.125);
+    assert!(sim.player_leave_bed(p));
+    for at in [HEAD, FOOT] {
+        assert_eq!(sim.data().name(sim.get(at)), "air");
+    }
+    assert_eq!(sim.living_by_id(p).unwrap().player.as_ref().unwrap().respawn, None);
+}

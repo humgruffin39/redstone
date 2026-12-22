@@ -145,7 +145,7 @@ pub(crate) fn add(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
 
-fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+pub(crate) fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
@@ -374,7 +374,7 @@ pub(crate) fn is_projectile(e: &crate::entity::Entity) -> bool {
             | EntityKind::WitherSkull { .. }
             | EntityKind::ShulkerBullet(_)
             | EntityKind::LlamaSpit
-            | EntityKind::FishingBobber
+            | EntityKind::FishingBobber(_)
             | EntityKind::Firework { .. }
     )
 }
@@ -570,7 +570,7 @@ impl Sim {
             EntityKind::ShulkerBullet(_) => self.bullet_tick(i),
             EntityKind::LlamaSpit => self.spit_tick(i),
             EntityKind::EyeOfEnder { .. } => self.eye_tick(i),
-            EntityKind::FishingBobber => self.bobber_tick(i),
+            EntityKind::FishingBobber(_) => self.bobber_tick(i),
             _ => {}
         }
     }
@@ -1190,7 +1190,7 @@ impl Sim {
                     && !other.no_physics
             }
             // `FishingHook.canHitEntity`: items too.
-            EntityKind::FishingBobber => base || other.alive && matches!(other.kind, EntityKind::Item { .. }),
+            EntityKind::FishingBobber(_) => base || other.alive && matches!(other.kind, EntityKind::Item { .. }),
             // `AbstractArrow.canHitEntity`: not what it has already pierced. Without teams any
             // player may harm any other (`Player.canHarmPlayer`).
             EntityKind::Arrow { extra, .. } => {
@@ -1358,7 +1358,7 @@ impl Sim {
                 }
             }
             Hit::Block(b) if b.border => {
-                let bounces = matches!(self.entities[i].kind, EntityKind::Arrow { .. } | EntityKind::FishingBobber);
+                let bounces = matches!(self.entities[i].kind, EntityKind::Arrow { .. } | EntityKind::FishingBobber(_));
                 let owner = self.entities[i].owner;
                 if bounces && self.deflect(i, Deflection::Reverse, None, owner, false, [0.2; 3]) {
                     return Deflection::Reverse;
@@ -1708,9 +1708,7 @@ impl Sim {
             }
             EntityKind::Firework { .. } => self.firework_explode(i),
             // `FishingHook.onHitEntity`: it hooks what it hit.
-            // A bobber goes in its first tick with no player holding a rod (`bobber_tick`), before
-            // it can hit anything, so `setHookedEntity` and `pullEntity` are not reached.
-            EntityKind::FishingBobber => {}
+            EntityKind::FishingBobber(_) => self.hook_entity(i, j),
             // `DragonFireball` does nothing to what it hits; potions and bottles o' enchanting
             // act in `onHit`.
             _ => {}
@@ -2009,7 +2007,7 @@ impl Sim {
                 self.projectile_hit_block(i, b);
                 self.entities[i].alive = false;
             }
-            EntityKind::FishingBobber => {
+            EntityKind::FishingBobber(_) => {
                 // `FishingHook.onHitBlock`: its speed becomes `HitResult.distanceTo`, which is the
                 // square of the distance to where it hit.
                 self.projectile_hit_block(i, b);
@@ -2128,7 +2126,7 @@ impl Sim {
             | EntityKind::WitherSkull { .. }
             | EntityKind::ShulkerBullet(_)
             | EntityKind::LlamaSpit
-            | EntityKind::FishingBobber => false,
+            | EntityKind::FishingBobber(_) => false,
             _ => return None,
         };
         if in_ground {

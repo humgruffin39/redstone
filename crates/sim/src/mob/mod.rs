@@ -56,6 +56,7 @@ mod player;
 pub(crate) mod melee;
 mod player_attack;
 mod player_move;
+pub(crate) mod player_sleep;
 mod player_items;
 pub mod sensing;
 pub mod spawn_util;

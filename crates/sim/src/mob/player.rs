@@ -64,6 +64,15 @@ pub struct PlayerState {
     /// `LivingEntity.swingState`: how long the current swing takes, and its ticks so far.
     pub swing: Option<i32>,
     pub swing_ticks: i32,
+    /// `sleepCounter`: up to 100 ticks asleep, then 10 more after it wakes.
+    pub sleep_counter: i32,
+    /// `autoSpinAttackTicks`, `autoSpinAttackDmg` and `autoSpinAttackItemStack`, while a riptide
+    /// trident carries it.
+    pub(crate) spin_attack: Option<(i32, f32, Stack)>,
+    /// `ServerPlayer.respawnConfig`, set by a bed.
+    pub respawn: Option<super::player_sleep::Respawn>,
+    /// Whether the server put it elsewhere this tick, which its client follows.
+    pub(crate) teleported: bool,
     /// `ServerPlayerGameMode`'s block being broken.
     pub digging: crate::mining::Digging,
     /// `ServerPlayer.shoulderEntityLeft`, `shoulderEntityRight` and `timeEntitySatOnShoulder`.
@@ -167,6 +176,10 @@ impl Sim {
             raid_omen_position: None,
             swing: None,
             swing_ticks: 0,
+            sleep_counter: 0,
+            spin_attack: None,
+            respawn: None,
+            teleported: false,
             digging: Default::default(),
             shoulders: [None, None],
             time_entity_sat_on_shoulder: 0,
@@ -262,12 +275,13 @@ impl Sim {
             if spectator || self.entities[i].vehicle.is_some() {
                 self.entities[i].on_ground = false;
             }
-            // `Player.tick` counts down `takeXpDelay` next.
+            // `Player.tick` counts down `takeXpDelay` next, then the sleep goes on.
             if let Some(p) = self.living_mut(i).player.as_mut()
                 && p.take_xp_delay > 0
             {
                 p.take_xp_delay -= 1;
             }
+            self.player_sleep_tick(i);
             // `LivingEntity.tick` runs `swingState.tick()`.
             if let Some(p) = self.living_mut(i).player.as_mut()
                 && let Some(duration) = p.swing
@@ -304,17 +318,21 @@ impl Sim {
             if !self.is_living(i) {
                 continue;
             }
-            // `ServerPlayer.teleport` resets the snap position if a gateway moves the player.
-            self.set_entity_pos(i, self.entities[i].old_pos);
+            // `ServerPlayer.teleport` resets the snap position if a gateway moves the player, and
+            // getting out of bed does as well.
+            let l = self.living_mut(i);
+            let teleported = l.player.as_mut().is_some_and(|p| std::mem::take(&mut p.teleported));
+            if !teleported {
+                l.y_rot = y_rot;
+                l.x_rot = x_rot;
+                l.y_head_rot = head;
+                self.set_entity_pos(i, self.entities[i].old_pos);
+            }
             self.note_steered_vehicle(i);
             // `handleClientTickEnd` with no movement since.
             if let Some(p) = self.living_mut(i).player.as_mut() {
                 p.known_movement = [0.0; 3];
             }
-            let l = self.living_mut(i);
-            l.y_rot = y_rot;
-            l.x_rot = x_rot;
-            l.y_head_rot = head;
             self.player_rests(i);
         }
     }
@@ -331,7 +349,8 @@ impl Sim {
             return;
         }
         let Some(p) = self.player_state(i) else { return };
-        let wanted = if p.swimming {
+        // `Pose.SPIN_ATTACK` is as big as swimming.
+        let wanted = if p.swimming || p.spin_attack.is_some() {
             PlayerPose::Swimming
         } else if p.crouching {
             PlayerPose::Crouching

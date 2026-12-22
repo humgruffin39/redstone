@@ -70,7 +70,8 @@ impl Sim {
         }
         let e = &self.entities[i];
         let in_liquid = e.vel[1] < 1.0e-5f32 as f64 && (e.in_water > 0.0 || e.in_lava > 0.0);
-        if on_ground || in_liquid || self.on_climbable(i) || self.is_spectator(i) {
+        let spins = self.player_state(i).is_some_and(|p| p.spin_attack.is_some());
+        if on_ground || in_liquid || self.on_climbable(i) || self.is_spectator(i) || spins {
             self.try_reset_impulse(i);
         }
         true

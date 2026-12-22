@@ -478,9 +478,9 @@ impl Sim {
 
     // Suspicious sand and gravel.
 
-    /// `BrushableBlock.tick`. `BrushableBlockEntity.checkReset` does nothing while no player
-    /// brushes the block, as its brush count is then 0.
+    /// `BrushableBlock.tick`.
     fn brushable_tick(&mut self, s: StateId, pos: Pos) {
+        self.brushable_check_reset(pos);
         if self.is_free(self.get(pos.below())) && pos.y >= crate::world::MIN_Y {
             // `FallingBlockEntity.fall`, then `disableDrop`.
             let i = self.fall(s, pos);
