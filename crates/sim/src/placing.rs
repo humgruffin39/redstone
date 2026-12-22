@@ -356,17 +356,10 @@ impl Sim {
     /// attaches to: `StandingAndWallBlockItem`, down for torches, signs, banners, heads and coral
     /// fans, and up for hanging signs (`HangingSignItem`). The two blocks share the item.
     fn wall_variant(&self, block: u32) -> Option<(u32, Dir)> {
-        let item = &self.p.info(self.p.default_of(block)).item;
-        if item == "minecraft:air" {
-            return None;
-        }
-        let mut others = self.p.data.blocks.iter().enumerate().filter(|(i, b)| *i as u32 != block && &b.item == item);
-        let (wall, info) = others.next()?;
-        if others.next().is_some() {
-            return None;
-        }
+        let wall = self.p.twins[block as usize]?;
+        let info = self.p.info(self.p.default_of(wall));
         let attachment = if info.is_a("WallHangingSignBlock") { Dir::Up } else { Dir::Down };
-        Some((wall as u32, attachment))
+        Some((wall, attachment))
     }
 
     /// `Block.getStateForPlacement` of each block; `None` when it places nothing.

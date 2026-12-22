@@ -320,6 +320,8 @@ pub struct Props {
     pub t: Table,
     /// Each state's fluid.
     pub(crate) fluids: Vec<Option<crate::fluids::Fluid>>,
+    /// The other block of each block's item, when there is just one: a wall torch for a torch.
+    pub(crate) twins: Vec<Option<u32>>,
 }
 
 impl Props {
@@ -340,7 +342,16 @@ impl Props {
                 crate::fluids::Fluid::parse(&st.fluid, level)
             })
             .collect();
-        Props { data, t, fluids }
+        let mut by_item: std::collections::HashMap<&str, Vec<u32>> = std::collections::HashMap::new();
+        for (i, b) in data.blocks.iter().enumerate().filter(|(_, b)| b.item != "minecraft:air") {
+            by_item.entry(&b.item).or_default().push(i as u32);
+        }
+        let twin = |(i, b): (usize, &rdk_core::data::BlockInfo)| match by_item.get(b.item.as_str())?[..] {
+            [a, b] => Some(if a == i as u32 { b } else { a }),
+            _ => None,
+        };
+        let twins = data.blocks.iter().enumerate().map(twin).collect();
+        Props { data, t, fluids, twins }
     }
 
     pub fn block(&self, s: StateId) -> u32 {
