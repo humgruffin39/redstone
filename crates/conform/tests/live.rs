@@ -534,7 +534,7 @@ fn matches_the_game(name: &str) {
     let scenario = rdk_conform::scenarios::find(name);
     let mut server = server();
     let started = std::time::Instant::now();
-    let mut world = World::game(&mut server);
+    let mut world = World::game(&mut server, game_data(PROFILE).expect("game data"));
     let real = scenario.measure(&mut world);
     let (starts, said) = (world.starts.clone(), world.take_notes());
     let took = started.elapsed().as_secs_f64();

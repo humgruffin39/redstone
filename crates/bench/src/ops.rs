@@ -1,0 +1,829 @@
+//! What is done to a world and what is asked of it, written down so it runs the same on either side.
+
+use crate::{World, items, number, short, text};
+use anyhow::{Result, bail};
+use rdk_core::data::{GameData, Support};
+use rdk_core::nbt::{Nbt, path};
+use rdk_core::{Area, BlockState, Dir, Pos, StatePattern, Volume};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+/// One thing done to a world.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "do", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Op {
+    /// Sets a block as `/setblock` does; `strict` sends no updates.
+    Set {
+        at: Pos,
+        state: String,
+        #[serde(default)]
+        strict: bool,
+    },
+    /// Fills a box as `/fill` does, or only where the block `only` is.
+    Fill {
+        from: Pos,
+        to: Pos,
+        state: String,
+        #[serde(default)]
+        only: Option<String>,
+        #[serde(default)]
+        strict: bool,
+    },
+    /// Sets the blocks of a drawing whose lowest north-west corner is `at`: `layers` go up, their
+    /// rows south, their characters east, and `legend` tells the block each character stands for.
+    /// `.` and a space leave what is there. Whole blocks go first, so what hangs on them stays, and
+    /// `redstone_wire` with no properties is placed as a player does, so it connects.
+    Build {
+        at: Pos,
+        legend: BTreeMap<char, String>,
+        layers: Vec<Vec<String>>,
+        #[serde(default)]
+        strict: bool,
+    },
+    /// Places a block as a player does, then clicks it until it matches.
+    Place { at: Pos, state: String },
+    /// Right-clicks a block with an empty hand or `item`.
+    Use {
+        at: Pos,
+        #[serde(default)]
+        face: Option<Dir>,
+        #[serde(default)]
+        item: Option<String>,
+    },
+    /// Breaks a block as a survival player.
+    Mine {
+        at: Pos,
+        #[serde(default)]
+        tool: Option<String>,
+    },
+    /// Puts items into a container, by `slot` or wherever they fit.
+    Insert {
+        at: Pos,
+        item: String,
+        #[serde(default)]
+        count: Option<u32>,
+        #[serde(default)]
+        slot: Option<u32>,
+    },
+    /// Takes items out of a container: those of `item`, from `slot`, or everything.
+    Take {
+        at: Pos,
+        #[serde(default)]
+        item: Option<String>,
+        #[serde(default)]
+        count: Option<u32>,
+        #[serde(default)]
+        slot: Option<u32>,
+    },
+    /// Summons an entity with its feet at `pos`; `nbt` is SNBT.
+    Summon {
+        entity: String,
+        pos: [f64; 3],
+        #[serde(default)]
+        nbt: Option<String>,
+    },
+    /// Removes every entity but players that is partly in an area.
+    Remove {
+        #[serde(rename = "in")]
+        area: Area,
+    },
+    /// Puts the one bystander there is at `pos`, whom mobs and spawners look for.
+    Player {
+        pos: [f64; 3],
+        #[serde(default)]
+        creative: bool,
+    },
+    /// Opens a container's lid, as a player at its menu does.
+    Open { at: Pos },
+    Close { at: Pos },
+    /// Runs a command with no relative place.
+    Command { cmd: String },
+    /// Lets the game run.
+    Tick { n: u32 },
+    /// Lets the game run until `check` holds, for at most `max` ticks.
+    Until { check: Check, max: u32 },
+    /// Pastes a volume with no updates.
+    #[serde(skip)]
+    Paste(Arc<Volume>),
+}
+
+/// Something that holds in a world or does not.
+///
+/// `at` with `is`, `not`, `changed` or `item` asks about a block; `entity` with `in` counts
+/// entities, or with `item` the items lying there; `all` and `any` join others.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Check {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at: Option<Pos>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub not: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub changed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entity: Option<String>,
+    #[serde(rename = "in", skip_serializing_if = "Option::is_none")]
+    pub area: Option<Area>,
+    /// At least this many; 1 unless `most` is given.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub count: Option<u32>,
+    /// At most this many.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub most: Option<u32>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub all: Vec<Check>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub any: Vec<Check>,
+}
+
+/// What one [`Op`] came to.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Done {
+    /// Game ticks that ran.
+    pub ticks: u32,
+    /// Whether it did not go as asked; `said` then tells why.
+    pub failed: bool,
+    pub said: Option<String>,
+}
+
+impl Done {
+    fn fail(why: impl Into<String>) -> Done {
+        Done { failed: true, said: Some(why.into()), ticks: 0 }
+    }
+
+    fn say(what: impl Into<String>) -> Done {
+        Done { said: Some(what.into()), ..Done::default() }
+    }
+}
+
+/// The box around every place some operations name.
+pub fn bounds<'a>(ops: impl IntoIterator<Item = &'a Op>) -> Option<Area> {
+    let cell = |p: &[f64; 3]| Area::point(Pos::new(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32));
+    ops.into_iter()
+        .filter_map(|op| match op {
+            Op::Set { at, .. }
+            | Op::Place { at, .. }
+            | Op::Use { at, .. }
+            | Op::Mine { at, .. }
+            | Op::Insert { at, .. }
+            | Op::Take { at, .. }
+            | Op::Open { at }
+            | Op::Close { at } => Some(Area::point(*at)),
+            Op::Fill { from, to, .. } => Some(Area::new(*from, *to)),
+            Op::Build { at, layers, .. } => {
+                let rows = layers.iter().map(Vec::len).max().unwrap_or(0).max(1);
+                let wide = layers.iter().flatten().map(|r| r.chars().count()).max().unwrap_or(0).max(1);
+                Some(Area::at(*at, Pos::new(wide as i32, layers.len().max(1) as i32, rows as i32)))
+            }
+            Op::Summon { pos, .. } | Op::Player { pos, .. } => Some(cell(pos)),
+            Op::Until { check, .. } => check.bounds(),
+            Op::Remove { area } => Some(*area),
+            Op::Paste(v) => Some(v.area),
+            Op::Command { .. } | Op::Tick { .. } => None,
+        })
+        .reduce(|a, b| a.union(&b))
+}
+
+/// Up to three names of `known` that look like `name`.
+fn alike<'a>(name: &str, known: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let name = name.strip_prefix("minecraft:").unwrap_or(name);
+    let mut near: Vec<(usize, &str)> = known
+        .map(|k| k.strip_prefix("minecraft:").unwrap_or(k))
+        .filter_map(|k| {
+            let d = distance(name, k);
+            let part = k.contains(name) || name.split('_').any(|w| w.len() > 3 && k.split('_').any(|x| x == w));
+            (d <= (name.len() / 3).max(2) || part).then_some((d, k))
+        })
+        .collect();
+    near.sort();
+    near.into_iter().take(3).map(|(_, k)| k.to_string()).collect()
+}
+
+/// The Levenshtein distance.
+fn distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let cost = if ca == *cb { diagonal } else { 1 + diagonal.min(row[j]).min(row[j + 1]) };
+            diagonal = row[j + 1];
+            row[j + 1] = cost;
+        }
+    }
+    row[b.len()]
+}
+
+fn unknown<'a>(what: &str, name: &str, known: impl Iterator<Item = &'a str>) -> anyhow::Error {
+    let near = alike(name, known);
+    let hint = if near.is_empty() { String::new() } else { format!("; did you mean {}?", near.join(", ")) };
+    anyhow::anyhow!("there is no {what} `{name}`{hint}")
+}
+
+/// Checks that the game has a block state, and tells what is close when it has not.
+pub(crate) fn name_help(data: &GameData, state: &BlockState) -> Result<()> {
+    if data.block_index(&state.name).is_none() {
+        return Err(unknown("block", state.short_name(), data.blocks.iter().map(|b| b.id.as_str())));
+    }
+    data.id_of(state).map(|_| ())
+}
+
+/// The block state in text that may end in a block entity's tag.
+fn state_help(data: &GameData, state: &str) -> Result<()> {
+    name_help(data, &BlockState::parse(state.split('{').next().unwrap_or(state))?)
+}
+
+/// The item id in text that may go on with components, in full.
+fn item_help(data: &GameData, item: &str) -> Result<String> {
+    let id = rdk_core::full_name(item.split('[').next().unwrap_or(item).trim());
+    if data.item(&id).is_none() {
+        return Err(unknown("item", &short(&id), data.items.iter().map(|i| i.id.as_str())));
+    }
+    Ok(id)
+}
+
+/// One filled slot of a container.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Slot {
+    pub slot: u32,
+    /// The item, without `minecraft:`.
+    pub item: String,
+    pub count: u32,
+    /// Its components as SNBT, where it has any.
+    pub components: Option<String>,
+}
+
+/// The items a block entity's tag saves.
+pub fn slots_of(tag: &Nbt) -> Vec<Slot> {
+    let one = |n: &Nbt, slot: u32| {
+        Some(Slot {
+            slot: number(path(n, &["Slot"])).map_or(slot, |s| s as u32),
+            item: short(text(path(n, &["id"]))?),
+            count: number(path(n, &["count"])).unwrap_or(1.0) as u32,
+            components: path(n, &["components"]).map(rdk_core::nbt::to_snbt),
+        })
+    };
+    let mut out: Vec<Slot> =
+        items(path(tag, &["Items"])).iter().enumerate().filter_map(|(i, n)| one(n, i as u32)).collect();
+    // Blocks that hold a single stack: decorated pots, jukeboxes and lecterns.
+    out.extend(["item", "RecordItem", "Book"].iter().filter_map(|k| one(path(tag, &[k])?, 0)));
+    out.sort_by_key(|s| s.slot);
+    out
+}
+
+/// How many slots a container block has; none for other blocks.
+pub fn container_size(name: &str) -> Option<u32> {
+    let name = name.split('[').next().unwrap_or(name);
+    Some(match name {
+        "hopper" | "brewing_stand" => 5,
+        "dispenser" | "dropper" | "crafter" => 9,
+        "furnace" | "blast_furnace" | "smoker" | "shelf" => 3,
+        "chiseled_bookshelf" => 6,
+        "decorated_pot" | "jukebox" | "lectern" => 1,
+        "barrel" => 27,
+        n if n.ends_with("_shelf") => 3,
+        n if n.ends_with("shulker_box") || n.ends_with("chest") && n != "ender_chest" => 27,
+        _ => return None,
+    })
+}
+
+/// A [`Check`] made ready: names checked and what to compare with looked up.
+#[derive(Clone, Debug)]
+pub struct Watch(Kind);
+
+#[derive(Clone, Debug)]
+enum Kind {
+    Block { at: Pos, want: StatePattern, negate: bool },
+    Changed { at: Pos, before: String },
+    Items { at: Pos, item: String, min: u32, max: u32 },
+    Entities { id: String, item: Option<String>, area: Area, min: u32, max: u32 },
+    Join { all: bool, parts: Vec<Kind> },
+}
+
+impl Check {
+    /// The box around every place it asks about.
+    pub fn bounds(&self) -> Option<Area> {
+        let own = self.at.map(Area::point).into_iter().chain(self.area);
+        own.chain(self.all.iter().chain(&self.any).filter_map(Check::bounds)).reduce(|a, b| a.union(&b))
+    }
+
+    /// Makes the check ready to ask of `w`; `changed` compares with how `w` is now.
+    pub fn watch(&self, w: &mut World) -> Result<Watch> {
+        Ok(Watch(self.kind(w)?))
+    }
+
+    fn kind(&self, w: &mut World) -> Result<Kind> {
+        let (min, max) = (self.count.unwrap_or(self.most.is_none() as u32), self.most.unwrap_or(u32::MAX));
+        let mut found = Vec::new();
+        if let Some(id) = &self.entity {
+            let Some(area) = self.area else { bail!("a check on `entity` needs `in`: [[x,y,z],[x,y,z]]") };
+            let item = self.item.as_deref().map(|i| item_help(w.data(), i)).transpose()?;
+            if item.is_some() && short(id) != "item" {
+                bail!("`item` with `entity` counts items lying about: use entity `item`");
+            }
+            found.push(Kind::Entities { id: short(id), item: item.map(|i| short(&i)), area, min, max });
+        }
+        if let Some(at) = self.at {
+            for (state, negate) in [(&self.is, false), (&self.not, true)] {
+                if let Some(state) = state {
+                    let want = StatePattern::parse(state)?;
+                    name_help(w.data(), &want.0)?;
+                    found.push(Kind::Block { at, want, negate });
+                }
+            }
+            if self.changed {
+                found.push(Kind::Changed { at, before: w.block(at)? });
+            }
+            if let Some(item) = self.item.as_ref().filter(|_| self.entity.is_none()) {
+                found.push(Kind::Items { at, item: short(&item_help(w.data(), item)?), min, max });
+            }
+        }
+        for (parts, all) in [(&self.all, true), (&self.any, false)] {
+            if !parts.is_empty() {
+                let parts = parts.iter().map(|c| c.kind(w)).collect::<Result<_>>()?;
+                found.push(Kind::Join { all, parts });
+            }
+        }
+        match found.len() {
+            0 => bail!(
+                "a check asks nothing: give `at` with `is`, `not`, `changed` or `item`; `entity` with `in`; or `all` or `any`"
+            ),
+            1 => Ok(found.remove(0)),
+            _ => Ok(Kind::Join { all: true, parts: found }),
+        }
+    }
+}
+
+impl Watch {
+    pub fn holds(&self, w: &mut World) -> Result<bool> {
+        self.0.holds(w)
+    }
+
+    /// What it finds now, whether it holds or not.
+    pub fn found(&self, w: &mut World) -> Result<String> {
+        self.0.found(w)
+    }
+}
+
+impl Kind {
+    fn count(&self, w: &mut World) -> Result<u32> {
+        Ok(match self {
+            Kind::Items { at, item, .. } => w
+                .block_tag(*at)?
+                .map_or(0, |t| slots_of(&t).iter().filter(|s| s.item == *item).map(|s| s.count).sum()),
+            Kind::Entities { id, item, area, .. } => {
+                let seen = w.entities(*area)?;
+                let here = seen.iter().filter(|e| e.id == *id);
+                match item {
+                    None => here.count() as u32,
+                    Some(item) => here
+                        .filter(|e| text(e.get(&["Item", "id"])).is_some_and(|i| short(i) == *item))
+                        .map(|e| number(e.get(&["Item", "count"])).unwrap_or(1.0) as u32)
+                        .sum(),
+                }
+            }
+            _ => 0,
+        })
+    }
+
+    fn holds(&self, w: &mut World) -> Result<bool> {
+        Ok(match self {
+            Kind::Block { at, want, negate } => want.matches(&BlockState::parse(&w.block(*at)?)?) != *negate,
+            Kind::Changed { at, before } => w.block(*at)? != *before,
+            Kind::Items { min, max, .. } | Kind::Entities { min, max, .. } => {
+                (*min..=*max).contains(&self.count(w)?)
+            }
+            Kind::Join { all, parts } => {
+                for p in parts {
+                    if p.holds(w)? != *all {
+                        return Ok(!*all);
+                    }
+                }
+                *all
+            }
+        })
+    }
+
+    fn found(&self, w: &mut World) -> Result<String> {
+        Ok(match self {
+            Kind::Block { at, .. } => format!("{at} is {}", w.block(*at)?),
+            Kind::Changed { at, before } => {
+                let now = w.block(*at)?;
+                if now == *before { format!("{at} is still {now}") } else { format!("{at} went from {before} to {now}") }
+            }
+            Kind::Items { at, item, .. } => format!("{at} holds {} {item}", self.count(w)?),
+            Kind::Entities { id, item, area, .. } => {
+                format!("{} {} in {area:?}", self.count(w)?, item.as_ref().unwrap_or(id))
+            }
+            Kind::Join { parts, .. } => {
+                parts.iter().map(|p| p.found(w)).collect::<Result<Vec<_>>>()?.join("; ")
+            }
+        })
+    }
+}
+
+/// `/setblock` and `/fill` say this where the block was there already, which is no failure.
+fn unchanged(said: &str) -> bool {
+    ["commands.setblock.failed", "commands.fill.failed", "Could not set the block", "No blocks were filled"]
+        .iter()
+        .any(|s| said.starts_with(s))
+}
+
+impl World<'_> {
+    fn placed_at(&self, p: Pos) -> String {
+        (p + self.origin()).to_string()
+    }
+
+    /// Does one thing. What the game refuses is told in the result; an error is something that makes
+    /// no sense, such as a block that does not exist, or a side that broke down.
+    pub fn run(&mut self, op: &Op) -> Result<Done> {
+        let data = self.data().clone();
+        Ok(match op {
+            Op::Set { at, state, strict } => {
+                state_help(&data, state)?;
+                let cmd = format!("setblock {} {state}{}", self.placed_at(*at), if *strict { " strict" } else { "" });
+                let done = self.block_command(&cmd)?;
+                if short(state) == "redstone_wire" && done.said.is_none() {
+                    Done::say("a dot, as /setblock makes bare wire; `place` connects it")
+                } else {
+                    done
+                }
+            }
+            Op::Fill { from, to, state, only, strict } => {
+                state_help(&data, state)?;
+                let area = Area::new(*from, *to);
+                if area.volume() > 32_768 {
+                    self.tell("gamerule max_block_modifications 100000000")?;
+                }
+                let only = only.as_ref().map_or(String::new(), |o| format!(" replace {o}"));
+                let (a, b) = (self.placed_at(area.min), self.placed_at(area.max));
+                self.block_command(&format!("fill {a} {b} {state}{only}{}", if *strict { " strict" } else { "" }))?
+            }
+            Op::Build { at, legend, layers, strict } => self.build(*at, legend, layers, *strict)?,
+            Op::Place { at, state } => {
+                let placed = self.place(*at, state)?;
+                if placed.issues.is_empty() {
+                    Done::say(format!("placed {}", placed.state))
+                } else {
+                    Done::fail(format!("{}; {at} is {}", placed.issues.join(", "), placed.state))
+                }
+            }
+            Op::Use { at, face, item } => {
+                let face = face.unwrap_or(Dir::Up);
+                let before = self.block(*at)?;
+                let used = match item {
+                    Some(item) => {
+                        let id = item_help(&data, item)?;
+                        self.use_item(*at, face, &id)?
+                    }
+                    None => {
+                        self.use_block(*at, face)?;
+                        true
+                    }
+                };
+                let after = self.block(*at)?;
+                if before != after {
+                    Done::say(after)
+                } else if used {
+                    Done::say(format!("{after}, unchanged"))
+                } else {
+                    Done::fail(format!("{after} does not react to that"))
+                }
+            }
+            Op::Mine { at, tool } => {
+                let tool = tool.as_deref().map(|t| item_help(&data, t)).transpose()?;
+                let before = self.block(*at)?;
+                if self.mine(*at, tool.as_deref())? {
+                    Done::say(format!("broke {before}"))
+                } else {
+                    Done::fail(format!("cannot break {before}"))
+                }
+            }
+            Op::Insert { at, item, count, slot } => self.insert(*at, item, *count, *slot)?,
+            Op::Take { at, item, count, slot } => self.take(*at, item.as_deref(), *count, *slot)?,
+            Op::Summon { entity, pos, nbt } => {
+                self.summon(&short(entity), *pos, nbt.as_deref().unwrap_or("{}"))?;
+                Done::default()
+            }
+            Op::Remove { area } => {
+                self.remove_entities(*area)?;
+                Done::default()
+            }
+            Op::Player { pos, creative } => {
+                self.player(*pos, *creative)?;
+                Done::default()
+            }
+            Op::Open { at } => {
+                self.open(*at, true)?;
+                Done::default()
+            }
+            Op::Close { at } => {
+                self.open(*at, false)?;
+                Done::default()
+            }
+            Op::Command { cmd } => Done { said: self.tell(cmd)?, ..Done::default() },
+            Op::Tick { n } => {
+                self.tick(*n)?;
+                Done { ticks: *n, ..Done::default() }
+            }
+            Op::Until { check, max } => {
+                let watch = check.watch(self)?;
+                match self.until(&watch, *max)? {
+                    Some(ticks) => Done { ticks, failed: false, said: Some(watch.found(self)?) },
+                    None => Done {
+                        ticks: *max,
+                        failed: true,
+                        said: Some(format!("not within {max} ticks: {}", watch.found(self)?)),
+                    },
+                }
+            }
+            Op::Paste(v) => {
+                let missing = self.paste(v)?;
+                match missing.len() {
+                    0 => Done::default(),
+                    n => Done::fail(format!("{n} entities could not be made: {}", missing[..n.min(5)].join("; "))),
+                }
+            }
+        })
+    }
+
+    fn build(&mut self, at: Pos, legend: &BTreeMap<char, String>, layers: &[Vec<String>], strict: bool) -> Result<Done> {
+        let mut whole = BTreeMap::new();
+        for (c, state) in legend {
+            state_help(self.data(), state).map_err(|e| e.context(format!("legend `{c}`")))?;
+            let data = self.data();
+            let id = data.id_of(&BlockState::parse(state.split('{').next().unwrap_or(state))?)?;
+            whole.insert(*c, Dir::ALL.iter().all(|d| data.state(id).sturdy(*d, Support::Full)));
+        }
+        let mut cells = Vec::new();
+        for (y, rows) in layers.iter().enumerate() {
+            for (z, row) in rows.iter().enumerate() {
+                for (x, c) in row.chars().enumerate().filter(|(_, c)| !matches!(c, '.' | ' ')) {
+                    let p = at + Pos::new(x as i32, y as i32, z as i32);
+                    let Some(first) = whole.get(&c) else { bail!("`{c}` at {p} is not in the legend") };
+                    cells.push((!first, p, &legend[&c]));
+                }
+            }
+        }
+        cells.sort_by_key(|(later, ..)| *later);
+        let mut failed = Vec::new();
+        for (_, at, state) in &cells {
+            // `/setblock` makes bare wire a dot, which powers nothing beside it.
+            let done = if !strict && short(state) == "redstone_wire" {
+                self.run(&Op::Place { at: *at, state: state.to_string() })?
+            } else {
+                self.run(&Op::Set { at: *at, state: state.to_string(), strict })?
+            };
+            if done.failed {
+                failed.push(format!("{at}: {}", done.said.unwrap_or_default()));
+            }
+        }
+        Ok(match failed.len() {
+            0 => Done::say(format!("{} blocks", cells.len())),
+            n => Done::fail(format!("{n} of {} blocks: {}", cells.len(), failed[..n.min(5)].join("; "))),
+        })
+    }
+
+    fn block_command(&mut self, cmd: &str) -> Result<Done> {
+        Ok(match self.tell(cmd)? {
+            Some(said) if unchanged(&said) => Done::say("no block changed"),
+            Some(said) if self.is_sim() => Done::fail(said),
+            said => Done { said, ..Done::default() },
+        })
+    }
+
+    /// Runs until `watch` holds, for at most `max` ticks. Returns how many ran, or `None` when it
+    /// never held.
+    pub fn until(&mut self, watch: &Watch, max: u32) -> Result<Option<u32>> {
+        for ran in 0..=max {
+            if watch.holds(self)? {
+                return Ok(Some(ran));
+            }
+            if ran < max {
+                self.tick(1)?;
+            }
+        }
+        Ok(None)
+    }
+
+    /// The size of the container at `p` and its filled slots.
+    pub fn container(&mut self, p: Pos) -> Result<(u32, Vec<Slot>)> {
+        let block = self.block(p)?;
+        let Some(size) = container_size(&block) else { bail!("{p} is {block}, which holds no items") };
+        Ok((size, self.block_tag(p)?.map(|t| slots_of(&t)).unwrap_or_default()))
+    }
+
+    fn set_slot(&mut self, p: Pos, slot: u32, item: &str, count: u32) -> Result<()> {
+        let count = if count == 1 { String::new() } else { format!(" {count}") };
+        let said = self.tell(&format!("item replace block {} container.{slot} with {item}{count}", self.placed_at(p)))?;
+        match said {
+            Some(said) if self.is_sim() => bail!("slot {slot} at {p} cannot be set: {said}"),
+            _ => Ok(()),
+        }
+    }
+
+    fn insert(&mut self, p: Pos, item: &str, count: Option<u32>, slot: Option<u32>) -> Result<Done> {
+        let id = item_help(self.data(), item)?;
+        let max = self.data().item(&id).map_or(64, |i| i.max_stack);
+        let (size, have) = self.container(p)?;
+        if slot.is_some_and(|s| s >= size) {
+            bail!("{p} has slots 0 to {}", size - 1);
+        }
+        let block = self.block(p)?;
+        if slot.is_none() && (block.starts_with("brewing_stand") || size == 3 && !block.contains("shelf")) {
+            bail!(
+                "{block} gives each slot a use of its own, so say which: furnaces 0 input, 1 fuel, 2 output; brewing stands 0 to 2 bottles, 3 ingredient, 4 fuel"
+            );
+        }
+        let count = count.unwrap_or(1);
+        let mut left = count;
+        let plain = !item.contains('[');
+        let at = |s: u32| have.iter().find(|h| h.slot == s);
+        let fits = |s: u32| match at(s) {
+            None => max,
+            Some(h) if plain && h.components.is_none() && h.item == short(&id) => max.saturating_sub(h.count),
+            Some(_) => 0,
+        };
+        let wanted: Vec<u32> = match slot {
+            Some(s) => vec![s],
+            None => {
+                let (held, empty): (Vec<u32>, Vec<u32>) = (0..size).partition(|s| at(*s).is_some());
+                held.into_iter().chain(empty).collect()
+            }
+        };
+        for s in wanted {
+            let n = fits(s).min(left);
+            if n > 0 {
+                self.set_slot(p, s, item, at(s).map_or(0, |h| h.count) + n)?;
+                left -= n;
+            }
+        }
+        Ok(match left {
+            0 => Done::default(),
+            _ => Done::fail(format!("only {} of {count} {} fit", count - left, short(&id))),
+        })
+    }
+
+    fn take(&mut self, p: Pos, item: Option<&str>, count: Option<u32>, slot: Option<u32>) -> Result<Done> {
+        let id = item.map(|i| item_help(self.data(), i)).transpose()?.map(|i| short(&i));
+        let (_, have) = self.container(p)?;
+        let mut left = count.unwrap_or(u32::MAX);
+        let mut taken: Vec<(String, u32)> = Vec::new();
+        for h in have {
+            if left == 0 || slot.is_some_and(|s| s != h.slot) || id.as_ref().is_some_and(|i| *i != h.item) {
+                continue;
+            }
+            let n = h.count.min(left);
+            if n == h.count {
+                self.set_slot(p, h.slot, "air", 1)?;
+            } else {
+                // The stack keeps its components, which only its own slot knows as they are.
+                let place = self.placed_at(p);
+                self.tell(&format!(
+                    "item modify block {place} container.{} {{type:\"minecraft:set_count\",count:{}}}",
+                    h.slot,
+                    h.count - n
+                ))?;
+            }
+            left -= n;
+            match taken.iter_mut().find(|(i, _)| *i == h.item) {
+                Some((_, c)) => *c += n,
+                None => taken.push((h.item, n)),
+            }
+        }
+        let what: Vec<String> = taken.iter().map(|(i, n)| format!("{n} {i}")).collect();
+        Ok(match count {
+            _ if what.is_empty() => Done::fail("nothing there to take"),
+            Some(c) if left > 0 => Done::fail(format!("took only {} of {c}: {}", c - left, what.join(", "))),
+            _ => Done::say(format!("took {}", what.join(", "))),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Setup, game_data};
+
+    fn world() -> World<'static> {
+        let mut w = World::sim(game_data("josanism").unwrap(), 1, Vec::new());
+        let setup = Setup { origin: Pos::ZERO, causes: true, ..Setup::new((-8, 60, -8), (8, 80, 8)) };
+        w.reset(&setup).unwrap();
+        w
+    }
+
+    fn run(w: &mut World, ops: &str) -> Vec<Done> {
+        let ops: Vec<Op> = serde_json::from_str(ops).unwrap();
+        ops.iter().map(|o| w.run(o).unwrap()).collect()
+    }
+
+    /// `ButtonBlock.press` holds a stone button for 20 ticks.
+    #[test]
+    fn a_button_lights_a_lamp_until_it_comes_up() {
+        let mut w = world();
+        let done = run(
+            &mut w,
+            r#"[{"do":"fill","from":[0,60,0],"to":[4,60,0],"state":"stone"},
+                {"do":"place","at":[0,61,0],"state":"stone_button[face=floor]"},
+                {"do":"set","at":[1,61,0],"state":"redstone_lamp"},
+                {"do":"use","at":[0,61,0]},
+                {"do":"until","check":{"at":[1,61,0],"is":"redstone_lamp[lit=true]"},"max":5},
+                {"do":"until","check":{"at":[1,61,0],"is":"redstone_lamp[lit=false]"},"max":40}]"#,
+        );
+        assert!(done.iter().all(|d| !d.failed), "{done:?}");
+        assert_eq!(done[4].ticks, 0);
+        // The lamp goes out 4 ticks after its power does (`RedstoneLampBlock.neighborChanged`).
+        assert_eq!(done[5].ticks, 24);
+    }
+
+    #[test]
+    fn items_go_into_a_container_and_out_again() {
+        let mut w = world();
+        let done = run(
+            &mut w,
+            r#"[{"do":"set","at":[0,60,0],"state":"hopper[enabled=false]"},
+                {"do":"insert","at":[0,60,0],"item":"stone","count":100},
+                {"do":"insert","at":[0,60,0],"item":"ender_pearl","count":100},
+                {"do":"insert","at":[0,60,0],"item":"stone","count":10},
+                {"do":"take","at":[0,60,0],"item":"stone","count":50},
+                {"do":"insert","at":[0,60,0],"item":"dirt","count":1000}]"#,
+        );
+        let failed: Vec<bool> = done.iter().map(|d| d.failed).collect();
+        assert_eq!(failed, [false, false, true, false, false, true], "{done:?}");
+        assert_eq!(done[2].said.as_deref(), Some("only 48 of 100 ender_pearl fit"));
+        let slots: Vec<(u32, String, u32)> =
+            w.container(Pos::new(0, 60, 0)).unwrap().1.into_iter().map(|s| (s.slot, s.item, s.count)).collect();
+        let want = [(0, "dirt", 64), (1, "stone", 46)];
+        assert_eq!(slots[1..2], want[1..].iter().map(|(a, b, c)| (*a, b.to_string(), *c)).collect::<Vec<_>>()[..]);
+    }
+
+    /// A lever on the side of a stone comes before the stone in the drawing's order.
+    #[test]
+    fn a_drawing_is_built_whole_blocks_first() {
+        let mut w = world();
+        let done = run(
+            &mut w,
+            r#"[{"do":"build","at":[0,60,0],"legend":{"S":"stone","l":"lever[face=wall,facing=west]","w":"redstone_wire","L":"redstone_lamp"},
+                  "layers":[["SSSS"],["lSwL"]]},
+                 {"do":"use","at":[0,61,0],"face":"west"}]"#,
+        );
+        assert!(done.iter().all(|d| !d.failed), "{done:?}");
+        assert_eq!(w.block(Pos::new(3, 61, 0)).unwrap(), "redstone_lamp[lit=true]");
+        assert!(w.block(Pos::new(2, 61, 0)).unwrap().contains("power=15"));
+    }
+
+    #[test]
+    fn a_wrong_name_is_told_with_what_is_close() {
+        let mut w = world();
+        let mut tell = |op: &str| w.run(&serde_json::from_str(op).unwrap()).unwrap_err().to_string();
+        assert!(tell(r#"{"do":"set","at":[0,60,0],"state":"redstone_lmap"}"#).contains("redstone_lamp"));
+        assert!(tell(r#"{"do":"set","at":[0,60,0],"state":"repeater[delay=5]"}"#).contains("1, 2, 3, 4"));
+        assert!(tell(r#"{"do":"until","check":{"at":[0,60,0]},"max":3}"#).contains("`is`"));
+    }
+
+    #[test]
+    fn a_restored_or_forked_world_goes_on_the_same() {
+        let mut w = world();
+        run(
+            &mut w,
+            r#"[{"do":"fill","from":[0,60,0],"to":[4,60,0],"state":"stone"},
+                {"do":"place","at":[0,61,0],"state":"stone_button[face=floor]"},
+                {"do":"set","at":[1,61,0],"state":"redstone_lamp"},
+                {"do":"use","at":[0,61,0]},{"do":"tick","n":3}]"#,
+        );
+        let kept = w.save().unwrap();
+        let mut other = w.fork().unwrap();
+        w.changes().unwrap();
+        other.changes().unwrap();
+        w.tick(30).unwrap();
+        let first = w.changes().unwrap();
+        assert!(!first.is_empty());
+        w.restore(&kept).unwrap();
+        w.changes().unwrap();
+        w.tick(30).unwrap();
+        other.tick(30).unwrap();
+        assert_eq!(first, w.changes().unwrap());
+        assert_eq!(first, other.changes().unwrap());
+    }
+
+    #[test]
+    fn a_pasted_volume_reads_back() {
+        let mut w = world();
+        run(
+            &mut w,
+            r#"[{"do":"set","at":[0,60,0],"state":"chest"},{"do":"insert","at":[0,60,0],"item":"stone","count":5},
+                {"do":"set","at":[2,60,1],"state":"repeater[delay=3]"}]"#,
+        );
+        let v = w.volume(Area::new(Pos::new(0, 60, 0), Pos::new(2, 61, 1))).unwrap();
+        let mut b = world();
+        assert_eq!(b.paste(&v.moved_to(Pos::new(-4, 70, 2))).unwrap(), Vec::<String>::new());
+        assert_eq!(b.block(Pos::new(-2, 70, 3)).unwrap(), w.block(Pos::new(2, 60, 1)).unwrap());
+        assert_eq!(b.container(Pos::new(-4, 70, 2)).unwrap().1[0].count, 5);
+    }
+}

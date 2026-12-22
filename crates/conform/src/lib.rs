@@ -4,31 +4,27 @@
 //! trace into the case; the corpus keeps those cases, so `cargo test` checks the simulator against
 //! the game with no server. [`fuzz`] makes random cases and shrinks the ones that disagree.
 
-pub mod bench;
 pub mod circuits;
 pub mod fuzz;
 pub mod report;
 pub mod scenarios;
 
+/// The backend the scenarios are written against.
+pub use rdk_bench as bench;
+pub use rdk_bench::{Event, Mismatch, ORIGIN, Start, compare, decode_nbt, encode_nbt, game_data};
+
 use anyhow::{Context, Result, anyhow, bail};
+use rdk_bench::{FLOW_MARGIN, NOON, TIME_PERIOD, event_of, events_of};
 use rdk_core::data::GameData;
 use rdk_core::{Area, Dir, Pos, StatePattern};
-use rdk_sim::{Dimension, MobOptions, Phase, Rules, Sim};
+use rdk_sim::{Dimension, MobOptions, Rules, Sim};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// Where cases run in the game's world: well above the bench world's flat ground.
-pub const ORIGIN: Pos = Pos { x: 0, y: 100, z: 0 };
-
 /// Space around a case's blocks that is cleared and watched too.
 const MARGIN: i32 = 3;
-
-/// How much further out the bench is cleared before a case runs: water and lava a case left
-/// outside its area would flow into the next, and water flows 7 blocks.
-const FLOW_MARGIN: i32 = 8;
 
 /// A small world and what a person does to it.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -64,24 +60,6 @@ pub struct Case {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trace: Option<Vec<Event>>,
 }
-
-/// When a case starts. Creaking hearts and daylight detectors read the clock, and some block
-/// entities act on every so many ticks of game time, so both sides must start alike.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Start {
-    /// `Level.getGameTime`.
-    pub game_time: u64,
-    /// The overworld clock's total ticks.
-    pub clock: i64,
-}
-
-/// The clock a case starts at on the game unless it says otherwise: noon, far from every change
-/// the time of day makes.
-const NOON: i64 = 6000;
-
-/// Cases start on the game at a multiple of this many ticks of game time, which the periods the
-/// game's block entities use (20, 40 and 80 ticks) all divide.
-const TIME_PERIOD: u64 = 240;
 
 /// One thing the person does.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -123,20 +101,6 @@ impl Step {
 fn mob_pos(at: Pos, height_16: u8) -> [f64; 3] {
     let p = at + ORIGIN;
     [p.x as f64 + 0.5, p.y as f64 + f64::from(height_16) / 16.0, p.z as f64 + 0.5]
-}
-
-/// One block change: `[tick, phase, x, y, z, from, to]`, the tick counted from the case's start.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Event(pub u64, pub String, pub i32, pub i32, pub i32, pub String, pub String);
-
-impl fmt::Display for Event {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "tick {} {} ({}, {}, {}): {} -> {}", self.0, self.1, self.2, self.3, self.4, self.5, self.6)
-    }
-}
-
-fn short(name: &str) -> String {
-    name.strip_prefix("minecraft:").unwrap_or(name).to_string()
 }
 
 impl Case {
@@ -278,7 +242,7 @@ impl Case {
             .iter()
             .map(|c| c.cause.map(|id| rdk_sim::describe(&sim.why_upto(id, 8))).unwrap_or_default())
             .collect();
-        let events = changes.into_iter().map(|c| event_of(sim.data(), &c)).collect();
+        let events = changes.into_iter().map(|c| event_of(sim.data(), &c, ORIGIN)).collect();
         let notes =
             sim.take_notes().into_iter().map(|n| format!("{} at {:?}: {}", n.block, n.pos - ORIGIN, n.what)).collect();
         Ok(Run { events, notes, issues, why, start })
@@ -359,34 +323,9 @@ impl Case {
         }
         let trace = server.call("trace", Value::Null)?;
         server.call("watch", json!({ "areas": [] }))?;
-        let events = events_of(&trace, base)?;
+        let events = events_of(&trace, base, ORIGIN)?;
         Ok(Run { events, notes: Vec::new(), issues, why: Vec::new(), start })
     }
-}
-
-/// A simulated block change, placed from [`ORIGIN`].
-pub(crate) fn event_of(d: &GameData, c: &rdk_sim::Change) -> Event {
-    let p = c.pos - ORIGIN;
-    Event(c.tick, c.phase.name().into(), p.x, p.y, p.z, short(d.name(c.from)), short(d.name(c.to)))
-}
-
-/// The bench's trace, placed from [`ORIGIN`], its ticks counted from `base`.
-pub(crate) fn events_of(trace: &Value, base: u64) -> Result<Vec<Event>> {
-    let mut events = Vec::new();
-    for e in trace.as_array().ok_or_else(|| anyhow!("the trace is not a list"))? {
-        let num = |i: usize| e[i].as_i64().ok_or_else(|| anyhow!("bad trace entry {e}"));
-        let text = |i: usize| e[i].as_str().map(short).ok_or_else(|| anyhow!("bad trace entry {e}"));
-        events.push(Event(
-            (num(0)? as u64).saturating_sub(base),
-            text(1)?,
-            num(2)? as i32 - ORIGIN.x,
-            num(3)? as i32 - ORIGIN.y,
-            num(4)? as i32 - ORIGIN.z,
-            text(5)?,
-            text(6)?,
-        ));
-    }
-    Ok(events)
 }
 
 fn list(key: &str, items: impl Iterator<Item = String>) -> String {
@@ -420,64 +359,6 @@ pub struct Run {
     pub start: Start,
 }
 
-/// Where two traces first part ways.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Mismatch {
-    pub index: usize,
-    pub game: Option<Event>,
-    pub sim: Option<Event>,
-    /// The events both agree on just before the mismatch.
-    pub before: Vec<Event>,
-}
-
-impl fmt::Display for Mismatch {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        writeln!(f, "the traces part at change {}", self.index)?;
-        for e in &self.before {
-            writeln!(f, "  both: {e}")?;
-        }
-        let show = |e: &Option<Event>| e.as_ref().map_or("nothing more".to_string(), |e| e.to_string());
-        writeln!(f, "  game: {}", show(&self.game))?;
-        write!(f, "  sim:  {}", show(&self.sim))
-    }
-}
-
-impl Mismatch {
-    /// Whether the traces part at a random tick. Where those land is drawn from generators the two
-    /// sides do not share, so nothing after it can be compared: run the case again
-    /// [without random ticks](Case::without_random_ticks), and count that result apart, since it
-    /// says nothing about what random ticks do.
-    pub fn at_random_tick(&self) -> bool {
-        [&self.game, &self.sim].into_iter().flatten().any(|e| e.1 == Phase::RandomTick.name())
-    }
-}
-
-/// The first place the simulator's trace differs from the game's, if any.
-pub fn compare(game: &[Event], sim: &[Event]) -> Option<Mismatch> {
-    let index = game.iter().zip(sim).position(|(a, b)| a != b).unwrap_or(game.len().min(sim.len()));
-    if index == game.len() && index == sim.len() {
-        return None;
-    }
-    Some(Mismatch {
-        index,
-        game: game.get(index).cloned(),
-        sim: sim.get(index).cloned(),
-        before: game[index.saturating_sub(3)..index].to_vec(),
-    })
-}
-
-/// NBT as the bench protocol carries it: base64 of uncompressed binary NBT.
-pub fn encode_nbt(tag: &rdk_core::nbt::Nbt) -> Result<String> {
-    use base64::Engine;
-    Ok(base64::engine::general_purpose::STANDARD.encode(fastnbt::to_bytes(tag)?))
-}
-
-pub fn decode_nbt(b64: &str) -> Result<rdk_core::nbt::Nbt> {
-    use base64::Engine;
-    let bytes = base64::engine::general_purpose::STANDARD.decode(b64)?;
-    Ok(fastnbt::from_bytes(&bytes)?)
-}
-
 /// The corpus folder in the RDK home.
 pub fn corpus_dir() -> PathBuf {
     rdk_real::home().join("corpus")
@@ -493,16 +374,6 @@ pub fn load_corpus(dir: &Path) -> Result<Vec<(PathBuf, Case)>> {
         .collect();
     paths.sort();
     paths.into_iter().map(|p| Case::load(&p).map(|c| (p, c))).collect()
-}
-
-/// The game data a profile's bench server dumped, as `rdk-real` caches it.
-pub fn game_data(profile: &str) -> Result<Arc<GameData>> {
-    let path = rdk_real::home().join(".rdk").join("instances").join(profile).join("game.json");
-    if !path.exists() {
-        bail!("no game data for profile `{profile}` at {}; run the profile's server once", path.display());
-    }
-    let text = std::fs::read_to_string(&path)?;
-    Ok(Arc::new(GameData::from_json(&text)?))
 }
 
 #[cfg(test)]

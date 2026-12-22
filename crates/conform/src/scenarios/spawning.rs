@@ -198,7 +198,7 @@ fn spawns(w: &mut World, r: &mut Report, setup: Setup, floor: &str, structure: O
 /// The seven chunks each way about the player's, from the bottom of the world up to `top` blocks.
 fn plain(dimension: Dimension, biome: &'static str, top: i32) -> Setup {
     let low = dimension.kind().min_y - ORIGIN.y;
-    Setup { dimension, clock: MIDNIGHT, spawning: Some(biome), ..Setup::new((-48, low, -48), (63, low + top, 63)) }
+    Setup { dimension, clock: MIDNIGHT, spawning: Some(biome.to_string()), ..Setup::new((-48, low, -48), (63, low + top, 63)) }
 }
 
 pub fn plains(w: &mut World, r: &mut Report) -> Result<()> {

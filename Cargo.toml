@@ -12,6 +12,7 @@ rdk-core = { path = "crates/core" }
 rdk-schematic = { path = "crates/schematic" }
 rdk-sim = { path = "crates/sim" }
 rdk-real = { path = "crates/real" }
+rdk-bench = { path = "crates/bench" }
 anyhow = "1"
 base64 = "0.22"
 fastnbt = "2.6"

@@ -6,8 +6,7 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-base64.workspace = true
-fastnbt.workspace = true
+rdk-bench.workspace = true
 rdk-core.workspace = true
 rdk-real.workspace = true
 rdk-schematic.workspace = true
