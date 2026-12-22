@@ -349,6 +349,10 @@ impl Sim {
                 // `applyGravity`.
                 self.entities[i].vel[1] -= self.entities[i].gravity();
             }
+            // A target that is dying or a spectator is kept, but not flown toward.
+            Some(t) if !self.is_alive(t) || self.is_spectator(t) => {
+                self.entities[i].vel[1] -= self.entities[i].gravity();
+            }
             Some(_) => {
                 let b = self.bullet_mut(i);
                 let d = b.target_delta.map(|v| (v * 1.025).clamp(-1.0, 1.0));

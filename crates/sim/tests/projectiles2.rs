@@ -339,3 +339,16 @@ fn a_shulker_bullet_fired_at_a_boat_homes_in_and_hits_it() {
     t.until_gone(b, 400).expect("the bullet hits");
     assert!(t.sim.boat_by_id(boat).expect("the boat").damage >= 39.0);
 }
+
+/// `ShulkerBullet.tick`: a target that is not alive is no longer flown toward, though the bullet
+/// keeps it, and gravity takes over.
+#[test]
+fn a_shulker_bullet_falls_once_its_target_is_dying() {
+    let mut t = T::new();
+    let opts = rdk_sim::MobOptions { no_ai: true, ..Default::default() };
+    let pig = t.sim.summon_mob("minecraft:pig", [8.5, 1.0, 0.5], &opts).unwrap();
+    t.sim.living_by_id_mut(pig).unwrap().health = 0.0;
+    let b = t.sim.summon_shulker_bullet([0.5, 5.5, 0.5], [0.0; 3], Some(pig));
+    t.sim.run(1);
+    assert_eq!(t.get(b).expect("the bullet").vel, [0.0, -0.04, 0.0]);
+}
