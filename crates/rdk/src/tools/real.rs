@@ -1,11 +1,14 @@
 use super::act::name;
 use super::blueprint::{make_folder, may_write, open, whole};
 use super::{Tool, integer, object, parse, string};
-use crate::app::App;
+use crate::app::{App, Bench};
 use crate::show;
 use anyhow::{Context, Result, bail};
+use rdk_bench::causes::{Recorded, record};
+use rdk_bench::cost::{self, Job};
 use rdk_bench::{Disagreement, Op, Replay, Setup, World, bounds, replay};
 use rdk_core::{Area, Pos};
+use rdk_real::timing::Timing;
 use rdk_schematic::Format;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -17,7 +20,8 @@ pub const TOOL: Tool = Tool {
     description: "Runs things on the real game: a private copy of the server the profile names, on an empty world of its own; the \
         live server is only read. `compare` repeats everything done to a world since it was made, on the game and on the simulator, \
         and tells where they part: step results, the first block change that differs with the simulator's cause, and blocks, items \
-        and entities at the end. `upgrade` converts a blueprint of an older game version with the game's own converters. `status` \
+        and entities at the end. `causes` does the same but compares what led to each change, so it finds a wrong order that a compare \
+        passes. `time` measures what a machine as it stands now adds to a tick, against an empty world in turn, in microseconds; it takes minutes. `upgrade` converts a blueprint of an older game version with the game's own converters. `status` \
         and `stop` are about the copy, which starts by itself when needed (about a minute) and stays up. The world is not changed.",
     schema,
     reads: false,
@@ -28,10 +32,11 @@ fn schema() -> Value {
     object(
         &["action"],
         json!({
-            "action": { "type": "string", "enum": ["compare", "upgrade", "status", "stop"] },
-            "world": string("for compare: the world's name"),
-            "margin": integer("for compare: how far around the machine to watch; 4 by default"),
-            "limit": integer("for compare: how many differences of each kind to list; 10 by default"),
+            "action": { "type": "string", "enum": ["compare", "causes", "time", "upgrade", "status", "stop"] },
+            "world": string("for compare, causes and time: the world's name"),
+            "margin": integer("how far around the machine to watch; 4 by default, 1 for time"),
+            "ticks": integer("for causes: the last tick to record, 2000 by default; for time: ticks in a round, best a multiple of the machine's cycle, 1000 by default"),
+            "limit": integer("for compare: how many differences of each kind to list; for time: how many blocks and entities; 10 by default"),
             "path": string("for upgrade: the old file"),
             "to": string("for upgrade: the file to write"),
             "overwrite": super::boolean("for upgrade: replace a file that is there")
@@ -46,6 +51,7 @@ struct Args {
     world: Option<String>,
     margin: Option<i32>,
     limit: Option<usize>,
+    ticks: Option<u32>,
     path: Option<String>,
     to: Option<String>,
     #[serde(default)]
@@ -56,6 +62,8 @@ struct Args {
 #[serde(rename_all = "snake_case")]
 enum Action {
     Compare,
+    Causes,
+    Time,
     Upgrade,
     Status,
     Stop,
@@ -93,34 +101,48 @@ fn run(app: &mut App, args: Value) -> Result<String> {
                 whole(&to).display()
             ))
         }
-        Action::Compare => {
-            let world = a.world.context("`world` names the world")?;
+        Action::Causes => {
             let data = app.data()?;
+            let Staged { ops, seed, setup } = stage(app, a.world, a.margin)?;
+            let list: Vec<Op> = ops.iter().map(|o| Op::clone(o)).collect();
+            let (ticks, stop) = (a.ticks.unwrap_or(2000) as u64, app.stop.clone());
+            let (game, start, ids) = {
+                let mut w = World::game(app.server()?, data.clone());
+                w.stop = Some(stop.clone());
+                let r = record(&mut w, &setup, &list, ticks).context("on the real game")?;
+                (r, w.starts.clone(), w.ids.clone())
+            };
+            let mut w = World::sim(data, seed, start);
+            (w.ids, w.stop) = (ids, Some(stop));
+            let sim = record(&mut w, &setup, &list, ticks).context("on the simulator")?;
+            Ok(causes(&game, &sim))
+        }
+        Action::Time => {
+            let data = app.data()?;
+            let world = a.world.context("`world` names the world")?;
             let b = app.bench(&world)?;
-            if b.ops.is_empty() {
-                bail!("nothing was done to `{world}` yet");
-            }
-            if b.setup.levels {
-                bail!("`{world}` has all three dimensions and the real game is recorded in one only: compare a world without `levels`");
-            }
-            let (ops, seed, base) = (b.ops.clone(), b.seed, b.setup.clone());
-            let changed = b.log.since(0).map(|(_, c)| Area::point(c.pos));
-            let area = bounds(ops.iter().map(Arc::as_ref)).into_iter().chain(changed).reduce(|a, b| a.union(&b));
+            one_dimension(b, &world)?;
+            let blocks = b.sim().blocks().map(|(p, _)| Area::point(p)).reduce(|a, b| a.union(&b));
             let area =
-                area.context("nothing done to the world names a place")?.grow(a.margin.unwrap_or(4).clamp(0, 64));
-            let (low, high) = (b.sim().min_y(), b.sim().max_y());
-            let area = Area::new(
-                Pos::new(area.min.x, area.min.y.max(low), area.min.z),
-                Pos::new(area.max.x, area.max.y.min(high), area.max.z),
-            );
+                blocks.with_context(|| format!("`{world}` has no blocks"))?.grow(a.margin.unwrap_or(1).clamp(0, 64));
             if area.volume() > MOST_BLOCKS {
-                bail!(
-                    "what was done spans {} with {} blocks; {MOST_BLOCKS} is the most the game is asked for",
-                    show::area(area),
-                    area.volume()
-                );
+                bail!("the blocks span {}, more than {MOST_BLOCKS}", show::area(area));
             }
-            let setup = Setup { area, causes: false, ..base };
+            let mut job = Job::new(Setup { area, causes: false, ..b.setup.clone() });
+            // A paste loses the ticks that are scheduled, so what never rests is built as it was.
+            if b.sim().scheduled().is_empty() {
+                job.design = Some(b.world.volume(area)?);
+            } else {
+                job.start = b.ops.iter().map(|o| Op::clone(o)).collect();
+            }
+            job.ticks = a.ticks.unwrap_or(1000).max(1);
+            let t = cost::time(app.server()?, &data, &job, &cost::plan(&job))?;
+            Ok(timed(&t, a.limit.unwrap_or(10)))
+        }
+        Action::Compare => {
+            let data = app.data()?;
+            let Staged { ops, seed, setup } = stage(app, a.world, a.margin)?;
+            let area = setup.area;
             let started = std::time::Instant::now();
             let stop = app.stop.clone();
             let game = {
@@ -139,6 +161,89 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             Ok(format!("{head}\n{}", tell(&game, &sim, &ops, &w, a.limit.unwrap_or(10))))
         }
     }
+}
+
+/// What was done to a world, and the setup to do it in again.
+struct Staged {
+    ops: Vec<Arc<Op>>,
+    seed: u64,
+    setup: Setup,
+}
+
+/// Refuses a world with all dimensions, which the real game's side cannot make.
+fn one_dimension(b: &Bench, world: &str) -> Result<()> {
+    if b.setup.levels {
+        bail!("`{world}` has all three dimensions and the real game is recorded in one only: use a world without `levels`");
+    }
+    Ok(())
+}
+
+fn stage(app: &mut App, world: Option<String>, margin: Option<i32>) -> Result<Staged> {
+    let world = world.context("`world` names the world")?;
+    let b = app.bench(&world)?;
+    if b.ops.is_empty() {
+        bail!("nothing was done to `{world}` yet");
+    }
+    one_dimension(b, &world)?;
+    let changed = b.log.since(0).map(|(_, c)| Area::point(c.pos));
+    let area = bounds(b.ops.iter().map(Arc::as_ref)).into_iter().chain(changed).reduce(|a, b| a.union(&b));
+    let area = area.context("nothing done to the world names a place")?.grow(margin.unwrap_or(4).clamp(0, 64));
+    let (low, high) = (b.sim().min_y(), b.sim().max_y());
+    let area = Area::new(
+        Pos::new(area.min.x, area.min.y.max(low), area.min.z),
+        Pos::new(area.max.x, area.max.y.min(high), area.max.z),
+    );
+    if area.volume() > MOST_BLOCKS {
+        bail!(
+            "what was done spans {} with {} blocks; {MOST_BLOCKS} is the most the game is asked for",
+            show::area(area),
+            area.volume()
+        );
+    }
+    Ok(Staged { ops: b.ops.clone(), seed: b.seed, setup: Setup { area, causes: false, ..b.setup.clone() } })
+}
+
+/// Where the causes of the changes part, in words.
+fn causes(game: &Recorded, sim: &Recorded) -> String {
+    let mut out = match rdk_sim::split(&game.causes.history, &sim.causes.history) {
+        None => format!("AGREE: {} changes, each led to by the same", game.causes.history.changes.len()),
+        Some(split) => format!("DISAGREE: {}", split.to_string().trim_end()),
+    };
+    if let Some(t) = game.causes.history.cut.into_iter().chain(sim.causes.history.cut).min() {
+        out += &format!("\nonly what came before tick {t} was recorded; `ticks` sets how far");
+    }
+    for g in &game.causes.gaps {
+        out += &format!("\nthe game's record lacks something, so a difference may be no more than that: {g}");
+    }
+    out
+}
+
+/// How long a machine takes the real game, in words.
+fn timed(t: &Timing, most: usize) -> String {
+    let us =
+        |s: &rdk_real::timing::Spread| format!("{:.2} ({:.2} to {:.2})", s.median / 1e3, s.low / 1e3, s.high / 1e3);
+    let mut out = format!(
+        "microseconds a tick, the median of {} rounds of {} ticks and its quartiles:\nadded by the machine {}\nthe whole tick {}, without the machine {}",
+        t.rounds,
+        t.ticks,
+        us(&t.whole.added),
+        us(&t.whole.design),
+        us(&t.whole.empty)
+    );
+    out += &format!("\none tick in twenty takes over {}; the longest {:.0}", us(&t.slow), t.longest / 1e3);
+    if t.between.clear {
+        out += &format!("\nset off by clicks between ticks {}", us(&t.between.added));
+    }
+    for (name, c) in t.parts.iter().filter(|(_, c)| c.clear) {
+        out += &format!("\n  {name} {}", us(&c.added));
+    }
+    let shown = t.singles.iter().take(most);
+    for s in shown {
+        let at = s.pos.map_or(String::new(), |p| format!(" at {} {} {}", p[0], p[1], p[2]));
+        out += &format!("\n  {} {}{at}: {:.3}, {:.2} runs a tick", s.kind, s.what, s.ns / 1e3, s.runs);
+    }
+    t.notes.iter().for_each(|n| out += &format!("\nnote: {n}"));
+    out
 }
 
 /// How two runs compare, in words.
@@ -190,6 +295,7 @@ fn tell(game: &Replay, sim: &Replay, ops: &[Arc<Op>], w: &World, most: usize) ->
         part("the first change that differs", 1, lines);
     }
     let blocks = d.blocks.iter().take(most).map(|b| format!("{}: game {}, simulator {}", b.pos, b.expected, b.actual));
+    let parted = d.changes.is_some();
     part("blocks at the end", d.blocks.len(), blocks.collect());
     let or_none = |s: &str| if s.is_empty() { "nothing".to_string() } else { s.to_string() };
     let items =
@@ -198,6 +304,9 @@ fn tell(game: &Replay, sim: &Replay, ops: &[Arc<Op>], w: &World, most: usize) ->
     let entities = d.entities.iter().take(most).map(|(k, g, s)| format!("{k}: game {g}, simulator {s}"));
     part("entities at the end", d.entities.len(), entities.collect());
     part("the simulator's notes", sim.notes.len(), sim.notes.iter().take(most).cloned().collect());
+    if parted {
+        out += "\nthe action `causes` tells what led to each change in the game too";
+    }
     out
 }
 
@@ -234,5 +343,23 @@ mod tests {
             assert!(said.contains(part), "no `{part}` in:\n{said}");
         }
         assert!(tell(&game, &game, &ops, &w, 10).starts_with("AGREE"));
+    }
+
+    #[test]
+    fn causes_are_told_where_they_part() {
+        let data = rdk_bench::game_data("josanism").unwrap();
+        let run = |delay: u32, ticks: u64| {
+            let ops: Vec<Op> = serde_json::from_str(&format!(
+                r#"[{{"do":"build","at":[0,60,0],"legend":{{"S":"stone","b":"stone_button[face=floor]","r":"repeater[facing=west,delay={delay}]","L":"redstone_lamp"}},"layers":[["SSS"],["brL"]]}},
+                    {{"do":"use","at":[0,61,0]}},{{"do":"tick","n":10}}]"#
+            ))
+            .unwrap();
+            let setup = Setup { origin: Pos::ZERO, ..Setup::new((-2, 58, -2), (4, 64, 2)) };
+            record(&mut World::sim(data.clone(), 1, Vec::new()), &setup, &ops, ticks).unwrap()
+        };
+        assert!(causes(&run(1, 100), &run(1, 100)).starts_with("AGREE: "));
+        let said = causes(&run(1, 100), &run(2, 100));
+        assert!(said.starts_with("DISAGREE: the causes part at change "), "{said}");
+        assert!(causes(&run(1, 1), &run(1, 1)).contains("only what came before tick 2"), "{said}");
     }
 }
