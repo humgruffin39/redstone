@@ -224,18 +224,18 @@ final class Chunks {
             return;
         }
         to.append(" chunk ").append(ChunkPos.getX(key)).append(',').append(ChunkPos.getZ(key));
-        ChunkHolder holder = holders(level).get(key);
-        if (holder == null) {
-            to.append(" is gone;");
-            return;
+        ChunkHolder holder = MOONRISE ? null : holders(level).get(key);
+        if (holder != null) {
+            to.append(" level ").append(holder.getTicketLevel())
+                .append(" status ").append(holder.getLatestStatus())
+                .append(" full ").append(holder.getFullChunkFuture().isDone())
+                .append(" ticking ").append(holder.getTickingChunkFuture().isDone())
+                .append(" entity ticking ").append(holder.getEntityTickingChunkFuture().isDone())
+                .append(" savable ").append(holder.isReadyForSaving());
+        } else if (!MOONRISE) {
+            to.append(" without a holder");
         }
-        to.append(" level ").append(holder.getTicketLevel())
-            .append(" status ").append(holder.getLatestStatus())
-            .append(" full ").append(holder.getFullChunkFuture().isDone())
-            .append(" ticking ").append(holder.getTickingChunkFuture().isDone())
-            .append(" entity ticking ").append(holder.getEntityTickingChunkFuture().isDone())
-            .append(" savable ").append(holder.isReadyForSaving())
-            .append(" simulated ").append(level.shouldTickBlocksAt(key))
+        to.append(" simulated ").append(level.shouldTickBlocksAt(key))
             .append(" entities ").append(level.areEntitiesLoaded(key)).append(';');
     }
 

@@ -750,7 +750,7 @@ mod chunks {
                             .blocks
                             .iter()
                             .map(|&b| place(k, b))
-                            .map(|p| if loaded(p) { data.to_state(s.peek(p)).to_string() } else { "minecraft:void_air".into() })
+                            .map(|p| if loaded(p) { data.to_state(s.peek(p)).to_string() } else { "void_air".into() })
                             .collect();
                         let levels: Vec<i64> = (0..case.chunks).map(|c| s.chunk_levels(base(k) + c, 0).0 as i64).collect();
                         // Looking at a block entity keeps its chunk loaded, so not once it is let go.
