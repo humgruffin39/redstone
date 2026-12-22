@@ -191,3 +191,16 @@ fn a_creative_player_gets_a_bucket_for_every_fish() {
     }
     assert_eq!((count(&sim, p, "water_bucket"), count(&sim, p, "cod_bucket")), (1, 2));
 }
+
+/// `BundleItem.dropContent`: a bundle emptied by use is as a new one.
+#[test]
+fn a_bundle_emptied_by_use_is_as_new() {
+    let mut sim = sim();
+    let p = open(&mut sim, "chest", false, &[]);
+    let full = r#"{"minecraft:bundle_contents":[{id:"minecraft:stone",count:3}]}"#;
+    let bundle = Stack { components: Some(full.into()), ..stack(&sim, "bundle", 1) };
+    sim.set_player_inventory_slot(p, 0, Some(bundle));
+    sim.player_use_item(p, Slot::MainHand);
+    sim.run(2);
+    assert_eq!(sim.player_inventory(p)[0].as_ref().unwrap().components, None);
+}

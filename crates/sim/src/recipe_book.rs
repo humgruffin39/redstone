@@ -375,7 +375,24 @@ impl Sim {
 
 #[cfg(test)]
 mod tests {
-    use super::place_cells;
+    use super::{Contents, place_cells};
+
+    /// `RecipePicker.findNewItemAssignmentPath`: coal gives up the ingredient that charcoal can
+    /// fill too for the one that only takes coal.
+    #[test]
+    fn an_item_moves_on_when_another_can_take_its_place() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
+        let data = rdk_core::data::GameData::from_json(&text).expect("game data");
+        let (coal, charcoal) = ("minecraft:coal".to_string(), "minecraft:charcoal".to_string());
+        let there = Contents(vec![(coal.clone(), 5), (charcoal.clone(), 3)]);
+        let wanted = [vec![coal.clone(), charcoal.clone()], vec![coal.clone()]];
+        assert_eq!(there.pick(&data, &wanted, 3), Some(vec![charcoal, coal.clone()]));
+        // Two of each come from the coal alone.
+        assert_eq!(there.pick(&data, &wanted, 2), Some(vec![coal.clone(), coal]));
+        assert_eq!(there.pick(&data, &wanted, 4), None);
+        assert_eq!(there.most(&data, &wanted), 3);
+    }
 
     /// Worked out from `PlaceRecipeHelper`: one cell goes in the middle of a 3 by 3 grid, 2 by 2
     /// in its corner, and a row of three in the middle row.

@@ -15,12 +15,16 @@ fn is_bundle(st: &Stack) -> bool {
 }
 
 /// An empty bundle has the item's own component, so it stacks with a new one.
-fn set_contents(st: &mut Stack, items: &[Stack]) {
+pub(crate) fn set_saved_contents(st: &mut Stack, items: Vec<Nbt>) {
     if items.is_empty() {
         remove_component(st, CONTENTS);
     } else {
-        set_component(st, CONTENTS, Nbt::List(items.iter().map(stack_to_nbt).collect()));
+        set_component(st, CONTENTS, Nbt::List(items));
     }
+}
+
+fn set_contents(st: &mut Stack, items: &[Stack]) {
+    set_saved_contents(st, items.iter().map(stack_to_nbt).collect());
 }
 
 impl Sim {

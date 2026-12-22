@@ -532,7 +532,7 @@ impl Sim {
             return;
         };
         let first = self.stack_from_nbt(&items.remove(0));
-        crate::loot::set_component(&mut bundle, KEY, Nbt::List(items));
+        crate::bundle::set_saved_contents(&mut bundle, items);
         self.living_mut(i).equipment[hand as usize] = Some(bundle);
         if let Some(st) = first {
             self.player_drop(i, st, true);
