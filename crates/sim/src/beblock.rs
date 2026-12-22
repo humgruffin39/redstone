@@ -51,6 +51,31 @@ impl Sim {
         }
     }
 
+    /// Names the block entity at `pos`: a container, a banner, a beacon, a command block, an
+    /// enchanting table and a skull keep it in a field of their own, any other among the components
+    /// it does not read (`BlockEntity.setComponents`).
+    pub(crate) fn set_be_name(&mut self, pos: Pos, name: Option<Nbt>) {
+        let own = match self.block_entity_type(self.get(pos)).trim_start_matches("minecraft:") {
+            "chest" | "trapped_chest" | "barrel" | "shulker_box" | "dispenser" | "dropper" | "hopper" | "crafter"
+            | "furnace" | "blast_furnace" | "smoker" | "brewing_stand" | "banner" | "beacon" | "command_block"
+            | "enchanting_table" => Some("CustomName"),
+            "skull" => Some("custom_name"),
+            _ => None,
+        };
+        if let Some(key) = own {
+            return self.set_be_tag(pos, key, name);
+        }
+        let mut components = match self.be_tag(pos, "components") {
+            Some(Nbt::Compound(m)) => m,
+            _ => Default::default(),
+        };
+        match name {
+            Some(name) => _ = components.insert("minecraft:custom_name".to_string(), name),
+            None => _ = components.remove("minecraft:custom_name"),
+        }
+        self.set_be_tag(pos, "components", Some(Nbt::Compound(components)));
+    }
+
     // Dispatch, by the class whose method the block runs.
 
     /// `onPlace` of the classes this module dispatches; false for others.

@@ -151,8 +151,9 @@ impl Sim {
     }
 
     /// `SpawnerBlockEntity.setEntityId`, as a spawn egg used on a spawner does: its next spawn
-    /// data, drawn from its potentials if it has none, names the type.
-    pub(crate) fn spawner_set_entity_id(&mut self, pos: Pos, type_id: &str) {
+    /// data, drawn from its potentials if it has none, names the type. `setEntityData` also merges
+    /// `extra` into it.
+    pub(crate) fn spawner_set_entity(&mut self, pos: Pos, type_id: &str, extra: &Nbt) {
         let host = Host::Block(pos);
         let mut data = match self.spawner_next_spawn_data(host, pos) {
             Nbt::Compound(m) => m,
@@ -163,7 +164,9 @@ impl Sim {
             _ => Default::default(),
         };
         entity.insert("id".to_string(), Nbt::String(type_id.to_string()));
-        data.insert("entity".to_string(), Nbt::Compound(entity));
+        let mut entity = Nbt::Compound(entity);
+        crate::commands::merge_into(&mut entity, extra);
+        data.insert("entity".to_string(), entity);
         self.set_spawner_field(host, "SpawnData", Some(Nbt::Compound(data)));
         self.block_entity_changed(pos);
     }

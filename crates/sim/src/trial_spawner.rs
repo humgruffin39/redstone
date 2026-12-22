@@ -451,10 +451,13 @@ impl Sim {
 
     /// `TrialSpawnerBlockEntity.setEntityId`, as a spawn egg used on a trial spawner does: its
     /// state data starts again, both configurations spawn only the type, and it is inactive.
-    pub(crate) fn trial_set_entity_id(&mut self, pos: Pos, type_id: &str) {
+    /// `setEntityData` spawns it with `extra`.
+    pub(crate) fn trial_set_entity(&mut self, pos: Pos, type_id: &str, extra: &Nbt) {
         for key in ["current_mobs", "registered_players", "spawn_data", "total_mobs_spawned", "next_mob_spawns_at", "cooldown_ends_at"] {
             self.set_be_tag(pos, key, None);
         }
+        let mut entity = Nbt::Compound([("id".to_string(), Nbt::String(type_id.to_string()))].into_iter().collect());
+        crate::commands::merge_into(&mut entity, extra);
         for key in ["normal_config", "ominous_config"] {
             // `TrialSpawnerConfig.withSpawning(type)`.
             let mut config = match self.be_tag(pos, key) {
@@ -465,7 +468,7 @@ impl Sim {
                 config = Some(Nbt::Compound(Default::default()));
             }
             if let Some(Nbt::Compound(m)) = &mut config {
-                let data = [("entity".to_string(), Nbt::Compound([("id".to_string(), Nbt::String(type_id.to_string()))].into_iter().collect()))];
+                let data = [("entity".to_string(), entity.clone())];
                 let entry = [("data".to_string(), Nbt::Compound(data.into_iter().collect())), ("weight".to_string(), Nbt::Int(1))];
                 m.insert("spawn_potentials".to_string(), Nbt::List(vec![Nbt::Compound(entry.into_iter().collect())]));
             }

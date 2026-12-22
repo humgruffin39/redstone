@@ -16,7 +16,7 @@ use std::collections::HashMap;
 pub(crate) enum FromItem<'a> {
     /// A spawn egg: its components, then its `ENTITY_DATA` loaded into the mob.
     Egg(&'a Stack),
-    /// A mob bucket: its components, then its `BUCKET_ENTITY_DATA`.
+    /// A mob bucket: as an egg, then its `BUCKET_ENTITY_DATA`.
     Bucket(&'a Stack),
     /// No item: `EntityType.spawn(level, pos, reason)`.
     Nothing,
@@ -28,6 +28,13 @@ fn components(st: &Stack) -> HashMap<String, Nbt> {
         Some(Nbt::Compound(m)) => m.into_iter().collect(),
         _ => HashMap::new(),
     }
+}
+
+/// What a stack's `ENTITY_DATA` holds besides the type.
+pub(crate) fn entity_data(st: &Stack) -> Option<Nbt> {
+    let Some(Nbt::Compound(mut data)) = components(st).remove("minecraft:entity_data") else { return None };
+    data.remove("id");
+    Some(Nbt::Compound(data))
 }
 
 /// `Component.getString` of a text component: its text and that of its `extra` parts.
@@ -88,7 +95,7 @@ impl Sim {
             }
             FromItem::Nothing => {}
             FromItem::Bucket(st) => {
-                self.apply_item_components(g, st);
+                self.apply_stack_config(g, st);
                 let data = match components(st).remove("minecraft:bucket_entity_data") {
                     Some(Nbt::Compound(m)) => m.into_iter().collect(),
                     _ => HashMap::new(),

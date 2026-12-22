@@ -1021,7 +1021,12 @@ impl Sim {
             _ => None,
         };
         let class = state.and_then(|s| self.p.info(s).declarer("getDrops").map(str::to_string));
-        if let Some(n) = tag("CustomName") {
+        // One of `Sim::set_be_name`'s places.
+        let name = tag("CustomName").or_else(|| tag("custom_name")).or_else(|| match tag("components") {
+            Some(Nbt::Compound(m)) => m.get("minecraft:custom_name").cloned(),
+            _ => None,
+        });
+        if let Some(n) = name {
             out.push(("minecraft:custom_name".to_string(), n));
         }
         if let Some(l) = tag("lock") {

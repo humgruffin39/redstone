@@ -234,8 +234,10 @@ impl Sim {
             self.set_be_tag(pos, "LootTable", m.get("loot_table").cloned());
             self.set_be_tag(pos, "LootTableSeed", Some(m.get("seed").cloned().unwrap_or(Nbt::Long(0))));
         }
+        if let Some(name) = get("custom_name") {
+            self.set_be_name(pos, Some(name.clone()));
+        }
         for (component, tag) in [
-            ("custom_name", "CustomName"),
             ("lock", "lock"),
             ("bees", "bees"),
             ("pot_decorations", "sherds"),
@@ -573,10 +575,13 @@ impl Sim {
             if !self.rule_on("spawner_blocks_work", true) {
                 return UseResult::Fail;
             }
+            // An operator's egg gives its `ENTITY_DATA` as well (`Spawner.setEntityData`).
+            let extra = if self.actor_operator() { crate::mob::item_spawn::entity_data(held) } else { None };
+            let extra = extra.unwrap_or_else(|| Nbt::Compound(Default::default()));
             if trial {
-                self.trial_set_entity_id(pos, &type_id);
+                self.trial_set_entity(pos, &type_id, &extra);
             } else {
-                self.spawner_set_entity_id(pos, &type_id);
+                self.spawner_set_entity(pos, &type_id, &extra);
             }
             self.player_event(GameEvent::BlockChange, pos, None);
             self.hand_consume(1);
