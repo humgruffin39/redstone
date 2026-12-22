@@ -3,9 +3,9 @@
 //!
 //! `cargo test -p rdk-conform --test live -- --ignored --nocapture --test-threads=1`
 //!
-//! `-- chunks_that_load_and_unload_match_the_game` needs a profile without Moonrise.
-//!
 //! A name after the `--` runs that test alone, as in `-- golem_trap --exact --ignored --nocapture`.
+//!
+//! `chunks::chunks_that_load_and_unload_match_the_game` needs a profile without Moonrise.
 //!
 //! `RDK_FUZZ` sets how many random cases to try (default 100), `RDK_SEED` the first seed.
 //! `RDK_FILLED=1` fuzzes with blocks that hold something, and compares what they hold at the end.
@@ -708,7 +708,7 @@ mod chunks {
         data.id_of(&state).map_or(state.to_string(), |id| data.to_state(id).to_string())
     }
 
-    pub(super) fn on_the_simulator(k: usize, case: &Case, data: &Arc<GameData>) -> Vec<String> {
+    fn on_the_simulator(k: usize, case: &Case, data: &Arc<GameData>) -> Vec<String> {
         let mut rules = Rules::detect(data);
         rules.random_tick_speed = 0;
         let (view_distance, simulation_distance, autosave_in) = (3, 3, case.autosave_in);
@@ -716,7 +716,7 @@ mod chunks {
         let mut s = Sim::new(data.clone(), rules);
         let id = |b: &str| data.id_of(&BlockState::parse(b).expect("state")).expect("a state");
         let (mut rows, mut now, mut owner) = (Vec::new(), 0, [0; 4]);
-        let mut run = |s: &mut Sim, c: &str| {
+        let run = |s: &mut Sim, c: &str| {
             let errors = s.run_command(place(k, (8, 1)), c);
             assert!(errors.is_empty(), "{c}: {errors:?}");
         };
