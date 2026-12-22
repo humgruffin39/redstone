@@ -4,7 +4,7 @@
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::world::Stack;
-use rdk_sim::{PlayerOptions, Rules, Sim, Slot};
+use rdk_sim::{Dimension, PlayerOptions, Rules, Sim, Slot};
 use std::sync::{Arc, OnceLock};
 
 fn data() -> Arc<GameData> {
@@ -195,4 +195,45 @@ fn an_empty_map_becomes_a_map_of_where_it_is_used() {
     let held = s.player_inventory(p)[0].clone().unwrap();
     assert_eq!(held.item, "minecraft:filled_map");
     assert_ne!(held, map, "each map has its own id");
+}
+
+/// `MapItem.update` where `hasCeiling` and `calculateRotation` in the Nether: noise of dirt and
+/// stone in half the radius, and markers that turn with the game time.
+#[test]
+fn a_map_of_the_nether_shows_noise_and_spinning_marks() {
+    let data = data();
+    let mut rules = Rules::detect(&data);
+    rules.random_tick_speed = 0;
+    rules.set_dimension(&data, Dimension::TheNether);
+    let mut s = Sim::new(data, rules);
+    s.start_at(480, 0);
+    put(&mut s, (0, 0, 0), "white_wool");
+    let map = s.create_map(0, 0, 0, true, false);
+    holder(&mut s, map.clone());
+    ticks(&mut s, 5);
+    assert_eq!(marks(&s, &map)[0].3, 6);
+    ticks(&mut s, 11);
+    assert_eq!(marks(&s, &map)[0].3, 7);
+    // Dirt, 10, where bit 20 of the noise is clear, and stone, 11, where it is set.
+    assert_eq!([64, 65].map(|x| pixel(&s, &map, x, 64)), [(10, 1), (11, 1)]);
+    // 54 pixels off both ways is past a radius of 64.
+    assert_eq!(pixel(&s, &map, 10, 10), (0, 0));
+}
+
+/// Over the void of the End, whose lowest block is at 0, a map shows bedrock at that height.
+#[test]
+fn a_map_of_the_end_sees_the_void_at_its_floor() {
+    let data = data();
+    let mut rules = Rules::detect(&data);
+    rules.random_tick_speed = 0;
+    rules.set_dimension(&data, Dimension::TheEnd);
+    let mut s = Sim::new(data, rules);
+    for x in -8..=8 {
+        put(&mut s, (x, 0, 0), "white_wool");
+    }
+    let map = s.create_map(0, 0, 0, true, false);
+    holder(&mut s, map.clone());
+    ticks(&mut s, 16);
+    // `getHeight + 1` is 0 over nothing, level with the wool: `(0 - 0) * 4 / 5` and 0.2 at most.
+    assert_eq!(pixel(&s, &map, 60, 65), (11, 1));
 }

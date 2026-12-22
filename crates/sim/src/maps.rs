@@ -8,7 +8,8 @@ use crate::attached::AttachedKind;
 use crate::entity::EntityKind;
 use crate::living::Slot;
 use crate::loot::{component, nbt_int, set_component};
-use crate::world::{MIN_Y, Stack};
+use crate::dimension::Dimension;
+use crate::world::Stack;
 use rdk_core::nbt::Nbt;
 use rdk_core::{Dir, Pos};
 use std::collections::{BTreeMap, HashMap};
@@ -25,6 +26,8 @@ const MAP_COLORS: [u32; 62] = [
     0x3a8e8c, 0x562c3e, 0x14b485, 0x646464, 0xd8af93, 0x7fa796,
 ];
 
+const DIRT: u8 = 10;
+const STONE: u8 = 11;
 const WATER: u8 = 12;
 
 /// `MapColor.Brightness`' ids.
@@ -187,7 +190,7 @@ impl MapData {
         }
     }
 
-    fn add_decoration(&mut self, kind: &str, key: &str, x: f64, z: f64, y_rot: f64, name: Option<Nbt>) {
+    fn add_decoration(&mut self, kind: &str, key: &str, x: f64, z: f64, rot: i8, name: Option<Nbt>) {
         let scaling = (1 << self.scale) as f32;
         let dx = (x - self.center_x as f64) as f32 / scaling;
         let dy = (z - self.center_z as f64) as f32 / scaling;
@@ -212,7 +215,7 @@ impl MapData {
             kind: kind.to_string(),
             x: clamp_map_coordinate(dx),
             y: clamp_map_coordinate(dy),
-            rot: map_rotation(y_rot),
+            rot,
             name,
         };
         if track_count(kind) {
@@ -245,6 +248,16 @@ impl MapData {
 }
 
 impl Sim {
+    /// `MapItemSavedData.calculateRotation`: in the Nether a marker spins with the game time.
+    fn map_rotation(&self, y_rot: f64) -> i8 {
+        if self.rules.dimension != Dimension::TheNether {
+            return map_rotation(y_rot);
+        }
+        let s = (self.game_time() / 10) as i32;
+        let n = s.wrapping_mul(s).wrapping_mul(34187121).wrapping_add(s.wrapping_mul(121));
+        (n >> 15 & 15) as i8
+    }
+
     /// The id in a stack's `minecraft:map_id`.
     fn map_id(st: &Stack) -> Option<i32> {
         component(st, "minecraft:map_id").as_ref().and_then(nbt_int)
@@ -323,7 +336,7 @@ impl Sim {
                     if frame.is_none() && data.tracking_position {
                         let at = self.entities[j].pos;
                         let y_rot = self.living(j).y_rot as f64;
-                        data.add_decoration("minecraft:player", &player_key(other), at[0], at[2], y_rot, None);
+                        data.add_decoration("minecraft:player", &player_key(other), at[0], at[2], self.map_rotation(y_rot), None);
                     }
                 }
                 None => {
@@ -353,7 +366,7 @@ impl Sim {
                 Dir::East => 3,
                 Dir::Up | Dir::Down => -1,
             };
-            data.add_decoration("minecraft:frame", &frame_key(me), pos.x as f64, pos.z as f64, (turn * 90) as f64, None);
+            data.add_decoration("minecraft:frame", &frame_key(me), pos.x as f64, pos.z as f64, self.map_rotation((turn * 90) as f64), None);
             data.frames.insert(pos, MapFrame { entity: me });
         }
         if let Some(Nbt::Compound(given)) = component(st, "minecraft:map_decorations") {
@@ -370,7 +383,7 @@ impl Sim {
                 };
                 let Some(Nbt::String(kind)) = m.get("type") else { continue };
                 let kind = if kind.contains(':') { kind.clone() } else { format!("minecraft:{kind}") };
-                data.add_decoration(&kind, &key, num("x"), num("z"), num("rotation") as f32 as f64, None);
+                data.add_decoration(&kind, &key, num("x"), num("z"), self.map_rotation(num("rotation") as f32 as f64), None);
             }
         }
         self.maps.data.insert(id, data);
@@ -451,6 +464,7 @@ impl Sim {
     /// off again. `None` for a stack without map data.
     pub(crate) fn map_toggle_banner(&mut self, st: &Stack, pos: Pos) -> Option<bool> {
         let banner = self.map_banner(pos);
+        let rot = self.map_rotation(180.0);
         let data = self.map_data_mut(st)?;
         let (x, z) = (pos.x as f64 + 0.5, pos.z as f64 + 0.5);
         let scale = (1 << data.scale) as f64;
@@ -468,7 +482,7 @@ impl Sim {
         if data.tracked_over_limit() {
             return Some(false);
         }
-        data.add_decoration(&format!("minecraft:banner_{}", banner.color), &key, x, z, 180.0, banner.name.clone());
+        data.add_decoration(&format!("minecraft:banner_{}", banner.color), &key, x, z, rot, banner.name.clone());
         data.banners.insert(pos, banner);
         Some(true)
     }
@@ -502,7 +516,8 @@ impl Sim {
         let at = self.entities[i].pos;
         let px = (at[0] - cx as f64).floor() as i32 / scale + 64;
         let py = (at[2] - cz as f64).floor() as i32 / scale + 64;
-        let radius = 128 / scale;
+        let ceiling = self.rules.dimension.kind().has_ceiling;
+        let radius = if ceiling { 128 / scale / 2 } else { 128 / scale };
         let h = data.holding_player(self.entities[i].uid);
         data.carried_by[h].step += 1;
         let step = data.carried_by[h].step;
@@ -525,7 +540,14 @@ impl Sim {
                 let mut counts: Vec<(u8, i32)> = Vec::new();
                 let mut depth = 0;
                 let mut height = 0.0f64;
-                for dx in 0..scale {
+                if ceiling {
+                    // Under a roof the map shows noise of dirt and stone.
+                    let n = min_x.wrapping_add(min_z.wrapping_mul(231871));
+                    let n = n.wrapping_mul(n).wrapping_mul(31287121).wrapping_add(n.wrapping_mul(11));
+                    counts.push(if n >> 20 & 1 == 0 { (DIRT, 10) } else { (STONE, 100) });
+                    height = 100.0;
+                }
+                for dx in 0..if ceiling { 0 } else { scale } {
                     for dz in 0..scale {
                         let (column, color, water) = self.map_column(min_x + dx, min_z + dz);
                         depth += water;
@@ -576,8 +598,9 @@ impl Sim {
     /// The highest block of a column with a map colour: its height, colour, and how deep the
     /// fluid it holds is.
     fn map_column(&self, x: i32, z: i32) -> (i32, u8, i32) {
-        let mut y = self.heightmap_world_surface(x, z);
-        if y <= MIN_Y {
+        let min_y = self.rules.dimension.kind().min_y;
+        let mut y = self.heightmap_world_surface(x, z).max(min_y);
+        if y <= min_y {
             let bedrock = self.p.data.block_index("minecraft:bedrock").map(|b| self.p.default_of(b));
             return (y, bedrock.map_or(0, |s| self.map_color(s)), 0);
         }
@@ -585,18 +608,18 @@ impl Sim {
         loop {
             y -= 1;
             s = self.get(Pos::new(x, y, z));
-            if self.map_color(s) != 0 || y <= MIN_Y {
+            if self.map_color(s) != 0 || y <= min_y {
                 break;
             }
         }
         let mut depth = 0;
-        if y > MIN_Y && self.fluid(s).is_some() {
+        if y > min_y && self.fluid(s).is_some() {
             let mut solid = y - 1;
             loop {
                 let below = self.get(Pos::new(x, solid, z));
                 solid -= 1;
                 depth += 1;
-                if solid <= MIN_Y || self.fluid(below).is_none() {
+                if solid <= min_y || self.fluid(below).is_none() {
                     break;
                 }
             }
