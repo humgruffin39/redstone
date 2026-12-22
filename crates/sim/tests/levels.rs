@@ -2,7 +2,8 @@
 //! `MinecraftServer.tickChildren` runs them.
 
 use rdk_core::data::GameData;
-use rdk_core::{Area, BlockState, Pos};
+use rdk_core::nbt::{Nbt, from_snbt, path};
+use rdk_core::{Area, BlockState, Entity, Pos, Volume};
 use rdk_sim::{Dimension, Levels, MobOptions, Rules, Sim};
 use std::sync::{Arc, OnceLock};
 
@@ -166,4 +167,40 @@ fn tick_functions_run_in_the_overworld() {
     assert_eq!(levels.current().dimension(), TheNether);
     assert_eq!(name(levels.level(TheNether), (0, 5, 0)), "air");
     assert_eq!(name(levels.level(Overworld), (0, 5, 0)), "gold_block");
+}
+
+/// A build goes into any level with its block entities and entities, from the corner given.
+#[test]
+fn builds_are_placed_in_each_level() {
+    let mut build = Volume::new(Area::new(Pos::new(5, 5, 5), Pos::new(6, 6, 5)));
+    build.set(Pos::new(5, 5, 5), "stone".parse().unwrap());
+    build.set(Pos::new(6, 5, 5), "barrel[facing=up,open=false]".parse().unwrap());
+    let tag = from_snbt("{Items:[{Slot:0b,id:\"minecraft:stick\",count:3}]}").unwrap();
+    build.block_entities.insert(Pos::new(6, 5, 5), tag);
+    let nbt = from_snbt("{NoAI:1b,Health:7.0f,UUID:[I;1,2,3,4]}").unwrap();
+    build.entities.push(Entity { id: "pig".into(), pos: [5.5, 6.0, 5.5], uuid: None, nbt: Some(nbt) });
+    // A frame on the stone's west side, saved elsewhere.
+    let nbt = from_snbt("{Facing:4b,Pos:[4.96875d,5.5d,5.5d],block_pos:[I;4,5,5]}").unwrap();
+    build.entities.push(Entity { id: "item_frame".into(), pos: [4.96875, 5.5, 5.5], uuid: None, nbt: Some(nbt) });
+    let mut levels = levels();
+    for d in [Overworld, TheNether, TheEnd] {
+        let ids = levels.level(d).place_volume(&build, Pos::new(-3, 70, 8)).unwrap();
+        let sim = levels.level(d);
+        assert_eq!(sim.data().name(sim.get(Pos::new(-3, 70, 8))), "stone");
+        let barrel = sim.block_entity_data(Pos::new(-2, 70, 8)).unwrap();
+        assert!(matches!(path(&barrel, &["Items"]), Some(Nbt::List(l)) if l.len() == 1), "{barrel:?}");
+        let [pig, frame] = ids[..] else { panic!("{ids:?}") };
+        let e = sim.entities().iter().find(|e| e.uid == pig).unwrap();
+        assert_eq!(e.pos, [-2.5, 71.0, 8.5]);
+        assert_eq!(path(&sim.entity_data(pig).unwrap(), &["Health"]), Some(&Nbt::Float(7.0)));
+        let saved = sim.entity_data(frame).unwrap();
+        let Some(Nbt::IntArray(block)) = path(&saved, &["block_pos"]) else { panic!("{saved:?}") };
+        assert_eq!(block[..], [-4, 70, 8]);
+        // One file placed twice gives entities of their own.
+        let file = from_snbt("[I;1,2,3,4]").unwrap();
+        assert_ne!(path(&sim.entity_data(pig).unwrap(), &["UUID"]), Some(&file));
+    }
+    build.set(Pos::new(5, 6, 5), "no_such_block".parse().unwrap());
+    assert!(levels.level(Overworld).place_volume(&build, Pos::new(0, 0, 0)).is_err());
+    assert_eq!(levels.level(Overworld).get(Pos::new(0, 0, 0)), levels.level(Overworld).get(Pos::new(0, 99, 0)));
 }

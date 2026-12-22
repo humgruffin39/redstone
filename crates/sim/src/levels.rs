@@ -112,7 +112,7 @@ impl Levels {
 }
 
 impl Rules {
-    /// Copies the game rules kept here, which hold in every level, to `to`.
+    /// Copies the game rules and experiments kept here, which hold in every level, to `to`.
     fn copy_game_rules(&self, to: &mut Rules) {
         to.water_source_conversion = self.water_source_conversion;
         to.lava_source_conversion = self.lava_source_conversion;
@@ -122,6 +122,7 @@ impl Rules {
         to.advance_weather = self.advance_weather;
         to.natural_health_regeneration = self.natural_health_regeneration;
         to.max_snow_accumulation_height = self.max_snow_accumulation_height;
+        to.redstone_experiments = self.redstone_experiments;
     }
 }
 

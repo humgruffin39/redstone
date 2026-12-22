@@ -6,6 +6,7 @@ use crate::Sim;
 use crate::actor::UseResult;
 use crate::blocks::{Kind, P};
 use crate::level::flag;
+use crate::load::Map;
 use crate::ticks::priority;
 use crate::vibration::{Context, GameEvent};
 use crate::held::ItemUse;
@@ -13,9 +14,72 @@ use crate::world::{Data, Stack};
 use rdk_core::data::StateId;
 use rdk_core::nbt::Nbt;
 use rdk_core::nbt::to_snbt;
-use rdk_core::{Dir, Pos, StatePattern};
+use rdk_core::{Dir, Pos, StatePattern, Volume};
+
+/// Takes the UUIDs out of an entity's tag and those of its passengers.
+fn forget_uuids(tag: &mut Map) {
+    tag.remove("UUID");
+    if let Some(Nbt::List(riders)) = tag.get_mut("Passengers") {
+        for r in riders {
+            if let Nbt::Compound(r) = r {
+                forget_uuids(r);
+            }
+        }
+    }
+}
 
 impl Sim {
+    /// Puts a build, such as a schematic read from a file, into this level with its lowest corner at
+    /// `origin`: its blocks but for air as [`put`](Self::put) writes them, each with its saved block
+    /// entity, then its entities with what they saved but for their UUIDs, which are new as in
+    /// `StructureTemplate.placeEntities`. Gives the ids of the entities. Nothing is placed if the
+    /// game data lacks one of the blocks.
+    pub fn place_volume(&mut self, build: &Volume, origin: Pos) -> anyhow::Result<Vec<u64>> {
+        let palette = build.palette.iter().map(|s| self.p.data.id_of(s)).collect::<anyhow::Result<Vec<_>>>()?;
+        let offset = origin - build.area.min;
+        for (at, &k) in build.area.iter().zip(&build.blocks) {
+            if build.palette[k as usize].is_air() {
+                continue;
+            }
+            self.put(at + offset, palette[k as usize]);
+            if let Some(tag) = build.block_entities.get(&at) {
+                self.load_block_entity(at + offset, tag.clone());
+                self.block_entity_changed(at + offset);
+            }
+        }
+        let mut ids = Vec::new();
+        for e in &build.entities {
+            let at = [e.pos[0] + offset.x as f64, e.pos[1] + offset.y as f64, e.pos[2] + offset.z as f64];
+            let cell = |p: [f64; 3]| {
+                let [x, y, z] = p.map(|v| v.floor() as i32);
+                Pos::new(x, y, z)
+            };
+            let mut tag = match &e.nbt {
+                Some(Nbt::Compound(m)) => m.clone(),
+                _ => Default::default(),
+            };
+            tag.insert("id".into(), Nbt::String(e.id.clone()));
+            // What hangs keeps its block as far from its middle as it was saved.
+            let saved = crate::load::Input(&tag);
+            let hangs = saved.block_pos("block_pos").map(|block| {
+                let was = saved.numbers::<3>("Pos").map_or(block, cell);
+                let d = block - was;
+                let near = [d.x, d.y, d.z].iter().all(|n| n.abs() < 16);
+                if near { cell(at) + d } else { cell(at) }
+            });
+            if let Some(block) = hangs {
+                tag.insert("block_pos".into(), crate::saved::block_pos(block));
+                tag.insert("Pos".into(), crate::saved::vec3(at));
+            }
+            forget_uuids(&mut tag);
+            match self.load_entity_at(&tag, hangs.is_none().then_some(at)) {
+                Some(id) => ids.push(id),
+                None => self.note(cell(at), format!("the simulator cannot make the build's {}", e.id)),
+            }
+        }
+        Ok(ids)
+    }
+
     /// Writes a block with no updates or reactions, as loading a saved world does. Block entities
     /// the block needs are created empty.
     pub fn put(&mut self, pos: Pos, state: StateId) {
