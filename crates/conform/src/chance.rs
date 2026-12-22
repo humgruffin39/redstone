@@ -13,17 +13,21 @@ use anyhow::Result;
 use rdk_bench::{ORIGIN, event_of};
 use rdk_core::data::GameData;
 use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 /// How many more runs of the game may be asked for: two outcomes as likely as each other all come
 /// out alike once in 64 times.
 const MORE_RUNS: usize = 6;
-/// Draws tried from the tick before the traces part; from `n` ticks before, `1 / n` of it.
-const TRIES: usize = 512;
-/// The share of [`TRIES`] after which a place that never came out differently is given up.
-const FIRST: usize = 16;
-/// The fewest draws tried from any moment.
-const FEWEST: usize = 4;
+/// The moves spent on drawing again at a place that nothing shows to be one of chance.
+const FEW: usize = 2_000;
+/// The moves one run of the game may take at all the places that came out in more than one way, in
+/// the game or the simulator: a thrown item may arrive in a given tick once in hundreds of times.
+const MOST: usize = 200_000;
+/// The moments that get [`FAVOUR`] times as many moves as the others: the latest ones from which a
+/// draw changed what happens at the place, or anything before it as long as none did that.
+const FAVOURED: usize = 3;
+const FAVOUR: usize = 32;
 
 /// Moves between the moments kept, since a big machine takes longer to copy than to run a tick.
 const EVERY: usize = 16;
@@ -34,8 +38,10 @@ pub struct Followed {
     pub events: Vec<Event>,
     /// Where it could follow no further.
     pub stuck: Option<Mismatch>,
-    /// Whether it did the same at that place whatever it drew.
+    /// Whether it did the same at that place each time it drew.
     pub always: bool,
+    /// How many times it drew there in vain.
+    pub tries: usize,
     /// The places where it parted from the game until it drew again.
     pub drawn: Vec<Mismatch>,
 }
@@ -48,6 +54,14 @@ struct Point {
     at: usize,
     /// Changes made, every one as the game's.
     seen: usize,
+}
+
+/// What drawing again at a place came to.
+struct Search {
+    /// The moment drawn again from, and the run that does as the game did.
+    found: Option<(usize, Point)>,
+    always: bool,
+    tries: usize,
 }
 
 struct Follower<'a> {
@@ -98,12 +112,121 @@ impl Follower<'_> {
         }
         Ok(None)
     }
+
+    /// Draws again from the moments `kept` until a run does as the game did up to move `to`, or, at
+    /// a place of chance, until none of the moves `left` are.
+    fn search(
+        &self,
+        kept: &mut Vec<Point>,
+        to: usize,
+        parted: &Mismatch,
+        varies: bool,
+        left: &mut usize,
+        seed: &mut u64,
+    ) -> Result<Search> {
+        // A world can be handed to a thread, but not looked at by two.
+        let moments: Vec<Mutex<Point>> = std::mem::take(kept).into_iter().map(Mutex::new).collect();
+        let length: Vec<usize> = moments.iter().map(|p| to - p.lock().expect("a moment").at).collect();
+        // How much a draw from each has changed: nothing, something, or the place itself.
+        let mut changed = vec![0; moments.len()];
+        let mut outcomes = vec![parted.sim.clone()];
+        let mut search = Search { found: None, always: false, tries: 0 };
+        let (mut spent, mut unit) = (0, 16);
+        while search.found.is_none() && (spent < FEW || spent < *left && (varies || !same(&outcomes))) {
+            let mut batch = Vec::new();
+            let top = changed.iter().copied().max().filter(|&c| c > 0);
+            let mut favoured = 0;
+            for k in (0..moments.len()).rev() {
+                let favour = Some(changed[k]) == top && favoured < FAVOURED;
+                favoured += usize::from(favour);
+                let share = if favour { unit * FAVOUR } else { unit };
+                for _ in 0..(share / length[k]).max(1) {
+                    *seed += 1;
+                    batch.push((k, *seed));
+                    spent += length[k];
+                }
+            }
+            unit *= 2;
+            let results = self.attempt(&moments, &batch, to);
+            for ((k, _), result) in batch.into_iter().zip(results) {
+                search.tries += 1;
+                match result.expect("every try before the first that did it")? {
+                    Tried::Did(p) => {
+                        search.found = Some((k, p));
+                        break;
+                    }
+                    Tried::Parted(m) => {
+                        if (m.index, &m.sim) != (parted.index, &parted.sim) {
+                            changed[k] = changed[k].max(if m.index < parted.index { 1 } else { 2 });
+                        }
+                        // One that parts before that says nothing about this place.
+                        if m.index == parted.index {
+                            outcomes.push(m.sim);
+                        }
+                    }
+                }
+            }
+        }
+        *left = left.saturating_sub(spent);
+        search.always = same(&outcomes);
+        *kept = moments.into_iter().map(|p| p.into_inner().expect("a moment")).collect();
+        Ok(search)
+    }
+
+    /// Makes each try of a batch, a moment and a seed, on several threads. The first in its order
+    /// that does as the game did counts, however the threads run, and those after it may be left out.
+    fn attempt(&self, moments: &[Mutex<Point>], batch: &[(usize, u64)], to: usize) -> Vec<Option<Attempt>> {
+        let next = AtomicUsize::new(0);
+        let first = AtomicUsize::new(usize::MAX);
+        let results: Vec<Mutex<Option<Attempt>>> = batch.iter().map(|_| Mutex::new(None)).collect();
+        // Half of them, as the game's server may be at work beside this.
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2));
+        std::thread::scope(|s| {
+            for _ in 0..threads.min(batch.len()) {
+                s.spawn(|| {
+                    // Its own copy of the moment it is at, as copying one keeps the others waiting.
+                    let mut own: Option<(usize, Point)> = None;
+                    loop {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        if i >= batch.len() || i > first.load(Ordering::Relaxed) {
+                            break;
+                        }
+                        let (k, seed) = batch[i];
+                        if own.as_ref().is_none_or(|o| o.0 != k) {
+                            own = Some((k, moments[k].lock().expect("a moment").clone()));
+                        }
+                        let mut p = own.as_ref().expect("a copy").1.clone();
+                        p.world.seed(seed);
+                        let result = self.advance_to(&mut p, to).map(|m| match m {
+                            None => Tried::Did(p),
+                            Some(m) => Tried::Parted(m),
+                        });
+                        if matches!(result, Ok(Tried::Did(_))) {
+                            first.fetch_min(i, Ordering::Relaxed);
+                        }
+                        *results[i].lock().expect("a result") = Some(result);
+                    }
+                });
+            }
+        });
+        results.into_iter().map(|r| r.into_inner().expect("a result")).collect()
+    }
 }
+
+/// A run that did as the game did, or where it parted.
+#[allow(clippy::large_enum_variant)]
+enum Tried {
+    Did(Point),
+    Parted(Mismatch),
+}
+
+type Attempt = Result<Tried>;
 
 impl Case {
     /// Runs the case on the simulator, which draws again wherever it parts from `game`, first in
     /// the tick it does so and then from ever longer before, since a draw may show only later.
-    pub fn follow(&self, data: Arc<GameData>, game: &[Event]) -> Result<Followed> {
+    /// It tries for longer where the `runs` of the game differ from each other.
+    pub fn follow(&self, data: Arc<GameData>, game: &[Event], runs: &[Vec<Event>]) -> Result<Followed> {
         let mut moves = Vec::new();
         let mut now = 0;
         for (i, step) in self.steps.iter().enumerate() {
@@ -121,7 +244,7 @@ impl Case {
         // The moments to draw again from, each on the way to the next.
         let mut kept = vec![lead.clone()];
         let mut drawn: Vec<Mismatch> = Vec::new();
-        let mut seed = 0;
+        let (mut left, mut seed) = (MOST, 0);
         while lead.at < f.moves.len() {
             let Some(parted) = f.advance(&mut lead)? else {
                 if lead.at.is_multiple_of(EVERY) {
@@ -136,37 +259,15 @@ impl Case {
                 f.advance(&mut lead)?;
                 kept.push(lead.clone());
             }
-            let mut outcomes = vec![parted.sim.clone()];
-            let mut found = None;
-            'search: for (from, tries) in [(0, TRIES / FIRST), (TRIES / FIRST, TRIES)] {
-                for (k, start) in kept.iter().enumerate().rev() {
-                    let share = |n: usize| (n / (to - start.at)).max(if n == 0 { 0 } else { FEWEST });
-                    for _ in share(from)..share(tries) {
-                        seed += 1;
-                        let mut p = start.clone();
-                        p.world.seed(seed);
-                        match f.advance_to(&mut p, to)? {
-                            None => {
-                                found = Some((k, p));
-                                break 'search;
-                            }
-                            Some(m) if m.index == parted.index => outcomes.push(m.sim),
-                            // Parted before that, which says nothing about this place.
-                            Some(_) => {}
-                        }
-                    }
-                }
-                if same(&outcomes) {
-                    break;
-                }
-            }
+            let Search { found, always, tries } =
+                f.search(&mut kept, to, &parted, differ_at(runs, &parted), &mut left, &mut seed)?;
             let Some((k, p)) = found else {
                 // The rest of its own run shows what else is different.
                 let mut events = game[..lead.seen].to_vec();
                 while lead.at < f.moves.len() {
                     events.extend(f.step(&mut lead)?);
                 }
-                return Ok(Followed { events, stuck: Some(parted), always: same(&outcomes), drawn });
+                return Ok(Followed { events, stuck: Some(parted), always, tries, drawn });
             };
             // A place is parted at again after a draw that led nowhere.
             if drawn.last().is_none_or(|d| d.index != parted.index) {
@@ -176,7 +277,7 @@ impl Case {
             lead = p;
             kept.push(lead.clone());
         }
-        Ok(Followed { events: game.to_vec(), stuck: None, always: false, drawn })
+        Ok(Followed { events: game.to_vec(), stuck: None, always: false, tries: 0, drawn })
     }
 }
 
@@ -250,19 +351,24 @@ pub fn rule(
     loop {
         // A run is followed once, before another is asked for.
         while next < seen.len() {
-            let f = case.follow(data.clone(), &seen[next])?;
+            let f = case.follow(data.clone(), &seen[next], &seen)?;
             next += 1;
             drawn.extend(f.drawn.iter().cloned());
             let Some(m) = f.stuck else { continue };
-            let whatever = if f.always { ", whatever it draws" } else { "" };
+            let disputed = differ_at(&seen, &m);
+            let alike = if f.always { ", all of which came out alike there" } else { "" };
+            let runs = if disputed { "\nthe game's own runs differ at this place\n" } else { "\n" };
             said += &format!(
                 "the simulator follows a run of the game up to change {}, drawing again at {} places, \
-                 and then parts from it{whatever}: {m}\n{}\n",
+                 and then parts from it in {} tries{alike}: {m}{runs}{}\n",
                 m.index,
                 f.drawn.len(),
+                f.tries,
                 differences(["game", "sim"], &seen[next - 1], &f.events)
             );
-            let verdict = if f.always || seen.len() == 1 { Verdict::Disagree } else { Verdict::Unsettled };
+            // What the game itself does in several ways may be one the tries did not come upon.
+            let settled = seen.len() == 1 || f.always && !disputed;
+            let verdict = if settled { Verdict::Disagree } else { Verdict::Unsettled };
             return Ok(Ruling { verdict, said, at_random_tick: m.at_random_tick() });
         }
         let varied = varied(&seen);
@@ -290,6 +396,17 @@ pub fn rule(
 /// The blocks a mismatch is about.
 fn places(m: &Mismatch) -> BTreeSet<(i32, i32, i32)> {
     [&m.game, &m.sim].into_iter().flatten().map(|e| (e.2, e.3, e.4)).collect()
+}
+
+/// Whether some of the game's runs differ in what they did by then at the blocks of a mismatch.
+fn differ_at(runs: &[Vec<Event>], m: &Mismatch) -> bool {
+    let (places, by) = (places(m), [&m.game, &m.sim].into_iter().flatten().map(|e| e.0).max());
+    let there = |run: &Vec<Event>| -> Vec<Event> {
+        run.iter().filter(|e| Some(e.0) <= by && places.contains(&(e.2, e.3, e.4))).cloned().collect()
+    };
+    runs.iter()
+        .skip(1)
+        .any(|run| there(run) != there(&runs[0]) || compare(&runs[0], run).is_some_and(|p| p.index == m.index))
 }
 
 /// The blocks at which some two of these runs first part.
@@ -400,9 +517,10 @@ mod tests {
         for pair in [[&game, &game], [&game, &other]] {
             let r = rule(&case, &data(), pair, &own, &mut || panic!("no need")).unwrap();
             assert_eq!(r.verdict, Verdict::Disagree, "{}", r.said);
-            let stuck = "drawing again at 1 places, and then parts from it, whatever it draws";
+            let stuck = "drawing again at 1 places, and then parts from it in ";
             let lamp = "only game: tick 15 action (6, 0, 0): redstone_lamp[lit=false] -> redstone_lamp[lit=wrong]";
-            assert!(r.said.contains(stuck) && r.said.contains(lamp), "{}", r.said);
+            assert!(r.said.contains(stuck) && r.said.contains("came out alike there"), "{}", r.said);
+            assert!(r.said.contains(lamp), "{}", r.said);
         }
         // One that the game has and the simulator does not, at the very end.
         let (mut game, ..) = runs(&case);
@@ -437,8 +555,47 @@ mod tests {
         let game = game.expect("another draw");
         let drop = own.events.iter().find(|e| e.6.contains("triggered=true")).unwrap().0 + 4;
         assert!(compare(&game.events, &own.events).unwrap().game.unwrap().0 > drop);
-        let f = case.follow(data(), &game.events).unwrap();
+        let f = case.follow(data(), &game.events, &[]).unwrap();
         assert!(f.stuck.is_none() && f.events == game.events, "{:?}", f.stuck);
         assert_eq!(f.drawn.len(), 1);
+    }
+
+    /// A dropper throws an item at a plate it seldom reaches, and in any one tick once in about
+    /// 400 times (`DefaultDispenseItemBehavior.spawnItem` draws the speed). Where the game's runs
+    /// differ over that, the simulator has to find the throw.
+    #[test]
+    fn what_the_game_seldom_does_is_drawn_again_until_it_happens() {
+        let mut setup = vec![
+            (0, 2, 0, "dropper[facing=east,triggered=false]", r#"{Items:[{Slot:0b,id:"minecraft:stone",count:1}]}"#),
+            (0, 3, 0, "lever[face=floor,facing=east,powered=false]", ""),
+            (2, 0, 0, "oak_pressure_plate[powered=false]", ""),
+        ];
+        setup.extend((0..=6).flat_map(|x| (-1..=1).map(move |z| (x, -1, z, "stone", ""))));
+        let steps = serde_json::json!([
+            { "do": "wait", "ticks": 5 }, { "do": "use", "at": [0, 3, 0] }, { "do": "wait", "ticks": 40 },
+        ]);
+        let case = case(&setup, steps);
+        let data = data();
+        let own = case.run_sim(data.clone()).unwrap();
+        // It stays there: one that bounces off again is rarer still.
+        let hit = |r: &Run| r.events.last().is_some_and(|e| e.6 == "oak_pressure_plate[powered=true]");
+        assert!(own.events.len() == 2, "{:?}", own.events);
+        let game = (1..3000).map(|s| case.run_sim_drawing(data.clone(), Some(s)).unwrap()).find(hit).expect("a hit");
+        let r = rule(&case, &data, [&own, &game], &own, &mut || panic!("no need")).unwrap();
+        assert_eq!(r.verdict, Verdict::Random, "{}", r.said);
+    }
+
+    /// What the game does in one of its runs only is neither shown to be chance nor to be wrong
+    /// while the simulator never does it, and the report says so.
+    #[test]
+    fn what_the_games_own_runs_differ_in_stays_unsettled() {
+        let case = boxes();
+        let (game, _, own) = runs(&case);
+        let mut other = game.clone();
+        let lamp = other.events.iter_mut().find(|e| e.6 == "redstone_lamp[lit=true]").expect("a lamp");
+        lamp.6 = "redstone_lamp[lit=wrong]".into();
+        let r = rule(&case, &data(), [&game, &other], &own, &mut || panic!("no need")).unwrap();
+        assert_eq!(r.verdict, Verdict::Unsettled, "{}", r.said);
+        assert!(r.said.contains("the game's own runs differ at this place"), "{}", r.said);
     }
 }

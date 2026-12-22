@@ -15,7 +15,7 @@ pub enum Status {
 }
 
 /// `BehaviorControl`. Methods get the mob as an index and the game time.
-pub trait BehaviorControl: Debug + BehaviorClone {
+pub trait BehaviorControl: Send + Debug + BehaviorClone {
     /// The class name, for debugging and tests.
     fn name(&self) -> &'static str;
 
@@ -53,7 +53,7 @@ impl Clone for Box<dyn BehaviorControl> {
 
 /// What a `Behavior` subclass overrides; [`Behavior`] wraps it with the status, the drawn
 /// duration and the entry conditions.
-pub trait Task: Debug + Clone + 'static {
+pub trait Task: Send + Debug + Clone + 'static {
     /// The class name.
     fn name(&self) -> &'static str;
 
@@ -217,7 +217,7 @@ impl<T: Task> BehaviorControl for Behavior<T> {
 /// A trigger the behavior builder makes (`BehaviorBuilder.create`): it checks its memory
 /// conditions (each `present`, `absent` or `registered`, failing for an unregistered memory),
 /// then runs.
-pub trait Trigger: Debug + Clone + 'static {
+pub trait Trigger: Send + Debug + Clone + 'static {
     /// A name, for debugging.
     fn name(&self) -> &'static str;
 

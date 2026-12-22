@@ -49,7 +49,7 @@ impl std::ops::BitOr for Flags {
 }
 
 /// `Goal`. Every method gets the simulator and the index of the goal's own mob.
-pub trait Goal: GoalClone + Debug + Any {
+pub trait Goal: Send + GoalClone + Debug + Any {
     /// The goal's class name, as `Goal.toString` gives it; also how tests and other goals find it.
     fn name(&self) -> &'static str;
     /// `getFlags`.

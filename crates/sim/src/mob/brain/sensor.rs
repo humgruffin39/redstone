@@ -21,7 +21,7 @@ pub(crate) const DEFAULT_TARGETING_RANGE: f64 = 16.0;
 pub const DEFAULT_SCAN_RATE: i32 = 20;
 
 /// `Sensor`: what a sensor does when its time comes.
-pub trait Sensor: Debug + SensorClone {
+pub trait Sensor: Send + Debug + SensorClone {
     /// The class name, for debugging.
     fn name(&self) -> &'static str;
 
