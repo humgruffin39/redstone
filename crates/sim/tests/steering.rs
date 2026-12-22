@@ -56,6 +56,10 @@ impl T {
         self.sim.entities().iter().find(|e| e.uid == uid && e.alive).unwrap().pos
     }
 
+    fn vel(&self, uid: u64) -> [f64; 3] {
+        self.sim.entities().iter().find(|e| e.uid == uid && e.alive).unwrap().vel
+    }
+
     /// A boat at `at` facing south with a player in it, a tick after it sat down.
     fn steered_boat(&mut self, at: [f64; 3]) -> (u64, u64) {
         let b = self.sim.summon_boat("oak_boat", at, 0.0).unwrap();
@@ -206,4 +210,66 @@ fn a_bubble_column_throws_up_a_steered_boat() {
         t.sim.run(1);
     }
     assert!((most - 0.6 * 0.75).abs() < 1.0e-3, "{most}");
+}
+
+/// `LivingEntity.aiStep`: a mob the server may not simulate (`canSimulateMovement`) keeps 0.98 of
+/// its speed. While it lives `travelRidden` then stops it; dying, it only slows. A horse's saddle
+/// still counts then (`Horse.canUseSlot`).
+#[test]
+fn a_steered_horse_keeps_098_of_its_speed_while_it_dies() {
+    let mut t = T::new();
+    let horse = t.mob("horse", [0.5, 5.0, 0.5], false);
+    t.sim.horse_state_mut(horse).unwrap().tamed = true;
+    let saddle = Stack { count: 1, ..t.sim.held("saddle") };
+    t.sim.living_by_id_mut(horse).unwrap().equipment[7] = Some(saddle);
+    let p = t.player([0.5, 5.0, 0.5], None);
+    assert!(t.sim.start_riding(p, horse));
+    t.sim.run(1);
+    for (health, expected) in [(10.0, [0.0; 3]), (0.0, [0.98, 0.0, 0.5 * 0.98])] {
+        t.sim.living_by_id_mut(horse).unwrap().health = health;
+        t.sim.entities_mut_for_tests().iter_mut().find(|e| e.uid == horse).unwrap().vel = [1.0, 0.0, 0.5];
+        t.sim.run(1);
+        assert_eq!(t.vel(horse), expected, "health {health}");
+    }
+}
+
+/// `Entity.handleOnAboveBubbleColumn` pushes only what the server may simulate.
+#[test]
+fn a_bubble_column_leaves_a_steered_pig_to_its_client() {
+    let mut t = T::new();
+    t.put((0, 0, 0), "soul_sand");
+    t.put((0, 1, 0), "bubble_column[drag=false]");
+    let pig = t.mob("pig", [0.5, 1.3, 0.5], false);
+    assert!(t.sim.saddle_pig(pig));
+    let p = t.player([0.5, 1.3, 0.5], Some("carrot_on_a_stick"));
+    assert!(t.sim.start_riding(p, pig));
+    t.sim.run(2);
+    assert_eq!(t.sim.vehicle_of(p), Some(pig));
+    assert_eq!(t.vel(pig)[1], 0.0);
+}
+
+/// `PistonMovingBlockEntity.moveCollidedEntities`: slime throws what the server may simulate, and
+/// not a pig a player steers.
+#[test]
+fn slime_on_a_piston_does_not_throw_a_steered_pig() {
+    for steered in [false, true] {
+        let mut t = T::new();
+        t.put((0, 3, 0), "piston[facing=east]");
+        t.put((1, 3, 0), "slime_block");
+        let pig = t.mob("pig", [2.5, 3.0, 0.5], !steered);
+        assert!(t.sim.saddle_pig(pig));
+        if steered {
+            let p = t.player([2.5, 3.0, 0.5], Some("carrot_on_a_stick"));
+            assert!(t.sim.start_riding(p, pig));
+        }
+        t.sim.run(1);
+        let s = t.sim.data().id_of(&BlockState::parse("redstone_block").unwrap()).unwrap();
+        t.sim.place(Pos::new(0, 4, 0), s).unwrap();
+        let mut most = 0.0f64;
+        for _ in 0..4 {
+            t.sim.run(1);
+            most = most.max(t.vel(pig)[0]);
+        }
+        assert_eq!(most == 1.0, !steered, "steered: {steered}, {most}");
+    }
 }

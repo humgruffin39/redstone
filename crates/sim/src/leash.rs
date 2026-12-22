@@ -371,6 +371,12 @@ impl Sim {
         }
     }
 
+    /// `Entity.canSimulateMovement` on the server: always for a player
+    /// (`AUTHORITATIVE_SIDE_AND_SERVER`), and for the rest unless a player steers it.
+    pub(crate) fn can_simulate_movement(&self, i: usize) -> bool {
+        self.is_player(i) || self.controlling_player(i).is_none()
+    }
+
     /// `getKnownMovement`: a player's is what its client last moved it by, or its vehicle's when
     /// it does not steer it; a steered vehicle's is its rider's.
     pub(crate) fn known_movement(&self, i: usize) -> V {

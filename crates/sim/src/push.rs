@@ -219,7 +219,7 @@ impl Sim {
             if !self.entities[i].alive {
                 continue;
             }
-            if bounce {
+            if bounce && self.can_simulate_movement(i) {
                 let k = match d {
                     Dir::East | Dir::West => 0,
                     Dir::Up | Dir::Down => 1,

@@ -509,8 +509,9 @@ impl Sim {
             self.player_equipment_tick(i);
         }
         let mut v = self.entities[i].vel;
-        if player {
-            // `canSimulateMovement` is false: only a player's client moves it.
+        // `!canSimulateMovement()`: a mob a player steers. A player's own speed wears off by it too,
+        // standing in for the `travel` the server runs on players, which is not copied.
+        if player || !self.can_simulate_movement(i) {
             v = v.map(|c| c * 0.98);
         }
         let slow = player && v[0] * v[0] + v[2] * v[2] < 9.0e-6;
