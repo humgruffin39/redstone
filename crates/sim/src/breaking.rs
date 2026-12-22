@@ -80,11 +80,7 @@ impl Sim {
             // `NoteBlock.attack`.
             Some("NoteBlock") => self.play_note(s, pos, Some(self.actor_source())),
             // `RedStoneOreBlock.attack`: `interact` lights it.
-            Some("RedStoneOreBlock") => {
-                if self.p.data.get(s, "lit") != Some("true") {
-                    self.set_block(pos, self.p.data.with(s, "lit", "true"), flag::ALL);
-                }
-            }
+            Some("RedStoneOreBlock") => self.redstone_ore_interact(s, pos),
             // `DragonEggBlock.attack`.
             Some("DragonEggBlock") => self.dragon_egg_teleport(s, pos),
             _ => {}

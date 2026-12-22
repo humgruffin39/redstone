@@ -208,9 +208,7 @@ impl Sim {
             // `RedStoneOreBlock.useItemOn`: `interact` lights it; a block item that can be placed
             // against it goes on to be placed.
             "RedStoneOreBlock" => {
-                if !lit {
-                    self.set_block(pos, self.p.data.with(s, "lit", "true"), flag::ALL);
-                }
+                self.redstone_ore_interact(s, pos);
                 let places = self.held_block(held).is_some() && self.can_place_against(pos, held, face, hit, facing);
                 ItemUse::Done(!places)
             }

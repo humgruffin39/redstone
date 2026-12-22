@@ -91,6 +91,10 @@ impl Sim {
         if !self.entities[i].first_tick && self.entities[i].in_lava > 0.0 {
             self.entities[i].fall_distance *= 0.5;
         }
+        // `checkBelowWorld`.
+        if self.entities[i].pos[1] < (crate::world::MIN_Y - 64) as f64 {
+            self.entities[i].alive = false;
+        }
         self.entities[i].first_tick = false;
         if !self.entities[i].alive {
             return;
@@ -103,9 +107,9 @@ impl Sim {
         }
         let old = self.entities[i].pos;
         let e = &mut self.entities[i];
-        if e.in_water > 0.1 {
+        if e.in_water > 0.1f32 as f64 {
             fluid_movement(&mut e.vel, 0.99f32 as f64);
-        } else if e.in_lava > 0.1 {
+        } else if e.in_lava > 0.1f32 as f64 {
             fluid_movement(&mut e.vel, 0.95f32 as f64);
         } else {
             e.vel[1] -= e.gravity();

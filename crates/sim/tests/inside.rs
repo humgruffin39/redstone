@@ -529,3 +529,77 @@ fn a_dormant_geyser_draws_its_wait_from_the_world_seed() {
     again.sim.run(20);
     assert_eq!(again.be_field((0, 1, 0), "countdown"), Some(Nbt::Int(n)));
 }
+
+/// `Entity.checkInsideBlocks` stops for what is not alive, which a dying mob is not.
+#[test]
+fn a_dying_mob_presses_no_plate() {
+    for health in [10.0, 0.0] {
+        let mut t = T::new();
+        t.put((0, 1, 0), "oak_pressure_plate");
+        let opts = rdk_sim::MobOptions { no_ai: true, ..Default::default() };
+        let pig = t.sim.summon_mob("minecraft:pig", [0.5, 1.0, 0.5], &opts).unwrap();
+        t.sim.living_by_id_mut(pig).unwrap().health = health;
+        t.sim.run(1);
+        assert_eq!(t.name((0, 1, 0)), format!("oak_pressure_plate[powered={}]", health > 0.0));
+    }
+}
+
+/// `WitherBoss.makeStuckInBlock` does nothing.
+#[test]
+fn a_cobweb_does_not_hold_a_wither() {
+    for (id, held) in [("minecraft:pig", true), ("minecraft:wither", false)] {
+        let mut t = T::new();
+        t.put((0, 1, 0), "cobweb");
+        let opts = rdk_sim::MobOptions { no_ai: true, ..Default::default() };
+        t.sim.summon_mob(id, [0.5, 1.0, 0.5], &opts).unwrap();
+        t.sim.run(1);
+        assert_eq!(t.sim.entities()[0].stuck_speed_multiplier() != [0.0; 3], held, "{id}");
+    }
+}
+
+/// `RedStoneOreBlock.interact` sparks even when lit: two floats of the level's generator for each of
+/// the five sides that are not solid.
+#[test]
+fn touching_lit_redstone_ore_draws_for_its_sparks() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "redstone_ore[lit=true]");
+    let mut expected = t.sim.level_random();
+    t.sim.attack(p((0, 1, 0)));
+    for _ in 0..10 {
+        expected.next_float();
+    }
+    assert_eq!(t.sim.level_random().next_float(), expected.next_float());
+}
+
+/// `Shapes.joinIsNotEmpty`: 0.5e-7 of an item inside a slab, once its box is deflated, is no
+/// collision, so `ItemEntity.tick` does not push it out.
+#[test]
+fn an_item_a_hair_inside_a_slab_is_not_pushed_out() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "stone_slab[type=bottom]");
+    let item = t.item("minecraft:stone", [0.5, 1.5 - 1.5e-7, 0.5], 1000);
+    t.sim.run(1);
+    let e = t.sim.entities().iter().find(|e| e.uid == item).unwrap();
+    assert!(e.vel[1] < 0.05, "{:?}", e.vel);
+}
+
+/// `ItemEntity.tick` compares the water's height with `0.1F`, a little over 0.1.
+#[test]
+fn an_item_barely_in_water_still_falls() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "water");
+    let top = 1.0 + (8.0f32 / 9.0f32) as f64;
+    let item = t.item("minecraft:stone", [0.5, top - 0.1000000007, 0.5], 1000);
+    t.sim.run(1);
+    let e = t.sim.entities().iter().find(|e| e.uid == item).unwrap();
+    assert!(e.vel[1] < 0.0, "{:?}", e.vel);
+}
+
+/// `Entity.checkBelowWorld`: 64 blocks under the world an item is gone.
+#[test]
+fn an_item_far_below_the_world_is_gone() {
+    let mut t = T::new();
+    let item = t.item("minecraft:stone", [0.5, -129.0, 0.5], 1000);
+    t.sim.run(1);
+    assert!(!t.alive(item));
+}

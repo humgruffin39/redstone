@@ -348,7 +348,7 @@ impl Sim {
         let moved_far = len_sqr(d) > far * far;
         let mut last = 0;
         for (p, step) in blocks_between(from, to, &target) {
-            if !self.entities[i].alive || step >= max {
+            if !self.is_alive(i) || step >= max {
                 break;
             }
             last = step;
@@ -445,6 +445,29 @@ impl Sim {
         (id == "minecraft:cat" || id == "minecraft:ocelot") && self.feline_crouching(i)
     }
 
+    /// `RedStoneOreBlock.interact`: it sparks on every open side, lit already or not, then lights.
+    pub(crate) fn redstone_ore_interact(&mut self, s: StateId, at: Pos) {
+        for d in rdk_core::Dir::ALL {
+            if !self.p.has_flag(self.get(at.offset(d)), rdk_core::data::flags::SOLID_RENDER) {
+                // RANDOM: `spawnParticles`: `level.getRandom().nextFloat()` for the two axes along
+                // the side, which the server draws too.
+                self.random.next_float();
+                self.random.next_float();
+            }
+        }
+        if !self.p.flag(s, crate::blocks::P::Lit) {
+            self.set_block(at, self.p.with_flag(s, crate::blocks::P::Lit, true), crate::level::flag::ALL);
+        }
+    }
+
+    /// `Entity.makeStuckInBlock`, which a wither overrides to do nothing.
+    fn make_stuck(&mut self, i: usize, speed: [f64; 3]) {
+        if self.entity_type_id(i) != "minecraft:wither" {
+            self.entities[i].fall_distance = 0.0;
+            self.entities[i].stuck = speed;
+        }
+    }
+
     /// `Block.stepOn` for the block under an entity on the ground.
     fn step_on(&mut self, i: usize, at: Pos) {
         let s = self.get(at);
@@ -459,8 +482,8 @@ impl Sim {
                 v[2] *= scale;
             }
         } else if info.is_a("RedStoneOreBlock") {
-            if !careful && !self.p.flag(s, crate::blocks::P::Lit) {
-                self.set_block(at, self.p.with_flag(s, crate::blocks::P::Lit, true), crate::level::flag::ALL);
+            if !careful {
+                self.redstone_ore_interact(s, at);
             }
         } else if info.is_a("SculkSensorBlock") {
             self.sensor_step_on(i, s, at);
@@ -518,8 +541,7 @@ impl Sim {
                     if !(spider && info.id == "minecraft:cobweb") {
                         // `WebBlock.entityInside`: weaving lets it through faster.
                         let weaving = self.is_living(i) && self.living(i).has_effect("minecraft:weaving");
-                        self.entities[i].fall_distance = 0.0;
-                        self.entities[i].stuck = if weaving { [0.5, 0.25, 0.5] } else { [0.25, 0.05f32 as f64, 0.25] };
+                        self.make_stuck(i, if weaving { [0.5, 0.25, 0.5] } else { [0.25, 0.05f32 as f64, 0.25] });
                     }
                 } else if info.is_a("BaseFireBlock") {
                     let damage = info.fields.get("fireDamage").and_then(|v| v.as_f64()).unwrap_or(1.0) as f32;
@@ -536,8 +558,7 @@ impl Sim {
                     let living = self.is_living(i);
                     let feet_in = self.p.info(self.get(self.entities[i].block_pos())).is_a("PowderSnowBlock");
                     if !living || feet_in {
-                        self.entities[i].fall_distance = 0.0;
-                        self.entities[i].stuck = [0.9f32 as f64, 1.5, 0.9f32 as f64];
+                        self.make_stuck(i, [0.9f32 as f64, 1.5, 0.9f32 as f64]);
                         // `getKnownMovement`: moving sideways, it may throw a snowflake, drawn from
                         // the level's generator (`random.nextBoolean()`, then two
                         // `Mth.randomBetween` for its speed).
@@ -629,8 +650,7 @@ impl Sim {
         if !self.is_living(i) || id == "minecraft:fox" || id == "minecraft:bee" {
             return;
         }
-        self.entities[i].fall_distance = 0.0;
-        self.entities[i].stuck = [0.8f32 as f64, 0.75, 0.8f32 as f64];
+        self.make_stuck(i, [0.8f32 as f64, 0.75, 0.8f32 as f64]);
         if self.p.data.get(s, "age") != Some("0") {
             // `oldPosition().subtract(position())`.
             let e = &self.entities[i];

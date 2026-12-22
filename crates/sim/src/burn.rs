@@ -319,7 +319,7 @@ impl Sim {
     /// `StepBasedCollector.applyAndClear`.
     pub(crate) fn run_effects(&mut self, i: usize, fx: Effects) {
         for act in fx.finish() {
-            if !self.entities[i].alive {
+            if !self.is_alive(i) {
                 break;
             }
             match act {

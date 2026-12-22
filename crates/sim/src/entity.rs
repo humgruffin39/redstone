@@ -745,7 +745,12 @@ impl Sim {
                     let (fx, fy, fz) = (x as f64, y as f64, z as f64);
                     for b in self.collision_boxes(s, p, ctx) {
                         let w = [b[0] + fx, b[1] + fy, b[2] + fz, b[3] + fx, b[4] + fy, b[5] + fz];
-                        if intersects(&w, area) {
+                        // `BlockCollisions`: `Shapes.block()` by `AABB.intersects`, other shapes by
+                        // `Shapes.joinIsNotEmpty`, which an overlap of 1e-7 or less is not enough for.
+                        let whole = b == [0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+                        let deep = |k: usize| w[k + 3].min(area[k + 3]) - w[k].max(area[k]) > EPS;
+                        let meets = if whole { intersects(&w, area) } else { (0..3).all(deep) };
+                        if meets {
                             out.push((p, w));
                         }
                     }
