@@ -520,6 +520,25 @@ fn a_compass_remembers_a_lodestone() {
     assert!(matches!(pos, Some(Nbt::IntArray(a)) if a.iter().copied().collect::<Vec<i32>>() == [2, 1, 0]));
 }
 
+/// `LodestoneTracker` keeps `level.dimension()` with the position.
+#[test]
+fn a_compass_remembers_the_dimension_of_a_lodestone() {
+    for (dimension, id) in [
+        (Dimension::Overworld, "minecraft:overworld"),
+        (Dimension::TheNether, "minecraft:the_nether"),
+        (Dimension::TheEnd, "minecraft:the_end"),
+    ] {
+        let mut t = T::in_dimension(false, dimension);
+        t.put(AT, "lodestone");
+        t.hold("compass", 1);
+        assert_eq!(t.click(AT, Dir::Up), UseResult::Success);
+        let tracked = t.sim.player_inventory(t.player)[0].clone().unwrap();
+        let comps = from_snbt(&tracked.components.unwrap()).unwrap();
+        let kept = rdk_core::nbt::path(&comps, &["minecraft:lodestone_tracker", "target", "dimension"]).cloned();
+        assert!(matches!(kept, Some(Nbt::String(d)) if d == id), "{id}");
+    }
+}
+
 /// `ServerPlayerGameMode`: stone (hardness 1.5) gives `6 / 1.5 / 30` a tick to an iron pickaxe,
 /// so the server takes the client's word from `0.7` on: 5 ticks after the start, not 4.
 #[test]

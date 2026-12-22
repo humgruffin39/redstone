@@ -268,7 +268,7 @@ impl Sim {
             "wind_charge" => EntityKind::WindCharge { acceleration: 0.0, no_deflect: 5, breeze: false },
             "breeze_wind_charge" => EntityKind::WindCharge { acceleration: 0.0, no_deflect: 0, breeze: true },
             "firework_rocket" => {
-                EntityKind::Firework { stack: stack(self, id), life: 0, lifetime: 0, at_angle: false }
+                EntityKind::Firework { stack: stack(self, id), life: 0, lifetime: 0, at_angle: false, attached: None }
             }
             "llama_spit" => EntityKind::LlamaSpit,
             "area_effect_cloud" => EntityKind::AreaEffectCloud(Box::default()),
@@ -786,6 +786,7 @@ impl Sim {
             EntityKind::Firework { .. } => {
                 read.extend(["Life", "LifeTime", "FireworksItem", "ShotAtAngle"]);
                 EntityKind::Firework {
+                    attached: None,
                     stack: stack("FireworksItem").unwrap_or_else(|| default_item("minecraft:firework_rocket")),
                     life: input.int_or("Life", 0),
                     lifetime: input.int_or("LifeTime", 0),

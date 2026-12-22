@@ -850,8 +850,8 @@ impl Sim {
         crate::loot::nbt_subset(&rdk_core::nbt::Nbt::Compound(want), &rdk_core::nbt::Nbt::Compound(have))
     }
 
-    /// `LocationPredicate.matches` at `at`: position, dimension (the simulator's world is the
-    /// overworld), structures (it has none), light, block, fluid and sky.
+    /// `LocationPredicate.matches` at `at`: position, dimension, structures (the simulator's
+    /// world has none), light, block, fluid and sky.
     pub(crate) fn location_predicate(&mut self, v: &Value, at: [f64; 3]) -> bool {
         if let Some(pos) = v.get("position") {
             let ax = |k: &str, val: f64| pos.get(k).is_none_or(|w| in_range(w, val));
@@ -2240,6 +2240,21 @@ mod tests {
         );
         set_enchantment_levels(&mut st, &[("minecraft:knockback".into(), 0)]);
         assert_eq!(item_enchantments(Some(&st)), vec![("minecraft:sharpness".to_string(), 3)]);
+    }
+
+    /// `LocationPredicate.matches` compares `dimension` with the level's own.
+    #[test]
+    fn a_location_is_in_the_dimension_the_world_is() {
+        let data = std::sync::Arc::new(data_with(&[]));
+        for world in crate::Dimension::ALL {
+            let mut rules = crate::Rules::detect(&data);
+            rules.set_dimension(&data, world);
+            let mut sim = Sim::new(data.clone(), rules);
+            for asked in crate::Dimension::ALL {
+                let v = serde_json::json!({ "dimension": asked.id() });
+                assert_eq!(sim.location_predicate(&v, [0.5; 3]), world == asked, "{asked:?} in {world:?}");
+            }
+        }
     }
 
     /// `selectEnchantment` on an item with no `ENCHANTABLE` returns before it draws.

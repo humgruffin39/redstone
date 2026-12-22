@@ -532,7 +532,8 @@ impl Sim {
                 put("dangerous", flag(*dangerous));
                 put("acceleration_power", Nbt::Double(*acceleration));
             }
-            EntityKind::Firework { stack: st, life, lifetime, at_angle } => {
+            // What it is stuck to is not saved.
+            EntityKind::Firework { stack: st, life, lifetime, at_angle, attached: _ } => {
                 put("Life", Nbt::Int(*life));
                 put("LifeTime", Nbt::Int(*lifetime));
                 put("FireworksItem", stack(st));
