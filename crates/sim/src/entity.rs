@@ -710,7 +710,8 @@ impl Sim {
         let mut out: Vec<usize> = (0..self.entities.len())
             .filter(|&i| {
                 let e = &self.entities[i];
-                e.alive && intersects(&e.aabb(), area) && searched(section_of(e.pos)) && keep(e)
+                // The section is cheap to tell and leaves out nearly all, so it comes before the box.
+                e.alive && searched(section_of(e.pos)) && intersects(&e.aabb(), area) && keep(e)
             })
             .collect();
         out.sort_by_key(|&i| {
