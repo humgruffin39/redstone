@@ -172,3 +172,65 @@ fn a_creative_player_is_not_tired() {
     assert_eq!(slot(&sim, p, 0), Some(("minecraft:bread".into(), 1)));
     assert_eq!(sim.player_food(p).unwrap().exhaustion, 0.0);
 }
+
+/// `ServerPlayer.drop(all)` throws from the selected slot at eye height less 0.3, with a pick-up
+/// delay of 40, and `handleSetCarriedItem` changes which slot that is.
+#[test]
+fn the_drop_key_throws_from_the_selected_slot() {
+    let mut sim = sim();
+    let p = player(&mut sim);
+    sim.set_player_inventory_slot(p, 0, Some(sim.held("stone")));
+    sim.set_player_inventory_slot(p, 3, Some(sim.held("dirt")));
+    assert!(sim.player_drop_selected(p, false));
+    assert_eq!(slot(&sim, p, 0), Some(("minecraft:stone".into(), 63)));
+    assert!(sim.set_player_selected_slot(p, 3));
+    assert!(!sim.set_player_selected_slot(p, 9));
+    assert_eq!(slot(&sim, p, 0), Some(("minecraft:stone".into(), 63)));
+    assert_eq!(slot(&sim, p, 3), Some(("minecraft:dirt".into(), 64)));
+    let hand = sim.living_by_id(p).unwrap().item(Slot::MainHand).unwrap();
+    assert_eq!(hand.item, "minecraft:dirt");
+    assert!(sim.player_swap_hands(p));
+    assert_eq!((slot(&sim, p, 3), slot(&sim, p, 40)), (None, Some(("minecraft:dirt".into(), 64))));
+    assert!(sim.player_swap_hands(p));
+    assert!(sim.player_drop_selected(p, true));
+    assert_eq!(slot(&sim, p, 3), None);
+    assert!(!sim.player_drop_selected(p, true));
+    let thrown: Vec<_> = sim
+        .entities()
+        .iter()
+        .filter_map(|e| match &e.kind {
+            rdk_sim::EntityKind::Item { stack, pickup_delay, .. } => Some((stack.count, *pickup_delay, e.pos[1], e.vel)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(thrown.iter().map(|t| (t.0, t.1)).collect::<Vec<_>>(), [(1, 40), (64, 40)]);
+    for (_, _, y, vel) in thrown {
+        assert!((y - (1.0 + 1.62 - 0.3)).abs() < 1e-6, "{y}");
+        // Facing south: 0.3 forward and 0.1 up, give or take the draws of 0.02 and 0.1.
+        assert!((vel[2] - 0.3).abs() <= 0.02 && vel[0].abs() <= 0.02 && (vel[1] - 0.1).abs() < 0.1, "{vel:?}");
+    }
+}
+
+/// `Player.dropEquipment`: a dead player's items lie about, except those cursed to vanish.
+#[test]
+fn a_dead_player_drops_its_inventory() {
+    let mut sim = sim();
+    let p = player(&mut sim);
+    sim.set_player_inventory_slot(p, 0, Some(sim.held("stone")));
+    sim.set_player_inventory_slot(p, 20, Some(sim.held("dirt")));
+    sim.set_player_inventory_slot(p, 36, Some(sim.held("iron_boots")));
+    let mut cursed = sim.held("iron_helmet");
+    cursed.components = Some(r#"{"minecraft:enchantments":{"minecraft:vanishing_curse":1}}"#.to_string());
+    sim.set_player_inventory_slot(p, 39, Some(cursed));
+    assert!(sim.damage_entity(p, "minecraft:generic_kill", f32::MAX));
+    let items: Vec<_> = sim
+        .entities()
+        .iter()
+        .filter_map(|e| match &e.kind {
+            rdk_sim::EntityKind::Item { stack, .. } => Some(stack.item.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(items, ["minecraft:stone", "minecraft:dirt", "minecraft:iron_boots"]);
+    assert!(sim.player_inventory(p).iter().all(Option::is_none));
+}

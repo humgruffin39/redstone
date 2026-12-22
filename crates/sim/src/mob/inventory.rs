@@ -204,7 +204,7 @@ impl Sim {
     }
 
     /// `getSlotWithRemainingSpace`: the selected slot, the off hand, then the 36 in order.
-    fn inv_slot_with_room(&self, i: usize, new: &Stack) -> Option<usize> {
+    pub(crate) fn inv_slot_with_room(&self, i: usize, new: &Stack) -> Option<usize> {
         let selected = self.living(i).player.as_ref().map_or(0, |p| p.inventory.selected);
         if self.inv_has_room_for(&self.inv_get(i, selected), new) {
             return Some(selected);
@@ -216,12 +216,12 @@ impl Sim {
     }
 
     /// `getFreeSlot`: the first empty of the 36.
-    fn inv_free_slot(&self, i: usize) -> Option<usize> {
+    pub(crate) fn inv_free_slot(&self, i: usize) -> Option<usize> {
         (0..36).find(|&s| self.inv_get(i, s).is_none())
     }
 
     /// `addResource(slot, stack)`: what does not fit.
-    fn inv_add_resource_at(&mut self, i: usize, slot: usize, st: &Stack) -> u32 {
+    pub(crate) fn inv_add_resource_at(&mut self, i: usize, slot: usize, st: &Stack) -> u32 {
         let mut count = st.count;
         let mut there = self.inv_get(i, slot).unwrap_or_else(|| Stack { count: 0, ..st.clone() });
         let room = Self::inv_max_stack(&there).saturating_sub(there.count);

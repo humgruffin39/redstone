@@ -624,6 +624,8 @@ impl Sim {
         if self.is_mob(i) {
             let kind = self.mob_kind(i);
             kind.drop_equipment(self, i);
+        } else if self.is_player(i) {
+            self.player_drop_equipment(i);
         }
         // `dropExperience`: for a player always, else after a player hurt it, when it drops
         // experience at all and mobs drop things.

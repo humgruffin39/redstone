@@ -53,6 +53,7 @@ pub(crate) mod item_spawn;
 pub mod kinds;
 mod player;
 mod player_attack;
+mod player_items;
 pub mod sensing;
 pub mod spawn_util;
 pub mod using;
