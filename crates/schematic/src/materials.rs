@@ -23,6 +23,8 @@ pub struct Recipe {
     pub then: Vec<(String, u32)>,
     /// Whether a water bucket is emptied into it.
     pub water: bool,
+    /// Whether survival has no way of getting the block.
+    pub unobtainable: bool,
     /// What the hands cannot do, or what to know.
     pub note: Option<String>,
 }
@@ -32,6 +34,7 @@ const UNOBTAINABLE: &[&str] = &[
     "bedrock", "barrier", "light", "command_block", "chain_command_block", "repeating_command_block", "structure_block",
     "structure_void", "jigsaw", "test_block", "test_instance_block", "end_portal_frame", "end_portal", "end_gateway",
     "spawner", "trial_spawner", "vault", "reinforced_deepslate", "budding_amethyst", "frosted_ice", "petrified_oak_slab",
+    "suspicious_sand", "suspicious_gravel",
 ];
 
 /// What to right-click a placed block with, by the block it becomes: `(result, placed, item)`.
@@ -66,6 +69,18 @@ pub fn is_tool(item: &str) -> bool {
     id == "flint_and_steel" || ["_hoe", "_shovel", "_axe"].iter().any(|t| id.ends_with(t))
 }
 
+/// Whether an entity was only passing when the build was saved: something dropped, falling or shot,
+/// which nobody puts there.
+pub fn in_flight(entity: &str) -> bool {
+    let id = entity.trim_start_matches("minecraft:");
+    const PASSING: &[&str] = &[
+        "item", "experience_orb", "falling_block", "tnt", "snowball", "egg", "ender_pearl", "trident", "potion",
+        "splash_potion", "lingering_potion", "experience_bottle", "eye_of_ender", "firework_rocket", "wind_charge",
+        "breeze_wind_charge", "fishing_bobber", "lightning_bolt", "area_effect_cloud",
+    ];
+    PASSING.contains(&id) || id.ends_with("arrow") || id.ends_with("fireball")
+}
+
 /// How the block `s` is made. `data` tells which item places it.
 pub fn recipe(data: &GameData, s: &BlockState) -> Recipe {
     let id = s.short_name();
@@ -77,6 +92,7 @@ pub fn recipe(data: &GameData, s: &BlockState) -> Recipe {
         return r;
     }
     if UNOBTAINABLE.contains(&id) || id.starts_with("infested_") {
+        r.unobtainable = true;
         r.note = Some(format!("{id} cannot be had in survival"));
     }
     match id {
@@ -123,8 +139,12 @@ pub fn recipe(data: &GameData, s: &BlockState) -> Recipe {
         lit(s, &mut r);
         return r;
     }
+    // Water plants go into water that is there.
+    r.water |= matches!(id, "kelp" | "kelp_plant" | "seagrass" | "tall_seagrass");
     if let Some((_, item)) = PLANTS.iter().find(|p| p.0 == id) {
         r.item = one(item);
+        // The end of a plant becomes its body once more grows or is put on it.
+        r.first = id.strip_suffix("_plant").map(BlockState::new);
         if id == "tall_seagrass" || id.starts_with("attached_") {
             r.note = Some(format!("{id} grows from {item}"));
         }
@@ -142,6 +162,12 @@ pub fn recipe(data: &GameData, s: &BlockState) -> Recipe {
         Some(item) => r.item = Some((item.to_string(), count)),
         None if block.is_none() => r.note = Some(format!("{id} is not a block of this game")),
         None => r.note = Some(format!("{id} has no item that places it")),
+    }
+    if id == "chorus_plant" {
+        r.note = Some("chorus_plant grows from a chorus_flower".into());
+    }
+    if id == "frogspawn" {
+        r.note = Some("frogspawn is laid by frogs".into());
     }
     if id == "respawn_anchor"
         && let Some(n) = s.get("charges").and_then(|n| n.parse().ok()).filter(|&n| n > 0)
@@ -300,6 +326,15 @@ fn count(h: &Held, into: &mut BTreeMap<String, (u64, String)>) {
     }
 }
 
+/// What an armour stand wears and holds, in the form of any version.
+fn worn(tag: &Nbt) -> Vec<Held> {
+    let mut out: Vec<Held> = ["ArmorItems", "HandItems"].iter().flat_map(|k| list(get(tag, k))).filter_map(held).collect();
+    if let Some(Nbt::Compound(m)) = get(tag, "equipment") {
+        out.extend(m.values().filter_map(held));
+    }
+    out
+}
+
 /// The filter a hopper's items make: all five slots taken, most of them by the same single item.
 fn filter(at: Pos, inside: &[Held]) -> Option<Filter> {
     if inside.len() != 5 {
@@ -358,7 +393,7 @@ pub fn materials(v: &Volume, data: &GameData) -> Materials {
             *notes.entry(format!("a container still to be filled from {table}")).or_default() += 1;
         }
     }
-    for e in &v.entities {
+    for e in v.entities.iter().filter(|e| !in_flight(&e.id)) {
         // A minecart or a frame is placed from an item of the same name.
         if data.item(&full_name(&e.id)).is_none() {
             *notes.entry(format!("entity {}", e.id)).or_default() += 1;
@@ -366,7 +401,7 @@ pub fn materials(v: &Volume, data: &GameData) -> Materials {
         }
         add(&full_name(&e.id), 1);
         if let Some(tag) = &e.nbt {
-            for h in items(tag).into_iter().chain(get(tag, "Item").and_then(held)) {
+            for h in items(tag).into_iter().chain(get(tag, "Item").and_then(held)).chain(worn(tag)) {
                 count(&h, &mut inside);
             }
         }
@@ -453,6 +488,103 @@ mod tests {
             ("vine", 2),
         ];
         assert_eq!(got, want.map(|(i, n)| (i.to_string(), n)));
+    }
+
+    #[test]
+    fn what_stacks_in_one_place_is_counted_by_the_piece() {
+        let v = row(&[
+            "sea_pickle[pickles=4,waterlogged=true]",
+            "snow[layers=5]",
+            "turtle_egg[eggs=2]",
+            "pink_petals[flower_amount=3]",
+            "glow_lichen[down=true,east=true,north=false,south=false,up=false,west=false]",
+            "oak_slab[type=double,waterlogged=false]",
+            "white_candle_cake[lit=true]",
+            "respawn_anchor[charges=2]",
+            "potted_cactus",
+            "chest[waterlogged=true]",
+            "kelp_plant",
+            "sunflower[half=lower]",
+        ]);
+        let m = materials(&v, &data());
+        let mut got: Vec<_> = m.blocks.iter().map(|n| (n.item.as_str(), n.count)).collect();
+        got.sort();
+        let want = [
+            ("cactus", 1),
+            ("cake", 1),
+            ("chest", 1),
+            ("flower_pot", 1),
+            ("glow_lichen", 2),
+            ("glowstone", 2),
+            ("kelp", 1),
+            ("oak_slab", 2),
+            ("pink_petals", 3),
+            ("respawn_anchor", 1),
+            ("sea_pickle", 4),
+            ("snow", 5),
+            ("sunflower", 1),
+            ("turtle_egg", 2),
+            ("white_candle", 1),
+        ];
+        assert_eq!(got, want);
+        // The pickles, the chest and the kelp are in water.
+        assert_eq!(m.water, 3);
+        assert_eq!(m.tools, ["flint_and_steel", "water_bucket"]);
+    }
+
+    #[test]
+    fn what_is_done_to_a_block_once_it_stands_is_told() {
+        let then = |t: &str| -> Vec<(String, u32)> { recipe(&data(), &BlockState::parse(t).unwrap()).then };
+        let some = |i: &str, n: u32| vec![(full_name(i), n)];
+        assert_eq!(then("respawn_anchor[charges=3]"), some("glowstone", 3));
+        assert_eq!(then("respawn_anchor[charges=0]"), []);
+        assert_eq!(then("end_portal_frame[eye=true,facing=north]"), some("ender_eye", 1));
+        assert_eq!(then("campfire[facing=north,lit=false]"), some("iron_shovel", 1));
+        assert_eq!(then("campfire[facing=north,lit=true]"), []);
+        assert_eq!(then("water_cauldron[level=1]"), [some("water_bucket", 1), some("glass_bottle", 2)].concat());
+        let water = |t: &str| recipe(&data(), &BlockState::parse(t).unwrap()).water;
+        // The upper half of a plant or door in water is watered by itself.
+        assert!(water("small_dripleaf[facing=north,half=upper,waterlogged=true]"));
+        assert!(!water("small_dripleaf[facing=north,half=upper,waterlogged=false]"));
+        assert!(water("kelp[age=3]") && water("seagrass") && !water("sugar_cane"));
+    }
+
+    #[test]
+    fn entities_bring_what_they_hold() {
+        let mut v = row(&["stone"]);
+        for (id, tag) in [
+            ("item_frame", r#"{Item:{id:"minecraft:clock",count:1}}"#),
+            ("hopper_minecart", r#"{Items:[{Slot:0b,id:"minecraft:dirt",count:5}]}"#),
+            ("armor_stand", r#"{equipment:{head:{id:"minecraft:iron_helmet",count:1}}}"#),
+            ("villager", "{}"),
+            ("arrow", "{}"),
+            ("minecraft:item", r#"{Item:{id:"minecraft:gold_ingot",count:9}}"#),
+        ] {
+            let nbt = from_snbt(tag).ok();
+            v.entities.push(rdk_core::Entity { id: id.into(), pos: [0.5, 1.0, 0.5], uuid: None, nbt });
+        }
+        let m = materials(&v, &data());
+        let names = |n: &[Need]| {
+            let mut v: Vec<_> = n.iter().map(|n| (n.item.clone(), n.count)).collect();
+            v.sort();
+            v
+        };
+        let own = |l: &[(&str, u64)]| l.iter().map(|(i, n)| (i.to_string(), *n)).collect::<Vec<_>>();
+        let placed = [("armor_stand", 1), ("hopper_minecart", 1), ("item_frame", 1), ("stone", 1)];
+        assert_eq!(names(&m.blocks), own(&placed));
+        assert_eq!(names(&m.contents), own(&[("clock", 1), ("dirt", 5), ("iron_helmet", 1)]));
+        assert_eq!(m.notes, ["entity villager"]);
+    }
+
+    /// Blocks no recipe, loot table or trade of the game gives.
+    #[test]
+    fn what_survival_does_not_give_is_told() {
+        let d = data();
+        for id in ["bedrock", "suspicious_sand", "reinforced_deepslate", "infested_stone", "command_block"] {
+            let r = recipe(&d, &BlockState::new(id));
+            assert!(r.unobtainable && r.note.is_some(), "{id}");
+        }
+        assert!(!recipe(&d, &BlockState::new("stone")).unobtainable);
     }
 
     #[test]
