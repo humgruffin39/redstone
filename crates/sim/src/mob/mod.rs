@@ -735,7 +735,7 @@ pub trait MobKind: Debug + Sync {
     }
 
     /// `canFreeze`, before `LivingEntity.canFreeze`'s checks.
-    fn can_freeze(&self) -> bool {
+    fn can_freeze(&self, _sim: &Sim, _i: usize) -> bool {
         true
     }
 
@@ -911,6 +911,34 @@ pub trait MobKind: Debug + Sync {
         true
     }
 
+    /// The type's own `knockback(power, xd, zd, source, damage, comesFromEffect)`: true when it
+    /// ran in place of `LivingEntity.knockback`.
+    #[allow(clippy::too_many_arguments)]
+    fn knockback(
+        &self,
+        _sim: &mut Sim,
+        _i: usize,
+        _power: f64,
+        _dir: [f64; 2],
+        _src: &DamageSource,
+        _damage: f32,
+        _from_effect: bool,
+    ) -> bool {
+        false
+    }
+
+    /// What the type's `collectEquipmentChanges` does before `LivingEntity`'s, given the body
+    /// item it last saw (a sulfur cube takes on the archetype of the block it swallowed).
+    fn body_item_changed(&self, _sim: &mut Sim, _i: usize, _before: Option<&Stack>) {}
+
+    /// `maxUpStep`, for a type that overrides it; `None` for the `step_height` attribute.
+    fn max_up_step(&self, _sim: &Sim, _i: usize) -> Option<f32> {
+        None
+    }
+
+    /// What the type's `travelInFluid` does after `LivingEntity.travelInFluid`.
+    fn after_travel_in_fluid(&self, _sim: &mut Sim, _i: usize) {}
+
     /// `isPushable`: whether other entities push it (`Bat` is never pushed, a warden not while
     /// it digs or emerges).
     fn pushable(&self, _m: &MobState) -> bool {
@@ -1058,6 +1086,9 @@ pub trait MobKind: Debug + Sync {
 
     /// What the type's `doPush(entity)` does before `Entity.doPush`.
     fn do_push(&self, _sim: &mut Sim, _i: usize, _other: usize) {}
+
+    /// What the type's `doPush(entity)` does after `LivingEntity.doPush`.
+    fn after_do_push(&self, _sim: &mut Sim, _i: usize, _other: usize) {}
 
     /// What the type's `causeFallDamage` does after `LivingEntity.causeFallDamage`.
     fn after_cause_fall_damage(&self, _sim: &mut Sim, _i: usize, _fall: f64) {}

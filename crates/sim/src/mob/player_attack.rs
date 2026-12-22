@@ -219,7 +219,7 @@ impl Sim {
             if kb > 0.0 {
                 match self.index_of(target) {
                     Some(j) if self.is_living(j) => {
-                        self.living_knockback(j, kb as f64, sin(y as f64) as f64, -cos(y as f64) as f64)
+                        self.living_knockback(j, kb as f64, sin(y as f64) as f64, -cos(y as f64) as f64, &src, total, true)
                     }
                     // `Entity.push`.
                     Some(j) => {
@@ -301,7 +301,7 @@ impl Sim {
             if self.living_hurt(k, src, dmg)
                 && let Some(k) = self.index_of(ku)
             {
-                self.living_knockback(k, 0.4, sin(y as f64) as f64, -cos(y as f64) as f64);
+                self.living_knockback(k, 0.4f32 as f64, sin(y as f64) as f64, -cos(y as f64) as f64, src, dmg, false);
                 self.ench_post_attack_effects(k, src);
             }
         }

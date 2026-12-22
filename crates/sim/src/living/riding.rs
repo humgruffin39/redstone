@@ -504,6 +504,10 @@ impl Sim {
             e.invulnerable_time -= 1;
         }
         e.old_pos = e.pos;
+        // `Entity.computeSpeed`, which each `tick` runs before it moves.
+        let last = e.last_known_pos.unwrap_or(e.pos);
+        e.last_known_speed = [e.pos[0] - last[0], e.pos[1] - last[1], e.pos[2] - last[2]];
+        e.last_known_pos = Some(e.pos);
         e.ticks += 1;
     }
 }

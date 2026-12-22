@@ -173,6 +173,14 @@ impl Sim {
     /// its location based enchantment effects and takes its attribute modifiers off, then each
     /// new item puts its modifiers on and runs its `location_changed` effects.
     fn detect_equipment_updates(&mut self, i: usize) {
+        if self.is_mob(i) {
+            let l = self.living(i);
+            let before = l.last_equipment[Slot::Body as usize].clone().filter(|s| s.count > 0);
+            if before.as_ref() != l.item(Slot::Body) {
+                let kind = self.mob_kind(i);
+                kind.body_item_changed(self, i, before.as_ref());
+            }
+        }
         let mut changed = Vec::new();
         let l = self.living(i);
         for slot in Slot::ALL {
@@ -599,7 +607,7 @@ impl Sim {
     /// `LivingEntity.canFreeze`: not in freeze immune gear, nor of a freeze immune type.
     pub(crate) fn can_freeze(&self, i: usize) -> bool {
         let l = self.living(i);
-        if l.mob.as_ref().is_some_and(|m| !m.kind.can_freeze()) {
+        if l.mob.as_ref().is_some_and(|m| !m.kind.can_freeze(self, i)) {
             return false;
         }
         for slot in [Slot::Feet, Slot::Legs, Slot::Chest, Slot::Head, Slot::Body] {
@@ -660,6 +668,10 @@ impl Sim {
                 kind.do_push(self, i, j);
             }
             self.entity_pushed_by(j, i);
+            if self.is_mob(i) && self.entities[j].alive {
+                let kind = self.mob_kind(i);
+                kind.after_do_push(self, i, j);
+            }
         }
     }
 

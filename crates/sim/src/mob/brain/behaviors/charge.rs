@@ -63,7 +63,11 @@ impl ChargeAttack {
         let knockback = factor * self.knockback_force;
         if knockback > 0.0 && sim.is_living(target) {
             let y = sim.living(me).y_rot * (std::f32::consts::PI / 180.0);
-            sim.living_knockback(target, knockback as f64, sin(y as f64) as f64, -cos(y as f64) as f64);
+            let uid = sim.entities[me].uid;
+            let src = DamageSource { kind: "minecraft:mob_attack", direct: Some(uid), causing: Some(uid), at: None };
+            let damage = sim.living(me).attributes.value("minecraft:attack_damage") as f32;
+            let (xd, zd) = (sin(y as f64) as f64, -cos(y as f64) as f64);
+            sim.living_knockback(target, knockback as f64, xd, zd, &src, damage, false);
             let v = &mut sim.entities[me].vel;
             v[0] *= 0.6;
             v[2] *= 0.6;

@@ -251,7 +251,11 @@ impl Sim {
             && unlit("lit")
             && unlit("waterlogged")
             || info.has_tag("minecraft:candle_cakes") && unlit("lit");
-        let done = if self.fire_can_be_placed(front) {
+        // `FlintAndSteelDispenseItemBehavior.tryIgniteExplosiveEntities`: a sulfur cube with an
+        // explosive block comes first.
+        let done = if self.light_sulfur_cube_in(front) {
+            true
+        } else if self.fire_can_be_placed(front) {
             match self.fire_state(front) {
                 Some(f) => self.set_block(front, f, flag::ALL),
                 None => false,

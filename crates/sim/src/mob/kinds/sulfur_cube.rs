@@ -1,20 +1,121 @@
 //! `SulfurCube`: a harmless cube mob that follows players holding what it can swallow, hops
 //! after such items on the ground, and splits into two babies when it dies. A swallowed block
-//! (its body item) stops its controls and goals and gives it an archetype's physics; the
-//! archetypes hang on item tags the game data does not have, so a cube with a body item is only
-//! noted.
+//! (its body item) stops its controls and goals and gives it its archetype's physics: how far
+//! hits throw it, how it bounces, slides and floats, what it burns and whether it explodes.
+//!
+//! The archetypes are the game's own (`SulfurCubeArchetypes.bootstrap`), each picked by an item
+//! tag of the game data. Game data without those tags is noted, never guessed at.
 
 use super::cube::{CubeExt, CubeType};
 use crate::Sim;
 use crate::goal_basics;
-use crate::living::{DamageSource, Slot};
+use crate::living::{DamageSource, Modifier, Operation as ModifierOp, Slot};
 use crate::mob::control::{LookKind, MoveKind, Operation};
 use crate::mob::goal::{Flags, Goal};
 use crate::mob::goals::{TemptGoal, TemptNav, item_in_tag};
 use crate::mob::util::dist_sqr;
 use crate::mob::{MobExt, MobKind, SpawnReason};
 use crate::entity::EntityKind;
+use crate::placing::{cos, sin};
+use crate::projectile::normalize;
+use crate::vibration::{Context, GameEvent, Source};
 use crate::world::Stack;
+use rdk_core::Pos;
+use rdk_core::nbt::{Nbt, to_snbt};
+
+/// `SulfurCubeArchetype.ExplosionData`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExplosionData {
+    pub power: i32,
+    pub causes_fire: bool,
+    pub fuse: i32,
+}
+
+/// `SulfurCubeArchetype.ContactDamage`, whose amount is the same each time.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ContactDamage {
+    pub kind: &'static str,
+    pub amount: f32,
+    pub attribute_to_source: bool,
+}
+
+/// `SulfurCubeArchetype`, picked by the items of `#sulfur_cube_archetype/<name>`.
+#[derive(Debug)]
+struct Archetype {
+    name: &'static str,
+    /// `archetype(speed, bounce, friction, drag)`, its attribute modifiers.
+    speed: f32,
+    bounce: f32,
+    friction: f32,
+    drag: f32,
+    buoyant: bool,
+    explosion: Option<ExplosionData>,
+    contact: Option<ContactDamage>,
+    /// `KnockbackModifiers`: across and up.
+    knockback: (f32, f32),
+    /// `SoundSettings.pushSoundImpulseThreshold` and `pushSoundCooldown`.
+    push_sound: (f32, f32),
+}
+
+const fn archetype(
+    name: &'static str,
+    [speed, bounce, friction, drag]: [f32; 4],
+    buoyant: bool,
+    knockback: (f32, f32),
+    push_sound: (f32, f32),
+) -> Archetype {
+    Archetype { name, speed, bounce, friction, drag, buoyant, explosion: None, contact: None, knockback, push_sound }
+}
+
+/// `SulfurCubeArchetypes.bootstrap`. No item is in the tags of two.
+const ARCHETYPES: [Archetype; 12] = [
+    archetype("regular", [1.0, 0.5, 0.3, 0.1], true, (0.4125, 0.09), (0.2, 0.5)),
+    archetype("bouncy", [2.0, 0.9, 0.3, 0.01], true, (0.4125, 0.105), (0.3, 0.7)),
+    archetype("slow_bouncy", [-0.4, 0.6, 0.3, 0.05], false, (0.4125, 0.24), (0.05, 0.5)),
+    archetype("slow_flat", [-0.5, 0.4, 0.4, 0.1], false, (0.4125, 0.105), (0.03, 0.9)),
+    archetype("fast_flat", [1.0, 0.5, 0.2, 0.01], false, (0.9125, 0.09), (0.03, 0.9)),
+    archetype("light", [1.0, 1.0, 0.3, 1.8], true, (0.4125, 0.18), (0.2, 0.7)),
+    archetype("fast_sliding", [-0.5, 0.1, 0.05, 0.01], false, (0.6625, 0.09), (0.05, 1.0)),
+    archetype("slow_sliding", [-0.8, 0.1, 0.05, 0.01], false, (0.4125, 0.09), (0.02, 1.0)),
+    archetype("sticky", [2.0, 0.0, 2.0, 0.01], false, (0.4125, 0.09), (0.05, 0.5)),
+    archetype("high_resistance", [-0.7, 0.2, 1.0, 0.01], false, (0.4125, 0.09), (0.03, 0.7)),
+    Archetype {
+        explosion: Some(ExplosionData { power: 3, causes_fire: false, fuse: 120 }),
+        ..archetype("explosive", [1.0, 0.5, 0.3, 0.3], true, (0.4125, 0.09), (0.1, 0.7))
+    },
+    Archetype {
+        contact: Some(ContactDamage { kind: "minecraft:sulfur_cube_hot", amount: 1.0, attribute_to_source: false }),
+        ..archetype("hot", [1.0, 0.5, 0.3, 0.1], true, (0.4125, 0.09), (0.2, 0.7))
+    },
+];
+
+/// `DEFAULT_KNOCKBACK_MODIFIERS` and `DEFAULT_SOUND_SETTINGS`' push sound.
+const DEFAULT_KNOCKBACK: (f32, f32) = (0.33, 0.06);
+const DEFAULT_PUSH_SOUND: (f32, f32) = (0.2, 0.5);
+
+/// The item tag prefix of the archetypes.
+const ARCHETYPE_TAG: &str = "minecraft:sulfur_cube_archetype/";
+
+impl Archetype {
+    /// `AttributeEntry.add` and `multiply`: the attribute, and the modifier on it.
+    fn modifiers(&self) -> [(&'static str, Modifier); 5] {
+        let add = |attr: &'static str, amount: f32| {
+            let id = format!("minecraft:{}_add_{}", self.name, attr.trim_start_matches("minecraft:"));
+            (attr, Modifier { id, amount: amount as f64, op: ModifierOp::AddValue })
+        };
+        let mul = |attr: &'static str, amount: f32| {
+            let id = format!("minecraft:{}_mul_{}", self.name, attr.trim_start_matches("minecraft:"));
+            (attr, Modifier { id, amount: amount as f64 - 1.0, op: ModifierOp::AddMultipliedTotal })
+        };
+        [
+            add("minecraft:knockback_resistance", -self.speed),
+            add("minecraft:explosion_knockback_resistance", -self.speed),
+            add("minecraft:bounciness", self.bounce),
+            mul("minecraft:friction_modifier", self.friction),
+            mul("minecraft:air_drag_modifier", self.drag),
+        ]
+    }
+}
 
 /// `SulfurCube`'s own fields.
 #[derive(Clone, Debug)]
@@ -25,11 +126,28 @@ pub struct SulfurState {
     pub fuse: i32,
     /// `FROM_BUCKET`.
     pub from_bucket: bool,
+    /// What the swallowed block's archetype gives: `floatsInLiquids`, `explosionData`,
+    /// `contactDamages`, `knockbackModifier` and the push sound's threshold and cooldown.
+    pub floats: bool,
+    pub explosion: Option<ExplosionData>,
+    pub contact: Vec<ContactDamage>,
+    pub knockback: (f32, f32),
+    pub push_sound: (f32, f32),
 }
 
 impl Default for SulfurState {
     fn default() -> SulfurState {
-        SulfurState { pickup_timer: 0, push_sound_cooldown: 0, fuse: -1, from_bucket: false }
+        SulfurState {
+            pickup_timer: 0,
+            push_sound_cooldown: 0,
+            fuse: -1,
+            from_bucket: false,
+            floats: false,
+            explosion: None,
+            contact: Vec::new(),
+            knockback: DEFAULT_KNOCKBACK,
+            push_sound: DEFAULT_PUSH_SOUND,
+        }
     }
 }
 
@@ -66,13 +184,237 @@ impl Sim {
             let at = self.sulfur_passenger_offset(i);
             self.spawn_item(at, swallowed, 10);
         }
-        // `setItemSlotAndDropWhenKilled(BODY, heldItem.copyWithCount(1))`; the swallowed block's
-        // attribute changes (`collectEquipmentChanges`) come from the archetype, not copied.
-        self.mob_set_item_slot(i, Slot::Body, Some(Stack { count: 1, ..held.clone() }));
-        self.mob_set_guaranteed_drop(i, Slot::Body);
-        self.mob_mut(i).persistent = true;
+        let before = self.living(i).item(Slot::Body).cloned();
+        self.sulfur_set_content(i, Stack { count: 1, ..held.clone() });
+        // A block in place of another changes it at once; the next tick's equipment check does
+        // the same again.
+        if before.is_some() {
+            SulfurCube.body_item_changed(self, i, before.as_ref());
+        }
         true
     }
+
+    /// `setItemSlotAndDropWhenKilled(BODY, stack)`.
+    fn sulfur_set_content(&mut self, i: usize, stack: Stack) {
+        self.mob_set_item_slot(i, Slot::Body, Some(stack));
+        self.mob_set_guaranteed_drop(i, Slot::Body);
+        self.mob_mut(i).persistent = true;
+    }
+
+    /// `matchingArchetypes`: those whose item tag holds the block.
+    fn sulfur_archetypes(&self, stack: Option<&Stack>) -> Vec<&'static Archetype> {
+        let Some(item) = stack.and_then(|s| self.p.data.item(&s.item)) else { return Vec::new() };
+        ARCHETYPES
+            .iter()
+            .filter(|a| item.tags.iter().any(|t| t.strip_prefix(ARCHETYPE_TAG) == Some(a.name)))
+            .collect()
+    }
+
+    /// `canExplode`: a cube with an explosive block, not lit yet.
+    fn sulfur_can_explode(&self, i: usize) -> bool {
+        let s = &self.cube(i).sulfur;
+        s.explosion.is_some() && s.fuse < 0 && self.is_alive(i)
+    }
+
+    /// `primeTime(imminent)`: lights its fuse, a short one drawn by chance when an explosion did
+    /// it, and nothing hurts it from then on. Returns whether it was lit.
+    fn sulfur_prime(&mut self, i: usize, imminent: bool) -> bool {
+        let Some(data) = self.cube(i).sulfur.explosion else { return false };
+        if !self.is_alive(i) || !self.tnt_explodes() || self.cube(i).sulfur.fuse >= 0 {
+            return false;
+        }
+        let fuse = if imminent {
+            let p = self.entities[i].block_pos();
+            self.chance(p, "a sulfur cube lit by an explosion has a fuse drawn by chance");
+            // RANDOM: `PrimedTnt.getRandomShortFuse(fuse, this.getRandom())`.
+            self.entities[i].random.next_int((data.fuse / 4).max(1)) + data.fuse / 8
+        } else {
+            data.fuse
+        };
+        self.living_mut(i).invulnerable = true;
+        self.cube_mut(i).sulfur.fuse = fuse;
+        // `makeSound(TNT_PRIMED)`.
+        self.voice_pitch(i);
+        self.entity_event(i, GameEvent::PrimeFuse, None);
+        true
+    }
+
+    /// `FlintAndSteelDispenseItemBehavior.tryIgniteExplosiveEntities`: the first sulfur cube in
+    /// `pos` that can explode is lit. Returns whether there was one.
+    pub(crate) fn light_sulfur_cube_in(&mut self, pos: Pos) -> bool {
+        let (x, y, z) = (pos.x as f64, pos.y as f64, pos.z as f64);
+        let area = [x, y, z, x + 1.0, y + 1.0, z + 1.0];
+        let found = self.entities_in(&area, |e| matches!(&e.kind, EntityKind::Living(l) if l.id == "minecraft:sulfur_cube"));
+        let Some(i) = found.into_iter().find(|&j| self.sulfur_can_explode(j)) else { return false };
+        self.sulfur_prime(i, false);
+        true
+    }
+
+    /// `tickFuse`: the fuse burns down, and at its end the cube explodes and is gone. A cube
+    /// whose block has no explosion goes on.
+    fn sulfur_tick_fuse(&mut self, i: usize) {
+        let s = &mut self.cube_mut(i).sulfur;
+        if s.fuse > 0 {
+            s.fuse -= 1;
+        }
+        let (Some(data), 0) = (s.explosion, s.fuse) else { return };
+        self.drop_leash(i);
+        self.living_mut(i).dead = true;
+        if self.tnt_explodes() {
+            use crate::explosion::{Calculator, Interaction};
+            let interaction = if self.rule_on("mob_griefing", true) { Interaction::Tnt } else { Interaction::None };
+            let calc = (self.entities[i].portal_cooldown > 0).then_some(Calculator::UsedPortal);
+            let [x, y, z] = self.entities[i].pos;
+            let at = [x, y + self.entities[i].size().1 as f64 * 0.0625, z];
+            self.explode(Some(i), None, calc, at, data.power as f32, data.causes_fire, interaction);
+        }
+        // `triggerOnDeathMobEffects`, which `remove_entity` runs too, then `discard`.
+        self.remove_entity(i);
+    }
+
+    /// `applyContactDamage`: a hot block burns what the cube touches, as the cube's doing only
+    /// for a player.
+    fn sulfur_contact_damage(&mut self, i: usize, other: usize) {
+        let uid = self.entities[i].uid;
+        let target = self.entities[other].uid;
+        for d in self.cube(i).sulfur.contact.clone() {
+            let Some(j) = self.index_of(target) else { return };
+            let by = (d.attribute_to_source || self.is_player(j)).then_some(uid);
+            self.hurt_with(j, &DamageSource { kind: d.kind, direct: by, causing: by, at: None }, d.amount);
+        }
+    }
+
+    /// `ServerPlayer.getKnownSpeed`: the movement its client sends, which is none while it
+    /// stands; on a vehicle no player steers, how far that vehicle went last tick.
+    fn player_known_speed(&self, player: usize) -> [f64; 3] {
+        let Some(v) = self.entities[player].vehicle.and_then(|v| self.index_of(v)) else { return [0.0; 3] };
+        let steered = match self.entities[v].kind {
+            // `AbstractBoat.getControllingPassenger`: the first passenger.
+            EntityKind::Boat(_) => {
+                let first = self.entities[v].passengers.first().and_then(|&u| self.index_of(u));
+                first.is_some_and(|j| self.is_player(j))
+            }
+            _ => self.is_mob(v) && self.mob_kind(v).controlling_player(self, v).is_some(),
+        };
+        if steered { [0.0; 3] } else { self.entities[v].last_known_speed }
+    }
+
+    /// `playerPush` of cube `cube` by `player`, whose vehicle went `speed` last tick, for tests.
+    #[doc(hidden)]
+    pub fn sulfur_push_at_speed(&mut self, cube: u64, player: u64, speed: [f64; 3]) {
+        let (Some(i), Some(j)) = (self.index_of(cube), self.index_of(player)) else { return };
+        if let Some(v) = self.entities[j].vehicle.and_then(|v| self.index_of(v)) {
+            self.entities[v].last_known_speed = speed;
+        }
+        self.sulfur_player_push(i, j);
+    }
+
+    /// `playerPush`: a player (or what it rides) walking into a cube with a block shoves it
+    /// ahead by how fast it goes, and is burnt by a hot one.
+    pub(crate) fn sulfur_player_push(&mut self, i: usize, player: usize) {
+        if !self.sulfur_has_body_item(i) {
+            return;
+        }
+        let riding = self.entities[player].vehicle.is_some();
+        let root = self.root_vehicle(&self.entities[player]);
+        let pusher = self.index_of(root).unwrap_or(player);
+        let (c, p) = (self.entities[i].pos, self.entities[pusher].pos);
+        let (dx, dz) = (c[0] - p[0], c[2] - p[2]);
+        let top = c[1] + self.entities[i].size().1 as f64;
+        let pusher_top = p[1] + self.entities[pusher].size().1 as f64;
+        if (dx * dx + dz * dz).sqrt() >= 1.3f32 as f64 || p[1] > top || pusher_top <= c[1] {
+            return;
+        }
+        let resistance = self.living(i).attributes.value("minecraft:knockback_resistance");
+        let knockback = (1.0 - resistance).max(0.0);
+        let dir = normalize([dx, 0.0, dz]).map(|v| v * knockback);
+        let scale = if riding { 0.16f32 } else { 0.3f32 };
+        let v = self.player_known_speed(player);
+        let speed = ((v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt() * 2.0 * scale as f64).clamp(0.0, 0.5);
+        let up = if self.entities[i].on_ground { knockback * 0.3f32 as f64 } else { 0.0 };
+        let push = [dir[0] * speed, up * speed, dir[2] * speed];
+        let (threshold, cooldown) = self.cube(i).sulfur.push_sound;
+        let s = &mut self.cube_mut(i).sulfur;
+        let len = push[0] * push[0] + push[1] * push[1] + push[2] * push[2];
+        if len > (threshold * threshold) as f64 && s.push_sound_cooldown <= 0 {
+            s.push_sound_cooldown = (cooldown * 20.0) as i32;
+        }
+        let vel = &mut self.entities[i].vel;
+        for k in 0..3 {
+            vel[k] += push[k];
+        }
+        self.sulfur_contact_damage(i, player);
+    }
+
+    /// `bucketMobPickup` with a bucket: the filled bucket, with the cube's age and its block.
+    fn sulfur_bucket(&mut self, i: usize) -> Stack {
+        let mut data = super::fish::bucket_default_data(self, i);
+        let m = self.mob(i);
+        data.insert("age".to_string(), Nbt::Int(m.age));
+        data.insert("age_locked".to_string(), Nbt::Byte(m.age_locked as i8));
+        let mut comps = std::collections::HashMap::new();
+        comps.insert("minecraft:bucket_entity_data".to_string(), Nbt::Compound(data));
+        if let Some(body) = self.living(i).item(Slot::Body) {
+            // `ItemStackTemplate` leaves out a count of 1.
+            if let Nbt::Compound(mut st) = crate::held::stack_to_nbt(body) {
+                st.remove("count");
+                comps.insert("minecraft:sulfur_cube_content".to_string(), Nbt::Compound(st));
+            }
+        }
+        let mut bucket = self.stack_of("minecraft:sulfur_cube_bucket");
+        bucket.components = Some(to_snbt(&Nbt::Compound(comps)));
+        bucket
+    }
+}
+
+/// `Vec2.rotate`.
+fn rotate(v: [f32; 2], angle: f32) -> [f32; 2] {
+    let (c, s) = (cos(angle as f64), sin(angle as f64));
+    [v[0] * c - v[1] * s, v[1] * c + v[0] * s]
+}
+
+fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+/// `applyHorizontalHitAngleScale`: aiming beside the cube turns the hit further aside.
+fn horizontal_hit_angle(angle: [f32; 2], eye: [f64; 3], aim: [f64; 3], center: [f64; 3]) -> [f32; 2] {
+    let to = normalize(sub(center, eye));
+    let diff = (aim[0] * to[2] - aim[2] * to[0]).atan2(aim[0] * to[0] + aim[2] * to[2]) as f32;
+    rotate(angle, diff * 1.6)
+}
+
+/// `applyVerticalHitAnglePowerTransfer`: aiming low lifts it more, aiming high drives it on.
+fn vertical_hit_power(power: [f32; 2], eye: [f64; 3], aim: [f64; 3], center: [f64; 3], height: f32) -> [f32; 2] {
+    let half = (0.5 * height) as f64;
+    let top = normalize(sub([center[0], center[1] + half, center[2]], eye))[1];
+    let bottom = normalize(sub([center[0], center[1] - half, center[2]], eye))[1];
+    // `Mth.clampedMap(aim.y, top, bottom, -1.0, 1.0)`.
+    let f = (aim[1] - top) / (bottom - top);
+    let factor = if f < 0.0 {
+        -1.0
+    } else if f > 1.0 {
+        1.0
+    } else {
+        -1.0 + f * 2.0
+    } as f32;
+    let mut ratio = (factor * 0.5).abs();
+    if factor < 0.0 {
+        ratio = -ratio;
+    }
+    [power[0] * (1.0 - ratio), power[1] * (1.0 + ratio)]
+}
+
+/// `applyVerticalPositionAnglePowerRotation`: a hit from above or below turns the power with it,
+/// never past either of the `original` powers.
+fn vertical_position_power(power: [f32; 2], original: (f32, f32), attacker: [f64; 3], target: [f64; 3]) -> [f32; 2] {
+    let d = sub(target, attacker);
+    let angle = (-d[1]).atan2((d[0] * d[0] + d[2] * d[2]).sqrt()) as f32;
+    let out = rotate(power, -angle * 0.8);
+    let h = if original.0 > 0.0 { out[0].abs() / original.0 } else { 0.0 };
+    let v = if original.1 > 0.0 { out[1].abs() / original.1 } else { 0.0 };
+    let max = h.max(v);
+    if max > 1.0 { out.map(|p| p * (1.0 / max)) } else { out }
 }
 
 /// `SulfurCube.isSwallowableItem`.
@@ -216,19 +558,18 @@ impl MobKind for SulfurCube {
         false
     }
 
-    /// `SulfurCube.tick`: the fuse and priming on power come before `AbstractCubeMob.tick`;
-    /// with no archetype there is no explosion data, so neither does anything.
+    /// `SulfurCube.tick`: the fuse and priming on power come before `AbstractCubeMob.tick`.
     fn tick_pre(&self, sim: &mut Sim, i: usize) {
-        let s = &mut sim.cube_mut(i).sulfur;
-        if s.fuse > 0 {
-            s.fuse -= 1;
+        sim.sulfur_tick_fuse(i);
+        if !sim.entities[i].alive {
+            return;
         }
-        if sim.sulfur_has_body_item(i) {
-            let p = sim.entities[i].block_pos();
-            sim.note(
-                p,
-                "a sulfur cube's swallowed block (its archetype's physics, explosion, contact damage, knockback, and the goals it drops) is not copied",
-            );
+        // `primeWhenOnPoweredPosition`.
+        if sim.sulfur_can_explode(i) {
+            let here = sim.entities[i].block_pos();
+            if sim.best_own_or_neighbour_signal(here) != 0 {
+                sim.sulfur_prime(i, false);
+            }
         }
         sim.cube_tick_pre(i);
     }
@@ -262,15 +603,223 @@ impl MobKind for SulfurCube {
         Some(1.0)
     }
 
-    /// `SulfurCube.hurtServer`: with a body item, damage of
-    /// `#sulfur_cube_with_block_immune_to` only knocks it back.
+    /// `SulfurCube.hurtServer`: with a body item, fire (or a burning arrow) and explosions light
+    /// an explosive block, and damage of `#sulfur_cube_with_block_immune_to` only knocks it back.
     fn hurt(&self, sim: &mut Sim, i: usize, src: &DamageSource, amount: f32) -> bool {
-        if sim.sulfur_has_body_item(i) && src.is("minecraft:sulfur_cube_with_block_immune_to") {
-            let p = sim.entities[i].block_pos();
-            sim.note(p, "a sulfur cube with a swallowed block is only knocked back, by its archetype, which is not copied");
-            return true;
+        if sim.sulfur_has_body_item(i) {
+            if sim.sulfur_can_explode(i) {
+                let burning_arrow = src
+                    .direct
+                    .and_then(|u| sim.index_of(u))
+                    .is_some_and(|j| matches!(sim.entities[j].kind, EntityKind::Arrow { .. }) && sim.on_fire(j));
+                if src.is("minecraft:is_fire") || burning_arrow {
+                    sim.sulfur_prime(i, false);
+                } else if src.is("minecraft:is_explosion") {
+                    sim.sulfur_prime(i, true);
+                }
+            }
+            if src.is("minecraft:sulfur_cube_with_block_immune_to") {
+                if !src.is("minecraft:no_knockback") {
+                    sim.deal_default_knockback(i, src, amount);
+                }
+                return true;
+            }
         }
         sim.living_hurt_server(i, src, amount)
+    }
+
+    /// `SulfurCube.knockback`: with a body item and something behind the damage, its archetype's
+    /// powers, turned by where the attacker stands and aims, and grown by the damage's root.
+    fn knockback(
+        &self,
+        sim: &mut Sim,
+        i: usize,
+        power: f64,
+        dir: [f64; 2],
+        src: &DamageSource,
+        damage: f32,
+        from_effect: bool,
+    ) -> bool {
+        if !sim.sulfur_has_body_item(i) {
+            return false;
+        }
+        let Some(uid) = src.causing else { return false };
+        let Some(a) = sim.entities.iter().position(|e| e.uid == uid) else { return false };
+        let original = sim.cube(i).sulfur.knockback;
+        let feet = sim.entities[a].pos;
+        let eye = [feet[0], sim.eye_y(a), feet[2]];
+        let aim = normalize(sim.look_angle(a));
+        let b = sim.entities[i].aabb();
+        let center = [(b[0] + b[3]) / 2.0, (b[1] + b[4]) / 2.0, (b[2] + b[5]) / 2.0];
+        let angle = horizontal_hit_angle([dir[0] as f32, dir[1] as f32], eye, aim, center);
+        let height = sim.entities[i].size().1;
+        let p = vertical_hit_power([original.0, original.1], eye, aim, center, height);
+        let [mut across, mut up] = vertical_position_power(p, original, feet, sim.entities[i].pos);
+        let factor = damage.sqrt() * if from_effect { power as f32 * 0.25 } else { 1.0 };
+        let resistance = sim.living(i).attributes.value("minecraft:knockback_resistance");
+        let taken = (1.0 - resistance) as f32;
+        across = across * factor * taken * 0.4;
+        up = up * factor * taken;
+        let across = across.clamp(-128.0, 128.0) as f64;
+        let up = up.clamp(-128.0, 128.0) as f64;
+        let d = normalize([angle[0] as f64, 0.0, angle[1] as f64]);
+        let v = &mut sim.entities[i].vel;
+        *v = [v[0] - d[0] * across, v[1] + up * 1.2, v[2] - d[2] * across];
+        true
+    }
+
+    /// `SulfurCube.collectEquipmentChanges`: with a block its goals go, without one they come
+    /// back; the old block's archetype comes off and the new one's goes on.
+    fn body_item_changed(&self, sim: &mut Sim, i: usize, before: Option<&Stack>) {
+        let now = sim.living(i).item(Slot::Body).cloned();
+        if before == now.as_ref() {
+            return;
+        }
+        if now.is_some() {
+            sim.remove_goals(i, crate::mob::Selector::Goals, |_| true);
+            sim.mob_set_speed(i, 0.0);
+        } else {
+            self.register_goals(sim, i);
+        }
+        if now.is_some() && !sim.p.data.items.iter().any(|it| it.tags.iter().any(|t| t.starts_with(ARCHETYPE_TAG))) {
+            let p = sim.entities[i].block_pos();
+            sim.note(p, "the game data has no sulfur_cube_archetype item tags, so a sulfur cube's block gives it nothing; dump the data again");
+        }
+        for a in sim.sulfur_archetypes(before) {
+            for (attr, m) in a.modifiers() {
+                sim.living_mut(i).attributes.remove_modifier(attr, &m.id);
+            }
+        }
+        let s = &mut sim.cube_mut(i).sulfur;
+        s.floats = false;
+        s.explosion = None;
+        s.contact.clear();
+        s.knockback = DEFAULT_KNOCKBACK;
+        s.push_sound = DEFAULT_PUSH_SOUND;
+        for a in sim.sulfur_archetypes(now.as_ref()) {
+            let s = &mut sim.cube_mut(i).sulfur;
+            s.floats |= a.buoyant;
+            s.explosion = a.explosion.or(s.explosion);
+            s.contact.extend(a.contact);
+            s.knockback = a.knockback;
+            s.push_sound = a.push_sound;
+            for (attr, m) in a.modifiers() {
+                sim.living_mut(i).attributes.add_modifier(attr, m);
+            }
+        }
+    }
+
+    /// `SulfurCube.maxUpStep`: a cube with a block steps up nothing.
+    fn max_up_step(&self, sim: &Sim, i: usize) -> Option<f32> {
+        sim.sulfur_has_body_item(i).then_some(0.0)
+    }
+
+    fn omnidirectional_air_mover(&self, sim: &Sim, i: usize) -> bool {
+        sim.sulfur_has_body_item(i)
+    }
+
+    fn can_freeze(&self, sim: &Sim, i: usize) -> bool {
+        !sim.sulfur_has_body_item(i)
+    }
+
+    fn breathes_under_water(&self, sim: &Sim, i: usize) -> Option<bool> {
+        sim.sulfur_has_body_item(i).then_some(true)
+    }
+
+    /// `SulfurCube.getFluidJumpThreshold`: a fifth of its height.
+    fn fluid_jump_threshold(&self, sim: &Sim, i: usize) -> Option<f64> {
+        Some(sim.entities[i].size().1 as f64 * 0.2)
+    }
+
+    /// `SulfurCube.travelInFluid`: a buoyant block bobs it up to the surface.
+    fn after_travel_in_fluid(&self, sim: &mut Sim, i: usize) {
+        if !sim.sulfur_has_body_item(i) || !sim.cube(i).sulfur.floats {
+            return;
+        }
+        let bob = 0.2f32 * sin((sim.entities[i].ticks as f32 * 0.4f32) as f64);
+        let e = &sim.entities[i];
+        let depth = if e.in_water > 0.0 { e.in_water } else { e.in_lava };
+        let immersion = depth - e.size().1 as f64 * 0.2 + bob as f64;
+        if immersion > 0.0 {
+            sim.entities[i].vel[1] += immersion.min(1.0) * 0.04f32 as f64;
+        }
+    }
+
+    /// `SulfurCube.doPush`: what it bumps into is burnt by a hot block.
+    fn after_do_push(&self, sim: &mut Sim, i: usize, other: usize) {
+        sim.sulfur_contact_damage(i, other);
+    }
+
+    /// `SulfurCube.applyImplicitComponent`: the block a bucket kept.
+    fn apply_item_component(&self, sim: &mut Sim, i: usize, key: &str, value: &Nbt) -> bool {
+        if key != "minecraft:sulfur_cube_content" {
+            return false;
+        }
+        if let Some(st) = sim.stack_from_nbt(value) {
+            sim.sulfur_set_content(i, st);
+        }
+        true
+    }
+
+    /// `SulfurCube.mobInteract`: slime balls grow a baby; flint and steel or a fire charge lights
+    /// an explosive block; shears take the block out; a block is swallowed; a bucket scoops the
+    /// cube up. A lit cube does nothing.
+    fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
+        let held = sim.living(player).item(hand).cloned();
+        let is = |id: &str| held.as_ref().is_some_and(|s| s.item == id);
+        if sim.living(i).is_baby() {
+            let food = held.as_ref().is_some_and(|s| item_in_tag(sim, s, "minecraft:sulfur_cube_food"));
+            if !food || sim.mob(i).age_locked {
+                return sim.ageable_mob_interact(i, player, hand);
+            }
+            let age = sim.mob(i).age;
+            sim.use_player_item(player, hand);
+            // `getSpeedUpSecondsWhenFeeding(-age)`.
+            sim.mob_age_up(i, ((-age / 20) as f32 * 0.1) as i32, true);
+            sim.voice_pitch(i);
+            return true;
+        }
+        if sim.cube(i).sulfur.fuse >= 0 {
+            return false;
+        }
+        let flint = is("minecraft:flint_and_steel");
+        if (flint || is("minecraft:fire_charge")) && sim.sulfur_can_explode(i) {
+            if !sim.tnt_explodes() {
+                return false;
+            }
+            sim.sulfur_prime(i, false);
+            if !flint {
+                sim.use_player_item(player, hand);
+            } else if !sim.is_creative(player) {
+                sim.mob_hurt_equipment(player, hand, 1);
+            }
+            return true;
+        }
+        if is("minecraft:shears") && sim.sulfur_has_body_item(i) {
+            self.shear(sim, i, held.as_ref());
+            let (at, by) = (sim.entities[i].pos, sim.entities[player].uid);
+            sim.game_event(GameEvent::Shear, at, Context::of(Some(Source::Entity(by)), None));
+            if !sim.is_creative(player) {
+                sim.mob_hurt_equipment(player, hand, 1);
+            }
+            return true;
+        }
+        if let Some(st) = held.as_ref().filter(|s| swallowable(sim, s)) {
+            if !sim.sulfur_cube_equip_item(i, st) {
+                return false;
+            }
+            sim.use_player_item(player, hand);
+            sim.entity_event(i, GameEvent::EntityInteract, None);
+            return true;
+        }
+        if is("minecraft:bucket") && sim.is_alive(i) {
+            let bucket = sim.sulfur_bucket(i);
+            sim.player_fill_held(player, hand, bucket);
+            sim.drop_leash(i);
+            sim.remove_entity(i);
+            return true;
+        }
+        sim.ageable_mob_interact(i, player, hand)
     }
 
     fn on_remove(&self, sim: &mut Sim, i: usize) {

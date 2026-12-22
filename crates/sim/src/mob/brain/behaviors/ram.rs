@@ -278,9 +278,12 @@ impl Task for RamTarget {
                 let level = |id: &str| sim.living(me).effect(id).map_or(0, |e| e.amplifier + 1);
                 let boost = 0.25f32 * (level("minecraft:speed") - level("minecraft:slowness")) as f32;
                 let factor = (sim.living(me).speed * 1.65).clamp(0.2, 3.0) + boost;
-                // `applyItemBlocking`: no shield blocks here, so the full factor.
-                let force = factor as f64 * (self.rammer.knockback_force)(sim, me);
-                sim.living_knockback(j, force, self.ram_direction[0], self.ram_direction[2]);
+                let src = DamageSource { kind: "minecraft:mob_attack", ..src };
+                // A blocking target takes half the knockback; blocking it wears the shield again.
+                let blocking = if sim.apply_item_blocking(j, &src, dmg) > 0.0 { 0.5f32 } else { 1.0 };
+                let force = (blocking * factor) as f64 * (self.rammer.knockback_force)(sim, me);
+                let [xd, _, zd] = self.ram_direction;
+                sim.living_knockback(j, force, xd, zd, &src, dmg, false);
             }
             self.finish_ram(sim, me);
         } else if Self::rammed_horn_breaking_block(sim, me) {

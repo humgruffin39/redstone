@@ -322,7 +322,7 @@ macro_rules! skeleton_kind {
                 }
             }
 
-            fn can_freeze(&self) -> bool {
+            fn can_freeze(&self, _sim: &Sim, _i: usize) -> bool {
                 $v != Variant::Skeleton
             }
 

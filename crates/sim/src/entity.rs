@@ -139,6 +139,10 @@ pub struct Entity {
     pub(crate) in_lava: f64,
     /// Where it was when its tick began (`Entity.oldPosition`).
     pub(crate) old_pos: [f64; 3],
+    /// `lastKnownSpeed` and `lastKnownPosition` (`computeSpeed`): how far it went over the last
+    /// tick.
+    pub(crate) last_known_speed: [f64; 3],
+    pub(crate) last_known_pos: Option<[f64; 3]>,
     /// `movementThisTick` and `finalMovementsThisTick`.
     pub(crate) moves: Vec<crate::inside::Movement>,
     pub(crate) last_moves: Vec<crate::inside::Movement>,
@@ -579,6 +583,8 @@ impl Sim {
             in_water: 0.0,
             in_lava: 0.0,
             old_pos: pos,
+            last_known_speed: [0.0; 3],
+            last_known_pos: None,
             moves: Vec::new(),
             last_moves: Vec::new(),
             portal_cooldown: 0,

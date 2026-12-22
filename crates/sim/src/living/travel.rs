@@ -42,6 +42,11 @@ impl Sim {
 
     /// `maxUpStep`: the `step_height` attribute; nothing else steps up.
     pub(crate) fn max_up_step(&self, i: usize) -> f32 {
+        if self.is_mob(i)
+            && let Some(s) = self.mob_kind(i).max_up_step(self, i)
+        {
+            return s;
+        }
         if self.is_living(i) { self.living(i).attributes.value("minecraft:step_height") as f32 } else { 0.0 }
     }
 
@@ -285,6 +290,10 @@ impl Sim {
             if depth > self.fluid_jump_threshold(i) {
                 self.entities[i].vel[1] += 0.04f32 as f64;
             }
+        }
+        if self.is_mob(i) {
+            let kind = self.mob_kind(i);
+            kind.after_travel_in_fluid(self, i);
         }
     }
 

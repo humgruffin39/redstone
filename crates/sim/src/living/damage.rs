@@ -133,8 +133,12 @@ impl Sim {
         }
         let e = &self.entities[i];
         let l = self.living(i);
+        // `DamageSource.isCreativePlayer`: a creative player's hit gets through too.
+        let creative = src.causing.and_then(|u| self.index_of(u)).is_some_and(|j| self.is_creative(j));
         let base = !e.alive
-            || (l.invulnerable || e.invulnerable_time > 0) && !src.is("minecraft:bypasses_invulnerability")
+            || (l.invulnerable || e.invulnerable_time > 0)
+                && !src.is("minecraft:bypasses_invulnerability")
+                && !creative
             || src.is("minecraft:is_fire") && l.info.fire_immune
             || src.is("minecraft:is_fall") && type_in_tag(&l.id, "minecraft:fall_damage_immune");
         base || self.ench_immune_to_damage(i, src)
@@ -206,48 +210,7 @@ impl Sim {
         }
         let fully_blocked = blocked && damage <= 0.0;
         if took_full && !src.is("minecraft:no_knockback") && !fully_blocked {
-            // `dealDefaultKnockback`: along a projectile's way across
-            // (`calculateHorizontalHurtKnockbackDirection`), else away from where the damage
-            // came from.
-            let (mut xd, mut zd) = (0.0, 0.0);
-            let projectile = src.direct.and_then(|d| self.index_of(d)).filter(|&j| {
-                matches!(
-                    self.entities[j].kind,
-                    EntityKind::Arrow { .. }
-                        | EntityKind::Thrown { .. }
-                        | EntityKind::SmallFireball { .. }
-                        | EntityKind::LargeFireball { .. }
-                        | EntityKind::DragonFireball { .. }
-                        | EntityKind::WitherSkull { .. }
-                        | EntityKind::WindCharge { .. }
-                        | EntityKind::Firework { .. }
-                        | EntityKind::ShulkerBullet(_)
-                        | EntityKind::LlamaSpit
-                        | EntityKind::FishingBobber
-                )
-            });
-            if let Some(j) = projectile {
-                // `FireworkRocketEntity` and `AbstractThrownPotion` push from where they are;
-                // the others along their speed.
-                let potion = matches!(
-                    self.entities[j].kind,
-                    EntityKind::Thrown {
-                        what: crate::projectile::Throwable::SplashPotion | crate::projectile::Throwable::LingeringPotion,
-                        ..
-                    }
-                );
-                let (dx, dz) = if potion || matches!(self.entities[j].kind, EntityKind::Firework { .. }) {
-                    (self.entities[i].pos[0] - self.entities[j].pos[0], self.entities[i].pos[2] - self.entities[j].pos[2])
-                } else {
-                    (self.entities[j].vel[0], self.entities[j].vel[2])
-                };
-                xd = -dx;
-                zd = -dz;
-            } else if let Some(at) = self.source_position(src) {
-                xd = at[0] - self.entities[i].pos[0];
-                zd = at[2] - self.entities[i].pos[2];
-            }
-            self.living_knockback(i, 0.4f32 as f64, xd, zd);
+            self.deal_default_knockback(i, src, damage);
         }
         if self.living(i).dead_or_dying() {
             if !self.check_totem(i, src) {
@@ -277,6 +240,50 @@ impl Sim {
             }
         }
         success
+    }
+
+    /// `LivingEntity.dealDefaultKnockback`: along a projectile's way across
+    /// (`calculateHorizontalHurtKnockbackDirection`), else away from where the damage came from.
+    pub(crate) fn deal_default_knockback(&mut self, i: usize, src: &DamageSource, damage: f32) {
+        let (mut xd, mut zd) = (0.0, 0.0);
+        let projectile = src.direct.and_then(|d| self.index_of(d)).filter(|&j| {
+            matches!(
+                self.entities[j].kind,
+                EntityKind::Arrow { .. }
+                    | EntityKind::Thrown { .. }
+                    | EntityKind::SmallFireball { .. }
+                    | EntityKind::LargeFireball { .. }
+                    | EntityKind::DragonFireball { .. }
+                    | EntityKind::WitherSkull { .. }
+                    | EntityKind::WindCharge { .. }
+                    | EntityKind::Firework { .. }
+                    | EntityKind::ShulkerBullet(_)
+                    | EntityKind::LlamaSpit
+                    | EntityKind::FishingBobber
+            )
+        });
+        if let Some(j) = projectile {
+            // `FireworkRocketEntity` and `AbstractThrownPotion` push from where they are;
+            // the others along their speed.
+            let potion = matches!(
+                self.entities[j].kind,
+                EntityKind::Thrown {
+                    what: crate::projectile::Throwable::SplashPotion | crate::projectile::Throwable::LingeringPotion,
+                    ..
+                }
+            );
+            let (dx, dz) = if potion || matches!(self.entities[j].kind, EntityKind::Firework { .. }) {
+                (self.entities[i].pos[0] - self.entities[j].pos[0], self.entities[i].pos[2] - self.entities[j].pos[2])
+            } else {
+                (self.entities[j].vel[0], self.entities[j].vel[2])
+            };
+            xd = -dx;
+            zd = -dz;
+        } else if let Some(at) = self.source_position(src) {
+            xd = at[0] - self.entities[i].pos[0];
+            zd = at[2] - self.entities[i].pos[2];
+        }
+        self.living_knockback(i, 0.4f32 as f64, xd, zd, src, damage, false);
     }
 
     /// `getVoicePitch`: two draws from the entity's own generator, for a sound nobody hears.
@@ -446,10 +453,24 @@ impl Sim {
         self.ench_damage_protection(i, src)
     }
 
-    /// `LivingEntity.knockback`.
-    pub(crate) fn living_knockback(&mut self, i: usize, power: f64, xd: f64, zd: f64) {
-        if self.is_mob(i) && !self.mob_kind(i).takes_knockback(self, i) {
-            return;
+    /// `LivingEntity.knockback(power, xd, zd, source, damage, comesFromEffect)`: `from_effect`
+    /// marks the extra knockback of an attack (`causeExtraKnockback`).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn living_knockback(
+        &mut self,
+        i: usize,
+        power: f64,
+        xd: f64,
+        zd: f64,
+        src: &DamageSource,
+        damage: f32,
+        from_effect: bool,
+    ) {
+        if self.is_mob(i) {
+            let kind = self.mob_kind(i);
+            if !kind.takes_knockback(self, i) || kind.knockback(self, i, power, [xd, zd], src, damage, from_effect) {
+                return;
+            }
         }
         let power = power * (1.0 - self.living(i).attributes.value("minecraft:knockback_resistance"));
         if power <= 0.0 {

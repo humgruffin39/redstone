@@ -247,6 +247,13 @@ impl Sim {
         best
     }
 
+    /// `SignalGetter.getBestOwnOrNeighbourSignal`.
+    pub(crate) fn best_own_or_neighbour_signal(&self, pos: Pos) -> i32 {
+        let s = self.get(pos);
+        let own = if self.signal_source(s) { self.own_signal(s, pos) } else { 0 };
+        self.best_neighbor_signal(pos).max(own)
+    }
+
     /// `SignalGetter.getControlInputSignal`: a diode's side input.
     pub(crate) fn control_input_signal(&self, pos: Pos, dir: Dir, only_diodes: bool) -> i32 {
         let s = self.get(pos);

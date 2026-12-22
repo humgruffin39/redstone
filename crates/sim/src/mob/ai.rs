@@ -491,7 +491,7 @@ impl Sim {
             } / 2.0;
             if knockback > 0.0 && self.index_of(self.entities[j].uid).is_some() && self.is_living(j) {
                 let y = self.living(i).y_rot * (std::f32::consts::PI / 180.0);
-                self.living_knockback(j, knockback as f64, sin(y as f64) as f64, -cos(y as f64) as f64);
+                self.living_knockback(j, knockback as f64, sin(y as f64) as f64, -cos(y as f64) as f64, &src, dmg, true);
                 let v = &mut self.entities[i].vel;
                 v[0] *= 0.6;
                 v[2] *= 0.6;

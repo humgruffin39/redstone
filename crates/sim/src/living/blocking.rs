@@ -197,7 +197,7 @@ impl Sim {
     /// `LivingEntity.blockedByItem` of attacker `a` whose hit defender `d` blocked: a ravager
     /// stuns itself or throws hard, an adult hoglin or zoglin throws; any other pushes the
     /// defender (`knockback(0.5)`) unless the block took it all.
-    fn blocked_by_item(&mut self, a: usize, d: usize, _src: &DamageSource, _damage: f32, fully: bool) {
+    fn blocked_by_item(&mut self, a: usize, d: usize, src: &DamageSource, damage: f32, fully: bool) {
         let (ua, ud) = (self.entities[a].uid, self.entities[d].uid);
         match self.living(a).info.id {
             "minecraft:ravager" => self.ravager_blocked_by_item(ua, ud),
@@ -206,7 +206,7 @@ impl Sim {
                 if !fully {
                     let (xd, zd) =
                         (self.entities[d].pos[0] - self.entities[a].pos[0], self.entities[d].pos[2] - self.entities[a].pos[2]);
-                    self.living_knockback(d, 0.5, xd, zd);
+                    self.living_knockback(d, 0.5, xd, zd, src, damage, false);
                 }
             }
         }

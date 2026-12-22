@@ -268,11 +268,13 @@ impl Sim {
     }
 
     /// `playerTouch` of cube mob `i` by player `player`, from the player's own tick: it hurts
-    /// the player if it can (`dealDamage`). A sulfur cube's `playerPush` scales its push by how
-    /// fast the player's client says it moves, which here is not at all: it pushes nothing.
+    /// the player if it can (`dealDamage`); a sulfur cube with a block is pushed along instead.
     pub(crate) fn cube_player_touch(&mut self, i: usize, player: usize) {
         if self.cube_can_deal_damage(i) {
             self.cube_deal_damage(i, player);
+        }
+        if self.cube(i).cube == CubeType::SulfurCube {
+            self.sulfur_player_push(i, player);
         }
     }
 
