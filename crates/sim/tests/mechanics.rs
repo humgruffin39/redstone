@@ -1658,3 +1658,177 @@ fn sand_falling_into_the_void_drops_after_a_hundred_ticks() {
     t.sim.run(1);
     assert_eq!(entity_names(&t), ["item:sand"]);
 }
+
+/// Walls around a channel from (0, 1, 0) to (3, 1, 0), so that a fluid in it flows one way.
+fn channel(t: &mut T) {
+    for x in -1..=4 {
+        t.put((x, 1, -1), "stone");
+        t.put((x, 1, 1), "stone");
+    }
+    t.put((-1, 1, 0), "stone");
+    t.put((4, 1, 0), "stone");
+}
+
+/// `WaterFluid.beforeDestroyingBlock`: water flowing over a block drops it (`Block.dropResources`),
+/// while lava (`LavaFluid`) only hisses.
+#[test]
+fn flowing_water_washes_out_what_it_breaks_and_lava_burns_it() {
+    for (fluid, drops) in [("water[level=0]", 1), ("lava[level=0]", 0)] {
+        let mut t = T::new(Wires::Vanilla);
+        channel(&mut t);
+        t.place((1, 1, 0), "redstone_wire[east=none,north=none,power=0,south=none,west=none]");
+        t.place((0, 1, 0), fluid);
+        t.sim.run(31);
+        assert!(t.name((1, 1, 0)).starts_with(fluid.split('[').next().unwrap()), "{}", t.name((1, 1, 0)));
+        let dust = |e: &&rdk_sim::Entity| {
+            matches!(&e.kind, rdk_sim::EntityKind::Item { stack, .. } if stack.item == "minecraft:redstone")
+        };
+        assert_eq!(t.sim.entities().iter().filter(dust).count(), drops, "{fluid}");
+    }
+}
+
+/// `LavaFluid.isFastLava` in the Nether: a step every 10 ticks, losing one level a block, where
+/// the overworld's takes 30 and loses two.
+#[test]
+fn lava_in_the_nether_flows_fast_and_far() {
+    for (dimension, delay, next) in
+        [(rdk_sim::Dimension::Overworld, 30, "level=2"), (rdk_sim::Dimension::TheNether, 10, "level=1")]
+    {
+        let mut rules = Rules::detect(&data());
+        rules.set_dimension(&data(), dimension);
+        let mut t = T::with(rules);
+        channel(&mut t);
+        t.place((0, 1, 0), "lava[level=0]");
+        t.sim.run(delay - 1);
+        assert_eq!(t.name((1, 1, 0)), "air", "{dimension:?}");
+        t.sim.run(1);
+        assert!(t.name((1, 1, 0)).contains(next), "{dimension:?}: {}", t.name((1, 1, 0)));
+    }
+}
+
+/// `BucketItem.emptyContents` where `WATER_EVAPORATES`: the bucket empties and no water is left.
+#[test]
+fn a_dispensed_water_bucket_dries_up_in_the_nether() {
+    let mut rules = Rules::detect(&data());
+    rules.set_dimension(&data(), rdk_sim::Dimension::TheNether);
+    let mut t = T::with(rules);
+    t.place((0, 1, 0), "dispenser[facing=east]");
+    t.sim.load_block_entity(Pos::new(0, 1, 0), items("minecraft:water_bucket", 1));
+    t.place((0, 1, 1), "lever[face=floor,facing=east]");
+    t.use_at((0, 1, 1));
+    t.sim.run(5);
+    assert_eq!(t.name((1, 1, 0)), "air");
+    assert_eq!(dispenser_items(&t, (0, 1, 0)), vec![("bucket".to_string(), 1)]);
+}
+
+/// `DaylightDetectorBlock.getTicker` gives none in a dimension without sky light, so an inverted
+/// detector, which would read 15 there, stays as it was put.
+#[test]
+fn a_daylight_detector_does_not_tick_in_the_nether() {
+    let mut rules = Rules::detect(&data());
+    rules.set_dimension(&data(), rdk_sim::Dimension::TheNether);
+    let mut t = T::with(rules);
+    t.put((0, 1, 0), "daylight_detector[inverted=true,power=3]");
+    t.sim.run(41);
+    assert_eq!(t.prop((0, 1, 0), "power"), "3");
+}
+
+/// `FallingBlockEntity.causeFallDamage`: an anvil deals `floor(ceil(fall - 1) * 2)` to the
+/// living entity it lands on, 4 after the 2.5 blocks down to a slab. Sand deals none.
+#[test]
+fn a_falling_anvil_hurts_what_it_lands_on() {
+    for (block, hurts) in [("anvil[facing=north]", true), ("sand", false)] {
+        let mut t = T::new(Wires::Vanilla);
+        let opts = rdk_sim::MobOptions { reason: None, no_ai: true, ..Default::default() };
+        t.put((0, 1, 0), "smooth_stone_slab[type=bottom]");
+        let cow = t.sim.summon_mob("cow", [0.5, 1.5, 0.5], &opts).expect("a cow");
+        t.place((0, 4, 0), block);
+        t.sim.run(25);
+        assert_eq!(t.sim.living_by_id(cow).unwrap().health, if hurts { 6.0 } else { 10.0 }, "{block}");
+    }
+}
+
+/// The game data with one game rule set.
+fn data_with_rule(rule: &str, on: bool) -> GameData {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+    let mut d = GameData::from_json(&std::fs::read_to_string(path).expect("game data")).expect("game data");
+    d.settings.game_rules.insert(rule.into(), on.to_string());
+    d
+}
+
+/// `FallingBlockEntity.tick` drops nothing with `entity_drops` off.
+#[test]
+fn a_broken_falling_block_drops_only_with_entity_drops() {
+    for on in [true, false] {
+        let d = data_with_rule("entity_drops", on);
+        let rules = Rules::detect(&d);
+        let mut sim = Sim::new(Arc::new(d), rules);
+        let id = |sim: &Sim, s: &str| sim.data().id_of(&BlockState::parse(s).unwrap()).unwrap();
+        let (slab, sand) = (id(&sim, "smooth_stone_slab[type=bottom]"), id(&sim, "sand"));
+        sim.put(Pos::new(0, 1, 0), slab);
+        sim.place(Pos::new(0, 3, 0), sand).expect("placeable");
+        sim.run(25);
+        assert_eq!(sim.entities().iter().filter(|e| e.alive).count(), on as usize);
+    }
+}
+
+/// `FlintAndSteelDispenseItemBehavior.execute` sets success first and clears it only for TNT that
+/// is not lit, so flint and steel wears on a block it cannot light.
+#[test]
+fn dispensed_flint_and_steel_wears_with_nothing_to_light() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 1, 0), "dispenser[facing=east]");
+    t.put((1, 1, 0), "stone");
+    t.sim.load_block_entity(Pos::new(0, 1, 0), items("minecraft:flint_and_steel", 1));
+    t.place((0, 1, 1), "lever[face=floor,facing=east]");
+    t.use_at((0, 1, 1));
+    t.sim.run(5);
+    let held = match t.sim.block_entity(Pos::new(0, 1, 0)).map(|b| &b.data) {
+        Some(rdk_sim::world::Data::Container(inv)) => inv.items.iter().flatten().next().cloned(),
+        _ => None,
+    };
+    assert_eq!(held.and_then(|s| s.components).as_deref(), Some("{\"minecraft:damage\":1}"));
+}
+
+/// `DirectionalPlaceContext.canPlace` asks `SnowLayerBlock.canBeReplaced`, true for one layer only.
+#[test]
+fn a_dispensed_shulker_box_replaces_a_single_snow_layer_only() {
+    for (layers, placed) in [(1, true), (2, false)] {
+        let mut t = T::new(Wires::Vanilla);
+        t.place((0, 1, 0), "dispenser[facing=east]");
+        t.put((1, 1, 0), &format!("snow[layers={layers}]"));
+        t.sim.load_block_entity(Pos::new(0, 1, 0), items("minecraft:shulker_box", 1));
+        t.place((0, 1, 1), "lever[face=floor,facing=east]");
+        t.use_at((0, 1, 1));
+        t.sim.run(5);
+        assert_eq!(t.name((1, 1, 0)).starts_with("shulker_box"), placed, "{layers} layers");
+        assert_eq!(dispenser_items(&t, (0, 1, 0)).is_empty(), placed);
+    }
+}
+
+/// `ServerExplosion.canTriggerBlocks`: a breeze's wind charge flips no lever with `mob_griefing`
+/// off, a player's does.
+#[test]
+fn a_breezes_wind_charge_triggers_blocks_only_with_mob_griefing() {
+    for (breeze, griefing, flips) in [(true, true, true), (true, false, false), (false, false, true)] {
+        let d = data_with_rule("mob_griefing", griefing);
+        let rules = Rules::detect(&d);
+        let mut sim = Sim::new(Arc::new(d), rules);
+        let id = |sim: &Sim, s: &str| sim.data().id_of(&BlockState::parse(s).unwrap()).unwrap();
+        let (stone, lever) = (id(&sim, "stone"), id(&sim, "lever[face=floor,facing=north,powered=false]"));
+        for (x, y) in [(3, 1), (3, 2), (2, 0)] {
+            sim.put(Pos::new(x, y, 0), stone);
+        }
+        sim.put(Pos::new(2, 1, 0), lever);
+        let c = sim.summon_breeze_wind_charge([0.5, 1.8, 0.5], [0.5, 0.0, 0.0]);
+        for e in sim.entities_mut_for_tests() {
+            if let rdk_sim::EntityKind::WindCharge { breeze: b, .. } = &mut e.kind {
+                *b = breeze;
+            }
+        }
+        sim.run(20);
+        assert!(!sim.entities().iter().any(|e| e.uid == c && e.alive), "it burst");
+        let on = sim.data().get(sim.get(Pos::new(2, 1, 0)), "powered") == Some("true");
+        assert_eq!(on, flips, "breeze {breeze}, griefing {griefing}");
+    }
+}
