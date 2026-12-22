@@ -590,6 +590,14 @@ fn a_skeleton_trap_springs_on_a_player() {
         .filter(|e| e.uid != h && matches!(&e.kind, EntityKind::Living(l) if l.id == "minecraft:skeleton_horse"))
         .map(|e| e.uid)
         .collect();
+    // Each rider is a full skeleton: `createSkeleton` gives it a helmet if it has none.
+    for u in horses.iter().map(|&o| t.sim.passengers_of(o)[0]).chain([rider[0]]) {
+        let l = t.sim.living_by_id(u).unwrap();
+        let has = |s: rdk_sim::Slot| l.equipment[s as usize].as_ref().map(|s| s.item.clone());
+        assert_eq!(has(rdk_sim::Slot::MainHand).as_deref(), Some("minecraft:bow"));
+        assert!(has(rdk_sim::Slot::Head).is_some());
+        assert!(t.sim.mob_by_id(u).unwrap().persistent);
+    }
     for o in horses {
         assert!(t.state(o).tamed);
         assert!(t.sim.mob_by_id(o).unwrap().persistent);

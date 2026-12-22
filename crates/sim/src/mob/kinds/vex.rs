@@ -68,14 +68,23 @@ impl Sim {
         }
     }
 
+    /// What the vex `vex` keeps.
+    pub fn vex_state(&self, vex: u64) -> Option<VexExt> {
+        let i = self.index_of(vex).filter(|&i| self.is_mob(i))?;
+        self.mob_ext::<VexExt>(i).cloned()
+    }
+
     /// `Vex.isCharging`.
     pub fn vex_charging(&self, vex: u64) -> bool {
         self.index_of(vex).is_some_and(|i| self.vex(i).charging)
     }
 
-    /// `OwnableEntity.getOwner` of a vex, as an index.
-    fn vex_owner(&self, i: usize) -> Option<usize> {
-        self.vex(i).owner.and_then(|u| self.index_of(u)).filter(|&j| self.is_living(j))
+    /// `OwnableEntity.getOwner` of a vex, as an index; none for anything else.
+    pub(crate) fn vex_owner(&self, i: usize) -> Option<usize> {
+        if !self.is_mob(i) {
+            return None;
+        }
+        self.mob_ext::<VexExt>(i)?.owner.and_then(|u| self.index_of(u)).filter(|&j| self.is_living(j))
     }
     // `DifficultyInstance.getSpecialMultiplier` is `Sim::special_multiplier` (mob/classes.rs).
 }

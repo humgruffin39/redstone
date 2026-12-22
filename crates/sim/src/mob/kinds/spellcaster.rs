@@ -336,12 +336,12 @@ fn evoker_summon_vexes(sim: &mut Sim, me: usize) {
         opts.living.y_rot = Some(0.0);
         // `EntityTypes.VEX.create`, `snapTo(pos, 0, 0)`, `finalizeSpawn(MOB_SUMMONED)`.
         let vex = sim.summon_mob("minecraft:vex", at, &opts);
-        // OWNER: `vex.setOwner(Evoker.this)`; `owner` is the evoker's id.
-        let _ = owner;
-        sim.note(pos, "a vex's AI is not copied yet: its finalizeSpawn draws, owner, bound origin and limited life are not");
-        // RANDOM: `20 * (30 + Evoker.this.random.nextInt(90))`, the vex's `setLimitedLife`.
-        let _life = 20 * (30 + sim.entities[me].random.next_int(90));
-        if vex.is_some() {
+        if let Some(vex) = vex {
+            sim.vex_set_owner(vex, Some(owner));
+            sim.vex_set_bound_origin(vex, Some(pos));
+            // RANDOM: `20 * (30 + Evoker.this.random.nextInt(90))`, the vex's `setLimitedLife`.
+            let life = 20 * (30 + sim.entities[me].random.next_int(90));
+            sim.vex_set_limited_life(vex, life);
             sim.game_event_at(GameEvent::EntityPlace, pos, Context::source(Some(Source::Entity(owner))));
         }
     }
@@ -466,9 +466,11 @@ impl MobKind for Evoker {
     }
 
     /// `Evoker.considersEntityAsAlly`: itself, other illagers, and vexes it (or an ally)
-    /// summoned. Vexes keep no owner yet, so only the first two count.
+    /// summoned.
     fn considers_entity_as_ally(&self, sim: &Sim, i: usize, other: usize) -> bool {
-        other == i || illager_ally(sim, other)
+        other == i
+            || illager_ally(sim, other)
+            || sim.vex_owner(other).is_some_and(|owner| owner == i || illager_ally(sim, owner))
     }
 
     /// `Raider.die`, before `LivingEntity`'s.

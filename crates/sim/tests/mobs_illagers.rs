@@ -215,7 +215,8 @@ fn fangs(t: &T) -> usize {
 
 /// `EvokerSummonSpellGoal` (priority 4) comes before the fangs: with a target and no vexes about,
 /// `nextInt(8) + 1 > 0` always holds, so the first spell summons three vexes, a block up and
-/// within two blocks of the evoker. The vex's own AI is not copied yet, which is noted.
+/// within two blocks of the evoker. Each is the evoker's, bound to where it came, and lives
+/// `20 * (30 + nextInt(90))` ticks; owner and vex are allies.
 #[test]
 fn an_evoker_summons_vexes_first() {
     let mut t = T::new();
@@ -230,8 +231,20 @@ fn an_evoker_summons_vexes_first() {
     for v in vexes {
         let p = t.pos(v);
         assert!((p[0] - at[0]).abs() < 3.0 && (p[2] - at[2]).abs() < 3.0, "{p:?}");
+        let s = t.sim.vex_state(v).unwrap();
+        assert_eq!(s.owner, Some(e));
+        let origin = s.bound_origin.expect("an origin");
+        assert!((origin.x as f64 + 0.5 - p[0]).abs() < 0.5 && (origin.z as f64 + 0.5 - p[2]).abs() < 0.5);
+        assert_eq!(origin.y, 2);
+        // It may have had its first tick.
+        let life = s.limited_life_ticks;
+        assert!(s.has_limited_life && (599..=2380).contains(&life) && (life % 20 == 0 || life % 20 == 19), "{life}");
+        let (i, j) = (t.sim.entity_index(e).unwrap(), t.sim.entity_index(v).unwrap());
+        assert!(t.sim.is_allied_to(i, j));
     }
-    assert!(t.noted("vex"));
+    let stray = t.summon("vex", [8.5, 1.0, 8.5]);
+    let (i, j) = (t.sim.entity_index(e).unwrap(), t.sim.entity_index(stray).unwrap());
+    assert!(!t.sim.is_allied_to(i, j), "a vex of nobody's is no ally");
 }
 
 /// `EvokerAttackSpellGoal`: further than 3 off, sixteen fangs in a line toward the target (or

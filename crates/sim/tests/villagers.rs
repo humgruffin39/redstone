@@ -488,3 +488,25 @@ fn a_bench_bed_click_ignores_a_mismatched_foot() {
     assert!(t.sim.use_block(head, Dir::North));
     assert!(t.sim.is_sleeping(i));
 }
+
+/// `Villager.thunderHit`: off peaceful, a struck villager becomes a witch that stays for good and
+/// may join raids, and its bed is free again (`releaseAllPois`).
+#[test]
+fn lightning_turns_a_villager_into_a_witch() {
+    let mut t = T::new(Some(1));
+    let v = t.villager([0.5, 1.0, 0.5], None);
+    let bed = Pos::new(5, 1, 5);
+    t.bed((5, 1, 5));
+    assert_eq!(t.sim.poi_take(|k| k == PoiType::Home, |_, _, _| true, bed, 2), Some(bed));
+    let i = t.idx(v);
+    t.sim.brain_mut(i).set(Memory::Home, MemoryValue::Pos(bed));
+    assert_eq!(t.sim.poi_free_tickets(bed), 0);
+    t.sim.summon_lightning([0.5, 1.0, 0.5], false);
+    t.sim.run(1);
+    assert_eq!((t.count("minecraft:villager"), t.count("minecraft:witch")), (0, 1));
+    assert_eq!(t.sim.poi_free_tickets(bed), 1);
+    let witch = |e: &&rdk_sim::Entity| matches!(&e.kind, EntityKind::Living(l) if l.id == "minecraft:witch");
+    let w = t.sim.entities().iter().find(witch).unwrap().uid;
+    assert!(t.sim.mob_by_id(w).unwrap().persistent);
+    assert!(t.sim.raider_by_id(w).unwrap().can_join_raid);
+}

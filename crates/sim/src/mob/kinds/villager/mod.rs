@@ -2,8 +2,7 @@
 //! profession, level), brain, inventory, food, gossip, trades and golem calls.
 //!
 //! The simulator has no players trading and no biomes: a villager never has a trading player,
-//! and every villager is of the plains type (with a note where the game would ask the biome). Lightning turning a villager into a witch and a
-//! zombie turning it into a zombie villager are not copied.
+//! and every villager is of the plains type (with a note where the game would ask the biome).
 
 mod behaviors;
 mod gossip;
@@ -509,6 +508,13 @@ impl Sim {
         }
     }
 
+    /// `releaseAllPois`.
+    fn villager_release_all_pois(&mut self, i: usize) {
+        for m in [Memory::Home, Memory::JobSite, Memory::PotentialJobSite, Memory::MeetingPoint] {
+            self.villager_release_poi(i, m);
+        }
+    }
+
     /// `wantsToSpawnGolem(timestamp)`: slept within a day and no golem seen lately.
     pub fn villager_wants_to_spawn_golem(&self, i: usize) -> bool {
         let Some(b) = self.brain_of(i) else { return false };
@@ -936,6 +942,22 @@ impl MobKind for Villager {
         sim.mob_finalize_spawn(i, reason);
     }
 
+    /// `Villager.thunderHit`: off peaceful, a struck villager becomes a witch, kept for good, and
+    /// lets go of its points of interest; on peaceful, `Entity.thunderHit`.
+    fn thunder_hit(&self, sim: &mut Sim, i: usize, _bolt: u64) -> bool {
+        if sim.difficulty_id() == 0 {
+            return false;
+        }
+        let Some(w) = sim.mob_convert_to(i, "minecraft:witch", false, false) else { return false };
+        let (from, to) = (sim.entities[i].uid, sim.entities[w].uid);
+        let kind = sim.mob_kind(w);
+        kind.finalize_spawn(sim, w, SpawnReason::Conversion);
+        sim.mob_mut(w).persistent = true;
+        sim.villager_release_all_pois(i);
+        sim.mob_finish_conversion(from, to);
+        true
+    }
+
     /// `Villager.customServerAiStep`: the brain, then one tick in a hundred (from the
     /// villager's generator) a raid check, which only makes it sweat for clients.
     fn custom_server_ai_step(&self, sim: &mut Sim, i: usize) {
@@ -1060,9 +1082,7 @@ impl MobKind for Villager {
                 }
             }
         }
-        for m in [Memory::Home, Memory::JobSite, Memory::PotentialJobSite, Memory::MeetingPoint] {
-            sim.villager_release_poi(i, m);
-        }
+        sim.villager_release_all_pois(i);
     }
 
     fn player_reputation(&self, sim: &Sim, i: usize, player: usize) -> i32 {

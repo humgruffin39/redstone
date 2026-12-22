@@ -1118,10 +1118,6 @@ impl Goal for SkeletonTrapGoal {
         sim.summon_lightning(at, true);
         let Some(skeleton) = SkeletonTrapGoal::create_skeleton(sim, me) else { return };
         sim.entity_start_riding(skeleton, me, false);
-        if !sim.mob(skeleton).kind.copied() {
-            let p = sim.entities[me].block_pos();
-            sim.note(p, "skeletons are not copied yet: the trap's riders sit as plain mobs");
-        }
         for _ in 0..3 {
             let Some(h) = SkeletonTrapGoal::create_horse(sim, me) else { continue };
             let Some(s) = SkeletonTrapGoal::create_skeleton(sim, h) else { continue };
@@ -1810,8 +1806,8 @@ impl Sim {
         }
     }
 
-    /// `SkeletonHorse.setTrap`: turns a skeleton horse into a trap (which lightning makes it in
-    /// a thunderstorm; the simulator has no weather), or back.
+    /// `SkeletonHorse.setTrap`: turns a skeleton horse into a trap (as a thunderstorm makes
+    /// one), or back.
     pub fn horse_set_skeleton_trap(&mut self, horse: u64, trap: bool) {
         let Some(i) = self.index_of(horse) else { return };
         if equine_type(self, i) == Some(EquineType::SkeletonHorse) {
