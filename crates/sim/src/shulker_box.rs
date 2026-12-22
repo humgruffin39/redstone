@@ -245,7 +245,7 @@ impl Sim {
     }
 
     /// `Entity.move(MoverType.SHULKER_BOX, delta)`, with each type's own `move`.
-    fn shulker_box_move(&mut self, i: usize, delta: [f64; 3]) {
+    pub(crate) fn shulker_box_move(&mut self, i: usize, delta: [f64; 3]) {
         match &self.entities[i].kind {
             EntityKind::Attached(_) => self.attached_moved(i, delta),
             EntityKind::Living(l) if l.id == "minecraft:shulker" => {

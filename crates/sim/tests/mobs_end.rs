@@ -714,3 +714,33 @@ fn reeling_in_a_part_wears_the_rod() {
     let rod = t.sim.living_by_id(p).unwrap().item(Slot::MainHand).cloned().unwrap();
     assert_eq!(damage_value(&rod), 5);
 }
+
+/// `onPeekAmountChange` moves what the lid meets by each type's own `move`: a minecart feels the
+/// blocks it comes into at once (`AbstractMinecart.move`), before its next tick, and an item frame
+/// breaks (`BlockAttachedEntity.move`).
+#[test]
+fn an_opening_shulker_pushes_things_their_own_way() {
+    let mut t = T::new();
+    t.put((-1, 1, 0), "stone");
+    // Before the shulker, so each tick ends with the push.
+    let cart = t.sim.summon_minecart("minecart", [1.495, 1.0, 0.5], [0.0; 3]).unwrap();
+    let sh = t.summon("shulker", [0.5, 1.0, 0.5]);
+    t.sim.shulker_set_attach_face(sh, Dir::West);
+    t.put((2, 1, 0), "tripwire");
+    let met = t.until(2000, |t| t.aabb(cart)[3] > 2.0 + 1.0e-6);
+    assert!(met.is_some(), "it peeks and pushes the minecart");
+    let wire = t.sim.data().get(t.sim.get(Pos::new(2, 1, 0)), "powered").unwrap().to_string();
+    assert_eq!(wire, "true", "{:?}", t.aabb(cart));
+
+    let mut t = T::new();
+    t.put((-1, 1, 0), "stone");
+    t.put((1, 1, -1), "stone");
+    let frame = r#"{id:"minecraft:item_frame",block_pos:[I;1,1,0],Facing:3b}"#;
+    let frame = t.sim.load_attached(&rdk_core::nbt::from_snbt(frame).unwrap()).unwrap();
+    let sh = t.summon("shulker", [0.5, 1.0, 0.5]);
+    t.sim.shulker_set_attach_face(sh, Dir::West);
+    let there = |t: &T| t.sim.entities().iter().any(|e| e.uid == frame && e.alive);
+    assert!(there(&t));
+    assert!(t.until(2000, |t| t.sim.shulker_open_amount(sh) == Some(30.0f32 * 0.01)).is_some(), "it peeks");
+    assert!(!there(&t));
+}
