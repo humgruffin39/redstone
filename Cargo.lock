@@ -667,6 +667,7 @@ name = "rdk-sim"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "fastnbt",
  "rdk-core",
  "serde",
  "serde_json",

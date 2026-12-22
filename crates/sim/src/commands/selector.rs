@@ -3,10 +3,11 @@
 use super::args::read_identifier;
 use super::range::Range;
 use super::reader::{CommandError, Parsed, Reader};
+use super::snbt::{matches, read_compound};
 use super::source::Source;
 use crate::Sim;
 use crate::minecart::wrap_degrees;
-use rdk_core::nbt::{Nbt, subset};
+use rdk_core::nbt::Nbt;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Order {
@@ -303,7 +304,7 @@ impl Selector {
             }
             "nbt" => {
                 let inverted = invert(r);
-                self.tests.push(Test::Nbt(super::args::read_compound(r)?, inverted));
+                self.tests.push(Test::Nbt(read_compound(r)?, inverted));
             }
             "scores" => {
                 let mut scores = Vec::new();
@@ -527,13 +528,7 @@ impl Test {
             Test::Tag(tag, not) if tag.is_empty() => e.tags.is_empty() != *not,
             Test::Tag(tag, not) => e.tags.contains(tag) != *not,
             Test::Nbt(want, not) => {
-                let mut have = sim.saved_entity(i);
-                if let (Some(p), Nbt::Compound(m)) = (sim.player_state(i), &mut have)
-                    && let Some(st) = sim.inv_get(i, p.inventory.selected)
-                {
-                    m.insert("SelectedItem".into(), crate::held::stack_to_nbt(&st));
-                }
-                subset(want, &have) != *not
+                matches(want, &sim.entity_tag_to_compare(i)) != *not
             }
             Test::Scores(scores) => {
                 let who = sim.scoreboard_name(i);

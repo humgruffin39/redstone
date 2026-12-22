@@ -209,6 +209,7 @@ fn selectors_filter_sort_and_limit() {
     // From the middle of the block they are 4, 1 and 9 away.
     assert_eq!(count(&mut s, "@e[distance=2..5]"), 1);
     assert_eq!(count(&mut s, "@e[distance=4..]"), 2);
+    assert_eq!(count(&mut s, "@e[distance=5..]"), 1);
     assert_eq!(count(&mut s, "@e[distance=..0.5]"), 0);
     assert_eq!(count(&mut s, "@e[x=9,y=1,z=0,dx=0,dy=0,dz=0]"), 1);
     assert_eq!(count(&mut s, "@e[tag=near,tag=!first]"), 1);
@@ -441,4 +442,160 @@ fn execute_stores_and_compares_scores() {
     let holders = result(&mut s, "scoreboard players list");
     assert_eq!(run(&mut s, "kill @e"), None);
     assert_eq!(result(&mut s, "scoreboard players list"), holders - 1);
+}
+
+/// What a storage holds, in the text form of `to_snbt`.
+fn storage(sim: &Sim, id: &str) -> String {
+    sim.command_storage(id).map_or("none".into(), rdk_core::nbt::to_snbt)
+}
+
+/// Puts a value into the storage `t:v` and gives how it reads back.
+fn value(sim: &mut Sim, text: &str) -> String {
+    assert_eq!(run(sim, &format!("data modify storage t:v v set value {text}")), None, "{text}");
+    let held = storage(sim, "t:v");
+    run(sim, "data remove storage t:v v");
+    held.trim_start_matches("{v:").strip_suffix('}').unwrap().to_string()
+}
+
+#[test]
+fn values_are_read_by_the_game_s_grammar() {
+    let mut s = sim();
+    for (text, held) in [
+        ("5", "5"),
+        ("-5b", "-5b"),
+        ("5 b", "5b"),
+        ("0xFFub", "-1b"),
+        ("0b101", "5"),
+        ("1_000L", "1000L"),
+        ("200ub", "-56b"),
+        ("5si", "5"),
+        ("0xffffffff", "-1"),
+        (".5", "0.5d"),
+        ("1.f", "1f"),
+        ("2e2", "200d"),
+        ("TRUE", "1b"),
+        ("bool(3)", "1b"),
+        ("hello.x", "\"hello.x\""),
+        (r#""a\x41\u0042\n\"'""#, "\"aAB\n\\\"'\""),
+        ("'\"'", "\"\\\"\""),
+        ("[1, 'a', {b:1,},]", "[1,\"a\",{b:1}]"),
+        ("[B;1,2b]", "[B;1b,2b]"),
+        ("[I; 1b, 2s, 3]", "[I;1,2,3]"),
+        ("[L;]", "[L;]"),
+        ("[B, 1]", "[\"B\",1]"),
+        ("uuid('00000001-0002-0003-0004-000500000006')", "[I;1,131075,262149,6]"),
+        ("{a:1,a:2,'b c':{}}", "{a:2,\"b c\":{}}"),
+    ] {
+        assert_eq!(value(&mut s, text), held, "{text}");
+    }
+    for (text, message) in [
+        ("01", "snbt.parser.leading_zero_not_allowed"),
+        ("300b", "snbt.parser.number_parse_failure: 300"),
+        ("-0x1", "snbt.parser.expected_non_negative_number"),
+        ("1__", "snbt.parser.underscore_not_allowed"),
+        ("[B;1s]", "snbt.parser.invalid_array_element_type"),
+        // What does not fit a double is read as a whole number, and the rest is left over.
+        ("1e999", "command.expected.separator"),
+        ("rand(1)", "snbt.parser.no_such_operation: rand/1"),
+        ("{'':1}", "snbt.parser.empty_key"),
+        (r#""\x4""#, "snbt.parser.expected_hex_escape: 2"),
+    ] {
+        assert_eq!(syntax(&mut s, &format!("data modify storage t:v v set value {text}")), message, "{text}");
+    }
+    assert_eq!(syntax(&mut s, "data merge storage t:v 5"), "argument.nbt.expected.compound");
+}
+
+#[test]
+fn data_changes_storage_by_paths() {
+    let mut s = sim();
+    let mut data = |command: &str, expected: i32| assert_eq!(result(&mut s, &format!("data {command}")), expected, "{command}");
+    data("merge storage a {l:[{n:1,k:1b},{n:2}],i:[I;1,2],s:'hello',c:{x:1,y:{z:1}}}", 1);
+    data("merge storage a {c:{y:{w:2}}}", 1);
+    data("get storage a c.y", 2);
+    data("get storage a l", 2);
+    data("get storage a s", 5);
+    data("get storage a l[{n:2}].n 2.6", 5);
+    data("get storage a l[-1].n", 2);
+    data("get storage a i[1]", 2);
+    data("modify storage a l[].n set value 2", 1);
+    data("modify storage a l append value {n:3}", 1);
+    data("modify storage a l prepend value 0", 1);
+    data("modify storage a l insert -2 value 9", 1);
+    data("modify storage a new[{q:1}].r set value 1", 1);
+    data("modify storage a i append value 3.9d", 1);
+    data("modify storage a l[{n:2}] merge value {m:1}", 2);
+    data("modify storage a c.x set from storage a s", 1);
+    data("modify storage a s set string storage a s 1 -1", 1);
+    data("modify storage a t append string storage a i[]", 1);
+    data("remove storage a l[{n:3}]", 1);
+    let held = "{c:{x:\"hello\",y:{w:2,z:1}},i:[I;1,2,3],l:[0,{k:1b,m:1,n:2},{m:1,n:2},9],new:[{q:1,r:1}],s:\"ell\",t:[\"1\",\"2\",\"3\"]}";
+    assert_eq!(storage(&s, "minecraft:a"), held);
+    for (command, message) in [
+        ("merge storage a {s:'ell'}", "commands.data.merge.failed"),
+        ("modify storage a l[0] set value 0", "commands.data.merge.failed"),
+        ("get storage a l[].n", "commands.data.get.multiple"),
+        ("get storage a c.q.r", "arguments.nbtpath.nothing_found: c.q"),
+        ("get storage a s 2", "commands.data.get.invalid: s"),
+        ("remove storage a q", "commands.data.merge.failed"),
+        ("modify storage a l insert 9 value 1", "commands.data.modify.invalid_index: 9"),
+        ("modify storage a s append value 1", "commands.data.modify.expected_list"),
+        ("modify storage a s merge value {}", "commands.data.modify.expected_object: \"ell\""),
+        ("modify storage a s set string storage a s 4", "commands.data.modify.invalid_substring: 4 3"),
+        ("modify storage a s set string storage a c", "commands.data.modify.expected_value: {x:\"hello\",y:{w:2,z:1}}"),
+        ("modify storage a l[7].a.b set value 1", "arguments.nbtpath.nothing_found: l[7]"),
+        ("get block 0 5 0", "commands.data.block.invalid"),
+    ] {
+        assert_eq!(run(&mut s, &format!("data {command}")), failed(message), "{command}");
+    }
+    assert_eq!(storage(&s, "minecraft:a"), held, "a failure changes nothing");
+    assert_eq!(syntax(&mut s, "data get storage a l..n"), "arguments.nbtpath.node.invalid");
+    assert_eq!(result(&mut s, "data remove storage a l[]"), 4);
+    for key in ["c", "i", "l", "new", "s", "t"] {
+        assert_eq!(run(&mut s, &format!("data remove storage a {key}")), None);
+    }
+    assert_eq!(storage(&s, "minecraft:a"), "none", "nothing is kept for an empty compound");
+}
+
+#[test]
+fn data_reads_and_changes_blocks_and_entities() {
+    let mut s = sim();
+    assert_eq!(run(&mut s, r#"setblock 2 1 0 barrel{Items:[{Slot:3b,id:"minecraft:dirt",count:2}]}"#), None);
+    assert_eq!(result(&mut s, "data get block 2 1 0 Items[0].count"), 2);
+    assert_eq!(result(&mut s, "data get block 2 1 0 x"), 2);
+    put(&mut s, (3, 0, 0), "stone");
+    assert_eq!(run(&mut s, "setblock 3 1 0 comparator[facing=west] strict"), None);
+    assert_eq!(result(&mut s, "data get block 3 1 0 OutputSignal"), 0);
+    assert_eq!(run(&mut s, "data modify block 2 1 0 Items[0].count set value 64"), None);
+    s.run(4);
+    assert_eq!(result(&mut s, "data get block 3 1 0 OutputSignal"), 1, "the comparator hears of it");
+    let cart = r#"{id:"minecraft:minecart",NoGravity:1b,Motion:[0.0,0.0,0.0]}"#;
+    let uid = s.load_entity(&from_snbt(cart).unwrap(), Some([2.5, 5.0, 0.5])).expect("a minecart");
+    assert_eq!(run(&mut s, "data merge entity @n {Tags:[a,b],UUID:[I;1,2,3,4],Pos:[7.5d,5.0d,0.5d]}"), None);
+    let e = s.entities().iter().find(|e| e.uid == uid).unwrap();
+    assert_eq!((e.tags.len(), e.pos), (2, [7.5, 5.0, 0.5]));
+    assert_eq!(run(&mut s, "data get entity @e[nbt={UUID:[I;1,2,3,4]},limit=1]"), failed("argument.entity.notfound.entity"));
+    s.add_player([0.5, 1.0, 5.5], &PlayerOptions::default());
+    assert_eq!(run(&mut s, "data merge entity @p {Tags:[a]}"), failed("commands.data.entity.invalid"));
+    assert_eq!(syntax(&mut s, "data get entity @e"), "argument.entity.toomany");
+}
+
+#[test]
+fn execute_stores_and_tests_data() {
+    let mut s = sim();
+    run(&mut s, "data merge storage a {l:[1,2,3]}");
+    for (kind, scale, held) in
+        [("int", 1.5, "4"), ("byte", 100.0, "44b"), ("short", 1.0, "3s"), ("float", 0.5, "1.5f"), ("double", 0.1, "0.30000000000000004d")]
+    {
+        let command = format!("execute store result storage b v {kind} {scale} run data get storage a l");
+        assert_eq!(run(&mut s, &command), None);
+        assert_eq!(storage(&s, "minecraft:b"), format!("{{v:{held}}}"));
+    }
+    assert_eq!(run(&mut s, "execute store success storage b v byte 1 run data get storage a q"), failed("arguments.nbtpath.nothing_found: q"));
+    assert_eq!(storage(&s, "minecraft:b"), "{v:0b}");
+    assert_eq!(result(&mut s, "execute if data storage a l[]"), 3);
+    assert_eq!(result(&mut s, "execute if data storage a {l:[2]}"), 1);
+    assert_eq!(result(&mut s, "execute if data storage a {l:[2,2,2,2]}"), 0);
+    assert_eq!(result(&mut s, "execute unless data storage a q"), 1);
+    assert_eq!(run(&mut s, "execute if data storage a q run setblock 0 5 0 stone"), None);
+    assert_eq!(state(&s, (0, 5, 0)), "air");
 }

@@ -1,13 +1,15 @@
 //! Argument types: how each reads its text, as `net.minecraft.commands.arguments` does.
 
+use super::path::Path;
 use super::range::Range;
 use super::reader::{CommandError, Parsed, Reader};
 use super::selector::Selector;
+use super::snbt::{matches, read_compound, read_tag};
 use super::source::{Anchor, Source};
 use crate::Sim;
 use rdk_core::Pos;
 use rdk_core::data::StateId;
-use rdk_core::nbt::{Nbt, snbt_prefix, subset};
+use rdk_core::nbt::Nbt;
 
 pub(crate) enum ArgType {
     BlockPos,
@@ -17,6 +19,12 @@ pub(crate) enum ArgType {
     Greedy,
     /// `StringArgumentType.word`, and the objectives, which read the same.
     Word,
+    /// `CompoundTagArgument`, `NbtTagArgument` and `NbtPathArgument`.
+    Compound,
+    Nbt,
+    NbtPath,
+    /// `DoubleArgumentType.doubleArg()`.
+    Double,
     /// `IntegerArgumentType.integer(min)`.
     Int { min: i32 },
     /// `Vec3Argument`, which centres whole numbers, and `RotationArgument`.
@@ -57,6 +65,9 @@ pub(crate) enum Value {
     BlockPredicate(BlockPredicate),
     Text(String),
     Int(i32),
+    Double(f64),
+    Nbt(Nbt),
+    Path(Path),
     /// Which of x, y and z were named.
     Axes([bool; 3]),
     Anchor(Anchor),
@@ -231,7 +242,7 @@ impl BlockPredicate {
             }
         };
         let Some(want) = nbt else { return true };
-        sim.bes.get(pos).is_some_and(|be| subset(want, &sim.saved_block_entity(be, s, pos)))
+        sim.bes.get(pos).is_some_and(|be| matches(want, &sim.saved_block_entity(be, s, pos)))
     }
 }
 
@@ -244,19 +255,6 @@ pub(crate) fn read_identifier(r: &mut Reader) -> Parsed<String> {
         return Err(r.error_at(start, "argument.id.invalid"));
     }
     Ok(format!("{}:{path}", if namespace.is_empty() { "minecraft" } else { namespace }))
-}
-
-/// `TagParser.parseCompoundAsArgument`.
-pub(crate) fn read_compound(r: &mut Reader) -> Parsed<Nbt> {
-    let text = r.remaining();
-    match snbt_prefix(&text) {
-        Ok((tag @ Nbt::Compound(_), used)) => {
-            r.cursor += text[..used].chars().count();
-            Ok(tag)
-        }
-        Ok(_) => Err(r.error("argument.nbt.expected.compound")),
-        Err(e) => Err(r.error(format!("snbt.parser: {e}"))),
-    }
 }
 
 /// `BlockStateParser`: the id or tag, the properties in brackets, then the data.
@@ -353,6 +351,10 @@ impl ArgType {
                 }
                 Value::Int(n)
             }
+            ArgType::Compound => Value::Nbt(read_compound(r)?),
+            ArgType::Nbt => Value::Nbt(read_tag(r)?),
+            ArgType::NbtPath => Value::Path(Path::read(r)?),
+            ArgType::Double => Value::Double(r.read_double()?),
             ArgType::Vec3 => Value::Coordinates(Coordinates::parse(r, false)?),
             ArgType::Rotation => Value::Coordinates(Coordinates::parse_rotation(r)?),
             ArgType::Axes => {
@@ -405,10 +407,7 @@ impl ArgType {
             }
             ArgType::Component => {
                 // What the text says is only shown; that it reads as a value is checked.
-                let text = r.remaining();
-                let (_, used) = snbt_prefix(&text).map_err(|e| r.error(format!("argument.component.invalid: {e}")))?;
-                r.cursor += text[..used].chars().count();
-                Value::Text(text[..used].to_string())
+                Value::Nbt(read_tag(r)?)
             }
             ArgType::Id => Value::Text(read_identifier(r)?),
             ArgType::Biome => {

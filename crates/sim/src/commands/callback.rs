@@ -1,7 +1,10 @@
 //! `CommandResultCallback`: what hears whether a command succeeded and with what result.
 
+use super::data::Accessor;
+use super::path::Path;
 use crate::Sim;
 use rdk_core::Pos;
+use rdk_core::nbt::Nbt;
 
 #[derive(Clone, Debug)]
 pub(crate) enum Callback {
@@ -10,6 +13,8 @@ pub(crate) enum Callback {
     BlockCount(Pos, u64),
     /// The same for a command block minecart.
     CartCount(u64),
+    /// `ExecuteCommand.storeData`: the result, or whether it succeeded, times `scale`, as a number of some type at a path.
+    Data { accessor: Accessor, path: Path, number: fn(f64) -> Nbt, scale: f64, result: bool },
     /// `ExecuteCommand.storeValue`: the result, or whether it succeeded, becomes these scores.
     Score { names: Vec<String>, objective: String, result: bool },
 }
@@ -23,6 +28,14 @@ impl Sim {
             Callback::Score { names, objective, result: of_result } => {
                 let value = if *of_result { result } else { success as i32 };
                 names.iter().for_each(|n| self.scoreboard.set(n, objective, value));
+            }
+            Callback::Data { accessor, path, number, scale, result: of_result } => {
+                let value = if *of_result { result } else { success as i32 };
+                let mut data = accessor.read(self);
+                // Any error leaves the data as it was.
+                if path.set(&mut data, &number(value as f64 * scale)).is_ok() {
+                    _ = accessor.write(self, data);
+                }
             }
             _ => {}
         }

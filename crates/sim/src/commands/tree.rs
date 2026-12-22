@@ -74,6 +74,13 @@ impl Context {
         }
     }
 
+    pub(crate) fn double(&self, name: &str) -> f64 {
+        match self.arg(name) {
+            Some(Value::Double(n)) => *n,
+            _ => 0.0,
+        }
+    }
+
     pub(crate) fn arg(&self, name: &str) -> Option<&Value> {
         self.args.iter().find(|(n, _)| n == name).map(|(_, v)| &**v)
     }

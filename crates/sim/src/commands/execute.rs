@@ -3,6 +3,7 @@
 use super::args::{ArgType, Coordinates, Value};
 use super::blocks::loaded_pos;
 use super::callback::Callback;
+use super::data::{Accessor, NUMBERS, PROVIDERS, path_arg};
 use super::reader::{CommandError, Parsed};
 use super::source::{Anchor, Source};
 use super::tree::{Context, NodeId, Tree};
@@ -112,8 +113,21 @@ pub(super) fn register(t: &mut Tree) {
             source.callbacks.push(Callback::Score { names, objective, result });
             Ok(source)
         });
-        for name in ["bossbar", "block", "entity", "storage"] {
-            t.unsupported(kind, name);
+        t.unsupported(kind, "bossbar");
+        for (name, argument) in PROVIDERS {
+            let target = t.literal(kind, name);
+            let target = t.argument(target, "target", argument());
+            let path = t.argument(target, "path", ArgType::NbtPath);
+            for (name, number) in NUMBERS {
+                let n = t.literal(path, name);
+                let scale = t.argument(n, "scale", ArgType::Double);
+                t.redirects(scale, execute, move |sim, c| {
+                    let (accessor, path) = (Accessor::find(sim, c, "target")?, path_arg(c, "path")?.clone());
+                    let mut source = c.source.clone();
+                    source.callbacks.push(Callback::Data { accessor, path, number, scale: c.double("scale"), result });
+                    Ok(source)
+                });
+            }
         }
     }
     t.unsupported(execute, "summon");
@@ -278,7 +292,18 @@ fn conditions(t: &mut Tree, execute: NodeId, expected: bool) {
     let which = t.argument(entity, "entities", ArgType::Entities { single: false });
     counted(t, execute, which, expected, |sim, c| Ok(sim.optional_entities(c, "entities")?.len() as i32));
 
-    for name in ["predicate", "function", "stopwatch", "data", "items", "slots"] {
+    let data = t.literal(parent, "data");
+    for (name, argument) in PROVIDERS {
+        let source = t.literal(data, name);
+        let source = t.argument(source, "source", argument());
+        let path = t.argument(source, "path", ArgType::NbtPath);
+        counted(t, execute, path, expected, |sim, c| {
+            let data = Accessor::find(sim, c, "source")?.read(sim);
+            Ok(path_arg(c, "path")?.count(&data))
+        });
+    }
+
+    for name in ["predicate", "function", "stopwatch", "items", "slots"] {
         t.unsupported(parent, name);
     }
 }

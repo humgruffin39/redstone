@@ -511,6 +511,8 @@ pub struct Sim {
     pub(crate) structures: structures::Structures,
     /// The names of the players, by entity id. See [`Sim::set_player_name`].
     pub(crate) player_names: HashMap<u64, String>,
+    /// `CommandStorage`, by id.
+    pub(crate) command_storage: HashMap<String, rdk_core::nbt::Nbt>,
     /// `MinecraftServer.getScoreboard`.
     pub(crate) scoreboard: commands::Scoreboard,
     /// The maps drawn (`MapItemSavedData`).
@@ -584,6 +586,7 @@ impl Sim {
             spawn_group: None,
             structures: Default::default(),
             player_names: Default::default(),
+            command_storage: Default::default(),
             scoreboard: Default::default(),
             maps: maps::Maps::default(),
             natural: Default::default(),

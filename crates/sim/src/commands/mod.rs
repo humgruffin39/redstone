@@ -4,13 +4,16 @@
 mod args;
 mod blocks;
 mod callback;
+mod data;
 mod entities;
 mod execute;
 mod execution;
+mod path;
 mod range;
 mod reader;
 mod scoreboard;
 mod selector;
+mod snbt;
 mod source;
 mod tree;
 
@@ -28,6 +31,7 @@ fn commands() -> &'static tree::Tree {
     TREE.get_or_init(|| {
         let mut t = tree::Tree::new();
         blocks::register(&mut t);
+        data::register(&mut t);
         entities::register(&mut t);
         execute::register(&mut t);
         scoreboard::register(&mut t);
@@ -41,7 +45,7 @@ fn commands() -> &'static tree::Tree {
 
 /// The game's commands that a command block may run and the simulator cannot.
 const UNSUPPORTED: &[&str] = &[
-    "advancement", "attribute", "bossbar", "clear", "clone", "compute", "damage", "data", "datapack",
+    "advancement", "attribute", "bossbar", "clear", "clone", "compute", "damage", "datapack",
     "defaultgamemode", "dialog", "difficulty", "effect", "enchant", "experience", "fetchprofile",
     "fillbiome", "forceload", "function", "gamemode", "gamerule", "give", "help", "item", "list",
     "locate", "loot", "me", "msg", "particle", "place", "playsound", "random", "recipe", "reload", "return",
