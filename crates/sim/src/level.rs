@@ -269,6 +269,9 @@ impl Sim {
                 } else if info.is_a("ChiseledBookShelfBlock") {
                     let items = self.be_slots(pos, 6);
                     self.drop_stacks(corner, &items);
+                } else if info.is_a("ShelfBlock") {
+                    let items = self.be_slots(pos, 3);
+                    self.drop_stacks(corner, &items);
                 } else if info.is_a("DecoratedPotBlock") {
                     let item = self.be_tag(pos, "item").and_then(|t| self.stack_from_nbt(&t));
                     self.drop_stacks(corner, &[item]);

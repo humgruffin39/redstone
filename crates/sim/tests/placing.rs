@@ -446,3 +446,21 @@ fn a_click_with_an_item_lights_redstone_ore() {
         assert_eq!(t.name((0, 1, 1)), placed);
     }
 }
+
+/// `BlockEntity.preRemoveSideEffects`: a shelf is a `Container`, so its items spill out.
+#[test]
+fn a_broken_shelf_drops_what_stands_on_it() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "oak_shelf[facing=north]");
+    let tag = "{Items:[{Slot:0b,id:\"minecraft:diamond\",count:1},{Slot:2b,id:\"minecraft:brick\",count:5}]}";
+    t.sim.load_block_entity(p((0, 1, 0)), from_snbt(tag).unwrap());
+    t.sim.mine(p((0, 1, 0)));
+    let lying = |id: &str| {
+        let of = |e: &rdk_sim::Entity| match &e.kind {
+            rdk_sim::EntityKind::Item { stack, .. } if stack.item == id => stack.count,
+            _ => 0,
+        };
+        t.sim.entities().iter().map(of).sum::<u32>()
+    };
+    assert_eq!((lying("minecraft:diamond"), lying("minecraft:brick")), (1, 5));
+}
