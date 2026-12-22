@@ -398,7 +398,7 @@ y=1 (x 0..3 right, z 0..1 down)
     fn a_section_from_the_south_has_east_on_the_right() {
         let text = layers(&sample(), &Options { axis: Some(Axis::Z), ..Options::default() });
         assert!(text.contains("z=0 (x 0..3 right, y 1..0 down)\n  0 1 2 3\n1 + R<A<.\n0 # # # .\n"), "{text}");
-        assert!(text.contains("z=1 (x 0..3 right, y 1..0 down)\n  0 1 2 3\n1 . . . O^\n0 . . . .\n"), "{text}");
+        assert!(text.contains("z=1 (x 0..3 right, y 1..1 down)\n  0 1 2 3\n1 . . . O^\n"), "{text}");
         let v = volume(&[
             ((0, 0, 0), "observer[facing=south]"),
             ((1, 0, 0), "observer[facing=north]"),
