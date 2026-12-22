@@ -14,6 +14,7 @@
 use rdk_conform::bench::World;
 use rdk_conform::chance::{Verdict, rule};
 use rdk_conform::fuzz::{filled_case, random_case, shrink};
+use rdk_conform::record::Record;
 use rdk_conform::{Case, compare, contents_differ, corpus_dir, game_data, load_corpus};
 use rdk_core::data::GameData;
 use rdk_real::{Server, home};
@@ -128,7 +129,7 @@ fn judge(server: &mut Server, case: &Case, data: &Arc<GameData>) -> Verdict {
     }
     let case = Case { start: Some(a.start), ..case.clone() };
     let sim = case.run_sim(data.clone()).expect("sim run");
-    let verdict = rule(&case, data, [&a, &b], &sim, &mut || case.run_real(server)).expect("ruling").verdict;
+    let verdict = rule(&case, data, [&a, &b], &sim, &mut || case.run_real(server).map(Some)).expect("ruling").verdict;
     if verdict != Verdict::Agree || contents_differ(&a.contents, &sim.contents).is_none() {
         return verdict;
     }
@@ -217,7 +218,9 @@ fn schematics(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
 
 /// Pastes each downloaded machine (`.rdk/downloads`), lets it run, uses its levers and buttons, and
 /// compares the game with the simulator. `RDK_ONLY` keeps files whose path contains it; `RDK_SHRINK`
-/// shrinks disagreements into corpus cases.
+/// shrinks disagreements into corpus cases. `RDK_RECORDS` is a folder, best given in full, to keep the
+/// runs of the game in wherever the sides do not simply agree; `judge_recorded_machines` judges them
+/// again with no server.
 ///
 /// `RANDOM` is chance alone, `UNSETTLED` chance that may hide a difference, to be read by a person;
 /// see [`rdk_conform::chance`].
@@ -228,6 +231,7 @@ fn compare_real_machines() {
     use rdk_conform::circuits::{case_from_volume, crop, shrink_blocks};
     let only = std::env::var("RDK_ONLY").unwrap_or_default();
     let shrinking = std::env::var("RDK_SHRINK").is_ok();
+    let records = std::env::var_os("RDK_RECORDS").map(std::path::PathBuf::from);
     let root = home().join(".rdk").join("downloads");
     let wanted = |p: &std::path::PathBuf| only.split(',').any(|o| p.to_string_lossy().contains(o));
     let files: Vec<_> = schematics(&root).into_iter().filter(wanted).collect();
@@ -284,7 +288,13 @@ fn compare_real_machines() {
                 still = " without random ticks";
                 continue;
             }
-            let ruling = rule(&case, &data, [&a, &b], &sim, &mut || case.run_real(&mut server))
+            let mut runs = vec![a.events.clone(), b.events.clone()];
+            let mut again = || {
+                let c = case.run_real(&mut server)?;
+                runs.push(c.events.clone());
+                Ok(Some(c))
+            };
+            let ruling = rule(&case, &data, [&a, &b], &sim, &mut again)
                 .unwrap_or_else(|e| panic!("judging {short}: {e:#}"));
             if still.is_empty() && ruling.at_random_tick {
                 eprintln!("RANDOM TICK {short}: {}", ruling.said);
@@ -305,6 +315,12 @@ fn compare_real_machines() {
             };
             eprintln!("{name} {short} ({blocks} blocks, {inputs} inputs, {} changes){still}{notes}", a.events.len());
             eprint!("{}", ruling.said);
+            if let Some(folder) = &records
+                && ruling.verdict != Verdict::Agree
+            {
+                let record = Record { case: case.clone(), runs };
+                eprintln!("  recorded in {}", record.write(folder).expect("a record").display());
+            }
             *tally.entry(format!("{kind}{still}")).or_default() += 1;
             match found.or(game) {
                 Some(m) if ruling.verdict == Verdict::Disagree => break (sim, m),

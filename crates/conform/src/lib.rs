@@ -8,6 +8,7 @@ pub mod chance;
 pub mod circuits;
 pub mod explain;
 pub mod fuzz;
+pub mod record;
 pub mod report;
 pub mod scenarios;
 

@@ -12,6 +12,7 @@ use crate::{Case, Event, Mismatch, Run, SimWorld, Step, compare};
 use anyhow::Result;
 use rdk_bench::{ORIGIN, event_of};
 use rdk_core::data::GameData;
+use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -259,8 +260,9 @@ impl Case {
                 f.advance(&mut lead)?;
                 kept.push(lead.clone());
             }
-            let Search { found, always, tries } =
-                f.search(&mut kept, to, &parted, differ_at(runs, &parted), &mut left, &mut seed)?;
+            // A place it already had to draw for is one of chance, too.
+            let varies = differ_at(runs, &parted) || drawn.iter().any(|d| !places(d).is_disjoint(&places(&parted)));
+            let Search { found, always, tries } = f.search(&mut kept, to, &parted, varies, &mut left, &mut seed)?;
             let Some((k, p)) = found else {
                 // The rest of its own run shows what else is different.
                 let mut events = game[..lead.seen].to_vec();
@@ -319,13 +321,14 @@ pub struct Ruling {
 }
 
 /// Judges two runs of the game and the simulator's own run of the same case; `again` runs the game
-/// once more.
+/// once more, or has no more runs to give. What the simulator never does is held against it only
+/// once further runs of the game did not vary there either: two may be alike by chance.
 pub fn rule(
     case: &Case,
     data: &Arc<GameData>,
     runs: [&Run; 2],
     sim: &Run,
-    again: &mut dyn FnMut() -> Result<Run>,
+    again: &mut dyn FnMut() -> Result<Option<Run>>,
 ) -> Result<Ruling> {
     let [a, b] = runs;
     let parted = compare(&a.events, &b.events);
@@ -347,46 +350,72 @@ pub fn rule(
     // Where the simulator had to draw again, each to be seen going more than one way in the game.
     let mut drawn: Vec<Mismatch> = Vec::new();
     let mut next = 0;
-    let mut count = 2;
+    let asked = Cell::new(0);
+    let mut more = || {
+        if asked.get() == MORE_RUNS {
+            return Ok(None);
+        }
+        again().inspect(|c| asked.set(asked.get() + usize::from(c.is_some())))
+    };
     loop {
         // A run is followed once, before another is asked for.
         while next < seen.len() {
             let f = case.follow(data.clone(), &seen[next], &seen)?;
-            next += 1;
-            drawn.extend(f.drawn.iter().cloned());
-            let Some(m) = f.stuck else { continue };
-            let disputed = differ_at(&seen, &m);
+            let Some(m) = f.stuck else {
+                next += 1;
+                drawn.extend(f.drawn);
+                continue;
+            };
+            let mut disputed = differ_at(&seen, &m);
+            if !disputed {
+                while !disputed && let Some(c) = more()? {
+                    if seen.iter().all(|s| compare(s, &c.events).is_some()) {
+                        seen.push(c.events);
+                        disputed = differ_at(&seen, &m);
+                    }
+                }
+                if disputed {
+                    // It is one of chance after all, which is worth more tries.
+                    continue;
+                }
+            }
             let alike = if f.always { ", all of which came out alike there" } else { "" };
-            let runs = if disputed { "\nthe game's own runs differ at this place\n" } else { "\n" };
+            let runs = if disputed {
+                "the game's own runs differ at this place".to_string()
+            } else {
+                format!("{} runs of the game are alike at this place", 2 + asked.get())
+            };
             said += &format!(
                 "the simulator follows a run of the game up to change {}, drawing again at {} places, \
-                 and then parts from it in {} tries{alike}: {m}{runs}{}\n",
+                 and then parts from it in {} tries{alike}: {m}\n{runs}\n{}\n",
                 m.index,
                 f.drawn.len(),
                 f.tries,
-                differences(["game", "sim"], &seen[next - 1], &f.events)
+                differences(["game", "sim"], &seen[next], &f.events)
             );
             // What the game itself does in several ways may be one the tries did not come upon.
-            let settled = seen.len() == 1 || f.always && !disputed;
+            let settled = !disputed && (f.always || seen.len() == 1);
             let verdict = if settled { Verdict::Disagree } else { Verdict::Unsettled };
             return Ok(Ruling { verdict, said, at_random_tick: m.at_random_tick() });
         }
         let varied = varied(&seen);
         let open: Vec<&Mismatch> = drawn.iter().filter(|m| places(m).is_disjoint(&varied)).collect();
         if open.is_empty() {
-            said += &format!("chance alone: the simulator can do what each of {count} runs of the game did\n");
+            said +=
+                &format!("chance alone: the simulator can do what each of {} runs of the game did\n", 2 + asked.get());
             return Ok(Ruling { verdict: Verdict::Random, said, at_random_tick: false });
         }
-        if count == 2 + MORE_RUNS {
+        let Some(c) = more()? else {
             // Runs that part elsewhere first leave the place open; with none, the game does not vary.
             let verdict = if seen.len() == 1 { Verdict::Disagree } else { Verdict::Unsettled };
-            said += &format!("the simulator leaves to chance what {count} runs of the game were not seen to:\n");
+            said += &format!(
+                "the simulator leaves to chance what {} runs of the game were not seen to:\n",
+                2 + asked.get()
+            );
             said.extend(open.iter().map(|m| format!("{m}\n")));
             let at_random_tick = open.iter().any(|m| m.at_random_tick());
             return Ok(Ruling { verdict, said, at_random_tick });
-        }
-        let c = again()?;
-        count += 1;
+        };
         if seen.iter().all(|s| compare(s, &c.events).is_some()) {
             seen.push(c.events);
         }
@@ -483,7 +512,7 @@ mod tests {
         let mut asked = 0;
         let mut again = || {
             asked += 1;
-            Ok(if asked == 1 { game.clone() } else { other.clone() })
+            Ok(Some(if asked == 1 { game.clone() } else { other.clone() }))
         };
         let r = rule(&case, &data(), [&game, &game], &own, &mut again).unwrap();
         assert_eq!((r.verdict, asked), (Verdict::Random, 2), "{}", r.said);
@@ -498,7 +527,7 @@ mod tests {
         let mut asked = 0;
         let mut again = || {
             asked += 1;
-            Ok(game.clone())
+            Ok(Some(game.clone()))
         };
         let r = rule(&case, &data(), [&game, &game], &own, &mut again).unwrap();
         assert_eq!((r.verdict, asked), (Verdict::Disagree, MORE_RUNS), "{}", r.said);
@@ -515,8 +544,14 @@ mod tests {
             lamp.6 = "redstone_lamp[lit=wrong]".into();
         }
         for pair in [[&game, &game], [&game, &other]] {
-            let r = rule(&case, &data(), pair, &own, &mut || panic!("no need")).unwrap();
-            assert_eq!(r.verdict, Verdict::Disagree, "{}", r.said);
+            let mut asked = 0;
+            let mut again = || {
+                asked += 1;
+                Ok(Some(game.clone()))
+            };
+            let r = rule(&case, &data(), pair, &own, &mut again).unwrap();
+            assert_eq!((r.verdict, asked), (Verdict::Disagree, MORE_RUNS), "{}", r.said);
+            assert!(r.said.contains("8 runs of the game are alike at this place"), "{}", r.said);
             let stuck = "drawing again at 1 places, and then parts from it in ";
             let lamp = "only game: tick 15 action (6, 0, 0): redstone_lamp[lit=false] -> redstone_lamp[lit=wrong]";
             assert!(r.said.contains(stuck) && r.said.contains("came out alike there"), "{}", r.said);
@@ -527,7 +562,7 @@ mod tests {
         let mut late = game.events.last().unwrap().clone();
         late.0 = 25;
         game.events.push(late);
-        let r = rule(&case, &data(), [&game, &game], &own, &mut || panic!("no need")).unwrap();
+        let r = rule(&case, &data(), [&game, &game], &own, &mut || Ok(None)).unwrap();
         assert_eq!(r.verdict, Verdict::Disagree, "{}", r.said);
     }
 
@@ -583,6 +618,14 @@ mod tests {
         let game = (1..3000).map(|s| case.run_sim_drawing(data.clone(), Some(s)).unwrap()).find(hit).expect("a hit");
         let r = rule(&case, &data, [&own, &game], &own, &mut || panic!("no need")).unwrap();
         assert_eq!(r.verdict, Verdict::Random, "{}", r.said);
+        // Two runs may do it alike, and only the third shows the game does otherwise as well.
+        let mut asked = 0;
+        let mut again = || {
+            asked += 1;
+            Ok(Some(own.clone()))
+        };
+        let r = rule(&case, &data, [&game, &game], &own, &mut again).unwrap();
+        assert_eq!((r.verdict, asked), (Verdict::Random, 1), "{}", r.said);
     }
 
     /// What the game does in one of its runs only is neither shown to be chance nor to be wrong
