@@ -150,7 +150,7 @@ impl Sim {
 
 /// `GameRules.MAX_BLOCK_MODIFICATIONS`.
 pub(super) fn change_limit(sim: &Sim) -> i64 {
-    let rule = sim.p.data.settings.game_rule("max_block_modifications");
+    let rule = sim.game_rule("max_block_modifications");
     rule.and_then(|v| v.parse().ok()).unwrap_or(32768)
 }
 

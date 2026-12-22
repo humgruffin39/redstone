@@ -1186,7 +1186,7 @@ impl Sim {
     fn cart_perform_command(&mut self, i: usize) {
         let time = self.time as i64;
         let pos = self.entities[i].block_pos();
-        let enabled = self.p.data.settings.game_rule("command_blocks_work") != Some("false");
+        let enabled = self.game_rule("command_blocks_work") != Some("false");
         let c = self.cart_mut(i);
         if time == c.last_execution {
             return;

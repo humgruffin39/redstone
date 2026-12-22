@@ -199,7 +199,7 @@ impl Sim {
 
     /// `CommandBlock.executeChain`.
     fn execute_chain(&mut self, start: Pos, mut dir: Dir) {
-        let rule = self.p.data.settings.game_rule("max_command_sequence_length");
+        let rule = self.game_rule("max_command_sequence_length");
         let limit: i64 = rule.and_then(|v| v.parse().ok()).unwrap_or(65536);
         let mut left = limit;
         let mut pos = start;
@@ -252,7 +252,7 @@ impl Sim {
         }
         self.set_success_count(pos, 0);
         let Some(uid) = self.bes.get(pos).map(|b| b.uid) else { return true };
-        let enabled = self.p.data.settings.game_rule("command_blocks_work") != Some("false");
+        let enabled = self.game_rule("command_blocks_work") != Some("false");
         if enabled && !command.is_empty() {
             let mut source = Source::new([pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5], 2, pos);
             source.rot = [0.0, crate::dispense_behaviors::to_y_rot(self.p.dir(self.get(pos), crate::blocks::P::Facing))];

@@ -858,7 +858,7 @@ impl Sim {
     /// `NetherPortalBlock.randomTick` in the overworld, where portals may let piglins through:
     /// the draw is made only while monsters spawn and the world is not peaceful.
     fn portal_tick(&mut self, pos: Pos) {
-        let rule_on = |k: &str| self.p.data.settings.game_rule(k) != Some("false");
+        let rule_on = |k: &str| self.game_rule(k) != Some("false");
         let difficulty = self.difficulty_id();
         if !rule_on("spawn_mobs") || !rule_on("spawn_monsters") || difficulty == 0 {
             return;
@@ -893,7 +893,7 @@ impl Sim {
     /// the chunk.
     fn any_player_close_enough_for_spawning(&self, pos: Pos) -> bool {
         let (cx, cz) = (pos.x >> 4, pos.z >> 4);
-        let spectators_load = self.p.data.settings.game_rule("spectators_generate_chunks") != Some("false");
+        let spectators_load = self.game_rule("spectators_generate_chunks") != Some("false");
         self.player_indices().into_iter().any(|p| {
             let at = self.entities[p].block_pos();
             let chunks = ((at.x >> 4) - cx).abs().max(((at.z >> 4) - cz).abs());

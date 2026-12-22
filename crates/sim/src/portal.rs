@@ -226,7 +226,7 @@ impl Sim {
         let invulnerable = self.is_creative(i) || self.is_spectator(i);
         let rule = if invulnerable { "players_nether_portal_creative_delay" } else { "players_nether_portal_default_delay" };
         let default = if invulnerable { 0 } else { 80 };
-        let v = self.p.data.settings.game_rule(rule).and_then(|v| v.parse::<i32>().ok()).unwrap_or(default);
+        let v = self.game_rule(rule).and_then(|v| v.parse::<i32>().ok()).unwrap_or(default);
         v.max(0)
     }
 

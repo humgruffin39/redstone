@@ -143,7 +143,7 @@ impl Sim {
     }
 
     fn peaceful(&self) -> bool {
-        self.p.data.settings.difficulty == "peaceful"
+        self.difficulty() == "peaceful"
     }
 
     /// `WitherSkullBlock.canSpawnMob`, which a dispenser checks before placing a wither skull.

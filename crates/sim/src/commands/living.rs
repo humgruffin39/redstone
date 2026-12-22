@@ -37,7 +37,7 @@ pub(super) fn register(t: &mut Tree) {
 
     let damage = t.command("damage", 2);
     let target = t.argument(damage, "target", ArgType::Entities { single: true });
-    let amount = t.argument(target, "amount", ArgType::Float { min: 0.0 });
+    let amount = t.argument(target, "amount", ArgType::Float { min: 0.0, max: f32::MAX });
     let hurt = |sim: &mut Sim, c: &Context| {
         let target = sim.entity_arg(c, "target")?;
         let uid = |sim: &mut Sim, name: &str| -> Parsed<Option<u64>> {

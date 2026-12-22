@@ -427,6 +427,11 @@ impl Sim {
         if self.living_invulnerable_to(i, src) {
             return false;
         }
+        // `ServerPlayer.hurtServer`: `canHarmPlayer` of the player behind it.
+        let by_player = src.causing.and_then(|u| self.index_of(u)).is_some_and(|j| self.is_player(j));
+        if by_player && !self.rule_on("pvp", true) {
+            return false;
+        }
         if self.is_creative(i) && !src.is("minecraft:bypasses_invulnerability") {
             return false;
         }

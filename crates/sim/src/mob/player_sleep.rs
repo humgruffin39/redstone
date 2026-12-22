@@ -195,7 +195,7 @@ impl Sim {
         }
         let active = players.iter().filter(|&&i| !self.is_spectator(i)).count();
         let percentage =
-            self.p.data.settings.game_rule("players_sleeping_percentage").and_then(|v| v.parse::<i32>().ok()).unwrap_or(100);
+            self.game_rule("players_sleeping_percentage").and_then(|v| v.parse::<i32>().ok()).unwrap_or(100);
         // `SleepStatus.sleepersNeeded`.
         let needed = ((active as i32 * percentage) as f32 / 100.0).ceil().max(1.0) as usize;
         let sleeping = sleepers.iter().filter(|&&i| !self.is_spectator(i)).count();

@@ -2088,7 +2088,7 @@ impl Sim {
                 | EntityKind::WitherSkull { .. }
                 | EntityKind::WindCharge { .. }
         );
-        impact && self.p.data.settings.game_rule("projectiles_can_break_blocks") != Some("false")
+        impact && self.game_rule("projectiles_can_break_blocks") != Some("false")
     }
 
     /// Whether `i` is an `AbstractArrow`, a trident among them.

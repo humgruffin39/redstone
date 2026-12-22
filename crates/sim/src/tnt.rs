@@ -15,7 +15,7 @@ const FUSE: i32 = 80;
 impl Sim {
     /// The game rule `tnt_explodes`.
     pub(crate) fn tnt_explodes(&self) -> bool {
-        self.p.data.settings.game_rule("tnt_explodes") != Some("false")
+        self.game_rule("tnt_explodes") != Some("false")
     }
 
     /// `new PrimedTnt(level, x, y, z, owner)` and `addFreshEntity`: it is tossed a little in a

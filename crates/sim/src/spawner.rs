@@ -227,7 +227,7 @@ impl Sim {
     pub(crate) fn base_spawner_tick(&mut self, host: Host, pos: Pos) {
         let centre = [pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5];
         let range = self.spawner_int(host, "RequiredPlayerRange", 16) as f64;
-        if !self.has_nearby_alive_player(centre, range) || self.p.data.settings.game_rule("spawner_blocks_work") == Some("false") {
+        if !self.has_nearby_alive_player(centre, range) || self.game_rule("spawner_blocks_work") == Some("false") {
             return;
         }
         if self.spawner_int(host, "Delay", 20) == -1 {

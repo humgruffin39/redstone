@@ -106,7 +106,7 @@ impl Sim {
 
     /// `Difficulty.getId` of the world's difficulty.
     pub(crate) fn difficulty_id(&self) -> i32 {
-        match self.p.data.settings.difficulty.as_str() {
+        match self.difficulty() {
             "easy" => 1,
             "normal" => 2,
             "hard" => 3,
@@ -117,7 +117,7 @@ impl Sim {
     /// `ServerLevel.canSpreadFireAround`: a player within the game rule's radius, or any
     /// distance at -1. Random and fire ticks only run near a player, so one is taken to be close.
     pub(crate) fn can_spread_fire_around(&self) -> bool {
-        let radius = self.p.data.settings.game_rule("fire_spread_radius_around_player").and_then(|v| v.parse::<i32>().ok());
+        let radius = self.game_rule("fire_spread_radius_around_player").and_then(|v| v.parse::<i32>().ok());
         radius != Some(0)
     }
 

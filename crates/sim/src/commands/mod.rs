@@ -21,6 +21,7 @@ mod selector;
 mod snbt;
 mod source;
 mod tree;
+mod world;
 
 pub(crate) use callback::Callback;
 pub use reader::{CommandError, ErrorKind};
@@ -44,6 +45,7 @@ fn commands() -> &'static tree::Tree {
         living::register(&mut t);
         movement::register(&mut t);
         scoreboard::register(&mut t);
+        world::register(&mut t);
         for name in UNSUPPORTED {
             t.command(name, 2);
             t.unsupported(0, name);
@@ -55,13 +57,13 @@ fn commands() -> &'static tree::Tree {
 /// The game's commands that a command block may run and the simulator cannot.
 const UNSUPPORTED: &[&str] = &[
     "advancement", "attribute", "bossbar", "compute", "datapack",
-    "defaultgamemode", "dialog", "difficulty", "enchant", "experience", "fetchprofile",
-    "fillbiome", "forceload", "function", "gamemode", "gamerule", "help", "list",
-    "locate", "loot", "me", "msg", "particle", "place", "playsound", "random", "recipe", "reload", "return",
+    "defaultgamemode", "dialog", "enchant", "experience", "fetchprofile",
+    "fillbiome", "function", "gamemode", "help", "list",
+    "locate", "loot", "me", "msg", "particle", "place", "playsound", "recipe", "reload", "return",
     "say", "schedule", "seed", "serverpack", "setworldspawn", "spawnpoint",
     "spectate", "spreadplayers", "stopsound", "stopwatch", "swing", "team", "teammsg",
-    "tell", "tellraw", "time", "title", "tm", "trigger", "version", "w", "waypoint",
-    "weather", "worldborder", "xp",
+    "tell", "tellraw", "title", "tm", "trigger", "version", "w", "waypoint",
+    "xp",
 ];
 
 impl Sim {

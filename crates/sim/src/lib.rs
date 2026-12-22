@@ -135,6 +135,7 @@ mod sign;
 mod solid;
 mod signal;
 mod sponge;
+mod settings;
 mod slot_access;
 mod still;
 mod survive;
@@ -435,6 +436,13 @@ pub struct Sim {
     pub(crate) tick_positions: random::TickPositions,
     /// Seeds for each new entity's own generator, which the game takes from the clock.
     pub(crate) entity_seeds: random::LegacyRandom,
+    /// The game rules and the difficulty that commands changed.
+    pub(crate) changed: settings::Changed,
+    /// `ServerLevel.getForceLoadedChunks`.
+    pub(crate) forced_chunks: std::collections::BTreeSet<(i32, i32)>,
+    /// `RandomSequences.setSeedDefaults`: the salt, and whether the world's seed and the
+    /// sequence's id go in.
+    pub(crate) sequence_seeds: (i32, bool, bool),
     /// The world seed, which each loot table's own generator starts from.
     pub(crate) world_seed: i64,
     /// `MinecraftServer.getRandomSequence`: each loot table's generator, made on first use.
@@ -566,6 +574,9 @@ impl Sim {
             random: random::LegacyRandom::new(0),
             tick_positions: random::TickPositions::new(0),
             entity_seeds: random::LegacyRandom::new(1),
+            changed: settings::Changed::default(),
+            forced_chunks: Default::default(),
+            sequence_seeds: (0, true, true),
             world_seed: 0,
             loot: std::collections::HashMap::new(),
             loot_seeded: random::LegacyRandom::new(0),
@@ -616,14 +627,24 @@ impl Sim {
     /// The generator of the loot table `table` (`server.getRandomSequence`), made from the world
     /// seed and the table's id the first time it is asked for.
     pub(crate) fn loot_random(&mut self, table: &str) -> &mut random::Xoroshiro {
-        let seed = self.world_seed;
-        self.loot.entry(table.to_string()).or_insert_with(|| random::Xoroshiro::sequence(seed, table))
+        if !self.loot.contains_key(table) {
+            let made = self.new_sequence(table, self.sequence_seeds);
+            self.loot.insert(table.to_string(), made);
+        }
+        self.loot.get_mut(table).expect("just made")
+    }
+
+    /// `RandomSequences.createSequence`.
+    pub(crate) fn new_sequence(&self, key: &str, seeds: (i32, bool, bool)) -> random::Xoroshiro {
+        let (salt, world, id) = seeds;
+        let seed = if world { self.world_seed } else { 0 } ^ salt as i64;
+        random::Xoroshiro::sequence(seed, id.then_some(key))
     }
 
     /// Runs `f` with `nextInt` on a fresh copy of the random sequence `key`, as
     /// `getRandomSequence` makes it from the world seed (for checking draws).
     pub fn with_random_sequence<R>(&self, key: &str, f: impl FnOnce(&mut dyn FnMut(i32) -> i32) -> R) -> R {
-        let mut r = random::Xoroshiro::sequence(self.world_seed, key);
+        let mut r = random::Xoroshiro::sequence(self.world_seed, Some(key));
         f(&mut |bound| r.next_int(bound))
     }
 

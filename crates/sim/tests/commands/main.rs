@@ -3,6 +3,7 @@
 
 mod entities;
 mod items;
+mod world;
 
 use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt, path};

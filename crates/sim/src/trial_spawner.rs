@@ -318,7 +318,7 @@ impl Sim {
 
     /// `TrialSpawner.canSpawnInLevel`.
     fn trial_can_spawn_in_level(&self) -> bool {
-        let rule_on = |k: &str| self.p.data.settings.game_rule(k) != Some("false");
+        let rule_on = |k: &str| self.game_rule(k) != Some("false");
         rule_on("spawner_blocks_work") && self.difficulty_id() != 0 && rule_on("spawn_mobs")
     }
 

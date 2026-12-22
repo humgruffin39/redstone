@@ -29,14 +29,21 @@ pub(crate) enum ArgType {
     Double,
     /// `IntegerArgumentType.integer(min, max)`.
     Int { min: i32, max: i32 },
-    /// `FloatArgumentType.floatArg(min)`, kept as a double.
-    Float { min: f32 },
+    /// `DoubleArgumentType.doubleArg(min, max)`.
+    DoubleIn { min: f64, max: f64 },
+    /// `FloatArgumentType.floatArg(min, max)`, kept as a double.
+    Float { min: f32, max: f32 },
+    /// `TimeArgument.time(min)`, in ticks.
+    Time { min: i32 },
     Bool,
     /// `ResourceArgument.resource`: the registry's name and whether it holds an id.
     Resource(&'static str, fn(&Sim, &str) -> bool),
     /// `Vec3Argument`, which centres whole numbers, and `RotationArgument`.
     Vec3,
     Rotation,
+    /// `Vec2Argument` and `ColumnPosArgument`: x and z.
+    Vec2,
+    Column,
     /// `SwizzleArgument`.
     Axes,
     Anchor,
@@ -124,6 +131,24 @@ impl Coordinate {
         }
         Ok(Coordinate { relative, value })
     }
+
+    /// `WorldCoordinate.parseInt`.
+    fn parse_int(r: &mut Reader) -> Parsed<Coordinate> {
+        let relative = match r.peek() {
+            Some('^') => return Err(r.error("argument.pos.mixed")),
+            None => return Err(r.error("argument.pos.missing.int")),
+            Some(c) => c == '~',
+        };
+        if relative {
+            r.skip();
+        }
+        let value = match r.peek() {
+            None | Some(' ') => 0.0,
+            _ if relative => r.read_double()?,
+            _ => r.read_int()? as f64,
+        };
+        Ok(Coordinate { relative, value })
+    }
 }
 
 /// `WorldCoordinates` and `LocalCoordinates` (left, up, forwards).
@@ -192,6 +217,24 @@ impl Coordinates {
         Ok(Coordinates::World([pitch, yaw, Coordinate { relative: true, value: 0.0 }]))
     }
 
+    /// `Vec2Argument.parse`, and `ColumnPosArgument.parse` of `whole` numbers.
+    fn parse_flat(r: &mut Reader, whole: bool) -> Parsed<Coordinates> {
+        let start = r.cursor;
+        let mut out = [Coordinate { relative: true, value: 0.0 }; 3];
+        for (k, at) in [0, 2].into_iter().enumerate() {
+            if k > 0 {
+                if r.peek() != Some(' ') {
+                    return Err(r.error_at(start, "argument.pos2d.incomplete"));
+                }
+                r.skip();
+            } else if r.peek().is_none() {
+                return Err(r.error("argument.pos2d.incomplete"));
+            }
+            out[at] = if whole { Coordinate::parse_int(r)? } else { Coordinate::parse_double(r, true)? };
+        }
+        Ok(Coordinates::World(out))
+    }
+
     /// `BlockPosArgument.parse`, and `Vec3Argument.parse` when not of `whole` numbers.
     fn parse(r: &mut Reader, whole: bool) -> Parsed<Coordinates> {
         let start = r.cursor;
@@ -210,23 +253,14 @@ impl Coordinates {
                     *c = Coordinate::parse_double(r, k != 1)?;
                     continue;
                 }
-                (None, false) => return Err(r.error("argument.pos.missing.int")),
                 (Some('^'), true) => {
                     r.skip();
                     if matches!(r.peek(), None | Some(' ')) { 0.0 } else { r.read_double()? }
                 }
                 (Some(_), true) => return Err(r.error_at(start, "argument.pos.mixed")),
-                (Some('^'), false) => return Err(r.error("argument.pos.mixed")),
-                (Some(first), false) => {
-                    c.relative = first == '~';
-                    if c.relative {
-                        r.skip();
-                    }
-                    match r.peek() {
-                        None | Some(' ') => 0.0,
-                        _ if c.relative => r.read_double()?,
-                        _ => r.read_int()? as f64,
-                    }
+                _ => {
+                    *c = Coordinate::parse_int(r)?;
+                    continue;
                 }
             };
         }
@@ -381,13 +415,43 @@ impl ArgType {
                 }
                 Value::Int(n)
             }
-            ArgType::Float { min } => {
+            ArgType::Float { min, max } => {
                 let n = r.read_float()?;
                 if n < *min {
                     return Err(r.error_at(start, format!("argument.float.low: {min} {n}")));
                 }
+                if n > *max {
+                    return Err(r.error_at(start, format!("argument.float.big: {max} {n}")));
+                }
                 Value::Double(n as f64)
             }
+            ArgType::DoubleIn { min, max } => {
+                let n = r.read_double()?;
+                if n < *min {
+                    return Err(r.error_at(start, format!("argument.double.low: {min} {n}")));
+                }
+                if n > *max {
+                    return Err(r.error_at(start, format!("argument.double.big: {max} {n}")));
+                }
+                Value::Double(n)
+            }
+            ArgType::Time { min } => {
+                let n = r.read_float()?;
+                let factor = match r.read_unquoted().as_str() {
+                    "d" => 24000.0,
+                    "s" => 20.0,
+                    "t" | "" => 1.0,
+                    _ => return Err(r.error("argument.time.invalid_unit")),
+                };
+                // `Math.round`: the nearest whole number, halves up.
+                let ticks = ((n * factor) as f64 + 0.5).floor() as i32;
+                if ticks < *min {
+                    return Err(r.error(format!("argument.time.tick_count_too_low: {min} {ticks}")));
+                }
+                Value::Int(ticks)
+            }
+            ArgType::Vec2 => Value::Coordinates(Coordinates::parse_flat(r, false)?),
+            ArgType::Column => Value::Coordinates(Coordinates::parse_flat(r, true)?),
             ArgType::Bool => Value::Bool(r.read_bool()?),
             ArgType::Resource(registry, holds) => {
                 let id = read_identifier(r)?;

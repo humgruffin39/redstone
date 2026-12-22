@@ -712,7 +712,7 @@ impl Sim {
             }
         }
         if self.heart(be).creaking.is_none() {
-            let rule_on = |k: &str| self.p.data.settings.game_rule(k) != Some("false");
+            let rule_on = |k: &str| self.game_rule(k) != Some("false");
             if heart_state == "awake" && rule_on("spawn_mobs") && rule_on("spawn_monsters") && self.difficulty_id() != 0
             {
                 let at = [pos.x as f64, pos.y as f64, pos.z as f64];

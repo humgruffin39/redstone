@@ -953,7 +953,7 @@ impl Sim {
                 && match info.id.as_str() {
                     "minecraft:end_gateway" | "minecraft:end_portal" => true,
                     "minecraft:nether_portal" => {
-                        self.p.data.settings.game_rule("players_nether_portal_default_delay") == Some("0")
+                        self.game_rule("players_nether_portal_default_delay") == Some("0")
                     },
                     _ => false,
                 }

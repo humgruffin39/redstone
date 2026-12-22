@@ -603,7 +603,7 @@ impl Sim {
     fn oozing_slimes(&mut self, i: usize) {
         let requested = 2;
         let cramming =
-            self.p.data.settings.game_rule("max_entity_cramming").and_then(|v| v.parse::<i32>().ok()).unwrap_or(24);
+            self.game_rule("max_entity_cramming").and_then(|v| v.parse::<i32>().ok()).unwrap_or(24);
         let n = if cramming < 1 {
             requested
         } else {

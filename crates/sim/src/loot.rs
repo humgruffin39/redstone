@@ -1777,7 +1777,7 @@ impl Sim {
     pub(crate) fn pop_stack(&mut self, pos: Pos, st: Stack) {
         let mut d = || self.random.next_double() * 0.5 - 0.25;
         let (x, y, z) = (d(), d(), d());
-        if st.count == 0 || self.p.data.settings.game_rule("block_drops") == Some("false") {
+        if st.count == 0 || self.game_rule("block_drops") == Some("false") {
             return;
         }
         let at = [pos.x as f64 + 0.5 + x, pos.y as f64 + 0.5 + y - 0.125, pos.z as f64 + 0.5 + z];

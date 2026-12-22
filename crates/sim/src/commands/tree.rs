@@ -139,6 +139,11 @@ impl Tree {
         id
     }
 
+    /// `requires(Commands.hasPermission(level))` of a node that is no command itself.
+    pub(crate) fn requires(&mut self, node: NodeId, level: u8) {
+        self.nodes[node].level = level;
+    }
+
     pub(crate) fn runs(
         &mut self,
         node: NodeId,

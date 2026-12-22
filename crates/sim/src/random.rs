@@ -193,12 +193,14 @@ impl Xoroshiro {
 
     /// `new RandomSequence(seed, key).random()`: the seed upgraded to 128 bits, xored with the
     /// MD5 of the key, then mixed.
-    pub(crate) fn sequence(seed: i64, key: &str) -> Xoroshiro {
+    pub(crate) fn sequence(seed: i64, key: Option<&str>) -> Xoroshiro {
         let lo = seed ^ SILVER;
         let hi = lo.wrapping_add(GOLDEN);
-        let h = md5(key.as_bytes());
-        let hash_lo = i64::from_be_bytes(h[..8].try_into().unwrap());
-        let hash_hi = i64::from_be_bytes(h[8..].try_into().unwrap());
+        let (hash_lo, hash_hi) = key.map_or((0, 0), |key| {
+            let h = md5(key.as_bytes());
+            let half = |b: &[u8]| i64::from_be_bytes(b.try_into().unwrap());
+            (half(&h[..8]), half(&h[8..]))
+        });
         Xoroshiro::new(stafford13(lo ^ hash_lo), stafford13(hi ^ hash_hi))
     }
 
@@ -357,7 +359,7 @@ mod tests {
             (-1234567890123, -5485442621953608013, 0, 695, 0.80828017, 0.7607002089313843, false, -1625661256),
         ];
         for (seed, long, two, thousand, float, double, boolean, int) in rows {
-            let mut r = Xoroshiro::sequence(seed, "minecraft:harvest_sweet_berry_bush");
+            let mut r = Xoroshiro::sequence(seed, Some("minecraft:harvest_sweet_berry_bush"));
             assert_eq!(r.next_long(), long);
             assert_eq!(r.next_int(2), two);
             assert_eq!(r.next_int(1000), thousand);
@@ -366,7 +368,7 @@ mod tests {
             assert_eq!(r.next_bool(), boolean);
             assert_eq!(r.next_int_any(), int);
         }
-        let mut r = Xoroshiro::sequence(42, "minecraft:blocks/stone");
+        let mut r = Xoroshiro::sequence(42, Some("minecraft:blocks/stone"));
         let sevens: Vec<i32> = (0..8).map(|_| r.next_int(7)).collect();
         assert_eq!(sevens, [6, 0, 3, 2, 0, 3, 5, 2]);
     }

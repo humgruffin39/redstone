@@ -172,7 +172,7 @@ impl Sim {
     fn shrieker_can_respond(&self, s: StateId) -> bool {
         self.p.data.get(s, "can_summon") == Some("true")
             && self.difficulty_id() != 0
-            && self.p.data.settings.game_rule("spawn_wardens") != Some("false")
+            && self.game_rule("spawn_wardens") != Some("false")
     }
 
     /// `SculkShriekerBlockEntity.tryRespond`: a warning answered by a warden emerging at the

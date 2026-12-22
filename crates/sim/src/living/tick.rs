@@ -680,7 +680,7 @@ impl Sim {
             return;
         }
         let max =
-            self.p.data.settings.game_rule("max_entity_cramming").and_then(|v| v.parse::<i32>().ok()).unwrap_or(24);
+            self.game_rule("max_entity_cramming").and_then(|v| v.parse::<i32>().ok()).unwrap_or(24);
         if max > 0 && found.len() as i32 > max - 1 {
             // `random.nextInt(4) == 0`.
             let roll = self.entities[i].random.next_int(4);

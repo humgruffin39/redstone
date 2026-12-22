@@ -37,10 +37,30 @@ use std::f64::consts::PI;
 /// A new world's clock starts at 0 (`PackedClockStates.EMPTY`), with rate 1 and not paused.
 #[derive(Clone, Debug)]
 pub(crate) struct Clock {
-    total_ticks: i64,
+    pub(crate) total_ticks: i64,
     partial_tick: f32,
-    rate: f32,
-    paused: bool,
+    pub(crate) rate: f32,
+    pub(crate) paused: bool,
+}
+
+/// `WorldClocks`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum WorldClock {
+    Overworld,
+    TheEnd,
+}
+
+impl WorldClock {
+    pub(crate) fn id(self) -> &'static str {
+        match self {
+            WorldClock::Overworld => "minecraft:overworld",
+            WorldClock::TheEnd => "minecraft:the_end",
+        }
+    }
+
+    pub(crate) fn by_id(id: &str) -> Option<WorldClock> {
+        [WorldClock::Overworld, WorldClock::TheEnd].into_iter().find(|c| c.id() == id)
+    }
 }
 
 impl Default for Clock {
@@ -712,6 +732,8 @@ impl Env {
 #[derive(Clone, Debug)]
 pub(crate) struct Day {
     clock: Clock,
+    /// The clock of the end, which nothing here reads but commands.
+    end_clock: Clock,
     env: Env,
     /// `Level.skyDarken`.
     sky_darken: i32,
@@ -723,7 +745,7 @@ pub(crate) const CLEAR: Weather = Weather { rain_level: 0.0, thunder_level: 0.0 
 impl Day {
     /// A new world's, in `dimension`.
     pub(crate) fn new(dimension: Dimension) -> Day {
-        let mut day = Day { clock: Clock::default(), env: Env::of(dimension), sky_darken: 0 };
+        let mut day = Day { clock: Clock::default(), end_clock: Clock::default(), env: Env::of(dimension), sky_darken: 0 };
         // `ServerLevel`'s constructor ends with `updateSkyBrightness`.
         day.update_sky_brightness(CLEAR);
         day
@@ -755,6 +777,28 @@ impl Sim {
         self.day.env.invalidate_tick_cache();
         let weather = self.weather_access();
         self.day.update_sky_brightness(weather);
+    }
+
+    /// `ServerClockManager.getInstance`.
+    pub(crate) fn world_clock(&self, clock: WorldClock) -> &Clock {
+        match clock {
+            WorldClock::Overworld => &self.day.clock,
+            WorldClock::TheEnd => &self.day.end_clock,
+        }
+    }
+
+    /// `ServerClockManager.modifyClock`: the sky darkness follows in the next tick.
+    pub(crate) fn modify_clock(&mut self, clock: WorldClock, change: impl FnOnce(&mut Clock)) {
+        change(match clock {
+            WorldClock::Overworld => &mut self.day.clock,
+            WorldClock::TheEnd => &mut self.day.end_clock,
+        });
+        self.day.env.invalidate_tick_cache();
+    }
+
+    /// `ServerClockManager.setTotalTicks`.
+    pub(crate) fn move_clock(&mut self, clock: WorldClock, total_ticks: i64) {
+        self.modify_clock(clock, |c| (c.total_ticks, c.partial_tick) = (total_ticks, 0.0));
     }
 
     /// Starts a world that has not run yet at a game time and clock of its own, as a world saved
@@ -807,6 +851,7 @@ impl Sim {
     pub(crate) fn tick_clocks(&mut self) {
         if self.rules.advance_time {
             self.day.clock.tick();
+            self.day.end_clock.tick();
         }
     }
 

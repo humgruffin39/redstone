@@ -323,7 +323,7 @@ impl Sim {
                 // `spawnInfestation`, unless the tool has an enchantment in
                 // `prevents_infested_spawns`.
                 let kept = tool.as_ref().is_some_and(|t| self.ench_has_tag(t, "minecraft:prevents_infested_spawns"));
-                if self.p.data.settings.game_rule("block_drops") != Some("false") && !kept {
+                if self.game_rule("block_drops") != Some("false") && !kept {
                     self.spawn_infestation(pos);
                 }
                 return;
@@ -365,7 +365,7 @@ impl Sim {
 
     /// `Block.popExperience`: orbs from the middle of the block.
     pub(crate) fn pop_experience(&mut self, pos: Pos, n: i32) {
-        if self.p.data.settings.game_rule("block_drops") != Some("false") {
+        if self.game_rule("block_drops") != Some("false") {
             let at = [pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5];
             self.award_experience(at, n);
         }

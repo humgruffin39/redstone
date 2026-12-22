@@ -28,7 +28,7 @@ pub(crate) struct Execution {
 impl Execution {
     /// `Commands.executeCommandInContext` with the limits of the game rules.
     pub(crate) fn new(sim: &Sim) -> Execution {
-        let rule = |name: &str| sim.p.data.settings.game_rule(name).and_then(|v| v.parse::<i32>().ok()).unwrap_or(65536);
+        let rule = |name: &str| sim.game_rule(name).and_then(|v| v.parse::<i32>().ok()).unwrap_or(65536);
         Execution {
             quota: rule("max_command_sequence_length").max(1),
             fork_limit: rule("max_command_forks").max(0) as usize,

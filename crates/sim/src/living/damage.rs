@@ -141,7 +141,18 @@ impl Sim {
                 && !creative
             || src.is("minecraft:is_fire") && l.info.fire_immune
             || src.is("minecraft:is_fall") && type_in_tag(&l.id, "minecraft:fall_damage_immune");
-        base || self.ench_immune_to_damage(i, src)
+        base || self.ench_immune_to_damage(i, src) || self.is_player(i) && self.player_spared_by_rule(src)
+    }
+
+    /// `Player.isInvulnerableTo`: the damage a game rule turns off, by the first tag it has.
+    fn player_spared_by_rule(&self, src: &DamageSource) -> bool {
+        let rules = [
+            ("minecraft:is_drowning", "drowning_damage"),
+            ("minecraft:is_fall", "fall_damage"),
+            ("minecraft:is_fire", "fire_damage"),
+            ("minecraft:is_freezing", "freeze_damage"),
+        ];
+        rules.into_iter().find(|(tag, _)| src.is(tag)).is_some_and(|(_, rule)| !self.rule_on(rule, true))
     }
 
     /// `LivingEntity.hurtServer`.
