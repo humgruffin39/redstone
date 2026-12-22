@@ -58,6 +58,8 @@ pub(crate) enum Kind {
     Loom,
     Cartography,
     Beacon,
+    /// `MerchantMenu`, with the merchant as its `entity`.
+    Merchant,
     /// `InventoryMenu`, which is there whenever no other menu is.
     #[default]
     Inventory,
@@ -85,15 +87,15 @@ impl Kind {
         match self {
             Kind::Crafting | Kind::Inventory => Some(0),
             Kind::Stonecutter => Some(1),
-            Kind::Anvil | Kind::Grindstone | Kind::Cartography => Some(2),
+            Kind::Anvil | Kind::Grindstone | Kind::Cartography | Kind::Merchant => Some(2),
             Kind::Smithing | Kind::Loom => Some(3),
             _ => None,
         }
     }
 
-    /// Whether it is one of the menus of `workstation`.
+    /// Whether it is one of the menus of `workstation` or `merchant`.
     fn is_bench(self) -> bool {
-        self.block().is_some() && self != Kind::Crafting
+        self == Kind::Merchant || self.block().is_some() && self != Kind::Crafting
     }
 }
 
@@ -173,7 +175,7 @@ impl Menu {
             Kind::Chest | Kind::EnderChest | Kind::ShulkerBox => 27 * self.halves.len().max(1),
             Kind::Hopper | Kind::BrewingStand => 5,
             Kind::Dispenser | Kind::Crafter | Kind::Inventory => 9,
-            Kind::Furnace | Kind::Anvil | Kind::Grindstone | Kind::Cartography => 3,
+            Kind::Furnace | Kind::Anvil | Kind::Grindstone | Kind::Cartography | Kind::Merchant => 3,
             Kind::Smithing | Kind::Loom => 4,
             Kind::Stonecutter | Kind::Enchanting => 2,
             Kind::Lectern | Kind::Beacon => 1,
@@ -196,7 +198,7 @@ impl Menu {
         if n >= self.size() && n < self.size() + 36 {
             return Place::Player((n - self.size() + 9) % 36);
         }
-        if self.entity.is_some() {
+        if self.entity.is_some() && self.kind != Kind::Merchant {
             return Place::Entity(n);
         }
         match (self.kind, n) {
@@ -257,6 +259,7 @@ impl Sim {
             && m.entity.is_none_or(|v| {
                 self.index_of(v).is_some_and(|v| self.entities[v].alive && self.in_entity_range(i, v, 4.0))
             })
+            && (m.kind != Kind::Merchant || self.merchant_trades_with(i))
             // `LecternBlockEntity.hasBook`.
             && (m.kind != Kind::Lectern
                 || self.lectern_book(m.halves[0].0).is_some_and(|b| {
@@ -535,7 +538,7 @@ impl Sim {
 
     /// `moveItemStackTo` of the stack in slot `from` into the slots `start..end`: onto like
     /// stacks first, then into the first empty slot that takes it. Whether any moved.
-    fn move_item_stack_to(&mut self, i: usize, from: usize, start: usize, end: usize, backwards: bool) -> bool {
+    pub(crate) fn move_item_stack_to(&mut self, i: usize, from: usize, start: usize, end: usize, backwards: bool) -> bool {
         let Some(mut st) = self.menu_item(i, from) else { return false };
         let order = |k: usize| if backwards { end - 1 - k } else { start + k };
         let mut any = false;
@@ -915,6 +918,7 @@ impl Sim {
         }
         let len = self.menu_len(i);
         let gives = self.menu(i).is_some_and(|m| matches!(m.kind, Kind::Anvil | Kind::Grindstone | Kind::Loom));
+        let trades = self.menu(i).is_some_and(|m| m.kind == Kind::Merchant);
         for pass in 0..2 {
             for k in 0..len {
                 if carried.count >= carried.max {
@@ -925,6 +929,7 @@ impl Sim {
                 if !self.can_quick_replace(i, t, &carried)
                     || !self.slot_may_pickup(i, t)
                     // `canTakeItemForPickAll`.
+                    || trades
                     || !gives && matches!(self.place_of(i, t), Some(Place::Result))
                     || pass == 0 && there.count == there.max
                 {
@@ -995,6 +1000,9 @@ impl Sim {
     /// `removed`: what is on the cursor goes back into the inventory, then what the menu's own
     /// slots hold (`clearContainer`).
     pub(crate) fn menu_removed(&mut self, i: usize, menu: Menu) {
+        if menu.kind == Kind::Merchant {
+            self.merchant_closed(&menu);
+        }
         if let Some(st) = menu.carried {
             self.player_place_back(i, st);
         }

@@ -559,7 +559,7 @@ pub trait MobKind: Debug + Sync {
     /// `Wolf.setIsInterested`, which `BegGoal` sets.
     fn set_interested(&self, _sim: &mut Sim, _i: usize, _interested: bool) {}
 
-    /// `AbstractVillager.getTradingPlayer`, by entity id. Nobody trades in the simulator.
+    /// `AbstractVillager.getTradingPlayer`, by entity id.
     fn trading_player(&self, _sim: &Sim, _i: usize) -> Option<u64> {
         None
     }

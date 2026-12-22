@@ -1,7 +1,7 @@
 //! Villagers (`Villager`, `AbstractVillager`, `VillagerGoalPackages`): their data (type,
 //! profession, level), brain, inventory, food, gossip, trades and golem calls.
 //!
-//! The simulator has no players trading: a villager never has a trading player.
+//! Trading with a player is in `merchant`.
 
 mod behaviors;
 mod gossip;
@@ -87,6 +87,9 @@ pub struct VillagerExt {
     /// `offers`: `None` until first asked for.
     pub offers: Option<Vec<MerchantOffer>>,
     pub unhappy_counter: i32,
+    /// `tradingPlayer` and `lastTradedPlayer`, by entity id.
+    pub trading_player: Option<u64>,
+    pub last_traded_player: Option<u64>,
 }
 
 impl Default for VillagerExt {
@@ -105,6 +108,8 @@ impl Default for VillagerExt {
             inventory: crate::mob::container::SimpleContainer::new(8),
             offers: None,
             unhappy_counter: 0,
+            trading_player: None,
+            last_traded_player: None,
         }
     }
 }
@@ -643,11 +648,14 @@ impl Sim {
         let source = b.gossips.clone();
         let mut mine = a.gossips.clone();
         // RANDOM: `transferFrom(target.gossips, this.random, 10)`: the villager's generator.
-        mine.transfer_from(&source, &mut self.entities[i].random, 10);
+        let heard = mine.transfer_from(&source, &mut self.entities[i].random, 10);
         self.villager_ext_mut(i).gossips = mine;
         self.villager_ext_mut(i).last_gossip_time = time;
         self.villager_ext_mut(j).last_gossip_time = time;
         self.villager_spawn_golem_if_needed(i, time, 5);
+        if heard > 0 {
+            self.villager_prices_changed(i, None);
+        }
     }
 
     /// `getPlayerReputation(player)`.
@@ -824,6 +832,7 @@ impl Sim {
         let mut offers = self.villager_ext(i).and_then(|e| e.offers.clone()).unwrap_or_default();
         self.add_offers_from_trade_set(&mut offers, &set, i);
         self.villager_ext_mut(i).offers = Some(offers);
+        self.villager_prices_changed(i, None);
     }
 
     fn villager_offers_mut(&mut self, i: usize) -> &mut Vec<MerchantOffer> {
@@ -857,6 +866,7 @@ impl Sim {
         for o in self.villager_offers_mut(i).iter_mut() {
             o.reset_uses();
         }
+        self.villager_prices_changed(i, None);
         let t = self.time as i64;
         let e = self.villager_ext_mut(i);
         e.last_restock_game_time = t;
@@ -949,6 +959,8 @@ impl MobKind for Villager {
         kind.finalize_spawn(sim, w, SpawnReason::Conversion);
         sim.mob_mut(w).persistent = true;
         sim.villager_release_all_pois(i);
+        // `AbstractVillager.die`.
+        sim.villager_stop_trading(i);
         sim.mob_finish_conversion(from, to);
         true
     }
@@ -960,9 +972,17 @@ impl MobKind for Villager {
         if !sim.is_living(i) || sim.villager_ext(i).is_none() {
             return;
         }
+        if let Some(player) = sim.villager_ext_mut(i).last_traded_player.take() {
+            // `ReputationEventType.TRADE`.
+            sim.villager_ext_mut(i).gossips.add(player, GossipType::Trading, 2);
+            sim.villager_prices_changed(i, Some(player));
+        }
         if !sim.mob(i).no_ai {
             // RANDOM: `this.random.nextInt(100) == 0`, before `getRaidAt`.
             sim.entities[i].random.next_int(100);
+        }
+        if sim.villager_ext(i).is_some_and(|e| e.offers.as_ref().is_none_or(Vec::is_empty)) {
+            sim.villager_stop_trading(i);
         }
     }
 
@@ -1062,6 +1082,7 @@ impl MobKind for Villager {
             && sim.index_of(by).is_some_and(|j| sim.is_living(j))
         {
             sim.villager_ext_mut(i).gossips.add(by, GossipType::MinorNegative, 25);
+            sim.villager_prices_changed(i, Some(by));
         }
     }
 
@@ -1074,10 +1095,23 @@ impl MobKind for Villager {
             for w in witnesses {
                 if sim.villager_ext(w).is_some() {
                     sim.villager_ext_mut(w).gossips.add(by, GossipType::MajorNegative, 25);
+                    sim.villager_prices_changed(w, Some(by));
                 }
             }
         }
         sim.villager_release_all_pois(i);
+    }
+
+    fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: crate::living::Slot) -> bool {
+        sim.villager_mob_interact(i, player, hand)
+    }
+
+    fn trading_player(&self, sim: &Sim, i: usize) -> Option<u64> {
+        sim.villager_ext(i).and_then(|e| e.trading_player)
+    }
+
+    fn clear_trading_player(&self, sim: &mut Sim, i: usize) {
+        sim.villager_stop_trading(i);
     }
 
     fn player_reputation(&self, sim: &Sim, i: usize, player: usize) -> i32 {

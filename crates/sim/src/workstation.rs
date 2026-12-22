@@ -30,6 +30,9 @@ pub(crate) struct Bench {
     /// The recipes or patterns to choose from, by id, and the one chosen.
     choices: Vec<String>,
     chosen: Option<usize>,
+    /// `MerchantContainer`: `selectionHint`, and `activeOffer` by its place among the offers.
+    pub(crate) hint: i32,
+    pub(crate) offer: Option<usize>,
     /// `StonecutterMenu.input`: the item the recipes were listed for.
     input: Option<String>,
 }
@@ -218,6 +221,9 @@ impl Sim {
 
     /// `mayPickup` of the result slot: an anvil's costs levels.
     pub(crate) fn bench_may_take_result(&self, i: usize) -> bool {
+        if self.menu(i).is_some_and(|m| m.kind == Kind::Merchant) {
+            return self.merchant_may_take(i);
+        }
         let Some(m) = self.menu(i).filter(|m| m.kind == Kind::Anvil) else { return true };
         let level = self.player_state(i).map_or(0, |p| p.experience.level);
         (self.is_creative(i) || level >= m.bench.cost) && m.bench.cost > 0
@@ -240,12 +246,16 @@ impl Sim {
             Kind::Enchanting => self.enchanting_changed(i),
             Kind::Loom => self.loom_changed(i),
             Kind::Cartography => self.cartography_changed(i),
+            Kind::Merchant => self.merchant_update(i),
             _ => {}
         }
     }
 
     /// `onTake` of the menu's result slot.
     pub(crate) fn bench_result_taken(&mut self, i: usize) {
+        if self.menu(i).is_some_and(|m| m.kind == Kind::Merchant) {
+            return self.merchant_taken(i);
+        }
         let Some((kind, pos)) = self.menu(i).and_then(|m| Some((m.kind, m.block?))) else { return };
         match kind {
             Kind::Anvil => self.anvil_taken(i, pos),

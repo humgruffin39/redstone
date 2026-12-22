@@ -62,6 +62,7 @@ mod light;
 mod lightning;
 mod living;
 pub mod menu;
+mod merchant;
 mod minecart;
 mod mining;
 pub mod maps;

@@ -103,6 +103,9 @@ impl Sim {
         if let Some(t) = self.mob_ext_mut::<TraderExt>(i) {
             t.trading_player = Some(player);
         }
+        if let Some(p) = self.index_of(player) {
+            self.merchant_open(i, p);
+        }
         true
     }
 
@@ -228,6 +231,17 @@ impl MobKind for WanderingTrader {
                 sim.entities[i].alive = false;
             }
         }
+    }
+
+    /// `WanderingTrader.mobInteract`. A click on one that has nothing to offer is used too.
+    fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
+        let egg = sim.living(player).item(hand).is_some_and(|s| s.item == "minecraft:villager_spawn_egg");
+        if egg || sim.living(i).is_baby() || self.trading_player(sim, i).is_some() {
+            return sim.animal_mob_interact(i, player, hand);
+        }
+        let (trader, player) = (sim.entities[i].uid, sim.entities[player].uid);
+        sim.trader_interact(trader, player);
+        true
     }
 
     fn trading_player(&self, sim: &Sim, i: usize) -> Option<u64> {
