@@ -685,7 +685,7 @@ impl Sim {
                 }
                 "movement" => {
                     // `getKnownMovement` scaled to a second.
-                    let d = self.entities[j].vel.map(|c| c * 20.0);
+                    let d = self.known_movement(j).map(|c| c * 20.0);
                     let fall = self.entities[j].fall_distance;
                     let ax = |key: &str, val: f64| v.get(key).is_none_or(|w| in_range(w, val));
                     ax("x", d[0])

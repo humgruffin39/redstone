@@ -603,3 +603,21 @@ fn an_item_far_below_the_world_is_gone() {
     t.sim.run(1);
     assert!(!t.alive(item));
 }
+
+/// `PowderSnowBlock.entityInside` goes by `getKnownMovement`, which for a player is the step its
+/// client reported and not the speed the server holds.
+#[test]
+fn a_player_wading_through_powder_snow_may_throw_a_snowflake() {
+    for (wades, thrown) in [(true, true), (false, false)] {
+        let mut t = T::new();
+        t.put((0, 1, 0), "powder_snow");
+        let p = t.sim.add_player([0.4, 1.0, 0.5], &rdk_sim::PlayerOptions::default());
+        t.sim.run(2);
+        assert!(!t.noted("snowflake"));
+        if wades {
+            assert!(t.sim.walk_player(p, [0.45, 1.0, 0.5], true));
+        }
+        t.sim.run(1);
+        assert_eq!(t.noted("snowflake"), thrown);
+    }
+}

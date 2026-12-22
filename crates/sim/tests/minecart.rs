@@ -597,6 +597,36 @@ fn a_minecart_bounces_on_slime_with_its_own_air_drag() {
     assert_eq!(t.vel(cart)[1], (portion * 0.04 - v) * drag * 0.8f32 as f64);
 }
 
+/// `OldMinecartBehavior.getKnownMovement` is no more than 0.4 either way across, and it is what
+/// `teleportSetPosition` adds a kept movement to and what a `movement` predicate reads.
+#[test]
+fn a_minecart_is_known_to_go_no_faster_than_it_moves() {
+    let known = |improved: bool, vel: [f64; 3], command: &str| {
+        let data = data();
+        let mut rules = Rules::detect(&data);
+        rules.minecart_improvements = improved;
+        let mut sim = Sim::new(data, rules);
+        let uid = sim.summon_minecart("minecart", [0.5, 5.0, 0.5], vel).unwrap();
+        let errors = sim.run_command(Pos::new(0, 9, 0), command);
+        assert!(errors.iter().all(|e| e.message == "commands.execute.conditional.fail"), "{command}: {errors:?}");
+        let vel = sim.entities().iter().find(|e| e.uid == uid).unwrap().vel;
+        (vel, sim.data().name(sim.get(Pos::new(0, 9, 0))) == "stone")
+    };
+    let run = |improved: bool, command: &str| known(improved, [1.0, 0.3, -2.0], command);
+    let tp = "tp @e[type=minecart] ~ ~5 ~";
+    assert_eq!(run(false, tp).0, [0.4, 0.0, -0.4]);
+    assert_eq!(run(true, tp).0, [1.0, 0.0, -2.0]);
+    assert_eq!(known(false, [f64::NAN, 0.3, -2.0], tp).0, [0.0; 3]);
+    // Only what the place is relative in is kept.
+    assert_eq!(run(false, "tp @e[type=minecart] 3 ~5 ~").0, [0.0, 0.0, -0.4]);
+
+    // 8 blocks a second.
+    let slow = "execute as @e[type=minecart] if predicate {type:\"minecraft:entity_properties\",entity:\"this\",\
+                predicate:{movement:{x:{max:8.5}}}} run setblock ~ ~ ~ stone";
+    assert!(run(false, slow).1);
+    assert!(!run(true, slow).1);
+}
+
 /// `Leashable.checkElasticInteractions` pulls along with what its holder is known to do.
 #[test]
 fn a_lead_on_a_fast_minecart_pulls_by_its_known_movement() {
@@ -615,4 +645,23 @@ fn a_lead_on_a_fast_minecart_pulls_by_its_known_movement() {
     assert_eq!(pulled(false, -1.5), pulled(false, -0.4));
     assert_ne!(pulled(false, -0.4), pulled(false, -0.2));
     assert_ne!(pulled(true, -1.5), pulled(true, -0.4));
+}
+
+/// `EndGatewayBlock.getPortalDestination` keeps the movement, of which `teleportSetPosition` takes
+/// the known one: a minecart boosted past 0.4 comes out at 0.4, then slows on the rail there.
+#[test]
+fn a_boosted_minecart_leaves_an_end_gateway_at_its_known_movement() {
+    let mut t = T::new();
+    t.put((3, 1, 0), "end_gateway");
+    let exit = rdk_core::nbt::from_snbt("{exit_portal:[I;10,1,0],ExactTeleport:1b}").unwrap();
+    t.sim.load_block_entity(Pos::new(3, 1, 0), exit);
+    t.rails(8, 16);
+    let cart = t.summon("minecart", [2.7, 1.0, 0.5], [0.0; 3]);
+    // It touches the gateway, which takes it at its next tick.
+    t.sim.run(1);
+    assert!(t.pos(cart)[0] < 3.0);
+    t.sim.entities_mut_for_tests().iter_mut().find(|e| e.uid == cart).unwrap().vel = [1.0, 0.0, 0.0];
+    t.sim.run(1);
+    assert!((t.pos(cart)[0] - 10.9).abs() < 1.0e-9, "{:?}", t.pos(cart));
+    assert!((t.vel(cart)[0] - 0.4 * 0.96).abs() < 1.0e-12, "{:?}", t.vel(cart));
 }

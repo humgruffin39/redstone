@@ -566,7 +566,7 @@ impl Sim {
                         // `getKnownMovement`: moving sideways, it may throw a snowflake, drawn from
                         // the level's generator (`random.nextBoolean()`, then two
                         // `Mth.randomBetween` for its speed).
-                        let v = self.entities[i].vel;
+                        let v = self.known_movement(i);
                         if v[0] != 0.0 || v[2] != 0.0 {
                             if self.random.next_bool() {
                                 self.random.next_float();

@@ -500,7 +500,8 @@ impl Sim {
             let seat = self.passenger_transition(i, p, to);
             self.teleport(p, &seat, true);
         }
-        let from = crate::travel::Stance { pos, vel: self.entities[i].vel, y_rot: yaw, x_rot: pitch };
+        // `PositionMoveRotation.of`: what stays of the movement is of `getKnownMovement`.
+        let from = crate::travel::Stance { pos, vel: self.known_movement(i), y_rot: yaw, x_rot: pitch };
         self.set_stance(i, &from, to);
         let e = &mut self.entities[i];
         // `PrimedTnt.teleport` and `ItemEntity.teleport` each act after the move.
