@@ -318,14 +318,14 @@ impl Goal for FollowPlayerRiddenEntityGoal {
             // Behind it, a block down: `relative(getDirection().getOpposite())`.
             let behind = Pos::new(pb.x - sx, pb.y - 1, pb.z - sz);
             sim.mob_move_to(me, [behind.x as f64, behind.y as f64, behind.z as f64], 1.0);
-            if (sim.dist_sqr_between(me, p).sqrt() as f32) < 4.0 {
+            if sim.distance_to(me, p) < 4.0 {
                 self.time_to_recalc_path = 0;
                 self.ahead = true;
             }
         } else {
             let go = Pos::new(pb.x + sx * 10, pb.y, pb.z + sz * 10);
             sim.mob_move_to(me, [go.x as f64, (go.y - 1) as f64, go.z as f64], 1.0);
-            if (sim.dist_sqr_between(me, p).sqrt() as f32) > 12.0 {
+            if sim.distance_to(me, p) > 12.0 {
                 self.time_to_recalc_path = 0;
                 self.ahead = false;
             }
@@ -475,7 +475,7 @@ impl Goal for LlamaFollowCaravanGoal {
             return;
         }
         let (p, q) = (sim.entities[me].pos, sim.entities[h].pos);
-        let distance = sim.dist_sqr_between(me, h).sqrt() as f32 as f64;
+        let distance = sim.distance_to(me, h) as f64;
         let d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
         let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
         let n = if len < 1.0e-5 { [0.0; 3] } else { [d[0] / len, d[1] / len, d[2] / len] };

@@ -392,6 +392,76 @@ fn a_drowned_goes_to_a_beach_it_can_stand_on() {
     }
 }
 
+/// `PowderSnowBlock.getCollisionShape` is whole for an entity in leather boots above it, so to a
+/// drowned wearing them powder snow is a beach.
+#[test]
+fn powder_snow_is_a_beach_to_a_drowned_in_leather_boots() {
+    for boots in ["minecraft:leather_boots", "minecraft:iron_boots"] {
+        let mut t = T::within(data(), Dimension::TheNether);
+        t.sim.set_clock(18000);
+        t.fill((-9, 28, -9), (9, 28, 9), "powder_snow");
+        t.fill((-1, 28, -1), (1, 28, 1), "stone");
+        t.fill((-1, 29, -1), (1, 30, 1), "water[level=0]");
+        let d = t.create("drowned", [0.5, 30.0, 0.5]);
+        let i = t.idx(d);
+        t.sim.mob_set_item_slot(i, Slot::Feet, Some(stack(boots)));
+        let went = (0..60).any(|_| {
+            t.sim.run(1);
+            t.sim.mob(t.idx(d)).goals.is_running("DrownedGoToBeachGoal")
+        });
+        assert_eq!(went, boots == "minecraft:leather_boots", "{boots}");
+    }
+}
+
+/// `Entity.distanceTo` rounds each difference to a float before it squares them, which here
+/// comes out just under the frog's 1.75 where rounding at the end gives 1.75 itself.
+#[test]
+fn distances_are_worked_out_in_floats() {
+    let mut t = T::new();
+    let a = t.still("frog", [0.0, 1.0, 0.0]);
+    let b = t.still("slime", [1.1815478100296053, 1.0, 1.2909084535444322]);
+    let (i, j) = (t.idx(a), t.idx(b));
+    let exact = t.sim.dist_sqr_between(i, j).sqrt() as f32;
+    assert_eq!((t.sim.distance_to(i, j) < 1.75, exact < 1.75), (true, false));
+}
+
+/// `EndermanLookForPlayerGoal.isAngerInducing` leaves out a player riding the enderman
+/// (`hasIndirectPassenger`), however it stares, and one riding what rides it.
+#[test]
+fn an_enderman_minds_no_stare_from_its_riders() {
+    use rdk_sim::mob::kinds::EndermanLookForPlayerGoal;
+    for riding in [false, true] {
+        let mut t = T::new();
+        t.sim.set_clock(18000);
+        let e = t.still("enderman", [0.5, 1.0, 0.5]);
+        let pig = t.still("pig", [0.5, 5.0, 0.5]);
+        let p = t.sim.add_player([0.5, 6.0, 0.5], &PlayerOptions::default());
+        assert!(t.sim.start_riding(p, pig));
+        if riding {
+            assert!(t.sim.start_riding(pig, e));
+        }
+        // Straight down at its eyes.
+        t.sim.set_player_rotation(p, 0.0, 90.0);
+        let i = t.idx(e);
+        assert_eq!(t.sim.has_indirect_passenger(i, t.idx(p)), riding);
+        assert_eq!(EndermanLookForPlayerGoal::new().can_use(&mut t.sim, i), !riding);
+    }
+}
+
+/// `Wolf.applyTamingSideEffects` lowers a wild wolf's maximum to 8 as it loads, but its health
+/// comes down only with `refreshDirtyAttributes`, at the end of its tick.
+#[test]
+fn a_loaded_wild_wolf_keeps_its_health_until_it_ticks() {
+    let mut t = T::new();
+    let tag = r#"{id:"minecraft:wolf",NoAI:1b,Health:30f,attributes:[{id:"minecraft:max_health",base:40.0d}]}"#;
+    let tag = rdk_core::nbt::from_snbt(tag).unwrap();
+    let w = t.sim.load_entity(&tag, Some([0.5, 1.0, 0.5])).unwrap();
+    let health = |t: &T| t.sim.living_by_id(w).unwrap().health;
+    assert_eq!((health(&t), t.sim.living_by_id(w).unwrap().max_health()), (30.0, 8.0));
+    t.sim.run(1);
+    assert_eq!(health(&t), 8.0);
+}
+
 /// `Goat.dropHorn` draws its speeds with `Mth.randomBetween`, `nextFloat() * (max - min) + min` in
 /// floats, where `0.7F - 0.3F` is not `0.4F`.
 #[test]

@@ -493,7 +493,7 @@ impl Task for ShootTongue {
                 let (a, b) = (sim.entities[t].pos, sim.entities[me].pos);
                 let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
                 let dist = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-                if (dist as f32) < 1.75 {
+                if sim.distance_to(t, me) < 1.75 {
                     set_pose(sim, me, FrogPose::UsingTongue);
                     // `target.position().vectorTo(body.position()).normalize().scale(0.75)`.
                     let n = if dist < 1.0e-5 { [0.0; 3] } else { [d[0] / dist, d[1] / dist, d[2] / dist] };

@@ -350,6 +350,25 @@ impl Sim {
         dist_sqr(self.entities[i].pos, self.entities[j].pos)
     }
 
+    /// `Entity.distanceTo`: worked out in floats, each difference rounded first.
+    pub fn distance_to(&self, i: usize, j: usize) -> f32 {
+        let (a, b) = (self.entities[i].pos, self.entities[j].pos);
+        let d: [f32; 3] = std::array::from_fn(|k| (a[k] - b[k]) as f32);
+        (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
+    }
+
+    /// `Entity.hasIndirectPassenger`: whether `j` rides `i`, or something that does.
+    pub fn has_indirect_passenger(&self, i: usize, j: usize) -> bool {
+        let mut at = j;
+        while let Some(v) = self.entities[at].vehicle.and_then(|u| self.entities.iter().position(|e| e.uid == u)) {
+            if v == i {
+                return true;
+            }
+            at = v;
+        }
+        false
+    }
+
     /// `getEyeY`.
     pub fn eye_y(&self, i: usize) -> f64 {
         self.entities[i].pos[1] + self.entities[i].eye_height() as f64

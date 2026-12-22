@@ -132,6 +132,8 @@ impl Sim {
         };
         let j = self.add_entity(kind, at, vel);
         self.set_projectile_owner(j, Some(i));
+        let rot = self.entity_rot(i);
+        self.entities[j].rot = rot.into();
         j
     }
 
@@ -373,6 +375,7 @@ impl Sim {
         if self.entities[i].alive && !hit.miss() {
             self.hit_target_or_deflect(i, hit);
         }
+        self.rotate_towards_movement(i, 0.5);
         let Some(t) = target else { return };
         let b = self.bullet_mut(i);
         if b.steps > 0 {
@@ -416,6 +419,7 @@ impl Sim {
         }
         let p = self.entities[i].pos;
         let to = [p[0] + movement[0], p[1] + movement[1], p[2] + movement[2]];
+        self.update_rotation(i);
         // `findBlocksIn(getBoundingBox()).filterState(isAir).noneMatched()`.
         let b = self.entities[i].aabb();
         let (lo, hi) = (Pos::new(cell(b[0]), cell(b[1]), cell(b[2])), Pos::new(cell(b[3]), cell(b[4]), cell(b[5])));

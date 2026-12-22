@@ -12,7 +12,7 @@ use crate::mob::control::{Operation as MoveOp, rotlerp};
 use crate::mob::equipment::DifficultyInstance;
 use crate::mob::goal::{Flags, Goal};
 use crate::mob::goals::{
-    BreakDoorGoal, HurtByTargetGoal, LookAtPlayerGoal, MoveThroughVillageGoal, MoveToBlockGoal,
+    BreakDoorGoal, HurtByTargetGoal, LookAtPlayerGoal, MoveThroughVillageGoal, MoveToBlock,
     NearestAttackableTargetGoal, RandomLookAroundGoal, RandomStrollGoal, RangedAttackGoal, RemoveBlockGoal,
     ResetUniversalAngerTargetGoal, ZombieAttackGoal, bright_outside, item_in_tag,
 };
@@ -892,7 +892,7 @@ fn register_goals(v: Variant, sim: &mut Sim, i: usize) {
             m.goals.add(1, DrownedGoToWaterGoal { wanted: [0.0; 3], speed_modifier: 1.0 });
             m.goals.add(2, DrownedTridentAttackGoal { base: RangedAttackGoal::new(1.0, 40, 10.0) });
             m.goals.add(2, DrownedAttackGoal { base: ZombieAttackGoal::new(1.0, false) });
-            let beach = MoveToBlockGoal::new(1.0, 8, 2, drowned_beach_valid);
+            let beach = MoveToBlock::with(1.0, 8, 2);
             m.goals.add(5, DrownedGoToBeachGoal { base: beach });
             m.goals.add(6, DrownedSwimUpGoal { speed_modifier: 1.0, sea_level, stuck: false });
             m.goals.add(7, RandomStrollGoal::new(1.0));
@@ -1350,10 +1350,11 @@ fn drowned_throw_trident(sim: &mut Sim, i: usize, target: usize) {
 }
 
 /// `DrownedGoToBeachGoal.isValidTarget`: two empty blocks above one it can stand on, by the
-/// block's collision shape (`BlockState.entityCanStandOn`).
-fn drowned_beach_valid(sim: &Sim, pos: Pos) -> bool {
+/// block's collision shape for this drowned (`BlockState.entityCanStandOn`): powder snow bears
+/// one in leather boots that is above it.
+fn drowned_beach_valid(sim: &Sim, me: usize, pos: Pos) -> bool {
     let above = pos.above();
-    let boxes = sim.collision_boxes(sim.get(pos), pos, &crate::mob::control::empty_ctx());
+    let boxes = sim.collision_boxes(sim.get(pos), pos, &sim.coll_ctx(me));
     sim.p.is_air(sim.get(above))
         && sim.p.is_air(sim.get(above.above()))
         && crate::push::boxes_support(&boxes, rdk_core::Dir::Up, rdk_core::data::Support::Full)
@@ -1652,33 +1653,30 @@ impl Goal for DrownedAttackGoal {
 /// `Drowned.DrownedGoToBeachGoal`: at night, in water near the surface, to land.
 #[derive(Clone, Debug)]
 pub struct DrownedGoToBeachGoal {
-    pub base: MoveToBlockGoal,
+    pub base: MoveToBlock,
 }
 
 impl Goal for DrownedGoToBeachGoal {
     goal_basics!("DrownedGoToBeachGoal");
 
     fn flags(&self) -> Flags {
-        self.base.flags()
+        Flags::MOVE | Flags::JUMP
     }
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        self.base.can_use(sim, me)
+        self.base.can_use(sim, me, |s, p| drowned_beach_valid(s, me, p), MoveToBlock::default_next_start_tick)
             && !bright_outside(sim)
             && sim.is_in_water(me)
             && sim.entities[me].pos[1] >= (sim.dimension_type().sea_level - 3) as f64
     }
     fn can_continue_to_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        self.base.can_continue_to_use(sim, me)
+        self.base.can_continue_to_use(sim, &|s, p| drowned_beach_valid(s, me, p))
     }
     fn start(&mut self, sim: &mut Sim, me: usize) {
         ext_mut(sim, me).searching_for_land = false;
         self.base.start(sim, me);
     }
-    fn stop(&mut self, sim: &mut Sim, me: usize) {
-        self.base.stop(sim, me)
-    }
     fn requires_update_every_tick(&self) -> bool {
-        self.base.requires_update_every_tick()
+        true
     }
     fn tick(&mut self, sim: &mut Sim, me: usize) {
         self.base.tick(sim, me)

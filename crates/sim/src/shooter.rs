@@ -394,10 +394,12 @@ impl Sim {
             let opts = crate::mob::MobOptions {
                 reason: None,
                 age: Some(-24000),
-                living: crate::living::LivingOptions { y_rot: Some(y_rot), ..Default::default() },
                 ..Default::default()
             };
             let Some(uid) = self.summon_mob("minecraft:chicken", pos, &opts) else { return };
+            if let Some(c) = self.index_of(uid) {
+                self.snap_rot(c, y_rot, 0.0);
+            }
             if let Some(v) = &variant {
                 self.set_chicken_variant(uid, v);
             }
@@ -425,14 +427,12 @@ impl Sim {
             let p = self.entities[i].block_pos();
             self.chance(p, "an ender pearl brings an endermite or not, by chance");
             if mite && self.rule_on("spawn_mobs", true) && self.rule_on("spawn_monsters", true) && self.difficulty_id() != 0 {
-                let (y_rot, _) = (self.living(o).y_rot, self.living(o).x_rot);
-                let opts = crate::mob::MobOptions {
-                    reason: None,
-                    living: crate::living::LivingOptions { y_rot: Some(y_rot), ..Default::default() },
-                    ..Default::default()
-                };
+                let (y_rot, x_rot) = self.entity_rot(o);
+                let opts = crate::mob::MobOptions { reason: None, ..Default::default() };
                 let at = self.entities[o].pos;
-                self.summon_mob("minecraft:endermite", at, &opts);
+                if let Some(m) = self.summon_mob("minecraft:endermite", at, &opts).and_then(|u| self.index_of(u)) {
+                    self.snap_rot(m, y_rot, x_rot);
+                }
             }
             if self.entities[i].portal_cooldown > 0 {
                 // `owner.setPortalCooldown()`.

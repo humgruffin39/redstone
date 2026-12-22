@@ -159,6 +159,7 @@ impl Sim {
         // RANDOM: `0.6 / dist + this.random.triangle(0.5, 0.0103365)` for each axis.
         let vel = toward.map(|v| v * (0.6 / dist + r.triangle(0.5, 0.0103365)));
         self.entities[k].vel = vel;
+        self.entities[k].rot = crate::projectile::movement_rotation(vel);
         let here = self.entities[k].block_pos();
         self.chance(here, "a fishing bobber is thrown at a speed drawn by chance");
         k
@@ -236,6 +237,7 @@ impl Sim {
         let vel = self.entities[i].vel;
         self.entity_move(i, vel);
         self.projectile_effects(i);
+        self.update_rotation(i);
         let e = &mut self.entities[i];
         if matches!(&e.kind, EntityKind::FishingBobber(h) if h.state == State::Flying) && (e.on_ground || e.horizontal_collision) {
             e.vel = [0.0; 3];

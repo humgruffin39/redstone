@@ -58,7 +58,13 @@ impl MoveToBlock {
     }
 
     /// `MoveToBlockGoal.canUse`, with the subclass's `nextStartTick` result.
-    pub fn can_use(&mut self, sim: &mut Sim, me: usize, valid: BlockTest, next: fn(&mut Sim, usize) -> i32) -> bool {
+    pub fn can_use(
+        &mut self,
+        sim: &mut Sim,
+        me: usize,
+        valid: impl Fn(&Sim, Pos) -> bool,
+        next: fn(&mut Sim, usize) -> i32,
+    ) -> bool {
         if self.next_start_tick > 0 {
             self.next_start_tick -= 1;
             return false;

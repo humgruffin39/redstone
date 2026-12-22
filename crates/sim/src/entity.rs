@@ -156,7 +156,7 @@ pub struct Entity {
     pub(crate) portal_cooldown: i32,
     pub(crate) portal: Option<crate::portal::Process>,
     /// `yRot` and `xRot` as they were set, but for what a living entity, a boat and a minecart keep
-    /// themselves. Of the projectiles in flight only thrown items turn with their movement.
+    /// themselves. Projectiles in flight turn with their movement.
     pub(crate) rot: [f32; 2],
     /// `ItemEntity.target`: the only player who may pick the item up, if any.
     pub(crate) target: Option<u64>,

@@ -566,6 +566,15 @@ impl Sim {
         Some(self.entities[i].uid)
     }
 
+    /// The yaw and pitch of `Entity.snapTo` for living entity `i` just made: its head and body stay
+    /// as the constructor left them.
+    pub(crate) fn snap_rot(&mut self, i: usize, y_rot: f32, x_rot: f32) {
+        let l = self.living_mut(i);
+        (l.y_rot, l.y_rot_o) = (y_rot, y_rot);
+        l.x_rot = (x_rot % 360.0).clamp(-90.0, 90.0);
+        l.x_rot_o = l.x_rot;
+    }
+
     /// A living entity's state, by its id.
     pub fn living_by_id(&self, uid: u64) -> Option<&Living> {
         self.entities.iter().find(|e| e.uid == uid && e.alive).and_then(|e| match &e.kind {

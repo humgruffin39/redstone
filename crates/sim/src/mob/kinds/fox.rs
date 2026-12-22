@@ -1174,7 +1174,7 @@ impl Goal for FoxPounceGoal {
             }
         }
         if let Some(t) = t
-            && sim.dist_sqr_between(me, t).sqrt() as f32 <= 2.0
+            && sim.distance_to(me, t) <= 2.0
         {
             sim.mob_do_hurt_target(me, t);
         } else if sim.living(me).x_rot > 0.0

@@ -122,6 +122,7 @@ impl Sim {
         // `entity.setOwner(this)`.
         if let Some(k) = self.index_of(uid) {
             self.set_projectile_owner(k, Some(i));
+            self.entities[k].rot = self.entity_rot(i).into();
         }
     }
 

@@ -259,6 +259,29 @@ fn a_hit_throws_a_cube_by_its_archetype() {
     }
 }
 
+/// `AbstractArrow.onHitEntity` names an arrow without an owner its own cause, so `knockback` turns
+/// the hit by how the arrow faces: `shoot` sets its yaw to `atan2(x, z)`, whose look points back
+/// along x. An arrow flying along x at the middle of the cube is half a turn off its aim, which
+/// `applyHorizontalHitAngleScale` makes 1.6 times that, 288 degrees.
+#[test]
+fn an_ownerless_arrow_throws_a_cube_aside() {
+    let mut t = T::new();
+    let c = t.cube([0.5, 1.0, 0.5], "minecraft:stone");
+    for _ in 0..40 {
+        t.sim.tick();
+    }
+    let at = t.sim.entities()[t.idx(c)].pos;
+    let tag = format!("{{id:arrow,Motion:[1.0d,0.0d,0.0d],Rotation:[90f,0f],NoGravity:1b,Pos:[{}d,{}d,{}d]}}", at[0] - 1.5, at[1] + 0.49, at[2]);
+    let before = t.vel(c);
+    t.sim.load_entity(&rdk_core::nbt::from_snbt(&tag).unwrap(), None).unwrap();
+    t.sim.tick();
+    t.sim.tick();
+    let v = t.vel(c);
+    let (x, z) = (v[0] - before[0], v[2] - before[2]);
+    // cos 288 and sin 288, in either sense of the half turn.
+    assert!((z.abs() / x - 72f64.to_radians().tan()).abs() < 0.05, "{x} {z}");
+}
+
 /// `travelInFluid`: wool floats, stone sinks; and a block keeps it from drowning.
 #[test]
 fn a_buoyant_block_floats() {

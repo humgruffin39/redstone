@@ -492,13 +492,18 @@ fn a_pearl_brings_an_endermite_only_where_monsters_spawn() {
         let mut t = T { sim: Sim::new(data, rules) };
         t.sim.seed(1);
         let p = t.sim.add_player([-4.5, 2.5, 4.5], &PlayerOptions { creative: true, ..Default::default() });
+        t.sim.set_player_rotation(p, 30.0, 20.0);
         let mut came = false;
         for _ in 0..200 {
             let pearl = pearl_at_wall(&mut t, p);
             t.sim.run(1);
             assert!(!t.alive(pearl));
             let mite = |e: &rdk_sim::Entity| t.sim.living_by_id(e.uid).is_some_and(|l| l.type_id() == "minecraft:endermite");
-            came |= t.sim.entities().iter().any(mite);
+            // `endermite.snapTo(..., owner.getYRot(), owner.getXRot())`.
+            let looks = t.sim.entities().iter().find(|e| mite(e)).map(|e| t.sim.living_by_id(e.uid).unwrap()).map(|l| (l.y_rot, l.x_rot));
+            let l = t.sim.living_by_id(p).unwrap();
+            assert!(came || looks.is_none_or(|r| r == (l.y_rot, l.x_rot)), "{looks:?}");
+            came |= looks.is_some();
         }
         came
     });

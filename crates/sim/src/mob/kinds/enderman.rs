@@ -419,10 +419,10 @@ impl EndermanLookForPlayerGoal {
         }
     }
 
-    /// `isAngerInducing`: it stares, or the enderman is angry at it. No entity here rides
-    /// another's passengers, so `hasIndirectPassenger` is false.
+    /// `isAngerInducing`: it stares, or the enderman is angry at it, and it does not ride the
+    /// enderman.
     fn anger_inducing(sim: &Sim, me: usize, j: usize) -> bool {
-        sim.enderman_stared_by(me, j) || sim.neutral_angry_at(me, j)
+        (sim.enderman_stared_by(me, j) || sim.neutral_angry_at(me, j)) && !sim.has_indirect_passenger(me, j)
     }
 }
 
@@ -472,6 +472,9 @@ impl Goal for EndermanLookForPlayerGoal {
             return true;
         }
         if let Some(t) = self.base.target.and_then(|u| sim.index_of(u)) {
+            if sim.has_indirect_passenger(me, t) {
+                return false;
+            }
             let cont = Targeting::combat().ignore_line_of_sight();
             if sim.targeting_test(&cont, Some(me), t) {
                 return true;

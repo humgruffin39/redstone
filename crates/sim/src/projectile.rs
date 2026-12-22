@@ -342,7 +342,7 @@ fn potion_of(stack: &Stack) -> (Option<String>, bool) {
 }
 
 /// `yRot` and `xRot` along movement `v`, as `Projectile.shoot` and `updateRotation` work them out.
-fn movement_rotation(v: [f64; 3]) -> [f32; 2] {
+pub(crate) fn movement_rotation(v: [f64; 3]) -> [f32; 2] {
     let degrees = |y: f64, x: f64| (crate::minecart::atan2(y, x) * 180.0 / std::f32::consts::PI as f64) as f32;
     [degrees(v[0], v[2]), degrees(v[1], (v[0] * v[0] + v[2] * v[2]).sqrt())]
 }
@@ -761,6 +761,10 @@ impl Sim {
                 let inertia = if trident { 0.99f32 } else { 0.6f32 };
                 self.entities[i].vel = scale(self.entities[i].vel, inertia as f64);
             }
+            // It turns to the movement the tick began with, or backwards when it returns.
+            let sign = if physics { 1.0 } else { -1.0 };
+            let to = movement_rotation([movement[0] * sign, movement[1], movement[2] * sign]);
+            self.turn_to(i, to, 0.2);
             // `checkLeftOwner` before the move, which `Projectile.tick` then does not repeat.
             self.check_left_owner(i);
             if physics {
@@ -921,6 +925,29 @@ impl Sim {
         }
     }
 
+    /// `Projectile.updateRotation`.
+    pub(crate) fn update_rotation(&mut self, i: usize) {
+        self.turn_to(i, movement_rotation(self.entities[i].vel), 0.2);
+    }
+
+    /// `Projectile.lerpRotation` on both axes: `speed` of the way to `to` from the rotation it had.
+    fn turn_to(&mut self, i: usize, to: [f32; 2], speed: f32) {
+        for (rot, to) in self.entities[i].rot.iter_mut().zip(to) {
+            let from = nearest_turn(*rot, to);
+            *rot = from + speed * (to - from);
+        }
+    }
+
+    /// `ProjectileUtil.rotateTowardsMovement`.
+    pub(crate) fn rotate_towards_movement(&mut self, i: usize, speed: f32) {
+        let v = self.entities[i].vel;
+        if v[0] * v[0] + v[1] * v[1] + v[2] * v[2] != 0.0 {
+            let degrees = |y: f64, x: f64| (crate::minecart::atan2(y, x) * 180.0 / std::f32::consts::PI as f64) as f32;
+            let across = (v[0] * v[0] + v[2] * v[2]).sqrt();
+            self.turn_to(i, [degrees(v[2], v[0]) + 90.0, degrees(across, v[1]) - 90.0], speed);
+        }
+    }
+
     /// `ThrowableProjectile.tick`.
     fn throwable_tick(&mut self, i: usize) {
         if self.entities[i].first_tick {
@@ -948,12 +975,7 @@ impl Sim {
         let hit = self.hit_on_move_vector(i);
         let to = if hit.miss() { add(self.entities[i].pos, self.entities[i].vel) } else { hit.loc() };
         self.set_entity_pos(i, to);
-        // `updateRotation`: a fifth of the way to the movement's from the tick's first rotation.
-        let to = movement_rotation(self.entities[i].vel);
-        for (rot, to) in self.entities[i].rot.iter_mut().zip(to) {
-            let from = nearest_turn(*rot, to);
-            *rot = from + 0.2f32 * (to - from);
-        }
+        self.update_rotation(i);
         self.projectile_effects(i);
         self.projectile_base_tick(i);
         if !hit.miss() && self.entities[i].alive {
@@ -993,6 +1015,7 @@ impl Sim {
         self.entities[i].vel = scale(add(v, n), f);
         let hit = self.hit_on_move_vector(i);
         let to = if hit.miss() { add(self.entities[i].pos, self.entities[i].vel) } else { hit.loc() };
+        self.rotate_towards_movement(i, 0.2);
         self.set_entity_pos(i, to);
         self.projectile_effects(i);
         self.projectile_base_tick(i);
@@ -1031,6 +1054,7 @@ impl Sim {
         if !self.entities[i].no_physics && self.entities[i].alive && !hit.miss() {
             self.hit_target_or_deflect(i, hit);
         }
+        self.update_rotation(i);
         let (life, lifetime) = match &mut self.entities[i].kind {
             EntityKind::Firework { life, lifetime, .. } => {
                 *life += 1;
@@ -1084,8 +1108,7 @@ impl Sim {
             // `target.getY(0.5 * testStep)` for steps 0 and 1.
             let sees = (0..2).any(|k| self.clip_hit(rocket, [p[0], p[1] + h * (0.5 * k as f64), p[2]], &ctx).miss);
             if sees {
-                let dist = dist_sqr(rocket, p).sqrt();
-                let damage = amount * ((5.0 - dist) / 5.0).sqrt() as f32;
+                let damage = amount * ((5.0 - self.distance_to(i, t) as f64) / 5.0).sqrt() as f32;
                 let src = self.source_from(i, "minecraft:fireworks", owner);
                 self.hurt_with(t, &src, damage);
             }
@@ -1482,7 +1505,8 @@ impl Sim {
             Deflection::None => {}
             Deflection::Reverse => {
                 // RANDOM: REVERSE: 170.0F + random.nextFloat() * 20.0F for the turn.
-                self.entities[i].random.next_float();
+                let turn = 170.0 + self.entities[i].random.next_float() * 20.0;
+                self.entities[i].rot[0] += turn;
                 let v = self.entities[i].vel;
                 self.entities[i].vel = [v[0] * (-power[0] * 0.5), v[1] * (-power[1] * 0.5), v[2] * (-power[2] * 0.5)];
             }
@@ -1518,13 +1542,9 @@ impl Sim {
         true
     }
 
-    /// `Entity.getLookAngle`: the view vector of its pitch and yaw. Only living entities turn in
-    /// the simulator; the others look along +Z.
+    /// `Entity.getLookAngle`: the view vector of its pitch and yaw.
     pub(crate) fn look_angle(&self, e: usize) -> [f64; 3] {
-        let (x_rot, y_rot) = match &self.entities[e].kind {
-            EntityKind::Living(l) => (l.x_rot, l.y_rot),
-            _ => (0.0, 0.0),
-        };
+        let (y_rot, x_rot) = self.entity_rot(e);
         crate::shooter::view_vector(x_rot, y_rot)
     }
 

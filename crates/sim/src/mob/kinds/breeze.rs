@@ -299,9 +299,8 @@ impl LongJump {
             sim.brain_mut(me).erase(Memory::AttackTarget);
             return false;
         }
-        // `tooCloseForJump`: `distanceTo` in floats.
-        let f = [(b[0] - a[0]) as f32, (b[1] - a[1]) as f32, (b[2] - a[2]) as f32];
-        if (f[0] * f[0] + f[1] * f[1] + f[2] * f[2]).sqrt() - 4.0 <= 0.0 {
+        // `tooCloseForJump`.
+        if sim.distance_to(t, me) - 4.0 <= 0.0 {
             return false;
         }
         if !LongJump::can_jump_from_current_position(sim, me) {

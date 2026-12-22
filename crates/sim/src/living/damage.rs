@@ -578,7 +578,9 @@ impl Sim {
     }
 
     /// `resolvePlayerResponsibleForDamage`: a player who caused it, or the owner of a tame wolf
-    /// that did, is remembered for 100 ticks; the player remembered, if still there.
+    /// that did, is remembered for 100 ticks; the player remembered, if still there. A wolf is tame
+    /// only with an owner (`TamableAnimal.readAdditionalSaveData` untames one without), so the
+    /// branch that forgets the player for a tame wolf without one never runs.
     pub(crate) fn resolve_player_responsible(&mut self, i: usize, src: &DamageSource) -> Option<usize> {
         if let Some(c) = src.causing.and_then(|u| self.index_of(u)) {
             if self.is_player(c) {

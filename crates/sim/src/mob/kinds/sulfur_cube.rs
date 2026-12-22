@@ -704,6 +704,8 @@ impl MobKind for SulfurCube {
             return false;
         }
         let Some(uid) = src.causing else { return false };
+        // Only a TNT minecart holds on to who lit it after that one is gone, and the damage of an
+        // explosion never knocks back.
         let Some(a) = sim.entities.iter().position(|e| e.uid == uid) else { return false };
         let original = sim.cube(i).sulfur.knockback;
         let feet = sim.entities[a].pos;

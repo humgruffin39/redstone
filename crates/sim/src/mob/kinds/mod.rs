@@ -107,7 +107,7 @@ pub use ravager::Ravager;
 pub use wandering_trader::{TraderExt, WanderingTrader};
 pub use witch::Witch;
 pub use creeper::{Creeper, CreeperExt, SwellGoal};
-pub use enderman::{Enderman, EndermanExt};
+pub use enderman::{Enderman, EndermanExt, EndermanLookForPlayerGoal};
 pub use golems::{GolemExt, IronGolem, SnowGolem};
 pub use wither::{Wither, WitherExt};
 pub use bee::{Bee, BeeExt, bee_ext};
