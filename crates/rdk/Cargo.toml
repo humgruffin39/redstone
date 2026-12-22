@@ -1,0 +1,15 @@
+[package]
+name = "rdk"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+rdk-bench.workspace = true
+rdk-core.workspace = true
+rdk-real.workspace = true
+rdk-schematic.workspace = true
+rdk-sim.workspace = true
+serde.workspace = true
+serde_json.workspace = true

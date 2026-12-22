@@ -1,0 +1,153 @@
+//! The tools: what an agent reads about them, and what they do.
+
+mod act;
+mod blueprint;
+mod look;
+mod real;
+mod test;
+mod trace;
+mod world;
+
+use crate::app::App;
+use anyhow::{Result, anyhow};
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+
+pub struct Tool {
+    pub name: &'static str,
+    pub title: &'static str,
+    pub description: &'static str,
+    pub schema: fn() -> Value,
+    /// Whether it leaves worlds and files as they are.
+    pub reads: bool,
+    pub run: fn(&mut App, Value) -> Result<String>,
+}
+
+pub const ALL: &[Tool] = &[world::TOOL, blueprint::TOOL, act::TOOL, look::TOOL, trace::TOOL, test::TOOL, real::TOOL];
+
+pub const INSTRUCTIONS: &str = "\
+RDK designs, runs and checks Minecraft Java 26.3 redstone machines. A world is simulated by a port of \
+the game's own code, tick by tick; the real game can repeat it as the last check.
+
+Usual way: `world` create -> `act` (draw the machine with `build`, or `blueprint` load a file) -> `look` at the \
+layers -> `act` with a button and `tick`/`until` -> `trace` when something surprises -> `test` the cases that \
+must hold -> `real` to run the same steps on the real game -> `blueprint` save.
+
+- Every call names its `world`. Worlds live until the server ends; `world` save, restore and fork are cheap ways to try things.
+- Positions are [x,y,z] in the world, y up, x east, z south. Areas are two corners, both included. The game orders some \
+updates by position, so build where the machine will stand when that matters.
+- Blocks are written as in commands: `repeater[facing=west,delay=2]`; properties left out take their defaults. A \
+repeater's or comparator's `facing` points at its input side.
+- Time stands still but for `tick` and `until`. 20 ticks are a second, a redstone tick is 2.
+- Notes tell where the simulator drew by chance or does not copy the game. A result with a `not copied` note \
+needs `real` before it is trusted.
+- Random ticks are off and no mobs spawn unless the world was made with them.
+- Lists are cut short; the text then says which `offset` goes on.";
+
+pub fn find(name: &str) -> Option<&'static Tool> {
+    ALL.iter().find(|t| t.name == name)
+}
+
+fn parse<T: DeserializeOwned>(args: Value) -> Result<T> {
+    serde_json::from_value(args).map_err(|e| anyhow!("the arguments do not fit: {e}"))
+}
+
+// Pieces of the schemas.
+
+fn pos(what: &str) -> Value {
+    json!({ "type": "array", "items": { "type": "integer" }, "minItems": 3, "maxItems": 3, "description": what })
+}
+
+fn area(what: &str) -> Value {
+    let corner = json!({ "type": "array", "items": { "type": "integer" }, "minItems": 3, "maxItems": 3 });
+    json!({ "type": "array", "items": corner, "minItems": 2, "maxItems": 2, "description": what })
+}
+
+fn axis() -> Value {
+    json!({ "type": "string", "enum": ["x", "y", "z"], "description": "the way the drawing is sliced: y (default) from above, x from the east, z from the south" })
+}
+
+fn string(what: &str) -> Value {
+    json!({ "type": "string", "description": what })
+}
+
+fn integer(what: &str) -> Value {
+    json!({ "type": "integer", "minimum": 0, "description": what })
+}
+
+fn boolean(what: &str) -> Value {
+    json!({ "type": "boolean", "description": what })
+}
+
+fn object(required: &[&str], properties: Value) -> Value {
+    json!({ "type": "object", "properties": properties, "required": required, "additionalProperties": false })
+}
+
+fn check() -> Value {
+    json!({
+        "type": "object",
+        "description": "What must hold: {at, is|not: block with some properties}; {at, changed: true}; {at, item, count, most} \
+            items in a container; {entity, in: area, count, most}; {entity: \"item\", item, in} items lying about; {all|any: [checks]}. \
+            `count` is the least (1), `most` the most.",
+        "properties": {
+            "at": pos("the block"),
+            "is": string("block pattern, such as redstone_lamp[lit=true]"),
+            "not": string("block pattern it must not match"),
+            "changed": boolean("it differs from when the wait began"),
+            "item": string("item id"),
+            "entity": string("entity type"),
+            "in": area("where"),
+            "count": integer("at least"),
+            "most": integer("at most"),
+            "all": { "type": "array", "items": { "type": "object" } },
+            "any": { "type": "array", "items": { "type": "object" } }
+        },
+        "additionalProperties": false
+    })
+}
+
+/// What `ops` may hold; the fields each one takes are in the description of `act`.
+fn ops() -> Value {
+    json!({
+        "type": "array",
+        "description": "Done in order. The tool `act` describes them.",
+        "items": {
+            "type": "object",
+            "properties": {
+                "do": { "type": "string", "enum": [
+                    "build", "set", "fill", "place", "use", "mine", "insert", "take", "summon", "remove", "player",
+                    "open", "close", "command", "tick", "until"
+                ] },
+                "at": pos("the block, or the lowest north-west corner of a drawing"),
+                "state": string("block state"),
+                "legend": { "type": "object", "additionalProperties": { "type": "string" }, "description": "character -> block state" },
+                "layers": { "type": "array", "items": { "type": "array", "items": { "type": "string" } }, "description": "bottom up; each a list of rows going south" },
+                "strict": boolean("send no updates"),
+                "from": pos("one corner"),
+                "to": pos("the other corner"),
+                "only": string("replace only this block"),
+                "face": { "type": "string", "enum": ["down", "up", "north", "south", "west", "east"] },
+                "item": string("item id"),
+                "tool": string("item id"),
+                "count": integer("how many"),
+                "slot": integer("from 0"),
+                "entity": string("entity type"),
+                "pos": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3, "description": "where its feet are" },
+                "nbt": string("SNBT"),
+                "in": area("where"),
+                "creative": boolean("the bystander is in creative mode"),
+                "cmd": string("a command"),
+                "n": integer("game ticks"),
+                "check": check(),
+                "max": integer("game ticks at most")
+            },
+            "required": ["do"]
+        }
+    })
+}
+
+/// How a list goes on, when it does.
+fn more(shown: usize, offset: usize, all: usize) -> String {
+    let end = offset + shown;
+    if end < all { format!("\n{} of {all} shown; go on with offset {end}", shown) } else { String::new() }
+}

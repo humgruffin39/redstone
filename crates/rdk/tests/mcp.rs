@@ -1,0 +1,329 @@
+//! The `rdk` program as an MCP client meets it: real messages in, real messages out.
+
+use serde_json::{Value, json};
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{Receiver, channel};
+use std::time::Duration;
+
+struct Client {
+    child: Child,
+    input: Option<ChildStdin>,
+    output: Receiver<String>,
+    next: u64,
+    /// Whether requests carry the protocol version, as they do from 2026-07-28 on.
+    modern: bool,
+}
+
+impl Client {
+    fn start(modern: bool) -> Client {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_rdk"))
+            .args(["--profile", "josanism", "mcp"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let (send, output) = channel();
+        let out = BufReader::new(child.stdout.take().unwrap());
+        std::thread::spawn(move || out.lines().map_while(Result::ok).try_for_each(|l| send.send(l)));
+        Client { input: child.stdin.take(), child, output, next: 0, modern }
+    }
+
+    fn write(&mut self, line: &str) {
+        let input = self.input.as_mut().unwrap();
+        writeln!(input, "{line}").unwrap();
+        input.flush().unwrap();
+    }
+
+    fn read(&mut self) -> Value {
+        let line = self.output.recv_timeout(Duration::from_secs(120)).expect("an answer");
+        serde_json::from_str(&line).unwrap_or_else(|e| panic!("{e}: {line}"))
+    }
+
+    /// Sends a request without waiting and returns its id.
+    fn send(&mut self, method: &str, mut params: Value) -> u64 {
+        self.next += 1;
+        if self.modern {
+            params["_meta"]["io.modelcontextprotocol/protocolVersion"] = "2026-07-28".into();
+            params["_meta"]["io.modelcontextprotocol/clientCapabilities"] = json!({});
+        }
+        self.write(&json!({ "jsonrpc": "2.0", "id": self.next, "method": method, "params": params }).to_string());
+        self.next
+    }
+
+    fn ask(&mut self, method: &str, params: Value) -> Value {
+        let id = self.send(method, params);
+        let answer = self.read();
+        assert_eq!((&answer["id"], &answer["jsonrpc"]), (&json!(id), &json!("2.0")), "{answer}");
+        answer
+    }
+
+    /// Calls a tool and returns its text and whether it is an error.
+    fn tool(&mut self, name: &str, arguments: Value) -> (String, bool) {
+        let a = self.ask("tools/call", json!({ "name": name, "arguments": arguments }));
+        let r = &a["result"];
+        let text = r["content"][0]["text"].as_str().unwrap_or_else(|| panic!("no text in {a}"));
+        (text.to_string(), r["isError"].as_bool().unwrap())
+    }
+
+    fn good(&mut self, name: &str, arguments: Value) -> String {
+        let (text, failed) = self.tool(name, arguments);
+        assert!(!failed, "{name}: {text}");
+        text
+    }
+
+    fn bad(&mut self, name: &str, arguments: Value) -> String {
+        let (text, failed) = self.tool(name, arguments);
+        assert!(failed, "{name} should fail: {text}");
+        text
+    }
+
+    /// Closes the input, after which the server must end by itself.
+    fn end(mut self) {
+        drop(self.input.take());
+        for _ in 0..200 {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                assert!(status.success());
+                assert!(self.output.try_recv().is_err(), "nothing more is said");
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        self.child.kill().ok();
+        panic!("the server goes on after its input ended");
+    }
+}
+
+fn has(text: &str, parts: &[&str]) {
+    for p in parts {
+        assert!(text.contains(p), "no `{p}` in:\n{text}");
+    }
+}
+
+/// A button, a repeater of 4 ticks and a lamp in a row, with a loaded dropper beside the lamp.
+fn machine() -> Value {
+    json!([
+        { "do": "build", "at": [0, 64, 0],
+          "legend": { "S": "stone", "b": "stone_button[face=floor]", "r": "repeater[facing=west,delay=2]",
+                      "w": "redstone_wire", "L": "redstone_lamp", "D": "dropper[facing=up]" },
+          "layers": [["SSSSS", "SSSSS"], ["bwrwL", "....D"]] },
+        { "do": "insert", "at": [4, 65, 1], "item": "stone", "count": 3 }
+    ])
+}
+
+const LIT: &str = "redstone_lamp[lit=true]";
+
+#[test]
+fn a_machine_is_built_run_traced_tested_and_saved() {
+    let mut c = Client::start(true);
+    let d = c.ask("server/discover", json!({}));
+    assert_eq!(d["result"]["supportedVersions"], json!(["2026-07-28"]));
+    assert_eq!(d["result"]["resultType"], "complete");
+    assert_eq!(d["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["name"], "rdk");
+    assert!(d["result"]["instructions"].as_str().unwrap().contains("Usual way"));
+    let l = c.ask("tools/list", json!({}));
+    let tools = l["result"]["tools"].as_array().unwrap();
+    let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["world", "blueprint", "act", "look", "trace", "test", "real"]);
+    assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object" && t["description"].is_string()));
+    assert!(l["result"]["ttlMs"].is_u64() && l["result"]["cacheScope"].is_string());
+
+    c.good("world", json!({ "action": "create", "world": "w" }));
+    has(
+        &c.good("act", json!({ "world": "w", "ops": machine() })),
+        &["2 done; tick 0 -> 0", "ops[0] build 0 64 0: 16 blocks"],
+    );
+    let seen = c.good("look", json!({ "world": "w", "layers": [[0, 64, 0], [4, 65, 1]], "at": [[4, 65, 1]] }));
+    has(
+        &seen,
+        &["y=65 (x 0..4 right, z 0..1 down)", "repeater[delay=2] x1", "items: [0] 3 stone", "comparator reads 1"],
+    );
+    c.good("world", json!({ "action": "save", "world": "w", "name": "built" }));
+
+    // The repeater takes twice its delay, so 4 ticks are enough and 3 are not.
+    let case = |name: &str, within: u32, hold: u32| {
+        json!({ "name": name, "do": [{ "do": "use", "at": [0, 65, 0] }],
+                "expect": [{ "check": { "at": [4, 65, 0], "is": LIT }, "within": within, "hold": hold }] })
+    };
+    // A stone button stays down for 20 ticks and the lamp goes out 4 ticks after the wire.
+    let cases = json!([case("in time", 4, 23), case("too early", 3, 0), case("too long", 4, 24)]);
+    let told = c.good("test", json!({ "world": "w", "cases": cases }));
+    has(
+        &told,
+        &[
+            "1 of 3 cases pass",
+            "PASS in time",
+            "expect[0] at t+4",
+            "FAIL too early",
+            "not by t+3",
+            "FAIL too long",
+            "not at t+28",
+        ],
+    );
+    has(&c.good("look", json!({ "world": "w", "at": [[0, 65, 0]] })), &["powered=false"]);
+
+    let ran = c.good(
+        "act",
+        json!({ "world": "w", "ops": [
+            { "do": "use", "at": [0, 65, 0] },
+            { "do": "until", "check": { "at": [4, 65, 0], "is": LIT }, "max": 40 },
+            { "do": "until", "check": { "at": [4, 65, 0], "is": "stone" }, "max": 5 }
+        ] }),
+    );
+    has(
+        &ran,
+        &["1 of 3 FAILED; tick 0 -> 9", "after 4 ticks", "FAILED: not within 5 ticks", "redstone_lamp lit=false->true"],
+    );
+    let why = c.good("trace", json!({ "world": "w", "why_at": [4, 65, 0] }));
+    has(&why, &["at 2 65 0: scheduled tick of repeater", "at 0 65 0: stone_button"]);
+    has(
+        &c.good("trace", json!({ "world": "w", "block": "repeater[powered=true]" })),
+        &["t4 block_tick 2 65 0: repeater powered=false->true"],
+    );
+    has(&c.good("look", json!({ "world": "w", "entities": [[0, 60, -3], [9, 70, 5]] })), &["1 entities", "1 stone"]);
+
+    let file = std::env::temp_dir().join(format!("rdk-mcp-{}.litematic", std::process::id()));
+    let save = json!({ "action": "save", "world": "w", "path": file, "in": [[0, 64, 0], [4, 67, 1]] });
+    has(&c.good("blueprint", save.clone()), &["wrote 16 blocks, 1 block entities and 1 entities"]);
+    has(&c.bad("blueprint", save), &["is there already", "overwrite"]);
+    let same = json!({ "action": "compare", "path": file, "world": "w", "in": [[-2, 62, -2], [7, 68, 4]] });
+    has(&c.good("blueprint", same.clone()), &["16 blocks the same", "no differences"]);
+    c.good(
+        "act",
+        json!({ "world": "w", "ops": [{ "do": "set", "at": [2, 65, 0], "state": "repeater[facing=west,delay=3]" }] }),
+    );
+    has(&c.good("blueprint", same), &["1 differences", "delay"]);
+    let info = json!({ "action": "info", "path": file, "layers": [[0, 1, 0], [4, 1, 1]], "materials": true });
+    has(
+        &c.good("blueprint", info),
+        &["10 stone, 2 redstone_wire", "y=1 (x 0..4 right", "repeater[delay=2] x1", "2 redstone"],
+    );
+    let picture = file.with_extension("png");
+    let draw = json!({ "action": "draw", "world": "w", "in": [[0, 64, 0], [4, 67, 1]], "to": picture });
+    has(&c.good("blueprint", draw), &["drew", "pixels"]);
+    assert!(std::fs::read(&picture).unwrap().starts_with(b"\x89PNG"));
+    std::fs::remove_file(picture).ok();
+    c.good("world", json!({ "action": "restore", "world": "w", "name": "built" }));
+    has(&c.good("look", json!({ "world": "w", "at": [[4, 65, 1]] })), &["items: [0] 3 stone"]);
+    c.good("world", json!({ "action": "create", "world": "copy" }));
+    let load = json!({ "action": "load", "world": "copy", "path": file, "at": [100, 70, 100], "rotate": "cw90" });
+    has(
+        &c.good("blueprint", load),
+        &["pasted 16 blocks, 1 block entities and 1 entities into [[100,70,100],[101,73,104]]"],
+    );
+    let turned = c.good("look", json!({ "world": "copy", "find": "repeater", "in": [[90, 60, 90], [110, 80, 110]] }));
+    has(&turned, &["1 repeater", "101 71 102 repeater[delay=2,powered=true]"]);
+    std::fs::remove_file(file).ok();
+    c.end();
+}
+
+#[test]
+fn clients_with_a_handshake_are_served_too() {
+    let mut c = Client::start(false);
+    let hello =
+        |v: &str| json!({ "protocolVersion": v, "capabilities": {}, "clientInfo": { "name": "t", "version": "1" } });
+    let i = c.ask("initialize", hello("2025-06-18"));
+    assert_eq!(i["result"]["protocolVersion"], "2025-06-18");
+    assert_eq!(i["result"]["serverInfo"]["name"], "rdk");
+    c.write(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
+    assert_eq!(c.ask("ping", json!({}))["result"], json!({}));
+    assert_eq!(c.ask("tools/list", json!({}))["result"]["tools"].as_array().unwrap().len(), 7);
+    has(&c.good("world", json!({ "action": "list" })), &["no worlds yet"]);
+    assert_eq!(c.ask("initialize", hello("1999-01-01"))["result"]["protocolVersion"], "2025-11-25");
+    c.end();
+}
+
+#[test]
+fn mistakes_are_answered_with_what_to_do() {
+    let mut c = Client::start(true);
+    let code = |a: &Value| a["error"]["code"].as_i64();
+    c.write("{nonsense");
+    assert_eq!(code(&c.read()), Some(-32700));
+    c.write("[]");
+    assert_eq!(code(&c.read()), Some(-32600));
+    c.write(r#"{"jsonrpc":"2.0","id":"a","method":"tools/list","params":{}}"#);
+    let a = c.read();
+    assert_eq!((code(&a), &a["id"]), (Some(-32602), &json!("a")));
+    c.write(r#"{"jsonrpc":"2.0","id":7,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2031-01-01"}}}"#);
+    let a = c.read();
+    assert_eq!(code(&a), Some(-32022));
+    assert_eq!(a["error"]["data"], json!({ "supported": ["2026-07-28"], "requested": "2031-01-01" }));
+    assert_eq!(code(&c.ask("prompts/list", json!({}))), Some(-32601));
+    assert_eq!(code(&c.ask("tools/call", json!({ "name": "nothing" }))), Some(-32602));
+
+    has(&c.bad("look", json!({ "world": "w", "find": "stone" })), &["no world `w`", "create"]);
+    c.good("world", json!({ "action": "create", "world": "w" }));
+    let ops = json!([{ "do": "set", "at": [0, 64, 0], "state": "stone" }, { "do": "tick", "ticks": 3 }]);
+    has(&c.bad("act", json!({ "world": "w", "ops": ops })), &["ops[1] (tick)", "Nothing was done"]);
+    has(&c.good("world", json!({ "action": "info", "world": "w" })), &["no blocks"]);
+    let ops = json!([{ "do": "set", "at": [0, 64, 0], "state": "stone" }, { "do": "set", "at": [1, 64, 0], "state": "stnoe" },
+                     { "do": "tick", "n": 9 }]);
+    let told = c.bad("act", json!({ "world": "w", "ops": ops }));
+    has(
+        &told,
+        &[
+            "ops[1] (set 1 64 0) could not be done",
+            "stone",
+            "the 1 after it were not tried",
+            "tick 0 -> 0; 1 block changes",
+        ],
+    );
+    c.end();
+}
+
+#[test]
+fn a_cancelled_call_stops_and_is_not_answered() {
+    let mut c = Client::start(true);
+    c.good("world", json!({ "action": "create", "world": "w" }));
+    // Two observers that look at each other never stop, so the ticks have work to do.
+    let ops = json!([{ "do": "set", "at": [0, 64, 0], "state": "observer[facing=east]" },
+                     { "do": "set", "at": [1, 64, 0], "state": "observer[facing=west]" }]);
+    c.good("act", json!({ "world": "w", "ops": ops }));
+    let long = json!({ "name": "act", "arguments": { "world": "w", "ops": [{ "do": "tick", "n": 2_000_000_000 }] } });
+    let id = c.send("tools/call", long);
+    std::thread::sleep(Duration::from_millis(300));
+    c.write(
+        &json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": id } }).to_string(),
+    );
+    // The next answer is the next request's: the cancelled one has none.
+    let info = c.good("world", json!({ "action": "info", "world": "w" }));
+    assert!(!info.starts_with("tick 0 ") && !info.starts_with("tick 2000000000 "), "{info}");
+    has(&c.good("act", json!({ "world": "w", "ops": [{ "do": "tick", "n": 5 }] })), &["1 done"]);
+    c.end();
+}
+
+#[test]
+fn the_same_calls_run_from_a_command() {
+    let mut calls = json!({ "tool": "world", "action": "create", "world": "w" }).to_string() + "\n";
+    calls += &json!({ "tool": "act", "world": "w", "ops": machine() }).to_string();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rdk"))
+        .args(["--profile", "josanism", "run", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(calls.as_bytes()).unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    has(&String::from_utf8(out.stdout).unwrap(), &["made `w`", "2 done"]);
+}
+
+/// Starts the real game: `cargo test -p rdk --test mcp -- --ignored`.
+#[test]
+#[ignore = "starts the real game"]
+fn the_real_game_agrees_about_the_machine() {
+    let mut c = Client::start(true);
+    c.good("world", json!({ "action": "create", "world": "w" }));
+    c.good("act", json!({ "world": "w", "ops": machine() }));
+    let ops = json!([{ "do": "use", "at": [0, 65, 0] },
+                     { "do": "until", "check": { "at": [4, 65, 0], "is": LIT }, "max": 40 },
+                     { "do": "tick", "n": 40 }]);
+    c.good("act", json!({ "world": "w", "ops": ops }));
+    let told = c.good("real", json!({ "action": "compare", "world": "w" }));
+    println!("{told}");
+    has(&told, &["AGREE"]);
+    assert!(!told.contains("DISAGREE"), "{told}");
+    has(&c.good("real", json!({ "action": "status" })), &["the real game runs"]);
+    has(&c.good("real", json!({ "action": "stop" })), &["stopped"]);
+    c.end();
+}

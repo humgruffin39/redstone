@@ -1,0 +1,224 @@
+use super::{Tool, area, integer, object, parse, string};
+use crate::app::{App, Bench};
+use crate::show;
+use anyhow::{Context, Result, bail};
+use rdk_bench::Setup;
+use rdk_core::{Area, Pos};
+use rdk_sim::{Dimension, NoteKind, Rules};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+pub const TOOL: Tool = Tool {
+    name: "world",
+    title: "Worlds",
+    description: "Makes and keeps simulated worlds. Actions: `create` an empty one; `list` all; `info` (size, blocks, \
+        saves, and every note on what was left to chance or not copied from the game); `save` and `restore` a named state \
+        (blocks, items, entities, pending ticks, time and random numbers, exactly); `fork` into a second world `to`, from \
+        now or from the save `name`; `drop` a world, or only its save `name`.",
+    schema,
+    reads: false,
+    run,
+};
+
+fn schema() -> Value {
+    object(
+        &["action"],
+        json!({
+            "action": { "type": "string", "enum": ["create", "list", "info", "save", "restore", "fork", "drop"] },
+            "world": string("the world's name; needed but for `list`"),
+            "name": string("the save's name, for save, restore, fork and drop"),
+            "to": string("the new world's name, for fork"),
+            "dimension": { "type": "string", "enum": ["overworld", "the_nether", "the_end"], "description": "for create" },
+            "clock": integer("for create: time of day; 6000 is noon (the default), 18000 midnight"),
+            "random_tick_speed": integer("for create: 0 by default so runs repeat; the game's own is 3 (crops, ice, leaves...)"),
+            "spawning": string("for create: the biome id mobs spawn by, such as plains; none spawn without it. Put a `player` near"),
+            "seed": integer("for create: what chance is drawn from; 1 by default"),
+            "in": area("for info: count blocks only here")
+        }),
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Args {
+    action: Action,
+    world: Option<String>,
+    name: Option<String>,
+    to: Option<String>,
+    dimension: Option<Dimension>,
+    clock: Option<i64>,
+    random_tick_speed: Option<i32>,
+    spawning: Option<String>,
+    seed: Option<u64>,
+    #[serde(rename = "in")]
+    area: Option<Area>,
+}
+
+#[derive(Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum Action {
+    Create,
+    List,
+    Info,
+    Save,
+    Restore,
+    Fork,
+    Drop,
+}
+
+/// Everywhere a block can be: a simulated world records every change.
+fn everywhere() -> Area {
+    Area::new(Pos::new(-30_000_000, -2048, -30_000_000), Pos::new(30_000_000, 2048, 30_000_000))
+}
+
+fn run(app: &mut App, args: Value) -> Result<String> {
+    let a: Args = parse(args)?;
+    if a.action == Action::List {
+        if app.worlds.is_empty() {
+            return Ok("no worlds yet".into());
+        }
+        let one = |(n, b): (&String, &Bench)| {
+            format!("{n}: tick {}, {} steps, {} saves", b.tick(), b.ops.len(), b.saves.len())
+        };
+        return Ok(app.worlds.iter().map(one).collect::<Vec<_>>().join("\n"));
+    }
+    let world = a.world.context("`world` names the world")?;
+    let save = || a.name.as_deref().context("`name` names the save");
+    match a.action {
+        Action::Create => {
+            if app.worlds.contains_key(&world) {
+                bail!("there is a world `{world}` already; drop it first or choose another name");
+            }
+            let mut setup = Setup {
+                area: everywhere(),
+                origin: Pos::ZERO,
+                causes: true,
+                dimension: a.dimension.unwrap_or_default(),
+                random_tick_speed: a.random_tick_speed.unwrap_or(0),
+                spawning: a.spawning,
+                ..Setup::new((0, 0, 0), (0, 0, 0))
+            };
+            setup.clock = a.clock.unwrap_or(setup.clock);
+            let data = app.data()?;
+            let mut said = format!(
+                "made `{world}`: {}, random tick speed {}, clock {}, {}",
+                setup.dimension.id(),
+                setup.random_tick_speed,
+                setup.clock,
+                setup.spawning.as_ref().map_or("no mobs spawn".into(), |b| format!("mobs spawn as in {b}"))
+            );
+            let odd = Rules::unmodelled(&data);
+            if !odd.is_empty() {
+                said += &format!("\nsettings the simulator does not follow, so check on `real`: {}", odd.join("; "));
+            }
+            let bench = Bench::new(data, setup, a.seed.unwrap_or(1), app.stop.clone())?;
+            app.worlds.insert(world, bench);
+            Ok(said)
+        }
+        Action::Info => info(app.bench(&world)?, a.area),
+        Action::Save => {
+            let name = save()?;
+            let b = app.bench(&world)?;
+            b.save(name)?;
+            Ok(format!("saved `{world}` at tick {} as `{name}`", b.tick()))
+        }
+        Action::Restore => {
+            let name = save()?;
+            let b = app.bench(&world)?;
+            b.restore(name)?;
+            Ok(format!("`{world}` is back at `{name}`, tick {}", b.tick()))
+        }
+        Action::Fork => {
+            let to = a.to.context("`to` names the new world")?;
+            if app.worlds.contains_key(&to) {
+                bail!("there is a world `{to}` already; drop it first or choose another name");
+            }
+            let mut copy = app.bench(&world)?.fork();
+            if let Some(name) = &a.name {
+                app.bench(&world)?.restore_into(name, &mut copy)?;
+            }
+            let said = format!("`{to}` goes on from `{world}` at tick {}", copy.tick());
+            app.worlds.insert(to, copy);
+            Ok(said)
+        }
+        Action::Drop => {
+            let b = app.bench(&world)?;
+            if let Some(name) = &a.name {
+                if b.saves.remove(name).is_none() {
+                    bail!("no save `{name}`");
+                }
+                return Ok(format!("dropped the save `{name}`"));
+            }
+            app.worlds.remove(&world);
+            Ok(format!("dropped `{world}`"))
+        }
+        Action::List => unreachable!("answered above"),
+    }
+}
+
+fn info(b: &mut Bench, within: Option<Area>) -> Result<String> {
+    let sim = b.sim();
+    let data = sim.data();
+    let mut counts: BTreeMap<u32, usize> = BTreeMap::new();
+    let mut bounds: Option<Area> = None;
+    for (p, s) in sim.blocks().filter(|(p, _)| within.is_none_or(|a| a.contains(*p))) {
+        *counts.entry(data.state(s).block).or_default() += 1;
+        bounds = Some(bounds.map_or(Area::point(p), |a| a.union(&Area::point(p))));
+    }
+    let mut out = format!("tick {} (game time {}), {} steps done", sim.ticks_run(), sim.game_time(), b.ops.len());
+    match bounds {
+        Some(a) => {
+            let mut most: Vec<(usize, u32)> = counts.iter().map(|(b, n)| (*n, *b)).collect();
+            most.sort_by(|a, b| b.cmp(a));
+            let names: Vec<String> = most
+                .iter()
+                .take(20)
+                .map(|(n, b)| format!("{n} {}", rdk_bench::short(&data.blocks[*b as usize].id)))
+                .collect();
+            let all: usize = counts.values().sum();
+            out += &format!("\n{all} blocks in {}: {}", show::area(a), names.join(", "));
+            if most.len() > 20 {
+                out += &format!(" and {} more kinds", most.len() - 20);
+            }
+        }
+        None => out += "\nno blocks",
+    }
+    let alive = sim.entities().iter().filter(|e| e.alive).count();
+    out += &format!("\n{alive} entities, {} scheduled ticks, {} changes recorded", sim.scheduled().len(), b.log.end());
+    if !b.saves.is_empty() {
+        let saves: Vec<String> = b.saves.iter().map(|(n, s)| format!("{n} (tick {})", s.tick)).collect();
+        out += &format!("\nsaves: {}", saves.join(", "));
+    }
+    let notes = notes(b, 0, 15);
+    if !notes.is_empty() {
+        out += &format!("\n{notes}");
+    }
+    Ok(out)
+}
+
+/// The simulator's notes from the `from`th on, those alike told once.
+pub fn notes(b: &Bench, from: usize, most: usize) -> String {
+    let mut alike: Vec<(String, usize, Pos)> = Vec::new();
+    for n in b.sim().notes().iter().skip(from) {
+        let kind = match n.kind {
+            NoteKind::Random => "by chance",
+            NoteKind::NotCopied => "not copied",
+        };
+        let text = format!("note ({kind}) {}: {}", n.block, n.what);
+        match alike.iter_mut().find(|(t, ..)| *t == text) {
+            Some((_, count, _)) => *count += 1,
+            None => alike.push((text, 1, n.pos)),
+        }
+    }
+    let all = alike.len();
+    let mut lines: Vec<String> = alike
+        .into_iter()
+        .take(most)
+        .map(|(t, n, p)| if n == 1 { format!("{t} at {p}") } else { format!("{t} at {p} and {} more places", n - 1) })
+        .collect();
+    if all > most {
+        lines.push(format!("{} more kinds of note", all - most));
+    }
+    lines.join("\n")
+}
