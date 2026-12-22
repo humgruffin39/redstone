@@ -52,6 +52,9 @@ impl Server {
             props.retain(|(pk, _)| pk != k);
             props.push((k.clone(), v.clone()));
         }
+        // Upgrading an old schematic full of items can take one tick more than a minute.
+        props.retain(|(k, _)| k != "max-tick-time");
+        props.push(("max-tick-time".into(), "-1".into()));
         let text: String = props.iter().map(|(k, v)| format!("{k}={}\n", escape(v))).collect();
         std::fs::write(dir.join("server.properties"), text)?;
 

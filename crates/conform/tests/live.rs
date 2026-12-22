@@ -190,7 +190,8 @@ fn compare_real_machines() {
     let only = std::env::var("RDK_ONLY").unwrap_or_default();
     let shrinking = std::env::var("RDK_SHRINK").is_ok();
     let root = home().join(".rdk").join("downloads");
-    let files: Vec<_> = schematics(&root).into_iter().filter(|p| p.to_string_lossy().contains(&only)).collect();
+    let wanted = |p: &std::path::PathBuf| only.split(',').any(|o| p.to_string_lossy().contains(o));
+    let files: Vec<_> = schematics(&root).into_iter().filter(wanted).collect();
     let mut server = server();
     let data = game_data(PROFILE).expect("game data");
     let mut tally = std::collections::BTreeMap::<&str, usize>::new();
