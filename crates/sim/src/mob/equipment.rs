@@ -206,6 +206,16 @@ impl Sim {
         true
     }
 
+    /// `Mob.hasValidEquippableItemForSlot`: a saddle or harness must fit the slot and the mob.
+    pub(crate) fn has_valid_equippable_item_for_slot(&self, i: usize, slot: Slot) -> bool {
+        let Some(st) = self.living(i).item(slot) else { return false };
+        self.living_can_use_slot(i, slot)
+            && match equippable_slot(&st.item) {
+                Some(s) => s == slot && self.equippable_allows(st, i),
+                None => slot == Slot::MainHand,
+            }
+    }
+
     /// `LivingEntity.canEquipWithDispenser`: an entity alive and not watching takes an
     /// equippable item into its slot when it can use that slot, the item may go on its type,
     /// the slot is empty, and `canDispenserEquipIntoSlot` lets it.

@@ -152,15 +152,40 @@ impl MobKind for Pig {
         Some(c)
     }
 
-    /// A player riding a saddled pig with a carrot on a stick steers it from the client
-    /// (`tickRidden`), which the simulator does not copy.
-    fn tick_post(&self, sim: &mut Sim, i: usize) {
-        let ridden = sim.living(i).item(Slot::Saddle).is_some()
-            && sim.entities[i].passengers.first().and_then(|u| sim.index_of(*u)).is_some_and(|j| sim.is_player(j));
-        if ridden {
-            let p = sim.entities[i].block_pos();
-            sim.note(p, "a player steers a saddled pig with a carrot on a stick, which the simulator does not copy");
+    /// `Pig.getControllingPassenger`: a player on the saddle holding a carrot on a stick in either hand.
+    fn controlling_player(&self, sim: &Sim, i: usize) -> Option<usize> {
+        let p = sim.entities[i].passengers.first().and_then(|&u| sim.index_of(u))?;
+        if !sim.is_player(p) || !sim.has_valid_equippable_item_for_slot(i, Slot::Saddle) {
+            return None;
         }
+        let holds = [Slot::MainHand, Slot::OffHand]
+            .iter()
+            .any(|&hand| sim.living(p).item(hand).is_some_and(|s| carrot_on_a_stick(sim, s)));
+        holds.then_some(p)
+    }
+
+    /// `Pig.tickRidden` turns the pig and ticks its boost. In `LivingEntity.travelRidden` the
+    /// rider's client moves it, so the server zeroes the velocity.
+    fn travel_ridden(&self, sim: &mut Sim, i: usize, player: usize) {
+        let (y, x) = (sim.living(player).y_rot, sim.living(player).x_rot * 0.5);
+        let l = sim.living_mut(i);
+        l.y_rot = y % 360.0;
+        l.x_rot = x % 360.0;
+        l.y_rot_o = l.y_rot;
+        l.y_body_rot = l.y_rot;
+        l.y_head_rot = l.y_rot;
+        // `ItemBasedSteering.tickBoost` compares the old time, then increments it.
+        let e = ext_mut(sim, i);
+        if e.boosting {
+            let t = e.boost_time;
+            e.boost_time += 1;
+            if t > e.boost_time_total {
+                e.boosting = false;
+            }
+        }
+        sim.entities[i].vel = [0.0; 3];
+        let p = sim.entities[i].block_pos();
+        sim.note(p, "a player steers a saddled pig with a carrot on a stick, which the simulator does not copy");
     }
 }
 

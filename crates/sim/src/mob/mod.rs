@@ -436,6 +436,12 @@ pub trait MobKind: Debug + Sync {
         sim.entities[i].passengers.is_empty()
     }
 
+    /// The type's own `addPassenger` after `Entity.addPassenger` has seated the rider.
+    fn after_add_passenger(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// The type's own `removePassenger` after `Entity.removePassenger` has freed the seat.
+    fn after_remove_passenger(&self, _sim: &mut Sim, _i: usize) {}
+
     /// `getAgeScale` for a baby.
     fn age_scale(&self) -> f32 {
         0.5

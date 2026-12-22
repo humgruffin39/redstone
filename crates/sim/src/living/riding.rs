@@ -86,6 +86,9 @@ impl Sim {
         } else {
             self.entities[v].passengers.push(puid);
         }
+        if self.is_mob(v) {
+            self.mob_kind(v).after_add_passenger(self, v);
+        }
         let at = self.entities[v].pos;
         self.game_event(GameEvent::EntityMount, at, Context::of(Some(Source::Entity(puid)), None));
         // `ServerPlayer.startRiding` seats the player before the next passenger tick.
@@ -122,6 +125,9 @@ impl Sim {
         let uid = self.entities[i].uid;
         self.entities[v].passengers.retain(|&u| u != uid);
         self.entities[i].boarding_cooldown = 60;
+        if self.is_mob(v) {
+            self.mob_kind(v).after_remove_passenger(self, v);
+        }
         // The removal reason is null, or one that destroys (`KILLED`, `DISCARDED`).
         let at = self.entities[v].pos;
         self.game_event(GameEvent::EntityDismount, at, Context::of(Some(Source::Entity(uid)), None));

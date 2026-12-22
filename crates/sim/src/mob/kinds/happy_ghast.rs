@@ -3,10 +3,9 @@
 //! stands on top of it; a baby (a ghastling) flies by a brain. It heals slowly, quickly in the
 //! clouds, and takes no fall damage.
 //!
-//! Not copied: the baby's brain (`HappyGhastAi`: its behaviors and two of its sensors need
-//! memories the simulator's brains do not have yet), being ridden and steered by a player
-//! (`getRiddenInput`, `tickRidden`, the passenger hooks), leashes, and other entities colliding
-//! with a still ghast (`canBeCollidedWith`).
+//! Not copied: the baby's brain (`HappyGhastAi`: its behaviours and two of its sensors need
+//! memories the simulator's brains do not have yet), the rider's client input, leashes, and
+//! other entities colliding with a still ghast (`canBeCollidedWith`).
 
 use super::ghast::RandomFloatAroundGoal;
 use crate::Sim;
@@ -180,6 +179,51 @@ impl MobKind for HappyGhast {
     /// `HappyGhast.canDispenserEquipIntoSlot`: only the body.
     fn can_dispenser_equip_into_slot(&self, _sim: &Sim, _i: usize, slot: Slot) -> bool {
         slot == Slot::Body
+    }
+
+    /// `HappyGhast.canAddPassenger`: four seats.
+    fn can_add_passenger(&self, sim: &Sim, i: usize, _passenger: usize) -> bool {
+        sim.entities[i].passengers.len() < 4
+    }
+
+    /// `HappyGhast.addPassenger` clears the pause unless someone is still standing on top.
+    fn after_add_passenger(&self, sim: &mut Sim, i: usize) {
+        let above = sim.happy_ghast_player_above(i);
+        let g = sim.happy_ghast_mut(i);
+        g.still_timeout = if above { g.still_timeout.min(10) } else { 0 };
+    }
+
+    /// `HappyGhast.removePassenger` pauses the ghast and clears its home when the last rider leaves.
+    fn after_remove_passenger(&self, sim: &mut Sim, i: usize) {
+        sim.happy_ghast_mut(i).still_timeout = 10;
+        if sim.entities[i].passengers.is_empty() {
+            sim.mob_mut(i).clear_home();
+        }
+    }
+
+    /// `HappyGhast.getControllingPassenger`: the first rider steers a harnessed ghast unless it is still.
+    fn controlling_player(&self, sim: &Sim, i: usize) -> Option<usize> {
+        let p = sim.entities[i].passengers.first().and_then(|&u| sim.index_of(u))?;
+        (sim.is_player(p)
+            && sim.has_valid_equippable_item_for_slot(i, Slot::Body)
+            && !sim.happy_ghast_on_still_timeout(i))
+        .then_some(p)
+    }
+
+    /// `HappyGhast.tickRidden` turns 8 percent of the way to the rider's yaw and takes half
+    /// the pitch. In `LivingEntity.travelRidden` only the rider's client moves the ghast.
+    fn travel_ridden(&self, sim: &mut Sim, i: usize, player: usize) {
+        let (ry, x) = (sim.living(player).y_rot, sim.living(player).x_rot * 0.5);
+        let l = sim.living_mut(i);
+        let y = l.y_rot + crate::mob::util::wrap_degrees(ry - l.y_rot) * 0.08;
+        l.y_rot = y % 360.0;
+        l.x_rot = x % 360.0;
+        l.y_rot_o = y;
+        l.y_body_rot = y;
+        l.y_head_rot = y;
+        sim.entities[i].vel = [0.0; 3];
+        let p = sim.entities[i].block_pos();
+        sim.note(p, "a ridden happy ghast moves as the player's client steers it, which the simulator does not copy");
     }
 
     /// `HappyGhast.registerGoals`.
