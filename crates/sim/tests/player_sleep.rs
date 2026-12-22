@@ -5,16 +5,15 @@
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::{Forecast, MobOptions, PlayerOptions, Rules, Sim, Slot, UseResult};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        Arc::new(GameData::from_json(&text).expect("game data"))
-    })
-    .clone()
+/// The game's data with `players_sleeping_percentage` at `percentage`.
+fn data(percentage: &str) -> Arc<GameData> {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+    let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
+    let mut data = GameData::from_json(&text).expect("game data");
+    data.settings.game_rules.insert("players_sleeping_percentage".into(), percentage.into());
+    Arc::new(data)
 }
 
 const HEAD: Pos = Pos { x: 2, y: 1, z: 0 };
@@ -27,7 +26,12 @@ fn put(sim: &mut Sim, at: Pos, text: &str) {
 
 /// A bed facing east beside a player, on stone, at `time` of the day.
 fn sim(bed: &str, time: i64) -> (Sim, u64) {
-    let data = data();
+    sim_with(bed, time, "100")
+}
+
+/// [`sim`] with `players_sleeping_percentage` at `percentage`.
+fn sim_with(bed: &str, time: i64, percentage: &str) -> (Sim, u64) {
+    let data = data(percentage);
     let mut rules = Rules::detect(&data);
     rules.random_tick_speed = 0;
     rules.advance_time = true;
@@ -116,6 +120,21 @@ fn one_of_two_players_skips_no_night() {
     assert!(sim.day_time() < 15000);
     assert!(sim.player_leave_bed(p));
     assert!(!occupied(&sim));
+}
+
+/// `SleepStatus.sleepersNeeded`: of three players, 34 percent is two of them and 33 is one.
+#[test]
+fn a_part_of_the_players_may_be_enough() {
+    for (percentage, skips) in [("33", true), ("34", false), ("0", true), ("101", false)] {
+        let (mut sim, p) = sim_with("red_bed", 14000, percentage);
+        for z in [5.5, 7.5] {
+            sim.add_player([5.5, 1.0, z], &PlayerOptions::default());
+        }
+        assert!(lie_down(&mut sim, p));
+        sim.run(101);
+        assert_eq!(sim.living_by_id(p).unwrap().sleeping.is_none(), skips, "{percentage}");
+        assert_eq!(sim.day_time() >= 24000, skips, "{percentage}");
+    }
 }
 
 /// `BedRule.DESTROY_ON_LEAVE`: a straw bed falls apart, and sets no spawn.
