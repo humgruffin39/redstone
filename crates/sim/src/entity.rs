@@ -1412,6 +1412,10 @@ impl Sim {
     /// `Entity.getBlockSpeedFactor`, which a minecart on a rail ignores
     /// (`AbstractMinecart.getBlockSpeedFactor`).
     pub(crate) fn speed_factor(&self, i: usize) -> f32 {
+        // `Player.getBlockSpeedFactor`.
+        if self.is_gliding(i) {
+            return 1.0;
+        }
         let here = self.get(self.entities[i].block_pos());
         if matches!(self.entities[i].kind, EntityKind::Minecart(_)) && self.p.info(here).has_tag("minecraft:rails") {
             return 1.0;

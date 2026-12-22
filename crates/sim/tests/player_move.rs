@@ -108,3 +108,98 @@ fn a_player_glides_with_an_elytra() {
     sim.set_player_inventory_slot(p, 0, Some(sim.held("firework_rocket")));
     assert_eq!(sim.player_use_item(p, Slot::MainHand), UseResult::Pass);
 }
+
+fn state(sim: &mut Sim, p: u64) -> &mut rdk_sim::PlayerState {
+    sim.player_by_id_mut(p).unwrap()
+}
+
+fn vel(sim: &Sim, p: u64) -> [f64; 3] {
+    sim.entities().iter().find(|e| e.uid == p).unwrap().vel
+}
+
+/// `teleport` after a refused step: the fire on the way to the wall burns nothing, and the speed
+/// of the jump is gone.
+#[test]
+fn a_step_taken_back_leaves_nothing_behind() {
+    let burns = |wall: bool| {
+        let (mut sim, p) = sim();
+        put(&mut sim, Pos::new(1, 1, 0), "fire[age=0,east=false,north=false,south=false,up=false,west=false]");
+        if wall {
+            put(&mut sim, Pos::new(2, 1, 0), "stone");
+            put(&mut sim, Pos::new(2, 2, 0), "stone");
+        }
+        assert_eq!(sim.walk_player(p, [2.5, 1.2, 0.5], false), !wall);
+        let left = vel(&sim, p);
+        sim.run(1);
+        (sim.living_by_id(p).unwrap().health < 20.0, left)
+    };
+    let (burnt, speed) = burns(false);
+    assert!(burnt && speed[1] > 0.4, "{burnt} {speed:?}");
+    assert_eq!(burns(true), (false, [0.0; 3]));
+}
+
+/// `containsInvalidValues` refuses what is no number, and `clampHorizontal` keeps the rest within
+/// thirty million blocks.
+#[test]
+fn a_step_to_nowhere_is_refused() {
+    let (mut sim, p) = sim();
+    assert!(!sim.walk_player(p, [f64::NAN, 1.0, 0.5], true));
+    assert!(!sim.walk_player(p, [0.5, f64::INFINITY, 0.5], true));
+    assert_eq!(pos(&sim, p), [0.5, 1.0, 0.5]);
+}
+
+/// `LivingEntity.jumpFromGround`: a sprinter jumps 0.2 forwards, and `ServerPlayer`'s tires it by
+/// 0.2 rather than 0.05.
+#[test]
+fn a_sprinting_player_jumps_forwards() {
+    for (sprints, forwards, tired) in [(false, 0.0, 0.05f32), (true, 0.2, 0.2)] {
+        let (mut sim, p) = sim();
+        sim.set_player_rotation(p, -90.0, 0.0);
+        state(&mut sim, p).sprinting = sprints;
+        assert!(sim.walk_player(p, [0.5, 1.42, 0.5], false));
+        let v = vel(&sim, p);
+        assert!((v[0] - forwards).abs() < 1.0e-6, "{v:?}");
+        assert!((state(&mut sim, p).food.exhaustion - tired).abs() < 1.0e-6);
+    }
+}
+
+/// `checkMovementStatistics`: a block sprinted costs 0.1 of exhaustion, one through water 0.01
+/// and one walked nothing.
+#[test]
+fn sprinting_and_swimming_tire_a_player() {
+    for (sprints, wet, tired) in [(false, false, 0.0), (true, false, 0.1f32), (true, true, 0.01)] {
+        let (mut sim, p) = sim();
+        if wet {
+            for x in -1..=3 {
+                put(&mut sim, Pos::new(x, 1, 0), "water[level=0]");
+            }
+            sim.run(1);
+        }
+        state(&mut sim, p).sprinting = sprints;
+        let before = state(&mut sim, p).food.exhaustion;
+        let from = pos(&sim, p);
+        assert!(sim.walk_player(p, [from[0] + 1.0, from[1], from[2]], true));
+        let cost = state(&mut sim, p).food.exhaustion - before;
+        assert!((cost - tired).abs() < 1.0e-6, "{sprints} {wet}: {cost}");
+    }
+}
+
+/// `Projectile.shootFromRotation` adds `getKnownMovement`, which lasts until the client has sent
+/// a tick without a step (`handleClientTickEnd`).
+#[test]
+fn a_thrown_item_takes_the_players_step_along() {
+    let thrown = |step: f64, rests: u64| {
+        let (mut sim, p) = sim();
+        sim.set_player_rotation(p, -90.0, 0.0);
+        let ball = sim.held("snowball");
+        sim.set_player_inventory_slot(p, 0, Some(ball));
+        assert!(sim.walk_player(p, [0.5, 1.0, 0.5 + step], true));
+        sim.run(1 + rests);
+        assert_eq!(sim.player_use_item(p, Slot::MainHand), UseResult::Success);
+        sim.entities().iter().find(|e| matches!(e.kind, EntityKind::Thrown { .. })).expect("a ball").vel[2]
+    };
+    for (rests, carried) in [(0, 0.25), (1, 0.0)] {
+        let more = thrown(0.25, rests) - thrown(0.0, rests);
+        assert!((more - carried).abs() < 1.0e-9, "{rests}: {more}");
+    }
+}

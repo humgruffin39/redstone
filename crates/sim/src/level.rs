@@ -568,6 +568,7 @@ impl Sim {
     /// Runs one game tick: the clock, scheduled ticks, block events, then block entities.
     pub fn tick(&mut self) {
         self.phase = Phase::Tick;
+        self.end_client_ticks();
         self.tick_clocks();
         self.begin_level_tick();
         self.time += 1;

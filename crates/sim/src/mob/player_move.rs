@@ -15,10 +15,28 @@ impl Sim {
     ///
     /// The step of a sneaking player is taken as its client has cut it short at an edge.
     pub fn walk_player(&mut self, uid: u64, at: [f64; 3], on_ground: bool) -> bool {
+        self.step_player(uid, at, on_ground, None)
+    }
+
+    /// [`Sim::walk_player`] by a client that says whether it bumped into a wall
+    /// (`horizontalCollision`), which ends a riptide's spin. Without that the server's own move
+    /// decides, which a step already cut short at the wall does not bump.
+    pub fn walk_player_into(&mut self, uid: u64, at: [f64; 3], on_ground: bool, wall: bool) -> bool {
+        self.step_player(uid, at, on_ground, Some(wall))
+    }
+
+    fn step_player(&mut self, uid: u64, at: [f64; 3], on_ground: bool, wall: Option<bool>) -> bool {
         let Some(i) = self.index_of(uid).filter(|&i| self.is_player(i) && self.entities[i].alive) else { return false };
         if self.entities[i].vehicle.is_some() || self.is_sleeping(i) {
             return false;
         }
+        // `containsInvalidValues`, for which the game drops the client. An infinite step is not one
+        // to it, but goes too far below.
+        if at.iter().any(|c| c.is_nan()) {
+            return false;
+        }
+        // `clampHorizontal` and `clampVertical`.
+        let at = [at[0].clamp(-3.0e7, 3.0e7), at[1].clamp(-2.0e7, 2.0e7), at[2].clamp(-3.0e7, 3.0e7)];
         let start = self.entities[i].pos;
         let step = [at[0] - start[0], at[1] - start[1], at[2] - start[2]];
         // `shouldCheckPlayerMovement`: more than 10 blocks past its speed is too quick, and
@@ -31,6 +49,7 @@ impl Sim {
             && self.rule_on("player_movement_check", true)
             && (!glides || self.rule_on("elytra_movement_check", true))
         {
+            self.teleport_back(i, start);
             return false;
         }
         let old_box = self.entities[i].aabb();
@@ -48,11 +67,18 @@ impl Sim {
         let ctx = self.coll_ctx(i);
         let went = self.entities[i].no_physics
             || (!wrong || !self.no_collision(&old_box, &ctx)) && !self.collides_with_anything_new(i, old_box, at);
-        let end = if went { at } else { start };
-        self.set_entity_pos(i, end);
-        // `setOnGroundWithMovement`, then `doCheckFallDamage`. A step taken back falls nothing.
+        // `setOnGroundWithMovement`, then `doCheckFallDamage`. A step taken back falls nothing, and
+        // leaves the ground as the server's move found it.
         let moved = if went { step } else { [0.0; 3] };
-        self.entities[i].on_ground = on_ground;
+        if went {
+            self.set_entity_pos(i, at);
+            self.entities[i].on_ground = on_ground;
+            if let Some(wall) = wall {
+                self.entities[i].horizontal_collision = wall;
+            }
+        } else {
+            self.teleport_back(i, start);
+        }
         self.check_support(i, on_ground, moved);
         let on = self.on_pos(i, 0.2f32 as f64);
         let state = self.get(on);
@@ -64,6 +90,7 @@ impl Sim {
         // `handlePlayerKnownMovement`.
         if let Some(p) = self.living_mut(i).player.as_mut() {
             p.known_movement = step;
+            p.received_movement = true;
         }
         if up {
             self.entities[i].fall_distance = 0.0;
@@ -74,7 +101,55 @@ impl Sim {
         if on_ground || in_liquid || self.on_climbable(i) || self.is_spectator(i) || spins || self.is_gliding(i) {
             self.try_reset_impulse(i);
         }
+        self.check_movement_statistics(i, step);
         true
+    }
+
+    /// `teleport` to where the player was before the step (`teleportSetPosition`): its speed and
+    /// the moves of this tick are forgotten.
+    fn teleport_back(&mut self, i: usize, to: [f64; 3]) {
+        self.set_entity_pos(i, to);
+        let e = &mut self.entities[i];
+        e.old_pos = to;
+        e.vel = [0.0; 3];
+        e.moves.clear();
+    }
+
+    /// `ServerPlayer.checkMovementStatistics`, for how far the step tires the player.
+    fn check_movement_statistics(&mut self, i: usize, d: [f64; 3]) {
+        if d == [0.0; 3] {
+            return;
+        }
+        // `Math.round((float)Math.sqrt(...) * 100.0F)`.
+        let cm = |sqr: f64| (sqr.sqrt() as f32 * 100.0 + 0.5).floor();
+        let far = cm(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        let across = cm(d[0] * d[0] + d[2] * d[2]);
+        let e = &self.entities[i];
+        let (under, wet, on_ground) = (e.eye_in_water, e.in_water > 0.0, e.on_ground);
+        let (swims, sprints) = self.player_state(i).map_or((false, false), |p| (p.swimming && !p.spectator, p.sprinting));
+        let tired = if swims || under {
+            0.01f32 * far * 0.01
+        } else if wet {
+            0.01f32 * across * 0.01
+        } else if !self.on_climbable(i) && on_ground && sprints {
+            0.1f32 * across * 0.01
+        } else {
+            0.0
+        };
+        self.player_exhaust(i, tired);
+    }
+
+    /// `handleClientTickEnd`, which reaches the server before its next tick: a client that has
+    /// reported no step since the last one stands still.
+    pub(crate) fn end_client_ticks(&mut self) {
+        for i in 0..self.entities.len() {
+            if self.is_player(i)
+                && let Some(p) = self.living_mut(i).player.as_mut()
+                && !std::mem::take(&mut p.received_movement)
+            {
+                p.known_movement = [0.0; 3];
+            }
+        }
     }
 
     /// Whether a client that stays where it is stands on something: gravity pulls it down and it

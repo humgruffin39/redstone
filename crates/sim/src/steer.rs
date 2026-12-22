@@ -100,6 +100,7 @@ impl Sim {
         let went = minus(self.entities[v].pos, old);
         if let Some(s) = self.living_mut(p).player.as_mut() {
             s.known_movement = went;
+            s.received_movement = true;
         }
         self.client_fall(v, went, on_ground);
         if let (Some(v), Some(p)) = (self.index_of(uid), self.index_of(player)) {

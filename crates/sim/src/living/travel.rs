@@ -422,6 +422,16 @@ impl Sim {
             let v = &mut self.entities[i].vel;
             v[1] = (power as f64).max(v[1]);
         }
+        if let Some(sprints) = self.player_state(i).map(|p| p.sprinting) {
+            if sprints && power > 1.0e-5 {
+                let angle = (self.living(i).y_rot * (std::f32::consts::PI / 180.0)) as f64;
+                let v = &mut self.entities[i].vel;
+                v[0] += -crate::placing::sin(angle) as f64 * 0.2;
+                v[2] += crate::placing::cos(angle) as f64 * 0.2;
+            }
+            // `ServerPlayer.jumpFromGround`.
+            self.player_exhaust(i, if sprints { 0.2 } else { 0.05 });
+        }
         if self.is_mob(i) {
             let kind = self.mob_kind(i);
             kind.after_jump_from_ground(self, i);

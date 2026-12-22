@@ -24,8 +24,10 @@ pub struct PlayerState {
     pub input: PlayerInput,
     /// `getPose`, among those a player takes by itself: `updatePlayerPose` sets it each tick.
     pub pose: PlayerPose,
-    /// `ServerPlayer.lastKnownClientMovement`: how far the client moved it since the last tick.
+    /// `ServerPlayer.lastKnownClientMovement`: how far the client moved it in its last tick.
     pub known_movement: [f64; 3],
+    /// `receivedMovementThisTick`: whether its client has reported a step since the last tick.
+    pub(crate) received_movement: bool,
     /// `lastVehicle` when the player steers it, by entity id, with `vehicleFirstGood` and
     /// `vehicleLastGood`.
     pub(crate) steered: Option<(u64, [f64; 3], [f64; 3])>,
@@ -159,6 +161,7 @@ impl Sim {
             crouching: opts.crouching,
             input: PlayerInput::default(),
             known_movement: [0.0; 3],
+            received_movement: false,
             steered: None,
             pose: if opts.crouching { PlayerPose::Crouching } else { PlayerPose::Standing },
             swimming: false,
@@ -221,6 +224,9 @@ impl Sim {
             let was = self.entities[i].pos;
             self.set_entity_pos(i, at);
             if let Some(p) = self.player_by_id_mut(uid) {
+                if !std::mem::replace(&mut p.received_movement, true) {
+                    p.known_movement = [0.0; 3];
+                }
                 for k in 0..3 {
                     p.known_movement[k] += at[k] - was[k];
                 }
@@ -342,10 +348,6 @@ impl Sim {
                 self.set_entity_pos(i, self.entities[i].old_pos);
             }
             self.note_steered_vehicle(i);
-            // `handleClientTickEnd` with no movement since.
-            if let Some(p) = self.living_mut(i).player.as_mut() {
-                p.known_movement = [0.0; 3];
-            }
             self.player_rests(i);
         }
     }

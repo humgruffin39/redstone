@@ -892,8 +892,7 @@ impl Sim {
         let yd = -sin(((x_rot + y_offset) * r) as f64);
         let zd = cos((y_rot * r) as f64) * cos((x_rot * r) as f64);
         self.shoot(i, [xd as f64, yd as f64, zd as f64], pow, uncertainty);
-        // `getKnownMovement`: the speed, for what the simulator moves.
-        let m = self.entities[source].vel;
+        let m = self.known_movement(source);
         let ground = self.entities[source].on_ground;
         let v = &mut self.entities[i].vel;
         *v = [v[0] + m[0], v[1] + if ground { 0.0 } else { m[1] }, v[2] + m[2]];
