@@ -81,6 +81,12 @@ impl MobKind for PolarBear {
         m.targets.add(5, ResetUniversalAngerTargetGoal::new(false));
     }
 
+    /// `PolarBear.finalizeSpawn`: every bear of a group but the first is a cub.
+    fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: crate::SpawnReason) {
+        sim.default_group(Some(1.0));
+        sim.mob_finalize_spawn(i, reason);
+    }
+
     fn new_ext(&self) -> Option<Box<dyn MobExt>> {
         Some(Box::new(PolarBearExt { warning_sound_ticks: 0, standing: false }))
     }

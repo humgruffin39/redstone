@@ -7,6 +7,7 @@ use super::tamable::TamableAnimalPanicGoal;
 use crate::Sim;
 use crate::goal_basics;
 use crate::living::{DamageSource, Slot};
+use crate::mob::group::{GroupData, GroupKind};
 use crate::mob::goal::{Flags, Goal};
 use crate::mob::goals::{
     AvoidEntityGoal, BegGoal, BreedGoal, FloatGoal, FollowOwnerGoal, HurtByTargetGoal, LeapAtTargetGoal,
@@ -246,8 +247,16 @@ impl MobKind for Wolf {
     /// `Wolf.finalizeSpawn`: the variant for the place, then a sound variant, both from the
     /// level's generator, then `AgeableMob`'s.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
-        let p = sim.entities[i].block_pos();
-        let v = sim.spawn_variant("minecraft:wolf_variant", p).unwrap_or("minecraft:pale");
+        // A wolf of a pack takes the pack's variant.
+        let v = match sim.group_data().map(|g| g.kind) {
+            Some(GroupKind::Wolf(v)) => v,
+            _ => {
+                let p = sim.entities[i].block_pos();
+                let v = sim.spawn_variant("minecraft:wolf_variant", p).unwrap_or("minecraft:pale");
+                sim.start_group(GroupData::new(GroupKind::Wolf(v), None));
+                v
+            }
+        };
         // RANDOM: `WolfSoundVariants.pickRandomSoundVariant`: `registry.getRandom(random)`, a
         // `nextInt(7)` over the sound variants in id order.
         let s = sim.random.next_int(7) as usize;

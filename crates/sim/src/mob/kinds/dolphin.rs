@@ -444,6 +444,7 @@ impl MobKind for Dolphin {
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         sim.living_mut(i).air = DOLPHIN_AIR;
         sim.living_mut(i).x_rot = 0.0;
+        sim.default_group(Some(0.1));
         sim.mob_finalize_spawn(i, reason);
     }
 

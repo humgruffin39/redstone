@@ -16,6 +16,7 @@
 use crate::Sim;
 use crate::goal_basics;
 use crate::living::{DamageSource, Slot};
+use crate::mob::group::{GroupData, GroupKind};
 use crate::mob::goal::{Flags, Goal, Selector};
 use crate::mob::goals::{
     BreedGoal, FloatGoal, FollowParentGoal, HurtByTargetGoal, LlamaFollowCaravanGoal, LookAtPlayerGoal,
@@ -1410,14 +1411,22 @@ impl MobKind for Equine {
             // `CamelAi.initMemories` (nothing), standing since long ago, then `AbstractHorse`'s,
             // whose attributes draw nothing.
             camel::reset_to_full_stand(sim, i);
+            sim.default_group(Some(0.2));
             sim.mob_finalize_spawn(i, reason);
             return;
         }
         match self.0 {
             EquineType::Horse => {
-                // RANDOM: `Util.getRandom(Variant.values(), random)`, then
-                // `Util.getRandom(Markings.values(), random)`, on the level's generator.
-                let variant = sim.random.next_int(7);
+                // RANDOM: `Util.getRandom(Variant.values(), random)` for the first of a group,
+                // then `Util.getRandom(Markings.values(), random)`, on the level's generator.
+                let variant = match sim.group_data().map(|g| g.kind) {
+                    Some(GroupKind::Horse(v)) => v,
+                    _ => {
+                        let v = sim.random.next_int(7);
+                        sim.start_group(GroupData::new(GroupKind::Horse(v), Some(0.05)));
+                        v
+                    }
+                };
                 let markings = sim.random.next_int(5);
                 ext_mut(sim, i).variant = variant & 0xFF | markings << 8 & 0xFF00;
             }
@@ -1429,8 +1438,15 @@ impl MobKind for Equine {
                 // `1 + random.nextInt(maxStrength)`.
                 let max = if sim.random.next_float() < 0.04 { 5 } else { 3 };
                 let strength = 1 + sim.random.next_int(max);
-                // RANDOM: `Util.getRandom(Llama.Variant.values(), random)`.
-                let variant = sim.random.next_int(4);
+                // RANDOM: `Util.getRandom(Llama.Variant.values(), random)` for the first of a group.
+                let variant = match sim.group_data().map(|g| g.kind) {
+                    Some(GroupKind::Llama(v)) => v,
+                    _ => {
+                        let v = sim.random.next_int(4);
+                        sim.start_group(GroupData::new(GroupKind::Llama(v), Some(0.05)));
+                        v
+                    }
+                };
                 let e = ext_mut(sim, i);
                 e.strength = strength.clamp(1, 5);
                 e.variant = variant;
@@ -1454,6 +1470,7 @@ impl MobKind for Equine {
             }
             _ => {}
         }
+        sim.default_group(Some(0.2));
         randomize_attributes(sim, i, self.0);
         sim.mob_finalize_spawn(i, reason);
         let p = sim.entities[i].block_pos();

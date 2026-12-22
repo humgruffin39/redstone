@@ -1,11 +1,12 @@
 //! `Fox`: a shy animal that sleeps by day under cover, stalks chickens and rabbits and pounces
 //! on them (face first into snow, sometimes), picks up items and eats the food among them, eats
 //! sweet and glow berries, and trusts the players whose love made it, defending them. The
-//! variant follows the biome: the simulator has none, so every fox is red.
+//! variant follows the biome.
 
 use crate::Sim;
 use crate::goal_basics;
 use crate::living::Slot;
+use crate::mob::group::{GroupData, GroupKind};
 use crate::mob::control::LookKind;
 use crate::mob::goal::{Flags, Goal};
 use crate::mob::goals::{
@@ -512,13 +513,29 @@ impl MobKind for Fox {
         sim.fox_add_trusted(baby, uid);
     }
 
-    /// `Fox.finalizeSpawn`: the variant for the biome (red, as the simulator has none), the
+    /// `Fox.finalizeSpawn`: its group's variant, or the biome's for the first, the
     /// target goals for its prey, `populateDefaultEquipmentSlots` from the level's generator,
-    /// then `AgeableMob`'s (with `FoxGroupData`, no baby).
+    /// then `AgeableMob`'s. From the third of a group on, foxes are kits.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         let p = sim.entities[i].block_pos();
-        sim.note(p, "a fox's variant follows the biome (snowy for snow foxes); the simulator takes red");
-        ext_mut(sim, i).variant = "red";
+        // `Fox.Variant.byBiome`.
+        let snowy = sim.biome_is(p, "minecraft:spawns_snow_foxes", "whether a fox is snowy");
+        let mut baby = false;
+        let variant = match sim.group_data() {
+            Some(GroupData { kind: GroupKind::Fox(v), size, .. }) => {
+                baby = size >= 2;
+                v
+            }
+            _ => {
+                let v = if snowy { "snow" } else { "red" };
+                sim.start_group(GroupData::new(GroupKind::Fox(v), None));
+                v
+            }
+        };
+        ext_mut(sim, i).variant = variant;
+        if baby {
+            sim.mob_set_age(i, -24000);
+        }
         // `setTargetGoals` for a red fox.
         let land = NearestAttackableTargetGoal::with(EntityFilter::Class("Animal"), 10, false, false, Some(land_prey));
         let turtle = NearestAttackableTargetGoal::with(

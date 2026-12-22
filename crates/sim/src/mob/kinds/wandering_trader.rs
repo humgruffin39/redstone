@@ -215,6 +215,7 @@ impl MobKind for WanderingTrader {
     /// `AbstractVillager.finalizeSpawn`: `AgeableMobGroupData(false)` spawns no baby, so
     /// `AgeableMob.finalizeSpawn` draws nothing before `Mob`'s.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
+        sim.default_group(None);
         sim.mob_finalize_spawn(i, reason);
     }
 

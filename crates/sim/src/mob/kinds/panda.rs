@@ -395,6 +395,7 @@ impl MobKind for Panda {
         set_attributes(sim, i);
         let p = sim.entities[i].block_pos();
         sim.chance(p, "a spawned panda's genes are drawn by chance");
+        sim.default_group(Some(0.2));
         sim.mob_finalize_spawn(i, reason);
     }
 

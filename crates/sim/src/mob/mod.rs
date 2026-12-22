@@ -49,6 +49,7 @@ pub mod equipment;
 pub mod inventory;
 pub mod goal;
 pub mod goals;
+pub mod group;
 pub(crate) mod item_spawn;
 pub mod kinds;
 mod player;
@@ -1467,7 +1468,7 @@ impl Sim {
         }
         if let Some(reason) = opts.reason {
             let kind = self.mob_kind(i);
-            kind.finalize_spawn(self, i, reason);
+            self.outside_group(|sim| kind.finalize_spawn(sim, i, reason));
         }
         Some(uid)
     }
@@ -1506,8 +1507,9 @@ impl Sim {
     /// `Mob.finalizeSpawn`, with `AgeableMob`'s part for an ageable mob: the follow range bonus
     /// and left-handedness from the level's generator.
     pub fn mob_finalize_spawn(&mut self, i: usize, _reason: SpawnReason) {
-        // `AgeableMob.finalizeSpawn` with no group data makes `AgeableMobGroupData(true)`, whose
-        // group size is 0: it draws nothing for a baby.
+        if self.mob(i).ageable {
+            self.ageable_finalize_spawn(i);
+        }
         // RANDOM: `random.triangle(0.0, 0.11485000000000001)` on `level.getRandom()`.
         let bonus = self.random.triangle(0.0, 0.11485000000000001);
         let attrs = &mut self.living_mut(i).attributes;

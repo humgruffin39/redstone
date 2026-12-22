@@ -4,6 +4,7 @@
 
 use crate::Sim;
 use crate::living::EffectInstance;
+use crate::mob::group::{GroupData, GroupKind};
 use crate::mob::goal::{Flags, Goal};
 use crate::mob::goals::{
     AvoidEntityGoal, FloatGoal, HurtByTargetGoal, LeapAtTargetGoal, LookAtPlayerGoal, MeleeAttackGoal,
@@ -58,6 +59,13 @@ impl Sim {
             }
         }
         // `SpiderEffectsGroupData`: with no group data given, a new one.
+        if let Some(GroupKind::Spider(effect)) = self.group_data().map(|g| g.kind) {
+            if let Some(effect) = effect {
+                self.living_add_effect(i, EffectInstance::new(effect, -1, 0));
+            }
+            return;
+        }
+        self.start_group(GroupData::new(GroupKind::Spider(None), None));
         if self.difficulty_id() == 3 {
             let p = self.entities[i].block_pos();
             let special = self.special_multiplier(p);
@@ -71,6 +79,7 @@ impl Sim {
                     3 => "minecraft:regeneration",
                     _ => "minecraft:invisibility",
                 };
+                self.start_group(GroupData::new(GroupKind::Spider(Some(effect)), None));
                 self.living_add_effect(i, EffectInstance::new(effect, -1, 0));
             }
         }

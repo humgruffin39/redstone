@@ -398,9 +398,9 @@ impl MobKind for Ocelot {
         Some(Box::new(FelineExt::default()))
     }
 
-    /// `Ocelot.finalizeSpawn` passes `AgeableMobGroupData(1.0F)`: a single ocelot is group
-    /// member 0, so no baby is drawn for; then `AgeableMob`'s.
+    /// `Ocelot.finalizeSpawn`: every ocelot of a group but the first is a baby.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
+        sim.default_group(Some(1.0));
         sim.mob_finalize_spawn(i, reason);
     }
 

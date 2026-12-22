@@ -8,6 +8,7 @@ use crate::Sim;
 use crate::fluids::FluidKind;
 use crate::goal_basics;
 use crate::living::{Modifier, Operation, Slot};
+use crate::mob::group::{GroupData, GroupKind};
 use crate::mob::goal::{Flags, Goal};
 use crate::mob::goals::{
     BreedGoal, FollowParentGoal, LookAtPlayerGoal, MoveToBlock, PanicGoal, RandomLookAroundGoal, RandomStrollGoal,
@@ -302,8 +303,10 @@ impl MobKind for Strider {
                 kind.finalize_spawn(sim, j, SpawnReason::Jockey);
             });
         }
-        // `AgeableMobGroupData(0.5F)` or `(0.0F)`: the first of a group draws nothing.
+        // `AgeableMobGroupData(0.5F)`, or `(0.0F)` with a jockey, made anew for every strider: its
+        // size is 0, so none is a baby.
         let i = sim.index_of(uid).expect("the strider");
+        sim.start_group(GroupData::new(GroupKind::Ageable, Some(0.5)));
         sim.mob_finalize_spawn(i, reason);
     }
 
@@ -432,7 +435,7 @@ fn spawn_jockey(sim: &mut Sim, i: usize, id: &str, finalize: impl FnOnce(&mut Si
         l.x_rot = 0.0;
         l.x_rot_o = 0.0;
     }
-    finalize(sim, j);
+    sim.outside_group(|sim| finalize(sim, j));
     let (j, i) = (sim.index_of(juid)?, sim.index_of(uid)?);
     sim.entity_start_riding(j, i, true);
     sim.index_of(juid)

@@ -6,6 +6,7 @@ use super::fish::bucket_default_data;
 use crate::Sim;
 use crate::living::DamageSource;
 use crate::living::Slot;
+use crate::mob::group::{GroupData, GroupKind};
 use crate::mob::brain::behavior::{GateBehavior, OrderPolicy, RunningPolicy};
 use crate::mob::brain::behaviors::combat::{
     melee_attack, never, set_walk_target_from_attack_target_if_target_out_of_reach, start_attacking,
@@ -507,13 +508,25 @@ impl MobKind for Axolotl {
         if reason == SpawnReason::Bucket {
             return;
         }
-        // RANDOM: `getCommonSpawnVariant` twice for the group, then `getVariant(random)`, all
+        // RANDOM: `getCommonSpawnVariant` twice for a new group, then `getVariant(random)`, all
         // on the level's generator.
-        let r = &mut sim.random;
-        let a = spawn_variant(r, true);
-        let b = spawn_variant(r, true);
-        let v = if r.next_int(2) == 0 { a } else { b };
+        let mut baby = false;
+        let types = match sim.group_data() {
+            Some(GroupData { kind: GroupKind::Axolotl(types), size, .. }) => {
+                baby = size >= 2;
+                types
+            }
+            _ => {
+                let types = [spawn_variant(&mut sim.random, true), spawn_variant(&mut sim.random, true)];
+                sim.start_group(GroupData::new(GroupKind::Axolotl(types), None));
+                types
+            }
+        };
+        let v = types[sim.random.next_int(2) as usize];
         ext_mut(sim, i).variant = v;
+        if baby {
+            sim.mob_set_age(i, -24000);
+        }
         sim.mob_finalize_spawn(i, reason);
     }
 

@@ -46,6 +46,7 @@ fn data() -> Arc<GameData> {
             ("spawns_cold_variant_frogs", vec!["snowy_plains"]),
             ("spawns_white_rabbits", vec!["snowy_plains"]),
             ("spawns_gold_rabbits", vec!["desert"]),
+            ("spawns_snow_foxes", vec!["snowy_plains"]),
             ("is_savanna", vec!["savanna"]),
             ("produces_corals_from_bonemeal", vec!["warm_ocean"]),
         ];
@@ -123,7 +124,7 @@ fn a_biome_gives_its_climate_and_attributes() {
 }
 
 /// `VariantUtils.selectVariantToSpawn`, `Rabbit.getRandomRabbitVariant`,
-/// `SheepColorSpawnRules.getSheepColor` and `VillagerType.byBiome`.
+/// `Fox.Variant.byBiome`, `SheepColorSpawnRules.getSheepColor` and `VillagerType.byBiome`.
 #[test]
 fn mobs_take_the_variant_of_the_biome() {
     let spawn = |sim: &mut Sim, id: &str| {
@@ -143,6 +144,13 @@ fn mobs_take_the_variant_of_the_biome() {
         rdk_sim::mob::kinds::wolf_ext(&s, w).unwrap().variant
     };
     assert_eq!([wolf("plains"), wolf("savanna")], ["minecraft:pale", "minecraft:spotted"]);
+    let fox = |biome: &str| {
+        let mut s = sim(biome, "stone");
+        let f = spawn(&mut s, "minecraft:fox");
+        no_note(&s, "fox");
+        rdk_sim::mob::kinds::fox_ext(&s, f).unwrap().variant
+    };
+    assert_eq!([fox("plains"), fox("snowy_plains")], ["red", "snow"]);
     let rabbits = |biome: &str| {
         let mut s = sim(biome, "stone");
         (0..60).map(|_| spawn(&mut s, "minecraft:rabbit")).collect::<Vec<_>>().iter().map(|&r| s.rabbit_variant(r).unwrap()).collect::<Vec<_>>()

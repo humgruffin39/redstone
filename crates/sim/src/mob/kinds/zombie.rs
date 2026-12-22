@@ -7,6 +7,7 @@ use crate::Sim;
 use crate::entity::EntityKind;
 use crate::goal_basics;
 use crate::living::{DamageSource, EffectInstance, Modifier, Operation, Slot};
+use crate::mob::group::{GroupData, GroupKind};
 use crate::mob::control::{Operation as MoveOp, rotlerp};
 use crate::mob::equipment::DifficultyInstance;
 use crate::mob::goal::{Flags, Goal};
@@ -139,7 +140,7 @@ fn variant(sim: &Sim, i: usize) -> Variant {
 }
 
 /// `ZombieGroupData`: whether it spawns a baby, and whether a baby may ride a chicken.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ZombieGroupData {
     pub is_baby: bool,
     pub can_spawn_jockey: bool,
@@ -225,11 +226,16 @@ impl Sim {
             let loot = self.random.next_float() < 0.55 * special;
             self.mob_mut(i).can_pick_up_loot = loot;
         }
-        let group = group.unwrap_or_else(|| {
+        let given = match self.group_data().map(|g| g.kind) {
+            Some(GroupKind::Zombie(z)) => Some(z),
+            _ => None,
+        };
+        let group = group.or(given).unwrap_or_else(|| {
             // RANDOM: `getSpawnAsBabyOdds`: `random.nextFloat() < 0.05F`.
             let baby = self.random.next_float() < 0.05;
             ZombieGroupData { is_baby: baby, can_spawn_jockey: true }
         });
+        self.start_group(GroupData::new(GroupKind::Zombie(group), None));
         if group.is_baby {
             self.zombie_set_baby(i, true);
             if group.can_spawn_jockey {
@@ -293,9 +299,9 @@ impl Sim {
                 l.x_rot_o = 0.0;
             }
             let kind = self.mob_kind(c);
-            kind.finalize_spawn(self, c, SpawnReason::Jockey);
-            let (Some(c), Some(i)) = (self.index_of(cuid), self.index_of(uid)) else { return };
+            self.outside_group(|sim| kind.finalize_spawn(sim, c, SpawnReason::Jockey));
             self.set_chicken_jockey(cuid, true);
+            let (Some(c), Some(i)) = (self.index_of(cuid), self.index_of(uid)) else { return };
             self.entity_start_riding(i, c, false);
         }
     }
@@ -456,7 +462,7 @@ impl Sim {
                 self.living_mut(k).y_rot = yr;
                 self.living_mut(k).x_rot = 0.0;
                 let kind = self.mob_kind(k);
-                kind.finalize_spawn(self, k, reason);
+                self.outside_group(|sim| kind.finalize_spawn(sim, k, reason));
                 if let (Some(k), Some(i)) = (self.index_of(n), self.index_of(uid)) {
                     self.entity_start_riding(i, k, false);
                 }

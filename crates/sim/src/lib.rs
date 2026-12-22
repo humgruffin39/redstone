@@ -456,6 +456,9 @@ pub struct Sim {
     pub(crate) border: border::WorldBorder,
     /// `ServerLevel.getRaids()`.
     pub(crate) raids: raid::Raids,
+    /// The `SpawnGroupData` passing through `finalizeSpawn`; `None` outside a natural group. See
+    /// [`mob::group`].
+    pub(crate) spawn_group: Option<Option<mob::group::GroupData>>,
     /// The state of each `BellBlockEntity`, by block entity.
     pub(crate) bells: world::FxMap<u64, beblock::Bell>,
 }
@@ -516,6 +519,7 @@ impl Sim {
             poi: Default::default(),
             border: Default::default(),
             raids: Default::default(),
+            spawn_group: None,
             bells: Default::default(),
         }
     }

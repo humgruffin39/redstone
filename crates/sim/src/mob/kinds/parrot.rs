@@ -297,6 +297,7 @@ impl MobKind for Parrot {
         // RANDOM: `Util.getRandom(Parrot.Variant.values(), level.getRandom())`: `nextInt(5)`.
         let v = sim.random.next_int(5) as usize;
         ext_mut(sim, i).variant = v;
+        sim.default_group(None);
         sim.mob_finalize_spawn(i, reason);
     }
 

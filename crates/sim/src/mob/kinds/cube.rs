@@ -491,6 +491,7 @@ macro_rules! cube_kind {
             /// `finalizeSpawn`: `AgeableMobGroupData(false)` (no baby, no draw), `Mob`'s, then
             /// the size.
             fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
+                sim.default_group(None);
                 sim.mob_finalize_spawn(i, reason);
                 sim.cube_set_spawn_size(i);
             }

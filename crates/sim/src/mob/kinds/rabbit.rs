@@ -4,6 +4,7 @@
 
 use crate::Sim;
 use crate::living::Modifier;
+use crate::mob::group::{GroupData, GroupKind};
 use crate::mob::control::Operation;
 use crate::mob::goal::{Flags, Goal};
 use crate::mob::goals::{
@@ -230,11 +231,18 @@ impl MobKind for Rabbit {
         set_speed_modifier(sim, i, 0.0);
     }
 
-    /// `Rabbit.finalizeSpawn`: the variant from the level's generator, then `Animal`'s (its
-    /// `RabbitGroupData` has no baby chance that draws).
+    /// `Rabbit.finalizeSpawn`: the variant from the level's generator, which gives way to
+    /// its group's, then `Animal`'s: any rabbit of a group but the first is a baby.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         let p = sim.entities[i].block_pos();
-        let v = random_rabbit_variant(sim, p);
+        let own = random_rabbit_variant(sim, p);
+        let v = match sim.group_data().map(|g| g.kind) {
+            Some(GroupKind::Rabbit(v)) => v,
+            _ => {
+                sim.start_group(GroupData::new(GroupKind::Rabbit(own), Some(1.0)));
+                own
+            }
+        };
         set_variant(sim, i, v);
         sim.chance(p, "a spawned rabbit's variant is drawn by chance");
         sim.mob_finalize_spawn(i, reason);

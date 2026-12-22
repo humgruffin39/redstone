@@ -13,6 +13,7 @@ use crate::Sim;
 use crate::goal_basics;
 use crate::living::DamageSource;
 use crate::living::Slot;
+use crate::mob::group::{GroupData, GroupKind};
 use crate::mob::brain::{Activity, Brain};
 use crate::mob::control::LookKind;
 use crate::mob::control::{Operation, rotlerp};
@@ -624,7 +625,19 @@ impl MobKind for Fish {
             sim.chance(p, "a salmon's size is drawn by chance");
         }
         sim.mob_finalize_spawn(i, reason);
-        if self.0 == FishType::TropicalFish {
+        // `AbstractSchoolingFish.finalizeSpawn`: the first of a group leads, the rest follow it.
+        let uid = sim.entities[i].uid;
+        let given = sim.group_data().map(|g| g.kind);
+        if let Some(GroupKind::School(leader) | GroupKind::TropicalFish(leader, _)) = given {
+            if let Some(l) = sim.index_of(leader) {
+                sim.fish_start_following(i, l);
+            }
+        } else if sim.entity_is_class(i, "AbstractSchoolingFish") {
+            sim.start_group(GroupData::new(GroupKind::School(uid), None));
+        }
+        if let (FishType::TropicalFish, Some(GroupKind::TropicalFish(_, v))) = (self.0, given) {
+            ext_mut(sim, i).tropical_variant = v;
+        } else if self.0 == FishType::TropicalFish {
             // RANDOM: `random.nextFloat() < 0.9` on `level.getRandom()`.
             let common = (sim.random.next_float() as f64) < 0.9;
             let v = if common {
@@ -640,6 +653,9 @@ impl MobKind for Fish {
                 pack_tropical_variant(TROPICAL_PATTERNS[p].1, b, c)
             };
             ext_mut(sim, i).tropical_variant = v;
+            if common {
+                sim.start_group(GroupData::new(GroupKind::TropicalFish(uid, v), None));
+            }
             let p = sim.entities[i].block_pos();
             sim.chance(p, "a tropical fish's variant is drawn by chance");
         }
