@@ -1,0 +1,539 @@
+//! What each type of mob adds to its saved data (`addAdditionalSaveData` and
+//! `readAdditionalSaveData`), beyond `Mob`, `AgeableMob` and what `saved.rs` and `load.rs` write
+//! out themselves, and the keys the game saves that the simulator cannot write.
+
+use crate::Sim;
+use crate::load::{Input, Map};
+use crate::mob::kinds::*;
+use crate::saved::{block_pos, flag};
+use rdk_core::nbt::Nbt;
+use rdk_core::{Dir, Pos};
+
+/// One type of field, as `ValueOutput` puts it and `ValueInput` gets it with a default.
+macro_rules! kind {
+    ($name:ident, $t:ty, $put:expr, $get:expr) => {
+        mod $name {
+            use super::*;
+            pub(super) fn put(v: &$t) -> Option<Nbt> {
+                let f: fn(&$t) -> Option<Nbt> = $put;
+                f(v)
+            }
+            pub(super) fn get(input: &Input, key: &str, or: $t) -> $t {
+                let f: fn(&Input, &str, $t) -> $t = $get;
+                f(input, key, or)
+            }
+        }
+    };
+}
+
+kind!(boolean, bool, |v| Some(flag(*v)), |i, k, or| i.flag_or(k, or));
+kind!(int, i32, |v| Some(Nbt::Int(*v)), |i, k, or| i.int_or(k, or));
+kind!(byte, i32, |v| Some(Nbt::Byte(*v as i8)), |i, k, or| i.int_or(k, or) as i8 as i32);
+kind!(long, i64, |v| Some(Nbt::Long(*v)), |i, k, or| i.long(k).unwrap_or(or));
+kind!(float, f32, |v| Some(Nbt::Float(*v)), |i, k, or| i.float_or(k, or));
+// `storeNullable` with `BlockPos.CODEC`.
+kind!(pos, Option<Pos>, |v| v.map(block_pos), |i, k, or| i.block_pos(k).or(or));
+
+/// The fields that are saved and loaded as they are: by the state that holds them and the class
+/// that saves them, the key, the type, the field and what loading leaves without the key.
+macro_rules! plain {
+    ($($ext:ident $class:literal { $($key:literal $kind:ident $($field:ident).+ = $or:expr;)* })*) => {
+        /// The classes of the table, to check against the game data's.
+        #[cfg(test)]
+        const PLAIN: &[&str] = &[$($class),*];
+
+        impl Sim {
+            fn saved_plain(&self, j: usize, out: &mut Vec<(&'static str, Nbt)>) {
+                $(if self.entity_is_class(j, $class) && let Some(x) = self.mob_ext::<$ext>(j) {
+                    $(out.extend($kind::put(&x.$($field).+).map(|v| ($key, v)));)*
+                })*
+            }
+
+            fn read_plain(&mut self, i: usize, input: &Input, read: &mut Vec<&'static str>) {
+                $(if self.entity_is_class(i, $class) && let Some(x) = self.mob_ext_mut::<$ext>(i) {
+                    $(x.$($field).+ = $kind::get(input, $key, $or);)*
+                    read.extend([$($key),*]);
+                })*
+            }
+        }
+    };
+}
+
+plain! {
+    AxolotlExt "Axolotl" { "FromBucket" boolean from_bucket = false; }
+    BeeExt "Bee" {
+        "hive_pos" pos hive_pos = None;
+        "flower_pos" pos saved_flower = None;
+        "TicksSincePollination" int ticks_without_nectar = 0;
+        "CannotEnterHiveTicks" int stay_out_of_hive = 0;
+        "CropsGrownSincePollination" int crops_grown = 0;
+    }
+    HorseExt "Camel" { "LastPoseTick" long camel_pose_tick = 0; }
+    ChickenExt "Chicken" { "IsChickenJockey" boolean chicken_jockey = false; }
+    DolphinExt "Dolphin" { "GotFish" boolean got_fish = false; "Moistness" int moistness = 2400; }
+    HorseExt "AbstractHorse" {
+        "EatingHaystack" boolean eating = false;
+        "Bred" boolean bred = false;
+        "Temper" int temper = 0;
+        "Tame" boolean tamed = false;
+    }
+    HorseExt "Horse" { "Variant" int variant = 0; }
+    HorseExt "SkeletonHorse" { "SkeletonTrapTime" int trap_time = 0; }
+    HorseExt "TraderLlama" { "DespawnDelay" int despawn_delay = 47999; }
+    FishExt "AbstractFish" { "FromBucket" boolean from_bucket = false; }
+    FishExt "TropicalFish" { "Variant" int tropical_variant = 0; }
+    GoatExt "Goat" {
+        "IsScreamingGoat" boolean screaming = false;
+        "HasLeftHorn" boolean left_horn = true;
+        "HasRightHorn" boolean right_horn = true;
+    }
+    CopperGolemExt "CopperGolem" { "next_weather_age" long next_weathering_tick = -1; }
+    GolemExt "IronGolem" { "PlayerCreated" boolean player_created = false; }
+    GolemExt "SnowGolem" { "Pumpkin" boolean pumpkin = true; }
+    RabbitExt "Rabbit" { "MoreCarrotTicks" int more_carrot_ticks = 0; }
+    SquidExt "GlowSquid" { "DarkTicksRemaining" int dark_ticks = 0; }
+    TurtleExt "Turtle" { "has_egg" boolean has_egg = false; }
+    DragonExt "EnderDragon" {
+        "DragonDeathTime" int death_time = 0;
+        "sitting_damage_received" float sitting_damage = 0.0;
+    }
+    WitherExt "WitherBoss" { "Invul" int invulnerable_ticks = 0; }
+    EndermiteExt "Endermite" { "Lifetime" int life = 0; }
+    RaiderExt "PatrollingMonster" {
+        "patrol_target" pos patrol_target = None;
+        "PatrolLeader" boolean patrol_leader = false;
+        "Patrolling" boolean patrolling = false;
+    }
+    RaiderExt "Raider" { "Wave" int wave = 0; "CanJoinRaid" boolean can_join_raid = false; }
+    RaiderExt "Ravager" {
+        "AttackTick" int attack_tick = 0;
+        "StunTick" int stunned_tick = 0;
+        "RoarTick" int roar_tick = 0;
+    }
+    RaiderExt "SpellcasterIllager" { "SpellTicks" int spell_ticks = 0; }
+    PhantomExt "Phantom" { "anchor_pos" pos anchor = None; }
+    ShulkerExt "Shulker" { "Peek" byte peek = 0; }
+    VexExt "Vex" { "bound_pos" pos bound_origin = None; }
+    CubeExt "AbstractCubeMob" { "wasOnGround" boolean was_on_ground = false; }
+    CubeExt "SulfurCube" {
+        "pickup_timer" int sulfur.pickup_timer = 0;
+        "from_bucket" boolean sulfur.from_bucket = false;
+        "fuse" int sulfur.fuse = -1;
+    }
+    HoglinExt "Hoglin" {
+        "IsImmuneToZombification" boolean immune_to_zombification = false;
+        "TimeInOverworld" int time_in_overworld = 0;
+        "CannotBeHunted" boolean cannot_be_hunted = false;
+    }
+    PiglinExt "AbstractPiglin" {
+        "IsImmuneToZombification" boolean immune_to_zombification = false;
+        "TimeInOverworld" int time_in_overworld = 0;
+    }
+    PiglinExt "Piglin" { "CannotHunt" boolean cannot_hunt = false; }
+    SkeletonExt "Bogged" { "sheared" boolean sheared = false; }
+    VillagerExt "Villager" {
+        "FoodLevel" byte food_level = 0;
+        "Xp" int xp = 0;
+        "LastRestock" long last_restock_game_time = 0;
+        "LastGossipDecay" long last_gossip_decay_time = 0;
+        "RestocksToday" int restocks_today = 0;
+    }
+    ZombieExt "ZombieVillager" { "Xp" int villager_xp = 0; }
+    TraderExt "WanderingTrader" {
+        "DespawnDelay" int despawn_delay = 0;
+        "wander_target" pos wander_target = None;
+    }
+}
+
+/// Keys the game saves for an entity of a class that the simulator does not write: always, or
+/// when the entity has what they hold.
+const NOT_WRITTEN: &[(&str, &[&str])] = &[
+    ("LivingEntity", &["current_impulse_context_reset_grace_time", "current_explosion_impact_pos", "Brain"]),
+    ("Allay", &["Inventory", "listener"]),
+    ("Armadillo", &["state"]),
+    ("Chicken", &["sound_variant"]),
+    ("Cow", &["variant", "sound_variant"]),
+    ("Fox", &["Trusted"]),
+    ("Pig", &["sound_variant"]),
+    ("ZombieNautilus", &["variant"]),
+    ("EndCrystal", &["beam_target"]),
+    ("Mannequin", &["profile", "hidden_layers", "main_hand", "pose", "description", "hide_description"]),
+    ("Raider", &["RaidId"]),
+    ("Warden", &["anger", "listener"]),
+    ("ZombieVillager", &["Offers", "Gossips"]),
+    ("AbstractVillager", &["Offers", "Inventory"]),
+    ("Villager", &["Gossips"]),
+    ("Piglin", &["Inventory"]),
+    ("Interaction", &["attack", "interaction"]),
+    ("FallingBlockEntity", &["TileEntityData"]),
+    ("Display", &[
+        "transformation", "billboard", "interpolation_duration", "teleport_duration", "view_range", "shadow_radius",
+        "shadow_strength", "brightness", "item_display", "line_width", "background", "text_opacity", "shadow",
+        "see_through", "default_background", "alignment",
+    ]),
+    ("Player", &[
+        "Inventory", "SelectedItemSlot", "SleepTimer", "XpP", "XpLevel", "XpTotal", "XpSeed", "Score", "abilities",
+        "EnderItems", "LastDeathLocation", "ShoulderEntityLeft", "ShoulderEntityRight", "foodLevel",
+        "foodTickTimer", "foodSaturationLevel", "foodExhaustionLevel",
+        "last_explosion_impact_pos", "post_effects",
+        "warden_spawn_tracker", "playerGameType", "previousPlayerGameType", "seenCredits", "entered_nether_pos",
+        "RootVehicle", "respawn", "spawn_extra_particles_on_fall", "raid_omen_position", "ender_pearls", "recipeBook",
+        "Dimension",
+    ]),
+];
+
+/// An id with its namespace, which some of the variants are kept without.
+fn id(name: &str) -> Nbt {
+    Nbt::String(if name.contains(':') { name.to_string() } else { format!("minecraft:{name}") })
+}
+
+impl Sim {
+    /// The keys the game may save for entity `j` that are missing from its data `m` because the
+    /// simulator does not write them.
+    pub(crate) fn unsaved_keys(&self, j: usize, m: &Map) -> Vec<&'static str> {
+        let of = NOT_WRITTEN.iter().filter(|(class, _)| {
+            self.entity_is_class(j, class) || self.is_player(j) && *class == "LivingEntity"
+        });
+        of.flat_map(|(_, keys)| *keys).copied().filter(|k| !m.contains_key(*k)).collect()
+    }
+
+    /// `addAdditionalSaveData` of mob `j`'s own type.
+    pub(crate) fn saved_mob_type(&self, j: usize) -> Vec<(&'static str, Nbt)> {
+        let mut out = Vec::new();
+        self.saved_plain(j, &mut out);
+        let is = |class: &str| self.entity_is_class(j, class);
+        let mob = self.mob(j);
+        // `NeutralMob.addPersistentAngerSaveData`.
+        if ["Bee", "IronGolem", "PolarBear", "Wolf", "Enderman", "ZombifiedPiglin"].iter().any(|c| is(c)) {
+            out.push(("anger_end_time", Nbt::Long(mob.anger_end_time)));
+            out.extend(mob.anger_target.map(|u| ("angry_at", self.saved_uuid(u))));
+        }
+        if let Some(e) = self.mob_ext::<BatExt>(j) {
+            out.push(("BatFlags", Nbt::Byte(e.resting as i8)));
+        }
+        if let Some(e) = self.mob_ext::<AllayExt>(j) {
+            out.push(("DuplicationCooldown", Nbt::Long(e.duplication_cooldown)));
+        }
+        if let Some(e) = self.mob_ext::<ArmadilloExt>(j) {
+            out.push(("scute_time", Nbt::Int(e.scute_time)));
+        }
+        if let Some(e) = self.mob_ext::<AxolotlExt>(j) {
+            out.push(("Variant", Nbt::Int(e.variant as i32)));
+        }
+        if let Some(e) = self.mob_ext::<BeeExt>(j) {
+            out.push(("HasNectar", flag(e.flags & 8 != 0)));
+            out.push(("HasStung", flag(e.flags & 4 != 0)));
+        }
+        if let Some(e) = self.mob_ext::<ChickenExt>(j) {
+            out.push(("EggLayTime", Nbt::Int(e.egg_time)));
+            out.push(("variant", id(e.variant)));
+        }
+        if let Some(e) = self.mob_ext::<PigExt>(j) {
+            out.push(("variant", id(e.variant)));
+        }
+        if let Some(e) = self.mob_ext::<FrogExt>(j) {
+            out.push(("variant", id(e.variant)));
+        }
+        if let Some(e) = self.mob_ext::<MooshroomExt>(j) {
+            out.push(("Type", Nbt::String(if e.brown { "brown" } else { "red" }.into())));
+            if let Some(effects) = &e.stew_effects {
+                // `SuspiciousStewEffects.CODEC`: 160 ticks is the default.
+                let one = |(name, ticks): &(&str, i32)| {
+                    let mut m = Map::from([("id".to_string(), id(name))]);
+                    if *ticks != 160 {
+                        m.insert("duration".into(), Nbt::Int(*ticks));
+                    }
+                    Nbt::Compound(m)
+                };
+                out.push(("stew_effects", Nbt::List(effects.iter().map(one).collect())));
+            }
+        }
+        if let Some(e) = self.mob_ext::<HorseExt>(j) {
+            out.extend(mob.owner.map(|u| ("Owner", self.saved_uuid(u))));
+            if is("AbstractChestedHorse") {
+                out.push(("ChestedHorse", flag(e.chest)));
+                if e.chest {
+                    let items = e.inventory.iter().enumerate();
+                    let items = items.filter_map(|(k, st)| Some(crate::cook::stack_nbt(st.as_ref()?, Some(k as i8))));
+                    out.push(("Items", Nbt::List(items.collect())));
+                }
+            }
+            if is("Llama") {
+                out.push(("Variant", Nbt::Int(e.variant)));
+                out.push(("Strength", Nbt::Int(e.strength)));
+            }
+            if is("SkeletonHorse") {
+                out.push(("SkeletonTrap", flag(e.trap)));
+            }
+        }
+        if let Some(e) = self.mob_ext::<FelineExt>(j) {
+            if is("Cat") {
+                out.push(("variant", id(e.variant)));
+                out.push(("sound_variant", id(e.sound_variant)));
+                out.push(("CollarColor", Nbt::Byte(crate::load::color_id(&e.collar) as i8)));
+            } else {
+                out.push(("Trusting", flag(e.trusting)));
+            }
+        }
+        if let Some(e) = self.mob_ext::<WolfExt>(j) {
+            out.push(("CollarColor", Nbt::Byte(crate::load::color_id(&e.collar) as i8)));
+            out.push(("variant", id(e.variant)));
+            out.push(("sound_variant", id(e.sound_variant)));
+        }
+        if let Some(e) = self.mob_ext::<FishExt>(j) {
+            if is("Pufferfish") {
+                out.push(("PuffState", Nbt::Int(e.puff_state)));
+            }
+            if is("Salmon") {
+                out.push(("type", Nbt::String(e.salmon_variant.name().into())));
+            }
+            if is("Tadpole") {
+                out.push(("Age", Nbt::Int(e.age)));
+                out.push(("AgeLocked", flag(e.age_locked)));
+            }
+        }
+        if let Some(e) = self.mob_ext::<FoxExt>(j) {
+            out.push(("Sleeping", flag(e.flags & 32 != 0)));
+            out.push(("Type", Nbt::String(e.variant.into())));
+            out.push(("Sitting", flag(e.flags & 1 != 0)));
+            out.push(("Crouching", flag(e.flags & 4 != 0)));
+        }
+        if let Some(e) = self.mob_ext::<CopperGolemExt>(j) {
+            out.push(("weather_state", Nbt::String(WEATHER_STATES[e.weather].into())));
+        }
+        if let Some(e) = self.mob_ext::<HappyGhastExt>(j) {
+            out.push(("still_timeout", Nbt::Int(e.still_timeout)));
+        }
+        if let Some(e) = self.mob_ext::<PandaExt>(j) {
+            out.push(("MainGene", Nbt::String(e.main_gene.name().into())));
+            out.push(("HiddenGene", Nbt::String(e.hidden_gene.name().into())));
+        }
+        if let Some(e) = self.mob_ext::<ParrotExt>(j) {
+            out.push(("Variant", Nbt::Int(e.variant as i32)));
+        }
+        if let Some(e) = self.mob_ext::<RabbitExt>(j) {
+            // `Rabbit.Variant.LEGACY_CODEC`: the killer rabbit's id is 99.
+            let k = if e.variant == RabbitVariant::Evil { 99 } else { e.variant as i32 };
+            out.push(("RabbitType", Nbt::Int(k)));
+        }
+        if let Some(e) = self.mob_ext::<TurtleExt>(j) {
+            out.push(("home_pos", block_pos(e.home_pos)));
+        }
+        if let Some(e) = self.mob_ext::<CreakingExt>(j) {
+            out.extend(e.home.map(|p| ("home_pos", block_pos(p))));
+        }
+        if let Some(e) = self.mob_ext::<DragonExt>(j) {
+            // `EnderDragonPhase.getId`, in the order the phases are made.
+            out.push(("DragonPhase", Nbt::Int(e.phase as i32)));
+        }
+        if let Some(e) = self.mob_ext::<EndermanExt>(j) {
+            out.extend(e.carried.map(|s| ("carriedBlockState", self.saved_state(s))));
+        }
+        if let Some(e) = self.mob_ext::<PhantomExt>(j) {
+            out.push(("size", Nbt::Int(e.size)));
+        }
+        if let Some(e) = self.mob_ext::<ShulkerExt>(j) {
+            out.push(("AttachFace", Nbt::Byte(e.attach as i8)));
+            out.push(("Color", Nbt::Byte(e.color as i8)));
+        }
+        if let Some(e) = self.mob_ext::<VexExt>(j) {
+            if e.has_limited_life {
+                out.push(("life_ticks", Nbt::Int(e.limited_life_ticks)));
+            }
+            out.extend(e.owner.map(|u| ("owner", self.saved_uuid(u))));
+        }
+        // `ConversionTracker.addAdditionalSaveData`.
+        if is("Skeleton")
+            && let Some(e) = self.mob_ext::<SkeletonExt>(j)
+        {
+            let freezes = self.living(j).in_powder_snow;
+            out.push(("StrayConversionTime", Nbt::Int(if e.stray_converting { e.stray_conversion_time } else { -1 })));
+            out.push(("FreezingTime", Nbt::Int(if freezes { e.freezing_time } else { -1 })));
+        }
+        if let Some(e) = self.mob_ext::<ZombieExt>(j) {
+            let drowns = self.entities[j].eye_in_water;
+            out.push(("CanBreakDoors", flag(e.can_break_doors)));
+            out.push(("DrownedConversionTime", Nbt::Int(if e.drowned_converting { e.drowned_conversion_time } else { -1 })));
+            out.push(("InWaterTime", Nbt::Int(if drowns { e.in_water_time } else { -1 })));
+            if is("ZombieVillager") {
+                out.push(("VillagerDataFinalized", flag(e.villager_data_finalized)));
+                let t = if e.villager_converting { e.villager_conversion_time } else { -1 };
+                out.push(("ConversionTime", Nbt::Int(t)));
+                out.extend(e.conversion_starter.map(|u| ("ConversionPlayer", self.saved_uuid(u))));
+            }
+        }
+        if let Some(e) = self.mob_ext::<VillagerExt>(j) {
+            out.push(("VillagerDataFinalized", flag(e.finalized)));
+        }
+        out
+    }
+
+    /// `readAdditionalSaveData` of mob `i`'s own type, where that only sets what it keeps; returns
+    /// the keys read. What is left is noted by the loader.
+    pub(crate) fn read_mob_type(&mut self, i: usize, m: &Map) -> Vec<&'static str> {
+        let input = Input(m);
+        let mut read = Vec::new();
+        self.read_plain(i, &input, &mut read);
+        // `NeutralMob.readPersistentAngerSaveData`, which also targets the one it is angry at.
+        if ["Bee", "IronGolem", "PolarBear", "Wolf", "Enderman", "ZombifiedPiglin"].iter().any(|c| self.entity_is_class(i, c)) {
+            let target = m.get("angry_at").and_then(|v| self.entity_by_uuid(v));
+            let end = input.long("anger_end_time").or_else(|| {
+                input.number("AngerTime").map(|t| self.time as i64 + t as i64)
+            });
+            let mob = self.mob_mut(i);
+            mob.anger_end_time = end.unwrap_or(-1);
+            mob.anger_target = target;
+            let target = target.and_then(|u| self.index_of(u)).filter(|&t| self.is_living(t));
+            self.mob_set_target(i, target);
+            read.extend(["anger_end_time", "angry_at", "AngerTime"]);
+        }
+        if let Some(e) = self.mob_ext_mut::<BeeExt>(i) {
+            e.flags = e.flags & !12 | (input.flag("HasNectar") as u8) << 3 | (input.flag("HasStung") as u8) << 2;
+            read.extend(["HasNectar", "HasStung"]);
+        }
+        if let Some(e) = self.mob_ext_mut::<BatExt>(i) {
+            e.resting = input.int_or("BatFlags", 0) & 1 != 0;
+            read.push("BatFlags");
+        }
+        if let Some(e) = self.mob_ext_mut::<AllayExt>(i) {
+            e.duplication_cooldown = input.int_or("DuplicationCooldown", 0) as i64;
+            read.push("DuplicationCooldown");
+        }
+        if let Some(e) = self.mob_ext_mut::<ArmadilloExt>(i) {
+            e.scute_time = input.int_or("scute_time", e.scute_time);
+            read.push("scute_time");
+        }
+        if let Some(e) = self.mob_ext_mut::<ChickenExt>(i) {
+            e.egg_time = input.int_or("EggLayTime", e.egg_time);
+            read.push("EggLayTime");
+        }
+        if let Some(e) = self.mob_ext_mut::<PandaExt>(i) {
+            let gene = |k: &str| input.text(k).and_then(Gene::parse).unwrap_or(Gene::Normal);
+            (e.main_gene, e.hidden_gene) = (gene("MainGene"), gene("HiddenGene"));
+            read.extend(["MainGene", "HiddenGene"]);
+        }
+        if let Some(e) = self.mob_ext_mut::<CopperGolemExt>(i) {
+            let state = input.text("weather_state").and_then(|s| WEATHER_STATES.iter().position(|w| *w == s));
+            e.weather = state.unwrap_or(0);
+            read.push("weather_state");
+        }
+        if let Some(e) = self.mob_ext_mut::<ShulkerExt>(i) {
+            let face = usize::try_from(input.int_or("AttachFace", 0)).ok().filter(|k| *k < 6);
+            e.attach = Dir::from_index(face.unwrap_or(0));
+            e.color = input.int_or("Color", 16) as u8;
+            read.extend(["AttachFace", "Color"]);
+        }
+        if self.entity_is_class(i, "Enderman") {
+            let air = self.air();
+            let state = m.get("carriedBlockState").and_then(|v| self.state_from_nbt(v)).filter(|s| *s != air);
+            if let Some(e) = self.mob_ext_mut::<EndermanExt>(i) {
+                e.carried = state;
+            }
+            read.push("carriedBlockState");
+        }
+        if self.entity_is_class(i, "Vex") {
+            let owner = m.get("owner").and_then(|v| self.entity_by_uuid(v));
+            if let Some(e) = self.mob_ext_mut::<VexExt>(i) {
+                e.owner = owner;
+                let life = input.number("life_ticks");
+                e.has_limited_life = life.is_some();
+                e.limited_life_ticks = life.map_or(e.limited_life_ticks, |t| t as i32);
+            }
+            read.extend(["owner", "life_ticks"]);
+        }
+        if self.entity_is_class(i, "Phantom") {
+            let uid = self.entities[i].uid;
+            self.phantom_set_size(uid, input.int_or("size", 0));
+            read.push("size");
+        }
+        if self.entity_is_class(i, "AbstractHorse") {
+            self.mob_mut(i).owner = m.get("Owner").and_then(|v| self.entity_by_uuid(v));
+            read.push("Owner");
+        }
+        read
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rdk_core::data::GameData;
+    use rdk_core::nbt::{from_snbt, path};
+    use std::sync::Arc;
+
+    fn sim() -> Sim {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+        let data = Arc::new(GameData::from_json(&std::fs::read_to_string(path).unwrap()).unwrap());
+        let rules = crate::Rules::detect(&data);
+        Sim::new(data, rules)
+    }
+
+    /// A class misspelt here would silently save nothing.
+    #[test]
+    fn every_class_is_one_of_the_games() {
+        let sim = sim();
+        for class in PLAIN.iter().chain(NOT_WRITTEN.iter().map(|(c, _)| c)).filter(|c| **c != "Player") {
+            assert!(sim.p.data.entities.iter().any(|(_, cs)| cs.iter().any(|c| c == class)), "{class}");
+        }
+    }
+
+    /// What a mob of each type saves loads back to the same, whatever the values are.
+    #[test]
+    fn every_mob_saves_what_it_loads() {
+        let mut sim = sim();
+        let fields = r#"{Variant:3,variant:"minecraft:cold",FromBucket:1b,from_bucket:1b,hive_pos:[I;1,2,3],flower_pos:[I;4,5,6],
+            HasNectar:1b,HasStung:1b,TicksSincePollination:5,CannotEnterHiveTicks:6,CropsGrownSincePollination:7,
+            anger_end_time:900L,IsChickenJockey:1b,EggLayTime:77,GotFish:1b,Moistness:11,EatingHaystack:1b,Bred:1b,
+            Temper:12,Tame:1b,SkeletonTrapTime:13,DespawnDelay:14,IsScreamingGoat:1b,HasLeftHorn:0b,HasRightHorn:0b,
+            next_weather_age:15L,weather_state:"weathered",PlayerCreated:1b,Pumpkin:0b,MoreCarrotTicks:16,
+            DarkTicksRemaining:17,has_egg:1b,DragonDeathTime:18,sitting_damage_received:1.5f,Invul:19,Lifetime:20,
+            patrol_target:[I;7,8,9],PatrolLeader:1b,Patrolling:1b,Wave:2,CanJoinRaid:1b,AttackTick:3,StunTick:4,
+            RoarTick:5,SpellTicks:6,anchor_pos:[I;1,1,1],size:4,Peek:30b,AttachFace:3b,Color:5b,bound_pos:[I;2,2,2],
+            life_ticks:21,wasOnGround:1b,pickup_timer:22,fuse:23,IsImmuneToZombification:1b,TimeInOverworld:24,
+            CannotBeHunted:1b,CannotHunt:1b,sheared:1b,FoodLevel:9b,Xp:25,LastRestock:26L,LastGossipDecay:27L,
+            RestocksToday:1,wander_target:[I;3,3,3],MainGene:"lazy",HiddenGene:"weak",BatFlags:1b,scute_time:28,
+            DuplicationCooldown:29L,carriedBlockState:"minecraft:dirt",LeftHanded:1b}"#;
+        let Ok(Nbt::Compound(fields)) = from_snbt(fields) else { panic!("bad data") };
+        // Loaded only in part, and noted: `Variant` of these types and `variant`.
+        let kept = |id: &str, k: &str| {
+            k == "variant" || k == "Variant" && ["axolotl", "llama", "trader_llama", "parrot"].contains(&id)
+        };
+        let types: Vec<String> = sim.p.data.entities.iter().filter(|(_, c)| c.iter().any(|c| c == "Mob")).map(|(id, _)| id.clone()).collect();
+        let mut loaded = 0;
+        let mut seen = std::collections::HashSet::new();
+        for (n, id) in types.iter().enumerate() {
+            let mut tag = fields.clone();
+            tag.insert("id".into(), Nbt::String(id.clone()));
+            let Some(uid) = sim.load_entity(&Nbt::Compound(tag), Some([n as f64 * 8.0, 5.0, 0.0])) else { continue };
+            loaded += 1;
+            let i = sim.index_of(uid).unwrap();
+            assert_eq!(path(&sim.saved_entity(i), &["LeftHanded"]), Some(&Nbt::Byte(1)), "{id}");
+            for (k, v) in sim.saved_mob_type(i) {
+                let short = id.trim_start_matches("minecraft:");
+                if let Some(want) = fields.get(k).filter(|_| !kept(short, k)) {
+                    assert_eq!(&v, want, "{k} of {id}");
+                    seen.insert(k);
+                }
+            }
+        }
+        assert!(loaded > 70, "only {loaded} types");
+        let missed: Vec<&String> = fields.keys().filter(|k| !seen.contains(k.as_str()) && !matches!(k.as_str(), "variant" | "LeftHanded")).collect();
+        assert!(missed.is_empty(), "no type saves {missed:?}");
+    }
+
+    /// The simulator's gaps are told from what the entity does not have.
+    #[test]
+    fn unwritten_keys_are_named() {
+        let mut sim = sim();
+        let uid = sim.load_entity(&from_snbt(r#"{id:"minecraft:end_crystal"}"#).unwrap(), Some([0.0; 3])).unwrap();
+        let i = sim.index_of(uid).unwrap();
+        let Nbt::Compound(m) = sim.saved_entity(i) else { panic!() };
+        assert_eq!(sim.unsaved_keys(i, &m), ["beam_target"]);
+        let tag = from_snbt(r#"{id:"minecraft:end_crystal",beam_target:[I;1,2,3]}"#).unwrap();
+        let uid = sim.load_entity(&tag, Some([0.0; 3])).unwrap();
+        let i = sim.index_of(uid).unwrap();
+        let Nbt::Compound(m) = sim.saved_entity(i) else { panic!() };
+        assert_eq!(m.get("beam_target"), Some(&block_pos(Pos::new(1, 2, 3))));
+        assert!(sim.unsaved_keys(i, &m).is_empty());
+    }
+}

@@ -363,3 +363,53 @@ fn master_blocks_answer_only_operators() {
     let be = sim.block_entity(at((3, 1, 0))).expect("placed").nbt.clone().unwrap();
     assert_eq!(path(&be, &["author"]), Some(&Nbt::String("Steve".into())));
 }
+
+/// `AbstractMinecart.readAdditionalSaveData` reads `HasTicked` into `firstTick`, false without the
+/// key: a loaded minecart splashes into water (`updateFluidInteraction`) in its first tick, unless it
+/// was saved before it ever ticked. (In lava it breaks in its first tick anyway: `move` and `tick`
+/// both let the block hurt it.)
+#[test]
+fn a_loaded_minecart_splashes_in_its_first_tick() {
+    let world = |fluid: &str| {
+        let mut sim = sim();
+        for p in [(0, 0, 0), (1, 1, 0), (-1, 1, 0), (0, 1, 1), (0, 1, -1)] {
+            put(&mut sim, p, "stone");
+        }
+        put(&mut sim, (0, 1, 0), fluid);
+        put(&mut sim, (3, 1, 0), "sculk_sensor");
+        sim
+    };
+    let get = |sim: &Sim, uid: u64, k: &str| path(&sim.entity_data(uid).unwrap(), &[k]).cloned();
+    for (more, first) in [("", false), (",HasTicked:0b", false), (",HasTicked:1b", true)] {
+        let tag = snbt(&format!(r#"{{id:"minecraft:minecart"{more}}}"#));
+        let mut sim = world("water[level=0]");
+        let uid = sim.load_entity(&tag, Some([0.5, 1.0, 0.5])).unwrap();
+        assert_eq!(get(&sim, uid, "HasTicked"), Some(Nbt::Byte(first as i8)), "{more}");
+        sim.run(1);
+        assert_eq!(get(&sim, uid, "HasTicked"), Some(Nbt::Byte(0)));
+        sim.run(7);
+        assert_eq!(prop(&sim, (3, 1, 0), "sculk_sensor_phase") == "active", !first, "a splash{more}");
+    }
+    // One just made has not ticked.
+    let mut sim = world("air");
+    let uid = sim.summon_minecart("minecraft:minecart", [0.5, 1.0, 0.5], [0.0; 3]).unwrap();
+    assert_eq!(get(&sim, uid, "HasTicked"), Some(Nbt::Byte(1)));
+}
+
+/// `Projectile.tick`: `gameEvent(PROJECTILE_SHOOT)` in the first tick of one that `HasBeenShot` does
+/// not hold for, which a sculk sensor hears, and never again.
+#[test]
+fn a_loaded_arrow_is_shot_only_once() {
+    for shot in [false, true] {
+        let mut sim = sim();
+        put(&mut sim, (3, 1, 0), "sculk_sensor");
+        let tag = format!(r#"{{id:"minecraft:arrow",NoGravity:1b,HasBeenShot:{}b}}"#, shot as i8);
+        let uid = sim.load_entity(&snbt(&tag), Some([0.5, 5.0, 0.5])).unwrap();
+        let get = |sim: &Sim| path(&sim.entity_data(uid).unwrap(), &["HasBeenShot"]).cloned();
+        assert_eq!(get(&sim), Some(Nbt::Byte(shot as i8)));
+        sim.run(1);
+        assert_eq!(get(&sim), Some(Nbt::Byte(1)));
+        sim.run(7);
+        assert_eq!(prop(&sim, (3, 1, 0), "sculk_sensor_phase") == "active", !shot);
+    }
+}

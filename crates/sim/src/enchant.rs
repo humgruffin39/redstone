@@ -842,9 +842,9 @@ impl Sim {
             have.insert("SelectedItem".into(), crate::held::stack_to_nbt(st));
         }
         // What the simulator does not write out cannot be told from what the entity lacks.
-        if let Some(k) = want.keys().find(|k| !have.contains_key(*k)) {
+        if let Some(k) = self.unsaved_keys(j, &have).into_iter().find(|k| want.contains_key(*k)) {
             let p = self.entities[j].block_pos();
-            self.note(p, format!("a condition asks for an entity's saved {k}, which it does not have or is not copied"));
+            self.note(p, format!("a condition asks for an entity's saved {k}, which the simulator does not write"));
             return false;
         }
         crate::loot::nbt_subset(&rdk_core::nbt::Nbt::Compound(want), &rdk_core::nbt::Nbt::Compound(have))

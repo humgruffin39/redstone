@@ -579,7 +579,7 @@ impl Sim {
     /// new projectile has not), from its owner; `checkLeftOwner`; `Entity.baseTick`; and
     /// `leftOwnerChecked` cleared for the next tick.
     pub(crate) fn projectile_base_tick(&mut self, i: usize) {
-        if self.entities[i].first_tick {
+        if !std::mem::replace(&mut self.entities[i].has_been_shot, true) {
             // `gameEvent(PROJECTILE_SHOOT, getOwner())`.
             let owner = self.projectile_owner(i).map(|o| Source::Entity(self.entities[o].uid));
             let at = self.entities[i].pos;

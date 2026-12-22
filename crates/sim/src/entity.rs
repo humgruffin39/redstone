@@ -170,6 +170,8 @@ pub struct Entity {
     pub(crate) owner: Option<u64>,
     /// `Projectile.leftOwner`, `leftOwnerChecked` and `lastDeflectedBy`.
     pub(crate) left_owner: bool,
+    /// `Projectile.hasBeenShot`.
+    pub(crate) has_been_shot: bool,
     pub(crate) left_owner_checked: bool,
     pub(crate) last_deflected_by: Option<u64>,
     /// `tags`, the scoreboard tags, in the order they were added.
@@ -629,6 +631,7 @@ impl Sim {
             invulnerable_time: 0,
             owner: None,
             left_owner: false,
+            has_been_shot: false,
             left_owner_checked: false,
             last_deflected_by: None,
             tags: Vec::new(),

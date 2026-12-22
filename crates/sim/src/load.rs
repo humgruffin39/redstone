@@ -141,7 +141,7 @@ const COMMON: &[&str] = &[
 
 /// Keys that change nothing the simulator would do otherwise.
 const SHOWN: &[&str] = &[
-    "UUID", "CustomName", "CustomNameVisible", "Glowing", "HasVisualFire", "data", "HasBeenShot", "LeftHanded",
+    "UUID", "CustomName", "CustomNameVisible", "Glowing", "HasVisualFire", "data", "LeftHanded",
     // `Display`: how it is drawn.
     "transformation", "interpolation_duration", "start_interpolation", "teleport_duration", "billboard", "view_range",
     "shadow_radius", "shadow_strength", "glow_color_override", "brightness", "item_display", "line_width",
@@ -606,6 +606,7 @@ impl Sim {
             self.set_sheep_wool(uid, color, input.flag("Sheared"));
             read.extend(["Color", "Sheared"]);
         }
+        read.extend(self.read_mob_type(i, m));
         // A villager's new brain comes once its data is read.
         kind.loaded(self, i);
         read
@@ -619,7 +620,7 @@ impl Sim {
         let stack = |k: &str| m.get(k).and_then(|v| self.stack_from_nbt(v)).filter(|s| s.count > 0);
         let state = |k: &str| m.get(k).and_then(|v| self.state_from_nbt(v));
         let default_item = |item: &str| self.stack_of(item);
-        const PROJECTILE: [&str; 2] = ["Owner", "LeftOwner"];
+        const PROJECTILE: [&str; 3] = ["Owner", "LeftOwner", "HasBeenShot"];
         let mut read: Vec<&'static str> = Vec::new();
         // `Projectile`'s own, set once the kind's are.
         let mut projectile = true;
@@ -649,6 +650,12 @@ impl Sim {
                         }
                     }
                     _ => {}
+                }
+                if matches!(kind, EntityKind::Minecart(_)) {
+                    // `AbstractMinecart.readAdditionalSaveData`: despite its name the key holds
+                    // `firstTick`, which is false without it.
+                    self.entities[i].first_tick = input.flag("HasTicked");
+                    read.push("HasTicked");
                 }
                 projectile = false;
                 kind
@@ -899,6 +906,7 @@ impl Sim {
         if projectile {
             e.owner = owner;
             e.left_owner = input.flag("LeftOwner");
+            e.has_been_shot = input.flag("HasBeenShot");
             read.extend(PROJECTILE);
         }
         read
@@ -910,6 +918,11 @@ const COLORS: [&str; 16] = [
     "white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple", "blue",
     "brown", "green", "red", "black",
 ];
+
+/// The id of a `DyeColor`.
+pub(crate) fn color_id(name: &str) -> usize {
+    COLORS.iter().position(|c| *c == name).unwrap_or(0)
+}
 
 /// `MobEffectInstance.CODEC`.
 fn effect_from_nbt(v: &Nbt) -> Option<crate::living::EffectInstance> {

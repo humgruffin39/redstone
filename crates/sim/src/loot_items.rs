@@ -410,6 +410,15 @@ impl Sim {
         }
     }
 
+    /// The keys the entity an NBT provider gives may save that are not in `have`.
+    fn loot_nbt_unsaved(&self, source: Option<&Value>, have: &Nbt, cx: &mut Ctx) -> Vec<&'static str> {
+        let target = source.and_then(|s| s.as_str().or_else(|| s.get("target")?.as_str()));
+        match (target.filter(|t| *t != "block_entity").and_then(|t| self.loot_entity(t, cx)), have) {
+            (Some(j), Nbt::Compound(m)) => self.unsaved_keys(j, m),
+            _ => Vec::new(),
+        }
+    }
+
     /// `NbtProvider.get`.
     fn loot_nbt(&self, source: Option<&Value>, cx: &mut Ctx) -> Option<Nbt> {
         let target = match source? {
@@ -719,10 +728,16 @@ impl Sim {
             // the stack's custom data.
             "copy_custom_data" => {
                 let Some(source) = self.loot_nbt(f.get("source"), cx) else { return };
+                // Fields of an entity that the simulator does not write are noted where a path asks
+                // for them.
+                let unsaved = self.loot_nbt_unsaved(f.get("source"), &source, cx);
                 let mut target = None;
                 for op in f.get("ops").and_then(Value::as_array).into_iter().flatten() {
                     let path = |k: &str| op.get(k).and_then(Value::as_str).and_then(|p| NbtPath::parse(p).ok());
                     let (Some(from), Some(to)) = (path("source"), path("target")) else { continue };
+                    let asked = from.root_keys();
+                    let of = unsaved.iter().filter(|k| asked.as_ref().is_none_or(|a| a.contains(k)));
+                    cx.unknown.extend(of.map(|k| format!("an entity's saved {k}")));
                     let Ok(found) = from.get(&source) else { continue };
                     let t = target.get_or_insert_with(|| Nbt::Compound(compound(st, "minecraft:custom_data")));
                     // What an operation cannot do it leaves (`CommandSyntaxException` is caught).
@@ -1027,5 +1042,32 @@ mod tests {
             component(&st, "minecraft:custom_data"),
             snbt("{what:\"minecraft:hopper\",heights:[2],deep:{wait:-1}}")
         );
+    }
+
+    /// What an entity may save that the simulator does not write is told where a path asks for it,
+    /// and only there.
+    #[test]
+    fn copy_custom_data_tells_of_what_is_not_written() {
+        let mut sim = new_sim();
+        let tag = r#"{id:"minecraft:end_crystal",ShowBottom:0b}"#;
+        let uid = sim.load_entity(&rdk_core::nbt::from_snbt(tag).unwrap(), Some([0.5, 1.0, 0.5])).unwrap();
+        let this = sim.index_of(uid);
+        for (path, told) in [
+            ("ShowBottom", None),
+            ("none_of_its", None),
+            ("beam_target", Some("beam_target")),
+            ("{ShowBottom:0b}.beam_target[0]", Some("beam_target")),
+            ("{}", Some("beam_target")),
+        ] {
+            let params = LootParams { entity: true, this, ..LootParams::block(rdk_core::Pos::new(0, 1, 0), 0) };
+            let mut cx = Sim::loot_context(&params, None);
+            let mut st = sim.loot_stack("minecraft:stick", 1);
+            let f = json!({ "type": "copy_custom_data", "source": "this", "ops": [
+                { "source": path, "target": "got", "op": "replace" },
+            ] });
+            sim.context_apply(&f, &mut st, &mut cx);
+            let want: Vec<String> = told.iter().map(|k| format!("an entity's saved {k}")).collect();
+            assert_eq!(cx.unknown, want, "{path}");
+        }
     }
 }

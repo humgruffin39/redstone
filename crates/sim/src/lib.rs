@@ -57,6 +57,7 @@ mod structures;
 mod loot;
 mod loot_items;
 mod saved;
+mod saved_mob;
 mod boat;
 pub mod border;
 mod bonemeal;

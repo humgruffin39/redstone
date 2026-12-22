@@ -24,7 +24,7 @@ pub(crate) fn block_pos(p: Pos) -> Nbt {
     Nbt::IntArray(rdk_core::nbt::IntArray::new(vec![p.x, p.y, p.z]))
 }
 
-fn flag(on: bool) -> Nbt {
+pub(crate) fn flag(on: bool) -> Nbt {
     Nbt::Byte(on as i8)
 }
 
@@ -254,8 +254,8 @@ impl Sim {
         Nbt::Compound(m)
     }
 
-    /// `Entity.saveWithoutId`: the fields every entity has and those of the kinds the simulator
-    /// writes out here; a mob's own beyond `Mob` and `AgeableMob` are not among them.
+    /// `Entity.saveWithoutId`: every field but those `unsaved_keys` names. What reads a field out
+    /// of it asks that too, and notes one the simulator does not write.
     pub(crate) fn saved_entity(&self, j: usize) -> Nbt {
         let e = &self.entities[j];
         let mut m = Map::new();
@@ -346,6 +346,14 @@ impl Sim {
                     put("immovable", flag(q.immovable));
                 }
                 put("attributes", l.attributes.saved());
+                if let Some(u) = l.last_hurt_by_player {
+                    put("last_hurt_by_player", self.saved_uuid(u));
+                    put("last_hurt_by_player_memory_time", Nbt::Int(l.last_hurt_by_player_time));
+                }
+                if let Some(u) = l.last_hurt_by_mob {
+                    put("last_hurt_by_mob", self.saved_uuid(u));
+                    put("ticks_since_last_hurt_by_mob", Nbt::Int(e.ticks.wrapping_sub(l.last_hurt_by_mob_time) as i32));
+                }
                 if !l.effects.is_empty() {
                     put("active_effects", Nbt::List(l.effects.iter().map(saved_effect).collect()));
                 }
@@ -365,9 +373,7 @@ impl Sim {
                     if mob.no_ai {
                         put("NoAI", flag(true));
                     }
-                    if mob.left_handed {
-                        put("LeftHanded", flag(true));
-                    }
+                    put("LeftHanded", flag(mob.left_handed));
                     if mob.home_radius >= 0 {
                         put("home_radius", Nbt::Int(mob.home_radius));
                         put("home_pos", block_pos(mob.home));
@@ -381,7 +387,7 @@ impl Sim {
                     if !chances.is_empty() {
                         put("drop_chances", Nbt::Compound(chances));
                     }
-                    for (k, v) in self.saved_mob(j) {
+                    for (k, v) in self.saved_mob(j).into_iter().chain(self.saved_mob_type(j)) {
                         put(k, v);
                     }
                 }
@@ -394,13 +400,26 @@ impl Sim {
                     put("VillagerData", Nbt::Compound(data.into()));
                 }
             }
-            EntityKind::Minecart(c) => c.save(&mut m),
+            EntityKind::Minecart(c) => {
+                c.save(&mut m);
+                // `firstTick`, whatever the key says.
+                m.insert("HasTicked".into(), flag(self.entities[j].first_tick));
+            }
             EntityKind::Boat(b) => {
                 if let Some(inv) = &b.items {
                     put_slots(&mut m, inv, b.loot.as_ref());
                 }
             }
             _ => self.saved_other(j, &mut m),
+        }
+        if let Some(uid) = self.leash_holder(j) {
+            // `LeashData.CODEC`: a knot by its fence, anything else by its UUID.
+            let knot = self.index_of(uid).and_then(|h| match &self.entities[h].kind {
+                EntityKind::Attached(a) if matches!(a.kind, crate::attached::AttachedKind::LeashKnot) => Some(a.pos),
+                _ => None,
+            });
+            let held = || Nbt::Compound([("UUID".to_string(), self.saved_uuid(uid))].into());
+            m.insert("leash".into(), knot.map_or_else(held, block_pos));
         }
         if !e.tags.is_empty() {
             m.insert("Tags".into(), Nbt::List(e.tags.iter().map(|t| Nbt::String(t.clone())).collect()));
@@ -643,6 +662,7 @@ impl Sim {
             if e.left_owner {
                 put("LeftOwner", flag(true));
             }
+            put("HasBeenShot", flag(e.has_been_shot));
         }
     }
 }

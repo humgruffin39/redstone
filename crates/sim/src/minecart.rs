@@ -178,7 +178,7 @@ impl Cart {
         loot: Option<(String, i64)>,
     ) -> Vec<&'static str> {
         self.flipped = input.flag("FlippedRotation");
-        let mut read = vec!["FlippedRotation", "HasTicked"];
+        let mut read = vec!["FlippedRotation"];
         match self.kind {
             CartKind::Minecart => {}
             CartKind::Chest | CartKind::Hopper => {

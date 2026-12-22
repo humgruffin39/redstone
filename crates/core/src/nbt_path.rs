@@ -369,6 +369,23 @@ fn at(root: &Nbt, place: &[Step]) -> Option<Nbt> {
 }
 
 impl NbtPath {
+    /// The keys of the root the path needs: the one it starts with, or those its pattern asks
+    /// for. `None` when it takes the whole root.
+    pub fn root_keys(&self) -> Option<Vec<&str>> {
+        match self.nodes.first()? {
+            Node::Child(k) | Node::MatchObject(k, _) => Some(vec![k]),
+            Node::MatchRoot(Nbt::Compound(want)) if self.nodes.len() == 1 && want.is_empty() => None,
+            Node::MatchRoot(Nbt::Compound(want)) => {
+                let next = match self.nodes.get(1) {
+                    Some(Node::Child(k) | Node::MatchObject(k, _)) => Some(k),
+                    _ => None,
+                };
+                Some(want.keys().chain(next).map(String::as_str).collect())
+            }
+            _ => Some(Vec::new()),
+        }
+    }
+
     /// `NbtPathArgument.parse` of a whole string.
     pub fn parse(text: &str) -> Result<NbtPath, PathError> {
         let (path, used) = NbtPath::parse_prefix(text)?;
