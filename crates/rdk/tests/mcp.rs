@@ -473,7 +473,7 @@ fn one_way_is_tried_by_itself_and_one_dimension_at_a_time() {
         c.good("act", json!({ "world": world, "ops": machine() }));
     }
     // The button comes up while the chunks with the lamp do not run.
-    has(&c.good("test", case("w", "unload")), &["1 of 1 cases pass; 1 BREAK", "    away: after tick 1 for 40"]);
+    has(&c.good("test", case("w", "unload")), &["1 of 1 cases pass; 1 BREAK", "    away: after tick 2 for 40 but for chunk +2 +0"]);
     has(&c.good("test", case("w", "seed")), &["1 of 1 cases pass\n", "varied: passes in all "]);
     has(&c.good("test", case("all", "unload")), &["1 could not be varied", "without `levels`"]);
     for action in ["compare", "causes", "time"] {

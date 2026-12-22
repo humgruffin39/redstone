@@ -1,11 +1,13 @@
 //! Machines whose weak points are known, and whether the check finds those and no others.
 
-use rdk_bench::robust::{Away, Axes, Condition, Late, Options, Report, Trial, check, outcomes_in};
+use anyhow::Result;
+use rdk_bench::robust::{Against, Away, Axes, Condition, Late, Options, Outcome, Report, Trial, check, outcomes_in};
 use rdk_bench::{Check, Op, Setup, World, at, game_data};
 use rdk_core::data::GameData;
 use rdk_core::transform::{Mirror, Rotation, Turn};
 use rdk_core::{Area, BlockState, Pos, Volume};
 use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
 fn data() -> Arc<GameData> {
     static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
@@ -291,7 +293,9 @@ fn what_fails_only_together_is_told_as_such() {
 }
 
 /// The same trials on the real game: each condition must come out as it does in the simulator.
-/// Needs Java, so it runs only when asked for: `cargo test -p rdk-bench --test robust -- --ignored`.
+/// Tells of each condition as it goes, with the time the game took, and fails at the end. Needs
+/// Java, so it runs only when asked for:
+/// `cargo test -p rdk-bench --test robust -- --ignored --nocapture`.
 #[test]
 #[ignore]
 fn the_game_agrees_on_what_breaks() {
@@ -309,21 +313,66 @@ fn the_game_agrees_on_what_breaks() {
         ("hoppers", hoppers()),
         ("detector", trial(&detector, vec![Op::Tick { n: 30 }])),
     ];
-    let mut bad = Vec::new();
+    let (mut agree, mut bad) = (0, Vec::new());
+    let started = Instant::now();
     for (name, t) in &trials {
-        // Neither side shares its random numbers, and the game cannot be restarted halfway.
-        let mut axes = Axes::usual(t, &Default::default(), 0);
-        (axes.seeds, axes.restarts) = (Vec::new(), Vec::new());
-        let conditions = axes.conditions(80);
-        let game = outcomes_in(&mut World::game(&mut server, data()), t, &conditions).expect("game");
-        let sim = outcomes_in(&mut World::sim(data(), 0, Vec::new()), t, &conditions).expect("sim");
-        for (g, s) in game.iter().zip(&sim) {
-            if (&g.parting, &g.wrong, &g.left) != (&s.parting, &s.wrong, &s.left) {
-                bad.push(format!("{name} with {}:\n  game {g:?}\n  sim  {s:?}", g.condition));
+        let mut axes = Axes::usual(t, &Default::default(), 40);
+        for (why, n) in axes.keep_for_game() {
+            println!("{name}: {n} conditions left out: {why}");
+        }
+        let (mut real, mut own) = (World::game(&mut server, data()), World::sim(data(), 0, Vec::new()));
+        let begun = Instant::now();
+        let plain = (Against::plain_run(&mut real, t), Against::plain_run(&mut own, t));
+        let (game, sim) = match plain {
+            (Ok(g), Ok(s)) => (g, s),
+            (g, s) => {
+                let why = [g.err(), s.err()].into_iter().flatten().map(|e| format!("{e:#}")).collect::<Vec<_>>();
+                println!("DISAGREE {name} as it is: {}", why.join("; "));
+                bad.push(format!("{name} as it is"));
+                continue;
             }
+        };
+        let mut tell = |c: &Condition, game: Result<Outcome>, sim: Result<Outcome>, took: Duration| {
+            let differ = match (&game, &sim) {
+                (Ok(g), Ok(s)) if (&g.parting, &g.wrong, &g.left) == (&s.parting, &s.wrong, &s.left) => None,
+                (Ok(g), Ok(s)) => Some(format!("game {g:?} | sim {s:?}")),
+                _ => {
+                    let one = |r: &Result<Outcome>| r.as_ref().map_or_else(|e| format!("{e:#}"), |_| "fine".into());
+                    Some(format!("game {} | sim {}", one(&game), one(&sim)))
+                }
+            };
+            let secs = took.as_secs_f64();
+            match differ {
+                None => {
+                    agree += 1;
+                    println!("AGREE {name} {secs:.2}s {c}");
+                }
+                Some(how) => {
+                    println!("DISAGREE {name} {secs:.2}s {c}: {how}");
+                    bad.push(format!("{name} with {c}"));
+                }
+            }
+        };
+        tell(&Condition::default(), Ok(game.plain()), Ok(sim.plain()), begun.elapsed());
+        for c in axes.conditions(80) {
+            let begun = Instant::now();
+            let g = game.outcome(&mut real, &c);
+            let took = begun.elapsed();
+            tell(&c, g, sim.outcome(&mut own, &c), took);
         }
     }
-    assert!(bad.is_empty(), "{}", bad.join("\n"));
+    println!("{agree} agree, {} disagree, in {:.0}s", bad.len(), started.elapsed().as_secs_f64());
+    assert!(bad.is_empty(), "{} of {} disagree:\n{}", bad.len(), agree + bad.len(), bad.join("\n"));
+}
+
+#[test]
+fn what_the_game_cannot_try_is_left_out() {
+    let t = trial(&line(), vec![set(at(0, 1, 0), "redstone_block"), Op::Tick { n: 20 }]);
+    let mut axes = Axes::usual(&t, &Default::default(), 20);
+    let out = axes.keep_for_game();
+    assert!(out.len() == 3 && out.values().all(|n| *n > 0), "{out:?}");
+    let left = axes.conditions(200);
+    assert!(left.len() > 100 && left.iter().all(|c| c.beyond_game().is_none()));
 }
 
 #[test]
@@ -340,4 +389,226 @@ fn what_is_left_alone_goes_on_where_it_was() {
     assert!(!all[1].ok && all[1].parting.as_ref().is_some_and(|p| p.got.starts_with("moving_piston")), "{all:?}");
     t.ops.push(Op::Tick { n: 10 });
     assert!(run(&t, &[away(1, None), away(1, Some((-1, 0)))]).iter().all(|o| o.ok));
+}
+
+const EW: &str = "redstone_wire[east=side,west=side]";
+const NS: &str = "redstone_wire[north=side,south=side]";
+
+/// The same with stone under everything.
+fn grounded(mut b: Vec<(Pos, &'static str)>) -> Vec<(Pos, &'static str)> {
+    let under: Vec<Pos> = b.iter().map(|(p, _)| p.below()).filter(|p| b.iter().all(|(q, _)| q != p)).collect();
+    b.extend(under.into_iter().map(|p| (p, "stone")));
+    b
+}
+
+/// Two pistons beside one source that push into the same block.
+fn race() -> Vec<(Pos, &'static str)> {
+    vec![(at(1, 1, 0), "piston[facing=south]"), (at(0, 1, 1), "piston[facing=east]")]
+}
+
+/// A latch of two torches that both come on in the tick a source between them goes: whichever
+/// ticks first keeps the other off.
+fn latch() -> Trial {
+    let mut b = vec![
+        (at(4, 1, 0), "redstone_block"),
+        (at(3, 1, 0), "repeater[facing=east,powered=true]"),
+        (at(5, 1, 0), "repeater[facing=west,powered=true]"),
+        (at(2, 1, 0), "stone"),
+        (at(6, 1, 0), "stone"),
+        (at(2, 1, 1), "redstone_wall_torch[facing=south,lit=false]"),
+        (at(6, 1, -1), "redstone_wall_torch[facing=north,lit=false]"),
+        (at(2, 1, 2), "redstone_wire[east=side,north=side]"),
+        (at(6, 1, 2), "redstone_wire[west=side,north=side]"),
+        (at(6, 1, 1), NS),
+        (at(6, 1, -2), "redstone_wire[west=side,south=side]"),
+        (at(2, 1, -2), "redstone_wire[east=side,south=side]"),
+        (at(2, 1, -1), NS),
+    ];
+    for x in 3..6 {
+        b.extend([(at(x, 1, 2), EW), (at(x, 1, -2), EW)]);
+    }
+    trial(&grounded(b), vec![set(at(4, 1, 0), "air"), Op::Tick { n: 20 }])
+}
+
+/// A signal that must reach a repeater before another signal, two blocks beside it, locks it.
+fn halves() -> Trial {
+    let mut b = vec![
+        (at(0, 1, 1), NS),
+        (at(0, 1, 0), "redstone_wire[east=side,south=side]"),
+        (at(0, 1, 2), "redstone_wire[east=side,north=side]"),
+        (at(8, 1, 0), "repeater[facing=west]"),
+        (at(8, 1, 1), "repeater[facing=south]"),
+        (at(8, 1, 2), "redstone_wire[west=side,north=side]"),
+        (at(9, 1, 0), "redstone_lamp"),
+    ];
+    for x in 1..8 {
+        b.push((at(x, 1, 0), "repeater[facing=west]"));
+        b.push((at(x, 1, 2), if x == 4 { "repeater[facing=west,delay=3]" } else { "repeater[facing=west]" }));
+    }
+    trial(&grounded(b), vec![set(at(-1, 1, 1), "redstone_block"), Op::Tick { n: 40 }])
+}
+
+/// The break by `change`, which must be there.
+fn by<'a>(r: &'a Report, change: &str) -> &'a rdk_bench::robust::Break {
+    r.breaks.iter().find(|b| b.change == change).unwrap_or_else(|| panic!("no break by {change}: {}", show(r)))
+}
+
+#[test]
+fn pistons_go_in_the_order_they_were_told() {
+    // `Level.updateNeighborsAt` goes west, east, down, up, north, south.
+    let r = tried(&data(), &trial(&race(), vec![set(at(0, 1, 0), "redstone_block"), Op::Tick { n: 10 }]));
+    assert!(by(&r, "turn").lasting > 0, "{}", show(&r));
+    // The same after so many actions that each cannot be tried at every other time.
+    let mut b = race();
+    b.push((at(9, 1, 0), "redstone_lamp"));
+    let toggles = (0..60).flat_map(|i| {
+        [set(at(8, 1, 0), if i % 2 == 0 { "redstone_block" } else { "air" }), Op::Tick { n: 4 }]
+    });
+    let ops: Vec<Op> = toggles.chain([set(at(0, 1, 0), "redstone_block"), Op::Tick { n: 10 }]).collect();
+    let t = trial(&b, ops);
+    let r = tried(&data(), &t);
+    assert!(by(&r, "turn").tried == 3 && r.tried <= 200, "{}", show(&r));
+}
+
+#[test]
+fn a_latch_let_go_on_both_sides_depends_on_which_tick_comes_first() {
+    let r = tried(&data(), &latch());
+    assert!(by(&r, "turn").lasting > 0 && !changes(&r).contains(&"restart"), "{}", show(&r));
+    // The ticks of two chunks are only told apart by the order they were scheduled in, which a
+    // restart forgets.
+    assert!(by(&r, "x + restart").lasting > 0, "{}", show(&r));
+}
+
+#[test]
+fn a_machine_half_of_which_stands_still_is_found() {
+    let r = tried(&data(), &halves());
+    // Nothing but a chunk border between the two signals breaks it.
+    assert!(changes(&r).iter().all(|c| c.contains("away")) && by(&r, "z + away").lasting > 0, "{}", show(&r));
+}
+
+#[test]
+fn a_torch_that_burns_out_goes_on_after_a_restart() {
+    let b = [
+        (at(0, 0, 0), "stone"),
+        (at(1, 0, 0), "redstone_wall_torch[facing=east]"),
+        (at(1, 1, 0), "stone"),
+        (at(0, 1, 0), "redstone_wire"),
+    ];
+    let r = tried(&data(), &trial(&b, vec![set(at(0, 1, 1), "stone"), Op::Tick { n: 80 }]));
+    let why = &by(&r, "restart").example.why;
+    assert!(why.iter().any(|w| w.contains("flickered: 1 0 0")), "{why:?}");
+}
+
+#[test]
+fn a_pulse_of_one_tick_is_found_wanting() {
+    let b = [(at(0, 0, 0), "sticky_piston[facing=east]"), (at(1, 0, 0), "stone")];
+    let ops = vec![
+        set(at(0, 0, 1), "redstone_block"),
+        Op::Tick { n: 1 },
+        set(at(0, 0, 1), "air"),
+        Op::Tick { n: 10 },
+    ];
+    let r = tried(&data(), &trial(&b, ops));
+    assert!(by(&r, "late").lasting > 0, "{}", show(&r));
+}
+
+#[test]
+fn a_piston_told_to_move_by_an_entity_forgets_it_in_a_restart() {
+    // Entities tick after block events, so what they set off waits for the next tick.
+    let b = [
+        (at(2, 0, 0), "stone"),
+        (at(2, 1, 0), "stone_pressure_plate"),
+        (at(3, 1, 0), "piston[facing=up]"),
+    ];
+    let stand = Op::Summon { entity: "armor_stand".into(), pos: [2.5, 3.0, 0.5], nbt: None };
+    let r = tried(&data(), &trial(&b, vec![stand, Op::Tick { n: 30 }]));
+    let b = by(&r, "restart");
+    assert!(b.lasting > 0 && b.example.why.iter().any(|w| w.contains("block event) at 3 1 0")), "{}", show(&r));
+}
+
+#[test]
+fn what_happens_once_beside_a_clock_is_not_lost() {
+    let b = [
+        (at(0, 0, 0), "piston[facing=east]"),
+        (at(1, 0, 0), "stone"),
+        (at(5, 1, 0), "observer[facing=east]"),
+    ];
+    let ops = vec![
+        set(at(6, 1, 0), "observer[facing=west]"),
+        Op::Tick { n: 701 },
+        set(at(0, 0, 1), "redstone_block"),
+        Op::Tick { n: 700 },
+    ];
+    let r = tried(&data(), &trial(&b, ops));
+    // The clock goes on by its own time when the piston is late.
+    assert!(changes(&r) == ["restart"], "{}", show(&r));
+    let b = by(&r, "restart");
+    assert!(b.lasting == 0 && b.example.why.iter().any(|w| w.ends_with("up to 1 ticks later")), "{}", show(&r));
+}
+
+#[test]
+fn a_clock_may_be_at_another_beat_after_an_unloading() {
+    let b = [(at(5, 1, 0), "observer[facing=east]")];
+    let r = tried(&data(), &trial(&b, vec![set(at(6, 1, 0), "observer[facing=west]"), Op::Tick { n: 61 }]));
+    assert!(r.ok && r.notes.iter().any(|n| n.starts_with("2 blocks and 0 containers never rest")), "{}", show(&r));
+    // Items that go round between hoppers.
+    let b = [
+        (at(1, 1, 0), "hopper[facing=east]{Items:[{Slot:0b,id:\"minecraft:stone\",count:3}]}"),
+        (at(2, 1, 0), "hopper[facing=west]"),
+    ];
+    let t = trial(&b, vec![Op::Tick { n: 100 }]);
+    let away = |after| Condition { away: Some(Away { after, ticks: 40, near: None }), ..Condition::default() };
+    let axes = Axes { also: (0..60).step_by(7).map(away).collect(), ..Axes::default() };
+    let r = check(&data(), &t, &Options { axes: Some(axes), ..Options::default() }).unwrap();
+    assert!(r.ok && r.tried == 9, "{}", show(&r));
+}
+
+#[test]
+fn draws_are_not_blamed_on_the_way_a_machine_faces_alone() {
+    let items = "dropper[facing=up]{Items:[{Slot:0b,id:\"minecraft:stone\",count:1},{Slot:1b,id:\"minecraft:dirt\",count:1}]}";
+    let b = [(at(1, 0, 0), items), (at(3, 0, 0), items), (at(1, 1, 0), "barrel"), (at(3, 1, 0), "barrel")];
+    let r = tried(&data(), &trial(&b, vec![set(at(2, 0, 0), "redstone_block"), Op::Tick { n: 10 }]));
+    assert!(changes(&r).contains(&"turn") && changes(&r).contains(&"seed"), "{}", show(&r));
+    assert!(r.notes.iter().any(|n| n.starts_with("random numbers decide something here")), "{}", show(&r));
+}
+
+#[test]
+fn the_places_tried_meet_the_usual_orders_of_dust() {
+    // `BlockPos.hashCode`, spread by `HashMap.hash`, in a table of 16: the order the
+    // `HashSet` of `DefaultRedstoneWireEvaluator` lists the dust and the blocks around it in.
+    let order = |p: Pos| {
+        let around = [(0, 0, 0), (0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1), (-1, 0, 0), (1, 0, 0)];
+        let bin = |(x, y, z): (i32, i32, i32)| {
+            let q = p + Pos::new(x, y, z);
+            let h = (q.y + q.z * 31) * 31 + q.x;
+            (h ^ ((h as u32) >> 16) as i32) & 15
+        };
+        let mut list: Vec<usize> = (0..7).collect();
+        list.sort_by_key(|i| bin(around[*i]));
+        list
+    };
+    let t = trial(&line(), Vec::new());
+    let shifts = Axes::usual(&t, &Default::default(), 0).shifts;
+    let met: std::collections::HashSet<_> = shifts.iter().map(|s| order(at(3, 101, 0) + *s)).collect();
+    let (mut known, mut all) = (0, 0);
+    for x in (-30_000..30_000).step_by(997) {
+        for z in (-30_000..30_000).step_by(991) {
+            all += 1;
+            known += met.contains(&order(at(x, 64 + (x ^ z) % 60, z))) as i32;
+        }
+    }
+    assert!(known * 100 > all * 90, "{known} of {all}");
+}
+
+#[test]
+fn what_waits_to_run_cannot_be_copied() {
+    let mut w = World::sim(data(), 0, Vec::new());
+    w.reset(&setup()).unwrap();
+    w.put(&[(at(0, 0, 0), "piston[facing=east]", "")]).unwrap();
+    assert!(Trial::of(&mut w, setup(), Vec::new(), Vec::new()).is_ok());
+    // The block event waits for the next tick.
+    w.set(at(0, 0, 1), "redstone_block").unwrap();
+    assert!(Trial::of(&mut w, setup(), Vec::new(), Vec::new()).is_err());
+    w.tick(10).unwrap();
+    assert!(Trial::of(&mut w, setup(), Vec::new(), Vec::new()).is_ok());
 }

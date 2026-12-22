@@ -808,6 +808,13 @@ impl Sim {
         self.ticks.all()
     }
 
+    /// Where a scheduled tick of a block or a fluid or a block event waits, which a copy of the
+    /// blocks would lose.
+    pub fn unsettled(&self) -> Vec<Pos> {
+        let ticks = self.ticks.all().into_iter().chain(self.fluid_ticks.all()).map(|t| t.pos);
+        ticks.chain(self.events.iter().map(|(e, _)| e.pos)).collect()
+    }
+
     /// Delay of a scheduled tick from now.
     pub fn delay(&self, t: &ticks::Tick) -> i64 {
         t.trigger as i64 - self.time as i64

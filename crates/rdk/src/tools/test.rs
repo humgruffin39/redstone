@@ -363,6 +363,10 @@ fn vary(
         if !by.contains(&Way::Unload) {
             axes.away.clear();
         }
+        axes.also.retain(|c| match c.away {
+            Some(_) => by.contains(&Way::Unload),
+            None => keep(Way::Restart),
+        });
     })?;
     Ok((report.ok, told(&report, ops, before)))
 }
