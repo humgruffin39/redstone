@@ -15,10 +15,12 @@ use rdk_conform::bench::World;
 use rdk_conform::chance::{Verdict, rule};
 use rdk_conform::fuzz::{filled_case, random_case, shrink};
 use rdk_conform::record::Record;
+use rdk_conform::spread::Runs;
 use rdk_conform::{Case, compare, contents_differ, corpus_dir, game_data, load_corpus};
 use rdk_core::data::GameData;
 use rdk_real::{Server, home};
 use std::sync::Arc;
+use std::time::Duration;
 
 mod bench_server;
 use bench_server::{PROFILE, server, server_with};
@@ -251,7 +253,8 @@ fn schematics(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
 /// again with no server.
 ///
 /// `RANDOM` is chance alone, `UNSETTLED` chance that may hide a difference, to be read by a person;
-/// see [`rdk_conform::chance`].
+/// see [`rdk_conform::chance`]. An `UNSETTLED` machine runs `RDK_RUNS` times more in the game (40, or
+/// as often as it can in 10 minutes; 0 leaves it), to compare how chance spreads what it does: see [`rdk_conform::spread`].
 #[test]
 #[ignore]
 fn compare_real_machines() {
@@ -260,6 +263,7 @@ fn compare_real_machines() {
     let only = std::env::var("RDK_ONLY").unwrap_or_default();
     let shrinking = std::env::var("RDK_SHRINK").is_ok();
     let records = std::env::var_os("RDK_RECORDS").map(std::path::PathBuf::from);
+    let spread_runs = std::env::var("RDK_RUNS").map_or(40, |v| v.parse().expect("RDK_RUNS, a number"));
     let root = home().join(".rdk").join("downloads");
     let wanted = |p: &std::path::PathBuf| only.split(',').any(|o| p.to_string_lossy().contains(o));
     let files: Vec<_> = schematics(&root).into_iter().filter(wanted).collect();
@@ -354,6 +358,18 @@ fn compare_real_machines() {
                 eprintln!("  recorded in {}", record.write(folder).expect("a record").display());
             }
             *tally.entry(format!("{kind}{still}")).or_default() += 1;
+            // What no one run can settle, many do together.
+            if ruling.verdict == Verdict::Unsettled && spread_runs > 0 {
+                let game = Runs::of_game(&case, &mut server, spread_runs, Duration::from_secs(600))
+                    .unwrap_or_else(|e| panic!("running {short} again: {e:#}"));
+                if let Some(folder) = &records {
+                    eprintln!("  recorded in {}", game.write(folder).expect("a record").display());
+                }
+                let spread = game.judge(&data, 10 * spread_runs).expect("a comparison");
+                eprintln!("  {spread}");
+                let kind = if spread.same() { "same spread" } else { "other spread" };
+                *tally.entry(format!("unsettled: {kind}{still}")).or_default() += 1;
+            }
             match found.or(game) {
                 Some(m) if ruling.verdict == Verdict::Disagree => break (sim, m),
                 _ => continue 'files,

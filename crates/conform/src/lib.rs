@@ -11,6 +11,7 @@ pub mod fuzz;
 pub mod record;
 pub mod report;
 pub mod scenarios;
+pub mod spread;
 
 /// The backend the scenarios are written against.
 pub use rdk_bench as bench;
@@ -397,6 +398,34 @@ impl Case {
         Ok(Run { events, elsewhere, notes, gaps, issues, why, start, causes, contents, dropped })
     }
 
+    /// [`Case::run_sim_drawing`] for [`spread`], with looks as [`Case::run_real_looking`] takes them.
+    fn run_sim_looking(&self, data: Arc<GameData>, seed: u64, faults: rdk_sim::Faults) -> Result<spread::Seen> {
+        let mut world = self.start_sim(data, Some(seed), false)?;
+        let sim = world.home();
+        sim.break_for_tests(faults);
+        let area = self.area();
+        let (mut looks, mut now) = (Vec::new(), 0);
+        for (i, step) in self.steps.iter().enumerate() {
+            let Step::Wait { ticks } = step else {
+                self.sim_step(sim, i, step, &mut Vec::new())?;
+                continue;
+            };
+            for n in spread::waits(*ticks) {
+                sim.run(u64::from(n));
+                now += u64::from(n);
+                let tags = area.iter().filter_map(|p| sim.block_entity_data(p + ORIGIN));
+                looks.push(spread::Look::new(now, tags, rdk_bench::seen_in_sim(sim, area, ORIGIN, true)));
+            }
+        }
+        let events = sim.take_changes().iter().map(|c| event_of(sim.data(), c, ORIGIN)).collect();
+        Ok(spread::Seen { events, looks })
+    }
+
+    /// The ticks its steps take together.
+    pub fn ticks(&self) -> u64 {
+        self.steps.iter().map(|s| if let Step::Wait { ticks } = s { u64::from(*ticks) } else { 0 }).sum()
+    }
+
     /// The case before its first step on the simulator: one level, or those of a server where it
     /// has parts elsewhere.
     fn start_sim(&self, data: Arc<GameData>, seed: Option<u64>, trace: bool) -> Result<SimWorld> {
@@ -507,6 +536,20 @@ impl Case {
 
     /// [`Case::run_real`], with [`Run::causes`] if `causes`.
     pub fn run_real_with(&self, server: &mut rdk_real::Server, causes: bool) -> Result<Run> {
+        self.run_real_as(server, causes, None)
+    }
+
+    /// [`Case::run_real`], with a look every so many ticks of waiting: see [`spread`].
+    fn run_real_looking(&self, server: &mut rdk_real::Server, looks: &mut Vec<spread::Look>) -> Result<Run> {
+        self.run_real_as(server, false, Some(looks))
+    }
+
+    fn run_real_as(
+        &self,
+        server: &mut rdk_real::Server,
+        causes: bool,
+        mut looks: Option<&mut Vec<spread::Look>>,
+    ) -> Result<Run> {
         self.check_dimensions()?;
         if self.chunks.is_some() {
             bail!("the bench keeps every chunk loaded, so {} runs on the simulator alone", self.name);
@@ -551,11 +594,10 @@ impl Case {
             bail!("the bench did not start at {start:?}: {hello}");
         }
         if causes {
-            let wait = |s: &Step| if let Step::Wait { ticks } = s { u64::from(*ticks) } else { 0 };
-            let ticks = self.steps.iter().map(wait).sum();
-            server.start_causes(&[[area.min + ORIGIN, area.max + ORIGIN]], ticks, None)?;
+            server.start_causes(&[[area.min + ORIGIN, area.max + ORIGIN]], self.ticks(), None)?;
         }
         let mut issues = Vec::new();
+        let mut now = 0;
         for (i, step) in self.steps.iter().enumerate() {
             match step {
                 Step::Place { at, state } => match server.call("place", json!({ "pos": shift(*at), "state": state })) {
@@ -583,7 +625,20 @@ impl Case {
                     server.call("summon", json!({ "entity": mob, "pos": mob_pos(*at, *height_16) }))?;
                 }
                 Step::Wait { ticks } => {
-                    server.call("tick", json!({ "n": ticks }))?;
+                    let Some(looks) = &mut looks else {
+                        server.call("tick", json!({ "n": ticks }))?;
+                        continue;
+                    };
+                    for n in spread::waits(*ticks) {
+                        server.call("tick", json!({ "n": n }))?;
+                        now += u64::from(n);
+                        let got = server.call("get", json!({ "area": real_area }))?;
+                        let tag = |b: &Value| decode_nbt(b[3].as_str().ok_or_else(|| anyhow!("no tag in {b}"))?);
+                        let tags: Vec<Nbt> =
+                            got["block_entities"].as_array().into_iter().flatten().map(tag).collect::<Result<_>>()?;
+                        let entities = server.call("entities", json!({ "area": real_area, "nbt": true }))?;
+                        looks.push(spread::Look::new(now, tags, rdk_bench::seen_in_game(&entities, ORIGIN)?));
+                    }
                 }
             }
         }

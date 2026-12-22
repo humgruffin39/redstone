@@ -497,11 +497,12 @@ impl Sim {
                     Some(Cont::One(fp, Rules::Hopper)) => self.inv(fp).map(|i| i.ticked),
                     _ => None,
                 };
+                let late = self.faults.hopper;
                 if let Some(inv) = self.inv_mut(tp)
                     && inv.cooldown <= MOVE_ITEM_SPEED
                 {
                     let skip = from_ticked.is_some_and(|t| inv.ticked >= t) as i32;
-                    inv.cooldown = MOVE_ITEM_SPEED - skip;
+                    inv.cooldown = MOVE_ITEM_SPEED + late - skip;
                 }
             }
             self.changed(to);
@@ -554,8 +555,9 @@ impl Sim {
             };
         }
         if changed {
+            let late = self.faults.hopper;
             if let Some(inv) = self.inv_mut(pos) {
-                inv.cooldown = MOVE_ITEM_SPEED;
+                inv.cooldown = MOVE_ITEM_SPEED + late;
             }
             self.be_changed(pos);
         }

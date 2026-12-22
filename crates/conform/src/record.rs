@@ -8,6 +8,16 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+/// The file for what is kept of the case of this name, in a folder made if it is not there.
+pub(crate) fn file_for(folder: &Path, case: &str, extension: &str) -> Result<PathBuf> {
+    std::fs::create_dir_all(folder).with_context(|| format!("making {}", folder.display()))?;
+    let plain = |c: char| if c.is_ascii_alphanumeric() || "-.".contains(c) { c } else { '_' };
+    let name: Vec<char> = case.chars().map(plain).collect();
+    // The end tells cases apart, and Windows takes no long paths.
+    let name: String = name[name.len().saturating_sub(120)..].iter().collect();
+    Ok(folder.join(format!("{name}.{extension}")))
+}
+
 /// A case with when it started, and every run of the game it was judged by.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Record {
@@ -18,12 +28,7 @@ pub struct Record {
 impl Record {
     /// Writes the record into a folder, named after its case, and returns the file.
     pub fn write(&self, folder: &Path) -> Result<PathBuf> {
-        std::fs::create_dir_all(folder).with_context(|| format!("making {}", folder.display()))?;
-        let plain = |c: char| if c.is_ascii_alphanumeric() || "-.".contains(c) { c } else { '_' };
-        let name: Vec<char> = self.case.name.chars().map(plain).collect();
-        // The end tells cases apart, and Windows takes no long paths.
-        let name: String = name[name.len().saturating_sub(120)..].iter().collect();
-        let path = folder.join(format!("{name}.json"));
+        let path = file_for(folder, &self.case.name, "json")?;
         std::fs::write(&path, serde_json::to_vec(self)?).with_context(|| format!("writing {}", path.display()))?;
         Ok(path)
     }

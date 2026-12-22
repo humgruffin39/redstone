@@ -481,6 +481,22 @@ pub(crate) struct Updater {
     pub heard: Vec<(Pos, u32, Option<orientation::Orientation>)>,
 }
 
+/// What to do wrong on purpose, to check that a comparison with the game would find it.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Faults {
+    /// Times the speed `DefaultDispenseItemBehavior.spawnItem` throws at.
+    pub throw: f64,
+    /// Ticks more a hopper waits after it moved an item.
+    pub hopper: i32,
+}
+
+impl Default for Faults {
+    fn default() -> Faults {
+        Faults { throw: 1.0, hopper: 0 }
+    }
+}
+
 /// One simulated world.
 #[derive(Clone)]
 pub struct Sim {
@@ -554,6 +570,7 @@ pub struct Sim {
     pub(crate) entities: entity_list::EntityList,
     /// The range of the targeting conditions all of `Sensor`'s share.
     pub(crate) sensor_range: f64,
+    pub(crate) faults: Faults,
     pub(crate) next_entity: u64,
     /// See [`Sim::crossing_ids`].
     pub(crate) crossing_ids: std::collections::VecDeque<u64>,
@@ -650,6 +667,7 @@ impl Sim {
             tracing: false,
             entities: Default::default(),
             sensor_range: mob::brain::sensor::DEFAULT_TARGETING_RANGE,
+            faults: Faults::default(),
             next_entity: 0,
             crossing_ids: Default::default(),
             arrivals: 0,
@@ -714,6 +732,12 @@ impl Sim {
             spawn_rot: (0.0, 0.0),
             meter: None,
         }
+    }
+
+    /// Runs with these [`Faults`] from here on.
+    #[doc(hidden)]
+    pub fn break_for_tests(&mut self, faults: Faults) {
+        self.faults = faults;
     }
 
     /// Starts the simulator's randomness from `seed`; see [`random`](crate::random).

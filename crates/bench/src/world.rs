@@ -1455,7 +1455,8 @@ fn wall_off(server: &mut Server, notes: &mut Vec<String>, a: Area, o: Pos) -> Re
     Ok(())
 }
 
-fn seen_in_game(list: &Value, o: Pos) -> Result<Vec<Seen>> {
+/// What the bench's `entities` lists, placed from `o`.
+pub fn seen_in_game(list: &Value, o: Pos) -> Result<Vec<Seen>> {
     let one = |e: &Value| -> Result<Seen> {
         let c = |i: usize| e["pos"][i].as_f64().with_context(|| format!("no place in {e}"));
         Ok(Seen {
@@ -1500,7 +1501,8 @@ fn is_player(e: &rdk_sim::Entity) -> bool {
     matches!(&e.kind, rdk_sim::EntityKind::Living(l) if l.id == "minecraft:player")
 }
 
-fn seen_in_sim(sim: &Sim, area: Area, o: Pos, full: bool) -> Vec<Seen> {
+/// The entities in an area at `o`, players left out, with what they save if `full`.
+pub fn seen_in_sim(sim: &Sim, area: Area, o: Pos, full: bool) -> Vec<Seen> {
     let found = sim.entities().iter().filter(|e| e.alive && touches(e, area, o) && !is_player(e));
     found
         .map(|e| {

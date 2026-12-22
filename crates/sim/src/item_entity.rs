@@ -49,7 +49,7 @@ impl Sim {
         at[1] -= if matches!(dir, Dir::Up | Dir::Down) { 0.125 } else { 0.15625 };
         let i = self.spawn_item(at, stack, 0);
         let step = Pos::new(0, 0, 0).offset(dir);
-        let pow = self.random.next_double() * 0.1 + 0.2;
+        let pow = (self.random.next_double() * 0.1 + 0.2) * self.faults.throw;
         let spread = 0.0172275 * accuracy as f64;
         let v = [
             self.random.triangle(step.x as f64 * pow, spread),
