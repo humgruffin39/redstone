@@ -518,9 +518,8 @@ impl Sim {
             }
             // `BellBlock.onExplosionHit`: `attemptToRing` with no direction rings toward its facing.
             "BellBlock" => {
-                if trigger && self.bes.get(pos).is_some() {
-                    let facing = self.p.dir(self.get(pos), P::Facing);
-                    self.block_event(pos, self.block(self.get(pos)), 1, facing as i32);
+                if trigger {
+                    self.ring_bell(pos, None, None);
                 }
             }
             // `ButtonBlock.onExplosionHit`: `press`.

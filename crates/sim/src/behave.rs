@@ -91,10 +91,12 @@ impl Sim {
             Kind::Tnt => self.tnt_check(pos, false),
             Kind::Liquid => self.liquid_check(s, pos),
             Kind::Unmodelled if self.p.info(s).declarer("neighborChanged") == Some("BellBlock") => {
-                // `BellBlock.neighborChanged`: rings on a rising signal; the ringing only shakes it
-                // and makes raiders glow.
+                // `BellBlock.neighborChanged`: rings on a rising signal.
                 let signal = self.has_neighbor_signal(pos);
                 if signal != self.p.flag(s, P::Powered) {
+                    if signal {
+                        self.ring_bell(pos, None, None);
+                    }
                     self.set_block(pos, self.p.with_flag(s, P::Powered, signal), flag::ALL);
                 }
             }

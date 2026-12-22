@@ -1384,7 +1384,8 @@ impl Trigger for RingBell {
         let b = sim.entities[me].block_pos();
         let d = [(pos.x - b.x) as f64, (pos.y - b.y) as f64, (pos.z - b.z) as f64];
         if d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < 9.0 && sim.id_is(sim.get(pos), "minecraft:bell") {
-            sim.note(pos, "a villager rings the bell (`BellBlock.attemptToRing`), which the simulator does not copy");
+            let by = Source::Entity(sim.entities[me].uid);
+            sim.ring_bell(pos, None, Some(by));
         }
         true
     }

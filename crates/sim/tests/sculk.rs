@@ -2,7 +2,7 @@
 //! josanism profile.
 
 use rdk_core::data::{GameData, StateId};
-use rdk_core::{BlockState, Pos};
+use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::{Rules, Sim};
 use std::sync::{Arc, OnceLock};
 
@@ -218,5 +218,30 @@ fn a_warden_does_not_set_off_a_sensor_it_stands_on() {
         t.sim.summon_mob(mob, [0.5, 1.5, 0.5], &opts).expect("a mob");
         t.sim.run(3);
         assert_eq!(t.prop((0, 1, 0), "sculk_sensor_phase") != "inactive", active, "{mob}");
+    }
+}
+
+/// `BellBlock.attemptToRing`: a bell rung by redstone or by a click sends `block_change`
+/// (frequency 11), and losing the signal sends nothing.
+#[test]
+fn sensor_hears_a_bell() {
+    for clicked in [false, true] {
+        let mut t = T::new();
+        t.place((0, 1, 0), "sculk_sensor");
+        t.put((0, 1, 1), "comparator[facing=north]");
+        t.put((0, 1, 2), "redstone_wire[north=side,south=side]");
+        t.put((4, 1, 0), "bell[attachment=floor,facing=north]");
+        if clicked {
+            assert!(t.sim.use_block_on(Pos::new(4, 1, 0), Dir::South, [4.5, 1.5, 0.75], Dir::North));
+        } else {
+            t.set((5, 1, 0), "redstone_block");
+        }
+        t.sim.run(10);
+        assert_eq!(t.prop((0, 1, 0), "sculk_sensor_phase"), "active", "clicked: {clicked}");
+        assert_eq!(t.prop((0, 1, 2), "power"), "11", "clicked: {clicked}");
+        t.sim.run(60);
+        t.set((5, 1, 0), "air");
+        t.sim.run(10);
+        assert_eq!(t.prop((0, 1, 0), "sculk_sensor_phase"), "inactive", "clicked: {clicked}");
     }
 }

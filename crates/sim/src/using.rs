@@ -7,6 +7,7 @@ use crate::Sim;
 use crate::blocks::P;
 use crate::entity::EntityKind;
 use crate::level::flag;
+use crate::vibration::{Context, GameEvent, Source};
 use crate::world::Stack;
 use rdk_core::Pos;
 use rdk_core::nbt::Nbt;
@@ -86,7 +87,7 @@ impl Sim {
         let Some(class) = info.declarer("useWithoutItem") else { return false };
         let class = class.to_string();
         match class.as_str() {
-            "BellBlock" => self.bell_hit(pos, s, face, hit[1] - pos.y as f64),
+            "BellBlock" => self.bell_hit(pos, s, face, hit[1] - pos.y as f64, Some(Source::Player)),
             "CakeBlock" => self.eat_cake(pos, s),
             "CandleCakeBlock" => {
                 let Some(cake) = self.p.data.block_index("minecraft:cake").map(|b| self.p.default_of(b)) else {
@@ -247,9 +248,8 @@ impl Sim {
         true
     }
 
-    /// `BellBlock.onHit` from a click: only the bell's sides ring it, and the bell's block entity
-    /// sends a block event that sets it swinging.
-    pub(crate) fn bell_hit(&mut self, pos: Pos, s: StateId, face: Dir, click_y: f64) -> bool {
+    /// `BellBlock.onHit` by the player `by`, or by none: only the bell's sides ring it.
+    pub(crate) fn bell_hit(&mut self, pos: Pos, s: StateId, face: Dir, click_y: f64, by: Option<Source>) -> bool {
         // `isProperHit`.
         let facing = self.p.dir(s, P::Facing);
         let proper = face.is_horizontal()
@@ -263,11 +263,20 @@ impl Sim {
         if !proper {
             return false;
         }
-        // `attemptToRing`: `BellBlockEntity.onHit` sends block event 1 with the clicked face.
-        if self.bes.get(pos).is_some() {
-            self.block_event(pos, self.block(s), 1, face as i32);
-        }
+        self.ring_bell(pos, Some(face), by);
         true
+    }
+
+    /// `BellBlock.attemptToRing`: `BellBlockEntity.onHit` sends block event 1 with the side hit,
+    /// or with the bell's facing when nothing hit a side, and the ringing is a vibration.
+    pub(crate) fn ring_bell(&mut self, pos: Pos, side: Option<Dir>, by: Option<Source>) {
+        if self.bes.get(pos).is_none() {
+            return;
+        }
+        let s = self.get(pos);
+        let side = side.unwrap_or_else(|| self.p.dir(s, P::Facing));
+        self.block_event(pos, self.block(s), 1, side as i32);
+        self.game_event_at(GameEvent::BlockChange, pos, Context::of(by, None));
     }
 
     /// `ChiseledBookShelfBlock.useWithoutItem`: takes the book from the slot clicked.

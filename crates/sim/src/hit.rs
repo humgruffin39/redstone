@@ -7,7 +7,7 @@ use crate::entity::Aabb;
 use crate::level::{UPDATE_LIMIT, flag};
 use crate::projectile::BlockHit;
 use crate::ticks::priority;
-use crate::vibration::{Context, GameEvent};
+use crate::vibration::{Context, GameEvent, Source};
 use rdk_core::data::StateId;
 use rdk_core::{Axis, Pos};
 
@@ -21,7 +21,9 @@ impl Sim {
             "TargetBlock" => self.target_hit(i, s, b),
             // `BellBlock.onHit`, with `requireHitFromCorrectSide`.
             "BellBlock" => {
-                self.bell_hit(pos, s, b.dir, b.loc[1] - pos.y as f64);
+                let owner = self.projectile_owner(i).filter(|&o| self.is_player(o));
+                let by = owner.map(|o| Source::Entity(self.entities[o].uid));
+                self.bell_hit(pos, s, b.dir, b.loc[1] - pos.y as f64, by);
             }
             "CampfireBlock" => {
                 let lit = self.p.flag(s, P::Lit);
