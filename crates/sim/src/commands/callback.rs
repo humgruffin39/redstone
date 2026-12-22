@@ -15,6 +15,8 @@ pub(crate) enum Callback {
     CartCount(u64),
     /// `ExecuteCommand.storeData`: the result, or whether it succeeded, times `scale`, as a number of some type at a path.
     Data { accessor: Accessor, path: Path, number: fn(f64) -> Nbt, scale: f64, result: bool },
+    /// The same for a boss bar's value or most.
+    BossBar { id: String, field: &'static str, result: bool },
     /// `ExecuteCommand.storeValue`: the result, or whether it succeeded, becomes these scores.
     Score { names: Vec<String>, objective: String, result: bool },
 }
@@ -28,6 +30,9 @@ impl Sim {
             Callback::Score { names, objective, result: of_result } => {
                 let value = if *of_result { result } else { success as i32 };
                 names.iter().for_each(|n| self.scoreboard.set(n, objective, value));
+            }
+            Callback::BossBar { id, field, result: of_result } => {
+                self.store_boss_bar(id, field, if *of_result { result } else { success as i32 });
             }
             Callback::Data { accessor, path, number, scale, result: of_result } => {
                 let value = if *of_result { result } else { success as i32 };

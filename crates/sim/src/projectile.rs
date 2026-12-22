@@ -1199,10 +1199,12 @@ impl Sim {
             }
             // `FishingHook.canHitEntity`: items too.
             EntityKind::FishingBobber(_) => base || other.alive && matches!(other.kind, EntityKind::Item { .. }),
-            // `AbstractArrow.canHitEntity`: not what it has already pierced. Without teams any
-            // player may harm any other (`Player.canHarmPlayer`).
+            // `AbstractArrow.canHitEntity`: not what it has already pierced. nor
+            // a player its owner may not harm.
             EntityKind::Arrow { extra, .. } => {
-                base && extra.pierce_ignore.as_ref().is_none_or(|ids| !ids.contains(&other.uid))
+                base
+                    && self.projectile_owner(i).is_none_or(|o| self.player_may_harm(o, j))
+                    && extra.pierce_ignore.as_ref().is_none_or(|ids| !ids.contains(&other.uid))
             }
             _ => base,
         }

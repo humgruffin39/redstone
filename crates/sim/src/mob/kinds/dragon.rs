@@ -1118,7 +1118,7 @@ impl Sim {
             let dd = (xd * xd + zd * zd).max(0.1);
             self.entity_push_by(j, [xd / dd * 4.0, 0.2f32 as f64, zd / dd * 4.0]);
             let recent = self.living(j).last_hurt_by_mob_time as i64 >= self.entities[j].ticks as i64 - 2;
-            if !self.dragon(i).phase.is_sitting() && !recent {
+            if !self.dragon(i).phase.is_sitting() && !recent && self.teams_allow_damage(i, j) {
                 let src = DamageSource { kind: "minecraft:mob_attack", direct: Some(me), causing: Some(me), at: None };
                 self.living_hurt(j, &src, 5.0);
                 self.ench_post_attack_effects(j, &src);
@@ -1131,7 +1131,7 @@ impl Sim {
         let me = self.entities[i].uid;
         for u in self.dragon_victims(i, area) {
             let Some(j) = self.index_of(u) else { continue };
-            if self.is_living(j) {
+            if self.is_living(j) && self.teams_allow_damage(i, j) {
                 let src = DamageSource { kind: "minecraft:mob_attack", direct: Some(me), causing: Some(me), at: None };
                 self.living_hurt(j, &src, 10.0);
                 self.ench_post_attack_effects(j, &src);

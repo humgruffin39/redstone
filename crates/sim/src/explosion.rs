@@ -446,7 +446,7 @@ impl Sim {
             let d = dist_sqr(self.entities[i].pos).sqrt() / dr;
             let pow = (1.0 - d) * exposure as f64;
             let amount = ((pow * pow + pow) / 2.0 * 7.0 * dr + 1.0) as f32;
-            if damages {
+            if damages && b.source.is_none_or(|s| self.teams_allow_damage(s, i)) {
                 if self.is_living(i) {
                     // `explosion(source, indirect)`: the direct entity is what exploded; the
                     // simulator's player is not an entity, so only a mob owner causes it.

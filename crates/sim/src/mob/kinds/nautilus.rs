@@ -527,11 +527,6 @@ impl MobKind for Nautilus {
         sim.tamable_can_attack(i, target)
     }
 
-    /// `TamableAnimal.considersEntityAsAlly`: its owner (players have no teams here).
-    fn considers_entity_as_ally(&self, sim: &Sim, i: usize, other: usize) -> bool {
-        sim.is_tame(i) && sim.tamable_is_owned_by(i, other)
-    }
-
     /// `AbstractNautilus.removeWhenFarAway`: always, unless kept.
     fn removes_when_far_away(&self, _sim: &Sim, _i: usize, _dist_sqr: f64) -> bool {
         true

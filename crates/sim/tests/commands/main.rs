@@ -3,6 +3,8 @@
 
 mod entities;
 mod items;
+mod team;
+mod team_hooks;
 mod world;
 
 use rdk_core::data::GameData;

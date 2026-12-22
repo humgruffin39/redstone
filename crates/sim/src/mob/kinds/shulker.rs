@@ -350,7 +350,7 @@ impl MobKind for Shulker {
         m.goals.add(8, RandomLookAroundGoal::new());
         m.targets.add(1, HurtByTargetGoal::new(vec!["Shulker"]).set_alert_others(Vec::new()));
         m.targets.add(2, NearestAttackGoal(NearestAttackableTargetGoal::new(EntityFilter::Player, true)));
-        m.targets.add(3, DefenseAttackGoal);
+        m.targets.add(3, DefenseAttackGoal::new());
     }
 
     fn look_kind(&self) -> LookKind {
@@ -680,10 +680,28 @@ impl Goal for NearestAttackGoal {
     }
 }
 
-/// `Shulker.ShulkerDefenseAttackGoal`: targets enemies only for a shulker on a team, and the
-/// simulator has no teams, so it is never used.
+/// `Shulker.ShulkerDefenseAttackGoal`: a shulker on a team targets enemies that are not on it, 4
+/// blocks off along the axis it is attached on and the follow range on the others.
 #[derive(Clone, Debug)]
-pub struct DefenseAttackGoal;
+pub struct DefenseAttackGoal(NearestAttackableTargetGoal);
+
+impl DefenseAttackGoal {
+    fn new() -> DefenseAttackGoal {
+        let mut goal = NearestAttackableTargetGoal::with(
+            EntityFilter::Living,
+            10,
+            true,
+            false,
+            Some(|sim, _, j| super::raider::is_enemy(sim, j)),
+        );
+        goal.search_area = Some(|sim, me, d| match sim.shulker_attach_face(sim.entities[me].uid) {
+            Some(Dir::East | Dir::West) => [4.0, d, d],
+            Some(Dir::North | Dir::South) => [d, d, 4.0],
+            _ => [d, 4.0, d],
+        });
+        DefenseAttackGoal(goal)
+    }
+}
 
 impl Goal for DefenseAttackGoal {
     goal_basics!("ShulkerDefenseAttackGoal");
@@ -692,7 +710,19 @@ impl Goal for DefenseAttackGoal {
         Flags::TARGET
     }
 
-    fn can_use(&mut self, _sim: &mut Sim, _me: usize) -> bool {
-        false
+    fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
+        sim.team_of(me).is_some() && self.0.can_use(sim, me)
+    }
+
+    fn can_continue_to_use(&mut self, sim: &mut Sim, me: usize) -> bool {
+        self.0.can_continue_to_use(sim, me)
+    }
+
+    fn start(&mut self, sim: &mut Sim, me: usize) {
+        self.0.start(sim, me);
+    }
+
+    fn stop(&mut self, sim: &mut Sim, me: usize) {
+        self.0.stop(sim, me);
     }
 }

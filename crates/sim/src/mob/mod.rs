@@ -1349,7 +1349,7 @@ pub trait MobKind: Debug + Sync {
         b
     }
 
-    /// `considersEntityAsAlly(other)`: false with no teams, unless the type says otherwise.
+    /// What the type's own `considersEntityAsAlly(other)` adds to `Entity`'s, which goes by teams.
     fn considers_entity_as_ally(&self, _sim: &Sim, _i: usize, _other: usize) -> bool {
         false
     }

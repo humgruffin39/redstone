@@ -2,6 +2,7 @@
 
 use super::args::{ArgType, Holders, Value};
 use super::reader::{CommandError, Parsed};
+use super::team::Team;
 use super::tree::{Context, NodeId, Tree};
 use crate::Sim;
 use std::collections::BTreeMap;
@@ -25,6 +26,9 @@ pub(crate) struct Scoreboard {
     objectives: Vec<Objective>,
     scores: BTreeMap<String, BTreeMap<String, Score>>,
     display: BTreeMap<String, String>,
+    pub(super) teams: Vec<Team>,
+    /// `teamsByPlayer`: which team each holder is on.
+    pub(super) members: BTreeMap<String, String>,
 }
 
 /// `ObjectiveCriteria.isReadOnly`.
@@ -59,11 +63,6 @@ impl Scoreboard {
         }
     }
 
-    /// `getPlayersTeam`; there are no teams yet.
-    pub(crate) fn team_of(&self, _who: &str) -> Option<&str> {
-        None
-    }
-
     pub(crate) fn tracked(&self) -> Vec<String> {
         self.scores.keys().cloned().collect()
     }
@@ -84,15 +83,17 @@ impl Sim {
         self.scoreboard.score(holder, objective)
     }
 
-    /// `Scoreboard.entityRemoved`: an entity that is gone, unless a player, loses its scores.
+    /// `Scoreboard.entityRemoved`: an entity that is gone, unless a player, loses its scores
+    /// and its team.
     pub(crate) fn forget_scores_of_the_dead(&mut self) {
-        if self.scoreboard.scores.is_empty() {
+        if self.scoreboard.scores.is_empty() && self.scoreboard.members.is_empty() {
             return;
         }
         for i in 0..self.entities.len() {
             if !self.entities[i].alive && !self.is_player(i) {
                 let who = self.scoreboard_name(i);
                 self.scoreboard.scores.remove(&who);
+                self.scoreboard.members.remove(&who);
             }
         }
     }
@@ -175,7 +176,11 @@ pub(super) fn register(t: &mut Tree) {
     let which = t.argument(modify, "objective", ArgType::Word);
     let title = t.literal(which, "displayname");
     let title = t.argument(title, "displayName", ArgType::Component);
-    t.runs(title, |s, c| s.objective_arg(c, "objective").map(|_| 0));
+    t.runs(title, |s, c| {
+        s.objective_arg(c, "objective")?;
+        s.text_arg(c, "displayName")?;
+        Ok(0)
+    });
     let kind = t.literal(which, "rendertype");
     for name in ["integer", "hearts"] {
         let n = t.literal(kind, name);

@@ -59,6 +59,7 @@ pub(crate) enum ArgType {
     Criteria,
     DisplaySlot,
     Component,
+    TeamColour,
     /// `IdentifierArgument`, and what reads as one.
     Id,
     Heightmap,
@@ -405,6 +406,13 @@ impl ArgType {
             ArgType::BlockPredicate => Value::BlockPredicate(read_block(sim, r, true).map_err(|e| back(r, e))?),
             ArgType::Greedy => Value::Text(r.to_end()),
             ArgType::Word => Value::Text(r.read_unquoted()),
+            ArgType::TeamColour => {
+                let name = r.read_unquoted();
+                if !super::scoreboard::COLOURS.contains(&name.as_str()) {
+                    return Err(r.error(format!("argument.color.invalid: {name}")));
+                }
+                Value::Text(name)
+            }
             ArgType::Int { min, max } => {
                 let n = r.read_int()?;
                 if n < *min {
@@ -520,8 +528,11 @@ impl ArgType {
                 Value::Text(slot)
             }
             ArgType::Component => {
-                // What the text says is only shown; that it reads as a value is checked.
-                Value::Nbt(read_tag(r)?)
+                let v = read_tag(r)?;
+                if !super::text::is_text(sim, &v)? {
+                    return Err(r.error("argument.component.invalid"));
+                }
+                Value::Nbt(v)
             }
             ArgType::Id => Value::Text(read_identifier(r)?),
             ArgType::Biome => {

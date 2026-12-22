@@ -194,7 +194,7 @@ impl Sim {
         if summoned {
             self.note(pos, "a shrieker summons a warden");
         }
-        crate::mob::kinds::apply_darkness_around(self, crate::vibration::center(pos), 40.0);
+        crate::mob::kinds::apply_darkness_around(self, None, crate::vibration::center(pos), 40.0);
     }
 
     /// `SculkShriekerBlockEntity.tryGetPlayer`: the player that is the entity, steers it, or

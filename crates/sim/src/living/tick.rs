@@ -675,7 +675,7 @@ impl Sim {
             }
             return;
         }
-        let found: Vec<usize> = self.entities_in(&b, |e| self.pushable(e)).into_iter().filter(|&j| j != i).collect();
+        let found: Vec<usize> = self.entities_in(&b, |e| self.pushable(e)).into_iter().filter(|&j| j != i && self.teams_push(i, j)).collect();
         if found.is_empty() {
             return;
         }

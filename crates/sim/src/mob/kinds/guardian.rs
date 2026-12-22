@@ -271,10 +271,9 @@ guardian_kind!(ElderGuardian, true);
 
 /// `MobEffectUtil.addEffectToPlayersAround(level, elder, position, 50.0, MINING_FATIGUE 6000 x2,
 /// 1200)`: survival players within 50 blocks without as strong an effect lasting past a minute.
-/// Teams are not modelled, so no player is the elder's ally.
 fn elder_mining_fatigue(sim: &mut Sim, i: usize) -> Vec<usize> {
     let at = sim.entities[i].pos;
-    sim.add_effect_to_players_around(at, 50.0, &EffectInstance::new("minecraft:mining_fatigue", 6000, 2), 1200)
+    sim.add_effect_to_players_around(Some(i), at, 50.0, &EffectInstance::new("minecraft:mining_fatigue", 6000, 2), 1200)
 }
 
 /// A goal with the flags `setFlags` gave it in place of its own.

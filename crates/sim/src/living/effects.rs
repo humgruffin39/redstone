@@ -395,10 +395,11 @@ impl Sim {
 
     /// `MobEffectUtil.addEffectToPlayersAround(level, source, position, radius, effect,
     /// displayEffectLimit)`: the survival players nearer than `radius` that lack as strong an
-    /// effect lasting past the limit get a copy. Teams are not modelled, so no player is the
-    /// source's ally. Returns them.
+    /// effect lasting past the limit get a copy. The source's allies are
+    /// spared. Returns them.
     pub(crate) fn add_effect_to_players_around(
         &mut self,
+        source: Option<usize>,
         at: [f64; 3],
         radius: f64,
         effect: &EffectInstance,
@@ -406,7 +407,7 @@ impl Sim {
     ) -> Vec<usize> {
         let mut out = Vec::new();
         for j in self.player_indices() {
-            if self.is_creative(j) || self.is_spectator(j) {
+            if self.is_creative(j) || self.is_spectator(j) || source.is_some_and(|s| self.is_allied_to(s, j)) {
                 continue;
             }
             let p = self.entities[j].pos;

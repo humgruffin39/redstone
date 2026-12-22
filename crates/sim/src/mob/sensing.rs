@@ -196,10 +196,9 @@ impl Sim {
         super::util::clamp_d(v, 0.0, 10.0)
     }
 
-    /// `Entity.isAlliedTo(other)`: with no teams, only a mob type's `considersEntityAsAlly`.
+    /// `Entity.isAlliedTo(other)`: either considers the other an ally.
     pub fn is_allied_to(&self, i: usize, j: usize) -> bool {
-        let considers = |a: usize, b: usize| self.is_mob(a) && self.mob_kind(a).considers_entity_as_ally(self, a, b);
-        i == j || considers(i, j) || considers(j, i)
+        i == j || self.considers_ally(i, j) || self.considers_ally(j, i)
     }
 
     /// `TargetingConditions.test(level, targeter, target)`.
@@ -222,7 +221,6 @@ impl Sim {
                 }
             }
             Some(me) => {
-                // `isAlliedTo`: no teams in the simulator, only the types' own allies.
                 if t.combat && (!self.can_attack(me, target) || self.is_allied_to(me, target)) {
                     return false;
                 }

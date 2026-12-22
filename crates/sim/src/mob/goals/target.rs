@@ -45,7 +45,9 @@ impl TargetGoal {
         if !sim.can_attack(me, t) {
             return false;
         }
-        // No teams in the simulator.
+        if sim.same_team(me, t) {
+            return false;
+        }
         let within = TargetGoal::follow_distance(sim, me);
         if sim.dist_sqr_between(me, t) > within * within {
             return false;
@@ -122,6 +124,8 @@ pub struct NearestAttackableTargetGoal {
     pub random_interval: i32,
     pub target: Option<u64>,
     pub selector: Option<TargetSelector>,
+    /// `getTargetSearchArea` where it is not the follow range every way: how far on each axis.
+    pub search_area: Option<fn(&Sim, usize, f64) -> [f64; 3]>,
 }
 
 impl NearestAttackableTargetGoal {
@@ -144,6 +148,7 @@ impl NearestAttackableTargetGoal {
             random_interval: reduced_tick_delay(random_interval),
             target: None,
             selector,
+            search_area: None,
         }
     }
 
@@ -163,7 +168,8 @@ impl NearestAttackableTargetGoal {
             sim.nearest_player_targeted(&t, Some(me), at)
         } else {
             let d = TargetGoal::follow_distance(sim, me);
-            let area = inflate(&sim.entities[me].aabb(), d, d, d);
+            let [x, y, z] = self.search_area.map_or([d; 3], |area| area(sim, me, d));
+            let area = inflate(&sim.entities[me].aabb(), x, y, z);
             let list = sim.living_in(&area, self.target_type);
             sim.nearest_of(list, &t, Some(me), at)
         };

@@ -246,11 +246,6 @@ fn parrot_food(sim: &Sim, s: &Stack) -> bool {
 }
 
 impl MobKind for Parrot {
-    /// `TamableAnimal.considersEntityAsAlly`: its owner (players have no teams here).
-    fn considers_entity_as_ally(&self, sim: &Sim, i: usize, other: usize) -> bool {
-        sim.tamable_is_owned_by(i, other)
-    }
-
     /// `canBeABaby`: never.
     fn can_be_a_baby(&self) -> bool {
         false

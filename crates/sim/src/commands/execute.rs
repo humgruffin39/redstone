@@ -114,7 +114,7 @@ pub(super) fn register(t: &mut Tree) {
             source.callbacks.push(Callback::Score { names, objective, result });
             Ok(source)
         });
-        t.unsupported(kind, "bossbar");
+        super::bossbar::store_nodes(t, kind, execute, result);
         for (name, argument) in PROVIDERS {
             let target = t.literal(kind, name);
             let target = t.argument(target, "target", argument());

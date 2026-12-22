@@ -909,7 +909,7 @@ impl Sim {
         let v = self.entities[i].vel;
         if self.cart(i).kind == CartKind::Minecart && v[0] * v[0] + v[2] * v[2] >= 0.01 {
             for j in self.entities_in(&hitbox, |e| self.pushable(e)) {
-                if j == i || !self.entities[i].alive {
+                if j == i || !self.entities[i].alive || !self.teams_push(i, j) {
                     continue;
                 }
                 let carry = !matches!(self.entities[j].kind, EntityKind::Minecart(_))
@@ -928,7 +928,7 @@ impl Sim {
         let uid = self.entities[i].uid;
         let found = self.entities_in(&hitbox, |e| matches!(e.kind, EntityKind::Minecart(_)) && self.pushable(e));
         for j in found {
-            if j != i && self.entities[j].vehicle != Some(uid) {
+            if j != i && self.entities[j].vehicle != Some(uid) && self.teams_push(i, j) {
                 self.minecart_push(j, i);
             }
         }

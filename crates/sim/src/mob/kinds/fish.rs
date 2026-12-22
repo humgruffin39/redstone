@@ -460,8 +460,11 @@ impl Fish {
 }
 
 /// `Pufferfish.touch(mob)`: hurt for 1 more than the puff state, then poisoned for 3 seconds a
-/// state (teams are not simulated, so they always allow it). The sting's sound draws nothing.
+/// state. The sting's sound draws nothing.
 fn pufferfish_touch(sim: &mut Sim, i: usize, j: usize) {
+    if !sim.teams_allow_damage(i, j) {
+        return;
+    }
     let puff = ext(sim, i).puff_state;
     let uid = sim.entities[i].uid;
     let src = DamageSource { kind: "minecraft:mob_attack", direct: Some(uid), causing: Some(uid), at: None };
@@ -911,7 +914,7 @@ impl Sim {
     /// puff state, and poison for 3 seconds a state. Returns whether the player was hurt.
     pub fn pufferfish_touch_player(&mut self, fish: u64, player: u64) -> bool {
         let (Some(i), Some(j)) = (self.index_of(fish), self.index_of(player)) else { return false };
-        if fish_type(self, i) != Some(FishType::Pufferfish) || !self.is_player(j) {
+        if fish_type(self, i) != Some(FishType::Pufferfish) || !self.is_player(j) || !self.teams_allow_damage(i, j) {
             return false;
         }
         let puff = ext(self, i).puff_state;

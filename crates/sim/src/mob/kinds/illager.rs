@@ -25,9 +25,11 @@ pub struct Pillager;
 #[derive(Debug)]
 pub struct Vindicator;
 
-/// `AbstractIllager.considersEntityAsAlly`: with no teams, any `#illager_friends`.
-pub(super) fn illager_ally(sim: &Sim, other: usize) -> bool {
-    sim.is_living(other) && crate::living::type_in_tag(&sim.living(other).id, "minecraft:illager_friends")
+/// `AbstractIllager.considersEntityAsAlly`: any `#illager_friends`, while neither is on a team.
+pub(super) fn illager_ally(sim: &Sim, i: usize, other: usize) -> bool {
+    sim.team_of(i).is_none()
+        && sim.team_of(other).is_none()
+        && sim.is_living(other) && crate::living::type_in_tag(&sim.living(other).id, "minecraft:illager_friends")
 }
 
 /// `Raider.registerGoals`, then the illagers' first goals: `FloatGoal` and fleeing creakings.
@@ -85,8 +87,8 @@ impl MobKind for Pillager {
         illager_can_attack(sim, target)
     }
 
-    fn considers_entity_as_ally(&self, sim: &Sim, _i: usize, other: usize) -> bool {
-        illager_ally(sim, other)
+    fn considers_entity_as_ally(&self, sim: &Sim, i: usize, other: usize) -> bool {
+        illager_ally(sim, i, other)
     }
 
     /// `Raider.die`, before `LivingEntity`'s.
@@ -245,8 +247,8 @@ impl MobKind for Vindicator {
         illager_can_attack(sim, target)
     }
 
-    fn considers_entity_as_ally(&self, sim: &Sim, _i: usize, other: usize) -> bool {
-        illager_ally(sim, other)
+    fn considers_entity_as_ally(&self, sim: &Sim, i: usize, other: usize) -> bool {
+        illager_ally(sim, i, other)
     }
 
     /// `Raider.die`, before `LivingEntity`'s.

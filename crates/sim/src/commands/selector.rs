@@ -521,7 +521,7 @@ impl Test {
                 (now == mode) != *not
             }),
             Test::Team(name, not) => {
-                let team = sim.scoreboard.team_of(&sim.scoreboard_name(i)).unwrap_or("");
+                let team = sim.team_of(i).map_or("", |t| t.name.as_str());
                 (team == name) != *not
             }
             Test::TypeTag(tag, not) => sim.entity_type_is(i, tag) != *not,

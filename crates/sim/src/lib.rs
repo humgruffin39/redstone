@@ -440,6 +440,8 @@ pub struct Sim {
     pub(crate) entity_seeds: random::LegacyRandom,
     /// The game rules and the difficulty that commands changed.
     pub(crate) changed: settings::Changed,
+    /// `CustomBossEvents`.
+    pub(crate) boss_bars: Vec<commands::bossbar::BossBar>,
     /// `ServerLevel.getForceLoadedChunks`.
     pub(crate) forced_chunks: std::collections::BTreeSet<(i32, i32)>,
     /// `RandomSequences.setSeedDefaults`: the salt, and whether the world's seed and the
@@ -584,6 +586,7 @@ impl Sim {
             tick_positions: random::TickPositions::new(0),
             entity_seeds: random::LegacyRandom::new(1),
             changed: settings::Changed::default(),
+            boss_bars: Vec::new(),
             forced_chunks: Default::default(),
             sequence_seeds: (0, true, true),
             world_seed: 0,

@@ -342,6 +342,9 @@ fn evoker_summon_vexes(sim: &mut Sim, me: usize) {
             // RANDOM: `20 * (30 + Evoker.this.random.nextInt(90))`, the vex's `setLimitedLife`.
             let life = 20 * (30 + sim.entities[me].random.next_int(90));
             sim.vex_set_limited_life(vex, life);
+            if let Some(j) = sim.index_of(vex) {
+                sim.share_team(me, j);
+            }
             sim.game_event_at(GameEvent::EntityPlace, pos, Context::source(Some(Source::Entity(owner))));
         }
     }
@@ -469,8 +472,8 @@ impl MobKind for Evoker {
     /// summoned.
     fn considers_entity_as_ally(&self, sim: &Sim, i: usize, other: usize) -> bool {
         other == i
-            || illager_ally(sim, other)
-            || sim.vex_owner(other).is_some_and(|owner| owner == i || illager_ally(sim, owner))
+            || illager_ally(sim, i, other)
+            || sim.vex_owner(other).and_then(|_| sim.root_owner(other)).is_some_and(|owner| owner == i || sim.same_team(i, owner) || illager_ally(sim, i, owner))
     }
 
     /// `Raider.die`, before `LivingEntity`'s.
@@ -540,8 +543,8 @@ impl MobKind for Illusioner {
         illager_can_attack(sim, target)
     }
 
-    fn considers_entity_as_ally(&self, sim: &Sim, _i: usize, other: usize) -> bool {
-        illager_ally(sim, other)
+    fn considers_entity_as_ally(&self, sim: &Sim, i: usize, other: usize) -> bool {
+        illager_ally(sim, i, other)
     }
 
     /// `Raider.die`, before `LivingEntity`'s.

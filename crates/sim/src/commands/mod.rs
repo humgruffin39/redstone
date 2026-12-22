@@ -3,6 +3,7 @@
 
 mod args;
 mod blocks;
+pub(crate) mod bossbar;
 mod callback;
 mod clone;
 mod data;
@@ -20,6 +21,8 @@ mod scoreboard;
 mod selector;
 mod snbt;
 mod source;
+mod team;
+mod text;
 mod tree;
 mod world;
 
@@ -47,6 +50,8 @@ fn commands() -> &'static tree::Tree {
         movement::register(&mut t);
         scoreboard::register(&mut t);
         world::register(&mut t);
+        team::register(&mut t);
+        bossbar::register(&mut t);
         for name in UNSUPPORTED {
             t.command(name, 2);
             t.unsupported(0, name);
@@ -57,12 +62,12 @@ fn commands() -> &'static tree::Tree {
 
 /// The game's commands that a command block may run and the simulator cannot.
 const UNSUPPORTED: &[&str] = &[
-    "advancement", "attribute", "bossbar", "compute", "datapack",
+    "advancement", "attribute", "compute", "datapack",
     "defaultgamemode", "dialog", "enchant", "experience", "fetchprofile",
     "fillbiome", "function", "gamemode", "help", "list",
     "locate", "loot", "me", "msg", "particle", "place", "playsound", "posteffect", "recipe", "reload", "return",
     "say", "schedule", "seed", "serverpack", "setworldspawn", "spawnpoint",
-    "spectate", "spreadplayers", "stopsound", "stopwatch", "swing", "team", "teammsg",
+    "spectate", "spreadplayers", "stopsound", "stopwatch", "swing", "teammsg",
     "tell", "tellraw", "title", "tm", "trigger", "version", "w", "waypoint",
     "xp",
 ];

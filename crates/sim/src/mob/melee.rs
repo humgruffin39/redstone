@@ -239,7 +239,7 @@ impl Sim {
         out
     }
 
-    /// `PiercingWeapon.canHitEntity`; the simulator has no teams, and players may hurt each other.
+    /// `PiercingWeapon.canHitEntity`.
     fn can_be_stabbed(&self, i: usize, j: usize) -> bool {
         let e = &self.entities[j];
         let invulnerable = self.is_living(j) && self.living(j).invulnerable && !self.sulfur_is_primed(j);
@@ -247,7 +247,9 @@ impl Sim {
             return false;
         }
         matches!(e.kind, EntityKind::Interaction { .. })
-            || self.hittable(j) && self.root_vehicle(e) != self.root_vehicle(&self.entities[i])
+            || self.hittable(j)
+                && self.player_may_harm(i, j)
+                && self.root_vehicle(e) != self.root_vehicle(&self.entities[i])
     }
 
     /// `ServerboundPlayerActionPacket.STAB`: a player's left click with a spear, wherever it

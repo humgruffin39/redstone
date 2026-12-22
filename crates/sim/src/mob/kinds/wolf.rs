@@ -203,11 +203,6 @@ impl Sim {
 }
 
 impl MobKind for Wolf {
-    /// `TamableAnimal.considersEntityAsAlly`: its owner (players have no teams here).
-    fn considers_entity_as_ally(&self, sim: &Sim, i: usize, other: usize) -> bool {
-        sim.tamable_is_owned_by(i, other)
-    }
-
     /// `Wolf.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let float = FloatGoal::new(sim, i);
@@ -532,9 +527,8 @@ impl MobKind for Wolf {
         if id == "minecraft:wolf" {
             return !sim.is_tame(target) || sim.mob_owner(target) != Some(owner);
         }
-        if sim.is_player(target) && sim.is_player(owner) {
-            // `canHarmPlayer`: no teams in the simulator; PvP on.
-            return true;
+        if !sim.player_may_harm(owner, target) {
+            return false;
         }
         if sim.entity_is_class(target, "AbstractHorse") && sim.is_mob(target) && sim.mob(target).owner.is_some() {
             return false;

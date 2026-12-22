@@ -735,8 +735,7 @@ impl Sim {
                     Some(t) => self.entity_predicate(v, t, origin),
                     None => false,
                 },
-                // `Entity.getTeam`: the simulator keeps no scoreboard, so no entity has a team.
-                "team" => false,
+                "team" => self.team_of(j).is_some_and(|t| v.as_str() == Some(t.name.as_str())),
                 "type_specific/sheep" => {
                     let data = if self.is_mob(j) { self.mob_kind(j).loot_entity_data(self, j) } else { None };
                     let sheared = data.as_ref().and_then(|d| d.get("minecraft:type_specific/sheep")?.get("sheared")?.as_bool());
@@ -1394,11 +1393,13 @@ impl Sim {
             crate::mob::item_spawn::FromItem::Nothing,
         );
         match made {
-            Some(i) => self.set_entity_pos(i, pos),
+            Some(i) => {
+                if e.get("join_team").and_then(Value::as_bool) == Some(true) {
+                    self.share_team(target, i);
+                }
+                self.set_entity_pos(i, pos);
+            }
             None => self.note(p, format!("an enchantment would summon {id}, which the simulator cannot")),
-        }
-        if e.get("join_team").and_then(Value::as_bool) == Some(true) {
-            let _ = target;
         }
     }
 

@@ -280,7 +280,9 @@ impl Sim {
 
     /// `dealDamage`: a melee hurt of whatever touches it, in reach and in sight.
     pub(crate) fn cube_deal_damage(&mut self, i: usize, target: usize) {
-        if !self.is_alive(i) || !self.mob_within_melee_range(i, target) || !self.mob_has_line_of_sight(i, target) {
+        if !self.is_alive(i)
+            || !self.teams_allow_damage(i, target)
+            || !self.mob_within_melee_range(i, target) || !self.mob_has_line_of_sight(i, target) {
             return;
         }
         // `getAttackDamage`: two more for a magma cube.
@@ -327,6 +329,7 @@ impl Sim {
             let Some(uid) = self.summon_mob(&id, parent_pos, &opts) else { continue };
             let Some(j) = self.index_of(uid) else { continue };
             self.cube_convert_common(i, j);
+            self.share_team(i, j);
             // `setUpSplitCube`.
             self.cube_set_size(j, half, true);
             // RANDOM: `this.random.nextFloat() * 360.0F`, the child's yaw, from the parent.

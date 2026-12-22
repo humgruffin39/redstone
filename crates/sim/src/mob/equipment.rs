@@ -724,6 +724,7 @@ impl Sim {
         if from_kind.can_break_doors(self, i) {
             to_kind.set_can_break_doors(self, t, true);
         }
+        self.share_team(i, t);
         Some(t)
     }
 

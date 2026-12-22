@@ -409,11 +409,11 @@ fn set_sonic_boom_cooldown(sim: &mut Sim, i: usize, ticks: i64) {
 }
 
 /// `Warden.applyDarknessAround`.
-pub(crate) fn apply_darkness_around(sim: &mut Sim, at: [f64; 3], radius: f64) {
+pub(crate) fn apply_darkness_around(sim: &mut Sim, source: Option<usize>, at: [f64; 3], radius: f64) {
     let mut darkness = EffectInstance::new("minecraft:darkness", 260, 0);
     darkness.ambient = false;
     darkness.visible = false;
-    sim.add_effect_to_players_around(at, radius, &darkness, 200);
+    sim.add_effect_to_players_around(source, at, radius, &darkness, 200);
 }
 
 /// `Emerging`.
@@ -1029,7 +1029,7 @@ impl MobKind for Warden {
         let e = &sim.entities[i];
         if (e.ticks as i64 + sim.entity_number(i) as i64) % 120 == 0 {
             let at = e.pos;
-            apply_darkness_around(sim, at, 20.0);
+            apply_darkness_around(sim, Some(i), at, 20.0);
         }
         if sim.entities[i].ticks.is_multiple_of(20) {
             anger_tick(sim, i);
