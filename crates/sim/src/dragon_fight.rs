@@ -85,6 +85,15 @@ impl DragonFight {
         }
     }
 
+    /// `EnderDragonFight.CODEC` leaves out the crystals counted, the timers and the boss bar.
+    pub(crate) fn reload(&mut self) {
+        self.alive_crystals = 0;
+        self.ticks_since_dragon_seen = 0;
+        self.ticks_since_crystals_scanned = 0;
+        self.ticks_since_player_scan = 21;
+        self.watched = false;
+    }
+
     /// After the first dragon's death, which took a gateway.
     pub(crate) fn won(seed: i64) -> DragonFight {
         let mut fight = DragonFight::fresh(seed);

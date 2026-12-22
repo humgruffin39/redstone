@@ -316,7 +316,7 @@ pub struct Entities {
     /// registries hold them.
     pub listeners: std::collections::BTreeSet<Pos>,
     /// Each chunk's `blockEntities` map, as the positions it walks in order.
-    chunk_order: FxMap<(i32, i32), crate::jhash::PosSet>,
+    chunk_order: FxMap<(i32, i32), crate::pos_table::PosTable>,
 }
 
 impl Entities {
@@ -329,7 +329,7 @@ impl Entities {
     }
 
     /// The block entities of chunk (`cx`, `cz`) in the order `LevelChunk.getBlockEntities()`
-    /// walks them: a `HashMap` filled as they were added.
+    /// walks them.
     pub(crate) fn in_chunk(&self, cx: i32, cz: i32) -> Vec<Pos> {
         self.chunk_order.get(&(cx, cz)).map_or_else(Vec::new, |c| c.list())
     }
@@ -352,10 +352,26 @@ impl Entities {
         }
         self.map.insert(p, BlockEntity { uid, data, nbt, cause: (None, crate::causes::Via::Action), drawn_spawn: None });
         self.chunk_order.entry((p.x >> 4, p.z >> 4)).or_default().add(p);
-        if !ticks {
+        if ticks {
+            self.start(p);
+        } else {
             self.remove_ticker(p);
-            return;
         }
+    }
+
+    /// None, with ids that go on from here.
+    pub(crate) fn emptied(&self) -> Entities {
+        Entities { next_uid: self.next_uid, ..Entities::default() }
+    }
+
+    /// Takes the block entity at `p` off the tickers.
+    pub(crate) fn stop(&mut self, p: Pos) {
+        self.remove_ticker(p);
+    }
+
+    /// `LevelChunk.updateBlockEntityTicker`: the block entity at `p` ticks from now on.
+    pub(crate) fn start(&mut self, p: Pos) {
+        let Some(uid) = self.map.get(&p).map(|b| b.uid) else { return };
         match self.wrappers.get(&p) {
             Some(&(pending, i)) => {
                 let list = if pending { &mut self.pending } else { &mut self.tickers };

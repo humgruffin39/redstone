@@ -56,6 +56,13 @@ pub(crate) struct Structures {
     saved: HashMap<String, Template>,
 }
 
+impl Structures {
+    /// Drops what was saved to memory alone.
+    pub(crate) fn forget_unsaved(&mut self) {
+        self.repository.clear();
+    }
+}
+
 /// `StructurePlaceSettings`, as far as a structure block sets it.
 #[derive(Clone, Default)]
 struct Settings {

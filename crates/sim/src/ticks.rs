@@ -163,6 +163,24 @@ impl Ticks {
         self.chunks.retain(|_, c| !c.queue.is_empty());
     }
 
+    /// The most ticks waiting in one chunk.
+    pub(crate) fn most_in_a_chunk(&self) -> usize {
+        self.chunks.values().map(|c| c.queue.len()).max().unwrap_or(0)
+    }
+
+    /// `LevelChunkTicks.pack` and `unpack`: each chunk's ticks again, `later` ticks on, numbered
+    /// in the order they were scheduled so that the last comes just before `base`.
+    pub(crate) fn reload(&mut self, base: u64, later: u64) {
+        for c in self.chunks.values_mut() {
+            let mut all: Vec<_> = std::mem::take(&mut c.queue).into_iter().collect();
+            all.sort_by_key(|((_, _, sub, n), _)| (*sub, *n));
+            let first = base - all.len() as u64;
+            for (i, ((trigger, priority, _, n), t)) in all.into_iter().enumerate() {
+                c.queue.insert((trigger + later, priority, first + i as u64, n), t);
+            }
+        }
+    }
+
     /// Every waiting tick, in drain order.
     pub fn all(&self) -> Vec<Tick> {
         let mut v: Vec<Tick> = self

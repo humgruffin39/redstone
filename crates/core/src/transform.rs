@@ -225,11 +225,12 @@ impl Placement {
 
     /// The volume at its new place. Fails on a block `data` does not have.
     pub fn volume(&self, data: &GameData, v: &Volume, style: Style) -> Result<Volume> {
-        let palette: Vec<BlockState> = v
-            .palette
-            .iter()
-            .map(|s| Ok(data.to_state(data.turned(data.id_of(s)?, self.turn, style))))
-            .collect::<Result<_>>()?;
+        let turned = |s| Ok(data.to_state(data.turned(data.id_of(s)?, self.turn, style)));
+        Ok(self.moved(v, v.palette.iter().map(turned).collect::<Result<_>>()?, style))
+    }
+
+    /// `v` with its states turned to `palette`.
+    fn moved(&self, v: &Volume, palette: Vec<BlockState>, style: Style) -> Volume {
         let mut out = Volume::new(self.area_of(v.area));
         for p in v.area.iter() {
             let s = &palette[v.blocks[v.area.index(p)] as usize];
@@ -240,7 +241,7 @@ impl Placement {
         let tag = |n: &Nbt| if style == Style::Exact { self.block_entity(n) } else { n.clone() };
         out.block_entities = v.block_entities.iter().map(|(p, n)| (self.pos(*p), tag(n))).collect();
         out.entities = v.entities.iter().map(|e| self.entity(e, style)).collect();
-        Ok(out)
+        out
     }
 
     /// A block entity's tag, turned exactly: of those that name a direction, a moving block's.
@@ -262,7 +263,8 @@ impl Placement {
     /// Turns a state in the form `BlockState.CODEC` writes it.
     fn saved_state(&self, s: &mut HashMap<String, Nbt>) {
         let Some(Nbt::Compound(props)) = s.get_mut("properties") else { return };
-        let pairs = props.iter().filter_map(|(k, v)| if let Nbt::String(v) = v { Some((k.clone(), v.clone())) } else { None });
+        let pairs =
+            props.iter().filter_map(|(k, v)| if let Nbt::String(v) = v { Some((k.clone(), v.clone())) } else { None });
         let state = pairs.fold(BlockState::air(), |s, (k, v)| s.with(&k, &v));
         let turned = self.turn.state(&state);
         *props = turned.props.iter().map(|(k, v)| (k.clone(), Nbt::String(v.clone()))).collect();
@@ -512,6 +514,13 @@ fn rail_shape(shape: &str, d: &impl Fn(Dir) -> Dir) -> Option<String> {
     Some(format!("{ns}_{ew}"))
 }
 
+/// Mirrors, then turns, a volume exactly about its own minimum corner, keeping that corner where
+/// it is.
+pub fn transform_volume(v: &Volume, rot: Rotation, mirror: Mirror) -> Volume {
+    let to = Placement::new(v.area, Turn::new(mirror, rot), v.area.min);
+    to.moved(v, v.palette.iter().map(|s| to.turn.state(s)).collect(), Style::Exact)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -543,10 +552,16 @@ mod tests {
             mirror_state(&s("oak_door[facing=north,hinge=left]"), Mirror::X),
             s("oak_door[facing=north,hinge=right]")
         );
-        assert_eq!(
-            mirror_state(&s("chest[facing=north,type=left]"), Mirror::X),
-            s("chest[facing=north,type=right]")
-        );
+        assert_eq!(mirror_state(&s("chest[facing=north,type=left]"), Mirror::X), s("chest[facing=north,type=right]"));
+    }
+
+    #[test]
+    fn volume_keeps_its_corner() {
+        let mut v = Volume::new(Area::new(Pos::new(10, 0, 20), Pos::new(12, 0, 20)));
+        v.set(Pos::new(10, 0, 20), s("repeater[facing=east]"));
+        let t = transform_volume(&v, Rotation::Cw90, Mirror::None);
+        assert_eq!(t.area, Area::new(Pos::new(10, 0, 20), Pos::new(10, 0, 22)));
+        assert_eq!(t.get(Pos::new(10, 0, 20)), &s("repeater[facing=south]"));
     }
 
     #[test]

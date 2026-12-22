@@ -252,6 +252,12 @@ fn section_key(s: (i32, i32, i32)) -> i64 {
 }
 
 impl Entity {
+    /// Its chunk and, for its place among the chunk's saved entities, its section's key and when
+    /// it arrived there.
+    pub(crate) fn stored_at(&self) -> ((i32, i32), i64, u64) {
+        ((self.section.0, self.section.2), section_key(self.section), self.arrived)
+    }
+
     /// `stuckSpeedMultiplier`: what a cobweb or powder snow holds its next move to.
     pub fn stuck_speed_multiplier(&self) -> [f64; 3] {
         self.stuck

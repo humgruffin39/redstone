@@ -120,6 +120,7 @@ pub use living::{
 pub use placing::Click;
 pub use portal::Departure;
 pub use raid::{Raid, RaidStatus};
+pub use restart::{Forgotten, Restart};
 pub use random::LegacyRandom;
 pub use projectile::{ArrowState, Deflection, Pickup, Throwable};
 pub use fishing::Hook;
@@ -134,9 +135,11 @@ pub use dimension::{Dimension, DimensionType};
 pub use structures::StructureUpdate;
 pub use biome::{Climate, Precipitation, TemperatureModifier};
 pub use weather::{Forecast, Weather};
+mod pos_table;
 mod raid;
 mod rail;
 mod random;
+mod restart;
 mod rod;
 mod sculk;
 mod sculk_spread;
@@ -669,16 +672,21 @@ impl Sim {
 
     /// Starts the level's generators from `mixed` in the world whose seed is `seed`.
     pub(crate) fn seed_from(&mut self, seed: u64, mixed: i64) {
-        self.random = random::LegacyRandom::new(mixed);
-        let mut seeds = random::LegacyRandom::new(!mixed);
-        self.tick_positions = random::TickPositions::new(seeds.next_int_any());
-        self.entity_seeds = random::LegacyRandom::new(seeds.next_long());
+        self.start_generators(mixed);
         self.world_seed = seed as i64;
         self.custom_spawners.seed(random::mix(!mixed));
         if let Some(f) = self.dragon_fight.as_mut() {
             f.gateways = dragon_fight::DragonFight::won(self.world_seed).gateways;
         }
         self.loot.clear();
+    }
+
+    /// `Level.random` and the other generators the game seeds from the clock.
+    pub(crate) fn start_generators(&mut self, mixed: i64) {
+        self.random = random::LegacyRandom::new(mixed);
+        let mut seeds = random::LegacyRandom::new(!mixed);
+        self.tick_positions = random::TickPositions::new(seeds.next_int_any());
+        self.entity_seeds = random::LegacyRandom::new(seeds.next_long());
     }
 
     /// The generator of the loot table `table` (`server.getRandomSequence`), made from the world

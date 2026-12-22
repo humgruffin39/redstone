@@ -69,12 +69,13 @@ impl Levels {
         let mut now = Sim::new(data, overworld);
         for mut r in [nether, end] {
             now.rules.copy_game_rules(&mut r);
-            let mut level = Sim::with_props(now.p.clone(), r);
-            level.seed_level(0);
+            let level = Sim::with_props(now.p.clone(), r);
             now.others.push(Box::new(level));
         }
         now.level_order = ALL.to_vec();
-        Levels { now }
+        let mut levels = Levels { now };
+        levels.seed(0);
+        levels
     }
 
     /// Starts the randomness of every level from `seed`; the overworld's is that of a [`Sim`] on
@@ -227,11 +228,16 @@ impl Sim {
 
     /// [`Sim::seed`], with draws of its own in each dimension of a server.
     fn seed_level(&mut self, seed: u64) {
+        self.seed_from(seed, self.level_seed(seed));
+    }
+
+    /// What the generators of this level of a server start from.
+    pub(crate) fn level_seed(&self, seed: u64) -> i64 {
         let salt = match self.dimension() {
             Dimension::Overworld => 0,
             Dimension::TheNether => random::mix(1),
             Dimension::TheEnd => random::mix(2),
         };
-        self.seed_from(seed, random::mix(seed as i64 ^ salt));
+        random::mix(seed as i64 ^ if self.has_other_levels() { salt } else { 0 })
     }
 }

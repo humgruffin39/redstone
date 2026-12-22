@@ -125,7 +125,8 @@ fn volume() -> Volume {
     }
     let hopper = Pos::new(2, 3, 0);
     v.set(hopper, BlockState::parse("hopper[facing=east]").unwrap());
-    v.block_entities.insert(hopper, from_snbt("{TransferCooldown:5,Items:[{Slot:2b,id:\"minecraft:stone\",count:3}]}").unwrap());
+    v.block_entities
+        .insert(hopper, from_snbt("{TransferCooldown:5,Items:[{Slot:2b,id:\"minecraft:stone\",count:3}]}").unwrap());
     v
 }
 
@@ -138,7 +139,11 @@ fn a_volume_lands_as_a_structure_block_places_it() {
     let d = data();
     let v = volume();
     for turn in Turn::all() {
-        let mut sim = Sim::new(d.clone(), { let mut r = Rules::detect(&d); r.random_tick_speed = 0; r });
+        let mut sim = Sim::new(d.clone(), {
+            let mut r = Rules::detect(&d);
+            r.random_tick_speed = 0;
+            r
+        });
         for (p, s) in v.solid() {
             let id = d.id_of(s).unwrap();
             sim.put(p, id);
@@ -153,8 +158,10 @@ fn a_volume_lands_as_a_structure_block_places_it() {
             sim.set(at.below(), state("redstone_block"));
         };
         trigger(Pos::new(0, 20, 0), "{mode:\"SAVE\",name:\"a\",posX:0,posY:-19,posZ:0,sizeX:5,sizeY:3,sizeZ:3}".into());
-        let (m, r) = (["NONE", "FRONT_BACK", "LEFT_RIGHT"][turn.mirror as usize],
-            ["NONE", "CLOCKWISE_90", "CLOCKWISE_180", "COUNTERCLOCKWISE_90"][turn.rotation as usize]);
+        let (m, r) = (
+            ["NONE", "FRONT_BACK", "LEFT_RIGHT"][turn.mirror as usize],
+            ["NONE", "CLOCKWISE_90", "CLOCKWISE_180", "COUNTERCLOCKWISE_90"][turn.rotation as usize],
+        );
         // `strict` places the states with no updates.
         trigger(
             Pos::new(40, 20, 40),
@@ -197,7 +204,11 @@ fn entities_turn_with_the_build() {
     }
     let exact = to(turn).entity(&cart, Style::Exact);
     assert_eq!(get(&exact, "Motion"), "[0d,0d,0.4d]");
-    assert!(get(&exact, "Passengers").contains("Pos:[1.75d,1.2d,0.5d],Rotation:[90f,0f]"), "{}", get(&exact, "Passengers"));
+    assert!(
+        get(&exact, "Passengers").contains("Pos:[1.75d,1.2d,0.5d],Rotation:[90f,0f]"),
+        "{}",
+        get(&exact, "Passengers")
+    );
 
     let frame = |facing: Dir| {
         let nbt = format!("{{Facing:{}b,block_pos:[I;2,1,1],Rotation:[0.0f,0.0f]}}", facing.index());

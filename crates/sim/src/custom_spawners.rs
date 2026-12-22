@@ -69,6 +69,14 @@ impl Default for CustomSpawners {
 }
 
 impl CustomSpawners {
+    /// As a new server makes them: only `WanderingTraderData` is saved.
+    pub(crate) fn reload(&mut self, seed: i64) {
+        let old = std::mem::take(self);
+        self.seed(seed);
+        self.trader.spawn_delay = old.trader.spawn_delay;
+        self.trader.spawn_chance = old.trader.spawn_chance;
+    }
+
     /// Starts `WanderingTraderSpawner.random`, a generator of its own, from `seed`.
     pub(crate) fn seed(&mut self, seed: i64) {
         self.trader.random = LegacyRandom::new(seed);

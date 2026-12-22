@@ -203,6 +203,20 @@ pub(crate) struct Raids {
     map: Vec<usize>,
 }
 
+impl Raids {
+    /// `Raids.CODEC`: the raids of the map, without their raiders, who join again as they load,
+    /// their celebrations and the place found for the next wave.
+    pub(crate) fn reload(&mut self, seeds: &mut LegacyRandom) {
+        for r in &mut self.all {
+            r.leaders.clear();
+            r.groups.clear();
+            r.random = LegacyRandom::new(seeds.next_long());
+            r.celebration_ticks = 0;
+            r.wave_spawn_pos = None;
+        }
+    }
+}
+
 /// `BlockPos.distSqr`.
 fn dist_sqr(a: Pos, b: Pos) -> f64 {
     let (dx, dy, dz) = ((a.x - b.x) as f64, (a.y - b.y) as f64, (a.z - b.z) as f64);
