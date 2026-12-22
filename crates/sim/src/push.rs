@@ -57,6 +57,13 @@ pub(crate) fn boxes_support(boxes: &[Aabb], face: Dir, support: rdk_core::data::
     need.iter().all(|r| covered(&rects, r))
 }
 
+/// `Block.isShapeFullBlock` of a shape given as boxes that do not overlap.
+pub(crate) fn fills_block(boxes: &[Aabb]) -> bool {
+    let inside = |b: &Aabb| (0..3).all(|k| b[k] > -1.0e-7 && b[k + 3] < 1.0 + 1.0e-7);
+    let volume = |b: &Aabb| (0..3).map(|k| b[k + 3] - b[k]).product::<f64>();
+    boxes.iter().all(inside) && (boxes.iter().map(volume).sum::<f64>() - 1.0).abs() < 1.0e-6
+}
+
 /// Whether the rectangles together cover `r`.
 fn covered(rects: &[[f64; 4]], r: &[f64; 4]) -> bool {
     let cuts = |lo: usize, hi: usize| {

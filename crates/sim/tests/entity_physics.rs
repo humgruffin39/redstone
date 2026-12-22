@@ -333,3 +333,59 @@ fn a_flying_player_in_a_vine_is_pushed() {
         assert_eq!(vel(&sim, p)[0] < 0.0, flying, "{:?}", vel(&sim, p));
     }
 }
+
+/// Starts a piston carrying a stone block west into `at`. The block is half way after one tick,
+/// all the way after two, and lands in the third.
+fn carry(sim: &mut Sim, (x, y, z): (i32, i32, i32)) {
+    put(sim, (x + 1, y, z), "stone");
+    put(sim, (x + 2, y, z), "piston[extended=false,facing=west]");
+    let power = sim.data().id_of(&BlockState::parse("redstone_block").unwrap()).unwrap();
+    sim.set(Pos::new(x + 3, y, z), power);
+}
+
+/// `Entity.moveTowardsClosestSpace` asks `isCollisionShapeFullBlock(level, pos)`, and a moving
+/// piston has a dynamic shape: a block that has come all the way fills its place a tick before it
+/// lands. An item caught among such blocks has only up to go, at 0.1 to 0.3 with the air's drag;
+/// while the one to the north is still half way, the item goes there instead.
+#[test]
+fn an_item_caught_by_moving_blocks_goes_where_none_has_arrived() {
+    for (late, up) in [(false, true), (true, false)] {
+        let mut sim = floor();
+        put(&mut sim, (-1, 5, 0), "stone");
+        carry(&mut sim, (0, 5, 0));
+        carry(&mut sim, (0, 5, 1));
+        if !late {
+            carry(&mut sim, (0, 5, -1));
+        }
+        sim.run(1);
+        if late {
+            carry(&mut sim, (0, 5, -1));
+        }
+        sim.run(1);
+        sim.summon_item([0.2, 5.3, 0.2], [0.0; 3], "minecraft:stick", 1, 5000);
+        sim.run(1);
+        let vel = sim.entities().iter().find(|e| e.uid == 5000).expect("the item").vel;
+        let pushed = |v: f64| (0.098..0.2941).contains(&v);
+        assert_eq!(pushed(vel[1]), up, "late {late}: {vel:?}");
+        assert_eq!(pushed(-vel[2]), !up, "late {late}: {vel:?}");
+    }
+}
+
+/// `HopperBlockEntity.suckInItems` asks the same of the block above: one that has come all the
+/// way keeps the hopper from the items lying in it, and one half way does not.
+#[test]
+fn a_block_that_has_come_all_the_way_covers_a_hopper() {
+    for (ticks, taken) in [(1, 1), (2, 0)] {
+        let mut sim = floor();
+        put(&mut sim, (0, 5, 0), "hopper[facing=down,enabled=true]");
+        carry(&mut sim, (0, 6, 0));
+        sim.run(ticks);
+        sim.summon_item([0.2, 6.5, 0.5], [0.0; 3], "minecraft:stick", 1, 5000);
+        sim.run(1);
+        let inside: u32 = match &sim.block_entity(Pos::new(0, 5, 0)).unwrap().data {
+            rdk_sim::world::Data::Container(inv) => inv.items.iter().flatten().map(|s| s.count).sum(),
+            _ => panic!("no hopper"),
+        };
+        assert_eq!(inside, taken, "after {ticks}");
+    }
+}

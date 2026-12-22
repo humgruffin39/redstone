@@ -620,7 +620,7 @@ impl Sim {
     fn hopper_suck(&mut self, pos: Pos) -> bool {
         let Some(from) = self.container_at(pos.above()) else {
             let above = self.get(pos.above());
-            let blocked = matches!(self.p.data.state(above).collision, rdk_core::data::Collision::Block)
+            let blocked = self.full_collision_at(pos.above())
                 && !self.p.info(above).has_tag("minecraft:does_not_block_hoppers");
             if blocked {
                 return false;

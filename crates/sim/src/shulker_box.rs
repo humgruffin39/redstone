@@ -94,8 +94,12 @@ impl Sim {
         self.conductor(self.get(pos)) && self.shulker_lid_open(pos).is_none()
     }
 
-    /// `BlockState.isCollisionShapeFullBlock(level, pos)`.
+    /// `BlockState.isCollisionShapeFullBlock(level, pos)`. A moving piston has a dynamic shape, so
+    /// the block it carries counts as full once it has come all the way, a tick before it lands.
     pub(crate) fn full_collision_at(&self, pos: Pos) -> bool {
+        if let Some(m) = self.bes.moving(pos) {
+            return crate::push::fills_block(&self.moving_boxes(m));
+        }
         self.p.has_flag(self.get(pos), rdk_core::data::flags::FULL_COLLISION) && self.shulker_lid_open(pos).is_none()
     }
 

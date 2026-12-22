@@ -327,10 +327,9 @@ impl Goal for EndermanLeaveBlockGoal {
         let below_state = sim.get(below);
         let Some(carried) = sim.enderman(me).and_then(|e| e.carried) else { return };
         let carried = sim.update_from_neighbour_shapes(carried, pos);
-        // `canPlaceBlock`; the game data has collision shapes, a full one being one whole box.
+        // `canPlaceBlock`.
         let bedrock = sim.p.info(below_state).id == "minecraft:bedrock";
-        let full = sim.p.data.boxes(below_state) == [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]
-            && sim.open_shulker_shape(below).is_none();
+        let full = sim.full_collision_at(below);
         let cube = [xt as f64, yt as f64, zt as f64, xt as f64 + 1.0, yt as f64 + 1.0, zt as f64 + 1.0];
         let me_ptr: *const _ = &sim.entities[me];
         let can = sim.is_air(target)

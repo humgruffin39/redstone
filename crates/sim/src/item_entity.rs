@@ -171,9 +171,7 @@ impl Sim {
         let mut closest = f64::MAX;
         for dir in [Dir::North, Dir::South, Dir::West, Dir::East, Dir::Up] {
             let n = pos.offset(dir);
-            if matches!(self.p.data.state(self.get(n)).collision, rdk_core::data::Collision::Block)
-                && self.open_shulker_shape(n).is_none()
-            {
+            if self.full_collision_at(n) {
                 continue;
             }
             let step = Pos::new(0, 0, 0).offset(dir);
