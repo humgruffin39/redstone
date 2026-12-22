@@ -165,6 +165,51 @@ fn a_command_block_minecart_runs_its_command_where_it_stands() {
     assert!(path(&data, &["LastExecution"]).is_some());
 }
 
+/// `MinecartCommandBlock.readAdditionalSaveData` sets `DATA_ID_COMMAND_NAME`, and a change of it
+/// is a `setCommand`, which forgets the count.
+#[test]
+fn a_new_command_forgets_a_minecarts_success_count() {
+    let mut s = sim();
+    let command = r#"summon command_block_minecart 5 5 5 {NoGravity:1b,Command:"say a",SuccessCount:3}"#;
+    assert_eq!(run(&mut s, command), None);
+    let cart = "@e[type=command_block_minecart,limit=1]";
+    assert_eq!(result(&mut s, &format!("data get entity {cart} SuccessCount")), 0);
+    assert_eq!(run(&mut s, &format!("data merge entity {cart} {{SuccessCount:3}}")), None);
+    assert_eq!(result(&mut s, &format!("data get entity {cart} SuccessCount")), 3);
+}
+
+/// The source faces as the minecart does; `OldMinecartBehavior.tick` levels it after the rail.
+#[test]
+fn a_command_block_minecart_runs_its_command_with_its_pitch() {
+    let mut s = sim();
+    put(&mut s, (0, 0, 0), "redstone_block");
+    put(&mut s, (0, 1, 0), "activator_rail[powered=true]");
+    assert_eq!(run(&mut s, "summon armor_stand 9 5 9 {Tags:[look],NoGravity:1b}"), None);
+    let tag = r#"{id:"minecraft:command_block_minecart",Tags:["cart"],Command:"tp @e[tag=look] 9 9 9 ~ ~"}"#;
+    s.load_entity(&from_snbt(tag).unwrap(), Some([0.5, 1.0625, 0.5])).unwrap();
+    for _ in 0..6 {
+        assert_eq!(run(&mut s, "rotate @e[tag=cart,limit=1] 0 40"), None);
+        s.run(1);
+    }
+    assert_eq!(count(&mut s, "@e[tag=look,x_rotation=40]"), 1);
+    assert_eq!(count(&mut s, "@e[tag=cart,x_rotation=0]"), 1);
+}
+
+/// `@s` is the sender itself: the second item is gone into the first by the time its turn comes,
+/// and still is a target.
+#[test]
+fn a_removed_sender_is_still_itself() {
+    let mut s = sim();
+    for (at, n) in [("9 5 9", 5), ("5 5 5", 1)] {
+        let item = format!(r#"summon item {at} {{NoGravity:1b,Item:{{id:"minecraft:dirt",count:{n}}}}}"#);
+        assert_eq!(run(&mut s, &item), None);
+    }
+    assert_eq!(run(&mut s, "scoreboard objectives add gone dummy"), None);
+    assert_eq!(run(&mut s, "execute as @e[type=item] store success score #last gone run tp @s 5 5 5"), None);
+    assert_eq!(count(&mut s, "@e[type=item]"), 1);
+    assert_eq!(s.score("#last", "gone"), Some(1));
+}
+
 /// The notes that are not about chance.
 fn told(sim: &Sim) -> usize {
     sim.notes().iter().filter(|n| n.kind != NoteKind::Random).count()
@@ -365,9 +410,12 @@ fn execute_follows_how_entities_stand_to_each_other() {
     let on = |s: &mut Sim, from: &str, name: &str, to: &str| result(s, &format!("execute as @e[tag={from}] on {name} if entity @s[tag={to}]"));
     assert_eq!(on(&mut s, "rider", "vehicle", "cart"), 1);
     assert_eq!(on(&mut s, "cart", "passengers", "rider"), 1);
-    // A minecart is steered by nobody. Nothing runs, so what was stored before stays.
+    let boat = r#"{id:"minecraft:oak_boat",NoGravity:1b,Tags:["boat"],Passengers:[{id:"minecraft:armor_stand",Tags:["mate"]}]}"#;
+    s.load_entity(&from_snbt(boat).unwrap(), Some([8.5, 1.0, 0.5])).expect("a boat");
+    // A minecart is steered by nobody, and a boat only by a player. Nothing runs, so what was stored before stays.
     assert_eq!(run(&mut s, "scoreboard players set #r result 7"), None);
     assert_eq!(on(&mut s, "cart", "controller", "rider"), 7);
+    assert_eq!(on(&mut s, "boat", "controller", "mate"), 7);
 }
 
 #[test]

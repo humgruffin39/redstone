@@ -60,7 +60,7 @@ const UNSUPPORTED: &[&str] = &[
     "advancement", "attribute", "bossbar", "compute", "datapack",
     "defaultgamemode", "dialog", "enchant", "experience", "fetchprofile",
     "fillbiome", "function", "gamemode", "help", "list",
-    "locate", "loot", "me", "msg", "particle", "place", "playsound", "recipe", "reload", "return",
+    "locate", "loot", "me", "msg", "particle", "place", "playsound", "posteffect", "recipe", "reload", "return",
     "say", "schedule", "seed", "serverpack", "setworldspawn", "spawnpoint",
     "spectate", "spreadplayers", "stopsound", "stopwatch", "swing", "team", "teammsg",
     "tell", "tellraw", "title", "tm", "trigger", "version", "w", "waypoint",

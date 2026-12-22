@@ -423,7 +423,8 @@ impl Selector {
         let pos: [f64; 3] = std::array::from_fn(|k| self.at[k].unwrap_or(source.pos[k]));
         let area = self.area().map(|a| -> [f64; 6] { std::array::from_fn(|k| a[k] + pos[k % 3]) });
         let mut found: Vec<usize> = match (self.current, area) {
-            (true, _) => source.entity.and_then(|uid| sim.index_of(uid)).into_iter().collect(),
+            // The sender itself, even one that an earlier command removed.
+            (true, _) => source.entity.and_then(|uid| sim.find_entity(uid)).into_iter().collect(),
             // `Level.getEntities` in a box goes by section, without one by when they came.
             (false, Some(a)) if self.entities => sim.entities_in(&a, |_| true),
             _ => (0..sim.entities.len()).filter(|&i| sim.entities[i].alive).collect(),

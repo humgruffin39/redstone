@@ -187,6 +187,19 @@ fn clone_copies_blocks_data_and_waiting_ticks() {
     assert_eq!(state(&s, (3, 3, 6)), "redstone_lamp[lit=false]");
 }
 
+/// `CommandBlockEntity.loadAdditional` calls `setAutomatic`, which starts a block that is always
+/// active; one that needs power waits for it.
+#[test]
+fn clone_starts_command_blocks_that_are_always_active() {
+    let mut s = sim();
+    ok(&mut s, r#"setblock 0 1 5 command_block{auto:1b,Command:"setblock ~ ~3 ~ stone"}"#);
+    ok(&mut s, r#"setblock 1 1 5 command_block{Command:"setblock ~ ~3 ~ stone"}"#);
+    s.run(3);
+    ok(&mut s, "clone 0 1 5 1 1 5 0 1 9");
+    s.run(3);
+    assert_eq!((state(&s, (0, 4, 9)), state(&s, (1, 4, 9))), ("stone".into(), "air".into()));
+}
+
 /// What is no full block is cleared first, so the sand above it is told first.
 #[test]
 fn clone_clears_what_is_no_full_block_first() {

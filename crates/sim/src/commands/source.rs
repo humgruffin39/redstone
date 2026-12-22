@@ -33,7 +33,7 @@ impl Source {
 
     /// `Anchor.apply(source)`: eye height is added only for a source with an entity.
     pub(crate) fn anchored(&self, sim: &Sim) -> [f64; 3] {
-        let entity = self.entity.and_then(|uid| sim.index_of(uid));
+        let entity = self.entity.and_then(|uid| sim.find_entity(uid));
         match (self.anchor, entity) {
             (Anchor::Eyes, Some(i)) => {
                 let eyes = sim.entities[i].eye_height() as f64;

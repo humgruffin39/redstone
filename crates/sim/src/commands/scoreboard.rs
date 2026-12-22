@@ -121,7 +121,7 @@ impl Sim {
             }
             Some(Value::Holders(Holders::Selector(s))) => {
                 let found = s.find(self, &c.source)?;
-                found.into_iter().filter_map(|uid| self.index_of(uid)).map(|i| self.scoreboard_name(i)).collect()
+                found.into_iter().filter_map(|uid| self.find_entity(uid)).map(|i| self.scoreboard_name(i)).collect()
             }
             _ => Vec::new(),
         };

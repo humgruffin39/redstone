@@ -60,7 +60,7 @@ pub(super) fn register(t: &mut Tree) {
     t.forks(anchor, execute, |sim, c| {
         let eyes = matches!(c.arg("anchor"), Some(Value::Anchor(Anchor::Eyes)));
         let found = sim.optional_entities(c, "targets")?;
-        let at = found.into_iter().filter_map(|uid| sim.index_of(uid)).map(|i| {
+        let at = found.into_iter().filter_map(|uid| sim.find_entity(uid)).map(|i| {
             let e = &sim.entities[i];
             let up = if eyes { e.eye_height() as f64 } else { 0.0 };
             c.source.clone().facing(sim, [e.pos[0], e.pos[1] + up, e.pos[2]])
@@ -96,7 +96,7 @@ pub(super) fn register(t: &mut Tree) {
     for (name, relation) in RELATIONS {
         let n = t.literal(on, name);
         t.forks(n, execute, move |sim, c| {
-            let Some(i) = c.source.entity.and_then(|uid| sim.index_of(uid)) else { return Ok(Vec::new()) };
+            let Some(i) = c.source.entity.and_then(|uid| sim.find_entity(uid)) else { return Ok(Vec::new()) };
             let found = relation(sim, i).into_iter().filter(|&uid| sim.index_of(uid).is_some());
             Ok(found.map(|uid| Source { entity: Some(uid), ..c.source.clone() }).collect())
         });
@@ -160,10 +160,8 @@ const RELATIONS: [(&str, Relation); 8] = [
     ("vehicle", |sim, i| sim.entities[i].vehicle.into_iter().collect()),
     ("controller", |sim, i| {
         let first = sim.entities[i].passengers.first().copied();
-        let rides = |uid: &u64| sim.index_of(*uid).is_some_and(|j| sim.is_living(j));
         let uid = match sim.controlling_player(i) {
             Some(j) => Some(sim.entities[j].uid),
-            None if matches!(sim.entities[i].kind, EntityKind::Boat(_)) => first.filter(rides),
             None if sim.is_mob(i) && sim.mob_has_controlling_passenger(i) => first,
             None => None,
         };
@@ -206,7 +204,7 @@ fn for_each_entity(
     let targets = t.argument(n, "targets", ArgType::Entities { single: false });
     t.forks(targets, execute, move |sim, c| {
         let found = sim.optional_entities(c, "targets")?;
-        let each = found.into_iter().filter_map(|uid| Some((sim.index_of(uid)?, uid)));
+        let each = found.into_iter().filter_map(|uid| Some((sim.find_entity(uid)?, uid)));
         Ok(each.map(|(i, uid)| change(sim, i, c.source.clone(), uid)).collect())
     });
 }

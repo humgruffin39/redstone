@@ -146,10 +146,11 @@ fn clone(sim: &mut Sim, c: &Context, keeps: Keeps, mode: Mode, strict: bool) -> 
         count += sim.set_block(b.pos, b.state, flags) as i32;
     }
     for b in &blocks[data] {
-        if let Some(tag) = &b.data
+        if let Some(Nbt::Compound(tag)) = &b.data
             && sim.bes.get(b.pos).is_some()
         {
-            sim.load_block_entity(b.pos, tag.clone());
+            // `loadCustomOnly`: a command block that is always active starts.
+            sim.load_block_entity_placed(b.pos, tag.clone());
             sim.block_entity_changed(b.pos);
         }
         sim.set_block(b.pos, b.state, flags);

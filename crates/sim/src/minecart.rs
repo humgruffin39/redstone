@@ -211,8 +211,11 @@ impl Cart {
                 read.extend(KEYS);
             }
             CartKind::CommandBlock => {
-                self.command = input.text("Command").unwrap_or_default().to_string();
-                self.success_count = input.int_or("SuccessCount", 0);
+                let command = input.text("Command").unwrap_or_default().to_string();
+                // A command that `DATA_ID_COMMAND_NAME` did not hold goes through `setCommand`.
+                let same = command == self.command;
+                self.success_count = if same { input.int_or("SuccessCount", 0) } else { 0 };
+                self.command = command;
                 self.update_last_execution = input.flag_or("UpdateLastExecution", true);
                 self.last_execution =
                     input.long("LastExecution").filter(|_| self.update_last_execution).unwrap_or(-1);
@@ -581,6 +584,7 @@ impl Sim {
             self.come_off_track(i);
         }
         self.minecart_moved(i);
+        self.entities[i].rot[1] = 0.0;
         let e = &self.entities[i];
         let x_diff = e.old_pos[0] - e.pos[0];
         let z_diff = e.old_pos[2] - e.pos[2];
@@ -1201,7 +1205,7 @@ impl Sim {
         let uid = self.entities[i].uid;
         if let Some(command) = command {
             let mut source = crate::commands::Source::new(self.entities[i].pos, 2, pos);
-            source.rot = [0.0, self.entity_y_rot(i)];
+            source.rot = [self.entity_rot(i).1, self.entity_y_rot(i)];
             source.entity = Some(uid);
             source.callbacks.push(crate::commands::Callback::CartCount(uid));
             self.perform_prefixed_command(&command, source);
