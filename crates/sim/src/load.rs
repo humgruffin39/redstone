@@ -300,6 +300,9 @@ impl Sim {
     /// `m` saves of it under a new `Entity.getId` and the UUID it had. Returns its index.
     pub(crate) fn restore_entity(&mut self, id: &str, m: &Map, uid: u64) -> Option<usize> {
         let at = Input(m).numbers::<3>("Pos")?;
+        if let Some(id) = self.crossing_ids.pop_front() {
+            self.next_entity_id(id);
+        }
         let i = self.make_entity(id.trim_start_matches("minecraft:"), at, m)?;
         self.entities[i].number = Some(self.entities[i].uid);
         self.entities.renumber(i, uid);

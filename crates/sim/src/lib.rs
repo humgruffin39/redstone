@@ -549,6 +549,8 @@ pub struct Sim {
     /// The range of the targeting conditions all of `Sensor`'s share.
     pub(crate) sensor_range: f64,
     pub(crate) next_entity: u64,
+    /// See [`Sim::crossing_ids`].
+    pub(crate) crossing_ids: std::collections::VecDeque<u64>,
     pub(crate) arrivals: u64,
     notes: Vec<Note>,
     note_set: HashSet<(Pos, String)>,
@@ -637,6 +639,7 @@ impl Sim {
             entities: Default::default(),
             sensor_range: mob::brain::sensor::DEFAULT_TARGETING_RANGE,
             next_entity: 0,
+            crossing_ids: Default::default(),
             arrivals: 0,
             event_set: HashSet::default(),
             up: Updater::default(),

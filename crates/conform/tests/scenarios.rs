@@ -108,7 +108,7 @@ fn copper_golems_pick_the_chests_they_pick_in_the_game() {
 fn an_item_on_a_lid_moves_in_the_ticks_its_entity_id_picks() {
     let height = |id: u64| {
         let mut w = World::sim(game_data("josanism").expect("game data"), 1, Vec::new());
-        w.ids = [id, id + 1, id + 50, id + 51].into();
+        w.ids.summoned = [id, id + 1, id + 50, id + 51].into();
         let report = find("shulker_box_lid").measure(&mut w);
         let Value::Track(t) = &report.rows[0].value else { panic!("{}", report.rows[0].what) };
         t[10].expect("the item")[1]
@@ -178,4 +178,22 @@ fn what_goes_through_the_portals_comes_back() {
             );
         }
     }
+}
+
+/// An item takes the ids the game gave it on its ways through, which pick the ticks it creeps to
+/// rest in: with two more drawn in between, it moves two ticks before the plain run's.
+#[test]
+fn an_item_comes_back_with_the_id_the_game_gave_it() {
+    let moves = |crossed: Vec<u64>| {
+        let mut w = World::sim(game_data("josanism").expect("game data"), 1, Vec::new());
+        w.ids.summoned = [240].into();
+        w.ids.crossed = [crossed].into();
+        let report = find("nether_portals").measure(&mut w);
+        let row = report.rows.iter().find(|r| r.what == "the item in minecraft:overworld").expect("the item");
+        let Value::Track(t) = &row.value else { panic!("{}", row.what) };
+        (392..t.len()).filter(|&i| t[i] != t[i - 1]).take(3).collect::<Vec<_>>()
+    };
+    assert_eq!(moves(Vec::new()), [393, 397, 401]);
+    assert_eq!(moves(vec![241, 242]), [393, 397, 401]);
+    assert_eq!(moves(vec![241, 244]), [395, 399, 403]);
 }

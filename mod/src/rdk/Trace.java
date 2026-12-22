@@ -9,12 +9,16 @@ import java.util.List;
 import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 
 /** Records every block change inside the watched areas of each dimension, in the order the game makes them. */
 public final class Trace {
     private static final Map<ServerLevel, Watched> WATCHED = new IdentityHashMap<>();
+    /** The ids of the entities that came out in another dimension, in turn. */
+    private static JsonArray crossed = new JsonArray();
 
     private Trace() {}
 
@@ -47,6 +51,20 @@ public final class Trace {
         }
         JsonArray out = w.events;
         w.events = new JsonArray();
+        return out;
+    }
+
+    /** An entity was made anew in the dimension it goes to; a player stays the same one. */
+    public static void crossed(Entity e) {
+        if (!(e instanceof ServerPlayer)) {
+            crossed.add(e.getId());
+        }
+    }
+
+    /** Returns the ids of the entities that came out in another dimension since the last call, in turn. */
+    static JsonElement takeCrossed() {
+        JsonArray out = crossed;
+        crossed = new JsonArray();
         return out;
     }
 

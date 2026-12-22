@@ -23,6 +23,11 @@ abstract class ServerLevelMixin {
         Trace.record((ServerLevel) (Object) this, pos, from, to);
     }
 
+    @Inject(method = "addDuringTeleport", at = @At("HEAD"))
+    private void rdk$crossed(Entity entity, CallbackInfo ci) {
+        Trace.crossed(entity);
+    }
+
     /** Every dimension's tick begins in no particular part, whatever the one before ended in. */
     @Inject(method = "tick", at = @At("HEAD"), cancellable = true)
     private void rdk$tick(BooleanSupplier haveTime, CallbackInfo ci) {

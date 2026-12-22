@@ -143,6 +143,16 @@ fn pasted(e: &rdk_core::Entity, o: Pos) -> (Nbt, [f64; 3]) {
     (Nbt::Compound(m), at)
 }
 
+/// The entity ids the game gave out, for the simulator to give out too. They pick the ticks that
+/// items at rest move in, and all the server makes draws them from one counter.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Ids {
+    /// Of what was summoned, in turn.
+    pub summoned: VecDeque<u64>,
+    /// Of what came out in another dimension, in turn, for each [`World::reset`].
+    pub crossed: VecDeque<Vec<u64>>,
+}
+
 /// A world on one of the two sides.
 pub struct World<'a> {
     side: Side<'a>,
@@ -158,8 +168,7 @@ pub struct World<'a> {
     last: Option<Area>,
     /// The dimensions the last [`World::reset`] started, in the order they tick.
     dimensions: Vec<Dimension>,
-    /// The entity id each [`World::summon`] got in the game, for the simulator to give out too.
-    pub ids: VecDeque<u64>,
+    pub ids: Ids,
     /// The simulator's changes so far, those of [`World::put`] and [`World::paste`] among them.
     seen: Vec<(Dimension, Event)>,
 }
@@ -265,7 +274,7 @@ impl<'a> World<'a> {
             stop: None,
             last: None,
             dimensions: Vec::new(),
-            ids: VecDeque::new(),
+            ids: Ids::default(),
             seen: Vec::new(),
         }
     }
@@ -342,6 +351,7 @@ impl<'a> World<'a> {
                 server.call("dimension", json!({ "dimension": setup.dimension.id() }))?;
                 let hello = server.call("hello", Value::Null)?;
                 *base = hello["tick"].as_u64().context("no tick in hello")?;
+                self.ids.crossed.push_back(Vec::new());
                 let end_first = setup.levels && end_first;
                 Start { game_time: now.next_multiple_of(TIME_PERIOD), clock: setup.clock, end_first }
             }
@@ -390,6 +400,7 @@ impl<'a> World<'a> {
                     sim
                 };
                 sim.start_at(start.game_time, start.clock);
+                sim.crossing_ids(self.ids.crossed.pop_front().unwrap_or_default());
                 sim.load_chunks();
                 sim.trace_causes(setup.causes);
                 self.dimensions = sim.all_levels();
@@ -605,12 +616,12 @@ impl<'a> World<'a> {
         match &mut self.side {
             Side::Game { server, .. } => {
                 let made = server.call("summon", json!({ "entity": id, "pos": abs3(pos, o), "snbt": tag }))?;
-                self.ids.push_back(made["eid"].as_u64().context("no eid in summon")?);
+                self.ids.summoned.push_back(made["eid"].as_u64().context("no eid in summon")?);
             }
             Side::Sim { sim, .. } => {
                 let Nbt::Compound(mut m) = from_snbt(tag)? else { bail!("not a compound: {tag}") };
                 m.insert("id".into(), Nbt::String(format!("minecraft:{id}")));
-                if let Some(eid) = self.ids.pop_front() {
+                if let Some(eid) = self.ids.summoned.pop_front() {
                     sim.next_entity_id(eid);
                 }
                 sim.load_entity(&Nbt::Compound(m), Some(abs3(pos, o))).ok_or_else(|| anyhow!("cannot make {id}"))?;
@@ -651,7 +662,10 @@ impl<'a> World<'a> {
     pub fn command(&mut self, cmd: &str) -> Result<()> {
         let o = self.origin;
         match &mut self.side {
-            Side::Game { server, .. } => say(server, &mut self.notes, cmd)?,
+            Side::Game { server, .. } => {
+                say(server, &mut self.notes, cmd)?;
+                self.note_crossed()?;
+            }
             Side::Sim { sim, .. } => {
                 let errors = sim.run_command(o, cmd);
                 if let Some(e) = errors.iter().find(|e| !matches!(e.kind, ErrorKind::Failed)) {
@@ -736,12 +750,25 @@ impl<'a> World<'a> {
                     left -= now;
                     stopped(&self.stop)?;
                 }
+                self.note_crossed()?;
             }
             Side::Sim { sim, .. } => {
                 for _ in 0..n {
                     sim.tick();
                     stopped(&self.stop)?;
                 }
+            }
+        }
+        Ok(())
+    }
+
+    /// Keeps the ids of what came out in another dimension of the game since this was last asked.
+    fn note_crossed(&mut self) -> Result<()> {
+        if let (Side::Game { server, .. }, true) = (&mut self.side, self.dimensions.len() > 1) {
+            let crossed = server.call("crossed", Value::Null)?;
+            let crossed = crossed.as_array().context("no list of what crossed")?;
+            if let Some(ids) = self.ids.crossed.back_mut() {
+                ids.extend(crossed.iter().filter_map(Value::as_u64));
             }
         }
         Ok(())
@@ -755,6 +782,7 @@ impl<'a> World<'a> {
             Side::Game { server, .. } => {
                 let sample = json!({ "area": area_list(area, o), "every": every, "nbt": full });
                 let r = server.call("tick", json!({ "n": n, "sample": sample }))?;
+                self.note_crossed()?;
                 r["samples"].as_array().context("no samples")?.iter().map(|s| seen_in_game(s, o)).collect()
             }
             Side::Sim { sim, .. } => {

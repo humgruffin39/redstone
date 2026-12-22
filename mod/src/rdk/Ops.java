@@ -87,6 +87,7 @@ final class Ops {
             case "clear" -> clear(req);
             case "watch" -> Trace.watch(req);
             case "trace" -> Trace.take();
+            case "crossed" -> Trace.takeCrossed();
             case "causes_start" -> Causes.start(req);
             case "causes_take" -> Causes.take();
             case "scheduled" -> Snapshots.scheduled(J.area(req.get("area")));
@@ -157,6 +158,7 @@ final class Ops {
         JsonElement speed = req.get("random_tick_speed");
         int n = speed == null || speed.isJsonNull() ? usualTickSpeed : speed.getAsInt();
         level.getGameRules().set(GameRules.RANDOM_TICK_SPEED, n, Rdk.server);
+        Trace.takeCrossed();
         try {
             Field counter = ServerLevel.class.getDeclaredField("ENTITY_COUNTER");
             counter.setAccessible(true);

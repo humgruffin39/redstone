@@ -593,6 +593,12 @@ impl Sim {
         self.next_entity = self.next_entity.max(id);
     }
 
+    /// The ids that the next entities to come out in another level take, in turn, each as
+    /// [`Sim::next_entity_id`] has it: whatever else the server makes draws from the same counter.
+    pub fn crossing_ids(&mut self, ids: impl IntoIterator<Item = u64>) {
+        self.crossing_ids = ids.into_iter().collect();
+    }
+
     /// `addFreshEntity` for an entity made earlier, holding the id it took then.
     pub(crate) fn add_entity_as(&mut self, uid: u64, kind: EntityKind, pos: [f64; 3], vel: [f64; 3]) -> usize {
         let random = self.new_entity_random();

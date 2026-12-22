@@ -298,6 +298,7 @@ impl Sim {
         swap(&mut self.ran, &mut o.ran);
         swap(&mut self.phase, &mut o.phase);
         swap(&mut self.next_entity, &mut o.next_entity);
+        swap(&mut self.crossing_ids, &mut o.crossing_ids);
         swap(&mut self.uuids, &mut o.uuids);
         swap(&mut self.sensor_range, &mut o.sensor_range);
         swap(&mut self.player_names, &mut o.player_names);

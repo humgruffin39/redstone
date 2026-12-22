@@ -546,6 +546,9 @@ fn matches_the_game(name: &str) {
     let mut world = World::game(&mut server, game_data(PROFILE).expect("game data"));
     let real = scenario.measure(&mut world);
     let (starts, ids, said) = (world.starts.clone(), std::mem::take(&mut world.ids), world.take_notes());
+    if ids.crossed.iter().any(|c| !c.is_empty()) {
+        println!("the game's entity ids: summoned {:?}, crossed {:?}", ids.summoned, ids.crossed);
+    }
     let took = started.elapsed().as_secs_f64();
     server.stop();
     let seed = std::env::var("RDK_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(1);

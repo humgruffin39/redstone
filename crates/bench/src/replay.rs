@@ -1,19 +1,19 @@
 //! The same steps on both sides, and how what they led to differs.
 
 use crate::world::within_height;
-use crate::{Done, Event, Mismatch, Op, Setup, Start, World, compare, slots_of};
+use crate::{Done, Event, Ids, Mismatch, Op, Setup, Start, World, compare, slots_of};
 use anyhow::{Context, Result};
 use rdk_core::{Area, Difference, Pos, Volume, diff};
 use rdk_sim::Dimension;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What a list of operations led to on one side.
 #[derive(Clone, Debug)]
 pub struct Replay {
     /// When it started, for the other side to start alike.
     pub start: Start,
-    /// The entity ids the game gave to what was summoned, for the simulator to give out too.
-    pub ids: VecDeque<u64>,
+    /// What the game gave out, for the simulator to give out too.
+    pub ids: Ids,
     pub done: Vec<Done>,
     pub events: Vec<Event>,
     /// The area of the setup at the end.
