@@ -76,17 +76,8 @@ pub struct RaidSeen {
 }
 
 enum Side<'a> {
-    Game {
-        server: &'a mut Server,
-        base: u64,
-    },
-    Sim {
-        sim: Box<Sim>,
-        seed: u64,
-        starts: VecDeque<Start>,
-        player: Option<u64>,
-        opener: Option<u64>,
-    },
+    Game { server: &'a mut Server, base: u64 },
+    Sim { sim: Box<Sim>, seed: u64, starts: VecDeque<Start>, player: Option<u64>, opener: Option<u64> },
 }
 
 /// A world on one of the two sides.
@@ -231,7 +222,8 @@ impl<'a> World<'a> {
                 if let Some(a) = self.last {
                     // Whatever flew or fell out of it goes too.
                     let far = Pos::new(64, 256, 64);
-                    server.call("remove", json!({ "area": area_list(Area::new(a.min - far, a.max + far), Pos::ZERO) }))?;
+                    server
+                        .call("remove", json!({ "area": area_list(Area::new(a.min - far, a.max + far), Pos::ZERO) }))?;
                     clear_all(server, Area::new(a.min - m, a.max + m), Pos::ZERO)?;
                 }
                 server.call("dimension", json!({ "dimension": setup.dimension.id() }))?;
@@ -375,7 +367,8 @@ impl<'a> World<'a> {
         let o = self.origin;
         Ok(match &mut self.side {
             Side::Game { server, .. } => {
-                let got = server.call("get", json!({ "area": area_list(Area::point(p), o), "block_entities": false }))?;
+                let got =
+                    server.call("get", json!({ "area": area_list(Area::point(p), o), "block_entities": false }))?;
                 short(got["palette"][0].as_str().context("no block in get")?)
             }
             Side::Sim { sim, .. } => short(sim.data().name(sim.get(p + o))),
@@ -787,7 +780,9 @@ impl<'a> World<'a> {
             // As `StructureTemplate.placeEntities`: a copy is an entity of its own, and what hangs
             // on a block hangs where it is put.
             m.remove("UUID");
-            if m.contains_key("block_pos") {
+            // `TileX` and the like are `block_pos` before 1.21.5.
+            let older = ["TileX", "TileY", "TileZ"].map(|k| m.remove(k).is_some()).contains(&true);
+            if older || m.contains_key("block_pos") {
                 let q = Pos::new(e.pos[0].floor() as i32, e.pos[1].floor() as i32, e.pos[2].floor() as i32) + o;
                 m.insert("block_pos".into(), Nbt::IntArray(rdk_core::nbt::IntArray::new(vec![q.x, q.y, q.z])));
             }
@@ -1077,4 +1072,26 @@ fn seen_in_sim(sim: &Sim, area: Area, o: Pos, full: bool) -> Vec<Seen> {
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `BlockAttachedEntity` reads `block_pos`, which files from before 1.21.5 do not have.
+    #[test]
+    fn an_item_frame_from_an_older_file_hangs_where_it_is_pasted() {
+        let data = crate::game_data("josanism").unwrap();
+        let mut v = Volume::new(Area::new(Pos::ZERO, Pos::new(1, 0, 0)));
+        v.set(Pos::ZERO, BlockState::new("stone"));
+        let tag = "{Facing:5b,TileX:812,TileY:70,TileZ:-33}";
+        let nbt = Some(rdk_core::nbt::from_snbt(tag).unwrap());
+        v.entities.push(rdk_core::Entity { id: "item_frame".into(), pos: [1.03125, 0.5, 0.5], uuid: None, nbt });
+        let mut w = World::sim(data, 1, Vec::new());
+        w.reset(&Setup::new((-3, 0, -3), (4, 4, 3))).unwrap();
+        assert_eq!(w.paste(&v).unwrap(), Vec::<String>::new());
+        w.tick(210).unwrap();
+        let left: Vec<String> = w.entities(v.area.grow(1)).unwrap().into_iter().map(|e| e.id).collect();
+        assert_eq!(left, ["item_frame"], "it stays on the stone");
+    }
 }

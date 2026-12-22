@@ -42,7 +42,10 @@ pub enum Op {
         strict: bool,
     },
     /// Places a block as a player does, then clicks it until it matches.
-    Place { at: Pos, state: String },
+    Place {
+        at: Pos,
+        state: String,
+    },
     /// Right-clicks a block with an empty hand or `item`.
     Use {
         at: Pos,
@@ -95,14 +98,25 @@ pub enum Op {
         creative: bool,
     },
     /// Opens a container's lid, as a player at its menu does.
-    Open { at: Pos },
-    Close { at: Pos },
+    Open {
+        at: Pos,
+    },
+    Close {
+        at: Pos,
+    },
     /// Runs a command with no relative place.
-    Command { cmd: String },
+    Command {
+        cmd: String,
+    },
     /// Lets the game run.
-    Tick { n: u32 },
+    Tick {
+        n: u32,
+    },
     /// Lets the game run until `check` holds, for at most `max` ticks.
-    Until { check: Check, max: u32 },
+    Until {
+        check: Check,
+        max: u32,
+    },
     /// Pastes a volume with no updates.
     #[serde(skip)]
     Paste(Arc<Volume>),
@@ -374,9 +388,9 @@ impl Watch {
 impl Kind {
     fn count(&self, w: &mut World) -> Result<u32> {
         Ok(match self {
-            Kind::Items { at, item, .. } => w
-                .block_tag(*at)?
-                .map_or(0, |t| slots_of(&t).iter().filter(|s| s.item == *item).map(|s| s.count).sum()),
+            Kind::Items { at, item, .. } => {
+                w.block_tag(*at)?.map_or(0, |t| slots_of(&t).iter().filter(|s| s.item == *item).map(|s| s.count).sum())
+            }
             Kind::Entities { id, item, area, .. } => {
                 let seen = w.entities(*area)?;
                 let here = seen.iter().filter(|e| e.id == *id);
@@ -396,9 +410,7 @@ impl Kind {
         Ok(match self {
             Kind::Block { at, want, negate } => want.matches(&BlockState::parse(&w.block(*at)?)?) != *negate,
             Kind::Changed { at, before } => w.block(*at)? != *before,
-            Kind::Items { min, max, .. } | Kind::Entities { min, max, .. } => {
-                (*min..=*max).contains(&self.count(w)?)
-            }
+            Kind::Items { min, max, .. } | Kind::Entities { min, max, .. } => (*min..=*max).contains(&self.count(w)?),
             Kind::Join { all, parts } => {
                 for p in parts {
                     if p.holds(w)? != *all {
@@ -415,15 +427,17 @@ impl Kind {
             Kind::Block { at, .. } => format!("{at} is {}", w.block(*at)?),
             Kind::Changed { at, before } => {
                 let now = w.block(*at)?;
-                if now == *before { format!("{at} is still {now}") } else { format!("{at} went from {before} to {now}") }
+                if now == *before {
+                    format!("{at} is still {now}")
+                } else {
+                    format!("{at} went from {before} to {now}")
+                }
             }
             Kind::Items { at, item, .. } => format!("{at} holds {} {item}", self.count(w)?),
             Kind::Entities { id, item, area, .. } => {
                 format!("{} {} in {area:?}", self.count(w)?, item.as_ref().unwrap_or(id))
             }
-            Kind::Join { parts, .. } => {
-                parts.iter().map(|p| p.found(w)).collect::<Result<Vec<_>>>()?.join("; ")
-            }
+            Kind::Join { parts, .. } => parts.iter().map(|p| p.found(w)).collect::<Result<Vec<_>>>()?.join("; "),
         })
     }
 }
@@ -553,7 +567,13 @@ impl World<'_> {
         })
     }
 
-    fn build(&mut self, at: Pos, legend: &BTreeMap<char, String>, layers: &[Vec<String>], strict: bool) -> Result<Done> {
+    fn build(
+        &mut self,
+        at: Pos,
+        legend: &BTreeMap<char, String>,
+        layers: &[Vec<String>],
+        strict: bool,
+    ) -> Result<Done> {
         let mut whole = BTreeMap::new();
         for (c, state) in legend {
             state_help(self.data(), state).map_err(|e| e.context(format!("legend `{c}`")))?;
@@ -621,7 +641,8 @@ impl World<'_> {
 
     fn set_slot(&mut self, p: Pos, slot: u32, item: &str, count: u32) -> Result<()> {
         let count = if count == 1 { String::new() } else { format!(" {count}") };
-        let said = self.tell(&format!("item replace block {} container.{slot} with {item}{count}", self.placed_at(p)))?;
+        let said =
+            self.tell(&format!("item replace block {} container.{slot} with {item}{count}", self.placed_at(p)))?;
         match said {
             Some(said) if self.is_sim() => bail!("slot {slot} at {p} cannot be set: {said}"),
             _ => Ok(()),
