@@ -417,7 +417,7 @@ impl<'a> World<'a> {
                     let id = sim.data().id_of(&BlockState::parse(state)?)?;
                     put_seen(sim, &mut self.seen, self.last, *p + o, id, o);
                     if !tag.is_empty() {
-                        sim.load_block_entity(*p + o, from_snbt(tag)?);
+                        sim.load_block_entity_in_level(*p + o, from_snbt(tag)?);
                         sim.block_entity_changed(*p + o);
                     }
                 }
@@ -860,7 +860,7 @@ impl<'a> World<'a> {
                         put_seen(sim, &mut self.seen, self.last, p + o, id, o);
                     }
                     if let Some(tag) = v.block_entities.get(&p) {
-                        sim.load_block_entity(p + o, tag.clone());
+                        sim.load_block_entity_in_level(p + o, tag.clone());
                         sim.block_entity_changed(p + o);
                     }
                 }

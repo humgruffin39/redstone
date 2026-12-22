@@ -138,3 +138,20 @@ fn hoppers_move_on_the_tick_after_a_record_ends() {
     ];
     assert_eq!(said, want);
 }
+
+/// `CommandBlockEntity.loadAdditional` calls `setAutomatic`, which schedules a tick for a repeating
+/// block pasted with `auto`; one pasted without it waits for power.
+#[test]
+fn a_pasted_automatic_command_block_runs_in_the_next_tick() {
+    use rdk_conform::bench::{Setup, at};
+    for auto in [false, true] {
+        let mut w = World::sim(game_data("josanism").expect("game data"), 1, Vec::new());
+        w.reset(&Setup::new((0, 0, 0), (3, 5, 3))).unwrap();
+        let tag = format!(r#"{{Command:"setblock ~ ~3 ~ stone",auto:{}b,TrackOutput:0b}}"#, u8::from(auto));
+        w.put(&[(at(1, 1, 1), "repeating_command_block[conditional=false,facing=east]", &tag)]).unwrap();
+        w.tick(2).unwrap();
+        let said: Vec<String> = w.changes().unwrap().iter().skip(1).map(|e| e.to_string()).collect();
+        let want: &[&str] = if auto { &["tick 1 block_tick (1, 4, 1): air -> stone"] } else { &[] };
+        assert_eq!(said, want);
+    }
+}

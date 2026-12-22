@@ -145,7 +145,7 @@ fn paste(sim: &mut Sim, setup: &[(i32, i32, i32, String)], block_entities: &[(i3
         let pos = Pos::new(*x, *y, *z) + ORIGIN;
         sim.put(pos, id);
         if let Some(b64) = tags.get(&(*x, *y, *z)) {
-            sim.load_block_entity(pos, decode_nbt(b64)?);
+            sim.load_block_entity_in_level(pos, decode_nbt(b64)?);
             sim.block_entity_changed(pos);
         }
     }

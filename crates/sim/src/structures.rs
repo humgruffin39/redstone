@@ -579,14 +579,23 @@ impl Sim {
             .any(|c| info.is_a(c))
     }
 
-    /// `BlockEntity.loadWithComponents` of a block entity already in the level: a structure
-    /// block's `updateBlockState` shows the mode it was given, and a command block may start.
+    /// [`Sim::load_block_entity_in_level`] of a tag that may say where it came from.
     pub(crate) fn load_block_entity_placed(&mut self, pos: Pos, mut tag: Map) {
         for k in ["id", "x", "y", "z"] {
             tag.remove(k);
         }
+        self.load_block_entity_in_level(pos, Nbt::Compound(tag));
+    }
+
+    /// `BlockEntity.loadWithComponents` of a block entity already in the level, as a paste does:
+    /// a structure block's `updateBlockState` shows the mode it was given, and a command block
+    /// may start. [`Sim::load_block_entity`] is one read before its chunk is in the level.
+    pub fn load_block_entity_in_level(&mut self, pos: Pos, tag: Nbt) {
+        if self.bes.get(pos).is_none() {
+            return;
+        }
         let was_auto = self.command_auto(pos);
-        self.load_block_entity(pos, Nbt::Compound(tag));
+        self.load_block_entity(pos, tag);
         let s = self.get(pos);
         if self.p.info(s).is_a("CommandBlock") {
             self.command_loaded(pos, was_auto);
