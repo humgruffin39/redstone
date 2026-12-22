@@ -1,13 +1,17 @@
 package rdk.causemixin;
 
 import java.util.ArrayDeque;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.redstone.CollectingNeighborUpdater;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Coerce;
+import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import rdk.Causes;
 
@@ -33,9 +37,9 @@ abstract class UpdaterMixin {
         @At(value = "INVOKE", target = ADD, shift = At.Shift.AFTER),
         @At(value = "INVOKE", target = PUSH, shift = At.Shift.AFTER)
     })
-    private void rdk$cause$updateQueued(CallbackInfo ci) {
+    private void rdk$cause$updateQueued(BlockPos pos, @Coerce Object update, CallbackInfo ci) {
         if (Causes.on) {
-            Causes.updateQueued(level, addedThisLayer.isEmpty() ? stack.peek() : addedThisLayer.getLast());
+            Causes.updateQueued(level, pos, addedThisLayer.isEmpty() ? stack.peek() : addedThisLayer.getLast());
         }
     }
 
@@ -57,6 +61,13 @@ abstract class UpdaterMixin {
     private void rdk$cause$updated(CallbackInfo ci) {
         if (Causes.on) {
             Causes.updated(level);
+        }
+    }
+
+    @Inject(method = "shapeUpdate", at = @At("HEAD"))
+    private void rdk$cause$shapeSent(Direction toward, BlockState state, BlockPos pos, BlockPos from, int flags, int limit, CallbackInfo ci) {
+        if (Causes.on) {
+            Causes.shapeSent(level, from);
         }
     }
 }

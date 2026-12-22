@@ -32,6 +32,16 @@ public final class CausesPlugin implements IMixinConfigPlugin {
         HOOKS.put("updateQueued", "neighbour and shape updates have no cause");
         HOOKS.put("update", "neighbour and shape updates are not told from direct changes");
         HOOKS.put("updated", "what follows an update is linked to it wrongly");
+        HOOKS.put("shapeSent", "shape updates are not linked to the block that sent them");
+        String told = "updates a block sends after it changed may be linked to what came before the change";
+        for (String h : new String[] {"removalTells", "removalTold", "shapesTold", "shapesDone", "outputTells", "outputTold"}) {
+            HOOKS.put(h, told);
+        }
+        HOOKS.put("wireSpeaks", "in the redstone experiment " + told);
+        HOOKS.put("wireSpoke", "in the redstone experiment " + told);
+        for (String h : new String[] {"dragonFight", "dragonFought", "raids", "raidsDone", "thunder", "thunderDone", "spawners", "spawnersDone", "playerTick", "playerTicked"}) {
+            HOOKS.put(h, "a part of the game's tick is not named as a cause");
+        }
         HOOKS.put("scheduled", "scheduled ticks have no cause");
         HOOKS.put("due", "scheduled ticks have no cause");
         HOOKS.put("blockTick", "scheduled block ticks are missing");
@@ -64,6 +74,9 @@ public final class CausesPlugin implements IMixinConfigPlugin {
         HOOKS.put("function", "functions are missing");
         if (FabricLoader.getInstance().isModLoaded("alternate-current")) {
             HOOKS.put("wireSet", "Alternate Current's wire changes are missing");
+            for (String h : new String[] {"wireTells", "wireTold", "wireShapes", "wireShaped"}) {
+                HOOKS.put(h, "what Alternate Current's wires tell their neighbours is not linked to the wire");
+            }
         }
     }
 
@@ -74,7 +87,12 @@ public final class CausesPlugin implements IMixinConfigPlugin {
         "net.minecraft.server.level.ServerPlayerGameMode",
         "net.minecraft.world.entity.player.Player",
         "net.minecraft.server.ServerFunctionManager",
+        "net.minecraft.world.level.redstone.ExperimentalRedstoneWireEvaluator",
+        "net.minecraft.world.entity.raid.Raids",
+        "net.minecraft.world.level.dimension.end.EnderDragonFight",
+        "net.minecraft.server.level.ServerPlayer",
         "alternate.current.wire.LevelHelper",
+        "alternate.current.wire.WireHandler",
     };
 
     /** Loads what the hooks sit in, so that {@link #missing} speaks of all of them. */

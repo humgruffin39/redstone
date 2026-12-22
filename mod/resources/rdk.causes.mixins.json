@@ -9,6 +9,8 @@
     "BlockEntityTickMixin",
     "BlockStateMixin",
     "CommandsMixin",
+    "DragonFightMixin",
+    "ExperimentalWireMixin",
     "FluidStateMixin",
     "FunctionsMixin",
     "GameModeMixin",
@@ -16,9 +18,12 @@
     "LevelMixin",
     "LevelTicksMixin",
     "PlayerMixin",
+    "PlayerTickMixin",
+    "RaidsMixin",
     "SectionMixin",
     "ServerLevelMixin",
     "UpdaterMixin",
+    "WireHandlerMixin",
     "WireMixin"
   ],
   "injectors": { "defaultRequire": 0 }

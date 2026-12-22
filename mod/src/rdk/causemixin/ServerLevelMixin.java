@@ -144,4 +144,32 @@ abstract class ServerLevelMixin {
             Causes.weatherDone(rdk$level());
         }
     }
+
+    @Inject(method = "tickThunder", at = @At("HEAD"))
+    private void rdk$cause$thunder(LevelChunk chunk, CallbackInfo ci) {
+        if (Causes.on) {
+            Causes.work(rdk$level(), BlockPos.ZERO, "thunder");
+        }
+    }
+
+    @Inject(method = "tickThunder", at = @At("RETURN"))
+    private void rdk$cause$thunderDone(LevelChunk chunk, CallbackInfo ci) {
+        if (Causes.on) {
+            Causes.worked(rdk$level());
+        }
+    }
+
+    @Inject(method = "tickCustomSpawners", at = @At("HEAD"))
+    private void rdk$cause$spawners(boolean enemies, CallbackInfo ci) {
+        if (Causes.on) {
+            Causes.work(rdk$level(), BlockPos.ZERO, "the spawners of patrols, phantoms, cats, sieges and traders");
+        }
+    }
+
+    @Inject(method = "tickCustomSpawners", at = @At("RETURN"))
+    private void rdk$cause$spawnersDone(boolean enemies, CallbackInfo ci) {
+        if (Causes.on) {
+            Causes.worked(rdk$level());
+        }
+    }
 }

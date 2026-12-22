@@ -40,12 +40,13 @@ public final class Causes {
     private static final int MOST = 2_000_000;
 
     private static final String ACTION = "action";
+    private static final String GAME = "game";
     private static final String DIRECT = "direct";
     private static final String NEIGHBOR = "neighbor";
     private static final String SHAPE = "shape";
 
     /** What a step is: how {@code a}, {@code b}, {@code n} and {@code m} of a {@link Node} read. */
-    private enum Kind { CHANGE, TICK, FLUID_TICK, EVENT, BLOCK_ENTITY, ENTITY, RANDOM_TICK, WEATHER, PLAYER, COMMAND }
+    private enum Kind { CHANGE, TICK, FLUID_TICK, EVENT, BLOCK_ENTITY, ENTITY, RANDOM_TICK, WEATHER, PLAYER, COMMAND, WORK }
 
     private static final class Node {
         int parent;
@@ -61,10 +62,31 @@ public final class Causes {
         int m;
     }
 
-    /** The step that work belongs to, or -1, and how the work was reached from it. */
+    /**
+     * The step that work belongs to, or -1, and how the work was reached from it. Without a step
+     * it tells why there is none.
+     */
     private record Link(int parent, String via) {
+        /** Done from outside. */
         static final Link NONE = new Link(-1, ACTION);
+        /** Done by the game's tick, in no step that is told. */
+        static final Link TICK = new Link(-1, GAME);
+        /** There before the recording began, or read from what was saved. */
+        static final Link UNKNOWN = new Link(-1, DIRECT);
+
+        static Link outside() {
+            return ACTION.equals(Rdk.phase) ? NONE : TICK;
+        }
     }
+
+    /** A block change a step made itself: its place and its step. */
+    private record Made(BlockPos pos, int step) {}
+
+    /** Where an update comes from, as far as it tells: around a place, from one, or to one. */
+    private enum From { AROUND, AT, TO }
+
+    /** How many of a step's latest changes are looked through for the one that sends an update. */
+    private static final int LOOKED_AT = 512;
 
     /** What the game is in the middle of. A step in {@code pending} is added once something comes of it. */
     private static final class Frame {
@@ -73,6 +95,10 @@ public final class Causes {
         Node pending;
         /** Belongs to whatever the frame below does. */
         boolean same;
+        /** Where in {@link #MADE} the changes begin that it makes itself. */
+        int from;
+        /** The block that tells its neighbours something in it. */
+        BlockPos speaker;
     }
 
     private record Change(long tick, String phase, BlockPos pos, BlockState from, BlockState to, int step) {}
@@ -82,6 +108,15 @@ public final class Causes {
     private static final List<Change> CHANGES = new ArrayList<>();
     private static final List<Frame> FRAMES = new ArrayList<>();
     private static int depth;
+    /**
+     * The changes the steps being worked on made themselves. A block often changes first and tells
+     * its neighbours after, when that change is over; its updates are linked to it through this.
+     */
+    private static final List<Made> MADE = new ArrayList<>();
+    /** One past the last one found, as a long list is told in the order it was made. */
+    private static int next;
+    /** The block that sent the shape update being queued. */
+    private static BlockPos shapeFrom;
 
     /** What queued work was queued by, until it runs. */
     private static final Map<Object, Link> UPDATES = new IdentityHashMap<>();
@@ -90,7 +125,7 @@ public final class Causes {
     private static final Map<BlockEntity, Link> BLOCK_ENTITIES = new IdentityHashMap<>();
     private static final Map<Entity, Link> ENTITIES = new IdentityHashMap<>();
     /** What the tick or event about to run was queued by. */
-    private static Link due = Link.NONE;
+    private static Link due = Link.UNKNOWN;
 
     private static ServerLevel level;
     private static Thread thread;
@@ -142,13 +177,14 @@ public final class Causes {
 
     private static void release() {
         FRAMES.clear();
-        depth = 0;
+        idle();
         UPDATES.clear();
         TICKS.clear();
         EVENTS.clear();
         BLOCK_ENTITIES.clear();
         ENTITIES.clear();
-        due = Link.NONE;
+        due = Link.UNKNOWN;
+        shapeFrom = null;
         writing = false;
     }
 
@@ -289,7 +325,7 @@ public final class Causes {
         Node o = new Node();
         o.parent = cause.parent;
         o.via = via == null ? cause.via : via;
-        o.after = via != null && cause.parent >= 0 && cause.via != DIRECT ? cause.via : null;
+        o.after = via != null && (cause.parent < 0 || cause.via != DIRECT) ? cause.via : null;
         o.tick = now();
         o.phase = Rdk.phase;
         o.kind = kind;
@@ -319,17 +355,88 @@ public final class Causes {
         f.link = Link.NONE;
         f.pending = null;
         f.same = false;
+        f.from = MADE.size();
+        f.speaker = null;
         return f;
+    }
+
+    /** Nothing is being worked on. */
+    private static void idle() {
+        depth = 0;
+        next = 0;
+        MADE.clear();
     }
 
     /** Leaves the innermost frame of this kind, and any inside it that something left open. */
     private static void pop(Object tag) {
         for (int i = depth - 1; i >= 0; i--) {
             if (FRAMES.get(i).tag == tag) {
+                for (int j = depth - 1; j >= i; j--) {
+                    Frame f = FRAMES.get(j);
+                    if (!f.same && MADE.size() > f.from) {
+                        MADE.subList(f.from, MADE.size()).clear();
+                    }
+                }
                 depth = i;
                 return;
             }
         }
+    }
+
+    private static boolean beside(BlockPos a, BlockPos b) {
+        return a.distManhattan(b) == 1;
+    }
+
+    /**
+     * What an update goes back to: the change of the block that sends it, when the current step
+     * made that change, and the current step otherwise. With several changes that may be the
+     * sender's it is the step that made them, so that no wrong block is named.
+     */
+    private static Link sender(From how, BlockPos pos) {
+        int from = 0;
+        BlockPos speaker = null;
+        for (int i = depth - 1; i >= 0; i--) {
+            Frame f = FRAMES.get(i);
+            if (!f.same) {
+                from = f.from;
+                break;
+            }
+            if (speaker == null) {
+                speaker = f.speaker;
+            }
+        }
+        int n = MADE.size();
+        if (n > from) {
+            int found = made(speaker != null ? speaker : pos, from);
+            if (found < 0 && speaker == null && how != From.AT) {
+                for (int i = n - 1; i >= Math.max(from, n - LOOKED_AT); i--) {
+                    if (beside(MADE.get(i).pos, pos)) {
+                        if (found < 0) {
+                            found = i;
+                        } else if (!MADE.get(i).pos.equals(MADE.get(found).pos)) {
+                            found = -1;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (found >= 0) {
+                next = found + 1;
+                return new Link(MADE.get(found).step, DIRECT);
+            }
+        }
+        return current();
+    }
+
+    /** The latest change at `pos` among those from `from` on, or -1. */
+    private static int made(BlockPos pos, int from) {
+        int n = MADE.size();
+        for (int i = n - 1; i >= Math.max(from, n - LOOKED_AT); i--) {
+            if (MADE.get(i).pos.equals(pos)) {
+                return i;
+            }
+        }
+        return next >= from && next < n && MADE.get(next).pos.equals(pos) ? next : -1;
     }
 
     /** The step that what happens now belongs to. */
@@ -339,13 +446,13 @@ public final class Causes {
             i--;
         }
         if (i < 0) {
-            return Link.NONE;
+            return Link.outside();
         }
         Frame f = FRAMES.get(i);
         if (f.pending != null) {
             int id = add(f.pending);
             if (id < 0) {
-                return Link.NONE;
+                return Link.outside();
             }
             f.pending = null;
             f.link = new Link(id, DIRECT);
@@ -355,13 +462,20 @@ public final class Causes {
 
     /** Begins work nothing else is in the middle of. */
     private static Frame root(Object tag) {
-        depth = 0;
+        idle();
         return push(tag);
     }
 
     /** Remembers what queued `work`, unless so much is waiting that the record has to end. */
     private static <K> void queue(Map<K, Link> waiting, K work) {
-        Link c = current();
+        queue(waiting, work, current());
+    }
+
+    private static <K> void queue(Map<K, Link> waiting, K work, Link c) {
+        // An update nothing recorded led to: what waits has to keep when that was.
+        if (c.parent < 0 && (c.via == NEIGHBOR || c.via == SHAPE)) {
+            c = Link.outside();
+        }
         if (waiting.size() >= limit) {
             stop("limit");
         }
@@ -375,7 +489,7 @@ public final class Causes {
         if (!here(l)) {
             return;
         }
-        depth = 0;
+        idle();
         if (l.tickRateManager().runsNormally() && Rdk.ticks - from >= ticks) {
             stop("ticks");
         }
@@ -383,7 +497,7 @@ public final class Causes {
 
     /** Called between ticks, before a request: whatever a failed one left open is over. */
     static void request() {
-        depth = 0;
+        idle();
     }
 
     /** `Level.setBlock` begins. */
@@ -411,7 +525,15 @@ public final class Causes {
         if (Thread.currentThread() == thread) {
             writing = false;
             if (l == level) {
+                int i = depth - 1;
+                while (i >= 0 && FRAMES.get(i).tag != Kind.CHANGE) {
+                    i--;
+                }
+                int id = i < 0 || FRAMES.get(i).same ? -1 : FRAMES.get(i).link.parent;
                 pop(Kind.CHANGE);
+                if (id >= 0) {
+                    MADE.add(new Made(NODES.get(id).pos, id));
+                }
             }
         }
     }
@@ -426,6 +548,9 @@ public final class Causes {
         Node n = id < 0 ? null : NODES.get(id);
         if (n == null || c.via != DIRECT || n.kind != Kind.CHANGE || !n.pos.equals(pos)) {
             id = add(node(c, null, Kind.CHANGE, pos, was, is, 0, 0));
+            if (on) {
+                MADE.add(new Made(pos.immutable(), id));
+            }
         }
         if (on) {
             CHANGES.add(new Change(now(), Rdk.phase, pos.immutable(), was, is, id));
@@ -451,16 +576,72 @@ public final class Causes {
     }
 
     /** `CollectingNeighborUpdater.addAndRun`: an update is queued. */
-    public static void updateQueued(Level l, Object update) {
+    public static void updateQueued(Level l, BlockPos pos, Object update) {
         if (here(l)) {
-            queue(UPDATES, update);
+            Link c = switch (update.getClass().getSimpleName()) {
+                case "ShapeUpdate" -> shapeFrom == null ? current() : sender(From.AT, shapeFrom);
+                case "MultiNeighborUpdate" -> sender(From.AROUND, pos);
+                default -> sender(From.TO, pos);
+            };
+            queue(UPDATES, update, c);
+        }
+    }
+
+    /** `CollectingNeighborUpdater.shapeUpdate`: the update queued next is from the block at `from`. */
+    public static void shapeSent(Level l, BlockPos from) {
+        if (here(l)) {
+            shapeFrom = from;
+        }
+    }
+
+    /** The block at `pos` tells its neighbours something, which the places of its updates do not show. */
+    public static void speaks(Object l, BlockPos pos) {
+        if (l == level && Thread.currentThread() == thread) {
+            Frame f = push(From.AT);
+            f.same = true;
+            f.speaker = pos.immutable();
+        }
+    }
+
+    public static void spoke(Object l) {
+        if (l == level && Thread.currentThread() == thread) {
+            pop(From.AT);
+        }
+    }
+
+    /** Alternate Current's wire at `pos` tells a neighbour at once, past the updater. */
+    public static void wireTells(Level l, BlockPos pos, boolean shape) {
+        if (here(l)) {
+            Link c = sender(From.AT, pos);
+            if (on) {
+                push(From.TO).link = new Link(c.parent, shape ? SHAPE : NEIGHBOR);
+            }
+        }
+    }
+
+    public static void wireTold(Level l) {
+        if (here(l)) {
+            pop(From.TO);
+        }
+    }
+
+    /** A part of the tick that belongs to no block or entity. */
+    public static void work(ServerLevel l, BlockPos pos, String name) {
+        if (here(l)) {
+            root(Kind.WORK).pending = node(Link.UNKNOWN, "work", Kind.WORK, pos, name, null, 0, 0);
+        }
+    }
+
+    public static void worked(ServerLevel l) {
+        if (here(l)) {
+            pop(Kind.WORK);
         }
     }
 
     /** An update, or one side of an update to all sides, is about to run. */
     public static void update(Level l, Object update) {
         if (here(l)) {
-            Link c = UPDATES.getOrDefault(update, Link.NONE);
+            Link c = UPDATES.getOrDefault(update, Link.UNKNOWN);
             push(UPDATES).link = new Link(c.parent, update.getClass().getSimpleName().equals("ShapeUpdate") ? SHAPE : NEIGHBOR);
         }
     }
@@ -493,7 +674,7 @@ public final class Causes {
     public static void due(LevelTicks<?> t, ScheduledTick<?> tick) {
         if (ours(t)) {
             Link c = TICKS.remove(tick);
-            due = c == null ? Link.NONE : c;
+            due = c == null ? Link.UNKNOWN : c;
         }
     }
 
@@ -511,7 +692,7 @@ public final class Causes {
 
     private static void begin(Kind kind, String via, BlockPos pos, Block block, int a, int b) {
         int id = add(node(due, via, kind, pos, block, null, a, b));
-        due = Link.NONE;
+        due = Link.UNKNOWN;
         if (on) {
             root(kind).link = new Link(id, DIRECT);
         }
@@ -543,7 +724,7 @@ public final class Causes {
     public static void eventDue(ServerLevel l, BlockEventData e) {
         if (here(l)) {
             Link c = EVENTS.remove(e);
-            due = c == null ? Link.NONE : c;
+            due = c == null ? Link.UNKNOWN : c;
         }
     }
 
@@ -567,7 +748,7 @@ public final class Causes {
 
     public static void blockEntityTick(BlockEntity be) {
         if (here(be.getLevel())) {
-            Link c = BLOCK_ENTITIES.getOrDefault(be, Link.NONE);
+            Link c = BLOCK_ENTITIES.getOrDefault(be, Link.UNKNOWN);
             root(Kind.BLOCK_ENTITY).pending = node(c, "block_entity", Kind.BLOCK_ENTITY, be.getBlockPos(), null, null, 0, 0);
         }
     }
@@ -588,7 +769,7 @@ public final class Causes {
     /** An entity's tick and its riders', which belong to it as they do in the simulator. */
     public static void entityTick(ServerLevel l, Entity e) {
         if (here(l)) {
-            Link c = ENTITIES.getOrDefault(e, Link.NONE);
+            Link c = ENTITIES.getOrDefault(e, Link.UNKNOWN);
             root(Kind.ENTITY).pending = node(c, "entity", Kind.ENTITY, e.blockPosition(), name(e), null, 0, 0);
         }
     }
@@ -606,7 +787,7 @@ public final class Causes {
     /** A chunk's random ticks and weather begin. */
     public static void chunkTick(ServerLevel l) {
         if (here(l)) {
-            depth = 0;
+            idle();
         }
     }
 
