@@ -155,7 +155,7 @@ fn contents_effects(contents: &Nbt) -> Vec<EffectInstance> {
             let Some(id) = effect_id(id) else { continue };
             let mut inst = EffectInstance::new(
                 id,
-                nbt_int(path(e, &["duration"])).unwrap_or(1),
+                nbt_int(path(e, &["duration"])).unwrap_or(0),
                 nbt_int(path(e, &["amplifier"])).unwrap_or(0),
             );
             inst.ambient = nbt_bool(path(e, &["ambient"]), false);
@@ -232,8 +232,7 @@ impl Sim {
     /// `i` (`indirectMagic(this, owner)`, 1), puts out the burning ones, then rehydrates the
     /// axolotls in the area.
     pub(crate) fn potion_affect_entities_around(&mut self, i: usize, stack: &Stack) {
-        let potion = potion_effects_id(stack);
-        if potion.as_deref() != Some("minecraft:water") {
+        if !crate::projectile::is_plain_water(stack) {
             return;
         }
         let area = grow(&self.entities[i].aabb(), 4.0, 2.0, 4.0);
@@ -310,7 +309,7 @@ impl Sim {
                     };
                     let mut n = EffectInstance::new(e.id, d, e.amplifier);
                     n.ambient = e.ambient;
-                    n.visible = e.visible;
+                    (n.visible, n.show_icon) = (e.visible, e.visible);
                     // `endsWithin(20)`.
                     if (d == -1 || d > 20) && self.entities[k].alive {
                         self.living_add_effect(k, n);
@@ -384,7 +383,7 @@ impl Sim {
         if !hatch {
             return;
         }
-        let pos = self.entities[i].pos;
+        let (pos, y_rot) = (self.entities[i].pos, self.entity_y_rot(i));
         let variant = match &self.entities[i].kind {
             EntityKind::Thrown { stack, .. } => self
                 .item_component(stack, "minecraft:chicken/variant")
@@ -395,7 +394,7 @@ impl Sim {
             let opts = crate::mob::MobOptions {
                 reason: None,
                 age: Some(-24000),
-                living: crate::living::LivingOptions { y_rot: Some(0.0), ..Default::default() },
+                living: crate::living::LivingOptions { y_rot: Some(y_rot), ..Default::default() },
                 ..Default::default()
             };
             let Some(uid) = self.summon_mob("minecraft:chicken", pos, &opts) else { return };
@@ -416,7 +415,7 @@ impl Sim {
     /// endermite and takes 5 `ender_pearl` damage; another owner keeps its rotation.
     pub(crate) fn ender_pearl_teleport(&mut self, i: usize) {
         let Some(o) = self.projectile_owner(i) else { return };
-        if !self.entity_is_alive(o) {
+        if !self.entity_is_alive(o) || self.is_living(o) && self.is_sleeping(o) {
             return;
         }
         let to = self.entities[i].old_pos;
@@ -425,7 +424,7 @@ impl Sim {
             let mite = self.entities[i].random.next_float() < 0.05f32;
             let p = self.entities[i].block_pos();
             self.chance(p, "an ender pearl brings an endermite or not, by chance");
-            if mite && self.rule_on("spawn_monsters", true) && self.difficulty_id() != 0 {
+            if mite && self.rule_on("spawn_mobs", true) && self.rule_on("spawn_monsters", true) && self.difficulty_id() != 0 {
                 let (y_rot, _) = (self.living(o).y_rot, self.living(o).x_rot);
                 let opts = crate::mob::MobOptions {
                     reason: None,
@@ -440,8 +439,18 @@ impl Sim {
                 self.entities[o].portal_cooldown = self.dimension_changing_delay(o);
             }
         }
-        self.set_entity_pos(o, to);
-        self.entities[o].vel = [0.0; 3];
+        let keeps = self.is_player(o);
+        let (y_rot, x_rot) = if keeps { (0.0, 0.0) } else { self.entity_rot(o) };
+        let to = crate::portal::Transition {
+            pos: to,
+            y_rot,
+            x_rot,
+            keeps: [false; 3],
+            keeps_y_rot: keeps,
+            keeps_x_rot: keeps,
+            keeps_delta: [false; 3],
+        };
+        self.teleport(o, &to, false);
         self.entities[o].fall_distance = 0.0;
         if self.is_living(o) {
             self.reset_impulse(o);
@@ -858,7 +867,7 @@ impl Sim {
     /// third at 1.5 with a spread of 10; then the sound's pitch unless it is silent. Returns the spit.
     pub fn mob_spit(&mut self, mob: usize, target: usize) -> usize {
         let p = self.entities[mob].pos;
-        let w = self.entities[mob].size().0 as f64 + 1.0;
+        let w = (self.entities[mob].size().0 + 1.0f32) as f64;
         let body = self.living(mob).y_body_rot * (std::f32::consts::PI / 180.0);
         let at = [
             p[0] - w * 0.5 * sin(body as f64) as f64,
@@ -967,20 +976,6 @@ impl Sim {
         }
         self.arrow_state_mut(i).weapon = weapon;
         true
-    }
-}
-
-/// The potion id of a stack's `minecraft:potion_contents`.
-fn potion_effects_id(stack: &Stack) -> Option<String> {
-    let c = stack.components.as_deref().and_then(|c| from_snbt(c).ok())?;
-    let id = |s: &str| if s.contains(':') { s.to_string() } else { format!("minecraft:{s}") };
-    match path(&c, &["minecraft:potion_contents"])? {
-        Nbt::String(s) => Some(id(s)),
-        v @ Nbt::Compound(_) => match path(v, &["potion"])? {
-            Nbt::String(s) => Some(id(s)),
-            _ => None,
-        },
-        _ => None,
     }
 }
 

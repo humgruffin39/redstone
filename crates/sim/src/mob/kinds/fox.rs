@@ -253,7 +253,9 @@ impl Sim {
         let Some(st) = st.filter(|s| s.count > 0) else { return };
         let p = self.entities[i].pos;
         let l = look_angle(self, i);
-        self.fox_drop([p[0] + l[0], p[1] + 1.0, p[2] + l[2]], st, 40);
+        let item = self.fox_drop([p[0] + l[0], p[1] + 1.0, p[2] + l[2]], st, 40);
+        // `setThrower(this)`.
+        self.set_owner_ref(item, Some(self.entities[i].uid));
     }
 
     /// `ItemStack.finishUsingItem` of the food in a fox's mouth: `Consumable.onConsume`'s

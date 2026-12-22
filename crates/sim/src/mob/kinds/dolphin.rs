@@ -99,6 +99,9 @@ fn throw_item(sim: &mut Sim, i: usize, stack: Stack) {
     let at = [sim.entities[i].pos[0], sim.eye_y(i) - 0.3f32 as f64, sim.entities[i].pos[2]];
     // `new ItemEntity(level, x, y, z, stack)` draws its own; `setPickUpDelay(40)`.
     let j = sim.spawn_item(at, stack, 40);
+    // `setThrower(Dolphin.this)`.
+    let thrower = sim.entities[i].uid;
+    sim.set_owner_ref(j, Some(thrower));
     // RANDOM: `Dolphin.this.random.nextFloat() * (float) (Math.PI * 2)`, then
     // `0.02F * Dolphin.this.random.nextFloat()`.
     let r = &mut sim.entities[i].random;

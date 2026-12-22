@@ -154,7 +154,7 @@ pub struct Entity {
     pub(crate) portal_cooldown: i32,
     pub(crate) portal: Option<crate::portal::Process>,
     /// `yRot` and `xRot` as they were set, but for what a living entity, a boat and a minecart keep
-    /// themselves. A flying projectile's do not follow its flight.
+    /// themselves. Of the projectiles in flight only thrown items turn with their movement.
     pub(crate) rot: [f32; 2],
     /// `ItemEntity.target`: the only player who may pick the item up, if any.
     pub(crate) target: Option<u64>,
@@ -657,12 +657,19 @@ impl Sim {
         }
     }
 
-    /// `Level.getEntities` over a box: living entities whose box meets it, in the game's order.
+    /// `Level.getEntities` over a box: the entities whose box meets it, in the game's order.
+    /// `EntitySectionStorage.forEachAccessibleNonEmptySection` looks in the sections up to 2
+    /// blocks across and 4 below it, so a large entity that stands further off is not found.
     pub(crate) fn entities_in(&self, area: &Aabb, keep: impl Fn(&Entity) -> bool) -> Vec<usize> {
+        let low = section_of([area[0] - 2.0, area[1] - 4.0, area[2] - 2.0]);
+        let high = section_of([area[3] + 2.0, area[4], area[5] + 2.0]);
+        let searched = |(x, y, z): (i32, i32, i32)| {
+            (low.0..=high.0).contains(&x) && (low.1..=high.1).contains(&y) && (low.2..=high.2).contains(&z)
+        };
         let mut out: Vec<usize> = (0..self.entities.len())
             .filter(|&i| {
                 let e = &self.entities[i];
-                e.alive && intersects(&e.aabb(), area) && keep(e)
+                e.alive && intersects(&e.aabb(), area) && searched(section_of(e.pos)) && keep(e)
             })
             .collect();
         out.sort_by_key(|&i| {

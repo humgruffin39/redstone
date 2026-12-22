@@ -77,19 +77,20 @@ impl Sim {
     /// nothing), then `handlePunch`'s swing, which starts the attack strength again. False when
     /// no attack was made.
     pub fn player_attack(&mut self, player: u64, target: u64) -> bool {
-        let (Some(i), Some(j)) = (self.index_of(player), self.index_of(target)) else { return false };
+        let (Some(i), Some((j, part))) = (self.index_of(player), self.entity_or_part(target)) else { return false };
         if !self.is_player(i) || !self.entities[i].alive || self.is_spectator(i) || i == j {
             return false;
         }
         let main = self.living(i).item(Slot::MainHand).cloned().filter(|s| s.count > 0);
         let mut attacked = false;
-        if self.border.contains_block(self.entities[j].block_pos()) && self.within_attack_range(i, main.as_ref(), &self.entities[j].aabb(), 3.0) {
+        let at = crate::projectile::containing(self.spot_of(j, part));
+        if self.border.contains_block(at) && self.within_attack_range(i, main.as_ref(), &self.box_of(j, part), 3.0) {
             if main.as_ref().is_some_and(|m| self.piercing_weapon(m).is_some()) {
                 // A spear hits only by its thrust: see [`Sim::player_stab`].
             } else if matches!(self.entities[j].kind, EntityKind::Item { .. } | EntityKind::ExperienceOrb { .. }) {
                 // The game disconnects a client that attacks these.
             } else if !self.cannot_attack_with_item(i, 5) {
-                self.player_attack_entity(i, j);
+                self.striking(j, part, |s| s.player_attack_entity(i, j));
                 attacked = true;
             }
         }
@@ -119,7 +120,7 @@ impl Sim {
         falling
             && !self.on_climbable(i)
             && !self.living(i).has_effect("minecraft:blindness")
-            && self.is_living(j)
+            && self.strikes_living(j)
             && !sprinting
     }
 
@@ -274,7 +275,7 @@ impl Sim {
         let Some(t) = self.index_of(target) else { return };
         let ratio = self.living(i).attributes.value("minecraft:sweeping_damage_ratio") as f32;
         let sweep = 1.0 + ratio * damage;
-        let b = self.entities[t].aabb();
+        let b = self.struck_part(t).map_or(self.entities[t].aabb(), |p| p.aabb());
         let area = [b[0] - 1.0, b[1] - 0.25, b[2] - 1.0, b[3] + 1.0, b[4] + 0.25, b[5] + 1.0];
         let me = self.entities[i].pos;
         let near = self.entities_in(&area, |e| matches!(e.kind, EntityKind::Living(_)) && e.alive);

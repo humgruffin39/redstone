@@ -121,14 +121,26 @@ pub(crate) struct BlockHit {
     pub(crate) border: bool,
 }
 
+/// What a projectile may hit: an entity, and which part of it if it is a dragon.
+type Target = (usize, Option<usize>);
+
 /// A `HitResult` of a projectile's move: a block (or a miss), or an entity and where it was met.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Hit {
     Block(BlockHit),
     Entity(usize, [f64; 3]),
+    /// A dragon and which of its parts.
+    Part(usize, usize, [f64; 3]),
 }
 
 impl Hit {
+    fn on(target: Target, loc: [f64; 3]) -> Hit {
+        match target {
+            (j, None) => Hit::Entity(j, loc),
+            (j, Some(part)) => Hit::Part(j, part, loc),
+        }
+    }
+
     pub(crate) fn miss(&self) -> bool {
         matches!(self, Hit::Block(b) if b.miss)
     }
@@ -136,7 +148,7 @@ impl Hit {
     pub(crate) fn loc(&self) -> [f64; 3] {
         match self {
             Hit::Block(b) => b.loc,
-            Hit::Entity(_, l) => *l,
+            Hit::Entity(_, l) | Hit::Part(_, _, l) => *l,
         }
     }
 }
@@ -327,6 +339,30 @@ fn potion_of(stack: &Stack) -> (Option<String>, bool) {
         }
         _ => (None, false),
     }
+}
+
+/// `yRot` and `xRot` along movement `v`, as `Projectile.shoot` and `updateRotation` work them out.
+fn movement_rotation(v: [f64; 3]) -> [f32; 2] {
+    let degrees = |y: f64, x: f64| (crate::minecart::atan2(y, x) * 180.0 / std::f32::consts::PI as f64) as f32;
+    [degrees(v[0], v[2]), degrees(v[1], (v[0] * v[0] + v[2] * v[2]).sqrt())]
+}
+
+/// `Projectile.lerpRotation`'s turns: `from` brought within half a turn of `to`.
+fn nearest_turn(mut from: f32, to: f32) -> f32 {
+    while to - from < -180.0 {
+        from -= 360.0;
+    }
+    while to - from >= 180.0 {
+        from += 360.0;
+    }
+    from
+}
+
+/// `PotionContents.is(tag)` of the potion tags, which all hold only `minecraft:water`; custom
+/// effects make it false.
+pub(crate) fn is_plain_water(stack: &Stack) -> bool {
+    let (potion, custom) = potion_of(stack);
+    !custom && potion.as_deref() == Some("minecraft:water")
 }
 
 /// `PotionContents.hasEffects`: the potions without effects are water and the three bases.
@@ -552,6 +588,7 @@ impl Sim {
         if let EntityKind::Arrow { life, .. } = &mut self.entities[i].kind {
             *life = 0;
         }
+        self.entities[i].rot = movement_rotation(self.entities[i].vel);
     }
 
     // Ticking.
@@ -560,6 +597,9 @@ impl Sim {
     pub(crate) fn projectile_tick(&mut self, i: usize) {
         match self.entities[i].kind {
             EntityKind::Arrow { .. } => self.arrow_tick(i),
+            EntityKind::Thrown { what: Throwable::EnderPearl, .. } if self.pearl_vanishes(i) => {
+                self.entities[i].alive = false;
+            }
             EntityKind::Thrown { .. } => self.throwable_tick(i),
             EntityKind::SmallFireball { .. }
             | EntityKind::WindCharge { .. }
@@ -573,6 +613,13 @@ impl Sim {
             EntityKind::FishingBobber(_) => self.bobber_tick(i),
             _ => {}
         }
+    }
+
+    /// Whether `ThrownEnderpearl.tick` discards pearl `i`: its owner is a dead player
+    /// (`findOwnerIncludingDeadPlayer`) and `ender_pearls_vanish_on_death` is on.
+    fn pearl_vanishes(&self, i: usize) -> bool {
+        let owner = self.entities[i].owner.and_then(|u| self.find_entity(u));
+        owner.is_some_and(|o| self.is_player(o) && !self.entity_is_alive(o)) && self.rule_on("ender_pearls_vanish_on_death", true)
     }
 
     /// `Projectile.tick`: the game event of being shot the first time (`hasBeenShot`, which a
@@ -837,8 +884,8 @@ impl Sim {
                 _ => self.arrow_entity_hits(i, initial, block.loc),
             };
             hits.sort_by(|a, b| {
-                let da = dist_sqr(initial, self.entities[a.0].pos);
-                let db = dist_sqr(initial, self.entities[b.0].pos);
+                let da = dist_sqr(initial, self.spot_of(a.0.0, a.0.1));
+                let db = dist_sqr(initial, self.spot_of(b.0.0, b.0.1));
                 da.total_cmp(&db)
             });
             let next = hits.first().map_or(block.loc, |h| h.1);
@@ -856,8 +903,8 @@ impl Sim {
                 // `hitTargetsOrDeflectSelf`, until it is gone or deflected; a piercing arrow that
                 // was not deflected looks again from where it is.
                 let mut deflection = Deflection::None;
-                for (j, loc) in hits {
-                    deflection = self.hit_target_or_deflect(i, Hit::Entity(j, loc));
+                for (target, loc) in hits {
+                    deflection = self.hit_target_or_deflect(i, Hit::on(target, loc));
                     if !self.entities[i].alive || deflection != Deflection::None {
                         break;
                     }
@@ -901,6 +948,12 @@ impl Sim {
         let hit = self.hit_on_move_vector(i);
         let to = if hit.miss() { add(self.entities[i].pos, self.entities[i].vel) } else { hit.loc() };
         self.set_entity_pos(i, to);
+        // `updateRotation`: a fifth of the way to the movement's from the tick's first rotation.
+        let to = movement_rotation(self.entities[i].vel);
+        for (rot, to) in self.entities[i].rot.iter_mut().zip(to) {
+            let from = nearest_turn(*rot, to);
+            *rot = from + 0.2f32 * (to - from);
+        }
         self.projectile_effects(i);
         self.projectile_base_tick(i);
         if !hit.miss() && self.entities[i].alive {
@@ -1282,9 +1335,25 @@ impl Sim {
     }
 
     /// `level.getEntities(source, area, canHitEntity)`.
-    pub(crate) fn hit_candidates(&self, i: usize, area: &Aabb) -> Vec<usize> {
+    fn hit_candidates(&self, i: usize, area: &Aabb) -> Vec<Target> {
         let found = self.entities_in(area, |_| true);
-        found.into_iter().filter(|&j| self.can_hit_entity(i, j)).collect()
+        let mut out: Vec<Target> = found.into_iter().filter(|&j| self.can_hit_entity(i, j)).map(|j| (j, None)).collect();
+        for (j, k) in self.dragon_parts_in(area, None) {
+            // A part is on no vehicle, so it is never its owner's own; a fishing bobber, which
+            // could not follow it, passes it by.
+            let hittable = match &self.entities[i].kind {
+                EntityKind::FishingBobber(_) => false,
+                EntityKind::Arrow { extra, .. } => {
+                    let id = self.dragon_part_id(j, k);
+                    extra.pierce_ignore.as_ref().is_none_or(|ids| !ids.contains(&id))
+                }
+                _ => true,
+            };
+            if hittable {
+                out.push((j, Some(k)));
+            }
+        }
+        out
     }
 
     /// `ProjectileUtil.getHitResultOnMoveVector` with `ClipContext.Block.COLLIDER`.
@@ -1299,17 +1368,17 @@ impl Sim {
         }
         let area = inflate(&expand_towards(&b, delta), 1.0);
         match self.entity_hit_result(i, from, to, &area, margin) {
-            Some((j, loc)) => Hit::Entity(j, loc),
+            Some((target, loc)) => Hit::on(target, loc),
             None => Hit::Block(block),
         }
     }
 
     /// `ProjectileUtil.getEntityHitResult`: the nearest entity the segment meets.
-    fn entity_hit_result(&self, i: usize, from: [f64; 3], to: [f64; 3], area: &Aabb, margin: f32) -> Option<(usize, [f64; 3])> {
+    fn entity_hit_result(&self, i: usize, from: [f64; 3], to: [f64; 3], area: &Aabb, margin: f32) -> Option<(Target, [f64; 3])> {
         let mut nearest = f64::MAX;
         let mut found = None;
         for j in self.hit_candidates(i, area) {
-            let b = inflate(&self.entities[j].aabb(), margin as f64);
+            let b = inflate(&self.box_of(j.0, j.1), margin as f64);
             if let Some(loc) = crate::inside::clip(&b, from, to) {
                 let dd = dist_sqr(from, loc);
                 if dd < nearest {
@@ -1323,14 +1392,14 @@ impl Sim {
 
     /// `AbstractArrow.findHitEntities`: `ProjectileUtil.getManyEntityHitResult` without the
     /// entities the start is in and with the outside hit kept.
-    fn arrow_entity_hits(&self, i: usize, from: [f64; 3], to: [f64; 3]) -> Vec<(usize, [f64; 3])> {
+    fn arrow_entity_hits(&self, i: usize, from: [f64; 3], to: [f64; 3]) -> Vec<(Target, [f64; 3])> {
         let e = &self.entities[i];
         let margin = compute_margin(e.ticks);
         let area = inflate(&expand_towards(&e.aabb(), e.vel), 1.0);
         let ctx = self.coll_ctx(i);
         let mut out = Vec::new();
         for j in self.hit_candidates(i, &area) {
-            let b = self.entities[j].aabb();
+            let b = self.box_of(j.0, j.1);
             if let Some(loc) = crate::inside::clip(&b, from, to) {
                 out.push((j, loc));
             } else if margin > 0.0 || margin.is_nan() {
@@ -1356,6 +1425,9 @@ impl Sim {
     /// bobbers bounce off the world border (`shouldBounceOnWorldBorder`). Returns the deflection.
     pub(crate) fn hit_target_or_deflect(&mut self, i: usize, hit: Hit) -> Deflection {
         match hit {
+            Hit::Part(j, part, loc) => {
+                return self.striking(j, Some(part), |s| s.hit_target_or_deflect(i, Hit::Entity(j, loc)));
+            }
             Hit::Entity(j, _) => {
                 let d = self.entity_deflection(j, i);
                 if d != Deflection::None {
@@ -1462,6 +1534,9 @@ impl Sim {
     fn on_hit(&mut self, i: usize, hit: Hit) {
         let me = Some(Source::Entity(self.entities[i].uid));
         match hit {
+            Hit::Part(j, part, loc) => {
+                return self.striking(j, Some(part), |s| s.on_hit(i, Hit::Entity(j, loc)));
+            }
             Hit::Entity(j, loc) => {
                 if self.entity_type_is(j, "minecraft:redirectable_projectile") {
                     self.redirected(i, j);
@@ -1524,7 +1599,7 @@ impl Sim {
                 // `awardWithDirection`: off the face hit, or back the way it came.
                 let (loc, dir) = match hit {
                     Hit::Block(b) => (b.loc, step(b.dir)),
-                    Hit::Entity(_, loc) => (loc, scale(self.entities[i].vel, -1.0)),
+                    Hit::Entity(..) | Hit::Part(..) => (hit.loc(), scale(self.entities[i].vel, -1.0)),
                 };
                 self.award_experience_toward(loc, dir, amount);
             }
@@ -1541,7 +1616,8 @@ impl Sim {
                 if potion_has_effects(&stack) {
                     if what == Some(Throwable::LingeringPotion) {
                         let cloud_at = match hit {
-                            Hit::Entity(j, _) => self.entities[j].pos,
+                            Hit::Entity(j, _) => self.struck_part(j).map_or(self.entities[j].pos, |p| p.pos),
+                            Hit::Part(j, part, _) => self.spot_of(j, Some(part)),
                             Hit::Block(_) => self.entities[i].pos,
                         };
                         // `cloud.setOwner(owner)` when it is living.
@@ -1728,7 +1804,7 @@ impl Sim {
     /// `LivingEntity.setLastHurtMob(target)` of a mob or a player: the target if living, else
     /// none, and the time.
     pub(crate) fn set_last_hurt_mob(&mut self, o: usize, target: usize) {
-        let uid = self.is_living(target).then(|| self.entities[target].uid);
+        let uid = self.strikes_living(target).then(|| self.entities[target].uid);
         let ticks = self.entities[o].ticks;
         if self.is_mob(o) {
             let m = self.mob_mut(o);
@@ -1791,7 +1867,7 @@ impl Sim {
         let mut damage = ceil((pow as f64 * arrow_damage).clamp(0.0, 2.147483647E9));
         let pierce = self.arrow_state(i).pierce_level;
         if pierce > 0 {
-            let uid = self.entities[j].uid;
+            let uid = self.struck_part(j).map_or(self.entities[j].uid, |p| p.id);
             let st = self.arrow_state_mut(i);
             st.pierced_killed.get_or_insert_with(Vec::new);
             let ignore = st.pierce_ignore.get_or_insert_with(Vec::new);
@@ -1818,7 +1894,7 @@ impl Sim {
             self.ignite(j, 100);
         }
         if self.hurt_with(j, &src, damage as f32) {
-            if self.is_living(j) {
+            if self.strikes_living(j) {
                 if pierce == 0 {
                     // `setArrowCount(getArrowCount() + 1)`.
                     self.living_mut(j).arrows += 1;
@@ -1916,7 +1992,7 @@ impl Sim {
                 }
                 self.put_arrow_weapon(i, Some(left));
             }
-            if self.is_living(j) {
+            if self.strikes_living(j) {
                 self.arrow_knockback(i, j, &src);
             }
         }
@@ -1979,16 +2055,16 @@ impl Sim {
             EntityKind::Thrown { what, .. } => {
                 self.projectile_hit_block(i, b);
                 let water = match &self.entities[i].kind {
-                    EntityKind::Thrown { stack, .. } => potion_of(stack).0.as_deref() == Some("minecraft:water"),
+                    EntityKind::Thrown { stack, .. } => is_plain_water(stack),
                     _ => false,
                 };
                 // `AbstractThrownPotion.onHitBlock`: water (`minecraft:douses_fire`) puts out fire.
                 if matches!(what, Throwable::SplashPotion | Throwable::LingeringPotion) && water {
                     let at = b.pos.offset(b.dir);
-                    self.douse_fire(at);
-                    self.douse_fire(at.offset(b.dir.opposite()));
+                    self.douse_fire(i, at);
+                    self.douse_fire(i, at.offset(b.dir.opposite()));
                     for d in Dir::HORIZONTAL {
-                        self.douse_fire(at.offset(d));
+                        self.douse_fire(i, at.offset(d));
                     }
                 }
             }
@@ -2044,18 +2120,22 @@ impl Sim {
         }
     }
 
-    /// `AbstractThrownPotion.douseFire`.
-    fn douse_fire(&mut self, pos: Pos) {
+    /// `AbstractThrownPotion.douseFire` of potion `i`.
+    fn douse_fire(&mut self, i: usize, pos: Pos) {
         let s = self.get(pos);
         let info = self.p.info(s);
         let lit = self.p.data.get(s, "lit") == Some("true");
         if info.has_tag("minecraft:fire") {
-            self.destroy_block(pos, false, crate::level::UPDATE_LIMIT);
+            let potion = Source::Entity(self.entities[i].uid);
+            self.destroy_block_by(pos, false, Some(potion), crate::level::UPDATE_LIMIT);
         } else if lit && (info.has_tag("minecraft:candles") || info.has_tag("minecraft:candle_cakes")) {
             // `AbstractCandleBlock.extinguish`.
-            self.set_block(pos, self.p.data.with(s, "lit", "false"), 11);
+            self.extinguish(pos, s);
+            self.game_event_at(GameEvent::BlockChange, pos, Context::default());
         } else if lit && info.has_tag("minecraft:campfires") {
-            // `CampfireBlock.douse` only sends a game event.
+            // `CampfireBlock.douse`, before the block changes.
+            let owner = self.projectile_owner(i).map(|o| Source::Entity(self.entities[o].uid));
+            self.game_event_at(GameEvent::BlockChange, pos, Context::source(owner));
             self.set_block(pos, self.p.data.with(s, "lit", "false"), crate::level::flag::ALL);
         }
     }

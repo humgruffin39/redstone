@@ -3,8 +3,10 @@
 //! test), not recorded from a running game.
 
 use rdk_core::data::{GameData, StateId};
+use rdk_core::nbt::from_snbt;
 use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::mob::kinds::{DragonPhase, progress_aabb};
+use rdk_sim::world::Stack;
 use rdk_sim::{EntityKind, MobOptions, Pickup, PlayerOptions, Rules, Sim, SpawnReason};
 use std::sync::{Arc, OnceLock};
 
@@ -543,4 +545,86 @@ fn a_sitting_dragon_s_breath_hurts() {
     t.until(140, |t| t.sim.dragon_phase(d) != Some(DragonPhase::SittingFlaming)).expect("the next phase");
     t.sim.run(1);
     assert!(cloud(&t).is_none());
+}
+
+// The dragon's parts, which are struck in its place.
+
+fn part(t: &T, dragon: u64, k: usize) -> ([f64; 6], u64) {
+    let p = &t.sim.dragon_parts(dragon)[k];
+    (p.aabb(), p.id)
+}
+
+/// `Player.attack` on an `EnderDragonPart`: a fist's 1 hurts in full at the head and as
+/// `1 / 4 + min(1, 1)` at a wing.
+#[test]
+fn a_player_hits_the_part_it_aims_at() {
+    for (k, harm) in [(0, 1.0), (6, 1.25)] {
+        let mut t = T::new();
+        let d = t.summon("ender_dragon", [0.5, 1.0, 0.5]);
+        t.sim.dragon_set_phase(d, DragonPhase::SittingScanning);
+        t.sim.run(2);
+        let (b, id) = part(&t, d, k);
+        let p = t.sim.add_player([b[0], b[4], b[2]], &PlayerOptions::default());
+        t.sim.run(1);
+        let before = t.health(d);
+        t.sim.living_by_id_mut(p).unwrap().player.as_mut().unwrap().attack_strength_ticker = 100;
+        assert!(t.sim.player_attack(p, id));
+        assert_eq!(before - t.health(d), harm, "part {k}");
+    }
+}
+
+/// `ProjectileUtil.getEntityHitResult` finds the parts, which are not living: an arrow hurts the
+/// dragon and does not stick in it.
+#[test]
+fn an_arrow_hits_a_part_of_the_dragon() {
+    let mut t = T::new();
+    let p = t.sim.add_player([30.5, 1.0, 0.5], &PlayerOptions::default());
+    let d = t.summon("ender_dragon", [0.5, 60.0, 0.5]);
+    t.sim.dragon_set_phase(d, DragonPhase::HoldingPattern);
+    t.sim.run(5);
+    let (b, _) = part(&t, d, 2);
+    let above = [(b[0] + b[3]) / 2.0, b[4] + 1.5, (b[2] + b[5]) / 2.0];
+    let arrow = Stack { item: "minecraft:arrow".into(), count: 1, max: 64, components: None };
+    let arrow = t.sim.summon_projectile(arrow, above, [0.0, -3.0, 0.0], Some(p)).unwrap();
+    t.sim.run(1);
+    assert!(!t.sim.entities().iter().any(|e| e.uid == arrow && e.alive));
+    // `ceil(3 * 2) = 6` to the body.
+    assert_eq!(t.health(d), 200.0 - (6.0 / 4.0 + 1.0));
+    assert_eq!(t.sim.living_by_id(d).unwrap().arrows, 0);
+}
+
+/// `ServerExplosion.hurtEntities` reaches a part though the dragon itself stands too far off.
+#[test]
+fn an_explosion_hurts_the_dragon_by_a_part() {
+    let mut t = T::new();
+    let d = t.summon("ender_dragon", [0.5, 60.0, 0.5]);
+    t.sim.dragon_set_phase(d, DragonPhase::SittingScanning);
+    t.sim.run(2);
+    let (b, _) = part(&t, d, 0);
+    let head = [(b[0] + b[3]) / 2.0, b[1], (b[2] + b[5]) / 2.0];
+    let at = t.pos(d);
+    let out = [head[0] - at[0], head[2] - at[2]];
+    let len = (out[0] * out[0] + out[1] * out[1]).sqrt();
+    let far = [at[0] + out[0] / len * 9.5, head[1], at[2] + out[1] / len * 9.5];
+    t.sim.summon_tnt(far, [0.0; 3], 1, 5000);
+    t.sim.run(1);
+    assert!(t.health(d) < 200.0);
+}
+
+/// `EntitySectionStorage.forEachAccessibleNonEmptySection`: a search looks in the sections up to
+/// 2 blocks across from its box, so one beside a huge slime misses it when it stands in a
+/// section further off.
+#[test]
+fn a_search_misses_a_huge_slime_in_a_far_section() {
+    for (x, hit) in [(1.0, false), (9.0, true)] {
+        let mut t = T::new();
+        let tag = from_snbt("{id:\"minecraft:slime\",Size:19,NoAI:1b}").unwrap();
+        let slime = t.sim.load_entity(&tag, Some([x, 1.0, 0.5])).unwrap();
+        assert!((t.aabb(slime)[0] - (x - 5.2)).abs() < 0.01);
+        let arrow = Stack { item: "minecraft:arrow".into(), count: 1, max: 64, components: None };
+        let before = t.health(slime);
+        t.sim.summon_projectile(arrow, [x - 5.5, 4.0, 0.5], [0.8, 0.0, 0.0], None).unwrap();
+        t.sim.run(1);
+        assert_eq!(t.health(slime) < before, hit, "standing at {x}");
+    }
 }

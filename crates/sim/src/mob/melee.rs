@@ -189,7 +189,8 @@ impl Sim {
     }
 
     /// `ProjectileUtil.getHitEntitiesAlong(attacker, range, canHitEntity, COLLIDER)`: everything
-    /// between the weapon's reaches along the attacker's look, up to the first block.
+    /// between the weapon's reaches along the attacker's look, up to the first block, by id; the
+    /// parts of dragons have their own.
     fn hit_entities_along(&self, i: usize, r: AttackRange) -> Vec<u64> {
         let l = self.living(i);
         let look = crate::shooter::view_vector(l.x_rot, l.y_head_rot);
@@ -214,11 +215,12 @@ impl Sim {
             if k < 3 { from[k].min(to[k]) - half - 1.0 } else { from[k - 3].max(to[k - 3]) + half + 1.0 }
         });
         let mut out = Vec::new();
-        for j in self.entities_in(&area, |_| true) {
-            if j == i || !self.can_be_stabbed(i, j) {
-                continue;
-            }
-            let b = self.entities[j].aabb();
+        let mut found = self.entities_in(&area, |_| true);
+        found.retain(|&j| j != i && self.can_be_stabbed(i, j));
+        let found = found.into_iter().map(|j| (self.entities[j].uid, self.entities[j].aabb()));
+        let parts = self.dragon_parts_in(&area, Some(i)).into_iter();
+        let parts = parts.map(|(j, k)| (self.dragon_part_id(j, k), self.box_of(j, Some(k))));
+        for (id, b) in found.chain(parts) {
             let inside = (0..3).all(|k| from[k] >= b[k] && from[k] < b[k + 3]);
             let hit = inside || crate::inside::clip(&b, from, to).is_some() || r.margin > 0.0 && {
                 let m = r.margin as f64;
@@ -233,7 +235,7 @@ impl Sim {
                 })
             };
             if hit {
-                out.push(self.entities[j].uid);
+                out.push(id);
             }
         }
         out
@@ -265,8 +267,8 @@ impl Sim {
         let damage = self.living(i).attributes.value("minecraft:attack_damage") as f32;
         let range = self.attack_range_with(i, Some(&weapon));
         for t in self.hit_entities_along(i, range) {
-            let (Some(i), Some(j)) = (self.index_of(player), self.index_of(t)) else { continue };
-            self.stab_attack(i, Slot::MainHand, j, damage, true, knockback, dismounts);
+            let (Some(i), Some((j, part))) = (self.index_of(player), self.entity_or_part(t)) else { continue };
+            self.striking(j, part, |s| s.stab_attack(i, Slot::MainHand, j, damage, true, knockback, dismounts));
         }
         if let Some(i) = self.index_of(player) {
             // `Player.onAttack`.
@@ -294,7 +296,9 @@ impl Sim {
         let me = self.entities[i].uid;
         let now = self.ticks_run() as i64;
         for t in self.hit_entities_along(i, range) {
-            let (Some(i), Some(j)) = (self.index_of(me), self.index_of(t)) else { continue };
+            // A dragon's part counts as the dragon.
+            let (Some(i), Some((j, _))) = (self.index_of(me), self.entity_or_part(t)) else { continue };
+            let t = self.entities[j].uid;
             let Some(recent) = self.living_mut(i).recent_kinetic.as_mut() else { continue };
             match recent.iter_mut().find(|(u, _)| *u == t) {
                 Some((_, at)) if now - *at < w.contact_cooldown as i64 => continue,
@@ -416,12 +420,12 @@ impl Sim {
     ) {
         let (Some(i), Some(j)) = (self.index_of(me), self.index_of(target)) else { return };
         let player = self.is_player(i);
-        let living = self.is_living(j);
+        let living = self.strikes_living(j);
         if amount > 0.0 && (living || player) {
             let y = (self.living(i).y_rot * (std::f32::consts::PI / 180.0)) as f64;
             if living {
                 self.living_knockback(j, amount as f64, sin(y) as f64, -cos(y) as f64, src, damage, from_effect);
-            } else {
+            } else if self.struck_part(j).is_none() {
                 self.entity_push_by(j, [(-sin(y) * amount) as f64, 0.1, (cos(y) * amount) as f64]);
             }
             let v = &mut self.entities[i].vel;

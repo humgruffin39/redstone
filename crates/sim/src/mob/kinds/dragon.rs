@@ -2,12 +2,12 @@
 //! node graph it flies between, crystal healing, the blocks it flies through, and its death.
 //!
 //! The dragon of the End's fight ([`crate::dragon_fight`]) also flies round the outer ring of
-//! nodes; any other keeps to the inner rings. The parts are kept by the dragon, not added to the level: other entities'
-//! searches (explosions, pushes) do not see them, and the dragon is hit only through its own
-//! box, as its body.
+//! nodes; any other keeps to the inner rings. The parts are kept by the dragon, not among the
+//! level's entities: projectiles, attacks and explosions ask for them with
+//! [`Sim::dragon_parts_in`], as `Level.getEntities` adds them, and other searches pass them by.
 
 use crate::Sim;
-use crate::entity::{Aabb, EntityKind};
+use crate::entity::{Aabb, EntityKind, intersects};
 use crate::living::DamageSource;
 use crate::mob::sensing::{Targeting, inflate};
 use crate::mob::util::{atan2, cos, sin, wrap_degrees};
@@ -185,6 +185,8 @@ pub struct DragonExt {
     pub history_head: i32,
     pub phase: DragonPhase,
     pub phases: Phases,
+    /// The part being struck, while something acts on that part and not on the dragon.
+    struck: Option<usize>,
 }
 
 impl MobExt for DragonExt {
@@ -318,6 +320,74 @@ impl Sim {
         if let Some(i) = self.index_of(uid) {
             self.dragon_mut(i).fight_origin = origin;
         }
+    }
+
+    /// What `Level.getEntities(except, area)` adds after the entities themselves: the dragon
+    /// parts in `area`, by dragon and part, but for `except`'s own. The game goes through them by
+    /// a hash of their ids; here they are in `subEntities` order.
+    pub(crate) fn dragon_parts_in(&self, area: &Aabb, except: Option<usize>) -> Vec<(usize, usize)> {
+        let mut out = Vec::new();
+        for i in 0..self.entities.len() {
+            let e = &self.entities[i];
+            if Some(i) == except || !e.alive || !matches!(e.kind, EntityKind::Living(_)) || !self.is_dragon(i) {
+                continue;
+            }
+            let parts = self.dragon(i).parts.iter().enumerate();
+            out.extend(parts.filter(|(_, p)| intersects(area, &p.aabb())).map(|(k, _)| (i, k)));
+        }
+        out
+    }
+
+    fn is_dragon(&self, i: usize) -> bool {
+        self.is_living(i) && self.living(i).id == "minecraft:ender_dragon"
+    }
+
+    /// `ServerLevel.getEntityOrPart`: an entity, or a dragon and which of its parts has the id.
+    pub(crate) fn entity_or_part(&self, id: u64) -> Option<(usize, Option<usize>)> {
+        self.index_of(id).map(|i| (i, None)).or_else(|| {
+            let mut dragons = (0..self.entities.len()).filter(|&i| self.entities[i].alive && self.is_dragon(i));
+            dragons.find_map(|i| Some((i, Some(self.dragon(i).parts.iter().position(|p| p.id == id)?))))
+        })
+    }
+
+    /// Runs `act`, in which what is done to dragon `i` is done to its part `part`, if any.
+    pub(crate) fn striking<T>(&mut self, i: usize, part: Option<usize>, act: impl FnOnce(&mut Sim) -> T) -> T {
+        let Some(part) = part else { return act(self) };
+        let dragon = self.entities[i].uid;
+        self.dragon_mut(i).struck = Some(part);
+        let out = act(self);
+        if let Some(i) = self.index_of(dragon) {
+            self.dragon_mut(i).struck = None;
+        }
+        out
+    }
+
+    /// The part of `i` being struck, if it is a dragon struck on a part.
+    pub(crate) fn struck_part(&self, i: usize) -> Option<&Part> {
+        if !self.is_dragon(i) {
+            return None;
+        }
+        let d = self.dragon(i);
+        d.struck.map(|k| &d.parts[k])
+    }
+
+    /// Whether what is struck is a `LivingEntity`, which a dragon's part is not.
+    pub(crate) fn strikes_living(&self, i: usize) -> bool {
+        self.is_living(i) && self.struck_part(i).is_none()
+    }
+
+    pub(crate) fn dragon_part_id(&self, i: usize, part: usize) -> u64 {
+        self.dragon(i).parts[part].id
+    }
+
+    /// The box of entity `i`, or of its part `part`.
+    pub(crate) fn box_of(&self, i: usize, part: Option<usize>) -> Aabb {
+        part.map_or_else(|| self.entities[i].aabb(), |k| self.dragon(i).parts[k].aabb())
+    }
+
+    /// Where entity `i`, or its part `part`, is.
+    pub(crate) fn spot_of(&self, i: usize, part: Option<usize>) -> [f64; 3] {
+        part.map_or_else(|| self.entities[i].pos, |k| self.dragon(i).parts[k].pos)
     }
 
     /// The dragon's parts (`getSubEntities`).
@@ -1477,6 +1547,7 @@ impl MobKind for EnderDragon {
             // target.
             phase: DragonPhase::Hover,
             phases: Phases::default(),
+            struck: None,
         }))
     }
 
@@ -1512,9 +1583,14 @@ impl MobKind for EnderDragon {
         }
     }
 
-    /// `EnderDragon.hurtServer`: as the body.
+    /// `EnderDragon.hurtServer`: as the body, or `EnderDragonPart.hurtServer` of the part struck,
+    /// which fire does not hurt (`isInvulnerableToBase`).
     fn hurt(&self, sim: &mut Sim, i: usize, src: &DamageSource, amount: f32) -> bool {
-        sim.dragon_hurt_part(i, BODY, src, amount)
+        let struck = sim.dragon(i).struck;
+        if struck.is_some() && src.is("minecraft:is_fire") {
+            return false;
+        }
+        sim.dragon_hurt_part(i, struck.unwrap_or(BODY), src, amount)
     }
 
     /// `EnderDragon.checkDespawn` does nothing.
@@ -1535,8 +1611,7 @@ impl MobKind for EnderDragon {
         false
     }
 
-    /// `EnderDragon.isPickable`: only its parts, which the simulator keeps out of the entity
-    /// list, so projectiles pass through the dragon here.
+    /// `EnderDragon.isPickable`: only its parts are.
     fn is_pickable(&self, _sim: &Sim, _i: usize) -> bool {
         false
     }

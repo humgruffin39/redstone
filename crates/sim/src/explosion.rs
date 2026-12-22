@@ -8,7 +8,7 @@
 
 use crate::Sim;
 use crate::blocks::{Kind, P};
-use crate::entity::{ClipBlock, ClipFluid, EntityKind};
+use crate::entity::{Aabb, ClipBlock, ClipFluid, CollCtx, EntityKind};
 use crate::fluids::FluidKind;
 use crate::level::flag;
 use crate::loot::{Collected, LootParams, add_or_append};
@@ -440,7 +440,7 @@ impl Sim {
             if self.is_flying(i) && (wind || matches!(b.calc, Some(Calculator::Simple { .. }))) {
                 knockback_multiplier = 0.0;
             }
-            let exposure = self.seen_percent(b.center, i);
+            let exposure = self.seen_percent(b.center, self.entities[i].aabb(), &self.coll_ctx(i));
             // `getEntityDamageAmount`, then `hurtServer`: items lose health, falling blocks and
             // primed TNT take no damage.
             let d = dist_sqr(self.entities[i].pos).sqrt() / dr;
@@ -482,12 +482,43 @@ impl Sim {
                 self.set_impulse(i, wind.then_some(at));
             }
         }
+        self.hurt_dragon_parts(b, &area, dr);
     }
 
-    /// `ServerExplosion.getSeenPercent`: the share of points spread over the entity's box from
-    /// which a straight line to the centre meets no block.
-    pub(crate) fn seen_percent(&self, center: [f64; 3], i: usize) -> f32 {
-        let bb = self.entities[i].aabb();
+    /// What an explosion does to the dragon parts near it: they are hurt as any entity is, and
+    /// the push does nothing to them.
+    fn hurt_dragon_parts(&mut self, b: &Boom, area: &Aabb, dr: f64) {
+        let damages = match b.calc {
+            Some(Calculator::WindCharge) => false,
+            Some(Calculator::Simple { damages, .. }) => damages,
+            _ => true,
+        };
+        if !damages {
+            return;
+        }
+        for (i, k) in self.dragon_parts_in(area, b.source) {
+            let p = self.spot_of(i, Some(k));
+            let dist = (0..3).map(|a| (p[a] - b.center[a]) * (p[a] - b.center[a])).fold(0.0, |s, d| s + d).sqrt() / dr;
+            if dist > 1.0 {
+                continue;
+            }
+            let ctx = CollCtx { bottom: p[1], ..self.coll_ctx(i) };
+            let exposure = self.seen_percent(b.center, self.box_of(i, Some(k)), &ctx);
+            let pow = (1.0 - dist) * exposure as f64;
+            let amount = ((pow * pow + pow) / 2.0 * 7.0 * dr + 1.0) as f32;
+            let src = crate::living::DamageSource {
+                kind: b.damage,
+                direct: b.source.map(|s| self.entities[s].uid),
+                causing: b.causing,
+                at: None,
+            };
+            self.striking(i, Some(k), |s| s.hurt_with(i, &src, amount));
+        }
+    }
+
+    /// `ServerExplosion.getSeenPercent`: the share of points spread over an entity's box `bb`
+    /// from which a straight line to the centre meets no block.
+    fn seen_percent(&self, center: [f64; 3], bb: Aabb, ctx: &CollCtx) -> f32 {
         let xs = 1.0 / ((bb[3] - bb[0]) * 2.0 + 1.0);
         let ys = 1.0 / ((bb[4] - bb[1]) * 2.0 + 1.0);
         let zs = 1.0 / ((bb[5] - bb[2]) * 2.0 + 1.0);
@@ -496,7 +527,6 @@ impl Sim {
         if xs < 0.0 || ys < 0.0 || zs < 0.0 {
             return 0.0;
         }
-        let ctx = self.coll_ctx(i);
         let lerp = |d: f64, a: f64, b: f64| a + d * (b - a);
         let (mut hits, mut count) = (0i32, 0i32);
         let mut xx = 0.0;
@@ -509,7 +539,7 @@ impl Sim {
                     let y = lerp(yy, bb[1], bb[4]);
                     let z = lerp(zz, bb[2], bb[5]);
                     let from = [x + x_offset, y, z + z_offset];
-                    if self.clip(from, center, ClipBlock::Collider, ClipFluid::None, &ctx).is_none() {
+                    if self.clip(from, center, ClipBlock::Collider, ClipFluid::None, ctx).is_none() {
                         hits += 1;
                     }
                     count += 1;
