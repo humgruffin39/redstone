@@ -307,8 +307,7 @@ impl Trigger for PoiCompetitorScan {
     }
 }
 
-/// `LookAndFollowTradingPlayerSink`: follows the player trading with it, of whom there are
-/// none in the simulator.
+/// `LookAndFollowTradingPlayerSink`: follows the player trading with it.
 #[derive(Clone, Debug)]
 pub struct LookAndFollowTradingPlayerSink {
     pub speed: f32,

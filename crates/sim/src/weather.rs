@@ -177,12 +177,12 @@ impl Sim {
 
     /// `Level.isRaining`: a rain level over 0.2.
     pub fn is_raining(&self) -> bool {
-        self.rain_level(1.0) as f64 > 0.2
+        self.dimension().can_have_weather() && self.rain_level(1.0) as f64 > 0.2
     }
 
     /// `Level.isThundering`: a thunder level over 0.9.
     pub fn is_thundering(&self) -> bool {
-        self.thunder_level(1.0) as f64 > 0.9
+        self.dimension().can_have_weather() && self.thunder_level(1.0) as f64 > 0.9
     }
 
     /// `Level.precipitationAt`: while it rains, where the sky is in sight and nothing below
@@ -246,6 +246,9 @@ impl Sim {
     /// `advance_weather` holds, the times run down and new ones are drawn from the level's
     /// generator; then the levels move a hundredth toward what the data says.
     pub(crate) fn advance_weather_cycle(&mut self) {
+        if !self.dimension().can_have_weather() {
+            return;
+        }
         if self.rules.advance_weather {
             let w = &self.weather;
             let mut clear_weather_time = w.clear_weather_time;

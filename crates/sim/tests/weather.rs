@@ -8,7 +8,7 @@
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
 use rdk_sim::{
-    Climate, EntityKind, Forecast, LegacyRandom, MobOptions, Precipitation, Rules, Sim, TemperatureModifier,
+    Dimension, Climate, EntityKind, Forecast, LegacyRandom, MobOptions, Precipitation, Rules, Sim, TemperatureModifier,
 };
 use std::sync::{Arc, OnceLock};
 
@@ -764,5 +764,25 @@ fn rain_stops_bees_pollinating() {
     for _ in 0..400 {
         assert!(!pollinating(&t));
         t.sim.run(1);
+    }
+}
+
+/// `Level.canHaveWeather`: with the overworld in a thunderstorm it neither rains nor thunders in
+/// the Nether or the End, and `ServerLevel.advanceWeatherCycle` runs nothing down there.
+#[test]
+fn only_the_overworld_has_weather() {
+    for (dimension, has) in [(Dimension::Overworld, true), (Dimension::TheNether, false), (Dimension::TheEnd, false)] {
+        let mut rules = Rules::detect(&data());
+        rules.set_dimension(&data(), dimension);
+        rules.random_tick_speed = 0;
+        rules.advance_weather = true;
+        let mut t = T::with(data(), rules);
+        t.sim.set_weather(Forecast::Thunder, Some(6000));
+        t.sim.set_rain_level(1.0);
+        t.sim.set_thunder_level(1.0);
+        let before = t.sim.weather().rain_time;
+        t.sim.run(1);
+        assert_eq!((t.sim.is_raining(), t.sim.is_thundering()), (has, has), "{dimension:?}");
+        assert_eq!(before - t.sim.weather().rain_time, has as i32, "{dimension:?}");
     }
 }

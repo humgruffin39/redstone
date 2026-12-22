@@ -6,7 +6,7 @@ use rdk_core::data::GameData;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::mob::brain::Activity;
 use rdk_sim::{
-    EntityKind, LegacyRandom, LivingOptions, MobOptions, PlayerOptions, PoiType, RaidStatus, Rules, Sim, SpawnReason,
+    Dimension, EntityKind, LegacyRandom, LivingOptions, MobOptions, PlayerOptions, PoiType, RaidStatus, Rules, Sim, SpawnReason,
 };
 use std::sync::{Arc, OnceLock};
 
@@ -38,7 +38,12 @@ impl T {
     }
 
     fn with(data: Arc<GameData>) -> T {
+        T::in_dimension(data, Dimension::Overworld)
+    }
+
+    fn in_dimension(data: Arc<GameData>, dimension: Dimension) -> T {
         let mut rules = Rules::detect(&data);
+        rules.set_dimension(&data, dimension);
         rules.random_tick_speed = 0;
         let mut sim = Sim::new(data, rules);
         sim.seed(1);
@@ -611,4 +616,18 @@ fn a_raid_moves_to_what_is_left_of_the_village() {
     t.sim.run(1);
     // Of the sections beside the bed's, x -1, y 0 and z 0 or -1 are the nearest, z -1 first.
     assert_eq!((t.raid().center, t.raid().status), (Pos::new(-8, 8, -8), RaidStatus::Ongoing));
+}
+
+/// `Raids.createOrExtendRaid` asks `CAN_START_RAID`, which `DimensionTypes` turns off in the
+/// Nether: the raid omen runs out and nothing comes. In the End a raid does.
+#[test]
+fn no_raid_starts_in_the_nether() {
+    for (dimension, raided) in [(Dimension::TheNether, false), (Dimension::TheEnd, true)] {
+        let mut t = T::in_dimension(data("easy", true), dimension);
+        t.sim.add_effect(t.player, "bad_omen", 120000, 0);
+        t.sim.run(600);
+        assert_eq!(t.duration("minecraft:raid_omen"), Some(1));
+        t.sim.run(1);
+        assert_eq!(t.sim.raid_at(BED).is_some(), raided, "{dimension:?}");
+    }
 }

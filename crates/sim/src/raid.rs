@@ -250,8 +250,7 @@ impl Sim {
     /// `Raids.createOrExtendRaid(player, raidPosition)`: a raid centered on the village about, or
     /// more of the one there, takes in the player's raid omen.
     pub(crate) fn create_or_extend_raid(&mut self, player: usize, at: Pos) {
-        // `CAN_START_RAID` is false only in the Nether.
-        if self.is_spectator(player) || !self.rule_on("raids", true) {
+        if self.is_spectator(player) || !self.rule_on("raids", true) || !self.dimension_type().can_start_raid {
             return;
         }
         let found = self.poi_in_range(PoiType::is_village, at, 64, Occupancy::IsOccupied);
