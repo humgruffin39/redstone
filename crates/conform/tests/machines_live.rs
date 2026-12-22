@@ -165,7 +165,10 @@ fn beat(events: &[Event], ticks: usize) -> Option<(Pos, usize)> {
         let at = |e: &Event| Pos::new(e.2, e.3, e.4);
         let low = |f: fn(Pos) -> i32| tick.iter().map(|e| f(at(e))).min().unwrap_or(0);
         let low = Pos::new(low(|p| p.x), low(|p| p.y), low(|p| p.z));
-        seen[tick[0].0 as usize] = Some((low, tick.iter().map(|e| (at(e) - low, e.6.as_str())).collect()));
+        let mut all: Vec<_> = tick.iter().map(|e| (at(e) - low, e.6.as_str())).collect();
+        // The game goes through moved blocks in the order of a `HashMap`, which depends on where they are.
+        all.sort_by_key(|(p, s)| (key(*p), *s));
+        seen[tick[0].0 as usize] = Some((low, all));
     }
     let n = seen.len();
     (1..=n / 3).find_map(|t| {
