@@ -140,10 +140,12 @@ fn an_axe_puts_a_shield_down() {
     let p = shielded(&mut sim);
     assert!(sim.player_raise_item(p, Slot::OffHand));
     sim.run(5);
-    zombie(&mut sim, [0.5, 1.0, 3.5], Some("minecraft:iron_axe"));
+    let z = zombie(&mut sim, [0.5, 1.0, 3.5], Some("minecraft:iron_axe"));
     let down = run_until(&mut sim, 200, |s| !s.is_blocking_uid(p));
     assert!(down.is_some(), "never put down");
     assert!(!sim.player_raise_item(p, Slot::OffHand));
+    // Left alone, the zombie would kill the player, who drops the shield.
+    sim.damage_entity(z, "minecraft:generic_kill", f32::MAX);
     // The zombie hit in the level's pass, and the player's own tick after it counted the
     // cooldown's first tick: 99 more.
     let mut up = None;
