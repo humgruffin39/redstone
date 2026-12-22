@@ -22,6 +22,8 @@ pub struct PlayerState {
     pub crouching: bool,
     /// `ServerPlayer.lastClientInput`.
     pub input: PlayerInput,
+    /// `getPose`, among those a player takes by itself: `updatePlayerPose` sets it each tick.
+    pub pose: PlayerPose,
     /// `isSwimming`, as its client would set it (sprinting under water).
     pub swimming: bool,
     /// `ServerPlayer.wardenSpawnTracker`.
@@ -57,6 +59,28 @@ pub struct PlayerState {
     pub swing_ticks: i32,
     /// `ServerPlayerGameMode`'s block being broken.
     pub digging: crate::mining::Digging,
+}
+
+/// The poses of `Player.getDismountPoses`, in its order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PlayerPose {
+    #[default]
+    Standing,
+    Crouching,
+    Swimming,
+}
+
+impl PlayerPose {
+    pub(crate) const ALL: [PlayerPose; 3] = [PlayerPose::Standing, PlayerPose::Crouching, PlayerPose::Swimming];
+
+    /// `Avatar.POSES`: the width, height and eye height.
+    pub(crate) fn dimensions(self) -> (f32, f32, f32) {
+        match self {
+            PlayerPose::Standing => (0.6, 1.8, 1.62),
+            PlayerPose::Crouching => (0.6, 1.5, 1.27),
+            PlayerPose::Swimming => (0.6, 0.6, 0.4),
+        }
+    }
 }
 
 /// `Input`: the movement keys a player holds.
@@ -111,6 +135,7 @@ impl Sim {
             spectator: opts.spectator,
             crouching: opts.crouching,
             input: PlayerInput::default(),
+            pose: if opts.crouching { PlayerPose::Crouching } else { PlayerPose::Standing },
             swimming: false,
             warden_tracker: Default::default(),
             cooldowns: Default::default(),
@@ -247,6 +272,7 @@ impl Sim {
             if let Some(p) = self.living_mut(i).player.as_mut() {
                 p.cooldowns.tick();
             }
+            self.update_player_pose(i);
             // `ServerPlayer.doTick` checks the menu again after `Player.tick`.
             self.check_container_menu(i);
             self.player_food_tick(i);
@@ -260,6 +286,45 @@ impl Sim {
             l.y_rot = y_rot;
             l.x_rot = x_rot;
             l.y_head_rot = head;
+        }
+    }
+
+    /// `Player.updatePlayerPose`: the pose it wants if there is room, else the tallest that fits;
+    /// none changes while not even swimming fits.
+    fn update_player_pose(&mut self, i: usize) {
+        let fits = |sim: &Sim, pose: PlayerPose| {
+            let b = sim.box_for_pose(i, pose, sim.entities[i].pos);
+            let b = crate::mob::sensing::inflate(&b, -1.0e-7, -1.0e-7, -1.0e-7);
+            sim.no_collision(&b, &sim.coll_ctx(i))
+        };
+        if !fits(self, PlayerPose::Swimming) {
+            return;
+        }
+        let Some(p) = self.player_state(i) else { return };
+        let wanted = if p.swimming {
+            PlayerPose::Swimming
+        } else if p.crouching {
+            PlayerPose::Crouching
+        } else {
+            PlayerPose::Standing
+        };
+        let free = p.spectator || self.living(i).sleeping.is_some() || self.entities[i].vehicle.is_some();
+        let pose = if free || fits(self, wanted) {
+            wanted
+        } else if fits(self, PlayerPose::Crouching) {
+            PlayerPose::Crouching
+        } else {
+            PlayerPose::Swimming
+        };
+        self.set_player_pose(i, pose);
+    }
+
+    /// `setPose` of a player; nothing for another entity.
+    pub(crate) fn set_player_pose(&mut self, i: usize, pose: PlayerPose) {
+        if let EntityKind::Living(l) = &mut self.entities[i].kind
+            && let Some(p) = &mut l.player
+        {
+            p.pose = pose;
         }
     }
 

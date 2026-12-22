@@ -62,7 +62,7 @@ pub mod util;
 pub use classes::is_neutral_mob;
 pub use control::{BodyRotationControl, LookControl, LookKind, MoveControl, MoveKind, Operation};
 pub use goal::{Flags, Goal, GoalSelector, Selector, WrappedGoal};
-pub use player::{PlayerInput, PlayerOptions, PlayerState};
+pub use player::{PlayerInput, PlayerOptions, PlayerPose, PlayerState};
 pub use sensing::{EntityFilter, Sensing, Targeting};
 
 use crate::Sim;
@@ -1029,7 +1029,7 @@ pub trait MobKind: Debug + Sync {
     }
 
     /// `getDismountLocationForPassenger`, for a type with its own; `None` takes `Entity`'s.
-    fn dismount_location(&self, _sim: &Sim, _i: usize, _passenger: usize) -> Option<[f64; 3]> {
+    fn dismount_location(&self, _sim: &mut Sim, _i: usize, _passenger: usize) -> Option<[f64; 3]> {
         None
     }
 

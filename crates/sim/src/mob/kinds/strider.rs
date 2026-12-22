@@ -377,12 +377,12 @@ impl MobKind for Strider {
     /// `Strider.getDismountLocationForPassenger`: the first floor beside it, in five directions
     /// around the rider's facing and down past its feet, that is not lava and where the rider
     /// fits; else on top of it.
-    fn dismount_location(&self, sim: &Sim, i: usize, passenger: usize) -> Option<[f64; 3]> {
+    fn dismount_location(&self, sim: &mut Sim, i: usize, passenger: usize) -> Option<[f64; 3]> {
         let e = &sim.entities[i];
         let (w, pw) = (e.size().0 as f64, sim.entities[passenger].size().0 as f64);
         let yr = sim.entity_y_rot(passenger);
         let dirs = [yr, yr - 22.5, yr + 22.5, yr - 45.0, yr + 45.0].map(|d| Sim::escape_vector(w, pw, d));
-        let b = e.aabb();
+        let (pos, b) = (e.pos, e.aabb());
         let (top, bottom) = (b[4], b[1] - 0.5);
         let mut targets: Vec<Pos> = Vec::new();
         for d in dirs {
@@ -405,13 +405,14 @@ impl MobKind for Strider {
                 continue;
             }
             let at = [t.x as f64 + 0.5, t.y as f64 + floor, t.z as f64 + 0.5];
-            // The standing pose: a player would also try crouching and swimming
-            // (`Player.getDismountPoses`), which the simulator does not.
-            if sim.can_dismount_to(passenger, &sim.standing_box(passenger, at)) {
-                return Some(at);
+            for &pose in sim.dismount_poses(passenger) {
+                if sim.can_dismount_to(passenger, &sim.box_for_pose(passenger, pose, at)) {
+                    sim.set_player_pose(passenger, pose);
+                    return Some(at);
+                }
             }
         }
-        Some([e.pos[0], b[4], e.pos[2]])
+        Some([pos[0], b[4], pos[2]])
     }
 }
 

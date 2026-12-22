@@ -44,6 +44,7 @@ pub use effects::EffectInstance;
 
 use crate::Sim;
 use crate::entity::EntityKind;
+use crate::mob::PlayerPose;
 use crate::world::Stack;
 use rdk_core::Pos;
 use tables::TypeInfo;
@@ -407,6 +408,15 @@ impl Living {
         (w, h)
     }
 
+    /// The width and height of a player in `pose`; others have their own.
+    pub(crate) fn size_in(&self, pose: PlayerPose) -> (f32, f32) {
+        if self.player.is_none() {
+            return self.size();
+        }
+        let (w, h, _) = pose.dimensions();
+        (w * self.scale, h * self.scale)
+    }
+
     /// `getEyeHeight`.
     pub(crate) fn eye_height(&self) -> f32 {
         self.dimensions().2
@@ -440,6 +450,9 @@ impl Living {
         if self.mannequin.is_some() && self.dead {
             // `Pose.DYING` keeps `Avatar.DEFAULT_EYE_HEIGHT`.
             return ((0.2, 0.2, info.eye_height), true);
+        }
+        if let Some(p) = &self.player {
+            return (p.pose.dimensions(), false);
         }
         let Some(m) = &self.mob else { return ((info.width, info.height, info.eye_height), false) };
         if let Some(d) = m.dims_override {

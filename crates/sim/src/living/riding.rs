@@ -1,12 +1,13 @@
 //! Riding, for every entity: `Entity.startRiding`, `stopRiding` and `removeVehicle`,
 //! `ejectPassengers`, `rideTick` and `positionRider` with the entity attachment points, and the
 //! dismount places of `LivingEntity.dismountVehicle` with `AbstractBoat` and `AbstractMinecart`'s
-//! own `getDismountLocationForPassenger`. Passengers tick right after their vehicle, as
+//! own `getDismountLocationForPassenger`, and `Animal` and `AbstractHorse`'s. Passengers tick right after their vehicle, as
 //! `ServerLevel.tickNonPassenger` and `tickPassenger` do.
 
 use super::type_info;
 use crate::Sim;
 use crate::entity::{Aabb, EntityKind, cell};
+use crate::mob::PlayerPose;
 use crate::placing::{cos, sin};
 use crate::vibration::{Context, GameEvent, Source};
 use rdk_core::{Dir, Pos};
@@ -31,6 +32,29 @@ fn dir_from_y_rot(y_rot: f32) -> Dir {
         2 => Dir::North,
         _ => Dir::East,
     }
+}
+
+/// The types whose `canSerialize` is false (`EntityType.Builder.noSave`), which carry nobody.
+const NOT_SAVED: [&str; 4] =
+    ["minecraft:fishing_bobber", "minecraft:leash_knot", "minecraft:lightning_bolt", "minecraft:player"];
+
+/// `DismountHelper.offsetsForDirection`: the places around a vehicle, best first.
+fn offsets_for_direction(forward: Dir) -> [(i32, i32); 8] {
+    let right = forward.clockwise();
+    let left = right.opposite();
+    let back = forward.opposite();
+    let s = |d: Dir| (d.vec().x, d.vec().z);
+    let add = |a: Dir, b: Dir| (s(a).0 + s(b).0, s(a).1 + s(b).1);
+    [
+        s(right),
+        s(left),
+        add(back, right),
+        add(back, left),
+        add(forward, right),
+        add(forward, left),
+        s(back),
+        s(forward),
+    ]
 }
 
 impl Sim {
@@ -62,6 +86,12 @@ impl Sim {
         if p == v || self.entities[p].vehicle == Some(vuid) {
             return false;
         }
+        // `couldAcceptPassenger`, and `canSerialize` of its type.
+        if matches!(self.entities[v].kind, EntityKind::Marker | EntityKind::OminousItemSpawner { .. })
+            || NOT_SAVED.contains(&&*self.entity_type_id(v))
+        {
+            return false;
+        }
         // No riding a vehicle that rides this, at any depth.
         let puid = self.entities[p].uid;
         let mut k = v;
@@ -74,14 +104,16 @@ impl Sim {
                 None => break,
             }
         }
-        // `canRide`: nobody here sneaks.
-        let can_ride = self.entities[p].boarding_cooldown <= 0 && (!self.is_mob(p) || self.mob_kind(p).can_ride());
+        // `canRide`: `isShiftKeyDown` is a player's.
+        let sneaks = self.player_state(p).is_some_and(|s| s.crouching);
+        let can_ride = !sneaks && self.entities[p].boarding_cooldown <= 0 && (!self.is_mob(p) || self.mob_kind(p).can_ride());
         if !force && !(can_ride && self.can_add_passenger(v, p)) {
             return false;
         }
         if self.entities[p].vehicle.is_some() {
             self.entity_stop_riding(p);
         }
+        self.set_player_pose(p, PlayerPose::Standing);
         self.entities[p].vehicle = Some(vuid);
         // `Entity.addPassenger`: a player takes the front seat from a non-player.
         let player = self.is_player(p);
@@ -131,7 +163,8 @@ impl Sim {
         let v = self.find_entity(vuid)?;
         let uid = self.entities[i].uid;
         self.entities[v].passengers.retain(|&u| u != uid);
-        self.entities[i].boarding_cooldown = 60;
+        // `Player.removeVehicle` clears it.
+        self.entities[i].boarding_cooldown = if self.is_player(i) { 0 } else { 60 };
         if self.is_mob(v) {
             self.mob_kind(v).after_remove_passenger(self, v);
         }
@@ -191,11 +224,17 @@ impl Sim {
     }
 
     /// `getDismountLocationForPassenger` of the vehicle.
-    fn dismount_location(&self, v: usize, p: usize) -> [f64; 3] {
+    fn dismount_location(&mut self, v: usize, p: usize) -> [f64; 3] {
         if self.is_mob(v)
             && let Some(at) = self.mob_kind(v).dismount_location(self, v, p)
         {
             return at;
+        }
+        if self.entity_is_class(v, "AbstractHorse") {
+            return self.horse_dismount(v, p);
+        }
+        if self.entity_is_class(v, "Animal") && !self.entity_is_class(v, "HappyGhast") {
+            return self.animal_dismount(v, p);
         }
         match &self.entities[v].kind {
             EntityKind::Boat(_) => self.boat_dismount(v, p),
@@ -272,15 +311,89 @@ impl Sim {
         self.colliders(b, &self.coll_ctx(p)).is_empty() && self.border.contains_box(b)
     }
 
-    /// The passenger's standing box at `at` (`getLocalBoundsForPose(STANDING)`).
-    pub(crate) fn standing_box(&self, p: usize, at: [f64; 3]) -> Aabb {
-        let (w, h) = self.entities[p].size();
+    /// `LivingEntity.getDismountPoses`: a player also crouches or swims; others only stand.
+    pub(crate) fn dismount_poses(&self, p: usize) -> &'static [PlayerPose] {
+        if self.is_player(p) { &PlayerPose::ALL } else { &PlayerPose::ALL[..1] }
+    }
+
+    /// `getLocalBoundsForPose(pose)` moved to `at`.
+    pub(crate) fn box_for_pose(&self, p: usize, pose: PlayerPose, at: [f64; 3]) -> Aabb {
+        let (w, h) = self.living(p).size_in(pose);
         let r = (w / 2.0) as f64;
         [at[0] - r, at[1], at[2] - r, at[0] + r, at[1] + h as f64, at[2] + r]
     }
 
+    /// `BlockGetter.getBlockFloorHeight(pos)`, from the collision shapes.
+    fn block_floor_height(&self, pos: Pos) -> f64 {
+        Self::floor_height(&self.block_shape(pos), || self.block_shape(pos.below()))
+    }
+
+    /// `Animal.getDismountLocationForPassenger`: the floor beside it, level with it.
+    fn animal_dismount(&mut self, v: usize, p: usize) -> [f64; 3] {
+        let base = self.entities[v].block_pos();
+        let offsets = offsets_for_direction(dir_from_y_rot(self.entity_y_rot(v)));
+        for &pose in self.dismount_poses(p) {
+            for (ox, oz) in offsets {
+                let t = Pos::new(base.x + ox, base.y, base.z + oz);
+                let floor = self.block_floor_height(t);
+                if Self::floor_valid(floor) {
+                    let at = [t.x as f64 + 0.5, t.y as f64 + floor, t.z as f64 + 0.5];
+                    if self.can_dismount_to(p, &self.box_for_pose(p, pose, at)) {
+                        self.set_player_pose(p, pose);
+                        return at;
+                    }
+                }
+            }
+        }
+        self.default_dismount(v)
+    }
+
+    /// `AbstractHorse.getDismountLocationForPassenger`: on the side of the rider's main hand, then
+    /// on the other, else where the horse is.
+    fn horse_dismount(&mut self, v: usize, p: usize) -> [f64; 3] {
+        let (w, pw) = (self.entities[v].size().0 as f64, self.entities[p].size().0 as f64);
+        let left_handed = self.is_mob(p) && self.mob(p).left_handed;
+        let main = if left_handed { -90.0 } else { 90.0 };
+        let y_rot = self.entity_y_rot(v);
+        for side in [main, -main] {
+            if let Some(at) = self.horse_dismount_towards(v, p, Self::escape_vector(w, pw, y_rot + side)) {
+                return at;
+            }
+        }
+        self.entities[v].pos
+    }
+
+    /// `AbstractHorse.getDismountLocationInDirection`.
+    fn horse_dismount_towards(&mut self, v: usize, p: usize, dir: [f64; 3]) -> Option<[f64; 3]> {
+        let e = &self.entities[v];
+        let (pos, b) = (e.pos, e.aabb());
+        let (x, y, z) = (pos[0] + dir[0], b[1], pos[2] + dir[2]);
+        let limit = b[4] + 0.75;
+        for &pose in self.dismount_poses(p) {
+            let mut t = Pos::new(cell(x), cell(y), cell(z));
+            loop {
+                let floor = self.block_floor_height(t);
+                if t.y as f64 + floor > limit {
+                    break;
+                }
+                if Self::floor_valid(floor) {
+                    let at = [x, t.y as f64 + floor, z];
+                    if self.can_dismount_to(p, &self.box_for_pose(p, pose, at)) {
+                        self.set_player_pose(p, pose);
+                        return Some(at);
+                    }
+                }
+                t = t.above();
+                if (t.y as f64) < limit {
+                    break;
+                }
+            }
+        }
+        None
+    }
+
     /// `AbstractBoat.getDismountLocationForPassenger`.
-    fn boat_dismount(&self, v: usize, p: usize) -> [f64; 3] {
+    fn boat_dismount(&mut self, v: usize, p: usize) -> [f64; 3] {
         let e = &self.entities[v];
         let w = (e.size().0 * std::f32::consts::SQRT_2) as f64;
         let d = Self::escape_vector(w, self.entities[p].size().0 as f64, self.entity_y_rot(p));
@@ -290,18 +403,20 @@ impl Sim {
         // `isWaterAt`.
         if !self.fluid_at(below).is_some_and(|f| f.kind == crate::fluids::FluidKind::Water) {
             let mut targets = Vec::new();
-            let floor = |q: Pos| Self::floor_height(&self.block_shape(q), || self.block_shape(q.below()));
-            let tf = floor(target);
+            let tf = self.block_floor_height(target);
             if Self::floor_valid(tf) {
                 targets.push([tx, target.y as f64 + tf, tz]);
             }
-            let bf = floor(below);
+            let bf = self.block_floor_height(below);
             if Self::floor_valid(bf) {
                 targets.push([tx, below.y as f64 + bf, tz]);
             }
-            for t in targets {
-                if self.can_dismount_to(p, &self.standing_box(p, t)) {
-                    return t;
+            for &pose in self.dismount_poses(p) {
+                for &t in &targets {
+                    if self.can_dismount_to(p, &self.box_for_pose(p, pose, t)) {
+                        self.set_player_pose(p, pose);
+                        return t;
+                    }
                 }
             }
         }
@@ -310,43 +425,48 @@ impl Sim {
 
     /// `AbstractMinecart.getDismountLocationForPassenger`, with the old behavior's
     /// `getMotionDirection`.
-    fn minecart_dismount(&self, v: usize, p: usize, flipped: bool, y_rot: f32) -> [f64; 3] {
+    fn minecart_dismount(&mut self, v: usize, p: usize, flipped: bool, y_rot: f32) -> [f64; 3] {
         let facing = dir_from_y_rot(y_rot);
         let forward = if flipped { facing.opposite().clockwise() } else { facing.clockwise() };
-        // `DismountHelper.offsetsForDirection`.
-        let right = forward.clockwise();
-        let left = right.opposite();
-        let back = forward.opposite();
-        let s = |d: Dir| (d.vec().x, d.vec().z);
-        let add = |a: Dir, b: Dir| (s(a).0 + s(b).0, s(a).1 + s(b).1);
-        let offsets = [
-            s(right),
-            s(left),
-            add(back, right),
-            add(back, left),
-            add(forward, right),
-            add(forward, left),
-            s(back),
-            s(forward),
-        ];
+        let offsets = offsets_for_direction(forward);
         let base = self.entities[v].block_pos();
-        let (w, h) = self.entities[p].size();
-        let reach = (w.min(1.0) / 2.0) as f64;
-        // `POSE_DISMOUNT_HEIGHTS` for `STANDING`, the only dismount pose of a living entity.
-        for dy in [0, 1, -1] {
-            for (ox, oz) in offsets {
-                let t = Pos::new(base.x + ox, base.y + dy, base.z + oz);
-                let fh = Self::floor_height(&self.non_climbable_shape(t), || self.non_climbable_shape(t.below()));
-                if Self::floor_valid(fh) {
-                    let at = [t.x as f64 + 0.5, t.y as f64 + fh, t.z as f64 + 0.5];
-                    let b = [at[0] - reach, at[1], at[2] - reach, at[0] + reach, at[1] + h as f64, at[2] + reach];
-                    if self.can_dismount_to(p, &b) {
-                        return at;
+        for &pose in self.dismount_poses(p) {
+            let (w, h) = self.living(p).size_in(pose);
+            let reach = (w.min(1.0) / 2.0) as f64;
+            // `POSE_DISMOUNT_HEIGHTS`.
+            let heights: &[i32] = if pose == PlayerPose::Swimming { &[0, 1] } else { &[0, 1, -1] };
+            for &dy in heights {
+                for (ox, oz) in offsets {
+                    let t = Pos::new(base.x + ox, base.y + dy, base.z + oz);
+                    let fh = Self::floor_height(&self.non_climbable_shape(t), || self.non_climbable_shape(t.below()));
+                    if Self::floor_valid(fh) {
+                        let at = [t.x as f64 + 0.5, t.y as f64 + fh, t.z as f64 + 0.5];
+                        let b = [at[0] - reach, at[1], at[2] - reach, at[0] + reach, at[1] + h as f64, at[2] + reach];
+                        if self.can_dismount_to(p, &b) {
+                            self.set_player_pose(p, pose);
+                            return at;
+                        }
                     }
                 }
             }
         }
-        // The ceiling check above the minecart only chooses a pose.
+        // On top of it, in the first pose with room under the ceiling (`findCeilingFrom`).
+        let top = self.entities[v].aabb()[4];
+        let from = Pos::new(base.x, cell(top), base.z);
+        for &pose in self.dismount_poses(p) {
+            let height = self.living(p).size_in(pose).1 as f64;
+            let cover = (top - from.y as f64 + height).ceil() as i32;
+            let ceiling = (0..cover)
+                .find_map(|dy| {
+                    let shape = self.block_shape(Pos::new(from.x, from.y + dy, from.z));
+                    shape.iter().map(|b| b[1]).reduce(f64::min).map(|low| (from.y + dy) as f64 + low)
+                })
+                .unwrap_or(f64::INFINITY);
+            if top + height <= ceiling {
+                self.set_player_pose(p, pose);
+                break;
+            }
+        }
         self.default_dismount(v)
     }
 
@@ -504,6 +624,12 @@ impl Sim {
             }
             // `commonTick`.
             self.common_tick(p);
+            // `Player.rideTick`: `wantsToStopRiding`, a crouching player gets off.
+            if self.player_state(p).is_some_and(|s| s.crouching) {
+                self.entity_stop_riding(p);
+                self.tick_passengers(p);
+                continue;
+            }
             // `rideTick`: still, its own tick, then back on its seat.
             self.entities[p].vel = [0.0; 3];
             self.tick_one(p);

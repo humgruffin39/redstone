@@ -284,3 +284,107 @@ fn a_villager_sits_lower_in_a_minecart() {
     // Neither has a vehicle attachment, so both stand on the seat; a cow has none too.
     assert_eq!((seat("villager"), seat("wandering_trader"), seat("cow")), (0.0, 0.0, 0.1875));
 }
+
+fn pose(t: &mut T, player: u64) -> rdk_sim::PlayerPose {
+    t.sim.player_by_id_mut(player).unwrap().pose
+}
+
+/// `Entity.canRide` and `Player.rideTick`: a player holding shift does not get on, and gets off;
+/// `Player.removeVehicle` leaves no cooldown, so it can get on again at once.
+#[test]
+fn a_sneaking_player_gets_off_and_does_not_get_on() {
+    let mut t = T::new();
+    t.floor(0, "stone");
+    let c = t.sim.summon_minecart("minecraft:minecart", [0.5, 1.0, 0.5], [0.0; 3]).unwrap();
+    let p = t.sim.add_player([2.5, 1.0, 0.5], &rdk_sim::PlayerOptions { crouching: true, ..Default::default() });
+    assert!(!t.sim.start_riding(p, c));
+    t.sim.player_by_id_mut(p).unwrap().crouching = false;
+    assert!(t.sim.start_riding(p, c));
+    assert_eq!(pose(&mut t, p), rdk_sim::PlayerPose::Standing);
+    t.sim.run(1);
+    assert_eq!(t.sim.vehicle_of(p), Some(c));
+    t.sim.player_by_id_mut(p).unwrap().crouching = true;
+    t.sim.run(1);
+    assert_eq!(t.sim.vehicle_of(p), None);
+    t.sim.player_by_id_mut(p).unwrap().crouching = false;
+    assert!(t.sim.start_riding(p, c));
+}
+
+/// `Player.getDismountPoses`: where standing does not fit beside the minecart, a player crouches
+/// or lies down, and `updatePlayerPose` keeps it so; a mob ends on top of the minecart.
+#[test]
+fn a_player_gets_off_a_minecart_in_the_tallest_pose_that_fits() {
+    use rdk_sim::PlayerPose::{Crouching, Standing, Swimming};
+    let roofs = [("air", Standing, 1.62f32), ("stone_slab[type=top]", Crouching, 1.27), ("stone", Swimming, 0.4)];
+    for (roof, expected, eye) in roofs {
+        let mut t = T::new();
+        t.floor(0, "stone");
+        t.floor(2, roof);
+        let c = t.sim.summon_minecart("minecraft:minecart", [0.5, 1.0, 0.5], [0.0; 3]).unwrap();
+        let p = t.sim.add_player([0.5, 1.0, 0.5], &rdk_sim::PlayerOptions::default());
+        assert!(t.sim.start_riding(p, c));
+        t.sim.stop_riding(p);
+        assert_eq!(pose(&mut t, p), expected, "under {roof}");
+        // The first place of `offsetsForDirection`, with the minecart's motion direction west.
+        assert_eq!(t.pos(p)[1], 1.0);
+        assert!(t.pos(p) != t.pos(c));
+        t.sim.run(2);
+        assert_eq!(pose(&mut t, p), expected, "under {roof}");
+        let i = t.sim.entities().iter().position(|e| e.uid == p).unwrap();
+        assert_eq!(t.sim.eye_y(i), t.pos(p)[1] + eye as f64);
+    }
+    let mut t = T::new();
+    t.floor(0, "stone");
+    t.floor(2, "stone_slab[type=top]");
+    let c = t.sim.summon_minecart("minecraft:minecart", [0.5, 1.0, 0.5], [0.0; 3]).unwrap();
+    let m = t.mannequin([0.5, 1.0, 0.5]);
+    assert!(t.sim.start_riding(m, c));
+    t.sim.stop_riding(m);
+    assert_eq!(t.pos(m), [0.5, 1.0 + 0.7f32 as f64, 0.5]);
+}
+
+/// `Animal.getDismountLocationForPassenger`: the middle of the block to the animal's right, else
+/// to its left; `AbstractHorse`'s is just clear of it, on the side of the main hand.
+#[test]
+fn riders_get_off_beside_a_pig_and_a_horse() {
+    let mob = |t: &mut T, id: &str| {
+        let living = LivingOptions { y_rot: Some(0.0), ..Default::default() };
+        let opts = rdk_sim::MobOptions { no_ai: true, living, ..Default::default() };
+        t.sim.summon_mob(id, [0.5, 1.0, 0.5], &opts).unwrap()
+    };
+    let off = |t: &mut T, v: u64| {
+        let p = t.sim.add_player([0.5, 1.0, 0.5], &rdk_sim::PlayerOptions::default());
+        assert!(t.sim.start_riding(p, v));
+        t.sim.stop_riding(p);
+        t.pos(p)
+    };
+    let mut t = T::new();
+    t.floor(0, "stone");
+    let pig = mob(&mut t, "pig");
+    // Facing south, its right is west.
+    assert_eq!(off(&mut t, pig), [-0.5, 1.0, 0.5]);
+    t.put((-1, 1, 0), "stone");
+    t.put((-1, 2, 0), "stone");
+    assert_eq!(off(&mut t, pig), [1.5, 1.0, 0.5]);
+    let mut t = T::new();
+    t.floor(0, "stone");
+    let horse = mob(&mut t, "horse");
+    let side = (1.3964844f32 as f64 + 0.6f32 as f64 + 1.0e-5f32 as f64) / 2.0;
+    let at = off(&mut t, horse);
+    assert!((at[0] - (0.5 - side)).abs() < 1.0e-6 && at[1] == 1.0 && (at[2] - 0.5).abs() < 1.0e-3, "{at:?}");
+    t.put((-1, 1, 0), "stone");
+    let at = off(&mut t, horse);
+    assert!((at[0] - (0.5 + side)).abs() < 1.0e-6 && at[1] == 1.0, "{at:?}");
+}
+
+/// `couldAcceptPassenger` and `canSerialize`: nothing rides a marker or a player.
+#[test]
+fn nothing_rides_a_marker_or_a_player() {
+    let mut t = T::new();
+    t.floor(0, "stone");
+    let marker = t.sim.summon_marker([0.5, 1.0, 0.5]);
+    let p = t.sim.add_player([2.5, 1.0, 0.5], &rdk_sim::PlayerOptions::default());
+    let m = t.mannequin([4.5, 1.0, 0.5]);
+    assert!(!t.sim.start_riding(m, marker));
+    assert!(!t.sim.start_riding(m, p));
+}

@@ -569,7 +569,7 @@ impl Sim {
         let info = self.p.info(s);
         let climbable = info.has_tag("minecraft:climbable") || info.id == "minecraft:powder_snow";
         let player = self.player_state(i);
-        let sneaking = player.is_some_and(|p| p.crouching) && moved[1] == 0.0;
+        let sneaking = player.is_some_and(|p| p.pose == crate::mob::PlayerPose::Crouching) && moved[1] == 0.0;
         let on_rails = matches!(&self.entities[i].kind, EntityKind::Minecart(c) if c.on_rails);
         if !(self.entities[i].on_ground || climbable || sneaking || on_rails) || player.is_some_and(|p| p.swimming) {
             return false;
