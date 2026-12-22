@@ -1,4 +1,5 @@
-use super::act::{Step, With, all_used, filled, name, read};
+use super::act::{Step, With, all_used, filled, name, read, rounds};
+use super::ranges::{self, Row};
 use super::world::notes;
 use super::{Tool, boolean, check, integer, object, parse, string, with};
 use crate::app::{App, Bench};
@@ -11,8 +12,8 @@ use rdk_sim::Change;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 pub const TOOL: Tool = Tool {
     name: "test",
@@ -24,6 +25,8 @@ pub const TOOL: Tool = Tool {
         \"within\":10,\"hold\":20}. `changed` compares with before `do`. \
         `with` makes many cases of one: {\"name\":\"a second press\",\"with\":{\"k\":{\"from\":1,\"to\":40}},\"do\":[...{\"do\":\"tick\",\"n\":\"$k\"}...]} \
         runs it for each k; a list, [3,10,18], does too, and `within`, `hold` and what is asked may hold \"$k\" as well. \
+        [{\"k\":{..}},{\"gap\":{..}},{\"at\":[[0,65,0],[0,65,4]]}] tries each with each, such as two presses at every distance; \
+        those that fail are told as ranges, k=5..9, gap=2..6. \
         With `vary`, each case that passes is run again that many ways, on several threads: the machine pasted afresh as from a file and turned, mirrored, moved to \
         other places, with other random numbers, at other game times, with actions some ticks early or late, with the server restarted \
         halfway. It tells which of these break it and where that run first goes another way. This takes the place of loading a saved file \
@@ -125,105 +128,89 @@ fn run(app: &mut App, args: Value) -> Result<String> {
         if case.expect.is_empty() {
             bail!("case `{}` expects nothing", case.name);
         }
-        let rounds = case.with.as_ref().map(With::rounds).transpose();
-        let rounds = rounds.with_context(|| format!("case `{}`", case.name))?;
-        let several = rounds.is_some();
+        let axes = case.with.as_ref().map(With::axes).transpose();
+        let axes = axes.with_context(|| format!("case `{}`", case.name))?.unwrap_or_default();
+        let several = !axes.is_empty();
+        let rounds = rounds(&axes);
         let named: Vec<&str> = case.expect.iter().filter_map(|e| e.check.as_str()).collect();
         asked.extend(named.iter().map(|n| n.to_string()));
-        if let Some(first) = rounds.iter().flatten().next() {
-            let expect = case.expect.iter().flat_map(|e| [&e.check, &e.within, &e.hold]);
-            let checks = named.iter().filter_map(|n| a.checks.get(*n));
-            all_used(first, case.ops.iter().chain(expect).chain(checks))
-                .with_context(|| format!("case `{}`", case.name))?;
-        }
-        let rounds = rounds.unwrap_or_else(|| vec![Vec::new()]);
+        let parts = case.expect.iter().flat_map(|e| [&e.check, &e.within, &e.hold]);
+        let parts = case.ops.iter().chain(parts).chain(named.iter().filter_map(|n| a.checks.get(*n)));
+        all_used(&rounds[0], parts).with_context(|| format!("case `{}`", case.name))?;
         if all + rounds.len() > MOST_CASES {
             bail!("that comes to more than {MOST_CASES} cases");
         }
-        let (mut good_ones, mut held_ones, mut told) = (0, 0, Vec::new());
-        for values in &rounds {
-            let mut with: Vec<String> = values.iter().map(|(k, v)| format!("{k}={v}")).collect();
-            with.sort();
-            let with = with.join(", ");
-            let name = if several { format!("{} with {with}", case.name) } else { case.name.clone() };
-            let ops = case.ops.iter().map(|v| filled(v, values)).collect();
-            let ops = read(ops).with_context(|| format!("case `{name}`"))?;
-            let expect = |(i, e): (usize, &Wanted)| {
-                let check = match &e.check {
-                    Value::String(asked) => a.checks.get(asked).with_context(|| {
-                        let there: Vec<&str> = a.checks.keys().map(String::as_str).collect();
-                        format!("case `{name}`: `checks` has no `{asked}`, but {}", there.join(", "))
-                    })?,
-                    c => c,
-                };
-                let check =
-                    Check::deserialize(filled(check, values)).with_context(|| format!("case `{name}`: expect[{i}]"))?;
-                let ticks = |v: &Value| match filled(v, values) {
-                    Value::Null => Ok(0),
-                    v => u32::deserialize(&v)
-                        .with_context(|| format!("case `{name}`: expect[{i}]: `{v}` is no number of ticks")),
-                };
-                Ok(Expect { check, within: ticks(&e.within)?, hold: ticks(&e.hold)? })
+        let varies = a.vary.is_some_and(|n| n > 0);
+        // The first round that failed so far, which stands for the others.
+        let first = AtomicUsize::new(usize::MAX);
+        let shared = Mutex::new(&mut base);
+        let ran = side_by_side(rounds.len(), varies, |i| {
+            let values = &rounds[i];
+            let name = || match several {
+                true => format!("case `{} with {}`", case.name, ranges::at(&axes, i)),
+                false => format!("case `{}`", case.name),
             };
-            let expect: Vec<Expect> = case.expect.iter().enumerate().map(expect).collect::<Result<_>>()?;
-            let mut b = base.fork();
-            let Outcome { good, mut lines, failed, refused: some, held } =
-                one(&mut b, &ops, &expect).with_context(|| format!("case `{name}`"))?;
-            // The first of several that fails stands for the others.
-            let first = told.len() == good_ones;
-            if !good && first {
-                lines.extend(last_changes(&base, &b, &failed, a.changes.unwrap_or(10)));
+            let ops = read(case.ops.iter().map(|v| filled(v, values)).collect()).with_context(name)?;
+            let expect =
+                |(i, e): (usize, &Wanted)| wanted(e, values, &a.checks).with_context(|| format!("expect[{i}]"));
+            let expect: Vec<Expect> =
+                case.expect.iter().enumerate().map(expect).collect::<Result<_>>().with_context(name)?;
+            let mut b = shared.lock().expect("base").fork();
+            let start = (b.log.end(), b.tick());
+            let Outcome { good, mut lines, failed, refused, held } = one(&mut b, &ops, &expect).with_context(name)?;
+            let mut detail = Vec::new();
+            let leads = !good && first.fetch_min(i, Ordering::Relaxed) > i;
+            if leads {
+                detail.extend(last_changes(start, &b, &failed, a.changes.unwrap_or(10)));
             }
-            refused += some as usize;
-            held_ones += (good && held) as usize;
             // What chance decided is for those who look into it; what is not copied puts a result in doubt.
             let lacking = notes(&b, b.told, 5, true);
-            uncopied += !lacking.is_empty() as usize;
-            let new = if !good && first || a.all_notes { notes(&b, b.told, 5, false) } else { lacking };
-            lines.extend(new.lines().map(str::to_string));
-            if let Some(ways) = a.vary.filter(|n| *n > 0 && good) {
-                match vary(&mut base, &b, &ops, &expect, ways.min(2000), &a.vary_by, &stop) {
+            let mut done = Ran { refused, held: good && held, uncopied: !lacking.is_empty(), ..Ran::default() };
+            if leads || a.all_notes {
+                let known: Vec<&str> = lacking.lines().collect();
+                let new = notes(&b, b.told, 5, false);
+                detail.extend(new.lines().filter(|l| !known.contains(l)).map(str::to_string));
+            }
+            lines.extend(lacking.lines().map(str::to_string));
+            if varies && good {
+                let ways = a.vary.unwrap_or(0).min(2000);
+                match vary(&mut shared.lock().expect("base"), &b, &ops, &expect, ways, &a.vary_by, &stop) {
                     Ok((all, told)) => {
-                        broken += !all as usize;
+                        done.broken = !all;
                         lines.extend(told);
                     }
                     Err(e) => {
-                        unvaried += 1;
+                        done.unvaried = true;
                         lines.push(format!("varied: could not be: {e:#}"));
                     }
                 }
             }
-            good_ones += good as usize;
-            told.push((good, with, lines));
-        }
+            Ok(Ran { row: Row { good, lines, detail }, ..done })
+        })?;
+        let count = |what: fn(&Ran) -> bool| ran.iter().filter(|r| what(r)).count();
+        let good_ones = count(|r| r.row.good);
+        broken += count(|r| r.broken);
+        unvaried += count(|r| r.unvaried);
+        refused += count(|r| r.refused);
+        uncopied += count(|r| r.uncopied);
         passed += good_ones;
-        if held_ones == rounds.len() {
+        if count(|r| r.held) == rounds.len() {
             idle.push(case.name.clone());
         }
         all += rounds.len();
-        let word = |good: bool| if good { "PASS" } else { "FAIL" };
-        let count = if several { format!(": {good_ones} of {}", rounds.len()) } else { String::new() };
-        out.push(format!("{} {}{count}", word(good_ones == rounds.len()), case.name));
-        let mut next = 0;
-        while let Some((good, with, lines)) = told.get(next) {
-            let alike = told[next..].iter().take_while(|t| *good && t.0 && t.2 == *lines).count();
-            next += 1;
-            let with = match alike {
-                3.. => {
-                    next += alike - 1;
-                    format!("{with} to {} ({alike} cases)", told[next - 1].1)
-                }
-                _ => with.clone(),
-            };
-            if !several {
-                out.extend(lines.iter().map(|l| format!("  {l}")));
-            } else if let [] | [_] = lines[..] {
-                let line = lines.first().map_or(String::new(), |l| format!(": {l}"));
-                out.push(format!("  {} {with}{line}", word(*good)));
-            } else {
-                out.push(format!("  {} {with}", word(*good)));
-                out.extend(lines.iter().map(|l| format!("    {l}")));
+        let word = if good_ones == rounds.len() { "PASS" } else { "FAIL" };
+        let mut rows: Vec<Row> = ran.into_iter().map(|r| r.row).collect();
+        if several {
+            // A later round may have been the first to fail for a while.
+            let first = first.into_inner();
+            if !a.all_notes {
+                rows.iter_mut().enumerate().filter(|(i, _)| *i != first).for_each(|(_, r)| r.detail.clear());
             }
+            out.push(format!("{word} {}: {good_ones} of {}", case.name, rounds.len()));
+            out.extend(ranges::grouped(&axes, &rows));
+        } else {
+            out.push(format!("{word} {}", case.name));
+            out.extend(rows.iter().flat_map(|r| r.lines.iter().chain(&r.detail)).map(|l| format!("  {l}")));
         }
     }
     let empty =
@@ -254,6 +241,63 @@ fn run(app: &mut App, args: Value) -> Result<String> {
     Ok(format!("{head}\n{}", out.join("\n")))
 }
 
+/// What one round of a case came to.
+#[derive(Default)]
+struct Ran {
+    row: Row,
+    refused: bool,
+    held: bool,
+    uncopied: bool,
+    broken: bool,
+    unvaried: bool,
+}
+
+/// Does `work` for every number below `count`, on all threads there are unless `alone`, and returns
+/// what each came to, or the error of the first one that has one.
+fn side_by_side(count: usize, alone: bool, work: impl Fn(usize) -> Result<Ran> + Sync) -> Result<Vec<Ran>> {
+    let threads = if alone { 1 } else { std::thread::available_parallelism().map_or(1, |n| n.get()).min(count) };
+    let next = AtomicUsize::new(0);
+    let some = || {
+        let mut out = Vec::new();
+        loop {
+            let i = next.fetch_add(1, Ordering::Relaxed);
+            if i >= count {
+                return out;
+            }
+            let done = work(i);
+            if done.is_err() {
+                next.store(count, Ordering::Relaxed);
+            }
+            out.push((i, done));
+        }
+    };
+    let mut all = match threads {
+        1 => some(),
+        _ => std::thread::scope(|s| {
+            let running: Vec<_> = (0..threads).map(|_| s.spawn(some)).collect();
+            running.into_iter().flat_map(|t| t.join().expect("a case panicked")).collect()
+        }),
+    };
+    all.sort_by_key(|(i, _)| *i);
+    all.into_iter().map(|(_, r)| r).collect()
+}
+
+/// An expectation with the values of a round put in.
+fn wanted(e: &Wanted, values: &[(String, Value)], checks: &BTreeMap<String, Value>) -> Result<Expect> {
+    let check = match &e.check {
+        Value::String(asked) => checks.get(asked).with_context(|| {
+            let there: Vec<&str> = checks.keys().map(String::as_str).collect();
+            format!("`checks` has no `{asked}`, but {}", there.join(", "))
+        })?,
+        c => c,
+    };
+    let ticks = |v: &Value| match filled(v, values) {
+        Value::Null => Ok(0),
+        v => u32::deserialize(&v).with_context(|| format!("`{v}` is no number of ticks")),
+    };
+    Ok(Expect { check: Check::deserialize(filled(check, values))?, within: ticks(&e.within)?, hold: ticks(&e.hold)? })
+}
+
 /// Up to eight names.
 fn listed(names: &[String]) -> String {
     let more = if names.len() > 8 { format!(" and {} more", names.len() - 8) } else { String::new() };
@@ -261,11 +305,11 @@ fn listed(names: &[String]) -> String {
 }
 
 /// The most cases one call runs, each `with` written out.
-const MOST_CASES: usize = 2000;
+const MOST_CASES: usize = 20_000;
 
 /// The last `most` changes a failed case made: those of the blocks that were `asked` about, or of all
 /// where they did not change. The power that runs through wire would crowd out the rest.
-fn last_changes(base: &Bench, b: &Bench, asked: &[&Check], most: usize) -> Vec<String> {
+fn last_changes((start, began): (usize, u64), b: &Bench, asked: &[&Check], most: usize) -> Vec<String> {
     fn about(c: &Check, p: Pos) -> bool {
         c.at == Some(p)
             || c.entity.is_none() && c.area.is_some_and(|a| a.contains(p))
@@ -274,12 +318,11 @@ fn last_changes(base: &Bench, b: &Bench, asked: &[&Check], most: usize) -> Vec<S
     let data = b.sim().data();
     let tell = |c: &Change| {
         let what = show::delta(data, c.from, c.to);
-        let line = format!("t+{} {} {}: {what}", c.tick - base.tick(), c.phase.name(), c.pos);
+        let line = format!("t+{} {} {}: {what}", c.tick - began, c.phase.name(), c.pos);
         (!what.starts_with("redstone_wire power=")).then_some(line)
     };
     let last = |only: &dyn Fn(Pos) -> bool| {
-        let begin = base.log.end();
-        let all: Vec<&Change> = b.log.since(begin).map(|(_, c)| c).filter(|c| only(c.pos)).collect();
+        let all: Vec<&Change> = b.log.since(start).map(|(_, c)| c).filter(|c| only(c.pos)).collect();
         let mut out: Vec<String> = all.into_iter().rev().filter_map(tell).take(most).collect();
         out.reverse();
         out
@@ -334,6 +377,8 @@ fn one<'a>(b: &mut Bench, ops: &[Step], expect: &'a [Expect]) -> Result<Outcome<
             _ => {}
         }
     }
+    let counted = vigil.counted.iter().enumerate().filter_map(|(i, c)| Some((i, c.as_ref()?)));
+    lines.extend(counted.map(|(i, c)| format!("expect[{i}] counted {c}")));
     Ok(Outcome { good: vigil.met() && !ran_out, lines, failed, refused, held })
 }
 

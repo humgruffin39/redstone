@@ -4,6 +4,7 @@ mod act;
 mod blueprint;
 mod cost;
 mod look;
+mod ranges;
 mod real;
 mod test;
 mod trace;
@@ -97,7 +98,7 @@ fn check() -> Value {
             "is": string("block pattern, such as redstone_lamp[lit=true]"),
             "not": string("block pattern it must not match"),
             "changed": boolean("whether it must differ from when the wait began, or be the same"),
-            "item": string("item id"),
+            "item": string("item id; as in /clear it may ask for components: potion[potion_contents={potion:\"minecraft:water\"}], stone[!custom_name], #logs. Without them every kind counts, and the result tells which there were"),
             "entity": string("entity type"),
             "in": area("where"),
             "count": integer("at least"),
@@ -158,10 +159,11 @@ fn with() -> Value {
         &["from", "to"],
         json!({ "from": { "type": "integer" }, "to": { "type": "integer" }, "step": { "type": "integer" } }),
     );
+    let group = json!({ "type": "object", "additionalProperties": { "anyOf": [{ "type": "array", "minItems": 1 }, range] } });
     json!({
-        "type": "object",
-        "additionalProperties": { "anyOf": [{ "type": "array", "minItems": 1 }, range] },
-        "description": "name -> its values, one for each round: a list or {from, to, step}; \"$name\" stands for it"
+        "anyOf": [group, { "type": "array", "items": group, "minItems": 1 }],
+        "description": "name -> its values, one for each round: a list or {from, to, step}; \"$name\" stands for it. \
+            Several names go side by side; a list of such objects tries each with each: [{\"k\": {\"from\": 1, \"to\": 40}}, {\"gap\": [2, 5]}]"
     })
 }
 

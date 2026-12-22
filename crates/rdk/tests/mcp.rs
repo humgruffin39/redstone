@@ -359,9 +359,9 @@ fn a_value_changes_from_round_to_round() {
     has(
         &told,
         &[
-            "2 of 4 cases pass\nFAIL lit: 2 of 4\n  FAIL on=0, wait=3\n    expect[0] not by t+0: 4 65 0 is redstone_lamp[lit=false]",
-            "\n  PASS on=23, wait=4\n",
-            "\n  FAIL on=0, wait=28: expect[0] not by t+0",
+            "2 of 4 cases pass\nFAIL lit: 2 of 4\n  FAIL 2 cases within on=0|23|7|0, wait=3|4|20|28, in 2 ranges: on=0, wait=3; on=0, wait=28\n    \
+                expect[0] not by t+0: 4 65 0 is redstone_lamp[lit=false]\n    of on=0, wait=3:\n    last changes",
+            "\n  PASS on=23|7, wait=4|20 (2 cases)",
         ],
     );
     assert!(!told.contains("power="), "wire power is left out: {told}");
@@ -379,6 +379,58 @@ fn a_value_changes_from_round_to_round() {
     has(&told, &["1 of 9 FAILED; tick 0 -> 9;", "\nops[0.2 in round 1] until: FAILED"]);
     has(&c.bad("act", act(json!({ "d": [1] }), "$n")), &["ops[0.0] (tick)", "Nothing was done"]);
     has(&c.bad("act", act(json!({ "d": { "from": 1, "to": 3, "step": -1 } }), "1")), &["`d` does not get from 1 to 3"]);
+    c.end();
+}
+
+#[test]
+fn values_are_tried_each_with_each() {
+    let mut c = Client::start(true);
+    c.good("world", json!({ "action": "create", "world": "w" }));
+    let grid = json!({ "do": "repeat", "with": [{ "x": { "from": 10, "to": 13 } }, { "z": [0, 5] }],
+        "ops": [{ "do": "set", "at": ["$x", 64, "$z"], "state": "stone" }] });
+    c.good("act", json!({ "world": "w", "ops": [grid] }));
+    has(&c.good("look", json!({ "world": "w", "find": "stone" })), &["8 ", "13 64 5"]);
+    c.good("act", json!({ "world": "w", "ops": machine() }));
+    // The lamp is lit from 4 to 28 ticks after a press, and nothing presses the air.
+    let test = |with: Value| {
+        json!({ "world": "w", "cases": [{ "name": "lit", "with": with,
+            "do": [{ "do": "use", "at": "$at" }, { "do": "tick", "n": "$wait" }, { "do": "tick", "n": "$more" }],
+            "expect": [{ "check": { "at": [4, 65, 0], "is": LIT } }] }] })
+    };
+    let (wait, at) = (json!({ "wait": { "from": 1, "to": 60 } }), json!({ "at": [[0, 65, 0], [0, 80, 0]] }));
+    let told = c.good("test", test(json!([wait, at, { "more": [0, 1] }])));
+    has(
+        &told,
+        &[
+            "48 of 240 cases pass; in 120 a step of `do` FAILED\nFAIL lit: 48 of 240\n",
+            "\n    do[0] use 0 80 0 FAILED: ",
+            "\n    of wait=1, at=[0,65,0], more=0:\n",
+            "\n  FAIL wait=1..60, at=[0,80,0], more=0..1 (120 cases)\n",
+            "\n  PASS 48 cases within wait=3..27, at=[0,65,0], more=0..1, in 2 ranges: wait=3..26, at=[0,65,0], more=1; wait=4..27, at=[0,65,0], more=0",
+        ],
+    );
+    assert!(told.lines().count() < 25, "{told}");
+    has(&c.bad("test", test(json!([wait, wait]))), &["gives `wait` values twice"]);
+    has(&c.bad("test", test(json!([wait, at]))), &["$more"]);
+    let many = json!({ "wait": { "from": 1, "to": 999 } });
+    has(&c.bad("test", test(json!([many, at, { "more": { "from": 0, "to": 99 } }]))), &["more than 20000 cases"]);
+    c.end();
+}
+
+#[test]
+fn a_test_tells_which_kinds_of_an_item_it_counted() {
+    let mut c = Client::start(true);
+    c.good("world", json!({ "action": "create", "world": "w" }));
+    let potion = |kind: &str| format!("potion[potion_contents={{potion:\"minecraft:{kind}\"}}]");
+    let mut ops = vec![json!({ "do": "set", "at": [0, 64, 0], "state": "barrel" })];
+    ops.extend((0..12).map(|i| json!({ "do": "insert", "at": [0, 64, 0], "item": potion(if i < 9 { "healing" } else { "water" }), "slot": i })));
+    c.good("act", json!({ "world": "w", "ops": ops }));
+    let test = |item: &str| json!({ "world": "w", "cases": [{ "name": "a", "expect": [{ "check": { "at": [0, 64, 0], "item": item, "count": 12 } }] }] });
+    let both = format!("9 {}, 3 {}", potion("healing"), potion("water"));
+    has(&c.good("test", test("potion")), &["1 of 1 cases pass", &format!("expect[0] counted {both}")]);
+    has(&c.good("test", test(&potion("healing"))), &["0 of 1 cases pass", " holds 9 potion["]);
+    has(&c.good("look", json!({ "world": "w", "at": [[0, 64, 0]] })), &[&format!("items: {both} in 12 slots")]);
+    has(&c.bad("test", test("potion[potion_content=1]")), &["component.unknown", "written as in `/clear`"]);
     c.end();
 }
 
@@ -488,7 +540,7 @@ fn a_test_does_not_pass_for_nothing() {
     let mut each = json!({ "name": "a", "with": { "k": { "from": 1, "to": 12 } }, "do": [press], "expect": [lit] });
     has(&c.bad("test", test(each.clone(), none.clone())), &["`with` gives values for `k`", "stands nowhere"]);
     each["do"] = json!([press, { "do": "tick", "n": "$k" }]);
-    has(&c.good("test", test(each.clone(), none.clone())), &["\n  PASS k=4 to k=12 (9 cases): expect[0] at t+0"]);
+    has(&c.good("test", test(each.clone(), none.clone())), &["\n  PASS k=4..12 (9 cases): expect[0] at t+0"]);
     let named = json!({ "name": "a", "with": { "v": ["true", "false"] }, "do": [press], "expect": [{ "check": "lamp", "within": 4 }] });
     let checks = json!({ "checks": { "lamp": { "at": [4, 65, 0], "is": "redstone_lamp[lit=$v]" }, "other": { "at": [0, 64, 0], "is": "air" } } });
     let told = c.good("test", test(named, checks));
@@ -560,21 +612,57 @@ fn a_long_answer_is_cut_at_a_line() {
     c.end();
 }
 
+/// Two observers that face each other and never rest, for `n` ticks.
+fn long_work(n: u32) -> Value {
+    json!({ "name": "act", "arguments": { "world": "w", "changes": 0, "ops": [
+        { "do": "set", "at": [0, 64, 0], "state": "observer[facing=east]" },
+        { "do": "set", "at": [1, 64, 0], "state": "observer[facing=west]" }, { "do": "tick", "n": n }] } })
+}
+
 /// Ticks nobody waits for any more do not keep the server alive.
 #[test]
 fn a_server_whose_client_is_gone_ends() {
-    let mut c = Client::start(true);
-    c.good("world", json!({ "action": "create", "world": "w" }));
-    let ops = json!([{ "do": "set", "at": [0, 64, 0], "state": "observer[facing=east]" },
-                     { "do": "set", "at": [1, 64, 0], "state": "observer[facing=west]" }, { "do": "tick", "n": 2_000_000_000 }]);
-    c.send("tools/call", json!({ "name": "act", "arguments": { "world": "w", "ops": ops } }));
-    drop(c.input.take());
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rdk"))
+        .args(["--profile", "josanism", "mcp"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let (mut input, mut output) = (child.stdin.take().unwrap(), BufReader::new(child.stdout.take().unwrap()));
+    let meta = json!({ "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} });
+    let create = json!({ "name": "world", "arguments": { "action": "create", "world": "w" } });
+    for (id, mut params) in [create, long_work(2_000_000_000)].into_iter().enumerate() {
+        params["_meta"] = meta.clone();
+        writeln!(input, "{}", json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": params })).unwrap();
+    }
+    let mut line = String::new();
+    output.read_line(&mut line).unwrap();
+    assert!(line.contains("made `w`"), "{line}");
+    drop((input, output));
     let ended = (0..600).any(|_| {
         std::thread::sleep(Duration::from_millis(100));
-        c.child.try_wait().unwrap().is_some()
+        child.try_wait().unwrap().is_some()
     });
-    c.child.kill().ok();
+    child.kill().ok();
     assert!(ended);
+}
+
+/// A client that has asked all it wants may close its end and still read the answers.
+#[test]
+fn what_was_asked_before_the_input_ended_is_answered() {
+    let mut c = Client::start(true);
+    c.good("world", json!({ "action": "create", "world": "w" }));
+    let begun = std::time::Instant::now();
+    has(&c.good("act", long_work(20_000)["arguments"].clone()), &["3 done"]);
+    // About eight seconds, more than a client that is gone would be waited for.
+    let n = 20_000.0 * 8.0 / begun.elapsed().as_secs_f64().max(0.001);
+    let asked = [c.send("tools/call", long_work(n as u32)), c.send("tools/call", long_work(1))];
+    drop(c.input.take());
+    for id in asked {
+        let answer = c.read();
+        assert_eq!((&answer["id"], &answer["result"]["isError"]), (&json!(id), &json!(false)), "{answer}");
+    }
+    c.end();
 }
 
 #[test]
@@ -816,9 +904,16 @@ fn the_real_game_agrees_about_the_machine() {
         { "do": "insert", "at": [5, 65, 0], "item": "stone", "count": 1729 },
         { "do": "use", "at": [5, 65, 0], "item": "stone", "sneak": true },
         { "do": "take", "at": [6, 65, 0], "item": "stone", "count": 1729 }, { "do": "tick", "n": 40 },
+        // Comparators that a hopper, a pot and a furnace's fuel do not tell by themselves.
+        { "do": "repeat", "with": { "x": [0, 2, 4], "of": ["hopper", "decorated_pot", "furnace"], "slot": [0, 0, 1] }, "ops": [
+            { "do": "set", "at": ["$x", 65, 4], "state": "$of" }, { "do": "set", "at": ["$x", 65, 5], "state": "comparator[facing=north]" },
+            { "do": "insert", "at": ["$x", 65, 4], "item": "coal", "count": 40, "slot": "$slot" },
+            { "do": "until", "check": { "at": ["$x", 65, 5], "is": "comparator[powered=true]" }, "max": 4 },
+            { "do": "take", "at": ["$x", 65, 4], "count": 39 }, { "do": "take", "at": ["$x", 65, 4] },
+            { "do": "until", "check": { "at": ["$x", 65, 5], "is": "comparator[powered=false]" }, "max": 4 }] },
         // What nothing reacts to must fail in the game too.
         { "do": "use", "at": [0, 64, 0] }, { "do": "interact", "entity": "cow", "in": area, "item": "stick" }]);
-    has(&c.good("act", json!({ "world": "e", "changes": 0, "ops": ops })), &["2 of 12 FAILED"]);
+    has(&c.good("act", json!({ "world": "e", "changes": 0, "ops": ops })), &["2 of 33 FAILED"]);
     let told = c.good("real", json!({ "action": "compare", "world": "e" }));
     println!("{told}");
     has(&told, &["\nAGREE"]);

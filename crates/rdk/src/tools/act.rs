@@ -29,7 +29,7 @@ pub const TOOL: Tool = Tool {
         - tick {n}; until {check, max}: lets the game run.\n\
         - repeat {times, ops}: does a list of these again and again, such as presses with ticks between. With `with` in place \
         of `times` a value changes each round: {\"with\":{\"k\":{\"from\":5,\"to\":9}},\"ops\":[...{\"do\":\"tick\",\"n\":\"$k\"}]}; \
-        it may be a list, [5,7,20], and several names go side by side.\n\
+        it may be a list, [5,7,20]; several names go side by side, or each with each when written [{\"k\":..},{\"j\":..}].\n\
         A thing the game refuses is told as failed and the rest goes on; one that makes no sense ends the list, and what came \
         before it stays done.",
     schema,
@@ -88,68 +88,113 @@ struct Repeat {
     ops: Vec<Value>,
 }
 
-/// Values that names stand for, another one of each every round.
+/// Values that names stand for, another one of each every round. The names of one group go side by
+/// side; of several groups, each round of one meets each of the others.
 #[derive(Clone, Deserialize)]
-#[serde(transparent)]
-pub struct With(BTreeMap<String, Series>);
+#[serde(untagged, expecting = "expected {name: values}, or a list of these to try each with each")]
+pub enum With {
+    One(Group),
+    Each(Vec<Group>),
+}
+
+type Group = BTreeMap<String, Series>;
+
+/// What the names of one group stand for in each of its rounds.
+pub type Axis = Vec<Vec<(String, Value)>>;
 
 #[derive(Clone, Deserialize)]
 #[serde(untagged, expecting = "expected a list of values, or {from, to, step} of whole numbers")]
-enum Series {
+pub enum Series {
     List(Vec<Value>),
     Range(Range),
 }
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Range {
+pub struct Range {
     from: i64,
     to: i64,
     step: Option<i64>,
 }
 
 impl With {
-    /// What the names stand for in each round.
+    /// What the names stand for in each round, those of the last group changing fastest.
     pub fn rounds(&self) -> Result<Vec<Vec<(String, Value)>>> {
-        let mut out: Vec<Vec<(String, Value)>> = Vec::new();
-        for (i, (name, series)) in self.0.iter().enumerate() {
-            let values = match series {
-                Series::List(l) => l.clone(),
-                Series::Range(r) => {
-                    let step = r.step.unwrap_or(if r.to < r.from { -1 } else { 1 });
-                    let count = (step != 0).then(|| (r.to as i128 - r.from as i128) / step as i128 + 1);
-                    let Some(count) = count.filter(|n| (1..=MOST_STEPS as i128).contains(n)) else {
-                        bail!(
-                            "`with`: `{name}` does not get from {} to {} by {step} in 1 to {MOST_STEPS} steps",
-                            r.from,
-                            r.to
-                        );
-                    };
-                    (0..count as i64).map(|n| Value::from(r.from + n * step)).collect()
-                }
-            };
-            if values.is_empty() {
-                bail!("`with`: `{name}` has no values");
-            }
-            if i == 0 {
-                out.resize(values.len(), Vec::new());
-            }
-            if values.len() != out.len() {
-                bail!(
-                    "`with`: `{name}` has {} values and the names before it {}; they go side by side, so give each as many",
-                    values.len(),
-                    out.len()
-                );
-            }
-            out.iter_mut().zip(values).for_each(|(round, v)| round.push((name.clone(), v)));
-        }
-        if out.is_empty() {
-            bail!("`with` names nothing: give it like {{\"k\": [1, 2, 5]}} or {{\"k\": {{\"from\": 1, \"to\": 9}}}}");
-        }
-        // A name that begins with another one goes first.
-        out.iter_mut().for_each(|r| r.sort_by_key(|(name, _)| std::cmp::Reverse(name.len())));
-        Ok(out)
+        Ok(rounds(&self.axes()?))
     }
+
+    pub fn axes(&self) -> Result<Vec<Axis>> {
+        let groups = match self {
+            With::One(g) => std::slice::from_ref(g),
+            With::Each(l) => l,
+        };
+        let axes: Vec<Axis> = groups.iter().map(axis).collect::<Result<_>>()?;
+        if axes.is_empty() {
+            bail!(NAMES_NOTHING);
+        }
+        let mut names: Vec<&String> = groups.iter().flat_map(|g| g.keys()).collect();
+        names.sort();
+        if let Some(two) = names.windows(2).find(|w| w[0] == w[1]) {
+            bail!("`with` gives `{}` values twice", two[0]);
+        }
+        if axes.iter().try_fold(1usize, |n, a| n.checked_mul(a.len())).is_none_or(|n| n > MOST_STEPS) {
+            bail!("`with`: each with each comes to more than {MOST_STEPS} rounds");
+        }
+        Ok(axes)
+    }
+}
+
+/// Each round of each axis with each of the others.
+pub fn rounds(axes: &[Axis]) -> Axis {
+    let mut out: Axis = vec![Vec::new()];
+    for axis in axes {
+        out = out.iter().flat_map(|before| axis.iter().map(move |now| [&before[..], now].concat())).collect();
+    }
+    // A name that begins with another one goes first.
+    out.iter_mut().for_each(|r| r.sort_by_key(|(name, _)| std::cmp::Reverse(name.len())));
+    out
+}
+
+const NAMES_NOTHING: &str = "`with` names nothing: give it like {\"k\": [1, 2, 5]} or {\"k\": {\"from\": 1, \"to\": 9}}, \
+    or [{\"k\": ...}, {\"gap\": ...}] to try each with each";
+
+fn axis(group: &Group) -> Result<Axis> {
+    let mut out: Axis = Vec::new();
+    for (i, (name, series)) in group.iter().enumerate() {
+        let values = match series {
+            Series::List(l) => l.clone(),
+            Series::Range(r) => {
+                let step = r.step.unwrap_or(if r.to < r.from { -1 } else { 1 });
+                let count = (step != 0).then(|| (r.to as i128 - r.from as i128) / step as i128 + 1);
+                let Some(count) = count.filter(|n| (1..=MOST_STEPS as i128).contains(n)) else {
+                    bail!(
+                        "`with`: `{name}` does not get from {} to {} by {step} in 1 to {MOST_STEPS} steps",
+                        r.from,
+                        r.to
+                    );
+                };
+                (0..count as i64).map(|n| Value::from(r.from + n * step)).collect()
+            }
+        };
+        if values.is_empty() {
+            bail!("`with`: `{name}` has no values");
+        }
+        if i == 0 {
+            out.resize(values.len(), Vec::new());
+        }
+        if values.len() != out.len() {
+            bail!(
+                "`with`: `{name}` has {} values and the names before it {}; they go side by side, so give each as many, or write [{{..}}, {{..}}] to try each with each",
+                values.len(),
+                out.len()
+            );
+        }
+        out.iter_mut().zip(values).for_each(|(round, v)| round.push((name.clone(), v)));
+    }
+    if out.is_empty() {
+        bail!(NAMES_NOTHING);
+    }
+    Ok(out)
 }
 
 /// `v` with the values put where `"$name"` stands, or `$name` in a longer text.
