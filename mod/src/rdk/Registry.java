@@ -580,6 +580,16 @@ final class Registry {
         return out;
     }
 
+    /**
+     * `value` as `codec` writes it. One it cannot write is left out of the dump, so the server's
+     * log says which.
+     */
+    private static <T> java.util.Optional<JsonElement> written(com.mojang.serialization.Codec<T> codec, com.mojang.serialization.DynamicOps<JsonElement> ops, T value, Object of) {
+        var json = codec.encodeStart(ops, value);
+        json.ifError(e -> Rdk.LOG.warn("rdk cannot dump {}: {}", of, e.message()));
+        return json.result();
+    }
+
     /** Every feature of the {@code worldgen/feature} registry, as its codec writes it. */
     private static JsonObject features() {
         var access = Rdk.server.registryAccess();
@@ -587,7 +597,7 @@ final class Registry {
         JsonObject out = new JsonObject();
         var registry = access.lookupOrThrow(net.minecraft.core.registries.Registries.FEATURE);
         registry.listElements().sorted(java.util.Comparator.comparing(h -> h.key().identifier().toString())).forEach(h -> {
-            var json = net.minecraft.world.level.levelgen.feature.Feature.DIRECT_CODEC.encodeStart(ops, h.value()).result();
+            var json = written(net.minecraft.world.level.levelgen.feature.Feature.DIRECT_CODEC, ops, h.value(), h.key().identifier());
             json.ifPresent(j -> out.add(h.key().identifier().toString(), j));
         });
         return out;
@@ -605,7 +615,7 @@ final class Registry {
         var features = access.lookupOrThrow(net.minecraft.core.registries.Registries.FEATURE);
         var registry = access.lookupOrThrow(net.minecraft.core.registries.Registries.BIOME);
         registry.listElements().sorted(java.util.Comparator.comparing(h -> h.key().identifier().toString())).forEach(h -> {
-            var json = net.minecraft.world.level.biome.Biome.DIRECT_CODEC.encodeStart(ops, h.value()).result();
+            var json = written(net.minecraft.world.level.biome.Biome.DIRECT_CODEC, ops, h.value(), h.key().identifier());
             if (json.isEmpty()) {
                 return;
             }
@@ -618,7 +628,7 @@ final class Registry {
                 if (key != null) {
                     grown.add(key.toString());
                 } else {
-                    net.minecraft.world.level.levelgen.feature.Feature.DIRECT_CODEC.encodeStart(ops, feature).result().ifPresent(grown::add);
+                    written(net.minecraft.world.level.levelgen.feature.Feature.DIRECT_CODEC, ops, feature, h.key().identifier()).ifPresent(grown::add);
                 }
             }
             biome.add("bone_meal_features", grown);
@@ -634,7 +644,7 @@ final class Registry {
         JsonObject out = new JsonObject();
         var registry = access.lookupOrThrow(net.minecraft.core.registries.Registries.TRIAL_SPAWNER_CONFIG);
         registry.listElements().sorted(java.util.Comparator.comparing(h -> h.key().identifier().toString())).forEach(h -> {
-            var json = net.minecraft.world.level.block.entity.trialspawner.TrialSpawnerConfig.DIRECT_CODEC.encodeStart(ops, h.value()).result();
+            var json = written(net.minecraft.world.level.block.entity.trialspawner.TrialSpawnerConfig.DIRECT_CODEC, ops, h.value(), h.key().identifier());
             json.ifPresent(j -> out.add(h.key().identifier().toString(), j));
         });
         return out;
@@ -647,7 +657,7 @@ final class Registry {
         JsonObject out = new JsonObject();
         var registry = access.lookupOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT_PROVIDER);
         registry.listElements().sorted(java.util.Comparator.comparing(h -> h.key().identifier().toString())).forEach(h -> {
-            var json = net.minecraft.world.item.enchantment.providers.EnchantmentProvider.DIRECT_CODEC.encodeStart(ops, h.value()).result();
+            var json = written(net.minecraft.world.item.enchantment.providers.EnchantmentProvider.DIRECT_CODEC, ops, h.value(), h.key().identifier());
             json.ifPresent(j -> out.add(h.key().identifier().toString(), j));
         });
         return out;
@@ -668,7 +678,7 @@ final class Registry {
                 continue;
             }
             registry.get().listElements().sorted(java.util.Comparator.comparing(h -> h.key().identifier().toString())).forEach(h -> {
-                var json = codec.encodeStart(ops, h.value()).result();
+                var json = written(codec, ops, h.value(), h.key().identifier());
                 json.ifPresent(j -> out.add(h.key().identifier().toString(), j));
             });
         }
@@ -683,7 +693,7 @@ final class Registry {
         JsonArray out = new JsonArray();
         var ops = Rdk.server.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
         Rdk.server.registryAccess().lookupOrThrow(key).listElements().forEach(h -> {
-            codec.encodeStart(ops, h.value()).result().ifPresent(j -> {
+            written(codec, ops, h.value(), h.key().identifier()).ifPresent(j -> {
                 JsonArray pair = new JsonArray();
                 pair.add(h.key().identifier().toString());
                 pair.add(j);
@@ -732,7 +742,7 @@ final class Registry {
         JsonObject out = new JsonObject();
         var registry = lookup.lookupOrThrow(net.minecraft.core.registries.Registries.PREDICATE);
         registry.listElements().sorted(java.util.Comparator.comparing(h -> h.key().identifier().toString())).forEach(h -> {
-            var json = net.minecraft.world.level.storage.loot.predicates.LootItemCondition.DIRECT_CODEC.encodeStart(ops, h.value()).result();
+            var json = written(net.minecraft.world.level.storage.loot.predicates.LootItemCondition.DIRECT_CODEC, ops, h.value(), h.key().identifier());
             json.ifPresent(j -> out.add(h.key().identifier().toString(), j));
         });
         return out;
@@ -745,7 +755,7 @@ final class Registry {
         JsonObject out = new JsonObject();
         var registry = lookup.lookupOrThrow(net.minecraft.core.registries.Registries.LOOT_TABLE);
         registry.listElements().sorted(java.util.Comparator.comparing(h -> h.key().identifier().toString())).forEach(h -> {
-            var json = net.minecraft.world.level.storage.loot.LootTable.DIRECT_CODEC.encodeStart(ops, h.value()).result();
+            var json = written(net.minecraft.world.level.storage.loot.LootTable.DIRECT_CODEC, ops, h.value(), h.key().identifier());
             json.ifPresent(j -> out.add(h.key().identifier().toString(), j));
         });
         return out;
@@ -758,7 +768,7 @@ final class Registry {
         JsonObject out = new JsonObject();
         var registry = access.lookupOrThrow(net.minecraft.core.registries.Registries.BLOCK_STATE_PROVIDER);
         registry.listElements().sorted(java.util.Comparator.comparing(h -> h.key().identifier().toString())).forEach(h -> {
-            var json = net.minecraft.world.level.levelgen.feature.stateproviders.BlockStateProvider.DIRECT_CODEC.encodeStart(ops, h.value()).result();
+            var json = written(net.minecraft.world.level.levelgen.feature.stateproviders.BlockStateProvider.DIRECT_CODEC, ops, h.value(), h.key().identifier());
             json.ifPresent(j -> out.add(h.key().identifier().toString(), j));
         });
         return out;
@@ -774,7 +784,7 @@ final class Registry {
             return com.google.gson.JsonNull.INSTANCE;
         }
         var ops = Rdk.server.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
-        return DataComponents.COOKING_FUEL.codecOrThrow().encodeStart(ops, fuel).result().orElse(com.google.gson.JsonNull.INSTANCE);
+        return written(DataComponents.COOKING_FUEL.codecOrThrow(), ops, fuel, BuiltInRegistries.ITEM.getKey(stack.getItem())).orElse(com.google.gson.JsonNull.INSTANCE);
     }
 
     /**
@@ -788,15 +798,15 @@ final class Registry {
         var ops = Rdk.server.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
         var blocks = stack.get(DataComponents.BLOCKS_ATTACKS);
         if (blocks != null) {
-            DataComponents.BLOCKS_ATTACKS.codecOrThrow().encodeStart(ops, blocks).result().ifPresent(j -> out.add("minecraft:blocks_attacks", j));
+            written(DataComponents.BLOCKS_ATTACKS.codecOrThrow(), ops, blocks, BuiltInRegistries.ITEM.getKey(stack.getItem())).ifPresent(j -> out.add("minecraft:blocks_attacks", j));
         }
         var weapon = stack.get(DataComponents.WEAPON);
         if (weapon != null) {
-            DataComponents.WEAPON.codecOrThrow().encodeStart(ops, weapon).result().ifPresent(j -> out.add("minecraft:weapon", j));
+            written(DataComponents.WEAPON.codecOrThrow(), ops, weapon, BuiltInRegistries.ITEM.getKey(stack.getItem())).ifPresent(j -> out.add("minecraft:weapon", j));
         }
         var modifiers = stack.get(DataComponents.ATTRIBUTE_MODIFIERS);
         if (modifiers != null && !modifiers.modifiers().isEmpty()) {
-            DataComponents.ATTRIBUTE_MODIFIERS.codecOrThrow().encodeStart(ops, modifiers).result().ifPresent(j -> out.add("minecraft:attribute_modifiers", j));
+            written(DataComponents.ATTRIBUTE_MODIFIERS.codecOrThrow(), ops, modifiers, BuiltInRegistries.ITEM.getKey(stack.getItem())).ifPresent(j -> out.add("minecraft:attribute_modifiers", j));
         }
         addComponent(out, ops, stack, DataComponents.REPAIRABLE);
         addComponent(out, ops, stack, DataComponents.PROVIDES_BANNER_PATTERNS);
@@ -809,7 +819,7 @@ final class Registry {
     private static <T> void addComponent(JsonObject out, com.mojang.serialization.DynamicOps<JsonElement> ops, ItemStack stack, net.minecraft.core.component.DataComponentType<T> type) {
         T value = stack.get(type);
         if (value != null) {
-            type.codecOrThrow().encodeStart(ops, value).result()
+            written(type.codecOrThrow(), ops, value, BuiltInRegistries.ITEM.getKey(stack.getItem()))
                 .ifPresent(j -> out.add(BuiltInRegistries.DATA_COMPONENT_TYPE.getKey(type).toString(), j));
         }
     }
@@ -839,7 +849,7 @@ final class Registry {
                 && type != net.minecraft.world.item.crafting.RecipeType.SMITHING) {
                 continue;
             }
-            var json = net.minecraft.world.item.crafting.Recipe.DIRECT_CODEC.encodeStart(ops, h.value()).result();
+            var json = written(net.minecraft.world.item.crafting.Recipe.DIRECT_CODEC, ops, h.value(), h.id().identifier());
             JsonObject r = json.isPresent() && json.get().isJsonObject() ? json.get().getAsJsonObject() : new JsonObject();
             r.addProperty("id", h.id().identifier().toString());
             out.add(r);
