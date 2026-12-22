@@ -3,7 +3,7 @@
 //! never had. So stacks that are alike stay alike, however they came by their components.
 
 use crate::Sim;
-use crate::component_check::{empty_default, same};
+use crate::component_check::empty_default;
 use crate::living::component_removed;
 use crate::loot::{component, nbt_int, short};
 use crate::world::Stack;
@@ -42,6 +42,7 @@ fn field_defaults(key: &str) -> &'static str {
         "kinetic_weapon" => {
             "{contact_cooldown_ticks:10,delay_ticks:0,forward_movement:0.0f,damage_multiplier:1.0f}"
         }
+        "sign_text_front" | "sign_text_back" => "{color:black,has_glowing_text:0b}",
         "piercing_weapon" => "{deals_knockback:1b,dismounts:0b}",
         "attack_range" => {
             "{min_reach:0.0f,max_reach:3.0f,min_creative_reach:0.0f,max_creative_reach:5.0f,hitbox_margin:0.3f,mob_factor:1.0f}"
@@ -53,47 +54,98 @@ fn field_defaults(key: &str) -> &'static str {
     }
 }
 
-/// Ids without the namespace they have anyway.
-fn plain(v: &Nbt) -> Nbt {
+/// An id or `#tag` without the namespace it has anyway.
+fn plain(id: &str) -> (bool, &str) {
+    let tag = id.strip_prefix('#');
+    (tag.is_some(), short(tag.unwrap_or(id)))
+}
+
+/// `ItemStackTemplate.CODEC` takes the item alone as well.
+fn template(v: &Nbt) -> Option<&str> {
     match v {
-        Nbt::String(s) => Nbt::String(s.strip_prefix("minecraft:").unwrap_or(s).to_string()),
-        Nbt::List(l) => Nbt::List(l.iter().map(plain).collect()),
-        Nbt::Compound(m) => Nbt::Compound(m.iter().map(|(k, v)| (k.clone(), plain(v))).collect()),
-        other => other.clone(),
+        Nbt::String(id) => Some(short(id)),
+        Nbt::Compound(m) => match m.get("id") {
+            Some(Nbt::String(id)) => {
+                let one = |(k, v): (&String, &Nbt)| match (k.as_str(), v) {
+                    ("id", _) => true,
+                    ("count", v) => number(v).is_some_and(|n| n as i32 == 1),
+                    ("components", Nbt::Compound(m)) => m.is_empty(),
+                    _ => false,
+                };
+                m.iter().all(one).then_some(short(id))
+            }
+            _ => None,
+        },
+        _ => None,
     }
 }
 
-/// Whether the codec of the component `key` reads two values as the same.
-fn alike(key: &str, a: &Nbt, b: &Nbt) -> bool {
-    let Ok(Nbt::Compound(defaults)) = from_snbt(field_defaults(short(key))) else { return same(&plain(a), &plain(b)) };
-    let read = |v: &Nbt| {
-        let mut v = plain(v);
-        if let ("pot_decorations", Nbt::Compound(sides)) = (short(key), &mut v) {
-            // `ItemStackTemplate.CODEC` takes the item alone as well.
-            for side in sides.values_mut() {
-                if let Nbt::Compound(m) = side
-                    && let (1, Some(id)) = (m.len(), m.remove("id"))
-                {
-                    *side = id;
-                }
+fn number(v: &Nbt) -> Option<f64> {
+    match v {
+        Nbt::Float(f) => Some(f64::from(*f)),
+        Nbt::Double(d) => Some(*d),
+        Nbt::Long(n) => Some(*n as f64),
+        other => nbt_int(other).map(f64::from),
+    }
+}
+
+/// Whether the codec of the component `key` reads `given`, in the field `field`, as `own`, which is
+/// as the codec writes it: any number does for a number or a switch, an id needs no namespace, and
+/// a set of one may be written as a list.
+fn agree(key: &str, field: &str, own: &Nbt, given: &Nbt) -> bool {
+    match (own, given) {
+        // `CustomData` keeps the tags as they are.
+        _ if matches!(key, "bucket_entity_data" | "entity_data" | "custom_data") && field != "id" => match (own, given) {
+            (Nbt::Compound(x), Nbt::Compound(y)) if field.is_empty() => {
+                x.len() == y.len()
+                    && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| if k == "id" { agree(key, k, v, w) } else { v == w }))
             }
+            _ => own == given,
+        },
+        _ if (key == "pot_decorations" && !field.is_empty() || key == "use_remainder") && template(own).is_some() => {
+            template(own) == template(given)
         }
+        (Nbt::Compound(x), Nbt::Compound(y)) => {
+            x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| agree(key, k, v, w)))
+        }
+        (Nbt::List(x), Nbt::List(y)) => x.len() == y.len() && x.iter().zip(y).all(|(v, w)| agree(key, field, v, w)),
+        (Nbt::String(x), Nbt::String(y)) => {
+            let text = matches!(key, "item_name" | "sign_text_front" | "sign_text_back" | "block_state");
+            if text { x == y } else { plain(x) == plain(y) }
+        }
+        // `HolderSetCodec`.
+        (Nbt::String(x), Nbt::List(y)) => {
+            let set = matches!(field, "items" | "blocks" | "types" | "type" | "bypassed_by" | "allowed_entities")
+                || matches!(field, "targeting_entity_types" | "effects")
+                || key == "provides_banner_patterns";
+            set && !x.starts_with('#') && matches!(&y[..], [Nbt::String(y)] if plain(x) == plain(y))
+        }
+        (own, given) => match (own, number(given)) {
+            (Nbt::Byte(x), Some(y)) if field != "flight_duration" => (*x != 0) == (y != 0.0),
+            // `Number.intValue`.
+            (Nbt::Byte(_) | Nbt::Int(_), Some(y)) => nbt_int(own) == Some(y as i32),
+            // Only the amount of a modifier is a double.
+            (Nbt::Float(_) | Nbt::Double(_), Some(y)) => {
+                let x = number(own).unwrap_or(f64::NAN);
+                if field == "amount" { x == y } else { x as f32 == y as f32 }
+            }
+            _ => own == given,
+        },
+    }
+}
+
+/// Whether the codec of the component `key` reads two values as the same, `own` as the item has it.
+fn alike(key: &str, own: &Nbt, given: &Nbt) -> bool {
+    let key = short(key);
+    let Ok(Nbt::Compound(defaults)) = from_snbt(field_defaults(key)) else { return agree(key, "", own, given) };
+    let read = |v: &Nbt| {
+        let mut v = v.clone();
         if let Nbt::Compound(m) = &mut v {
-            m.retain(|k, v| defaults.get(k).is_none_or(|d| !close(d, v)));
+            m.retain(|k, v| defaults.get(k).is_none_or(|d| !agree(key, k, d, v)));
         }
         v
     };
-    same(&read(a), &read(b))
-}
-
-/// As [`same`], with a decimal written as a double or a float.
-fn close(a: &Nbt, b: &Nbt) -> bool {
-    let float = |v: &Nbt| match v {
-        Nbt::Float(f) => Some(*f),
-        Nbt::Double(d) => Some(*d as f32),
-        _ => None,
-    };
-    same(a, b) || matches!((float(a), float(b)), (Some(x), Some(y)) if x == y)
+    agree(key, "", &read(own), &read(given))
 }
 
 /// `DataComponents.COMMON_ITEM_COMPONENTS` as the codecs write them.
@@ -234,6 +286,83 @@ mod tests {
             assert_eq!(read(&sim, &info.id, &to_snbt(&whole)).components, None, "{}", info.id);
         }
         assert!(checked > 5000, "{checked}");
+    }
+
+    /// Other ways to write a value that its codec reads the same: ids without a namespace, numbers
+    /// of other kinds, sets of one as a list.
+    fn rewritten(key: &str, field: &str, v: &Nbt, how: usize) -> Nbt {
+        let raw = matches!(key, "entity_data" | "bucket_entity_data") && field != "id";
+        let text = matches!(key, "item_name" | "sign_text_front" | "sign_text_back" | "block_state");
+        match v {
+            Nbt::Compound(m) => {
+                Nbt::Compound(m.iter().map(|(k, v)| (k.clone(), rewritten(key, k, v, how))).collect())
+            }
+            Nbt::List(l) => Nbt::List(l.iter().map(|v| rewritten(key, field, v, how)).collect()),
+            v if raw || text => v.clone(),
+            Nbt::String(s) => match how {
+                0 => Nbt::String(s.replacen("minecraft:", "", 1)),
+                1 if s.contains(':') => v.clone(),
+                1 => Nbt::String(s.clone()),
+                _ if matches!(field, "items" | "blocks" | "types" | "targeting_entity_types") && !s.starts_with('#') => {
+                    Nbt::List(vec![v.clone()])
+                }
+                _ => v.clone(),
+            },
+            Nbt::Byte(b) => [Nbt::Int(*b as i32), Nbt::Double(*b as f64), Nbt::Long(*b as i64)][how].clone(),
+            Nbt::Int(n) => [Nbt::Long(*n as i64), Nbt::Double(*n as f64), Nbt::Float(*n as f32)][how].clone(),
+            // A double holds more than a float does.
+            Nbt::Double(d) if field == "amount" && f64::from(*d as f32) != *d => v.clone(),
+            Nbt::Double(d) => [Nbt::Float(*d as f32), Nbt::Double(f64::from(*d as f32)), Nbt::Float(*d as f32)][how].clone(),
+            other => other.clone(),
+        }
+    }
+
+    #[test]
+    fn another_way_to_write_an_item_s_own_component_changes_nothing() {
+        let data = Arc::new(data());
+        let sim = Sim::new(data.clone(), crate::Rules::detect(&data));
+        let (mut wrong, mut checked) = (Vec::new(), 0);
+        for info in data.items.iter().filter(|i| i.id != "minecraft:air") {
+            let mut all: Vec<(String, Nbt)> = sim.stack_components(&sim.stack_of(&info.id));
+            all.extend(info.own_components.iter().flatten().map(|(k, v)| (k.clone(), json_to_nbt(v))));
+            for (k, v) in &all {
+                for how in 0..3 {
+                    let other = rewritten(short(k), "", v, how);
+                    checked += usize::from(other != *v);
+                    if !sim.default_component(&info.id, k, &other) {
+                        wrong.push(format!("{} {k}: {} for {}", info.id, to_snbt(&other), to_snbt(v)));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{} of {checked}: {:#?}", wrong.len(), &wrong[..wrong.len().min(20)]);
+        assert!(checked > 500, "{checked}");
+    }
+
+    /// Nor are values alike that a codec tells apart.
+    #[test]
+    fn values_a_codec_reads_apart_are_not_alike() {
+        let of = |s: &str| from_snbt(s).unwrap();
+        for (key, own, given, yes) in [
+            ("damage", "0", "1b", false),
+            ("max_stack_size", "16", "16.9d", true),
+            ("fireworks", "{flight_duration:1b}", "{flight_duration:2b}", false),
+            ("food", "{nutrition:2,saturation:0.4d}", "{nutrition:2b,saturation:0.4f}", true),
+            ("food", "{nutrition:2,saturation:0.4d}", "{nutrition:2,saturation:0.5f}", false),
+            ("attribute_modifiers", "[{amount:0.1d}]", "[{amount:0.1f}]", false),
+            ("enchantment_glint_override", "1b", "7", true),
+            ("repairable", "{items:\"#minecraft:planks\"}", "{items:\"#planks\"}", true),
+            ("repairable", "{items:\"#minecraft:planks\"}", "{items:\"planks\"}", false),
+            ("repairable", "{items:\"minecraft:planks\"}", "{items:[\"planks\"]}", true),
+            ("use_remainder", "{id:\"minecraft:bowl\"}", "bowl", true),
+            ("use_remainder", "{id:\"minecraft:bowl\"}", "{id:bowl,count:2}", false),
+            ("pot_decorations", "{back:{id:\"minecraft:brick\"}}", "{back:{id:brick,components:{damage:1}}}", false),
+            ("entity_data", "{id:\"minecraft:cow\"}", "{id:cow}", true),
+            ("entity_data", "{id:\"minecraft:cow\",Age:1}", "{id:cow,Age:1b}", false),
+            ("item_name", "{translate:\"a\"}", "{translate:\"minecraft:a\"}", false),
+        ] {
+            assert_eq!(alike(key, &of(own), &of(given)), yes, "{key} {own} {given}");
+        }
     }
 
     /// Other values stay, as does a component that is taken off and one the item has not.

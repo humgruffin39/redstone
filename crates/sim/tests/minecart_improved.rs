@@ -153,7 +153,14 @@ fn minecarts_go_along_their_rails_as_the_game_s_own_class_takes_them() {
 /// The same minecart without the experiment: 0.4 blocks a tick at most, whatever the rule says.
 #[test]
 fn the_experiment_is_off_unless_the_data_or_the_rules_say_so() {
-    let data = data();
+    // As the bench mod writes it for a world without and with the experiment. Data from before it
+    // was dumped lacks the field.
+    let with = |on: bool| {
+        let mut json: serde_json::Value = serde_json::from_str(&text()).unwrap();
+        json["minecart_improvements"] = on.into();
+        GameData::from_json(&json.to_string()).expect("game data")
+    };
+    let data = Arc::new(with(false));
     assert!(!data.minecart_improvements && !Rules::detect(&data).minecart_improvements);
     let mut rules = Rules::detect(&data);
     rules.max_minecart_speed = 80;
@@ -163,10 +170,7 @@ fn the_experiment_is_off_unless_the_data_or_the_rules_say_so() {
     t.sim.run(1);
     assert_eq!(t.pos(cart), [0.9, 1.0625, 0.5]);
 
-    // As the bench mod writes it for a world with the experiment.
-    let on =
-        text().replacen("\"redstone_experiments\":", "\"minecart_improvements\":true,\"redstone_experiments\":", 1);
-    let mut on = GameData::from_json(&on).expect("game data");
+    let mut on = with(true);
     on.settings.game_rules.insert("max_minecart_speed".into(), "20".into());
     let rules = Rules::detect(&on);
     assert!(rules.minecart_improvements);
