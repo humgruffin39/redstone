@@ -299,3 +299,31 @@ fn a_crystal_burns_in_the_end_alone() {
     s.run(1);
     assert_eq!(name(&s, 0, 61, 0), "air");
 }
+
+/// `EndCrystal.kill` tells the fight: killing one of the four stops the respawn.
+#[test]
+fn a_killed_crystal_stops_the_respawn() {
+    let mut s = respawning();
+    s.run(20);
+    assert!(s.run_command(Pos::new(0, 61, 0), "kill @e[type=end_crystal,limit=1]").is_empty());
+    assert_eq!(crystals(&s).len(), 3);
+    assert_eq!(s.dragon_fight().unwrap().respawn_stage, None);
+    podium(&s, 60, true);
+}
+
+/// `EnderDragon.kill` ends the fight at once (`setDragonKilled`).
+#[test]
+fn a_killed_dragon_opens_the_portal() {
+    let (mut s, _) = end();
+    s.begin_dragon_fight();
+    s.run(1);
+    assert_eq!(dragons(&s).len(), 1);
+    assert!(s.run_command(Pos::new(0, 61, 0), "kill @e[type=ender_dragon]").is_empty());
+    assert!(dragons(&s).is_empty());
+    podium(&s, 60, true);
+    assert_eq!(name(&s, 0, 64, 0), "dragon_egg");
+    let f = s.dragon_fight().unwrap();
+    assert!(f.dragon_killed && f.previously_killed);
+    s.run(1300);
+    assert!(dragons(&s).is_empty());
+}

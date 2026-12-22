@@ -1379,6 +1379,18 @@ impl Sim {
         }
     }
 
+    /// `EnderDragon.kill`: gone at once, and dead to its fight.
+    pub(crate) fn dragon_kill(&mut self, i: usize) {
+        let (uid, at) = (self.entities[i].uid, self.entities[i].pos);
+        let in_fight = self.dragon(i).in_fight;
+        self.remove_entity(i);
+        self.game_event(GameEvent::EntityDie, at, Context::of(Some(Source::Entity(uid)), None));
+        if in_fight {
+            self.dragon_fight_saw(uid);
+            self.dragon_fight_killed(uid);
+        }
+    }
+
     /// `EnderDragon.tickDeath`: rises for ten seconds, giving out experience from 7.5 seconds,
     /// then is gone.
     fn dragon_tick_death(&mut self, i: usize) {

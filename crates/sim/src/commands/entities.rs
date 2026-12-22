@@ -54,7 +54,15 @@ impl Sim {
                 self.living_hurt(i, &source, f32::MAX);
                 return;
             }
+            EntityKind::Living(_) => return self.dragon_kill(i),
             EntityKind::Attached(_) => return self.attached_kill(i, None),
+            EntityKind::EndCrystal { .. } => {
+                // `EndCrystal.kill`: the dragon fight hears of it while it is still there.
+                let source = crate::living::DamageSource::of("minecraft:generic");
+                let (uid, pos) = (self.entities[i].uid, self.entities[i].block_pos());
+                self.dragon_fight_crystal_destroyed(uid, pos, &source);
+                self.remove_entity(i);
+            }
             EntityKind::Boat(_) => self.boat_remove(i),
             EntityKind::Minecart(_) => _ = self.minecart_remove(i),
             _ => self.remove_entity(i),
