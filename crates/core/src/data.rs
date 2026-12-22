@@ -329,6 +329,9 @@ pub struct GameData {
     /// writes them, and `bone_meal_features`, what `getBoneMealFeatures` gives (a feature's id, or
     /// the feature written out); empty in data dumped before it was.
     pub biomes: Map<String, Value>,
+    /// The `worldgen/structure` registry in its order, each as `DIRECT_CODEC` writes it: with
+    /// `spawn_overrides`, and `terrain_adaptation` unless it is `none`; empty as above.
+    pub structures: Vec<(String, Value)>,
     /// The registries of mob variants with spawn conditions (`minecraft:wolf_variant` and its
     /// like), each in its order with every variant as its codec writes it; empty as above.
     pub spawn_variants: BTreeMap<String, Vec<(String, Value)>>,
@@ -401,6 +404,8 @@ struct RawData {
     sulfur_cube_archetypes: Vec<(String, Value)>,
     #[serde(default)]
     biomes: Map<String, Value>,
+    #[serde(default)]
+    structures: Vec<(String, Value)>,
     #[serde(default)]
     spawn_variants: BTreeMap<String, Vec<(String, Value)>>,
     /// `[[id, definition], ...]` in the registry's order.
@@ -629,6 +634,7 @@ impl GameData {
             trial_spawners: raw.trial_spawners,
             sulfur_cube_archetypes: raw.sulfur_cube_archetypes,
             biomes: raw.biomes,
+            structures: raw.structures,
             spawn_variants: raw.spawn_variants,
             enchantments: crate::enchant::Enchantments::new(
                 &raw.enchantments,
@@ -757,6 +763,7 @@ mod tests {
         assert_eq!(d.item("minecraft:book").unwrap().enchantable, 0);
         assert!(d.registry_tag("minecraft:instrument", "#minecraft:goat_horns").is_empty());
         assert!(d.sulfur_cube_archetypes.is_empty());
+        assert!(d.structures.is_empty());
 
         let new = r##"{"mods": [], "redstone_experiments": false, "blocks": [],
             "items": [["minecraft:book", 64, "", false, true, [], "", "", null, [], null, 0, null, 1]],
@@ -767,12 +774,14 @@ mod tests {
             "enchantment_providers": {"minecraft:enderman_loot_drop": {"type": "minecraft:single",
                 "enchantment": "minecraft:silk_touch", "level": 1}},
             "sulfur_cube_archetypes": [["minecraft:sticky", {"items": "#minecraft:x"}], ["minecraft:light", {}]],
+            "structures": [["minecraft:fortress", {"type": "minecraft:fortress", "spawn_overrides": {}}]],
             "registry_tags": {"minecraft:enchantment": {"minecraft:treasure": ["minecraft:mending"]},
                 "minecraft:instrument": {"minecraft:goat_horns": ["minecraft:ponder_goat_horn", "minecraft:sing_goat_horn"]}}}"##;
         let d = GameData::from_json(new).unwrap();
         assert_eq!(d.item("minecraft:book").unwrap().enchantable, 1);
         let ids: Vec<&str> = d.sulfur_cube_archetypes.iter().map(|(id, _)| id.as_str()).collect();
         assert_eq!(ids, ["minecraft:sticky", "minecraft:light"]);
+        assert_eq!(d.structures[0].1["type"], "minecraft:fortress");
         assert_eq!(d.enchantments.get("minecraft:mending").unwrap().weight, 2);
         assert_eq!(d.enchantments.tag("minecraft:treasure"), ["minecraft:mending"]);
         assert!(d.enchantments.providers.contains_key("minecraft:enderman_loot_drop"));

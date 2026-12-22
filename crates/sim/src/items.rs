@@ -685,7 +685,11 @@ impl Sim {
         let Some(inv) = self.inv(pos) else { return };
         let grid = grid_cells(&inv.items);
         let result = match self.craft_result(&grid) {
-            Ok(Some(st)) => st,
+            Ok(Some(mut st)) => {
+                // `ItemStack.onCraftedBySystem`.
+                self.map_crafted(&mut st);
+                st
+            }
             Ok(None) => return,
             Err(why) => {
                 self.note(pos, why);
@@ -719,6 +723,9 @@ impl Sim {
 
     /// What the nine cells of a grid make, or why the simulator cannot tell.
     pub(crate) fn craft_result(&self, grid: &Grid) -> Result<Option<Stack>, String> {
+        if let Some(map) = self.map_extending(grid) {
+            return Ok(map);
+        }
         let Some(crafted) = self.p.data.craft(grid)? else { return Ok(None) };
         let max = self.p.data.item(&crafted.item).map_or(64, |i| i.max_stack);
         let components = crafted.keep_components_of.and_then(|i| grid[i].as_ref().and_then(|c| c.components.clone()));

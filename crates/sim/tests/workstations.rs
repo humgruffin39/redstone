@@ -228,6 +228,94 @@ fn a_stonecutter_cuts_and_a_smithing_table_upgrades() {
     assert_eq!([0, 1, 2, 3].map(|n| at(&sim, p, n).1), [0; 4]);
 }
 
+/// `CartographyTableMenu` and `MapItem.onCraftedPostProcess`: paper gives a map a scale larger with
+/// data of its own once it is taken, glass locks one, an empty map copies it, and a locked map or
+/// one of scale 4 goes no further.
+#[test]
+fn a_cartography_table_scales_locks_and_copies_maps() {
+    for (with, input) in [
+        ("paper", Input::Pickup),
+        ("paper", Input::QuickMove),
+        ("paper", Input::Swap),
+        ("glass_pane", Input::Pickup),
+        ("map", Input::QuickMove),
+    ] {
+        let mut sim = sim();
+        let map = sim.create_map(0, 0, 3, true, false);
+        let p = open(&mut sim, "cartography_table", false, &[("stone", 1), (with, 2)]);
+        sim.set_player_inventory_slot(p, 0, Some(map.clone()));
+        sim.player_click(p, 30, 0, Input::QuickMove);
+        sim.player_click(p, 31, 0, Input::QuickMove);
+        // Key 6 swaps into an empty slot of the hotbar.
+        sim.player_click(p, 2, if input == Input::Swap { 5 } else { 0 }, input);
+        assert_eq!([0, 1, 2].map(|n| at(&sim, p, n).1), [0, 1, 0], "{with} {input:?}");
+        let slots = sim.player_menu_slots(p);
+        let got = sim.player_carried(p).or_else(|| slots.iter().rev().flatten().find(|s| s.item.ends_with("filled_map")).cloned());
+        let got = got.expect("a map");
+        let data = sim.map_data(&got).expect("its data");
+        assert_eq!((data.scale, data.locked), (if with == "paper" { 4 } else { 3 }, with == "glass_pane"));
+        assert_eq!((got.count, got.components == map.components), if with == "map" { (2, true) } else { (1, false) });
+        assert!(!got.components.unwrap().contains("post_processing"));
+        assert_eq!(sim.map_data(&map).map(|d| (d.scale, d.locked)), Some((3, false)), "the old map stays");
+    }
+    let mut sim = sim();
+    let (mut locked, large) = (sim.create_map(0, 0, 0, true, false), sim.create_map(0, 0, 4, true, false));
+    sim.lock_map(&mut locked);
+    for (map, with) in [(&locked, "paper"), (&locked, "glass_pane"), (&large, "paper")] {
+        let p = open(&mut sim, "cartography_table", false, &[("stone", 1), (with, 1)]);
+        sim.set_player_inventory_slot(p, 0, Some(map.clone()));
+        sim.player_click(p, 30, 0, Input::QuickMove);
+        sim.player_click(p, 31, 0, Input::QuickMove);
+        assert_eq!([0, 1, 2].map(|n| at(&sim, p, n).1), [1, 1, 0], "{with}");
+    }
+}
+
+/// `MapExtendingRecipe`: a map in eight papers, in a crafting table and in a crafter, unless it is
+/// of scale 4 already.
+#[test]
+fn paper_around_a_map_makes_it_larger() {
+    for scale in [0, 4] {
+        let mut sim = sim();
+        let map = sim.create_map(0, 0, scale, true, false);
+        let p = open(&mut sim, "crafting_table", false, &[("paper", 8)]);
+        sim.player_close_container(p);
+        let paper = Some(stack(&sim, "paper", 1));
+        for n in 0..9 {
+            sim.set_player_inventory_slot(p, n, if n == 4 { Some(map.clone()) } else { paper.clone() });
+        }
+        assert!(sim.player_open_container(p, AT));
+        for n in 0..9 {
+            sim.player_click(p, 37 + n, 0, Input::Pickup);
+            sim.player_click(p, 1 + n, 0, Input::Pickup);
+        }
+        assert_eq!(at(&sim, p, 0).1, if scale == 0 { 1 } else { 0 });
+        sim.player_click(p, 0, 0, Input::Pickup);
+        let got = sim.player_carried(p);
+        assert_eq!(got.and_then(|m| sim.map_data(&m).map(|d| d.scale)), (scale == 0).then_some(1));
+
+        put(&mut sim, Pos::new(3, 1, 3), "crafter[orientation=up_north]");
+        let items: Vec<String> = (0..9)
+            .map(|n| {
+                let (item, components) = if n == 4 { ("filled_map", map.components.as_ref()) } else { ("paper", None) };
+                let c = components.map_or(String::new(), |c| format!(",components:{c}"));
+                format!(r#"{{Slot:{n}b,id:"minecraft:{item}",count:1{c}}}"#)
+            })
+            .collect();
+        let tag = rdk_core::nbt::from_snbt(&format!("{{Items:[{}]}}", items.join(","))).unwrap();
+        sim.load_block_entity(Pos::new(3, 1, 3), tag);
+        let power = sim.data().id_of(&BlockState::parse("redstone_block").unwrap()).unwrap();
+        sim.set(Pos::new(4, 1, 3), power);
+        sim.run(8);
+        let thrown: Vec<Stack> = sim
+            .entities()
+            .iter()
+            .filter_map(|e| if let EntityKind::Item { stack, .. } = &e.kind { Some(stack.clone()) } else { None })
+            .collect();
+        assert_eq!(thrown.len(), (scale == 0) as usize);
+        assert!(thrown.iter().all(|m| sim.map_data(m).is_some_and(|d| d.scale == 1)));
+    }
+}
+
 /// `LoomMenu`: two patterns wait for a choice, a pattern item's only one is chosen at once.
 #[test]
 fn a_loom_adds_a_pattern() {

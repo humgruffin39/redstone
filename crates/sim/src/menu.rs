@@ -637,6 +637,12 @@ impl Sim {
         let (kind, size) = self.menu(i).map(|m| (m.kind, m.size()))?;
         let end = size + 36;
         let own = n < size;
+        // `Item.onCraftedBy`, before the stack is moved: a map is made even without room for it.
+        let mut made = clicked.clone();
+        self.map_post_process(i, n, &mut made);
+        if made != clicked {
+            self.set_menu_result(i, Some(made));
+        }
         let moved = match kind {
             Kind::Chest | Kind::EnderChest | Kind::ShulkerBox | Kind::Hopper | Kind::Dispenser | Kind::Crafter => {
                 if own {
@@ -701,13 +707,6 @@ impl Sim {
                 } else {
                     self.move_between_rows(i, n, size)
                 }
-            }
-            Kind::Cartography if n == 2 => {
-                // The map is made even when there is no room for it.
-                let mut map = clicked.clone();
-                self.map_post_process(i, n, &mut map);
-                self.slot_put(i, n, Some(map));
-                self.move_item_stack_to(i, n, 3, 39, true)
             }
             Kind::Enchanting | Kind::Beacon if own => self.move_item_stack_to(i, n, size, end, true),
             _ if own => {

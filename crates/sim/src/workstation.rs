@@ -41,7 +41,7 @@ const STORED: &str = "minecraft:stored_enchantments";
 const ENCHANTMENTS: &str = "minecraft:enchantments";
 const REPAIR_COST: &str = "minecraft:repair_cost";
 /// Saved as an int in the game, but no menu ever saves it.
-const MAP_POST_PROCESSING: &str = "minecraft:map_post_processing";
+pub(crate) const MAP_POST_PROCESSING: &str = "minecraft:map_post_processing";
 const CUSTOM_NAME: &str = "minecraft:custom_name";
 const MAX_REPAIR_COST: i64 = i32::MAX as i64;
 
@@ -138,7 +138,7 @@ impl Sim {
     }
 
     /// `ItemStack.is` of an id or `#tag`, or of any of a list of them.
-    fn stack_is(&self, st: &Stack, what: &Value) -> bool {
+    pub(crate) fn stack_is(&self, st: &Stack, what: &Value) -> bool {
         match what {
             Value::String(s) => match s.strip_prefix('#') {
                 Some(tag) => self.stack_tagged(st, tag),
@@ -884,12 +884,17 @@ impl Sim {
         self.set_menu_result(i, result);
     }
 
-    /// `MapItem.onCraftedPostProcess` of a stack taken from slot `n`, if that is a result slot:
+    /// `Item.onCraftedBy` of a stack taken from slot `n`, if that is a result slot:
     /// only then does the level get a new map.
     pub(crate) fn map_post_process(&mut self, i: usize, n: usize, st: &mut Stack) {
         if self.menu(i).is_none_or(|m| m.kind.result_slot() != Some(n)) {
             return;
         }
+        self.map_crafted(st);
+    }
+
+    /// `MapItem.onCraftedPostProcess`, which a crafter calls too.
+    pub(crate) fn map_crafted(&mut self, st: &mut Stack) {
         let Some(how) = component(st, MAP_POST_PROCESSING) else { return };
         remove_component(st, MAP_POST_PROCESSING);
         if how == Nbt::String("lock".into()) {

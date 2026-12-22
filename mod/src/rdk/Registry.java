@@ -120,6 +120,7 @@ final class Registry {
         o.add("damage_types", registryJson(net.minecraft.core.registries.Registries.DAMAGE_TYPE, net.minecraft.world.damagesource.DamageType.DIRECT_CODEC));
         o.add("sulfur_cube_archetypes", registryList(net.minecraft.core.registries.Registries.SULFUR_CUBE_ARCHETYPE, net.minecraft.world.entity.SulfurCubeArchetype.DIRECT_CODEC));
         o.add("biomes", biomes());
+        o.add("structures", registryList(net.minecraft.core.registries.Registries.STRUCTURE, net.minecraft.world.level.levelgen.structure.Structure.DIRECT_CODEC));
         JsonObject spawnVariants = new JsonObject();
         spawnVariants.add("minecraft:wolf_variant", registryList(net.minecraft.core.registries.Registries.WOLF_VARIANT, net.minecraft.world.entity.animal.wolf.WolfVariant.DIRECT_CODEC));
         spawnVariants.add("minecraft:cat_variant", registryList(net.minecraft.core.registries.Registries.CAT_VARIANT, net.minecraft.world.entity.animal.feline.CatVariant.DIRECT_CODEC));
@@ -146,6 +147,8 @@ final class Registry {
         registryTags.add("minecraft:worldgen/structure", tagsOf(net.minecraft.core.registries.Registries.STRUCTURE));
         // Items and blocks carry their tags already; these keep the order a tag is drawn from in.
         registryTags.add("minecraft:item", tagsOf(net.minecraft.core.registries.Registries.ITEM));
+        // Blocks carry their tags already; this keeps the order a tag is drawn from in.
+        registryTags.add("minecraft:banner_pattern", tagsOf(net.minecraft.core.registries.Registries.BANNER_PATTERN));
         registryTags.add("minecraft:block", tagsOf(net.minecraft.core.registries.Registries.BLOCK));
         o.add("registry_tags", registryTags);
         JsonArray faces = new JsonArray();
@@ -816,7 +819,9 @@ final class Registry {
                 && type != net.minecraft.world.item.crafting.RecipeType.SMELTING
                 && type != net.minecraft.world.item.crafting.RecipeType.BLASTING
                 && type != net.minecraft.world.item.crafting.RecipeType.SMOKING
-                && type != net.minecraft.world.item.crafting.RecipeType.CAMPFIRE_COOKING) {
+                && type != net.minecraft.world.item.crafting.RecipeType.CAMPFIRE_COOKING
+                && type != net.minecraft.world.item.crafting.RecipeType.STONECUTTING
+                && type != net.minecraft.world.item.crafting.RecipeType.SMITHING) {
                 continue;
             }
             var json = net.minecraft.world.item.crafting.Recipe.DIRECT_CODEC.encodeStart(ops, h.value()).result();
