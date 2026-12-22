@@ -820,7 +820,7 @@ fn the_real_game_agrees_about_the_machine() {
     has(&c.good("act", json!({ "world": "e", "changes": 0, "ops": ops })), &["2 of 12 FAILED"]);
     let told = c.good("real", json!({ "action": "compare", "world": "e" }));
     println!("{told}");
-    assert!(told.starts_with("AGREE"), "{told}");
+    has(&told, &["\nAGREE"]);
     let told = c.good("real", json!({ "action": "causes", "world": "e" }));
     println!("{told}");
     assert!(told.starts_with("AGREE") || told.contains("the game's record lacks"), "{told}");
