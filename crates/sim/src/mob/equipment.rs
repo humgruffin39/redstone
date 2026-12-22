@@ -753,6 +753,12 @@ impl Sim {
             }
         }
         self.mob_mut(t).named = self.mob(i).named;
+        // `COMPONENTS_TO_COPY`, and whether the name shows.
+        for k in ["CustomName", "CustomNameVisible", "data"] {
+            if let Some(v) = self.entities[i].rest.get(k).cloned() {
+                self.entities[t].rest.insert(k.into(), v);
+            }
+        }
         let fire = self.entities[i].fire;
         self.entities[t].fire = fire;
         let (inv, ng, silent) = (self.living(i).invulnerable, self.living(i).no_gravity, self.living(i).silent);
@@ -764,6 +770,12 @@ impl Sim {
             l.silent = silent;
         }
         self.entities[t].invulnerable_time = invt;
+        self.entities[t].portal_cooldown = self.entities[i].portal_cooldown;
+        for tag in self.entities[i].tags.clone() {
+            if !self.entities[t].tags.contains(&tag) {
+                self.entities[t].tags.push(tag);
+            }
+        }
         let from_kind = self.mob_kind(i);
         let to_kind = self.mob_kind(t);
         if from_kind.can_break_doors(self, i) {

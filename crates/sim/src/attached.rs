@@ -744,7 +744,6 @@ impl Sim {
             }
             AttachedKind::Painting { .. } => {
                 if self.rule_on("entity_drops", true) && !self.creative(by) {
-                    self.note_custom_name(i);
                     self.hanging_spawn(i, "minecraft:painting");
                 }
             }
@@ -754,25 +753,19 @@ impl Sim {
                 // The break particles only show.
                 let item = format!("minecraft:{color}_cushion");
                 if self.rule_on("entity_drops", true) && !self.creative(by) {
-                    self.note_custom_name(i);
                     // `Entity.spawnAtLocation`, at its position, with the default pickup delay.
                     let at = self.entities[i].pos;
-                    let st = self.stack_of(&item);
+                    let st = self.with_entity_name(i, self.stack_of(&item));
                     self.spawn_item(at, st, 10);
                 }
             }
         }
     }
 
-    fn note_custom_name(&mut self, i: usize) {
-        let at = self.attached(i).pos;
-        self.note(at, "a custom name the entity has passes to the item it drops; entity names are not kept");
-    }
-
     /// `HangingEntity.spawnAtLocation`: the item comes out 0.15 off the wall, with the default
     /// pickup delay.
     fn hanging_spawn(&mut self, i: usize, item: &str) {
-        let st = self.stack_of(item);
+        let st = self.with_entity_name(i, self.stack_of(item));
         self.hanging_spawn_stack(i, st);
     }
 
@@ -806,7 +799,6 @@ impl Sim {
             return;
         }
         if with_frame {
-            self.note_custom_name(i);
             self.hanging_spawn(i, if glow { "minecraft:glow_item_frame" } else { "minecraft:item_frame" });
         }
         if let Some(st) = item {
@@ -1023,7 +1015,7 @@ impl Sim {
         if !may {
             return UseResult::Fail;
         }
-        let (uid, random, mut a) = if painting {
+        let (uid, random, a) = if painting {
             match self.painting_create(at, face) {
                 Some(made) => made,
                 None => return UseResult::Consume,
@@ -1035,31 +1027,26 @@ impl Sim {
             let random = self.new_entity_random();
             (uid, random, Self::new_hanging(kind, at, face).0)
         };
-        // `EntityType.createDefaultStackConfig`: the stack's components go to the entity.
-        if let Some(text) = held.components.as_deref() {
-            let variant = match rdk_core::nbt::from_snbt(text) {
-                Ok(Nbt::Compound(m)) => match m.get("minecraft:painting_variant") {
-                    Some(Nbt::String(v)) => Some(v.trim_start_matches("minecraft:").to_string()),
-                    _ => None,
-                },
-                _ => None,
-            };
-            match variant {
-                Some(v) if painting && painting_size(&v).is_some() => {
-                    a.kind = AttachedKind::Painting { variant: v };
-                    a.recalc();
-                }
-                _ => self.note(at, "the item's components are given to the entity it places, which is not simulated"),
+        let c = center(&a.bb);
+        if held.components.is_none() {
+            if !self.survives(&a, c[1], None) {
+                return UseResult::Consume;
+            }
+            self.add_attached(uid, random, a, c);
+        } else {
+            // `EntityType.createDefaultStackConfig`: the stack's components go to the entity, and
+            // may decide whether it can stay.
+            let i = self.add_attached(uid, random, a, c);
+            self.apply_stack_config(i, held);
+            let made = self.attached(i).clone();
+            if !self.survives(&made, center(&made.bb)[1], Some(uid)) {
+                self.entities[i].alive = false;
+                return UseResult::Consume;
             }
         }
-        let y = center(&a.bb)[1];
-        if !self.survives(&a, y, None) {
-            return UseResult::Consume;
-        }
         // The placing sound only plays; `gameEvent(player, ENTITY_PLACE, entity.position())`.
-        let c = center(&a.bb);
+        let c = self.index_of(uid).map_or(c, |i| self.entities[i].pos);
         self.game_event(GameEvent::EntityPlace, c, Context::of(Some(self.actor_source()), None));
-        self.add_attached(uid, random, a, c);
         self.hand_consume(1);
         UseResult::Success
     }
@@ -1095,6 +1082,27 @@ impl Sim {
         a.kind = AttachedKind::Painting { variant: best[k].to_string() };
         a.recalc();
         Some((uid, random, a))
+    }
+
+    /// `Painting.applyImplicitComponent` and `Cushion.applyImplicitComponent`: whether entity `i`
+    /// takes the component.
+    pub(crate) fn attached_apply_component(&mut self, i: usize, key: &str, value: &Nbt) -> bool {
+        let (EntityKind::Attached(a), Nbt::String(v)) = (&mut self.entities[i].kind, value) else { return false };
+        match &mut a.kind {
+            AttachedKind::Painting { variant } if key == "minecraft:painting/variant" => {
+                let v = v.trim_start_matches("minecraft:");
+                if painting_size(v).is_some() {
+                    *variant = v.to_string();
+                }
+                self.attached_recalc(i);
+                true
+            }
+            AttachedKind::Cushion { color } if key == "minecraft:cushion/color" => {
+                *color = v.to_string();
+                true
+            }
+            _ => false,
+        }
     }
 
     // Cushions.
@@ -1138,10 +1146,13 @@ impl Sim {
         // `Direction.fromYRot(placeContext.getRotation()).toYRot()`.
         a.y_rot = crate::boat::to_y_rot(click.horizontal());
         a.bb = Attached::cushion_box(at);
-        if held.components.is_some() {
-            self.note(block, "the item's components are given to the entity it places, which is not simulated");
-        }
+        let y_rot = a.y_rot;
         let i = self.add_attached(uid, random, a, at);
+        if self.apply_stack_config(i, held) {
+            // `snapTo` comes after the item's data.
+            self.set_entity_pos(i, at);
+            self.attached_mut(i).y_rot = y_rot;
+        }
         self.cushion_fire_check(i);
         // The placing sound only plays; `cushion.gameEvent(ENTITY_PLACE, player)`.
         let p = self.entities[i].pos;

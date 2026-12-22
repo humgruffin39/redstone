@@ -156,7 +156,7 @@ impl Sim {
         } else {
             // `brokenByPlayer`: the armor stand item first.
             let p = self.entities[i].block_pos();
-            let st = self.stack_of("minecraft:armor_stand");
+            let st = self.with_entity_name(i, self.stack_of("minecraft:armor_stand"));
             self.pop_stack(p, st);
             self.armor_stand_broken(i, src);
             self.armor_stand_kill(i);

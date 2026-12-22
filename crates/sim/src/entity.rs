@@ -81,8 +81,9 @@ pub enum EntityKind {
     },
     /// `AreaEffectCloud`.
     AreaEffectCloud(Box<crate::still::Cloud>),
-    /// `LightningBolt`: `life`, `seed`, `flashes`, `visualOnly` and `blocksSetOnFire`.
-    LightningBolt { life: i32, seed: i64, flashes: i32, visual_only: bool, fires: i32 },
+    /// `LightningBolt`: `life`, `seed`, `flashes`, `visualOnly`, `blocksSetOnFire` and
+    /// `hitEntities`.
+    LightningBolt { life: i32, seed: i64, flashes: i32, visual_only: bool, fires: i32, struck: Vec<u64> },
     /// `EndCrystal`: `time`, whether it `showsBottom`, where its beam points, and whether it is
     /// permanently invulnerable.
     EndCrystal { time: i32, show_bottom: bool, beam_target: Option<Pos>, invulnerable: bool },

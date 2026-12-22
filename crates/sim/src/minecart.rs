@@ -12,7 +12,7 @@ use crate::blocks::P;
 use crate::entity::{EntityKind, cell, len_sqr};
 use crate::items::Cont;
 use crate::vibration::{Context, GameEvent, Source};
-use crate::world::Inventory;
+use crate::world::{Inventory, Stack};
 use rdk_core::data::StateId;
 use rdk_core::nbt::Nbt;
 use rdk_core::{Dir, Pos};
@@ -442,8 +442,13 @@ impl Sim {
     /// `MinecartItem.useOn`: a player puts a minecart of the item `item` on the rail at `pos`.
     /// Returns whether it did.
     pub fn use_minecart_item(&mut self, pos: Pos, item: &str) -> bool {
+        self.use_minecart_stack(pos, &self.stack_of(item))
+    }
+
+    /// `MinecartItem.useOn` with the components of the stack `held`.
+    pub(crate) fn use_minecart_stack(&mut self, pos: Pos, held: &Stack) -> bool {
         let s = self.get(pos);
-        let Some(kind) = CartKind::from_item(item) else { return false };
+        let Some(kind) = CartKind::from_item(&held.item) else { return false };
         if !self.rails_tag(s) {
             return false;
         }
@@ -451,15 +456,16 @@ impl Sim {
         let offset = if is_slope(&shape) { 0.5 } else { 0.0 };
         let at = [pos.x as f64 + 0.5, pos.y as f64 + 0.0625 + offset, pos.z as f64 + 0.5];
         // The check for minecarts already there is only made with the experiment on.
-        self.create_minecart(kind, at);
+        let i = self.create_minecart(kind, at);
+        self.apply_stack_config(i, held);
         true
     }
 
     /// `MinecartDispenseItemBehavior.execute`: puts a minecart on the rail in front of the
     /// dispenser at `pos`, or on the rail just below an empty block in front. Returns false when
     /// there is no rail, and the item is then thrown out as `DefaultDispenseItemBehavior`.
-    pub(crate) fn dispense_minecart(&mut self, pos: Pos, facing: Dir, item: &str) -> bool {
-        let Some(kind) = CartKind::from_item(item) else { return false };
+    pub(crate) fn dispense_minecart(&mut self, pos: Pos, facing: Dir, st: &Stack) -> bool {
+        let Some(kind) = CartKind::from_item(&st.item) else { return false };
         let step = Pos::new(0, 0, 0).offset(facing);
         let c = [pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5];
         let x = c[0] + step.x as f64 * 1.125;
@@ -479,7 +485,8 @@ impl Sim {
             }
             if facing != Dir::Down && is_slope(&self.shape_or_north_south(below)) { -0.4 } else { -0.9 }
         };
-        self.create_minecart(kind, [x, y + y_offset, z]);
+        let i = self.create_minecart(kind, [x, y + y_offset, z]);
+        self.apply_stack_config(i, st);
         true
     }
 
@@ -1115,7 +1122,8 @@ impl Sim {
         if self.rule_on("entity_drops", true) {
             let id = kind.drop_item();
             let max = self.p.data.item(id).map_or(1, |it| it.max_stack);
-            self.spawn_item(at, crate::world::Stack { item: id.to_string(), count: 1, max, components: None }, 10);
+            let st = Stack { item: id.to_string(), count: 1, max, components: None };
+            self.spawn_item(at, self.with_entity_name(i, st), 10);
             // `chestVehicleDestroyed` finds the slots already empty, yet still draws for each.
             if let Some(n) = container {
                 self.drop_contents(at, &Inventory::new(n));

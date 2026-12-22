@@ -307,7 +307,7 @@ impl Sim {
     /// vehicle.
     pub(crate) fn kept_from_harm(&self, i: usize, source: &'static str, by: Option<Source>) -> bool {
         let src = crate::living::DamageSource { kind: source, direct: None, causing: None, at: None };
-        self.entities[i].invulnerable && !src.is("minecraft:bypasses_invulnerability") && !self.creative(by)
+        (self.entities[i].invulnerable || self.entities[i].invulnerable_time > 0) && !src.is("minecraft:bypasses_invulnerability") && !self.creative(by)
     }
 
     /// The burning part of `Entity.baseTick`.

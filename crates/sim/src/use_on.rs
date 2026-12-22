@@ -74,7 +74,7 @@ impl Sim {
             _ => {}
         }
         if id.ends_with("minecart") {
-            let used = self.use_minecart_item(pos, &held.item);
+            let used = self.use_minecart_stack(pos, held);
             if used {
                 let below = self.get(pos.below());
                 self.player_event(GameEvent::EntityPlace, pos, Some(below));
@@ -546,10 +546,7 @@ impl Sim {
         self.entities[i].old_pos = self.entities[i].pos;
         // RANDOM: `Mth.wrapDegrees(level.getRandom().nextFloat() * 360.0F)`, a yaw set again below.
         self.random.next_float();
-        self.apply_item_components(i, held);
-        if component(Some(held), "minecraft:entity_data").is_some() {
-            self.note(at, "an armor stand item's saved entity data goes onto the stand; not copied");
-        }
+        self.apply_stack_config(i, held);
         let turned = crate::minecart::wrap_degrees(click.rotation().0 - 180.0);
         let yaw = ((turned + 22.5) / 45.0).floor() * 45.0;
         let l = self.living_mut(i);

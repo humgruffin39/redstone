@@ -950,7 +950,6 @@ impl Sim {
             bees.push(Nbt::Compound(bee));
         }
         self.set_be_tag(hive, "bees", Some(Nbt::List(bees)));
-        self.note(hive, "a bee nest grew with its tree; its bees, which leave and come back, are not simulated");
     }
 
     /// `ShelfMushroomDecorator.place`.

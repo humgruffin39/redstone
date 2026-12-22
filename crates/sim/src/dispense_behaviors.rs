@@ -148,10 +148,7 @@ impl Sim {
         l.x_rot = 0.0;
         // The config: `setYRot(direction.toYRot())`, then the item's components.
         l.y_rot = to_y_rot(facing);
-        self.apply_item_components(i, &st);
-        if st.components.as_deref().is_some_and(|c| c.contains("minecraft:entity_data")) {
-            self.note(front, "an armor stand item's saved entity data goes onto the stand; not copied");
-        }
+        self.apply_stack_config(i, &st);
         Some(Stack { count: st.count - 1, ..st })
     }
 

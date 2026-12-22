@@ -75,7 +75,7 @@ pub(crate) const GAME_RULES: &[(&str, Rule)] = &[
 
 /// The rules that change the world and that the simulator does not follow. The rest it does, or
 /// they only change what a client shows or a server logs.
-const NOT_FOLLOWED: &[&str] = &["ender_pearls_vanish_on_death", "limited_crafting", "respawn_radius"];
+const NOT_FOLLOWED: &[&str] = &["limited_crafting", "respawn_radius"];
 
 /// What commands changed since the world was made.
 #[derive(Clone, Default, Debug)]

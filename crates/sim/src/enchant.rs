@@ -754,13 +754,17 @@ impl Sim {
                     })
                 }
                 "type_specific/lightning" => {
-                    let crate::entity::EntityKind::LightningBolt { fires, .. } = self.entities[j].kind else { return false };
-                    if v.get("entity_struck").is_some() {
-                        let p = self.entities[j].block_pos();
-                        self.note(p, "a condition asks what a lightning bolt struck, which is not copied");
+                    let crate::entity::EntityKind::LightningBolt { fires, struck, .. } = &self.entities[j].kind else {
                         return false;
-                    }
+                    };
+                    let (fires, struck) = (*fires, struck.clone());
+                    // `getHitEntities`: those still alive.
                     v.get("blocks_set_on_fire").is_none_or(|w| in_range(w, fires as f64))
+                        && v.get("entity_struck").is_none_or(|w| {
+                            struck.iter().any(|&u| {
+                                self.index_of(u).is_some_and(|k| self.is_alive(k) && self.entity_predicate(w, k, origin))
+                            })
+                        })
                 }
                 "type_specific/fishing_hook" => {
                     // Without `in_open_water` the condition passes for anything.

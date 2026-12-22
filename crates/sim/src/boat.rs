@@ -620,7 +620,8 @@ impl Sim {
             let id = self.boat(i).id.clone();
             let max = self.p.data.item(&id).map_or(1, |it| it.max_stack);
             // `spawnAtLocation`, with the default pickup delay.
-            self.spawn_item(at, Stack { item: id, count: 1, max, components: None }, 10);
+            let st = Stack { item: id, count: 1, max, components: None };
+            self.spawn_item(at, self.with_entity_name(i, st), 10);
         }
         // `chestVehicleDestroyed` finds the slots already empty, yet still draws for each.
         if self.boat(i).items.is_some() && self.rule_on("entity_drops", true) {
@@ -650,7 +651,7 @@ impl Sim {
 
     /// `BoatDispenseItemBehavior.execute`: a boat goes in the water in front, or on the air
     /// over water; anything else and the item is thrown out instead.
-    pub(crate) fn dispense_boat(&mut self, pos: Pos, facing: Dir, item: &str) -> bool {
+    pub(crate) fn dispense_boat(&mut self, pos: Pos, facing: Dir, st: &Stack) -> bool {
         let front = pos.offset(facing);
         let y_offset = if self.water_here(front).is_some() {
             1.0
@@ -667,9 +668,9 @@ impl Sim {
             c[1] + step.y as f64 * 1.125f32 as f64 + y_offset,
             c[2] + step.z as f64 * just_outside,
         ];
-        let mut b = Boat::new(item);
-        b.y_rot = crate::boat::to_y_rot(facing);
-        self.add_entity(EntityKind::Boat(Box::new(b)), at, [0.0; 3]);
+        let i = self.add_entity(EntityKind::Boat(Box::new(Boat::new(&st.item))), at, [0.0; 3]);
+        self.apply_stack_config(i, st);
+        self.boat_mut_at(i).y_rot = crate::boat::to_y_rot(facing);
         true
     }
 }

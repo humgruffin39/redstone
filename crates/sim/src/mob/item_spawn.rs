@@ -79,18 +79,12 @@ impl Sim {
         kind.finalize_spawn(self, g, reason);
         match from {
             FromItem::Egg(st) => {
-                self.apply_item_components(g, st);
-                // `updateCustomEntityTag`: the egg's `ENTITY_DATA` (no more than its type unless
-                // set otherwise) is merged into the mob's saved data, which is loaded again.
-                let comps = components(st);
-                if let Some(Nbt::Compound(data)) = comps.get("minecraft:entity_data")
-                    && data.keys().any(|k| k != "id")
-                {
-                    let p = self.entities[g].block_pos();
-                    self.note(p, "a spawn egg's saved entity data is loaded into its mob; only the type is read");
+                // An egg's `ENTITY_DATA` is no more than its type unless set otherwise; the mob is
+                // loaded again even so.
+                if !self.apply_stack_config(g, st) {
+                    let kind = self.mob_kind(g);
+                    kind.loaded(self, g);
                 }
-                let kind = self.mob_kind(g);
-                kind.loaded(self, g);
             }
             FromItem::Nothing => {}
             FromItem::Bucket(st) => {
@@ -133,7 +127,7 @@ impl Sim {
     }
 
     /// `Entity.applyComponentsFromItemStack`: the components an entity's type takes from the item
-    /// (a mob's variant and its name), by `applyImplicitComponents`. Custom data is noted.
+    /// (its name, its custom data and a mob's variant), by `applyImplicitComponents`.
     pub(crate) fn apply_item_components(&mut self, i: usize, st: &Stack) {
         let comps = components(st);
         let mut keys: Vec<&String> = comps.keys().collect();
@@ -146,16 +140,62 @@ impl Sim {
                     continue;
                 }
             }
+            if self.attached_apply_component(i, key, value) {
+                continue;
+            }
             let p = self.entities[i].block_pos();
             match key.as_str() {
                 "minecraft:custom_name" if self.is_mob(i) => self.mob_set_custom_name(i, value),
-                "minecraft:custom_data" => self.note(p, "the item's custom data goes onto the mob; not simulated"),
+                "minecraft:custom_name" => _ = self.entities[i].rest.insert("CustomName".into(), value.clone()),
+                "minecraft:custom_data" => {
+                    // `CustomData.CODEC` also reads the text of a compound.
+                    let data = match value {
+                        Nbt::String(s) => from_snbt(s).unwrap_or_else(|_| value.clone()),
+                        _ => value.clone(),
+                    };
+                    self.entities[i].rest.insert("data".into(), data);
+                }
                 k if k.contains('/') => {
                     self.note(p, format!("the item's {k} would set the mob's variant; not copied for this type"))
                 }
                 _ => {}
             }
         }
+    }
+
+    /// `EntityType.createDefaultStackConfig`: the item's components, then
+    /// `updateCustomEntityTag`, which merges its `ENTITY_DATA` into what the entity saves and
+    /// loads that again (`TypedEntityData.loadInto`). Whether it loaded any.
+    pub(crate) fn apply_stack_config(&mut self, i: usize, st: &Stack) -> bool {
+        self.apply_item_components(i, st);
+        let Some(Nbt::Compound(mut data)) = components(st).remove("minecraft:entity_data") else { return false };
+        let Some(Nbt::String(id)) = data.remove("id") else { return false };
+        let id = id.to_string();
+        let id = if id.contains(':') { id } else { format!("minecraft:{id}") };
+        // `OP_ONLY_CUSTOM_DATA`; a dispenser is no operator.
+        let guarded = matches!(
+            id.as_str(),
+            "minecraft:falling_block" | "minecraft:command_block_minecart" | "minecraft:spawner_minecart"
+        );
+        if data.is_empty() || id != self.entity_type_id(i) || guarded && !self.actor_operator() {
+            return false;
+        }
+        let mut saved = self.saved_entity(i);
+        crate::commands::merge_into(&mut saved, &Nbt::Compound(data));
+        let uuid = self.saved_uuid(self.entities[i].uid);
+        if let Nbt::Compound(m) = &mut saved {
+            m.insert("UUID".into(), uuid);
+            self.read_entity(i, m);
+        }
+        true
+    }
+
+    /// `st` with the custom name of entity `i`, which drops it.
+    pub(crate) fn with_entity_name(&self, i: usize, mut st: Stack) -> Stack {
+        if let Some(name) = self.entities[i].rest.get("CustomName") {
+            crate::loot::set_component(&mut st, "minecraft:custom_name", name.clone());
+        }
+        st
     }
 
     /// `Bucketable.loadDefaultDataFromBucketTag`: the flags and the health a bucket kept.
@@ -202,10 +242,17 @@ impl Sim {
         self.game_event_at(crate::vibration::GameEvent::EntityPlace, pos, crate::vibration::Context::of(by, None));
     }
 
-    /// `SpawnEggItem.getType`: the mob a spawn egg makes, from its name.
+    /// `SpawnEggItem.getType`: the type its `ENTITY_DATA` names, by default the one in its name.
     pub(crate) fn spawn_egg_type(&self, st: &Stack) -> Option<String> {
         let id = st.item.strip_suffix("_spawn_egg")?;
-        let full = id.to_string();
+        let full = match components(st).get("minecraft:entity_data") {
+            Some(Nbt::Compound(m)) => match m.get("id") {
+                Some(Nbt::String(s)) if s.contains(':') => s.to_string(),
+                Some(Nbt::String(s)) => format!("minecraft:{s}"),
+                _ => return None,
+            },
+            _ => id.to_string(),
+        };
         self.p.data.entities.iter().any(|(e, _)| *e == full).then_some(full)
     }
 

@@ -678,8 +678,7 @@ impl Sim {
                     set_component(st, "minecraft:tooltip_display", Nbt::Compound(m));
                 }
             }
-            // `CopyNameFunction`: `Nameable.getCustomName`, taking the name off with none. The
-            // simulator's entities have no names.
+            // `CopyNameFunction`: `Nameable.getCustomName`, taking the name off with none.
             "copy_name" => {
                 let name = match str_of("source").unwrap_or("") {
                     "block_entity" => {
@@ -690,10 +689,8 @@ impl Sim {
                         }
                     }
                     who => {
-                        if self.loot_entity(who, cx).is_none() {
-                            return;
-                        }
-                        None
+                        let Some(e) = self.loot_entity(who, cx) else { return };
+                        self.entities[e].rest.get("CustomName").cloned()
                     }
                 };
                 match name {

@@ -141,13 +141,13 @@ impl Sim {
             }
         } else if how.starts_with("MinecartDispenseItemBehavior") {
             // With no rail to put it on, it is thrown out as `DefaultDispenseItemBehavior` would.
-            if self.dispense_minecart(pos, facing, &st.item) {
+            if self.dispense_minecart(pos, facing, &st) {
                 Some(Stack { count: st.count - 1, ..st })
             } else {
                 self.thrown(pos, st)
             }
         } else if how.starts_with("BoatDispenseItemBehavior") {
-            if self.dispense_boat(pos, facing, &st.item) {
+            if self.dispense_boat(pos, facing, &st) {
                 Some(Stack { count: st.count - 1, ..st })
             } else {
                 self.thrown(pos, st)

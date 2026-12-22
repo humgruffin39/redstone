@@ -78,6 +78,14 @@ impl Sim {
         }
     }
 
+    /// `PlayerList.isOp` of the acting player, false with none.
+    pub(crate) fn actor_operator(&self) -> bool {
+        match self.acting {
+            None => self.phase == crate::Phase::Action && self.player.game_master,
+            Some(_) => self.actor().and_then(|i| self.player_state(i)).is_some_and(|p| p.operator),
+        }
+    }
+
     /// `Player.canEat(false)` of the acting player.
     pub(crate) fn actor_hungry(&self) -> bool {
         match self.acting {

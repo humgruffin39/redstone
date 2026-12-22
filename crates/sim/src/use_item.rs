@@ -385,8 +385,12 @@ impl Sim {
         if blocked {
             return UseResult::Fail;
         }
-        if self.summon_boat(&held.item, l, y_rot).is_none() {
+        let Some(b) = self.summon_boat(&held.item, l, y_rot).and_then(|u| self.index_of(u)) else {
             return UseResult::Fail;
+        };
+        if self.apply_stack_config(b, held) {
+            // `boat.setYRot(player.getYRot())` comes after the item's data.
+            self.boat_mut_at(b).y_rot = y_rot;
         }
         let uid = self.entities[i].uid;
         self.game_event(GameEvent::EntityPlace, l, Context::of(Some(Source::Entity(uid)), None));

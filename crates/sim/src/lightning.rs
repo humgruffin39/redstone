@@ -15,7 +15,7 @@ impl Sim {
     /// Puts a lightning bolt at `at`, as `/summon minecraft:lightning_bolt` would; with
     /// `visual_only` it neither burns nor hurts. Its first tick is the next one.
     pub fn summon_lightning(&mut self, at: [f64; 3], visual_only: bool) -> u64 {
-        let kind = EntityKind::LightningBolt { life: 2, seed: 0, flashes: 0, visual_only, fires: 0 };
+        let kind = EntityKind::LightningBolt { life: 2, seed: 0, flashes: 0, visual_only, fires: 0, struck: Vec::new() };
         let i = self.add_entity(kind, at, [0.0; 3]);
         let r = &mut self.entities[i].random;
         // RANDOM: `this.seed = this.random.nextLong()`.
@@ -78,19 +78,22 @@ impl Sim {
         if life >= 0 && !visual_only {
             let p = self.entities[i].pos;
             let area = [p[0] - 3.0, p[1] - 3.0, p[2] - 3.0, p[0] + 3.0, p[1] + 6.0 + 3.0, p[2] + 3.0];
-            let found = self.entities_in(&area, |_| true);
+            let mut found = self.entities_in(&area, |_| true);
+            found.retain(|&j| j != i && self.is_alive(j));
+            let hit: Vec<u64> = found.iter().map(|&j| self.entities[j].uid).collect();
             for j in found {
-                if j != i {
-                    // A mob type's own `thunderHit` in place of `Entity`'s.
-                    let bolt = self.entities[i].uid;
-                    let handled = self.is_mob(j) && {
-                        let kind = self.mob_kind(j);
-                        kind.thunder_hit(self, j, bolt)
-                    };
-                    if !handled {
-                        self.thunder_hit(j);
-                    }
+                // A mob type's own `thunderHit` in place of `Entity`'s.
+                let bolt = self.entities[i].uid;
+                let handled = self.is_mob(j) && {
+                    let kind = self.mob_kind(j);
+                    kind.thunder_hit(self, j, bolt)
+                };
+                if !handled {
+                    self.thunder_hit(j);
                 }
+            }
+            if let EntityKind::LightningBolt { struck, .. } = &mut self.entities[i].kind {
+                struck.extend(hit);
             }
         }
     }
