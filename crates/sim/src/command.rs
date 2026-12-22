@@ -110,14 +110,17 @@ impl Sim {
         }
     }
 
-    /// `CommandBlock.setPlacedBy` from an item without block entity data: `setAutomatic` with the
-    /// block's own `automatic`, then the power around it.
-    pub(crate) fn command_placed(&mut self, s: StateId, pos: Pos) {
+    /// `CommandBlock.setPlacedBy`: `setAutomatic` with the block's own `automatic` for a `plain`
+    /// item, one without block entity data, then the power around it.
+    pub(crate) fn command_placed(&mut self, s: StateId, pos: Pos, plain: bool) {
         if self.bes.get(pos).is_none() {
             return;
         }
-        let auto = self.p.info(s).field_bool("automatic").unwrap_or(false);
-        self.set_command_flag(pos, "auto", auto);
+        // One whose data did not apply is still as `newBlockEntity` makes it.
+        if plain || self.bes.get(pos).is_some_and(|b| b.nbt.is_none()) {
+            let auto = self.p.info(s).field_bool("automatic").unwrap_or(false);
+            self.set_command_flag(pos, "auto", auto);
+        }
         let powered = self.has_neighbor_signal(pos);
         self.command_set_powered(s, pos, powered);
     }

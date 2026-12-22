@@ -24,6 +24,7 @@ mod tree;
 mod world;
 
 pub(crate) use callback::Callback;
+pub(crate) use data::merge_into;
 pub use reader::{CommandError, ErrorKind};
 pub(crate) use scoreboard::Scoreboard;
 pub(crate) use source::Source;

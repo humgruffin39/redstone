@@ -168,6 +168,8 @@ pub struct Attached {
     pub facing: Dir,
     /// A cushion's `yRot`.
     pub y_rot: f32,
+    /// `getXRot`, which only saved data sets; see [`Attached::rot`].
+    pub x_rot: f32,
     /// `Entity.invulnerable`.
     pub invulnerable: bool,
     /// `ticksSinceLastCheck`.
@@ -246,9 +248,27 @@ fn is_explosion(source: &str) -> bool {
     )
 }
 
+/// `Direction.BY_2D_DATA`.
+const FACINGS_2D: [Dir; 4] = [Dir::South, Dir::West, Dir::North, Dir::East];
+
 impl Attached {
+    /// `getYRot` and `getXRot`: `setDirection` sets both of an item frame and the first of a
+    /// painting, whatever was saved.
+    pub(crate) fn rot(&self) -> (f32, f32) {
+        let y = FACINGS_2D.iter().position(|d| *d == self.facing).unwrap_or(0) as f32 * 90.0;
+        match self.kind {
+            AttachedKind::ItemFrame { .. } => match self.facing {
+                Dir::Up => (0.0, -90.0),
+                Dir::Down => (0.0, 90.0),
+                _ => (y, 0.0),
+            },
+            AttachedKind::Painting { .. } => (y, self.x_rot),
+            _ => (self.y_rot, self.x_rot),
+        }
+    }
+
     fn new(kind: AttachedKind, pos: Pos, facing: Dir) -> Attached {
-        Attached { kind, pos, facing, y_rot: 0.0, invulnerable: false, checks: 0, tracked: 0, bb: [0.0; 6] }
+        Attached { kind, pos, facing, y_rot: 0.0, x_rot: 0.0, invulnerable: false, checks: 0, tracked: 0, bb: [0.0; 6] }
     }
 
     /// The entity type's id.
@@ -469,7 +489,7 @@ impl Sim {
                 let pos = block_pos?;
                 let item = m.get("Item").and_then(|t| self.stack_from_nbt(t));
                 // `Direction.LEGACY_ID_CODEC`, down when missing.
-                let facing = Dir::from_index(int("Facing").unwrap_or(0).clamp(0, 5) as usize);
+                let facing = Self::facing_3d(int("Facing"));
                 let rotation = int("ItemRotation").unwrap_or(0) as i8 as i32;
                 let uid = self.summon_item_frame(id == "glow_item_frame", pos, facing, item, rotation);
                 let drop = match m.get("ItemDropChance") {
@@ -486,7 +506,7 @@ impl Sim {
             }
             "painting" => {
                 // `Direction.LEGACY_ID_CODEC_2D`, south when missing.
-                let facing = [Dir::South, Dir::West, Dir::North, Dir::East][int("facing").unwrap_or(0).rem_euclid(4) as usize];
+                let facing = Self::facing_2d(int("facing"));
                 let variant = text("variant").unwrap_or_else(|| DEFAULT_VARIANT.to_string());
                 self.summon_painting(block_pos?, facing, &variant)?
             }
@@ -511,6 +531,16 @@ impl Sim {
             self.attached_mut(i).invulnerable = invulnerable;
         }
         Some(uid)
+    }
+
+    /// `Direction.LEGACY_ID_CODEC`: `from3DDataValue` of a byte, down when missing.
+    fn facing_3d(id: Option<i64>) -> Dir {
+        Dir::from_index((id.unwrap_or(0) as i8 % 6).unsigned_abs() as usize)
+    }
+
+    /// `Direction.LEGACY_ID_CODEC_2D`: `from2DDataValue` of a byte, south when missing.
+    fn facing_2d(id: Option<i64>) -> Dir {
+        FACINGS_2D[(id.unwrap_or(0) as i8 % 4).unsigned_abs() as usize]
     }
 
     /// `readAdditionalSaveData` of attached entity `i`, already in the level.
@@ -542,11 +572,10 @@ impl Sim {
                 *drop_chance = input.float_or("ItemDropChance", 1.0);
                 *fixed = input.flag("Fixed");
                 *invisible = input.flag("Invisible");
-                a.facing = Dir::from_index(input.int_or("Facing", 0).clamp(0, 5) as usize);
+                a.facing = Self::facing_3d(input.int("Facing").map(i64::from));
             }
             AttachedKind::Painting { variant } => {
-                let k = input.int_or("facing", 0).rem_euclid(4) as usize;
-                a.facing = [Dir::South, Dir::West, Dir::North, Dir::East][k];
+                a.facing = Self::facing_2d(input.int("facing").map(i64::from));
                 let v = input.text("variant").map(|v| v.trim_start_matches("minecraft:"));
                 if let Some(v) = v.filter(|v| painting_size(v).is_some()) {
                     *variant = v.to_string();

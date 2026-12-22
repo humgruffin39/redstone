@@ -69,7 +69,7 @@ impl Sim {
             EntityKind::Living(l) => l.y_rot,
             EntityKind::Boat(b) => b.y_rot,
             EntityKind::Minecart(c) => c.y_rot,
-            EntityKind::Attached(a) => a.y_rot,
+            EntityKind::Attached(a) => a.rot().0,
             _ => self.entities[i].rot[0],
         }
     }

@@ -37,6 +37,24 @@ impl Sim {
         }
     }
 
+    /// What `loadAdditional` leaves out or fills in by the block: `tryLoadLootTable` leaves the
+    /// items unread, and a jigsaw without a joint takes its block's (`getDefaultJointType`).
+    fn settle_block_entity_tag(&self, s: StateId, tag: &mut Nbt) {
+        let Nbt::Compound(m) = tag else { return };
+        let info = self.p.info(s);
+        if (self.randomizable_container(s) || info.is_a("BrushableBlock"))
+            && matches!(m.get("LootTable"), Some(Nbt::String(_)))
+        {
+            m.remove("Items");
+            m.remove("item");
+        }
+        if info.is_a("JigsawBlock") && !matches!(m.get("joint"), Some(Nbt::String(j)) if j == "rollable" || j == "aligned") {
+            let front = self.p.data.get(s, "orientation").unwrap_or("north_up");
+            let upright = front.starts_with("up") || front.starts_with("down");
+            m.insert("joint".into(), Nbt::String(if upright { "rollable" } else { "aligned" }.into()));
+        }
+    }
+
     /// Loads a block entity's saved tag into the block at `pos`, as loading a world does: container
     /// items (`Items`, with `Slot`, `id` and `count`) and a comparator's `OutputSignal` are read; the
     /// tag is kept as it is for reading back.
@@ -45,6 +63,7 @@ impl Sim {
             crate::structures::clamp_area(&mut tag);
         }
         self.meet_uuids(&tag);
+        self.settle_block_entity_tag(self.get(pos), &mut tag);
         let get = |k: &str| match &tag {
             Nbt::Compound(m) => m.get(k),
             _ => None,

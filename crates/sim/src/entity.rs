@@ -171,6 +171,8 @@ pub struct Entity {
     pub(crate) last_crystal_tick: i32,
     /// `LeashData.angularMomentum` of a mob or boat on a leash.
     pub(crate) leash_momentum: f64,
+    /// `LeashData.delayedLeashInfo`: a saved leash whose holder is not found yet.
+    pub(crate) saved_leash: Option<crate::leash::SavedLeash>,
     /// `boardingCooldown` and `invulnerableTime`.
     pub(crate) boarding_cooldown: i32,
     pub(crate) invulnerable_time: i32,
@@ -602,6 +604,7 @@ impl Sim {
             in_water: 0.0,
             move_dist: 0.0,
             leash_momentum: 0.0,
+            saved_leash: None,
             next_step: 1.0,
             crystal_intensity: 0.0,
             last_crystal_tick: 0,

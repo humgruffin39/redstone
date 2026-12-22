@@ -1,7 +1,7 @@
 //! `Leashable`: mobs and boats on a lead, held by a player, a knot on a fence or another entity.
 //! `tickLeash` pulls what strays from its holder with springs and snaps the lead at the end, and
 //! players tie, untie and cut leads (`Entity.interact`, `LeashFenceKnotEntity.interact`,
-//! `LeadItem.bindPlayerMobs`). Saved leashes are not read.
+//! `LeadItem.bindPlayerMobs`). A saved leash finds its holder in the first ticks.
 
 use crate::Sim;
 use crate::actor::UseResult;
@@ -11,8 +11,16 @@ use crate::living::{Slot, y_rot_vec};
 use crate::mob::goal::Flags;
 use crate::vibration::{Context, GameEvent, Source};
 use rdk_core::Pos;
+use rdk_core::nbt::Nbt;
 
 type V = [f64; 3];
+
+/// What `LeashData.CODEC` reads: the holder's entity id, or the fence of its knot.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum SavedLeash {
+    Holder(u64),
+    Knot(Pos),
+}
 
 /// `Leashable.ENTITY_ATTACHMENT_POINT` and `LEASHER_ATTACHMENT_POINT`, in parts of the size.
 const LEASHED_POINT: [V; 1] = [[0.0, 0.5, 0.5]];
@@ -65,7 +73,49 @@ impl Sim {
         }
     }
 
+    /// `readLeashData`: the leash takes hold in `tickLeash`.
+    pub(crate) fn read_leash(&mut self, i: usize, tag: Option<&Nbt>) {
+        self.remove_leash(i);
+        self.entities[i].saved_leash = match tag {
+            Some(Nbt::Compound(m)) => m.get("UUID").and_then(|u| {
+                self.meet_uuids(u);
+                self.entity_by_uuid(u).map(SavedLeash::Holder)
+            }),
+            Some(v) => crate::load::block_pos(v).map(SavedLeash::Knot),
+            None => None,
+        };
+    }
+
+    /// `restoreLeashFromSave`: a holder not found in 100 ticks leaves a lead.
+    fn restore_leash(&mut self, i: usize) {
+        let holder = match self.entities[i].saved_leash {
+            None => return,
+            Some(SavedLeash::Holder(uid)) => self.index_of(uid),
+            Some(SavedLeash::Knot(pos)) => self.knot_at(pos).or_else(|| {
+                let uid = self.summon_leash_knot(pos);
+                self.index_of(uid)
+            }),
+        };
+        if let Some(h) = holder {
+            self.leash_to(i, h);
+        } else if self.entities[i].ticks > 100 {
+            let at = self.entities[i].pos;
+            let lead = self.stack_of("minecraft:lead");
+            self.spawn_item(at, lead, 10);
+            self.entities[i].saved_leash = None;
+        }
+    }
+
+    /// `LeashFenceKnotEntity.getKnot`.
+    fn knot_at(&self, pos: Pos) -> Option<usize> {
+        let (x, y, z) = (pos.x as f64, pos.y as f64, pos.z as f64);
+        let area = [x - 1.0, y - 1.0, z - 1.0, x + 1.0, y + 1.0, z + 1.0];
+        let here = |e: &crate::Entity| matches!(&e.kind, EntityKind::Attached(a) if a.kind == AttachedKind::LeashKnot && a.pos == pos);
+        self.entities_in(&area, here).first().copied()
+    }
+
     fn put_leash_holder(&mut self, i: usize, holder: Option<u64>) {
+        self.entities[i].saved_leash = None;
         match &mut self.entities[i].kind {
             EntityKind::Living(l) => {
                 if let Some(m) = &mut l.mob {
@@ -78,7 +128,7 @@ impl Sim {
     }
 
     /// Whether the entity's class is `Leashable`.
-    fn leashable(&self, i: usize) -> bool {
+    pub(crate) fn leashable(&self, i: usize) -> bool {
         self.is_mob(i) || matches!(self.entities[i].kind, EntityKind::Boat(_))
     }
 
@@ -243,6 +293,7 @@ impl Sim {
 
     /// `Leashable.tickLeash`, at the end of `Entity.baseTick`.
     pub(crate) fn tick_leash(&mut self, i: usize) {
+        self.restore_leash(i);
         let Some(holder) = self.leash_holder(i) else { return };
         // `canInteractWithLevel` of both.
         let h = self.index_of(holder).filter(|&h| self.is_alive(h) && !self.is_spectator(h));
@@ -502,13 +553,7 @@ impl Sim {
         if held.is_empty() {
             return false;
         }
-        // `LeashFenceKnotEntity.getKnot`.
-        let (x, y, z) = (pos.x as f64, pos.y as f64, pos.z as f64);
-        let area = [x - 1.0, y - 1.0, z - 1.0, x + 1.0, y + 1.0, z + 1.0];
-        let there = self
-            .entities_in(&area, |e| matches!(&e.kind, EntityKind::Attached(a) if a.kind == AttachedKind::LeashKnot && a.pos == pos))
-            .first()
-            .copied();
+        let there = self.knot_at(pos);
         let knot = match there {
             Some(k) => k,
             None => {

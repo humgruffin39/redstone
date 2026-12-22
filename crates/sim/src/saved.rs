@@ -443,6 +443,12 @@ impl Sim {
             });
             let held = || Nbt::Compound([("UUID".to_string(), self.saved_uuid(uid))].into());
             m.insert("leash".into(), knot.map_or_else(held, block_pos));
+        } else if let Some(leash) = e.saved_leash {
+            let leash = match leash {
+                crate::leash::SavedLeash::Holder(uid) => Nbt::Compound([("UUID".to_string(), self.saved_uuid(uid))].into()),
+                crate::leash::SavedLeash::Knot(pos) => block_pos(pos),
+            };
+            m.insert("leash".into(), leash);
         }
         if !e.tags.is_empty() {
             m.insert("Tags".into(), Nbt::List(e.tags.iter().map(|t| Nbt::String(t.clone())).collect()));
@@ -724,6 +730,7 @@ fn saved_effect(e: &crate::living::EffectInstance) -> Nbt {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rdk_core::nbt::path;
 
     fn new_sim() -> Sim {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
@@ -747,5 +754,135 @@ mod tests {
         sim.brewing_tick(pos, s);
         let m = sim.saved_block_entity_data(sim.bes.get(pos).unwrap(), s);
         assert_eq!((&m["Fuel"], &m["total_fuel"], &m["total_brew_time"]), (&Nbt::Int(uses), &Nbt::Int(uses), &Nbt::Int(0)));
+    }
+
+    const HERE: Pos = Pos::new(0, 2, 0);
+
+    fn put(sim: &mut Sim, pos: Pos, block: &str) {
+        let s = sim.p.data.id_of(&rdk_core::BlockState::parse(block).unwrap()).unwrap();
+        sim.put(pos, s);
+    }
+
+    fn block_tag(sim: &Sim, pos: Pos) -> Map {
+        sim.saved_block_entity_data(sim.bes.get(pos).unwrap(), sim.get(pos))
+    }
+
+    /// `JigsawBlockEntity.loadAdditional`: `getDefaultJointType` without a joint, or with one
+    /// that is no joint.
+    #[test]
+    fn a_jigsaw_without_a_joint_takes_its_blocks() {
+        for (side, tag, want) in [
+            ("north_up", "{}", "aligned"),
+            ("up_north", "{}", "rollable"),
+            ("down_east", "{joint:\"odd\"}", "rollable"),
+            ("east_up", "{joint:\"rollable\"}", "rollable"),
+        ] {
+            let mut sim = new_sim();
+            put(&mut sim, HERE, &format!("jigsaw[orientation={side}]"));
+            sim.load_block_entity(HERE, from_snbt(tag).unwrap());
+            assert_eq!(block_tag(&sim, HERE)["joint"], Nbt::String(want.into()), "{side} {tag}");
+        }
+    }
+
+    /// `tryLoadLootTable`: a container with a loot table does not read its items; a furnace has
+    /// no loot table.
+    #[test]
+    fn a_loot_table_comes_before_the_items() {
+        let items = "Items:[{Slot:0b,id:\"minecraft:stone\",count:1}]";
+        let filled = |block: &str, tag: String| {
+            let mut sim = new_sim();
+            put(&mut sim, HERE, block);
+            sim.load_block_entity(HERE, from_snbt(&tag).unwrap());
+            let Some(Data::Container(inv)) = sim.bes.get(HERE).map(|b| &b.data) else { panic!("{block}") };
+            inv.items.iter().any(Option::is_some)
+        };
+        let table = "LootTable:\"minecraft:chests/simple_dungeon\"";
+        for block in ["chest", "barrel", "hopper", "dispenser", "shulker_box"] {
+            assert!(filled(block, format!("{{{items}}}")), "{block}");
+            assert!(!filled(block, format!("{{{items},{table}}}")), "{block}");
+        }
+        assert!(filled("furnace", format!("{{{items},{table}}}")));
+    }
+
+    /// `setDirection` turns a frame and a painting over the saved `Rotation`, and
+    /// `from3DDataValue` and `from2DDataValue` wrap what is out of range.
+    #[test]
+    fn hanging_entities_turn_with_their_side() {
+        for (tag, key, side, rot) in [
+            ("{id:item_frame,Facing:3b}", "Facing", 3, [0.0, 0.0]),
+            ("{id:item_frame,Facing:4b}", "Facing", 4, [90.0, 0.0]),
+            ("{id:item_frame,Facing:1b}", "Facing", 1, [0.0, -90.0]),
+            ("{id:item_frame}", "Facing", 0, [0.0, 90.0]),
+            ("{id:item_frame,Facing:8b}", "Facing", 2, [180.0, 0.0]),
+            ("{id:item_frame,Facing:-3b}", "Facing", 3, [0.0, 0.0]),
+            ("{id:painting,variant:kebab,facing:5b}", "facing", 1, [90.0, 0.0]),
+            ("{id:painting,variant:kebab,facing:-1b}", "facing", 1, [90.0, 0.0]),
+            ("{id:painting,variant:kebab}", "facing", 0, [0.0, 0.0]),
+        ] {
+            let mut sim = new_sim();
+            let mut tag_with = from_snbt(tag).unwrap();
+            let Nbt::Compound(m) = &mut tag_with else { panic!() };
+            m.insert("Rotation".into(), from_snbt("[45f,0f]").unwrap());
+            m.insert("block_pos".into(), block_pos(HERE));
+            let uid = sim.load_entity(&tag_with, Some([0.5, 2.5, 0.5])).expect(tag);
+            let Nbt::Compound(m) = sim.saved_entity(sim.index_of(uid).unwrap()) else { panic!() };
+            assert_eq!(m[key], Nbt::Byte(side), "{tag}");
+            assert_eq!(m["Rotation"], Nbt::List(rot.map(Nbt::Float).to_vec()), "{tag}");
+        }
+    }
+
+    /// `TypedEntityData.loadInto` merges into what the new block entity saves, so keys the item
+    /// leaves out keep the block's own, and `CommandBlock.setPlacedBy` leaves them.
+    #[test]
+    fn an_item_with_data_keeps_the_blocks_own_defaults() {
+        let place = |item: &str, data: &str| {
+            let mut sim = new_sim();
+            put(&mut sim, HERE, "stone");
+            sim.player.game_master = true;
+            let mut stack = sim.held(item);
+            stack.components = Some(format!("{{\"minecraft:block_entity_data\":{data}}}"));
+            assert!(sim.use_item_on(HERE, &stack, Dir::Up, [0.5, 3.0, 0.5], Dir::North), "{item}");
+            block_tag(&sim, HERE.above())
+        };
+        let m = place("chain_command_block", "{id:\"minecraft:command_block\",Command:\"say hi\"}");
+        assert_eq!((&m["auto"], &m["Command"]), (&Nbt::Byte(1), &Nbt::String("say hi".into())));
+        let m = place("command_block", "{id:\"minecraft:command_block\",Command:\"say hi\"}");
+        assert_eq!(m["auto"], Nbt::Byte(0));
+        let m = place("command_block", "{id:\"minecraft:command_block\",auto:1b}");
+        assert_eq!(m["auto"], Nbt::Byte(1));
+        let m = place("structure_block", "{id:\"minecraft:structure_block\",name:\"minecraft:a\"}");
+        assert_eq!((&m["mode"], &m["name"]), (&Nbt::String("LOAD".into()), &Nbt::String("minecraft:a".into())));
+    }
+
+    /// `restoreLeashFromSave`: by UUID once the holder is there, or by a knot made on the fence;
+    /// without its holder the entity drops a lead after 100 ticks.
+    #[test]
+    fn a_saved_leash_finds_its_holder() {
+        let mut sim = new_sim();
+        let load = |sim: &mut Sim, tag: &str, x: f64| sim.load_entity(&from_snbt(tag).unwrap(), Some([x, 2.0, 0.5])).unwrap();
+        let cow = load(&mut sim, "{id:cow,NoAI:1b,NoGravity:1b,leash:{UUID:[I;1,2,3,4]}}", 0.5);
+        let boat = load(&mut sim, "{id:oak_boat,NoGravity:1b,leash:[I;2,2,0]}", 1.5);
+        let lost = load(&mut sim, "{id:pig,NoAI:1b,NoGravity:1b,leash:{UUID:[I;9,9,9,9]}}", 3.5);
+        let saved = |sim: &Sim, uid| path(&sim.saved_entity(sim.index_of(uid).unwrap()), &["leash"]).cloned();
+        let held_by = |n| from_snbt(&format!("{{UUID:[I;{n}]}}")).ok();
+        assert_eq!(saved(&sim, cow), held_by("1,2,3,4"));
+        assert_eq!(saved(&sim, boat), Some(block_pos(Pos::new(2, 2, 0))));
+        put(&mut sim, Pos::new(2, 2, 0), "oak_fence");
+        sim.run(1);
+        assert_eq!(sim.leash_holder_of(cow), None);
+        assert!(sim.leash_holder_of(boat).is_some());
+        let holder = load(&mut sim, "{id:sheep,UUID:[I;1,2,3,4],NoAI:1b,NoGravity:1b}", 1.5);
+        sim.run(1);
+        assert_eq!(sim.leash_holder_of(cow), Some(holder));
+        assert_eq!(saved(&sim, cow), held_by("1,2,3,4"));
+        assert_eq!(saved(&sim, boat), Some(block_pos(Pos::new(2, 2, 0))));
+        let leads = |sim: &Sim| {
+            let lead = |e: &&crate::Entity| matches!(&e.kind, EntityKind::Item { stack, .. } if stack.item == "minecraft:lead");
+            sim.entities.iter().filter(lead).count()
+        };
+        sim.run(90);
+        assert_eq!((leads(&sim), saved(&sim, lost)), (0, held_by("9,9,9,9")));
+        sim.run(12);
+        assert_eq!((leads(&sim), saved(&sim, lost)), (1, None));
     }
 }

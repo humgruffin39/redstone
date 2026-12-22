@@ -202,7 +202,7 @@ fn path_text<'a>(c: &'a Context, name: &str) -> &'a str {
 }
 
 /// `CompoundTag.merge`.
-fn merge_into(into: &mut Nbt, from: &Nbt) {
+pub(crate) fn merge_into(into: &mut Nbt, from: &Nbt) {
     let (Nbt::Compound(into), Nbt::Compound(from)) = (into, from) else { return };
     for (k, v) in from {
         match into.get_mut(k) {

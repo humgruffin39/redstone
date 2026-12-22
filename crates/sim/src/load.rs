@@ -424,6 +424,10 @@ impl Sim {
                 }
             }
         }
+        if self.leashable(i) {
+            self.read_leash(i, m.get("leash"));
+            read.push("leash");
+        }
         let rest: Map = m.iter().filter(|(k, _)| !read.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
         let mut odd: Vec<&String> =
             rest.iter().filter(|(k, v)| !SHOWN.contains(&k.as_str()) && !is_default(k, v) && self.entities[i].rest.get(*k) != Some(v)).map(|(k, _)| k).collect();
@@ -484,7 +488,7 @@ impl Sim {
             }
             EntityKind::Boat(b) => b.y_rot = y_rot,
             EntityKind::Minecart(c) => c.set_y_rot(y_rot),
-            EntityKind::Attached(a) if matches!(a.kind, crate::attached::AttachedKind::Cushion { .. }) => a.y_rot = y_rot,
+            EntityKind::Attached(a) => (a.y_rot, a.x_rot) = (y_rot, x_rot),
             _ => {}
         }
     }

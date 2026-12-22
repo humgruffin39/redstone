@@ -848,7 +848,10 @@ impl Sim {
             }
             // `CommandBlock.setPlacedBy`: a plain item sets the block's own `automatic` (and output
             // tracking, which only shows), then its power.
-            "CommandBlock" => self.command_placed(placed, pos),
+            "CommandBlock" => {
+                let data = held.and_then(|h| crate::loot::component(h, "minecraft:block_entity_data"));
+                self.command_placed(placed, pos, data.is_none());
+            }
             "SignBlock" => self.sign_placed(pos, held),
             "StructureBlock" => self.structure_placed(pos),
             // `JukeboxBlock.setPlacedBy` is in `apply_item_to_placed`, with the record it reads from the item;

@@ -1300,6 +1300,8 @@ impl Sim {
         if self.is_living(i) {
             let l = self.living(i);
             (l.y_rot, l.x_rot)
+        } else if let crate::EntityKind::Attached(a) = &self.entities[i].kind {
+            a.rot()
         } else {
             (self.entity_y_rot(i), self.entities[i].rot[1])
         }

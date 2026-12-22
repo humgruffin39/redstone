@@ -179,17 +179,18 @@ impl Sim {
             && matches!(data.get("id"), Some(Nbt::String(id)) if *id == self.block_entity_type(s))
             && (!op_only || self.actor_game_master())
         {
-            let mut tag = match self.bes.get(pos).and_then(|b| b.nbt.clone()) {
-                Some(Nbt::Compound(m)) => m,
-                _ => Default::default(),
-            };
-            for (k, v) in data {
-                if k != "id" {
-                    tag.insert(k.clone(), v.clone());
-                }
-            }
+            // `TypedEntityData.loadInto`: merged into all that the new block entity saves, and
+            // loaded only when that changes something.
+            let old = self.bes.get(pos).map(|be| self.saved_block_entity_data(be, s)).unwrap_or_default();
+            let mut tag = Nbt::Compound(old.clone());
+            crate::commands::merge_into(&mut tag, &Nbt::Compound(data.clone()));
+            let Nbt::Compound(mut tag) = tag else { return s };
+            tag.remove("id");
+            tag.remove("components");
             let record = data.contains_key("RecordItem");
-            self.load_block_entity_placed(pos, tag);
+            if tag.iter().any(|(k, v)| old.get(k) != Some(v)) {
+                self.load_block_entity_placed(pos, tag);
+            }
             // `JukeboxBlock.setPlacedBy`.
             if record && self.p.info(s).is_a("JukeboxBlock") {
                 s = self.p.data.with(s, "has_record", "true");
