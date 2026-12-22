@@ -3,6 +3,7 @@
 //! each block's `useWithoutItem`.
 
 use crate::Sim;
+use crate::actor::UseResult;
 use crate::blocks::{Kind, P};
 use crate::level::flag;
 use crate::ticks::priority;
@@ -216,8 +217,11 @@ impl Sim {
         if !self.set_block(pos, s, flag::ALL | flag::IMMEDIATE) {
             return None;
         }
-        let placed = self.get(pos);
+        let mut placed = self.get(pos);
         if self.block(placed) == self.block(s) {
+            if let Some(held) = held {
+                placed = self.apply_item_to_placed(pos, placed, held);
+            }
             match self.p.kind(placed) {
                 Kind::Repeater | Kind::Comparator => self.diode_placed(placed, pos),
                 Kind::Piston => self.piston_check(placed, pos),
@@ -300,42 +304,44 @@ impl Sim {
         self.use_on(pos, Some(held), face, hit, facing)
     }
 
-    /// `ServerPlayerGameMode.useItemOn`: the block's `useItemOn`, then its `useWithoutItem` when
-    /// that passes the click on. What the item does on its own afterwards (`Item.useOn`) is
-    /// copied for bone meal, honeycomb, signs, item frames, paintings, cushions and leads; the rest,
-    /// such as lighting a fire or pouring a bucket, is noted and not simulated.
+    /// `ServerPlayerGameMode.useItemOn` for the bench player: the block's reaction, then the
+    /// item's own `useOn`.
     fn use_on(&mut self, pos: Pos, held: Option<&Stack>, face: Dir, hit: [f64; 3], facing: Dir) -> bool {
         // `Level.mayInteract`.
         if !self.border.contains_block(pos) {
             return false;
         }
         let s = self.get(pos);
-        let used = match self.item_use(pos, s, held, face, hit, facing) {
-            ItemUse::Done(used) => used,
-            ItemUse::TryEmptyHand => self.use_without(pos, s, face, hit, facing),
-        };
-        if !used && let Some(h) = held {
-            // `BoneMealItem.useOn`.
-            if h.item == "minecraft:bone_meal" {
-                return self.bone_meal_use_on(pos, face);
-            }
-            // `HoneycombItem.useOn`.
-            if h.item == "minecraft:honeycomb" && self.honeycomb_waxed(self.get(pos)).is_some() {
-                return self.honeycomb_use_on(pos);
-            }
-            if let Some(used) = self.sign_item_use_on(pos, h, face, hit, facing) {
-                return used;
-            }
-            if let Some(used) = self.attached_item_use_on(pos, h, face, hit, facing) {
-                return used;
-            }
-            self.note(pos, "what the held item does on its own is not simulated");
+        let mut used = self.block_use(pos, s, held, face, hit, facing);
+        if !used.consumes_action()
+            && let Some(h) = held
+        {
+            used = self.item_use_on(pos, h, face, hit, facing);
         }
-        used
+        used.consumes_action()
+    }
+
+    /// The block's `useItemOn`, then its `useWithoutItem` when that passes the click on, which it
+    /// does only for the main hand.
+    pub(crate) fn block_use(
+        &mut self,
+        pos: Pos,
+        s: StateId,
+        held: Option<&Stack>,
+        face: Dir,
+        hit: [f64; 3],
+        facing: Dir,
+    ) -> UseResult {
+        match self.item_use(pos, s, held, face, hit, facing) {
+            ItemUse::Done(used) => used.into(),
+            ItemUse::Consume => UseResult::Consume,
+            ItemUse::TryEmptyHand if self.actor_off_hand() => UseResult::Pass,
+            ItemUse::TryEmptyHand => self.use_without(pos, s, face, hit, facing),
+        }
     }
 
     /// `useWithoutItem`: the blocks with a kind of their own, then the rest by class.
-    fn use_without(&mut self, pos: Pos, s: StateId, face: Dir, hit: [f64; 3], facing: Dir) -> bool {
+    fn use_without(&mut self, pos: Pos, s: StateId, face: Dir, hit: [f64; 3], facing: Dir) -> UseResult {
         let p = self.p.clone();
         let by_hand = || {
             p.info(s).fields.get("type").and_then(|t| t.get("canOpenByHand")).and_then(|v| v.as_bool()).unwrap_or(true)
@@ -347,38 +353,38 @@ impl Sim {
                 self.attached_notify(n, pos);
                 let on = p.flag(n, P::Powered);
                 self.player_event(if on { GameEvent::BlockActivate } else { GameEvent::BlockDeactivate }, pos, None);
-                true
+                UseResult::Success
             }
             Kind::Button => {
                 if p.flag(s, P::Powered) {
-                    return false;
+                    return UseResult::Consume;
                 }
                 self.set_block(pos, p.with_flag(s, P::Powered, true), flag::ALL);
                 self.attached_notify(s, pos);
                 let ticks = p.info(s).field_i64("ticksToStayPressed").unwrap_or(20) as i32;
                 self.schedule(pos, self.block(s), ticks, priority::NORMAL);
                 self.player_event(GameEvent::BlockActivate, pos, None);
-                true
+                UseResult::Success
             }
             Kind::Repeater | Kind::Comparator => {
                 self.diode_use(s, pos);
-                true
+                UseResult::Success
             }
-            Kind::Wire => self.wire_use(s, pos),
+            Kind::Wire => self.wire_use(s, pos).into(),
             Kind::NoteBlock => {
                 let n = p.cycle(s, P::Note);
                 self.set_block(pos, n, flag::ALL);
-                self.play_note(n, pos, Some(crate::vibration::Source::Player));
-                true
+                self.play_note(n, pos, Some(self.actor_source()));
+                UseResult::Success
             }
             Kind::Door if by_hand() => {
                 let n = p.cycle(s, P::Open);
                 self.set_block(pos, n, flag::CLIENTS | flag::IMMEDIATE);
-                self.open_sound(pos, p.flag(n, P::Open), Some(crate::vibration::Source::Player));
+                self.open_sound(pos, p.flag(n, P::Open), Some(self.actor_source()));
                 if self.rules.double_doors {
                     self.sync_double_door(pos);
                 }
-                true
+                UseResult::Success
             }
             Kind::Trapdoor if by_hand() => {
                 let n = p.cycle(s, P::Open);
@@ -386,11 +392,11 @@ impl Sim {
                 if p.flag(n, P::Waterlogged) {
                     self.schedule_water(pos);
                 }
-                self.open_sound(pos, p.flag(n, P::Open), Some(crate::vibration::Source::Player));
+                self.open_sound(pos, p.flag(n, P::Open), Some(self.actor_source()));
                 if self.rules.double_doors {
                     self.sync_trapdoors(pos);
                 }
-                true
+                UseResult::Success
             }
             Kind::FenceGate => {
                 let n = if p.flag(s, P::Open) {
@@ -400,11 +406,11 @@ impl Sim {
                     p.with_flag(s, P::Open, true)
                 };
                 self.set_block(pos, n, flag::CLIENTS | flag::IMMEDIATE);
-                self.open_sound(pos, p.flag(n, P::Open), Some(crate::vibration::Source::Player));
+                self.open_sound(pos, p.flag(n, P::Open), Some(self.actor_source()));
                 if self.rules.double_doors {
                     self.sync_fence_gates(pos);
                 }
-                true
+                UseResult::Success
             }
             // `DaylightDetectorBlock.useWithoutItem`.
             Kind::DaylightDetector => {
@@ -412,7 +418,7 @@ impl Sim {
                 self.set_block(pos, n, flag::CLIENTS);
                 self.player_event(GameEvent::BlockChange, pos, Some(n));
                 self.daylight_update_signal_strength(n, pos);
-                true
+                UseResult::Success
             }
             _ => self.use_without_item(pos, s, face, hit, facing),
         }

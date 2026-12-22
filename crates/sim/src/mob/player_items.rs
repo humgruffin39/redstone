@@ -85,9 +85,19 @@ impl Sim {
         }
     }
 
-    /// `LivingEntity.drop(stack, thrownFromHand, prediction)`: the thrown item's index.
-    pub(crate) fn player_drop(&mut self, i: usize, stack: Stack, _from_hand: bool) -> Option<usize> {
-        self.create_item_to_drop(i, stack, false)
+    /// `LivingEntity.drop(stack, thrownFromHand, prediction)`: the player swings its arm. The
+    /// thrown item's index.
+    pub(crate) fn player_drop(&mut self, i: usize, stack: Stack, from_hand: bool) -> Option<usize> {
+        if stack.count == 0 {
+            return None;
+        }
+        self.player_swing(i);
+        let item = self.create_item_to_drop(i, stack, false)?;
+        // `ItemEntity.setThrower`.
+        if from_hand {
+            self.entities[item].owner = Some(self.entities[i].uid);
+        }
+        Some(item)
     }
 
     /// `LivingEntity.createItemStackToDrop` and adding it to the level: thrown the way the

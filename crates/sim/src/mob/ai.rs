@@ -63,6 +63,11 @@ fn despawn_distance(id: &str) -> i32 {
     }
 }
 
+/// Whether `EntityType.Builder.notInPeaceful` marks the type.
+pub(crate) fn not_in_peaceful(id: &str) -> bool {
+    NOT_IN_PEACEFUL.contains(&id.trim_start_matches("minecraft:"))
+}
+
 impl Sim {
     /// The [`PathMob`] the path finder sees for mob `i`.
     pub fn path_mob(&self, i: usize) -> PathMob {
@@ -408,7 +413,7 @@ impl Sim {
             return;
         }
         let id = self.living(i).id.clone();
-        if self.difficulty_id() == 0 && NOT_IN_PEACEFUL.contains(&id.trim_start_matches("minecraft:")) {
+        if self.difficulty_id() == 0 && not_in_peaceful(&id) {
             self.remove_entity(i);
             return;
         }

@@ -760,7 +760,7 @@ impl WorkAtPoi {
                     // `ComposterBlock.insertItem`.
                     let compostable = sim.p.data.item(&st.item).is_some_and(|i| i.compost.is_some());
                     if level(sim) < 7 && compostable {
-                        sim.composter_add_layer(pos, &st.item);
+                        sim.composter_add_layer(pos, &st.item, Some(crate::vibration::Source::Entity(sim.entities[me].uid)));
                         sim.villager_shrink_slot(me, slot, 1);
                     }
                     if level(sim) == 7 {

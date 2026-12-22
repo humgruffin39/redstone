@@ -39,11 +39,11 @@ impl Sim {
 
     /// `RespawnAnchorBlock.charge(source, level, pos, state)`: one more charge, and a
     /// `block_change` game event caused by `source`.
-    pub(crate) fn respawn_anchor_charge(&mut self, pos: Pos, s: StateId, source: Option<u64>) {
+    pub(crate) fn respawn_anchor_charge(&mut self, pos: Pos, s: StateId, source: Option<Source>) {
         let charges = self.p.data.get(s, "charges").and_then(|c| c.parse::<u32>().ok()).unwrap_or(0);
         let n = self.p.data.with(s, "charges", &(charges + 1).to_string());
         self.set_block(pos, n, flag::ALL);
-        self.game_event_at(GameEvent::BlockChange, pos, Context::of(source.map(Source::Entity), Some(n)));
+        self.game_event_at(GameEvent::BlockChange, pos, Context::of(source, Some(n)));
     }
 
     /// `HoneycombItem.getWaxed`: the waxed block of a weathering copper block, with the same
@@ -57,17 +57,17 @@ impl Sim {
         Some(self.with_properties_of(waxed, s))
     }
 
-    /// `HoneycombItem.useOn` with no player entity: the block is waxed, with a `block_change`
+    /// `HoneycombItem.useOn` by the player `by`, or by none: the block is waxed, with a `block_change`
     /// game event, and for a double chest one for its other half too. Returns whether it was.
-    pub(crate) fn honeycomb_use_on(&mut self, pos: Pos) -> bool {
+    pub(crate) fn honeycomb_use_on(&mut self, pos: Pos, by: Option<Source>) -> bool {
         let old = self.get(pos);
         let Some(waxed) = self.honeycomb_waxed(old) else { return false };
         self.set_block(pos, waxed, flag::ALL | flag::IMMEDIATE);
-        self.game_event_at(GameEvent::BlockChange, pos, Context::state(waxed));
+        self.game_event_at(GameEvent::BlockChange, pos, Context::of(by, Some(waxed)));
         if self.p.info(old).is_a("ChestBlock") && self.p.data.get(old, "type").is_some_and(|t| t != "single") {
             let other = pos.offset(self.chest_partner_dir(old));
             let s = self.get(other);
-            self.game_event_at(GameEvent::BlockChange, other, Context::state(s));
+            self.game_event_at(GameEvent::BlockChange, other, Context::of(by, Some(s)));
         }
         true
     }

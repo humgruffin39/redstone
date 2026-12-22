@@ -1,9 +1,10 @@
 //! A player's right-click on blocks the simulator has no kind for, once `useItemOn` (in
 //! [`held`](crate::held)) passes it on: each class's `useWithoutItem`, as
-//! `ServerPlayerGameMode.useItemOn` runs it. What only opens a screen, or needs the player's
-//! inventory, sleep or advancements, is noted and not simulated.
+//! `ServerPlayerGameMode.useItemOn` runs it. What only opens a screen, or needs the player
+//! to sleep, is noted and not simulated.
 
 use crate::Sim;
+use crate::actor::UseResult;
 use crate::blocks::P;
 use crate::entity::EntityKind;
 use crate::level::flag;
@@ -52,22 +53,22 @@ impl Sim {
     }
 
     /// `AbstractBedBlock.useWithoutItem`: the bench cannot sleep, but can wake a villager.
-    fn bench_use_bed(&mut self, pos: Pos, s: StateId) -> bool {
-        let Some(facing) = self.p.data.get(s, "facing").and_then(Dir::parse) else { return true };
+    fn bench_use_bed(&mut self, pos: Pos, s: StateId) -> UseResult {
+        let Some(facing) = self.p.data.get(s, "facing").and_then(Dir::parse) else { return UseResult::Success };
         let (other, part, head) = match self.p.data.get(s, "part") {
             Some("head") => (pos.offset(facing.opposite()), "foot", pos),
             Some("foot") => {
                 let head = pos.offset(facing);
                 (head, "head", head)
             }
-            _ => return true,
+            _ => return UseResult::Success,
         };
         let counterpart = self.get(other);
         if self.block(counterpart) != self.block(s)
             || self.p.data.get(counterpart, "part") != Some(part)
             || self.p.data.get(self.get(head), "occupied") != Some("true")
         {
-            return true;
+            return UseResult::Success;
         }
         let (x, y, z) = (f64::from(head.x), f64::from(head.y), f64::from(head.z));
         let sleepers = self.entities_in(
@@ -77,51 +78,55 @@ impl Sim {
         if let Some(i) = sleepers.into_iter().next() {
             self.stop_sleeping(i);
         }
-        true
+        UseResult::Success
     }
 
     /// `useWithoutItem`, by the class whose version the block runs.
-    pub(crate) fn use_without_item(&mut self, pos: Pos, s: StateId, face: Dir, hit: [f64; 3], facing: Dir) -> bool {
+    pub(crate) fn use_without_item(&mut self, pos: Pos, s: StateId, face: Dir, hit: [f64; 3], facing: Dir) -> UseResult {
         let info = self.p.info(s);
-        let Some(class) = info.declarer("useWithoutItem") else { return false };
+        let Some(class) = info.declarer("useWithoutItem") else { return UseResult::Pass };
         let class = class.to_string();
         match class.as_str() {
-            "BellBlock" => self.bell_hit(pos, s, face, hit[1] - pos.y as f64, Some(Source::Player)),
-            "CakeBlock" => self.eat_cake(pos, s),
+            "BellBlock" => self.bell_hit(pos, s, face, hit[1] - pos.y as f64, Some(self.actor_source())).into(),
+            "CakeBlock" => self.eat_cake(pos, s).into(),
             "CandleCakeBlock" => {
                 let Some(cake) = self.p.data.block_index("minecraft:cake").map(|b| self.p.default_of(b)) else {
-                    return false;
+                    return UseResult::Pass;
                 };
                 let eaten = self.eat_cake(pos, cake);
                 if eaten {
                     // `dropResources`: the candle drops.
                     self.drop_at(pos, s);
                 }
-                eaten
+                eaten.into()
             }
             "CaveVinesBlock" | "CaveVinesPlantBlock" => {
                 // `CaveVines.use`.
                 if self.p.data.get(s, "berries") != Some("true") {
-                    return false;
+                    return UseResult::Pass;
                 }
                 // The `harvest_cave_vine` loot table gives one berry and draws nothing.
                 self.pop_resource(pos, "minecraft:glow_berries", 1);
                 // The sound's pitch: `Mth.randomBetween(random, 0.8F, 1.2F)`.
                 self.random.next_float();
-                self.set_block(pos, self.p.data.with(s, "berries", "false"), flag::CLIENTS);
-                true
+                let picked = self.p.data.with(s, "berries", "false");
+                self.set_block(pos, picked, flag::CLIENTS);
+                self.player_event(GameEvent::BlockChange, pos, Some(picked));
+                UseResult::Success
             }
             "ChiseledBookShelfBlock" => self.take_book(pos, s, face, hit),
             "ComposterBlock" => {
                 if self.p.index(s, P::Level) != 8 {
-                    return false;
+                    return UseResult::Pass;
                 }
                 // `ComposterBlock.extractProduce`.
                 let at = self.offset_random_xz(pos);
                 self.spawn_stack(at, "minecraft:bone_meal", 1);
                 self.chance(pos, "the bone meal pops out at a place drawn by chance");
-                self.set_block(pos, self.p.with_index(s, P::Level, 0), flag::ALL);
-                true
+                let emptied = self.p.with_index(s, P::Level, 0);
+                self.set_block(pos, emptied, flag::ALL);
+                self.player_event(GameEvent::BlockChange, pos, Some(emptied));
+                UseResult::Success
             }
             // `DecoratedPotBlock.useWithoutItem`: `wobble(NEGATIVE)` sends block event 1 with
             // the style's ordinal; the wobble only shows.
@@ -129,52 +134,59 @@ impl Sim {
                 let has = self.bes.get(pos).is_some();
                 if has {
                     self.block_event(pos, self.block(s), 1, 1);
+                    self.player_event(GameEvent::BlockChange, pos, None);
                 }
-                has
+                has.into()
             }
             "DragonEggBlock" => {
                 self.dragon_egg_teleport(s, pos);
-                true
+                UseResult::Success
             }
             "FlowerPotBlock" => {
                 if self.p.info(s).id == "minecraft:flower_pot" {
-                    return true;
+                    return UseResult::Consume;
                 }
-                // The plant goes to the player's inventory, which is not simulated.
-                self.note(pos, "the plant taken from a pot goes to the player, which is not simulated");
+                if let Some(plant) = self.p.info(s).fields.get("potted").and_then(|v| v.as_str()) {
+                    let item = self.p.data.block_index(plant).map(|b| self.p.info(self.p.default_of(b)).item.clone());
+                    if let Some(item) = item.filter(|i| !i.is_empty()) {
+                        let plant = self.stack_of(&item);
+                        self.actor_give(plant);
+                    }
+                }
                 if let Some(pot) = self.p.data.block_index("minecraft:flower_pot") {
                     self.set_block(pos, self.p.default_of(pot), flag::ALL);
+                    self.player_event(GameEvent::BlockChange, pos, None);
                 }
-                true
+                UseResult::Success
             }
-            "JukeboxBlock" => self.eject_record(pos, s),
+            "JukeboxBlock" => self.eject_record(pos, s).into(),
             "LightBlock" => {
-                if !self.player.game_master {
-                    return true;
+                if !self.actor_game_master() {
+                    return UseResult::Consume;
                 }
                 self.set_block(pos, self.p.cycle(s, P::Level), flag::CLIENTS);
-                true
+                UseResult::Success
             }
             "MovingPistonBlock" => {
                 if self.bes.get(pos).is_some() {
-                    return false;
+                    return UseResult::Pass;
                 }
                 self.remove_block(pos, false);
-                true
+                UseResult::Consume
             }
             "RespawnAnchorBlock" => {
                 if self.p.data.get(s, "charges") == Some("0") {
-                    return false;
+                    return UseResult::Pass;
                 }
                 // `canSetSpawn` holds only where respawn anchors work, the Nether; the simulator
                 // takes the overworld, where `explode` removes the anchor and blows up.
                 self.respawn_anchor_explode(pos);
-                true
+                UseResult::Success
             }
             "SweetBerryBushBlock" => {
                 let age: i32 = self.p.data.get(s, "age").and_then(|a| a.parse().ok()).unwrap_or(0);
                 if age <= 1 {
-                    return false;
+                    return UseResult::Pass;
                 }
                 // The `harvest_sweet_berry_bush` loot table: one berry when fully grown, then
                 // `between(1, 2)` more from the table's own generator. Every pool is drawn before
@@ -187,39 +199,56 @@ impl Sim {
                 self.pop_resource(pos, "minecraft:sweet_berries", more as u32);
                 // The sound's pitch: `0.8F + random.nextFloat() * 0.4F`.
                 self.random.next_float();
-                self.set_block(pos, self.p.data.with(s, "age", "1"), flag::CLIENTS);
-                true
+                let picked = self.p.data.with(s, "age", "1");
+                self.set_block(pos, picked, flag::CLIENTS);
+                self.player_event(GameEvent::BlockChange, pos, Some(picked));
+                UseResult::Success
             }
             // `FenceBlock.useWithoutItem` ties the player's leashed mobs to it; the simulator has none.
-            "FenceBlock" => false,
+            "FenceBlock" => UseResult::Pass,
             "AbstractBedBlock" => self.bench_use_bed(pos, s),
             // `LecternBlock.useWithoutItem`: a book opens its screen; without one the click is used.
             "LecternBlock" => {
                 if self.p.flag(s, P::HasBook) {
-                    self.note(pos, "opens a screen, which is not simulated");
+                    self.open_screen(pos);
+                    return UseResult::Success;
                 }
-                true
+                UseResult::Consume
             }
-            "SignBlock" => self.sign_use_without_item(pos, s, hit, facing),
+            "SignBlock" => self.sign_use_without_item(pos, s, hit, facing).into(),
             // `RdkPlayer.openMenu` opens nothing. A player entity uses `player_open_container`.
             "ChestBlock" | "BarrelBlock" | "EnderChestBlock" | "ShulkerBoxBlock" => {
+                if let Some(a) = self.acting {
+                    self.player_open_container(a.uid, pos);
+                    return UseResult::Success;
+                }
                 if self.container_menu_at(pos).is_some() {
                     self.note_piglins_would_anger(pos);
                 }
-                true
+                UseResult::Success
             }
             // Game master blocks open their screens only for an operator.
             "CommandBlock" | "JigsawBlock" | "StructureBlock" | "TestBlock" | "TestInstanceBlock" => {
-                if self.player.game_master {
+                if self.actor_game_master() {
                     self.note(pos, "opens a screen, which is not simulated");
                 }
-                self.player.game_master
+                self.actor_game_master().into()
             }
             c if SCREENS.contains(&c) => {
-                self.note(pos, "opens a screen, which is not simulated");
-                true
+                self.open_screen(pos);
+                UseResult::Success
             }
-            _ => false,
+            _ => UseResult::Pass,
+        }
+    }
+
+    /// Opens the block's menu for a player entity, if the simulator has it.
+    fn open_screen(&mut self, pos: Pos) {
+        match self.acting {
+            Some(a) if self.container_menu_at(pos).is_some() => {
+                self.player_open_container(a.uid, pos);
+            }
+            _ => self.note(pos, "opens a screen, which is not simulated"),
         }
     }
 
@@ -230,14 +259,19 @@ impl Sim {
 
     /// `CakeBlock.eat`: a bite, or the last bite takes the cake away.
     fn eat_cake(&mut self, pos: Pos, s: StateId) -> bool {
-        if !self.player.hungry {
+        if !self.actor_hungry() {
             return false;
         }
+        if let Some(i) = self.actor() {
+            self.player_eat(i, 2, 0.1);
+        }
+        self.player_event(GameEvent::Eat, pos, None);
         let bites: i32 = self.p.data.get(s, "bites").and_then(|b| b.parse().ok()).unwrap_or(0);
         if bites < 6 {
             self.set_block(pos, self.p.data.with(s, "bites", &(bites + 1).to_string()), flag::ALL);
         } else {
             self.remove_block(pos, false);
+            self.player_event(GameEvent::BlockDestroy, pos, None);
         }
         true
     }
@@ -274,14 +308,14 @@ impl Sim {
     }
 
     /// `ChiseledBookShelfBlock.useWithoutItem`: takes the book from the slot clicked.
-    fn take_book(&mut self, pos: Pos, s: StateId, face: Dir, hit: [f64; 3]) -> bool {
+    fn take_book(&mut self, pos: Pos, s: StateId, face: Dir, hit: [f64; 3]) -> UseResult {
         if self.bes.get(pos).is_none() {
-            return false;
+            return UseResult::Pass;
         }
         let facing = self.p.dir(s, P::Facing);
         // `SelectableSlotContainer.getHitSlot`: two rows of three on the front face.
         if face != facing {
-            return false;
+            return UseResult::Pass;
         }
         let at = pos.offset(face);
         let (rx, ry, rz) = (hit[0] - at.x as f64, hit[1] - at.y as f64, hit[2] - at.z as f64);
@@ -290,15 +324,16 @@ impl Sim {
             Dir::South => (rx as f32, ry as f32),
             Dir::West => (rz as f32, ry as f32),
             Dir::East => ((1.0 - rz) as f32, ry as f32),
-            _ => return false,
+            _ => return UseResult::Pass,
         };
         let section = |c: f32, n: i32| ((c * 16.0 / (16.0 / n as f32)).floor() as i32).clamp(0, n - 1);
         let slot = section(x, 3) + section(1.0 - y, 2) * 3;
         let key = format!("slot_{slot}_occupied");
         if self.p.data.get(s, &key) != Some("true") {
-            return true;
+            return UseResult::Consume;
         }
         // `removeBook`: the block entity's `removeItem`, then `updateState`.
+        let taken = self.slot_item(pos, slot).and_then(|t| self.stack_from_nbt(&t));
         let mut removed = false;
         if let Some(be) = self.bes.get_mut(pos) {
             let mut tag = match be.nbt.take() {
@@ -330,9 +365,13 @@ impl Sim {
                 );
             }
             self.set_block(pos, n, flag::ALL);
-            self.note(pos, "the book taken goes to the player, which is not simulated");
+            self.game_event_at(GameEvent::BlockChange, pos, Context::state(n));
+            if let Some(book) = taken {
+                self.actor_give(book);
+            }
+            self.player_event(GameEvent::BlockChange, pos, None);
         }
-        true
+        UseResult::Success
     }
 
     /// `JukeboxBlock.useWithoutItem`: `JukeboxBlockEntity.popOutTheItem` throws the record out.
@@ -348,9 +387,12 @@ impl Sim {
         let block = self.block(s);
         // `setTheItem(EMPTY)`: the block shows no record, and a song that was playing stops.
         if self.get(pos) == s {
-            self.set_block(pos, self.p.data.with(s, "has_record", "false"), flag::CLIENTS);
+            let silent = self.p.data.with(s, "has_record", "false");
+            self.set_block(pos, silent, flag::CLIENTS);
+            self.game_event_at(GameEvent::BlockChange, pos, Context::state(silent));
         }
         if playing {
+            self.game_event_at(GameEvent::JukeboxStopPlay, pos, Context::state(self.get(pos)));
             self.update_neighbors_at(pos, block);
         }
         let at = self.offset_random_xz(pos);

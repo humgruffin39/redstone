@@ -158,6 +158,24 @@ impl Sim {
         d
     }
 
+    /// `SpawnerBlockEntity.setEntityId`, as a spawn egg used on a spawner does: its next spawn
+    /// data, drawn from its potentials if it has none, names the type.
+    pub(crate) fn spawner_set_entity_id(&mut self, pos: Pos, type_id: &str) {
+        let host = Host::Block(pos);
+        let mut data = match self.spawner_next_spawn_data(host, pos) {
+            Nbt::Compound(m) => m,
+            _ => Default::default(),
+        };
+        let mut entity = match data.remove("entity") {
+            Some(Nbt::Compound(m)) => m,
+            _ => Default::default(),
+        };
+        entity.insert("id".to_string(), Nbt::String(type_id.to_string()));
+        data.insert("entity".to_string(), Nbt::Compound(entity));
+        self.set_spawner_field(host, "SpawnData", Some(Nbt::Compound(data)));
+        self.block_entity_changed(pos);
+    }
+
     /// `BaseSpawner.delay`: a new delay between the minimum and maximum, the next spawn data
     /// drawn, and block event 1, which only the client acts on.
     fn spawner_delay(&mut self, host: Host, pos: Pos) {

@@ -3,6 +3,7 @@
 //! after the recipe's time, and the block lit while fuel burns. Also campfires, as
 //! `CampfireBlockEntity`, which cook up to four items and drop each when it is done.
 
+use crate::vibration::{Context, GameEvent};
 use crate::Sim;
 use crate::world::{Data, Stack};
 use rdk_core::Pos;
@@ -278,6 +279,19 @@ impl Sim {
         self.set_be_tag(pos, "CookingTotalTimes", Some(Nbt::IntArray(IntArray::new(c.time.to_vec()))));
     }
 
+    /// `CampfireBlockEntity.placeFood`: one of `food` goes in the first free slot, to cook as long
+    /// as its recipe says. False when it has none free.
+    pub(crate) fn campfire_place_food(&mut self, pos: Pos, food: &Stack) -> bool {
+        let mut c = self.campfire(pos);
+        let Some(slot) = c.items.iter().position(Option::is_none) else { return false };
+        let Some(time) = self.p.data.cook("campfire_cooking", &food.item).map(|r| r.time) else { return false };
+        c.time[slot] = time;
+        c.progress[slot] = 0;
+        c.items[slot] = Some(Stack { count: 1, ..food.clone() });
+        self.set_campfire(pos, &c);
+        true
+    }
+
     /// The ticker `CampfireBlock.getTicker` gives on the server: cooking while lit, cooling down
     /// while not. The smoke is the client's.
     pub(crate) fn campfire_tick(&mut self, pos: Pos, s: StateId) {
@@ -308,6 +322,7 @@ impl Sim {
                 };
                 self.drop_item_stack([pos.x as f64, pos.y as f64, pos.z as f64], result);
                 c.items[slot] = None;
+                self.game_event_at(GameEvent::BlockChange, pos, Context::state(self.get(pos)));
             }
         }
         if changed {

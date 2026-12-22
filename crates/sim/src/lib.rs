@@ -6,6 +6,7 @@
 
 mod ac;
 mod act;
+mod actor;
 mod attached;
 mod beblock;
 mod behave;
@@ -55,6 +56,7 @@ mod lightning;
 mod living;
 pub mod menu;
 mod minecart;
+mod mining;
 pub mod mob;
 mod piston;
 mod portal;
@@ -63,6 +65,7 @@ mod placing;
 mod placement;
 pub mod poi;
 mod using;
+mod use_on;
 mod push;
 mod shapes;
 mod shulker_box;
@@ -89,6 +92,7 @@ pub use projectile::{ArrowState, Deflection, Pickup, Throwable};
 pub use shot::{Bullet, Trident};
 pub use still::{Cloud, Shown};
 pub use using::Player;
+pub use actor::UseResult;
 pub use mob::{MobKind, MobOptions, PlayerOptions, PlayerState, SpawnReason};
 pub use poi::{Occupancy, PoiRandom, PoiRecord, PoiType};
 pub use biome::{Climate, Precipitation, TemperatureModifier};
@@ -426,6 +430,8 @@ pub struct Sim {
     note_set: HashSet<(Pos, String)>,
     dropped: Vec<Dropped>,
     pub(crate) player: using::Player,
+    /// The player entity whose click or break is being handled; `None` for the bench player.
+    pub(crate) acting: Option<actor::Acting>,
     /// The overworld clock and what follows it.
     pub(crate) day: time::Day,
     /// `WeatherData` and the level's rain and thunder levels.
@@ -491,6 +497,7 @@ impl Sim {
             vaults_dirty: Default::default(),
             noclip: None,
             player: using::Player::default(),
+            acting: None,
             day: time::Day::default(),
             weather: weather::Weather::default(),
             path_types: Default::default(),

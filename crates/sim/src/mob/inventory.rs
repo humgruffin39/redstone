@@ -38,6 +38,17 @@ impl Default for FoodData {
 }
 
 impl FoodData {
+    /// `eat(foodLevelModifier, saturationModifier)`: the saturation is twice their product.
+    pub fn eat(&mut self, food: i32, saturation_modifier: f32) {
+        self.add(food, food as f32 * saturation_modifier * 2.0);
+    }
+
+    /// `add(food, saturation)`: up to 20, with no more saturation than food.
+    pub fn add(&mut self, food: i32, saturation: f32) {
+        self.food_level = (food + self.food_level).clamp(0, 20);
+        self.saturation = (saturation + self.saturation).clamp(0.0, self.food_level as f32);
+    }
+
     /// `addExhaustion`: at most 40.
     pub fn add_exhaustion(&mut self, amount: f32) {
         self.exhaustion = (self.exhaustion + amount).min(40.0);
@@ -278,6 +289,13 @@ impl Sim {
             return true;
         }
         st.count < last
+    }
+
+    /// `FoodData.eat` of player `i`.
+    pub(crate) fn player_eat(&mut self, i: usize, food: i32, saturation_modifier: f32) {
+        if let Some(p) = self.living_mut(i).player.as_mut() {
+            p.food.eat(food, saturation_modifier);
+        }
     }
 
     /// `Player.causeFoodExhaustion`: none for an invulnerable (creative) player.

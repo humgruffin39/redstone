@@ -55,7 +55,7 @@ impl Sim {
     }
 
     /// `BaseFireBlock.canBePlacedAt`: open air where fire could stay or that a portal frame holds.
-    fn fire_can_be_placed(&self, pos: Pos) -> bool {
+    pub(crate) fn fire_can_be_placed(&self, pos: Pos) -> bool {
         if !self.is_air(self.get(pos)) {
             return false;
         }
@@ -218,7 +218,7 @@ impl Sim {
             self.remove_block(pos, false);
         }
         if self.p.info(old).is_a("TntBlock") {
-            self.prime_tnt(pos, false);
+            self.prime_tnt(pos, None);
         }
     }
 
@@ -245,12 +245,6 @@ impl Sim {
     pub(crate) fn dispense_flint(&mut self, pos: Pos, facing: Dir, st: Stack) -> Option<Stack> {
         let front = pos.offset(facing);
         let s = self.get(front);
-        let info = self.p.info(s);
-        let unlit = |k: &str| self.p.data.get(s, k) == Some("false");
-        let lights = (info.has_tag("minecraft:campfires") || info.has_tag("minecraft:candles"))
-            && unlit("lit")
-            && unlit("waterlogged")
-            || info.has_tag("minecraft:candle_cakes") && unlit("lit");
         // `FlintAndSteelDispenseItemBehavior.tryIgniteExplosiveEntities`: a sulfur cube with an
         // explosive block comes first.
         let done = if self.light_sulfur_cube_in(front) {
@@ -262,12 +256,12 @@ impl Sim {
             };
             self.game_event_at(GameEvent::BlockPlace, front, Context::default());
             true
-        } else if lights {
+        } else if self.can_light(s) {
             self.set_block(front, self.p.data.with(s, "lit", "true"), flag::ALL);
             self.game_event_at(GameEvent::BlockChange, front, Context::default());
             true
         } else if self.p.kind(s) == crate::blocks::Kind::Tnt {
-            if self.prime_tnt(front, false) {
+            if self.prime_tnt(front, None) {
                 self.remove_block(front, false);
                 true
             } else {

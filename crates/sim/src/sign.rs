@@ -93,7 +93,8 @@ fn dye(stack: &Stack) -> Option<String> {
 }
 
 impl Sim {
-    /// SignBlockEntity.getSlotPlayerIsFacing uses the bench player's position from Actor.aim.
+    /// SignBlockEntity.getSlotPlayerIsFacing uses the player entity's position, or the bench
+    /// player's from Actor.aim.
     fn sign_side(&self, pos: Pos, s: StateId, hit: [f64; 3], look: Dir) -> &'static str {
         let (yaw, pitch) = Click::aim(look, 0.0);
         let v = direction_from_rotation(pitch, yaw);
@@ -107,8 +108,9 @@ impl Sim {
             let segment = self.p.data.get(s, "rotation").and_then(|r| r.parse::<f32>().ok()).unwrap_or(0.0);
             (wrap_degrees(segment * 22.5), 0.5, 0.5)
         };
-        let dx = hit[0] - v[0] * 3.5 - (pos.x as f64 + cx);
-        let dz = hit[2] - v[2] * 3.5 - (pos.z as f64 + cz);
+        let at = self.actor().map_or([hit[0] - v[0] * 3.5, 0.0, hit[2] - v[2] * 3.5], |i| self.entities[i].pos);
+        let dx = at[0] - (pos.x as f64 + cx);
+        let dz = at[2] - (pos.z as f64 + cz);
         let player_yaw = (atan2(dz, dx) * (180.0f32 / std::f32::consts::PI) as f64) as f32 - 90.0;
         if wrap_degrees(player_yaw - rotation).abs() <= 90.0 { "front_text" } else { "back_text" }
     }
@@ -197,6 +199,7 @@ impl Sim {
         self.block_entity_changed(pos);
         self.sign_actions(pos, self.be_tag(pos, key).as_ref());
         self.player_event(GameEvent::BlockChange, pos, Some(s));
+        self.hand_consume(1);
         ItemUse::Done(true)
     }
 
@@ -216,23 +219,6 @@ impl Sim {
         false
     }
 
-    /// StandingAndWallBlockItem.useOn places a sign after the block passes the click through.
-    pub(crate) fn sign_item_use_on(
-        &mut self,
-        pos: Pos,
-        held: &Stack,
-        face: Dir,
-        hit: [f64; 3],
-        look: Dir,
-    ) -> Option<bool> {
-        let block = self.held_block(Some(held))?;
-        if !self.p.info(self.p.default_of(block)).is_a("SignBlock") {
-            return None;
-        }
-        let click = Click { clicked: pos, face, hit, look, pitch: 0.0, sneak: false, supported: true };
-        Some(self.place_held_click(block, &click, Some(held)).is_some())
-    }
-
     /// SignBlockEntity.applyImplicitComponents takes both sides and the wax from the item.
     /// SignBlock.setPlacedBy offers the editor for the front only.
     pub(crate) fn sign_placed(&mut self, pos: Pos, held: Option<&Stack>) {
@@ -245,7 +231,7 @@ impl Sim {
         let back = component("minecraft:sign_text_back");
         let waxed = component("minecraft:waxed").is_some();
         if let Some(data) = component("minecraft:block_entity_data")
-            && self.player.game_master
+            && self.actor_game_master()
         {
             let hanging = self.p.info(self.get(pos)).has_tag("minecraft:all_hanging_signs");
             let id = if hanging { "minecraft:hanging_sign" } else { "minecraft:sign" };

@@ -211,9 +211,8 @@ impl Sim {
         Some(self.p.with_dir(base, P::Facing, self.p.dir(s, P::Facing)))
     }
 
-    /// `Level.isUnobstructed(state, pos, context)`: no entity that blocks building, which among
-    /// the simulator's entities are falling blocks, minecarts, boats and primed TNT, meets the state's collision
-    /// shape here.
+    /// `Level.isUnobstructed(state, pos, context)`: no entity that blocks building, such as a
+    /// living one, a falling block, a vehicle or primed TNT, meets the state's collision shape here.
     pub(crate) fn unobstructed(&self, s: StateId, pos: Pos) -> bool {
         let o = [pos.x as f64, pos.y as f64, pos.z as f64];
         let boxes: Vec<[f64; 6]> = self
@@ -221,17 +220,8 @@ impl Sim {
             .iter()
             .map(|b| [b[0] + o[0], b[1] + o[1], b[2] + o[2], b[3] + o[0], b[4] + o[1], b[5] + o[2]])
             .collect();
-        !self.entities.iter().any(|e| {
-            e.alive
-                && matches!(
-                    e.kind,
-                    EntityKind::FallingBlock { .. }
-                        | EntityKind::Minecart(_)
-                        | EntityKind::PrimedTnt { .. }
-                        | EntityKind::Boat(_)
-                        | EntityKind::EndCrystal { .. }
-                )
-                && boxes.iter().any(|b| intersects(b, &e.aabb()))
+        !self.entities.iter().enumerate().any(|(j, e)| {
+            e.alive && e.blocks_building() && !self.is_spectator(j) && boxes.iter().any(|b| intersects(b, &e.aabb()))
         })
     }
 

@@ -7,6 +7,7 @@ use crate::explosion::shuffle;
 use crate::feature::inside;
 use crate::level::flag;
 use crate::tree::at;
+use crate::vibration::{Context, GameEvent};
 use rdk_core::data::StateId;
 use rdk_core::{Dir, Pos};
 use serde_json::Value;
@@ -59,7 +60,14 @@ impl Sim {
     pub(crate) fn bone_meal_use_on(&mut self, pos: Pos, face: Dir) -> bool {
         let used = self.grow_crop(pos) || self.sturdy_at(pos, face) && self.grow_water_plant(pos.offset(face), Some(face));
         if used {
-            self.note(pos, "the player's vibration from using bone meal is not simulated");
+            // `player.causeUseVibration(itemStack, ITEM_INTERACT_FINISH)`, at the player's feet.
+            match self.actor() {
+                Some(i) => {
+                    let at = self.entities[i].pos;
+                    self.game_event(GameEvent::ItemInteractFinish, at, Context::of(Some(self.actor_source()), None));
+                }
+                None => self.note(pos, "the vibration from using bone meal comes from the player, who stands nowhere here"),
+            }
         }
         used
     }

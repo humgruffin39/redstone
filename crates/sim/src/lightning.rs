@@ -225,7 +225,7 @@ impl Sim {
 
     /// `WeatheringCopper.getPrevious(state)`: the block a stage less weathered, with the same
     /// property values.
-    fn copper_previous(&self, s: StateId) -> Option<StateId> {
+    pub(crate) fn copper_previous(&self, s: StateId) -> Option<StateId> {
         if !self.is_weathering_copper(s) {
             return None;
         }

@@ -40,7 +40,7 @@
 //! back to their bodies, and draw for ambient sounds as the game does, but do nothing else; the
 //! simulator notes that their AI is not copied.
 
-mod ai;
+pub(crate) mod ai;
 pub mod brain;
 mod classes;
 pub mod container;

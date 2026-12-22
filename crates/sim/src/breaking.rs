@@ -2,7 +2,7 @@
 //! `playerWillDestroy`, `destroy` and `playerDestroy`, and the `attack` a left click starts with.
 
 use crate::Sim;
-use crate::vibration::{GameEvent, Source};
+use crate::vibration::GameEvent;
 use crate::blocks::{Kind, P};
 use crate::level::{UPDATE_LIMIT, flag};
 use crate::world::{BlockEntity, Data, Stack};
@@ -17,6 +17,14 @@ const TOOLS: &[(&str, &str)] = &[
     ("minecraft:shovels", "minecraft:mineable/shovel"),
     ("minecraft:hoes", "minecraft:mineable/hoe"),
 ];
+
+/// The material in a tool's name, as the `incorrect_for_*_tool` tags spell it.
+pub(crate) fn material_of(id: &str) -> &str {
+    match id.split('_').next().unwrap_or("") {
+        "golden" => "gold",
+        m => m,
+    }
+}
 
 impl Sim {
     /// A player breaks a block with an empty hand, as [`Sim::mine_with`].
@@ -34,7 +42,7 @@ impl Sim {
         if self.is_air(s) || !self.border.contains_block(pos) {
             return false;
         }
-        if self.p.info(s).is_a("GameMasterBlock") && !self.player.game_master {
+        if self.p.info(s).is_a("GameMasterBlock") && !self.actor_game_master() {
             return false;
         }
         let be = self.bes.get(pos).cloned();
@@ -43,8 +51,12 @@ impl Sim {
         if changed {
             self.block_destroy(pos, adjusted);
         }
-        if !self.player.creative && changed && self.correct_tool_for_drops(adjusted, tool) {
-            self.player_destroy(pos, adjusted, be, tool);
+        if !self.actor_creative() {
+            // The drops are for the tool as it was before the block wore it.
+            self.hand_mine_block(adjusted, tool);
+            if changed && self.correct_tool_for_drops(adjusted, tool) {
+                self.player_destroy(pos, adjusted, be, tool);
+            }
         }
         // Broken or not, the game's answer is that the player broke it.
         true
@@ -57,14 +69,14 @@ impl Sim {
         if !self.border.contains_block(pos) {
             return;
         }
-        if self.player.creative {
+        if self.actor_creative() {
             self.mine(pos);
             return;
         }
         let s = self.get(pos);
         match self.p.info(s).declarer("attack") {
             // `NoteBlock.attack`.
-            Some("NoteBlock") => self.play_note(s, pos, Some(Source::Player)),
+            Some("NoteBlock") => self.play_note(s, pos, Some(self.actor_source())),
             // `RedStoneOreBlock.attack`: `interact` lights it.
             Some("RedStoneOreBlock") => {
                 if self.p.data.get(s, "lit") != Some("true") {
@@ -94,19 +106,18 @@ impl Sim {
             return true;
         }
         let Some(&(_, mineable)) = TOOLS.iter().find(|(tag, _)| item.has_tag(tag)) else { return false };
-        let material = t.item.trim_start_matches("minecraft:").split('_').next().unwrap_or("");
-        let material = if material == "golden" { "gold" } else { material };
+        let material = material_of(t.item.trim_start_matches("minecraft:"));
         info.has_tag(mineable) && !info.has_tag(&format!("minecraft:incorrect_for_{material}_tool"))
     }
 
     /// `playerWillDestroy`, by the class whose version the block runs. Returns the state the break
     /// goes on with.
     fn player_will_destroy(&mut self, pos: Pos, s: StateId, tool: Option<&Stack>) -> StateId {
-        let creative = self.player.creative;
+        let creative = self.actor_creative();
         // `Block.playerWillDestroy`: a block piglins guard angers them
         // (`PiglinAi.angerNearbyPiglins(player, false)`).
         if self.p.info(s).has_tag("minecraft:guarded_by_piglins") {
-            self.note_piglins_would_anger(pos);
+            self.actor_angers_piglins(pos, false);
         }
         let class = self.p.info(s).declarer("playerWillDestroy").map(str::to_string);
         let mut out = s;
@@ -122,22 +133,23 @@ impl Sim {
             }
             // `BeehiveBlock.playerWillDestroy`: a creative player gets the hive dropped with its bees
             // and honey.
-            Some("BeehiveBlock") if creative && self.bes.get(pos).is_some() => {
+            Some("BeehiveBlock") if creative && self.bes.get(pos).is_some() && self.rule_on("block_drops", true) => {
                 let bees = matches!(self.be_tag(pos, "bees"), Some(Nbt::List(l)) if !l.is_empty());
                 let honey = self.p.data.get(s, "honey_level").is_some_and(|h| h != "0");
                 if bees || honey {
-                    let item = self.p.info(s).item.clone();
-                    let stack = Stack { count: 1, ..self.held(&item) };
+                    let mut stack = self.item_with_contents(pos, s);
+                    let level = self.p.data.get(s, "honey_level").unwrap_or("0").to_string();
+                    let state = [("honey_level".to_string(), Nbt::String(level))];
+                    crate::loot::set_component(&mut stack, "minecraft:block_state", Nbt::Compound(state.into_iter().collect()));
                     self.spawn_item([pos.x as f64, pos.y as f64, pos.z as f64], stack, 10);
-                    self.note(pos, "the dropped hive keeps its bees and honey, which the item does not hold here");
                 }
             }
             // `CreakingHeartBlock.playerWillDestroy`: its creaking goes, and a natural heart gives
             // experience.
             Some("CreakingHeartBlock") if self.bes.get(pos).is_some() => {
-                // `removeProtector(player.damageSources().playerAttack(player))`: the player the
-                // simulator acts as is not an entity.
-                let src = crate::living::DamageSource::of("minecraft:player_attack");
+                // `removeProtector(player.damageSources().playerAttack(player))`.
+                let uid = self.acting.map(|a| a.uid);
+                let src = crate::living::DamageSource { kind: "minecraft:player_attack", direct: uid, causing: uid, at: None };
                 self.heart_remove_protector(pos, Some(src));
                 if !creative && self.p.data.get(s, "natural") == Some("true") {
                     // RANDOM: `level.getRandom().nextIntBetweenInclusive(20, 24)`.
@@ -174,34 +186,41 @@ impl Sim {
             // `ShulkerBoxBlock.playerWillDestroy`.
             Some("ShulkerBoxBlock") => {
                 // `isEmpty` rolls the loot table too.
-                self.unpack_container_loot(pos, None);
-                let be = self.bes.get(pos).cloned();
-                let filled = be.filter(|b| matches!(&b.data, Data::Container(inv) if !inv.is_empty()));
-                if let Some(be) = filled.filter(|_| creative) {
-                    let item = self.p.info(s).item.clone();
-                    let mut stack = Stack { count: 1, ..self.held(&item) };
-                    for (k, v) in self.be_components(&be, Some(s)) {
-                        if !self.default_component(&stack.item, &k, &v) {
-                            crate::loot::set_component(&mut stack, &k, v);
-                        }
-                    }
+                self.unpack_container_loot(pos, self.actor());
+                let filled = matches!(self.bes.get(pos).map(|b| &b.data), Some(Data::Container(inv)) if !inv.is_empty());
+                if creative && filled {
+                    let stack = self.item_with_contents(pos, s);
                     self.spawn_item([pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5], stack, 10);
                 }
             }
             // `TntBlock.playerWillDestroy`: unstable TNT lights.
             Some("TntBlock") if !creative && self.p.flag(s, P::Unstable) => {
-                self.prime_tnt(pos, false);
+                self.prime_tnt(pos, None);
             }
             // `TripWireBlock.playerWillDestroy`: shears disarm the string first.
             Some("TripWireBlock") if tool.is_some_and(|t| t.item == "minecraft:shears") => {
                 self.set_block(pos, self.p.data.with(s, "disarmed", "true"), flag::INVISIBLE | flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS);
+                self.player_event(GameEvent::Shear, pos, None);
             }
             // `BaseFireBlock.playerWillDestroy` only plays a sound.
             _ => {}
         }
-        // `Block.playerWillDestroy`: piglins, which the simulator has none of, and the game event.
+        // `Block.playerWillDestroy`: the game event.
         self.player_event(GameEvent::BlockDestroy, pos, Some(s));
         out
+    }
+
+    /// The block's item with the components of its block entity (`collectComponents`).
+    fn item_with_contents(&self, pos: Pos, s: StateId) -> Stack {
+        let mut stack = Stack { count: 1, ..self.held(&self.p.info(s).item) };
+        if let Some(be) = self.bes.get(pos) {
+            for (k, v) in self.be_components(be, Some(s)) {
+                if !self.default_component(&stack.item, &k, &v) {
+                    crate::loot::set_component(&mut stack, &k, v);
+                }
+            }
+        }
+        stack
     }
 
     /// `DoublePlantBlock.preventDropFromBottomPart`: breaking the upper half takes the lower one
@@ -235,6 +254,9 @@ impl Sim {
     /// and some blocks do more. `be` is the block entity the block had.
     fn player_destroy(&mut self, pos: Pos, s: StateId, be: Option<BlockEntity>, tool: Option<&Stack>) {
         let class = self.p.info(s).declarer("playerDestroy").map(str::to_string);
+        if let Some(i) = self.actor() {
+            self.player_exhaust(i, 0.005);
+        }
         // `DoublePlantBlock.playerDestroy` drops air: the plant dropped in `playerWillDestroy`.
         if class.as_deref() != Some("DoublePlantBlock") {
             self.drop_resources_from(pos, s, be.clone(), tool, true);
@@ -248,14 +270,15 @@ impl Sim {
                     && !tool.is_some_and(|t| self.ench_has_tag(t, "minecraft:prevents_bee_spawns_when_mining"))
                 {
                     // `emptyAllLivingFromHive(player, state, EMERGENCY)` from the removed block
-                    // entity; the simulator's player is not an entity for them to go for.
+                    // entity.
                     if let Some(Nbt::Compound(m)) = &tag
                         && let Some(Nbt::List(bees)) = m.get("bees")
                         && !bees.is_empty()
                     {
                         let flower = crate::mob::kinds::nbt_pos(m.get("flower_pos"));
                         let status = crate::mob::kinds::BeeRelease::Emergency;
-                        self.beehive_release_list(pos, s, bees.clone(), flower, status);
+                        let (_, out) = self.beehive_release_list(pos, s, bees.clone(), flower, status);
+                        self.beehive_released_near(pos, &out, self.actor());
                     }
                     self.update_neighbour_for_output_signal(pos, self.block(s));
                     self.beehive_anger_nearby_bees(pos);

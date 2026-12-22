@@ -1,11 +1,12 @@
 //! What a player's held item does to the block it is used on: each class's `useItemOn`, which
-//! `ServerPlayerGameMode.useItemOn` runs before `useWithoutItem`. The player's inventory is not
-//! simulated: the item is not used up, and what the player would take back is left out.
+//! `ServerPlayerGameMode.useItemOn` runs before `useWithoutItem`. A player entity uses up its item
+//! and takes back what the block gives; the bench player has no inventory for either.
 
 use crate::Sim;
 use crate::blocks::P;
 use crate::level::flag;
 use crate::placing::{Click, Ctx};
+use crate::vibration::{Context, GameEvent};
 use crate::world::Stack;
 use rdk_core::data::StateId;
 use rdk_core::nbt::Nbt;
@@ -16,6 +17,8 @@ pub(crate) enum ItemUse {
     /// The click stops here: true when it counts as used (`consumesAction`), false for `PASS`,
     /// after which only the item's own `useOn` would run.
     Done(bool),
+    /// `CONSUME`: used, without a swing of the arm.
+    Consume,
     /// `TRY_WITH_EMPTY_HAND`: go on to `useWithoutItem`.
     TryEmptyHand,
 }
@@ -35,7 +38,7 @@ fn is(held: Option<&Stack>, item: &str) -> bool {
 }
 
 /// The component `key` of the held stack, read from its text form.
-fn component(held: Option<&Stack>, key: &str) -> Option<Nbt> {
+pub(crate) fn component(held: Option<&Stack>, key: &str) -> Option<Nbt> {
     let text = held?.components.as_deref()?;
     match rdk_core::nbt::from_snbt(text).ok()? {
         Nbt::Compound(mut m) => m.remove(key),
@@ -45,7 +48,7 @@ fn component(held: Option<&Stack>, key: &str) -> Option<Nbt> {
 
 /// `PotionContents.is(Potions.WATER)` for a potion's `potion_contents`, written as the potion's id
 /// or as `{potion: id}`.
-fn water_potion(held: Option<&Stack>) -> bool {
+pub(crate) fn water_potion(held: Option<&Stack>) -> bool {
     let id = match component(held, "minecraft:potion_contents") {
         Some(Nbt::String(s)) => s,
         Some(Nbt::Compound(m)) => match m.get("potion") {
@@ -55,6 +58,37 @@ fn water_potion(held: Option<&Stack>) -> bool {
         _ => return false,
     };
     id == "minecraft:water" || id == "water"
+}
+
+/// The stack without the component `key`.
+fn without_component(st: &Stack, key: &str) -> Stack {
+    edit_components(st, |m| {
+        m.remove(key);
+    })
+}
+
+/// `BannerPatternLayers.removeLast` on one of the banner.
+fn without_last_pattern(st: &Stack) -> Stack {
+    let one = Stack { count: 1, ..st.clone() };
+    edit_components(&one, |m| {
+        if let Some(Nbt::List(l)) = m.get_mut("minecraft:banner_patterns") {
+            l.pop();
+            if l.is_empty() {
+                m.remove("minecraft:banner_patterns");
+            }
+        }
+    })
+}
+
+/// The stack with its components changed by `f`; none left is no component text at all.
+pub(crate) fn edit_components(st: &Stack, f: impl FnOnce(&mut std::collections::HashMap<String, Nbt>)) -> Stack {
+    let mut m = match st.components.as_deref().and_then(|c| rdk_core::nbt::from_snbt(c).ok()) {
+        Some(Nbt::Compound(m)) => m,
+        _ => Default::default(),
+    };
+    f(&mut m);
+    let components = (!m.is_empty()).then(|| rdk_core::nbt::to_snbt(&Nbt::Compound(m)));
+    Stack { components, ..st.clone() }
 }
 
 impl Sim {
@@ -98,6 +132,7 @@ impl Sim {
             // `CandleBlock.useItemOn`: an empty hand puts lit candles out (a survival player may build).
             "CandleBlock" if held.is_none() && lit => {
                 self.extinguish(pos, s);
+                self.player_event(GameEvent::BlockChange, pos, None);
                 ItemUse::Done(true)
             }
             "CandleBlock" => ItemUse::TryEmptyHand,
@@ -108,6 +143,7 @@ impl Sim {
                     ItemUse::Done(false)
                 } else if hit[1] - pos.y as f64 > 0.5 && held.is_none() && lit {
                     self.extinguish(pos, s);
+                    self.player_event(GameEvent::BlockChange, pos, None);
                     ItemUse::Done(true)
                 } else {
                     ItemUse::TryEmptyHand
@@ -138,7 +174,8 @@ impl Sim {
                 if level < 8 && compostable {
                     if level < 7 {
                         let item = held.map(|h| h.item.clone()).unwrap_or_default();
-                        self.composter_add_layer(pos, &item);
+                        self.composter_add_layer(pos, &item, Some(self.actor_source()));
+                        self.hand_consume(1);
                     }
                     ItemUse::Done(true)
                 } else {
@@ -177,13 +214,16 @@ impl Sim {
                 let places = self.held_block(held).is_some() && self.can_place_against(pos, held, face, hit, facing);
                 ItemUse::Done(!places)
             }
-            // `RespawnAnchorBlock.useItemOn`: glowstone charges it. The off hand is always empty.
+            // `RespawnAnchorBlock.useItemOn`: glowstone charges it, from the off hand too when the
+            // main hand has none.
             "RespawnAnchorBlock" => {
                 let charges = self.p.data.get(s, "charges").and_then(|c| c.parse::<u32>().ok()).unwrap_or(0);
                 if is(held, "minecraft:glowstone") && charges < 4 {
-                    // `charge(player, level, pos, state)`; the player is not an entity here.
-                    self.respawn_anchor_charge(pos, s, None);
+                    self.respawn_anchor_charge(pos, s, Some(self.actor_source()));
+                    self.hand_consume(1);
                     ItemUse::Done(true)
+                } else if charges < 4 && !self.actor_off_hand() && is(self.actor_off_hand_item(), "minecraft:glowstone") {
+                    ItemUse::Done(false)
                 } else {
                     ItemUse::TryEmptyHand
                 }
@@ -203,8 +243,13 @@ impl Sim {
                 if !is(held, "minecraft:flint_and_steel") && !is(held, "minecraft:fire_charge") {
                     return ItemUse::TryEmptyHand;
                 }
-                if self.prime_tnt(pos, true) {
+                if self.prime_tnt(pos, Some(self.actor_source())) {
                     self.set_block(pos, self.air(), flag::ALL | flag::IMMEDIATE);
+                    if is(held, "minecraft:flint_and_steel") {
+                        self.hand_hurt(1);
+                    } else {
+                        self.hand_consume(1);
+                    }
                 } else if !self.tnt_explodes() {
                     return ItemUse::Done(false);
                 }
@@ -215,6 +260,10 @@ impl Sim {
                 if held.is_some() && self.p.data.get(s, "vault_state") == Some("active") {
                     if self.bes.get(pos).is_none() {
                         return ItemUse::TryEmptyHand;
+                    }
+                    if let Some(a) = self.acting {
+                        self.use_vault(pos, a.uid, a.hand);
+                        return ItemUse::Done(true);
                     }
                     self.note(pos, "a vault takes a key only from a player entity (`use_vault`), so the bench player's is not simulated");
                     ItemUse::Done(true)
@@ -249,37 +298,55 @@ impl Sim {
             if component(held, "minecraft:dyed_color").is_none() {
                 return ItemUse::TryEmptyHand;
             }
+            self.hand_set(Some(without_component(h, "minecraft:dyed_color")));
             self.lower_fill_level(pos, s);
             return ItemUse::Done(true);
         }
         let item_block = self.held_block(held).map(|b| self.p.info(self.p.default_of(b)));
         let banner = item_block.is_some_and(|b| b.is_a("BannerBlock"));
         let dyed_box = item_block.is_some_and(|b| b.is_a("ShulkerBoxBlock") && b.id != "minecraft:shulker_box");
-        // `fillBucket` and `emptyBucket` set the new cauldron with `setBlockAndUpdate`.
-        let set = |sim: &mut Sim, to: Option<StateId>| {
+        // `fillBucket` and `emptyBucket`: the hand gets what is left, the new cauldron is set with
+        // `setBlockAndUpdate`, and a game event with no source follows.
+        let set = |sim: &mut Sim, left: &str, to: Option<StateId>, event: GameEvent| {
+            let left = sim.stack_of(left);
+            sim.hand_fill(left, true);
             if let Some(to) = to {
                 sim.set_block(pos, to, flag::ALL);
             }
+            sim.game_event_at(event, pos, Context::default());
             ItemUse::Done(true)
         };
+        let (pickup, place) = (GameEvent::FluidPickup, GameEvent::FluidPlace);
+        let bucket = "minecraft:bucket";
         match (kind, h.item.as_str()) {
             // `addDefaultInteractions`.
-            (_, "minecraft:lava_bucket") if under_water => ItemUse::Done(true),
-            (_, "minecraft:lava_bucket") => set(self, plain("minecraft:lava_cauldron")),
-            (_, "minecraft:water_bucket") => set(self, full("minecraft:water_cauldron")),
-            (_, "minecraft:powder_snow_bucket") if under_water => ItemUse::Done(true),
-            (_, "minecraft:powder_snow_bucket") => set(self, full("minecraft:powder_snow_cauldron")),
-            (Cauldron::Empty, "minecraft:potion") if water_potion(held) => set(self, plain("minecraft:water_cauldron")),
-            (Cauldron::Water | Cauldron::PowderSnow, "minecraft:bucket") if level == 3 => {
-                set(self, plain("minecraft:cauldron"))
+            (_, "minecraft:lava_bucket") if under_water => ItemUse::Consume,
+            (_, "minecraft:lava_bucket") => set(self, bucket, plain("minecraft:lava_cauldron"), place),
+            (_, "minecraft:water_bucket") => set(self, bucket, full("minecraft:water_cauldron"), place),
+            (_, "minecraft:powder_snow_bucket") if under_water => ItemUse::Consume,
+            (_, "minecraft:powder_snow_bucket") => set(self, bucket, full("minecraft:powder_snow_cauldron"), place),
+            (Cauldron::Empty, "minecraft:potion") if water_potion(held) => {
+                set(self, "minecraft:glass_bottle", plain("minecraft:water_cauldron"), place)
             }
-            (Cauldron::Lava, "minecraft:bucket") => set(self, plain("minecraft:cauldron")),
+            (Cauldron::Water | Cauldron::PowderSnow, "minecraft:bucket") if level == 3 => {
+                let filled = if kind == Cauldron::Water { "minecraft:water_bucket" } else { "minecraft:powder_snow_bucket" };
+                set(self, filled, plain("minecraft:cauldron"), pickup)
+            }
+            (Cauldron::Lava, "minecraft:bucket") => {
+                set(self, "minecraft:lava_bucket", plain("minecraft:cauldron"), pickup)
+            }
             (Cauldron::Water, "minecraft:glass_bottle") => {
+                let water = Stack {
+                    components: Some("{\"minecraft:potion_contents\":{potion:\"minecraft:water\"}}".to_string()),
+                    ..self.stack_of("minecraft:potion")
+                };
+                self.hand_fill(water, true);
                 self.lower_fill_level(pos, s);
+                self.game_event_at(pickup, pos, Context::default());
                 ItemUse::Done(true)
             }
             (Cauldron::Water, "minecraft:potion") if level < 3 && water_potion(held) => {
-                set(self, Some(self.p.cycle(s, P::Level)))
+                set(self, "minecraft:glass_bottle", Some(self.p.cycle(s, P::Level)), place)
             }
             // `bannerInteraction`: a banner with patterns loses its last one.
             (Cauldron::Water, _) if banner => {
@@ -287,11 +354,14 @@ impl Sim {
                 if !patterned {
                     return ItemUse::TryEmptyHand;
                 }
+                self.hand_fill(without_last_pattern(h), false);
                 self.lower_fill_level(pos, s);
                 ItemUse::Done(true)
             }
             // `shulkerBoxInteraction`.
             (Cauldron::Water, _) if dyed_box => {
+                let plain_box = Stack { item: "minecraft:shulker_box".to_string(), count: 1, ..h.clone() };
+                self.hand_fill(plain_box, false);
                 self.lower_fill_level(pos, s);
                 ItemUse::Done(true)
             }
@@ -312,6 +382,7 @@ impl Sim {
             self.p.with_index(s, P::Level, level - 1)
         };
         self.set_block(pos, n, flag::ALL);
+        self.game_event_at(GameEvent::BlockChange, pos, Context::state(n));
     }
 
     // Beehives.
@@ -324,9 +395,20 @@ impl Sim {
             if is(held, "minecraft:shears") {
                 // `dropHoneycomb`: the `harvest_beehive` loot table gives three and draws nothing.
                 self.pop_resource(pos, "minecraft:honeycomb", 3);
+                self.hand_hurt(1);
                 emptied = true;
+                self.player_event(GameEvent::Shear, pos, None);
             } else if is(held, "minecraft:glass_bottle") {
+                // The bottle is used up in creative too, until `useItemOn` puts the count back.
+                let honey = self.stack_of("minecraft:honey_bottle");
+                self.hand_consume(1);
+                if self.hand_get().is_none() {
+                    self.hand_set(Some(honey));
+                } else {
+                    self.actor_give(honey);
+                }
                 emptied = true;
+                self.player_event(GameEvent::FluidPickup, pos, None);
             }
         }
         if !emptied {
@@ -348,10 +430,10 @@ impl Sim {
     }
 
     /// `BeehiveBlockEntity.emptyAllLivingFromHive(player, state, EMERGENCY)`: the bees inside
-    /// come out, by the hive's state `s` before its honey was taken. The simulator's player is not
-    /// an entity, so none of them goes for it.
+    /// come out, by the hive's state `s` before its honey was taken. They go for a player entity
+    /// near them.
     pub(crate) fn release_bees(&mut self, pos: Pos, s: StateId) {
-        self.beehive_empty(pos, s, None, crate::mob::kinds::BeeRelease::Emergency);
+        self.beehive_empty(pos, s, self.actor(), crate::mob::kinds::BeeRelease::Emergency);
     }
 
     /// `CampfireBlock.isSmokeyPos`: a lit campfire up to five blocks below, its smoke not blocked.
@@ -393,7 +475,9 @@ impl Sim {
         });
         if let Some(b) = cake {
             let to = b.default_state;
+            self.hand_consume(1);
             self.set_block(pos, to, flag::ALL);
+            self.player_event(GameEvent::BlockChange, pos, None);
         }
         ItemUse::Done(true)
     }
@@ -403,15 +487,19 @@ impl Sim {
         if self.bes.get(pos).is_some()
             && let Some(h) = held.filter(|h| self.p.data.cook("campfire_cooking", &h.item).is_some())
         {
-            // `CampfireBlockEntity.placeFood`: the first free of its four slots.
-            let Some(slot) = (0..4).find(|&i| self.slot_item(pos, i).is_none()) else { return ItemUse::Done(true) };
-            self.put_in_slot(pos, slot, Some(&Stack { count: 1, ..h.clone() }));
-            self.note(pos, "food on a campfire cooks by its block entity's ticker, which is not simulated");
+            if !self.campfire_place_food(pos, h) {
+                return ItemUse::Consume;
+            }
+            self.hand_consume(1);
+            self.player_event(GameEvent::BlockChange, pos, Some(s));
+            self.block_entity_changed(pos);
             return ItemUse::Done(true);
         }
         if self.held_tagged(held, "minecraft:douses_campfires") && self.p.data.get(s, "lit") == Some("true") {
-            // `douse` only shows smoke; then the fire goes out.
+            // `douse`: its game event, then the fire goes out.
+            self.player_event(GameEvent::BlockChange, pos, None);
             self.set_block(pos, self.p.data.with(s, "lit", "false"), flag::ALL);
+            self.hand_hurt(1);
             return ItemUse::Done(true);
         }
         ItemUse::TryEmptyHand
@@ -432,15 +520,17 @@ impl Sim {
             return ItemUse::TryEmptyHand;
         }
         // `ChiseledBookShelfBlockEntity.setItem`, then `updateState`.
+        self.hand_consume(1);
         self.put_in_slot(pos, slot, Some(&Stack { count: 1, ..h.clone() }));
         self.set_be_tag(pos, "last_interacted_slot", Some(Nbt::Int(slot)));
         let n = self.p.data.with(s, &format!("slot_{slot}_occupied"), "true");
         self.set_block(pos, n, flag::ALL);
+        self.game_event_at(GameEvent::BlockChange, pos, Context::state(n));
         ItemUse::Done(true)
     }
 
     /// The stack in slot `slot` of a block entity's saved `Items`.
-    fn slot_item(&self, pos: Pos, slot: i32) -> Option<Nbt> {
+    pub(crate) fn slot_item(&self, pos: Pos, slot: i32) -> Option<Nbt> {
         match self.be_tag(pos, "Items") {
             Some(Nbt::List(l)) => {
                 l.into_iter().find(|it| matches!(it, Nbt::Compound(m) if slot_of(m.get("Slot")) == Some(slot)))
@@ -451,7 +541,7 @@ impl Sim {
 
     /// Puts `stack`, or nothing, in slot `slot` of a block entity's saved `Items`. Returns whether a
     /// stack was there.
-    fn put_in_slot(&mut self, pos: Pos, slot: i32, stack: Option<&Stack>) -> bool {
+    pub(crate) fn put_in_slot(&mut self, pos: Pos, slot: i32, stack: Option<&Stack>) -> bool {
         let mut items = match self.be_tag(pos, "Items") {
             Some(Nbt::List(l)) => l,
             _ => Vec::new(),
@@ -514,9 +604,11 @@ impl Sim {
             }
             None => Stack { count: 1, ..h.clone() },
         };
+        self.hand_consume(1);
         self.set_be_tag(pos, "item", Some(stack_to_nbt(&now)));
         // `setChanged`.
         self.block_entity_changed(pos);
+        self.player_event(GameEvent::BlockChange, pos, None);
         ItemUse::Done(true)
     }
 
@@ -533,9 +625,11 @@ impl Sim {
         });
         let Some(potted) = potted.map(|b| b.default_state) else { return ItemUse::TryEmptyHand };
         if self.p.info(s).id != "minecraft:flower_pot" {
-            return ItemUse::Done(true);
+            return ItemUse::Consume;
         }
         self.set_block(pos, potted, flag::ALL);
+        self.player_event(GameEvent::BlockChange, pos, None);
+        self.hand_consume(1);
         ItemUse::Done(true)
     }
 
@@ -552,13 +646,17 @@ impl Sim {
             // `JukeboxBlockEntity.setTheItem`.
             let mut one = h.clone();
             one.count = 1;
+            self.hand_consume(1);
             self.set_be_tag(pos, "RecordItem", Some(stack_to_nbt(&one)));
             // `notifyItemChangedInJukebox`.
-            self.set_block(pos, self.p.data.with(s, "has_record", "true"), flag::CLIENTS);
+            let playing = self.p.data.with(s, "has_record", "true");
+            self.set_block(pos, playing, flag::CLIENTS);
+            self.game_event_at(GameEvent::BlockChange, pos, Context::state(playing));
             // `JukeboxSongPlayer.play`, then `onSongChanged`.
             self.set_be_tag(pos, "ticks_since_song_started", Some(Nbt::Long(0)));
             self.update_neighbors_at(pos, self.block(s));
             self.block_entity_changed(pos);
+            self.player_event(GameEvent::BlockChange, pos, Some(s));
         }
         ItemUse::Done(true)
     }
@@ -568,13 +666,17 @@ impl Sim {
         if self.p.flag(s, P::HasBook) {
             return ItemUse::TryEmptyHand;
         }
-        let Some(h) = held else { return ItemUse::Done(false) };
+        let Some(h) = held else {
+            return if self.actor_off_hand() { ItemUse::TryEmptyHand } else { ItemUse::Done(false) };
+        };
         if !self.held_tagged(held, "minecraft:lectern_books") {
             return ItemUse::TryEmptyHand;
         }
         // `tryPlaceBook`.
         if self.bes.get(pos).is_some() {
-            self.lectern_place_book(pos, s, h, Some(crate::vibration::Source::Player));
+            let by = self.actor_source();
+            self.lectern_place_book(pos, s, h, Some(by));
+            self.hand_consume(1);
         }
         ItemUse::Done(true)
     }
@@ -603,6 +705,8 @@ impl Sim {
             let carved = self.p.with_dir(self.p.default_of(b), P::Facing, dir);
             self.set_block(pos, carved, flag::ALL | flag::IMMEDIATE);
         }
+        self.hand_hurt(1);
+        self.player_event(GameEvent::Shear, pos, None);
         ItemUse::Done(true)
     }
 
@@ -613,6 +717,7 @@ impl Sim {
         let i = poses.iter().position(|p| *p == now).unwrap_or(0);
         let next = self.p.data.with(s, "copper_golem_pose", poses[(i + 1) % poses.len()]);
         self.set_block(pos, next, flag::ALL);
+        self.player_event(GameEvent::BlockChange, pos, None);
     }
 
     /// `WeatheringCopperGolemStatueBlock.useItemOn`: an axe turns an unweathered statue back into a
@@ -630,7 +735,8 @@ impl Sim {
         }
         let age = self.p.info(s).fields.get("weatheringState").and_then(|v| v.as_str()).unwrap_or("unaffected");
         if age == "unaffected" {
-            // `removeStatue` makes the golem; the axe does not wear in the simulator.
+            // `removeStatue` makes the golem.
+            self.hand_hurt(1);
             self.statue_to_copper_golem(pos, s);
             return ItemUse::Done(true);
         }
@@ -640,29 +746,34 @@ impl Sim {
     /// `ShelfBlock.useItemOn`: an unpowered shelf swaps the slot clicked with the held stack; a
     /// powered one swaps its row with the player's hotbar.
     fn shelf_use(&mut self, pos: Pos, s: StateId, held: Option<&Stack>, face: Dir, hit: [f64; 3]) -> ItemUse {
-        if self.bes.get(pos).is_none() {
+        if self.bes.get(pos).is_none() || self.actor_off_hand() {
             return ItemUse::Done(false);
         }
         let Some(slot) = self.hit_slot(s, face, hit, pos, 1, 3) else { return ItemUse::Done(false) };
         if self.p.flag(s, P::Powered) {
+            if let Some(i) = self.actor() {
+                return if self.shelf_swap_hotbar(pos, i) { ItemUse::Done(true) } else { ItemUse::Consume };
+            }
             self.note(pos, "a powered shelf swaps with the player's hotbar, which is not simulated");
             return ItemUse::Done(true);
         }
-        // `swapSingleItem`: `swapItemNoUpdate`, then `setChanged`.
-        let removed = self.put_in_slot(pos, slot, held);
+        // `swapSingleItem`: `swapItemNoUpdate`, then `setChanged(ITEM_INTERACT_FINISH)`. The items
+        // with `USE_EFFECTS` that make no vibration are the spears.
+        let there = self.slot_item(pos, slot).and_then(|t| self.stack_from_nbt(&t));
+        self.put_in_slot(pos, slot, held);
+        let to_hand = if there.is_none() && self.actor_creative() { held.cloned() } else { there.clone() };
+        self.hand_set(to_hand.clone());
         self.block_entity_changed(pos);
-        if removed {
-            self.note(pos, "the item taken from the shelf goes to the player, which is not simulated");
-        } else if held.is_none() {
-            return ItemUse::Done(false);
+        if !to_hand.is_some_and(|t| t.item.ends_with("_spear")) {
+            self.game_event_at(GameEvent::ItemInteractFinish, pos, Context::state(s));
         }
-        ItemUse::Done(true)
+        ItemUse::Done(there.is_some() || held.is_some())
     }
 
     /// `BlockPlaceContext.canPlace` for the held block item clicked against `pos`.
     fn can_place_against(&self, pos: Pos, held: Option<&Stack>, face: Dir, hit: [f64; 3], facing: Dir) -> bool {
         let item = held.map(|h| h.item.clone()).unwrap_or_default();
-        let click = Click { clicked: pos, face, hit, look: facing, pitch: 0.0, sneak: false, supported: true };
+        let click = Click { clicked: pos, face, hit, look: facing, pitch: 0.0, sneak: self.actor_sneaks(), supported: true, rot: self.actor_rotation() };
         let probe = Ctx { click, pos, replace_clicked: true, item: item.clone() };
         if self.replaceable_by(self.get(pos), &probe) {
             return true;

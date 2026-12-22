@@ -5,7 +5,7 @@
 use crate::Sim;
 use crate::entity::EntityKind;
 use crate::explosion::{Calculator, Interaction};
-use crate::vibration::{Context, GameEvent};
+use crate::vibration::{Context, GameEvent, Source};
 use crate::world::Stack;
 use rdk_core::Pos;
 
@@ -20,35 +20,37 @@ impl Sim {
 
     /// `new PrimedTnt(level, x, y, z, owner)` and `addFreshEntity`: it is tossed a little in a
     /// direction drawn by chance, with the default fuse.
-    pub(crate) fn spawn_tnt(&mut self, at: [f64; 3], by_player: bool) -> usize {
+    pub(crate) fn spawn_tnt(&mut self, at: [f64; 3], owner: Option<Source>) -> usize {
         let uid = self.new_entity_id();
         // RANDOM: `level.getRandom().nextDouble() * (float) (Math.PI * 2)`, the direction of the toss.
         let rot = self.random.next_double() * (std::f64::consts::PI * 2.0) as f32 as f64;
         let vel = [-rot.sin() * 0.02, 0.2f32 as f64, -rot.cos() * 0.02];
-        let kind = EntityKind::PrimedTnt { fuse: FUSE, power: 4.0, by_player };
+        let kind = EntityKind::PrimedTnt { fuse: FUSE, power: 4.0, by_player: owner == Some(Source::Player) };
         let i = self.add_entity_as(uid, kind, at, vel);
+        if let Some(Source::Entity(u)) = owner {
+            self.entities[i].owner = Some(u);
+        }
         let pos = Pos::new(at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32);
         self.chance(pos, "primed TNT is tossed in a direction drawn by chance");
         i
     }
 
-    /// `TntBlock.prime`: TNT is lit unless the game rule forbids it. The caller removes the block.
-    pub(crate) fn prime_tnt(&mut self, pos: Pos, by_player: bool) -> bool {
+    /// `TntBlock.prime`: TNT is lit by `by`, unless the game rule forbids it. The caller removes the block.
+    pub(crate) fn prime_tnt(&mut self, pos: Pos, by: Option<Source>) -> bool {
         if !self.tnt_explodes() {
             return false;
         }
-        self.spawn_tnt([pos.x as f64 + 0.5, pos.y as f64, pos.z as f64 + 0.5], by_player);
-        let source = by_player.then_some(crate::vibration::Source::Player);
-        self.game_event_at(GameEvent::PrimeFuse, pos, Context::source(source));
+        self.spawn_tnt([pos.x as f64 + 0.5, pos.y as f64, pos.z as f64 + 0.5], by);
+        self.game_event_at(GameEvent::PrimeFuse, pos, Context::source(by));
         true
     }
 
     /// `TntBlock.wasExploded`: TNT caught in an explosion is lit with a short fuse drawn by chance.
-    pub(crate) fn tnt_was_exploded(&mut self, pos: Pos, by_player: bool) {
+    pub(crate) fn tnt_was_exploded(&mut self, pos: Pos, owner: Option<Source>) {
         if !self.tnt_explodes() {
             return;
         }
-        let i = self.spawn_tnt([pos.x as f64 + 0.5, pos.y as f64, pos.z as f64 + 0.5], by_player);
+        let i = self.spawn_tnt([pos.x as f64 + 0.5, pos.y as f64, pos.z as f64 + 0.5], owner);
         // RANDOM: `PrimedTnt.getRandomShortFuse(fuse, level.getRandom())`:
         // `random.nextInt(Math.max(1, fuse / 4)) + fuse / 8`.
         let fuse = self.random.next_int((FUSE / 4).max(1)) + FUSE / 8;
@@ -70,7 +72,7 @@ impl Sim {
         if self.dispense_into_sulfur_cube(front, &mut st) {
             return Some(st);
         }
-        self.spawn_tnt([front.x as f64 + 0.5, front.y as f64, front.z as f64 + 0.5], false);
+        self.spawn_tnt([front.x as f64 + 0.5, front.y as f64, front.z as f64 + 0.5], None);
         self.game_event_at(GameEvent::EntityPlace, front, Context::default());
         Some(Stack { count: st.count - 1, ..st })
     }

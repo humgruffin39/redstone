@@ -24,12 +24,14 @@ pub struct Click {
     pub sneak: bool,
     /// Whether a solid block was there to click.
     pub supported: bool,
+    /// The exact yaw and pitch, for a player entity; `None` takes them from `look` and `pitch`.
+    pub rot: Option<(f32, f32)>,
 }
 
 impl Click {
     /// The player's view angles, as `rdk.Actor.aim` sets them.
     pub(crate) fn rotation(&self) -> (f32, f32) {
-        Self::aim(self.look, self.pitch)
+        self.rot.unwrap_or_else(|| Self::aim(self.look, self.pitch))
     }
 
     pub(crate) fn aim(look: Dir, pitch: f32) -> (f32, f32) {
@@ -117,7 +119,7 @@ impl Ctx {
     /// landing falling block asks.
     pub(crate) fn directional(pos: Pos) -> Ctx {
         let hit = [pos.x as f64 + 0.5, pos.y as f64, pos.z as f64 + 0.5];
-        let click = Click { clicked: pos, face: Dir::Up, hit, look: Dir::Down, pitch: 0.0, sneak: false, supported: false };
+        let click = Click { clicked: pos, face: Dir::Up, hit, look: Dir::Down, pitch: 0.0, sneak: false, supported: false, rot: None };
         Ctx { click, pos, replace_clicked: true, item: String::new() }
     }
 
@@ -215,7 +217,7 @@ impl Sim {
                 for look in Dir::ALL {
                     let pitches: &[f32] = if look.axis() == Axis::Y { &[0.0] } else { &[0.0, 50.0, -50.0] };
                     for &pitch in pitches {
-                        out.push(Click { clicked: target, face, hit, look, pitch, sneak, supported });
+                        out.push(Click { clicked: target, face, hit, look, pitch, sneak, supported, rot: None });
                     }
                 }
             }
@@ -538,10 +540,11 @@ impl Sim {
         let item_block = self.item_block(block);
         let wall = self.wall_variant(item_block);
         let (at, s) = self.place_for_click(item_block, wall, click)?;
+        // `getStateForPlacement` draws before `canPlace` finds something in the way.
+        let s = self.placement_draws(s, at);
         if held.is_some() && !self.unobstructed(s, at) {
             return None;
         }
-        let s = self.placement_draws(s, at);
         Some((at, self.place_state(item_block, at, s, held)?))
     }
 }

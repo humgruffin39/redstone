@@ -63,7 +63,7 @@ impl T {
         let v = face.vec();
         let y = if face.is_horizontal() { c.y as f64 + up } else { c.y as f64 + 0.5 + v.y as f64 * 0.5 };
         let hit = [c.x as f64 + 0.5 + v.x as f64 * 0.5, y, c.z as f64 + 0.5 + v.z as f64 * 0.5];
-        let click = Click { clicked: c, face, hit, look, pitch: 0.0, sneak: false, supported: true };
+        let click = Click { clicked: c, face, hit, look, pitch: 0.0, sneak: false, supported: true, rot: None };
         let b = self.sim.data().block_index(&format!("minecraft:{block}")).unwrap();
         self.sim.place_click(b, &click).map(|(at, _)| at)
     }

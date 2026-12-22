@@ -291,7 +291,7 @@ impl Sim {
 
     /// `ServerLevel.gameEvent` at a position for the player acting.
     pub(crate) fn player_event(&mut self, event: GameEvent, pos: Pos, state: Option<StateId>) {
-        self.game_event(event, center(pos), Context::of(Some(Source::Player), state));
+        self.game_event(event, center(pos), Context::of(Some(self.actor_source()), state));
     }
 
     /// `GameEventDispatcher.post`: every listener in the sections the event's radius reaches and

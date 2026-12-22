@@ -97,8 +97,8 @@ impl Sim {
 
     /// `TntBlock.prime` when burning projectile `i` hits TNT, lit for its owner.
     pub(crate) fn prime_tnt_by_projectile(&mut self, i: usize, pos: Pos) -> bool {
-        let by_player = self.projectile_owner(i).is_some_and(|o| self.is_player(o));
-        self.prime_tnt(pos, by_player)
+        let owner = self.projectile_owner(i).filter(|&o| self.is_living(o)).map(|o| self.entities[o].uid);
+        self.prime_tnt(pos, owner.map(crate::vibration::Source::Entity))
     }
 
     /// The bounds of a button's shape (`ButtonBlock.makeShapes`), in the world.

@@ -10,10 +10,11 @@
 //! No player sits on a cushion.
 
 use crate::Sim;
+use crate::actor::UseResult;
 use crate::burn::{Act, Effect, Effects};
 use crate::entity::{Aabb, CollCtx, EntityKind, cell, intersects};
 use crate::fluids::FluidKind;
-use crate::placing::{Click, Ctx};
+use crate::placing::Ctx;
 use crate::random::LegacyRandom;
 use crate::vibration::{Context, GameEvent, Source};
 use crate::world::{self, Stack};
@@ -880,14 +881,14 @@ impl Sim {
                 }
                 self.set_frame_item(i, Some(h.clone()), true);
                 let p = self.entities[i].pos;
-                self.game_event(GameEvent::BlockChange, p, Context::of(Some(Source::Player), None));
+                self.game_event(GameEvent::BlockChange, p, Context::of(Some(self.actor_source()), None));
                 true
             }
             AttachedKind::ItemFrame { rotation, .. } => {
                 let r = rotation + 1;
                 self.set_frame_rotation(i, r);
                 let p = self.entities[i].pos;
-                self.game_event(GameEvent::BlockChange, p, Context::of(Some(Source::Player), None));
+                self.game_event(GameEvent::BlockChange, p, Context::of(Some(self.actor_source()), None));
                 true
             }
             // `LeashFenceKnotEntity.interact`: no mob is leashed to the player nor to the knot,
@@ -903,33 +904,34 @@ impl Sim {
 
     /// `Item.useOn` of the items that make these entities: `HangingEntityItem`,
     /// `ItemFrameItem`, `CushionItem` and `LeadItem`. `None` for any other item.
-    pub(crate) fn attached_item_use_on(&mut self, pos: Pos, held: &Stack, face: Dir, hit: [f64; 3], facing: Dir) -> Option<bool> {
-        match held.item.as_str() {
+    pub(crate) fn attached_item_use_on(&mut self, pos: Pos, held: &Stack, face: Dir, hit: [f64; 3], facing: Dir) -> Option<UseResult> {
+        let used = match held.item.as_str() {
             "minecraft:item_frame" | "minecraft:glow_item_frame" | "minecraft:painting" => {
-                Some(self.hanging_item_use_on(pos, held, face))
+                self.hanging_item_use_on(pos, held, face)
             }
             // `LeadItem.useOn`: on a fence, `bindPlayerMobs` finds no mob leashed to the player.
-            "minecraft:lead" => Some(false),
-            _ if self.held_tagged(Some(held), "minecraft:cushions") => Some(self.cushion_use_on(pos, held, face, hit, facing)),
-            _ => None,
-        }
+            "minecraft:lead" => return Some(UseResult::Pass),
+            _ if self.held_tagged(Some(held), "minecraft:cushions") => self.cushion_use_on(pos, held, face, hit, facing),
+            _ => return None,
+        };
+        Some(used)
     }
 
     /// `HangingEntityItem.useOn`: a frame or painting goes in front of the face clicked if it can
     /// stay there.
-    fn hanging_item_use_on(&mut self, pos: Pos, held: &Stack, face: Dir) -> bool {
+    fn hanging_item_use_on(&mut self, pos: Pos, held: &Stack, face: Dir) -> UseResult {
         let at = pos.offset(face);
         let painting = held.item == "minecraft:painting";
         // `mayPlace`: a painting only on a wall, a frame anywhere in the build height; the bench
         // player may use items everywhere.
         let may = if painting { face.is_horizontal() } else { (world::MIN_Y..=world::MAX_Y).contains(&at.y) };
         if !may {
-            return false;
+            return UseResult::Fail;
         }
         let (uid, random, mut a) = if painting {
             match self.painting_create(at, face) {
                 Some(made) => made,
-                None => return true,
+                None => return UseResult::Consume,
             }
         } else {
             let glow = held.item == "minecraft:glow_item_frame";
@@ -957,13 +959,14 @@ impl Sim {
         }
         let y = center(&a.bb)[1];
         if !self.survives(&a, y, None) {
-            return true;
+            return UseResult::Consume;
         }
         // The placing sound only plays; `gameEvent(player, ENTITY_PLACE, entity.position())`.
         let c = center(&a.bb);
-        self.game_event(GameEvent::EntityPlace, c, Context::of(Some(Source::Player), None));
+        self.game_event(GameEvent::EntityPlace, c, Context::of(Some(self.actor_source()), None));
         self.add_attached(uid, random, a, c);
-        true
+        self.hand_consume(1);
+        UseResult::Success
     }
 
     /// `Painting.create`: of the placeable variants that would stay here, the largest are kept,
@@ -1003,17 +1006,17 @@ impl Sim {
 
     /// `CushionItem.useOn`: a cushion goes on the top of a block, where it has something under
     /// it, is not buried, and no other cushion is.
-    fn cushion_use_on(&mut self, pos: Pos, held: &Stack, face: Dir, hit: [f64; 3], facing: Dir) -> bool {
+    fn cushion_use_on(&mut self, pos: Pos, held: &Stack, face: Dir, hit: [f64; 3], facing: Dir) -> UseResult {
         // `recalculateContextForSpecialCollisionShapes` follows the player's eye to the
         // collision shape.
         if self.p.info(self.get(pos)).has_tag("minecraft:cushion_uses_collision_shape") {
             self.note(pos, "a cushion aimed at this block follows the player's line of sight to its collision shape; the click is taken as it is");
         }
         if face != Dir::Up {
-            return false;
+            return UseResult::Fail;
         }
         // `BlockPlaceContext.getClickedPos`.
-        let click = Click { clicked: pos, face, hit, look: facing, pitch: 0.0, sneak: false, supported: true };
+        let click = self.use_click(pos, face, hit, facing);
         let probe = Ctx { click, pos, replace_clicked: true, item: held.item.clone() };
         let replace = self.replaceable_by(self.get(pos), &probe);
         let block = if replace { pos } else { pos.offset(face) };
@@ -1021,13 +1024,13 @@ impl Sim {
         // `EntityType.getSpawnAABB`.
         let spawn = Attached::cushion_box(at);
         if !self.cushion_would_survive(&spawn) || self.cushion_anchor_buried(&spawn) {
-            return false;
+            return UseResult::Fail;
         }
         let cushions = self.entities_in(&spawn, |e| {
             matches!(&e.kind, EntityKind::Attached(a) if matches!(a.kind, AttachedKind::Cushion { .. }))
         });
         if !cushions.is_empty() {
-            return false;
+            return UseResult::Fail;
         }
         let color = held.item.trim_start_matches("minecraft:").trim_end_matches("_cushion").to_string();
         // `EntityType.create`: the entity, then its spawn yaw.
@@ -1047,8 +1050,9 @@ impl Sim {
         self.cushion_fire_check(i);
         // The placing sound only plays; `cushion.gameEvent(ENTITY_PLACE, player)`.
         let p = self.entities[i].pos;
-        self.game_event(GameEvent::EntityPlace, p, Context::of(Some(Source::Player), None));
-        true
+        self.game_event(GameEvent::EntityPlace, p, Context::of(Some(self.actor_source()), None));
+        self.hand_consume(1);
+        UseResult::Success
     }
 
     /// `Cushion.wouldSurviveAt`.

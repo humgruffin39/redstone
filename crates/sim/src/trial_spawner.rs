@@ -448,6 +448,33 @@ impl Sim {
         }
     }
 
+    /// `TrialSpawnerBlockEntity.setEntityId`, as a spawn egg used on a trial spawner does: its
+    /// state data starts again, both configurations spawn only the type, and it is inactive.
+    pub(crate) fn trial_set_entity_id(&mut self, pos: Pos, type_id: &str) {
+        for key in ["current_mobs", "registered_players", "spawn_data", "total_mobs_spawned", "next_mob_spawns_at", "cooldown_ends_at"] {
+            self.set_be_tag(pos, key, None);
+        }
+        for key in ["normal_config", "ominous_config"] {
+            // `TrialSpawnerConfig.withSpawning(type)`.
+            let mut config = match self.be_tag(pos, key) {
+                Some(Nbt::String(id)) => self.p.data.trial_spawners.get(&id).map(rdk_core::brewing::json_to_nbt),
+                n => n,
+            };
+            if !matches!(config, Some(Nbt::Compound(_))) {
+                config = Some(Nbt::Compound(Default::default()));
+            }
+            if let Some(Nbt::Compound(m)) = &mut config {
+                let data = [("entity".to_string(), Nbt::Compound([("id".to_string(), Nbt::String(type_id.to_string()))].into_iter().collect()))];
+                let entry = [("data".to_string(), Nbt::Compound(data.into_iter().collect())), ("weight".to_string(), Nbt::Int(1))];
+                m.insert("spawn_potentials".to_string(), Nbt::List(vec![Nbt::Compound(entry.into_iter().collect())]));
+            }
+            self.set_be_tag(pos, key, config);
+        }
+        let from = self.p.data.get(self.get(pos), "trial_spawner_state").unwrap_or("inactive").to_string();
+        self.trial_set_state(pos, &from, "inactive");
+        self.block_entity_changed(pos);
+    }
+
     /// `TrialSpawnerStateData.getOrCreateNextSpawnData`: the saved `spawn_data`, or one drawn
     /// from the active configuration's `spawn_potentials` and kept.
     fn trial_next_spawn_data(&mut self, sp: &mut Spawner) -> Nbt {

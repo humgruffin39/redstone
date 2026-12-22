@@ -14,6 +14,8 @@ use crate::world::Stack;
 pub struct PlayerState {
     /// `abilities.instabuild` and `invulnerable`: creative mode.
     pub creative: bool,
+    /// Whether it has the operator permission `Player.canUseGameMasterBlocks` asks for.
+    pub operator: bool,
     /// Spectator mode.
     pub spectator: bool,
     /// `isCrouching` (`isShiftKeyDown`).
@@ -48,6 +50,11 @@ pub struct PlayerState {
     pub last_hurt_mob_timestamp: u32,
     /// `ServerPlayer.raidOmenPosition`: where its raid omen will start a raid.
     pub raid_omen_position: Option<rdk_core::Pos>,
+    /// `LivingEntity.swingState`: how long the current swing takes, and its ticks so far.
+    pub swing: Option<i32>,
+    pub swing_ticks: i32,
+    /// `ServerPlayerGameMode`'s block being broken.
+    pub digging: crate::mining::Digging,
 }
 
 /// Options for [`Sim::add_player`].
@@ -89,6 +96,7 @@ impl Sim {
         let mut l = Living::new(info, &[]);
         l.player = Some(PlayerState {
             creative: opts.creative,
+            operator: false,
             spectator: opts.spectator,
             crouching: opts.crouching,
             swimming: false,
@@ -107,6 +115,9 @@ impl Sim {
             last_hurt_mob: None,
             last_hurt_mob_timestamp: 0,
             raid_omen_position: None,
+            swing: None,
+            swing_ticks: 0,
+            digging: Default::default(),
         });
         l.equipment[Slot::MainHand as usize] = opts.main_hand.clone();
         l.equipment[Slot::OffHand as usize] = opts.off_hand.clone();
@@ -142,8 +153,12 @@ impl Sim {
         }
     }
 
-    /// `ServerPlayer.tick`, in the level's entity pass: its warden warnings and open menu.
+    /// `ServerPlayer.tick`, in the level's entity pass: the block it breaks, its warden warnings
+    /// and open menu.
     pub(crate) fn server_player_tick(&mut self, i: usize) {
+        let uid = self.entities[i].uid;
+        self.digging_tick(i);
+        let Some(i) = self.index_of(uid).filter(|&i| self.is_living(i)) else { return };
         if let Some(p) = self.living_mut(i).player.as_mut() {
             p.warden_tracker.tick();
         }
@@ -177,6 +192,15 @@ impl Sim {
                 && p.take_xp_delay > 0
             {
                 p.take_xp_delay -= 1;
+            }
+            // `LivingEntity.tick` runs `swingState.tick()`.
+            if let Some(p) = self.living_mut(i).player.as_mut()
+                && let Some(duration) = p.swing
+            {
+                if p.swing_ticks > duration {
+                    p.swing = None;
+                }
+                p.swing_ticks += 1;
             }
             self.living_tick(i);
             let Some(i) = self.index_of(uid) else { continue };

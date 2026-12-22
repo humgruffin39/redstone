@@ -89,6 +89,18 @@ fn use_of_stack(stack: &Stack) -> Use {
     }
 }
 
+/// Whether the stack has a `CONSUMABLE` component.
+pub(crate) fn consumable(stack: &Stack) -> bool {
+    matches!(use_of_stack(stack), Use::Consumable { .. })
+}
+
+/// Whether the stack is food only a hungry player eats: `FoodProperties.canAlwaysEat` is false.
+pub(crate) fn needs_hunger(stack: &Stack) -> bool {
+    let id = stack.item.trim_start_matches("minecraft:");
+    matches!(use_of_stack(stack), Use::Consumable { drink: false, .. })
+        && !matches!(id, "golden_apple" | "enchanted_golden_apple" | "chorus_fruit" | "suspicious_stew")
+}
+
 /// `ItemStack.getUseDuration`.
 pub fn use_duration(stack: &Stack) -> i32 {
     match use_of_stack(stack) {

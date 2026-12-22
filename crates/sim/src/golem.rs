@@ -17,6 +17,8 @@ enum Cell {
     Tag(&'static str),
     Pumpkin,
     WitherSkull,
+    /// An end portal frame with an eye, facing this way.
+    Frame(Dir),
 }
 
 /// A one-aisle `BlockPattern`: rows from the top down, cells from the left.
@@ -65,7 +67,28 @@ const WITHER_BASE: Pattern = Pattern { rows: &[&[Any, Any, Any], &[SOUL, SOUL, S
 const WITHER_FULL: Pattern =
     Pattern { rows: &[&[WitherSkull, WitherSkull, WitherSkull], &[SOUL, SOUL, SOUL], &[Air, SOUL, Air]] };
 
+const N: Cell = Frame(Dir::North);
+const S: Cell = Frame(Dir::South);
+const W: Cell = Frame(Dir::West);
+const E: Cell = Frame(Dir::East);
+/// `EndPortalFrameBlock.getOrCreatePortalShape`.
+const END_PORTAL: Pattern = Pattern {
+    rows: &[
+        &[Any, N, N, N, Any],
+        &[W, Any, Any, Any, E],
+        &[W, Any, Any, Any, E],
+        &[W, Any, Any, Any, E],
+        &[Any, S, S, S, Any],
+    ],
+};
+
 impl Sim {
+    /// The front top left of a whole end portal frame around `pos`, as `EnderEyeItem.useOn`
+    /// looks for one.
+    pub(crate) fn find_end_portal(&self, pos: Pos) -> Option<Pos> {
+        self.find(&END_PORTAL, pos).map(|m| m.origin)
+    }
+
     fn cell_takes(&self, c: Cell, s: StateId) -> bool {
         let info = self.p.info(s);
         match c {
@@ -73,6 +96,11 @@ impl Sim {
             Air => self.is_air(s),
             Block(id) => info.id == id,
             Tag(t) => info.tags.iter().any(|x| x == t),
+            Frame(d) => {
+                info.id == "minecraft:end_portal_frame"
+                    && self.p.data.get(s, "eye") == Some("true")
+                    && self.p.dir(s, crate::blocks::P::Facing) == d
+            }
             Pumpkin => info.id == "minecraft:carved_pumpkin" || info.id == "minecraft:jack_o_lantern",
             WitherSkull => {
                 info.id == "minecraft:wither_skeleton_skull" || info.id == "minecraft:wither_skeleton_wall_skull"

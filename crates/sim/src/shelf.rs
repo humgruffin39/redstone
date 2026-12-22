@@ -4,6 +4,7 @@
 use crate::Sim;
 use crate::blocks::{Kind, P};
 use crate::level::flag;
+use crate::vibration::{Context, GameEvent};
 use rdk_core::data::StateId;
 use rdk_core::{Dir, Pos};
 use std::collections::HashMap;
@@ -137,24 +138,52 @@ impl Sim {
 
     /// `SideChainPartBlock.getAllBlocksConnectedTo`, counted.
     fn chain_length(&self, pos: Pos) -> usize {
+        self.shelf_chain(pos).len()
+    }
+
+    /// `SideChainPartBlock.getAllBlocksConnectedTo`, from the left end to the right.
+    fn shelf_chain(&self, pos: Pos) -> Vec<Pos> {
         let s = self.get(pos);
         if !self.shelf_connectable(s) {
-            return 0;
+            return Vec::new();
         }
         let mut n = Neighbors::new(self.p.dir(s, P::Facing), pos);
-        let mut count = 1;
+        let mut chain = vec![pos];
         for (left, end) in [(true, Part::Left), (false, Part::Right)] {
             for steps in 1..MAX_CHAIN as i32 {
-                let (_, part) = if left { n.left(self, steps) } else { n.right(self, steps) };
+                let (at, part) = if left { n.left(self, steps) } else { n.right(self, steps) };
                 if part.is_some_and(|p| p.towards(end)) {
-                    count += 1;
+                    chain.insert(if left { 0 } else { chain.len() }, at);
                 }
                 if part.is_none_or(|p| p.chain_end()) {
                     break;
                 }
             }
         }
-        count
+        chain
+    }
+
+    /// `ShelfBlock.swapHotbar`: the row of shelves swaps its slots with the right end of player
+    /// `i`'s hotbar. Returns whether anything moved.
+    pub(crate) fn shelf_swap_hotbar(&mut self, pos: Pos, i: usize) -> bool {
+        let chain = self.shelf_chain(pos);
+        let mut any = false;
+        for (part, &at) in chain.iter().enumerate() {
+            if self.bes.get(at).is_none() {
+                continue;
+            }
+            for slot in 0..3 {
+                let inv = 9 - (chain.len() - part) * 3 + slot;
+                let placed = self.inv_get(i, inv).filter(|s| s.count > 0);
+                let there = self.slot_item(at, slot as i32).and_then(|t| self.stack_from_nbt(&t));
+                self.put_in_slot(at, slot as i32, placed.as_ref());
+                self.inv_set(i, inv, there.clone());
+                any |= placed.is_some() || there.is_some();
+            }
+            self.block_entity_changed(at);
+            self.game_event_at(GameEvent::EntityInteract, at, Context::state(self.get(at)));
+        }
+        any
     }
 
     /// `ShelfBlock.neighborChanged`.

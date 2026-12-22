@@ -5,6 +5,7 @@
 use crate::Sim;
 use crate::blocks::P;
 use crate::level::flag;
+use crate::vibration::{Context, GameEvent, Source};
 use crate::world::{Data, Inventory, Stack};
 use rdk_core::data::StateId;
 use rdk_core::{Dir, Pos};
@@ -400,7 +401,7 @@ impl Sim {
             // `InputContainer.setChanged` composts the item as soon as it is set.
             let item = st.item.clone();
             st.count -= 1;
-            self.composter_add_layer(p, &item);
+            self.composter_add_layer(p, &item, None);
             return st;
         }
         let was_empty = self.is_empty(to);
@@ -697,7 +698,7 @@ impl Sim {
     }
 
     /// `ComposterBlock.addLayer`: the item's `layers` provider decides how many layers it adds.
-    pub(crate) fn composter_add_layer(&mut self, pos: Pos, item: &str) {
+    pub(crate) fn composter_add_layer(&mut self, pos: Pos, item: &str, by: Option<Source>) {
         let s = self.get(pos);
         let Some(provider) = self.p.data.item(item).and_then(|i| i.compost.clone()) else { return };
         // `compostable.layers().get(lootContext, 0)` with the block state and the middle of the
@@ -708,7 +709,9 @@ impl Sim {
         self.loot_context_done(cx, pos, "how many layers it adds");
         if layers > 0 {
             let level = (self.p.index(s, P::Level) as i32 + layers).clamp(0, 7) as u32;
-            self.set_block(pos, self.p.with_index(s, P::Level, level), flag::ALL);
+            let filled = self.p.with_index(s, P::Level, level);
+            self.set_block(pos, filled, flag::ALL);
+            self.game_event_at(GameEvent::BlockChange, pos, Context::of(by, Some(filled)));
             if level == 7 {
                 self.schedule(pos, self.block(s), 20, crate::ticks::priority::NORMAL);
             }

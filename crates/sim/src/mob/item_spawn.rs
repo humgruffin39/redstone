@@ -102,7 +102,7 @@ impl Sim {
 
     /// `EntityType.getYOffset`: how far above the block a box dropped from a block up settles,
     /// against what collides in the block (and the one below when `moved_up`).
-    fn spawn_y_offset(&self, pos: Pos, moved_up: bool, entity_box: &crate::entity::Aabb) -> f64 {
+    pub(crate) fn spawn_y_offset(&self, pos: Pos, moved_up: bool, entity_box: &crate::entity::Aabb) -> f64 {
         let (x, y, z) = (pos.x as f64, pos.y as f64, pos.z as f64);
         let area = [x, if moved_up { y - 1.0 } else { y }, z, x + 1.0, y + 1.0, z + 1.0];
         let ctx = crate::mob::control::empty_ctx();
