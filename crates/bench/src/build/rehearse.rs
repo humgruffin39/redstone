@@ -142,6 +142,9 @@ fn put_down(data: &Arc<GameData>, design: &Volume, ground: &Sim) -> Result<Sim> 
     Ok(sim)
 }
 
+/// What time or chance makes of a plant or a field, whoever put it there.
+const GROWS: [&str; 6] = ["age", "stage", "moisture", "leaves", "hatch", "bloom"];
+
 /// The blocks of an area and what they hold.
 fn volume(sim: &Sim, area: Area) -> Volume {
     let mut palette = vec![BlockState::air()];
@@ -149,10 +152,10 @@ fn volume(sim: &Sim, area: Area) -> Volume {
     let mut blocks = Vec::with_capacity(area.volume());
     for p in area.iter() {
         let mut s = sim.get(p);
-        // `GrowingPlantHeadBlock` takes its age by chance when it is put.
-        let id = sim.data().block_of(s).id.trim_start_matches("minecraft:");
-        if matches!(id, "kelp" | "weeping_vines" | "twisting_vines" | "cave_vines") {
-            s = sim.data().with(s, "age", "0");
+        for key in GROWS {
+            if let Some(v) = sim.data().get(sim.data().block_of(s).default_state, key) {
+                s = sim.data().with(s, key, v);
+            }
         }
         blocks.push(*ids.entry(s).or_insert_with(|| {
             palette.push(sim.data().to_state(s));
