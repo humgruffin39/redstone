@@ -191,8 +191,8 @@ impl Sim {
 
     /// A player (`player`, an entity id) uses (right-clicks) the mob `uid` with the item in
     /// `hand`, as `Player.interactOn` runs `Mob.interact` and then the type's `mobInteract`.
-    /// A spawn egg of its type, leads and shears come first; name tags are not copied. Returns
-    /// whether the click was used.
+    /// Name tags, a spawn egg of its type, leads and shears come first. Returns whether the
+    /// click was used.
     pub fn interact_mob(&mut self, uid: u64, player: u64, hand: Slot) -> bool {
         let (Some(i), Some(p)) = (self.index_of(uid), self.index_of(player)) else { return false };
         if !self.is_mob(i) || !self.is_alive(i) || self.player_state(p).is_none_or(|s| s.spectator) {
@@ -204,11 +204,8 @@ impl Sim {
         }
         let at = self.entities[i].pos;
         // `checkAndHandleImportantInteractions`, then `Entity.interact`.
-        let mut used = self.spawn_offspring_from_egg(i, p, hand);
+        let mut used = self.name_tag_click(i, p, hand) || self.spawn_offspring_from_egg(i, p, hand);
         if !used {
-            if self.living(p).item(hand).is_some_and(|st| st.item == "minecraft:name_tag") {
-                self.note(self.entities[i].block_pos(), "what a name tag does to a mob is not copied");
-            }
             if self.leash_interact(i, p, hand) {
                 return true;
             }
@@ -318,6 +315,17 @@ impl Sim {
         if !self.is_creative(player) {
             self.mob_hurt_equipment(player, hand, amount);
         }
+    }
+
+    /// `NameTagItem.interactLivingEntity`: a tag with a name on it names the mob, which then never
+    /// despawns, and is used up.
+    fn name_tag_click(&mut self, i: usize, player: usize, hand: Slot) -> bool {
+        let Some(tag) = self.living(player).item(hand).filter(|s| s.item == "minecraft:name_tag") else { return false };
+        let Some(name) = super::equipment::components(tag).remove("minecraft:custom_name") else { return false };
+        self.mob_set_custom_name(i, &name);
+        self.mob_mut(i).persistent = true;
+        self.player_consume(player, hand, 1);
+        true
     }
 
     /// `SpawnEggItem.spawnOffspringFromSpawnEgg`: an egg of the mob's own type makes a baby of

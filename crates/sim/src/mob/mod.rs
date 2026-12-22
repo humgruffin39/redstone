@@ -145,6 +145,8 @@ pub struct MobState {
     pub ambient_sound_time: i32,
     /// `persistenceRequired`.
     pub persistent: bool,
+    /// `hasCustomName`; the name itself is not kept.
+    pub named: bool,
     /// `canPickUpLoot`.
     pub can_pick_up_loot: bool,
     /// `dropChances`, by [`Slot`] order.
@@ -228,6 +230,7 @@ impl MobState {
             left_handed: false,
             aggressive: false,
             no_ai: false,
+            named: false,
             leash_holder: None,
             home: Pos::ZERO,
             home_radius: -1,

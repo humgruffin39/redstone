@@ -701,6 +701,7 @@ impl Sim {
                 tm.persistent = true;
             }
         }
+        self.mob_mut(t).named = self.mob(i).named;
         let fire = self.entities[i].fire;
         self.entities[t].fire = fire;
         let (inv, ng, silent) = (self.living(i).invulnerable, self.living(i).no_gravity, self.living(i).silent);

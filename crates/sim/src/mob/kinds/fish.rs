@@ -726,9 +726,9 @@ impl MobKind for Fish {
         }
     }
 
-    /// `AbstractFish.removeWhenFarAway`: not when from a bucket (names are not simulated).
+    /// `AbstractFish.removeWhenFarAway`: not when from a bucket or named.
     fn removes_when_far_away(&self, sim: &Sim, i: usize, _dist_sqr: f64) -> bool {
-        !ext(sim, i).from_bucket
+        !ext(sim, i).from_bucket && !sim.mob(i).named
     }
 
     /// `AbstractFish.requiresCustomPersistence`: from a bucket.

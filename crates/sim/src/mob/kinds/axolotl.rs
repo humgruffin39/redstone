@@ -639,7 +639,7 @@ impl MobKind for Axolotl {
     }
 
     fn removes_when_far_away(&self, sim: &Sim, i: usize, _dist_sqr: f64) -> bool {
-        !ext(sim, i).from_bucket
+        !ext(sim, i).from_bucket && !sim.mob(i).named
     }
 
     fn requires_custom_persistence(&self, sim: &Sim, i: usize) -> bool {

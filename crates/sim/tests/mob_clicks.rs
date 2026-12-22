@@ -206,3 +206,22 @@ fn milk_goes_into_the_inventory() {
     let inventory = &t.sim.player_state(i).unwrap().inventory;
     assert!(inventory.items.iter().flatten().any(|s| s.item == "minecraft:milk_bucket"));
 }
+
+/// `NameTagItem.interactLivingEntity`: a tag with no name does nothing; one with a name is used up
+/// and keeps the mob (`setPersistenceRequired`), and makes a vindicator named Johnny hunt a cow
+/// (`VindicatorJohnnyAttackGoal`).
+#[test]
+fn a_name_tag_keeps_a_mob_and_makes_a_johnny() {
+    for (name, johnny) in [(None, false), (Some("\"Bob\""), false), (Some("\"Johnny\""), true), (Some("{text:\"Johnny\"}"), true)] {
+        let mut t = T::new();
+        let v = t.still("vindicator", [0.5, 1.0, 0.5]);
+        let components = name.map(|n| format!("{{\"minecraft:custom_name\":{n}}}"));
+        let held = Stack { item: "minecraft:name_tag".into(), count: 2, max: 64, components };
+        let p = t.sim.add_player([2.5, 1.0, 0.5], &PlayerOptions { main_hand: Some(held), ..Default::default() });
+        assert_eq!(t.click(v, p), name.is_some(), "{name:?}");
+        assert_eq!(t.held(p).unwrap().count, if name.is_some() { 1 } else { 2 }, "{name:?}");
+        let i = t.sim.entity_index(v).unwrap();
+        assert_eq!(t.sim.mob_by_id(v).unwrap().persistent, name.is_some(), "{name:?}");
+        assert_eq!(t.sim.raider(i).unwrap().johnny, johnny, "{name:?}");
+    }
+}

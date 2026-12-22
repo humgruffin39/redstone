@@ -30,6 +30,16 @@ fn components(st: &Stack) -> HashMap<String, Nbt> {
     }
 }
 
+/// `Component.getString` of a text component: its text and that of its `extra` parts.
+fn plain_text(name: &Nbt) -> String {
+    match name {
+        Nbt::String(s) => s.to_string(),
+        Nbt::List(l) => l.iter().map(plain_text).collect(),
+        Nbt::Compound(m) => ["text", "extra"].iter().filter_map(|k| m.get(*k)).map(plain_text).collect(),
+        _ => String::new(),
+    }
+}
+
 impl Sim {
     /// `EntityType.spawn(level, config, pos, reason, tryMoveDown, movedUp)` for a mob type made
     /// from an item, as `EntityType.create` does it: the mob is made, raised by
@@ -111,8 +121,19 @@ impl Sim {
         1.0 + crate::entity::collide_axis(1, entity_box, &boxes, if moved_up { -2.0 } else { -1.0 })
     }
 
+    /// `setCustomName`: the mob counts as named, and a vindicator named Johnny is one for good.
+    pub(crate) fn mob_set_custom_name(&mut self, i: usize, name: &Nbt) {
+        self.mob_mut(i).named = true;
+        if self.living(i).type_id() == "minecraft:vindicator"
+            && plain_text(name) == "Johnny"
+            && let Some(r) = self.raider_mut(i)
+        {
+            r.johnny = true;
+        }
+    }
+
     /// `Entity.applyComponentsFromItemStack`: the components an entity's type takes from the item
-    /// (a mob's variant), by `applyImplicitComponents`. A custom name and custom data are noted.
+    /// (a mob's variant and its name), by `applyImplicitComponents`. Custom data is noted.
     pub(crate) fn apply_item_components(&mut self, i: usize, st: &Stack) {
         let comps = components(st);
         let mut keys: Vec<&String> = comps.keys().collect();
@@ -127,7 +148,7 @@ impl Sim {
             }
             let p = self.entities[i].block_pos();
             match key.as_str() {
-                "minecraft:custom_name" => self.note(p, "the item names the mob; names are not simulated"),
+                "minecraft:custom_name" if self.is_mob(i) => self.mob_set_custom_name(i, value),
                 "minecraft:custom_data" => self.note(p, "the item's custom data goes onto the mob; not simulated"),
                 k if k.contains('/') => {
                     self.note(p, format!("the item's {k} would set the mob's variant; not copied for this type"))
