@@ -170,10 +170,46 @@ impl Sim {
         if fl & flag::SKIP_ON_PLACE == 0 {
             self.on_place(state, pos, old, moved);
         }
-        if self.has_be(state) && self.block(self.world.get(pos)) == new_block && self.bes.get(pos).is_none() {
-            self.new_block_entity(pos, state);
+        if self.has_be(state) && self.block(self.world.get(pos)) == new_block {
+            if self.bes.get(pos).is_none() {
+                self.new_block_entity(pos, state);
+            } else if self.p.info(state).ticker {
+                self.update_block_entity_ticker(pos, state);
+            }
         }
         Some(old)
+    }
+
+    /// `LevelChunk.updateBlockEntityTicker` as the state changes under a block entity: one that
+    /// already ticks keeps its place, and one that starts again goes to the end of the line.
+    fn update_block_entity_ticker(&mut self, pos: Pos, state: StateId) {
+        if self.bes.moving(pos).is_some() {
+            return;
+        }
+        // `isInLevel`: a chunk that is not in the level yet starts its own as it comes in.
+        if self.has_ticker(state) && self.chunks.registered(pos) {
+            self.flush_chunks();
+            self.bes.start(pos);
+        } else {
+            self.bes.stop(pos);
+        }
+    }
+
+    /// `EntityBlock.getTicker` on the server: whether a block entity ticks while its block is in
+    /// this state. Only these four look past the block.
+    pub(crate) fn has_ticker(&self, state: StateId) -> bool {
+        let info = self.p.info(state);
+        if !info.ticker {
+            return false;
+        }
+        match self.p.kind(state) {
+            Kind::Hopper | Kind::Crafter => true,
+            Kind::DaylightDetector => self.dimension_type().has_skylight,
+            _ if info.is_a("JukeboxBlock") => self.p.data.get(state, "has_record") == Some("true"),
+            _ if info.is_a("CreakingHeartBlock") => self.heart_state(state) != "uprooted",
+            _ if info.is_a("PotentSulfurBlock") => self.p.data.get(state, crate::nature::SULFUR_STATE) != Some("dry"),
+            _ => true,
+        }
     }
 
     /// `EntityBlock.newBlockEntity` for the blocks the simulator models.
@@ -189,7 +225,7 @@ impl Sim {
                 None => Data::Other,
             },
         };
-        let ticks = info.ticker && self.chunks.registered(pos);
+        let ticks = self.has_ticker(state) && self.chunks.registered(pos);
         self.flush_chunks();
         self.bes.add(pos, data, None, ticks);
         if let Some(be) = self.bes.get_mut(pos) {

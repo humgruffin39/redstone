@@ -115,3 +115,26 @@ fn an_item_on_a_lid_moves_in_the_ticks_its_entity_id_picks() {
     };
     assert!((height(101) - 2.16).abs() < 1e-6 && (height(103) - 2.2).abs() < 1e-6);
 }
+
+/// The game's changes of 2026-12-22 from the end of the first record on. `JukeboxBlock.getTicker`
+/// gives a jukebox its ticker as a record goes in, after both hoppers have theirs, so they see
+/// themselves unlocked a tick later.
+#[test]
+fn hoppers_move_on_the_tick_after_a_record_ends() {
+    let mut w = World::sim(game_data("josanism").expect("game data"), 1, Vec::new());
+    let report = find("hoppers_into_blocks").measure(&mut w);
+    let row = report.rows.iter().find(|r| r.what == "a jukebox passed through: what changes and when").unwrap();
+    let Value::Events(events) = &row.value else { panic!("{}", row.what) };
+    let said: Vec<String> = events.iter().map(|e| e.to_string()).filter(|e| e.starts_with("tick 144")).collect();
+    let wire = |power: u8| format!("redstone_wire[east=none,north=side,power={power},south=side,west=none]");
+    let want = [
+        "tick 1442 block_entity (24, 2, 0): hopper[enabled=false,facing=down] -> hopper[enabled=true,facing=down]",
+        "tick 1442 block_entity (24, 4, 0): hopper[enabled=false,facing=down] -> hopper[enabled=true,facing=down]",
+        "tick 1443 block_entity (24, 3, 0): jukebox[has_record=true] -> jukebox[has_record=false]",
+        "tick 1444 block_entity (24, 3, 0): jukebox[has_record=false] -> jukebox[has_record=true]",
+        "tick 1444 block_entity (24, 2, 0): hopper[enabled=true,facing=down] -> hopper[enabled=false,facing=down]",
+        "tick 1444 block_entity (24, 4, 0): hopper[enabled=true,facing=down] -> hopper[enabled=false,facing=down]",
+        &format!("tick 1445 block_tick (24, 3, 2): {} -> {}", wire(11), wire(2)),
+    ];
+    assert_eq!(said, want);
+}

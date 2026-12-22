@@ -865,4 +865,51 @@ mod tests {
             assert_eq!(sim.bells[&uid].resonating, n == 5, "tick {n}");
         }
     }
+
+    /// `getTicker` of these blocks asks for the state, or the dimension: one that stops ticking
+    /// loses its place in `Level.blockEntityTickers` and comes back at the end, and one whose
+    /// ticker stays keeps its place.
+    #[test]
+    fn a_block_entity_that_ticks_again_goes_to_the_end_of_the_line() {
+        let first = Pos::new(0, 1, 0);
+        let hopper = Pos::new(3, 1, 0);
+        for (off, on, other) in [
+            ("jukebox[has_record=false]", "jukebox[has_record=true]", None),
+            (
+                "creaking_heart[creaking_heart_state=uprooted]",
+                "creaking_heart[creaking_heart_state=dormant]",
+                Some("creaking_heart[creaking_heart_state=awake]"),
+            ),
+            (
+                "potent_sulfur[potent_sulfur_state=dry]",
+                "potent_sulfur[potent_sulfur_state=wet]",
+                Some("potent_sulfur[potent_sulfur_state=dormant]"),
+            ),
+        ] {
+            let mut sim = sim();
+            let id = |sim: &Sim, s: &str| sim.p.data.id_of(&rdk_core::BlockState::parse(s).unwrap()).unwrap();
+            let quiet = flag::CLIENTS | flag::KNOWN_SHAPE | flag::SKIP_ON_PLACE;
+            let (off, on) = (id(&sim, off), id(&sim, on));
+            sim.put(first, on);
+            sim.put(hopper, id(&sim, "hopper"));
+            assert_eq!(sim.bes.ticking(), [first, hopper]);
+            if let Some(other) = other {
+                let other = id(&sim, other);
+                assert!(sim.set_block(first, other, quiet));
+                assert_eq!(sim.bes.ticking(), [first, hopper]);
+            }
+            assert!(sim.set_block(first, off, quiet));
+            assert_eq!(sim.bes.ticking(), [hopper]);
+            assert!(sim.set_block(first, on, quiet));
+            assert_eq!(sim.bes.ticking(), [hopper, first]);
+        }
+        for (dimension, ticks) in [(crate::Dimension::Overworld, true), (crate::Dimension::TheNether, false)] {
+            let mut sim = sim();
+            let data = sim.p.data.clone();
+            sim.rules.set_dimension(&data, dimension);
+            let detector = sim.p.data.block("minecraft:daylight_detector").unwrap().default_state;
+            sim.put(first, detector);
+            assert_eq!(!sim.bes.ticking().is_empty(), ticks);
+        }
+    }
 }

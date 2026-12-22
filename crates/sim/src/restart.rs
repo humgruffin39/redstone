@@ -205,7 +205,7 @@ impl Sim {
     pub(crate) fn start_block_entities(&mut self, (x, z): (i32, i32)) {
         for p in self.bes.in_chunk(x, z) {
             // `MovingPistonBlock` makes no block entity by itself, so the data gives it no ticker.
-            if self.bes.moving(p).is_some() || self.p.info(self.world.get(p)).ticker {
+            if self.bes.moving(p).is_some() || self.has_ticker(self.world.get(p)) {
                 self.bes.start(p);
             }
         }

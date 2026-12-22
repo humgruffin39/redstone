@@ -14,7 +14,7 @@ use rdk_core::data::{StateId, flags};
 use rdk_core::nbt::Nbt;
 use rdk_core::{Axis, Dir, Pos};
 
-const SULFUR_STATE: &str = "potent_sulfur_state";
+pub(crate) const SULFUR_STATE: &str = "potent_sulfur_state";
 
 impl Sim {
     pub(crate) fn id_is(&self, s: StateId, id: &str) -> bool {
