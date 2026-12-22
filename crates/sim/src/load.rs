@@ -168,8 +168,7 @@ const SHOWN: &[&str] = &[
 /// Whether a key the game always saves holds what an entity has anyway.
 fn is_default(k: &str, v: &Nbt) -> bool {
     match (k, v) {
-        ("FallFlying" | "current_impulse_context_reset_grace_time", v) => number(v) == Some(0.0),
-        ("Brain", Nbt::Compound(b)) => !matches!(b.get("memories"), Some(Nbt::Compound(m)) if !m.is_empty()),
+        ("FallFlying", v) => number(v) == Some(0.0),
         _ => false,
     }
 }
@@ -184,7 +183,7 @@ impl Sim {
 
     /// Gives every UUID in `v` that names no entity of the level an id to be referred to by: an
     /// owner who is away stays the owner. The entity takes that id if it is loaded later.
-    fn meet_uuids(&mut self, v: &Nbt) {
+    pub(crate) fn meet_uuids(&mut self, v: &Nbt) {
         match v {
             Nbt::Compound(m) => {
                 for (_, v) in m.iter().filter(|(k, _)| !matches!(k.as_str(), "UUID" | "Passengers")) {
@@ -496,7 +495,8 @@ impl Sim {
         let mut read = vec![
             "Health", "HurtTime", "DeathTime", "AbsorptionAmount", "sleeping_pos", "active_effects", "equipment",
             "attributes", "last_hurt_by_player", "last_hurt_by_player_memory_time", "last_hurt_by_mob",
-            "ticks_since_last_hurt_by_mob",
+            "ticks_since_last_hurt_by_mob", "Brain", "current_impulse_context_reset_grace_time",
+            "current_explosion_impact_pos",
         ];
         let by = |k: &str| m.get(k).and_then(|v| self.entity_by_uuid(v));
         let (by_player, by_mob) = (by("last_hurt_by_player"), by("last_hurt_by_mob"));
@@ -550,6 +550,8 @@ impl Sim {
         l.set_health(input.float_or("Health", max));
         l.hurt_time = input.short_or("HurtTime", 0);
         l.death_time = input.short_or("DeathTime", 0);
+        l.impulse_grace = input.int_or("current_impulse_context_reset_grace_time", 0);
+        l.impulse_pos = input.numbers::<3>("current_explosion_impact_pos");
         l.last_hurt_by_player = by_player;
         l.last_hurt_by_player_time = input.int_or("last_hurt_by_player_memory_time", 0);
         l.last_hurt_by_mob = by_mob;
@@ -562,6 +564,17 @@ impl Sim {
         if l.sleeping.is_some() {
             let at = self.entities[i].block_pos();
             self.note(at, "an entity is loaded asleep: the simulator lies it down without its bed's place");
+        }
+        // `makeBrain(packed)`: a new brain, whose sensors draw their delays again.
+        if is_mob && let Some(Nbt::Compound(b)) = m.get("Brain")
+            && b.contains_key("memories")
+        {
+            let at = self.entities[i].block_pos();
+            let packed = self.packed_brain(&m["Brain"], at);
+            if let Some(mut brain) = self.mob_kind(i).make_brain(self, i) {
+                brain.unpack(packed);
+                self.mob_mut(i).brain = Some(brain);
+            }
         }
         if let Some(a) = &mut self.living_mut(i).armor_stand {
             a.invisible = input.flag("Invisible");
@@ -588,7 +601,7 @@ impl Sim {
     /// of the types copied here; returns the keys read.
     fn read_mob(&mut self, i: usize, m: &Map) -> Vec<&'static str> {
         let input = Input(m);
-        let mut read = vec!["CanPickUpLoot", "PersistenceRequired", "NoAI", "drop_chances", "home_radius", "home_pos", "LeftHanded"];
+        let mut read = vec!["CanPickUpLoot", "PersistenceRequired", "NoAI", "drop_chances", "home_radius", "home_pos", "LeftHanded", "DeathLootTable", "DeathLootTableSeed"];
         // `Entity.load` calls `setCustomName`, with none for a tag without it.
         self.mob_mut(i).named = false;
         if let Some(name) = m.get("CustomName") {
@@ -618,6 +631,7 @@ impl Sim {
                 }
             }
         }
+        mob.death_loot = input.text("DeathLootTable").map(|t| (t.to_string(), input.long("DeathLootTableSeed").unwrap_or(0)));
         mob.home_radius = input.int_or("home_radius", -1);
         if mob.home_radius >= 0 {
             mob.home = input.block_pos("home_pos").unwrap_or(Pos::new(0, 0, 0));

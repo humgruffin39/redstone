@@ -635,8 +635,11 @@ impl Sim {
         // `shouldDropLoot`: a baby drops nothing, unless it is a `Monster`, whose own asks only the
         // game rule.
         let drops = (!l.is_baby() || self.entity_is_class(i, "Monster")) && self.rule_on("mob_drops", true);
-        if drops && !l.info.no_loot_table {
-            let table = format!("minecraft:entities/{}", l.id.trim_start_matches("minecraft:"));
+        // `Mob.getLootTable` and `getLootTableSeed`.
+        let own = l.mob.as_ref().and_then(|m| m.death_loot.clone());
+        if drops && (own.is_some() || !l.info.no_loot_table) {
+            let table = || (format!("minecraft:entities/{}", l.id.trim_start_matches("minecraft:")), 0);
+            let (table, seed) = own.unwrap_or_else(table);
             let at = self.entities[i].pos;
             let params = LootParams {
                 entity: true,
@@ -650,7 +653,7 @@ impl Sim {
                 ..LootParams::block(self.entities[i].block_pos(), self.air())
             };
             let params = LootParams { state: None, ..params };
-            for st in self.loot_table(&table, &params) {
+            for st in self.loot_table_seeded(&table, &params, seed) {
                 // `spawnAtLocation`: no item for an empty stack.
                 if st.count > 0 {
                     self.spawn_item(at, st, 10);

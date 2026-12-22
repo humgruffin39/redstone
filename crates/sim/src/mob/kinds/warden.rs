@@ -87,8 +87,7 @@ impl AngerLevel {
 }
 
 /// The warden's own state: its pose and its `AngerManagement`. No suspect is ever unloaded, so
-/// the anger it keeps by UUID for those is always empty, and converting it back (on a delay
-/// drawn from a thread-local generator) does nothing.
+/// only saved data gives it anger by UUID.
 #[derive(Clone, Debug, Default)]
 pub struct WardenExt {
     pub pose: WardenPose,
@@ -98,6 +97,9 @@ pub struct WardenExt {
     pub anger: Vec<(u64, i32)>,
     /// `highestAnger`.
     pub highest: i32,
+    /// `angerByUuid`, at those not yet found in the level, and `conversionDelay`.
+    pub by_uuid: Vec<(u64, i32)>,
+    pub conversion_delay: i32,
 }
 
 impl MobExt for WardenExt {
@@ -217,8 +219,30 @@ fn sort_suspects(sim: &mut Sim, i: usize) {
 }
 
 /// `AngerManagement.tick`: each suspect's anger falls by one; those at one or less, gone or no
-/// longer a target are forgotten.
+/// longer a target are forgotten. Every other time those known by UUID that are in the level
+/// become suspects (`convertFromUuids`).
 fn anger_tick(sim: &mut Sim, i: usize) {
+    let by_uuid = std::mem::take(&mut ext_mut(sim, i).by_uuid);
+    let (found, away): (Vec<_>, Vec<_>) = by_uuid.into_iter().partition(|a| sim.index_of(a.0).is_some());
+    let w = ext_mut(sim, i);
+    w.conversion_delay -= 1;
+    w.by_uuid = away;
+    if w.conversion_delay <= 0 {
+        w.conversion_delay = 2;
+        for (u, a) in found {
+            w.suspects.push(u);
+            match w.anger.iter_mut().find(|x| x.0 == u) {
+                Some(x) => x.1 = a,
+                None => w.anger.push((u, a)),
+            }
+        }
+    } else {
+        w.by_uuid.extend(found);
+    }
+    w.by_uuid.retain_mut(|a| {
+        a.1 -= 1;
+        a.1 > 0
+    });
     let anger = ext(sim, i).anger.clone();
     let mut kept = Vec::new();
     let mut dropped = Vec::new();
@@ -244,7 +268,8 @@ fn increase_anger(sim: &mut Sim, i: usize, uid: u64, by: i32) -> i32 {
             a.1
         }
         None => {
-            let a = by.min(MAX_ANGER);
+            let known = w.by_uuid.iter().position(|a| a.0 == uid).map_or(0, |k| w.by_uuid.remove(k).1);
+            let a = by.min(MAX_ANGER) + known;
             w.anger.push((uid, a));
             w.suspects.push(uid);
             a
@@ -252,6 +277,26 @@ fn increase_anger(sim: &mut Sim, i: usize, uid: u64, by: i32) -> i32 {
     };
     sort_suspects(sim, i);
     now
+}
+
+impl Sim {
+    /// `AngerManagement`'s constructor from saved data: anger at UUIDs, none twice.
+    pub(crate) fn load_warden_anger(&mut self, i: usize, anger: Vec<(u64, i32)>) {
+        let w = ext_mut(self, i);
+        (w.suspects, w.anger, w.by_uuid, w.highest, w.conversion_delay) = (vec![], vec![], vec![], 0, 0);
+        for (u, a) in anger {
+            match w.by_uuid.iter_mut().find(|x| x.0 == u) {
+                Some(x) => x.1 = a,
+                None => w.by_uuid.push((u, a)),
+            }
+        }
+        // RANDOM: `Mth.randomBetweenInclusive(threadLocal, 0, 2)`: 0 and 1 find them in the first
+        // `AngerManagement.tick`, 2 in the second.
+        if !ext(self, i).by_uuid.is_empty() {
+            let p = self.entities[i].block_pos();
+            self.chance(p, "a loaded warden finds those it is angry at a second sooner or later");
+        }
+    }
 }
 
 /// `clearAnger`.

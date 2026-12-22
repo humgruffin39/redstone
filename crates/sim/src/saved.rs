@@ -132,6 +132,21 @@ impl Sim {
         Nbt::Compound(m)
     }
 
+    /// `VibrationSystem.Data.CODEC`.
+    pub(crate) fn saved_listening(&self, l: &crate::vibration::Listening) -> Nbt {
+        let mut selector: Map = [("tick".to_string(), Nbt::Long(-1))].into();
+        if let Some((v, tick)) = &l.candidate {
+            selector.insert("event".into(), self.saved_vibration(v));
+            selector.insert("tick".into(), Nbt::Long(*tick));
+        }
+        let mut data: Map =
+            [("selector".to_string(), Nbt::Compound(selector)), ("event_delay".to_string(), Nbt::Int(l.travel))].into();
+        if let Some(v) = &l.current {
+            data.insert("event".into(), self.saved_vibration(v));
+        }
+        Nbt::Compound(data)
+    }
+
     /// `BlockEntity.saveWithoutMetadata` of a block entity in state `s`.
     pub(crate) fn saved_block_entity_data(&self, be: &BlockEntity, s: StateId) -> Map {
         let id = self.block_entity_type(s);
@@ -222,20 +237,7 @@ impl Sim {
             Data::Listener(l) => {
                 let level = if kind == "sculk_shrieker" { "warning_level" } else { "last_vibration_frequency" };
                 m.insert(level.into(), Nbt::Int(l.level));
-                let mut selector: Map = [("tick".to_string(), Nbt::Long(-1))].into();
-                if let Some((v, tick)) = &l.candidate {
-                    selector.insert("event".into(), self.saved_vibration(v));
-                    selector.insert("tick".into(), Nbt::Long(*tick));
-                }
-                let mut data: Map = [
-                    ("selector".to_string(), Nbt::Compound(selector)),
-                    ("event_delay".to_string(), Nbt::Int(l.travel)),
-                ]
-                .into();
-                if let Some(v) = &l.current {
-                    data.insert("event".into(), self.saved_vibration(v));
-                }
-                m.insert("listener".into(), Nbt::Compound(data));
+                m.insert("listener".into(), self.saved_listening(l));
             }
         }
         m
@@ -340,6 +342,11 @@ impl Sim {
                 put("DeathTime", Nbt::Short(l.death_time as i16));
                 put("AbsorptionAmount", Nbt::Float(l.absorption));
                 put("FallFlying", flag(false));
+                put("Brain", self.saved_brain(l.mob.as_ref().and_then(|m| m.brain.as_ref())));
+                put("current_impulse_context_reset_grace_time", Nbt::Int(l.impulse_grace));
+                if let Some(p) = l.impulse_pos {
+                    put("current_explosion_impact_pos", vec3(p));
+                }
                 if let Some(p) = l.sleeping {
                     put("sleeping_pos", block_pos(p));
                 }
@@ -389,6 +396,12 @@ impl Sim {
                         put("NoAI", flag(true));
                     }
                     put("LeftHanded", flag(mob.left_handed));
+                    if let Some((table, seed)) = &mob.death_loot {
+                        put("DeathLootTable", Nbt::String(table.clone()));
+                        if *seed != 0 {
+                            put("DeathLootTableSeed", Nbt::Long(*seed));
+                        }
+                    }
                     if mob.home_radius >= 0 {
                         put("home_radius", Nbt::Int(mob.home_radius));
                         put("home_pos", block_pos(mob.home));

@@ -681,7 +681,7 @@ impl Sim {
     }
 
     /// Reads a listener's saved `listener` and `last_vibration_frequency` or `warning_level`.
-    pub(crate) fn load_listening(tag: &Nbt) -> Listening {
+    pub(crate) fn load_listening(&self, tag: &Nbt) -> Listening {
         let Nbt::Compound(m) = tag else { return Listening::default() };
         let int = |v: Option<&Nbt>| match v {
             Some(Nbt::Byte(n)) => Some(*n as i64),
@@ -710,8 +710,16 @@ impl Sim {
                 }
                 _ => return None,
             };
-            let source = e.get("source").map(|_| Source::Other);
-            Some(VibrationInfo { event, distance, pos, source, owner: None })
+            // Found by its UUID when the vibration arrives, as one that left the level is.
+            let source = e.get("source").map(|v| match self.entity_by_uuid(v) {
+                Some(uid) => {
+                    let projectile = self.index_of(uid).is_some_and(|j| crate::projectile::is_projectile(&self.entities[j]));
+                    Source::Retained { uid, owner: None, projectile, dampens: false }
+                }
+                None => Source::Other,
+            });
+            let owner = e.get("projectile_owner").and_then(|v| self.entity_by_uuid(v));
+            Some(VibrationInfo { event, distance, pos, source, owner })
         };
         let level = int(m.get("last_vibration_frequency").or(m.get("warning_level"))).unwrap_or(0) as i32;
         let Some(Nbt::Compound(l)) = m.get("listener") else { return Listening { level, ..Default::default() } };

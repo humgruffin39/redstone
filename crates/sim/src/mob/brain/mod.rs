@@ -5,6 +5,7 @@
 //! - `sensor.rs`: `Sensor` and the sensors, and `NearestVisibleLivingEntities`' tests.
 //! - `behavior.rs`: `BehaviorControl`, `Behavior`, `OneShot`, `GateBehavior` (`RunOne`) and
 //!   `DoNothing`.
+//! - `codec.rs`: `Brain.Packed.CODEC`, what a brain saves.
 //! - `behaviors/`: the common behaviors (`Swim`, `AnimalPanic`, `MoveToTargetSink`...).
 //!
 //! A kind's `make_brain` builds a [`Brain`]: its behaviors first (a `RunOne` takes its own
@@ -18,6 +19,7 @@
 
 pub mod behavior;
 pub mod behaviors;
+mod codec;
 pub mod memory;
 pub mod sensor;
 pub mod sensors;

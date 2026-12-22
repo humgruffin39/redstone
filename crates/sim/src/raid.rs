@@ -550,10 +550,34 @@ impl Sim {
         r.wave = wave;
         r.can_join_raid = true;
         r.ticks_outside_raid = 0;
-        // `addWaveMob`: a set of raiders.
+        self.raid_add_wave_mob(k, wave, m);
+    }
+
+    /// `Raid.addWaveMob`: a wave is a set of raiders.
+    fn raid_add_wave_mob(&mut self, k: usize, wave: i32, m: Member) {
         let g = self.raids.all[k].groups.entry(wave).or_default();
-        g.retain(|x| x.uid != uid);
+        g.retain(|x| x.uid != m.uid);
         g.push(m);
+    }
+
+    /// `Raids.getId`: the raid of key `k`, while it is not stopped. The ids count up from 1.
+    pub(crate) fn raid_id(&self, k: usize) -> Option<i32> {
+        self.raids.all.get(k).filter(|r| !r.is_stopped()).map(|_| k as i32 + 1)
+    }
+
+    /// The raid of `Raider.readAdditionalSaveData`: `RaidId`'s, if there is one, which counts the
+    /// raider in the wave it was in and takes a patrol leader for the wave's.
+    pub(crate) fn raid_load_raider(&mut self, i: usize, id: i32) {
+        let k = usize::try_from(id - 1).ok().filter(|&k| self.raid_id(k).is_some());
+        let uid = self.entities[i].uid;
+        let Some(r) = self.raider_mut(i) else { return };
+        r.raid = k;
+        let Some(k) = k else { return };
+        let (wave, leads) = (r.wave, r.patrol_leader);
+        self.raid_add_wave_mob(k, wave, Member { uid, patrol_leader: leads });
+        if leads {
+            self.raid_set_leader(k, wave, i);
+        }
     }
 
     /// `Raid.setLeader(wave, raider)`: it wears the ominous banner, which always drops.

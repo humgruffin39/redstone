@@ -208,6 +208,8 @@ pub struct MobState {
     pub ext: Option<Box<dyn MobExt>>,
     /// `isBaby` of a type that keeps it as a flag rather than an age (`Zombie`).
     pub flag_baby: bool,
+    /// `lootTable` and `lootTableSeed`: what it drops instead of its type's.
+    pub death_loot: Option<(String, i64)>,
     /// The `VibrationSystem.Data` of a type that listens for vibrations (an allay, a warden).
     pub vibration: Option<crate::vibration::Listening>,
 }
@@ -263,6 +265,7 @@ impl MobState {
             dims_override: None,
             ext: None,
             flag_baby: false,
+            death_loot: None,
             vibration: kind.vibration_radius().map(|_| Default::default()),
         }
     }

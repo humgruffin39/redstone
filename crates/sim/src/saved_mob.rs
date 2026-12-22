@@ -150,12 +150,8 @@ plain! {
 /// Keys the game saves for an entity of a class that the simulator does not write: always, or
 /// when the entity has what they hold.
 const NOT_WRITTEN: &[(&str, &[&str])] = &[
-    ("LivingEntity", &["current_impulse_context_reset_grace_time", "current_explosion_impact_pos", "Brain"]),
-    ("Allay", &["listener"]),
     ("EndCrystal", &["beam_target"]),
     ("Mannequin", &["profile", "hidden_layers", "main_hand", "pose", "description", "hide_description"]),
-    ("Raider", &["RaidId"]),
-    ("Warden", &["anger", "listener"]),
     ("ArmorStand", &["Pose"]),
     ("AbstractArrow", &["SoundEvent"]),
     ("LargeFireball", &["Item"]),
@@ -380,6 +376,19 @@ impl Sim {
             }
             out.extend(e.owner.map(|u| ("owner", self.saved_uuid(u))));
         }
+        out.extend(mob.vibration.as_ref().map(|l| ("listener", self.saved_listening(l))));
+        if let Some(e) = self.mob_ext::<WardenExt>(j) {
+            // `AngerManagement.codec`: the suspects in their order, then those known by UUID.
+            let suspects = e.suspects.iter().filter_map(|u| e.anger.iter().find(|a| a.0 == *u));
+            let one = |(u, anger): &(u64, i32)| {
+                Nbt::Compound(Map::from([("uuid".into(), self.saved_uuid(*u)), ("anger".into(), Nbt::Int(*anger))]))
+            };
+            let suspects = Nbt::List(suspects.chain(&e.by_uuid).map(one).collect());
+            out.push(("anger", Nbt::Compound(Map::from([("suspects".to_string(), suspects)]))));
+        }
+        if let Some(e) = self.mob_ext::<RaiderExt>(j) {
+            out.extend(e.raid.and_then(|k| self.raid_id(k)).map(|id| ("RaidId", Nbt::Int(id))));
+        }
         // `ConversionTracker.addAdditionalSaveData`.
         if is("Skeleton")
             && let Some(e) = self.mob_ext::<SkeletonExt>(j)
@@ -518,6 +527,34 @@ impl Sim {
         self.read_looks(i, &input, &mut read);
         self.read_conversion(i, &input, &mut read);
         self.read_trader(i, &input, &mut read);
+        if self.mob(i).vibration.is_some() {
+            let listener = input.0.get("listener").map(|v| Map::from([("listener".to_string(), v.clone())]));
+            let listener = listener.map(|m| self.load_listening(&Nbt::Compound(m)));
+            self.mob_mut(i).vibration = Some(listener.unwrap_or_default());
+            read.push("listener");
+        }
+        if self.mob_ext::<WardenExt>(i).is_some() {
+            let one = |v: &Nbt| {
+                let Nbt::Compound(m) = v else { return None };
+                let anger = Input(m).int("anger").filter(|n| *n >= 0)?;
+                Some((self.entity_by_uuid(m.get("uuid")?)?, anger))
+            };
+            let anger = match input.0.get("anger") {
+                Some(Nbt::Compound(m)) => match m.get("suspects") {
+                    Some(Nbt::List(l)) => l.iter().filter_map(one).collect(),
+                    _ => Vec::new(),
+                },
+                _ => Vec::new(),
+            };
+            self.load_warden_anger(i, anger);
+            read.push("anger");
+        }
+        if self.mob_ext::<RaiderExt>(i).is_some()
+            && let Some(id) = input.int("RaidId")
+        {
+            self.raid_load_raider(i, id);
+            read.push("RaidId");
+        }
         read
     }
 
@@ -797,6 +834,7 @@ impl Sim {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mob::brain::Memory;
     use rdk_core::data::GameData;
     use rdk_core::nbt::{from_snbt, path};
     use std::sync::Arc;
@@ -840,6 +878,9 @@ mod tests {
             Trusted:[[I;1,2,3,4],[I;5,6,7,8]],Sleeping:1b,Sitting:1b,Crouching:1b,state:"scared",Age:23,
             Inventory:[{id:"minecraft:bread",count:5}],CanBreakDoors:1b,StrayConversionTime:200,ConversionTime:300,
             ConversionPlayer:[I;1,2,3,5],VillagerDataFinalized:1b,DrownedConversionTime:40,
+            anger:{suspects:[{uuid:[I;1,2,3,4],anger:140},{uuid:[I;5,6,7,8],anger:30}]},
+            listener:{selector:{tick:8L,event:{game_event:"minecraft:step",distance:2.5f,pos:[1.0d,2.0d,3.0d],source:[I;1,2,3,4]}},
+                event_delay:3,event:{game_event:"minecraft:eat",distance:4.0f,pos:[3.0d,2.0d,1.0d],source:[I;1,2,3,4],projectile_owner:[I;5,6,7,8]}},
             Gossips:[{Target:[I;1,2,3,4],Type:"trading",Value:90}],
             Offers:{Recipes:[
                 {buy:{id:"minecraft:emerald",count:3},sell:{id:"minecraft:bread",count:2}},
@@ -860,12 +901,70 @@ mod tests {
                 _ => return None,
             })
         };
+        // Every memory with a codec: a brain keeps those it registers.
+        let memories = r#"{"minecraft:home":{value:{dimension:"minecraft:overworld",pos:[I;4,5,6]}},
+            "minecraft:visited_block_positions":{value:[{dimension:"minecraft:overworld",pos:[I;4,5,6]}],ttl:9L},
+            "minecraft:unreachable_transport_block_positions":{value:[{dimension:"minecraft:overworld",pos:[I;4,5,6]}]},
+            "minecraft:job_site":{value:{dimension:"minecraft:overworld",pos:[I;4,5,6]},ttl:9L},
+            "minecraft:potential_job_site":{value:{dimension:"minecraft:overworld",pos:[I;4,5,6]}},
+            "minecraft:meeting_point":{value:{dimension:"minecraft:overworld",pos:[I;4,5,6]},ttl:9L},
+            "minecraft:golem_detected_recently":{value:1b},
+            "minecraft:danger_detected_recently":{value:1b,ttl:9L},
+            "minecraft:last_slept":{value:8L},
+            "minecraft:last_woken":{value:8L,ttl:9L},
+            "minecraft:last_worked_at_poi":{value:8L},
+            "minecraft:play_dead_ticks":{value:7,ttl:9L},
+            "minecraft:temptation_cooldown_ticks":{value:7},
+            "minecraft:gaze_cooldown_ticks":{value:7,ttl:9L},
+            "minecraft:long_jump_cooling_down":{value:7},
+            "minecraft:has_hunting_cooldown":{value:1b,ttl:9L},
+            "minecraft:ram_cooldown_ticks":{value:7},
+            "minecraft:is_in_water":{value:{},ttl:9L},
+            "minecraft:is_pregnant":{value:{}},
+            "minecraft:is_panicking":{value:1b,ttl:9L},
+            "minecraft:charge_cooldown_ticks":{value:7},
+            "minecraft:attack_target_cooldown":{value:7,ttl:9L},
+            "minecraft:angry_at":{value:[I;1,2,3,4]},
+            "minecraft:universal_anger":{value:1b,ttl:9L},
+            "minecraft:admiring_item":{value:1b},
+            "minecraft:admiring_disabled":{value:1b,ttl:9L},
+            "minecraft:hunted_recently":{value:1b},
+            "minecraft:recent_projectile":{value:{},ttl:9L},
+            "minecraft:is_sniffing":{value:{}},
+            "minecraft:is_emerging":{value:{},ttl:9L},
+            "minecraft:roar_sound_delay":{value:{}},
+            "minecraft:dig_cooldown":{value:{},ttl:9L},
+            "minecraft:roar_sound_cooldown":{value:{}},
+            "minecraft:sniff_cooldown":{value:{},ttl:9L},
+            "minecraft:touch_cooldown":{value:{}},
+            "minecraft:vibration_cooldown":{value:{},ttl:9L},
+            "minecraft:sonic_boom_cooldown":{value:{}},
+            "minecraft:sonic_boom_sound_cooldown":{value:{},ttl:9L},
+            "minecraft:sonic_boom_sound_delay":{value:{}},
+            "minecraft:liked_player":{value:[I;1,2,3,4],ttl:9L},
+            "minecraft:liked_noteblock":{value:{dimension:"minecraft:overworld",pos:[I;4,5,6]}},
+            "minecraft:liked_noteblock_cooldown_ticks":{value:7,ttl:9L},
+            "minecraft:item_pickup_cooldown_ticks":{value:7},
+            "minecraft:sniffer_explored_positions":{value:[{dimension:"minecraft:overworld",pos:[I;4,5,6]}],ttl:9L},
+            "minecraft:breeze_jump_cooldown":{value:{}},
+            "minecraft:breeze_shoot":{value:{},ttl:9L},
+            "minecraft:breeze_shoot_charging":{value:{}},
+            "minecraft:breeze_shoot_recover":{value:{},ttl:9L},
+            "minecraft:breeze_shoot_cooldown":{value:{}},
+            "minecraft:breeze_jump_inhaling":{value:{},ttl:9L},
+            "minecraft:breeze_jump_target":{value:[I;1,2,3]},
+            "minecraft:breeze_leaving_water":{value:{},ttl:9L}}"#;
+        let Ok(Nbt::Compound(memories)) = from_snbt(memories) else { panic!("bad data") };
+        let mut remembered = std::collections::HashSet::new();
         let types: Vec<String> = sim.p.data.entities.iter().filter(|(_, c)| c.iter().any(|c| c == "Mob")).map(|(id, _)| id.clone()).collect();
         let mut loaded = 0;
         let mut seen = std::collections::HashSet::new();
         for (n, id) in types.iter().enumerate() {
             let mut tag = fields.clone();
             tag.insert("id".into(), Nbt::String(id.clone()));
+            tag.insert("DeathLootTable".into(), Nbt::String("minecraft:entities/cow".into()));
+            tag.insert("DeathLootTableSeed".into(), Nbt::Long(9));
+            tag.insert("Brain".into(), Nbt::Compound([("memories".to_string(), Nbt::Compound(memories.clone()))].into()));
             let short = id.trim_start_matches("minecraft:");
             for k in fields.keys().map(String::as_str).chain(["Type"]) {
                 tag.extend(own(short, k).map(|v| (k.to_string(), v)));
@@ -878,6 +977,12 @@ mod tests {
                 if let Some(want) = tag.get(k) {
                     assert_eq!(&v, want, "{k} of {id}");
                     seen.insert(k);
+                }
+            }
+            if let Some(Nbt::Compound(kept)) = path(&sim.saved_entity(i), &["Brain", "memories"]) {
+                for (k, v) in kept {
+                    assert_eq!(Some(v), memories.get(k), "{k} of {id}");
+                    remembered.insert(k.clone());
                 }
             }
             // The whole of it, written, read and written again.
@@ -893,6 +998,9 @@ mod tests {
         assert!(loaded > 70, "only {loaded} types");
         let missed: Vec<&String> = fields.keys().filter(|k| !seen.contains(k.as_str()) && k.as_str() != "LeftHanded").collect();
         assert!(missed.is_empty(), "no type saves {missed:?}");
+        let forgotten: Vec<&String> = memories.keys().filter(|k| !remembered.contains(*k)).collect();
+        // `WorkAtPoi` sets it, but no brain has registered it, so `setMemoryInternal` drops it.
+        assert_eq!(forgotten, ["minecraft:last_worked_at_poi"]);
     }
 
     fn load(sim: &mut Sim, tag: &str) -> usize {
@@ -996,6 +1104,61 @@ mod tests {
         let i = load(&mut sim, r#"{id:villager,Gossips:[{Target:[I;9,9,9,9],Type:"trading",Value:90}]}"#);
         let e = sim.villager_ext(i).unwrap().gossips.entries();
         assert_eq!(e[0].2, 90);
+    }
+
+    /// A villager remembers its bed, work and bell; a place in another dimension is noted.
+    #[test]
+    fn a_villager_remembers_its_places() {
+        let mut sim = sim();
+        let place = |d: &str, x: i32| format!(r#"{{value:{{dimension:"minecraft:{d}",pos:[I;{x},1,0]}}}}"#);
+        let (home, job, bell) = (place("overworld", 1), place("overworld", 2), place("the_nether", 3));
+        let tag = format!(
+            r#"{{id:villager,Brain:{{memories:{{"minecraft:home":{home},"minecraft:job_site":{job},"minecraft:meeting_point":{bell}}}}}}}"#
+        );
+        let i = load(&mut sim, &tag);
+        let b = sim.brain_of(i).unwrap();
+        assert_eq!(b.get_pos(Memory::Home), Some(Pos::new(1, 1, 0)));
+        assert_eq!(b.get_pos(Memory::JobSite), Some(Pos::new(2, 1, 0)));
+        assert_eq!(b.get_pos(Memory::MeetingPoint), None);
+        assert!(sim.notes().iter().any(|n| n.what.contains("another dimension")));
+    }
+
+    /// `Mob.getLootTable`: the table of the tag drops, with its seed, in place of the type's.
+    #[test]
+    fn a_mob_drops_its_own_loot_table() {
+        let drops = |tag: &str| -> Vec<String> {
+            let mut sim = sim();
+            let i = load(&mut sim, tag);
+            let uid = sim.entities[i].uid;
+            sim.damage_entity(uid, "minecraft:generic_kill", 1000.0);
+            sim.run(1);
+            let item = |e: &crate::Entity| match &e.kind {
+                crate::EntityKind::Item { stack, .. } => Some(stack.item.clone()),
+                _ => None,
+            };
+            sim.entities.iter().filter_map(item).collect()
+        };
+        let own = r#"{id:cow,DeathLootTable:"minecraft:blocks/diamond_block"}"#;
+        assert_eq!(drops(own), ["minecraft:diamond_block"]);
+        assert!(drops("{id:cow}").iter().all(|i| i != "minecraft:diamond_block"));
+    }
+
+    /// `AngerManagement.tick`, once in 20 ticks: anger at a UUID waits for its entity, falling
+    /// all the while.
+    #[test]
+    fn a_warden_stays_angry() {
+        let mut sim = sim();
+        let tag = "{id:warden,NoGravity:1b,anger:{suspects:[{uuid:[I;1,2,3,4],anger:100},{uuid:[I;9,9,9,9],anger:50}]}}";
+        let w = load(&mut sim, tag);
+        let uid = sim.entities[w].uid;
+        let foe = from_snbt("{id:cow,UUID:[I;1,2,3,4],NoAI:1b}").unwrap();
+        let foe = sim.load_entity(&foe, Some([9.5, 5.0, 0.5])).unwrap();
+        sim.run(20);
+        let w = sim.index_of(uid).unwrap();
+        let e = sim.mob_ext::<WardenExt>(w).unwrap();
+        assert_eq!(e.anger, [(foe, 99)]);
+        assert_eq!(e.by_uuid.iter().map(|a| a.1).collect::<Vec<_>>(), [49]);
+        assert_eq!(e.highest, 99);
     }
 
     /// The setters `readAdditionalSaveData` calls bring their goals and attributes with them.

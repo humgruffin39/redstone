@@ -44,6 +44,7 @@ impl Sim {
         if self.p.info(self.get(pos)).is_a("StructureBlock") {
             crate::structures::clamp_area(&mut tag);
         }
+        self.meet_uuids(&tag);
         let get = |k: &str| match &tag {
             Nbt::Compound(m) => m.get(k),
             _ => None,
@@ -119,7 +120,7 @@ impl Sim {
                     last_ticked: old.last_ticked,
                 })
             }
-            Data::Listener(_) => Data::Listener(Box::new(Self::load_listening(&tag))),
+            Data::Listener(_) => Data::Listener(Box::new(self.load_listening(&tag))),
             other => other.clone(),
         };
         if let Some(be) = self.bes.map.get_mut(&pos) {
