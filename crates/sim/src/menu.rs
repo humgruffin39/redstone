@@ -1174,17 +1174,32 @@ impl Sim {
     /// `CraftingMenu.slotChangedCraftingGrid`.
     fn crafting_grid_changed(&mut self, i: usize) {
         let Some(grid) = self.menu_grid(i) else { return };
-        let result = self.craft_result(&grid).unwrap_or_else(|why| {
+        let mut result = self.craft_result(&grid).unwrap_or_else(|why| {
             self.note(self.entities[i].block_pos(), why);
             None
         });
+        if result.is_some()
+            && let Some(recipe) = self.recipe_of(&grid)
+            && self.recipe_withheld(i, &recipe)
+        {
+            result = None;
+        }
         self.set_menu_result(i, result);
     }
 
-    /// `ResultSlot.onTake`: one of each ingredient is used, and what it leaves behind stays in its
-    /// slot, joins the inventory or is thrown.
+    /// The recipe a crafting grid is made by, but for the extending of a map, which is special.
+    fn recipe_of(&self, grid: &Grid) -> Option<String> {
+        self.p.data.craft(grid).ok().flatten().map(|c| c.recipe)
+    }
+
+    /// `ResultSlot.onTake`: the recipe used is learnt (`awardUsedRecipes`), one of each ingredient
+    /// is used, and what it leaves behind stays in its slot, joins the inventory or is thrown.
     fn crafting_result_taken(&mut self, i: usize) {
         let Some(grid) = self.menu_grid(i) else { return };
+        if let Some(recipe) = self.recipe_of(&grid) {
+            let uid = self.entities[i].uid;
+            self.change_recipes(uid, &[recipe], true);
+        }
         let w = self.menu(i).map_or(3, Menu::grid_width);
         for (k, cell) in grid.iter().enumerate() {
             let Some(cell) = cell else { continue };

@@ -293,6 +293,9 @@ pub struct GameData {
     pub items: Vec<ItemInfo>,
     /// The crafting recipes, in the order the game tries them.
     pub recipes: Vec<crate::recipes::Recipe>,
+    /// `RecipeManager.getLearnableRecipes`: every recipe but the special ones, with how many
+    /// displays the recipe book shows for it.
+    pub learnable: std::collections::BTreeMap<String, u32>,
     /// The brewing recipes, in the order the game tries them.
     pub brewing: Vec<crate::brewing::Brewing>,
     /// Each entity type's id and its classes, from its own up to `Entity`.
@@ -638,6 +641,7 @@ impl GameData {
                 })
                 .filter_map(crate::recipes::Recipe::from_json)
                 .collect(),
+            learnable: raw.recipes.iter().filter_map(crate::recipes::learnable).collect(),
             brewing: raw.recipes.iter().filter_map(crate::brewing::Brewing::from_json).collect(),
             entities: raw.entities,
             jukebox_songs: raw.jukebox_songs,

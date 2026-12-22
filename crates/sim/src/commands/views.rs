@@ -1,4 +1,4 @@
-//! What only players see but commands count: `/posteffect`, `/spectate` and `/waypoint`.
+//! What only players see but commands count: `/posteffect`, `/spectate` and `/waypoint`, and `/recipe`.
 
 use super::args::ArgType;
 use super::entities::Tracker;
@@ -17,6 +17,7 @@ const RGB: [i32; 16] = [
 pub(super) fn register(t: &mut Tree) {
     post_effects(t);
     waypoints(t);
+    recipes(t);
     let root = t.command("spectate", 2);
     t.runs(root, |sim, c| {
         let me = sim.source_player(c)?;
@@ -51,6 +52,36 @@ fn spectate(sim: &mut Sim, target: Option<usize>, player: usize) -> Parsed<i32> 
     let target = target.map(|i| sim.entities[i].uid);
     sim.set_camera(player, target);
     Ok(1)
+}
+
+/// `RecipeCommand`.
+fn recipes(t: &mut Tree) {
+    let root = t.command("recipe", 2);
+    for (name, gives, none) in
+        [("give", true, "commands.recipe.give.failed"), ("take", false, "commands.recipe.take.failed")]
+    {
+        let node = t.literal(root, name);
+        let targets = t.argument(node, "targets", ArgType::Players);
+        let run = move |sim: &mut Sim, c: &Context, all: bool| {
+            let players = sim.players_arg(c, "targets")?;
+            let recipes: Vec<String> = if all {
+                sim.p.data.learnable.keys().cloned().collect()
+            } else {
+                let id = c.text("recipe");
+                if !sim.p.data.learnable.contains_key(id) {
+                    return Err(CommandError::failed(format!("recipe.notFound: {id}")));
+                }
+                vec![id.to_string()]
+            };
+            let changed: u32 = players.iter().map(|&uid| sim.change_recipes(uid, &recipes, gives)).sum();
+            // `CommandResponseTracker` fails when no player's book changed.
+            if changed == 0 { Err(CommandError::failed(none)) } else { Ok(changed as i32) }
+        };
+        let one = t.argument(targets, "recipe", ArgType::Id);
+        t.runs(one, move |sim, c| run(sim, c, false));
+        let all = t.literal(targets, "*");
+        t.runs(all, move |sim, c| run(sim, c, true));
+    }
 }
 
 /// `PostEffectCommand`.

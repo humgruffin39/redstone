@@ -70,6 +70,23 @@ fn result_of(v: Option<&Value>) -> (Option<String>, u32, bool) {
     }
 }
 
+/// The id of a recipe a player can learn, one that is not `Recipe.isSpecial`, and how many
+/// `Recipe.display` gives: one, or one for each number of materials a transmute takes.
+pub fn learnable(v: &Value) -> Option<(String, u32)> {
+    let ty = v.get("type")?.as_str()?.trim_start_matches("minecraft:");
+    if ty.starts_with("crafting_special_") || matches!(ty, "crafting_decorated_pot" | "brewing") {
+        return None;
+    }
+    let displays = match ty {
+        "crafting_transmute" => match Recipe::from_json(v)?.kind {
+            RecipeKind::Transmute { min, max, .. } => (max + 1).saturating_sub(min) as u32,
+            _ => 1,
+        },
+        _ => 1,
+    };
+    Some((v.get("id")?.as_str()?.to_string(), displays))
+}
+
 impl Recipe {
     /// Reads one recipe as the bench mod dumps it: the data file's JSON plus `id`.
     pub fn from_json(v: &Value) -> Option<Recipe> {

@@ -204,3 +204,33 @@ fn a_bundle_emptied_by_use_is_as_new() {
     sim.run(2);
     assert_eq!(sim.player_inventory(p)[0].as_ref().unwrap().components, None);
 }
+
+/// `limited_crafting`: a recipe makes nothing for a player who does not know it, and one that is
+/// crafted without the rule is learnt (`awardUsedRecipes`).
+#[test]
+fn limited_crafting_makes_only_what_a_player_knows() {
+    let mut sim = sim();
+    let p = open(&mut sim, "crafting_table", false, &[("oak_planks", 10)]);
+    let rule = |sim: &mut Sim, on: bool| {
+        assert!(sim.run_command(Pos::new(0, 1, 0), &format!("gamerule limited_crafting {on}")).is_empty());
+    };
+    rule(&mut sim, true);
+    let lay = |sim: &mut Sim| {
+        // A plank in the middle of the grid and one above it.
+        sim.player_click(p, 37, 0, rdk_sim::menu::ContainerInput::Pickup);
+        sim.player_click(p, 2, 1, rdk_sim::menu::ContainerInput::Pickup);
+        sim.player_click(p, 5, 1, rdk_sim::menu::ContainerInput::Pickup);
+        sim.player_click(p, 37, 0, rdk_sim::menu::ContainerInput::Pickup);
+    };
+    lay(&mut sim);
+    assert_eq!((at(&sim, p, 2).1, at(&sim, p, 5).1, at(&sim, p, 0).1), (1, 1, 0));
+    assert!(!sim.player_place_recipe(p, "minecraft:stick", false));
+    rule(&mut sim, false);
+    assert!(sim.player_place_recipe(p, "minecraft:stick", false));
+    assert_eq!(at(&sim, p, 0), ("stick".into(), 4));
+    sim.player_click(p, 0, 0, rdk_sim::menu::ContainerInput::QuickMove);
+    rule(&mut sim, true);
+    assert!(sim.player_place_recipe(p, "minecraft:stick", false));
+    assert_eq!(at(&sim, p, 0), ("stick".into(), 4));
+    assert!(!sim.player_place_recipe(p, "minecraft:chest", false));
+}

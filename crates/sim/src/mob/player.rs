@@ -95,6 +95,8 @@ pub struct PlayerState {
     /// that show them.
     pub(crate) stats: std::collections::BTreeMap<String, i32>,
     pub(crate) recorded: crate::statistics::Recorded,
+    /// `ServerRecipeBook.known`, but for what advancements unlock, which are not simulated.
+    pub(crate) recipes: std::collections::BTreeSet<String>,
     /// `ServerPlayer.postEffects`.
     pub post_effects: Vec<String>,
     /// `ServerPlayer.camera`: the entity a spectator looks through, unless it is the player.
@@ -229,6 +231,7 @@ impl Sim {
             time_entity_sat_on_shoulder: 0,
             stats: Default::default(),
             recorded: Default::default(),
+            recipes: Default::default(),
             post_effects: Vec::new(),
             camera: None,
         });

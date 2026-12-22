@@ -77,7 +77,7 @@ fn commands() -> &'static tree::Tree {
 
 /// The game's commands that a command block may run and the simulator cannot.
 const UNSUPPORTED: &[&str] = &[
-    "advancement", "datapack", "fetchprofile", "fillbiome", "help", "recipe", "reload", "serverpack",
+    "advancement", "datapack", "fetchprofile", "fillbiome", "help", "reload", "serverpack",
     "stopwatch", "test",
 ];
 

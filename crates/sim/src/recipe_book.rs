@@ -1,6 +1,7 @@
 //! A click on a recipe in the recipe book of the inventory, a crafting table or a furnace:
-//! `ServerPlaceRecipe`, with the search of `StackedContents` for items to make it from. Which
-//! recipes a player has unlocked is not kept: every recipe is in the book.
+//! `ServerPlaceRecipe`, with the search of `StackedContents` for items to make it from. The
+//! advancements that unlock recipes are not simulated, so a player finds every recipe in the book,
+//! but with `limited_crafting` only those it has been given or has crafted.
 
 use crate::Sim;
 use crate::loot::{component, nbt_int};
@@ -219,6 +220,33 @@ pub(crate) fn enchanted(st: &Stack) -> bool {
 }
 
 impl Sim {
+    /// `ServerRecipeBook.addRecipes` or `removeRecipes`: how many displays the book gains or loses.
+    pub(crate) fn change_recipes(&mut self, uid: u64, recipes: &[String], gives: bool) -> u32 {
+        let data = self.p.clone();
+        let Some(p) = self.player_by_id_mut(uid) else { return 0 };
+        let of = |id: &String| data.data.learnable.get(id).copied();
+        recipes
+            .iter()
+            .filter_map(|id| {
+                let changed = of(id).filter(|_| if gives { p.recipes.insert(id.clone()) } else { p.recipes.remove(id) });
+                changed
+            })
+            .sum()
+    }
+
+    /// Whether `limited_crafting` keeps player `i` from the recipe (`RecipeCraftingHolder.setRecipeUsed`).
+    pub(crate) fn recipe_withheld(&mut self, i: usize, recipe: &str) -> bool {
+        if self.game_rule("limited_crafting") != Some("true") || !self.p.data.learnable.contains_key(recipe) {
+            return false;
+        }
+        let withheld = self.player_state(i).is_none_or(|p| !p.recipes.contains(recipe));
+        if withheld {
+            let at = self.entities[i].block_pos();
+            self.note(at, "limited_crafting withholds a recipe the player was never given; the advancements that unlock recipes are not simulated");
+        }
+        withheld
+    }
+
     /// Player `player` clicks the recipe `recipe` in the recipe book: its ingredients go from the
     /// inventory into the menu, for one more of it or, with `most`, as many as there are. False if
     /// nothing was put in; when items are missing the menu's slots are emptied too. Mirrors
@@ -226,6 +254,9 @@ impl Sim {
     pub fn player_place_recipe(&mut self, player: u64, recipe: &str, most: bool) -> bool {
         let Some(i) = self.index_of(player).filter(|&i| self.is_player(i) && self.is_alive(i)) else { return false };
         if self.is_spectator(i) || !self.menu_still_valid(i) {
+            return false;
+        }
+        if self.recipe_withheld(i, recipe) {
             return false;
         }
         let data = self.p.data.clone();

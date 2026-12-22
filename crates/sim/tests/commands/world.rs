@@ -89,6 +89,8 @@ fn weather_difficulty_and_rules_change_the_world() {
     assert_eq!(syntax(&mut s, "gamerule nothing"), "command.unknown.argument");
     assert_eq!(told(&s), 2);
     ok(&mut s, "gamerule limited_crafting true");
+    assert_eq!(told(&s), 2);
+    ok(&mut s, "gamerule respawn_radius 3");
     assert_eq!(told(&s), 3);
 
     ok(&mut s, "gamerule advance_time false");

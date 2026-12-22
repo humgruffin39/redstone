@@ -146,3 +146,54 @@ fn waypoints_are_those_that_transmit_and_keep_their_icon() {
     ok(&mut s, "waypoint modify @e[tag=c,limit=1] color blue");
     assert_eq!(result(&mut s, "waypoint list"), 3);
 }
+
+#[test]
+fn recipes_are_given_and_taken() {
+    let mut s = sim();
+    for x in [0.5, 3.5] {
+        s.add_player([x, 1.0, 0.5], &PlayerOptions::default());
+    }
+    assert_eq!(result(&mut s, "recipe give @a stick"), 2);
+    assert_eq!(run(&mut s, "recipe give @a stick"), failed("commands.recipe.give.failed"));
+    assert_eq!(result(&mut s, "recipe take @p stick"), 1);
+    assert_eq!(result(&mut s, "recipe take @a stick"), 1);
+    assert_eq!(run(&mut s, "recipe take @a *"), failed("commands.recipe.take.failed"));
+    // A special recipe cannot be learnt, and is not found.
+    let special = "minecraft:crafting_special_repairitem";
+    let ids: Vec<_> = s.data().recipes.iter().filter(|r| matches!(&r.kind, rdk_core::recipes::RecipeKind::Special(t, _) if t == "crafting_special_repairitem")).map(|r| r.id.clone()).collect();
+    assert_eq!(ids.len(), 1, "{special}");
+    assert_eq!(run(&mut s, &format!("recipe give @a {}", ids[0])), failed(&format!("recipe.notFound: {}", ids[0])));
+    assert_eq!(run(&mut s, "recipe give @a nothing"), failed("recipe.notFound: minecraft:nothing"));
+    // A book is copied with one to eight more, which are eight displays; the rest have one.
+    let all: u32 = s.data().learnable.values().sum();
+    assert_eq!(result(&mut s, "recipe give @p *"), all as i32);
+}
+
+#[test]
+fn a_modifier_keeps_the_types_of_its_numbers() {
+    let mut s = sim();
+    ok(&mut s, "summon armor_stand 5 1 5 {Tags:['a'],equipment:{mainhand:{id:'stick',count:1}}}");
+    let data = "{a:5b,b:3s,c:7L,d:1.5f,e:2,f:[I;1,2],g:[1b,300s]}";
+    ok(&mut s, &format!("item modify entity @e[tag=a] weapon.mainhand {{type:'set_components',components:{{custom_data:{data}}}}}"));
+    let has = format!("execute if items entity @e[tag=a] weapon.mainhand stick[custom_data={data}]");
+    assert_eq!(result(&mut s, &has), 1);
+    let ints = "stick[custom_data={a:5,b:3,c:7,d:1.5,e:2,f:[1,2],g:[1,300]}]";
+    assert_eq!(result(&mut s, &format!("execute if items entity @e[tag=a] weapon.mainhand {ints}")), 0);
+}
+
+/// `BlockEntity.setComponents`: a jukebox reads no name, so it keeps one among its components, and
+/// a barrel has a field for it.
+#[test]
+fn a_placed_blocks_name_goes_where_the_game_keeps_it() {
+    for (block, path) in [("jukebox", "components.'minecraft:custom_name'"), ("barrel", "CustomName")] {
+        let mut s = sim();
+        put(&mut s, (2, 0, 0), "stone");
+        let named = rdk_sim::world::Stack { components: Some("{\"minecraft:custom_name\":\"N\"}".into()), ..s.held(block) };
+        let p = s.add_player([0.5, 1.0, 0.5], &PlayerOptions { main_hand: Some(named), ..Default::default() });
+        s.player_use_item_on(p, rdk_sim::Slot::MainHand, Pos::new(2, 0, 0), rdk_core::Dir::Up, [2.5, 1.0, 0.5]);
+        assert!(state(&s, (2, 1, 0)).starts_with(block));
+        assert_eq!(result(&mut s, &format!("execute if data block 2 1 0 {path}")), 1, "{block}");
+        let other = if block == "barrel" { "components.'minecraft:custom_name'" } else { "CustomName" };
+        assert_eq!(result(&mut s, &format!("execute if data block 2 1 0 {other}")), 0, "{block}");
+    }
+}

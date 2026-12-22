@@ -200,11 +200,28 @@ impl Sim {
                 self.note(here, "opens a book, whose screen is not simulated");
                 UseResult::Success
             }
-            // `KnowledgeBookItem.use`: what it teaches is only a player's recipe book.
+            // `KnowledgeBookItem.use`: it teaches nothing if any of its recipes is not there.
             "knowledge_book" => {
-                let teaches = matches!(component(Some(held), "minecraft:recipes"), Some(Nbt::List(l)) if !l.is_empty());
+                let ids: Vec<String> = match component(Some(held), "minecraft:recipes") {
+                    Some(Nbt::List(l)) => l
+                        .iter()
+                        .filter_map(|v| if let Nbt::String(id) = v { Some(crate::living::full_id(id)) } else { None })
+                        .collect(),
+                    _ => Vec::new(),
+                };
                 self.hand_consume(1);
-                if teaches { UseResult::Success } else { UseResult::Fail }
+                let data = &self.p.data;
+                let there = |id: &String| {
+                    data.learnable.contains_key(id)
+                        || data.recipes.iter().any(|r| r.id == *id)
+                        || data.brewing.iter().any(|r| r.id == *id)
+                };
+                if ids.is_empty() || !ids.iter().all(there) {
+                    return UseResult::Fail;
+                }
+                let uid = self.entities[i].uid;
+                self.change_recipes(uid, &ids, true);
+                UseResult::Success
             }
             // `PlaceOnWaterBlockItem.use`: over the still water it looks at.
             "lily_pad" | "frogspawn" => {
