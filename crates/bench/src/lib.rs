@@ -4,6 +4,7 @@
 //! written down, so that the same list of them runs on either side. Analysis takes a `&mut World`
 //! or a list of [`Op`]s and lives in a module of its own beside these.
 
+pub mod cost;
 mod ops;
 mod replay;
 mod trace;
