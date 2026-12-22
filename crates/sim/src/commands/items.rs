@@ -13,7 +13,7 @@ use crate::loot::{LootParams, nbt_int, short};
 use crate::slot_access::empty;
 use crate::world::Stack;
 use rdk_core::Pos;
-use rdk_core::nbt::{Nbt, to_snbt};
+use rdk_core::nbt::{Nbt, from_snbt, to_snbt};
 use serde_json::{Value as Json, json};
 
 /// The components of `DataComponents` that are saved (`isTransient` is false).
@@ -79,6 +79,44 @@ pub(crate) struct ItemPredicate {
     kind: Kind,
     conditions: Vec<Vec<(bool, Test)>>,
     unchecked: Vec<String>,
+}
+
+/// Which items are asked for, as the commands write it: an id, a `#tag` or `*`, and in brackets what
+/// must be so of the components.
+#[derive(Clone, Debug)]
+pub struct ItemTest(ItemPredicate);
+
+impl Sim {
+    /// Reads `ItemPredicateArgument` from all of `text`, with a note at `at` for the values of
+    /// components that are not checked.
+    pub fn item_test(&mut self, text: &str, at: Pos) -> Result<ItemTest, CommandError> {
+        let mut r = Reader::new(text);
+        let p = ItemPredicate::read(self, &mut r)?;
+        r.skip_whitespace();
+        if r.peek().is_some() {
+            return Err(r.error("command.expected.separator"));
+        }
+        for k in &p.unchecked {
+            self.note(at, format!("the item asked for gives the component {k} a value the simulator does not check"));
+        }
+        Ok(ItemTest(p))
+    }
+
+    /// Whether `st` is one of the items asked for, with a note at `at` for what is not seen.
+    pub fn item_fits(&mut self, test: &ItemTest, st: &Stack, at: Pos) -> bool {
+        // A tag that was loaded may write a value otherwise than the codec does.
+        let Some(Ok(Nbt::Compound(own))) = st.components.as_deref().map(from_snbt) else {
+            return self.item_passes(&test.0, st, at);
+        };
+        let mut plain = Map::default();
+        for (k, v) in own {
+            let id = if k.contains(':') || k.starts_with('!') { k } else { format!("minecraft:{k}") };
+            let v = if let Checked::Good(v) = self.check_component(&id, &v) { v } else { v };
+            plain.insert(id, v);
+        }
+        let st = Stack { components: Some(to_snbt(&Nbt::Compound(plain))), ..st.clone() };
+        self.item_passes(&test.0, &st, at)
+    }
 }
 
 /// What reading a component's value comes to.

@@ -30,6 +30,8 @@ pub enum Stand {
 pub struct Vigil {
     all: Vec<(Watch, u32, u32)>,
     pub stands: Vec<Stand>,
+    /// What [`Watch::counted`] told of each when it was met.
+    pub counted: Vec<Option<String>>,
 }
 
 impl Vigil {
@@ -40,13 +42,13 @@ impl Vigil {
             Ok((watch, e.within, e.hold))
         };
         let all: Vec<_> = all.iter().enumerate().map(ready).collect::<Result<_>>()?;
-        Ok(Vigil { stands: vec![Stand::Waiting; all.len()], all })
+        Ok(Vigil { stands: vec![Stand::Waiting; all.len()], counted: vec![None; all.len()], all })
     }
 
     /// Looks at `w`, `t` ticks after that moment. Returns whether there is more to wait for.
     pub fn look(&mut self, w: &mut World, t: u32) -> Result<bool> {
         let mut open = false;
-        for ((watch, within, hold), stand) in self.all.iter().zip(&mut self.stands) {
+        for (((watch, within, hold), stand), counted) in self.all.iter().zip(&mut self.stands).zip(&mut self.counted) {
             let since = match stand {
                 Stand::Waiting => None,
                 Stand::Since(s) => Some(*s),
@@ -59,6 +61,9 @@ impl Vigil {
                 (false, None) if t >= *within => Stand::Failed(format!("not by t+{t}: {}", watch.found(w)?)),
                 (false, None) => Stand::Waiting,
             };
+            if matches!(stand, Stand::Met(_)) {
+                *counted = watch.counted(w)?;
+            }
             open |= matches!(stand, Stand::Waiting | Stand::Since(_));
         }
         Ok(open)

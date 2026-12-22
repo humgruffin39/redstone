@@ -3,11 +3,12 @@
 use crate::{World, items, number, short, text};
 use anyhow::{Result, bail};
 use rdk_core::data::{GameData, Support};
-use rdk_core::nbt::{Nbt, path};
+use rdk_core::nbt::{Nbt, from_snbt, path, to_snbt};
 use rdk_core::{Area, BlockState, Dir, Pos, StatePattern, Volume};
-use rdk_sim::Dimension;
+use rdk_sim::world::Stack;
+use rdk_sim::{Dimension, ItemTest};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// One thing done to a world.
@@ -309,6 +310,89 @@ fn item_help(data: &GameData, item: &str) -> Result<String> {
     Ok(id)
 }
 
+/// The item a player holds, in full.
+fn held_help(data: &GameData, item: &str) -> Result<String> {
+    if item.contains('[') {
+        bail!("`{item}`: what a player holds here is the plain item, so its components would be left out");
+    }
+    item_help(data, item)
+}
+
+/// Which items are meant.
+#[derive(Clone, Debug)]
+struct Wanted {
+    /// As it was asked for, an id without `minecraft:`.
+    told: String,
+    /// Where more than the id is asked.
+    test: Option<ItemTest>,
+}
+
+impl Wanted {
+    /// Reads an id, or what `/clear` takes: `potion[potion_contents={potion:"minecraft:water"}]`, `#logs`.
+    fn read(w: &mut World, text: &str, at: Pos) -> Result<Wanted> {
+        let text = text.trim();
+        let more = text.contains('[');
+        if !text.starts_with(['#', '*']) {
+            let id = item_help(w.data(), text)?;
+            if !more {
+                return Ok(Wanted { told: short(&id), test: None });
+            }
+        }
+        let place = at + w.origin();
+        match w.judge(|sim| sim.item_test(text, place)) {
+            Ok(test) => Ok(Wanted { told: text.to_string(), test: Some(test) }),
+            Err(e) => bail!(
+                "item `{text}`: {}{}; it is written as in `/clear`, such as potion[potion_contents={{potion:\"minecraft:water\"}}] or stone[!custom_name]",
+                e.message,
+                e.cursor.map_or(String::new(), |c| format!(" (at character {c})"))
+            ),
+        }
+    }
+
+    fn fits(&self, w: &mut World, s: &Slot, at: Pos) -> bool {
+        let Some(test) = &self.test else { return s.item == self.told };
+        let item = rdk_core::full_name(&s.item).to_string();
+        let max = w.data().item(&item).map_or(64, |i| i.max_stack);
+        let st = Stack { item, count: s.count, max, components: s.components.clone() };
+        let place = at + w.origin();
+        w.judge(|sim| sim.item_fits(test, &st, place))
+    }
+}
+
+/// How many items of each kind there are, those with other components apart and written as a check
+/// takes them: `3 potion[potion_contents={potion:"minecraft:water"}], 1 stone`.
+pub fn kinds_of(slots: &[Slot]) -> String {
+    /// The most kinds, and characters of one, that are told.
+    const MOST: (usize, usize) = (8, 160);
+    let mut kinds: BTreeMap<(&str, Option<&str>), u32> = BTreeMap::new();
+    for s in slots {
+        *kinds.entry((&s.item, s.components.as_deref())).or_default() += s.count;
+    }
+    let one = |((item, components), n): (&(&str, Option<&str>), &u32)| {
+        let parts = match components.map(from_snbt) {
+            Some(Ok(Nbt::Compound(m))) => {
+                let mut parts: Vec<String> = m
+                    .iter()
+                    .map(|(k, v)| match k.strip_prefix('!') {
+                        Some(k) => format!("!{}", short(k)),
+                        None => format!("{}={}", short(k), to_snbt(v)),
+                    })
+                    .collect();
+                parts.sort();
+                format!("[{}]", parts.join(","))
+            }
+            _ => String::new(),
+        };
+        match parts.char_indices().nth(MOST.1) {
+            Some((end, _)) => format!("{n} {item}{}...", &parts[..end]),
+            None => format!("{n} {item}{parts}"),
+        }
+    };
+    let more = kinds.len().saturating_sub(MOST.0);
+    let told: Vec<String> = kinds.iter().take(MOST.0).map(one).collect();
+    told.join(", ") + &if more > 0 { format!(" and {more} more kinds") } else { String::new() }
+}
+
 /// One filled slot of a container.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Slot {
@@ -320,20 +404,22 @@ pub struct Slot {
     pub components: Option<String>,
 }
 
+/// The stack an `ItemStack` tag holds, in the slot it names or else in `slot`.
+fn slot_of(n: &Nbt, slot: u32) -> Option<Slot> {
+    Some(Slot {
+        slot: number(path(n, &["Slot"])).map_or(slot, |s| s as u32),
+        item: short(text(path(n, &["id"]))?),
+        count: number(path(n, &["count"])).unwrap_or(1.0) as u32,
+        components: path(n, &["components"]).map(to_snbt),
+    })
+}
+
 /// The items a block entity's tag saves.
 pub fn slots_of(tag: &Nbt) -> Vec<Slot> {
-    let one = |n: &Nbt, slot: u32| {
-        Some(Slot {
-            slot: number(path(n, &["Slot"])).map_or(slot, |s| s as u32),
-            item: short(text(path(n, &["id"]))?),
-            count: number(path(n, &["count"])).unwrap_or(1.0) as u32,
-            components: path(n, &["components"]).map(rdk_core::nbt::to_snbt),
-        })
-    };
     let mut out: Vec<Slot> =
-        items(path(tag, &["Items"])).iter().enumerate().filter_map(|(i, n)| one(n, i as u32)).collect();
+        items(path(tag, &["Items"])).iter().enumerate().filter_map(|(i, n)| slot_of(n, i as u32)).collect();
     // Blocks that hold a single stack: decorated pots, jukeboxes and lecterns.
-    out.extend(["item", "RecordItem", "Book"].iter().filter_map(|k| one(path(tag, &[k])?, 0)));
+    out.extend(["item", "RecordItem", "Book"].iter().filter_map(|k| slot_of(path(tag, &[k])?, 0)));
     out.sort_by_key(|s| s.slot);
     out
 }
@@ -406,13 +492,13 @@ enum Kind {
     /// Items in a container, those of every kind without `item`.
     Items {
         at: Pos,
-        item: Option<String>,
+        item: Option<Wanted>,
         min: u32,
         max: u32,
     },
     Entities {
         id: String,
-        item: Option<String>,
+        item: Option<Wanted>,
         area: Area,
         min: u32,
         max: u32,
@@ -475,12 +561,12 @@ impl Check {
         let mut found = Vec::new();
         if let Some(id) = &self.entity {
             let Some(area) = self.area else { bail!("a check on `entity` needs `in`: [[x,y,z],[x,y,z]]") };
-            let item = self.item.as_deref().map(|i| item_help(w.data(), i)).transpose()?;
+            let item = self.item.as_deref().map(|i| Wanted::read(w, i, area.min)).transpose()?;
             if item.is_some() && short(id) != "item" {
                 bail!("`item` with `entity` counts items lying about: use entity `item`");
             }
             let id = entity_help(w.data(), id)?;
-            found.push(Kind::Entities { id, item: item.map(|i| short(&i)), area, min, max });
+            found.push(Kind::Entities { id, item, area, min, max });
         }
         if let (Some(area), None, None) = (self.area, &self.entity, self.at) {
             if area.volume() > MOST_CHECKED {
@@ -506,8 +592,8 @@ impl Check {
                 found.push(Kind::Changed { at, before: w.block(at)?, want });
             }
             if self.entity.is_none() && (self.item.is_some() || self.count.is_some() || self.most.is_some()) {
-                let item = self.item.as_deref().map(|i| item_help(w.data(), i)).transpose()?;
-                found.push(Kind::Items { at, item: item.map(|i| short(&i)), min, max });
+                let item = self.item.as_deref().map(|i| Wanted::read(w, i, at)).transpose()?;
+                found.push(Kind::Items { at, item, min, max });
             }
         }
         for (parts, all) in [(&self.all, true), (&self.any, false)] {
@@ -533,27 +619,65 @@ impl Watch {
     pub fn found(&self, w: &mut World) -> Result<String> {
         self.0.found(w)
     }
+
+    /// Which items it counts now, where they have components that it does not ask about.
+    pub fn counted(&self, w: &mut World) -> Result<Option<String>> {
+        self.0.counted(w)
+    }
 }
 
 impl Kind {
     fn count(&self, w: &mut World) -> Result<u32> {
         Ok(match self {
-            Kind::Items { at, item, .. } => {
-                let slots = w.slots(*at)?;
-                slots.iter().filter(|s| item.as_ref().is_none_or(|i| s.item == *i)).map(|s| s.count).sum()
+            Kind::Entities { id, item: None, area, .. } => {
+                w.entities(*area)?.iter().filter(|e| e.id == *id).count() as u32
             }
-            Kind::Entities { id, item, area, .. } => {
+            _ => self.items(w)?.0.iter().map(|s| s.count).sum(),
+        })
+    }
+
+    /// The items it counts, and those it leaves out.
+    fn items(&self, w: &mut World) -> Result<(Vec<Slot>, Vec<Slot>)> {
+        let (all, item, at) = match self {
+            Kind::Items { at, item, .. } => (w.slots(*at)?, item, *at),
+            Kind::Entities { id, item: item @ Some(_), area, .. } => {
                 let seen = w.entities(*area)?;
-                let here = seen.iter().filter(|e| e.id == *id);
-                match item {
-                    None => here.count() as u32,
-                    Some(item) => here
-                        .filter(|e| text(e.get(&["Item", "id"])).is_some_and(|i| short(i) == *item))
-                        .map(|e| number(e.get(&["Item", "count"])).unwrap_or(1.0) as u32)
-                        .sum(),
+                let lying = seen.iter().filter(|e| e.id == *id).filter_map(|e| slot_of(e.get(&["Item"])?, 0));
+                (lying.collect(), item, area.min)
+            }
+            _ => return Ok((Vec::new(), Vec::new())),
+        };
+        Ok(all.into_iter().partition(|s| item.as_ref().is_none_or(|i| i.fits(w, s, at))))
+    }
+
+    fn counted(&self, w: &mut World) -> Result<Option<String>> {
+        if let Kind::Join { parts, .. } = self {
+            let mut told = Vec::new();
+            for p in parts {
+                if p.holds(w)? {
+                    told.extend(p.counted(w)?);
                 }
             }
-            _ => 0,
+            return Ok((!told.is_empty()).then(|| told.join("; ")));
+        }
+        if let Kind::Items { item: Some(Wanted { test: Some(_), .. }), .. }
+        | Kind::Entities { item: Some(Wanted { test: Some(_), .. }), .. } = self
+        {
+            return Ok(None);
+        }
+        let (items, _) = self.items(w)?;
+        Ok(items.iter().any(|s| s.components.is_some()).then(|| kinds_of(&items)))
+    }
+
+    /// Of which kinds the items it counts are, or which are there where it counts none.
+    fn told_kinds(&self, w: &mut World) -> Result<String> {
+        let (items, others) = self.items(w)?;
+        let kinds: BTreeSet<_> = items.iter().map(|s| (&s.item, &s.components)).collect();
+        Ok(match self.counted(w)? {
+            _ if kinds.len() > 1 => format!(": {}", kinds_of(&items)),
+            Some(told) => format!(": {told}"),
+            None if items.is_empty() && !others.is_empty() => format!("; there are {}", kinds_of(&others)),
+            None => String::new(),
         })
     }
 
@@ -612,10 +736,12 @@ impl Kind {
                 format!("{at} is {}, which holds no items", w.block(*at)?)
             }
             Kind::Items { at, item, .. } => {
-                format!("{at} holds {} {}", self.count(w)?, item.as_deref().unwrap_or("items"))
+                let what = item.as_ref().map_or("items", |i| &i.told);
+                format!("{at} holds {} {what}{}", self.count(w)?, self.told_kinds(w)?)
             }
             Kind::Entities { id, item, area, .. } => {
-                format!("{} {} in {area:?}", self.count(w)?, item.as_ref().unwrap_or(id))
+                let what = item.as_ref().map_or(id, |i| &i.told);
+                format!("{} {what} in {area:?}{}", self.count(w)?, self.told_kinds(w)?)
             }
             Kind::Join { all, parts } => {
                 // Of those that must all hold, the ones that do are not worth telling next to one that does not.
@@ -679,7 +805,7 @@ impl World<'_> {
                 let before = self.block(*at)?;
                 let used = match item {
                     Some(item) => {
-                        let id = item_help(&data, item)?;
+                        let id = held_help(&data, item)?;
                         self.use_with(*at, face, Some(&id), *sneak)?
                     }
                     None => self.use_with(*at, face, None, *sneak)?,
@@ -694,7 +820,7 @@ impl World<'_> {
                 }
             }
             Op::Interact { entity, area, item, sneak } => {
-                let item = item.as_deref().map(|i| item_help(&data, i)).transpose()?;
+                let item = item.as_deref().map(|i| held_help(&data, i)).transpose()?;
                 let entity = entity_help(&data, entity)?;
                 let Some(who) = self.nearest(&entity, *area)? else {
                     return Ok(Done::fail(format!("no {entity} in {area:?}")));
@@ -705,7 +831,7 @@ impl World<'_> {
                 }
             }
             Op::Attack { entity, area, item } => {
-                let item = item.as_deref().map(|i| item_help(&data, i)).transpose()?;
+                let item = item.as_deref().map(|i| held_help(&data, i)).transpose()?;
                 let entity = entity_help(&data, entity)?;
                 let Some(who) = self.nearest(&entity, *area)? else {
                     return Ok(Done::fail(format!("no {entity} in {area:?}")));
@@ -717,7 +843,7 @@ impl World<'_> {
                 }
             }
             Op::Mine { at, tool } => {
-                let tool = tool.as_deref().map(|t| item_help(&data, t)).transpose()?;
+                let tool = tool.as_deref().map(|t| held_help(&data, t)).transpose()?;
                 let before = self.block(*at)?;
                 if self.mine(*at, tool.as_deref())? {
                     Done::say(format!("broke {before}"))
@@ -904,14 +1030,24 @@ impl World<'_> {
         })
     }
 
-    fn set_slot(&mut self, p: Pos, slot: u32, item: &str, count: u32) -> Result<()> {
-        let (p, slot) = self.slot_place(p, slot)?;
+    /// What a click on a slot of the menu of the container at `p` ends with: `Slot.setChanged`, which
+    /// tells comparators even of a hopper, whose own `setItem` does not. `/item` leaves it out.
+    fn slot_changed(&mut self, p: Pos) -> Result<()> {
+        // These have no menu and tell of an item themselves, a shelf with a vibration.
+        if short_of(&self.block(p)?).ends_with("shelf") {
+            return Ok(());
+        }
+        self.halves(p)?.into_iter().try_for_each(|half| self.block_entity_changed(half))
+    }
+
+    fn set_slot(&mut self, at: Pos, slot: u32, item: &str, count: u32) -> Result<()> {
+        let (p, slot) = self.slot_place(at, slot)?;
         let count = if count == 1 { String::new() } else { format!(" {count}") };
         let said =
             self.tell(&format!("item replace block {} container.{slot} with {item}{count}", self.placed_at(p)))?;
         match said {
             Some(said) if self.is_sim() => bail!("slot {slot} at {p} cannot be set: {said}"),
-            _ => Ok(()),
+            _ => self.slot_changed(at),
         }
     }
 
@@ -958,12 +1094,12 @@ impl World<'_> {
     }
 
     fn take(&mut self, p: Pos, item: Option<&str>, count: Option<u32>, slot: Option<u32>) -> Result<Done> {
-        let id = item.map(|i| item_help(self.data(), i)).transpose()?.map(|i| short(&i));
+        let wanted = item.map(|i| Wanted::read(self, i, p)).transpose()?;
         let (_, have) = self.container(p)?;
         let mut left = count.unwrap_or(u32::MAX);
-        let mut taken: Vec<(String, u32)> = Vec::new();
+        let mut taken: Vec<Slot> = Vec::new();
         for h in have {
-            if left == 0 || slot.is_some_and(|s| s != h.slot) || id.as_ref().is_some_and(|i| *i != h.item) {
+            if left == 0 || slot.is_some_and(|s| s != h.slot) || wanted.as_ref().is_some_and(|i| !i.fits(self, &h, p)) {
                 continue;
             }
             let n = h.count.min(left);
@@ -977,18 +1113,16 @@ impl World<'_> {
                     "item modify block {place} container.{slot} {{type:\"minecraft:set_count\",count:{}}}",
                     h.count - n
                 ))?;
+                self.slot_changed(p)?;
             }
             left -= n;
-            match taken.iter_mut().find(|(i, _)| *i == h.item) {
-                Some((_, c)) => *c += n,
-                None => taken.push((h.item, n)),
-            }
+            taken.push(Slot { count: n, ..h });
         }
-        let what: Vec<String> = taken.iter().map(|(i, n)| format!("{n} {i}")).collect();
+        let what = kinds_of(&taken);
         Ok(match count {
             _ if what.is_empty() => Done::fail("nothing there to take"),
-            Some(c) if left > 0 => Done::fail(format!("took only {} of {c}: {}", c - left, what.join(", "))),
-            _ => Done::say(format!("took {}", what.join(", "))),
+            Some(c) if left > 0 => Done::fail(format!("took only {} of {c}: {what}", c - left)),
+            _ => Done::say(format!("took {what}")),
         })
     }
 }
@@ -1048,6 +1182,133 @@ mod tests {
             w.container(Pos::new(0, 60, 0)).unwrap().1.into_iter().map(|s| (s.slot, s.item, s.count)).collect();
         let want = [(0, "dirt", 64), (1, "stone", 46)];
         assert_eq!(slots[1..2], want[1..].iter().map(|(a, b, c)| (*a, b.to_string(), *c)).collect::<Vec<_>>()[..]);
+    }
+
+    /// `Slot.set` and `Slot.setChanged`: a comparator learns of what a player puts into a menu and takes
+    /// out of it, even of a hopper, a furnace's fuel and a pot, whose own `setItem` tells nobody.
+    #[test]
+    fn a_comparator_learns_of_what_goes_in_and_out() {
+        let mut w = world();
+        for (block, item, slot) in [
+            ("hopper", "stone", 0),
+            ("hopper", "stone", 4),
+            ("chest", "stone", 26),
+            ("trapped_chest", "stone", 0),
+            ("barrel", "stone", 0),
+            ("dispenser", "stone", 8),
+            ("dropper", "stone", 0),
+            ("crafter", "stone", 3),
+            ("shulker_box", "stone", 0),
+            ("furnace", "stone", 0),
+            ("furnace", "coal", 1),
+            ("furnace", "stone", 2),
+            ("blast_furnace", "coal", 1),
+            ("smoker", "coal", 1),
+            ("brewing_stand", "potion", 0),
+            ("brewing_stand", "nether_wart", 3),
+            ("decorated_pot", "stone", 0),
+            ("chiseled_bookshelf", "book", 5),
+            ("jukebox", "music_disc_13", 0),
+        ] {
+            let is = |p: bool| {
+                format!(r#"{{"do":"until","check":{{"at":[1,61,0],"is":"comparator[powered={p}]"}},"max":4}}"#)
+            };
+            let done = run(
+                &mut w,
+                &format!(
+                    r#"[{{"do":"fill","from":[0,60,0],"to":[2,60,0],"state":"stone"}},{{"do":"fill","from":[0,61,0],"to":[1,61,0],"state":"air"}},
+                        {{"do":"set","at":[0,61,0],"state":"{block}"}},
+                        {{"do":"set","at":[1,61,0],"state":"comparator[facing=west]"}},{{"do":"tick","n":4}},
+                        {{"do":"insert","at":[0,61,0],"item":"{item}","slot":{slot}}},{},
+                        {{"do":"take","at":[0,61,0],"slot":{slot}}},{}]"#,
+                    is(true),
+                    // A bookshelf tells the slot that was last touched.
+                    is(block == "chiseled_bookshelf")
+                ),
+            );
+            assert!(done.iter().all(|d| !d.failed), "{block} {slot}: {done:?}");
+        }
+        // Part of a stack, and a tag that comes with a block.
+        let done = run(
+            &mut w,
+            r#"[{"do":"fill","from":[0,60,0],"to":[2,60,0],"state":"stone"},{"do":"fill","from":[0,61,0],"to":[1,61,0],"state":"air"},{"do":"set","at":[0,61,0],"state":"hopper"},
+                {"do":"set","at":[1,61,0],"state":"comparator[facing=west]"},
+                {"do":"insert","at":[0,61,0],"item":"stone","count":320},{"do":"tick","n":4},
+                {"do":"take","at":[0,61,0],"count":310},{"do":"tick","n":4}]"#,
+        );
+        assert!(done.iter().all(|d| !d.failed), "{done:?}");
+        let out = |w: &mut World| number(path(&w.block_tag(Pos::new(1, 61, 0)).unwrap().unwrap(), &["OutputSignal"]));
+        assert_eq!(out(&mut w), Some(1.0));
+        run(
+            &mut w,
+            r#"[{"do":"fill","from":[0,61,0],"to":[0,61,0],"state":"hopper{Items:[{Slot:0b,id:\"stone\",count:64},{Slot:1b,id:\"stone\",count:64},{Slot:2b,id:\"stone\",count:64}]}"},
+                {"do":"tick","n":4}]"#,
+        );
+        assert_eq!(out(&mut w), Some(9.0));
+    }
+
+    #[test]
+    fn items_are_told_apart_by_their_components() {
+        let mut w = world();
+        let potion = |kind: &str| format!("potion[potion_contents={{potion:\\\"minecraft:{kind}\\\"}}]");
+        let done = run(
+            &mut w,
+            &format!(
+                r#"[{{"do":"set","at":[0,60,0],"state":"chest"}},
+                    {{"do":"insert","at":[0,60,0],"item":"{}","slot":0}},{{"do":"insert","at":[0,60,0],"item":"{}","slot":1}},
+                    {{"do":"insert","at":[0,60,0],"item":"{}","slot":2}},{{"do":"insert","at":[0,60,0],"item":"stone","count":5,"slot":3}},
+                    {{"do":"insert","at":[0,60,0],"item":"stone[custom_name=\"a\"]","slot":4}},
+                    {{"do":"insert","at":[0,60,0],"item":"diamond_sword[enchantments={{sharpness:5}}]","slot":5}},
+                    {{"do":"insert","at":[0,60,0],"item":"shulker_box[container=[{{slot:0,item:{{id:dirt}}}}]]","slot":6}},
+                    {{"do":"summon","entity":"item","pos":[4.5,60,4.5],"nbt":"{{NoGravity:1b,Item:{{id:potion,components:{{potion_contents:{{potion:swiftness}}}}}}}}"}}]"#,
+                potion("swiftness"),
+                potion("water"),
+                potion("water")
+            ),
+        );
+        assert!(done.iter().all(|d| !d.failed), "{done:?}");
+        let mut holds = |check: &str| {
+            let watch = serde_json::from_str::<Check>(check).unwrap().watch(&mut w).unwrap();
+            (watch.holds(&mut w).unwrap(), watch.found(&mut w).unwrap(), watch.counted(&mut w).unwrap())
+        };
+        let at = |item: &str, n: u32| format!(r#"{{"at":[0,60,0],"item":"{item}","count":{n},"most":{n}}}"#);
+        for (item, n) in [
+            (potion("water"), 2),
+            (potion("swiftness"), 1),
+            (potion("poison"), 0),
+            ("potion[!potion_contents={potion:water}]".into(), 1),
+            ("stone[!custom_name]".into(), 5),
+            ("stone[custom_name]".into(), 1),
+            ("*[custom_name]".into(), 1),
+            ("diamond_sword[enchantments={sharpness:5}]".into(), 1),
+            ("diamond_sword[enchantments={sharpness:4}]".into(), 0),
+            ("shulker_box[container=[{slot:0,item:{id:dirt}}]]".into(), 1),
+            ("shulker_box[container=[{slot:0,item:{id:stone}}]]".into(), 0),
+        ] {
+            let (good, found, counted) = holds(&at(&item, n));
+            assert!(good, "{item}: {found}");
+            assert_eq!(counted, None);
+        }
+        let kinds = r#"1 potion[potion_contents={potion:"minecraft:swiftness"}], 2 potion[potion_contents={potion:"minecraft:water"}]"#;
+        let (good, found, counted) = holds(&at("potion", 3));
+        assert_eq!((good, found, counted.as_deref()), (true, format!("0 60 0 holds 3 potion: {kinds}"), Some(kinds)));
+        let (_, found, _) = holds(&at(&potion("poison"), 1));
+        assert!(
+            found.contains(" holds 0 potion[") && found.contains("; there are 1 diamond_sword["),
+            "{found}"
+        );
+        assert!(found.contains(kinds) && found.contains("5 stone, 1 stone[custom_name=\"a\"]"), "{found}");
+        let lying = |kind: &str| format!(r#"{{"entity":"item","item":"{}","in":[[2,58,2],[6,62,6]]}}"#, potion(kind));
+        assert!(holds(&lying("swiftness")).0 && !holds(&lying("water")).0);
+        // Only what is asked for is taken.
+        let done = run(&mut w, &format!(r#"[{{"do":"take","at":[0,60,0],"item":"{}"}}]"#, potion("water")));
+        assert_eq!(done[0].said.as_deref(), Some(r#"took 2 potion[potion_contents={potion:"minecraft:water"}]"#));
+        for wrong in ["potion[potion_content=1]", "potion[potion_contents=", "#no_such_tag", "potio[custom_name]"] {
+            assert!(serde_json::from_str::<Check>(&at(wrong, 1)).unwrap().watch(&mut w).is_err(), "{wrong}");
+        }
+        let use_it: Op =
+            serde_json::from_str(&format!(r#"{{"do":"use","at":[0,60,0],"item":"{}"}}"#, potion("water"))).unwrap();
+        assert!(w.run(&use_it).unwrap_err().to_string().contains("components would be left out"));
     }
 
     /// `ChestBlock.getConnectedDirection`: the left half of a chest facing north has the other to its

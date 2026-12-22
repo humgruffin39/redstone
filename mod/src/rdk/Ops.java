@@ -98,6 +98,7 @@ final class Ops {
             case "entities" -> entities(req);
             case "summon" -> summon(req);
             case "edit" -> edit(req);
+            case "changed" -> changed(req);
             case "remove" -> remove(req);
             case "probe" -> probe(req);
             case "use" -> Actor.use(req);
@@ -412,6 +413,17 @@ final class Ops {
             e.load(TagValueInput.create(r, e.registryAccess(), tag));
         }
         return describe(e, false);
+    }
+
+    /** Tells that a block entity changed, as closing a click on a slot of its menu does (`Slot.setChanged`). */
+    private static JsonElement changed(JsonObject req) {
+        BlockPos p = J.pos(req.get("pos"));
+        BlockEntity be = Rdk.level().getBlockEntity(p);
+        if (be == null) {
+            throw new IllegalArgumentException("no block entity at " + p);
+        }
+        be.setChanged();
+        return new JsonObject();
     }
 
     /** What decides an entity's movement this tick: the blocks it stands on and is slowed by. */

@@ -211,7 +211,7 @@ fn a_dropper_draws_what_it_throws() {
     // A plain run that fails is told, and nothing else is tried.
     t.checks = vec![holds("gravel")];
     let r = tried(&data(), &t);
-    assert!(!r.ok && r.tried == 0 && r.plain.wrong == ["1 0 0 holds 0 gravel"], "{:?}", r.plain);
+    assert!(!r.ok && r.tried == 0 && r.plain.wrong == ["1 0 0 holds 0 gravel; there are 1 dirt"], "{:?}", r.plain);
 }
 
 #[test]

@@ -1286,6 +1286,24 @@ impl<'a> World<'a> {
         }
     }
 
+    /// `BlockEntity.setChanged` of the block at `p`.
+    pub(crate) fn block_entity_changed(&mut self, p: Pos) -> Result<()> {
+        let o = self.origin;
+        match &mut self.side {
+            Side::Game { server, .. } => _ = server.call("changed", json!({ "pos": list(p, o) }))?,
+            Side::Sim { sim, .. } => sim.block_entity_changed(p + o),
+        }
+        Ok(())
+    }
+
+    /// What `ask` gets from the simulator that knows what items are: the game's side has an empty one.
+    pub(crate) fn judge<T>(&mut self, ask: impl FnOnce(&mut Sim) -> T) -> T {
+        match &mut self.side {
+            Side::Game { .. } => ask(&mut Sim::new(self.data.clone(), Rules::detect(&self.data))),
+            Side::Sim { sim, .. } => ask(sim),
+        }
+    }
+
     /// Runs a command, which must hold no relative place, and returns what the game answers or why
     /// the simulator's failed. A command that does not parse, or that the simulator cannot run, is
     /// an error.

@@ -2,12 +2,12 @@ use super::{Tool, area, axis, boolean, integer, object, parse, pos, string};
 use crate::app::{App, Bench};
 use crate::show;
 use anyhow::{Result, bail};
-use rdk_bench::{Seen, container_size, items, number, short, slots_of};
+use rdk_bench::{Seen, container_size, items, kinds_of, number, short, slots_of};
 use rdk_core::role::{Role, role};
 use rdk_core::{Area, Axis, BlockState, Pos, StatePattern, Volume};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 
 pub const TOOL: Tool = Tool {
     name: "look",
@@ -181,10 +181,7 @@ fn block(b: &mut Bench, p: Pos, nbt: bool) -> Result<String> {
             let told = match have.len() {
                 0 => "none".into(),
                 n if n > MOST_SLOTS && !nbt => {
-                    let mut sums: BTreeMap<&str, u32> = BTreeMap::new();
-                    slots.iter().for_each(|s| *sums.entry(&s.item).or_default() += s.count);
-                    let sums: Vec<String> = sums.iter().map(|(i, n)| format!("{n} {i}")).collect();
-                    format!("{} in {n} slots; `nbt` lists the slots", sums.join(", "))
+                    format!("{} in {n} slots; `nbt` lists the slots", kinds_of(&slots))
                 }
                 _ => have.join(", "),
             };

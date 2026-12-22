@@ -113,7 +113,7 @@ mod statistics;
 mod spawn_rules;
 mod trial_spawner;
 mod vault;
-pub use commands::{CommandError, ErrorKind};
+pub use commands::{CommandError, ErrorKind, ItemTest};
 pub use causes::{Happening, Step, Via, describe};
 pub use chunks::{ChunkRules, FullStatus, TicketType};
 pub use entity::{Entity, EntityKind};

@@ -17,7 +17,7 @@ mod upgrade;
 mod world;
 
 pub use expect::{Expect, Stand, Vigil};
-pub use ops::{Check, Done, Op, Slot, Watch, bounds, container_size, other_half, slots_of};
+pub use ops::{Check, Done, Op, Slot, Watch, bounds, container_size, kinds_of, other_half, slots_of};
 pub use replay::{Disagreement, Replay, replay};
 pub use trace::{Event, Mismatch, compare, event_of, events_of};
 pub use upgrade::upgrade;
