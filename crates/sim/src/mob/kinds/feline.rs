@@ -1,12 +1,14 @@
 //! `Cat` and `Ocelot`. A stray cat shies from players; fish tame it one time in three (a
 //! callable [`Sim::interact_mob`]), after which it sits when told, follows its owner, lies on
-//! beds and furnaces and sits on chests. Its morning gift needs an owner who sleeps, which the
-//! simulator's players never do. An ocelot shies from players until one feeds it while it is
-//! tempted, which makes it trust players one time in three.
+//! beds and furnaces, sits on chests and joins its sleeping owner in bed. An ocelot shies from
+//! players until one feeds it while it is tempted, which makes it trust players one time in
+//! three.
 
+use super::farm_util::mob_loot_params;
 use super::tamable::TamableAnimalPanicGoal;
 use super::wolf::{baby_turtle_on_land, dye_color, mixed_color};
 use crate::Sim;
+use crate::entity::{Entity, EntityKind};
 use crate::goal_basics;
 use crate::living::{Modifier, Operation, Slot};
 use crate::mob::goal::{Flags, Goal, Selector};
@@ -15,9 +17,10 @@ use crate::mob::goals::{
     LookAtPlayerGoal, NearestAttackableTargetGoal, NonTameRandomTargetGoal, OcelotAttackGoal, RandomStrollGoal,
     SitWhenOrderedToGoal, TemptGoal, item_in_tag,
 };
-use crate::mob::util::adjusted_tick_delay;
+use crate::mob::util::{adjusted_tick_delay, cos, sin};
 use crate::mob::{EntityFilter, MobExt, MobKind, MobOptions, SpawnReason};
 use crate::world::Stack;
+use rdk_core::{Dir, Pos};
 use std::any::Any;
 
 /// The `cat_variant` registry in id order, as `VariantUtils` filters it.
@@ -180,7 +183,7 @@ impl MobKind for Cat {
         g.add(1, float);
         g.add(1, TamableAnimalPanicGoal::new(1.5, "minecraft:panic_causes"));
         g.add(2, SitWhenOrderedToGoal::new());
-        g.add(3, CatRelaxOnOwnerGoal);
+        g.add(3, CatRelaxOnOwnerGoal::default());
         g.add(4, CatTemptGoal { base: TemptGoal::new(0.6, cat_food, true), selected_player: None });
         g.add(5, CatLieOnBlockGoal::new(1.1, 8));
         g.add(6, FollowOwnerGoal::new(1.0, 10.0, 5.0));
@@ -263,8 +266,8 @@ impl MobKind for Cat {
             r.next_float();
             r.next_float();
         }
-        // The beg-for-food sound draws nothing; `isLyingOnTopOfSleepingPlayer` needs a
-        // sleeping player.
+        // The beg-for-food sound draws nothing, and nothing on the server reads
+        // `isLyingOnTopOfSleepingPlayer`.
     }
 
     /// `Cat.mobInteract`.
@@ -598,10 +601,57 @@ impl Goal for OcelotTemptGoal {
     }
 }
 
-/// `Cat.CatRelaxOnOwnerGoal`: a tame cat lies down on its sleeping owner's bed, and on waking
-/// may bring a morning gift. The simulator's players never sleep, so it never starts.
-#[derive(Clone, Debug)]
-pub struct CatRelaxOnOwnerGoal;
+/// `Cat.CatRelaxOnOwnerGoal`: a tame cat lies down on its sleeping owner's bed, and may bring a
+/// morning gift when a well rested owner wakes.
+#[derive(Clone, Debug, Default)]
+pub struct CatRelaxOnOwnerGoal {
+    /// `ownerPlayer`, by entity id.
+    owner_player: Option<u64>,
+    goal_pos: Option<Pos>,
+    on_bed_ticks: i32,
+}
+
+impl CatRelaxOnOwnerGoal {
+    fn owner(&self, sim: &Sim) -> Option<usize> {
+        self.owner_player.and_then(|u| sim.index_of(u))
+    }
+
+    /// `spaceIsOccupied`: another cat lies within 2 blocks of the place.
+    fn space_is_occupied(sim: &Sim, me: usize, goal: Pos) -> bool {
+        let (x, y, z) = (goal.x as f64, goal.y as f64, goal.z as f64);
+        let area = [x - 2.0, y - 2.0, z - 2.0, x + 3.0, y + 3.0, z + 3.0];
+        let cat = |e: &Entity| matches!(&e.kind, EntityKind::Living(l) if l.id == "minecraft:cat");
+        sim.entities_in(&area, cat).into_iter().any(|j| j != me && (ext(sim, j).lying || ext(sim, j).relax_state_one))
+    }
+
+    fn walk(&self, sim: &mut Sim, me: usize, goal: Pos) {
+        sim.set_in_sitting_pose(me, false);
+        sim.mob_move_to(me, [goal.x as f64, goal.y as f64, goal.z as f64], 1.1f32 as f64);
+    }
+
+    /// `giveMorningGift`: the cat teleports up to 5 blocks away and leaves the gift behind it.
+    fn give_morning_gift(sim: &mut Sim, me: usize) {
+        let holder = sim.leash_holder(me).and_then(|u| sim.index_of(u)).unwrap_or(me);
+        let from = sim.entities[holder].block_pos();
+        let r = &mut sim.entities[me].random;
+        // RANDOM: `random.nextInt(11) - 5`, `nextInt(5) - 2` and `nextInt(11) - 5`.
+        let x = from.x + r.next_int(11) - 5;
+        let y = from.y + r.next_int(5) - 2;
+        let z = from.z + r.next_int(11) - 5;
+        sim.random_teleport(me, [x as f64, y as f64, z as f64], |sim, s| {
+            sim.p.info(s).has_tag("minecraft:cat_does_not_teleport_to")
+        });
+        let p = sim.entities[me].block_pos();
+        sim.chance(p, "where a cat leaves its morning gift, and what it is, are drawn by chance");
+        let params = mob_loot_params(sim, me);
+        let drops = sim.loot_table("minecraft:gameplay/cat_morning_gift", &params);
+        let rot = (sim.living(me).y_body_rot * (std::f32::consts::PI / 180.0)) as f64;
+        let at = [p.x as f64 - sin(rot) as f64, p.y as f64, p.z as f64 + cos(rot) as f64];
+        for st in drops {
+            sim.spawn_item(at, st, 0);
+        }
+    }
+}
 
 impl Goal for CatRelaxOnOwnerGoal {
     goal_basics!("CatRelaxOnOwnerGoal");
@@ -614,15 +664,61 @@ impl Goal for CatRelaxOnOwnerGoal {
         if !sim.is_tame(me) || sim.is_ordered_to_sit(me) {
             return false;
         }
-        if let Some(o) = sim.mob_owner(me)
-            && sim.is_player(o)
-        {
-            // `owner.isSleeping()` is false: players do not sleep in the simulator. Asleep, the
-            // cat would lie on the bed, and `stop` would draw `level.getRandom().nextFloat()`
-            // against `CAT_WAKING_UP_GIFT_CHANCE` for a gift from `cat_morning_gift`.
-            let p = sim.entities[me].block_pos();
-            sim.note(p, "a cat's owner never sleeps in the simulator: no relaxing on the bed nor morning gifts");
+        let Some(o) = sim.mob_owner(me).filter(|&o| sim.is_player(o)) else { return false };
+        self.owner_player = Some(sim.entities[o].uid);
+        if !sim.is_sleeping(o) || sim.dist_sqr_between(me, o) > 100.0 {
+            return false;
         }
-        false
+        let at = sim.entities[o].block_pos();
+        let s = sim.get(at);
+        if !sim.p.info(s).has_tag("minecraft:cats_can_lie_on") {
+            return false;
+        }
+        let facing = sim.p.data.get(s, "facing").and_then(Dir::parse);
+        let goal = facing.map_or(at, |d| at.offset(d.opposite()));
+        self.goal_pos = Some(goal);
+        !CatRelaxOnOwnerGoal::space_is_occupied(sim, me, goal)
+    }
+
+    fn can_continue_to_use(&mut self, sim: &mut Sim, me: usize) -> bool {
+        sim.is_tame(me)
+            && !sim.is_ordered_to_sit(me)
+            && self.owner(sim).is_some_and(|o| sim.is_sleeping(o))
+            && self.goal_pos.is_some_and(|p| !CatRelaxOnOwnerGoal::space_is_occupied(sim, me, p))
+    }
+
+    fn start(&mut self, sim: &mut Sim, me: usize) {
+        if let Some(goal) = self.goal_pos {
+            self.walk(sim, me, goal);
+        }
+    }
+
+    fn stop(&mut self, sim: &mut Sim, me: usize) {
+        ext_mut(sim, me).lying = false;
+        let rested = self.owner(sim).and_then(|o| sim.player_state(o)).is_some_and(|p| p.sleep_counter >= 100);
+        // RANDOM: `level.getRandom().nextFloat()` against `CAT_WAKING_UP_GIFT_CHANCE`.
+        if rested && sim.random.next_float() < sim.cat_waking_up_gift_chance(sim.entities[me].block_pos()) {
+            CatRelaxOnOwnerGoal::give_morning_gift(sim, me);
+        }
+        self.on_bed_ticks = 0;
+        ext_mut(sim, me).relax_state_one = false;
+        sim.mob_nav_stop(me);
+    }
+
+    fn tick(&mut self, sim: &mut Sim, me: usize) {
+        let (Some(o), Some(goal)) = (self.owner(sim), self.goal_pos) else { return };
+        self.walk(sim, me, goal);
+        if sim.dist_sqr_between(me, o) < 2.5 {
+            self.on_bed_ticks += 1;
+            let settled = self.on_bed_ticks > adjusted_tick_delay(false, 16);
+            if !settled {
+                sim.mob_turn_to(me, o, 45.0, 45.0);
+            }
+            let e = ext_mut(sim, me);
+            e.lying |= settled;
+            e.relax_state_one = !settled;
+        } else {
+            ext_mut(sim, me).lying = false;
+        }
     }
 }

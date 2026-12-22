@@ -563,6 +563,8 @@ pub(crate) struct Env {
     monsters_burn: ValueSampler<bool>,
     /// `EnvironmentAttributes.TURTLE_EGG_HATCH_CHANCE`.
     turtle_egg_hatch_chance: ValueSampler<f32>,
+    /// `EnvironmentAttributes.CAT_WAKING_UP_GIFT_CHANCE`.
+    cat_waking_up_gift_chance: ValueSampler<f32>,
     /// `EnvironmentAttributes.VILLAGER_ACTIVITY` and `BABY_VILLAGER_ACTIVITY`.
     villager_activity: ValueSampler<Activity>,
     baby_villager_activity: ValueSampler<Activity>,
@@ -655,6 +657,11 @@ impl Env {
                 vec![track(maximum, &[(21062, 1.0), (21905, 0.002)], Easing::Constant, lerp)],
                 unit_float,
             ),
+            cat_waking_up_gift_chance: ValueSampler::new(
+                0.0,
+                vec![track(maximum, &[(362, 0.0), (23667, 0.7)], Easing::Constant, lerp)],
+                unit_float,
+            ),
             // `Timelines.VILLAGER_SCHEDULE`, on the overworld clock with a period of 24000.
             villager_activity: ValueSampler::new(
                 Activity::Idle,
@@ -710,6 +717,7 @@ impl Env {
             env.bees_stay_in_hive.layers.clear();
             env.monsters_burn.layers.clear();
             env.turtle_egg_hatch_chance.layers.clear();
+            env.cat_waking_up_gift_chance.layers.clear();
         }
         env
     }
@@ -723,6 +731,7 @@ impl Env {
         self.bees_stay_in_hive.invalidate_tick_cache();
         self.monsters_burn.invalidate_tick_cache();
         self.turtle_egg_hatch_chance.invalidate_tick_cache();
+        self.cat_waking_up_gift_chance.invalidate_tick_cache();
         self.villager_activity.invalidate_tick_cache();
         self.baby_villager_activity.invalidate_tick_cache();
     }
@@ -876,6 +885,7 @@ impl Sim {
             "visual/sun_angle" => self.sun_angle(pos),
             "gameplay/sky_light_level" => self.day.env.sky_light_level.dimension_value(t, w),
             "gameplay/turtle_egg_hatch_chance" => self.turtle_egg_hatch_chance(pos),
+            "gameplay/cat_waking_up_gift_chance" => self.cat_waking_up_gift_chance(pos),
             _ => return None,
         })
     }
@@ -979,6 +989,12 @@ impl Sim {
     /// 0.002 otherwise.
     pub(crate) fn turtle_egg_hatch_chance(&self, _pos: Pos) -> f32 {
         self.day.env.turtle_egg_hatch_chance.dimension_value(self.day.clock.total_ticks, self.weather_access())
+    }
+
+    /// `getValue(EnvironmentAttributes.CAT_WAKING_UP_GIFT_CHANCE, pos)`: 0.7 from 23667 to 361,
+    /// 0 otherwise.
+    pub(crate) fn cat_waking_up_gift_chance(&self, _pos: Pos) -> f32 {
+        self.day.env.cat_waking_up_gift_chance.dimension_value(self.day.clock.total_ticks, self.weather_access())
     }
 
     /// `LevelReader.getMaxLocalRawBrightness(pos)`: `getRawBrightness` with the sky darkness,
@@ -1127,6 +1143,16 @@ mod tests {
                 eyeblossom,
                 "eyeblossoms at {clock}"
             );
+        }
+    }
+
+    /// `Timelines.OVERWORLD_DAY`'s `CAT_WAKING_UP_GIFT_CHANCE`, which other dimensions lack.
+    #[test]
+    fn cats_bring_gifts_in_the_early_morning() {
+        for (clock, chance) in [(0, 0.7), (361, 0.7), (362, 0.0), (23666, 0.0), (23667, 0.7), (24000, 0.7)] {
+            let at = |d| Day::new(d).env.cat_waking_up_gift_chance.dimension_value(clock, CLEAR);
+            assert_eq!(at(Dimension::Overworld), chance, "{clock}");
+            assert_eq!(at(Dimension::TheEnd), 0.0, "{clock}");
         }
     }
 

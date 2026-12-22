@@ -4,7 +4,8 @@
 
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Dir, Pos};
-use rdk_sim::{Forecast, MobOptions, PlayerOptions, Rules, Sim, Slot, UseResult};
+use rdk_sim::mob::kinds::feline_ext;
+use rdk_sim::{EntityKind, Forecast, MobOptions, PlayerOptions, Rules, Sim, Slot, UseResult};
 use std::sync::Arc;
 
 /// The game's data with `players_sleeping_percentage` at `percentage`.
@@ -149,4 +150,71 @@ fn a_straw_bed_goes_when_left() {
         assert_eq!(sim.data().name(sim.get(at)), "air");
     }
     assert_eq!(sim.living_by_id(p).unwrap().player.as_ref().unwrap().respawn, None);
+}
+
+/// The player asleep with its tame cat, of world `seed`, a few blocks off.
+fn asleep_with_a_cat(seed: u64) -> (Sim, u64, u64) {
+    let (mut sim, p) = sim("red_bed", 14000);
+    sim.seed(seed);
+    let cat = sim.summon_mob("cat", [-2.5, 1.0, 3.5], &MobOptions { reason: None, ..Default::default() }).expect("a cat");
+    sim.mob_by_id_mut(cat).unwrap().owner = Some(p);
+    assert!(lie_down(&mut sim, p));
+    (sim, p, cat)
+}
+
+/// The items lying about, and where.
+fn items(sim: &Sim) -> Vec<(String, [f64; 3])> {
+    let of = |e: &rdk_sim::Entity| match &e.kind {
+        EntityKind::Item { stack, .. } if e.alive => Some((stack.item.clone(), e.pos)),
+        _ => None,
+    };
+    sim.entities().iter().filter_map(of).collect()
+}
+
+/// `Cat.CatRelaxOnOwnerGoal`: the cat comes to the foot of the bed and lies down, and seven
+/// mornings in ten (`CAT_WAKING_UP_GIFT_CHANCE`) leaves something from `cat_morning_gift`.
+#[test]
+fn a_cat_sleeps_on_the_bed_and_brings_a_gift() {
+    let table = ["rabbit_hide", "rabbit_foot", "chicken", "feather", "rotten_flesh", "string", "phantom_membrane"];
+    let mut gifts = 0;
+    for seed in 1..=20 {
+        let (mut sim, p, cat) = asleep_with_a_cat(seed);
+        sim.run(100);
+        assert!(feline_ext(&sim, cat).unwrap().lying, "seed {seed}");
+        let at = sim.entities().iter().find(|e| e.uid == cat).unwrap().pos;
+        assert_eq!([at[0], at[2]].map(|v| v.floor() as i32), [FOOT.x, FOOT.z], "seed {seed}: {at:?}");
+        assert!(items(&sim).is_empty());
+        sim.run(4);
+        assert!(sim.living_by_id(p).unwrap().sleeping.is_none());
+        assert!(!feline_ext(&sim, cat).unwrap().relax_state_one);
+        let found = items(&sim);
+        for (item, at) in &found {
+            assert!(table.contains(&item.trim_start_matches("minecraft:")), "{item}");
+            assert!((at[0] - 1.5).abs() < 8.0 && (at[2] - 0.5).abs() < 8.0, "{at:?}");
+        }
+        // One that falls by the player is picked up at once.
+        let taken = sim.player_inventory(p).iter().flatten().count();
+        assert!(found.len() + taken < 2);
+        gifts += found.len() + taken;
+    }
+    assert!((8..20).contains(&gifts), "{gifts} of 20");
+}
+
+/// Before the morning the chance is 0, and a cat told to sit stays where it is.
+#[test]
+fn no_gift_comes_at_night_nor_from_a_sitting_cat() {
+    for seed in 1..=5 {
+        let (mut sim, p, cat) = asleep_with_a_cat(seed);
+        sim.run(60);
+        assert!(feline_ext(&sim, cat).unwrap().lying, "seed {seed}");
+        assert!(sim.player_leave_bed(p));
+        sim.run(4);
+        assert!(!feline_ext(&sim, cat).unwrap().lying);
+        assert!(items(&sim).is_empty());
+
+        let (mut sim, _, cat) = asleep_with_a_cat(seed);
+        sim.mob_by_id_mut(cat).unwrap().ordered_to_sit = true;
+        sim.run(104);
+        assert!(!feline_ext(&sim, cat).unwrap().lying && items(&sim).is_empty());
+    }
 }
