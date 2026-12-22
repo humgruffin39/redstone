@@ -18,6 +18,7 @@ pub mod blocks;
 mod causes;
 mod chance;
 mod command;
+mod container;
 mod cook;
 mod tripwire;
 pub mod coverage;
@@ -377,7 +378,7 @@ pub struct Sim {
     pub(crate) loot_seeded: random::LegacyRandom,
     /// The state of each `CreakingHeartBlockEntity`, by block entity.
     pub(crate) hearts: world::FxMap<u64, mob::kinds::Heart>,
-    /// Each chest block entity's opener count and widest interaction range, by its id.
+    /// Opener count and widest interaction range by chest, barrel or ender chest block entity id.
     pub(crate) chest_openers: world::FxMap<u64, (i32, f64)>,
     /// The vault block entities whose `isDirty` is set outside their tick, by id: their next
     /// tick calls `setChanged`.

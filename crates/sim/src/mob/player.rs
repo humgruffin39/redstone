@@ -26,6 +26,10 @@ pub struct PlayerState {
     pub cooldowns: crate::living::ItemCooldowns,
     /// `Player.inventory`: see [`crate::mob::inventory`].
     pub inventory: crate::mob::inventory::Inventory,
+    /// `Player.containerMenu`, while looking into a chest or barrel.
+    pub container_menu: Option<crate::container::Menu>,
+    /// `PlayerEnderChestContainer`: the same private inventory at every ender chest.
+    pub ender_chest: Box<[Option<Stack>; 27]>,
     /// `Player.foodData`.
     pub food: crate::mob::inventory::FoodData,
     /// `experienceLevel`, `experienceProgress`, `totalExperience` and the score.
@@ -87,6 +91,8 @@ impl Sim {
             warden_tracker: Default::default(),
             cooldowns: Default::default(),
             inventory: Default::default(),
+            container_menu: None,
+            ender_chest: Default::default(),
             food: Default::default(),
             experience: Default::default(),
             take_xp_delay: 0,
@@ -130,13 +136,12 @@ impl Sim {
         }
     }
 
-    /// `Player.hurtServer`: nothing in creative, and damage from a living non-player scaled by
-    /// the difficulty.
-    /// `ServerPlayer.tick`, in the level's entity pass: its warden warnings.
+    /// `ServerPlayer.tick`, in the level's entity pass: its warden warnings and open menu.
     pub(crate) fn server_player_tick(&mut self, i: usize) {
         if let Some(p) = self.living_mut(i).player.as_mut() {
             p.warden_tracker.tick();
         }
+        self.check_container_menu(i);
     }
 
     /// `ServerGamePacketListenerImpl.tickPlayer` of each player, once the level has ticked:
@@ -186,7 +191,8 @@ impl Sim {
             if let Some(p) = self.living_mut(i).player.as_mut() {
                 p.cooldowns.tick();
             }
-            // `foodData.tick`, after `Player.tick`.
+            // `ServerPlayer.doTick` checks the menu again after `Player.tick`.
+            self.check_container_menu(i);
             self.player_food_tick(i);
             let Some(i) = self.index_of(uid) else { continue };
             if !self.is_living(i) {
@@ -201,6 +207,8 @@ impl Sim {
         }
     }
 
+    /// `Player.hurtServer`: nothing in creative, and damage from a living non-player scaled by
+    /// the difficulty.
     pub(crate) fn player_hurt(&mut self, i: usize, src: &DamageSource, damage: f32) -> bool {
         if self.living_invulnerable_to(i, src) {
             return false;

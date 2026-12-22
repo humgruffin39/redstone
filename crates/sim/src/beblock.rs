@@ -406,26 +406,8 @@ impl Sim {
 
     // Chests, barrels and ender chests.
 
-    /// `recheckOpen` with `ContainerOpenersCounter.recheckOpeners`. Of the entities that open
-    /// containers, the simulator has copper golems, which open chests; the player's screens are
-    /// not simulated, so a barrel's and an ender chest's count stays 0, and `openerCountChanged`
-    /// runs with 0 and 0: an ender chest sends its lid event, which only moves the lid, and a
-    /// barrel does nothing.
-    fn recheck_openers(&mut self, s: StateId, pos: Pos) {
-        if self.bes.get(pos).is_none() {
-            return;
-        }
-        let info = self.p.info(s);
-        if info.is_a("ChestBlock") {
-            self.chest_recheck_openers(pos, s);
-        } else if info.is_a("EnderChestBlock") {
-            let b = self.p.data.block_index("minecraft:ender_chest").unwrap_or(self.block(s));
-            self.block_event(pos, b, 1, 0);
-        }
-    }
-
-    /// The opener count and widest interaction range of the chest at `pos`
-    /// (`ChestBlockEntity.openersCounter`).
+    /// The opener count and widest interaction range of the container at `pos`
+    /// (`ContainerOpenersCounter`).
     fn chest_counter(&mut self, pos: Pos) -> Option<&mut (i32, f64)> {
         let uid = self.bes.get(pos)?.uid;
         Some(self.chest_openers.entry(uid).or_insert((0, 0.0)))
@@ -448,22 +430,31 @@ impl Sim {
                     && crate::entity::intersects(&self.entities[j].aabb(), &area)
                     && self.is_living(j)
                     && !self.is_spectator(j)
-                    && crate::mob::kinds::copper_golem_has_container_open(self, j, pos)
+                    && (self.player_menu_contains(j, pos)
+                        || self.is_mob(j) && crate::mob::kinds::copper_golem_has_container_open(self, j, pos))
             })
             .collect()
     }
 
-    /// `ChestBlockEntity.playSound`: a chest's left half is silent; the pitch is drawn.
-    fn chest_lid_sound(&mut self, s: StateId) {
-        if self.p.text(s, P::Type) != "left" {
+    /// `ContainerOpenersCounter.onOpen` and `onClose`: a chest's left half is silent.
+    /// `BarrelBlockEntity.updateBlockState` follows the sound with neighbour updates.
+    fn container_lid(&mut self, pos: Pos, s: StateId, open: bool) {
+        if !self.p.info(s).is_a("ChestBlock") || self.p.text(s, P::Type) != "left" {
             // RANDOM: `level.getRandom().nextFloat() * 0.1F + 0.9F` for the pitch.
             self.random.next_float();
+        }
+        if self.p.info(s).is_a("BarrelBlock") {
+            self.set_block(pos, self.p.with_flag(s, P::Open, open), flag::ALL);
         }
     }
 
     /// `ChestBlockEntity.signalOpenCount`: the lid event, and for a trapped chest whose count
     /// changed, its neighbours and those of the block below are updated.
     fn chest_signal_open_count(&mut self, pos: Pos, s: StateId, previous: i32, current: i32) {
+        // `BarrelBlockEntity` sends no lid event.
+        if self.p.info(s).is_a("BarrelBlock") {
+            return;
+        }
         let block = self.block(s);
         self.block_event(pos, block, 1, current);
         if self.p.info(s).is_a("TrappedChestBlock") && previous != current {
@@ -484,7 +475,7 @@ impl Sim {
         c.0 += 1;
         let current = c.0;
         if previous == 0 {
-            self.chest_lid_sound(s);
+            self.container_lid(pos, s, true);
             let uid = self.entities[who].uid;
             let ctx = Context::of(Some(crate::vibration::Source::Entity(uid)), None);
             self.game_event_at(GameEvent::ContainerOpen, pos, ctx);
@@ -507,7 +498,7 @@ impl Sim {
         c.0 -= 1;
         let current = c.0;
         if current == 0 {
-            self.chest_lid_sound(s);
+            self.container_lid(pos, s, false);
             let uid = self.entities[who].uid;
             let ctx = Context::of(Some(crate::vibration::Source::Entity(uid)), None);
             self.game_event_at(GameEvent::ContainerClose, pos, ctx);
@@ -518,21 +509,21 @@ impl Sim {
         self.chest_signal_open_count(pos, s, previous, current);
     }
 
-    /// `ContainerOpenersCounter.recheckOpeners` of a chest: the count becomes the number of
-    /// entities holding it open, and while there are any it checks again in 5 ticks.
-    fn chest_recheck_openers(&mut self, pos: Pos, s: StateId) {
+    /// `ContainerOpenersCounter.recheckOpeners`: recounts players and copper golems, then
+    /// checks again in five ticks while there are any.
+    fn recheck_openers(&mut self, s: StateId, pos: Pos) {
         let users = self.chest_users(pos);
-        let range = users.iter().map(|_| 3.0).fold(0.0f64, f64::max);
+        let range = users.iter().map(|&i| self.container_interaction_range(i)).fold(0.0f64, f64::max);
         let count = users.len() as i32;
         let Some(c) = self.chest_counter(pos) else { return };
         c.1 = range;
         let previous = c.0;
         if previous != count {
             if count != 0 && previous == 0 {
-                self.chest_lid_sound(s);
+                self.container_lid(pos, s, true);
                 self.game_event_at(GameEvent::ContainerOpen, pos, Context::of(None, None));
             } else if count == 0 {
-                self.chest_lid_sound(s);
+                self.container_lid(pos, s, false);
                 self.game_event_at(GameEvent::ContainerClose, pos, Context::of(None, None));
             }
             if let Some(c) = self.chest_counter(pos) {

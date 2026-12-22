@@ -30,11 +30,9 @@ pub struct Player {
 const SCREENS: &[&str] = &[
     "AbstractFurnaceBlock",
     "AnvilBlock",
-    "BarrelBlock",
     "BeaconBlock",
     "BrewingStandBlock",
     "CartographyTableBlock",
-    "ChestBlock",
     "CrafterBlock",
     "CraftingTableBlock",
     "DispenserBlock",
@@ -203,10 +201,10 @@ impl Sim {
                 true
             }
             "SignBlock" => self.sign_use_without_item(pos, s, hit, facing),
-            // `EnderChestBlock.useWithoutItem`: a solid block on top keeps it shut.
-            "EnderChestBlock" => {
-                if !self.conductor(self.get(pos.above())) {
-                    self.note(pos, "opens a screen, which is not simulated; a player's open screen opens the lid");
+            // `RdkPlayer.openMenu` opens nothing. A player entity uses `player_open_container`.
+            "ChestBlock" | "BarrelBlock" | "EnderChestBlock" => {
+                if self.container_menu_at(pos).is_some() {
+                    self.note_piglins_would_anger(pos);
                 }
                 true
             }
@@ -217,20 +215,12 @@ impl Sim {
                 }
                 self.player.game_master
             }
-            // A player's open screen also opens a chest's, barrel's or shulker box's lid and powers
-            // a trapped chest, through the block entity's openers; the bench player opens none.
             c if SCREENS.contains(&c) => {
-                let lid = matches!(c, "ChestBlock" | "BarrelBlock" | "ShulkerBoxBlock");
-                let what = if lid {
-                    "opens a screen, which is not simulated; a player's open screen opens the lid"
-                } else {
-                    "opens a screen, which is not simulated"
-                };
-                self.note(pos, what);
-                // `PiglinAi.angerNearbyPiglins(player, true)` for a chest, barrel, ender chest
-                // or shulker box.
-                if matches!(c, "ChestBlock" | "BarrelBlock" | "EnderChestBlock" | "ShulkerBoxBlock") {
+                if c == "ShulkerBoxBlock" {
+                    self.note(pos, "opens a screen, which is not simulated; a player's open screen opens the lid");
                     self.note_piglins_would_anger(pos);
+                } else {
+                    self.note(pos, "opens a screen, which is not simulated");
                 }
                 true
             }

@@ -160,7 +160,7 @@ impl Sim {
         }
     }
 
-    fn item(&self, c: Cont, slot: usize) -> Option<&Stack> {
+    pub(crate) fn item(&self, c: Cont, slot: usize) -> Option<&Stack> {
         if let Cont::Composter(_, m) = c {
             return (m == Compost::Output && slot == 0).then(bone_meal);
         }
@@ -171,7 +171,7 @@ impl Sim {
         self.inv(p)?.items.get(i)?.as_ref()
     }
 
-    fn put_stack(&mut self, c: Cont, slot: usize, st: Option<Stack>) {
+    pub(crate) fn put_stack(&mut self, c: Cont, slot: usize, st: Option<Stack>) {
         if let Cont::Cart(i) = c {
             if let Some(inv) = self.cart_inv_mut(i) {
                 inv.items[slot] = st.filter(|s| s.count > 0);
@@ -294,7 +294,7 @@ impl Sim {
     }
 
     /// `Container.setChanged`; a double chest marks both halves, first then second.
-    fn changed(&mut self, c: Cont) {
+    pub(crate) fn changed(&mut self, c: Cont) {
         match c {
             Cont::Composter(p, Compost::Output) => {
                 let s = self.get(p);
@@ -311,7 +311,7 @@ impl Sim {
 
     /// The `setChanged` inside `Container.setItem`: hoppers skip it and furnaces only mark a new
     /// item in their input slot.
-    fn set_item(&mut self, c: Cont, slot: usize, st: Option<Stack>) {
+    pub(crate) fn set_item(&mut self, c: Cont, slot: usize, st: Option<Stack>) {
         if let Cont::Composter(..) = c {
             return;
         }

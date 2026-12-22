@@ -192,7 +192,7 @@ impl Sim {
     }
 
     /// `ItemStack.isStackable`.
-    fn stackable(&self, st: &Stack) -> bool {
+    pub(crate) fn stackable(&self, st: &Stack) -> bool {
         st.max > 1 && !(crate::mob::equipment::damageable(self, st) && crate::mob::equipment::damage_value(st) > 0)
     }
 
