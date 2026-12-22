@@ -1680,9 +1680,23 @@ impl MobKind for Equine {
         self.0 != EquineType::CamelHusk
     }
 
-    /// `CamelHusk.canFallInLove`: never.
+    /// `CamelHusk.canFallInLove` and `ZombieHorse.canFallInLove`: never.
     fn can_fall_in_love(&self, sim: &Sim, i: usize) -> bool {
-        self.0 != EquineType::CamelHusk && sim.mob(i).in_love <= 0
+        !matches!(self.0, EquineType::CamelHusk | EquineType::ZombieHorse) && sim.mob(i).in_love <= 0
+    }
+
+    /// `AbstractHorse.causeFallDamage`: its riders fall only when it is hurt itself, and after it;
+    /// `Llama`'s hurts neither below six blocks.
+    fn own_fall_damage(&self, sim: &mut Sim, i: usize, fall: f64, modifier: f32, src: &DamageSource) -> Option<bool> {
+        let dmg = sim.calculate_fall_damage(i, fall, modifier);
+        if dmg <= 0 {
+            return Some(false);
+        }
+        if !self.0.is_llama() || fall >= 6.0 {
+            sim.hurt_with(i, src, dmg as f32);
+            sim.propagate_fall(i, fall, modifier, src);
+        }
+        Some(true)
     }
 
     /// `Camel.canAddPassenger`: up to two riders (it checks before adding, so a third fits).
@@ -1690,9 +1704,13 @@ impl MobKind for Equine {
         if self.0.is_camel() { sim.entities[i].passengers.len() <= 2 } else { sim.entities[i].passengers.is_empty() }
     }
 
-    /// `CamelHusk.chargeSpeedModifier`.
+    /// `CamelHusk.chargeSpeedModifier` and `ZombieHorse.chargeSpeedModifier`.
     fn charge_speed_modifier(&self, _sim: &Sim, _i: usize) -> f32 {
-        if self.0 == EquineType::CamelHusk { 4.0 } else { 1.0 }
+        match self.0 {
+            EquineType::CamelHusk => 4.0,
+            EquineType::ZombieHorse => 1.4,
+            _ => 1.0,
+        }
     }
 
     /// `AbstractHorse.canMate` (never), `Horse`'s and `Donkey`'s (a horse or a donkey), `Llama`'s

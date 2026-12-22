@@ -1031,6 +1031,18 @@ pub trait MobKind: Debug + Sync {
         0
     }
 
+    /// The type's own `causeFallDamage`, in place of `LivingEntity`'s: whether it was hurt.
+    fn own_fall_damage(
+        &self,
+        _sim: &mut Sim,
+        _i: usize,
+        _fall: f64,
+        _modifier: f32,
+        _src: &DamageSource,
+    ) -> Option<bool> {
+        None
+    }
+
     /// Whether `checkFallDamage` runs (`Phantom` and `Bat` override it to nothing).
     fn checks_fall_damage(&self) -> bool {
         true

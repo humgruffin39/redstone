@@ -159,6 +159,25 @@ fn lightning_breaks_a_cushion_and_spares_its_item() {
     assert_eq!(dropped, 1);
 }
 
+/// `AbstractHorse.causeFallDamage` hurts the rider only when it hurts the horse, whose safe fall is
+/// six blocks; `Llama`'s does nothing below six; under a pig the rider falls its own height.
+#[test]
+fn a_horse_breaks_its_riders_fall() {
+    // Falls of five and nine blocks: the rider's own damage is `fall - 3`.
+    for (id, five, nine) in [("pig", 2.0, 6.0), ("horse", 0.0, 6.0), ("camel", 0.0, 6.0), ("llama", 0.0, 6.0)] {
+        for (height, want) in [(5, five), (9, nine)] {
+            let mut s = sim();
+            let mount = mob(&mut s, id, [0.5, 1.0 + height as f64, 0.5], false);
+            let rider = mob(&mut s, "zombie", [0.5, 1.0 + height as f64, 0.5], true);
+            s.set_clock(18000);
+            assert!(s.start_riding(rider, mount));
+            let full = s.living_by_id(rider).unwrap().health;
+            s.run(40);
+            assert_eq!(full - s.living_by_id(rider).unwrap().health, want, "{id} from {height}");
+        }
+    }
+}
+
 /// How worn the item in `slot` is.
 fn wear(sim: &Sim, uid: u64, slot: Slot) -> Option<i32> {
     let st = sim.living_by_id(uid)?.item(slot)?;
@@ -251,6 +270,8 @@ fn single_types_have_their_own_constants() {
     assert_eq!(s.mob_kind(bones).water_slow_down(), 0.96);
     assert_eq!(s.mob_kind(bones).sun_protection_slot(), Slot::Head);
     assert_eq!(s.mob_kind(zombie).sun_protection_slot(), Slot::Body);
+    assert_eq!(s.mob_kind(zombie).charge_speed_modifier(&s, zombie), 1.4);
+    assert!(!s.mob_kind(zombie).can_fall_in_love(&s, zombie));
     assert_eq!(s.mob_kind(pillager).preferred_weapon_tag(&s, pillager), Some("minecraft:pillager_preferred_weapons"));
     command(&mut s, "summon llama 4 1 4 {Strength:4}");
     let llama = s.entities().len() - 1;

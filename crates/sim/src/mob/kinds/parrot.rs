@@ -249,6 +249,11 @@ fn parrot_food(sim: &Sim, s: &Stack) -> bool {
 }
 
 impl MobKind for Parrot {
+    /// `Parrot.checkFallDamage` does nothing.
+    fn checks_fall_damage(&self) -> bool {
+        false
+    }
+
     fn add_fly_dist(&self, sim: &mut Sim, i: usize, moved: f32) {
         ext_mut(sim, i).fly_dist += moved;
     }

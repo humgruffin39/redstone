@@ -766,6 +766,12 @@ impl Sim {
         if self.may_fly(i) {
             return false;
         }
+        if self.is_mob(i) {
+            let kind = self.mob_kind(i);
+            if let Some(hurt) = kind.own_fall_damage(self, i, fall, modifier, src) {
+                return hurt;
+            }
+        }
         let id = self.living(i).id.clone();
         let landed = fall;
         let fall = self.impulse_fall(i, fall);
@@ -819,7 +825,7 @@ impl Sim {
     }
 
     /// `calculateFallDamage`.
-    fn calculate_fall_damage(&self, i: usize, fall: f64, modifier: f32) -> i32 {
+    pub(crate) fn calculate_fall_damage(&self, i: usize, fall: f64, modifier: f32) -> i32 {
         let l = self.living(i);
         if type_in_tag(&l.id, "minecraft:fall_damage_immune") {
             return 0;
