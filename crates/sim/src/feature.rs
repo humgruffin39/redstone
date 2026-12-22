@@ -58,6 +58,16 @@ impl Sim {
                     None => Some(false),
                 }
             }
+            // A tag in place of the list is not in the game data.
+            "minecraft:simple_random_selector" => match list(f.get("features")).as_slice() {
+                [] => None,
+                [Value::String(tag)] if tag.starts_with('#') => None,
+                entries => {
+                    // RANDOM: `SimpleRandomSelectorFeature.place`: `random.nextInt(features.size())`.
+                    let i = self.random.next_int(entries.len() as i32) as usize;
+                    Some(self.place_placed(&entries[i], pos))
+                }
+            },
             "minecraft:simple_block" => self.simple_block(f, pos),
             "minecraft:block_column" => self.block_column(f, pos),
             "minecraft:vegetation_patch" => self.vegetation_patch(f, pos),
