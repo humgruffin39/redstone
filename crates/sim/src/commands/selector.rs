@@ -497,7 +497,14 @@ impl Selector {
         source: &Source,
     ) {
         for &i in near {
-            if sim.entity_type_id(i) != "minecraft:ender_dragon" || !self.predicates.is_empty() {
+            if sim.entity_type_id(i) != "minecraft:ender_dragon" {
+                continue;
+            }
+            if !self.predicates.is_empty() {
+                let parts = sim.dragon_parts(sim.entities[i].uid);
+                if parts.iter().any(|p| crate::entity::intersects(area, &p.aabb()) && self.in_distance(p.pos, pos)) {
+                    sim.note(source.noted_at, "a selector asks a predicate of the parts of an ender dragon, which are left out");
+                }
                 continue;
             }
             let holds = |t: &Test| match t {
