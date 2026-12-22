@@ -1560,14 +1560,7 @@ impl Sim {
                     continue;
                 }
             }
-            // A player moves as its client says, and the simulator has none: it stays put.
-            // `tickNonPassenger` runs its `commonTick`, then `ServerPlayer.tick` keeps its warden
-            // warnings; the rest of its tick comes after the level's (`tick_players`).
-            if self.is_player(i) {
-                self.common_tick(i);
-                self.server_player_tick(i);
-                continue;
-            }
+            // `ServerLevel.tick` leaves even players to their vehicle's passenger tick.
             if let Some(v) = self.entities[i].vehicle {
                 let uid = self.entities[i].uid;
                 let held = self.entities.iter().any(|e| e.uid == v && e.alive && e.passengers.contains(&uid));
