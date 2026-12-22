@@ -7,6 +7,7 @@ use crate::blocks::{Kind, P};
 use crate::entity::{ClipBlock, ClipFluid, EntityKind, intersects};
 use crate::fluids::FluidKind;
 use crate::level::flag;
+use crate::vibration::{Context, GameEvent, Source};
 use crate::world::{self, Stack};
 use rdk_core::data::{StateId, Support, flags};
 use rdk_core::{Dir, Pos};
@@ -108,7 +109,9 @@ impl Sim {
         if !self.entities[i].on_ground && !stuck_in_water {
             if time > 100 && (pos.y <= world::MIN_Y || pos.y > world::MAX_Y) || time > 600 {
                 // `dropItem` is only ever cleared by a saved entity.
-                self.drop_falling(i, block);
+                if self.rule_on("entity_drops", true) {
+                    self.drop_falling(i, block);
+                }
                 self.entities[i].alive = false;
             }
             return;
@@ -121,7 +124,7 @@ impl Sim {
         }
         if cancel_drop {
             self.entities[i].alive = false;
-            self.broken_after_fall(block, pos);
+            self.broken_after_fall(i, block);
             return;
         }
         let state = self.falling_state(i);
@@ -131,8 +134,10 @@ impl Sim {
         let survives = self.can_survive(state, pos) && !continues;
         if !(may_replace && survives) {
             self.entities[i].alive = false;
-            self.broken_after_fall(block, pos);
-            self.drop_falling(i, block);
+            if self.rule_on("entity_drops", true) {
+                self.broken_after_fall(i, block);
+                self.drop_falling(i, block);
+            }
             return;
         }
         let mut state = state;
@@ -152,16 +157,23 @@ impl Sim {
                 self.set_block(pos, hard, flag::ALL);
             }
             // A falling block only carries block entity data when a command gave it some.
-        } else {
+        } else if self.rule_on("entity_drops", true) {
             self.entities[i].alive = false;
-            self.broken_after_fall(block, pos);
+            self.broken_after_fall(i, block);
             self.drop_falling(i, block);
         }
     }
 
-    /// `Fallable.onBrokenAfterFall`: anvils and stalactites only sound, and the other blocks the
-    /// simulator lets fall do nothing.
-    fn broken_after_fall(&mut self, _block: StateId, _pos: Pos) {}
+    /// `Fallable.onBrokenAfterFall`: a `BrushableBlock` makes a `block_destroy` game event in the
+    /// middle of the entity; anvils and stalactites only sound, and the others do nothing.
+    fn broken_after_fall(&mut self, i: usize, block: StateId) {
+        if self.p.info(block).is_a("BrushableBlock") {
+            let b = self.entities[i].aabb();
+            let middle = std::array::from_fn(|k| b[k] + (b[k + 3] - b[k]) * 0.5);
+            let by = Source::Entity(self.entities[i].uid);
+            self.game_event(GameEvent::BlockDestroy, middle, Context::source(Some(by)));
+        }
+    }
 
     /// `Entity.spawnAtLocation` with the falling block's item.
     fn drop_falling(&mut self, i: usize, block: StateId) {
@@ -174,7 +186,8 @@ impl Sim {
         self.spawn_item(at, Stack { item, count: 1, max, components: None }, 10);
     }
 
-    /// `FallingBlockEntity.causeFallDamage`: there are no mobs to hurt, but an anvil may crack.
+    /// `FallingBlockEntity.causeFallDamage`: every living entity it meets is hurt, but for players
+    /// in creative or spectator mode, and then an anvil may crack.
     pub(crate) fn falling_fall_damage(&mut self, i: usize, fall: f64) {
         let EntityKind::FallingBlock { state, hurts: Some((per, max)), .. } = self.entities[i].kind else { return };
         let n = (fall - 1.0).ceil() as i32;
@@ -182,6 +195,19 @@ impl Sim {
             return;
         }
         let damage = ((n as f32 * per).floor() as i32).min(max) as f32;
+        // `Fallable.getFallDamageSource`.
+        let kind = match self.p.info(state) {
+            b if b.is_a("AnvilBlock") => "minecraft:falling_anvil",
+            b if b.is_a("SpeleothemBlock") => "minecraft:falling_stalactite",
+            _ => "minecraft:falling_block",
+        };
+        let uid = Some(self.entities[i].uid);
+        let src = crate::living::DamageSource { kind, direct: uid, causing: uid, at: None };
+        let mut hit = self.entities_in(&self.entities[i].aabb(), |e| matches!(e.kind, EntityKind::Living(_)));
+        hit.retain(|&j| self.is_alive(j) && !self.is_spectator(j) && !self.is_creative(j));
+        for j in hit {
+            self.hurt_with(j, &src, damage);
+        }
         if self.p.info(state).has_tag("minecraft:anvil") && damage > 0.0 {
             // `this.random.nextFloat() < 0.05F + fallDistanceInt * 0.05F`, from the entity's own
             // generator.
