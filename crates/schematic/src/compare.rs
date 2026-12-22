@@ -5,7 +5,7 @@
 
 use rdk_core::nbt::{Nbt, to_snbt};
 use rdk_core::role::{self, Role};
-use rdk_core::transform::{Mirror, Rotation, transform_volume};
+use rdk_core::transform::{Mirror, Rotation, mirror_state, rotate_state};
 use rdk_core::{Area, BlockState, Entity, Pos, Volume, full_name};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -300,13 +300,13 @@ fn built(v: &Volume) -> Vec<(Pos, u32)> {
 /// Compares `actual` with `expected`.
 pub fn compare(expected: &Volume, actual: &Volume, opts: &Options) -> Comparison {
     let solid = built(expected);
-    let (turned, alignment) = if opts.align {
+    let (laid, alignment) = if opts.align {
         align(expected, &solid, actual, opts.mirror)
     } else {
         let a = Alignment { mirror: Mirror::None, rotation: Rotation::None, shift: Pos::ZERO, from: actual.area };
         (actual.clone(), a)
     };
-    let actual = turned.moved_to(turned.area.min + alignment.shift);
+    let actual = laid.moved_to(laid.area.min + alignment.shift);
     let mut verdicts = Verdicts::new(expected, &actual);
     let mut found = Vec::new();
     let mut push = |fault, at, what| found.push(Difference { fault, at, actual_at: alignment.to_actual(at), what });
@@ -350,6 +350,37 @@ pub fn compare(expected: &Volume, actual: &Volume, opts: &Options) -> Comparison
     Comparison { alignment, same, passing, groups: group(found) }
 }
 
+/// The build mirrored, then turned, with its lowest corner where it was.
+pub(crate) fn turned(v: &Volume, rotation: Rotation, mirror: Mirror) -> Volume {
+    let turn = |p: Pos| rotation.pos(mirror.pos(p));
+    let low = Area::new(turn(v.area.min), turn(v.area.max)).min;
+    let to = |p: Pos| turn(p) - low + v.area.min;
+    let palette: Vec<BlockState> = v.palette.iter().map(|s| rotate_state(&mirror_state(s, mirror), rotation)).collect();
+    let mut out = Volume::new(Area::new(to(v.area.min), to(v.area.max)));
+    for (p, &i) in v.area.iter().zip(&v.blocks).filter(|(_, i)| !v.palette[**i as usize].is_air()) {
+        out.set(to(p), palette[i as usize].clone());
+    }
+    out.block_entities = v.block_entities.iter().map(|(p, n)| (to(*p), n.clone())).collect();
+    for e in &v.entities {
+        let cell = Pos::new(e.pos[0].floor() as i32, e.pos[1].floor() as i32, e.pos[2].floor() as i32);
+        // Where in its block it stands turns about the block's middle.
+        let (x, z) = (e.pos[0] - cell.x as f64 - 0.5, e.pos[2] - cell.z as f64 - 0.5);
+        let x = if mirror == Mirror::X { -x } else { x };
+        let z = if mirror == Mirror::Z { -z } else { z };
+        let (x, z) = match rotation {
+            Rotation::None => (x, z),
+            Rotation::Cw90 => (-z, x),
+            Rotation::Cw180 => (-x, -z),
+            Rotation::Ccw90 => (z, -x),
+        };
+        let at = to(cell);
+        let mut e = e.clone();
+        e.pos = [at.x as f64 + 0.5 + x, e.pos[1], at.z as f64 + 0.5 + z];
+        out.entities.push(e);
+    }
+    out
+}
+
 /// Finds the turn and move that lay `actual` over `expected` with the most blocks the same.
 ///
 /// Blocks of the same kind vote for the move between them, the rarest kinds first; the moves with
@@ -363,10 +394,10 @@ fn align(expected: &Volume, solid: &[(Pos, u32)], actual: &Volume, mirror: bool)
             break;
         }
         for rotation in [Rotation::None, Rotation::Cw90, Rotation::Cw180, Rotation::Ccw90] {
-            let turned = transform_volume(actual, rotation, mirror);
+            let laid = turned(actual, rotation, mirror);
             let mut top: Option<(i64, Pos)> = None;
-            let mut verdicts = Verdicts::new(expected, &turned);
-            for shift in moves(expected, solid, &turned) {
+            let mut verdicts = Verdicts::new(expected, &laid);
+            for shift in moves(expected, solid, &laid) {
                 let score = score(&mut verdicts, solid, shift);
                 if top.is_none_or(|t| score > t.0) {
                     top = Some((score, shift));
@@ -377,15 +408,15 @@ fn align(expected: &Volume, solid: &[(Pos, u32)], actual: &Volume, mirror: bool)
             }
             let Some((score, shift)) = top else { continue };
             if best.as_ref().is_none_or(|b| score > b.0) {
-                best = Some((score, turned, Alignment { mirror, rotation, shift, from: actual.area }));
+                best = Some((score, laid, Alignment { mirror, rotation, shift, from: actual.area }));
             }
             if score == perfect {
                 break;
             }
         }
     }
-    let (_, turned, alignment) = best.expect("at least one turn is tried");
-    (turned, alignment)
+    let (_, laid, alignment) = best.expect("at least one turn is tried");
+    (laid, alignment)
 }
 
 const FITS: i64 = 3;
@@ -682,7 +713,7 @@ mod tests {
         for (rotation, mirror) in
             [(Rotation::Cw90, Mirror::None), (Rotation::Cw180, Mirror::None), (Rotation::Ccw90, Mirror::X)]
         {
-            let mut b = transform_volume(&a, rotation, mirror).moved_to(Pos::new(100, 64, -30));
+            let mut b = turned(&a, rotation, mirror).moved_to(Pos::new(100, 64, -30));
             // One block of it is wrong, and a world has ground around it.
             let at = b.solid().find(|(_, s)| s.is("slime_block")).unwrap().0;
             b.set(at, s("honey_block"));
@@ -695,6 +726,24 @@ mod tests {
             let found: Vec<_> = c.differences().map(|d| (d.at, d.actual_at, d.fault)).collect();
             assert_eq!(found, [(Pos::new(4, 1, 0), at, Fault::Wrong)], "{rotation:?} {mirror:?}\n{}", c.text(9));
         }
+    }
+
+    #[test]
+    fn a_frame_turned_with_its_wall_is_the_same_frame() {
+        let mut a = machine();
+        let frame = |item: &str| {
+            let nbt = from_snbt(&format!(r#"{{Item:{{id:"minecraft:{item}",count:1}}}}"#)).ok();
+            Entity { id: "item_frame".into(), pos: [5.5, 1.5, 3.03], uuid: None, nbt }
+        };
+        a.entities.push(frame("clock"));
+        let b = turned(&a, Rotation::Cw90, Mirror::None);
+        let c = compare(&a, &b, &Options::default());
+        assert!(c.is_same(), "{}", c.text(9));
+        a.entities[0] = frame("compass");
+        let c = compare(&a, &b, &Options::default());
+        assert_eq!(c.count(Fault::Contents), 1, "{}", c.text(9));
+        a.entities.clear();
+        assert_eq!(compare(&a, &b, &Options::default()).count(Fault::Extra), 1);
     }
 
     #[test]
