@@ -130,6 +130,16 @@ fn mixed_color(sim: &mut Sim, a: u8, b: u8) -> u8 {
 }
 
 impl MobKind for Sheep {
+    /// `Sheep.getColor`.
+    fn sheep_color(&self, sim: &Sim, i: usize) -> Option<i32> {
+        Some(ext(sim, i).color as i32)
+    }
+
+    /// `Sheep.setColor`.
+    fn set_sheep_color(&self, sim: &mut Sim, i: usize, color: i32) {
+        ext_mut(sim, i).color = color as u8;
+    }
+
     /// `Sheep.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let float = FloatGoal::new(sim, i);

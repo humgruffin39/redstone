@@ -1271,10 +1271,14 @@ impl Sim {
                 Some(x) => self.ctx_int(&x, cx),
                 None => Ok(0),
             },
-            "score" | "storage" => {
-                cx.unknown.push(format!("the number provider {}, read from the server", short(obj_type(v))));
-                self.ctx_int(&field("fallback"), cx)
-            }
+            "score" => match self.provided_score(v, cx) {
+                Some(n) => Ok(n),
+                None => self.ctx_int(&field("fallback"), cx),
+            },
+            "storage" => match self.stored_number(v).map(|n| n.0) {
+                Some(n) => Ok(n),
+                None => self.ctx_int(&field("fallback"), cx),
+            },
             // `EnvironmentAttributeValue`: only integer attributes, none of which the simulator
             // copies.
             "environment_attribute" => {
@@ -1286,6 +1290,41 @@ impl Sim {
                 Ok(0)
             }
         }
+    }
+
+    /// `ScoreboardValue.getScoreInfo`: the score of the holder `target` names, if it has one.
+    fn provided_score(&self, v: &Value, cx: &mut Ctx) -> Option<i32> {
+        let target = v.get("target")?;
+        let who = match target.get("name").and_then(Value::as_str) {
+            // `FixedScoreboardNameProvider`.
+            Some(name) => name.to_string(),
+            // `ContextScoreboardNameProvider`, also written as the bare entity target.
+            None => {
+                let entity = target.as_str().or_else(|| target.get("target").and_then(Value::as_str))?;
+                self.scoreboard_name(self.loot_entity(entity, cx)?)
+            }
+        };
+        self.scoreboard.score(&who, v.get("score").and_then(Value::as_str)?)
+    }
+
+    /// `StoredNumberAccess.getNumericTag` as `intValue` and `floatValue`: the one number the path
+    /// finds in the command storage.
+    fn stored_number(&self, v: &Value) -> Option<(i32, f32)> {
+        let id = v.get("storage").and_then(Value::as_str)?;
+        let id = if id.contains(':') { id.to_string() } else { format!("minecraft:{id}") };
+        let path = rdk_core::nbt_path::NbtPath::parse(v.get("path").and_then(Value::as_str)?).ok()?;
+        let found = path.get(self.command_storage(&id)?).ok()?;
+        let [n] = found.as_slice() else { return None };
+        Some(match *n {
+            Nbt::Byte(n) => (n as i32, n as f32),
+            Nbt::Short(n) => (n as i32, n as f32),
+            Nbt::Int(n) => (n, n as f32),
+            Nbt::Long(n) => (n as i32, n as f32),
+            // `FloatTag.box().intValue()` is Java's cast, which saturates as Rust's does.
+            Nbt::Float(n) => (n as i32, n),
+            Nbt::Double(n) => (n as i32, n as f32),
+            _ => return None,
+        })
     }
 
     /// `ContextFloatProvider.getFloatUnsafe`; `Err` where the game throws.
@@ -1390,10 +1429,10 @@ impl Sim {
                 Some(x) => self.ctx_float(&x, cx),
                 None => Ok(0.0),
             },
-            "score" | "storage" => {
-                cx.unknown.push(format!("the number provider {}, read from the server", short(obj_type(v))));
-                self.ctx_float(&field("fallback"), cx)
-            }
+            "storage" => match self.stored_number(v).map(|n| n.1) {
+                Some(n) => Ok(n),
+                None => self.ctx_float(&field("fallback"), cx),
+            },
             other => {
                 cx.unknown.push(format!("the number provider {other}"));
                 Ok(0.0)

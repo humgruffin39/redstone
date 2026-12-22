@@ -1,0 +1,258 @@
+//! Methods single types override (`canRide`, `isFlapping`, `decreaseAirSupply`, `canFallInLove`,
+//! `thunderHit`, `hurtArmor`), and the numbers loot reads from scores and command storage.
+//! Expected values are worked out from the game's Java, not recorded from a running game.
+
+use rdk_core::data::GameData;
+use rdk_core::nbt::Nbt;
+use rdk_core::{BlockState, Pos};
+use rdk_sim::world::Stack;
+use rdk_sim::{EntityKind, MobOptions, PlayerOptions, Rules, Sim, Slot};
+use std::sync::{Arc, OnceLock};
+
+fn data() -> Arc<GameData> {
+    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
+    DATA.get_or_init(|| {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
+        Arc::new(GameData::from_json(&text).expect("game data"))
+    })
+    .clone()
+}
+
+/// A stone floor from -8 to 8 at y 0, with no random ticks.
+fn sim() -> Sim {
+    let mut rules = Rules::detect(&data());
+    rules.random_tick_speed = 0;
+    let mut sim = Sim::new(data(), rules);
+    sim.seed(5);
+    fill(&mut sim, (-8, 0, -8), (8, 0, 8), "stone");
+    sim
+}
+
+fn fill(sim: &mut Sim, from: (i32, i32, i32), to: (i32, i32, i32), text: &str) {
+    let s = sim.data().id_of(&BlockState::parse(text).unwrap()).unwrap();
+    for x in from.0..=to.0 {
+        for y in from.1..=to.1 {
+            for z in from.2..=to.2 {
+                sim.put(Pos::new(x, y, z), s);
+            }
+        }
+    }
+}
+
+fn mob(sim: &mut Sim, id: &str, at: [f64; 3], no_ai: bool) -> u64 {
+    sim.summon_mob(id, at, &MobOptions { reason: None, no_ai, ..Default::default() }).expect("a mob")
+}
+
+fn stack(item: &str) -> Stack {
+    Stack { item: format!("minecraft:{item}"), count: 1, max: 64, components: None }
+}
+
+fn field(sim: &Sim, uid: u64, key: &str) -> Option<Nbt> {
+    match sim.entity_data(uid) {
+        Some(Nbt::Compound(m)) => m.get(key).cloned(),
+        _ => None,
+    }
+}
+
+fn command(sim: &mut Sim, text: &str) {
+    let said = sim.run_command(Pos::new(0, 1, 0), text);
+    assert!(said.is_empty(), "{text}: {said:?}");
+}
+
+/// `IronGolem.decreaseAirSupply` gives back what it was given; a pig drowns meanwhile.
+#[test]
+fn an_iron_golem_does_not_drown() {
+    let mut s = sim();
+    fill(&mut s, (-3, 1, -3), (3, 7, 3), "stone");
+    fill(&mut s, (-2, 1, -2), (2, 6, 2), "water");
+    let golem = mob(&mut s, "iron_golem", [1.0, 1.0, 1.0], true);
+    let pig = mob(&mut s, "pig", [-1.0, 1.0, -1.0], true);
+    s.run(900);
+    assert_eq!(field(&s, golem, "Air"), Some(Nbt::Short(300)));
+    assert_eq!(s.living_by_id(golem).unwrap().health, 100.0);
+    assert!(s.living_by_id(pig).is_none_or(|l| l.health <= 0.0), "the pig drowns");
+}
+
+/// `WitherBoss.canRide` and `EnderDragon.canRide` are false.
+#[test]
+fn bosses_ride_nothing() {
+    for (id, rides) in [("pig", true), ("wither", false), ("ender_dragon", false)] {
+        let mut s = sim();
+        let camel = mob(&mut s, "camel", [0.5, 1.0, 0.5], true);
+        let m = mob(&mut s, id, [0.5, 1.0, 0.5], true);
+        assert_eq!(s.start_riding(m, camel), rides, "{id}");
+    }
+}
+
+/// `Allay`, `Bee` and `Parrot` have their own `isFlapping`: a `flap` a sculk sensor hears as they
+/// move over air.
+#[test]
+fn small_fliers_flap() {
+    for id in ["allay", "bee", "parrot"] {
+        let mut s = sim();
+        fill(&mut s, (0, 1, 0), (0, 1, 0), "sculk_sensor");
+        mob(&mut s, id, [0.5, 6.0, 0.5], false);
+        let heard = (0..30).any(|_| {
+            s.run(1);
+            s.data().get(s.get(Pos::new(0, 1, 0)), "sculk_sensor_phase") == Some("active")
+        });
+        assert!(heard, "{id}");
+    }
+}
+
+/// `canFallInLove`: a turtle with an egg, a scared armadillo and any happy ghast refuse.
+#[test]
+fn some_animals_take_food_but_not_love() {
+    let cases = [
+        ("turtle", "seagrass", "{has_egg:0b}", true),
+        ("turtle", "seagrass", "{has_egg:1b}", false),
+        ("armadillo", "spider_eye", "{state:\"idle\"}", true),
+        ("armadillo", "spider_eye", "{state:\"scared\"}", false),
+        ("happy_ghast", "snowball", "{}", false),
+    ];
+    for (id, food, tag, loves) in cases {
+        let mut s = sim();
+        command(&mut s, &format!("summon {id} 0.5 1 0.5 {tag}"));
+        let m = s.entities().iter().find(|e| e.alive).expect("the animal").uid;
+        let p = s.add_player([2.5, 1.0, 0.5], &PlayerOptions { main_hand: Some(stack(food)), ..Default::default() });
+        s.interact_mob(m, p, Slot::MainHand);
+        let love = matches!(field(&s, m, "InLove"), Some(Nbt::Int(n)) if n > 0);
+        assert_eq!(love, loves, "{id} {tag}");
+    }
+}
+
+/// `Evoker.EvokerWololoSpellGoal`: with no target it turns a blue sheep red, and leaves others.
+#[test]
+fn an_evoker_turns_a_blue_sheep_red() {
+    for (color, after) in [("blue", 14), ("green", 13)] {
+        let mut s = sim();
+        mob(&mut s, "evoker", [0.5, 1.0, 0.5], false);
+        let sheep = mob(&mut s, "sheep", [3.5, 1.0, 0.5], true);
+        assert!(s.set_sheep_wool(sheep, color, false));
+        s.run(200);
+        assert_eq!(field(&s, sheep, "Color"), Some(Nbt::Byte(after)), "{color}");
+    }
+}
+
+/// `Cushion.thunderHit` breaks it, and its item, invulnerable for 20 ticks, outlives the bolt;
+/// `ArmorStand.thunderHit` does nothing.
+#[test]
+fn lightning_breaks_a_cushion_and_spares_its_item() {
+    let mut s = sim();
+    command(&mut s, "gamerule fire_spread_radius_around_player 0");
+    command(&mut s, "summon armor_stand 1.5 1 0.5");
+    let stand = s.entities().last().unwrap().uid;
+    let cushion = s.summon_cushion([-0.5, 1.0, 0.5], "white").expect("a cushion");
+    s.summon_lightning([0.5, 1.0, 0.5], false);
+    s.run(3);
+    assert!(s.entity_index(stand).is_some_and(|i| s.entities()[i].alive));
+    assert_eq!(field(&s, stand, "Fire"), Some(Nbt::Short(0)));
+    assert!(s.entity_index(cushion).is_none_or(|i| !s.entities()[i].alive));
+    let dropped = s
+        .entities()
+        .iter()
+        .filter(|e| {
+            e.alive && matches!(&e.kind, EntityKind::Item { stack, .. } if stack.item == "minecraft:white_cushion")
+        })
+        .count();
+    assert_eq!(dropped, 1);
+}
+
+/// How worn the item in `slot` is.
+fn wear(sim: &Sim, uid: u64, slot: Slot) -> Option<i32> {
+    let st = sim.living_by_id(uid)?.item(slot)?;
+    let c =
+        st.components.as_deref().map_or(Nbt::Compound(Default::default()), |c| rdk_core::nbt::from_snbt(c).unwrap());
+    match rdk_core::nbt::path(&c, &["minecraft:damage"]) {
+        Some(Nbt::Int(n)) => Some(*n),
+        _ => Some(0),
+    }
+}
+
+/// `Player.hurtArmor`: each piece wears by a quarter of the damage, at least 1, unless the damage
+/// passes armor by, the item resists it or never wears when hurt (an elytra).
+#[test]
+fn a_hurt_players_armor_wears() {
+    let cases = [
+        ("mob_attack", 12, "iron_helmet", "iron_chestplate", (3, 3)),
+        ("mob_attack", 1, "iron_helmet", "elytra", (1, 0)),
+        ("magic", 12, "iron_helmet", "iron_chestplate", (0, 0)),
+        ("lava", 4, "netherite_helmet", "iron_chestplate", (0, 1)),
+        // `Player.hurtHelmet` as well: 8 / 4, then three quarters of 8 over 4.
+        ("falling_anvil", 8, "iron_helmet", "iron_chestplate", (3, 1)),
+    ];
+    for (kind, amount, head, chest, want) in cases {
+        let mut s = sim();
+        let p = s.add_player([0.5, 1.0, 0.5], &PlayerOptions::default());
+        let l = s.living_by_id_mut(p).unwrap();
+        l.equipment[Slot::Head as usize] = Some(stack(head));
+        l.equipment[Slot::Chest as usize] = Some(stack(chest));
+        s.run(2);
+        command(&mut s, &format!("damage @a[limit=1] {amount} minecraft:{kind}"));
+        assert_eq!((wear(&s, p, Slot::Head), wear(&s, p, Slot::Chest)), (Some(want.0), Some(want.1)), "{kind}");
+    }
+}
+
+/// `ScoreboardValue` and `StorageValue`: the number, or the fallback when there is none, the path
+/// finds several or it finds no number.
+#[test]
+fn loot_numbers_come_from_scores_and_storage() {
+    let mut s = sim();
+    command(&mut s, "scoreboard objectives add o dummy");
+    command(&mut s, "scoreboard players set #a o 7");
+    command(&mut s, "data merge storage rdk:s {n:5.9d,l:[1,2],t:\"x\"}");
+    let score = |who: &str| {
+        format!(
+            "{{type:\"minecraft:score\",target:{{type:\"minecraft:fixed\",name:\"{who}\"}},score:\"o\",fallback:3}}"
+        )
+    };
+    let stored = |path: &str| format!("{{type:\"minecraft:storage\",storage:\"rdk:s\",path:\"{path}\",fallback:3}}");
+    // `floatValue` of a stored double, which `intValue` cuts to 5.
+    let float = stored("n");
+    command(
+        &mut s,
+        &format!(
+            "execute if predicate {{type:\"minecraft:float_value_check\",value:{float},test:{{min:5.8,max:6.0}}}} run scoreboard players set #f o 1"
+        ),
+    );
+    assert_eq!(s.score("#f", "o"), Some(1));
+    let cases = [
+        (score("#a"), 7),
+        (score("#b"), 3),
+        (stored("n"), 5),
+        (stored("l[]"), 3),
+        (stored("l[1]"), 2),
+        (stored("t"), 3),
+    ];
+    for (value, want) in cases {
+        for (range, passes) in [(want, true), (want + 1, false)] {
+            command(&mut s, "scoreboard players set #r o 0");
+            s.run_command(
+                Pos::new(0, 1, 0),
+                &format!("execute if predicate {{type:\"minecraft:int_value_check\",value:{value},test:{range}}} run scoreboard players set #r o 1"),
+            );
+            assert_eq!(s.score("#r", "o"), Some(passes as i32), "{value} against {range}");
+        }
+    }
+}
+
+/// `Strider.nextStep`, `SkeletonHorse.getWaterSlowDown`, `ZombieHorse.sunProtectionSlot`,
+/// `Pillager.getPreferredWeaponType` and `Llama.getStrength`.
+#[test]
+fn single_types_have_their_own_constants() {
+    let mut s = sim();
+    let mut at = |id: &str| {
+        let u = mob(&mut s, id, [0.5, 1.0, 0.5], true);
+        s.entity_index(u).unwrap()
+    };
+    let (strider, bones, zombie, pillager) = (at("strider"), at("skeleton_horse"), at("zombie_horse"), at("pillager"));
+    assert_eq!(s.mob_kind(strider).next_step(&s, strider), 0.6);
+    assert_eq!(s.mob_kind(bones).water_slow_down(), 0.96);
+    assert_eq!(s.mob_kind(bones).sun_protection_slot(), Slot::Head);
+    assert_eq!(s.mob_kind(zombie).sun_protection_slot(), Slot::Body);
+    assert_eq!(s.mob_kind(pillager).preferred_weapon_tag(&s, pillager), Some("minecraft:pillager_preferred_weapons"));
+    command(&mut s, "summon llama 4 1 4 {Strength:4}");
+    let llama = s.entities().len() - 1;
+    assert_eq!(s.mob_kind(llama).llama_strength(&s, llama), 4);
+}

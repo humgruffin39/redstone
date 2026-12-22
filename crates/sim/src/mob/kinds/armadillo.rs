@@ -319,6 +319,11 @@ impl Sim {
 }
 
 impl MobKind for Armadillo {
+    /// `Armadillo.canFallInLove`: not while scared.
+    fn can_fall_in_love(&self, sim: &Sim, i: usize) -> bool {
+        sim.mob(i).in_love <= 0 && !is_scared(sim, i)
+    }
+
     /// `Armadillo.mobInteract`: a brush takes a scute off a grown armadillo; a scared one turns
     /// every other click away; else `Animal`'s.
     fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {

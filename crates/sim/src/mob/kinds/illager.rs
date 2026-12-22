@@ -42,6 +42,11 @@ fn illager_start_goals(sim: &mut Sim, i: usize, avoid_walk: f64, avoid_sprint: f
 }
 
 impl MobKind for Pillager {
+    /// `Pillager.getPreferredWeaponType`.
+    fn preferred_weapon_tag(&self, _sim: &Sim, _i: usize) -> Option<&'static str> {
+        Some("minecraft:pillager_preferred_weapons")
+    }
+
     /// `Pillager.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         illager_start_goals(sim, i, 1.0, 1.2);

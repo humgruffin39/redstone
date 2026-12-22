@@ -244,7 +244,9 @@ impl Sim {
     /// `PiercingWeapon.canHitEntity`.
     fn can_be_stabbed(&self, i: usize, j: usize) -> bool {
         let e = &self.entities[j];
-        let invulnerable = self.is_living(j) && self.living(j).invulnerable && !self.sulfur_is_primed(j);
+        // `isInvulnerableToPiercingWeapon`.
+        let invulnerable =
+            (e.invulnerable || self.is_living(j) && self.living(j).invulnerable) && !self.sulfur_is_primed(j);
         if invulnerable || !e.alive {
             return false;
         }

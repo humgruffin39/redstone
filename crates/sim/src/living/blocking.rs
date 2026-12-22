@@ -82,7 +82,7 @@ impl Sim {
     }
 
     /// Whether the damage type `kind` is in a damage type holder set (a tag or ids).
-    fn damage_type_in_set(&self, set: &Value, kind: &str) -> bool {
+    pub(crate) fn damage_type_in_set(&self, set: &Value, kind: &str) -> bool {
         self.holder_list(Some(set), "minecraft:damage_type").iter().any(|id| id == kind)
     }
 

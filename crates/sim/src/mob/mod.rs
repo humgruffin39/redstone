@@ -862,6 +862,11 @@ pub trait MobKind: Debug + Sync {
         (current + 4).min(self.max_air_supply())
     }
 
+    /// The type's own `decreaseAirSupply`, in place of `LivingEntity`'s and its draw.
+    fn decrease_air_supply(&self, _current: i32) -> Option<i32> {
+        None
+    }
+
     // The hooks below are for types that override `LivingEntity` or `Entity` methods rather
     // than `Mob` ones (the dragon, shulkers, phantoms, vexes, bats).
 
@@ -1360,10 +1365,7 @@ pub trait MobKind: Debug + Sync {
     }
 
     /// `Sheep.setColor` with a `DyeColor` id.
-    fn set_sheep_color(&self, sim: &mut Sim, i: usize, _color: i32) {
-        let p = sim.entities[i].block_pos();
-        sim.note(p, "a sheep's colour is not copied");
-    }
+    fn set_sheep_color(&self, _sim: &mut Sim, _i: usize, _color: i32) {}
 }
 
 /// Options for [`Sim::summon_mob`].

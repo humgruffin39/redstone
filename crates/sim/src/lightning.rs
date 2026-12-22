@@ -89,7 +89,12 @@ impl Sim {
                     kind.thunder_hit(self, j, bolt)
                 };
                 if !handled {
-                    self.thunder_hit(j);
+                    match &self.entities[j].kind {
+                        // `ArmorStand.thunderHit`: nothing.
+                        EntityKind::Living(l) if l.armor_stand.is_some() => {}
+                        EntityKind::Attached(_) => self.attached_thunder_hit(j, bolt),
+                        _ => self.thunder_hit(j),
+                    }
                 }
             }
             if let EntityKind::LightningBolt { struck, .. } = &mut self.entities[i].kind {

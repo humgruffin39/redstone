@@ -146,6 +146,11 @@ impl Sim {
 }
 
 impl MobKind for IronGolem {
+    /// `IronGolem.decreaseAirSupply`: it never runs out of air.
+    fn decrease_air_supply(&self, current: i32) -> Option<i32> {
+        Some(current)
+    }
+
     /// `IronGolem.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let angry: crate::mob::sensing::TargetSelector = |sim, me, t| me.is_some_and(|m| sim.neutral_angry_at(m, t));

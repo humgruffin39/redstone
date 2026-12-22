@@ -723,6 +723,21 @@ impl Sim {
         self.game_event(GameEvent::EntityDie, at, Context::of(Some(by.unwrap_or(me)), None));
     }
 
+    /// `BlockAttachedEntity.thunderHit` does nothing; `Cushion.thunderHit` breaks the cushion, whose
+    /// item the bolt then spares (`setInvulnerableTime(20)`).
+    pub(crate) fn attached_thunder_hit(&mut self, i: usize, bolt: u64) {
+        if !matches!(self.attached(i).kind, AttachedKind::Cushion { .. }) || !self.entities[i].alive {
+            return;
+        }
+        let by = Some(Source::Entity(bolt));
+        self.attached_kill(i, by);
+        let before = self.entities.len();
+        self.attached_drop(i, by);
+        for e in &mut self.entities[before..] {
+            e.invulnerable_time = 20;
+        }
+    }
+
     /// `ItemFrame.removeFramedMap`.
     fn remove_framed_map(&mut self, i: usize, st: &Stack) {
         if has_component(st, "minecraft:map_id") {

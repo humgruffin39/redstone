@@ -166,6 +166,11 @@ impl Goal for WitherDoNothingGoal {
 }
 
 impl MobKind for Wither {
+    /// `WitherBoss.canRide`: never.
+    fn can_ride(&self) -> bool {
+        false
+    }
+
     /// `WitherBoss.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let selector: TargetSelector = |sim, _, j| living_entity_selector(sim, j);

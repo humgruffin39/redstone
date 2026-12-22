@@ -1297,6 +1297,21 @@ impl Equine {
 }
 
 impl MobKind for Equine {
+    /// `Llama.getStrength`.
+    fn llama_strength(&self, sim: &Sim, i: usize) -> i32 {
+        ext(sim, i).strength
+    }
+
+    /// `ZombieHorse.sunProtectionSlot`: its armour shades it.
+    fn sun_protection_slot(&self) -> Slot {
+        if self.0 == EquineType::ZombieHorse { Slot::Body } else { Slot::Head }
+    }
+
+    /// `SkeletonHorse.getWaterSlowDown`.
+    fn water_slow_down(&self) -> f32 {
+        if self.0 == EquineType::SkeletonHorse { 0.96 } else { 0.8 }
+    }
+
     /// `AbstractHorse.isPushable`: while nobody rides it, wherever it stands.
     fn pushable(&self, _m: &crate::mob::MobState, ridden: bool, _base: bool) -> bool {
         !ridden

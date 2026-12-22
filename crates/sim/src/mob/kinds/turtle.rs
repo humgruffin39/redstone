@@ -84,6 +84,11 @@ fn bottom_center(p: Pos) -> [f64; 3] {
 }
 
 impl MobKind for Turtle {
+    /// `Turtle.canFallInLove`: not with an egg to lay.
+    fn can_fall_in_love(&self, sim: &Sim, i: usize) -> bool {
+        sim.mob(i).in_love <= 0 && !ext(sim, i).has_egg
+    }
+
     /// `Turtle.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let g = &mut sim.mob_mut(i).goals;

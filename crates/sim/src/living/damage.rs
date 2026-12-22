@@ -7,6 +7,8 @@ use crate::Sim;
 use crate::entity::EntityKind;
 use crate::loot::LootParams;
 use crate::vibration::{Context, GameEvent, Source};
+use crate::world::Stack;
+use serde_json::Value;
 
 /// Every damage type of `DamageTypes`.
 const DAMAGE_TYPES: &[&str] = &[
@@ -186,7 +188,10 @@ impl Sim {
             damage *= 5.0;
         }
         if src.is("minecraft:damages_helmet") && self.living(i).item(Slot::Head).is_some() {
-            // `hurtHelmet` wears nothing for a plain `LivingEntity`.
+            // `hurtHelmet`, which only `Player` has.
+            if self.is_player(i) {
+                self.hurt_equipment(i, src, damage, &[Slot::Head]);
+            }
             damage *= 0.75;
         }
         if damage.is_nan() || damage.is_infinite() {
@@ -386,6 +391,55 @@ impl Sim {
         }
     }
 
+    /// `hurtArmor`: a player's armor wears, and a horse's or wolf's; no other type's does.
+    fn hurt_armor(&mut self, i: usize, src: &DamageSource, damage: f32) {
+        if self.is_player(i) {
+            self.hurt_equipment(i, src, damage, &[Slot::Feet, Slot::Legs, Slot::Chest, Slot::Head]);
+        } else if matches!(self.living(i).id.as_str(), "minecraft:horse" | "minecraft:wolf") {
+            self.hurt_equipment(i, src, damage, &[Slot::Body]);
+        }
+    }
+
+    /// `doHurtEquipment`: each item in `slots` that wears when its wearer is hurt and can be hurt
+    /// by `src` wears by a quarter of the damage, at least 1.
+    fn hurt_equipment(&mut self, i: usize, src: &DamageSource, damage: f32, slots: &[Slot]) {
+        // `processDurabilityChange`: nothing wears for `hasInfiniteMaterials`.
+        if damage <= 0.0 || self.is_creative(i) {
+            return;
+        }
+        let wear = (damage / 4.0f32).max(1.0) as i32;
+        for &slot in slots {
+            let Some(st) = self.living(i).item(slot).filter(|s| s.count > 0).cloned() else { continue };
+            if self.wears_when_hurt(&st) && self.can_be_hurt_by(&st, src) {
+                self.mob_hurt_equipment(i, slot, wear);
+            }
+        }
+    }
+
+    /// `Equippable.damageOnHurt` of the stack; false without the component. The game data leaves
+    /// out the defaults of the items: an elytra and the armor of horses and nautiluses do not wear.
+    fn wears_when_hurt(&self, st: &Stack) -> bool {
+        match self.item_component(st, "minecraft:equippable") {
+            Some(c) => c.get("damage_on_hurt").and_then(Value::as_bool).unwrap_or(true),
+            None if super::blocking::component_removed(st, "minecraft:equippable") => false,
+            None => {
+                crate::mob::equipment::equippable_slot(&st.item).is_some()
+                    && st.item != "minecraft:elytra"
+                    && !st.item.ends_with("_horse_armor")
+                    && !st.item.ends_with("_nautilus_armor")
+            }
+        }
+    }
+
+    /// `ItemStack.canBeHurtBy`: not by a damage type its `DAMAGE_RESISTANT` component names.
+    fn can_be_hurt_by(&self, st: &Stack, src: &DamageSource) -> bool {
+        match self.item_component(st, "minecraft:damage_resistant") {
+            Some(c) => !c.get("types").is_some_and(|set| self.damage_type_in_set(set, src.kind)),
+            None if super::blocking::component_removed(st, "minecraft:damage_resistant") => true,
+            None => !self.p.data.item(&st.item).is_some_and(|it| it.resists.iter().any(|r| r == src.kind)),
+        }
+    }
+
     /// `LivingEntity.actuallyHurt`.
     fn living_actually_hurt(&mut self, i: usize, src: &DamageSource, damage: f32) {
         if self.living_invulnerable_to(i, src) {
@@ -394,6 +448,7 @@ impl Sim {
         let mut dmg = damage;
         // `getDamageAfterArmorAbsorb`.
         if !src.is("minecraft:bypasses_armor") {
+            self.hurt_armor(i, src, dmg);
             let l = self.living(i);
             let armor = l.attributes.value("minecraft:armor").floor() as i32 as f32;
             let toughness = l.attributes.value("minecraft:armor_toughness") as f32;

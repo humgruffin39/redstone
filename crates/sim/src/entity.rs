@@ -840,9 +840,11 @@ impl Sim {
                 (can_be_collided_with(other, Some(me)) || self.pushable(other)) && !self.same_vehicle_e(me, other)
             }
             EntityKind::WindCharge { .. } => {
-                !matches!(other.kind, EntityKind::WindCharge { .. }) && can_be_collided_with(other, Some(me))
+                !matches!(other.kind, EntityKind::WindCharge { .. })
+                    && can_be_collided_with(other, Some(me))
+                    && !self.same_vehicle_e(me, other)
             }
-            _ => can_be_collided_with(other, Some(me)),
+            _ => can_be_collided_with(other, Some(me)) && !self.same_vehicle_e(me, other),
         }
     }
 

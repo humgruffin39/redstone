@@ -590,6 +590,11 @@ fn bee_food(sim: &Sim, st: &Stack) -> bool {
 pub struct Bee;
 
 impl MobKind for Bee {
+    /// `Bee.isFlapping`: in flight, each `TICKS_PER_FLAP` (`Mth.ceil(1.4959966F)`) ticks.
+    fn is_flapping(&self, sim: &Sim, i: usize) -> bool {
+        !sim.entities[i].on_ground && (sim.entities[i].ticks as i32) % 2 == 0
+    }
+
     /// `Bee.registerGoals`. The two validating goals draw their cooldowns as they are made.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         // RANDOM: `Mth.nextInt(Bee.this.random, 20, 40)`, `ValidateHiveGoal`'s cooldown.

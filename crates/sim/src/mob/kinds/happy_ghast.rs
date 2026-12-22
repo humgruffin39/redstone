@@ -185,6 +185,11 @@ fn happy_ghast_tempts(sim: &Sim, me: usize, stack: &crate::world::Stack) -> bool
 }
 
 impl MobKind for HappyGhast {
+    /// `HappyGhast.canFallInLove`: never.
+    fn can_fall_in_love(&self, _sim: &Sim, _i: usize) -> bool {
+        false
+    }
+
     /// `HappyGhast.HappyGhastBodyRotationControl.clientTick`: ridden, the head and body first
     /// turn the way it faces.
     fn body_tick(&self, sim: &mut Sim, i: usize) {

@@ -139,6 +139,11 @@ impl Goal for StriderGoToLavaGoal {
 }
 
 impl MobKind for Strider {
+    /// `Strider.nextStep`.
+    fn next_step(&self, sim: &Sim, i: usize) -> f32 {
+        sim.entities[i].move_dist + 0.6
+    }
+
     /// `Strider.canUseSlot`: the saddle only alive and grown.
     fn can_use_slot(&self, sim: &Sim, i: usize, slot: Slot) -> bool {
         slot != Slot::Saddle || sim.is_alive(i) && !sim.living(i).is_baby()

@@ -390,6 +390,11 @@ impl Sim {
 
     /// `decreaseAirSupply`: respiration's oxygen bonus may spare a breath.
     fn decrease_air(&mut self, i: usize) -> i32 {
+        if self.is_mob(i)
+            && let Some(air) = self.mob_kind(i).decrease_air_supply(self.living(i).air)
+        {
+            return air;
+        }
         let l = self.living(i);
         let air = l.air;
         let bonus = l.attributes.value("minecraft:oxygen_bonus");

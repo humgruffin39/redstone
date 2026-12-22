@@ -1534,6 +1534,11 @@ fn dragon_reconstruct(nodes: &[Node], to: usize, last: Option<Node>) -> Path {
 }
 
 impl MobKind for EnderDragon {
+    /// `EnderDragon.canRide`: never.
+    fn can_ride(&self) -> bool {
+        false
+    }
+
     fn new_ext(&self) -> Option<Box<dyn MobExt>> {
         Some(Box::new(DragonExt {
             parts: Vec::new(),

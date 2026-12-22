@@ -79,6 +79,9 @@ pub struct ParrotExt {
     pub ride_cooldown_counter: i32,
     pub flap_speed: f32,
     pub flapping: f32,
+    /// `Entity.flyDist` and `Parrot.nextFlap`.
+    pub fly_dist: f32,
+    pub next_flap: f32,
 }
 
 impl MobExt for ParrotExt {
@@ -246,6 +249,22 @@ fn parrot_food(sim: &Sim, s: &Stack) -> bool {
 }
 
 impl MobKind for Parrot {
+    fn add_fly_dist(&self, sim: &mut Sim, i: usize, moved: f32) {
+        ext_mut(sim, i).fly_dist += moved;
+    }
+
+    /// `Parrot.isFlapping`.
+    fn is_flapping(&self, sim: &Sim, i: usize) -> bool {
+        let e = ext(sim, i);
+        e.fly_dist > e.next_flap
+    }
+
+    /// `Parrot.onFlap`: the sound, and when the next one comes.
+    fn on_flap(&self, sim: &mut Sim, i: usize) {
+        let e = ext_mut(sim, i);
+        e.next_flap = e.fly_dist + e.flap_speed / 2.0;
+    }
+
     /// `canBeABaby`: never.
     fn can_be_a_baby(&self) -> bool {
         false
@@ -303,7 +322,7 @@ impl MobKind for Parrot {
     }
 
     fn new_ext(&self) -> Option<Box<dyn MobExt>> {
-        Some(Box::new(ParrotExt { flapping: 1.0, ..Default::default() }))
+        Some(Box::new(ParrotExt { flapping: 1.0, next_flap: 1.0, ..Default::default() }))
     }
 
     /// `Parrot.finalizeSpawn`: a variant from the level's generator, then `AgeableMob`'s with

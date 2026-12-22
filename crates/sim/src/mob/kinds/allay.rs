@@ -274,6 +274,11 @@ impl Trigger for StayCloseToTarget {
 }
 
 impl MobKind for Allay {
+    /// `Allay.isFlapping`: whenever it is off the ground.
+    fn is_flapping(&self, sim: &Sim, i: usize) -> bool {
+        !sim.entities[i].on_ground
+    }
+
     fn copied(&self) -> bool {
         true
     }
