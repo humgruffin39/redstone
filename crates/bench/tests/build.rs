@@ -482,6 +482,129 @@ fn a_cart_is_put_on_its_rail() {
 
 /// A piston drawn out with nothing to power it goes back at the first update, and a sticky one takes
 /// what is before it along, so no plan of it is clean, and it says why.
+/// Two layers of a farm for sugar cane: water between two rows of cane under a roof, walls all
+/// around, and pistons in the walls that look inwards.
+fn cane_farm() -> Volume {
+    let mut blocks: Vec<((i32, i32, i32), &str)> = Vec::new();
+    for layer in 0..2 {
+        let y = 4 * layer;
+        for x in 0..5 {
+            for z in 0..5 {
+                let wall = x == 0 || x == 4;
+                blocks.push(((x, y, z), if wall || z != 2 { "dirt" } else { "water" }));
+                if wall || z == 0 || z == 4 {
+                    let piston = !wall && z == 0;
+                    blocks.push(((x, y + 1, z), "glass"));
+                    blocks.push(((x, y + 2, z), if piston { "piston[facing=south]" } else { "glass" }));
+                    blocks.push(((x, y + 3, z), "glass"));
+                } else if z != 2 {
+                    blocks.push(((x, y + 1, z), "sugar_cane"));
+                }
+            }
+        }
+    }
+    for x in 0..5 {
+        for z in 0..5 {
+            blocks.push(((x, -1, z), "stone"));
+            blocks.push(((x, 8, z), "glass"));
+        }
+    }
+    design(&blocks)
+}
+
+/// A mushroom stays in the dark only, and in the dark there is no way to it left.
+#[test]
+fn what_needs_a_roof_first_goes_in_through_a_gap() {
+    let mut blocks = Vec::new();
+    for p in Area::new(at(0, 0, 0), at(4, 3, 4)).iter() {
+        let inside = (1..4).contains(&p.x) && (1..3).contains(&p.y) && (1..4).contains(&p.z);
+        if !inside {
+            blocks.push(((p.x, p.y, p.z), "dirt"));
+        }
+    }
+    blocks.push(((2, 1, 2), "red_mushroom"));
+    builds(&design(&blocks));
+}
+
+/// Bamboo goes in as a sapling, which more bamboo on it makes a stalk.
+#[test]
+fn bamboo_is_planted() {
+    let (p, _) = builds(&design(&[
+        ((0, 0, 0), "dirt"),
+        ((0, 1, 0), "bamboo[age=1]"),
+        ((0, 2, 0), "bamboo[age=1,leaves=small]"),
+        ((2, 0, 0), "dirt"),
+        ((2, 1, 0), "bamboo"),
+    ]));
+    assert_eq!(p.items()["minecraft:bamboo"], 3, "{}", p.text());
+}
+
+/// Plants are put young, and what hangs in the air is put before the roof keeps the hands out.
+#[test]
+fn a_farm_that_hangs_in_the_air_is_planted_too() {
+    let mut blocks = vec![((0, 0, 2), "stone"), ((6, 0, 2), "stone")];
+    for x in 0..7 {
+        blocks.extend([((x, -1, 2), "stone"), ((x, 3, 0), "glass"), ((x, 3, 4), "glass")]);
+        blocks.extend((0..5).map(|z| ((x, 4, z), "glass")));
+        blocks.extend([1, 2, 3].into_iter().flat_map(|y| [((x, y, 0), "glass"), ((x, y, 4), "glass")]));
+        if (1..6).contains(&x) {
+            blocks.extend([((x, 0, 2), "water"), ((x, 0, 1), "dirt"), ((x, 0, 3), "dirt")]);
+            blocks.extend([((x, 1, 1), "sugar_cane[age=7]"), ((x, 1, 3), "sugar_cane[age=3]")]);
+        }
+    }
+    for y in 1..4 {
+        blocks.extend((1..4).flat_map(|z| [((0, y, z), "glass"), ((6, y, z), "glass")]));
+    }
+    builds(&design(&blocks));
+}
+
+#[test]
+fn a_farm_is_planted_before_it_is_closed() {
+    let (p, _) = builds(&cane_farm());
+    for y in [0, 4] {
+        let water = p.steps.iter().rposition(|s| s.at == at(1, y, 2)).unwrap();
+        let cane = when(&p, at(1, y + 1, 1));
+        assert!(water < cane, "{}", p.text());
+        assert!(cane < when(&p, at(1, y + 4, 1)), "{}", p.text());
+    }
+}
+
+/// A clock of two hoppers that pass their items back and forth and a block of redstone that two
+/// sticky pistons throw over them, as farms are timed with.
+fn hopper_clock() -> Volume {
+    // Enough for a turn to take a minute and a half.
+    let stack = |slot: i32| format!(r#"{{Slot:{slot}b,id:"minecraft:cobblestone",count:64}}"#);
+    let items = format!("{{Items:[{}]}}", [0, 1, 2].map(stack).join(","));
+    let mut blocks = vec![
+        ((0, 0, 0), "stone"),
+        ((5, 0, 0), "stone"),
+        ((1, 0, 0), "comparator[facing=east,powered=true]"),
+        ((2, 0, 0), "hopper[facing=east]"),
+        ((3, 0, 0), "hopper[facing=west,enabled=false]"),
+        ((4, 0, 0), "comparator[facing=west]"),
+        ((0, 1, 0), "redstone_wire[east=side,west=side,power=1]"),
+        ((1, 1, 0), "sticky_piston[facing=east,extended=true]"),
+        ((2, 1, 0), "piston_head[facing=east,type=sticky]"),
+        ((3, 1, 0), "redstone_block"),
+        ((4, 1, 0), "sticky_piston[facing=west]"),
+        ((5, 1, 0), "redstone_wire[east=side,west=side]"),
+    ];
+    for x in 0..6 {
+        blocks.push(((x, -1, 0), "stone"));
+    }
+    let mut v = design(&blocks);
+    with_items(&mut v, at(2, 0, 0), &items);
+    v
+}
+
+#[test]
+fn a_clock_of_hoppers_is_filled_last_and_may_run() {
+    let (p, _) = builds(&hopper_clock());
+    let last = p.steps.last().unwrap();
+    assert!(matches!(last.act, Act::Fill { .. }), "{}", p.text());
+    assert!(last.note.as_ref().is_some_and(|n| n.contains("starts the machine")), "{}", p.text());
+}
+
 #[test]
 fn what_no_build_can_give_is_told() {
     let v = design(&[

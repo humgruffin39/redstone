@@ -12,7 +12,7 @@ use rdk_schematic::materials::in_flight;
 use rdk_sim::Sim;
 use rdk_sim::blocks::Kind;
 use serde::Serialize;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -120,10 +120,11 @@ pub(super) fn prepare(data: &Arc<GameData>, design: &Volume, opts: &Options) -> 
         restless.extend(sim.take_changes().into_iter().map(|c| c.pos));
         states.keys().for_each(|&p| sim.nudge(p));
     }
+    let (runs, churn) = by_itself(sim, &design, &restless);
     let floor = design.area.min.y - if opts.ground.is_some() { 0 } else { 3 };
     let recipes = recipes(data, &states);
     let around = Access::new(&ground, design.area, floor);
-    Ok(Rc::new(Goal { data: data.clone(), design, states, recipes, restless, floor, ground, around }))
+    Ok(Rc::new(Goal { data: data.clone(), design, states, recipes, restless, runs, churn, floor, ground, around }))
 }
 
 /// The design put down whole with no updates, as pasting does.
@@ -152,6 +153,9 @@ fn volume(sim: &Sim, area: Area) -> Volume {
     let mut blocks = Vec::with_capacity(area.volume());
     for p in area.iter() {
         let mut s = sim.get(p);
+        if sim.data().block_of(s).id == "minecraft:bamboo_sapling" {
+            s = sim.data().id_of(&BlockState::new("bamboo")).unwrap_or(s);
+        }
         for key in GROWS {
             if let Some(v) = sim.data().get(sim.data().block_of(s).default_state, key) {
                 s = sim.data().with(s, key, v);
@@ -176,6 +180,43 @@ fn volume(sim: &Sim, area: Area) -> Volume {
     }
     v
 }
+
+/// Which places change time and again when the machine is left alone for long, and which containers
+/// have their items go round: a clock of hoppers takes minutes for a turn.
+fn by_itself(mut sim: Sim, design: &Volume, restless: &HashSet<Pos>) -> (HashSet<Pos>, HashSet<Pos>) {
+    let tag = |sim: &Sim, p: Pos| sim.block_entity_data(p).map(|t| compare::items(&t)).unwrap_or_default();
+    let holds: Vec<Pos> = design.solid().map(|s| s.0).filter(|&p| sim.kind(sim.get(p)) == Kind::Hopper).collect();
+    if holds.iter().all(|&p| tag(&sim, p).is_empty()) {
+        return Default::default();
+    }
+    let mut held: Vec<Vec<compare::Held>> = holds.iter().map(|&p| tag(&sim, p)).collect();
+    let mut moved: HashMap<Pos, BTreeSet<u64>> = HashMap::new();
+    let mut turned = HashSet::new();
+    sim.take_changes();
+    for _ in 0..TURNS {
+        sim.run(TIME_PERIOD);
+        for c in sim.take_changes().into_iter().filter(|c| !restless.contains(&c.pos)) {
+            moved.entry(c.pos).or_default().insert(c.tick);
+        }
+        for (p, was) in holds.iter().zip(&mut held) {
+            let now = tag(&sim, *p);
+            if now != *was {
+                turned.insert(*p);
+                *was = now;
+            }
+        }
+        // The hoppers of a clock pass something on every 8 ticks.
+        if turned.is_empty() {
+            return Default::default();
+        }
+    }
+    let runs: HashSet<Pos> = moved.into_iter().filter(|(_, t)| t.len() > 1).map(|(p, _)| p).collect();
+    if runs.is_empty() { Default::default() } else { (runs, turned) }
+}
+
+/// How often `TIME_PERIOD` fits into a turn of a clock of two full hoppers: 320 items there and
+/// back, each taking 8 ticks.
+const TURNS: u64 = 22;
 
 /// Runs until nothing but the restless parts changes, and on to where the clocks of two worlds
 /// agree.
@@ -229,19 +270,41 @@ fn reference(goal: &Goal) -> Result<Reference> {
 /// Compares the two worlds at rest, then uses each lever and button on both.
 fn judge(goal: &Goal, mut design: Sim, mut built: Sim, opts: &Options) -> (Comparison, Vec<InputRun>) {
     let most = WARM_UP * 2;
-    rest(&mut design, &goal.restless, most);
-    rest(&mut built, &goal.restless, most);
+    let still: HashSet<Pos> = goal.restless.union(&goal.runs).copied().collect();
+    rest(&mut design, &still, most);
+    rest(&mut built, &still, most);
     // What was pushed out of the design's box counts too.
     let area = goal.design.area.grow(1);
-    let (mut a, mut b) = (volume(&design, area), volume(&built, area));
-    for p in goal.restless.iter().filter(|p| area.contains(**p)) {
-        for v in [&mut a, &mut b] {
+    let look = |sim: &Sim| {
+        let mut v = volume(sim, area);
+        for p in goal.restless.iter().filter(|p| area.contains(**p)) {
             v.set(*p, BlockState::air());
             v.block_entities.remove(p);
         }
-    }
+        v
+    };
     let how = compare::Options { align: false, passing: true, ..compare::Options::default() };
-    let outcome = compare::compare(&a, &b, &how);
+    let a = look(&design);
+    let mut outcome = compare::compare(&a, &look(&built), &how);
+    // A machine that runs by itself is met at the same point of its turn.
+    let off = |c: &Comparison| c.differences().any(|d| goal.runs.contains(&d.at) && d.fault != Fault::Contents);
+    for _ in 0..if off(&outcome) { TURNS } else { 0 } {
+        built.run(TIME_PERIOD);
+        let now = compare::compare(&a, &look(&built), &how);
+        if !off(&now) {
+            outcome = now;
+            break;
+        }
+    }
+    let all = |sim: &Sim| {
+        let mut n: BTreeMap<String, i64> = BTreeMap::new();
+        let tags = goal.churn.iter().filter_map(|&p| sim.block_entity_data(p));
+        tags.flat_map(|t| compare::items(&t)).for_each(|h| *n.entry(h.item).or_default() += h.count);
+        n
+    };
+    if !goal.churn.is_empty() && all(&design) == all(&built) {
+        outcome.leave_out(|d| d.fault == Fault::Contents && goal.churn.contains(&d.at));
+    }
 
     let mut inputs = Vec::new();
     let clicks = |s: StateId| matches!(design.kind(s), Kind::Lever | Kind::Button);
@@ -258,7 +321,7 @@ fn judge(goal: &Goal, mut design: Sim, mut built: Sim, opts: &Options) -> (Compa
                 sim.use_block(at, Dir::North);
                 sim.run(opts.watch.into());
             }
-            let changes = sim.take_changes().into_iter().filter(|c| !goal.restless.contains(&c.pos));
+            let changes = sim.take_changes().into_iter().filter(|c| !still.contains(&c.pos));
             changes.map(|c| (c.tick, c.pos, c.from, c.to)).map(move |c| (c, start)).collect::<Vec<_>>()
         };
         // Ticks count from the first click on.

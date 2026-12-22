@@ -12,7 +12,7 @@ use rdk_schematic::materials::{Recipe, recipe};
 use rdk_sim::blocks::Kind;
 use rdk_sim::world::Stack;
 use rdk_sim::{EntityKind, Phase, PlayerOptions, PlayerPose, Rules, Sim, Slot, UseResult};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -32,6 +32,10 @@ pub(super) struct Goal {
     pub recipes: HashMap<Pos, Recipe>,
     /// The places that never rest in the finished machine, such as a clock's.
     pub restless: HashSet<Pos>,
+    /// The places where blocks change time and again as the finished machine runs by itself, too
+    /// slowly to call restless, and the containers whose items go round then.
+    pub runs: HashSet<Pos>,
+    pub churn: HashSet<Pos>,
     /// The height a person walks at around the build.
     pub floor: i32,
     /// The world before anything is built, and where a person can stand in it.
@@ -62,6 +66,51 @@ impl Goal {
             && first.is_some_and(|f| f.name == now.name)
     }
 
+    /// Whether the bamboo at `p` is the lowest of its stalk, which goes in as a sapling and turns into
+    /// bamboo once there is more on it (`BambooStalkBlock.getStateForPlacement`).
+    fn sprouts(&self, p: Pos) -> bool {
+        is_lowest_bamboo(&self.data, &self.states, p)
+    }
+
+    /// Whether what stands at `p` can only be put where there is water beside or under it.
+    pub fn drinks(&self, p: Pos) -> bool {
+        self.state(p)
+            .is_some_and(|s| matches!(self.data.block_of(s).id.as_str(), "minecraft:sugar_cane" | "minecraft:lily_pad"))
+    }
+
+    /// Where the water is that the plant at `p` needs (`SugarCaneBlock.canSurvive`).
+    pub fn drinks_from(&self, p: Pos) -> Vec<Pos> {
+        if self.state(p).is_some_and(|s| self.is(s).is("lily_pad")) {
+            return vec![p.below()];
+        }
+        let mut soil = p.below();
+        while self.drinks(soil) {
+            soil = soil.below();
+        }
+        [Dir::North, Dir::East, Dir::South, Dir::West].map(|d| soil.offset(d)).to_vec()
+    }
+
+    /// The places the fluid of the source at `p` fills in the design, its own first.
+    pub fn flow(&self, p: Pos) -> BTreeSet<Pos> {
+        let mut out = BTreeSet::from([p]);
+        let mut queue = vec![p];
+        while let Some(q) = queue.pop() {
+            for d in [Dir::Down, Dir::North, Dir::East, Dir::South, Dir::West] {
+                let r = q.offset(d);
+                let runs = self.design.try_get(r).is_some_and(|s| s.is("water") || s.is("lava"));
+                if runs && self.state(r).is_none() && out.insert(r) {
+                    queue.push(r);
+                }
+            }
+        }
+        out
+    }
+
+    /// Whether the hopper at `p` is not held by power in the design.
+    pub fn pushes(&self, p: Pos) -> bool {
+        self.state(p).is_some_and(|s| self.data.get(s, "enabled") != Some("false"))
+    }
+
     /// Whether the block at `p` has to go into water that is there already: a click with a bucket
     /// opens a chest or a trapdoor instead, and kelp grows in water only.
     pub fn wet_first(&self, p: Pos) -> bool {
@@ -75,6 +124,9 @@ impl Goal {
     /// What of `now` is not as designed at `p`, power and the like aside.
     pub fn fault(&self, p: Pos, now: StateId) -> Option<(Fault, String)> {
         let want = self.state(p).map_or_else(BlockState::air, |s| self.is(s));
+        if self.sprouts(p) && self.is(now).is("bamboo_sapling") {
+            return None;
+        }
         compare_states(&want, &self.is(now)).filter(|f| f.0 != Fault::Passing)
     }
 }
@@ -120,6 +172,9 @@ pub(super) enum TaskKind {
     /// A lever that is on in the design.
     Switch,
 }
+
+/// Why a block that hangs in the air cannot be put.
+pub(super) const NOTHING_NEAR: &str = "there is no block to click it against";
 
 /// Why something cannot be done now.
 #[derive(Clone, Debug, PartialEq)]
@@ -380,7 +435,7 @@ impl Site {
     /// What keeps the item for `block` from being put at `at`.
     fn why_no_hand(&self, at: Pos, block: u32, item: &str) -> String {
         if Dir::ALL.iter().all(|d| self.is_free(at.offset(*d))) && self.is_free(at) {
-            return "there is no block to click it against".into();
+            return NOTHING_NEAR.into();
         }
         let any = Aim::Place { at, block, item, fits: &|_| true };
         if hand::find(&self.sim, &self.access, self.feet, &any).is_some() {
@@ -409,7 +464,8 @@ impl Site {
         }
         if let Some((item, count)) = &r.item {
             let first = r.first.as_ref().and_then(|f| data.id_of(f).ok()).unwrap_or(want);
-            let block = data.state(first).block;
+            // Bamboo turns into a sapling by itself where it is the first.
+            let block = data.state(if goal.sprouts(at) { want } else { first }).block;
             for i in 0..*count {
                 if i > 0 {
                     self.sim.run(PACE);
@@ -488,7 +544,9 @@ impl Site {
         let wet =
             self.goal.data.get(now, "waterlogged") == Some("true") || self.goal.data.get(now, "level") == Some("0");
         if !wet {
-            return Err(Fail::Refused("the bucket empties elsewhere".into()));
+            let on = self.goal.is(self.sim.get(hand.block));
+            let what = format!("the bucket empties elsewhere, used on {} at {}", on.short_name(), hand.block);
+            return Err(Fail::Refused(what));
         }
         self.done.insert(at);
         self.poured = true;
@@ -523,12 +581,20 @@ impl Site {
             },
             _ => Vec::new(),
         };
+        let churns = goal.churn.contains(&at);
         for n in 1..=all.len().max(1) {
             let mut part = tag.clone();
             if let Nbt::Compound(m) = &mut part
                 && !all.is_empty()
             {
                 m.insert("Items".into(), Nbt::List(all[..n.min(all.len())].to_vec()));
+            }
+            // In a clock some items are on their way already, and the others join them.
+            if churns
+                && let Some(tag) = self.sim.block_entity_data(at)
+                && let Nbt::Compound(m) = &mut part
+            {
+                m.insert("Items".into(), Nbt::List(joined(&tag, &all[n - 1])));
             }
             self.sim.load_block_entity(at, part);
             // A book or a record put in shows on the block.
@@ -546,7 +612,9 @@ impl Site {
         let list: Vec<(i64, String)> = inside(tag).iter().map(|h| (h.slot, h.to_string())).collect();
         let bare = list.is_empty();
         let mut step = self.step(at, Act::Fill { items: list }, Some(hand));
-        if bare {
+        if churns && goal.pushes(at) && self.complete() {
+            step.note = Some("this starts the machine, which then runs by itself".into());
+        } else if bare {
             step.note = Some("give it the text or other data the design has".into());
         }
         Ok(vec![step])
@@ -711,13 +779,20 @@ impl Site {
 
     // Watching.
 
+    /// Whether every block of the design stands.
+    fn complete(&self) -> bool {
+        self.goal.states.keys().all(|&p| self.is_done(p))
+    }
+
     /// Lets the world run until it rests, and tells what went wrong meanwhile with what stands.
     pub fn settle(&mut self) -> Vec<Trouble> {
         let mut changes = Vec::new();
         let (mut ran, mut last, mut flows) = (0, 0, std::mem::take(&mut self.poured));
         let mut moving: HashSet<Pos> = HashSet::new();
         let goal = self.goal.clone();
-        let restless = |p: &Pos| goal.restless.contains(p);
+        // A finished machine may do what it does by itself.
+        let runs = !goal.runs.is_empty() && self.complete();
+        let restless = |p: &Pos| goal.restless.contains(p) || runs && goal.runs.contains(p);
         let moving_id = goal.data.block_index("minecraft:moving_piston");
         let quiet = loop {
             let new = self.sim.take_changes();
@@ -851,6 +926,27 @@ pub(super) fn load_entity(sim: &mut Sim, e: &rdk_core::Entity) -> bool {
     sim.load_entity(&Nbt::Compound(m), Some(e.pos)).is_some()
 }
 
+/// The items of the container `tag` with the stack `more` put in, into its own slot if that is free.
+fn joined(tag: &Nbt, more: &Nbt) -> Vec<Nbt> {
+    let mut all = match tag {
+        Nbt::Compound(m) => match m.get("Items") {
+            Some(Nbt::List(l)) => l.clone(),
+            _ => Vec::new(),
+        },
+        _ => Vec::new(),
+    };
+    let taken: Vec<i64> = items(tag).iter().map(|h| h.slot).collect();
+    let own = held(more).map_or(0, |h| h.slot);
+    if let Some(slot) = std::iter::once(own).chain(0..5).find(|s| !taken.contains(s))
+        && let Nbt::Compound(m) = more
+    {
+        let mut m = m.clone();
+        m.insert("Slot".into(), Nbt::Byte(slot as i8));
+        all.push(Nbt::Compound(m));
+    }
+    all
+}
+
 /// What a tag holds: items by slot, or the one item of a lectern, a jukebox or a pot.
 fn inside(tag: &Nbt) -> Vec<Held> {
     let mut out = items(tag);
@@ -923,11 +1019,21 @@ fn fits(data: &GameData, want: StateId, got: StateId, last: bool, loose: bool) -
     })
 }
 
+/// See [`Goal::sprouts`].
+fn is_lowest_bamboo(data: &GameData, states: &BTreeMap<Pos, StateId>, p: Pos) -> bool {
+    let id = |p: Pos| states.get(&p).map_or("", |s| data.block_of(*s).id.as_str());
+    id(p) == "minecraft:bamboo" && !id(p.below()).starts_with("minecraft:bamboo")
+}
+
 /// Works out how each block of the design is made.
 pub(super) fn recipes(data: &GameData, states: &BTreeMap<Pos, StateId>) -> HashMap<Pos, Recipe> {
     let mut known: HashMap<StateId, Recipe> = HashMap::new();
-    states
-        .iter()
-        .map(|(&p, &s)| (p, known.entry(s).or_insert_with(|| recipe(data, &data.to_state(s))).clone()))
-        .collect()
+    let mut of = |p: Pos, s: StateId| {
+        let mut r = known.entry(s).or_insert_with(|| recipe(data, &data.to_state(s))).clone();
+        if is_lowest_bamboo(data, states, p) {
+            r.first = Some(BlockState::new("bamboo_sapling"));
+        }
+        r
+    };
+    states.iter().map(|(&p, &s)| (p, of(p, s))).collect()
 }

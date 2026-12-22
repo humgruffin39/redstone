@@ -2,11 +2,11 @@
 //! something off, and building again with what that taught.
 
 use super::rehearse::{again, prepare};
-use super::site::{Fail, Goal, Site, Task, TaskKind};
+use super::site::{self, Fail, Goal, Site, Task, TaskKind};
 use super::{Act, Care, Options, Plan, Step, Trouble, TroubleKind};
 use anyhow::Result;
 use rdk_core::data::GameData;
-use rdk_core::{Area, Dir, Pos, Volume};
+use rdk_core::{Area, BlockState, Dir, Pos, Volume};
 use rdk_sim::blocks::Kind;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
@@ -22,7 +22,7 @@ mod bend {
     pub const HELPERS: u8 = 2;
     /// Parts no longer wait for what an earlier try taught.
     pub const FORGET: u8 = 3;
-    /// What gets set off is taken out and put back after.
+    /// What gets set off, or is in the way, is taken out and put back after.
     pub const TAKE_OUT: u8 = 4;
     /// Pistons may move, if all stands as before after.
     pub const LET_FIRE: u8 = 5;
@@ -32,9 +32,17 @@ mod bend {
 /// The most stuck parts whose way is looked for after each try.
 const FREED: usize = 16;
 
+/// For how many parts that cannot be put it is worked out what would have to change.
+const ADVISED: usize = 4;
+
 /// How near a block must be to a part to change whether there is a hand for it: a person stands up
 /// to 6 blocks away and needs the blocks around the feet.
 const REACHES: i32 = 8;
+
+/// Which means there are to get a hand to a part: none, helpers, and taking others out.
+fn means(bend: u8) -> usize {
+    usize::from(bend >= bend::HELPERS) + usize::from(bend >= bend::TAKE_OUT)
+}
 
 struct Search {
     goal: Rc<Goal>,
@@ -47,6 +55,8 @@ struct Search {
     /// What each task waits for by custom, and by what earlier tries taught.
     custom: Vec<Vec<usize>>,
     taught: Vec<BTreeSet<usize>>,
+    /// Whether each layer is finished, water and all, before the next one is begun.
+    layered: bool,
     /// Why a task waits for another.
     reasons: BTreeMap<(usize, usize), String>,
 }
@@ -71,23 +81,40 @@ impl Try {
 }
 
 /// Finds an order to build `design` in.
+///
+/// Water and lava go in last, where they can wash nothing away, and if parts are left over that way,
+/// each layer is finished before the next one closes it in. Where plants wait for water it is the
+/// other way round.
 pub fn plan(data: &Arc<GameData>, design: &Volume, opts: &Options) -> Result<Plan> {
     let goal = prepare(data, design, opts)?;
-    let mut s = Search::new(goal, opts);
-    let mut best: Option<Try> = None;
+    let thirsty = goal.states.keys().any(|&p| goal.drinks(p));
+    let mut best: Option<(Search, Try)> = None;
     let mut passes = 0;
-    while passes < opts.passes.max(1) {
-        passes += 1;
-        let t = s.build();
-        let learnt = t.cost() > 0 && s.learn(&t);
-        if best.as_ref().is_none_or(|b| t.cost() < b.cost()) {
-            best = Some(t);
-        }
-        if !learnt {
+    for (layered, most) in [(thirsty, opts.passes), (!thirsty, opts.passes / 2)] {
+        if best.as_ref().is_some_and(|(_, t)| t.stuck.is_empty()) {
             break;
         }
+        let mut s = Search::new(goal.clone(), opts, layered);
+        let mut found: Option<Try> = None;
+        for _ in 0..most.max(1) {
+            passes += 1;
+            let t = s.build();
+            let learnt = t.cost() > 0 && s.learn(&t);
+            if found.as_ref().is_none_or(|b| t.cost() < b.cost()) {
+                found = Some(t);
+            }
+            // The second way goes on only while it is the better one.
+            let beaten = best.as_ref().is_some_and(|(_, b)| found.as_ref().is_some_and(|f| f.cost() >= b.cost()));
+            if !learnt || beaten {
+                break;
+            }
+        }
+        let t = found.expect("built at least once");
+        if best.as_ref().is_none_or(|b| t.cost() < b.1.cost()) {
+            best = Some((s, t));
+        }
     }
-    let t = best.expect("built at least once");
+    let (s, t) = best.expect("there is a search");
     let mut p = s.report(t, passes);
     s.check(&mut p)?;
     Ok(p)
@@ -113,12 +140,18 @@ fn powers(kind: Kind, id: &str) -> bool {
 }
 
 impl Search {
-    fn new(goal: Rc<Goal>, opts: &Options) -> Search {
+    fn new(goal: Rc<Goal>, opts: &Options, layered: bool) -> Search {
         let tasks = Site::tasks(&goal);
         let of = |k: TaskKind| -> BTreeMap<Pos, usize> {
             tasks.iter().enumerate().filter(|(_, t)| t.kind == k).map(|(i, t)| (t.at, i)).collect()
         };
         let block = of(TaskKind::Block);
+        let fluid = of(TaskKind::Fluid);
+        // Where the fluid of each source gets to in the finished design, and from which sources
+        // there is fluid at each place.
+        let runs: BTreeMap<usize, BTreeSet<Pos>> = fluid.iter().map(|(&p, &i)| (i, goal.flow(p))).collect();
+        let mut wets: BTreeMap<Pos, Vec<usize>> = BTreeMap::new();
+        runs.iter().for_each(|(&i, r)| r.iter().for_each(|p| wets.entry(*p).or_default().push(i)));
         let kind = |p: Pos| goal.state(p).map(|s| goal.ground.kind(s));
         let id = |p: Pos| goal.state(p).map_or("", |s| goal.data.block_of(s).id.as_str());
         let facing = |p: Pos| goal.state(p).and_then(|s| goal.data.get(s, "facing")).and_then(Dir::parse);
@@ -140,7 +173,14 @@ impl Search {
             };
             let wet_first = t.kind == TaskKind::Block && goal.wet_first(t.at);
             let phase = if wet_first { TaskKind::Fluid } else { t.kind } as u8;
-            groups.entry((phase, t.at.y, if phase == 0 { class } else { 0 })).or_default().push(i);
+            let key = match t.kind {
+                _ if layered && phase == TaskKind::Fluid as u8 => (0, t.at.y, 8),
+                TaskKind::Block if goal.drinks(t.at) => (if layered { 0 } else { phase + 1 }, t.at.y, 9),
+                // What sets a clock of hoppers going is the last to be filled.
+                TaskKind::Fill if goal.churn.contains(&t.at) => (phase, i32::MAX, u8::from(goal.pushes(t.at))),
+                _ => (phase, t.at.y, if phase == 0 { class } else { 0 }),
+            };
+            groups.entry(key).or_default().push(i);
             let mut waits: Vec<Pos> = Vec::new();
             match t.kind {
                 TaskKind::Block if wet_first => {
@@ -156,23 +196,48 @@ impl Search {
                         waits.push(seen);
                     }
                     if matches!(k, Kind::Piston | Kind::Tnt) {
+                        // The layer above would close the way to it, so it waits for none of that.
                         waits.extend(near.iter().filter(|&p| {
-                            p != t.at && kind(p).is_some_and(|k| powers(k, id(p))) && watches(p) != Some(t.at)
+                            p != t.at
+                                && !(layered && p.y > t.at.y)
+                                && kind(p).is_some_and(|k| powers(k, id(p)))
+                                && watches(p) != Some(t.at)
                         }));
                     }
+                }
+                // What the fluid would run away through.
+                TaskKind::Fluid if layered => {
+                    let ways = [Dir::Down, Dir::North, Dir::South, Dir::West, Dir::East];
+                    waits.extend(runs[&i].iter().flat_map(|p| ways.map(|d| p.offset(d))));
+                    waits.push(t.at);
                 }
                 TaskKind::Fluid => waits.extend(Area::point(t.at).grow(1).iter()),
                 TaskKind::Fill => waits.extend(Area::point(t.at).grow(2).iter()),
                 TaskKind::Switch => waits.extend(goal.states.keys()),
             }
-            custom.push(waits.into_iter().filter_map(|p| block.get(&p).copied()).filter(|&j| j != i).collect());
+            if t.kind == TaskKind::Fluid {
+                waits.retain(|&p| !goal.drinks(p));
+            }
+            let mut before: Vec<usize> = waits.into_iter().filter_map(|p| block.get(&p).copied()).collect();
+            if t.kind == TaskKind::Block && goal.drinks(t.at) {
+                let water = goal.drinks_from(t.at);
+                before.extend(water.iter().filter_map(|p| wets.get(p)).flatten());
+                before.extend(water.iter().filter(|p| goal.wet_first(**p)).filter_map(|p| block.get(p)));
+            }
+            before.retain(|&j| j != i);
+            custom.push(before);
         }
         let taught = vec![BTreeSet::new(); tasks.len()];
         let groups = groups.into_values().collect();
-        Search { goal, opts: opts.clone(), tasks, block, groups, custom, taught, reasons: BTreeMap::new() }
+        Search { goal, opts: opts.clone(), tasks, block, groups, custom, taught, layered, reasons: BTreeMap::new() }
     }
 
     fn ready(&self, i: usize, done: &[bool], bend: u8) -> bool {
+        // What is to hold the water stands first, whatever happens.
+        let task = self.tasks[i];
+        if task.kind != TaskKind::Block && self.block.get(&task.at).is_some_and(|&j| !done[j]) {
+            return false;
+        }
         (bend >= bend::NO_CUSTOM || self.custom[i].iter().all(|&j| done[j]))
             && (bend >= bend::FORGET || self.taught[i].iter().all(|&j| done[j]))
     }
@@ -195,12 +260,13 @@ impl Search {
         let mut left: Vec<Vec<usize>> = self.groups.clone();
         let mut last = self.goal.design.area.min;
         let (mut bend, mut progress) = (bend::NONE, false);
-        // How many parts were done when there was last no hand for a part, without helpers and with
-        // them, and when something was last done near it: until then trying again is no use.
-        let mut hopeless: [Vec<Option<usize>>; 2] = [vec![None; n], vec![None; n]];
+        // How many parts were done when there was last no hand for a part, by the means there were,
+        // and when something was last done near it: until then trying again is no use.
+        let mut hopeless: [Vec<Option<usize>>; 3] = std::array::from_fn(|_| vec![None; n]);
         let mut stirred = vec![0; n];
-        let worth = |i: usize, bend: u8, hopeless: &[Vec<Option<usize>>; 2], stirred: &[usize]| {
-            hopeless[usize::from(bend >= bend::HELPERS)][i].is_none_or(|n| n < stirred[i])
+        let worth = |i: usize, bend: u8, hopeless: &[Vec<Option<usize>>; 3], stirred: &[usize]| {
+            // To look for a gap once is enough, for it takes long.
+            hopeless[means(bend)][i].is_none_or(|n| n < stirred[i] && means(bend) < 2)
         };
         loop {
             let next = left.iter().find_map(|g| {
@@ -212,6 +278,22 @@ impl Search {
                         (p.manhattan(last), p)
                     })
             });
+            // What hangs in the air gets a block to click against before the layer above closes it in.
+            let hangs = |j: &usize| {
+                let t = self.tasks[*j];
+                t.kind == TaskKind::Block
+                    && next.is_none_or(|i| self.tasks[i].at.y > t.at.y)
+                    && why.get(j).is_some_and(|f| f.why() == site::NOTHING_NEAR)
+                    && self.ready(*j, &done, bend::NONE)
+                    && worth(*j, bend::HELPERS, &hopeless, &stirred)
+            };
+            let hanging = if self.layered && bend == bend::NONE {
+                let all = (0..n).filter(|&j| failed[j] && !done[j]).filter(hangs);
+                all.min_by_key(|&j| (self.tasks[j].at.y, self.tasks[j].at.manhattan(last), self.tasks[j].at))
+            } else {
+                None
+            };
+            let (next, bend_now) = if hanging.is_some() { (hanging, bend::HELPERS) } else { (next, bend) };
             let Some(i) = next else {
                 if progress {
                     (bend, progress) = (bend::NONE, false);
@@ -225,7 +307,7 @@ impl Search {
             };
             let before = site.save();
             let culprits = out.hazards.get(&i).map(|h| h.0.clone()).unwrap_or_default();
-            match self.attempt(&mut site, i, bend, &culprits) {
+            match self.attempt(&mut site, i, bend_now, &culprits) {
                 Ok((steps, troubles)) => {
                     let first = out.steps.len();
                     out.steps.extend(steps);
@@ -252,10 +334,7 @@ impl Search {
                     site.restore(before);
                     failed[i] = true;
                     if matches!(fail, Fail::NoHand(_)) {
-                        hopeless[0][i] = Some(out.order.len());
-                        if bend >= bend::HELPERS {
-                            hopeless[1][i] = Some(out.order.len());
-                        }
+                        hopeless[..=means(bend_now)].iter_mut().for_each(|h| h[i] = Some(out.order.len()));
                     }
                     why.insert(i, fail);
                     if !troubles.is_empty() {
@@ -276,8 +355,9 @@ impl Search {
     /// Takes out what took another shape from the neighbours it had then, such as rails that bent to
     /// meet, and puts it once more now that those stand.
     fn touch_up(&self, site: &mut Site, done: &[bool], out: &mut Try) {
+        let moves = |p: &Pos| self.goal.restless.contains(p) || self.goal.runs.contains(p);
         let wrong = |site: &Site| -> Vec<(Pos, String)> {
-            let put = self.block.iter().filter(|(p, i)| done[**i] && !self.goal.restless.contains(p));
+            let put = self.block.iter().filter(|(p, i)| done[**i] && !moves(p));
             put.filter_map(|(&p, _)| Some((p, self.goal.fault(p, site.sim.get(p))?.1))).collect()
         };
         let mut at: Vec<Pos> = wrong(site).into_iter().map(|w| w.0).collect();
@@ -335,6 +415,11 @@ impl Search {
             }
         }
         let did = match site.attempt(task) {
+            Err(Fail::NoHand(why)) if bend >= bend::TAKE_OUT => {
+                let (did, more) = self.through_a_gap(site, i, bend).ok_or((Fail::NoHand(why), Vec::new()))?;
+                troubles.extend(more);
+                did
+            }
             Err(Fail::NoHand(why)) if bend >= bend::HELPERS && task.kind == TaskKind::Block => site
                 .block_somehow(task.at, &self.opts.helper)
                 .map_err(|f| (Fail::NoHand(format!("{why}; with a helper: {}", f.why())), Vec::new()))?,
@@ -356,6 +441,48 @@ impl Search {
             troubles.extend(self.rest(site, bend)?);
         }
         Ok((steps, troubles))
+    }
+
+    /// Does the task through a gap: a plain block between it and where a person can be is
+    /// taken out and put back after.
+    fn through_a_gap(&self, site: &mut Site, i: usize, bend: u8) -> Option<(Vec<Step>, Vec<Trouble>)> {
+        let task = self.tasks[i];
+        let plain = |p: &Pos| {
+            let kind = self.goal.state(*p).map(|s| self.goal.ground.kind(s));
+            *p != task.at
+                && site.done.contains(p)
+                && matches!(kind, Some(Kind::Plain | Kind::Stairs))
+                && Dir::ALL.iter().any(|d| site.access.open(p.offset(*d)))
+                // Nobody would notice what falls off it there.
+                && !Dir::ALL.iter().any(|d| self.goal.restless.contains(&p.offset(*d)))
+        };
+        let mut near: Vec<Pos> = Area::point(task.at).grow(2).iter().filter(plain).collect();
+        near.sort_by_key(|p| p.manhattan(task.at));
+        near.into_iter().find_map(|p| {
+            let before = site.save();
+            let mut through = || {
+                let out = Step {
+                    at: p,
+                    act: Act::Remove,
+                    hand: None,
+                    makes: "air".into(),
+                    helper: false,
+                    note: Some("taken out for a moment, and put back".into()),
+                };
+                site.redo(&out).ok()?;
+                let (mut steps, mut troubles) = (vec![out], self.rest(site, bend).ok()?);
+                for t in [task, Task { kind: TaskKind::Block, at: p }] {
+                    steps.extend(site.attempt(t).ok()?);
+                    troubles.extend(self.rest(site, bend).ok()?);
+                }
+                Some((steps, troubles))
+            };
+            let did = through();
+            if did.is_none() {
+                site.restore(before);
+            }
+            did
+        })
     }
 
     /// Lets the world rest after a step; the troubles that may be let pass come back.
@@ -380,12 +507,17 @@ impl Search {
                 new |= self.teach(j, i, &format!("else {} at {}", trouble.what, trouble.at));
             }
         }
-        // What closed the way to a part goes in after that part.
-        for (i, _) in
-            t.stuck.iter().filter(|(i, f)| matches!(f, Fail::NoHand(_)) && !t.hazards.contains_key(i)).take(FREED)
-        {
-            if let Some(j) = self.closer(t, *i) {
-                new |= self.teach(j, *i, "it closes the way to it");
+        // What closed the way to a part goes in after that part. Water first, which others need.
+        let mut shut: Vec<usize> = t
+            .stuck
+            .iter()
+            .filter(|(i, f)| matches!(f, Fail::NoHand(_)) && !t.hazards.contains_key(i))
+            .map(|s| s.0)
+            .collect();
+        shut.sort_by_key(|&i| self.tasks[i].kind != TaskKind::Fluid);
+        for i in shut.into_iter().take(FREED) {
+            if let Some(j) = self.closer(t, i) {
+                new |= self.teach(j, i, "it closes the way to it");
             }
         }
         new
@@ -408,25 +540,80 @@ impl Search {
         new
     }
 
+    /// The site after the tasks of `order`. Only where blocks stand matters here, so nothing gets to
+    /// react, and what the task `i` needs water for finds it there.
+    fn stood(&self, order: &[usize], i: usize) -> Site {
+        let wet = self.goal.drinks(self.tasks[i].at) || self.goal.wet_first(self.tasks[i].at);
+        let mut site = Site::new(self.goal.clone(), &self.opts);
+        site.done.extend(order.iter().map(|&j| self.tasks[j].at));
+        for (&p, &s) in &self.goal.states {
+            if site.is_done(p) || wet && self.goal.is(s).is("water") {
+                site.sim.put(p, s);
+            }
+        }
+        let runs = self.goal.design.solid().filter(|(p, s)| wet && s.is("water") && self.goal.state(*p).is_none());
+        for (p, s) in runs {
+            if let Ok(id) = self.goal.data.id_of(s) {
+                site.sim.put(p, id);
+            }
+        }
+        let placed: Vec<Pos> = self.goal.states.keys().copied().filter(|&p| site.is_done(p)).collect();
+        site.access.refresh(&site.sim, placed);
+        site
+    }
+
+    /// Whether the task `i` can be done on a site made by [`Search::stood`].
+    fn fits_in(&self, site: &mut Site, i: usize) -> bool {
+        let task = self.tasks[i];
+        if task.kind == TaskKind::Fluid && self.goal.state(task.at).is_some_and(|s| self.goal.is(s).is("water")) {
+            site.sim.put(task.at, self.goal.data.id_of(&BlockState::air()).expect("there is air"));
+        }
+        site.attempt(task).is_ok()
+    }
+
+    /// What to change about the design so that the stuck tasks could be done, for a few of them.
+    fn advise(&self, t: &Try) -> HashMap<usize, String> {
+        let mut out = HashMap::new();
+        let shut = t.stuck.iter().filter(|(_, f)| matches!(f, Fail::NoHand(_))).take(ADVISED);
+        for &(i, _) in shut {
+            let (at, mut site) = (self.tasks[i].at, self.stood(&t.order, i));
+            let mut ways: Vec<usize> = Vec::new();
+            let mut near: Vec<Pos> = Area::point(at).grow(2).iter().filter(|p| *p != at).collect();
+            near.sort_by_key(|p| p.manhattan(at));
+            for j in near.into_iter().filter_map(|p| self.block.get(&p).copied()).filter(|j| t.order.contains(j)) {
+                let before = site.save();
+                let p = self.tasks[j].at;
+                site.sim.put(p, self.goal.data.id_of(&BlockState::air()).expect("there is air"));
+                site.access.refresh(&site.sim, [p]);
+                if self.fits_in(&mut site, i) {
+                    ways.push(j);
+                }
+                site.restore(before);
+                if ways.len() == 3 {
+                    break;
+                }
+            }
+            let names: Vec<String> =
+                ways.iter().map(|&j| format!("{} at {}", self.name(j), self.tasks[j].at)).collect();
+            let what = if !names.is_empty() {
+                format!("it could be put if this were left open or could go in later: {}", names.join(", or "))
+            } else if let Some(j) = self.closer(t, i) {
+                format!("the last block that closes the way to it is {} at {}", self.name(j), self.tasks[j].at)
+            } else {
+                "nothing around it is in the way; it needs a block to click against or another way round".into()
+            };
+            out.insert(i, what);
+        }
+        out
+    }
+
     /// The block after which the stuck task `i` could no longer be done.
     fn closer(&self, t: &Try, i: usize) -> Option<usize> {
         let could = |n: usize| {
-            let mut site = Site::new(self.goal.clone(), &self.opts);
-            for &j in &t.order[..n] {
-                let at = self.tasks[j].at;
-                site.done.insert(at);
-            }
-            // Only where blocks stand matters here, so nothing gets to react.
-            for (&p, &s) in &self.goal.states {
-                if site.is_done(p) {
-                    site.sim.put(p, s);
-                }
-            }
-            let placed: Vec<Pos> = self.goal.states.keys().copied().filter(|&p| site.is_done(p)).collect();
-            site.access.refresh(&site.sim, placed);
-            let task = self.tasks[i];
-            site.attempt(task).is_ok()
-                || task.kind == TaskKind::Block && site.block_somehow(task.at, &self.opts.helper).is_ok()
+            let mut site = self.stood(&t.order[..n], i);
+            self.fits_in(&mut site, i)
+                || self.tasks[i].kind == TaskKind::Block
+                    && site.block_somehow(self.tasks[i].at, &self.opts.helper).is_ok()
         };
         let all = t.order.len();
         // Back in growing strides to when it still could, then to the very step.
@@ -536,12 +723,43 @@ impl Search {
             let what = &troubles[0];
             care(*i, j, format!("too soon, {} at {}", what.what, what.at));
         }
+        let advice = self.advise(&t);
         let mut troubles = self.unmade();
         troubles.extend(t.troubles);
         for (i, fail) in t.stuck {
-            let what = format!("{} cannot be put: {}", self.name(i), fail.why());
+            let what = if self.tasks[i].kind == TaskKind::Fluid { "the water or lava".into() } else { self.name(i) };
+            let mut what = format!("{what} cannot be put: {}", fail.why());
+            if let Some(a) = advice.get(&i) {
+                what += &format!("; {a}");
+            }
             troubles.push(Trouble { at: self.tasks[i].at, kind: TroubleKind::Unplaced, what, step: None, why: None });
         }
         Plan { steps: t.steps, cares, troubles, passes, ..Plan::default() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A torch in a closed box: a wall that goes in later opens the way to it.
+    #[test]
+    fn a_part_shut_in_tells_what_shuts_it_in() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+        let data = Arc::new(GameData::from_json(&std::fs::read_to_string(path).unwrap()).unwrap());
+        let (box_of_stone, inside) = (Area::new(Pos::ZERO, Pos::new(2, 2, 2)), Pos::new(1, 1, 1));
+        let mut v = Volume::new(box_of_stone);
+        for p in box_of_stone.iter() {
+            v.set(p, BlockState::parse(if p == inside { "redstone_torch[lit=true]" } else { "stone" }).unwrap());
+        }
+        let opts = Options::default();
+        let s = Search::new(prepare(&data, &v, &opts).unwrap(), &opts, false);
+        let i = s.block[&inside];
+        let order: Vec<usize> = (0..s.tasks.len()).filter(|&j| j != i).collect();
+        let stuck = vec![(i, Fail::NoHand("no".into()))];
+        let (steps, troubles, bent) = (Vec::new(), Vec::new(), Vec::new());
+        let t = Try { steps, order, stuck, troubles, hazards: BTreeMap::new(), bent };
+        let said = &s.advise(&t)[&i];
+        assert!(said.starts_with("it could be put if this were left open or could go in later: stone at "), "{said}");
     }
 }
