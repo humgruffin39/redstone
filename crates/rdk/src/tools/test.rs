@@ -1,7 +1,7 @@
-use super::act::{Step, With, all_used, filled, name, read, rounds};
+use super::act::{Series, Step, With, all_used, filled, name, read, rounds};
 use super::ranges::{self, Row};
 use super::world::notes;
-use super::{Tool, boolean, check, integer, object, parse, string, with};
+use super::{Tool, boolean, check, integer, object, parse, series, string, with};
 use crate::app::{App, Bench};
 use crate::show;
 use anyhow::{Context, Result, bail};
@@ -63,7 +63,11 @@ fn schema() -> Value {
             "checks": { "type": "object", "additionalProperties": check(), "description": "checks that several cases ask for by name, {\"open\": {...}}, to write them once" },
             "cases": { "type": "array", "items": case, "minItems": 1 },
             "vary": integer("in how many other ways to run each case that passes, 2000 at most; 200 is usual, and it is told when that does not cover every change by itself"),
-            "vary_by": { "type": "array", "items": { "type": "string", "enum": ["turn", "move", "seed", "start", "late", "restart", "unload"] }, "description": "which kinds of change `vary` makes; all but unload by default. unload leaves the machine for 40 ticks, all or some of its chunks unloaded, both as the game itself saves chunks and as the mod Moonrise does, and tells which breaks it, so give `within` that much more" },
+            "vary_by": { "type": "array", "items": { "type": "string", "enum": ["turn", "move", "seed", "start", "late", "restart", "unload"] }, "description": "which kinds of change `vary` makes; all but unload by default. unload leaves the machine at a few moments for 40 ticks, all or some of its chunks unloaded, both as the game itself saves chunks and as the mod Moonrise does, and tells which breaks it, so give `within` that much more" },
+            "unload": object(&[], json!({
+                "at": series("after which ticks from the start of `do` it is left: a fault may show in a window of few ticks, which only every tick of the run finds, {from: 0, to: 80}"),
+                "ticks": series("for how many ticks; with Moonrise a chunk is unloaded 15 ticks later or more, so within fewer it only stands still")
+            })),
             "changes": integer("how many of the last block changes to show for a case that fails; 10 by default"),
             "all_notes": boolean("show notes for cases that pass too")
         }),
@@ -81,9 +85,25 @@ struct Args {
     vary: Option<usize>,
     #[serde(default)]
     vary_by: Vec<Kind>,
+    unload: Option<Unload>,
     changes: Option<usize>,
     #[serde(default)]
     all_notes: bool,
+}
+
+/// When and for how long `vary` leaves the machine.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Unload {
+    at: Option<Series>,
+    ticks: Option<Series>,
+}
+
+/// What `vary` changes, with the ticks of [`Unload`] written out.
+struct Ways {
+    by: Vec<Kind>,
+    at: Option<Vec<u32>>,
+    ticks: Option<Vec<u32>>,
 }
 
 #[derive(Deserialize)]
@@ -110,6 +130,19 @@ fn run(app: &mut App, args: Value) -> Result<String> {
     let a: Args = parse(args)?;
     if a.cases.is_empty() {
         bail!("`cases` is empty");
+    }
+    let mut kinds = Ways { by: a.vary_by, at: None, ticks: None };
+    if let Some(u) = &a.unload {
+        if !kinds.by.contains(&Kind::Unload) || a.vary.unwrap_or(0) == 0 {
+            bail!("`unload` goes with `vary` and with `vary_by` that names \"unload\"");
+        }
+        kinds.at = u.at.as_ref().map(|s| s.ticks("`unload.at`")).transpose()?;
+        kinds.ticks = u.ticks.as_ref().map(|s| s.ticks("`unload.ticks`")).transpose()?;
+        if [&kinds.at, &kinds.ticks].into_iter().flatten().any(Vec::is_empty)
+            || kinds.ticks.iter().flatten().any(|t| *t == 0)
+        {
+            bail!("`unload`: give at least one tick to leave the machine after, and at least 1 tick for how long");
+        }
     }
     let stop = app.stop.clone();
     let b = app.bench(&a.world)?;
@@ -174,7 +207,7 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             lines.extend(lacking.lines().map(str::to_string));
             if varies && good {
                 let ways = a.vary.unwrap_or(0).min(2000);
-                match vary(&mut shared.lock().expect("base"), &b, &ops, &expect, ways, &a.vary_by, &stop) {
+                match vary(&mut shared.lock().expect("base"), &b, &ops, &expect, ways, &kinds, &stop) {
                     Ok((all, told)) => {
                         done.broken = !all;
                         lines.extend(told);
@@ -399,9 +432,10 @@ fn vary(
     ops: &[Step],
     expect: &[Expect],
     ways: usize,
-    by: &[Kind],
+    kinds: &Ways,
     stop: &Arc<AtomicBool>,
 ) -> Result<(bool, Vec<String>)> {
+    let Ways { by, at, ticks } = kinds;
     if base.setup.levels {
         bail!("only one dimension is pasted afresh: make a world without `levels`");
     }
@@ -441,7 +475,8 @@ fn vary(
     }
     let before = history.len();
     let list: Vec<Op> = history.into_iter().chain(ops.iter().map(|s| s.op.clone())).collect();
-    let clock = if rests { sim.clock() } else { base.setup.clock };
+    let sim_clock = sim.clock();
+    let clock = if rests { sim_clock } else { base.setup.clock };
     let setup = Setup { area, clock, causes: false, ..base.setup.clone() };
     let mut trial = match rests {
         true => Trial::of(&mut base.world, setup, list, Vec::new())?,
@@ -450,6 +485,8 @@ fn vary(
     trial.expects = expect.to_vec();
     trial.same = false;
     trial.seed = base.seed;
+    // The ticks before `do`, which run again if the world never rests.
+    let ran = (sim_clock - trial.setup.clock).max(0) as u32;
     let options = Options { limit: ways, stop: Some(stop.clone()), ..Options::default() };
     let report = robust::check_axes(base.world.data(), &trial, &options, |axes| {
         axes.late.retain(|l| l.op >= before);
@@ -480,11 +517,18 @@ fn vary(
             Some(_) => by.contains(&Kind::Unload),
             None => keep(Kind::Restart),
         });
+        if at.is_some() || ticks.is_some() {
+            let after = at.as_ref().map(|l| l.iter().map(|t| t.saturating_add(ran)).collect::<Vec<u32>>());
+            axes.leave(after.as_deref(), ticks.as_deref());
+        }
     })?;
+    if let Some(late) = at.iter().flatten().find(|t| t.saturating_add(ran) >= report.ticks && report.plain.ok) {
+        bail!("`unload`: the case is over after tick {}, so it cannot be left after tick {late}", report.ticks - ran);
+    }
     if report.plain.ok && report.tried == 0 {
         bail!("none of the changes asked for can be made to this case");
     }
-    Ok((report.ok, told(&report, ops, before, by)))
+    Ok((report.ok, told(&report, ops, before, ran, by)))
 }
 
 /// What a paste leaves out of a world at rest: its last bystander, and the commands that set how it goes on.
@@ -516,16 +560,53 @@ fn untried(r: &Report, by: &[Kind]) -> String {
     out
 }
 
+/// When the machine was left alone, counted from the start of `do`, and for how long.
+fn left(r: &Report, ran: u32) -> String {
+    if r.leaves.is_empty() {
+        return String::new();
+    }
+    let at: BTreeSet<u32> = r.leaves.iter().map(|l| l.0.saturating_sub(ran)).collect();
+    let ticks: BTreeSet<u32> = r.leaves.iter().map(|l| l.1).collect();
+    let end = r.ticks.saturating_sub(ran);
+    let all = if at.len() as u32 >= end { "" } else { "only " };
+    format!("; left {all}after tick {} of {end}, for {} ticks (`unload` sets both)", spans(&at), spans(&ticks))
+}
+
+/// Numbers with those in a row joined: 0, 4..9.
+fn spans(all: &BTreeSet<u32>) -> String {
+    let mut runs: Vec<(u32, u32)> = Vec::new();
+    for &n in all {
+        match runs.last_mut() {
+            Some(r) if r.1 + 1 == n => r.1 = n,
+            _ => runs.push((n, n)),
+        }
+    }
+    let one = |&(a, b): &(u32, u32)| if a == b { a.to_string() } else { format!("{a}..{b}") };
+    let some: Vec<String> = runs.iter().take(8).map(one).collect();
+    match runs.last() {
+        Some(last) if runs.len() > 8 => format!("{}, ... {} ({} in all)", some.join(", "), last.1, all.len()),
+        _ => some.join(", "),
+    }
+}
+
 /// What varying came to, in words; `before` operations of the trial come before `ops`.
-fn told(r: &Report, ops: &[Step], before: usize, by: &[Kind]) -> Vec<String> {
+fn told(r: &Report, ops: &[Step], before: usize, ran: u32, by: &[Kind]) -> Vec<String> {
     // The analysis counts the written-out steps; the reader knows their places in the list.
     let place = |text: &str| {
-        (0..ops.len()).rev().fold(text.to_string(), |t, i| {
+        // Ticks as well count from the start of `do`.
+        let text = match text.split_once("after tick ").map(|(a, b)| (a, b.split_once(' ').unwrap_or((b, "")))) {
+            Some((a, (n, b))) if ran > 0 && n.parse::<u32>().is_ok_and(|n| n >= ran) => {
+                let n = n.parse::<u32>().unwrap_or_default() - ran;
+                format!("{a}after tick {n} {b}").trim_end().to_string()
+            }
+            _ => text.to_string(),
+        };
+        (0..ops.len()).rev().fold(text, |t, i| {
             t.replace(&format!("op {} by", before + i), &format!("do[{}] by", ops[i].told()))
                 .replace(&format!("operation {} ", before + i), &format!("do[{}] ", ops[i].told()))
         })
     };
-    let untried = untried(r, by);
+    let untried = untried(r, by) + &left(r, ran);
     if !r.plain.ok {
         let why = r.plain.wrong.join("; ");
         return vec![format!(

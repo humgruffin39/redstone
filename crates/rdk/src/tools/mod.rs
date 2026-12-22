@@ -158,11 +158,21 @@ fn ops() -> Value {
     })
 }
 
-fn with() -> Value {
-    let range = object(
+/// `{from, to, step}`.
+fn range() -> Value {
+    object(
         &["from", "to"],
         json!({ "from": { "type": "integer" }, "to": { "type": "integer" }, "step": { "type": "integer" } }),
-    );
+    )
+}
+
+/// Numbers of ticks.
+fn series(what: &str) -> Value {
+    json!({ "anyOf": [{ "type": "array", "items": { "type": "integer", "minimum": 0 }, "minItems": 1 }, range()], "description": what })
+}
+
+fn with() -> Value {
+    let range = range();
     let group = json!({ "type": "object", "additionalProperties": { "anyOf": [{ "type": "array", "minItems": 1 }, range] } });
     json!({
         "anyOf": [group, { "type": "array", "items": group, "minItems": 1 }],

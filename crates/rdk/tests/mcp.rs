@@ -728,6 +728,19 @@ fn one_way_is_tried_by_itself_and_one_dimension_at_a_time() {
     }
     // The button comes up while the chunks with the lamp do not run.
     has(&c.good("test", case("w", "unload")), &["1 of 1 cases pass; 1 BREAK", "    away, with or without Moonrise: after tick 2 for 40 but for chunk +2 +0"]);
+    let mut few = case("w", "unload");
+    has(&c.good("test", few.clone()), &["; left after tick 0..3 of 4, for 40 ticks (`unload` sets both)"]);
+    // Held on to, the case lasts past the lamp.
+    few["cases"][0]["expect"][0]["hold"] = 20.into();
+    has(&c.good("test", few.clone()), &["; left only after tick 0..1, 8, 16 of 24, for 40 ticks"]);
+    (few["vary"], few["unload"]) = (2000.into(), json!({ "at": { "from": 0, "to": 20 }, "ticks": [5, 20] }));
+    has(&c.good("test", few.clone()), &["; left only after tick 0..20 of 24, for 5, 20 ticks (", " of 546 ways"]);
+    few["vary"] = 100.into();
+    has(&c.good("test", few.clone()), &["; only unload ", " of 546 were tried"]);
+    few["unload"]["at"] = json!([5, 9999]);
+    has(&c.good("test", few.clone()), &["could not be varied", "cannot be left after tick 9999"]);
+    few["vary_by"] = json!(["seed"]);
+    has(&c.bad("test", few), &["`vary_by`"]);
     has(&c.good("test", case("w", "seed")), &["1 of 1 cases pass\n", "varied: passes in all "]);
     has(&c.good("test", case("all", "unload")), &["1 could not be varied", "without `levels`"]);
     for action in ["causes", "time"] {

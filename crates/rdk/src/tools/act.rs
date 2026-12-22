@@ -117,6 +117,35 @@ pub struct Range {
     step: Option<i64>,
 }
 
+impl Range {
+    fn values(&self, name: &str) -> Result<Vec<i64>> {
+        let step = self.step.unwrap_or(if self.to < self.from { -1 } else { 1 });
+        let count = (step != 0).then(|| (self.to as i128 - self.from as i128) / step as i128 + 1);
+        let Some(count) = count.filter(|n| (1..=MOST_STEPS as i128).contains(n)) else {
+            bail!("{name} does not get from {} to {} by {step} in 1 to {MOST_STEPS} steps", self.from, self.to);
+        };
+        Ok((0..count as i64).map(|n| self.from + n * step).collect())
+    }
+}
+
+impl Series {
+    /// The values as ticks, each once and in order.
+    pub fn ticks(&self, name: &str) -> Result<Vec<u32>> {
+        let all: Vec<Value> = match self {
+            Series::List(l) => l.clone(),
+            Series::Range(r) => r.values(name)?.into_iter().map(Value::from).collect(),
+        };
+        let tick = |v: &Value| v.as_u64().and_then(|n| u32::try_from(n).ok());
+        let mut out: Vec<u32> = all
+            .iter()
+            .map(|v| tick(v).with_context(|| format!("{name}: {v} is no number of ticks")))
+            .collect::<Result<_>>()?;
+        out.sort_unstable();
+        out.dedup();
+        Ok(out)
+    }
+}
+
 impl With {
     /// What the names stand for in each round, those of the last group changing fastest.
     pub fn rounds(&self) -> Result<Vec<Vec<(String, Value)>>> {
@@ -163,18 +192,7 @@ fn axis(group: &Group) -> Result<Axis> {
     for (i, (name, series)) in group.iter().enumerate() {
         let values = match series {
             Series::List(l) => l.clone(),
-            Series::Range(r) => {
-                let step = r.step.unwrap_or(if r.to < r.from { -1 } else { 1 });
-                let count = (step != 0).then(|| (r.to as i128 - r.from as i128) / step as i128 + 1);
-                let Some(count) = count.filter(|n| (1..=MOST_STEPS as i128).contains(n)) else {
-                    bail!(
-                        "`with`: `{name}` does not get from {} to {} by {step} in 1 to {MOST_STEPS} steps",
-                        r.from,
-                        r.to
-                    );
-                };
-                (0..count as i64).map(|n| Value::from(r.from + n * step)).collect()
-            }
+            Series::Range(r) => r.values(&format!("`with`: `{name}`"))?.into_iter().map(Value::from).collect(),
         };
         if values.is_empty() {
             bail!("`with`: `{name}` has no values");

@@ -139,8 +139,7 @@ pub enum Kind {
 
 impl Kind {
     /// In the order of [`Axes`].
-    const ALL: [Kind; 7] =
-        [Kind::Turn, Kind::Move, Kind::Seed, Kind::Start, Kind::Late, Kind::Restart, Kind::Unload];
+    const ALL: [Kind; 7] = [Kind::Turn, Kind::Move, Kind::Seed, Kind::Start, Kind::Late, Kind::Restart, Kind::Unload];
 }
 
 /// One thing a [`Condition`] changes.
@@ -425,6 +424,29 @@ impl Axes {
         ]
     }
 
+    /// Leaves the build alone after each of the ticks `after`, for each of `ticks`, in place of the
+    /// usual ones if given, with the same chunks unloaded.
+    pub fn leave(&mut self, after: Option<&[u32]>, ticks: Option<&[u32]>) {
+        let whole = |a: &Away| Condition { away: Some(*a), ..Condition::default() };
+        let old: Vec<Condition> = self.away.iter().map(whole).chain(self.also.iter().copied()).collect();
+        let of = |c: &Condition, n: u32, ticks: u32| {
+            c.away.map(|a| Condition { away: Some(Away { after: n, ticks, ..a }), ..*c })
+        };
+        let ticks = ticks.unwrap_or(&[AWAY]);
+        let mut seen: HashSet<Condition> = HashSet::new();
+        let mut new: Vec<Condition> = Vec::new();
+        for c in &old {
+            let Some(usual) = c.away else { continue };
+            for &n in after.unwrap_or(&[usual.after]) {
+                new.extend(ticks.iter().filter_map(|&t| of(c, n, t)).filter(|c| seen.insert(*c)));
+            }
+        }
+        let (alone, moved): (Vec<_>, Vec<_>) = new.into_iter().partition(|c| c.factors().len() == 1);
+        self.away = alone.iter().filter_map(|c| c.away).collect();
+        self.also.retain(|c| c.away.is_none());
+        self.also.extend(moved);
+    }
+
     /// Leaves out what the real game cannot try, and tells how many values that were, by the
     /// reason.
     pub fn keep_for_game(&mut self) -> BTreeMap<&'static str, usize> {
@@ -615,6 +637,8 @@ pub struct Report {
     pub tried: usize,
     /// Of each kind of change, how many values were tried alone and how many there are.
     pub kinds: Vec<(Kind, usize, usize)>,
+    /// After which ticks the build was left alone and for how many.
+    pub leaves: BTreeSet<(u32, u32)>,
     /// How many conditions to ask for so that each value is tried alone.
     pub enough: usize,
     pub failed: usize,
@@ -1492,7 +1516,14 @@ fn begin(
     let (singles, taken) = (axes.singles(), conditions.iter().copied().collect::<HashSet<Condition>>());
     let count = |l: &Vec<Condition>| l.iter().filter(|c| taken.contains(c)).count();
     let can = |l: &Vec<Condition>| l.iter().filter(|c| possible(trial, c)).count();
-    let kinds = Kind::ALL.iter().zip(&singles).map(|(k, l)| (*k, count(l), can(l))).collect();
+    let mut kinds: Vec<(Kind, usize, usize)> =
+        Kind::ALL.iter().zip(&singles).map(|(k, l)| (*k, count(l), can(l))).collect();
+    // Those with a chunk border in the middle are unloadings as well.
+    let moved: Vec<Condition> = axes.also.iter().filter(|c| c.away.is_some()).copied().collect();
+    if let Some(unload) = kinds.iter_mut().find(|k| k.0 == Kind::Unload) {
+        *unload = (Kind::Unload, unload.1 + count(&moved), unload.2 + can(&moved));
+    }
+    let leaves = conditions.iter().filter_map(|c| c.away).map(|a| (a.after, a.ticks)).collect();
     // [`Axes::conditions`] keeps a tenth for combinations.
     let enough = singles.iter().map(Vec::len).sum::<usize>() * 10 / 9 + 1;
     let mut notes = plain.notes.clone();
@@ -1518,6 +1549,7 @@ fn begin(
         ticks: plain.ticks,
         tried: 0,
         kinds,
+        leaves,
         enough,
         failed: 0,
         breaks: Vec::new(),
