@@ -12,7 +12,7 @@ use rdk_schematic::materials::in_flight;
 use rdk_sim::Sim;
 use rdk_sim::blocks::Kind;
 use serde::Serialize;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -31,6 +31,8 @@ pub struct Rehearsal {
     pub outcome: Comparison,
     /// What each lever and button does, against the design at rest.
     pub inputs: Vec<InputRun>,
+    /// Parts that hang on a block which comes after them in the order, and were put once it stood.
+    pub waited: Vec<Pos>,
     /// Blocks that never rest, which are left out of every comparison.
     pub restless: usize,
     /// Blocks drawn with power or a shape they do not keep; the outcome is compared with what they
@@ -80,6 +82,15 @@ impl Rehearsal {
                 (Some(f), false) => format!("works differently: {f}"),
             };
             out += &format!("{} at {}: {end}\n", i.block, i.at);
+        }
+        if !self.waited.is_empty() {
+            let some: Vec<String> = self.waited.iter().take(5).map(Pos::to_string).collect();
+            out += &format!(
+                "{} parts hang on a block that this order has later, and were put right after it: {}{}\n",
+                self.waited.len(),
+                some.join(", "),
+                if self.waited.len() > 5 { ", ..." } else { "" }
+            );
         }
         if self.restless > 0 {
             out += &format!("{} blocks never rest and were not compared\n", self.restless);
@@ -365,7 +376,16 @@ fn finish(goal: &Goal, mut site: Site, steps: Vec<Step>, troubles: Vec<Trouble>,
     site.leave();
     let Reference { sim, stale, unstable } = reference(goal)?;
     let (outcome, inputs) = judge(goal, sim, site.sim, opts);
-    Ok(Rehearsal { steps, troubles, outcome, inputs, restless: goal.restless.len(), stale, unstable })
+    Ok(Rehearsal {
+        steps,
+        troubles,
+        outcome,
+        inputs,
+        waited: Vec::new(),
+        restless: goal.restless.len(),
+        stale,
+        unstable,
+    })
 }
 
 /// Builds by the steps of a plan, from nothing and exactly as they say.
@@ -394,7 +414,7 @@ pub(super) fn again(goal: &Rc<Goal>, steps: &[Step], opts: &Options) -> Result<R
 }
 
 /// Builds in the order given, whatever it sets off, and goes on. Blocks of the design that `order`
-/// leaves out come last, layer by layer.
+/// leaves out come last, layer by layer, and what hangs on a block still to come waits for it.
 pub fn rehearse(data: &Arc<GameData>, design: &Volume, order: &[Pos], opts: &Options) -> Result<Rehearsal> {
     let goal = prepare(data, design, opts)?;
     let mut site = Site::new(goal.clone(), opts);
@@ -405,27 +425,48 @@ pub fn rehearse(data: &Arc<GameData>, design: &Volume, order: &[Pos], opts: &Opt
     }
     let rest: Vec<Pos> = by_layer(design).into_iter().filter(|p| left.contains_key(p)).collect();
     let (mut steps, mut troubles) = (Vec::new(), Vec::new());
+    let mut tasks: VecDeque<Task> = VecDeque::new();
     for at in order.iter().chain(&rest) {
-        for kind in left.remove(at).unwrap_or_default() {
-            let task = Task { kind, at: *at };
-            let first = steps.len();
-            let mut did = site.attempt(task);
-            if matches!(did, Err(Fail::NoHand(_))) && kind == TaskKind::Block {
-                did = site.block_somehow(*at, &opts.helper);
+        tasks.extend(left.remove(at).unwrap_or_default().into_iter().map(|kind| Task { kind, at: *at }));
+    }
+    let (mut waiting, mut waited): (Vec<Task>, Vec<Pos>) = (Vec::new(), Vec::new());
+    let cannot = |at: Pos, f: &Fail| {
+        let what = format!("{} cannot be put: {}", goal.is(goal.state(at).unwrap_or_default()), f.why());
+        Trouble { at, kind: TroubleKind::Unplaced, what, step: None, why: None }
+    };
+    while let Some(task) = tasks.pop_front() {
+        if waiting.iter().any(|w| w.at == task.at) {
+            waiting.push(task);
+            continue;
+        }
+        let first = steps.len();
+        let mut did = site.attempt(task);
+        if matches!(did, Err(Fail::NoHand(_))) && task.kind == TaskKind::Block {
+            did = site.block_somehow(task.at, &opts.helper);
+        }
+        match did {
+            Ok(did) => steps.extend(did),
+            Err(Fail::Hangs) => {
+                waiting.push(task);
+                continue;
             }
-            match did {
-                Ok(did) => steps.extend(did),
-                Err(f) => {
-                    let what = format!("{} cannot be put: {}", goal.is(goal.state(*at).unwrap_or_default()), f.why());
-                    troubles.push(Trouble { at: *at, kind: TroubleKind::Unplaced, what, step: None, why: None });
-                }
-            }
-            let step = (steps.len() > first).then(|| steps.len() - 1);
-            troubles.extend(site.settle().into_iter().map(|t| Trouble { step, ..t }));
+            Err(f) => troubles.push(cannot(task.at, &f)),
+        }
+        let step = (steps.len() > first).then(|| steps.len() - 1);
+        troubles.extend(site.settle().into_iter().map(|t| Trouble { step, ..t }));
+        if step.is_some() && task.kind == TaskKind::Block {
+            let (now, later): (Vec<Task>, _) = waiting.into_iter().partition(|w| w.at.manhattan(task.at) == 1);
+            waiting = later;
+            waited.extend(now.iter().map(|t| t.at));
+            now.into_iter().rev().for_each(|t| tasks.push_front(t));
         }
     }
+    troubles.extend(waiting.iter().filter(|t| t.kind == TaskKind::Block).map(|t| cannot(t.at, &Fail::Hangs)));
+    waited.sort_by_key(|p| (p.y, p.z, p.x));
+    waited.dedup();
+    waited.retain(|p| waiting.iter().all(|t| t.at != *p));
     steps.extend(site.entities());
-    finish(&goal, site, steps, troubles, opts)
+    Ok(Rehearsal { waited, ..finish(&goal, site, steps, troubles, opts)? })
 }
 
 /// Every place of the design from the ground up, row by row, as a layer view shows them.
@@ -466,6 +507,7 @@ pub fn paste(data: &Arc<GameData>, design: &Volume, opts: &Options) -> Result<Re
         troubles,
         outcome,
         inputs,
+        waited: Vec::new(),
         restless: goal.restless.len(),
         stale: 0,
         unstable: Vec::new(),

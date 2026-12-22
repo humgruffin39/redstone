@@ -96,6 +96,31 @@ fn an_observer_goes_in_after_what_it_watches() {
     assert!(!r.is_same());
 }
 
+/// Row by row a button comes before the wall it is on, and a lantern before its ceiling. A helper block
+/// in the place of the wall would take them along when it goes.
+#[test]
+fn what_hangs_waits_for_the_block_it_hangs_on() {
+    let v = design(&[
+        ((1, 0, 0), "stone"),
+        ((1, 1, 0), "stone_button[face=wall,facing=north]"),
+        ((1, 0, 1), "stone"),
+        ((1, 1, 1), "stone"),
+        ((0, 1, 1), "redstone_wall_torch[facing=west]"),
+        ((2, 1, 1), "lever[face=wall,facing=east]"),
+        ((4, 0, 1), "stone"),
+        ((4, 1, 1), "lantern[hanging=true]"),
+        ((4, 2, 1), "stone"),
+        ((3, 2, 1), "stone"),
+        ((2, 2, 1), "stone"),
+        ((1, 2, 1), "stone"),
+    ]);
+    let r = rehearse(data(), &v, &by_layer(&v), &Options::default()).unwrap();
+    assert!(r.is_same() && r.troubles.is_empty(), "{}", r.text());
+    assert_eq!(r.waited, [at(1, 1, 0), at(0, 1, 1), at(4, 1, 1)], "{}", r.text());
+    let again = replay(data(), &v, &r.steps, &Options::default()).unwrap();
+    assert!(again.is_same() && again.troubles.is_empty(), "{}", again.text());
+}
+
 /// The lever being on is what keeps the TNT from being lit, so the TNT must wait for it.
 #[test]
 fn tnt_waits_for_the_lever_that_keeps_it_unlit() {

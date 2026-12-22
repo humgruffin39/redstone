@@ -183,12 +183,15 @@ pub(super) enum Fail {
     NoHand(String),
     /// The click did something else.
     Refused(String),
+    /// It hangs on a block that is not there yet and falls with the helper that stood in for it.
+    Hangs,
 }
 
 impl Fail {
     pub fn why(&self) -> &str {
         match self {
             Fail::NoHand(s) | Fail::Refused(s) => s,
+            Fail::Hangs => "the block it hangs on is not there",
         }
     }
 }
@@ -629,7 +632,7 @@ impl Site {
             Err(f) => f,
             did => return did,
         };
-        if at.y > self.goal.floor + 1 || self.goal.floor != self.goal.design.area.min.y {
+        if fail == Fail::Hangs || at.y > self.goal.floor + 1 || self.goal.floor != self.goal.design.area.min.y {
             return Err(fail);
         }
         // The nearest holes first, a few.
@@ -703,12 +706,16 @@ impl Site {
             let did = self.help(&way, item).and_then(|mut steps| {
                 let helpers = steps.clone();
                 steps.extend(self.block(at)?);
+                let stood = !self.is_free(at);
                 steps.extend(self.unhelp(&helpers));
-                Ok(steps)
+                // Sand falls whatever stands beside it, and is told of when it does.
+                let falls = self.goal.data.block_of(self.goal.state(at).unwrap_or_default()).is_a("FallingBlock");
+                if stood && self.is_free(at) && !falls { Err(Fail::Hangs) } else { Ok(steps) }
             });
             match did {
                 Ok(steps) => return Ok(steps),
-                Err(f) => fail = f,
+                Err(f) if fail != Fail::Hangs => fail = f,
+                Err(_) => {}
             }
             self.restore(before);
         }
