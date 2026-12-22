@@ -113,6 +113,13 @@ fn stand_up(sim: &mut Sim, i: usize) {
     entity_event(sim, i, GameEvent::EntityAction, i);
 }
 
+/// `Camel.onElasticLeashPull`: a sitting camel stands up if it can.
+pub(super) fn leash_pull(sim: &mut Sim, i: usize) {
+    if is_sitting(sim, i) && !in_pose_transition(sim, i) && can_change_pose(sim, i) {
+        stand_up(sim, i);
+    }
+}
+
 /// `standUpInstantly`.
 pub(super) fn stand_up_instantly(sim: &mut Sim, i: usize) {
     let old = sim.entities[i].size();

@@ -669,9 +669,8 @@ impl Sim {
         self.living_mut(t).hurt_time = hurt_time;
         self.living_mut(t).y_body_rot = body;
         self.entities[t].on_ground = self.entities[i].on_ground;
-        if self.mob(i).leash_holder.is_some() {
-            let h = self.mob(i).leash_holder;
-            self.mob_mut(t).leash_holder = h;
+        if let Some(h) = self.mob(i).leash_holder.and_then(|u| self.index_of(u)) {
+            self.leash_to(t, h);
         }
         // `convertCommon`.
         let absorption = self.living(i).absorption;

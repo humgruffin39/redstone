@@ -256,6 +256,7 @@ fn stop_in_place(sim: &mut Sim, i: usize) {
     l.speed = 0.0;
     l.zza = 0.0;
     sim.entities[i].vel = [0.0; 3];
+    sim.entities[i].leash_momentum = 0.0;
 }
 
 /// `tearDown`: it crumbles and is gone.

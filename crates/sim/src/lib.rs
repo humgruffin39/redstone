@@ -41,6 +41,7 @@ mod item_entity;
 mod jhash;
 mod joml;
 mod items;
+mod leash;
 mod lectern;
 mod level;
 mod component_check;

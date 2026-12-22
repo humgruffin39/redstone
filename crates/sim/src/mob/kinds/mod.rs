@@ -100,6 +100,7 @@ pub use zombie::{
 };
 pub use illager::{Pillager, Vindicator};
 pub use raider::RaiderExt;
+pub(crate) use raider::is_enemy;
 pub(crate) use raider::ominous_banner;
 pub use ravager::Ravager;
 pub use wandering_trader::{TraderExt, WanderingTrader};

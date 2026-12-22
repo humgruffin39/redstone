@@ -500,7 +500,7 @@ impl MobKind for Shulker {
         false
     }
 
-    fn solid(&self) -> bool {
+    fn solid(&self, _m: &crate::mob::MobState, _ridden: bool, _other: Option<&crate::entity::Entity>) -> bool {
         true
     }
 

@@ -134,6 +134,10 @@ impl Sim {
         if player {
             self.position_rider(v, p);
         }
+        // `Mob.startRiding`.
+        if self.is_mob(p) {
+            self.drop_leash(p);
+        }
         true
     }
 

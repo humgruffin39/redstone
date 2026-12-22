@@ -160,6 +160,8 @@ pub struct Entity {
     /// `crystalSoundIntensity` and `lastCrystalSoundPlayTick`.
     pub(crate) crystal_intensity: f32,
     pub(crate) last_crystal_tick: i32,
+    /// `LeashData.angularMomentum` of a mob or boat on a leash.
+    pub(crate) leash_momentum: f64,
     /// `boardingCooldown` and `invulnerableTime`.
     pub(crate) boarding_cooldown: i32,
     pub(crate) invulnerable_time: i32,
@@ -190,12 +192,14 @@ pub(crate) fn ignores_pistons(e: &Entity) -> bool {
         || crate::living::piston_ignores(e)
 }
 
-/// `Entity.canBeCollidedWith`: among the simulator's entities only a boat stands solid.
-pub(crate) fn can_be_collided_with(e: &Entity) -> bool {
+/// `Entity.canBeCollidedWith(other)`: a boat stands solid, and some mobs do.
+pub(crate) fn can_be_collided_with(e: &Entity, other: Option<&Entity>) -> bool {
     match &e.kind {
         EntityKind::Boat(_) => true,
-        // `Shulker.canBeCollidedWith`: while alive.
-        EntityKind::Living(l) => e.alive && l.health > 0.0 && l.mob.as_ref().is_some_and(|m| m.kind.solid()),
+        // Every mob that is solid is so only while alive.
+        EntityKind::Living(l) => {
+            e.alive && l.health > 0.0 && l.mob.as_ref().is_some_and(|m| m.kind.solid(m, !e.passengers.is_empty(), other))
+        }
         _ => false,
     }
 }
@@ -601,6 +605,7 @@ impl Sim {
             eye_in_lava: false,
             in_water: 0.0,
             move_dist: 0.0,
+            leash_momentum: 0.0,
             next_step: 1.0,
             crystal_intensity: 0.0,
             last_crystal_tick: 0,
@@ -763,7 +768,7 @@ impl Sim {
         let test = [area[0] - e, area[1] - e, area[2] - e, area[3] + e, area[4] + e, area[5] + e];
         let me = source.map(|i| &self.entities[i]);
         self.entities_in(&test, |o| match me {
-            None => can_be_collided_with(o),
+            None => can_be_collided_with(o, None),
             Some(me) => !std::ptr::eq(me, o) && self.can_collide_with(me, o),
         })
         .into_iter()
@@ -808,12 +813,12 @@ impl Sim {
     pub(crate) fn can_collide_with(&self, me: &Entity, other: &Entity) -> bool {
         match me.kind {
             EntityKind::Boat(_) | EntityKind::Minecart(_) => {
-                (can_be_collided_with(other) || self.pushable(other)) && !self.same_vehicle_e(me, other)
+                (can_be_collided_with(other, Some(me)) || self.pushable(other)) && !self.same_vehicle_e(me, other)
             }
             EntityKind::WindCharge { .. } => {
-                !matches!(other.kind, EntityKind::WindCharge { .. }) && can_be_collided_with(other)
+                !matches!(other.kind, EntityKind::WindCharge { .. }) && can_be_collided_with(other, Some(me))
             }
-            _ => can_be_collided_with(other),
+            _ => can_be_collided_with(other, Some(me)),
         }
     }
 

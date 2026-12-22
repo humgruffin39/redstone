@@ -24,6 +24,8 @@ pub struct PlayerState {
     pub input: PlayerInput,
     /// `getPose`, among those a player takes by itself: `updatePlayerPose` sets it each tick.
     pub pose: PlayerPose,
+    /// `ServerPlayer.lastKnownClientMovement`: how far the client moved it since the last tick.
+    pub known_movement: [f64; 3],
     /// `isSwimming`, as its client would set it (sprinting under water).
     pub swimming: bool,
     /// `ServerPlayer.wardenSpawnTracker`.
@@ -138,6 +140,7 @@ impl Sim {
             spectator: opts.spectator,
             crouching: opts.crouching,
             input: PlayerInput::default(),
+            known_movement: [0.0; 3],
             pose: if opts.crouching { PlayerPose::Crouching } else { PlayerPose::Standing },
             swimming: false,
             warden_tracker: Default::default(),
@@ -187,7 +190,13 @@ impl Sim {
     /// Moves a player to `at`, as its client would.
     pub fn move_player(&mut self, uid: u64, at: [f64; 3]) {
         if let Some(i) = self.index_of(uid) {
+            let was = self.entities[i].pos;
             self.set_entity_pos(i, at);
+            if let Some(p) = self.player_by_id_mut(uid) {
+                for k in 0..3 {
+                    p.known_movement[k] += at[k] - was[k];
+                }
+            }
         }
     }
 
@@ -287,6 +296,10 @@ impl Sim {
             }
             // `ServerPlayer.teleport` resets the snap position if a gateway moves the player.
             self.set_entity_pos(i, self.entities[i].old_pos);
+            // `handleClientTickEnd` with no movement since.
+            if let Some(p) = self.living_mut(i).player.as_mut() {
+                p.known_movement = [0.0; 3];
+            }
             let l = self.living_mut(i);
             l.y_rot = y_rot;
             l.x_rot = x_rot;

@@ -32,12 +32,14 @@ pub struct Boat {
     pub id: String,
     /// A chest boat's slots.
     pub items: Option<Inventory>,
+    /// `getLeashHolder`, by entity id.
+    pub leash_holder: Option<u64>,
     /// A chest boat's `lootTable` and `lootTableSeed`, until something reads its slots.
     pub loot: Option<(String, i64)>,
     pub y_rot: f32,
     pub status: Option<Status>,
     old_status: Option<Status>,
-    out_of_control: f32,
+    pub(crate) out_of_control: f32,
     delta_rotation: f32,
     water_level: f64,
     land_friction: f32,
@@ -84,6 +86,7 @@ impl Boat {
         Boat {
             id,
             items: chest.then(|| Inventory::new(27)),
+            leash_holder: None,
             loot: None,
             y_rot: 0.0,
             status: None,
@@ -193,6 +196,7 @@ impl Sim {
             return;
         }
         self.entities[i].first_tick = false;
+        self.tick_leash(i);
         // The server moves a boat nobody steers: no paddling, then `floatBoat` and `move`.
         self.float_boat(i);
         self.entity_move(i, self.entities[i].vel);
@@ -515,6 +519,8 @@ impl Sim {
                 self.drop_contents(at, &inv);
                 self.boat_mut_at(i).items = Some(Inventory::new(27));
             }
+            // `AbstractBoat.remove`.
+            self.drop_leash(i);
         } else if damage > 40.0 {
             self.boat_destroy(i);
         }
@@ -531,6 +537,8 @@ impl Sim {
             self.drop_contents(at, &inv);
             self.boat_mut_at(i).items = Some(Inventory::new(27));
         }
+        // `AbstractBoat.remove`.
+        self.drop_leash(i);
         let uid = self.entities[i].uid;
         self.game_event(GameEvent::EntityDie, at, Context::of(Some(Source::Entity(uid)), None));
         if self.rule_on("entity_drops", true) {

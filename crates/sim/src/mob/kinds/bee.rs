@@ -201,6 +201,8 @@ impl Sim {
             return;
         }
         self.entity_stop_riding(i);
+        self.eject_passengers(i);
+        self.drop_leash(i);
         let data = self.bee_save(i);
         let nectar = ext(self, i).has_nectar();
         let mut occ = NbtMap::new();

@@ -888,16 +888,14 @@ fn turn_to_statue(sim: &mut Sim, i: usize) {
     }
     // `createStatue` copies its name, which the simulator does not keep.
     drop_preserved_equipment(sim, i);
-    let at = sim.entities[i].pos;
-    let leashed = sim.mob(i).leash_holder.is_some();
-    sim.mob_mut(i).leash_holder = None;
+    // `dropLeash` or `removeLeash`.
+    if sim.rule_on("entity_drops", true) {
+        sim.drop_leash(i);
+    } else {
+        sim.remove_leash(i);
+    }
     sim.remove_entity(i);
     // The statue sound has a fixed pitch.
-    if leashed && sim.p.data.settings.game_rule("entity_drops") != Some("false") {
-        // `dropLeash`: a lead where it stood.
-        let lead = sim.stack_of("minecraft:lead");
-        sim.spawn_item(at, lead, 10);
-    }
 }
 
 /// `Mob.dropPreservedEquipment`: each piece sure to drop comes off and drops.

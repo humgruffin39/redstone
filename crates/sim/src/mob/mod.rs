@@ -639,6 +639,8 @@ pub trait MobKind: Debug + Sync {
     /// `LivingEntity.travelRidden` on the server, for a mob with a [`MobKind::controlling_player`].
     fn travel_ridden(&self, _sim: &mut Sim, _i: usize, _player: usize) {}
 
+    /// The type's `onElasticLeashPull` after `Leashable`'s.
+    fn on_elastic_leash_pull(&self, _sim: &mut Sim, _i: usize) {}
 
     /// `playAmbientSound`: by default `makeSound(getAmbientSound())`, which draws a pitch for a
     /// sound that is not null. Types whose `getAmbientSound` draws override this.
@@ -984,7 +986,7 @@ pub trait MobKind: Debug + Sync {
     }
 
     /// `canBeCollidedWith` while alive: other entities stand on and bump into it (`Shulker`).
-    fn solid(&self) -> bool {
+    fn solid(&self, _m: &MobState, _ridden: bool, _other: Option<&crate::entity::Entity>) -> bool {
         false
     }
 

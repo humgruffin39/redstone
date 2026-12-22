@@ -204,7 +204,8 @@ impl Sim {
                 self.player_event(GameEvent::BlockChange, pos, Some(picked));
                 UseResult::Success
             }
-            // `FenceBlock.useWithoutItem` ties the player's leashed mobs to it; the simulator has none.
+            // `FenceBlock.useWithoutItem`.
+            "FenceBlock" if self.actor().is_some_and(|p| self.bind_player_mobs(p, pos)) => UseResult::Success,
             "FenceBlock" => UseResult::Pass,
             "AbstractBedBlock" => self.bench_use_bed(pos, s),
             // `LecternBlock.useWithoutItem`: a book opens its screen; without one the click is used.

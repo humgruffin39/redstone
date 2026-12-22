@@ -3,8 +3,7 @@
 //! stands on top of it; a baby (a ghastling) flies by a brain. It heals slowly, quickly in the
 //! clouds, and takes no fall damage.
 //!
-//! Not copied: the rider's client input, leashes, and other entities colliding with a still
-//! ghast (`canBeCollidedWith`).
+//! Not copied: the rider's client input.
 
 use super::ghast::RandomFloatAroundGoal;
 use crate::Sim;
@@ -188,6 +187,21 @@ impl MobKind for HappyGhast {
     /// `HappyGhast.canDispenserEquipIntoSlot`: only the body.
     fn can_dispenser_equip_into_slot(&self, _sim: &Sim, _i: usize, slot: Slot) -> bool {
         slot == Slot::Body
+    }
+
+    /// `HappyGhast.canBeCollidedWith`: an adult that holds still, or with riders for another
+    /// happy ghast.
+    fn solid(&self, m: &crate::mob::MobState, ridden: bool, other: Option<&crate::entity::Entity>) -> bool {
+        let still = m.ext.as_ref().and_then(|e| e.as_any().downcast_ref::<HappyGhastExt>()).is_some_and(|g| g.still_timeout > 0);
+        let ghast = |o: &crate::entity::Entity| {
+            matches!(&o.kind, crate::EntityKind::Living(l) if l.id == "minecraft:happy_ghast")
+        };
+        !m.is_baby() && (still || ridden && other.is_some_and(ghast))
+    }
+
+    /// `HappyGhast.onElasticLeashPull`: it stops where it was going.
+    fn on_elastic_leash_pull(&self, sim: &mut Sim, i: usize) {
+        sim.mob_mut(i).move_control.set_wait();
     }
 
     /// `HappyGhast.canAddPassenger`: four seats.

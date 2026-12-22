@@ -212,7 +212,7 @@ impl Sim {
             if self.is_spectator(j) {
                 continue;
             }
-            if self.shear_off_all_leash_connections(j) {
+            if self.shear_off_all_leash_connections(j, None) {
                 return true;
             }
             if self.entities[j].alive && self.is_mob(j) {
@@ -224,59 +224,6 @@ impl Sim {
             }
         }
         false
-    }
-
-    /// `Entity.shearOffAllLeashConnections(null)`: the leashes of the mobs leashed to entity `j`
-    /// (within the 32-block box around it) and its own are dropped, each leaving a lead; then a
-    /// `shear` game event from where it is. Returns whether any was.
-    pub(crate) fn shear_off_all_leash_connections(&mut self, j: usize) -> bool {
-        let uid = self.entities[j].uid;
-        let b = self.entities[j].aabb();
-        let c = [(b[0] + b[3]) / 2.0, (b[1] + b[4]) / 2.0, (b[2] + b[5]) / 2.0];
-        let area = [c[0] - 16.0, c[1] - 16.0, c[2] - 16.0, c[0] + 16.0, c[1] + 16.0, c[2] + 16.0];
-        let leashed: Vec<usize> = self
-            .entities_in(&area, |_| true)
-            .into_iter()
-            .filter(|&k| self.is_mob(k) && self.mob(k).leash_holder == Some(uid))
-            .collect();
-        let mut dropped = !leashed.is_empty();
-        if self.is_mob(j) && self.mob(j).leash_holder.is_some() {
-            self.drop_leash(j);
-            dropped = true;
-        }
-        for k in leashed {
-            self.drop_leash(k);
-        }
-        if dropped {
-            let at = self.entities[j].pos;
-            self.game_event(GameEvent::Shear, at, Context::default());
-        }
-        dropped
-    }
-
-    /// `Leashable.dropLeash()`: off its holder, which `Mob.onLeashRemoved` follows by
-    /// forgetting its home; a lead drops where it is; a knot holding no other leash goes
-    /// (`LeashFenceKnotEntity.notifyLeasheeRemoved`).
-    pub(crate) fn drop_leash(&mut self, k: usize) {
-        let Some(holder) = self.mob_mut(k).leash_holder.take() else { return };
-        self.mob_mut(k).clear_home();
-        let at = self.entities[k].pos;
-        let lead = self.stack_of("minecraft:lead");
-        self.spawn_item(at, lead, 10);
-        let Some(h) = self.index_of(holder) else { return };
-        let knot = matches!(&self.entities[h].kind, EntityKind::Attached(a) if a.kind == crate::attached::AttachedKind::LeashKnot);
-        if knot {
-            let b = self.entities[h].aabb();
-            let c = [(b[0] + b[3]) / 2.0, (b[1] + b[4]) / 2.0, (b[2] + b[5]) / 2.0];
-            let area = [c[0] - 16.0, c[1] - 16.0, c[2] - 16.0, c[0] + 16.0, c[1] + 16.0, c[2] + 16.0];
-            let still = self
-                .entities_in(&area, |_| true)
-                .into_iter()
-                .any(|m| self.is_mob(m) && self.mob(m).leash_holder == Some(holder));
-            if !still {
-                self.remove_entity(h);
-            }
-        }
     }
 
     /// The brush behaviour: the first armadillo in front (not a spectator) that a brush takes a

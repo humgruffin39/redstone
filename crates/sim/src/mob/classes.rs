@@ -191,25 +191,26 @@ impl Sim {
 
     /// A player (`player`, an entity id) uses (right-clicks) the mob `uid` with the item in
     /// `hand`, as `Player.interactOn` runs `Mob.interact` and then the type's `mobInteract`.
-    /// A spawn egg of its type and shears come first; leads and name tags are not copied.
-    /// Returns whether the click was used.
+    /// A spawn egg of its type, leads and shears come first; name tags are not copied. Returns
+    /// whether the click was used.
     pub fn interact_mob(&mut self, uid: u64, player: u64, hand: Slot) -> bool {
         let (Some(i), Some(p)) = (self.index_of(uid), self.index_of(player)) else { return false };
         if !self.is_mob(i) || !self.is_alive(i) || self.player_state(p).is_none_or(|s| s.spectator) {
             return false;
         }
+        if matches!(self.living(i).type_id(), "minecraft:zombie_horse" | "minecraft:camel_husk") {
+            // `ZombieHorse.interact` and `CamelHusk.interact`: any click keeps it.
+            self.mob_mut(i).persistent = true;
+        }
         let at = self.entities[i].pos;
         // `checkAndHandleImportantInteractions`, then `Entity.interact`.
         let mut used = self.spawn_offspring_from_egg(i, p, hand);
         if !used {
-            if self.shears_take_leash_or_equipment(i, p, hand) {
-                return true;
+            if self.living(p).item(hand).is_some_and(|st| st.item == "minecraft:name_tag") {
+                self.note(self.entities[i].block_pos(), "what a name tag does to a mob is not copied");
             }
-            if let Some(st) = self.living(p).item(hand)
-                && matches!(st.item.as_str(), "minecraft:lead" | "minecraft:name_tag")
-            {
-                let item = st.item.clone();
-                self.note(self.entities[i].block_pos(), format!("what {item} does to a mob is not copied"));
+            if self.leash_interact(i, p, hand) {
+                return true;
             }
             let kind = self.mob_kind(i);
             used = kind.mob_interact(self, i, p, hand);
@@ -358,16 +359,11 @@ impl Sim {
         true
     }
 
-    /// The shears part of `Entity.interact`: every leash held by or on the mob is cut, or else
-    /// the first piece of its equipment that shears may take (`Mob.attemptToShearEquipment`)
-    /// drops at its passenger's seat.
-    fn shears_take_leash_or_equipment(&mut self, i: usize, player: usize, hand: Slot) -> bool {
+    /// `Mob.canShearEquipment` and `attemptToShearEquipment`: the first piece of its equipment
+    /// that shears may take drops at its passenger's seat.
+    pub(crate) fn shears_take_equipment(&mut self, i: usize, player: usize, hand: Slot) -> bool {
         if self.living(player).item(hand).is_none_or(|s| s.item != "minecraft:shears") {
             return false;
-        }
-        if self.shear_off_all_leash_connections(i) {
-            self.player_hurt_held(player, hand, 1);
-            return true;
         }
         // `canShearEquipment`: with nobody on it; a wolf's by its owner.
         let can = if self.living(i).type_id() == "minecraft:wolf" {

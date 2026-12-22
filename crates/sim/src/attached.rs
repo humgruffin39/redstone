@@ -891,8 +891,8 @@ impl Sim {
                 self.game_event(GameEvent::BlockChange, p, Context::of(Some(self.actor_source()), None));
                 true
             }
-            // `LeashFenceKnotEntity.interact`: no mob is leashed to the player nor to the knot,
-            // and shears find no leash to cut, so it passes.
+            // Nothing is leashed to the bench player; a player entity uses a knot through
+            // `Sim::player_interact`.
             AttachedKind::LeashKnot | AttachedKind::Painting { .. } => false,
             // `Cushion.interact`: the player sits down.
             AttachedKind::Cushion { .. } => {
@@ -909,8 +909,12 @@ impl Sim {
             "minecraft:item_frame" | "minecraft:glow_item_frame" | "minecraft:painting" => {
                 self.hanging_item_use_on(pos, held, face)
             }
-            // `LeadItem.useOn`: on a fence, `bindPlayerMobs` finds no mob leashed to the player.
-            "minecraft:lead" => return Some(UseResult::Pass),
+            // `LeadItem.useOn`.
+            "minecraft:lead" => {
+                let fence = self.p.info(self.get(pos)).has_tag("minecraft:fences");
+                let bound = fence && self.actor().is_some_and(|p| self.bind_player_mobs(p, pos));
+                return Some(if bound { UseResult::Success } else { UseResult::Pass });
+            }
             _ if self.held_tagged(Some(held), "minecraft:cushions") => self.cushion_use_on(pos, held, face, hit, facing),
             _ => return None,
         };

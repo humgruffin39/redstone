@@ -787,22 +787,6 @@ fn mob_interact(sim: &mut Sim, i: usize, p: usize, hand: Slot, t: EquineType) ->
     abstract_horse_interact(sim, i, p, hand, t)
 }
 
-/// `Mob.interact` for one hand.
-fn interact(sim: &mut Sim, i: usize, p: usize, hand: Slot, t: EquineType) -> bool {
-    if matches!(t, EquineType::ZombieHorse | EquineType::CamelHusk) {
-        // `ZombieHorse.interact` and `CamelHusk.interact`: any click keeps it.
-        sim.mob_mut(i).persistent = true;
-    }
-    if !sim.is_alive(i) {
-        return false;
-    }
-    let used = mob_interact(sim, i, p, hand, t);
-    if used {
-        entity_event(sim, i, GameEvent::EntityInteract, p);
-    }
-    used
-}
-
 // Llamas.
 
 fn leashed_to_wandering_trader(sim: &Sim, i: usize) -> bool {
@@ -1018,7 +1002,7 @@ fn trader_llama_maybe_despawn(sim: &mut Sim, i: usize) {
     let e = ext_mut(sim, i);
     e.despawn_delay = traders.unwrap_or(e.despawn_delay) - 1;
     if e.despawn_delay <= 0 {
-        sim.mob_mut(i).leash_holder = None;
+        sim.remove_leash(i);
         sim.remove_entity(i);
     }
 }
@@ -1315,6 +1299,20 @@ impl Equine {
 }
 
 impl MobKind for Equine {
+    fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
+        equine_type(sim, i).is_some_and(|t| mob_interact(sim, i, player, hand, t))
+    }
+
+    /// `AbstractHorse.onElasticLeashPull` stops it eating, and `Camel`'s makes it stand up.
+    fn on_elastic_leash_pull(&self, sim: &mut Sim, i: usize) {
+        if ext(sim, i).eating {
+            set_eating(sim, i, false);
+        }
+        if sim.entity_is_class(i, "Camel") {
+            camel::leash_pull(sim, i);
+        }
+    }
+
     fn can_use_slot(&self, sim: &Sim, i: usize, slot: Slot) -> bool {
         can_use_slot(sim, i, self.0, slot)
     }
@@ -1783,8 +1781,7 @@ impl Sim {
         if !self.is_player(p) || !is_equine(self, i) {
             return false;
         }
-        let Some(t) = equine_type(self, i) else { return false };
-        [Slot::MainHand, Slot::OffHand].into_iter().any(|hand| interact(self, i, p, hand, t))
+        [Slot::MainHand, Slot::OffHand].into_iter().any(|hand| self.interact_mob(horse, player, hand))
     }
 
     /// `AbstractHorse.tameWithName(player)`: tames the equine `horse` for `player`.

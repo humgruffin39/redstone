@@ -269,6 +269,7 @@ impl Sim {
             self.living_below_world(i);
         }
         self.entities[i].first_tick = false;
+        self.tick_leash(i);
         if !self.entities[i].alive {
             return;
         }
