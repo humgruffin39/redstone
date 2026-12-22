@@ -252,7 +252,7 @@ impl Sim {
                     } else {
                         // `spawnGhastling`.
                         self.remove_block(pos, false);
-                        self.note(pos, "a dried ghast hatches into a ghastling, which the simulator does not have");
+                        self.hatch_ghastling(s, pos);
                     }
                 } else if level > 0 {
                     self.set_block(pos, self.p.data.with(s, "hydration", &(level - 1).to_string()), flag::CLIENTS);
@@ -291,6 +291,23 @@ impl Sim {
             l.x_rot_o = 0.0;
         }
         self.chance(pos, "frogspawn hatches a number of tadpoles drawn by chance, at drawn spots");
+    }
+
+    /// The rest of `DriedGhastBlock.spawnGhastling`: a baby happy ghast, with no
+    /// `finalizeSpawn`, facing as the block `s` did.
+    fn hatch_ghastling(&mut self, s: StateId, pos: Pos) {
+        let at = [pos.x as f64 + 0.5, pos.y as f64, pos.z as f64 + 0.5];
+        let opts = crate::mob::MobOptions { reason: None, ..Default::default() };
+        let Some(uid) = self.summon_mob("minecraft:happy_ghast", at, &opts) else { return };
+        let Some(i) = self.index_of(uid) else { return };
+        self.mob_set_baby(i, true);
+        let y_rot = crate::boat::to_y_rot(self.p.dir(s, crate::blocks::P::Facing));
+        let l = self.living_mut(i);
+        l.y_head_rot = y_rot;
+        l.y_rot = y_rot;
+        l.y_rot_o = y_rot;
+        l.x_rot = 0.0;
+        l.x_rot_o = 0.0;
     }
 
     /// `onPlace` of the classes here; false for other classes.

@@ -819,7 +819,16 @@ impl Sim {
         } else {
             self.chance(pos, "turtle eggs hatched at a random tick");
             self.remove_block(pos, false);
-            self.note(pos, "baby turtles hatch here, which the simulator does not copy");
+            let eggs = self.p.data.get(s, "eggs").and_then(|v| v.parse::<i32>().ok()).unwrap_or(1);
+            for i in 0..eggs {
+                // `EntityTypes.TURTLE.create`, with no `finalizeSpawn`; its home is the nest.
+                let at = [pos.x as f64 + 0.3 + i as f64 * 0.2, pos.y as f64, pos.z as f64 + 0.3];
+                let living = crate::LivingOptions { y_rot: Some(0.0), ..Default::default() };
+                let opts = crate::MobOptions { reason: None, age: Some(-24000), living, ..Default::default() };
+                if let Some(uid) = self.summon_mob("minecraft:turtle", at, &opts) {
+                    self.set_turtle_home(uid, pos, false);
+                }
+            }
         }
     }
 
@@ -832,10 +841,46 @@ impl Sim {
             return;
         }
         if self.random.next_int(2000) < difficulty {
-            // `anyPlayerCloseEnoughForSpawning`: random ticks only run near a player.
-            self.chance(pos, "a zombified piglin may come through the portal here, drawn by chance");
-            self.note(pos, "the zombified piglin that spawns is not simulated");
+            self.chance(pos, "a zombified piglin comes through the portal here, drawn by chance");
+            if !self.any_player_close_enough_for_spawning(pos) {
+                return;
+            }
+            let block = self.block(self.get(pos));
+            let mut floor = pos;
+            while self.block(self.get(floor)) == block {
+                floor = floor.below();
+            }
+            if !self.is_valid_spawn(self.get(floor), "minecraft:zombified_piglin") {
+                return;
+            }
+            let from = crate::mob::item_spawn::FromItem::Nothing;
+            let reason = crate::SpawnReason::Structure;
+            let spawned = self.spawn_mob_from_item("minecraft:zombified_piglin", floor.above(), reason, false, false, from);
+            if let Some(i) = spawned {
+                self.entities[i].portal_cooldown = self.dimension_changing_delay(i);
+                if let Some(v) = self.entities[i].vehicle.and_then(|v| self.index_of(v)) {
+                    self.entities[v].portal_cooldown = self.dimension_changing_delay(v);
+                }
+            }
         }
+    }
+
+    /// `ServerLevel.anyPlayerCloseEnoughForSpawning`: a player within 5 chunks (spectators
+    /// count when they load chunks), or one, not a spectator, within 128 blocks of the middle of
+    /// the chunk.
+    fn any_player_close_enough_for_spawning(&self, pos: Pos) -> bool {
+        let (cx, cz) = (pos.x >> 4, pos.z >> 4);
+        let spectators_load = self.p.data.settings.game_rule("spectators_generate_chunks") != Some("false");
+        self.player_indices().into_iter().any(|p| {
+            let at = self.entities[p].block_pos();
+            let chunks = ((at.x >> 4) - cx).abs().max(((at.z >> 4) - cz).abs());
+            let spectator = self.is_spectator(p);
+            if chunks <= 5 && (!spectator || spectators_load) {
+                return true;
+            }
+            let (x, z) = ((cx * 16 + 8) as f64 - self.entities[p].pos[0], (cz * 16 + 8) as f64 - self.entities[p].pos[2]);
+            !spectator && x * x + z * z < 16384.0
+        })
     }
 
     /// `SpreadingSnowyBlock.canStayAlive`: thin snow on top, or something light passes through.

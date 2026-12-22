@@ -284,15 +284,102 @@ fn eyeblossoms_open_at_night() {
     assert_eq!(name(&s, (0, 1, 3)), "potted_open_eyeblossom");
 }
 
+/// `TurtleEggBlock.randomTick`: the last crack leaves a baby turtle for each egg, 0.2 apart, whose
+/// home is the nest.
 #[test]
 fn turtle_eggs_on_sand_hatch_around_dawn() {
     let mut s = sim(1);
     put(&mut s, (0, 0, 0), "sand");
     put(&mut s, (0, -1, 0), "stone");
-    put(&mut s, (0, 1, 0), "turtle_egg[eggs=2,hatch=0]");
-    s.run(240_000);
-    assert_eq!(name(&s, (0, 1, 0)), "air");
-    assert!(s.notes().iter().any(|n| n.what.contains("baby turtles")));
+    put(&mut s, (0, 1, 0), "turtle_egg[eggs=3,hatch=0]");
+    let mut left = 240_000;
+    while name(&s, (0, 1, 0)) != "air" {
+        s.run(1);
+        left -= 1;
+        assert!(left > 0, "never hatched");
+    }
+    let mut turtles: Vec<_> = s
+        .entities()
+        .iter()
+        .filter(|e| s.living_by_id(e.uid).is_some_and(|l| l.id == "minecraft:turtle"))
+        .map(|e| (e.pos[0], e.uid))
+        .collect();
+    turtles.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_eq!(turtles.len(), 3);
+    for (i, (x, uid)) in turtles.into_iter().enumerate() {
+        // The first tick has already moved them a little.
+        assert!((x - (0.3 + i as f64 * 0.2)).abs() < 0.11, "{x}");
+        assert_eq!(s.turtle_state(uid).unwrap().0, Pos::new(0, 1, 0));
+        assert!((-24000..-23990).contains(&s.mob_by_id(uid).unwrap().age));
+    }
+}
+
+/// `NetherPortalBlock.randomTick`: one draw in 2000 for each level of difficulty brings a
+/// zombified piglin to the foot of the portal, with a portal cooldown, when a player is within
+/// 128 blocks of the chunk's middle.
+#[test]
+fn a_zombified_piglin_comes_through_a_portal() {
+    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json"));
+    let mut d = GameData::from_json(&text.expect("game data")).expect("game data");
+    // `isSpawningMonsters`: both rules, which the instance has off.
+    for rule in ["spawn_mobs", "spawn_monsters"] {
+        d.settings.game_rules.insert(rule.into(), "true".into());
+    }
+    let d = Arc::new(d);
+    let run = |player: f64| {
+        let mut rules = Rules::detect(&d);
+        // The three portal blocks tick at random about twice a tick.
+        rules.random_tick_speed = 3000;
+        let mut s = Sim::new(d.clone(), rules);
+        s.seed(3);
+        for x in -4..=4 {
+            for z in -4..=4 {
+                put(&mut s, (x, 0, z), "obsidian");
+            }
+        }
+        for y in 1..=3 {
+            put(&mut s, (0, y, 0), "nether_portal[axis=x]");
+        }
+        s.add_player([player, 1.0, 0.5], &rdk_sim::PlayerOptions { creative: true, ..Default::default() });
+        let piglin = |s: &Sim| {
+            let is = |e: &&rdk_sim::Entity| s.living_by_id(e.uid).is_some_and(|l| l.id == "minecraft:zombified_piglin");
+            s.entities().iter().find(is).map(|e| e.pos)
+        };
+        // Up to the draw that brings one.
+        for _ in 0..12_000 {
+            s.run(1);
+            if s.notes().iter().any(|n| n.what.contains("zombified piglin comes")) {
+                return piglin(&s);
+            }
+        }
+        panic!("no draw came up")
+    };
+    let at = run(30.5).expect("no piglin");
+    assert!((at[0] - 0.5).abs() < 0.3 && (at[2] - 0.5).abs() < 0.3 && at[1] == 1.0, "{at:?}");
+    // The chunk's middle is at 8: 136.5 is over 128 from it.
+    assert!(run(136.5).is_none());
+}
+
+/// `DriedGhastBlock.spawnGhastling`: soaked through, it is gone, and a baby happy ghast is there,
+/// facing as it did (west is a yaw of 90).
+#[test]
+fn a_soaked_dried_ghast_hatches() {
+    let mut s = sim(4);
+    put(&mut s, (0, 0, 0), "stone");
+    put(&mut s, (0, 1, 0), "dried_ghast[facing=west,hydration=3,waterlogged=true]");
+    let mut left = 100_000;
+    while name(&s, (0, 1, 0)).starts_with("dried_ghast") {
+        s.run(1);
+        left -= 1;
+        assert!(left > 0, "never hatched");
+    }
+    let e = s.entities().iter().find(|e| s.living_by_id(e.uid).is_some_and(|l| l.id == "minecraft:happy_ghast"));
+    let e = e.expect("a ghastling");
+    let l = s.living_by_id(e.uid).unwrap();
+    assert!(l.is_baby());
+    // Its first tick may have turned its head by its 10 degrees.
+    assert!(l.y_rot == 90.0 && (l.y_head_rot - 90.0).abs() <= 10.0, "{} {}", l.y_rot, l.y_head_rot);
+    assert!((e.pos[0] - 0.5).abs() < 0.2 && (e.pos[2] - 0.5).abs() < 0.2);
 }
 
 #[test]
