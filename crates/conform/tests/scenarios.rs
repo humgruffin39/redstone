@@ -10,6 +10,9 @@ use rdk_conform::scenarios::{ALL, find};
 fn agrees_with_itself(name: &str) {
     let scenario = find(name);
     let data = game_data("josanism").expect("game data");
+    if name.starts_with("natural_spawning") && data.biomes.is_empty() {
+        return; // Game data from before the biomes were dumped.
+    }
     let run = |seed: u64| {
         let mut world = World::sim(data.clone(), seed, Vec::new());
         let report = scenario.measure(&mut world);

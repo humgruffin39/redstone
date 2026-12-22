@@ -1351,6 +1351,9 @@ mod tests {
     fn every_registered_variant_is_kept() {
         let mut sim = sim();
         let registries = sim.p.data.spawn_variants.clone();
+        if registries.is_empty() {
+            return; // Game data from before the variants were dumped.
+        }
         let mut kept = 0;
         for (registry, variants) in &registries {
             let mob = registry.trim_start_matches("minecraft:").trim_end_matches("_variant");
