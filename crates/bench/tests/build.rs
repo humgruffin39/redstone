@@ -324,8 +324,8 @@ fn a_clock_is_built_though_it_never_rests() {
 fn the_machines_of_the_corpus_are_built() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus");
     let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|f| f.unwrap().path()).collect();
-    // The random cases have blocks that nothing holds.
-    files.retain(|f| !f.file_stem().unwrap().to_string_lossy().starts_with("fuzz"));
+    // The random cases (`fuzz-1`, `filled-fuzz-1`) have blocks that nothing holds, or that hold something.
+    files.retain(|f| !f.file_stem().unwrap().to_string_lossy().contains("fuzz-"));
     assert!(files.len() >= 8);
     for f in files {
         let case: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
