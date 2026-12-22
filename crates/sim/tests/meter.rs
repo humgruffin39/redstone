@@ -12,14 +12,19 @@ fn sim() -> Sim {
     sim_with(Wires::Vanilla)
 }
 
-fn sim_with(wires: Wires) -> Sim {
+fn data() -> Arc<GameData> {
     static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    let data = DATA.get_or_init(|| {
+    DATA.get_or_init(|| {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
         let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
         Arc::new(GameData::from_json(&text).expect("game data"))
-    });
-    let mut rules = Rules::detect(data);
+    })
+    .clone()
+}
+
+fn sim_with(wires: Wires) -> Sim {
+    let data = data();
+    let mut rules = Rules::detect(&data);
     rules.random_tick_speed = 0;
     rules.wires = wires;
     let mut sim = Sim::new(data.clone(), rules);
@@ -295,4 +300,24 @@ fn measuring_changes_nothing() {
     let (plain, measured) = (run(false), run(true));
     assert!(!plain.0.is_empty());
     assert_eq!(plain, measured);
+}
+
+/// Every dimension ticks once in a game tick and counts for itself.
+#[test]
+fn each_level_counts_its_own() {
+    let data = data();
+    let mut levels = rdk_sim::Levels::new(data, Rules::default());
+    for (d, x) in [(rdk_sim::Dimension::Overworld, 0), (rdk_sim::Dimension::TheNether, 3)] {
+        let level = levels.level(d);
+        put(level, at(x, 1, 0), "hopper[facing=down,enabled=true]");
+        level.measure(None);
+    }
+    levels.tick();
+    levels.tick();
+    for (d, x) in [(rdk_sim::Dimension::Overworld, 0), (rdk_sim::Dimension::TheNether, 3)] {
+        let c = levels.level(d).take_counts();
+        assert_eq!(c.ticks.iter().map(|t| t.tick).collect::<Vec<_>>(), [1, 2], "{d:?}");
+        assert_eq!(c.total(Work::BlockEntityTick), 2);
+        assert_eq!(of(&c, Work::BlockEntityTick, "hopper", at(x, 1, 0)), 2);
+    }
 }
