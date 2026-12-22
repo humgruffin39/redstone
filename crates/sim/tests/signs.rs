@@ -3,7 +3,7 @@
 use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt, path};
 use rdk_core::{BlockState, Dir, Pos};
-use rdk_sim::{Rules, Sim};
+use rdk_sim::{PlayerOptions, Rules, Sim, Slot};
 use std::sync::{Arc, OnceLock};
 
 const HERE: Pos = Pos::new(0, 2, 0);
@@ -210,4 +210,46 @@ fn placing_a_written_sign_keeps_both_sides_and_respects_wax() {
     assert_eq!(path(nbt, &["is_waxed"]), Some(&Nbt::Byte(1)));
     assert_eq!(path(nbt, &["allow_op_features"]), None);
     assert!(!sim.notes().iter().any(|n| n.what.contains("editor")));
+}
+
+/// `updateSignText`: only the player with the editor open writes, once; each line keeps its style,
+/// formatting codes go, and nobody else may dye or open the sign meanwhile.
+#[test]
+fn a_player_writes_on_a_sign_while_nobody_else_may() {
+    let text = r#"{front_text:{messages:[{text:"F",color:"red",extra:["x"]},"","",""],filtered_messages:["X","","",""]}}"#;
+    let mut sim = world("oak_sign[rotation=0]", text);
+    // South of a sign that faces south.
+    let [a, b] = [0.3, 0.7].map(|x| sim.add_player([x, 2.0, 2.5], &PlayerOptions::default()));
+    let dye = sim.held("blue_dye");
+    sim.set_player_inventory_slot(b, 0, Some(dye));
+    assert!(!sim.player_write_sign(a, HERE, true, ["a", "b", "c", "d"]));
+    sim.player_use_item_on(a, Slot::MainHand, HERE, Dir::South, HIT);
+    assert_eq!(sim.sign_editor(HERE), Some(a));
+    sim.player_use_item_on(b, Slot::MainHand, HERE, Dir::South, HIT);
+    assert_eq!(sim.sign_editor(HERE), Some(a));
+    assert_ne!(path(tag(&sim, HERE), &["front_text", "color"]), Some(&Nbt::String("blue".into())));
+    assert!(!sim.player_write_sign(b, HERE, true, ["a", "b", "c", "d"]));
+    sim.run(2);
+    assert!(sim.player_write_sign(a, HERE, true, ["\u{a7}cone", "two\u{a7}", "", "\u{a7}zfour"]));
+    let front = path(tag(&sim, HERE), &["front_text"]).unwrap();
+    let lines = "[{text:\"one\",color:\"red\"},\"two\u{a7}\",\"\",\"\u{a7}zfour\"]";
+    assert_eq!(path(front, &["messages"]), Some(&from_snbt(lines).unwrap()));
+    assert_eq!(path(front, &["filtered_messages"]), None);
+    assert!(!sim.player_write_sign(a, HERE, true, ["a", "b", "c", "d"]));
+    sim.player_use_item_on(b, Slot::MainHand, HERE, Dir::South, HIT);
+    assert_eq!(path(tag(&sim, HERE), &["front_text", "color"]), Some(&Nbt::String("blue".into())));
+}
+
+/// `playerIsTooFarAwayToEdit`: the editor closes beyond four blocks more than reach.
+#[test]
+fn walking_away_from_a_sign_closes_its_editor() {
+    let mut sim = world("oak_sign[rotation=0]", BOTH);
+    let p = sim.add_player([0.5, 2.0, 2.5], &PlayerOptions::default());
+    sim.player_use_item_on(p, Slot::MainHand, HERE, Dir::South, HIT);
+    sim.move_player(p, [0.5, 2.0, 8.5]);
+    sim.run(1);
+    assert_eq!(sim.sign_editor(HERE), Some(p));
+    sim.move_player(p, [0.5, 2.0, 12.5]);
+    sim.run(1);
+    assert_eq!(sim.sign_editor(HERE), None);
 }

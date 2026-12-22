@@ -1,5 +1,5 @@
 //! Sign interactions as SignBlock, SignBlockEntity and SignText handle them for the bench
-//! player. The side comes from where the player stands, not the face of the block clicked.
+//! player and player entities, and the editor of a player entity. The side comes from where the player stands, not the face of the block clicked.
 
 use crate::Sim;
 use crate::blocks::P;
@@ -73,6 +73,47 @@ fn action(line: &Nbt) -> Option<&str> {
         Nbt::String(action) => Some(action),
         _ => None,
     }
+}
+
+/// `ChatFormatting.stripFormatting`: takes out each section sign with a formatting code after it.
+fn strip_formatting(line: &str) -> String {
+    let mut out = String::new();
+    let mut rest = line.chars().peekable();
+    while let Some(c) = rest.next() {
+        let code = rest.peek().is_some_and(|n| matches!(n.to_ascii_lowercase(), '0'..='9' | 'a'..='f' | 'k'..='o' | 'r'));
+        if c == '\u{a7}' && code {
+            rest.next();
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// `Component.literal(text)` in the style of `line`, as ComponentSerialization writes it: a
+/// plain string when it has no style.
+fn restyled(line: Option<&Nbt>, text: String) -> Nbt {
+    const STYLE: [&str; 11] = [
+        "color",
+        "shadow_color",
+        "bold",
+        "italic",
+        "underlined",
+        "strikethrough",
+        "obfuscated",
+        "click_event",
+        "hover_event",
+        "insertion",
+        "font",
+    ];
+    let Some(Nbt::Compound(m)) = line.map(root) else { return Nbt::String(text) };
+    let mut styled: HashMap<String, Nbt> =
+        m.iter().filter(|(k, _)| STYLE.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
+    if styled.is_empty() {
+        return Nbt::String(text);
+    }
+    styled.insert("text".into(), Nbt::String(text));
+    Nbt::Compound(styled)
 }
 
 /// DyeItem.tryApplyToSign reads the dye component, which the stack can replace or remove.
@@ -167,7 +208,7 @@ impl Sim {
             return ItemUse::Done(false);
         }
         let Some(h) = held else { return ItemUse::TryEmptyHand };
-        if self.sign_waxed(pos) {
+        if self.sign_waxed(pos) || self.sign_taken(pos) {
             return ItemUse::TryEmptyHand;
         }
         let key = self.sign_side(pos, s, hit, look);
@@ -212,8 +253,8 @@ impl Sim {
         if self.sign_actions(pos, text.as_ref()) || self.sign_waxed(pos) {
             return true;
         }
-        if editable(text.as_ref()) {
-            self.note(pos, "opens the sign editor, which is not simulated");
+        if !self.sign_taken(pos) && editable(text.as_ref()) {
+            self.sign_open_editor(pos);
             return true;
         }
         false
@@ -246,7 +287,59 @@ impl Sim {
         self.set_be_tag(pos, "is_waxed", Some(Nbt::Byte(waxed as i8)));
         self.block_entity_changed(pos);
         if !waxed && editable(front) {
-            self.note(pos, "opens the sign editor, which is not simulated");
+            self.sign_open_editor(pos);
         }
+    }
+
+    /// SignBlock.otherPlayerIsEditingSign, for the acting player.
+    fn sign_taken(&self, pos: Pos) -> bool {
+        self.sign_editor(pos).is_some_and(|p| self.acting.is_none_or(|a| a.uid != p))
+    }
+
+    /// SignBlock.openTextEdit. The bench player has no client to write with.
+    fn sign_open_editor(&mut self, pos: Pos) {
+        match (self.acting, self.bes.get(pos).map(|b| b.uid)) {
+            (Some(a), Some(sign)) => {
+                self.sign_editors.insert(sign, a.uid);
+            }
+            _ => self.note(pos, "opens the sign editor, which is not simulated"),
+        }
+    }
+
+    /// `SignBlockEntity.getPlayerWhoMayEdit`: the player with the sign's editor open.
+    pub fn sign_editor(&self, pos: Pos) -> Option<u64> {
+        self.sign_editors.get(&self.bes.get(pos)?.uid).copied()
+    }
+
+    /// `SignBlockEntity.tick`: the editor of a player that is gone or out of reach is closed.
+    pub(crate) fn sign_tick(&mut self, pos: Pos) {
+        let Some(player) = self.sign_editor(pos) else { return };
+        if !self.index_of(player).is_some_and(|i| self.is_player(i) && self.in_container_range(i, pos, 4.0))
+            && let Some(sign) = self.bes.get(pos).map(|b| b.uid)
+        {
+            self.sign_editors.remove(&sign);
+        }
+    }
+
+    /// Player `player` closes the editor of the sign at `pos` with `lines` on one side. False if
+    /// it may not write there. Mirrors `ServerGamePacketListenerImpl.handleSignUpdate`.
+    pub fn player_write_sign(&mut self, player: u64, pos: Pos, front: bool, lines: [&str; 4]) -> bool {
+        if self.sign_editor(pos) != Some(player) || self.sign_waxed(pos) {
+            return false;
+        }
+        let key = if front { "front_text" } else { "back_text" };
+        let text = self.be_tag(pos, key);
+        let old = messages(text.as_ref());
+        let new = lines.iter().enumerate().map(|(n, l)| restyled(old.get(n), strip_formatting(l))).collect();
+        let mut fields = saved_text(text);
+        fields.insert("messages".into(), Nbt::List(new));
+        // Both the raw and the filtered lines are replaced, and equal ones are saved once.
+        fields.remove("filtered_messages");
+        self.set_be_tag(pos, key, Some(Nbt::Compound(fields)));
+        self.block_entity_changed(pos);
+        if let Some(sign) = self.bes.get(pos).map(|b| b.uid) {
+            self.sign_editors.remove(&sign);
+        }
+        true
     }
 }

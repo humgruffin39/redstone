@@ -780,7 +780,6 @@ impl Sim {
         let info = self.p.info(s);
         if ![
             "ChestBlock",
-            "SignBlock",
             "AbstractSkullBlock",
             "EnderChestBlock",
             "EnchantingTableBlock",

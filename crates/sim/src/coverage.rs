@@ -563,7 +563,7 @@ const COPIED: &[(&str, &str)] = &[
     ("RespawnAnchorBlock", "useItemOn"),
     ("ShelfBlock", "useItemOn"),
     ("ShulkerBoxBlock", "playerWillDestroy useWithoutItem"),
-    ("SignBlock", "~setPlacedBy ~useItemOn ~useWithoutItem"),
+    ("SignBlock", "setPlacedBy ~useItemOn ~useWithoutItem"),
     ("SmithingTableBlock", "useWithoutItem"),
     ("StonecutterBlock", "useWithoutItem"),
     ("StructureBlock", "setPlacedBy ~useWithoutItem"),
