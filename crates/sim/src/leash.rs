@@ -431,7 +431,8 @@ impl Sim {
     }
 
     /// `getKnownMovement`: a player's is what its client last moved it by, or its vehicle's when
-    /// it does not steer it; a steered vehicle's is its rider's.
+    /// it does not steer it; a steered vehicle's is its rider's. A minecart's is no more than 0.4
+    /// either way across (`OldMinecartBehavior.getKnownMovement`), but for the experiment's.
     pub(crate) fn known_movement(&self, i: usize) -> V {
         let own = |p: usize| self.player_state(p).map_or([0.0; 3], |s| s.known_movement);
         if self.is_player(i) {
@@ -442,6 +443,10 @@ impl Sim {
         }
         match self.controlling_player(i) {
             Some(p) if self.is_alive(i) => own(p),
+            _ if matches!(self.entities[i].kind, EntityKind::Minecart(_)) && !self.rules.minecart_improvements => {
+                let v = self.entities[i].vel;
+                if v.iter().any(|c| c.is_nan()) { [0.0; 3] } else { [v[0].clamp(-0.4, 0.4), v[1], v[2].clamp(-0.4, 0.4)] }
+            }
             _ => self.entities[i].vel,
         }
     }

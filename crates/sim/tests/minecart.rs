@@ -596,3 +596,23 @@ fn a_minecart_bounces_on_slime_with_its_own_air_drag() {
     let drag = 1.0 + portion * (0.95f32 as f64 - 1.0);
     assert_eq!(t.vel(cart)[1], (portion * 0.04 - v) * drag * 0.8f32 as f64);
 }
+
+/// `Leashable.checkElasticInteractions` pulls along with what its holder is known to do.
+#[test]
+fn a_lead_on_a_fast_minecart_pulls_by_its_known_movement() {
+    let pulled = |improved: bool, speed: f64| {
+        let data = data();
+        let mut rules = Rules::detect(&data);
+        rules.minecart_improvements = improved;
+        let mut sim = Sim::new(data, rules);
+        // The boat ticks first, so it sees the speed as given.
+        let boat = sim.summon_boat("oak_boat", [8.5, 10.0, 0.5], 0.0).unwrap();
+        let cart = sim.summon_minecart("minecart", [0.5, 10.0, 0.5], [speed, 0.0, 0.0]).unwrap();
+        assert!(sim.set_leashed_to(boat, cart));
+        sim.run(1);
+        sim.entities().iter().find(|e| e.uid == boat).unwrap().vel
+    };
+    assert_eq!(pulled(false, -1.5), pulled(false, -0.4));
+    assert_ne!(pulled(false, -0.4), pulled(false, -0.2));
+    assert_ne!(pulled(true, -1.5), pulled(true, -0.4));
+}

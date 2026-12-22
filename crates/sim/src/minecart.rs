@@ -563,7 +563,7 @@ impl Sim {
             self.minecart_remove(i);
             return false;
         }
-        // `computeSpeed` only feeds `getKnownMovement`, which is for clients and riders.
+        // `computeSpeed` runs in `common_tick`.
         self.handle_portal(i);
         if !self.entities[i].alive {
             return false;
