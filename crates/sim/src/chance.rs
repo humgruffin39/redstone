@@ -150,7 +150,9 @@ impl Sim {
                 let age = self.age(s);
                 if age < 3 && self.random.next_int(5) == 0 && self.raw_brightness(pos.above(), 0) >= 9 {
                     self.chance(pos, "a sweet berry bush grew at a random tick");
-                    self.set_block(pos, self.with_age(s, age + 1), flag::CLIENTS);
+                    let grown = self.with_age(s, age + 1);
+                    self.set_block(pos, grown, flag::CLIENTS);
+                    self.game_event_at(crate::vibration::GameEvent::BlockChange, pos, crate::vibration::Context::state(grown));
                 }
             }
             "SaplingBlock" => {
@@ -206,6 +208,7 @@ impl Sim {
                     self.chance(pos, "snow melted at a random tick");
                     self.drop_at(pos, s);
                     self.remove_block(pos, false);
+                    self.game_event_at(crate::vibration::GameEvent::BlockDestroy, pos, crate::vibration::Context::state(s));
                 }
             }
             "MushroomBlock" => self.mushroom_spread(s, pos),
@@ -401,7 +404,7 @@ impl Sim {
                 self.set_block(pos, self.p.data.with(s, "moisture", &(moisture - 1).to_string()), flag::CLIENTS);
             } else if !self.p.info(self.get(pos.above())).has_tag("minecraft:maintains_farmland") {
                 self.chance(pos, "dry farmland turned to dirt at a random tick");
-                self.farmland_to_dirt(s, pos);
+                self.farmland_to_dirt(s, pos, None);
             }
         } else if moisture < 7 {
             self.chance(pos, "farmland was watered at a random tick");

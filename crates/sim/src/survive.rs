@@ -583,7 +583,7 @@ impl Sim {
             }
             "FarmlandBlock" => {
                 if self.class_can_survive(s, pos) == Some(false) {
-                    self.farmland_to_dirt(s, pos);
+                    self.farmland_to_dirt(s, pos, None);
                 }
             }
             "GrowingPlantBlock" | "BambooStalkBlock" | "SugarCaneBlock" => {
@@ -613,12 +613,13 @@ impl Sim {
 
     /// `FarmlandBlock.turnToBaseBlock` with `Block.pushEntitiesUp`: items lying on it are lifted
     /// onto the fuller block.
-    pub(crate) fn farmland_to_dirt(&mut self, s: StateId, pos: Pos) {
+    pub(crate) fn farmland_to_dirt(&mut self, s: StateId, pos: Pos, by: Option<crate::vibration::Source>) {
         let base = self.p.info(s).fields.get("baseBlock").and_then(|v| v.as_str()).unwrap_or("minecraft:dirt");
         let Some(block) = self.p.data.block_index(base) else { return };
         let new = self.p.default_of(block);
         self.push_entities_up(s, new, pos);
         self.set_block(pos, new, flag::ALL);
+        self.game_event_at(crate::vibration::GameEvent::BlockChange, pos, crate::vibration::Context::of(by, Some(new)));
     }
 
     /// `Block.pushEntitiesUp`: entities in the space the fuller block `new` takes over from `s`

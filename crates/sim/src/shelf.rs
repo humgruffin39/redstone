@@ -195,6 +195,8 @@ impl Sim {
                 n = self.p.with_text(n, P::SideChain, Part::Unconnected.name());
             }
             self.set_block(pos, n, flag::ALL);
+            let event = if signal { GameEvent::BlockActivate } else { GameEvent::BlockDeactivate };
+            self.game_event_at(event, pos, Context::state(n));
         }
     }
 

@@ -441,3 +441,43 @@ fn sensor_hears_suspicious_sand_break() {
     t.sim.run(2);
     assert_eq!(heard(&t, (0, 1, 0)), "12");
 }
+
+/// Blocks that change by themselves are heard: a big dripleaf's leaf (`setTilt`), farmland and a
+/// path under a block (`turnToBaseBlock`), snow and a berry bush at a random tick, a sniffer egg and
+/// potent sulfur (`onPlace`), and a shelf with power (`neighborChanged`).
+#[test]
+fn a_sensor_hears_blocks_that_change_by_themselves() {
+    let cases = [
+        ("big_dripleaf[facing=north,tilt=full]", Some("redstone_block"), 0),
+        ("farmland[moisture=0]", Some("stone"), 0),
+        ("dirt_path", Some("stone"), 0),
+        ("snow[layers=1]", Some("glowstone"), 1000),
+        ("sweet_berry_bush[age=1]", Some("glowstone"), 1000),
+        ("sniffer_egg", None, 0),
+        ("potent_sulfur[potent_sulfur_state=continuous]", None, 0),
+        ("oak_shelf[powered=false]", Some("redstone_block"), 0),
+        // Not everything that is set down is.
+        ("stone", Some("redstone_block"), 1000),
+    ];
+    for (block, above, ticks) in cases {
+        let mut rules = Rules::detect(&data());
+        rules.random_tick_speed = ticks;
+        let mut t = T { sim: Sim::new(data(), rules) };
+        for x in -1..=4 {
+            t.put((x, 0, 0), "stone");
+        }
+        t.put((0, 1, 0), "sculk_sensor");
+        t.sim.run(1);
+        t.set((3, 1, 0), block);
+        if let Some(above) = above {
+            // Beside the bush, which wants light, and on the rest.
+            let at = if block.contains("bush") || block.starts_with("snow") { (3, 1, 1) } else { (3, 2, 0) };
+            t.set(at, above);
+        }
+        let heard = (0..40).any(|_| {
+            t.sim.run(1);
+            t.prop((0, 1, 0), "sculk_sensor_phase") == "active"
+        });
+        assert_eq!(heard, block != "stone", "{block}");
+    }
+}

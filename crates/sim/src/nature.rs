@@ -193,7 +193,7 @@ impl Sim {
                 }
             }
             // `PathBlock.turnToBaseBlock` is farmland's: lift what lies on it, then dirt.
-            "PathBlock" => self.farmland_to_dirt(s, pos),
+            "PathBlock" => self.farmland_to_dirt(s, pos, None),
             "AbstractCauldronBlock" => self.cauldron_drip(s, pos),
             "FrostedIceBlock" => self.frosted_tick(s, pos),
             "FireBlock" => self.fire_tick(s, pos),
@@ -329,6 +329,7 @@ impl Sim {
                 // The boost only shows particles besides the time it halves.
                 let boosted = self.has_tag_of(self.get(pos.below()), "minecraft:sniffer_egg_hatch_boost");
                 let hatch_time = if boosted { 12000 } else { 24000 };
+                self.game_event_at(crate::vibration::GameEvent::BlockPlace, pos, crate::vibration::Context::state(s));
                 // `progressionTickDelay + level.getRandom().nextInt(300)`.
                 let delay = hatch_time / 3 + self.random.next_int(300);
                 self.chance(pos, "a sniffer egg cracks after a time drawn by chance, up to 299 ticks more");
@@ -343,10 +344,11 @@ impl Sim {
                 self.schedule(pos, this, delay, priority::NORMAL);
             }
             "PotentSulfurBlock" => {
-                // The sound and game event aside, an eruption starts with a block event.
+                // The sound aside, an eruption starts with a block event and a game event.
                 let st = self.p.data.get(s, SULFUR_STATE);
                 if st == Some("erupting") || st == Some("continuous") {
                     self.block_event(pos, this, 0, 0);
+                    self.game_event_at(crate::vibration::GameEvent::BlockActivate, pos, crate::vibration::Context::state(s));
                 }
             }
             _ => return false,
@@ -483,9 +485,12 @@ impl Sim {
         self.set_tilt(s, pos, "none");
     }
 
-    /// `setTilt`; its game event only reaches sculk.
+    /// `setTilt`: a tilt other than the unstable one, when new, is a vibration.
     fn set_tilt(&mut self, s: StateId, pos: Pos, tilt: &str) {
         self.set_block(pos, self.p.data.with(s, "tilt", tilt), flag::CLIENTS);
+        if tilt != "unstable" && !self.prop_is(s, "tilt", tilt) {
+            self.game_event_at(crate::vibration::GameEvent::BlockChange, pos, crate::vibration::Context::default());
+        }
     }
 
     // Chorus.
@@ -745,6 +750,9 @@ impl Sim {
         if countdown == 0 {
             let next = if dormant { "erupting" } else { "dormant" };
             self.set_block(pos, self.p.data.with(s, SULFUR_STATE, next), flag::ALL);
+            if !dormant {
+                self.game_event_at(crate::vibration::GameEvent::BlockDeactivate, pos, crate::vibration::Context::state(s));
+            }
         }
     }
 

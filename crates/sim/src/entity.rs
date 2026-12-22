@@ -1288,11 +1288,8 @@ impl Sim {
                 let (w, h) = self.entities[i].size();
                 let may = self.is_player(i) || self.rule_on("mob_griefing", true);
                 if may && w * w * h > 0.512f32 {
-                    self.farmland_to_dirt(on, at);
                     let uid = self.entities[i].uid;
-                    let new = self.get(at);
-                    let c = [at.x as f64 + 0.5, at.y as f64 + 0.5, at.z as f64 + 0.5];
-                    self.game_event(GameEvent::BlockChange, c, Context::of(Some(Source::Entity(uid)), Some(new)));
+                    self.farmland_to_dirt(on, at, Some(Source::Entity(uid)));
                 }
             }
         }
