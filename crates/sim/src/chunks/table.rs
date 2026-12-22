@@ -95,7 +95,12 @@ impl<V> Table<V> {
     }
 
     /// `shiftKeys`: closes the gap at `gap`.
-    fn shift(&mut self, mut gap: usize) {
+    fn shift(&mut self, gap: usize) {
+        self.shift_noting(gap, &mut Vec::new());
+    }
+
+    /// The iterator's `shiftKeys`: also notes what moves from the first slots to the last.
+    fn shift_noting(&mut self, mut gap: usize, wrapped: &mut Vec<Chunk>) {
         let mask = self.slots.len() - 1;
         let mut i = gap;
         loop {
@@ -104,6 +109,9 @@ impl<V> Table<V> {
             let home = mix(*k) & mask;
             let movable = if gap <= i { gap >= home || home > i } else { gap >= home && home > i };
             if movable {
+                if i < gap {
+                    wrapped.push(*k);
+                }
                 self.slots[gap] = self.slots[i].take();
                 gap = i;
             }
@@ -129,6 +137,28 @@ impl<V> Table<V> {
             self.shift(i);
         }
         self.size -= 1;
+    }
+
+    /// Goes over the entries as the map's iterator does, dropping those `keep` is false for with
+    /// its `remove`: what that moves from the first slots to the last comes again at the end.
+    pub(crate) fn retain(&mut self, mut keep: impl FnMut(Chunk, &mut V) -> bool) {
+        if self.zero.as_mut().is_some_and(|v| !keep((0, 0), v)) {
+            self.zero = None;
+            self.size -= 1;
+        }
+        let mut wrapped = Vec::new();
+        for i in (0..self.slots.len()).rev() {
+            if self.slots[i].as_mut().is_some_and(|(k, v)| !keep(*k, v)) {
+                self.slots[i] = None;
+                self.size -= 1;
+                self.shift_noting(i, &mut wrapped);
+            }
+        }
+        for k in wrapped {
+            if self.get_mut(k).is_some_and(|v| !keep(k, v)) {
+                self.remove(k);
+            }
+        }
     }
 
     /// The entries as the map's iterator gives them: chunk (0, 0), then the slots from the last.

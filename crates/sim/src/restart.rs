@@ -84,8 +84,8 @@ impl Sim {
         self.forget_level(how);
         // `LevelChunkTicks.unpack` numbers a chunk's ticks up to -1; the level counts on from 0.
         let base = self.ticks.most_in_a_chunk().max(self.fluid_ticks.most_in_a_chunk()) as i64;
-        self.ticks.reload(base, how.idle);
-        self.fluid_ticks.reload(base, how.idle);
+        self.ticks.reload(base, how.idle, &chunks);
+        self.fluid_ticks.reload(base, how.idle, &chunks);
         self.sub = base;
         for list in blocks {
             self.load_block_entities(list);
@@ -148,6 +148,7 @@ impl Sim {
     fn load_order(&self, order: u64) -> Vec<(i32, i32)> {
         let mut chunks: BTreeSet<(i32, i32)> = self.world.chunks().into_iter().collect();
         chunks.extend(self.entities.iter().map(|e| e.stored_at().0));
+        chunks.extend(self.ticks.places().chain(self.fluid_ticks.places()));
         let mut chunks: Vec<_> = chunks.into_iter().collect();
         if order != 0 {
             let mut r = LegacyRandom::new(mix(order as i64));

@@ -292,3 +292,31 @@ fn every_entity_type_reads_what_it_saves() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+#[test]
+fn after_a_restart_chunks_tie_for_their_ticks() {
+    // `LevelChunkTicks.unpack` numbers each chunk's ticks from its own end, so the first of two
+    // chunks may now run second: the order is that of the level's table of chunks.
+    let order = |restart: bool, first: i32| {
+        let mut s = sim();
+        let places = [at(first * 16, 1, 0), at((1 - first) * 16, 1, 0)];
+        for p in places {
+            put(&mut s, p.below(), "stone");
+            put(&mut s, p, "repeater[facing=west,delay=4]");
+        }
+        watch(&mut s);
+        for p in places {
+            set(&mut s, at(p.x - 1, 1, 0), "redstone_block");
+        }
+        s.take_changes();
+        if restart {
+            s.restart(&Restart::default());
+        }
+        s.run(8);
+        let on = |c: &rdk_sim::Change| (c.pos.x % 16 == 0).then_some(c.pos.x / 16);
+        s.take_changes().iter().filter_map(on).collect::<Vec<_>>()
+    };
+    assert_eq!([order(false, 0), order(false, 1)], [[0, 1], [1, 0]]);
+    // Chunk (0, 0), whose key is 0, is the first the table lists.
+    assert_eq!([order(true, 0), order(true, 1)], [[0, 1], [0, 1]]);
+}
