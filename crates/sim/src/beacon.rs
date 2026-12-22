@@ -78,7 +78,7 @@ impl Sim {
             }
         }
         if b.last_check_y >= top {
-            b.last_check_y = self.p.data.settings.min_y - 1;
+            b.last_check_y = self.min_y() - 1;
             b.beam = b.checking;
         }
         self.beacons.insert(uid, b);
@@ -87,7 +87,7 @@ impl Sim {
     /// `updateBase`: how many whole layers of base blocks lie under it, at most four.
     fn beacon_base(&self, pos: Pos) -> i32 {
         let layer = |step: i32| {
-            pos.y - step >= self.p.data.settings.min_y
+            pos.y - step >= self.min_y()
                 && (-step..=step).all(|x| {
                     (-step..=step).all(|z| {
                         let s = self.get(Pos::new(pos.x + x, pos.y - step, pos.z + z));
