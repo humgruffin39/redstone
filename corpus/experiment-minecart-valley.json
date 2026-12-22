@@ -27,8 +27,18 @@
   "block_entities": [
     [0,3,0,"CgAACQAFSXRlbXMKAAAAAQEABFNsb3QACAACaWQAEm1pbmVjcmFmdDptaW5lY2FydAMABWNvdW50AAAAAQAA"]
   ],
+  "start": {"game_time":480,"clock":6000},
   "steps": [
     {"do":"use","at":[0,3,-1]},
     {"do":"wait","ticks":500}
+  ],
+  "trace": [
+    [0,"action",0,3,0,"dispenser[facing=east,triggered=false]","dispenser[facing=east,triggered=true]"],
+    [0,"action",0,3,-1,"lever[face=wall,facing=north,powered=false]","lever[face=wall,facing=north,powered=true]"],
+    [30,"entity",4,1,0,"detector_rail[powered=false,shape=east_west,waterlogged=false]","detector_rail[powered=true,shape=east_west,waterlogged=false]"],
+    [44,"entity",6,1,0,"detector_rail[powered=false,shape=east_west,waterlogged=false]","detector_rail[powered=true,shape=east_west,waterlogged=false]"],
+    [50,"block_tick",4,1,0,"detector_rail[powered=true,shape=east_west,waterlogged=false]","detector_rail[powered=false,shape=east_west,waterlogged=false]"],
+    [121,"entity",4,1,0,"detector_rail[powered=false,shape=east_west,waterlogged=false]","detector_rail[powered=true,shape=east_west,waterlogged=false]"],
+    [124,"block_tick",6,1,0,"detector_rail[powered=true,shape=east_west,waterlogged=false]","detector_rail[powered=false,shape=east_west,waterlogged=false]"]
   ]
 }
