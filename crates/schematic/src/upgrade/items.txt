@@ -1,0 +1,1930 @@
+id 1 stone
+id 2 grass
+id 3 dirt
+id 4 cobblestone
+id 5 planks
+id 6 sapling
+id 7 bedrock
+id 8 flowing_water
+id 9 water
+id 10 flowing_lava
+id 11 lava
+id 12 sand
+id 13 gravel
+id 14 gold_ore
+id 15 iron_ore
+id 16 coal_ore
+id 17 log
+id 18 leaves
+id 19 sponge
+id 20 glass
+id 21 lapis_ore
+id 22 lapis_block
+id 23 dispenser
+id 24 sandstone
+id 25 noteblock
+id 27 golden_rail
+id 28 detector_rail
+id 29 sticky_piston
+id 30 web
+id 31 tallgrass
+id 32 deadbush
+id 33 piston
+id 35 wool
+id 37 yellow_flower
+id 38 red_flower
+id 39 brown_mushroom
+id 40 red_mushroom
+id 41 gold_block
+id 42 iron_block
+id 43 double_stone_slab
+id 44 stone_slab
+id 45 brick_block
+id 46 tnt
+id 47 bookshelf
+id 48 mossy_cobblestone
+id 49 obsidian
+id 50 torch
+id 51 fire
+id 52 mob_spawner
+id 53 oak_stairs
+id 54 chest
+id 56 diamond_ore
+id 57 diamond_block
+id 58 crafting_table
+id 60 farmland
+id 61 furnace
+id 62 lit_furnace
+id 65 ladder
+id 66 rail
+id 67 stone_stairs
+id 69 lever
+id 70 stone_pressure_plate
+id 72 wooden_pressure_plate
+id 73 redstone_ore
+id 76 redstone_torch
+id 77 stone_button
+id 78 snow_layer
+id 79 ice
+id 80 snow
+id 81 cactus
+id 82 clay
+id 84 jukebox
+id 85 fence
+id 86 pumpkin
+id 87 netherrack
+id 88 soul_sand
+id 89 glowstone
+id 90 portal
+id 91 lit_pumpkin
+id 95 stained_glass
+id 96 trapdoor
+id 97 monster_egg
+id 98 stonebrick
+id 99 brown_mushroom_block
+id 100 red_mushroom_block
+id 101 iron_bars
+id 102 glass_pane
+id 103 melon_block
+id 106 vine
+id 107 fence_gate
+id 108 brick_stairs
+id 109 stone_brick_stairs
+id 110 mycelium
+id 111 waterlily
+id 112 nether_brick
+id 113 nether_brick_fence
+id 114 nether_brick_stairs
+id 116 enchanting_table
+id 119 end_portal
+id 120 end_portal_frame
+id 121 end_stone
+id 122 dragon_egg
+id 123 redstone_lamp
+id 125 double_wooden_slab
+id 126 wooden_slab
+id 127 cocoa
+id 128 sandstone_stairs
+id 129 emerald_ore
+id 130 ender_chest
+id 131 tripwire_hook
+id 133 emerald_block
+id 134 spruce_stairs
+id 135 birch_stairs
+id 136 jungle_stairs
+id 137 command_block
+id 138 beacon
+id 139 cobblestone_wall
+id 141 carrots
+id 142 potatoes
+id 143 wooden_button
+id 145 anvil
+id 146 trapped_chest
+id 147 light_weighted_pressure_plate
+id 148 heavy_weighted_pressure_plate
+id 151 daylight_detector
+id 152 redstone_block
+id 153 quartz_ore
+id 154 hopper
+id 155 quartz_block
+id 156 quartz_stairs
+id 157 activator_rail
+id 158 dropper
+id 159 stained_hardened_clay
+id 160 stained_glass_pane
+id 161 leaves2
+id 162 log2
+id 163 acacia_stairs
+id 164 dark_oak_stairs
+id 170 hay_block
+id 171 carpet
+id 172 hardened_clay
+id 173 coal_block
+id 174 packed_ice
+id 175 double_plant
+id 256 iron_shovel
+id 257 iron_pickaxe
+id 258 iron_axe
+id 259 flint_and_steel
+id 260 apple
+id 261 bow
+id 262 arrow
+id 263 coal
+id 264 diamond
+id 265 iron_ingot
+id 266 gold_ingot
+id 267 iron_sword
+id 268 wooden_sword
+id 269 wooden_shovel
+id 270 wooden_pickaxe
+id 271 wooden_axe
+id 272 stone_sword
+id 273 stone_shovel
+id 274 stone_pickaxe
+id 275 stone_axe
+id 276 diamond_sword
+id 277 diamond_shovel
+id 278 diamond_pickaxe
+id 279 diamond_axe
+id 280 stick
+id 281 bowl
+id 282 mushroom_stew
+id 283 golden_sword
+id 284 golden_shovel
+id 285 golden_pickaxe
+id 286 golden_axe
+id 287 string
+id 288 feather
+id 289 gunpowder
+id 290 wooden_hoe
+id 291 stone_hoe
+id 292 iron_hoe
+id 293 diamond_hoe
+id 294 golden_hoe
+id 295 wheat_seeds
+id 296 wheat
+id 297 bread
+id 298 leather_helmet
+id 299 leather_chestplate
+id 300 leather_leggings
+id 301 leather_boots
+id 302 chainmail_helmet
+id 303 chainmail_chestplate
+id 304 chainmail_leggings
+id 305 chainmail_boots
+id 306 iron_helmet
+id 307 iron_chestplate
+id 308 iron_leggings
+id 309 iron_boots
+id 310 diamond_helmet
+id 311 diamond_chestplate
+id 312 diamond_leggings
+id 313 diamond_boots
+id 314 golden_helmet
+id 315 golden_chestplate
+id 316 golden_leggings
+id 317 golden_boots
+id 318 flint
+id 319 porkchop
+id 320 cooked_porkchop
+id 321 painting
+id 322 golden_apple
+id 323 sign
+id 324 wooden_door
+id 325 bucket
+id 326 water_bucket
+id 327 lava_bucket
+id 328 minecart
+id 329 saddle
+id 330 iron_door
+id 331 redstone
+id 332 snowball
+id 333 boat
+id 334 leather
+id 335 milk_bucket
+id 336 brick
+id 337 clay_ball
+id 338 reeds
+id 339 paper
+id 340 book
+id 341 slime_ball
+id 342 chest_minecart
+id 343 furnace_minecart
+id 344 egg
+id 345 compass
+id 346 fishing_rod
+id 347 clock
+id 348 glowstone_dust
+id 349 fish
+id 350 cooked_fished
+id 351 dye
+id 352 bone
+id 353 sugar
+id 354 cake
+id 355 bed
+id 356 repeater
+id 357 cookie
+id 358 filled_map
+id 359 shears
+id 360 melon
+id 361 pumpkin_seeds
+id 362 melon_seeds
+id 363 beef
+id 364 cooked_beef
+id 365 chicken
+id 366 cooked_chicken
+id 367 rotten_flesh
+id 368 ender_pearl
+id 369 blaze_rod
+id 370 ghast_tear
+id 371 gold_nugget
+id 372 nether_wart
+id 373 potion
+id 374 glass_bottle
+id 375 spider_eye
+id 376 fermented_spider_eye
+id 377 blaze_powder
+id 378 magma_cream
+id 379 brewing_stand
+id 380 cauldron
+id 381 ender_eye
+id 382 speckled_melon
+id 383 spawn_egg
+id 384 experience_bottle
+id 385 fire_charge
+id 386 writable_book
+id 387 written_book
+id 388 emerald
+id 389 item_frame
+id 390 flower_pot
+id 391 carrot
+id 392 potato
+id 393 baked_potato
+id 394 poisonous_potato
+id 395 map
+id 396 golden_carrot
+id 397 skull
+id 398 carrot_on_a_stick
+id 399 nether_star
+id 400 pumpkin_pie
+id 401 fireworks
+id 402 firework_charge
+id 403 enchanted_book
+id 404 comparator
+id 405 netherbrick
+id 406 quartz
+id 407 tnt_minecart
+id 408 hopper_minecart
+id 417 iron_horse_armor
+id 418 golden_horse_armor
+id 419 diamond_horse_armor
+id 420 lead
+id 421 name_tag
+id 422 command_block_minecart
+id 2256 record_13
+id 2257 record_cat
+id 2258 record_blocks
+id 2259 record_chirp
+id 2260 record_far
+id 2261 record_mall
+id 2262 record_mellohi
+id 2263 record_stal
+id 2264 record_strad
+id 2265 record_ward
+id 2266 record_11
+id 2267 record_wait
+flat stone 0 stone
+flat stone 1 granite
+flat stone 2 polished_granite
+flat stone 3 diorite
+flat stone 4 polished_diorite
+flat stone 5 andesite
+flat stone 6 polished_andesite
+flat dirt 0 dirt
+flat dirt 1 coarse_dirt
+flat dirt 2 podzol
+flat leaves 0 oak_leaves
+flat leaves 1 spruce_leaves
+flat leaves 2 birch_leaves
+flat leaves 3 jungle_leaves
+flat leaves2 0 acacia_leaves
+flat leaves2 1 dark_oak_leaves
+flat log 0 oak_log
+flat log 1 spruce_log
+flat log 2 birch_log
+flat log 3 jungle_log
+flat log2 0 acacia_log
+flat log2 1 dark_oak_log
+flat sapling 0 oak_sapling
+flat sapling 1 spruce_sapling
+flat sapling 2 birch_sapling
+flat sapling 3 jungle_sapling
+flat sapling 4 acacia_sapling
+flat sapling 5 dark_oak_sapling
+flat planks 0 oak_planks
+flat planks 1 spruce_planks
+flat planks 2 birch_planks
+flat planks 3 jungle_planks
+flat planks 4 acacia_planks
+flat planks 5 dark_oak_planks
+flat sand 0 sand
+flat sand 1 red_sand
+flat quartz_block 0 quartz_block
+flat quartz_block 1 chiseled_quartz_block
+flat quartz_block 2 quartz_pillar
+flat anvil 0 anvil
+flat anvil 1 chipped_anvil
+flat anvil 2 damaged_anvil
+flat wool 0 white_wool
+flat wool 1 orange_wool
+flat wool 2 magenta_wool
+flat wool 3 light_blue_wool
+flat wool 4 yellow_wool
+flat wool 5 lime_wool
+flat wool 6 pink_wool
+flat wool 7 gray_wool
+flat wool 8 light_gray_wool
+flat wool 9 cyan_wool
+flat wool 10 purple_wool
+flat wool 11 blue_wool
+flat wool 12 brown_wool
+flat wool 13 green_wool
+flat wool 14 red_wool
+flat wool 15 black_wool
+flat carpet 0 white_carpet
+flat carpet 1 orange_carpet
+flat carpet 2 magenta_carpet
+flat carpet 3 light_blue_carpet
+flat carpet 4 yellow_carpet
+flat carpet 5 lime_carpet
+flat carpet 6 pink_carpet
+flat carpet 7 gray_carpet
+flat carpet 8 light_gray_carpet
+flat carpet 9 cyan_carpet
+flat carpet 10 purple_carpet
+flat carpet 11 blue_carpet
+flat carpet 12 brown_carpet
+flat carpet 13 green_carpet
+flat carpet 14 red_carpet
+flat carpet 15 black_carpet
+flat hardened_clay 0 terracotta
+flat stained_hardened_clay 0 white_terracotta
+flat stained_hardened_clay 1 orange_terracotta
+flat stained_hardened_clay 2 magenta_terracotta
+flat stained_hardened_clay 3 light_blue_terracotta
+flat stained_hardened_clay 4 yellow_terracotta
+flat stained_hardened_clay 5 lime_terracotta
+flat stained_hardened_clay 6 pink_terracotta
+flat stained_hardened_clay 7 gray_terracotta
+flat stained_hardened_clay 8 light_gray_terracotta
+flat stained_hardened_clay 9 cyan_terracotta
+flat stained_hardened_clay 10 purple_terracotta
+flat stained_hardened_clay 11 blue_terracotta
+flat stained_hardened_clay 12 brown_terracotta
+flat stained_hardened_clay 13 green_terracotta
+flat stained_hardened_clay 14 red_terracotta
+flat stained_hardened_clay 15 black_terracotta
+flat silver_glazed_terracotta 0 light_gray_glazed_terracotta
+flat stained_glass 0 white_stained_glass
+flat stained_glass 1 orange_stained_glass
+flat stained_glass 2 magenta_stained_glass
+flat stained_glass 3 light_blue_stained_glass
+flat stained_glass 4 yellow_stained_glass
+flat stained_glass 5 lime_stained_glass
+flat stained_glass 6 pink_stained_glass
+flat stained_glass 7 gray_stained_glass
+flat stained_glass 8 light_gray_stained_glass
+flat stained_glass 9 cyan_stained_glass
+flat stained_glass 10 purple_stained_glass
+flat stained_glass 11 blue_stained_glass
+flat stained_glass 12 brown_stained_glass
+flat stained_glass 13 green_stained_glass
+flat stained_glass 14 red_stained_glass
+flat stained_glass 15 black_stained_glass
+flat stained_glass_pane 0 white_stained_glass_pane
+flat stained_glass_pane 1 orange_stained_glass_pane
+flat stained_glass_pane 2 magenta_stained_glass_pane
+flat stained_glass_pane 3 light_blue_stained_glass_pane
+flat stained_glass_pane 4 yellow_stained_glass_pane
+flat stained_glass_pane 5 lime_stained_glass_pane
+flat stained_glass_pane 6 pink_stained_glass_pane
+flat stained_glass_pane 7 gray_stained_glass_pane
+flat stained_glass_pane 8 light_gray_stained_glass_pane
+flat stained_glass_pane 9 cyan_stained_glass_pane
+flat stained_glass_pane 10 purple_stained_glass_pane
+flat stained_glass_pane 11 blue_stained_glass_pane
+flat stained_glass_pane 12 brown_stained_glass_pane
+flat stained_glass_pane 13 green_stained_glass_pane
+flat stained_glass_pane 14 red_stained_glass_pane
+flat stained_glass_pane 15 black_stained_glass_pane
+flat prismarine 0 prismarine
+flat prismarine 1 prismarine_bricks
+flat prismarine 2 dark_prismarine
+flat concrete 0 white_concrete
+flat concrete 1 orange_concrete
+flat concrete 2 magenta_concrete
+flat concrete 3 light_blue_concrete
+flat concrete 4 yellow_concrete
+flat concrete 5 lime_concrete
+flat concrete 6 pink_concrete
+flat concrete 7 gray_concrete
+flat concrete 8 light_gray_concrete
+flat concrete 9 cyan_concrete
+flat concrete 10 purple_concrete
+flat concrete 11 blue_concrete
+flat concrete 12 brown_concrete
+flat concrete 13 green_concrete
+flat concrete 14 red_concrete
+flat concrete 15 black_concrete
+flat concrete_powder 0 white_concrete_powder
+flat concrete_powder 1 orange_concrete_powder
+flat concrete_powder 2 magenta_concrete_powder
+flat concrete_powder 3 light_blue_concrete_powder
+flat concrete_powder 4 yellow_concrete_powder
+flat concrete_powder 5 lime_concrete_powder
+flat concrete_powder 6 pink_concrete_powder
+flat concrete_powder 7 gray_concrete_powder
+flat concrete_powder 8 light_gray_concrete_powder
+flat concrete_powder 9 cyan_concrete_powder
+flat concrete_powder 10 purple_concrete_powder
+flat concrete_powder 11 blue_concrete_powder
+flat concrete_powder 12 brown_concrete_powder
+flat concrete_powder 13 green_concrete_powder
+flat concrete_powder 14 red_concrete_powder
+flat concrete_powder 15 black_concrete_powder
+flat cobblestone_wall 0 cobblestone_wall
+flat cobblestone_wall 1 mossy_cobblestone_wall
+flat sandstone 0 sandstone
+flat sandstone 1 chiseled_sandstone
+flat sandstone 2 cut_sandstone
+flat red_sandstone 0 red_sandstone
+flat red_sandstone 1 chiseled_red_sandstone
+flat red_sandstone 2 cut_red_sandstone
+flat stonebrick 0 stone_bricks
+flat stonebrick 1 mossy_stone_bricks
+flat stonebrick 2 cracked_stone_bricks
+flat stonebrick 3 chiseled_stone_bricks
+flat monster_egg 0 infested_stone
+flat monster_egg 1 infested_cobblestone
+flat monster_egg 2 infested_stone_bricks
+flat monster_egg 3 infested_mossy_stone_bricks
+flat monster_egg 4 infested_cracked_stone_bricks
+flat monster_egg 5 infested_chiseled_stone_bricks
+flat yellow_flower 0 dandelion
+flat red_flower 0 poppy
+flat red_flower 1 blue_orchid
+flat red_flower 2 allium
+flat red_flower 3 azure_bluet
+flat red_flower 4 red_tulip
+flat red_flower 5 orange_tulip
+flat red_flower 6 white_tulip
+flat red_flower 7 pink_tulip
+flat red_flower 8 oxeye_daisy
+flat double_plant 0 sunflower
+flat double_plant 1 lilac
+flat double_plant 2 tall_grass
+flat double_plant 3 large_fern
+flat double_plant 4 rose_bush
+flat double_plant 5 peony
+flat deadbush 0 dead_bush
+flat tallgrass 0 dead_bush
+flat tallgrass 1 grass
+flat tallgrass 2 fern
+flat sponge 0 sponge
+flat sponge 1 wet_sponge
+flat purpur_slab 0 purpur_slab
+flat stone_slab 0 stone_slab
+flat stone_slab 1 sandstone_slab
+flat stone_slab 2 petrified_oak_slab
+flat stone_slab 3 cobblestone_slab
+flat stone_slab 4 brick_slab
+flat stone_slab 5 stone_brick_slab
+flat stone_slab 6 nether_brick_slab
+flat stone_slab 7 quartz_slab
+flat stone_slab2 0 red_sandstone_slab
+flat wooden_slab 0 oak_slab
+flat wooden_slab 1 spruce_slab
+flat wooden_slab 2 birch_slab
+flat wooden_slab 3 jungle_slab
+flat wooden_slab 4 acacia_slab
+flat wooden_slab 5 dark_oak_slab
+flat coal 0 coal
+flat coal 1 charcoal
+flat fish 0 cod
+flat fish 1 salmon
+flat fish 2 clownfish
+flat fish 3 pufferfish
+flat cooked_fish 0 cooked_cod
+flat cooked_fish 1 cooked_salmon
+flat skull 0 skeleton_skull
+flat skull 1 wither_skeleton_skull
+flat skull 2 zombie_head
+flat skull 3 player_head
+flat skull 4 creeper_head
+flat skull 5 dragon_head
+flat golden_apple 0 golden_apple
+flat golden_apple 1 enchanted_golden_apple
+flat fireworks 0 firework_rocket
+flat firework_charge 0 firework_star
+flat dye 0 ink_sac
+flat dye 1 rose_red
+flat dye 2 cactus_green
+flat dye 3 cocoa_beans
+flat dye 4 lapis_lazuli
+flat dye 5 purple_dye
+flat dye 6 cyan_dye
+flat dye 7 light_gray_dye
+flat dye 8 gray_dye
+flat dye 9 pink_dye
+flat dye 10 lime_dye
+flat dye 11 dandelion_yellow
+flat dye 12 light_blue_dye
+flat dye 13 magenta_dye
+flat dye 14 orange_dye
+flat dye 15 bone_meal
+flat silver_shulker_box 0 light_gray_shulker_box
+flat fence 0 oak_fence
+flat fence_gate 0 oak_fence_gate
+flat wooden_door 0 oak_door
+flat boat 0 oak_boat
+flat lit_pumpkin 0 jack_o_lantern
+flat pumpkin 0 carved_pumpkin
+flat trapdoor 0 oak_trapdoor
+flat nether_brick 0 nether_bricks
+flat red_nether_brick 0 red_nether_bricks
+flat netherbrick 0 nether_brick
+flat wooden_button 0 oak_button
+flat wooden_pressure_plate 0 oak_pressure_plate
+flat noteblock 0 note_block
+flat bed 0 white_bed
+flat bed 1 orange_bed
+flat bed 2 magenta_bed
+flat bed 3 light_blue_bed
+flat bed 4 yellow_bed
+flat bed 5 lime_bed
+flat bed 6 pink_bed
+flat bed 7 gray_bed
+flat bed 8 light_gray_bed
+flat bed 9 cyan_bed
+flat bed 10 purple_bed
+flat bed 11 blue_bed
+flat bed 12 brown_bed
+flat bed 13 green_bed
+flat bed 14 red_bed
+flat bed 15 black_bed
+flat banner 15 white_banner
+flat banner 14 orange_banner
+flat banner 13 magenta_banner
+flat banner 12 light_blue_banner
+flat banner 11 yellow_banner
+flat banner 10 lime_banner
+flat banner 9 pink_banner
+flat banner 8 gray_banner
+flat banner 7 light_gray_banner
+flat banner 6 cyan_banner
+flat banner 5 purple_banner
+flat banner 4 blue_banner
+flat banner 3 brown_banner
+flat banner 2 green_banner
+flat banner 1 red_banner
+flat banner 0 black_banner
+flat grass 0 grass_block
+flat brick_block 0 bricks
+flat end_bricks 0 end_stone_bricks
+flat golden_rail 0 powered_rail
+flat magma 0 magma_block
+flat quartz_ore 0 nether_quartz_ore
+flat reeds 0 sugar_cane
+flat slime 0 slime_block
+flat stone_stairs 0 cobblestone_stairs
+flat waterlily 0 lily_pad
+flat web 0 cobweb
+flat snow 0 snow_block
+flat snow_layer 0 snow
+flat record_11 0 music_disc_11
+flat record_13 0 music_disc_13
+flat record_blocks 0 music_disc_blocks
+flat record_cat 0 music_disc_cat
+flat record_chirp 0 music_disc_chirp
+flat record_far 0 music_disc_far
+flat record_mall 0 music_disc_mall
+flat record_mellohi 0 music_disc_mellohi
+flat record_stal 0 music_disc_stal
+flat record_strad 0 music_disc_strad
+flat record_wait 0 music_disc_wait
+flat record_ward 0 music_disc_ward
+tool bow
+tool carrot_on_a_stick
+tool chainmail_boots
+tool chainmail_chestplate
+tool chainmail_helmet
+tool chainmail_leggings
+tool diamond_axe
+tool diamond_boots
+tool diamond_chestplate
+tool diamond_helmet
+tool diamond_hoe
+tool diamond_leggings
+tool diamond_pickaxe
+tool diamond_shovel
+tool diamond_sword
+tool elytra
+tool fishing_rod
+tool flint_and_steel
+tool golden_axe
+tool golden_boots
+tool golden_chestplate
+tool golden_helmet
+tool golden_hoe
+tool golden_leggings
+tool golden_pickaxe
+tool golden_shovel
+tool golden_sword
+tool iron_axe
+tool iron_boots
+tool iron_chestplate
+tool iron_helmet
+tool iron_hoe
+tool iron_leggings
+tool iron_pickaxe
+tool iron_shovel
+tool iron_sword
+tool leather_boots
+tool leather_chestplate
+tool leather_helmet
+tool leather_leggings
+tool shears
+tool shield
+tool stone_axe
+tool stone_hoe
+tool stone_pickaxe
+tool stone_shovel
+tool stone_sword
+tool wooden_axe
+tool wooden_hoe
+tool wooden_pickaxe
+tool wooden_shovel
+tool wooden_sword
+block 0 air
+block 1 stone
+block 2 grass
+block 3 dirt
+block 4 cobblestone
+block 5 planks
+block 6 sapling
+block 7 bedrock
+block 8 flowing_water
+block 9 water
+block 10 flowing_lava
+block 11 lava
+block 12 sand
+block 13 gravel
+block 14 gold_ore
+block 15 iron_ore
+block 16 coal_ore
+block 17 log
+block 18 leaves
+block 19 sponge
+block 20 glass
+block 21 lapis_ore
+block 22 lapis_block
+block 23 dispenser
+block 24 sandstone
+block 25 noteblock
+block 26 bed
+block 27 golden_rail
+block 28 detector_rail
+block 29 sticky_piston
+block 30 web
+block 31 tallgrass
+block 32 deadbush
+block 33 piston
+block 34 piston_head
+block 35 wool
+block 36 piston_extension
+block 37 yellow_flower
+block 38 red_flower
+block 39 brown_mushroom
+block 40 red_mushroom
+block 41 gold_block
+block 42 iron_block
+block 43 double_stone_slab
+block 44 stone_slab
+block 45 brick_block
+block 46 tnt
+block 47 bookshelf
+block 48 mossy_cobblestone
+block 49 obsidian
+block 50 torch
+block 51 fire
+block 52 mob_spawner
+block 53 oak_stairs
+block 54 chest
+block 55 redstone_wire
+block 56 diamond_ore
+block 57 diamond_block
+block 58 crafting_table
+block 59 wheat
+block 60 farmland
+block 61 furnace
+block 62 lit_furnace
+block 63 standing_sign
+block 64 wooden_door
+block 65 ladder
+block 66 rail
+block 67 stone_stairs
+block 68 wall_sign
+block 69 lever
+block 70 stone_pressure_plate
+block 71 iron_door
+block 72 wooden_pressure_plate
+block 73 redstone_ore
+block 74 lit_redstone_ore
+block 75 unlit_redstone_torch
+block 76 redstone_torch
+block 77 stone_button
+block 78 snow_layer
+block 79 ice
+block 80 snow
+block 81 cactus
+block 82 clay
+block 83 reeds
+block 84 jukebox
+block 85 fence
+block 86 pumpkin
+block 87 netherrack
+block 88 soul_sand
+block 89 glowstone
+block 90 portal
+block 91 lit_pumpkin
+block 92 cake
+block 93 unpowered_repeater
+block 94 powered_repeater
+block 95 stained_glass
+block 96 trapdoor
+block 97 monster_egg
+block 98 stonebrick
+block 99 brown_mushroom_block
+block 100 red_mushroom_block
+block 101 iron_bars
+block 102 glass_pane
+block 103 melon_block
+block 104 pumpkin_stem
+block 105 melon_stem
+block 106 vine
+block 107 fence_gate
+block 108 brick_stairs
+block 109 stone_brick_stairs
+block 110 mycelium
+block 111 waterlily
+block 112 nether_brick
+block 113 nether_brick_fence
+block 114 nether_brick_stairs
+block 115 nether_wart
+block 116 enchanting_table
+block 117 brewing_stand
+block 118 cauldron
+block 119 end_portal
+block 120 end_portal_frame
+block 121 end_stone
+block 122 dragon_egg
+block 123 redstone_lamp
+block 124 lit_redstone_lamp
+block 125 double_wooden_slab
+block 126 wooden_slab
+block 127 cocoa
+block 128 sandstone_stairs
+block 129 emerald_ore
+block 130 ender_chest
+block 131 tripwire_hook
+block 132 tripwire
+block 133 emerald_block
+block 134 spruce_stairs
+block 135 birch_stairs
+block 136 jungle_stairs
+block 137 command_block
+block 138 beacon
+block 139 cobblestone_wall
+block 140 flower_pot
+block 141 carrots
+block 142 potatoes
+block 143 wooden_button
+block 144 skull
+block 145 anvil
+block 146 trapped_chest
+block 147 light_weighted_pressure_plate
+block 148 heavy_weighted_pressure_plate
+block 149 unpowered_comparator
+block 150 powered_comparator
+block 151 daylight_detector
+block 152 redstone_block
+block 153 quartz_ore
+block 154 hopper
+block 155 quartz_block
+block 156 quartz_stairs
+block 157 activator_rail
+block 158 dropper
+block 159 stained_hardened_clay
+block 160 stained_glass_pane
+block 161 leaves2
+block 162 log2
+block 163 acacia_stairs
+block 164 dark_oak_stairs
+block 165 slime
+block 166 barrier
+block 167 iron_trapdoor
+block 168 prismarine
+block 169 sea_lantern
+block 170 hay_block
+block 171 carpet
+block 172 hardened_clay
+block 173 coal_block
+block 174 packed_ice
+block 175 double_plant
+block 176 standing_banner
+block 177 wall_banner
+block 178 daylight_detector_inverted
+block 179 red_sandstone
+block 180 red_sandstone_stairs
+block 181 double_stone_slab2
+block 182 stone_slab2
+block 183 spruce_fence_gate
+block 184 birch_fence_gate
+block 185 jungle_fence_gate
+block 186 dark_oak_fence_gate
+block 187 acacia_fence_gate
+block 188 spruce_fence
+block 189 birch_fence
+block 190 jungle_fence
+block 191 dark_oak_fence
+block 192 acacia_fence
+block 193 spruce_door
+block 194 birch_door
+block 195 jungle_door
+block 196 acacia_door
+block 197 dark_oak_door
+block 198 end_rod
+block 199 chorus_plant
+block 200 chorus_flower
+block 201 purpur_block
+block 202 purpur_pillar
+block 203 purpur_stairs
+block 204 purpur_double_slab
+block 205 purpur_slab
+block 206 end_bricks
+block 207 beetroots
+block 208 grass_path
+block 209 end_gateway
+block 210 repeating_command_block
+block 211 chain_command_block
+block 212 frosted_ice
+block 213 magma
+block 214 nether_wart_block
+block 215 red_nether_brick
+block 216 bone_block
+block 217 structure_void
+block 218 observer
+block 219 white_shulker_box
+block 220 orange_shulker_box
+block 221 magenta_shulker_box
+block 222 light_blue_shulker_box
+block 223 yellow_shulker_box
+block 224 lime_shulker_box
+block 225 pink_shulker_box
+block 226 gray_shulker_box
+block 227 silver_shulker_box
+block 228 cyan_shulker_box
+block 229 purple_shulker_box
+block 230 blue_shulker_box
+block 231 brown_shulker_box
+block 232 green_shulker_box
+block 233 red_shulker_box
+block 234 black_shulker_box
+block 235 white_glazed_terracotta
+block 236 orange_glazed_terracotta
+block 237 magenta_glazed_terracotta
+block 238 light_blue_glazed_terracotta
+block 239 yellow_glazed_terracotta
+block 240 lime_glazed_terracotta
+block 241 pink_glazed_terracotta
+block 242 gray_glazed_terracotta
+block 243 silver_glazed_terracotta
+block 244 cyan_glazed_terracotta
+block 245 purple_glazed_terracotta
+block 246 blue_glazed_terracotta
+block 247 brown_glazed_terracotta
+block 248 green_glazed_terracotta
+block 249 red_glazed_terracotta
+block 250 black_glazed_terracotta
+block 251 concrete
+block 252 concrete_powder
+block 255 structure_block
+be_old furnace Furnace
+be_old lit_furnace Furnace
+be_old chest Chest
+be_old trapped_chest Chest
+be_old ender_chest EnderChest
+be_old jukebox RecordPlayer
+be_old dispenser Trap
+be_old dropper Dropper
+be_old sign Sign
+be_old mob_spawner MobSpawner
+be_old noteblock Music
+be_old brewing_stand Cauldron
+be_old enhanting_table EnchantTable
+be_old command_block CommandBlock
+be_old beacon Beacon
+be_old skull Skull
+be_old daylight_detector DLDetector
+be_old hopper Hopper
+be_old banner Banner
+be_old flower_pot FlowerPot
+be_old repeating_command_block CommandBlock
+be_old chain_command_block CommandBlock
+be_old standing_sign Sign
+be_old wall_sign Sign
+be_old piston_head Piston
+be_old daylight_detector_inverted DLDetector
+be_old unpowered_comparator Comparator
+be_old powered_comparator Comparator
+be_old wall_banner Banner
+be_old standing_banner Banner
+be_old structure_block Structure
+be_old end_portal Airportal
+be_old end_gateway EndGateway
+be_old shield Banner
+be_item furnace furnace
+be_item lit_furnace furnace
+be_item chest chest
+be_item trapped_chest chest
+be_item ender_chest ender_chest
+be_item jukebox jukebox
+be_item dispenser dispenser
+be_item dropper dropper
+be_item sign sign
+be_item mob_spawner mob_spawner
+be_item spawner mob_spawner
+be_item noteblock noteblock
+be_item brewing_stand brewing_stand
+be_item enhanting_table enchanting_table
+be_item command_block command_block
+be_item beacon beacon
+be_item skull skull
+be_item daylight_detector daylight_detector
+be_item hopper hopper
+be_item banner banner
+be_item flower_pot flower_pot
+be_item repeating_command_block command_block
+be_item chain_command_block command_block
+be_item shulker_box shulker_box
+be_item white_shulker_box shulker_box
+be_item orange_shulker_box shulker_box
+be_item magenta_shulker_box shulker_box
+be_item light_blue_shulker_box shulker_box
+be_item yellow_shulker_box shulker_box
+be_item lime_shulker_box shulker_box
+be_item pink_shulker_box shulker_box
+be_item gray_shulker_box shulker_box
+be_item silver_shulker_box shulker_box
+be_item cyan_shulker_box shulker_box
+be_item purple_shulker_box shulker_box
+be_item blue_shulker_box shulker_box
+be_item brown_shulker_box shulker_box
+be_item green_shulker_box shulker_box
+be_item red_shulker_box shulker_box
+be_item black_shulker_box shulker_box
+be_item bed bed
+be_item light_gray_shulker_box shulker_box
+be_item banner banner
+be_item white_banner banner
+be_item orange_banner banner
+be_item magenta_banner banner
+be_item light_blue_banner banner
+be_item yellow_banner banner
+be_item lime_banner banner
+be_item pink_banner banner
+be_item gray_banner banner
+be_item silver_banner banner
+be_item light_gray_banner banner
+be_item cyan_banner banner
+be_item purple_banner banner
+be_item blue_banner banner
+be_item brown_banner banner
+be_item green_banner banner
+be_item red_banner banner
+be_item black_banner banner
+be_item standing_sign sign
+be_item wall_sign sign
+be_item piston_head piston
+be_item daylight_detector_inverted daylight_detector
+be_item unpowered_comparator comparator
+be_item powered_comparator comparator
+be_item wall_banner banner
+be_item standing_banner banner
+be_item structure_block structure_block
+be_item end_portal end_portal
+be_item end_gateway end_gateway
+be_item sign sign
+be_item shield banner
+be_item white_bed bed
+be_item orange_bed bed
+be_item magenta_bed bed
+be_item light_blue_bed bed
+be_item yellow_bed bed
+be_item lime_bed bed
+be_item pink_bed bed
+be_item gray_bed bed
+be_item silver_bed bed
+be_item light_gray_bed bed
+be_item cyan_bed bed
+be_item purple_bed bed
+be_item blue_bed bed
+be_item brown_bed bed
+be_item green_bed bed
+be_item red_bed bed
+be_item black_bed bed
+be_item oak_sign sign
+be_item spruce_sign sign
+be_item birch_sign sign
+be_item jungle_sign sign
+be_item acacia_sign sign
+be_item dark_oak_sign sign
+be_item crimson_sign sign
+be_item warped_sign sign
+be_item skeleton_skull skull
+be_item wither_skeleton_skull skull
+be_item zombie_head skull
+be_item player_head skull
+be_item creeper_head skull
+be_item dragon_head skull
+be_item barrel barrel
+be_item conduit conduit
+be_item smoker smoker
+be_item blast_furnace blast_furnace
+be_item lectern lectern
+be_item bell bell
+be_item jigsaw jigsaw
+be_item campfire campfire
+be_item bee_nest beehive
+be_item beehive beehive
+be_item sculk_sensor sculk_sensor
+be_item decorated_pot decorated_pot
+be_item crafter crafter
+entity_item armor_stand armor_stand
+entity_item painting painting
+entity_item armadillo_spawn_egg armadillo
+entity_item allay_spawn_egg allay
+entity_item axolotl_spawn_egg axolotl
+entity_item bat_spawn_egg bat
+entity_item bee_spawn_egg bee
+entity_item blaze_spawn_egg blaze
+entity_item bogged_spawn_egg bogged
+entity_item breeze_spawn_egg breeze
+entity_item cat_spawn_egg cat
+entity_item camel_spawn_egg camel
+entity_item cave_spider_spawn_egg cave_spider
+entity_item chicken_spawn_egg chicken
+entity_item cod_spawn_egg cod
+entity_item cow_spawn_egg cow
+entity_item creeper_spawn_egg creeper
+entity_item dolphin_spawn_egg dolphin
+entity_item donkey_spawn_egg donkey
+entity_item drowned_spawn_egg drowned
+entity_item elder_guardian_spawn_egg elder_guardian
+entity_item ender_dragon_spawn_egg ender_dragon
+entity_item enderman_spawn_egg enderman
+entity_item endermite_spawn_egg endermite
+entity_item evoker_spawn_egg evoker
+entity_item fox_spawn_egg fox
+entity_item frog_spawn_egg frog
+entity_item ghast_spawn_egg ghast
+entity_item glow_squid_spawn_egg glow_squid
+entity_item goat_spawn_egg goat
+entity_item guardian_spawn_egg guardian
+entity_item hoglin_spawn_egg hoglin
+entity_item horse_spawn_egg horse
+entity_item husk_spawn_egg husk
+entity_item iron_golem_spawn_egg iron_golem
+entity_item llama_spawn_egg llama
+entity_item magma_cube_spawn_egg magma_cube
+entity_item mooshroom_spawn_egg mooshroom
+entity_item mule_spawn_egg mule
+entity_item ocelot_spawn_egg ocelot
+entity_item panda_spawn_egg panda
+entity_item parrot_spawn_egg parrot
+entity_item phantom_spawn_egg phantom
+entity_item pig_spawn_egg pig
+entity_item piglin_spawn_egg piglin
+entity_item piglin_brute_spawn_egg piglin_brute
+entity_item pillager_spawn_egg pillager
+entity_item polar_bear_spawn_egg polar_bear
+entity_item pufferfish_spawn_egg pufferfish
+entity_item rabbit_spawn_egg rabbit
+entity_item ravager_spawn_egg ravager
+entity_item salmon_spawn_egg salmon
+entity_item sheep_spawn_egg sheep
+entity_item shulker_spawn_egg shulker
+entity_item silverfish_spawn_egg silverfish
+entity_item skeleton_spawn_egg skeleton
+entity_item skeleton_horse_spawn_egg skeleton_horse
+entity_item slime_spawn_egg slime
+entity_item sniffer_spawn_egg sniffer
+entity_item snow_golem_spawn_egg snow_golem
+entity_item spider_spawn_egg spider
+entity_item squid_spawn_egg squid
+entity_item stray_spawn_egg stray
+entity_item strider_spawn_egg strider
+entity_item tadpole_spawn_egg tadpole
+entity_item trader_llama_spawn_egg trader_llama
+entity_item tropical_fish_spawn_egg tropical_fish
+entity_item turtle_spawn_egg turtle
+entity_item vex_spawn_egg vex
+entity_item villager_spawn_egg villager
+entity_item vindicator_spawn_egg vindicator
+entity_item wandering_trader_spawn_egg wandering_trader
+entity_item warden_spawn_egg warden
+entity_item witch_spawn_egg witch
+entity_item wither_spawn_egg wither
+entity_item wither_skeleton_spawn_egg wither_skeleton
+entity_item wolf_spawn_egg wolf
+entity_item zoglin_spawn_egg zoglin
+entity_item zombie_spawn_egg zombie
+entity_item zombie_horse_spawn_egg zombie_horse
+entity_item zombie_villager_spawn_egg zombie_villager
+entity_item zombified_piglin_spawn_egg zombified_piglin
+entity_item item_frame item_frame
+entity_item boat oak_boat
+entity_item oak_boat oak_boat
+entity_item oak_chest_boat oak_chest_boat
+entity_item spruce_boat spruce_boat
+entity_item spruce_chest_boat spruce_chest_boat
+entity_item birch_boat birch_boat
+entity_item birch_chest_boat birch_chest_boat
+entity_item jungle_boat jungle_boat
+entity_item jungle_chest_boat jungle_chest_boat
+entity_item acacia_boat acacia_boat
+entity_item acacia_chest_boat acacia_chest_boat
+entity_item cherry_boat cherry_boat
+entity_item cherry_chest_boat cherry_chest_boat
+entity_item dark_oak_boat dark_oak_boat
+entity_item dark_oak_chest_boat dark_oak_chest_boat
+entity_item mangrove_boat mangrove_boat
+entity_item mangrove_chest_boat mangrove_chest_boat
+entity_item bamboo_raft bamboo_raft
+entity_item bamboo_chest_raft bamboo_chest_raft
+entity_item minecart minecart
+entity_item chest_minecart chest_minecart
+entity_item furnace_minecart furnace_minecart
+entity_item tnt_minecart tnt_minecart
+entity_item hopper_minecart hopper_minecart
+entity_id AreaEffectCloud area_effect_cloud
+entity_id ArmorStand armor_stand
+entity_id Arrow arrow
+entity_id Bat bat
+entity_id Blaze blaze
+entity_id Boat boat
+entity_id CaveSpider cave_spider
+entity_id Chicken chicken
+entity_id Cow cow
+entity_id Creeper creeper
+entity_id Donkey donkey
+entity_id DragonFireball dragon_fireball
+entity_id ElderGuardian elder_guardian
+entity_id EnderCrystal ender_crystal
+entity_id EnderDragon ender_dragon
+entity_id Enderman enderman
+entity_id Endermite endermite
+entity_id EyeOfEnderSignal eye_of_ender_signal
+entity_id FallingSand falling_block
+entity_id Fireball fireball
+entity_id FireworksRocketEntity fireworks_rocket
+entity_id Ghast ghast
+entity_id Giant giant
+entity_id Guardian guardian
+entity_id Horse horse
+entity_id Husk husk
+entity_id Item item
+entity_id ItemFrame item_frame
+entity_id LavaSlime magma_cube
+entity_id LeashKnot leash_knot
+entity_id MinecartChest chest_minecart
+entity_id MinecartCommandBlock commandblock_minecart
+entity_id MinecartFurnace furnace_minecart
+entity_id MinecartHopper hopper_minecart
+entity_id MinecartRideable minecart
+entity_id MinecartSpawner spawner_minecart
+entity_id MinecartTNT tnt_minecart
+entity_id Mule mule
+entity_id MushroomCow mooshroom
+entity_id Ozelot ocelot
+entity_id Painting painting
+entity_id Pig pig
+entity_id PigZombie zombie_pigman
+entity_id PolarBear polar_bear
+entity_id PrimedTnt tnt
+entity_id Rabbit rabbit
+entity_id Sheep sheep
+entity_id Shulker shulker
+entity_id ShulkerBullet shulker_bullet
+entity_id Silverfish silverfish
+entity_id Skeleton skeleton
+entity_id SkeletonHorse skeleton_horse
+entity_id Slime slime
+entity_id SmallFireball small_fireball
+entity_id SnowMan snowman
+entity_id Snowball snowball
+entity_id SpectralArrow spectral_arrow
+entity_id Spider spider
+entity_id Squid squid
+entity_id Stray stray
+entity_id ThrownEgg egg
+entity_id ThrownEnderpearl ender_pearl
+entity_id ThrownExpBottle xp_bottle
+entity_id ThrownPotion potion
+entity_id Villager villager
+entity_id VillagerGolem villager_golem
+entity_id Witch witch
+entity_id WitherBoss wither
+entity_id WitherSkeleton wither_skeleton
+entity_id WitherSkull wither_skull
+entity_id Wolf wolf
+entity_id XPOrb xp_orb
+entity_id Zombie zombie
+entity_id ZombieHorse zombie_horse
+entity_id ZombieVillager zombie_villager
+be_id Airportal end_portal
+be_id Banner banner
+be_id Beacon beacon
+be_id Cauldron brewing_stand
+be_id Chest chest
+be_id Comparator comparator
+be_id Control command_block
+be_id DLDetector daylight_detector
+be_id Dropper dropper
+be_id EnchantTable enchanting_table
+be_id EndGateway end_gateway
+be_id EnderChest ender_chest
+be_id FlowerPot flower_pot
+be_id Furnace furnace
+be_id Hopper hopper
+be_id MobSpawner mob_spawner
+be_id Music noteblock
+be_id Piston piston
+be_id RecordPlayer jukebox
+be_id Sign sign
+be_id Skull skull
+be_id Structure structure_block
+be_id Trap dispenser
+egg bat bat_spawn_egg
+egg blaze blaze_spawn_egg
+egg cave_spider cave_spider_spawn_egg
+egg chicken chicken_spawn_egg
+egg cow cow_spawn_egg
+egg creeper creeper_spawn_egg
+egg donkey donkey_spawn_egg
+egg elder_guardian elder_guardian_spawn_egg
+egg ender_dragon ender_dragon_spawn_egg
+egg enderman enderman_spawn_egg
+egg endermite endermite_spawn_egg
+egg evocation_illager evocation_illager_spawn_egg
+egg ghast ghast_spawn_egg
+egg guardian guardian_spawn_egg
+egg horse horse_spawn_egg
+egg husk husk_spawn_egg
+egg iron_golem iron_golem_spawn_egg
+egg llama llama_spawn_egg
+egg magma_cube magma_cube_spawn_egg
+egg mooshroom mooshroom_spawn_egg
+egg mule mule_spawn_egg
+egg ocelot ocelot_spawn_egg
+egg pufferfish pufferfish_spawn_egg
+egg parrot parrot_spawn_egg
+egg pig pig_spawn_egg
+egg polar_bear polar_bear_spawn_egg
+egg rabbit rabbit_spawn_egg
+egg sheep sheep_spawn_egg
+egg shulker shulker_spawn_egg
+egg silverfish silverfish_spawn_egg
+egg skeleton skeleton_spawn_egg
+egg skeleton_horse skeleton_horse_spawn_egg
+egg slime slime_spawn_egg
+egg snow_golem snow_golem_spawn_egg
+egg spider spider_spawn_egg
+egg squid squid_spawn_egg
+egg stray stray_spawn_egg
+egg turtle turtle_spawn_egg
+egg vex vex_spawn_egg
+egg villager villager_spawn_egg
+egg vindication_illager vindication_illager_spawn_egg
+egg witch witch_spawn_egg
+egg wither wither_spawn_egg
+egg wither_skeleton wither_skeleton_spawn_egg
+egg wolf wolf_spawn_egg
+egg zombie zombie_spawn_egg
+egg zombie_horse zombie_horse_spawn_egg
+egg zombie_pigman zombie_pigman_spawn_egg
+egg zombie_villager zombie_villager_spawn_egg
+egg_id 1 Item
+egg_id 2 XPOrb
+egg_id 7 ThrownEgg
+egg_id 8 LeashKnot
+egg_id 9 Painting
+egg_id 10 Arrow
+egg_id 11 Snowball
+egg_id 12 Fireball
+egg_id 13 SmallFireball
+egg_id 14 ThrownEnderpearl
+egg_id 15 EyeOfEnderSignal
+egg_id 16 ThrownPotion
+egg_id 17 ThrownExpBottle
+egg_id 18 ItemFrame
+egg_id 19 WitherSkull
+egg_id 20 PrimedTnt
+egg_id 21 FallingSand
+egg_id 22 FireworksRocketEntity
+egg_id 23 TippedArrow
+egg_id 24 SpectralArrow
+egg_id 25 ShulkerBullet
+egg_id 26 DragonFireball
+egg_id 30 ArmorStand
+egg_id 41 Boat
+egg_id 42 MinecartRideable
+egg_id 43 MinecartChest
+egg_id 44 MinecartFurnace
+egg_id 45 MinecartTNT
+egg_id 46 MinecartHopper
+egg_id 47 MinecartSpawner
+egg_id 40 MinecartCommandBlock
+egg_id 50 Creeper
+egg_id 51 Skeleton
+egg_id 52 Spider
+egg_id 53 Giant
+egg_id 54 Zombie
+egg_id 55 Slime
+egg_id 56 Ghast
+egg_id 57 PigZombie
+egg_id 58 Enderman
+egg_id 59 CaveSpider
+egg_id 60 Silverfish
+egg_id 61 Blaze
+egg_id 62 LavaSlime
+egg_id 63 EnderDragon
+egg_id 64 WitherBoss
+egg_id 65 Bat
+egg_id 66 Witch
+egg_id 67 Endermite
+egg_id 68 Guardian
+egg_id 69 Shulker
+egg_id 90 Pig
+egg_id 91 Sheep
+egg_id 92 Cow
+egg_id 93 Chicken
+egg_id 94 Squid
+egg_id 95 Wolf
+egg_id 96 MushroomCow
+egg_id 97 SnowMan
+egg_id 98 Ozelot
+egg_id 99 VillagerGolem
+egg_id 100 EntityHorse
+egg_id 101 Rabbit
+egg_id 120 Villager
+egg_id 200 EnderCrystal
+potion 0 water
+potion 1 regeneration
+potion 2 swiftness
+potion 3 fire_resistance
+potion 4 poison
+potion 5 healing
+potion 6 night_vision
+potion 8 weakness
+potion 9 strength
+potion 10 slowness
+potion 11 leaping
+potion 12 harming
+potion 13 water_breathing
+potion 14 invisibility
+potion 16 awkward
+potion 17 regeneration
+potion 18 swiftness
+potion 19 fire_resistance
+potion 20 poison
+potion 21 healing
+potion 22 night_vision
+potion 24 weakness
+potion 25 strength
+potion 26 slowness
+potion 27 leaping
+potion 28 harming
+potion 29 water_breathing
+potion 30 invisibility
+potion 32 thick
+potion 33 strong_regeneration
+potion 34 strong_swiftness
+potion 35 fire_resistance
+potion 36 strong_poison
+potion 37 strong_healing
+potion 38 night_vision
+potion 40 weakness
+potion 41 strong_strength
+potion 42 slowness
+potion 43 strong_leaping
+potion 44 strong_harming
+potion 45 water_breathing
+potion 46 invisibility
+potion 49 strong_regeneration
+potion 50 strong_swiftness
+potion 51 fire_resistance
+potion 52 strong_poison
+potion 53 strong_healing
+potion 54 night_vision
+potion 56 weakness
+potion 57 strong_strength
+potion 58 slowness
+potion 59 strong_leaping
+potion 60 strong_harming
+potion 61 water_breathing
+potion 62 invisibility
+potion 64 mundane
+potion 65 long_regeneration
+potion 66 long_swiftness
+potion 67 long_fire_resistance
+potion 68 long_poison
+potion 69 healing
+potion 70 long_night_vision
+potion 72 long_weakness
+potion 73 long_strength
+potion 74 long_slowness
+potion 75 long_leaping
+potion 76 harming
+potion 77 long_water_breathing
+potion 78 long_invisibility
+potion 80 awkward
+potion 81 long_regeneration
+potion 82 long_swiftness
+potion 83 long_fire_resistance
+potion 84 long_poison
+potion 85 healing
+potion 86 long_night_vision
+potion 88 long_weakness
+potion 89 long_strength
+potion 90 long_slowness
+potion 91 long_leaping
+potion 92 harming
+potion 93 long_water_breathing
+potion 94 long_invisibility
+potion 96 thick
+potion 97 regeneration
+potion 98 swiftness
+potion 99 long_fire_resistance
+potion 100 poison
+potion 101 strong_healing
+potion 102 long_night_vision
+potion 104 long_weakness
+potion 105 strength
+potion 106 long_slowness
+potion 107 leaping
+potion 108 strong_harming
+potion 109 long_water_breathing
+potion 110 long_invisibility
+potion 113 regeneration
+potion 114 swiftness
+potion 115 long_fire_resistance
+potion 116 poison
+potion 117 strong_healing
+potion 118 long_night_vision
+potion 120 long_weakness
+potion 121 strength
+potion 122 long_slowness
+potion 123 leaping
+potion 124 strong_harming
+potion 125 long_water_breathing
+potion 126 long_invisibility
+ench 0 protection
+ench 1 fire_protection
+ench 2 feather_falling
+ench 3 blast_protection
+ench 4 projectile_protection
+ench 5 respiration
+ench 6 aqua_affinity
+ench 7 thorns
+ench 8 depth_strider
+ench 9 frost_walker
+ench 10 binding_curse
+ench 16 sharpness
+ench 17 smite
+ench 18 bane_of_arthropods
+ench 19 knockback
+ench 20 fire_aspect
+ench 21 looting
+ench 22 sweeping
+ench 32 efficiency
+ench 33 silk_touch
+ench 34 unbreaking
+ench 35 fortune
+ench 48 power
+ench 49 punch
+ench 50 flame
+ench 51 infinity
+ench 61 luck_of_the_sea
+ench 62 lure
+ench 65 loyalty
+ench 66 impaling
+ench 67 riptide
+ench 68 channeling
+ench 70 mending
+ench 71 vanishing_curse
+effect 1 speed
+effect 2 slowness
+effect 3 haste
+effect 4 mining_fatigue
+effect 5 strength
+effect 6 instant_health
+effect 7 instant_damage
+effect 8 jump_boost
+effect 9 nausea
+effect 10 regeneration
+effect 11 resistance
+effect 12 fire_resistance
+effect 13 water_breathing
+effect 14 invisibility
+effect 15 blindness
+effect 16 night_vision
+effect 17 hunger
+effect 18 weakness
+effect 19 poison
+effect 20 wither
+effect 21 health_boost
+effect 22 absorption
+effect 23 saturation
+effect 24 glowing
+effect 25 levitation
+effect 26 luck
+effect 27 unluck
+effect 28 slow_falling
+effect 29 conduit_power
+effect 30 dolphins_grace
+effect 31 bad_omen
+effect 32 hero_of_the_village
+effect 33 darkness
+pattern b base
+pattern bl square_bottom_left
+pattern br square_bottom_right
+pattern tl square_top_left
+pattern tr square_top_right
+pattern bs stripe_bottom
+pattern ts stripe_top
+pattern ls stripe_left
+pattern rs stripe_right
+pattern cs stripe_center
+pattern ms stripe_middle
+pattern drs stripe_downright
+pattern dls stripe_downleft
+pattern ss small_stripes
+pattern cr cross
+pattern sc straight_cross
+pattern bt triangle_bottom
+pattern tt triangle_top
+pattern bts triangles_bottom
+pattern tts triangles_top
+pattern ld diagonal_left
+pattern rd diagonal_up_right
+pattern lud diagonal_up_left
+pattern rud diagonal_right
+pattern mc circle
+pattern mr rhombus
+pattern vh half_vertical
+pattern hh half_horizontal
+pattern vhr half_vertical_right
+pattern hhb half_horizontal_bottom
+pattern bo border
+pattern cbo curly_border
+pattern gra gradient
+pattern gru gradient_up
+pattern bri bricks
+pattern glb globe
+pattern cre creeper
+pattern sku skull
+pattern flo flower
+pattern moj mojang
+pattern pig piglin
+modifier 736565d2-e1a7-403d-a3f8-1aeb3e302542 creative_mode_block_range
+modifier 98491ef6-97b1-4584-ae82-71a8cc85cf73 creative_mode_entity_range
+modifier 91aeaa56-376b-4498-935b-2f7f68070635 effect.speed
+modifier 7107de5e-7ce8-4030-940e-514c1f160890 effect.slowness
+modifier af8b6e3f-3328-4c0a-aa36-5ba2bb9dbef3 effect.haste
+modifier 55fced67-e92a-486e-9800-b47f202c4386 effect.mining_fatigue
+modifier 648d7064-6a60-4f59-8abe-c2c23a6dd7a9 effect.strength
+modifier c0105bf3-aef8-46b0-9ebc-92943757ccbe effect.jump_boost
+modifier 22653b89-116e-49dc-9b6b-9971489b5be5 effect.weakness
+modifier 5d6f0ba2-1186-46ac-b896-c61c5cee99cc effect.health_boost
+modifier eae29cf0-701e-4ed6-883a-96f798f3dab5 effect.absorption
+modifier 03c3c89d-7037-4b42-869f-b146bcb64d2e effect.luck
+modifier cc5af142-2bd2-4215-b636-2605aed11727 effect.unluck
+modifier 6555be74-63b3-41f1-a245-77833b3c2562 evil
+modifier 1eaf83ff-7207-4596-b37a-d7a07b3ec4ce powder_snow
+modifier 662a6b8d-da3e-4c1c-8813-96ea6097278d sprinting
+modifier 020e0dfb-87ae-4653-9556-831010e291a0 attacking
+modifier 766bfa64-11f3-11ea-8d71-362b9e155667 baby
+modifier 7e0292f2-9434-48d5-a29f-9583af7df27f covered
+modifier 9e362924-01de-4ddd-a2b2-d0f7a405a174 suffocating
+modifier 5cd17e52-a79a-43d3-a529-90fde04b181e drinking
+modifier b9766b59-9566-4402-bc1f-2ee2a276d836 baby
+modifier 49455a49-7ec5-45ba-b886-3b90b23a1718 attacking
+modifier 845db27c-c624-495f-8c9f-6020a9a58b6b armor.boots
+modifier d8499b04-0e66-4726-ab29-64469d734e0d armor.leggings
+modifier 9f3d476d-c118-4544-8365-64846904b48e armor.chestplate
+modifier 2ad3f246-fee1-4e67-b886-69fd380bb150 armor.helmet
+modifier c1c72771-8b8e-ba4a-ace0-81a93c8928b2 armor.body
+modifier b572ecd2-ac0c-4071-abde-9594af072a37 enchantment.fire_protection
+modifier 40a9968f-5c66-4e2f-b7f4-2ec2f4b3e450 enchantment.blast_protection
+modifier 07a65791-f64d-4e79-86c7-f83932f007ec enchantment.respiration
+modifier 60b1b7db-fffd-4ad0-817c-d6c6a93d8a45 enchantment.aqua_affinity
+modifier 11dc269a-4476-46c0-aff3-9e17d7eb6801 enchantment.depth_strider
+modifier 87f46a96-686f-4796-b035-22e16ee9e038 enchantment.soul_speed
+modifier b9716dbd-50df-4080-850e-70347d24e687 enchantment.soul_speed
+modifier 92437d00-c3a7-4f2e-8f6c-1f21585d5dd0 enchantment.swift_sneak
+modifier 5d3d087b-debe-4037-b53e-d84f3ff51f17 enchantment.sweeping_edge
+modifier 3ceb37c0-db62-46b5-bd02-785457b01d96 enchantment.efficiency
+modifier cb3f55d3-645c-4f38-a497-9c13a33db5cf base_attack_damage
+modifier fa233e1c-4180-4865-b01b-bcce9785aca3 base_attack_speed
+i502 cooked_fished cooked_fish
+i820 totem totem_of_undying
+b1474 purple_shulker_box shulker_box
+i1474 purple_shulker_box shulker_box
+b1475 flowing_water water
+b1475 flowing_lava lava
+b1480 blue_coral tube_coral_block
+b1480 pink_coral brain_coral_block
+b1480 purple_coral bubble_coral_block
+b1480 red_coral fire_coral_block
+b1480 yellow_coral horn_coral_block
+b1480 blue_coral_plant tube_coral
+b1480 pink_coral_plant brain_coral
+b1480 purple_coral_plant bubble_coral
+b1480 red_coral_plant fire_coral
+b1480 yellow_coral_plant horn_coral
+b1480 blue_coral_fan tube_coral_fan
+b1480 pink_coral_fan brain_coral_fan
+b1480 purple_coral_fan bubble_coral_fan
+b1480 red_coral_fan fire_coral_fan
+b1480 yellow_coral_fan horn_coral_fan
+b1480 blue_dead_coral dead_tube_coral
+b1480 pink_dead_coral dead_brain_coral
+b1480 purple_dead_coral dead_bubble_coral
+b1480 red_dead_coral dead_fire_coral
+b1480 yellow_dead_coral dead_horn_coral
+i1480 blue_coral tube_coral_block
+i1480 pink_coral brain_coral_block
+i1480 purple_coral bubble_coral_block
+i1480 red_coral fire_coral_block
+i1480 yellow_coral horn_coral_block
+i1480 blue_coral_plant tube_coral
+i1480 pink_coral_plant brain_coral
+i1480 purple_coral_plant bubble_coral
+i1480 red_coral_plant fire_coral
+i1480 yellow_coral_plant horn_coral
+i1480 blue_coral_fan tube_coral_fan
+i1480 pink_coral_fan brain_coral_fan
+i1480 purple_coral_fan bubble_coral_fan
+i1480 red_coral_fan fire_coral_fan
+i1480 yellow_coral_fan horn_coral_fan
+i1480 blue_dead_coral dead_tube_coral
+i1480 pink_dead_coral dead_brain_coral
+i1480 purple_dead_coral dead_bubble_coral
+i1480 red_dead_coral dead_fire_coral
+i1480 yellow_dead_coral dead_horn_coral
+e1483 puffer_fish pufferfish
+i1483 puffer_fish_spawn_egg pufferfish_spawn_egg
+b1484 sea_grass seagrass
+b1484 tall_sea_grass tall_seagrass
+i1484 sea_grass seagrass
+i1484 tall_sea_grass tall_seagrass
+e1486 salmon_mob salmon
+e1486 cod_mob cod
+i1486 salmon_mob_spawn_egg salmon_spawn_egg
+i1486 cod_mob_spawn_egg cod_spawn_egg
+b1487 prismarine_bricks_slab prismarine_brick_slab
+b1487 prismarine_bricks_stairs prismarine_brick_stairs
+i1487 prismarine_bricks_slab prismarine_brick_slab
+i1487 prismarine_bricks_stairs prismarine_brick_stairs
+b1488 kelp_top kelp
+b1488 kelp kelp_plant
+i1488 kelp_top kelp
+b1490 melon_block melon
+i1490 melon_block melon
+i1490 melon melon_slice
+i1490 speckled_melon glistering_melon_slice
+b1510 portal nether_portal
+b1510 oak_bark oak_wood
+b1510 spruce_bark spruce_wood
+b1510 birch_bark birch_wood
+b1510 jungle_bark jungle_wood
+b1510 acacia_bark acacia_wood
+b1510 dark_oak_bark dark_oak_wood
+b1510 stripped_oak_bark stripped_oak_wood
+b1510 stripped_spruce_bark stripped_spruce_wood
+b1510 stripped_birch_bark stripped_birch_wood
+b1510 stripped_jungle_bark stripped_jungle_wood
+b1510 stripped_acacia_bark stripped_acacia_wood
+b1510 stripped_dark_oak_bark stripped_dark_oak_wood
+b1510 mob_spawner spawner
+i1510 portal nether_portal
+i1510 oak_bark oak_wood
+i1510 spruce_bark spruce_wood
+i1510 birch_bark birch_wood
+i1510 jungle_bark jungle_wood
+i1510 acacia_bark acacia_wood
+i1510 dark_oak_bark dark_oak_wood
+i1510 stripped_oak_bark stripped_oak_wood
+i1510 stripped_spruce_bark stripped_spruce_wood
+i1510 stripped_birch_bark stripped_birch_wood
+i1510 stripped_jungle_bark stripped_jungle_wood
+i1510 stripped_acacia_bark stripped_acacia_wood
+i1510 stripped_dark_oak_bark stripped_dark_oak_wood
+i1510 mob_spawner spawner
+i1510 clownfish tropical_fish
+i1510 chorus_fruit_popped popped_chorus_fruit
+i1510 evocation_illager_spawn_egg evoker_spawn_egg
+i1510 vindication_illager_spawn_egg vindicator_spawn_egg
+e1510 commandblock_minecart command_block_minecart
+e1510 ender_crystal end_crystal
+e1510 snowman snow_golem
+e1510 evocation_illager evoker
+e1510 evocation_fangs evoker_fangs
+e1510 illusion_illager illusioner
+e1510 vindication_illager vindicator
+e1510 villager_golem iron_golem
+e1510 xp_orb experience_orb
+e1510 xp_bottle experience_bottle
+e1510 eye_of_ender_signal eye_of_ender
+e1510 fireworks_rocket firework_rocket
+b1515 tube_coral_fan tube_coral_wall_fan
+b1515 brain_coral_fan brain_coral_wall_fan
+b1515 bubble_coral_fan bubble_coral_wall_fan
+b1515 fire_coral_fan fire_coral_wall_fan
+b1515 horn_coral_fan horn_coral_wall_fan
+i1800 cactus_green green_dye
+i1800 rose_red red_dye
+i1800 dandelion_yellow yellow_dye
+b1802 stone_slab smooth_stone_slab
+b1802 sign oak_sign
+b1802 wall_sign oak_wall_sign
+i1802 stone_slab smooth_stone_slab
+i1802 sign oak_sign
+e1928 illager_beast ravager
+i1928 illager_beast_spawn_egg ravager_spawn_egg
+b2209 bee_hive beehive
+i2209 bee_hive beehive
+b2508 warped_fungi warped_fungus
+b2508 crimson_fungi crimson_fungus
+i2508 warped_fungi warped_fungus
+i2508 crimson_fungi crimson_fungus
+e2509 zombie_pigman zombified_piglin
+i2509 zombie_pigman_spawn_egg zombified_piglin_spawn_egg
+b2528 soul_fire_torch soul_torch
+b2528 soul_fire_wall_torch soul_wall_torch
+b2528 soul_fire_lantern soul_lantern
+i2528 soul_fire_torch soul_torch
+i2528 soul_fire_lantern soul_lantern
+b2680 grass_path dirt_path
+i2680 grass_path dirt_path
+b2690 weathered_copper_block oxidized_copper_block
+b2690 semi_weathered_copper_block weathered_copper_block
+b2690 lightly_weathered_copper_block exposed_copper_block
+b2690 weathered_cut_copper oxidized_cut_copper
+b2690 semi_weathered_cut_copper weathered_cut_copper
+b2690 lightly_weathered_cut_copper exposed_cut_copper
+b2690 weathered_cut_copper_stairs oxidized_cut_copper_stairs
+b2690 semi_weathered_cut_copper_stairs weathered_cut_copper_stairs
+b2690 lightly_weathered_cut_copper_stairs exposed_cut_copper_stairs
+b2690 weathered_cut_copper_slab oxidized_cut_copper_slab
+b2690 semi_weathered_cut_copper_slab weathered_cut_copper_slab
+b2690 lightly_weathered_cut_copper_slab exposed_cut_copper_slab
+b2690 waxed_semi_weathered_copper waxed_weathered_copper
+b2690 waxed_lightly_weathered_copper waxed_exposed_copper
+b2690 waxed_semi_weathered_cut_copper waxed_weathered_cut_copper
+b2690 waxed_lightly_weathered_cut_copper waxed_exposed_cut_copper
+b2690 waxed_semi_weathered_cut_copper_stairs waxed_weathered_cut_copper_stairs
+b2690 waxed_lightly_weathered_cut_copper_stairs waxed_exposed_cut_copper_stairs
+b2690 waxed_semi_weathered_cut_copper_slab waxed_weathered_cut_copper_slab
+b2690 waxed_lightly_weathered_cut_copper_slab waxed_exposed_cut_copper_slab
+i2690 weathered_copper_block oxidized_copper_block
+i2690 semi_weathered_copper_block weathered_copper_block
+i2690 lightly_weathered_copper_block exposed_copper_block
+i2690 weathered_cut_copper oxidized_cut_copper
+i2690 semi_weathered_cut_copper weathered_cut_copper
+i2690 lightly_weathered_cut_copper exposed_cut_copper
+i2690 weathered_cut_copper_stairs oxidized_cut_copper_stairs
+i2690 semi_weathered_cut_copper_stairs weathered_cut_copper_stairs
+i2690 lightly_weathered_cut_copper_stairs exposed_cut_copper_stairs
+i2690 weathered_cut_copper_slab oxidized_cut_copper_slab
+i2690 semi_weathered_cut_copper_slab weathered_cut_copper_slab
+i2690 lightly_weathered_cut_copper_slab exposed_cut_copper_slab
+i2690 waxed_semi_weathered_copper waxed_weathered_copper
+i2690 waxed_lightly_weathered_copper waxed_exposed_copper
+i2690 waxed_semi_weathered_cut_copper waxed_weathered_cut_copper
+i2690 waxed_lightly_weathered_cut_copper waxed_exposed_cut_copper
+i2690 waxed_semi_weathered_cut_copper_stairs waxed_weathered_cut_copper_stairs
+i2690 waxed_lightly_weathered_cut_copper_stairs waxed_exposed_cut_copper_stairs
+i2690 waxed_semi_weathered_cut_copper_slab waxed_weathered_cut_copper_slab
+i2690 waxed_lightly_weathered_cut_copper_slab waxed_exposed_cut_copper_slab
+b2691 waxed_copper waxed_copper_block
+b2691 oxidized_copper_block oxidized_copper
+b2691 weathered_copper_block weathered_copper
+b2691 exposed_copper_block exposed_copper
+i2691 waxed_copper waxed_copper_block
+i2691 oxidized_copper_block oxidized_copper
+i2691 weathered_copper_block weathered_copper
+i2691 exposed_copper_block exposed_copper
+b2696 grimstone deepslate
+b2696 grimstone_slab cobbled_deepslate_slab
+b2696 grimstone_stairs cobbled_deepslate_stairs
+b2696 grimstone_wall cobbled_deepslate_wall
+b2696 polished_grimstone polished_deepslate
+b2696 polished_grimstone_slab polished_deepslate_slab
+b2696 polished_grimstone_stairs polished_deepslate_stairs
+b2696 polished_grimstone_wall polished_deepslate_wall
+b2696 grimstone_tiles deepslate_tiles
+b2696 grimstone_tile_slab deepslate_tile_slab
+b2696 grimstone_tile_stairs deepslate_tile_stairs
+b2696 grimstone_tile_wall deepslate_tile_wall
+b2696 grimstone_bricks deepslate_bricks
+b2696 grimstone_brick_slab deepslate_brick_slab
+b2696 grimstone_brick_stairs deepslate_brick_stairs
+b2696 grimstone_brick_wall deepslate_brick_wall
+b2696 chiseled_grimstone chiseled_deepslate
+i2696 grimstone deepslate
+i2696 grimstone_slab cobbled_deepslate_slab
+i2696 grimstone_stairs cobbled_deepslate_stairs
+i2696 grimstone_wall cobbled_deepslate_wall
+i2696 polished_grimstone polished_deepslate
+i2696 polished_grimstone_slab polished_deepslate_slab
+i2696 polished_grimstone_stairs polished_deepslate_stairs
+i2696 polished_grimstone_wall polished_deepslate_wall
+i2696 grimstone_tiles deepslate_tiles
+i2696 grimstone_tile_slab deepslate_tile_slab
+i2696 grimstone_tile_stairs deepslate_tile_stairs
+i2696 grimstone_tile_wall deepslate_tile_wall
+i2696 grimstone_bricks deepslate_bricks
+i2696 grimstone_brick_slab deepslate_brick_slab
+i2696 grimstone_brick_stairs deepslate_brick_stairs
+i2696 grimstone_brick_wall deepslate_brick_wall
+i2696 chiseled_grimstone chiseled_deepslate
+b2700 cave_vines_head cave_vines
+b2700 cave_vines_body cave_vines_plant
+b2717 azalea_leaves_flowers flowering_azalea_leaves
+i2717 azalea_leaves_flowers flowering_azalea_leaves
+i3438 pottery_shard_archer archer_pottery_shard
+i3438 pottery_shard_prize prize_pottery_shard
+i3438 pottery_shard_arms_up arms_up_pottery_shard
+i3438 pottery_shard_skull skull_pottery_shard
+i3447 angler_pottery_shard angler_pottery_sherd
+i3447 archer_pottery_shard archer_pottery_sherd
+i3447 arms_up_pottery_shard arms_up_pottery_sherd
+i3447 blade_pottery_shard blade_pottery_sherd
+i3447 brewer_pottery_shard brewer_pottery_sherd
+i3447 burn_pottery_shard burn_pottery_sherd
+i3447 danger_pottery_shard danger_pottery_sherd
+i3447 explorer_pottery_shard explorer_pottery_sherd
+i3447 friend_pottery_shard friend_pottery_sherd
+i3447 heart_pottery_shard heart_pottery_sherd
+i3447 heartbreak_pottery_shard heartbreak_pottery_sherd
+i3447 howl_pottery_shard howl_pottery_sherd
+i3447 miner_pottery_shard miner_pottery_sherd
+i3447 mourner_pottery_shard mourner_pottery_sherd
+i3447 plenty_pottery_shard plenty_pottery_sherd
+i3447 prize_pottery_shard prize_pottery_sherd
+i3447 sheaf_pottery_shard sheaf_pottery_sherd
+i3447 shelter_pottery_shard shelter_pottery_sherd
+i3447 skull_pottery_shard skull_pottery_sherd
+i3447 snort_pottery_shard snort_pottery_sherd
+b3692 grass short_grass
+i3692 grass short_grass
+i3800 scute turtle_scute
+b4541 chain iron_chain
+i4541 chain iron_chain
+i5012 ocean_explorer_map ocean_monument_map
+i5012 swamp_explorer_map swamp_hut_map
+i5012 trial_explorer_map buried_trial_chambers_map
+i5012 woodland_explorer_map woodland_mansion_map
+i5012 jungle_explorer_map jungle_pyramid_map

@@ -1,16 +1,18 @@
 //! Schematic files: Litematica `.litematic`, Sponge `.schem` (WorldEdit; versions 2 and 3) and the
-//! game's structure `.nbt`. Reading gives a [`Volume`] whose lowest corner is at `0 0 0`.
+//! game's structure `.nbt`; the numeric `.schematic` of before 1.13 can only be read. Reading gives
+//! a [`Volume`] whose lowest corner is at `0 0 0`.
 //!
-//! Block states keep the names the file was saved with. Files from older game versions may name
-//! blocks the current game no longer has; upgrade them with the game's own data fixers through the
-//! bench server before using them.
+//! Reading keeps the names the file was saved with. Files from older game versions may name blocks
+//! the current game no longer has; [`upgrade`] converts them as the game's data fixers do.
 
 pub mod compare;
 pub mod image;
+mod legacy;
 mod litematic;
 pub mod materials;
 mod sponge;
 mod structure;
+mod upgrade;
 pub mod view;
 
 use anyhow::{Context, Result, bail};
@@ -19,12 +21,16 @@ use rdk_core::{BlockState, Entity, Pos, Volume};
 use std::collections::HashMap;
 use std::path::Path;
 
+pub use upgrade::upgrade;
+
 /// The file formats this crate reads and writes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Format {
     Litematic,
     Sponge,
     Structure,
+    /// `.schematic`, with numeric block ids. It cannot be written.
+    Legacy,
 }
 
 impl Format {
@@ -34,6 +40,7 @@ impl Format {
             "litematic" => Some(Format::Litematic),
             "schem" => Some(Format::Sponge),
             "nbt" => Some(Format::Structure),
+            "schematic" => Some(Format::Legacy),
             _ => None,
         }
     }
@@ -53,11 +60,13 @@ pub struct Schematic {
 pub fn read(path: &Path) -> Result<Schematic> {
     let bytes = std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
     let root = nbt::read(&bytes).with_context(|| format!("{} is not an NBT file", path.display()))?;
-    let format = Format::from_path(path).or_else(|| detect(&root));
+    // `.schematic` is also what early Sponge files and some mods call theirs.
+    let format = Format::from_path(path).filter(|f| *f != Format::Legacy).or_else(|| detect(&root));
     let mut s = match format {
         Some(Format::Litematic) => litematic::read(&root),
         Some(Format::Sponge) => sponge::read(&root),
         Some(Format::Structure) => structure::read(&root),
+        Some(Format::Legacy) => legacy::read(&root),
         None => bail!("{} is not a schematic format RDK knows", path.display()),
     }
     .with_context(|| format!("cannot read {}", path.display()))?;
@@ -74,6 +83,8 @@ fn detect(root: &Nbt) -> Option<Format> {
         Some(Format::Sponge)
     } else if nbt::path(root, &["palette"]).is_some() || nbt::path(root, &["palettes"]).is_some() {
         Some(Format::Structure)
+    } else if nbt::path(root, &["Blocks"]).is_some() && nbt::path(root, &["Data"]).is_some() {
+        Some(Format::Legacy)
     } else {
         None
     }
@@ -85,7 +96,7 @@ pub fn write(path: &Path, s: &Schematic) -> Result<()> {
         Some(Format::Litematic) => litematic::write(s),
         Some(Format::Sponge) => sponge::write(s),
         Some(Format::Structure) => structure::write(s),
-        None => bail!("{}: use .litematic, .schem or .nbt", path.display()),
+        Some(Format::Legacy) | None => bail!("{}: use .litematic, .schem or .nbt", path.display()),
     };
     std::fs::write(path, nbt::write_gzip(&root)?).with_context(|| format!("cannot write {}", path.display()))
 }
