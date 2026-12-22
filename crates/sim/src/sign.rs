@@ -184,18 +184,29 @@ impl Sim {
     }
 
     /// SignBlockEntity.executeClickCommandsIfPresent consumes the click even when op features
-    /// are disabled. The simulator never executes commands, opens dialogues or calls plugins.
+    /// are disabled. The simulator opens no dialogues and calls no plugins.
     fn sign_actions(&mut self, pos: Pos, text: Option<&Nbt>) -> bool {
         let mut consumed = false;
-        for event in messages(text).iter().filter_map(action) {
-            let note = match event {
-                "run_command" => "a sign's click commands are not simulated",
-                "show_dialog" => "a sign's dialogue is not simulated",
-                "custom" => "a sign's custom click action is not simulated",
+        let allowed = matches!(self.be_tag(pos, "allow_op_features"), Some(Nbt::Byte(b)) if b != 0);
+        for line in messages(text) {
+            let note = match action(&line) {
+                Some("run_command") => {
+                    consumed = true;
+                    if allowed && let Some(Nbt::String(command)) = path(root(&line), &["click_event", "command"]) {
+                        // SignBlockEntity.createCommandSourceStack: from the sign, as the player.
+                        let centre = [pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5];
+                        let mut source = crate::commands::Source::new(centre, 2, pos);
+                        source.entity = self.actor().map(|i| self.entities[i].uid);
+                        self.perform_prefixed_command(command, source);
+                    }
+                    continue;
+                }
+                Some("show_dialog") => "a sign's dialogue is not simulated",
+                Some("custom") => "a sign's custom click action is not simulated",
                 _ => continue,
             };
             consumed = true;
-            if matches!(self.be_tag(pos, "allow_op_features"), Some(Nbt::Byte(b)) if b != 0) {
+            if allowed {
                 self.note(pos, note);
             }
         }

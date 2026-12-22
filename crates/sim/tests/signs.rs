@@ -183,14 +183,46 @@ fn only_root_click_actions_handle_an_unwaxed_sign() {
         {text:"",extra:[{text:"Go",click_event:{action:"run_command",command:"/help"}}]},"",""]}}"#;
     let mut sim = world("oak_sign[rotation=0]", text);
     assert!(sim.use_block(HERE, Dir::North));
-    assert!(sim.take_notes().iter().any(|n| n.what.contains("click commands")));
+    // `/help` runs, which is not copied.
+    assert!(sim.take_notes().iter().any(|n| n.what.contains("/help")));
     assert!(sim.use_block(HERE, Dir::South));
     let notes = sim.take_notes();
     assert!(notes.iter().any(|n| n.what.contains("editor")));
-    assert!(!notes.iter().any(|n| n.what.contains("click commands")));
+    assert!(!notes.iter().any(|n| n.what.contains("/help")));
     let text = r#"{front_text:{messages:[{translate:"gui.done"},"","",""]}}"#;
     let mut sim = world("oak_sign[rotation=0]", text);
     assert!(!sim.use_block(HERE, Dir::North));
+}
+
+/// `executeClickCommandsIfPresent`: every line's command, from the middle of the sign.
+#[test]
+fn a_click_runs_the_commands_of_the_side_faced() {
+    for allowed in [true, false] {
+        let text = format!(
+            r#"{{allow_op_features:{allowed},is_waxed:true,front_text:{{messages:[
+            {{text:"a",click_event:{{action:"run_command",command:"/setblock ~ ~2 ~ stone"}}}},"",
+            {{text:"b",click_event:{{action:"run_command",command:"setblock ~1 ~-.5 ~ gold_block"}}}},""]}}}}"#
+        );
+        let mut sim = world("oak_sign[rotation=0]", &text);
+        assert!(sim.use_block(HERE, Dir::North));
+        let at = |x, y| sim.data().name(sim.get(Pos::new(x, y, 0)));
+        let expected = if allowed { ["stone", "gold_block"] } else { ["air", "air"] };
+        assert_eq!([at(0, 4), at(1, 2)], expected);
+        // The other side has none.
+        assert!(sim.use_block(HERE, Dir::South));
+    }
+}
+
+/// `createCommandSourceStack` with the player who clicked.
+#[test]
+fn a_sign_s_command_runs_as_the_player() {
+    let text = r#"{allow_op_features:true,is_waxed:true,front_text:{messages:[
+        {text:"a",click_event:{action:"run_command",command:"tag @s add clicked"}},"","",""]}}"#;
+    let mut sim = world("oak_sign[rotation=0]", text);
+    let p = sim.add_player([0.5, 2.0, 2.5], &PlayerOptions { y_rot: 180.0, ..Default::default() });
+    sim.player_use_item_on(p, Slot::MainHand, HERE, Dir::South, HIT);
+    let player = sim.entities().iter().find(|e| e.uid == p).unwrap();
+    assert_eq!(player.tags, ["clicked"]);
 }
 
 #[test]
