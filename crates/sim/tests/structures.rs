@@ -304,6 +304,35 @@ fn an_entity_is_loaded_from_its_data() {
     assert!(sim.load_entity(&snbt(r#"{id:"minecraft:item"}"#), None).is_none(), "an item entity needs an item");
 }
 
+/// `BaseCommandBlock.save`: `LastExecution` is written unless it is -1, so 0 is kept, and only
+/// while `UpdateLastExecution` is on.
+#[test]
+fn command_blocks_and_their_minecarts_save_when_they_last_ran() {
+    let cases = [
+        ("LastExecution:0L", Some(0)),
+        ("LastExecution:7L", Some(7)),
+        ("LastExecution:-5L", Some(-5)),
+        ("LastExecution:-1L", None),
+        ("Command:\"\"", None),
+        ("LastExecution:7L,UpdateLastExecution:0b", None),
+    ];
+    for (fields, want) in cases {
+        let want = want.map(Nbt::Long);
+        let mut sim = sim();
+        let tag = format!("{{id:\"minecraft:command_block_minecart\",{fields}}}");
+        let uid = sim.load_entity(&snbt(&tag), Some([5.5, 1.0, 5.5])).unwrap();
+        assert_eq!(path(&sim.entity_data(uid).unwrap(), &["LastExecution"]), want.as_ref(), "minecart {fields}");
+
+        put(&mut sim, (0, 1, 0), "command_block");
+        sim.load_block_entity(at((0, 1, 0)), snbt(&format!("{{{fields}}}")));
+        save(&mut sim, "command", (1, 1, 1), "");
+        let Some(Nbt::Compound(root)) = sim.structure("command") else { panic!("no structure") };
+        let Some(Nbt::List(blocks)) = root.get("blocks") else { panic!("no blocks") };
+        assert!(path(&blocks[0], &["nbt", "Command"]).is_some());
+        assert_eq!(path(&blocks[0], &["nbt", "LastExecution"]), want.as_ref(), "block {fields}");
+    }
+}
+
 /// `useWithoutItem` of the jigsaw, structure and test blocks: SUCCESS for a creative operator,
 /// PASS for anyone else. `StructureBlock.setPlacedBy` keeps the placer's name.
 #[test]

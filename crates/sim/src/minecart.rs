@@ -257,7 +257,8 @@ impl Cart {
                 put("Command", Nbt::String(self.command.clone()));
                 put("SuccessCount", Nbt::Int(self.success_count));
                 put("UpdateLastExecution", Nbt::Byte(self.update_last_execution as i8));
-                if self.update_last_execution && self.last_execution > 0 {
+                // `BaseCommandBlock.save`: only -1 stands for never having run.
+                if self.update_last_execution && self.last_execution != -1 {
                     put("LastExecution", Nbt::Long(self.last_execution));
                 }
             }

@@ -143,6 +143,15 @@ impl Sim {
         if let Some(Nbt::Compound(tag)) = &be.nbt {
             m.extend(tag.iter().map(|(k, v)| (k.clone(), v.clone())));
         }
+        if kind == "command_block" {
+            // `BaseCommandBlock.save`: `LastExecution` only while it is updated and is not -1.
+            let input = crate::load::Input(&m);
+            let last = input.long("LastExecution").filter(|&n| n != -1 && input.flag_or("UpdateLastExecution", true));
+            match last {
+                Some(n) => _ = m.insert("LastExecution".into(), Nbt::Long(n)),
+                None => _ = m.remove("LastExecution"),
+            }
+        }
         for k in ["id", "x", "y", "z"] {
             m.remove(k);
         }
