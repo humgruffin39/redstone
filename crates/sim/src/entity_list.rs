@@ -18,6 +18,9 @@ const UNKNOWN: Section = (i32::MIN, i32::MIN, i32::MIN);
 pub(crate) struct EntityList {
     list: Vec<Entity>,
     uids: Vec<u64>,
+    /// How many of `uids` from the first on ascend: nearly all, as most entities stay in the order
+    /// they were made in.
+    sorted: usize,
     sections: Vec<Section>,
     players: Vec<bool>,
 }
@@ -33,6 +36,7 @@ impl EntityList {
 
     pub(crate) fn insert(&mut self, i: usize, e: Entity) {
         self.uids.insert(i, e.uid);
+        self.resort(i);
         self.sections.insert(i, entity::section_of(e.pos));
         self.players.insert(i, is_player(&e));
         self.list.insert(i, e);
@@ -40,6 +44,7 @@ impl EntityList {
 
     pub(crate) fn remove(&mut self, i: usize) -> Entity {
         self.uids.remove(i);
+        self.resort(i);
         self.sections.remove(i);
         self.players.remove(i);
         self.list.remove(i)
@@ -48,6 +53,7 @@ impl EntityList {
     /// Takes out the entities from index `from` on.
     pub(crate) fn split_off(&mut self, from: usize) -> Vec<Entity> {
         self.uids.truncate(from);
+        self.sorted = self.sorted.min(from);
         self.sections.truncate(from);
         self.players.truncate(from);
         self.list.split_off(from)
@@ -75,6 +81,7 @@ impl EntityList {
     /// Gives entity `i` the id `uid`.
     pub(crate) fn renumber(&mut self, i: usize, uid: u64) {
         self.uids[i] = uid;
+        self.resort(i);
         self.list[i].uid = uid;
     }
 
@@ -91,7 +98,18 @@ impl EntityList {
 
     /// The index of the entity `uid` that is alive.
     pub(crate) fn alive(&self, uid: u64) -> Option<usize> {
-        self.uids.iter().enumerate().find(|&(i, u)| *u == uid && self.list[i].alive).map(|(i, _)| i)
+        let (ascending, rest) = self.uids.split_at(self.sorted);
+        let first = ascending.binary_search(&uid).ok();
+        let more = rest.iter().enumerate().filter(|&(_, u)| *u == uid).map(|(i, _)| self.sorted + i);
+        first.into_iter().chain(more).find(|&i| self.list[i].alive)
+    }
+
+    /// Counts the ascending ids again after a change at index `i`.
+    fn resort(&mut self, i: usize) {
+        self.sorted = self.sorted.min(i);
+        while self.sorted < self.uids.len() && (self.sorted == 0 || self.uids[self.sorted - 1] < self.uids[self.sorted]) {
+            self.sorted += 1;
+        }
     }
 
     /// The players alive, in order.
@@ -113,6 +131,7 @@ impl EntityList {
     pub(crate) fn in_step(&self) -> bool {
         let kept = self.uids.iter().zip(&self.sections).zip(&self.players);
         self.uids.len() == self.list.len()
+            && self.uids[..self.sorted].is_sorted_by(|a, b| a < b)
             && self.list.iter().zip(kept).all(|(e, ((&uid, &s), &p))| {
                 e.uid == uid && (s == UNKNOWN || s == entity::section_of(e.pos)) && is_player(e) == p
             })
