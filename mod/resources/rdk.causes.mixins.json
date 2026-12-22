@@ -1,0 +1,25 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "rdk.causemixin",
+  "plugin": "rdk.CausesPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "mixinPriority": 1500,
+  "mixins": [
+    "BlockEntityTickMixin",
+    "BlockStateMixin",
+    "CommandsMixin",
+    "FluidStateMixin",
+    "FunctionsMixin",
+    "GameModeMixin",
+    "LevelChunkMixin",
+    "LevelMixin",
+    "LevelTicksMixin",
+    "PlayerMixin",
+    "SectionMixin",
+    "ServerLevelMixin",
+    "UpdaterMixin",
+    "WireMixin"
+  ],
+  "injectors": { "defaultRequire": 0 }
+}

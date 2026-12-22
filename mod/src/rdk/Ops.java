@@ -70,6 +70,7 @@ final class Ops {
 
     static void dispatch(JsonObject req, CompletableFuture<JsonElement> done) {
         String op = req.get("op").getAsString();
+        Causes.request();
         if (op.equals("tick")) {
             Chunks.settle(Rdk.level());
             Chunks.settleLight(Rdk.level());
@@ -85,6 +86,8 @@ final class Ops {
             case "clear" -> clear(req);
             case "watch" -> Trace.watch(req);
             case "trace" -> Trace.take();
+            case "causes_start" -> Causes.start(req);
+            case "causes_take" -> Causes.take();
             case "scheduled" -> Snapshots.scheduled(J.area(req.get("area")));
             case "snapshot" -> Snapshots.take(J.area(req.get("area")));
             case "restore" -> Snapshots.restore(req.get("id").getAsInt());
