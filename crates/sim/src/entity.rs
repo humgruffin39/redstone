@@ -5,6 +5,7 @@
 use crate::Sim;
 use crate::blocks::{Kind, P};
 use crate::causes::{Ctx, Via, What};
+use crate::meter::Work;
 use crate::vibration::{Context, GameEvent, Source};
 use crate::world::Stack;
 use rdk_core::data::StateId;
@@ -856,6 +857,7 @@ impl Sim {
 
     /// `entity.push(this)`: entity `j`'s own `push(Entity)` for entity `i`.
     pub(crate) fn entity_pushed_by(&mut self, j: usize, i: usize) {
+        self.count_entity(Work::EntityPush, i);
         match self.entities[j].kind {
             EntityKind::Minecart(_) => self.minecart_push(j, i),
             EntityKind::Boat(_) => {
@@ -1131,6 +1133,7 @@ impl Sim {
 
     /// `Entity.move`, by its own speed or, with `piston`, pushed by a moving block.
     pub(crate) fn entity_move_by(&mut self, i: usize, delta: [f64; 3], piston: bool) {
+        self.count_entity(Work::EntityMove, i);
         if self.entities[i].no_physics {
             let p = self.entities[i].pos;
             self.set_entity_pos(i, [p[0] + delta[0], p[1] + delta[1], p[2] + delta[2]]);
@@ -1714,6 +1717,7 @@ impl Sim {
 
     /// `Entity.tick` of whatever kind entity `i` is.
     pub(crate) fn tick_one(&mut self, i: usize) {
+        self.count_entity(Work::EntityTick, i);
         match self.entities[i].kind {
             EntityKind::FallingBlock { .. } => self.falling_entity_tick(i),
             EntityKind::Item { .. } => self.item_tick(i),

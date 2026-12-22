@@ -81,6 +81,7 @@ mod lightning;
 mod living;
 pub mod menu;
 mod merchant;
+pub mod meter;
 mod minecart;
 mod mining;
 pub mod maps;
@@ -573,6 +574,8 @@ pub struct Sim {
     pub(crate) level_order: Vec<Dimension>,
     /// The yaw and pitch of the world's spawn point.
     pub(crate) spawn_rot: (f32, f32),
+    /// What [`Sim::measure`] counts, in a cell for the work done where the world is only read.
+    pub(crate) meter: Option<Box<std::cell::RefCell<meter::Meter>>>,
 }
 
 impl Sim {
@@ -662,6 +665,7 @@ impl Sim {
             others: Vec::new(),
             level_order: Vec::new(),
             spawn_rot: (0.0, 0.0),
+            meter: None,
         }
     }
 

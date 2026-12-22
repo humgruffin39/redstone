@@ -72,6 +72,7 @@ impl Sim {
                     debug_assert_eq!((x >> 4, y >> 4, z >> 4), (sx, sy, sz));
                     let s = self.get(pos);
                     if self.p.has_flag(s, rdk_core::data::flags::RANDOM_TICKS) {
+                        self.count_ticker(crate::meter::Work::RandomTick, pos, s);
                         self.random_tick(s, pos);
                     }
                     // Then the fluid of the state found: only lava ticks at random.

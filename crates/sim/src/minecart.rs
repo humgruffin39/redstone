@@ -1253,6 +1253,7 @@ impl Sim {
                 // Not `isGridAligned`, so a block above never stops it. `SUCK_AABB` moved to the
                 // minecart.
                 let area = [x - 0.5, y - 0.5 + 0.6875, z - 0.5, x + 0.5, y - 0.5 + 2.0, z + 0.5];
+                self.count_entity(crate::meter::Work::HopperSearch, i);
                 for j in self.entities_in(&area, |e| matches!(e.kind, EntityKind::Item { .. })) {
                     if self.take_entity_into(me, j) {
                         return true;
@@ -1262,6 +1263,7 @@ impl Sim {
         }
         let b = self.entities[i].aabb();
         let area = [b[0] - 0.25, b[1], b[2] - 0.25, b[3] + 0.25, b[4], b[5] + 0.25];
+        self.count_entity(crate::meter::Work::HopperSearch, i);
         for j in self.entities_in(&area, |e| matches!(e.kind, EntityKind::Item { .. })) {
             if self.take_entity_into(me, j) {
                 return true;
@@ -1274,6 +1276,7 @@ impl Sim {
     /// around `at`, picked at random when there are several.
     pub(crate) fn entity_container_at(&mut self, pos: Pos, at: [f64; 3]) -> Option<usize> {
         let area = [at[0] - 0.5, at[1] - 0.5, at[2] - 0.5, at[0] + 0.5, at[1] + 0.5, at[2] + 0.5];
+        self.count_current(crate::meter::Work::ContainerSearch, pos, 1);
         let found = self.entities_in(&area, |e| match &e.kind {
             EntityKind::Minecart(c) => c.kind.container_size() > 0,
             EntityKind::Boat(b) => b.items.is_some(),

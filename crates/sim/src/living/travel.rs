@@ -66,6 +66,7 @@ impl Sim {
 
     /// `Entity.collide`, with the step up over low blocks for an entity with a step height.
     pub(crate) fn collide_entity(&self, i: usize, movement: [f64; 3]) -> [f64; 3] {
+        self.count_entity(crate::meter::Work::EntityCollide, i);
         let step = self.max_up_step(i);
         if step <= 0.0 {
             return self.move_box(&self.entities[i].aabb(), movement, &self.coll_ctx(i));

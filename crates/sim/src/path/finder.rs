@@ -1,5 +1,6 @@
 //! `PathFinder`: the A* search over an evaluator's nodes.
 
+use crate::meter::Work;
 use super::blocks::{Ctx, View};
 use super::eval::{EvaluatorKind, NodeEvaluator, Search};
 use super::node::{BinaryHeap, Node, Path, Target};
@@ -127,12 +128,14 @@ fn run(s: &mut Search, asked: &[Pos], max_path_length: f32, reach_range: i32, ma
     open.insert(&mut s.nodes, from);
     let mut reached: Vec<usize> = Vec::new();
     let mut count = 0;
+    let mut visited = 0;
     while !open.is_empty() {
         count += 1;
         if count >= max_visited {
             break;
         }
         let current = open.pop(&mut s.nodes);
+        visited += 1;
         s.nodes[current].closed = true;
         for (i, t) in targets.iter_mut().enumerate() {
             if s.nodes[current].distance_manhattan(t.x, t.y, t.z) <= reach_range as f32 {
@@ -175,6 +178,10 @@ fn run(s: &mut Search, asked: &[Pos], max_path_length: f32, reach_range: i32, ma
             }
         }
     }
+
+    let sim = s.ctx.view.sim;
+    sim.count_current(Work::PathSearch, s.ctx.mob_pos, 1);
+    sim.count_current(Work::PathNode, s.ctx.mob_pos, visited);
 
     let reconstruct = |t: &Target, reached: bool| -> Path {
         let mut nodes = Vec::new();

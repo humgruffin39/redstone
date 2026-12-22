@@ -277,7 +277,9 @@ impl Sim {
             b[5] - pos.z as f64,
         ];
         if intersects(&rel, &SUCK) {
-            self.hopper_try_move_with(pos, Some(i));
+            if self.hopper_try_move_with(pos, Some(i)) {
+                self.count_block(crate::meter::Work::HopperTouched, pos, self.get(pos));
+            }
         }
     }
 

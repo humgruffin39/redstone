@@ -5,6 +5,7 @@
 use crate::Sim;
 use crate::blocks::P;
 use crate::kept::Kept;
+use crate::meter::Work;
 use crate::level::flag;
 use crate::vibration::{Context, GameEvent, Source};
 use crate::world::{Data, Inventory, Stack};
@@ -516,7 +517,11 @@ impl Sim {
         inv.ticked = now;
         if inv.cooldown <= 0 {
             inv.cooldown = 0;
-            self.hopper_try_move(pos);
+            let locked = self.meter.is_some() && !self.p.flag(self.get(pos), P::Enabled);
+            let moved = self.hopper_try_move(pos);
+            self.count_hopper(pos, Some(moved), locked);
+        } else {
+            self.count_hopper(pos, None, false);
         }
     }
 
@@ -605,6 +610,7 @@ impl Sim {
             if blocked {
                 return false;
             }
+            self.count_block(Work::HopperSearch, pos, self.get(pos));
             for i in self.items_above_hopper(pos) {
                 if self.hopper_take_entity(pos, i) {
                     return true;
@@ -612,6 +618,7 @@ impl Sim {
             }
             return false;
         };
+        self.count_block(Work::HopperPull, pos, self.get(pos));
         self.take_from(Cont::One(pos, Rules::Hopper), from)
     }
 

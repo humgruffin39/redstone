@@ -3,6 +3,7 @@
 
 use crate::blocks::Kind;
 use crate::causes::{Via, What};
+use crate::meter::Work;
 use crate::orientation::Orientation;
 use crate::ticks::Tick;
 use crate::vibration::{Context, GameEvent, Source};
@@ -117,6 +118,7 @@ impl Sim {
             if fl & flag::CLIENTS != 0 {
                 // `ServerLevel.sendBlockUpdated`.
                 self.path_types.get_mut().invalidate(pos);
+                self.count_send(pos);
             }
             if fl & flag::NEIGHBORS != 0 {
                 self.update_neighbors_at(pos, self.block(old));
@@ -144,6 +146,7 @@ impl Sim {
             return None;
         }
         self.world.set(pos, state);
+        self.count_change(pos, old, state, true);
         let new_block = self.block(state);
         let changed = self.block(old) != new_block;
         let moved = fl & flag::MOVE_BY_PISTON != 0;
@@ -570,6 +573,7 @@ impl Sim {
     /// `NeighborUpdater.executeShapeUpdate`.
     pub(crate) fn shape_update_now(&mut self, dir: Dir, pos: Pos, from: Pos, from_state: StateId, fl: u32, limit: i32) {
         let cur = self.get(pos);
+        self.count_block(Work::ShapeUpdate, pos, cur);
         if fl & flag::SKIP_SHAPE_UPDATE_ON_WIRE == 0 || !self.is(cur, self.p.t.wire) {
             let new = self.update_shape(cur, pos, dir, from, from_state);
             self.update_or_destroy(cur, new, pos, fl, limit);
@@ -587,6 +591,7 @@ impl Sim {
     ) {
         #[cfg(test)]
         self.up.heard.push((pos, block, orientation));
+        self.count_block(Work::NeighborUpdate, pos, state);
         self.handle_neighbor_changed(state, pos, block, orientation, moved);
     }
 
@@ -618,6 +623,7 @@ impl Sim {
         self.tick_players();
         self.each_level(|s| s.bound_light_log());
         self.ran += 1;
+        self.each_level(Sim::count_tick_done);
         self.phase = Phase::Action;
     }
 
@@ -638,6 +644,7 @@ impl Sim {
             if self.block(s) == t.block {
                 let id = self.queued_node(t.cause, Via::Scheduled, t.pos, What::Ticked { block: t.block });
                 let saved = self.enter((id, Via::Direct));
+                self.count_ticker(Work::BlockTick, t.pos, s);
                 self.tick_block(s, t.pos);
                 self.ctx = saved;
             }
@@ -648,6 +655,7 @@ impl Sim {
         self.phase = Phase::RandomTick;
         self.random_ticks();
         self.track_framed_maps();
+        self.count_sending();
         self.phase = Phase::BlockEvent;
         while let Some((ev, cause)) = self.events.pop_front() {
             self.event_set.remove(&ev);
@@ -656,7 +664,10 @@ impl Sim {
                 let what = What::Event { block: ev.block, a: ev.a, b: ev.b };
                 let id = self.queued_node(cause, Via::Queued, ev.pos, what);
                 let saved = self.enter((id, Via::Direct));
-                self.trigger_event(s, ev.pos, ev.a, ev.b);
+                self.count_ticker(Work::BlockEvent, ev.pos, s);
+                if self.trigger_event(s, ev.pos, ev.a, ev.b) {
+                    self.count_block(Work::EventPacket, ev.pos, s);
+                }
                 self.ctx = saved;
             }
         }
@@ -681,6 +692,7 @@ impl Sim {
     }
 
     fn tick_block_entity(&mut self, pos: Pos) {
+        self.count_ticker(Work::BlockEntityTick, pos, self.get(pos));
         if self.bes.moving(pos).is_some() {
             self.tick_moving(pos);
             return;

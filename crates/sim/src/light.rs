@@ -486,7 +486,8 @@ impl Engine {
     }
 
     /// `runLightUpdates`.
-    fn run(&mut self, c: &Ctx) {
+    fn run(&mut self, c: &Ctx) -> u64 {
+        let mut steps = 0;
         let check = std::mem::take(&mut self.check);
         self.checked.clear();
         for p in check {
@@ -497,9 +498,11 @@ impl Engine {
             }
         }
         while let Some((from, data)) = self.decrease.pop_front() {
+            steps += 1;
             self.propagate_decrease(c, from, data);
         }
         while let Some((from, data)) = self.increase.pop_front() {
+            steps += 1;
             let mut level = self.st.get(from);
             let target = entry::level(data);
             if entry::is_increase_from_emission(data) && level < target {
@@ -511,6 +514,7 @@ impl Engine {
             }
         }
         self.st.remove_pending();
+        steps
     }
 
     /// `BlockLightEngine.getEmission`; light is on everywhere.
@@ -784,12 +788,27 @@ impl Light {
         } else {
             self.on = true;
             w.set_logging(true);
-            let mut all: Vec<(Pos, StateId)> = w.iter().collect();
-            all.sort_by_key(|&(p, _)| (p.y, p.z, p.x));
-            all.into_iter().map(|(p, s)| (p, self.props.air, s)).collect()
+            Light::whole(w, self.props.air)
         };
+        self.apply(changes, w);
+    }
+
+    /// Every block of `w` as a change from air, the way the first question lights a world.
+    pub(crate) fn whole(w: &Blocks, air: StateId) -> Vec<(Pos, StateId, StateId)> {
+        let mut all: Vec<(Pos, StateId)> = w.iter().collect();
+        all.sort_by_key(|&(p, _)| (p.y, p.z, p.x));
+        all.into_iter().map(|(p, s)| (p, air, s)).collect()
+    }
+
+    /// Whether the light engines look again when `new` takes the place of `old`.
+    pub(crate) fn differs(&self, old: StateId, new: StateId) -> bool {
+        self.props.different(old, new)
+    }
+
+    /// Runs `changes` of `w`, already made there; returns how many queue entries it took.
+    pub(crate) fn apply(&mut self, changes: Vec<(Pos, StateId, StateId)>, w: &Blocks) -> u64 {
         if changes.is_empty() {
-            return;
+            return 0;
         }
         let props = self.props.clone();
         let mut columns: Vec<(i32, i32)> = Vec::new();
@@ -839,10 +858,11 @@ impl Light {
             }
         }
         let c = Ctx { p: &props, w, sources: &self.sources };
-        self.block.run(&c);
+        let mut steps = self.block.run(&c);
         if self.has_skylight {
-            self.sky.run(&c);
+            steps += self.sky.run(&c);
         }
+        steps
     }
 }
 
