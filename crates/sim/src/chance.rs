@@ -9,6 +9,7 @@
 use crate::Sim;
 use crate::blocks::P;
 use crate::level::flag;
+use crate::vibration::{Context, GameEvent};
 use rdk_core::data::StateId;
 use rdk_core::{Dir, Pos};
 
@@ -1014,7 +1015,7 @@ impl Sim {
     }
 
     /// `PointedDripstoneBlock.getFluidAboveStalactite`: the block above the root of the
-    /// stalactite, and the fluid it gives (mud gives water, as water does not evaporate here).
+    /// stalactite, and the fluid it gives (mud gives water, unless water evaporates here).
     fn fluid_above_stalactite(&self, s: StateId, pos: Pos) -> Option<(Pos, Option<crate::fluids::FluidKind>, StateId)> {
         if !self.speleothem_toward(s, Dir::Down) {
             return None;
@@ -1030,7 +1031,7 @@ impl Sim {
         let above = root.above();
         let st = self.get(above);
         // `FluidState.getType`: only a source is `Fluids.WATER` or `Fluids.LAVA`.
-        let fluid = if self.p.info(st).id == "minecraft:mud" {
+        let fluid = if self.p.info(st).id == "minecraft:mud" && !self.dimension_type().water_evaporates {
             Some(crate::fluids::FluidKind::Water)
         } else {
             self.fluid(st).filter(|f| f.source).map(|f| f.kind)
@@ -1068,6 +1069,7 @@ impl Sim {
             self.chance(at, "dripstone dried mud into clay at a random tick");
             self.set_block(at, clay, flag::ALL);
             self.push_entities_up(source, clay, at);
+            self.game_event_at(GameEvent::BlockChange, at, Context::state(clay));
             return;
         }
         let cauldron = self.find_vertical(
@@ -1109,6 +1111,7 @@ impl Sim {
             self.p.data.with(s, "level", &(level + 1).to_string())
         };
         self.set_block(pos, new, flag::ALL);
+        self.game_event_at(GameEvent::BlockChange, pos, Context::state(new));
     }
 
     /// `SpeleothemBlock.randomTick`.

@@ -508,3 +508,46 @@ fn blocks_changing_by_themselves_are_heard() {
         assert!(sensor_hears_change(&mut s, block), "{block}");
     }
 }
+
+/// `PointedDripstoneBlock.maybeTransferFluid` and `receiveStalactiteDrip` give off `BLOCK_CHANGE`
+/// for mud that dries and for a drop that lands in a cauldron, empty or not.
+#[test]
+fn dripstone_at_work_is_heard() {
+    for (above, cauldron, changes) in [
+        ("mud", "stone", (0, 5, 0)),
+        ("water[level=0]", "cauldron", (0, 0, 0)),
+        ("water[level=0]", "water_cauldron[level=1]", (0, 0, 0)),
+        ("lava[level=0]", "cauldron", (0, 0, 0)),
+    ] {
+        let mut s = dripping(3, above);
+        put(&mut s, (0, 0, 0), cauldron);
+        let sensor = (3, changes.1, 0);
+        put(&mut s, sensor, "sculk_sensor");
+        let was = name(&s, changes);
+        let mut left = 240_000;
+        while name(&s, changes) == was {
+            s.run(1);
+            left -= 1;
+            assert!(left > 0, "{was} never changed");
+        }
+        let heard = (0..6).any(|_| {
+            s.run(1);
+            name(&s, sensor).contains("sculk_sensor_phase=active")
+        });
+        assert!(heard, "{above} over {cauldron}");
+    }
+}
+
+/// `getFluidAboveStalactite`: mud holds no water where water evaporates.
+#[test]
+fn mud_over_dripstone_stays_mud_in_the_nether() {
+    let mut rules = Rules::detect(&data());
+    rules.set_dimension(&data(), rdk_sim::Dimension::TheNether);
+    let mut s = Sim::new(data(), rules);
+    s.seed(3);
+    put(&mut s, (0, 5, 0), "mud");
+    put(&mut s, (0, 4, 0), "dripstone_block");
+    put(&mut s, (0, 3, 0), "pointed_dripstone[thickness=tip,vertical_direction=down,waterlogged=false]");
+    s.run(100_000);
+    assert_eq!(name(&s, (0, 5, 0)), "mud");
+}
