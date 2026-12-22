@@ -166,3 +166,40 @@ fn a_spawner_minecart_spawns_with_a_player_near() {
     let z = zombies(&sim);
     assert!((1..=4).contains(&z.len()), "{z:?}");
 }
+
+/// `EntityType.loadEntityRecursive`: what it spawns is loaded with all of its data and its
+/// riders, and gets no `finalizeSpawn`.
+#[test]
+fn a_spawner_loads_all_of_its_mobs_data() {
+    let mut sim = room(
+        r#"{SpawnData:{entity:{id:"minecraft:zombie",Pos:[3.5d,1.0d,0.5d],Health:7f,CanBreakDoors:1b,
+            Passengers:[{id:"minecraft:husk",Health:3f}]}},Delay:0s,SpawnCount:1s}"#,
+    );
+    sim.add_player([-5.5, 1.0, 0.5], &PlayerOptions::default());
+    sim.run(1);
+    let living = |id: &str| -> Vec<(u64, f32)> {
+        let health = |e: &rdk_sim::Entity| match &e.kind {
+            EntityKind::Living(l) if l.id == id && e.alive => Some((e.uid, l.health)),
+            _ => None,
+        };
+        sim.entities().iter().filter_map(health).collect()
+    };
+    let (zombie, husk) = (living("minecraft:zombie"), living("minecraft:husk"));
+    assert_eq!((zombie.len(), zombie[0].1), (1, 7.0));
+    assert_eq!((husk.len(), husk[0].1), (1, 3.0));
+    assert_eq!(sim.vehicle_of(husk[0].0), Some(zombie[0].0));
+    assert!(!sim.notes().iter().any(|n| n.what.contains("type alone")));
+}
+
+/// It spawns what is no mob too, and nothing when the level already has the UUID.
+#[test]
+fn a_spawner_spawns_any_entity_once_for_a_uuid() {
+    let count = |entity: &str| {
+        let mut sim = room(&format!("{{SpawnData:{{entity:{entity}}},Delay:0s,SpawnCount:3s}}"));
+        sim.add_player([-5.5, 1.0, 0.5], &PlayerOptions::default());
+        sim.run(1);
+        sim.entities().iter().filter(|e| e.alive && !matches!(&e.kind, EntityKind::Living(l) if l.id == "minecraft:player")).count()
+    };
+    assert_eq!(count(r#"{id:"minecraft:tnt",Pos:[3.5d,1.0d,0.5d],fuse:50s}"#), 3);
+    assert_eq!(count(r#"{id:"minecraft:tnt",Pos:[3.5d,1.0d,0.5d],fuse:50s,UUID:[I;1,2,3,4]}"#), 1);
+}

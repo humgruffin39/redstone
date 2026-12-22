@@ -8,8 +8,8 @@ use crate::Sim;
 use crate::entity::{ClipBlock, ClipFluid, CollCtx};
 use crate::level::flag;
 use crate::loot::LootParams;
-use crate::mob::{MobOptions, SpawnReason};
-use crate::spawner::{light_range, nbt_f64, nbt_int, spawn_dimensions_scale};
+use crate::mob::SpawnReason;
+use crate::spawner::{light_range, nbt_f64, nbt_int};
 use crate::vibration::{Context, GameEvent, Source};
 use rdk_core::data::StateId;
 use rdk_core::nbt::{IntArray, Nbt};
@@ -622,10 +622,6 @@ impl Sim {
         let data = self.trial_next_spawn_data(sp);
         let entity = spawn_entity(&data);
         let id = format!("minecraft:{}", spawn_id(&data)?.trim_start_matches("minecraft:"));
-        let Some(info) = crate::living::type_info(&id) else {
-            self.note(pos, format!("a trial spawner spawning {id}, which is not a mob, is not simulated"));
-            return None;
-        };
         let at = match entity.get("Pos") {
             Some(Nbt::List(l)) if l.len() == 3 => {
                 [nbt_f64(&l[0]).unwrap_or(0.0), nbt_f64(&l[1]).unwrap_or(0.0), nbt_f64(&l[2]).unwrap_or(0.0)]
@@ -641,11 +637,7 @@ impl Sim {
                 [x, y, z]
             }
         };
-        // `EntityType.getSpawnAABB`.
-        let scale = spawn_dimensions_scale(&id);
-        let half = (scale * info.width / 2.0) as f64;
-        let height = (scale * info.height) as f64;
-        let spawn_box = [at[0] - half, at[1], at[2] - half, at[0] + half, at[1] + height, at[2] + half];
+        let spawn_box = self.spawn_box(&id, at, &entity)?;
         if !self.no_collision(&spawn_box, &NO_ENTITY) || !self.trial_in_line_of_sight(centre(pos), at) {
             return None;
         }
@@ -664,37 +656,36 @@ impl Sim {
                 return None;
             }
         }
-        // `EntityType.loadEntityRecursive`: the simulator makes mobs, from their type alone.
-        let opts = MobOptions { reason: None, ..Default::default() };
-        let Some(uid) = self.summon_mob(&id, at, &opts) else {
-            self.note(pos, format!("a trial spawner spawning {id}, which is not a mob, is not simulated"));
-            return None;
-        };
+        // `EntityType.loadEntityRecursive`.
+        let uid = self.load_entity_at(&entity, Some(at))?;
         let i = self.index_of(uid)?;
-        // RANDOM: `random.nextFloat() * 360.0F` on the level's generator, its yaw.
-        let yaw = self.random.next_float() * 360.0;
-        {
-            let l = self.living_mut(i);
-            l.y_rot = yaw;
-            l.x_rot = 0.0;
+        let new = self.self_and_passengers(uid);
+        // RANDOM: `random.nextFloat() * 360.0F` on the level's generator, the yaw of it and then
+        // of each rider.
+        for u in &new {
+            let yaw = self.random.next_float() * 360.0;
+            if let Some(j) = self.index_of(*u) {
+                self.snap_new_rot(j, yaw);
+            }
         }
-        if !self.mob_check_spawn_obstruction(i) {
-            self.entities[i].alive = false;
+        if self.is_mob(i) {
+            if !self.mob_check_spawn_obstruction(i) {
+                self.discard_new(&new);
+                return None;
+            }
+            // Only a spawn data naming nothing but the type gets `finalizeSpawn`.
+            if entity.len() == 1 {
+                let kind = self.mob_kind(i);
+                kind.finalize_spawn(self, i, SpawnReason::TrialSpawner);
+            }
+            self.mob_mut(i).persistent = true;
+            if matches!(&data, Nbt::Compound(d) if d.contains_key("equipment")) {
+                self.note(pos, "a trial spawner's equipment table is not applied to the mob it spawns");
+            }
+        }
+        if self.new_uuid_taken(&new) {
+            self.discard_new(&new);
             return None;
-        }
-        // Only a spawn data naming nothing but the type gets `finalizeSpawn`.
-        if entity.len() == 1 {
-            let kind = self.mob_kind(i);
-            kind.finalize_spawn(self, i, SpawnReason::TrialSpawner);
-        } else if entity.keys().any(|k| k != "id" && k != "Pos") {
-            self.note(
-                pos,
-                "a trial spawner's mob is made from its type alone; the rest of its saved data is not applied",
-            );
-        }
-        self.mob_mut(i).persistent = true;
-        if matches!(&data, Nbt::Compound(d) if d.contains_key("equipment")) {
-            self.note(pos, "a trial spawner's equipment table is not applied to the mob it spawns");
         }
         // The flames are level events for the client.
         let ctx = Context::of(Some(Source::Entity(uid)), None);

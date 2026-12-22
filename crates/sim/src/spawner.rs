@@ -4,7 +4,8 @@
 
 use crate::Sim;
 use crate::entity::CollCtx;
-use crate::mob::{MobOptions, SpawnReason};
+use crate::load::Map;
+use crate::mob::SpawnReason;
 use crate::vibration::{Context, GameEvent, Source};
 use rdk_core::Pos;
 use rdk_core::nbt::Nbt;
@@ -258,7 +259,6 @@ impl Sim {
                 Some(Nbt::String(id)) => format!("minecraft:{}", id.trim_start_matches("minecraft:")),
                 _ => return self.spawner_delay(host, pos),
             };
-            let Some(info) = crate::living::type_info(&id) else { return self.spawner_delay(host, pos) };
             let at = match entity.get("Pos") {
                 Some(Nbt::List(l)) if l.len() == 3 => {
                     [nbt_f64(&l[0]).unwrap_or(0.0), nbt_f64(&l[1]).unwrap_or(0.0), nbt_f64(&l[2]).unwrap_or(0.0)]
@@ -273,11 +273,7 @@ impl Sim {
                     [x, y, z]
                 }
             };
-            // `EntityType.getSpawnAABB`.
-            let scale = spawn_dimensions_scale(&id);
-            let half = (scale * info.width / 2.0) as f64;
-            let height = (scale * info.height) as f64;
-            let spawn_box = [at[0] - half, at[1], at[2] - half, at[0] + half, at[1] + height, at[2] + half];
+            let Some(spawn_box) = self.spawn_box(&id, at, &entity) else { return self.spawner_delay(host, pos) };
             let empty = CollCtx::EMPTY;
             if !self.no_collision(&spawn_box, &empty) {
                 continue;
@@ -296,46 +292,42 @@ impl Sim {
             } else if !self.check_spawn_rules(&id, SpawnReason::Spawner, block_pos) {
                 continue;
             }
-            // `EntityType.loadEntityRecursive`: the simulator makes mobs, from their type alone.
-            let opts = MobOptions { reason: None, ..Default::default() };
-            let Some(uid) = self.summon_mob(&id, at, &opts) else {
-                self.note(pos, format!("a spawner spawning {id}, which is not a mob, is not simulated"));
-                return self.spawner_delay(host, pos);
-            };
+            // `EntityType.loadEntityRecursive`.
+            let Some(uid) = self.load_entity_at(&entity, Some(at)) else { return self.spawner_delay(host, pos) };
             let Some(i) = self.index_of(uid) else { return self.spawner_delay(host, pos) };
-            if entity.keys().any(|k| k != "id" && k != "Pos") {
-                self.note(pos, "a spawner's mob is made from its type alone; the rest of its saved data is not applied");
-            }
+            let new = self.self_and_passengers(uid);
             // The mobs of its type, but for spectators, near the spawner.
             let r = spawn_range;
             let area = [pos.x as f64 - r, pos.y as f64 - r, pos.z as f64 - r, pos.x as f64 + 1.0 + r, pos.y as f64 + 1.0 + r, pos.z as f64 + 1.0 + r];
             let near = self
-                .entities_in(&area, |e| e.uid != uid)
+                .entities_in(&area, |e| !new.contains(&e.uid))
                 .into_iter()
                 .filter(|&j| self.entity_type_id(j) == id && !(self.is_player(j) && self.is_spectator(j)))
                 .count();
             if near >= max_nearby {
-                self.entities[i].alive = false;
+                self.discard_new(&new);
                 return self.spawner_delay(host, pos);
             }
             // RANDOM: `random.nextFloat() * 360.0F` on the level's generator, its yaw.
             let yaw = self.random.next_float() * 360.0;
-            {
-                let l = self.living_mut(i);
-                l.y_rot = yaw;
-                l.x_rot = 0.0;
+            self.snap_new_rot(i, yaw);
+            if self.is_mob(i) {
+                if custom.is_none() && !self.mob_check_spawn_rules(i, SpawnReason::Spawner) || !self.mob_check_spawn_obstruction(i) {
+                    self.discard_new(&new);
+                    continue;
+                }
+                // Only a spawn data naming nothing but the type gets `finalizeSpawn`.
+                if entity.len() == 1 {
+                    let kind = self.mob_kind(i);
+                    kind.finalize_spawn(self, i, SpawnReason::Spawner);
+                }
+                if data.contains_key("equipment") {
+                    self.note(pos, "a spawner's equipment table is not applied to the mob it spawns");
+                }
             }
-            if custom.is_none() && !self.mob_check_spawn_rules(i, SpawnReason::Spawner) || !self.mob_check_spawn_obstruction(i) {
-                self.entities[i].alive = false;
-                continue;
-            }
-            // Only a spawn data naming nothing but the type gets `finalizeSpawn`.
-            if entity.len() == 1 {
-                let kind = self.mob_kind(i);
-                kind.finalize_spawn(self, i, SpawnReason::Spawner);
-            }
-            if data.contains_key("equipment") {
-                self.note(pos, "a spawner's equipment table is not applied to the mob it spawns");
+            if self.new_uuid_taken(&new) {
+                self.discard_new(&new);
+                return self.spawner_delay(host, pos);
             }
             // `levelEvent(2004)` and `spawnAnim` only show particles.
             let ctx = Context::of(Some(Source::Entity(uid)), None);
@@ -344,6 +336,61 @@ impl Sim {
         }
         if delayed {
             self.spawner_delay(host, pos);
+        }
+    }
+
+    /// `EntityType.getSpawnAABB` of the type `id` at `at`, or `None` for a type that cannot be
+    /// made from the saved data `entity`.
+    pub(crate) fn spawn_box(&mut self, id: &str, at: [f64; 3], entity: &Map) -> Option<[f64; 6]> {
+        if crate::living::NOT_SAVED.contains(&id) {
+            return None;
+        }
+        let (width, height) = match crate::living::type_info(id) {
+            Some(info) => (info.width, info.height),
+            None => {
+                let uid = self.load_entity_at(entity, Some(at))?;
+                let size = self.entities[self.index_of(uid)?].size();
+                self.discard_new(&self.self_and_passengers(uid));
+                size
+            }
+        };
+        let scale = spawn_dimensions_scale(id);
+        let half = (scale * width / 2.0) as f64;
+        Some([at[0] - half, at[1], at[2] - half, at[0] + half, at[1] + (scale * height) as f64, at[2] + half])
+    }
+
+    /// `Entity.getSelfAndPassengers`, by id.
+    pub(crate) fn self_and_passengers(&self, uid: u64) -> Vec<u64> {
+        let mut all = vec![uid];
+        for p in self.passengers_of(uid) {
+            all.extend(self.self_and_passengers(p));
+        }
+        all
+    }
+
+    /// Takes away a loaded entity and its riders, which the game never adds to the level.
+    pub(crate) fn discard_new(&mut self, new: &[u64]) {
+        for e in self.entities.iter_mut().filter(|e| new.contains(&e.uid)) {
+            e.alive = false;
+        }
+    }
+
+    /// `tryAddFreshEntityWithPassengers`: nothing is added when the level has one of the UUIDs.
+    pub(crate) fn new_uuid_taken(&self, new: &[u64]) -> bool {
+        let uuid = |u: &u64| self.index_of(*u).and_then(|i| self.entities[i].rest.get("UUID"));
+        new.iter().filter_map(uuid).any(|k| {
+            let same = |e: &crate::Entity| e.rest.get("UUID").map_or(crate::trial_spawner::uuid_uid(k) == Some(e.uid), |o| o == k);
+            self.entities.iter().any(|e| e.alive && !new.contains(&e.uid) && same(e))
+        })
+    }
+
+    /// The turn of `snapTo(x, y, z, yaw, 0)`, which leaves a mob's head and body.
+    pub(crate) fn snap_new_rot(&mut self, i: usize, yaw: f32) {
+        if self.is_living(i) {
+            let l = self.living_mut(i);
+            (l.y_rot, l.x_rot) = (yaw, 0.0);
+        } else {
+            self.set_entity_rot(i, yaw, 0.0);
         }
     }
 }
