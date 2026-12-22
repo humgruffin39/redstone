@@ -233,3 +233,24 @@ fn an_elder_guardian_spares_its_team() {
     let tired = |uid| s.living_by_id(uid).unwrap().has_effect("minecraft:mining_fatigue");
     assert_eq!((tired(ally), tired(foe)), (false, true));
 }
+
+/// `Scoreboard.entityRemoved`: what has died is off its team.
+#[test]
+fn the_dead_leave_their_team() {
+    let mut s = world(&["summon cow 5.5 1 5.5 {NoAI:1b}", "team join a @e", "kill @e"]);
+    s.run(25);
+    assert_eq!(run(&mut s, "team empty a"), failed("commands.team.empty.unchanged"));
+}
+
+/// `ServerExplosion.hurtEntities`: `source.doTeamsAllowDamage(entity)`, here of primed TNT.
+#[test]
+fn an_explosion_spares_the_team_of_its_source() {
+    for (joins, hurt) in [("@e", false), ("@e[type=cow]", true)] {
+        let mut s = world(&["summon cow 8.5 1 5.5 {NoAI:1b}", "summon tnt 5.5 1 5.5 {fuse:2}"]);
+        ok(&mut s, &format!("team join a {joins}"));
+        let cow = uid(&s, "cow");
+        s.run(4);
+        let left = s.living_by_id(cow).map_or(0.0, |l| l.health);
+        assert_eq!(left < 10.0, hurt, "{joins}");
+    }
+}
