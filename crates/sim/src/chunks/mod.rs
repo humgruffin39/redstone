@@ -338,6 +338,7 @@ impl Sim {
 
     /// `ChunkAccess.markUnsaved` of the chunk at `pos`.
     pub(crate) fn mark_unsaved(&mut self, pos: Pos) {
+        self.count_unsaved(pos);
         if self.chunks.on {
             self.chunks.state.get_mut().mark(chunk_of(pos));
         }

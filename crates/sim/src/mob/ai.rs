@@ -294,7 +294,7 @@ impl Sim {
             // `getPickupReach`.
             let reach = self.mob_kind(i).pickup_reach();
             let area = super::sensing::inflate(&self.entities[i].aabb(), reach[0], reach[1], reach[2]);
-            let items = self.entities_in(&area, |e| matches!(e.kind, EntityKind::Item { .. }));
+            let items = self.items_in(&area);
             let uids: Vec<u64> = items.iter().map(|&j| self.entities[j].uid).collect();
             for uid in uids {
                 // `!isRemoved() && !getItem().isEmpty() && !hasPickUpDelay() && wantsToPickUp(...)`.

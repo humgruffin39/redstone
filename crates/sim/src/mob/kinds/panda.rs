@@ -171,7 +171,7 @@ fn can_pick_up_and_eat(sim: &Sim, j: usize) -> bool {
 /// The items within `r` of the panda it would eat, in the level's order.
 fn edible_items(sim: &Sim, i: usize, r: f64) -> Vec<usize> {
     let area = inflate(&sim.entities[i].aabb(), r, r, r);
-    let found = sim.entities_in(&area, |e| matches!(e.kind, EntityKind::Item { .. }));
+    let found = sim.items_in(&area);
     found.into_iter().filter(|&j| can_pick_up_and_eat(sim, j)).collect()
 }
 

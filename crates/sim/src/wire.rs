@@ -270,6 +270,7 @@ impl Sim {
 
     /// `RedstoneWireBlock.getBlockSignal`: the power from everything but wire.
     pub(crate) fn wire_block_signal(&mut self, pos: Pos) -> i32 {
+        self.count_at(crate::meter::Work::WireStep, pos);
         self.should_signal = false;
         let s = self.best_neighbor_signal(pos);
         self.should_signal = true;

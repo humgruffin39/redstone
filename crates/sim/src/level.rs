@@ -639,7 +639,9 @@ impl Sim {
         #[cfg(test)]
         self.up.heard.push((pos, block, orientation));
         self.count_block(Work::NeighborUpdate, pos, state);
+        let before = self.count_hearer(pos, state);
         self.handle_neighbor_changed(state, pos, block, orientation, moved);
+        self.count_heard(before);
     }
 
     /// `Level.scheduleTick`. The sub-tick counter advances even when the tick is a duplicate.
@@ -752,6 +754,7 @@ impl Sim {
             self.phase = Phase::BlockEntity;
             self.tick_block_entities();
         }
+        self.count_nobody();
         self.phase = Phase::Entity;
         self.tick_entity_manager(false);
     }

@@ -27,11 +27,17 @@ pub enum Work {
     NeighborUpdate,
     /// `NeighborUpdater.executeShapeUpdate`, by the block that hears it.
     ShapeUpdate,
+    /// A block asked for the signal it gives (`SignalGetter.getSignal` and `getDirectSignal`), by
+    /// the block that asks. An update costs a lamp or a wire far more than it costs a stone.
+    SignalLook,
+    /// A wire whose power was worked out: `RedstoneWireBlock.getBlockSignal`, or, where Alternate
+    /// Current runs the wire, its `WireHandler.findPower`.
+    WireStep,
     /// A scheduled block tick that ran (`ServerLevel.tickBlock`).
     BlockTick,
     /// A scheduled fluid tick that ran (`ServerLevel.tickFluid`).
     FluidTick,
-    /// `BlockState.randomTick`.
+    /// `BlockState.randomTick`, or `FluidState.randomTick`.
     RandomTick,
     /// A block event that ran (`ServerLevel.doBlockEvent`).
     BlockEvent,
@@ -52,8 +58,10 @@ pub enum Work {
     HopperLocked,
     /// A hopper's tick that moved an item out, in, or both.
     HopperMoved,
-    /// A hopper's tick that looked for something to move and moved nothing.
+    /// A hopper's tick that looked for something to move and moved nothing, with nothing in its way.
     HopperIdle,
+    /// The same, but the container it points into takes none of its items, or it is full itself.
+    HopperBlocked,
     /// A hopper that looked through the slots of the container above it.
     HopperPull,
     /// A hopper or hopper minecart that looked for items lying around it (`getItemsAtAndAbove`).
@@ -61,6 +69,12 @@ pub enum Work {
     /// A look for a container minecart or boat where no container block is
     /// (`HopperBlockEntity.getEntityContainer`).
     ContainerSearch,
+    /// A slot of a container looked into: by a hopper that asks whether a container is full, takes
+    /// from it or puts into it, or by a comparator that reads it. A double chest has 54.
+    ContainerSlot,
+    /// An item taken out of its slot and offered to a container (`HopperBlockEntity.addItem`),
+    /// whether that takes it or it goes back.
+    ItemOffer,
     /// An item entity in a hopper's bowl that made it move something, between the hopper's own ticks
     /// (`entityInside`).
     HopperTouched,
@@ -72,6 +86,11 @@ pub enum Work {
     EntityCollide,
     /// `Entity.push(Entity)`: one entity shoving another, by the one that shoves.
     EntityPush,
+    /// An entity a search for entities passed (`EntityGetter.getEntities`): all of its kind in the
+    /// sections of 16 blocks the search touches, so that crowds cost by the square.
+    EntityLook,
+    /// `ServerExplosion.explode`, by what was ticking.
+    Explosion,
     /// `PathFinder.findPath`, by the entity that searches.
     PathSearch,
     /// A node a path search took off its open set.
@@ -87,12 +106,17 @@ pub enum Work {
     /// `ServerEntity.sendChanges`: turning, entity data and syncs asked for early are left out,
     /// and each entity's interval counts from when the meter first saw it.
     EntityPacket,
+    /// A chunk with changes copied to be saved (`ChunkMap.save`), which the game does every 10
+    /// seconds for as long as something in it changes.
+    ChunkSave,
 }
 
 impl Work {
-    pub const ALL: [Work; 28] = [
+    pub const ALL: [Work; 36] = [
         Work::NeighborUpdate,
         Work::ShapeUpdate,
+        Work::SignalLook,
+        Work::WireStep,
         Work::BlockTick,
         Work::FluidTick,
         Work::RandomTick,
@@ -105,20 +129,26 @@ impl Work {
         Work::HopperLocked,
         Work::HopperMoved,
         Work::HopperIdle,
+        Work::HopperBlocked,
         Work::HopperPull,
         Work::HopperSearch,
         Work::ContainerSearch,
+        Work::ContainerSlot,
+        Work::ItemOffer,
         Work::HopperTouched,
         Work::EntityTick,
         Work::EntityMove,
         Work::EntityCollide,
         Work::EntityPush,
+        Work::EntityLook,
+        Work::Explosion,
         Work::PathSearch,
         Work::PathNode,
         Work::BlockSent,
         Work::BlockPacket,
         Work::EventPacket,
         Work::EntityPacket,
+        Work::ChunkSave,
     ];
 
     /// The name it is reported by.
@@ -126,6 +156,8 @@ impl Work {
         match self {
             Work::NeighborUpdate => "neighbor_update",
             Work::ShapeUpdate => "shape_update",
+            Work::SignalLook => "signal_look",
+            Work::WireStep => "wire_step",
             Work::BlockTick => "block_tick",
             Work::FluidTick => "fluid_tick",
             Work::RandomTick => "random_tick",
@@ -138,20 +170,26 @@ impl Work {
             Work::HopperLocked => "hopper_locked",
             Work::HopperMoved => "hopper_moved",
             Work::HopperIdle => "hopper_idle",
+            Work::HopperBlocked => "hopper_blocked",
             Work::HopperPull => "hopper_pull",
             Work::HopperSearch => "hopper_search",
             Work::ContainerSearch => "container_search",
+            Work::ContainerSlot => "container_slot",
+            Work::ItemOffer => "item_offer",
             Work::HopperTouched => "hopper_touched",
             Work::EntityTick => "entity_tick",
             Work::EntityMove => "entity_move",
             Work::EntityCollide => "entity_collide",
             Work::EntityPush => "entity_push",
+            Work::EntityLook => "entity_look",
+            Work::Explosion => "explosion",
             Work::PathSearch => "path_search",
             Work::PathNode => "path_node",
             Work::BlockSent => "block_sent",
             Work::BlockPacket => "block_packet",
             Work::EventPacket => "event_packet",
             Work::EntityPacket => "entity_packet",
+            Work::ChunkSave => "chunk_save",
         }
     }
 
@@ -165,14 +203,26 @@ impl Work {
 /// How often each [`Work`] was done, by [`Work::ALL`]'s order.
 pub type Totals = [u64; Work::ALL.len()];
 
+/// What a machine was at in a tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum State {
+    /// Nothing happened, and no hopper was held up.
+    Waiting,
+    /// Nothing happened, and a hopper had items that nothing takes: the machine is full.
+    Blocked,
+    /// A block changed or a hopper moved an item.
+    Active,
+}
+
 /// What one game tick did.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TickWork {
     /// The tick, as [`Change::tick`](crate::Change::tick) counts.
     pub tick: u64,
-    /// Whether a block changed or a hopper moved an item in it.
-    pub active: bool,
+    pub state: State,
     pub totals: Totals,
+    /// The same by [`Counts::kinds`], those with any.
+    pub by: Vec<(u32, u64)>,
 }
 
 /// How often one block or entity type did one thing at one place.
@@ -183,9 +233,17 @@ pub struct Row {
     pub what: String,
     /// Where it was; `None` where the work belongs to no place.
     pub pos: Option<Pos>,
-    /// How often in the ticks where the machine waited, and in those where it did something.
+    /// How often in the ticks where the machine waited, was held up, and did something.
     pub idle: u64,
+    pub blocked: u64,
     pub active: u64,
+}
+
+impl Row {
+    /// How often in all.
+    pub fn all(&self) -> u64 {
+        self.idle + self.blocked + self.active
+    }
 }
 
 /// The work of the ticks measured.
@@ -194,12 +252,14 @@ pub struct Counts {
     pub ticks: Vec<TickWork>,
     /// By work, then name, then place.
     pub rows: Vec<Row>,
+    /// Each work with the type that did it, as [`TickWork::by`] numbers them.
+    pub kinds: Vec<(Work, String)>,
 }
 
 impl Counts {
-    /// The ticks counted in which the machine waited, or did something.
-    pub fn ticks_when(&self, active: bool) -> u64 {
-        self.ticks.iter().filter(|t| t.active == active).count() as u64
+    /// The ticks counted in which the machine was at `state`.
+    pub fn ticks_when(&self, state: State) -> u64 {
+        self.ticks.iter().filter(|t| t.state == state).count() as u64
     }
 
     /// How often `work` was done in all.
@@ -207,9 +267,9 @@ impl Counts {
         self.ticks.iter().map(|t| t.totals[work as usize]).sum()
     }
 
-    /// How often `work` was done while the machine waited, or did something.
-    pub fn total_when(&self, work: Work, active: bool) -> u64 {
-        self.ticks.iter().filter(|t| t.active == active).map(|t| t.totals[work as usize]).sum()
+    /// How often `work` was done while the machine was at `state`.
+    pub fn total_when(&self, work: Work, state: State) -> u64 {
+        self.ticks.iter().filter(|t| t.state == state).map(|t| t.totals[work as usize]).sum()
     }
 
     /// The most `work` one tick did, and that tick.
@@ -220,8 +280,8 @@ impl Counts {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-enum Subject {
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub(crate) enum Subject {
     None,
     Block(u32),
     /// An index into [`Meter::names`].
@@ -239,26 +299,42 @@ struct Sent {
     on_ground: bool,
 }
 
+/// What a neighbour update was inside of; `None` while nothing is measured.
+pub(crate) type Hearer = Option<Option<(Subject, Pos)>>;
+
 #[derive(Clone)]
 pub(crate) struct Meter {
     /// Only work done in here counts; everywhere when `None`.
     area: Option<Area>,
     /// The work of the tick under way.
     now: FxMap<(Work, Subject, Option<Pos>), u64>,
-    /// The work of the ticks done, while waiting and while doing something.
-    done: FxMap<(Work, Subject, Option<Pos>), [u64; 2]>,
+    /// The work of the ticks done, by [`State`].
+    done: FxMap<(Work, Subject, Option<Pos>), [u64; 3]>,
     ticks: Vec<TickWork>,
+    /// What [`TickWork::by`] numbers.
+    kinds: FxMap<(Work, Subject), u32>,
     names: Vec<String>,
     ids: std::collections::HashMap<String, u32>,
     /// What is ticking, for the work it does further down.
     who: Option<(Subject, Pos)>,
+    /// The block a neighbour update is at, for the signals and containers it looks at.
+    hearer: Option<(Subject, Pos)>,
+    /// Whether the container the hopper now ticking points into took none of its items.
+    refused: bool,
     light: Light,
     /// The changes the light engine has yet to see.
     changed: Vec<(Pos, StateId, StateId)>,
     /// The blocks to send, as `ChunkHolder.changedBlocksPerSection`.
     send: HashSet<Pos, BuildHasherDefault<Fx>>,
     sent: FxMap<u64, Sent>,
+    /// The chunks with changes to save and where the first was, and when each may be saved again
+    /// (`ChunkMap.nextChunkSaveTime`).
+    unsaved: BTreeMap<(i32, i32), Pos>,
+    next_save: FxMap<(i32, i32), u64>,
 }
+
+/// `ChunkMap.EAGER_CHUNK_SAVE_COOLDOWN_IN_MILLIS`, in ticks of 50 ms.
+const SAVE_EVERY: u64 = 200;
 
 impl Meter {
     fn add(&mut self, work: Work, what: Subject, pos: Pos, n: u64) {
@@ -291,12 +367,26 @@ impl Meter {
         for (&(work, ..), &n) in &self.now {
             totals[work as usize] += n;
         }
-        let active = Work::ALL.iter().any(|w| w.is_action() && totals[*w as usize] > 0);
+        let state = if Work::ALL.iter().any(|w| w.is_action() && totals[*w as usize] > 0) {
+            State::Active
+        } else if totals[Work::HopperBlocked as usize] > 0 {
+            State::Blocked
+        } else {
+            State::Waiting
+        };
+        let mut by: BTreeMap<(Work, Subject), u64> = BTreeMap::new();
         for (k, n) in self.now.drain() {
-            self.done.entry(k).or_insert([0; 2])[active as usize] += n;
+            *by.entry((k.0, k.1)).or_insert(0) += n;
+            self.done.entry(k).or_insert([0; 3])[state as usize] += n;
         }
-        self.ticks.push(TickWork { tick, active, totals });
+        let by = by.into_iter().map(|(k, n)| {
+            let next = self.kinds.len() as u32;
+            (*self.kinds.entry(k).or_insert(next), n)
+        });
+        let by = by.collect();
+        self.ticks.push(TickWork { tick, state, totals, by });
         self.who = None;
+        self.hearer = None;
     }
 }
 
@@ -351,13 +441,18 @@ impl Sim {
             now: FxMap::default(),
             done: FxMap::default(),
             ticks: Vec::new(),
+            kinds: FxMap::default(),
             names: Vec::new(),
             ids: Default::default(),
             who: None,
+            hearer: None,
+            refused: false,
             light,
             changed: Vec::new(),
             send: HashSet::default(),
             sent: FxMap::default(),
+            unsaved: BTreeMap::new(),
+            next_save: FxMap::default(),
         })));
     }
 
@@ -372,28 +467,32 @@ impl Sim {
         let m = m.get_mut();
         // Two states of one name share a block, but two entity ids may share a name only through
         // the namespace, so rows are joined by name.
-        let mut rows: BTreeMap<(Work, String, Option<(i32, i32, i32)>), [u64; 2]> = BTreeMap::new();
+        let mut rows: BTreeMap<(Work, String, Option<(i32, i32, i32)>), [u64; 3]> = BTreeMap::new();
+        let names = &m.names;
+        let name = |what: Subject| match what {
+            Subject::None => String::new(),
+            Subject::Block(b) => self.p.data.blocks[b as usize].id.trim_start_matches("minecraft:").to_string(),
+            Subject::Entity(e) => names[e as usize].clone(),
+        };
         for ((work, what, pos), n) in m.done.drain() {
-            let name = match what {
-                Subject::None => String::new(),
-                Subject::Block(b) => self.p.data.blocks[b as usize].id.trim_start_matches("minecraft:").to_string(),
-                Subject::Entity(e) => m.names[e as usize].clone(),
-            };
-            let row = rows.entry((work, name, pos.map(|p| (p.x, p.y, p.z)))).or_insert([0; 2]);
-            row[0] += n[0];
-            row[1] += n[1];
+            let row = rows.entry((work, name(what), pos.map(|p| (p.x, p.y, p.z)))).or_insert([0; 3]);
+            row.iter_mut().zip(n).for_each(|(sum, n)| *sum += n);
         }
+        let mut kinds: Vec<_> = m.kinds.drain().collect();
+        kinds.sort_by_key(|k| k.1);
+        let kinds = kinds.into_iter().map(|((work, what), _)| (work, name(what))).collect();
         let rows = rows
             .into_iter()
-            .map(|((work, what, pos), [idle, active])| Row {
+            .map(|((work, what, pos), [idle, blocked, active])| Row {
                 work,
                 what,
                 pos: pos.map(|(x, y, z)| Pos::new(x, y, z)),
                 idle,
+                blocked,
                 active,
             })
             .collect();
-        Counts { ticks: std::mem::take(&mut m.ticks), rows }
+        Counts { ticks: std::mem::take(&mut m.ticks), rows, kinds }
     }
 
     /// Counts `work` of the block `s` at `pos`.
@@ -461,17 +560,60 @@ impl Sim {
         }
     }
 
-    /// Counts how the tick of the hopper at `pos` went: whether it `moved` something, or `None`
-    /// where it only cooled down, and whether redstone had it `locked`.
+    /// Counts `n` of `work` done by the block a neighbour update is at, or else by whatever is
+    /// ticking. What a player or a command does by itself is no work of the machine's.
     #[inline]
-    pub(crate) fn count_hopper(&self, pos: Pos, moved: Option<bool>, locked: bool) {
-        if self.meter.is_none() {
-            return;
+    pub(crate) fn count_doing(&self, work: Work, n: u64) {
+        if let Some(m) = &self.meter {
+            let mut m = m.borrow_mut();
+            if let Some((what, pos)) = m.hearer.or(m.who) {
+                m.add(work, what, pos, n);
+            }
         }
+    }
+
+    /// Lays what follows at the door of the block `s` at `pos`, which hears a neighbour update, and
+    /// returns what [`Sim::count_heard`] takes once that is over: one may lie inside another.
+    #[inline]
+    pub(crate) fn count_hearer(&self, pos: Pos, s: StateId) -> Hearer {
+        let m = self.meter.as_ref()?;
+        Some(m.borrow_mut().hearer.replace((Subject::Block(self.block(s)), pos)))
+    }
+
+    #[inline]
+    pub(crate) fn count_heard(&self, before: Hearer) {
+        if let (Some(m), Some(before)) = (&self.meter, before) {
+            m.borrow_mut().hearer = before;
+        }
+    }
+
+    /// Notes whether the container a hopper points into took none of its items.
+    #[inline]
+    pub(crate) fn count_refused(&self, refused: bool) {
+        if let Some(m) = &self.meter {
+            m.borrow_mut().refused = refused;
+        }
+    }
+
+    /// `ChunkAccess.markUnsaved` of the chunk at `pos`.
+    #[inline]
+    pub(crate) fn count_unsaved(&mut self, pos: Pos) {
+        if let Some(m) = self.meter.as_mut() {
+            m.get_mut().unsaved.entry((pos.x >> 4, pos.z >> 4)).or_insert(pos);
+        }
+    }
+
+    /// Counts how the tick of the hopper at `pos` went: whether it `moved` something, or `None`
+    /// where it only cooled down, whether redstone had it `locked` and whether it is `full`.
+    #[inline]
+    pub(crate) fn count_hopper(&self, pos: Pos, moved: Option<bool>, locked: bool, full: bool) {
+        let Some(m) = &self.meter else { return };
+        let refused = m.borrow().refused;
         let work = match moved {
             None => Work::HopperCooling,
             Some(true) => Work::HopperMoved,
             Some(false) if locked => Work::HopperLocked,
+            Some(false) if refused || full => Work::HopperBlocked,
             Some(false) => Work::HopperIdle,
         };
         self.count_at(work, pos);
@@ -504,7 +646,7 @@ impl Sim {
 
     /// What `ServerChunkCache.tick` sends, after the random ticks and before the block events:
     /// the blocks changed since the last time (`broadcastChangedChunks`), then the entities
-    /// (`ChunkMap.tick`).
+    /// (`ChunkMap.tick`); then the chunks it saves (`ChunkMap.saveChunksEagerly`).
     pub(crate) fn count_sending(&mut self) {
         let Some(mut cell) = self.meter.take() else { return };
         let m = cell.get_mut();
@@ -560,7 +702,23 @@ impl Sim {
             kept.insert(e.uid, t);
         }
         m.sent = kept;
+        for (chunk, first) in std::mem::take(&mut m.unsaved) {
+            if m.next_save.get(&chunk).is_some_and(|&t| self.time < t) {
+                m.unsaved.insert(chunk, first);
+            } else {
+                m.next_save.insert(chunk, self.time + SAVE_EVERY);
+                m.add(Work::ChunkSave, Subject::None, first, 1);
+            }
+        }
         self.meter = Some(cell);
+    }
+
+    /// Notes that what ticked last is done, so that nothing after it counts as its work.
+    #[inline]
+    pub(crate) fn count_nobody(&self) {
+        if let Some(m) = &self.meter {
+            m.borrow_mut().who = None;
+        }
     }
 
     /// Ends the tick for the meter.

@@ -258,6 +258,15 @@ impl<'a> World<'a> {
         World::of(Side::Game { server, base: 0 }, data)
     }
 
+    /// The game as the last [`World::reset`] to `setup` and what followed it left it.
+    pub fn standing(server: &'a mut Server, data: Arc<GameData>, setup: &Setup) -> World<'a> {
+        let o = setup.origin;
+        let mut w = World::game(server, data);
+        (w.origin, w.dimensions) = (o, vec![setup.dimension]);
+        w.last = Some(Area::new(setup.area.min + o, setup.area.max + o));
+        w
+    }
+
     /// The simulator, drawing from `seed` and starting each [`World::reset`] when `starts` says.
     pub fn sim(data: Arc<GameData>, seed: u64, starts: Vec<Start>) -> World<'static> {
         let sim = Box::new(Sim::new(data.clone(), Rules::detect(&data)));

@@ -342,6 +342,7 @@ impl Sim {
     }
 
     fn find_power(&mut self, wire: usize, ignore_searched: bool) {
+        self.count_at(crate::meter::Work::WireStep, self.n(wire).pos);
         let w = self.wm(wire);
         w.virt = w.external;
         w.flow_in = 0;
@@ -405,6 +406,7 @@ impl Sim {
             }
             if self.n(n).source {
                 let (s, p) = (self.n(n).state, self.n(n).pos);
+                self.count_doing(crate::meter::Work::SignalLook, 1);
                 power = power.max(self.state_signal(s, p, d));
             }
             if power >= 15 {
@@ -420,6 +422,7 @@ impl Sim {
             let n = self.neighbor(node, dir);
             if self.n(n).source {
                 let (s, p) = (self.n(n).state, self.n(n).pos);
+                self.count_doing(crate::meter::Work::SignalLook, 1);
                 power = power.max(self.state_direct_signal(s, p, d));
                 if power >= 15 {
                     return 15;

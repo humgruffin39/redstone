@@ -448,10 +448,12 @@ impl Sim {
             Some(f) if Self::worldly(to) => self.slots_for(to, f),
             _ => (0..self.size(to)).collect(),
         };
+        self.count_doing(Work::ItemOffer, 1);
         for slot in slots {
             if st.count == 0 {
                 break;
             }
+            self.count_doing(Work::ContainerSlot, 1);
             // `tryMoveInItem`: `getItem` of the slot draws a loot table not yet drawn.
             match to {
                 Cont::Two(a, b) => {
@@ -523,10 +525,12 @@ impl Sim {
         if inv.cooldown <= 0 {
             inv.cooldown = 0;
             let locked = self.meter.is_some() && !self.p.flag(self.get(pos), P::Enabled);
+            self.count_refused(false);
             let moved = self.hopper_try_move(pos);
-            self.count_hopper(pos, Some(moved), locked);
+            let full = self.meter.is_some() && self.hopper_full(pos);
+            self.count_hopper(pos, Some(moved), locked, full);
         } else {
-            self.count_hopper(pos, None, false);
+            self.count_hopper(pos, None, false, false);
         }
     }
 
@@ -550,9 +554,7 @@ impl Sim {
         if !empty {
             changed = self.hopper_eject(pos, s);
         }
-        let full =
-            self.inv(pos).is_none_or(|i| i.items.iter().all(|x| x.as_ref().is_some_and(|st| st.count == st.max)));
-        if !full {
+        if !self.hopper_full(pos) {
             changed |= match entity {
                 None => self.hopper_suck(pos),
                 Some(i) => self.hopper_take_entity(pos, i),
@@ -567,6 +569,11 @@ impl Sim {
         changed
     }
 
+    /// `HopperBlockEntity.inventoryFull`.
+    fn hopper_full(&self, pos: Pos) -> bool {
+        self.inv(pos).is_none_or(|i| i.items.iter().all(|x| x.as_ref().is_some_and(|st| st.count == st.max)))
+    }
+
     /// `HopperBlockEntity.ejectItems`.
     fn hopper_eject(&mut self, pos: Pos, s: StateId) -> bool {
         let facing = self.p.dir(s, P::Facing);
@@ -576,7 +583,14 @@ impl Sim {
         if let Cont::Cart(i) = to {
             self.unpack_vehicle_loot(i, None);
         }
+        if self.meter.is_some() {
+            // `isFullContainer` stops at the first slot with room.
+            let slots = self.slots_for(to, face);
+            let room = slots.iter().position(|&i| self.item(to, i).is_none_or(|st| st.count < st.max));
+            self.count_doing(Work::ContainerSlot, room.map_or(slots.len(), |n| n + 1) as u64);
+        }
         if self.is_full(to, face) {
+            self.count_refused(true);
             return false;
         }
         let me = Cont::One(pos, Rules::Hopper);
@@ -589,6 +603,7 @@ impl Sim {
             }
             self.put_stack(me, slot, Some(st));
         }
+        self.count_refused(true);
         false
     }
 
@@ -640,6 +655,7 @@ impl Sim {
         }
         // `RandomizableContainerBlockEntity.getItem` unpacks only the half whose slot is read.
         for (n, slot) in self.slots_for(from, Dir::Down).into_iter().enumerate() {
+            self.count_doing(Work::ContainerSlot, 1);
             if let Some((split, p)) = second
                 && slot == split
             {

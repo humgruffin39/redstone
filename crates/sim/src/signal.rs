@@ -2,6 +2,7 @@
 
 use crate::Sim;
 use crate::blocks::{Kind, P};
+use crate::meter::Work;
 use crate::world::Data;
 use rdk_core::data::{StateId, Support, flags};
 use rdk_core::{Dir, Pos};
@@ -213,6 +214,7 @@ impl Sim {
     pub(crate) fn direct_signal_to(&self, pos: Pos) -> i32 {
         let mut best = 0;
         for d in Dir::ALL {
+            self.count_doing(Work::SignalLook, 1);
             best = best.max(self.direct_signal(pos.offset(d), d));
             if best >= 15 {
                 return best;
@@ -224,6 +226,7 @@ impl Sim {
     /// `SignalGetter.getSignal`: the signal from the block at `pos` toward `dir`, counting strong power through conductors.
     pub(crate) fn signal(&self, pos: Pos, dir: Dir) -> i32 {
         let s = self.get(pos);
+        self.count_doing(Work::SignalLook, 1);
         let sig = self.state_signal(s, pos, dir);
         if self.conductor(s) && self.conductor_at(pos) { sig.max(self.direct_signal_to(pos)) } else { sig }
     }
@@ -259,6 +262,7 @@ impl Sim {
 
     /// `SignalGetter.getControlInputSignal`: a diode's side input.
     pub(crate) fn control_input_signal(&self, pos: Pos, dir: Dir, only_diodes: bool) -> i32 {
+        self.count_doing(Work::SignalLook, 1);
         let s = self.get(pos);
         if only_diodes {
             if self.is_diode(s) { self.direct_signal(pos, dir) } else { 0 }
@@ -407,7 +411,10 @@ impl Sim {
 
     fn container_signal(&self, pos: Pos) -> Option<i32> {
         match self.bes.get(pos).map(|b| &b.data) {
-            Some(Data::Container(inv)) => Some(lerp_discrete(fill(inv) / inv.items.len() as f32)),
+            Some(Data::Container(inv)) => {
+                self.count_doing(Work::ContainerSlot, inv.items.len() as u64);
+                Some(lerp_discrete(fill(inv) / inv.items.len() as f32))
+            }
             _ => None,
         }
     }
@@ -421,6 +428,7 @@ impl Sim {
             if let Some(Data::Container(inv)) = self.bes.get(at).map(|b| &b.data) {
                 total = fullness(inv).fold(total, |sum, f| sum + f);
                 size += inv.items.len();
+                self.count_doing(Work::ContainerSlot, inv.items.len() as u64);
             }
         }
         if size == 0 { 0 } else { lerp_discrete(total / size as f32) }

@@ -112,7 +112,7 @@ impl Sensor for NearestItemSensor {
 
     fn do_tick(&mut self, sim: &mut Sim, me: usize) {
         let area = inflate(&sim.entities[me].aabb(), 32.0, 16.0, 32.0);
-        let mut items = sim.entities_in(&area, |e| matches!(e.kind, EntityKind::Item { .. }));
+        let mut items = sim.items_in(&area);
         items.sort_by(|&a, &b| sim.dist_sqr_between(me, a).total_cmp(&sim.dist_sqr_between(me, b)));
         let found = items.into_iter().find(|&j| {
             let EntityKind::Item { stack, .. } = &sim.entities[j].kind else { return false };

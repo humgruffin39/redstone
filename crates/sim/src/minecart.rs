@@ -1294,7 +1294,7 @@ impl Sim {
                 // minecart.
                 let area = [x - 0.5, y - 0.5 + 0.6875, z - 0.5, x + 0.5, y - 0.5 + 2.0, z + 0.5];
                 self.count_entity(crate::meter::Work::HopperSearch, i);
-                for j in self.entities_in(&area, |e| matches!(e.kind, EntityKind::Item { .. })) {
+                for j in self.items_in(&area) {
                     if self.take_entity_into(me, j) {
                         return true;
                     }
@@ -1304,7 +1304,7 @@ impl Sim {
         let b = self.entities[i].aabb();
         let area = [b[0] - 0.25, b[1], b[2] - 0.25, b[3] + 0.25, b[4], b[5] + 0.25];
         self.count_entity(crate::meter::Work::HopperSearch, i);
-        for j in self.entities_in(&area, |e| matches!(e.kind, EntityKind::Item { .. })) {
+        for j in self.items_in(&area) {
             if self.take_entity_into(me, j) {
                 return true;
             }

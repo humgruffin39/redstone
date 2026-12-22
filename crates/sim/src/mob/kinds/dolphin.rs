@@ -129,7 +129,7 @@ fn drop_item(sim: &mut Sim, i: usize) -> bool {
 /// `Dolphin.ALLOWED_ITEMS`: item entities that may be picked up, alive and in water, within 8.
 fn items_near(sim: &Sim, i: usize) -> Vec<usize> {
     let area = inflate(&sim.entities[i].aabb(), 8.0, 8.0, 8.0);
-    let found = sim.entities_in(&area, |e| matches!(e.kind, EntityKind::Item { .. }));
+    let found = sim.items_in(&area);
     found
         .into_iter()
         .filter(|&j| {

@@ -85,6 +85,7 @@ impl Sim {
                     }
                     // Then the fluid of the state found: only lava ticks at random.
                     if self.fluid(s).is_some_and(|f| f.kind == crate::fluids::FluidKind::Lava) {
+                        self.count_ticker(crate::meter::Work::RandomTick, pos, s);
                         let what = What::RandomTicked { block: self.block(s) };
                         self.as_start(Via::Random, pos, what, |sim| sim.fluid_random_tick(s, pos));
                     }

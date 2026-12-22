@@ -1,7 +1,7 @@
 //! What a design costs, checked on small machines whose work follows from the game's code, and on
 //! made-up times whose rates are known.
 
-use rdk_bench::cost::{Bulk, Job, Load, Rates, Sample, compare, count, plan, rigs, time};
+use rdk_bench::cost::{Bulk, Job, Load, Rates, Sample, Verdict, compare, count, plan, proofs, rigs, time};
 use rdk_bench::{Op, Setup, World, game_data};
 use rdk_core::data::GameData;
 use rdk_core::{Area, BlockState, Pos, Volume};
@@ -58,7 +58,8 @@ fn bulk_tells_size_blocks_and_items() {
 #[test]
 fn an_empty_hopper_works_every_tick_and_does_nothing() {
     let l = load(&job(vec![set(3, 1, 3, "hopper[facing=down]")]));
-    assert_eq!((l.ticks, l.active_ticks), (80, 0));
+    assert_eq!((l.ticks, l.active_ticks, l.blocked_ticks), (80, 0, 0));
+    assert_eq!(l.unseen(), ["working", "full"]);
     for w in [Work::BlockEntityTick, Work::HopperIdle] {
         let a = l.work.iter().find(|a| a.work == w).unwrap();
         assert_eq!((a.per_tick, a.idle, a.active, a.peak, a.peak_tick), (1.0, 1.0, 0.0, 1, 0));
@@ -106,19 +107,168 @@ fn two_designs_compare_by_work_and_by_items() {
     assert!(compare(&a, &a, None, 5).shifts.is_empty());
 }
 
+/// `block` with `n` slots of `count` stones.
+fn stones(block: &str, n: usize, count: u32) -> String {
+    let one = |i| format!("{{Slot:{i}b,id:\"minecraft:stone\",count:{count}}}");
+    format!("{block}{{Items:[{}]}}", (0..n).map(one).collect::<Vec<_>>().join(","))
+}
+
+/// The same line waits when empty, works while items go down it, and is held up once its barrel is
+/// full: three states with three loads, and the busiest tick apart from the mean.
+#[test]
+fn waiting_working_and_full_are_told_apart() {
+    let line = |above: &str, held: &str, below: &str| {
+        let ops = vec![set(3, 3, 3, above), set(3, 1, 3, below), set(3, 2, 3, held)];
+        load(&Job { settle: 40, ..job(ops) })
+    };
+    let states = |l: &Load| (l.idle_ticks(), l.active_ticks, l.blocked_ticks);
+    let empty = line("barrel", "hopper", "barrel");
+    assert_eq!(states(&empty), (80, 0, 0));
+    let working = line(&stones("barrel", 27, 64), "hopper", "barrel");
+    assert_eq!(states(&working), (70, 10, 0), "it moves an item every 8 ticks");
+    let slots = working.work.iter().find(|a| a.work == Work::ContainerSlot).unwrap();
+    assert!(slots.idle == 0.0 && slots.active > 0.0 && slots.peak as f64 >= 7.9 * slots.per_tick, "{slots:?}");
+    let full = line(&stones("barrel", 27, 64), &stones("hopper", 5, 64), &stones("barrel", 27, 64));
+    assert_eq!(states(&full), (0, 0, 80));
+    let slots = full.work.iter().find(|a| a.work == Work::ContainerSlot).unwrap();
+    assert!(slots.blocked >= 27.0 && slots.idle == 0.0 && slots.active == 0.0, "{slots:?}");
+    assert_eq!(full.unseen(), ["working", "waiting"]);
+}
+
+/// Pairs of designs, the lighter first, whose order follows from what the game's code goes through.
+/// Each says so by itself, with no weights.
+#[test]
+fn the_lighter_of_two_designs_is_told() {
+    let clock = |x, z| [set(x, 1, z, "observer[facing=east]"), set(x + 1, 1, z, "observer[facing=west]")];
+    let clocked = |then: Vec<Op>| job(then.into_iter().chain(clock(0, 3)).collect());
+    let item = |x: f64, z: f64, count: u32| Op::Summon {
+        entity: "item".into(),
+        pos: [x, 1.0, z],
+        nbt: Some(format!("{{Item:{{id:\"minecraft:stone\",count:{count}}},Age:-32768}}")),
+    };
+    let floor = || Op::Fill {
+        from: Pos::new(0, 0, 0),
+        to: Pos::new(7, 0, 7),
+        state: "stone".into(),
+        only: None,
+        strict: false,
+    };
+    let under = |cover: &str| job(vec![set(3, 1, 3, "hopper[facing=down]"), set(3, 2, 3, cover)]);
+    let holding = |cover: &str| job(vec![set(3, 2, 3, cover), set(3, 1, 3, &stones("hopper[facing=down]", 5, 1))]);
+    let pig = |x: f64, z: f64| Op::Summon { entity: "pig".into(), pos: [x, 1.0, z], nbt: Some("{NoAI:1b}".into()) };
+    let double = |a: &str| {
+        vec![
+            set(3, 1, 3, a),
+            set(3, 2, 3, "chest[facing=north,type=right]"),
+            set(2, 2, 3, "chest[facing=north,type=left]"),
+        ]
+    };
+    // Dirt that does not fit among the hopper's stones.
+    let dirt = stones("barrel", 27, 1).replace("stone", "dirt");
+    let pushed = |n: i32| {
+        clocked(
+            (3..3 + n)
+                .map(|x| set(x, 1, 3, "slime_block"))
+                .chain([set(2, 1, 3, "sticky_piston[facing=east]")])
+                .collect(),
+        )
+    };
+    let pairs: Vec<(&str, Job, Job)> = vec![
+        // `suckInItems`: a full block above ends the search for items.
+        ("a covered hopper and an open one", under("stone"), under("air")),
+        // `getSlots`: none of a composter, 54 of a double chest.
+        ("a hopper under a composter and under a double chest", under("composter"), job(double("hopper[facing=down]"))),
+        // `tryMoveItems` ends at a locked hopper before it looks at anything.
+        (
+            "a locked hopper and an idle one",
+            job(vec![set(3, 0, 3, "redstone_block"), set(3, 1, 3, "hopper[enabled=false]")]),
+            job(vec![set(3, 0, 3, "redstone_block"), set(3, 2, 3, "hopper")]),
+        ),
+        // `tryTakeInItemFromSlot` takes every stack out and puts it back.
+        ("a sorter's hopper under an empty barrel and under one of other items", holding("barrel"), holding(&dirt)),
+        // `isFullContainer` goes through all 27 slots, every tick.
+        (
+            "a hopper held up by a full hopper and by a full barrel",
+            job(vec![
+                set(3, 3, 3, "stone"),
+                set(3, 1, 3, &stones("hopper[facing=down]", 5, 64)),
+                set(3, 0, 3, "stone"),
+                set(3, 2, 3, &stones("hopper[facing=down]", 5, 64)),
+            ]),
+            job(vec![
+                set(3, 3, 3, "stone"),
+                set(3, 1, 3, &stones("barrel", 27, 64)),
+                set(3, 0, 3, &stones("hopper[facing=down]", 5, 64)),
+                set(3, 2, 3, &stones("hopper[facing=down]", 5, 64)),
+            ]),
+        ),
+        // Each entity ticks by itself, whatever its stack.
+        (
+            "a stack of 16 and 16 items",
+            job(vec![floor(), item(3.5, 3.5, 16)]),
+            job([floor()]
+                .into_iter()
+                .chain((0..16).map(|i| item(0.5 + f64::from(i % 4), 0.5 + f64::from(i / 4), 1)))
+                .collect()),
+        ),
+        // `pushEntities`: each shoves each of the others.
+        (
+            "pigs apart and pigs in one place",
+            job(vec![floor(), pig(1.5, 1.5), pig(1.5, 5.5), pig(5.5, 1.5), pig(5.5, 5.5)]),
+            job(vec![floor(), pig(3.5, 3.5), pig(3.5, 3.5), pig(3.5, 3.5), pig(3.5, 3.5)]),
+        ),
+        // `RedstoneLampBlock.neighborChanged` asks for signals; stone does not.
+        (
+            "a clock by a stone and by a lamp",
+            clocked(vec![set(2, 1, 3, "stone")]),
+            clocked(vec![set(2, 1, 3, "redstone_lamp")]),
+        ),
+        // Every block pushed is two changes and a `PistonMovingBlockEntity`.
+        ("a piston that pushes one block and one that pushes three", pushed(1), pushed(3)),
+        // Furnaces tick with nothing in them (`AbstractFurnaceBlockEntity.serverTick`), barrels do not.
+        (
+            "barrels and furnaces",
+            job(vec![set(1, 1, 1, "barrel"), set(3, 1, 1, "barrel")]),
+            job(vec![set(1, 1, 1, "furnace"), set(3, 1, 1, "furnace")]),
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (name, light, heavy) in &pairs {
+        let (a, b) = (load(light), load(heavy));
+        let told = (compare(&a, &b, None, 3).verdict, compare(&b, &a, None, 3).verdict);
+        if told != (Verdict::Less(0), Verdict::Less(1)) {
+            let c = compare(&a, &b, None, 3);
+            wrong.push(format!("{name}: {:?}\n{:?}", told.0, c.shifts));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+
+    // Ten idle hoppers or a clock: that takes weights, so nothing is claimed without them.
+    let hoppers = job((0..5).flat_map(|x| [set(x, 1, 0, "hopper"), set(x, 1, 2, "hopper")]).collect());
+    let c = compare(&load(&hoppers), &load(&clocked(Vec::new())), None, 3);
+    assert!(matches!(&c.verdict, Verdict::Open(why) if why.contains("without rates")), "{:?}", c.verdict);
+    assert_eq!(compare(&load(&hoppers), &load(&hoppers), None, 3).verdict, Verdict::Same);
+}
+
 /// Each calibration design does the work it is there for, and goes on doing it.
 #[test]
 fn each_rig_does_its_work() {
     let want: BTreeMap<&str, (Work, &str, f64)> = BTreeMap::from([
         ("idle hoppers", (Work::HopperIdle, "hopper", 256.0)),
         ("idle hoppers under chests", (Work::HopperPull, "hopper", 256.0)),
+        ("idle hoppers under composters", (Work::HopperPull, "hopper", 256.0)),
+        ("full hoppers", (Work::HopperBlocked, "hopper", 256.0)),
+        ("hoppers offered what they do not take", (Work::ItemOffer, "hopper", 256.0 * 27.0)),
         ("locked hoppers", (Work::HopperLocked, "hopper", 256.0)),
         ("hopper clocks", (Work::HopperMoved, "hopper", 1.0)),
         ("observer clocks", (Work::BlockTick, "observer", 1.0)),
         ("observer clocks with wire", (Work::NeighborUpdate, "redstone_wire", 1.0)),
+        ("observer clocks with wire between walls", (Work::WireStep, "redstone_wire", 1.0)),
+        ("observer clocks with lamps", (Work::SignalLook, "redstone_lamp", 1.0)),
         ("observer clocks with pistons", (Work::BlockEvent, "piston", 1.0)),
         ("furnaces", (Work::BlockEntityTick, "furnace", 256.0)),
         ("items at rest", (Work::EntityTick, "item", 49.0)),
+        ("items at rest in a crowd", (Work::EntityLook, "hopper", 16.0 * 196.0)),
         ("minecarts", (Work::EntityTick, "minecart", 49.0)),
         ("armor stands", (Work::EntityTick, "armor_stand", 49.0)),
         ("pigs without a mind", (Work::EntityTick, "pig", 49.0)),
@@ -128,7 +278,7 @@ fn each_rig_does_its_work() {
     let rigs = rigs();
     assert_eq!(rigs.len(), want.len());
     for (name, job) in rigs {
-        let l = load(&Job { ticks: 80, ..job });
+        let l = load(&Job { settle: 16, ticks: 40, ..job });
         let (work, what, least) = want[name];
         let per_tick = l.causes(None, 99).into_iter().filter(|c| c.work == work && c.what == what).map(|c| c.per_tick);
         let per_tick: f64 = per_tick.sum();
@@ -136,10 +286,61 @@ fn each_rig_does_its_work() {
     }
 }
 
+/// The designs that prove the rates do nothing that has none, and go on doing it.
+#[test]
+fn each_proof_does_what_the_rigs_do() {
+    let sample = |name: &str, job: &Job| -> BTreeMap<String, f64> {
+        let l = load(&Job { settle: 16, ticks: 40, ..job.clone() });
+        let lacks: Vec<_> = l.notes.iter().filter(|n| !n.contains("drawn by chance")).collect();
+        assert!(lacks.is_empty(), "{name}: {lacks:?}");
+        Sample::new(name, &l, &timed(1.0)).work
+    };
+    // Made-up rates from 5 to 400 ns, and clocks that are off by up to 4% either way.
+    let ns = |term: &str| 5.0 + (term.bytes().fold(7u32, |h, b| h.wrapping_mul(31) + u32::from(b)) % 396) as f64;
+    let made = |name: &str, work: BTreeMap<String, f64>, off: f64| {
+        let time = work.iter().map(|(t, n)| n * ns(t)).sum::<f64>() * off;
+        Sample { name: name.into(), work, ns: time, spread: 0.02 * time, clear: true, doubts: Vec::new() }
+    };
+    let clock = timed(1.0);
+    let rigs: Vec<_> = rigs()
+        .iter()
+        .enumerate()
+        .map(|(i, (n, j))| (made(n, sample(n, j), [0.96, 1.03, 1.0, 1.04, 0.98][i % 5]), &clock))
+        .collect();
+    let rated: std::collections::BTreeSet<String> = rigs.iter().flat_map(|(s, _)| s.work.keys().cloned()).collect();
+    let mut rates = Rates::fit(rigs).unwrap();
+    let mut others = Vec::new();
+    for (name, job) in proofs() {
+        let work = sample(name, &job);
+        others.push(made(name, work.clone(), 1.0));
+        assert!(work.len() > 3, "{name}: {work:?}");
+        let missing: Vec<_> = work.keys().filter(|w| !rated.contains(*w)).collect();
+        assert!(missing.is_empty(), "{name} does {missing:?}, which no rig does");
+    }
+    // So the rigs tell enough of the rates apart to reckon other designs.
+    rates.prove(&others);
+    let miss = rates.miss.unwrap();
+    println!("{miss:?} {:?}\nentangled {:?}", rates.proofs, rates.entangled);
+    assert!(miss.samples == others.len() && miss.worst < 0.25, "{miss:?} {:?}", rates.proofs);
+}
+
 #[test]
 fn what_cannot_be_counted_is_refused() {
     let mut w = World::sim(data(), 1, Vec::new());
     assert!(count(&mut w, &Job { ticks: 0, ..job(vec![]) }).is_err());
+    // An input that does nothing measures another machine than was meant.
+    let press = Op::Use { at: Pos::new(1, 1, 1), face: None, item: None, sneak: false };
+    let used = Job { during: vec![press, Op::Tick { n: 10 }], ticks: 0, ..job(vec![]) };
+    assert!(count(&mut w, &used).unwrap_err().to_string().contains("failed"));
+}
+
+/// A button pressed as counting starts is part of what is counted.
+#[test]
+fn a_machine_is_counted_as_it_is_used() {
+    let start = vec![set(1, 0, 1, "stone"), set(1, 1, 1, "stone_button[face=floor]")];
+    let press = Op::Use { at: Pos::new(1, 1, 1), face: None, item: None, sneak: false };
+    let l = load(&Job { during: vec![press, Op::Tick { n: 30 }], ticks: 10, ..job(start) });
+    assert_eq!((l.ticks, l.active_ticks, l.per_tick(Work::BlockTick)), (40, 2, 1.0 / 40.0));
 }
 
 /// A load of so much work a tick in 10 ticks, 2 of them active, that do all of it.
@@ -149,12 +350,18 @@ fn made(work: &[(Work, &str, u64)]) -> Load {
         what: what.into(),
         pos: Some(Pos::ZERO),
         idle: 0,
+        blocked: 0,
         active: 10 * n,
     };
     Load {
         bulk: Bulk::default(),
         ticks: 10,
         active_ticks: 2,
+        blocked_ticks: 0,
+        // The first tick does three of the ten parts, the second seven.
+        each: [3, 7].map(|part| work.iter().enumerate().map(|(i, w)| (i as u32, part * w.2)).collect()).into(),
+        kinds: work.iter().map(|w| (w.0, w.1.to_string())).collect(),
+        inert: Default::default(),
         work: Vec::new(),
         notes: Vec::new(),
         rows: work.iter().map(row).collect(),
@@ -164,6 +371,8 @@ fn made(work: &[(Work, &str, u64)]) -> Load {
 fn timed(ns: f64) -> Timing {
     let mut t = Timing { java: "Java 25".into(), ..Timing::default() };
     t.whole.added = Spread { median: ns, low: ns - 1.0, high: ns + 1.0 };
+    t.whole.clear = true;
+    (t.machine, t.when) = ("a machine".into(), "2026-12-23".into());
     t
 }
 
@@ -198,6 +407,7 @@ fn rates_come_back_out_of_the_samples_made_with_them() {
     let e = r.estimate(&made(&[(NeighborUpdate, "dirt", 10), (EntityTick, "pig", 3), (LightStep, "", 9)]));
     // All of the work is in 2 of the 10 ticks.
     assert!(close(e.ns, 200.0) && close(e.active_ns, 1000.0) && e.idle_ns == 0.0, "{e:?}");
+    assert!(close(e.peak_ns, 1400.0) && e.peak_tick == 1, "{e:?}");
     assert_eq!(e.unrated, [("entity_tick pig".to_string(), 3.0)]);
     assert_eq!(e.outside, [LightStep]);
 }
@@ -225,6 +435,78 @@ fn no_rate_is_below_zero() {
     assert_eq!(r.miss, None);
 }
 
+/// A block tick of 50 ns and a furnace of 7, tried on two designs that take a tenth and a fifth more
+/// than that comes to.
+fn proven() -> Rates {
+    use Work::{BlockEntityTick, BlockTick, NeighborUpdate};
+    let mut r =
+        fit(&[(made(&[(BlockTick, "observer", 10)]), 500.0), (made(&[(BlockEntityTick, "furnace", 100)]), 700.0)]);
+    let one = |name: &str, work: &[(Work, &str, u64)], ns: f64| Sample::new(name, &made(work), &timed(ns));
+    let mut noise = one("noise", &[(BlockTick, "observer", 1)], 50.0);
+    noise.clear = false;
+    r.prove(&[
+        one("a", &[(BlockTick, "observer", 10), (BlockEntityTick, "furnace", 100)], 1200.0 * 1.1),
+        one("b", &[(BlockTick, "observer", 20)], 1200.0),
+        one("c", &[(NeighborUpdate, "stone", 1)], 5.0),
+        noise,
+    ]);
+    r
+}
+
+#[test]
+fn rates_are_proven_by_designs_they_were_not_made_from() {
+    let r = proven();
+    let miss = r.miss.unwrap();
+    assert!(miss.samples == 2 && close(miss.worst, 1.0 / 6.0), "{miss:?}");
+    assert_eq!(r.proofs.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["a", "b"]);
+    assert_eq!(r.doubts.iter().filter(|d| d.contains("proves nothing")).count(), 2, "{:?}", r.doubts);
+    let mut none = fit(&[(made(&[(Work::BlockTick, "observer", 10)]), 500.0)]);
+    none.prove(&[]);
+    assert!(none.miss.is_none() && none.doubts == ["no other design was timed to prove them"], "{none:?}");
+}
+
+/// Rates order two designs only where they are surer than the difference, and never past work that
+/// has no rate.
+#[test]
+fn rates_order_only_what_they_can() {
+    use Work::{BlockEntityTick, BlockTick, FluidTick};
+    let r = proven();
+    let told = |a: &[(Work, &str, u64)], b: &[(Work, &str, u64)]| compare(&made(a), &made(b), Some(&r), 3).verdict;
+    let (clock, furnaces) = ([(BlockTick, "observer", 10)], [(BlockEntityTick, "furnace", 200)]);
+    assert_eq!(told(&clock, &furnaces), Verdict::Quicker(0));
+    assert_eq!(told(&furnaces, &clock), Verdict::Quicker(1));
+    let near = [(BlockEntityTick, "furnace", 80)];
+    assert!(matches!(told(&clock, &near), Verdict::Open(why) if why.contains("closer")));
+    let wet = [(BlockTick, "observer", 10), (FluidTick, "water", 9)];
+    assert!(matches!(told(&wet, &furnaces), Verdict::Open(why) if why.contains("fluid_tick")));
+    // Work without a rate in the slower one only makes it slower.
+    let wetter = [(BlockEntityTick, "furnace", 200), (FluidTick, "water", 9)];
+    assert_eq!(told(&clock, &wetter), Verdict::Quicker(0));
+}
+
+/// What was timed under other mods or on another machine says nothing of this one, and what spoilt a
+/// sample stays with the rates.
+#[test]
+fn rates_know_where_they_hold() {
+    let mut r = proven();
+    assert_eq!((r.machine.as_str(), r.when.as_str()), ("a machine", "2026-12-23"));
+    let version = |m: &str| data().mods.iter().find(|(id, _)| id == m).map(|(_, v)| v.clone());
+    r.mods = ["lithium", "moonrise", "alternate-current", "krypton", "letmedespawn"]
+        .into_iter()
+        .filter_map(|m| Some((m.to_string(), version(m)?)))
+        .collect();
+    assert_eq!(r.unfit(&data(), "a machine"), Vec::<String>::new());
+    assert!(r.unfit(&data(), "another")[0].contains("measured on a machine, not on this one (another)"));
+    r.mods.insert("lithium".into(), "0.1".into());
+    assert!(r.unfit(&data(), "a machine")[0].starts_with("lithium: measured with 0.1, the profile is "));
+
+    let l = made(&[(Work::BlockTick, "observer", 10)]);
+    let mut t = timed(500.0);
+    t.doubts.push("The machine was busy.".into());
+    let r = Rates::fit(vec![(Sample::new("clocks", &l, &t), &t)]).unwrap();
+    assert_eq!(r.doubts, ["clocks: The machine was busy."]);
+}
+
 #[test]
 fn samples_of_different_games_do_not_mix() {
     let l = made(&[(Work::BlockTick, "observer", 10)]);
@@ -234,8 +516,9 @@ fn samples_of_different_games_do_not_mix() {
     assert!(Rates::fit(Vec::new()).is_err());
 }
 
-/// Counts and times every calibration design and keeps the rates for the profile. Slow, needs
-/// Java, and nothing else should run on the machine:
+/// Counts and times every calibration design, tries the rates on the proofs and keeps them for the
+/// profile. Slow and needs Java. Nothing else should run on the machine; a server that has to stay
+/// up is told of, and spoils the rates only when it is busy. `RDK_FORCE=1` keeps doubtful rates too:
 /// `cargo test --release -p rdk-bench --test cost -- --ignored --nocapture`.
 #[test]
 #[ignore]
@@ -245,16 +528,43 @@ fn calibrates_on_the_real_game() {
     let profile = Profile::load(&home, PROFILE).expect("profile");
     let inst = Instance::prepare(&home, &profile, &mut |m| eprintln!("{m}")).expect("instance");
     let mut server = Server::launch(&inst, &mut |m| eprintln!("{m}")).expect("server");
-    let mut done = Vec::new();
-    for (name, job) in rigs() {
-        let l = load(&job);
-        let t = time(&mut server, &data(), &job, &plan(&job)).expect(name);
-        let s = Sample::new(name, &l, &t);
-        eprintln!("{name}: {:.0} ns a tick, give or take {:.0}; {:?}", s.ns, s.spread, t.notes);
-        done.push((s, t));
+    let began = std::time::Instant::now();
+    let mut run = |list: Vec<(&'static str, Job)>| -> Vec<(Sample, Timing)> {
+        let all = list.len();
+        let mut done = Vec::new();
+        for (i, (name, job)) in list.into_iter().enumerate() {
+            let from = std::time::Instant::now();
+            let l = load(&job);
+            let t = time(&mut server, &data(), &job, &plan(&job)).expect(name);
+            let s = Sample::new(name, &l, &t);
+            eprintln!(
+                "{}/{all} {name}: {:.0} ns a tick, give or take {:.0}{}; took {:.0} s, {:.0} s in all; {:?} {:?}",
+                i + 1,
+                s.ns,
+                s.spread,
+                if s.clear { "" } else { ", not told from noise" },
+                from.elapsed().as_secs_f64(),
+                began.elapsed().as_secs_f64(),
+                t.notes,
+                t.doubts,
+            );
+            done.push((s, t));
+        }
+        done
+    };
+    let samples = run(rigs());
+    let mut rates = Rates::fit(samples.iter().map(|(s, t)| (s.clone(), t)).collect()).expect("rates");
+    rates.prove(&run(proofs()).into_iter().map(|(s, _)| s).collect::<Vec<_>>());
+    eprintln!("{:#?}\nentangled: {:?}", rates.ns, rates.entangled);
+    for p in &rates.proofs {
+        eprintln!("{}: timed {:.0} ns, give or take {:.0}; reckoned {:.0}", p.name, p.timed, p.spread, p.reckoned);
     }
-    let rates = Rates::fit(done.iter().map(|(s, t)| (s.clone(), t)).collect()).expect("rates");
-    eprintln!("{:#?}\nentangled: {:?}\nmiss: {:?}", rates.ns, rates.entangled, rates.miss);
-    rates.save(PROFILE).expect("saved");
+    eprintln!("miss: {:?}\ndoubts: {:#?}", rates.miss, rates.doubts);
+    let sure = rates.doubts.is_empty();
+    if sure || std::env::var_os("RDK_FORCE").is_some() {
+        rates.save(PROFILE).expect("saved");
+        eprintln!("kept in {}", Rates::path(PROFILE).display());
+    }
     assert!(rates.ns.values().any(|&ns| ns > 0.0));
+    assert!(sure, "the rates are doubtful, so they were kept only if RDK_FORCE is set");
 }

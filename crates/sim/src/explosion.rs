@@ -201,6 +201,7 @@ impl Sim {
     /// `ServerExplosion.explode`.
     fn explode_now(&mut self, b: &Boom) {
         let center = Pos::new(b.center[0].floor() as i32, b.center[1].floor() as i32, b.center[2].floor() as i32);
+        self.count_current(crate::meter::Work::Explosion, center, 1);
         let source = b.source.map(|i| Source::Entity(self.entities[i].uid));
         self.game_event(GameEvent::Explode, b.center, Context::source(source));
         if self.p.data.block_index("minecraft:stone").is_some_and(|s| self.p.data.blocks[s as usize].resistance == 0.0)

@@ -224,7 +224,7 @@ impl Sim {
         }
         let b = self.entities[i].aabb();
         let area = [b[0] - 0.5, b[1], b[2] - 0.5, b[3] + 0.5, b[4], b[5] + 0.5];
-        let others = self.entities_in(&area, |e| matches!(e.kind, EntityKind::Item { .. }));
+        let others = self.items_in(&area);
         for j in others {
             if j == i || !self.mergable(j) {
                 continue;
@@ -326,7 +326,7 @@ impl Sim {
     pub(crate) fn items_above_hopper(&self, pos: Pos) -> Vec<usize> {
         let (x, y, z) = (pos.x as f64, pos.y as f64, pos.z as f64);
         let area = [x + SUCK[0], y + SUCK[1], z + SUCK[2], x + SUCK[3], y + SUCK[4], z + SUCK[5]];
-        self.entities_in(&area, |e| matches!(e.kind, EntityKind::Item { .. }))
+        self.items_in(&area)
     }
 
     /// The item entity's stack, to hand to a container, and what is left of it afterwards.

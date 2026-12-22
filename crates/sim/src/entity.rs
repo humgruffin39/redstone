@@ -725,12 +725,31 @@ impl Sim {
     /// `EntitySectionStorage.forEachAccessibleNonEmptySection` looks in the sections up to 2
     /// blocks across and 4 below it, so a large entity that stands further off is not found.
     pub(crate) fn entities_in(&self, area: &Aabb, keep: impl Fn(&Entity) -> bool) -> Vec<usize> {
+        self.entities_of(area, |_| true, keep)
+    }
+
+    /// `getEntitiesOfClass(ItemEntity.class, ...)`, which passes only the items of a section.
+    pub(crate) fn items_in(&self, area: &Aabb) -> Vec<usize> {
+        self.entities_of(area, |e| matches!(e.kind, EntityKind::Item { .. }), |_| true)
+    }
+
+    fn entities_of(
+        &self,
+        area: &Aabb,
+        class: impl Fn(&Entity) -> bool,
+        keep: impl Fn(&Entity) -> bool,
+    ) -> Vec<usize> {
         let low = section_of([area[0] - 2.0, area[1] - 4.0, area[2] - 2.0]);
         let high = section_of([area[3] + 2.0, area[4], area[5] + 2.0]);
         let within = |&i: &usize| {
             let e = &self.entities[i];
-            e.alive && intersects(&e.aabb(), area) && keep(e)
+            e.alive && class(e) && intersects(&e.aabb(), area) && keep(e)
         };
+        if self.meter.is_some() {
+            let looked = |&i: &usize| self.entities[i].alive && class(&self.entities[i]);
+            let passed = self.entities.in_sections(low, high).filter(looked).count();
+            self.count_doing(Work::EntityLook, passed as u64);
+        }
         let mut out: Vec<usize> = self.entities.in_sections(low, high).filter(within).collect();
         out.sort_by_key(|&i| {
             let e = &self.entities[i];
