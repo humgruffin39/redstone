@@ -175,6 +175,21 @@ fn igniters_light_a_creeper() {
     }
 }
 
+/// `Player.interactOn` puts the held count back for a creative player, whose fire charge is not
+/// used up.
+#[test]
+fn a_creative_player_keeps_the_fire_charge() {
+    for count in [1, 5] {
+        let mut t = T::new();
+        let c = t.still("creeper", [0.5, 1.0, 0.5]);
+        let held = Stack { item: "minecraft:fire_charge".into(), count, max: 64, components: None };
+        let opts = PlayerOptions { creative: true, main_hand: Some(held), ..Default::default() };
+        let p = t.sim.add_player([2.5, 1.0, 0.5], &opts);
+        assert!(t.click(c, p));
+        assert_eq!(t.held(p).map(|s| s.count), Some(count));
+    }
+}
+
 /// `LivingEntity.getVisibilityPercent`: a zombie sees who wears a zombie head only half as far;
 /// a skeleton is not fooled.
 #[test]

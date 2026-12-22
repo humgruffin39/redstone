@@ -171,7 +171,7 @@ impl Goal for SwellGoal {
 
 impl MobKind for Creeper {
     /// `Creeper.mobInteract`: `#creeper_igniters` light it; one that wears out wears by one, and
-    /// another is used up, even by a creative player.
+    /// another is used up. A creative player keeps it, as `Player.interactOn` puts the count back.
     fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
         let Some(st) = sim.living(player).item(hand).cloned() else { return false };
         if !crate::mob::goals::item_in_tag(sim, &st, "minecraft:creeper_igniters") {
@@ -182,8 +182,7 @@ impl MobKind for Creeper {
         if sim.p.data.item(&st.item).is_some_and(|it| it.max_damage > 0) {
             sim.player_hurt_held(player, hand, 1);
         } else {
-            sim.living_mut(player).equipment[hand as usize] =
-                (st.count > 1).then_some(crate::world::Stack { count: st.count - 1, ..st });
+            sim.player_consume(player, hand, 1);
         }
         true
     }
