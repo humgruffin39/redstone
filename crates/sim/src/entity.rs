@@ -476,32 +476,6 @@ pub(crate) fn shape_clip(boxes: &[Aabb], p: Pos, from: [f64; 3], to: [f64; 3]) -
     })
 }
 
-/// `Shapes.collide` for one axis against boxes, as `VoxelShape.collideX` does for each.
-pub(crate) fn collide_axis(axis: usize, b: &Aabb, boxes: &[Aabb], mut d: f64) -> f64 {
-    let (o1, o2) = ((axis + 1) % 3, (axis + 2) % 3);
-    for s in boxes {
-        if d.abs() < EPS {
-            return 0.0;
-        }
-        let overlaps = |o: usize| s[o] < b[o + 3] - EPS && s[o + 3] > b[o] + EPS;
-        if !overlaps(o1) || !overlaps(o2) {
-            continue;
-        }
-        if d > 0.0 && s[axis] >= b[axis + 3] - EPS {
-            let nd = s[axis] - b[axis + 3];
-            if nd >= -EPS {
-                d = d.min(nd);
-            }
-        } else if d < 0.0 && s[axis + 3] <= b[axis] + EPS {
-            let nd = s[axis + 3] - b[axis];
-            if nd <= EPS {
-                d = d.max(nd);
-            }
-        }
-    }
-    d
-}
-
 /// `BlockGetter.traverseBlocks`: the first cell, walking the cells from `from` to `to`, that
 /// `hit` accepts; `None` is a miss.
 pub(crate) fn traverse_blocks(from: [f64; 3], to: [f64; 3], mut hit: impl FnMut(Pos) -> bool) -> Option<Pos> {
@@ -741,26 +715,14 @@ impl Sim {
     /// block each belongs to.
     pub(crate) fn colliders_at(&self, area: &Aabb, ctx: &CollCtx) -> Vec<(Pos, Aabb)> {
         let mut out = Vec::new();
-        for x in cell(area[0] - EPS) - 1..=cell(area[3] + EPS) + 1 {
-            for y in cell(area[1] - EPS) - 1..=cell(area[4] + EPS) + 1 {
-                for z in cell(area[2] - EPS) - 1..=cell(area[5] + EPS) + 1 {
-                    let p = Pos::new(x, y, z);
-                    let s = self.get(p);
-                    let (fx, fy, fz) = (x as f64, y as f64, z as f64);
-                    for b in self.collision_boxes(s, p, ctx) {
-                        let w = [b[0] + fx, b[1] + fy, b[2] + fz, b[3] + fx, b[4] + fy, b[5] + fz];
-                        // `BlockCollisions`: `Shapes.block()` by `AABB.intersects`, other shapes by
-                        // `Shapes.joinIsNotEmpty`, which an overlap of 1e-7 or less is not enough for.
-                        let whole = b == [0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
-                        let deep = |k: usize| w[k + 3].min(area[k + 3]) - w[k].max(area[k]) > EPS;
-                        let meets = if whole { intersects(&w, area) } else { (0..3).all(deep) };
-                        if meets {
-                            out.push((p, w));
-                        }
-                    }
-                }
-            }
-        }
+        self.touched_blocks(area, ctx, |p, _, boxes| {
+            // A whole block meets `area` however little of it is in.
+            let whole = boxes.len() == 1;
+            let deep = |w: &Aabb| (0..3).all(|k| w[k + 3].min(area[k + 3]) - w[k].max(area[k]) > EPS);
+            let at = [p.x as f64, p.y as f64, p.z as f64];
+            let world = boxes.iter().map(|b| crate::living::moved_box(b, at));
+            out.extend(world.filter(|w| whole || deep(w)).map(|w| (p, w)));
+        });
         out
     }
 
@@ -899,14 +861,25 @@ impl Sim {
         xa *= 0.05f32 as f64;
         za *= 0.05f32 as f64;
         if self.entities[i].passengers.is_empty() && self.pushable(&self.entities[i]) {
-            let v = &mut self.entities[i].vel;
-            v[0] -= xa;
-            v[2] -= za;
+            self.entity_push_by(i, [-xa, 0.0, -za]);
         }
         if self.entities[j].passengers.is_empty() && self.pushable(&self.entities[j]) {
+            self.entity_push_by(j, [xa, 0.0, za]);
+        }
+    }
+
+    /// `Entity.push(xa, ya, za)`: a finite push adds to the speed. An arrow in the ground, a wind
+    /// charge and a creaking that may not move ignore it, and it breaks what hangs on a block.
+    pub(crate) fn entity_push_by(&mut self, j: usize, d: [f64; 3]) {
+        match self.entities[j].kind {
+            EntityKind::WindCharge { .. } | EntityKind::Arrow { in_ground: true, .. } => return,
+            EntityKind::Attached(_) => return self.attached_moved(j, d),
+            _ if self.is_mob(j) && !self.mob_kind(j).accepts_impulse(self, j) => return,
+            _ => {}
+        }
+        if d.iter().all(|v| v.is_finite()) {
             let v = &mut self.entities[j].vel;
-            v[0] += xa;
-            v[2] += za;
+            *v = [v[0] + d[0], v[1] + d[1], v[2] + d[2]];
         }
     }
 
@@ -983,22 +956,7 @@ impl Sim {
             b[4] + delta[1].max(0.0),
             b[5] + delta[2].max(0.0),
         ];
-        let mut boxes = self.entity_colliders(ctx.who, &swept);
-        boxes.extend(self.border_colliders(ctx.who.map(|i| self.entities[i].pos), &swept));
-        boxes.extend(self.colliders(&swept, ctx));
-        if boxes.is_empty() {
-            return delta;
-        }
-        let order = if delta[0].abs() < delta[2].abs() { [1, 2, 0] } else { [1, 0, 2] };
-        let mut done = [0.0; 3];
-        for axis in order {
-            if delta[axis] != 0.0 {
-                let moved =
-                    [b[0] + done[0], b[1] + done[1], b[2] + done[2], b[3] + done[0], b[4] + done[1], b[5] + done[2]];
-                done[axis] = collide_axis(axis, &moved, &boxes, delta[axis]);
-            }
-        }
-        done
+        crate::solid::collide_with(delta, b, &self.all_solids(&swept, ctx))
     }
 
     /// `CollisionGetter.findSupportingBlock`: the colliding block nearest the entity's feet.

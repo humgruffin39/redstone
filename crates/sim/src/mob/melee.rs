@@ -420,8 +420,7 @@ impl Sim {
             if living {
                 self.living_knockback(j, amount as f64, sin(y) as f64, -cos(y) as f64, src, damage, from_effect);
             } else {
-                let v = &mut self.entities[j].vel;
-                *v = [v[0] + (-sin(y) * amount) as f64, v[1] + 0.1, v[2] + (cos(y) * amount) as f64];
+                self.entity_push_by(j, [(-sin(y) * amount) as f64, 0.1, (cos(y) * amount) as f64]);
             }
             let v = &mut self.entities[i].vel;
             v[0] *= 0.6;
@@ -526,10 +525,9 @@ impl Sim {
             let length = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
             let resistance = self.living(k).attributes.value("minecraft:knockback_resistance");
             let power = (3.5 - length) * 0.7f32 as f64 * if fall > 5.0 { 2.0 } else { 1.0 } * (1.0 - resistance);
-            if power > 0.0 && (!self.is_mob(k) || self.mob_kind(k).accepts_impulse(self, k)) {
+            if power > 0.0 {
                 let push = scale(normalize(d), power);
-                let v = &mut self.entities[k].vel;
-                *v = [v[0] + push[0], v[1] + 0.7f32 as f64, v[2] + push[2]];
+                self.entity_push_by(k, [push[0], 0.7f32 as f64, push[2]]);
             }
         }
     }

@@ -466,19 +466,8 @@ impl Sim {
             };
             let knockback_power = (1.0 - dist) * exposure as f64 * knockback_multiplier as f64 * (1.0 - resistance);
             let knockback = direction.map(|v| v * knockback_power);
-            // `pushFromExplosion`, which `AbstractWindCharge.push` ignores, as `AbstractArrow.push`
-            // does in the ground, and which breaks an attached entity it moves at all.
-            let pushed = match self.entities[i].kind {
-                EntityKind::WindCharge { .. } => false,
-                EntityKind::Arrow { in_ground, .. } => !in_ground,
-                _ => !self.is_mob(i) || self.mob_kind(i).accepts_impulse(self, i),
-            };
-            if pushed && knockback.iter().all(|v| v.is_finite()) && matches!(self.entities[i].kind, EntityKind::Attached(_)) {
-                self.attached_moved(i, knockback);
-            } else if pushed && knockback.iter().all(|v| v.is_finite()) {
-                let v = &mut self.entities[i].vel;
-                *v = [v[0] + knockback[0], v[1] + knockback[1], v[2] + knockback[2]];
-            }
+            // `pushFromExplosion`.
+            self.entity_push_by(i, knockback);
             // A redirectable projectile takes the damage source's causing entity as its owner.
             if self.entity_type_is(i, "minecraft:redirectable_projectile") {
                 self.set_owner_ref(i, b.causing);

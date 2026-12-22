@@ -960,12 +960,8 @@ impl Sim {
         if matches!(self.entities[by].kind, EntityKind::Minecart(_)) {
             self.push_other_minecart(this, by, xa, za);
         } else {
-            let v = &mut self.entities[this].vel;
-            v[0] -= xa;
-            v[2] -= za;
-            let v = &mut self.entities[by].vel;
-            v[0] += xa / 4.0;
-            v[2] += za / 4.0;
+            self.entity_push_by(this, [-xa, 0.0, -za]);
+            self.entity_push_by(by, [xa / 4.0, 0.0, za / 4.0]);
         }
     }
 

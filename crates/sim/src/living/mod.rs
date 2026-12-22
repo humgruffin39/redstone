@@ -33,7 +33,7 @@ mod sleep;
 pub(crate) mod tables;
 mod tick;
 mod travel;
-pub(crate) use travel::input_vector;
+pub(crate) use travel::{input_vector, offset as moved_box};
 
 pub(crate) use armor_stand::{ignores_block_triggers, piston_ignores};
 pub(crate) use riding::{NOT_SAVED, y_rot_vec};

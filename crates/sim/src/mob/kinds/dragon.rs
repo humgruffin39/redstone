@@ -1088,11 +1088,7 @@ impl Sim {
             let p = self.entities[j].pos;
             let (xd, zd) = (p[0] - xm, p[2] - zm);
             let dd = (xd * xd + zd * zd).max(0.1);
-            let push = [xd / dd * 4.0, 0.2f32 as f64, zd / dd * 4.0];
-            if push.iter().all(|v| v.is_finite()) {
-                let v = &mut self.entities[j].vel;
-                *v = [v[0] + push[0], v[1] + push[1], v[2] + push[2]];
-            }
+            self.entity_push_by(j, [xd / dd * 4.0, 0.2f32 as f64, zd / dd * 4.0]);
             let recent = self.living(j).last_hurt_by_mob_time as i64 >= self.entities[j].ticks as i64 - 2;
             if !self.dragon(i).phase.is_sitting() && !recent {
                 let src = DamageSource { kind: "minecraft:mob_attack", direct: Some(me), causing: Some(me), at: None };

@@ -136,12 +136,12 @@ impl Sim {
 
     /// `PistonMovingBlockEntity.getCollisionShape`, relative to the block's own position.
     pub(crate) fn moving_boxes(&self, m: &Moving) -> Vec<Aabb> {
-        let mut out = Vec::new();
+        let mut base = Vec::new();
         if !m.extending && m.source && self.is_piston_base(m.moved) {
-            out.extend_from_slice(self.p.data.boxes(self.p.with_flag(m.moved, P::Extended, true)));
+            base.extend_from_slice(self.p.data.boxes(self.p.with_flag(m.moved, P::Extended, true)));
         }
         if m.progress < 1.0 && self.noclip == Some(m.push_dir()) {
-            return out;
+            return base;
         }
         let state = if m.source {
             self.head_state(m.dir, m.extending != (1.0f32 - m.progress < 0.25f32), false)
@@ -151,8 +151,7 @@ impl Sim {
         let e = extended(m, m.progress) as f64;
         let v = step(m.dir);
         let d = [v[0] * e, v[1] * e, v[2] * e];
-        out.extend(self.p.data.boxes(state).iter().map(|b| shifted(b, d)));
-        out
+        crate::solid::joined(base, self.p.data.boxes(state).iter().map(|b| shifted(b, d)).collect())
     }
 
     /// `PistonMovingBlockEntity.getCollisionRelatedBlockState`.

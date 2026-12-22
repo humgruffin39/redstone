@@ -4,7 +4,8 @@
 //! `Entity.applyMovementEmissionAndPlaySound` sends as vibrations.
 
 use crate::Sim;
-use crate::entity::{Aabb, EntityKind, cell, collide_axis};
+use crate::entity::{Aabb, EntityKind, cell};
+use crate::solid::{Solid, collide_with};
 use crate::placing::{cos, sin};
 use crate::vibration::{Context, GameEvent, Source};
 use rdk_core::Pos;
@@ -73,14 +74,11 @@ impl Sim {
         let b = self.entities[i].aabb();
         let towards = expand_towards(&expand_towards(&b, movement), [0.0, step as f64, 0.0]);
         let entity_colliders = self.entity_colliders(Some(i), &towards);
-        let collide_with = |area: &Aabb, b: &Aabb, m: [f64; 3]| -> [f64; 3] {
-            let mut boxes = entity_colliders.clone();
-            boxes.extend(self.border_colliders(Some(self.entities[i].pos), area));
-            boxes.extend(self.colliders(area, &ctx));
-            with_shapes(m, b, &boxes)
+        let movement_step = if len_sqr(movement) == 0.0 {
+            movement
+        } else {
+            collide_with(movement, &b, &self.solids_with(&entity_colliders, &expand_towards(&b, movement), &ctx))
         };
-        let movement_step =
-            if len_sqr(movement) == 0.0 { movement } else { collide_with(&expand_towards(&b, movement), &b, movement) };
         let x_hit = movement[0] != movement_step[0];
         let y_hit = movement[1] != movement_step[1];
         let z_hit = movement[2] != movement_step[2];
@@ -91,12 +89,10 @@ impl Sim {
             if !ground_after {
                 up = expand_towards(&up, [0.0, -1.0e-5f32 as f64, 0.0]);
             }
-            let mut colliders = entity_colliders.clone();
-            colliders.extend(self.border_colliders(Some(self.entities[i].pos), &up));
-            colliders.extend(self.colliders(&up, &ctx));
+            let colliders = self.solids_with(&entity_colliders, &up, &ctx);
             let skip = movement_step[1] as f32;
             for h in candidate_heights(&grounded, &colliders, step, skip) {
-                let from_ground = with_shapes([movement[0], h as f64, movement[2]], &grounded, &colliders);
+                let from_ground = collide_with([movement[0], h as f64, movement[2]], &grounded, &colliders);
                 let hd = |v: [f64; 3]| v[0] * v[0] + v[2] * v[2];
                 if hd(from_ground) > hd(movement_step) {
                     let to_ground = b[1] - grounded[1];
@@ -672,28 +668,12 @@ pub(crate) fn offset(b: &Aabb, d: [f64; 3]) -> Aabb {
     [b[0] + d[0], b[1] + d[1], b[2] + d[2], b[3] + d[0], b[4] + d[1], b[5] + d[2]]
 }
 
-/// `Entity.collideWithShapes`: each axis in `Direction.axisStepOrder`.
-fn with_shapes(m: [f64; 3], b: &Aabb, boxes: &[Aabb]) -> [f64; 3] {
-    if boxes.is_empty() {
-        return m;
-    }
-    let order = if m[0].abs() < m[2].abs() { [1, 2, 0] } else { [1, 0, 2] };
-    let mut done = [0.0; 3];
-    for axis in order {
-        if m[axis] != 0.0 {
-            done[axis] = collide_axis(axis, &offset(b, done), boxes, m[axis]);
-        }
-    }
-    done
-}
-
-/// `Entity.collectCandidateStepUpHeights`: the tops and bottoms of the colliders within reach,
-/// as floats above the box, sorted. Each box stands for a shape whose y coordinates are its own
-/// bottom and top.
-fn candidate_heights(b: &Aabb, colliders: &[Aabb], max: f32, skip: f32) -> Vec<f32> {
+/// `Entity.collectCandidateStepUpHeights`: the planes across the colliders' grids within reach, as
+/// floats above the box, sorted.
+fn candidate_heights(b: &Aabb, colliders: &[Solid], max: f32, skip: f32) -> Vec<f32> {
     let mut out: Vec<f32> = Vec::new();
     for c in colliders {
-        for coord in [c[1], c[4]] {
+        for coord in &c.ys {
             let rel = (coord - b[1]) as f32;
             if rel < 0.0 || rel == skip {
                 continue;

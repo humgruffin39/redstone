@@ -1101,9 +1101,7 @@ impl Goal for SkeletonTrapGoal {
             let r = &mut sim.entities[me].random;
             let x = r.triangle(0.0, 1.1485);
             let z = r.triangle(0.0, 1.1485);
-            let v = &mut sim.entities[h].vel;
-            v[0] += x;
-            v[2] += z;
+            sim.entity_push_by(h, [x, 0.0, z]);
         }
         let p = sim.entities[me].block_pos();
         sim.chance(p, "a skeleton trap pushes its horsemen apart by amounts drawn by chance");

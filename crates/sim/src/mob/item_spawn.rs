@@ -116,9 +116,8 @@ impl Sim {
         let (x, y, z) = (pos.x as f64, pos.y as f64, pos.z as f64);
         let area = [x, if moved_up { y - 1.0 } else { y }, z, x + 1.0, y + 1.0, z + 1.0];
         let ctx = crate::mob::control::empty_ctx();
-        let mut boxes = self.colliders(&area, &ctx);
-        boxes.extend(self.entity_colliders(None, &area));
-        1.0 + crate::entity::collide_axis(1, entity_box, &boxes, if moved_up { -2.0 } else { -1.0 })
+        let solids = self.all_solids(&area, &ctx);
+        1.0 + crate::solid::collide_axis(1, entity_box, &solids, if moved_up { -2.0 } else { -1.0 })
     }
 
     /// `setCustomName`: the mob counts as named, and a vindicator named Johnny is one for good.

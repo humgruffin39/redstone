@@ -632,7 +632,8 @@ impl Sim {
             for i in self.entities_in(&slab, |_| true) {
                 // `Shapes.collide` down by up to a block from a block higher.
                 let b = self.entities[i].aabb();
-                let offset = (slab[4] - (b[1] + 1.0)).max(-1.0);
+                let down = slab[4] - (b[1] + 1.0);
+                let offset = if down <= 1.0e-7 { down.max(-1.0) } else { -1.0 };
                 let p = self.entities[i].pos;
                 let to = [p[0], p[1] + 1.0 + offset, p[2]];
                 // `teleportRelative`, which an attached entity takes through its own `setPos`.

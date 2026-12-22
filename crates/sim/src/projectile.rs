@@ -1872,14 +1872,6 @@ impl Sim {
         }
     }
 
-    /// `Entity.push(xa, ya, za)`: a finite push adds to the speed.
-    pub(crate) fn entity_push_by(&mut self, j: usize, d: [f64; 3]) {
-        if d.iter().all(|v| v.is_finite()) {
-            let v = &mut self.entities[j].vel;
-            *v = [v[0] + d[0], v[1] + d[1], v[2] + d[2]];
-        }
-    }
-
     /// `doPostHurtEffects`: a spectral arrow makes the target glow; a tipped arrow gives its
     /// potion's effects, their durations scaled by the item's `potion_duration_scale`
     /// (`PotionContents.forEachEffect`), from the arrow's effect source.

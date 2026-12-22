@@ -53,10 +53,7 @@ fn strong_knockback(sim: &mut Sim, i: usize, j: usize) {
     let xd = b[0] - a[0];
     let zd = b[2] - a[2];
     let dd = (xd * xd + zd * zd).max(0.001);
-    let v = &mut sim.entities[j].vel;
-    v[0] += xd / dd * 4.0;
-    v[1] += 0.2;
-    v[2] += zd / dd * 4.0;
+    sim.entity_push_by(j, [xd / dd * 4.0, 0.2, zd / dd * 4.0]);
 }
 
 /// `Ravager.roar`: the living within 4 (bar ravagers, and armor stands without mob griefing)

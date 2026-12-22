@@ -132,6 +132,7 @@ mod rod;
 mod sculk;
 mod sculk_spread;
 mod sign;
+mod solid;
 mod signal;
 mod sponge;
 mod still;
