@@ -339,10 +339,15 @@ pub fn machine() -> String {
     format!("{}, {cores} threads, {}", name.unwrap_or_else(|| std::env::consts::ARCH.into()), std::env::consts::OS)
 }
 
-/// The day it is, in UTC, as `2026-01-31`.
-pub fn today() -> String {
+/// The time it is, as `2026-01-31 23:59 UTC`.
+fn now() -> String {
     let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
-    date(since.map_or(0, |d| d.as_secs() / 86400) as i64)
+    moment(since.map_or(0, |d| d.as_secs() as i64))
+}
+
+fn moment(seconds: i64) -> String {
+    let of_day = seconds.rem_euclid(86400);
+    format!("{} {:02}:{:02} UTC", date(seconds.div_euclid(86400)), of_day / 3600, of_day / 60 % 60)
 }
 
 /// The date so many days after 1970 began, by eras of 400 years that start in March.
@@ -383,11 +388,18 @@ pub fn measure(server: &mut Server, rig: &mut dyn Rig, plan: &Plan) -> Result<Ti
         if plan.settle > 0 {
             rig.run(server, plan.settle)?;
         }
+        let before = server.load();
         server.call("timing_start", json!({ "area": corners(plan.area), "detail": detail }))?;
         let ran = rig.run(server, plan.ticks);
         let taken = server.call("timing_take", json!({}));
+        let after = server.load();
         ran?;
-        Round::parse(&taken?)
+        let mut round = Round::parse(&taken?)?;
+        // The JVM asks the system no more than twice a second, which is longer than most rounds.
+        if let Some(others) = before.zip(after).and_then(|(b, a)| a.others_since(b)) {
+            round.others = others;
+        }
+        Ok(round)
     };
     judge(plan, &mut round)
 }
@@ -482,10 +494,15 @@ fn judge(plan: &Plan, round: &mut dyn FnMut(bool, bool) -> Result<Round>) -> Res
         )),
         None => doubts.push("The system does not tell whether other programs were busy meanwhile.".to_string()),
     }
-    if design.iter().chain(&empty).all(|r| r.wall < 250.0e6) {
+    // The coarse clock of the thread is as often ahead as behind, so many short rounds tell together.
+    let sum = |f: fn(&Round) -> f64| design.iter().chain(&empty).map(f).sum::<f64>();
+    let ran = sum(|r| r.cpu) / sum(|r| r.wall);
+    if sum(|r| r.wall) < 1.0e9 {
         notes.push(
             "The rounds were too short to tell whether the server was kept waiting; give more ticks.".to_string(),
         );
+    } else if ran < 0.9 {
+        doubts.push(format!("The server thread had a processor for only {:.0}% of the time.", 100.0 * ran));
     }
     // The bench saves nothing, has no players and gives light no time of its own to be seen in.
     notes.push("Saving chunks, light on its own thread and sending to players are not in these times.".to_string());
@@ -505,7 +522,7 @@ fn judge(plan: &Plan, round: &mut dyn FnMut(bool, bool) -> Result<Round>) -> Res
         mods: first.mods.clone(),
         others,
         machine: machine(),
-        when: today(),
+        when: now(),
         notes,
         doubts,
     })
@@ -654,6 +671,22 @@ mod tests {
         assert!(with(|_| -1.0).doubts[0].contains("does not tell"));
     }
 
+    /// Rounds too short for the thread's coarse clock tell together that the server was kept waiting.
+    #[test]
+    fn a_server_kept_waiting_is_told_of_over_short_rounds() {
+        let with = |cpu: fn(usize) -> u64| {
+            run(move |n, design, _| {
+                let mut v = answer(&[if design { 150 } else { 100 }; 8]);
+                (v["wall_ns"], v["cpu_ns"]) = (json!(100_000_000u64), json!(cpu(n)));
+                v
+            })
+        };
+        let coarse = with(|n| if n % 2 == 0 { 93_750_000 } else { 109_375_000 });
+        assert_eq!(coarse.doubts, Vec::<String>::new());
+        let kept = with(|n| if n % 2 == 0 { 62_500_000 } else { 78_125_000 });
+        assert!(kept.doubts[0].contains("only 70% of the time"), "{:?}", kept.doubts);
+    }
+
     /// Ten throws of a coin fall 9 to 1 or further apart 22 times in 1024, and 8 to 2 or further
     /// 112 times.
     #[test]
@@ -669,6 +702,7 @@ mod tests {
         for (n, want) in days {
             assert_eq!(date(n), want);
         }
+        assert_eq!(moment(86399), "1970-01-01 23:59 UTC");
         assert!(machine().contains("threads"));
     }
 

@@ -2,6 +2,7 @@
 
 mod causes;
 mod instance;
+mod load;
 mod profile;
 mod server;
 pub mod timing;

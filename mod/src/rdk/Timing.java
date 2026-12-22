@@ -103,7 +103,7 @@ public final class Timing {
         cpuFrom = 0;
         wallFrom = 0;
         ticking = false;
-        // Both count from when they were last asked, so what came before the round is dropped here.
+        // Both count from when they were last asked, or from up to half a second before on Windows.
         SYSTEM.getCpuLoad();
         SYSTEM.getProcessCpuLoad();
         on = true;

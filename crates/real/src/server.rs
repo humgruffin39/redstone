@@ -1,4 +1,5 @@
 use crate::instance::Instance;
+use crate::load::Load;
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
@@ -117,6 +118,11 @@ impl Server {
             bail!("{}", e.as_str().unwrap_or("error"));
         }
         Ok(v["result"].take())
+    }
+
+    /// How busy the server and the whole machine have been so far.
+    pub(crate) fn load(&self) -> Option<Load> {
+        Load::now(&self.child)
     }
 
     pub fn alive(&mut self) -> bool {
