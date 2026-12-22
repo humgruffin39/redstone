@@ -15,7 +15,7 @@ use rdk_core::data::GameData;
 use rdk_core::nbt::{from_snbt, to_snbt};
 use rdk_core::transform::{self, Mirror, Placement, Rotation, Style, Turn};
 use rdk_core::{Area, BlockState, Dir, Entity, Pos, Volume};
-use rdk_sim::{ChunkRules, Forgotten, Restart};
+use rdk_sim::{ChunkRules, ChunkSystem, Forgotten, Restart};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
@@ -118,6 +118,8 @@ pub struct Condition {
     /// shuffle.
     pub order: u64,
     pub away: Option<Away>,
+    /// Whose code unloads the chunks for `away`; the profile's if none. [`check`] tries both.
+    pub system: Option<ChunkSystem>,
     /// The End ticks before the Nether; see [`Setup::end_first`].
     pub end_first: bool,
 }
@@ -189,7 +191,7 @@ impl Condition {
             "late" => self.late = None,
             "restart" => (self.restart, self.order) = (None, 0),
             "levels" => self.end_first = false,
-            _ => self.away = None,
+            _ => (self.away, self.system) = (None, None),
         }
         self
     }
@@ -219,7 +221,8 @@ impl Condition {
 impl fmt::Display for Condition {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         let all: Vec<String> = self.factors().iter().map(|(k, v)| format!("{k} {v}")).collect();
-        f.write_str(if all.is_empty() { "as it is".into() } else { all.join(", ") }.as_str())
+        f.write_str(if all.is_empty() { "as it is".into() } else { all.join(", ") }.as_str())?;
+        self.system.map_or(Ok(()), |s| f.write_str([" without Moonrise", " with Moonrise"][s as usize]))
     }
 }
 
@@ -582,6 +585,10 @@ impl Outcome {
 pub struct Break {
     /// Such as `restart` or `turn + z`.
     pub change: String,
+    /// For an unloading, whose code it breaks with; the values that break with one system alone are
+    /// told apart from those that break with both.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub systems: Vec<ChunkSystem>,
     pub values: Vec<String>,
     /// How many values of it were tried alone; 0 for more than one change at once.
     pub tried: usize,
@@ -601,6 +608,8 @@ pub struct Report {
     pub ok: bool,
     /// The plain run; nothing else is tried if it fails.
     pub plain: Outcome,
+    /// Whose code unloads chunks in a game with the profile's mods.
+    pub system: ChunkSystem,
     /// Ticks the plain run took.
     pub ticks: u32,
     pub tried: usize,
@@ -850,7 +859,14 @@ fn run(w: &mut World, trial: &Trial, c: &Condition) -> Result<Run> {
         if setup.levels {
             bail!("a build in several dimensions cannot be left alone");
         }
-        setup.chunks = Some(ChunkRules { forced: chunks.clone(), ..ChunkRules::default() });
+        // The game saves what is marked at once, and Moonrise in five minutes: this is a machine that
+        // has stood for longer.
+        let autosave_in = match c.system.unwrap_or_else(|| ChunkSystem::of(w.data())) {
+            ChunkSystem::Vanilla => ChunkRules::default().autosave_in,
+            ChunkSystem::Moonrise => 1,
+        };
+        setup.chunks =
+            Some(ChunkRules { forced: chunks.clone(), system: c.system, autosave_in, ..ChunkRules::default() });
     }
     w.reset(&setup)?;
     w.tick(c.start)?;
@@ -1293,7 +1309,8 @@ fn means(change: &str) -> String {
         }
         _ => {
             "a chunk that is not loaded stands still while others go on, and what it does not save is lost as in a \
-             restart"
+             restart. The game's own code does not save a chunk because of its scheduled ticks, so those nothing \
+             marks are lost or run again; Moonrise saves them, but unloads a chunk many ticks after it stops"
         }
     };
     change.split(" + ").map(|f| format!("{f}: {}", one(f))).collect::<Vec<_>>().join("; ")
@@ -1364,13 +1381,15 @@ pub fn check_axes(data: &Arc<GameData>, trial: &Trial, o: &Options, choose: impl
     if !report.plain.ok {
         return Ok(report);
     }
+    let conditions: Vec<Condition> = conditions.into_iter().flat_map(in_each_system).collect();
     let outcomes = run_all(data, trial, &plain, &conditions, o)?;
     // What fails in company is cut down to what it takes, unless a part of it fails alone.
     let alone = |c: &Condition| c.factors().len() == 1;
     let mut minimal: Vec<Outcome> = outcomes.iter().filter(|r| !r.ok && alone(&r.condition)).cloned().collect();
     let explained = |c: &Condition, known: &[Outcome]| {
         let all = c.factors();
-        known.iter().any(|k| k.condition.factors().iter().all(|f| all.contains(f)))
+        let alike = |k: &Condition| k.system.is_none_or(|s| c.system == Some(s));
+        known.iter().any(|k| alike(&k.condition) && k.condition.factors().iter().all(|f| all.contains(f)))
     };
     for r in outcomes.iter().filter(|r| !r.ok && !alone(&r.condition)) {
         if explained(&r.condition, &minimal) {
@@ -1390,8 +1409,24 @@ pub fn check_axes(data: &Arc<GameData>, trial: &Trial, o: &Options, choose: impl
         }
         minimal.push(best);
     }
+    // What was cut down with one system may not have been tried with the other.
+    let mut others: Vec<Condition> = Vec::new();
+    for c in minimal.iter().flat_map(|r| in_each_system(r.condition)) {
+        if !others.contains(&c) && !outcomes.iter().chain(&minimal).any(|r| r.condition == c) {
+            others.push(c);
+        }
+    }
+    minimal.extend(run_all(data, trial, &plain, &others, o)?.into_iter().filter(|r| !r.ok));
     finish(&mut report, &outcomes, minimal);
     Ok(report)
+}
+
+/// A condition that unloads chunks as each system does it, another as it is.
+fn in_each_system(c: Condition) -> Vec<Condition> {
+    match c.away {
+        Some(_) => [ChunkSystem::Vanilla, ChunkSystem::Moonrise].map(|s| Condition { system: Some(s), ..c }).to_vec(),
+        None => vec![c],
+    }
 }
 
 /// The plain run of a trial in some world, to hold runs in that world against one at a time.
@@ -1479,6 +1514,7 @@ fn begin(
     let report = Report {
         ok: outcome.ok,
         plain: outcome,
+        system: ChunkSystem::of(data),
         ticks: plain.ticks,
         tried: 0,
         kinds,
@@ -1492,20 +1528,34 @@ fn begin(
 }
 
 fn finish(report: &mut Report, outcomes: &[Outcome], minimal: Vec<Outcome>) {
-    report.tried = outcomes.len();
-    report.failed = outcomes.iter().filter(|r| !r.ok).count();
-    report.parted = outcomes.iter().filter(|r| r.ok && (r.parting.is_some() || !r.left.is_empty())).count();
+    // An unloading counts once, with whichever system.
+    let either = |c: &Condition| Condition { system: None, ..*c };
+    let these = |of: &dyn Fn(&Outcome) -> bool| -> HashSet<Condition> {
+        outcomes.iter().filter(|r| of(r)).map(|r| either(&r.condition)).collect()
+    };
+    let bad = these(&|r| !r.ok);
+    let parted = these(&|r| r.parting.is_some() || !r.left.is_empty());
+    let once: Vec<Condition> =
+        outcomes.iter().map(|r| r.condition).filter(|c| c.system != Some(ChunkSystem::Moonrise)).collect();
+    report.tried = once.len();
+    report.failed = once.iter().filter(|c| bad.contains(&either(c))).count();
+    report.parted = once.iter().map(either).filter(|c| parted.contains(c) && !bad.contains(c)).count();
     report.ok = report.failed == 0;
     let names = |c: &Condition| c.factors().iter().map(|f| f.0).collect::<Vec<_>>().join(" + ");
     let when = |r: &Outcome| (!r.lasts(), r.parting.as_ref().map_or(u32::MAX, |p| p.tick));
+    let breaks_with: HashSet<Condition> =
+        outcomes.iter().chain(&minimal).filter(|r| !r.ok).map(|r| r.condition).collect();
     for r in minimal {
+        let with = |s: &ChunkSystem| breaks_with.contains(&Condition { system: Some(*s), ..r.condition });
+        let systems: Vec<ChunkSystem> =
+            [ChunkSystem::Vanilla, ChunkSystem::Moonrise].into_iter().filter(with).collect();
         let change = names(&r.condition);
         let parts = r.condition.factors();
         let value = match &parts[..] {
             [(_, v)] => v.clone(),
-            _ => r.condition.to_string(),
+            _ => either(&r.condition).to_string(),
         };
-        match report.breaks.iter_mut().find(|b| b.change == change) {
+        match report.breaks.iter_mut().find(|b| b.change == change && b.systems == systems) {
             Some(b) => {
                 if !b.values.contains(&value) {
                     b.values.push(value);
@@ -1516,11 +1566,12 @@ fn finish(report: &mut Report, outcomes: &[Outcome], minimal: Vec<Outcome>) {
                 }
             }
             None => {
-                let alike = |o: &&Outcome| parts.len() == 1 && names(&o.condition) == change;
-                let tried = outcomes.iter().filter(alike).count();
+                let alike = |c: &&Condition| parts.len() == 1 && names(c) == change;
+                let tried = once.iter().filter(alike).count();
                 report.breaks.push(Break {
                     means: means(&change),
                     change,
+                    systems,
                     values: vec![value],
                     tried,
                     lasting: r.lasts() as usize,
@@ -1529,8 +1580,9 @@ fn finish(report: &mut Report, outcomes: &[Outcome], minimal: Vec<Outcome>) {
             }
         }
     }
-    let others: Vec<&str> = report.breaks.iter().map(|b| b.change.as_str()).filter(|c| *c != "seed").collect();
-    if !others.is_empty() && others.len() < report.breaks.len() {
+    let all: BTreeSet<&str> = report.breaks.iter().map(|b| b.change.as_str()).collect();
+    let others: Vec<&str> = all.iter().copied().filter(|c| *c != "seed").collect();
+    if !others.is_empty() && others.len() < all.len() {
         report.notes.push(format!(
             "random numbers decide something here (see `seed`), so breaks by {} may be no more than other draws",
             others.join(", ")

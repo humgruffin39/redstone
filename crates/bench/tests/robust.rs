@@ -6,6 +6,7 @@ use rdk_bench::{Check, Op, Setup, World, at, game_data};
 use rdk_core::data::GameData;
 use rdk_core::transform::{Mirror, Rotation, Turn};
 use rdk_core::{Area, BlockState, Pos, Volume};
+use rdk_sim::ChunkSystem;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -66,8 +67,8 @@ fn show(r: &Report) -> String {
     let one = |b: &rdk_bench::robust::Break| {
         let p = b.example.parting.as_ref().map_or(String::new(), |p| p.to_string());
         format!(
-            "{} {:?} of {}: {} {p} {:?} {:?}",
-            b.change, b.values, b.tried, b.example.condition, b.example.wrong, b.example.left
+            "{} {:?} {:?} of {}: {} {p} {:?} {:?}",
+            b.change, b.systems, b.values, b.tried, b.example.condition, b.example.wrong, b.example.left
         )
     };
     format!(
@@ -483,6 +484,22 @@ fn a_machine_half_of_which_stands_still_is_found() {
     let r = tried(&data(), &halves());
     // Nothing but a chunk border between the two signals breaks it.
     assert!(changes(&r).iter().all(|c| c.contains("away")) && by(&r, "z + away").lasting > 0, "{}", show(&r));
+}
+
+/// The lever's chunk is marked, the repeater's only has a tick scheduled in it.
+#[test]
+fn a_repeater_across_a_chunk_border_breaks_only_without_moonrise() {
+    let b = grounded(vec![(at(1, 1, 0), "repeater[facing=west,delay=4]"), (at(2, 1, 0), "redstone_lamp")]);
+    let lever = |on: bool| format!("lever[face=floor,facing=east,powered={on}]");
+    let ops = vec![set(at(0, 1, 0), &lever(false)), Op::Tick { n: 2 }, set(at(0, 1, 0), &lever(true)), Op::Tick { n: 20 }];
+    let t = trial(&b, ops);
+    let border = -(t.setup.origin.x + 1).rem_euclid(16);
+    let away = Some(Away { after: 4, ticks: 40, near: None });
+    let c = Condition { shift: Pos::new(border, 0, 0), away, ..Condition::default() };
+    let axes = Axes { also: vec![c], ..Axes::default() };
+    let r = check(&data(), &t, &Options { axes: Some(axes), ..Options::default() }).unwrap();
+    assert!((r.failed, r.tried) == (1, 1) && r.breaks[0].systems == [ChunkSystem::Vanilla], "{}", show(&r));
+    assert!(r.breaks[0].lasting == 1 && r.system == ChunkSystem::Moonrise, "{}", show(&r));
 }
 
 #[test]

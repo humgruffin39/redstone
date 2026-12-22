@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail};
 use rdk_bench::robust::{self, Kind, Options, Report, Trial};
 use rdk_bench::{Check, Expect, Op, Setup, Stand, Vigil, bounds};
 use rdk_core::{Area, Pos};
-use rdk_sim::Change;
+use rdk_sim::{Change, ChunkSystem};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -63,7 +63,7 @@ fn schema() -> Value {
             "checks": { "type": "object", "additionalProperties": check(), "description": "checks that several cases ask for by name, {\"open\": {...}}, to write them once" },
             "cases": { "type": "array", "items": case, "minItems": 1 },
             "vary": integer("in how many other ways to run each case that passes, 2000 at most; 200 is usual, and it is told when that does not cover every change by itself"),
-            "vary_by": { "type": "array", "items": { "type": "string", "enum": ["turn", "move", "seed", "start", "late", "restart", "unload"] }, "description": "which kinds of change `vary` makes; all but unload by default. unload leaves the machine for 40 ticks, all or some of its chunks unloaded, so give `within` that much more" },
+            "vary_by": { "type": "array", "items": { "type": "string", "enum": ["turn", "move", "seed", "start", "late", "restart", "unload"] }, "description": "which kinds of change `vary` makes; all but unload by default. unload leaves the machine for 40 ticks, all or some of its chunks unloaded, both as the game itself saves chunks and as the mod Moonrise does, and tells which breaks it, so give `within` that much more" },
             "changes": integer("how many of the last block changes to show for a case that fails; 10 by default"),
             "all_notes": boolean("show notes for cases that pass too")
         }),
@@ -545,7 +545,13 @@ fn told(r: &Report, ops: &[Step], before: usize, by: &[Kind]) -> Vec<String> {
         let some = b.values.iter().take(6).map(|v| place(v)).collect::<Vec<_>>().join("; ");
         let more = if b.values.len() > 6 { format!(" and {} more", b.values.len() - 6) } else { String::new() };
         let of = if b.tried > 0 { format!(" ({} of {} tried)", b.values.len(), b.tried) } else { String::new() };
-        out.push(format!("  {}: {some}{more}{of}", b.change));
+        let with = match b.systems[..] {
+            [] => "",
+            [ChunkSystem::Vanilla] => ", only without Moonrise",
+            [ChunkSystem::Moonrise] => ", only with Moonrise",
+            _ => ", with or without Moonrise",
+        };
+        out.push(format!("  {}{with}: {some}{more}{of}", b.change));
         let why = &b.example.wrong;
         out.push(format!(
             "    with {}: {}",
@@ -555,6 +561,12 @@ fn told(r: &Report, ops: &[Step], before: usize, by: &[Kind]) -> Vec<String> {
         if let Some(p) = &b.example.parting {
             out.push(format!("    it first goes another way at {p}"));
         }
+    }
+    if r.breaks.iter().any(|b| b.systems.len() == 1) {
+        out.push(match r.system {
+            ChunkSystem::Vanilla => "  this profile does not have Moonrise".into(),
+            ChunkSystem::Moonrise => "  this profile has Moonrise".into(),
+        });
     }
     out
 }

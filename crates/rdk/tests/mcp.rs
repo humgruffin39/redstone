@@ -727,7 +727,7 @@ fn one_way_is_tried_by_itself_and_one_dimension_at_a_time() {
         c.good("act", json!({ "world": world, "ops": machine() }));
     }
     // The button comes up while the chunks with the lamp do not run.
-    has(&c.good("test", case("w", "unload")), &["1 of 1 cases pass; 1 BREAK", "    away: after tick 2 for 40 but for chunk +2 +0"]);
+    has(&c.good("test", case("w", "unload")), &["1 of 1 cases pass; 1 BREAK", "    away, with or without Moonrise: after tick 2 for 40 but for chunk +2 +0"]);
     has(&c.good("test", case("w", "seed")), &["1 of 1 cases pass\n", "varied: passes in all "]);
     has(&c.good("test", case("all", "unload")), &["1 could not be varied", "without `levels`"]);
     for action in ["causes", "time"] {
@@ -874,7 +874,7 @@ fn a_world_may_leave_chunks_unloaded() {
     let mut c = Client::start(true);
     for (world, forced, runs) in [("near", 0, true), ("far", 2, false)] {
         let made = json!({ "action": "create", "world": world, "chunks": { "forced": [[forced, 0]] } });
-        has(&c.good("world", made), &["chunks load by tickets: 1 forced, view distance 10"]);
+        has(&c.good("world", made), &["chunks load by tickets, saved and unloaded as with Moonrise: 1 forced, view distance 10"]);
         c.good("act", json!({ "world": world, "ops": machine() }));
         let ops = json!([
             { "do": "use", "at": [0, 65, 0] },
