@@ -283,6 +283,9 @@ fn what_is_repeated_is_told_once() {
     c.good("act", json!({ "world": "w", "ops": [{ "do": "use", "at": [0, 65, 0] }] }));
     has(&c.good("look", seen(false)), &["not told apart: power, powered; `power` does"]);
     assert!(!c.good("look", seen(true)).contains("not told apart"));
+    let wires = json!([{ "do": "set", "at": [9, 65, 3], "state": "redstone_wire" }, { "do": "set", "at": [9, 65, 4], "state": "redstone_wire" }]);
+    let dots = c.good("act", json!({ "world": "w", "changes": 0, "ops": [{ "do": "fill", "from": [9, 64, 3], "to": [9, 64, 4], "state": "stone" }, wires[0], wires[1]] }));
+    has(&dots, &["\nops[1,2] (2 times) set: a dot"]);
     c.end();
 }
 

@@ -244,7 +244,9 @@ struct Line {
 
 impl Told {
     fn add(&mut self, step: &Step, said: String, failed: bool) {
-        let key = (name(&step.op), said);
+        // What a `set` that went well says is the same for any place, which its number tells.
+        let what = if matches!(step.op, Op::Set { .. }) && !failed { "set".into() } else { name(&step.op) };
+        let key = (what, said);
         if let Some(i) = self.known.get(&key) {
             let line = &mut self.lines[*i];
             line.times += 1;
