@@ -233,3 +233,26 @@ fn a_dispenser_puts_a_boat_on_the_water_and_throws_it_onto_land() {
     assert_eq!(t.items("minecraft:spruce_boat"), 1);
     let _ = Dir::East;
 }
+
+/// `Entity.restituteMovementAfterCollisions` with `AbstractBoat.getAirDrag`, 1: slime gives a boat
+/// back four fifths of its speed, with nothing taken off for the air.
+#[test]
+fn a_boat_bounces_on_slime_without_air_drag() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "slime_block");
+    let boat = t.boat("oak_boat", [0.5, 2.25, 0.5]);
+    t.sim.run(1);
+    // `floatBoat` leaves -0.04 a tick; it falls until it meets the slime.
+    let (mut y, mut v) = (t.pos(boat)[1], t.vel(boat)[1]);
+    for _ in 0..20 {
+        let next = v - 0.04;
+        t.sim.run(1);
+        if t.vel(boat)[1] > 0.0 {
+            let portion = (2.0 - y) / next;
+            assert_eq!(t.vel(boat)[1], (portion * 0.04 - next) * 0.8f32 as f64);
+            return;
+        }
+        (y, v) = (t.pos(boat)[1], t.vel(boat)[1]);
+    }
+    panic!("it did not bounce");
+}

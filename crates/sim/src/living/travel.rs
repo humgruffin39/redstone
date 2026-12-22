@@ -813,3 +813,30 @@ fn candidate_heights(b: &Aabb, colliders: &[Solid], max: f32, skip: f32) -> Vec<
     out.sort_by(|a, b| a.total_cmp(b));
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::{Rules, Sim};
+    use rdk_core::{BlockState, Pos, data::GameData};
+    use std::sync::Arc;
+
+    /// `restituteMovementAfterCollisions` with `ThrowableProjectile.getAirDrag`, 0.99, of a
+    /// snowball that something moves down onto slime.
+    #[test]
+    fn a_moved_snowball_bounces_with_its_own_air_drag() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
+        let data = Arc::new(GameData::from_json(&text).expect("game data"));
+        let mut sim = Sim::new(data.clone(), Rules::detect(&data));
+        let slime = data.id_of(&BlockState::parse("slime_block").unwrap()).unwrap();
+        sim.put(Pos::new(0, 1, 0), slime);
+        let v = -0.5;
+        let ball = sim.summon_projectile(sim.held("snowball"), [0.5, 2.25, 0.5], [0.0, v, 0.0], None).unwrap();
+        let i = sim.index_of(ball).unwrap();
+        let gravity = sim.entities[i].gravity();
+        sim.entity_move(i, [0.0, v, 0.0]);
+        let portion = -0.25 / v;
+        let drag = 1.0 + portion * (0.99f32 as f64 - 1.0);
+        assert_eq!(sim.entities[i].vel[1], (portion * gravity - v) * drag * 0.8f32 as f64);
+    }
+}

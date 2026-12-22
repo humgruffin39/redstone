@@ -435,17 +435,20 @@ fn a_chick_faces_the_way_its_egg_did() {
     panic!("no egg hatched");
 }
 
-/// `LlamaSpit(level, llama)`: half of `getBbWidth() + 1.0F`, added as floats, ahead of the llama.
+/// `LlamaSpit(level, llama)`: half of `getBbWidth() + 1.0F`, added as floats, ahead of the llama,
+/// here of one half as large, whose width tells floats from doubles.
 #[test]
 fn a_spit_leaves_from_the_llama_s_front() {
     let mut t = T::new();
     let facing = LivingOptions { y_rot: Some(0.0), ..Default::default() };
     let llama = t.still_with("minecraft:llama", [0.0, 1.0, 0.0], facing);
     let cow = t.still("minecraft:cow", [0.0, 1.0, 8.0]);
+    t.sim.living_by_id_mut(llama).unwrap().attributes.set_base("minecraft:scale", 0.5);
+    t.sim.run(1);
     let (i, j) = (t.sim.entity_index(llama).unwrap(), t.sim.entity_index(cow).unwrap());
     t.sim.mob_spit(i, j);
     let spit = t.sim.entities().iter().find(|e| matches!(e.kind, EntityKind::LlamaSpit)).expect("a spit");
-    assert_eq!(spit.pos[2], (0.9f32 + 1.0) as f64 * 0.5);
+    assert_eq!(spit.pos[2], (0.9f32 * 0.5 + 1.0) as f64 * 0.5);
 }
 
 /// `ItemEntity.playerTouch` and `tryToMerge`: an item with a `target` is only that player's to

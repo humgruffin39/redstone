@@ -6,8 +6,8 @@ use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
 use rdk_sim::mob::goal::Goal;
 use rdk_sim::mob::goals::{
-    AvoidEntityGoal, EatBlockGoal, FollowFlockLeaderGoal, FollowOwnerGoal, NearestHealableRaiderTargetGoal,
-    RandomStrollGoal, RemoveBlockGoal, SitWhenOrderedToGoal,
+    AvoidEntityGoal, EatBlockGoal, FollowFlockLeaderGoal, FollowOwnerGoal, MeleeAttackGoal,
+    NearestHealableRaiderTargetGoal, RandomStrollGoal, RemoveBlockGoal, SitWhenOrderedToGoal,
 };
 use rdk_sim::mob::sensing::EntityFilter;
 use rdk_sim::{LegacyRandom, MobOptions, PlayerOptions, Rules, Sim};
@@ -256,4 +256,24 @@ fn the_golem_stroll_draws_from_the_level() {
         goal.can_use(&mut t.sim, i);
         assert_eq!(t.sim.level_random().next_long(), level.next_long());
     }
+}
+
+/// `Mob.getTarget` gives no spectator (`asValidTarget`), so a melee attacker stops following one.
+/// `MeleeAttackGoal.stop` clears only what `getTarget` gives, so the player is the target again
+/// once it plays on.
+#[test]
+fn a_melee_attacker_stops_following_a_spectator() {
+    let mut t = T::new();
+    let pig = t.pig([0.5, 1.0, 0.5], MobOptions::default());
+    let p = t.sim.add_player([4.5, 1.0, 0.5], &PlayerOptions::default());
+    let (i, j) = (t.index(pig), t.index(p));
+    t.sim.mob_set_target(i, Some(j));
+    let mut goal = MeleeAttackGoal::new(1.0, true);
+    assert!(goal.can_continue_to_use(&mut t.sim, i));
+    t.sim.player_by_id_mut(p).unwrap().spectator = true;
+    assert_eq!(t.sim.mob_target(i), None);
+    assert!(!goal.can_continue_to_use(&mut t.sim, i));
+    goal.stop(&mut t.sim, i);
+    t.sim.player_by_id_mut(p).unwrap().spectator = false;
+    assert_eq!(t.sim.mob_target(i), Some(j));
 }

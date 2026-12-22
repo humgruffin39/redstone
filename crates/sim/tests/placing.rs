@@ -4,7 +4,7 @@
 use rdk_core::data::{GameData, StateId};
 use rdk_core::nbt::from_snbt;
 use rdk_core::{BlockState, Dir, Pos};
-use rdk_sim::{Click, EntityKind, Rules, Sim};
+use rdk_sim::{Click, EntityKind, PlayerOptions, Rules, Sim, Slot};
 use std::sync::{Arc, OnceLock};
 
 fn data() -> Arc<GameData> {
@@ -372,5 +372,21 @@ fn a_placed_command_block_tracks_output_by_the_game_rule() {
         assert_eq!(t.click("command_block", (0, 0, 0), Dir::Up, Dir::Down), Some(p((0, 1, 0))));
         let test = format!("execute if data block 0 1 0 {{TrackOutput:{}b}}", on as i8);
         assert!(t.sim.run_command(p((9, 9, 9)), &test).is_empty(), "{on}");
+    }
+}
+
+/// `RedStoneOreBlock.useItemOn`: a click lights the ore whatever the hand holds. A block goes on
+/// to be placed against it; anything else has been used up by the click.
+#[test]
+fn a_click_with_an_item_lights_redstone_ore() {
+    for (item, placed) in [("stone", "stone"), ("stick", "air")] {
+        let mut t = T::new();
+        t.put((0, 1, 0), "redstone_ore[lit=false]");
+        let held = Some(t.sim.held(item));
+        let player = t.sim.add_player([0.5, 1.0, 3.5], &PlayerOptions { main_hand: held, ..Default::default() });
+        let used = t.sim.player_use_item_on(player, Slot::MainHand, p((0, 1, 0)), Dir::South, [0.5, 1.5, 1.0]);
+        assert!(used.consumes_action(), "{item}");
+        assert_eq!(t.prop((0, 1, 0), "lit"), "true", "{item}");
+        assert_eq!(t.name((0, 1, 1)), placed);
     }
 }
