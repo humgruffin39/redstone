@@ -179,6 +179,10 @@ impl Sim {
                 None => _ = m.remove("LastExecution"),
             }
         }
+        if let Some(creaking) = self.saved_heart_creaking(be.uid) {
+            m.remove("creaking");
+            m.extend(creaking.map(|id| ("creaking".to_string(), id)));
+        }
         for k in ["id", "x", "y", "z"] {
             m.remove(k);
         }

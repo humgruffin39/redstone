@@ -277,3 +277,52 @@ fn single_types_have_their_own_constants() {
     let llama = s.entities().len() - 1;
     assert_eq!(s.mob_kind(llama).llama_strength(&s, llama), 4);
 }
+
+/// `CreakingHeartBlockEntity` saves its creaking's UUID and finds it again by it, where a creaking
+/// its heart does not know (`isProtector`) is torn down.
+#[test]
+fn a_loaded_heart_finds_its_creaking() {
+    let mut s = sim();
+    s.set_clock(18000);
+    fill(&mut s, (0, 1, 0), (0, 3, 0), "pale_oak_log[axis=y]");
+    fill(&mut s, (0, 2, 0), (0, 2, 0), "creaking_heart[axis=y,creaking_heart_state=awake,natural=true]");
+    let heart = Pos::new(0, 2, 0);
+    let creaking = mob(&mut s, "creaking", [4.5, 1.0, 0.5], false);
+    assert!(s.bind_creaking(creaking, heart));
+    command(&mut s, "data modify storage rdk:s heart set from block 0 2 0 creaking");
+    command(&mut s, "data modify storage rdk:s mob set from entity @e[type=creaking,limit=1] UUID");
+    let store = s.command_storage("rdk:s").expect("the storage").clone();
+    let saved = |key: &str| rdk_core::nbt::path(&store, &[key]).cloned();
+    assert_eq!(saved("heart"), saved("mob"));
+    assert!(saved("heart").is_some());
+
+    for known in [true, false] {
+        let mut s = sim();
+        s.set_clock(18000);
+        fill(&mut s, (0, 1, 0), (0, 3, 0), "pale_oak_log[axis=y]");
+        fill(&mut s, (0, 2, 0), (0, 2, 0), "creaking_heart[axis=y,creaking_heart_state=awake,natural=true]");
+        if known {
+            s.load_block_entity(heart, rdk_core::nbt::from_snbt("{creaking:[I;1,2,3,4]}").unwrap());
+        }
+        let tag = "{id:\"minecraft:creaking\",UUID:[I;1,2,3,4],Pos:[4.5d,1.0d,0.5d],home_pos:[I;0,2,0]}";
+        let c = s.load_entity(&rdk_core::nbt::from_snbt(tag).unwrap(), None).expect("a creaking");
+        s.run(60);
+        assert_eq!(s.heart_creaking(heart) == Some(c), known);
+        assert_eq!(s.living_by_id(c).is_some_and(|l| l.health > 0.0), known);
+    }
+}
+
+/// `CopperGolemStatueBlockEntity.removeStatue`: the golem takes the statue's name.
+#[test]
+fn a_named_statue_becomes_a_named_golem() {
+    let mut s = sim();
+    fill(&mut s, (0, 1, 0), (0, 1, 0), "copper_golem_statue");
+    s.load_block_entity(
+        Pos::new(0, 1, 0),
+        rdk_core::nbt::from_snbt("{components:{\"minecraft:custom_name\":\"Rusty\"}}").unwrap(),
+    );
+    let p = s.add_player([2.5, 1.0, 0.5], &PlayerOptions { main_hand: Some(stack("iron_axe")), ..Default::default() });
+    s.player_use_item_on(p, Slot::MainHand, Pos::new(0, 1, 0), rdk_core::Dir::East, [1.0, 1.5, 0.5]);
+    let golem = s.entities().iter().find(|e| e.alive && e.uid != p).expect("a golem").uid;
+    assert_eq!(field(&s, golem, "CustomName"), Some(Nbt::String("Rusty".into())));
+}

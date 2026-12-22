@@ -886,7 +886,9 @@ fn turn_to_statue(sim: &mut Sim, i: usize) {
     if !sim.p.info(sim.get(pos)).is_a("CopperGolemStatueBlock") || sim.bes.get(pos).is_none() {
         return;
     }
-    // `createStatue` copies its name, which the simulator does not keep.
+    // `createStatue`: the statue takes its name, or loses one with none.
+    let name = sim.entities[i].rest.get("CustomName").cloned();
+    sim.set_be_tag(pos, "CustomName", name);
     drop_preserved_equipment(sim, i);
     // `dropLeash` or `removeLeash`.
     if sim.rule_on("entity_drops", true) {
@@ -1121,9 +1123,11 @@ impl Sim {
     /// `CopperGolemStatueBlockEntity.removeStatue` and its block's `useItemOn` with an axe: a
     /// copper golem stands where the statue was, facing its way, and the statue goes.
     pub(crate) fn statue_to_copper_golem(&mut self, pos: Pos, s: StateId) {
-        if self.be_tag(pos, "CustomName").is_some() {
-            self.note(pos, "the statue's name goes to the copper golem, which the simulator does not keep");
-        }
+        // A statue set down by a player has its name in the first, one from a world in the second.
+        let name = self.be_tag(pos, "CustomName").or_else(|| match self.be_tag(pos, "components") {
+            Some(rdk_core::nbt::Nbt::Compound(m)) => m.get("minecraft:custom_name").cloned(),
+            _ => None,
+        });
         let facing = self.p.dir(s, crate::blocks::P::Facing);
         let yrot = y_rot_of(facing);
         let mut opts = crate::mob::MobOptions { reason: None, ..Default::default() };
@@ -1133,6 +1137,9 @@ impl Sim {
             let l = self.living_mut(i);
             l.y_head_rot = yrot;
             l.y_body_rot = yrot;
+            if let Some(name) = &name {
+                self.mob_set_custom_name(i, name);
+            }
         }
         self.remove_block(pos, false);
     }

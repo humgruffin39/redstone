@@ -573,9 +573,6 @@ pub struct Heart {
     creaking: Option<(u64, bool)>,
 }
 
-/// The id a creaking saved with a heart has: it is never in the simulation.
-const UNKNOWN_CREAKING: u64 = u64::MAX;
-
 impl Sim {
     /// The block entity id of a creaking heart at `pos`, its state made on first use.
     fn heart_be(&mut self, pos: Pos) -> Option<u64> {
@@ -585,10 +582,11 @@ impl Sim {
         let uid = self.bes.get(pos)?.uid;
         if !self.hearts.contains_key(&uid) {
             let mut h = Heart::default();
-            // `loadAdditional`: a saved creaking is known only by its UUID.
-            if self.be_tag(pos, "creaking").is_some() {
-                h.creaking = Some((UNKNOWN_CREAKING, false));
-                self.note(pos, "the heart's saved creaking is not in the simulation; it forgets it after 30 ticks");
+            // `loadAdditional`: a saved creaking is known only by its UUID, which stands for an
+            // entity that may be loaded later.
+            if let Some(id) = self.be_tag(pos, "creaking") {
+                self.meet_uuids(&id);
+                h.creaking = self.entity_by_uuid(&id).map(|u| (u, false));
             }
             self.hearts.insert(uid, h);
         }
@@ -882,7 +880,13 @@ impl Sim {
     /// The id of the creaking the heart at `pos` protects, if it holds one.
     pub fn heart_creaking(&self, pos: Pos) -> Option<u64> {
         let b = self.bes.get(pos)?;
-        self.hearts.get(&b.uid)?.creaking.map(|(u, _)| u).filter(|&u| u != UNKNOWN_CREAKING)
+        self.hearts.get(&b.uid)?.creaking.map(|(u, _)| u)
+    }
+
+    /// `CreakingHeartBlockEntity.saveAdditional`: the UUID of its creaking. `None` for a heart
+    /// that has not been asked for one yet, whose loaded data stands.
+    pub(crate) fn saved_heart_creaking(&self, be: u64) -> Option<Option<rdk_core::nbt::Nbt>> {
+        self.hearts.get(&be).map(|h| h.creaking.map(|(u, _)| self.saved_uuid(u)))
     }
 
     /// `Creaking.readAdditionalSaveData` of the heart it is bound to.
