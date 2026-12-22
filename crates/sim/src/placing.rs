@@ -226,7 +226,7 @@ impl Sim {
     }
 
     /// Whether right-clicking the block does something, so a person sneaks to place against it.
-    fn reacts_to_clicks(&self, s: StateId) -> bool {
+    pub(crate) fn reacts_to_clicks(&self, s: StateId) -> bool {
         let o = &self.p.info(s).overrides;
         o.iter().any(|m| m == "useWithoutItem" || m == "useItemOn")
     }
