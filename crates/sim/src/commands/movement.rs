@@ -136,11 +136,7 @@ pub(super) fn register(t: &mut Tree) {
             if sim.entities[i].vehicle.is_none() {
                 return Err(CommandError::failed("commands.ride.not_riding"));
             }
-            if sim.is_player(i) {
-                sim.remove_vehicle(i);
-            } else {
-                sim.entity_stop_riding(i);
-            }
+            sim.entity_stop_riding(i);
             Ok(1)
         });
         dismounted.unwrap_or(Ok(0))

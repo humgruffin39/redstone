@@ -218,3 +218,35 @@ fn no_gift_comes_at_night_nor_from_a_sitting_cat() {
         assert!(!feline_ext(&sim, cat).unwrap().lying && items(&sim).is_empty());
     }
 }
+
+/// `DismountHelper.findSafeDismountLocation` measures the floor from the block, however high it is:
+/// who gets out of a bed or a minecart stands on the ground beside it.
+#[test]
+fn getting_out_finds_the_ground_at_any_height() {
+    for y in [-40, 60, 200] {
+        let (mut sim, p) = sim("red_bed", 14000);
+        for x in -4..=4 {
+            for z in -4..=4 {
+                put(&mut sim, Pos::new(x, y - 1, z), "stone");
+            }
+        }
+        put(&mut sim, Pos::new(0, y, 0), "red_bed[facing=east,part=foot]");
+        put(&mut sim, Pos::new(1, y, 0), "red_bed[facing=east,part=head]");
+        let up = y as f64;
+        let at = |sim: &Sim| sim.entities().iter().find(|e| e.uid == p).unwrap().pos;
+        assert_eq!(sim.run_command(Pos::new(0, y, 0), &format!("tp @a 1.5 {up:.1} 1.5")), []);
+        let foot = Pos::new(0, y, 0);
+        assert_eq!(sim.player_use_item_on(p, Slot::MainHand, foot, Dir::Up, [0.5, up + 0.5625, 0.5]), UseResult::Success);
+        assert!(sim.living_by_id(p).unwrap().sleeping.is_some());
+        sim.run(102);
+        assert!(sim.living_by_id(p).unwrap().sleeping.is_none());
+        assert_eq!(at(&sim)[1], up, "{:?}", at(&sim));
+
+        assert_eq!(sim.run_command(Pos::new(0, y, 0), &format!("summon minecart -2.5 {up:.1} -2.5")), []);
+        assert_eq!(sim.run_command(Pos::new(0, y, 0), "ride @p mount @e[type=minecart,limit=1]"), []);
+        assert_eq!(sim.run_command(Pos::new(0, y, 0), "ride @p dismount"), []);
+        let got = at(&sim);
+        assert_eq!(got[1], up, "{got:?}");
+        assert!((got[0] + 2.5).abs() >= 1.0 || (got[2] + 2.5).abs() >= 1.0, "{got:?}");
+    }
+}

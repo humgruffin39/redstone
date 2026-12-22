@@ -295,11 +295,7 @@ impl Sim {
             ignored: [None; 2],
         };
         let s = self.get(pos);
-        let (fx, fy, fz) = (pos.x as f64, pos.y as f64, pos.z as f64);
         self.collision_boxes(s, pos, &ctx)
-            .into_iter()
-            .map(|b| [b[0] - fx, b[1] - fy, b[2] - fz, b[3] - fx, b[4] - fy, b[5] - fz])
-            .collect()
     }
 
     /// `BlockGetter.getBlockFloorHeight(shape, below)`.
