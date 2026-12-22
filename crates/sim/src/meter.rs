@@ -61,7 +61,8 @@ pub enum Work {
     /// A look for a container minecart or boat where no container block is
     /// (`HopperBlockEntity.getEntityContainer`).
     ContainerSearch,
-    /// An item entity that fell into a hopper's reach and made it try (`entityInside`).
+    /// An item entity in a hopper's bowl that made it move something, between the hopper's own ticks
+    /// (`entityInside`).
     HopperTouched,
     /// An entity's tick, passengers included.
     EntityTick,

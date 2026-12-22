@@ -321,3 +321,83 @@ fn each_level_counts_its_own() {
         assert_eq!(of(&c, Work::BlockEntityTick, "hopper", at(x, 1, 0)), 2);
     }
 }
+
+/// Entities tick before block entities, so an item in a hopper's bowl is taken as it touches it
+/// (`HopperBlockEntity.entityInside`). One that falls from above is within the hopper's own search,
+/// which reaches a block over it, before it touches anything.
+#[test]
+fn an_item_in_the_bowl_of_a_hopper_is_taken_by_touch() {
+    for (y, work, other) in
+        [(1.7, Work::HopperTouched, Work::HopperMoved), (3.5, Work::HopperMoved, Work::HopperTouched)]
+    {
+        let mut s = sim();
+        put(&mut s, at(0, 1, 0), "hopper[facing=down,enabled=true]");
+        s.measure(None);
+        s.summon_item([0.5, y, 0.5], [0.0; 3], "stone", 1, 1);
+        s.run(20);
+        let c = s.take_counts();
+        assert_eq!((of(&c, work, "hopper", at(0, 1, 0)), c.total(other)), (1, 0), "from {y}");
+        assert_eq!(c.ticks_when(true), 1);
+    }
+}
+
+/// `MinecartHopper.suckInItems` looks for items above the cart, unless a container is there, and
+/// then for items that touch it.
+#[test]
+fn a_hopper_minecart_searches_twice_in_the_open() {
+    for (above, searches) in [("air", 20), ("chest", 10)] {
+        let mut s = sim();
+        floor(&mut s);
+        put(&mut s, at(0, 2, 0), above);
+        s.summon_minecart("hopper_minecart", [0.5, 1.0, 0.5], [0.0; 3]).unwrap();
+        s.measure(None);
+        s.run(10);
+        let c = s.take_counts();
+        assert_eq!(of(&c, Work::HopperSearch, "hopper_minecart", at(0, 1, 0)), searches, "under {above}");
+    }
+}
+
+/// `LiquidBlock.onPlace` schedules water's tick for 5 game ticks on (`WaterFluid.getTickDelay`),
+/// and the water it spreads to ticks 5 after that.
+#[test]
+fn water_ticks_every_fifth_tick_as_it_spreads() {
+    let mut s = sim();
+    floor(&mut s);
+    let water = s.data().id_of(&BlockState::parse("water[level=0]").unwrap()).unwrap();
+    s.measure(None);
+    s.set(at(0, 1, 0), water);
+    s.run(9);
+    let c = s.take_counts();
+    assert_eq!((c.total(Work::FluidTick), of(&c, Work::FluidTick, "water", at(0, 1, 0))), (1, 1));
+    assert_eq!(c.peak(Work::FluidTick), Some((1, 5)));
+}
+
+/// `ServerLevel.tickChunk` picks `randomTickSpeed` blocks of each section that has any to tick.
+/// Lit redstone ore goes out at its first.
+#[test]
+fn a_section_gets_as_many_random_ticks_as_the_game_rule_says() {
+    let mut rules = sim().rules().clone();
+    rules.random_tick_speed = 3;
+    let mut s = Sim::new(data(), rules);
+    s.seed(1);
+    for (x, y, z) in (0..4096).map(|n| (n % 16, n / 256, n / 16 % 16)) {
+        put(&mut s, at(x, y, z), "redstone_ore[lit=true]");
+    }
+    s.measure(None);
+    s.run(1);
+    let c = s.take_counts();
+    assert_eq!((c.total(Work::RandomTick), c.total(Work::BlockChange)), (3, 3));
+    assert!(c.rows.iter().filter(|r| r.work == Work::RandomTick).all(|r| r.what == "redstone_ore"));
+}
+
+/// A block written as a load does is no work of the machine's, but it is light to spread.
+#[test]
+fn a_loaded_block_counts_for_its_light_only() {
+    let mut s = sim();
+    s.measure(None);
+    put(&mut s, at(0, 1, 0), "glowstone");
+    s.run(1);
+    let c = s.take_counts();
+    assert_eq!((c.total(Work::BlockChange), c.total(Work::LightCheck)), (0, 0));
+    assert!(c.total(Work::LightStep) > 0);
+}
