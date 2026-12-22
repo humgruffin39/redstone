@@ -182,3 +182,28 @@ fn a_steered_pig_steps_over_a_whole_block() {
         assert_eq!(t.pos(pig)[2], if crosses { 4.5 } else { 0.5 });
     }
 }
+
+/// `AbstractBoat.handleBubbleColumnEffect` acts where the boat is moved: 60 ticks over a rising
+/// column, the client of the player that steers it throws it up at 0.6. In `floatBoat` the water
+/// carries a resting boat's weight and leaves three quarters of its speed.
+#[test]
+fn a_bubble_column_throws_up_a_steered_boat() {
+    let mut t = T::new();
+    for x in -2..3 {
+        for z in -2..3 {
+            t.put((x, 0, z), "soul_sand");
+            for y in 1..4 {
+                t.put((x, y, z), "bubble_column[drag=false]");
+            }
+        }
+    }
+    let (b, p) = t.steered_boat([0.5, 3.6, 0.5]);
+    let mut most = 0.0f64;
+    for _ in 0..80 {
+        let y = t.pos(b)[1];
+        assert!(t.sim.paddle_boat(p));
+        most = most.max(t.pos(b)[1] - y);
+        t.sim.run(1);
+    }
+    assert!((most - 0.6 * 0.75).abs() < 1.0e-3, "{most}");
+}

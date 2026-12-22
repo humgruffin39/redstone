@@ -510,12 +510,16 @@ impl Sim {
             if down {
                 self.eject_passengers(i);
             }
-            // `handleBubbleColumnEffect`.
+            // `handleBubbleColumnEffect`, on the client of the player that steers it, if any. A
+            // column that drags down has just thrown that player out.
+            let steered = self.controlling_player(i).is_some();
             let v = &mut self.entities[i].vel;
             if down {
                 v[1] += -0.7;
-            } else {
+            } else if !steered {
                 v[1] = 0.6;
+            } else if let Some(h) = &mut self.boat_mut_at(i).helm {
+                h.lift(0.6);
             }
         }
         self.boat_mut_at(i).above_bubble = false;

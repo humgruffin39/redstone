@@ -25,6 +25,13 @@ pub(crate) struct Helm {
     last_yd: f64,
 }
 
+impl Helm {
+    /// Sets the vertical speed the client gives the boat.
+    pub(crate) fn lift(&mut self, vy: f64) {
+        self.vel[1] = vy;
+    }
+}
+
 fn moved(b: Aabb, d: V) -> Aabb {
     [b[0] + d[0], b[1] + d[1], b[2] + d[2], b[3] + d[0], b[4] + d[1], b[5] + d[2]]
 }
