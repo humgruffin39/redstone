@@ -206,11 +206,13 @@ pub(crate) struct Raids {
 impl Raids {
     /// `Raids.CODEC`: the raids of the map, without their raiders, who join again as they load,
     /// their celebrations and the place found for the next wave.
-    pub(crate) fn reload(&mut self, seeds: &mut LegacyRandom) {
+    pub(crate) fn reload(&mut self, mut seeds: Option<&mut LegacyRandom>) {
         for r in &mut self.all {
             r.leaders.clear();
             r.groups.clear();
-            r.random = LegacyRandom::new(seeds.next_long());
+            if let Some(seeds) = &mut seeds {
+                r.random = LegacyRandom::new(seeds.next_long());
+            }
             r.celebration_ticks = 0;
             r.wave_spawn_pos = None;
         }

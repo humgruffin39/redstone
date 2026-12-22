@@ -78,7 +78,7 @@ fn scheduled_ticks_go_on_with_the_time_they_had_left() {
         let mut s = line();
         let mut seen = changes(&mut s, stop);
         let left: Vec<i64> = s.scheduled().iter().map(|t| s.delay(t)).collect();
-        assert_eq!(s.restart(&Restart { seed: 9, order: 3, idle: 7 }), Forgotten::default());
+        assert_eq!(s.restart(&Restart { seed: Some(9), order: 3, idle: 7 }), Forgotten::default());
         // Time that passes with the chunk away does not count.
         assert_eq!(s.scheduled().iter().map(|t| s.delay(t)).collect::<Vec<_>>(), left);
         seen.extend(changes(&mut s, 60 - stop));
@@ -197,7 +197,7 @@ fn entities_go_on_with_their_ids_and_riders() {
         load(&mut s, "{id:\"item\",Pos:[5.5d,3d,5.5d],Age:40s,PickupDelay:20s,Item:{id:\"minecraft:stone\",count:2}}");
     s.run(3);
     let before = s.entity_data(cart).unwrap();
-    s.restart(&Restart { seed: 5, order: 1, idle: 0 });
+    s.restart(&Restart { seed: Some(5), order: 1, idle: 0 });
     assert_eq!(s.entity_type(item).as_deref(), Some("minecraft:item"));
     let tag = s.entity_data(item).unwrap();
     assert_eq!(path(&tag, &["Age"]), Some(&Nbt::Short(43)));

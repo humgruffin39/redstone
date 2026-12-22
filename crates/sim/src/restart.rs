@@ -26,8 +26,9 @@ use std::collections::BTreeSet;
 /// How a restart goes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Restart {
-    /// The new generators start from it, as [`Sim::seed`]; the world seed stays.
-    pub seed: u64,
+    /// The new generators start from it, as [`Sim::seed`]; the world seed stays. With none the
+    /// old ones go on, which the game never does, to see what else a restart changes.
+    pub seed: Option<u64>,
     /// The order the chunks load in: 0 by their coordinates, another number a shuffle.
     pub order: u64,
     /// Game ticks the server runs before it loads the chunks.
@@ -252,8 +253,10 @@ impl Sim {
     /// Everything a new `ServerLevel` begins without. Saved data, such as the clock, the border,
     /// the scoreboard and the loot tables' sequences, stays.
     fn forget_level(&mut self, how: &Restart) {
-        let seed = self.level_seed(how.seed);
-        self.start_generators(seed);
+        let seed = how.seed.map(|s| self.level_seed(s));
+        if let Some(seed) = seed {
+            self.start_generators(seed);
+        }
         self.bes = self.bes.emptied();
         self.events.clear();
         self.event_set.clear();
@@ -271,8 +274,8 @@ impl Sim {
         self.bells.clear();
         self.path_types = Default::default();
         self.structures.forget_unsaved();
-        self.custom_spawners.reload(mix(!seed));
-        self.raids.reload(&mut self.entity_seeds);
+        self.custom_spawners.reload(seed.map(|s| mix(!s)));
+        self.raids.reload(seed.map(|_| &mut self.entity_seeds));
         if let Some(f) = self.dragon_fight.as_mut() {
             f.reload();
         }
