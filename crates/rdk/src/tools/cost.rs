@@ -112,7 +112,8 @@ fn num(n: f64) -> String {
     match n {
         0.0 => "0".into(),
         n if n.abs() >= 100.0 => format!("{n:.0}"),
-        n if n.abs() >= 1.0 => format!("{n:.1}"),
+        // What three places would round to 1 is written as 1.0 too.
+        n if n.abs() >= 0.9995 => format!("{n:.1}"),
         n => format!("{n:.3}"),
     }
 }
