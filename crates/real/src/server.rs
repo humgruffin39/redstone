@@ -1,5 +1,5 @@
 use crate::instance::Instance;
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
@@ -106,15 +106,7 @@ impl Server {
     pub fn call(&mut self, op: &str, args: Value) -> Result<Value> {
         let id = self.next_id;
         self.next_id += 1;
-        let mut req = match args {
-            Value::Object(m) => m,
-            Value::Null => serde_json::Map::new(),
-            _ => return Err(anyhow!("request arguments must be an object")),
-        };
-        req.insert("id".into(), id.into());
-        req.insert("op".into(), op.into());
-        let mut line = serde_json::to_string(&req)?;
-        line.push('\n');
+        let line = request(id, op, args)?;
         self.stream.get_mut().write_all(line.as_bytes()).context("the server connection is closed")?;
         let mut reply = String::new();
         if self.stream.read_line(&mut reply)? == 0 {
@@ -153,6 +145,22 @@ impl Server {
     }
 }
 
+/// One request as a line. Its number and operation go beside the arguments, which therefore cannot
+/// have the same names.
+fn request(id: u64, op: &str, args: Value) -> Result<String> {
+    let mut req = match args {
+        Value::Object(m) => m,
+        Value::Null => serde_json::Map::new(),
+        _ => bail!("request arguments must be an object"),
+    };
+    for (name, value) in [("id", Value::from(id)), ("op", Value::from(op))] {
+        if req.insert(name.into(), value).is_some() {
+            bail!("`{op}` has an argument `{name}`, which is the request's own");
+        }
+    }
+    Ok(serde_json::to_string(&req)? + "\n")
+}
+
 impl Drop for Server {
     fn drop(&mut self) {
         self.shutdown();
@@ -168,4 +176,20 @@ pub fn tail(path: &std::path::Path, n: usize) -> String {
     let text = std::fs::read_to_string(path).unwrap_or_default();
     let lines: Vec<&str> = text.lines().collect();
     lines[lines.len().saturating_sub(n)..].join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An argument named as the request's number would be lost without a word.
+    #[test]
+    fn arguments_do_not_take_the_names_of_the_request() {
+        let line = request(12, "restore", json!({ "snapshot": 1 })).unwrap();
+        let sent: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(sent, json!({ "id": 12, "op": "restore", "snapshot": 1 }));
+        for args in [json!({ "id": 1 }), json!({ "op": "x" })] {
+            assert!(request(12, "restore", args).is_err());
+        }
+    }
 }

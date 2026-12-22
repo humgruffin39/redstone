@@ -69,7 +69,7 @@ pub struct Standing {
 
 impl Standing {
     pub fn new(server: &mut Server, area: Area) -> Result<Standing> {
-        let id = server.call("snapshot", json!({ "area": corners(area) }))?["id"].take();
+        let id = server.call("snapshot", json!({ "area": corners(area) }))?["snapshot"].take();
         Ok(Standing { area, id })
     }
 }
@@ -78,7 +78,7 @@ impl Rig for Standing {
     fn ready(&mut self, server: &mut Server, design: bool) -> Result<()> {
         server.call("clear", json!({ "area": corners(self.area) }))?;
         if design {
-            server.call("restore", json!({ "id": self.id }))?;
+            server.call("restore", json!({ "snapshot": self.id }))?;
         }
         Ok(())
     }

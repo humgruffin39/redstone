@@ -93,8 +93,8 @@ final class Ops {
             case "causes_take" -> Causes.take();
             case "scheduled" -> Snapshots.scheduled(J.area(req.get("area")));
             case "snapshot" -> Snapshots.take(J.area(req.get("area")));
-            case "restore" -> Snapshots.restore(req.get("id").getAsInt());
-            case "forget" -> Snapshots.forget(req.get("id").getAsInt());
+            case "restore" -> Snapshots.restore(req.get("snapshot").getAsInt());
+            case "forget" -> Snapshots.forget(req.get("snapshot").getAsInt());
             case "entities" -> entities(req);
             case "summon" -> summon(req);
             case "edit" -> edit(req);

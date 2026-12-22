@@ -3,7 +3,7 @@
 //! Nothing else should run on the machine meanwhile; each test prints what speaks against its times.
 
 use rdk_core::{Area, Pos};
-use rdk_real::timing::{Plan, Standing, Timing, measure};
+use rdk_real::timing::{Plan, Rig, Standing, Timing, measure};
 use rdk_real::{Instance, Profile, Server, home};
 use serde_json::{Value, json};
 
@@ -56,6 +56,19 @@ fn one_stone() -> Value {
 #[ignore]
 fn times_hoppers() {
     let mut server = server();
+    // A design is put back as it stood before each round, with what its containers hold.
+    let area = Area::new(Pos::new(0, 99, 0), Pos::new(1, 101, 1));
+    server
+        .call("set", json!({ "blocks": [[0, 100, 0, "hopper[facing=down]", one_stone()]], "update": false }))
+        .unwrap();
+    let mut rig = Standing::new(&mut server, area).unwrap();
+    let stands = |server: &mut Server| server.call("get", json!({ "area": [[0, 100, 0], [0, 100, 0]] })).unwrap();
+    let before = stands(&mut server);
+    rig.ready(&mut server, false).unwrap();
+    assert_ne!(stands(&mut server), before);
+    rig.ready(&mut server, true).unwrap();
+    assert_eq!(stands(&mut server), before);
+
     let nothing = time(&mut server, "nothing", |_| None);
     assert!(!nothing.notes.iter().any(|n| n.contains("did not fit")), "{:?}", nothing.notes);
     assert!(nothing.singles.iter().all(|s| s.pos.is_none()), "{:?}", nothing.singles);

@@ -57,7 +57,8 @@ final class Snapshots {
         SAVED.put(id, new Snapshot(box, states, bes, entities,
             pending(level.getBlockTicks(), box), pending(level.getFluidTicks(), box), level.getGameTime()));
         JsonObject o = new JsonObject();
-        o.addProperty("id", id);
+        // "id" is the request's own number, so a snapshot goes by another name.
+        o.addProperty("snapshot", id);
         return o;
     }
 

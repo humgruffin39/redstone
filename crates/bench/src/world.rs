@@ -921,7 +921,7 @@ impl<'a> World<'a> {
                     bail!("the bench of the real game saves one dimension, and this world has them all");
                 }
                 let r = server.call("snapshot", json!({ "area": area_list(area, Pos::ZERO) }))?;
-                Saved::Game(r["id"].as_u64().context("no id in snapshot")?)
+                Saved::Game(r["snapshot"].as_u64().context("the snapshot has no number")?)
             }
             Side::Sim { sim, player, opener, .. } => {
                 Saved::Sim { sim: sim.clone(), player: *player, opener: *opener, seen: self.seen.clone() }
@@ -933,7 +933,7 @@ impl<'a> World<'a> {
     pub fn restore(&mut self, saved: &Saved) -> Result<()> {
         match (&mut self.side, saved) {
             (Side::Game { server, .. }, Saved::Game(id)) => {
-                server.call("restore", json!({ "id": id }))?;
+                server.call("restore", json!({ "snapshot": id }))?;
             }
             (Side::Sim { sim, player, opener, .. }, Saved::Sim { sim: s, player: p, opener: o, seen }) => {
                 self.seen = seen.clone();
