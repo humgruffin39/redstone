@@ -344,8 +344,7 @@ impl Sim {
         if roll && !wet && self.can_see_sky(eye) {
             let slot = self.mob_kind(i).sun_protection_slot();
             if let Some(st) = self.living(i).item(slot) {
-                let max = self.p.data.item(&st.item).map_or(0, |it| it.max_damage);
-                if max > 0 && !st.components.as_deref().is_some_and(|c| c.contains("minecraft:unbreakable")) {
+                if crate::mob::equipment::damageable(self, st) {
                     // RANDOM: `sunBlocker.hurtAndBreak(this.random.nextInt(2), this, slot)`.
                     let amount = self.entities[i].random.next_int(2);
                     self.mob_hurt_equipment(i, slot, amount);

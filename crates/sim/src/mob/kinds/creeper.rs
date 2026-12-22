@@ -179,7 +179,7 @@ impl MobKind for Creeper {
         }
         let uid = sim.entities[i].uid;
         sim.creeper_ignite(uid);
-        if sim.p.data.item(&st.item).is_some_and(|it| it.max_damage > 0) {
+        if crate::mob::equipment::damageable(sim, &st) {
             sim.player_hurt_held(player, hand, 1);
         } else {
             sim.player_consume(player, hand, 1);

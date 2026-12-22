@@ -205,7 +205,7 @@ impl Sim {
 
     /// `ItemStack.isStackable`.
     pub(crate) fn stackable(&self, st: &Stack) -> bool {
-        st.max > 1 && !(crate::mob::equipment::damageable(self, st) && crate::mob::equipment::damage_value(st) > 0)
+        st.max > 1 && !(crate::mob::equipment::damageable(self, st) && self.damage_value(st) > 0)
     }
 
     /// `hasRemainingSpaceForItem`.
@@ -264,7 +264,7 @@ impl Sim {
             return false;
         }
         let creative = self.is_creative(i);
-        let damaged = crate::mob::equipment::damageable(self, st) && crate::mob::equipment::damage_value(st) > 0;
+        let damaged = crate::mob::equipment::damageable(self, st) && self.damage_value(st) > 0;
         if damaged {
             if let Some(slot) = self.inv_free_slot(i) {
                 self.inv_set(i, slot, Some(st.clone()));
@@ -543,7 +543,7 @@ impl Sim {
         let mut picks = Vec::new();
         for slot in Slot::ALL {
             let Some(st) = self.living(i).item(slot) else { continue };
-            if !(crate::mob::equipment::damageable(self, st) && crate::mob::equipment::damage_value(st) > 0) {
+            if !(crate::mob::equipment::damageable(self, st) && self.damage_value(st) > 0) {
                 continue;
             }
             for (id, _) in crate::enchant::item_enchantments(Some(st)) {
@@ -561,9 +561,9 @@ impl Sim {
         let mut st = self.living(i).item(slot).cloned().expect("a damaged item");
         let at = self.entities[i].pos;
         let worth = self.ench_repair_from_xp(&st, amount, at);
-        let damage = crate::mob::equipment::damage_value(&st);
+        let damage = self.damage_value(&st);
         let repair = worth.min(damage);
-        crate::mob::equipment::set_damage_value(&mut st, damage - repair);
+        self.set_damage_value(&mut st, damage - repair);
         self.living_mut(i).equipment[slot as usize] = Some(st);
         if repair > 0 {
             let remaining = amount - repair * amount / worth;

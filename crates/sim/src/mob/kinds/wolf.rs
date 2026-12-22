@@ -20,7 +20,6 @@ use crate::mob::{EntityFilter, MobExt, MobKind, MobOptions, SpawnReason};
 use crate::path::PathType;
 use crate::vibration::GameEvent;
 use crate::world::Stack;
-use rdk_core::nbt::{Nbt, from_snbt, to_snbt};
 use std::any::Any;
 
 /// `Wolf`'s own state.
@@ -142,43 +141,17 @@ pub(crate) fn mixed_color(sim: &mut Sim, a: &str, b: &str) -> String {
     made.to_string()
 }
 
-/// An item's `DAMAGE` component.
-pub(crate) fn item_damage(st: &Stack) -> i32 {
-    match st.components.as_deref().map(from_snbt) {
-        Some(Ok(Nbt::Compound(m))) => match m.get("minecraft:damage") {
-            Some(Nbt::Int(n)) => *n,
-            _ => 0,
-        },
-        _ => 0,
-    }
-}
-
-/// `ItemStack.setDamageValue`.
-pub(crate) fn set_item_damage(st: &mut Stack, damage: i32) {
-    let mut comps = match st.components.as_deref().map(from_snbt) {
-        Some(Ok(Nbt::Compound(m))) => m,
-        _ => Default::default(),
-    };
-    if damage == 0 {
-        comps.remove("minecraft:damage");
-    } else {
-        comps.insert("minecraft:damage".to_string(), Nbt::Int(damage));
-    }
-    st.components = if comps.is_empty() { None } else { Some(to_snbt(&Nbt::Compound(comps))) };
-}
-
 impl Sim {
-    /// `Wolf.applyTamingSideEffects`: 40 health when tame, 8 when not.
+    /// `Wolf.applyTamingSideEffects`: 40 health when tame, 8 when not. More health than that is
+    /// cut at the end of its next tick (`refreshDirtyAttributes`), not here.
     pub(crate) fn wolf_taming_side_effects(&mut self, i: usize) {
         let tame = self.is_tame(i);
         let l = self.living_mut(i);
         if tame {
             l.attributes.set_base("minecraft:max_health", 40.0);
-            self.refresh_dirty_attributes(i);
-            self.living_mut(i).set_health(40.0);
+            l.set_health(40.0);
         } else {
             l.attributes.set_base("minecraft:max_health", 8.0);
-            self.refresh_dirty_attributes(i);
         }
     }
 
@@ -359,7 +332,7 @@ impl MobKind for Wolf {
             return false;
         }
         let Some(mut st) = sim.living(i).item(Slot::Body).cloned() else { return false };
-        let max = sim.p.data.item(&st.item).map_or(0, |it| it.max_damage);
+        let max = sim.max_damage(&st);
         // `hurtAndBreak(Mth.ceil(damage), this, BODY)`: through its enchantments first.
         let at = sim.entities[i].pos;
         let change = if crate::mob::equipment::damageable(sim, &st) && damage.ceil() as i32 > 0 {
@@ -370,12 +343,12 @@ impl MobKind for Wolf {
         if change == 0 {
             return true;
         }
-        let d = (item_damage(&st) + change).min(max.max(0));
+        let d = (sim.damage_value(&st) + change).min(max);
         if max > 0 && d >= max {
             sim.equipped_item_broken(i, Slot::Body, &st);
             sim.living_mut(i).equipment[Slot::Body as usize] = None;
         } else {
-            set_item_damage(&mut st, d);
+            sim.set_damage_value(&mut st, d);
             sim.living_mut(i).equipment[Slot::Body as usize] = Some(st);
         }
         // The crack sound and scute particles when it cracks further draw nothing here.
@@ -412,7 +385,8 @@ impl MobKind for Wolf {
                 if let (Some(s), Some(mut a)) = (&st, armor)
                     && sim.mob(i).sitting
                     && owned
-                    && item_damage(&a) > 0
+                    && crate::mob::equipment::damageable(sim, &a)
+                    && sim.damage_value(&a) > 0
                     && item_in_tag(sim, s, "minecraft:repairs_wolf_armor")
                 {
                     // `itemStack.shrink(1)`, even in creative.
@@ -423,10 +397,10 @@ impl MobKind for Wolf {
                             l.equipment[hand as usize] = None;
                         }
                     }
-                    let max = sim.p.data.item(&a.item).map_or(0, |it| it.max_damage);
+                    let max = sim.max_damage(&a);
                     let unit = (max as f32 * 0.125) as i32;
-                    let d = (item_damage(&a) - unit).max(0);
-                    set_item_damage(&mut a, d);
+                    let d = sim.damage_value(&a) - unit;
+                    sim.set_damage_value(&mut a, d);
                     sim.living_mut(i).equipment[Slot::Body as usize] = Some(a);
                     return true;
                 }

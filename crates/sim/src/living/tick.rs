@@ -208,8 +208,7 @@ impl Sim {
         for (slot, _, now) in &changed {
             let Some(st) = now else { continue };
             // `isBroken`: worn down to its most.
-            let max = self.p.data.item(&st.item).map_or(0, |d| d.max_damage);
-            if max > 0 && crate::mob::equipment::damage_value(st) >= max {
+            if crate::mob::equipment::damageable(self, st) && self.damage_value(st) >= self.max_damage(st) {
                 continue;
             }
             for (attr, id, amount, op) in self.item_modifiers(st, *slot) {

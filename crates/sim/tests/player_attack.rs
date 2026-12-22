@@ -83,6 +83,28 @@ fn a_sword_hits_hard_and_sweeps() {
     assert_eq!(damage_value(sim.living_by_id(p).unwrap().item(Slot::MainHand).unwrap()), 1);
 }
 
+/// `ItemStack.getMaxDamage` is the stack's own `MAX_DAMAGE` before its item's, and one with the
+/// component taken off does not wear at all.
+#[test]
+fn a_sword_wears_out_at_its_own_most_damage() {
+    for (components, after) in [
+        (r#"{"minecraft:max_damage":2}"#, [Some(1), None]),
+        (r#"{"minecraft:max_damage":2,"minecraft:damage":1}"#, [None, None]),
+        (r#"{"!minecraft:max_damage":{}}"#, [Some(0), Some(0)]),
+    ] {
+        let mut sim = sim();
+        let st = Stack { components: Some(components.into()), ..sword() };
+        let p = sim.add_player([0.5, 1.0, 0.5], &PlayerOptions { main_hand: Some(st), ..Default::default() });
+        let a = cow(&mut sim, [2.5, 1.0, 0.5]);
+        for want in after {
+            sim.run(20);
+            sim.player_attack(p, a);
+            let held = sim.living_by_id(p).unwrap().item(Slot::MainHand).filter(|s| s.count > 0).map(damage_value);
+            assert_eq!(held, want, "{components}");
+        }
+    }
+}
+
 /// A hit at half strength is no sweep, and the sword's strength counts from when it came into
 /// the hand.
 #[test]

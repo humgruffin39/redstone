@@ -119,19 +119,10 @@ fn set_components(st: &mut Stack, comps: std::collections::HashMap<String, Nbt>)
     st.components = if comps.is_empty() { None } else { Some(to_snbt(&Nbt::Compound(comps.into_iter().collect()))) };
 }
 
-/// `ItemStack.getDamageValue`.
+/// The `DAMAGE` component of a stack, 0 with none: `getDamageValue` of one no more worn than it
+/// can be.
 pub fn damage_value(st: &Stack) -> i32 {
-    match components(st).get("minecraft:damage") {
-        Some(Nbt::Int(n)) => *n,
-        _ => 0,
-    }
-}
-
-/// `ItemStack.setDamageValue`.
-pub fn set_damage_value(st: &mut Stack, damage: i32) {
-    let mut c = components(st);
-    c.insert("minecraft:damage".into(), Nbt::Int(damage.max(0)));
-    set_components(st, c);
+    components(st).get("minecraft:damage").and_then(crate::spawner::nbt_int).unwrap_or(0)
 }
 
 /// The number of enchantments on a stack, for `canReplaceEqualItem`.
@@ -142,9 +133,12 @@ fn enchantment_count(st: &Stack) -> usize {
     }
 }
 
-/// `ItemStack.isDamageableItem`: it has a most damage and is not unbreakable.
+/// `ItemStack.isDamageableItem`: it has a most damage and a damage, its own or its item's, and is
+/// not unbreakable.
 pub(crate) fn damageable(sim: &Sim, st: &Stack) -> bool {
-    sim.p.data.item(&st.item).is_some_and(|i| i.max_damage > 0) && !components(st).contains_key("minecraft:unbreakable")
+    let c = components(st);
+    let wears = sim.p.data.item(&st.item).is_some_and(|i| i.max_damage > 0) && !c.contains_key("!minecraft:damage");
+    sim.max_damage(st) > 0 && (wears || c.contains_key("minecraft:damage")) && !c.contains_key("minecraft:unbreakable")
 }
 
 /// The slot an item's `EQUIPPABLE` component names, from the gear table; `None` for an item
@@ -157,6 +151,35 @@ pub(crate) fn equippable_slot(item: &str) -> Option<Slot> {
 }
 
 impl Sim {
+    /// `ItemStack.getMaxDamage`: the stack's own `MAX_DAMAGE`, or its item's.
+    pub(crate) fn max_damage(&self, st: &Stack) -> i32 {
+        let c = components(st);
+        match c.get("minecraft:max_damage").and_then(crate::spawner::nbt_int) {
+            Some(n) => n,
+            None if c.contains_key("!minecraft:max_damage") => 0,
+            None => self.p.data.item(&st.item).map_or(0, |it| it.max_damage),
+        }
+    }
+
+    /// `ItemStack.getDamageValue`: never more than the most.
+    pub(crate) fn damage_value(&self, st: &Stack) -> i32 {
+        damage_value(st).clamp(0, self.max_damage(st))
+    }
+
+    /// `ItemStack.setDamageValue`. The item's own value, 0 for one that wears, is no component of
+    /// the stack.
+    pub(crate) fn set_damage_value(&self, st: &mut Stack, damage: i32) {
+        let damage = damage.clamp(0, self.max_damage(st));
+        let mut c = components(st);
+        c.remove("!minecraft:damage");
+        if damage == 0 && self.p.data.item(&st.item).is_some_and(|i| i.max_damage > 0) {
+            c.remove("minecraft:damage");
+        } else {
+            c.insert("minecraft:damage".into(), Nbt::Int(damage));
+        }
+        set_components(st, c);
+    }
+
     /// `Equippable.canBeEquippedBy`: the entity types an item's `allowedEntities` names, hard-coded
     /// from `Items` and `Equippable`; any type for the rest.
     pub(crate) fn equippable_allows(&self, st: &Stack, i: usize) -> bool {
@@ -476,12 +499,12 @@ impl Sim {
                 continue;
             }
             if !preserve && damageable(self, &st) {
-                let max = self.p.data.item(&st.item).map_or(0, |it| it.max_damage);
+                let max = self.max_damage(&st);
                 let r = &mut self.entities[i].random;
                 // RANDOM: `random.nextInt(1 + random.nextInt(Math.max(max - 3, 1)))`, inner first.
                 let inner = r.next_int((max - 3).max(1));
                 let worn = r.next_int(1 + inner);
-                set_damage_value(&mut st, max - worn);
+                self.set_damage_value(&mut st, max - worn);
             }
             let at = self.entities[i].pos;
             self.spawn_item(at, st, 10);
@@ -506,9 +529,9 @@ impl Sim {
         if amount == 0 {
             return;
         }
-        let max = self.p.data.item(&st.item).map_or(0, |it| it.max_damage);
-        let d = (damage_value(st) + amount).clamp(0, max);
-        set_damage_value(st, d);
+        let max = self.max_damage(&st);
+        let d = (self.damage_value(st) + amount).clamp(0, max);
+        self.set_damage_value(st, d);
         if d >= max {
             st.count = st.count.saturating_sub(1);
         }
@@ -539,9 +562,9 @@ impl Sim {
         if amount == 0 {
             return;
         }
-        let max = self.p.data.item(&st.item).map_or(0, |it| it.max_damage);
-        let d = (damage_value(&st) + amount).clamp(0, max);
-        set_damage_value(&mut st, d);
+        let max = self.max_damage(&st);
+        let d = (self.damage_value(&st) + amount).clamp(0, max);
+        self.set_damage_value(&mut st, d);
         if d >= max {
             // `isBroken`: the stack shrinks; `onEquippedItemBroken` tells clients and stops the
             // broken item's modifiers and location based enchantment effects.
@@ -662,7 +685,7 @@ impl Sim {
         if n != c {
             return n > c;
         }
-        let (nd, cd) = (damage_value(new), damage_value(current));
+        let (nd, cd) = (self.damage_value(new), self.damage_value(current));
         if nd != cd {
             return nd < cd;
         }

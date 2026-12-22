@@ -6,7 +6,7 @@ use crate::Sim;
 use crate::enchant::{Rng, enchantments_in, set_enchantment_levels, upgrade_enchantments};
 use crate::loot::{component, remove_component, set_component};
 use crate::menu::Kind;
-use crate::mob::equipment::{damage_value, damageable, set_damage_value};
+use crate::mob::equipment::damageable;
 use crate::mob::inventory::same_item_same_components;
 use crate::vibration::center;
 use crate::world::Stack;
@@ -145,10 +145,6 @@ fn bookshelf_offsets() -> impl Iterator<Item = (i32, i32, i32)> {
         .filter(|&(x, _, z): &(i32, i32, i32)| x.abs() == 2 || z.abs() == 2)
 }
 
-/// The components that `Item.getName` names some items after.
-const NAMED_AFTER: [&str; 4] =
-    ["minecraft:potion_contents", "minecraft:profile", "minecraft:base_color", "minecraft:lodestone_tracker"];
-
 impl Sim {
     fn bench_menu(&mut self, i: usize) -> &mut Bench {
         &mut self.menu_mut(i).expect("a player").bench
@@ -176,13 +172,6 @@ impl Sim {
             Some(v) => v.get("items").is_some_and(|items| self.stack_is(with, items)),
             None if self.p.data.has_component_defaults("minecraft:repairable") => false,
             None => repair_tag(&st.item).is_some_and(|t| self.stack_is(with, &Value::from(t))),
-        }
-    }
-
-    fn max_damage(&self, st: &Stack) -> i32 {
-        match component(st, "minecraft:max_damage") {
-            Some(Nbt::Int(n)) => n,
-            _ => self.p.data.item(&st.item).map_or(0, |it| it.max_damage),
         }
     }
 
@@ -454,14 +443,14 @@ impl Sim {
         let using_book = addition.item == "minecraft:enchanted_book" || component(addition, STORED).is_some();
         let (wears, most) = (damageable(self, result), self.max_damage(result));
         if wears && self.valid_repair_item(input, addition) {
-            let mut repair = damage_value(result).min(most / 4);
+            let mut repair = self.damage_value(result).min(most / 4);
             if repair <= 0 {
                 return None;
             }
             let mut count = 0;
             while repair > 0 && count < addition.count {
-                let damage = damage_value(result) - repair;
-                set_damage_value(result, damage);
+                let damage = self.damage_value(result) - repair;
+                self.set_damage_value(result, damage);
                 price += 1;
                 repair = damage.min(most / 4);
                 count += 1;
@@ -473,11 +462,11 @@ impl Sim {
             return None;
         }
         if wears && !using_book {
-            let left = most - damage_value(input);
-            let added = self.max_damage(addition) - damage_value(addition) + most * 12 / 100;
+            let left = most - self.damage_value(input);
+            let added = self.max_damage(addition) - self.damage_value(addition) + most * 12 / 100;
             let damage = (most - (left + added)).max(0);
-            if damage < damage_value(result) {
-                set_damage_value(result, damage);
+            if damage < self.damage_value(result) {
+                self.set_damage_value(result, damage);
                 price += 2;
             }
         }
@@ -522,23 +511,80 @@ impl Sim {
 
     /// `ItemStack.getItemName`, or nothing where the simulator cannot tell.
     pub(crate) fn own_name(&self, st: &Stack) -> Option<String> {
+        if let Some((key, with)) = self.component_name_key(st) {
+            let names = &self.p.data.component_names;
+            // A key without a translation is its own text.
+            let text = names.get(&key).cloned().or_else(|| (!names.is_empty()).then_some(key))?;
+            return Some(match with {
+                Some(name) => text.replacen("%1$s", &name, 1).replacen("%s", &name, 1),
+                None => text,
+            });
+        }
         if let Some(own) = component(st, "minecraft:item_name") {
             return Some(text(&own));
         }
-        let plain = !NAMED_AFTER.iter().any(|k| component(st, k).is_some());
-        self.p.data.item(&st.item).filter(|_| plain)?.name.clone()
+        self.p.data.item(&st.item)?.name.clone()
+    }
+
+    /// The translation key that `Item.getName` of a potion, a tipped arrow, a player's head, a
+    /// shield or a compass takes from its component, with what goes in it. None without one, where
+    /// the item goes by its `ITEM_NAME`.
+    fn component_name_key(&self, st: &Stack) -> Option<(String, Option<String>)> {
+        let id = st.item.strip_prefix("minecraft:")?;
+        let word = |v: Option<&Nbt>| match v {
+            Some(Nbt::String(s)) => Some(s.to_string()),
+            _ => None,
+        };
+        match id {
+            "potion" | "splash_potion" | "lingering_potion" | "tipped_arrow" => {
+                let named = component(st, "minecraft:item_name").is_some();
+                if component(st, "!minecraft:potion_contents").is_some() {
+                    return (!named).then(|| (format!("item.minecraft.{id}"), None));
+                }
+                // The item's own has no potion, and the game data has that name as the item's.
+                let contents = component(st, "minecraft:potion_contents")
+                    .or_else(|| named.then(|| Nbt::Compound(Default::default())))?;
+                let (custom, potion) = match &contents {
+                    Nbt::Compound(m) => (word(m.get("custom_name")), word(m.get("potion"))),
+                    other => (None, word(Some(other))),
+                };
+                let potion = potion.map(|p| if p.contains(':') { p } else { format!("minecraft:{p}") });
+                let suffix = match (custom, potion) {
+                    (Some(name), _) => name,
+                    (None, Some(p)) => {
+                        self.p.data.potion_names.get(&p).cloned().unwrap_or_else(|| p.replacen("minecraft:", "", 1))
+                    }
+                    (None, None) => "empty".to_string(),
+                };
+                Some((format!("item.minecraft.{id}.effect.{suffix}"), None))
+            }
+            "player_head" => {
+                let name = match component(st, "minecraft:profile")? {
+                    Nbt::Compound(m) => word(m.get("name")),
+                    other => word(Some(&other)),
+                };
+                Some(("block.minecraft.player_head.named".to_string(), Some(name?)))
+            }
+            "shield" => {
+                let color = word(component(st, "minecraft:base_color").as_ref())?;
+                Some((format!("item.minecraft.shield.{color}"), None))
+            }
+            "compass" => {
+                component(st, "minecraft:lodestone_tracker")?;
+                Some(("item.minecraft.lodestone_compass".to_string(), None))
+            }
+            _ => None,
+        }
     }
 
     /// Whether `name` is what a stack without a custom name is called (`getHoverName`). Noted
-    /// where the simulator cannot tell: game data without the names, and the items named after
-    /// their components (`Item.getName`: potions, tipped arrows, heads, shields and compasses).
+    /// where game data without the names leaves the simulator unable to tell.
     fn is_own_name(&mut self, i: usize, st: &Stack, name: &str) -> bool {
         if let Some(own) = self.own_name(st) {
             return own == name;
         }
-        let plain = !NAMED_AFTER.iter().any(|k| component(st, k).is_some());
         let id = st.item.split(':').next_back().unwrap_or("").replace('_', " ");
-        if !plain || id.eq_ignore_ascii_case(name) {
+        if self.component_name_key(st).is_some() || id.eq_ignore_ascii_case(name) {
             let at = self.entities[i].block_pos();
             self.note(at, "an anvil may take this name for the item's own, which the simulator cannot tell");
         }
@@ -612,13 +658,13 @@ impl Sim {
         }
         let (most_a, most_b) = (self.max_damage(a), self.max_damage(b));
         let most = most_a.max(most_b);
-        let left = most_a - damage_value(a) + most_b - damage_value(b) + most * 5 / 100;
+        let left = most_a - self.damage_value(a) + most_b - self.damage_value(b) + most * 5 / 100;
         let mut out = Stack { count: 1, ..a.clone() };
         if damageable(self, a) {
             if most != self.p.data.item(&a.item).map_or(0, |it| it.max_damage) {
                 set_component(&mut out, "minecraft:max_damage", Nbt::Int(most));
             }
-            set_damage_value(&mut out, (most - left).max(0));
+            self.set_damage_value(&mut out, (most - left).max(0));
         } else {
             if a.max < 2 || !same_item_same_components(a, b) {
                 return None;

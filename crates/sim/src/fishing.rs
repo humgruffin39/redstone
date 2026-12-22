@@ -489,7 +489,7 @@ impl Sim {
             if self.living(i).item(hand).is_none() {
                 // `hurtAndConvertOnBreak`: a rod with the stick's components, but no wear.
                 let mut rod = Stack { item: ROD.to_string(), count: 1, ..held.clone() };
-                crate::mob::equipment::set_damage_value(&mut rod, 0);
+                self.set_damage_value(&mut rod, 0);
                 self.living_mut(i).equipment[hand as usize] = Some(rod);
             }
         }

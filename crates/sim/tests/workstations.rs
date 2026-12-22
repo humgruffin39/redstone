@@ -519,6 +519,43 @@ fn an_items_own_name_is_no_new_name() {
     }
 }
 
+/// `Item.getName` of potions, tipped arrows, shields, heads and compasses goes by a component,
+/// ahead of the item's `ITEM_NAME`.
+#[test]
+fn an_item_named_after_its_component_keeps_that_name() {
+    let mut d = read();
+    d.potion_names = [("minecraft:long_swiftness".to_string(), "swiftness".to_string())].into();
+    d.component_names = [
+        ("item.minecraft.splash_potion.effect.swiftness", "Splash Potion of Swiftness"),
+        ("item.minecraft.tipped_arrow.effect.empty", "Uncraftable Tipped Arrow"),
+        ("item.minecraft.shield.lime", "Lime Shield"),
+        ("block.minecraft.player_head.named", "%s's Head"),
+        ("item.minecraft.lodestone_compass", "Lodestone Compass"),
+    ]
+    .map(|(k, v)| (k.to_string(), v.to_string()))
+    .into();
+    let d = Arc::new(d);
+    for (item, components, name) in [
+        ("splash_potion", r#"{"minecraft:potion_contents":{potion:"minecraft:long_swiftness"}}"#, "Splash Potion of Swiftness"),
+        ("splash_potion", r#"{"minecraft:potion_contents":{custom_name:"odd"}}"#, "item.minecraft.splash_potion.effect.odd"),
+        ("tipped_arrow", r#"{"minecraft:potion_contents":{},"minecraft:item_name":"Dart"}"#, "Uncraftable Tipped Arrow"),
+        ("shield", r#"{"minecraft:base_color":"lime"}"#, "Lime Shield"),
+        ("player_head", r#"{"minecraft:profile":{name:"Alex"}}"#, "Alex's Head"),
+        ("compass", r#"{"minecraft:lodestone_tracker":{}}"#, "Lodestone Compass"),
+        ("stone", r#"{"minecraft:profile":{name:"Alex"},"minecraft:item_name":"Rock"}"#, "Rock"),
+    ] {
+        let mut sim = sim_with(d.clone());
+        let p = open(&mut sim, "anvil", true, &[]);
+        give(&mut sim, p, 0, item, 1, components);
+        sim.player_click(p, 30, 0, Input::QuickMove);
+        sim.player_rename_item(p, name);
+        assert_eq!(at(&sim, p, 2).1, 0, "{name}");
+        sim.player_rename_item(p, "Other");
+        assert_eq!(at(&sim, p, 2).1, 1, "{name}");
+        nothing_missing(&sim);
+    }
+}
+
 /// `REPAIRABLE`, `DYE` and `PROVIDES_BANNER_PATTERNS` of the items as dumped are taken as they
 /// are, and an item without one has none.
 #[test]

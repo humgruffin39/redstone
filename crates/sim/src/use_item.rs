@@ -528,8 +528,8 @@ impl Sim {
 
     /// `ItemStack.nextDamageWillBreak`.
     pub(crate) fn next_damage_will_break(&self, st: &Stack) -> bool {
-        let max = self.p.data.item(&st.item).map_or(0, |it| it.max_damage);
-        crate::mob::equipment::damageable(self, st) && crate::mob::equipment::damage_value(st) >= max - 1
+        let max = self.max_damage(&st);
+        crate::mob::equipment::damageable(self, st) && self.damage_value(st) >= max - 1
     }
 
     /// `EnchantmentHelper.getTridentSpinAttackStrength` (riptide).
@@ -554,10 +554,10 @@ impl Sim {
         let at = self.entities[i].pos;
         let wears = crate::mob::equipment::damageable(self, held) && !self.is_creative(i);
         let amount = if wears { self.ench_durability_change(held, 1, at) } else { 0 };
-        let max = self.p.data.item(&held.item).map_or(0, |it| it.max_damage);
+        let max = self.max_damage(&held);
         if amount != 0 {
-            let d = (crate::mob::equipment::damage_value(held) + amount).min(max - 1);
-            crate::mob::equipment::set_damage_value(&mut worn, d);
+            let d = (self.damage_value(held) + amount).min(max - 1);
+            self.set_damage_value(&mut worn, d);
             self.living_mut(i).equipment[hand as usize] = Some(worn.clone());
         }
         if spin == 0.0 {

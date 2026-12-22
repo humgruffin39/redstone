@@ -1416,7 +1416,7 @@ impl Sim {
             Held::Loose(st) => Some(st.clone()),
         };
         let Some(mut st) = st.filter(|s| s.count > 0) else { return };
-        let max = self.p.data.item(&st.item).map_or(0, |i| i.max_damage);
+        let max = self.max_damage(&st);
         // `has(MAX_DAMAGE) && has(DAMAGE)`.
         if max <= 0 || !crate::mob::equipment::damageable(self, &st) {
             return;
@@ -1430,8 +1430,8 @@ impl Sim {
         if amount == 0 {
             return;
         }
-        let d = (crate::mob::equipment::damage_value(&st) + amount).clamp(0, max);
-        crate::mob::equipment::set_damage_value(&mut st, d);
+        let d = (self.damage_value(&st) + amount).clamp(0, max);
+        self.set_damage_value(&mut st, d);
         if d >= max {
             st.count -= 1;
         }

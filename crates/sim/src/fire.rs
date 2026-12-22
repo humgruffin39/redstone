@@ -9,7 +9,6 @@ use crate::level::flag;
 use crate::vibration::{Context, GameEvent};
 use crate::world::Stack;
 use rdk_core::data::StateId;
-use rdk_core::nbt::{Nbt, from_snbt, to_snbt};
 use rdk_core::{Axis, Dir, Pos};
 
 impl Sim {
@@ -290,33 +289,8 @@ impl Sim {
     }
 
     /// `ItemStack.hurtAndBreak` by one: the damage goes up, and the item breaks at its most.
-    fn wear(&mut self, pos: Pos, st: Stack) -> Option<Stack> {
-        let max = self.p.data.item(&st.item).map_or(0, |i| i.max_damage);
-        if max <= 0 {
-            return Some(st);
-        }
-        let mut comps = match st.components.as_deref().map(from_snbt) {
-            Some(Ok(Nbt::Compound(m))) => m,
-            _ => Default::default(),
-        };
-        if !crate::mob::equipment::damageable(self, &st) {
-            return Some(st);
-        }
-        // `processDurabilityChange`: unbreaking may spare it, on the level's generator.
-        let c = [pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5];
-        let change = self.ench_durability_change(&st, 1, c);
-        if change == 0 {
-            return Some(st);
-        }
-        let damage = (match comps.get("minecraft:damage") {
-            Some(Nbt::Int(n)) => *n,
-            _ => 0,
-        } + change)
-            .min(max);
-        if damage >= max {
-            return (st.count > 1).then(|| Stack { count: st.count - 1, ..st });
-        }
-        comps.insert("minecraft:damage".to_string(), Nbt::Int(damage));
-        Some(Stack { components: Some(to_snbt(&Nbt::Compound(comps))), ..st })
+    fn wear(&mut self, pos: Pos, mut st: Stack) -> Option<Stack> {
+        self.hurt_and_break_unowned(&mut st, 1, pos);
+        (st.count > 0).then_some(st)
     }
 }

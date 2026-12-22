@@ -491,19 +491,15 @@ impl Sim {
                 if empty || !crate::mob::equipment::damageable(self, st) {
                     return;
                 }
-                let max = self.p.data.item(&st.item).map_or(0, |i| i.max_damage);
-                let max = component(st, "minecraft:max_damage").as_ref().and_then(nbt_int).unwrap_or(max);
+                let max = self.max_damage(st);
                 let base = if flag_of("add") == Some(true) {
-                    1.0 - crate::mob::equipment::damage_value(st).clamp(0, max) as f32 / max as f32
+                    1.0 - self.damage_value(st).clamp(0, max) as f32 / max as f32
                 } else {
                     0.0
                 };
                 let value = f.get("damage").map_or(0.0, |v| self.context_float(v, cx));
                 let share = 1.0 - (value + base).clamp(0.0, 1.0);
-                match ((share * max as f32).floor() as i32).clamp(0, max) {
-                    0 => remove_component(st, "minecraft:damage"),
-                    n => set_component(st, "minecraft:damage", Nbt::Int(n)),
-                }
+                self.set_damage_value(st, (share * max as f32).floor() as i32);
             }
             // `SmeltItemFunction`: a smelting recipe's result for the whole stack, up to its size.
             "furnace_smelt" => {
