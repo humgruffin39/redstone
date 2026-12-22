@@ -648,10 +648,8 @@ impl MobKind for Enderman {
         let p = sim.entities[i].block_pos();
         let special = sim.special_multiplier(p);
         sim.ench_from_provider(&mut tool, "minecraft:enderman_loot_drop", special, crate::enchant::Rng::Entity(i), p);
-        // `ORIGIN` is its position; the block position under it stands in.
-        let params =
-            LootParams { tool: Some(tool), entity: true, state: None, ..LootParams::block(sim.entities[i].block_pos(), carried) };
         let at = sim.entities[i].pos;
+        let params = LootParams { tool: Some(tool), entity: true, this: Some(i), at: Some(at), ..LootParams::origin(p) };
         for st in sim.block_drops(carried, params) {
             sim.spawn_item(at, st, 10);
         }

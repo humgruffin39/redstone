@@ -577,6 +577,12 @@ impl MobKind for Frog {
         Some(Box::new(FrogExt { variant: "minecraft:temperate", pose: FrogPose::Standing, tongue_target: None }))
     }
 
+    /// `Frog.get`: its variant, which a magma cube's loot asks for.
+    fn loot_entity_data(&self, sim: &Sim, i: usize) -> Option<serde_json::Value> {
+        let variant = sim.mob_ext::<FrogExt>(i).map(|f| f.variant)?;
+        Some(serde_json::json!({ "minecraft:components": { "minecraft:frog/variant": variant } }))
+    }
+
     /// `Frog`'s constructor: its look control, water costs 4 and trapdoors are shut, and the
     /// `FrogPathNavigation` with its `FrogNodeEvaluator`, which prefers shallow water.
     fn construct(&self, sim: &mut Sim, i: usize) {

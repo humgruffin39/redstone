@@ -110,6 +110,25 @@ pub fn from_snbt(text: &str) -> Result<Nbt> {
     Ok(v)
 }
 
+/// Reads one value at the start of `text`, as `TagParser` reads a command's argument, and how
+/// many bytes it took.
+pub fn snbt_prefix(text: &str) -> Result<(Nbt, usize)> {
+    let mut p = Snbt { s: text.as_bytes(), i: 0 };
+    let v = p.value()?;
+    Ok((v, p.i))
+}
+
+/// `NbtUtils.compareNbt(want, have, true)`: every tag of `want` is in `have`; a list's items
+/// each match one of `have`'s.
+pub fn subset(want: &Nbt, have: &Nbt) -> bool {
+    match (want, have) {
+        (Nbt::Compound(w), Nbt::Compound(h)) => w.iter().all(|(k, v)| h.get(k).is_some_and(|hv| subset(v, hv))),
+        (Nbt::List(w), Nbt::List(h)) if w.is_empty() => h.is_empty(),
+        (Nbt::List(w), Nbt::List(h)) => w.iter().all(|x| h.iter().any(|y| subset(x, y))),
+        _ => want == have,
+    }
+}
+
 struct Snbt<'a> {
     s: &'a [u8],
     i: usize,

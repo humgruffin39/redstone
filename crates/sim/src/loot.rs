@@ -28,28 +28,22 @@ pub(crate) struct LootParams {
     pub explosive_source: bool,
     /// `LootParams.withDynamicDrop`: the stacks a `dynamic` entry of that name gives.
     pub dynamic: Vec<(&'static str, Vec<Stack>)>,
-    /// Whether `THIS_ENTITY` is on fire, for a dying entity's `entity_properties` flags.
-    pub on_fire: bool,
-    /// `THIS_ENTITY`'s size when it is a cube mob, for `type_specific/cube_mob`.
-    pub cube_size: Option<i32>,
-    /// What else `entity_properties` on `THIS_ENTITY` may ask of it: a predicate object it
-    /// matches (its `minecraft:components` and `minecraft:type_specific/...`), from
-    /// [`MobKind::loot_entity_data`](crate::mob::MobKind::loot_entity_data).
-    pub entity_data: Option<Value>,
-    /// `DAMAGE_SOURCE` of a death: the entity types of its causing (`getEntity`) and direct
-    /// entities, if any.
-    pub damage: Option<(Option<String>, Option<String>)>,
-    /// `ATTACKING_ENTITY` of a death, when living: for the looting functions and conditions.
+    /// `DAMAGE_SOURCE` of a death.
+    pub source: Option<crate::living::DamageSource>,
+    /// `ATTACKING_ENTITY` and `DIRECT_ATTACKING_ENTITY` of a death.
     pub attacker: Option<usize>,
-    /// `THIS_ENTITY` itself, when the simulator has it (a villager making its offers): its
-    /// conditions are checked in full.
+    pub direct: Option<usize>,
+    /// `THIS_ENTITY` itself, when the simulator has it: its conditions are checked in full.
     pub this: Option<usize>,
     /// `ORIGIN` exactly, when it is not the middle of [`LootParams::origin`].
     pub at: Option<[f64; 3]>,
+    /// `ENCHANTMENT_LEVEL` and `ENCHANTMENT_ACTIVE`, of an enchantment's own conditions.
+    pub level: i32,
+    pub active: Option<bool>,
     /// `ADDITIONAL_COST_COMPONENT_ALLOWED`: enchanting adds a trade's extra cost.
     pub additional_cost: bool,
-    /// Whether `LAST_DAMAGE_PLAYER` is given: a player killed the entity.
-    pub killer_player: bool,
+    /// `LAST_DAMAGE_PLAYER`: the player that killed the entity.
+    pub killer_player: Option<usize>,
     /// `LootParams.getLuck`: the killing player's luck.
     pub luck: f32,
 }
@@ -70,53 +64,22 @@ impl LootParams {
             explosion_radius: None,
             explosive_source: false,
             dynamic: Vec::new(),
-            on_fire: false,
-            cube_size: None,
-            entity_data: None,
-            damage: None,
+            source: None,
             attacker: None,
+            direct: None,
             this: None,
             at: None,
+            level: 0,
+            active: None,
             additional_cost: false,
-            killer_player: false,
+            killer_player: None,
             luck: 0.0,
         }
     }
-}
 
-/// `EntityPredicate.matches` on `THIS_ENTITY` for what the simulator knows of it: a dying
-/// entity's `flags.is_on_fire`, and the parts [`LootParams::entity_data`] gives. `None` for a
-/// predicate on anything else.
-fn entity_predicate(p: &Value, params: &LootParams) -> Option<bool> {
-    let mut all = true;
-    for (k, v) in p.as_object()? {
-        let ok = match short(k) {
-            "flags" => {
-                let f = v.as_object()?;
-                if f.len() != 1 {
-                    return None;
-                }
-                f.get("is_on_fire")?.as_bool()? == params.on_fire
-            }
-            // `RaiderPredicate`: a field left out asks for false.
-            "type_specific/raider" => {
-                let have = params.entity_data.as_ref()?.get(k)?;
-                ["has_raid", "is_captain"].iter().all(|f| {
-                    v.get(f).and_then(Value::as_bool).unwrap_or(false) == have.get(f).and_then(Value::as_bool).unwrap_or(false)
-                })
-            }
-            _ => json_subset(v, params.entity_data.as_ref()?.get(k)?),
-        };
-        all &= ok;
-    }
-    Some(all)
-}
-
-/// Whether every field `want` names has the same value in `have`.
-fn json_subset(want: &Value, have: &Value) -> bool {
-    match (want, have) {
-        (Value::Object(w), Value::Object(h)) => w.iter().all(|(k, v)| h.get(k).is_some_and(|hv| json_subset(v, hv))),
-        _ => want == have,
+    /// `ORIGIN` as the game gives it.
+    pub(crate) fn origin_exact(&self) -> [f64; 3] {
+        self.at.unwrap_or([self.origin.x as f64 + 0.5, self.origin.y as f64 + 0.5, self.origin.z as f64 + 0.5])
     }
 }
 
@@ -131,11 +94,22 @@ enum Src {
 
 /// `LootContext` while a table runs: its generator, and whether it drew.
 pub(crate) struct Ctx<'a> {
-    params: &'a LootParams,
+    pub(crate) params: &'a LootParams,
     src: Src,
-    drew: bool,
+    pub(crate) drew: bool,
     /// The kinds of loot the simulator does not copy, met on the way.
     pub(crate) unknown: Vec<String>,
+    /// `visitedElements`: the tables running, by where they are written, so that one never runs
+    /// inside itself.
+    visited: Vec<*const Value>,
+}
+
+/// `LootPoolEntry`: an entry container that passed, with the modifiers around it, and which of
+/// the items or tables it names when it expands to one entry each.
+struct Picked<'v> {
+    entry: &'v Value,
+    mods: Vec<&'v Value>,
+    only: Option<usize>,
 }
 
 /// The enchantment engine's name for the table's generator; using it counts as a draw.
@@ -148,16 +122,16 @@ fn loot_rng(cx: &mut Ctx) -> crate::enchant::Rng {
     }
 }
 
-fn obj_type(v: &Value) -> &str {
+pub(crate) fn obj_type(v: &Value) -> &str {
     v.get("type").or_else(|| v.get("function")).and_then(Value::as_str).unwrap_or("")
 }
 
-fn short(id: &str) -> &str {
+pub(crate) fn short(id: &str) -> &str {
     id.strip_prefix("minecraft:").unwrap_or(id)
 }
 
 /// The text of a JSON value that names something, as a property matcher compares it.
-fn text(v: &Value) -> String {
+pub(crate) fn text(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
         Value::Bool(b) => b.to_string(),
@@ -224,11 +198,16 @@ pub(crate) fn set_component(st: &mut Stack, key: &str, v: Nbt) {
         Some(Ok(Nbt::Compound(m))) => m,
         _ => HashMap::new(),
     };
+    if key == "minecraft:max_stack_size"
+        && let Some(n) = nbt_int(&v)
+    {
+        st.max = n.max(1) as u32;
+    }
     m.insert(key.to_string(), v);
     st.components = Some(to_snbt(&Nbt::Compound(m)));
 }
 
-fn nbt_int(v: &Nbt) -> Option<i32> {
+pub(crate) fn nbt_int(v: &Nbt) -> Option<i32> {
     match v {
         Nbt::Byte(n) => Some(*n as i32),
         Nbt::Short(n) => Some(*n as i32),
@@ -248,30 +227,31 @@ fn enchantments(st: Option<&Stack>) -> Vec<(String, i32)> {
     m.iter().filter_map(|(k, v)| Some((k.clone(), nbt_int(v)?))).filter(|(_, l)| *l > 0).collect()
 }
 
-/// The enchantments in the component `key` of `st`.
-fn enchantments_in(st: &Stack, key: &str) -> Vec<(String, i32)> {
-    let Some(Nbt::Compound(m)) = component(st, key) else { return Vec::new() };
-    let m = match m.get("levels") {
-        Some(Nbt::Compound(l)) => l.clone(),
-        _ => m,
-    };
-    m.iter().filter_map(|(k, v)| Some((k.clone(), nbt_int(v)?))).filter(|(_, l)| *l > 0).collect()
-}
-
-/// `NbtUtils.compareNbt(want, have, true)`: every tag of `want` is in `have`; a list's items
-/// each match one of `have`'s.
-pub(crate) fn nbt_subset(want: &Nbt, have: &Nbt) -> bool {
-    match (want, have) {
-        (Nbt::Compound(w), Nbt::Compound(h)) => w.iter().all(|(k, v)| h.get(k).is_some_and(|hv| nbt_subset(v, hv))),
-        (Nbt::List(w), Nbt::List(h)) if w.is_empty() => h.is_empty(),
-        (Nbt::List(w), Nbt::List(h)) => w.iter().all(|x| h.iter().any(|y| nbt_subset(x, y))),
-        _ => want == have,
-    }
-}
+pub(crate) use rdk_core::nbt::subset as nbt_subset;
 
 /// `EnchantmentHelper.getItemEnchantmentLevel`.
 pub(crate) fn enchantment_level(st: Option<&Stack>, id: &str) -> i32 {
     enchantments(st).into_iter().find(|(k, _)| short(k) == short(id)).map_or(0, |(_, l)| l)
+}
+
+/// A table a `loot_table` entry names: by id, or written in place (at an index of its list).
+enum Nested {
+    Named(String),
+    Inline(Option<usize>),
+}
+
+/// `LootTable.createStackSplitter`.
+fn split_stack(st: Stack, out: &mut Vec<Stack>) {
+    if st.count < st.max {
+        out.push(st);
+        return;
+    }
+    let mut count = st.count;
+    while count > 0 {
+        let n = st.max.max(1).min(count);
+        count -= n;
+        out.push(Stack { count: n, ..st.clone() });
+    }
 }
 
 impl Sim {
@@ -300,7 +280,7 @@ impl Sim {
             Some(k) => Src::Sequence(k.to_string()),
             None => Src::Level,
         };
-        Ctx { params, src, drew: false, unknown: Vec::new() }
+        Ctx { params, src, drew: false, unknown: Vec::new(), visited: Vec::new() }
     }
 
     /// What a context met on the way: a chance note if it drew, `what` naming what was drawn,
@@ -389,8 +369,23 @@ impl Sim {
         self.loot_table_from(id, params, Some(Src::Seeded))
     }
 
-    /// `loot_table`, drawing from `src` when it is given: a nested table (`NestedLootTable`)
-    /// draws from its parent's context, not from its own random sequence.
+    /// `LootTable.getRandomItemsRaw`: the pools' stacks, not yet split to their stack size, each
+    /// through the table's modifier and then `outer`.
+    fn loot_table_raw(&mut self, table: &Value, cx: &mut Ctx, outer: &[&Value], out: &mut Vec<Stack>) {
+        let here: *const Value = table;
+        if cx.visited.contains(&here) {
+            return;
+        }
+        cx.visited.push(here);
+        let mut mods: Vec<&Value> = table.get("modifier").into_iter().collect();
+        mods.extend_from_slice(outer);
+        for pool in table.get("pools").and_then(Value::as_array).into_iter().flatten() {
+            self.loot_pool(pool, cx, &mods, out);
+        }
+        cx.visited.pop();
+    }
+
+    /// `loot_table`, drawing from `src` when it is given.
     fn loot_table_from(&mut self, id: &str, params: &LootParams, src: Option<Src>) -> Vec<Stack> {
         let p = self.p.clone();
         let Some(table) = p.data.loot_tables.get(id) else {
@@ -401,11 +396,12 @@ impl Sim {
             Some(k) => Src::Sequence(k.to_string()),
             None => Src::Level,
         });
-        let mut cx = Ctx { params, src, drew: false, unknown: Vec::new() };
+        let mut cx = Ctx { params, src, drew: false, unknown: Vec::new(), visited: Vec::new() };
+        let mut raw = Vec::new();
+        self.loot_table_raw(table, &mut cx, &[], &mut raw);
         let mut out = Vec::new();
-        let table_mods: Vec<&Value> = table.get("modifier").into_iter().collect();
-        for pool in table.get("pools").and_then(Value::as_array).into_iter().flatten() {
-            self.loot_pool(pool, &mut cx, &table_mods, &mut out);
+        for st in raw {
+            split_stack(st, &mut out);
         }
         if cx.drew {
             self.chance(params.origin, format!("what {} drops is drawn by chance", short(id)));
@@ -438,7 +434,7 @@ impl Sim {
 
     /// `LootPool.addRandomItem`: the entries that pass, one drawn by weight.
     fn loot_add_random(&mut self, pool: &Value, cx: &mut Ctx, mods: &[&Value], out: &mut Vec<Stack>) {
-        let mut valid: Vec<(&Value, Vec<&Value>)> = Vec::new();
+        let mut valid: Vec<Picked> = Vec::new();
         for e in pool.get("entries").and_then(Value::as_array).into_iter().flatten() {
             self.loot_expand(e, cx, &[], &mut valid);
         }
@@ -449,8 +445,8 @@ impl Sim {
             // `Math.max(Mth.floor(weight + quality * luck), 0)`.
             ((w + q * luck).floor() as i32).max(0)
         };
-        valid.retain(|(e, _)| weight(e) > 0);
-        let total: i32 = valid.iter().map(|(e, _)| weight(e)).sum();
+        valid.retain(|e| weight(e.entry) > 0);
+        let total: i32 = valid.iter().map(|e| weight(e.entry)).sum();
         if total == 0 || valid.is_empty() {
             return;
         }
@@ -459,8 +455,8 @@ impl Sim {
         } else {
             let mut index = self.loot_int(cx, total);
             let mut chosen = valid.len() - 1;
-            for (i, (e, _)) in valid.iter().enumerate() {
-                index -= weight(e);
+            for (i, e) in valid.iter().enumerate() {
+                index -= weight(e.entry);
                 if index < 0 {
                     chosen = i;
                     break;
@@ -468,15 +464,14 @@ impl Sim {
             }
             chosen
         };
-        let (entry, entry_mods) = valid.swap_remove(chosen);
-        let mut chain = entry_mods;
-        chain.extend_from_slice(mods);
-        self.loot_create(entry, cx, &chain, out);
+        let mut picked = valid.swap_remove(chosen);
+        picked.mods.extend_from_slice(mods);
+        self.loot_create(&picked, cx, out);
     }
 
     /// `LootPoolEntryContainer.expand`: the single entries this one gives, each with the modifiers
     /// of the composites it sits in, innermost first. Returns whether it ran.
-    fn loot_expand<'v>(&mut self, e: &'v Value, cx: &mut Ctx, outer: &[&'v Value], out: &mut Vec<(&'v Value, Vec<&'v Value>)>) -> bool {
+    fn loot_expand<'v>(&mut self, e: &'v Value, cx: &mut Ctx, outer: &[&'v Value], out: &mut Vec<Picked<'v>>) -> bool {
         if let Some(c) = e.get("condition")
             && !self.loot_test(c, cx)
         {
@@ -508,22 +503,64 @@ impl Sim {
                 }
                 true
             }
-            "tag" if e.get("expand").and_then(Value::as_bool) == Some(true) => {
-                cx.unknown.push("a tag entry that expands".to_string());
-                false
+            // `ExpandableContainerBase.addExpandedEntries`: an entry for each item or table, each
+            // of this entry's weight.
+            kind @ ("tag" | "loot_table") if e.get("expand").and_then(Value::as_bool) == Some(true) => {
+                let n = if kind == "tag" { self.loot_tag_items(e, cx).len() } else { self.loot_nested(e, cx).len() };
+                out.extend((0..n).map(|i| Picked { entry: e, mods: mods.clone(), only: Some(i) }));
+                true
             }
-            // A single entry, whose own modifiers apply when its stack is made.
             _ => {
-                out.push((e, outer.to_vec()));
+                out.push(Picked { entry: e, mods, only: None });
                 true
             }
         }
     }
 
-    /// `createItemStack` of a single entry, through its modifiers and the pool's and table's.
-    fn loot_create(&mut self, e: &Value, cx: &mut Ctx, outer: &[&Value], out: &mut Vec<Stack>) {
-        let mut chain: Vec<&Value> = e.get("modifier").into_iter().collect();
-        chain.extend_from_slice(outer);
+    /// The items a `tag` entry names: its `items`, a `HolderSet`, a tag's in registry order.
+    fn loot_tag_items(&self, e: &Value, cx: &mut Ctx) -> Vec<String> {
+        match e.get("items") {
+            Some(Value::String(t)) if t.starts_with('#') => {
+                self.p.data.items.iter().filter(|i| i.has_tag(&t[1..])).map(|i| i.id.clone()).collect()
+            }
+            Some(Value::String(id)) => vec![id.clone()],
+            Some(Value::Array(l)) => l.iter().map(text).collect(),
+            _ => {
+                cx.unknown.push("a tag entry without its items".to_string());
+                Vec::new()
+            }
+        }
+    }
+
+    /// The tables a `loot_table` entry names: its `value`, a `HolderSet` whose members are ids or
+    /// tables written in place.
+    fn loot_nested(&self, e: &Value, cx: &mut Ctx) -> Vec<Nested> {
+        match e.get("value") {
+            Some(Value::String(t)) if t.starts_with('#') => {
+                let known = self.p.data.registry_tags.get("minecraft:loot_table").and_then(|m| m.get(&t[1..]));
+                match known {
+                    Some(ids) => ids.iter().cloned().map(Nested::Named).collect(),
+                    None => {
+                        cx.unknown.push(format!("the loot table tag {t}, which the game data does not have; dump it again"));
+                        Vec::new()
+                    }
+                }
+            }
+            Some(Value::String(id)) => vec![Nested::Named(id.clone())],
+            Some(Value::Object(_)) => vec![Nested::Inline(None)],
+            Some(Value::Array(l)) => l
+                .iter()
+                .enumerate()
+                .map(|(i, v)| v.as_str().map_or(Nested::Inline(Some(i)), |id| Nested::Named(id.to_string())))
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// `LootPoolEntry.createItemStack`, through the entry's modifiers and the ones around it.
+    fn loot_create(&mut self, picked: &Picked, cx: &mut Ctx, out: &mut Vec<Stack>) {
+        let e = picked.entry;
+        let pick = |i: usize| picked.only.is_none_or(|o| o == i);
         let stacks = match short(obj_type(e)) {
             "item" => {
                 let Some(id) = e.get("name").and_then(Value::as_str) else { return };
@@ -534,48 +571,45 @@ impl Sim {
                 let name = e.get("name").and_then(Value::as_str).unwrap_or("");
                 cx.params.dynamic.iter().filter(|(n, _)| short(n) == short(name)).flat_map(|(_, s)| s.clone()).collect()
             }
+            // Every item of the tag, each a stack of one.
             "tag" => {
-                // Every item of the tag, each a stack of one.
-                let tag = e.get("name").and_then(Value::as_str).unwrap_or("");
-                let ids: Vec<String> = self.p.data.items.iter().filter(|i| i.has_tag(tag)).map(|i| i.id.clone()).collect();
-                ids.iter().map(|id| self.loot_stack(id, 1)).collect()
+                let ids = self.loot_tag_items(e, cx);
+                ids.iter().enumerate().filter(|(i, _)| pick(*i)).map(|(_, id)| self.loot_stack(id, 1)).collect()
             }
+            // `NestedLootTable`: `getRandomItemsRaw`, drawing from its parent's context.
             "loot_table" => {
-                if let Some(Value::String(id)) = e.get("value") {
-                    let p = LootParams {
-                        origin: cx.params.origin,
-                        state: cx.params.state,
-                        tool: cx.params.tool.clone(),
-                        entity: cx.params.entity,
-                        be: cx.params.be.clone(),
-                        explosion_radius: cx.params.explosion_radius,
-                        explosive_source: cx.params.explosive_source,
-                        dynamic: Vec::new(),
-                        on_fire: cx.params.on_fire,
-                        cube_size: cx.params.cube_size,
-                        entity_data: cx.params.entity_data.clone(),
-                        damage: cx.params.damage.clone(),
-                        attacker: cx.params.attacker,
-                        this: cx.params.this,
-                        at: cx.params.at,
-                        additional_cost: cx.params.additional_cost,
-                        killer_player: cx.params.killer_player,
-                        luck: cx.params.luck,
+                let p = self.p.clone();
+                for (i, t) in self.loot_nested(e, cx).into_iter().enumerate() {
+                    if !pick(i) {
+                        continue;
+                    }
+                    let table = match &t {
+                        Nested::Named(id) => p.data.loot_tables.get(id),
+                        Nested::Inline(None) => e.get("value"),
+                        Nested::Inline(Some(k)) => e.get("value").and_then(|v| v.get(*k)),
                     };
-                    // `NestedLootTable` draws from its parent's context, not its own sequence.
-                    self.loot_table_from(id, &p, Some(cx.src.clone()))
-                } else {
-                    cx.unknown.push("a loot table written inline".to_string());
-                    return;
+                    match (table, t) {
+                        (Some(table), _) => self.loot_table_raw(table, cx, &picked.mods, out),
+                        (None, Nested::Named(id)) => {
+                            cx.unknown.push(format!("the loot table {id}, which the game data does not have; dump it again"));
+                        }
+                        (None, Nested::Inline(_)) => {}
+                    }
                 }
+                return;
             }
+            // `SlotLoot`: copies of the stacks in the slots.
+            "slots" => match e.get("slot_source") {
+                Some(src) => self.loot_slots(src, cx).into_iter().filter(|s| s.count > 0).collect(),
+                None => return,
+            },
             other => {
                 cx.unknown.push(format!("the entry type {other}"));
                 return;
             }
         };
         for st in stacks {
-            self.loot_emit(st, cx, &chain, out);
+            self.loot_emit(st, cx, &picked.mods, out);
         }
     }
 
@@ -584,28 +618,38 @@ impl Sim {
         Stack { item: id.to_string(), count: count.max(0) as u32, max, components: None }
     }
 
-    /// The modifiers in turn, then `createStackSplitter`.
+    /// The modifiers in turn.
     fn loot_emit(&mut self, mut st: Stack, cx: &mut Ctx, chain: &[&Value], out: &mut Vec<Stack>) {
         let mut count = st.count as i32;
         for m in chain {
             self.loot_modify(m, &mut st, &mut count, cx);
         }
-        let max = st.max as i32;
-        if count < max {
-            st.count = count.max(0) as u32;
-            out.push(st);
-        } else {
-            while count > 0 {
-                let n = max.min(count);
-                count -= n;
-                out.push(Stack { count: n as u32, ..st.clone() });
+        st.count = count.max(0) as u32;
+        out.push(st);
+    }
+
+    /// The entries of `set_contents`: each expanded and made, with no weight drawn.
+    pub(crate) fn loot_entries(&mut self, entries: Option<&Value>, cx: &mut Ctx) -> Vec<Stack> {
+        let mut raw = Vec::new();
+        for e in entries.and_then(Value::as_array).into_iter().flatten() {
+            let mut picked = Vec::new();
+            self.loot_expand(e, cx, &[], &mut picked);
+            for p in &picked {
+                self.loot_create(p, cx, &mut raw);
             }
         }
+        let mut out = Vec::new();
+        for st in raw {
+            split_stack(st, &mut out);
+        }
+        out
     }
 
     /// `LootItemFunction.apply`; a list is a `SequenceFunction`. A stack whose count fell to
     /// nothing goes on through the rest, as the game's empty stack does.
-    fn loot_modify(&mut self, f: &Value, st: &mut Stack, count: &mut i32, cx: &mut Ctx) {
+    pub(crate) fn loot_modify(&mut self, f: &Value, st: &mut Stack, count: &mut i32, cx: &mut Ctx) {
+        // `getCount` of a stack that fell below nothing is 0.
+        *count = (*count).max(0);
         if let Value::Array(fs) = f {
             for f in fs {
                 self.loot_modify(f, st, count, cx);
@@ -677,7 +721,7 @@ impl Sim {
             // `EnchantedCountIncreaseFunction`: the living attacker's level of the enchantment
             // where it counts (`getEnchantmentLevel`) times the count, rounded, up to the limit.
             "enchanted_count_increase" => {
-                if let Some(a) = cx.params.attacker {
+                if let Some(a) = cx.params.attacker.filter(|&a| self.is_living(a)) {
                     let ench = f.get("enchantment").and_then(Value::as_str).unwrap_or("");
                     let level = self.ench_level_on(a, ench);
                     if level != 0 {
@@ -718,24 +762,29 @@ impl Sim {
                 set_component(st, "minecraft:block_state", Nbt::Compound(props));
             }
             "copy_components" => {
-                if f.get("source").and_then(Value::as_str) != Some("block_entity") {
-                    cx.unknown.push("copying components from something other than the block entity".to_string());
-                    return;
-                }
-                let Some(be) = &cx.params.be else { return };
-                let have = self.be_components(be, cx.params.state);
+                let source = f.get("source").and_then(Value::as_str).unwrap_or("");
+                let have = match source {
+                    "block_entity" => match &cx.params.be {
+                        Some(be) => self.be_components(be, cx.params.state),
+                        None => return,
+                    },
+                    "tool" => match &cx.params.tool {
+                        Some(t) => self.stack_components(t),
+                        None => return,
+                    },
+                    who => match self.loot_entity(who, cx) {
+                        Some(j) => self.entity_components(j).into_iter().collect(),
+                        None => return,
+                    },
+                };
                 let include: Option<Vec<String>> =
                     f.get("include").and_then(Value::as_array).map(|l| l.iter().map(text).collect());
                 let exclude: Vec<String> = f.get("exclude").and_then(Value::as_array).map_or(Vec::new(), |l| l.iter().map(text).collect());
-                for (k, v) in have {
-                    let named = |l: &[String]| l.iter().any(|i| short(i) == short(&k));
-                    if include.as_deref().is_none_or(named) && !named(&exclude) {
-                        // `applyComponents` keeps a stack plain where the value is the item's own.
-                        if !self.default_component(&st.item, &k, &v) {
-                            set_component(st, &k, v);
-                        }
-                    }
-                }
+                let kept = have.into_iter().filter(|(k, _)| {
+                    let named = |l: &[String]| l.iter().any(|i| short(i) == short(k));
+                    include.as_deref().is_none_or(named) && !named(&exclude)
+                });
+                self.apply_components(st, kept);
             }
             // `EnchantRandomlyFunction`: one of the options (every enchantment when none are
             // given) that can go on the item, unless it is a book or `only_compatible` is off,
@@ -906,7 +955,16 @@ impl Sim {
                 }
                 crate::enchant::set_enchantment_levels(st, &set);
             }
-            other => cx.unknown.push(format!("the item modifier {other}")),
+            _ => self.loot_modify_item(f, st, count, cx),
+        }
+    }
+
+    /// `ItemStack.applyComponents`, which keeps a stack plain where the value is the item's own.
+    pub(crate) fn apply_components(&self, st: &mut Stack, components: impl IntoIterator<Item = (String, Nbt)>) {
+        for (k, v) in components {
+            if !self.default_component(&st.item, &k, &v) {
+                set_component(st, &k, v);
+            }
         }
     }
 
@@ -975,7 +1033,7 @@ impl Sim {
     /// the items that carry one, and four bricks on a decorated pot.
     pub(crate) fn default_component(&self, item: &str, key: &str, v: &Nbt) -> bool {
         match short(key) {
-            "container" => matches!(v, Nbt::List(l) if l.is_empty()),
+            "container" => crate::component_check::empty_default(item, key).as_ref() == Some(v),
             "bees" => matches!(v, Nbt::List(l) if l.is_empty()) && matches!(short(item), "beehive" | "bee_nest"),
             "pot_decorations" => {
                 let brick = |s: &str| {
@@ -1277,8 +1335,8 @@ impl Sim {
                     }
                 }
             }
-            // `EnchantmentLevelProvider`: no `ENCHANTMENT_LEVEL` in a table's context.
-            "enchantment_level" => Ok(v.get("amount").map_or(0.0, |a| crate::enchant::level_value(a, 0))),
+            // `EnchantmentLevelProvider`: `ENCHANTMENT_LEVEL`, 0 in a table's context.
+            "enchantment_level" => Ok(v.get("amount").map_or(0.0, |a| crate::enchant::level_value(a, cx.params.level))),
             "weighted_list" => {
                 let x = self.ctx_weighted(v, cx)?;
                 self.ctx_float(&x, cx)
@@ -1336,35 +1394,34 @@ impl Sim {
             }
             "match_block" => {
                 let Some(s) = params.state else { return false };
-                if c.get("nbt").is_some() || c.get("components").is_some() {
-                    cx.unknown.push("a block condition on its block entity".to_string());
-                    return false;
-                }
-                self.loot_block_matches(c, s)
+                self.loot_block_matches(c, s) && self.block_entity_matches(c, params.be.as_ref(), s, params.origin, &mut cx.unknown)
             }
             "match_tool" => match c.get("predicate") {
                 None => true,
                 Some(p) => self.item_matches(p, params.tool.as_ref(), cx),
             },
-            // With the villager itself in hand, `LocationPredicate.matches` in full at the exact
-            // origin.
-            "location_check" if params.this.is_some() => {
+            "location_check" => {
                 let off = |k: &str| c.get(k).and_then(Value::as_i64).unwrap_or(0) as f64;
-                let o = params.at.unwrap_or([params.origin.x as f64 + 0.5, params.origin.y as f64 + 0.5, params.origin.z as f64 + 0.5]);
+                let o = params.origin_exact();
                 match c.get("predicate") {
                     Some(p) => self.location_predicate(p, [o[0] + off("offsetX"), o[1] + off("offsetY"), o[2] + off("offsetZ")]),
                     None => true,
                 }
             }
-            "entity_properties" if params.this.is_some() => {
+            // `EntityPredicate.matches` fails with no entity; no predicate passes even then.
+            "entity_properties" => {
                 let target = c.get("entity").and_then(Value::as_str).unwrap_or("this");
-                let o = params.at.unwrap_or([params.origin.x as f64 + 0.5, params.origin.y as f64 + 0.5, params.origin.z as f64 + 0.5]);
-                // Only `THIS_ENTITY` is given to a trade's context.
-                let j = if target == "this" { params.this } else { None };
-                match (c.get("predicate"), j) {
-                    (None, _) => true,
-                    (Some(_), None) => false,
-                    (Some(p), Some(j)) => self.entity_predicate(p, j, o),
+                let Some(p) = c.get("predicate") else { return true };
+                match self.loot_entity(target, cx) {
+                    Some(j) => self.entity_predicate(p, j, params.origin_exact()),
+                    None if target == "this" && params.entity => {
+                        if p.as_object().is_some_and(|m| m.is_empty()) {
+                            return true;
+                        }
+                        cx.unknown.push("a condition on the breaking entity".to_string());
+                        false
+                    }
+                    None => false,
                 }
             }
             "environment_attribute_check" => {
@@ -1377,86 +1434,36 @@ impl Sim {
                     }
                 }
             }
-            "location_check" => {
-                let off = |k: &str| c.get(k).and_then(Value::as_i64).unwrap_or(0) as i32;
-                let at = Pos::new(params.origin.x + off("offsetX"), params.origin.y + off("offsetY"), params.origin.z + off("offsetZ"));
-                let Some(pred) = c.get("predicate") else { return true };
-                let known = pred.as_object().is_some_and(|m| m.keys().all(|k| k == "block"));
-                if !known {
-                    cx.unknown.push("a location check on more than the block".to_string());
-                    return false;
-                }
-                match pred.get("block") {
-                    Some(b) => {
-                        if b.get("nbt").is_some() || b.get("components").is_some() {
-                            cx.unknown.push("a block condition on its block entity".to_string());
-                            return false;
-                        }
-                        self.loot_block_matches(b, self.get(at))
-                    }
-                    None => true,
-                }
-            }
-            "entity_properties" => {
-                // `EntityPredicate.matches` fails with no entity; an empty one passes any.
-                let target = c.get("entity").and_then(Value::as_str).unwrap_or("this");
-                let entity = target == "this" && params.entity;
-                match c.get("predicate") {
-                    None => true,
-                    Some(p) if p.as_object().is_some_and(|m| m.is_empty()) => entity,
-                    // A dying entity's `flags.is_on_fire`.
-                    Some(p)
-                        if p.as_object().is_some_and(|m| m.len() == 1)
-                            && p.get("flags").and_then(Value::as_object).is_some_and(|f| f.len() == 1)
-                            && p.pointer("/flags/is_on_fire").is_some_and(Value::is_boolean) =>
-                    {
-                        entity && p.pointer("/flags/is_on_fire").and_then(Value::as_bool) == Some(params.on_fire)
-                    }
-                    // `SlimePredicate` (`type_specific/cube_mob`): a cube mob's size, exact or in
-                    // a range.
-                    Some(p)
-                        if p.as_object().is_some_and(|m| m.len() == 1)
-                            && p.pointer("/minecraft:type_specific~1cube_mob").is_some_and(|v| {
-                                v.as_object().is_some_and(|m| m.keys().all(|k| k == "size"))
-                            }) =>
-                    {
-                        let want = p.pointer("/minecraft:type_specific~1cube_mob/size");
-                        entity && params.cube_size.is_some_and(|size| int_matches(want, size))
-                    }
-                    Some(p) => match entity_predicate(p, params) {
-                        Some(m) => entity && m,
-                        None => {
-                            cx.unknown.push("a condition on the breaking entity".to_string());
-                            false
-                        }
-                    },
-                }
-            }
-            // `DamageSourceCondition`: only the entity types of the causing and direct entities
-            // are known.
             "damage_source_properties" => {
-                let Some((source, direct)) = params.damage.clone() else { return false };
-                let Some(pred) = c.get("predicate").and_then(Value::as_object) else { return true };
-                let mut ok = true;
-                for (key, want) in pred {
-                    let have = match key.as_str() {
-                        "source_entity" => &source,
-                        "direct_entity" => &direct,
-                        _ => {
-                            cx.unknown.push(format!("a damage source's {key}"));
-                            return false;
-                        }
-                    };
-                    let Some(want) = want.as_object() else { return false };
-                    for (k, v) in want {
-                        if k != "minecraft:entity_type" {
-                            cx.unknown.push(format!("a damage source entity's {k}"));
-                            return false;
-                        }
-                        ok &= have.as_deref().is_some_and(|id| entity_type_matches(v, id));
-                    }
+                let Some(src) = params.source.clone() else { return false };
+                c.get("predicate").is_none_or(|p| self.damage_source_predicate(p, &src, params.origin_exact()))
+            }
+            // `EntityHasScoreCondition`: the simulator keeps no scoreboard, so the entity has no
+            // score in any objective the condition names.
+            "entity_scores" => {
+                let target = c.get("entity").and_then(Value::as_str).unwrap_or("this");
+                self.loot_entity(target, cx).is_some()
+                    && c.get("scores").and_then(Value::as_object).is_none_or(|m| m.is_empty())
+            }
+            // `TimeCheck`: the clock's total ticks, modulo the period.
+            "time_check" => {
+                let mut t = self.clock() as i64;
+                if let Some(period) = c.get("period").and_then(Value::as_i64).filter(|p| *p != 0) {
+                    t %= period;
                 }
-                ok
+                self.loot_int_range(c.get("value"), t as i32, cx)
+            }
+            // `EnchantmentActiveCheck`: only an enchantment's context has `ENCHANTMENT_ACTIVE`.
+            "enchantment_active_check" => {
+                params.active.is_some_and(|a| Some(a) == c.get("active").and_then(Value::as_bool))
+            }
+            "int_value_check" => {
+                let v = c.get("value").map_or(0, |v| self.loot_number(v, cx));
+                self.loot_int_range(c.get("test"), v, cx)
+            }
+            "float_value_check" => {
+                let v = c.get("value").map_or(0.0, |v| self.loot_float_number(v, cx));
+                self.loot_float_range(c.get("test"), v, cx)
             }
             "any_of" => {
                 for t in c.get("terms").and_then(Value::as_array).into_iter().flatten() {
@@ -1476,7 +1483,7 @@ impl Sim {
             }
             "inverted" => c.get("term").is_some_and(|t| !self.loot_test(t, cx)),
             // `LootItemKilledByPlayerCondition`.
-            "killed_by_player" => cx.params.killer_player,
+            "killed_by_player" => cx.params.killer_player.is_some(),
             // `WeatherCheck`: each given flag matches `isRaining` and `isThundering`.
             "weather_check" => {
                 let want = |k: &str| c.get(k).and_then(Value::as_bool);
@@ -1487,7 +1494,7 @@ impl Sim {
             // living attacker's level of the enchantment, else the chance without it.
             "random_chance_with_enchanted_bonus" => {
                 let ench = c.get("enchantment").and_then(Value::as_str).unwrap_or("");
-                let level = cx.params.attacker.map_or(0, |a| self.ench_level_on(a, ench));
+                let level = cx.params.attacker.filter(|&a| self.is_living(a)).map_or(0, |a| self.ench_level_on(a, ench));
                 let p = if level > 0 {
                     c.get("enchanted_chance").map_or(0.0, |v| crate::enchant::level_value(v, level))
                 } else {
@@ -1504,7 +1511,7 @@ impl Sim {
 
     /// `BlockPredicate.matchesState`: the blocks (an id, a list or a `#tag`) and the properties,
     /// each an exact value or a range.
-    fn loot_block_matches(&self, c: &Value, s: StateId) -> bool {
+    pub(crate) fn loot_block_matches(&self, c: &Value, s: StateId) -> bool {
         let info = self.p.info(s);
         let is = |v: &str| match v.strip_prefix('#') {
             Some(tag) => info.has_tag(tag),
@@ -1572,73 +1579,15 @@ impl Sim {
                 return false;
             }
         }
-        // `DataComponentExactPredicate`: each component equal to the one given.
-        if let Some(Value::Object(want)) = p.get("components") {
-            for (k, v) in want {
-                let have = st.and_then(|t| component(t, k));
-                if have.as_ref() != Some(&rdk_core::brewing::json_to_nbt(v)) {
-                    return false;
-                }
-            }
+        if p.get("components").is_none() && p.get("predicates").is_none() {
+            return true;
         }
-        let Some(preds) = p.get("predicates").and_then(Value::as_object) else { return true };
-        for (k, v) in preds {
-            let ok = match short(k) {
-                "enchantments" | "stored_enchantments" => {
-                    let key = if short(k) == "enchantments" { "minecraft:enchantments" } else { "minecraft:stored_enchantments" };
-                    let applied = st.map_or(Vec::new(), |t| enchantments_in(t, key));
-                    self.enchantments_check(v, &applied)
-                }
-                // `DamagePredicate`: a damageable item's damage and what is left of it.
-                "damage" => {
-                    let max = st.and_then(|t| self.p.data.item(&t.item)).map_or(0, |i| i.max_damage);
-                    let dmg = st.map_or(0, crate::mob::equipment::damage_value);
-                    max > 0
-                        && v.get("damage").is_none_or(|w| crate::enchant::in_range(w, dmg as f64))
-                        && v.get("durability").is_none_or(|w| crate::enchant::in_range(w, (max - dmg) as f64))
-                }
-                // `DyedColorPredicate`: dyed, and of that color if it gives one.
-                "dyed_color" => match st.and_then(|t| component(t, "minecraft:dyed_color")) {
-                    None => false,
-                    Some(c) => {
-                        let rgb = match &c {
-                            Nbt::Int(n) => Some(*n),
-                            Nbt::Compound(m) => m.get("rgb").and_then(nbt_int),
-                            _ => None,
-                        };
-                        v.get("rgb").and_then(Value::as_i64).is_none_or(|w| rgb == Some(w as i32))
-                    }
-                },
-                // `MapIdPredicate`: a map, of that id if it gives one.
-                "map_id" => match st.and_then(|t| component(t, "minecraft:map_id")) {
-                    None => false,
-                    Some(c) => v.as_i64().is_none_or(|w| nbt_int(&c) == Some(w as i32)),
-                },
-                // `CustomDataPredicate`: the custom data holds what is given.
-                "custom_data" => {
-                    let want = match v {
-                        Value::String(s) => from_snbt(s).ok(),
-                        other => Some(rdk_core::brewing::json_to_nbt(other)),
-                    };
-                    match (want, st.and_then(|t| component(t, "minecraft:custom_data"))) {
-                        (Some(w), Some(h)) => nbt_subset(&w, &h),
-                        _ => false,
-                    }
-                }
-                other => {
-                    unknown.push(format!("the item condition {other}"));
-                    false
-                }
-            };
-            if !ok {
-                return false;
-            }
-        }
-        true
+        let have = st.map_or(Vec::new(), |t| self.stack_components(t));
+        self.components_match(p, &have, crate::component_check::Holder::Item, unknown)
     }
 
     /// `EnchantmentsPredicate`: each listed check must find a match among `applied`.
-    fn enchantments_check(&self, v: &Value, applied: &[(String, i32)]) -> bool {
+    pub(crate) fn enchantments_check(&self, v: &Value, applied: &[(String, i32)]) -> bool {
         for e in v.as_array().into_iter().flatten() {
             let ids: Vec<String> = match e.get("enchantments") {
                 Some(x @ Value::String(_)) => self.holder_list(Some(x), "minecraft:enchantment"),
@@ -1794,32 +1743,6 @@ impl Sim {
         let at = [pos.x as f64 + 0.5 + x, pos.y as f64 + 0.5 + y - 0.125, pos.z as f64 + 0.5 + z];
         self.spawn_item(at, st, 10);
         self.chance(pos, "a dropped item appears at a place drawn by chance");
-    }
-}
-
-/// `MinMaxBounds.Ints` as a predicate gives it: an exact value or `min`/`max` bounds.
-fn int_matches(want: Option<&Value>, have: i32) -> bool {
-    match want {
-        None => true,
-        Some(Value::Number(n)) => n.as_i64() == Some(have as i64),
-        Some(Value::Object(m)) => {
-            m.get("min").and_then(Value::as_i64).is_none_or(|min| have as i64 >= min)
-                && m.get("max").and_then(Value::as_i64).is_none_or(|max| have as i64 <= max)
-        }
-        Some(_) => false,
-    }
-}
-
-/// `EntityTypePredicate`: an id, a `#tag` or a list of ids.
-fn entity_type_matches(want: &Value, id: &str) -> bool {
-    let is = |v: &str| match v.strip_prefix('#') {
-        Some(tag) => crate::living::type_in_tag(id, tag),
-        None => short(v) == short(id),
-    };
-    match want {
-        Value::String(v) => is(v),
-        Value::Array(l) => l.iter().filter_map(Value::as_str).any(is),
-        _ => false,
     }
 }
 

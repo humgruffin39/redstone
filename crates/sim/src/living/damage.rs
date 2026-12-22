@@ -588,19 +588,14 @@ impl Sim {
         if drops && !l.info.no_loot_table {
             let table = format!("minecraft:entities/{}", l.id.trim_start_matches("minecraft:"));
             let at = self.entities[i].pos;
-            let type_of = |sim: &Sim, u: Option<u64>| u.and_then(|u| sim.index_of(u)).map(|j| sim.entity_type_id(j));
-            let damage = Some((type_of(self, src.causing), type_of(self, src.direct)));
-            let cube_size = if self.is_mob(i) { self.mob_kind(i).cube_size(self, i) } else { None };
-            let entity_data = if self.is_mob(i) { self.mob_kind(i).loot_entity_data(self, i) } else { None };
-            let l = self.living(i);
             let params = LootParams {
                 entity: true,
-                on_fire: self.entities[i].fire > 0 && !l.info.fire_immune,
-                cube_size,
-                entity_data,
-                damage,
-                attacker: src.causing.and_then(|u| self.index_of(u)).filter(|&a| self.is_living(a)),
-                killer_player: killer_player.is_some(),
+                this: Some(i),
+                at: Some(at),
+                source: Some(src.clone()),
+                attacker: src.causing.and_then(|u| self.index_of(u)),
+                direct: src.direct.and_then(|u| self.index_of(u)),
+                killer_player,
                 luck,
                 ..LootParams::block(self.entities[i].block_pos(), self.air())
             };

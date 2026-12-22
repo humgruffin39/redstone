@@ -273,7 +273,7 @@ impl MobKind for Creeper {
                 _ => None,
             };
             if let Some(table) = table {
-                let params = LootParams { entity: true, ..LootParams::block(sim.entities[victim].block_pos(), sim.air()) };
+                let params = LootParams { entity: true, this: Some(victim), at: Some(sim.entities[victim].pos), ..LootParams::block(sim.entities[victim].block_pos(), sim.air()) };
                 let params = LootParams { state: None, ..params };
                 let at = sim.entities[victim].pos;
                 for st in sim.loot_table(table, &params) {

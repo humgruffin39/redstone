@@ -7,6 +7,7 @@ use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt};
 use rdk_core::{BlockState, Pos};
 use rdk_sim::{EntityKind, MobOptions, PlayerOptions, Rules, Sim};
+use rdk_sim::world::Stack;
 use std::sync::{Arc, OnceLock};
 
 fn data() -> Arc<GameData> {
@@ -188,4 +189,40 @@ fn a_far_catalyst_leaves_the_orbs() {
     sim.run(1);
     assert_eq!(orbs(&sim), 5);
     assert!(cursors(&sim, (9, 0, 0)).is_empty());
+}
+
+/// `entities/pig`: `furnace_smelt` when `this` is on fire, or when the direct attacker's weapon
+/// has an enchantment in `#minecraft:smelts_loot`.
+#[test]
+fn burning_pigs_and_fire_aspect_drop_cooked_porkchops() {
+    for (burning, weapon, cooked) in [
+        (false, None, false),
+        (true, None, true),
+        (false, Some("{\"minecraft:enchantments\":{\"minecraft:fire_aspect\":1}}"), true),
+        (false, Some("{\"minecraft:enchantments\":{\"minecraft:sharpness\":1}}"), false),
+    ] {
+        let (mut sim, _) = sim();
+        let sword = weapon.map(|c| Stack { item: "minecraft:iron_sword".into(), count: 1, max: 1, components: Some(c.into()) });
+        let p = sim.add_player([3.5, 1.0, 0.5], &PlayerOptions { main_hand: sword, ..Default::default() });
+        let pig = mob(&mut sim, "pig", [0.5, 1.0, 0.5], None);
+        if burning {
+            sim.set_entity_fire(pig, 100);
+        }
+        sim.damage_entity_by(pig, "minecraft:player_attack", 100.0, p);
+        let (raw, done) = (items(&sim, "minecraft:porkchop"), items(&sim, "minecraft:cooked_porkchop"));
+        assert_eq!((raw == 0, done > 0), (cooked, cooked), "{burning} {weapon:?}: {raw} raw, {done} cooked");
+        assert!(raw + done > 0);
+        assert!(!sim.notes().iter().any(|n| n.what.contains("does not copy")), "{:?}", sim.notes());
+    }
+}
+
+/// `entities/magma_cube`: a small one killed by a frog gives the froglight of its variant.
+#[test]
+fn a_frog_s_kill_gives_its_froglight() {
+    let (mut sim, _) = sim();
+    let frog = mob(&mut sim, "frog", [3.5, 1.0, 0.5], None);
+    let cube = mob(&mut sim, "magma_cube", [0.5, 1.0, 0.5], None);
+    sim.cube_set_size_by_id(cube, 1);
+    sim.damage_entity_by(cube, "minecraft:mob_attack", 100.0, frog);
+    assert_eq!(items(&sim, "minecraft:ochre_froglight"), 1);
 }

@@ -120,7 +120,7 @@ impl Sim {
         let p = self.entities[i].pos;
         // `spawnAtLocation(level, drop, getEyeHeight())`.
         let at = [p[0], self.eye_y(i), p[2]];
-        let params = LootParams { entity: true, ..LootParams::block(self.entities[i].block_pos(), self.air()) };
+        let params = LootParams { entity: true, this: Some(i), at: Some(self.entities[i].pos), ..LootParams::block(self.entities[i].block_pos(), self.air()) };
         let params = LootParams { state: None, ..params };
         for st in self.loot_table("minecraft:shearing/snow_golem", &params) {
             if st.count > 0 {

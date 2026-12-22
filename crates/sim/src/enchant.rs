@@ -454,15 +454,34 @@ impl Sim {
                 }
                 k as f32
             }
-            other => {
-                let p = Pos::new(cx.origin[0].floor() as i32, cx.origin[1].floor() as i32, cx.origin[2].floor() as i32);
-                self.note(p, format!("the number provider {other} in an enchantment is not copied"));
-                0.0
-            }
+            _ => self.ench_loot(cx, |sim, c| sim.context_float(v, c)),
         }
     }
 
     // Conditions.
+
+    /// Runs `f` in a loot context with what the enchantment's has, drawing from the level's
+    /// generator (`Enchantment.damageContext` and the like build one with no random sequence).
+    fn ench_loot<T>(&mut self, cx: &Cx, f: impl FnOnce(&mut Sim, &mut crate::loot::Ctx) -> T) -> T {
+        let at = Self::cx_pos(cx);
+        let params = crate::loot::LootParams {
+            state: cx.block,
+            tool: cx.tool.clone(),
+            entity: cx.this.is_some(),
+            this: cx.this,
+            source: cx.source.clone(),
+            attacker: cx.attacker,
+            direct: cx.direct,
+            at: Some(cx.origin),
+            level: cx.level,
+            active: cx.active,
+            ..crate::loot::LootParams::origin(at)
+        };
+        let mut c = Sim::loot_context(&params, None);
+        let out = f(self, &mut c);
+        self.loot_context_done(c, at, "what an enchantment does");
+        out
+    }
 
     fn cx_pos(cx: &Cx) -> Pos {
         Pos::new(cx.origin[0].floor() as i32, cx.origin[1].floor() as i32, cx.origin[2].floor() as i32)
@@ -553,13 +572,6 @@ impl Sim {
                         })
                     })
             }
-            "minecraft:entity_scores" => {
-                self.note(
-                    Self::cx_pos(cx),
-                    "an enchantment asks for scoreboard scores, which the simulator does not keep",
-                );
-                false
-            }
             "minecraft:environment_attribute_check" => {
                 let id = c.get("attribute").and_then(Value::as_str).unwrap_or("");
                 let at = Self::cx_pos(cx);
@@ -571,15 +583,12 @@ impl Sim {
                     }
                 }
             }
-            other => {
-                self.note(Self::cx_pos(cx), format!("the enchantment condition {other} is not copied"));
-                false
-            }
+            _ => self.ench_loot(cx, |sim, x| sim.context_test(c, x)),
         }
     }
 
     /// `DamageSourcePredicate.matches`: the tags, `is_direct`, and the source and direct entities.
-    fn damage_source_predicate(&mut self, p: &Value, src: &DamageSource, origin: [f64; 3]) -> bool {
+    pub(crate) fn damage_source_predicate(&mut self, p: &Value, src: &DamageSource, origin: [f64; 3]) -> bool {
         for t in p.get("tags").and_then(Value::as_array).into_iter().flatten() {
             let id = t.get("id").and_then(Value::as_str).unwrap_or("").trim_start_matches('#');
             let expected = t.get("expected").and_then(Value::as_bool).unwrap_or(true);
@@ -587,19 +596,17 @@ impl Sim {
                 return false;
             }
         }
-        if let Some(d) = p.get("is_direct").and_then(Value::as_bool) {
-            // `DamageSource.isDirect`: the causing and direct entities are the same.
-            if (src.causing == src.direct) != d {
-                return false;
-            }
-        }
-        for (key, who) in [("source_entity", src.causing), ("direct_entity", src.direct)] {
+        for (key, who) in [("direct_entity", src.direct), ("source_entity", src.causing)] {
             if let Some(ep) = p.get(key) {
                 let Some(j) = who.and_then(|u| self.index_of(u)) else { return false };
                 if !self.entity_predicate(ep, j, origin) {
                     return false;
                 }
             }
+        }
+        if let Some(d) = p.get("is_direct").and_then(Value::as_bool) {
+            // `DamageSource.isDirect`: the causing and direct entities are the same.
+            return (src.causing == src.direct) == d;
         }
         true
     }
@@ -641,7 +648,16 @@ impl Sim {
         let Some(m) = p.as_object() else { return true };
         let at = self.entities[j].pos;
         let living = self.is_living(j);
-        for (k, v) in m {
+        // `PREDICATE_TYPE_ORDER`: the type first, other entities late, the saved data last.
+        let order = |k: &str| match k.trim_start_matches("minecraft:") {
+            "entity_type" => -1,
+            "vehicle" | "passenger" | "targeted_entity" | "type_specific/lightning" | "type_specific/player" => 1,
+            "nbt" => 2,
+            _ => 0,
+        };
+        let mut parts: Vec<(&String, &Value)> = m.iter().collect();
+        parts.sort_by_key(|(k, _)| order(k));
+        for (k, v) in parts {
             let ok = match k.trim_start_matches("minecraft:") {
                 "entity_type" | "type" => self.entity_type_matches(v, j),
                 // `Entity.getTags`: the simulator's entities carry none.
@@ -699,38 +715,62 @@ impl Sim {
                 "slots" => living && self.slots_predicate(v, j),
                 "type_specific/player" => self.is_player(j) && self.player_predicate(v, j),
                 "nbt" => self.entity_nbt_predicate(v, j),
-                // `DataComponentExactPredicate` on the entity's components.
-                "components" => match v.as_object() {
-                    Some(m) => m.iter().all(|(k, want)| match k.trim_start_matches("minecraft:") {
-                        "villager/variant" => self
-                            .entity_villager_data(j)
-                            .is_some_and(|d| want.as_str().map(|w| w.trim_start_matches("minecraft:")) == Some(d.kind.name())),
-                        other => {
-                            let p = self.entities[j].block_pos();
-                            self.note(p, format!("a condition asks for an entity's component {other}, which is not copied"));
-                            false
-                        }
-                    }),
-                    None => true,
+                // `EntityExactDataComponentsPredicate` and `EntityPartialComponentsPredicate`.
+                "components" | "predicates" => {
+                    let mut unknown = Vec::new();
+                    let want = serde_json::json!({ k.trim_start_matches("minecraft:"): v });
+                    let have = self.entity_components(j);
+                    let ok = self.components_match(&want, &have, crate::component_check::Holder::Entity, &mut unknown);
+                    let p = self.entities[j].block_pos();
+                    for u in unknown {
+                        self.note(p, format!("a condition asks for {u}, which is not copied"));
+                    }
+                    ok
+                }
+                "targeted_entity" => match self.is_mob(j).then(|| self.mob_target(j)).flatten() {
+                    Some(t) => self.entity_predicate(v, t, origin),
+                    None => false,
                 },
-                // `DataComponentPredicate`s on the entity's components.
-                "predicates" => match v.as_object() {
-                    Some(m) => m.iter().all(|(k, want)| match k.trim_start_matches("minecraft:") {
-                        "villager/variant" => match self.entity_villager_data(j) {
-                            Some(d) => {
-                                let ids = self.holder_list(Some(want), "minecraft:villager_type");
-                                ids.iter().any(|w| w.trim_start_matches("minecraft:") == d.kind.name())
-                            }
-                            None => false,
-                        },
-                        other => {
-                            let p = self.entities[j].block_pos();
-                            self.note(p, format!("a condition asks for an entity's component {other}, which is not copied"));
-                            false
-                        }
-                    }),
-                    None => true,
-                },
+                // `Entity.getTeam`: the simulator keeps no scoreboard, so no entity has a team.
+                "team" => false,
+                "type_specific/sheep" => {
+                    let data = if self.is_mob(j) { self.mob_kind(j).loot_entity_data(self, j) } else { None };
+                    let sheared = data.as_ref().and_then(|d| d.get("minecraft:type_specific/sheep")?.get("sheared")?.as_bool());
+                    sheared.is_some_and(|s| v.get("sheared").and_then(Value::as_bool).is_none_or(|w| w == s))
+                }
+                "type_specific/cube_mob" => {
+                    let size = if self.is_mob(j) { self.mob_kind(j).cube_size(self, j) } else { None };
+                    size.is_some_and(|s| v.get("size").is_none_or(|w| in_range(w, s as f64)))
+                }
+                "type_specific/raider" => {
+                    let data = if self.is_mob(j) { self.mob_kind(j).loot_entity_data(self, j) } else { None };
+                    data.as_ref().and_then(|d| d.get("minecraft:type_specific/raider")).is_some_and(|have| {
+                        // A field left out asks for false.
+                        let on = |v: &Value, f: &str| v.get(f).and_then(Value::as_bool).unwrap_or(false);
+                        ["has_raid", "is_captain"].iter().all(|f| on(v, f) == on(have, f))
+                    })
+                }
+                "type_specific/lightning" => {
+                    let crate::entity::EntityKind::LightningBolt { fires, .. } = self.entities[j].kind else { return false };
+                    if v.get("entity_struck").is_some() {
+                        let p = self.entities[j].block_pos();
+                        self.note(p, "a condition asks what a lightning bolt struck, which is not copied");
+                        return false;
+                    }
+                    v.get("blocks_set_on_fire").is_none_or(|w| in_range(w, fires as f64))
+                }
+                "type_specific/fishing_hook" => {
+                    // Without `in_open_water` the condition passes for anything.
+                    if v.get("in_open_water").is_none() {
+                        true
+                    } else if !matches!(self.entities[j].kind, crate::entity::EntityKind::FishingBobber) {
+                        false
+                    } else {
+                        let p = self.entities[j].block_pos();
+                        self.note(p, "a condition asks whether a fishing bobber is in open water, which is not copied");
+                        false
+                    }
+                }
                 other => {
                     let p = self.entities[j].block_pos();
                     self.note(p, format!("the entity condition {other} is not copied"));
@@ -755,9 +795,9 @@ impl Sim {
         let fall_flying = false;
         let checks = [
             ("is_on_ground", e.on_ground),
-            ("is_on_fire", e.fire > 0 && !(living && self.living(j).info.fire_immune)),
+            ("is_on_fire", self.on_fire(j)),
             ("is_sneaking", player.is_some_and(|p| p.crouching)),
-            ("is_sprinting", false),
+            ("is_sprinting", player.is_some_and(|p| p.sprinting)),
             ("is_swimming", player.is_some_and(|p| p.swimming)),
             ("is_flying", living && fall_flying),
             ("is_in_water", e.in_water > 0.0 || e.was_touching_water),
@@ -792,24 +832,20 @@ impl Sim {
             other => Some(rdk_core::brewing::json_to_nbt(other)),
         };
         let Some(rdk_core::nbt::Nbt::Compound(want)) = want else { return false };
-        let only_villager_data = want.keys().all(|k| k == "VillagerData");
-        let Some(d) = self.entity_villager_data(j).filter(|_| only_villager_data) else {
-            if !only_villager_data {
-                let p = self.entities[j].block_pos();
-                self.note(p, "a condition asks for an entity's saved data beyond its villager data, which is not copied");
-            }
-            return false;
+        let mut have = match self.saved_entity(j) {
+            rdk_core::nbt::Nbt::Compound(m) => m,
+            _ => return false,
         };
-        use rdk_core::nbt::Nbt;
-        let have: std::collections::HashMap<String, Nbt> = [
-            ("type".to_string(), Nbt::String(format!("minecraft:{}", d.kind.name()))),
-            ("profession".to_string(), Nbt::String(format!("minecraft:{}", d.profession.name()))),
-            ("level".to_string(), Nbt::Int(d.level)),
-        ]
-        .into_iter()
-        .collect();
-        let have = Nbt::Compound([("VillagerData".to_string(), Nbt::Compound(have.into_iter().collect()))].into_iter().collect());
-        crate::loot::nbt_subset(&Nbt::Compound(want), &have)
+        if let Some(st) = self.is_player(j).then(|| self.living(j).item(Slot::MainHand)).flatten().filter(|s| s.count > 0) {
+            have.insert("SelectedItem".into(), crate::held::stack_to_nbt(st));
+        }
+        // What the simulator does not write out cannot be told from what the entity lacks.
+        if let Some(k) = want.keys().find(|k| !have.contains_key(*k)) {
+            let p = self.entities[j].block_pos();
+            self.note(p, format!("a condition asks for an entity's saved {k}, which it does not have or is not copied"));
+            return false;
+        }
+        crate::loot::nbt_subset(&rdk_core::nbt::Nbt::Compound(want), &rdk_core::nbt::Nbt::Compound(have))
     }
 
     /// `LocationPredicate.matches` at `at`: position, dimension (the simulator's world is the
@@ -825,15 +861,22 @@ impl Sim {
             return false;
         }
         let p = Pos::new(at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32);
-        for k in ["biomes", "smokey"] {
-            if v.get(k).is_some() {
-                self.note(p, format!("a condition asks for the place's {k}, which is not copied"));
+        if let Some(set) = v.get("biomes") {
+            let is_tag = set.as_str().is_some_and(|s| s.starts_with('#'));
+            let biomes = self.holder_list(Some(set), "minecraft:worldgen/biome");
+            if is_tag && biomes.is_empty() {
+                self.note(p, format!("a condition asks for the biome tag {}, which the game data does not have", set.as_str().unwrap_or("")));
+            }
+            if !biomes.contains(&self.rules.biome_id) {
                 return false;
             }
         }
         // `structureManager().getStructureWithPieceAt`: the simulator's world has no structures.
         if v.get("structures").is_some() {
             self.note(p, "a condition asks whether a place is in a structure; the simulator keeps none, so it is not");
+            return false;
+        }
+        if v.get("smokey").and_then(Value::as_bool).is_some_and(|w| w != self.smokey_pos(p)) {
             return false;
         }
         if let Some(l) = v.get("light").and_then(|l| l.get("light")) {
@@ -856,27 +899,14 @@ impl Sim {
     }
 
     /// `BlockPredicate.matches` (the advancement one): blocks, properties.
-    fn block_predicate_at(&self, b: &Value, p: Pos) -> bool {
+    pub(crate) fn block_predicate_at(&mut self, b: &Value, p: Pos) -> bool {
         let s = self.get(p);
-        let info = self.p.info(s);
-        let ok_blocks = match b.get("blocks") {
-            None => true,
-            Some(Value::String(x)) => match x.strip_prefix('#') {
-                Some(tag) => info.has_tag(tag),
-                None => info.id == *x,
-            },
-            Some(Value::Array(a)) => a.iter().any(|x| x.as_str() == Some(info.id.as_str())),
-            _ => false,
-        };
-        let ok_state = b.get("state").and_then(Value::as_object).is_none_or(|props| {
-            props.iter().all(|(k, v)| {
-                self.p.data.get(s, k).is_some_and(|have| match v.as_str() {
-                    Some(w) => w == have,
-                    None => have.parse::<f64>().is_ok_and(|h| in_range(v, h)),
-                })
-            })
-        });
-        ok_blocks && ok_state
+        let mut unknown = Vec::new();
+        let ok = self.loot_block_matches(b, s) && self.block_entity_matches(b, self.bes.get(p), s, p, &mut unknown);
+        for u in unknown {
+            self.note(p, format!("a condition asks for {u}, which is not copied"));
+        }
+        ok
     }
 
     /// The fluid id at `p`: `minecraft:water`, `minecraft:flowing_water` and the lava ones.
@@ -906,12 +936,7 @@ impl Sim {
         let Some(m) = v.as_object() else { return true };
         m.iter().all(|(id, want)| match self.living(j).effect(id) {
             None => false,
-            Some(e) => {
-                want.get("amplifier").is_none_or(|a| in_range(a, e.amplifier as f64))
-                    && want.get("duration").is_none_or(|d| in_range(d, e.duration as f64))
-                    && want.get("ambient").and_then(Value::as_bool).is_none_or(|a| a == e.ambient)
-                    && want.get("visible").and_then(Value::as_bool).is_none_or(|a| a == e.visible)
-            }
+            Some(e) => crate::component_check::effect_matches(want, e),
         })
     }
 
@@ -942,25 +967,18 @@ impl Sim {
     fn slots_predicate(&mut self, v: &Value, j: usize) -> bool {
         let Some(m) = v.as_object() else { return true };
         for (k, p) in m {
-            let slots: Vec<Slot> = match k.as_str() {
-                "weapon.mainhand" => vec![Slot::MainHand],
-                "weapon.offhand" => vec![Slot::OffHand],
-                "weapon.*" => vec![Slot::MainHand, Slot::OffHand],
-                "armor.head" => vec![Slot::Head],
-                "armor.chest" => vec![Slot::Chest],
-                "armor.legs" => vec![Slot::Legs],
-                "armor.feet" => vec![Slot::Feet],
-                "armor.body" => vec![Slot::Body],
-                "armor.*" => vec![Slot::Head, Slot::Chest, Slot::Legs, Slot::Feet, Slot::Body],
-                "saddle" => vec![Slot::Saddle],
-                other => {
-                    let p = self.entities[j].block_pos();
-                    self.note(p, format!("an enchantment asks for the slot {other}, which is not copied"));
-                    return false;
+            let mut held: Vec<Stack> = Vec::new();
+            for i in crate::loot_items::slot_range(k).unwrap_or_default() {
+                match self.entity_slot(j, i) {
+                    Ok(Some(st)) => held.push(st),
+                    Ok(None) => {}
+                    Err(()) => {
+                        let p = self.entities[j].block_pos();
+                        self.note(p, format!("a condition asks for the slot {k}, which is not copied"));
+                        return false;
+                    }
                 }
-            };
-            let held: Vec<Stack> =
-                slots.iter().filter_map(|s| self.living(j).item(*s).cloned()).filter(|s| s.count > 0).collect();
+            }
             if !held.iter().any(|st| self.item_predicate(p, st)) {
                 return false;
             }
@@ -994,12 +1012,21 @@ impl Sim {
                 return false;
             }
         }
-        let known = |k: &str| matches!(k, "gamemode");
+        if v.get("level").is_some_and(|w| !in_range(w, pl.experience.level as f64)) {
+            return false;
+        }
+        if let Some(f) = v.get("food")
+            && !(f.get("level").is_none_or(|w| in_range(w, pl.food.food_level as f64))
+                && f.get("saturation").is_none_or(|w| in_range(w, pl.food.saturation as f64)))
+        {
+            return false;
+        }
+        let known = |k: &str| matches!(k, "gamemode" | "level" | "food");
         if v.as_object().is_some_and(|m| m.keys().any(|k| !known(k))) {
             let p = self.entities[j].block_pos();
             self.note(
                 p,
-                "an enchantment asks about a player's food, input or the like, which the simulator does not keep",
+                "a condition asks about a player's statistics, recipes, advancements, view or input, which the simulator does not keep",
             );
             return false;
         }
@@ -1262,7 +1289,7 @@ impl Sim {
     }
 
     /// The yaw and pitch of entity `i`.
-    fn entity_rot(&self, i: usize) -> (f32, f32) {
+    pub(crate) fn entity_rot(&self, i: usize) -> (f32, f32) {
         if self.is_living(i) {
             let l = self.living(i);
             (l.y_rot, l.x_rot)

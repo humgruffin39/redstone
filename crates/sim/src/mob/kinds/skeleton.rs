@@ -164,6 +164,8 @@ impl Sim {
         }
         let params = crate::loot::LootParams {
             entity: true,
+            this: Some(i),
+            at: Some(self.entities[i].pos),
             tool: tool.filter(|t| t.count > 0),
             ..crate::loot::LootParams::block(self.entities[i].block_pos(), self.air())
         };

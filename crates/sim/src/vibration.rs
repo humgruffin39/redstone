@@ -124,6 +124,14 @@ impl GameEvent {
         NAMES.iter().find(|(_, n)| *n == name).map(|(e, _)| *e)
     }
 
+    /// The event's id, without its namespace.
+    pub(crate) fn name(self) -> String {
+        match self {
+            E::Resonate(n) => format!("resonate_{n}"),
+            e => NAMES.iter().find(|(k, _)| *k == e).map_or(String::new(), |(_, n)| n.to_string()),
+        }
+    }
+
     /// `notificationRadius`.
     pub fn radius(self) -> i32 {
         match self {

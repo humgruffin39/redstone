@@ -624,6 +624,7 @@ impl Sim {
             });
             let params = LootParams {
                 entity: b.source.is_some(),
+                this: b.source,
                 be: self.bes.get(pos).cloned(),
                 explosion_radius: (b.interaction == BlockInteraction::DestroyWithDecay).then_some(b.radius),
                 explosive_source,

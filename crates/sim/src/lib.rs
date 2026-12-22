@@ -42,7 +42,10 @@ mod joml;
 mod items;
 mod lectern;
 mod level;
+mod component_check;
 mod loot;
+mod loot_items;
+mod saved;
 mod boat;
 pub mod border;
 mod bonemeal;
@@ -252,6 +255,8 @@ pub struct Rules {
     /// to hold everywhere: whether and what it rains, and what freezes; plains' by default. See
     /// [`biome`](crate::biome).
     pub biome: Climate,
+    /// The biome's id, for what asks for it by name; it holds everywhere too.
+    pub biome_id: String,
 }
 
 impl Default for Rules {
@@ -276,6 +281,7 @@ impl Default for Rules {
             natural_health_regeneration: true,
             max_snow_accumulation_height: 1,
             biome: Climate::default(),
+            biome_id: "minecraft:plains".to_string(),
         }
     }
 }
@@ -336,6 +342,7 @@ impl Rules {
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(1),
             biome: Climate::default(),
+            biome_id: d.biome_id,
         }
     }
 

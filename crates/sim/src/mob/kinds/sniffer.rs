@@ -388,7 +388,7 @@ fn drop_seed(sim: &mut Sim, i: usize) {
         return;
     }
     let head = head_block(sim, i);
-    let params = LootParams { entity: true, ..LootParams::block(sim.entities[i].block_pos(), sim.air()) };
+    let params = LootParams { entity: true, this: Some(i), at: Some(sim.entities[i].pos), ..LootParams::block(sim.entities[i].block_pos(), sim.air()) };
     let params = LootParams { origin: sim.entities[i].block_pos(), state: None, ..params };
     let drops = sim.loot_table("minecraft:gameplay/sniffer_digging", &params);
     for st in drops {

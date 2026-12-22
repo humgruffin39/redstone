@@ -14,11 +14,10 @@ use rdk_core::Pos;
 /// The loot context of mob `i` as `THIS_ENTITY` at its own position, with what its type says of
 /// it to `entity_properties` conditions.
 pub(crate) fn mob_loot_params(sim: &Sim, i: usize) -> LootParams {
-    let kind = sim.mob_kind(i);
     let params = LootParams {
         entity: true,
-        on_fire: sim.entities[i].fire > 0 && !sim.living(i).info.fire_immune,
-        entity_data: kind.loot_entity_data(sim, i),
+        this: Some(i),
+        at: Some(sim.entities[i].pos),
         ..LootParams::block(sim.entities[i].block_pos(), sim.air())
     };
     LootParams { state: None, ..params }

@@ -1213,10 +1213,11 @@ impl Task for GiveGiftToHero {
                 let at = sim.entities[me].pos;
                 let params = crate::loot::LootParams {
                     entity: true,
+                    this: Some(me),
+                    at: Some(at),
                     ..crate::loot::LootParams::block(sim.entities[me].block_pos(), sim.air())
                 };
                 let params = crate::loot::LootParams { state: None, ..params };
-                let _ = at;
                 let target = sim.entities[p].pos;
                 for st in sim.loot_table(&table, &params) {
                     sim.villager_throw_item(me, st, target);

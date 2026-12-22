@@ -6,6 +6,7 @@ pub mod data;
 pub mod enchant;
 mod geom;
 pub mod nbt;
+pub mod nbt_path;
 pub mod recipes;
 mod state;
 pub mod transform;
