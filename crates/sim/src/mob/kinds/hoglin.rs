@@ -500,7 +500,7 @@ impl MobKind for Hoglin {
         let hurt = sim.living_hurt_server(i, src, amount);
         if hurt
             && sim.is_alive(i)
-            && let Some(a) = src.causing.and_then(|u| sim.index_of(u))
+            && let Some(a) = src.causing.and_then(|u| sim.met(u))
             && sim.is_living(a)
             && sim.brain_of(i).is_some()
         {
@@ -685,7 +685,7 @@ impl MobKind for Zoglin {
     fn hurt(&self, sim: &mut Sim, i: usize, src: &DamageSource, amount: f32) -> bool {
         let hurt = sim.living_hurt_server(i, src, amount);
         if hurt
-            && let Some(a) = src.causing.and_then(|u| sim.index_of(u))
+            && let Some(a) = src.causing.and_then(|u| sim.met(u))
             && sim.is_living(a)
         {
             if sim.brain_of(i).is_some() && sim.can_attack(i, a) && !sim.brain_other_target_much_further(i, a, 4.0) {

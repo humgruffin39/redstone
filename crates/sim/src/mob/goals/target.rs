@@ -40,7 +40,7 @@ impl TargetGoal {
 
     /// `TargetGoal.canContinueToUse`.
     pub fn can_continue_to_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        let target = sim.mob_target(me).or_else(|| self.target_mob.and_then(|u| sim.index_of(u)));
+        let target = sim.mob_target(me).or_else(|| self.target_mob.and_then(|u| sim.met(u)));
         let Some(t) = target else { return false };
         if !sim.can_attack(me, t) {
             return false;
@@ -267,7 +267,7 @@ impl HurtByTargetGoal {
             {
                 continue;
             }
-            let t = hurt_by.and_then(|u| sim.index_of(u));
+            let t = hurt_by.and_then(|u| sim.met(u));
             if t.is_some_and(|t| sim.is_allied_to(other, t)) {
                 continue;
             }
@@ -288,7 +288,7 @@ impl Goal for HurtByTargetGoal {
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
         let l = sim.living(me);
         let timestamp = l.last_hurt_by_mob_time;
-        let Some(by) = l.last_hurt_by_mob.and_then(|u| sim.index_of(u)) else { return false };
+        let Some(by) = l.last_hurt_by_mob.and_then(|u| sim.met(u)) else { return false };
         if timestamp == self.timestamp {
             return false;
         }
@@ -308,7 +308,7 @@ impl Goal for HurtByTargetGoal {
     }
 
     fn start(&mut self, sim: &mut Sim, me: usize) {
-        let by = sim.living(me).last_hurt_by_mob.and_then(|u| sim.index_of(u));
+        let by = sim.living(me).last_hurt_by_mob.and_then(|u| sim.met(u));
         sim.mob_set_target(me, by);
         self.base.target_mob = sim.mob_target(me).map(|t| sim.entities[t].uid);
         self.timestamp = sim.living(me).last_hurt_by_mob_time;
@@ -360,7 +360,7 @@ impl Goal for ResetUniversalAngerTargetGoal {
         }
         // `wasHurtByPlayer`.
         let l = sim.living(me);
-        let by_player = l.last_hurt_by_mob.and_then(|u| sim.index_of(u)).is_some_and(|j| sim.is_player(j));
+        let by_player = l.last_hurt_by_mob.and_then(|u| sim.met(u)).is_some_and(|j| sim.is_player(j));
         by_player && l.last_hurt_by_mob_time > self.last_hurt_by_player_timestamp
     }
 

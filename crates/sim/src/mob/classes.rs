@@ -538,7 +538,7 @@ impl Sim {
         {
             self.neutral_stop_being_angry(i);
         }
-        if let Some(j) = anger_target.and_then(|u| self.index_of(u))
+        if let Some(j) = anger_target.and_then(|u| self.met(u))
             && self.is_player(j)
             && (self.is_creative(j) || self.is_spectator(j) || self.difficulty_id() == 0)
         {

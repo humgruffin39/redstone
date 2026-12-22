@@ -426,7 +426,7 @@ impl Sim {
             let may = if there == here {
                 s.entity_is_alive(o) && !(s.is_living(o) && s.is_sleeping(o))
             } else {
-                s.may_use_portal(o, true) && !(s.is_living(o) && s.is_sleeping(o))
+                s.may_use_portal(o, true)
             };
             may.then(|| (s.is_player(o), s.entities[o].pos, s.entity_rot(o)))
         });
@@ -456,6 +456,7 @@ impl Sim {
             keeps_x_rot: keeps,
             keeps_delta: [false; 3],
             turns_delta: false,
+            ticket: crate::portal::Ticket::None,
         };
         self.in_level(there, |s| {
             let o = s.index_of(owner)?;

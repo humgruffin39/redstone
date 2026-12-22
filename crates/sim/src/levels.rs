@@ -131,6 +131,8 @@ impl Rules {
         to.natural_health_regeneration = self.natural_health_regeneration;
         to.max_snow_accumulation_height = self.max_snow_accumulation_height;
         to.redstone_experiments = self.redstone_experiments;
+        to.minecart_improvements = self.minecart_improvements;
+        to.max_minecart_speed = self.max_minecart_speed;
     }
 }
 
@@ -203,6 +205,73 @@ impl Sim {
     /// Entity `uid`, dead or alive, whichever level it is in.
     pub(crate) fn entity_in_levels(&self, uid: u64) -> Option<&crate::Entity> {
         std::iter::once(self).chain(self.other_levels()).find_map(|s| s.find_entity(uid).map(|i| &s.entities[i]))
+    }
+
+    /// Entity `uid` where it is not in this level but in another, as `EntityReference.getEntity`
+    /// finds it: the index of a copy, which is not `alive` and so not found by what looks around
+    /// in the level, and is gone after the tick. What must change the entity itself goes to its
+    /// own level: see [`Sim::with_original`].
+    pub(crate) fn stand_in(&mut self, uid: u64) -> Option<usize> {
+        if let Some(i) = self.stand_in_of(uid) {
+            return Some(i);
+        }
+        let (d, mut e) =
+            self.other_levels().find_map(|s| s.index_of(uid).map(|i| (s.dimension(), s.entities[i].clone())))?;
+        e.alive = false;
+        e.moved_to = Some(d);
+        e.stand_in = true;
+        e.vehicle = None;
+        e.passengers.clear();
+        self.entities.push(e);
+        Some(self.entities.len() - 1)
+    }
+
+    fn stand_in_of(&self, uid: u64) -> Option<usize> {
+        if self.others.is_empty() {
+            return None;
+        }
+        self.entities.iter().position(|e| e.stand_in && e.uid == uid)
+    }
+
+    /// `EntityReference.getEntity`: entity `uid` in this level or, once [`Sim::stand_in`] was asked
+    /// for it, in another.
+    pub(crate) fn met(&self, uid: u64) -> Option<usize> {
+        self.index_of(uid).or_else(|| self.stand_in_of(uid))
+    }
+
+    /// [`Sim::met`], asking for the stand-in.
+    pub(crate) fn meet(&mut self, uid: u64) -> Option<usize> {
+        self.index_of(uid).or_else(|| if self.others.is_empty() { None } else { self.stand_in(uid) })
+    }
+
+    /// Runs `f` for the entity a stand-in stands for, in its own level. `None` if entity `i` is
+    /// itself, or is gone.
+    pub(crate) fn with_original<R>(&mut self, i: usize, f: impl FnOnce(&mut Sim, usize) -> R) -> Option<R> {
+        let e = &self.entities[i];
+        let (true, uid, Some(d)) = (e.stand_in, e.uid, e.moved_to) else { return None };
+        self.in_level(d, |s| s.index_of(uid).map(|j| f(s, j))).flatten()
+    }
+
+    /// Asks for the entities of other levels that entity `i` may turn to in its tick: the owner of
+    /// a projectile or of TNT, who hurt it, and a player it is after. Any other target that left
+    /// the level is a removed entity to it (`Mob.getTarget`).
+    pub(crate) fn meet_from_afar(&mut self, i: usize) {
+        let e = &self.entities[i];
+        let mut near = vec![e.owner];
+        let mut players = Vec::new();
+        match &e.kind {
+            crate::EntityKind::Living(l) => {
+                near.extend([l.last_hurt_by_mob, l.last_hurt_by_player]);
+                players.extend(l.mob.iter().flat_map(|m| [m.target, m.anger_target]).flatten());
+            }
+            crate::EntityKind::AreaEffectCloud(c) => near.push(c.owner),
+            crate::EntityKind::EvokerFangs { owner, .. } => near.push(*owner),
+            _ => {}
+        }
+        players.retain(|&u| self.other_levels().any(|s| s.index_of(u).is_some_and(|j| s.is_player(j))));
+        for uid in near.into_iter().flatten().chain(players) {
+            self.meet(uid);
+        }
     }
 
     /// Runs `f` in every level in turn, and comes back.

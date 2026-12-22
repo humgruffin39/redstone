@@ -197,6 +197,7 @@ fn teleport_to_entity(sim: &mut Sim, c: &Context, who: &[u64]) -> Parsed<i32> {
                 keeps_x_rot: false,
                 keeps_delta: [false; 3],
                 turns_delta: false,
+                ticket: crate::portal::Ticket::None,
             };
             (sim.dimension(), to)
         });
@@ -231,6 +232,7 @@ fn teleport_to_pos(sim: &mut Sim, c: &Context, who: &[u64], look: Option<LookAt>
             keeps_x_rot: rotation.is_none_or(|(_, r)| r.is_relative(0)),
             keeps_delta: relative,
             turns_delta: false,
+            ticket: crate::portal::Ticket::None,
         };
         perform_teleport(sim, c, uid, level, to, look)?;
     }

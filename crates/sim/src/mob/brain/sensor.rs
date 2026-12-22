@@ -216,7 +216,7 @@ impl Sensor for HurtBySensor {
                 let causing = sim.brain(me).last_damage_entity;
                 // `getEntity() instanceof LivingEntity`: an entity gone since cannot be told,
                 // but it would be erased below at once as not alive.
-                let living = causing.and_then(|u| sim.index_of(u)).is_some_and(|j| sim.is_living(j));
+                let living = causing.and_then(|u| sim.met(u)).is_some_and(|j| sim.is_living(j));
                 let b = sim.brain_mut(me);
                 b.set(Memory::HurtBy, MemoryValue::HurtBy(HurtBy { kind, causing }));
                 if living && let Some(u) = causing {

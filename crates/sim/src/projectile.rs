@@ -635,11 +635,9 @@ impl Sim {
     /// Whether `ThrownEnderpearl.tick` discards pearl `i`: its owner is a dead player
     /// (`findOwnerIncludingDeadPlayer`) and `ender_pearls_vanish_on_death` is on.
     fn pearl_vanishes(&self, i: usize) -> bool {
-        if self.entities[i].owner.is_some_and(|u| self.level_of(u).is_some_and(|d| d != self.dimension())) {
-            return false;
-        }
-        let owner = self.entities[i].owner.and_then(|u| self.find_entity(u));
-        owner.is_some_and(|o| self.is_player(o) && !self.entity_is_alive(o)) && self.rule_on("ender_pearls_vanish_on_death", true)
+        let Some(owner) = self.entities[i].owner.and_then(|u| self.entity_in_levels(u)) else { return false };
+        let dead = matches!(&owner.kind, EntityKind::Living(l) if l.player.is_some() && (!owner.alive || l.health <= 0.0));
+        dead && self.rule_on("ender_pearls_vanish_on_death", true)
     }
 
     /// `Projectile.tick`: the game event of being shot the first time (`hasBeenShot`, which a
@@ -1306,7 +1304,7 @@ impl Sim {
     /// `Projectile.getOwner`: the owner by its id (`EntityReference.getEntity`), while it is in
     /// the level; a removed owner is no owner.
     pub(crate) fn projectile_owner(&self, i: usize) -> Option<usize> {
-        self.entities[i].owner.and_then(|u| self.index_of(u))
+        self.entities[i].owner.and_then(|u| self.met(u))
     }
 
     /// `Projectile.setOwner(EntityReference)`: the owner by entity id, or none.
@@ -1711,8 +1709,8 @@ impl Sim {
     /// `Entity.isAlive`: in the level, and with health left if living.
     pub(crate) fn entity_is_alive(&self, j: usize) -> bool {
         match &self.entities[j].kind {
-            EntityKind::Living(l) => self.entities[j].alive && l.health > 0.0,
-            _ => self.entities[j].alive,
+            EntityKind::Living(l) => self.entities[j].is_there() && l.health > 0.0,
+            _ => self.entities[j].is_there(),
         }
     }
 

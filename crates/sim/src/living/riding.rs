@@ -171,8 +171,10 @@ impl Sim {
     /// `entity_dismount` vibration where the vehicle is.
     pub(crate) fn remove_vehicle(&mut self, i: usize) -> Option<usize> {
         let vuid = self.entities[i].vehicle.take()?;
-        let v = self.find_entity(vuid)?;
         let uid = self.entities[i].uid;
+        // What a vehicle that went to another level leaves behind takes riders to the end of its tick.
+        let left = |e: &crate::Entity| e.uid == vuid && e.passengers.contains(&uid);
+        let v = self.find_entity(vuid).or_else(|| self.entities.iter().position(left))?;
         self.entities[v].passengers.retain(|&u| u != uid);
         // `Player.removeVehicle` clears it.
         self.entities[i].boarding_cooldown = if self.is_player(i) { 0 } else { 60 };

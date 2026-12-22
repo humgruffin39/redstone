@@ -431,7 +431,7 @@ impl Goal for HoldGroundAttackGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        let by_player = sim.living(me).last_hurt_by_mob.and_then(|u| sim.index_of(u)).is_some_and(|j| sim.is_player(j));
+        let by_player = sim.living(me).last_hurt_by_mob.and_then(|u| sim.met(u)).is_some_and(|j| sim.is_player(j));
         sim.raider(me).is_some_and(|r| r.raid.is_none() && r.patrolling)
             && sim.mob_target(me).is_some()
             && !sim.mob(me).aggressive

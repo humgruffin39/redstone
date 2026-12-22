@@ -504,7 +504,7 @@ impl MobKind for Armadillo {
         if sim.mob(i).no_ai || sim.living(i).dead_or_dying() {
             return;
         }
-        let by_living = src.causing.and_then(|u| sim.index_of(u)).is_some_and(|j| sim.is_living(j));
+        let by_living = src.causing.and_then(|u| sim.met(u)).is_some_and(|j| sim.is_living(j));
         if by_living {
             sim.brain_mut(i).set_with_expiry(Memory::DangerDetectedRecently, MemoryValue::Bool(true), 80);
             if can_stay_rolled_up(sim, i) {

@@ -595,7 +595,7 @@ impl MobKind for Breeze {
                     |_, _| true,
                     |sim, me| match sim.brain(me).get(Memory::HurtBy) {
                         Some(MemoryValue::HurtBy(h)) => {
-                            h.causing.and_then(|u| sim.index_of(u)).filter(|&j| sim.is_living(j))
+                            h.causing.and_then(|u| sim.met(u)).filter(|&j| sim.is_living(j))
                         }
                         _ => None,
                     },
@@ -745,7 +745,7 @@ impl MobKind for Breeze {
 
     /// `isInvulnerableTo`: a breeze is not hurt by another, nor by its own wind.
     fn invulnerable_to(&self, sim: &Sim, _i: usize, src: &DamageSource) -> bool {
-        src.causing.and_then(|u| sim.index_of(u)).is_some_and(|j| is_breeze(sim, j))
+        src.causing.and_then(|u| sim.met(u)).is_some_and(|j| is_breeze(sim, j))
     }
 
     /// `getFluidJumpThreshold`: its eye height.

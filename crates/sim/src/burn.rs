@@ -177,6 +177,15 @@ impl Sim {
     /// `Entity.hurt` with a full damage source: a living entity reads all of it, the others only
     /// what `getEntity` is.
     pub(crate) fn hurt_with(&mut self, i: usize, src: &crate::living::DamageSource, amount: f32) -> bool {
+        if self.entities[i].stand_in {
+            return self.with_original(i, |s, j| s.hurt_with(j, src, amount)).unwrap_or(false);
+        }
+        if self.has_other_levels() {
+            // A `DamageSource` holds the entities themselves, whichever level they are in.
+            for uid in [src.causing, src.direct].into_iter().flatten() {
+                self.meet(uid);
+            }
+        }
         if self.is_living(i) {
             return self.living_hurt(i, src, amount);
         }

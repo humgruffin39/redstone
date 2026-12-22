@@ -1619,7 +1619,7 @@ impl Sim {
         } else {
             self.mob(i).target
         };
-        target.and_then(|u| self.index_of(u)).filter(|&j| self.is_valid_target(i, j))
+        target.and_then(|u| self.met(u)).filter(|&j| self.is_valid_target(i, j))
     }
 
     /// `Mob.asValidTarget`: no creative or spectating player, and only what `canAttack` allows.

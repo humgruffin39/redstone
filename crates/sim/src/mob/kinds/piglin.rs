@@ -1623,7 +1623,7 @@ impl MobKind for Piglin {
         let hurt = sim.living_hurt_server(i, src, amount);
         if hurt
             && sim.brain_of(i).is_some()
-            && let Some(a) = src.causing.and_then(|u| sim.index_of(u))
+            && let Some(a) = src.causing.and_then(|u| sim.met(u))
             && sim.is_living(a)
         {
             piglin_was_hurt_by(sim, i, a);
@@ -1786,7 +1786,7 @@ impl MobKind for PiglinBrute {
         let hurt = sim.living_hurt_server(i, src, amount);
         if hurt
             && sim.brain_of(i).is_some()
-            && let Some(a) = src.causing.and_then(|u| sim.index_of(u))
+            && let Some(a) = src.causing.and_then(|u| sim.met(u))
             && sim.is_living(a)
             && !is_abstract_piglin(sim, a)
         {

@@ -97,6 +97,10 @@ impl Sim {
 
     /// `ServerPlayer.awardStat`; nothing for an entity that is no player.
     pub(crate) fn award_stat(&mut self, i: usize, kind: &str, what: &str, count: i32) {
+        if self.entities[i].stand_in {
+            self.with_original(i, |s, j| s.award_stat(j, kind, what, count));
+            return;
+        }
         // Every living entity comes here, so the name is only made for a player.
         let Some(p) = self.living_player_mut(i) else { return };
         let name = stat_name(kind, what);
@@ -159,7 +163,7 @@ impl Sim {
 
     /// The player that causes `src`, for the statistics of the damage it deals.
     pub(crate) fn dealing_player(&self, src: &DamageSource) -> Option<usize> {
-        src.causing.and_then(|u| self.index_of(u)).filter(|&k| self.is_player(k))
+        src.causing.and_then(|u| self.met(u)).filter(|&k| self.is_player(k))
     }
 
     /// `ServerPlayer.doTick`: the time statistics after `Player.tick`.

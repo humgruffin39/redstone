@@ -216,7 +216,7 @@ impl Sim {
             for e in &effects {
                 let (Some(i), Some(j)) = (self.index_of(uid), self.index_of(u)) else { break };
                 if crate::living::tables::EFFECTS.iter().any(|x| x.id == e.id && x.instantaneous) {
-                    let owner = owner.and_then(|o| self.index_of(o));
+                    let owner = owner.and_then(|o| self.met(o));
                     self.instantaneous_effect(Some(i), owner, j, e.id, e.amplifier, 0.5);
                 } else {
                     self.living_add_effect(j, e.clone());
@@ -354,7 +354,7 @@ impl Sim {
     /// spared, as are its allies.
     fn fangs_deal_damage_to(&mut self, i: usize, j: usize) {
         let EntityKind::EvokerFangs { owner, .. } = self.entities[i].kind else { return };
-        let owner = owner.and_then(|u| self.index_of(u)).filter(|&o| self.is_living(o));
+        let owner = owner.and_then(|u| self.met(u)).filter(|&o| self.is_living(o));
         if self.living(j).dead_or_dying() || self.living(j).invulnerable || Some(j) == owner {
             return;
         }

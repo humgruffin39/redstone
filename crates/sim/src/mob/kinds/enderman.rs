@@ -623,7 +623,7 @@ impl MobKind for Enderman {
         if sim.living_invulnerable_to(i, src) {
             return false;
         }
-        let direct = src.direct.and_then(|u| sim.index_of(u));
+        let direct = src.direct.and_then(|u| sim.met(u));
         let potion = direct.and_then(|d| match &sim.entities[d].kind {
             EntityKind::Thrown { what: Throwable::SplashPotion | Throwable::LingeringPotion, stack } => Some(stack.clone()),
             _ => None,
@@ -640,7 +640,7 @@ impl MobKind for Enderman {
             return hurt;
         }
         let result = sim.living_hurt_server(i, src, amount);
-        let by_living = src.causing.and_then(|u| sim.index_of(u)).is_some_and(|j| sim.is_living(j));
+        let by_living = src.causing.and_then(|u| sim.met(u)).is_some_and(|j| sim.is_living(j));
         // RANDOM: `this.random.nextInt(10) != 0` when no living thing did it.
         if !by_living && sim.entities[i].random.next_int(10) != 0 {
             sim.enderman_teleport(i);

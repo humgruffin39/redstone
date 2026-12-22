@@ -13,7 +13,7 @@ use crate::level::{UPDATE_LIMIT, flag};
 use crate::load::Map;
 use crate::placing::{cos, sin};
 use crate::poi::{Occupancy, PoiType};
-use crate::portal::{Portal, Process, Transition};
+use crate::portal::{Portal, Process, Ticket, Transition};
 use crate::projectile::Throwable;
 use crate::{Dimension, Sim};
 use rdk_core::data::{StateId, flags};
@@ -40,9 +40,8 @@ pub(crate) struct Stance {
     pub(crate) x_rot: f32,
 }
 
-/// Where a portal leads: the level, the place, and where the portal ticket goes, if not where the
-/// entity comes out.
-type Exit = (Dimension, Transition, Option<Pos>);
+/// Where a portal leads: the level and the place.
+type Exit = (Dimension, Transition);
 
 fn along(p: Pos, axis: Axis) -> i32 {
     if axis == Axis::X { p.x } else { p.z }
@@ -101,7 +100,7 @@ impl Sim {
             Portal::End => self.end_portal_exit(i),
             Portal::Gateway => None,
         };
-        let Some((to, transition, ticket)) = exit else { return i };
+        let Some((to, transition)) = exit else { return i };
         // `ServerLevel.isAllowedToEnterPortal`.
         if to == Dimension::TheNether && !self.rule_on("allow_entering_nether_using_portals", true) {
             return i;
@@ -111,11 +110,6 @@ impl Sim {
         }
         let player = self.is_player(i);
         let Some(uid) = self.teleport_to(i, to, &transition, false) else { return i };
-        self.in_level(to, |s| {
-            if let Some(at) = ticket.or_else(|| s.index_of(uid).map(|j| s.entities[j].block_pos())) {
-                s.place_portal_ticket(at);
-            }
-        });
         if player {
             self.enter_level(to);
             return self.index_of(uid).expect("the player that crossed");
@@ -166,16 +160,16 @@ impl Sim {
         };
         let mut ctx = self.coll_ctx(i);
         ctx.who = None;
-        let (transition, ticket) = self.in_level(to, |s| {
+        let transition = self.in_level(to, |s| {
             let near = s.border.clamp_to_block([pos[0] * scale, pos[1], pos[2] * scale]);
             let (area, ticket) = match s.closest_portal(near, to == Dimension::TheNether) {
-                Some(p) => (s.portal_rectangle(p, s.portal_axis(p)?), Some(p)),
+                Some(p) => (s.portal_rectangle(p, s.portal_axis(p)?), Ticket::At(p)),
                 None if spectator => return None,
-                None => (s.create_portal(near, entry_axis.unwrap_or(Axis::X))?, None),
+                None => (s.create_portal(near, entry_axis.unwrap_or(Axis::X))?, Ticket::AtEntity),
             };
-            Some((s.portal_transition(&area, axis, offset, (w, h), ctx), ticket))
+            Some(Transition { ticket, ..s.portal_transition(&area, axis, offset, (w, h), ctx) })
         })??;
-        Some((to, transition, ticket))
+        Some((to, transition))
     }
 
     /// `createDimensionTransition`.
@@ -206,6 +200,7 @@ impl Sim {
             keeps_x_rot: true,
             keeps_delta: [true; 3],
             turns_delta: true,
+            ticket: Ticket::AtEntity,
         }
     }
 
@@ -380,22 +375,31 @@ impl Sim {
             keeps_x_rot: true,
             keeps_delta: [true; 3],
             turns_delta: true,
+            ticket: Ticket::AtEntity,
         };
         if self.dimension() != Dimension::TheEnd {
             self.in_level(Dimension::TheEnd, |s| s.create_end_platform(END_SPAWN_POINT.below()))?;
             let [x, y, z] = bottom_center(END_SPAWN_POINT);
             let pos = [x, if player { y - 1.0 } else { y }, z];
             // `Direction.WEST.toYRot()`.
-            return Some((Dimension::TheEnd, Transition { pos, y_rot: 90.0, ..kept }, None));
+            return Some((Dimension::TheEnd, Transition { pos, y_rot: 90.0, ..kept }));
         }
         let at = self.entities[i].block_pos();
-        // `findRespawnPositionAndUseSpawnBlock(false, ...)`, whose transition has no relatives.
+        // `findRespawnPositionAndUseSpawnBlock(false, DO_NOTHING)`, whose transition has no
+        // relatives and places no ticket.
+        let respawn = Transition {
+            keeps_y_rot: false,
+            keeps_x_rot: false,
+            keeps_delta: [false; 3],
+            turns_delta: false,
+            ticket: Ticket::None,
+            ..kept
+        };
         let own = self.player_state(i).and_then(|p| p.respawn);
         if let Some(own) = own
             && let Some((pos, y_rot, x_rot)) = self.in_level(own.dimension, |s| s.respawn_place(&own)).flatten()
         {
-            let there = Transition { pos, y_rot, x_rot, keeps_x_rot: false, keeps_delta: [false; 3], turns_delta: false, ..kept };
-            return Some((own.dimension, there, None));
+            return Some((own.dimension, Transition { pos, y_rot, x_rot, ..respawn }));
         }
         let spawn = self.world_spawn();
         if spawn.is_none() {
@@ -408,13 +412,8 @@ impl Sim {
             spawn.map_or((Dimension::Overworld, 0, 0, 0.0, 0.0), |s| (s.dimension, s.pos.x, s.pos.z, s.yaw, s.pitch));
         // `Entity.adjustSpawnLocation`.
         let top = self.in_level(to, |s| s.heightmap_pos(Pos::new(x, 0, z), true))?;
-        let mut transition = Transition { pos: bottom_center(top), y_rot: yaw, x_rot: pitch, keeps_y_rot: true, ..kept };
-        if player {
-            // `TeleportTransition.createDefault` has no relatives.
-            transition =
-                Transition { keeps_y_rot: false, keeps_x_rot: false, keeps_delta: [false; 3], turns_delta: false, ..transition };
-        }
-        Some((to, transition, None))
+        let relatives = if player { respawn } else { Transition { keeps_y_rot: true, ..kept } };
+        Some((to, Transition { pos: bottom_center(top), y_rot: yaw, x_rot: pitch, ..relatives }))
     }
 
     /// `ServerPlayer.findRespawnAndUseSpawnBlock` in this level, without using up an anchor's
@@ -500,6 +499,7 @@ impl Sim {
             if let Some(p) = s.living_mut(j).player.as_mut() {
                 p.teleported = true;
             }
+            s.place_ticket_after(j, t);
             uid
         })
     }
@@ -557,6 +557,7 @@ impl Sim {
             }
         }
         self.reset_empty_time();
+        self.place_ticket_after(self.index_of(uid)?, t);
         match self.entities[j].kind {
             EntityKind::PrimedTnt { .. } => self.entities[j].used_portal = true,
             EntityKind::Item { .. } => self.merge_with_neighbours(j),

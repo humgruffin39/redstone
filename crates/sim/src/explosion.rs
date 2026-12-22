@@ -179,7 +179,7 @@ impl Sim {
             if self.is_living(i) {
                 Some(self.entities[i].uid)
             } else if matches!(self.entities[i].kind, EntityKind::PrimedTnt { .. }) {
-                self.entities[i].owner.filter(|&u| self.index_of(u).is_some_and(|j| self.is_living(j)))
+                self.entities[i].owner.filter(|&u| self.met(u).is_some_and(|j| self.is_living(j)))
             } else {
                 self.projectile_owner(i).filter(|&j| self.is_living(j)).map(|j| self.entities[j].uid)
             }
@@ -191,7 +191,7 @@ impl Sim {
         } else {
             "minecraft:explosion"
         });
-        let by_player = by_player || indirect.and_then(|u| self.index_of(u)).is_some_and(|j| self.is_player(j));
+        let by_player = by_player || indirect.and_then(|u| self.met(u)).is_some_and(|j| self.is_player(j));
         let causing = causing.or(indirect);
         let b = Boom { source, by_player, indirect, damage, causing, calc, center: at, radius, fire, interaction };
         self.explode_now(&b);
@@ -404,7 +404,7 @@ impl Sim {
                 EntityKind::Living(_) if self.ignores_explosion(i, blocklike) => continue,
                 // `VehicleEntity.ignoreExplosion`.
                 EntityKind::Minecart(_) | EntityKind::Boat(_)
-                    if b.indirect.and_then(|u| self.index_of(u)).is_some_and(|m| self.is_mob(m))
+                    if b.indirect.and_then(|u| self.met(u)).is_some_and(|m| self.is_mob(m))
                         && !self.rule_on("mob_griefing", true) =>
                 {
                     continue;

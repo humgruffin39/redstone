@@ -249,7 +249,7 @@ impl Sim {
                 }
             }
             let pearl = matches!(self.entities[i].kind, EntityKind::Thrown { what: Throwable::EnderPearl, .. })
-                && self.entities[i].owner.and_then(|u| self.index_of(u)).is_some_and(|o| self.is_player(o));
+                && self.owned_by_player(i);
             // `hasExactlyOnePlayerPassenger`: with two, neither finds itself on it again.
             let one = players.len() == 1;
             let list = if one || pearl { &mut with_players } else { &mut rest };

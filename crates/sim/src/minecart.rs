@@ -565,13 +565,16 @@ impl Sim {
         }
         // `computeSpeed` runs in `common_tick`.
         self.handle_portal(i);
-        if !self.entities[i].alive {
+        if self.entities[i].is_gone() {
             return false;
         }
         if self.rules.minecart_improvements {
             self.new_behavior_tick(i);
         } else {
             self.old_behavior_tick(i);
+        }
+        if !self.entities[i].alive && self.cart(i).kind != CartKind::Tnt {
+            return false;
         }
         // `updateFluidInteraction`, which splashes on entering water.
         self.fluid_interaction(i);
@@ -953,7 +956,7 @@ impl Sim {
         let v = self.entities[i].vel;
         if self.cart(i).kind == CartKind::Minecart && v[0] * v[0] + v[2] * v[2] >= 0.01 {
             for j in self.entities_in(&hitbox, |e| self.pushable(e)) {
-                if j == i || !self.entities[i].alive || !self.teams_push(i, j) {
+                if j == i || self.entities[i].is_gone() || !self.teams_push(i, j) {
                     continue;
                 }
                 let carry = !matches!(self.entities[j].kind, EntityKind::Minecart(_))
@@ -1086,7 +1089,7 @@ impl Sim {
         }
         let uid = self.entities[i].uid;
         if self.cart(i).kind == CartKind::Tnt
-            && let Some(d) = src.direct.and_then(|u| self.index_of(u))
+            && let Some(d) = src.direct.and_then(|u| self.met(u))
             && matches!(self.entities[d].kind, EntityKind::Arrow { .. })
             && self.entities[d].fire > 0
         {
@@ -1108,7 +1111,7 @@ impl Sim {
         let pos = self.entities[i].pos;
         let by = src.causing.map(Source::Entity);
         self.game_event(GameEvent::EntityDamage, pos, Context::of(by, None));
-        let creative = src.causing.and_then(|u| self.index_of(u)).is_some_and(|p| self.is_player(p) && self.is_creative(p));
+        let creative = src.causing.and_then(|u| self.met(u)).is_some_and(|p| self.is_player(p) && self.is_creative(p));
         // `shouldSourceDestroy`: what lights a TNT minecart destroys it, however little it hurts.
         let ignites = self.cart(i).kind == CartKind::Tnt && self.ignites_tnt_cart(src);
         if (creative || damage <= 40.0) && !ignites {
@@ -1124,7 +1127,7 @@ impl Sim {
 
     /// `MinecartTNT.damageSourceIgnitesTnt`.
     fn ignites_tnt_cart(&self, src: &crate::living::DamageSource) -> bool {
-        match src.direct.and_then(|u| self.index_of(u)) {
+        match src.direct.and_then(|u| self.met(u)) {
             Some(d) if crate::projectile::is_projectile(&self.entities[d]) => self.entities[d].fire > 0,
             _ => src.is("minecraft:is_fire") || src.is("minecraft:is_explosion"),
         }

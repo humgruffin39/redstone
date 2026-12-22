@@ -468,3 +468,238 @@ fn a_portal_loads_the_other_side() {
     assert_eq!((status(&mut l), at(l.level(TheNether), pig)), (FullStatus::Inaccessible, None));
     assert_eq!(l.level(TheNether).unloaded_entities(), 1);
 }
+
+fn with_chunks(forced: Vec<(i32, i32)>) -> Levels {
+    let mut rules = Rules::detect(&data());
+    rules.random_tick_speed = 0;
+    rules.chunks = Some(ChunkRules { view_distance: 2, simulation_distance: 2, forced, ..ChunkRules::default() });
+    let mut l = Levels::new(data(), rules);
+    l.seed(5);
+    l
+}
+
+fn command(l: &mut Levels, d: Dimension, command: &str) {
+    assert_eq!(l.level(d).run_command(Pos::new(0, 1, 0), command), [], "{command}");
+}
+
+fn uuid_of(sim: &Sim, uid: u64) -> String {
+    rdk_core::nbt::to_snbt(rdk_core::nbt::path(&sim.entity_data(uid).unwrap(), &["UUID"]).unwrap())
+}
+
+/// A player with its feet on a block of its own in the Nether.
+fn player_in_the_nether(l: &mut Levels) -> u64 {
+    let nether = l.level(TheNether);
+    floor(nether, 40, 3);
+    nether.add_player([0.5, 41.0, 0.5], &PlayerOptions::default())
+}
+
+fn health(sim: &Sim, uid: u64) -> f32 {
+    sim.living_by_id(uid).expect("a living entity").health
+}
+
+/// `LivingEntity.resolvePlayerResponsibleForDamage` finds the player by its UUID in any level: what
+/// it kills from the Nether drops what only a player's kill drops, and counts for it.
+#[test]
+fn a_player_in_another_level_is_credited_with_a_kill() {
+    let mut l = levels();
+    player_in_the_nether(&mut l);
+    let sim = l.level(Overworld);
+    floor(sim, 0, 6);
+    for k in 0..12 {
+        still(sim, "minecraft:blaze", [k as f64 - 5.5, 1.0, 0.5]);
+    }
+    command(&mut l, Overworld, "scoreboard objectives add kills minecraft.killed:minecraft.blaze");
+    command(&mut l, Overworld, "execute as @e[type=blaze] run damage @s 100 minecraft:arrow by @a[limit=1]");
+    l.tick();
+    let rods = l.level(Overworld).entities().iter();
+    let rods = rods.filter(|e| matches!(&e.kind, EntityKind::Item { stack, .. } if stack.item == "minecraft:blaze_rod"));
+    assert!(rods.count() > 0);
+    command(&mut l, Overworld, "execute if score @a[limit=1] kills matches 12 run setblock 0 9 0 stone");
+    assert_eq!(name(l.level(Overworld), (0, 9, 0)), "stone");
+}
+
+/// `Entity.hurtServer` of who thorns hit back takes the player's own level, whichever that is.
+#[test]
+fn thorns_reach_a_player_in_another_level() {
+    let mut l = levels();
+    let player = player_in_the_nether(&mut l);
+    let sim = l.level(Overworld);
+    floor(sim, 0, 3);
+    let zombie = still(sim, "minecraft:zombie", [0.5, 1.0, 0.5]);
+    command(&mut l, Overworld, "item replace entity @e[type=zombie] armor.chest with diamond_chestplate[enchantments={thorns:100}]");
+    let owner = uuid_of(l.level(TheNether), player);
+    let tag = format!("{{id:\"minecraft:arrow\",Pos:[0.5d,5.0d,0.5d],Motion:[0.0d,-1.5d,0.0d],Owner:{owner}}}");
+    l.level(Overworld).load_entity(&from_snbt(&tag).unwrap(), None).unwrap();
+    for _ in 0..5 {
+        l.tick();
+    }
+    assert!(health(l.level(Overworld), zombie) < 20.0);
+    assert!(health(l.level(TheNether), player) < 20.0);
+}
+
+/// `Mob.getTarget` keeps a player that went to another level, whom the mob does not see there
+/// (`LivingEntity.hasLineOfSight`), until it has not seen it for 60 ticks (`TargetGoal`).
+#[test]
+fn a_mob_loses_a_player_in_another_level_after_a_while() {
+    let mut l = levels();
+    floor(l.level(TheNether), 8, 3);
+    let sim = l.level(Overworld);
+    floor(sim, 0, 12);
+    let tag = "{id:\"minecraft:zombie\",Pos:[0.5d,1.0d,-6.5d],PersistenceRequired:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.0d}]}";
+    let zombie = sim.load_entity(&from_snbt(tag).unwrap(), None).unwrap();
+    let player = sim.add_player([0.5, 1.0, 2.5], &PlayerOptions::default());
+    let target = |l: &mut Levels| l.level(Overworld).living_by_id(zombie).unwrap().mob.as_ref().unwrap().target;
+    for _ in 0..200 {
+        l.tick();
+        if target(&mut l).is_some() {
+            break;
+        }
+    }
+    assert_eq!(target(&mut l), Some(player));
+    command(&mut l, Overworld, "execute in the_nether run tp @a 0.5 9 0.5");
+    assert!(at(l.level(TheNether), player).is_some());
+    for _ in 0..20 {
+        l.tick();
+    }
+    assert_eq!(target(&mut l), Some(player));
+    for _ in 0..120 {
+        l.tick();
+    }
+    assert_eq!(target(&mut l), None);
+}
+
+/// `Entity.canUsePortal` is false for a sleeper.
+#[test]
+fn a_sleeper_does_not_go_through() {
+    let gone = |asleep: bool| {
+        let mut l = levels();
+        portal(l.level(TheNether), (0, 40, 0), "x", 2, 3);
+        let sim = l.level(Overworld);
+        portal(sim, (0, 1, 0), "x", 2, 3);
+        let villager = still(sim, "minecraft:villager", [1.0, 1.0, 0.5]);
+        l.tick();
+        if asleep {
+            let sim = l.level(Overworld);
+            put(sim, (8, 1, 8), "red_bed[facing=north,part=head]");
+            put(sim, (8, 1, 9), "red_bed[facing=north,part=foot]");
+            let i = sim.entities().iter().position(|e| e.uid == villager).unwrap();
+            assert!(sim.start_sleeping(i, Pos::new(8, 1, 8)));
+        }
+        l.tick();
+        at(l.level(Overworld), villager).is_none()
+    };
+    assert!(gone(false));
+    assert!(!gone(true));
+}
+
+/// `ThrownEnderpearl.tick`: a pearl goes with the death of its owner, whichever level that is in.
+#[test]
+fn a_pearl_vanishes_with_an_owner_dead_in_another_level() {
+    let left = |dies: bool| {
+        let mut l = levels();
+        let player = player_in_the_nether(&mut l);
+        let owner = uuid_of(l.level(TheNether), player);
+        let tag = format!("{{id:\"minecraft:ender_pearl\",Pos:[0.5d,250.0d,0.5d],Owner:{owner}}}");
+        let pearl = l.level(Overworld).load_entity(&from_snbt(&tag).unwrap(), None).unwrap();
+        l.tick();
+        if dies {
+            command(&mut l, TheNether, "kill @a");
+        }
+        for _ in 0..3 {
+            l.tick();
+        }
+        at(l.level(Overworld), pearl).is_some()
+    };
+    assert!(left(false));
+    assert!(!left(true));
+}
+
+/// `ServerPlayer.registerAndUpdateEnderPearlTicket`: a pearl keeps its chunks though its owner is
+/// in another level.
+#[test]
+fn a_pearl_loads_chunks_with_its_owner_in_another_level() {
+    let mut l = with_chunks(vec![(20, 20)]);
+    let player = player_in_the_nether(&mut l);
+    let sim = l.level(Overworld);
+    sim.load_chunks();
+    let owner = uuid_of(l.level(TheNether), player);
+    let tag = format!("{{id:\"minecraft:ender_pearl\",Pos:[328.5d,300.0d,328.5d],Owner:{owner}}}");
+    let pearl = l.level(Overworld).load_entity(&from_snbt(&tag).unwrap(), None).unwrap();
+    l.tick();
+    assert!(l.level(Overworld).set_chunk_forced((20, 20), false));
+    for _ in 0..80 {
+        l.tick();
+    }
+    let sim = l.level(Overworld);
+    assert_eq!(sim.chunk_status(20, 20), FullStatus::EntityTicking);
+    assert!(at(sim, pearl).is_some());
+}
+
+/// `EndPortalBlock.getPortalDestination` gives a player from the End the transition of a respawn,
+/// which places no portal ticket.
+#[test]
+fn a_player_from_the_end_leaves_no_ticket() {
+    let mut l = with_chunks(vec![]);
+    floor(l.level(Overworld), 0, 6);
+    command(&mut l, Overworld, "setworldspawn 0 1 0 0 0");
+    let end = l.level(TheEnd);
+    floor(end, 59, 2);
+    let player = end.add_player([0.5, 60.0, 0.5], &PlayerOptions { creative: true, ..Default::default() });
+    end.player_by_id_mut(player).unwrap().seen_credits = true;
+    l.level(TheEnd).load_chunks();
+    put(l.level(TheEnd), (0, 60, 0), "end_portal");
+    for _ in 0..4 {
+        l.tick();
+    }
+    assert!(at(l.level(Overworld), player).is_some());
+    assert_eq!(l.level(Overworld).chunk_status(0, 0), FullStatus::EntityTicking);
+    command(&mut l, Overworld, "tp @a 3000 200 3000");
+    for _ in 0..60 {
+        l.tick();
+    }
+    assert_eq!(l.level(Overworld).chunk_status(0, 0), FullStatus::Inaccessible);
+}
+
+/// An item that goes round through two portals keeps both ends loaded with nobody there, as a chunk
+/// loader does, and stops with it.
+#[test]
+fn an_item_in_a_portal_loads_the_chunks_beyond_it() {
+    let mut l = with_chunks(vec![(0, 0)]);
+    portal(l.level(TheNether), (40, 40, 0), "x", 2, 3);
+    floor(l.level(TheNether), 30, 2);
+    let sim = l.level(Overworld);
+    portal(sim, (1, 1, 0), "x", 2, 3);
+    sim.load_chunks();
+    // Nothing is linked within 16 blocks of the Nether's 0 0: one is made there.
+    let tag = "{id:\"minecraft:item\",Pos:[2.0d,1.0d,0.5d],Item:{id:\"minecraft:stone\",count:1}}";
+    let item = l.level(Overworld).load_entity(&from_snbt(tag).unwrap(), None).unwrap();
+    go(&mut l);
+    let nether = l.level(TheNether);
+    let pos = at(nether, item).expect("the item in the Nether");
+    let chunk = ((pos[0].floor() as i32) >> 4, (pos[2].floor() as i32) >> 4);
+    assert_eq!(nether.chunk_status(chunk.0, chunk.1), FullStatus::EntityTicking);
+    assert_eq!(nether.chunk_status(8, 0), FullStatus::Inaccessible);
+    for _ in 0..310 {
+        l.tick();
+    }
+    assert_eq!(l.level(TheNether).chunk_status(chunk.0, chunk.1), FullStatus::Inaccessible);
+    assert_eq!(l.level(TheNether).unloaded_entities(), 1);
+}
+
+/// `AbstractMinecart.tick` goes on with the minecart that `handlePortal` left behind: it still
+/// moves, and pushes the one it runs into.
+#[test]
+fn a_minecart_pushes_another_as_it_goes() {
+    let mut l = levels();
+    let sim = l.level(Overworld);
+    put(sim, (1, 3, 1), "end_portal");
+    let first = sim.summon_minecart("minecraft:minecart", [0.5, 3.0, 0.9], [0.4, 0.0, 0.0]).unwrap();
+    let other = sim.summon_minecart("minecraft:chest_minecart", [2.29, 3.0, 0.4], [0.0; 3]).unwrap();
+    l.tick();
+    let speed = |l: &mut Levels| l.level(Overworld).entities().iter().find(|e| e.uid == other).unwrap().vel[0];
+    assert_eq!(speed(&mut l), 0.0);
+    l.tick();
+    assert!(at(l.level(TheEnd), first).is_some());
+    assert!(at(l.level(Overworld), first).is_none());
+    assert!(speed(&mut l) > 0.0);
+}

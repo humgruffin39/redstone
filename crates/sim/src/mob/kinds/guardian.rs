@@ -218,7 +218,7 @@ macro_rules! guardian_kind {
             /// `Guardian.hurtServer`: two thorns damage back at a living attacker while it keeps
             /// still, and off it strolls.
             fn hurt(&self, sim: &mut Sim, i: usize, src: &DamageSource, amount: f32) -> bool {
-                let direct = src.direct.and_then(|u| sim.index_of(u)).filter(|&j| sim.is_living(j));
+                let direct = src.direct.and_then(|u| sim.met(u)).filter(|&j| sim.is_living(j));
                 if !sim.guardian(i).moving
                     && !src.is("minecraft:avoids_guardian_thorns")
                     && src.kind != "minecraft:thorns"

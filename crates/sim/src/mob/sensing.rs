@@ -103,6 +103,10 @@ impl Sim {
     /// block's collision shape, within 128 blocks.
     pub fn has_line_of_sight(&self, i: usize, j: usize) -> bool {
         let (a, b) = (&self.entities[i], &self.entities[j]);
+        // One in another level is out of sight.
+        if b.stand_in {
+            return false;
+        }
         let from = [a.pos[0], a.pos[1] + a.eye_height() as f64, a.pos[2]];
         let to = [b.pos[0], b.pos[1] + b.eye_height() as f64, b.pos[2]];
         if dist_sqr(from, to).sqrt() > 128.0 {
@@ -115,7 +119,7 @@ impl Sim {
     /// `Entity.isAlive`: not removed, and for a living entity, health left.
     pub fn is_alive(&self, j: usize) -> bool {
         let e = &self.entities[j];
-        e.alive
+        e.is_there()
             && match &e.kind {
                 EntityKind::Living(l) => l.health > 0.0,
                 _ => true,

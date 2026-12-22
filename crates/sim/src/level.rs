@@ -676,6 +676,9 @@ impl Sim {
         self.phase = Phase::Entity;
         self.tick_players();
         self.each_level(|s| {
+            if s.has_other_levels() {
+                s.entities.retain(|e| !e.stand_in);
+            }
             s.end_chunk_tick();
             s.settle_chunks();
             s.bound_light_log();

@@ -136,7 +136,7 @@ impl Sim {
         let e = &self.entities[i];
         let l = self.living(i);
         // `DamageSource.isCreativePlayer`: a creative player's hit gets through too.
-        let creative = src.causing.and_then(|u| self.index_of(u)).is_some_and(|j| self.is_creative(j));
+        let creative = src.causing.and_then(|u| self.met(u)).is_some_and(|j| self.is_creative(j));
         let base = !e.alive
             || (l.invulnerable || e.invulnerable_time > 0)
                 && !src.is("minecraft:bypasses_invulnerability")
@@ -262,7 +262,7 @@ impl Sim {
     /// (`calculateHorizontalHurtKnockbackDirection`), else away from where the damage came from.
     pub(crate) fn deal_default_knockback(&mut self, i: usize, src: &DamageSource, damage: f32) {
         let (mut xd, mut zd) = (0.0, 0.0);
-        let projectile = src.direct.and_then(|d| self.index_of(d)).filter(|&j| {
+        let projectile = src.direct.and_then(|d| self.met(d)).filter(|&j| {
             matches!(
                 self.entities[j].kind,
                 EntityKind::Arrow { .. }
@@ -378,7 +378,7 @@ impl Sim {
     /// `DamageSource.getWeaponItem`: the direct entity's (`getWeaponItem`): a living one's main
     /// hand, an arrow's weapon, a trident's own item.
     pub(crate) fn source_weapon(&self, src: &DamageSource) -> Option<crate::world::Stack> {
-        let d = src.direct.and_then(|u| self.index_of(u))?;
+        let d = src.direct.and_then(|u| self.met(u))?;
         if self.is_living(d) {
             return Some(self.living(d).item(Slot::MainHand).cloned().unwrap_or_else(|| crate::world::Stack {
                 item: "minecraft:air".into(),
@@ -596,7 +596,7 @@ impl Sim {
     /// only with an owner (`TamableAnimal.readAdditionalSaveData` untames one without), so the
     /// branch that forgets the player for a tame wolf without one never runs.
     pub(crate) fn resolve_player_responsible(&mut self, i: usize, src: &DamageSource) -> Option<usize> {
-        if let Some(c) = src.causing.and_then(|u| self.index_of(u)) {
+        if let Some(c) = src.causing.and_then(|u| self.met(u)) {
             if self.is_player(c) {
                 let uid = self.entities[c].uid;
                 let l = self.living_mut(i);
@@ -609,7 +609,7 @@ impl Sim {
                 l.last_hurt_by_player_time = 100;
             }
         }
-        self.living(i).last_hurt_by_player.and_then(|u| self.index_of(u)).filter(|&j| self.is_player(j))
+        self.living(i).last_hurt_by_player.and_then(|u| self.meet(u)).filter(|&j| self.is_player(j))
     }
 
     /// `LivingEntity.die`.
@@ -619,8 +619,8 @@ impl Sim {
         }
         // `getKillCredit`: the player remembered, else the mob, if still there.
         let l = self.living(i);
-        let killer = l.last_hurt_by_player.or(l.last_hurt_by_mob).and_then(|u| self.index_of(u)).map(|k| self.entities[k].uid);
-        if let Some(k) = killer.and_then(|u| self.index_of(u)).filter(|_| !self.is_player(i)) {
+        let killer = l.last_hurt_by_player.or(l.last_hurt_by_mob).filter(|&u| self.meet(u).is_some());
+        if let Some(k) = killer.and_then(|u| self.met(u)).filter(|_| !self.is_player(i)) {
             self.award_kill_score(k, i);
         }
         if self.is_mob(i) {
@@ -649,7 +649,7 @@ impl Sim {
             let id = self.entity_type_id(i).to_string();
             self.award_stat(k, "killed", &id, 1);
         }
-        if let Some(k) = src.causing.and_then(|u| self.index_of(u))
+        if let Some(k) = src.causing.and_then(|u| self.met(u))
             && self.is_mob(k)
         {
             let kind = self.mob_kind(k);
@@ -668,7 +668,7 @@ impl Sim {
         }
         self.drop_all_death_loot(i, src);
         if self.is_player(i) {
-            self.award_player_death(i, killer.and_then(|u| self.index_of(u)));
+            self.award_player_death(i, killer.and_then(|u| self.met(u)));
         }
         self.create_wither_rose(i, killer);
         // Entity event 3, then `Pose.DYING`, which shrinks a mannequin (`Living::size`).
@@ -677,7 +677,7 @@ impl Sim {
     /// `LivingEntity.createWitherRose`: what a wither killed leaves a wither rose, planted where
     /// it died if mobs may grief and the rose can stand there, else as an item.
     fn create_wither_rose(&mut self, i: usize, killer: Option<u64>) {
-        let Some(k) = killer.and_then(|u| self.index_of(u)) else { return };
+        let Some(k) = killer.and_then(|u| self.met(u)) else { return };
         if self.entity_type_id(k) != "minecraft:wither" {
             return;
         }
@@ -701,8 +701,7 @@ impl Sim {
     pub(crate) fn drop_all_death_loot(&mut self, i: usize, src: &DamageSource) {
         let player_killed = self.living(i).last_hurt_by_player_time > 0;
         // `getLastHurtByPlayer`: the player remembered, if still there.
-        let killer_player =
-            self.living(i).last_hurt_by_player.and_then(|u| self.index_of(u)).filter(|&j| self.is_player(j));
+        let killer_player = self.living(i).last_hurt_by_player.and_then(|u| self.meet(u)).filter(|&j| self.is_player(j));
         let killer_player = killer_player.filter(|_| player_killed);
         let luck = killer_player.map_or(0.0, |j| self.living(j).attributes.value("minecraft:luck") as f32);
         if self.is_mob(i) {
@@ -724,8 +723,8 @@ impl Sim {
                 this: Some(i),
                 at: Some(at),
                 source: Some(src.clone()),
-                attacker: src.causing.and_then(|u| self.index_of(u)),
-                direct: src.direct.and_then(|u| self.index_of(u)),
+                attacker: src.causing.and_then(|u| self.met(u)),
+                direct: src.direct.and_then(|u| self.met(u)),
                 killer_player,
                 luck,
                 ..LootParams::block(self.entities[i].block_pos(), self.air())
@@ -760,7 +759,7 @@ impl Sim {
         }
         if always || player_killed && self.should_drop_experience(i) && self.rule_on("mob_drops", true) {
             let at = self.entities[i].pos;
-            let killer = src.causing.and_then(|u| self.index_of(u));
+            let killer = src.causing.and_then(|u| self.met(u));
             let amount = self.experience_reward(i, killer);
             self.drop_experience(at, amount);
         }

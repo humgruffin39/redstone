@@ -502,7 +502,7 @@ impl MobKind for Creaking {
             return false;
         }
         let player = blame(sim, i, src);
-        let direct = src.direct.and_then(|u| sim.index_of(u));
+        let direct = src.direct.and_then(|u| sim.met(u));
         let living_or_projectile =
             direct.is_some_and(|d| sim.is_living(d) || crate::projectile::is_projectile(&sim.entities[d]));
         if !living_or_projectile && player.is_none() {

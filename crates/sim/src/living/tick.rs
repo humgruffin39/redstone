@@ -362,7 +362,7 @@ impl Sim {
         }
         let ticks = self.entities[i].ticks;
         if let Some(by) = self.living(i).last_hurt_by_mob {
-            let gone = self.index_of(by).is_none_or(|j| !self.is_living(j) || self.living(j).dead_or_dying());
+            let gone = self.met(by).is_none_or(|j| !self.is_living(j) || self.living(j).dead_or_dying());
             if gone || ticks.wrapping_sub(self.living(i).last_hurt_by_mob_time) > 100 {
                 self.living_mut(i).last_hurt_by_mob = None;
             }

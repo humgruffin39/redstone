@@ -1060,7 +1060,7 @@ impl MobKind for Warden {
         if !sim.entities[i].alive || sim.mob(i).no_ai || digging_or_emerging(sim, i) {
             return hurt;
         }
-        let attacker = src.causing.and_then(|u| sim.index_of(u));
+        let attacker = src.causing.and_then(|u| sim.met(u));
         increase_anger_at(sim, i, attacker, ANGRY + 20, false);
         if let Some(a) = attacker
             && !sim.brain(i).has_memory(Memory::AttackTarget)

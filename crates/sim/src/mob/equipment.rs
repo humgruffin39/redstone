@@ -486,7 +486,7 @@ impl Sim {
             }
             let preserve = chance > 1.0;
             // `processEquipmentDropChance` with the living killer (looting).
-            let chance = match src.causing.and_then(|u| self.index_of(u)).filter(|&by| self.is_living(by)) {
+            let chance = match src.causing.and_then(|u| self.met(u)).filter(|&by| self.is_living(by)) {
                 Some(by) => self.ench_equipment_drop_chance(by, src, chance),
                 None => chance,
             };

@@ -460,7 +460,7 @@ impl MobKind for Shulker {
     /// `Shulker.hurtServer`.
     fn hurt(&self, sim: &mut Sim, i: usize, src: &DamageSource, amount: f32) -> bool {
         if sim.shulker_closed(i)
-            && let Some(d) = src.direct.and_then(|u| sim.index_of(u))
+            && let Some(d) = src.direct.and_then(|u| sim.met(u))
             && matches!(sim.entities[d].kind, EntityKind::Arrow { .. })
         {
             return false;

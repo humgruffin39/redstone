@@ -158,6 +158,9 @@ pub struct Entity {
     pub(crate) portal: Option<crate::portal::Process>,
     /// The dimension it went to, once it has left this level for another (`CHANGED_DIMENSION`).
     pub(crate) moved_to: Option<crate::Dimension>,
+    /// Whether it only stands for the entity itself, which is in the level `moved_to`: see
+    /// [`Sim::stand_in`].
+    pub(crate) stand_in: bool,
     /// `yRot` and `xRot` as they were set, but for what a living entity, a boat and a minecart keep
     /// themselves. Projectiles in flight turn with their movement.
     pub(crate) rot: [f32; 2],
@@ -255,6 +258,18 @@ fn section_key(s: (i32, i32, i32)) -> i64 {
 }
 
 impl Entity {
+    /// Not `Entity.isRemoved`, in this level or, for a stand-in, in its own.
+    pub(crate) fn is_there(&self) -> bool {
+        self.alive || self.stand_in
+    }
+
+    /// Whether its tick is over: it is removed, and not for having gone to another level. What is
+    /// left behind of a vehicle that went (`Entity.removeAfterChangingDimensions`) still moves and
+    /// pushes what it touches to the end of that tick.
+    pub(crate) fn is_gone(&self) -> bool {
+        !self.alive && self.moved_to.is_none()
+    }
+
     /// Its chunk and, for its place among the chunk's saved entities, its section's key and when
     /// it arrived there.
     pub(crate) fn stored_at(&self) -> ((i32, i32), i64, u64) {
@@ -647,6 +662,7 @@ impl Sim {
             portal: None,
             used_portal: false,
             moved_to: None,
+            stand_in: false,
             rot: [0.0; 2],
             target: None,
             vehicle: None,
@@ -1777,6 +1793,9 @@ impl Sim {
             None
         };
         let saved = self.enter((id, Via::Direct));
+        if self.has_other_levels() {
+            self.meet_from_afar(i);
+        }
         self.common_tick(i);
         self.tick_one(i);
         self.tick_passengers(i);

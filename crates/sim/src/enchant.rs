@@ -1618,8 +1618,8 @@ impl Sim {
         Cx {
             level,
             this: Some(victim),
-            attacker: src.causing.and_then(|u| self.index_of(u)),
-            direct: src.direct.and_then(|u| self.index_of(u)),
+            attacker: src.causing.and_then(|u| self.met(u)),
+            direct: src.direct.and_then(|u| self.met(u)),
             source: Some(src.clone()),
             origin: self.entities[victim].pos,
             ..Default::default()
@@ -1678,7 +1678,7 @@ impl Sim {
             }
         };
         run(self, entity, "victim", &mut v);
-        if let Some(a) = src.causing.and_then(|u| self.index_of(u)).filter(|&a| self.is_living(a)) {
+        if let Some(a) = src.causing.and_then(|u| self.met(u)).filter(|&a| self.is_living(a)) {
             run(self, a, "attacker", &mut v);
         }
         v
@@ -1689,7 +1689,7 @@ impl Sim {
     pub(crate) fn ench_post_attack_effects(&mut self, victim: usize, src: &DamageSource) {
         let weapon = src
             .causing
-            .and_then(|u| self.index_of(u))
+            .and_then(|u| self.met(u))
             .filter(|&a| self.is_living(a))
             .and_then(|a| self.living(a).item(Slot::MainHand).cloned())
             .filter(|s| s.count > 0);
@@ -1716,7 +1716,7 @@ impl Sim {
             }
         }
         let weapon = weapon.filter(|w| w.count > 0)?;
-        let attacker = src.causing.and_then(|u| self.index_of(u)).filter(|&a| self.is_living(a));
+        let attacker = src.causing.and_then(|u| self.met(u)).filter(|&a| self.is_living(a));
         if attacker.is_none() && !attackerless {
             return Some(weapon);
         }
@@ -1758,8 +1758,8 @@ impl Sim {
                 continue;
             }
             let target = match ce.get("affected").and_then(Value::as_str).unwrap_or("victim") {
-                "attacker" => src.causing.and_then(|u| self.index_of(u)),
-                "damaging_entity" => src.direct.and_then(|u| self.index_of(u)),
+                "attacker" => src.causing.and_then(|u| self.met(u)),
+                "damaging_entity" => src.direct.and_then(|u| self.met(u)),
                 _ => Some(v),
             };
             if let Some(t) = target {

@@ -464,7 +464,7 @@ impl MobKind for Nautilus {
     fn hurt(&self, sim: &mut Sim, i: usize, src: &DamageSource, amount: f32) -> bool {
         let hurt = sim.living_hurt_server(i, src, amount);
         if hurt
-            && let Some(by) = src.causing.and_then(|u| sim.index_of(u))
+            && let Some(by) = src.causing.and_then(|u| sim.met(u))
             && sim.is_living(by)
             && sim.is_living(i)
         {

@@ -118,7 +118,7 @@ impl Sim {
         if b.get("bypassed_by").is_some_and(|set| self.damage_type_in_set(set, src.kind)) {
             return 0.0;
         }
-        let direct = src.direct.and_then(|u| self.index_of(u));
+        let direct = src.direct.and_then(|u| self.met(u));
         if let Some(d) = direct
             && let EntityKind::Arrow { extra, .. } = &self.entities[d].kind
             && extra.pierce_level > 0

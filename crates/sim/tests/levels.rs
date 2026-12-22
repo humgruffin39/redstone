@@ -204,3 +204,20 @@ fn builds_are_placed_in_each_level() {
     assert!(levels.level(Overworld).place_volume(&build, Pos::new(0, 0, 0)).is_err());
     assert_eq!(levels.level(Overworld).get(Pos::new(0, 0, 0)), levels.level(Overworld).get(Pos::new(0, 99, 0)));
 }
+
+/// The game rules of the server, `max_minecart_speed` among them, hold in every level.
+#[test]
+fn the_minecart_experiment_holds_in_every_level() {
+    let data = data();
+    let mut rules = Rules::detect(&data);
+    (rules.minecart_improvements, rules.max_minecart_speed) = (true, 33);
+    let mut plain = Rules::detect(&data);
+    plain.set_dimension(&data, Dimension::TheNether);
+    let mut end = Rules::detect(&data);
+    end.set_dimension(&data, Dimension::TheEnd);
+    let mut l = Levels::with_rules(data, [rules, plain, end]);
+    for d in [Dimension::TheNether, Dimension::TheEnd] {
+        let r = l.level(d).rules();
+        assert_eq!((r.minecart_improvements, r.max_minecart_speed), (true, 33));
+    }
+}

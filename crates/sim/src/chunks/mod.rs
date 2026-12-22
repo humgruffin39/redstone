@@ -563,13 +563,19 @@ impl Sim {
         *timer -= 1;
         let now = chunk_at(self.entities[i].pos);
         let due = *timer <= 0 || now != chunk_at(before);
-        let owner = self.entities[i].owner.and_then(|u| self.find_entity(u));
-        if due && owner.is_some_and(|o| self.is_player(o)) {
+        if due && self.owned_by_player(i) {
             // `registerAndUpdateEnderPearlTicket`.
             self.reset_empty_time();
             self.add_ticket_with_radius(TicketType::EnderPearl, now, 2);
             self.chunks.pearls.insert(uid, TicketType::EnderPearl.timeout() - 1);
         }
+    }
+
+    /// Whether the owner of projectile `i` is a player, in whichever level, dead or alive
+    /// (`ThrownEnderpearl.findOwnerIncludingDeadPlayer`).
+    pub(crate) fn owned_by_player(&self, i: usize) -> bool {
+        let owner = self.entities[i].owner.and_then(|u| self.entity_in_levels(u));
+        owner.is_some_and(|o| matches!(&o.kind, EntityKind::Living(l) if l.player.is_some()))
     }
 
     /// `EnderDragonFight.isArenaLoaded`, whose corners are all it looks at in z.
@@ -769,8 +775,8 @@ impl Sim {
         for i in 0..self.entities.len() {
             let e = &self.entities[i];
             let pearl = matches!(e.kind, EntityKind::Thrown { what: Throwable::EnderPearl, .. });
-            let (at, owner) = (chunk_at(e.pos), e.owner);
-            if pearl && owner.and_then(|u| self.find_entity(u)).is_some_and(|o| self.is_player(o)) {
+            let at = chunk_at(e.pos);
+            if pearl && self.owned_by_player(i) {
                 self.add_ticket_with_radius(TicketType::EnderPearl, at, 2);
             }
         }

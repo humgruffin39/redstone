@@ -399,6 +399,7 @@ impl Sim {
             keeps_x_rot: false,
             keeps_delta: [false; 3],
             turns_delta: false,
+            ticket: crate::portal::Ticket::None,
         };
         self.teleport_to(i, level, &to, false);
     }
@@ -583,7 +584,7 @@ impl Sim {
             return false;
         }
         // `ServerPlayer.hurtServer`: `canHarmPlayer` of the player behind it.
-        if src.causing.and_then(|u| self.index_of(u)).is_some_and(|j| !self.player_may_harm(j, i)) {
+        if src.causing.and_then(|u| self.met(u)).is_some_and(|j| !self.player_may_harm(j, i)) {
             return false;
         }
         if self.is_creative(i) && !src.is("minecraft:bypasses_invulnerability") {
@@ -595,7 +596,7 @@ impl Sim {
         }
         self.player_remove_shoulder_entities(i);
         let by_mob =
-            src.causing.and_then(|u| self.index_of(u)).is_some_and(|j| self.is_living(j) && !self.is_player(j));
+            src.causing.and_then(|u| self.met(u)).is_some_and(|j| self.is_living(j) && !self.is_player(j));
         let mut damage = damage;
         if ALWAYS_SCALES.contains(&src.kind) || by_mob {
             match self.difficulty_id() {

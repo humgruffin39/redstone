@@ -475,7 +475,7 @@ impl Sim {
     fn zombie_call_reinforcements(&mut self, i: usize, src: &DamageSource) {
         let mut target = self.mob_target(i);
         if target.is_none()
-            && let Some(by) = src.causing.and_then(|u| self.index_of(u))
+            && let Some(by) = src.causing.and_then(|u| self.met(u))
             && self.is_living(by)
         {
             target = Some(by);

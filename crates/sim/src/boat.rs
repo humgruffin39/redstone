@@ -208,12 +208,12 @@ impl Sim {
         }
         // `Entity.tick`, which is `baseTick`.
         self.handle_portal(i);
-        if !self.entities[i].alive {
+        if self.entities[i].is_gone() {
             return;
         }
         self.fluid_interaction(i);
         self.burn_tick(i);
-        if !self.entities[i].alive {
+        if self.entities[i].is_gone() {
             return;
         }
         if !self.entities[i].first_tick && self.entities[i].in_lava > 0.0 {
@@ -238,12 +238,12 @@ impl Sim {
             self.entity_move(i, self.entities[i].vel);
         }
         for _ in 0..2 {
-            if !self.entities[i].alive {
+            if self.entities[i].is_gone() {
                 return;
             }
             self.apply_block_effects(i);
         }
-        if !self.entities[i].alive {
+        if self.entities[i].is_gone() {
             return;
         }
         self.tick_bubble_column(i);
@@ -543,7 +543,7 @@ impl Sim {
         let id = self.boat(i).id.clone();
         let uid = self.entities[i].uid;
         for j in found {
-            if !self.entities[i].alive {
+            if self.entities[i].is_gone() {
                 return;
             }
             // `entity.hasPassenger(this)`: what this boat rides is not pushed.

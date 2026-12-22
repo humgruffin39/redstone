@@ -445,7 +445,7 @@ impl Sim {
             let mob = self.mob_mut(i);
             mob.anger_end_time = end.unwrap_or(-1);
             mob.anger_target = target;
-            let target = target.and_then(|u| self.index_of(u)).filter(|&t| self.is_living(t));
+            let target = target.and_then(|u| self.meet(u)).filter(|&t| self.is_living(t));
             self.mob_set_target(i, target);
             read.extend(["anger_end_time", "angry_at", "AngerTime"]);
         }

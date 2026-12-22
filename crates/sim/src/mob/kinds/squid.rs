@@ -295,7 +295,7 @@ pub struct SquidFleeGoal {
 
 impl SquidFleeGoal {
     fn attacker(sim: &Sim, me: usize) -> Option<usize> {
-        sim.living(me).last_hurt_by_mob.and_then(|u| sim.index_of(u))
+        sim.living(me).last_hurt_by_mob.and_then(|u| sim.met(u))
     }
 }
 

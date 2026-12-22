@@ -400,7 +400,7 @@ impl MobKind for Wither {
         if sim.living_invulnerable_to(i, src) {
             return false;
         }
-        let by = src.causing.and_then(|u| sim.index_of(u)).filter(|&j| sim.is_living(j));
+        let by = src.causing.and_then(|u| sim.met(u)).filter(|&j| sim.is_living(j));
         if src.is("minecraft:wither_immune_to") || by.is_some_and(|j| sim.living(j).id == "minecraft:wither") {
             return false;
         }
@@ -408,7 +408,7 @@ impl MobKind for Wither {
             return false;
         }
         if sim.wither_powered(i) {
-            let direct = src.direct.and_then(|u| sim.index_of(u));
+            let direct = src.direct.and_then(|u| sim.met(u));
             if direct.is_some_and(|d| matches!(sim.entities[d].kind, EntityKind::Arrow { .. } | EntityKind::WindCharge { .. })) {
                 return false;
             }

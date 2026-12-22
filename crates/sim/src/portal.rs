@@ -55,6 +55,17 @@ pub(crate) struct Transition {
     pub(crate) keeps_delta: [bool; 3],
     /// `ROTATE_DELTA`: whether the movement turns as the entity does.
     pub(crate) turns_delta: bool,
+    pub(crate) ticket: Ticket,
+}
+
+/// The part of `PostTeleportTransition` that places a portal ticket, for each that is moved, the
+/// passengers too.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Ticket {
+    None,
+    /// `TeleportTransition.PLACE_PORTAL_TICKET`: where the entity comes out.
+    AtEntity,
+    At(Pos),
 }
 
 impl Sim {
@@ -204,6 +215,7 @@ impl Sim {
             EntityKind::Thrown { .. } => true,
             EntityKind::FishingBobber(_) => false,
             _ if e.vehicle.is_some() && !ignore_passenger || !self.entity_is_alive(i) => false,
+            EntityKind::Living(_) if self.is_sleeping(i) => false,
             EntityKind::Living(l) => match l.id.as_str() {
                 "minecraft:ender_dragon" | "minecraft:wither" => false,
                 "minecraft:creaking" => !self.is_mob(i) || self.mob_kind(i).path_home(self, i).is_none(),
@@ -354,9 +366,9 @@ impl Sim {
                     keeps_x_rot: true,
                     keeps_delta: [!pearl; 3],
                     turns_delta: !pearl,
+                    ticket: Ticket::AtEntity,
                 };
                 self.teleport(i, &to, false);
-                self.place_portal_ticket(self.entities[i].block_pos());
             }
         }
     }
@@ -503,12 +515,22 @@ impl Sim {
         // `PositionMoveRotation.of`: what stays of the movement is of `getKnownMovement`.
         let from = crate::travel::Stance { pos, vel: self.known_movement(i), y_rot: yaw, x_rot: pitch };
         self.set_stance(i, &from, to);
+        self.place_ticket_after(i, to);
         let e = &mut self.entities[i];
         // `PrimedTnt.teleport` and `ItemEntity.teleport` each act after the move.
         match &e.kind {
             EntityKind::PrimedTnt { .. } => e.used_portal = true,
             EntityKind::Item { .. } => self.merge_with_neighbours(i),
             _ => {}
+        }
+    }
+
+    /// What `postTeleportTransition` does for the chunks around entity `i`, which was just moved.
+    pub(crate) fn place_ticket_after(&mut self, i: usize, to: &Transition) {
+        match to.ticket {
+            Ticket::None => {}
+            Ticket::AtEntity => self.place_portal_ticket(self.entities[i].block_pos()),
+            Ticket::At(pos) => self.place_portal_ticket(pos),
         }
     }
 

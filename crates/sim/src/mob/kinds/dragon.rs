@@ -426,7 +426,7 @@ impl Sim {
     /// holding dragon turns on the player who did it, or the nearest within 64 of `pos`.
     pub fn dragon_on_crystal_destroyed(&mut self, uid: u64, crystal: u64, pos: Pos, src: &DamageSource) {
         let Some(i) = self.index_of(uid).filter(|&i| self.mob_ext::<DragonExt>(i).is_some()) else { return };
-        let by_player = src.causing.and_then(|u| self.index_of(u)).filter(|&j| self.is_player(j));
+        let by_player = src.causing.and_then(|u| self.met(u)).filter(|&j| self.is_player(j));
         let player = by_player.or_else(|| {
             // `CRYSTAL_DESTROY_TARGETING`: for combat, within 64.
             let t = Targeting::combat().range(64.0);
@@ -1112,7 +1112,7 @@ impl Sim {
         let mut damage = damage;
         // `onHurt`: sitting, it takes nothing from arrows and wind charges, which catch fire.
         if phase.is_sitting()
-            && let Some(d) = src.direct.and_then(|u| self.index_of(u))
+            && let Some(d) = src.direct.and_then(|u| self.met(u))
             && matches!(self.entities[d].kind, EntityKind::Arrow { .. } | EntityKind::WindCharge { .. })
         {
             // `igniteForSeconds(1.0F)`.
@@ -1125,7 +1125,7 @@ impl Sim {
         if damage < 0.01 {
             return false;
         }
-        let by_player = src.causing.and_then(|u| self.index_of(u)).is_some_and(|j| self.is_player(j));
+        let by_player = src.causing.and_then(|u| self.met(u)).is_some_and(|j| self.is_player(j));
         if by_player || src.is("minecraft:always_hurts_ender_dragons") {
             let before = self.living(i).health;
             // `reallyHurt`: `super.hurtServer`.
