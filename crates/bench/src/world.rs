@@ -10,7 +10,7 @@ use rdk_core::data::{GameData, StateId};
 use rdk_core::nbt::{Nbt, from_snbt, path};
 use rdk_core::{Area, BlockState, Dir, Pos, StatePattern, Volume};
 use rdk_real::Server;
-use rdk_sim::{ChunkRules, Dimension, ErrorKind, Levels, PlayerOptions, Rules, Sim};
+use rdk_sim::{ChunkRules, Dimension, ErrorKind, Levels, PlayerOptions, Rules, Sim, Slot, UseResult};
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -55,6 +55,29 @@ impl Setup {
             causes: false,
             chunks: None,
         }
+    }
+}
+
+/// An entity to click or hit.
+#[derive(Clone, Debug)]
+pub struct Target {
+    pub id: String,
+    pub pos: [f64; 3],
+    pub health: Option<f64>,
+    who: Who,
+}
+
+/// How each side knows an entity.
+#[derive(Clone, Debug)]
+enum Who {
+    Game(String),
+    Sim(u64),
+}
+
+impl Target {
+    /// Its type and place in words.
+    pub fn told(&self) -> String {
+        format!("{} at {:.3} {:.3} {:.3}", self.id, self.pos[0], self.pos[1], self.pos[2])
     }
 }
 
@@ -558,7 +581,12 @@ impl<'a> World<'a> {
                     }
                     sim.enter_level(home);
                 }
-                *player = Some(sim.add_player(abs3(pos, o), &PlayerOptions { creative, ..Default::default() }));
+                let who = sim.add_player(abs3(pos, o), &PlayerOptions { creative, ..Default::default() });
+                // The game's one takes no damage either, as nobody is there to bring it back.
+                if let Some(l) = living(sim, who) {
+                    l.invulnerable = true;
+                }
+                *player = Some(who);
             }
         }
         Ok(())
@@ -1010,21 +1038,138 @@ impl<'a> World<'a> {
     /// Clicks the middle of a face of a block with a stack of `item` in hand. Returns whether the
     /// click was used.
     pub fn use_item(&mut self, p: Pos, face: Dir, item: &str) -> Result<bool> {
+        self.use_with(p, face, Some(item), false)
+    }
+
+    /// Clicks the middle of a face of a block with a stack of `item` or an empty hand, sneaking or
+    /// not. Returns whether the click was used.
+    pub fn use_with(&mut self, p: Pos, face: Dir, item: Option<&str>, sneak: bool) -> Result<bool> {
         let o = self.origin;
         match &mut self.side {
             Side::Game { server, .. } => {
-                let args = json!({ "pos": list(p, o), "face": face, "look": face.opposite(), "item": item });
+                let args =
+                    json!({ "pos": list(p, o), "face": face, "look": face.opposite(), "item": item, "sneak": sneak });
                 let r = server.call("use", args)?;
                 Ok(r["result"].as_str().is_some_and(|r| r != "pass" && r != "fail"))
             }
             Side::Sim { sim, .. } => {
                 let (q, f) = (p + o, Pos::ZERO.offset(face));
                 let on = |c: i32, d: i32| c as f64 + 0.5 + d as f64 * 0.5;
+                let hit = [on(q.x, f.x), on(q.y, f.y), on(q.z, f.z)];
                 let facing = if face.is_horizontal() { face.opposite() } else { Dir::South };
-                let held = sim.held(item);
-                Ok(sim.use_item_on(q, &held, face, [on(q.x, f.x), on(q.y, f.y), on(q.z, f.z)], facing))
+                let held = item.map(|i| sim.held(i));
+                if !sneak {
+                    return Ok(match held {
+                        Some(held) => sim.use_item_on(q, &held, face, hit, facing),
+                        None => sim.use_block_on(q, face, hit, facing),
+                    });
+                }
+                // As far off as the game's bench player stands.
+                let yaw = [Dir::South, Dir::West, Dir::North, Dir::East].iter().position(|d| *d == facing);
+                let opts = PlayerOptions {
+                    creative: false,
+                    crouching: true,
+                    main_hand: held,
+                    y_rot: yaw.unwrap_or(0) as f32 * 90.0,
+                    ..Default::default()
+                };
+                let feet = [hit[0] + 3.5 * f.x as f64, hit[1] + 3.5 * f.y as f64 - 1.27, hit[2] + 3.5 * f.z as f64];
+                let who = sim.add_player(feet, &opts);
+                let used = sim.player_use_item_on(who, Slot::MainHand, q, face, hit);
+                leave(sim, who);
+                Ok(!matches!(used, UseResult::Pass | UseResult::Fail))
             }
         }
+    }
+
+    /// The entity of type `id` nearest to the middle of `area` that is partly in it.
+    pub fn nearest(&mut self, id: &str, area: Area) -> Result<Option<Target>> {
+        let o = self.origin;
+        let mut all: Vec<Target> = match &mut self.side {
+            Side::Game { server, .. } => {
+                let list = server.call("entities", json!({ "area": area_list(area, o), "nbt": true }))?;
+                let seen = seen_in_game(&list, o)?;
+                let uuids = list.as_array().into_iter().flatten().map(|e| e["uuid"].as_str().unwrap_or_default());
+                let one = |(s, u): (Seen, &str)| Target {
+                    health: number(s.get(&["Health"])),
+                    id: s.id,
+                    pos: s.pos,
+                    who: Who::Game(u.into()),
+                };
+                seen.into_iter().zip(uuids).map(one).collect()
+            }
+            Side::Sim { sim, .. } => {
+                let here = sim.entities().iter().filter(|e| e.alive && touches(e, area, o) && !is_player(e));
+                here.map(|e| Target {
+                    id: short(&sim.entity_type(e.uid).unwrap_or_default()),
+                    pos: rel3(e.pos, o),
+                    health: health(sim, e.uid),
+                    who: Who::Sim(e.uid),
+                })
+                .collect()
+            }
+        };
+        all.retain(|t| t.id == id);
+        let (lo, hi) = (area.min, area.max);
+        let mid = [(lo.x + hi.x + 1) as f64 / 2.0, (lo.y + hi.y + 1) as f64 / 2.0, (lo.z + hi.z + 1) as f64 / 2.0];
+        let far = |t: &Target| (0..3).map(|k| (t.pos[k] - mid[k]).powi(2)).sum::<f64>();
+        Ok(all.into_iter().min_by(|a, b| far(a).total_cmp(&far(b))))
+    }
+
+    /// Right-clicks an entity from above. Returns whether the click was used. The player is gone
+    /// afterwards, so it does not ride or lead what it clicked.
+    pub fn interact(&mut self, to: &Target, item: Option<&str>, sneak: bool) -> Result<bool> {
+        let o = self.origin;
+        match (&mut self.side, &to.who) {
+            (Side::Game { server, .. }, Who::Game(uuid)) => {
+                let r = server.call("use_entity", json!({ "uuid": uuid, "item": item, "sneak": sneak }))?;
+                Ok(r["result"].as_str().is_some_and(|r| r != "pass" && r != "fail"))
+            }
+            (Side::Sim { sim, .. }, Who::Sim(uid)) => {
+                let held = item.map(|i| sim.held(i));
+                let opts = PlayerOptions { crouching: sneak, main_hand: held, ..Default::default() };
+                let at = abs3(to.pos, o);
+                let who = sim.add_player([at[0], at[1] + 2.5, at[2]], &opts);
+                let used = sim.player_interact(who, *uid, Slot::MainHand);
+                leave(sim, who);
+                Ok(used)
+            }
+            _ => bail!("the entity is of another world"),
+        }
+    }
+
+    /// Hits an entity from the south with all strength. Returns the health it has then, where it
+    /// has any.
+    pub fn attack(&mut self, to: &Target, item: Option<&str>) -> Result<Option<f64>> {
+        let o = self.origin;
+        match (&mut self.side, &to.who) {
+            (Side::Game { server, .. }, Who::Game(uuid)) => {
+                let r = server.call("attack", json!({ "uuid": uuid, "item": item, "look": Dir::North }))?;
+                let tag = r["nbt"].as_str().map(crate::decode_nbt).transpose()?;
+                Ok(tag.and_then(|t| number(path(&t, &["Health"]))))
+            }
+            (Side::Sim { sim, .. }, Who::Sim(uid)) => {
+                let held = item.map(|i| sim.held(i));
+                let opts = PlayerOptions { main_hand: held, y_rot: 180.0, ..Default::default() };
+                let at = abs3(to.pos, o);
+                let who = sim.add_player([at[0], at[1], at[2] + 3.0], &opts);
+                sim.ready_player_attack(who);
+                // The game's bench player stands on nothing, so its swords do not sweep.
+                sim.entities_mut_for_tests().iter_mut().filter(|e| e.uid == who).for_each(|e| e.on_ground = false);
+                sim.player_attack(who, *uid);
+                let left = health(sim, *uid);
+                leave(sim, who);
+                Ok(left)
+            }
+            _ => bail!("the entity is of another world"),
+        }
+    }
+
+    /// Where the simulator's bystander stands, if one was put there and is alive.
+    pub fn bystander(&self) -> Option<[f64; 3]> {
+        let Side::Sim { sim, player, .. } = &self.side else { return None };
+        let who = (*player)?;
+        sim.entities().iter().find(|e| e.uid == who && e.alive).map(|e| rel3(e.pos, self.origin))
     }
 
     /// Breaks a block as a survival player with an empty hand or `tool`. Returns whether it broke.
@@ -1162,6 +1307,23 @@ fn touches(e: &rdk_sim::Entity, area: Area, o: Pos) -> bool {
     let (b, lo, hi) = (e.aabb(), area.min + o, area.max + o + Pos::new(1, 1, 1));
     let (lo, hi) = ([lo.x, lo.y, lo.z], [hi.x, hi.y, hi.z]);
     (0..3).all(|k| b[k] < hi[k] as f64 && b[k + 3] > lo[k] as f64)
+}
+
+fn living(sim: &mut Sim, who: u64) -> Option<&mut rdk_sim::Living> {
+    sim.entities_mut_for_tests().iter_mut().find(|e| e.uid == who).and_then(|e| match &mut e.kind {
+        rdk_sim::EntityKind::Living(l) => Some(&mut **l),
+        _ => None,
+    })
+}
+
+fn health(sim: &Sim, who: u64) -> Option<f64> {
+    number(path(&sim.entity_data(who)?, &["Health"]))
+}
+
+/// Takes a player who did one thing out of the world again.
+fn leave(sim: &mut Sim, who: u64) {
+    sim.stop_riding(who);
+    sim.entities_mut_for_tests().iter_mut().filter(|e| e.uid == who).for_each(|e| e.alive = false);
 }
 
 fn is_player(e: &rdk_sim::Entity) -> bool {

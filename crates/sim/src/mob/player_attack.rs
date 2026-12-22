@@ -72,6 +72,18 @@ impl Sim {
         required > 0.0 && optimistic < required
     }
 
+    /// Lets a player who was just added hit as one who has long held its weapon: the item's
+    /// attributes count and the attack strength is full.
+    pub fn ready_player_attack(&mut self, player: u64) {
+        let Some(i) = self.index_of(player).filter(|&i| self.is_player(i)) else { return };
+        self.detect_equipment_updates(i);
+        let main = self.living(i).item(Slot::MainHand).cloned().filter(|s| s.count > 0);
+        if let Some(p) = self.living_mut(i).player.as_mut() {
+            p.last_item_in_main_hand = main;
+            p.attack_strength_ticker = 1000;
+        }
+    }
+
     /// A player's left click on entity `target`: `handleAttack` (inside the world border, in reach of the eyes, by the
     /// main hand's `AttackRange` or the entity interaction range, plus 3; a spectator attacks
     /// nothing), then `handlePunch`'s swing, which starts the attack strength again. False when

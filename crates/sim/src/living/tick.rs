@@ -174,7 +174,7 @@ impl Sim {
     /// `detectEquipmentUpdates` (`collectEquipmentChanges`): each changed slot's old item stops
     /// its location based enchantment effects and takes its attribute modifiers off, then each
     /// new item puts its modifiers on and runs its `location_changed` effects.
-    fn detect_equipment_updates(&mut self, i: usize) {
+    pub(crate) fn detect_equipment_updates(&mut self, i: usize) {
         if self.is_mob(i) {
             let l = self.living(i);
             let before = l.last_equipment[Slot::Body as usize].clone().filter(|s| s.count > 0);

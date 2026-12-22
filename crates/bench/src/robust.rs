@@ -497,7 +497,7 @@ impl Op {
                 let e = to.entity(&Entity { id: entity.clone(), pos: *pos, uuid: None, nbt: tag }, Style::Exact);
                 (*pos, *nbt) = (e.pos, e.nbt.as_ref().map(to_snbt));
             }
-            Op::Remove { area } => *area = to.area_of(*area),
+            Op::Remove { area } | Op::Interact { area, .. } | Op::Attack { area, .. } => *area = to.area_of(*area),
             Op::Player { pos, .. } => *pos = to.point(*pos),
             Op::Command { cmd } => {
                 if names_a_place(cmd) {

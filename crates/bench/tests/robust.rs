@@ -251,7 +251,7 @@ fn operations_turn_with_the_build() {
     let ops = vec![
         Op::Build { at: at(0, 0, 0), legend, layers, strict: false },
         Op::Tick { n: 10 },
-        Op::Use { at: at(0, 1, 1), face: None, item: None },
+        Op::Use { at: at(0, 1, 1), face: None, item: None, sneak: false },
         Op::Until { check: on.clone(), max: 6 },
         Op::Fill {
             from: at(3, 0, 0),

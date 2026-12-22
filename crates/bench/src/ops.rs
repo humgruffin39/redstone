@@ -54,6 +54,27 @@ pub enum Op {
         face: Option<Dir>,
         #[serde(default)]
         item: Option<String>,
+        /// Whether the player sneaks, so that an item in hand is used on the block itself.
+        #[serde(default)]
+        sneak: bool,
+    },
+    /// Right-clicks the entity of a type nearest to the middle of an area.
+    Interact {
+        entity: String,
+        #[serde(rename = "in")]
+        area: Area,
+        #[serde(default)]
+        item: Option<String>,
+        #[serde(default)]
+        sneak: bool,
+    },
+    /// Hits the entity of a type nearest to the middle of an area, at full strength, standing south of it.
+    Attack {
+        entity: String,
+        #[serde(rename = "in")]
+        area: Area,
+        #[serde(default)]
+        item: Option<String>,
     },
     /// Breaks a block as a survival player.
     Mine {
@@ -200,7 +221,7 @@ pub fn bounds<'a>(ops: impl IntoIterator<Item = &'a Op>) -> Option<Area> {
             }
             Op::Summon { pos, .. } | Op::Player { pos, .. } => Some(cell(pos)),
             Op::Until { check, .. } => check.bounds(),
-            Op::Remove { area } => Some(*area),
+            Op::Remove { area } | Op::Interact { area, .. } | Op::Attack { area, .. } => Some(*area),
             Op::Paste(v) => Some(v.area),
             Op::Command { .. } | Op::Tick { .. } | Op::Enter(_) => None,
         })
@@ -311,6 +332,28 @@ pub fn container_size(name: &str) -> Option<u32> {
     })
 }
 
+/// The slots of a chest, or of one half of a double one.
+const CHEST_SIZE: u32 = 27;
+
+fn short_of(state: &str) -> &str {
+    state.split('[').next().unwrap_or(state)
+}
+
+/// Where the other half of a double chest is, as `ChestBlock.getConnectedDirection` tells, and
+/// whether the block at `p` holds the first slots: the right half does (`getBlockType`).
+pub fn other_half(block: &str, p: Pos) -> Option<(Pos, bool)> {
+    let state = BlockState::parse(block).ok().filter(|s| s.short_name().ends_with("chest"))?;
+    let facing: Dir = serde_json::from_value(state.get("facing")?.into()).ok()?;
+    let (right, turn) = match state.get("type")? {
+        "left" => (false, 1),
+        "right" => (true, 3),
+        _ => return None,
+    };
+    let round = [Dir::North, Dir::East, Dir::South, Dir::West];
+    let way = round[(round.iter().position(|d| *d == facing)? + turn) % 4];
+    Some((p.offset(way), right))
+}
+
 /// The largest box a check looks through, each tick.
 const MOST_CHECKED: usize = 32_768;
 
@@ -320,12 +363,38 @@ pub struct Watch(Kind);
 
 #[derive(Clone, Debug)]
 enum Kind {
-    Block { at: Pos, want: StatePattern, negate: bool },
-    Box { area: Area, want: StatePattern, negate: bool },
-    Changed { at: Pos, before: String },
-    Items { at: Pos, item: String, min: u32, max: u32 },
-    Entities { id: String, item: Option<String>, area: Area, min: u32, max: u32 },
-    Join { all: bool, parts: Vec<Kind> },
+    Block {
+        at: Pos,
+        want: StatePattern,
+        negate: bool,
+    },
+    Box {
+        area: Area,
+        want: StatePattern,
+        negate: bool,
+    },
+    Changed {
+        at: Pos,
+        before: String,
+    },
+    /// Items in a container, those of every kind without `item`.
+    Items {
+        at: Pos,
+        item: Option<String>,
+        min: u32,
+        max: u32,
+    },
+    Entities {
+        id: String,
+        item: Option<String>,
+        area: Area,
+        min: u32,
+        max: u32,
+    },
+    Join {
+        all: bool,
+        parts: Vec<Kind>,
+    },
 }
 
 impl Check {
@@ -374,8 +443,9 @@ impl Check {
             if self.changed {
                 found.push(Kind::Changed { at, before: w.block(at)? });
             }
-            if let Some(item) = self.item.as_ref().filter(|_| self.entity.is_none()) {
-                found.push(Kind::Items { at, item: short(&item_help(w.data(), item)?), min, max });
+            if self.entity.is_none() && (self.item.is_some() || self.count.is_some() || self.most.is_some()) {
+                let item = self.item.as_deref().map(|i| item_help(w.data(), i)).transpose()?;
+                found.push(Kind::Items { at, item: item.map(|i| short(&i)), min, max });
             }
         }
         for (parts, all) in [(&self.all, true), (&self.any, false)] {
@@ -386,7 +456,7 @@ impl Check {
         }
         match found.len() {
             0 => bail!(
-                "a check asks nothing: give `at` with `is`, `not`, `changed` or `item`; `in` with `is` or `not`; `entity` with `in`; or `all` or `any`"
+                "a check asks nothing: give `at` with `is`, `not`, `changed`, `item` or `count`; `in` with `is` or `not`; `entity` with `in`; or `all` or `any`"
             ),
             1 => Ok(found.remove(0)),
             _ => Ok(Kind::Join { all: true, parts: found }),
@@ -409,7 +479,8 @@ impl Kind {
     fn count(&self, w: &mut World) -> Result<u32> {
         Ok(match self {
             Kind::Items { at, item, .. } => {
-                w.block_tag(*at)?.map_or(0, |t| slots_of(&t).iter().filter(|s| s.item == *item).map(|s| s.count).sum())
+                let slots = w.slots(*at)?;
+                slots.iter().filter(|s| item.as_ref().is_none_or(|i| s.item == *i)).map(|s| s.count).sum()
             }
             Kind::Entities { id, item, area, .. } => {
                 let seen = w.entities(*area)?;
@@ -475,11 +546,19 @@ impl Kind {
                     format!("{at} went from {before} to {now}")
                 }
             }
-            Kind::Items { at, item, .. } => format!("{at} holds {} {item}", self.count(w)?),
+            Kind::Items { at, item, .. } => {
+                format!("{at} holds {} {}", self.count(w)?, item.as_deref().unwrap_or("items"))
+            }
             Kind::Entities { id, item, area, .. } => {
                 format!("{} {} in {area:?}", self.count(w)?, item.as_ref().unwrap_or(id))
             }
-            Kind::Join { parts, .. } => parts.iter().map(|p| p.found(w)).collect::<Result<Vec<_>>>()?.join("; "),
+            Kind::Join { all, parts } => {
+                // Of those that must all hold, the ones that do are not worth telling next to one that does not.
+                let failed = parts.iter().map(|p| Ok(!p.holds(w)?)).collect::<Result<Vec<bool>>>()?;
+                let some = *all && failed.contains(&true);
+                let told = parts.iter().zip(failed).filter(|(_, failed)| !some || *failed);
+                told.map(|(p, _)| p.found(w)).collect::<Result<Vec<_>>>()?.join("; ")
+            }
         })
     }
 }
@@ -530,16 +609,16 @@ impl World<'_> {
                     Done::fail(format!("{}; {at} is {}", placed.issues.join(", "), placed.state))
                 }
             }
-            Op::Use { at, face, item } => {
+            Op::Use { at, face, item, sneak } => {
                 let face = face.unwrap_or(Dir::Up);
                 let before = self.block(*at)?;
                 let used = match item {
                     Some(item) => {
                         let id = item_help(&data, item)?;
-                        self.use_item(*at, face, &id)?
+                        self.use_with(*at, face, Some(&id), *sneak)?
                     }
                     None => {
-                        self.use_block(*at, face)?;
+                        self.use_with(*at, face, None, *sneak)?;
                         true
                     }
                 };
@@ -550,6 +629,27 @@ impl World<'_> {
                     Done::say(format!("{after}, unchanged"))
                 } else {
                     Done::fail(format!("{after} does not react to that"))
+                }
+            }
+            Op::Interact { entity, area, item, sneak } => {
+                let item = item.as_deref().map(|i| item_help(&data, i)).transpose()?;
+                let Some(who) = self.nearest(&short(entity), *area)? else {
+                    return Ok(Done::fail(format!("no {} in {area:?}", short(entity))));
+                };
+                match self.interact(&who, item.as_deref(), *sneak)? {
+                    true => Done::say(format!("used on {}", who.told())),
+                    false => Done::fail(format!("{} does not react to that", who.told())),
+                }
+            }
+            Op::Attack { entity, area, item } => {
+                let item = item.as_deref().map(|i| item_help(&data, i)).transpose()?;
+                let Some(who) = self.nearest(&short(entity), *area)? else {
+                    return Ok(Done::fail(format!("no {} in {area:?}", short(entity))));
+                };
+                match (who.health, self.attack(&who, item.as_deref())?) {
+                    (Some(a), Some(b)) if a != b => Done::say(format!("{}: health {a} -> {b}", who.told())),
+                    (Some(a), Some(_)) => Done::fail(format!("{}: still has health {a}", who.told())),
+                    _ => Done::say(format!("hit {}", who.told())),
                 }
             }
             Op::Mine { at, tool } => {
@@ -678,14 +778,50 @@ impl World<'_> {
         Ok(None)
     }
 
-    /// The size of the container at `p` and its filled slots.
+    /// The size of the container at `p` and its filled slots, those of both halves of a double chest.
     pub fn container(&mut self, p: Pos) -> Result<(u32, Vec<Slot>)> {
         let block = self.block(p)?;
         let Some(size) = container_size(&block) else { bail!("{p} is {block}, which holds no items") };
-        Ok((size, self.block_tag(p)?.map(|t| slots_of(&t)).unwrap_or_default()))
+        Ok((size * self.halves(p)?.len() as u32, self.slots(p)?))
+    }
+
+    /// The blocks of the container at `p` in the order of their slots.
+    fn halves(&mut self, p: Pos) -> Result<Vec<Pos>> {
+        let block = self.block(p)?;
+        let Some((other, first)) = other_half(&block, p) else { return Ok(vec![p]) };
+        let there = self.block(other)?;
+        Ok(match other_half(&there, other) {
+            Some((back, _)) if back == p && short_of(&there) == short_of(&block) => {
+                if first {
+                    vec![p, other]
+                } else {
+                    vec![other, p]
+                }
+            }
+            _ => vec![p],
+        })
+    }
+
+    /// The filled slots of the block at `p`, those of both halves of a double chest.
+    fn slots(&mut self, p: Pos) -> Result<Vec<Slot>> {
+        let mut out = Vec::new();
+        for (i, half) in self.halves(p)?.into_iter().enumerate() {
+            let slots = self.block_tag(half)?.map(|t| slots_of(&t)).unwrap_or_default();
+            out.extend(slots.into_iter().map(|s| Slot { slot: s.slot + CHEST_SIZE * i as u32, ..s }));
+        }
+        Ok(out)
+    }
+
+    /// The block that holds a slot of the container at `p`, and which one of its own it is.
+    fn slot_place(&mut self, p: Pos, slot: u32) -> Result<(Pos, u32)> {
+        Ok(match self.halves(p)?[..] {
+            [first, second] => (if slot < CHEST_SIZE { first } else { second }, slot % CHEST_SIZE),
+            _ => (p, slot),
+        })
     }
 
     fn set_slot(&mut self, p: Pos, slot: u32, item: &str, count: u32) -> Result<()> {
+        let (p, slot) = self.slot_place(p, slot)?;
         let count = if count == 1 { String::new() } else { format!(" {count}") };
         let said =
             self.tell(&format!("item replace block {} container.{slot} with {item}{count}", self.placed_at(p)))?;
@@ -751,10 +887,10 @@ impl World<'_> {
                 self.set_slot(p, h.slot, "air", 1)?;
             } else {
                 // The stack keeps its components, which only its own slot knows as they are.
-                let place = self.placed_at(p);
+                let (half, slot) = self.slot_place(p, h.slot)?;
+                let place = self.placed_at(half);
                 self.tell(&format!(
-                    "item modify block {place} container.{} {{type:\"minecraft:set_count\",count:{}}}",
-                    h.slot,
+                    "item modify block {place} container.{slot} {{type:\"minecraft:set_count\",count:{}}}",
                     h.count - n
                 ))?;
             }
@@ -828,6 +964,82 @@ mod tests {
             w.container(Pos::new(0, 60, 0)).unwrap().1.into_iter().map(|s| (s.slot, s.item, s.count)).collect();
         let want = [(0, "dirt", 64), (1, "stone", 46)];
         assert_eq!(slots[1..2], want[1..].iter().map(|(a, b, c)| (*a, b.to_string(), *c)).collect::<Vec<_>>()[..]);
+    }
+
+    /// `ChestBlock.getConnectedDirection`: the left half of a chest facing north has the other to its
+    /// east, and the right half holds the first slots.
+    #[test]
+    fn a_double_chest_is_one_container() {
+        let mut w = world();
+        let done = run(
+            &mut w,
+            r#"[{"do":"set","at":[0,60,0],"state":"chest[facing=north,type=left]"},
+                {"do":"set","at":[1,60,0],"state":"chest[facing=north,type=right]"},
+                {"do":"insert","at":[0,60,0],"item":"stone","count":1800},
+                {"do":"insert","at":[0,60,0],"item":"dirt","slot":53},
+                {"do":"take","at":[1,60,0],"item":"stone","count":1730},
+                {"do":"until","check":{"at":[1,60,0],"count":71,"most":71},"max":0},
+                {"do":"until","check":{"at":[0,60,0],"item":"stone","count":70,"most":70},"max":0}]"#,
+        );
+        assert!(done.iter().all(|d| !d.failed), "{done:?}");
+        let own = |w: &mut World, x: i32| slots_of(&w.block_tag(Pos::new(x, 60, 0)).unwrap().unwrap());
+        // The first half was emptied, and of the 72 in the second 2 were taken.
+        assert_eq!(own(&mut w, 1).len(), 0);
+        let left: Vec<(u32, u32)> = own(&mut w, 0).iter().map(|s| (s.slot, s.count)).collect();
+        assert_eq!(left, [(0, 62), (1, 8), (26, 1)]);
+        assert_eq!(w.container(Pos::new(1, 60, 0)).unwrap().0, 54);
+        // Two chests side by side that are not joined stay apart.
+        run(&mut w, r#"[{"do":"set","at":[0,60,3],"state":"chest"},{"do":"set","at":[1,60,3],"state":"chest"}]"#);
+        assert_eq!(w.container(Pos::new(1, 60, 3)).unwrap().0, 27);
+    }
+
+    #[test]
+    fn only_the_parts_that_fail_are_told() {
+        let mut w = world();
+        run(&mut w, r#"[{"do":"set","at":[0,60,0],"state":"stone"}]"#);
+        let check = r#"{"all":[{"at":[0,60,0],"is":"stone"},{"at":[1,60,0],"is":"stone"}]}"#;
+        let watch = serde_json::from_str::<Check>(check).unwrap().watch(&mut w).unwrap();
+        assert_eq!(watch.found(&mut w).unwrap(), "1 60 0 is air");
+    }
+
+    /// `Sheep.mobInteract` shears, `Player.attack` deals a diamond sword's 7, and sneaking keeps a
+    /// repeater from being turned (`ServerPlayerGameMode.useItemOn`).
+    #[test]
+    fn entities_are_clicked_and_hit_and_a_sneaking_player_places() {
+        let mut w = world();
+        let done = run(
+            &mut w,
+            r#"[{"do":"fill","from":[-3,60,-3],"to":[5,60,5],"state":"stone"},
+                {"do":"summon","entity":"sheep","pos":[0.5,61,0.5],"nbt":"{NoAI:1b}"},
+                {"do":"interact","entity":"sheep","in":[[-1,61,-1],[1,62,1]],"item":"shears"},
+                {"do":"interact","entity":"sheep","in":[[-1,61,-1],[1,62,1]],"item":"stick"},
+                {"do":"attack","entity":"sheep","in":[[-1,61,-1],[1,62,1]],"item":"diamond_sword"},
+                {"do":"attack","entity":"cow","in":[[-1,61,-1],[1,62,1]]},
+                {"do":"set","at":[4,61,4],"state":"chest"},
+                {"do":"use","at":[4,61,4],"item":"stone","sneak":true},
+                {"do":"until","check":{"at":[4,62,4],"is":"stone"},"max":0}]"#,
+        );
+        assert_eq!(done[2].said.as_deref(), Some("used on sheep at 0.500 61.000 0.500"));
+        assert!(done[3].failed, "a stick does nothing: {done:?}");
+        assert_eq!(done[4].said.as_deref(), Some("sheep at 0.500 61.000 0.500: health 8 -> 1"));
+        assert!(done[5].failed && done[5].said.as_deref().unwrap().starts_with("no cow"));
+        assert!(!done[7].failed && !done[8].failed, "{done:?}");
+        assert!(w.bystander().is_none(), "who clicks does not stay");
+    }
+
+    /// The game's bystander takes no damage either.
+    #[test]
+    fn the_bystander_outlives_a_zombie() {
+        let mut w = world();
+        let done = run(
+            &mut w,
+            r#"[{"do":"fill","from":[-3,60,-3],"to":[5,60,5],"state":"stone"},
+                {"do":"player","pos":[0.5,61,0.5]},
+                {"do":"summon","entity":"zombie","pos":[1.5,61,0.5],"nbt":"{IsBaby:0b}"},
+                {"do":"tick","n":600}]"#,
+        );
+        assert!(done.iter().all(|d| !d.failed));
+        assert_eq!(w.bystander(), Some([0.5, 61.0, 0.5]));
     }
 
     /// A lever on the side of a stone comes before the stone in the drawing's order.

@@ -21,6 +21,8 @@ import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -341,18 +343,21 @@ final class Actor {
         aim(p, e.position().add(0, e.getBbHeight() / 2, 0), Direction.DOWN, 0);
         InteractionResult r = p.interactOn(e, InteractionHand.MAIN_HAND, e.position());
         p.setShiftKeyDown(false);
+        p.stopRiding();
         JsonObject o = Ops.describe(e, false);
         o.addProperty("result", r.getClass().getSimpleName().toLowerCase());
         return o;
     }
 
+    /** Hits an entity with all the strength of the item in hand, looking at it from beside or above. */
     static JsonElement attack(JsonObject req) {
-        ServerPlayer p = player();
+        player();
         Entity e = Ops.entity(req);
-        p.setItemInHand(InteractionHand.MAIN_HAND, item(J.str(req, "item", null)));
-        aim(p, e.position(), Direction.DOWN, 0);
-        p.attack(e);
-        return Ops.describe(e, false);
+        ItemStack stack = item(J.str(req, "item", null));
+        player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+        aim(player, e.position(), J.dir(req, "look", Direction.DOWN), 0);
+        player.rested(stack, () -> player.attack(e));
+        return Ops.describe(e, true);
     }
 
     /** A player with no client: it never ticks, never takes damage and opens no screens. */
@@ -364,6 +369,24 @@ final class Actor {
 
         @Override
         public void tick() {}
+
+        /** Runs an attack as if `stack` had long been in hand, which only ticks bring about. */
+        void rested(ItemStack stack, Runnable attack) {
+            stack.forEachModifier(EquipmentSlot.MAINHAND, (attribute, modifier) -> {
+                AttributeInstance own = getAttribute(attribute);
+                if (own != null) {
+                    own.addOrUpdateTransientModifier(modifier);
+                }
+            });
+            attackStrengthTicker = 100;
+            attack.run();
+            stack.forEachModifier(EquipmentSlot.MAINHAND, (attribute, modifier) -> {
+                AttributeInstance own = getAttribute(attribute);
+                if (own != null) {
+                    own.removeModifier(modifier.id());
+                }
+            });
+        }
 
         @Override
         public boolean isInvulnerableTo(ServerLevel level, net.minecraft.world.damagesource.DamageSource source) {
