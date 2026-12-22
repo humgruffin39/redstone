@@ -135,3 +135,18 @@ fn a_conduit_that_loses_its_target_waits_a_turn() {
     s.run(40);
     assert_eq!(health(&s, mob), full - 4.0);
 }
+
+/// `selectNewTarget` looks through a box reaching 8 blocks each way, `updateDestroyTarget` keeps
+/// what is within 8 blocks of the conduit: a mob in the corner is hurt every other time.
+#[test]
+fn a_conduit_loses_a_target_in_the_corner_of_its_box() {
+    let mut s = sim(42);
+    put(&mut s, Pos::new(7, 17, 7), "water");
+    let mob = zombie(&mut s, "minecraft:drowned", [7.5, 17.0, 7.5]);
+    let full = health(&s, mob);
+    s.run(1);
+    for lost in [4.0, 4.0, 8.0, 8.0] {
+        s.run(40);
+        assert_eq!(full - health(&s, mob), lost);
+    }
+}

@@ -5,7 +5,7 @@ use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt};
 use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::world::Stack;
-use rdk_sim::{Entity, EntityKind, MobOptions, Rules, Sim};
+use rdk_sim::{Entity, EntityKind, MobOptions, PlayerOptions, Rules, Sim, Slot};
 use std::sync::{Arc, OnceLock};
 
 fn data() -> Arc<GameData> {
@@ -184,6 +184,98 @@ fn a_spawn_egg_makes_what_its_entity_data_says() {
     let cow = newest(&s);
     assert!(matches!(&cow.kind, EntityKind::Living(l) if l.id == "minecraft:cow" && l.health == 3.0));
     assert_eq!(field(&s, cow.uid, "NoAI"), Some(Nbt::Byte(1)));
+}
+
+/// `SpawnEggItem.useOn` on a spawner: an operator's egg gives all its `entity_data`, another's only
+/// its type.
+#[test]
+fn an_operators_egg_gives_a_spawner_its_data() {
+    for block in ["spawner", "trial_spawner"] {
+        for operator in [true, false] {
+            let mut s = sim();
+            put(&mut s, (0, 1, 0), block);
+            let egg = stack("pig_spawn_egg", "{\"minecraft:entity_data\":{id:\"minecraft:cow\",Health:3f}}");
+            let opts = PlayerOptions { main_hand: Some(egg), ..Default::default() };
+            let p = s.add_player([2.5, 1.0, 0.5], &opts);
+            s.living_by_id_mut(p).unwrap().player.as_mut().unwrap().operator = operator;
+            let at = Pos::new(0, 1, 0);
+            assert!(s.player_use_item_on(p, Slot::MainHand, at, Dir::East, [1.0, 1.5, 0.5]).consumes_action());
+            let from = if block == "spawner" { "SpawnData.entity" } else { "normal_config.spawn_potentials[0].data.entity" };
+            let said = s.run_command(at, &format!("data modify storage rdk:s got set from block 0 1 0 {from}"));
+            assert!(said.is_empty(), "{block}: {said:?}");
+            let got = rdk_core::nbt::path(s.command_storage("rdk:s").unwrap(), &["got"]).cloned();
+            let want = if operator { "{id:\"minecraft:cow\",Health:3f}" } else { "{id:\"minecraft:cow\"}" };
+            assert_eq!(got, Some(from_snbt(want).unwrap()), "{block} {operator}");
+        }
+    }
+}
+
+/// `BlockEntity.applyComponentsFromItemStack`: a hopper and a skull keep a name in their own tag, a
+/// statue among the components it does not read; each drops it again.
+#[test]
+fn a_named_block_keeps_its_name_where_the_game_does() {
+    for (item, path) in [
+        ("hopper", "CustomName"),
+        ("player_head", "custom_name"),
+        ("copper_golem_statue", "components.minecraft:custom_name"),
+    ] {
+        let mut s = sim();
+        assert!(place(&mut s, &stack(item, "{\"minecraft:custom_name\":\"Odd\"}"), Dir::Up));
+        let at = Pos::new(0, 1, 0);
+        let said = s.run_command(at, &format!("data modify storage rdk:s got set from block 0 1 0 {path}"));
+        assert!(said.is_empty(), "{item}: {said:?}");
+        let got = rdk_core::nbt::path(s.command_storage("rdk:s").unwrap(), &["got"]).cloned();
+        assert_eq!(got, Some(Nbt::String("Odd".into())), "{item}");
+        s.run_command(at, "setblock 0 1 0 air destroy");
+        let dropped = items(&s);
+        let name = dropped[0].1.as_ref().and_then(|c| rdk_core::nbt::path(c, &["minecraft:custom_name"]));
+        assert_eq!(name, Some(&Nbt::String("Odd".into())), "{item}");
+    }
+}
+
+/// `MobBucketItem.spawn` goes through `createDefaultStackConfig`: `entity_data` as well as the name.
+#[test]
+fn a_mob_bucket_gives_its_entity_data() {
+    let mut s = sim();
+    let bucket =
+        stack("cod_bucket", "{\"minecraft:custom_name\":\"Coddy\",\"minecraft:entity_data\":{id:\"minecraft:cod\",Tags:[\"t\"]}}");
+    let p = s.add_player([2.5, 1.0, 0.5], &PlayerOptions { main_hand: Some(bucket), ..Default::default() });
+    s.set_player_rotation(p, 90.0, 50.0);
+    s.run(1);
+    assert!(s.player_use_item(p, Slot::MainHand).consumes_action());
+    let cod = s.entities().iter().find(|e| matches!(&e.kind, EntityKind::Living(l) if l.id == "minecraft:cod")).unwrap();
+    assert_eq!(cod.tags, ["t"]);
+    assert_eq!(field(&s, cod.uid, "CustomName"), Some(Nbt::String("Coddy".into())));
+}
+
+/// `ConversionType` gives the new mob the old one's `lastHurtByPlayerMemoryTime`, by which it drops
+/// experience, but not its `remainingFireTicks`.
+#[test]
+fn a_converted_mob_keeps_who_hurt_it_but_not_its_fire() {
+    let mut s = sim();
+    let tag = from_snbt("{id:zombie_villager,ConversionTime:1,Fire:200s,NoAI:1b}").unwrap();
+    s.load_entity(&tag, Some([0.5, 1.0, 0.5])).unwrap();
+    s.set_clock(18000);
+    s.run(3);
+    let villager = newest(&s);
+    assert!(matches!(&villager.kind, EntityKind::Living(l) if l.id == "minecraft:villager"));
+    assert_eq!(field(&s, villager.uid, "Fire"), Some(Nbt::Short(0)));
+
+    for (time, orbs) in [(90, true), (0, false)] {
+        let mut s = sim();
+        s.set_clock(18000);
+        for y in 1..=3 {
+            put(&mut s, (0, y, 0), "water");
+        }
+        let tag = format!("{{id:zombie,DrownedConversionTime:1,last_hurt_by_player_memory_time:{time}}}");
+        s.load_entity(&from_snbt(&tag).unwrap(), Some([0.5, 1.0, 0.5])).unwrap();
+        s.run(3);
+        let drowned = newest(&s);
+        assert!(matches!(&drowned.kind, EntityKind::Living(l) if l.id == "minecraft:drowned"));
+        let uid = drowned.uid;
+        s.damage_entity(uid, "minecraft:generic", 100.0);
+        assert_eq!(s.entities().iter().any(|e| matches!(e.kind, EntityKind::ExperienceOrb { .. })), orbs, "{time}");
+    }
 }
 
 /// `ConversionType.convertCommon`: the name, the custom data and the tags go on to the new mob.

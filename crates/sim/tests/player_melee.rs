@@ -172,6 +172,30 @@ fn a_spear_thrusts_through_a_row() {
     assert!(!sim.player_stab(p));
 }
 
+/// `PiercingWeapon.canHitEntity`: a thrust passes by what is invulnerable, for good or for a time
+/// (`Entity.isInvulnerable`), without moving it or wearing the spear, and an interaction entity
+/// takes it as an attack.
+#[test]
+fn a_spear_passes_by_the_invulnerable() {
+    let mut sim = sim();
+    let p = holding(&mut sim, [0.5, 1.0, 0.5], "iron_spear");
+    sim.set_player_rotation(p, -90.0, 10.0);
+    let mut cow = |x: f64, tag: &str| {
+        let tag = rdk_core::nbt::from_snbt(&format!("{{id:cow,NoAI:1b,{tag}}}")).unwrap();
+        sim.load_entity(&tag, Some([x, 1.0, 0.5])).unwrap()
+    };
+    let cows = [cow(3.4, "Invulnerable:1b"), cow(3.5, "invulnerable_time:900"), cow(4.7, "Health:10f")];
+    let mark = sim.summon_interaction([3.0, 1.0, 0.5], 0.5, 1.0, false);
+    sim.run(40);
+    let before = cows.map(|c| entity(&sim, c).vel);
+    assert!(sim.player_stab(p));
+    assert_eq!(cows.map(|c| health(&sim, c)), [10.0, 10.0, 7.0]);
+    assert_eq!([0, 1, 2].map(|k| entity(&sim, cows[k]).vel == before[k]), [true, true, false]);
+    assert_eq!(wear(&sim, p), 1);
+    let Some(rdk_core::nbt::Nbt::Compound(tag)) = sim.entity_data(mark) else { panic!("no data") };
+    assert!(tag.contains_key("attack"));
+}
+
 /// A spear held out hits by the speed the two close in at: the hand's 1 and 0.95 for each block
 /// a second, rounded down, and the same target not again within 10 ticks.
 #[test]

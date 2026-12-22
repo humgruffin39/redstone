@@ -127,6 +127,20 @@ fn an_interaction_remembers_who_hit_and_used_it() {
     assert_eq!(field(&s, copy, "attack"), field(&s, it, "attack"));
 }
 
+/// `Interaction.getLastAttacker` and `getTarget` go through `Level.getPlayerByUUID`: a mob whose
+/// UUID is saved there is not found.
+#[test]
+fn an_interaction_finds_only_players() {
+    let mut s = sim();
+    let pig = load(&mut s, "{id:pig,NoAI:1b,UUID:[I;1,2,3,4]}", [3.5, 1.0, 0.5]);
+    let who = "{player:[I;1,2,3,4],timestamp:1L}";
+    load(&mut s, &format!("{{id:interaction,attack:{who},interaction:{who}}}"), [0.5, 1.0, 0.5]);
+    for relation in ["attacker", "target"] {
+        s.run_command(Pos::new(0, 1, 0), &format!("execute as @e[type=interaction] on {relation} run tag @s add found"));
+    }
+    assert!(s.entities().iter().find(|e| e.uid == pig).unwrap().tags.is_empty());
+}
+
 /// `PrimedTnt.tick` goes on after `handlePortal`: TNT whose fuse runs out in the tick it leaves
 /// explodes where it was as well.
 #[test]

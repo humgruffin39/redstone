@@ -326,3 +326,143 @@ fn a_named_statue_becomes_a_named_golem() {
     let golem = s.entities().iter().find(|e| e.alive && e.uid != p).expect("a golem").uid;
     assert_eq!(field(&s, golem, "CustomName"), Some(Nbt::String("Rusty".into())));
 }
+
+/// `CopperGolemStatueBlockEntity.createStatue`: the statue takes the golem's name, as a component,
+/// and the item it drops has it.
+#[test]
+fn a_named_golem_becomes_a_named_statue() {
+    for name in [Some("Rusty"), None] {
+        let mut s = sim();
+        s.set_clock(6000);
+        let tag = name.map_or(String::new(), |n| format!("CustomName:\"{n}\","));
+        command(&mut s, &format!("summon copper_golem 0.5 1 0.5 {{{tag}weather_state:\"oxidized\",next_weather_age:0L,NoAI:1b}}"));
+        let at = Pos::new(0, 1, 0);
+        let turned = (0..5000).any(|_| {
+            s.run(1);
+            s.data().name(s.get(at)).to_string().starts_with("oxidized_copper_golem_statue")
+        });
+        assert!(turned, "it never turned");
+        s.run_command(at, "data modify storage rdk:s name set from block 0 1 0 components.minecraft:custom_name");
+        let stored = s.command_storage("rdk:s").and_then(|t| rdk_core::nbt::path(t, &["name"]).cloned());
+        assert_eq!(stored, name.map(|n| Nbt::String(n.into())));
+        command(&mut s, "setblock 0 1 0 air destroy");
+        let dropped = s.entities().iter().find_map(|e| match &e.kind {
+            EntityKind::Item { stack, .. } => Some(stack.clone()),
+            _ => None,
+        });
+        let components = dropped.expect("the statue").components.unwrap_or_default();
+        assert_eq!(components.contains("Rusty"), name.is_some(), "{components}");
+    }
+}
+
+/// `Parrot.checkFallDamage` does nothing: no fall is counted, where a chicken's is.
+#[test]
+fn a_parrot_counts_no_fall() {
+    for (id, counts) in [("parrot", false), ("chicken", true)] {
+        let mut s = sim();
+        let m = mob(&mut s, id, [0.5, 40.0, 0.5], false);
+        let top = (0..10).any(|_| {
+            s.run(1);
+            s.entities().iter().find(|e| e.uid == m).unwrap().fall_distance > 0.0
+        });
+        assert!(s.entities().iter().find(|e| e.uid == m).unwrap().pos[1] < 40.0);
+        assert_eq!(top, counts, "{id}");
+    }
+}
+
+/// `Entity.canCollideWith` leaves out what rides the same vehicle: a happy ghast rises with a
+/// shulker on its back, and one above it that does not ride holds it down.
+#[test]
+fn a_mount_does_not_bump_into_its_rider() {
+    for rides in [true, false] {
+        let mut s = sim();
+        let shulker = "{id:\"minecraft:shulker\",NoAI:1b}";
+        let on = if rides { format!("Passengers:[{shulker}],") } else { String::new() };
+        command(&mut s, &format!("summon happy_ghast 0.5 2 0.5 {{{on}Motion:[0d,0.4d,0d]}}"));
+        let ghast = s.entities()[0].uid;
+        if !rides {
+            command(&mut s, "summon shulker 0.5 6 0.5 {NoAI:1b}");
+        }
+        s.run(1);
+        let y = s.entities().iter().find(|e| e.uid == ghast).unwrap().pos[1];
+        assert_eq!(y > 2.3, rides, "{y}");
+    }
+}
+
+/// `Wolf.hurtArmor` and `Horse.hurtArmor`: what is on the body wears by a quarter of the damage if
+/// it wears when hurt, which horse armor does not; other mobs' does not wear. Wolf armor takes
+/// thorns so, as those get past it to the wolf.
+#[test]
+fn a_hurt_wolfs_and_horses_armor_wears() {
+    let cases = [
+        ("wolf", "wolf_armor", "thorns", 2),
+        ("wolf", "wolf_armor", "magic", 0),
+        ("horse", "iron_chestplate", "mob_attack", 2),
+        ("horse", "diamond_horse_armor", "mob_attack", 0),
+        ("donkey", "iron_chestplate", "mob_attack", 0),
+    ];
+    for (id, armor, kind, want) in cases {
+        let mut s = sim();
+        let m = mob(&mut s, id, [0.5, 1.0, 0.5], true);
+        s.living_by_id_mut(m).unwrap().equipment[Slot::Body as usize] = Some(stack(armor));
+        s.run(2);
+        assert!(s.damage_entity(m, &format!("minecraft:{kind}"), 8.0));
+        assert_eq!(wear(&s, m, Slot::Body), Some(want), "{id} {armor} {kind}");
+    }
+}
+
+/// `MobEffectUtil.hasWaterBreathing` and `shouldEffectsRefillAirsupply`: breath of the nautilus
+/// keeps the air as it is, and water breathing gives it back whether or not both are there.
+#[test]
+fn breath_of_the_nautilus_holds_the_air() {
+    let effect = |id: &str| format!("{{id:\"minecraft:{id}\",duration:900}}");
+    let (hold, refill) = (effect("breath_of_the_nautilus"), effect("water_breathing"));
+    let cases = [(String::new(), 90), (hold.clone(), 100), (refill.clone(), 140), (format!("{hold},{refill}"), 140)];
+    for (effects, air) in cases {
+        let mut s = sim();
+        fill(&mut s, (-3, 1, -3), (3, 7, 3), "stone");
+        fill(&mut s, (-2, 1, -2), (2, 6, 2), "water");
+        s.run(1);
+        command(&mut s, &format!("summon pig 0.5 1 0.5 {{NoAI:1b,Air:100s,active_effects:[{effects}]}}"));
+        let pig = s.entities()[0].uid;
+        // In its first tick the eyes are not yet known to be in water.
+        s.run(1);
+        let Some(Nbt::Short(from)) = field(&s, pig, "Air") else { panic!("no air") };
+        s.run(10);
+        assert_eq!(field(&s, pig, "Air"), Some(Nbt::Short(from + air - 100)), "{effects}");
+    }
+}
+
+/// `LivingEntity.baseTick`: a player whose abilities make it invulnerable does not lose air.
+#[test]
+fn a_creative_player_keeps_its_air() {
+    for (creative, keeps) in [(true, true), (false, false)] {
+        let mut s = sim();
+        fill(&mut s, (-3, 1, -3), (3, 7, 3), "stone");
+        fill(&mut s, (-2, 1, -2), (2, 6, 2), "water");
+        let p = s.add_player([0.5, 1.0, 0.5], &PlayerOptions { creative, flying: creative, ..Default::default() });
+        s.run(50);
+        assert_eq!(field(&s, p, "Air") == Some(Nbt::Short(300)), keeps, "{creative}");
+    }
+}
+
+/// `Player.getFireImmuneTicks`: a player stands in fire for 20 ticks before it burns, a mob burns
+/// at once; `Player.setRemainingFireTicks` holds a creative player's fire at 1.
+#[test]
+fn a_player_catches_fire_after_a_second() {
+    let mut s = sim();
+    let p = s.add_player([0.5, 1.0, 0.5], &PlayerOptions::default());
+    let c = s.add_player([4.5, 1.0, 0.5], &PlayerOptions { creative: true, ..Default::default() });
+    let pig = mob(&mut s, "pig", [-3.5, 1.0, 0.5], true);
+    s.run(3);
+    let fire = |s: &Sim, uid| field(s, uid, "Fire");
+    assert_eq!([p, c, pig].map(|u| fire(&s, u)), [-20, -20, 0].map(|t| Some(Nbt::Short(t))));
+    for x in [0, 4, -4] {
+        fill(&mut s, (x, 1, 0), (x, 1, 0), "fire");
+    }
+    s.run(19);
+    assert_eq!([p, c].map(|u| fire(&s, u)), [-1, -1].map(|t| Some(Nbt::Short(t))));
+    assert!(matches!(fire(&s, pig), Some(Nbt::Short(t)) if t > 100));
+    s.run(1);
+    assert_eq!([p, c].map(|u| fire(&s, u)), [160, 1].map(|t| Some(Nbt::Short(t))));
+}
