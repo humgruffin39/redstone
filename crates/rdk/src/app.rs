@@ -125,6 +125,10 @@ impl Bench {
             _ => self.world.run(op),
         };
         self.gather();
+        if matches!(op, Op::Paste(_)) {
+            // The world tells every block of a paste as a change, which nobody asks to see.
+            self.world.changes()?;
+        }
         match &done {
             Ok(_) => self.ops.push(Arc::new(op.clone())),
             // Stopped on the way: the ticks that ran are still part of how the world came to be.

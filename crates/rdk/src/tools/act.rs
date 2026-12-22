@@ -168,6 +168,9 @@ fn summary(
             out += &format!("\n{most} of {left} shown; the tool `trace` has the rest from offset {next}");
         }
     }
+    if b.log.dropped > first {
+        out += &format!("\nthe changes before #{} were thrown away to save memory", b.log.dropped);
+    }
     let new = notes(b, b.told, 8);
     b.told = b.sim().notes().len();
     if !new.is_empty() {

@@ -122,6 +122,7 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             let took = started.elapsed().as_secs_f64();
             // The simulator again from the start, since it must begin at the time the game did.
             let mut w = World::sim(data, seed, vec![game.start]);
+            w.ids = game.ids.clone();
             w.stop = Some(stop);
             let setup = Setup { causes: true, ..setup };
             let sim = replay(&mut w, &setup, ops.iter().map(Arc::as_ref)).context("on the simulator")?;

@@ -1,6 +1,6 @@
 use super::act::{name, read};
 use super::world::notes;
-use super::{Tool, boolean, check, integer, object, ops, parse, string};
+use super::{Tool, boolean, check, integer, object, parse, string};
 use crate::app::{App, Bench};
 use crate::show;
 use anyhow::{Context, Result, anyhow, bail};
@@ -33,7 +33,7 @@ fn schema() -> Value {
         &["name", "expect"],
         json!({
             "name": string("what must be so"),
-            "do": ops(),
+            "do": { "type": "array", "items": { "type": "object" }, "description": "what to do first: the same list as `ops` of the tool `act`" },
             "expect": { "type": "array", "items": expect, "minItems": 1 }
         }),
     );
