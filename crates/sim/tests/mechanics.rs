@@ -1146,14 +1146,13 @@ fn a_test_block_keeps_its_power_and_a_start_block_gives_its_own() {
 }
 
 #[test]
-fn a_structure_block_keeps_its_power_and_notes_what_it_would_do() {
+fn a_structure_block_keeps_its_power_and_without_a_name_does_nothing() {
     let mut t = T::new(Wires::Vanilla);
     t.place((0, 1, 0), "structure_block[mode=load]");
     t.place((1, 1, 0), "lever[face=floor,facing=east]");
     t.use_at((1, 1, 0));
     assert_eq!(be_flag(&t, (0, 1, 0), "powered"), Some("Byte(1)".into()));
     assert_eq!(be_flag(&t, (0, 1, 0), "mode"), Some("String(\"LOAD\")".into()));
-    assert!(noted(&t, "places a structure"));
     t.use_at((1, 1, 0));
     assert_eq!(be_flag(&t, (0, 1, 0), "powered"), Some("Byte(0)".into()));
 
@@ -1162,7 +1161,7 @@ fn a_structure_block_keeps_its_power_and_notes_what_it_would_do() {
     t.place((5, 1, 0), "lever[face=floor,facing=east]");
     t.use_at((5, 1, 0));
     assert_eq!(be_flag(&t, (4, 1, 0), "powered"), Some("Byte(1)".into()));
-    assert_eq!(t.sim.notes().iter().filter(|n| n.what.contains("structure")).count(), 1);
+    assert_eq!(t.sim.notes().iter().filter(|n| n.what.contains("structure")).count(), 0);
 }
 
 /// The data holds a moved block's shapes as at the origin, where pointed dripstone sits 2 pixels

@@ -50,6 +50,8 @@ mod lectern;
 mod level;
 mod component_check;
 pub mod dimension;
+mod load;
+mod structures;
 mod loot;
 mod loot_items;
 mod saved;
@@ -112,6 +114,7 @@ pub use actor::UseResult;
 pub use mob::{MobKind, MobOptions, PlayerInput, PlayerOptions, PlayerPose, PlayerState, SpawnReason};
 pub use poi::{Occupancy, PoiRandom, PoiRecord, PoiType};
 pub use dimension::{Dimension, DimensionType};
+pub use structures::StructureUpdate;
 pub use biome::{Climate, Precipitation, TemperatureModifier};
 pub use weather::{Forecast, Weather};
 mod raid;
@@ -484,6 +487,10 @@ pub struct Sim {
     /// The `SpawnGroupData` passing through `finalizeSpawn`; `None` outside a natural group. See
     /// [`mob::group`].
     pub(crate) spawn_group: Option<Option<mob::group::GroupData>>,
+    /// The structures saved and loaded (`StructureTemplateManager`).
+    pub(crate) structures: structures::Structures,
+    /// The names of the players, by entity id. See [`Sim::set_player_name`].
+    pub(crate) player_names: HashMap<u64, String>,
     /// The maps drawn (`MapItemSavedData`).
     pub(crate) maps: maps::Maps,
     /// The state of each `BellBlockEntity`, by block entity.
@@ -550,6 +557,8 @@ impl Sim {
             border: Default::default(),
             raids: Default::default(),
             spawn_group: None,
+            structures: Default::default(),
+            player_names: Default::default(),
             maps: maps::Maps::default(),
             bells: Default::default(),
         }

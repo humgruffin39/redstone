@@ -120,7 +120,7 @@ impl EffectInstance {
 }
 
 /// The registry index of an effect, which orders the active effects.
-fn rank(id: &str) -> usize {
+pub(crate) fn rank(id: &str) -> usize {
     EFFECTS.iter().position(|e| e.id == id).unwrap_or(usize::MAX)
 }
 

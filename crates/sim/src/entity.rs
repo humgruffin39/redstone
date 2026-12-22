@@ -171,6 +171,10 @@ pub struct Entity {
     pub(crate) left_owner: bool,
     pub(crate) left_owner_checked: bool,
     pub(crate) last_deflected_by: Option<u64>,
+    /// `tags`, the scoreboard tags, in the order they were added.
+    pub tags: Vec<String>,
+    /// Saved keys the simulator does not act on, kept to be saved again. See the `load` module.
+    pub(crate) rest: crate::load::Map,
     /// The entity section it is in and when it arrived there, for query order.
     section: (i32, i32, i32),
     arrived: u64,
@@ -626,6 +630,8 @@ impl Sim {
             left_owner: false,
             left_owner_checked: false,
             last_deflected_by: None,
+            tags: Vec::new(),
+            rest: Default::default(),
             section,
             arrived,
         });

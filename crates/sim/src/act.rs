@@ -97,6 +97,23 @@ impl Sim {
                 }
                 Data::Container(inv)
             }
+            // `PistonMovingBlockEntity.loadAdditional`.
+            Data::Moving(old) => {
+                let float = |k: &str| match get(k) {
+                    Some(Nbt::Float(f)) => *f,
+                    _ => 0.0,
+                };
+                let progress = float("progress");
+                Data::Moving(crate::world::Moving {
+                    moved: get("blockState").and_then(|v| self.state_from_nbt(v)).unwrap_or(self.air()),
+                    dir: Dir::from_index(int(get("facing")).unwrap_or(0).clamp(0, 5) as usize),
+                    extending: int(get("extending")).unwrap_or(0) != 0,
+                    source: int(get("source")).unwrap_or(0) != 0,
+                    progress,
+                    progress_o: progress,
+                    last_ticked: old.last_ticked,
+                })
+            }
             Data::Listener(_) => Data::Listener(Box::new(Self::load_listening(&tag))),
             other => other.clone(),
         };

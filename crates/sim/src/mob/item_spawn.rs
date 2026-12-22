@@ -124,6 +124,7 @@ impl Sim {
     /// `setCustomName`: the mob counts as named, and a vindicator named Johnny is one for good.
     pub(crate) fn mob_set_custom_name(&mut self, i: usize, name: &Nbt) {
         self.mob_mut(i).named = true;
+        self.entities[i].rest.insert("CustomName".into(), name.clone());
         if self.living(i).type_id() == "minecraft:vindicator"
             && plain_text(name) == "Johnny"
             && let Some(r) = self.raider_mut(i)

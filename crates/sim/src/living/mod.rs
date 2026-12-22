@@ -36,11 +36,12 @@ mod travel;
 pub(crate) use travel::input_vector;
 
 pub(crate) use armor_stand::{ignores_block_triggers, piston_ignores};
-pub(crate) use riding::y_rot_vec;
+pub(crate) use riding::{NOT_SAVED, y_rot_vec};
 pub use attributes::{AttributeMap, Modifier, Operation};
 pub use blocking::ItemCooldowns;
 pub use damage::DamageSource;
 pub use effects::EffectInstance;
+pub(crate) use effects::rank as effect_rank;
 
 use crate::Sim;
 use crate::entity::EntityKind;
@@ -258,6 +259,11 @@ pub(crate) fn type_info(id: &str) -> Option<&'static TypeInfo> {
 
 fn full_id(id: &str) -> String {
     format!("minecraft:{}", id.trim_start_matches("minecraft:"))
+}
+
+/// The registered id of a mob effect, given without `minecraft:`.
+pub(crate) fn effect_id(name: &str) -> Option<&'static str> {
+    tables::EFFECTS.iter().find(|e| e.id == full_id(name)).map(|e| e.id)
 }
 
 /// Whether an entity type is in an entity type tag (`EntityType.is(TagKey)`).

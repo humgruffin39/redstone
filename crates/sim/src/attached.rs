@@ -513,6 +513,51 @@ impl Sim {
         Some(uid)
     }
 
+    /// `readAdditionalSaveData` of attached entity `i`, already in the level.
+    pub(crate) fn read_attached(&mut self, i: usize, m: &crate::load::Map) {
+        let input = crate::load::Input(m);
+        let item = m.get("Item").and_then(|t| self.stack_from_nbt(t)).filter(|s| s.count > 0);
+        let near = |p: &Pos, at: Pos| {
+            let d = *p - at;
+            (d.x as i64).pow(2) + (d.y as i64).pow(2) + (d.z as i64).pow(2) < 256
+        };
+        let at = self.entities[i].block_pos();
+        let block = input.block_pos("block_pos").filter(|p| near(p, at));
+        let was = match &self.attached(i).kind {
+            AttachedKind::ItemFrame { item, .. } => item.clone(),
+            _ => None,
+        };
+        if let Some(old) = was.filter(|old| Some(old) != item.as_ref()) {
+            self.remove_framed_map(i, &old);
+        }
+        let a = self.attached_mut(i);
+        a.invulnerable = input.flag("Invulnerable");
+        if let Some(p) = block {
+            a.pos = p;
+        }
+        match &mut a.kind {
+            AttachedKind::ItemFrame { item: held, rotation, drop_chance, fixed, invisible, .. } => {
+                *held = item.map(|s| Stack { count: 1, ..s });
+                *rotation = (input.int_or("ItemRotation", 0) as i8 % 8) as i32;
+                *drop_chance = input.float_or("ItemDropChance", 1.0);
+                *fixed = input.flag("Fixed");
+                *invisible = input.flag("Invisible");
+                a.facing = Dir::from_index(input.int_or("Facing", 0).clamp(0, 5) as usize);
+            }
+            AttachedKind::Painting { variant } => {
+                let k = input.int_or("facing", 0).rem_euclid(4) as usize;
+                a.facing = [Dir::South, Dir::West, Dir::North, Dir::East][k];
+                let v = input.text("variant").map(|v| v.trim_start_matches("minecraft:"));
+                if let Some(v) = v.filter(|v| painting_size(v).is_some()) {
+                    *variant = v.to_string();
+                }
+            }
+            AttachedKind::LeashKnot => {}
+            AttachedKind::Cushion { color } => *color = input.text("color").unwrap_or("white").to_string(),
+        }
+        self.attached_recalc(i);
+    }
+
     // Ticking and staying.
 
     /// `BlockAttachedEntity.tick`: below the world it is gone; every hundred and first tick it

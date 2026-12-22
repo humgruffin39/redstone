@@ -7,7 +7,7 @@ use crate::Sim;
 use crate::entity::EntityKind;
 use crate::vibration::{Source, VibrationInfo};
 use crate::world::{BlockEntity, Data};
-use rdk_core::Pos;
+use rdk_core::{Dir, Pos};
 use rdk_core::data::StateId;
 use rdk_core::nbt::{Nbt, from_snbt};
 use std::collections::HashMap;
@@ -20,7 +20,7 @@ pub(crate) fn vec3(v: [f64; 3]) -> Nbt {
 }
 
 /// `BlockPos.CODEC`.
-fn block_pos(p: Pos) -> Nbt {
+pub(crate) fn block_pos(p: Pos) -> Nbt {
     Nbt::IntArray(rdk_core::nbt::IntArray::new(vec![p.x, p.y, p.z]))
 }
 
@@ -55,6 +55,20 @@ fn defaults(kind: &str) -> &'static str {
         "potent_sulfur" => "{countdown:0}",
         _ => "{}",
     }
+}
+
+/// `ContainerEntity.addChestVehicleSaveData`: the loot table not yet drawn, or the items.
+pub(crate) fn put_slots(m: &mut Map, inv: &crate::world::Inventory, loot: Option<&(String, i64)>) {
+    if let Some((table, seed)) = loot {
+        m.insert("LootTable".into(), Nbt::String(table.clone()));
+        if *seed != 0 {
+            m.insert("LootTableSeed".into(), Nbt::Long(*seed));
+        }
+        return;
+    }
+    let items = inv.items.iter().enumerate();
+    let items = items.filter_map(|(k, st)| st.as_ref().map(|st| crate::cook::stack_nbt(st, Some(k as i8)))).collect();
+    m.insert("Items".into(), Nbt::List(items));
 }
 
 impl Sim {
@@ -238,7 +252,8 @@ impl Sim {
         let vehicle = e.vehicle.and_then(|u| self.index_of(u)).map(|v| self.entities[v].pos);
         put("Pos", vec3(vehicle.map_or(e.pos, |v| [v[0], e.pos[1], v[2]])));
         put("Motion", vec3(e.vel));
-        let (y_rot, x_rot) = self.entity_rot(j);
+        let (_, x_rot) = self.entity_rot(j);
+        let y_rot = self.entity_y_rot(j);
         put("Rotation", Nbt::List(vec![Nbt::Float(y_rot), Nbt::Float(x_rot)]));
         put("fall_distance", Nbt::Double(e.fall_distance));
         put("Fire", Nbt::Short(e.fire as i16));
@@ -302,6 +317,24 @@ impl Sim {
                 if let Some(p) = l.sleeping {
                     put("sleeping_pos", block_pos(p));
                 }
+                if let Some(a) = &l.armor_stand {
+                    for (k, on) in [
+                        ("Invisible", a.invisible),
+                        ("Small", a.small),
+                        ("ShowArms", a.show_arms),
+                        ("NoBasePlate", a.no_base_plate),
+                    ] {
+                        put(k, flag(on));
+                    }
+                    put("DisabledSlots", Nbt::Int(a.disabled_slots));
+                    if a.marker {
+                        put("Marker", flag(true));
+                    }
+                }
+                if let Some(q) = &l.mannequin {
+                    put("immovable", flag(q.immovable));
+                }
+                put("attributes", l.attributes.saved());
                 if !l.effects.is_empty() {
                     put("active_effects", Nbt::List(l.effects.iter().map(saved_effect).collect()));
                 }
@@ -321,6 +354,25 @@ impl Sim {
                     if mob.no_ai {
                         put("NoAI", flag(true));
                     }
+                    if mob.left_handed {
+                        put("LeftHanded", flag(true));
+                    }
+                    if mob.home_radius >= 0 {
+                        put("home_radius", Nbt::Int(mob.home_radius));
+                        put("home_pos", block_pos(mob.home));
+                    }
+                    // `DropChances.CODEC`: the slots that are not at 0.085.
+                    let chances: Map = crate::living::Slot::ALL
+                        .iter()
+                        .filter(|&&s| mob.drop_chances[s as usize] != 0.085)
+                        .map(|&s| (s.name().to_string(), Nbt::Float(mob.drop_chances[s as usize])))
+                        .collect();
+                    if !chances.is_empty() {
+                        put("drop_chances", Nbt::Compound(chances));
+                    }
+                    for (k, v) in self.saved_mob(j) {
+                        put(k, v);
+                    }
                 }
                 if let Some(d) = self.entity_villager_data(j) {
                     let data = [
@@ -331,7 +383,21 @@ impl Sim {
                     put("VillagerData", Nbt::Compound(data.into()));
                 }
             }
-            _ => {}
+            EntityKind::Minecart(c) => c.save(&mut m),
+            EntityKind::Boat(b) => {
+                if let Some(inv) = &b.items {
+                    put_slots(&mut m, inv, b.loot.as_ref());
+                }
+            }
+            _ => self.saved_other(j, &mut m),
+        }
+        if !e.tags.is_empty() {
+            m.insert("Tags".into(), Nbt::List(e.tags.iter().map(|t| Nbt::String(t.clone())).collect()));
+        }
+        for (k, v) in &e.rest {
+            if k == "UUID" || !m.contains_key(k) {
+                m.insert(k.clone(), v.clone());
+            }
         }
         let riders: Vec<Nbt> = e
             .passengers
@@ -350,6 +416,222 @@ impl Sim {
             m.insert("Passengers".into(), Nbt::List(riders));
         }
         Nbt::Compound(m)
+    }
+
+    /// What `Animal`, `TamableAnimal` and the types the loader reads add to a mob's data.
+    fn saved_mob(&self, j: usize) -> Vec<(&'static str, Nbt)> {
+        let mob = self.mob(j);
+        let id = self.entity_type_id(j);
+        let mut out = Vec::new();
+        if mob.ageable && mob.kind.can_be_a_baby() {
+            out.push(("Age", Nbt::Int(mob.age)));
+            out.push(("ForcedAge", Nbt::Int(mob.forced_age)));
+            out.push(("AgeLocked", flag(mob.age_locked)));
+        }
+        if self.entity_is_class(j, "Zombie") || id == "minecraft:piglin" {
+            out.push(("IsBaby", flag(self.living(j).is_baby())));
+        }
+        if self.raider(j).is_some_and(|r| r.johnny) {
+            out.push(("Johnny", flag(true)));
+        }
+        if self.entity_is_class(j, "Animal") {
+            out.push(("InLove", Nbt::Int(mob.in_love)));
+            if let Some(uid) = mob.love_cause {
+                out.push(("LoveCause", self.saved_uuid(uid)));
+            }
+        }
+        if self.entity_is_class(j, "TamableAnimal") {
+            if let Some(uid) = mob.owner {
+                out.push(("Owner", self.saved_uuid(uid)));
+            }
+            out.push(("Sitting", flag(mob.ordered_to_sit)));
+        }
+        if self.entity_is_class(j, "AbstractCubeMob") {
+            let size = self.cube_size_by_id(self.entities[j].uid).unwrap_or(1);
+            out.push(("Size", Nbt::Int(size - 1)));
+        }
+        if let Some(c) = self.mob_ext::<crate::mob::kinds::CreeperExt>(j) {
+            out.push(("powered", flag(c.powered)));
+            out.push(("Fuse", Nbt::Short(c.max_swell as i16)));
+            out.push(("ExplosionRadius", Nbt::Byte(c.explosion_radius as i8)));
+            out.push(("ignited", flag(c.ignited)));
+        }
+        if let Some(g) = self.mob_ext::<crate::mob::kinds::GhastExt>(j) {
+            out.push(("ExplosionPower", Nbt::Byte(g.explosion_power as i8)));
+        }
+        if let Some(w) = self.mob_ext::<crate::mob::kinds::SheepExt>(j) {
+            out.push(("Sheared", flag(w.sheared)));
+            out.push(("Color", Nbt::Byte(w.color as i8)));
+        }
+        out
+    }
+
+    /// The UUID entity `uid` is saved with.
+    pub(crate) fn saved_uuid(&self, uid: u64) -> Nbt {
+        let own = self.index_of(uid).and_then(|i| self.entities[i].rest.get("UUID").cloned());
+        own.unwrap_or_else(|| crate::trial_spawner::uuid_nbt(uid))
+    }
+
+    /// `addAdditionalSaveData` of the entities without a living body that are not written above.
+    fn saved_other(&self, j: usize, m: &mut Map) {
+        let e = &self.entities[j];
+        let stack = |st: &crate::world::Stack| crate::held::stack_to_nbt(st);
+        let mut put = |k: &str, v: Nbt| _ = m.insert(k.to_string(), v);
+        let mut projectile = true;
+        match &e.kind {
+            EntityKind::Arrow { spectral, trident, stack: st, in_ground, life, shake, pickup, last_state, extra, .. } => {
+                put("life", Nbt::Short(*life as i16));
+                if let Some(s) = last_state {
+                    put("inBlockState", self.saved_state(*s));
+                }
+                put("shake", Nbt::Byte(*shake as i8));
+                put("inGround", flag(*in_ground));
+                put("pickup", Nbt::Byte(match pickup {
+                    crate::projectile::Pickup::Disallowed => 0,
+                    crate::projectile::Pickup::Allowed => 1,
+                    crate::projectile::Pickup::CreativeOnly => 2,
+                }));
+                put("damage", Nbt::Double(extra.base_damage));
+                put("crit", flag(extra.crit));
+                put("PierceLevel", Nbt::Byte(extra.pierce_level as i8));
+                put("item", stack(st));
+                if let Some(w) = &extra.weapon {
+                    put("weapon", stack(w));
+                }
+                if *spectral {
+                    put("Duration", Nbt::Int(extra.glow_duration));
+                }
+                if let Some(t) = trident {
+                    put("DealtDamage", flag(t.dealt_damage));
+                }
+            }
+            EntityKind::Thrown { stack: st, .. } => put("Item", stack(st)),
+            EntityKind::SmallFireball { stack: st, acceleration } => {
+                put("Item", stack(st));
+                put("acceleration_power", Nbt::Double(*acceleration));
+            }
+            EntityKind::LargeFireball { acceleration, power } => {
+                put("ExplosionPower", Nbt::Byte(*power as i8));
+                put("acceleration_power", Nbt::Double(*acceleration));
+            }
+            EntityKind::DragonFireball { acceleration } | EntityKind::WindCharge { acceleration, .. } => {
+                put("acceleration_power", Nbt::Double(*acceleration));
+            }
+            EntityKind::WitherSkull { acceleration, dangerous } => {
+                put("dangerous", flag(*dangerous));
+                put("acceleration_power", Nbt::Double(*acceleration));
+            }
+            EntityKind::Firework { stack: st, life, lifetime, at_angle } => {
+                put("Life", Nbt::Int(*life));
+                put("LifeTime", Nbt::Int(*lifetime));
+                put("FireworksItem", stack(st));
+                put("ShotAtAngle", flag(*at_angle));
+            }
+            EntityKind::ShulkerBullet(b) => {
+                if let Some(t) = b.target {
+                    put("Target", self.saved_uuid(t));
+                }
+                if let Some(d) = b.dir {
+                    put("Dir", Nbt::Byte(d as i8));
+                }
+                put("Steps", Nbt::Int(b.steps));
+                for (k, v) in ["TXD", "TYD", "TZD"].iter().zip(b.target_delta) {
+                    put(k, Nbt::Double(v));
+                }
+            }
+            EntityKind::LlamaSpit | EntityKind::FishingBobber(_) => {}
+            kind => {
+                projectile = false;
+                match kind {
+                    EntityKind::EyeOfEnder { stack: st, .. } => put("Item", stack(st)),
+                    EntityKind::ExperienceOrb { value, count, age, .. } => {
+                        put("Health", Nbt::Short(e.health as i16));
+                        put("Age", Nbt::Short(*age as i16));
+                        put("Value", Nbt::Short(*value as i16));
+                        put("Count", Nbt::Int(*count));
+                    }
+                    EntityKind::AreaEffectCloud(c) => {
+                        put("Age", Nbt::Int(e.ticks as i32));
+                        put("Duration", Nbt::Int(c.duration));
+                        put("WaitTime", Nbt::Int(c.wait_time));
+                        put("ReapplicationDelay", Nbt::Int(c.reapplication_delay));
+                        put("DurationOnUse", Nbt::Int(c.duration_on_use));
+                        put("RadiusOnUse", Nbt::Float(c.radius_on_use));
+                        put("RadiusPerTick", Nbt::Float(c.radius_per_tick));
+                        put("Radius", Nbt::Float(c.radius));
+                        if let Some(o) = c.owner {
+                            put("Owner", self.saved_uuid(o));
+                        }
+                        if let Some(p) = c.potion.as_deref().and_then(|p| from_snbt(p).ok()) {
+                            put("potion_contents", p);
+                        }
+                        if c.potion_duration_scale != 1.0 {
+                            put("potion_duration_scale", Nbt::Float(c.potion_duration_scale));
+                        }
+                    }
+                    EntityKind::EndCrystal { show_bottom, .. } => put("ShowBottom", flag(*show_bottom)),
+                    EntityKind::EvokerFangs { warmup, owner, .. } => {
+                        put("Warmup", Nbt::Int(*warmup));
+                        if let Some(o) = owner {
+                            put("Owner", self.saved_uuid(*o));
+                        }
+                    }
+                    EntityKind::OminousItemSpawner { stack: st, spawn_after } => {
+                        if let Some(st) = st {
+                            put("item", stack(st));
+                        }
+                        put("spawn_item_after_ticks", Nbt::Long(*spawn_after));
+                    }
+                    EntityKind::Interaction { width, height, response } => {
+                        put("width", Nbt::Float(*width));
+                        put("height", Nbt::Float(*height));
+                        put("response", flag(*response));
+                    }
+                    EntityKind::Display(shown) => match shown {
+                        crate::still::Shown::Block(s) => put("block_state", self.saved_state(*s)),
+                        crate::still::Shown::Item(Some(st)) => put("item", stack(st)),
+                        crate::still::Shown::Item(None) => {}
+                        crate::still::Shown::Text(t) => {
+                            put("text", from_snbt(t).ok().filter(|v| matches!(v, Nbt::Compound(_) | Nbt::List(_)))
+                                .unwrap_or_else(|| Nbt::String(t.clone())));
+                        }
+                    },
+                    EntityKind::Attached(a) => {
+                        use crate::attached::AttachedKind;
+                        put("block_pos", block_pos(a.pos));
+                        put("Invulnerable", flag(a.invulnerable));
+                        match &a.kind {
+                            AttachedKind::ItemFrame { item, rotation, drop_chance, fixed, invisible, .. } => {
+                                if let Some(st) = item {
+                                    put("Item", stack(st));
+                                }
+                                put("ItemRotation", Nbt::Byte(*rotation as i8));
+                                put("ItemDropChance", Nbt::Float(*drop_chance));
+                                put("Facing", Nbt::Byte(a.facing as i8));
+                                put("Invisible", flag(*invisible));
+                                put("Fixed", flag(*fixed));
+                            }
+                            AttachedKind::Painting { variant } => {
+                                let k = [Dir::South, Dir::West, Dir::North, Dir::East].iter().position(|d| *d == a.facing);
+                                put("facing", Nbt::Byte(k.unwrap_or(0) as i8));
+                                put("variant", Nbt::String(format!("minecraft:{variant}")));
+                            }
+                            AttachedKind::LeashKnot => {}
+                            AttachedKind::Cushion { color } => put("color", Nbt::String(color.clone())),
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if projectile {
+            if let Some(o) = e.owner {
+                put("Owner", self.saved_uuid(o));
+            }
+            if e.left_owner {
+                put("LeftOwner", flag(true));
+            }
+        }
     }
 }
 

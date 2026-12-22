@@ -117,6 +117,35 @@ impl AttributeMap {
         }
     }
 
+    /// `AttributeMap.pack`: every attribute with its base and modifiers. The simulator does not
+    /// tell the game's transient modifiers (worn equipment's, which are not saved) from the rest.
+    pub(crate) fn saved(&self) -> rdk_core::nbt::Nbt {
+        use rdk_core::nbt::Nbt;
+        let one = |a: &Attribute| {
+            let mut m = std::collections::HashMap::from([
+                ("id".to_string(), Nbt::String(a.id.to_string())),
+                ("base".to_string(), Nbt::Double(a.base)),
+            ]);
+            if !a.modifiers.is_empty() {
+                let mods = a.modifiers.iter().map(|md| {
+                    let op = match md.op {
+                        Operation::AddValue => "add_value",
+                        Operation::AddMultipliedBase => "add_multiplied_base",
+                        Operation::AddMultipliedTotal => "add_multiplied_total",
+                    };
+                    Nbt::Compound(std::collections::HashMap::from([
+                        ("id".to_string(), Nbt::String(md.id.clone())),
+                        ("amount".to_string(), Nbt::Double(md.amount)),
+                        ("operation".to_string(), Nbt::String(op.to_string())),
+                    ]))
+                });
+                m.insert("modifiers".into(), Nbt::List(mods.collect()));
+            }
+            Nbt::Compound(m)
+        };
+        Nbt::List(self.attrs.iter().map(one).collect())
+    }
+
     /// `getModifier`.
     pub fn modifier(&self, attr: &str, id: &str) -> Option<&Modifier> {
         self.get(attr)?.modifiers.iter().find(|m| m.id == id)

@@ -35,7 +35,7 @@ fn dir_from_y_rot(y_rot: f32) -> Dir {
 }
 
 /// The types whose `canSerialize` is false (`EntityType.Builder.noSave`), which carry nobody.
-const NOT_SAVED: [&str; 4] =
+pub(crate) const NOT_SAVED: [&str; 4] =
     ["minecraft:fishing_bobber", "minecraft:leash_knot", "minecraft:lightning_bolt", "minecraft:player"];
 
 /// `DismountHelper.offsetsForDirection`: the places around a vehicle, best first.

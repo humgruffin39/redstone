@@ -231,8 +231,12 @@ impl Sim {
                 }
                 UseResult::Success
             }
-            // Game master blocks open their screens only for an operator.
+            // Game master blocks open their screens only for an operator. What the structure block's
+            // does is `set_structure_block`.
             "CommandBlock" | "JigsawBlock" | "StructureBlock" | "TestBlock" | "TestInstanceBlock" => {
+                if self.bes.get(pos).is_none() {
+                    return UseResult::Pass;
+                }
                 if self.actor_game_master() {
                     self.note(pos, "opens a screen, which is not simulated");
                 }

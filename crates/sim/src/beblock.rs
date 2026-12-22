@@ -676,7 +676,7 @@ impl Sim {
     /// A game master block entity's `mode`: the block's for a block entity made in the world, else
     /// the tag's if it names one of `modes`, else `modes[0]`, which a tag without one loads as.
     /// `from_state` turns the block's mode into the tag's spelling.
-    fn master_mode(&self, pos: Pos, modes: &[&str], from_state: fn(&str) -> String) -> String {
+    pub(crate) fn master_mode(&self, pos: Pos, modes: &[&str], from_state: fn(&str) -> String) -> String {
         match self.bes.get(pos).and_then(|b| b.nbt.as_ref()) {
             None => from_state(self.p.data.get(self.get(pos), "mode").unwrap_or(modes[0])),
             Some(_) => match self.be_tag(pos, "mode") {
@@ -763,17 +763,12 @@ impl Sim {
         if self.bes.get(pos).is_none() {
             return;
         }
-        let mode = self.master_mode(pos, &["DATA", "SAVE", "LOAD", "CORNER"], str::to_uppercase);
+        let mode = self.structure_mode(pos);
         let trigger = self.has_neighbor_signal(pos);
         let powered = self.master_powered(pos);
         if trigger && !powered {
             self.set_master_powered(pos, true, &mode);
-            // `StructureBlock.trigger`; a corner block only forgets a loaded template.
-            match mode.as_str() {
-                "SAVE" => self.note(pos, "a structure block saves a structure, which the simulator does not copy"),
-                "LOAD" => self.note(pos, "a structure block places a structure, which the simulator does not copy"),
-                _ => {}
-            }
+            self.structure_trigger(pos, &mode);
         } else if !trigger && powered {
             self.set_master_powered(pos, false, &mode);
         }

@@ -162,6 +162,107 @@ impl Cart {
             hurt_dir: 1,
         }
     }
+
+    /// `setYRot` and `yRotO`, as `Entity.load` leaves them.
+    pub(crate) fn set_y_rot(&mut self, y_rot: f32) {
+        self.y_rot = y_rot;
+        self.y_rot_o = y_rot;
+    }
+
+    /// `readAdditionalSaveData` of each kind of minecart; `slots` fills the slots and `loot` is
+    /// the loot table saved. Returns the keys read.
+    pub(crate) fn read(
+        &mut self,
+        input: &crate::load::Input,
+        slots: impl Fn(&mut Inventory),
+        loot: Option<(String, i64)>,
+    ) -> Vec<&'static str> {
+        self.flipped = input.flag("FlippedRotation");
+        let mut read = vec!["FlippedRotation", "HasTicked"];
+        match self.kind {
+            CartKind::Minecart => {}
+            CartKind::Chest | CartKind::Hopper => {
+                slots(&mut self.items);
+                self.loot = loot;
+                read.extend(["Items", "LootTable", "LootTableSeed"]);
+                if self.kind == CartKind::Hopper {
+                    self.enabled = input.flag_or("Enabled", true);
+                    read.push("Enabled");
+                }
+            }
+            CartKind::Furnace => {
+                self.push = [input.number("PushX").unwrap_or(0.0), 0.0, input.number("PushZ").unwrap_or(0.0)];
+                self.fuel = input.int_or("Fuel", 0) as i16 as i32;
+                read.extend(["PushX", "PushZ", "Fuel"]);
+            }
+            CartKind::Tnt => {
+                self.fuse = input.int_or("fuse", -1);
+                self.explosion_power = input.float_or("explosion_power", 4.0).clamp(0.0, 128.0);
+                self.explosion_speed_factor = input.float_or("explosion_speed_factor", 1.0).clamp(0.0, 128.0);
+                read.extend(["fuse", "explosion_power", "explosion_speed_factor"]);
+            }
+            CartKind::Spawner => {
+                const KEYS: [&str; 9] = [
+                    "Delay", "SpawnData", "SpawnPotentials", "MinSpawnDelay", "MaxSpawnDelay", "SpawnCount",
+                    "MaxNearbyEntities", "RequiredPlayerRange", "SpawnRange",
+                ];
+                let kept = input.0.iter().filter(|(k, _)| KEYS.contains(&k.as_str()));
+                self.spawner = Nbt::Compound(kept.map(|(k, v)| (k.clone(), v.clone())).collect());
+                read.extend(KEYS);
+            }
+            CartKind::CommandBlock => {
+                self.command = input.text("Command").unwrap_or_default().to_string();
+                self.success_count = input.int_or("SuccessCount", 0);
+                self.update_last_execution = input.flag_or("UpdateLastExecution", true);
+                self.last_execution =
+                    input.long("LastExecution").filter(|_| self.update_last_execution).unwrap_or(-1);
+                read.extend(["Command", "SuccessCount", "UpdateLastExecution", "LastExecution"]);
+            }
+        }
+        read
+    }
+
+    /// `addAdditionalSaveData` of each kind of minecart.
+    pub(crate) fn save(&self, m: &mut crate::load::Map) {
+        let mut put = |k: &str, v: Nbt| _ = m.insert(k.to_string(), v);
+        put("FlippedRotation", Nbt::Byte(self.flipped as i8));
+        match self.kind {
+            CartKind::Minecart => {}
+            CartKind::Chest | CartKind::Hopper => {
+                if self.kind == CartKind::Hopper {
+                    put("Enabled", Nbt::Byte(self.enabled as i8));
+                }
+                crate::saved::put_slots(m, &self.items, self.loot.as_ref());
+            }
+            CartKind::Furnace => {
+                put("PushX", Nbt::Double(self.push[0]));
+                put("PushZ", Nbt::Double(self.push[2]));
+                put("Fuel", Nbt::Short(self.fuel as i16));
+            }
+            CartKind::Tnt => {
+                put("fuse", Nbt::Int(self.fuse));
+                if self.explosion_power != 4.0 {
+                    put("explosion_power", Nbt::Float(self.explosion_power));
+                }
+                if self.explosion_speed_factor != 1.0 {
+                    put("explosion_speed_factor", Nbt::Float(self.explosion_speed_factor));
+                }
+            }
+            CartKind::Spawner => {
+                if let Nbt::Compound(s) = &self.spawner {
+                    m.extend(s.iter().map(|(k, v)| (k.clone(), v.clone())));
+                }
+            }
+            CartKind::CommandBlock => {
+                put("Command", Nbt::String(self.command.clone()));
+                put("SuccessCount", Nbt::Int(self.success_count));
+                put("UpdateLastExecution", Nbt::Byte(self.update_last_execution as i8));
+                if self.update_last_execution && self.last_execution > 0 {
+                    put("LastExecution", Nbt::Long(self.last_execution));
+                }
+            }
+        }
+    }
 }
 
 /// `AbstractMinecart.EXITS`: the two ends of each rail shape, as steps from the rail's block.

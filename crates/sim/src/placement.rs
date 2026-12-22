@@ -850,8 +850,8 @@ impl Sim {
             // tracking, which only shows), then its power.
             "CommandBlock" => self.command_placed(placed, pos),
             "SignBlock" => self.sign_placed(pos, held),
-            // `StructureBlock.setPlacedBy` records who placed it; `JukeboxBlock.setPlacedBy` is in
-            // `apply_item_to_placed`, with the record it reads from the item;
+            "StructureBlock" => self.structure_placed(pos),
+            // `JukeboxBlock.setPlacedBy` is in `apply_item_to_placed`, with the record it reads from the item;
             // `DriedGhastBlock.setPlacedBy` plays a sound; `PitcherCropBlock.setPlacedBy` does nothing.
             _ => {}
         }
