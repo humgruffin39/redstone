@@ -75,6 +75,7 @@ impl Sim {
     /// it; then the type's own (`Villager.stopSleeping` remembers when it woke).
     pub fn stop_sleeping(&mut self, i: usize) {
         if let Some(bed) = self.living(i).sleeping
+            && self.has_chunk_at(bed)
             && self.is_bed(bed)
         {
             let s = self.get(bed);

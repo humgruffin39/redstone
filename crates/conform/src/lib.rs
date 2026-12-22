@@ -57,6 +57,11 @@ pub struct Case {
     /// as `redstone_experiments`. A world has them from its start, so they take a server of their own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub experiments: Vec<String>,
+    /// How chunks load and unload, where not every chunk is loaded and runs; `forced` counts from
+    /// the chunk the case starts in. The bench keeps every chunk it touches loaded, so such a case
+    /// runs on the simulator alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chunks: Option<rdk_sim::ChunkRules>,
     /// Why the simulator is known to disagree, when it is. Replay then expects a mismatch, so a fix
     /// shows up as a case to unmark.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -219,6 +224,9 @@ impl Case {
         if let Some(n) = &self.random_tick_speed {
             s += &format!("  \"random_tick_speed\": {},\n", line(n));
         }
+        if let Some(c) = &self.chunks {
+            s += &format!("  \"chunks\": {},\n", line(c));
+        }
         s += &list("steps", self.steps.iter().map(|st| line(st)));
         if let Some(t) = &self.trace {
             s += ",\n";
@@ -261,6 +269,13 @@ impl Case {
         }
         // `Rules::unmodelled` knows only the experiments of the game data, not those of a case.
         let mixed = rules.redstone_experiments && rules.wires == Wires::AlternateCurrent;
+        if let Some(mut c) = self.chunks.clone() {
+            for (x, z) in &mut c.forced {
+                *x += ORIGIN.x >> 4;
+                *z += ORIGIN.z >> 4;
+            }
+            rules.chunks = Some(c);
+        }
         let mut run = self.run_levels(data, rules, seed, causes)?;
         if mixed {
             run.notes.push("the redstone experiment is on with Alternate Current".to_string());
@@ -308,6 +323,7 @@ impl Case {
         sim.trace_causes(true);
         let at = |p: &Pos| *p + ORIGIN;
         paste(sim, &self.setup, &self.block_entities)?;
+        sim.load_chunks();
         let area = self.area();
         sim.watch(vec![Area::new(area.min + ORIGIN, area.max + ORIGIN)]);
         let mut issues = Vec::new();
@@ -380,6 +396,9 @@ impl Case {
     /// [`Case::run_real`], with [`Run::causes`] if `causes`.
     pub fn run_real_with(&self, server: &mut rdk_real::Server, causes: bool) -> Result<Run> {
         self.check_dimensions()?;
+        if self.chunks.is_some() {
+            bail!("the bench keeps every chunk loaded, so {} runs on the simulator alone", self.name);
+        }
         server.call("dimension", json!({ "dimension": self.dimension.unwrap_or_default().id() }))?;
         let area = self.area();
         let shift = |p: Pos| json!([p.x + ORIGIN.x, p.y + ORIGIN.y, p.z + ORIGIN.z]);
@@ -555,6 +574,30 @@ mod tests {
         assert_eq!(night.len(), 1, "{night:?}");
         assert_eq!(night[0].0, 2);
         assert!(night[0].1.contains("creaking_heart_state=awake"), "{night:?}");
+    }
+
+    /// With `chunks`, a repeater runs only where its chunk ticks blocks, and the setting is saved
+    /// with the case.
+    #[test]
+    fn a_case_may_leave_chunks_unloaded() {
+        let at = |forced: i32| {
+            case(json!({
+                "name": "chunks", "profile": "josanism",
+                "setup": [[8, 0, 8, "stone"], [8, 1, 8, "repeater[facing=west,delay=1]"]],
+                "chunks": { "forced": [[forced, 0]] },
+                "steps": [
+                    { "do": "place", "at": [7, 1, 8], "state": "redstone_block" },
+                    { "do": "wait", "ticks": 10 }
+                ]
+            }))
+        };
+        assert_eq!(changes(&at(1), "repeater").len(), 1);
+        assert_eq!(changes(&at(2), "repeater"), []);
+        let path = std::env::temp_dir().join(format!("rdk-chunks-{}.json", std::process::id()));
+        at(2).save(&path).unwrap();
+        let back = Case::load(&path);
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(back.unwrap().chunks, at(2).chunks);
     }
 
     /// `DaylightDetectorBlock.tickEntity` acts when the game time is a multiple of 20.

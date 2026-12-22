@@ -152,11 +152,15 @@ impl Sim {
 
     /// `LivingEntity.randomTeleport`: down from the point to the first block entities may stand
     /// on (`#entities_can_teleport_to`), and there if it fits, out of liquid and away from the
-    /// blocks it avoids, inside the world border. Every chunk is loaded.
+    /// blocks it avoids, inside the world border; nowhere in a
+    /// chunk that is not loaded.
     pub(crate) fn random_teleport(&mut self, i: usize, at: [f64; 3], invalid: fn(&Sim, StateId) -> bool) -> bool {
         let mut y = at[1];
         let at = self.border.clamp(at);
         let mut pos = Pos::new(at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32);
+        if !self.has_chunk_at(pos) {
+            return false;
+        }
         while pos.y > self.min_y() {
             pos = pos.below();
             let s = self.get(pos);

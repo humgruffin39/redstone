@@ -2,8 +2,7 @@
 //! wave comes from, spawns it, loses track of raiders, and ends won, lost or stopped.
 //!
 //! The boss bar and the horn only reach players: the simulator keeps neither, nor the
-//! `totalHealth` the bar shows, but makes the horn's draw. Every chunk counts as loaded and
-//! ticking. A raid draws from a generator of its own, which the game seeds uniquely.
+//! `totalHealth` the bar shows, but makes the horn's draw. A raid draws from a generator of its own, which the game seeds uniquely.
 
 use crate::Sim;
 use crate::living::EffectInstance;
@@ -364,6 +363,10 @@ impl Sim {
             self.raids.all[k].stop();
             return;
         }
+        // The raid stands still while its center is not loaded.
+        if !self.has_chunk_at(self.raids.all[k].center) {
+            return;
+        }
         if !self.poi_is_village(self.raids.all[k].center) {
             self.raid_move_center(k);
         }
@@ -390,7 +393,9 @@ impl Sim {
                     return;
                 }
             } else {
-                if r.wave_spawn_pos.is_none() && r.cooldown % 5 == 0 {
+                // One found is given up once entities no longer tick there.
+                let (found, due) = (r.wave_spawn_pos, r.cooldown % 5 == 0);
+                if found.map_or(due, |p| !self.entities_tick_at(p)) {
                     let at = self.raid_find_spawn_pos(k, 8);
                     self.raids.all[k].wave_spawn_pos = at;
                 }
@@ -489,6 +494,9 @@ impl Sim {
             }
             let p = Pos::new(x, y, z);
             if self.poi_is_village(p) && seconds > 7 {
+                continue;
+            }
+            if !self.has_chunks_at(Pos::new(x - 10, 0, z - 10), Pos::new(x + 10, 0, z + 10)) || !self.entities_tick_at(p) {
                 continue;
             }
             if self.spawn_position_ok("minecraft:ravager", p)

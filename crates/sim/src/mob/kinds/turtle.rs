@@ -652,8 +652,12 @@ impl Goal for TurtleTravelGoal {
             if next.is_none() {
                 next = sim.mob_default_random_pos_towards(me, 8, 7, to, std::f32::consts::PI as f64 / 2.0);
             }
-            // `hasChunksAt` within 34 blocks: the simulator's world is all there.
-            let Some(n) = next else {
+            // Nor where a chunk within 34 blocks is not loaded.
+            let whole = |n: &[f64; 3]| {
+                let (x, z) = (n[0].floor() as i32, n[2].floor() as i32);
+                sim.has_chunks_at(Pos::new(x - 34, 0, z - 34), Pos::new(x + 34, 0, z + 34))
+            };
+            let Some(n) = next.filter(whole) else {
                 self.stuck = true;
                 return;
             };

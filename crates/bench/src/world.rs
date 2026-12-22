@@ -10,7 +10,7 @@ use rdk_core::data::{GameData, StateId};
 use rdk_core::nbt::{Nbt, from_snbt, path};
 use rdk_core::{Area, BlockState, Dir, Pos, StatePattern, Volume};
 use rdk_real::Server;
-use rdk_sim::{Dimension, ErrorKind, PlayerOptions, Rules, Sim};
+use rdk_sim::{ChunkRules, Dimension, ErrorKind, PlayerOptions, Rules, Sim};
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -31,6 +31,9 @@ pub struct Setup {
     pub origin: Pos,
     /// Whether the simulator keeps what caused each change; see [`Sim::why`].
     pub causes: bool,
+    /// How chunks load and unload, where not every chunk is loaded and runs. The game's bench keeps
+    /// every chunk it touches loaded, so only the simulator takes this.
+    pub chunks: Option<ChunkRules>,
 }
 
 impl Setup {
@@ -45,6 +48,7 @@ impl Setup {
             spawning: None,
             origin: ORIGIN,
             causes: false,
+            chunks: None,
         }
     }
 }
@@ -240,6 +244,9 @@ impl<'a> World<'a> {
         let data = &self.data;
         let start = match &mut self.side {
             Side::Game { server, base } => {
+                if setup.chunks.is_some() {
+                    bail!("the game's bench keeps every chunk loaded");
+                }
                 server.call("player", json!({}))?;
                 let notes = &mut self.notes;
                 for rule in ["spawn_mobs", "spawn_monsters"] {
@@ -279,6 +286,7 @@ impl<'a> World<'a> {
                 let mut rules = Rules::detect(data);
                 rules.set_dimension(data, setup.dimension);
                 rules.random_tick_speed = setup.random_tick_speed;
+                rules.chunks = setup.chunks.clone();
                 if let Some(biome) = &setup.spawning {
                     rules.natural_spawning = true;
                     if !rules.set_biome(data, biome) {
@@ -290,6 +298,7 @@ impl<'a> World<'a> {
                 sim.seed(*seed + 1000 * self.starts.len() as u64);
                 let start = starts.pop_front().unwrap_or(Start { game_time: TIME_PERIOD, clock: setup.clock });
                 sim.start_at(start.game_time, start.clock);
+                sim.load_chunks();
                 sim.trace_causes(setup.causes);
                 sim.watch(vec![Area::new(setup.area.min + o, setup.area.max + o)]);
                 (*player, *opener) = (None, None);
@@ -399,7 +408,7 @@ impl<'a> World<'a> {
                     server.call("get", json!({ "area": area_list(Area::point(p), o), "block_entities": false }))?;
                 short(got["palette"][0].as_str().context("no block in get")?)
             }
-            Side::Sim { sim, .. } => short(sim.data().name(sim.get(p + o))),
+            Side::Sim { sim, .. } => short(sim.data().name(sim.peek(p + o))),
         })
     }
 
@@ -855,7 +864,7 @@ impl<'a> World<'a> {
             Side::Sim { sim, .. } => {
                 let mut ids: HashMap<StateId, u32> = HashMap::new();
                 for p in area.iter() {
-                    let s = sim.get(p + o);
+                    let s = sim.peek(p + o);
                     blocks.push(*ids.entry(s).or_insert_with(|| {
                         palette.push(sim.data().to_state(s));
                         palette.len() as u32 - 1
@@ -899,7 +908,7 @@ impl<'a> World<'a> {
             }
             Side::Sim { sim, .. } => {
                 let placed = sim.place_like_player(p + o, &want);
-                let now = sim.data().to_state(sim.get(p + o));
+                let now = sim.data().to_state(sim.peek(p + o));
                 let issues = match placed {
                     None => vec!["cannot place it here: the place is taken or nothing holds it".to_string()],
                     Some(_) if now.name != want.0.name => vec!["did not stay".to_string()],

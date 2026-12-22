@@ -319,6 +319,7 @@ impl Sim {
     }
 
     fn add_moving(&mut self, pos: Pos, m: Moving) {
+        self.flush_chunks();
         self.bes.add(pos, Data::Moving(m), None, true);
         if let Some(be) = self.bes.get_mut(pos) {
             be.cause = self.ctx;

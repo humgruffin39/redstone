@@ -199,8 +199,8 @@ pub struct Entity {
     /// Saved keys the simulator does not act on, kept to be saved again. See the `load` module.
     pub(crate) rest: crate::load::Map,
     /// The entity section it is in and when it arrived there, for query order.
-    section: (i32, i32, i32),
-    arrived: u64,
+    pub(crate) section: (i32, i32, i32),
+    pub(crate) arrived: u64,
 }
 
 /// `Entity.isIgnoringBlockTriggers`: markers, interactions, displays and ominous item spawners
@@ -834,6 +834,7 @@ impl Sim {
                     p.flying && p.creative || p.gliding.is_some() && through()
                 });
                 let base = l.health > 0.0
+                    && (l.player.is_some() || self.entities_tick_at(e.block_pos()))
                     && l.player.as_ref().is_none_or(|p| !p.spectator)
                     && !climbs.unwrap_or_else(|| !passes && self.climbable_at(e.block_pos()));
                 l.armor_stand.is_none()
@@ -1511,6 +1512,14 @@ impl Sim {
             }
             bx[1] = bx[1].max(boat[4]);
         }
+        // `hasFluidAndLoaded`: nothing where a chunk of the box is not loaded.
+        let corner = |k: usize| Pos::new(cell(bx[k]), 0, cell(bx[k + 2]));
+        if !self.has_chunks_at(corner(0), corner(3)) {
+            let e = &mut self.entities[i];
+            (e.in_water, e.in_lava) = (0.0, 0.0);
+            (e.eye_in_water, e.eye_in_lava, e.was_touching_water) = (false, false, false);
+            return;
+        }
         let e = &self.entities[i];
         // `isEyeInFluid`: the eyes are in the column the entity stands in.
         let eye = (cell(e.pos[0]), e.pos[1] + e.eye_height() as f64, cell(e.pos[2]));
@@ -1695,40 +1704,21 @@ impl Sim {
         // The player the simulator acts as is not an entity: its warden warnings are kept
         // first.
         self.player.warden_tracker.tick();
-        let n = self.entities.len();
-        for i in 0..n {
-            if !self.entities[i].alive {
-                continue;
-            }
-            // `checkDespawn`, which only a mob does anything in.
-            if self.is_mob(i) {
-                self.mob_check_despawn(i);
-                if !self.entities[i].alive {
-                    continue;
+        if self.chunks.on {
+            self.sync_entities();
+            for uid in self.chunks.tick_list() {
+                let Some(i) = self.index_of(uid) else { continue };
+                let n = self.entities.len();
+                self.tick_non_passenger(i);
+                // What moved to another chunk or was added joins or leaves the list at once.
+                if self.entities.len() != n || self.index_of(uid).is_some_and(|i| self.entity_out_of_place(i)) {
+                    self.sync_entities();
                 }
             }
-            // `ServerLevel.tick` leaves even players to their vehicle's passenger tick.
-            if let Some(v) = self.entities[i].vehicle {
-                let uid = self.entities[i].uid;
-                let held = self.entities.iter().any(|e| e.uid == v && e.alive && e.passengers.contains(&uid));
-                if held {
-                    continue;
-                }
-                self.entity_stop_riding(i);
+        } else {
+            for i in 0..self.entities.len() {
+                self.tick_non_passenger(i);
             }
-            let cause = self.entities[i].cause;
-            let pos = self.entities[i].block_pos();
-            let id = if self.tracing {
-                let kind = self.entity_type_id(i).into_boxed_str();
-                self.queued_node(cause, Via::Entity, pos, What::EntityTicked { kind })
-            } else {
-                None
-            };
-            let saved = self.enter((id, Via::Direct));
-            self.common_tick(i);
-            self.tick_one(i);
-            self.tick_passengers(i);
-            self.ctx = saved;
         }
         // Riders of what is gone get off before it leaves the list.
         for i in 0..self.entities.len() {
@@ -1740,6 +1730,45 @@ impl Sim {
         self.forget_scores_of_the_dead();
         self.entities.retain(|e| e.alive);
         self.scoreboard.forgotten.clear();
+    }
+
+    /// The turn of entity `i` in the tick list, with its riders.
+    fn tick_non_passenger(&mut self, i: usize) {
+        if !self.entities[i].alive {
+            return;
+        }
+        // `checkDespawn`, which only a mob does anything in.
+        if self.is_mob(i) {
+            self.mob_check_despawn(i);
+            if !self.entities[i].alive {
+                return;
+            }
+        }
+        if !self.entity_runs(i) {
+            return;
+        }
+        // `ServerLevel.tick` leaves even players to their vehicle's passenger tick.
+        if let Some(v) = self.entities[i].vehicle {
+            let uid = self.entities[i].uid;
+            let held = self.entities.iter().any(|e| e.uid == v && e.alive && e.passengers.contains(&uid));
+            if held {
+                return;
+            }
+            self.entity_stop_riding(i);
+        }
+        let cause = self.entities[i].cause;
+        let pos = self.entities[i].block_pos();
+        let id = if self.tracing {
+            let kind = self.entity_type_id(i).into_boxed_str();
+            self.queued_node(cause, Via::Entity, pos, What::EntityTicked { kind })
+        } else {
+            None
+        };
+        let saved = self.enter((id, Via::Direct));
+        self.common_tick(i);
+        self.tick_one(i);
+        self.tick_passengers(i);
+        self.ctx = saved;
     }
 
     /// `Entity.tick` of whatever kind entity `i` is.

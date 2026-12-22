@@ -600,6 +600,11 @@ impl Sim {
             EntityKind::Thrown { what: Throwable::EnderPearl, .. } if self.pearl_vanishes(i) => {
                 self.entities[i].alive = false;
             }
+            EntityKind::Thrown { what: Throwable::EnderPearl, .. } => {
+                let (uid, before) = (self.entities[i].uid, self.entities[i].pos);
+                self.throwable_tick(i);
+                self.pearl_ticket(uid, before);
+            }
             EntityKind::Thrown { .. } => self.throwable_tick(i),
             EntityKind::SmallFireball { .. }
             | EntityKind::WindCharge { .. }
@@ -988,7 +993,7 @@ impl Sim {
 
     /// `AbstractHurtingProjectile.tick`, with `AbstractWindCharge.tick` and `WindCharge.tick`
     /// around it, for fire charges, wind charges, ghasts' fireballs, dragon fireballs and wither
-    /// skulls. Every chunk the simulator has is loaded, and with no owner none is gone.
+    /// skulls. With no owner none is gone.
     fn hurting_tick(&mut self, i: usize) {
         let wind = matches!(self.entities[i].kind, EntityKind::WindCharge { .. });
         if wind && self.entities[i].block_pos().y > self.max_y() + 30 {
@@ -1016,6 +1021,10 @@ impl Sim {
         let v = self.entities[i].vel;
         let n = scale(normalize(v), accel);
         self.entities[i].vel = scale(add(v, n), f);
+        if !self.has_chunk_at(self.entities[i].block_pos()) {
+            self.entities[i].alive = false;
+            return;
+        }
         let hit = self.hit_on_move_vector(i);
         let to = if hit.miss() { add(self.entities[i].pos, self.entities[i].vel) } else { hit.loc() };
         self.rotate_towards_movement(i, 0.2);

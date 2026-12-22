@@ -189,7 +189,8 @@ impl Sim {
                 None => Data::Other,
             },
         };
-        let ticks = info.ticker;
+        let ticks = info.ticker && self.chunks.registered(pos);
+        self.flush_chunks();
         self.bes.add(pos, data, None, ticks);
         if let Some(be) = self.bes.get_mut(pos) {
             be.cause = self.ctx;
@@ -413,6 +414,9 @@ impl Sim {
     pub(crate) fn update_neighbour_for_output_signal(&mut self, pos: Pos, block: u32) {
         for d in Dir::HORIZONTAL {
             let mut at = pos.offset(d);
+            if !self.has_chunk_at(at) {
+                continue;
+            }
             let mut s = self.get(at);
             if self.is(s, self.p.t.comparator) {
                 self.neighbor_changed_full(s, at, block, None, false);
@@ -600,6 +604,10 @@ impl Sim {
         let sub = self.next_sub();
         let trigger = (self.time as i64 + delay as i64).max(0) as u64;
         let cause = self.ctx;
+        // A chunk whose ticks are not in the level takes none.
+        if !self.chunks.registered(pos) {
+            return;
+        }
         self.ticks.schedule(Tick { pos, block, trigger, priority, sub, cause });
     }
 
@@ -615,13 +623,19 @@ impl Sim {
     /// of the server, then the players.
     pub fn tick(&mut self) {
         self.phase = Phase::Tick;
-        self.each_level(Sim::end_client_ticks);
+        self.each_level(|s| {
+            s.settle_chunks();
+            s.end_client_ticks();
+        });
         self.tick_functions();
         self.tick_clocks();
         self.each_level(Sim::tick_level);
         self.phase = Phase::Entity;
         self.tick_players();
-        self.each_level(|s| s.bound_light_log());
+        self.each_level(|s| {
+            s.settle_chunks();
+            s.bound_light_log();
+        });
         self.ran += 1;
         self.each_level(Sim::count_tick_done);
         self.phase = Phase::Action;
@@ -637,7 +651,7 @@ impl Sim {
             self.time += 1;
             self.run_scheduled_functions(self.time as i64);
         }
-        self.ticks.collect(self.time);
+        self.ticks.collect(self.time, |c| self.chunks.runs_scheduled_ticks(c));
         while let Some(t) = self.ticks.next_due() {
             self.phase = Phase::BlockTick;
             let s = self.get(t.pos);
@@ -653,12 +667,19 @@ impl Sim {
         self.run_fluid_ticks();
         self.raids_tick();
         self.phase = Phase::RandomTick;
+        self.tick_tickets();
         self.random_ticks();
+        self.unload_chunks();
         self.track_framed_maps();
         self.count_sending();
         self.phase = Phase::BlockEvent;
+        let mut later = Vec::new();
         while let Some((ev, cause)) = self.events.pop_front() {
             self.event_set.remove(&ev);
+            if !self.chunks.runs_block_events(ev.pos) {
+                later.push((ev, cause));
+                continue;
+            }
             let s = self.get(ev.pos);
             if self.block(s) == ev.block {
                 let what = What::Event { block: ev.block, a: ev.a, b: ev.b };
@@ -671,15 +692,32 @@ impl Sim {
                 self.ctx = saved;
             }
         }
+        for (ev, cause) in later {
+            if self.event_set.insert(ev) {
+                self.events.push_back((ev, cause));
+            }
+        }
         self.phase = Phase::Entity;
-        self.dragon_fight_tick();
-        self.tick_entities();
-        self.phase = Phase::BlockEntity;
+        self.count_empty_time();
+        if self.chunks.active() {
+            self.dragon_fight_tick();
+            self.tick_entities();
+            self.phase = Phase::BlockEntity;
+            self.tick_block_entities();
+        }
+        self.phase = Phase::Entity;
+        self.tick_entity_manager();
+    }
+
+    /// `Level.tickBlockEntities`.
+    fn tick_block_entities(&mut self) {
+        self.flush_chunks();
         let n = self.bes.begin();
         for i in 0..n {
             // `LevelChunk.isTicking`: none beyond the world border.
             if let Some(p) = self.bes.ticker(i)
                 && self.border.contains_block(p)
+                && self.chunks.runs_block_entities(p)
             {
                 let cause = self.bes.get(p).map_or((None, Via::Action), |b| b.cause);
                 let id = self.queued_node(cause, Via::BlockEntity, p, What::BlockEntityTicked);

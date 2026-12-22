@@ -40,6 +40,9 @@ pub(super) fn register(t: &mut Tree) {
     t.redirects(over, execute, |sim, c| {
         let [x, _, z] = c.source.pos;
         let column = Pos::new(x.floor() as i32, 0, z.floor() as i32);
+        if !sim.has_chunk_at(column) {
+            return Err(CommandError::failed("argument.pos.unloaded"));
+        }
         let y = match c.text("heightmap") {
             "world_surface" => sim.heightmap_world_surface(column.x, column.z),
             "ocean_floor" => sim.heightmap_ocean_floor(column.x, column.z),
@@ -261,10 +264,11 @@ fn conditions(t: &mut Tree, execute: NodeId, expected: bool) {
         })
     });
 
-    // Every chunk is loaded and ticks its entities.
     let loaded = t.literal(parent, "loaded");
     let pos = t.argument(loaded, "pos", ArgType::BlockPos);
-    condition(t, execute, pos, expected, |_, _| Ok(true));
+    condition(t, execute, pos, expected, |sim, c| {
+        Ok(sim.chunk_loaded(coordinates(c, "pos").block_pos(sim, &c.source)))
+    });
 
     let dimension = t.literal(parent, "dimension");
     let which = t.argument(dimension, "dimension", ArgType::Id);

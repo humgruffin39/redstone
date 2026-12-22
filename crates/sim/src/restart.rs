@@ -62,11 +62,13 @@ impl Sim {
             self.tick_clocks();
             self.time += 1;
         }
+        self.each_level(|s| s.reopen_chunks());
         self.phase = crate::Phase::Action;
         forgotten
     }
 
     fn restart_level(&mut self, how: &Restart, forgotten: &mut Forgotten) {
+        self.close_chunks();
         self.players_leave();
         forgotten.block_events.extend(self.events.iter().map(|(e, _)| e.pos));
         let half = |m: &Moving| m.progress != m.progress_o;
@@ -81,7 +83,7 @@ impl Sim {
         let (with_players, entities) = self.save_entities(&chunks);
         self.forget_level(how);
         // `LevelChunkTicks.unpack` numbers a chunk's ticks up to -1; the level counts on from 0.
-        let base = self.ticks.most_in_a_chunk().max(self.fluid_ticks.most_in_a_chunk()) as u64;
+        let base = self.ticks.most_in_a_chunk().max(self.fluid_ticks.most_in_a_chunk()) as i64;
         self.ticks.reload(base, how.idle);
         self.fluid_ticks.reload(base, how.idle);
         self.sub = base;
@@ -158,7 +160,7 @@ impl Sim {
 
     /// `SerializableChunkData.copyOf`: the block entities of a chunk in the order of a `HashSet`
     /// of their positions.
-    fn save_block_entities(&self, (x, z): (i32, i32)) -> Vec<(Pos, Nbt)> {
+    pub(crate) fn save_block_entities(&self, (x, z): (i32, i32)) -> Vec<(Pos, Nbt)> {
         let mut set = PosSet::new();
         for p in self.bes.in_chunk(x, z) {
             set.add(p);
@@ -171,6 +173,12 @@ impl Sim {
     /// which starts them ticking in the map's order.
     fn load_block_entities(&mut self, list: Vec<(Pos, Nbt)>) {
         let Some(&(first, _)) = list.first() else { return };
+        self.read_block_entities(list);
+        self.start_block_entities((first.x >> 4, first.z >> 4));
+    }
+
+    /// Reads a chunk's block entities, none of which ticks yet.
+    pub(crate) fn read_block_entities(&mut self, list: Vec<(Pos, Nbt)>) {
         for (p, tag) in list {
             let s = self.get(p);
             if self.p.kind(s) == crate::blocks::Kind::MovingPiston {
@@ -190,9 +198,13 @@ impl Sim {
             }
             self.load_block_entity(p, tag);
         }
-        for p in self.bes.in_chunk(first.x >> 4, first.z >> 4) {
+    }
+
+    /// `registerAllBlockEntitiesAfterLevelLoad`.
+    pub(crate) fn start_block_entities(&mut self, (x, z): (i32, i32)) {
+        for p in self.bes.in_chunk(x, z) {
             // `MovingPistonBlock` makes no block entity by itself, so the data gives it no ticker.
-            if self.bes.moving(p).is_some() || self.p.info(self.get(p)).ticker {
+            if self.bes.moving(p).is_some() || self.p.info(self.world.get(p)).ticker {
                 self.bes.start(p);
             }
         }

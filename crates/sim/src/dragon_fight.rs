@@ -4,8 +4,8 @@
 //! `EndPodiumFeature`, `EndSpikeFeature` and `EndGatewayFeature`.
 //!
 //! A world of the End starts as one whose dragon is dead and gone, as in most worlds that are
-//! built in; [`Sim::begin_dragon_fight`] makes it a world nobody has been to. The arena counts as
-//! loaded, and the boss bar is left out.
+//! built in; [`Sim::begin_dragon_fight`] makes it a world nobody has been to. The boss bar
+//! is left out.
 
 use crate::Sim;
 use crate::entity::EntityKind;
@@ -228,7 +228,13 @@ impl Sim {
             let watched = (0..self.entities.len()).any(near);
             self.fight().watched = watched;
         }
+        // `EnderDragonFight.tick` loads the arena while a player watches, and waits for it.
         if !self.fight().watched {
+            self.remove_ticket_with_radius(crate::TicketType::Dragon, (0, 0), 9);
+            return;
+        }
+        self.add_ticket_with_radius(crate::TicketType::Dragon, (0, 0), 9);
+        if !self.arena_loaded() {
             return;
         }
         if self.fight().needs_state_scanning {

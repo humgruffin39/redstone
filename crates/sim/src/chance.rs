@@ -3,7 +3,8 @@
 //! [`random`](crate::random) for why the results still only match the game in their odds.
 //!
 //! Chunks are taken in order of their coordinates: the game walks its ticking chunks in the order
-//! of its chunk map, which the simulator cannot know. Before them, `tickThunder` runs for every
+//! of its chunk map, which the simulator knows only with [`Rules::chunks`](crate::Rules::chunks),
+//! and then follows. Before them, `tickThunder` runs for every
 //! chunk, and each chunk's ticks start with `tickPrecipitation`'s; see [`weather`](crate::weather).
 
 use crate::Sim;
@@ -26,18 +27,22 @@ impl Sim {
     pub(crate) fn random_ticks(&mut self) {
         let speed = self.rules.random_tick_speed;
         let spawning = self.rules.natural_spawning;
-        let chunks = self.world.chunks();
-        if spawning && self.player_indices().into_iter().any(|p| !self.is_spectator(p)) {
+        let ticking = self.chunks.on;
+        let held = self.world.chunks();
+        if (spawning || ticking) && self.player_indices().into_iter().any(|p| !self.is_spectator(p)) {
             self.tick_spawning_chunks();
         } else {
             if spawning {
                 self.note(Pos::default(), "natural spawning is on, but there is no player to spawn mobs around");
             }
-            self.count_inhabited_time();
-            for &(cx, cz) in &chunks {
-                self.tick_thunder(cx, cz);
+            if !ticking {
+                self.count_inhabited_time();
+                for &(cx, cz) in &held {
+                    self.tick_thunder(cx, cz);
+                }
             }
         }
+        let chunks = if ticking { self.chunks.block_ticking() } else { held };
         self.tick_chunks(chunks, speed);
         if spawning {
             self.tick_custom_spawners();
@@ -72,7 +77,7 @@ impl Sim {
                     let (x, y, z) = self.tick_positions.next(min_x, min_y, min_z, 15);
                     let pos = Pos::new(x, y, z);
                     debug_assert_eq!((x >> 4, y >> 4, z >> 4), (sx, sy, sz));
-                    let s = self.get(pos);
+                    let s = self.world.get(pos);
                     if self.p.has_flag(s, rdk_core::data::flags::RANDOM_TICKS) {
                         self.count_ticker(crate::meter::Work::RandomTick, pos, s);
                         let what = What::RandomTicked { block: self.block(s) };
@@ -1335,6 +1340,7 @@ impl Sim {
         }
         let lava_lights = |sim: &Self, p: Pos| {
             (sim.min_y()..=sim.max_y()).contains(&p.y)
+                && sim.has_chunk_at(p)
                 && sim.p.has_flag(sim.get(p), rdk_core::data::flags::IGNITED_BY_LAVA)
         };
         let passes = self.random.next_int(3);
@@ -1344,6 +1350,9 @@ impl Sim {
                 let dx = self.random.next_int(3) - 1;
                 let dz = self.random.next_int(3) - 1;
                 test = Pos::new(test.x + dx, test.y + 1, test.z + dz);
+                if !self.has_chunk_at(test) {
+                    return;
+                }
                 let st = self.get(test);
                 if self.is_air(st) {
                     if Dir::ALL.iter().any(|&d| lava_lights(self, test.offset(d))) {
@@ -1362,6 +1371,9 @@ impl Sim {
                 let dx = self.random.next_int(3) - 1;
                 let dz = self.random.next_int(3) - 1;
                 let test = Pos::new(pos.x + dx, pos.y, pos.z + dz);
+                if !self.has_chunk_at(test) {
+                    return;
+                }
                 if self.is_air(self.get(test.above())) && lava_lights(self, test) {
                     // `BaseFireBlock.getState(level, testPos)`: worked out for the block it burns.
                     if let Some(fire) = self.fire_state(test) {

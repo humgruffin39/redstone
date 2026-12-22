@@ -1545,7 +1545,7 @@ impl Goal for ValidateHiveGoal {
     }
 
     fn start(&mut self, sim: &mut Sim, me: usize) {
-        if ext(sim, me).hive_pos.is_some() && sim.bee_hive(me).is_none() {
+        if ext(sim, me).hive_pos.is_some_and(|p| sim.has_chunk_at(p)) && sim.bee_hive(me).is_none() {
             sim.bee_drop_hive(me);
         }
         self.last_validate_tick = sim.game_time() as i64;
@@ -1576,6 +1576,7 @@ impl Goal for ValidateFlowerGoal {
 
     fn start(&mut self, sim: &mut Sim, me: usize) {
         if let Some(f) = ext(sim, me).saved_flower
+            && sim.has_chunk_at(f)
             && !attracts_bees(sim, f)
         {
             sim.bee_drop_flower(me);

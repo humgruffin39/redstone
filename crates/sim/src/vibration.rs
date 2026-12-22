@@ -341,7 +341,7 @@ impl Sim {
             }
             let from = self.listener_position(i);
             let lp = containing(from);
-            if !in_sections(lp) {
+            if !in_sections(lp) || !self.has_chunk_at(lp) {
                 continue;
             }
             let kind = self.mob_kind(i);
@@ -365,7 +365,7 @@ impl Sim {
             .listeners
             .iter()
             .copied()
-            .filter(|&p| in_sections(p))
+            .filter(|&p| in_sections(p) && self.has_chunk_at(p))
             .collect();
         for p in near {
             // `getPostableListenerPosition`.
@@ -649,7 +649,10 @@ impl Sim {
         let Some(cur) = l.current else { return };
         l.travel = (l.travel - 1).max(0);
         if l.travel <= 0 {
-            // `receiveVibration`: the listener's neighbouring chunks are taken to be ticking.
+            // `receiveVibration` waits until the chunks around the listener tick.
+            if !self.adjacent_chunks_ticking(pos) {
+                return;
+            }
             let origin = containing(cur.pos);
             let distance = dist_sqr(origin, pos).sqrt() as f32;
             let cur = self.resolve_vibration(cur);

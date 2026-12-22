@@ -119,8 +119,16 @@ impl<V> Table<V> {
         }
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
-        self.size == 0
+    /// The iterator's `remove`, which never shrinks the table.
+    pub(crate) fn remove_iterated(&mut self, k: Chunk) {
+        if k == (0, 0) {
+            self.zero = None;
+        } else {
+            let i = self.slot(k);
+            self.slots[i] = None;
+            self.shift(i);
+        }
+        self.size -= 1;
     }
 
     /// The entries as the map's iterator gives them: chunk (0, 0), then the slots from the last.

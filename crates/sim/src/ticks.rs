@@ -21,19 +21,31 @@ pub struct Tick {
     pub block: u32,
     pub trigger: u64,
     pub priority: i8,
-    pub sub: u64,
+    pub sub: i64,
     /// The step that scheduled it and how that step reached the block, when causes are traced.
     pub cause: crate::causes::Ctx,
 }
 
 /// The last part tells ticks apart that a copied area gave the same order.
-type Key = (u64, i8, u64, u64);
+type Key = (u64, i8, i64, u64);
 
 /// The ticks of one chunk column, in `ScheduledTick.DRAIN_ORDER`.
 #[derive(Clone, Default)]
 struct Container {
     queue: BTreeMap<Key, (Pos, u32, crate::causes::Ctx)>,
     set: HashSet<(Pos, u32), BuildHasherDefault<Fx>>,
+    /// `pendingTicks`: those saved with the chunk, which are counted from when it next ticks.
+    pending: Vec<SavedTick>,
+}
+
+/// `SavedTick`.
+#[derive(Clone, Copy)]
+struct SavedTick {
+    pos: Pos,
+    block: u32,
+    delay: i64,
+    priority: i8,
+    cause: crate::causes::Ctx,
 }
 
 impl Container {
@@ -60,7 +72,7 @@ impl Container {
 const MAX_PER_TICK: usize = 65536;
 
 /// Order of ticks due in the same game tick: priority, then the order they were scheduled.
-type Intra = (i8, u64);
+type Intra = (i8, i64);
 type ChunkKey = (i32, i32);
 
 #[derive(Clone, Default)]
@@ -121,12 +133,13 @@ impl Ticks {
         self.due_set.contains(&(pos, block))
     }
 
-    /// Collects the ticks due at `now`, merging chunks as `LevelTicks.collectTicks` does.
-    pub fn collect(&mut self, now: u64) {
+    /// Collects the ticks due at `now` in the chunks that `runs` lets, merging chunks as
+    /// `LevelTicks.collectTicks` does.
+    pub fn collect(&mut self, now: u64, runs: impl Fn((i32, i32)) -> bool) {
         let intra = |t: &Tick| (t.priority, t.sub);
         let mut heap: BinaryHeap<Reverse<(Intra, ChunkKey)>> = BinaryHeap::new();
         for (&k, c) in &self.chunks {
-            if let Some(t) = c.peek().filter(|t| t.trigger <= now) {
+            if let Some(t) = c.peek().filter(|t| t.trigger <= now && runs(k)) {
                 heap.push(Reverse((intra(&t), k)));
             }
         }
@@ -166,7 +179,41 @@ impl Ticks {
         self.due.clear();
         self.due_set.clear();
         self.ran.clear();
-        self.chunks.retain(|_, c| !c.queue.is_empty());
+        self.chunks.retain(|_, c| !c.set.is_empty());
+    }
+
+    /// `LevelChunkTicks.pack`: chunk `c` is saved at `now`, its ticks by how long they have left.
+    pub(crate) fn unload(&mut self, c: (i32, i32), now: u64) {
+        let Some(c) = self.chunks.get_mut(&c) else { return };
+        let mut ticks: Vec<_> = std::mem::take(&mut c.queue).into_iter().collect();
+        ticks.sort_by_key(|(k, _)| (k.2, k.3));
+        c.pending.extend(ticks.into_iter().map(|((trigger, priority, ..), (pos, block, cause))| SavedTick {
+            pos,
+            block,
+            delay: trigger as i64 - now as i64,
+            priority,
+            cause,
+        }));
+    }
+
+    /// [`Ticks::unload`] for every chunk.
+    pub(crate) fn unload_all(&mut self, now: u64) {
+        for c in self.chunks.keys().copied().collect::<Vec<_>>() {
+            self.unload(c, now);
+        }
+    }
+
+    /// `LevelChunkTicks.unpack`: the saved ticks of chunk `c` start at `now`, before any other in
+    /// their order.
+    pub(crate) fn unpack(&mut self, c: (i32, i32), now: u64) {
+        let Some(c) = self.chunks.get_mut(&c) else { return };
+        let saved = std::mem::take(&mut c.pending);
+        let first = -(saved.len() as i64);
+        for (sub, t) in (first..).zip(saved) {
+            self.scheduled += 1;
+            let trigger = (now as i64 + t.delay).max(0) as u64;
+            c.queue.insert((trigger, t.priority, sub, self.scheduled), (t.pos, t.block, t.cause));
+        }
     }
 
     /// The most ticks waiting in one chunk.
@@ -176,13 +223,13 @@ impl Ticks {
 
     /// `LevelChunkTicks.pack` and `unpack`: each chunk's ticks again, `later` ticks on, numbered
     /// in the order they were scheduled so that the last comes just before `base`.
-    pub(crate) fn reload(&mut self, base: u64, later: u64) {
+    pub(crate) fn reload(&mut self, base: i64, later: u64) {
         for c in self.chunks.values_mut() {
             let mut all: Vec<_> = std::mem::take(&mut c.queue).into_iter().collect();
             all.sort_by_key(|((_, _, sub, n), _)| (*sub, *n));
-            let first = base - all.len() as u64;
+            let first = base - all.len() as i64;
             for (i, ((trigger, priority, _, n), t)) in all.into_iter().enumerate() {
-                c.queue.insert((trigger + later, priority, first + i as u64, n), t);
+                c.queue.insert((trigger + later, priority, first + i as i64, n), t);
             }
         }
     }

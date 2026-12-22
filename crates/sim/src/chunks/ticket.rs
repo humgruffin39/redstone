@@ -43,6 +43,11 @@ impl TicketType {
         self != TicketType::PlayerSimulation
     }
 
+    /// `persist`: whether the ticket is saved with the world.
+    pub fn persists(self) -> bool {
+        matches!(self, TicketType::Forced | TicketType::Portal)
+    }
+
     /// `doesSimulate`: whether what is in the chunks around runs.
     pub fn simulates(self) -> bool {
         use TicketType::*;
@@ -125,6 +130,73 @@ impl TicketStorage {
             self.tickets.remove(chunk);
         }
         true
+    }
+
+    /// `purgeStaleTickets`: a tick goes by for each ticket that runs out, and those past their
+    /// last go.
+    pub(crate) fn purge(&mut self, moved: &mut Vec<Moved>) {
+        let chunks: Vec<Chunk> = self.tickets.iter().map(|(c, _)| c).collect();
+        for chunk in chunks {
+            let Some(list) = self.tickets.get_mut(chunk) else { continue };
+            let (mut loading, mut running) = (false, false);
+            list.retain_mut(|t| {
+                if t.kind.timeout() == 0 {
+                    return true;
+                }
+                t.left -= 1;
+                if t.left < 0 {
+                    loading |= t.kind.loads();
+                    running |= t.kind.simulates();
+                }
+                t.left >= 0
+            });
+            for (simulation, gone) in [(false, loading), (true, running)] {
+                if gone {
+                    moved.push(Moved { chunk, level: level_of(list, simulation), only_decreased: false, simulation });
+                }
+            }
+            if list.is_empty() {
+                self.tickets.remove_iterated(chunk);
+            }
+        }
+    }
+
+    /// `getTicketLevelAt`.
+    pub(crate) fn level_at(&self, chunk: Chunk, simulation: bool) -> i32 {
+        level_of(self.tickets.get(chunk).map_or(&[], Vec::as_slice), simulation)
+    }
+
+    /// `packTickets` after `deactivateTicketsOnClosing`, in the order `activateAllDeactivatedTickets`
+    /// adds them again: each step goes through a new map.
+    pub(crate) fn saved(&self) -> Vec<(Chunk, Ticket)> {
+        let list = |from: &Table<Vec<Ticket>>| -> Vec<(Chunk, Ticket)> {
+            from.iter().flat_map(|(c, l)| l.iter().map(move |t| (c, *t))).collect()
+        };
+        let again = |all: Vec<(Chunk, Ticket)>| {
+            let mut map: Table<Vec<Ticket>> = Table::new(16);
+            for (c, t) in all {
+                if map.get(c).is_none() {
+                    map.insert(c, Vec::new());
+                }
+                map.get_mut(c).expect("just made").push(t);
+            }
+            list(&map)
+        };
+        let closing = again(list(&self.tickets).into_iter().filter(|(_, t)| t.kind != TicketType::Unknown).collect());
+        again(closing.into_iter().filter(|(_, t)| t.kind.persists()).collect())
+    }
+
+    /// Gives a ticket the time it had left when it was saved.
+    pub(crate) fn set_left(&mut self, chunk: Chunk, saved: Ticket) {
+        let list = self.tickets.get_mut(chunk).into_iter().flatten();
+        for t in list.filter(|t| t.kind == saved.kind && t.level == saved.level) {
+            t.left = saved.left;
+        }
+    }
+
+    /// `shouldKeepDimensionActive`.
+    pub(crate) fn keeps_dimension_active(&self) -> bool {
+        self.tickets.iter().any(|(_, l)| l.iter().any(|t| t.kind.keeps_dimension_active()))
     }
 
     /// `ServerLevel.getForceLoadedChunks`, in order of their coordinates.

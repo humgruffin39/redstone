@@ -369,7 +369,8 @@ impl Entities {
         self.remove_ticker(p);
     }
 
-    /// `LevelChunk.updateBlockEntityTicker`: the block entity at `p` ticks from now on.
+    /// `LevelChunk.updateBlockEntityTicker`: the block entity at `p` ticks from now on, after
+    /// all others unless one did there.
     pub(crate) fn start(&mut self, p: Pos) {
         let Some(uid) = self.map.get(&p).map(|b| b.uid) else { return };
         match self.wrappers.get(&p) {

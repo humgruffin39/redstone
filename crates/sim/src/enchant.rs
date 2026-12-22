@@ -865,6 +865,11 @@ impl Sim {
             return false;
         }
         let p = Pos::new(at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32);
+        // `isLoaded`: all of these fail in a chunk that is not loaded.
+        let asks = ["biomes", "structures", "smokey", "light", "block", "fluid"];
+        if !self.has_chunk_at(p) && asks.iter().any(|k| v.get(k).is_some()) {
+            return false;
+        }
         if let Some(set) = v.get("biomes") {
             let is_tag = set.as_str().is_some_and(|s| s.starts_with('#'));
             let biomes = self.holder_list(Some(set), "minecraft:worldgen/biome");
@@ -905,6 +910,9 @@ impl Sim {
 
     /// `BlockPredicate.matches` (the advancement one): blocks, properties.
     pub(crate) fn block_predicate_at(&mut self, b: &Value, p: Pos) -> bool {
+        if !self.has_chunk_at(p) {
+            return false;
+        }
         let s = self.get(p);
         let mut unknown = Vec::new();
         let ok = self.loot_block_matches(b, s) && self.block_entity_matches(b, self.bes.get(p), s, p, &mut unknown);

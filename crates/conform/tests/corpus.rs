@@ -1,7 +1,9 @@
 //! Replays every recorded case in the corpus on the simulator and compares it with the game's trace.
 //! No server is needed; record new cases with `cargo test -p rdk-conform --test live -- --ignored`.
 
-use rdk_conform::{compare, corpus_dir, game_data, load_corpus};
+use rdk_conform::fuzz::random_case;
+use rdk_conform::{Case, compare, corpus_dir, game_data, load_corpus};
+use rdk_sim::ChunkRules;
 
 /// Updates draw the directions nothing sets in a world with the redstone experiment. The cases
 /// for it must not hang on those draws, or the game would not agree with itself.
@@ -47,4 +49,25 @@ fn the_simulator_matches_the_recorded_game() {
         }
     }
     assert!(failures.is_empty(), "{} of {checked} cases disagree:\n\n{}", failures.len(), failures.join("\n\n"));
+}
+
+/// Far from the edge of what is loaded a machine cannot tell that chunks load and unload: every
+/// recorded case and many random ones run the same with the chunks around them forced.
+#[test]
+fn cases_run_the_same_among_forced_chunks() {
+    let forced: Vec<(i32, i32)> = (-3..=3).flat_map(|x| (-3..=3).map(move |z| (x, z))).collect();
+    let mut cases: Vec<Case> = load_corpus(&corpus_dir()).expect("corpus").into_iter().map(|(_, c)| c).collect();
+    cases.extend((0..150).map(|seed| random_case(seed, "josanism")));
+    let mut loaded = std::collections::HashMap::new();
+    for case in cases {
+        let data = loaded.entry(case.profile.clone()).or_insert_with(|| game_data(&case.profile).expect("game data")).clone();
+        let case = case.without_random_ticks();
+        let all = case.run_sim(data.clone()).expect("run");
+        let chunks = Some(ChunkRules { forced: forced.clone(), ..Default::default() });
+        let near = Case { chunks, ..case.clone() }.run_sim(data).expect("run");
+        assert!(!all.events.is_empty() || near.events.is_empty(), "{}", case.name);
+        if let Some(m) = compare(&all.events, &near.events) {
+            panic!("{}: {m}", case.name);
+        }
+    }
 }

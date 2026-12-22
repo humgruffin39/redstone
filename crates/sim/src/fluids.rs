@@ -130,12 +130,15 @@ impl Sim {
         let sub = self.next_sub();
         let trigger = (self.time as i64 + delay as i64).max(0) as u64;
         let cause = self.ctx;
+        if !self.chunks.registered(pos) {
+            return;
+        }
         self.fluid_ticks.schedule(Tick { pos, block: f.type_id(), trigger, priority: priority::NORMAL, sub, cause });
     }
 
     /// Runs the fluid ticks due this game tick, as `ServerLevel.tickFluid`.
     pub(crate) fn run_fluid_ticks(&mut self) {
-        self.fluid_ticks.collect(self.time);
+        self.fluid_ticks.collect(self.time, |c| self.chunks.runs_scheduled_ticks(c));
         while let Some(t) = self.fluid_ticks.next_due() {
             self.phase = crate::Phase::FluidTick;
             if self.fluid_at(t.pos).map(Fluid::type_id) == Some(t.block) {

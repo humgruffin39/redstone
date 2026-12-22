@@ -47,6 +47,7 @@ pub fn case_from_volume(v: &Volume, name: &str, profile: &str) -> Result<Case> {
         elsewhere: Vec::new(),
         random_tick_speed: None,
         experiments: Vec::new(),
+        chunks: None,
         drift: None,
         trace: None,
     })
@@ -158,6 +159,7 @@ mod tests {
             elsewhere: Vec::new(),
             random_tick_speed: None,
             experiments: Vec::new(),
+            chunks: None,
             drift: None,
             trace: None,
         };

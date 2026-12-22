@@ -112,7 +112,7 @@ mod trial_spawner;
 mod vault;
 pub use commands::{CommandError, ErrorKind};
 pub use causes::{Happening, Step, Via, describe};
-pub use chunks::TicketType;
+pub use chunks::{ChunkRules, FullStatus, TicketType};
 pub use entity::{Entity, EntityKind};
 pub use attached::{Attached, AttachedKind, PAINTING_VARIANTS, painting_size};
 pub use boat::{Boat, Status as BoatStatus};
@@ -328,6 +328,9 @@ pub struct Rules {
     /// The world's spawn point, within 24 blocks of which no mob spawns by itself; not known by
     /// default, and then taken to be far away.
     pub respawn_point: Option<Pos>,
+    /// How chunks load and unload; `None`, the default, keeps every chunk loaded and running. See
+    /// [`ChunkRules`].
+    pub chunks: Option<ChunkRules>,
 }
 
 impl Default for Rules {
@@ -359,6 +362,7 @@ impl Default for Rules {
             biome_id: "minecraft:plains".to_string(),
             natural_spawning: false,
             respawn_point: None,
+            chunks: None,
         }
     }
 }
@@ -429,6 +433,7 @@ impl Rules {
             biome_id: d.biome_id,
             natural_spawning: d.natural_spawning,
             respawn_point: d.respawn_point,
+            chunks: d.chunks,
         }
     }
 
@@ -524,7 +529,7 @@ pub struct Sim {
     pub(crate) up: Updater,
     /// Game time; scheduled ticks are due by it.
     pub(crate) time: u64,
-    sub: u64,
+    sub: i64,
     /// Game ticks run so far, the trace's clock.
     pub(crate) ran: u64,
     pub(crate) phase: Phase,
@@ -611,6 +616,7 @@ impl Sim {
         let day = time::Day::new(rules.dimension);
         let dragon_fight = rules.dimension.kind().has_ender_dragon_fight.then(|| dragon_fight::DragonFight::won(0));
         let light = light::Light::new(&p.data, p.t.air, rules.dimension.kind().has_skylight);
+        let chunks = chunks::Chunks::new(rules.chunks.as_ref());
         Sim {
             p,
             rules,
@@ -646,7 +652,7 @@ impl Sim {
             entity_seeds: random::LegacyRandom::new(1),
             changed: settings::Changed::default(),
             boss_bars: Vec::new(),
-            chunks: Default::default(),
+            chunks,
             sequence_seeds: (0, true, true),
             world_seed: 0,
             loot: std::collections::HashMap::new(),
@@ -753,7 +759,12 @@ impl Sim {
         self.ran
     }
 
+    /// `Level.getBlockState`, which loads the chunk of `pos` when chunks are not all loaded
+    /// ([`Rules::chunks`]); [`Sim::peek`] does not.
     pub fn get(&self, pos: Pos) -> StateId {
+        if self.chunks.on {
+            self.touch_chunk(pos);
+        }
         self.world.get(pos)
     }
 
@@ -843,7 +854,7 @@ impl Sim {
         self.dropped.push(Dropped { tick, pos, state, items });
     }
 
-    pub(crate) fn next_sub(&mut self) -> u64 {
+    pub(crate) fn next_sub(&mut self) -> i64 {
         self.sub += 1;
         self.sub - 1
     }

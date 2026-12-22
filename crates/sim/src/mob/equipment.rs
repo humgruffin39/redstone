@@ -259,8 +259,12 @@ impl Sim {
     /// time and the moon.
     pub fn current_difficulty_at(&self, pos: Pos) -> DifficultyInstance {
         let clock = self.clock();
-        let local = self.inhabited_time(pos.x >> 4, pos.z >> 4);
-        DifficultyInstance::new(self.difficulty_id(), clock, local, self.moon_brightness())
+        let (local, moon) = if self.has_chunk_at(pos) {
+            (self.inhabited_time(pos.x >> 4, pos.z >> 4), self.moon_brightness())
+        } else {
+            (0, 0.0)
+        };
+        DifficultyInstance::new(self.difficulty_id(), clock, local, moon)
     }
 
     /// `ServerLevel.getMoonBrightness`: by the phase the overworld's `moon` timeline holds (phase

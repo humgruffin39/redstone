@@ -193,7 +193,11 @@ impl Sim {
                     if ctx.ignored.contains(&Some(p)) {
                         continue;
                     }
-                    let s = self.get(p);
+                    // `CollisionGetter.getChunkForCollisions` loads nothing.
+                    if !self.has_chunk_at(p) {
+                        continue;
+                    }
+                    let s = self.world.get(p);
                     let (fx, fy, fz) = (x as f64, y as f64, z as f64);
                     let boxes = self.collision_boxes(s, p, ctx);
                     // `Shapes.block()` by `AABB.intersects`, other shapes by

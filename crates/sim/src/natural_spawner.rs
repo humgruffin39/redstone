@@ -3,7 +3,8 @@
 //! category still under its caps is tried at a random spot.
 //!
 //! It runs only with [`Rules::natural_spawning`]. The simulator holds a build and not the land
-//! around it, so mobs come only where blocks are: every chunk in range counts as loaded, and one
+//! around it, so mobs come only where blocks are: every chunk in range counts as loaded, unless
+//! [`Rules::chunks`](crate::Rules::chunks) says otherwise, and one
 //! with no blocks is a chunk of the void, where the spot drawn is below the world and nothing
 //! spawns. In a world with land there, mobs would spawn on it and fill the caps.
 //!
@@ -477,7 +478,10 @@ impl Sim {
     pub(crate) fn tick_spawning_chunks(&mut self) {
         self.anchored(|sim| {
             let mut state = sim.create_spawn_state();
-            let categories = if sim.rule_on("spawn_mobs", true) {
+            let spawning = sim.rules.natural_spawning;
+            let categories = if !spawning {
+                Vec::new()
+            } else if sim.rule_on("spawn_mobs", true) {
                 let persistent = sim.time % 400 == 0;
                 let enemies = sim.spawning_monsters();
                 MobCategory::SPAWNING
@@ -489,13 +493,14 @@ impl Sim {
                 Vec::new()
             };
             let mut chunks: Vec<(i32, i32)> = Vec::new();
-            for (cx, cz) in sim.chunks_around(&state.players) {
+            let near = if sim.chunks.on { sim.chunks.spawning().0 } else { sim.chunks_around(&state.players).into_iter().collect() };
+            for (cx, cz) in near {
                 if state.players.iter().any(|p| close_enough_for_spawning(p, (cx, cz))) {
                     chunks.push((cx, cz));
                 }
             }
             let held: BTreeSet<(i32, i32)> = sim.world.chunks().into_iter().collect();
-            if chunks.iter().any(|c| !held.contains(c)) {
+            if spawning && chunks.iter().any(|c| !held.contains(c)) {
                 sim.note(
                     Pos::default(),
                     "natural spawning takes the chunks around the players that hold no blocks for the void: in a world \
@@ -503,16 +508,18 @@ impl Sim {
                 );
             }
             // RANDOM: `Util.shuffle(spawningChunks, level.getRandom())`: `nextInt(i)` from the
-            // size down to 2. The game's list follows a hash map; the simulator's goes by
-            // coordinates.
+            // size down to 2. The game's list follows a hash map; where every chunk is loaded, the
+            // simulator's goes by coordinates.
             for i in (2..=chunks.len()).rev() {
                 let to = sim.random.next_int(i as i32) as usize;
                 chunks.swap(i - 1, to);
             }
             for chunk in chunks {
                 *sim.inhabited.entry(chunk).or_insert(0) += 1;
-                sim.tick_thunder(chunk.0, chunk.1);
-                if !categories.is_empty() && sim.border.contains_chunk(chunk.0, chunk.1) {
+                if sim.chunks.in_entity_ticking_range(chunk) {
+                    sim.tick_thunder(chunk.0, chunk.1);
+                }
+                if !categories.is_empty() && sim.chunks.spawns_entities(chunk) && sim.border.contains_chunk(chunk.0, chunk.1) {
                     sim.spawn_for_chunk(chunk, &mut state, &categories);
                 }
             }
@@ -547,7 +554,7 @@ impl Sim {
         let loading = at(self, &|j| spectators || !self.is_spectator(j));
         let mut state = SpawnState {
             settings,
-            chunks: self.chunks_around(&loading).len() as i32,
+            chunks: if self.chunks.on { self.chunks.spawning().1 } else { self.chunks_around(&loading).len() } as i32,
             counts: HashMap::new(),
             potential: PotentialCalculator::default(),
             local: vec![HashMap::new(); players.len()],
@@ -711,7 +718,8 @@ impl Sim {
             ),
         }
         let own = chunk_of(pos);
-        own == chunk || self.border.contains_chunk(own.0, own.1)
+        // `canSpawnEntitiesInChunk`.
+        own == chunk || self.chunks.spawns_entities(own) && self.border.contains_chunk(own.0, own.1)
     }
 
     /// `getRandomSpawnMobAt`.

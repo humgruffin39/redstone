@@ -14,7 +14,8 @@
 //! simulator takes every chunk it holds blocks in, in the order of their coordinates, for both,
 //! as if a player were near each: the game shuffles its spawning chunks (those near a player)
 //! with the level's generator (`Util.shuffle`, a draw per chunk the simulator does not take) and
-//! walks the rest in the order of its chunk map, neither of which the simulator can know.
+//! walks the rest in the order of its chunk map, neither of which the simulator can know unless
+//! [`Rules::chunks`](crate::Rules::chunks) says which chunks tick; then it does both.
 //!
 //! Lightning finds the nearest rod through the point of interest manager; the simulator looks
 //! through the blocks it holds instead. The loot condition `weather_check` reads the weather too.
@@ -221,6 +222,10 @@ impl Sim {
     /// meets it, or the bottom of the world. Sections the simulator does not hold are air.
     fn heightmap(&self, x: i32, z: i32, meets: impl Fn(&Sim, StateId) -> bool) -> i32 {
         let (cx, cz) = (x >> 4, z >> 4);
+        // `Level.getHeight`: the bottom of a chunk that is not loaded.
+        if !self.chunks.has((cx, cz)) {
+            return self.min_y();
+        }
         for sy in (self.min_y() >> 4..=self.max_y() >> 4).rev() {
             if !self.world.section_stored((cx, sy, cz)) {
                 continue;

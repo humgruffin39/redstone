@@ -226,7 +226,10 @@ impl RemoveBlockGoal {
 
     /// `isValidTarget`: the block with air on the two blocks above.
     fn valid(id: &str, sim: &Sim, p: Pos) -> bool {
-        sim.id_is(sim.get(p), id) && sim.p.is_air(sim.get(p.above())) && sim.p.is_air(sim.get(p.above().above()))
+        sim.has_chunk_at(p)
+            && sim.id_is(sim.get(p), id)
+            && sim.p.is_air(sim.get(p.above()))
+            && sim.p.is_air(sim.get(p.above().above()))
     }
 
     /// `getPosWithBlock`: the block here or beside: below, west, east, north, south, two below.

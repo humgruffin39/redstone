@@ -51,6 +51,8 @@ impl Levels {
             let mut r = rules.clone();
             r.set_dimension(&data, d);
             r.respawn_point = None;
+            // The chunks named are the overworld's.
+            r.chunks.iter_mut().for_each(|c| c.forced.clear());
             r
         });
         let mut overworld = rules;

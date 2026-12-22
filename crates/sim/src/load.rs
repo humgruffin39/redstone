@@ -129,7 +129,7 @@ pub(crate) fn int(v: &Nbt) -> Option<i32> {
 const ABSENT: u64 = 1 << 40;
 
 /// `UUIDUtil.CODEC`: an int array of four.
-fn uuid(v: &Nbt) -> Option<[i32; 4]> {
+pub(crate) fn uuid(v: &Nbt) -> Option<[i32; 4]> {
     let Nbt::IntArray(a) = v else { return None };
     a.iter().copied().collect::<Vec<_>>().try_into().ok()
 }

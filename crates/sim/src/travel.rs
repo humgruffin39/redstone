@@ -556,6 +556,7 @@ impl Sim {
                 self.entity_start_riding_with(p, v, true, false);
             }
         }
+        self.reset_empty_time();
         match self.entities[j].kind {
             EntityKind::PrimedTnt { .. } => self.entities[j].used_portal = true,
             EntityKind::Item { .. } => self.merge_with_neighbours(j),

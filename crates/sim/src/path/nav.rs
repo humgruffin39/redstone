@@ -209,6 +209,9 @@ impl Navigation {
         if self.kind == NavKind::WallClimber {
             self.path_to_position = Some(pos);
         }
+        if self.ground() && !sim.has_chunk_at(pos) {
+            return None;
+        }
         if self.ground() && !self.can_path_to_targets_below_surface {
             pos = find_surface_position(sim, pos);
         }

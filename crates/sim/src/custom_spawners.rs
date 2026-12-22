@@ -232,7 +232,7 @@ impl Sim {
         let x = at.x + self.offset_either_way(24);
         let z = at.z + self.offset_either_way(24);
         let mut spawn = Pos::new(x, at.y, z);
-        if !self.can_pillager_patrol_spawn() {
+        if !self.chunks_loaded_around(spawn) || !self.can_pillager_patrol_spawn() {
             return;
         }
         let size = self.effective_difficulty(spawn).ceil() as i32 + 1;
@@ -251,6 +251,11 @@ impl Sim {
     /// 120000 ticks (`Timelines.EARLY_GAME`).
     fn can_pillager_patrol_spawn(&self) -> bool {
         self.biome_flag("can_pillager_patrol_spawn", true) && self.clock() >= 120000
+    }
+
+    /// `hasChunksAt` for the 10 blocks around `p`.
+    fn chunks_loaded_around(&self, p: Pos) -> bool {
+        self.has_chunks_at(Pos::new(p.x - 10, 0, p.z - 10), Pos::new(p.x + 10, 0, p.z + 10))
     }
 
     /// `PatrolSpawner.spawnPatrolMember`.
@@ -287,7 +292,7 @@ impl Sim {
         let x = self.offset_either_way(8);
         let z = self.offset_either_way(8);
         let spawn = Pos::new(at.x + x, at.y, at.z + z);
-        if !self.spawn_position_ok("minecraft:cat", spawn) {
+        if !self.chunks_loaded_around(spawn) || !self.spawn_position_ok("minecraft:cat", spawn) {
             return;
         }
         let cats = |sim: &Sim, across: f64| {

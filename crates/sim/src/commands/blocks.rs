@@ -85,10 +85,13 @@ fn fill_modes(t: &mut Tree, node: NodeId) {
     }
 }
 
-/// `BlockPosArgument.getLoadedBlockPos`; the simulator holds every chunk.
+/// `BlockPosArgument.getLoadedBlockPos`.
 pub(super) fn loaded_pos(sim: &Sim, c: &Context, name: &str) -> Parsed<Pos> {
     let Some(Value::Coordinates(at)) = c.arg(name) else { return Err(CommandError::unsupported(name)) };
     let pos = at.block_pos(sim, &c.source);
+    if !sim.has_chunk_at(pos) {
+        return Err(CommandError::failed("argument.pos.unloaded"));
+    }
     if sim.in_bounds(pos) { Ok(pos) } else { Err(CommandError::failed("argument.pos.outofworld")) }
 }
 
