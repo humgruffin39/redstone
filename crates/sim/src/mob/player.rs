@@ -299,85 +299,112 @@ impl Sim {
     /// then the player goes back where its client last put it (`absSnapTo`), with the client's
     /// rotations: the simulator has no client to move it.
     pub(crate) fn tick_players(&mut self) {
-        let n = self.entities.len();
-        for i in 0..n {
-            if !self.entities[i].alive || !self.is_player(i) {
-                continue;
-            }
-            self.entities[i].old_pos = self.entities[i].pos;
-            let l = self.living(i);
-            let (y_rot, x_rot, head) = (l.y_rot, l.x_rot, l.y_head_rot);
-            let uid = self.entities[i].uid;
-            // `Player.tick`: a spectator passes through everything, and neither it nor a rider
-            // stands on the ground.
-            let spectator = self.is_spectator(i);
-            self.entities[i].no_physics = spectator;
-            if spectator || self.entities[i].vehicle.is_some() {
-                self.entities[i].on_ground = false;
-            }
-            // `Player.tick` counts down `takeXpDelay` next, then the sleep goes on.
-            if let Some(p) = self.living_mut(i).player.as_mut()
-                && p.take_xp_delay > 0
-            {
-                p.take_xp_delay -= 1;
-            }
-            self.player_sleep_tick(i);
-            // `ServerPlayer.doTick` counts `TIME_SINCE_REST` while it is not asleep.
-            let awake = self.living(i).sleeping.is_none();
-            if let Some(p) = self.living_mut(i).player.as_mut()
-                && awake
-            {
-                p.time_since_rest = p.time_since_rest.saturating_add(1);
-            }
-            // `LivingEntity.tick` runs `swingState.tick()`.
-            if let Some(p) = self.living_mut(i).player.as_mut()
-                && let Some(duration) = p.swing
-            {
-                if p.swing_ticks > duration {
-                    p.swing = None;
-                }
-                p.swing_ticks += 1;
-            }
-            self.living_tick(i);
-            let Some(i) = self.index_of(uid) else { continue };
-            if !self.is_living(i) {
-                continue;
-            }
-            self.player_attack_strength_tick(i);
-            // `turtleHelmetTick`: out of water, a turtle shell gives 10 seconds of water
-            // breathing, without particles but with its icon.
-            if !self.entities[i].eye_in_water
-                && self.living(i).item(Slot::Head).is_some_and(|h| h.item == "minecraft:turtle_helmet")
-            {
-                let mut e = crate::living::EffectInstance::new("minecraft:water_breathing", 200, 0);
-                e.visible = false;
-                e.show_icon = true;
-                self.living_add_effect(i, e);
-            }
-            if let Some(p) = self.living_mut(i).player.as_mut() {
-                p.cooldowns.tick();
-            }
-            self.update_player_pose(i);
-            // `ServerPlayer.doTick` checks the menu again after `Player.tick`.
-            self.check_container_menu(i);
-            self.player_food_tick(i);
-            let Some(i) = self.index_of(uid) else { continue };
-            if !self.is_living(i) {
-                continue;
-            }
-            // `ServerPlayer.teleport` resets the snap position if a gateway moves the player, and
-            // getting out of bed does as well.
-            let l = self.living_mut(i);
-            let teleported = l.player.as_mut().is_some_and(|p| std::mem::take(&mut p.teleported));
-            if !teleported {
-                l.y_rot = y_rot;
-                l.x_rot = x_rot;
-                l.y_head_rot = head;
-                self.set_entity_pos(i, self.entities[i].old_pos);
-            }
-            self.note_steered_vehicle(i);
-            self.player_rests(i);
+        if self.has_other_levels() {
+            return self.tick_players_of_all_levels();
         }
+        for i in 0..self.entities.len() {
+            if self.entities[i].alive && self.is_player(i) {
+                self.tick_player(i);
+            }
+        }
+    }
+
+    /// The same over every level, in the order the players joined (`ServerConnectionListener`'s
+    /// connections); each ticks in the level it is in by then.
+    fn tick_players_of_all_levels(&mut self) {
+        let home = self.dimension();
+        let mut players = Vec::new();
+        self.each_level(|s| {
+            players.extend((0..s.entities.len()).filter(|&i| s.entities[i].alive && s.is_player(i)).map(|i| s.entities[i].uid));
+        });
+        players.sort_unstable();
+        for uid in players {
+            for d in self.all_levels() {
+                self.enter_level(d);
+                if let Some(i) = self.index_of(uid) {
+                    self.tick_player(i);
+                    break;
+                }
+            }
+        }
+        self.enter_level(home);
+    }
+
+    /// One player's tick for [`Sim::tick_players`].
+    fn tick_player(&mut self, i: usize) {
+        self.entities[i].old_pos = self.entities[i].pos;
+        let l = self.living(i);
+        let (y_rot, x_rot, head) = (l.y_rot, l.x_rot, l.y_head_rot);
+        let uid = self.entities[i].uid;
+        // `Player.tick`: a spectator passes through everything, and neither it nor a rider
+        // stands on the ground.
+        let spectator = self.is_spectator(i);
+        self.entities[i].no_physics = spectator;
+        if spectator || self.entities[i].vehicle.is_some() {
+            self.entities[i].on_ground = false;
+        }
+        // `Player.tick` counts down `takeXpDelay` next, then the sleep goes on.
+        if let Some(p) = self.living_mut(i).player.as_mut()
+            && p.take_xp_delay > 0
+        {
+            p.take_xp_delay -= 1;
+        }
+        self.player_sleep_tick(i);
+        // `ServerPlayer.doTick` counts `TIME_SINCE_REST` while it is not asleep.
+        let awake = self.living(i).sleeping.is_none();
+        if let Some(p) = self.living_mut(i).player.as_mut()
+            && awake
+        {
+            p.time_since_rest = p.time_since_rest.saturating_add(1);
+        }
+        // `LivingEntity.tick` runs `swingState.tick()`.
+        if let Some(p) = self.living_mut(i).player.as_mut()
+            && let Some(duration) = p.swing
+        {
+            if p.swing_ticks > duration {
+                p.swing = None;
+            }
+            p.swing_ticks += 1;
+        }
+        self.living_tick(i);
+        let Some(i) = self.index_of(uid) else { return };
+        if !self.is_living(i) {
+            return;
+        }
+        self.player_attack_strength_tick(i);
+        // `turtleHelmetTick`: out of water, a turtle shell gives 10 seconds of water
+        // breathing, without particles but with its icon.
+        if !self.entities[i].eye_in_water
+            && self.living(i).item(Slot::Head).is_some_and(|h| h.item == "minecraft:turtle_helmet")
+        {
+            let mut e = crate::living::EffectInstance::new("minecraft:water_breathing", 200, 0);
+            e.visible = false;
+            e.show_icon = true;
+            self.living_add_effect(i, e);
+        }
+        if let Some(p) = self.living_mut(i).player.as_mut() {
+            p.cooldowns.tick();
+        }
+        self.update_player_pose(i);
+        // `ServerPlayer.doTick` checks the menu again after `Player.tick`.
+        self.check_container_menu(i);
+        self.player_food_tick(i);
+        let Some(i) = self.index_of(uid) else { return };
+        if !self.is_living(i) {
+            return;
+        }
+        // `ServerPlayer.teleport` resets the snap position if a gateway moves the player, and
+        // getting out of bed does as well.
+        let l = self.living_mut(i);
+        let teleported = l.player.as_mut().is_some_and(|p| std::mem::take(&mut p.teleported));
+        if !teleported {
+            l.y_rot = y_rot;
+            l.x_rot = x_rot;
+            l.y_head_rot = head;
+            self.set_entity_pos(i, self.entities[i].old_pos);
+        }
+        self.note_steered_vehicle(i);
+        self.player_rests(i);
     }
 
     /// `Player.updatePlayerPose`: the pose it wants if there is room, else the tallest that fits;

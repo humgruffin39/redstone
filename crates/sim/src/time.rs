@@ -760,6 +760,12 @@ impl Day {
         day
     }
 
+    /// Exchanges the clocks, which the server's levels share.
+    pub(crate) fn swap_clocks(&mut self, o: &mut Day) {
+        std::mem::swap(&mut self.clock, &mut o.clock);
+        std::mem::swap(&mut self.end_clock, &mut o.end_clock);
+    }
+
     /// `Level.updateSkyBrightness`.
     fn update_sky_brightness(&mut self, weather: Weather) {
         let level = self.env.sky_light_level.dimension_value(self.clock.total_ticks, weather);
@@ -783,9 +789,7 @@ impl Sim {
     pub fn set_clock(&mut self, total_ticks: i64) {
         self.day.clock.total_ticks = total_ticks;
         self.day.clock.partial_tick = 0.0;
-        self.day.env.invalidate_tick_cache();
-        let weather = self.weather_access();
-        self.day.update_sky_brightness(weather);
+        self.each_level(Sim::refresh_sky);
     }
 
     /// `ServerClockManager.getInstance`.
@@ -803,6 +807,9 @@ impl Sim {
             WorldClock::TheEnd => &mut self.day.end_clock,
         });
         self.day.env.invalidate_tick_cache();
+        for level in &mut self.others {
+            level.day.env.invalidate_tick_cache();
+        }
     }
 
     /// `ServerClockManager.setTotalTicks`.

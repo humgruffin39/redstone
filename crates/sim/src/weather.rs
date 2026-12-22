@@ -65,6 +65,17 @@ pub struct Weather {
     pub thunder_level: f32,
 }
 
+impl Weather {
+    /// Exchanges `WeatherData`, which the server's levels share.
+    pub(crate) fn swap_data(&mut self, o: &mut Weather) {
+        std::mem::swap(&mut self.clear_weather_time, &mut o.clear_weather_time);
+        std::mem::swap(&mut self.rain_time, &mut o.rain_time);
+        std::mem::swap(&mut self.thunder_time, &mut o.thunder_time);
+        std::mem::swap(&mut self.raining, &mut o.raining);
+        std::mem::swap(&mut self.thundering, &mut o.thundering);
+    }
+}
+
 /// What `/weather` asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Forecast {

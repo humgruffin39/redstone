@@ -74,6 +74,7 @@ pub mod natural_spawner;
 mod offset;
 mod orb;
 pub mod path;
+mod levels;
 mod light;
 mod lightning;
 mod living;
@@ -120,6 +121,7 @@ pub use raid::{Raid, RaidStatus};
 pub use random::LegacyRandom;
 pub use projectile::{ArrowState, Deflection, Pickup, Throwable};
 pub use fishing::Hook;
+pub use levels::Levels;
 pub use shot::{Bullet, Trident};
 pub use still::{Cloud, Shown};
 pub use using::Player;
@@ -548,11 +550,21 @@ pub struct Sim {
     pub(crate) custom_spawners: custom_spawners::CustomSpawners,
     /// The state of each `BellBlockEntity`, by block entity.
     pub(crate) bells: world::FxMap<u64, beblock::Bell>,
+    /// The server's other levels, if it has any, in no order. See [`levels`].
+    pub(crate) others: Vec<Box<Sim>>,
+    /// The dimensions in the order they tick, when there are other levels.
+    pub(crate) level_order: Vec<Dimension>,
+    /// The yaw and pitch of the world's spawn point.
+    pub(crate) spawn_rot: (f32, f32),
 }
 
 impl Sim {
     pub fn new(data: Arc<GameData>, rules: Rules) -> Sim {
-        let p = Arc::new(Props::new(data));
+        Sim::with_props(Arc::new(Props::new(data)), rules)
+    }
+
+    /// An empty level over block properties already worked out.
+    pub(crate) fn with_props(p: Arc<Props>, rules: Rules) -> Sim {
         let random_ticks: Arc<[bool]> =
             p.data.states.iter().map(|s| s.flags & rdk_core::data::flags::RANDOM_TICKS != 0).collect();
         let world = world::Blocks::new(p.t.air, p.t.void_air, random_ticks, rules.dimension.kind());
@@ -629,6 +641,9 @@ impl Sim {
             natural: Default::default(),
             custom_spawners: Default::default(),
             bells: Default::default(),
+            others: Vec::new(),
+            level_order: Vec::new(),
+            spawn_rot: (0.0, 0.0),
         }
     }
 
@@ -637,7 +652,11 @@ impl Sim {
         // The game seeds its level's generator from the clock. Java's generator gives nearly the
         // same first draws for seeds close together, so the seed is mixed first, and seeds 1, 2, 3
         // start unrelated runs.
-        let mixed = random::mix(seed as i64);
+        self.seed_from(seed, random::mix(seed as i64));
+    }
+
+    /// Starts the level's generators from `mixed` in the world whose seed is `seed`.
+    pub(crate) fn seed_from(&mut self, seed: u64, mixed: i64) {
         self.random = random::LegacyRandom::new(mixed);
         let mut seeds = random::LegacyRandom::new(!mixed);
         self.tick_positions = random::TickPositions::new(seeds.next_int_any());

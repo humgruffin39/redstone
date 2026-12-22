@@ -308,16 +308,20 @@ impl Sim {
 
     /// `ServerFunctionManager.getGameLoopSender`.
     fn server_source(&self) -> Source {
-        let at = self.rules.respawn_point.unwrap_or(Pos::new(0, 0, 0));
+        let at = self.world_spawn().map_or(Pos::new(0, 0, 0), |s| s.pos);
         Source::new([at.x as f64, at.y as f64, at.z as f64], 2, at)
     }
 
     /// `ServerFunctionManager.tick`.
+    /// The senders stand in the overworld when the server has one.
     pub(crate) fn tick_functions(&mut self) {
+        let home = self.dimension();
+        self.enter_level(crate::Dimension::Overworld);
         if std::mem::take(&mut self.functions.loaded) {
             self.run_tagged("minecraft:load");
         }
         self.run_tagged("minecraft:tick");
+        self.enter_level(home);
     }
 
     fn run_tagged(&mut self, tag: &str) {

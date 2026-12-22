@@ -693,8 +693,9 @@ impl Sim {
         if dist <= 576.0 {
             return false;
         }
-        match self.rules.respawn_point {
-            Some(r) => {
+        match self.world_spawn() {
+            Some(spawn) if spawn.dimension != self.dimension() => {}
+            Some(crate::levels::WorldSpawn { pos: r, .. }) => {
                 // `closerToCenterThan`.
                 let d = |a: i32, b: f64| (a as f64 + 0.5 - b).powi(2);
                 if d(r.x, pos.x as f64 + 0.5) + d(r.y, pos.y as f64) + d(r.z, pos.z as f64 + 0.5) < 576.0 {

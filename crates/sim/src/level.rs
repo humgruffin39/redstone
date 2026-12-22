@@ -565,15 +565,31 @@ impl Sim {
         }
     }
 
-    /// Runs one game tick: the clock, scheduled ticks, block events, then block entities.
+    /// Runs one game tick (`MinecraftServer.tickChildren`): the functions, the clocks, each level
+    /// of the server, then the players.
     pub fn tick(&mut self) {
         self.phase = Phase::Tick;
-        self.end_client_ticks();
+        self.each_level(Sim::end_client_ticks);
         self.tick_functions();
         self.tick_clocks();
+        self.each_level(Sim::tick_level);
+        self.phase = Phase::Entity;
+        self.tick_players();
+        self.each_level(|s| s.bound_light_log());
+        self.ran += 1;
+        self.phase = Phase::Action;
+    }
+
+    /// `ServerLevel.tick`: the border, the weather, scheduled ticks, block events, entities, then
+    /// block entities. Only the overworld of several levels advances the game time and runs
+    /// scheduled functions (`tickTime`).
+    fn tick_level(&mut self) {
+        self.phase = Phase::Tick;
         self.begin_level_tick();
-        self.time += 1;
-        self.run_scheduled_functions(self.time as i64);
+        if !self.has_other_levels() || self.dimension() == crate::Dimension::Overworld {
+            self.time += 1;
+            self.run_scheduled_functions(self.time as i64);
+        }
         self.ticks.collect(self.time);
         while let Some(t) = self.ticks.next_due() {
             self.phase = Phase::BlockTick;
@@ -621,11 +637,6 @@ impl Sim {
             }
         }
         self.bes.end();
-        self.phase = Phase::Entity;
-        self.tick_players();
-        self.bound_light_log();
-        self.ran += 1;
-        self.phase = Phase::Action;
     }
 
     fn tick_block_entity(&mut self, pos: Pos) {

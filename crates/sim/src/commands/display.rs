@@ -96,7 +96,9 @@ pub(super) fn register(t: &mut Tree) {
     let rotation = t.argument(pos, "rotation", ArgType::Rotation);
     for node in [world, pos, rotation] {
         t.runs(node, |sim, c| {
-            sim.rules.respawn_point = Some(spawnable_pos(sim, c)?);
+            let pos = spawnable_pos(sim, c)?;
+            let (yaw, pitch) = respawn_rotation(c);
+            sim.set_world_spawn(pos, yaw, pitch);
             Ok(1)
         });
     }
@@ -328,6 +330,15 @@ fn set_mode(sim: &mut Sim, c: &Context, players: &[u64]) -> Parsed<i32> {
     Ok(count)
 }
 
+/// The yaw and pitch of `RespawnData.of` for the argument `rotation`, or none.
+fn respawn_rotation(c: &Context) -> (f32, f32) {
+    let [pitch, yaw] = match c.arg("rotation") {
+        Some(Value::Coordinates(r)) => r.rotation(&c.source),
+        _ => [0.0; 2],
+    };
+    (crate::mob::util::wrap_degrees(yaw), pitch.clamp(-90.0, 90.0))
+}
+
 /// `BlockPosArgument.getSpawnablePos`, or the block the source is in.
 fn spawnable_pos(sim: &Sim, c: &Context) -> Parsed<Pos> {
     let at = match c.arg("pos") {
@@ -344,11 +355,8 @@ fn spawnable_pos(sim: &Sim, c: &Context) -> Parsed<Pos> {
 /// `SetSpawnCommand.setSpawn`.
 fn set_spawn(sim: &mut Sim, c: &Context, players: &[u64]) -> Parsed<i32> {
     let pos = spawnable_pos(sim, c)?;
-    let [pitch, yaw] = match c.arg("rotation") {
-        Some(Value::Coordinates(r)) => r.rotation(&c.source),
-        _ => [0.0; 2],
-    };
-    let spawn = Respawn { pos, y_rot: crate::mob::util::wrap_degrees(yaw), x_rot: pitch.clamp(-90.0, 90.0) };
+    let (y_rot, x_rot) = respawn_rotation(c);
+    let spawn = Respawn { pos, y_rot, x_rot };
     let mut tracker = Tracker::default();
     for &uid in players {
         if let Some(p) = sim.living_by_id_mut(uid).and_then(|l| l.player.as_mut()) {

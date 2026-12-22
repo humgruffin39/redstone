@@ -1,0 +1,237 @@
+//! Several levels of one server ticking together, as `MinecraftServer.tickChildren` ticks them.
+//!
+//! A [`Sim`] is one level with what the whole server shares. [`Levels`] joins an overworld, a
+//! Nether and an End: the shared part goes with whichever level is being worked on, so that the
+//! level is always a whole [`Sim`]. A [`Sim`] on its own holds no other level.
+//!
+//! # Order
+//!
+//! `getAllLevels` gives the overworld first. The others come in the order of a `HashMap` whose
+//! keys (`ResourceKey`) hash by identity, so the game's code does not fix it; here the Nether
+//! comes before the End unless [`Levels::set_order`] says otherwise. The players tick once every
+//! level has, in the order they joined.
+//!
+//! # What is shared
+//!
+//! The game rules and the difficulty, the game time, the clocks, `WeatherData`, the random
+//! sequences, the boss bars, the scoreboard, the command storage, the functions and their timers,
+//! the saved structures, the maps, the names of the players, the world's spawn point and the
+//! counter of entity ids. The rest, such as the generators, the scheduled ticks, the block events,
+//! the border, the raids and the rain level, is each level's own. The generator that seeds new
+//! entities stands for the clock and is each level's own too, so that what happens in one level
+//! does not change the draws in another. Notes, changes and drops are recorded by level, causes
+//! together.
+
+use crate::{Dimension, Rules, Sim, random};
+use rdk_core::Pos;
+use rdk_core::data::GameData;
+use std::mem::swap;
+use std::sync::Arc;
+
+/// `MinecraftServer.getRespawnData`, where it is known.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct WorldSpawn {
+    pub(crate) dimension: Dimension,
+    pub(crate) pos: Pos,
+    pub(crate) yaw: f32,
+    pub(crate) pitch: f32,
+}
+
+/// An overworld, a Nether and an End of one server.
+#[derive(Clone)]
+pub struct Levels {
+    now: Sim,
+}
+
+impl Levels {
+    /// Three empty levels. `rules` are the overworld's; the others have the same but for what
+    /// follows from their dimension ([`Rules::set_dimension`]) and the world's spawn point.
+    pub fn new(data: Arc<GameData>, rules: Rules) -> Levels {
+        let [nether, end] = [Dimension::TheNether, Dimension::TheEnd].map(|d| {
+            let mut r = rules.clone();
+            r.set_dimension(&data, d);
+            r.respawn_point = None;
+            r
+        });
+        let mut overworld = rules;
+        if overworld.dimension != Dimension::Overworld {
+            overworld.set_dimension(&data, Dimension::Overworld);
+        }
+        Levels::with_rules(data, [overworld, nether, end])
+    }
+
+    /// The same with rules for each of the overworld, the Nether and the End, whose
+    /// [`Rules::dimension`] must be those in that order. The game rules are the overworld's.
+    pub fn with_rules(data: Arc<GameData>, rules: [Rules; 3]) -> Levels {
+        const ALL: [Dimension; 3] = [Dimension::Overworld, Dimension::TheNether, Dimension::TheEnd];
+        assert_eq!(rules.each_ref().map(|r| r.dimension), ALL, "the rules are not of the three dimensions in order");
+        let [overworld, nether, end] = rules;
+        let mut now = Sim::new(data, overworld);
+        for mut r in [nether, end] {
+            now.rules.copy_game_rules(&mut r);
+            let mut level = Sim::with_props(now.p.clone(), r);
+            level.seed_level(0);
+            now.others.push(Box::new(level));
+        }
+        now.level_order = ALL.to_vec();
+        Levels { now }
+    }
+
+    /// Starts the randomness of every level from `seed`; the overworld's is that of a [`Sim`] on
+    /// its own with the same seed.
+    pub fn seed(&mut self, seed: u64) {
+        self.now.each_level(|s| s.seed_level(seed));
+    }
+
+    /// The level `d`, with what the server shares. Ticking it ticks every level.
+    pub fn level(&mut self, d: Dimension) -> &mut Sim {
+        self.now.enter_level(d);
+        &mut self.now
+    }
+
+    /// The level worked on last.
+    pub fn current(&self) -> &Sim {
+        &self.now
+    }
+
+    /// Runs one game tick in every level.
+    pub fn tick(&mut self) {
+        self.now.tick();
+    }
+
+    /// Which of the Nether and the End ticks first, and is searched first by commands.
+    pub fn set_order(&mut self, first: Dimension) {
+        let second = match first {
+            Dimension::Overworld => panic!("the overworld always comes first"),
+            Dimension::TheNether => Dimension::TheEnd,
+            Dimension::TheEnd => Dimension::TheNether,
+        };
+        self.now.level_order = vec![Dimension::Overworld, first, second];
+    }
+}
+
+impl Rules {
+    /// Copies the game rules kept here, which hold in every level, to `to`.
+    fn copy_game_rules(&self, to: &mut Rules) {
+        to.water_source_conversion = self.water_source_conversion;
+        to.lava_source_conversion = self.lava_source_conversion;
+        to.random_tick_speed = self.random_tick_speed;
+        to.spread_vines = self.spread_vines;
+        to.advance_time = self.advance_time;
+        to.advance_weather = self.advance_weather;
+        to.natural_health_regeneration = self.natural_health_regeneration;
+        to.max_snow_accumulation_height = self.max_snow_accumulation_height;
+    }
+}
+
+impl Sim {
+    /// Whether this is one level of a server that has others.
+    pub(crate) fn has_other_levels(&self) -> bool {
+        !self.others.is_empty()
+    }
+
+    /// `MinecraftServer.getAllLevels`.
+    pub(crate) fn all_levels(&self) -> Vec<Dimension> {
+        if self.others.is_empty() { vec![self.dimension()] } else { self.level_order.clone() }
+    }
+
+    /// Makes `d` the level worked on; false, and nothing changes, if the server does not have it.
+    /// Indices of entities stay good for the level they are of.
+    pub(crate) fn enter_level(&mut self, d: Dimension) -> bool {
+        if self.dimension() == d {
+            return true;
+        }
+        let Some(k) = self.others.iter().position(|s| s.dimension() == d) else { return false };
+        let mut others = std::mem::take(&mut self.others);
+        self.swap_shared(&mut others[k]);
+        swap(self, &mut *others[k]);
+        self.others = others;
+        true
+    }
+
+    /// Runs `f` in the level `d`, and comes back; `None` if the server does not have it.
+    pub(crate) fn in_level<R>(&mut self, d: Dimension, f: impl FnOnce(&mut Sim) -> R) -> Option<R> {
+        let home = self.dimension();
+        if !self.enter_level(d) {
+            return None;
+        }
+        let out = f(self);
+        self.enter_level(home);
+        Some(out)
+    }
+
+    /// Runs `f` in every level in turn, and comes back.
+    pub(crate) fn each_level(&mut self, mut f: impl FnMut(&mut Sim)) {
+        for d in self.all_levels() {
+            self.in_level(d, &mut f);
+        }
+    }
+
+    /// The other levels, to look into; what the server shares is not in them.
+    pub(crate) fn other_levels(&self) -> impl Iterator<Item = &Sim> {
+        self.level_order.iter().filter_map(|&d| self.others.iter().find(|s| s.dimension() == d)).map(|s| &**s)
+    }
+
+    /// Exchanges what the server shares with another of its levels.
+    fn swap_shared(&mut self, o: &mut Sim) {
+        swap(&mut self.changed, &mut o.changed);
+        swap(&mut self.boss_bars, &mut o.boss_bars);
+        swap(&mut self.sequence_seeds, &mut o.sequence_seeds);
+        swap(&mut self.loot, &mut o.loot);
+        self.day.swap_clocks(&mut o.day);
+        self.weather.swap_data(&mut o.weather);
+        swap(&mut self.time, &mut o.time);
+        swap(&mut self.ran, &mut o.ran);
+        swap(&mut self.phase, &mut o.phase);
+        swap(&mut self.next_entity, &mut o.next_entity);
+        swap(&mut self.uuids, &mut o.uuids);
+        swap(&mut self.player_names, &mut o.player_names);
+        swap(&mut self.functions, &mut o.functions);
+        swap(&mut self.command_storage, &mut o.command_storage);
+        swap(&mut self.scoreboard, &mut o.scoreboard);
+        // The dead of each level are its own.
+        swap(&mut self.scoreboard.forgotten, &mut o.scoreboard.forgotten);
+        swap(&mut self.structures, &mut o.structures);
+        swap(&mut self.maps, &mut o.maps);
+        swap(&mut self.nodes, &mut o.nodes);
+        swap(&mut self.ctx, &mut o.ctx);
+        swap(&mut self.tracing, &mut o.tracing);
+        swap(&mut self.level_order, &mut o.level_order);
+        swap(&mut self.spawn_rot, &mut o.spawn_rot);
+    }
+
+    /// Copies the game rules of this level's [`Rules`] to the other levels.
+    pub(crate) fn share_game_rules(&mut self) {
+        for o in &mut self.others {
+            self.rules.copy_game_rules(&mut o.rules);
+        }
+    }
+
+    /// `MinecraftServer.getRespawnData`: the point of the level whose [`Rules`] name one.
+    pub(crate) fn world_spawn(&self) -> Option<WorldSpawn> {
+        let (yaw, pitch) = self.spawn_rot;
+        std::iter::once(self).chain(self.other_levels()).find_map(|s| {
+            let pos = s.rules.respawn_point?;
+            Some(WorldSpawn { dimension: s.dimension(), pos, yaw, pitch })
+        })
+    }
+
+    /// `MinecraftServer.setRespawnData`, in this level.
+    pub(crate) fn set_world_spawn(&mut self, pos: Pos, yaw: f32, pitch: f32) {
+        for o in &mut self.others {
+            o.rules.respawn_point = None;
+        }
+        self.rules.respawn_point = Some(pos);
+        self.spawn_rot = (yaw, pitch);
+    }
+
+    /// [`Sim::seed`], with draws of its own in each dimension of a server.
+    fn seed_level(&mut self, seed: u64) {
+        let salt = match self.dimension() {
+            Dimension::Overworld => 0,
+            Dimension::TheNether => random::mix(1),
+            Dimension::TheEnd => random::mix(2),
+        };
+        self.seed_from(seed, random::mix(seed as i64 ^ salt));
+    }
+}

@@ -135,6 +135,7 @@ impl Sim {
         }
         let text = if matches!(rule, Rule::On(_)) { on.to_string() } else { value.to_string() };
         self.changed.rules.insert(id, text);
+        self.share_game_rules();
         !NOT_FOLLOWED.contains(&id)
     }
 }
