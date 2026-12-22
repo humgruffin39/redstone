@@ -690,3 +690,42 @@ fn a_click_opens_the_menus_of_blocks() {
         assert!(!t.sim.player_menu_slots(t.player).is_empty(), "{block}");
     }
 }
+
+/// `ShearsItem.useOn`: a growing plant's tip is set to its last age and wears the shears; one
+/// already there is left alone.
+#[test]
+fn shears_stop_a_plant_from_growing() {
+    let mut t = T::new(false);
+    t.put(AT, "twisting_vines[age=3]");
+    t.hold("shears", 1);
+    assert_eq!(t.click(AT, Dir::Up), UseResult::Success);
+    assert_eq!(t.prop(AT, "age"), "25");
+    assert_eq!(t.sim.player_inventory(t.player)[0].as_ref().map(damage_value), Some(1));
+    assert_eq!(t.click(AT, Dir::Up), UseResult::Pass);
+}
+
+/// `handleUseItemOn` swings the hand of a click that succeeds, which starts the attack over.
+#[test]
+fn a_successful_click_starts_the_attack_over() {
+    let mut t = T::new(false);
+    t.sim.run(30);
+    let ticker = |t: &T| t.sim.living_by_id(t.player).unwrap().player.as_ref().unwrap().attack_strength_ticker;
+    assert!(ticker(&t) >= 30);
+    t.hold("stone", 1);
+    t.sim.run(30);
+    assert_eq!(t.click(FLOOR, Dir::Up), UseResult::Success);
+    assert_eq!(ticker(&t), 0);
+}
+
+/// `FireworkRocketItem.useOn` passes for a gliding player, who keeps the rocket.
+#[test]
+fn a_gliding_player_sets_no_rocket_on_a_block() {
+    let mut t = T::new(false);
+    t.hold("firework_rocket", 2);
+    t.sim.move_player(t.player, [0.5, 2.5, 0.5]);
+    let elytra = t.sim.held("elytra");
+    t.sim.living_by_id_mut(t.player).unwrap().equipment[Slot::Chest as usize] = Some(elytra);
+    assert!(t.sim.player_start_gliding(t.player));
+    assert_eq!(t.click(FLOOR, Dir::Up), UseResult::Pass);
+    assert_eq!(t.slot(0), some("firework_rocket", 2));
+}
