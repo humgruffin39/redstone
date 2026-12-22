@@ -61,7 +61,7 @@ impl Sim {
     }
 
     /// `BlockState.getMenuProvider`, and what an ender chest makes in its place.
-    fn menu_provider(&self, pos: Pos) -> Option<Menu> {
+    pub(crate) fn menu_provider(&self, pos: Pos) -> Option<Menu> {
         let kind = self.menu_kind(pos)?;
         if kind.block().is_some() {
             return Some(Menu::at_block(kind, pos));
@@ -221,7 +221,9 @@ impl Sim {
             _ => return false,
         };
         let boat = matches!(self.entities[v].kind, EntityKind::Boat(_));
-        if boat && !self.player_state(i).is_some_and(|p| p.crouching) && self.can_add_passenger(v, i) {
+        // `Player.interactOn`: a spectator only opens the menu. It takes no seat, makes no game event
+        // and angers no piglin.
+        if boat && !self.is_spectator(i) && !self.player_state(i).is_some_and(|p| p.crouching) && self.can_add_passenger(v, i) {
             return false;
         }
         self.vehicle_open(i, v, kind)
@@ -238,14 +240,15 @@ impl Sim {
             EntityKind::Boat(b) => b.loot.is_some(),
             _ => false,
         };
-        if unrolled && self.player_state(i).is_some_and(|p| p.spectator) {
+        let spectator = self.is_spectator(i);
+        if unrolled && spectator {
             return false;
         }
         self.unpack_vehicle_loot(v, Some(i));
         if let Some(p) = self.player_by_id_mut(player) {
             p.container_menu = Some(Menu::of_entity(kind, vehicle));
         }
-        if kind == Kind::Chest {
+        if kind == Kind::Chest && !spectator {
             let at = self.entities[v].pos;
             self.game_event(GameEvent::ContainerOpen, at, Context::of(Some(Source::Entity(player)), None));
             self.piglins_anger_nearby(player, true);

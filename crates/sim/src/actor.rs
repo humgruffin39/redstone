@@ -224,7 +224,7 @@ impl Sim {
         let s = self.get(pos);
         if self.is_spectator(i) {
             // `getMenuProvider`: a spectator looks into containers and does nothing else.
-            if self.container_menu_at(pos).is_some() && !self.p.info(s).is_a("EnderChestBlock") {
+            if self.menu_provider(pos).is_some() && !self.p.info(s).is_a("EnderChestBlock") {
                 let uid = self.entities[i].uid;
                 self.player_open_container(uid, pos);
                 return UseResult::Consume;

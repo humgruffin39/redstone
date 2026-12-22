@@ -402,6 +402,7 @@ impl Sim {
         if playing {
             self.game_event_at(GameEvent::JukeboxStopPlay, pos, Context::state(self.get(pos)));
             self.update_neighbors_at(pos, block);
+            self.block_entity_changed(pos);
         }
         let at = self.offset_random_xz(pos);
         let i = self.spawn_stack(at, &record.item, record.count);
@@ -411,6 +412,7 @@ impl Sim {
         self.chance(pos, "the record pops out at a place drawn by chance");
         // `onSongChanged`.
         self.update_neighbors_at(pos, block);
+        self.block_entity_changed(pos);
         true
     }
 

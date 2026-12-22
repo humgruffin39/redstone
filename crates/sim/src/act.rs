@@ -7,7 +7,7 @@ use crate::actor::UseResult;
 use crate::blocks::{Kind, P};
 use crate::level::flag;
 use crate::ticks::priority;
-use crate::vibration::GameEvent;
+use crate::vibration::{Context, GameEvent};
 use crate::held::ItemUse;
 use crate::world::{Data, Stack};
 use rdk_core::data::StateId;
@@ -369,7 +369,9 @@ impl Sim {
                 self.set_block(pos, n, flag::ALL);
                 self.attached_notify(n, pos);
                 let on = p.flag(n, P::Powered);
-                self.player_event(if on { GameEvent::BlockActivate } else { GameEvent::BlockDeactivate }, pos, None);
+                // `LeverBlock.useWithoutItem` pulls it for no player, so the event has no source.
+                let event = if on { GameEvent::BlockActivate } else { GameEvent::BlockDeactivate };
+                self.game_event_at(event, pos, Context::default());
                 UseResult::Success
             }
             Kind::Button => {

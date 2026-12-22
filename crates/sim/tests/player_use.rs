@@ -530,19 +530,77 @@ fn a_player_digs_as_fast_as_its_tool() {
     assert_eq!(t.items(), vec![("cobblestone".to_string(), 1)]);
     assert_eq!(t.sim.player_inventory(t.player)[0].as_ref().map(damage_value), Some(1));
 
-    // Four ticks are not enough: it breaks by itself once `0.1333 * (ticks + 1)` reaches 1, the
-    // seventh tick after the start.
+    // Four ticks are not enough. `tick` passes `delayedTickStart` to `incrementDestroyProgress` as
+    // the ticks spent: a player that started in its seventh tick has `0.1333 * 8` and breaks the
+    // block a tick later, and one that started in its second has `0.1333 * 3` for good.
+    for (start, left) in [(7, "air"), (2, "stone")] {
+        let mut t = T::new(false);
+        t.put(AT, "stone");
+        t.hold("iron_pickaxe", 1);
+        t.sim.run(start);
+        t.sim.player_start_digging(t.player, AT);
+        t.sim.run(4);
+        assert!(!t.sim.player_stop_digging(t.player, AT));
+        assert_eq!(t.name(AT), "stone");
+        t.sim.run(1);
+        assert_eq!(t.name(AT), left, "started in tick {start}");
+        t.sim.run(20);
+        assert_eq!(t.name(AT), left, "started in tick {start}");
+    }
+}
+
+/// `JukeboxBlockEntity.onSongChanged` calls `setChanged`, which reaches a comparator behind a full
+/// block both when a record goes in and when it comes out.
+#[test]
+fn a_comparator_behind_a_block_sees_the_record_go() {
     let mut t = T::new(false);
-    t.put(AT, "stone");
-    t.hold("iron_pickaxe", 1);
-    t.sim.run(2);
-    t.sim.player_start_digging(t.player, AT);
+    t.put(AT, "jukebox[has_record=false]");
+    t.put(AT.offset(Dir::East), "stone");
+    let comparator = AT.offset(Dir::East).offset(Dir::East);
+    t.put(comparator, "comparator[facing=west]");
+    t.hold("music_disc_cat", 1);
+    assert_eq!(t.click(AT, Dir::Up), UseResult::Success);
     t.sim.run(4);
-    assert!(!t.sim.player_stop_digging(t.player, AT));
-    t.sim.run(2);
-    assert_eq!(t.name(AT), "stone");
-    t.sim.run(1);
-    assert_eq!(t.name(AT), "air");
+    assert_eq!(t.prop(comparator, "powered"), "true");
+    assert_eq!(t.click(AT, Dir::Up), UseResult::Success);
+    t.sim.run(4);
+    assert_eq!(t.prop(comparator, "powered"), "false");
+}
+
+/// `LeverBlock.useWithoutItem` calls `pull` with no player, so a shrieker that hears the sensor
+/// has nobody to shriek at. A button's event names the player.
+#[test]
+fn a_shrieker_answers_a_button_but_not_a_lever() {
+    for (block, shrieks) in [("lever[face=floor]", false), ("stone_button[face=floor]", true)] {
+        let mut t = T::new(false);
+        t.put(AT, block);
+        t.put(Pos::new(4, 1, 0), "sculk_sensor");
+        let shrieker = Pos::new(6, 1, 0);
+        t.put(shrieker, "sculk_shrieker[can_summon=false]");
+        assert_eq!(t.click(AT, Dir::Up), UseResult::Success);
+        let mut heard = false;
+        let mut shrieked = false;
+        for _ in 0..15 {
+            t.sim.run(1);
+            heard |= t.prop(Pos::new(4, 1, 0), "sculk_sensor_phase") == "active";
+            shrieked |= t.prop(shrieker, "shrieking") == "true";
+        }
+        assert!(heard, "{block}");
+        assert_eq!(shrieked, shrieks, "{block}");
+    }
+}
+
+/// `ServerPlayerGameMode.useItemOn`: a spectator opens the menu `getMenuProvider` gives, and a
+/// shulker box looks for room for its lid only in `useWithoutItem`.
+#[test]
+fn a_spectator_looks_into_a_blocked_shulker_box() {
+    let mut t = T::new(false);
+    t.put(AT, "shulker_box[facing=up]");
+    t.put(AT.above(), "stone");
+    let ghost = PlayerOptions { spectator: true, ..Default::default() };
+    t.player = t.sim.add_player([0.5, 1.0, 0.5], &ghost);
+    assert_eq!(t.click(AT, Dir::West), UseResult::Consume);
+    assert!(t.sim.player_has_container_open(t.player, AT));
 }
 
 /// A hand breaks stone without its drop, and a block of no hardness breaks at once and wears no

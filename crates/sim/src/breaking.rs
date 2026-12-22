@@ -187,8 +187,9 @@ impl Sim {
             }
             // `ShulkerBoxBlock.playerWillDestroy`.
             Some("ShulkerBoxBlock") => {
-                // `isEmpty` rolls the loot table too.
-                self.unpack_container_loot(pos, self.actor());
+                // `isEmpty` rolls the loot table for no player before a creative player's box drops.
+                let by = if creative { None } else { self.actor() };
+                self.unpack_container_loot(pos, by);
                 let filled = matches!(self.bes.get(pos).map(|b| &b.data), Some(Data::Container(inv)) if !inv.is_empty());
                 if creative && filled {
                     let stack = self.item_with_contents(pos, s);

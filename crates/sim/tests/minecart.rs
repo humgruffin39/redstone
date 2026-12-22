@@ -511,3 +511,25 @@ fn a_player_opening_a_loot_minecart_rolls_its_loot() {
     assert!(t.sim.player_open_vehicle(p, cart));
     assert_eq!((t.cart(cart).loot.clone(), t.cart_count(cart)), (None, 7));
 }
+
+/// `Player.interactOn`: a spectator opens a chest boat's menu instead of taking the free seat, and
+/// skips `interact`, which makes the `CONTAINER_OPEN` event.
+#[test]
+fn a_spectator_opens_a_chest_boat_unheard() {
+    for spectator in [true, false] {
+        let mut t = T::new();
+        let boat = t.sim.summon_boat("minecraft:oak_chest_boat", [0.5, 1.0, 0.5], 0.0).unwrap();
+        let sensor = Pos::new(-2, 1, 0);
+        t.put((-2, 1, 0), "sculk_sensor");
+        // A crouching player takes no seat either.
+        let opts = rdk_sim::PlayerOptions { spectator, crouching: !spectator, ..Default::default() };
+        let p = t.sim.add_player([0.5, 1.0, 2.5], &opts);
+        assert!(t.sim.player_open_vehicle(p, boat), "spectator: {spectator}");
+        let mut heard = false;
+        for _ in 0..10 {
+            t.sim.run(1);
+            heard |= t.sim.data().get(t.sim.get(sensor), "sculk_sensor_phase") == Some("active");
+        }
+        assert_eq!(heard, !spectator);
+    }
+}

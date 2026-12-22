@@ -20,7 +20,7 @@ pub struct Digging {
     /// `destroyProgressStart`.
     start: i32,
     /// `delayedDestroyPos` and `delayedTickStart` while `hasDelayedDestroy`: a block let go of too
-    /// early, which breaks by itself once enough ticks have gone.
+    /// early, which breaks by itself if `delayedTickStart` is large enough.
     delayed: Option<(Pos, i32)>,
 }
 
@@ -234,7 +234,7 @@ impl Sim {
         self.player_by_id_mut(player).map(|p| &mut p.digging)
     }
 
-    /// `ServerPlayerGameMode.tick`: a block let go of early breaks when its time comes. The cracks
+    /// `ServerPlayerGameMode.tick`: a block let go of early may still break. The cracks
     /// of the one being broken only show.
     pub(crate) fn digging_tick(&mut self, i: usize) {
         let uid = self.entities[i].uid;
@@ -244,7 +244,9 @@ impl Sim {
         if let Some((pos, start)) = d.delayed {
             let s = self.get(pos);
             let air = self.is_air(s);
-            if air || self.destroy_progress(i, s) * (d.ticks - start + 1) as f32 >= 1.0 {
+            // `incrementDestroyProgress` takes `delayedTickStart` itself as the ticks spent, so the
+            // block breaks by how long the player had been in the game when it started digging.
+            if air || self.destroy_progress(i, s) * (start + 1) as f32 >= 1.0 {
                 if let Some(d) = self.digging_mut(uid) {
                     d.delayed = None;
                 }
