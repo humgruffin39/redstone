@@ -154,6 +154,16 @@ fn a_mob_growing_up_is_moved_out_of_a_wall() {
     assert!((p[0] - (1.0 - 0.45)).abs() < 1.0e-4, "{p:?}");
 }
 
+/// `canBeABaby` is false for parrots, slimes and magma cubes, whatever age they are given.
+#[test]
+fn a_type_that_is_never_a_baby_stays_grown() {
+    let mut t = T::new();
+    for id in ["minecraft:parrot", "minecraft:slime", "minecraft:magma_cube"] {
+        let m = t.mob(id, [0.5, 1.0, 0.5], Some(-300));
+        assert!(!t.sim.living_by_id(m).unwrap().is_baby(), "{id}");
+    }
+}
+
 /// `AgeableMob.ageBoundaryReached` and `AbstractBoat.hasEnoughSpaceFor`: a cow (0.9) stays in a
 /// boat (1.375), a hoglin does whatever its size, and a horse (1.3964844) gets off.
 #[test]
