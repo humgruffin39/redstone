@@ -7,6 +7,7 @@ publish.workspace = true
 [dependencies]
 anyhow.workspace = true
 rdk-core.workspace = true
+rdk-sim.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha1_smol.workspace = true

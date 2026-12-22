@@ -661,6 +661,7 @@ dependencies = [
  "base64 0.22.1",
  "fastnbt",
  "rdk-core",
+ "rdk-sim",
  "serde",
  "serde_json",
  "sha1_smol",

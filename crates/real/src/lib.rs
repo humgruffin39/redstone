@@ -1,10 +1,12 @@
 //! The real game: profiles, bench server folders, and the connection to the bench mod.
 
+mod causes;
 mod instance;
 mod profile;
 mod server;
 pub mod timing;
 
+pub use causes::{CauseRecord, Ended, read_causes};
 pub use instance::Instance;
 pub use profile::{ModSource, Profile, expand};
 pub use server::{Server, tail};
