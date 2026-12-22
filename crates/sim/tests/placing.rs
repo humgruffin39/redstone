@@ -257,6 +257,62 @@ fn a_playing_jukebox_powers_its_neighbours_until_the_song_ends() {
     assert_eq!(t.prop((0, 1, 0), "has_record"), "true", "the record stays in");
 }
 
+/// `JukeboxBlockEntity.loadAdditional` takes `ticks_since_song_started` only with a record whose
+/// song is not over. The game's own upgrade of an old jukebox leaves the ticks without a record.
+#[test]
+fn a_loaded_jukebox_plays_only_a_song_its_record_has_left() {
+    let cat = "RecordItem:{id:\"minecraft:music_disc_cat\",count:1},";
+    let cases = [
+        ("", 2, "false"),
+        ("RecordItem:{id:\"minecraft:stone\",count:1},", 2, "false"),
+        (cat, 2, "true"),
+        (cat, 3719, "true"),
+        (cat, 3720, "false"),
+    ];
+    for (record, ticks, lit) in cases {
+        let mut t = T::new();
+        t.put((0, 1, 0), &format!("jukebox[has_record={}]", !record.is_empty()));
+        let tag = format!("{{{record}ticks_since_song_started:{ticks}L}}");
+        t.sim.load_block_entity(p((0, 1, 0)), from_snbt(&tag).unwrap());
+        assert!(t.sim.place(p((1, 1, 0)), t.s("redstone_lamp")).is_some());
+        assert_eq!(t.prop((1, 1, 0), "lit"), lit, "{tag}");
+    }
+}
+
+/// A block powered from below holds a hopper beside it and a sticky piston above it. Once another
+/// piston pulls the block away, its neighbours hear in the order west, east, down, up, north, south:
+/// the hopper opens at once, and the piston above pulls back at its own block event. The jukebox
+/// under the hopper has song ticks but no record, as an upgraded schematic does, and gives no power.
+#[test]
+fn a_hopper_opens_before_the_piston_above_a_pulled_block_retracts() {
+    let mut t = T::new();
+    for (at, s) in [
+        ((0, 2, 0), "sticky_piston[extended=true,facing=south]"),
+        ((0, 2, 1), "piston_head[facing=south,short=false,type=sticky]"),
+        ((0, 2, -1), "lever[face=wall,facing=north,powered=true]"),
+        ((0, 2, 2), "red_terracotta"),
+        ((1, 1, 2), "jukebox[has_record=false]"),
+        ((0, 1, 2), "redstone_wall_torch[facing=west,lit=true]"),
+        ((1, 2, 2), "hopper[enabled=false,facing=east]"),
+        ((0, 3, 2), "sticky_piston[extended=true,facing=south]"),
+        ((0, 3, 3), "piston_head[facing=south,short=false,type=sticky]"),
+    ] {
+        t.put(at, s);
+    }
+    t.sim.load_block_entity(p((1, 1, 2)), from_snbt("{ticks_since_song_started:2L}").unwrap());
+    t.sim.watch(vec![rdk_core::Area::new(p((-1, 1, -2)), p((3, 5, 6)))]);
+    t.sim.use_block(p((0, 2, -1)), Dir::South);
+    t.sim.run(4);
+    let changes = t.sim.take_changes();
+    let at = |pos, to: &str| {
+        let found = changes.iter().position(|c| c.pos == p(pos) && t.sim.data().name(c.to).contains(to));
+        found.unwrap_or_else(|| panic!("no change of {pos:?} to {to}"))
+    };
+    let pulled = at((0, 2, 2), "air");
+    assert_eq!(at((1, 2, 2), "enabled=true"), pulled + 1);
+    assert_eq!(at((0, 3, 2), "moving_piston"), pulled + 2);
+}
+
 #[test]
 fn a_bell_rings_only_from_its_sides() {
     let mut t = T::new();

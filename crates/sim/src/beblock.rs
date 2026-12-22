@@ -302,8 +302,19 @@ impl Sim {
     /// `JukeboxSong.fromStack` of the record in the jukebox: its length in ticks and comparator output.
     fn jukebox_song(&self, pos: Pos) -> Option<(u32, u8)> {
         let Some(rdk_core::nbt::Nbt::Compound(m)) = self.bes.get(pos).and_then(|b| b.nbt.as_ref()) else { return None };
-        let record = self.stack_from_nbt(m.get("RecordItem")?)?;
+        self.record_song(m.get("RecordItem")?)
+    }
+
+    fn record_song(&self, record: &rdk_core::nbt::Nbt) -> Option<(u32, u8)> {
+        let record = self.stack_from_nbt(record)?;
         self.p.data.jukebox_songs.iter().find(|(i, ..)| *i == record.item).map(|&(_, len, out)| (len, out))
+    }
+
+    /// `JukeboxBlockEntity.loadAdditional`: whether a saved `ticks_since_song_started` starts a song.
+    /// It takes a record with a song that is not over (`setSongWithoutPlaying`). A jukebox of an old
+    /// version can have the ticks without a record (`JukeboxTicksSinceSongStartedFix`).
+    pub(crate) fn song_goes_on(&self, record: Option<&rdk_core::nbt::Nbt>, ticks: i64) -> bool {
+        record.and_then(|r| self.record_song(r)).is_some_and(|(len, _)| ticks < len as i64 + 20)
     }
 
     /// `JukeboxSongPlayer.ticksSinceSongStarted`, while a song plays; the game saves it only then.

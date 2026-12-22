@@ -103,7 +103,8 @@ impl Sim {
     }
 
     /// What `loadAdditional` leaves out or fills in by the block: `tryLoadLootTable` leaves the
-    /// items unread, and a jigsaw without a joint takes its block's (`getDefaultJointType`).
+    /// items unread, a jigsaw without a joint takes its block's (`getDefaultJointType`), and a
+    /// jukebox plays on only a song that its record has and that is not over.
     fn settle_block_entity_tag(&self, s: StateId, tag: &mut Nbt) {
         let Nbt::Compound(m) = tag else { return };
         let info = self.p.info(s);
@@ -117,6 +118,16 @@ impl Sim {
             let front = self.p.data.get(s, "orientation").unwrap_or("north_up");
             let upright = front.starts_with("up") || front.starts_with("down");
             m.insert("joint".into(), Nbt::String(if upright { "rollable" } else { "aligned" }.into()));
+        }
+        if info.is_a("JukeboxBlock") {
+            let ticks = match m.get("ticks_since_song_started") {
+                Some(Nbt::Long(n)) => *n,
+                Some(Nbt::Int(n)) => *n as i64,
+                _ => return,
+            };
+            if !self.song_goes_on(m.get("RecordItem"), ticks) {
+                m.remove("ticks_since_song_started");
+            }
         }
     }
 

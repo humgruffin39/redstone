@@ -1,0 +1,23 @@
+{
+  "name": "a hopper over an old jukebox opens before the piston above a pulled block retracts",
+  "profile": "josanism",
+  "setup": [
+    [0,2,0,"sticky_piston[extended=true,facing=south]"],
+    [0,2,1,"piston_head[facing=south,short=false,type=sticky]"],
+    [0,2,-1,"lever[face=wall,facing=north,powered=true]"],
+    [0,2,2,"red_terracotta"],
+    [1,1,2,"jukebox[has_record=false]"],
+    [0,1,2,"redstone_wall_torch[facing=west,lit=true]"],
+    [1,2,2,"hopper[enabled=false,facing=east]"],
+    [0,3,2,"sticky_piston[extended=true,facing=south]"],
+    [0,3,3,"piston_head[facing=south,short=false,type=sticky]"]
+  ],
+  "block_entities": [
+    [1,1,2,"CgAABAAYdGlja3Nfc2luY2Vfc29uZ19zdGFydGVkAAAAAAAAAAIA"]
+  ],
+  "steps": [
+    {"do":"wait","ticks":2},
+    {"do":"use","at":[0,2,-1]},
+    {"do":"wait","ticks":10}
+  ]
+}
