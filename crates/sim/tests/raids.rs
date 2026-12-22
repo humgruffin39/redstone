@@ -5,7 +5,9 @@
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::mob::brain::Activity;
-use rdk_sim::{EntityKind, LegacyRandom, MobOptions, PlayerOptions, PoiType, RaidStatus, Rules, Sim, SpawnReason};
+use rdk_sim::{
+    EntityKind, LegacyRandom, LivingOptions, MobOptions, PlayerOptions, PoiType, RaidStatus, Rules, Sim, SpawnReason,
+};
 use std::sync::{Arc, OnceLock};
 
 fn data(difficulty: &str, raids: bool) -> Arc<GameData> {
@@ -111,6 +113,13 @@ impl T {
     }
 }
 
+/// The level of `enchantment` in an item's components.
+fn level(components: &str, enchantment: &str) -> i32 {
+    let rest = components.split_once(enchantment).expect("the enchantment").1;
+    let digits: String = rest.chars().skip_while(|c| !c.is_ascii_digit()).take_while(char::is_ascii_digit).collect();
+    digits.parse().expect("a level")
+}
+
 fn head(sim: &Sim, uid: u64) -> Option<String> {
     sim.living_by_id(uid)?.equipment[rdk_sim::Slot::Head as usize].as_ref().map(|s| s.item.clone())
 }
@@ -143,6 +152,12 @@ fn no_raid_without_a_village_or_a_say() {
     t.sim.add_effect(t.player, "bad_omen", 1000, 0);
     t.sim.run(3);
     assert_eq!((t.duration("minecraft:bad_omen"), t.duration("minecraft:raid_omen")), (Some(997), None));
+
+    let mut t = T::new("easy");
+    let watcher = t.sim.add_player([3.5, 1.0, 0.5], &PlayerOptions { spectator: true, ..Default::default() });
+    t.sim.add_effect(watcher, "bad_omen", 1000, 0);
+    t.sim.run(3);
+    assert!(t.sim.living_by_id(watcher).unwrap().effect("minecraft:raid_omen").is_none());
 
     let mut t = T::new("peaceful");
     t.sim.add_effect(t.player, "bad_omen", 1000, 0);
@@ -299,19 +314,32 @@ fn a_higher_omen_brings_a_bonus_wave_and_riders() {
         t.kill_all();
     }
     t.wave(6);
-    // Past wave 5 the enchanted axes have sharpness 2, and the others none.
-    let mut enchanted = 0;
+    // Column 5 again, with one more ravager at most; no wave 6 has riders.
+    assert!((4..=5).contains(&t.count("minecraft:vindicator")) && (4..=5).contains(&t.count("minecraft:pillager")));
+    assert_eq!(t.count("minecraft:evoker"), 1);
+    assert!((1..=2).contains(&t.count("minecraft:ravager")) && t.count("minecraft:witch") <= 1);
+    assert!(t.raid().raiders().iter().all(|&u| t.sim.passengers_of(u).is_empty()));
+    // Past wave 5 the enchanted axes have sharpness 2 and the crossbows quick charge 2.
+    let (mut enchanted, mut quick) = (0, 0);
     for u in t.raid().raiders() {
         let l = t.sim.living_by_id(u).unwrap();
         if l.id == "minecraft:vindicator" {
             let axe = l.equipment[0].clone().expect("an axe");
             if let Some(c) = axe.components.filter(|c| c.contains("sharpness")) {
-                assert!(c.contains('2'), "{c}");
+                assert_eq!(level(&c, "sharpness"), 2, "{c}");
                 enchanted += 1;
+            }
+        }
+        if l.id == "minecraft:pillager" {
+            let bow = l.equipment[0].clone().expect("a crossbow");
+            if let Some(c) = bow.components.filter(|c| c.contains("quick_charge")) {
+                assert_eq!(level(&c, "quick_charge"), 2, "{c}");
+                quick += 1;
             }
         }
     }
     assert!(enchanted > 0, "at odds of 3 in 4 none of four or more axes is enchanted");
+    assert!(quick > 0, "at odds of 3 in 4 none of four or more crossbows is enchanted");
     t.kill_all();
     t.sim.run(41);
     assert_eq!(t.raid().status, RaidStatus::Victory);
@@ -497,6 +525,19 @@ fn villagers_follow_the_raid() {
     t.sim.run(200);
     assert_eq!(default(&t), Activity::Raid);
 
+    // The raid stops with the village gone, and the villager idles again.
+    let mut t = T::new("easy");
+    let v = t.sim.summon_mob("villager", [-10.5, 1.0, -10.5], &MobOptions::default()).unwrap();
+    t.start(0);
+    t.sim.run(200);
+    let i = t.sim.entity_index(v).unwrap();
+    assert_eq!(t.sim.brain(i).default_activity(), Activity::PreRaid);
+    t.put(BED, "air");
+    t.sim.run(200);
+    assert!(t.sim.raid_at(BED).is_none());
+    let i = t.sim.entity_index(v).unwrap();
+    assert_eq!(t.sim.brain(i).default_activity(), Activity::Idle);
+
     let mut t = T::new("easy");
     let v = t.sim.summon_mob("villager", [-10.5, 1.0, -10.5], &MobOptions::default()).unwrap();
     t.put(Pos::new(-4, 1, 0), "bell[attachment=floor,facing=north,powered=false]");
@@ -531,4 +572,43 @@ fn villagers_celebrate_a_won_raid() {
     }
     assert!(!rockets.is_empty() && rockets.len() < 15, "{} rockets", rockets.len());
     assert!(t.sim.living_by_id(v).is_some());
+}
+
+/// `Villager.playCelebrateSound` is `makeSound`, which asks `getVoicePitch` before `playSound`
+/// minds the silence: a silent villager draws as much as any.
+#[test]
+fn a_silent_villager_draws_its_cheers_too() {
+    let randoms = |silent: bool| {
+        let mut t = T::new("easy");
+        let living = LivingOptions { silent, ..Default::default() };
+        let v = t.sim.summon_mob("villager", [-10.5, 1.0, -10.5], &MobOptions { living, ..Default::default() }).unwrap();
+        t.start(0);
+        for n in 1..=3 {
+            t.wave(n);
+            t.kill_all();
+        }
+        t.sim.run(40);
+        assert_eq!(t.raid().status, RaidStatus::Victory);
+        let before = t.sim.entity_random(v).unwrap().next_long();
+        t.sim.run(500);
+        (before, t.sim.entity_random(v).unwrap().next_long())
+    };
+    assert_eq!(randoms(false), randoms(true));
+}
+
+/// `Raid.moveRaidCenterToNearbyVillageSection`: with its bed gone but another two sections west,
+/// the raid goes on from the middle of the nearest section beside that one.
+#[test]
+fn a_raid_moves_to_what_is_left_of_the_village() {
+    let mut t = T::new("easy");
+    t.start(0);
+    let bed = Pos::new(-20, 1, 0);
+    t.put(bed, "red_bed[facing=north,part=head,occupied=false]");
+    assert_eq!(t.sim.poi_take(|k| k == PoiType::Home, |_, _, _| true, bed, 4), Some(bed));
+    t.sim.run(1);
+    assert_eq!(t.raid().center, BED);
+    t.put(BED, "air");
+    t.sim.run(1);
+    // Of the sections beside the bed's, x -1, y 0 and z 0 or -1 are the nearest, z -1 first.
+    assert_eq!((t.raid().center, t.raid().status), (Pos::new(-8, 8, -8), RaidStatus::Ongoing));
 }

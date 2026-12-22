@@ -237,8 +237,8 @@ impl Task for CelebrateVillagersSurvivedRaid {
 
     fn tick(&mut self, sim: &mut Sim, me: usize, _time: i64) {
         // RANDOM: `random.nextInt(100) == 0`, from the villager's generator, then the cheer's
-        // pitch.
-        if sim.entities[me].random.next_int(100) == 0 && !sim.living(me).silent {
+        // pitch, which `makeSound` draws for a silent one too.
+        if sim.entities[me].random.next_int(100) == 0 {
             sim.voice_pitch(me);
         }
         // RANDOM: `random.nextInt(200) == 0`, then for the rocket a color (`nextInt(16)`) and
