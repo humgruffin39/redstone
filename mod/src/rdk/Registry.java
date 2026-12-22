@@ -65,6 +65,7 @@ final class Registry {
         JsonObject o = new JsonObject();
         o.add("mods", mods());
         o.addProperty("redstone_experiments", Rdk.level().enabledFeatures().contains(FeatureFlags.REDSTONE_EXPERIMENTS));
+        o.addProperty("minecart_improvements", Rdk.level().enabledFeatures().contains(FeatureFlags.MINECART_IMPROVEMENTS));
         o.add("settings", Settings.dump());
         JsonArray blocks = new JsonArray();
         for (Block b : BuiltInRegistries.BLOCK) {

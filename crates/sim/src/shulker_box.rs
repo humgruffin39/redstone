@@ -251,10 +251,7 @@ impl Sim {
             EntityKind::Living(l) if l.id == "minecraft:shulker" => {
                 self.shulker_teleport_somewhere(i);
             }
-            EntityKind::Minecart(_) => {
-                self.entity_move(i, delta);
-                self.minecart_moved(i);
-            }
+            EntityKind::Minecart(_) => self.minecart_move(i, delta, false),
             _ => {
                 self.entity_move(i, delta);
                 self.projectile_pushed(i);

@@ -695,7 +695,7 @@ impl Sim {
     /// `HangingEntity.hasLevelCollision`: a block's collision shape meets the box or the world
     /// border does.
     fn level_collision(&self, a: &Attached, b: &Aabb, y: f64) -> bool {
-        let ctx = CollCtx { bottom: y, falling_block: false, fall_distance: 0.0, who: None, walks_on_snow: false, stands_on_lava: false };
+        let ctx = CollCtx { bottom: y, falling_block: false, fall_distance: 0.0, who: None, walks_on_snow: false, stands_on_lava: false, ignored: [None; 2] };
         // The entity's place is the middle of its box.
         let c = a.bb;
         let at = [(c[0] + c[3]) / 2.0, y, (c[2] + c[5]) / 2.0];

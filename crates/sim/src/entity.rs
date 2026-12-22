@@ -447,6 +447,9 @@ pub(crate) struct CollCtx {
     /// A living entity that stands on lava (`canStandOnFluid`) with a liquid collision shape
     /// half a block high (`getLiquidCollisionShape`): a strider.
     pub(crate) stands_on_lava: bool,
+    /// `MinecartCollisionContext`: the blocks under and ahead of the rail a minecart is on, which
+    /// it passes through when it moves.
+    pub(crate) ignored: [Option<Pos>; 2],
 }
 
 impl CollCtx {
@@ -459,6 +462,7 @@ impl CollCtx {
         who: None,
         walks_on_snow: false,
         stands_on_lava: false,
+        ignored: [None; 2],
     };
 }
 
@@ -715,6 +719,7 @@ impl Sim {
             who: Some(i),
             walks_on_snow: self.walks_on_powder_snow(i),
             stands_on_lava: self.stands_on_lava(i),
+            ignored: self.minecart_ignores(i),
         }
     }
 

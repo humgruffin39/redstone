@@ -292,6 +292,7 @@ impl Sim {
             who: None,
             walks_on_snow: false,
             stands_on_lava: false,
+            ignored: [None; 2],
         };
         let s = self.get(pos);
         let (fx, fy, fz) = (pos.x as f64, pos.y as f64, pos.z as f64);
@@ -434,11 +435,17 @@ impl Sim {
         self.default_dismount(v)
     }
 
-    /// `AbstractMinecart.getDismountLocationForPassenger`, with the old behavior's
+    /// `AbstractMinecart.getDismountLocationForPassenger`, with each behavior's
     /// `getMotionDirection`.
     fn minecart_dismount(&mut self, v: usize, p: usize, flipped: bool, y_rot: f32) -> [f64; 3] {
         let facing = dir_from_y_rot(y_rot);
-        let forward = if flipped { facing.opposite().clockwise() } else { facing.clockwise() };
+        let forward = if self.rules.minecart_improvements {
+            facing
+        } else if flipped {
+            facing.opposite().clockwise()
+        } else {
+            facing.clockwise()
+        };
         let offsets = offsets_for_direction(forward);
         let base = self.entities[v].block_pos();
         for &pose in self.dismount_poses(p) {

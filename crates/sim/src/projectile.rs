@@ -309,7 +309,7 @@ pub(crate) fn shape_clip(boxes: &[Aabb], from: [f64; 3], to: [f64; 3], pos: Pos)
 
 /// `CollisionContext.empty()`: scaffolding counts as stood on, powder snow as empty.
 pub(crate) fn empty_ctx() -> CollCtx {
-    CollCtx { bottom: f64::INFINITY, falling_block: false, fall_distance: 0.0, who: None, walks_on_snow: false, stands_on_lava: false }
+    CollCtx { bottom: f64::INFINITY, falling_block: false, fall_distance: 0.0, who: None, walks_on_snow: false, stands_on_lava: false, ignored: [None; 2] }
 }
 
 /// `Mth.ceil` of a double.

@@ -11,7 +11,7 @@ pub(crate) enum Rule {
     Number { usual: i32, min: i32, max: i32 },
 }
 
-/// `GameRules`, but for `max_minecart_speed`, which needs the minecart improvements.
+/// `GameRules`. Those [`available`] turns down are there only with their experiment on.
 pub(crate) const GAME_RULES: &[(&str, Rule)] = &[
     ("advance_time", Rule::On(true)),
     ("advance_weather", Rule::On(true)),
@@ -40,6 +40,7 @@ pub(crate) const GAME_RULES: &[(&str, Rule)] = &[
     ("max_command_forks", Rule::Number { usual: 65536, min: 0, max: i32::MAX }),
     ("max_command_sequence_length", Rule::Number { usual: 65536, min: 0, max: i32::MAX }),
     ("max_entity_cramming", Rule::Number { usual: 24, min: 0, max: i32::MAX }),
+    ("max_minecart_speed", Rule::Number { usual: 8, min: 1, max: 1000 }),
     ("max_snow_accumulation_height", Rule::Number { usual: 1, min: 0, max: 8 }),
     ("mob_drops", Rule::On(true)),
     ("mob_explosion_drop_decay", Rule::On(true)),
@@ -72,6 +73,12 @@ pub(crate) const GAME_RULES: &[(&str, Rule)] = &[
     ("universal_anger", Rule::On(false)),
     ("water_source_conversion", Rule::On(true)),
 ];
+
+/// Whether the world has the rule `id`: `GameRules` leaves out those whose `requiredFeatures` are
+/// not enabled.
+pub(crate) fn available(sim: &Sim, id: &str) -> bool {
+    id != "max_minecart_speed" || sim.rules.minecart_improvements
+}
 
 /// The rules that change the world and that the simulator does not follow. The rest it does, or
 /// they only change what a client shows or a server logs.
@@ -106,6 +113,7 @@ impl Sim {
             "advance_time" => r.advance_time as i32,
             "advance_weather" => r.advance_weather as i32,
             "lava_source_conversion" => r.lava_source_conversion as i32,
+            "max_minecart_speed" => r.max_minecart_speed,
             "max_snow_accumulation_height" => r.max_snow_accumulation_height,
             "natural_health_regeneration" => r.natural_health_regeneration as i32,
             "random_tick_speed" => r.random_tick_speed,
@@ -126,6 +134,7 @@ impl Sim {
             "advance_time" => r.advance_time = on,
             "advance_weather" => r.advance_weather = on,
             "lava_source_conversion" => r.lava_source_conversion = on,
+            "max_minecart_speed" => r.max_minecart_speed = value,
             "max_snow_accumulation_height" => r.max_snow_accumulation_height = value,
             "natural_health_regeneration" => r.natural_health_regeneration = on,
             "random_tick_speed" => r.random_tick_speed = value,

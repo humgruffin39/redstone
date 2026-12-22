@@ -180,11 +180,10 @@ impl Sim {
         if matches!(self.entities[i].kind, crate::entity::EntityKind::Attached(_)) {
             // `BlockAttachedEntity.move`, which never gets as far as `limitPistonMovement`.
             self.attached_moved(i, d);
+        } else if matches!(self.entities[i].kind, crate::entity::EntityKind::Minecart(_)) {
+            self.minecart_move(i, d, true);
         } else {
             self.entity_move_by(i, d, true);
-        }
-        if matches!(self.entities[i].kind, crate::entity::EntityKind::Minecart(_)) {
-            self.minecart_moved(i);
         }
         self.projectile_pushed(i);
         let after = self.entities[i].pos;

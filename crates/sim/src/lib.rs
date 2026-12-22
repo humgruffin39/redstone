@@ -263,6 +263,12 @@ pub struct Rules {
     /// that is [`Wires::Vanilla`] runs the game's `ExperimentalRedstoneWireEvaluator`. A mod's own
     /// wire stays in place of either evaluator.
     pub redstone_experiments: bool,
+    /// The feature flag `minecart_improvements`: minecarts move as `NewMinecartBehavior` has them
+    /// instead of `OldMinecartBehavior`.
+    pub minecart_improvements: bool,
+    /// The game rule `max_minecart_speed`, in blocks a second, which only counts with
+    /// [`minecart_improvements`](Rules::minecart_improvements).
+    pub max_minecart_speed: i32,
     /// Josanism's door sync: using a door, trapdoor or fence gate also moves its twin.
     pub double_doors: bool,
     /// How many blocks above a piston or dispenser can power it (Carpet `quasiConnectivity`).
@@ -325,6 +331,8 @@ impl Default for Rules {
         Rules {
             wires: Wires::Vanilla,
             redstone_experiments: false,
+            minecart_improvements: false,
+            max_minecart_speed: 8,
             double_doors: false,
             quasi_connectivity: 1,
             push_limit: 12,
@@ -386,6 +394,11 @@ impl Rules {
         Rules {
             wires: if data.has_mod("alternate-current") { Wires::AlternateCurrent } else { Wires::Vanilla },
             redstone_experiments: data.redstone_experiments,
+            minecart_improvements: data.minecart_improvements,
+            max_minecart_speed: s
+                .game_rule("max_minecart_speed")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(d.max_minecart_speed),
             double_doors: data.has_mod("josanism")
                 && s.option("josanism", "doubleDoors").and_then(|v| v.as_bool()).unwrap_or(true),
             quasi_connectivity: num("quasiConnectivity", d.quasi_connectivity),

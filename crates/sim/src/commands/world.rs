@@ -74,6 +74,7 @@ pub(super) fn register(t: &mut Tree) {
     for &(id, rule) in GAME_RULES {
         for name in [id.to_string(), format!("minecraft:{id}")] {
             let node = t.literal(rules, &name);
+            t.only_if(node, move |sim| crate::settings::available(sim, id));
             t.runs(node, move |sim, _| Ok(sim.rule_value(id, rule)));
             let kind = match rule {
                 Rule::On(_) => ArgType::Bool,

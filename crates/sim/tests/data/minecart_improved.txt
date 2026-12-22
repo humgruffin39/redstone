@@ -1,0 +1,474 @@
+# What the game's NewMinecartBehavior does with a minecart on rails alone, where nothing collides:
+# `case name max_minecart_speed x y z vx vy vz`, its blocks, then after each tick given its
+# number, position, speed, yRot, xRot, isFlipped and isOnRails. Taken from the class itself.
+case coasting 8 0.5 1.0625 0.5 0.4 0.0 0.0
+rail -1 1 0 rail east_west
+rail 0 1 0 rail east_west
+rail 1 1 0 rail east_west
+rail 2 1 0 rail east_west
+rail 3 1 0 rail east_west
+rail 4 1 0 rail east_west
+rail 5 1 0 rail east_west
+rail 6 1 0 rail east_west
+rail 7 1 0 rail east_west
+rail 8 1 0 rail east_west
+rail 9 1 0 rail east_west
+rail 10 1 0 rail east_west
+rail 11 1 0 rail east_west
+rail 12 1 0 rail east_west
+rail 13 1 0 rail east_west
+rail 14 1 0 rail east_west
+rail 15 1 0 rail east_west
+rail 16 1 0 rail east_west
+rail 17 1 0 rail east_west
+rail 18 1 0 rail east_west
+tick 1 0.89 1.1 0.5 0.39 0.0 0.0 0.0 -0.0 true true
+tick 2 1.2702499999999999 1.1 0.5 0.38025 0.0 0.0 0.0 -0.0 true true
+tick 3 1.6409937499999998 1.1 0.5 0.37074375 0.0 0.0 0.0 -0.0 true true
+tick 4 2.00246890625 1.1 0.5 0.36147515625 0.0 0.0 0.0 -0.0 true true
+tick 40 10.433573937749056 1.1 0.5 0.14529297595515211 0.0 0.0 0.0 -0.0 true true
+tick 80 14.041770235964307 1.1 0.5 0.05277512215476106 0.0 0.0 0.0 -0.0 true true
+tick 120 15.352384180959454 1.1 0.5 0.019169636385654783 0.0 0.0 0.0 -0.0 true true
+tick 160 15.828441681951121 1.1 0.5 0.006963033796124872 0.0 0.0 0.0 -0.0 true true
+tick 200 16.001361209563257 1.1 0.5 0.0025291997547882065 0.0 0.0 0.0 -0.0 true true
+tick 240 16.06417119148208 1.1 0.5 9.186873978955488E-4 0.0 0.0 0.0 -0.0 true true
+tick 280 16.08698581446377 1.1 0.5 3.3369706503184817E-4 0.0 0.0 0.0 -0.0 true true
+tick 320 16.095272825634538 1.1 0.5 1.2120959911494285E-4 0.0 0.0 0.0 -0.0 true true
+tick 360 16.098282936921482 1.1 0.5 4.402725842435255E-5 0.0 0.0 0.0 -0.0 true true
+tick 400 16.09937630698857 1.1 0.5 1.5992128499051815E-5 0.0 0.0 0.0 -0.0 true true
+tick 418 16.09960458425329 1.1 0.5 1.0138865301101171E-5 0.0 0.0 0.0 -0.0 true true
+tick 419 16.09960458425329 1.1 0.5 0.0 0.0 0.0 0.0 -0.0 true true
+tick 420 16.09960458425329 1.1 0.5 0.0 0.0 0.0 0.0 -0.0 true true
+tick 440 16.09960458425329 1.1 0.5 0.0 0.0 0.0 0.0 -0.0 true true
+case the_speed_limit 80 0.5 1.0625 0.5 5.0 0.0 0.0
+rail -1 1 0 rail east_west
+rail 0 1 0 rail east_west
+rail 1 1 0 rail east_west
+rail 2 1 0 rail east_west
+rail 3 1 0 rail east_west
+rail 4 1 0 rail east_west
+rail 5 1 0 rail east_west
+rail 6 1 0 rail east_west
+rail 7 1 0 rail east_west
+rail 8 1 0 rail east_west
+rail 9 1 0 rail east_west
+rail 10 1 0 rail east_west
+rail 11 1 0 rail east_west
+rail 12 1 0 rail east_west
+rail 13 1 0 rail east_west
+rail 14 1 0 rail east_west
+rail 15 1 0 rail east_west
+rail 16 1 0 rail east_west
+rail 17 1 0 rail east_west
+rail 18 1 0 rail east_west
+rail 19 1 0 rail east_west
+rail 20 1 0 rail east_west
+rail 21 1 0 rail east_west
+rail 22 1 0 rail east_west
+rail 23 1 0 rail east_west
+rail 24 1 0 rail east_west
+rail 25 1 0 rail east_west
+rail 26 1 0 rail east_west
+rail 27 1 0 rail east_west
+rail 28 1 0 rail east_west
+rail 29 1 0 rail east_west
+rail 30 1 0 rail east_west
+rail 31 1 0 rail east_west
+rail 32 1 0 rail east_west
+rail 33 1 0 rail east_west
+rail 34 1 0 rail east_west
+rail 35 1 0 rail east_west
+rail 36 1 0 rail east_west
+rail 37 1 0 rail east_west
+rail 38 1 0 rail east_west
+rail 39 1 0 rail east_west
+rail 40 1 0 rail east_west
+tick 1 4.5 1.1 0.5 4.0 0.0 0.0 0.0 -0.0 true true
+tick 2 8.4 1.1 0.5 3.9 0.0 0.0 0.0 -0.0 true true
+tick 3 12.2025 1.1 0.5 3.8024999999999998 0.0 0.0 0.0 -0.0 true true
+tick 4 15.9099375 1.1 0.5 3.7074374999999997 0.0 0.0 0.0 -0.0 true true
+tick 5 19.5246890625 1.1 0.5 3.6147515624999995 0.0 0.0 0.0 -0.0 true true
+tick 6 23.049071835937497 1.1 0.5 3.5243827734374995 0.0 0.0 0.0 -0.0 true true
+tick 7 26.485345040039057 1.1 0.5 3.436273204101562 0.0 0.0 0.0 -0.0 true true
+tick 8 29.83571141403808 1.1 0.5 3.3503663739990226 0.0 0.0 0.0 -0.0 true true
+case backwards 20 30.5 1.0625 0.5 -0.9 0.0 0.0
+rail 0 1 0 rail east_west
+rail 1 1 0 rail east_west
+rail 2 1 0 rail east_west
+rail 3 1 0 rail east_west
+rail 4 1 0 rail east_west
+rail 5 1 0 rail east_west
+rail 6 1 0 rail east_west
+rail 7 1 0 rail east_west
+rail 8 1 0 rail east_west
+rail 9 1 0 rail east_west
+rail 10 1 0 rail east_west
+rail 11 1 0 rail east_west
+rail 12 1 0 rail east_west
+rail 13 1 0 rail east_west
+rail 14 1 0 rail east_west
+rail 15 1 0 rail east_west
+rail 16 1 0 rail east_west
+rail 17 1 0 rail east_west
+rail 18 1 0 rail east_west
+rail 19 1 0 rail east_west
+rail 20 1 0 rail east_west
+rail 21 1 0 rail east_west
+rail 22 1 0 rail east_west
+rail 23 1 0 rail east_west
+rail 24 1 0 rail east_west
+rail 25 1 0 rail east_west
+rail 26 1 0 rail east_west
+rail 27 1 0 rail east_west
+rail 28 1 0 rail east_west
+rail 29 1 0 rail east_west
+rail 30 1 0 rail east_west
+rail 31 1 0 rail east_west
+tick 1 29.6225 1.1 0.5 -0.8775 0.0 0.0 0.0 0.0 false true
+tick 2 28.766937499999997 1.1 0.5 -0.8555624999999999 0.0 0.0 0.0 0.0 false true
+tick 3 27.9327640625 1.1 0.5 -0.8341734374999998 0.0 0.0 0.0 0.0 false true
+tick 4 27.1194449609375 1.1 0.5 -0.8133191015624999 0.0 0.0 0.0 0.0 false true
+tick 5 26.326458836914064 1.1 0.5 -0.7929861240234374 0.0 0.0 0.0 0.0 false true
+tick 6 25.553297365991213 1.1 0.5 -0.7731614709228515 0.0 0.0 0.0 0.0 false true
+tick 7 24.799464931841435 1.1 0.5 -0.7538324341497802 0.0 0.0 0.0 0.0 false true
+tick 8 24.0644783085454 1.1 0.5 -0.7349866232960357 0.0 0.0 0.0 0.0 false true
+tick 9 23.347866350831765 1.1 0.5 -0.7166119577136348 0.0 0.0 0.0 0.0 false true
+tick 10 22.649169692060973 1.1 0.5 -0.6986966587707939 0.0 0.0 0.0 0.0 false true
+tick 11 21.96794044975945 1.1 0.5 -0.681229242301524 0.0 0.0 0.0 0.0 false true
+tick 12 21.303741938515465 1.1 0.5 -0.6641985112439859 0.0 0.0 0.0 0.0 false true
+case round_a_ring 100 3.5 1.0625 0.5 4.0 0.0 0.0
+rail 0 1 0 rail south_east
+rail 6 1 0 rail south_west
+rail 6 1 5 rail north_west
+rail 0 1 5 rail north_east
+rail 1 1 0 rail east_west
+rail 2 1 0 rail east_west
+rail 3 1 0 rail east_west
+rail 4 1 0 rail east_west
+rail 5 1 0 rail east_west
+rail 1 1 5 rail east_west
+rail 2 1 5 rail east_west
+rail 3 1 5 rail east_west
+rail 4 1 5 rail east_west
+rail 5 1 5 rail east_west
+rail 0 1 1 rail north_south
+rail 0 1 2 rail north_south
+rail 0 1 3 rail north_south
+rail 0 1 4 rail north_south
+rail 6 1 1 rail north_south
+rail 6 1 2 rail north_south
+rail 6 1 3 rail north_south
+rail 6 1 4 rail north_south
+tick 1 6.5 1.1 1.6928932186720314 0.0 0.0 3.9 270.0 -0.0 true true
+tick 2 6.149704161084381 1.1 5.350291827362394 -2.688827310393432 0.0 2.6887197594547523 224.99886 -0.0 true true
+tick 3 2.5042760626559377 1.1 5.5 -3.7074374999999997 0.0 0.0 180.0 -0.0 true true
+tick 4 0.5 1.1 3.596631281483907 0.0 0.0 -3.6147515625 90.0 -0.0 true true
+tick 5 1.2206447106256237 1.1 0.5 3.5243827734375004 0.0 0.0 0.0 -0.0 true true
+tick 10 0.5 1.1 4.5571683229000755 0.0 0.0 -3.1053184834257515 90.0 -0.0 true true
+tick 15 6.196785119701941 1.1 5.303212751945468 -1.9347413546017798 0.0 1.9346639664973126 224.99886 -0.0 true true
+tick 20 2.995440509884705 1.1 0.5 2.4107507208764023 0.0 0.0 0.0 -0.0 true true
+tick 25 3.2394759777526074 1.1 5.5 -2.1241020779272066 0.0 0.0 180.0 -0.0 true true
+tick 30 3.1963409671754244 1.1 0.5 1.871537193117362 0.0 0.0 0.0 -0.0 true true
+case round_a_ring_the_other_way 37 3.5 1.0625 0.5 -1.7 0.0 0.0
+rail 0 1 0 rail south_east
+rail 6 1 0 rail south_west
+rail 6 1 5 rail north_west
+rail 0 1 5 rail north_east
+rail 1 1 0 rail east_west
+rail 2 1 0 rail east_west
+rail 3 1 0 rail east_west
+rail 4 1 0 rail east_west
+rail 5 1 0 rail east_west
+rail 1 1 5 rail east_west
+rail 2 1 5 rail east_west
+rail 3 1 5 rail east_west
+rail 4 1 5 rail east_west
+rail 5 1 5 rail east_west
+rail 0 1 1 rail north_south
+rail 0 1 2 rail north_south
+rail 0 1 3 rail north_south
+rail 0 1 4 rail north_south
+rail 6 1 1 rail north_south
+rail 6 1 2 rail north_south
+rail 6 1 3 rail north_south
+rail 6 1 4 rail north_south
+tick 1 1.8425 1.1 0.5 -1.6575 0.0 0.0 0.0 0.0 false true
+tick 2 0.5 1.1 1.0664557186720311 0.0 0.0 1.6160625000000002 90.0 0.0 false true
+tick 3 0.5 1.1 2.642116656172031 0.0 0.0 1.5756609375000001 90.0 0.0 false true
+tick 4 0.5 1.1 4.178386070234531 0.0 0.0 1.5362694140625002 90.0 0.0 false true
+tick 5 0.9781825684448502 1.1 5.4781734415248815 1.05917004016753 0.0 1.0591276742143125 135.00114 0.0 false true
+tick 10 6.5 1.1 3.7919742067657305 0.0 0.0 -1.3197603554559445 270.0 0.0 false true
+tick 15 3.3789985782000187 1.1 0.5 -1.1628351654586708 0.0 0.0 0.0 0.0 false true
+tick 20 0.5 1.1 3.306272894833801 0.0 0.0 1.0245690563724712 90.0 0.0 false true
+tick 25 3.3503673703887498 1.1 5.5 0.9027433831190632 0.0 0.0 180.0 0.0 false true
+tick 30 6.5 1.1 4.17047644521603 0.0 0.0 -0.7954033070748788 270.0 0.0 false true
+case over_a_hill 16 0.5 1.0625 0.5 0.8 0.0 0.0
+rail -1 1 0 rail east_west
+rail 0 1 0 rail east_west
+rail 1 1 0 rail east_west
+rail 2 1 0 rail east_west
+rail 3 1 0 rail ascending_east
+rail 4 2 0 rail ascending_east
+rail 5 3 0 rail east_west
+rail 6 3 0 rail east_west
+rail 7 2 0 rail ascending_west
+rail 8 1 0 rail ascending_west
+rail 9 1 0 rail east_west
+rail 10 1 0 rail east_west
+rail 11 1 0 rail east_west
+rail 12 1 0 rail east_west
+rail 13 1 0 rail east_west
+rail 14 1 0 rail east_west
+rail 15 1 0 rail east_west
+rail 16 1 0 rail east_west
+rail 17 1 0 rail east_west
+rail 18 1 0 rail east_west
+rail 19 1 0 rail east_west
+rail 20 1 0 rail east_west
+rail 21 1 0 rail east_west
+rail 22 1 0 rail east_west
+rail 23 1 0 rail east_west
+rail 24 1 0 rail east_west
+tick 1 1.28 1.1 0.5 0.78 0.0 0.0 0.0 -0.0 true true
+tick 2 2.0404999999999998 1.1 0.5 0.7605 0.0 0.0 0.0 -0.0 true true
+tick 3 2.7819874999999996 1.1 0.5 0.7414875 0.0 0.0 0.0 -0.0 true true
+tick 4 3.4904787978559835 1.5904687978562362 0.5 0.70849130625 0.70849130625 0.0 0.0 -45.0 true true
+tick 5 4.167442226526642 2.267432226526895 0.5 0.6769634431218751 0.6769634431218751 0.0 0.0 -45.0 true true
+tick 10 7.206782113500091 2.893227886499657 0.5 0.5843063667373657 -0.5843063667373657 0.0 0.0 45.0 true true
+tick 15 10.069315309411744 1.1 0.5 0.5572683577046588 0.0 0.0 0.0 -0.0 true true
+tick 20 12.653518009151401 1.1 0.5 0.49100675001902644 0.0 0.0 0.0 -0.0 true true
+tick 25 14.930447878659685 1.1 0.5 0.43262393285214734 0.0 0.0 0.0 -0.0 true true
+tick 30 16.936640980764757 1.1 0.5 0.3811830840802224 0.0 0.0 0.0 -0.0 true true
+tick 35 18.70428908307682 1.1 0.5 0.3358587737645284 0.0 0.0 0.0 -0.0 true true
+tick 40 20.261756213398847 1.1 0.5 0.29592371914088655 0.0 0.0 0.0 -0.0 true true
+case back_from_a_hill 8 0.5 1.0625 0.5 0.2 0.0 0.0
+rail -1 1 0 rail east_west
+rail 0 1 0 rail east_west
+rail 1 1 0 rail east_west
+rail 2 1 0 rail east_west
+rail 3 1 0 rail ascending_east
+rail 4 2 0 rail ascending_east
+rail 5 3 0 rail east_west
+rail 6 3 0 rail east_west
+rail 7 2 0 rail ascending_west
+rail 8 1 0 rail ascending_west
+rail 9 1 0 rail east_west
+rail 10 1 0 rail east_west
+rail 11 1 0 rail east_west
+rail 12 1 0 rail east_west
+rail 13 1 0 rail east_west
+rail 14 1 0 rail east_west
+rail 15 1 0 rail east_west
+rail 16 1 0 rail east_west
+rail 17 1 0 rail east_west
+rail 18 1 0 rail east_west
+rail 19 1 0 rail east_west
+rail 20 1 0 rail east_west
+rail 21 1 0 rail east_west
+rail 22 1 0 rail east_west
+rail 23 1 0 rail east_west
+rail 24 1 0 rail east_west
+tick 1 0.6950000000000001 1.1 0.5 0.195 0.0 0.0 0.0 -0.0 true true
+tick 2 0.885125 1.1 0.5 0.190125 0.0 0.0 0.0 -0.0 true true
+tick 3 1.0704968750000001 1.1 0.5 0.185371875 0.0 0.0 0.0 -0.0 true true
+tick 4 1.2512344531250001 1.1 0.5 0.180737578125 0.0 0.0 0.0 -0.0 true true
+tick 5 1.4274535917968751 1.1 0.5 0.176219138671875 0.0 0.0 0.0 -0.0 true true
+tick 10 2.2446289573197853 1.1 0.5 0.15526592417128754 0.0 0.0 0.0 -0.0 true true
+tick 15 2.9646386526013946 1.1 0.5 0.13680413711278472 0.0 0.0 0.0 -0.0 true true
+tick 20 3.4875872273039095 1.5875772273041622 0.5 0.0841323785731169 0.0841323785731169 0.0 0.0 -45.0 true true
+tick 25 3.767211687241651 1.8672016872419037 0.5 0.037900020503288424 0.037900020503288424 0.0 0.0 -45.0 true true
+tick 30 3.832444284161181 1.9324542841609285 0.5 -0.0028351110858859884 -0.002835043202565181 0.0 0.0 -45.0 true true
+tick 35 3.708777197731964 1.808787197731712 0.5 -0.038726660097535 -0.038726660097535004 0.0 0.0 -45.0 false true
+tick 40 3.4186713839211875 1.5186813839209354 0.5 -0.07035054935969588 -0.07035054935969591 0.0 0.0 -45.0 false true
+tick 45 2.981917124206304 1.1 0.5 -0.09821422199585961 0.0 0.0 0.0 0.0 false true
+tick 50 2.5264714594283264 1.1 0.5 -0.08653612802719349 0.0 0.0 0.0 0.0 false true
+tick 55 2.125180245633252 1.1 0.5 -0.07624660972475568 0.0 0.0 0.0 0.0 false true
+tick 60 1.7716042853754561 1.1 0.5 -0.06718055946173526 0.0 0.0 0.0 0.0 false true
+case up_north 24 0.5 1.0625 2.5 0.0 0.0 -1.0
+rail 0 1 2 rail north_south
+rail 0 1 1 rail ascending_north
+rail 0 2 0 rail ascending_north
+rail 0 3 -12 rail north_south
+rail 0 3 -11 rail north_south
+rail 0 3 -10 rail north_south
+rail 0 3 -9 rail north_south
+rail 0 3 -8 rail north_south
+rail 0 3 -7 rail north_south
+rail 0 3 -6 rail north_south
+rail 0 3 -5 rail north_south
+rail 0 3 -4 rail north_south
+rail 0 3 -3 rail north_south
+rail 0 3 -2 rail north_south
+rail 0 3 -1 rail north_south
+tick 1 0.5 1.5554899922048735 1.5445000077953792 0.0 0.9555 -0.9555 270.0 45.0 false true
+tick 2 0.5 2.4684702202737827 0.6315197797264699 0.0 0.91298025 -0.91298025 270.0 45.0 false true
+tick 3 0.5 3.1 -0.2408328342188507 0.0 0.0 -0.8723526288750001 270.0 0.0 false true
+tick 4 0.5 3.1 -1.091376647371976 0.0 0.0 -0.8505438131531251 270.0 0.0 false true
+tick 5 0.5 3.1 -1.920656865196273 0.0 0.0 -0.829280217824297 270.0 0.0 false true
+tick 6 0.5 3.1 -2.7292050775749623 0.0 0.0 -0.8085482123786895 270.0 0.0 false true
+tick 7 0.5 3.1 -3.517539584644185 0.0 0.0 -0.7883345070692223 270.0 0.0 false true
+tick 8 0.5 3.1 -4.286165729036677 0.0 0.0 -0.7686261443924917 270.0 0.0 false true
+tick 9 0.5 3.1 -5.035576219819356 0.0 0.0 -0.7494104907826794 270.0 0.0 false true
+tick 10 0.5 3.1 -5.7662514483324685 0.0 0.0 -0.7306752285131124 270.0 0.0 false true
+case down_a_south_slope 8 0.5 3.0625 2.5 0.0 0.0 -0.1
+rail 0 3 2 rail north_south
+rail 0 2 1 rail ascending_south
+rail 0 1 0 rail ascending_south
+rail 0 1 -14 rail north_south
+rail 0 1 -13 rail north_south
+rail 0 1 -12 rail north_south
+rail 0 1 -11 rail north_south
+rail 0 1 -10 rail north_south
+rail 0 1 -9 rail north_south
+rail 0 1 -8 rail north_south
+rail 0 1 -7 rail north_south
+rail 0 1 -6 rail north_south
+rail 0 1 -5 rail north_south
+rail 0 1 -4 rail north_south
+rail 0 1 -3 rail north_south
+rail 0 1 -2 rail north_south
+rail 0 1 -1 rail north_south
+tick 1 0.5 3.1 2.4025 0.0 0.0 -0.0975 270.0 0.0 false true
+tick 2 0.5 3.1 2.3074375 0.0 0.0 -0.0950625 270.0 0.0 false true
+tick 3 0.5 3.1 2.2147515624999996 0.0 0.0 -0.0926859375 270.0 0.0 false true
+tick 4 0.5 3.1 2.1243827734374996 0.0 0.0 -0.0903687890625 270.0 0.0 false true
+tick 5 0.5 3.1 2.036273204101562 0.0 0.0 -0.0881095693359375 270.0 0.0 false true
+tick 10 0.5 2.616246670976362 1.5162366709766144 0.0 -0.1140381195563469 -0.1140381195563469 270.0 -45.0 false true
+tick 15 0.5 1.9769014473566056 0.876891447356858 0.0 -0.13670715194946417 -0.13670715194946417 270.0 -45.0 false true
+tick 20 0.5 1.2324338458514192 0.1324238458516718 0.0 -0.15668073876366398 -0.156680738763664 270.0 -45.0 false true
+tick 25 0.5 1.1 -0.6303753769918314 0.0 0.0 -0.1449342842613997 270.0 0.0 false true
+tick 30 0.5 1.1 -1.3024744895555536 0.0 0.0 -0.1277009736828427 270.0 0.0 false true
+case rest_in_a_dip 8 2.75 1.5 0.5 0.0 0.0 0.0
+rail 2 1 0 rail ascending_west
+rail 3 1 0 rail ascending_east
+tick 1 2.7534066323847846 1.839780511625171 0.5 0.0076171875 -0.022850648474084127 0.0 0.0 45.0 true true
+tick 2 2.760134731344734 1.8195970220848838 0.5 0.015043945312500001 -0.045130030736316155 0.0 0.0 45.0 true true
+tick 3 2.770101260215469 1.789698631408275 0.5 0.0222850341796875 -0.06685242844199235 0.0 0.0 45.0 true true
+tick 4 2.7832252582492205 1.7503282121237524 0.5 0.029345095825195313 -0.08803176620502663 0.0 0.0 45.0 true true
+tick 40 3.0000099999997474 1.1 0.5 0.0 0.0 0.0 0.0 -45.0 false true
+tick 80 3.0000099999997474 1.1 0.5 0.0 0.0 0.0 0.0 -45.0 false true
+tick 120 3.0000099999997474 1.1 0.5 0.0 0.0 0.0 0.0 -45.0 false true
+tick 160 3.0000099999997474 1.1 0.5 0.0 0.0 0.0 0.0 -45.0 false true
+tick 200 3.0000099999997474 1.1 0.5 0.0 0.0 0.0 0.0 -45.0 false true
+case boost_from_rest 8 0.5 1.0625 0.5 0.0 0.0 0.0
+rail 0 1 0 powered_rail east_west true
+rail 1 1 0 powered_rail east_west true
+rail 2 1 0 powered_rail east_west true
+rail 3 1 0 powered_rail east_west true
+rail 4 1 0 powered_rail east_west true
+rail 5 1 0 powered_rail east_west true
+rail 6 1 0 powered_rail east_west true
+rail 7 1 0 powered_rail east_west true
+rail 8 1 0 powered_rail east_west true
+solid -1 1 0
+tick 1 0.7 1.1 0.5 0.2 0.0 0.0 0.0 -0.0 true true
+tick 2 0.955 1.1 0.5 0.255 0.0 0.0 0.0 -0.0 true true
+tick 3 1.263625 1.1 0.5 0.308625 0.0 0.0 0.0 -0.0 true true
+tick 4 1.624534375 1.1 0.5 0.360909375 0.0 0.0 0.0 -0.0 true true
+tick 5 2.036421015625 1.1 0.5 0.41188664062499997 0.0 0.0 0.0 -0.0 true true
+tick 10 4.3364210156250005 1.1 0.5 0.46 0.0 0.0 0.0 -0.0 true true
+tick 15 6.636421015625 1.1 0.5 0.46 0.0 0.0 0.0 -0.0 true true
+tick 20 8.936421015625003 1.1 0.5 0.46 0.0 0.0 0.0 -0.0 true true
+case boost_to_the_west 8 5.5 1.0625 0.5 0.0 0.0 0.0
+rail 3 1 0 powered_rail east_west true
+rail 4 1 0 powered_rail east_west true
+rail 5 1 0 powered_rail east_west true
+solid 6 1 0
+tick 1 5.3 1.1 0.5 -0.2 0.0 0.0 0.0 0.0 false true
+tick 2 5.045 1.1 0.5 -0.255 0.0 0.0 0.0 0.0 false true
+tick 3 4.736375 1.1 0.5 -0.308625 0.0 0.0 0.0 0.0 false true
+tick 4 4.3754656249999995 1.1 0.5 -0.360909375 0.0 0.0 0.0 0.0 false true
+tick 5 3.9635789843749993 1.1 0.5 -0.41188664062499997 0.0 0.0 0.0 0.0 false true
+tick 6 3.5035789843749994 1.1 0.5 -0.46 0.0 0.0 0.0 0.0 false true
+case braking 8 0.5 1.0625 0.5 0.4 0.0 0.0
+rail -1 1 0 powered_rail east_west false
+rail 0 1 0 powered_rail east_west false
+rail 1 1 0 powered_rail east_west false
+rail 2 1 0 powered_rail east_west false
+rail 3 1 0 powered_rail east_west false
+rail 4 1 0 powered_rail east_west false
+rail 5 1 0 powered_rail east_west false
+rail 6 1 0 powered_rail east_west false
+rail 7 1 0 powered_rail east_west false
+rail 8 1 0 powered_rail east_west false
+tick 1 0.6950000000000001 1.1 0.5 0.195 0.0 0.0 0.0 -0.0 true true
+tick 2 0.7900625000000001 1.1 0.5 0.0950625 0.0 0.0 0.0 -0.0 true true
+tick 3 0.8364054687500001 1.1 0.5 0.04634296875 0.0 0.0 0.0 -0.0 true true
+tick 4 0.8589976660156251 1.1 0.5 0.022592197265625 0.0 0.0 0.0 -0.0 true true
+tick 5 0.8589976660156251 1.1 0.5 0.0 0.0 0.0 0.0 -0.0 true true
+tick 6 0.8589976660156251 1.1 0.5 0.0 0.0 0.0 0.0 -0.0 true true
+tick 7 0.8589976660156251 1.1 0.5 0.0 0.0 0.0 0.0 -0.0 true true
+tick 8 0.8589976660156251 1.1 0.5 0.0 0.0 0.0 0.0 -0.0 true true
+case one_boost_a_tick 60 0.5 1.0625 0.5 1.0 0.0 0.0
+rail -1 1 0 rail east_west
+rail 0 1 0 rail east_west
+rail 1 1 0 rail east_west
+rail 2 1 0 rail east_west
+rail 3 1 0 rail east_west
+rail 4 1 0 powered_rail east_west true
+rail 5 1 0 powered_rail east_west true
+rail 6 1 0 rail east_west
+rail 7 1 0 rail east_west
+rail 8 1 0 rail east_west
+rail 9 1 0 rail east_west
+rail 10 1 0 rail east_west
+rail 11 1 0 rail east_west
+rail 12 1 0 rail east_west
+rail 13 1 0 rail east_west
+rail 14 1 0 rail east_west
+rail 15 1 0 rail east_west
+rail 16 1 0 rail east_west
+rail 17 1 0 rail east_west
+rail 18 1 0 rail east_west
+rail 19 1 0 rail east_west
+rail 20 1 0 rail east_west
+rail 21 1 0 rail east_west
+rail 22 1 0 rail east_west
+rail 23 1 0 rail east_west
+rail 24 1 0 rail east_west
+rail 25 1 0 rail east_west
+rail 26 1 0 rail east_west
+rail 27 1 0 rail east_west
+rail 28 1 0 rail east_west
+rail 29 1 0 rail east_west
+rail 30 1 0 rail east_west
+tick 1 1.475 1.1 0.5 0.975 0.0 0.0 0.0 -0.0 true true
+tick 2 2.425625 1.1 0.5 0.9506249999999999 0.0 0.0 0.0 -0.0 true true
+tick 3 3.352484375 1.1 0.5 0.9268593749999999 0.0 0.0 0.0 -0.0 true true
+tick 4 4.316172265624999 1.1 0.5 0.9636878906249999 0.0 0.0 0.0 -0.0 true true
+tick 5 5.315767958984374 1.1 0.5 0.9995956933593748 0.0 0.0 0.0 -0.0 true true
+tick 6 6.350373760009765 1.1 0.5 1.0346058010253905 0.0 0.0 0.0 -0.0 true true
+case one_brake_a_tick 100 0.5 1.0625 0.5 4.5 0.0 0.0
+rail -1 1 0 rail east_west
+rail 0 1 0 rail east_west
+rail 1 1 0 rail east_west
+rail 2 1 0 rail east_west
+rail 3 1 0 powered_rail east_west false
+rail 4 1 0 powered_rail east_west false
+rail 5 1 0 powered_rail east_west false
+rail 6 1 0 powered_rail east_west false
+rail 7 1 0 rail east_west
+rail 8 1 0 rail east_west
+rail 9 1 0 rail east_west
+rail 10 1 0 rail east_west
+rail 11 1 0 rail east_west
+rail 12 1 0 rail east_west
+rail 13 1 0 rail east_west
+rail 14 1 0 rail east_west
+rail 15 1 0 rail east_west
+rail 16 1 0 rail east_west
+rail 17 1 0 rail east_west
+rail 18 1 0 rail east_west
+rail 19 1 0 rail east_west
+rail 20 1 0 rail east_west
+tick 1 3.0000099999997474 1.1 0.5 2.19375 0.0 0.0 0.0 -0.0 true true
+tick 2 4.069463124999747 1.1 0.5 1.0694531250000001 0.0 0.0 0.0 -0.0 true true
+tick 3 4.590821523437247 1.1 0.5 0.5213583984375001 0.0 0.0 0.0 -0.0 true true
+case off_the_end 20 1.5 1.0625 0.5 2.0 0.0 0.0
+rail 0 1 0 rail east_west
+rail 1 1 0 rail east_west
+rail 2 1 0 rail east_west
+tick 1 2.5 1.1 0.5 1.0 0.0 0.0 0.0 -0.0 true true
+tick 2 3.9750099999997475 1.1 0.5 0.9262499883770943 0.0 0.0 0.0 -0.0 true false
+tick 3 4.901259988376841 1.06 0.5 0.8799374779164792 -0.037999999523162846 0.0 0.0 2.4727783 true false
+tick 4 5.781197466293321 0.9820000004768372 0.5 0.8359405935309832 -0.07409999861717226 0.0 0.0 5.065613 true false

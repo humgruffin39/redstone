@@ -190,6 +190,9 @@ impl Sim {
             for y in cell(area[1] - EPS) - 1..=cell(area[4] + EPS) + 1 {
                 for x in cell(area[0] - EPS) - 1..=cell(area[3] + EPS) + 1 {
                     let p = Pos::new(x, y, z);
+                    if ctx.ignored.contains(&Some(p)) {
+                        continue;
+                    }
                     let s = self.get(p);
                     let (fx, fy, fz) = (x as f64, y as f64, z as f64);
                     let boxes = self.collision_boxes(s, p, ctx);

@@ -332,9 +332,14 @@ impl Sim {
         for j in found {
             let e = &self.entities[j];
             let shulker = matches!(&e.kind, EntityKind::Living(l) if l.id == "minecraft:shulker");
+            let new_cart = self.rules.minecart_improvements && matches!(e.kind, EntityKind::Minecart(_));
             if !shulker && !e.no_physics {
                 // `move(MoverType.SHULKER, ...)`.
-                self.entity_move(j, delta);
+                if new_cart {
+                    self.minecart_move(j, delta, false);
+                } else {
+                    self.entity_move(j, delta);
+                }
             }
         }
     }

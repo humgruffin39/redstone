@@ -283,6 +283,8 @@ impl Settings {
 pub struct GameData {
     pub mods: Vec<(String, String)>,
     pub redstone_experiments: bool,
+    /// Whether the world has the `minecart_improvements` feature; false in data that does not say.
+    pub minecart_improvements: bool,
     pub settings: Settings,
     pub blocks: Vec<BlockInfo>,
     pub states: Vec<StateInfo>,
@@ -381,6 +383,8 @@ pub struct TreeGrower {
 struct RawData {
     mods: Vec<(String, String)>,
     redstone_experiments: bool,
+    #[serde(default)]
+    minecart_improvements: bool,
     #[serde(default)]
     settings: Settings,
     blocks: Vec<RawBlock>,
@@ -628,6 +632,7 @@ impl GameData {
         Ok(GameData {
             mods: raw.mods,
             redstone_experiments: raw.redstone_experiments,
+            minecart_improvements: raw.minecart_improvements,
             settings: raw.settings,
             blocks,
             states,
@@ -794,6 +799,7 @@ mod tests {
             "items": [["minecraft:book", 64, "", false, true, [], "", "", null]]}"#;
         let d = GameData::from_json(old).unwrap();
         assert!(d.enchantments.is_empty());
+        assert!(!d.minecart_improvements);
         assert_eq!(d.item("minecraft:book").unwrap().enchantable, 0);
         assert!(d.registry_tag("minecraft:instrument", "#minecraft:goat_horns").is_empty());
         assert!(d.sulfur_cube_archetypes.is_empty());
@@ -801,7 +807,7 @@ mod tests {
         assert_eq!(d.items[0].name, None);
         assert!(!d.has_component_defaults("minecraft:repairable"));
 
-        let new = r##"{"mods": [], "redstone_experiments": false, "blocks": [],
+        let new = r##"{"mods": [], "redstone_experiments": false, "minecart_improvements": true, "blocks": [],
             "items": [["minecraft:book", 64, "", false, true, [], "", "", null, [], null, 0, null, 1],
                 ["minecraft:mace", 1, "", false, true, [], "", "", null, [], null, 500, null, 15, null,
                     {"minecraft:repairable": {"items": "minecraft:breeze_rod"}}, "Mace"]],
@@ -816,6 +822,7 @@ mod tests {
             "registry_tags": {"minecraft:enchantment": {"minecraft:treasure": ["minecraft:mending"]},
                 "minecraft:instrument": {"minecraft:goat_horns": ["minecraft:ponder_goat_horn", "minecraft:sing_goat_horn"]}}}"##;
         let d = GameData::from_json(new).unwrap();
+        assert!(d.minecart_improvements);
         assert_eq!(d.item("minecraft:book").unwrap().enchantable, 1);
         let ids: Vec<&str> = d.sulfur_cube_archetypes.iter().map(|(id, _)| id.as_str()).collect();
         assert_eq!(ids, ["minecraft:sticky", "minecraft:light"]);

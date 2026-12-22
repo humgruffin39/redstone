@@ -1,11 +1,12 @@
-//! Minecarts: `AbstractMinecart` moving the way the game moves it unless the
-//! `minecart_improvements` experiment is on (`OldMinecartBehavior`), and its subclasses: the
+//! Minecarts: `AbstractMinecart` with the way it moves (`OldMinecartBehavior` here, and
+//! `NewMinecartBehavior`, for worlds with the `minecart_improvements` experiment, in
+//! [`improved`]), and its subclasses: the
 //! plain minecart, chest and hopper minecarts (`AbstractMinecartContainer`, `MinecartHopper`),
 //! the furnace minecart, the TNT minecart, the spawner minecart and the command block minecart.
 //! Also how they are put on rails (`MinecartItem.useOn`, `MinecartDispenseItemBehavior`) and what
 //! detector rails read of them.
-//!
-//! The `minecart_improvements` experiment (`NewMinecartBehavior`) is not simulated.
+
+mod improved;
 
 use crate::Sim;
 use crate::blocks::P;
@@ -455,9 +456,17 @@ impl Sim {
         let shape = self.shape_or_north_south(s);
         let offset = if is_slope(&shape) { 0.5 } else { 0.0 };
         let at = [pos.x as f64 + 0.5, pos.y as f64 + 0.0625 + offset, pos.z as f64 + 0.5];
-        // The check for minecarts already there is only made with the experiment on.
         let i = self.create_minecart(kind, at);
         self.apply_stack_config(i, held);
+        if self.rules.minecart_improvements {
+            self.adjust_to_rails_here(i);
+            let b = self.entities[i].aabb();
+            if self.entities_in(&b, |e| matches!(e.kind, EntityKind::Minecart(_))).iter().any(|&j| j != i) {
+                // The game finds the other minecart before it adds this one.
+                self.entities.pop();
+                return false;
+            }
+        }
         true
     }
 
@@ -487,6 +496,9 @@ impl Sim {
         };
         let i = self.create_minecart(kind, [x, y + y_offset, z]);
         self.apply_stack_config(i, st);
+        if self.rules.minecart_improvements {
+            self.adjust_to_rails_here(i);
+        }
         true
     }
 
@@ -556,7 +568,11 @@ impl Sim {
         if !self.entities[i].alive {
             return false;
         }
-        self.old_behavior_tick(i);
+        if self.rules.minecart_improvements {
+            self.new_behavior_tick(i);
+        } else {
+            self.old_behavior_tick(i);
+        }
         // `updateFluidInteraction`, which splashes on entering water.
         self.fluid_interaction(i);
         if !self.entities[i].first_tick && self.entities[i].in_lava > 0.0 {
@@ -573,11 +589,7 @@ impl Sim {
 
     /// `OldMinecartBehavior.tick` on the server.
     fn old_behavior_tick(&mut self, i: usize) {
-        // `applyGravity`.
-        let g = self.entities[i].gravity();
-        if g != 0.0 {
-            self.entities[i].vel[1] += -g;
-        }
+        self.minecart_gravity(i);
         let pos = self.current_block_pos_or_rail_below(i);
         let state = self.get(pos);
         let on_rails = self.is_rail(state);
@@ -611,11 +623,25 @@ impl Sim {
         self.push_and_pickup_entities(i);
     }
 
+    /// `Entity.applyGravity`.
+    fn minecart_gravity(&mut self, i: usize) {
+        let g = self.entities[i].gravity();
+        if g != 0.0 {
+            self.entities[i].vel[1] += -g;
+        }
+    }
+
     /// `AbstractMinecart.getCurrentBlockPosOrRailBelow`.
     fn current_block_pos_or_rail_below(&self, i: usize) -> Pos {
         let p = self.entities[i].pos;
         let (x, mut y, z) = (cell(p[0]), cell(p[1]), cell(p[2]));
-        if self.rails_tag(self.get(Pos::new(x, y - 1, z))) {
+        if self.rules.minecart_improvements {
+            // Only a minecart about as low as one sits on a rail takes the block below for its.
+            let low = cell(p[1] - 0.1 - 1.0e-5f32 as f64);
+            if self.rails_tag(self.get(Pos::new(x, low, z))) {
+                y = low;
+            }
+        } else if self.rails_tag(self.get(Pos::new(x, y - 1, z))) {
             y -= 1;
         }
         Pos::new(x, y, z)
@@ -624,7 +650,13 @@ impl Sim {
     /// `getMaxSpeed`: the furnace minecart's is lower.
     fn cart_max_speed(&self, i: usize) -> f64 {
         let water = self.is_in_water(i);
-        let base = if water { 0.2 } else { 0.4 };
+        let base = if self.rules.minecart_improvements {
+            self.rules.max_minecart_speed as f64 * if water { 0.5 } else { 1.0 } / 20.0
+        } else if water {
+            0.2
+        } else {
+            0.4
+        };
         if self.cart(i).kind.is_furnace() { if water { base * 0.75 } else { base * 0.5 } } else { base }
     }
 
@@ -633,10 +665,11 @@ impl Sim {
         let water = self.is_in_water(i);
         let vehicle = !self.entities[i].passengers.is_empty();
         let kind = self.cart(i).kind;
+        let alone = if self.rules.minecart_improvements { 0.975 } else { 0.96 };
         let base = |v: [f64; 3]| {
             // `AbstractMinecart.applyNaturalSlowdown`, slowing less with a rider
             // (`getSlowdownFactor`).
-            let f = if vehicle { 0.997 } else { 0.96 };
+            let f = if vehicle { 0.997 } else { alone };
             let n = [v[0] * f, v[1] * 0.0, v[2] * f];
             let w = 0.95f32 as f64;
             if water { [n[0] * w, n[1] * w, n[2] * w] } else { n }
@@ -671,16 +704,20 @@ impl Sim {
         }
     }
 
-    /// `AbstractMinecart.move` without the experiment: `Entity.move`, then the blocks it is in
-    /// act on it.
-    fn minecart_move(&mut self, i: usize, delta: [f64; 3]) {
-        self.entity_move(i, delta);
-        self.minecart_moved(i);
+    /// `AbstractMinecart.move`, by itself or, with `piston`, pushed by a moving block: without
+    /// the experiment `Entity.move`, then the blocks it is in act on it.
+    pub(crate) fn minecart_move(&mut self, i: usize, delta: [f64; 3], piston: bool) {
+        if self.rules.minecart_improvements {
+            self.new_minecart_move(i, delta, piston);
+        } else {
+            self.entity_move_by(i, delta, piston);
+            self.minecart_moved(i);
+        }
     }
 
     /// `AbstractMinecart.applyEffectsFromBlocks()` without the experiment: only the blocks where
     /// the minecart is now act on it, and its recorded moves are forgotten.
-    pub(crate) fn minecart_moved(&mut self, i: usize) {
+    fn minecart_moved(&mut self, i: usize) {
         let at = self.entities[i].pos;
         self.apply_effects_between(i, at, at);
         self.entities[i].moves.clear();
@@ -762,7 +799,7 @@ impl Sim {
         let scale = if self.entities[i].passengers.is_empty() { 1.0 } else { 0.75 };
         let max = self.cart_max_speed(i);
         let m = self.entities[i].vel;
-        self.minecart_move(i, [clamp(scale * m[0], -max, max), 0.0, clamp(scale * m[2], -max, max)]);
+        self.minecart_move(i, [clamp(scale * m[0], -max, max), 0.0, clamp(scale * m[2], -max, max)], false);
         let p = self.entities[i].pos;
         let (fx, fz) = (cell(p[0]) - pos.x, cell(p[2]) - pos.z);
         if e0[1] != 0 && fx == e0[0] && fz == e0[2] {
@@ -865,7 +902,7 @@ impl Sim {
             v = [v[0] * 0.5, v[1] * 0.5, v[2] * 0.5];
         }
         self.entities[i].vel = v;
-        self.minecart_move(i, v);
+        self.minecart_move(i, v, false);
         if !self.entities[i].on_ground {
             // `getAirDrag`.
             let d = 0.95f32 as f64;
@@ -976,15 +1013,15 @@ impl Sim {
         }
     }
 
-    /// `AbstractMinecart.pushOtherMinecart` without the experiment: only a minecart facing the
-    /// other along its length is pushed, and a furnace minecart takes the lead.
+    /// `AbstractMinecart.pushOtherMinecart`: a furnace minecart takes the lead. Without the
+    /// experiment only a minecart facing the other along its length is pushed.
     fn push_other_minecart(&mut self, this: usize, other: usize, xa: f64, za: f64) {
         let (t, o) = (self.entities[this].pos, self.entities[other].pos);
         let dir = normalize([o[0] - t[0], 0.0, o[2] - t[2]]);
         let yaw = self.cart(this).y_rot * (std::f64::consts::PI / 180.0) as f32;
         let facing = normalize([crate::placing::cos(yaw as f64) as f64, 0.0, crate::placing::sin(yaw as f64) as f64]);
         let dot = (dir[0] * facing[0] + dir[1] * facing[1] + dir[2] * facing[2]).abs();
-        if dot < 0.8f32 as f64 {
+        if dot < 0.8f32 as f64 && !self.rules.minecart_improvements {
             return;
         }
         let m = self.entities[this].vel;

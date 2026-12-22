@@ -25,6 +25,8 @@ pub(crate) struct Node {
     pub(crate) reads: Reads,
     /// The permission level `requires` asks for.
     level: u8,
+    /// When the game leaves the node out of some worlds, whether this one has it.
+    present: Option<Arc<dyn Fn(&Sim) -> bool + Send + Sync>>,
     children: Vec<NodeId>,
     run: Option<Run>,
     redirect: Option<NodeId>,
@@ -108,6 +110,7 @@ impl Tree {
             name,
             reads,
             level: 0,
+            present: None,
             children: Vec::new(),
             run: None,
             redirect: None,
@@ -146,6 +149,11 @@ impl Tree {
     /// `requires(Commands.hasPermission(level))` of a node that is no command itself.
     pub(crate) fn requires(&mut self, node: NodeId, level: u8) {
         self.nodes[node].level = level;
+    }
+
+    /// Leaves a node out of the worlds `present` turns down.
+    pub(crate) fn only_if(&mut self, node: NodeId, present: impl Fn(&Sim) -> bool + Send + Sync + 'static) {
+        self.nodes[node].present = Some(Arc::new(present));
     }
 
     pub(crate) fn runs(
@@ -217,7 +225,7 @@ impl Tree {
         let mut potentials: Vec<Parse> = Vec::new();
         for id in self.relevant(node, reader) {
             let child = &self.nodes[id];
-            if so_far.source.level < child.level {
+            if so_far.source.level < child.level || child.present.as_ref().is_some_and(|here| !here(sim)) {
                 continue;
             }
             let (mut context, mut reader) = (so_far.clone(), reader.clone());
