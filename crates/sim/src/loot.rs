@@ -159,13 +159,13 @@ pub(crate) fn component(st: &Stack, key: &str) -> Option<Nbt> {
 }
 
 /// `DyeColor.getTextureDiffuseColor`, in `DyeColor.VALUES` order.
-const DYE_DIFFUSE: [i32; 16] = [
+pub(crate) const DYE_DIFFUSE: [i32; 16] = [
     16383998, 16351261, 13061821, 3847130, 16701501, 8439583, 15961002, 4673362, 10329495, 1481884, 8991416, 3949738,
     8606770, 6192150, 11546150, 1908001,
 ];
 
 /// `DyedItemColor.applyDyes`: the colors averaged, scaled back to their average brightness.
-fn apply_dyes(current: Option<i32>, dyes: &[i32]) -> i32 {
+pub(crate) fn apply_dyes(current: Option<i32>, dyes: &[i32]) -> i32 {
     let (mut r_total, mut g_total, mut b_total, mut intensity, mut n) = (0i32, 0i32, 0i32, 0i32, 0i32);
     for c in current.into_iter().chain(dyes.iter().copied()) {
         let (r, g, b) = ((c >> 16) & 255, (c >> 8) & 255, c & 255);
@@ -213,6 +213,7 @@ pub(crate) fn set_component(st: &mut Stack, key: &str, v: Nbt) {
     {
         st.max = n.max(1) as u32;
     }
+    m.remove(&format!("!{key}"));
     m.insert(key.to_string(), v);
     st.components = Some(to_snbt(&Nbt::Compound(m)));
 }
@@ -1772,15 +1773,11 @@ impl Sim {
                 };
                 let mut sherds = Vec::new();
                 for side in ["left", "back", "front", "right"] {
-                    let (id, count) = match sides.get(side) {
-                        Some(Nbt::String(id)) => (id.clone(), 1),
-                        Some(Nbt::Compound(c)) => match c.get("id") {
-                            Some(Nbt::String(id)) => (id.clone(), c.get("count").and_then(nbt_int).unwrap_or(1)),
-                            _ => continue,
-                        },
-                        _ => continue,
-                    };
-                    sherds.push(self.loot_stack(&id, count));
+                    sherds.extend(match sides.get(side) {
+                        Some(Nbt::String(id)) => Some(self.loot_stack(id, 1)),
+                        Some(of) => self.stack_from_nbt(of),
+                        None => None,
+                    });
                 }
                 params.dynamic.push(("minecraft:sherds", sherds));
             }

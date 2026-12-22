@@ -284,7 +284,7 @@ impl Sim {
         let menu = if furnace { 0..3 } else { 1..inputs.len() + 1 };
         menu.filter_map(|n| self.menu_item(i, n)).filter(|st| furnace || usable(st)).for_each(|st| there.count(&st));
         let matches = match crafting {
-            Some(r) => self.menu_grid(i).is_some_and(|g| data.crafts(r, &g)),
+            Some(r) => self.menu_grid(i).is_some_and(|g| self.recipe_matches(r, &g).unwrap_or(true)),
             None => self.menu_item(i, 0).is_some_and(|st| data.takes(&placement.ingredients[0], &st.item)),
         };
         let placed = if there.pick(&data, &placement.ingredients, 1).is_none() {
@@ -294,7 +294,8 @@ impl Sim {
             self.recipe_place(i, &placement, grid, &inputs, &there, matches, most)
         };
         if !furnace {
-            self.menu_grid_changed(i);
+            // `finishPlacingRecipe`.
+            self.show_crafted(i, crafting.map(|r| r.id.as_str()));
         }
         placed
     }

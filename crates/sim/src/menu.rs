@@ -1174,42 +1174,51 @@ impl Sim {
         Some(grid_cells(&items))
     }
 
-    /// `CraftingMenu.slotChangedCraftingGrid`.
     fn crafting_grid_changed(&mut self, i: usize) {
+        self.show_crafted(i, None);
+    }
+
+    /// `CraftingMenu.slotChangedCraftingGrid`, with the recipe just placed as a hint.
+    pub(crate) fn show_crafted(&mut self, i: usize, hint: Option<&str>) {
         let Some(grid) = self.menu_grid(i) else { return };
-        let mut result = self.craft_result(&grid).unwrap_or_else(|why| {
+        // `RecipeManager.getRecipeFor`: the recipe hinted at comes before the first that matches.
+        let hinted = hint.and_then(|id| self.p.data.recipes.iter().position(|r| r.id == id));
+        let hinted = hinted.filter(|&k| self.recipe_matches(&self.p.data.recipes[k], &grid) == Ok(true));
+        let made = match hinted {
+            Some(k) => Ok(self.assemble(k, &grid).map(|st| (k, st))),
+            None => self.craft(&grid),
+        };
+        let mut made = made.unwrap_or_else(|why| {
             self.note(self.entities[i].block_pos(), why);
             None
         });
-        if result.is_some()
-            && let Some(recipe) = self.recipe_of(&grid)
+        if let Some((k, _)) = made
+            && let recipe = self.p.data.recipes[k].id.clone()
             && self.recipe_withheld(i, &recipe)
         {
-            result = None;
+            made = None;
         }
-        self.set_menu_result(i, result);
-    }
-
-    /// The recipe a crafting grid is made by, but for the extending of a map, which is special.
-    fn recipe_of(&self, grid: &Grid) -> Option<String> {
-        self.p.data.craft(grid).ok().flatten().map(|c| c.recipe)
+        self.set_menu_result(i, made.map(|m| m.1));
     }
 
     /// `ResultSlot.onTake`: the recipe used is learnt (`awardUsedRecipes`), one of each ingredient
     /// is used, and what it leaves behind stays in its slot, joins the inventory or is thrown.
     fn crafting_result_taken(&mut self, i: usize) {
         let Some(grid) = self.menu_grid(i) else { return };
-        if let Some(recipe) = self.recipe_of(&grid) {
-            let uid = self.entities[i].uid;
+        let mut remaining = Grid::default();
+        if let Ok(Some(k)) = self.crafting_recipe(&grid) {
+            remaining = self.remaining_items(k, &grid);
+            let (uid, recipe) = (self.entities[i].uid, self.p.data.recipes[k].id.clone());
             self.change_recipes(uid, &[recipe], true);
         }
         let w = self.menu(i).map_or(3, Menu::grid_width);
         for (k, cell) in grid.iter().enumerate() {
-            let Some(cell) = cell else { continue };
+            if cell.is_none() {
+                continue;
+            }
             let n = 1 + k / 3 * w + k % 3;
             self.slot_remove(i, n, 1);
-            let Some(left) = self.p.data.item(&cell.item).and_then(|it| it.remainder.clone()) else { continue };
-            let mut left = Stack { count: 1, ..self.held(&left) };
+            let Some(mut left) = remaining[k].take() else { continue };
             match self.menu_item(i, n) {
                 None => self.slot_set(i, n, Some(left)),
                 Some(there) if same_item_same_components(&there, &left) => {

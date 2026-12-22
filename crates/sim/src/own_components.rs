@@ -4,7 +4,8 @@
 
 use crate::Sim;
 use crate::component_check::{empty_default, same};
-use crate::loot::{nbt_int, short};
+use crate::living::component_removed;
+use crate::loot::{component, nbt_int, short};
 use crate::world::Stack;
 use rdk_core::brewing::json_to_nbt;
 use rdk_core::nbt::{Nbt, from_snbt, to_snbt};
@@ -67,6 +68,16 @@ fn alike(key: &str, a: &Nbt, b: &Nbt) -> bool {
     let Ok(Nbt::Compound(defaults)) = from_snbt(field_defaults(short(key))) else { return same(&plain(a), &plain(b)) };
     let read = |v: &Nbt| {
         let mut v = plain(v);
+        if let ("pot_decorations", Nbt::Compound(sides)) = (short(key), &mut v) {
+            // `ItemStackTemplate.CODEC` takes the item alone as well.
+            for side in sides.values_mut() {
+                if let Nbt::Compound(m) = side
+                    && let (1, Some(id)) = (m.len(), m.remove("id"))
+                {
+                    *side = id;
+                }
+            }
+        }
         if let Nbt::Compound(m) = &mut v {
             m.retain(|k, v| defaults.get(k).is_none_or(|d| !close(d, v)));
         }
@@ -135,6 +146,17 @@ impl Sim {
     /// Whether the item has a component `key` of its own, or may have.
     pub(crate) fn has_own_component(&self, item: &str, key: &str) -> bool {
         !matches!(self.own_value(item, key), Own::Nothing)
+    }
+
+    /// `ItemStack.get(component)`: the stack's own, else its item's, as far as the simulator knows.
+    pub(crate) fn whole_component(&self, st: &Stack, key: &str) -> Option<Nbt> {
+        if let Some(v) = component(st, key) {
+            return Some(v);
+        }
+        match self.own_value(&st.item, key) {
+            Own::Value(v) if !component_removed(st, key) => Some(v),
+            _ => None,
+        }
     }
 
     /// `PatchedDataComponentMap.fromPatch`: takes out of `patch` what changes nothing.

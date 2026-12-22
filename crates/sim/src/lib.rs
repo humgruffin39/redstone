@@ -30,6 +30,7 @@ mod commands;
 mod custom_spawners;
 mod container;
 mod cook;
+mod crafting;
 mod steer;
 mod tripwire;
 pub mod coverage;
@@ -230,6 +231,9 @@ pub struct Note {
     pub block: String,
     pub what: String,
     pub kind: NoteKind,
+    /// The tick it came up in, counted as [`Change::tick`] is.
+    #[serde(skip)]
+    pub tick: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
@@ -596,6 +600,7 @@ pub struct Sim {
     pub(crate) departed: Vec<portal::Departure>,
     /// The maps drawn (`MapItemSavedData`).
     pub(crate) maps: maps::Maps,
+    pub(crate) recipe_cache: crafting::RecipeCache,
     /// What natural spawning keeps, and the structures it asks for.
     pub(crate) natural: natural_spawner::Natural,
     pub(crate) custom_spawners: custom_spawners::CustomSpawners,
@@ -696,6 +701,7 @@ impl Sim {
             dragon_fight,
             departed: Vec::new(),
             maps: maps::Maps::default(),
+            recipe_cache: Default::default(),
             natural: Default::default(),
             custom_spawners: Default::default(),
             bells: Default::default(),
@@ -848,7 +854,8 @@ impl Sim {
         let pos = self.natural.notes_at.unwrap_or(pos);
         if self.note_set.insert((pos, what.clone())) {
             let block = self.p.info(self.world.get(pos)).id.trim_start_matches("minecraft:").to_string();
-            self.notes.push(Note { pos, block, what, kind });
+            let tick = if self.phase == Phase::Action { self.ran } else { self.ran + 1 };
+            self.notes.push(Note { pos, block, what, kind, tick });
         }
     }
 

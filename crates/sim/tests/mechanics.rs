@@ -838,7 +838,7 @@ fn a_crafter_makes_rockets_of_paper_gunpowder_and_stars() {
 }
 
 #[test]
-fn a_crafter_knows_when_no_special_recipe_can_match() {
+fn a_crafter_dyes_boots_but_not_dye() {
     let mut t = T::new(Wires::Vanilla);
     t.place((0, 1, 0), "crafter[orientation=east_up]");
     let tag = rdk_core::nbt::from_snbt(
@@ -858,8 +858,9 @@ fn a_crafter_knows_when_no_special_recipe_can_match() {
     }
     t.sim.run(5);
     let notes: Vec<String> = t.sim.notes().iter().map(|n| format!("{:?} {}", n.pos, n.what)).collect();
-    assert!(!notes.iter().any(|n| n.starts_with("[0, 1, 0]")), "{notes:?}");
-    assert!(notes.iter().any(|n| n.contains("leather_boots_dyed may craft this")), "{notes:?}");
+    assert!(!notes.iter().any(|n| n.contains("craft")), "{notes:?}");
+    assert_eq!(t.prop((2, 1, 0), "crafting"), "true");
+    assert_eq!(t.prop((0, 1, 0), "crafting"), "false");
 }
 
 #[test]

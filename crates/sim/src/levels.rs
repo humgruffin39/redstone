@@ -309,6 +309,7 @@ impl Sim {
         swap(&mut self.scoreboard.forgotten, &mut o.scoreboard.forgotten);
         swap(&mut self.structures, &mut o.structures);
         swap(&mut self.maps, &mut o.maps);
+        swap(&mut self.recipe_cache, &mut o.recipe_cache);
         swap(&mut self.nodes, &mut o.nodes);
         swap(&mut self.forgotten, &mut o.forgotten);
         swap(&mut self.ctx, &mut o.ctx);

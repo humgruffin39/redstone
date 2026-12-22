@@ -6,16 +6,12 @@ use crate::Sim;
 use crate::blocks::P;
 use crate::kept::Kept;
 use crate::level::flag;
-use crate::loot::{component, set_component};
 use crate::meter::Work;
 use crate::vibration::{Context, GameEvent, Source};
 use crate::world::{Data, Inventory, Stack};
 use rdk_core::data::StateId;
-use rdk_core::nbt::Nbt;
-use rdk_core::recipes::RecipeKind;
 use rdk_core::{Dir, Pos};
 use std::borrow::Cow;
-use std::collections::HashMap;
 
 /// The slot rules of a container block entity.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -61,13 +57,10 @@ fn bone_meal() -> &'static Stack {
 }
 
 /// The cells of a three by three crafting grid.
-pub(crate) type Grid = [Option<rdk_core::recipes::Cell>; 9];
+pub(crate) type Grid = [Option<Stack>; 9];
 
 pub(crate) fn grid_cells(items: &[Option<Stack>]) -> Grid {
-    std::array::from_fn(|i| {
-        let st = items.get(i).cloned().flatten()?;
-        Some(rdk_core::recipes::Cell { item: st.item, components: st.components })
-    })
+    std::array::from_fn(|i| items.get(i).cloned().flatten())
 }
 
 fn slot_rules(c: Cont) -> Rules {
@@ -723,29 +716,30 @@ impl Sim {
     pub(crate) fn crafter_fire(&mut self, s: StateId, pos: Pos) {
         let Some(inv) = self.inv(pos) else { return };
         let grid = grid_cells(&inv.items);
-        let result = match self.craft_result(&grid) {
-            Ok(Some(mut st)) => {
-                // `ItemStack.onCraftedBySystem`.
-                self.map_crafted(&mut st);
-                st
-            }
+        let recipe = match self.crafter_recipe(&grid) {
+            Ok(Some(recipe)) => recipe,
             Ok(None) => return,
             Err(why) => {
                 self.note(pos, why);
                 return;
             }
         };
+        let Some(mut result) = self.assemble(recipe, &grid) else { return };
         if let Some(inv) = self.inv_mut(pos) {
             inv.crafting_ticks = 6;
         }
         self.set_block(pos, self.p.with_flag(s, P::Crafting, true), flag::CLIENTS);
         let front = rdk_core::Dir::parse(self.p.text(s, P::Orientation).split('_').next().unwrap_or("north"))
             .unwrap_or(Dir::North);
+        // `ItemStack.onCraftedBySystem`.
+        let map = Self::map_id(&result);
+        self.map_crafted(&mut result);
+        if Self::map_id(&result) != map {
+            self.note(pos, "makes a new map, whose id hangs on the maps the world has saved");
+        }
         self.crafter_dispense(pos, front, result);
-        for cell in grid.iter().flatten() {
-            let Some(rem) = self.p.data.item(&cell.item).and_then(|i| i.remainder.clone()) else { continue };
-            let max = self.p.data.item(&rem).map_or(64, |i| i.max_stack);
-            self.crafter_dispense(pos, front, Stack { item: rem, count: 1, max, components: None });
+        for left in self.remaining_items(recipe, &grid).into_iter().flatten() {
+            self.crafter_dispense(pos, front, left);
         }
         if let Some(inv) = self.inv_mut(pos) {
             for slot in inv.items.iter_mut() {
@@ -760,64 +754,9 @@ impl Sim {
         self.be_changed(pos);
     }
 
-    /// What the nine cells of a grid make, or why the simulator cannot tell.
-    pub(crate) fn craft_result(&self, grid: &Grid) -> Result<Option<Stack>, String> {
-        if let Some(map) = self.map_extending(grid) {
-            return Ok(map);
-        }
-        let crafted = match self.p.data.craft(grid) {
-            Ok(Some(crafted)) => crafted,
-            Ok(None) => return Ok(None),
-            Err(why) => return self.firework_rocket(grid).map(Some).ok_or(why),
-        };
-        let max = self.p.data.item(&crafted.item).map_or(64, |i| i.max_stack);
-        let components = crafted.keep_components_of.and_then(|i| grid[i].as_ref().and_then(|c| c.components.clone()));
-        Ok(Some(self.settle_stack(Stack { item: crafted.item, count: crafted.count, max, components })))
-    }
-
-    /// `FireworkRocketRecipe`: rockets that fly for as long as there is fuel and carry the
-    /// explosions of the stars, in the order of the grid. `None` when the grid is none of it. No
-    /// other recipe with code of its own takes a grid that this one takes.
-    fn firework_rocket(&self, grid: &Grid) -> Option<Stack> {
-        let (fields, item, count) = self.p.data.recipes.iter().find_map(|r| match &r.kind {
-            RecipeKind::Special(ty, v) if ty == "crafting_special_firework_rocket" && !r.result_components => {
-                Some((v, r.result.as_ref()?, r.count))
-            }
-            _ => None,
-        })?;
-        let (mut shells, mut fuel, mut explosions) = (0, 0i8, Vec::new());
-        for cell in grid.iter().flatten() {
-            let mut st = self.stack_of(&cell.item);
-            let is = |field: &str| fields.get(field).is_some_and(|wanted| self.stack_is(&st, wanted));
-            if is("shell") {
-                shells += 1;
-            } else if is("fuel") {
-                fuel += 1;
-            } else if is("star") {
-                st.components = cell.components.clone();
-                explosions.extend(component(&st, "minecraft:firework_explosion"));
-            } else {
-                return None;
-            }
-        }
-        if shells != 1 || !(1..=3).contains(&fuel) {
-            return None;
-        }
-        let mut st = Stack { count, ..self.stack_of(item) };
-        // One flight without explosions is what a rocket has by itself.
-        if fuel != 1 || !explosions.is_empty() {
-            let mut fireworks = HashMap::from([("flight_duration".to_string(), Nbt::Byte(fuel))]);
-            if !explosions.is_empty() {
-                fireworks.insert("explosions".into(), Nbt::List(explosions));
-            }
-            set_component(&mut st, "minecraft:fireworks", Nbt::Compound(fireworks));
-        }
-        Some(st)
-    }
-
     /// `CrafterMenu.refreshRecipeResult`: what the crafter at `pos` would make now.
     pub(crate) fn crafter_result(&self, pos: Pos) -> Option<Stack> {
-        self.craft_result(&grid_cells(&self.inv(pos)?.items)).ok().flatten()
+        self.crafter_shows(&grid_cells(&self.inv(pos)?.items))
     }
 
     /// `CrafterBlock.dispenseItem`: into the container in front, one at a time into a crafter, or

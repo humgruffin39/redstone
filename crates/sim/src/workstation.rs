@@ -4,6 +4,7 @@
 
 use crate::Sim;
 use crate::enchant::{Rng, enchantments_in, set_enchantment_levels, upgrade_enchantments};
+use crate::living::component_removed;
 use crate::loot::{component, remove_component, set_component};
 use crate::menu::Kind;
 use crate::mob::equipment::damageable;
@@ -690,7 +691,7 @@ impl Sim {
         Some(self.without_enchantments(out))
     }
 
-    fn is_curse(&self, id: &str) -> bool {
+    pub(crate) fn is_curse(&self, id: &str) -> bool {
         self.p.data.enchantments.tag("minecraft:curse").iter().any(|c| c == id)
     }
 
@@ -918,9 +919,10 @@ impl Sim {
     }
 
     /// The `DYE` component: the color of a dye.
-    fn dye_of(&self, st: &Stack) -> Option<String> {
+    pub(crate) fn dye_of(&self, st: &Stack) -> Option<String> {
         match self.item_component(st, "minecraft:dye") {
             Some(Value::String(color)) => Some(color),
+            _ if component_removed(st, "minecraft:dye") => None,
             _ if self.p.data.has_component_defaults("minecraft:dye") => None,
             _ => st.item.strip_prefix("minecraft:")?.strip_suffix("_dye").map(str::to_string),
         }

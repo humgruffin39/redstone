@@ -9,10 +9,8 @@ use crate::entity::EntityKind;
 use crate::living::Slot;
 use crate::loot::{component, nbt_int, set_component};
 use crate::dimension::Dimension;
-use crate::workstation::MAP_POST_PROCESSING;
 use crate::world::Stack;
 use rdk_core::nbt::Nbt;
-use rdk_core::recipes::RecipeKind;
 use rdk_core::{Dir, Pos};
 use std::collections::{BTreeMap, HashMap};
 
@@ -265,7 +263,7 @@ impl Sim {
     }
 
     /// The id in a stack's `minecraft:map_id`.
-    fn map_id(st: &Stack) -> Option<i32> {
+    pub(crate) fn map_id(st: &Stack) -> Option<i32> {
         component(st, "minecraft:map_id").as_ref().and_then(nbt_int)
     }
 
@@ -309,35 +307,6 @@ impl Sim {
             let id = self.add_map_data(new);
             set_component(st, "minecraft:map_id", Nbt::Int(id));
         }
-    }
-
-    /// `MapExtendingRecipe`: the map in a grid of paper, a scale larger once it is taken. `None`
-    /// when the grid is none of it; the recipe data has its items.
-    pub(crate) fn map_extending(&self, grid: &crate::items::Grid) -> Option<Option<Stack>> {
-        let recipe = self.p.data.recipes.iter().find_map(|r| match &r.kind {
-            RecipeKind::Special(ty, v) if ty == "crafting_special_mapextending" => Some((v, r.result.clone())),
-            _ => None,
-        });
-        let (fields, result) = recipe?;
-        let is = |k: usize, field: &str| {
-            let cell = grid[k].as_ref()?;
-            let wanted = fields.get(field)?;
-            self.stack_is(&self.stack_of(&cell.item), wanted).then_some(cell)
-        };
-        for k in (0..9).filter(|&k| k != 4) {
-            is(k, "material")?;
-        }
-        let map = is(4, "map")?;
-        let mut st = self.stack_of(&map.item);
-        st.components = map.components.clone();
-        if self.map_data(&st).is_none_or(|d| d.scale >= 4) {
-            return Some(None);
-        }
-        if let Some(item) = result {
-            st = Stack { components: st.components, ..self.stack_of(&item) };
-        }
-        set_component(&mut st, MAP_POST_PROCESSING, Nbt::String("scale".into()));
-        Some(Some(st))
     }
 
     /// Player `i`'s `Inventory.contains(mapMatcher(stack))`.
