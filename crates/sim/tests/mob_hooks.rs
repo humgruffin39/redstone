@@ -383,9 +383,10 @@ fn a_mount_does_not_bump_into_its_rider() {
         if !rides {
             command(&mut s, "summon shulker 0.5 6 0.5 {NoAI:1b}");
         }
-        s.run(1);
+        // The rider is put on its back only after the first tick's move.
+        s.run(5);
         let y = s.entities().iter().find(|e| e.uid == ghast).unwrap().pos[1];
-        assert_eq!(y > 2.3, rides, "{y}");
+        assert_eq!(y > 3.0, rides, "{y}");
     }
 }
 
