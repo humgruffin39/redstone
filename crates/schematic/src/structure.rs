@@ -8,6 +8,10 @@ use anyhow::{Context, Result, bail};
 use rdk_core::nbt::Nbt;
 use rdk_core::{Area, Entity, Pos, Volume};
 
+/// How far from its corner a structure may have blocks. The game has no such limit, but no build
+/// comes near this and a damaged file would ask for more memory than there is.
+const FURTHEST: i32 = 2048;
+
 pub fn read(root: &Nbt) -> Result<Schematic> {
     let [x, y, z] = triple(get(root, "size")).context("no size")?;
     if x <= 0 || y <= 0 || z <= 0 {
@@ -19,12 +23,25 @@ pub fn read(root: &Nbt) -> Result<Schematic> {
         None => list(list(get(root, "palettes")).first()),
     };
     let palette = palette_tag.iter().map(state_from_compound).collect::<Result<Vec<_>>>()?;
-    let mut v = Volume::new(Area::new(Pos::new(0, 0, 0), Pos::new(x as i32 - 1, y as i32 - 1, z as i32 - 1)));
+    let pos = |b: &Nbt| {
+        let [x, y, z] = triple(get(b, "pos")).context("a block has no pos")?;
+        anyhow::Ok(Pos::new(x as i32, y as i32, z as i32))
+    };
+    // `StructureTemplate.placeInWorld` places every block listed, also those outside the size.
+    let mut area = Area::new(Pos::new(0, 0, 0), Pos::new(x as i32 - 1, y as i32 - 1, z as i32 - 1));
     for b in list(get(root, "blocks")) {
-        let [bx, by, bz] = triple(get(b, "pos")).context("a block has no pos")?;
+        let p = pos(b)?;
+        if [p.x, p.y, p.z].iter().any(|c| c.abs() > FURTHEST) {
+            bail!("a block is at {} {} {}, too far from the structure's corner", p.x, p.y, p.z);
+        }
+        area.min = Pos::new(area.min.x.min(p.x), area.min.y.min(p.y), area.min.z.min(p.z));
+        area.max = Pos::new(area.max.x.max(p.x), area.max.y.max(p.y), area.max.z.max(p.z));
+    }
+    let mut v = Volume::new(area);
+    for b in list(get(root, "blocks")) {
+        let p = pos(b)?;
         let state = int(get(b, "state")).context("a block has no state")? as usize;
         let s = palette.get(state).context("a block's state is past the palette")?;
-        let p = Pos::new(bx as i32, by as i32, bz as i32);
         v.set(p, s.clone());
         if let Some(n) = get(b, "nbt") {
             v.block_entities.insert(p, n.clone());
@@ -94,4 +111,27 @@ pub fn write(s: &Schematic) -> Nbt {
         ("blocks", Nbt::List(blocks)),
         ("entities", Nbt::List(entities)),
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blocks_outside_the_size_are_read_where_they_are() {
+        let ints = |l: [i32; 3]| Nbt::List(l.map(Nbt::Int).to_vec());
+        let file = |at: [i32; 3]| {
+            compound(vec![
+                ("size", ints([2, 1, 2])),
+                ("palette", Nbt::List(vec![compound(vec![("Name", Nbt::String("minecraft:stone".into()))])])),
+                ("blocks", Nbt::List(vec![compound(vec![("pos", ints(at)), ("state", Nbt::Int(0))])])),
+            ])
+        };
+        for at in [[2, 0, 0], [0, 3, 1], [-1, 0, 0]] {
+            let v = read(&file(at)).unwrap().volume;
+            let solid: Vec<Pos> = v.solid().map(|(p, _)| p).collect();
+            assert_eq!(solid, [Pos::new(at[0], at[1], at[2])]);
+        }
+        assert!(read(&file([i32::MAX, 0, 0])).is_err());
+    }
 }
