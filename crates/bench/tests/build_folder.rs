@@ -14,7 +14,8 @@ fn data() -> &'static Arc<GameData> {
 }
 
 /// Plans the designs in the folder `RDK_DESIGNS`, those of up to `RDK_MOST` blocks, `RDK_COUNT` of
-/// them spread over all, and tells how each went.
+/// them spread over all, and tells how each went. `RDK_ONLY` takes only paths with one of its parts,
+/// split by `|`, and `RDK_STEPS` shows the plans.
 #[test]
 #[ignore]
 fn designs_of_a_folder_are_planned() {
@@ -32,6 +33,10 @@ fn designs_of_a_folder_are_planned() {
     let (most, count) = (number("RDK_MOST", 300), number("RDK_COUNT", 40));
     let mut files = Vec::new();
     walk(std::path::Path::new(&std::env::var("RDK_DESIGNS").expect("RDK_DESIGNS names a folder")), &mut files);
+    if let Ok(only) = std::env::var("RDK_ONLY") {
+        let only: Vec<String> = only.to_lowercase().split('|').map(str::to_string).collect();
+        files.retain(|f| only.iter().any(|n| f.to_string_lossy().to_lowercase().contains(n)));
+    }
     files.sort();
     let step = (files.len() / (count * 6)).max(1);
     let (mut tried, mut clean, mut same, mut wrong) = (0, 0, 0, 0);
@@ -44,13 +49,11 @@ fn designs_of_a_folder_are_planned() {
             continue;
         }
         let v = s.volume;
-        if std::env::var("RDK_ONLY").is_ok_and(|n| !f.to_string_lossy().contains(&n)) {
-            continue;
-        }
         if !(10..=most).contains(&v.count_solid()) || v.area.volume() > 200_000 {
             continue;
         }
-        let name = f.file_name().unwrap().to_string_lossy();
+        let part = |p: Option<&std::ffi::OsStr>| p.unwrap_or_default().to_string_lossy().into_owned();
+        let name = part(f.parent().and_then(|d| d.file_name())) + "/" + &part(f.file_name());
         eprintln!("-- {name}: {} blocks in {:?}", v.count_solid(), v.area.size());
         let start = std::time::Instant::now();
         // A design from another version may hold blocks this game does not know.
@@ -62,8 +65,11 @@ fn designs_of_a_folder_are_planned() {
         same += usize::from(p.is_clean() && r.is_same());
         wrong += usize::from(p.is_clean() && !r.is_same());
         eprintln!("== {name}: {} blocks, {took:?}, clean {}, same {}", v.count_solid(), p.is_clean(), r.is_same());
-        for t in p.troubles.iter().take(6) {
+        for t in p.troubles.iter().take(number("RDK_TROUBLES", 6)) {
             eprintln!("  PLAN {} {}", t.at, t.what);
+        }
+        if std::env::var("RDK_STEPS").is_ok() {
+            eprintln!("{}", p.text());
         }
         if !r.is_same() {
             eprintln!("{}", r.text().lines().take(12).collect::<Vec<_>>().join("\n"));
