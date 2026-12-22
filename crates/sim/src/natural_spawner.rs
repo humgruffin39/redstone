@@ -137,13 +137,19 @@ impl SpawnerData {
     }
 }
 
+/// `Identifier.parse`: an id without a namespace is one of the game's.
+fn full_id(id: &str) -> String {
+    if id.contains(':') { id.to_string() } else { format!("minecraft:{id}") }
+}
+
 /// A `WeightedList<SpawnerData>` as its codec writes it. A type of `MISC` becomes a pig, as
-/// `SpawnerData`'s constructor has it.
+/// `SpawnerData`'s constructor has it; the category of a mod's type is not known here.
 fn spawner_list(v: &Value) -> Vec<SpawnerData> {
     let entry = |e: &Value| {
         let id = e.get("type")?.as_str()?;
-        let id = format!("minecraft:{}", id.trim_start_matches("minecraft:"));
-        let id = if MobCategory::of(&id) == MobCategory::Misc { "minecraft:pig".to_string() } else { id };
+        let id = full_id(id);
+        let misc = id.starts_with("minecraft:") && MobCategory::of(&id) == MobCategory::Misc;
+        let id = if misc { "minecraft:pig".to_string() } else { id };
         Some(SpawnerData {
             id,
             count: e.get("count")?.clone(),
@@ -174,8 +180,7 @@ impl MobSpawnSettings {
         }
         for (id, cost) in v.get("spawn_costs").and_then(Value::as_object).into_iter().flatten() {
             let num = |k: &str| cost.get(k).and_then(Value::as_f64).unwrap_or(0.0);
-            let id = format!("minecraft:{}", id.trim_start_matches("minecraft:"));
-            out.costs.insert(id, (num("energy_budget"), num("charge")));
+            out.costs.insert(full_id(id), (num("energy_budget"), num("charge")));
         }
         out
     }
@@ -394,7 +399,7 @@ impl Sim {
     /// spawns there over the biome's. False for no pieces.
     pub fn add_generated_structure(&mut self, id: &str, pieces: Vec<Area>) -> bool {
         let Some(&first) = pieces.first() else { return false };
-        let id = if id.contains(':') { id.to_string() } else { format!("minecraft:{id}") };
+        let id = full_id(id);
         let all = pieces.iter().skip(1).fold(first, |a, b| a.union(b));
         let dumped = self.p.data.structures.iter().find(|(s, _)| *s == id).map(|(_, v)| dumped_structure(v));
         if dumped.is_none() {
@@ -850,5 +855,23 @@ impl Sim {
             && self.fluid(s).is_none()
             && !info.has_tag("minecraft:prevent_mob_spawning_inside")
             && !dangerous()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A mod's type keeps its namespace, in the spawns and in their costs.
+    #[test]
+    fn a_mods_type_keeps_its_id() {
+        let entry = |id: &str| serde_json::json!({ "type": id, "count": 1, "weight": 5 });
+        let list = spawner_list(&Value::Array(["example:troll", "zombie", "minecraft:cow", "armor_stand"].map(entry).to_vec()));
+        let ids: Vec<&str> = list.iter().map(|d| d.id.as_str()).collect();
+        assert_eq!(ids, ["example:troll", "minecraft:zombie", "minecraft:cow", "minecraft:pig"]);
+        let cost = serde_json::json!({ "energy_budget": 1.0, "charge": 0.5 });
+        let v = serde_json::json!({ "spawn_costs": { "example:troll": cost, "zombie": cost } });
+        let costs = MobSpawnSettings::from_attribute(&v).costs;
+        assert_eq!(costs.keys().collect::<Vec<_>>(), ["example:troll", "minecraft:zombie"]);
     }
 }
