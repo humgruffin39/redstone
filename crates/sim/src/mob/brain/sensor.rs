@@ -5,8 +5,7 @@
 //! `Sensor`'s targeting conditions are static, shared by every sensor in the game: each sensor,
 //! when it ticks, sets their range to its own mob's follow range. A
 //! `NearestVisibleLivingEntities` tests an entity the first time it is asked about it, with the
-//! range as it is then, which may be another mob's. The simulator finds that range from when
-//! each brain's sensors last ranged them ([`Sim::sensor_targeting_range`]).
+//! range as it is then, which may be another mob's, even one that is gone by now.
 
 use super::memory::{HurtBy, Memory, MemoryValue, NearestVisible};
 use crate::Sim;
@@ -14,6 +13,9 @@ use crate::living::Slot;
 use crate::mob::sensing::{EntityFilter, Targeting, inflate};
 use crate::world::Stack;
 use std::fmt::Debug;
+
+/// `Sensor.DEFAULT_TARGETING_RANGE`.
+pub(crate) const DEFAULT_TARGETING_RANGE: f64 = 16.0;
 
 /// `Sensor.DEFAULT_SCAN_RATE`.
 pub const DEFAULT_SCAN_RATE: i32 = 20;
@@ -73,32 +75,15 @@ impl SensorSlot {
 }
 
 impl Sim {
-    /// `Sensor.updateTargetingConditionRanges`, kept as when and to what this brain ranged them.
+    /// `Sensor.updateTargetingConditionRanges`.
     pub(crate) fn update_targeting_condition_ranges(&mut self, me: usize) {
-        let range = self.living(me).attributes.value("minecraft:follow_range");
-        let time = self.time;
-        if let Some(b) = self.brain_of_mut(me) {
-            b.sensor_stamp = Some((time, range));
-        }
+        self.sensor_range = self.living(me).attributes.value("minecraft:follow_range");
     }
 
     /// The range `Sensor`'s shared targeting conditions have now: the follow range of the mob
-    /// whose sensor ranged them last (the latest tick, and in it the mob that ticked last), or
-    /// `DEFAULT_TARGETING_RANGE` (16) if none has yet. Mobs that are gone are forgotten, and
-    /// mobs are taken to tick in the order the simulator keeps them.
+    /// whose sensor ranged them last, or [`DEFAULT_TARGETING_RANGE`] if none has yet.
     pub fn sensor_targeting_range(&self) -> f64 {
-        let mut best: Option<(u64, usize, f64)> = None;
-        for j in 0..self.entities.len() {
-            if !self.entities[j].alive {
-                continue;
-            }
-            if let Some((t, r)) = self.brain_of(j).and_then(|b| b.sensor_stamp)
-                && best.is_none_or(|(bt, bj, _)| (t, j) > (bt, bj))
-            {
-                best = Some((t, j, r));
-            }
-        }
-        best.map_or(16.0, |b| b.2)
+        self.sensor_range
     }
 
     /// `Sensor.isEntityTargetable`: `TARGET_CONDITIONS`, or without testing invisibility for the

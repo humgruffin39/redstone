@@ -272,3 +272,20 @@ fn an_armadillo_follows_a_spider_eye() {
     let d = ((p[0] - 7.5).powi(2) + (p[2] - 0.5).powi(2)).sqrt();
     assert!(d < 3.5, "the armadillo is {d} from the player");
 }
+
+/// `Sensor.updateTargetingConditionRanges` sets one range for the sensors of every mob, which stays
+/// when the mob that set it is gone. A warden's follow range is 24 (`Warden.createAttributes`).
+#[test]
+fn the_sensors_range_outlives_the_mob_that_set_it() {
+    let mut t = T::new(Some(1));
+    assert_eq!(t.sim.sensor_targeting_range(), 16.0);
+    let warden = t.summon("minecraft:warden", [0.5, 1.0, 0.5], MobOptions::default());
+    t.sim.run(25);
+    // Spawning adds a random part to the attribute.
+    let range = t.sim.sensor_targeting_range();
+    assert!(range > 20.0, "{range}");
+    assert!(t.sim.damage_entity(warden, "minecraft:generic_kill", f32::MAX));
+    t.sim.run(25);
+    assert_eq!(t.sim.entity_index(warden), None);
+    assert_eq!(t.sim.sensor_targeting_range(), range);
+}

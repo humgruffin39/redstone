@@ -15,8 +15,8 @@
 //!
 //! The game rules and the difficulty, the game time, the clocks, `WeatherData`, the random
 //! sequences, the boss bars, the scoreboard, the command storage, the functions and their timers,
-//! the saved structures, the maps, the names of the players, the world's spawn point and the
-//! counter of entity ids. The rest, such as the generators, the scheduled ticks, the block events,
+//! the saved structures, the maps, the names of the players, the world's spawn point, the counter
+//! of entity ids and the range mobs' sensors look within. The rest, such as the generators, the scheduled ticks, the block events,
 //! the border, the raids and the rain level, is each level's own. The generator that seeds new
 //! entities stands for the clock and is each level's own too, so that what happens in one level
 //! does not change the draws in another. Notes, changes and drops are recorded by level, causes
@@ -299,6 +299,7 @@ impl Sim {
         swap(&mut self.phase, &mut o.phase);
         swap(&mut self.next_entity, &mut o.next_entity);
         swap(&mut self.uuids, &mut o.uuids);
+        swap(&mut self.sensor_range, &mut o.sensor_range);
         swap(&mut self.player_names, &mut o.player_names);
         swap(&mut self.functions, &mut o.functions);
         swap(&mut self.command_storage, &mut o.command_storage);

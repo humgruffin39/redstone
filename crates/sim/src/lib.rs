@@ -546,6 +546,8 @@ pub struct Sim {
     pub(crate) ctx: causes::Ctx,
     pub(crate) tracing: bool,
     pub(crate) entities: entity_list::EntityList,
+    /// The range of the targeting conditions all of `Sensor`'s share.
+    pub(crate) sensor_range: f64,
     pub(crate) next_entity: u64,
     pub(crate) arrivals: u64,
     notes: Vec<Note>,
@@ -633,6 +635,7 @@ impl Sim {
             ctx: (None, causes::Via::Action),
             tracing: false,
             entities: Default::default(),
+            sensor_range: mob::brain::sensor::DEFAULT_TARGETING_RANGE,
             next_entity: 0,
             arrivals: 0,
             event_set: HashSet::default(),

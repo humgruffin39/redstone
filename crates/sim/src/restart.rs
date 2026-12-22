@@ -286,6 +286,7 @@ impl Sim {
         self.vaults_dirty.clear();
         self.bells.clear();
         self.path_types = Default::default();
+        self.sensor_range = crate::mob::brain::sensor::DEFAULT_TARGETING_RANGE;
         self.structures.forget_unsaved();
         self.custom_spawners.reload(seed.map(|s| mix(!s)));
         self.raids.reload(seed.map(|_| &mut self.entity_seeds));

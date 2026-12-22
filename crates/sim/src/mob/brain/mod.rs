@@ -142,9 +142,6 @@ pub struct Brain {
     active: Vec<Activity>,
     /// `defaultActivity`.
     default_activity: Activity,
-    /// When a sensor of this brain last ranged the sensors' shared targeting conditions, and to
-    /// what follow range (`Sensor.updateTargetingConditionRanges`).
-    pub(crate) sensor_stamp: Option<(u64, f64)>,
     /// `getLastDamageSource().getEntity()` as of the last hurt, which `LivingEntity` keeps on the
     /// source itself.
     pub(crate) last_damage_entity: Option<u64>,
@@ -189,7 +186,6 @@ impl Brain {
             core: Vec::new(),
             active: Vec::new(),
             default_activity: Activity::Idle,
-            sensor_stamp: None,
             last_damage_entity: None,
             schedule: None,
             last_schedule_update: -9999,
