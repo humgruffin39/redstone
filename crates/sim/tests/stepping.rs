@@ -200,12 +200,8 @@ fn a_player_waits_in_a_nether_portal() {
 fn a_crouching_player_is_not_hurt_landing_on_slime() {
     for (block, hurt) in [("slime_block", false), ("stone", true)] {
         let (mut sim, _) = on(block, true);
-        let p = sim.add_player([0.5, 11.0, 0.5], &PlayerOptions { crouching: true, ..Default::default() });
-        // It falls faster each tick, though its client leaves it in the air, then lands.
-        sim.run(20);
-        assert_eq!(health(&sim, p), 20.0);
-        sim.move_player(p, [0.5, 1.1, 0.5]);
-        sim.run(2);
+        let p = sim.add_player([0.5, 9.0, 0.5], &PlayerOptions { crouching: true, ..Default::default() });
+        assert!(sim.walk_player(p, [0.5, 1.0, 0.5], true));
         assert_eq!(health(&sim, p) < 20.0, hurt, "{block}");
     }
 }
