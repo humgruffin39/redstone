@@ -560,9 +560,10 @@ impl Sim {
         g.push(m);
     }
 
-    /// `Raids.getId`: the raid of key `k`, while it is not stopped. The ids count up from 1.
+    /// `Raids.getId`: the id of the raid of key `k`, until `Raids.tick` drops it. The ids count
+    /// up from 1.
     pub(crate) fn raid_id(&self, k: usize) -> Option<i32> {
-        self.raids.all.get(k).filter(|r| !r.is_stopped()).map(|_| k as i32 + 1)
+        self.raids.map.contains(&k).then_some(k as i32 + 1)
     }
 
     /// The raid of `Raider.readAdditionalSaveData`: `RaidId`'s, if there is one, which counts the

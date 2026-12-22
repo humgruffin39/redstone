@@ -1026,15 +1026,15 @@ mod tests {
     #[test]
     fn copy_custom_data_tells_of_what_is_not_written() {
         let mut sim = new_sim();
-        let tag = r#"{id:"minecraft:end_crystal",ShowBottom:0b}"#;
+        let tag = r#"{id:"minecraft:arrow",crit:0b}"#;
         let uid = sim.load_entity(&rdk_core::nbt::from_snbt(tag).unwrap(), Some([0.5, 1.0, 0.5])).unwrap();
         let this = sim.index_of(uid);
         for (path, told) in [
-            ("ShowBottom", None),
+            ("crit", None),
             ("none_of_its", None),
-            ("beam_target", Some("beam_target")),
-            ("{ShowBottom:0b}.beam_target[0]", Some("beam_target")),
-            ("{}", Some("beam_target")),
+            ("SoundEvent", Some("SoundEvent")),
+            ("{crit:0b}.SoundEvent[0]", Some("SoundEvent")),
+            ("{}", Some("SoundEvent")),
         ] {
             let params = LootParams { entity: true, this, ..LootParams::block(rdk_core::Pos::new(0, 1, 0), 0) };
             let mut cx = Sim::loot_context(&params, None);

@@ -290,6 +290,12 @@ impl Sim {
         }
     }
 
+    /// `EnderDragonPhase.getById`, for a phase from saved data: an unknown one holds the pattern.
+    pub(crate) fn dragon_load_phase(&mut self, i: usize, id: i32) {
+        let phase = usize::try_from(id).ok().and_then(|k| DragonPhase::ALL.get(k).copied());
+        self.dragon_phase_to(i, phase.unwrap_or(DragonPhase::HoldingPattern));
+    }
+
     /// `setDragonFight`.
     pub(crate) fn dragon_set_in_fight(&mut self, uid: u64) {
         if let Some(i) = self.index_of(uid).filter(|&i| self.mob_ext::<DragonExt>(i).is_some()) {

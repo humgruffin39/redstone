@@ -150,7 +150,6 @@ plain! {
 /// Keys the game saves for an entity of a class that the simulator does not write: always, or
 /// when the entity has what they hold.
 const NOT_WRITTEN: &[(&str, &[&str])] = &[
-    ("EndCrystal", &["beam_target"]),
     ("Mannequin", &["profile", "hidden_layers", "main_hand", "pose", "description", "hide_description"]),
     ("ArmorStand", &["Pose"]),
     ("AbstractArrow", &["SoundEvent"]),
@@ -549,6 +548,12 @@ impl Sim {
             self.load_warden_anger(i, anger);
             read.push("anger");
         }
+        if self.mob_ext::<DragonExt>(i).is_some()
+            && let Some(id) = input.int("DragonPhase")
+        {
+            self.dragon_load_phase(i, id);
+            read.push("DragonPhase");
+        }
         if self.mob_ext::<RaiderExt>(i).is_some()
             && let Some(id) = input.int("RaidId")
         {
@@ -864,7 +869,7 @@ mod tests {
             anger_end_time:900L,IsChickenJockey:1b,EggLayTime:77,GotFish:1b,Moistness:11,EatingHaystack:1b,Bred:1b,
             Temper:12,Tame:1b,SkeletonTrapTime:13,DespawnDelay:14,IsScreamingGoat:1b,HasLeftHorn:0b,HasRightHorn:0b,
             next_weather_age:15L,weather_state:"weathered",PlayerCreated:1b,Pumpkin:0b,MoreCarrotTicks:16,
-            DarkTicksRemaining:17,has_egg:1b,DragonDeathTime:18,sitting_damage_received:1.5f,Invul:19,Lifetime:20,
+            DarkTicksRemaining:17,has_egg:1b,DragonPhase:6,DragonDeathTime:18,sitting_damage_received:1.5f,Invul:19,Lifetime:20,
             patrol_target:[I;7,8,9],PatrolLeader:1b,Patrolling:1b,Wave:2,CanJoinRaid:1b,AttackTick:3,StunTick:4,
             RoarTick:5,SpellTicks:6,anchor_pos:[I;1,1,1],size:4,Peek:30b,AttachFace:3b,Color:5b,bound_pos:[I;2,2,2],
             life_ticks:21,wasOnGround:1b,pickup_timer:22,fuse:23,IsImmuneToZombification:1b,TimeInOverworld:24,
@@ -1018,6 +1023,10 @@ mod tests {
         for (tag, key, want) in [
             // `DyeColor`, `Axolotl.Variant`: `ZERO`, not the nearest; the id is a byte first.
             ("{id:sheep,Color:16b}", "Color", "0b"),
+            // `EnderDragonPhase.getById`: the first; without the key, `EnderDragon`'s hovering.
+            ("{id:ender_dragon,DragonPhase:9}", "DragonPhase", "9"),
+            ("{id:ender_dragon,DragonPhase:11}", "DragonPhase", "0"),
+            ("{id:ender_dragon}", "DragonPhase", "10"),
             ("{id:sheep,Color:-1b}", "Color", "0b"),
             ("{id:sheep,Color:270}", "Color", "14b"),
             ("{id:wolf,CollarColor:99b}", "CollarColor", "0b"),
@@ -1161,6 +1170,45 @@ mod tests {
         assert_eq!(e.highest, 99);
     }
 
+    /// `Raider.readAdditionalSaveData`: a raider joins the raid of its `RaidId` in the wave it
+    /// was in, and a patrol leader leads that wave; an id of no raid is not saved again.
+    #[test]
+    fn a_raider_goes_on_with_its_raid() {
+        let mut sim = sim();
+        let player = sim.add_player([0.5, 5.0, 0.5], &crate::PlayerOptions::default());
+        sim.create_or_extend_raid(sim.index_of(player).unwrap(), Pos::new(0, 5, 0));
+        let leader = load(&mut sim, "{id:pillager,RaidId:1,Wave:2,PatrolLeader:1b}");
+        let other = load(&mut sim, "{id:vindicator,RaidId:1,Wave:2}");
+        let stray = load(&mut sim, "{id:vindicator,RaidId:7,Wave:2}");
+        let uid = |i: usize| sim.entities[i].uid;
+        let raid = sim.raid(0);
+        assert_eq!((raid.raiders().len(), raid.leader(2)), (2, Some(uid(leader))));
+        assert!(raid.raiders().contains(&uid(other)));
+        assert_eq!(saved(&sim, other, "RaidId"), Some(Nbt::Int(1)));
+        assert_eq!(saved(&sim, stray, "RaidId"), None);
+    }
+
+    /// `VariantUtils.readVariant` and `writeVariant`: every variant the game registers is kept,
+    /// and an unknown one leaves the mob with one of them.
+    #[test]
+    fn every_registered_variant_is_kept() {
+        let mut sim = sim();
+        let registries = sim.p.data.spawn_variants.clone();
+        let mut kept = 0;
+        for (registry, variants) in &registries {
+            let mob = registry.trim_start_matches("minecraft:").trim_end_matches("_variant");
+            let known = |v: Option<Nbt>| variants.iter().any(|(id, _)| v == Some(Nbt::String(id.clone())));
+            for (id, _) in variants {
+                let i = load(&mut sim, &format!("{{id:{mob},variant:\"{id}\"}}"));
+                assert_eq!(saved(&sim, i, "variant"), Some(Nbt::String(id.clone())), "{mob}");
+                kept += 1;
+            }
+            let i = load(&mut sim, &format!("{{id:{mob},variant:\"example:none\"}}"));
+            assert!(known(saved(&sim, i, "variant")), "{mob}");
+        }
+        assert!(kept >= 34, "only {kept} variants");
+    }
+
     /// The setters `readAdditionalSaveData` calls bring their goals and attributes with them.
     #[test]
     fn loading_sets_the_goals_of_a_state() {
@@ -1216,10 +1264,10 @@ mod tests {
     #[test]
     fn unwritten_keys_are_named() {
         let mut sim = sim();
-        let uid = sim.load_entity(&from_snbt(r#"{id:"minecraft:end_crystal"}"#).unwrap(), Some([0.0; 3])).unwrap();
+        let uid = sim.load_entity(&from_snbt(r#"{id:"minecraft:arrow"}"#).unwrap(), Some([0.0; 3])).unwrap();
         let i = sim.index_of(uid).unwrap();
         let Nbt::Compound(m) = sim.saved_entity(i) else { panic!() };
-        assert_eq!(sim.unsaved_keys(i, &m), ["beam_target"]);
+        assert_eq!(sim.unsaved_keys(i, &m), ["SoundEvent"]);
         let tag = from_snbt(r#"{id:"minecraft:end_crystal",beam_target:[I;1,2,3]}"#).unwrap();
         let uid = sim.load_entity(&tag, Some([0.0; 3])).unwrap();
         let i = sim.index_of(uid).unwrap();
