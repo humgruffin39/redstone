@@ -21,6 +21,7 @@ impl Sim {
     pub(crate) fn random_ticks(&mut self) {
         let speed = self.rules.random_tick_speed;
         let chunks = self.world.chunks();
+        self.count_inhabited_time();
         for &(cx, cz) in &chunks {
             self.tick_thunder(cx, cz);
         }
@@ -70,9 +71,11 @@ impl Sim {
         match class {
             // Only a door's lower half weathers, taking the upper with it by its shape update.
             "WeatheringCopperDoorBlock" if self.p.data.get(s, "half") != Some("lower") => {}
-            // A chest weathers from its left or single half, when nobody has it open; nobody does
-            // in the simulator.
-            "WeatheringCopperChestBlock" if self.p.data.get(s, "type") == Some("right") => {}
+            // A chest weathers from its left or single half, when nobody has it open.
+            "WeatheringCopperChestBlock"
+                if self.p.data.get(s, "type") == Some("right")
+                    || self.bes.get(pos).is_none()
+                    || !self.chest_users(pos).is_empty() => {}
             c if c.starts_with("Weathering") => self.change_over_time(s, pos),
             "RedStoneOreBlock" => {
                 if self.p.flag(s, P::Lit) {

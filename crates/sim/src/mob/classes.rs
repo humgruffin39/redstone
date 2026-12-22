@@ -23,47 +23,15 @@ pub fn is_neutral_mob(id: &str) -> bool {
     NEUTRAL.contains(&id)
 }
 
-/// `DimensionType.MOON_BRIGHTNESS_PER_PHASE`.
-const MOON_BRIGHTNESS_PER_PHASE: [f32; 8] = [1.0, 0.75, 0.5, 0.25, 0.0, 0.25, 0.5, 0.75];
-
 impl Sim {
-    /// `ServerLevel.getCurrentDifficultyAt(pos).getEffectiveDifficulty()`: `DifficultyInstance`
-    /// from the overworld clock and the moon phase the `moon` timeline holds (phase `n` from tick
-    /// `24000 * n` of an eight-day period). The chunk's inhabited time is not kept, so it counts
-    /// as zero.
-    pub fn effective_difficulty(&mut self, pos: Pos) -> f32 {
-        let base = self.difficulty_id();
-        if base == 0 {
-            return 0.0;
-        }
-        self.note(pos, "the chunk's inhabited time, which raises the local difficulty, is taken as zero");
-        let clock = self.clock();
-        let hard = base == 3;
-        let mut scale = 0.75f32;
-        let global = ((clock as f32 + -72000.0) / 1440000.0).clamp(0.0, 1.0) * 0.25;
-        scale += global;
-        let mut local = 0.0f32;
-        local += (0.0f32 / 3600000.0).clamp(0.0, 1.0) * if hard { 1.0 } else { 0.75 };
-        let phase = (clock.rem_euclid(24000 * 8) / 24000) as usize;
-        let moon = MOON_BRIGHTNESS_PER_PHASE[phase];
-        local += (moon * 0.25).clamp(0.0, global);
-        if base == 1 {
-            local *= 0.5;
-        }
-        scale += local;
-        base as f32 * scale
+    /// `ServerLevel.getCurrentDifficultyAt(pos).getEffectiveDifficulty()`.
+    pub fn effective_difficulty(&self, pos: Pos) -> f32 {
+        self.current_difficulty_at(pos).effective
     }
 
     /// `DifficultyInstance.getSpecialMultiplier` at `pos`.
-    pub fn special_multiplier(&mut self, pos: Pos) -> f32 {
-        let e = self.effective_difficulty(pos);
-        if e < 2.0 {
-            0.0
-        } else if e > 4.0 {
-            1.0
-        } else {
-            (e - 2.0) / 2.0
-        }
+    pub fn special_multiplier(&self, pos: Pos) -> f32 {
+        self.current_difficulty_at(pos).special_multiplier()
     }
 
     /// `AgeableMob.aiStep` after `Mob.aiStep`: the particles of forced growth and of a locked

@@ -473,6 +473,31 @@ fn a_copper_golem_is_built_weathered_and_waxed_and_scraped() {
     assert_eq!(t.sim.copper_golem_state(g).unwrap().0, 1);
 }
 
+/// `CopperChestBlock.getFromCopperBlock`: the chest the golem's copper becomes joins a single
+/// copper chest beside it that faces its way, and both take the less weathered kind, unwaxed when
+/// only one of them is waxed; a chest that faces another way or a plain chest stays apart.
+#[test]
+fn a_copper_golems_chest_joins_the_copper_chest_beside_it() {
+    let build = |beside: &str| {
+        let mut t = T::new();
+        t.put((1, 1, 0), beside);
+        t.put((0, 1, 0), "oxidized_copper");
+        let pumpkin = t.s("carved_pumpkin[facing=south]");
+        t.sim.place(Pos::new(0, 2, 0), pumpkin);
+        [(0, 1, 0), (1, 1, 0)].map(|(x, y, z)| t.sim.data().name(t.sim.get(Pos::new(x, y, z))).to_string())
+    };
+    let chest = |id: &str, ty: &str, facing: &str| format!("{id}[facing={facing},type={ty},waterlogged=false]");
+    // Facing south, east is counterclockwise: the new chest is the right half.
+    assert_eq!(
+        build(&chest("waxed_exposed_copper_chest", "single", "south")),
+        [chest("exposed_copper_chest", "right", "south"), chest("exposed_copper_chest", "left", "south")]
+    );
+    let north = chest("exposed_copper_chest", "single", "north");
+    assert_eq!(build(&north), [chest("oxidized_copper_chest", "single", "south"), north]);
+    let plain = chest("chest", "single", "south");
+    assert_eq!(build(&plain), [chest("oxidized_copper_chest", "single", "south"), plain]);
+}
+
 /// `WeatheringCopperGolemStatueBlock.useItemOn`: an axe on an unweathered statue brings back a
 /// copper golem facing its way.
 #[test]

@@ -309,9 +309,10 @@ impl Sim {
         let p = self.entities[i].block_pos();
         let spawned = if Sim::is_projectile_item(&stack.item) {
             // `spawnProjectile`: made at the spawner and shot down with its dispense config. The
-            // spawner is its owner, which changes nothing the simulator copies.
+            // spawner is its owner, but is gone before the projectile's first tick, and an owner
+            // that is gone counts as none.
             let down = [0.0, -1.0, 0.0];
-            match self.as_projectile(stack.clone(), [at; 3], down, p) {
+            match self.as_projectile(Stack { count: 1, ..stack.clone() }, [at; 3], down, p) {
                 Some((j, power, uncertainty)) => {
                     self.shoot(j, down, power, uncertainty);
                     self.chance(p, "an ominous item spawner shoots a projectile whose spread is drawn by chance");

@@ -491,6 +491,29 @@ impl Sim {
                 self.chance(pos, "fires a firework rocket whose flight time is drawn by chance");
                 (i, 0.5f32, 1.0f32)
             }
+            "trident" => {
+                // `TridentItem.asProjectile`.
+                let weapon = one.clone();
+                let kind = EntityKind::Arrow {
+                    spectral: false,
+                    trident: Some(crate::Trident { loyalty: 0, dealt_damage: false }),
+                    stack: one,
+                    in_ground: false,
+                    in_ground_time: 0,
+                    life: 0,
+                    shake: 0,
+                    pickup: Pickup::Allowed,
+                    last_state: None,
+                    extra: Default::default(),
+                };
+                let i = self.add_entity(kind, default_at, [0.0; 3]);
+                // `getLoyaltyFromItem`.
+                let back = self.ench_trident_return(&weapon, i).clamp(0, 127);
+                if let EntityKind::Arrow { trident: Some(t), .. } = &mut self.entities[i].kind {
+                    t.loyalty = back;
+                }
+                (i, 1.1f32, 6.0f32)
+            }
             _ => return None,
         })
     }

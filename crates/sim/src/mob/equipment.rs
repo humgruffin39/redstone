@@ -233,12 +233,49 @@ impl Sim {
     }
 
     /// `ServerLevel.getCurrentDifficultyAt(pos)`: the overworld clock, the chunk's inhabited
-    /// time and the moon. The simulator does not count how long players stayed in a chunk, so
-    /// the inhabited time is 0.
-    pub fn current_difficulty_at(&self, _pos: Pos) -> DifficultyInstance {
+    /// time and the moon, whose phase the `moon` timeline holds (phase `n` from tick `24000 * n`
+    /// of an eight-day period).
+    pub fn current_difficulty_at(&self, pos: Pos) -> DifficultyInstance {
         let clock = self.clock();
         let phase = (clock.rem_euclid(24000 * 8) / 24000) as usize;
-        DifficultyInstance::new(self.difficulty_id(), clock, 0, MOON_BRIGHTNESS[phase])
+        let local = self.inhabited_time(pos.x >> 4, pos.z >> 4);
+        DifficultyInstance::new(self.difficulty_id(), clock, local, MOON_BRIGHTNESS[phase])
+    }
+
+    /// `ChunkAccess.getInhabitedTime`: how many ticks a player has been near the chunk.
+    pub fn inhabited_time(&self, cx: i32, cz: i32) -> i64 {
+        self.inhabited.get(&(cx, cz)).copied().unwrap_or(0)
+    }
+
+    /// `ChunkAccess.setInhabitedTime`, as a saved chunk's `InhabitedTime` loads.
+    pub fn set_inhabited_time(&mut self, cx: i32, cz: i32, ticks: i64) {
+        self.inhabited.insert((cx, cz), ticks);
+    }
+
+    /// `ServerChunkCache.tickSpawningChunk`'s `incrementInhabitedTime`, for every chunk whose
+    /// middle is within 128 blocks of a player who is no spectator
+    /// (`ChunkMap.playerIsCloseEnoughForSpawning`).
+    pub(crate) fn count_inhabited_time(&mut self) {
+        let players: Vec<[f64; 3]> = (0..self.entities.len())
+            .filter(|&j| self.entities[j].alive && self.is_player(j) && !self.is_spectator(j))
+            .map(|j| self.entities[j].pos)
+            .collect();
+        let mut near = std::collections::BTreeSet::new();
+        for p in players {
+            let (cx, cz) = ((p[0].floor() as i32) >> 4, (p[2].floor() as i32) >> 4);
+            // `naturalSpawnChunkCounter`: chunks up to 8 away.
+            for x in cx - 8..=cx + 8 {
+                for z in cz - 8..=cz + 8 {
+                    let (dx, dz) = ((x * 16 + 8) as f64 - p[0], (z * 16 + 8) as f64 - p[2]);
+                    if dx * dx + dz * dz < 16384.0 {
+                        near.insert((x, z));
+                    }
+                }
+            }
+        }
+        for c in near {
+            *self.inhabited.entry(c).or_insert(0) += 1;
+        }
     }
 
     /// `getRemainingFireTicks` of entity `uid`; 0 for one that is gone.

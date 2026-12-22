@@ -111,44 +111,6 @@ impl Sim {
     }
 }
 
-/// `level.getCurrentDifficultyAt(pos).getEffectiveDifficulty()`. The simulator keeps no chunk
-/// inhabited time, so the local part from it is 0; the moon's brightness counts by the phase of
-/// the overworld clock (`MOON_BRIGHTNESS_PER_PHASE`).
-pub(super) fn effective_difficulty(sim: &mut Sim, pos: Pos) -> f32 {
-    let base = sim.difficulty_id();
-    if base == 0 {
-        return 0.0;
-    }
-    let total = sim.game_time() as i64;
-    let phase = (sim.clock() / 24000).rem_euclid(8) as usize;
-    let moon = [1.0f32, 0.75, 0.5, 0.25, 0.0, 0.25, 0.5, 0.75][phase];
-    let mut scale = 0.75f32;
-    let global = ((total as f32 + -72000.0) / 1440000.0).clamp(0.0, 1.0) * 0.25;
-    scale += global;
-    let mut local = 0.0f32;
-    // `Mth.clamp(localGameTime / 3600000.0F, 0, 1)`: no inhabited time here.
-    local += (moon * 0.25).clamp(0.0, global);
-    if base == 1 {
-        local *= 0.5;
-    }
-    scale += local;
-    if total > 72000 {
-        sim.note(pos, "local difficulty counts no chunk inhabited time, which the simulator does not keep");
-    }
-    base as f32 * scale
-}
-
-/// `DifficultyInstance.getSpecialMultiplier`.
-pub(super) fn special_multiplier(effective: f32) -> f32 {
-    if effective < 2.0 {
-        0.0
-    } else if effective > 4.0 {
-        1.0
-    } else {
-        (effective - 2.0) / 2.0
-    }
-}
-
 /// `Mob.enchantSpawnedEquipment(level, slot, random, chance, difficulty)`: a draw for an item in
 /// the slot, then enchanting it from `MOB_SPAWN_EQUIPMENT`.
 fn enchant_spawned_equipment(sim: &mut Sim, i: usize, slot: Slot, chance: f32, special: f32) {
@@ -166,7 +128,7 @@ fn enchant_spawned_equipment(sim: &mut Sim, i: usize, slot: Slot, chance: f32, s
 /// type's own extra), then each armor slot, feet first.
 pub(super) fn populate_default_equipment_enchantments(sim: &mut Sim, i: usize, pillager: bool) {
     let p = sim.entities[i].block_pos();
-    let special = special_multiplier(effective_difficulty(sim, p));
+    let special = sim.special_multiplier(p);
     enchant_spawned_equipment(sim, i, Slot::MainHand, 0.25, special);
     if pillager {
         // `Pillager.enchantSpawnedWeapon`.
@@ -327,7 +289,7 @@ impl Sim {
         let mut weapon = self.stack_of(if vindicator { "minecraft:iron_axe" } else { "minecraft:crossbow" });
         if let Some(provider) = provider {
             let p = self.entities[i].block_pos();
-            let special = special_multiplier(effective_difficulty(self, p));
+            let special = self.special_multiplier(p);
             self.ench_from_provider(&mut weapon, provider, special, Rng::Entity(i), p);
         }
         self.mob_set_item_slot(i, Slot::MainHand, Some(weapon));

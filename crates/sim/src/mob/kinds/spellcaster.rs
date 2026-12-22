@@ -3,7 +3,7 @@
 
 use super::illager::illager_ally;
 use super::raider::{
-    effective_difficulty, illager_can_attack,
+    illager_can_attack,
     raider_finalize_spawn, raider_ai_step, raider_hurt, raider_loot_data, raider_pick_up_item,
     raider_removes_when_far_away, raider_requires_custom_persistence,
     register_raider_goals,
@@ -233,7 +233,7 @@ impl SpellcasterUseSpellGoal {
         }
         let p = sim.entities[me].block_pos();
         // `isHarderThan(Difficulty.NORMAL.ordinal())`.
-        effective_difficulty(sim, p) > 2.0
+        sim.effective_difficulty(p) > 2.0
     }
 
     /// `performSpellCasting`.

@@ -3,7 +3,7 @@
 //! copper block becomes a copper chest beside it.
 
 use crate::Sim;
-use crate::blocks::{Kind, P};
+use crate::blocks::P;
 use crate::level::flag;
 use rdk_core::data::StateId;
 use rdk_core::{Dir, Pos};
@@ -213,9 +213,8 @@ impl Sim {
         let Some(b) = self.p.data.block_index(&chest) else { return };
         let facing = if self.p.has(pumpkin, P::Facing) { self.p.dir(pumpkin, P::Facing) } else { Dir::North };
         let s = self.p.with_dir(self.p.data.blocks[b as usize].default_state, P::Facing, facing);
-        if Dir::HORIZONTAL.iter().any(|&d| self.p.kind(self.get(at.offset(d))) == Kind::Chest) {
-            self.note(at, "a copper chest that may pair with the chest beside it; pairing here is not simulated");
-        }
+        let s = self.p.with_text(s, P::Type, self.chest_type(s, at, facing));
+        let s = self.least_oxidized_chest(s, at);
         self.set_block(at, s, flag::CLIENTS);
     }
 }

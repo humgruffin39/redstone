@@ -774,3 +774,25 @@ fn a_cured_zombie_villager_keeps_its_profession_trades_and_gossip() {
     assert_eq!(e.gossips.get(player, GossipType::MajorPositive), 20);
     assert_eq!(e.gossips.get(player, GossipType::MinorPositive), 25);
 }
+
+/// `ServerChunkCache.tickSpawningChunk`: the chunks whose middle is within 128 blocks of a player
+/// count the tick as inhabited, which raises their local difficulty; a spectator counts for none.
+#[test]
+fn chunks_near_a_player_count_inhabited_time() {
+    let mut t = T::hard();
+    t.sim.add_player([8.0, 1.0, 8.0], &PlayerOptions { spectator: true, ..Default::default() });
+    t.sim.run(5);
+    assert_eq!(t.sim.inhabited_time(0, 0), 0);
+    t.sim.add_player([8.0, 1.0, 8.0], &PlayerOptions::default());
+    t.sim.run(5);
+    assert_eq!(t.sim.inhabited_time(0, 0), 5);
+    // The middle of chunk (7, 0) is 112 blocks off; that of (8, 0) exactly 128, which is too far.
+    assert_eq!(t.sim.inhabited_time(-7, 0), 5);
+    assert_eq!(t.sim.inhabited_time(8, 0), 0);
+    assert_eq!(t.sim.inhabited_time(6, 6), 0);
+    // Half of the 3600000 ticks that count: 3 * (0.75 + 0.25 + 0.5) at the new moon.
+    t.sim.set_clock(1536000 + 4 * 24000);
+    t.sim.set_inhabited_time(0, 0, 1800000);
+    assert_eq!(t.sim.current_difficulty_at(Pos::new(3, 1, 3)).effective, 4.5);
+    assert_eq!(t.sim.current_difficulty_at(Pos::new(300, 1, 3)).effective, 3.0);
+}

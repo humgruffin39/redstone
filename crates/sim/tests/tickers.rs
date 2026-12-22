@@ -5,6 +5,7 @@
 use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt};
 use rdk_core::{BlockState, Pos};
+use rdk_sim::world::Stack;
 use rdk_sim::{Rules, Sim};
 use std::sync::{Arc, OnceLock};
 
@@ -161,4 +162,27 @@ fn an_ominous_trial_spawner_cools_down_to_a_plain_one() {
     assert!(t.name((0, 0, 0)).contains("trial_spawner_state=cooldown"));
     t.sim.run(10);
     assert_eq!(t.name((0, 0, 0)), "trial_spawner[ominous=false,trial_spawner_state=waiting_for_players]");
+}
+
+/// `OminousItemSpawner.spawnProjectile`: every `ProjectileItem` is shot straight down, a trident
+/// among them, with one item of the stack; it has no owner left once it flies.
+#[test]
+fn an_ominous_item_spawner_shoots_its_projectile_down() {
+    for item in ["trident", "arrow", "wind_charge", "firework_rocket"] {
+        let mut t = T::new();
+        t.put((0, 0, 0), "stone", "");
+        let stack = Stack { count: 2, ..t.sim.held(item) };
+        let spawner = t.sim.summon_ominous_item_spawner([0.5, 40.0, 0.5], stack);
+        let shot = (0..121).find_map(|_| {
+            t.sim.run(1);
+            t.sim.entities().iter().find(|e| e.alive && e.uid != spawner).cloned()
+        });
+        let shot = shot.unwrap_or_else(|| panic!("no {item}"));
+        assert!(shot.vel[1] < -0.3, "{item} goes {:?}", shot.vel);
+        assert!(!t.sim.entities().iter().any(|e| e.alive && e.uid == spawner));
+        if let rdk_sim::EntityKind::Arrow { trident, stack, .. } = &shot.kind {
+            assert_eq!((trident.is_some(), stack.count), (item == "trident", 1));
+        }
+        assert!(t.sim.notes().iter().all(|n| !n.what.contains("does not copy")), "{:?}", t.sim.notes());
+    }
 }

@@ -387,7 +387,7 @@ impl Sim {
     // Copper chests.
 
     /// `CopperChestBlock.chestCanConnectTo`.
-    fn copper_chest_connects(&self, ns: StateId) -> bool {
+    pub(crate) fn copper_chest_connects(&self, ns: StateId) -> bool {
         self.p.info(ns).has_tag("minecraft:copper_chests") && self.p.has(ns, P::Type)
     }
 

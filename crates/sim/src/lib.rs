@@ -125,7 +125,7 @@ use blocks::{Kind, Props};
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{Area, Pos};
 use serde::Serialize;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use ticks::Ticks;
 use world::{Entities, Fx};
@@ -448,6 +448,8 @@ pub struct Sim {
     pub(crate) path_types: std::cell::RefCell<path::PathTypeCache>,
     /// `ServerLevel.getPoiManager()`.
     pub(crate) poi: poi::PoiManager,
+    /// `ChunkAccess.inhabitedTime`, by chunk.
+    pub(crate) inhabited: HashMap<(i32, i32), i64>,
     /// `ServerLevel.getWorldBorder()`.
     pub(crate) border: border::WorldBorder,
     /// `ServerLevel.getRaids()`.
@@ -500,6 +502,7 @@ impl Sim {
             loot_seeded: random::LegacyRandom::new(0),
             hearts: Default::default(),
             chest_openers: Default::default(),
+            inhabited: HashMap::new(),
             shulker_lids: Default::default(),
             vaults_dirty: Default::default(),
             noclip: None,

@@ -306,24 +306,16 @@ impl Sim {
             Kind::Chest => {
                 let mut facing = horizontal.opposite();
                 let mut ty = "single";
-                let partner_facing = |d: Dir| {
-                    let n = self.get(pos.offset(d));
-                    (p.block(n) == p.block(base) && p.text(n, P::Type) == "single").then(|| p.dir(n, P::Facing))
-                };
                 if face.is_horizontal()
                     && sneak
-                    && let Some(nf) = partner_facing(face.opposite())
+                    && let Some(nf) = self.chest_partner_facing(base, pos, face.opposite())
                     && nf.axis() != face.axis()
                 {
                     facing = nf;
                     ty = if nf.counter_clockwise() == face.opposite() { "right" } else { "left" };
                 }
                 if ty == "single" && !sneak {
-                    if partner_facing(facing.clockwise()) == Some(facing) {
-                        ty = "left";
-                    } else if partner_facing(facing.counter_clockwise()) == Some(facing) {
-                        ty = "right";
-                    }
+                    ty = self.chest_type(base, pos, facing);
                 }
                 p.with_text(p.with_dir(base, P::Facing, facing), P::Type, ty)
             }
@@ -331,5 +323,25 @@ impl Sim {
             _ => return None,
         };
         Some(s)
+    }
+
+    /// `ChestBlock.candidatePartnerFacing`: the way a single chest that `chest` can join faces,
+    /// the way `d` from `pos`. Copper chests join any copper chest, others their own kind.
+    fn chest_partner_facing(&self, chest: StateId, pos: Pos, d: Dir) -> Option<Dir> {
+        let n = self.get(pos.offset(d));
+        let joins =
+            if self.p.info(chest).is_a("CopperChestBlock") { self.copper_chest_connects(n) } else { self.p.block(n) == self.p.block(chest) };
+        (joins && self.p.text(n, P::Type) == "single").then(|| self.p.dir(n, P::Facing))
+    }
+
+    /// `ChestBlock.getChestType` for `chest` put at `pos` facing `facing`.
+    pub(crate) fn chest_type(&self, chest: StateId, pos: Pos, facing: Dir) -> &'static str {
+        if self.chest_partner_facing(chest, pos, facing.clockwise()) == Some(facing) {
+            "left"
+        } else if self.chest_partner_facing(chest, pos, facing.counter_clockwise()) == Some(facing) {
+            "right"
+        } else {
+            "single"
+        }
     }
 }
