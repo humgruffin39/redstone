@@ -301,7 +301,7 @@ fn built(v: &Volume) -> Vec<(Pos, u32)> {
 pub fn compare(expected: &Volume, actual: &Volume, opts: &Options) -> Comparison {
     let solid = built(expected);
     let (laid, alignment) = if opts.align {
-        align(expected, &solid, actual, opts.mirror)
+        align(expected, &solid, actual, opts)
     } else {
         let a = Alignment { mirror: Mirror::None, rotation: Rotation::None, shift: Pos::ZERO, from: actual.area };
         (actual.clone(), a)
@@ -384,33 +384,50 @@ pub(crate) fn turned(v: &Volume, rotation: Rotation, mirror: Mirror) -> Volume {
 /// Finds the turn and move that lay `actual` over `expected` with the most blocks the same.
 ///
 /// Blocks of the same kind vote for the move between them, the rarest kinds first; the moves with
-/// the most votes are then tried on every block. Ties go to the build as it lies.
-fn align(expected: &Volume, solid: &[(Pos, u32)], actual: &Volume, mirror: bool) -> (Volume, Alignment) {
-    let mut best: Option<(i64, Volume, Alignment)> = None;
-    let perfect = solid.len() as i64 * FITS;
-    let mirrors: &[Mirror] = if mirror { &[Mirror::None, Mirror::X] } else { &[Mirror::None] };
+/// the most votes are then tried on every block. Each kind of block counts as much as any other, or
+/// half a floor would fit best inside the ground it stands on, and between moves that fit alike the
+/// one with the least standing where nothing should is taken. Ties go to the build as it lies.
+fn align(expected: &Volume, solid: &[(Pos, u32)], actual: &Volume, opts: &Options) -> (Volume, Alignment) {
+    let empty: Vec<(Pos, u32)> = expected
+        .area
+        .iter()
+        .zip(expected.blocks.iter().copied())
+        .filter(|(_, e)| role::is_unbuilt(&expected.palette[*e as usize]))
+        .collect();
+    let mut kinds: HashMap<&str, usize> = HashMap::new();
+    let name = |e: u32| expected.palette[e as usize].name.as_str();
+    solid.iter().for_each(|&(_, e)| *kinds.entry(name(e)).or_default() += 1);
+    let share: HashMap<u32, f64> = solid.iter().map(|&(_, e)| (e, 1.0 / kinds[name(e)] as f64)).collect();
+    let mut best: Option<(f64, Volume, Alignment)> = None;
+    let perfect = kinds.len() as f64 * FITS;
+    let mirrors: &[Mirror] = if opts.mirror { &[Mirror::None, Mirror::X] } else { &[Mirror::None] };
     for &mirror in mirrors {
-        if mirror != Mirror::None && best.as_ref().is_some_and(|b| b.0 * 20 >= perfect * 19) {
+        if mirror != Mirror::None && best.as_ref().is_some_and(|b| b.0 >= perfect * 0.95) {
             break;
         }
         for rotation in [Rotation::None, Rotation::Cw90, Rotation::Cw180, Rotation::Ccw90] {
             let laid = turned(actual, rotation, mirror);
-            let mut top: Option<(i64, Pos)> = None;
+            let mut top: Option<(f64, Pos)> = None;
             let mut verdicts = Verdicts::new(expected, &laid);
             for shift in moves(expected, solid, &laid) {
-                let score = score(&mut verdicts, solid, shift);
-                if top.is_none_or(|t| score > t.0) {
+                let mut score = score(&mut verdicts, solid, &share, shift);
+                // Extra blocks only take from the score, so they are counted for the leader alone.
+                let least = top.map_or(f64::MIN, |t| t.0).max(best.as_ref().map_or(f64::MIN, |b| b.0));
+                if score > least + HAIR {
+                    score -= crowd(&mut verdicts, &empty, solid.len(), shift);
+                }
+                if top.is_none_or(|t| score > t.0 + HAIR) {
                     top = Some((score, shift));
                 }
-                if score == perfect {
+                if score >= perfect - HAIR {
                     break;
                 }
             }
             let Some((score, shift)) = top else { continue };
-            if best.as_ref().is_none_or(|b| score > b.0) {
+            if best.as_ref().is_none_or(|b| score > b.0 + HAIR) {
                 best = Some((score, laid, Alignment { mirror, rotation, shift, from: actual.area }));
             }
-            if score == perfect {
+            if score >= perfect - HAIR {
                 break;
             }
         }
@@ -419,17 +436,32 @@ fn align(expected: &Volume, solid: &[(Pos, u32)], actual: &Volume, mirror: bool)
     (laid, alignment)
 }
 
-const FITS: i64 = 3;
+const FITS: f64 = 3.0;
 
-fn score(verdicts: &mut Verdicts, solid: &[(Pos, u32)], shift: Pos) -> i64 {
+/// Sums that differ by less are the same.
+const HAIR: f64 = 1.0e-9;
+
+/// How well the blocks fit, each counted by its `share` of its kind.
+fn score(verdicts: &mut Verdicts, solid: &[(Pos, u32)], share: &HashMap<u32, f64>, shift: Pos) -> f64 {
     solid
         .iter()
-        .map(|&(p, e)| match verdicts.at(e, p - shift) {
-            None | Some((Fault::Passing, _)) => FITS,
-            Some((Fault::Turned | Fault::Set, _)) => 1,
-            _ => -1,
+        .map(|&(p, e)| {
+            let fit = match verdicts.at(e, p - shift) {
+                None | Some((Fault::Passing, _)) => FITS,
+                Some((Fault::Turned | Fault::Set, _)) => 1.0,
+                _ => -1.0,
+            };
+            fit * share[&e]
         })
         .sum()
+}
+
+/// How much stands in the way where the expected build of `built` blocks has none: nothing at 0,
+/// and never as much as 1, since a build in a cave has rock all round.
+fn crowd(verdicts: &mut Verdicts, empty: &[(Pos, u32)], built: usize, shift: Pos) -> f64 {
+    let extra = |&&(p, e): &&(Pos, u32)| matches!(verdicts.at(e, p - shift), Some((Fault::Extra, _)));
+    let n = empty.iter().filter(extra).count() as f64;
+    n / (n + built.max(1) as f64)
 }
 
 /// The moves worth trying: none, corner to corner, then those the blocks vote for.
@@ -597,6 +629,11 @@ fn contents(expected: Option<&Nbt>, actual: Option<&Nbt>) -> Vec<String> {
 
 // Entities.
 
+/// The kind of entity a saved tag is of, as [`Entity::id`] spells it.
+pub fn entity_id(tag: &Nbt) -> Option<String> {
+    crate::text(crate::get(tag, "id")).map(|id| id.trim_start_matches("minecraft:").to_string())
+}
+
 /// Pairs entities of a kind that stand within a block of each other.
 fn entities(expected: &Volume, actual: &Volume, outside: bool) -> Vec<(Fault, Pos, String)> {
     let floor = |e: &Entity| Pos::new(e.pos[0].floor() as i32, e.pos[1].floor() as i32, e.pos[2].floor() as i32);
@@ -728,6 +765,134 @@ mod tests {
         }
     }
 
+    /// Half a floor with a part or two on it, on ground of the same stone: the whole floor would be
+    /// there a little deeper.
+    #[test]
+    fn a_floor_is_not_looked_for_inside_the_ground() {
+        let mut a = Volume::new(Area::new(Pos::ZERO, Pos::new(5, 2, 5)));
+        for p in a.area.iter().filter(|p| p.y == 0).collect::<Vec<_>>() {
+            a.set(p, s("stone"));
+        }
+        a.set(Pos::new(1, 1, 1), s("hopper[enabled=true,facing=down]"));
+        a.set(Pos::new(3, 1, 2), s("observer[facing=north,powered=false]"));
+        let mut world = Volume::new(Area::new(Pos::new(-6, -8, -6), Pos::new(14, 6, 12)));
+        for p in world.area.iter().filter(|p| p.y < -1).collect::<Vec<_>>() {
+            world.set(p, s("stone"));
+        }
+        for (p, state) in a.solid().filter(|(p, _)| p.y > 0 || p.x > 2) {
+            world.set(p + Pos::new(1, 0, 1), state.clone());
+        }
+        let c = compare(&a, &world, &Options::in_world());
+        assert_eq!((c.alignment.rotation, c.alignment.shift), (Rotation::None, Pos::new(-1, 0, -1)), "{}", c.text(9));
+        assert_eq!((c.count(Fault::Missing), c.differences().count()), (18, 18), "{}", c.text(9));
+    }
+
+    /// Of two places that fit alike the free one is meant, though the other is found first.
+    #[test]
+    fn a_place_with_nothing_in_the_way_is_preferred() {
+        let mut a = Volume::new(Area::new(Pos::ZERO, Pos::new(2, 2, 2)));
+        (0..3).for_each(|x| a.set(Pos::new(x, 0, 0), s("stone")));
+        let mut b = Volume::new(Area::new(Pos::ZERO, Pos::new(20, 2, 2)));
+        for x in 0..3 {
+            b.set(Pos::new(x, 0, 0), s("stone"));
+            b.set(Pos::new(x, 1, 0), s("glass"));
+            b.set(Pos::new(x + 12, 0, 0), s("stone"));
+        }
+        let c = compare(&a, &b, &Options::in_world());
+        assert!(c.is_same(), "{}", c.text(9));
+        assert_eq!(c.alignment.shift, Pos::new(-12, 0, 0));
+    }
+
+    #[test]
+    fn water_that_runs_there_is_no_block() {
+        let passing = |x: &str, y: &str| compare_states(&s(x), &s(y)).map(|f| f.0);
+        assert_eq!(passing("air", "water[level=3]"), Some(Fault::Passing));
+        assert_eq!(passing("water[level=2]", "water[level=5]"), Some(Fault::Passing));
+        assert_eq!(passing("cave_air", "air"), None);
+        assert_eq!(passing("water[level=0]", "air"), Some(Fault::Missing));
+        // It is a source all the same.
+        assert_eq!(passing("water[level=0]", "bubble_column[drag=true]"), None);
+    }
+
+    #[test]
+    fn an_entity_turns_with_its_block() {
+        let mut v = Volume::new(Area::new(Pos::ZERO, Pos::new(1, 0, 0)));
+        v.entities.push(Entity { id: "armor_stand".into(), pos: [0.75, 0.0, 0.625], uuid: None, nbt: None });
+        let at = |r, m| turned(&v, r, m).entities[0].pos;
+        assert_eq!(at(Rotation::None, Mirror::None), [0.75, 0.0, 0.625]);
+        assert_eq!(at(Rotation::Cw90, Mirror::None), [0.375, 0.0, 0.75]);
+        assert_eq!(at(Rotation::Cw180, Mirror::None), [1.25, 0.0, 0.375]);
+        assert_eq!(at(Rotation::Ccw90, Mirror::None), [0.625, 0.0, 1.25]);
+        assert_eq!(at(Rotation::None, Mirror::X), [1.25, 0.0, 0.625]);
+        assert_eq!(at(Rotation::None, Mirror::Z), [0.75, 0.0, 0.375]);
+    }
+
+    #[test]
+    fn a_mirrored_build_is_another_unless_asked_for() {
+        let a = machine();
+        let b = turned(&a, Rotation::None, Mirror::X);
+        assert!(!compare(&a, &b, &Options::default()).is_same());
+        let c = compare(&a, &b, &Options { mirror: true, ..Options::default() });
+        assert!(c.is_same() && c.alignment.mirror == Mirror::X, "{}", c.text(9));
+    }
+
+    #[test]
+    fn counts_are_read_from_files_of_any_version() {
+        let old = from_snbt(r#"{Slot:2b,id:"minecraft:dirt",Count:17b}"#).unwrap();
+        let new = from_snbt(r#"{Slot:2b,id:"minecraft:dirt",count:17}"#).unwrap();
+        assert_eq!(held(&old), held(&new));
+        assert_eq!(held(&old).unwrap().count, 17);
+    }
+
+    /// Among many of the same, the row that has no extra at either end is the right one.
+    #[test]
+    fn repeating_parts_are_laid_over_at_their_ends() {
+        let row = |n: i32, at: i32| {
+            let mut v = Volume::new(Area::new(Pos::new(at, 0, 0), Pos::new(at + n * 2 - 1, 1, 0)));
+            for i in 0..n {
+                v.set(Pos::new(at + i * 2, 0, 0), s("stone"));
+                v.set(Pos::new(at + i * 2, 1, 0), s("repeater[delay=1,facing=west,locked=false,powered=false]"));
+                v.set(Pos::new(at + i * 2 + 1, 0, 0), s("glass"));
+            }
+            v
+        };
+        let c = compare(&row(8, 0), &row(8, 5), &Options::default());
+        assert!(c.is_same(), "{}", c.text(9));
+        assert_eq!(c.alignment.shift, Pos::new(-5, 0, 0));
+        // Of a longer row, as much as there can be fits, and the rest is extra.
+        let c = compare(&row(8, 0), &row(10, 5), &Options::default());
+        assert_eq!((c.same, c.count(Fault::Extra), c.differences().count()), (24, 6, 6), "{}", c.text(9));
+        let c = compare(&row(10, 0), &row(8, 5), &Options::default());
+        assert_eq!((c.same, c.count(Fault::Missing), c.differences().count()), (24, 6, 6), "{}", c.text(9));
+    }
+
+    #[test]
+    fn next_to_nothing_can_be_compared() {
+        let none = Volume::new(Area::new(Pos::ZERO, Pos::new(2, 2, 2)));
+        assert!(compare(&none, &none, &Options::default()).is_same());
+        let a = machine();
+        let c = compare(&a, &none, &Options::default());
+        assert_eq!((c.same, c.count(Fault::Missing)), (0, a.count_solid()));
+        let c = compare(&none, &a, &Options::default());
+        assert_eq!((c.same, c.count(Fault::Extra)), (0, a.count_solid()));
+        // A single block is found wherever it is, and however it is turned.
+        let one = |p: Pos, t: &str| {
+            let mut v = Volume::new(Area::new(Pos::new(-9, 0, -9), Pos::new(9, 3, 9)));
+            v.set(p, s(t));
+            v
+        };
+        let a = one(Pos::ZERO, "observer[facing=north,powered=false]");
+        let c = compare(&a, &one(Pos::new(4, 2, -3), "observer[facing=east,powered=false]"), &Options::default());
+        assert!(c.is_same(), "{}", c.text(9));
+        assert_eq!(c.alignment.rotation, Rotation::Ccw90);
+        // Where it belongs it is not turned to fit, as it is there.
+        let c = compare(&a, &a, &Options::default());
+        assert!(c.is_same() && c.alignment.is_identity());
+        // No turn makes one that looks up look north.
+        let c = compare(&a, &one(Pos::ZERO, "observer[facing=up,powered=false]"), &Options::default());
+        assert_eq!(c.count(Fault::Turned), 1, "{}", c.text(9));
+    }
+
     #[test]
     fn a_frame_turned_with_its_wall_is_the_same_frame() {
         let mut a = machine();
@@ -757,6 +922,14 @@ mod tests {
         let text = compare(&a, &b, &Options::default()).text(9);
         assert!(text.contains("6 differences in 2 places"), "{text}");
         assert!(text.contains("missing: 5 x stone at all of 0 0 2 to 4 0 2"), "{text}");
+        // One block between two is still close, two are not, and the most come first.
+        let apart = |x: i32| {
+            let mut b = a.clone();
+            [0, x, x + 1].iter().for_each(|&x| b.set(Pos::new(x, 0, 2), BlockState::air()));
+            compare(&a, &b, &Options::default()).groups.iter().map(|g| g.differences.len()).collect::<Vec<_>>()
+        };
+        assert_eq!(apart(2), [3]);
+        assert_eq!(apart(3), [2, 1]);
     }
 
     #[test]
