@@ -369,6 +369,7 @@ impl Sim {
         {
             self.fox_add_trusted(c, u);
         }
+        self.award_animals_bred(i, partner);
         self.mob_set_age(i, 6000);
         self.mob_set_age(partner, 6000);
         self.mob_mut(i).in_love = 0;

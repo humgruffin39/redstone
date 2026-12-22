@@ -145,6 +145,12 @@ fn waypoints_are_those_that_transmit_and_keep_their_icon() {
     assert_eq!(result(&mut s, "waypoint list"), 2);
     ok(&mut s, "waypoint modify @e[tag=c,limit=1] color blue");
     assert_eq!(result(&mut s, "waypoint list"), 3);
+    // `onAttributeUpdated` takes it out again once its range is nothing.
+    for range in [5, 0] {
+        ok(&mut s, &format!("attribute @e[tag=c,limit=1] waypoint_transmit_range base set {range}"));
+        s.tick();
+    }
+    assert_eq!(result(&mut s, "waypoint list"), 2);
 }
 
 #[test]

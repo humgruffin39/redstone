@@ -140,23 +140,25 @@ impl Sim {
             0.0
         };
         let sneaks = self.player_state(i).is_some_and(|p| p.pose == PlayerPose::Crouching);
-        let (what, count) = if swims {
-            ("swim_one_cm", far)
+        // Less than half a centimetre is counted too where the game does not ask, which starts a
+        // score at nothing.
+        let (what, count, least) = if swims {
+            ("swim_one_cm", far, 1.0)
         } else if under {
-            ("walk_under_water_one_cm", far)
+            ("walk_under_water_one_cm", far, 1.0)
         } else if wet {
-            ("walk_on_water_one_cm", across)
+            ("walk_on_water_one_cm", across, 1.0)
         } else if self.on_climbable(i) {
-            // `Math.round(dy * 100.0)`.
-            ("climb_one_cm", if d[1] > 0.0 { (d[1] * 100.0 + 0.5).floor() as f32 } else { 0.0 })
+            // `Math.round(dy * 100.0)`, of a step up.
+            ("climb_one_cm", if d[1] > 0.0 { (d[1] * 100.0 + 0.5).floor() as f32 } else { -1.0 }, 0.0)
         } else if on_ground {
-            (if sprints { "sprint_one_cm" } else if sneaks { "crouch_one_cm" } else { "walk_one_cm" }, across)
+            (if sprints { "sprint_one_cm" } else if sneaks { "crouch_one_cm" } else { "walk_one_cm" }, across, 1.0)
         } else if self.is_gliding(i) {
-            ("aviate_one_cm", far)
+            ("aviate_one_cm", far, 0.0)
         } else {
-            ("fly_one_cm", if across > 25.0 { across } else { 0.0 })
+            ("fly_one_cm", across, 26.0)
         };
-        if count > 0.0 {
+        if count >= least {
             self.award_custom(i, what, count as i32);
         }
         self.player_exhaust(i, tired);

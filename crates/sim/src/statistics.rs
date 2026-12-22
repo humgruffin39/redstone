@@ -54,8 +54,7 @@ const USED_BLOCKS: &[(&str, &str)] = &[
 
 /// The blocks whose `useItemOn` counts the item as used.
 const USING_BLOCKS: &[&str] = &[
-    "BeehiveBlock", "ComposterBlock", "PumpkinBlock", "ChiseledBookShelfBlock",
-    "DecoratedPotBlock", "VaultBlock", "CakeBlock",
+    "BeehiveBlock", "PumpkinBlock", "ChiseledBookShelfBlock", "DecoratedPotBlock", "CakeBlock",
 ];
 
 /// `Player`'s scores last told to the objectives that show them: `lastRecordedHealthAndAbsorption`
@@ -98,11 +97,15 @@ impl Sim {
 
     /// `ServerPlayer.awardStat`; nothing for an entity that is no player.
     pub(crate) fn award_stat(&mut self, i: usize, kind: &str, what: &str, count: i32) {
-        let name = stat_name(kind, what);
+        // Every living entity comes here, so the name is only made for a player.
         let Some(p) = self.living_player_mut(i) else { return };
+        let name = stat_name(kind, what);
         // `StatsCounter.increment` stops at the greatest number; `ScoreAccess.add` does not.
-        let v = p.stats.entry(name.clone()).or_default();
-        *v = (*v as i64 + count as i64).min(i32::MAX as i64) as i32;
+        let more = |v: i32| (v as i64 + count as i64).min(i32::MAX as i64) as i32;
+        match p.stats.get_mut(&name) {
+            Some(v) => *v = more(*v),
+            None => _ = p.stats.insert(name.clone(), more(0)),
+        }
         self.score_all(&name, i, |v| v.wrapping_add(count));
     }
 
@@ -139,6 +142,12 @@ impl Sim {
     /// `ITEM_USED` of a stack of player `i`.
     pub(crate) fn award_used(&mut self, i: usize, item: &str) {
         self.award_stat(i, "used", item, 1);
+    }
+
+    /// `ITEM_USED` of what is left of the stack in `hand`: air once it is used up.
+    pub(crate) fn award_used_left(&mut self, i: usize, hand: crate::Slot) {
+        let left = self.living(i).item(hand).filter(|s| s.count > 0).map(|s| s.item.clone());
+        self.award_used(i, left.as_deref().unwrap_or("minecraft:air"));
     }
 
     /// Damage a statistic takes, in tenths: nothing for none or for all there is.
@@ -297,14 +306,20 @@ impl Sim {
                 _ => return self.award_custom(i, "clean_armor", 1),
             };
             self.award_custom(i, what, 1);
-            self.award_used(i, item);
+            // Water poured onto water counts what the hand has left, which the last bottle leaves
+            // as air; the other interactions remember the item.
+            let last = held.count == 1 && !self.is_creative(i);
+            let pours = item == "minecraft:potion" && self.p.info(s).id == "minecraft:water_cauldron";
+            self.award_used(i, if last && pours { "minecraft:air" } else { item });
+        } else if info.is_a("ComposterBlock") {
+            // A full composter that has yet to turn takes the click but not the item.
+            if self.p.data.get(s, "level") != Some("7") {
+                self.award_used(i, item);
+            }
         } else if info.is_a("FlowerPotBlock") {
             self.award_custom(i, "pot_flower", 1);
         } else if info.is_a("CampfireBlock") && self.p.data.cook("campfire_cooking", item).is_some() {
             self.award_custom(i, "interact_with_campfire", 1);
-        } else if info.is_a("CampfireBlock") {
-            // The shovel's own `useOn`.
-            self.award_used(i, item);
         } else if info.is_a("JukeboxBlock") {
             self.award_custom(i, "play_record", 1);
         } else if info.is_a("SignBlock") {

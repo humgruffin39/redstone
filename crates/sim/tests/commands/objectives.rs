@@ -145,3 +145,32 @@ fn a_statistic_nothing_counts_is_noted() {
     assert_eq!(told(&s), 2);
     assert_eq!(syntax(&mut s, "scoreboard objectives add d custom:nothing"), "argument.criteria.invalid: custom:nothing");
 }
+
+/// Armour that thorns wears out breaks as any other does (`onEquippedItemBroken`).
+#[test]
+fn an_item_an_enchantment_breaks_is_counted() {
+    let mut s = sim();
+    ok(&mut s, "fill -3 0 -3 6 0 6 stone");
+    let me = player(&mut s, "Me", 0.5, None);
+    let other = player(&mut s, "Other", 2.5, None);
+    // 528 uses: the blow takes one and thorns two.
+    ok(&mut s, "item replace entity Me armor.chest with diamond_chestplate[damage=525,enchantments={thorns:7}]");
+    s.tick();
+    assert!(s.player_attack(other, me));
+    assert_eq!(count(&mut s, "Me if items entity Me armor.chest *"), 0);
+    assert_eq!(s.player_stat(me, "minecraft.broken:minecraft.diamond_chestplate"), 1);
+}
+
+/// `ServerPlayer.die`: only a spectator keeps what it has.
+#[test]
+fn a_dead_spectator_drops_nothing() {
+    for (mode, dropped) in [("survival", 1), ("spectator", 0)] {
+        let mut s = sim();
+        let dirt = Stack { count: 1, ..s.held("dirt") };
+        let me = player(&mut s, "Me", 0.5, Some(dirt));
+        ok(&mut s, &format!("gamemode {mode} Me"));
+        ok(&mut s, "kill Me");
+        assert_eq!(s.player_stat(me, "minecraft.custom:minecraft.deaths"), 1, "{mode}");
+        assert_eq!(count(&mut s, "@e[type=item]"), dropped, "{mode}");
+    }
+}

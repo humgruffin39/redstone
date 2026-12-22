@@ -708,7 +708,6 @@ final class Registry {
         return out;
     }
 
-    /** The ids of a built-in registry, in its order. */
     /** {@code Potion.name} of each potion, which ends the translation key of the items that hold it. */
     private static JsonObject potionNames() {
         JsonObject out = new JsonObject();
@@ -749,6 +748,7 @@ final class Registry {
         return out;
     }
 
+    /** The ids of a built-in registry, in its order. */
     private static <T> JsonArray registryIds(net.minecraft.core.Registry<T> registry) {
         JsonArray out = new JsonArray();
         for (T value : registry) {

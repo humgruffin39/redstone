@@ -982,3 +982,26 @@ fn a_cushion_aimed_into_a_cauldron_lies_on_its_bottom() {
     let at: Vec<_> = t.sim.entities().iter().filter(|e| matches!(e.kind, EntityKind::Attached(_))).map(|e| e.pos).collect();
     assert_eq!((used, at), (UseResult::Success, vec![[2.5, y, 0.5]]));
 }
+
+/// `ITEM_USED` of blocks that take the item themselves: a composter only while it can be filled,
+/// a campfire put out by a shovel never, and water poured onto water counts what is left.
+#[test]
+fn blocks_count_the_items_they_use() {
+    let used = |creative: bool, block: &str, item: &str, count: u32, of: &[&str]| {
+        let mut t = T::new(creative);
+        t.put(AT, block);
+        let water = (item == "potion").then(|| "{\"minecraft:potion_contents\":{potion:\"minecraft:water\"}}".to_string());
+        let st = Stack { components: water, ..t.stack(item, count) };
+        t.sim.set_player_inventory_slot(t.player, 0, Some(st));
+        assert_eq!(t.click(AT, Dir::Up), UseResult::Success, "{block} {item}");
+        of.iter().map(|i| t.sim.player_stat(t.player, &format!("minecraft.used:minecraft.{i}"))).collect::<Vec<_>>()
+    };
+    assert_eq!(used(false, "composter[level=6]", "pumpkin_pie", 1, &["pumpkin_pie"]), [1]);
+    assert_eq!(used(false, "composter[level=7]", "pumpkin_pie", 1, &["pumpkin_pie"]), [0]);
+    assert_eq!(used(false, "campfire[lit=true]", "iron_shovel", 1, &["iron_shovel"]), [0]);
+    let bottle = ["potion", "air"];
+    assert_eq!(used(false, "cauldron", "potion", 1, &bottle), [1, 0]);
+    assert_eq!(used(false, "water_cauldron[level=1]", "potion", 1, &bottle), [0, 1]);
+    assert_eq!(used(false, "water_cauldron[level=1]", "potion", 2, &bottle), [1, 0]);
+    assert_eq!(used(true, "water_cauldron[level=1]", "potion", 1, &bottle), [1, 0]);
+}

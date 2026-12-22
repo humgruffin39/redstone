@@ -898,3 +898,28 @@ fn a_bobber_lets_go_of_the_dead() {
     assert!(t.sim.living_by_id(cow).is_some(), "it still lies there");
     assert_eq!(t.sim.fishing_hook(t.player).expect("a bobber").1.hooked(), None);
 }
+
+/// `ITEM_USED`: an item held up to block counts once it blocks, a spyglass as it is raised, and a
+/// crossbow that breaks as it shoots counts as air.
+#[test]
+fn items_held_in_use_count_when_the_game_says() {
+    let used = |t: &T, item: &str| t.sim.player_stat(t.player, &format!("minecraft.used:minecraft.{item}"));
+    let mut t = T::new(false);
+    let blocks = Some("{\"minecraft:blocks_attacks\":{}}".to_string());
+    let stick = Stack { count: 1, components: blocks, ..t.sim.held("stick") };
+    t.sim.set_player_inventory_slot(t.player, 0, Some(stick));
+    assert_eq!(t.use_item(), UseResult::Consume);
+    assert_eq!(used(&t, "stick"), 0);
+    let mut t = T::new(false);
+    t.give(0, "spyglass", 1);
+    assert_eq!(t.use_item(), UseResult::Consume);
+    assert_eq!(used(&t, "spyglass"), 1);
+    for (damage, counts) in [(0, [1, 0]), (464, [0, 1])] {
+        let mut t = T::new(false);
+        let loaded = format!("{{\"minecraft:damage\":{damage},\"minecraft:charged_projectiles\":[{{id:\"minecraft:arrow\",count:1}}]}}");
+        let bow = Stack { count: 1, components: Some(loaded), ..t.sim.held("crossbow") };
+        t.sim.set_player_inventory_slot(t.player, 0, Some(bow));
+        assert_eq!(t.use_item(), UseResult::Consume);
+        assert_eq!(["crossbow", "air"].map(|i| used(&t, i)), counts, "{damage}");
+    }
+}

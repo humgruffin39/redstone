@@ -365,6 +365,7 @@ impl Sim {
         if items.is_empty() {
             return;
         }
+        self.award_used(j, &held.item);
         // `stackToInsert.consume(count, player)`: a creative player has infinite materials.
         if !self.is_creative(j) {
             let l = self.living_mut(j);

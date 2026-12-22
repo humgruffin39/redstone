@@ -526,6 +526,9 @@ impl Sim {
         let used = std::mem::take(&mut inv.cook.used);
         let at = self.entities[i].pos;
         self.furnace_pop_experience(pos, at, &used);
+        let recipes: Vec<String> = used.into_iter().map(|(id, _)| id).collect();
+        let uid = self.entities[i].uid;
+        self.change_recipes(uid, &recipes, true);
     }
 
     /// `Slot.remove`, which is `Container.removeItem`.

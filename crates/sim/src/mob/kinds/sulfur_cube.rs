@@ -860,6 +860,7 @@ impl MobKind for SulfurCube {
             } else if !sim.is_creative(player) {
                 sim.mob_hurt_equipment(player, hand, 1);
             }
+            sim.award_used_left(player, hand);
             return true;
         }
         if is("minecraft:shears") && sim.sulfur_has_body_item(i) {

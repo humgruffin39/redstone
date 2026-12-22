@@ -120,6 +120,14 @@ impl Sim {
         }
     }
 
+    /// A block's spawner that never loaded a tag has no potentials, from which nothing is drawn.
+    /// It is written down before anything else of the tag is, which would look like a loaded one.
+    fn spawner_unloaded(&mut self, pos: Pos) {
+        if self.bes.get(pos).is_some_and(|be| be.nbt.is_none()) {
+            self.set_be_tag(pos, "SpawnPotentials", Some(Nbt::List(Vec::new())));
+        }
+    }
+
     /// `WeightedList.getRandom` of the spawn potentials. A block's spawner keeps which it was.
     fn spawner_pick(&mut self, host: Host, pos: Pos) -> Option<Nbt> {
         let list = self.spawner_potentials(host);
@@ -162,6 +170,7 @@ impl Sim {
     /// then names the type too.
     pub(crate) fn spawner_set_entity(&mut self, pos: Pos, type_id: &str, extra: &Nbt) {
         let host = Host::Block(pos);
+        self.spawner_unloaded(pos);
         let mut data = match self.spawner_next_spawn_data(host, pos) {
             Nbt::Compound(m) => m,
             _ => Default::default(),
@@ -244,6 +253,7 @@ impl Sim {
 
     /// `SpawnerBlockEntity.serverTick`.
     pub(crate) fn spawner_tick(&mut self, pos: Pos) {
+        self.spawner_unloaded(pos);
         self.base_spawner_tick(Host::Block(pos), pos);
     }
 

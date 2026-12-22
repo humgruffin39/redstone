@@ -213,3 +213,28 @@ fn a_spawner_spawns_any_entity_once_for_a_uuid() {
     assert_eq!(count(r#"{id:"minecraft:tnt",Pos:[3.5d,1.0d,0.5d],fuse:50s}"#), 3);
     assert_eq!(count(r#"{id:"minecraft:tnt",Pos:[3.5d,1.0d,0.5d],fuse:50s,UUID:[I;1,2,3,4]}"#), 1);
 }
+
+/// A spawner placed without a tag has no potentials, so an egg used on it draws nothing: the
+/// zombies come where they do for one whose next mob is known already.
+#[test]
+fn an_egg_on_a_new_spawner_draws_nothing() {
+    let spawned = |tag: Option<&str>| {
+        let mut sim = tag.map_or_else(empty_room, room);
+        let at = Pos::new(0, 1, 0);
+        if tag.is_none() {
+            let spawner = sim.data().id_of(&BlockState::parse("spawner").unwrap()).unwrap();
+            sim.put(at, spawner);
+        }
+        let egg = sim.held("zombie_spawn_egg");
+        let p = sim.add_player([-1.5, 1.0, 0.5], &PlayerOptions { main_hand: Some(egg), creative: true, ..Default::default() });
+        sim.player_use_item_on(p, rdk_sim::Slot::MainHand, at, rdk_core::Dir::West, [0.0, 1.5, 0.5]);
+        for _ in 0..40 {
+            sim.run(1);
+            if !zombies(&sim).is_empty() {
+                return zombies(&sim);
+            }
+        }
+        panic!("nothing spawned");
+    };
+    assert_eq!(spawned(None), spawned(Some(r#"{SpawnData:{entity:{id:"minecraft:pig"}}}"#)));
+}

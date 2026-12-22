@@ -364,10 +364,12 @@ fn a_vault_takes_one_key_from_each_player() {
     let other = sim.add_player([-2.5, 1.0, 0.5], &PlayerOptions { off_hand: Some(dirt), ..Default::default() });
     assert!(sim.use_vault(AT, other, Slot::OffHand));
     assert_eq!(vault_state(&sim), "active");
+    assert_eq!(sim.player_stat(other, "minecraft.used:minecraft.dirt"), 0);
 
     assert!(sim.use_vault(AT, first, Slot::MainHand));
     assert_eq!(vault_state(&sim), "unlocking");
     assert!(sim.living_by_id(first).unwrap().item(Slot::MainHand).is_none(), "the key is used up");
+    assert_eq!(sim.player_stat(first, "minecraft.used:minecraft.trial_key"), 1);
     assert_eq!(list_len(sub(&sim, "server_data", "rewarded_players")), 1);
     let n = list_len(sub(&sim, "server_data", "items_to_eject"));
     assert!(n >= 1);

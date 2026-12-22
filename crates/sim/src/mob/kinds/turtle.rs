@@ -346,6 +346,7 @@ impl TurtleBreedGoal {
     /// `TurtleBreedGoal.breed`: the turtle has an egg; both wait 6000 ticks and forget their
     /// love; an experience orb worth a drawn amount drops.
     fn breed(sim: &mut Sim, me: usize, partner: usize) {
+        sim.award_animals_bred(me, partner);
         ext_mut(sim, me).has_egg = true;
         sim.mob_set_age(me, 6000);
         sim.mob_set_age(partner, 6000);

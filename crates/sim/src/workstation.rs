@@ -12,7 +12,7 @@ use crate::vibration::center;
 use crate::world::Stack;
 use rdk_core::Pos;
 use rdk_core::nbt::Nbt;
-use rdk_core::recipes::RecipeKind;
+use rdk_core::recipes::{Recipe, RecipeKind};
 use serde_json::Value;
 
 /// What such a menu knows besides its items.
@@ -296,6 +296,7 @@ impl Sim {
                 self.slot_set(i, 1, None);
             }
             Kind::Smithing => {
+                self.learn_used_recipe(i, self.smithing_recipe(i).map(|r| r.id.clone()));
                 for n in 0..3 {
                     if let Some(mut st) = self.menu_item(i, n) {
                         st.count -= 1;
@@ -304,6 +305,9 @@ impl Sim {
                 }
             }
             Kind::Stonecutter => {
+                let b = self.bench_menu(i);
+                let recipe = b.chosen.and_then(|n| b.choices.get(n)).cloned();
+                self.learn_used_recipe(i, recipe);
                 if self.slot_remove(i, 0, 1).is_some() {
                     self.stonecutter_result(i);
                 }
@@ -321,6 +325,12 @@ impl Sim {
             }
             _ => {}
         }
+    }
+
+    /// `RecipeCraftingHolder.awardUsedRecipes`.
+    fn learn_used_recipe(&mut self, i: usize, recipe: Option<String>) {
+        let uid = self.entities[i].uid;
+        self.change_recipes(uid, recipe.as_slice(), true);
     }
 
     /// `clickMenuButton`.
@@ -717,8 +727,8 @@ impl Sim {
         })
     }
 
-    /// `SmithingMenu.createResult`.
-    fn smithing_result(&mut self, i: usize) -> Option<Stack> {
+    /// The first smithing recipe the inputs fit.
+    fn smithing_recipe(&self, i: usize) -> Option<&Recipe> {
         let input = [0, 1, 2].map(|n| self.menu_item(i, n));
         let fits = |v: &Value| {
             ["template", "base", "addition"].iter().zip(&input).all(|(part, st)| match (v.get(*part), st) {
@@ -727,7 +737,15 @@ impl Sim {
                 _ => false,
             })
         };
-        let (ty, recipe) = self.smithing_recipes().find(|(_, v)| fits(v)).map(|(t, v)| (t.to_string(), v.clone()))?;
+        self.p.data.recipes.iter().find(
+            |r| matches!(&r.kind, RecipeKind::Special(ty, v) if ty.starts_with("smithing_") && fits(v)),
+        )
+    }
+
+    /// `SmithingMenu.createResult`.
+    fn smithing_result(&mut self, i: usize) -> Option<Stack> {
+        let input = [0, 1, 2].map(|n| self.menu_item(i, n));
+        let RecipeKind::Special(ty, recipe) = self.smithing_recipe(i)?.kind.clone() else { return None };
         let base = input[1].clone()?;
         if ty == "smithing_transform" {
             let result = recipe.get("result")?;

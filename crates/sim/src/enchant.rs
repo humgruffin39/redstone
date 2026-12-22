@@ -1443,7 +1443,8 @@ impl Sim {
         }
         let d = (self.damage_value(&st) + amount).clamp(0, max);
         self.set_damage_value(&mut st, d);
-        if d >= max {
+        let broken = (d >= max).then(|| st.clone());
+        if broken.is_some() {
             st.count -= 1;
         }
         let left = (st.count > 0).then_some(st);
@@ -1451,6 +1452,9 @@ impl Sim {
             Held::Slot(i, s) => {
                 let (i, s) = (*i, *s);
                 self.living_mut(i).equipment[s as usize] = left;
+                if let Some(broken) = broken {
+                    self.equipped_item_broken(i, s, &broken);
+                }
             }
             Held::Loose(st) => match left {
                 Some(l) => *st = l,

@@ -684,3 +684,24 @@ fn a_weak_cub_sneezes() {
     t.sim.run(22);
     assert!(!t.sim.panda_state(u).unwrap().sneezing);
 }
+
+/// `ANIMALS_BRED`: the breeding goals of turtles and foxes count it on their own, for the player
+/// that fed the one breeding or else its partner.
+#[test]
+fn turtles_and_foxes_count_as_bred() {
+    for id in ["turtle", "fox"] {
+        for fed in 0..2 {
+            let mut t = T::new();
+            let p = t.sim.add_player([12.5, 1.0, 12.5], &PlayerOptions { creative: true, ..Default::default() });
+            let pair = [0.5, 1.5].map(|x| t.summon(id, [x, 1.0, 0.5]));
+            for (k, uid) in pair.into_iter().enumerate() {
+                t.sim.mob_by_id_mut(uid).unwrap().persistent = true;
+                let (i, j) = (t.sim.entity_index(uid).unwrap(), t.sim.entity_index(p).unwrap());
+                t.sim.animal_set_in_love(i, Some(j).filter(|_| k == fed));
+            }
+            t.sim.run(200);
+            assert!(t.sim.mob_by_id(pair[0]).unwrap().age > 0, "{id} bred");
+            assert_eq!(t.sim.player_stat(p, "minecraft.custom:minecraft.animals_bred"), 1, "{id} {fed}");
+        }
+    }
+}

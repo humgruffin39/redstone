@@ -334,9 +334,24 @@ fn a_player_feeds_shears_and_lights_a_cube() {
     t.sim.living_by_id_mut(p).unwrap().equipment[0] = Some(stack("minecraft:flint_and_steel"));
     assert!(t.sim.interact_mob(c, p, Slot::MainHand));
     assert_eq!(t.state(c).fuse, 120);
+    assert_eq!(t.sim.player_stat(p, "minecraft.used:minecraft.flint_and_steel"), 1);
     // Lit, it does nothing more.
     t.sim.living_by_id_mut(p).unwrap().equipment[0] = Some(stack("minecraft:bucket"));
     assert!(!t.sim.interact_mob(c, p, Slot::MainHand));
+}
+
+/// `ITEM_USED` asks the stack once a fire charge is used up: the last one counts as air.
+#[test]
+fn a_fire_charge_that_lights_a_cube_counts() {
+    for (count, used) in [(2, [1, 0]), (1, [0, 1])] {
+        let mut t = T::new();
+        let c = t.cube([0.5, 1.0, 0.5], "minecraft:tnt");
+        t.sim.tick();
+        let p = t.player([2.5, 1.0, 0.5], Some(Stack { count, ..stack("minecraft:fire_charge") }));
+        assert!(t.sim.interact_mob(c, p, Slot::MainHand));
+        let stat = |i: &str| t.sim.player_stat(p, &format!("minecraft.used:minecraft.{i}"));
+        assert_eq!(["fire_charge", "air"].map(stat), used);
+    }
 }
 
 /// `bucketMobPickup`: the bucket keeps the block and the age.

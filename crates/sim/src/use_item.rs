@@ -63,9 +63,14 @@ fn default_use_cooldown(item: &str) -> Option<i32> {
     }
 }
 
-/// Whether `Item.use` counts the item as used whenever it succeeds: not one that is held in use
-/// for something, which counts once that is done, nor those that count only some uses.
-fn counts_at_once(st: &Stack) -> bool {
+/// Whether `Item.use` with this result counts the item as used: not one that is held in use for
+/// something, which counts once that is done, nor those that count only some uses.
+fn counts_at_once(st: &Stack, result: UseResult) -> bool {
+    // A spyglass and a horn count as they start to be used.
+    let starts = matches!(st.item.as_str(), "minecraft:spyglass" | "minecraft:goat_horn");
+    if result != UseResult::Success && !(starts && result.consumes_action()) {
+        return false;
+    }
     let late = matches!(
         st.item.trim_start_matches("minecraft:"),
         "bow" | "crossbow" | "trident" | "shield" | "brush" | "powder_snow_bucket" | "lily_pad" | "frogspawn"
@@ -99,7 +104,7 @@ impl Sim {
         }
         let result = self.acting_as(player, hand, |sim| sim.use_in_air(i, hand, &held));
         let Some(i) = self.index_of(player) else { return result };
-        if result.consumes_action() && counts_at_once(&held) {
+        if counts_at_once(&held, result) {
             self.award_used(i, &held.item);
         }
         if result == UseResult::Success {
@@ -507,7 +512,8 @@ impl Sim {
             let rocket = projectiles.iter().any(|p| p.item == "minecraft:firework_rocket");
             let power = if rocket { 1.6 } else { 3.15 };
             self.weapon_shoot(i, hand, &projectiles, power, 1.0, true, Aim::Crossbow(None));
-            self.award_used(i, &held.item);
+            // `performShooting` asks the weapon after it has worn.
+            self.award_used_left(i, hand);
             return UseResult::Consume;
         }
         if self.player_projectile(i, true).is_none() {

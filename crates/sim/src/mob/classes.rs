@@ -172,13 +172,18 @@ impl Sim {
         }
     }
 
-    /// `Animal.finalizeSpawnChildFromBreeding`: both parents wait 6000 ticks and forget their
-    /// love, and an experience orb worth a drawn amount drops where this parent stands.
-    pub fn animal_finalize_spawn_child_from_breeding(&mut self, i: usize, partner: usize) {
+    /// `ANIMALS_BRED` of the player that fed one of the parents.
+    pub(crate) fn award_animals_bred(&mut self, i: usize, partner: usize) {
         let here = |sim: &Sim, k: usize| sim.mob(k).love_cause.and_then(|u| sim.index_of(u));
         if let Some(k) = here(self, i).or_else(|| here(self, partner)) {
             self.award_custom(k, "animals_bred", 1);
         }
+    }
+
+    /// `Animal.finalizeSpawnChildFromBreeding`: both parents wait 6000 ticks and forget their
+    /// love, and an experience orb worth a drawn amount drops where this parent stands.
+    pub fn animal_finalize_spawn_child_from_breeding(&mut self, i: usize, partner: usize) {
+        self.award_animals_bred(i, partner);
         self.mob_set_age(i, 6000);
         self.mob_set_age(partner, 6000);
         self.mob_mut(i).in_love = 0;

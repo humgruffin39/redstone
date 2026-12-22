@@ -63,6 +63,11 @@ fn held(sim: &Sim, p: u64) -> u32 {
     sim.player_carried(p).map_or(0, |s| s.count)
 }
 
+/// Whether the player knows the recipe: only one it does not can be given.
+fn knows(sim: &mut Sim, recipe: &str) -> bool {
+    !sim.run_command(Pos::new(0, 1, 0), &format!("recipe give @p minecraft:{recipe}")).is_empty()
+}
+
 fn thrown(sim: &Sim) -> Vec<u32> {
     let count = |k: &EntityKind| if let EntityKind::Item { stack, .. } = k { Some(stack.count) } else { None };
     sim.entities().iter().filter_map(|e| count(&e.kind)).collect()
@@ -213,6 +218,9 @@ fn a_furnace_sorts_shift_clicks_and_gives_its_experience() {
         .filter_map(|e| if let EntityKind::ExperienceOrb { value, .. } = e.kind { Some((value, e.pos)) } else { None })
         .collect();
     assert_eq!(orbs, [(7, [1.5, 1.0, 1.5])]);
+    // `awardUsedRecipesAndPopExperience` teaches what it cooked by.
+    assert!(knows(&mut sim, "iron_ingot_from_smelting_raw_iron"));
+    assert!(!knows(&mut sim, "gold_ingot_from_smelting_raw_gold"));
 }
 
 /// `BrewingStandMenu`: a bottle slot holds one, and blaze powder is fuel before it is a reagent.

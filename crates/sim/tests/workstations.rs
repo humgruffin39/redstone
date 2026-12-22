@@ -130,6 +130,11 @@ fn levels(sim: &mut Sim, p: u64, level: i32) {
     sim.player_by_id_mut(p).unwrap().experience.level = level;
 }
 
+/// Whether the player knows the recipe: only one it does not can be given.
+fn knows(sim: &mut Sim, recipe: &str) -> bool {
+    !sim.run_command(Pos::new(0, 1, 0), &format!("recipe give @p minecraft:{recipe}")).is_empty()
+}
+
 fn damage(sim: &Sim, p: u64, n: usize) -> i32 {
     let components = rdk_core::nbt::from_snbt(&components(sim, p, n)).unwrap();
     match rdk_core::nbt::path(&components, &["minecraft:damage"]) {
@@ -257,6 +262,9 @@ fn a_stonecutter_cuts_and_a_smithing_table_upgrades() {
     assert_eq!(at(&sim, p, 1), ("stone_slab".into(), 2));
     sim.player_click(p, 1, 0, Input::Pickup);
     assert_eq!((held(&sim, p), at(&sim, p, 0).1, at(&sim, p, 1).1), (2, 2, 2));
+    // `awardUsedRecipes`: what was cut is learnt, and what was not is not.
+    assert!(knows(&mut sim, "stone_slab_from_stone_stonecutting"));
+    assert!(!knows(&mut sim, "stone_stairs_from_stone_stonecutting"));
     assert!(sim.player_menu_button(p, stairs));
     assert_eq!(at(&sim, p, 1), ("stone_stairs".into(), 1));
 
@@ -275,6 +283,7 @@ fn a_stonecutter_cuts_and_a_smithing_table_upgrades() {
     assert_eq!((at(&sim, p, 3).0, components(&sim, p, 3)), ("netherite_sword".into(), kept.into()));
     sim.player_click(p, 3, 0, Input::Pickup);
     assert_eq!([0, 1, 2, 3].map(|n| at(&sim, p, n).1), [0; 4]);
+    assert!(knows(&mut sim, "netherite_sword_smithing"));
 }
 
 /// `CartographyTableMenu` and `MapItem.onCraftedPostProcess`: paper gives a map a scale larger with

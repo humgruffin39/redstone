@@ -462,6 +462,10 @@ impl Sim {
                 "minecraft:scale" => {
                     rescale = true;
                 }
+                // `untrackWaypoint`, whatever a command had taken in.
+                "minecraft:waypoint_transmit_range" => {
+                    l.waypoint_tracked &= l.attributes.value(id) > 0.0;
+                }
                 _ => {}
             }
         }
