@@ -4,7 +4,7 @@
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::world::Stack;
-use rdk_sim::{Dimension, EntityKind, MobOptions, Rules, Sim};
+use rdk_sim::{Dimension, EntityKind, MobOptions, PlayerOptions, Rules, Sim};
 use std::sync::{Arc, OnceLock};
 
 fn load() -> GameData {
@@ -188,5 +188,39 @@ fn light_reaches_both_ends() {
         assert!(s.can_see_sky(Pos::new(4, high, 0)), "{d:?}");
         assert!(!s.can_see_sky(Pos::new(3, high - 1, 0)), "{d:?}");
         assert_eq!(s.sky_light(Pos::new(3, high - 1, 0)), 14, "{d:?}");
+    }
+}
+
+/// `ChunkSkyLightSources.findLowestSourceY`, which lights a loaded world, looks no lower than the
+/// lowest layer: under a bottom slab there, whose lower face is closed, the sky's sources go on.
+/// One layer up the slab ends them, and the air under it has only its neighbours' light.
+#[test]
+fn a_loaded_slab_on_the_lowest_layer_leaves_the_sky_below_it() {
+    for (d, low, _) in [HEIGHTS[0], HEIGHTS[2]] {
+        for (y, below) in [(low, 15), (low + 1, 14)] {
+            let mut s = sim(d);
+            put(&mut s, (3, y, 3), "smooth_stone_slab[type=bottom,waterlogged=false]");
+            assert_eq!(s.sky_light(Pos::new(3, y - 1, 3)), below, "{d:?} {y}");
+        }
+    }
+}
+
+/// `BeaconBlockEntity.applyEffects`: the box ends the level's height over the beacon's range.
+#[test]
+fn a_beacon_reaches_the_level_s_height_over_its_range() {
+    for (d, height) in [(Overworld, 384.0), (TheNether, 256.0), (TheEnd, 256.0)] {
+        let mut s = sim(d);
+        for x in -1..=1 {
+            for z in -1..=1 {
+                put(&mut s, (x, 1, z), "iron_block");
+            }
+        }
+        assert!(s.run_command(Pos::new(0, 1, 0), "setblock 0 2 0 beacon{primary_effect:\"minecraft:speed\"}").is_empty());
+        let top = 2.0 + 1.0 + 20.0 + height;
+        let flying = PlayerOptions { creative: true, flying: true, ..Default::default() };
+        let [inside, outside] = [top - 0.5, top + 0.5].map(|y| s.add_player([0.5, y, 0.5], &flying));
+        s.run(170);
+        let fast = |uid| s.living_by_id(uid).unwrap().has_effect("minecraft:speed");
+        assert_eq!((fast(inside), fast(outside)), (true, false), "{d:?}");
     }
 }

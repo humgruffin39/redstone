@@ -848,6 +848,8 @@ impl Light {
 
 /// The lowest sky source of a column, as `ChunkSkyLightSources` keeps it: the top of the highest
 /// edge between two blocks that light cannot pass straight down, or `i32::MIN` when there is none.
+/// This is `findLowestSourceY`; `update`, for a block set in a running world, also sees the edge
+/// under the lowest layer, which changes only the light below the world.
 fn lowest_source_y(p: &Props, w: &Blocks, x: i32, z: i32) -> i32 {
     let mut top = p.air;
     for y in (w.min_y()..=w.max_y()).rev() {
