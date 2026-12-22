@@ -1,6 +1,6 @@
 //! Machines whose weak points are known, and whether the check finds those and no others.
 
-use rdk_bench::robust::{Axes, Condition, Late, Options, Report, Trial, check, outcomes_in};
+use rdk_bench::robust::{Away, Axes, Condition, Late, Options, Report, Trial, check, outcomes_in};
 use rdk_bench::{Check, Op, Setup, World, at, game_data};
 use rdk_core::data::GameData;
 use rdk_core::transform::{Mirror, Rotation, Turn};
@@ -324,4 +324,20 @@ fn the_game_agrees_on_what_breaks() {
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn what_is_left_alone_goes_on_where_it_was() {
+    let r = tried(&data(), &trial(&line(), vec![set(at(0, 1, 0), "redstone_block"), Op::Tick { n: 20 }]));
+    assert!(r.ok, "{}", show(&r));
+    let away = |after, near| Condition { away: Some(Away { after, ticks: 40, near }), ..Condition::default() };
+    let piston = [(at(0, 0, 0), "piston[facing=east]"), (at(1, 0, 0), "stone")];
+    let mut t = trial(&piston, vec![set(at(0, 0, 1), "redstone_block"), Op::Tick { n: 3 }]);
+    let run = |t: &Trial, c: &[Condition]| outcomes_in(&mut World::sim(data(), 0, Vec::new()), t, c).unwrap();
+    // The piston stops halfway while its chunk is gone, and beside the chunk that stays it does
+    // not: block entities tick there. Stopped or not, it has moved in the end.
+    let all = run(&t, &[away(1, None), away(1, Some((-1, 0)))]);
+    assert!(!all[1].ok && all[1].parting.as_ref().is_some_and(|p| p.got.starts_with("moving_piston")), "{all:?}");
+    t.ops.push(Op::Tick { n: 10 });
+    assert!(run(&t, &[away(1, None), away(1, Some((-1, 0)))]).iter().all(|o| o.ok));
 }
