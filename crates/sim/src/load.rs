@@ -4,7 +4,8 @@
 //!
 //! A key the game only shows or keeps (`CustomName`, `data`, a display's look) is kept in
 //! [`Entity::rest`](crate::entity::Entity) and saved again. A key that would change what the
-//! entity does, but that is not read here, is kept too and noted.
+//! entity does, but that is not read here, is kept too and noted. What older versions and servers
+//! with mods left behind is dropped, as the game reads and saves none of it.
 
 use crate::Sim;
 use crate::entity::EntityKind;
@@ -164,6 +165,21 @@ const SHOWN: &[&str] = &[
     "Pose", "profile", "hidden_layers", "main_hand", "hide_description", "description", "DisplayState", "DisplayOffset",
     "block_state", "Item", "width", "height", "custom_particle", "beam_target", "SoundEvent", "TrackOutput", "LastOutput",
 ];
+
+/// What older versions wrote, and Forge, NeoForge, Paper and Litematica add: no class of the game
+/// reads these names, and no data fixer does either.
+const GONE: &[&str] = &[
+    "HurtByTimestamp", "TransferCooldown", "Leashed", "AngryAt", "Anger", "Angry", "AttackTime", "Dimension",
+    "ShotFromCrossbow", "PlayerSpawned", "Riches", "Willing", "WorldUUIDLeast", "WorldUUIDMost", "RideCount",
+    "ForgeCaps", "ForgeData", "NeoForgeData", "CanUpdate", "UpdateBlocked", "Lifespan", "LastEntityID", "entityId",
+    "AABB",
+];
+
+/// Whether nothing in the game knows the key `k`: one of [`GONE`], or a mod's or a server's with its
+/// name in front (`forge:spawn_type`, `Paper.Origin`), which no key of an entity in the game has.
+fn is_gone(k: &str) -> bool {
+    GONE.contains(&k) || k.contains([':', '.'])
+}
 
 /// Whether a key the game always saves holds what an entity has anyway.
 fn is_default(k: &str, v: &Nbt) -> bool {
@@ -456,7 +472,7 @@ impl Sim {
             self.read_leash(i, m.get("leash"));
             read.push("leash");
         }
-        let mut rest: Map = m.iter().filter(|(k, _)| !read.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
+        let mut rest: Map = m.iter().filter(|(k, _)| !read.contains(&k.as_str()) && !is_gone(k)).map(|(k, v)| (k.clone(), v.clone())).collect();
         let mut odd: Vec<&String> =
             rest.iter().filter(|(k, v)| !SHOWN.contains(&k.as_str()) && !is_default(k, v) && self.entities[i].rest.get(*k) != Some(v)).map(|(k, _)| k).collect();
         odd.sort();
@@ -685,6 +701,10 @@ impl Sim {
             mob.home = input.block_pos("home_pos").unwrap_or(Pos::new(0, 0, 0));
         }
         let ageable = mob.ageable;
+        if ageable && !kind.can_be_a_baby() {
+            // `AgeableMob` neither reads nor saves the age of what is never a baby.
+            read.extend(["Age", "ForcedAge", "AgeLocked"]);
+        }
         if ageable && kind.can_be_a_baby() {
             self.mob_set_age(i, input.int_or("Age", 0));
             let mob = self.mob_mut(i);

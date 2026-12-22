@@ -542,6 +542,13 @@ fn only_what_is_not_followed_is_noted() {
     let ball = r#"{id:"minecraft:fireball",Item:{id:"minecraft:stick",count:1}}"#;
     let ball = sim.load_entity(&snbt(ball), Some([0.5, 1.0, 0.5])).unwrap();
     let shown = sim.load_entity(&snbt(r#"{id:"minecraft:block_display",width:2.0f}"#), Some([0.5, 1.0, 0.5])).unwrap();
+    // What older versions and mods left is not in the game's entity classes, nor is a frog's age read.
+    let old = r#"{id:"minecraft:frog",HurtByTimestamp:7,Leashed:1b,LastEntityID:3,"forge:spawn_type":"NATURAL",Age:-50}"#;
+    let old = sim.load_entity(&snbt(old), Some([0.5, 1.0, 0.5])).unwrap();
+    let kept = sim.entity_data(old).unwrap();
+    for k in ["HurtByTimestamp", "Leashed", "LastEntityID", "forge:spawn_type", "Age"] {
+        assert_eq!(path(&kept, &[k]), None, "{k}");
+    }
     assert!(!sim.notes().iter().any(|n| n.what.contains("is loaded with")), "{:?}", sim.notes());
     assert_eq!(path(&sim.entity_data(ball).unwrap(), &["Item", "id"]), Some(&Nbt::String("minecraft:stick".into())));
     assert_eq!(path(&sim.entity_data(shown).unwrap(), &["width"]), Some(&Nbt::Float(2.0)));
