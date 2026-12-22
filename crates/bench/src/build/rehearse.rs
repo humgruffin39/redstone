@@ -1,0 +1,352 @@
+//! Building in a given order without taking anything back, and comparing what comes of it.
+
+use super::site::{Fail, Goal, PACE, Site, Task, TaskKind, empty, load_entity, recipes};
+use super::{Act, Options, Step, Trouble, TroubleKind};
+use crate::TIME_PERIOD;
+use anyhow::{Context, Result, bail};
+use rdk_core::data::{GameData, StateId};
+use rdk_core::{Area, BlockState, Dir, Pos, Volume, role};
+use rdk_schematic::compare::{self, Comparison, Fault};
+use rdk_sim::Sim;
+use rdk_sim::blocks::Kind;
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::sync::Arc;
+
+/// How long a design just put down gets to come to rest, and how long it is then watched for parts
+/// that never do.
+const WARM_UP: u64 = 200;
+const RESTLESS: u64 = 120;
+
+/// What building in some order came to.
+#[derive(Clone, Debug, Serialize)]
+pub struct Rehearsal {
+    pub steps: Vec<Step>,
+    /// What went wrong on the way.
+    pub troubles: Vec<Trouble>,
+    /// How the outcome differs from the design at rest, power included.
+    pub outcome: Comparison,
+    /// What each lever and button does, against the design at rest.
+    pub inputs: Vec<InputRun>,
+    /// Blocks that never rest, which are left out of every comparison.
+    pub restless: usize,
+    /// Blocks drawn with power or a shape they do not keep; the outcome is compared with what they
+    /// turn to.
+    pub stale: usize,
+}
+
+/// One lever or button used on the finished build and on the design.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct InputRun {
+    pub at: Pos,
+    pub block: String,
+    /// Whether the same blocks change on the same ticks in the same order.
+    pub same: bool,
+    /// Whether only the order within a tick differs.
+    pub order_only: bool,
+    /// The first difference, in words.
+    pub first: Option<String>,
+    /// How many changes the design makes.
+    pub changes: usize,
+}
+
+impl Rehearsal {
+    /// Whether nothing went wrong and the outcome is and works as designed.
+    pub fn is_same(&self) -> bool {
+        self.troubles.is_empty() && self.outcome.is_same() && self.inputs.iter().all(|i| i.same)
+    }
+
+    pub fn text(&self) -> String {
+        let mut out = String::new();
+        for t in &self.troubles {
+            let step = t.step.and_then(|i| Some((i, self.steps.get(i)?)));
+            let by = step.map_or(String::new(), |(i, s)| format!("step {} ({}): ", i + 1, s.text()));
+            out += &format!("{by}{} at {}\n", t.what, t.at);
+            if let Some(why) = &t.why {
+                out += &format!("   by {why}\n");
+            }
+        }
+        out += &self.outcome.text(8);
+        for i in &self.inputs {
+            let end = match (&i.first, i.order_only) {
+                (None, _) => format!("works as designed, {} changes", i.changes),
+                (Some(f), true) => format!("differs only in the order within a tick: {f}"),
+                (Some(f), false) => format!("works differently: {f}"),
+            };
+            out += &format!("{} at {}: {end}\n", i.block, i.at);
+        }
+        if self.restless > 0 {
+            out += &format!("{} blocks never rest and were not compared\n", self.restless);
+        }
+        if self.stale > 0 {
+            out += &format!("{} blocks are drawn with power or a shape they do not keep\n", self.stale);
+        }
+        out
+    }
+}
+
+/// Reads the design and finds which parts of it never rest.
+pub(super) fn prepare(data: &Arc<GameData>, design: &Volume, opts: &Options) -> Result<Arc<Goal>> {
+    let mut states = BTreeMap::new();
+    for (p, s) in design.solid() {
+        let id = data.id_of(s).with_context(|| format!("this game does not know {s} at {p}"))?;
+        if !role::is_unbuilt(s) {
+            states.insert(p, id);
+        }
+    }
+    if states.is_empty() {
+        bail!("there is nothing to build in the design");
+    }
+    let mut sim = put_down(data, design, opts)?;
+    let mut restless = HashSet::new();
+    // A clock may stand still when pasted and start at the first update.
+    for _ in 0..2 {
+        sim.run(WARM_UP);
+        sim.take_changes();
+        sim.run(RESTLESS);
+        restless.extend(sim.take_changes().into_iter().map(|c| c.pos));
+        states.keys().for_each(|&p| sim.nudge(p));
+    }
+    let floor = design.area.min.y - if opts.ground.is_some() { 0 } else { 3 };
+    let recipes = recipes(data, &states);
+    Ok(Arc::new(Goal { data: data.clone(), design: design.clone(), states, recipes, restless, floor }))
+}
+
+/// The design put down whole with no updates, as pasting does.
+fn put_down(data: &Arc<GameData>, design: &Volume, opts: &Options) -> Result<Sim> {
+    let mut sim = empty(data, design.area, opts);
+    for (p, s) in design.solid() {
+        sim.put(p, data.id_of(s)?);
+    }
+    for (p, tag) in &design.block_entities {
+        sim.load_block_entity(*p, tag.clone());
+        sim.block_entity_changed(*p);
+    }
+    for e in &design.entities {
+        load_entity(&mut sim, e);
+    }
+    Ok(sim)
+}
+
+/// The blocks of an area and what they hold.
+fn volume(sim: &Sim, area: Area) -> Volume {
+    let mut palette = vec![BlockState::air()];
+    let mut ids: BTreeMap<StateId, u32> = BTreeMap::new();
+    let mut blocks = Vec::with_capacity(area.volume());
+    for p in area.iter() {
+        let s = sim.get(p);
+        blocks.push(*ids.entry(s).or_insert_with(|| {
+            palette.push(sim.data().to_state(s));
+            palette.len() as u32 - 1
+        }));
+    }
+    let mut v = Volume::from_parts(area, palette, blocks);
+    v.block_entities = area.iter().filter_map(|p| Some((p, sim.block_entity_data(p)?))).collect();
+    v
+}
+
+/// Runs until nothing but the restless parts changes, and on to where the clocks of two worlds
+/// agree.
+fn rest(sim: &mut Sim, restless: &HashSet<Pos>, most: u64) {
+    let (mut quiet, mut ran) = (0, 0);
+    while quiet < 40 && ran < most {
+        sim.run(1);
+        ran += 1;
+        let moved = sim.take_changes().iter().any(|c| !restless.contains(&c.pos));
+        quiet = if moved { 0 } else { quiet + 1 };
+    }
+    sim.run(sim.game_time().next_multiple_of(TIME_PERIOD) - sim.game_time());
+    sim.take_changes();
+}
+
+/// The design at rest, and how many of its blocks were drawn in a passing state they do not keep:
+/// updated once where that changes nothing else, else as it was pasted.
+fn reference(goal: &Goal, opts: &Options) -> Result<(Sim, usize)> {
+    let mut pasted = put_down(&goal.data, &goal.design, opts)?;
+    rest(&mut pasted, &goal.restless, WARM_UP * 2);
+    let mut nudged = pasted.clone();
+    goal.states.keys().for_each(|&p| nudged.nudge(p));
+    rest(&mut nudged, &goal.restless, WARM_UP * 2);
+    let mut stale = 0;
+    for p in goal.design.area.iter().filter(|p| !goal.restless.contains(p)) {
+        let (was, now) = (goal.design.get(p), goal.data.to_state(nudged.get(p)));
+        match compare::compare_states(was, &now) {
+            None => {}
+            Some((Fault::Passing, _)) if role::is_unbuilt(was) == role::is_unbuilt(&now) => stale += 1,
+            Some(_) => return Ok((pasted, 0)),
+        }
+    }
+    Ok((nudged, stale))
+}
+
+/// Compares the two worlds at rest, then uses each lever and button on both.
+fn judge(goal: &Goal, mut design: Sim, mut built: Sim, opts: &Options) -> (Comparison, Vec<InputRun>) {
+    let most = WARM_UP * 2;
+    rest(&mut design, &goal.restless, most);
+    rest(&mut built, &goal.restless, most);
+    // What was pushed out of the design's box counts too.
+    let area = goal.design.area.grow(1);
+    let (mut a, mut b) = (volume(&design, area), volume(&built, area));
+    for p in goal.restless.iter().filter(|p| area.contains(**p)) {
+        for v in [&mut a, &mut b] {
+            v.set(*p, BlockState::air());
+            v.block_entities.remove(p);
+        }
+    }
+    let how = compare::Options { align: false, passing: true, entities: false, ..compare::Options::default() };
+    let outcome = compare::compare(&a, &b, &how);
+
+    let mut inputs = Vec::new();
+    let clicks = |s: StateId| matches!(design.kind(s), Kind::Lever | Kind::Button);
+    let all: Vec<(Pos, StateId)> =
+        goal.states.iter().filter(|(_, s)| clicks(**s)).map(|(p, s)| (*p, *s)).take(opts.inputs).collect();
+    for (at, s) in all {
+        let twice = design.kind(s) == Kind::Lever;
+        let run = |from: &Sim| {
+            let mut sim = from.clone();
+            // Both draw the same chances.
+            sim.seed(1);
+            let start = sim.game_time();
+            for _ in 0..if twice { 2 } else { 1 } {
+                sim.use_block(at, Dir::North);
+                sim.run(opts.watch.into());
+            }
+            let changes = sim.take_changes().into_iter().filter(|c| !goal.restless.contains(&c.pos));
+            changes.map(|c| (c.tick, c.pos, c.from, c.to)).map(move |c| (c, start)).collect::<Vec<_>>()
+        };
+        // Ticks count from the first click on.
+        let level = |v: Vec<((u64, Pos, StateId, StateId), u64)>, ran: u64| -> Vec<Change> {
+            v.into_iter().map(|((t, p, from, to), _)| (t.saturating_sub(ran), p, from, to)).collect()
+        };
+        let want = level(run(&design), design.ticks_run());
+        let got = level(run(&built), built.ticks_run());
+        let first = differ(&goal.data, &want, &got);
+        let sorted = |v: &[Change]| {
+            let mut v = v.to_vec();
+            v.sort();
+            v
+        };
+        inputs.push(InputRun {
+            at,
+            block: crate::short(&goal.data.block_of(s).id),
+            same: first.is_none(),
+            order_only: first.is_some() && sorted(&want) == sorted(&got),
+            first,
+            changes: want.len(),
+        });
+    }
+    (outcome, inputs)
+}
+
+/// A change: ticks after the click, where, from what and to what.
+type Change = (u64, Pos, StateId, StateId);
+
+fn differ(data: &GameData, want: &[Change], got: &[Change]) -> Option<String> {
+    let i = (0..want.len().max(got.len())).find(|&i| want.get(i) != got.get(i))?;
+    let tell = |c: Option<&Change>| {
+        c.map_or("nothing more".into(), |(t, p, _, to)| {
+            format!("{} at {p} after {t} ticks", crate::short(data.name(*to)))
+        })
+    };
+    Some(format!("{}, not {}", tell(got.get(i)), tell(want.get(i))))
+}
+
+fn finish(goal: &Goal, mut site: Site, steps: Vec<Step>, troubles: Vec<Trouble>, opts: &Options) -> Result<Rehearsal> {
+    site.leave();
+    let (design, stale) = reference(goal, opts)?;
+    let (outcome, inputs) = judge(goal, design, site.sim, opts);
+    Ok(Rehearsal { steps, troubles, outcome, inputs, restless: goal.restless.len(), stale })
+}
+
+/// Builds by the steps of a plan, from nothing and exactly as they say.
+pub fn replay(data: &Arc<GameData>, design: &Volume, steps: &[Step], opts: &Options) -> Result<Rehearsal> {
+    let goal = prepare(data, design, opts)?;
+    let mut site = Site::new(goal.clone(), opts);
+    site.sim.trace_causes(true);
+    let mut troubles = Vec::new();
+    for (i, s) in steps.iter().enumerate() {
+        if let Err(f) = site.redo(s) {
+            let what = f.why().to_string();
+            troubles.push(Trouble { at: s.at, kind: TroubleKind::Differs, what, step: Some(i), why: None });
+        }
+        // Clicks that belong together follow each other sooner.
+        let same = steps.get(i + 1).is_some_and(|n| n.at == s.at && !matches!(n.act, Act::Fill { .. }));
+        if same {
+            site.sim.run(PACE);
+        } else {
+            troubles.extend(site.settle().into_iter().map(|t| Trouble { step: Some(i), ..t }));
+        }
+    }
+    finish(&goal, site, steps.to_vec(), troubles, opts)
+}
+
+/// Builds in the order given, whatever it sets off, and goes on. Blocks of the design that `order`
+/// leaves out come last, layer by layer.
+pub fn rehearse(data: &Arc<GameData>, design: &Volume, order: &[Pos], opts: &Options) -> Result<Rehearsal> {
+    let goal = prepare(data, design, opts)?;
+    let mut site = Site::new(goal.clone(), opts);
+    site.sim.trace_causes(true);
+    let mut left: BTreeMap<Pos, BTreeSet<TaskKind>> = BTreeMap::new();
+    for t in Site::tasks(&goal) {
+        left.entry(t.at).or_default().insert(t.kind);
+    }
+    let rest: Vec<Pos> = by_layer(design).into_iter().filter(|p| left.contains_key(p)).collect();
+    let (mut steps, mut troubles) = (Vec::new(), Vec::new());
+    for at in order.iter().chain(&rest) {
+        for kind in left.remove(at).unwrap_or_default() {
+            let task = Task { kind, at: *at };
+            let first = steps.len();
+            let mut did = site.attempt(task);
+            if matches!(did, Err(Fail::NoHand(_))) && kind == TaskKind::Block {
+                did = site.block_somehow(*at, &opts.helper);
+            }
+            match did {
+                Ok(did) => steps.extend(did),
+                Err(f) => {
+                    let what = format!("{} cannot be put: {}", goal.is(goal.state(*at).unwrap_or_default()), f.why());
+                    troubles.push(Trouble { at: *at, kind: TroubleKind::Unplaced, what, step: None, why: None });
+                }
+            }
+            let step = (steps.len() > first).then(|| steps.len() - 1);
+            troubles.extend(site.settle().into_iter().map(|t| Trouble { step, ..t }));
+        }
+    }
+    steps.extend(site.entities());
+    finish(&goal, site, steps, troubles, opts)
+}
+
+/// Every place of the design from the ground up, row by row, as a layer view shows them.
+pub fn by_layer(design: &Volume) -> Vec<Pos> {
+    let mut all: Vec<Pos> = design.solid().map(|(p, _)| p).collect();
+    all.sort_by_key(|p| (p.y, p.z, p.x));
+    all
+}
+
+/// Puts the design down with no updates, as a paste does, and tells what then changes: on its own,
+/// and once each block hears of its neighbours, as it does when it is built by hand.
+pub fn paste(data: &Arc<GameData>, design: &Volume, opts: &Options) -> Result<Rehearsal> {
+    let goal = prepare(data, design, opts)?;
+    let mut sim = put_down(data, design, opts)?;
+    rest(&mut sim, &goal.restless, WARM_UP * 2);
+    let mut troubles = Vec::new();
+    let mut told = HashSet::new();
+    let mut tell = |sim: &Sim, how: &str| {
+        for (p, s) in design.solid().filter(|(p, _)| !goal.restless.contains(p)) {
+            let now = data.to_state(sim.get(p));
+            let Some((fault, what)) = compare::compare_states(s, &now) else { continue };
+            if told.insert(p) {
+                let kind = if fault == Fault::Passing { TroubleKind::Fired } else { TroubleKind::Broke };
+                troubles.push(Trouble { at: p, kind, what: format!("{how}: {what}"), step: None, why: None });
+            }
+        }
+    };
+    tell(&sim, "does not stay as drawn");
+    let mut nudged = sim.clone();
+    for &p in goal.states.keys() {
+        nudged.nudge(p);
+    }
+    rest(&mut nudged, &goal.restless, WARM_UP * 2);
+    tell(&nudged, "stays only until a neighbour changes");
+    let (outcome, inputs) = judge(&goal, sim, nudged, opts);
+    Ok(Rehearsal { steps: Vec::new(), troubles, outcome, inputs, restless: goal.restless.len(), stale: 0 })
+}
