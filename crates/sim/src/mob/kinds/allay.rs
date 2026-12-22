@@ -91,7 +91,7 @@ fn liked_noteblock(sim: &Sim, i: usize) -> Option<Pos> {
     }
 }
 
-/// `GlobalPos.isCloseEnough(dimension, pos, 1024)` in the one dimension: within 1024 blocks
+/// `GlobalPos.isCloseEnough(dimension, pos, 1024)` for a place in the same dimension: within 1024 blocks
 /// on every axis.
 fn close_enough(a: Pos, b: Pos) -> bool {
     (a.x - b.x).abs().max((a.y - b.y).abs()).max((a.z - b.z).abs()) <= 1024

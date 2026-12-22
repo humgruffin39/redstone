@@ -268,3 +268,28 @@ fn a_spectator_goes_to_the_level_of_its_camera() {
     // Leaving spectator mode gives up the camera.
     assert_eq!((state.camera, state.post_effects.len()), (None, 1));
 }
+
+/// `MapItem.update` and `MapItemSavedData.tickCarriedBy` ask for the map's own dimension: elsewhere
+/// its carrier draws nothing and its mark stays where it left.
+#[test]
+fn a_map_is_of_one_level() {
+    let mut l = levels();
+    run(&mut l, Overworld, "fill -8 0 -8 8 0 8 white_wool");
+    run(&mut l, TheNether, "fill -8 0 -8 8 0 8 stone");
+    let map = l.level(Overworld).create_map(0, 0, 0, true, false);
+    let opts = PlayerOptions { creative: true, main_hand: Some(map.clone()), ..Default::default() };
+    l.level(Overworld).add_player([0.5, 1.0, 0.5], &opts);
+    let mark = |l: &Levels| l.current().map_data(&map).unwrap().decorations().iter().map(|(_, d)| (d.x, d.y)).collect::<Vec<_>>();
+    l.tick();
+    assert_eq!(mark(&l), [(1, 1)]);
+    run(&mut l, Overworld, "execute in the_nether run tp @a 5.5 1.0 5.5");
+    let before = l.current().map_data(&map).unwrap().colors.clone();
+    for _ in 0..20 {
+        l.tick();
+    }
+    assert_eq!(mark(&l), [(1, 1)]);
+    assert_eq!(l.current().map_data(&map).unwrap().colors, before);
+    run(&mut l, Overworld, "tp @a 5.5 1.0 5.5");
+    l.tick();
+    assert_eq!(mark(&l), [(11, 11)]);
+}

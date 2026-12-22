@@ -112,7 +112,7 @@ impl Sim {
         })
     }
 
-    /// `GlobalPos.CODEC` in the dimension simulated.
+    /// `GlobalPos.CODEC` in the dimension of this level.
     fn global_pos(&self, p: Pos) -> Nbt {
         Nbt::Compound(Map::from([
             ("dimension".to_string(), Nbt::String(self.rules.dimension.id().into())),
@@ -121,7 +121,7 @@ impl Sim {
     }
 
     /// The memories of a saved `Brain`, for a brain to unpack. A place in another dimension is
-    /// not kept: the simulator has the one, where the game would find the place out of reach.
+    /// not kept, though the game keeps it and finds it out of reach.
     pub(crate) fn packed_brain(&mut self, v: &Nbt, at: Pos) -> PackedBrain {
         let Nbt::Compound(m) = v else { return Vec::new() };
         let Some(Nbt::Compound(memories)) = m.get("memories") else { return Vec::new() };

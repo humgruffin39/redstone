@@ -69,9 +69,10 @@ struct HoldingPlayer {
     step: i32,
 }
 
-/// `MapItemSavedData`, of the simulator's one dimension.
+/// `MapItemSavedData`.
 #[derive(Clone, Debug)]
 pub struct MapData {
+    pub dimension: Dimension,
     pub center_x: i32,
     pub center_z: i32,
     pub scale: u8,
@@ -88,7 +89,7 @@ pub struct MapData {
     tracked: i32,
 }
 
-/// The maps of a level (`MapIndex` and its `MapItemSavedData`s).
+/// The maps of a server (`MapIndex` and its `MapItemSavedData`s).
 #[derive(Clone, Default)]
 pub(crate) struct Maps {
     data: BTreeMap<i32, MapData>,
@@ -141,10 +142,12 @@ fn map_rotation(y_rot: f64) -> i8 {
 
 impl MapData {
     /// `MapItemSavedData.createFresh`.
-    fn fresh(origin_x: f64, origin_z: f64, scale: u8, tracking_position: bool, unlimited_tracking: bool) -> MapData {
+    fn fresh(dimension: Dimension, origin: [f64; 2], scale: u8, tracking_position: bool, unlimited_tracking: bool) -> MapData {
+        let [origin_x, origin_z] = origin;
         let size = 128 * (1 << scale);
         let area = |o: f64| ((o + 64.0) / size as f64).floor() as i32;
         MapData {
+            dimension,
             center_x: area(origin_x) * size + size / 2 - 64,
             center_z: area(origin_z) * size + size / 2 - 64,
             scale,
@@ -169,8 +172,8 @@ impl MapData {
     /// `scaled`: an empty map a scale larger.
     fn scaled(&self) -> MapData {
         let scale = (self.scale + 1).min(4);
-        let (x, z) = (self.center_x as f64, self.center_z as f64);
-        MapData::fresh(x, z, scale, self.tracking_position, self.unlimited_tracking)
+        let center = [self.center_x as f64, self.center_z as f64];
+        MapData::fresh(self.dimension, center, scale, self.tracking_position, self.unlimited_tracking)
     }
 
     /// `getDecorations`, with the key of each.
@@ -250,9 +253,10 @@ impl MapData {
 }
 
 impl Sim {
-    /// `MapItemSavedData.calculateRotation`: in the Nether a marker spins with the game time.
-    fn map_rotation(&self, y_rot: f64) -> i8 {
-        if self.rules.dimension != Dimension::TheNether {
+    /// `MapItemSavedData.calculateRotation`: on a map of the Nether a marker spins with the
+    /// game time.
+    fn map_rotation(&self, map: Dimension, y_rot: f64) -> i8 {
+        if map != Dimension::TheNether {
             return map_rotation(y_rot);
         }
         let s = (self.game_time() / 10) as i32;
@@ -284,7 +288,7 @@ impl Sim {
 
     /// `MapItem.create`: a filled map of the area around `x`, `z`.
     pub fn create_map(&mut self, x: i32, z: i32, scale: u8, track_position: bool, unlimited_tracking: bool) -> Stack {
-        let data = MapData::fresh(x as f64, z as f64, scale, track_position, unlimited_tracking);
+        let data = MapData::fresh(self.dimension(), [x as f64, z as f64], scale, track_position, unlimited_tracking);
         let id = self.add_map_data(data);
         let mut st = self.stack_of("minecraft:filled_map");
         set_component(&mut st, "minecraft:map_id", Nbt::Int(id));
@@ -361,21 +365,25 @@ impl Sim {
         let mut n = 0;
         while n < data.carried_by.len() {
             let other = data.carried_by[n].uid;
-            let j = self.index_of(other).filter(|&j| self.entities[j].alive);
-            match j.filter(|&j| frame.is_some() || self.carries_map(j, st)) {
-                Some(j) => {
-                    if frame.is_none() && data.tracking_position {
-                        let at = self.entities[j].pos;
-                        let y_rot = self.living(j).y_rot as f64;
-                        data.add_decoration("minecraft:player", &player_key(other), at[0], at[2], self.map_rotation(y_rot), None);
+            // A player in another level is still there, but only marked on a map of its own.
+            let found = self.with_found(|s| s.index_of(other), |s, j| {
+                let at = s.entities[j].pos;
+                let marked = frame.is_none() && s.dimension() == data.dimension && data.tracking_position;
+                (frame.is_some() || s.carries_map(j, st), marked.then(|| (at, s.living(j).y_rot as f64)), s.hides_from_maps(j))
+            });
+            match found {
+                Some((true, mark, _)) => {
+                    if let Some((at, y_rot)) = mark {
+                        let rot = self.map_rotation(data.dimension, y_rot);
+                        data.add_decoration("minecraft:player", &player_key(other), at[0], at[2], rot, None);
                     }
                 }
-                None => {
+                _ => {
                     data.carried_by.remove(n);
                     data.remove_decoration(&player_key(other));
                 }
             }
-            if other != uid && j.is_some_and(|j| self.hides_from_maps(j)) {
+            if other != uid && found.is_some_and(|f| f.2) {
                 data.remove_decoration(&player_key(other));
             }
             // The game steps on even after taking one out, and so passes over the next.
@@ -397,7 +405,7 @@ impl Sim {
                 Dir::East => 3,
                 Dir::Up | Dir::Down => -1,
             };
-            data.add_decoration("minecraft:frame", &frame_key(me), pos.x as f64, pos.z as f64, self.map_rotation((turn * 90) as f64), None);
+            data.add_decoration("minecraft:frame", &frame_key(me), pos.x as f64, pos.z as f64, self.map_rotation(data.dimension, (turn * 90) as f64), None);
             data.frames.insert(pos, MapFrame { entity: me });
         }
         if let Some(Nbt::Compound(given)) = component(st, "minecraft:map_decorations") {
@@ -414,7 +422,7 @@ impl Sim {
                 };
                 let Some(Nbt::String(kind)) = m.get("type") else { continue };
                 let kind = if kind.contains(':') { kind.clone() } else { format!("minecraft:{kind}") };
-                data.add_decoration(&kind, &key, num("x"), num("z"), self.map_rotation(num("rotation") as f32 as f64), None);
+                data.add_decoration(&kind, &key, num("x"), num("z"), self.map_rotation(data.dimension, num("rotation") as f32 as f64), None);
             }
         }
         self.maps.data.insert(id, data);
@@ -495,7 +503,7 @@ impl Sim {
     /// off again. `None` for a stack without map data.
     pub(crate) fn map_toggle_banner(&mut self, st: &Stack, pos: Pos) -> Option<bool> {
         let banner = self.map_banner(pos);
-        let rot = self.map_rotation(180.0);
+        let rot = self.map_rotation(self.map_data(st)?.dimension, 180.0);
         let data = self.map_data_mut(st)?;
         let (x, z) = (pos.x as f64 + 0.5, pos.z as f64 + 0.5);
         let scale = (1 << data.scale) as f64;
@@ -541,6 +549,9 @@ impl Sim {
     /// `MapItem.update`: player `i` draws a sixteenth of the columns around it.
     fn map_update(&mut self, i: usize, st: &Stack) {
         let Some(id) = Self::map_id(st) else { return };
+        if self.maps.data.get(&id).is_none_or(|d| d.dimension != self.dimension()) {
+            return;
+        }
         let Some(mut data) = self.maps.data.remove(&id) else { return };
         let scale = 1 << data.scale;
         let (cx, cz) = (data.center_x, data.center_z);

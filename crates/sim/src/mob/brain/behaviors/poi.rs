@@ -4,7 +4,7 @@
 //! `VillageBoundRandomStroll`, `MoveToSkySeeingSpot`, `LocateHidingPlace`, `SetHiddenState`,
 //! `UpdateActivityFromSchedule`; and `AcquirePoi.findPathToPois`.
 //!
-//! A `GlobalPos` is a [`MemoryValue::Pos`]: the simulator has one dimension.
+//! A `GlobalPos` is a [`MemoryValue::Pos`]: a mob remembers only places in its own dimension.
 
 use crate::Sim;
 use crate::blocks::P;

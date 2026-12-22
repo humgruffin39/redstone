@@ -40,7 +40,7 @@ pub enum Memory {
     DangerDetectedRecently,
     /// `ATTACK_TARGET`: an entity.
     AttackTarget,
-    /// `HOME`: a bed's head (`MemoryValue::Pos`, a `GlobalPos` in the one dimension simulated).
+    /// `HOME`: a bed's head (`MemoryValue::Pos`, a `GlobalPos` in the dimension of the mob).
     Home,
     /// `JOB_SITE`: a position.
     JobSite,
