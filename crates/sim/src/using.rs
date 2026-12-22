@@ -323,6 +323,7 @@ impl Sim {
         }
         let s = self.get(pos);
         let side = side.unwrap_or_else(|| self.p.dir(s, P::Facing));
+        self.bell_struck(pos);
         self.block_event(pos, self.block(s), 1, side as i32);
         self.game_event_at(GameEvent::BlockChange, pos, Context::of(by, None));
     }

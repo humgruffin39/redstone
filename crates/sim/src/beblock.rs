@@ -186,6 +186,18 @@ impl Sim {
 
     // Bells.
 
+    /// `BellBlockEntity.onHit`, before its block event: the bell swings from the hit on, and a
+    /// swinging one starts over.
+    pub(crate) fn bell_struck(&mut self, pos: Pos) {
+        let Some(uid) = self.bes.get(pos).map(|b| b.uid) else { return };
+        let bell = self.bells.entry(uid).or_default();
+        if bell.shaking {
+            bell.ticks = 0;
+        } else {
+            bell.shaking = true;
+        }
+    }
+
     /// `BellBlockEntity.triggerEvent`: the bell starts to swing, and the living things about
     /// (looked up at most every 60 ticks) that are within 32 remember hearing it.
     fn bell_rung(&mut self, pos: Pos) {
@@ -771,6 +783,46 @@ impl Sim {
             self.structure_trigger(pos, &mode);
         } else if !trigger && powered {
             self.set_master_powered(pos, false, &mode);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sim() -> Sim {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
+        let data = std::sync::Arc::new(rdk_core::data::GameData::from_json(&text).expect("game data"));
+        Sim::new(data.clone(), crate::Rules::detect(&data))
+    }
+
+    /// `BellBlockEntity.onHit` starts a swinging bell over at the hit, not at its block event, so
+    /// one struck on its fourth tick (by a projectile, after the tick's block events) does not
+    /// begin to resonate on what would have been its fifth.
+    #[test]
+    fn a_bell_struck_again_starts_over_before_its_block_event() {
+        let mut sim = sim();
+        let pos = Pos::new(0, 1, 0);
+        let bell = sim.p.data.block("minecraft:bell").unwrap().default_state;
+        sim.put(pos, bell);
+        let still = crate::MobOptions { no_ai: true, ..Default::default() };
+        sim.summon_mob("pillager", [5.5, 1.0, 5.5], &still).unwrap();
+        let uid = sim.bes.get(pos).unwrap().uid;
+        sim.ring_bell(pos, None, None);
+        assert!(sim.bells[&uid].shaking);
+        assert!(sim.trigger_event(bell, pos, 1, 0));
+        for _ in 0..4 {
+            sim.bell_tick(pos);
+        }
+        sim.ring_bell(pos, None, None);
+        sim.bell_tick(pos);
+        assert_eq!((sim.bells[&uid].ticks, sim.bells[&uid].resonating), (1, false));
+        assert!(sim.trigger_event(bell, pos, 1, 0));
+        for n in 1..=5 {
+            sim.bell_tick(pos);
+            assert_eq!(sim.bells[&uid].resonating, n == 5, "tick {n}");
         }
     }
 }
