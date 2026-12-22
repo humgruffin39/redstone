@@ -87,7 +87,7 @@ impl Kind {
     }
 
     /// The slot the menu gives its result from.
-    fn result_slot(self) -> Option<usize> {
+    pub(crate) fn result_slot(self) -> Option<usize> {
         match self {
             Kind::Crafting | Kind::Inventory => Some(0),
             Kind::Stonecutter => Some(1),
@@ -279,7 +279,7 @@ impl Sim {
             && (m.kind != Kind::Lectern
                 || self.lectern_book(m.halves[0].0).is_some_and(|b| {
                     self.item_component(&b, "minecraft:written_book_content").is_some()
-                        || self.item_component(&b, "minecraft:writable_book_content").is_some()
+                        || self.writable_book(&b)
                 }))
     }
 
@@ -366,7 +366,7 @@ impl Sim {
     }
 
     /// `Slot.setByPlayer(stack, previous)`: what is worn makes its sound and vibration first.
-    fn slot_set_by_player(&mut self, i: usize, n: usize, st: Option<Stack>, previous: Option<&Stack>) {
+    pub(crate) fn slot_set_by_player(&mut self, i: usize, n: usize, st: Option<Stack>, previous: Option<&Stack>) {
         if let Some(Place::Worn(s)) = self.place_of(i, n) {
             let worn = [Slot::Feet, Slot::Legs, Slot::Chest, Slot::Head, Slot::OffHand][s - 36];
             self.living_on_equip_item(i, worn, previous, st.as_ref());
@@ -542,7 +542,8 @@ impl Sim {
         if !self.slot_allow_modification(i, n) && max < there {
             return None;
         }
-        let out = self.slot_remove(i, n, amount.min(max))?;
+        let mut out = self.slot_remove(i, n, amount.min(max))?;
+        self.map_post_process(i, n, &mut out);
         if self.menu_item(i, n).is_none() {
             self.slot_set_by_player(i, n, None, Some(&out));
         }
@@ -699,6 +700,13 @@ impl Sim {
                 } else {
                     self.move_between_rows(i, n, size)
                 }
+            }
+            Kind::Cartography if n == 2 => {
+                // The map is made even when there is no room for it.
+                let mut map = clicked.clone();
+                self.map_post_process(i, n, &mut map);
+                self.slot_put(i, n, Some(map));
+                self.move_item_stack_to(i, n, 3, 39, true)
             }
             Kind::Enchanting | Kind::Beacon if own => self.move_item_stack_to(i, n, size, end, true),
             _ if own => {
@@ -938,8 +946,9 @@ impl Sim {
     fn menu_swap(&mut self, i: usize, n: usize, key: usize) {
         match (self.inv_get(i, key), self.menu_item(i, n)) {
             (None, None) => {}
-            (None, Some(there)) => {
+            (None, Some(mut there)) => {
                 if self.slot_may_pickup(i, n) {
+                    self.map_post_process(i, n, &mut there);
                     self.inv_set(i, key, Some(there));
                     let previous = self.menu_item(i, n);
                     self.slot_set_by_player(i, n, None, previous.as_ref());
@@ -1115,7 +1124,7 @@ impl Sim {
     }
 
     /// The menu's crafting grid as the three by three cells recipes are matched on.
-    fn menu_grid(&self, i: usize) -> Option<Grid> {
+    pub(crate) fn menu_grid(&self, i: usize) -> Option<Grid> {
         let m = self.menu(i)?;
         let w = m.grid_width();
         let mut items = vec![None; 9];

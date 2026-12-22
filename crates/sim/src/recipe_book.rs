@@ -3,7 +3,6 @@
 //! recipes a player has unlocked is not kept: every recipe is in the book.
 
 use crate::Sim;
-use crate::items::grid_cells;
 use crate::loot::{component, nbt_int};
 use crate::menu::Kind;
 use crate::world::Stack;
@@ -205,14 +204,18 @@ fn place_cells(grid: (usize, usize), size: (usize, usize), count: usize) -> Vec<
 /// `Inventory.isUsableForCrafting`: not damaged, enchanted or named.
 fn usable(st: &Stack) -> bool {
     let damaged = component(st, "minecraft:damage").as_ref().and_then(nbt_int).is_some_and(|d| d > 0);
-    let enchanted = match component(st, "minecraft:enchantments") {
+    !damaged && !enchanted(st) && component(st, "minecraft:custom_name").is_none()
+}
+
+/// `ItemStack.isEnchanted`.
+pub(crate) fn enchanted(st: &Stack) -> bool {
+    match component(st, "minecraft:enchantments") {
         Some(Nbt::Compound(m)) => match m.get("levels") {
             Some(Nbt::Compound(levels)) => !levels.is_empty(),
             _ => !m.is_empty(),
         },
         _ => false,
-    };
-    !damaged && !enchanted && component(st, "minecraft:custom_name").is_none()
+    }
 }
 
 impl Sim {
@@ -359,9 +362,10 @@ impl Sim {
                 continue;
             }
             // Only the item is compared here, not its components.
+            let full = taken.len() >= free;
             match taken.iter_mut().find(|t| t.item == st.item && t.count != t.max && t.count + st.count <= t.max) {
                 Some(t) => t.count += st.count,
-                None if taken.len() >= free => return false,
+                None if full => return false,
                 None => taken.push(st),
             }
         }

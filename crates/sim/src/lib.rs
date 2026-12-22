@@ -59,6 +59,8 @@ mod boat;
 pub mod border;
 mod bonemeal;
 mod bundle;
+mod player_slots;
+mod recipe_book;
 mod feature;
 mod nature;
 mod offset;

@@ -1,5 +1,5 @@
 //! The menus of blocks that work on items: anvil, grindstone, smithing table, stonecutter,
-//! enchanting table, loom and beacon. Expected values are worked out from the game's Java.
+//! enchanting table, loom, cartography table and beacon. Expected values are worked out from the game's Java.
 
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Pos};
@@ -279,4 +279,40 @@ fn a_beacon_takes_an_ingot_and_gives_speed() {
     put(&mut sim, AT.above(), "stone");
     sim.run(305);
     assert!(speed(&sim).is_none());
+}
+
+/// `MapItem.onCraftedPostProcess`: a map zooms out with paper and locks with glass only once it
+/// is taken, and a locked one does neither again.
+#[test]
+fn a_cartography_table_zooms_out_and_locks_maps() {
+    let mut sim = sim();
+    let p = open(&mut sim, "cartography_table", false, &[("stone", 1), ("paper", 2), ("glass_pane", 2), ("map", 1)]);
+    let map = sim.create_map(0, 0, 0, true, false);
+    sim.set_player_inventory_slot(p, 0, Some(map.clone()));
+    // The hotbar is slots 30 to 38.
+    for slot in [30, 31] {
+        sim.player_quick_move(p, slot);
+    }
+    let shown = sim.player_menu_slots(p)[2].clone().unwrap();
+    assert_eq!(sim.map_data(&shown).unwrap().scale, 0);
+    sim.player_click(p, 2, 0, Input::Pickup);
+    let zoomed = sim.player_carried(p).unwrap().clone();
+    let scale = |sim: &Sim, st: &Stack| sim.map_data(st).map(|d| (d.scale, d.locked));
+    assert_eq!((scale(&sim, &map), scale(&sim, &zoomed)), (Some((0, false)), Some((1, false))));
+    assert!(!zoomed.components.as_ref().unwrap().contains("post_processing"));
+    assert_eq!((at(&sim, p, 0).1, at(&sim, p, 1).1, at(&sim, p, 2).1), (0, 1, 0));
+    // Lock it, shift-clicking the result out into the last slot of the hotbar.
+    sim.player_click(p, 0, 0, Input::Pickup);
+    sim.player_quick_move(p, 1);
+    sim.player_quick_move(p, 32);
+    sim.player_quick_move(p, 2);
+    let locked = sim.player_menu_slots(p)[38].clone().unwrap();
+    assert_eq!(scale(&sim, &locked), Some((1, true)));
+    assert_eq!(scale(&sim, &zoomed), Some((1, false)));
+    // Only a copy can be made of it.
+    sim.player_quick_move(p, 38);
+    assert_eq!((at(&sim, p, 1).0, at(&sim, p, 2).1), ("glass_pane".into(), 0));
+    sim.player_quick_move(p, 1);
+    sim.player_quick_move(p, 33);
+    assert_eq!(at(&sim, p, 2), ("filled_map".into(), 2));
 }

@@ -124,7 +124,8 @@ pub struct Cell {
 }
 
 impl GameData {
-    fn takes(&self, ing: &Ingredient, item: &str) -> bool {
+    /// `Ingredient.acceptsItem`.
+    pub fn takes(&self, ing: &Ingredient, item: &str) -> bool {
         ing.iter().any(|w| match w.strip_prefix('#') {
             Some(tag) => self.item(item).is_some_and(|i| i.has_tag(tag)),
             None => w == item,
@@ -134,6 +135,15 @@ impl GameData {
     /// `CraftingInput.ofPositioned` then the first recipe that `matches`, in the game's order.
     /// `grid` is the crafter's 3 by 3 slots, row by row.
     pub fn craft(&self, grid: &[Option<Cell>; 9]) -> Result<Option<Crafted>, String> {
+        self.craft_of(&self.recipes, grid)
+    }
+
+    /// `Recipe.matches` of one recipe; one with code of its own as far as the items tell.
+    pub fn crafts(&self, recipe: &Recipe, grid: &[Option<Cell>; 9]) -> bool {
+        !matches!(self.craft_of(std::slice::from_ref(recipe), grid), Ok(None))
+    }
+
+    fn craft_of(&self, recipes: &[Recipe], grid: &[Option<Cell>; 9]) -> Result<Option<Crafted>, String> {
         let used: Vec<usize> = (0..9).filter(|&i| grid[i].is_some()).collect();
         if used.is_empty() {
             return Ok(None);
@@ -145,7 +155,7 @@ impl GameData {
         let at = |i: usize| (top + i / w) * 3 + left + i % w;
         let count = used.len();
         let mut special = Vec::new();
-        for r in &self.recipes {
+        for r in recipes {
             let hit = match &r.kind {
                 RecipeKind::Shaped { width, height, cells } => {
                     *width == w

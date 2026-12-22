@@ -40,6 +40,8 @@ pub(crate) struct Bench {
 const STORED: &str = "minecraft:stored_enchantments";
 const ENCHANTMENTS: &str = "minecraft:enchantments";
 const REPAIR_COST: &str = "minecraft:repair_cost";
+/// Saved as an int in the game, but no menu ever saves it.
+const MAP_POST_PROCESSING: &str = "minecraft:map_post_processing";
 const CUSTOM_NAME: &str = "minecraft:custom_name";
 const MAX_REPAIR_COST: i64 = i32::MAX as i64;
 
@@ -860,18 +862,41 @@ impl Sim {
 
     // The cartography table.
 
-    /// `CartographyTableMenu.setupResultSlot`, for a map the level has data of.
+    /// `CartographyTableMenu.slotsChanged` and `setupResultSlot`: a map the level has no data of
+    /// leaves the result as it was.
     fn cartography_changed(&mut self, i: usize) {
-        let result = match (self.menu_item(i, 0), self.menu_item(i, 1)) {
-            (Some(map), Some(with)) if with.item == "minecraft:map" => Some(Stack { count: 2, ..map }),
-            (Some(_), Some(_)) => {
-                let at = self.entities[i].block_pos();
-                self.note(at, "the simulator keeps no map data, so a map can be neither zoomed out nor locked");
-                None
-            }
+        let [Some(map), Some(with)] = [0, 1].map(|n| self.menu_item(i, n)) else {
+            return self.set_menu_result(i, None);
+        };
+        let Some(data) = self.map_data(&map) else { return };
+        let extendable = self.p.data.item(&map.item).is_some_and(|it| it.has_tag("minecraft:extendable_maps"));
+        let processed = |how: &str| {
+            let mut st = Stack { count: 1, ..map.clone() };
+            set_component(&mut st, MAP_POST_PROCESSING, Nbt::String(how.into()));
+            Some(st)
+        };
+        let result = match with.item.as_str() {
+            "minecraft:paper" if extendable && !data.locked && data.scale < 4 => processed("scale"),
+            "minecraft:glass_pane" if !data.locked => processed("lock"),
+            "minecraft:map" => Some(Stack { count: 2, ..map }),
             _ => None,
         };
         self.set_menu_result(i, result);
+    }
+
+    /// `MapItem.onCraftedPostProcess` of a stack taken from slot `n`, if that is a result slot:
+    /// only then does the level get a new map.
+    pub(crate) fn map_post_process(&mut self, i: usize, n: usize, st: &mut Stack) {
+        if self.menu(i).is_none_or(|m| m.kind.result_slot() != Some(n)) {
+            return;
+        }
+        let Some(how) = component(st, MAP_POST_PROCESSING) else { return };
+        remove_component(st, MAP_POST_PROCESSING);
+        if how == Nbt::String("lock".into()) {
+            self.lock_map(st);
+        } else {
+            self.scale_map(st);
+        }
     }
 }
 
