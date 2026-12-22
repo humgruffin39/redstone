@@ -5,6 +5,7 @@ mod filled;
 pub use filled::{LEFTOVERS, filled_case};
 
 use crate::{Case, Step};
+use std::ops::Range;
 use rdk_core::Pos;
 
 /// A small seeded generator (SplitMix64), so a seed always makes the same case.
@@ -135,29 +136,47 @@ pub fn random_case(seed: u64, profile: &str) -> Case {
     }
 }
 
+/// Takes groups of a case's parts away while `fails` holds: halves, then half of that, down to one
+/// by one. Returns whether any went.
+fn cut(
+    best: &mut Case,
+    len: impl Fn(&Case) -> usize,
+    remove: impl Fn(&mut Case, Range<usize>),
+    fails: &mut impl FnMut(&Case) -> bool,
+) -> bool {
+    let mut any = false;
+    let mut size = len(best).div_ceil(2);
+    while size > 0 {
+        let mut end = len(best);
+        while end > 0 {
+            let start = end.saturating_sub(size);
+            let mut c = best.clone();
+            remove(&mut c, start..end);
+            if fails(&c) {
+                *best = c;
+                any = true;
+            }
+            end = start;
+        }
+        size = if size == 1 { 0 } else { size.div_ceil(2) };
+    }
+    any
+}
+
 /// Makes a case as small as it can while `fails` still holds: drops steps and blocks one at a time
 /// and halves waits, until nothing more can go.
 pub fn shrink(case: &Case, mut fails: impl FnMut(&Case) -> bool) -> Case {
     let mut best = case.clone();
     loop {
         let mut smaller = false;
-        for i in (0..best.steps.len()).rev() {
-            let mut c = best.clone();
-            c.steps.remove(i);
-            if fails(&c) {
-                best = c;
-                smaller = true;
-            }
-        }
-        for i in (0..best.setup.len()).rev() {
-            let mut c = best.clone();
-            let (x, y, z, _) = c.setup.remove(i);
-            c.block_entities.retain(|b| (b.0, b.1, b.2) != (x, y, z));
-            if fails(&c) {
-                best = c;
-                smaller = true;
-            }
-        }
+        // Halves first, then ever smaller groups: most of a case has nothing to do with the fault,
+        // and each try costs runs of the game.
+        smaller |= cut(&mut best, |c| c.steps.len(), |c, at| _ = c.steps.drain(at), &mut fails);
+        let blocks = |c: &mut Case, at: Range<usize>| {
+            let gone: Vec<_> = c.setup.drain(at).map(|b| (b.0, b.1, b.2)).collect();
+            c.block_entities.retain(|b| !gone.contains(&(b.0, b.1, b.2)));
+        };
+        smaller |= cut(&mut best, |c| c.setup.len(), blocks, &mut fails);
         for i in (0..best.block_entities.len()).rev() {
             let mut c = best.clone();
             c.block_entities.remove(i);
@@ -193,6 +212,23 @@ mod tests {
         let (a, b) = (random_case(7, "p"), random_case(7, "p"));
         assert_eq!(a.setup, b.setup);
         assert_eq!(a.steps, b.steps);
+    }
+
+    /// Each try costs runs of the game, so what one block is to blame for takes few of them.
+    #[test]
+    fn shrinking_to_one_block_takes_few_tries() {
+        for seed in 0..20 {
+            let case = filled_case(seed, "p");
+            for (x, y, z, _) in case.block_entities.iter() {
+                let mut tries = 0;
+                let small = shrink(&case, |c| {
+                    tries += 1;
+                    c.block_entities.iter().any(|b| (b.0, b.1, b.2) == (*x, *y, *z))
+                });
+                assert_eq!((small.setup.len(), small.block_entities.len(), small.steps.len()), (1, 1, 0));
+                assert!(tries <= 45, "seed {seed}: {tries} tries for {} blocks", case.setup.len());
+            }
+        }
     }
 
     /// Seeds stand in reports and in the names of corpus files, so theirs must stay the same cases.

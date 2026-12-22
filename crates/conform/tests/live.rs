@@ -123,6 +123,20 @@ fn record(server: &mut Server, case: &mut Case) {
 /// the game runs two ways at once is not looked into further.
 fn judge(server: &mut Server, case: &Case, data: &Arc<GameData>) -> Verdict {
     let a = case.run_real(server).expect("real run");
+    judge_after(server, case, data, a)
+}
+
+/// Whether a smaller case still shows a disagreement. One run of the game that the simulator
+/// copies is enough to say it does not, so only what may be kept is run again and judged in full.
+fn still_disagrees(server: &mut Server, case: &Case, data: &Arc<GameData>) -> bool {
+    let a = case.run_real(server).expect("real run");
+    let sim = Case { start: Some(a.start), ..case.clone() }.run_sim(data.clone()).expect("sim run");
+    let same = compare(&a.events, &sim.events).is_none() && contents_differ(&a.contents, &sim.contents).is_none();
+    !same && judge_after(server, case, data, a) == Verdict::Disagree
+}
+
+/// [`judge`] with the game's first run done.
+fn judge_after(server: &mut Server, case: &Case, data: &Arc<GameData>, a: rdk_conform::Run) -> Verdict {
     let b = case.run_real(server).expect("real run");
     if a.events != b.events || a.contents != b.contents {
         return Verdict::Random;
@@ -167,7 +181,7 @@ fn fuzz_against_the_game() {
             }
             Verdict::Disagree => {}
         }
-        let mut small = shrink(&case, |c| judge(&mut server, c, &data) == Verdict::Disagree);
+        let mut small = shrink(&case, |c| still_disagrees(&mut server, c, &data));
         record(&mut server, &mut small);
         let kind = match (experiments.is_empty(), filled) {
             (true, false) => "fuzz",
@@ -335,7 +349,7 @@ fn compare_real_machines() {
             continue;
         }
         let center = rdk_core::Pos::new(first.2, first.3, first.4);
-        let mut fails = |c: &Case| judge(&mut server, c, &data) == Verdict::Disagree;
+        let mut fails = |c: &Case| still_disagrees(&mut server, c, &data);
         let mut small = case.clone();
         for r in [3, 6, 12, 24] {
             let c = crop(&case, center, r);
