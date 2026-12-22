@@ -3,10 +3,11 @@
 //! reads. The block entity keeps its fields in its saved tag (`powered`, `auto`, `conditionMet`,
 //! `SuccessCount`, `Command`, `LastExecution`).
 //!
-//! Running a command is not simulated: a block with a command gets a success count of 0, and is
-//! noted. Only the game's own easter egg `Searge` is copied, as it needs no command.
+//! What a command does is in `commands`; `LastOutput`, which holds the time of day the command ran
+//! at, is not kept.
 
 use crate::Sim;
+use crate::commands::{Callback, Source};
 use crate::ticks::priority;
 use rdk_core::data::StateId;
 use rdk_core::nbt::Nbt;
@@ -72,6 +73,13 @@ impl Sim {
 
     fn set_success_count(&mut self, pos: Pos, n: i32) {
         self.set_command_tag(pos, "SuccessCount", Some(Nbt::Int(n)));
+    }
+
+    /// Counts one more success, unless the command took its own block away.
+    pub(crate) fn add_success(&mut self, pos: Pos, uid: u64) {
+        if self.bes.get(pos).is_some_and(|b| b.uid == uid) {
+            self.set_success_count(pos, self.success_count(pos).wrapping_add(1));
+        }
     }
 
     /// `CommandBlockEntity.isConditional`.
@@ -216,7 +224,7 @@ impl Sim {
         }
     }
 
-    /// `BaseCommandBlock.performCommand`, without running the command.
+    /// `BaseCommandBlock.performCommand`, from `CommandBlockEntity.createCommandSourceStack`.
     fn perform_command(&mut self, pos: Pos) -> bool {
         // `LastExecution` counts only while `UpdateLastExecution` is on, as `BaseCommandBlock.load` reads it.
         let update = !matches!(self.be_tag(pos, "UpdateLastExecution"), Some(Nbt::Byte(0)));
@@ -233,12 +241,18 @@ impl Sim {
             return true;
         }
         self.set_success_count(pos, 0);
+        let Some(uid) = self.bes.get(pos).map(|b| b.uid) else { return true };
         let enabled = self.p.data.settings.game_rule("command_blocks_work") != Some("false");
         if enabled && !command.is_empty() {
-            self.note(pos, format!("runs `{command}`; commands are not simulated, so its success count stays 0"));
+            let mut source = Source::new([pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5], 2, pos);
+            source.rot = [0.0, crate::dispense_behaviors::to_y_rot(self.p.dir(self.get(pos), crate::blocks::P::Facing))];
+            source.callbacks.push(Callback::BlockCount(pos, uid));
+            self.perform_prefixed_command(&command, source);
         }
         let last = if update { Some(Nbt::Long(self.time as i64)) } else { None };
-        self.set_command_tag(pos, "LastExecution", last);
+        if self.bes.get(pos).is_some_and(|b| b.uid == uid) {
+            self.set_command_tag(pos, "LastExecution", last);
+        }
         true
     }
 }

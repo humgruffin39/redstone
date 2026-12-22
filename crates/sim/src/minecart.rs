@@ -1178,8 +1178,15 @@ impl Sim {
         }
     }
 
-    /// `BaseCommandBlock.performCommand` for a command block minecart, without running the
-    /// command.
+    /// Counts one more success of the command block minecart `uid`.
+    pub(crate) fn cart_add_success(&mut self, uid: u64) {
+        if let Some(i) = self.index_of(uid) {
+            let c = self.cart_mut(i);
+            c.success_count = c.success_count.wrapping_add(1);
+        }
+    }
+
+    /// `BaseCommandBlock.performCommand` for a command block minecart.
     fn cart_perform_command(&mut self, i: usize) {
         let time = self.time as i64;
         let pos = self.entities[i].block_pos();
@@ -1194,9 +1201,17 @@ impl Sim {
         }
         c.success_count = 0;
         let command = (enabled && !c.command.is_empty()).then(|| c.command.clone());
-        c.last_execution = if c.update_last_execution { time } else { -1 };
+        let last = if c.update_last_execution { time } else { -1 };
+        let uid = self.entities[i].uid;
         if let Some(command) = command {
-            self.note(pos, format!("a command block minecart runs `{command}`; commands are not simulated, so its success count stays 0"));
+            let mut source = crate::commands::Source::new(self.entities[i].pos, 2, pos);
+            source.rot = [0.0, self.entity_y_rot(i)];
+            source.entity = Some(uid);
+            source.callbacks.push(crate::commands::Callback::CartCount(uid));
+            self.perform_prefixed_command(&command, source);
+        }
+        if let Some(i) = self.index_of(uid) {
+            self.cart_mut(i).last_execution = last;
         }
     }
 

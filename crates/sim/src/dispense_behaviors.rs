@@ -25,7 +25,7 @@ fn block_box(p: Pos) -> Aabb {
 }
 
 /// `Direction.toYRot`: south 0, west 90, north 180, east 270; up and down (`data2d` -1) 270.
-fn to_y_rot(d: Dir) -> f32 {
+pub(crate) fn to_y_rot(d: Dir) -> f32 {
     match d {
         Dir::South => 0.0,
         Dir::West => 90.0,

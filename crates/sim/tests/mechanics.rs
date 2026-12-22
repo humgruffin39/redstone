@@ -1495,7 +1495,7 @@ fn a_command_block_runs_its_chain_a_tick_after_power_and_comparators_read_its_su
     t.sim.run(1);
     assert_eq!(success_count(&t, (0, 1, 0)), Some(1));
     assert_eq!(success_count(&t, (1, 1, 0)), Some(1), "its condition behind it is met");
-    assert_eq!(success_count(&t, (2, 1, 0)), Some(0), "commands are not run");
+    assert_eq!(success_count(&t, (2, 1, 0)), Some(0), "a command the simulator cannot run fails");
     assert_eq!(success_count(&t, (3, 1, 0)), Some(0), "the block behind failed");
     assert_eq!(success_count(&t, (4, 1, 0)), Some(0), "a chain block made in the world is automatic");
     assert!(notes_of(&t).iter().any(|n| n.contains("say hi")));
