@@ -1,11 +1,15 @@
 //! A player entity opening and closing the menu of a block: a chest, barrel, ender chest, shulker
-//! box, hopper, dispenser, dropper, crafter, furnace or brewing stand. The bench player has no
+//! box, hopper, dispenser, dropper, crafter, furnace, brewing stand, lectern or crafting table, or
+//! of a chest minecart, hopper minecart or chest boat. The bench player has no
 //! client and opens no menus. A chest's lid, signal and vibrations go through the same opener
 //! counters as a copper golem's, in [`crate::beblock`]; the clicks are in [`crate::menu`].
 
+use crate::blocks::P;
 use crate::enchant::{Rng, intern};
 use crate::loot::LootParams;
 use crate::menu::{ContainerInput, Kind, Menu};
+use crate::entity::EntityKind;
+use crate::vibration::{Context, GameEvent, Source};
 use crate::world::{Data, Stack};
 use crate::{Sim, Slot};
 use rdk_core::Pos;
@@ -15,7 +19,7 @@ impl Sim {
     /// The menu class of the block at `pos`, if a player entity can open it.
     fn menu_kind(&self, pos: Pos) -> Option<Kind> {
         let info = self.p.info(self.get(pos));
-        const KINDS: [(&str, Kind); 9] = [
+        const KINDS: [(&str, Kind); 10] = [
             ("ChestBlock", Kind::Chest),
             ("BarrelBlock", Kind::Chest),
             ("EnderChestBlock", Kind::EnderChest),
@@ -25,7 +29,11 @@ impl Sim {
             ("CrafterBlock", Kind::Crafter),
             ("AbstractFurnaceBlock", Kind::Furnace),
             ("BrewingStandBlock", Kind::BrewingStand),
+            ("LecternBlock", Kind::Lectern),
         ];
+        if info.is_a("CraftingTableBlock") && !info.is_a("SmithingTableBlock") {
+            return Some(Kind::Crafting);
+        }
         KINDS.into_iter().find(|(class, _)| info.is_a(class)).map(|(_, kind)| kind)
     }
 
@@ -43,6 +51,12 @@ impl Sim {
     /// `BlockState.getMenuProvider`, and what an ender chest makes in its place.
     fn menu_provider(&self, pos: Pos) -> Option<Menu> {
         let kind = self.menu_kind(pos)?;
+        if kind == Kind::Crafting {
+            return Some(Menu::at_block(kind, pos));
+        }
+        if kind == Kind::Lectern && !self.p.flag(self.get(pos), P::HasBook) {
+            return None;
+        }
         let positions =
             if self.p.info(self.get(pos)).is_a("ChestBlock") { self.chest_halves(pos, false)? } else { vec![pos] };
         let mut halves = Vec::with_capacity(positions.len());
@@ -147,11 +161,25 @@ impl Sim {
     }
 
     /// `ServerPlayer.doCloseContainer`: the menu's `removed` gives back what is on the cursor and
-    /// closes the lid, leaving any other users in place.
+    /// closes the lid, leaving any other users in place. Whether a menu other than the inventory
+    /// screen was open.
     pub fn player_close_container(&mut self, player: u64) -> bool {
         let Some(i) = self.index_of(player) else { return false };
-        let Some(mut menu) = self.player_by_id_mut(player).and_then(|p| p.container_menu.take()) else { return false };
-        self.menu_removed(i, &mut menu);
+        let Some(p) = self.player_by_id_mut(player) else { return false };
+        let Some(menu) = p.container_menu.take() else {
+            // Only its inventory screen is open: `InventoryMenu.removed`.
+            let menu = std::mem::take(&mut p.inventory_menu);
+            self.menu_removed(i, menu);
+            return false;
+        };
+        self.menu_removed(i, menu.clone());
+        // `MinecartChest.stopOpen` and `AbstractChestBoat.stopOpen`.
+        if let Some(v) = menu.entity.and_then(|v| self.index_of(v))
+            && menu.kind == Kind::Chest
+        {
+            let at = self.entities[v].pos;
+            self.game_event(GameEvent::ContainerClose, at, Context::of(Some(Source::Entity(player)), None));
+        }
         for &(pos, uid) in &menu.halves {
             if self.bes.get(pos).is_some_and(|b| b.uid == uid) {
                 match menu.kind {
@@ -162,6 +190,49 @@ impl Sim {
             }
         }
         true
+    }
+
+    /// Player `player` opens the inventory of a chest or hopper minecart or a chest boat by using
+    /// it. A chest boat with room for the player takes a passenger instead unless it crouches.
+    /// Mirrors `ContainerEntity.interactWithContainerVehicle` and what calls it.
+    pub fn player_open_vehicle(&mut self, player: u64, vehicle: u64) -> bool {
+        let Some(i) = self.index_of(player).filter(|&i| self.is_player(i) && self.is_alive(i)) else { return false };
+        let Some(v) = self.index_of(vehicle).filter(|&v| self.entities[v].alive) else { return false };
+        // `ServerGamePacketListenerImpl.handleInteract`.
+        if !self.border.contains_block(self.entities[v].block_pos()) || !self.in_entity_range(i, v, 3.0) {
+            return false;
+        }
+        let kind = match (&self.entities[v].kind, self.cart_inv(v).map(|inv| inv.items.len())) {
+            (EntityKind::Minecart(_) | EntityKind::Boat(_), Some(27)) => Kind::Chest,
+            (EntityKind::Minecart(_), Some(5)) => Kind::Hopper,
+            _ => return false,
+        };
+        let boat = matches!(self.entities[v].kind, EntityKind::Boat(_));
+        if boat && !self.player_state(i).is_some_and(|p| p.crouching) && self.can_add_passenger(v, i) {
+            return false;
+        }
+        self.player_close_container(player);
+        if let Some(p) = self.player_by_id_mut(player) {
+            p.container_menu = Some(Menu::of_entity(kind, vehicle));
+        }
+        if kind == Kind::Chest {
+            let at = self.entities[v].pos;
+            self.game_event(GameEvent::ContainerOpen, at, Context::of(Some(Source::Entity(player)), None));
+            self.piglins_anger_nearby(player, true);
+        }
+        true
+    }
+
+    /// `Player.isWithinEntityInteractionRange` of entity `v`'s box, with `buffer` to spare.
+    pub(crate) fn in_entity_range(&self, i: usize, v: usize, buffer: f64) -> bool {
+        let creative = self.player_state(i).is_some_and(|p| p.creative);
+        let range = self.living(i).attributes.value("minecraft:entity_interaction_range")
+            + if creative { 2.0 } else { 0.0 }
+            + buffer;
+        let (b, [x, _, z]) = (self.entities[v].aabb(), self.entities[i].pos);
+        let eye = [x, self.eye_y(i), z];
+        let d = |k: usize| (b[k] - eye[k]).max(0.0).max(eye[k] - b[k + 3]);
+        d(0) * d(0) + d(1) * d(1) + d(2) * d(2) < range * range
     }
 
     /// Whether the player's menu includes the block entity now at `pos`.
@@ -177,14 +248,18 @@ impl Sim {
 
     /// Closes the open menu of a dead player, or one that is no longer valid.
     pub(crate) fn check_container_menu(&mut self, i: usize) {
-        if self.menu(i).is_some() && (!self.is_alive(i) || !self.menu_still_valid(i)) {
+        if self.player_state(i).is_some_and(|p| p.container_menu.is_some())
+            && (!self.is_alive(i) || !self.menu_still_valid(i))
+        {
             self.player_close_container(self.entities[i].uid);
         }
     }
 
-    /// The slots of the player's open menu, or none if it has no valid menu. The container's
+    /// The slots of the player's open menu, or none if it is no longer valid. The container's
     /// come first (54 for a double chest, right before left), then inventory slots 9 to 35, then
     /// hotbar slots 0 to 8, as numbered by [`Sim::player_inventory`]; a crafter's result is last.
+    /// A crafting table has its result, then its grid. With no menu open these are the inventory
+    /// screen's: the result, the grid of four, head to feet, the inventory and the off hand.
     pub fn player_menu_slots(&self, player: u64) -> Vec<Option<Stack>> {
         let Some(i) = self.index_of(player) else { return Vec::new() };
         if !self.is_alive(i) || !self.menu_still_valid(i) {

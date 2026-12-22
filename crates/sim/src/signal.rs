@@ -387,28 +387,8 @@ impl Sim {
     /// `LecternBlockEntity.getRedstoneSignal`: how far through its book it is open. A lectern
     /// that says it has a book but holds none reads 14, as an empty book counts as at its end.
     fn lectern_signal(&self, pos: Pos) -> i32 {
-        use rdk_core::nbt::Nbt;
-        let tag = self.bes.get(pos).and_then(|b| b.nbt.as_ref());
-        let field = |n: Option<&Nbt>, k: &str| match n {
-            Some(Nbt::Compound(m)) => m.get(k).cloned(),
-            _ => None,
-        };
-        let book = field(tag, "Book");
-        let components = field(book.as_ref(), "components");
-        let pages = |k: &str| match field(field(components.as_ref(), k).as_ref(), "pages") {
-            Some(Nbt::List(l)) => Some(l.len() as i32),
-            _ => None,
-        };
-        let has = book.is_some();
-        let count = if has {
-            pages("minecraft:written_book_content").or_else(|| pages("minecraft:writable_book_content")).unwrap_or(0)
-        } else {
-            0
-        };
-        let page = match field(tag, "Page") {
-            Some(Nbt::Int(n)) => n.clamp(0, (count - 1).max(0)),
-            _ => 0,
-        };
+        let has = self.lectern_book(pos).is_some();
+        let (page, count) = (self.lectern_page(pos), self.lectern_page_count(pos));
         let progress = if count > 1 { page as f32 / (count as f32 - 1.0) } else { 1.0 };
         (progress * 14.0).floor() as i32 + has as i32
     }

@@ -39,6 +39,7 @@ mod item_entity;
 mod jhash;
 mod joml;
 mod items;
+mod lectern;
 mod level;
 mod loot;
 mod boat;

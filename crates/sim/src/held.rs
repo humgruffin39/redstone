@@ -572,16 +572,9 @@ impl Sim {
         if !self.held_tagged(held, "minecraft:lectern_books") {
             return ItemUse::TryEmptyHand;
         }
-        // `tryPlaceBook`, `placeBook`: `setBook`, then `resetBookState`.
+        // `tryPlaceBook`.
         if self.bes.get(pos).is_some() {
-            let mut one = h.clone();
-            one.count = 1;
-            self.set_be_tag(pos, "Book", Some(stack_to_nbt(&one)));
-            self.set_be_tag(pos, "Page", Some(Nbt::Int(0)));
-            let n = self.p.with_flag(self.p.with_flag(s, P::Powered, false), P::HasBook, true);
-            self.set_block(pos, n, flag::ALL);
-            // `updateBelow`.
-            self.update_neighbors_at(pos.below(), self.block(s));
+            self.lectern_place_book(pos, s, h, Some(crate::vibration::Source::Player));
         }
         ItemUse::Done(true)
     }

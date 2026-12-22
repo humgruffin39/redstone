@@ -350,7 +350,7 @@ impl Sim {
     }
 
     /// `LecternBlock.changePowered`.
-    fn lectern_change_powered(&mut self, s: StateId, pos: Pos, powered: bool) {
+    pub(crate) fn lectern_change_powered(&mut self, s: StateId, pos: Pos, powered: bool) {
         self.set_block(pos, self.p.with_flag(s, P::Powered, powered), flag::ALL);
         self.lectern_update_below(s, pos);
     }

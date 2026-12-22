@@ -6,7 +6,7 @@ use rdk_core::nbt::from_snbt;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::menu::{ContainerInput as Input, SLOT_CLICKED_OUTSIDE as OUTSIDE};
 use rdk_sim::world::Stack;
-use rdk_sim::{EntityKind, PlayerOptions, Rules, Sim};
+use rdk_sim::{EntityKind, PlayerOptions, Rules, Sim, Slot};
 use std::sync::{Arc, OnceLock};
 
 const AT: Pos = Pos::new(0, 1, 0);
@@ -225,4 +225,140 @@ fn a_brewing_stand_sorts_shift_clicks() {
     let want = [("potion", 1), ("", 0), ("", 0), ("nether_wart", 4), ("blaze_powder", 3), ("dirt", 2)];
     let have: Vec<_> = (0..6).map(|n| at(&sim, p, n)).collect();
     assert_eq!(have, want.map(|(i, c)| (i.to_string(), c)));
+}
+
+/// A lectern's page of three gives 1, 8 and 15, each turn a pulse of two ticks out of the block
+/// below, and its book comes out into the inventory.
+#[test]
+fn a_lectern_turns_pages_and_gives_its_book() {
+    let mut sim = sim();
+    let lamp = AT.below().below();
+    put(&mut sim, Pos::new(0, 1, 1), "comparator[facing=north]");
+    put(&mut sim, OUTPUT, "redstone_wire[north=side,south=side]");
+    put(&mut sim, lamp, "redstone_lamp");
+    put(&mut sim, AT, "lectern");
+    let p = sim.add_player([1.5, 1.0, 1.5], &PlayerOptions::default());
+    assert!(!sim.player_open_container(p, AT));
+    put(&mut sim, AT, "lectern[has_book=true]");
+    let book = r#"{Book:{id:"minecraft:writable_book",count:1,components:{"minecraft:writable_book_content":{pages:["a","b","c"]}}},Page:0}"#;
+    sim.load_block_entity(AT, from_snbt(book).unwrap());
+    assert!(sim.player_open_container(p, AT));
+    assert_eq!(at(&sim, p, 0).0, "writable_book");
+    let state = |sim: &Sim| {
+        let read = |pos, key| sim.data().get(sim.get(pos), key).unwrap().to_string();
+        (read(OUTPUT, "power"), read(lamp, "lit"), read(AT, "powered"))
+    };
+    let want = |a: &str, b: &str, c: &str| (a.to_string(), b.to_string(), c.to_string());
+    assert!(sim.player_menu_button(p, 2));
+    assert_eq!(state(&sim).1, "true");
+    sim.run(1);
+    assert_eq!(state(&sim).2, "true");
+    sim.run(6);
+    assert_eq!(state(&sim), want("8", "false", "false"));
+    // Past the last page is the last page, and staying there gives no pulse.
+    sim.player_menu_button(p, 105);
+    sim.run(7);
+    sim.player_menu_button(p, 2);
+    assert_eq!(state(&sim), want("15", "false", "false"));
+    assert!(sim.player_menu_button(p, 3));
+    assert_eq!(sim.data().get(sim.get(AT), "has_book"), Some("false"));
+    assert_eq!(sim.player_inventory(p)[0].as_ref().unwrap().item, "minecraft:writable_book");
+    sim.run(4);
+    assert_eq!(state(&sim).0, "0");
+    assert!(!sim.player_has_container_open(p, AT));
+}
+
+/// A chest minecart opens as a chest and a hopper minecart as a hopper; both close out of reach.
+#[test]
+fn a_minecart_s_slots_open_until_it_is_out_of_reach() {
+    let mut sim = sim();
+    let chest = sim.summon_minecart("minecraft:chest_minecart", [0.5, 1.0, 0.5], [0.0; 3]).unwrap();
+    let hopper = sim.summon_minecart("minecraft:hopper_minecart", [-1.5, 1.0, 0.5], [0.0; 3]).unwrap();
+    let p = sim.add_player([1.5, 1.0, 1.5], &PlayerOptions::default());
+    let st = stack(&sim, "stone", 7);
+    sim.set_player_inventory_slot(p, 0, Some(st));
+    assert!(sim.player_open_vehicle(p, chest));
+    assert_eq!(sim.player_menu_slots(p).len(), 63);
+    assert_eq!(sim.player_quick_move(p, 54), 7);
+    assert_eq!(at(&sim, p, 0).1, 7);
+    sim.player_click(p, 0, 0, Input::Pickup);
+    assert!(sim.player_open_vehicle(p, hopper));
+    assert_eq!(sim.player_menu_slots(p).len(), 41);
+    assert_eq!(at(&sim, p, 32).1, 7);
+    sim.move_player(p, [20.5, 1.0, 0.5]);
+    assert!(sim.player_menu_slots(p).is_empty());
+    sim.run(1);
+    assert_eq!(sim.player_menu_slots(p).len(), 46);
+}
+
+/// `ResultSlot.onTake`: a shift-click crafts until the grid runs out, milk leaves its buckets in
+/// the grid, and closing gives the grid back.
+#[test]
+fn a_crafting_table_crafts_and_keeps_buckets() {
+    let mut sim = sim();
+    let hotbar = [("milk_bucket", 1), ("sugar", 2), ("egg", 1), ("wheat", 3), ("oak_log", 5)];
+    let p = open(&mut sim, "crafting_table", false, &hotbar);
+    sim.player_click(p, 41, 0, Input::Pickup);
+    sim.player_click(p, 5, 0, Input::Pickup);
+    assert_eq!(at(&sim, p, 0), ("oak_planks".into(), 4));
+    // A right click still takes the whole result, and it cannot be put back.
+    sim.player_click(p, 0, 1, Input::Pickup);
+    assert_eq!((held(&sim, p), at(&sim, p, 5).1), (4, 4));
+    sim.player_click(p, 0, 0, Input::Pickup);
+    assert_eq!((held(&sim, p), at(&sim, p, 5).1), (8, 3));
+    sim.player_click(p, 41, 0, Input::Pickup);
+    sim.player_click(p, 0, 0, Input::QuickMove);
+    assert_eq!((at(&sim, p, 0).1, at(&sim, p, 5).1, at(&sim, p, 41).1), (0, 0, 20));
+    // Cake: three milk buckets, sugar around an egg, three wheat.
+    for (n, item) in [(1, "milk_bucket"), (2, "milk_bucket"), (3, "milk_bucket")] {
+        let st = stack(&sim, item, 1);
+        sim.set_player_inventory_slot(p, 8, Some(st));
+        sim.player_click(p, 45, 0, Input::Pickup);
+        sim.player_click(p, n, 0, Input::Pickup);
+    }
+    for (from, to) in [(38, vec![4, 6]), (39, vec![5]), (40, vec![7, 8, 9])] {
+        sim.player_click(p, from, 0, Input::Pickup);
+        sim.player_drag(p, 1, &to);
+    }
+    assert_eq!(at(&sim, p, 0), ("cake".into(), 1));
+    sim.player_click(p, 0, 0, Input::Pickup);
+    assert_eq!((at(&sim, p, 1).0, at(&sim, p, 4).1, at(&sim, p, 0).1), ("bucket".into(), 0, 0));
+    assert!(sim.player_close_container(p));
+    let bag = sim.player_inventory(p);
+    let count = |id: &str| bag.iter().flatten().filter(|s| s.item == id).map(|s| s.count).sum::<u32>();
+    assert_eq!((count("minecraft:cake"), count("minecraft:bucket")), (1, 3));
+}
+
+/// `InventoryMenu`: armor and a shield go on by shift-click, one a slot; a binding curse holds
+/// them, and the grid of four crafts.
+#[test]
+fn the_inventory_screen_wears_and_crafts() {
+    let mut sim = sim();
+    let p = sim.add_player([1.5, 1.0, 1.5], &PlayerOptions::default());
+    for (slot, item) in [(0, "iron_helmet"), (1, "shield"), (2, "carved_pumpkin"), (3, "oak_planks"), (4, "iron_boots")] {
+        let mut st = stack(&sim, item, if slot == 3 { 5 } else { 1 });
+        if slot == 4 {
+            st.components = Some(r#"{"minecraft:enchantments":{"minecraft:binding_curse":1}}"#.into());
+        }
+        sim.set_player_inventory_slot(p, slot, Some(st));
+    }
+    assert_eq!([36, 37, 40].map(|n| sim.player_quick_move(p, n)), [1, 1, 1]);
+    let worn = |sim: &Sim, s| sim.living_by_id(p).unwrap().item(s).map(|s| s.item.clone());
+    assert_eq!(worn(&sim, Slot::Head).as_deref(), Some("minecraft:iron_helmet"));
+    assert_eq!(worn(&sim, Slot::OffHand).as_deref(), Some("minecraft:shield"));
+    assert_eq!(sim.player_quick_move(p, 8), 0);
+    sim.player_click(p, 8, 0, Input::Pickup);
+    assert_eq!((held(&sim, p), at(&sim, p, 8).1), (0, 1));
+    // The pumpkin goes on the head by hand, and only there.
+    sim.player_click(p, 38, 0, Input::Pickup);
+    sim.player_click(p, 6, 0, Input::Pickup);
+    assert_eq!((held(&sim, p), at(&sim, p, 6).1), (1, 0));
+    sim.player_click(p, 5, 0, Input::Pickup);
+    assert_eq!(at(&sim, p, 5).0, "carved_pumpkin");
+    sim.player_click(p, 36, 0, Input::Pickup);
+    sim.player_click(p, 39, 0, Input::Pickup);
+    sim.player_drag(p, 1, &[1, 2, 3, 4]);
+    assert_eq!(at(&sim, p, 0), ("crafting_table".into(), 1));
+    assert_eq!(sim.player_quick_move(p, 0), 1);
+    assert_eq!((held(&sim, p), at(&sim, p, 1).1, at(&sim, p, 44).0), (1, 0, "crafting_table".into()));
 }

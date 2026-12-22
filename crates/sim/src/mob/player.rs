@@ -28,6 +28,8 @@ pub struct PlayerState {
     pub inventory: crate::mob::inventory::Inventory,
     /// `Player.containerMenu`, while a block's menu is open.
     pub container_menu: Option<crate::menu::Menu>,
+    /// `Player.inventoryMenu`: the inventory screen, with its two by two crafting grid.
+    pub inventory_menu: crate::menu::Menu,
     /// `PlayerEnderChestContainer`: the same private inventory at every ender chest.
     pub ender_chest: Box<[Option<Stack>; 27]>,
     /// `Player.foodData`.
@@ -94,6 +96,7 @@ impl Sim {
             cooldowns: Default::default(),
             inventory: Default::default(),
             container_menu: None,
+            inventory_menu: Default::default(),
             ender_chest: Default::default(),
             food: Default::default(),
             experience: Default::default(),
