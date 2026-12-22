@@ -37,7 +37,8 @@ import net.minecraft.world.level.entity.PersistentEntitySectionManager;
  * Once a request sets them free, chunks load and unload as the game has it, by what `/forceload`,
  * players, portals and pearls ask for. What the game does on other threads is then waited for
  * between two ticks, there is always time to unload and to save, a tick counts as 50 ms, and a
- * frozen level does nothing at all, so that a run depends on its ticks alone.
+ * frozen level does nothing at all, so that a run depends on its ticks alone. With Moonrise that
+ * is Moonrise's chunk system, whose own threads are waited for in the same way.
  */
 final class Chunks {
     /** Moonrise loads chunks and their entities in its own way. */
@@ -60,7 +61,7 @@ final class Chunks {
 
     /**
      * Sets chunks free, or with `free` false keeps them again as they are touched. The server saves
-     * all after `autosave_in` ticks.
+     * all after `autosave_in` ticks. Tells whether Moonrise loads the chunks.
      */
     static JsonElement free(JsonObject req) {
         MinecraftServer server = Rdk.server;
@@ -69,10 +70,6 @@ final class Chunks {
         free = J.bool(req, "free", true);
         if (!free) {
             return new JsonObject();
-        }
-        if (MOONRISE) {
-            free = false;
-            throw new IllegalStateException("Moonrise replaces how chunks load; take it out of the profile");
         }
         FORCED.forEach((level, chunks) -> chunks.forEach(key -> level.setChunkForced(ChunkPos.getX(key), ChunkPos.getZ(key), false)));
         FORCED.clear();
@@ -83,7 +80,9 @@ final class Chunks {
         server.getAllLevels().forEach(level -> level.noSave = false);
         setAutosave(J.integer(req, "autosave_in", 6000));
         quiesce();
-        return new JsonObject();
+        JsonObject o = new JsonObject();
+        o.addProperty("moonrise", MOONRISE);
+        return o;
     }
 
     /** `Util.getMillis` as saving chunks sees it. */
@@ -123,8 +122,12 @@ final class Chunks {
     /** The loading level of the chunk at `at`, 45 where there is none, as the simulator tells it. */
     static JsonElement level(JsonObject req) {
         long key = ChunkPos.pack(req.getAsJsonArray("at").get(0).getAsInt(), req.getAsJsonArray("at").get(1).getAsInt());
-        ChunkHolder holder = holders(Rdk.level()).get(key);
         JsonObject o = new JsonObject();
+        if (MOONRISE) {
+            o.addProperty("level", Rdk.level().getChunkSource().chunkMap.getDistanceManager().getChunkLevel(key, false));
+            return o;
+        }
+        ChunkHolder holder = holders(Rdk.level()).get(key);
         o.addProperty("level", holder == null ? 45 : Math.min(holder.getTicketLevel(), 45));
         return o;
     }
@@ -136,6 +139,10 @@ final class Chunks {
     static BlockGetter look(ServerLevel level, BlockPos p) {
         if (!level.isLoaded(p)) {
             return null;
+        }
+        if (free && MOONRISE) {
+            // Moonrise asks for no ticket where the chunk is there.
+            return level.getChunkSource().getChunkNow(p.getX() >> 4, p.getZ() >> 4);
         }
         return free ? (LevelChunk) holders(level).get(ChunkPos.pack(p)).getChunkIfPresent(ChunkStatus.FULL) : level;
     }
@@ -158,7 +165,9 @@ final class Chunks {
                 while (level.getChunkSource().pollTask()) {
                     busy = true;
                 }
-                readEntities(level);
+                if (!MOONRISE) {
+                    readEntities(level);
+                }
                 busy |= !busy(level).isEmpty();
             }
             quiet = busy ? 0 : quiet + 1;
@@ -188,6 +197,9 @@ final class Chunks {
 
     /** What is left to do for the chunks of a level, by dimension and chunk; empty if nothing is. */
     private static String busy(ServerLevel level) {
+        if (MOONRISE) {
+            return busyWithMoonrise(level);
+        }
         ChunkMap map = level.getChunkSource().chunkMap;
         StringBuilder left = new StringBuilder();
         if (level.getChunkSource().getLightEngine().hasLightWork()) {
@@ -214,6 +226,31 @@ final class Chunks {
                     some(left, level, (Long) key);
                 }
             });
+        }
+        return left.isEmpty() ? "" : " [" + level.dimension().identifier() + "]" + left;
+    }
+
+    /** The same for the holders Moonrise keeps, whose classes the bench is not built against. */
+    private static String busyWithMoonrise(ServerLevel level) {
+        StringBuilder left = new StringBuilder();
+        if (level.getChunkSource().getLightEngine().hasLightWork()) {
+            left.append(" light work;");
+        }
+        try {
+            Object scheduler = level.getClass().getMethod("moonrise$getChunkTaskScheduler").invoke(level);
+            Object manager = scheduler.getClass().getField("chunkHolderManager").get(scheduler);
+            for (Object holder : (Collection<?>) manager.getClass().getMethod("getChunkHolders").invoke(manager)) {
+                Class<?> of = holder.getClass();
+                boolean works = (boolean) of.getMethod("hasGenerationTask").invoke(holder);
+                for (String task : new String[] {"getRequestedGenStatus", "getEntityDataLoadTask", "getPoiDataLoadTask"}) {
+                    works |= of.getMethod(task).invoke(holder) != null;
+                }
+                if (works && left.length() < 1500) {
+                    left.append(' ').append(holder).append(';');
+                }
+            }
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
         }
         return left.isEmpty() ? "" : " [" + level.dimension().identifier() + "]" + left;
     }

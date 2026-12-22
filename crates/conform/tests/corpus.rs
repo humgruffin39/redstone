@@ -3,7 +3,7 @@
 
 use rdk_conform::fuzz::random_case;
 use rdk_conform::{Case, compare, contents_differ, corpus_dir, game_data, load_corpus};
-use rdk_sim::ChunkRules;
+use rdk_sim::{ChunkRules, ChunkSystem};
 
 /// Updates draw the directions nothing sets in a world with the redstone experiment. The cases
 /// for it must not hang on those draws, or the game would not agree with itself.
@@ -66,11 +66,13 @@ fn cases_run_the_same_among_forced_chunks() {
         let data = loaded.entry(case.profile.clone()).or_insert_with(|| game_data(&case.profile).expect("game data")).clone();
         let case = case.without_random_ticks();
         let all = case.run_sim(data.clone()).expect("run");
-        let chunks = Some(ChunkRules { forced: forced.clone(), ..Default::default() });
-        let near = Case { chunks, ..case.clone() }.run_sim(data).expect("run");
-        assert!(!all.events.is_empty() || near.events.is_empty(), "{}", case.name);
-        if let Some(m) = compare(&all.events, &near.events) {
-            panic!("{}: {m}", case.name);
+        for system in [ChunkSystem::Vanilla, ChunkSystem::Moonrise] {
+            let chunks = Some(ChunkRules { forced: forced.clone(), system: Some(system), ..Default::default() });
+            let near = Case { chunks, ..case.clone() }.run_sim(data.clone()).expect("run");
+            assert!(!all.events.is_empty() || near.events.is_empty(), "{} {system:?}", case.name);
+            if let Some(m) = compare(&all.events, &near.events) {
+                panic!("{} {system:?}: {m}", case.name);
+            }
         }
     }
 }

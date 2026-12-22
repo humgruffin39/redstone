@@ -656,6 +656,7 @@ mod chunks {
     use rdk_core::nbt::Nbt;
     use rdk_core::{BlockState, Pos};
     use rdk_real::Server;
+    use rdk_sim::ChunkSystem::{self, Moonrise, Vanilla};
     use rdk_sim::{ChunkRules, PlayerOptions, Rules, Sim};
     use serde_json::{Value, json};
     use std::sync::Arc;
@@ -666,14 +667,27 @@ mod chunks {
         /// Pastes a block, which tells no neighbour.
         Paste(i32, i32, &'static str),
         Set(i32, i32, &'static str),
-        Cooldown(i32, i32),
+        Cooldown(i32, i32, i32),
+        /// An item that lies on a block.
+        Item(i32, i32),
         /// A player this far along z.
         Player(i32),
         /// A pearl of that player thrown along x.
         Pearl,
         Tick(u32),
+        /// Ticks nobody looks at.
+        Pass(u32),
     }
     use Act::*;
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum Inside {
+        Nothing,
+        /// The cooldown of the hopper there.
+        Hopper(i32, i32),
+        /// The age of the only item.
+        Item,
+    }
 
     struct Case {
         name: &'static str,
@@ -681,7 +695,8 @@ mod chunks {
         /// The blocks and the chunks to look at after every tick.
         blocks: &'static [(i32, i32)],
         chunks: i32,
-        hopper: Option<(i32, i32)>,
+        /// What to follow in the first chunk while its block entities run.
+        inside: Inside,
         autosave_in: u32,
     }
 
@@ -703,30 +718,43 @@ mod chunks {
         border.extend([Set(7, 1, ON), Set(23, 1, ON), Set(39, 1, ON), Set(31, 2, ON), Tick(12)]);
         border.extend([Force(1, true), Tick(12), Force(1, false), Tick(12), Set(31, 2, OFF), Tick(12)]);
         // A repeater whose input is in the next chunk, both unloaded while it waits.
-        let reload = |also: Option<Act>| {
+        let reload = |also: Option<Act>, away| {
             let mut acts = vec![Force(0, true), Force(1, true), Tick(3)];
             acts.extend((14..=17).map(|x| Paste(x, 0, "stone")));
             acts.extend([Paste(16, 1, REPEATER), Paste(15, 1, OFF), Tick(205), Set(15, 1, ON)]);
             acts.extend(also);
-            acts.extend([Tick(3), Force(0, false), Force(1, false), Tick(5), Force(0, true), Force(1, true), Tick(20)]);
+            acts.extend([Tick(3), Force(0, false), Force(1, false), Tick(away), Force(0, true), Force(1, true), Tick(20)]);
             acts
         };
         let hopper = |ticks| {
-            let mut acts = vec![Force(0, true), Tick(3), Paste(8, 1, "hopper[facing=down]"), Cooldown(8, 1), Tick(4)];
-            acts.extend([Paste(8, 6, "stone"), Tick(ticks), Force(0, false), Tick(5), Force(0, true), Tick(3)]);
+            let hopper = Paste(8, 1, "hopper[facing=down]");
+            let mut acts = vec![Force(0, true), Tick(3), hopper, Cooldown(8, 1, 10_000), Tick(4)];
+            acts.extend([Paste(8, 6, "stone"), Pass(ticks), Force(0, false), Tick(40), Force(0, true), Tick(3)]);
             acts
         };
+        // A piston that throws off its lever, and whose chunk goes while it draws back.
+        let mut moving = vec![Force(0, true), Tick(3), Paste(8, 0, "stone"), Paste(8, 1, "piston[facing=east]")];
+        moving.extend([Paste(9, 1, "stone"), Paste(8, 2, OFF), Tick(3), Set(8, 2, ON), Tick(2), Force(0, false)]);
+        moving.extend([Tick(40), Force(0, true), Tick(6)]);
+        let mut item = vec![Force(0, true), Tick(3), Paste(8, 0, "stone"), Item(8, 1), Tick(5), Force(0, false)];
+        item.extend([Tick(40), Force(0, true), Tick(5)]);
         let pearl = vec![Force(0, true), Player(640), Tick(5), Pearl, Tick(1), Force(0, false), Tick(60)];
-        let case = |name, acts, blocks, chunks| Case { name, acts, blocks, chunks, hopper: None, autosave_in: 6000 };
+        let case = |name, acts, blocks, chunks| Case { name, acts, blocks, chunks, inside: Inside::Nothing, autosave_in: 20_000 };
+        let hopper_in = Inside::Hopper(8, 1);
         let row: &[(i32, i32)] = &[(8, 1), (24, 1), (40, 1), (31, 1), (32, 1), (33, 1)];
         vec![
             case("border", border, row, 4),
-            case("reload_unmarked", reload(None), &[(15, 1), (16, 1)], 3),
-            case("reload_marked", reload(Some(Set(24, 1, "stone"))), &[(15, 1), (16, 1)], 3),
-            case("reload_shaded", reload(Some(Set(15, 2, "stone"))), &[(15, 1), (16, 1)], 3),
-            Case { hopper: Some((8, 1)), ..case("hopper_marked", hopper(100), &[], 1) },
-            Case { hopper: Some((8, 1)), ..case("hopper_ten_seconds", hopper(210), &[], 1) },
-            Case { hopper: Some((8, 1)), autosave_in: 12, ..case("hopper_autosave", hopper(100), &[], 1) },
+            case("reload_unmarked", reload(None, 5), &[(15, 1), (16, 1)], 3),
+            case("reload_marked", reload(Some(Set(24, 1, "stone")), 5), &[(15, 1), (16, 1)], 3),
+            case("reload_shaded", reload(Some(Set(15, 2, "stone")), 5), &[(15, 1), (16, 1)], 3),
+            case("away_unmarked", reload(None, 40), &[(15, 1), (16, 1)], 3),
+            case("away_marked", reload(Some(Set(24, 1, "stone")), 40), &[(15, 1), (16, 1)], 3),
+            case("away_moving", moving, &[(8, 1), (9, 1), (10, 1)], 1),
+            Case { inside: Inside::Item, ..case("away_item", item, &[], 1) },
+            Case { inside: hopper_in, ..case("hopper_marked", hopper(100), &[], 1) },
+            Case { inside: hopper_in, ..case("hopper_ten_seconds", hopper(210), &[], 1) },
+            Case { inside: hopper_in, autosave_in: 12, ..case("hopper_autosave", hopper(100), &[], 1) },
+            Case { inside: hopper_in, ..case("hopper_five_minutes", hopper(6100), &[], 1) },
             case("pearl", pearl, &[], 12),
         ]
     }
@@ -751,9 +779,9 @@ mod chunks {
         format!("forceload {} {} {}", if on { "add" } else { "remove" }, p.x, p.z)
     }
 
-    fn row(tick: u32, blocks: &[String], cooldown: Option<String>, scheduled: usize, levels: &[i64]) -> String {
-        let cooldown = cooldown.map_or(String::new(), |c| format!(" cooldown {c}"));
-        format!("tick {tick}: {} | {scheduled} scheduled{cooldown} | levels {levels:?}", blocks.join(", "))
+    fn row(tick: u32, blocks: &[String], inside: Option<String>, scheduled: usize, levels: &[i64]) -> String {
+        let inside = inside.map_or(String::new(), |c| format!(" inside {c}"));
+        format!("tick {tick}: {} | {scheduled} scheduled{inside} | levels {levels:?}", blocks.join(", "))
     }
 
     fn name(data: &GameData, state: &str) -> String {
@@ -761,11 +789,12 @@ mod chunks {
         data.id_of(&state).map_or(state.to_string(), |id| data.to_state(id).to_string())
     }
 
-    fn on_the_simulator(k: usize, case: &Case, data: &Arc<GameData>) -> Vec<String> {
+    fn on_the_simulator(k: usize, case: &Case, data: &Arc<GameData>, system: ChunkSystem) -> Vec<String> {
         let mut rules = Rules::detect(data);
         rules.random_tick_speed = 0;
         let (view_distance, simulation_distance, autosave_in) = (3, 3, case.autosave_in);
-        rules.chunks = Some(ChunkRules { view_distance, simulation_distance, autosave_in, ..Default::default() });
+        let system = Some(system);
+        rules.chunks = Some(ChunkRules { view_distance, simulation_distance, autosave_in, system, ..Default::default() });
         let mut s = Sim::new(data.clone(), rules);
         let id = |b: &str| data.id_of(&BlockState::parse(b).expect("state")).expect("a state");
         let (mut rows, mut now, mut owner) = (Vec::new(), 0, [0; 4]);
@@ -778,7 +807,12 @@ mod chunks {
                 Force(c, on) => run(&mut s, &force(k, c, on)),
                 Paste(x, y, b) => s.put(place(k, (x, y)), id(b)),
                 Set(x, y, b) => _ = s.set(place(k, (x, y)), id(b)),
-                Cooldown(x, y) => run(&mut s, &cooldown(place(k, (x, y)))),
+                Cooldown(x, y, n) => run(&mut s, &cooldown(place(k, (x, y)), n)),
+                Item(x, y) => run(&mut s, &item(place(k, (x, y)))),
+                Pass(n) => {
+                    s.run(n as u64);
+                    now += n;
+                }
                 Player(z) => {
                     let p = place(k, (8, 0)) + Pos::new(0, 0, z);
                     s.put(p, id("stone"));
@@ -802,15 +836,20 @@ mod chunks {
                             .collect();
                         let levels: Vec<i64> = (0..case.chunks).map(|c| s.chunk_levels(base(k) + c, 0).0 as i64).collect();
                         // Looking at a block entity keeps its chunk loaded, so not once it is let go.
-                        let hopper = case.hopper.filter(|_| levels[0] <= 31).map(|p| place(k, p));
-                        let cooldown = hopper.map(|p| match s.block_entity_data(p) {
-                            Some(Nbt::Compound(m)) => match m.get("TransferCooldown") {
+                        let inside = (levels[0] <= 31).then(|| match case.inside {
+                            Inside::Nothing => None,
+                            Inside::Hopper(x, y) => Some((s.block_entity_data(place(k, (x, y))), "TransferCooldown")),
+                            Inside::Item => Some((s.entities().first().and_then(|e| s.entity_data(e.uid)), "Age")),
+                        });
+                        let inside = inside.flatten().map(|(data, key)| match data {
+                            Some(Nbt::Compound(m)) => match m.get(key) {
                                 Some(Nbt::Int(n)) => n.to_string(),
+                                Some(Nbt::Short(n)) => n.to_string(),
                                 _ => "none".into(),
                             },
                             _ => "none".into(),
                         });
-                        rows.push(row(now, &blocks, cooldown, s.scheduled().len(), &levels));
+                        rows.push(row(now, &blocks, inside, s.scheduled().len(), &levels));
                     }
                 }
             }
@@ -818,20 +857,37 @@ mod chunks {
         rows
     }
 
-    fn cooldown(p: Pos) -> String {
-        format!("data merge block {} {} {} {{TransferCooldown:1000}}", p.x, p.y, p.z)
+    fn cooldown(p: Pos, ticks: i32) -> String {
+        format!("data merge block {} {} {} {{TransferCooldown:{ticks}}}", p.x, p.y, p.z)
     }
 
-    fn on_the_game(k: usize, case: &Case, server: &mut Server, data: &GameData) -> Vec<String> {
+    fn item(p: Pos) -> String {
+        let stone = "Motion:[0d,0d,0d],Item:{id:\"minecraft:stone\",count:1}";
+        format!("summon item {}.5 {} {}.5 {{{stone}}}", p.x, p.y, p.z)
+    }
+
+    /// Tells also whose code loads the chunks there.
+    fn on_the_game(k: usize, case: &Case, server: &mut Server, data: &GameData) -> (Vec<String>, ChunkSystem) {
         let mut call = |op: &str, args: Value| server.call(op, args).unwrap_or_else(|e| panic!("{op}: {e}"));
-        call("free_chunks", json!({ "autosave_in": case.autosave_in }));
+        // What other cases loaded takes its turn in the unloading and saving of Moonrise.
+        call("free_chunks", json!({ "autosave_in": 6000 }));
+        call("tick", json!({ "n": 60 }));
+        let said = call("free_chunks", json!({ "autosave_in": case.autosave_in }));
+        let system = if said["moonrise"].as_bool().expect("an answer") { Moonrise } else { Vanilla };
         let (mut rows, mut now, mut owner) = (Vec::new(), 0, [0; 4]);
         for act in &case.acts {
             match *act {
                 Force(c, on) => _ = call("command", json!({ "cmd": force(k, c, on) })),
                 Paste(x, y, b) => _ = call("set", json!({ "blocks": [block(place(k, (x, y)), b)], "update": false })),
                 Set(x, y, b) => _ = call("set", json!({ "blocks": [block(place(k, (x, y)), b)] })),
-                Cooldown(x, y) => _ = call("command", json!({ "cmd": cooldown(place(k, (x, y))) })),
+                Cooldown(x, y, n) => _ = call("command", json!({ "cmd": cooldown(place(k, (x, y)), n) })),
+                Item(x, y) => _ = call("command", json!({ "cmd": item(place(k, (x, y))) })),
+                Pass(n) => {
+                    for at in (0..n).step_by(500) {
+                        call("tick", json!({ "n": (n - at).min(500) }));
+                    }
+                    now += n;
+                }
                 Player(z) => {
                     let p = place(k, (8, 0)) + Pos::new(0, 0, z);
                     call("set", json!({ "blocks": [block(p, "stone")], "update": false }));
@@ -855,25 +911,32 @@ mod chunks {
                             let level = call("chunk", json!({ "at": [base(k) + c, 0] }));
                             levels.push(level["level"].as_i64().expect("a level"));
                         }
-                        let hopper = case.hopper.filter(|_| levels[0] <= 31).map(|p| place(k, p));
-                        let cooldown = hopper.map(|p| {
-                            let cmd = format!("data get block {} {} {} TransferCooldown", p.x, p.y, p.z);
+                        let ask = match case.inside {
+                            Inside::Hopper(x, y) => {
+                                let p = place(k, (x, y));
+                                Some(format!("data get block {} {} {} TransferCooldown", p.x, p.y, p.z))
+                            }
+                            Inside::Item => Some("data get entity @e[type=item,limit=1] Age".into()),
+                            Inside::Nothing => None,
+                        };
+                        let inside = ask.filter(|_| levels[0] <= 31).map(|cmd| {
                             let said = call("command", json!({ "cmd": cmd }));
                             match said[0].as_str().expect("an answer") {
-                                "The target block is not a block entity" => "none".into(),
-                                line => line.rsplit(' ').next().unwrap_or_default().to_string(),
+                                "The target block is not a block entity" | "No entity was found" => "none".into(),
+                                line => line.rsplit(' ').next().unwrap_or_default().trim_end_matches('s').to_string(),
                             }
                         });
                         let (from, to) = (place(k, (0, 0)), place(k, (case.chunks * 16, 70)));
                         let waiting = call("scheduled", json!({ "area": [from, to] }));
-                        rows.push(row(now, &blocks, cooldown, waiting.as_array().map_or(0, Vec::len), &levels));
+                        rows.push(row(now, &blocks, inside, waiting.as_array().map_or(0, Vec::len), &levels));
                     }
                 }
             }
         }
         call("player", json!({}));
+        call("command", json!({ "cmd": "kill @e[type=item]" }));
         call("command", json!({ "cmd": "forceload remove all" }));
-        rows
+        (rows, system)
     }
 
     fn block(p: Pos, state: &str) -> Value {
@@ -886,21 +949,36 @@ mod chunks {
     fn chunk_cases_show_what_they_are_for() {
         let data = game_data(PROFILE).expect("game data");
         for (k, case) in cases().iter().enumerate() {
-            let rows = on_the_simulator(k, case, &data);
-            let last = rows.last().expect("rows");
-            let has = |text: &str| assert!(last.contains(text), "{}: {text}\n{}", case.name, rows.join("\n"));
+            let [vanilla, moonrise] = [Vanilla, Moonrise].map(|system| on_the_simulator(k, case, &data, system));
+            let last = |rows: &[String], text: &str| {
+                let row = rows.last().expect("rows");
+                assert!(row.contains(text), "{}: {text}\n{}", case.name, rows.join("\n"));
+            };
+            let both = |text: &str| [&vanilla, &moonrise].map(|rows| last(rows, text));
+            let (on, off) = ("facing=west,locked=false,powered=true", "facing=west,locked=false,powered=false");
+            // In how many ticks a tick still waits where no chunk is loaded.
+            let waits = |rows: &[String]| rows.iter().filter(|r| r.contains("[45, 45, 45]") && r.contains("1 sch")).count();
             match case.name {
                 "border" => {
                     // A moving block stays halfway in the chunk whose block entities do not tick.
-                    assert!(rows[17].contains("moving_piston"), "{}", rows.join("\n"));
-                    has("levels [31, 32, 33, 34]");
+                    assert!(vanilla[17].contains("moving_piston"), "{}", vanilla.join("\n"));
+                    assert_eq!(vanilla, moonrise);
+                    both("levels [31, 32, 33, 34]");
                 }
-                "reload_unmarked" => has("facing=west,locked=false,powered=false"),
-                "reload_marked" | "reload_shaded" => has("facing=west,locked=false,powered=true"),
-                "hopper_marked" => has("cooldown 894"),
-                "hopper_ten_seconds" => has("cooldown 801"),
-                "hopper_autosave" => has("cooldown 989"),
-                _ => has("levels [34, 33, 32, 31, 31, 32,"),
+                // Only Moonrise saves a chunk for the ticks scheduled in it.
+                "reload_unmarked" => _ = (last(&vanilla, off), last(&moonrise, on)),
+                "away_unmarked" => {
+                    _ = (last(&vanilla, off), last(&moonrise, on));
+                    assert!(waits(&vanilla) == 0 && waits(&moonrise) > 10, "{}", moonrise.join("\n"));
+                }
+                "reload_marked" | "reload_shaded" | "away_marked" => _ = both(on),
+                "away_moving" => _ = both("piston[extended=false,facing=east], air, stone"),
+                "away_item" => _ = (last(&vanilla, "inside 9 "), last(&moonrise, "inside 10 ")),
+                "hopper_marked" => _ = (last(&vanilla, "inside 9894 "), last(&moonrise, "inside 9893 ")),
+                "hopper_ten_seconds" => _ = (last(&vanilla, "inside 9801 "), last(&moonrise, "inside 9783 ")),
+                "hopper_autosave" => _ = (last(&vanilla, "inside 9989 "), last(&moonrise, "inside 9988 ")),
+                "hopper_five_minutes" => _ = (last(&vanilla, "inside 9801 "), last(&moonrise, "inside 4000 ")),
+                _ => _ = both("levels [34, 33, 32, 31, 31, 32,"),
             }
         }
     }
@@ -915,11 +993,11 @@ mod chunks {
         server.call("command", json!({ "cmd": "gamerule random_tick_speed 0" })).expect("game rule");
         let mut bad = Vec::new();
         for (k, case) in cases().iter().enumerate() {
-            let real = on_the_game(k, case, &mut server, &data);
-            let sim = on_the_simulator(k, case, &data);
+            let (real, system) = on_the_game(k, case, &mut server, &data);
+            let sim = on_the_simulator(k, case, &data, system);
             assert_eq!(real.len(), sim.len());
             let apart: Vec<_> = real.iter().zip(&sim).filter(|(r, s)| r != s).collect();
-            println!("{}: {} of {} ticks differ", case.name, apart.len(), real.len());
+            println!("{} {system:?}: {} of {} ticks differ", case.name, apart.len(), real.len());
             for (r, s) in apart.iter().take(5) {
                 println!("  game      {r}\n  simulator {s}");
             }
