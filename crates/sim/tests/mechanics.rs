@@ -1893,3 +1893,37 @@ fn a_breezes_wind_charge_triggers_blocks_only_with_mob_griefing() {
         assert_eq!(on, flips, "breeze {breeze}, griefing {griefing}");
     }
 }
+
+/// `Level.getEntities` passes spectators by: a wire one stands in lets go as if it were not there,
+/// a piston leaves it where it is, and a falling anvil hurts neither it nor a creative player.
+#[test]
+fn spectators_hold_no_tripwire_and_are_not_pushed_or_crushed() {
+    let ghost = rdk_sim::PlayerOptions { spectator: true, ..Default::default() };
+    let mut t = T::new(Wires::Vanilla);
+    tripwire_line(&mut t);
+    t.sim.summon_item([2.5, 1.5, 0.5], [0.0, 0.0, 0.0], "minecraft:stone", 1, 1);
+    t.sim.add_player([2.5, 1.0, 0.5], &ghost);
+    t.sim.run(10);
+    assert_eq!(t.prop((2, 1, 0), "powered"), "true");
+    assert!(t.sim.run_command(Pos::new(0, 5, 0), "kill @e[type=item]").is_empty());
+    t.sim.run(11);
+    assert_eq!((t.prop((2, 1, 0), "powered"), t.prop((1, 1, 0), "powered")), ("false".into(), "false".into()));
+
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 1, 0), "piston[facing=east]");
+    let p = t.sim.add_player([1.5, 1.0, 0.5], &ghost);
+    t.place((0, 1, -1), "redstone_block");
+    t.sim.run(4);
+    assert_eq!(t.prop((0, 1, 0), "extended"), "true");
+    assert_eq!(t.sim.entities().iter().find(|e| e.uid == p).unwrap().pos, [1.5, 1.0, 0.5]);
+
+    for (creative, spectator, health) in [(false, false, 16.0), (true, false, 20.0), (false, true, 20.0)] {
+        let mut t = T::new(Wires::Vanilla);
+        t.put((0, 1, 0), "smooth_stone_slab[type=bottom]");
+        assert!(t.sim.run_command(Pos::new(0, 9, 0), "gamerule natural_health_regeneration false").is_empty());
+        let p = t.sim.add_player([0.5, 1.5, 0.5], &rdk_sim::PlayerOptions { creative, spectator, ..Default::default() });
+        t.place((0, 4, 0), "anvil[facing=north]");
+        t.sim.run(25);
+        assert_eq!(t.sim.living_by_id(p).unwrap().health, health, "creative {creative}, spectator {spectator}");
+    }
+}
