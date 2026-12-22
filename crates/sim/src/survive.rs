@@ -252,8 +252,12 @@ impl Sim {
             "WallSignBlock" | "LadderBlock" | "TripWireHookBlock" | "BaseCoralWallFanBlock" => {
                 if dir.opposite() == facing() && !survives(self)? { air } else { s }
             }
-            "StandingSignBlock" | "CakeBlock" | "CandleCakeBlock" | "BannerBlock" => {
+            "StandingSignBlock" | "CakeBlock" | "CandleCakeBlock" | "BannerBlock" | "BaseCoralPlantTypeBlock" => {
                 if dir == Dir::Down && !survives(self)? { air } else { s }
+            }
+            // Grindstones, which survive anywhere; levers and buttons have their kinds.
+            "FaceAttachedHorizontalDirectionalBlock" => {
+                if dir == self.attached_dir(s).opposite() && !survives(self)? { air } else { s }
             }
             "WallBannerBlock" => {
                 if dir == facing().opposite() && !survives(self)? { air } else { s }

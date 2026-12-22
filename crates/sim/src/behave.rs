@@ -620,6 +620,56 @@ mod tests {
         sim.p.data.id_of(&rdk_core::BlockState::parse(text).unwrap()).unwrap()
     }
 
+    /// Every block of the game that overrides them has its `updateShape`, `neighborChanged`,
+    /// `onPlace` and `tick` copied, in every state.
+    #[test]
+    fn no_block_reacts_in_a_way_that_is_left_out() {
+        let mut sim = sim();
+        let data = sim.p.data.clone();
+        let mut left_out = std::collections::BTreeSet::new();
+        for b in data.blocks.iter().filter(|b| b.id.starts_with("minecraft:")) {
+            for s in b.first_state..b.first_state + b.state_count {
+                let pos = Pos::new(0, 1, 0);
+                sim.put(pos, s);
+                for d in Dir::ALL {
+                    sim.update_shape(s, pos, d, pos.offset(d), sim.air());
+                }
+                sim.handle_neighbor_changed(s, pos, sim.block(sim.air()), None, false);
+                if b.overrides("tick") {
+                    sim.tick_block(s, pos);
+                }
+                for n in sim.take_notes() {
+                    if n.what.contains("does not copy") {
+                        left_out.insert(format!("{}: {}", b.id, n.what));
+                    }
+                }
+            }
+            sim.put(Pos::new(0, 1, 0), sim.air());
+        }
+        assert!(left_out.is_empty(), "{left_out:#?}");
+    }
+
+    /// `BaseCoralPlantTypeBlock.updateShape`: dead coral goes with the face it stands on. A
+    /// grindstone's `canSurvive` is always true.
+    #[test]
+    fn dead_coral_goes_with_its_ground() {
+        for (what, stays) in [
+            ("dead_tube_coral_fan[waterlogged=false]", false),
+            ("dead_tube_coral[waterlogged=false]", false),
+            ("grindstone[face=floor,facing=north]", true),
+        ] {
+            let mut sim = sim();
+            let (ground, on, beside) = (Pos::new(0, 1, 0), Pos::new(0, 2, 0), Pos::new(1, 2, 0));
+            let (stone, plant) = (state(&sim, "stone"), state(&sim, what));
+            sim.put(ground, stone);
+            sim.put(on, plant);
+            sim.set_block(beside, stone, flag::ALL);
+            assert_eq!(sim.get(on), plant, "{what}");
+            sim.set_block(ground, sim.air(), flag::ALL);
+            assert_eq!(sim.get(on) == plant, stays, "{what}");
+        }
+    }
+
     /// `NoteBlock.triggerEvent` draws one long from the level's generator for the sound's seed,
     /// and under a player's head only when the head has a sound.
     #[test]
