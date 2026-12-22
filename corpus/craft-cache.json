@@ -1,0 +1,37 @@
+{
+  "name": "a crafter takes a recipe or none from the cache whatever the sizes of the stacks",
+  "profile": "josanism",
+  "setup": [
+    [0,1,0,"barrel[facing=north,open=false]"],
+    [0,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]"],
+    [0,1,2,"lever[face=wall,facing=south,powered=false]"],
+    [2,1,0,"barrel[facing=north,open=false]"],
+    [2,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]"],
+    [2,1,2,"lever[face=wall,facing=south,powered=false]"],
+    [4,1,0,"barrel[facing=north,open=false]"],
+    [4,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]"],
+    [4,1,2,"lever[face=wall,facing=south,powered=false]"],
+    [6,1,0,"barrel[facing=north,open=false]"],
+    [6,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]"],
+    [6,1,2,"lever[face=wall,facing=south,powered=false]"]
+  ],
+  "block_entities": [
+    [0,1,1,"CgAACQAFSXRlbXMKAAAAAgEABFNsb3QAAwAFY291bnQAAAACCAACaWQAFm1pbmVjcmFmdDpnb2xkZW5fc3dvcmQAAQAEU2xvdAEDAAVjb3VudAAAAAEIAAJpZAAWbWluZWNyYWZ0OmdvbGRlbl9zd29yZAAA"],
+    [2,1,1,"CgAACQAFSXRlbXMKAAAAAgEABFNsb3QAAwAFY291bnQAAAABCAACaWQAFm1pbmVjcmFmdDpnb2xkZW5fc3dvcmQAAQAEU2xvdAEDAAVjb3VudAAAAAEIAAJpZAAWbWluZWNyYWZ0OmdvbGRlbl9zd29yZAAA"],
+    [4,1,1,"CgAACQAFSXRlbXMKAAAAAgEABFNsb3QAAwAFY291bnQAAAABCAACaWQAFW1pbmVjcmFmdDpzdG9uZV9zd29yZAABAARTbG90AQMABWNvdW50AAAAAQgAAmlkABVtaW5lY3JhZnQ6c3RvbmVfc3dvcmQAAA=="],
+    [6,1,1,"CgAACQAFSXRlbXMKAAAAAgEABFNsb3QAAwAFY291bnQAAAACCAACaWQAFW1pbmVjcmFmdDpzdG9uZV9zd29yZAABAARTbG90AQMABWNvdW50AAAAAQgAAmlkABVtaW5lY3JhZnQ6c3RvbmVfc3dvcmQAAA=="]
+  ],
+  "random_tick_speed": 0,
+  "steps": [
+    {"do":"wait","ticks":2},
+    {"do":"use","at":[0,1,2]},
+    {"do":"wait","ticks":6},
+    {"do":"use","at":[2,1,2]},
+    {"do":"wait","ticks":6},
+    {"do":"use","at":[4,1,2]},
+    {"do":"wait","ticks":6},
+    {"do":"use","at":[6,1,2]},
+    {"do":"wait","ticks":6}
+  ],
+  "contents": []
+}

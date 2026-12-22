@@ -1,0 +1,37 @@
+{
+  "name": "crafters dye boxes, which keep their items, and make a stew with an effect",
+  "profile": "josanism",
+  "setup": [
+    [0,1,0,"barrel[facing=north,open=false]"],
+    [0,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]"],
+    [0,1,2,"lever[face=wall,facing=south,powered=false]"],
+    [2,1,0,"barrel[facing=north,open=false]"],
+    [2,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]"],
+    [2,1,2,"lever[face=wall,facing=south,powered=false]"],
+    [4,1,0,"barrel[facing=north,open=false]"],
+    [4,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]"],
+    [4,1,2,"lever[face=wall,facing=south,powered=false]"],
+    [6,1,0,"barrel[facing=north,open=false]"],
+    [6,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]"],
+    [6,1,2,"lever[face=wall,facing=south,powered=false]"]
+  ],
+  "block_entities": [
+    [0,1,1,"CgAACQAFSXRlbXMKAAAAAgEABFNsb3QACgAKY29tcG9uZW50cwkAE21pbmVjcmFmdDpjb250YWluZXIKAAAAAQoABGl0ZW0DAAVjb3VudAAAAAUIAAJpZAAPbWluZWNyYWZ0OnN0b25lAAMABHNsb3QAAAADAAADAAVjb3VudAAAAAEIAAJpZAAVbWluZWNyYWZ0OnNodWxrZXJfYm94AAEABFNsb3QBAwAFY291bnQAAAABCAACaWQAEW1pbmVjcmFmdDpyZWRfZHllAAA="],
+    [2,1,1,"CgAACQAFSXRlbXMKAAAAAgEABFNsb3QACgAKY29tcG9uZW50cwkAE21pbmVjcmFmdDpjb250YWluZXIKAAAAAQoABGl0ZW0DAAVjb3VudAAAAAUIAAJpZAAPbWluZWNyYWZ0OnN0b25lAAMABHNsb3QAAAADAAADAAVjb3VudAAAAAEIAAJpZAAZbWluZWNyYWZ0OnJlZF9zaHVsa2VyX2JveAABAARTbG90AQMABWNvdW50AAAAAQgAAmlkABFtaW5lY3JhZnQ6cmVkX2R5ZQAA"],
+    [4,1,1,"CgAACQAFSXRlbXMKAAAABAEABFNsb3QAAwAFY291bnQAAAABCAACaWQADm1pbmVjcmFmdDpib3dsAAEABFNsb3QBAwAFY291bnQAAAABCAACaWQAFm1pbmVjcmFmdDpyZWRfbXVzaHJvb20AAQAEU2xvdAIDAAVjb3VudAAAAAEIAAJpZAAYbWluZWNyYWZ0OmJyb3duX211c2hyb29tAAEABFNsb3QDAwAFY291bnQAAAABCAACaWQAEG1pbmVjcmFmdDphbGxpdW0AAA=="],
+    [6,1,1,"CgAACQAFSXRlbXMKAAAABAEABFNsb3QAAwAFY291bnQAAAABCAACaWQAFm1pbmVjcmFmdDpob25leV9ib3R0bGUAAQAEU2xvdAEDAAVjb3VudAAAAAEIAAJpZAAWbWluZWNyYWZ0OmhvbmV5X2JvdHRsZQABAARTbG90AwMABWNvdW50AAAAAQgAAmlkABZtaW5lY3JhZnQ6aG9uZXlfYm90dGxlAAEABFNsb3QEAwAFY291bnQAAAABCAACaWQAFm1pbmVjcmFmdDpob25leV9ib3R0bGUAAA=="]
+  ],
+  "random_tick_speed": 0,
+  "steps": [
+    {"do":"wait","ticks":2},
+    {"do":"use","at":[0,1,2]},
+    {"do":"wait","ticks":6},
+    {"do":"use","at":[2,1,2]},
+    {"do":"wait","ticks":6},
+    {"do":"use","at":[4,1,2]},
+    {"do":"wait","ticks":6},
+    {"do":"use","at":[6,1,2]},
+    {"do":"wait","ticks":6}
+  ],
+  "contents": []
+}

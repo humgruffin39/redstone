@@ -1,0 +1,49 @@
+{
+  "name": "crafters make pots of sherds and arrows of a potion",
+  "profile": "josanism",
+  "setup": [
+    [0,1,0,"barrel[facing=north,open=false]"],
+    [0,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]"],
+    [0,1,2,"lever[face=wall,facing=south,powered=false]"],
+    [2,1,0,"barrel[facing=north,open=false]"],
+    [2,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]"],
+    [2,1,2,"lever[face=wall,facing=south,powered=false]"],
+    [4,1,0,"barrel[facing=north,open=false]"],
+    [4,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]"],
+    [4,1,2,"lever[face=wall,facing=south,powered=false]"],
+    [6,1,0,"barrel[facing=north,open=false]"],
+    [6,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]"],
+    [6,1,2,"lever[face=wall,facing=south,powered=false]"],
+    [8,1,0,"barrel[facing=north,open=false]"],
+    [8,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]"],
+    [8,1,2,"lever[face=wall,facing=south,powered=false]"],
+    [10,1,0,"barrel[facing=north,open=false]"],
+    [10,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]"],
+    [10,1,2,"lever[face=wall,facing=south,powered=false]"]
+  ],
+  "block_entities": [
+    [0,1,1,"CgAACQAFSXRlbXMKAAAABAEABFNsb3QBAwAFY291bnQAAAABCAACaWQAD21pbmVjcmFmdDpicmljawABAARTbG90AwMABWNvdW50AAAAAQgAAmlkAA9taW5lY3JhZnQ6YnJpY2sAAQAEU2xvdAUDAAVjb3VudAAAAAEIAAJpZAAPbWluZWNyYWZ0OmJyaWNrAAEABFNsb3QHAwAFY291bnQAAAABCAACaWQAD21pbmVjcmFmdDpicmljawAA"],
+    [2,1,1,"CgAACQAFSXRlbXMKAAAABAEABFNsb3QBAwAFY291bnQAAAABCAACaWQAD21pbmVjcmFmdDpicmljawABAARTbG90AwMABWNvdW50AAAAAQgAAmlkAB5taW5lY3JhZnQ6YW5nbGVyX3BvdHRlcnlfc2hlcmQAAQAEU2xvdAUKAApjb21wb25lbnRzAwAVbWluZWNyYWZ0OnJlcGFpcl9jb3N0AAAAAgADAAVjb3VudAAAAAEIAAJpZAAPbWluZWNyYWZ0OmJyaWNrAAEABFNsb3QHAwAFY291bnQAAAABCAACaWQAD21pbmVjcmFmdDpicmljawAA"],
+    [4,1,1,"CgAACQAFSXRlbXMKAAAABAEABFNsb3QAAwAFY291bnQAAAABCAACaWQAD21pbmVjcmFmdDpicmljawABAARTbG90AwMABWNvdW50AAAAAQgAAmlkAA9taW5lY3JhZnQ6YnJpY2sAAQAEU2xvdAUDAAVjb3VudAAAAAEIAAJpZAAPbWluZWNyYWZ0OmJyaWNrAAEABFNsb3QHAwAFY291bnQAAAABCAACaWQAD21pbmVjcmFmdDpicmljawAA"],
+    [6,1,1,"CgAACQAFSXRlbXMKAAAACQEABFNsb3QAAwAFY291bnQAAAABCAACaWQAD21pbmVjcmFmdDphcnJvdwABAARTbG90AQMABWNvdW50AAAAAQgAAmlkAA9taW5lY3JhZnQ6YXJyb3cAAQAEU2xvdAIDAAVjb3VudAAAAAEIAAJpZAAPbWluZWNyYWZ0OmFycm93AAEABFNsb3QDAwAFY291bnQAAAABCAACaWQAD21pbmVjcmFmdDphcnJvdwABAARTbG90BAoACmNvbXBvbmVudHMKABltaW5lY3JhZnQ6cG90aW9uX2NvbnRlbnRzCAAGcG90aW9uABhtaW5lY3JhZnQ6bG9uZ19zd2lmdG5lc3MAAAMABWNvdW50AAAAAQgAAmlkABptaW5lY3JhZnQ6bGluZ2VyaW5nX3BvdGlvbgABAARTbG90BQMABWNvdW50AAAAAQgAAmlkAA9taW5lY3JhZnQ6YXJyb3cAAQAEU2xvdAYDAAVjb3VudAAAAAEIAAJpZAAPbWluZWNyYWZ0OmFycm93AAEABFNsb3QHAwAFY291bnQAAAABCAACaWQAD21pbmVjcmFmdDphcnJvdwABAARTbG90CAMABWNvdW50AAAAAQgAAmlkAA9taW5lY3JhZnQ6YXJyb3cAAA=="],
+    [8,1,1,"CgAACQAFSXRlbXMKAAAACQEABFNsb3QAAwAFY291bnQAAAABCAACaWQAD21pbmVjcmFmdDphcnJvdwABAARTbG90AQMABWNvdW50AAAAAQgAAmlkAA9taW5lY3JhZnQ6YXJyb3cAAQAEU2xvdAIDAAVjb3VudAAAAAEIAAJpZAAPbWluZWNyYWZ0OmFycm93AAEABFNsb3QDAwAFY291bnQAAAABCAACaWQAD21pbmVjcmFmdDphcnJvdwABAARTbG90BAMABWNvdW50AAAAAQgAAmlkABptaW5lY3JhZnQ6bGluZ2VyaW5nX3BvdGlvbgABAARTbG90BQMABWNvdW50AAAAAQgAAmlkAA9taW5lY3JhZnQ6YXJyb3cAAQAEU2xvdAYDAAVjb3VudAAAAAEIAAJpZAAPbWluZWNyYWZ0OmFycm93AAEABFNsb3QHAwAFY291bnQAAAABCAACaWQAD21pbmVjcmFmdDphcnJvdwABAARTbG90CAMABWNvdW50AAAAAQgAAmlkAA9taW5lY3JhZnQ6YXJyb3cAAA=="],
+    [10,1,1,"CgAACQAFSXRlbXMKAAAACQEABFNsb3QAAwAFY291bnQAAAABCAACaWQAD21pbmVjcmFmdDphcnJvdwABAARTbG90AQMABWNvdW50AAAAAQgAAmlkAA9taW5lY3JhZnQ6YXJyb3cAAQAEU2xvdAIDAAVjb3VudAAAAAEIAAJpZAAPbWluZWNyYWZ0OmFycm93AAEABFNsb3QDAwAFY291bnQAAAABCAACaWQAD21pbmVjcmFmdDphcnJvdwABAARTbG90BAoACmNvbXBvbmVudHMKABohbWluZWNyYWZ0OnBvdGlvbl9jb250ZW50cwAAAwAFY291bnQAAAABCAACaWQAGm1pbmVjcmFmdDpsaW5nZXJpbmdfcG90aW9uAAEABFNsb3QFAwAFY291bnQAAAABCAACaWQAD21pbmVjcmFmdDphcnJvdwABAARTbG90BgMABWNvdW50AAAAAQgAAmlkAA9taW5lY3JhZnQ6YXJyb3cAAQAEU2xvdAcDAAVjb3VudAAAAAEIAAJpZAAPbWluZWNyYWZ0OmFycm93AAEABFNsb3QIAwAFY291bnQAAAABCAACaWQAD21pbmVjcmFmdDphcnJvdwAA"]
+  ],
+  "random_tick_speed": 0,
+  "steps": [
+    {"do":"wait","ticks":2},
+    {"do":"use","at":[0,1,2]},
+    {"do":"wait","ticks":6},
+    {"do":"use","at":[2,1,2]},
+    {"do":"wait","ticks":6},
+    {"do":"use","at":[4,1,2]},
+    {"do":"wait","ticks":6},
+    {"do":"use","at":[6,1,2]},
+    {"do":"wait","ticks":6},
+    {"do":"use","at":[8,1,2]},
+    {"do":"wait","ticks":6},
+    {"do":"use","at":[10,1,2]},
+    {"do":"wait","ticks":6}
+  ],
+  "contents": []
+}

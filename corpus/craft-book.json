@@ -1,0 +1,37 @@
+{
+  "name": "crafters copy written books of each generation",
+  "profile": "josanism",
+  "setup": [
+    [0,1,0,"barrel[facing=north,open=false]"],
+    [0,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]"],
+    [0,1,2,"lever[face=wall,facing=south,powered=false]"],
+    [2,1,0,"barrel[facing=north,open=false]"],
+    [2,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]"],
+    [2,1,2,"lever[face=wall,facing=south,powered=false]"],
+    [4,1,0,"barrel[facing=north,open=false]"],
+    [4,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]"],
+    [4,1,2,"lever[face=wall,facing=south,powered=false]"],
+    [6,1,0,"barrel[facing=north,open=false]"],
+    [6,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]"],
+    [6,1,2,"lever[face=wall,facing=south,powered=false]"]
+  ],
+  "block_entities": [
+    [0,1,1,"CgAACQAFSXRlbXMKAAAABAEABFNsb3QAAwAFY291bnQAAAABCAACaWQAF21pbmVjcmFmdDp3cml0YWJsZV9ib29rAAEABFNsb3QBCgAKY29tcG9uZW50cwoAHm1pbmVjcmFmdDp3cml0dGVuX2Jvb2tfY29udGVudAgABmF1dGhvcgABYQkABXBhZ2VzCgAAAAEIAANyYXcAAXAACgAFdGl0bGUIAANyYXcAAXQAAAADAAVjb3VudAAAAAEIAAJpZAAWbWluZWNyYWZ0OndyaXR0ZW5fYm9vawABAARTbG90BQMABWNvdW50AAAAAQgAAmlkABdtaW5lY3JhZnQ6d3JpdGFibGVfYm9vawABAARTbG90BwMABWNvdW50AAAAAQgAAmlkABdtaW5lY3JhZnQ6d3JpdGFibGVfYm9vawAA"],
+    [2,1,1,"CgAACQAFSXRlbXMKAAAAAgEABFNsb3QACgAKY29tcG9uZW50cwoAHm1pbmVjcmFmdDp3cml0dGVuX2Jvb2tfY29udGVudAgABmF1dGhvcgABYQMACmdlbmVyYXRpb24AAAABCQAFcGFnZXMKAAAAAQgAA3JhdwABcAAKAAV0aXRsZQgAA3JhdwABdAAAAAMABWNvdW50AAAAAQgAAmlkABZtaW5lY3JhZnQ6d3JpdHRlbl9ib29rAAEABFNsb3QBAwAFY291bnQAAAABCAACaWQAF21pbmVjcmFmdDp3cml0YWJsZV9ib29rAAA="],
+    [4,1,1,"CgAACQAFSXRlbXMKAAAAAgEABFNsb3QACgAKY29tcG9uZW50cwoAHm1pbmVjcmFmdDp3cml0dGVuX2Jvb2tfY29udGVudAgABmF1dGhvcgABYQMACmdlbmVyYXRpb24AAAACCQAFcGFnZXMKAAAAAQgAA3JhdwABcAAKAAV0aXRsZQgAA3JhdwABdAAAAAMABWNvdW50AAAAAQgAAmlkABZtaW5lY3JhZnQ6d3JpdHRlbl9ib29rAAEABFNsb3QBAwAFY291bnQAAAABCAACaWQAF21pbmVjcmFmdDp3cml0YWJsZV9ib29rAAA="],
+    [6,1,1,"CgAACQAFSXRlbXMKAAAAAgEABFNsb3QAAwAFY291bnQAAAABCAACaWQAFm1pbmVjcmFmdDp3cml0dGVuX2Jvb2sAAQAEU2xvdAEDAAVjb3VudAAAAAEIAAJpZAAXbWluZWNyYWZ0OndyaXRhYmxlX2Jvb2sAAA=="]
+  ],
+  "random_tick_speed": 0,
+  "steps": [
+    {"do":"wait","ticks":2},
+    {"do":"use","at":[0,1,2]},
+    {"do":"wait","ticks":6},
+    {"do":"use","at":[2,1,2]},
+    {"do":"wait","ticks":6},
+    {"do":"use","at":[4,1,2]},
+    {"do":"wait","ticks":6},
+    {"do":"use","at":[6,1,2]},
+    {"do":"wait","ticks":6}
+  ],
+  "contents": []
+}

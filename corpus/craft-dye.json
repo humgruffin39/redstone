@@ -1,0 +1,43 @@
+{
+  "name": "crafters mix dyes into leather and wolf armor",
+  "profile": "josanism",
+  "setup": [
+    [0,1,0,"barrel[facing=north,open=false]"],
+    [0,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]"],
+    [0,1,2,"lever[face=wall,facing=south,powered=false]"],
+    [2,1,0,"barrel[facing=north,open=false]"],
+    [2,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]"],
+    [2,1,2,"lever[face=wall,facing=south,powered=false]"],
+    [4,1,0,"barrel[facing=north,open=false]"],
+    [4,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]"],
+    [4,1,2,"lever[face=wall,facing=south,powered=false]"],
+    [6,1,0,"barrel[facing=north,open=false]"],
+    [6,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]"],
+    [6,1,2,"lever[face=wall,facing=south,powered=false]"],
+    [8,1,0,"barrel[facing=north,open=false]"],
+    [8,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]"],
+    [8,1,2,"lever[face=wall,facing=south,powered=false]"]
+  ],
+  "block_entities": [
+    [0,1,1,"CgAACQAFSXRlbXMKAAAAAgEABFNsb3QAAwAFY291bnQAAAABCAACaWQAF21pbmVjcmFmdDpsZWF0aGVyX2Jvb3RzAAEABFNsb3QBAwAFY291bnQAAAABCAACaWQAEW1pbmVjcmFmdDpyZWRfZHllAAA="],
+    [2,1,1,"CgAACQAFSXRlbXMKAAAAAwEABFNsb3QAAwAFY291bnQAAAABCAACaWQAEW1pbmVjcmFmdDpyZWRfZHllAAEABFNsb3QECgAKY29tcG9uZW50cwMAEG1pbmVjcmFmdDpkYW1hZ2UAAAADAAMABWNvdW50AAAAAQgAAmlkABdtaW5lY3JhZnQ6bGVhdGhlcl9ib290cwABAARTbG90CAMABWNvdW50AAAAAQgAAmlkABNtaW5lY3JhZnQ6d2hpdGVfZHllAAA="],
+    [4,1,1,"CgAACQAFSXRlbXMKAAAAAgEABFNsb3QAAwAFY291bnQAAAABCAACaWQAEm1pbmVjcmFmdDpibHVlX2R5ZQABAARTbG90AQoACmNvbXBvbmVudHMDABRtaW5lY3JhZnQ6ZHllZF9jb2xvcgAzZpkAAwAFY291bnQAAAABCAACaWQAFG1pbmVjcmFmdDp3b2xmX2FybW9yAAA="],
+    [6,1,1,"CgAACQAFSXRlbXMKAAAAAgEABFNsb3QAAwAFY291bnQAAAABCAACaWQAF21pbmVjcmFmdDpsZWF0aGVyX2Jvb3RzAAEABFNsb3QBCgAKY29tcG9uZW50cwoADiFtaW5lY3JhZnQ6ZHllAAADAAVjb3VudAAAAAEIAAJpZAARbWluZWNyYWZ0OnJlZF9keWUAAA=="],
+    [8,1,1,"CgAACQAFSXRlbXMKAAAAAwEABFNsb3QAAwAFY291bnQAAAABCAACaWQAF21pbmVjcmFmdDpsZWF0aGVyX2Jvb3RzAAEABFNsb3QBAwAFY291bnQAAAABCAACaWQAF21pbmVjcmFmdDpsZWF0aGVyX2Jvb3RzAAEABFNsb3QCAwAFY291bnQAAAABCAACaWQAEW1pbmVjcmFmdDpyZWRfZHllAAA="]
+  ],
+  "random_tick_speed": 0,
+  "steps": [
+    {"do":"wait","ticks":2},
+    {"do":"use","at":[0,1,2]},
+    {"do":"wait","ticks":6},
+    {"do":"use","at":[2,1,2]},
+    {"do":"wait","ticks":6},
+    {"do":"use","at":[4,1,2]},
+    {"do":"wait","ticks":6},
+    {"do":"use","at":[6,1,2]},
+    {"do":"wait","ticks":6},
+    {"do":"use","at":[8,1,2]},
+    {"do":"wait","ticks":6}
+  ],
+  "contents": []
+}

@@ -68,8 +68,10 @@ fn wrong(case: &Case, data: &Arc<GameData>) -> Option<String> {
     for (id, n) in &was {
         let changes = match *id {
             "iron_sword" => ["furnace", "blast_furnace", "smoker", "crafter"].iter().any(|b| has(b)),
-            "ender_pearl" => has("crafter"),
-            "brick" => has("decorated_pot") && has("crafter"),
+            // Pearls are made into other things, bricks into pots with sherds, and a diamond goes
+            // into a star of gunpowder.
+            "ender_pearl" | "brick" => has("crafter"),
+            "diamond" => case.block_entities.iter().any(|b| to_text(&b.3).contains("gunpowder")),
             _ => false,
         };
         let packed = after.events.iter().any(|e| {
@@ -82,6 +84,12 @@ fn wrong(case: &Case, data: &Arc<GameData>) -> Option<String> {
     }
     None
 }
+
+/// Items of the recipes that look at more than the kinds of their items.
+const SPECIAL: [&str; 14] = [
+    "sword", "bow", "leather", "wolf_armor", "shield", "banner", "written_book", "gunpowder", "firework_star", "brick",
+    "sherd", "lingering_potion", "shulker_box", "wither_rose",
+];
 
 /// Kinds of things that happen in a case, to see that the cases reach them.
 fn reached(case: &Case, run: &Run) -> Vec<&'static str> {
@@ -116,6 +124,13 @@ fn reached(case: &Case, run: &Run) -> Vec<&'static str> {
     note(in_events, "a hopper opens in a block event");
     note(in_events && pulls >= 2, "a hopper opens in a block event and pistons draw back twice or more");
     note(case.name.contains(LEFTOVERS), "leftovers of old versions");
+    let crafts = run.events.iter().filter(|e| e.5.contains("crafting=false") && e.6.contains("crafting=true"));
+    note(crafts.clone().next().is_some(), "a crafter crafts");
+    let special = |e: &rdk_conform::Event| {
+        let held = case.block_entities.iter().find(|b| (b.0, b.1, b.2) == (e.2, e.3, e.4));
+        held.is_some_and(|b| SPECIAL.iter().any(|id| to_text(&b.3).contains(id)))
+    };
+    note(crafts.clone().any(special), "a crafter crafts from items of a recipe that looks at more than kinds");
     note(!run.dropped.is_empty(), "items lie about");
     note(!run.issues.is_empty(), "a step does not go as written");
     note(!run.notes.is_empty(), "the simulator notes a gap");
@@ -203,4 +218,8 @@ fn filled_cases_run_and_keep_their_items() {
 
 fn plain(tag: &Nbt) -> String {
     rdk_core::nbt::to_snbt(tag)
+}
+
+fn to_text(data: &str) -> String {
+    plain(&decode_nbt(data).unwrap())
 }

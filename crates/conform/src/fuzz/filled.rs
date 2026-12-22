@@ -409,6 +409,170 @@ fn column(r: &mut Rng, b: &mut Build) {
     b.comparator(r, at, beside);
 }
 
+const DYES: [&str; 5] = ["red_dye", "white_dye", "light_blue_dye", "black_dye", "lime_dye"];
+
+/// The items of a recipe that looks at more than their kinds, in a crafter's slots. One in five
+/// has an item too many, too few or of another sort, and may make nothing.
+fn special_grid(r: &mut Rng) -> Vec<(usize, String)> {
+    let one = |id: &str, components: &str| stack(id, 1, components);
+    let dye = |r: &mut Rng| stack(r.pick(&DYES), 1 + r.below(3) as i32, "");
+    let patterns = |r: &mut Rng, most: u64| {
+        let layers: Vec<String> = (0..1 + r.below(most))
+            .map(|_| {
+                let (color, pattern) = (*r.pick(&["red", "black"]), *r.pick(&["creeper", "stripe_top", "border"]));
+                format!("{{color:\"{color}\",pattern:\"minecraft:{pattern}\"}}")
+            })
+            .collect();
+        format!("{{\"minecraft:banner_patterns\":[{}]}}", layers.join(","))
+    };
+    let explosion = |r: &mut Rng| {
+        let shape = *r.pick(&["small_ball", "star", "burst"]);
+        let more = *r.pick(&["", ",has_trail:1b", ",fade_colors:[255]"]);
+        format!("{{\"minecraft:firework_explosion\":{{shape:\"{shape}\",colors:[11743532]{more}}}}}")
+    };
+    // Items in slots of their own, and those that may be anywhere.
+    let (mut placed, mut loose): (Vec<(usize, String)>, Vec<String>) = (Vec::new(), Vec::new());
+    match r.below(13) {
+        0 | 1 => {
+            let id = *r.pick(&["iron_sword", "bow", "leather_boots", "shield"]);
+            for _ in 0..2 {
+                let damage = *r.pick(&[0, 1, 40, 64]);
+                let enchantment = *r.pick(&["", "\"minecraft:unbreaking\":2", "\"minecraft:vanishing_curse\":1"]);
+                let mut own = Vec::new();
+                if damage > 0 {
+                    own.push(format!("\"minecraft:damage\":{damage}"));
+                }
+                if !enchantment.is_empty() {
+                    own.push(format!("\"minecraft:enchantments\":{{{enchantment}}}"));
+                }
+                loose.push(one(id, &if own.is_empty() { String::new() } else { format!("{{{}}}", own.join(",")) }));
+            }
+        }
+        2 => {
+            let id = *r.pick(&["leather_boots", "leather_helmet", "wolf_armor", "leather_horse_armor"]);
+            let own = *r.pick(&["", "{\"minecraft:dyed_color\":3368601}", "{\"minecraft:repair_cost\":1}"]);
+            loose.push(one(id, own));
+            for _ in 0..1 + r.below(3) {
+                loose.push(dye(r));
+            }
+        }
+        3 => {
+            // Six patterns are the most that can be copied.
+            let banner = *r.pick(&["white_banner", "black_banner"]);
+            let own = patterns(r, 7);
+            loose = vec![one(banner, &own), stack(banner, 1 + r.below(2) as i32, "")];
+        }
+        4 => {
+            let own = if r.chance(70) { patterns(r, 3) } else { String::new() };
+            loose = vec![one("shield", r.pick(&["", "{\"minecraft:damage\":9}"])), one("light_gray_banner", &own)];
+        }
+        5 => {
+            let generation = *r.pick(&["", ",generation:1", ",generation:2"]);
+            let book = format!("{{title:{{raw:\"t\"}},author:\"a\",pages:[{{raw:\"p\"}}]{generation}}}");
+            loose.push(one("written_book", &format!("{{\"minecraft:written_book_content\":{book}}}")));
+            for _ in 0..1 + r.below(4) {
+                loose.push(one("writable_book", ""));
+            }
+        }
+        6 => {
+            loose = vec![stack("gunpowder", 2, ""), dye(r)];
+            if r.chance(50) {
+                loose.push(dye(r));
+            }
+            if r.chance(60) {
+                loose.push(one(r.pick(&["feather", "gold_nugget", "fire_charge", "creeper_head"]), ""));
+            }
+            for id in ["glowstone_dust", "diamond"] {
+                if r.chance(40) {
+                    loose.push(one(id, ""));
+                }
+            }
+        }
+        7 => {
+            let own = if r.chance(80) { explosion(r) } else { String::new() };
+            loose = vec![one("firework_star", &own), dye(r)];
+            if r.chance(50) {
+                loose.push(dye(r));
+            }
+        }
+        8 => {
+            loose.push(one("paper", ""));
+            for _ in 0..1 + r.below(3) {
+                loose.push(one("gunpowder", ""));
+            }
+            for _ in 0..r.below(3) {
+                let own = explosion(r);
+                loose.push(one("firework_star", &own));
+            }
+        }
+        9 => {
+            for slot in [1, 3, 5, 7] {
+                let id = *r.pick(&["brick", "brick", "angler_pottery_sherd", "skull_pottery_sherd"]);
+                placed.push((slot, stack(id, 1 + r.below(2) as i32, "")));
+            }
+        }
+        10 => {
+            let potion = *r.pick(&["{potion:\"minecraft:long_swiftness\"}", "{potion:\"minecraft:strong_healing\"}"]);
+            placed = (0..9).filter(|k| *k != 4).map(|k| (k, one("arrow", ""))).collect();
+            placed.push((4, one("lingering_potion", &format!("{{\"minecraft:potion_contents\":{potion}}}"))));
+        }
+        11 => {
+            let inside = "{\"minecraft:container\":[{slot:3,item:{id:\"minecraft:stone\",count:5}}]}";
+            let id = *r.pick(&["shulker_box", "red_shulker_box"]);
+            loose = vec![one(id, r.pick(&["", inside])), dye(r)];
+        }
+        _ => {
+            let flower = *r.pick(&["allium", "poppy", "wither_rose"]);
+            loose = ["bowl", "red_mushroom", "brown_mushroom", flower].map(|id| one(id, "")).to_vec();
+        }
+    }
+    let mut free: Vec<usize> = (0..9).filter(|s| !placed.iter().any(|(at, _)| at == s)).collect();
+    for st in loose {
+        let k = r.below(free.len() as u64) as usize;
+        placed.push((free.remove(k), st));
+    }
+    if r.chance(20) {
+        let k = r.below(placed.len() as u64) as usize;
+        match (r.below(3), free.pop()) {
+            (0, _) => _ = placed.remove(k),
+            (1, Some(slot)) => placed.push((slot, placed[k].1.clone())),
+            _ => placed[k].1 = one(r.pick(&["honey_bottle", "red_dye", "paper"]), ""),
+        }
+    }
+    placed.sort();
+    placed
+}
+
+/// A crafter with such a recipe in it, a lever on it, and something or nothing in front. Its lever
+/// is pulled a few times among the other steps.
+fn crafting(r: &mut Rng, b: &mut Build, steps: &mut Vec<Step>) {
+    for _ in 0..20 {
+        let at = Pos::new(1 + r.below(9) as i32, 1 + r.below(3) as i32, 1 + r.below(9) as i32);
+        let front = horizontal(r);
+        let lever = at.offset(front.opposite());
+        if ![at, lever, at.offset(front)].iter().all(|p| b.free(*p)) {
+            continue;
+        }
+        let tag = format!("{{{},disabled_slots:[I;],crafting_ticks_remaining:0}}", items(&special_grid(r)));
+        b.put(at, format!("crafter[crafting=false,orientation={front}_up,triggered=false]"), tag);
+        b.put(lever, format!("lever[face=wall,facing={},powered=false]", front.opposite()), "");
+        let next = at.offset(front);
+        match r.below(6) {
+            0 => {}
+            1 => b.put(next, format!("crafter[crafting=false,orientation={front}_up,triggered=false]"), "{Items:[]}"),
+            2 => b.hopper(r, next, Dir::Down, true),
+            3 => b.put(next, "composter[level=0]", ""),
+            _ => b.put(next, format!("barrel[facing={front},open=false]"), "{Items:[]}"),
+        }
+        for _ in 0..1 + r.below(3) {
+            let k = r.below(steps.len() as u64) as usize;
+            steps.insert(k, Step::Use { at: lever, look: None });
+            steps.insert(k + 1, Step::Wait { ticks: 3 + r.below(4) as u32 });
+        }
+        return;
+    }
+}
+
 /// A random case with blocks that hold something, on a stone floor. As with [`super::random_case`],
 /// a seed always makes the same one.
 pub fn filled_case(seed: u64, profile: &str) -> Case {
@@ -472,6 +636,11 @@ pub fn filled_case(seed: u64, profile: &str) -> Case {
         }
     }
     steps.push(Step::Wait { ticks: 40 });
+    // From numbers of its own, so that the cases without it stay the ones they were before.
+    let mut own = Rng::new(seed ^ 0x0063_7261_6674_6572);
+    if own.chance(25) {
+        crafting(&mut own, &mut b, &mut steps);
+    }
     let mut setup = Vec::new();
     let mut block_entities = Vec::new();
     for ((x, y, z), (state, tag)) in b.blocks {
