@@ -207,3 +207,16 @@ fn sensor_hears_sand_land() {
     t.sim.run(2);
     assert_eq!(t.prop((0, 1, 2), "power"), "2");
 }
+
+/// `SculkSensorBlock.stepOn`: a cow on a sensor sets it off at once; a warden does not.
+#[test]
+fn a_warden_does_not_set_off_a_sensor_it_stands_on() {
+    for (mob, active) in [("cow", true), ("warden", false)] {
+        let mut t = T::new();
+        t.place((0, 1, 0), "sculk_sensor");
+        let opts = rdk_sim::MobOptions { reason: None, ..Default::default() };
+        t.sim.summon_mob(mob, [0.5, 1.5, 0.5], &opts).expect("a mob");
+        t.sim.run(3);
+        assert_eq!(t.prop((0, 1, 0), "sculk_sensor_phase") != "inactive", active, "{mob}");
+    }
+}

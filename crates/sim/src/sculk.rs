@@ -146,7 +146,8 @@ impl Sim {
     /// `SculkSensorBlock.stepOn`: an entity on an inactive sensor sets it off without travel or
     /// occlusion, if the sensor would take a step.
     pub(crate) fn sensor_step_on(&mut self, i: usize, s: StateId, pos: Pos) {
-        if !self.sensor_can_activate(s) || self.bes.get(pos).is_none() {
+        // A warden walks over sensors without setting them off.
+        if !self.sensor_can_activate(s) || self.entity_type_id(i) == "minecraft:warden" || self.bes.get(pos).is_none() {
             return;
         }
         let Some(user) = self.vibration_user(pos) else { return };
