@@ -566,6 +566,12 @@ impl Sim {
         uid
     }
 
+    /// Makes the next entity take `id`, as `Entity.ENTITY_COUNTER` would, unless that is given out
+    /// already. Items at rest and mobs' goals act on ticks that depend on it.
+    pub fn next_entity_id(&mut self, id: u64) {
+        self.next_entity = self.next_entity.max(id);
+    }
+
     /// `addFreshEntity` for an entity made earlier, holding the id it took then.
     pub(crate) fn add_entity_as(&mut self, uid: u64, kind: EntityKind, pos: [f64; 3], vel: [f64; 3]) -> usize {
         let random = self.new_entity_random();

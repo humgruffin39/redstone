@@ -123,7 +123,7 @@ impl Sim {
         }
         let e = &self.entities[i];
         let still = e.on_ground && e.vel[0] * e.vel[0] + e.vel[2] * e.vel[2] <= 1.0e-5f32 as f64;
-        if still && !(e.ticks as u64 + e.uid).is_multiple_of(4) {
+        if still && (e.ticks as i32).wrapping_add(self.entity_number(i)) % 4 != 0 {
             self.apply_effects_along(i);
         } else {
             self.entity_move(i, self.entities[i].vel);
