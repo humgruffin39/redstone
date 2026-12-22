@@ -11,12 +11,13 @@ use std::sync::{Arc, OnceLock};
 
 fn data() -> Arc<GameData> {
     static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        Arc::new(GameData::from_json(&text).expect("game data"))
-    })
-    .clone()
+    DATA.get_or_init(|| Arc::new(dump())).clone()
+}
+
+fn dump() -> GameData {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+    let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
+    GameData::from_json(&text).expect("game data")
 }
 
 struct T {
@@ -26,7 +27,10 @@ struct T {
 impl T {
     /// A stone floor at y = 0; seed 1.
     fn new() -> T {
-        let data = data();
+        T::with(data())
+    }
+
+    fn with(data: Arc<GameData>) -> T {
         let mut rules = Rules::detect(&data);
         rules.wires = Wires::Vanilla;
         let mut sim = Sim::new(data, rules);
@@ -288,7 +292,7 @@ fn a_placed_painting_is_the_largest_that_fits() {
             .rev()
             .find_map(|e| match &e.kind {
                 EntityKind::Attached(a) => match &a.kind {
-                    AttachedKind::Painting { variant } => Some(variant.clone()),
+                    AttachedKind::Painting { variant, .. } => Some(variant.clone()),
                     _ => None,
                 },
                 _ => None,
@@ -304,6 +308,30 @@ fn a_placed_painting_is_the_largest_that_fits() {
     assert_eq!(painting_size(&variant(&t)), Some((2, 1)));
     // Not on a floor.
     assert!(!t.sim.use_item_on(Pos::new(3, 0, 0), &painting, Dir::Up, [3.5, 1.0, 0.5], Dir::South));
+}
+
+/// `Painting.create` picks from the `#placeable` tag of the variants the game has loaded, a data
+/// pack's too, and one that is not there leaves a loaded painting with the first of them.
+#[test]
+fn a_data_packs_paintings_are_placed_and_loaded() {
+    let mut d = dump();
+    let variant = |w: i32, h: i32| serde_json::json!({ "width": w, "height": h, "asset_id": "pack:x" });
+    d.painting_variants = vec![("minecraft:kebab".into(), variant(1, 1)), ("pack:tower".into(), variant(1, 3))];
+    let placeable = ("minecraft:placeable".to_string(), vec!["minecraft:kebab".to_string(), "pack:tower".to_string()]);
+    d.registry_tags.insert("minecraft:painting_variant".into(), [placeable].into_iter().collect());
+    let mut t = T::with(Arc::new(d));
+    for y in 1..=3 {
+        t.put((0, y, 1), "stone");
+    }
+    let painting = t.stack("minecraft:painting");
+    assert!(t.sim.use_item_on(Pos::new(0, 2, 1), &painting, Dir::North, [0.5, 2.5, 1.0], Dir::South));
+    let uid = t.sim.entities().last().expect("a painting").uid;
+    let saved = |t: &T, uid| rdk_core::nbt::path(&t.sim.entity_data(uid).unwrap(), &["variant"]).cloned();
+    assert_eq!(saved(&t, uid), Some(Nbt::String("pack:tower".into())));
+    let b = t.sim.entities().last().unwrap().aabb();
+    assert_eq!((b[1], b[4]), (1.0, 4.0));
+    let gone = t.sim.load_attached(&tag(r#"{id:"minecraft:painting",block_pos:[I;5,1,0],facing:2b,variant:"pack:gone"}"#));
+    assert_eq!(saved(&t, gone.expect("a painting")), Some(Nbt::String("minecraft:kebab".into())));
 }
 
 /// An explosion's damage is `minecraft:explosion`, so a frame with an item breaks with both; a

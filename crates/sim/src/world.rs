@@ -296,6 +296,9 @@ pub struct BlockEntity {
     pub nbt: Option<rdk_core::nbt::Nbt>,
     /// The step that made it and how that step reached the block, when causes are traced.
     pub cause: crate::causes::Ctx,
+    /// The entry of its `SpawnPotentials` a spawner drew its `SpawnData` from, and what it drew:
+    /// in the game the two are one object until the block entity is loaded again.
+    pub(crate) drawn_spawn: Option<(usize, rdk_core::nbt::Nbt)>,
 }
 
 /// Block entities and the order the game ticks them in, as `Level.blockEntityTickers`.
@@ -347,7 +350,7 @@ impl Entities {
         } else {
             self.listeners.remove(&p);
         }
-        self.map.insert(p, BlockEntity { uid, data, nbt, cause: (None, crate::causes::Via::Action) });
+        self.map.insert(p, BlockEntity { uid, data, nbt, cause: (None, crate::causes::Via::Action), drawn_spawn: None });
         self.chunk_order.entry((p.x >> 4, p.z >> 4)).or_default().add(p);
         if !ticks {
             self.remove_ticker(p);

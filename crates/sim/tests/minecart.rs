@@ -497,6 +497,26 @@ fn a_hopper_fills_a_loot_minecart_after_rolling_its_loot() {
     assert_eq!(t.cart_count(cart), 8);
 }
 
+/// `ChiseledBookShelfBlockEntity.canTakeItem` looks through the slots of the hopper minecart
+/// that would take the book, which rolls its loot first.
+#[test]
+fn a_bookshelf_rolls_the_loot_of_the_hopper_minecart_under_it() {
+    let mut t = T::new();
+    t.put((0, 2, 0), "chiseled_bookshelf[facing=north,slot_0_occupied=true]");
+    t.sim.load_block_entity(Pos::new(0, 2, 0), items("minecraft:book", 1));
+    let cart = t.summon("hopper_minecart", [0.5, 1.0, 0.5], [0.0; 3]);
+    t.cart(cart).loot = Some(("minecraft:chests/jungle_temple_dispenser".to_string(), 42));
+    t.sim.run(3);
+    assert_eq!(t.cart(cart).loot, None);
+    // The seven arrows the same seed gives a barrel fill all five slots, so the book stays.
+    assert!(t.cart(cart).items.items.iter().all(Option::is_some));
+    assert_eq!(t.cart_count(cart), 7);
+    assert_eq!(t.prop((0, 2, 0), "slot_0_occupied"), "true");
+    // It was never taken out, which `last_interacted_slot` would show.
+    let shelf = rdk_core::nbt::to_snbt(&t.sim.block_entity_data(Pos::new(0, 2, 0)).unwrap());
+    assert!(!shelf.contains("last_interacted_slot:0") && !shelf.contains("last_interacted_slot\":0"), "{shelf}");
+}
+
 /// `AbstractMinecartContainer.createMenu`: opening it rolls the loot, but not for a spectator.
 #[test]
 fn a_player_opening_a_loot_minecart_rolls_its_loot() {

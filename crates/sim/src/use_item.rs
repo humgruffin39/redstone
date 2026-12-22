@@ -373,24 +373,20 @@ impl Sim {
         if in_the_way {
             return UseResult::Pass;
         }
-        // `noCollision(boat, boat.getBoundingBox())`: a boat also bumps into what can be pushed.
-        let (w, h) = (crate::boat::WIDTH, crate::boat::HEIGHT);
-        let half = w as f64 / 2.0;
+        // `getBoat` makes it and gives it the item's data, which may move it, before the look round.
         let l = hit.loc;
-        let bb = [l[0] - half, l[1], l[2] - half, l[0] + half, l[1] + h as f64, l[2] + half];
-        let ctx = CollCtx { bottom: l[1], ..crate::projectile::empty_ctx() };
-        let blocked = !self.colliders(&bb, &ctx).is_empty()
-            || self.entities_in(&bb, |e| crate::entity::can_be_collided_with(e, None) || self.pushable(e)).len() > 0
-            || !self.world_border().contains_box(&bb);
-        if blocked {
+        let Some(boat) = self.summon_boat(&held.item, l, y_rot) else { return UseResult::Fail };
+        let b = self.index_of(boat).expect("the new boat");
+        self.apply_stack_config(b, held);
+        self.boat_mut_at(b).y_rot = y_rot;
+        // `noCollision(boat, boat.getBoundingBox())`: a boat also bumps into what can be pushed.
+        let bb = self.entities[b].aabb();
+        let ctx = CollCtx { bottom: bb[1], ..crate::projectile::empty_ctx() };
+        let mut near = self.entities_in(&bb, |e| crate::entity::can_be_collided_with(e, None) || self.pushable(e));
+        near.retain(|&j| j != b);
+        if !self.colliders(&bb, &ctx).is_empty() || !near.is_empty() || !self.world_border().contains_box(&bb) {
+            self.discard_new(&[boat]);
             return UseResult::Fail;
-        }
-        let Some(b) = self.summon_boat(&held.item, l, y_rot).and_then(|u| self.index_of(u)) else {
-            return UseResult::Fail;
-        };
-        if self.apply_stack_config(b, held) {
-            // `boat.setYRot(player.getYRot())` comes after the item's data.
-            self.boat_mut_at(b).y_rot = y_rot;
         }
         let uid = self.entities[i].uid;
         self.game_event(GameEvent::EntityPlace, l, Context::of(Some(Source::Entity(uid)), None));

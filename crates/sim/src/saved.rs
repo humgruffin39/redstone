@@ -695,10 +695,11 @@ impl Sim {
                                 put("Invisible", flag(*invisible));
                                 put("Fixed", flag(*fixed));
                             }
-                            AttachedKind::Painting { variant } => {
+                            AttachedKind::Painting { variant, .. } => {
                                 let k = [Dir::South, Dir::West, Dir::North, Dir::East].iter().position(|d| *d == a.facing);
                                 put("facing", Nbt::Byte(k.unwrap_or(0) as i8));
-                                put("variant", Nbt::String(format!("minecraft:{variant}")));
+                                let own = variant.contains(':');
+                                put("variant", Nbt::String(if own { variant.clone() } else { format!("minecraft:{variant}") }));
                             }
                             AttachedKind::LeashKnot => {}
                             AttachedKind::Cushion { color } => put("color", Nbt::String(color.clone())),

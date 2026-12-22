@@ -98,31 +98,32 @@ impl Sim {
     }
 
     /// `SpawnPotentials` with their weights; missing, the one entry `load` makes of the saved
-    /// `SpawnData` (or an empty one).
-    fn spawner_potentials(&self, host: Host) -> Vec<(Nbt, i32)> {
+    /// `SpawnData` (or an empty one). Each comes with its place in the saved list.
+    fn spawner_potentials(&self, host: Host) -> Vec<(Option<usize>, Nbt, i32)> {
         match self.spawner_field(host, "SpawnPotentials") {
             Some(Nbt::List(l)) => l
                 .into_iter()
-                .filter_map(|e| match e {
+                .enumerate()
+                .filter_map(|(k, e)| match e {
                     Nbt::Compound(m) => {
                         let w = m.get("weight").and_then(nbt_int)?;
-                        m.get("data").cloned().map(|d| (d, w))
+                        m.get("data").cloned().map(|d| (Some(k), d, w))
                     }
                     _ => None,
                 })
-                .filter(|(_, w)| *w > 0)
+                .filter(|(_, _, w)| *w > 0)
                 .collect(),
             _ => {
                 let empty = || Nbt::Compound([("entity".to_string(), Nbt::Compound(Default::default()))].into_iter().collect());
-                vec![(self.spawner_field(host, "SpawnData").unwrap_or_else(empty), 1)]
+                vec![(None, self.spawner_field(host, "SpawnData").unwrap_or_else(empty), 1)]
             }
         }
     }
 
-    /// `WeightedList.getRandom` of the spawn potentials.
+    /// `WeightedList.getRandom` of the spawn potentials. A block's spawner keeps which it was.
     fn spawner_pick(&mut self, host: Host, pos: Pos) -> Option<Nbt> {
         let list = self.spawner_potentials(host);
-        let total: i32 = list.iter().map(|(_, w)| w).sum();
+        let total: i32 = list.iter().map(|(_, _, w)| w).sum();
         if total <= 0 {
             return None;
         }
@@ -131,9 +132,14 @@ impl Sim {
         if list.len() > 1 {
             self.chance(pos, "which mob a spawner spawns next is drawn by chance");
         }
-        for (d, w) in list {
+        for (k, d, w) in list {
             n -= w;
             if n < 0 {
+                if let Host::Block(p) = host
+                    && let Some(be) = self.bes.get_mut(p)
+                {
+                    be.drawn_spawn = k.map(|k| (k, d.clone()));
+                }
                 return Some(d);
             }
         }
@@ -152,7 +158,8 @@ impl Sim {
 
     /// `SpawnerBlockEntity.setEntityId`, as a spawn egg used on a spawner does: its next spawn
     /// data, drawn from its potentials if it has none, names the type. `setEntityData` also merges
-    /// `extra` into it.
+    /// `extra` into it. Spawn data drawn since it was loaded is an entry of its potentials, which
+    /// then names the type too.
     pub(crate) fn spawner_set_entity(&mut self, pos: Pos, type_id: &str, extra: &Nbt) {
         let host = Host::Block(pos);
         let mut data = match self.spawner_next_spawn_data(host, pos) {
@@ -167,7 +174,20 @@ impl Sim {
         let mut entity = Nbt::Compound(entity);
         crate::commands::merge_into(&mut entity, extra);
         data.insert("entity".to_string(), entity);
-        self.set_spawner_field(host, "SpawnData", Some(Nbt::Compound(data)));
+        let data = Nbt::Compound(data);
+        if let Some((k, drawn)) = self.bes.get(pos).and_then(|be| be.drawn_spawn.clone())
+            && self.spawner_field(host, "SpawnData").as_ref() == Some(&drawn)
+            && let Some(Nbt::List(mut l)) = self.spawner_field(host, "SpawnPotentials")
+            && let Some(Nbt::Compound(m)) = l.get_mut(k)
+            && m.get("data") == Some(&drawn)
+        {
+            m.insert("data".to_string(), data.clone());
+            self.set_be_tag(pos, "SpawnPotentials", Some(Nbt::List(l)));
+            if let Some(be) = self.bes.get_mut(pos) {
+                be.drawn_spawn = Some((k, data.clone()));
+            }
+        }
+        self.set_spawner_field(host, "SpawnData", Some(data));
         self.block_entity_changed(pos);
     }
 

@@ -393,6 +393,23 @@ fn a_boat_goes_on_the_water_looked_at() {
     assert_eq!(t.slot(0), None);
 }
 
+/// `BoatItem.getBoat` gives the boat its `ENTITY_DATA` before `noCollision` is asked, so a `Pos`
+/// there takes it out of a pool it does not fit in.
+#[test]
+fn a_boat_fits_where_its_data_puts_it() {
+    let mut t = T::new(false);
+    t.put(FLOOR, "water[level=0]");
+    let boats = |t: &T| t.sim.entities().iter().filter(|e| matches!(e.kind, EntityKind::Boat(_))).count();
+    for (y, fits) in [("0.0d", false), ("5.0d", true)] {
+        let data = format!(r#"{{"minecraft:entity_data":{{id:"minecraft:oak_boat",Pos:[2.5d,{y},0.5d]}}}}"#);
+        let st = Stack { components: Some(data), ..t.sim.held("oak_boat") };
+        t.sim.set_player_inventory_slot(t.player, 0, Some(st));
+        assert_eq!(t.use_item(), if fits { UseResult::Success } else { UseResult::Fail }, "{y}");
+        t.ticks(1);
+        assert_eq!(boats(&t), fits as usize, "{y}");
+    }
+}
+
 #[test]
 fn a_helmet_is_put_on_and_swapped() {
     let mut t = T::new(false);

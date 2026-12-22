@@ -638,6 +638,11 @@ impl Sim {
                 self.unpack_container_loot(p, None);
             }
             let Some(st) = self.item(from, slot).map(Cow::into_owned) else { continue };
+            // `canTakeItem` of a bookshelf or a jukebox looks through the taker's slots, which draws
+            // a hopper minecart's own loot table.
+            if let (Cont::Kept(_, Kept::Books | Kept::Record), Cont::Cart(i)) = (from, me) {
+                self.unpack_vehicle_loot(i, None);
+            }
             if !self.gives_to(from, me, &st) || !self.can_take(from, &st, slot, Dir::Down) {
                 continue;
             }

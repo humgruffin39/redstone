@@ -489,6 +489,31 @@ fn items_that_make_entities() {
     assert_eq!(id, Some(Nbt::String("minecraft:cow".to_string())));
 }
 
+/// `BaseSpawner.setEntityId` renames the spawn data in place, and what the spawner has drawn is an
+/// entry of its potentials; spawn data as loaded is not, even when it reads the same.
+#[test]
+fn an_egg_renames_the_potential_a_spawner_drew() {
+    let at = Pos::new(3, 1, 0);
+    let potentials = r#"SpawnPotentials:[{weight:1,data:{entity:{id:"minecraft:pig"}}}]"#;
+    for (tag, renamed) in [
+        (format!("{{{potentials}}}"), true),
+        (format!(r#"{{SpawnData:{{entity:{{id:"minecraft:pig"}}}},{potentials}}}"#), false),
+    ] {
+        let mut t = T::new(false);
+        t.hold("cow_spawn_egg", 1);
+        t.put(at, "spawner");
+        t.sim.load_block_entity(at, from_snbt(&tag).unwrap());
+        assert_eq!(t.click(at, Dir::West), UseResult::Success);
+        let data = t.sim.block_entity(at).and_then(|b| b.nbt.clone()).expect("the spawner");
+        let id = |d: &Nbt| rdk_core::nbt::path(d, &["entity", "id"]).cloned();
+        let Some(Nbt::List(l)) = rdk_core::nbt::path(&data, &["SpawnPotentials"]) else { panic!("{data:?}") };
+        let entry = rdk_core::nbt::path(&l[0], &["data"]).and_then(id);
+        let want = if renamed { "minecraft:cow" } else { "minecraft:pig" };
+        assert_eq!(entry, Some(Nbt::String(want.into())), "{tag}");
+        assert_eq!(rdk_core::nbt::path(&data, &["SpawnData"]).and_then(id), Some(Nbt::String("minecraft:cow".into())));
+    }
+}
+
 /// `HoneycombItem.useOn` and `BoneMealItem.useOn` use their item up only when they do something.
 #[test]
 fn honeycomb_and_bone_meal_are_used_up() {

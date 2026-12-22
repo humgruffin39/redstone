@@ -25,8 +25,8 @@ use rdk_core::{Axis, Dir, Pos};
 /// `BlockAttachedEntity.CHECK_INTERVAL`.
 const CHECK_INTERVAL: i32 = 100;
 
-/// `PaintingVariants.bootstrap`: each variant's width and height in blocks, as the code fixes
-/// them (the game data has no painting variants).
+/// `PaintingVariants.bootstrap`: each variant's width and height in blocks, for
+/// game data dumped without the `painting_variant` registry.
 pub const PAINTING_VARIANTS: &[(&str, i32, i32)] = &[
     ("kebab", 1, 1),
     ("aztec", 1, 1),
@@ -82,7 +82,7 @@ pub const PAINTING_VARIANTS: &[(&str, i32, i32)] = &[
 ];
 
 /// `PaintingVariantTagsProvider`: `#minecraft:placeable` in the order the tag lists it, which is
-/// the order `Painting.create` picks from.
+/// the order `Painting.create` picks from, for game data without the tag.
 const PLACEABLE: &[&str] = &[
     "kebab",
     "aztec",
@@ -133,10 +133,11 @@ const PLACEABLE: &[&str] = &[
     "dennis",
 ];
 
-/// `VariantUtils.getAny`: the registry's first variant, which loads sorted by id.
+/// `VariantUtils.getAny`: the game's registry's first variant, which loads sorted by id.
 const DEFAULT_VARIANT: &str = "alban";
 
-/// A painting variant's width and height, by its id with or without the namespace.
+/// The width and height of one of the game's own painting variants, by its id with or without the
+/// namespace.
 pub fn painting_size(variant: &str) -> Option<(i32, i32)> {
     let v = variant.trim_start_matches("minecraft:");
     PAINTING_VARIANTS.iter().find(|p| p.0 == v).map(|p| (p.1, p.2))
@@ -148,8 +149,9 @@ pub enum AttachedKind {
     /// `ItemFrame`, or with `glow` a `GlowItemFrame`: its item, `ItemRotation`, `ItemDropChance`,
     /// `Fixed` and `Invisible`.
     ItemFrame { glow: bool, item: Option<Stack>, rotation: i32, drop_chance: f32, fixed: bool, invisible: bool },
-    /// `Painting` and its variant, without the namespace.
-    Painting { variant: String },
+    /// `Painting` and its variant, without the namespace if it is the game's, with the variant's
+    /// width and height.
+    Painting { variant: String, size: (i32, i32) },
     /// `LeashFenceKnotEntity`.
     LeashKnot,
     /// `Cushion` and its dye colour.
@@ -299,8 +301,8 @@ impl Attached {
     /// `HangingEntity.calculateBoundingBox` of a frame or painting where it is now.
     fn hanging_box(&self) -> Aabb {
         match &self.kind {
-            AttachedKind::Painting { variant } => {
-                let (w, h) = painting_size(variant).unwrap_or((1, 1));
+            AttachedKind::Painting { size: (w, h), .. } => {
+                let (w, h) = (*w, *h);
                 painting_box(self.pos, self.facing, w, h)
             }
             _ => frame_box(self.pos, self.facing, self.framed_map()),
@@ -420,16 +422,35 @@ impl Sim {
         uid
     }
 
+    /// A painting of the `painting_variant` registry's `variant`, or nothing when it has none.
+    fn painting_of(&self, variant: &str) -> Option<AttachedKind> {
+        let variant = variant.trim_start_matches("minecraft:");
+        let all = &self.p.data.painting_variants;
+        let size = if all.is_empty() {
+            painting_size(variant)?
+        } else {
+            let (_, v) = all.iter().find(|(id, _)| id.trim_start_matches("minecraft:") == variant)?;
+            let side = |k: &str| v.get(k).and_then(|n| n.as_i64()).map_or(1, |n| n as i32);
+            (side("width"), side("height"))
+        };
+        Some(AttachedKind::Painting { variant: variant.to_string(), size })
+    }
+
+    /// The painting a new one is before it is given a variant: the registry's first.
+    fn default_painting(&self) -> AttachedKind {
+        let first = self.p.data.painting_variants.first().map_or(DEFAULT_VARIANT, |(id, _)| id.as_str());
+        self.painting_of(first).expect("the first variant is one")
+    }
+
     /// Hangs a painting of `variant` in the block `pos` facing `facing`, as `/summon` would.
     /// `None` for an unknown variant or a facing up or down, which `HangingEntity.setDirection`
     /// refuses.
     pub fn summon_painting(&mut self, pos: Pos, facing: Dir, variant: &str) -> Option<u64> {
-        painting_size(variant)?;
+        let kind = self.painting_of(variant)?;
         if !facing.is_horizontal() {
             return None;
         }
-        let variant = variant.trim_start_matches("minecraft:").to_string();
-        let (a, at) = Self::new_hanging(AttachedKind::Painting { variant }, pos, facing);
+        let (a, at) = Self::new_hanging(kind, pos, facing);
         let uid = self.new_entity_id();
         let random = self.new_entity_random();
         self.add_attached(uid, random, a, at);
@@ -507,7 +528,10 @@ impl Sim {
             "painting" => {
                 // `Direction.LEGACY_ID_CODEC_2D`, south when missing.
                 let facing = Self::facing_2d(int("facing"));
-                let variant = text("variant").unwrap_or_else(|| DEFAULT_VARIANT.to_string());
+                let known = text("variant").and_then(|v| self.painting_of(&v));
+                let AttachedKind::Painting { variant, .. } = known.unwrap_or_else(|| self.default_painting()) else {
+                    return None;
+                };
                 self.summon_painting(block_pos?, facing, &variant)?
             }
             "leash_knot" => self.summon_leash_knot(block_pos?),
@@ -560,6 +584,7 @@ impl Sim {
         if let Some(old) = was.filter(|old| Some(old) != item.as_ref()) {
             self.remove_framed_map(i, &old);
         }
+        let painted = input.text("variant").and_then(|v| self.painting_of(v));
         let a = self.attached_mut(i);
         a.invulnerable = input.flag("Invulnerable");
         if let Some(p) = block {
@@ -574,11 +599,10 @@ impl Sim {
                 *invisible = input.flag("Invisible");
                 a.facing = Self::facing_3d(input.int("Facing").map(i64::from));
             }
-            AttachedKind::Painting { variant } => {
+            AttachedKind::Painting { .. } => {
                 a.facing = Self::facing_2d(input.int("facing").map(i64::from));
-                let v = input.text("variant").map(|v| v.trim_start_matches("minecraft:"));
-                if let Some(v) = v.filter(|v| painting_size(v).is_some()) {
-                    *variant = v.to_string();
+                if let Some(painted) = painted {
+                    a.kind = painted;
                 }
             }
             AttachedKind::LeashKnot => {}
@@ -1072,29 +1096,35 @@ impl Sim {
         // `new Painting(level, pos)`: the entity is made, with its id and generator, first.
         let uid = self.new_entity_id();
         let mut random = self.new_entity_random();
-        let (mut a, _) = Self::new_hanging(AttachedKind::Painting { variant: DEFAULT_VARIANT.to_string() }, at, face);
-        let fits: Vec<&str> = PLACEABLE
-            .iter()
-            .copied()
-            .filter(|v| {
-                a.kind = AttachedKind::Painting { variant: v.to_string() };
-                let y = center(&a.recalc_box())[1];
-                self.survives(&a, y, None)
-            })
-            .collect();
-        if fits.is_empty() {
-            return None;
+        let (mut a, _) = Self::new_hanging(self.default_painting(), at, face);
+        let data = self.p.data.clone();
+        let tag = data.registry_tags.get("minecraft:painting_variant");
+        let placeable: Vec<&str> = match tag.and_then(|t| t.get("minecraft:placeable")) {
+            Some(ids) => ids.iter().map(String::as_str).collect(),
+            None if tag.is_some() => Vec::new(),
+            None => PLACEABLE.to_vec(),
+        };
+        let mut fits = Vec::new();
+        for kind in placeable.into_iter().filter_map(|v| self.painting_of(v)) {
+            a.kind = kind;
+            let y = center(&a.recalc_box())[1];
+            if self.survives(&a, y, None) {
+                fits.push(a.kind.clone());
+            }
         }
-        let area = |v: &str| painting_size(v).map_or(0, |(w, h)| w * h);
-        let largest = fits.iter().map(|v| area(v)).max().unwrap_or(0);
-        let best: Vec<&str> = fits.into_iter().filter(|v| area(v) >= largest).collect();
+        let area = |k: &AttachedKind| match k {
+            AttachedKind::Painting { size: (w, h), .. } => w * h,
+            _ => 0,
+        };
+        let largest = fits.iter().map(area).max()?;
+        fits.retain(|k| area(k) >= largest);
         // RANDOM: Util.getRandomSafe(potentialVariants, candidate.random), a nextInt(size) from
         // the painting's own generator.
-        let k = random.next_int(best.len() as i32) as usize;
-        if best.len() > 1 {
+        let k = random.next_int(fits.len() as i32) as usize;
+        if fits.len() > 1 {
             self.chance(at, "a placed painting picks one of the largest variants that fit by chance");
         }
-        a.kind = AttachedKind::Painting { variant: best[k].to_string() };
+        a.kind = fits.swap_remove(k);
         a.recalc();
         Some((uid, random, a))
     }
@@ -1102,12 +1132,13 @@ impl Sim {
     /// `Painting.applyImplicitComponent` and `Cushion.applyImplicitComponent`: whether entity `i`
     /// takes the component.
     pub(crate) fn attached_apply_component(&mut self, i: usize, key: &str, value: &Nbt) -> bool {
-        let (EntityKind::Attached(a), Nbt::String(v)) = (&mut self.entities[i].kind, value) else { return false };
+        let Nbt::String(v) = value else { return false };
+        let painted = self.painting_of(v);
+        let EntityKind::Attached(a) = &mut self.entities[i].kind else { return false };
         match &mut a.kind {
-            AttachedKind::Painting { variant } if key == "minecraft:painting/variant" => {
-                let v = v.trim_start_matches("minecraft:");
-                if painting_size(v).is_some() {
-                    *variant = v.to_string();
+            AttachedKind::Painting { .. } if key == "minecraft:painting/variant" => {
+                if let Some(painted) = painted {
+                    a.kind = painted;
                 }
                 self.attached_recalc(i);
                 true
