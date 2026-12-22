@@ -300,7 +300,9 @@ impl Sim {
                 let l = self.living(i);
                 let breathes = own.unwrap_or_else(|| type_in_tag(&l.id, "minecraft:can_breathe_under_water"))
                     || l.has_effect("minecraft:water_breathing")
-                    || l.has_effect("minecraft:conduit_power");
+                    || l.has_effect("minecraft:conduit_power")
+                    || l.has_effect("minecraft:breath_of_the_nautilus")
+                    || self.abilities_invulnerable(i);
                 if !breathes {
                     let air = self.decrease_air(i);
                     self.living_mut(i).air = air;
@@ -309,9 +311,13 @@ impl Sim {
                         self.living_hurt(i, &DamageSource::of("minecraft:drown"), 2.0);
                     }
                 } else if self.living(i).air < self.max_air_supply(i) {
-                    // `MobEffectUtil.shouldEffectsRefillAirsupply`: not under breath of the
-                    // nautilus.
-                    if !self.living(i).has_effect("minecraft:breath_of_the_nautilus") {
+                    // `MobEffectUtil.shouldEffectsRefillAirsupply`: breath of the nautilus alone
+                    // only holds it.
+                    let l = self.living(i);
+                    if !l.has_effect("minecraft:breath_of_the_nautilus")
+                        || l.has_effect("minecraft:water_breathing")
+                        || l.has_effect("minecraft:conduit_power")
+                    {
                         let air = self.increase_air_supply(i);
                         self.living_mut(i).air = air;
                     }

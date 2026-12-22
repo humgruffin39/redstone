@@ -218,7 +218,7 @@ impl Sim {
     pub(crate) fn ignite_living(&mut self, i: usize, ticks: i32) {
         let scaled = (ticks as f64 * self.living(i).attributes.value("minecraft:burning_time")).ceil() as i32;
         if self.entities[i].fire < scaled {
-            self.entities[i].fire = scaled;
+            self.set_fire_ticks(i, scaled);
         }
         self.living_mut(i).ticks_frozen = 0;
     }

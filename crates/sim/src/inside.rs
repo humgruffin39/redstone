@@ -64,6 +64,11 @@ fn box_cells(b: &Aabb) -> ([i32; 3], [i32; 3]) {
     ([cell(b[0]), cell(b[1]), cell(b[2])], [cell(b[3]), cell(b[4]), cell(b[5])])
 }
 
+/// `AABB.getCenter`, by `Mth.lerp`, which may round otherwise than the mean of the two sides.
+fn centre(b: &Aabb) -> [f64; 3] {
+    [0, 1, 2].map(|k| b[k] + 0.5 * (b[k + 3] - b[k]))
+}
+
 /// `AABB.clipPoint` for one face.
 #[allow(clippy::too_many_arguments)]
 fn clip_point(
@@ -164,11 +169,7 @@ pub(crate) fn blocks_between(from: [f64; 3], to: [f64; 3], target: &Aabb) -> Vec
     }
     let size = [target[3] - target[0], target[4] - target[1], target[5] - target[2]];
     let corner = furthest_corner(travel);
-    let centre = [
-        (target[0] + target[3]) * 0.5,
-        (target[1] + target[4]) * 0.5,
-        (target[2] + target[5]) * 0.5,
-    ];
+    let centre = centre(target);
     let to_corner = [0, 1, 2].map(|k| centre[k] + size[k] * 0.5 * corner[k] as f64);
     let from_corner = [0, 1, 2].map(|k| to_corner[k] - travel[k]);
     let mut at = from_corner.map(cell);
@@ -315,8 +316,8 @@ impl Sim {
     /// `Entity.collidedWithShapeMovingFrom`, against one box.
     fn sweeps_into(&self, i: usize, from: [f64; 3], to: [f64; 3], part: &Aabb) -> bool {
         let b = self.entities[i].box_at(from);
-        let c = [(b[0] + b[3]) * 0.5, (b[1] + b[4]) * 0.5, (b[2] + b[5]) * 0.5];
-        let end = [c[0] + to[0] - from[0], c[1] + to[1] - from[1], c[2] + to[2] - from[2]];
+        let c = centre(&b);
+        let end = [0, 1, 2].map(|k| c[k] + (to[k] - from[k]));
         let half = [(b[3] - b[0]) * 0.5 - 1.0e-7, (b[4] - b[1]) * 0.5 - 1.0e-7, (b[5] - b[2]) * 0.5 - 1.0e-7];
         let grown = [
             part[0] - half[0],

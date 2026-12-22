@@ -141,6 +141,11 @@ pub(super) fn register(t: &mut Tree) {
     });
 }
 
+/// Whether `Level.getPlayerByUUID` finds `uid`.
+fn is_player(sim: &Sim, uid: u64) -> bool {
+    sim.index_of(uid).is_some_and(|i| sim.is_player(i))
+}
+
 /// `createRelationOperations`.
 const RELATIONS: [(&str, Relation); 8] = [
     ("owner", |sim, i| {
@@ -154,7 +159,7 @@ const RELATIONS: [(&str, Relation); 8] = [
     ("target", |sim, i| {
         // `Interaction.getTarget`: `getPlayerByUUID`.
         if let EntityKind::Interaction { interaction, .. } = sim.entities[i].kind {
-            return interaction.map(|a| a.0).filter(|&u| sim.index_of(u).is_some()).into_iter().collect();
+            return interaction.map(|a| a.0).filter(|&u| is_player(sim, u)).into_iter().collect();
         }
         let target = if sim.is_mob(i) { sim.mob_target(i) } else { None };
         target.map(|j| sim.entities[j].uid).into_iter().collect()
@@ -162,7 +167,7 @@ const RELATIONS: [(&str, Relation); 8] = [
     ("attacker", |sim, i| {
         // `Interaction.getLastAttacker`.
         if let EntityKind::Interaction { attack, .. } = sim.entities[i].kind {
-            return attack.map(|a| a.0).filter(|&u| sim.index_of(u).is_some()).into_iter().collect();
+            return attack.map(|a| a.0).filter(|&u| is_player(sim, u)).into_iter().collect();
         }
         if sim.is_living(i) { sim.living(i).last_hurt_by_mob.into_iter().collect() } else { Vec::new() }
     }),

@@ -159,11 +159,10 @@ impl Sim {
     /// damage of `lightning_bolt`. Mob types may have their own
     /// ([`MobKind::thunder_hit`](crate::mob::MobKind::thunder_hit)).
     pub(crate) fn thunder_hit(&mut self, j: usize) {
-        let e = &mut self.entities[j];
-        e.fire += 1;
-        if e.fire == 0 {
+        self.set_fire_ticks(j, self.entities[j].fire + 1);
+        if self.entities[j].fire == 0 {
             // `igniteForSeconds(8.0F)`.
-            e.fire = e.fire.max(160);
+            self.ignite(j, 160);
         }
         self.hurt(j, "minecraft:lightning_bolt", 5.0);
     }

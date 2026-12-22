@@ -151,6 +151,11 @@ impl Sim {
         }
     }
 
+    /// `setRemainingFireTicks`: at most 1 for a player whose abilities make it invulnerable.
+    pub(crate) fn set_fire_ticks(&mut self, i: usize, ticks: i32) {
+        self.entities[i].fire = if self.abilities_invulnerable(i) { ticks.min(1) } else { ticks };
+    }
+
     /// `Entity.igniteForTicks`, and `LivingEntity`'s, scaled by `burning_time`.
     pub(crate) fn ignite(&mut self, i: usize, ticks: i32) {
         if self.is_living(i) {
@@ -335,7 +340,8 @@ impl Sim {
         }
         let lit_now = self.entities[i].fire > fire_before;
         if !self.on_fire(i) && !lit_now {
-            self.entities[i].fire = 0;
+            // `getFireImmuneTicks`: a player stands in fire for 20 ticks before it burns.
+            self.entities[i].fire = if self.is_player(i) { -20 } else { 0 };
         }
     }
 
@@ -371,7 +377,7 @@ impl Sim {
                             // RANDOM: `level.getRandom().nextInt(1, 3)`, the fire ticks a player
                             // gains.
                             let add = self.random.next_int_range(1, 3);
-                            self.entities[i].fire += add;
+                            self.set_fire_ticks(i, self.entities[i].fire + add);
                             let p = self.entities[i].block_pos();
                             self.chance(p, "how long a player in fire burns is drawn by chance");
                         }

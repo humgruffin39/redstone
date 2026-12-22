@@ -207,11 +207,21 @@ impl MobKind for IronGolem {
             None => crate::path::containing(p[0], p[1] - 0.2f32 as f64, p[2]),
         };
         let s = sim.get(on);
-        // `getRenderShape() != INVISIBLE`.
+        // `getRenderShape() != INVISIBLE`: fluids are drawn by themselves.
         let invisible = sim.is_air(s)
-            || ["minecraft:barrier", "minecraft:light", "minecraft:structure_void", "minecraft:moving_piston"]
-                .iter()
-                .any(|id| sim.id_is(s, id));
+            || [
+                "minecraft:barrier",
+                "minecraft:bubble_column",
+                "minecraft:end_gateway",
+                "minecraft:end_portal",
+                "minecraft:lava",
+                "minecraft:light",
+                "minecraft:moving_piston",
+                "minecraft:structure_void",
+                "minecraft:water",
+            ]
+            .iter()
+            .any(|id| sim.id_is(s, id));
         if !invisible {
             // RANDOM: two `this.random.nextDouble()`s, the particle's x and z.
             sim.entities[i].random.next_double();
@@ -381,5 +391,40 @@ impl MobKind for SnowGolem {
 
     fn removes_when_far_away(&self, _sim: &Sim, _i: usize, _dist_sqr: f64) -> bool {
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `IronGolem.tick`: `spawnSprintParticle` draws twice over a block that is drawn, and not over
+    /// water, lava or air, whose render shape is `INVISIBLE`.
+    #[test]
+    fn a_golem_draws_for_dust_only_over_what_is_seen() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
+        let data = std::sync::Arc::new(rdk_core::data::GameData::from_json(&text).expect("game data"));
+        for (block, draws) in [("stone", 2), ("water", 0), ("lava", 0), ("bubble_column", 0), ("air", 0)] {
+            let mut sim = Sim::new(data.clone(), crate::Rules::detect(&data));
+            let s = data.id_of(&rdk_core::BlockState::parse(block).unwrap()).unwrap();
+            sim.put(Pos::new(0, 0, 0), s);
+            let uid = sim.summon_mob("minecraft:iron_golem", [0.5, 1.0, 0.5], &Default::default()).unwrap();
+            let i = sim.index_of(uid).unwrap();
+            sim.entities[i].vel = [0.1, 0.0, 0.0];
+            // Until the one in five comes up.
+            let mut want = loop {
+                let mut r = sim.entities[i].random.clone();
+                if r.next_int(5) == 0 {
+                    break r;
+                }
+                sim.entities[i].random = r;
+            };
+            for _ in 0..draws {
+                want.next_double();
+            }
+            IronGolem.tick_pre(&mut sim, i);
+            assert_eq!(sim.entities[i].random.next_int(1 << 20), want.next_int(1 << 20), "{block}");
+        }
     }
 }

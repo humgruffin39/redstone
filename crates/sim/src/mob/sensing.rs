@@ -132,6 +132,11 @@ impl Sim {
         self.player_state(j).is_some_and(|p| p.creative)
     }
 
+    /// `Player.abilities.invulnerable`, which creative and spectator mode set.
+    pub(crate) fn abilities_invulnerable(&self, j: usize) -> bool {
+        self.is_creative(j) || self.is_spectator(j)
+    }
+
     /// `LivingEntity.canBeSeenByAnyone`.
     pub fn can_be_seen_by_anyone(&self, j: usize) -> bool {
         !self.is_spectator(j) && self.is_alive(j)

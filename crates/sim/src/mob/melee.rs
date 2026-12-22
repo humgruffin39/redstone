@@ -246,7 +246,8 @@ impl Sim {
         let e = &self.entities[j];
         // `isInvulnerableToPiercingWeapon`.
         let invulnerable =
-            (e.invulnerable || self.is_living(j) && self.living(j).invulnerable) && !self.sulfur_is_primed(j);
+            (e.invulnerable || e.invulnerable_time > 0 || self.is_living(j) && self.living(j).invulnerable)
+                && !self.sulfur_is_primed(j);
         if invulnerable || !e.alive {
             return false;
         }

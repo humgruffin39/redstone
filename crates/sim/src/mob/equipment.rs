@@ -716,7 +716,9 @@ impl Sim {
             }
         }
         self.entities[t].fall_distance = self.entities[i].fall_distance;
+        // The new mob does not burn: `setSharedFlagOnFire` only shows it so until its next tick.
         let (hurt_time, body) = (self.living(i).hurt_time, self.living(i).y_body_rot);
+        self.living_mut(t).last_hurt_by_player_time = self.living(i).last_hurt_by_player_time;
         self.living_mut(t).hurt_time = hurt_time;
         self.living_mut(t).y_body_rot = body;
         self.entities[t].on_ground = self.entities[i].on_ground;
@@ -759,8 +761,6 @@ impl Sim {
                 self.entities[t].rest.insert(k.into(), v);
             }
         }
-        let fire = self.entities[i].fire;
-        self.entities[t].fire = fire;
         let (inv, ng, silent) = (self.living(i).invulnerable, self.living(i).no_gravity, self.living(i).silent);
         let invt = self.entities[i].invulnerable_time;
         {
