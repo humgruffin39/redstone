@@ -14,7 +14,7 @@ use crate::load::{Input, Map, number};
 use crate::random::LegacyRandom;
 use rdk_core::data::StateId;
 use rdk_core::nbt::Nbt;
-use rdk_core::transform::{Mirror, Rotation, mirror_state, rotate_state};
+use rdk_core::transform::{Mirror, Rotation, Style, Turn};
 use rdk_core::{Dir, Pos};
 use std::collections::{HashMap, HashSet};
 
@@ -82,27 +82,6 @@ fn dynamic_shape(id: &str) -> bool {
         id.trim_start_matches("minecraft:"),
         "moving_piston" | "bamboo" | "scaffolding" | "powder_snow" | "pointed_dripstone" | "sulfur_spike"
     ) || id.ends_with("shulker_box")
-}
-
-/// `StructureTemplate.transform(BlockPos, ...)` about the origin.
-fn transform(p: Pos, mirror: Mirror, rotation: Rotation) -> Pos {
-    rotation.pos(mirror.pos(p))
-}
-
-/// `StructureTemplate.transform(Vec3, ...)` about the origin: a point within its block.
-fn transform_point(p: [f64; 3], mirror: Mirror, rotation: Rotation) -> [f64; 3] {
-    let [mut x, y, mut z] = p;
-    match mirror {
-        Mirror::Z => z = 1.0 - z,
-        Mirror::X => x = 1.0 - x,
-        Mirror::None => {}
-    }
-    match rotation {
-        Rotation::Ccw90 => [z, y, 1.0 - x],
-        Rotation::Cw90 => [1.0 - z, y, x],
-        Rotation::Cw180 => [1.0 - x, y, 1.0 - z],
-        Rotation::None => [x, y, z],
-    }
 }
 
 /// `Mirror.getRotation`: half a turn when the direction is along the mirrored axis.
@@ -353,51 +332,6 @@ impl Sim {
         }
     }
 
-    /// `BlockState.rotate`, by the block's own class.
-    pub(crate) fn state_rotated(&self, s: StateId, rot: Rotation) -> StateId {
-        let info = self.p.info(s);
-        // `BlockBehaviour.rotate`: neither class turns its sides.
-        if rot == Rotation::None || info.is_a("BaseFireBlock") || info.is_a("ChorusPlantBlock") {
-            return s;
-        }
-        self.p.data.id_of(&rotate_state(&self.p.data.to_state(s), rot)).unwrap_or(s)
-    }
-
-    /// `BlockState.mirror`, by the block's own class.
-    pub(crate) fn state_mirrored(&self, s: StateId, mirror: Mirror) -> StateId {
-        let info = self.p.info(s);
-        // `BlockBehaviour.mirror`: these classes keep their state.
-        if mirror == Mirror::None
-            || info.is_a("BaseFireBlock")
-            || info.is_a("ChorusPlantBlock")
-            || info.is_a("AnvilBlock")
-        {
-            return s;
-        }
-        let facing = self.p.data.get(s, "facing").and_then(Dir::parse);
-        let turned = facing.map(|f| self.state_rotated(s, mirror_rotation(mirror, f)));
-        match turned {
-            // `ChestBlock.mirror` leaves the side of a double chest as it is.
-            Some(t) if info.is_a("ChestBlock") => return t,
-            // `DoorBlock.mirror` always moves the hinge over.
-            Some(t) if info.is_a("DoorBlock") => {
-                let other = if self.p.data.get(t, "hinge") == Some("left") { "right" } else { "left" };
-                return self.p.data.with(t, "hinge", other);
-            }
-            // `StairBlock.mirror`: from front to back an inner corner keeps its side.
-            Some(t) if info.is_a("StairBlock") && mirror == Mirror::X => {
-                let turns = facing.is_some_and(|f| mirror.dir(f) != f);
-                return match self.p.data.get(s, "shape") {
-                    Some("outer_left") if turns => self.p.data.with(t, "shape", "outer_right"),
-                    Some("outer_right") if turns => self.p.data.with(t, "shape", "outer_left"),
-                    _ => t,
-                };
-            }
-            _ => {}
-        }
-        self.p.data.id_of(&mirror_state(&self.p.data.to_state(s), mirror)).unwrap_or(s)
-    }
-
     /// `StructureTemplate.placeInWorld`.
     fn place_template(&mut self, t: &Template, at: Pos, mut set: Settings, mut random: LegacyRandom, mode: u32) -> bool {
         if t.palettes.is_empty() {
@@ -427,7 +361,7 @@ impl Sim {
             {
                 continue;
             }
-            infos.push(BlockInfo { pos: transform(b.pos, set.mirror, set.rotation) + at, ..b.clone() });
+            infos.push(BlockInfo { pos: Turn::new(set.mirror, set.rotation).pos(b.pos) + at, ..b.clone() });
         }
         let barrier = self.default_by_id("minecraft:barrier");
         let mut to_fill: Vec<Pos> = Vec::new();
@@ -436,7 +370,7 @@ impl Sim {
         for b in infos {
             let pos = b.pos;
             let before = self.fluid_at(pos);
-            let state = self.state_rotated(self.state_mirrored(b.state, set.mirror), set.rotation);
+            let state = self.p.data.turned(b.state, Turn::new(set.mirror, set.rotation), Style::Game);
             let has_nbt = b.nbt.is_some();
             if let Some(barrier) = barrier.filter(|_| has_nbt) {
                 let quiet = flag::SKIP_ON_PLACE
@@ -579,8 +513,9 @@ impl Sim {
     /// `StructureTemplate.placeEntities` for one of them. `EntityType.create` makes only the
     /// entity itself: what rode it is not placed.
     fn place_template_entity(&mut self, e: &EntityInfo, at: Pos, mirror: Mirror, rotation: Rotation) {
-        let block_pos = transform(e.block_pos, mirror, rotation) + at;
-        let rel = transform_point(e.pos, mirror, rotation);
+        let turn = Turn::new(mirror, rotation);
+        let block_pos = turn.pos(e.block_pos) + at;
+        let rel = turn.point(e.pos);
         let pos = [rel[0] + at.x as f64, rel[1] + at.y as f64, rel[2] + at.z as f64];
         let mut tag = e.nbt.clone();
         tag.insert("Pos".into(), crate::saved::vec3(pos));
