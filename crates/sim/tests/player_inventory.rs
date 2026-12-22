@@ -234,3 +234,24 @@ fn a_dead_player_drops_its_inventory() {
     assert_eq!(items, ["minecraft:stone", "minecraft:dirt", "minecraft:iron_boots"]);
     assert!(sim.player_inventory(p).iter().all(Option::is_none));
 }
+
+/// `ItemEntity.playerTouch`: `Inventory.add` takes what fits out of the item's own stack, though it
+/// answers false for a part, so the rest is left lying.
+#[test]
+fn a_part_picked_up_leaves_only_the_rest() {
+    let mut sim = sim();
+    let p = player(&mut sim);
+    for n in 0..36 {
+        let mut stack = sim.held(if n == 5 { "bread" } else { "stone" });
+        stack.count = if n == 5 { 60 } else { 64 };
+        sim.set_player_inventory_slot(p, n, Some(stack));
+    }
+    sim.summon_item([0.5, 1.0, 0.5], [0.0; 3], "minecraft:bread", 10, 1000);
+    sim.run(3);
+    assert_eq!(slot(&sim, p, 5), Some(("minecraft:bread".into(), 64)));
+    let left = sim.entities().iter().find(|e| e.uid == 1000 && e.alive).map(|e| match &e.kind {
+        rdk_sim::EntityKind::Item { stack, .. } => stack.count,
+        _ => 0,
+    });
+    assert_eq!(left, Some(6));
+}

@@ -470,13 +470,13 @@ impl Sim {
             return;
         }
         let mut st = stack.clone();
-        if self.inventory_add(i, &mut st) {
-            if let EntityKind::Item { stack, .. } = &mut self.entities[j].kind {
-                stack.count = st.count;
-            }
-            if st.count == 0 {
-                self.entities[j].alive = false;
-            }
+        let added = self.inventory_add(i, &mut st);
+        // `Inventory.add` works on the entity's own stack, and is false when only a part fitted.
+        if let EntityKind::Item { stack, .. } = &mut self.entities[j].kind {
+            stack.count = st.count;
+        }
+        if added && st.count == 0 {
+            self.entities[j].alive = false;
         }
     }
 
