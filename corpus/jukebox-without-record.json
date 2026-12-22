@@ -15,9 +15,23 @@
   "block_entities": [
     [1,1,2,"CgAABAAYdGlja3Nfc2luY2Vfc29uZ19zdGFydGVkAAAAAAAAAAIA"]
   ],
+  "start": {"game_time":0,"clock":6000},
   "steps": [
     {"do":"wait","ticks":2},
     {"do":"use","at":[0,2,-1]},
     {"do":"wait","ticks":10}
+  ],
+  "trace": [
+    [2,"action",0,2,-1,"lever[face=wall,facing=north,powered=true]","lever[face=wall,facing=north,powered=false]"],
+    [3,"block_event",0,2,0,"sticky_piston[extended=true,facing=south]","moving_piston[facing=south,type=sticky]"],
+    [3,"block_event",0,2,1,"piston_head[facing=south,short=false,type=sticky]","air"],
+    [3,"block_event",0,2,1,"air","moving_piston[facing=south,type=normal]"],
+    [3,"block_event",0,2,2,"red_terracotta","air"],
+    [3,"block_event",1,2,2,"hopper[enabled=false,facing=east]","hopper[enabled=true,facing=east]"],
+    [3,"block_event",0,3,2,"sticky_piston[extended=true,facing=south]","moving_piston[facing=south,type=sticky]"],
+    [3,"block_event",0,3,3,"piston_head[facing=south,short=false,type=sticky]","air"],
+    [5,"block_entity",0,2,0,"moving_piston[facing=south,type=sticky]","sticky_piston[extended=false,facing=south]"],
+    [5,"block_entity",0,2,1,"moving_piston[facing=south,type=normal]","red_terracotta"],
+    [5,"block_entity",0,3,2,"moving_piston[facing=south,type=sticky]","sticky_piston[extended=false,facing=south]"]
   ]
 }
