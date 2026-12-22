@@ -1,0 +1,17 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "rdk.timingmixin",
+  "plugin": "rdk.TimingPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "BlockEntityTimer",
+    "ChunkCacheTimer",
+    "EntityTickListTimer",
+    "LevelTicksTimer",
+    "LevelTimer",
+    "ServerLevelTimer",
+    "UpdaterTimer"
+  ],
+  "injectors": { "defaultRequire": 0 }
+}

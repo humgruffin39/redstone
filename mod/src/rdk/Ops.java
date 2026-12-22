@@ -105,6 +105,8 @@ final class Ops {
             case "raid" -> raid(req);
             case "structure" -> structure(req);
             case "upgrade" -> upgrade(req);
+            case "timing_start" -> Timing.start(req);
+            case "timing_take" -> Timing.take();
             case "stop" -> stop();
             default -> throw new IllegalArgumentException("unknown op " + op);
         };
