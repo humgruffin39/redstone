@@ -89,10 +89,12 @@ pub fn read(root: &Nbt) -> Result<Schematic> {
 }
 
 /// Whether the ids of block entities and entities have a namespace, as since 1.11. A file without
-/// any reads the same either way.
+/// any reads the same either way, and one with both kinds has old entities in it.
 fn has_new_names(s: &Nbt) -> bool {
-    let mut saved = list(get(s, "TileEntities")).iter().chain(list(get(s, "Entities")));
-    saved.any(|t| text(get(t, "id")).is_some_and(|id| id.contains(':')))
+    let mut ids =
+        list(get(s, "TileEntities")).iter().chain(list(get(s, "Entities"))).filter_map(|t| text(get(t, "id")));
+    let first = ids.next().is_some_and(|id| id.contains(':'));
+    first && ids.all(|id| id.contains(':'))
 }
 
 /// The names the file gives its ids; without them they are the game's own.

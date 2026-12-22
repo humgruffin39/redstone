@@ -184,9 +184,10 @@ pub(crate) fn entity_parts(e: &Entity, min: Pos) -> (String, Nbt, HashMap<String
 /// `{Name, Properties}` (`BlockStateFieldNamesFix`).
 pub const LOWERCASE_STATE_KEYS: i32 = 5006;
 
-/// A palette entry, `{Name, Properties}` or, from 26.3 on, `{id, properties}`.
+/// A palette entry, `{Name, Properties}` or, from 26.3 on, `{id, properties}`. One without an id is
+/// air, as in `NbtUtils.readBlockState`; some tools leave such entries in and use them nowhere.
 pub(crate) fn state_from_compound(v: &Nbt) -> Result<BlockState> {
-    let name = text(get(v, "Name")).or(text(get(v, "id"))).context("a palette entry has no id")?;
+    let Some(name) = text(get(v, "Name")).or(text(get(v, "id"))) else { return Ok(BlockState::air()) };
     let mut s = BlockState::new(name);
     if let Some(Nbt::Compound(props)) = get(v, "Properties").or(get(v, "properties")) {
         for (k, val) in props {
@@ -260,6 +261,15 @@ mod tests {
             assert_eq!(e.nbt.as_ref().and_then(|n| int(get(n, "Small"))), Some(1), "{ext}");
         }
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_palette_entry_without_an_id_is_air() {
+        assert!(state_from_compound(&compound(vec![])).unwrap().is_air());
+        assert_eq!(
+            state_from_compound(&compound(vec![("id", Nbt::String("stone".into()))])).unwrap().short_name(),
+            "stone"
+        );
     }
 
     #[test]
