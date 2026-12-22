@@ -393,15 +393,15 @@ impl Sim {
         let mut emptied = false;
         if honey >= 5 {
             if is(held, "minecraft:shears") {
-                // `dropHoneycomb`: the `harvest_beehive` loot table gives three and draws nothing.
+                // `dropHoneycomb`: the `harvest/beehive` loot table gives three and draws nothing.
                 self.pop_resource(pos, "minecraft:honeycomb", 3);
                 self.hand_hurt(1);
                 emptied = true;
                 self.player_event(GameEvent::Shear, pos, None);
             } else if is(held, "minecraft:glass_bottle") {
-                // The bottle is used up in creative too, until `useItemOn` puts the count back.
+                // `ItemStack.shrink`: the bottle is used up in creative too.
                 let honey = self.stack_of("minecraft:honey_bottle");
-                self.hand_consume(1);
+                self.hand_set(held.map(|h| Stack { count: h.count - 1, ..h.clone() }));
                 if self.hand_get().is_none() {
                     self.hand_set(Some(honey));
                 } else {
@@ -684,7 +684,7 @@ impl Sim {
         let dir = if face.axis() == rdk_core::Axis::Y { looking.opposite() } else { face };
         let v = Pos::new(0, 0, 0).offset(dir);
         let at = [pos.x as f64 + 0.5 + v.x as f64 * 0.65, pos.y as f64 + 0.1, pos.z as f64 + 0.5 + v.z as f64 * 0.65];
-        // The `carve_pumpkin` loot table gives four seeds and draws nothing.
+        // The `carve/pumpkin` loot table gives four seeds and draws nothing.
         let seeds = self.held("minecraft:pumpkin_seeds");
         let i = self.spawn_item(at, Stack { count: 4, ..seeds }, 0);
         let vx = 0.05 * v.x as f64 + self.random.next_double() * 0.02;

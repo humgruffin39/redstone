@@ -108,7 +108,7 @@ impl Sim {
                 if self.p.data.get(s, "berries") != Some("true") {
                     return UseResult::Pass;
                 }
-                // The `harvest_cave_vine` loot table gives one berry and draws nothing.
+                // The `harvest/cave_vine` loot table gives one berry and draws nothing.
                 self.pop_resource(pos, "minecraft:glow_berries", 1);
                 // The sound's pitch: `Mth.randomBetween(random, 0.8F, 1.2F)`.
                 self.random.next_float();
@@ -200,10 +200,10 @@ impl Sim {
                 if age <= 1 {
                     return UseResult::Pass;
                 }
-                // The `harvest_sweet_berry_bush` loot table: one berry when fully grown, then
+                // The `harvest/sweet_berry_bush` loot table: one berry when fully grown, then
                 // `between(1, 2)` more from the table's own generator. Every pool is drawn before
                 // any item pops out.
-                let more = self.loot_random("minecraft:harvest_sweet_berry_bush").next_int_between(1, 2);
+                let more = self.loot_random("minecraft:harvest/sweet_berry_bush").next_int_between(1, 2);
                 self.chance(pos, "how many berries a bush gives is drawn by chance");
                 if age == 3 {
                     self.pop_resource(pos, "minecraft:sweet_berries", 1);

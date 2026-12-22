@@ -847,3 +847,42 @@ fn a_knowledge_book_is_used_up() {
     assert_eq!(t.sim.player_use_item(t.player, Slot::MainHand), UseResult::Fail);
     assert_eq!(t.slot(0), None);
 }
+
+/// `BeehiveBlock.useItemOn` shrinks the bottles in creative too.
+#[test]
+fn a_creative_player_s_bottles_are_used_up_on_a_hive() {
+    let mut t = T::new(true);
+    t.hold("glass_bottle", 2);
+    for want in [[some("glass_bottle", 1), some("honey_bottle", 1)], [some("honey_bottle", 1), some("honey_bottle", 1)]] {
+        t.put(AT, "beehive[honey_level=5]");
+        assert_eq!(t.click(AT, Dir::Up), UseResult::Success);
+        assert_eq!([t.slot(0), t.slot(1)], want);
+    }
+}
+
+/// `harvest/sweet_berry_bush`: a berry when fully grown and one or two more, by the table's own
+/// sequence. A cave vine gives one and a pumpkin four seeds.
+#[test]
+fn harvests_give_what_their_loot_tables_say() {
+    let mut t = T::new(false);
+    t.sim.set_player_inventory_slot(t.player, 0, None);
+    let more = t.sim.with_random_sequence("minecraft:harvest/sweet_berry_bush", |next| [(); 12].map(|_| 1 + next(2) as u32));
+    let mut before = 0;
+    let mut given = |t: &T| {
+        let all: u32 = t.items().iter().map(|i| i.1).sum();
+        std::mem::replace(&mut before, all).abs_diff(all)
+    };
+    for (n, more) in more.into_iter().enumerate() {
+        let age = 2 + n % 2;
+        t.put(AT, &format!("sweet_berry_bush[age={age}]"));
+        assert_eq!(t.click(AT, Dir::Up), UseResult::Success);
+        assert_eq!(given(&t), more + n as u32 % 2, "bush {n}");
+    }
+    t.put(AT, "cave_vines[berries=true]");
+    assert_eq!(t.click(AT, Dir::Up), UseResult::Success);
+    assert_eq!(given(&t), 1);
+    t.put(AT, "pumpkin");
+    t.hold("shears", 1);
+    assert_eq!(t.click(AT, Dir::Up), UseResult::Success);
+    assert_eq!(given(&t), 4);
+}
