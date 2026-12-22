@@ -254,6 +254,43 @@ pub fn items(v: Option<&Nbt>) -> &[Nbt] {
     }
 }
 
+/// The states of a volume's palette as `NbtUtils.readBlockState` reads them, which leaves a block its
+/// default for a property value it does not know, and what was read so. A block the game does not
+/// have is an error.
+fn states_read(data: &GameData, v: &Volume) -> (Vec<Result<StateId>>, Vec<String>) {
+    let mut said = Vec::new();
+    let mut known: Vec<Result<StateId>> = v.palette.iter().map(|s| data.id_of(s)).collect();
+    for (i, (s, id)) in v.palette.iter().zip(&mut known).enumerate() {
+        let Err(why) = id else { continue };
+        if data.block_index(&s.name).is_none() {
+            continue;
+        }
+        let mut plain = BlockState::new(&s.name);
+        for (k, value) in &s.props {
+            if data.id_of(&BlockState::new(&s.name).with(k, value)).is_ok() {
+                plain = plain.with(k, value);
+            }
+        }
+        if v.blocks.contains(&(i as u32)) {
+            said.push(format!("{s} is placed as {plain}: {why}"));
+        }
+        *id = data.id_of(&plain);
+    }
+    (known, said)
+}
+
+/// Writes a volume's states as the game reads them ([`World::paste`]), for commands, which refuse
+/// the property values that a file may hold. Returns what was read differently.
+pub fn read_states(data: &GameData, v: &mut Volume) -> Vec<String> {
+    let (known, said) = states_read(data, v);
+    for (s, id) in v.palette.iter_mut().zip(known) {
+        if let Ok(id) = id {
+            *s = data.to_state(id);
+        }
+    }
+    said
+}
+
 impl<'a> World<'a> {
     /// The game a running bench server plays; `data` is that game's.
     pub fn game(server: &'a mut Server, data: Arc<GameData>) -> World<'a> {
@@ -953,24 +990,7 @@ impl<'a> World<'a> {
     /// not know; a block keeps its default for those, as in `NbtUtils.readBlockState`.
     pub fn paste(&mut self, v: &Volume) -> Result<Vec<String>> {
         let o = self.origin;
-        let mut failed = Vec::new();
-        let mut known: Vec<Result<StateId>> = v.palette.iter().map(|s| self.data.id_of(s)).collect();
-        for (i, (s, id)) in v.palette.iter().zip(&mut known).enumerate() {
-            let Err(why) = id else { continue };
-            if self.data.block_index(&s.name).is_none() {
-                continue;
-            }
-            let mut plain = BlockState::new(&s.name);
-            for (k, value) in &s.props {
-                if self.data.id_of(&BlockState::new(&s.name).with(k, value)).is_ok() {
-                    plain = plain.with(k, value);
-                }
-            }
-            if v.blocks.contains(&(i as u32)) {
-                failed.push(format!("{s} is placed as {plain}: {why}"));
-            }
-            *id = self.data.id_of(&plain);
-        }
+        let (known, mut failed) = states_read(&self.data, v);
         let mut missing: Vec<String> = Vec::new();
         for (i, (s, id)) in v.palette.iter().zip(&known).enumerate() {
             if let Err(e) = id

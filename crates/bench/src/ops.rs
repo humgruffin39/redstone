@@ -1592,6 +1592,9 @@ mod tests {
         assert!(said.len() == 1 && said[0].contains("cannot be `undefined`"), "{said:?}");
         let lever = w.block(Pos::new(0, 60, 0)).unwrap();
         assert_eq!(lever, "lever[face=ceiling,facing=north,powered=false]");
+        let mut read = v.clone();
+        assert_eq!(crate::read_states(w.data(), &mut read), said);
+        assert_eq!(read.get(Pos::ZERO).full(), "minecraft:lever[face=ceiling,facing=north,powered=false]");
         v.set(Pos::ZERO, BlockState::new("some_mod:gear"));
         assert!(w.paste(&v).unwrap_err().to_string().contains("some_mod:gear"));
     }

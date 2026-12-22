@@ -241,7 +241,7 @@ fn schematics(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
 #[test]
 #[ignore]
 fn compare_real_machines() {
-    use rdk_conform::bench::upgrade;
+    use rdk_conform::bench::{read_states, upgrade};
     use rdk_conform::circuits::{case_from_volume, crop, shrink_blocks};
     let only = std::env::var("RDK_ONLY").unwrap_or_default();
     let shrinking = std::env::var("RDK_SHRINK").is_ok();
@@ -254,7 +254,7 @@ fn compare_real_machines() {
     let mut tally = std::collections::BTreeMap::<String, usize>::new();
     'files: for path in &files {
         let short = path.strip_prefix(&root).unwrap_or(path).display().to_string();
-        let s = match rdk_schematic::read(path).and_then(|s| upgrade(&mut server, &s)) {
+        let mut s = match rdk_schematic::read(path).and_then(|s| upgrade(&mut server, &s)) {
             Ok(s) => s,
             Err(e) => {
                 eprintln!("UNREADABLE {short}: {e:#}");
@@ -266,6 +266,9 @@ fn compare_real_machines() {
             eprintln!("TOO TALL   {short}");
             *tally.entry("too tall".into()).or_default() += 1;
             continue;
+        }
+        for said in read_states(&data, &mut s.volume) {
+            eprintln!("READ AS    {short}: {said}");
         }
         let mut case = case_from_volume(&s.volume, &short, PROFILE).expect("case");
         let blocks = case.setup.len();
