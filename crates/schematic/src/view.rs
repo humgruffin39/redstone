@@ -395,6 +395,40 @@ y=1 (x 0..3 right, z 0..1 down)
     }
 
     #[test]
+    fn a_section_from_the_south_has_east_on_the_right() {
+        let text = layers(&sample(), &Options { axis: Some(Axis::Z), ..Options::default() });
+        assert!(text.contains("z=0 (x 0..3 right, y 1..0 down)\n  0 1 2 3\n1 + R<A<.\n0 # # # .\n"), "{text}");
+        assert!(text.contains("z=1 (x 0..3 right, y 1..0 down)\n  0 1 2 3\n1 . . . O^\n0 . . . .\n"), "{text}");
+        let v = volume(&[
+            ((0, 0, 0), "observer[facing=south]"),
+            ((1, 0, 0), "observer[facing=north]"),
+            ((2, 0, 0), "observer[facing=east]"),
+            ((3, 0, 0), "observer[facing=down]"),
+        ]);
+        let text = layers(&v, &Options { axis: Some(Axis::Z), ..Options::default() });
+        assert!(text.contains("\n0 OuOdO>Ov\n"), "{text}");
+        let v = volume(&[((0, 0, 0), "observer[facing=south]"), ((0, 0, 1), "observer[facing=north]")]);
+        let text = layers(&v, &Options { axis: Some(Axis::X), ..Options::default() });
+        assert!(text.contains("\n  1 0\n0 O>O<\n"), "{text}");
+    }
+
+    /// Not every block says `facing` for the way it is put.
+    #[test]
+    fn each_kind_of_block_has_its_arrow() {
+        for (state, want) in [
+            ("lever[face=floor,facing=north]", Some(Dir::Up)),
+            ("lever[face=ceiling,facing=north]", Some(Dir::Down)),
+            ("lever[face=wall,facing=north]", Some(Dir::North)),
+            ("crafter[orientation=down_east]", Some(Dir::Down)),
+            ("rail[shape=ascending_west]", Some(Dir::West)),
+            ("rail[shape=north_south]", None),
+            ("stone", None),
+        ] {
+            assert_eq!(arrow(&BlockState::parse(state).unwrap()), want, "{state}");
+        }
+    }
+
+    #[test]
     fn only_what_changed_is_shown() {
         let only = HashSet::from([Pos::new(2, 1, 0), Pos::new(3, 1, 0)]);
         let text = layers(&sample(), &Options { only: Some(only), ..Options::default() });
