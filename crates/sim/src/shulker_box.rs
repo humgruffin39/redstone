@@ -52,7 +52,7 @@ impl Sim {
     }
 
     /// The shulker box at `pos` that is not a full block now, by its lid.
-    fn shulker_lid_open(&self, pos: Pos) -> Option<f32> {
+    pub(crate) fn shulker_lid_open(&self, pos: Pos) -> Option<f32> {
         self.shulker_lid(pos).map(Lid::shown).filter(|&p| p != 0.0)
     }
 

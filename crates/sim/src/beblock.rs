@@ -382,8 +382,10 @@ impl Sim {
     // Lecterns.
 
     /// `LecternBlock.updateBelow`.
-    fn lectern_update_below(&mut self, s: StateId, pos: Pos) {
-        self.update_neighbors_at(pos.below(), self.block(s));
+    pub(crate) fn lectern_update_below(&mut self, s: StateId, pos: Pos) {
+        let front = self.p.dir(s, P::Facing).opposite();
+        let orientation = self.initial_orientation(Some(front), Some(Dir::Up));
+        self.update_neighbors_toward(pos.below(), self.block(s), orientation);
     }
 
     /// `LecternBlock.changePowered`.
@@ -571,7 +573,7 @@ impl Sim {
 
     /// `ChestBlockEntity.signalOpenCount`: the lid event, and for a trapped chest whose count
     /// changed, its neighbours and those of the block below are updated.
-    fn chest_signal_open_count(&mut self, pos: Pos, s: StateId, previous: i32, current: i32) {
+    pub(crate) fn chest_signal_open_count(&mut self, pos: Pos, s: StateId, previous: i32, current: i32) {
         // `BarrelBlockEntity` sends no lid event.
         if self.p.info(s).is_a("BarrelBlock") {
             return;
@@ -579,8 +581,10 @@ impl Sim {
         let block = self.block(s);
         self.block_event(pos, block, 1, current);
         if self.p.info(s).is_a("TrappedChestBlock") && previous != current {
-            self.update_neighbors_at(pos, block);
-            self.update_neighbors_at(pos.below(), block);
+            let front = self.p.dir(s, P::Facing).opposite();
+            let orientation = self.initial_orientation(Some(front), Some(Dir::Up));
+            self.update_neighbors_toward(pos, block, orientation);
+            self.update_neighbors_toward(pos.below(), block, orientation);
         }
     }
 

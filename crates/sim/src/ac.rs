@@ -511,7 +511,7 @@ impl Sim {
                 let pos = self.n(i).pos;
                 let block = self.block(self.n(nw).state);
                 let s = self.get(pos);
-                self.neighbor_changed_now(s, pos, block, false);
+                self.neighbor_changed_now(s, pos, block, None, false);
             }
         }
         self.ac.updating = false;

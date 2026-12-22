@@ -15,7 +15,8 @@ impl Sim {
     /// `LightningRodBlock.updateNeighbours`: the block the rod stands on hears it.
     fn rod_update_neighbours(&mut self, s: StateId, pos: Pos) {
         let front = self.p.dir(s, P::Facing).opposite();
-        self.update_neighbors_at(pos.offset(front), self.block(s));
+        let orientation = self.initial_orientation(Some(front), None);
+        self.update_neighbors_toward(pos.offset(front), self.block(s), orientation);
     }
 
     /// `LightningRodBlock.onPlace`.

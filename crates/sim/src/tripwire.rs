@@ -187,9 +187,11 @@ impl Sim {
     }
 
     /// `TripWireHookBlock.notifyNeighbors`: around the hook, then around the block it hangs on.
-    fn hook_notify(&mut self, block: u32, pos: Pos, facing: Dir) {
-        self.update_neighbors_at(pos, block);
-        self.update_neighbors_at(pos.offset(facing.opposite()), block);
+    pub(crate) fn hook_notify(&mut self, block: u32, pos: Pos, facing: Dir) {
+        let front = facing.opposite();
+        let orientation = self.initial_orientation(Some(front), Some(Dir::Up));
+        self.update_neighbors_toward(pos, block, orientation);
+        self.update_neighbors_toward(pos.offset(front), block, orientation);
     }
 
     /// `TripWireHookBlock.onRemoved`.

@@ -3,6 +3,7 @@
 
 use crate::blocks::Kind;
 use crate::causes::{Via, What};
+use crate::orientation::Orientation;
 use crate::ticks::Tick;
 use crate::vibration::{Context, GameEvent, Source};
 use crate::world::{self, Data};
@@ -63,9 +64,9 @@ pub const SHAPE_ORDER: [Dir; 6] = [Dir::West, Dir::East, Dir::North, Dir::South,
 #[derive(Clone, Debug)]
 pub enum Update {
     Shape { dir: Dir, state: StateId, pos: Pos, from: Pos, flags: u32, limit: i32 },
-    Simple { pos: Pos, block: u32 },
-    Full { state: StateId, pos: Pos, block: u32, moved: bool },
-    Multi { source: Pos, block: u32, skip: Option<Dir>, idx: usize },
+    Simple { pos: Pos, block: u32, orientation: Option<Orientation> },
+    Full { state: StateId, pos: Pos, block: u32, orientation: Option<Orientation>, moved: bool },
+    Multi { source: Pos, block: u32, orientation: Option<Orientation>, skip: Option<Dir>, idx: usize },
 }
 
 impl Sim {
@@ -411,32 +412,53 @@ impl Sim {
             let mut at = pos.offset(d);
             let mut s = self.get(at);
             if self.is(s, self.p.t.comparator) {
-                self.neighbor_changed_full(s, at, block, false);
+                self.neighbor_changed_full(s, at, block, None, false);
             } else if self.conductor_at(at) {
                 at = at.offset(d);
                 s = self.get(at);
                 if self.is(s, self.p.t.comparator) {
-                    self.neighbor_changed_full(s, at, block, false);
+                    self.neighbor_changed_full(s, at, block, None, false);
                 }
             }
         }
     }
 
+    /// `ServerLevel.updateNeighborsAt(pos, block)`, which draws an orientation of its own.
     pub(crate) fn update_neighbors_at(&mut self, pos: Pos, block: u32) {
-        self.add_and_run(Update::Multi { source: pos, block, skip: None, idx: 0 });
+        let orientation = self.initial_orientation(None, None);
+        self.update_neighbors_toward(pos, block, orientation);
     }
 
-    pub(crate) fn update_neighbors_except(&mut self, pos: Pos, block: u32, skip: Dir) {
+    /// `Level.updateNeighborsAt(pos, block, orientation)`.
+    pub(crate) fn update_neighbors_toward(&mut self, pos: Pos, block: u32, orientation: Option<Orientation>) {
+        self.add_and_run(Update::Multi { source: pos, block, orientation, skip: None, idx: 0 });
+    }
+
+    /// `Level.updateNeighborsAtExceptFromFacing`.
+    pub(crate) fn update_neighbors_except(
+        &mut self,
+        pos: Pos,
+        block: u32,
+        skip: Dir,
+        orientation: Option<Orientation>,
+    ) {
         let idx = if UPDATE_ORDER[0] == skip { 1 } else { 0 };
-        self.add_and_run(Update::Multi { source: pos, block, skip: Some(skip), idx });
+        self.add_and_run(Update::Multi { source: pos, block, orientation, skip: Some(skip), idx });
     }
 
-    pub(crate) fn neighbor_changed(&mut self, pos: Pos, block: u32) {
-        self.add_and_run(Update::Simple { pos, block });
+    pub(crate) fn neighbor_changed(&mut self, pos: Pos, block: u32, orientation: Option<Orientation>) {
+        self.add_and_run(Update::Simple { pos, block, orientation });
     }
 
-    pub(crate) fn neighbor_changed_full(&mut self, state: StateId, pos: Pos, block: u32, moved: bool) {
-        self.add_and_run(Update::Full { state, pos, block, moved });
+    pub(crate) fn neighbor_changed_full(
+        &mut self,
+        state: StateId,
+        pos: Pos,
+        block: u32,
+        orientation: Option<Orientation>,
+        moved: bool,
+    ) {
+        self.add_and_run(Update::Full { state, pos, block, orientation, moved });
     }
 
     /// `Level.neighborShapeChanged`: `pos` hears that `from`, toward `dir`, became `state`.
@@ -504,16 +526,26 @@ impl Sim {
     fn run_top(&mut self) -> bool {
         let (top, _) = self.up.stack.last_mut().expect("update to run");
         match top {
-            Update::Multi { source, block, skip, idx } => {
+            Update::Multi { source, block, orientation, skip, idx } => {
                 let dir = UPDATE_ORDER[*idx];
                 *idx += 1;
                 if *idx < 6 && Some(UPDATE_ORDER[*idx]) == *skip {
                     *idx += 1;
                 }
-                let (more, source, block) = (*idx < 6, *source, *block);
+                let (more, source, block, mut o, skip) = (*idx < 6, *source, *block, *orientation, *skip);
                 let at = source.offset(dir);
                 let s = self.get(at);
-                self.neighbor_changed_now(s, at, block, false);
+                if self.rules.redstone_experiments {
+                    if o.is_none() {
+                        // `MultiNeighborUpdate.runNext` draws one for all it has left to tell.
+                        o = self.initial_orientation(skip.map(Dir::opposite), None);
+                        if let Some((Update::Multi { orientation, .. }, _)) = self.up.stack.last_mut() {
+                            *orientation = o;
+                        }
+                    }
+                    o = o.map(|o| o.with_front(dir));
+                }
+                self.neighbor_changed_now(s, at, block, o, false);
                 more
             }
             Update::Shape { dir, state, pos, from, flags, limit } => {
@@ -521,15 +553,15 @@ impl Sim {
                 self.shape_update_now(dir, pos, from, state, fl, limit);
                 false
             }
-            Update::Simple { pos, block } => {
-                let (pos, block) = (*pos, *block);
+            Update::Simple { pos, block, orientation } => {
+                let (pos, block, orientation) = (*pos, *block, *orientation);
                 let s = self.get(pos);
-                self.neighbor_changed_now(s, pos, block, false);
+                self.neighbor_changed_now(s, pos, block, orientation, false);
                 false
             }
-            Update::Full { state, pos, block, moved } => {
-                let (state, pos, block, moved) = (*state, *pos, *block, *moved);
-                self.neighbor_changed_now(state, pos, block, moved);
+            Update::Full { state, pos, block, orientation, moved } => {
+                let (state, pos, block, orientation, moved) = (*state, *pos, *block, *orientation, *moved);
+                self.neighbor_changed_now(state, pos, block, orientation, moved);
                 false
             }
         }
@@ -545,8 +577,17 @@ impl Sim {
     }
 
     /// `NeighborUpdater.executeUpdate`.
-    pub(crate) fn neighbor_changed_now(&mut self, state: StateId, pos: Pos, block: u32, moved: bool) {
-        self.handle_neighbor_changed(state, pos, block, moved);
+    pub(crate) fn neighbor_changed_now(
+        &mut self,
+        state: StateId,
+        pos: Pos,
+        block: u32,
+        orientation: Option<Orientation>,
+        moved: bool,
+    ) {
+        #[cfg(test)]
+        self.up.heard.push((pos, block, orientation));
+        self.handle_neighbor_changed(state, pos, block, orientation, moved);
     }
 
     /// `Level.scheduleTick`. The sub-tick counter advances even when the tick is a duplicate.

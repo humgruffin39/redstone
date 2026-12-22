@@ -65,7 +65,7 @@ impl Sim {
         let new = self.p.with_flag(self.p.with_flag(s, P::Powered, false), P::HasBook, has_book);
         self.set_block(pos, new, flag::ALL);
         self.game_event_at(GameEvent::BlockChange, pos, Context::of(by, Some(new)));
-        self.update_neighbors_at(pos.below(), self.block(s));
+        self.lectern_update_below(s, pos);
     }
 
     /// `bookAccess.removeItemNoUpdate`: takes the book, and `onBookItemRemove`.

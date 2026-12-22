@@ -3,6 +3,7 @@
 
 use crate::blocks::P;
 use crate::level::{UPDATE_LIMIT, flag};
+use crate::orientation::Orientation;
 use crate::vibration::{Context, GameEvent};
 use crate::wire::java_hash_order;
 use crate::world::{Data, Moving};
@@ -398,21 +399,22 @@ impl Sim {
             self.update_neighbour_shapes(air, p, flag::CLIENTS, UPDATE_LIMIT);
             self.update_indirect_neighbour_shapes(air, p, flag::CLIENTS, UPDATE_LIMIT);
         }
+        let orientation = self.initial_orientation(Some(push_dir), None);
         let mut idx = 0;
         for &p in r.to_destroy.iter().rev() {
             let s = updated[idx];
             idx += 1;
             self.affect_neighbors_after_removal(s, p, false);
             self.update_indirect_neighbour_shapes(s, p, flag::CLIENTS, UPDATE_LIMIT);
-            self.update_neighbors_at(p, self.block(s));
+            self.update_neighbors_toward(p, self.block(s), orientation);
         }
         for i in (0..r.to_push.len()).rev() {
             let b = self.block(updated[idx]);
             idx += 1;
-            self.update_neighbors_at(r.to_push[i], b);
+            self.update_neighbors_toward(r.to_push[i], b, orientation);
         }
         if extending {
-            self.update_neighbors_at(arm, self.p.t.piston_head);
+            self.update_neighbors_toward(arm, self.p.t.piston_head, orientation);
         }
         true
     }
@@ -427,7 +429,8 @@ impl Sim {
         if self.is(self.get(pos), self.p.t.moving_piston) {
             let new = if m.source { self.air() } else { self.update_from_neighbour_shapes(m.moved, pos) };
             self.set_block(pos, new, flag::ALL);
-            self.neighbor_changed(pos, self.block(new));
+            let orientation = self.initial_orientation(Some(m.push_dir()), None);
+            self.neighbor_changed(pos, self.block(new), orientation);
         }
     }
 
@@ -438,7 +441,7 @@ impl Sim {
         m.last_ticked = time;
         m.progress_o = m.progress;
         if m.progress_o >= 1.0 {
-            let moved = m.moved;
+            let (moved, push) = (m.moved, m.push_dir());
             self.bes.remove(pos);
             if self.is(self.get(pos), self.p.t.moving_piston) {
                 let mut new = self.update_from_neighbour_shapes(moved, pos);
@@ -450,7 +453,8 @@ impl Sim {
                         new = self.p.with_flag(new, P::Waterlogged, false);
                     }
                     self.set_block(pos, new, flag::ALL | flag::MOVE_BY_PISTON);
-                    self.neighbor_changed(pos, self.block(new));
+                    let orientation = self.initial_orientation(Some(push), None);
+                    self.neighbor_changed(pos, self.block(new), orientation);
                 }
             }
         } else {
@@ -478,10 +482,16 @@ impl Sim {
         self.head_fits_base(s, base) || (self.is(base, self.p.t.moving_piston) && self.p.dir(base, P::Facing) == f)
     }
 
-    pub(crate) fn head_neighbor_changed(&mut self, s: StateId, pos: Pos, block: u32) {
+    pub(crate) fn head_neighbor_changed(
+        &mut self,
+        s: StateId,
+        pos: Pos,
+        block: u32,
+        orientation: Option<Orientation>,
+    ) {
         if self.head_can_survive(s, pos) {
-            let f = self.p.dir(s, P::Facing);
-            self.neighbor_changed(pos.offset(f.opposite()), block);
+            let back = self.p.dir(s, P::Facing).opposite();
+            self.neighbor_changed(pos.offset(back), block, orientation.map(|o| o.with_front(back)));
         }
     }
 

@@ -237,7 +237,7 @@ impl Sim {
     pub(crate) fn rail_update_state(&mut self, s: StateId, pos: Pos, moved: bool) -> StateId {
         let s = self.rail_update_dir(s, pos, true);
         if self.p.kind(s) != Kind::Rail {
-            self.neighbor_changed_full(s, pos, self.block(s), moved);
+            self.neighbor_changed_full(s, pos, self.block(s), None, moved);
         }
         s
     }
@@ -375,7 +375,7 @@ impl Sim {
             // `updatePowerToConnected`.
             for c in shape_connections(pos, self.rail_shape(new)) {
                 let cs = self.get(c);
-                self.neighbor_changed_full(cs, c, self.block(cs), false);
+                self.neighbor_changed_full(cs, c, self.block(cs), None, false);
             }
             let b = self.block(s);
             self.update_neighbors_at(pos, b);

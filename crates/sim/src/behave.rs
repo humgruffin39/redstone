@@ -4,6 +4,7 @@
 use crate::Sim;
 use crate::blocks::{Kind, P};
 use crate::level::flag;
+use crate::orientation::Orientation;
 use crate::ticks::priority;
 use crate::vibration::{Context, GameEvent, Source};
 use rdk_core::data::{StateId, Support};
@@ -14,9 +15,16 @@ const HEAD_INSTRUMENTS: &[&str] =
     &["zombie", "skeleton", "creeper", "dragon", "wither_skeleton", "piglin", "custom_head"];
 
 impl Sim {
-    pub(crate) fn handle_neighbor_changed(&mut self, s: StateId, pos: Pos, block: u32, moved: bool) {
+    pub(crate) fn handle_neighbor_changed(
+        &mut self,
+        s: StateId,
+        pos: Pos,
+        block: u32,
+        orientation: Option<Orientation>,
+        moved: bool,
+    ) {
         match self.p.kind(s) {
-            Kind::Wire => self.wire_neighbor_changed(s, pos),
+            Kind::Wire => self.wire_neighbor_changed(s, pos, block, orientation),
             Kind::Repeater | Kind::Comparator => self.diode_neighbor_changed(s, pos),
             Kind::RedstoneTorch | Kind::RedstoneWallTorch => self.torch_neighbor_changed(s, pos),
             Kind::Lamp => {
@@ -30,7 +38,7 @@ impl Sim {
                 }
             }
             Kind::Piston => self.piston_check(s, pos),
-            Kind::PistonHead => self.head_neighbor_changed(s, pos, block),
+            Kind::PistonHead => self.head_neighbor_changed(s, pos, block, orientation),
             Kind::NoteBlock => {
                 let signal = self.has_neighbor_signal(pos);
                 if signal != self.p.flag(s, P::Powered) {
@@ -418,8 +426,10 @@ impl Sim {
     pub(crate) fn attached_notify(&mut self, s: StateId, pos: Pos) {
         let b = self.block(s);
         let front = self.attached_dir(s).opposite();
-        self.update_neighbors_at(pos, b);
-        self.update_neighbors_at(pos.offset(front), b);
+        let up = if front.is_horizontal() { Dir::Up } else { self.p.dir(s, P::Facing) };
+        let orientation = self.initial_orientation(Some(front), Some(up));
+        self.update_neighbors_toward(pos, b, orientation);
+        self.update_neighbors_toward(pos.offset(front), b, orientation);
     }
 
     /// `BasePressurePlateBlock.checkPressed`: counts what stands on the plate and follows it;

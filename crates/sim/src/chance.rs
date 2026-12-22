@@ -634,7 +634,7 @@ impl Sim {
         }
         let water = self.p.t.water;
         self.set_block(pos, self.p.default_of(water), flag::ALL);
-        self.neighbor_changed(pos, water);
+        self.neighbor_changed(pos, water, None);
         self.game_event_at(crate::vibration::GameEvent::BlockDestroy, pos, crate::vibration::Context::state(s));
     }
 

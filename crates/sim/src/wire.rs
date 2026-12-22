@@ -2,6 +2,7 @@
 
 use crate::blocks::{Kind, P};
 use crate::level::flag;
+use crate::orientation::Orientation;
 use crate::{Sim, Wires};
 use rdk_core::data::StateId;
 use rdk_core::{Dir, Pos};
@@ -75,6 +76,11 @@ impl Sim {
 
     pub(crate) fn wire_power(&self, s: StateId) -> i32 {
         if self.is(s, self.p.t.wire) { self.p.index(s, P::Power) as i32 } else { 0 }
+    }
+
+    /// `ExperimentalRedstoneWireEvaluator.isConnected`: whether the wire sends power that way.
+    pub(crate) fn wire_points(&self, s: StateId, d: Dir) -> bool {
+        if d.is_horizontal() { self.side(s, d).connected() } else { d == Dir::Down }
     }
 
     fn side(&self, s: StateId, d: Dir) -> Side {
@@ -233,9 +239,14 @@ impl Sim {
         }
     }
 
-    /// `RedstoneWireBlock.updatePowerStrength`; Alternate Current replaces it with nothing.
-    fn update_power_strength(&mut self, pos: Pos, s: StateId) {
+    /// `RedstoneWireBlock.updatePowerStrength`; Alternate Current replaces it with nothing,
+    /// whichever evaluator the world has.
+    fn update_power_strength(&mut self, pos: Pos, s: StateId, orientation: Option<Orientation>, shapes: bool) {
         if self.rules.wires == Wires::AlternateCurrent {
+            return;
+        }
+        if self.rules.redstone_experiments {
+            self.experimental_power_strength(pos, orientation, shapes);
             return;
         }
         let target = self.wire_target(pos);
@@ -254,7 +265,7 @@ impl Sim {
     /// `DefaultRedstoneWireEvaluator.calculateTargetStrength`; Lithium computes the same value.
     fn wire_target(&mut self, pos: Pos) -> i32 {
         let block = self.wire_block_signal(pos);
-        if block == 15 { 15 } else { block.max(self.incoming_wire_signal(pos)) }
+        if block == 15 { 15 } else { block.max(self.incoming_wire_signal(pos, |_, s| self.wire_power(s))) }
     }
 
     /// `RedstoneWireBlock.getBlockSignal`: the power from everything but wire.
@@ -265,17 +276,17 @@ impl Sim {
         s
     }
 
-    /// `RedstoneWireEvaluator.getIncomingWireSignal`.
-    fn incoming_wire_signal(&self, pos: Pos) -> i32 {
+    /// `RedstoneWireEvaluator.getIncomingWireSignal`, with the evaluator's `getWireSignal`.
+    pub(crate) fn incoming_wire_signal(&self, pos: Pos, power: impl Fn(Pos, StateId) -> i32) -> i32 {
         let mut ws = 0;
         for d in Dir::HORIZONTAL {
             let np = pos.offset(d);
             let ns = self.get(np);
-            ws = ws.max(self.wire_power(ns));
+            ws = ws.max(power(np, ns));
             if self.conductor_at(np) && !self.conductor_at(pos.above()) {
-                ws = ws.max(self.wire_power(self.get(np.above())));
+                ws = ws.max(power(np.above(), self.get(np.above())));
             } else if !self.conductor_at(np) {
-                ws = ws.max(self.wire_power(self.get(np.below())));
+                ws = ws.max(power(np.below(), self.get(np.below())));
             }
         }
         (ws - 1).max(0)
@@ -288,7 +299,7 @@ impl Sim {
         if self.rules.wires == Wires::AlternateCurrent {
             self.ac_wire_added(pos, s);
         } else {
-            self.update_power_strength(pos, s);
+            self.update_power_strength(pos, s, None, true);
         }
         for d in [Dir::Up, Dir::Down] {
             self.update_neighbors_at(pos.offset(d), self.p.t.wire);
@@ -306,7 +317,7 @@ impl Sim {
         if self.rules.wires == Wires::AlternateCurrent {
             self.ac_wire_removed(pos, s);
         } else {
-            self.update_power_strength(pos, s);
+            self.update_power_strength(pos, s, None, false);
         }
         self.update_neighbors_of_neighboring_wires(pos);
     }
@@ -335,12 +346,22 @@ impl Sim {
         }
     }
 
-    pub(crate) fn wire_neighbor_changed(&mut self, s: StateId, pos: Pos) {
+    pub(crate) fn wire_neighbor_changed(
+        &mut self,
+        s: StateId,
+        pos: Pos,
+        block: u32,
+        orientation: Option<Orientation>,
+    ) {
         if self.rules.wires == Wires::AlternateCurrent && self.ac_wire_updated(pos, s) {
             return;
         }
+        // The experimental evaluator has settled the whole run, so wire tells wire nothing.
+        if block == self.p.t.wire && self.rules.redstone_experiments {
+            return;
+        }
         if self.wire_can_survive(pos) {
-            self.update_power_strength(pos, s);
+            self.update_power_strength(pos, s, orientation, false);
         } else {
             self.drop_at(pos, s);
             self.remove_block(pos, false);
@@ -358,10 +379,13 @@ impl Sim {
             return false;
         }
         self.set_block(pos, new, flag::ALL);
+        // `updatesOnShapeChange`.
+        let orientation = self.initial_orientation(None, Some(Dir::Up));
         for d in Dir::HORIZONTAL {
             let rel = pos.offset(d);
             if self.side(s, d).connected() != self.side(new, d).connected() && self.conductor_at(rel) {
-                self.update_neighbors_except(rel, self.p.t.wire, d.opposite());
+                let toward = orientation.map(|o| o.with_front(d));
+                self.update_neighbors_except(rel, self.p.t.wire, d.opposite(), toward);
             }
         }
         true

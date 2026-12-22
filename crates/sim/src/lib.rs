@@ -36,6 +36,7 @@ mod dispense;
 mod dispense_behaviors;
 mod enchant;
 mod entity;
+mod experimental_wire;
 mod explosion;
 mod falling;
 mod fire;
@@ -83,6 +84,7 @@ mod merchant;
 mod minecart;
 mod mining;
 pub mod maps;
+mod orientation;
 mod outline;
 pub mod mob;
 mod piston;
@@ -250,6 +252,10 @@ pub enum Wires {
 #[derive(Clone, Debug, Serialize)]
 pub struct Rules {
     pub wires: Wires,
+    /// The feature flag `redstone_experiments`: neighbour updates carry a direction, and wire
+    /// that is [`Wires::Vanilla`] runs the game's `ExperimentalRedstoneWireEvaluator`. A mod's own
+    /// wire stays in place of either evaluator.
+    pub redstone_experiments: bool,
     /// Josanism's door sync: using a door, trapdoor or fence gate also moves its twin.
     pub double_doors: bool,
     /// How many blocks above a piston or dispenser can power it (Carpet `quasiConnectivity`).
@@ -311,6 +317,7 @@ impl Default for Rules {
     fn default() -> Rules {
         Rules {
             wires: Wires::Vanilla,
+            redstone_experiments: false,
             double_doors: false,
             quasi_connectivity: 1,
             push_limit: 12,
@@ -371,6 +378,7 @@ impl Rules {
         let num = |name: &str, or: u32| carpet(name).and_then(|v| v.parse().ok()).unwrap_or(or);
         Rules {
             wires: if data.has_mod("alternate-current") { Wires::AlternateCurrent } else { Wires::Vanilla },
+            redstone_experiments: data.redstone_experiments,
             double_doors: data.has_mod("josanism")
                 && s.option("josanism", "doubleDoors").and_then(|v| v.as_bool()).unwrap_or(true),
             quasi_connectivity: num("quasiConnectivity", d.quasi_connectivity),
@@ -410,8 +418,9 @@ impl Rules {
                 (v != safe).then(|| format!("Carpet rule {name} = {v}"))
             })
             .collect();
-        if data.redstone_experiments {
-            out.push("the redstone experiment is on".to_string());
+        // What Alternate Current does with an update's direction is not copied.
+        if data.redstone_experiments && data.has_mod("alternate-current") {
+            out.push("the redstone experiment is on with Alternate Current".to_string());
         }
         out
     }
@@ -431,6 +440,9 @@ pub(crate) struct Updater {
     pub stack: Vec<(level::Update, causes::Ctx)>,
     pub added: Vec<(level::Update, causes::Ctx)>,
     pub count: u32,
+    /// Every `neighborChanged` run, for tests: where, from which block, and its orientation.
+    #[cfg(test)]
+    pub heard: Vec<(Pos, u32, Option<orientation::Orientation>)>,
 }
 
 /// One simulated world.

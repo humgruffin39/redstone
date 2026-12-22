@@ -126,13 +126,15 @@ impl Sim {
         self.is_diode(os) && self.facing(os) != d
     }
 
-    /// `DiodeBlock.updateNeighborsInFront`.
+    /// `DiodeBlock.updateNeighborsInFront`, and `ObserverBlock`'s, which sets no `up`.
     pub(crate) fn update_neighbors_in_front(&mut self, pos: Pos, s: StateId) {
         let dir = self.facing(s);
         let front = pos.offset(dir.opposite());
         let b = self.block(s);
-        self.neighbor_changed(front, b);
-        self.update_neighbors_except(front, b, dir);
+        let up = (self.p.kind(s) != Kind::Observer).then_some(Dir::Up);
+        let orientation = self.initial_orientation(Some(dir.opposite()), up);
+        self.neighbor_changed(front, b, orientation);
+        self.update_neighbors_except(front, b, dir, orientation);
     }
 
     pub(crate) fn diode_tick(&mut self, s: StateId, pos: Pos) {
@@ -261,8 +263,11 @@ impl Sim {
     }
 
     pub(crate) fn torch_notify(&mut self, s: StateId, pos: Pos) {
+        // `randomOrientation`, which `RedstoneWallTorchBlock` overrides.
+        let front = (self.p.kind(s) == Kind::RedstoneWallTorch).then(|| self.facing(s).opposite());
+        let orientation = self.initial_orientation(front, Some(Dir::Up));
         for d in Dir::ALL {
-            self.update_neighbors_at(pos.offset(d), self.block(s));
+            self.update_neighbors_toward(pos.offset(d), self.block(s), orientation.map(|o| o.with_front(d)));
         }
     }
 
