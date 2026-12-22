@@ -425,10 +425,8 @@ impl Sim {
                 if matches!(self.entities[j].kind, EntityKind::Item { .. }) {
                     damage = 3;
                 }
-                // `pullEntity`, where `canSimulateMovement`: a player, or what one steers, is
-                // moved by its client.
-                let steered = self.is_mob(j) && self.mob_kind(j).controlling_player(self, j).is_some();
-                if !self.is_player(j) && !steered {
+                // `pullEntity`.
+                if self.can_simulate_movement(j) {
                     self.entities[j].vel = add(self.entities[j].vel, scale(to, 0.1));
                 }
             }

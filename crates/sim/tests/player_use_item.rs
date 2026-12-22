@@ -505,6 +505,24 @@ fn a_bobber_hooks_a_mob_and_pulls_it() {
     assert_eq!(damage_value(t.sim.player_inventory(t.player)[0].as_ref().unwrap()), 5);
 }
 
+/// `Player.getMoveSimulationType` is `AUTHORITATIVE_SIDE_AND_SERVER`, so `pullEntity` pulls a player.
+#[test]
+fn a_bobber_pulls_a_player() {
+    let mut t = T::new(false);
+    t.sim.set_player_rotation(t.player, -90.0, 10.0);
+    let other = t.sim.add_player([4.5, 1.0, 0.5], &PlayerOptions::default());
+    t.give(0, "fishing_rod", 1);
+    t.use_item();
+    t.ticks(20);
+    let (uid, hook) = t.sim.fishing_hook(t.player).expect("a bobber");
+    assert_eq!(hook.hooked(), Some(other));
+    let of = |t: &T, id: u64| t.sim.entities().iter().find(|e| e.uid == id).map(|e| (e.pos, e.vel)).unwrap();
+    let (bobber, before) = (of(&t, uid).0, of(&t, other).1);
+    t.use_item();
+    let pulled = of(&t, other).1[0] - before[0];
+    assert!((pulled - (0.5 - bobber[0]) * 0.1).abs() < 1.0e-9, "{pulled}");
+}
+
 /// `shouldStopFishing`: the bobber goes when no hand holds a rod.
 #[test]
 fn a_bobber_goes_when_the_rod_is_put_away() {
