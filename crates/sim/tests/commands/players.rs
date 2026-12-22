@@ -164,3 +164,32 @@ fn spreadplayers_puts_entities_apart_on_safe_ground() {
     let low = failed(&format!("commands.spreadplayers.failed.invalid.height: -65 {}", -64));
     assert_eq!(run(&mut s, "spreadplayers 0 0 1 5 under -65 false @e[type=armor_stand]"), low);
 }
+
+/// `ServerPlayer.giveExperiencePoints`: the total is an int that goes round before `Mth.clamp`.
+#[test]
+fn the_total_experience_goes_round() {
+    let mut s = sim();
+    let p = s.add_player([0.5, 1.0, 5.5], &PlayerOptions::default());
+    ok(&mut s, "xp add @a 2147483647");
+    assert_eq!(s.player_experience(p).unwrap().total, i32::MAX);
+    ok(&mut s, "xp add @a 1");
+    assert_eq!(s.player_experience(p).unwrap().total, 0);
+}
+
+/// `SpreadPlayersCommand.spreadPlayers` adds the range to the centre as floats: 16777217 is none.
+#[test]
+fn spreadplayers_reckons_its_bounds_in_floats() {
+    let mut s = sim();
+    for x in 16777214..=16777218 {
+        for z in -2..=1 {
+            put(&mut s, (x, 0, z), "stone");
+        }
+    }
+    for _ in 0..12 {
+        ok(&mut s, "summon armor_stand 5 1 5");
+    }
+    ok(&mut s, "spreadplayers 16777216 0 0 1 false @e[type=armor_stand]");
+    for e in s.entities() {
+        assert_eq!(e.pos[0], 16777215.5);
+    }
+}

@@ -375,6 +375,7 @@ impl Sim {
         p.flying = spectator || creative && (p.flying || was_spectator);
         let flying = p.flying;
         if spectator {
+            self.player_remove_shoulder_entities(i);
             self.entity_stop_riding(i);
             self.mob_stop_using_item(i);
             for slot in Slot::ALL {

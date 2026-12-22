@@ -91,7 +91,8 @@ impl Experience {
     pub fn give_points(&mut self, i: i32) {
         self.score = self.score.wrapping_add(i);
         self.progress += i as f32 / self.needed_for_next_level() as f32;
-        self.total = (self.total as i64 + i as i64).clamp(0, i32::MAX as i64) as i32;
+        // `Mth.clamp` of a sum that has already gone round.
+        self.total = self.total.wrapping_add(i).max(0);
         while self.progress < 0.0 {
             let remaining = self.progress * self.needed_for_next_level() as f32;
             if self.level > 0 {

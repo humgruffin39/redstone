@@ -306,7 +306,7 @@ impl Path {
         }
         // The game fails on a path of no nodes, as two spaces in a row give.
         if self.nodes.is_empty() {
-            return Err(CommandError::failed("command.failed"));
+            return Err(CommandError::failed(super::execution::CRASH));
         }
         let mut deepest = 0;
         descend(self, 0, create, tag, &mut deepest, last)?;

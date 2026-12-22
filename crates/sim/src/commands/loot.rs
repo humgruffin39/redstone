@@ -220,7 +220,7 @@ fn drop(sim: &mut Sim, c: &Context, output: Output, drops: Vec<Stack>) -> Parsed
             for k in 0..count {
                 // The game fails with an exception of its own past the last slot.
                 if first + k >= size {
-                    return Err(CommandError::failed("command.failed"));
+                    return Err(CommandError::failed(super::execution::CRASH));
                 }
                 let at = (first + k) as usize;
                 let st = drops.get(k as usize).cloned().unwrap_or_else(empty);

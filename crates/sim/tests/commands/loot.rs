@@ -189,3 +189,21 @@ fn item_modifiers_go_by_id() {
     let unknown = "argument.resource_or_id.no_such_element: a:b item_modifier";
     assert_eq!(syntax(&mut s, "item modify block 3 1 3 container.0 a:b"), unknown);
 }
+
+/// `Codec.BOOL` takes any number, and a number's codec a byte.
+#[test]
+fn written_modifiers_take_any_kind_of_number() {
+    let mut s = sim();
+    put(&mut s, (3, 1, 3), "chest");
+    let give = |s: &mut Sim, modifier: &str| {
+        ok(s, "item replace block 3 1 3 container.0 with stone 2");
+        ok(s, &format!("item modify block 3 1 3 container.0 {modifier}"));
+        slots(s)[0].2
+    };
+    assert_eq!(give(&mut s, "{type:set_count,count:1b}"), 1);
+    assert_eq!(give(&mut s, "{type:set_count,count:3,add:1}"), 5);
+    assert_eq!(give(&mut s, "{type:set_count,count:3,add:0}"), 3);
+    ok(&mut s, "item modify block 3 1 3 container.0 {type:set_custom_data,tag:{a:1b,b:2s,c:1}}");
+    let held = "execute if data block 3 1 3 Items[{components:{'minecraft:custom_data':{a:1b,b:2s,c:1}}}]";
+    assert_eq!(run(&mut s, held), None);
+}

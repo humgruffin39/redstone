@@ -41,14 +41,21 @@ pub(super) enum Action {
     Fallthrough,
     /// `IsolatedCall` of `ExecuteCommand.scheduleFunctionConditionsAndTest`.
     Isolated { functions: Arc<Vec<Arc<Vec<Line>>>>, source: Source, returns: Arc<Vec<Callback>> },
-    /// `BuildContexts.Continuation` for the sources whose test in `kept` held.
-    Kept { stages: Arc<Vec<Context>>, at: usize, original: Source, kept: Vec<(Source, Total)>, expected: bool, modifiers: Modifiers },
+    /// `BuildContexts.Continuation` for the sources in `kept`, each once for every result that
+    /// passes the test.
+    Kept { stages: Arc<Vec<Context>>, at: usize, original: Source, kept: Vec<(Source, Results)>, expected: bool, modifiers: Modifiers },
     /// The last task of `FunctionCommand.queueFunctionsNoReturn`: tells the sum if anything returned.
     Sum { sum: Total, callbacks: Vec<Callback> },
 }
 
 /// The sum of what functions returned, once any has.
 pub(crate) type Total = Arc<Mutex<Option<i32>>>;
+
+/// Everything functions returned, in order.
+pub(crate) type Results = Arc<Mutex<Vec<i32>>>;
+
+/// What `Commands.performCommand` says of an exception that is no command's error.
+pub(super) const CRASH: &str = "command.failed";
 
 struct Entry {
     frame: Frame,
@@ -61,6 +68,8 @@ pub(crate) struct Execution {
     fork_limit: usize,
     queue: VecDeque<Entry>,
     added: Vec<Entry>,
+    /// Whether an exception other than a command's own error ended the run, which nothing hears.
+    crashed: bool,
     /// What went wrong, in order; an error in a forked command is not told, as in the game.
     pub(crate) errors: Vec<CommandError>,
 }
@@ -74,6 +83,7 @@ impl Execution {
             fork_limit: rule("max_command_forks").max(0) as usize,
             queue: VecDeque::new(),
             added: Vec::new(),
+            crashed: false,
             errors: Vec::new(),
         }
     }
@@ -94,6 +104,9 @@ impl Execution {
         while self.quota > 0 {
             let Some(Entry { frame, action }) = self.queue.pop_front() else { return };
             self.act(sim, &frame, action);
+            if self.crashed {
+                return;
+            }
             // `pushNewCommands`: what was added runs before the rest, in the order it was added.
             for entry in self.added.drain(..).rev() {
                 self.queue.push_front(entry);
@@ -119,8 +132,11 @@ impl Execution {
                 self.build(sim, frame, stages, at, original, sources, modifiers);
             }
             Action::Kept { stages, at, original, kept, expected, modifiers } => {
-                let held = |test: &Total| test.lock().unwrap().is_some_and(|n| (n != 0) == expected);
-                let sources = kept.into_iter().filter(|(_, test)| held(test)).map(|(s, _)| s).collect();
+                let mut sources = Vec::new();
+                for (source, results) in kept {
+                    let passed = results.lock().unwrap().iter().filter(|&&n| (n != 0) == expected).count();
+                    sources.extend(std::iter::repeat_n(source, passed));
+                }
                 self.build(sim, frame, stages, at, original, sources, modifiers);
             }
             Action::Execute { stages, sources, next, forked } => {
@@ -169,9 +185,15 @@ impl Execution {
     /// `handleError`: a forked command keeps its failures to itself, but never what the
     /// simulator cannot do.
     pub(super) fn fail(&mut self, error: CommandError, forked: bool) {
-        if !forked || error.kind == ErrorKind::Unsupported {
+        self.crashed |= error.message == CRASH;
+        if !forked || self.crashed || error.kind == ErrorKind::Unsupported {
             self.errors.push(error);
         }
+    }
+
+    /// Whether the run ended, with all that was queued.
+    pub(super) fn crashed(&self) -> bool {
+        self.crashed
     }
 
     /// `BuildContexts.execute`: every stage but the last turns the sources into others.
@@ -224,7 +246,7 @@ impl Execution {
                     }
                     Err(e) => {
                         self.fail(e, forked);
-                        if !forked {
+                        if !forked || self.crashed {
                             return;
                         }
                     }
@@ -242,6 +264,9 @@ impl Execution {
         if let Some(special) = last.special {
             for source in sources {
                 functions::run_special(self, sim, frame, &last.with_source(source), special, modifiers);
+                if self.crashed {
+                    return;
+                }
             }
             return;
         }
@@ -262,9 +287,11 @@ impl Execution {
         sim.forget_scores_of_the_dead();
         let result = run(sim, &stage.with_source(source.clone()));
         let told = result.as_ref().map_or((false, 0), |&n| (true, n));
-        tell(sim, &source.callbacks, told.0, told.1);
         if let Err(e) = result {
             self.fail(e, forked);
+        }
+        if !self.crashed {
+            tell(sim, &source.callbacks, told.0, told.1);
         }
     }
 }

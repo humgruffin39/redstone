@@ -255,3 +255,35 @@ fn swings_and_seeds() {
     assert_eq!(result(&mut s, "seed"), 5);
     assert_eq!(told(&s), 3);
 }
+
+/// `ClickEvent.CODEC` and `HoverEvent.CODEC`: each action with what it needs.
+#[test]
+fn events_in_texts_are_checked() {
+    let (mut s, _, _) = two();
+    let click = |e: &str| format!("tellraw @a {{text:'a',click_event:{e}}}");
+    let hover = |e: &str| format!("tellraw @a {{text:'a',hover_event:{e}}}");
+    for good in [
+        click("{action:open_url,url:'https://a.b/c'}"),
+        click("{action:run_command,command:'say a'}"),
+        click("{action:change_page,page:1b}"),
+        click("{action:custom,id:'a:b'}"),
+        hover("{action:show_text,value:{text:b}}"),
+        hover("{action:show_item,id:stone,count:3}"),
+        hover("{action:show_entity,id:pig,uuid:[I;1,2,3,4]}"),
+        hover("{action:show_entity,id:pig,uuid:'0-0-0-0-1',name:b}"),
+    ] {
+        assert_eq!(result(&mut s, &good), 2, "{good}");
+    }
+    for bad in [
+        click("{action:open_url,url:'file:///a'}"),
+        click("{action:open_file,path:a}"),
+        click("{action:run_command,value:'say a'}"),
+        click("{action:change_page,page:0}"),
+        click("{action:nothing}"),
+        hover("{action:show_text}"),
+        hover("{action:show_item,id:nothing}"),
+        hover("{action:show_entity,id:pig}"),
+    ] {
+        assert_eq!(run(&mut s, &bad).map(|e| e.0), Some(ErrorKind::Syntax), "{bad}");
+    }
+}

@@ -317,7 +317,7 @@ impl Place {
 /// between two if it takes too long.
 fn spread(sim: &Sim, random: &mut LegacyRandom, places: &mut [Place], a: &Area, apart: f64, most: i32) -> Result<(), f64> {
     let mut least = 0.0;
-    for _ in 0..10000 {
+    for round in 1..=10000 {
         let mut again = false;
         least = f32::MAX as f64;
         for i in 0..places.len() {
@@ -355,7 +355,8 @@ fn spread(sim: &Sim, random: &mut LegacyRandom, places: &mut [Place], a: &Area, 
                 }
             }
         }
-        if !again {
+        // The game counts the last round as a failure whatever came of it.
+        if !again && round < 10000 {
             return Ok(());
         }
     }
@@ -393,7 +394,12 @@ fn spread_players(sim: &mut Sim, c: &Context, most: i32) -> Parsed<i32> {
         place_of.push(at);
     }
     let count = if by_team { groups.len() } else { targets.len() };
-    let area = Area { min: Place { x: x - range, z: z - range }, max: Place { x: x + range, z: z + range } };
+    // The bounds are sums of floats.
+    let side = |at: f64, by: f64| (at as f32 + by as f32) as f64;
+    let area = Area {
+        min: Place { x: side(x, -range), z: side(z, -range) },
+        max: Place { x: side(x, range), z: side(z, range) },
+    };
     let mut places: Vec<Place> = (0..count).map(|_| Place::random(&mut random, &area)).collect();
     if let Err(least) = spread(sim, &mut random, &mut places, &area, apart, most) {
         let what = if by_team { "teams" } else { "entities" };

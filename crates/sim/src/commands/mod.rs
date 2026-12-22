@@ -74,7 +74,7 @@ fn commands() -> &'static tree::Tree {
 /// The game's commands that a command block may run and the simulator cannot.
 const UNSUPPORTED: &[&str] = &[
     "advancement", "compute", "datapack", "fetchprofile", "fillbiome", "help", "posteffect",
-    "recipe", "reload", "serverpack", "spectate", "stopwatch", "waypoint",
+    "recipe", "reload", "serverpack", "spectate", "stopwatch", "test", "waypoint",
 ];
 
 impl Sim {
@@ -83,6 +83,7 @@ impl Sim {
     pub(crate) fn perform_prefixed_command(&mut self, command: &str, source: Source) -> Vec<CommandError> {
         let text = command.strip_prefix('/').unwrap_or(command);
         let at = source.noted_at;
+        self.note_last_output(at, text);
         let errors = match commands().parse(self, text, &source) {
             Ok(stages) => {
                 let mut run = execution::Execution::new(self);
@@ -93,6 +94,13 @@ impl Sim {
         };
         self.note_errors(at, command, &errors);
         errors
+    }
+
+    /// Notes a command that may ask what a command block last said, which holds the time of day.
+    fn note_last_output(&mut self, at: Pos, text: &str) {
+        if text.contains("LastOutput") {
+            self.note(at, "the simulator does not keep the `LastOutput` of command blocks");
+        }
     }
 
     /// Notes what the simulator cannot do or read of a command.

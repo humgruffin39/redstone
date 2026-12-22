@@ -89,8 +89,37 @@ enum Checked {
     Unknown,
 }
 
-/// NBT as the JSON the loot code reads: a byte of 0 or 1 is what `false` and `true` come to.
-pub(super) fn to_json(v: &Nbt) -> Json {
+/// The fields of modifiers, predicates and tables that their codecs read with `Codec.BOOL`.
+const FLAGS: &[&str] = &[
+    "active", "add", "ambient", "append", "backward", "blocked", "bold", "can_see_sky", "expand", "expected", "flags",
+    "forward", "has_raid", "has_trail", "has_twinkle", "in_open_water", "include_additional_cost_component", "is_baby",
+    "is_captain", "is_direct", "is_fall_flying", "is_flying", "is_in_water", "is_on_fire", "is_on_ground",
+    "is_sneaking", "is_sprinting", "is_swimming", "italic", "jump", "left", "obfuscated", "only_compatible",
+    "raining", "replace", "resolved", "right", "sheared", "skip_existing_chunks", "smokey", "sneak", "sprint",
+    "strikethrough", "thundering", "toggles", "trail", "twinkle", "underlined", "use_input_count", "visible",
+];
+
+/// The value of the field `key` as the JSON the loot code reads: a codec takes any number for a
+/// flag, and a byte for any number. A tag that is only NBT goes as its text, which keeps its types.
+fn to_json(key: &str, v: &Nbt) -> Json {
+    let key = short(key);
+    match v {
+        Nbt::List(l) => l.iter().map(|v| to_json(key, v)).collect(),
+        Nbt::Compound(_) if matches!(key, "tag" | "nbt" | "custom_data") => Json::from(to_snbt(v)),
+        Nbt::Compound(_) if key == "components" => plain_json(v),
+        Nbt::Compound(m) => {
+            let of = |k: &str, v: &Nbt| to_json(if key == "toggles" { key } else { k }, v);
+            Json::Object(m.iter().map(|(k, v)| (k.clone(), of(k, v))).collect())
+        }
+        Nbt::String(_) | Nbt::ByteArray(_) | Nbt::IntArray(_) | Nbt::LongArray(_) => plain_json(v),
+        number if FLAGS.contains(&key) => Json::from(crate::sign::nbt_flag(number)),
+        Nbt::Byte(n) => Json::from(*n),
+        number => plain_json(number),
+    }
+}
+
+/// NBT as JSON whose fields are not known here: a byte of 0 or 1 is what `false` and `true` come to.
+fn plain_json(v: &Nbt) -> Json {
     match v {
         Nbt::Byte(b @ 0..=1) => Json::from(*b == 1),
         Nbt::Byte(n) => Json::from(*n),
@@ -100,8 +129,8 @@ pub(super) fn to_json(v: &Nbt) -> Json {
         Nbt::Float(n) => Json::from(*n),
         Nbt::Double(n) => Json::from(*n),
         Nbt::String(s) => Json::from(s.as_str()),
-        Nbt::List(l) => l.iter().map(to_json).collect(),
-        Nbt::Compound(m) => Json::Object(m.iter().map(|(k, v)| (k.clone(), to_json(v))).collect()),
+        Nbt::List(l) => l.iter().map(plain_json).collect(),
+        Nbt::Compound(m) => Json::Object(m.iter().map(|(k, v)| (k.clone(), plain_json(v))).collect()),
         Nbt::ByteArray(l) => l.iter().map(|n| Json::from(*n)).collect(),
         Nbt::IntArray(l) => l.iter().map(|n| Json::from(*n)).collect(),
         Nbt::LongArray(l) => l.iter().map(|n| Json::from(*n)).collect(),
@@ -531,7 +560,7 @@ impl Test {
             return Err(r.error_at(start, format!("arguments.item.predicate.malformed: {id}")));
         }
         // Any other component is only asked to be there.
-        Ok(if PREDICATES.contains(&name) { Test::Matches(id.clone(), to_json(&value)) } else { Test::Has(id) })
+        Ok(if PREDICATES.contains(&name) { Test::Matches(id.clone(), to_json(&id, &value)) } else { Test::Has(id) })
     }
 }
 
@@ -570,7 +599,7 @@ pub(super) fn element(c: &Context, name: &str) -> Option<Json> {
     match c.arg(name)? {
         Value::Text(id) => Some(Json::String(id.clone())),
         Value::Nbt(tag) => {
-            let mut element = to_json(tag);
+            let mut element = if name == "feature" { plain_json(tag) } else { to_json("", tag) };
             full_ids(&mut element);
             Some(element)
         }

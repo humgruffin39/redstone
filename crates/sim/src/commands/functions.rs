@@ -137,10 +137,30 @@ impl Functions {
         before - self.events.len()
     }
 
-    /// The functions of a tag that are there.
+    /// `ServerFunctionLibrary.getTag`: none for a tag that `TagLoader` could not build.
     fn tagged(&self, tag: &str) -> Vec<(String, Arc<Function>)> {
-        let ids = self.tags.get(tag).into_iter().flatten();
-        ids.filter_map(|id| Some((id.clone(), self.by_id.get(id)?.clone()))).collect()
+        let mut found = Vec::new();
+        if self.build_tag(tag, &mut Vec::new(), &mut found) { found } else { Vec::new() }
+    }
+
+    /// `TagLoader.tryBuildTag`: each function once; false where one, or a tag, is missing.
+    fn build_tag<'a>(&'a self, tag: &'a str, within: &mut Vec<&'a str>, found: &mut Vec<(String, Arc<Function>)>) -> bool {
+        let Some(ids) = self.tags.get(tag).filter(|_| !within.contains(&tag)) else { return false };
+        within.push(tag);
+        for id in ids {
+            if let Some(inner) = id.strip_prefix('#') {
+                if !self.build_tag(inner, within, found) {
+                    return false;
+                }
+                continue;
+            }
+            let Some(function) = self.by_id.get(id) else { return false };
+            if !found.iter().any(|f| f.0 == *id) {
+                found.push((id.clone(), function.clone()));
+            }
+        }
+        within.pop();
+        true
     }
 }
 
@@ -242,6 +262,7 @@ impl Sim {
     pub fn add_function(&mut self, id: &str, text: &str) -> Result<(), String> {
         let trim = |line: &str| line.trim_matches(|c: char| c <= ' ').to_string();
         let source = self.server_source();
+        self.note_last_output(source.noted_at, text);
         let mut lines = text.lines().enumerate();
         let (mut entries, mut names, mut is_macro) = (Vec::new(), Vec::new(), false);
         while let Some((at, line)) = lines.next() {
@@ -277,7 +298,8 @@ impl Sim {
         Ok(())
     }
 
-    /// Adds a tag of functions, both named `namespace:path`. `minecraft:tick` runs every tick and
+    /// Adds a tag of functions and `#tags`, all named `namespace:path`; the game does not load it
+    /// if one of them is missing. `minecraft:tick` runs every tick and
     /// `minecraft:load` in the next one.
     pub fn add_function_tag(&mut self, id: &str, functions: &[&str]) {
         self.functions.tags.insert(id.to_string(), functions.iter().map(|f| f.to_string()).collect());
@@ -365,7 +387,9 @@ pub(super) fn run_special(
         Special::Function(arguments) => {
             if let Err(e) = call_functions(run, sim, frame, c, arguments, modifiers) {
                 run.fail(e, modifiers.forked);
-                tell(sim, &c.source.callbacks, false, 0);
+                if !run.crashed() {
+                    tell(sim, &c.source.callbacks, false, 0);
+                }
             }
         }
         Special::ReturnValue | Special::ReturnFail => {
@@ -473,8 +497,8 @@ pub(super) fn test_functions(
     let ready = Arc::new(ready);
     let mut kept = Vec::new();
     for source in sources {
-        let test = Arc::new(Mutex::new(None));
-        let returns = Arc::new(vec![Callback::Sum(test.clone())]);
+        let test = Arc::new(Mutex::new(Vec::new()));
+        let returns = Arc::new(vec![Callback::Each(test.clone())]);
         run.queue_next(frame, Action::Isolated { functions: ready.clone(), source: function_source(&source), returns });
         kept.push((source, test));
     }

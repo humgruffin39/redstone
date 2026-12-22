@@ -86,14 +86,22 @@ fn return_gives_a_command_its_result() {
 #[test]
 fn a_tag_runs_its_functions_and_adds_up_what_they_return() {
     let mut s = world(&[("a:two", "return 2"), ("a:three", "return 3"), ("a:none", ADD)]);
-    s.add_function_tag("a:all", &["a:two", "a:none", "a:gone", "a:three"]);
-    s.add_function_tag("a:empty", &["a:gone"]);
+    s.add_function_tag("a:all", &["a:two", "a:none", "a:two", "#a:inner"]);
+    s.add_function_tag("a:inner", &["a:three"]);
+    s.add_function_tag("a:empty", &[]);
     assert_eq!(told_by(&mut s, "function #a:all"), (1, 5));
     // With `return run` the first to return ends it.
     s.add_function("a:first", "return run function #a:all").unwrap();
     assert_eq!(told_by(&mut s, "function a:first"), (1, 2));
     assert_eq!(n(&s), 1);
     assert_eq!(run(&mut s, "function #a:empty"), failed("commands.function.scheduled.no_functions: #a:empty"));
+    // `TagLoader.tryBuildTag` gives up a tag that lacks one of its functions or tags.
+    s.add_function_tag("a:lacks", &["a:two", "a:gone"]);
+    s.add_function_tag("a:outer", &["a:two", "#a:lacks"]);
+    for tag in ["a:lacks", "a:outer"] {
+        let none = failed(&format!("commands.function.scheduled.no_functions: #{tag}"));
+        assert_eq!(run(&mut s, &format!("function #{tag}")), none);
+    }
     // The game would know what the simulator was not given, so it says so.
     let (kind, _) = run(&mut s, "function a:unknown").unwrap();
     assert_eq!(kind, ErrorKind::Unsupported);
@@ -170,6 +178,14 @@ fn a_condition_asks_what_functions_return() {
     ok(&mut s, "scoreboard players set n o 0");
     run(&mut s, &format!("execute as @e[type=pig] if function a:pig run {ADD}"));
     assert_eq!(n(&s), 2);
+    // Every result is tested, and the source goes on once for each that passes.
+    s.add_function("a:each", "execute as @e[type=pig] run return 1").unwrap();
+    s.add_function("a:mixed", "execute as @e[type=pig,tag=t] run return 1\nreturn -2").unwrap();
+    for (test, times) in [("if function a:each", 3), ("unless function a:each", 0), ("if function a:mixed", 2)] {
+        ok(&mut s, "scoreboard players set n o 0");
+        run(&mut s, &format!("execute {test} run {ADD}"));
+        assert_eq!(n(&s), times, "{test}");
+    }
     // It is a condition only, not a command.
     assert_eq!(run(&mut s, "execute if function a:yes").map(|e| e.0), Some(ErrorKind::Syntax));
 }
@@ -225,4 +241,23 @@ fn functions_stop_at_the_most_commands() {
     ok(&mut s, "function a:loop");
     // Each round costs one for the call and one for the line.
     assert_eq!(n(&s), 5);
+}
+
+/// An exception that is no `CommandSyntaxException` leaves `runCommandQueue`, with all it holds.
+#[test]
+fn a_crash_ends_all_that_is_queued() {
+    let table = r#"{pools:[{rolls:1,entries:[{type:"item",name:"stone"}]}]}"#;
+    let crash = format!("execute store success score n o run loot replace block 3 1 3 container.26 2 loot {table}");
+    let mut s = world(&[("a:crash", &format!("{ADD}\n{ADD}\n{crash}\n{ADD}"))]);
+    put(&mut s, (3, 1, 3), "chest");
+    assert_eq!(run(&mut s, "function a:crash"), failed("command.failed"));
+    assert_eq!(n(&s), 2);
+}
+
+#[test]
+fn asking_for_the_last_output_is_noted() {
+    let mut s = sim();
+    put(&mut s, (3, 1, 3), "command_block");
+    run(&mut s, "data get block 3 1 3 LastOutput");
+    assert!(s.notes().iter().any(|n| n.what.contains("LastOutput")));
 }
