@@ -483,7 +483,7 @@ impl Sim {
         if self.player_state(i).is_some_and(|p| p.container_menu.is_some()) {
             self.close_container(i);
         }
-        let from = Stance { vel: self.known_movement(i), ..self.stance(i) };
+        let from = self.stance(i);
         // `Entity.setRemoved`: what rides it gets off.
         for uid in self.entities[i].passengers.clone() {
             if let Some(p) = self.index_of(uid) {
@@ -572,10 +572,10 @@ impl Sim {
         self.entities[i].moved_to = Some(to);
     }
 
-    /// `PositionMoveRotation.of(entity)`, with the movement of an entity no player steers.
+    /// `PositionMoveRotation.of(entity)`.
     fn stance(&self, i: usize) -> Stance {
         let e = &self.entities[i];
-        Stance { pos: e.pos, vel: e.vel, y_rot: self.entity_y_rot(i), x_rot: self.entity_rot(i).1 }
+        Stance { pos: e.pos, vel: self.known_movement(i), y_rot: self.entity_y_rot(i), x_rot: self.entity_rot(i).1 }
     }
 }
 

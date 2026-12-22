@@ -28,10 +28,11 @@ fn ok(s: &mut Sim, command: &str) {
 fn teleport_keeps_what_is_relative() {
     let mut s = sim();
     ok(&mut s, "summon minecart 5.0 5 5.0 {Tags:[a],NoGravity:1b,Motion:[0.5,0.25,-0.5],Rotation:[30f,0f]}");
-    // Only relative axes keep their movement, and upwards none is kept.
+    // Only relative axes keep their movement, and upwards none is kept. What a minecart is known
+    // to move by is at most 0.4 across (`OldMinecartBehavior.getKnownMovement`).
     assert_eq!(result(&mut s, "tp @e[tag=a] ~1 ~4 7.0"), 1);
     assert_eq!(saved(&s, "a", "Pos"), [1.5, 5.5, 7.0]);
-    assert_eq!(saved(&s, "a", "Motion"), [0.5, 0.0, 0.0]);
+    assert_eq!(saved(&s, "a", "Motion"), [0.4, 0.0, 0.0]);
     assert_eq!(saved(&s, "a", "Rotation"), [30.0, 0.0]);
     ok(&mut s, "summon marker 1.0 2 3.0 {Tags:[b],Rotation:[10f,20f]}");
     ok(&mut s, "tp @e[tag=b] 1.0 2 3.0 190 100");

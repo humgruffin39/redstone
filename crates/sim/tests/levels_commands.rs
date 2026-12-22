@@ -146,6 +146,16 @@ fn teleport_brings_entities_to_the_level_of_the_source() {
     assert_eq!((at(&mut l, TheNether, p), at(&mut l, TheEnd, p)), (None, at(&mut l, TheEnd, goal)));
 }
 
+/// `teleportCrossDimension` keeps `getKnownMovement`, which for a minecart is at most 0.4 across.
+#[test]
+fn a_boosted_minecart_enters_another_level_at_its_known_movement() {
+    let mut l = levels();
+    let uid = l.level(Overworld).summon_minecart("minecart", [0.5, 1.0, 0.5], [1.5, 0.25, -0.9]).unwrap();
+    run(&mut l, Overworld, "execute in the_nether run tp @e[type=minecart] ~ ~1 ~");
+    let cart = l.level(TheNether).entities().iter().find(|e| e.uid == uid).unwrap();
+    assert_eq!(cart.vel, [0.4, 0.25, -0.4]);
+}
+
 /// `performTeleport` stops the fall of the entity it found. A player is still that one in another
 /// level; anything else was made anew there and keeps the movement a relative place leaves it.
 #[test]
