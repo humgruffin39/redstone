@@ -22,6 +22,7 @@ pub mod blocks;
 mod causes;
 mod chance;
 mod command;
+mod custom_spawners;
 mod container;
 mod cook;
 mod steer;
@@ -511,6 +512,7 @@ pub struct Sim {
     pub(crate) maps: maps::Maps,
     /// What natural spawning keeps, and the structures it asks for.
     pub(crate) natural: natural_spawner::Natural,
+    pub(crate) custom_spawners: custom_spawners::CustomSpawners,
     /// The state of each `BellBlockEntity`, by block entity.
     pub(crate) bells: world::FxMap<u64, beblock::Bell>,
 }
@@ -579,6 +581,7 @@ impl Sim {
             player_names: Default::default(),
             maps: maps::Maps::default(),
             natural: Default::default(),
+            custom_spawners: Default::default(),
             bells: Default::default(),
         }
     }
@@ -594,6 +597,7 @@ impl Sim {
         self.tick_positions = random::TickPositions::new(seeds.next_int_any());
         self.entity_seeds = random::LegacyRandom::new(seeds.next_long());
         self.world_seed = seed as i64;
+        self.custom_spawners.seed(random::mix(!mixed));
         self.loot.clear();
     }
 

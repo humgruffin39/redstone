@@ -556,6 +556,10 @@ impl Sim {
         } else {
             self.living_mut(i).dead = true;
         }
+        // `ServerPlayer.die`: `resetStat(TIME_SINCE_REST)`.
+        if let Some(p) = self.living_mut(i).player.as_mut() {
+            p.time_since_rest = 0;
+        }
         let uid = self.entities[i].uid;
         let at = self.entities[i].pos;
         // `sourceEntity.killedEntity(level, this, source)`: a mob may take the body over.

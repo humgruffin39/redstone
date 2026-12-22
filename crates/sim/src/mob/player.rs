@@ -75,6 +75,8 @@ pub struct PlayerState {
     pub respawn: Option<super::player_sleep::Respawn>,
     /// Whether the server put it elsewhere this tick, which its client follows.
     pub(crate) teleported: bool,
+    /// The statistic `time_since_rest`: ticks since it last slept or died.
+    pub time_since_rest: i32,
     /// `ServerPlayerGameMode`'s block being broken.
     pub digging: crate::mining::Digging,
     /// `ServerPlayer.shoulderEntityLeft`, `shoulderEntityRight` and `timeEntitySatOnShoulder`.
@@ -183,6 +185,7 @@ impl Sim {
             gliding: None,
             respawn: None,
             teleported: false,
+            time_since_rest: 0,
             digging: Default::default(),
             shoulders: [None, None],
             time_entity_sat_on_shoulder: 0,
@@ -285,6 +288,13 @@ impl Sim {
                 p.take_xp_delay -= 1;
             }
             self.player_sleep_tick(i);
+            // `ServerPlayer.doTick` counts `TIME_SINCE_REST` while it is not asleep.
+            let awake = self.living(i).sleeping.is_none();
+            if let Some(p) = self.living_mut(i).player.as_mut()
+                && awake
+            {
+                p.time_since_rest = p.time_since_rest.saturating_add(1);
+            }
             // `LivingEntity.tick` runs `swingState.tick()`.
             if let Some(p) = self.living_mut(i).player.as_mut()
                 && let Some(duration) = p.swing

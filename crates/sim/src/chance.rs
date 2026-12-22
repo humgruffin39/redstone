@@ -37,6 +37,9 @@ impl Sim {
             }
         }
         self.tick_chunks(chunks, speed);
+        if spawning {
+            self.tick_custom_spawners();
+        }
     }
 
     /// `ServerLevel.tickChunk` for each chunk: the weather, then the random ticks.

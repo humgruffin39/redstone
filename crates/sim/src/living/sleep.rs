@@ -48,6 +48,10 @@ impl Sim {
         let occupied = self.with_prop(s, "occupied", "true");
         self.set_block(bed, occupied, flag::ALL);
         self.living_mut(i).sleeping = Some(bed);
+        // `ServerPlayer.startSleeping`: `resetStat(TIME_SINCE_REST)`.
+        if let Some(p) = self.living_mut(i).player.as_mut() {
+            p.time_since_rest = 0;
+        }
         self.entities[i].vel = [0.0; 3];
         if self.is_mob(i) {
             let kind = self.mob_kind(i);
