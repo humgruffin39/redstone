@@ -190,14 +190,14 @@ impl Sim {
         }
     }
 
-    /// An item stack as the game saves it: `{id, count, components}`, or the older `Count`. As what
-    /// `ItemStack.CODEC` gives even where it reports an error, which `ValueInput` takes: a count
-    /// beyond 1 to 99 reads as 1, like one that is left out, and only without a known item, or with
-    /// air, is there no stack.
+    /// An item stack as the game saves it: `{id, count, components}`, the older `Count` being
+    /// unread. As what `ItemStack.CODEC` gives even where it reports an error, which `ValueInput`
+    /// takes: a count beyond 1 to 99 reads as 1, like one that is left out, and only without a
+    /// known item, or with air, is there no stack.
     pub(crate) fn stack_from_nbt(&self, tag: &Nbt) -> Option<Stack> {
         let Nbt::Compound(m) = tag else { return None };
         let Some(Nbt::String(id)) = m.get("id") else { return None };
-        let count = m.get("count").or(m.get("Count")).and_then(crate::load::int);
+        let count = m.get("count").and_then(crate::load::int);
         let count = count.filter(|n| (1..=99).contains(n)).unwrap_or(1) as u32;
         let item = if id.contains(':') { id.clone() } else { format!("minecraft:{id}") };
         if item == "minecraft:air" {

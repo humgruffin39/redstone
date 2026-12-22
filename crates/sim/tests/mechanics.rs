@@ -777,6 +777,23 @@ fn a_brewing_stand_shows_its_bottles_and_brews_in_400_ticks() {
     assert!(potion.contains("minecraft:awkward"), "{potion}");
 }
 
+/// `ItemStack.MAP_CODEC` knows `count` alone: a stack written the way of 1.20.4 and before is one
+/// item, which a comparator measures.
+#[test]
+fn an_old_count_is_not_read() {
+    for (key, signal) in [("count:41", "2"), ("Count:41b", "1")] {
+        let mut t = T::new(Wires::Vanilla);
+        t.place((0, 1, 0), "hopper[facing=down]");
+        t.place((1, 1, 0), "comparator[facing=west]");
+        t.place((2, 1, 0), "redstone_wire");
+        let tag = format!("{{Items:[{{Slot:0b,id:\"minecraft:diamond\",{key}}}]}}");
+        t.sim.load_block_entity_in_level(Pos::new(0, 1, 0), rdk_core::nbt::from_snbt(&tag).unwrap());
+        t.sim.block_entity_changed(Pos::new(0, 1, 0));
+        t.sim.run(4);
+        assert_eq!(t.prop((2, 1, 0), "power"), signal, "{key}");
+    }
+}
+
 /// `FireworkRocketRecipe.assemble`: three rockets with the fuel's flights and the explosions of the
 /// stars in the order of the grid; one without an explosion adds none. What equals the item's own
 /// component is not kept.
