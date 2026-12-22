@@ -40,15 +40,6 @@ pub(crate) fn light_range(v: Option<&Nbt>) -> (i32, i32) {
     }
 }
 
-/// The types of `MobCategory.MONSTER`, the one category that is not `isFriendly`.
-const MONSTERS: &[&str] = &[
-    "blaze", "bogged", "breeze", "camel_husk", "cave_spider", "creaking", "creeper", "drowned", "elder_guardian",
-    "ender_dragon", "enderman", "endermite", "evoker", "ghast", "giant", "guardian", "hoglin", "husk", "illusioner",
-    "magma_cube", "parched", "phantom", "piglin", "piglin_brute", "pillager", "ravager", "shulker", "silverfish",
-    "skeleton", "slime", "spider", "stray", "sulfur_cube", "vex", "vindicator", "warden", "witch", "wither",
-    "wither_skeleton", "zoglin", "zombie", "zombie_horse", "zombie_nautilus", "zombie_villager", "zombified_piglin",
-];
-
 /// `EntityType.Builder.spawnDimensionsScale`: only slimes, magma cubes and sulfur cubes set it.
 pub(crate) fn spawn_dimensions_scale(id: &str) -> f32 {
     match id {
@@ -294,7 +285,7 @@ impl Sim {
             let block_pos = Pos::new(at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32);
             if let Some((block_light, sky_light)) = custom {
                 // `getCategory().isFriendly()`: only monsters are kept off peaceful.
-                if MONSTERS.contains(&id.trim_start_matches("minecraft:")) && self.difficulty_id() == 0 {
+                if !crate::natural_spawner::MobCategory::of(&id).friendly() && self.difficulty_id() == 0 {
                     continue;
                 }
                 let b = self.block_light(block_pos);

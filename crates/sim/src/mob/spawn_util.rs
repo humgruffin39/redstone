@@ -163,11 +163,12 @@ impl Sim {
 
     /// Whether `EntityType.getSpawnAABB` of `type_id` at the middle of `pos`'s bottom meets no
     /// block.
-    fn spawn_box_clear(&self, type_id: &str, pos: Pos) -> bool {
+    pub(crate) fn spawn_box_clear(&self, type_id: &str, pos: Pos) -> bool {
         let Some(t) = crate::living::type_info(type_id) else { return true };
         let (x, y, z) = (pos.x as f64 + 0.5, pos.y as f64, pos.z as f64 + 0.5);
-        let w = (t.width / 2.0) as f64;
-        let b = [x - w, y, z - w, x + w, y + t.height as f64, z + w];
+        let scale = crate::spawner::spawn_dimensions_scale(type_id);
+        let w = (scale * t.width / 2.0) as f64;
+        let b = [x - w, y, z - w, x + w, y + (scale * t.height) as f64, z + w];
         self.no_collision(&b, &super::control::empty_ctx())
     }
 

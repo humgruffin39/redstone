@@ -54,15 +54,6 @@ const NOT_IN_PEACEFUL: &[&str] = &[
     "zombified_piglin",
 ];
 
-/// `MobCategory.getDespawnDistance` of a type: 64 for `WATER_AMBIENT` (cod, pufferfish, salmon,
-/// tropical fish), 128 for the rest (`EntityTypes`, `MobCategory`).
-fn despawn_distance(id: &str) -> i32 {
-    match id.trim_start_matches("minecraft:") {
-        "cod" | "pufferfish" | "salmon" | "tropical_fish" => 64,
-        _ => 128,
-    }
-}
-
 /// Whether `EntityType.Builder.notInPeaceful` marks the type.
 pub(crate) fn not_in_peaceful(id: &str) -> bool {
     NOT_IN_PEACEFUL.contains(&id.trim_start_matches("minecraft:"))
@@ -422,7 +413,7 @@ impl Sim {
         // `getNearestPlayer(this, -1.0)`: any player that is not a spectator.
         let Some(p) = self.nearest_player(at, -1.0, |s, j| !s.is_spectator(j)) else { return };
         let d = dist_sqr(self.entities[p].pos, at);
-        let far = despawn_distance(&id);
+        let far = crate::natural_spawner::MobCategory::of(&id).despawn_distance();
         let kind = self.mob_kind(i);
         if !persistent && d > (far * far) as f64 && kind.removes_when_far_away(self, i, d) {
             self.remove_entity(i);

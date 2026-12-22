@@ -18,13 +18,29 @@ const SCAN: i32 = 4;
 impl Sim {
     /// `ServerChunkCache.tickChunks` for every chunk the simulator holds blocks in: each
     /// chunk's `ServerLevel.tickThunder` (as a spawning chunk), then each chunk's `tickChunk`.
+    /// With [`Rules::natural_spawning`](crate::Rules::natural_spawning) and a player to spawn
+    /// for, the spawning chunks are the game's, shuffled and spawned in, and the custom spawners
+    /// tick last.
     pub(crate) fn random_ticks(&mut self) {
         let speed = self.rules.random_tick_speed;
+        let spawning = self.rules.natural_spawning;
         let chunks = self.world.chunks();
-        self.count_inhabited_time();
-        for &(cx, cz) in &chunks {
-            self.tick_thunder(cx, cz);
+        if spawning && self.player_indices().into_iter().any(|p| !self.is_spectator(p)) {
+            self.tick_spawning_chunks();
+        } else {
+            if spawning {
+                self.note(Pos::default(), "natural spawning is on, but there is no player to spawn mobs around");
+            }
+            self.count_inhabited_time();
+            for &(cx, cz) in &chunks {
+                self.tick_thunder(cx, cz);
+            }
         }
+        self.tick_chunks(chunks, speed);
+    }
+
+    /// `ServerLevel.tickChunk` for each chunk: the weather, then the random ticks.
+    fn tick_chunks(&mut self, chunks: Vec<(i32, i32)>, speed: i32) {
         for (cx, cz) in chunks {
             let (min_x, min_z) = (cx * 16, cz * 16);
             for _ in 0..speed {

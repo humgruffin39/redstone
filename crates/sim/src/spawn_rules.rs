@@ -3,9 +3,9 @@
 //! `Animal.checkAnimalSpawnRules` and each type's own), and a mob's own `checkSpawnRules` and
 //! `checkSpawnObstruction`.
 //!
-//! The simulator is the overworld with one climate everywhere and no structures. Where a rule
-//! reads a biome tag, the most permissive reading is taken and a note says so; sea level is the
-//! overworld's 63 and slime chunks follow the simulator's world seed.
+//! The simulator is the overworld with one biome everywhere. Where a rule reads a biome tag, that
+//! biome answers ([`Sim::biome_is`]); sea level is the overworld's 63 and slime chunks follow the
+//! simulator's world seed.
 
 use crate::Sim;
 use crate::biome::SEA_LEVEL;
@@ -285,7 +285,7 @@ impl Sim {
 
     /// `Monster.checkMonsterSpawnRules`: dark enough (unless a trial spawner), then
     /// `checkMobSpawnRules`.
-    fn check_monster_spawn_rules(&mut self, type_id: &str, reason: SpawnReason, pos: Pos) -> bool {
+    pub(crate) fn check_monster_spawn_rules(&mut self, type_id: &str, reason: SpawnReason, pos: Pos) -> bool {
         (ignores_light_requirements(reason) || self.is_dark_enough_to_spawn(pos))
             && self.check_mob_spawn_rules(type_id, reason, pos)
     }

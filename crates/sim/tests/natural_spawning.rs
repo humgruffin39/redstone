@@ -1,0 +1,402 @@
+//! Natural spawning (`NaturalSpawner`, `LocalMobCapCalculator`, `PotentialCalculator` and
+//! `ServerChunkCache.tickChunks`). Expected draws and outcomes are worked out from the game's
+//! Java, not recorded from a running game. The floors lie at the bottom of the world, where half
+//! the spots drawn in a chunk are on them.
+
+use rdk_core::data::GameData;
+use rdk_core::{Area, BlockState, Pos};
+use rdk_sim::natural_spawner::MobCategory;
+use rdk_sim::{LegacyRandom, MobOptions, PlayerOptions, Rules, Sim};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex};
+
+/// Just past midnight of a day with a new moon, in ticks of the clock: at 18000 itself
+/// `VillageSiege` draws.
+const MIDNIGHT: i64 = 4 * 24000 + 18001;
+/// Noon.
+const NOON: i64 = 6000;
+/// The floors' height, and that of what stands on them.
+const FLOOR: i32 = -64;
+const ON: i32 = FLOOR + 1;
+
+fn load() -> GameData {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+    let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
+    GameData::from_json(&text).expect("game data")
+}
+
+/// Game data with one biome, `minecraft:test`, whose `natural_mob_spawns` are `spawns` and
+/// `costs`, and with the game rules `on` true and the other spawning rules false.
+fn data(spawns: Value, costs: Value, on: &[&str]) -> Arc<GameData> {
+    static MADE: Mutex<BTreeMap<String, Arc<GameData>>> = Mutex::new(BTreeMap::new());
+    let key = format!("{spawns} {costs} {on:?}");
+    let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
+    made.entry(key)
+        .or_insert_with(|| {
+            let mut d = load();
+            let settings = json!({ "spawns_by_category": spawns, "spawn_costs": costs });
+            d.biomes.insert(
+                "minecraft:test".into(),
+                json!({
+                    "has_precipitation": false,
+                    "temperature": 0.8,
+                    "attributes": {
+                        "minecraft:gameplay/natural_mob_spawns": { "modifier": "overlay", "argument": settings },
+                    },
+                }),
+            );
+            d.registry_tags.insert("minecraft:worldgen/biome".into(), Default::default());
+            for rule in ["spawn_mobs", "spawn_monsters", "spawn_phantoms", "spawn_patrols", "spawn_wandering_traders"] {
+                d.settings.game_rules.insert(rule.into(), on.contains(&rule).to_string());
+            }
+            Arc::new(d)
+        })
+        .clone()
+}
+
+/// A world on [`data`] with natural spawning on, `tweak` changing its rules, and the clock at
+/// `clock`.
+fn world_with(d: Arc<GameData>, clock: i64, seed: u64, tweak: impl FnOnce(&mut Rules)) -> Sim {
+    let mut rules = Rules::detect(&d);
+    assert!(!rules.natural_spawning, "it is asked for, never detected");
+    rules.random_tick_speed = 0;
+    rules.advance_weather = false;
+    rules.advance_time = false;
+    rules.natural_spawning = true;
+    assert!(rules.set_biome(&d, "test"));
+    tweak(&mut rules);
+    let mut sim = Sim::new(d, rules);
+    sim.seed(seed);
+    sim.start_at(1, clock);
+    sim
+}
+
+fn world(spawns: Value, costs: Value, on: &[&str], clock: i64, seed: u64) -> Sim {
+    world_with(data(spawns, costs, on), clock, seed, |_| {})
+}
+
+fn fill(sim: &mut Sim, a: (i32, i32, i32), b: (i32, i32, i32), block: &str) {
+    let s = sim.data().id_of(&BlockState::parse(block).unwrap()).unwrap();
+    for x in a.0..=b.0 {
+        for y in a.1..=b.1 {
+            for z in a.2..=b.2 {
+                sim.put(Pos::new(x, y, z), s);
+            }
+        }
+    }
+}
+
+const MONSTERS: &[&str] = &["spawn_mobs", "spawn_monsters"];
+
+fn one(id: &str, count: i32) -> Value {
+    json!([{ "type": id, "count": count, "weight": 1 }])
+}
+
+fn player(sim: &mut Sim, x: f64, z: f64) -> u64 {
+    sim.add_player([x, ON as f64, z], &PlayerOptions { creative: true, ..Default::default() })
+}
+
+/// The living mobs: id, type and where.
+fn mobs(sim: &Sim) -> Vec<(u64, String, [f64; 3])> {
+    let alive = sim.entities().iter().filter(|e| e.alive);
+    alive
+        .filter_map(|e| sim.mob_by_id(e.uid).map(|_| (e.uid, sim.living_by_id(e.uid).unwrap().type_id().to_string(), e.pos)))
+        .collect()
+}
+
+fn dist(a: [f64; 3], b: [f64; 3]) -> f64 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+}
+
+/// The chunks `ChunkMap.collectSpawningChunks` finds for a player at x, z.
+fn spawning_chunks(x: f64, z: f64) -> i32 {
+    let near = |c: i32, p: f64| ((c * 16 + 8) as f64 - p).powi(2);
+    (-20..20).flat_map(|cx| (-20..20).map(move |cz| (cx, cz))).filter(|&(cx, cz)| near(cx, x) + near(cz, z) < 16384.0).count()
+        as i32
+}
+
+/// In the void: `Util.shuffle` over the chunks within 128 blocks, then for each chunk and each
+/// category under its cap `nextInt(16)` twice and `nextInt(1)` for the height, `minY`, too low to
+/// go on. Creatures wait for a game time divisible by 400.
+#[test]
+fn the_void_draws_a_spot_per_chunk_and_category() {
+    for (time, categories) in [(1, 6), (399, 7)] {
+        let mut s = world(json!({}), json!({}), MONSTERS, MIDNIGHT, 5);
+        s.start_at(time, MIDNIGHT);
+        player(&mut s, 8.5, 8.5);
+        let n = spawning_chunks(8.5, 8.5);
+        assert!((190..=210).contains(&n), "{n}");
+        let mut r: LegacyRandom = s.level_random();
+        for i in (2..=n).rev() {
+            r.next_int(i);
+        }
+        for _ in 0..n * categories {
+            r.next_int(16);
+            r.next_int(16);
+            r.next_int(1);
+        }
+        // `CatSpawner`: its first tick is due at once: `getRandomPlayer`, then both offsets.
+        r.next_int(1);
+        for _ in 0..2 {
+            r.next_int(24);
+            r.next_bool();
+        }
+        s.tick();
+        assert_eq!(s.level_random().next_long(), r.next_long(), "at {time}");
+    }
+}
+
+/// `Rules::natural_spawning` off: nothing spawns and nothing more is drawn, whatever the rules.
+#[test]
+fn it_is_off_unless_asked_for() {
+    let spawns = json!({ "monster": one("minecraft:zombie", 4) });
+    let mut s = world_with(data(spawns, json!({}), MONSTERS), MIDNIGHT, 1, |r| r.natural_spawning = false);
+    fill(&mut s, (30, FLOOR, -16), (61, FLOOR, 15), "stone");
+    player(&mut s, 0.5, 0.5);
+    let mut before = s.level_random();
+    for _ in 0..50 {
+        s.tick();
+    }
+    assert!(mobs(&s).is_empty());
+    assert_eq!(s.level_random().next_long(), before.next_long());
+}
+
+/// `isRightDistanceToPlayerAndSpawnPoint` and `isValidSpawnPostitionForType`: over 24 blocks from
+/// the nearest player and from the spawn point, and no further than a monster's 128.
+#[test]
+fn monsters_spawn_between_24_and_128_blocks_away() {
+    let spawns = json!({ "monster": one("minecraft:creeper", 4) });
+    let mut s = world_with(data(spawns, json!({}), MONSTERS), MIDNIGHT, 3, |r| {
+        r.respawn_point = Some(Pos::new(64, ON, 0));
+    });
+    fill(&mut s, (-8, FLOOR, -8), (150, FLOOR, 7), "stone");
+    let p = player(&mut s, 0.5, 0.5);
+    let mut seen = BTreeSet::new();
+    let mut all = Vec::new();
+    for _ in 0..200 {
+        s.tick();
+        for (uid, id, at) in mobs(&s) {
+            assert_eq!(id, "minecraft:creeper");
+            if seen.insert(uid) {
+                // It has had one tick of its own since.
+                let from = s.entities().iter().find(|e| e.uid == p).unwrap().pos;
+                assert!((23.5..128.5).contains(&dist(at, from)), "{at:?}");
+                assert!(dist(at, [64.5, ON as f64 + 0.5, 0.5]) > 23.5, "{at:?}");
+                all.push(at[0]);
+            }
+        }
+    }
+    assert!(all.len() > 20, "{}", all.len());
+    assert!(all.iter().any(|x| *x < 40.0) && all.iter().any(|x| *x > 90.0));
+}
+
+/// `canSpawnForCategoryGlobal`: with 289 chunks about a lone player, 70 monsters stop more from
+/// coming; persistent ones do not count (`Mob.isPersistenceRequired`).
+#[test]
+fn the_monster_cap_counts_what_may_despawn() {
+    let spawned = |persistent: bool, n: usize| {
+        let spawns = json!({ "monster": one("minecraft:creeper", 4) });
+        let mut s = world(spawns, json!({}), MONSTERS, MIDNIGHT, 7);
+        fill(&mut s, (30, FLOOR, -16), (61, FLOOR, 15), "stone");
+        player(&mut s, 0.5, 0.5);
+        for k in 0..n {
+            let at = [31.5 + (k % 30) as f64, ON as f64, -15.5 + (k / 30) as f64];
+            let opts = MobOptions { persistent, no_ai: true, reason: None, ..Default::default() };
+            s.summon_mob("minecraft:zombie", at, &opts).unwrap();
+        }
+        for _ in 0..40 {
+            s.tick();
+        }
+        mobs(&s).iter().filter(|m| m.1 == "minecraft:creeper").count()
+    };
+    assert_eq!(spawned(false, 70), 0);
+    assert!(spawned(true, 70) > 0);
+    // The cap is asked once a tick, so the tick that reaches it may go a little over.
+    let n = spawned(false, 60);
+    assert!((10..=22).contains(&n), "{n}");
+}
+
+/// `isPersistent` categories spawn only when `getGameTime() % 400 == 0`; `spawn_monsters` off
+/// keeps the unfriendly category out (`getFilteredSpawningCategories`).
+#[test]
+fn creatures_come_every_400th_tick() {
+    let spawns = json!({ "monster": one("minecraft:zombie", 4), "creature": one("minecraft:sheep", 4) });
+    let mut s = world(spawns, json!({}), &["spawn_mobs"], NOON, 11);
+    fill(&mut s, (30, FLOOR, -48), (93, FLOOR, 47), "grass_block[snowy=false]");
+    player(&mut s, 0.5, 0.5);
+    let mut born = Vec::new();
+    let mut seen = BTreeSet::new();
+    for t in 2..=1601 {
+        s.tick();
+        for (uid, id, _) in mobs(&s) {
+            assert_eq!(id, "minecraft:sheep");
+            if seen.insert(uid) {
+                born.push(t);
+            }
+        }
+    }
+    assert!(!born.is_empty());
+    assert!(born.iter().all(|t| t % 400 == 0), "{born:?}");
+}
+
+/// A spectator loads chunks but nothing spawns for it.
+#[test]
+fn nothing_spawns_for_a_spectator() {
+    let spawns = json!({ "monster": one("minecraft:zombie", 4) });
+    let mut s = world(spawns, json!({}), MONSTERS, MIDNIGHT, 1);
+    fill(&mut s, (30, FLOOR, -16), (61, FLOOR, 15), "stone");
+    s.add_player([0.5, ON as f64, 0.5], &PlayerOptions { spectator: true, ..Default::default() });
+    for _ in 0..60 {
+        s.tick();
+    }
+    assert!(mobs(&s).is_empty());
+}
+
+/// `PotentialCalculator`: with a charge of 0.7 and a budget of 0.15, as skeletons in a soul sand
+/// valley, one more fits only where 0.7 * sum(0.7 / distance) <= 0.15, over 3.27 blocks from any
+/// other.
+#[test]
+fn spawn_costs_keep_mobs_apart() {
+    let closest = |costs: Value| {
+        let mut closest = f64::INFINITY;
+        for seed in 0..6 {
+            let spawns = json!({ "monster": one("minecraft:creeper", 4) });
+            let mut s = world(spawns, costs.clone(), MONSTERS, MIDNIGHT, seed);
+            fill(&mut s, (30, FLOOR, -16), (61, FLOOR, 15), "stone");
+            player(&mut s, 0.5, 0.5);
+            let mut seen = BTreeSet::new();
+            for _ in 0..25 {
+                s.tick();
+                let all = mobs(&s);
+                for (uid, _, at) in &all {
+                    if seen.insert(*uid) {
+                        let near = all.iter().filter(|o| o.0 != *uid).map(|o| dist(o.2, *at)).fold(f64::INFINITY, f64::min);
+                        closest = closest.min(near);
+                    }
+                }
+            }
+            assert!(seen.len() > 1);
+        }
+        closest
+    };
+    assert!(closest(json!({})) < 2.5);
+    // The distance is between blocks; each has moved for a tick since.
+    assert!(closest(json!({ "minecraft:creeper": { "energy_budget": 0.15, "charge": 0.7 } })) > 2.3);
+}
+
+/// `mobsAt`: on nether bricks anywhere in a fortress's box its own monsters come
+/// (`FORTRESS_ENEMIES`); on other floors only in its pieces; the biome's elsewhere.
+#[test]
+fn a_fortress_has_its_own_monsters() {
+    let spawns = json!({ "monster": one("minecraft:creeper", 4) });
+    let mut s = world(spawns, json!({}), MONSTERS, MIDNIGHT, 2);
+    fill(&mut s, (32, FLOOR, -16), (47, FLOOR, 15), "nether_bricks");
+    fill(&mut s, (48, FLOOR, -16), (63, FLOOR, 15), "stone");
+    // Two pieces at the ends: the box spans both floors, but no piece is over the stone.
+    let piece = |x: i32, z: i32| Area::new(Pos::new(x, FLOOR, z), Pos::new(x + 1, FLOOR + 10, z + 1));
+    assert!(s.add_generated_structure("fortress", vec![piece(32, -16), piece(62, 14)]));
+    player(&mut s, 0.5, 0.5);
+    let mut seen = BTreeSet::new();
+    let (mut bricks, mut stone) = (BTreeSet::new(), BTreeSet::new());
+    for _ in 0..60 {
+        s.tick();
+        for (uid, id, at) in mobs(&s) {
+            if seen.insert(uid) {
+                if at[0] < 47.5 {
+                    bricks.insert(id);
+                } else if at[0] > 48.5 && at[0] < 61.5 {
+                    stone.insert(id);
+                }
+            }
+        }
+    }
+    let fortress = ["blaze", "zombified_piglin", "wither_skeleton", "skeleton", "magma_cube"].map(|m| format!("minecraft:{m}"));
+    assert!(bricks.len() > 1 && bricks.iter().all(|m| fortress.contains(m)), "{bricks:?}");
+    assert_eq!(stone.into_iter().collect::<Vec<_>>(), ["minecraft:creeper"]);
+}
+
+/// `Structures.bootstrap`: a pillager outpost's box, its pieces grown by 12
+/// (`adjustBoundingBox`), spawns pillagers; an ancient city's nothing.
+#[test]
+fn outposts_and_ancient_cities_override_the_biome() {
+    let kinds = |structure: &str| {
+        let spawns = json!({ "monster": one("minecraft:creeper", 4) });
+        let mut s = world(spawns, json!({}), MONSTERS, MIDNIGHT, 2);
+        fill(&mut s, (36, FLOOR, -12), (59, FLOOR, 11), "stone");
+        s.add_generated_structure(structure, vec![Area::new(Pos::new(48, FLOOR, 0), Pos::new(48, FLOOR, 0))]);
+        player(&mut s, 0.5, 0.5);
+        for _ in 0..60 {
+            s.tick();
+        }
+        mobs(&s).into_iter().map(|m| m.1).collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>()
+    };
+    assert_eq!(kinds("minecraft:pillager_outpost"), ["minecraft:pillager"]);
+    assert!(kinds("minecraft:ancient_city").is_empty());
+    assert_eq!(kinds("minecraft:igloo"), ["minecraft:creeper"]);
+}
+
+/// Without the biome in the game data nothing spawns, and a note says why; each note is made
+/// once, however many spots are tried.
+#[test]
+fn missing_data_is_noted() {
+    let d = Arc::new(load());
+    let mut rules = Rules::detect(&d);
+    rules.natural_spawning = true;
+    rules.random_tick_speed = 0;
+    let mut s = Sim::new(d, rules);
+    fill(&mut s, (30, FLOOR, -16), (61, FLOOR, 15), "stone");
+    player(&mut s, 0.5, 0.5);
+    for _ in 0..20 {
+        s.tick();
+    }
+    let n = |what: &str| s.notes().iter().filter(|n| n.what.contains(what)).count();
+    assert_eq!(n("does not have the biome minecraft:plains"), 1, "{:?}", s.notes());
+    // The instance's rules turn `spawn_mobs` off.
+    assert_eq!(n("the game rule spawn_mobs is off"), 1);
+    assert!(mobs(&s).is_empty());
+}
+
+/// `Mob.checkDespawn` with each type's `removeWhenFarAway`: over 128 blocks from the player (64
+/// for a fish) what may go is gone at once; golems, villagers, allays and most animals stay, and
+/// so does what is persistent.
+#[test]
+fn what_is_far_away_despawns() {
+    let left = |id: &str, x: f64, persistent: bool| {
+        let mut s = world(json!({}), json!({}), &[], NOON, 1);
+        fill(&mut s, (x as i32 - 2, FLOOR, -2), (x as i32 + 2, FLOOR, 2), "stone");
+        player(&mut s, 0.5, 0.5);
+        let opts = MobOptions { no_ai: true, persistent, reason: None, ..Default::default() };
+        s.summon_mob(id, [x + 0.5, ON as f64, 0.5], &opts).unwrap();
+        s.tick();
+        !mobs(&s).is_empty()
+    };
+    for id in ["zombie", "camel_husk", "zombie_horse", "hoglin", "zombie_nautilus", "bat", "axolotl"] {
+        assert!(!left(id, 140.0, false), "{id}");
+        assert!(left(id, 120.0, false), "{id}");
+    }
+    for id in ["copper_golem", "snow_golem", "iron_golem", "shulker", "villager", "allay", "sheep", "warden", "chicken"] {
+        assert!(left(id, 140.0, false), "{id}");
+    }
+    assert!(left("zombie", 140.0, true));
+    assert!(!left("cod", 70.0, false));
+    assert!(left("cod", 60.0, false));
+}
+
+/// `MobCategory`: the caps and flags the enum is built with.
+#[test]
+fn categories_are_the_games() {
+    let caps: Vec<_> = MobCategory::SPAWNING.iter().map(|c| (c.name(), c.max_per_chunk(), c.friendly(), c.persistent(), c.despawn_distance())).collect();
+    assert_eq!(
+        caps,
+        [
+            ("monster", 70, false, false, 128),
+            ("creature", 10, true, true, 128),
+            ("ambient", 15, true, false, 128),
+            ("axolotls", 5, true, false, 128),
+            ("underground_water_creature", 5, true, false, 128),
+            ("water_creature", 5, true, false, 128),
+            ("water_ambient", 20, true, false, 64),
+        ]
+    );
+}

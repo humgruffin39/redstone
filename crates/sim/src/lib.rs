@@ -64,6 +64,7 @@ mod player_slots;
 mod recipe_book;
 mod feature;
 mod nature;
+pub mod natural_spawner;
 mod offset;
 mod orb;
 pub mod path;
@@ -282,6 +283,14 @@ pub struct Rules {
     pub biome: Climate,
     /// The biome's id, for what asks for it by name; it holds everywhere too.
     pub biome_id: String,
+    /// Whether mobs spawn by themselves, by the biome and the caps, and phantoms, patrols, cats,
+    /// sieges and wandering traders come, as the game rules that govern them allow; off by
+    /// default, since the simulator holds a build and not the land around it. See
+    /// [`natural_spawner`](crate::natural_spawner).
+    pub natural_spawning: bool,
+    /// The world's spawn point, within 24 blocks of which no mob spawns by itself; not known by
+    /// default, and then taken to be far away.
+    pub respawn_point: Option<Pos>,
 }
 
 impl Default for Rules {
@@ -308,6 +317,8 @@ impl Default for Rules {
             max_snow_accumulation_height: 1,
             biome: Climate::default(),
             biome_id: "minecraft:plains".to_string(),
+            natural_spawning: false,
+            respawn_point: None,
         }
     }
 }
@@ -370,6 +381,8 @@ impl Rules {
                 .unwrap_or(1),
             biome: Climate::default(),
             biome_id: d.biome_id,
+            natural_spawning: d.natural_spawning,
+            respawn_point: d.respawn_point,
         }
     }
 
@@ -496,6 +509,8 @@ pub struct Sim {
     pub(crate) player_names: HashMap<u64, String>,
     /// The maps drawn (`MapItemSavedData`).
     pub(crate) maps: maps::Maps,
+    /// What natural spawning keeps, and the structures it asks for.
+    pub(crate) natural: natural_spawner::Natural,
     /// The state of each `BellBlockEntity`, by block entity.
     pub(crate) bells: world::FxMap<u64, beblock::Bell>,
 }
@@ -563,6 +578,7 @@ impl Sim {
             structures: Default::default(),
             player_names: Default::default(),
             maps: maps::Maps::default(),
+            natural: Default::default(),
             bells: Default::default(),
         }
     }
@@ -671,6 +687,7 @@ impl Sim {
     }
 
     fn add_note(&mut self, pos: Pos, what: String, kind: NoteKind) {
+        let pos = self.natural.notes_at.unwrap_or(pos);
         if self.note_set.insert((pos, what.clone())) {
             let block = self.p.info(self.world.get(pos)).id.trim_start_matches("minecraft:").to_string();
             self.notes.push(Note { pos, block, what, kind });

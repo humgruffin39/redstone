@@ -465,35 +465,13 @@ impl Sim {
             if self.poi_is_village(p) && seconds > 7 {
                 continue;
             }
-            if self.ravager_spawn_position_ok(p)
+            if self.spawn_position_ok("minecraft:ravager", p)
                 || self.id_is(self.get(p.below()), "minecraft:snow") && self.is_air(self.get(p))
             {
                 return Some(p);
             }
         }
         None
-    }
-
-    /// `SpawnPlacementTypes.ON_GROUND.isSpawnPositionOk` for a ravager.
-    fn ravager_spawn_position_ok(&self, pos: Pos) -> bool {
-        use rdk_core::data::flags;
-        // `NaturalSpawner.isValidEmptySpawnBlock`, with `EntityType.isBlockDangerous`: a ravager
-        // is not fire immune.
-        let empty = |p: Pos| {
-            let s = self.get(p);
-            let info = self.p.info(s);
-            !self.p.has_flag(s, flags::FULL_COLLISION)
-                && !self.p.has_flag(s, flags::SIGNAL_SOURCE)
-                && self.fluid(s).is_none()
-                && !info.has_tag("minecraft:prevent_mob_spawning_inside")
-                && !crate::path::is_burning(self, s)
-                && !["minecraft:wither_rose", "minecraft:sweet_berry_bush", "minecraft:cactus", "minecraft:powder_snow"]
-                    .contains(&info.id.as_str())
-        };
-        self.border.contains_block(pos)
-            && self.is_valid_spawn(self.get(pos.below()), "minecraft:ravager")
-            && empty(pos)
-            && empty(pos.above())
     }
 
     /// `Raid.updateRaiders`: drops the raiders that are gone, too far off, or idle outside the
@@ -652,7 +630,7 @@ impl Sim {
     }
 
     /// `Entity.snapTo(pos, 0.0F, 0.0F)`.
-    fn mob_snap_to_block(&mut self, i: usize, pos: Pos) {
+    pub(crate) fn mob_snap_to_block(&mut self, i: usize, pos: Pos) {
         let at = [pos.x as f64 + 0.5, pos.y as f64, pos.z as f64 + 0.5];
         self.set_entity_pos(i, at);
         self.entities[i].old_pos = at;

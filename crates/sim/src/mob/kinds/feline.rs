@@ -216,12 +216,14 @@ impl MobKind for Cat {
         let chosen = sim.select_variant("minecraft:cat_variant", p);
         // Game data without the registry has vanilla's.
         // RANDOM: `VariantUtils.selectVariantToSpawn`: `Util.getRandomSafe` over the variants
-        // of the highest priority that fit. `all_black` fits at priority 1 in a swamp hut
-        // (the simulator has no structures) and at 0 under a moon at least 0.9 bright (the full
-        // moon); the other ten fit at 0 anywhere.
+        // of the highest priority that fit. `all_black` fits at priority 1 in a swamp hut and at
+        // 0 under a moon at least 0.9 bright (the full moon); the other ten fit at 0 anywhere.
         let full = moon_brightness(sim) >= 0.9;
         let v = if let Some(v) = chosen {
             v
+        } else if sim.in_structure_piece(p, "minecraft:cats_spawn_as_black") {
+            sim.random.next_int(1);
+            CAT_VARIANTS[0]
         } else if full {
             CAT_VARIANTS[sim.random.next_int(11) as usize]
         } else {
@@ -233,7 +235,9 @@ impl MobKind for Cat {
         let e = ext_mut(sim, i);
         e.variant = v;
         e.sound_variant = s;
-        sim.note(p, "a cat in a swamp hut would be all black; the simulator has no structures");
+        if sim.generated_structures().is_empty() {
+            sim.note(p, "a cat in a swamp hut would be all black; the simulator is told of no structures");
+        }
     }
 
     /// `playAmbientSound` with `Cat.getAmbientSound`: a tame cat not in love draws between

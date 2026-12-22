@@ -295,6 +295,15 @@ impl crate::Rules {
     }
 }
 
+impl Sim {
+    /// The gameplay attribute `name` as the world's biome leaves it, from `base`; the game data
+    /// may not have the biome, which then changes nothing.
+    pub(crate) fn biome_flag(&self, name: &str, base: bool) -> bool {
+        let attributes = self.p.data.biomes.get(&self.rules.biome_id).and_then(|b| b.get("attributes"));
+        attributes.and_then(|a| a.get(format!("minecraft:gameplay/{name}"))).map_or(base, |v| bool_attribute(v, base))
+    }
+}
+
 /// `EnvironmentAttributeMap.Entry.applyModifier` for a boolean: the value alone, or an
 /// `argument` with a `BooleanModifier` (`override` when it names none).
 fn bool_attribute(v: &Value, base: bool) -> bool {
@@ -400,9 +409,9 @@ impl Sim {
                     None => true,
                 }
             }
+            // `StructureCheck`: `getStructureWithPieceAt(pos, structures).isValid()`.
             "structure" => {
-                self.note(pos, "a mob's variant depends on the structure it is in; the simulator keeps none, so it is in none");
-                false
+                self.in_structure_of(c.get("structures"), pos, "a mob's variant")
             }
             other => {
                 let other = other.to_string();

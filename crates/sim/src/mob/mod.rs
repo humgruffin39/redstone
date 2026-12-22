@@ -407,9 +407,9 @@ pub trait MobKind: Debug + Sync {
         true
     }
 
-    /// `removeWhenFarAway`: an `Animal` never is.
+    /// `removeWhenFarAway`: an `Animal` or an `AbstractGolem` never is.
     fn removes_when_far_away(&self, sim: &Sim, i: usize, _dist_sqr: f64) -> bool {
-        !sim.entity_is_class(i, "Animal")
+        !sim.entity_is_class(i, "Animal") && !sim.entity_is_class(i, "AbstractGolem")
     }
 
     /// `getBreedOffspring`: makes the child (with its constructor's draws) and returns its index.

@@ -873,9 +873,10 @@ impl Sim {
                 return false;
             }
         }
-        // `structureManager().getStructureWithPieceAt`: the simulator's world has no structures.
-        if v.get("structures").is_some() {
-            self.note(p, "a condition asks whether a place is in a structure; the simulator keeps none, so it is not");
+        // `structureManager().getStructureWithPieceAt(pos, structures).isValid()`.
+        if let Some(set) = v.get("structures")
+            && !self.in_structure_of(Some(set), p, "a condition")
+        {
             return false;
         }
         if v.get("smokey").and_then(Value::as_bool).is_some_and(|w| w != self.smokey_pos(p)) {
