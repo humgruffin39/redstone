@@ -597,7 +597,7 @@ impl MobKind for Fish {
         let uid = sim.entities[i].uid;
         match sim.bucket_fish(uid, &held) {
             Some(filled) => {
-                sim.player_fill_held(player, hand, filled);
+                sim.player_filled_result(player, hand, filled, false);
                 true
             }
             None => false,

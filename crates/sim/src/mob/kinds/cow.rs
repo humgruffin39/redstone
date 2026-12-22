@@ -24,7 +24,7 @@ pub(crate) fn cow_mob_interact(sim: &mut Sim, i: usize, player: usize, hand: Slo
     let bucket = sim.living(player).item(hand).is_some_and(|s| s.item == "minecraft:bucket");
     if bucket && !sim.living(i).is_baby() {
         let milk = sim.stack_of("minecraft:milk_bucket");
-        sim.player_fill_held(player, hand, milk);
+        sim.player_filled_result(player, hand, milk, true);
         return true;
     }
     sim.animal_mob_interact(i, player, hand)

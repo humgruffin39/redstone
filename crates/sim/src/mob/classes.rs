@@ -4,7 +4,6 @@
 use crate::Sim;
 use crate::entity::EntityKind;
 use crate::living::Slot;
-use crate::world::Stack;
 
 use rdk_core::Pos;
 
@@ -286,11 +285,6 @@ impl Sim {
                 l.equipment[hand as usize] = None;
             }
         }
-    }
-
-    /// `player.setItemInHand(hand, ItemUtils.createFilledResult(held, player, filled))`.
-    pub fn player_fill_held(&mut self, player: usize, hand: Slot, filled: Stack) {
-        self.player_filled_result(player, hand, filled, true);
     }
 
     /// A click with shears on `Shearable` mob `i` (its `mobInteract`): one that is ready is

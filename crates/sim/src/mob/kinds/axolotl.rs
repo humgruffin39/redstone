@@ -618,7 +618,7 @@ impl MobKind for Axolotl {
     fn use_player_item(&self, sim: &mut Sim, _i: usize, player: usize, hand: Slot) {
         if sim.living(player).item(hand).is_some_and(|s| s.item == "minecraft:tropical_fish_bucket") {
             let water = sim.stack_of("minecraft:water_bucket");
-            sim.player_fill_held(player, hand, water);
+            sim.player_filled_result(player, hand, water, true);
         } else {
             sim.use_player_item(player, hand);
         }
@@ -632,7 +632,7 @@ impl MobKind for Axolotl {
         let uid = sim.entities[i].uid;
         let bucketed = held.as_ref().and_then(|h| sim.bucket_axolotl(uid, h));
         if let Some(bucket) = bucketed {
-            sim.player_fill_held(player, hand, bucket);
+            sim.player_filled_result(player, hand, bucket, false);
             return true;
         }
         sim.animal_mob_interact(i, player, hand)

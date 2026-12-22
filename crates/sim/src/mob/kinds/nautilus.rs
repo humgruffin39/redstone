@@ -486,7 +486,7 @@ impl MobKind for Nautilus {
     fn use_player_item(&self, sim: &mut Sim, _i: usize, player: usize, hand: Slot) {
         if sim.living(player).item(hand).is_some_and(|s| item_in_tag(sim, s, "minecraft:nautilus_bucket_food")) {
             let water = sim.stack_of("minecraft:water_bucket");
-            sim.player_fill_held(player, hand, water);
+            sim.player_filled_result(player, hand, water, true);
         } else {
             sim.use_player_item(player, hand);
         }

@@ -804,7 +804,7 @@ impl MobKind for SulfurCube {
         }
         if is("minecraft:bucket") && sim.is_alive(i) {
             let bucket = sim.sulfur_bucket(i);
-            sim.player_fill_held(player, hand, bucket);
+            sim.player_filled_result(player, hand, bucket, false);
             sim.drop_leash(i);
             sim.remove_entity(i);
             return true;

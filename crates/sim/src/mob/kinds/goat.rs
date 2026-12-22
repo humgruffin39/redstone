@@ -387,7 +387,7 @@ impl MobKind for Goat {
         let held = sim.living(player).item(hand).cloned();
         if held.as_ref().is_some_and(|s| s.item == "minecraft:bucket") && !sim.living(i).is_baby() {
             let milk = sim.stack_of("minecraft:milk_bucket");
-            sim.player_fill_held(player, hand, milk);
+            sim.player_filled_result(player, hand, milk, true);
             return true;
         }
         if sim.animal_mob_interact(i, player, hand) {

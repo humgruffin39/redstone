@@ -150,7 +150,7 @@ impl MobKind for Mooshroom {
         let uid = sim.entities[i].uid;
         if item == "minecraft:bowl" && adult {
             if let Some(stew) = sim.milk_mooshroom(uid) {
-                sim.player_fill_held(player, hand, stew);
+                sim.player_filled_result(player, hand, stew, false);
             }
             return true;
         }
