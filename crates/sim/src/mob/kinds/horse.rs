@@ -716,8 +716,7 @@ fn abstract_horse_interact(sim: &mut Sim, i: usize, p: usize, hand: Slot, t: Equ
         return animal_interact(sim, i, p, hand, t);
     }
     if ext(sim, i).tamed && crouching {
-        let at = sim.entities[i].block_pos();
-        sim.note(at, "the player opens the horse's inventory screen; players are not simulated");
+        sim.mount_open_inventory(i, p);
         return true;
     }
     if let Some(st) = held(sim, p, hand) {

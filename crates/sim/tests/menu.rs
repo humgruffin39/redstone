@@ -6,7 +6,8 @@ use rdk_core::nbt::from_snbt;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::menu::{ContainerInput as Input, SLOT_CLICKED_OUTSIDE as OUTSIDE};
 use rdk_sim::world::Stack;
-use rdk_sim::{EntityKind, PlayerOptions, Rules, Sim, Slot};
+use rdk_sim::mob::kinds::HorseExt;
+use rdk_sim::{EntityKind, MobOptions, PlayerOptions, Rules, Sim, Slot};
 use std::sync::{Arc, OnceLock};
 
 const AT: Pos = Pos::new(0, 1, 0);
@@ -361,4 +362,92 @@ fn the_inventory_screen_wears_and_crafts() {
     assert_eq!(at(&sim, p, 0), ("crafting_table".into(), 1));
     assert_eq!(sim.player_quick_move(p, 0), 1);
     assert_eq!((held(&sim, p), at(&sim, p, 1).1, at(&sim, p, 44).0), (1, 0, "crafting_table".into()));
+}
+
+/// `openCustomInventoryScreen`: the inventory key opens what the player rides once it is tame.
+#[test]
+fn a_rider_opens_the_inventory_of_a_tame_mount() {
+    let mut sim = sim();
+    let opts = MobOptions { no_ai: true, reason: None, age: Some(0), ..Default::default() };
+    let donkey = sim.summon_mob("donkey", [0.5, 1.0, 0.5], &opts).unwrap();
+    let i = sim.entities().iter().position(|e| e.uid == donkey).unwrap();
+    let p = sim.add_player([1.5, 1.0, 1.5], &PlayerOptions::default());
+    assert!(!sim.player_open_ridden_inventory(p));
+    sim.interact_mob(donkey, p, Slot::MainHand);
+    assert!(!sim.player_open_ridden_inventory(p));
+    sim.mob_ext_mut::<HorseExt>(i).unwrap().tamed = true;
+    assert!(sim.player_open_ridden_inventory(p));
+    assert_eq!(sim.player_menu_slots(p).len(), 38);
+}
+
+/// `HorseInventoryMenu`: a donkey's saddle and chests; with chests put on it is another container.
+#[test]
+fn a_donkey_carries_a_saddle_and_chests() {
+    let mut sim = sim();
+    let opts = MobOptions { no_ai: true, reason: None, age: Some(0), ..Default::default() };
+    let donkey = sim.summon_mob("donkey", [0.5, 1.0, 0.5], &opts).unwrap();
+    let i = sim.entities().iter().position(|e| e.uid == donkey).unwrap();
+    let p = sim.add_player([1.5, 1.0, 1.5], &PlayerOptions { crouching: true, ..Default::default() });
+    sim.mob_ext_mut::<HorseExt>(i).unwrap().tamed = true;
+    for (slot, item) in ["saddle", "diamond_horse_armor", "stone"].into_iter().enumerate() {
+        let st = stack(&sim, item, 1);
+        sim.set_player_inventory_slot(p, slot, Some(st));
+    }
+    assert!(sim.interact_mob(donkey, p, Slot::MainHand));
+    assert_eq!(sim.player_menu_slots(p).len(), 38);
+    assert_eq!(sim.player_quick_move(p, 29), 1);
+    assert_eq!(at(&sim, p, 0).0, "saddle");
+    let donkey_item = |sim: &Sim, s| sim.living_by_id(donkey).unwrap().item(s).map(|s| s.item.clone());
+    assert_eq!(donkey_item(&sim, Slot::Saddle).as_deref(), Some("minecraft:saddle"));
+    // Only a horse wears the armor; with no chests the click moves it between rows.
+    sim.player_quick_move(p, 30);
+    assert_eq!((at(&sim, p, 1).1, at(&sim, p, 2).0), (0, "diamond_horse_armor".into()));
+    sim.mob_ext_mut::<HorseExt>(i).unwrap().inventory = vec![None; 15];
+    assert!(sim.player_menu_slots(p).is_empty());
+    sim.run(1);
+    assert_eq!(sim.player_menu_slots(p).len(), 46);
+    assert!(sim.interact_mob(donkey, p, Slot::MainHand));
+    assert_eq!(sim.player_menu_slots(p).len(), 53);
+    assert_eq!(sim.player_quick_move(p, 46), 1);
+    assert_eq!(at(&sim, p, 2).0, "stone");
+    assert!(sim.mob_ext::<HorseExt>(i).unwrap().inventory[0].is_some());
+    sim.player_click(p, 0, 0, Input::Pickup);
+    assert_eq!((held(&sim, p), donkey_item(&sim, Slot::Saddle)), (1, None));
+}
+
+/// `BundleItem.overrideStackedOnOther` and `overrideOtherStackedOnMe`: a bundle holds one stack's
+/// weight, newest first; a right click takes out the first or the picked one.
+#[test]
+fn a_bundle_takes_and_gives_items_by_clicks() {
+    let mut sim = sim();
+    let p = sim.add_player([0.5, 1.0, 0.5], &PlayerOptions::default());
+    for (slot, item, n) in [(9, "bundle", 1), (10, "stone", 40), (11, "egg", 16), (12, "shulker_box", 1)] {
+        let st = stack(&sim, item, n);
+        sim.set_player_inventory_slot(p, slot, Some(st));
+    }
+    // The bundle on the cursor takes the 40 stone, 6 of the 16 eggs (24/64 left) and no box.
+    sim.player_click(p, 9, 0, Input::Pickup);
+    for slot in [10, 11, 12] {
+        sim.player_click(p, slot, 0, Input::Pickup);
+    }
+    assert_eq!([10, 11, 12].map(|n| at(&sim, p, n).1), [0, 10, 1]);
+    assert_eq!(held(&sim, p), 1);
+    // A right click puts the last taken down.
+    sim.player_click(p, 13, 1, Input::Pickup);
+    assert_eq!(at(&sim, p, 13), ("egg".into(), 6));
+    sim.player_click(p, 9, 0, Input::Pickup);
+    // Then what is on the cursor goes in the bundle lying there.
+    sim.player_click(p, 13, 0, Input::Pickup);
+    sim.player_click(p, 9, 0, Input::Pickup);
+    assert_eq!((held(&sim, p), at(&sim, p, 9).0), (0, "bundle".into()));
+    sim.player_select_bundle_item(p, 9, 1);
+    sim.player_click(p, 9, 1, Input::Pickup);
+    assert_eq!(held(&sim, p), 40);
+    sim.player_click(p, 10, 0, Input::Pickup);
+    assert_eq!(at(&sim, p, 10).0, "stone");
+    sim.player_click(p, 9, 1, Input::Pickup);
+    assert_eq!(held(&sim, p), 6);
+    sim.player_click(p, 14, 0, Input::Pickup);
+    // Emptied, it is as a new one.
+    assert_eq!(sim.player_menu_slots(p)[9].as_ref().unwrap().components, None);
 }

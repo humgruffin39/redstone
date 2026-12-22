@@ -207,27 +207,44 @@ impl Sim {
         }
     }
 
-    /// `BundleContents.Mutable.tryInsert` of each stack into an empty bundle: what fits by weight,
-    /// merged with the same items and put first.
+    /// `BundleContents.weight` of what a bundle holds, or none if it is too much to count.
+    pub(crate) fn bundle_weight(&self, items: &[Stack]) -> Option<(i128, i128)> {
+        items.iter().try_fold((0, 1), |total, st| {
+            let w = self.bundle_item_weight(st)?;
+            add(total, fraction(w.0 * st.count as i128, w.1)?)
+        })
+    }
+
+    /// `BundleContents.Mutable.getMaxAmountToAdd`: how many of `st` have room beside `items`.
+    pub(crate) fn bundle_room(&self, items: &[Stack], st: &Stack) -> u32 {
+        let (Some(weight), Some(w)) = (self.bundle_weight(items), self.bundle_item_weight(st)) else { return 0 };
+        ((weight.1 - weight.0) * w.1 / (weight.1 * w.0)).clamp(0, u32::MAX as i128) as u32
+    }
+
+    /// `BundleContents.canItemBeInBundle`.
+    pub(crate) fn fits_in_bundle(&self, st: &Stack) -> bool {
+        let fits = self.p.data.item(&st.item).is_none_or(|i| i.fits_in_containers);
+        st.count > 0 && st.item != "minecraft:air" && fits
+    }
+
+    /// `BundleContents.Mutable.tryInsert`: takes what fits by weight off `st`, merged with the
+    /// same items and put first. Returns how many went in.
+    pub(crate) fn bundle_insert(&self, items: &mut Vec<Stack>, st: &mut Stack) -> u32 {
+        let n = if self.fits_in_bundle(st) { st.count.min(self.bundle_room(items, st)) } else { 0 };
+        if n > 0 {
+            let same = items.iter().position(|i| st.max > 1 && i.same_kind(st));
+            let had = same.map_or(0, |i| items.remove(i).count);
+            items.insert(0, Stack { count: had + n, ..st.clone() });
+            st.count -= n;
+        }
+        n
+    }
+
+    /// `tryInsert` of each stack into an empty bundle.
     fn bundle_of(&self, stacks: Vec<Stack>) -> Vec<Stack> {
         let mut items: Vec<Stack> = Vec::new();
-        let mut weight = (0i128, 1i128);
-        for st in stacks {
-            let fits = self.p.data.item(&st.item).is_none_or(|i| i.fits_in_containers);
-            if st.count == 0 || st.item == "minecraft:air" || !fits {
-                continue;
-            }
-            let Some(w) = self.bundle_item_weight(&st) else { continue };
-            let room = ((weight.1 - weight.0) * w.1 / (weight.1 * w.0)).max(0);
-            let n = (st.count as i128).min(room);
-            let Some(total) = fraction(w.0 * n, w.1).and_then(|t| add(weight, t)) else { continue };
-            if n == 0 {
-                continue;
-            }
-            weight = total;
-            let same = items.iter().position(|i| st.max > 1 && i.same_kind(&st));
-            let had = same.map_or(0, |i| items.remove(i).count);
-            items.insert(0, Stack { count: had + n as u32, ..st });
+        for mut st in stacks {
+            self.bundle_insert(&mut items, &mut st);
         }
         items
     }

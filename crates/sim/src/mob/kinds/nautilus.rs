@@ -153,8 +153,7 @@ fn mob_interact(sim: &mut Sim, i: usize, p: usize, hand: Slot) -> bool {
     let tame = sim.is_tame(i);
     let crouching = sim.player_state(p).is_some_and(|s| s.crouching);
     if tame && crouching {
-        let at = sim.entities[i].block_pos();
-        sim.note(at, "the player opens the nautilus's inventory screen; players are not simulated");
+        sim.mount_open_inventory(i, p);
         return true;
     }
     let st = held(sim, p, hand);

@@ -53,6 +53,7 @@ mod saved;
 mod boat;
 pub mod border;
 mod bonemeal;
+mod bundle;
 mod feature;
 mod nature;
 mod offset;

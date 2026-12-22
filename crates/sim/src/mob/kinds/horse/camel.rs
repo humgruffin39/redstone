@@ -267,8 +267,7 @@ pub(super) fn mob_interact(sim: &mut Sim, i: usize, p: usize, hand: Slot, t: Equ
     let baby = sim.mob(i).is_baby();
     let crouching = sim.player_state(p).is_some_and(|s| s.crouching);
     if crouching && !baby {
-        let at = sim.entities[i].block_pos();
-        sim.note(at, "the player opens the camel's inventory screen; players are not simulated");
+        sim.mount_open_inventory(i, p);
         return true;
     }
     if let Some(st) = held(sim, p, hand) {

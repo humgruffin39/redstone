@@ -1,14 +1,16 @@
 //! A player entity opening and closing the menu of a block: a chest, barrel, ender chest, shulker
 //! box, hopper, dispenser, dropper, crafter, furnace, brewing stand, lectern, crafting table or
-//! one of the blocks of `workstation`, or of a chest minecart, hopper minecart or chest boat. The bench player has no
-//! client and opens no menus. A chest's lid, signal and vibrations go through the same opener
-//! counters as a copper golem's, in [`crate::beblock`]; the clicks are in [`crate::menu`].
+//! one of the blocks of `workstation`, or of a chest minecart, hopper minecart, chest boat or
+//! mount. The bench player has no client and opens no menus. A chest's lid, signal and vibrations
+//! go through the same opener counters as a copper golem's, in [`crate::beblock`]; the clicks are
+//! in [`crate::menu`].
 
 use crate::blocks::P;
 use crate::enchant::{Rng, intern};
 use crate::loot::LootParams;
 use crate::menu::{ContainerInput, Kind, Menu};
 use crate::entity::EntityKind;
+use crate::mob::kinds::{HorseExt, NautilusExt};
 use crate::vibration::{Context, GameEvent, Source};
 use crate::world::{Data, Stack};
 use crate::{Sim, Slot};
@@ -222,6 +224,13 @@ impl Sim {
         if boat && !self.player_state(i).is_some_and(|p| p.crouching) && self.can_add_passenger(v, i) {
             return false;
         }
+        self.vehicle_open(i, v, kind)
+    }
+
+    /// `ContainerEntity.interactWithContainerVehicle`, or
+    /// `AbstractChestBoat.openCustomInventoryScreen`.
+    fn vehicle_open(&mut self, i: usize, v: usize, kind: Kind) -> bool {
+        let (player, vehicle) = (self.entities[i].uid, self.entities[v].uid);
         self.player_close_container(player);
         // `createMenu`: a spectator does not roll the loot, and sees nothing before it is.
         let unrolled = match &self.entities[v].kind {
@@ -240,6 +249,48 @@ impl Sim {
             let at = self.entities[v].pos;
             self.game_event(GameEvent::ContainerOpen, at, Context::of(Some(Source::Entity(player)), None));
             self.piglins_anger_nearby(player, true);
+        }
+        true
+    }
+
+    /// Player `player` opens the inventory of what it rides, a mount or a chest boat, as its
+    /// inventory key does. Mirrors `ServerGamePacketListenerImpl.handlePlayerCommand` for
+    /// `OPEN_INVENTORY`.
+    pub fn player_open_ridden_inventory(&mut self, player: u64) -> bool {
+        let Some(i) = self.index_of(player).filter(|&i| self.is_player(i) && self.is_alive(i)) else { return false };
+        let Some(v) = self.entities[i].vehicle.and_then(|v| self.index_of(v)) else { return false };
+        if matches!(self.entities[v].kind, EntityKind::Boat(_)) {
+            return self.cart_inv(v).is_some() && self.vehicle_open(i, v, Kind::Chest);
+        }
+        self.is_mob(v) && self.mount_open_inventory(v, i)
+    }
+
+    /// The `inventory` of the mount at index `v`: what its chests hold.
+    pub(crate) fn mount_chests(&self, v: usize) -> &[Option<Stack>] {
+        self.mob_ext::<HorseExt>(v).map_or(&[], |h| &h.inventory)
+    }
+
+    /// `openCustomInventoryScreen` of the horse, camel, llama or nautilus `v` for player `i`: a
+    /// tame one opens unless someone else rides it, a camel for anyone.
+    pub(crate) fn mount_open_inventory(&mut self, v: usize, i: usize) -> bool {
+        let uid = self.entities[i].uid;
+        let e = &self.entities[v];
+        let free = e.passengers.is_empty() || e.passengers.contains(&uid);
+        let opens = match self.mob_ext::<HorseExt>(v) {
+            Some(_) if matches!(self.living(v).id.as_str(), "minecraft:camel" | "minecraft:camel_husk") => true,
+            Some(h) => free && h.tamed,
+            None => self.mob_ext::<NautilusExt>(v).is_some() && free && self.is_tame(v),
+        };
+        if !opens {
+            return false;
+        }
+        self.player_close_container(uid);
+        let mount = self.entities[v].uid;
+        let chests = self.mount_chests(v).len();
+        if let Some(p) = self.player_by_id_mut(uid) {
+            let mut menu = Menu::of_entity(Kind::Mount, mount);
+            menu.chests = chests;
+            p.container_menu = Some(menu);
         }
         true
     }
