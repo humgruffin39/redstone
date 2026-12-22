@@ -586,6 +586,8 @@ scenarios!(
     nether_lava,
     build_limits,
     end_portal_sand,
+    nether_portals,
+    end_portals,
     command_blocks,
     shulker_box_lid,
     leads,

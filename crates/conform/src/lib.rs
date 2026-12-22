@@ -492,8 +492,7 @@ impl Case {
         Ok(())
     }
 
-    /// Runs the case on a bench server, at [`ORIGIN`]. The bench records one dimension, so what
-    /// happens in the case's others shows only by what comes back.
+    /// Runs the case on a bench server, at [`ORIGIN`].
     pub fn run_real(&self, server: &mut rdk_real::Server) -> Result<Run> {
         self.run_real_with(server, false)
     }
@@ -531,9 +530,15 @@ impl Case {
         let blocks = real_blocks(&self.setup, &self.block_entities);
         server.call("set", json!({ "blocks": blocks, "update": false }))?;
         server.call("watch", json!({ "areas": [real_area] }))?;
+        for e in &self.elsewhere {
+            let area = area_of(&e.setup, std::iter::empty());
+            server.call("dimension", json!({ "dimension": e.dimension.id() }))?;
+            server.call("watch", json!({ "areas": [[shift(area.min), shift(area.max)]], "others": true }))?;
+        }
+        server.call("dimension", json!({ "dimension": self.dimension.unwrap_or_default().id() }))?;
         let hello = server.call("hello", Value::Null)?;
         let base = hello["tick"].as_u64().ok_or_else(|| anyhow!("no tick in hello"))?;
-        let start = Start { game_time: now + ahead, clock };
+        let start = Start { game_time: now + ahead, clock, end_first: false };
         if hello["game_time"].as_u64() != Some(start.game_time) || hello["clock"].as_i64() != Some(clock) {
             bail!("the bench did not start at {start:?}: {hello}");
         }
@@ -575,6 +580,12 @@ impl Case {
             }
         }
         let trace = server.call("trace", Value::Null)?;
+        let mut elsewhere = Vec::new();
+        for e in &self.elsewhere {
+            server.call("dimension", json!({ "dimension": e.dimension.id() }))?;
+            elsewhere.push((e.dimension, events_of(&server.call("trace", Value::Null)?, base, ORIGIN)?));
+        }
+        server.call("dimension", json!({ "dimension": self.dimension.unwrap_or_default().id() }))?;
         server.call("watch", json!({ "areas": [] }))?;
         let mut contents = Vec::new();
         if self.contents.is_some() {
@@ -596,7 +607,7 @@ impl Case {
         }
         Ok(Run {
             events,
-            elsewhere: Vec::new(),
+            elsewhere,
             notes: Vec::new(),
             issues,
             why: Vec::new(),
@@ -634,7 +645,7 @@ fn note_of(n: rdk_sim::Note) -> String {
 #[derive(Clone, Debug, Default)]
 pub struct Run {
     pub events: Vec<Event>,
-    /// The changes in each of the case's other dimensions, on the simulator.
+    /// The changes in each of the case's other dimensions.
     pub elsewhere: Vec<(Dimension, Vec<Event>)>,
     /// What the simulator could not copy, from its notes.
     pub notes: Vec<String>,

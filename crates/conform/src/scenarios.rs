@@ -7,6 +7,7 @@
 mod containers;
 mod minecarts;
 mod physics;
+mod portals;
 mod spawning;
 mod village;
 mod world_ends;
@@ -69,6 +70,8 @@ pub const ALL: &[Scenario] = &[
     Scenario { name: "nether_lava", run: world_ends::lava },
     Scenario { name: "build_limits", run: world_ends::build_limits },
     Scenario { name: "end_portal_sand", run: world_ends::end_portal_sand },
+    Scenario { name: "nether_portals", run: portals::nether_portals },
+    Scenario { name: "end_portals", run: portals::end_portals },
     Scenario { name: "command_blocks", run: containers::command_blocks },
     Scenario { name: "shulker_box_lid", run: containers::shulker_box_lid },
     Scenario { name: "leads", run: physics::leads },

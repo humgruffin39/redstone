@@ -58,6 +58,8 @@ scenarios!(
     nether_lava,
     build_limits,
     end_portal_sand,
+    nether_portals,
+    end_portals,
     command_blocks,
     shulker_box_lid,
     leads,
@@ -90,9 +92,7 @@ fn a_paste_is_among_the_changes_in_its_place() {
 /// The choices the game made on 2026-12-22, nine golems to a row, in the order of the rows.
 #[test]
 fn copper_golems_pick_the_chests_they_pick_in_the_game() {
-    let want = [
-        "nnnnnnnnn", "nnennneee", "ssnssnsns", "wnnnwnwnw", "ssesseees", "wwwwwwwww", "wswswswws",
-    ];
+    let want = ["nnnnnnnnn", "nnennneee", "ssnssnsns", "wnnnwnwnw", "ssesseees", "wwwwwwwww", "wswswswws"];
     let mut w = World::sim(game_data("josanism").expect("game data"), 1, Vec::new());
     let report = find("copper_golem_chests").measure(&mut w);
     for (row, want) in report.rows.iter().zip(want) {
@@ -153,5 +153,29 @@ fn a_pasted_automatic_command_block_runs_in_the_next_tick() {
         let said: Vec<String> = w.changes().unwrap().iter().skip(1).map(|e| e.to_string()).collect();
         let want: &[&str] = if auto { &["tick 1 block_tick (1, 4, 1): air -> stone"] } else { &[] };
         assert_eq!(said, want);
+    }
+}
+
+/// Every traveller is seen beyond the portal and is back where it began at the end.
+#[test]
+fn what_goes_through_the_portals_comes_back() {
+    for (name, there) in [("nether_portals", "the_nether"), ("end_portals", "the_end")] {
+        let mut w = World::sim(game_data("josanism").expect("game data"), 1, Vec::new());
+        let report = find(name).measure(&mut w);
+        let track = |who: &str, place: &str| {
+            let what = format!("the {who} in minecraft:{place}");
+            let row = report.rows.iter().find(|r| r.what == what).unwrap_or_else(|| panic!("no {what}"));
+            let Value::Track(t) = &row.value else { panic!("{what}") };
+            t.clone()
+        };
+        for who in ["item", "hopper minecart", "pig"] {
+            let (home, away) = (track(who, "overworld"), track(who, there));
+            assert!(away.iter().flatten().count() > 300, "{name}: {who} {}", away.iter().flatten().count());
+            assert!(
+                home.last().unwrap().is_some() && away.last().unwrap().is_none(),
+                "{name}: {who} {:?}",
+                away.last()
+            );
+        }
     }
 }
