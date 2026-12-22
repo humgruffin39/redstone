@@ -798,7 +798,8 @@ impl Sim {
             self.tick_moving(pos);
             return;
         }
-        let s = self.get(pos);
+        // `BoundTickingBlockEntity.tick` reads the block from its chunk, which takes no ticket.
+        let s = self.peek(pos);
         match self.p.kind(s) {
             Kind::Hopper => self.hopper_tick(pos),
             Kind::Crafter => self.crafter_tick(pos, s),

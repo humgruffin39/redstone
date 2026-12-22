@@ -186,6 +186,7 @@ impl Sim {
     /// The blocks whose collision shapes meet `area`, as `BlockCollisions` finds them, with
     /// their boxes relative to them. `Cursor3D` goes along x first, then y, then z.
     pub(crate) fn touched_blocks(&self, area: &Aabb, ctx: &CollCtx, mut found: impl FnMut(Pos, StateId, Vec<Aabb>)) {
+        let mut chunk = None;
         for z in cell(area[2] - EPS) - 1..=cell(area[5] + EPS) + 1 {
             for y in cell(area[1] - EPS) - 1..=cell(area[4] + EPS) + 1 {
                 for x in cell(area[0] - EPS) - 1..=cell(area[3] + EPS) + 1 {
@@ -194,8 +195,12 @@ impl Sim {
                         continue;
                     }
                     // `CollisionGetter.getChunkForCollisions` loads nothing.
-                    if !self.has_chunk_at(p) {
-                        continue;
+                    let c = (x >> 4, z >> 4);
+                    if chunk != Some(c) {
+                        if !self.chunks.now(c) {
+                            continue;
+                        }
+                        chunk = Some(c);
                     }
                     let s = self.world.get(p);
                     let (fx, fy, fz) = (x as f64, y as f64, z as f64);

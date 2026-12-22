@@ -318,12 +318,20 @@ impl Sim {
 
     /// `post` for every listener but the sculk catalysts.
     fn post_to_listeners(&mut self, event: GameEvent, at: [f64; 3], ctx: Context) {
+        let r = event.radius();
+        let c = containing(at);
+        if self.chunks.on {
+            // `getChunkNow` of each, whoever listens there.
+            for x in (c.x - r) >> 4..=(c.x + r) >> 4 {
+                for z in (c.z - r) >> 4..=(c.z + r) >> 4 {
+                    self.chunks.now((x, z));
+                }
+            }
+        }
         let entities = self.entity_listeners();
         if self.bes.listeners.is_empty() && entities.is_empty() {
             return;
         }
-        let r = event.radius();
-        let c = containing(at);
         let (lo, hi) = (
             Pos::new((c.x - r) >> 4, (c.y - r) >> 4, (c.z - r) >> 4),
             Pos::new((c.x + r) >> 4, (c.y + r) >> 4, (c.z + r) >> 4),

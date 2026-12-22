@@ -254,8 +254,22 @@ impl Chunks {
     }
 
     /// `ServerChunkCache.getChunkNow`: whether the chunk is there without waiting for it.
+    ///
+    /// `getChunk` that is not to load does the same. Either remembers the chunk it finds, and a
+    /// read of a chunk that is remembered takes no ticket for it.
     pub(crate) fn now(&self, c: Chunk) -> bool {
-        !self.on || self.state.borrow().chunk_now(c)
+        if !self.on {
+            return true;
+        }
+        let last = self.last.get();
+        if last.contains(&Some(c)) {
+            return true;
+        }
+        let there = self.state.borrow().chunk_now(c);
+        if there {
+            self.last.set([Some(c), last[0], last[1], last[2]]);
+        }
+        there
     }
 
     /// Lets chunk `c` be read without loading it.

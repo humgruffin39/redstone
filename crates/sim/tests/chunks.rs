@@ -209,10 +209,7 @@ fn an_unloaded_chunk_goes_on_where_it_stopped() {
     // Eight ticks of delay, of which three go by.
     s.run(3);
     s.set_chunk_forced((0, 0), false);
-    // The falling item read blocks in the last tick, so the chunk stays loaded for one tick more.
-    // The time the scheduled tick is due does not wait for a chunk that is still in memory.
-    s.run(1);
-    assert_eq!((s.chunk_status(0, 0), s.scheduled().len()), (FullStatus::Full, 1));
+    // The time goes on in the tick that saves the chunk, so four of the eight are left.
     s.run(1);
     assert!(s.scheduled().is_empty(), "the tick is saved with the chunk");
     assert_eq!((age(&s, uid), s.unloaded_entities()), (None, 1));
@@ -223,10 +220,31 @@ fn an_unloaded_chunk_goes_on_where_it_stopped() {
     assert_eq!(age(&s, uid), Some(4));
     let left: Vec<_> = s.scheduled().iter().map(|t| (t.pos, t.sub)).collect();
     assert_eq!(left, [(p, -1)]);
-    s.run(2);
+    s.run(3);
     assert!(seen(&s, p).contains("powered=false"));
     s.run(1);
     assert!(seen(&s, p).contains("powered=true"));
+}
+
+/// `ServerChunkCache.getChunk` puts a ticket only where none of the last four chunks it found is the
+/// one asked for. What an entity does first in its tick is to find its chunks without a ticket
+/// (`EntityFluidInteraction.hasFluidAndLoaded`), and a block entity has its chunk.
+#[test]
+fn what_ticks_in_a_chunk_does_not_keep_it_loaded() {
+    for system in [Vanilla, Moonrise] {
+        let mut s = sim_with(ChunkRules { forced: vec![(0, 0)], system: Some(system), ..Default::default() });
+        s.load_chunks();
+        let p = mid(0);
+        put(&mut s, p, "stone");
+        put(&mut s, p + Pos::new(2, 0, 0), "hopper[facing=down]");
+        s.load_block_entity(p + Pos::new(2, 0, 0), from_snbt("{TransferCooldown:1000}").unwrap());
+        s.run_command(p, "summon item ~ ~1 ~ {Item:{id:\"minecraft:stone\",count:1}}");
+        s.run(20);
+        assert_eq!((s.entities().len(), s.chunk_levels(0, 0)), (1, (31, 31)));
+        s.set_chunk_forced((0, 0), false);
+        s.run(1);
+        assert_eq!(s.chunk_status(0, 0), FullStatus::Inaccessible, "{system:?}");
+    }
 }
 
 /// `Entity.placePortalTicket`: radius 3, for 300 ticks, gone once they are less than none.

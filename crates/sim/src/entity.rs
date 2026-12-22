@@ -1562,9 +1562,9 @@ impl Sim {
             bx[1] = bx[1].max(boat[4]);
         }
         // `hasFluidAndLoaded`: nothing where a chunk of the box is not loaded.
-        let low = Pos::new(cell(bx[0]) - 1, 0, cell(bx[2]) - 1);
-        let high = Pos::new(bx[3].ceil() as i32, 0, bx[5].ceil() as i32);
-        if !self.has_chunks_at(low, high) {
+        let (x0, x1) = ((cell(bx[0]) - 1) >> 4, (bx[3].ceil() as i32) >> 4);
+        let (z0, z1) = ((cell(bx[2]) - 1) >> 4, (bx[5].ceil() as i32) >> 4);
+        if !(z0..=z1).all(|z| (x0..=x1).all(|x| self.chunks.now((x, z)))) {
             let e = &mut self.entities[i];
             (e.in_water, e.in_lava) = (0.0, 0.0);
             (e.eye_in_water, e.eye_in_lava, e.was_touching_water) = (false, false, false);
