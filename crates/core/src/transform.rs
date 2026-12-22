@@ -514,13 +514,6 @@ fn rail_shape(shape: &str, d: &impl Fn(Dir) -> Dir) -> Option<String> {
     Some(format!("{ns}_{ew}"))
 }
 
-/// Mirrors, then turns, a volume exactly about its own minimum corner, keeping that corner where
-/// it is.
-pub fn transform_volume(v: &Volume, rot: Rotation, mirror: Mirror) -> Volume {
-    let to = Placement::new(v.area, Turn::new(mirror, rot), v.area.min);
-    to.moved(v, v.palette.iter().map(|s| to.turn.state(s)).collect(), Style::Exact)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -553,15 +546,6 @@ mod tests {
             s("oak_door[facing=north,hinge=right]")
         );
         assert_eq!(mirror_state(&s("chest[facing=north,type=left]"), Mirror::X), s("chest[facing=north,type=right]"));
-    }
-
-    #[test]
-    fn volume_keeps_its_corner() {
-        let mut v = Volume::new(Area::new(Pos::new(10, 0, 20), Pos::new(12, 0, 20)));
-        v.set(Pos::new(10, 0, 20), s("repeater[facing=east]"));
-        let t = transform_volume(&v, Rotation::Cw90, Mirror::None);
-        assert_eq!(t.area, Area::new(Pos::new(10, 0, 20), Pos::new(10, 0, 22)));
-        assert_eq!(t.get(Pos::new(10, 0, 20)), &s("repeater[facing=south]"));
     }
 
     #[test]
