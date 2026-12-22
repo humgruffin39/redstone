@@ -15,7 +15,7 @@ mod tables;
 mod tag;
 
 use crate::{DATA_VERSION, Schematic, state_from_compound, state_to_compound};
-use anyhow::{Result, bail};
+use anyhow::Result;
 use rdk_core::nbt::Nbt;
 use rdk_core::{BlockState, Pos, Volume};
 use std::collections::BTreeMap;
@@ -70,14 +70,15 @@ pub struct Upgraded {
 
 /// Upgrades a schematic to the version RDK plays.
 ///
-/// A file from a newer version is an error: nothing converts it back.
+/// A file from a newer version stays as it is, as `DataFixerUpper.update` leaves it, with a note.
 pub fn upgrade(s: &mut Schematic) -> Result<Upgraded> {
     let mut out = Upgraded::default();
     let mut from = s.data_version;
     if from > DATA_VERSION {
-        bail!(
-            "it was saved by a newer game (data version {from}); RDK plays version {DATA_VERSION} and cannot convert it back"
-        );
+        out.notes.push(format!(
+            "a newer game saved the file (data version {from}); what it means in version {DATA_VERSION} may differ"
+        ));
+        return Ok(out);
     }
     if from <= 0 {
         from = undated(&s.volume);
@@ -750,13 +751,16 @@ mod tests {
     }
 
     #[test]
-    fn a_newer_file_is_refused() {
+    fn a_newer_file_stays_as_it_is() {
         let mut s = Schematic {
             volume: volume(&["stone"]),
             name: String::new(),
             author: String::new(),
             data_version: DATA_VERSION + 1,
         };
-        assert!(upgrade(&mut s).unwrap_err().to_string().contains("newer game"));
+        let out = upgrade(&mut s).unwrap();
+        assert!(out.notes[0].contains("newer game"), "{:?}", out.notes);
+        assert_eq!(s.volume.get(Pos::new(0, 0, 0)).full(), "minecraft:stone");
+        assert_eq!(s.data_version, DATA_VERSION + 1);
     }
 }

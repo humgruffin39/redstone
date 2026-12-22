@@ -56,12 +56,15 @@ pub struct Schematic {
     pub data_version: i32,
 }
 
-/// Reads a schematic file, choosing the format from the extension, else from the contents.
+/// Reads a schematic file, choosing the format from the contents, else from the extension.
 pub fn read(path: &Path) -> Result<Schematic> {
     let bytes = std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
+    if bytes.starts_with(b"PK\x03\x04") {
+        bail!("{} is a zip archive, as a saved world is, not a schematic; save the build as one first", path.display());
+    }
     let root = nbt::read(&bytes).with_context(|| format!("{} is not an NBT file", path.display()))?;
-    // `.schematic` is also what early Sponge files and some mods call theirs.
-    let format = Format::from_path(path).filter(|f| *f != Format::Legacy).or_else(|| detect(&root));
+    // Files are often renamed, and `.schematic` is also what early Sponge files and some mods call theirs.
+    let format = detect(&root).or_else(|| Format::from_path(path).filter(|f| *f != Format::Legacy));
     let mut s = match format {
         Some(Format::Litematic) => litematic::read(&root),
         Some(Format::Sponge) => sponge::read(&root),
@@ -256,6 +259,23 @@ mod tests {
             assert_eq!((e.id.as_str(), e.pos), ("armor_stand", [3.5, 1.0, 2.25]), "{ext}");
             assert_eq!(e.nbt.as_ref().and_then(|n| int(get(n, "Small"))), Some(1), "{ext}");
         }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_renamed_file_is_read_by_what_it_holds() {
+        let dir = std::env::temp_dir().join(format!("rdk-renamed-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let s = sample();
+        for (from, to) in [("litematic", "schem"), ("schem", "litematic"), ("nbt", "schem")] {
+            let (made, named) = (dir.join(format!("a.{from}")), dir.join(format!("{from}.{to}")));
+            write(&made, &s).unwrap();
+            std::fs::rename(&made, &named).unwrap();
+            assert_eq!(read(&named).unwrap().volume.count_solid(), s.volume.count_solid(), "{from} as {to}");
+        }
+        let world = dir.join("world.litematic");
+        std::fs::write(&world, b"PK\x03\x04 and the rest of a saved world").unwrap();
+        assert!(read(&world).unwrap_err().to_string().contains("is a zip archive"));
         std::fs::remove_dir_all(&dir).ok();
     }
 }
