@@ -1,0 +1,75 @@
+//! What the live tests run on the game and on the simulator, worked through a [`World`].
+//!
+//! A scenario measures only what chance does not decide, or enough draws to compare as a
+//! distribution. Mobs that must not walk have no movement speed: their AI runs and every push moves
+//! them, but no step of their own does.
+
+mod containers;
+mod physics;
+mod spawning;
+mod village;
+mod world_ends;
+
+use crate::Event;
+use crate::bench::{Seen, World};
+use crate::report::Report;
+use anyhow::Result;
+use rdk_core::{Area, Pos};
+
+/// One thing to compare between the game and the simulator.
+pub struct Scenario {
+    pub name: &'static str,
+    pub run: fn(&mut World, &mut Report) -> Result<()>,
+}
+
+impl Scenario {
+    /// Runs it. Where it cannot go on, what it measured before stands, with a row that says why.
+    pub fn measure(&self, w: &mut World) -> Report {
+        let mut r = Report::default();
+        let end = (self.run)(w, &mut r);
+        r.exact("how the run ends", end.map_or_else(|e| format!("{e:#}"), |()| "whole".to_string()));
+        r
+    }
+}
+
+/// Every scenario, those that decide most about machines and farms first.
+pub const ALL: &[Scenario] = &[
+    Scenario { name: "golem_trap", run: physics::golem_trap },
+    Scenario { name: "hoppers_into_blocks", run: containers::hoppers_into_blocks },
+    Scenario { name: "stuck_entities", run: physics::stuck_entities },
+    Scenario { name: "spawners", run: spawning::spawners },
+    Scenario { name: "trial_spawners", run: spawning::trial_spawners },
+    Scenario { name: "natural_spawning_plains", run: spawning::plains },
+    Scenario { name: "natural_spawning_nether", run: spawning::nether },
+    Scenario { name: "natural_spawning_fortress", run: spawning::fortress },
+    Scenario { name: "villager_restock", run: village::restock },
+    Scenario { name: "villager_job_site", run: village::job_site },
+    Scenario { name: "raid", run: village::raid },
+    Scenario { name: "bell", run: village::bell },
+    Scenario { name: "nether_lava", run: world_ends::lava },
+    Scenario { name: "build_limits", run: world_ends::build_limits },
+    Scenario { name: "end_portal_sand", run: world_ends::end_portal_sand },
+    Scenario { name: "command_blocks", run: containers::command_blocks },
+    Scenario { name: "shulker_box_lid", run: containers::shulker_box_lid },
+    Scenario { name: "leads", run: physics::leads },
+    Scenario { name: "vehicle_bounces", run: physics::vehicle_bounces },
+    Scenario { name: "copper_golem_chests", run: containers::copper_golem_chests },
+];
+
+/// The scenario of that name.
+pub fn find(name: &str) -> &'static Scenario {
+    ALL.iter().find(|s| s.name == name).unwrap_or_else(|| panic!("no scenario {name}"))
+}
+
+/// The tag of a mob that is pushed but takes no step of its own.
+const NO_SPEED: &str = r#"attributes:[{id:"minecraft:movement_speed",base:0.0d}]"#;
+
+/// Where each named entity was in each sample.
+fn tracks(samples: &[Vec<Seen>], names: &[String]) -> Vec<Vec<Option<[f64; 3]>>> {
+    names.iter().map(|n| samples.iter().map(|s| s.iter().find(|e| e.name == *n).map(|e| e.pos)).collect()).collect()
+}
+
+/// The changes inside an area alone.
+fn within(events: &[Event], area: Area) -> Vec<Event> {
+    events.iter().filter(|e| area.contains(Pos::new(e.2, e.3, e.4))).cloned().collect()
+}

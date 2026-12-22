@@ -4,8 +4,11 @@
 //! trace into the case; the corpus keeps those cases, so `cargo test` checks the simulator against
 //! the game with no server. [`fuzz`] makes random cases and shrinks the ones that disagree.
 
+pub mod bench;
 pub mod circuits;
 pub mod fuzz;
+pub mod report;
+pub mod scenarios;
 
 use anyhow::{Context, Result, anyhow, bail};
 use rdk_core::data::GameData;
@@ -43,8 +46,7 @@ pub struct Case {
     /// The time the case starts at; recorded with the trace, or game time and clock 0 without it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start: Option<Start>,
-    /// The dimension the case runs in, where it is not the overworld. The bench server only runs
-    /// the overworld, so such a case runs on the simulator alone.
+    /// The dimension the case runs in, where it is not the overworld.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dimension: Option<Dimension>,
     /// The game rule `random_tick_speed` while the case runs, where the server's own is not wanted.
@@ -255,21 +257,7 @@ impl Case {
             .iter()
             .map(|c| c.cause.map(|id| rdk_sim::describe(&sim.why_upto(id, 8))).unwrap_or_default())
             .collect();
-        let events = changes
-            .into_iter()
-            .map(|c| {
-                let d = sim.data();
-                Event(
-                    c.tick,
-                    c.phase.name().into(),
-                    c.pos.x - ORIGIN.x,
-                    c.pos.y - ORIGIN.y,
-                    c.pos.z - ORIGIN.z,
-                    short(d.name(c.from)),
-                    short(d.name(c.to)),
-                )
-            })
-            .collect();
+        let events = changes.into_iter().map(|c| event_of(sim.data(), &c)).collect();
         let notes =
             sim.take_notes().into_iter().map(|n| format!("{} at {:?}: {}", n.block, n.pos - ORIGIN, n.what)).collect();
         Ok(Run { events, notes, issues, why, start })
@@ -277,9 +265,7 @@ impl Case {
 
     /// Runs the case on a bench server, at [`ORIGIN`].
     pub fn run_real(&self, server: &mut rdk_real::Server) -> Result<Run> {
-        if let Some(d) = self.dimension.filter(|d| *d != Dimension::Overworld) {
-            bail!("the bench server cannot run a case in {}", d.id());
-        }
+        server.call("dimension", json!({ "dimension": self.dimension.unwrap_or_default().id() }))?;
         let area = self.area();
         let shift = |p: Pos| json!([p.x + ORIGIN.x, p.y + ORIGIN.y, p.z + ORIGIN.z]);
         let real_area = json!([shift(area.min), shift(area.max)]);
@@ -344,22 +330,34 @@ impl Case {
         }
         let trace = server.call("trace", Value::Null)?;
         server.call("watch", json!({ "areas": [] }))?;
-        let mut events = Vec::new();
-        for e in trace.as_array().ok_or_else(|| anyhow!("the trace is not a list"))? {
-            let num = |i: usize| e[i].as_i64().ok_or_else(|| anyhow!("bad trace entry {e}"));
-            let text = |i: usize| e[i].as_str().map(short).ok_or_else(|| anyhow!("bad trace entry {e}"));
-            events.push(Event(
-                (num(0)? as u64).saturating_sub(base),
-                text(1)?,
-                num(2)? as i32 - ORIGIN.x,
-                num(3)? as i32 - ORIGIN.y,
-                num(4)? as i32 - ORIGIN.z,
-                text(5)?,
-                text(6)?,
-            ));
-        }
+        let events = events_of(&trace, base)?;
         Ok(Run { events, notes: Vec::new(), issues, why: Vec::new(), start })
     }
+}
+
+/// A simulated block change, placed from [`ORIGIN`].
+pub(crate) fn event_of(d: &GameData, c: &rdk_sim::Change) -> Event {
+    let p = c.pos - ORIGIN;
+    Event(c.tick, c.phase.name().into(), p.x, p.y, p.z, short(d.name(c.from)), short(d.name(c.to)))
+}
+
+/// The bench's trace, placed from [`ORIGIN`], its ticks counted from `base`.
+pub(crate) fn events_of(trace: &Value, base: u64) -> Result<Vec<Event>> {
+    let mut events = Vec::new();
+    for e in trace.as_array().ok_or_else(|| anyhow!("the trace is not a list"))? {
+        let num = |i: usize| e[i].as_i64().ok_or_else(|| anyhow!("bad trace entry {e}"));
+        let text = |i: usize| e[i].as_str().map(short).ok_or_else(|| anyhow!("bad trace entry {e}"));
+        events.push(Event(
+            (num(0)? as u64).saturating_sub(base),
+            text(1)?,
+            num(2)? as i32 - ORIGIN.x,
+            num(3)? as i32 - ORIGIN.y,
+            num(4)? as i32 - ORIGIN.z,
+            text(5)?,
+            text(6)?,
+        ));
+    }
+    Ok(events)
 }
 
 fn list(key: &str, items: impl Iterator<Item = String>) -> String {

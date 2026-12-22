@@ -3,8 +3,11 @@
 //!
 //! `cargo test -p rdk-conform --test live -- --ignored --nocapture --test-threads=1`
 //!
+//! A name after the `--` runs that test alone, as in `-- golem_trap --exact --ignored --nocapture`.
+//!
 //! `RDK_FUZZ` sets how many random cases to try (default 100), `RDK_SEED` the first seed.
 
+use rdk_conform::bench::World;
 use rdk_conform::fuzz::{random_case, shrink};
 use rdk_conform::{Case, compare, corpus_dir, game_data, load_corpus};
 use rdk_core::data::GameData;
@@ -488,3 +491,58 @@ fn items_move_as_in_the_game() {
     server.stop();
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// Runs a scenario on the game and then on the simulator, started alike, and prints how every row
+/// compares before it fails for any.
+fn matches_the_game(name: &str) {
+    let scenario = rdk_conform::scenarios::find(name);
+    let mut server = server();
+    let started = std::time::Instant::now();
+    let mut world = World::game(&mut server);
+    let real = scenario.measure(&mut world);
+    let (starts, said) = (world.starts.clone(), world.take_notes());
+    let took = started.elapsed().as_secs_f64();
+    server.stop();
+    let seed = std::env::var("RDK_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(1);
+    let mut world = World::sim(game_data(PROFILE).expect("game data"), seed, starts);
+    let sim = scenario.measure(&mut world);
+    let lines = rdk_conform::report::compare(&real, &sim);
+    for l in &lines {
+        println!("{l}");
+    }
+    for n in said.iter().chain(&world.take_notes()) {
+        println!("note     {n}");
+    }
+    let bad = lines.iter().filter(|l| !l.same).count();
+    println!("{name}: {bad} of {} rows disagree, the game took {took:.0} s", lines.len());
+    assert_eq!(bad, 0, "{name}: rows disagree with the game");
+}
+
+macro_rules! scenarios {
+    ($($name:ident),* $(,)?) => {
+        $(#[test] #[ignore] fn $name() { matches_the_game(stringify!($name)); })*
+    };
+}
+
+scenarios!(
+    golem_trap,
+    hoppers_into_blocks,
+    stuck_entities,
+    spawners,
+    trial_spawners,
+    natural_spawning_plains,
+    natural_spawning_nether,
+    natural_spawning_fortress,
+    villager_restock,
+    villager_job_site,
+    raid,
+    bell,
+    nether_lava,
+    build_limits,
+    end_portal_sand,
+    command_blocks,
+    shulker_box_lid,
+    leads,
+    vehicle_bounces,
+    copper_golem_chests,
+);
