@@ -7,7 +7,7 @@ use rdk_core::{Area, Pos};
 use rdk_sim::{ChunkRules, Dimension, NoteKind, Rules};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 pub const TOOL: Tool = Tool {
     name: "world",
@@ -34,6 +34,7 @@ fn schema() -> Value {
             "to": string("the new world's name, for fork"),
             "dimension": { "type": "string", "enum": ["overworld", "the_nether", "the_end"], "description": "for create and enter" },
             "levels": boolean("for create: with the other two dimensions too; `dimension` is where it begins and where mobs spawn"),
+            "end_first": boolean("for create with `levels`: the End ticks before the Nether; the game may do either from one start to the next"),
             "clock": integer("for create: time of day; 6000 is noon (the default), 18000 midnight"),
             "random_tick_speed": integer("for create: 0 by default so runs repeat; the game's own is 3 (crops, ice, leaves...)"),
             "spawning": string("for create: the biome id mobs spawn by, such as plains; none spawn without it. Put a `player` near"),
@@ -43,9 +44,10 @@ fn schema() -> Value {
                     and `forced` chunks (also /forceload). Without it every chunk is loaded and runs. Not for `real`",
                 "properties": {
                     "forced": {
-                        "type": "array",
+                        "type": ["array", "object"],
                         "items": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 },
-                        "description": "force-loaded chunks as [chunk x, chunk z]: block x and z divided by 16, rounded down"
+                        "description": "force-loaded chunks as [chunk x, chunk z]: block x and z divided by 16, rounded down. With \
+                            `levels`, these are of `dimension`, or give each its own: {\"overworld\":[[0,0]],\"the_nether\":[[0,0]]}"
                     },
                     "view_distance": integer("in chunks; 10 by default"),
                     "simulation_distance": integer("in chunks; 10 by default"),
@@ -70,13 +72,55 @@ struct Args {
     dimension: Option<Dimension>,
     #[serde(default)]
     levels: bool,
+    #[serde(default)]
+    end_first: bool,
     clock: Option<i64>,
     random_tick_speed: Option<i32>,
     spawning: Option<String>,
-    chunks: Option<ChunkRules>,
+    chunks: Option<Chunks>,
     seed: Option<u64>,
     #[serde(rename = "in")]
     area: Option<Area>,
+}
+
+#[derive(Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Chunks {
+    forced: Forced,
+    view_distance: i32,
+    simulation_distance: i32,
+    load_delay: u32,
+    autosave_in: u32,
+}
+
+impl Default for Chunks {
+    fn default() -> Chunks {
+        let ChunkRules { view_distance, simulation_distance, forced, load_delay, autosave_in } = ChunkRules::default();
+        Chunks { forced: Forced::Here(forced), view_distance, simulation_distance, load_delay, autosave_in }
+    }
+}
+
+/// Force-loaded chunks of the dimension a world begins in, or of each.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Forced {
+    Here(Vec<(i32, i32)>),
+    In(HashMap<Dimension, Vec<(i32, i32)>>),
+}
+
+/// The force-loaded chunks of some dimensions.
+type ForcedIn = Vec<(Dimension, Vec<(i32, i32)>)>;
+
+impl Chunks {
+    /// The rules for a world that begins in `home`, and the forced chunks of the others.
+    fn rules(self, home: Dimension) -> (ChunkRules, ForcedIn) {
+        let Chunks { forced, view_distance, simulation_distance, load_delay, autosave_in } = self;
+        let (forced, others) = match forced {
+            Forced::Here(list) => (list, Vec::new()),
+            Forced::In(mut all) => (all.remove(&home).unwrap_or_default(), all.into_iter().collect()),
+        };
+        (ChunkRules { view_distance, simulation_distance, forced, load_delay, autosave_in }, others)
+    }
 }
 
 #[derive(Deserialize, PartialEq)]
@@ -115,15 +159,23 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             if app.worlds.contains_key(&world) {
                 bail!("there is a world `{world}` already; drop it first or choose another name");
             }
+            let home = a.dimension.unwrap_or_default();
+            let (chunks, forced_elsewhere) = a.chunks.map(|c| c.rules(home)).unzip();
+            let forced_elsewhere: ForcedIn = forced_elsewhere.unwrap_or_default();
+            if !a.levels && (a.end_first || !forced_elsewhere.is_empty()) {
+                bail!("`end_first` and forced chunks of another dimension need a world with `levels`");
+            }
             let mut setup = Setup {
                 area: everywhere(),
                 origin: Pos::ZERO,
                 causes: true,
-                dimension: a.dimension.unwrap_or_default(),
+                dimension: home,
                 levels: a.levels,
+                end_first: a.end_first,
                 random_tick_speed: a.random_tick_speed.unwrap_or(0),
                 spawning: a.spawning,
-                chunks: a.chunks,
+                chunks,
+                forced_elsewhere,
                 ..Setup::new((0, 0, 0), (0, 0, 0))
             };
             setup.clock = a.clock.unwrap_or(setup.clock);
@@ -139,7 +191,7 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             if let Some(c) = &setup.chunks {
                 said += &format!(
                     "\nchunks load by tickets: {} forced, view distance {}, simulation distance {}",
-                    c.forced.len(),
+                    c.forced.len() + setup.forced_elsewhere.iter().map(|(_, c)| c.len()).sum::<usize>(),
                     c.view_distance,
                     c.simulation_distance
                 );

@@ -336,7 +336,6 @@ fn a_file_is_loaded_into_each_dimension_of_a_world() {
     has(&c.good("look", lamp.clone()), &["lit=true"]);
     let why = c.good("trace", json!({ "world": "all", "why_at": [4, 65, 0] }));
     has(&why, &["at 2 65 0: scheduled tick of repeater", "at 0 65 0: stone_button"]);
-    has(&c.bad("real", json!({ "action": "compare", "world": "all" })), &["one only"]);
     // A save goes back to the dimension it was made in, with the others as they were.
     c.good("world", json!({ "action": "restore", "world": "all", "name": "pressed" }));
     has(&c.good("world", json!({ "action": "info", "world": "all" })), &["in minecraft:overworld now"]);
@@ -612,7 +611,7 @@ fn one_way_is_tried_by_itself_and_one_dimension_at_a_time() {
     has(&c.good("test", case("w", "unload")), &["1 of 1 cases pass; 1 BREAK", "    away: after tick 2 for 40 but for chunk +2 +0"]);
     has(&c.good("test", case("w", "seed")), &["1 of 1 cases pass\n", "varied: passes in all "]);
     has(&c.good("test", case("all", "unload")), &["1 could not be varied", "without `levels`"]);
-    for action in ["compare", "causes", "time"] {
+    for action in ["causes", "time"] {
         has(&c.bad("real", json!({ "action": action, "world": "all" })), &["without `levels`"]);
     }
     c.end();
@@ -649,6 +648,17 @@ fn work_is_counted_and_compared() {
     let idle = c.good("cost", json!({ "world": "one", "ticks": 40 }));
     assert!(!idle.contains("\nblock_tick "), "{idle}");
     has(&c.bad("cost", json!({ "world": "one", "ticks": 0 })), &["no ticks to count"]);
+    c.end();
+}
+
+#[test]
+fn chunks_are_forced_in_the_dimensions_named() {
+    let mut c = Client::start(true);
+    let world = |name: &str, forced: Value, levels: bool| json!({ "action": "create", "world": name, "levels": levels, "chunks": { "forced": forced } });
+    let both = json!({ "overworld": [[0, 0]], "the_nether": [[0, 0], [1, 0]] });
+    has(&c.good("world", world("w", both.clone(), true)), &["3 forced"]);
+    has(&c.good("world", world("home", json!([[0, 0]]), true)), &["1 forced"]);
+    has(&c.bad("world", world("one", both, false)), &["need a world with `levels`"]);
     c.end();
 }
 
@@ -815,6 +825,24 @@ fn the_real_game_agrees_about_the_machine() {
     println!("{told}");
     assert!(told.starts_with("AGREE") || told.contains("the game's record lacks"), "{told}");
     has(&c.good("real", json!({ "action": "status" })), &["the real game runs"]);
+    has(&c.good("real", json!({ "action": "stop" })), &["stopped"]);
+    c.end();
+}
+
+/// A button pressed in the Nether, with the same machine still in the overworld. Starts the real
+/// game.
+#[test]
+#[ignore = "starts the real game"]
+fn the_real_game_agrees_in_every_dimension() {
+    let mut c = Client::start(true);
+    c.good("world", json!({ "action": "create", "world": "w", "levels": true }));
+    c.good("act", json!({ "world": "w", "ops": machine() }));
+    c.good("world", json!({ "action": "enter", "world": "w", "dimension": "the_nether" }));
+    c.good("act", json!({ "world": "w", "ops": machine() }));
+    c.good("act", json!({ "world": "w", "ops": [{ "do": "use", "at": [0, 65, 0] }, { "do": "tick", "n": 40 }] }));
+    let told = c.good("real", json!({ "action": "compare", "world": "w" }));
+    println!("{told}");
+    assert!(told.contains("AGREE") && !told.contains("DISAGREE"), "{told}");
     has(&c.good("real", json!({ "action": "stop" })), &["stopped"]);
     c.end();
 }

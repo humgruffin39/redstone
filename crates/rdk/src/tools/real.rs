@@ -10,6 +10,7 @@ use rdk_bench::{Disagreement, Op, Replay, Setup, World, bounds, replay};
 use rdk_core::{Area, Pos};
 use rdk_real::timing::Timing;
 use rdk_schematic::Format;
+use rdk_sim::Dimension;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -20,7 +21,8 @@ pub const TOOL: Tool = Tool {
     description: "Runs things on the real game: a private copy of the server the profile names, on an empty world of its own; the \
         live server is only read. `compare` repeats everything done to a world since it was made, on the game and on the simulator, \
         and tells where they part: step results, the first block change that differs with the simulator's cause, and blocks, items \
-        and entities at the end. `causes` does the same but compares what led to each change, so it finds a wrong order that a compare \
+        and entities at the end, in every dimension of a world made with `levels` (there, let both sides of a portal stand: one the \
+        game has to make goes where its own terrain has room). `causes` does the same but compares what led to each change, so it finds a wrong order that a compare \
         passes. `time` measures what a machine as it stands now adds to a tick, against an empty world in turn, in microseconds; it takes minutes. `upgrade` converts a blueprint of an older game version with the game's own converters. `status` \
         and `stop` are about the copy, which starts by itself when needed (about a minute) and stays up. The world is not changed.",
     schema,
@@ -103,6 +105,8 @@ fn run(app: &mut App, args: Value) -> Result<String> {
         }
         Action::Causes => {
             let data = app.data()?;
+            let world = a.world.clone().context("`world` names the world")?;
+            one_dimension(app.bench(&world)?, &world)?;
             let Staged { ops, seed, setup } = stage(app, a.world, a.margin)?;
             let list: Vec<Op> = ops.iter().map(|o| Op::clone(o)).collect();
             let (ticks, stop) = (a.ticks.unwrap_or(2000) as u64, app.stop.clone());
@@ -158,7 +162,7 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             let setup = Setup { causes: true, ..setup };
             let sim = replay(&mut w, &setup, ops.iter().map(Arc::as_ref)).context("on the simulator")?;
             let head = format!("{} steps in {}, {took:.1} s on the real game", ops.len(), show::area(area));
-            Ok(format!("{head}\n{}", tell(&game, &sim, &ops, &w, a.limit.unwrap_or(10))))
+            Ok(format!("{head}\n{}", tell(&game, &sim, &ops, &mut w, a.limit.unwrap_or(10))))
         }
     }
 }
@@ -170,12 +174,10 @@ struct Staged {
     setup: Setup,
 }
 
-/// Refuses a world with all dimensions, which the real game's side cannot make.
+/// Refuses a world with all dimensions, where causes and times are taken in one only.
 fn one_dimension(b: &Bench, world: &str) -> Result<()> {
     if b.setup.levels {
-        bail!(
-            "`{world}` has all three dimensions and the real game is recorded in one only: use a world without `levels`"
-        );
+        bail!("`{world}` has all three dimensions and this is recorded in one only: use a world without `levels`");
     }
     Ok(())
 }
@@ -186,20 +188,26 @@ fn stage(app: &mut App, world: Option<String>, margin: Option<i32>) -> Result<St
     if b.ops.is_empty() {
         bail!("nothing was done to `{world}` yet");
     }
-    one_dimension(b, &world)?;
-    let changed = b.log.since(0).map(|(_, c)| Area::point(c.pos));
+    let logs = std::iter::once(&b.log).chain(b.others.iter().map(|o| &o.log));
+    let changed = logs.flat_map(|l| l.since(0)).map(|(_, c)| Area::point(c.pos));
     let area = bounds(b.ops.iter().map(Arc::as_ref)).into_iter().chain(changed).reduce(|a, b| a.union(&b));
     let area = area.context("nothing done to the world names a place")?.grow(margin.unwrap_or(4).clamp(0, 64));
-    let (low, high) = (b.sim().min_y(), b.sim().max_y());
+    let kinds: Vec<_> = if b.setup.levels {
+        [Dimension::Overworld, Dimension::TheNether, Dimension::TheEnd].map(Dimension::kind).into()
+    } else {
+        vec![b.setup.dimension.kind()]
+    };
+    let low = kinds.iter().map(|k| k.min_y).min().unwrap_or(area.min.y);
+    let high = kinds.iter().map(|k| k.max_y()).max().unwrap_or(area.max.y);
     let area = Area::new(
         Pos::new(area.min.x, area.min.y.max(low), area.min.z),
         Pos::new(area.max.x, area.max.y.min(high), area.max.z),
     );
-    if area.volume() > MOST_BLOCKS {
+    let blocks = area.volume() * kinds.len();
+    if blocks > MOST_BLOCKS {
         bail!(
-            "what was done spans {} with {} blocks; {MOST_BLOCKS} is the most the game is asked for",
-            show::area(area),
-            area.volume()
+            "what was done spans {} with {blocks} blocks; {MOST_BLOCKS} is the most the game is asked for",
+            show::area(area)
         );
     }
     Ok(Staged { ops: b.ops.clone(), seed: b.seed, setup: Setup { area, causes: false, ..b.setup.clone() } })
@@ -249,15 +257,16 @@ fn timed(t: &Timing, most: usize) -> String {
 }
 
 /// How two runs compare, in words.
-fn tell(game: &Replay, sim: &Replay, ops: &[Arc<Op>], w: &World, most: usize) -> String {
+fn tell(game: &Replay, sim: &Replay, ops: &[Arc<Op>], w: &mut World, most: usize) -> String {
     let d = Disagreement::between(game, sim);
+    let changes = |r: &Replay| r.events.len() + r.elsewhere.iter().map(|(_, e, _)| e.len()).sum::<usize>();
     let mut out = if d.none() {
         format!(
             "AGREE: {} block changes in the same order, and the same blocks, items and entities at the end",
-            game.events.len()
+            changes(game)
         )
     } else {
-        format!("DISAGREE: {} block changes in the game, {} in the simulator", game.events.len(), sim.events.len())
+        format!("DISAGREE: {} block changes in the game, {} in the simulator", changes(game), changes(sim))
     };
     let mut part = |what: &str, all: usize, lines: Vec<String>| {
         if all > 0 {
@@ -280,31 +289,40 @@ fn tell(game: &Replay, sim: &Replay, ops: &[Arc<Op>], w: &World, most: usize) ->
         format!("step {i} {}: game {}; simulator {}", name(&ops[*i]), one(g), one(s))
     });
     part("steps that came to something else", d.steps.len(), steps.collect());
-    if let Some(m) = &d.changes {
-        let mut lines: Vec<String> = m.to_string().lines().map(str::to_string).collect();
-        if m.at_random_tick() {
-            lines.push(
-                "a random tick is by chance on both sides, so nothing after it compares; make the world without them"
-                    .into(),
-            );
+    let here = w.simulator().map(|s| s.dimension());
+    let others = d.elsewhere.iter().map(|(at, d)| (Some(*at), d));
+    for (at, d) in std::iter::once((None, &d)).chain(others) {
+        let place = at.map_or(String::new(), |at| format!(" in {}", at.id()));
+        if let Some((sim, at)) = w.simulator_mut().zip(at.or(here)) {
+            sim.enter_level(at);
         }
-        if let Some(e) = &m.sim
-            && let Some(why) = w.simulator().and_then(|s| s.why_changed(Pos::new(e.2, e.3, e.4), Some(e.0)))
-        {
-            lines.push("why the simulator did it:".into());
-            lines.extend(rdk_sim::describe(&why[..why.len().min(8)]).lines().map(|l| format!("  {l}")));
+        if let Some(m) = &d.changes {
+            let mut lines: Vec<String> = m.to_string().lines().map(str::to_string).collect();
+            if m.at_random_tick() {
+                lines.push(
+                    "a random tick is by chance on both sides, so nothing after it compares; make the world without them"
+                        .into(),
+                );
+            }
+            if let Some(e) = &m.sim
+                && let Some(why) = w.simulator().and_then(|s| s.why_changed(Pos::new(e.2, e.3, e.4), Some(e.0)))
+            {
+                lines.push("why the simulator did it:".into());
+                lines.extend(rdk_sim::describe(&why[..why.len().min(8)]).lines().map(|l| format!("  {l}")));
+            }
+            part(&format!("the first change that differs{place}"), 1, lines);
         }
-        part("the first change that differs", 1, lines);
+        let blocks =
+            d.blocks.iter().take(most).map(|b| format!("{}: game {}, simulator {}", b.pos, b.expected, b.actual));
+        part(&format!("blocks at the end{place}"), d.blocks.len(), blocks.collect());
+        let or_none = |s: &str| if s.is_empty() { "nothing".to_string() } else { s.to_string() };
+        let items =
+            d.items.iter().take(most).map(|(p, g, s)| format!("{p}: game {}; simulator {}", or_none(g), or_none(s)));
+        part(&format!("items at the end{place}"), d.items.len(), items.collect());
+        let entities = d.entities.iter().take(most).map(|(k, g, s)| format!("{k}: game {g}, simulator {s}"));
+        part(&format!("entities at the end{place}"), d.entities.len(), entities.collect());
     }
-    let blocks = d.blocks.iter().take(most).map(|b| format!("{}: game {}, simulator {}", b.pos, b.expected, b.actual));
-    let parted = d.changes.is_some();
-    part("blocks at the end", d.blocks.len(), blocks.collect());
-    let or_none = |s: &str| if s.is_empty() { "nothing".to_string() } else { s.to_string() };
-    let items =
-        d.items.iter().take(most).map(|(p, g, s)| format!("{p}: game {}; simulator {}", or_none(g), or_none(s)));
-    part("items at the end", d.items.len(), items.collect());
-    let entities = d.entities.iter().take(most).map(|(k, g, s)| format!("{k}: game {g}, simulator {s}"));
-    part("entities at the end", d.entities.len(), entities.collect());
+    let parted = d.changes.is_some() && d.elsewhere.is_empty();
     part("the simulator's notes", sim.notes.len(), sim.notes.iter().take(most).cloned().collect());
     if parted {
         out += "\nthe action `causes` tells what led to each change in the game too";
@@ -334,8 +352,8 @@ mod tests {
             let r = replay(&mut w, &setup, ops.iter().map(Arc::as_ref)).unwrap();
             (r, w, ops)
         };
-        let ((game, ..), (sim, w, ops)) = (run(4), run(1));
-        let said = tell(&game, &sim, &ops, &w, 10);
+        let ((game, ..), (sim, mut w, ops)) = (run(4), run(1));
+        let said = tell(&game, &sim, &ops, &mut w, 10);
         for part in [
             "DISAGREE",
             "step 2 until: game done after 8 ticks",
@@ -344,7 +362,7 @@ mod tests {
         ] {
             assert!(said.contains(part), "no `{part}` in:\n{said}");
         }
-        assert!(tell(&game, &game, &ops, &w, 10).starts_with("AGREE"));
+        assert!(tell(&game, &game, &ops, &mut w, 10).starts_with("AGREE"));
     }
 
     #[test]
