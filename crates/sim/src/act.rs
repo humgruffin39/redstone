@@ -102,35 +102,6 @@ impl Sim {
         }
     }
 
-    /// What `loadAdditional` leaves out or fills in by the block: `tryLoadLootTable` leaves the
-    /// items unread, a jigsaw without a joint takes its block's (`getDefaultJointType`), and a
-    /// jukebox plays on only a song that its record has and that is not over.
-    fn settle_block_entity_tag(&self, s: StateId, tag: &mut Nbt) {
-        let Nbt::Compound(m) = tag else { return };
-        let info = self.p.info(s);
-        if (self.randomizable_container(s) || info.is_a("BrushableBlock"))
-            && matches!(m.get("LootTable"), Some(Nbt::String(_)))
-        {
-            m.remove("Items");
-            m.remove("item");
-        }
-        if info.is_a("JigsawBlock") && !matches!(m.get("joint"), Some(Nbt::String(j)) if j == "rollable" || j == "aligned") {
-            let front = self.p.data.get(s, "orientation").unwrap_or("north_up");
-            let upright = front.starts_with("up") || front.starts_with("down");
-            m.insert("joint".into(), Nbt::String(if upright { "rollable" } else { "aligned" }.into()));
-        }
-        if info.is_a("JukeboxBlock") {
-            let ticks = match m.get("ticks_since_song_started") {
-                Some(Nbt::Long(n)) => *n,
-                Some(Nbt::Int(n)) => *n as i64,
-                _ => return,
-            };
-            if !self.song_goes_on(m.get("RecordItem"), ticks) {
-                m.remove("ticks_since_song_started");
-            }
-        }
-    }
-
     /// Loads a block entity's saved tag into the block at `pos`, as loading a world does: container
     /// items (`Items`, with `Slot`, `id` and `count`) and a comparator's `OutputSignal` are read; the
     /// tag is kept as it is for reading back.
@@ -144,13 +115,9 @@ impl Sim {
             Nbt::Compound(m) => m.get(k),
             _ => None,
         };
-        let int = |v: Option<&Nbt>| match v {
-            Some(Nbt::Byte(n)) => Some(*n as i64),
-            Some(Nbt::Short(n)) => Some(*n as i64),
-            Some(Nbt::Int(n)) => Some(*n as i64),
-            Some(Nbt::Long(n)) => Some(*n),
-            _ => None,
-        };
+        // `getInt` and `getFloat` take any number.
+        let int = |v: Option<&Nbt>| v.and_then(crate::load::int).map(i64::from);
+        let float_or = |k: &str, or: f32| get(k).and_then(crate::load::number).map_or(or, |n| n as f32);
         let Some(be) = self.bes.get(pos) else { return };
         let data = match &be.data {
             Data::Comparator { .. } => Data::Comparator { output: int(get("OutputSignal")).unwrap_or(0) as i32 },
@@ -159,8 +126,8 @@ impl Sim {
                 if let Some(Nbt::List(items)) = get("Items") {
                     for it in items {
                         let Nbt::Compound(m) = it else { continue };
-                        let (Some(slot), Some(st)) = (int(m.get("Slot")), self.stack_from_nbt(it)) else { continue };
-                        if let Some(s) = inv.items.get_mut(slot as usize) {
+                        let (Some(slot), Some(st)) = (crate::load_tag::slot(m), self.stack_from_nbt(it)) else { continue };
+                        if let Some(s) = inv.items.get_mut(slot) {
                             *s = Some(st);
                         }
                     }
@@ -174,10 +141,7 @@ impl Sim {
                 inv.brew.total_time = int(get("total_brew_time")).unwrap_or(400) as i32;
                 inv.brew.fuel = int(get("Fuel")).unwrap_or(0) as i32;
                 inv.brew.total_fuel = int(get("total_fuel")).unwrap_or(20) as i32;
-                inv.brew.speed = match get("speed_multiplier") {
-                    Some(Nbt::Float(f)) => *f,
-                    _ => 1.0,
-                };
+                inv.brew.speed = float_or("speed_multiplier", 1.0);
                 inv.cook = crate::cook::Cook {
                     spent: int(get("cooking_time_spent")).unwrap_or(0) as i32,
                     total: int(get("cooking_total_time")).unwrap_or(0) as i32,
@@ -191,7 +155,8 @@ impl Sim {
                 };
                 if let Some(Nbt::IntArray(a)) = get("disabled_slots") {
                     for &i in a.iter() {
-                        if (0..9).contains(&i) {
+                        // `slotCanBeDisabled`: an empty one.
+                        if (0..9).contains(&i) && inv.items.get(i as usize).is_some_and(|s| s.is_none()) {
                             inv.disabled |= 1 << i;
                         }
                     }
@@ -200,11 +165,7 @@ impl Sim {
             }
             // `PistonMovingBlockEntity.loadAdditional`.
             Data::Moving(old) => {
-                let float = |k: &str| match get(k) {
-                    Some(Nbt::Float(f)) => *f,
-                    _ => 0.0,
-                };
-                let progress = float("progress");
+                let progress = float_or("progress", 0.0);
                 Data::Moving(crate::world::Moving {
                     moved: get("blockState").and_then(|v| self.state_from_nbt(v)).unwrap_or(self.air()),
                     dir: Dir::from_index(int(get("facing")).unwrap_or(0).clamp(0, 5) as usize),
@@ -227,19 +188,20 @@ impl Sim {
         }
     }
 
-    /// An item stack as the game saves it: `{id, count, components}`, or the older `Count`.
+    /// An item stack as the game saves it: `{id, count, components}`, or the older `Count`. As
+    /// `ItemStack.CODEC`, none for air, an item the game lacks or a count beyond 1 to 99.
     pub(crate) fn stack_from_nbt(&self, tag: &Nbt) -> Option<Stack> {
         let Nbt::Compound(m) = tag else { return None };
-        let int = |v: Option<&Nbt>| match v {
-            Some(Nbt::Byte(n)) => Some(*n as i64),
-            Some(Nbt::Short(n)) => Some(*n as i64),
-            Some(Nbt::Int(n)) => Some(*n as i64),
-            Some(Nbt::Long(n)) => Some(*n),
-            _ => None,
-        };
+        let int = |v: Option<&Nbt>| v.and_then(crate::load::int);
         let Some(Nbt::String(id)) = m.get("id") else { return None };
-        let count = int(m.get("count").or(m.get("Count"))).unwrap_or(1).max(1) as u32;
+        let count = match m.get("count").or(m.get("Count")) {
+            Some(n) => u32::try_from(int(Some(n))?).ok().filter(|n| (1..=99).contains(n))?,
+            None => 1,
+        };
         let item = if id.contains(':') { id.clone() } else { format!("minecraft:{id}") };
+        if item == "minecraft:air" || self.p.data.item(&item).is_none() {
+            return None;
+        }
         let components = m.get("components").map(to_snbt);
         let max = match m.get("components") {
             Some(Nbt::Compound(c)) => int(c.get("minecraft:max_stack_size")).map(|n| n as u32),

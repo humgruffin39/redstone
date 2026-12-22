@@ -60,6 +60,7 @@ mod component_check;
 pub mod dimension;
 pub mod dragon_fight;
 mod load;
+mod load_tag;
 mod structures;
 mod loot;
 mod loot_items;

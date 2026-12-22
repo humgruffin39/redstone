@@ -342,6 +342,10 @@ impl Sim {
     /// `JukeboxSongPlayer.tick`: a song stops 20 ticks after its length, which tells the
     /// neighbours and comparators; every 20 ticks of play the particle colour is drawn.
     pub(crate) fn jukebox_tick(&mut self, pos: Pos, s: StateId) {
+        // `JukeboxBlock.getTicker`: none without a record in the block's state.
+        if self.p.data.get(s, "has_record") != Some("true") {
+            return;
+        }
         let Some(ticks) = self.jukebox_ticks(pos) else { return };
         let Some((len, _)) = self.jukebox_song(pos) else { return };
         let set = |sim: &mut Self, v: Option<i64>| {

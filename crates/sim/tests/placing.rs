@@ -447,6 +447,104 @@ fn a_click_with_an_item_lights_redstone_ore() {
     }
 }
 
+/// What `loadAdditional` leaves out: `ItemStack.CODEC` takes no air, no unknown item and a count of
+/// 1 to 99 only; `ItemStackWithSlot.CODEC` reads a missing slot as 0; the last item in a slot stays;
+/// and with a table, only one that is an identifier, the items stay unread.
+#[test]
+fn a_loaded_block_entity_drops_the_items_the_game_drops() {
+    use rdk_core::nbt::Nbt;
+    let hopper = "hopper[enabled=true,facing=down]";
+    let books = "chiseled_bookshelf[facing=north,slot_0_occupied=true]";
+    let shelf = "oak_shelf[facing=north]";
+    let fire = "campfire[lit=false]";
+    let cases: &[(&str, &str, &[(i32, &str, i32)])] = &[
+        (hopper, "{Slot:0b,id:\"minecraft:diamond\",count:0},{Slot:1b,id:\"minecraft:diamond\"}", &[(1, "diamond", 1)]),
+        (hopper, "{Slot:0b,id:\"minecraft:diamond\",count:100},{Slot:1b,id:\"minecraft:diamond\",count:99}", &[(1, "diamond", 99)]),
+        (hopper, "{Slot:0b,id:\"minecraft:air\",count:1},{Slot:1b,id:\"minecraft:no_such_item\",count:1}", &[]),
+        (hopper, "{id:\"minecraft:brick\",count:2}", &[(0, "brick", 2)]),
+        (hopper, "{Slot:2,id:\"minecraft:brick\",count:2.0d}", &[(2, "brick", 2)]),
+        (hopper, "{Slot:1b,id:\"minecraft:brick\",count:2},{Slot:1b,id:\"minecraft:book\",count:3}", &[(1, "book", 3)]),
+        (hopper, "{Slot:5b,id:\"minecraft:brick\",count:2},{Slot:-1b,id:\"minecraft:brick\",count:2}", &[]),
+        (books, "{Slot:0b,id:\"minecraft:book\",count:1},{Slot:0b,id:\"minecraft:enchanted_book\",count:1}", &[(0, "enchanted_book", 1)]),
+        (books, "{Slot:6b,id:\"minecraft:book\",count:1},{Slot:3b,id:\"minecraft:book\",count:0}", &[]),
+        (shelf, "{Slot:3b,id:\"minecraft:book\",count:1},{id:\"minecraft:brick\",count:4}", &[(0, "brick", 4)]),
+        (fire, "{Slot:4b,id:\"minecraft:beef\",count:1},{Slot:1b,id:\"minecraft:air\",count:1}", &[]),
+    ];
+    for (state, items, want) in cases {
+        for table in ["", ",LootTable:\"No such table\""] {
+            let mut t = T::new();
+            t.put((0, 1, 0), state);
+            let tag = format!("{{Items:[{items}]{table}}}");
+            t.sim.load_block_entity(p((0, 1, 0)), from_snbt(&tag).unwrap());
+            let Some(Nbt::Compound(m)) = t.sim.block_entity_data(p((0, 1, 0))) else { panic!("{state}") };
+            let Some(Nbt::List(got)) = m.get("Items") else {
+                assert!(want.is_empty(), "{state} {tag}: no items");
+                continue;
+            };
+            let got: Vec<(i32, String, i32)> = got
+                .iter()
+                .map(|i| match i {
+                    Nbt::Compound(i) => match (&i["Slot"], &i["id"], &i["count"]) {
+                        (Nbt::Byte(s), Nbt::String(id), Nbt::Int(n)) => (*s as i32, id.replace("minecraft:", ""), *n),
+                        other => panic!("{other:?}"),
+                    },
+                    other => panic!("{other:?}"),
+                })
+                .collect();
+            let want: Vec<(i32, String, i32)> = want.iter().map(|(s, id, n)| (*s, id.to_string(), *n)).collect();
+            assert_eq!(got, want, "{state} {tag}");
+        }
+    }
+}
+
+/// `CrafterBlockEntity.loadAdditional` disables a slot by `slotCanBeDisabled`: only an empty one.
+/// Its comparator counts the slots that are taken or disabled.
+#[test]
+fn a_loaded_crafter_disables_only_empty_slots() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "crafter[crafting=false,orientation=north_up,triggered=false]");
+    let tag = "{Items:[{Slot:0b,id:\"minecraft:diamond\",count:1}],disabled_slots:[I;0,1,12]}";
+    t.sim.load_block_entity(p((0, 1, 0)), from_snbt(tag).unwrap());
+    let Some(rdk_core::nbt::Nbt::Compound(m)) = t.sim.block_entity_data(p((0, 1, 0))) else { panic!() };
+    let off = from_snbt("{off:[I;1]}").unwrap();
+    assert_eq!(m.get("disabled_slots"), rdk_core::nbt::path(&off, &["off"]));
+}
+
+/// `getInt` takes a number of any type, and a book that is no item leaves the lectern without one.
+#[test]
+fn a_loaded_lectern_and_bookshelf_read_any_number() {
+    use rdk_core::nbt::Nbt;
+    let book = "id:\"minecraft:writable_book\",components:{\"minecraft:writable_book_content\":{pages:[{raw:\"a\"},{raw:\"b\"},{raw:\"c\"}]}}";
+    for (tag, page) in [(format!("{{Book:{{{book},count:1}},Page:1b}}"), Some(1)), (format!("{{Book:{{{book},count:0}},Page:1}}"), None)] {
+        let mut t = T::new();
+        t.put((0, 1, 0), "lectern[facing=north,has_book=true,powered=false]");
+        t.sim.load_block_entity(p((0, 1, 0)), from_snbt(&tag).unwrap());
+        let Some(Nbt::Compound(m)) = t.sim.block_entity_data(p((0, 1, 0))) else { panic!() };
+        assert_eq!(m.contains_key("Book"), page.is_some(), "{tag}");
+        assert_eq!(m.get("Page"), page.map(Nbt::Int).as_ref(), "{tag}");
+    }
+    let mut t = T::new();
+    t.put((0, 1, 0), "chiseled_bookshelf[facing=north]");
+    t.sim.load_block_entity(p((0, 1, 0)), from_snbt("{last_interacted_slot:2b}").unwrap());
+    let Some(Nbt::Compound(m)) = t.sim.block_entity_data(p((0, 1, 0))) else { panic!() };
+    assert_eq!(m.get("last_interacted_slot"), Some(&Nbt::Int(2)));
+}
+
+/// `JukeboxBlock.getTicker` gives none without a record in the block's state, so a song that was
+/// loaded into such a block plays on without end.
+#[test]
+fn a_jukebox_whose_block_shows_no_record_never_ends_its_song() {
+    for (has, lit) in [("true", "false"), ("false", "true")] {
+        let mut t = T::new();
+        t.put((0, 1, 0), &format!("jukebox[has_record={has}]"));
+        let tag = "{RecordItem:{id:\"minecraft:music_disc_cat\",count:1},ticks_since_song_started:3715L}";
+        t.sim.load_block_entity(p((0, 1, 0)), from_snbt(tag).unwrap());
+        assert!(t.sim.place(p((1, 1, 0)), t.s("redstone_lamp")).is_some());
+        t.sim.run(20);
+        assert_eq!(t.prop((1, 1, 0), "lit"), lit, "has_record={has}");
+    }
+}
+
 /// `BlockEntity.preRemoveSideEffects`: a shelf is a `Container`, so its items spill out.
 #[test]
 fn a_broken_shelf_drops_what_stands_on_it() {
