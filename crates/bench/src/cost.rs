@@ -144,13 +144,39 @@ pub fn count(w: &mut World, job: &Job) -> Result<Load> {
     job.put(w)?;
     let bulk = Bulk::of(&w.volume(job.setup.area)?, &w.data().clone());
     w.tick(job.settle)?;
-    let o = job.setup.origin;
+    counted(w, bulk, Some(job.setup.area), |w| w.tick(job.ticks))
+}
+
+/// Counts the work done while `run` goes on in a world that stands already. Its size and blocks are
+/// those of `area`; the work is that done there if `only`, and all there is if not.
+pub fn measure(
+    w: &mut World,
+    area: Area,
+    only: bool,
+    run: impl FnOnce(&mut World) -> Result<()>,
+) -> Result<Load> {
+    w.take_notes();
+    let bulk = Bulk::of(&w.volume(area)?, &w.data().clone());
+    counted(w, bulk, only.then_some(area), run)
+}
+
+fn counted(
+    w: &mut World,
+    bulk: Bulk,
+    area: Option<Area>,
+    run: impl FnOnce(&mut World) -> Result<()>,
+) -> Result<Load> {
+    let o = w.origin();
     let sim = w.simulator_mut().context("not the simulator")?;
-    sim.measure(Some(Area::new(job.setup.area.min + o, job.setup.area.max + o)));
-    w.tick(job.ticks)?;
+    sim.measure(area.map(|a| Area::new(a.min + o, a.max + o)));
+    let ran = run(w);
     let sim = w.simulator_mut().context("not the simulator")?;
     let counts = sim.take_counts();
     sim.stop_measuring();
+    ran?;
+    if counts.ticks.is_empty() {
+        bail!("there are no ticks to count in");
+    }
     Ok(Load::new(bulk, counts, o, w.take_notes()))
 }
 

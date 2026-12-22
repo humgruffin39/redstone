@@ -8,6 +8,7 @@ pub mod build;
 pub mod cost;
 pub mod causes;
 pub mod diff;
+mod expect;
 mod ops;
 mod replay;
 pub mod robust;
@@ -15,6 +16,7 @@ mod trace;
 mod upgrade;
 mod world;
 
+pub use expect::{Expect, Stand, Vigil};
 pub use ops::{Check, Done, Op, Slot, Watch, bounds, container_size, slots_of};
 pub use replay::{Disagreement, Replay, replay};
 pub use trace::{Event, Mismatch, compare, event_of, events_of};

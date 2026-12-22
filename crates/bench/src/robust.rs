@@ -9,7 +9,7 @@
 //! within a tick: that order follows directions and positions even in a machine that does not
 //! care. Everything is told in the trial's own positions, facing and ticks.
 
-use crate::{Check, Event, Op, Setup, World, short, slots_of};
+use crate::{Check, Event, Expect, Op, Setup, Stand, Vigil, World, short, slots_of};
 use anyhow::{Context, Result, bail};
 use rdk_core::data::GameData;
 use rdk_core::nbt::{from_snbt, to_snbt};
@@ -33,6 +33,8 @@ pub struct Trial {
     pub ops: Vec<Op>,
     /// What must hold at the end. An `until` that runs out fails too.
     pub checks: Vec<Check>,
+    /// What must come true after the operations and go on being so, before `checks` are asked.
+    pub expects: Vec<Expect>,
     /// Whether the blocks must also go through the same states at the same ticks, and the
     /// containers and entities be the same at the end.
     pub same: bool,
@@ -45,7 +47,7 @@ impl Trial {
     /// Compares with the plain run where there are no checks.
     pub fn new(setup: Setup, build: Option<Arc<Volume>>, ops: Vec<Op>, checks: Vec<Check>) -> Trial {
         let same = checks.is_empty();
-        Trial { setup, build, ops, checks, same, same_in: Vec::new(), seed: 0 }
+        Trial { setup, build, ops, checks, expects: Vec::new(), same, same_in: Vec::new(), seed: 0 }
     }
 
     /// Tries what stands in `w` now in the area of `setup`. Refused while it still has scheduled
@@ -636,6 +638,8 @@ fn run(w: &mut World, trial: &Trial, c: &Condition) -> Result<Run> {
             bail!("entities of the build cannot be made: {}", missing.join("; "));
         }
     }
+    let expects = trial.expects.iter().map(|e| e.placed(&place)).collect::<Result<Vec<_>>>()?;
+    let mut vigil = Vigil::new(w, &expects)?;
     let ops = c.late.map_or(Ok(trial.ops.clone()), |l| moved(&trial.ops, l))?;
     let mut clock = Clock { w, now: 0, restart: c.restart, away: c.away, behind: 0, chunks };
     clock.restart_if_due()?;
@@ -684,6 +688,15 @@ fn run(w: &mut World, trial: &Trial, c: &Condition) -> Result<Run> {
         // The wait put in is no operation of the trial.
         failed.remove(l.op);
         began.remove(l.op);
+    }
+    let ended = clock.now;
+    while vigil.look(clock.w, clock.now - ended)? {
+        clock.tick(1)?;
+    }
+    for (i, s) in vigil.stands.iter().enumerate() {
+        if let Stand::Failed(why) = s {
+            wrong.push(format!("expect[{i}] {why}"));
+        }
     }
     let ticks = clock.now;
     for check in &trial.checks {
@@ -879,8 +892,13 @@ fn simulate(data: &Arc<GameData>, trial: &Trial, c: &Condition, o: &Options) -> 
 
 /// Tries `trial` on the simulator under the conditions `o` asks for.
 pub fn check(data: &Arc<GameData>, trial: &Trial, o: &Options) -> Result<Report> {
+    check_axes(data, trial, o, |_| {})
+}
+
+/// [`check`] with the values to try changed by `choose` once the plain run has told which there are.
+pub fn check_axes(data: &Arc<GameData>, trial: &Trial, o: &Options, choose: impl FnOnce(&mut Axes)) -> Result<Report> {
     let plain = simulate(data, trial, &Condition::default(), o)?;
-    let (mut report, conditions) = begin(data, trial, &plain, o);
+    let (mut report, conditions) = begin(data, trial, &plain, o, choose);
     if !report.plain.ok {
         return Ok(report);
     }
@@ -933,10 +951,17 @@ fn first(plain: &Run) -> Outcome {
 }
 
 /// The report on the plain run, and the conditions to try after it.
-fn begin(data: &GameData, trial: &Trial, plain: &Run, o: &Options) -> (Report, Vec<Condition>) {
+fn begin(
+    data: &GameData,
+    trial: &Trial,
+    plain: &Run,
+    o: &Options,
+    choose: impl FnOnce(&mut Axes),
+) -> (Report, Vec<Condition>) {
     let outcome = first(plain);
-    let axes =
+    let mut axes =
         o.axes.clone().unwrap_or_else(|| Axes::usual(trial, &plain.changes.iter().map(|c| c.0).collect(), plain.ticks));
+    choose(&mut axes);
     let mut conditions = axes.conditions(o.limit);
     conditions.retain(|c| possible(trial, c));
     let mut notes = plain.notes.clone();

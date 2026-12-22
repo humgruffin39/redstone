@@ -124,7 +124,7 @@ fn a_machine_is_built_run_traced_tested_and_saved() {
     let l = c.ask("tools/list", json!({}));
     let tools = l["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["world", "blueprint", "act", "look", "trace", "test", "real"]);
+    assert_eq!(names, ["world", "blueprint", "act", "look", "trace", "test", "cost", "real"]);
     assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object" && t["description"].is_string()));
     assert!(l["result"]["ttlMs"].is_u64() && l["result"]["cacheScope"].is_string());
 
@@ -327,6 +327,85 @@ fn a_file_is_loaded_into_each_dimension_of_a_world() {
 }
 
 #[test]
+fn a_case_is_tried_in_other_ways_too() {
+    let mut c = Client::start(true);
+    c.good("world", json!({ "action": "create", "world": "w" }));
+    c.good("act", json!({ "world": "w", "ops": machine() }));
+    let press = json!({ "do": "use", "at": [0, 65, 0] });
+    // A stone button comes up after 20 ticks; pressed again while it is down, it stays as it is. So
+    // the second press must come at tick 18 or 19 for the check that waits until 2 ticks after it.
+    let cases = json!([
+        { "name": "lit", "do": [press], "expect": [{ "check": { "at": [4, 65, 0], "is": LIT }, "within": 4, "hold": 23 }] },
+        { "name": "pressed twice", "do": [press, { "do": "tick", "n": 19 }, press],
+          "expect": [{ "check": { "at": [0, 65, 0], "is": "stone_button[powered=false]" }, "within": 2, "hold": 3 }] }
+    ]);
+    let told = c.good("test", json!({ "world": "w", "vary": 200, "cases": cases }));
+    has(
+        &told,
+        &[
+            "2 of 2 cases pass; 1 BREAK when varied",
+            "varied: passes in all ",
+            "varied: BREAKS in ",
+            "  late: do[2] by -2; do[2] by +1; do[2] by +2; do[2] by +3; do[2] by +4 (5 of 6 tried)",
+            "not by t+2: 0 65 0 is stone_button",
+        ],
+    );
+    assert!(!told.contains("  turn") && !told.contains("  x"), "{told}");
+    let told = c.good("test", json!({ "world": "w", "vary": 200, "vary_by": ["turn", "seed"], "cases": cases }));
+    has(&told, &["2 of 2 cases pass\n", "varied: passes in all 39 ways"]);
+    let named = json!([{ "name": "a", "do": [{ "do": "command", "cmd": "setblock 0 70 0 stone" }],
+                         "expect": [{ "check": { "at": [0, 70, 0], "is": "stone" } }] }]);
+    has(
+        &c.good("test", json!({ "world": "w", "vary": 5, "cases": named })),
+        &["1 of 1 cases pass; 0 BREAK when varied, 1 could not be varied", "names a place"],
+    );
+
+    // Two observers that look at each other never rest.
+    c.good("world", json!({ "action": "create", "world": "clock" }));
+    let ops = json!([{ "do": "set", "at": [0, 64, 0], "state": "observer[facing=east]" },
+                     { "do": "set", "at": [1, 64, 0], "state": "observer[facing=west]" }, { "do": "tick", "n": 9 }]);
+    c.good("act", json!({ "world": "clock", "ops": ops }));
+    let on = |on: bool| json!({ "check": { "at": [0, 64, 0], "is": format!("observer[powered={on}]") }, "within": 8 });
+    let cases = json!([{ "name": "ticks", "expect": [on(true), on(false)] }]);
+    has(&c.good("test", json!({ "world": "clock", "vary": 60, "cases": cases })), &["varied: passes in all 60 ways"]);
+    c.end();
+}
+
+#[test]
+fn work_is_counted_and_compared() {
+    let mut c = Client::start(true);
+    let hopper = |n: i32| json!([{ "do": "fill", "from": [0, 64, 0], "to": [n - 1, 64, 0], "state": "hopper" }]);
+    for (world, n) in [("one", 1), ("three", 3)] {
+        c.good("world", json!({ "action": "create", "world": world }));
+        c.good("act", json!({ "world": world, "ops": hopper(n) }));
+    }
+    let told = c.good("cost", json!({ "world": "three", "ticks": 80 }));
+    // Every tick of a hopper is one of a block entity, and an empty one looks for items above it.
+    has(
+        &told,
+        &[
+            "3 blocks in 3 x 1 x 1; 80 ticks counted, in 0",
+            "\nblock_entity_tick 3.0 (waiting 3.0",
+            "hopper 100% in 3 places",
+        ],
+    );
+    let beside = c.good("cost", json!({ "world": "one", "with": "three", "ticks": 80 }));
+    has(&beside, &["1 / 3 blocks", "\nblock_entity_tick 1.0 / 3.0: hopper 1.0 / 3.0", "hopper 1 / 3"]);
+    let part = json!({ "world": "three", "in": [[0, 64, 0], [0, 64, 0]], "ticks": 80 });
+    has(&c.good("cost", part), &["1 blocks", "\nblock_entity_tick 1.0 "]);
+    // The world itself goes on where it was.
+    has(&c.good("world", json!({ "action": "info", "world": "three" })), &["tick 0 "]);
+    c.good("act", json!({ "world": "one", "ops": machine() }));
+    let press = json!([{ "do": "use", "at": [0, 65, 0] }, { "do": "tick", "n": 40 }]);
+    let used = c.good("cost", json!({ "world": "one", "during": press }));
+    has(&used, &["40 ticks counted", "\nblock_tick ", "repeater"]);
+    let idle = c.good("cost", json!({ "world": "one", "ticks": 40 }));
+    assert!(!idle.contains("\nblock_tick "), "{idle}");
+    has(&c.bad("cost", json!({ "world": "one", "ticks": 0 })), &["no ticks to count"]);
+    c.end();
+}
+
+#[test]
 fn clients_with_a_handshake_are_served_too() {
     let mut c = Client::start(false);
     let hello =
@@ -336,7 +415,7 @@ fn clients_with_a_handshake_are_served_too() {
     assert_eq!(i["result"]["serverInfo"]["name"], "rdk");
     c.write(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
     assert_eq!(c.ask("ping", json!({}))["result"], json!({}));
-    assert_eq!(c.ask("tools/list", json!({}))["result"]["tools"].as_array().unwrap().len(), 7);
+    assert_eq!(c.ask("tools/list", json!({}))["result"]["tools"].as_array().unwrap().len(), 8);
     has(&c.good("world", json!({ "action": "list" })), &["no worlds yet"]);
     assert_eq!(c.ask("initialize", hello("1999-01-01"))["result"]["protocolVersion"], "2025-11-25");
     c.end();

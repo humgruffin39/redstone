@@ -3,11 +3,15 @@ use super::world::notes;
 use super::{Tool, boolean, check, integer, object, parse, string};
 use crate::app::{App, Bench};
 use crate::show;
-use anyhow::{Context, Result, anyhow, bail};
-use rdk_bench::{Check, Op, Watch};
+use anyhow::{Context, Result, bail};
+use rdk_bench::robust::{self, Options, Report, Trial};
+use rdk_bench::{Check, Expect, Op, Setup, Stand, Vigil, bounds};
+use rdk_core::{Area, Pos};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 pub const TOOL: Tool = Tool {
     name: "test",
@@ -15,7 +19,11 @@ pub const TOOL: Tool = Tool {
     description: "Runs cases, each on a copy of the world, which itself stays as it is. A case does its `do` list, then every \
         `expect` is watched side by side from that moment: with `within` it must come true in that many ticks (0, at once, \
         without it), with `hold` it must then stay true that many ticks. {\"check\":{\"at\":[4,65,0],\"is\":\"redstone_lamp[lit=true]\"},\
-        \"within\":10,\"hold\":20}. `changed` compares with before the case began.",
+        \"within\":10,\"hold\":20}. `changed` compares with before the case began. \
+        With `vary`, each case that passes is run again that many ways, on several threads: the machine pasted afresh as from a file and turned, mirrored, moved to \
+        other places, with other random numbers, at other game times, with actions some ticks early or late, with the server restarted \
+        halfway. It tells which of these break it and where that run first goes another way. This takes the place of loading a saved file \
+        elsewhere and testing it there.",
     schema,
     reads: true,
     run,
@@ -45,6 +53,8 @@ fn schema() -> Value {
             "save": string("begin from this save in place of now"),
             "checks": { "type": "object", "additionalProperties": check(), "description": "checks that several cases ask for by name, {\"open\": {...}}, to write them once" },
             "cases": { "type": "array", "items": case, "minItems": 1 },
+            "vary": integer("in how many other ways to run each case that passes; 200 covers every kind of change by itself, 2000 at most"),
+            "vary_by": { "type": "array", "items": { "type": "string", "enum": ["turn", "move", "seed", "start", "late", "restart"] }, "description": "which kinds of change `vary` makes; all by default" },
             "changes": integer("how many of the last block changes to show for a case that fails; 10 by default"),
             "all_notes": boolean("show notes for cases that pass too")
         }),
@@ -59,6 +69,9 @@ struct Args {
     #[serde(default)]
     checks: BTreeMap<String, Check>,
     cases: Vec<Case>,
+    vary: Option<usize>,
+    #[serde(default)]
+    vary_by: Vec<Way>,
     changes: Option<usize>,
     #[serde(default)]
     all_notes: bool,
@@ -70,12 +83,24 @@ struct Case {
     name: String,
     #[serde(default, rename = "do")]
     ops: Vec<Value>,
-    expect: Vec<Expect>,
+    expect: Vec<Wanted>,
+}
+
+/// A kind of change a case is varied by.
+#[derive(Clone, Copy, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum Way {
+    Turn,
+    Move,
+    Seed,
+    Start,
+    Late,
+    Restart,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Expect {
+struct Wanted {
     check: Value,
     #[serde(default)]
     within: u32,
@@ -83,21 +108,12 @@ struct Expect {
     hold: u32,
 }
 
-/// How an expectation stands.
-enum Stand {
-    Waiting,
-    /// It holds since this tick.
-    Since(u32),
-    /// It held at this tick, for as long as asked.
-    Met(u32),
-    Failed(String),
-}
-
 fn run(app: &mut App, args: Value) -> Result<String> {
     let a: Args = parse(args)?;
     if a.cases.is_empty() {
         bail!("`cases` is empty");
     }
+    let stop = app.stop.clone();
     let b = app.bench(&a.world)?;
     let mut base = b.fork();
     if let Some(save) = &a.save {
@@ -106,22 +122,26 @@ fn run(app: &mut App, args: Value) -> Result<String> {
     base.told = base.sim().notes().len();
     let empty = base.sim().blocks().next().is_none();
     let (mut out, mut passed, all) = (Vec::new(), 0, a.cases.len());
+    let (mut broken, mut unvaried) = (0, 0);
     for case in a.cases {
         let ops = read(case.ops).with_context(|| format!("case `{}`", case.name))?;
         if case.expect.is_empty() {
             bail!("case `{}` expects nothing", case.name);
         }
-        let named = |(i, e): (usize, &Expect)| match &e.check {
+        let named = |(i, e): (usize, &Wanted)| match &e.check {
             Value::String(name) => a.checks.get(name).cloned().with_context(|| {
                 let there: Vec<&str> = a.checks.keys().map(String::as_str).collect();
                 format!("case `{}`: `checks` has no `{name}`, but {}", case.name, there.join(", "))
             }),
             c => Check::deserialize(c).with_context(|| format!("case `{}`: expect[{i}]", case.name)),
         };
-        let checks: Vec<Check> = case.expect.iter().enumerate().map(named).collect::<Result<_>>()?;
+        let expect = |(i, e): (usize, &Wanted)| {
+            let (within, hold) = (e.within, e.hold);
+            Ok(Expect { check: named((i, e))?, within, hold })
+        };
+        let expect: Vec<Expect> = case.expect.iter().enumerate().map(expect).collect::<Result<_>>()?;
         let mut b = base.fork();
-        let (good, mut lines) =
-            one(&mut b, &ops, &case.expect, &checks).with_context(|| format!("case `{}`", case.name))?;
+        let (good, mut lines) = one(&mut b, &ops, &expect).with_context(|| format!("case `{}`", case.name))?;
         passed += good as usize;
         if !good {
             let (first, most) = (base.log.end(), a.changes.unwrap_or(10));
@@ -144,20 +164,34 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             let new = notes(&b, b.told, 5);
             lines.extend(new.lines().map(str::to_string));
         }
+        if let Some(ways) = a.vary.filter(|n| *n > 0 && good) {
+            match vary(&mut base, &b, &ops, &expect, ways.min(2000), &a.vary_by, &stop) {
+                Ok((all, told)) => {
+                    broken += !all as usize;
+                    lines.extend(told);
+                }
+                Err(e) => {
+                    unvaried += 1;
+                    lines.push(format!("varied: could not be: {e:#}"));
+                }
+            }
+        }
         out.push(format!("{} {}", if good { "PASS" } else { "FAIL" }, case.name));
         out.extend(lines.iter().map(|l| format!("  {l}")));
     }
     let empty =
         if empty && passed < all { "; the world has no blocks, so nothing was built or loaded yet" } else { "" };
-    Ok(format!("{passed} of {all} cases pass{empty}\n{}", out.join("\n")))
+    let varied = match (a.vary.unwrap_or(0) > 0, broken, unvaried) {
+        (false, ..) | (_, 0, 0) => String::new(),
+        (_, b, 0) => format!("; {b} BREAK when varied"),
+        (_, b, u) => format!("; {b} BREAK when varied, {u} could not be varied"),
+    };
+    Ok(format!("{passed} of {all} cases pass{varied}{empty}\n{}", out.join("\n")))
 }
 
-fn one(b: &mut Bench, ops: &[Step], expect: &[Expect], checks: &[Check]) -> Result<(bool, Vec<String>)> {
-    let watches: Vec<Watch> = checks
-        .iter()
-        .enumerate()
-        .map(|(i, c)| c.watch(&mut b.world).map_err(|e| anyhow!("expect[{i}]: {e:#}")))
-        .collect::<Result<_>>()?;
+/// Runs a case in `b` and returns whether it passes and what to tell of it.
+fn one(b: &mut Bench, ops: &[Step], expect: &[Expect]) -> Result<(bool, Vec<String>)> {
+    let mut vigil = Vigil::new(&mut b.world, expect)?;
     let mut lines = Vec::new();
     for s in ops {
         let done = b.run(&s.op).with_context(|| format!("do[{}] ({})", s.told(), name(&s.op)))?;
@@ -165,38 +199,135 @@ fn one(b: &mut Bench, ops: &[Step], expect: &[Expect], checks: &[Check]) -> Resu
             lines.push(format!("do[{}] {} FAILED: {}", s.told(), name(&s.op), done.said.unwrap_or_default()));
         }
     }
-    let mut stands: Vec<Stand> = expect.iter().map(|_| Stand::Waiting).collect();
     let mut t = 0;
-    loop {
-        for ((e, w), stand) in expect.iter().zip(&watches).zip(&mut stands) {
-            let since = match stand {
-                Stand::Waiting => None,
-                Stand::Since(s) => Some(*s),
-                _ => continue,
-            };
-            *stand = match (w.holds(&mut b.world)?, since) {
-                (true, s) if t - s.unwrap_or(t) >= e.hold => Stand::Met(s.unwrap_or(t)),
-                (true, s) => Stand::Since(s.unwrap_or(t)),
-                (false, Some(s)) => {
-                    Stand::Failed(format!("held at t+{s} but not at t+{t}: {}", w.found(&mut b.world)?))
-                }
-                (false, None) if t >= e.within => Stand::Failed(format!("not by t+{t}: {}", w.found(&mut b.world)?)),
-                (false, None) => Stand::Waiting,
-            };
-        }
-        if !stands.iter().any(|s| matches!(s, Stand::Waiting | Stand::Since(_))) {
-            break;
-        }
+    while vigil.look(&mut b.world, t)? {
         b.run(&Op::Tick { n: 1 })?;
         t += 1;
     }
-    let good = stands.iter().all(|s| matches!(s, Stand::Met(_)));
-    for (i, s) in stands.iter().enumerate() {
+    for (i, s) in vigil.stands.iter().enumerate() {
         match s {
             Stand::Met(at) if expect[i].within > 0 => lines.push(format!("expect[{i}] at t+{at}")),
             Stand::Failed(why) => lines.push(format!("expect[{i}] {why}")),
             _ => {}
         }
     }
-    Ok((good, lines))
+    Ok((vigil.met(), lines))
+}
+
+/// The most blocks a varied machine and what is around it may span: each way copies them.
+const MOST_VARIED: usize = 4_000_000;
+
+/// The most ticks a world that never rests may have run, since each way runs them again.
+const MOST_HISTORY: u64 = 20_000;
+
+/// Runs a case that passed again in `ways` other ways, from what stands in `base`. `done` is the
+/// world after it. Returns whether all pass and what to tell.
+fn vary(
+    base: &mut Bench,
+    done: &Bench,
+    ops: &[Step],
+    expect: &[Expect],
+    ways: usize,
+    by: &[Way],
+    stop: &Arc<AtomicBool>,
+) -> Result<(bool, Vec<String>)> {
+    let sim = base.sim();
+    // A paste loses the ticks that are scheduled, so what never rests is built again as it was.
+    let history: Vec<Op> = match sim.scheduled().is_empty() {
+        true => Vec::new(),
+        false => base.ops.iter().map(|o| Op::clone(o)).collect(),
+    };
+    let ran: u64 = history.iter().map(|o| if let Op::Tick { n } = o { *n as u64 } else { 0 }).sum();
+    if ran > MOST_HISTORY {
+        bail!(
+            "it has scheduled ticks, which a paste loses, so all {ran} ticks of the world would run again each time; \
+             make the machine in a new world, or let it settle"
+        );
+    }
+    let since = if history.is_empty() { base.log.end() } else { 0 };
+    let built = sim.blocks().map(|(p, _)| Area::point(p));
+    let moved = done.log.since(since).map(|(_, c)| Area::point(c.pos));
+    let asked = expect.iter().filter_map(|e| e.check.bounds());
+    let named = bounds(history.iter().chain(ops.iter().map(|s| &s.op)));
+    let area = built.chain(moved).chain(asked).chain(named).reduce(|a, b| a.union(&b));
+    let area = area.context("there is nothing to vary")?.grow(1);
+    let (low, high) = (sim.min_y(), sim.max_y());
+    let area = Area::new(
+        Pos::new(area.min.x, area.min.y.max(low), area.min.z),
+        Pos::new(area.max.x, area.max.y.min(high), area.max.z),
+    );
+    if area.volume() > MOST_VARIED {
+        bail!("the world's blocks and the case span {}, more than {MOST_VARIED} blocks", show::area(area));
+    }
+    let before = history.len();
+    let list: Vec<Op> = history.into_iter().chain(ops.iter().map(|s| s.op.clone())).collect();
+    let setup = Setup { area, causes: false, ..base.setup.clone() };
+    let mut trial = match before {
+        0 => Trial::of(&mut base.world, setup, list, Vec::new())?,
+        _ => Trial::new(setup, None, list, Vec::new()),
+    };
+    trial.expects = expect.to_vec();
+    trial.same = false;
+    trial.seed = base.seed;
+    let options = Options { limit: ways, stop: Some(stop.clone()), ..Options::default() };
+    let report = robust::check_axes(base.world.data(), &trial, &options, |axes| {
+        axes.late.retain(|l| l.op >= before);
+        let keep = |w: Way| by.is_empty() || by.contains(&w);
+        if !keep(Way::Turn) {
+            axes.turns.clear();
+        }
+        if !keep(Way::Move) {
+            axes.shifts.clear();
+        }
+        if !keep(Way::Seed) {
+            axes.seeds.clear();
+        }
+        if !keep(Way::Start) {
+            axes.starts.clear();
+        }
+        if !keep(Way::Late) {
+            axes.late.clear();
+        }
+        if !keep(Way::Restart) {
+            axes.restarts.clear();
+        }
+    })?;
+    Ok((report.ok, told(&report, ops, before)))
+}
+
+/// What varying came to, in words; `before` operations of the trial come before `ops`.
+fn told(r: &Report, ops: &[Step], before: usize) -> Vec<String> {
+    // The analysis counts the written-out steps; the reader knows their places in the list.
+    let place = |text: &str| {
+        (0..ops.len()).rev().fold(text.to_string(), |t, i| {
+            t.replace(&format!("op {} by", before + i), &format!("do[{}] by", ops[i].told()))
+        })
+    };
+    if !r.plain.ok {
+        let why = r.plain.wrong.join("; ");
+        return vec![format!(
+            "varied: FAILS already when only pasted into an empty world, as from a file, so it leans on something the \
+             world went through or has around it: {why}"
+        )];
+    }
+    if r.ok {
+        let apart = match r.parted {
+            0 => String::new(),
+            n => format!(", though in {n} not every block went the same way"),
+        };
+        return vec![format!("varied: passes in all {} ways{apart}", r.tried)];
+    }
+    let mut out = vec![format!("varied: BREAKS in {} of {} ways", r.failed, r.tried)];
+    for b in &r.breaks {
+        let some = b.values.iter().take(6).map(|v| place(v)).collect::<Vec<_>>().join("; ");
+        let more = if b.values.len() > 6 { format!(" and {} more", b.values.len() - 6) } else { String::new() };
+        let of = if b.tried > 0 { format!(" ({} of {} tried)", b.values.len(), b.tried) } else { String::new() };
+        out.push(format!("  {}: {some}{more}{of}", b.change));
+        let why = &b.example.wrong;
+        out.push(format!("    with {}: {}", place(&b.example.condition.to_string()), show::cut(&why.join("; "), 300)));
+        if let Some(p) = &b.example.parting {
+            out.push(format!("    it first goes another way at {p}"));
+        }
+    }
+    out
 }
