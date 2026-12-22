@@ -203,6 +203,11 @@ impl Sim {
 }
 
 impl MobKind for Wolf {
+    /// `TamableAnimal.considersEntityAsAlly`: its owner (players have no teams here).
+    fn considers_entity_as_ally(&self, sim: &Sim, i: usize, other: usize) -> bool {
+        sim.tamable_is_owned_by(i, other)
+    }
+
     /// `Wolf.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let float = FloatGoal::new(sim, i);

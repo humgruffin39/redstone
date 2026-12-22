@@ -669,3 +669,22 @@ fn a_fox_cub_trusts_the_player_who_bred_it() {
     assert_eq!(fox_ext(&t.sim, cub).unwrap().trusted, [Some(pl), None]);
     assert!(t.sim.living_by_id(cub).unwrap().is_baby());
 }
+
+/// `Player.doSweepAttack` leaves out what `isAlliedTo` the player: its tame wolf, which
+/// `TamableAnimal.considersEntityAsAlly`.
+#[test]
+fn a_sweep_spares_the_players_wolf() {
+    let mut t = T::new();
+    let p = t.player([0.5, 1.0, 2.5], None);
+    let w = tame_wolf(&mut t, [2.5, 1.0, 1.3], p);
+    let still = MobOptions { reason: None, no_ai: true, ..Default::default() };
+    let target = t.sim.summon_mob("cow", [2.5, 1.0, 2.5], &still).unwrap();
+    let beside = t.sim.summon_mob("cow", [2.5, 1.0, 3.7], &still).unwrap();
+    t.set_hand(p, Some(("diamond_sword", 1)));
+    t.sim.run(20);
+    let health = |t: &T, u: u64| t.sim.living_by_id(u).unwrap().health;
+    let before = health(&t, w);
+    assert!(t.sim.player_attack(p, target));
+    assert_eq!(health(&t, beside), 9.0);
+    assert_eq!(health(&t, w), before);
+}

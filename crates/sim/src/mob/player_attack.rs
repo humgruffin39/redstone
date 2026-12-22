@@ -266,7 +266,7 @@ impl Sim {
     }
 
     /// `Player.doSweepAttack`: every other living entity within a block (and a quarter up and
-    /// down) of the target and 3 of the player takes `1 + sweeping_damage_ratio * damage`,
+    /// down) of the target and 3 of the player, but its own pets, takes `1 + sweeping_damage_ratio * damage`,
     /// enchanted and scaled by the attack strength, and a knockback of 0.4.
     fn player_sweep(&mut self, i: usize, target: u64, damage: f32, src: &DamageSource, scale: f32) {
         let Some(t) = self.index_of(target) else { return };
@@ -278,7 +278,7 @@ impl Sim {
         let near = self.entities_in(&area, |e| matches!(e.kind, EntityKind::Living(_)) && e.alive);
         let y = self.living(i).y_rot * (std::f32::consts::PI / 180.0);
         for k in near {
-            if k == i || k == t || self.living(k).is_marker() {
+            if k == i || k == t || self.is_allied_to(i, k) || self.living(k).is_marker() {
                 continue;
             }
             let p = self.entities[k].pos;
