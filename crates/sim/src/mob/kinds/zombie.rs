@@ -1349,12 +1349,14 @@ fn drowned_throw_trident(sim: &mut Sim, i: usize, target: usize) {
     sim.entities[i].random.next_float();
 }
 
-/// `DrownedGoToBeachGoal.isValidTarget`: two empty blocks above one it can stand on.
+/// `DrownedGoToBeachGoal.isValidTarget`: two empty blocks above one it can stand on, by the
+/// block's collision shape (`BlockState.entityCanStandOn`).
 fn drowned_beach_valid(sim: &Sim, pos: Pos) -> bool {
     let above = pos.above();
+    let boxes = sim.collision_boxes(sim.get(pos), pos, &crate::mob::control::empty_ctx());
     sim.p.is_air(sim.get(above))
         && sim.p.is_air(sim.get(above.above()))
-        && sim.sturdy_at(pos, rdk_core::Dir::Up)
+        && crate::push::boxes_support(&boxes, rdk_core::Dir::Up, rdk_core::data::Support::Full)
 }
 
 /// `Zombie.ZombieAttackTurtleEggGoal`: a [`RemoveBlockGoal`] for turtle eggs that stomps from a

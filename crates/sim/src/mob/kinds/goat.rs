@@ -179,7 +179,7 @@ fn drop_horn(sim: &mut Sim, i: usize) -> bool {
     // RANDOM: `Mth.randomBetween(this.random, ...)` for each of the three speeds.
     let r = &mut sim.entities[i].random;
     let dx = (r.next_float() * 0.4 - 0.2) as f64;
-    let dy = (r.next_float() * 0.4 + 0.3) as f64;
+    let dy = (r.next_float() * (0.7 - 0.3) + 0.3) as f64;
     let dz = (r.next_float() * 0.4 - 0.2) as f64;
     sim.spawn_item_moving(at, horn, [dx, dy, dz]);
     true

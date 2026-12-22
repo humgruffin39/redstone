@@ -315,12 +315,12 @@ impl Sim {
         })
     }
 
-    /// `isMobComingThroughDoor`: the other's path (its navigation's) goes from or to the door.
+    /// `isMobComingThroughDoor`: the path in the other's `PATH` memory goes from or to the door.
     fn mob_coming_through_door(&self, j: usize, door: Pos) -> bool {
         if !self.brain_of(j).is_some_and(|b| b.has_memory(Memory::Path)) {
             return false;
         }
-        let Some(path) = self.mob(j).nav.as_ref().and_then(|n| n.path()) else { return false };
+        let Some(path) = self.mob(j).nav.as_ref().and_then(|n| n.memory_path()) else { return false };
         if path.is_done() {
             return false;
         }
@@ -361,8 +361,7 @@ impl Trigger for InteractWithDoor {
         if !sim.brain(me).check_all(&conds) {
             return false;
         }
-        // The `PATH` memory holds the navigation's path.
-        let Some(path) = sim.mob(me).nav.as_ref().and_then(|n| n.path()).cloned() else { return false };
+        let Some(path) = sim.mob(me).nav.as_ref().and_then(|n| n.memory_path()).cloned() else { return false };
         if path.not_started() || path.is_done() {
             return false;
         }

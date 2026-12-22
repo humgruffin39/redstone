@@ -239,10 +239,9 @@ impl Sim {
                 if self.p.info(self.get(t.offset(face))).has_tag("minecraft:shulker_does_not_teleport_to") {
                     continue;
                 }
-                if self.entities[i].vehicle.is_some() {
-                    // `unRide`.
-                    self.entity_stop_riding(i);
-                }
+                // `unRide`.
+                self.eject_passengers(i);
+                self.entity_stop_riding(i);
                 self.shulker_mut(i).attach = face;
                 // The teleport sound draws nothing.
                 self.set_entity_pos(i, [t.x as f64 + 0.5, t.y as f64, t.z as f64 + 0.5]);
@@ -325,10 +324,9 @@ impl Sim {
         let at = self.entities[i].pos;
         let area = progress_delta_aabb(scale, dir, phys_old, phys, at);
         let me = self.entities[i].uid;
-        let my_vehicle = self.entities[i].vehicle;
-        let mut found = self.entities_in(&area, |e| e.uid != me && (my_vehicle.is_none() || e.vehicle != my_vehicle));
-        // `EntitySelector.NO_SPECTATORS`.
-        found.retain(|&j| !self.is_spectator(j));
+        let mut found = self.entities_in(&area, |e| e.uid != me);
+        // `EntitySelector.NO_SPECTATORS` and not `isPassengerOfSameVehicle`.
+        found.retain(|&j| !self.is_spectator(j) && !self.same_vehicle_e(&self.entities[j], &self.entities[i]));
         let v = dir.vec();
         let delta = [(push * v.x as f32) as f64, (push * v.y as f32) as f64, (push * v.z as f32) as f64];
         for j in found {
@@ -380,6 +378,18 @@ impl MobKind for Shulker {
             sim.shulker_mut(i).peek = 0;
         }
         at
+    }
+
+    /// `Shulker.startRiding` holds on downward, even if the ride is then refused.
+    fn before_start_riding(&self, sim: &mut Sim, i: usize) {
+        sim.shulker_mut(i).attach = Dir::Down;
+    }
+
+    /// `Shulker.stopRiding` turns its body to 0.
+    fn after_stop_riding(&self, sim: &mut Sim, i: usize) {
+        let l = sim.living_mut(i);
+        l.y_body_rot_o = 0.0;
+        l.y_body_rot = 0.0;
     }
 
     /// `Shulker.finalizeSpawn`: facing south, then `Mob`'s.

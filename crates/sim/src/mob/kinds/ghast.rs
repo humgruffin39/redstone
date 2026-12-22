@@ -110,10 +110,9 @@ impl Sim {
         }
     }
 
-    /// `GhastMoveControl.canReach`: every block the box would sweep through on the way
-    /// (`BlockGetter.forEachBlockIntersectedBetween`, taken here as every block of the swept
-    /// box, which gives the same answer) is passable; a careful one also wants the blocks around
-    /// the destination clear.
+    /// `GhastMoveControl.canReach`: every block the box sweeps through on the way
+    /// (`BlockGetter.forEachBlockIntersectedBetween`) is passable; a careful one also wants the
+    /// blocks around the destination clear.
     fn ghast_can_reach(&self, i: usize, travel: [f64; 3], careful: bool) -> bool {
         let aabb = self.entities[i].aabb();
         let dest = shift(&aabb, travel);
@@ -129,15 +128,7 @@ impl Sim {
         let in_lava = !self.entities[i].first_tick && self.entities[i].in_lava > 0.0;
         let start = self.entities[i].pos;
         let end = [start[0] + travel[0], start[1] + travel[1], start[2] + travel[2]];
-        let swept = [
-            aabb[0].min(dest[0]),
-            aabb[1].min(dest[1]),
-            aabb[2].min(dest[2]),
-            aabb[3].max(dest[3]),
-            aabb[4].max(dest[4]),
-            aabb[5].max(dest[5]),
-        ];
-        for p in blocks_in(&swept) {
+        for (p, _) in crate::inside::blocks_between(start, end, &dest) {
             // `aabb.intersects(blockPos)`: what it is already in does not stop it.
             let cell = [p.x as f64, p.y as f64, p.z as f64, p.x as f64 + 1.0, p.y as f64 + 1.0, p.z as f64 + 1.0];
             if overlaps(&aabb, &cell) {
@@ -397,9 +388,12 @@ impl RandomFloatAroundGoal {
         let mut result = None;
         for _ in 0..64 {
             let t = RandomFloatAroundGoal::choose(sim, me, center);
-            // `chooseRandomPositionWithRestriction`: none outside the home.
-            let p = crate::path::containing(t[0], t[1], t[2]);
-            result = (!(sim.mob(me).home_radius != -1 && !sim.mob_within_home(me, p))).then_some(t);
+            // `chooseRandomPositionWithRestriction`: none outside the home, by
+            // `Mob.isWithinHome(Vec3)`, which measures from the middle of the home's block.
+            let m = sim.mob(me);
+            let home = [m.home.x as f64 + 0.5, m.home.y as f64 + 0.5, m.home.z as f64 + 0.5];
+            let within = crate::mob::util::dist_sqr(home, t) < m.home_radius.wrapping_mul(m.home_radius) as f64;
+            result = (m.home_radius == -1 || within).then_some(t);
             if let Some(r) = result
                 && RandomFloatAroundGoal::good(sim, r, distance)
             {

@@ -16,7 +16,7 @@ use crate::mob::brain::sensors::{AdultSensorAnyType, PlayerSensor};
 use crate::mob::brain::{
     Activity, Brain, HurtBySensor, Memory, MemoryStatus, NearestLivingEntitySensor, TemptingSensor, priorities, run_one,
 };
-use crate::mob::control::{LookKind, MoveKind};
+use crate::mob::control::{LookControl, LookKind, MoveControl, MoveKind};
 use crate::mob::goal::{Flags, Goal, Selector};
 use crate::mob::goals::{FloatGoal, TemptGoal, item_in_tag};
 use crate::mob::util::atan2;
@@ -102,7 +102,8 @@ impl Sim {
         if !self.entities[i].passengers.is_empty() || self.mob(i).leash_holder.is_some() {
             return;
         }
-        let radius = if !self.living(i).is_baby() && self.living(i).item(Slot::Body).is_none() { 64 } else { 32 };
+        let harnessed = self.has_valid_equippable_item_for_slot(i, Slot::Body);
+        let radius = if !self.living(i).is_baby() && !harnessed { 64 } else { 32 };
         let at = self.entities[i].block_pos();
         let m = self.mob(i);
         let close = {
@@ -140,10 +141,14 @@ impl Sim {
     /// and plain look control with no goals; the adult gets the ghast's controls and its goals
     /// back.
     fn happy_ghast_setup(&mut self, i: usize, baby: bool) {
-        self.happy_ghast_mut(i).baby_controls = baby;
+        let g = self.happy_ghast_mut(i);
+        g.baby_controls = baby;
+        g.float_duration = 0;
         let m = self.mob_mut(i);
-        m.move_control.kind = if baby { MoveKind::Flying { max_turn: 180, hovers_in_place: true } } else { MoveKind::Custom };
-        m.look.kind = if baby { LookKind::Default { reset_x_rot: true } } else { LookKind::Custom };
+        // Both controls are new, so where it was heading is forgotten.
+        let moves = if baby { MoveKind::Flying { max_turn: 180, hovers_in_place: true } } else { MoveKind::Custom };
+        m.move_control = MoveControl::new(moves);
+        m.look = LookControl::new(if baby { LookKind::Default { reset_x_rot: true } } else { LookKind::Custom });
         // `createBabyNavigation` (`BabyFlyingPathNavigation`) or `createNavigation`, a ground one.
         let kind = if baby { NavKind::Flying } else { NavKind::Ground };
         let pm = self.path_mob(i);
@@ -172,7 +177,7 @@ impl Sim {
 /// `#happy_ghast_food`.
 fn happy_ghast_tempts(sim: &Sim, me: usize, stack: &crate::world::Stack) -> bool {
     let l = sim.living(me);
-    if l.item(Slot::Body).is_none() && !l.is_baby() {
+    if !l.is_baby() && !sim.has_valid_equippable_item_for_slot(me, Slot::Body) {
         item_in_tag(sim, stack, "minecraft:happy_ghast_tempt_items")
     } else {
         item_in_tag(sim, stack, "minecraft:happy_ghast_food")
@@ -180,6 +185,17 @@ fn happy_ghast_tempts(sim: &Sim, me: usize, stack: &crate::world::Stack) -> bool
 }
 
 impl MobKind for HappyGhast {
+    /// `HappyGhast.HappyGhastBodyRotationControl.clientTick`: ridden, the head and body first
+    /// turn the way it faces.
+    fn body_tick(&self, sim: &mut Sim, i: usize) {
+        if !sim.entities[i].passengers.is_empty() {
+            let l = sim.living_mut(i);
+            l.y_head_rot = l.y_rot;
+            l.y_body_rot = l.y_rot;
+        }
+        sim.body_rotation_tick(i);
+    }
+
     /// `HappyGhast.canUseSlot`: the body only alive and grown.
     fn can_use_slot(&self, sim: &Sim, i: usize, slot: Slot) -> bool {
         slot != Slot::Body || sim.is_alive(i) && !sim.living(i).is_baby()

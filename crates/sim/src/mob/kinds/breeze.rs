@@ -20,6 +20,7 @@ use crate::mob::brain::{
     Sensor, Task, WalkTarget, priorities, run_one,
 };
 use crate::mob::goals::no_creative_or_spectator;
+use crate::mob::util::atan2;
 use crate::mob::{MobExt, MobKind};
 use crate::path::{PathType, containing};
 use crate::projectile::Deflection;
@@ -105,8 +106,8 @@ fn look_at(sim: &mut Sim, i: usize, at: [f64; 3]) {
     let (xd, yd, zd) = (at[0] - from[0], at[1] - from[1], at[2] - from[2]);
     let sd = (xd * xd + zd * zd).sqrt();
     let pi = std::f32::consts::PI as f64;
-    let x_rot = wrap_degrees((-(yd.atan2(sd) * 180.0 / pi)) as f32);
-    let y_rot = wrap_degrees((zd.atan2(xd) * 180.0 / pi) as f32 - 90.0);
+    let x_rot = wrap_degrees((-(atan2(yd, sd) * 180.0 / pi)) as f32);
+    let y_rot = wrap_degrees((atan2(zd, xd) * 180.0 / pi) as f32 - 90.0);
     let l = sim.living_mut(i);
     l.x_rot = x_rot;
     l.y_rot = y_rot;

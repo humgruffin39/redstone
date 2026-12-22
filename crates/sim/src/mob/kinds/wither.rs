@@ -14,6 +14,7 @@ use crate::mob::goals::{
     RangedAttackGoal,
 };
 use crate::mob::sensing::{Targeting, TargetSelector, inflate};
+use crate::mob::util::{atan2, cos, sin};
 use crate::mob::{EntityFilter, MobExt, MobKind, MobOptions};
 use crate::path::NavKind;
 use rdk_core::Pos;
@@ -104,7 +105,8 @@ impl Sim {
         }
         let angle = (self.living(i).y_body_rot + (180 * (head as i32 - 1)) as f32) * (std::f32::consts::PI / 180.0);
         let s = scale as f64;
-        [p[0] + angle.cos() as f64 * 1.3 * s, p[1] + (2.2f32 * scale) as f64, p[2] + angle.sin() as f64 * 1.3 * s]
+        let (c, d) = (cos(angle as f64) as f64, sin(angle as f64) as f64);
+        [p[0] + c * 1.3 * s, p[1] + (2.2f32 * scale) as f64, p[2] + d * 1.3 * s]
     }
 
     /// `WitherBoss.performRangedAttack(head, x, y, z, dangerous)`: a wither skull from the head
@@ -227,7 +229,7 @@ impl MobKind for Wither {
         }
         sim.entities[i].vel = d;
         if d[0] * d[0] + d[2] * d[2] > 0.05 {
-            sim.living_mut(i).y_rot = (d[2].atan2(d[0]) as f32) * (180.0f32 / std::f32::consts::PI) - 90.0;
+            sim.living_mut(i).y_rot = (atan2(d[2], d[0]) as f32) * (180.0f32 / std::f32::consts::PI) - 90.0;
         }
     }
 
@@ -360,9 +362,10 @@ impl MobKind for Wither {
             let height = h.floor() as i32;
             let b = sim.entities[i].block_pos();
             let uid = sim.entities[i].uid;
-            for x in b.x - width..=b.x + width {
+            // `BlockPos.betweenClosed` runs along x, then y, then z.
+            for z in b.z - width..=b.z + width {
                 for y in b.y..=b.y + height {
-                    for z in b.z - width..=b.z + width {
+                    for x in b.x - width..=b.x + width {
                         let p = Pos::new(x, y, z);
                         let s = sim.get(p);
                         // `canDestroy`.

@@ -1242,22 +1242,16 @@ impl Goal for BeeBecomeAngryTargetGoal {
 pub struct BeeLocateHiveGoal;
 
 impl BeeLocateHiveGoal {
-    /// `findNearbyHivesWithSpace`. The game asks its points of interest (`bee_home`), which the
-    /// simulator has none of; the hives' block entities within 20 stand in for them, nearest
-    /// first, ties in x, y, z order (the game's tie order follows its sections).
+    /// `findNearbyHivesWithSpace`: the `#bee_home` points of interest within 20 with room, nearest
+    /// first, ties in the order the points are searched in.
     fn hives_with_space(sim: &Sim, me: usize) -> Vec<Pos> {
         let c = sim.entities[me].block_pos();
-        let mut out = Vec::new();
-        for x in -20..=20 {
-            for y in -20..=20 {
-                for z in -20..=20 {
-                    let p = Pos::new(c.x + x, c.y + y, c.z + z);
-                    if pos_dist_sqr(p, c) <= 400 && sim.beehive_at(p) && !sim.beehive_is_full(p) {
-                        out.push(p);
-                    }
-                }
-            }
-        }
+        let mut out: Vec<Pos> = sim
+            .poi_in_range(crate::poi::PoiType::is_bee_home, c, 20, crate::poi::Occupancy::Any)
+            .into_iter()
+            .map(|r| r.pos)
+            .filter(|&p| sim.beehive_at(p) && !sim.beehive_is_full(p))
+            .collect();
         out.sort_by_key(|&p| pos_dist_sqr(p, c));
         out
     }

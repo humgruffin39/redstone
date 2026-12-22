@@ -138,7 +138,9 @@ impl Sim {
             return self.leashable(i);
         }
         let class = |c| self.entity_is_class(i, c);
-        let mob_steers = || self.mob_has_controlling_passenger(i);
+        // `isMobControlled`: the first passenger is a mob, of any type.
+        let mob_steers =
+            || self.entities[i].passengers.first().and_then(|&u| self.index_of(u)).is_some_and(|j| self.is_mob(j));
         let aggravated = || {
             use crate::mob::brain::Memory;
             self.mob(i).brain.as_ref().is_some_and(|b| b.has_memory(Memory::AngryAt) || b.has_memory(Memory::AttackTarget))

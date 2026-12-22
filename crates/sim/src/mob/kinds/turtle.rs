@@ -10,7 +10,7 @@ use crate::mob::control::rotlerp;
 use crate::mob::goal::{Flags, Goal};
 use crate::mob::goals::{LookAtPlayerGoal, MoveToBlock, PanicGoal, RandomStrollGoal, TemptGoal, item_in_tag};
 use crate::mob::sensing::{Targeting, inflate};
-use crate::mob::util::{adjusted_tick_delay, reduced_tick_delay};
+use crate::mob::util::{adjusted_tick_delay, atan2, reduced_tick_delay};
 use crate::mob::{EntityFilter, MobExt, MobKind, MobOptions, MoveKind, SpawnReason};
 use crate::path::{NavKind, PathType};
 use crate::vibration::{Context, GameEvent, Source};
@@ -224,7 +224,7 @@ impl MobKind for Turtle {
                 sim.mob_set_speed(i, 0.0);
             } else {
                 yd /= dd;
-                let y_rot_d = (zd.atan2(xd) * 180.0f32 as f64 / std::f32::consts::PI as f64) as f32 - 90.0;
+                let y_rot_d = (atan2(zd, xd) * 180.0f32 as f64 / std::f32::consts::PI as f64) as f32 - 90.0;
                 let l = sim.living_mut(i);
                 l.y_rot = rotlerp(l.y_rot, y_rot_d, 90.0);
                 l.y_body_rot = l.y_rot;

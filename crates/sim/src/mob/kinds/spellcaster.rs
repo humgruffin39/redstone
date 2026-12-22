@@ -17,7 +17,7 @@ use crate::mob::goals::{
     RangedBowAttackGoal,
 };
 use crate::mob::sensing::{Targeting, inflate};
-use crate::mob::util::adjusted_tick_delay;
+use crate::mob::util::{adjusted_tick_delay, atan2, cos, sin};
 use crate::mob::{EntityFilter, MobExt, MobKind, MobOptions, SpawnReason};
 use crate::vibration::{Context, GameEvent, Source};
 use rdk_core::{Dir, Pos};
@@ -354,23 +354,23 @@ fn evoker_fangs(sim: &mut Sim, me: usize) {
     let (tp, mp) = (sim.entities[t].pos, sim.entities[me].pos);
     let min_y = tp[1].min(mp[1]);
     let max_y = tp[1].max(mp[1]) + 1.0;
-    let angle = (tp[2] - mp[2]).atan2(tp[0] - mp[0]) as f32;
+    let angle = atan2(tp[2] - mp[2], tp[0] - mp[0]) as f32;
     let pi = std::f32::consts::PI;
     if sim.dist_sqr_between(me, t) < 9.0 {
         for i in 0..5 {
             let a = angle + i as f32 * pi * 0.4;
-            let (x, z) = (mp[0] + a.cos() as f64 * 1.5, mp[2] + a.sin() as f64 * 1.5);
+            let (x, z) = (mp[0] + cos(a as f64) as f64 * 1.5, mp[2] + sin(a as f64) as f64 * 1.5);
             create_spell_entity(sim, me, x, z, min_y, max_y, a, 0);
         }
         for i in 0..8 {
             let a = angle + i as f32 * pi * 2.0 / 8.0 + (std::f64::consts::PI * 2.0 / 5.0) as f32;
-            let (x, z) = (mp[0] + a.cos() as f64 * 2.5, mp[2] + a.sin() as f64 * 2.5);
+            let (x, z) = (mp[0] + cos(a as f64) as f64 * 2.5, mp[2] + sin(a as f64) as f64 * 2.5);
             create_spell_entity(sim, me, x, z, min_y, max_y, a, 3);
         }
     } else {
         for i in 0..16 {
             let reach = 1.25 * (i + 1) as f64;
-            let (x, z) = (mp[0] + angle.cos() as f64 * reach, mp[2] + angle.sin() as f64 * reach);
+            let (x, z) = (mp[0] + cos(angle as f64) as f64 * reach, mp[2] + sin(angle as f64) as f64 * reach);
             create_spell_entity(sim, me, x, z, min_y, max_y, angle, i);
         }
     }

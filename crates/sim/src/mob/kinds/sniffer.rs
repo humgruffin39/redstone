@@ -270,7 +270,7 @@ impl Task for FinishedDigging {
         transition_to(sim, me, SnifferState::Idling);
         // `onDiggingComplete(finished)`: it remembers where it stands (`getOnPos`).
         if timed_out {
-            let on = sim.on_pos(me, 0.2f32 as f64);
+            let on = sim.on_pos(me, 1.0e-5f32 as f64);
             store_explored(sim, me, on);
         }
         let b = sim.brain_mut(me);

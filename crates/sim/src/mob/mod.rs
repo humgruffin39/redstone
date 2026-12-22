@@ -454,6 +454,12 @@ pub trait MobKind: Debug + Sync {
     /// The type's own `removePassenger` after `Entity.removePassenger` has freed the seat.
     fn after_remove_passenger(&self, _sim: &mut Sim, _i: usize) {}
 
+    /// What the type's own `startRiding` does before `Entity.startRiding`.
+    fn before_start_riding(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// What the type's own `stopRiding` does after `LivingEntity.stopRiding`.
+    fn after_stop_riding(&self, _sim: &mut Sim, _i: usize) {}
+
     /// `getAgeScale` for a baby.
     fn age_scale(&self) -> f32 {
         0.5

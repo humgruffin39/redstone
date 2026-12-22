@@ -45,6 +45,8 @@ pub struct Navigation {
     pub kind: NavKind,
     pub finder: PathFinder,
     path: Option<Path>,
+    /// The path the `PATH` memory still holds when it is not the one being followed.
+    held: Option<Path>,
     speed_modifier: f64,
     tick: i32,
     last_stuck_check: i32,
@@ -108,6 +110,7 @@ impl Navigation {
             kind,
             finder: PathFinder::new(evaluator, floor(mob.follow_range_base * 16.0)),
             path: None,
+            held: None,
             speed_modifier: 0.0,
             tick: 0,
             last_stuck_check: 0,
@@ -174,7 +177,7 @@ impl Navigation {
         if time - self.time_last_recompute <= 20 || !self.can_update_path(mob) {
             self.has_delayed_recomputation = true;
         } else if let Some(target) = self.target_pos {
-            self.path = None;
+            self.replace_path(None);
             self.path = self.create_path(sim, mob, random, target, self.reach_range);
             self.time_last_recompute = time;
             self.has_delayed_recomputation = false;
@@ -351,11 +354,11 @@ impl Navigation {
     /// starts the stuck check from here.
     pub fn move_to_path(&mut self, sim: &Sim, mob: &PathMob, path: Option<Path>, speed: f64) -> bool {
         let Some(p) = path else {
-            self.path = None;
+            self.replace_path(None);
             return false;
         };
         if !p.same_as(self.path.as_ref()) {
-            self.path = Some(p);
+            self.replace_path(Some(p));
         }
         if self.is_done() {
             return false;
@@ -372,6 +375,24 @@ impl Navigation {
 
     pub fn path(&self) -> Option<&Path> {
         self.path.as_ref()
+    }
+
+    /// The path the `PATH` memory holds, which stays the old one after the navigation takes
+    /// another, until `MoveToTargetSink` sets the memory again.
+    pub(crate) fn memory_path(&self) -> Option<&Path> {
+        self.held.as_ref().or(self.path.as_ref())
+    }
+
+    /// Sets what the `PATH` memory holds: `path`, or with none the path being followed.
+    pub fn hold_path(&mut self, path: Option<Path>) {
+        self.held = path;
+    }
+
+    fn replace_path(&mut self, path: Option<Path>) {
+        let old = std::mem::replace(&mut self.path, path);
+        if self.held.is_none() {
+            self.held = old;
+        }
     }
 
     /// `tick`: follows the path a step and says where the move control should head.
@@ -519,7 +540,7 @@ impl Navigation {
     }
 
     pub fn stop(&mut self) {
-        self.path = None;
+        self.replace_path(None);
     }
 
     /// `getTempMobPos`: the mob's place as the navigation measures it.

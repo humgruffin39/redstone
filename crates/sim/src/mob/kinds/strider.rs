@@ -322,7 +322,7 @@ impl MobKind for Strider {
     fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
         let held = sim.living(player).item(hand).cloned();
         let food = held.as_ref().is_some_and(|s| self.is_food(sim, s));
-        let saddled = sim.living(i).item(Slot::Saddle).is_some();
+        let saddled = sim.has_valid_equippable_item_for_slot(i, Slot::Saddle);
         let sneaking = sim.player_state(player).is_some_and(|s| s.crouching);
         if !food && saddled && sim.entities[i].passengers.is_empty() && !sneaking {
             sim.entity_start_riding(player, i, false);
@@ -351,7 +351,9 @@ impl MobKind for Strider {
     /// `getControllingPassenger`: a player riding the saddle with a warped fungus on a stick in
     /// either hand.
     fn controlling_player(&self, sim: &Sim, i: usize) -> Option<usize> {
-        sim.living(i).item(Slot::Saddle)?;
+        if !sim.has_valid_equippable_item_for_slot(i, Slot::Saddle) {
+            return None;
+        }
         let p = sim.entities[i].passengers.first().and_then(|u| sim.index_of(*u))?;
         let holds = [Slot::MainHand, Slot::OffHand]
             .iter()

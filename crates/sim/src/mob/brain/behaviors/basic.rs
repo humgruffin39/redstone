@@ -329,7 +329,15 @@ impl Task for MoveToTargetSink {
     fn start(&mut self, sim: &mut Sim, me: usize, _time: i64) {
         let v = self.path.as_ref().map(|_| MemoryValue::Path);
         sim.brain_mut(me).set_opt(Memory::Path, v);
+        let followed = |sim: &Sim| sim.mob(me).nav.as_ref().and_then(|n| n.path()).map(|p| p.next_node_index());
+        let new = self.path.as_ref().map(|p| p.next_node_index());
         sim.mob_move_to_path(me, self.path.clone(), self.speed_modifier as f64);
+        // `moveTo` goes on along its own path when the new one has the same nodes, while the
+        // memory holds the new one.
+        let held = self.path.clone().filter(|_| followed(sim).is_some() && followed(sim) != new);
+        if let Some(n) = sim.mob_mut(me).nav.as_mut() {
+            n.hold_path(held);
+        }
     }
 
     fn tick(&mut self, sim: &mut Sim, me: usize, time: i64) {
@@ -338,6 +346,9 @@ impl Task for MoveToTargetSink {
             let v = new_path.as_ref().map(|_| MemoryValue::Path);
             self.path = new_path.clone();
             sim.brain_mut(me).set_opt(Memory::Path, v);
+        }
+        if let Some(n) = sim.mob_mut(me).nav.as_mut() {
+            n.hold_path(None);
         }
         if new_path.is_some()
             && let Some(last) = self.last_target_pos

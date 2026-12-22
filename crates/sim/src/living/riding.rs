@@ -81,6 +81,9 @@ impl Sim {
 
     /// `Entity.startRiding(vehicle, force, sendEventAndTriggers)`.
     pub(crate) fn entity_start_riding_with(&mut self, p: usize, v: usize, force: bool, send_event: bool) -> bool {
+        if self.is_mob(p) {
+            self.mob_kind(p).before_start_riding(self, p);
+        }
         // A mob type's own `startRiding` may pick another vehicle first.
         let v = if self.is_mob(p) { self.mob_kind(p).vehicle_to_ride(self, p, v) } else { v };
         let vuid = self.entities[v].uid;
@@ -158,6 +161,9 @@ impl Sim {
         let Some(old) = self.remove_vehicle(i) else { return };
         if self.is_living(i) {
             self.dismount_vehicle(i, old);
+        }
+        if self.is_mob(i) {
+            self.mob_kind(i).after_stop_riding(self, i);
         }
     }
 
@@ -659,6 +665,15 @@ impl Sim {
             if self.is_living(p) {
                 // `LivingEntity.rideTick`: `resetFallDistance`.
                 self.entities[p].fall_distance = 0.0;
+                // `AbstractSkeleton.rideTick` and `Drowned.rideTick`: the body turns as that of the
+                // `PathfinderMob` it steers.
+                if self.is_mob(p)
+                    && (self.entity_is_class(p, "AbstractSkeleton") || self.entity_is_class(p, "Drowned"))
+                    && let Some(now) = self.mob_steered_vehicle(p)
+                    && self.entity_is_class(now, "PathfinderMob")
+                {
+                    self.living_mut(p).y_body_rot = self.living(now).y_body_rot;
+                }
             }
             self.tick_passengers(p);
         }

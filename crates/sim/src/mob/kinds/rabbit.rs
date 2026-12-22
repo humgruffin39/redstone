@@ -151,7 +151,7 @@ fn start_jumping(sim: &mut Sim, i: usize) {
 /// `facePoint`.
 fn face_point(sim: &mut Sim, i: usize, x: f64, z: f64) {
     let p = sim.entities[i].pos;
-    let yaw = ((z - p[2]).atan2(x - p[0]) * 180.0f32 as f64 / std::f32::consts::PI as f64) as f32 - 90.0;
+    let yaw = crate::mob::util::yaw_toward(x - p[0], z - p[2]);
     sim.living_mut(i).y_rot = yaw;
 }
 

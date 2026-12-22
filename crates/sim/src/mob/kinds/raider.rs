@@ -12,7 +12,7 @@ use crate::mob::container::SimpleContainer;
 use crate::mob::goal::{Flags, Goal};
 use crate::mob::goals::{BreakDoorGoal, OpenDoorGoal};
 use crate::mob::sensing::{EntityFilter, Targeting, inflate};
-use crate::mob::util::adjusted_tick_delay;
+use crate::mob::util::{adjusted_tick_delay, cos, sin};
 use crate::mob::{MobExt, SpawnReason};
 use crate::path::{Path, closer_to_center_than};
 use crate::poi::{Occupancy, PoiRandom, PoiType};
@@ -380,7 +380,7 @@ impl Goal for LongDistancePatrolGoal {
             let t = [target.x as f64 + 0.5, target.y as f64, target.z as f64 + 0.5];
             // `distance.yRot(90).scale(0.4).add(target)`: `Vec3.yRot` turns in floats.
             let d = [pos[0] - t[0], pos[1] - t[1], pos[2] - t[2]];
-            let (c, s) = ((90.0f32).cos() as f64, (90.0f32).sin() as f64);
+            let (c, s) = (cos(90.0) as f64, sin(90.0) as f64);
             let rot = [d[0] * c + d[2] * s, d[1], d[2] * c - d[0] * s];
             let lt = [rot[0] * 0.4 + t[0], rot[1] * 0.4 + t[1], rot[2] * 0.4 + t[2]];
             let v = [lt[0] - pos[0], lt[1] - pos[1], lt[2] - pos[2]];

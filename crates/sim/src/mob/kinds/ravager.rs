@@ -158,9 +158,10 @@ impl MobKind for Ravager {
             let mut destroyed = false;
             let bb: Aabb = inflate(&sim.entities[i].aabb(), 0.2, 0.2, 0.2);
             let uid = sim.entities[i].uid;
-            for x in bb[0].floor() as i32..=bb[3].floor() as i32 {
+            // `BlockPos.betweenClosed` runs along x, then y, then z.
+            for z in bb[2].floor() as i32..=bb[5].floor() as i32 {
                 for y in bb[1].floor() as i32..=bb[4].floor() as i32 {
-                    for z in bb[2].floor() as i32..=bb[5].floor() as i32 {
+                    for x in bb[0].floor() as i32..=bb[3].floor() as i32 {
                         let p = Pos::new(x, y, z);
                         let s = sim.get(p);
                         if sim.p.info(s).is_a("LeavesBlock") {
