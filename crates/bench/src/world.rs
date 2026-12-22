@@ -855,7 +855,8 @@ impl<'a> World<'a> {
                 server.call("set", json!({ "blocks": out, "update": false }))?;
             }
             Side::Sim { sim, .. } => {
-                for (p, i) in solid {
+                let (low, high) = (sim.min_y(), sim.max_y());
+                for (p, i) in solid.filter(|(p, _)| (low..=high).contains(&(p.y + o.y))) {
                     if let Ok(id) = known[*i as usize] {
                         put_seen(sim, &mut self.seen, self.last, p + o, id, o);
                     }
@@ -867,6 +868,13 @@ impl<'a> World<'a> {
             }
         }
         let mut failed = Vec::new();
+        if let Side::Sim { sim, .. } = &self.side {
+            let (low, high) = (sim.min_y(), sim.max_y());
+            let solid = v.solid().filter(|(p, _)| !(low..=high).contains(&(p.y + o.y))).count();
+            if solid > 0 {
+                failed.push(format!("{solid} blocks outside the build height, {low} to {high}"));
+            }
+        }
         for e in &v.entities {
             let (tag, at) = pasted(e, o);
             let made = match &mut self.side {

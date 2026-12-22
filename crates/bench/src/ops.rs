@@ -855,4 +855,20 @@ mod tests {
         assert_eq!(b.block(Pos::new(-2, 70, 3)).unwrap(), w.block(Pos::new(2, 60, 1)).unwrap());
         assert_eq!(b.container(Pos::new(-4, 70, 2)).unwrap().1[0].count, 5);
     }
+
+    #[test]
+    fn a_paste_says_what_is_outside_the_build_height() {
+        let mut v = Volume::new(Area::new(Pos::new(0, 318, 0), Pos::new(0, 321, 0)));
+        for y in 318..=321 {
+            v.set(Pos::new(0, y, 0), BlockState::parse("stone").unwrap());
+        }
+        let mut w = world();
+        assert_eq!(w.paste(&v).unwrap(), ["2 blocks outside the build height, -64 to 319"]);
+        assert_eq!(w.block(Pos::new(0, 319, 0)).unwrap(), "stone");
+        assert_eq!(
+            w.paste(&v.moved_to(Pos::new(0, -66, 0))).unwrap(),
+            ["2 blocks outside the build height, -64 to 319"]
+        );
+        assert_eq!(w.block(Pos::new(0, -64, 0)).unwrap(), "stone");
+    }
 }
