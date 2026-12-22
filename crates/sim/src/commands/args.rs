@@ -25,8 +25,13 @@ pub(crate) enum ArgType {
     NbtPath,
     /// `DoubleArgumentType.doubleArg()`.
     Double,
-    /// `IntegerArgumentType.integer(min)`.
-    Int { min: i32 },
+    /// `IntegerArgumentType.integer(min, max)`.
+    Int { min: i32, max: i32 },
+    /// `FloatArgumentType.floatArg(min)`, kept as a double.
+    Float { min: f32 },
+    Bool,
+    /// `ResourceArgument.resource`: the registry's name and whether it holds an id.
+    Resource(&'static str, fn(&Sim, &str) -> bool),
     /// `Vec3Argument`, which centres whole numbers, and `RotationArgument`.
     Vec3,
     Rotation,
@@ -66,6 +71,7 @@ pub(crate) enum Value {
     Text(String),
     Int(i32),
     Double(f64),
+    Bool(bool),
     Nbt(Nbt),
     Path(Path),
     /// Which of x, y and z were named.
@@ -141,6 +147,14 @@ impl Coordinates {
         match self {
             Coordinates::World(c) => std::array::from_fn(|k| c[k].get(source.rot[k] as f64) as f32),
             Coordinates::Local(_) => [0.0; 2],
+        }
+    }
+
+    /// `isXRelative` and the like: local coordinates always are.
+    pub(crate) fn is_relative(&self, axis: usize) -> bool {
+        match self {
+            Coordinates::World(c) => c[axis].relative,
+            Coordinates::Local(_) => true,
         }
     }
 
@@ -344,12 +358,30 @@ impl ArgType {
             ArgType::BlockPredicate => Value::BlockPredicate(read_block(sim, r, true).map_err(|e| back(r, e))?),
             ArgType::Greedy => Value::Text(r.to_end()),
             ArgType::Word => Value::Text(r.read_unquoted()),
-            ArgType::Int { min } => {
+            ArgType::Int { min, max } => {
                 let n = r.read_int()?;
                 if n < *min {
                     return Err(r.error_at(start, format!("argument.integer.low: {min} {n}")));
                 }
+                if n > *max {
+                    return Err(r.error_at(start, format!("argument.integer.big: {max} {n}")));
+                }
                 Value::Int(n)
+            }
+            ArgType::Float { min } => {
+                let n = r.read_float()?;
+                if n < *min {
+                    return Err(r.error_at(start, format!("argument.float.low: {min} {n}")));
+                }
+                Value::Double(n as f64)
+            }
+            ArgType::Bool => Value::Bool(r.read_bool()?),
+            ArgType::Resource(registry, holds) => {
+                let id = read_identifier(r)?;
+                if !holds(sim, &id) {
+                    return Err(r.error(format!("argument.resource.not_found: {id} minecraft:{registry}")));
+                }
+                Value::Text(id)
             }
             ArgType::Compound => Value::Nbt(read_compound(r)?),
             ArgType::Nbt => Value::Nbt(read_tag(r)?),

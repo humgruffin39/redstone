@@ -70,7 +70,7 @@ impl Sim {
             EntityKind::Boat(b) => b.y_rot,
             EntityKind::Minecart(c) => c.y_rot,
             EntityKind::Attached(a) => a.y_rot,
-            _ => 0.0,
+            _ => self.entities[i].rot[0],
         }
     }
 
@@ -163,7 +163,7 @@ impl Sim {
 
     /// `removeVehicle`: off the vehicle, with a cooldown before boarding again and an
     /// `entity_dismount` vibration where the vehicle is.
-    fn remove_vehicle(&mut self, i: usize) -> Option<usize> {
+    pub(crate) fn remove_vehicle(&mut self, i: usize) -> Option<usize> {
         let vuid = self.entities[i].vehicle.take()?;
         let v = self.find_entity(vuid)?;
         let uid = self.entities[i].uid;

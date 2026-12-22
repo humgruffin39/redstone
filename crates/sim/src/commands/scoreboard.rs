@@ -208,13 +208,13 @@ pub(super) fn register(t: &mut Tree) {
         Ok(s.scoreboard.scores.get(&who[0]).map_or(0, |all| all.len() as i32))
     });
     let set = targets_and_objective(t, players, "set");
-    let n = t.argument(set, "score", ArgType::Int { min: i32::MIN });
+    let n = t.argument(set, "score", ArgType::Int { min: i32::MIN, max: i32::MAX });
     t.runs(n, |s, c| change(s, c, |_, n| n));
     let add = targets_and_objective(t, players, "add");
-    let n = t.argument(add, "score", ArgType::Int { min: 0 });
+    let n = t.argument(add, "score", ArgType::Int { min: 0, max: i32::MAX });
     t.runs(n, |s, c| change(s, c, i32::wrapping_add));
     let remove = targets_and_objective(t, players, "remove");
-    let n = t.argument(remove, "score", ArgType::Int { min: 0 });
+    let n = t.argument(remove, "score", ArgType::Int { min: 0, max: i32::MAX });
     t.runs(n, |s, c| change(s, c, i32::wrapping_sub));
     let get = t.literal(players, "get");
     let who = t.argument(get, "target", ArgType::Holders { many: false });

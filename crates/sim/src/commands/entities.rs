@@ -5,6 +5,29 @@ use super::reader::{CommandError, Parsed};
 use super::tree::{Context, Tree};
 use crate::{EntityKind, Sim};
 
+/// `CommandResponseTracker`: the sum of what was done, and whether anything was.
+#[derive(Default)]
+pub(super) struct Tracker {
+    total: i32,
+    any: bool,
+}
+
+impl Tracker {
+    pub(super) fn track(&mut self, changed: bool) {
+        self.add(changed as i32);
+    }
+
+    pub(super) fn add(&mut self, value: i32) {
+        self.total = self.total.wrapping_add(value);
+        self.any |= value != 0;
+    }
+
+    /// `sendFeedback`: the sum, or the error `none` if nothing was done.
+    pub(super) fn result(&self, none: &str) -> Parsed<i32> {
+        if self.any { Ok(self.total) } else { Err(CommandError::failed(none)) }
+    }
+}
+
 impl Sim {
     /// `EntityArgument.getOptionalEntities`.
     pub(super) fn optional_entities(&mut self, c: &Context, name: &str) -> Parsed<Vec<u64>> {

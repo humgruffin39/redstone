@@ -4,10 +4,13 @@
 mod args;
 mod blocks;
 mod callback;
+mod clone;
 mod data;
 mod entities;
 mod execute;
 mod execution;
+mod living;
+mod movement;
 mod path;
 mod range;
 mod reader;
@@ -31,9 +34,12 @@ fn commands() -> &'static tree::Tree {
     TREE.get_or_init(|| {
         let mut t = tree::Tree::new();
         blocks::register(&mut t);
+        clone::register(&mut t);
         data::register(&mut t);
         entities::register(&mut t);
         execute::register(&mut t);
+        living::register(&mut t);
+        movement::register(&mut t);
         scoreboard::register(&mut t);
         for name in UNSUPPORTED {
             t.command(name, 2);
@@ -45,13 +51,13 @@ fn commands() -> &'static tree::Tree {
 
 /// The game's commands that a command block may run and the simulator cannot.
 const UNSUPPORTED: &[&str] = &[
-    "advancement", "attribute", "bossbar", "clear", "clone", "compute", "damage", "datapack",
-    "defaultgamemode", "dialog", "difficulty", "effect", "enchant", "experience", "fetchprofile",
+    "advancement", "attribute", "bossbar", "clear", "compute", "datapack",
+    "defaultgamemode", "dialog", "difficulty", "enchant", "experience", "fetchprofile",
     "fillbiome", "forceload", "function", "gamemode", "gamerule", "give", "help", "item", "list",
     "locate", "loot", "me", "msg", "particle", "place", "playsound", "random", "recipe", "reload", "return",
-    "ride", "rotate", "say", "schedule", "seed", "serverpack", "setworldspawn", "spawnpoint",
-    "spectate", "spreadplayers", "stopsound", "stopwatch", "summon", "swing", "team", "teammsg",
-    "teleport", "tell", "tellraw", "time", "title", "tm", "tp", "trigger", "version", "w", "waypoint",
+    "say", "schedule", "seed", "serverpack", "setworldspawn", "spawnpoint",
+    "spectate", "spreadplayers", "stopsound", "stopwatch", "swing", "team", "teammsg",
+    "tell", "tellraw", "time", "title", "tm", "trigger", "version", "w", "waypoint",
     "weather", "worldborder", "xp",
 ];
 

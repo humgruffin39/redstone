@@ -192,7 +192,7 @@ impl Sim {
     }
 
     /// `EntityType.loadEntityRecursive`: the entity `tag` saves, its passengers riding it, added
-    /// to the level; `at` replaces the place of the one at the root, with its rotation if given.
+    /// to the level; `at` replaces the place of each.
     /// `None` when `id` names nothing that can be made.
     pub fn load_entity(&mut self, tag: &Nbt, at: Option<[f64; 3]>) -> Option<u64> {
         let Nbt::Compound(m) = tag else { return None };
@@ -218,7 +218,7 @@ impl Sim {
         if let Some(Nbt::List(riders)) = m.get("Passengers") {
             for r in riders {
                 let Nbt::Compound(r) = r else { continue };
-                let Some(p) = self.load_entity_at(r, None) else { continue };
+                let Some(p) = self.load_entity_at(r, at) else { continue };
                 // `startRiding(entity, true, false)`.
                 if let (Some(p), Some(v)) = (self.index_of(p), self.index_of(uid)) {
                     self.entity_start_riding_with(p, v, true, false);
@@ -422,6 +422,7 @@ impl Sim {
         // measures it against the body as it was.
         let head = self.is_mob(i) && self.mob_kind(i).clamps_y_head_rot();
         let max = if head { self.mob_max_head_y_rot(i) } else { 0.0 };
+        self.entities[i].rot = [y_rot, x_rot];
         match &mut self.entities[i].kind {
             EntityKind::Living(l) => {
                 l.y_rot = y_rot;

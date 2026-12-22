@@ -40,6 +40,7 @@ pub(crate) use riding::{NOT_SAVED, y_rot_vec};
 pub use attributes::{AttributeMap, Modifier, Operation};
 pub use blocking::ItemCooldowns;
 pub use damage::DamageSource;
+pub(crate) use damage::damage_type;
 pub use effects::EffectInstance;
 pub(crate) use effects::rank as effect_rank;
 

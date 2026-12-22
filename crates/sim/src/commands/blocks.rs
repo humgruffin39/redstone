@@ -9,8 +9,8 @@ use rdk_core::Pos;
 use rdk_core::data::StateId;
 
 /// `2 | 256`, and `2 | 816` for `strict`.
-const PLACE: u32 = flag::CLIENTS | flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS;
-const STRICT: u32 =
+pub(super) const PLACE: u32 = flag::CLIENTS | flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS;
+pub(super) const STRICT: u32 =
     PLACE | flag::KNOWN_SHAPE | flag::SUPPRESS_DROPS | flag::SKIP_ON_PLACE;
 
 /// What a literal of the same shape as others runs.
@@ -135,7 +135,7 @@ impl Sim {
     }
 
     /// `ServerLevel.updateNeighboursOnBlockSet`.
-    fn update_neighbours_on_block_set(&mut self, pos: Pos, old: StateId) {
+    pub(super) fn update_neighbours_on_block_set(&mut self, pos: Pos, old: StateId) {
         let s = self.get(pos);
         let block = self.block(s);
         if self.block(old) != block {
@@ -146,6 +146,12 @@ impl Sim {
             self.update_neighbour_for_output_signal(pos, block);
         }
     }
+}
+
+/// `GameRules.MAX_BLOCK_MODIFICATIONS`.
+pub(super) fn change_limit(sim: &Sim) -> i64 {
+    let rule = sim.p.data.settings.game_rule("max_block_modifications");
+    rule.and_then(|v| v.parse().ok()).unwrap_or(32768)
 }
 
 /// `SetBlockCommand.setBlock`.
@@ -185,8 +191,7 @@ fn fill_filtered(sim: &mut Sim, c: &Context, mode: Mode, filter: Filter, strict:
     let max = Pos::new(a.x.max(b.x), a.y.max(b.y), a.z.max(b.z));
     let span = |lo: i32, hi: i32| (hi - lo) as i64 + 1;
     let area = span(min.x, max.x) * span(min.y, max.y) * span(min.z, max.z);
-    let rule = sim.p.data.settings.game_rule("max_block_modifications");
-    let limit: i64 = rule.and_then(|v| v.parse().ok()).unwrap_or(32768);
+    let limit = change_limit(sim);
     if area > limit {
         return Err(CommandError::failed(format!("commands.fill.toobig: {limit} {area}")));
     }

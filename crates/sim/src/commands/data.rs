@@ -150,7 +150,7 @@ pub(super) fn register(t: &mut Tree) {
         let target = provided(t, data, "modify", kind, "target", argument);
         let path = t.argument(target, "targetPath", ArgType::NbtPath);
         let insert = t.literal(path, "insert");
-        let index = t.argument(insert, "index", ArgType::Int { min: i32::MIN });
+        let index = t.argument(insert, "index", ArgType::Int { min: i32::MIN, max: i32::MAX });
         sources(t, index, How::Insert);
         for (name, how) in
             [("prepend", How::Prepend), ("append", How::Append), ("set", How::Set), ("merge", How::Merge)]
@@ -180,9 +180,9 @@ fn sources(t: &mut Tree, parent: NodeId, how: How) {
             let path = t.argument(source, "sourcePath", ArgType::NbtPath);
             t.runs(path, move |sim, c| modify(sim, c, how, from));
             if name == "string" {
-                let start = t.argument(path, "start", ArgType::Int { min: i32::MIN });
+                let start = t.argument(path, "start", ArgType::Int { min: i32::MIN, max: i32::MAX });
                 t.runs(start, move |sim, c| modify(sim, c, how, from));
-                let end = t.argument(start, "end", ArgType::Int { min: i32::MIN });
+                let end = t.argument(start, "end", ArgType::Int { min: i32::MIN, max: i32::MAX });
                 t.runs(end, move |sim, c| modify(sim, c, how, from));
             }
         }

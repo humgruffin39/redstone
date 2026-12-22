@@ -26,7 +26,8 @@ pub struct Tick {
     pub cause: crate::causes::Ctx,
 }
 
-type Key = (u64, i8, u64);
+/// The last part tells ticks apart that a copied area gave the same order.
+type Key = (u64, i8, u64, u64);
 
 /// The ticks of one chunk column, in `ScheduledTick.DRAIN_ORDER`.
 #[derive(Clone, Default)]
@@ -37,7 +38,7 @@ struct Container {
 
 impl Container {
     fn peek(&self) -> Option<Tick> {
-        self.queue.iter().next().map(|(&(trigger, priority, sub), &(pos, block, cause))| Tick {
+        self.queue.iter().next().map(|(&(trigger, priority, sub, _), &(pos, block, cause))| Tick {
             pos,
             block,
             trigger,
@@ -49,7 +50,7 @@ impl Container {
 
     fn poll(&mut self) -> Option<Tick> {
         let t = self.peek()?;
-        self.queue.remove(&(t.trigger, t.priority, t.sub));
+        self.queue.pop_first();
         self.set.remove(&(t.pos, t.block));
         Some(t)
     }
@@ -68,6 +69,10 @@ pub struct Ticks {
     /// Ticks collected for this game tick and not yet run, as `toRunThisTick`.
     pub due: std::collections::VecDeque<Tick>,
     due_set: HashSet<(Pos, u32), BuildHasherDefault<Fx>>,
+    /// `alreadyRunThisTick`.
+    ran: Vec<Tick>,
+    /// How many ticks were ever scheduled.
+    scheduled: u64,
 }
 
 fn chunk(p: Pos) -> (i32, i32) {
@@ -79,7 +84,24 @@ impl Ticks {
     pub fn schedule(&mut self, t: Tick) {
         let c = self.chunks.entry(chunk(t.pos)).or_default();
         if c.set.insert((t.pos, t.block)) {
-            c.queue.insert((t.trigger, t.priority, t.sub), (t.pos, t.block, t.cause));
+            self.scheduled += 1;
+            c.queue.insert((t.trigger, t.priority, t.sub, self.scheduled), (t.pos, t.block, t.cause));
+        }
+    }
+
+    /// `copyAreaFrom` within one level: the ticks of the box from `min` to `max` again at
+    /// `offset`, after every one of them, those already run in this game tick too.
+    pub fn copy_area(&mut self, min: Pos, max: Pos, offset: Pos) {
+        let inside = |p: Pos| {
+            (min.x..=max.x).contains(&p.x) && (min.y..=max.y).contains(&p.y) && (min.z..=max.z).contains(&p.z)
+        };
+        let mut found: Vec<Tick> = self.ran.iter().chain(&self.due).copied().collect();
+        found.extend(self.all());
+        found.retain(|t| inside(t.pos));
+        let subs = || found.iter().map(|t| t.sub);
+        let (Some(least), Some(most)) = (subs().min(), subs().max()) else { return };
+        for t in found {
+            self.schedule(Tick { pos: t.pos + offset, sub: t.sub - least + most + 1, ..t });
         }
     }
 
@@ -130,12 +152,14 @@ impl Ticks {
     pub fn next_due(&mut self) -> Option<Tick> {
         let t = self.due.pop_front()?;
         self.due_set.remove(&(t.pos, t.block));
+        self.ran.push(t);
         Some(t)
     }
 
     pub fn finish(&mut self) {
         self.due.clear();
         self.due_set.clear();
+        self.ran.clear();
         self.chunks.retain(|_, c| !c.queue.is_empty());
     }
 
@@ -145,7 +169,7 @@ impl Ticks {
             .chunks
             .values()
             .flat_map(|c| {
-                c.queue.iter().map(|(&(trigger, priority, sub), &(pos, block, cause))| Tick {
+                c.queue.iter().map(|(&(trigger, priority, sub, _), &(pos, block, cause))| Tick {
                     pos,
                     block,
                     trigger,

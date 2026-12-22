@@ -1302,7 +1302,7 @@ impl Sim {
             let l = self.living(i);
             (l.y_rot, l.x_rot)
         } else {
-            (0.0, 0.0)
+            (self.entity_y_rot(i), self.entities[i].rot[1])
         }
     }
 

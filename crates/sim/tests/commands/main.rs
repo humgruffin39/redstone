@@ -1,6 +1,8 @@
 //! Commands run by command blocks. Expected values are worked out from the game's `Commands`,
 //! `SetBlockCommand`, `FillCommand` and the argument types.
 
+mod entities;
+
 use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt, path};
 use rdk_core::{BlockState, Pos};
@@ -106,6 +108,11 @@ fn text_that_does_not_parse_and_commands_not_copied_are_noted() {
         ("setblock 1 2 3 #logs", "argument.block.tag.disallowed"),
         ("setblock 1 2 3 stone sideways", "command.unknown.argument"),
         ("stop", "command.unknown.command"),
+        ("effect give @a speed 0", "argument.integer.low: 1 0"),
+        ("effect give @a speed 1 256", "argument.integer.big: 255 256"),
+        ("effect give @a speed 1 1 yes", "parsing.bool.invalid: yes"),
+        ("damage @s -1", "argument.float.low: 0 -1"),
+        ("summon nothing", "argument.resource.not_found: minecraft:nothing minecraft:entity_type"),
     ] {
         let before = s.notes().len();
         assert_eq!(run(&mut s, command), Some((ErrorKind::Syntax, message.to_string())), "{command}");

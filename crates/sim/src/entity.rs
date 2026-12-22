@@ -127,7 +127,7 @@ pub struct Entity {
     pub(crate) vertical_collision: bool,
     pub(crate) horizontal_collision: bool,
     pub(crate) support: Option<Pos>,
-    on_ground_no_blocks: bool,
+    pub(crate) on_ground_no_blocks: bool,
     pub(crate) first_tick: bool,
     /// `wasTouchingWater`: whether the last fluid update found it in water.
     pub(crate) was_touching_water: bool,
@@ -150,6 +150,9 @@ pub struct Entity {
     /// `portalCooldown` and `portalProcess`.
     pub(crate) portal_cooldown: i32,
     pub(crate) portal: Option<crate::portal::Process>,
+    /// `yRot` and `xRot` as they were set, but for what a living entity, a boat and a minecart keep
+    /// themselves. A flying projectile's do not follow its flight.
+    pub(crate) rot: [f32; 2],
     /// `PrimedTnt.usedPortal` selects the explosion's damage calculator.
     pub(crate) used_portal: bool,
     /// `vehicle` and `passengers`, by entity id, the passengers in order.
@@ -625,6 +628,7 @@ impl Sim {
             portal_cooldown: 0,
             portal: None,
             used_portal: false,
+            rot: [0.0; 2],
             vehicle: None,
             passengers: Vec::new(),
             boarding_cooldown: 0,

@@ -39,6 +39,20 @@ fn offset(p: Pos, d: Dir, n: i32) -> Pos {
     Pos::new(p.x + v.x * n, p.y + v.y * n, p.z + v.z * n)
 }
 
+/// `TeleportTransition` without a movement of its own: `keeps` and the like are the `Relative`s,
+/// by which a part is added to what the entity has.
+#[derive(Clone, Debug)]
+pub(crate) struct Transition {
+    pub(crate) pos: [f64; 3],
+    pub(crate) y_rot: f32,
+    pub(crate) x_rot: f32,
+    pub(crate) keeps: [bool; 3],
+    pub(crate) keeps_y_rot: bool,
+    pub(crate) keeps_x_rot: bool,
+    /// Which parts of the movement stay.
+    pub(crate) keeps_delta: [bool; 3],
+}
+
 impl Sim {
     fn frame(&self, s: StateId) -> bool {
         self.p.info(s).has_tag("minecraft:nether_portal_frame")
@@ -292,8 +306,16 @@ impl Sim {
                 // `EndGatewayBlock.getPortalDestination` keeps motion and rotation except for a pearl.
                 let pearl = matches!(self.entities[i].kind, EntityKind::Thrown { what: Throwable::EnderPearl, .. });
                 let to = [exit.x as f64 + 0.5, exit.y as f64, exit.z as f64 + 0.5];
-                self.entity_stop_riding(i);
-                self.gateway_teleport(i, to, pearl);
+                let to = Transition {
+                    pos: to,
+                    y_rot: 0.0,
+                    x_rot: 0.0,
+                    keeps: [false; 3],
+                    keeps_y_rot: true,
+                    keeps_x_rot: true,
+                    keeps_delta: [!pearl; 3],
+                };
+                self.teleport(i, &to, false);
             }
         }
     }
@@ -344,42 +366,80 @@ impl Sim {
         tallest.unwrap_or_else(|| exit.offset_n(Dir::Up, 2)).above()
     }
 
-    /// `Entity.teleportSameDimension` moves passengers first, preserving their offsets.
-    fn gateway_teleport(&mut self, i: usize, to: [f64; 3], stop: bool) {
+    /// `Entity.teleport` within the dimension, or `ServerPlayer.teleport`. Passengers go first and
+    /// keep their offsets.
+    pub(crate) fn teleport(&mut self, i: usize, to: &Transition, as_passenger: bool) {
         if self.is_mob(i) {
             // `AbstractVillager.teleport` ends a trade.
             self.mob_kind(i).clear_trading_player(self, i);
         }
-        let from = self.entities[i].pos;
-        for uid in self.entities[i].passengers.clone() {
-            let Some(p) = self.index_of(uid) else { continue };
-            let seat = std::array::from_fn(|k| to[k] + (self.entities[p].pos[k] - from[k]));
-            self.gateway_teleport(p, seat, stop);
+        if !as_passenger {
+            if self.is_player(i) {
+                self.remove_vehicle(i);
+            } else {
+                self.entity_stop_riding(i);
+            }
         }
-        // `Entity.teleportSetPosition` starts movement at the exit, not through the intervening blocks.
-        self.set_entity_pos(i, to);
+        // `teleportSameDimension`: a player's passengers stay as they are.
+        let (pos, yaw, pitch) = (self.entities[i].pos, self.entity_y_rot(i), self.entity_rot(i).1);
+        let riders = if self.is_player(i) { Vec::new() } else { self.entities[i].passengers.clone() };
+        for uid in riders {
+            let Some(p) = self.index_of(uid) else { continue };
+            // `calculatePassengerTransition`.
+            let seat = Transition {
+                pos: std::array::from_fn(|k| to.pos[k] + if to.keeps[k] { 0.0 } else { self.entities[p].pos[k] - pos[k] }),
+                y_rot: to.y_rot + if to.keeps_y_rot { 0.0 } else { self.entity_y_rot(p) - yaw },
+                x_rot: to.x_rot + if to.keeps_x_rot { 0.0 } else { self.entity_rot(p).1 - pitch },
+                ..*to
+            };
+            self.teleport(p, &seat, true);
+        }
+        // `teleportSetPosition` with `PositionMoveRotation.calculateAbsolute`.
+        let at = std::array::from_fn(|k| if to.keeps[k] { pos[k] + to.pos[k] } else { 0.0 + to.pos[k] });
+        if matches!(self.entities[i].kind, EntityKind::Attached(_)) {
+            self.attached_set_pos(i, at);
+        } else {
+            self.set_entity_pos(i, at);
+        }
+        let y_rot = if to.keeps_y_rot { yaw + to.y_rot } else { to.y_rot };
+        let x_rot = if to.keeps_x_rot { pitch + to.x_rot } else { to.x_rot };
+        self.turn_with_head(i, y_rot, x_rot.clamp(-90.0, 90.0));
         let e = &mut self.entities[i];
         e.old_pos = e.pos;
-        e.moves.clear();
-        if stop {
-            e.vel = [0.0; 3];
-        }
-        match &mut e.kind {
-            EntityKind::Living(l) => {
-                l.x_rot = l.x_rot.clamp(-90.0, 90.0);
-                l.y_rot_o = l.y_rot;
-                l.x_rot_o = l.x_rot;
-                let yaw = l.y_rot;
-                if l.mob.is_some() {
-                    self.mob_set_y_head_rot(i, yaw);
-                } else {
-                    l.y_head_rot = yaw;
-                }
+        for k in 0..3 {
+            if !to.keeps_delta[k] {
+                e.vel[k] = 0.0;
             }
-            // `PrimedTnt.teleport` and `ItemEntity.teleport` each act after the move.
+        }
+        // Movement starts at the new place, not through the intervening blocks.
+        e.moves.clear();
+        // `PrimedTnt.teleport` and `ItemEntity.teleport` each act after the move.
+        match &e.kind {
             EntityKind::PrimedTnt { .. } => e.used_portal = true,
             EntityKind::Item { .. } => self.merge_with_neighbours(i),
             _ => {}
+        }
+    }
+
+    /// `setYRot`, `setYHeadRot`, `setXRot` and `setOldRot`: the body does not turn.
+    pub(crate) fn turn_with_head(&mut self, i: usize, y_rot: f32, x_rot: f32) {
+        let is_mob = self.is_mob(i);
+        if is_mob {
+            self.mob_set_y_head_rot(i, y_rot);
+        }
+        match &mut self.entities[i].kind {
+            EntityKind::Living(l) => {
+                (l.y_rot, l.y_rot_o) = (y_rot, y_rot);
+                (l.x_rot, l.x_rot_o) = (x_rot, x_rot);
+                if !is_mob {
+                    l.y_head_rot = y_rot;
+                }
+                // `ArmorStand.setYHeadRot`.
+                if l.armor_stand.is_some() {
+                    (l.y_head_rot_o, l.y_body_rot_o) = (y_rot, y_rot);
+                }
+            }
+            _ => self.set_entity_rot(i, y_rot, x_rot),
         }
     }
 

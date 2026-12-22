@@ -4,6 +4,7 @@ use super::args::{ArgType, Coordinates, Value};
 use super::blocks::loaded_pos;
 use super::callback::Callback;
 use super::data::{Accessor, NUMBERS, PROVIDERS, path_arg};
+use super::living::{ENTITY_TYPE, create_entity};
 use super::reader::{CommandError, Parsed};
 use super::source::{Anchor, Source};
 use super::tree::{Context, NodeId, Tree};
@@ -88,7 +89,7 @@ pub(super) fn register(t: &mut Tree) {
     let dimension = t.literal(execute, "in");
     let dimension = t.argument(dimension, "dimension", ArgType::Id);
     t.redirects(dimension, execute, |sim, c| {
-        if is_here(sim, c)? { Ok(c.source.clone()) } else { Err(CommandError::unsupported("the simulator holds one dimension")) }
+        if dimension_arg(sim, c, "dimension")? { Ok(c.source.clone()) } else { Err(CommandError::unsupported("the simulator holds one dimension")) }
     });
 
     let on = t.literal(execute, "on");
@@ -130,7 +131,13 @@ pub(super) fn register(t: &mut Tree) {
             }
         }
     }
-    t.unsupported(execute, "summon");
+    let summon = t.literal(execute, "summon");
+    let entity = t.argument(summon, "entity", ENTITY_TYPE);
+    t.redirects(entity, execute, |sim, c| {
+        let uid = create_entity(sim, c.text("entity"), c.source.pos, Default::default(), true)?;
+        // An entity discarded as it was made is still the source, and is found nowhere.
+        Ok(Source { entity: uid.or(Some(u64::MAX)), ..c.source.clone() })
+    });
 }
 
 /// `createRelationOperations`.
@@ -205,8 +212,8 @@ fn for_each_entity(
 }
 
 /// `DimensionArgument.getDimension` compared with the source's level.
-fn is_here(sim: &Sim, c: &Context) -> Parsed<bool> {
-    let name = c.text("dimension");
+pub(super) fn dimension_arg(sim: &Sim, c: &Context, name: &str) -> Parsed<bool> {
+    let name = c.text(name);
     match name.parse::<crate::Dimension>() {
         Ok(d) => Ok(d == sim.dimension()),
         Err(_) => Err(CommandError::failed(format!("argument.dimension.invalid: {name}"))),
@@ -243,7 +250,7 @@ fn conditions(t: &mut Tree, execute: NodeId, expected: bool) {
 
     let dimension = t.literal(parent, "dimension");
     let which = t.argument(dimension, "dimension", ArgType::Id);
-    condition(t, execute, which, expected, |sim, c| is_here(sim, c));
+    condition(t, execute, which, expected, |sim, c| dimension_arg(sim, c, "dimension"));
 
     let score = t.literal(parent, "score");
     let target = t.argument(score, "target", ArgType::Holders { many: false });

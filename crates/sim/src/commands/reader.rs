@@ -126,6 +126,20 @@ impl Reader {
         self.read_number("double")
     }
 
+    pub(crate) fn read_float(&mut self) -> Parsed<f32> {
+        self.read_number("float")
+    }
+
+    pub(crate) fn read_bool(&mut self) -> Parsed<bool> {
+        let start = self.cursor;
+        match self.read_string()?.as_str() {
+            "" => Err(self.error("parsing.bool.expected")),
+            "true" => Ok(true),
+            "false" => Ok(false),
+            other => Err(self.error_at(start, format!("parsing.bool.invalid: {other}"))),
+        }
+    }
+
     pub(crate) fn read_unquoted(&mut self) -> String {
         self.read_while(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '+'))
     }
