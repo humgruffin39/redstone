@@ -453,15 +453,14 @@ impl MobKind for Dolphin {
     }
 
     /// `Dolphin.tick` after `super.tick()`: with no AI its air stays full; else out of water
-    /// (there is no rain in the simulator) it dries out, a moistness a tick, hurt once dry, and
+    /// and rain it dries out, a moistness a tick, hurt once dry, and
     /// on the ground it flops about, a hop and a turn drawn from its generator.
     fn tick_post(&self, sim: &mut Sim, i: usize) {
         if sim.mob(i).no_ai {
             sim.living_mut(i).air = DOLPHIN_AIR;
             return;
         }
-        // `isInWaterOrRain`.
-        if sim.is_in_water(i) {
+        if sim.is_in_water_or_rain(i) {
             ext_mut(sim, i).moistness = DOLPHIN_MOISTNESS;
             return;
         }

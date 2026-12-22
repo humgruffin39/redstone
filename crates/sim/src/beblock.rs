@@ -125,7 +125,7 @@ impl Sim {
             "CreakingHeartBlock" => self.schedule(pos, self.block(s), 1, priority::NORMAL),
             // `BrushableBlock.updateShape`.
             "BrushableBlock" => self.schedule(pos, self.block(s), BRUSH_DELAY, priority::NORMAL),
-            "BeehiveBlock" => self.beehive_shape(pos, dir),
+            "BeehiveBlock" => self.beehive_shape(s, pos, dir),
             "CopperChestBlock" => return Some(self.copper_chest_shape(s, dir, ns)),
             _ => return None,
         }
@@ -449,7 +449,7 @@ impl Sim {
         let inside = !kept.is_empty();
         self.set_be_tag(pos, "bees", Some(Nbt::List(kept)));
         if changed {
-            self.block_entity_changed(pos);
+            self.block_entity_super_changed(pos);
         }
         // RANDOM: `level.getRandom().nextDouble() < 0.005`, whether the hive hums.
         if inside {
@@ -470,13 +470,9 @@ impl Sim {
     }
 
     /// `BeehiveBlock.updateShape`: fire beside the hive sends its bees out.
-    fn beehive_shape(&mut self, pos: Pos, dir: Dir) {
-        let fire = self.p.info(self.get(pos.offset(dir))).is_a("FireBlock");
-        if fire
-            && self.bes.get(pos).is_some()
-            && matches!(self.be_tag(pos, "bees"), Some(Nbt::List(l)) if !l.is_empty())
-        {
-            self.note(pos, "fire sends its bees out; bees are not simulated");
+    fn beehive_shape(&mut self, s: StateId, pos: Pos, dir: Dir) {
+        if self.p.info(self.get(pos.offset(dir))).is_a("FireBlock") {
+            self.beehive_empty(pos, s, None, crate::mob::kinds::BeeRelease::Emergency);
         }
     }
 

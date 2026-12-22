@@ -128,10 +128,20 @@ impl PandaExt {
         self.eat_counter > 0
     }
 
-    /// `canPerformAction` (`isScared` is never true: the simulator has no thunder).
-    pub fn can_perform_action(&self) -> bool {
+    /// The part of `canPerformAction` that is the panda's own state.
+    fn at_ease(&self) -> bool {
         !self.on_back && !self.eating() && !self.rolling && !self.sitting
     }
+}
+
+/// `isScared`: a worried panda in a thunderstorm.
+fn is_scared(sim: &Sim, i: usize) -> bool {
+    ext(sim, i).variant() == Gene::Worried && sim.is_thundering()
+}
+
+/// `canPerformAction`.
+fn can_perform_action(sim: &Sim, i: usize) -> bool {
+    ext(sim, i).at_ease() && !is_scared(sim, i)
 }
 
 fn ext(sim: &Sim, i: usize) -> &PandaExt {
@@ -219,7 +229,7 @@ fn eat(sim: &mut Sim, i: usize, on: bool) {
 fn after_sneeze(sim: &mut Sim, i: usize) {
     let area = inflate(&sim.entities[i].aabb(), 10.0, 10.0, 10.0);
     for j in sim.living_in(&area, EntityFilter::Type("minecraft:panda")) {
-        let ok = sim.mob_ext::<PandaExt>(j).is_some_and(|e| e.can_perform_action());
+        let ok = sim.mob_ext::<PandaExt>(j).is_some() && can_perform_action(sim, j);
         if !sim.living(j).is_baby() && sim.entities[j].on_ground && !sim.is_in_water(j) && ok {
             sim.jump_from_ground(j);
         }
@@ -280,10 +290,10 @@ fn add_eating_particles(sim: &mut Sim, i: usize) {
 /// `handleEating`.
 fn handle_eating(sim: &mut Sim, i: usize) {
     let holding = mainhand(sim, i).is_some();
+    let scared = is_scared(sim, i);
     let e = ext(sim, i);
-    // `isScared` is never true, so it is left out.
     // RANDOM: `this.random.nextInt(80) == 1`, only when the rest holds.
-    if !e.eating() && e.sitting && holding && sim.entities[i].random.next_int(80) == 1 {
+    if !e.eating() && e.sitting && !scared && holding && sim.entities[i].random.next_int(80) == 1 {
         eat(sim, i, true);
     } else if !holding || !ext(sim, i).sitting {
         eat(sim, i, false);
@@ -399,7 +409,7 @@ impl MobKind for Panda {
 
     /// `PandaMoveControl.tick`: it moves only when free to.
     fn custom_move_tick(&self, sim: &mut Sim, i: usize) {
-        if ext(sim, i).can_perform_action() {
+        if can_perform_action(sim, i) {
             sim.default_move_tick(i);
         }
     }
@@ -434,9 +444,12 @@ impl MobKind for Panda {
     /// `Panda.tick` after `super.tick()`.
     fn tick_post(&self, sim: &mut Sim, i: usize) {
         if ext(sim, i).variant() == Gene::Worried {
-            // `level().isThundering()` is never true: the simulator has no weather, so a worried
-            // panda never sits out a storm.
-            if !ext(sim, i).eating() {
+            if sim.is_thundering() && !sim.is_in_water(i) {
+                // `sit(true)`, `eat(false)`.
+                let e = ext_mut(sim, i);
+                e.sitting = true;
+                e.eat_counter = 0;
+            } else if !ext(sim, i).eating() {
                 ext_mut(sim, i).sitting = false;
             }
         }
@@ -632,7 +645,7 @@ impl Goal for PandaAttackGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        ext(sim, me).can_perform_action() && self.base.can_use(sim, me)
+        can_perform_action(sim, me) && self.base.can_use(sim, me)
     }
 
     fn can_continue_to_use(&mut self, sim: &mut Sim, me: usize) -> bool {
@@ -671,7 +684,7 @@ impl Goal for PandaAvoidGoal {
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
         let e = ext(sim, me);
-        e.variant() == Gene::Worried && e.can_perform_action() && self.base.can_use(sim, me)
+        e.variant() == Gene::Worried && can_perform_action(sim, me) && self.base.can_use(sim, me)
     }
 
     fn can_continue_to_use(&mut self, sim: &mut Sim, me: usize) -> bool {
@@ -724,7 +737,7 @@ impl Goal for PandaSitGoal {
         if self.cooldown > sim.entities[me].ticks
             || sim.living(me).is_baby()
             || sim.is_in_water(me)
-            || !e.can_perform_action()
+            || !can_perform_action(sim, me)
             || e.unhappy_counter > 0
         {
             return false;
@@ -789,7 +802,7 @@ impl Goal for PandaLieOnBackGoal {
         // RANDOM: `this.panda.random.nextInt(reducedTickDelay(400)) == 1`, last.
         self.cooldown < sim.entities[me].ticks
             && e.variant() == Gene::Lazy
-            && e.can_perform_action()
+            && can_perform_action(sim, me)
             && sim.entities[me].random.next_int(reduced_tick_delay(400)) == 1
     }
 
@@ -820,7 +833,7 @@ impl Goal for PandaSneezeGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        if !sim.living(me).is_baby() || !ext(sim, me).can_perform_action() {
+        if !sim.living(me).is_baby() || !can_perform_action(sim, me) {
             return false;
         }
         let weak = ext(sim, me).variant() == Gene::Weak;
@@ -892,7 +905,7 @@ impl Goal for PandaLookAtPlayerGoal {
             let found = sim.nearest_player_targeted(&t, Some(me), at);
             self.base.look_at = found.map(|j| sim.entities[j].uid);
         }
-        ext(sim, me).can_perform_action() && self.base.look_at.is_some()
+        can_perform_action(sim, me) && self.base.look_at.is_some()
     }
 
     fn can_continue_to_use(&mut self, sim: &mut Sim, me: usize) -> bool {
@@ -942,7 +955,7 @@ impl Goal for PandaRollGoal {
         if !(sim.living(me).is_baby() || playful) || !sim.entities[me].on_ground {
             return false;
         }
-        if !ext(sim, me).can_perform_action() {
+        if !can_perform_action(sim, me) {
             return false;
         }
         let angle = sim.living(me).y_rot * (std::f32::consts::PI / 180.0);
@@ -1049,6 +1062,9 @@ impl Sim {
             return false;
         }
         let st = self.stack_of(food);
+        if is_scared(self, i) {
+            return false;
+        }
         if ext(self, i).on_back {
             ext_mut(self, i).on_back = false;
             return false;

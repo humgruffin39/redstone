@@ -186,3 +186,16 @@ fn an_ominous_item_spawner_shoots_its_projectile_down() {
         assert!(t.sim.notes().iter().all(|n| !n.what.contains("does not copy")), "{:?}", t.sim.notes());
     }
 }
+
+/// `BeehiveBlockEntity.serverTick` marks itself changed past its own `setChanged`: with fire near
+/// but not beside it, one bee's leaving does not send the other out.
+#[test]
+fn a_bee_leaving_near_fire_leaves_the_others() {
+    let mut t = T::new();
+    t.sim.set_clock(1000);
+    let two = r#"{bees:[{entity_data:{id:"minecraft:bee"},ticks_in_hive:0,min_ticks_in_hive:5},{entity_data:{id:"minecraft:bee"},ticks_in_hive:0,min_ticks_in_hive:600}]}"#;
+    t.put((0, 0, 0), "beehive[facing=south,honey_level=0]", two);
+    t.put((-1, -1, -1), "fire", "");
+    t.sim.run(8);
+    assert_eq!((t.bees_out().len(), bees(&t, (0, 0, 0))), (1, 1));
+}

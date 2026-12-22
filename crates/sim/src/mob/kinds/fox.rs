@@ -610,13 +610,12 @@ impl MobKind for Fox {
         }
     }
 
-    /// `Fox.tick` after `super.tick()`: woken by water or a target, no sitting while asleep or
+    /// `Fox.tick` after `super.tick()`: woken by water, a target or thunder, no sitting while asleep or
     /// in water, dirt flying from a face in the snow, and the crouch.
     fn tick_post(&self, sim: &mut Sim, i: usize) {
         if !sim.mob(i).no_ai {
             let in_water = sim.is_in_water(i);
-            // `isThundering`: the simulator has no weather.
-            if in_water || sim.mob(i).target.is_some() {
+            if in_water || sim.mob(i).target.is_some() || sim.is_thundering() {
                 set_flag(sim, i, SLEEPING, false);
             }
             if in_water || ext(sim, i).is_sleeping() {
@@ -1137,8 +1136,8 @@ impl Goal for FoxPounceGoal {
     }
 }
 
-/// `Fox.SeekShelterGoal`: by day, every 100 ticks, under the open sky and outside a village,
-/// the fox heads for shade.
+/// `Fox.SeekShelterGoal`: under the open sky, in a thunderstorm at once, else by day every 100
+/// ticks outside a village, the fox heads for shade.
 #[derive(Clone, Debug)]
 pub struct SeekShelterGoal {
     pub base: FleeSunGoal,
@@ -1156,15 +1155,19 @@ impl Goal for SeekShelterGoal {
         if ext(sim, me).is_sleeping() || sim.mob(me).target.is_some() {
             return false;
         }
-        // `isThundering`: no weather in the simulator.
+        let pos = sim.entities[me].block_pos();
+        if sim.is_thundering() && sim.can_see_sky(pos) {
+            return self.base.set_wanted_pos(sim, me);
+        }
         if self.interval > 0 {
             self.interval -= 1;
             return false;
         }
         self.interval = 100;
-        let pos = sim.entities[me].block_pos();
-        // `isVillage(pos)`: the simulator has no village points of interest.
-        bright_outside(sim) && sim.can_see_sky(pos) && self.base.set_wanted_pos(sim, me)
+        bright_outside(sim)
+            && sim.can_see_sky(pos)
+            && !crate::mob::goals::village::is_village(sim, pos)
+            && self.base.set_wanted_pos(sim, me)
     }
 
     fn can_continue_to_use(&mut self, sim: &mut Sim, me: usize) -> bool {

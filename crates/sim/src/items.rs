@@ -325,6 +325,11 @@ impl Sim {
             let s = self.get(pos);
             self.beehive_empty(pos, s, None, crate::mob::kinds::BeeRelease::Emergency);
         }
+        self.block_entity_super_changed(pos);
+    }
+
+    /// `BlockEntity.setChanged` itself, past a beehive's own.
+    pub(crate) fn block_entity_super_changed(&mut self, pos: Pos) {
         let s = self.get(pos);
         if !self.is_air(s) {
             self.update_neighbour_for_output_signal(pos, self.block(s));

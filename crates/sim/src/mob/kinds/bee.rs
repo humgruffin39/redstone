@@ -221,7 +221,7 @@ impl Sim {
         let state = self.get(pos);
         self.game_event_at(GameEvent::BlockChange, pos, Context::of(Some(Source::Entity(uid)), Some(state)));
         self.remove_entity(i);
-        self.block_entity_changed(pos);
+        self.block_entity_super_changed(pos);
     }
 
     /// `Entity.save` of a bee less `BeehiveBlockEntity.IGNORED_BEE_TAGS`: what the simulator
@@ -403,7 +403,7 @@ impl Sim {
         let (kept, spawned) = self.beehive_release_list(pos, state, bees, flower, status);
         self.set_be_tag(pos, "bees", Some(Nbt::List(kept)));
         if !spawned.is_empty() {
-            self.block_entity_changed(pos);
+            self.block_entity_super_changed(pos);
         }
         self.beehive_released_near(pos, &spawned, player);
     }
@@ -1346,10 +1346,9 @@ impl BeePollinateGoal {
 
     fn can_bee_use(&mut self, sim: &mut Sim, me: usize) -> bool {
         let e = ext(sim, me);
-        if e.flower_cooldown > 0 || e.has_nectar() {
+        if e.flower_cooldown > 0 || e.has_nectar() || sim.is_raining() {
             return false;
         }
-        // `isRaining`: no weather in the simulator.
         match self.find_nearby_flower(sim, me) {
             Some(f) => {
                 ext_mut(sim, me).saved_flower = Some(f);
@@ -1367,7 +1366,7 @@ impl BeePollinateGoal {
 
     fn can_bee_continue_to_use(&mut self, sim: &mut Sim, me: usize) -> bool {
         let e = ext(sim, me);
-        if !e.pollinating || e.saved_flower.is_none() {
+        if !e.pollinating || e.saved_flower.is_none() || sim.is_raining() {
             return false;
         }
         if self.successful_ticks > 400 {

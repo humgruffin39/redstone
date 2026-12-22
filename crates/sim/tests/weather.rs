@@ -627,3 +627,142 @@ fn a_thunderstorm_strikes_one_tick_in_a_hundred_thousand() {
     t.sim.tick();
     assert!(same(&t.sim.level_random(), &LegacyRandom::new(seed)));
 }
+
+// Mobs.
+
+/// A mob with no `finalizeSpawn`, kept at `at` by nothing but the floor.
+fn mob(t: &mut T, id: &str, at: [f64; 3]) -> u64 {
+    t.sim.summon_mob(id, at, &MobOptions { reason: None, ..Default::default() }).unwrap()
+}
+
+/// `Dolphin.tick`: rain keeps a dolphin on land as wet as water does (`isInWaterOrRain`), and it
+/// does not flop about; under a clear sky it dries by one a tick.
+#[test]
+fn rain_keeps_a_dolphin_wet() {
+    let mut t = T::new();
+    let d = mob(&mut t, "dolphin", [8.5, 1.0, 8.5]);
+    t.sim.run(5);
+    assert_eq!(t.sim.dolphin_ext(d).unwrap().moistness, 2395);
+    t.rain(false);
+    t.sim.run(1);
+    assert_eq!(t.sim.dolphin_ext(d).unwrap().moistness, 2400);
+    t.sim.run(20);
+    assert_eq!(t.sim.dolphin_ext(d).unwrap().moistness, 2400);
+}
+
+/// `Wolf.tick`: rain wets a wolf; it shakes itself dry only once out of it.
+#[test]
+fn rain_wets_a_wolf() {
+    let mut t = T::new();
+    let w = mob(&mut t, "wolf", [8.5, 1.0, 8.5]);
+    t.sim.run(3);
+    assert!(!rdk_sim::mob::kinds::wolf_ext(&t.sim, w).unwrap().is_wet);
+    t.rain(false);
+    t.sim.run(60);
+    let e = rdk_sim::mob::kinds::wolf_ext(&t.sim, w).unwrap();
+    assert!(e.is_wet && e.shake_anim <= 0.05, "{e:?}");
+    t.sim.reset_weather_cycle();
+    t.sim.set_rain_level(0.0);
+    // `shakeAnimO` reaches 2 after 41 ticks of 0.05F, once it stands still.
+    t.sim.run(400);
+    assert!(!rdk_sim::mob::kinds::wolf_ext(&t.sim, w).unwrap().is_wet);
+}
+
+/// `Panda.tick`: a worried panda sits a thunderstorm out, unless in water, and gets up after it;
+/// other pandas do not mind. `isScared` keeps it from eating what it holds.
+#[test]
+fn thunder_makes_a_worried_panda_sit() {
+    use rdk_sim::mob::kinds::Gene;
+    let mut t = T::new();
+    let worried = mob(&mut t, "panda", [4.5, 1.0, 4.5]);
+    let normal = mob(&mut t, "panda", [12.5, 1.0, 12.5]);
+    assert!(t.sim.set_panda_genes(worried, Gene::Worried, Gene::Worried));
+    assert!(t.sim.set_panda_genes(normal, Gene::Normal, Gene::Normal));
+    let bamboo = rdk_sim::world::Stack { item: "minecraft:bamboo".into(), count: 1, max: 64, components: None };
+    t.sim.living_by_id_mut(worried).unwrap().equipment[0] = Some(bamboo);
+    t.rain(false);
+    t.sim.run(5);
+    assert!(!t.sim.panda_state(worried).unwrap().sitting);
+    t.rain(true);
+    t.sim.run(1);
+    assert!(t.sim.panda_state(worried).unwrap().sitting);
+    for _ in 0..600 {
+        t.sim.run(1);
+        let s = t.sim.panda_state(worried).unwrap();
+        assert!(s.sitting && !s.eating());
+    }
+    assert!(!t.sim.panda_state(normal).unwrap().sitting);
+    t.rain(false);
+    t.sim.run(1);
+    assert!(!t.sim.panda_state(worried).unwrap().sitting);
+}
+
+/// `Fox.tick` and `Fox.SeekShelterGoal`: thunder wakes a fox, and one under the sky heads for
+/// shade at once, in a village or not; by a clear day it waits its 100 ticks and, in a village
+/// (`ServerLevel.isVillage`), stays out.
+#[test]
+fn thunder_sends_a_fox_to_shelter() {
+    let shelter = |t: &T, f: u64| {
+        let i = t.sim.entity_index(f).unwrap();
+        t.sim.mob(i).goals.goals.iter().any(|g| g.running && g.goal.name() == "SeekShelterGoal")
+    };
+    // Whether it ever heads for the shade over the north rows within `ticks`.
+    let seeks = |village: bool, thunder: bool, ticks: i32| {
+        let mut t = T::new();
+        t.sim.set_clock(6000);
+        for x in 0..16 {
+            for z in 0..5 {
+                t.put((x, 4, z), "stone");
+            }
+        }
+        if village {
+            t.put((15, 1, 15), "red_bed[facing=north,part=head,occupied=false]");
+            let at = Pos::new(15, 1, 15);
+            let taken = t.sim.poi_take(|k| k == rdk_sim::PoiType::Home, |_, _, _| true, at, 2);
+            assert_eq!(taken, Some(at));
+        }
+        if thunder {
+            t.rain(true);
+        }
+        let f = mob(&mut t, "fox", [8.5, 1.0, 9.5]);
+        (0..ticks).any(|_| {
+            t.sim.run(1);
+            shelter(&t, f)
+        })
+    };
+    // Its random looks for shade are ten a try: a storm asks every other tick.
+    assert!(seeks(false, true, 40), "no shelter from the storm");
+    assert!(seeks(true, true, 40), "no shelter from the storm in a village");
+    assert!(!seeks(false, false, 40), "no hurry on a clear day");
+    assert!(seeks(false, false, 1200), "no shade on a clear day");
+    assert!(!seeks(true, false, 1200), "a village is shade enough");
+}
+
+/// `BeePollinateGoal.canBeeUse`: no bee sets out for a flower in the rain, and one at it leaves
+/// (`canBeeContinueToUse`).
+#[test]
+fn rain_stops_bees_pollinating() {
+    let mut t = T::new();
+    t.sim.set_clock(1000);
+    t.put((8, 1, 8), "poppy");
+    let b = mob(&mut t, "bee", [6.5, 2.0, 8.5]);
+    let pollinating = |t: &T| {
+        let i = t.sim.entity_index(b).unwrap();
+        t.sim.mob(i).goals.goals.iter().any(|g| g.running && g.goal.name() == "BeePollinateGoal")
+    };
+    let mut started = false;
+    for _ in 0..200 {
+        t.sim.run(1);
+        started |= pollinating(&t);
+        if started {
+            break;
+        }
+    }
+    assert!(started);
+    t.rain(false);
+    t.sim.run(2);
+    for _ in 0..400 {
+        assert!(!pollinating(&t));
+        t.sim.run(1);
+    }
+}

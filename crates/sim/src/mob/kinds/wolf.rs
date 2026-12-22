@@ -290,8 +290,7 @@ impl MobKind for Wolf {
             return;
         }
         // `interestedAngle` only turns the head on the client.
-        // `isInWaterOrRain`: the simulator has no rain.
-        if sim.is_in_water(i) {
+        if sim.is_in_water_or_rain(i) {
             let e = ext_mut(sim, i);
             e.is_wet = true;
             if e.is_shaking {
