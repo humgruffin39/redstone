@@ -102,7 +102,9 @@ fn undated(v: &Volume) -> i32 {
     if v.palette.iter().any(is_new) { DATA_VERSION } else { UNVERSIONED }
 }
 
-fn upgrade_volume(v: &mut Volume, from: i32) {
+/// Gives the block entities that do not say what they are the id their block has. The game's data
+/// fixers go by the id, and would leave what such a block entity holds in its old form.
+pub fn name_block_entities(v: &mut Volume) {
     let nameless: BTreeMap<Pos, String> = v
         .block_entities
         .iter()
@@ -114,6 +116,10 @@ fn upgrade_volume(v: &mut Volume, from: i32) {
             m.put("id", tag::s(id));
         }
     }
+}
+
+fn upgrade_volume(v: &mut Volume, from: i32) {
+    name_block_entities(v);
     let steps = pending(from);
     // `ChunkPalettedStorageFix` reads the block entities and neighbours of flattened blocks.
     if from * 10 < REPAIR {
@@ -629,6 +635,16 @@ mod tests {
             "minecraft:redstone_lamp[lit=true]",
         ];
         assert_eq!(upgraded(&old, 1343), new);
+    }
+
+    #[test]
+    fn a_block_entity_without_an_id_is_that_of_its_block() {
+        let mut v = volume(&["minecraft:hopper"]);
+        let tag = from_snbt("{id:\"\",Items:[{Slot:0b,id:\"minecraft:diamond\",Count:41b}]}").unwrap();
+        v.block_entities.insert(Pos::new(0, 0, 0), tag);
+        upgrade_volume(&mut v, 2584);
+        let expected = from_snbt("{id:\"minecraft:hopper\",Items:[{Slot:0b,id:\"minecraft:diamond\",count:41}]}").unwrap();
+        assert_eq!(v.block_entities[&Pos::new(0, 0, 0)], expected);
     }
 
     #[test]

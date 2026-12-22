@@ -42,7 +42,9 @@ pub fn upgrade(server: &mut rdk_real::Server, s: &Schematic) -> Result<Schematic
         out.data_version = now;
         return Ok(out);
     }
-    let tag = encode_nbt(&rdk_schematic::to_structure(s))?;
+    let mut named = s.clone();
+    rdk_schematic::name_block_entities(&mut named.volume);
+    let tag = encode_nbt(&rdk_schematic::to_structure(&named))?;
     let r = server.call("upgrade", serde_json::json!({ "structure": tag, "data_version": s.data_version }))?;
     let text = r["structure"].as_str().ok_or_else(|| anyhow::anyhow!("no structure in the reply"))?;
     let mut out = rdk_schematic::from_structure(&decode_nbt(text)?)?;

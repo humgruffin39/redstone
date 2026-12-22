@@ -21,7 +21,7 @@ use rdk_core::{BlockState, Entity, Pos, Volume};
 use std::collections::HashMap;
 use std::path::Path;
 
-pub use upgrade::{Upgraded, upgrade};
+pub use upgrade::{Upgraded, name_block_entities, upgrade};
 
 /// The file formats this crate reads and writes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
