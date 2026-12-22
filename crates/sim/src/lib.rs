@@ -8,6 +8,7 @@ mod ac;
 mod act;
 mod actor;
 mod attached;
+mod beacon;
 mod beblock;
 mod behave;
 mod biome;
@@ -123,6 +124,7 @@ mod tree;
 mod treeparts;
 mod wire;
 mod weather;
+mod workstation;
 pub mod world;
 
 use blocks::{Kind, Props};
@@ -404,6 +406,7 @@ pub struct Sim {
     /// Opener count and widest interaction range by chest, barrel or ender chest block entity id.
     pub(crate) chest_openers: world::FxMap<u64, (i32, f64)>,
     /// The lid of each shulker box that is not at rest closed, by block entity id.
+    pub(crate) beacons: world::FxMap<u64, beacon::Beacon>,
     pub(crate) shulker_lids: world::FxMap<u64, shulker_box::Lid>,
     /// The vault block entities whose `isDirty` is set outside their tick, by id: their next
     /// tick calls `setChanged`.
@@ -512,6 +515,7 @@ impl Sim {
             hearts: Default::default(),
             chest_openers: Default::default(),
             inhabited: HashMap::new(),
+            beacons: Default::default(),
             shulker_lids: Default::default(),
             vaults_dirty: Default::default(),
             noclip: None,

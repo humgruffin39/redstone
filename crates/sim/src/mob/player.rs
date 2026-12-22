@@ -41,6 +41,8 @@ pub struct PlayerState {
     pub container_menu: Option<crate::menu::Menu>,
     /// `Player.inventoryMenu`: the inventory screen, with its two by two crafting grid.
     pub inventory_menu: crate::menu::Menu,
+    /// What an enchanting table's offers are drawn from, 0 until the player first enchants.
+    pub enchantment_seed: i32,
     /// `PlayerEnderChestContainer`: the same private inventory at every ender chest.
     pub ender_chest: Box<[Option<Stack>; 27]>,
     /// `Player.foodData`.
@@ -152,6 +154,7 @@ impl Sim {
             inventory: Default::default(),
             container_menu: None,
             inventory_menu: Default::default(),
+            enchantment_seed: 0,
             ender_chest: Default::default(),
             food: Default::default(),
             experience: Default::default(),

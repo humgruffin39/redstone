@@ -200,7 +200,7 @@ impl Sim {
     }
 
     /// `AnvilBlock.damage`: the next more damaged anvil, facing the same way, or none.
-    fn anvil_damage(&self, s: StateId) -> Option<StateId> {
+    pub(crate) fn anvil_damage(&self, s: StateId) -> Option<StateId> {
         let next = match self.p.info(s).id.as_str() {
             "minecraft:anvil" => "minecraft:chipped_anvil",
             "minecraft:chipped_anvil" => "minecraft:damaged_anvil",

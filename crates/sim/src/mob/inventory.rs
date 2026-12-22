@@ -78,7 +78,7 @@ impl Experience {
     }
 
     /// `giveExperienceLevels`: below nothing it all goes. (The level-up sound has no draw.)
-    fn give_levels(&mut self, amount: i32) {
+    pub(crate) fn give_levels(&mut self, amount: i32) {
         self.level = self.level.saturating_add(amount);
         if self.level < 0 {
             self.level = 0;

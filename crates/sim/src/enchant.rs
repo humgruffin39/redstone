@@ -174,9 +174,13 @@ impl InUse {
 
 /// An item's enchantments and their levels, in the order the item lists them.
 pub(crate) fn item_enchantments(st: Option<&Stack>) -> Vec<(String, i32)> {
-    let Some(st) = st.filter(|s| s.count > 0) else { return Vec::new() };
+    st.filter(|s| s.count > 0).map_or_else(Vec::new, |st| enchantments_in(st, "minecraft:enchantments"))
+}
+
+/// The enchantments in the component `key` of an item, `ENCHANTMENTS` or `STORED_ENCHANTMENTS`.
+pub(crate) fn enchantments_in(st: &Stack, key: &str) -> Vec<(String, i32)> {
     let Some(c) = st.components.as_deref().and_then(|c| from_snbt(c).ok()) else { return Vec::new() };
-    let Some(Nbt::Compound(m)) = rdk_core::nbt::path(&c, &["minecraft:enchantments"]) else { return Vec::new() };
+    let Some(Nbt::Compound(m)) = rdk_core::nbt::path(&c, &[key]) else { return Vec::new() };
     let levels = match m.get("levels") {
         Some(Nbt::Compound(l)) => l,
         _ => m,

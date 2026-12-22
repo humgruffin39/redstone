@@ -350,6 +350,8 @@ impl GameData {
                 let banners = items.iter().filter(|it| is("banner", it)).count();
                 n == 2 && banners == 1 && items.iter().any(|it| !is("banner", it) && is("target", it))
             }
+            // These are made at blocks of their own.
+            "smithing_transform" | "smithing_trim" | "stonecutting" => false,
             // A kind the simulator has not read may match anything.
             _ => true,
         }

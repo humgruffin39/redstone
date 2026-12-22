@@ -1,0 +1,282 @@
+//! The menus of blocks that work on items: anvil, grindstone, smithing table, stonecutter,
+//! enchanting table, loom and beacon. Expected values are worked out from the game's Java.
+
+use rdk_core::data::GameData;
+use rdk_core::{BlockState, Pos};
+use rdk_sim::menu::ContainerInput as Input;
+use rdk_sim::world::Stack;
+use rdk_sim::{EntityKind, PlayerOptions, Rules, Sim};
+use std::sync::{Arc, OnceLock};
+
+const AT: Pos = Pos::new(0, 1, 0);
+
+fn sim() -> Sim {
+    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
+    let data = DATA.get_or_init(|| {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
+        // The bench mod does not dump these recipes and patterns yet; the game's own data files have them.
+        let recipes = r##""recipes":[
+            {"id": "minecraft:stone_slab_from_stone_stonecutting", "type": "minecraft:stonecutting",
+             "ingredient": "minecraft:stone", "result": {"id": "minecraft:stone_slab", "count": 2}},
+            {"id": "minecraft:stone_stairs_from_stone_stonecutting", "type": "minecraft:stonecutting",
+             "ingredient": "minecraft:stone", "result": {"id": "minecraft:stone_stairs"}},
+            {"id": "minecraft:netherite_sword_smithing", "type": "minecraft:smithing_transform",
+             "template": "minecraft:netherite_upgrade_smithing_template", "base": "minecraft:diamond_sword",
+             "addition": "#minecraft:netherite_tool_materials", "result": {"id": "minecraft:netherite_sword"}},"##;
+        let tags = r##""registry_tags":{"minecraft:banner_pattern": {
+            "minecraft:no_item_required": ["minecraft:square_bottom_left", "minecraft:stripe_bottom"],
+            "minecraft:pattern_item/creeper": ["minecraft:creeper"]},"##;
+        let text = text.replacen("\"recipes\":[", recipes, 1).replacen("\"registry_tags\":{", tags, 1);
+        Arc::new(GameData::from_json(&text).expect("game data"))
+    });
+    let mut rules = Rules::detect(data);
+    rules.random_tick_speed = 0;
+    let mut sim = Sim::new(data.clone(), rules);
+    sim.seed(1);
+    let stone = data.id_of(&BlockState::parse("stone").unwrap()).unwrap();
+    for x in -4..=4 {
+        for z in -4..=4 {
+            sim.put(Pos::new(x, 0, z), stone);
+        }
+    }
+    sim
+}
+
+fn put(sim: &mut Sim, pos: Pos, block: &str) {
+    sim.put(pos, sim.data().id_of(&BlockState::parse(block).unwrap()).unwrap());
+}
+
+fn stack(sim: &Sim, item: &str, count: u32) -> Stack {
+    Stack { count, ..sim.held(item) }
+}
+
+/// A player with `block`'s menu open and `hotbar` in its first slots.
+fn open(sim: &mut Sim, block: &str, creative: bool, hotbar: &[(&str, u32)]) -> u64 {
+    put(sim, AT, block);
+    let p = sim.add_player([1.5, 1.0, 1.5], &PlayerOptions { creative, ..Default::default() });
+    for (slot, &(item, count)) in hotbar.iter().enumerate() {
+        let st = stack(sim, item, count);
+        sim.set_player_inventory_slot(p, slot, Some(st));
+    }
+    assert!(sim.player_open_container(p, AT));
+    p
+}
+
+/// The item and count in slot `n` of the menu.
+fn at(sim: &Sim, p: u64, n: usize) -> (String, u32) {
+    let st = sim.player_menu_slots(p)[n].clone();
+    st.map_or((String::new(), 0), |s| (s.item.trim_start_matches("minecraft:").to_string(), s.count))
+}
+
+fn held(sim: &Sim, p: u64) -> u32 {
+    sim.player_carried(p).map_or(0, |s| s.count)
+}
+
+fn give(sim: &mut Sim, p: u64, slot: usize, item: &str, count: u32, components: &str) {
+    let st = Stack { components: Some(components.to_string()), ..stack(sim, item, count) };
+    sim.set_player_inventory_slot(p, slot, Some(st));
+}
+
+fn components(sim: &Sim, p: u64, n: usize) -> String {
+    sim.player_menu_slots(p)[n].as_ref().and_then(|s| s.components.clone()).unwrap_or_default()
+}
+
+fn levels(sim: &mut Sim, p: u64, level: i32) {
+    sim.player_by_id_mut(p).unwrap().experience.level = level;
+}
+
+fn damage(sim: &Sim, p: u64, n: usize) -> i32 {
+    let components = rdk_core::nbt::from_snbt(&components(sim, p, n)).unwrap();
+    match rdk_core::nbt::path(&components, &["minecraft:damage"]) {
+        Some(rdk_core::nbt::Nbt::Int(n)) => *n,
+        _ => 0,
+    }
+}
+
+/// `AnvilMenu`: an ingot mends a quarter of the sword's 250 and costs a level, a name one more;
+/// too few levels leave the result where it is.
+#[test]
+fn an_anvil_repairs_and_renames_for_levels() {
+    let mut sim = sim();
+    let p = open(&mut sim, "anvil", false, &[("stone", 1), ("iron_ingot", 6)]);
+    give(&mut sim, p, 0, "iron_sword", 1, r#"{"minecraft:damage":200}"#);
+    sim.player_click(p, 30, 0, Input::QuickMove);
+    sim.player_click(p, 31, 0, Input::QuickMove);
+    // 200, 138, 76, 14, 0.
+    assert_eq!((sim.player_anvil_cost(p), damage(&sim, p, 2)), (4, 0));
+    assert!(components(&sim, p, 2).contains("repair_cost"));
+    assert!(sim.player_rename_item(p, "Edge"));
+    assert!(!sim.player_rename_item(p, "Edge"));
+    assert!(!sim.player_rename_item(p, &"x".repeat(51)));
+    assert_eq!(sim.player_anvil_cost(p), 5);
+    levels(&mut sim, p, 4);
+    sim.player_click(p, 2, 0, Input::Pickup);
+    assert_eq!(held(&sim, p), 0);
+    levels(&mut sim, p, 7);
+    sim.player_click(p, 2, 0, Input::Pickup);
+    assert_eq!(held(&sim, p), 1);
+    assert!(sim.player_carried(p).unwrap().components.as_ref().unwrap().contains("Edge"));
+    assert_eq!((at(&sim, p, 0).1, at(&sim, p, 1).1, at(&sim, p, 2).1), (0, 2, 0));
+    assert_eq!(sim.player_experience(p).unwrap().level, 2);
+}
+
+/// `createResult`: equal levels make the next one, at half a book's fee and at least one a level;
+/// smite does not go with sharpness, and a stack of enchanted things is too expensive.
+#[test]
+fn an_anvil_joins_enchantments() {
+    let mut sim = sim();
+    let p = open(&mut sim, "anvil", false, &[]);
+    give(&mut sim, p, 0, "iron_sword", 1, r#"{"minecraft:enchantments":{"minecraft:sharpness":3}}"#);
+    give(&mut sim, p, 1, "enchanted_book", 1, r#"{"minecraft:stored_enchantments":{"minecraft:sharpness":3}}"#);
+    give(&mut sim, p, 2, "enchanted_book", 1, r#"{"minecraft:stored_enchantments":{"minecraft:smite":1}}"#);
+    sim.player_click(p, 30, 0, Input::QuickMove);
+    sim.player_click(p, 31, 0, Input::QuickMove);
+    assert_eq!(sim.player_anvil_cost(p), 4);
+    let made = components(&sim, p, 2);
+    assert!(made.contains("sharpness") && made.contains('4'), "{made}");
+    sim.player_click(p, 1, 0, Input::QuickMove);
+    sim.player_click(p, 32, 0, Input::QuickMove);
+    assert_eq!((sim.player_anvil_cost(p), at(&sim, p, 2).1), (0, 0));
+}
+
+/// `GrindstoneMenu`: two swords join with a twentieth more, and sharpness III, worth 23, gives 12
+/// experience and up to 11 more.
+#[test]
+fn a_grindstone_joins_and_pays_out_experience() {
+    let mut sim = sim();
+    let p = open(&mut sim, "grindstone", false, &[("stone", 1)]);
+    sim.player_click(p, 30, 0, Input::QuickMove);
+    assert_eq!(at(&sim, p, 0).1, 0);
+    let worn = r#"{"minecraft:damage":200,"minecraft:enchantments":{"minecraft:sharpness":3,"minecraft:vanishing_curse":1}}"#;
+    give(&mut sim, p, 0, "iron_sword", 1, worn);
+    give(&mut sim, p, 1, "iron_sword", 1, r#"{"minecraft:damage":200}"#);
+    sim.player_click(p, 30, 0, Input::QuickMove);
+    sim.player_click(p, 31, 0, Input::QuickMove);
+    // 250 less 50, 50 and 12.
+    assert_eq!(damage(&sim, p, 2), 138);
+    let made = components(&sim, p, 2);
+    assert!(made.contains("vanishing_curse") && !made.contains("sharpness"), "{made}");
+    sim.player_click(p, 2, 0, Input::Pickup);
+    assert_eq!((held(&sim, p), at(&sim, p, 0).1, at(&sim, p, 1).1), (1, 0, 0));
+    let orbs = |e: &rdk_sim::Entity| if let EntityKind::ExperienceOrb { value, count, .. } = e.kind { value * count } else { 0 };
+    let experience: i32 = sim.entities().iter().map(orbs).sum();
+    assert!((12..=23).contains(&experience), "{experience}");
+}
+
+/// `EnchantmentMenu`: seed 0 offers 2, 2 and 6 levels alone and 8, 13 and 30 among 15 bookshelves,
+/// worked out with Java's generator; the third offer takes three levels and three lapis.
+#[test]
+fn an_enchanting_table_offers_and_enchants() {
+    let mut sim = sim();
+    let p = open(&mut sim, "enchanting_table", false, &[("book", 3), ("lapis_lazuli", 5)]);
+    sim.player_click(p, 29, 0, Input::QuickMove);
+    sim.player_click(p, 30, 0, Input::QuickMove);
+    assert_eq!((at(&sim, p, 0).1, at(&sim, p, 29).1, at(&sim, p, 1).1), (1, 2, 5));
+    let costs = |sim: &Sim| sim.player_enchanting_offers(p).map(|o| o.0);
+    assert_eq!(costs(&sim), [2, 2, 6]);
+    for n in 0..15 {
+        let (x, z) = [(-2, -1), (-2, 0), (-2, 1), (2, -1), (2, 0), (2, 1), (-1, -2), (0, -2)][n % 8];
+        put(&mut sim, Pos::new(x, 1 + n as i32 / 8, z), "bookshelf");
+    }
+    sim.player_click(p, 0, 0, Input::Pickup);
+    assert_eq!(costs(&sim), [0, 0, 0]);
+    sim.player_click(p, 0, 0, Input::Pickup);
+    assert_eq!(costs(&sim), [8, 13, 30]);
+    levels(&mut sim, p, 29);
+    assert!(!sim.player_menu_button(p, 2));
+    levels(&mut sim, p, 30);
+    let shown = sim.player_enchanting_offers(p)[2].1.clone().unwrap();
+    assert!(sim.player_menu_button(p, 2));
+    assert_eq!((at(&sim, p, 0).0, at(&sim, p, 1).1), ("enchanted_book".into(), 2));
+    assert!(components(&sim, p, 0).contains(&shown.0));
+    let player = sim.player_by_id_mut(p).unwrap();
+    assert_eq!(player.experience.level, 27);
+    assert_ne!(player.enchantment_seed, 0);
+}
+
+/// `StonecutterMenu` cuts one stone at a time by the recipe chosen, and `SmithingMenu` keeps the
+/// sword's enchantments.
+#[test]
+fn a_stonecutter_cuts_and_a_smithing_table_upgrades() {
+    let mut sim = sim();
+    let p = open(&mut sim, "stonecutter", false, &[("stone", 3)]);
+    sim.player_click(p, 29, 0, Input::QuickMove);
+    assert_eq!((at(&sim, p, 0).1, at(&sim, p, 1).1), (3, 0));
+    assert!(sim.player_menu_button(p, 0));
+    assert!(!sim.player_menu_button(p, 0));
+    assert_eq!(at(&sim, p, 1), ("stone_slab".into(), 2));
+    sim.player_click(p, 1, 0, Input::Pickup);
+    assert_eq!((held(&sim, p), at(&sim, p, 0).1, at(&sim, p, 1).1), (2, 2, 2));
+    assert!(sim.player_menu_button(p, 1));
+    assert_eq!(at(&sim, p, 1), ("stone_stairs".into(), 1));
+
+    put(&mut sim, AT, "smithing_table");
+    assert!(sim.player_open_container(p, AT));
+    let kept = r#"{"minecraft:enchantments":{"minecraft:sharpness":3}}"#;
+    give(&mut sim, p, 0, "diamond_sword", 1, kept);
+    for (slot, item) in [(1, "netherite_ingot"), (2, "netherite_upgrade_smithing_template"), (3, "dirt")] {
+        let st = stack(&sim, item, 1);
+        sim.set_player_inventory_slot(p, slot, Some(st));
+    }
+    for n in 31..=34 {
+        sim.player_click(p, n, 0, Input::QuickMove);
+    }
+    assert_eq!([0, 1, 2].map(|n| at(&sim, p, n).1), [1, 1, 1]);
+    assert_eq!((at(&sim, p, 3).0, components(&sim, p, 3)), ("netherite_sword".into(), kept.into()));
+    sim.player_click(p, 3, 0, Input::Pickup);
+    assert_eq!([0, 1, 2, 3].map(|n| at(&sim, p, n).1), [0; 4]);
+}
+
+/// `LoomMenu`: two patterns wait for a choice, a pattern item's only one is chosen at once.
+#[test]
+fn a_loom_adds_a_pattern() {
+    let mut sim = sim();
+    let p = open(&mut sim, "loom", false, &[("white_banner", 2), ("red_dye", 2), ("creeper_banner_pattern", 1)]);
+    sim.player_click(p, 31, 0, Input::QuickMove);
+    sim.player_click(p, 32, 0, Input::QuickMove);
+    assert_eq!(at(&sim, p, 3).1, 0);
+    assert!(sim.player_menu_button(p, 1));
+    assert!(components(&sim, p, 3).contains("stripe_bottom"));
+    sim.player_click(p, 33, 0, Input::QuickMove);
+    let made = components(&sim, p, 3);
+    assert!(made.contains("minecraft:creeper") && made.contains("red"), "{made}");
+    sim.player_click(p, 3, 0, Input::Pickup);
+    assert_eq!([0, 1, 2].map(|n| at(&sim, p, n).1), [1, 1, 1]);
+}
+
+/// `BeaconBlockEntity`: one layer of iron is a level, which gives speed for 220 ticks every 80;
+/// its menu takes one ingot, and throws it if nothing is chosen.
+#[test]
+fn a_beacon_takes_an_ingot_and_gives_speed() {
+    let mut sim = sim();
+    for x in -1..=1 {
+        for z in -1..=1 {
+            put(&mut sim, Pos::new(x, 0, z), "iron_block");
+        }
+    }
+    let p = open(&mut sim, "beacon", false, &[("iron_ingot", 1), ("iron_ingot", 1)]);
+    sim.run(165);
+    assert_eq!(sim.beacon_levels(AT), 1);
+    assert!(!sim.player_set_beacon(p, Some("minecraft:speed"), None));
+    sim.player_click(p, 28, 0, Input::QuickMove);
+    assert_eq!(at(&sim, p, 0), ("iron_ingot".into(), 1));
+    assert!(!sim.player_set_beacon(p, Some("minecraft:strength"), None));
+    assert!(sim.player_set_beacon(p, Some("minecraft:speed"), None));
+    assert_eq!(at(&sim, p, 0).1, 0);
+    let speed = |sim: &Sim| sim.living_by_id(p).unwrap().effect("minecraft:speed").cloned();
+    let most = (0..80).filter_map(|_| {
+        sim.run(1);
+        speed(&sim).map(|e| (e.duration, e.amplifier, e.ambient))
+    });
+    let first = most.into_iter().next().expect("speed");
+    assert!((219..=220).contains(&first.0) && first.1 == 0 && first.2, "{first:?}");
+    sim.player_click(p, 29, 0, Input::QuickMove);
+    sim.player_close_container(p);
+    let items = sim.entities().iter().filter(|e| matches!(e.kind, EntityKind::Item { .. })).count();
+    assert_eq!(items, 1);
+    // A block that lets no light through over it ends the beam, and with it the effect.
+    put(&mut sim, AT.above(), "stone");
+    sim.run(305);
+    assert!(speed(&sim).is_none());
+}

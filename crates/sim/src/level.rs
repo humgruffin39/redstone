@@ -643,6 +643,7 @@ impl Sim {
             _ if self.p.info(s).is_a("TrialSpawnerBlock") => self.trial_spawner_tick(pos, s),
             _ if self.p.info(s).is_a("EndGatewayBlock") => self.gateway_tick(pos),
             _ if self.p.info(s).is_a("BellBlock") => self.bell_tick(pos),
+            _ if self.p.info(s).is_a("BeaconBlock") => self.beacon_tick(pos),
             _ if self.p.info(s).is_a("CampfireBlock") => self.campfire_tick(pos, s),
             _ if self.p.info(s).is_a("VaultBlock") => self.vault_tick(pos, s),
             _ if self.p.info(s).is_a("PotentSulfurBlock") => self.sulfur_tick(pos, s),

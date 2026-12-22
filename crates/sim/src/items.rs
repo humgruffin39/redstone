@@ -786,7 +786,6 @@ impl Sim {
             "EnchantingTableBlock",
             // These tick only for sounds, animation, beams and effects on players and mobs.
             "BellBlock",
-            "BeaconBlock",
             "ConduitBlock",
         ]
         .iter()

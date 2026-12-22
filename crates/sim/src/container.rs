@@ -1,6 +1,6 @@
 //! A player entity opening and closing the menu of a block: a chest, barrel, ender chest, shulker
-//! box, hopper, dispenser, dropper, crafter, furnace, brewing stand, lectern or crafting table, or
-//! of a chest minecart, hopper minecart or chest boat. The bench player has no
+//! box, hopper, dispenser, dropper, crafter, furnace, brewing stand, lectern, crafting table or
+//! one of the blocks of `workstation`, or of a chest minecart, hopper minecart or chest boat. The bench player has no
 //! client and opens no menus. A chest's lid, signal and vibrations go through the same opener
 //! counters as a copper golem's, in [`crate::beblock`]; the clicks are in [`crate::menu`].
 
@@ -19,7 +19,7 @@ impl Sim {
     /// The menu class of the block at `pos`, if a player entity can open it.
     fn menu_kind(&self, pos: Pos) -> Option<Kind> {
         let info = self.p.info(self.get(pos));
-        const KINDS: [(&str, Kind); 10] = [
+        const KINDS: [(&str, Kind); 17] = [
             ("ChestBlock", Kind::Chest),
             ("BarrelBlock", Kind::Chest),
             ("EnderChestBlock", Kind::EnderChest),
@@ -30,8 +30,18 @@ impl Sim {
             ("AbstractFurnaceBlock", Kind::Furnace),
             ("BrewingStandBlock", Kind::BrewingStand),
             ("LecternBlock", Kind::Lectern),
+            ("AnvilBlock", Kind::Anvil),
+            ("GrindstoneBlock", Kind::Grindstone),
+            ("StonecutterBlock", Kind::Stonecutter),
+            ("EnchantingTableBlock", Kind::Enchanting),
+            ("LoomBlock", Kind::Loom),
+            ("CartographyTableBlock", Kind::Cartography),
+            ("BeaconBlock", Kind::Beacon),
         ];
-        if info.is_a("CraftingTableBlock") && !info.is_a("SmithingTableBlock") {
+        if info.is_a("SmithingTableBlock") {
+            return Some(Kind::Smithing);
+        }
+        if info.is_a("CraftingTableBlock") {
             return Some(Kind::Crafting);
         }
         KINDS.into_iter().find(|(class, _)| info.is_a(class)).map(|(_, kind)| kind)
@@ -51,7 +61,7 @@ impl Sim {
     /// `BlockState.getMenuProvider`, and what an ender chest makes in its place.
     fn menu_provider(&self, pos: Pos) -> Option<Menu> {
         let kind = self.menu_kind(pos)?;
-        if kind == Kind::Crafting {
+        if kind.block().is_some() {
             return Some(Menu::at_block(kind, pos));
         }
         if kind == Kind::Lectern && !self.p.flag(self.get(pos), P::HasBook) {
@@ -151,6 +161,7 @@ impl Sim {
             }
             if let Some(p) = self.player_by_id_mut(player) {
                 p.container_menu = Some(menu);
+                self.bench_opened(i);
             }
         }
         // The block angers piglins even when the lock refuses the player.
