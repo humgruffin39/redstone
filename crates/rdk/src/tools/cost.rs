@@ -126,26 +126,29 @@ fn size(s: [i32; 3]) -> String {
 struct Clock {
     rates: Option<Rates>,
     why: String,
+    /// The machine this runs on.
+    machine: String,
     copies: u32,
 }
 
 impl Clock {
     fn of(rates: Option<Rates>, data: &GameData, machine: &str, copies: u32) -> Clock {
+        let machine = machine.to_string();
         const INSTEAD: &str = "`real` with `time` measures one machine";
         let Some(r) = rates else {
             let why = format!("\nno estimate in milliseconds: this server was not measured yet; {INSTEAD}");
-            return Clock { rates: None, why, copies };
+            return Clock { rates: None, why, machine, copies };
         };
-        let unfit = r.unfit(data, machine);
+        let unfit = r.unfit(data);
         if unfit.is_empty() {
-            return Clock { rates: Some(r), why: String::new(), copies };
+            return Clock { rates: Some(r), why: String::new(), machine, copies };
         }
         let why = format!(
             "\nno estimate in milliseconds: the rates of {} do not hold here ({}); {INSTEAD}",
             r.when,
             unfit.join("; ")
         );
-        Clock { rates: None, why, copies }
+        Clock { rates: None, why, machine, copies }
     }
 
     /// Where the rates come from and how far to trust them.
@@ -154,6 +157,9 @@ impl Clock {
         let mods: Vec<String> = r.mods.iter().map(|(m, v)| format!("{m} {v}")).collect();
         let with = if mods.is_empty() { "no mods that quicken it".into() } else { mods.join(", ") };
         let mut out = format!("\nrates measured {} on {}, {}, with {with}", r.when, r.machine, r.java);
+        if r.machine != self.machine {
+            out += &format!(", so they tell the time there and not on this one ({})", self.machine);
+        }
         match &r.miss {
             Some(m) => {
                 let tried = if r.proofs.is_empty() { "samples" } else { "other machines" };
@@ -430,16 +436,15 @@ mod tests {
         assert!(alone(&load(50), &doubtful, 3).contains("DOUBTFUL"));
     }
 
-    /// Rates of another machine or other mods give no time at all.
+    /// Rates of other mods give no time at all, and those of another machine say whose time it is.
     #[test]
-    fn rates_from_elsewhere_give_no_time() {
+    fn rates_say_where_they_hold() {
         let data = data();
+        let there = alone(&load(50), &Clock::of(Some(rates(&data, &[])), &data, "there", 1), 3);
+        assert!(there.contains("so they tell the time there and not on this one (there)"), "{there}");
         let mut older = rates(&data, &[]);
         older.mods.insert("lithium".into(), "0.1".into());
-        for (rates, machine) in [(older, "here"), (rates(&data, &[]), "there")] {
-            let clock = Clock::of(Some(rates), &data, machine, 1);
-            let out = alone(&load(50), &clock, 3);
-            assert!(out.contains("the rates of 2026-12-23 do not hold here") && !out.contains("microseconds"), "{out}");
-        }
+        let out = alone(&load(50), &Clock::of(Some(older), &data, "here", 1), 3);
+        assert!(out.contains("the rates of 2026-12-23 do not hold here") && !out.contains("microseconds"), "{out}");
     }
 }

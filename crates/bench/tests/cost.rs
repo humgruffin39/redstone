@@ -501,10 +501,17 @@ fn rates_know_where_they_hold() {
         .into_iter()
         .filter_map(|m| Some((m.to_string(), version(m)?)))
         .collect();
-    assert_eq!(r.unfit(&data(), "a machine"), Vec::<String>::new());
-    assert!(r.unfit(&data(), "another")[0].contains("measured on a machine, not on this one (another)"));
+    assert_eq!(r.unfit(&data()), Vec::<String>::new());
     r.mods.insert("lithium".into(), "0.1".into());
-    assert!(r.unfit(&data(), "a machine")[0].starts_with("lithium: measured with 0.1, the profile is "));
+    assert!(r.unfit(&data())[0].starts_with("lithium: measured with 0.1, the profile is "));
+
+    // The same designs a tenth slower.
+    let mut slower = r.clone();
+    slower.samples.iter_mut().for_each(|s| s.ns *= 1.1);
+    slower.proofs.clear();
+    let apart = slower.against(&r);
+    assert_eq!(apart.len(), r.samples.len());
+    assert!(apart.iter().all(|(_, d)| close(*d, 0.1)), "{apart:?}");
 
     let l = made(&[(Work::BlockTick, "observer", 10)]);
     let mut t = timed(500.0);
@@ -581,9 +588,23 @@ fn calibrates_on_the_real_game() {
     }
     eprintln!("miss: {:?}\ndoubts: {:#?}", rates.miss, rates.doubts);
     let sure = rates.doubts.is_empty();
+    if let Some(before) = Rates::load(PROFILE).expect("the rates before") {
+        let mut apart = rates.against(&before);
+        apart.sort_by(|a, b| b.1.abs().total_cmp(&a.1.abs()));
+        let part = |i: usize| apart.get(i).map_or(0.0, |a| 100.0 * a.1.abs());
+        eprintln!(
+            "against the run of {}: {:.0}% apart as a rule, {:.0}% at worst",
+            before.when,
+            part(apart.len() / 2),
+            part(0)
+        );
+        apart.iter().take(5).for_each(|(name, d)| eprintln!("  {name}: {:+.0}%", 100.0 * d));
+    }
     if sure || std::env::var_os("RDK_FORCE").is_some() {
         rates.save(PROFILE).expect("saved");
         eprintln!("kept in {}", Rates::path(PROFILE).display());
+        // On one line, to be taken to where the tools run.
+        eprintln!("RATES {}", serde_json::to_string(&rates).unwrap());
     }
     assert!(rates.ns.values().any(|&ns| ns > 0.0));
     assert!(sure, "the rates are doubtful, so they were kept only if RDK_FORCE is set");

@@ -732,8 +732,21 @@ impl Rates {
         }
     }
 
-    /// Why the rates do not hold for a game with `data` on `machine`; empty when they do.
-    pub fn unfit(&self, data: &GameData, machine: &str) -> Vec<String> {
+    /// How the time of each design that both were made from or proven by differs from `before`, as a
+    /// part of the time then.
+    pub fn against(&self, before: &Rates) -> Vec<(String, f64)> {
+        let times = |r: &Rates| -> Vec<(String, f64)> {
+            let made = r.samples.iter().map(|s| (s.name.clone(), s.ns));
+            made.chain(r.proofs.iter().map(|p| (p.name.clone(), p.timed))).collect()
+        };
+        let then: BTreeMap<String, f64> = times(before).into_iter().filter(|t| t.1 > 0.0).collect();
+        let apart = |(name, now): (String, f64)| then.get(&name).map(|then| (name.clone(), now / then - 1.0));
+        times(self).into_iter().filter_map(apart).collect()
+    }
+
+    /// Why the rates do not hold for a game with `data`; empty when they do. They are times on the
+    /// machine they were measured on, wherever they are used.
+    pub fn unfit(&self, data: &GameData) -> Vec<String> {
         let mut out = Vec::new();
         for m in QUICKENERS {
             let now = data.mods.iter().find(|(id, _)| id == m).map(|(_, v)| v.as_str());
@@ -742,10 +755,6 @@ impl Rates {
                 let say = |v: Option<&str>| v.map_or("without it".to_string(), |v| format!("with {v}"));
                 out.push(format!("{m}: measured {}, the profile is {}", say(then), say(now)));
             }
-        }
-        if self.machine != machine {
-            let then = if self.machine.is_empty() { "a machine that was not noted" } else { &self.machine };
-            out.push(format!("measured on {then}, not on this one ({machine})"));
         }
         out
     }
