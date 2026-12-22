@@ -11,7 +11,7 @@ use crate::fluids::FluidKind;
 use crate::level::{UPDATE_LIMIT, flag};
 use crate::vibration::{Context, GameEvent};
 use crate::world::{Data, Inventory, Stack};
-use rdk_core::data::{StateId, flags};
+use rdk_core::data::StateId;
 use rdk_core::nbt::{Nbt, from_snbt, path};
 use rdk_core::{Dir, Pos};
 
@@ -279,7 +279,8 @@ impl Sim {
     fn dispenser_place(&mut self, at: Pos, facing: Dir, st: &Stack) -> bool {
         let Some(block) = self.p.data.item(&st.item).and_then(|i| i.block.clone()) else { return false };
         let Some(b) = self.p.data.block_index(&block) else { return false };
-        if !self.p.has_flag(self.get(at), flags::REPLACEABLE) {
+        // `DirectionalPlaceContext.canPlace`.
+        if !self.replaceable_by(self.get(at), &crate::placing::Ctx::directional(at)) {
             return false;
         }
         let clicked = if self.is_air(self.get(at.below())) { facing } else { Dir::Up };

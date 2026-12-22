@@ -268,7 +268,8 @@ impl Sim {
                 false
             }
         } else {
-            false
+            // `setSuccess(true)` stands where there is nothing to light: the item wears all the same.
+            true
         };
         if done { self.wear(pos, st) } else { Some(st) }
     }
