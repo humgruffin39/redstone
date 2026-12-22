@@ -664,6 +664,7 @@ impl Check {
             is: state(&self.is)?,
             not: state(&self.not)?,
             area: self.area.map(|a| to.area_of(a)),
+            feet: self.feet.map(|y| to.point([0.0, y, 0.0])[1]),
             all: each(&self.all)?,
             any: each(&self.any)?,
             ..self.clone()

@@ -24,7 +24,7 @@ pub const TOOL: Tool = Tool {
         - insert {at, item, count?, slot?} / take {at, item?, count?, slot?}: items in a container; a double chest is one, whichever half `at` is.\n\
         - open {at} / close {at}: a container's lid, as a player looking inside.\n\
         - summon {entity, pos, nbt?}; remove {in}: entities but players.\n\
-        - player {pos, creative?}: the one bystander mobs and spawners look for; it stands still and takes no damage.\n\
+        - player {pos, creative?}: the one bystander mobs and spawners look for; it stands still, unhurt. A summoned mannequin falls, is pushed and hurt as a person is.\n\
         - command {cmd}: with absolute places only.\n\
         - tick {n}; until {check, max}: lets the game run.\n\
         - repeat {times, ops}: does a list of these again and again, such as presses with ticks between. With `with` in place \

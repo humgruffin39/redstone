@@ -419,6 +419,11 @@ impl Sim {
 
     /// `Entity.isInWall` (`LivingEntity.isInWall` adds not sleeping): a suffocating block's
     /// collision shape meets a thin box at the eyes.
+    /// `isInWall` of an entity by its id.
+    pub fn in_wall(&self, uid: u64) -> bool {
+        self.entities.iter().position(|e| e.uid == uid).is_some_and(|i| self.is_in_wall(i))
+    }
+
     pub(crate) fn is_in_wall(&self, i: usize) -> bool {
         let e = &self.entities[i];
         if e.no_physics {

@@ -1,6 +1,6 @@
 //! What is done to a world and what is asked of it, written down so it runs the same on either side.
 
-use crate::{World, items, number, short, text};
+use crate::{Seen, World, items, number, short, text};
 use anyhow::{Result, bail};
 use rdk_core::data::{GameData, Support};
 use rdk_core::nbt::{Nbt, from_snbt, path, to_snbt};
@@ -151,7 +151,8 @@ pub enum Op {
 /// Something that holds in a world or does not.
 ///
 /// `at` with `is`, `not`, `changed` or `item` asks about a block, and `in` with `is` or `not` about
-/// each block of a box; `entity` with `in` counts entities, or with `item` the items lying there; `all` and `any` join others.
+/// each block of a box; `entity` with `in` counts entities, or with `item` the items lying there, and
+/// with `health`, `feet` or `stuck` only those of which that holds; `all` and `any` join others.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Check {
@@ -170,6 +171,15 @@ pub struct Check {
     pub entity: Option<String>,
     #[serde(rename = "in", skip_serializing_if = "Option::is_none")]
     pub area: Option<Area>,
+    /// The least health an entity has.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub health: Option<f64>,
+    /// The lowest its feet are.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub feet: Option<f64>,
+    /// Whether its eyes are in a block that suffocates it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stuck: Option<bool>,
     /// At least this many; 1 unless `most` is given.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub count: Option<u32>,
@@ -287,7 +297,9 @@ fn entity_help(data: &GameData, id: &str) -> Result<String> {
         return Err(unknown("entity", &id, data.entities.iter().map(|(e, _)| e.as_str())));
     }
     if id == "player" {
-        bail!("players are not looked for: name another entity");
+        bail!(
+            "players are not looked for: name another entity, such as a summoned mannequin, which falls, is pushed and hurt like a person"
+        );
     }
     Ok(id)
 }
@@ -468,6 +480,31 @@ const MOST_CHECKED: usize = 32_768;
 const ASKS_NOTHING: &str = "a check asks nothing: give `at` with `is`, `not`, `changed`, `item` or `count`; `in` with `is` or `not`; \
     `entity` with `in`; or `all` or `any`";
 
+/// What is asked of the body of an entity.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Body {
+    health: Option<f64>,
+    feet: Option<f64>,
+    stuck: Option<bool>,
+}
+
+impl Body {
+    fn fits(&self, e: &Seen) -> bool {
+        let health = number(e.get(&["Health"]));
+        self.health.is_none_or(|least| health.is_some_and(|h| h >= least))
+            // A block a little lower than it was drawn is no hole.
+            && self.feet.is_none_or(|least| e.pos[1] >= least - 1e-4)
+            && self.stuck.is_none_or(|s| s == e.in_wall)
+    }
+}
+
+/// Where an entity is and how it fares.
+fn fares(e: &Seen) -> String {
+    let [x, y, z] = e.pos;
+    let health = number(e.get(&["Health"])).map_or(String::new(), |h| format!(", health {h}"));
+    format!("feet at {x:.3} {y:.3} {z:.3}{health}{}", if e.in_wall { ", eyes in a block" } else { "" })
+}
+
 /// A [`Check`] made ready: names checked and what to compare with looked up.
 #[derive(Clone, Debug)]
 pub struct Watch(Kind);
@@ -499,6 +536,7 @@ enum Kind {
     Entities {
         id: String,
         item: Option<Wanted>,
+        body: Body,
         area: Area,
         min: u32,
         max: u32,
@@ -534,8 +572,14 @@ impl Check {
         if self.count == Some(0) && self.most.is_none() {
             bail!("`count` 0 always holds; `most` 0 asks that there is none");
         }
+        let body = self.health.is_some() || self.feet.is_some() || self.stuck.is_some();
+        if body && (self.entity.is_none() || self.item.is_some()) {
+            bail!("`health`, `feet` and `stuck` are asked of an `entity` in an area, not of items or blocks");
+        }
         if self.entity.is_some() && (self.at.is_some() || block || self.changed.is_some()) {
-            bail!("`entity` goes with `in`, `item`, `count` and `most` only: join it with other checks by `all`");
+            bail!(
+                "`entity` goes with `in`, `item`, `health`, `feet`, `stuck`, `count` and `most` only: join it with other checks by `all`"
+            );
         }
         if self.at.is_some() && self.area.is_some() {
             bail!("give `at` or `in`, not both: `all` joins two checks");
@@ -566,7 +610,8 @@ impl Check {
                 bail!("`item` with `entity` counts items lying about: use entity `item`");
             }
             let id = entity_help(w.data(), id)?;
-            found.push(Kind::Entities { id, item, area, min, max });
+            let body = Body { health: self.health, feet: self.feet, stuck: self.stuck };
+            found.push(Kind::Entities { id, item, body, area, min, max });
         }
         if let (Some(area), None, None) = (self.area, &self.entity, self.at) {
             if area.volume() > MOST_CHECKED {
@@ -629,8 +674,8 @@ impl Watch {
 impl Kind {
     fn count(&self, w: &mut World) -> Result<u32> {
         Ok(match self {
-            Kind::Entities { id, item: None, area, .. } => {
-                w.entities(*area)?.iter().filter(|e| e.id == *id).count() as u32
+            Kind::Entities { id, item: None, body, area, .. } => {
+                w.entities(*area)?.iter().filter(|e| e.id == *id && body.fits(e)).count() as u32
             }
             _ => self.items(w)?.0.iter().map(|s| s.count).sum(),
         })
@@ -738,6 +783,16 @@ impl Kind {
             Kind::Items { at, item, .. } => {
                 let what = item.as_ref().map_or("items", |i| &i.told);
                 format!("{at} holds {} {what}{}", self.count(w)?, self.told_kinds(w)?)
+            }
+            Kind::Entities { id, item: None, body, area, .. } if *body != Body::default() => {
+                let mut seen = w.entities(*area)?;
+                seen.retain(|e| e.id == *id);
+                let good = seen.iter().filter(|e| body.fits(e)).count();
+                // Those that do not fit are what is asked about.
+                seen.sort_by_key(|e| body.fits(e));
+                let more = if seen.len() > 3 { format!("; and {} more", seen.len() - 3) } else { String::new() };
+                let told: Vec<String> = seen.iter().take(3).map(fares).collect();
+                format!("{good} of {} {id} in {area:?} fit: {}{more}", seen.len(), told.join("; "))
             }
             Kind::Entities { id, item, area, .. } => {
                 let what = item.as_ref().map_or(id, |i| &i.told);
@@ -859,7 +914,14 @@ impl World<'_> {
             Op::Summon { entity, pos, nbt } => {
                 spawnable(pos)?;
                 self.summon(&entity_help(&data, entity)?, *pos, nbt.as_deref().unwrap_or("{}"))?;
-                Done::default()
+                let tag = nbt.as_deref().and_then(|n| from_snbt(n).ok());
+                match tag.is_some_and(|t| number(path(&t, &["NoAI"])).is_some_and(|n| n != 0.0)) {
+                    // `LivingEntity.aiStep` only lets it travel with its AI.
+                    true => Done::say(
+                        "with NoAI it does not fall when its floor goes: a mannequin, or movement_speed 0, stays put and falls",
+                    ),
+                    false => Done::default(),
+                }
             }
             Op::Remove { area } => {
                 self.remove_entities(*area)?;
@@ -1296,10 +1358,7 @@ mod tests {
         let (good, found, counted) = holds(&at("potion", 3));
         assert_eq!((good, found, counted.as_deref()), (true, format!("0 60 0 holds 3 potion: {kinds}"), Some(kinds)));
         let (_, found, _) = holds(&at(&potion("poison"), 1));
-        assert!(
-            found.contains(" holds 0 potion[") && found.contains("; there are 1 diamond_sword["),
-            "{found}"
-        );
+        assert!(found.contains(" holds 0 potion[") && found.contains("; there are 1 diamond_sword["), "{found}");
         assert!(found.contains(kinds) && found.contains("5 stone, 1 stone[custom_name=\"a\"]"), "{found}");
         let lying = |kind: &str| format!(r#"{{"entity":"item","item":"{}","in":[[2,58,2],[6,62,6]]}}"#, potion(kind));
         assert!(holds(&lying("swiftness")).0 && !holds(&lying("water")).0);

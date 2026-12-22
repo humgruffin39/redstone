@@ -97,6 +97,8 @@ pub struct Seen {
     /// Its `CustomName`, which tells entities apart on both sides.
     pub name: String,
     pub pos: [f64; 3],
+    /// `Entity.isInWall`: its eyes are in a block that suffocates it.
+    pub in_wall: bool,
     /// What it saves; empty unless asked for.
     pub nbt: Nbt,
 }
@@ -1435,6 +1437,7 @@ fn seen_in_game(list: &Value, o: Pos) -> Result<Vec<Seen>> {
             id: short(e["id"].as_str().context("no id")?),
             name: e["name"].as_str().unwrap_or_default().to_string(),
             pos: rel3([c(0)?, c(1)?, c(2)?], o),
+            in_wall: e["in_wall"] == true,
             nbt: match e["nbt"].as_str() {
                 Some(b) => crate::decode_nbt(b)?,
                 None => Nbt::Compound(Default::default()),
@@ -1481,6 +1484,7 @@ fn seen_in_sim(sim: &Sim, area: Area, o: Pos, full: bool) -> Vec<Seen> {
                 id: short(&sim.entity_type(e.uid).unwrap_or_default()),
                 name: text(path(&nbt, &["CustomName"])).unwrap_or_default().to_string(),
                 pos: rel3(e.pos, o),
+                in_wall: sim.in_wall(e.uid),
                 nbt: if full { nbt } else { Nbt::Compound(Default::default()) },
             }
         })

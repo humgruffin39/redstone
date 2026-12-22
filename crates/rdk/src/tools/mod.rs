@@ -91,7 +91,8 @@ fn check() -> Value {
     json!({
         "type": "object",
         "description": "What must hold: {at, is|not: block with some properties}; {in: area, is|not} the same of every block there; {at, changed: true|false}; {at, item, count, most} \
-            items in a container, of every kind without `item`; {entity, in: area, count, most}; {entity: \"item\", item, in} items lying about; {all|any: [checks]}. \
+            items in a container, of every kind without `item`; {entity, in: area, count, most}; {entity: \"item\", item, in} items lying about; {entity, in, health, feet, stuck: false} only those unhurt, not sunk and not in a block: \
+            with `hold`, and a summoned mannequin in place of a person, that tells whether a machine hurts, drops or traps somebody; {all|any: [checks]}. \
             `count` is the least (1), `most` the most; a block that holds no items never fits.",
         "properties": {
             "at": pos("the block"),
@@ -101,6 +102,9 @@ fn check() -> Value {
             "item": string("item id; as in /clear it may ask for components: potion[potion_contents={potion:\"minecraft:water\"}], stone[!custom_name], #logs. Without them every kind counts, and the result tells which there were"),
             "entity": string("entity type"),
             "in": area("where"),
+            "health": json!({ "type": "number", "description": "the least health of an entity; a mannequin has 20" }),
+            "feet": json!({ "type": "number", "description": "the lowest y its feet may have" }),
+            "stuck": boolean("whether its eyes are in a block that suffocates it"),
             "count": integer("at least"),
             "most": integer("at most"),
             "all": { "type": "array", "items": { "type": "object" } },

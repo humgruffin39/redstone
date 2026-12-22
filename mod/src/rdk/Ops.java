@@ -344,6 +344,7 @@ final class Ops {
             o.addProperty("vehicle", e.getVehicle().getUUID().toString());
         }
         if (withNbt) {
+            o.addProperty("in_wall", e.isInWall());
             o.addProperty("nbt", J.b64(save(e)));
         }
         return o;
