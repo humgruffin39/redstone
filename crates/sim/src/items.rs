@@ -234,6 +234,23 @@ impl Sim {
         matches!(c, Cont::Composter(..)) || matches!(slot_rules(c), Rules::Furnace | Rules::Shulker | Rules::Brewing)
     }
 
+    /// The loot tables `RandomizableContainerBlockEntity.getItem` draws as
+    /// `HopperBlockEntity.isFullContainer` reads slot after slot, up to one with room.
+    fn unpack_until_room(&mut self, c: Cont, face: Dir) {
+        let halves = match c {
+            Cont::One(p, _) => vec![p],
+            Cont::Two(a, b) => vec![a, b],
+            _ => return,
+        };
+        for (n, p) in halves.into_iter().enumerate() {
+            self.unpack_container_loot(p, None);
+            let one = Cont::One(p, if n == 0 { slot_rules(c) } else { Rules::Plain });
+            if !self.is_full(one, face) {
+                return;
+            }
+        }
+    }
+
     /// `HopperBlockEntity.isFullContainer`.
     fn is_full(&self, c: Cont, face: Dir) -> bool {
         self.slots_for(c, face).into_iter().all(|i| self.item(c, i).is_some_and(|st| st.count >= st.max))
@@ -387,6 +404,15 @@ impl Sim {
             if st.count == 0 {
                 break;
             }
+            // `tryMoveInItem`: `getItem` of the slot draws a loot table not yet drawn.
+            match to {
+                Cont::Two(a, b) => {
+                    let half = if slot < self.size(Cont::One(a, Rules::Plain)) { a } else { b };
+                    self.unpack_container_loot(half, None);
+                }
+                Cont::One(p, _) => self.unpack_container_loot(p, None),
+                _ => {}
+            }
             st = self.move_in(from, to, st, slot);
         }
         (st.count > 0).then_some(st)
@@ -465,7 +491,9 @@ impl Sim {
         if inv.cooldown > 0 || !self.p.flag(s, P::Enabled) {
             return false;
         }
-        let empty = inv.is_empty();
+        // `RandomizableContainerBlockEntity.isEmpty` draws the hopper's own loot table.
+        self.unpack_container_loot(pos, None);
+        let empty = self.inv(pos).is_none_or(|inv| inv.is_empty());
         let mut changed = false;
         if !empty {
             changed = self.hopper_eject(pos, s);
@@ -492,6 +520,7 @@ impl Sim {
         let facing = self.p.dir(s, P::Facing);
         let Some(to) = self.container_at(pos.offset(facing)) else { return false };
         let face = facing.opposite();
+        self.unpack_until_room(to, face);
         if self.is_full(to, face) {
             return false;
         }
@@ -580,6 +609,8 @@ impl Sim {
 
     /// `DropperBlock.dispenseFrom`: into a container in front, or out as an item.
     pub(crate) fn dropper_fire(&mut self, s: StateId, pos: Pos) {
+        // `DispenserBlockEntity.getRandomSlot` draws its loot table first.
+        self.unpack_container_loot(pos, None);
         let Some(inv) = self.inv(pos) else { return };
         let full: Vec<bool> = inv.items.iter().map(Option::is_some).collect();
         let Some(slot) = self.random_slot(pos, &full) else { return };

@@ -50,6 +50,8 @@ impl Sim {
 
     /// `DispenserBlock.dispenseFrom` for a dispenser (droppers have their own).
     pub(crate) fn dispenser_fire(&mut self, s: StateId, pos: Pos) {
+        // `DispenserBlockEntity.getRandomSlot` draws its loot table first.
+        self.unpack_container_loot(pos, None);
         let Some(inv) = self.dispenser_inv(pos) else { return };
         let full: Vec<bool> = inv.items.iter().map(Option::is_some).collect();
         let Some(slot) = self.random_slot(pos, &full) else {

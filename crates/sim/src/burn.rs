@@ -6,6 +6,7 @@
 
 use crate::Sim;
 use crate::entity::EntityKind;
+use crate::vibration::{Context, GameEvent, Source};
 use rdk_core::Pos;
 
 /// `InsideBlockEffectType`, in its apply order.
@@ -177,7 +178,35 @@ impl Sim {
         if matches!(self.entities[i].kind, EntityKind::Minecart(_)) {
             return self.minecart_hurt(i, src, amount);
         }
-        self.hurt_by(i, src.kind, amount, src.causing.map(crate::vibration::Source::Entity))
+        self.hurt_by(i, src.kind, amount, src.causing.map(Source::Entity))
+    }
+
+    /// `Item.onDestroyed` of item entity `i`: a block's item spills its `container` and a bundle
+    /// its contents where it was (`ItemUtils.onContainerDestroyed`).
+    fn item_destroyed(&mut self, i: usize) {
+        let at = self.entities[i].pos;
+        let EntityKind::Item { stack, .. } = &self.entities[i].kind else { return };
+        let mut st = stack.clone();
+        let info = self.p.data.item(&st.item);
+        let key = if st.item.ends_with("bundle") {
+            "minecraft:bundle_contents"
+        } else if info.is_some_and(|it| it.block.is_some()) {
+            "minecraft:container"
+        } else {
+            return;
+        };
+        let held = self.contents_of(&st, key);
+        if held.is_empty() {
+            return;
+        }
+        crate::loot::remove_component(&mut st, key);
+        if let EntityKind::Item { stack, .. } = &mut self.entities[i].kind {
+            *stack = st;
+        }
+        for s in held.into_iter().flatten().filter(|s| s.count > 0) {
+            // No default pickup delay: it can be picked up at once.
+            self.spawn_item(at, s, 0);
+        }
     }
 
     /// A hurt from a damage source of `kind` whose direct entity is `direct` and whose
@@ -194,10 +223,10 @@ impl Sim {
     }
 
     /// `hurtServer` from a damage source whose `getEntity` is `by`.
-    pub(crate) fn hurt_by(&mut self, i: usize, source: &'static str, amount: f32, by: Option<crate::vibration::Source>) -> bool {
+    pub(crate) fn hurt_by(&mut self, i: usize, source: &'static str, amount: f32, by: Option<Source>) -> bool {
         if self.is_living(i) {
             let uid = match by {
-                Some(crate::vibration::Source::Entity(u)) => Some(u),
+                Some(Source::Entity(u)) => Some(u),
                 _ => None,
             };
             return self.living_hurt(i, &crate::living::DamageSource { kind: source, direct: uid, causing: uid, at: None }, amount);
@@ -207,7 +236,7 @@ impl Sim {
         }
         if self.entities[i].alive && matches!(self.entities[i].kind, EntityKind::Boat(_)) {
             let uid = match by {
-                Some(crate::vibration::Source::Entity(u)) => Some(u),
+                Some(Source::Entity(u)) => Some(u),
                 _ => None,
             };
             return self.boat_hurt(i, uid, amount);
@@ -222,7 +251,7 @@ impl Sim {
         }
         if matches!(self.entities[i].kind, EntityKind::Minecart(_)) {
             let uid = match by {
-                Some(crate::vibration::Source::Entity(u)) => Some(u),
+                Some(Source::Entity(u)) => Some(u),
                 _ => None,
             };
             let src = crate::living::DamageSource { kind: source, direct: uid, causing: uid, at: None };
@@ -239,21 +268,21 @@ impl Sim {
         if is_fire(source) && self.fire_immune(i) || self.resists(i, source) {
             return false;
         }
+        // `MOB_GRIEFING` off keeps mobs from hurting items.
+        if let Some(Source::Entity(u)) = by
+            && self.index_of(u).is_some_and(|j| self.is_mob(j))
+            && !self.rule_on("mob_griefing", true)
+        {
+            return false;
+        }
+        // `ItemEntity.hurtServer`: the damage, its game event, then `Item.onDestroyed`.
         let e = &mut self.entities[i];
         e.health = (e.health as f32 - amount) as i32;
-        if e.health <= 0 {
-            e.alive = false;
-            let spills = match &e.kind {
-                EntityKind::Item { stack, .. } => stack
-                    .components
-                    .as_deref()
-                    .is_some_and(|c| c.contains("minecraft:container") || c.contains("minecraft:bundle_contents")),
-                _ => false,
-            };
-            let at = e.block_pos();
-            if spills {
-                self.note(at, "a destroyed container item spills what it holds, which the simulator does not copy");
-            }
+        let (at, gone) = (e.pos, e.health <= 0);
+        self.game_event(GameEvent::EntityDamage, at, Context::of(by, None));
+        if gone {
+            self.item_destroyed(i);
+            self.entities[i].alive = false;
         }
         true
     }

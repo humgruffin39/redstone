@@ -300,6 +300,8 @@ impl Sim {
             params.this = Some(i);
         }
         let items = self.loot_table_seeded(&id, &params, seed);
+        // `DecoratedPotBlockEntity` is a container of one slot, kept in its tag.
+        let pot = self.p.info(self.get(pos)).is_a("DecoratedPotBlock");
         // `LootTable.fill` keeps the same generator after the table has drawn its items.
         let rng = if seed != 0 {
             Rng::Seeded
@@ -310,14 +312,22 @@ impl Sim {
                 .and_then(|t| t.get("random_sequence")?.as_str())
                 .map_or(Rng::Level, |key| Rng::Sequence(intern(key)))
         };
-        let Some(Data::Container(inv)) = self.bes.get(pos).map(|b| &b.data) else { return };
-        let mut slots: Vec<_> = (0..inv.items.len()).filter(|&s| inv.items[s].is_none()).collect();
+        let mut slots: Vec<usize> = match self.bes.get(pos).map(|b| &b.data) {
+            Some(Data::Container(inv)) => (0..inv.items.len()).filter(|&s| inv.items[s].is_none()).collect(),
+            Some(_) if pot => vec![0],
+            _ => return,
+        };
         self.shuffle_container(&mut slots, rng);
         let stacks = self.split_container_loot(items, slots.len(), rng);
         if !stacks.is_empty() && seed == 0 {
             self.chance(pos, "the loot is split and placed in slots drawn by chance");
         }
         for (slot, stack) in slots.into_iter().rev().zip(stacks) {
+            if pot {
+                self.set_be_tag(pos, "item", Some(crate::held::stack_to_nbt(&stack)));
+                self.block_entity_changed(pos);
+                continue;
+            }
             if let Some(Data::Container(inv)) = self.bes.get_mut(pos).map(|b| &mut b.data) {
                 inv.items[slot] = Some(stack);
                 self.block_entity_changed(pos);

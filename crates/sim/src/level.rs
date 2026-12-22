@@ -195,14 +195,16 @@ impl Sim {
     /// `BlockEntity.preRemoveSideEffects` and its overrides: a container's items spill out at the
     /// block's corner (`Containers.dropContents`, which draws for every slot, empty or not).
     fn pre_remove_side_effects(&mut self, pos: Pos, old: StateId) {
-        let data = self.bes.get(pos).map(|b| b.data.clone());
         let p = self.p.clone();
         let info = p.info(old);
+        // `Containers.dropContents` asks for each slot, which draws a loot table not yet drawn;
+        // a shulker box drops nothing here.
+        if !info.is_a("ShulkerBoxBlock") {
+            self.unpack_container_loot(pos, None);
+        }
+        let data = self.bes.get(pos).map(|b| b.data.clone());
         let corner = [pos.x as f64, pos.y as f64, pos.z as f64];
         let center = [pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5];
-        if self.be_tag(pos, "LootTable").is_some() {
-            self.note(pos, "its loot table is not rolled before its items spill; the simulator does not copy that");
-        }
         match data {
             Some(Data::Moving(_)) => self.final_tick(pos),
             // `ShulkerBoxBlockEntity.preRemoveSideEffects` does nothing: the items go with the box.

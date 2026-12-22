@@ -407,3 +407,90 @@ fn a_hopper_fills_an_unopened_loot_barrel_before_pulling() {
     assert_eq!((count(&slots, 0), count(&slots, 17), count(&slots, 25), count(&slots, 26)), (2, 1, 1, 2));
     assert_eq!(total(&slots), 6);
 }
+
+const LOOT: &str = r#"{LootTable:"minecraft:chests/jungle_temple_dispenser",LootTableSeed:42L}"#;
+
+/// The items lying about, by id, with their counts added up.
+fn lying(sim: &Sim) -> Vec<(String, u32)> {
+    let mut out = std::collections::BTreeMap::new();
+    for e in sim.entities().iter().filter(|e| e.alive) {
+        if let rdk_sim::EntityKind::Item { stack, .. } = &e.kind {
+            *out.entry(stack.item.clone()).or_default() += stack.count;
+        }
+    }
+    out.into_iter().collect()
+}
+
+/// `Containers.dropContents` reads each slot of a barrel, which draws its loot table as it goes.
+#[test]
+fn a_broken_loot_barrel_spills_what_its_table_gives() {
+    let mut sim = sim();
+    put(&mut sim, CHEST, "barrel");
+    sim.load_block_entity(CHEST, from_snbt(LOOT).unwrap());
+    let air = sim.data().id_of(&BlockState::parse("air").unwrap()).unwrap();
+    sim.set(CHEST, air);
+    assert_eq!(lying(&sim), [("minecraft:arrow".to_string(), 7)]);
+}
+
+/// `getRedstoneSignalFromContainer` reads a loot barrel's slots: 7 arrows in 27 slots give 1.
+#[test]
+fn a_comparator_draws_the_loot_table_of_an_unopened_barrel() {
+    let mut sim = sim();
+    put(&mut sim, CHEST, "barrel");
+    sim.load_block_entity(CHEST, from_snbt(LOOT).unwrap());
+    let comparator = sim.data().id_of(&BlockState::parse("comparator[facing=west]").unwrap()).unwrap();
+    sim.place(EAST, comparator);
+    sim.run(4);
+    assert_eq!(prop(&sim, EAST, "powered"), "true");
+    let Data::Container(inv) = &sim.block_entity(CHEST).unwrap().data else { panic!("a barrel") };
+    assert_eq!(total(&inv.items), 7);
+}
+
+/// `Item.onDestroyed`: a shulker box burnt in lava lets out what it held, a bundle too, and a
+/// chest item with nothing in it nothing.
+#[test]
+fn burnt_containers_let_out_what_they_held() {
+    let egg = |key: &str| match key {
+        "bundle" => r#"{"minecraft:bundle_contents":[{id:"minecraft:netherite_ingot",count:3}]}"#,
+        _ => r#"{"minecraft:container":[{slot:4,item:{id:"minecraft:netherite_ingot",count:3}}]}"#,
+    };
+    for (item, holds) in [("shulker_box", true), ("bundle", true), ("chest", false)] {
+        let mut sim = sim();
+        let st = Stack {
+            item: format!("minecraft:{item}"),
+            count: 1,
+            max: 1,
+            components: holds.then(|| egg(item).to_string()),
+        };
+        put(&mut sim, CHEST, "lava");
+        let at = sim.summon_stack([0.5, 1.2, 0.5], [0.0; 3], st);
+        sim.run(20);
+        assert!(!sim.entities().iter().any(|e| e.uid == at && e.alive), "{item} burns");
+        let want: Vec<(String, u32)> =
+            if holds { vec![("minecraft:netherite_ingot".into(), 3)] } else { Vec::new() };
+        assert_eq!(lying(&sim), want, "{item}");
+    }
+}
+
+/// `ShulkerBoxBlock.playerWillDestroy`: a creative player's break drops the box with its items.
+#[test]
+fn a_shulker_box_broken_in_creative_drops_with_its_items() {
+    let mut sim = sim();
+    sim.player_mut().creative = true;
+    put(&mut sim, CHEST, "shulker_box");
+    let items = r#"{Items:[{Slot:5b,id:"minecraft:egg",count:3}],CustomName:"Eggs"}"#;
+    sim.load_block_entity(CHEST, from_snbt(items).unwrap());
+    sim.mine(CHEST);
+    let boxes: Vec<&Stack> = sim
+        .entities()
+        .iter()
+        .filter_map(|e| match &e.kind {
+            rdk_sim::EntityKind::Item { stack, .. } => Some(stack),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(boxes.len(), 1);
+    let have = from_snbt(boxes[0].components.as_deref().unwrap()).unwrap();
+    let want = r#"{"minecraft:container":[{slot:5,item:{id:"minecraft:egg",count:3}}],"minecraft:custom_name":"Eggs"}"#;
+    assert_eq!(have, from_snbt(want).unwrap());
+}

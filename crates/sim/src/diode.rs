@@ -26,7 +26,7 @@ impl Sim {
     /// `DiodeBlock.getInputSignal`, with the comparator's analog reading
     /// (`ComparatorBlock.getInputSignal`): through a conductor, the stronger of the block behind
     /// it and the one item frame there facing the same way.
-    fn diode_input(&self, pos: Pos, s: StateId) -> i32 {
+    fn diode_input(&mut self, pos: Pos, s: StateId) -> i32 {
         let dir = self.facing(s);
         let t = pos.offset(dir);
         let mut input = self.signal(t, dir);
@@ -41,17 +41,38 @@ impl Sim {
         }
         let ts = self.get(t);
         if self.p.has_flag(ts, flags::ANALOG) {
+            self.unpack_for_analog(t);
             input = self.analog(ts, t, dir.opposite());
         } else if input < 15 && self.conductor_at(t) {
             let t2 = t.offset(dir);
             let ts2 = self.get(t2);
             let frame = self.item_frame_signal(dir, t2);
+            if self.p.has_flag(ts2, flags::ANALOG) {
+                self.unpack_for_analog(t2);
+            }
             let block = self.p.has_flag(ts2, flags::ANALOG).then(|| self.analog(ts2, t2, dir.opposite()));
             if let Some(v) = frame.into_iter().chain(block).max() {
                 input = v;
             }
         }
         input
+    }
+
+    /// `AbstractContainerMenu.getRedstoneSignalFromContainer` asks for each slot, so a comparator
+    /// draws the loot table of a container that was never opened (both halves of a chest).
+    fn unpack_for_analog(&mut self, pos: Pos) {
+        // A shelf and a chiseled bookshelf have no table, and `CrafterBlockEntity
+        // .getRedstoneSignal` reads its slots through `getItem` as the rest do.
+        if self.bes.get(pos).is_none() {
+            return;
+        }
+        if self.p.info(self.get(pos)).is_a("ChestBlock") {
+            for half in self.chest_halves(pos, false).unwrap_or_default() {
+                self.unpack_container_loot(half, None);
+            }
+        } else {
+            self.unpack_container_loot(pos, None);
+        }
     }
 
     /// `DiodeBlock.getAlternateSignal`: the stronger side input.
@@ -70,7 +91,7 @@ impl Sim {
         self.p.kind(s) == Kind::Repeater && self.diode_side(pos, s) > 0
     }
 
-    pub(crate) fn diode_should_turn_on(&self, pos: Pos, s: StateId) -> bool {
+    pub(crate) fn diode_should_turn_on(&mut self, pos: Pos, s: StateId) -> bool {
         let input = self.diode_input(pos, s);
         if self.p.kind(s) != Kind::Comparator {
             return input > 0;
@@ -82,7 +103,7 @@ impl Sim {
         input > side || (input == side && self.p.text(s, P::Mode) == "compare")
     }
 
-    fn comparator_calculate(&self, pos: Pos, s: StateId) -> i32 {
+    fn comparator_calculate(&mut self, pos: Pos, s: StateId) -> i32 {
         let input = self.diode_input(pos, s);
         if input == 0 {
             return 0;

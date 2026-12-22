@@ -47,6 +47,8 @@ impl Sim {
         }
         let be = self.bes.get(pos).cloned();
         let adjusted = self.player_will_destroy(pos, s, tool);
+        // The game holds on to the block entity itself, which `playerWillDestroy` may fill.
+        let be = self.bes.get(pos).cloned().or(be);
         let changed = self.remove_block(pos, false);
         if changed {
             self.block_destroy(pos, adjusted);

@@ -681,7 +681,8 @@ fn is_another_mob_interacting_with_target(sim: &Sim, t: &Target) -> bool {
 
 /// What `doReachedTargetInteraction` decides: with its hand empty, whether the container has
 /// anything; holding something, whether the container is empty or has the same item.
-fn reached_target_interaction(sim: &Sim, me: usize, t: &Target) -> Interaction {
+fn reached_target_interaction(sim: &mut Sim, me: usize, t: &Target) -> Interaction {
+    unpack_loot(sim, t);
     let slots = container_slots(sim, t);
     if is_picking_up_items(sim, me) {
         if slots.iter().any(|s| s.is_some()) { Interaction::Take } else { Interaction::TakeNothing }
@@ -722,22 +723,17 @@ fn set_slot(sim: &mut Sim, p: Pos, slot: usize, st: Option<Stack>) {
     }
 }
 
-/// A chest with a loot table not yet rolled fills when touched; the simulator does not roll it.
-fn note_loot_table(sim: &mut Sim, t: &Target) {
+/// The golem reads the container's slots (`getItem`), which draws loot tables not yet drawn.
+fn unpack_loot(sim: &mut Sim, t: &Target) {
     for &(p, _) in &t.halves {
-        if sim.be_tag(p, "LootTable").is_some() {
-            sim.note(
-                p,
-                "a chest with a loot table fills when the copper golem looks in it; loot tables are not rolled here",
-            );
-        }
+        sim.unpack_container_loot(p, None);
     }
 }
 
 /// `pickupItemFromContainer`: `removeItem(slot, min(count, 16))` of the first stack, which
 /// marks that half changed.
 fn pickup_item_from_container(sim: &mut Sim, t: &Target) -> Option<Stack> {
-    note_loot_table(sim, t);
+    unpack_loot(sim, t);
     let slots = container_slots(sim, t);
     let k = slots.iter().position(|s| s.is_some())?;
     let st = slots[k].clone()?;
@@ -753,7 +749,7 @@ fn pickup_item_from_container(sim: &mut Sim, t: &Target) -> Option<Stack> {
 /// components; each stack it adds to takes away what that stack had room for, so it may give
 /// up more than it put in.
 fn add_items_to_container(sim: &mut Sim, me: usize, t: &Target) -> Option<Stack> {
-    note_loot_table(sim, t);
+    unpack_loot(sim, t);
     let mut held = sim.living(me).item(Slot::MainHand).cloned()?;
     let slots = container_slots(sim, t);
     for (k, cur) in slots.into_iter().enumerate() {

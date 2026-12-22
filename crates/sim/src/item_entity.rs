@@ -310,6 +310,12 @@ impl Sim {
         self.entities[i].uid = eid;
     }
 
+    /// Puts an item entity holding `stack`, components and all; returns its entity id.
+    pub fn summon_stack(&mut self, at: [f64; 3], vel: [f64; 3], stack: Stack) -> u64 {
+        let i = self.add_entity(EntityKind::Item { stack, age: 0, pickup_delay: 0 }, at, vel);
+        self.entities[i].uid
+    }
+
     /// `HopperBlockEntity.getItemsAtAndAbove`.
     pub(crate) fn items_above_hopper(&self, pos: Pos) -> Vec<usize> {
         let (x, y, z) = (pos.x as f64, pos.y as f64, pos.z as f64);
