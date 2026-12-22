@@ -91,6 +91,22 @@ fn a_sensor_passes_on_the_item_as_the_source_of_its_click() {
     }
 }
 
+/// `SculkShriekerBlockEntity.preRemoveSideEffects` responds before the block entity is removed.
+#[test]
+fn breaking_an_active_shrieker_applies_darkness_without_waiting() {
+    let mut sim = world("sculk_shrieker[can_summon=true]");
+    put(&mut sim, Pos::new(4, 0, 0), "stone");
+    let player = sim.add_player([4.5, 1.0, 0.5], &PlayerOptions::default());
+    sim.summon_item(TOP, [0.0; 3], "minecraft:stone", 1, ITEM);
+    assert!(sim.set_owner(ITEM, Some(player)));
+    sim.tick();
+    assert_eq!(sim.data().get(sim.get(AT), "shrieking"), Some("true"));
+    assert_eq!(sim.warden_warnings(Some(player)).unwrap().1, 1);
+    assert!(!sim.living_by_id(player).unwrap().has_effect("minecraft:darkness"));
+    assert!(sim.mine(AT));
+    assert!(sim.living_by_id(player).unwrap().has_effect("minecraft:darkness"));
+}
+
 /// `CalibratedSculkSensorBlockEntity.VibrationUser.canReceiveVibration` checks the rear signal
 /// even on contact. Sneaking does not suppress a direct step, whose frequency is one.
 #[test]

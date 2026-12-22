@@ -215,7 +215,9 @@ impl Sim {
                 }
             }
             // `SculkShriekerBlockEntity.preRemoveSideEffects`.
-            Some(Data::Listener(_)) if self.p.data.get(old, "shrieking") == Some("true") => self.shrieker_try_respond(pos),
+            Some(Data::Listener(_)) if self.p.data.get(old, "shrieking") == Some("true") => {
+                self.shrieker_try_respond(pos, old);
+            }
             Some(Data::Other) => {
                 if info.is_a("CampfireBlock") {
                     // `CampfireBlockEntity.preRemoveSideEffects`: its four slots.

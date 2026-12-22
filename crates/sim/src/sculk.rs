@@ -164,22 +164,22 @@ impl Sim {
     pub(crate) fn shrieker_tick(&mut self, s: StateId, pos: Pos) {
         if self.p.data.get(s, "shrieking") == Some("true") {
             self.set_block(pos, self.p.data.with(s, "shrieking", "false"), flag::ALL);
-            self.shrieker_try_respond(pos);
+            self.shrieker_try_respond(pos, s);
         }
     }
 
     /// `SculkShriekerBlockEntity.canRespond`.
-    fn shrieker_can_respond(&self, pos: Pos) -> bool {
-        self.p.data.get(self.get(pos), "can_summon") == Some("true")
+    fn shrieker_can_respond(&self, s: StateId) -> bool {
+        self.p.data.get(s, "can_summon") == Some("true")
             && self.difficulty_id() != 0
             && self.p.data.settings.game_rule("spawn_wardens") != Some("false")
     }
 
     /// `SculkShriekerBlockEntity.tryRespond`: a warning answered by a warden emerging at the
     /// fourth, else by a warden's sound somewhere about, and darkness on the players near.
-    pub(crate) fn shrieker_try_respond(&mut self, pos: Pos) {
+    pub(crate) fn shrieker_try_respond(&mut self, pos: Pos, s: StateId) {
         let warning = self.listening(pos).map_or(0, |l| l.level);
-        if !self.shrieker_can_respond(pos) || warning <= 0 {
+        if !self.shrieker_can_respond(s) || warning <= 0 {
             return;
         }
         // `trySummonWarden`.
@@ -265,7 +265,7 @@ impl Sim {
         if let Some(Data::Listener(l)) = self.bes.get_mut(pos).map(|b| &mut b.data) {
             l.level = 0;
         }
-        if self.shrieker_can_respond(pos) {
+        if self.shrieker_can_respond(s) {
             // `tryToWarn`.
             let Some(warning) = self.warden_try_warn(pos, player) else { return };
             if let Some(Data::Listener(l)) = self.bes.get_mut(pos).map(|b| &mut b.data) {
