@@ -447,9 +447,10 @@ fn a_click_with_an_item_lights_redstone_ore() {
     }
 }
 
-/// What `loadAdditional` leaves out: `ItemStack.CODEC` takes no air, no unknown item and a count of
-/// 1 to 99 only; `ItemStackWithSlot.CODEC` reads a missing slot as 0; the last item in a slot stays;
-/// and with a table, only one that is an identifier, the items stay unread.
+/// What `loadAdditional` leaves out. Without a known item there is no stack, nor with air. Another
+/// field that `ItemStackWithSlot.CODEC` cannot read counts as left out (`DataResult.partialValue`):
+/// a count beyond 1 to 99 is 1 and a slot that is no number 0. The last item in a slot stays; and
+/// with a table, only one that is an identifier, the items stay unread.
 #[test]
 fn a_loaded_block_entity_drops_the_items_the_game_drops() {
     use rdk_core::nbt::Nbt;
@@ -458,15 +459,16 @@ fn a_loaded_block_entity_drops_the_items_the_game_drops() {
     let shelf = "oak_shelf[facing=north]";
     let fire = "campfire[lit=false]";
     let cases: &[(&str, &str, &[(i32, &str, i32)])] = &[
-        (hopper, "{Slot:0b,id:\"minecraft:diamond\",count:0},{Slot:1b,id:\"minecraft:diamond\"}", &[(1, "diamond", 1)]),
-        (hopper, "{Slot:0b,id:\"minecraft:diamond\",count:100},{Slot:1b,id:\"minecraft:diamond\",count:99}", &[(1, "diamond", 99)]),
+        (hopper, "{Slot:0b,id:\"minecraft:diamond\",count:0},{Slot:1b,id:\"minecraft:diamond\"}", &[(0, "diamond", 1), (1, "diamond", 1)]),
+        (hopper, "{Slot:0b,id:\"minecraft:diamond\",count:100},{Slot:1b,id:\"minecraft:diamond\",count:99}", &[(0, "diamond", 1), (1, "diamond", 99)]),
+        (hopper, "{Slot:\"x\",id:\"minecraft:brick\",count:\"y\"}", &[(0, "brick", 1)]),
         (hopper, "{Slot:0b,id:\"minecraft:air\",count:1},{Slot:1b,id:\"minecraft:no_such_item\",count:1}", &[]),
         (hopper, "{id:\"minecraft:brick\",count:2}", &[(0, "brick", 2)]),
         (hopper, "{Slot:2,id:\"minecraft:brick\",count:2.0d}", &[(2, "brick", 2)]),
         (hopper, "{Slot:1b,id:\"minecraft:brick\",count:2},{Slot:1b,id:\"minecraft:book\",count:3}", &[(1, "book", 3)]),
         (hopper, "{Slot:5b,id:\"minecraft:brick\",count:2},{Slot:-1b,id:\"minecraft:brick\",count:2}", &[]),
         (books, "{Slot:0b,id:\"minecraft:book\",count:1},{Slot:0b,id:\"minecraft:enchanted_book\",count:1}", &[(0, "enchanted_book", 1)]),
-        (books, "{Slot:6b,id:\"minecraft:book\",count:1},{Slot:3b,id:\"minecraft:book\",count:0}", &[]),
+        (books, "{Slot:6b,id:\"minecraft:book\",count:1},{Slot:3b,id:\"minecraft:book\",count:0}", &[(3, "book", 1)]),
         (shelf, "{Slot:3b,id:\"minecraft:book\",count:1},{id:\"minecraft:brick\",count:4}", &[(0, "brick", 4)]),
         (fire, "{Slot:4b,id:\"minecraft:beef\",count:1},{Slot:1b,id:\"minecraft:air\",count:1}", &[]),
     ];
@@ -510,12 +512,17 @@ fn a_loaded_crafter_disables_only_empty_slots() {
     assert_eq!(m.get("disabled_slots"), rdk_core::nbt::path(&off, &["off"]));
 }
 
-/// `getInt` takes a number of any type, and a book that is no item leaves the lectern without one.
+/// `getInt` takes a number of any type. A book that is no item leaves the lectern without one, and
+/// one whose count is out of range is one book.
 #[test]
 fn a_loaded_lectern_and_bookshelf_read_any_number() {
     use rdk_core::nbt::Nbt;
     let book = "id:\"minecraft:writable_book\",components:{\"minecraft:writable_book_content\":{pages:[{raw:\"a\"},{raw:\"b\"},{raw:\"c\"}]}}";
-    for (tag, page) in [(format!("{{Book:{{{book},count:1}},Page:1b}}"), Some(1)), (format!("{{Book:{{{book},count:0}},Page:1}}"), None)] {
+    for (tag, page) in [
+        (format!("{{Book:{{{book},count:1}},Page:1b}}"), Some(1)),
+        (format!("{{Book:{{{book},count:0}},Page:1}}"), Some(1)),
+        ("{Book:{id:\"minecraft:air\",count:1},Page:1}".to_string(), None),
+    ] {
         let mut t = T::new();
         t.put((0, 1, 0), "lectern[facing=north,has_book=true,powered=false]");
         t.sim.load_block_entity(p((0, 1, 0)), from_snbt(&tag).unwrap());
@@ -561,4 +568,34 @@ fn a_broken_shelf_drops_what_stands_on_it() {
         t.sim.entities().iter().map(of).sum::<u32>()
     };
     assert_eq!((lying("minecraft:diamond"), lying("minecraft:brick")), (1, 5));
+}
+
+/// `JukeboxBlockEntity`: a record of an old version whose count reads as 0 is one record, and its
+/// song goes on. The comparator reads it, and a hopper takes it out, which ends the song.
+#[test]
+fn a_loaded_record_without_a_count_plays_and_comes_out() {
+    use rdk_core::nbt::Nbt;
+    let tag = "{RecordItem:{id:\"minecraft:music_disc_11\",count:0},ticks_since_song_started:31L}";
+    let saved = |t: &T, at| match t.sim.block_entity_data(p(at)) {
+        Some(Nbt::Compound(m)) => m,
+        _ => panic!("no block entity"),
+    };
+    let mut t = T::new();
+    t.put((0, 1, 0), "jukebox[has_record=true]");
+    t.sim.load_block_entity(p((0, 1, 0)), from_snbt(tag).unwrap());
+    let m = saved(&t, (0, 1, 0));
+    assert_eq!(m.get("ticks_since_song_started"), Some(&Nbt::Long(31)));
+    assert_eq!(rdk_core::nbt::path(&m["RecordItem"], &["count"]), Some(&Nbt::Int(1)));
+    t.put((1, 0, 0), "stone");
+    assert!(t.sim.place(p((1, 1, 0)), t.s("comparator[facing=west]")).is_some());
+    t.sim.run(4);
+    let Nbt::Compound(c) = t.sim.block_entity_data(p((1, 1, 0))).unwrap() else { panic!() };
+    assert_eq!(c.get("OutputSignal"), Some(&Nbt::Int(11)));
+    t.put((0, 0, 0), "hopper[enabled=true,facing=down]");
+    t.sim.run(20);
+    let m = saved(&t, (0, 1, 0));
+    assert!(!m.contains_key("RecordItem") && !m.contains_key("ticks_since_song_started"), "{m:?}");
+    assert_eq!(t.prop((0, 1, 0), "has_record"), "false");
+    let Some(Nbt::List(items)) = saved(&t, (0, 0, 0)).remove("Items") else { panic!() };
+    assert_eq!(items.len(), 1);
 }

@@ -58,6 +58,7 @@ mod leash;
 mod lectern;
 mod level;
 mod component_check;
+mod own_components;
 pub mod dimension;
 pub mod dragon_fight;
 mod load;

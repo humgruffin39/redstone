@@ -1,0 +1,17 @@
+{
+  "name": "filled fuzz 36, with leftovers of old versions",
+  "profile": "josanism",
+  "setup": [
+    [10,2,10,"lectern[facing=north,has_book=true,powered=false]"]
+  ],
+  "block_entities": [
+    [10,2,10,"CgAACgAEQm9vawoACmNvbXBvbmVudHMKAB9taW5lY3JhZnQ6d3JpdGFibGVfYm9va19jb250ZW50CQAFcGFnZXMAAAAAAAAAAwAFY291bnQAAAABCAACaWQAF21pbmVjcmFmdDp3cml0YWJsZV9ib29rAAMABFBhZ2UAAAAAAA=="]
+  ],
+  "start": {"game_time":99360,"clock":6000},
+  "random_tick_speed": 0,
+  "steps": [],
+  "trace": [],
+  "contents": [
+    "10 2 10: Book writable_book*1 Page -1"
+  ]
+}

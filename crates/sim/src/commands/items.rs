@@ -278,16 +278,7 @@ impl Sim {
         let mut kept = input.components.clone();
         kept.retain(|k, v| match k.strip_prefix('!') {
             Some(gone) => own.iter().any(|(o, _)| o == gone) || COMMON.contains(&short(gone)),
-            None => match own.iter().find(|(o, _)| o == k) {
-                Some((_, default)) => !same(default, v),
-                None => match short(k) {
-                    "max_stack_size" => nbt_int(v) != Some(plain.max as i32),
-                    "repair_cost" => nbt_int(v) != Some(0),
-                    "enchantments" => !matches!(v, Nbt::Compound(m) if m.is_empty()),
-                    "lore" => !matches!(v, Nbt::List(l) if l.is_empty()),
-                    _ => true,
-                },
-            },
+            None => !self.default_component(&input.id, k, v),
         });
         let max = match kept.get("minecraft:max_stack_size").and_then(nbt_int) {
             Some(n) => n as u32,

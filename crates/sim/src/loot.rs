@@ -344,6 +344,7 @@ impl Sim {
             *st = self.loot_stack("minecraft:air", 0);
         } else {
             st.count = count as u32;
+            *st = self.settle_stack(st.clone());
         }
     }
 
@@ -686,7 +687,7 @@ impl Sim {
             self.loot_modify(m, &mut st, &mut count, cx);
         }
         st.count = count.max(0) as u32;
-        out.push(st);
+        out.push(self.settle_stack(st));
     }
 
     /// The entries of `set_contents`: each made as it is expanded, with no weight drawn.
@@ -1090,27 +1091,6 @@ impl Sim {
             out.push(("minecraft:bees".to_string(), Nbt::List(Vec::new())));
         }
         out
-    }
-
-    /// Whether `v` is the item's own value of the component `key`: an empty container or hive for
-    /// the items that carry one, and four bricks on a decorated pot.
-    pub(crate) fn default_component(&self, item: &str, key: &str, v: &Nbt) -> bool {
-        match short(key) {
-            "container" => crate::component_check::empty_default(item, key).as_ref() == Some(v),
-            "bees" => matches!(v, Nbt::List(l) if l.is_empty()) && matches!(short(item), "beehive" | "bee_nest"),
-            "pot_decorations" => {
-                let brick = |s: &str| {
-                    let Nbt::Compound(m) = v else { return false };
-                    match m.get(s) {
-                        Some(Nbt::String(id)) => short(id) == "brick",
-                        Some(Nbt::Compound(c)) => matches!(c.get("id"), Some(Nbt::String(id)) if short(id) == "brick"),
-                        _ => false,
-                    }
-                };
-                ["back", "left", "right", "front"].iter().all(|s| brick(s))
-            }
-            _ => false,
-        }
     }
 
     /// `ContextIntProvider.getInt`.

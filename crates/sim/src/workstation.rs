@@ -751,7 +751,7 @@ impl Sim {
             let result = recipe.get("result")?;
             let id = result.as_str().or_else(|| result.get("id")?.as_str())?;
             let count = result.get("count").and_then(Value::as_u64).unwrap_or(1) as u32;
-            return Some(Stack { count, components: base.components, ..self.held(id) });
+            return Some(self.settle_stack(Stack { count, components: base.components, ..self.held(id) }));
         }
         let material = self.item_component(input[2].as_ref()?, "minecraft:provides_trim_material");
         let (Some(Value::String(material)), Some(Value::String(pattern))) = (material, recipe.get("pattern")) else {

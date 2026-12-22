@@ -772,7 +772,7 @@ impl Sim {
         };
         let max = self.p.data.item(&crafted.item).map_or(64, |i| i.max_stack);
         let components = crafted.keep_components_of.and_then(|i| grid[i].as_ref().and_then(|c| c.components.clone()));
-        Ok(Some(Stack { item: crafted.item, count: crafted.count, max, components }))
+        Ok(Some(self.settle_stack(Stack { item: crafted.item, count: crafted.count, max, components })))
     }
 
     /// `FireworkRocketRecipe`: rockets that fly for as long as there is fuel and carry the

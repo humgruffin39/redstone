@@ -128,7 +128,7 @@ impl Sim {
                 if let Some(Nbt::List(items)) = get("Items") {
                     for it in items {
                         let Nbt::Compound(m) = it else { continue };
-                        let (Some(slot), Some(st)) = (crate::load_tag::slot(m), self.stack_from_nbt(it)) else { continue };
+                        let (slot, Some(st)) = (crate::load_tag::slot(m), self.stack_from_nbt(it)) else { continue };
                         if let Some(s) = inv.items.get_mut(slot) {
                             *s = Some(st);
                         }
@@ -190,27 +190,22 @@ impl Sim {
         }
     }
 
-    /// An item stack as the game saves it: `{id, count, components}`, or the older `Count`. As
-    /// `ItemStack.CODEC`, none for air, an item the game lacks or a count beyond 1 to 99.
+    /// An item stack as the game saves it: `{id, count, components}`, or the older `Count`. As what
+    /// `ItemStack.CODEC` gives even where it reports an error, which `ValueInput` takes: a count
+    /// beyond 1 to 99 reads as 1, like one that is left out, and only without a known item, or with
+    /// air, is there no stack.
     pub(crate) fn stack_from_nbt(&self, tag: &Nbt) -> Option<Stack> {
         let Nbt::Compound(m) = tag else { return None };
-        let int = |v: Option<&Nbt>| v.and_then(crate::load::int);
         let Some(Nbt::String(id)) = m.get("id") else { return None };
-        let count = match m.get("count").or(m.get("Count")) {
-            Some(n) => u32::try_from(int(Some(n))?).ok().filter(|n| (1..=99).contains(n))?,
-            None => 1,
-        };
+        let count = m.get("count").or(m.get("Count")).and_then(crate::load::int);
+        let count = count.filter(|n| (1..=99).contains(n)).unwrap_or(1) as u32;
         let item = if id.contains(':') { id.clone() } else { format!("minecraft:{id}") };
-        if item == "minecraft:air" || self.p.data.item(&item).is_none() {
+        if item == "minecraft:air" {
             return None;
         }
-        let components = m.get("components").map(to_snbt);
-        let max = match m.get("components") {
-            Some(Nbt::Compound(c)) => int(c.get("minecraft:max_stack_size")).map(|n| n as u32),
-            _ => None,
-        };
-        let max = max.unwrap_or_else(|| self.p.data.item(&item).map_or(64, |i| i.max_stack));
-        Some(Stack { item, count, max, components })
+        let max = self.p.data.item(&item)?.max_stack;
+        let components = m.get("components").filter(|c| matches!(c, Nbt::Compound(m) if !m.is_empty())).map(to_snbt);
+        Some(self.settle_stack(Stack { item, count, max, components }))
     }
 
     /// Sets a block with neighbour updates, as `Level.setBlockAndUpdate` and `/setblock` do.

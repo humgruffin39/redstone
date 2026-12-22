@@ -140,9 +140,8 @@ fn decay_penalty(pos: Pos, origin: Pos, charge: i32) -> i32 {
 impl Sim {
     fn spreader_cursors(&self, catalyst: Pos) -> Vec<Cursor> {
         match self.be_tag(catalyst, "cursors") {
-            Some(Nbt::List(l)) if l.len() <= MAX_CURSORS => {
-                l.iter().map(Cursor::load).collect::<Option<Vec<_>>>().unwrap_or_default()
-            }
+            // `sizeLimitedListOf(32)`: the first ones, without those it cannot read.
+            Some(Nbt::List(l)) => l.iter().take(MAX_CURSORS).filter_map(Cursor::load).collect(),
             _ => Vec::new(),
         }
     }

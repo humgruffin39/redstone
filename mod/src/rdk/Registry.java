@@ -103,6 +103,7 @@ final class Registry {
             it.add(cookingFuelComponent(stack));
             it.add(defaultComponents(stack));
             it.add(stack.getHoverName().getString());
+            it.add(ownComponents(stack));
             items.add(it);
         }
         o.add("items", items);
@@ -858,6 +859,25 @@ final class Registry {
         addComponent(out, ops, stack, DataComponents.DYE);
         addComponent(out, ops, stack, DataComponents.PROVIDES_TRIM_MATERIAL);
         addComponent(out, ops, stack, DataComponents.WRITABLE_BOOK_CONTENT);
+        return out;
+    }
+
+    /**
+     * All of the item's own components as the codecs write them, by id, but for those every item
+     * has with the same value, and a model that is the item's id.
+     */
+    private static JsonObject ownComponents(ItemStack stack) {
+        JsonObject out = new JsonObject();
+        var ops = Rdk.server.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
+        var id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        for (net.minecraft.core.component.TypedDataComponent<?> c : stack.getPrototype()) {
+            boolean common = c.value().equals(DataComponents.COMMON_ITEM_COMPONENTS.get(c.type()));
+            boolean model = c.type() == DataComponents.ITEM_MODEL && c.value().equals(id);
+            if (c.type().codec() != null && !common && !model) {
+                String key = BuiltInRegistries.DATA_COMPONENT_TYPE.getKey(c.type()).toString();
+                c.encodeValue(ops).resultOrPartial(e -> Rdk.LOG.warn("{} of {}: {}", key, id, e)).ifPresent(j -> out.add(key, j));
+            }
+        }
         return out;
     }
 

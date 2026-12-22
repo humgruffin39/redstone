@@ -187,7 +187,7 @@ impl Sim {
         let info = self.p.data.item(&st.item);
         let mut out: Vec<(String, Nbt)> =
             info.into_iter().flat_map(|i| &i.components).map(|(k, v)| (k.clone(), json_to_nbt(v))).collect();
-        for k in EMPTY_DEFAULTS {
+        for k in EMPTY_DEFAULTS.iter().filter(|k| !info.is_some_and(|i| i.components.contains_key(&format!("minecraft:{k}")))) {
             out.extend(empty_default(&st.item, k).map(|v| (format!("minecraft:{k}"), v)));
         }
         if let Some(max) = info.map(|i| i.max_damage).filter(|m| *m > 0) {

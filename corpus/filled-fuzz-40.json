@@ -1,0 +1,17 @@
+{
+  "name": "filled fuzz 40",
+  "profile": "josanism",
+  "setup": [
+    [4,4,5,"lectern[facing=south,has_book=true,powered=false]"]
+  ],
+  "block_entities": [
+    [4,4,5,"CgAAAwAEUGFnZQAAAAAKAARCb29rCgAKY29tcG9uZW50cwoAH21pbmVjcmFmdDp3cml0YWJsZV9ib29rX2NvbnRlbnQJAAVwYWdlcwAAAAAAAAADAAVjb3VudAAAAAEIAAJpZAAXbWluZWNyYWZ0OndyaXRhYmxlX2Jvb2sAAA=="]
+  ],
+  "start": {"game_time":108000,"clock":6000},
+  "random_tick_speed": 0,
+  "steps": [],
+  "trace": [],
+  "contents": [
+    "4 4 5: Book writable_book*1 Page -1"
+  ]
+}

@@ -204,6 +204,10 @@ pub struct ItemInfo {
     /// `minecraft:provides_trim_material` and `minecraft:writable_book_content`. See
     /// [`GameData::has_component_defaults`].
     pub components: Map<String, Value>,
+    /// All of the item's own components as the codecs write them, by id, but for those of
+    /// `DataComponents.COMMON_ITEM_COMPONENTS` with the value every item has, and an `item_model`
+    /// that is the item's id. `None` in data dumped before it was.
+    pub own_components: Option<Map<String, Value>>,
     /// What a plain stack of it is called (`getHoverName`), in the server's English; `None` in
     /// data dumped before it was.
     pub name: Option<String>,
@@ -450,7 +454,7 @@ struct RawData {
 
 /// One item as dumped: `[id, max_stack, block, fuel, fits_in_containers, tags, dispense,
 /// remainder, compost, resists, brewing_fuel, max_damage, cooking_fuel, enchantable,
-/// cooking_fuel_component, components, name]`; data dumped before the later fields existed lacks them.
+/// cooking_fuel_component, components, name, own_components]`; data dumped before the later fields existed lacks them.
 #[derive(Deserialize)]
 struct RawItem(
     String,
@@ -470,6 +474,7 @@ struct RawItem(
     #[serde(default)] Value,
     #[serde(default)] Map<String, Value>,
     #[serde(default)] Option<String>,
+    #[serde(default)] Option<Map<String, Value>>,
 );
 
 /// One state as dumped: `[values, flags, push, support, colour, light, weak, strong, analog, fluid, cover,
@@ -608,7 +613,7 @@ impl GameData {
         let items: Vec<ItemInfo> = raw
             .items
             .into_iter()
-            .map(|RawItem(id, max_stack, block, fuel, fits_in_containers, tags, dispense, remainder, compost, resists, brewing_fuel, max_damage, cooking_fuel, enchantable, cooking_fuel_component, components, name)| ItemInfo {
+            .map(|RawItem(id, max_stack, block, fuel, fits_in_containers, tags, dispense, remainder, compost, resists, brewing_fuel, max_damage, cooking_fuel, enchantable, cooking_fuel_component, components, name, own_components)| ItemInfo {
                 id,
                 max_stack,
                 block: (!block.is_empty()).then_some(block),
@@ -624,6 +629,7 @@ impl GameData {
                 cooking_fuel,
                 cooking_fuel_component: Some(cooking_fuel_component).filter(|v| !v.is_null()),
                 components,
+                own_components,
                 name,
                 enchantable,
             })
@@ -805,12 +811,13 @@ mod tests {
         assert!(d.sulfur_cube_archetypes.is_empty());
         assert!(d.structures.is_empty());
         assert_eq!(d.items[0].name, None);
+        assert_eq!(d.items[0].own_components, None);
         assert!(!d.has_component_defaults("minecraft:repairable"));
 
         let new = r##"{"mods": [], "redstone_experiments": false, "minecart_improvements": true, "blocks": [],
             "items": [["minecraft:book", 64, "", false, true, [], "", "", null, [], null, 0, null, 1],
                 ["minecraft:mace", 1, "", false, true, [], "", "", null, [], null, 500, null, 15, null,
-                    {"minecraft:repairable": {"items": "minecraft:breeze_rod"}}, "Mace"]],
+                    {"minecraft:repairable": {"items": "minecraft:breeze_rod"}}, "Mace", {"minecraft:rarity": "epic"}]],
             "enchantments": [["minecraft:mending", {"anvil_cost": 4, "description": {"translate": "enchantment.minecraft.mending"},
                 "max_cost": {"base": 75, "per_level_above_first": 25}, "max_level": 1,
                 "min_cost": {"base": 25, "per_level_above_first": 25}, "slots": ["any"],
@@ -828,6 +835,7 @@ mod tests {
         assert_eq!(ids, ["minecraft:sticky", "minecraft:light"]);
         assert_eq!(d.structures[0].1["type"], "minecraft:fortress");
         assert_eq!(d.item("minecraft:mace").unwrap().name.as_deref(), Some("Mace"));
+        assert_eq!(d.item("minecraft:mace").unwrap().own_components.as_ref().unwrap()["minecraft:rarity"], "epic");
         assert!(d.has_component_defaults("minecraft:repairable") && !d.has_component_defaults("minecraft:dye"));
         assert_eq!(d.enchantments.get("minecraft:mending").unwrap().weight, 2);
         assert_eq!(d.enchantments.tag("minecraft:treasure"), ["minecraft:mending"]);
