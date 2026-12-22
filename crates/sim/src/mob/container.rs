@@ -3,7 +3,7 @@
 use crate::world::Stack;
 
 /// `SimpleContainer(size)`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct SimpleContainer {
     pub items: Vec<Option<Stack>>,
 }

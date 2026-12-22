@@ -19,6 +19,30 @@ pub enum GossipType {
 }
 
 impl GossipType {
+    pub const ALL: [GossipType; 5] = [
+        GossipType::MajorNegative,
+        GossipType::MinorNegative,
+        GossipType::MinorPositive,
+        GossipType::MajorPositive,
+        GossipType::Trading,
+    ];
+
+    /// `getSerializedName`.
+    pub fn name(self) -> &'static str {
+        match self {
+            GossipType::MajorNegative => "major_negative",
+            GossipType::MinorNegative => "minor_negative",
+            GossipType::MinorPositive => "minor_positive",
+            GossipType::MajorPositive => "major_positive",
+            GossipType::Trading => "trading",
+        }
+    }
+
+    /// The type named `name`.
+    pub fn parse(name: &str) -> Option<GossipType> {
+        GossipType::ALL.into_iter().find(|t| t.name() == name)
+    }
+
     /// `weight`.
     pub fn weight(self) -> i32 {
         match self {
@@ -80,6 +104,15 @@ impl GossipContainer {
         }
         self.gossips.push((target, Vec::new()));
         &mut self.gossips.last_mut().expect("pushed").1
+    }
+
+    /// `entries.put`: the value as given, as saved data sets it.
+    pub fn put(&mut self, target: u64, kind: GossipType, value: i32) {
+        let e = self.get_or_create(target);
+        match e.iter_mut().find(|(k, _)| *k == kind) {
+            Some(old) => old.1 = value,
+            None => e.push((kind, value)),
+        }
     }
 
     /// The value of `kind` about `target`, 0 for none.

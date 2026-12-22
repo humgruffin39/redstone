@@ -407,12 +407,7 @@ impl Sim {
                     }
                 }
                 if let Some(d) = self.entity_villager_data(j) {
-                    let data = [
-                        ("type".to_string(), Nbt::String(format!("minecraft:{}", d.kind.name()))),
-                        ("profession".to_string(), Nbt::String(format!("minecraft:{}", d.profession.name()))),
-                        ("level".to_string(), Nbt::Int(d.level)),
-                    ];
-                    put("VillagerData", Nbt::Compound(data.into()));
+                    put("VillagerData", crate::mob::kinds::villager::villager_data_nbt(&d));
                 }
             }
             EntityKind::Minecart(c) => {

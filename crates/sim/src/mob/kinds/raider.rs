@@ -8,6 +8,7 @@ use crate::Sim;
 use crate::enchant::Rng;
 use crate::goal_basics;
 use crate::living::{DamageSource, Slot};
+use crate::mob::container::SimpleContainer;
 use crate::mob::goal::{Flags, Goal};
 use crate::mob::goals::{BreakDoorGoal, OpenDoorGoal};
 use crate::mob::sensing::{EntityFilter, Targeting, inflate};
@@ -39,6 +40,8 @@ pub struct RaiderExt {
     pub charging_crossbow: bool,
     /// `Vindicator.isJohnny`.
     pub johnny: bool,
+    /// `Pillager.inventory`, once saved data has filled it: nothing else does.
+    pub inventory: SimpleContainer,
     /// `SpellcasterIllager.spellCastingTickCount` and `currentSpell` (`IllagerSpell` id).
     pub spell_ticks: i32,
     pub spell: i32,

@@ -4,11 +4,13 @@
 //! Trading with a player is in `merchant`.
 
 mod behaviors;
+mod codec;
 mod gossip;
 mod profession;
 mod trades;
 
 pub use behaviors::*;
+pub(crate) use codec::{inventory_nbt, offers_nbt, villager_data_nbt};
 pub use gossip::{GossipContainer, GossipType};
 pub use profession::{Profession, VillagerData, VillagerType};
 pub use trades::{ItemCost, MerchantOffer};

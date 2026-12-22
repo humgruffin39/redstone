@@ -30,6 +30,8 @@ pub struct TraderExt {
     pub wander_target: Option<Pos>,
     /// `offers`: `None` until first asked for.
     pub offers: Option<Vec<crate::mob::kinds::villager::MerchantOffer>>,
+    /// `AbstractVillager.inventory`, once saved data has filled it: a trader picks nothing up.
+    pub inventory: crate::mob::container::SimpleContainer,
 }
 
 impl MobExt for TraderExt {

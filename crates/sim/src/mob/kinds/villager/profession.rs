@@ -158,6 +158,22 @@ impl VillagerType {
         }
     }
 
+    /// The type named `name` (`minecraft:` optional).
+    pub fn parse(name: &str) -> Option<VillagerType> {
+        let n = name.trim_start_matches("minecraft:");
+        [
+            VillagerType::Desert,
+            VillagerType::Jungle,
+            VillagerType::Plains,
+            VillagerType::Savanna,
+            VillagerType::Snow,
+            VillagerType::Swamp,
+            VillagerType::Taiga,
+        ]
+        .into_iter()
+        .find(|t| t.name() == n)
+    }
+
     /// `VillagerType.byBiome`: the type for biome `id`, plains for any other.
     pub fn by_biome(id: &str) -> VillagerType {
         match id.trim_start_matches("minecraft:") {

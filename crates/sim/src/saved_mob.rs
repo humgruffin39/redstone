@@ -4,6 +4,7 @@
 
 use crate::Sim;
 use crate::load::{Input, Map};
+use crate::mob::kinds::villager::{Profession, VillagerData, inventory_nbt, offers_nbt};
 use crate::mob::kinds::*;
 use crate::saved::{block_pos, flag};
 use rdk_core::nbt::Nbt;
@@ -150,20 +151,15 @@ plain! {
 /// when the entity has what they hold.
 const NOT_WRITTEN: &[(&str, &[&str])] = &[
     ("LivingEntity", &["current_impulse_context_reset_grace_time", "current_explosion_impact_pos", "Brain"]),
-    ("Allay", &["Inventory", "listener"]),
+    ("Allay", &["listener"]),
     ("EndCrystal", &["beam_target"]),
     ("Mannequin", &["profile", "hidden_layers", "main_hand", "pose", "description", "hide_description"]),
     ("Raider", &["RaidId"]),
     ("Warden", &["anger", "listener"]),
-    ("Pillager", &["Inventory"]),
     ("ArmorStand", &["Pose"]),
     ("AbstractArrow", &["SoundEvent"]),
     ("LargeFireball", &["Item"]),
     ("MinecartCommandBlock", &["TrackOutput", "LastOutput"]),
-    ("ZombieVillager", &["Offers", "Gossips"]),
-    ("AbstractVillager", &["Offers", "Inventory"]),
-    ("Villager", &["Gossips"]),
-    ("Piglin", &["Inventory"]),
     ("Interaction", &["attack", "interaction"]),
     ("FallingBlockEntity", &["TileEntityData"]),
     ("Display", &[
@@ -243,6 +239,7 @@ impl Sim {
         }
         if let Some(e) = self.mob_ext::<AllayExt>(j) {
             out.push(("DuplicationCooldown", Nbt::Long(e.duplication_cooldown)));
+            out.push(("Inventory", inventory_nbt(&e.inventory)));
         }
         if let Some(e) = self.mob_ext::<ArmadilloExt>(j) {
             out.push(("scute_time", Nbt::Int(e.scute_time)));
@@ -401,10 +398,25 @@ impl Sim {
                 let t = if e.villager_converting { e.villager_conversion_time } else { -1 };
                 out.push(("ConversionTime", Nbt::Int(t)));
                 out.extend(e.conversion_starter.map(|u| ("ConversionPlayer", self.saved_uuid(u))));
+                out.extend(e.trade_offers.as_ref().map(|o| ("Offers", offers_nbt(o))));
+                out.extend(e.gossips.as_ref().map(|g| ("Gossips", self.gossips_nbt(g))));
             }
         }
         if let Some(e) = self.mob_ext::<VillagerExt>(j) {
             out.push(("VillagerDataFinalized", flag(e.finalized)));
+            out.extend(e.offers.as_ref().map(|o| ("Offers", offers_nbt(o))));
+            out.push(("Gossips", self.gossips_nbt(&e.gossips)));
+            out.push(("Inventory", inventory_nbt(&e.inventory)));
+        }
+        if let Some(e) = self.mob_ext::<TraderExt>(j) {
+            out.extend(e.offers.as_ref().map(|o| ("Offers", offers_nbt(o))));
+            out.push(("Inventory", inventory_nbt(&e.inventory)));
+        }
+        if let Some(e) = self.mob_ext::<PiglinExt>(j).filter(|_| is("Piglin")) {
+            out.push(("Inventory", inventory_nbt(&e.inventory)));
+        }
+        if let Some(e) = self.mob_ext::<RaiderExt>(j).filter(|_| is("Pillager")) {
+            out.push(("Inventory", inventory_nbt(&e.inventory)));
         }
         out
     }
@@ -504,6 +516,8 @@ impl Sim {
             read.push("Owner");
         }
         self.read_looks(i, &input, &mut read);
+        self.read_conversion(i, &input, &mut read);
+        self.read_trader(i, &input, &mut read);
         read
     }
 
@@ -679,6 +693,100 @@ impl Sim {
         }
     }
 
+    /// `ConversionTracker.readAdditionalSaveData` of zombies and skeletons, with what they read
+    /// around it.
+    fn read_conversion(&mut self, i: usize, input: &Input, read: &mut Vec<&'static str>) {
+        if self.entity_is_class(i, "AbstractSkeleton") {
+            if self.entity_is_class(i, "Skeleton")
+                && let Some(e) = self.mob_ext_mut::<SkeletonExt>(i)
+            {
+                e.freezing_time = input.int_or("FreezingTime", 0);
+                e.stray_converting = false;
+                match input.int_or("StrayConversionTime", -1) {
+                    -1 => {}
+                    t => self.skeleton_start_freeze_conversion(i, t),
+                }
+                read.extend(["FreezingTime", "StrayConversionTime"]);
+            }
+            self.skeleton_reassess_weapon_goal(i);
+        }
+        if self.entity_is_class(i, "Zombie") {
+            self.zombie_set_can_break_doors(i, input.flag("CanBreakDoors"));
+            if let Some(e) = self.mob_ext_mut::<ZombieExt>(i) {
+                let t = input.int_or("DrownedConversionTime", -1);
+                e.in_water_time = input.int_or("InWaterTime", 0);
+                e.drowned_converting = t != -1;
+                if t != -1 {
+                    e.drowned_conversion_time = t;
+                }
+            }
+            read.extend(["CanBreakDoors", "DrownedConversionTime", "InWaterTime"]);
+        }
+    }
+
+    /// `readAdditionalSaveData` of `AbstractVillager`, `Villager` and `ZombieVillager`, and the
+    /// inventories of `InventoryCarrier`.
+    fn read_trader(&mut self, i: usize, input: &Input, read: &mut Vec<&'static str>) {
+        let size = match self.living(i).id.as_str() {
+            "minecraft:villager" | "minecraft:wandering_trader" | "minecraft:piglin" => 8,
+            "minecraft:pillager" => 5,
+            "minecraft:allay" => 1,
+            "minecraft:zombie_villager" => 0,
+            _ => return,
+        };
+        let offers = input.0.get("Offers").and_then(|v| self.offers_from_nbt(v));
+        let gossips = input.0.get("Gossips").and_then(|v| self.gossips_from_nbt(v));
+        if size > 0 {
+            read.push("Inventory");
+            if let Some(inventory) = self.inventory_from_nbt(input, size) {
+                if let Some(e) = self.mob_ext_mut::<VillagerExt>(i) {
+                    e.inventory = inventory;
+                } else if let Some(e) = self.mob_ext_mut::<TraderExt>(i) {
+                    e.inventory = inventory;
+                } else if let Some(e) = self.mob_ext_mut::<PiglinExt>(i) {
+                    e.inventory = inventory;
+                } else if let Some(e) = self.mob_ext_mut::<RaiderExt>(i) {
+                    e.inventory = inventory;
+                } else if let Some(e) = self.mob_ext_mut::<AllayExt>(i) {
+                    e.inventory = inventory;
+                }
+            }
+        }
+        if let Some(e) = self.mob_ext_mut::<TraderExt>(i) {
+            e.offers = offers;
+            read.push("Offers");
+        } else if self.mob_ext::<VillagerExt>(i).is_some() {
+            let data = self.villager_data_from_nbt(input, |_| VillagerData::default());
+            if let Some(e) = self.mob_ext_mut::<VillagerExt>(i) {
+                e.finalized |= data.is_some();
+                e.data = data.unwrap_or(e.data);
+                e.offers = offers;
+                e.gossips = gossips.unwrap_or_default();
+            }
+            read.extend(["Offers", "Gossips", "VillagerData", "VillagerDataFinalized"]);
+        } else if self.living(i).id == "minecraft:zombie_villager" {
+            // RANDOM: `initializeZombieVillagerData(this.random)`: `VILLAGER_PROFESSION.getRandom`.
+            let data = self.villager_data_from_nbt(input, |sim| VillagerData {
+                profession: Profession::ALL[sim.entities[i].random.next_int(15) as usize],
+                ..Default::default()
+            });
+            if let Some(e) = self.mob_ext_mut::<ZombieExt>(i) {
+                e.villager_data_finalized |= data.is_some();
+                e.villager_data = data.unwrap_or(e.villager_data);
+                e.trade_offers = offers;
+                e.gossips = gossips;
+                e.villager_converting = false;
+                e.villager_conversion_time = -1;
+            }
+            let time = input.int_or("ConversionTime", -1);
+            if time != -1 {
+                let player = input.0.get("ConversionPlayer").and_then(|v| self.entity_by_uuid(v));
+                self.zombie_villager_start_converting(i, player, time);
+            }
+            read.extend(["Offers", "Gossips", "VillagerData", "VillagerDataFinalized", "ConversionTime", "ConversionPlayer"]);
+        }
+    }
+
     /// `ItemStackWithSlot.CODEC`: the slot is an unsigned byte, 0 when missing.
     fn slotted(&self, v: &Nbt) -> Option<(usize, crate::world::Stack)> {
         let Nbt::Compound(m) = v else { return None };
@@ -729,7 +837,15 @@ mod tests {
             still_timeout:7,RabbitType:99,SkeletonTrap:1b,Strength:4,ChestedHorse:1b,
             Items:[{Slot:1b,id:"minecraft:stick",count:3},{Slot:14b,id:"minecraft:bone",count:1}],
             stew_effects:[{id:"minecraft:saturation",duration:7},{id:"minecraft:poison"}],
-            Trusted:[[I;1,2,3,4],[I;5,6,7,8]],Sleeping:1b,Sitting:1b,Crouching:1b,state:"scared",Age:23}"#;
+            Trusted:[[I;1,2,3,4],[I;5,6,7,8]],Sleeping:1b,Sitting:1b,Crouching:1b,state:"scared",Age:23,
+            Inventory:[{id:"minecraft:bread",count:5}],CanBreakDoors:1b,StrayConversionTime:200,ConversionTime:300,
+            ConversionPlayer:[I;1,2,3,5],VillagerDataFinalized:1b,DrownedConversionTime:40,
+            Gossips:[{Target:[I;1,2,3,4],Type:"trading",Value:90}],
+            Offers:{Recipes:[
+                {buy:{id:"minecraft:emerald",count:3},sell:{id:"minecraft:bread",count:2}},
+                {buy:{id:"minecraft:paper",count:9,components:{"minecraft:damage":1}},
+                 buyB:{id:"minecraft:book",count:1},sell:{id:"minecraft:emerald",count:1},uses:2,maxUses:12,
+                 rewardExp:0b,specialPrice:-1,demand:5,priceMultiplier:0.05f,xp:10}]}}"#;
         let Ok(Nbt::Compound(fields)) = from_snbt(fields) else { panic!("bad data") };
         // What a key holds in one type and not in another.
         let own = |id: &str, k: &str| {
@@ -770,7 +886,7 @@ mod tests {
             let mut again = sim.clone();
             let uid = again.load_entity(&Nbt::Compound(first.clone()), None).unwrap();
             let Nbt::Compound(second) = again.saved_entity(again.index_of(uid).unwrap()) else { panic!("{id}") };
-            for k in first.keys().chain(second.keys()).filter(|k| !matches!(k.as_str(), "id" | "VillagerData")) {
+            for k in first.keys().chain(second.keys()).filter(|k| *k != "id") {
                 assert_eq!(first.get(k), second.get(k), "{k} of {id}");
             }
         }
@@ -824,6 +940,62 @@ mod tests {
         let i = load(&mut sim, "{id:pig,variant:\"other:warm\",sound_variant:\"minecraft:odd\"}");
         assert_eq!(saved(&sim, i, "variant"), Some(Nbt::String("minecraft:temperate".into())));
         assert_eq!(saved(&sim, i, "sound_variant"), Some(Nbt::String("minecraft:classic".into())));
+    }
+
+    /// `ConversionTracker` and `ZombieVillager.startConverting` go on where they were.
+    #[test]
+    fn conversions_go_on() {
+        let mut sim = sim();
+        let water = sim.default_by_id("minecraft:water").unwrap();
+        for y in 1..4 {
+            for (x, z) in (-1..3).flat_map(|x| (-1..3).map(move |z| (x, z))) {
+                sim.put(Pos::new(x, y, z), water);
+            }
+        }
+        let types = |sim: &Sim| -> Vec<String> {
+            sim.entities.iter().filter(|e| e.alive).filter_map(|e| Some(sim.living_by_id(e.uid)?.id.clone())).collect()
+        };
+        // `InWaterTime` reaches 600, then the conversion takes 300 more; it ends below 0.
+        let tag = from_snbt("{id:zombie,NoGravity:1b,DrownedConversionTime:3,InWaterTime:600}").unwrap();
+        sim.load_entity(&tag, Some([0.5, 1.0, 0.5])).unwrap();
+        sim.run(3);
+        assert_eq!(types(&sim), ["minecraft:zombie"]);
+        sim.run(2);
+        assert_eq!(types(&sim), ["minecraft:drowned"]);
+        let tag = r#"{id:zombie_villager,ConversionTime:2,VillagerData:{type:"minecraft:snow",profession:"minecraft:mason",level:3},
+            Xp:80,active_effects:[{id:"minecraft:weakness",duration:900}]}"#;
+        let mut sim = self::sim();
+        let i = load(&mut sim, tag);
+        assert!(!sim.living(i).has_effect("minecraft:weakness"));
+        assert!(sim.living(i).has_effect("minecraft:strength"));
+        sim.run(4);
+        let v = sim.entities.iter().position(|e| e.alive).unwrap();
+        assert_eq!(sim.living(v).id, "minecraft:villager");
+        let want = r#"{type:"minecraft:snow",profession:"minecraft:mason",level:3}"#;
+        assert_eq!(saved(&sim, v, "VillagerData"), Some(from_snbt(want).unwrap()));
+        assert_eq!(saved(&sim, v, "Xp"), Some(Nbt::Int(80)));
+    }
+
+    /// `VillagerData.CODEC` fills in what is missing, and data at all makes it final; gossip is
+    /// put in as it is; `SimpleContainer.fromItemList` joins stacks.
+    #[test]
+    fn villagers_read_their_trade() {
+        let mut sim = sim();
+        let i = load(&mut sim, r#"{id:villager,VillagerData:{profession:"minecraft:cleric",level:-4}}"#);
+        let want = r#"{type:"minecraft:plains",profession:"minecraft:cleric",level:1}"#;
+        assert_eq!(saved(&sim, i, "VillagerData"), Some(from_snbt(want).unwrap()));
+        assert_eq!(saved(&sim, i, "VillagerDataFinalized"), Some(Nbt::Byte(1)));
+        assert_eq!(saved(&sim, i, "Offers"), None);
+        let i = load(&mut sim, "{id:villager}");
+        assert_eq!(saved(&sim, i, "VillagerDataFinalized"), Some(Nbt::Byte(0)));
+        let bread = r#"{id:"minecraft:bread",count:40}"#;
+        let i = load(&mut sim, &format!("{{id:villager,Inventory:[{bread},{bread}]}}"));
+        let want = r#"[{id:"minecraft:bread",count:64},{id:"minecraft:bread",count:16}]"#;
+        assert_eq!(saved(&sim, i, "Inventory"), Some(from_snbt(want).unwrap()));
+        // `mergeInt` never sees it: 90 is over the 25 `trading` may reach.
+        let i = load(&mut sim, r#"{id:villager,Gossips:[{Target:[I;9,9,9,9],Type:"trading",Value:90}]}"#);
+        let e = sim.villager_ext(i).unwrap().gossips.entries();
+        assert_eq!(e[0].2, 90);
     }
 
     /// The setters `readAdditionalSaveData` calls bring their goals and attributes with them.
