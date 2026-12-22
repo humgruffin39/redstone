@@ -148,3 +148,52 @@ fn it_is_never_bright_outside_where_time_is_fixed() {
     assert!(restricts(Dimension::Overworld));
     assert!(!restricts(Dimension::TheEnd));
 }
+
+/// `BaseFireBlock.inPortalDimension`: fire in an obsidian frame opens a portal in the overworld
+/// and the Nether, and only burns in the End.
+#[test]
+fn fire_opens_no_portal_in_the_end() {
+    for dimension in Dimension::ALL {
+        let mut sim = Sim::new(data(), rules(dimension));
+        let s = |text: &str| data().id_of(&BlockState::parse(text).unwrap()).unwrap();
+        for x in 0..4 {
+            for y in 70..75 {
+                if x == 0 || x == 3 || y == 70 || y == 74 {
+                    sim.put(Pos::new(x, y, 0), s("obsidian"));
+                }
+            }
+        }
+        sim.set(Pos::new(1, 71, 0), s("fire"));
+        let name = data().name(sim.get(Pos::new(1, 71, 0))).to_string();
+        assert_eq!(name.starts_with("nether_portal"), dimension != Dimension::TheEnd, "{dimension:?}: {name}");
+        assert!(dimension != Dimension::TheEnd || name.starts_with("fire"), "{name}");
+    }
+}
+
+/// `BaseFireBlock.isPortal`: a dispenser with flint and steel that faces up or down draws which
+/// way to look for a portal once there is a frame block beside the open air in front of it.
+#[test]
+fn a_dispenser_lighting_down_draws_a_portal_axis() {
+    let after = |dimension, facing: &str, beside: &str| {
+        let mut sim = Sim::new(data(), rules(dimension));
+        sim.seed(5);
+        let s = |text: &str| data().id_of(&BlockState::parse(text).unwrap()).unwrap();
+        let at = Pos::new(0, 80, 0);
+        let front = if facing == "down" { Pos::new(0, 79, 0) } else { Pos::new(1, 80, 0) };
+        sim.put(at, s(&format!("dispenser[facing={facing}]")));
+        sim.put(Pos::new(front.x, front.y, 1), s(beside));
+        let flint = r#"{Items:[{Slot:0b,id:"minecraft:flint_and_steel",count:1}]}"#;
+        sim.load_block_entity(at, rdk_core::nbt::from_snbt(flint).unwrap());
+        sim.set(Pos::new(0, 81, 0), s("redstone_block"));
+        sim.run(6);
+        sim.level_random()
+    };
+    let (over, end) = (Dimension::Overworld, Dimension::TheEnd);
+    let mut plain = after(over, "down", "stone");
+    plain.next_int(2);
+    assert_eq!(after(over, "down", "obsidian").next_long(), plain.next_long());
+    for (dimension, facing) in [(over, "east"), (end, "down")] {
+        let (mut frame, mut plain) = (after(dimension, facing, "obsidian"), after(dimension, facing, "stone"));
+        assert_eq!(frame.next_long(), plain.next_long(), "{dimension:?} {facing}");
+    }
+}

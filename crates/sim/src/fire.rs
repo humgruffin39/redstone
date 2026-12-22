@@ -4,6 +4,7 @@
 //! level's generator as the game does; rain puts it out and keeps it from spreading.
 
 use crate::Sim;
+use crate::dimension::Dimension;
 use crate::level::flag;
 use crate::vibration::{Context, GameEvent};
 use crate::world::Stack;
@@ -54,25 +55,39 @@ impl Sim {
         self.sturdy_at(pos.below(), Dir::Up) || Dir::ALL.iter().any(|&d| self.can_burn(self.get(pos.offset(d))))
     }
 
+    /// `BaseFireBlock.inPortalDimension`.
+    fn in_portal_dimension(&self) -> bool {
+        self.rules.dimension != Dimension::TheEnd
+    }
+
     /// `BaseFireBlock.canBePlacedAt`: open air where fire could stay or that a portal frame holds.
-    pub(crate) fn fire_can_be_placed(&self, pos: Pos) -> bool {
+    /// `level_facing` is whether `forwardDirection` is horizontal.
+    pub(crate) fn fire_can_be_placed(&mut self, pos: Pos, level_facing: bool) -> bool {
         if !self.is_air(self.get(pos)) {
             return false;
         }
         if self.fire_state(pos).is_some_and(|s| self.fire_can_survive(s, pos)) {
             return true;
         }
-        // `isPortal`: next to a frame block, and an empty frame around; which way it looks
-        // first does not change whether one is found.
-        Dir::ALL.iter().any(|&d| self.p.info(self.get(pos.offset(d))).has_tag("minecraft:nether_portal_frame"))
-            && self.find_empty_portal(pos, Axis::X).is_some()
+        // `isPortal`: next to a frame block, and an empty frame around.
+        let framed = |d: &Dir| self.p.info(self.get(pos.offset(*d))).has_tag("minecraft:nether_portal_frame");
+        if !self.in_portal_dimension() || !Dir::ALL.iter().any(framed) {
+            return false;
+        }
+        if !level_facing {
+            // RANDOM: `Direction.Plane.HORIZONTAL.getRandomAxis`. Which way it looks first does not
+            // change whether a frame is found.
+            self.random.next_int(2);
+        }
+        self.find_empty_portal(pos, Axis::X).is_some()
     }
 
     /// `BaseFireBlock.onPlace`, then `FireBlock.onPlace`'s tick of random delay.
     pub(crate) fn fire_on_place(&mut self, s: StateId, pos: Pos, old: StateId) {
         let fire = self.p.info(s).id == "minecraft:fire";
         if self.block(old) != self.block(s) {
-            if let Some(shape) = self.find_empty_portal(pos, Axis::X) {
+            let shape = if self.in_portal_dimension() { self.find_empty_portal(pos, Axis::X) } else { None };
+            if let Some(shape) = shape {
                 self.create_portal_blocks(&shape);
             } else if !self.fire_can_survive(s, pos) {
                 self.remove_block(pos, false);
@@ -249,7 +264,7 @@ impl Sim {
         // explosive block comes first.
         let done = if self.light_sulfur_cube_in(front) {
             true
-        } else if self.fire_can_be_placed(front) {
+        } else if self.fire_can_be_placed(front, facing.is_horizontal()) {
             match self.fire_state(front) {
                 Some(f) => self.set_block(front, f, flag::ALL),
                 None => false,

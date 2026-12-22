@@ -405,7 +405,7 @@ impl Sim {
             return UseResult::Success;
         }
         let at = pos.offset(face);
-        if !self.fire_can_be_placed(at) {
+        if !self.fire_can_be_placed(at, true) {
             return UseResult::Fail;
         }
         // RANDOM: the sound's pitch, `level.getRandom().nextFloat() * 0.4F + 0.8F`.
@@ -423,7 +423,7 @@ impl Sim {
         let s = self.get(pos);
         let light = self.can_light(s);
         let at = if light { pos } else { pos.offset(face) };
-        if !light && !self.fire_can_be_placed(at) {
+        if !light && !self.fire_can_be_placed(at, true) {
             return UseResult::Fail;
         }
         // RANDOM: the sound's pitch, `(random.nextFloat() - random.nextFloat()) * 0.2F + 1.0F`.
