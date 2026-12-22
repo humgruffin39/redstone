@@ -3,9 +3,9 @@
 //! `Animal.checkAnimalSpawnRules` and each type's own), and a mob's own `checkSpawnRules` and
 //! `checkSpawnObstruction`.
 //!
-//! The simulator is the overworld with one biome everywhere. Where a rule reads a biome tag, that
-//! biome answers ([`Sim::biome_is`]); sea level is the overworld's 63 and slime chunks follow the
-//! simulator's world seed.
+//! The simulator has one biome everywhere. Where a rule reads a biome tag, that biome answers
+//! ([`Sim::biome_is`]); the sea level and the light monsters spawn in are the dimension's
+//! ([`Sim::dimension_type`]), and slime chunks follow the simulator's world seed.
 
 use crate::Sim;
 use crate::entity::intersects;
