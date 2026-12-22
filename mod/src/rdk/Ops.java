@@ -71,6 +71,7 @@ final class Ops {
         String op = req.get("op").getAsString();
         if (op.equals("tick")) {
             Chunks.settle(Rdk.level());
+            Chunks.settleLight(Rdk.level());
             tick(req, done);
             return;
         }
@@ -204,6 +205,9 @@ final class Ops {
             Chunks.ensure(level, p);
             if (level.setBlock(p, s, flags)) {
                 changed++;
+                if (flags == SILENT) {
+                    Chunks.pasted(level, p);
+                }
             }
             if (b.size() > 4) {
                 loadBlockEntity(level, p, J.nbt(b.get(4).getAsString()));
@@ -280,7 +284,9 @@ final class Ops {
         BlockState air = Blocks.AIR.defaultBlockState();
         for (BlockPos p : BlockPos.betweenClosed(box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ())) {
             Chunks.ensure(level, p);
-            level.setBlock(p, air, SILENT);
+            if (level.setBlock(p, air, SILENT)) {
+                Chunks.pasted(level, p);
+            }
         }
         level.getBlockTicks().clearArea(box);
         level.getFluidTicks().clearArea(box);
