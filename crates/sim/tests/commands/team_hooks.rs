@@ -39,7 +39,8 @@ fn health(s: &Sim, uid: u64) -> f32 {
     s.living_by_id(uid).unwrap().health
 }
 
-/// The boat's `pushableBy`, and those of both minecarts' pushes.
+/// The boat's `pushableBy`, and that of a minecart fast enough to pick things up. A slow one
+/// pushes other minecarts without asking (`OldMinecartBehavior.pushAndPickupEntities`).
 #[test]
 fn vehicles_ask_whom_they_may_push() {
     for teamed in [false, true] {
@@ -62,7 +63,7 @@ fn vehicles_ask_whom_they_may_push() {
             ok(&mut s, "team join a @e[tag=t]");
         }
         s.run(2);
-        assert_eq!(result(&mut s, "data get entity @e[tag=t,limit=1] Motion[0] 1000000") == 0, teamed);
+        assert!(result(&mut s, "data get entity @e[tag=t,limit=1] Motion[0] 1000000") > 0, "{teamed}");
     }
 }
 

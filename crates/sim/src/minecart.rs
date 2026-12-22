@@ -908,7 +908,7 @@ impl Sim {
 
     /// `OldMinecartBehavior.pushAndPickupEntities`: a plain minecart moving fast enough picks up
     /// what it can carry (anything pushable but a player, an iron golem or a minecart, boats too)
-    /// and pushes the rest it touches; any other pushes only minecarts.
+    /// and pushes the rest it touches; any other pushes only minecarts, whatever their team.
     fn push_and_pickup_entities(&mut self, i: usize) {
         let b = self.entities[i].aabb();
         let r = 0.2f32 as f64;
@@ -935,7 +935,7 @@ impl Sim {
         let uid = self.entities[i].uid;
         let found = self.entities_in(&hitbox, |e| matches!(e.kind, EntityKind::Minecart(_)) && self.pushable(e));
         for j in found {
-            if j != i && self.entities[j].vehicle != Some(uid) && self.teams_push(i, j) {
+            if j != i && self.entities[j].vehicle != Some(uid) {
                 self.minecart_push(j, i);
             }
         }
