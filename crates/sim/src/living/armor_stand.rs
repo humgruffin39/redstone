@@ -139,8 +139,10 @@ impl Sim {
         if !incremental && !kill {
             return false;
         }
-        // Adventure mode is not modelled, so every player may build. `isCreativePlayer`: a
-        // creative player's hit takes it away, without its drops.
+        if src.causing.and_then(|u| self.index_of(u)).is_some_and(|p| !self.may_build(p)) {
+            return false;
+        }
+        // `isCreativePlayer`: a creative player's hit takes it away, without its drops.
         if src.causing.and_then(|u| self.index_of(u)).is_some_and(|p| self.is_player(p) && self.is_creative(p)) {
             self.armor_stand_kill(i);
             return true;

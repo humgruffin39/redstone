@@ -129,8 +129,8 @@ impl Sim {
             "BeehiveBlock" => self.beehive_use(pos, s, held),
             "CakeBlock" => self.cake_use(pos, s, held),
             "CampfireBlock" => self.campfire_use(pos, s, held),
-            // `CandleBlock.useItemOn`: an empty hand puts lit candles out (a survival player may build).
-            "CandleBlock" if held.is_none() && lit => {
+            // `CandleBlock.useItemOn`: an empty hand puts lit candles out.
+            "CandleBlock" if held.is_none() && lit && self.actor_may_build() => {
                 self.extinguish(pos, s);
                 self.player_event(GameEvent::BlockChange, pos, None);
                 ItemUse::Done(true)
@@ -241,7 +241,15 @@ impl Sim {
                 if !is(held, "minecraft:flint_and_steel") && !is(held, "minecraft:fire_charge") {
                     return ItemUse::TryEmptyHand;
                 }
-                if self.prime_tnt(pos, Some(self.actor_source())) {
+                // `TntBlock.prime`: in adventure mode the item must be able to break the TNT.
+                let lights = match (self.actor().filter(|&i| !self.may_build(i)), held) {
+                    (Some(_), Some(h)) => self.adventure_allows(h, "minecraft:can_break", pos),
+                    _ => true,
+                };
+                if lights && self.prime_tnt(pos, Some(self.actor_source())) {
+                    if let (Some(i), Some(h)) = (self.actor(), held) {
+                        self.award_used(i, &h.item);
+                    }
                     self.set_block(pos, self.air(), flag::ALL | flag::IMMEDIATE);
                     if is(held, "minecraft:flint_and_steel") {
                         self.hand_hurt(1);

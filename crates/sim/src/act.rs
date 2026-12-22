@@ -426,6 +426,9 @@ impl Sim {
                 self.player_event(GameEvent::BlockActivate, pos, None);
                 UseResult::Success
             }
+            Kind::Repeater | Kind::Comparator | Kind::Wire | Kind::DaylightDetector if !self.actor_may_build() => {
+                UseResult::Pass
+            }
             Kind::Repeater | Kind::Comparator => {
                 self.diode_use(s, pos);
                 UseResult::Success

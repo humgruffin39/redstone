@@ -1006,13 +1006,7 @@ impl Sim {
     fn player_predicate(&mut self, v: &Value, j: usize) -> bool {
         let Some(pl) = self.living(j).player.as_ref() else { return false };
         if let Some(modes) = v.get("gamemode").and_then(Value::as_array) {
-            let mode = if pl.spectator {
-                "spectator"
-            } else if pl.creative {
-                "creative"
-            } else {
-                "survival"
-            };
+            let mode = pl.game_mode();
             if !modes.iter().any(|m| m.as_str() == Some(mode)) {
                 return false;
             }

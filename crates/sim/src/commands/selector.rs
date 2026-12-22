@@ -615,14 +615,7 @@ impl Test {
             Test::YRot(min, max) => turned(sim.entity_y_rot(i), *min, *max),
             Test::Level(range) => sim.player_experience(e.uid).is_some_and(|x| range.holds(x.level)),
             Test::GameMode(mode, not) => sim.player_state(i).is_some_and(|p| {
-                let now = if p.spectator {
-                    "spectator"
-                } else if p.creative {
-                    "creative"
-                } else {
-                    "survival"
-                };
-                (now == mode) != *not
+                (p.game_mode() == mode) != *not
             }),
             Test::Team(name, not) => {
                 let team = sim.team_of(i).map_or("", |t| t.name.as_str());

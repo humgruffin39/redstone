@@ -918,8 +918,12 @@ impl Sim {
                 return true;
             }
         }
-        // `Cushion.isBreakingDeniedAtPosFor`; every player may build.
-        if matches!(a.kind, AttachedKind::Cushion { .. }) && self.by_player(by) && !self.border.contains_block(a.pos) {
+        // `Cushion.isBreakingDeniedFor` and `isBreakingDeniedAtPosFor`.
+        let builds = !matches!(by, Some(Source::Entity(u)) if self.index_of(u).is_some_and(|p| !self.may_build(p)));
+        if matches!(a.kind, AttachedKind::Cushion { .. })
+            && self.by_player(by)
+            && !(builds && self.border.contains_block(a.pos))
+        {
             return false;
         }
         self.attached_hurt_base(i, invulnerable, by)

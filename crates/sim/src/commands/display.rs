@@ -320,12 +320,9 @@ fn play_sound(sim: &mut Sim, c: &Context) -> Parsed<i32> {
 /// `GameModeCommand.setMode`.
 fn set_mode(sim: &mut Sim, c: &Context, players: &[u64]) -> Parsed<i32> {
     let mode = c.text("gamemode");
-    if mode == "adventure" {
-        return Err(CommandError::unsupported("the simulator has no adventure mode"));
-    }
     let mut count = 0;
     for &uid in players {
-        count += sim.set_game_mode(uid, mode == "creative", mode == "spectator") as i32;
+        count += sim.set_game_mode(uid, mode) as i32;
     }
     Ok(count)
 }
@@ -370,16 +367,17 @@ fn set_spawn(sim: &mut Sim, c: &Context, players: &[u64]) -> Parsed<i32> {
 impl Sim {
     /// `ServerPlayer.setGameMode` between survival, creative and spectator mode; false for the
     /// mode the player is in.
-    fn set_game_mode(&mut self, uid: u64, creative: bool, spectator: bool) -> bool {
+    fn set_game_mode(&mut self, uid: u64, mode: &str) -> bool {
         let Some(i) = self.find_entity(uid) else { return false };
         let Some(p) = self.living_mut(i).player.as_mut() else { return false };
-        if (p.creative, p.spectator) == (creative, spectator) {
+        if p.game_mode() == mode {
             return false;
         }
+        let (creative, spectator) = (mode == "creative", mode == "spectator");
         let was_spectator = p.spectator;
         // `GameType.updatePlayerAbilities`: a creative player goes on flying unless it is near
         // the ground.
-        (p.creative, p.spectator) = (creative, spectator);
+        (p.creative, p.spectator, p.adventure) = (creative, spectator, mode == "adventure");
         p.flying = spectator || creative && (p.flying || was_spectator);
         let flying = p.flying;
         if spectator {

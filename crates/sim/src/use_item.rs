@@ -296,7 +296,7 @@ impl Sim {
         }
         let (pos, beside) = (hit.pos, hit.pos.offset(hit.dir));
         // `Level.mayInteract`.
-        if !self.border.contains_block(pos) {
+        if !self.border.contains_block(pos) || !self.may_use_item_at(i, beside, hit.dir, held) {
             return UseResult::Fail;
         }
         if held.item == "minecraft:bucket" {
@@ -419,7 +419,7 @@ impl Sim {
         if !self.p.info(self.get(hit.pos)).is_a("LiquidBlock") {
             return UseResult::Pass;
         }
-        if !self.border.contains_block(hit.pos) {
+        if !self.border.contains_block(hit.pos) || !self.may_use_item_at(i, hit.pos, hit.dir, held) {
             return UseResult::Fail;
         }
         self.spawn_egg_mob(&kind, held, hit.pos, false, false)

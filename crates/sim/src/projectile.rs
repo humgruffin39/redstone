@@ -2174,9 +2174,11 @@ impl Sim {
     }
 
     /// `Projectile.mayBreak`: impact projectiles (`minecraft:impact_projectiles`) under
-    /// `projectiles_can_break_blocks`. With no owner, adventure mode would only stop it as the
-    /// server's default game mode, which the simulator takes to be survival.
-    pub(crate) fn projectile_may_break(&self, i: usize) -> bool {
+    /// `projectiles_can_break_blocks`. One whose owner is anything but a player outside adventure
+    /// mode breaks only what its `can_break` allows, which an arrow has from its item. With no
+    /// owner, adventure mode would only stop it as the server's default game mode, which the
+    /// simulator takes to be survival.
+    pub(crate) fn projectile_may_break(&mut self, i: usize, pos: Pos) -> bool {
         let impact = matches!(
             self.entities[i].kind,
             EntityKind::Arrow { .. }
@@ -2188,7 +2190,20 @@ impl Sim {
                 | EntityKind::WitherSkull { .. }
                 | EntityKind::WindCharge { .. }
         );
-        impact && self.game_rule("projectiles_can_break_blocks") != Some("false")
+        if !impact || self.game_rule("projectiles_can_break_blocks") == Some("false") {
+            return false;
+        }
+        match self.projectile_owner(i) {
+            Some(o) if self.player_state(o).is_none_or(|p| p.game_mode() == "adventure") => self.arrow_can_break(i, pos),
+            _ => true,
+        }
+    }
+
+    /// Whether the item arrow `i` was shot from can break the block at `pos` in adventure mode.
+    pub(crate) fn arrow_can_break(&mut self, i: usize, pos: Pos) -> bool {
+        let EntityKind::Arrow { stack, .. } = &self.entities[i].kind else { return false };
+        let stack = stack.clone();
+        self.adventure_allows(&stack, "minecraft:can_break", pos)
     }
 
     /// Whether `i` is an `AbstractArrow`, a trident among them.

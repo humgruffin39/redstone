@@ -125,7 +125,6 @@ impl Sim {
     /// `ServerPlayerGameMode.destroyBlock`. Returns false when it may not.
     pub fn player_destroy_block(&mut self, player: u64, pos: Pos) -> bool {
         let Some(i) = self.index_of(player).filter(|&i| self.is_player(i)) else { return false };
-        // `blockActionRestricted`.
         if self.is_spectator(i) {
             return false;
         }
@@ -135,7 +134,9 @@ impl Sim {
                 sim.debug_stick_choose(pos, stick);
                 return false;
             }
-            sim.can_destroy_block(tool.as_ref()) && sim.mine_with(pos, tool.as_ref())
+            sim.can_destroy_block(tool.as_ref())
+                && !sim.block_action_restricted(i, pos)
+                && sim.mine_with(pos, tool.as_ref())
         })
     }
 
@@ -175,7 +176,7 @@ impl Sim {
         if self.is_creative(i) {
             return self.player_destroy_block(player, pos);
         }
-        if self.is_spectator(i) {
+        if self.block_action_restricted(i, pos) {
             return false;
         }
         if let Some(d) = self.digging_mut(player) {

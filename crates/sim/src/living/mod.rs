@@ -24,7 +24,7 @@
 
 mod armor_stand;
 mod attributes;
-mod blocking;
+pub(crate) mod blocking;
 mod damage;
 mod effects;
 mod reward;

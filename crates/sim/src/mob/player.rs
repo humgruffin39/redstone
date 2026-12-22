@@ -9,6 +9,8 @@ use crate::entity::EntityKind;
 use crate::living::{DamageSource, Living, Slot};
 use crate::portal::Transition;
 use crate::world::Stack;
+use rdk_core::nbt::Nbt;
+use rdk_core::{Dir, Pos};
 
 /// What a player entity keeps beyond `LivingEntity`.
 #[derive(Clone, Debug, Default)]
@@ -19,6 +21,8 @@ pub struct PlayerState {
     pub operator: bool,
     /// Spectator mode.
     pub spectator: bool,
+    /// Adventure mode, in which it builds and breaks only what its item says.
+    pub adventure: bool,
     /// `abilities.flying` in creative mode; a spectator always flies.
     pub(crate) flying: bool,
     /// `isCrouching` (`isShiftKeyDown`).
@@ -128,11 +132,27 @@ pub struct PlayerInput {
     pub right: bool,
 }
 
+impl PlayerState {
+    /// `GameType.getName` of its game mode.
+    pub(crate) fn game_mode(&self) -> &'static str {
+        if self.spectator {
+            "spectator"
+        } else if self.creative {
+            "creative"
+        } else if self.adventure {
+            "adventure"
+        } else {
+            "survival"
+        }
+    }
+}
+
 /// Options for [`Sim::add_player`].
 #[derive(Clone, Debug, Default)]
 pub struct PlayerOptions {
     pub creative: bool,
     pub spectator: bool,
+    pub adventure: bool,
     /// Whether a creative player flies.
     pub flying: bool,
     pub crouching: bool,
@@ -171,6 +191,7 @@ impl Sim {
             creative: opts.creative,
             operator: false,
             spectator: opts.spectator,
+            adventure: opts.adventure,
             flying: opts.flying,
             crouching: opts.crouching,
             input: PlayerInput::default(),
@@ -264,6 +285,49 @@ impl Sim {
     /// `abilities.mayfly`: creative and spectator mode.
     pub(crate) fn may_fly(&self, i: usize) -> bool {
         self.is_creative(i) || self.is_spectator(i)
+    }
+
+    /// `abilities.mayBuild`: neither adventure nor spectator mode.
+    pub(crate) fn may_build(&self, i: usize) -> bool {
+        self.player_state(i).is_none_or(|p| !p.adventure && !p.spectator)
+    }
+
+    /// `ItemStack.canPlaceOnBlockInAdventureMode` or `canBreakBlockInAdventureMode`, by the
+    /// component `key`: whether any of its predicates takes the block at `pos`.
+    pub(crate) fn adventure_allows(&mut self, st: &Stack, key: &str, pos: Pos) -> bool {
+        let list = match crate::loot::component(st, key) {
+            Some(Nbt::List(l)) => l,
+            Some(one) => vec![one],
+            None => return false,
+        };
+        list.iter().any(|p| {
+            let Nbt::Compound(m) = p else { return false };
+            // `BlockPredicate.matches(BlockInWorld)` looks at no components.
+            let mut test = serde_json::Map::new();
+            for (k, v) in m {
+                match k.as_str() {
+                    "blocks" | "state" => test.insert(k.clone(), crate::living::blocking::nbt_json(v)),
+                    "nbt" => test.insert(k.clone(), rdk_core::nbt::to_snbt(v).into()),
+                    _ => None,
+                };
+            }
+            self.block_predicate_at(&test.into(), pos)
+        })
+    }
+
+    /// `Player.mayUseItemAt` for a player that looks at the side `face` of the block next to `pos`.
+    pub(crate) fn may_use_item_at(&mut self, i: usize, pos: Pos, face: Dir, st: &Stack) -> bool {
+        self.may_build(i) || self.adventure_allows(st, "minecraft:can_place_on", pos.offset(face.opposite()))
+    }
+
+    /// `Player.blockActionRestricted`: whether its game mode keeps player `i` from breaking the
+    /// block at `pos` with what it holds.
+    pub(crate) fn block_action_restricted(&mut self, i: usize, pos: Pos) -> bool {
+        if self.may_build(i) {
+            return false;
+        }
+        let held = self.living(i).item(Slot::MainHand).filter(|s| s.count > 0).cloned();
+        self.is_spectator(i) || !held.is_some_and(|st| self.adventure_allows(&st, "minecraft:can_break", pos))
     }
 
     /// `abilities.flying` of a player.

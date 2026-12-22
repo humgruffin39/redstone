@@ -54,7 +54,7 @@ const USED_BLOCKS: &[(&str, &str)] = &[
 
 /// The blocks whose `useItemOn` counts the item as used.
 const USING_BLOCKS: &[&str] = &[
-    "TntBlock", "BeehiveBlock", "ComposterBlock", "PumpkinBlock", "ChiseledBookShelfBlock",
+    "BeehiveBlock", "ComposterBlock", "PumpkinBlock", "ChiseledBookShelfBlock",
     "DecoratedPotBlock", "VaultBlock", "CakeBlock",
 ];
 

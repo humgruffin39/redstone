@@ -169,8 +169,10 @@ fn game_modes_change_what_a_player_can_do() {
     assert_eq!(count(&mut s, "@a[gamemode=survival]"), 1);
     assert_eq!(run(&mut s, "gamemode survival"), failed("permissions.requires.player"));
     assert_eq!(syntax(&mut s, "gamemode 1 @a"), "argument.gamemode.invalid: 1");
-    let (kind, _) = run(&mut s, "gamemode adventure @a").expect("not run");
-    assert_eq!(kind, ErrorKind::Unsupported);
+    assert_eq!(result(&mut s, "gamemode adventure @a"), 2);
+    assert_eq!((count(&mut s, "@a[gamemode=adventure]"), count(&mut s, "@a[gamemode=survival]")), (2, 0));
+    ok(&mut s, "gamemode survival Near");
+    ok(&mut s, "gamemode creative @a[name=!Near]");
 
     // A spectator leaves what it rides, flies, and goes on flying as a creative player in the air.
     ok(&mut s, "summon minecart 0.5 1 3.5");

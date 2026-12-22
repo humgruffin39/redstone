@@ -1229,6 +1229,7 @@ impl Sim {
             100.. => self.lectern_set_page(pos, id - 100),
             1 => self.lectern_set_page(pos, page - 1),
             2 => self.lectern_set_page(pos, page + 1),
+            3 if !self.may_build(i) => return false,
             3 => {
                 let book = self.lectern_take_book(pos);
                 self.block_entity_changed(pos);

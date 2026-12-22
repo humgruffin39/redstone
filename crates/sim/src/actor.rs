@@ -70,6 +70,11 @@ impl Sim {
         }
     }
 
+    /// `Player.mayBuild` of the acting player; the bench player always may.
+    pub(crate) fn actor_may_build(&self) -> bool {
+        self.actor().is_none_or(|i| self.may_build(i))
+    }
+
     /// `Player.canUseGameMasterBlocks` of the acting player.
     pub(crate) fn actor_game_master(&self) -> bool {
         match self.acting {
@@ -257,6 +262,10 @@ impl Sim {
         // The block's own reaction may have changed the stack.
         let Some(held) = self.hand_get() else { return UseResult::Pass };
         if self.player_on_cooldown(i, &held) {
+            return UseResult::Pass;
+        }
+        // `ItemStack.useOn`.
+        if !self.may_build(i) && !self.adventure_allows(&held, "minecraft:can_place_on", pos) {
             return UseResult::Pass;
         }
         let used = self.item_use_on(pos, &held, face, hit, facing);

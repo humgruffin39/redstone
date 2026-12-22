@@ -223,7 +223,7 @@ impl Sim {
             return ItemUse::Done(false);
         }
         let Some(h) = held else { return ItemUse::TryEmptyHand };
-        if self.sign_waxed(pos) || self.sign_taken(pos) {
+        if self.sign_waxed(pos) || self.sign_taken(pos) || !self.actor_may_build() {
             return ItemUse::TryEmptyHand;
         }
         let key = self.sign_side(pos, s, hit, look);
@@ -268,7 +268,7 @@ impl Sim {
         if self.sign_actions(pos, text.as_ref()) || self.sign_waxed(pos) {
             return true;
         }
-        if !self.sign_taken(pos) && editable(text.as_ref()) {
+        if !self.sign_taken(pos) && self.actor_may_build() && editable(text.as_ref()) {
             self.sign_open_editor(pos);
             return true;
         }

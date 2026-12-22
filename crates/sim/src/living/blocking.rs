@@ -48,7 +48,7 @@ fn num(v: &Value, k: &str, default: f32) -> f32 {
 }
 
 /// NBT as the JSON its codec reads.
-fn nbt_json(n: &rdk_core::nbt::Nbt) -> Value {
+pub(crate) fn nbt_json(n: &rdk_core::nbt::Nbt) -> Value {
     use rdk_core::nbt::Nbt;
     match n {
         Nbt::Byte(b) => Value::from(*b),

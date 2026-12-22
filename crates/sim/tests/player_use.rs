@@ -911,3 +911,74 @@ fn harvests_give_what_their_loot_tables_say() {
     assert_eq!(t.click(AT, Dir::Up), UseResult::Success);
     assert_eq!(given(&t), 4);
 }
+
+/// `Player.blockActionRestricted` and `ItemStack.useOn`: in adventure mode an item breaks and is
+/// used on only what its components name, and blocks a player sets by hand stay as they are.
+#[test]
+fn an_adventurer_touches_only_what_its_items_allow() {
+    let mut t = T::new(false);
+    t.sim.player_by_id_mut(t.player).unwrap().adventure = true;
+    let give = |t: &mut T, item: &str, components: &str| {
+        let st = Stack { components: Some(components.into()), ..t.stack(item, 5) };
+        t.sim.set_player_inventory_slot(t.player, 0, Some(st));
+    };
+    t.hold("stone", 5);
+    assert_eq!(t.click(FLOOR, Dir::Up), UseResult::Pass);
+    give(&mut t, "stone", "{\"minecraft:can_place_on\":{blocks:\"minecraft:dirt\"}}");
+    assert_eq!(t.click(FLOOR, Dir::Up), UseResult::Pass);
+    give(&mut t, "stone", "{\"minecraft:can_place_on\":[{blocks:\"minecraft:dirt\"},{blocks:\"#minecraft:base_stone_overworld\"}]}");
+    assert_eq!(t.click(FLOOR, Dir::Up), UseResult::Success);
+    assert_eq!(t.name(AT), "stone");
+    // Breaking: a bare hand and a plain tool cannot.
+    assert!(!t.sim.player_destroy_block(t.player, AT));
+    t.hold("diamond_pickaxe", 1);
+    assert!(!t.sim.player_destroy_block(t.player, AT));
+    give(&mut t, "stick", "{\"minecraft:can_break\":{blocks:\"minecraft:stone\"}}");
+    assert!(t.sim.player_destroy_block(t.player, AT));
+    assert_eq!(t.name(AT), "air");
+    // The predicate asks for the state too.
+    let slab = "{\"minecraft:can_break\":{blocks:\"minecraft:oak_slab\",state:{type:\"top\"}}}";
+    give(&mut t, "stick", slab);
+    t.put(AT, "oak_slab[type=bottom,waterlogged=false]");
+    assert!(!t.sim.player_destroy_block(t.player, AT));
+    t.put(AT, "oak_slab[type=top,waterlogged=false]");
+    assert!(t.sim.player_destroy_block(t.player, AT));
+    // Redstone set by hand; a lever may still be pulled.
+    t.sim.set_player_inventory_slot(t.player, 0, None);
+    for (block, prop) in [
+        ("repeater[delay=1,facing=north,locked=false,powered=false]", "delay"),
+        ("comparator[facing=north,mode=compare,powered=false]", "mode"),
+        ("daylight_detector[inverted=false,power=0]", "inverted"),
+        ("candle[candles=1,lit=true,waterlogged=false]", "lit"),
+    ] {
+        t.put(AT, block);
+        let before = t.prop(AT, prop);
+        t.click(AT, Dir::Up);
+        assert_eq!(t.prop(AT, prop), before, "{block}");
+        t.sim.player_by_id_mut(t.player).unwrap().adventure = false;
+        t.click(AT, Dir::Up);
+        assert_ne!(t.prop(AT, prop), before, "{block}");
+        t.sim.player_by_id_mut(t.player).unwrap().adventure = true;
+    }
+    t.put(AT, "lever[face=floor,facing=north,powered=false]");
+    assert_eq!(t.click(AT, Dir::Up), UseResult::Success);
+    // `TntBlock.prime`: the click is used, and nothing is lit.
+    t.put(AT, "tnt[unstable=false]");
+    t.hold("flint_and_steel", 1);
+    assert_eq!(t.click(AT, Dir::Up), UseResult::Success);
+    assert_eq!((t.name(AT).as_str(), t.entities(|k| matches!(k, EntityKind::PrimedTnt { .. }))), ("tnt", 0));
+}
+
+/// `CushionItem.recalculateContextForSpecialCollisionShapes`: the eye is followed to the collision
+/// shape, so a click on the inside of a cauldron counts as one on its bottom.
+#[test]
+fn a_cushion_aimed_into_a_cauldron_lies_on_its_bottom() {
+    let mut t = T::new(false);
+    t.put(AT, "cauldron");
+    let y = AT.y as f64 + 0.25;
+    let held = Some(t.stack("white_cushion", 2));
+    let above = t.sim.add_player([2.5, 3.0, 0.5], &PlayerOptions { main_hand: held, ..Default::default() });
+    let used = t.sim.player_use_item_on(above, Slot::MainHand, AT, Dir::North, [2.5, y, 0.5]);
+    let at: Vec<_> = t.sim.entities().iter().filter(|e| matches!(e.kind, EntityKind::Attached(_))).map(|e| e.pos).collect();
+    assert_eq!((used, at), (UseResult::Success, vec![[2.5, y, 0.5]]));
+}

@@ -46,20 +46,20 @@ impl Sim {
             // `SpeleothemBlock`: a trident flying faster than 0.6 breaks a pointed dripstone.
             "SpeleothemBlock" => {
                 let fast = crate::entity::len_sqr(self.entities[i].vel).sqrt() > 0.6;
-                if self.may_interact(i, pos) && self.projectile_may_break(i) && self.is_trident(i) && fast {
+                if self.may_interact(i, pos) && self.projectile_may_break(i, pos) && self.is_trident(i) && fast {
                     self.destroy_block(pos, true, UPDATE_LIMIT);
                 }
             }
             "BigDripleafBlock" => self.set_tilt_and_schedule(s, pos, "full"),
             "DecoratedPotBlock" => {
-                if self.may_interact(i, pos) && self.projectile_may_break(i) {
+                if self.may_interact(i, pos) && self.projectile_may_break(i, pos) {
                     let cracked = self.p.data.with(s, "cracked", "true");
                     self.set_block(pos, cracked, flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS | flag::INVISIBLE);
                     self.destroy_block(pos, true, UPDATE_LIMIT);
                 }
             }
             "ChorusFlowerBlock" => {
-                if self.may_interact(i, pos) && self.projectile_may_break(i) {
+                if self.may_interact(i, pos) && self.projectile_may_break(i, pos) {
                     self.destroy_block(pos, true, UPDATE_LIMIT);
                 }
             }
@@ -101,6 +101,10 @@ impl Sim {
     /// `TntBlock.prime` when burning projectile `i` hits TNT, lit for its owner.
     pub(crate) fn prime_tnt_by_projectile(&mut self, i: usize, pos: Pos) -> bool {
         let owner = self.projectile_owner(i).filter(|&o| self.is_living(o)).map(|o| self.entities[o].uid);
+        let adventure = self.projectile_owner(i).and_then(|o| self.player_state(o)).is_some_and(|p| p.game_mode() == "adventure");
+        if adventure && !self.arrow_can_break(i, pos) {
+            return false;
+        }
         self.prime_tnt(pos, owner.map(crate::vibration::Source::Entity))
     }
 
