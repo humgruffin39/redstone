@@ -314,7 +314,6 @@ impl TransportItemsBetweenContainers {
         let r = h.div_euclid(16) + 1;
         let mut best: Option<Target> = None;
         let mut closest = f32::MAX as f64;
-        let mut ties = false;
         for z in cz - r..=cz + r {
             for x in cx - r..=cx + r {
                 for p in sim.bes.in_chunk(x, z) {
@@ -322,25 +321,14 @@ impl TransportItemsBetweenContainers {
                         continue;
                     }
                     let d = dist_to_center_sqr(p, at);
-                    if d == closest {
-                        ties = true;
-                    }
                     if d < closest
                         && let Some(t) = self.target_valid_to_pick(sim, me, p, &visited, &unreachable, &area)
                     {
                         best = Some(t);
                         closest = d;
-                        ties = false;
                     }
                 }
             }
-        }
-        if ties && best.is_some() {
-            sim.note(
-                bp,
-                "a copper golem picks between chests equally near in the order their chunk holds them, \
-                 which here is the order they were made",
-            );
         }
         best
     }
