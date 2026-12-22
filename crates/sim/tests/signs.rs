@@ -197,9 +197,10 @@ fn only_root_click_actions_handle_an_unwaxed_sign() {
 /// `executeClickCommandsIfPresent`: every line's command, from the middle of the sign.
 #[test]
 fn a_click_runs_the_commands_of_the_side_faced() {
-    for allowed in [true, false] {
+    // `getBooleanOr` takes the low byte of any number.
+    for (allowed, tag) in [(true, "true"), (true, "1"), (false, "256"), (false, "false")] {
         let text = format!(
-            r#"{{allow_op_features:{allowed},is_waxed:true,front_text:{{messages:[
+            r#"{{allow_op_features:{tag},is_waxed:true,front_text:{{messages:[
             {{text:"a",click_event:{{action:"run_command",command:"/setblock ~ ~2 ~ stone"}}}},"",
             {{text:"b",click_event:{{action:"run_command",command:"setblock ~1 ~-.5 ~ gold_block"}}}},""]}}}}"#
         );

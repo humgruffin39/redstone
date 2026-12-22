@@ -36,10 +36,7 @@ impl Sim {
     }
 
     fn command_flag(&self, pos: Pos, key: &str) -> bool {
-        match self.be_tag(pos, key) {
-            Some(Nbt::Byte(b)) => b != 0,
-            _ => false,
-        }
+        self.be_tag(pos, key).is_some_and(|v| crate::sign::nbt_flag(&v))
     }
 
     /// Sets a field of the block entity's tag. A block entity made in the world has no tag yet;

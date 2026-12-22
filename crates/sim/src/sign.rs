@@ -15,6 +15,24 @@ use rdk_core::nbt::{Nbt, from_snbt, path};
 use rdk_core::{Dir, Pos};
 use std::collections::HashMap;
 
+/// `TagValueInput.getBooleanOr` reads the low byte of any numeric tag.
+pub(crate) fn nbt_flag(v: &Nbt) -> bool {
+    let byte_of_float = |v: f64| {
+        let i = v as i32;
+        (if v < f64::from(i) { i.wrapping_sub(1) } else { i }) as i8
+    };
+    let byte = match v {
+        Nbt::Byte(v) => *v,
+        Nbt::Short(v) => *v as i8,
+        Nbt::Int(v) => *v as i8,
+        Nbt::Long(v) => *v as i8,
+        Nbt::Float(v) => byte_of_float(f64::from(*v)),
+        Nbt::Double(v) => byte_of_float(*v),
+        _ => 0,
+    };
+    byte != 0
+}
+
 /// SignText.CODEC requires four lines. A missing or invalid side reads as SignText.EMPTY.
 fn messages(text: Option<&Nbt>) -> &[Nbt] {
     match text.and_then(|t| path(t, &["messages"])) {
@@ -156,22 +174,8 @@ impl Sim {
         if wrap_degrees(player_yaw - rotation).abs() <= 90.0 { "front_text" } else { "back_text" }
     }
 
-    /// `TagValueInput.getBooleanOr` reads the low byte of any numeric tag.
     fn sign_waxed(&self, pos: Pos) -> bool {
-        let byte_of_float = |v: f64| {
-            let i = v as i32;
-            (if v < f64::from(i) { i.wrapping_sub(1) } else { i }) as i8
-        };
-        let byte = match self.be_tag(pos, "is_waxed") {
-            Some(Nbt::Byte(v)) => v,
-            Some(Nbt::Short(v)) => v as i8,
-            Some(Nbt::Int(v)) => v as i8,
-            Some(Nbt::Long(v)) => v as i8,
-            Some(Nbt::Float(v)) => byte_of_float(f64::from(v)),
-            Some(Nbt::Double(v)) => byte_of_float(v),
-            _ => 0,
-        };
-        byte != 0
+        self.be_tag(pos, "is_waxed").is_some_and(|v| nbt_flag(&v))
     }
 
     /// SignBlockEntity.canExecuteClickCommands blocks chaining only for a waxed run command.
@@ -187,7 +191,7 @@ impl Sim {
     /// are disabled. The simulator opens no dialogues and calls no plugins.
     fn sign_actions(&mut self, pos: Pos, text: Option<&Nbt>) -> bool {
         let mut consumed = false;
-        let allowed = matches!(self.be_tag(pos, "allow_op_features"), Some(Nbt::Byte(b)) if b != 0);
+        let allowed = self.be_tag(pos, "allow_op_features").is_some_and(|v| nbt_flag(&v));
         for line in messages(text) {
             let note = match action(&line) {
                 Some("run_command") => {
@@ -288,7 +292,7 @@ impl Sim {
             let hanging = self.p.info(self.get(pos)).has_tag("minecraft:all_hanging_signs");
             let id = if hanging { "minecraft:hanging_sign" } else { "minecraft:sign" };
             if matches!(path(data, &["id"]), Some(Nbt::String(s)) if s == id)
-                && matches!(path(data, &["allow_op_features"]), Some(Nbt::Byte(b)) if *b != 0)
+                && path(data, &["allow_op_features"]).is_some_and(nbt_flag)
             {
                 self.set_be_tag(pos, "allow_op_features", Some(Nbt::Byte(1)));
             }

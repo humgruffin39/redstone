@@ -220,6 +220,19 @@ fn shoulder(t: &mut T, owner: u64) {
     panic!("it never landed");
 }
 
+/// `ServerPlayer.setGameMode`: a player that becomes a spectator lets its parrots off.
+#[test]
+fn a_parrot_leaves_the_shoulder_of_a_new_spectator() {
+    let mut t = T::new();
+    let owner = t.sim.add_player([0.5, 1.0, 0.5], &PlayerOptions::default());
+    t.sim.run(1);
+    shoulder(&mut t, owner);
+    t.sim.run(25);
+    assert_eq!(t.sim.parrots_on_shoulders(owner), 1);
+    t.sim.run_command(rdk_core::Pos::new(0, 1, 0), "gamemode spectator @a");
+    assert_eq!(t.sim.parrots_on_shoulders(owner), 0);
+}
+
 /// `ServerPlayer.removeEntitiesOnShoulder`: hurt within 20 ticks of its landing the player keeps
 /// the parrot; later it is off, at `y + 0.7F`, as it was.
 #[test]
