@@ -177,6 +177,7 @@ impl Sim {
         l.y_head_rot = opts.y_rot;
         l.y_body_rot = opts.y_rot;
         let i = self.add_entity(EntityKind::Living(Box::new(l)), at, [0.0; 3]);
+        self.player_rests(i);
         self.entities[i].uid
     }
 
@@ -194,7 +195,8 @@ impl Sim {
         crate::living::input_vector([way(k.left, k.right), 0.0, way(k.forward, k.backward)], 1.0, self.living(i).y_rot)
     }
 
-    /// Moves a player to `at`, as its client would.
+    /// Puts a player at `at`, however far that is. [`Sim::walk_player`] moves it there as its
+    /// client would.
     pub fn move_player(&mut self, uid: u64, at: [f64; 3]) {
         if let Some(i) = self.index_of(uid) {
             let was = self.entities[i].pos;
@@ -204,6 +206,7 @@ impl Sim {
                     p.known_movement[k] += at[k] - was[k];
                 }
             }
+            self.player_rests(i);
         }
     }
 
@@ -312,6 +315,7 @@ impl Sim {
             l.y_rot = y_rot;
             l.x_rot = x_rot;
             l.y_head_rot = head;
+            self.player_rests(i);
         }
     }
 

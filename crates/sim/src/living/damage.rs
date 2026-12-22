@@ -658,6 +658,8 @@ impl Sim {
     /// `LivingEntity.causeFallDamage`.
     pub(crate) fn living_cause_fall_damage(&mut self, i: usize, fall: f64, modifier: f32, src: &DamageSource) -> bool {
         let id = self.living(i).id.clone();
+        let landed = fall;
+        let fall = self.impulse_fall(i, fall);
         // `Entity.causeFallDamage`: the passengers fall too.
         if !type_in_tag(&id, "minecraft:fall_damage_immune") {
             self.propagate_fall(i, fall, modifier, src);
@@ -665,12 +667,13 @@ impl Sim {
         let dmg = self.calculate_fall_damage(i, fall, modifier);
         let hurt = dmg > 0;
         if hurt {
+            self.reset_impulse(i);
             // The fall sounds and `playBlockFallSound` draw nothing.
             self.hurt_with(i, src, dmg as f32);
         }
         if self.is_mob(i) {
             let kind = self.mob_kind(i);
-            kind.after_cause_fall_damage(self, i, fall);
+            kind.after_cause_fall_damage(self, i, landed);
         }
         hurt
     }

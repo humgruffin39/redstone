@@ -1035,7 +1035,7 @@ impl Sim {
 
     /// `CollisionGetter.clipIncludingBorder`: `clip_hit`, but a ray from inside the world border
     /// ends there.
-    fn clip_including_border(&self, from: [f64; 3], to: [f64; 3], ctx: &CollCtx) -> BlockHit {
+    pub(crate) fn clip_including_border(&self, from: [f64; 3], to: [f64; 3], ctx: &CollCtx) -> BlockHit {
         let hit = self.clip_hit(from, to, ctx);
         if !self.border.contains(from[0], from[2]) || self.border.contains(hit.loc[0], hit.loc[2]) {
             return hit;

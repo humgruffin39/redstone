@@ -191,7 +191,7 @@ impl Sim {
         if let Some(slot) = crate::mob::equipment::equippable_slot(&held.item).filter(|_| swappable(&held.item)) {
             return self.swap_with_equipment(i, hand, held, slot);
         }
-        if self.item_component(held, "minecraft:blocks_attacks").is_some() {
+        if self.item_component(held, "minecraft:blocks_attacks").is_some() || self.is_kinetic_weapon(held) {
             self.mob_start_using_item(i, hand);
             return UseResult::Consume;
         }

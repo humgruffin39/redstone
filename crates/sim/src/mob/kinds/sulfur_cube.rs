@@ -216,6 +216,11 @@ impl Sim {
         s.explosion.is_some() && s.fuse < 0 && self.is_alive(i)
     }
 
+    /// `SulfurCube.isPrimed` of any entity.
+    pub(crate) fn sulfur_is_primed(&self, i: usize) -> bool {
+        self.is_living(i) && self.living(i).id == "minecraft:sulfur_cube" && self.is_mob(i) && self.cube(i).sulfur.fuse >= 0
+    }
+
     /// `primeTime(imminent)`: lights its fuse, a short one drawn by chance when an explosion did
     /// it, and nothing hurts it from then on. Returns whether it was lit.
     fn sulfur_prime(&mut self, i: usize, imminent: bool) -> bool {

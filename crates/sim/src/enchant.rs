@@ -1251,6 +1251,11 @@ impl Sim {
                 let d = [v[0] * scale[0] * mag, v[1] * scale[1] * mag, v[2] * scale[2] * mag];
                 let vel = &mut self.entities[target].vel;
                 *vel = [vel[0] + d[0], vel[1] + d[1], vel[2] + d[2]];
+                // `applyPostImpulseGraceTime(10)`.
+                if self.is_living(target) {
+                    let l = self.living_mut(target);
+                    l.impulse_grace = l.impulse_grace.max(10);
+                }
             }
             other => self.note(at, format!("the enchantment effect {other} is not copied")),
         }

@@ -119,7 +119,7 @@ pub struct Entity {
     pub(crate) fire: i32,
     pub(crate) health: i32,
     /// `fallDistance`.
-    pub(crate) fall_distance: f64,
+    pub fall_distance: f64,
     /// `pistonDeltas` and the game time they were for.
     piston_deltas: [f64; 3],
     piston_time: u64,
@@ -1136,10 +1136,10 @@ impl Sim {
         let z_hit = (delta[2] - movement[2]).abs() >= 1.0e-5f32 as f64;
         let moved_vertically = delta[1].abs() > 0.0;
         self.entities[i].horizontal_collision = x_hit || z_hit;
-        // `isLocalInstanceAuthoritative`: the server is the authority for every entity but one a
-        // player steers, so this runs even when the move was flat: a sideways push lifts an item
+        // `isLocalInstanceAuthoritative`: the server is the authority for every entity but a
+        // player and what one steers, so this runs even when the move was flat: a sideways push lifts an item
         // off the ground for that tick.
-        let steered = self.controlling_player(i).is_some();
+        let steered = self.is_player(i) || self.controlling_player(i).is_some();
         if moved_vertically || !steered {
             let vertical = delta[1] != movement[1];
             let below = vertical && delta[1] < 0.0;
@@ -1191,7 +1191,7 @@ impl Sim {
 
     /// `Entity.checkFallDamage`: falling adds up until the entity lands on `on`, which then
     /// feels the fall.
-    fn check_fall_damage(&mut self, i: usize, dy: f64, on: StateId, at: Pos) {
+    pub(crate) fn check_fall_damage(&mut self, i: usize, dy: f64, on: StateId, at: Pos) {
         // A mob type that overrides `checkFallDamage` with nothing (ghasts) never falls; a
         // strider in lava forgets its fall.
         if self.is_mob(i) {

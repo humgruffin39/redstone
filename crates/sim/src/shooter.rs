@@ -443,6 +443,9 @@ impl Sim {
         self.set_entity_pos(o, to);
         self.entities[o].vel = [0.0; 3];
         self.entities[o].fall_distance = 0.0;
+        if self.is_living(o) {
+            self.reset_impulse(o);
+        }
         if self.is_player(o) {
             self.hurt_with(o, &DamageSource::of("minecraft:ender_pearl"), 5.0);
         }

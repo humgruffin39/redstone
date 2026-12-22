@@ -228,6 +228,7 @@ impl Sim {
                 let uid = self.entities[i].uid;
                 self.game_event(GameEvent::Teleport, old, Context::of(Some(Source::Entity(uid)), None));
                 self.entities[i].fall_distance = 0.0;
+                self.reset_impulse(i);
                 return true;
             }
         }

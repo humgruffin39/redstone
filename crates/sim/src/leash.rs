@@ -386,6 +386,20 @@ impl Sim {
         }
     }
 
+    /// `getKnownSpeed`: as `getKnownMovement`, but by how far an entity went rather than its speed.
+    pub(crate) fn known_speed(&self, i: usize) -> V {
+        if self.is_player(i) {
+            return match self.entities[i].vehicle.and_then(|u| self.index_of(u)) {
+                Some(v) if self.controlling_player(v) != Some(i) => self.known_speed(v),
+                _ => self.known_movement(i),
+            };
+        }
+        match self.controlling_player(i) {
+            Some(_) if self.is_alive(i) => self.known_movement(i),
+            _ => self.entities[i].last_known_speed,
+        }
+    }
+
     // Players.
 
     /// `Entity.interact`: what a click does to any entity, before its own reaction: a sneaking

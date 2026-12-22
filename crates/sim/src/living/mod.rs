@@ -194,6 +194,12 @@ pub struct Living {
     /// `arrowCount`, `removeArrowTime`, `stingerCount`, `removeStingerTime`.
     pub arrows: i32,
     remove_arrow_time: i32,
+    /// `currentImpulseImpactPos` and `currentImpulseContextResetGraceTime`: the place falls
+    /// count from after a smash or a wind charge, and the ticks it is kept for at least.
+    pub(crate) impulse_pos: Option<[f64; 3]>,
+    pub(crate) impulse_grace: i32,
+    /// `recentKineticEnemies`: what a spear held out has hit, and at which game time.
+    pub(crate) recent_kinetic: Option<Vec<(u64, i64)>>,
     pub stingers: i32,
     remove_stinger_time: i32,
     /// `NoGravity`, `Invulnerable` (permanent) and `Silent`.
@@ -327,6 +333,9 @@ impl Living {
             last_climbable: None,
             arrows: 0,
             remove_arrow_time: 0,
+            impulse_pos: None,
+            impulse_grace: 0,
+            recent_kinetic: None,
             stingers: 0,
             remove_stinger_time: 0,
             no_gravity: false,

@@ -489,6 +489,7 @@ impl Sim {
         if let Some(w) = &weapon {
             dmg = self.enchant_modify_damage(w, j, &src, dmg);
         }
+        dmg += self.attack_damage_bonus(i, j, weapon.as_ref(), &src);
         let hurt = if self.is_living(j) { self.living_hurt(j, &src, dmg) } else { self.hurt_with(j, &src, dmg) };
         if hurt {
             // `causeExtraKnockback(target, getKnockback(target, source), ...)`.
@@ -504,11 +505,7 @@ impl Sim {
                 v[0] *= 0.6;
                 v[2] *= 0.6;
             }
-            // `weaponItem.hurtEnemy`: only the mace's own does anything.
-            if weapon.as_ref().is_some_and(|w| w.item == "minecraft:mace") && self.entities[i].fall_distance > 1.5 {
-                let p = self.entities[i].block_pos();
-                self.note(p, "a falling mob's mace smash is not copied");
-            }
+            self.weapon_hurt_enemy(i, j, weapon.as_ref());
             self.ench_post_attack_effects(j, &src);
             let target_uid = self.entities[j].uid;
             let ticks = self.entities[i].ticks;
@@ -538,6 +535,7 @@ impl Sim {
         let kind = match own {
             Some(k) => k,
             None if weapon.is_some_and(|w| w.item == "minecraft:mace") && self.entities[i].fall_distance > 1.5 => "minecraft:mace_smash",
+            None if weapon.is_some_and(|w| super::melee::is_spear(&w.item)) => "minecraft:spear",
             None if self.is_player(i) => "minecraft:player_attack",
             None => "minecraft:mob_attack",
         };

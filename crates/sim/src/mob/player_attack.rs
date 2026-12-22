@@ -53,12 +53,20 @@ impl Sim {
         ((ticker as f32 + a) / self.attack_strength_delay(i)).clamp(0.0, 1.0)
     }
 
+    /// `Player.resetOnlyAttackStrengthTicker`.
+    pub(crate) fn reset_attack_strength(&mut self, i: usize) {
+        if let Some(p) = self.living_mut(i).player.as_mut() {
+            p.attack_strength_ticker = 0;
+        }
+    }
+
     /// `Player.cannotAttackWithItem(item, tolerance)`: the item's `minimum_attack_charge` not
     /// reached even with `tolerance` more ticks.
-    fn cannot_attack_with_item(&self, i: usize, tolerance: i32) -> bool {
+    pub(crate) fn cannot_attack_with_item(&self, i: usize, tolerance: i32) -> bool {
         let Some(st) = self.living(i).item(Slot::MainHand).cloned().filter(|s| s.count > 0) else { return false };
-        let required =
-            self.item_component(&st, "minecraft:minimum_attack_charge").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+        let own = self.item_component(&st, "minecraft:minimum_attack_charge").and_then(|v| v.as_f64());
+        // `Item.Properties.spear` asks for a full charge.
+        let required = own.unwrap_or(if super::melee::is_spear(&st.item) { 1.0 } else { 0.0 }) as f32;
         let ticker = self.player_state(i).map_or(0, |p| p.attack_strength_ticker);
         let optimistic = (ticker + tolerance) as f32 / self.attack_strength_delay(i);
         required > 0.0 && optimistic < required
@@ -75,10 +83,9 @@ impl Sim {
         }
         let main = self.living(i).item(Slot::MainHand).cloned().filter(|s| s.count > 0);
         let mut attacked = false;
-        if self.border.contains_block(self.entities[j].block_pos()) && self.player_in_attack_range(i, j) {
-            if main.as_ref().is_some_and(|m| self.item_component(m, "minecraft:piercing_weapon").is_some()) {
-                let p = self.entities[i].block_pos();
-                self.note(p, "a spear's thrust is not simulated");
+        if self.border.contains_block(self.entities[j].block_pos()) && self.within_attack_range(i, main.as_ref(), &self.entities[j].aabb(), 3.0) {
+            if main.as_ref().is_some_and(|m| self.piercing_weapon(m).is_some()) {
+                // A spear hits only by its thrust: see [`Sim::player_stab`].
             } else if matches!(self.entities[j].kind, EntityKind::Item { .. } | EntityKind::ExperienceOrb { .. }) {
                 // The game disconnects a client that attacks these.
             } else if !self.cannot_attack_with_item(i, 5) {
@@ -93,18 +100,6 @@ impl Sim {
             p.attack_strength_ticker = 0;
         }
         attacked
-    }
-
-    /// `Player.isWithinAttackRange(mainHand, box, 3.0)` with `AttackRange.defaultFor`: the
-    /// target's box within the entity interaction range of the eyes, plus 3.
-    fn player_in_attack_range(&self, i: usize, j: usize) -> bool {
-        let range = self.living(i).attributes.value("minecraft:entity_interaction_range");
-        let e = &self.entities[i];
-        let eye = [e.pos[0], self.eye_y(i), e.pos[2]];
-        let b = self.entities[j].aabb();
-        let d = |v: f64, lo: f64, hi: f64| (lo - v).max(0.0).max(v - hi);
-        let (dx, dy, dz) = (d(eye[0], b[0], b[3]), d(eye[1], b[1], b[4]), d(eye[2], b[2], b[5]));
-        (dx * dx + dy * dy + dz * dz).sqrt() <= range + 3.0
     }
 
     /// `ServerPlayer.getEnchantedDamage`: the weapon's enchantments on `damage` against `j`.
@@ -131,7 +126,7 @@ impl Sim {
     /// `Player.cannotAttack`: `isAttackable` and `skipAttackInteraction`. Falling blocks, eyes
     /// of ender, fireworks and arrows cannot be hit; an attached entity takes the hit as
     /// `hurtOrSimulate` of nothing, and an interaction entity that does not respond keeps it.
-    fn player_cannot_attack(&mut self, i: usize, j: usize) -> bool {
+    pub(crate) fn player_cannot_attack(&mut self, i: usize, j: usize) -> bool {
         match self.entities[j].kind {
             EntityKind::FallingBlock { .. }
             | EntityKind::Item { .. }
@@ -171,6 +166,11 @@ impl Sim {
         let magic = scale * (self.player_enchanted_damage(i, j, base, &src) - base);
         // `baseDamageScaleFactor`.
         base *= 0.2 + scale * scale * 0.8;
+        // `Player.onAttack`.
+        self.reset_attack_strength(i);
+        if self.player_deflects(i, j) {
+            return;
+        }
         if base <= 0.0 && magic <= 0.0 {
             self.ench_post_piercing_attack(i);
             return;
@@ -178,100 +178,44 @@ impl Sim {
         let full = scale > 0.9;
         let sprinting = self.player_state(i).is_some_and(|p| p.sprinting);
         let knockback_attack = sprinting && full;
-        // `getAttackDamageBonus`: only the mace's, when falling.
-        if weapon.as_ref().is_some_and(|w| w.item == "minecraft:mace") && self.entities[i].fall_distance > 1.5 {
-            let p = self.entities[i].block_pos();
-            self.note(p, "a falling player's mace smash bonus is not simulated");
-        }
-        // `deflectProjectile`: a fireball or wind charge is turned back the way the player looks.
-        if matches!(self.entities[j].kind, EntityKind::LargeFireball { .. } | EntityKind::WindCharge { .. }) {
-            let p = self.entities[j].block_pos();
-            self.note(p, "a player turning back a fireball or wind charge is not simulated");
-            self.ench_post_piercing_attack(i);
-            return;
-        }
+        base += self.attack_damage_bonus(i, j, weapon.as_ref(), &src);
         let crit = full && self.player_can_crit(i, j);
         if crit {
             base *= 1.5;
         }
         let total = base + magic;
-        // `isSweepAttack`: a full, plain hit on the ground, not moving fast, with a sword.
+        // `isSweepAttack`: a full, plain hit on the ground, not moving fast (`getKnownMovement`),
+        // with a sword.
         let sweep = full
             && !crit
             && !knockback_attack
             && self.entities[i].on_ground
             && {
-                let v = self.entities[i].vel;
+                let v = self.known_movement(i);
                 let speed = self.living(i).attributes.value("minecraft:movement_speed") * 2.5;
                 v[0] * v[0] + v[2] * v[2] < speed * speed
             }
             && weapon
                 .as_ref()
                 .is_some_and(|w| self.p.data.item(&w.item).is_some_and(|d| d.has_tag("minecraft:swords")));
-        let target_is_player = self.is_player(j);
         let old_vel = self.entities[j].vel;
         let hurt = self.hurt_with(j, &src, total);
-        let Some(i) = self.index_of(uid) else { return };
         if hurt {
             // `causeExtraKnockback(target, getKnockback + 0.5 for a sprint hit, ...)`.
-            let base_kb = self.living(i).attributes.value("minecraft:attack_knockback") as f32;
-            let kb = match (&weapon, self.index_of(target)) {
-                (Some(w), Some(j)) => self.enchant_modify_knockback(w, j, &src, base_kb),
-                _ => base_kb,
-            } / 2.0
-                + if knockback_attack { 0.5 } else { 0.0 };
-            let y = self.living(i).y_rot * (std::f32::consts::PI / 180.0);
-            if kb > 0.0 {
-                match self.index_of(target) {
-                    Some(j) if self.is_living(j) => {
-                        self.living_knockback(j, kb as f64, sin(y as f64) as f64, -cos(y as f64) as f64, &src, total, true)
-                    }
-                    // `Entity.push`.
-                    Some(j) => {
-                        let v = &mut self.entities[j].vel;
-                        v[0] += (-sin(y as f64) * kb) as f64;
-                        v[1] += 0.1;
-                        v[2] += (cos(y as f64) * kb) as f64;
-                    }
-                    None => {}
-                }
-                let v = &mut self.entities[i].vel;
-                v[0] *= 0.6;
-                v[2] *= 0.6;
-                if let Some(p) = self.living_mut(i).player.as_mut() {
-                    p.sprinting = false;
-                }
-            }
-            // A player hit keeps the movement its client gives it.
-            if target_is_player && let Some(j) = self.index_of(target) {
-                self.entities[j].vel = old_vel;
-            }
+            let kb = self.knockback_of(uid, target, weapon.as_ref(), &src) + if knockback_attack { 0.5 } else { 0.0 };
+            self.extra_knockback(uid, target, kb, old_vel, &src, total, true);
+            let Some(i) = self.index_of(uid) else { return };
             if sweep {
                 self.player_sweep(i, target, base, &src, scale);
             }
             if let Some(j) = self.index_of(target) {
                 self.set_last_hurt_mob(i, j);
-            }
-            // `itemAttackInteraction`: `hurtEnemy` for a weapon, the post-attack enchantment
-            // effects, then `postHurtEnemy` wears the weapon.
-            if let Some(j) = self.index_of(target) {
-                self.ench_post_attack_effects(j, &src);
-            }
-            let wear = weapon
-                .as_ref()
-                .and_then(|w| self.item_component(w, "minecraft:weapon"))
-                .map(|c| c.get("item_damage_per_attack").and_then(|v| v.as_i64()).unwrap_or(1) as i32);
-            let living = self.index_of(target).is_some_and(|j| self.is_living(j));
-            if let Some(n) = wear
-                && n > 0
-                && living
-                && !self.is_creative(i)
-                && self.living(i).item(Slot::MainHand) == weapon.as_ref()
-            {
-                self.mob_hurt_equipment(i, Slot::MainHand, n);
+                self.item_attack_interaction(i, j, Slot::MainHand, weapon.as_ref(), &src, true);
             }
             // `causeFoodExhaustion(0.1F)`.
-            self.player_exhaust(i, 0.1);
+            if let Some(i) = self.index_of(uid) {
+                self.player_exhaust(i, 0.1);
+            }
         }
         if let Some(i) = self.index_of(uid)
             && self.entities[i].alive

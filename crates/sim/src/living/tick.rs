@@ -129,6 +129,8 @@ impl Sim {
             l.y_head_rot_o += 360.0;
         }
         self.refresh_dirty_attributes(i);
+        let l = self.living_mut(i);
+        l.impulse_grace = (l.impulse_grace - 1).max(0);
         self.living_tick_hook(i);
     }
 
@@ -502,12 +504,18 @@ impl Sim {
         }
         // `equipment.tick`: `inventoryTick` of the worn items, which does nothing for what a
         // living entity that is not a player wears.
-        if self.is_player(i) {
+        let player = self.is_player(i);
+        if player {
             self.player_equipment_tick(i);
         }
-        let v = self.entities[i].vel;
-        let dx = if v[0].abs() < 0.003 { 0.0 } else { v[0] };
-        let dz = if v[2].abs() < 0.003 { 0.0 } else { v[2] };
+        let mut v = self.entities[i].vel;
+        if player {
+            // `canSimulateMovement` is false: only a player's client moves it.
+            v = v.map(|c| c * 0.98);
+        }
+        let slow = player && v[0] * v[0] + v[2] * v[2] < 9.0e-6;
+        let dx = if slow || !player && v[0].abs() < 0.003 { 0.0 } else { v[0] };
+        let dz = if slow || !player && v[2].abs() < 0.003 { 0.0 } else { v[2] };
         let dy = if v[1].abs() < 0.003 { 0.0 } else { v[1] };
         self.entities[i].vel = [dx, dy, dz];
         // `applyInput`.
@@ -545,7 +553,7 @@ impl Sim {
         if let Some(p) = rider.filter(|_| self.is_alive(i)) {
             let kind = self.mob_kind(i);
             kind.travel_ridden(self, i, p);
-        } else if effective_ai {
+        } else if effective_ai && !player {
             self.living_travel(i, input);
         }
         if !self.entities[i].alive {

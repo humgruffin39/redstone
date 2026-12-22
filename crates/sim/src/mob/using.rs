@@ -53,6 +53,8 @@ fn use_of(item: &str) -> Use {
         "honey_bottle" => Use::Consumable { ticks: 40, drink: true },
         // `Consumables.DRIED_KELP`: 0.8 seconds.
         "dried_kelp" => Use::Consumable { ticks: 16, drink: false },
+        // `KINETIC_WEAPON`: 72000 ticks.
+        _ if super::melee::is_spear(item) => Use::Hold,
         _ => Use::None,
     }
 }
@@ -197,6 +199,9 @@ impl Sim {
             self.note(p, format!("using {} is not copied", stack.item));
         }
         let remaining = use_duration(&stack);
+        if self.is_kinetic_weapon(&stack) {
+            self.living_mut(i).recent_kinetic = Some(Vec::new());
+        }
         self.living_mut(i).using = Some(UsingItem { hand, item: stack, remaining });
         self.entity_event(i, GameEvent::ItemInteractStart, None);
     }
@@ -239,6 +244,10 @@ impl Sim {
     /// `ItemStack.onUseTick`: a consumable's sounds (and a food's particles) every 4 ticks after
     /// the first 21.875%, from the entity's generator; a crossbow loads once charged.
     fn mob_on_use_tick(&mut self, i: usize, u: &UsingItem) {
+        if self.is_kinetic_weapon(&u.item) {
+            self.kinetic_damage_entities(i, &u.item, u.remaining, u.hand);
+            return;
+        }
         match use_of_stack(&u.item) {
             Use::Consumable { ticks, drink } => {
                 // `Consumable.shouldEmitParticlesAndSounds`.
@@ -312,6 +321,7 @@ impl Sim {
     /// `stopUsingItem`, with an `ITEM_INTERACT_FINISH` vibration if an item was in use.
     pub fn mob_stop_using_item(&mut self, i: usize) {
         let was = self.living_mut(i).using.take().is_some();
+        self.living_mut(i).recent_kinetic = None;
         if was {
             self.entity_event(i, GameEvent::ItemInteractFinish, None);
         }

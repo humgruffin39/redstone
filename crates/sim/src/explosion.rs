@@ -479,7 +479,12 @@ impl Sim {
             if self.entity_type_is(i, "minecraft:redirectable_projectile") {
                 self.set_owner_ref(i, b.causing);
             }
-            // `Entity.onExplosionHit` does nothing for these entities.
+            // `ServerPlayer.onExplosionHit`: after a wind charge's, falls count from here.
+            if self.is_player(i) {
+                let wind = b.source.is_some_and(|j| matches!(self.entities[j].kind, EntityKind::WindCharge { breeze: false, .. }));
+                let at = self.entities[i].pos;
+                self.set_impulse(i, wind.then_some(at));
+            }
         }
     }
 
