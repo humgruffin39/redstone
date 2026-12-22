@@ -47,7 +47,9 @@ fn schema() -> Value {
                         "description": "force-loaded chunks as [chunk x, chunk z]: block x and z divided by 16, rounded down"
                     },
                     "view_distance": integer("in chunks; 10 by default"),
-                    "simulation_distance": integer("in chunks; 10 by default")
+                    "simulation_distance": integer("in chunks; 10 by default"),
+                    "load_delay": integer("ticks a chunk or its entities take to be read from the disk; 0 by default"),
+                    "autosave_in": integer("ticks until the server first saves all chunks; 6000 by default")
                 },
                 "additionalProperties": false
             },
