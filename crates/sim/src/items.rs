@@ -50,6 +50,16 @@ fn bone_meal() -> &'static Stack {
     B.get_or_init(|| Stack { item: "minecraft:bone_meal".into(), count: 1, max: 64, components: None })
 }
 
+/// The cells of a three by three crafting grid.
+pub(crate) type Grid = [Option<rdk_core::recipes::Cell>; 9];
+
+pub(crate) fn grid_cells(items: &[Option<Stack>]) -> Grid {
+    std::array::from_fn(|i| {
+        let st = items.get(i).cloned().flatten()?;
+        Some(rdk_core::recipes::Cell { item: st.item, components: st.components })
+    })
+}
+
 fn slot_rules(c: Cont) -> Rules {
     match c {
         Cont::One(_, r) => r,
@@ -146,6 +156,16 @@ impl Sim {
             Cont::Two(a, b) => self.size(Cont::One(a, Rules::Plain)) + self.size(Cont::One(b, Rules::Plain)),
             Cont::Composter(_, m) => (m != Compost::Full) as usize,
         }
+    }
+
+    /// The position of the block entity behind a container slot.
+    pub(crate) fn container_part(&self, c: Cont, slot: usize) -> Pos {
+        self.locate(c, slot).0
+    }
+
+    /// `CrafterBlockEntity.isSlotDisabled`.
+    pub(crate) fn crafter_slot_disabled(&self, pos: Pos, slot: usize) -> bool {
+        self.inv(pos).is_some_and(|inv| inv.disabled & (1 << slot) != 0)
     }
 
     /// The block entity and slot behind a container slot.
@@ -586,24 +606,15 @@ impl Sim {
     /// remainders out of the front, and uses up one of each item.
     pub(crate) fn crafter_fire(&mut self, s: StateId, pos: Pos) {
         let Some(inv) = self.inv(pos) else { return };
-        let grid: [Option<rdk_core::recipes::Cell>; 9] = std::array::from_fn(|i| {
-            inv.items
-                .get(i)
-                .cloned()
-                .flatten()
-                .map(|st| rdk_core::recipes::Cell { item: st.item, components: st.components })
-        });
-        let crafted = match self.p.data.craft(&grid) {
-            Ok(Some(c)) => c,
+        let grid = grid_cells(&inv.items);
+        let result = match self.craft_result(&grid) {
+            Ok(Some(st)) => st,
             Ok(None) => return,
             Err(why) => {
                 self.note(pos, why);
                 return;
             }
         };
-        let max = self.p.data.item(&crafted.item).map_or(64, |i| i.max_stack);
-        let components = crafted.keep_components_of.and_then(|i| grid[i].as_ref().and_then(|c| c.components.clone()));
-        let result = Stack { item: crafted.item, count: crafted.count, max, components };
         if let Some(inv) = self.inv_mut(pos) {
             inv.crafting_ticks = 6;
         }
@@ -627,6 +638,19 @@ impl Sim {
             }
         }
         self.be_changed(pos);
+    }
+
+    /// What the nine cells of a grid make, or why the simulator cannot tell.
+    pub(crate) fn craft_result(&self, grid: &Grid) -> Result<Option<Stack>, String> {
+        let Some(crafted) = self.p.data.craft(grid)? else { return Ok(None) };
+        let max = self.p.data.item(&crafted.item).map_or(64, |i| i.max_stack);
+        let components = crafted.keep_components_of.and_then(|i| grid[i].as_ref().and_then(|c| c.components.clone()));
+        Ok(Some(Stack { item: crafted.item, count: crafted.count, max, components }))
+    }
+
+    /// `CrafterMenu.refreshRecipeResult`: what the crafter at `pos` would make now.
+    pub(crate) fn crafter_result(&self, pos: Pos) -> Option<Stack> {
+        self.craft_result(&grid_cells(&self.inv(pos)?.items)).ok().flatten()
     }
 
     /// `CrafterBlock.dispenseItem`: into the container in front, one at a time into a crafter, or

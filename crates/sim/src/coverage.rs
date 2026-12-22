@@ -515,8 +515,8 @@ const COPIED: &[(&str, &str)] = &[
     ("MovingPistonBlock", "getDrops"),
     ("ShulkerBoxBlock", "getDrops"),
     // players: using with an item (`held`), using (`using`), breaking and hitting (`breaking`).
-    // Screens the bench player opens change nothing; a player added to the world opens a chest,
-    // barrel, ender chest or shulker box through `container`, and its lid with it.
+    // Screens the bench player opens change nothing; a player added to the world opens and clicks in
+    // the menus `menu` has, through `container`.
     ("AbstractBedBlock", "playerWillDestroy ~useWithoutItem"),
     ("AbstractCauldronBlock", "useItemOn"),
     ("AbstractFurnaceBlock", "useWithoutItem"),

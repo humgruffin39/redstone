@@ -26,8 +26,8 @@ pub struct PlayerState {
     pub cooldowns: crate::living::ItemCooldowns,
     /// `Player.inventory`: see [`crate::mob::inventory`].
     pub inventory: crate::mob::inventory::Inventory,
-    /// `Player.containerMenu`, while looking into a chest or barrel.
-    pub container_menu: Option<crate::container::Menu>,
+    /// `Player.containerMenu`, while a block's menu is open.
+    pub container_menu: Option<crate::menu::Menu>,
     /// `PlayerEnderChestContainer`: the same private inventory at every ender chest.
     pub ender_chest: Box<[Option<Stack>; 27]>,
     /// `Player.foodData`.

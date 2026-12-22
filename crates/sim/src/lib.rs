@@ -52,6 +52,7 @@ pub mod path;
 mod light;
 mod lightning;
 mod living;
+pub mod menu;
 mod minecart;
 pub mod mob;
 mod piston;

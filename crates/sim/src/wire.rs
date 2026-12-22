@@ -139,6 +139,8 @@ impl Sim {
 
     /// `getMissingConnections`.
     fn missing_connections(&self, mut s: StateId, pos: Pos) -> StateId {
+        // The game asks the state above about the wire's own position, so an open shulker box
+        // there still counts.
         let can_up = !self.conductor(self.get(pos.above()));
         for d in Dir::HORIZONTAL {
             if !self.side(s, d).connected() {
