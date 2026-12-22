@@ -359,6 +359,7 @@ impl Sim {
     /// `Mob.serverAiStep`: sensing, the selectors (fully every other tick by id, else only the
     /// goals that update every tick), navigation, the type's step, and the controls.
     pub(crate) fn mob_server_ai_step(&mut self, i: usize) {
+        self.count_entity(crate::meter::Work::MobThink, i);
         self.living_mut(i).no_action_time += 1;
         self.sensing_tick(i);
         let ticks = self.entities[i].ticks as i64;

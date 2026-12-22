@@ -406,11 +406,11 @@ fn weights(l: &Load) -> BTreeMap<(Work, &str), f64> {
             _ => std::slice::from_ref(&r.work),
         };
         use Work::{BlockEntityTick, BlockEvent, BlockTick, EntityCollide, EntityMove, EntityTick};
-        use Work::{FluidTick, NeighborUpdate, RandomTick, ShapeUpdate};
+        use Work::{FluidTick, MobThink, NeighborUpdate, RandomTick, ShapeUpdate};
         let by_type = match r.work {
             NeighborUpdate | ShapeUpdate => !l.inert.contains(&(r.work, r.what.clone())),
             BlockTick | FluidTick | RandomTick | BlockEvent | BlockEntityTick => true,
-            EntityTick | EntityMove | EntityCollide => true,
+            EntityTick | EntityMove | EntityCollide | MobThink => true,
             _ => false,
         };
         for &w in as_far_as {
@@ -592,7 +592,7 @@ fn term(work: Work, what: &str) -> Option<String> {
         w if !on_thread(w) => None,
         // What the hopper did is counted on its own.
         Work::BlockEntityTick if what == "hopper" => None,
-        Work::BlockEntityTick | Work::EntityTick => Some(format!("{} {what}", work.name())),
+        Work::BlockEntityTick | Work::EntityTick | Work::MobThink => Some(format!("{} {what}", work.name())),
         // `PistonBaseBlock.triggerEvent` looks for all it would move; a note block only plays.
         Work::BlockEvent if what.ends_with("piston") => Some("block_event piston".into()),
         w => Some(w.name().to_string()),
@@ -813,26 +813,33 @@ fn weighed<'a>(samples: &[&'a Sample]) -> (Vec<&'a str>, Vec<(Vec<f64>, f64)>) {
     (names, rows)
 }
 
-/// Least squares with no rate below zero, one rate at a time until none moves.
+/// Least squares with no rate below zero, one rate at a time until none moves. Each round is held
+/// slightly to the one before, the first to zero: what the samples tell comes out in full after a few
+/// rounds, while kinds of work they can hardly tell apart share their time. Without that one of them
+/// would take it all by chance and be wrong wherever they come apart.
 fn solve(samples: &[&Sample]) -> BTreeMap<String, f64> {
+    const HOLD: f64 = 0.003;
     let (names, rows) = weighed(samples);
     let mut x = vec![0.0; names.len()];
     let mut left: Vec<f64> = rows.iter().map(|r| r.1).collect();
     let norm: Vec<f64> = (0..names.len()).map(|j| rows.iter().map(|r| r.0[j] * r.0[j]).sum()).collect();
-    for _ in 0..200_000 {
-        let mut moved = 0.0f64;
-        for j in 0..names.len() {
-            let pull: f64 = rows.iter().zip(&left).map(|(r, l)| r.0[j] * l).sum();
-            let new = (x[j] + pull / norm[j]).max(0.0);
-            let step = new - x[j];
-            if step != 0.0 {
-                rows.iter().zip(&mut left).for_each(|(r, l)| *l -= r.0[j] * step);
-                x[j] = new;
-                moved = moved.max(step.abs() / new.max(1e-3));
+    for _ in 0..5 {
+        let before = x.clone();
+        for _ in 0..50_000 {
+            let mut moved = 0.0f64;
+            for j in 0..names.len() {
+                let pull: f64 = rows.iter().zip(&left).map(|(r, l)| r.0[j] * l).sum();
+                let new = ((x[j] + pull / norm[j] + HOLD * before[j]) / (1.0 + HOLD)).max(0.0);
+                let step = new - x[j];
+                if step != 0.0 {
+                    rows.iter().zip(&mut left).for_each(|(r, l)| *l -= r.0[j] * step);
+                    x[j] = new;
+                    moved = moved.max(step.abs() / new.max(1e-3));
+                }
             }
-        }
-        if moved < 1e-10 {
-            break;
+            if moved < 1e-10 {
+                break;
+            }
         }
     }
     names.into_iter().map(str::to_string).zip(x).collect()
@@ -890,10 +897,16 @@ fn miss(samples: &[Sample]) -> Option<Miss> {
 
 /// Designs to fit rates to: each does one kind of work much, so that their times can be told apart.
 pub fn rigs() -> Vec<(&'static str, Job)> {
-    let builds: [(&str, i32, Build); 20] = [
+    let builds: [(&str, i32, Build); 26] = [
         ("idle hoppers", 16, |n| vec![fill(n, 1, "hopper[facing=down]")]),
         ("idle hoppers under chests", 16, |n| vec![fill(n, 2, "barrel"), fill(n, 1, "hopper[facing=down]")]),
         ("idle hoppers under composters", 16, |n| vec![fill(n, 2, "composter"), fill(n, 1, "hopper[facing=down]")]),
+        // A full block above ends the search for items before it begins.
+        ("covered hoppers", 16, |n| vec![fill(n, 1, "hopper[facing=down]"), fill(n, 2, "stone")]),
+        ("hoppers that pass items on", 16, |n| {
+            let store = stocked("barrel", 27, "stone", 64);
+            vec![fill(n, 1, "barrel"), fill(n, 2, "hopper[facing=down]"), fill(n, 3, &store)]
+        }),
         ("full hoppers", 16, |n| {
             let full = stocked("barrel", 27, "stone", 64);
             vec![fill(n, 1, &full), fill(n, 2, &stocked("hopper[facing=down]", 5, "dirt", 1)), fill(n, 3, "stone")]
@@ -916,6 +929,28 @@ pub fn rigs() -> Vec<(&'static str, Job)> {
             pairs(n)
                 .flat_map(|(x, z)| [set(x, 1, z, "observer[facing=east]"), set(x + 1, 1, z, "observer[facing=west]")])
                 .collect()
+        }),
+        // Two repeaters that pass one pulse round and round.
+        ("repeater clocks", 16, |n| {
+            let clock = |(x, z)| {
+                let wire = [(0, 0), (2, 0), (0, 1), (2, 1)].map(|(a, b)| set(x + a, 1, z + b, "redstone_wire"));
+                let there = set(x + 1, 1, z, "repeater[facing=west,delay=4,powered=true]");
+                wire.into_iter().chain([set(x + 1, 1, z + 1, "repeater[facing=east,delay=4]"), there])
+            };
+            cells(n).flat_map(clock).collect()
+        }),
+        // A comparator that takes its own output from its input.
+        ("comparator clocks", 16, |n| {
+            let clock = |(x, z)| {
+                [
+                    set(x + 1, 1, z, "comparator[facing=west,mode=subtract]"),
+                    set(x + 2, 1, z, "redstone_wire"),
+                    set(x + 2, 1, z + 1, "redstone_wire"),
+                    set(x + 1, 1, z + 1, "redstone_wire"),
+                    set(x, 1, z, "redstone_block"),
+                ]
+            };
+            cells(n).flat_map(clock).collect()
         }),
         ("observer clocks with wire", 16, |n| {
             let line = |z| {
@@ -954,6 +989,10 @@ pub fn rigs() -> Vec<(&'static str, Job)> {
         }),
         ("furnaces", 16, |n| vec![fill(n, 1, "furnace")]),
         ("items at rest", 7, |n| penned(n, "item", r#"{Item:{id:"minecraft:stone",count:1},Age:-32768}"#)),
+        // Off the ground they move every tick, not every fourth.
+        ("items that hover", 7, |n| {
+            penned(n, "item", r#"{Item:{id:"minecraft:stone",count:1},Age:-32768,NoGravity:1b}"#)
+        }),
         ("items at rest in a crowd", 14, |n| {
             let mut ops = penned(0, "item", "{}");
             let nbt = r#"{Item:{id:"minecraft:stone",count:1},Age:-32768}"#;
@@ -967,6 +1006,8 @@ pub fn rigs() -> Vec<(&'static str, Job)> {
         ("minecarts", 7, |n| penned(n, "minecart", "{}")),
         ("armor stands", 7, |n| penned(n, "armor_stand", "{}")),
         ("pigs without a mind", 7, |n| penned(n, "pig", "{NoAI:1b}")),
+        // Four in one place shove one another without end, as they do not walk.
+        ("pigs in a crowd", 4, |n| (0..4).flat_map(|_| penned(n, "pig", "{NoAI:1b}")).collect()),
         ("pigs", 7, |n| penned(n, "pig", "{}")),
         ("few pigs", 3, |n| penned(n, "pig", "{}")),
     ];
@@ -1086,6 +1127,11 @@ fn row_of_hoppers(n: i32) -> Op {
 fn stocked(block: &str, slots: usize, item: &str, count: u32) -> String {
     let one = |i| format!("{{Slot:{i}b,id:\"minecraft:{item}\",count:{count}}}");
     format!("{block}{{Items:[{}]}}", (0..slots).map(one).collect::<Vec<_>>().join(","))
+}
+
+/// Where cells of 3 by 2 blocks go that do not touch.
+fn cells(n: i32) -> impl Iterator<Item = (i32, i32)> {
+    (0..n - 1).step_by(3).flat_map(move |z| (0..n - 2).step_by(4).map(move |x| (x, z)))
 }
 
 /// The west ends of pairs of blocks with a block between a pair and the next.

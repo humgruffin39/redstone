@@ -257,22 +257,28 @@ fn each_rig_does_its_work() {
         ("idle hoppers", (Work::HopperIdle, "hopper", 256.0)),
         ("idle hoppers under chests", (Work::HopperPull, "hopper", 256.0)),
         ("idle hoppers under composters", (Work::HopperPull, "hopper", 256.0)),
+        ("covered hoppers", (Work::HopperIdle, "hopper", 256.0)),
+        ("hoppers that pass items on", (Work::HopperMoved, "hopper", 30.0)),
         ("full hoppers", (Work::HopperBlocked, "hopper", 256.0)),
         ("hoppers offered what they do not take", (Work::ItemOffer, "hopper", 256.0 * 27.0)),
         ("locked hoppers", (Work::HopperLocked, "hopper", 256.0)),
         ("hopper clocks", (Work::HopperMoved, "hopper", 1.0)),
         ("observer clocks", (Work::BlockTick, "observer", 1.0)),
+        ("repeater clocks", (Work::BlockTick, "repeater", 5.0)),
+        ("comparator clocks", (Work::BlockTick, "comparator", 5.0)),
         ("observer clocks with wire", (Work::NeighborUpdate, "redstone_wire", 1.0)),
         ("observer clocks with wire between walls", (Work::WireStep, "redstone_wire", 1.0)),
         ("observer clocks with lamps", (Work::SignalLook, "redstone_lamp", 1.0)),
         ("observer clocks with pistons", (Work::BlockEvent, "piston", 1.0)),
         ("furnaces", (Work::BlockEntityTick, "furnace", 256.0)),
         ("items at rest", (Work::EntityTick, "item", 49.0)),
+        ("items that hover", (Work::EntityMove, "item", 49.0)),
         ("items at rest in a crowd", (Work::EntityLook, "hopper", 16.0 * 196.0)),
         ("minecarts", (Work::EntityTick, "minecart", 49.0)),
         ("armor stands", (Work::EntityTick, "armor_stand", 49.0)),
         ("pigs without a mind", (Work::EntityTick, "pig", 49.0)),
-        ("pigs", (Work::EntityTick, "pig", 49.0)),
+        ("pigs in a crowd", (Work::EntityPush, "pig", 16.0 * 12.0)),
+        ("pigs", (Work::MobThink, "pig", 49.0)),
         ("few pigs", (Work::EntityTick, "pig", 9.0)),
     ]);
     let rigs = rigs();
@@ -556,6 +562,10 @@ fn calibrates_on_the_real_game() {
     let mut rates = Rates::fit(samples.iter().map(|(s, t)| (s.clone(), t)).collect()).expect("rates");
     rates.prove(&run(proofs()).into_iter().map(|(s, _)| s).collect::<Vec<_>>());
     eprintln!("{:#?}\nentangled: {:?}", rates.ns, rates.entangled);
+    for (s, _) in &samples {
+        let reckoned: f64 = s.work.iter().map(|(w, n)| n * rates.ns[w]).sum();
+        eprintln!("made from {}: timed {:.0} ns, reckoned {reckoned:.0}", s.name, s.ns);
+    }
     for p in &rates.proofs {
         eprintln!("{}: timed {:.0} ns, give or take {:.0}; reckoned {:.0}", p.name, p.timed, p.spread, p.reckoned);
     }

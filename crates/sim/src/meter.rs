@@ -91,6 +91,9 @@ pub enum Work {
     EntityLook,
     /// `ServerExplosion.explode`, by what was ticking.
     Explosion,
+    /// `Mob.serverAiStep`: a mob sensing, choosing and doing; its searches for a path are counted by
+    /// themselves. A mob without AI has none.
+    MobThink,
     /// `PathFinder.findPath`, by the entity that searches.
     PathSearch,
     /// A node a path search took off its open set.
@@ -112,7 +115,7 @@ pub enum Work {
 }
 
 impl Work {
-    pub const ALL: [Work; 36] = [
+    pub const ALL: [Work; 37] = [
         Work::NeighborUpdate,
         Work::ShapeUpdate,
         Work::SignalLook,
@@ -142,6 +145,7 @@ impl Work {
         Work::EntityPush,
         Work::EntityLook,
         Work::Explosion,
+        Work::MobThink,
         Work::PathSearch,
         Work::PathNode,
         Work::BlockSent,
@@ -183,6 +187,7 @@ impl Work {
             Work::EntityPush => "entity_push",
             Work::EntityLook => "entity_look",
             Work::Explosion => "explosion",
+            Work::MobThink => "mob_think",
             Work::PathSearch => "path_search",
             Work::PathNode => "path_node",
             Work::BlockSent => "block_sent",

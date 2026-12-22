@@ -387,6 +387,20 @@ fn mobs_in_one_place_all_shove_each_other() {
     assert_eq!(of(&c, Work::EntityPush, "pig", LEVER), 60);
 }
 
+/// `LivingEntity.aiStep` runs `Mob.serverAiStep` only for a mob with AI (`isEffectiveAi`).
+#[test]
+fn only_a_mob_with_ai_thinks() {
+    let mut s = sim();
+    floor(&mut s);
+    for (nbt, x) in [("{id:\"minecraft:pig\",NoAI:1b}", 0.5), ("{id:\"minecraft:pig\"}", 4.5)] {
+        s.load_entity(&from_snbt(nbt).unwrap(), Some([x, 1.0, 0.5])).unwrap();
+    }
+    s.measure(None);
+    s.run(10);
+    let c = s.take_counts();
+    assert_eq!((c.total(Work::EntityTick), c.total(Work::MobThink)), (20, 10));
+}
+
 /// `PathFinder.findPath` over open floor takes the start and the five nodes to the target.
 #[test]
 fn a_path_search_counts_its_nodes() {
