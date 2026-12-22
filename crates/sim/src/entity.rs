@@ -1202,9 +1202,9 @@ impl Sim {
             self.record_move(i, crate::inside::Movement { from: p, to, asked: Some(delta) });
             self.set_entity_pos(i, to);
         }
-        // `Mth.equal`, which compares within a float's 1e-5.
-        let x_hit = (delta[0] - movement[0]).abs() >= 1.0e-5f32 as f64;
-        let z_hit = (delta[2] - movement[2]).abs() >= 1.0e-5f32 as f64;
+        // `Mth.equal`, which compares within a float's 1e-5, and finds nothing equal to NaN.
+        let equal = |k: usize| (delta[k] - movement[k]).abs() < 1.0e-5f32 as f64;
+        let (x_hit, z_hit) = (!equal(0), !equal(2));
         let moved_vertically = delta[1].abs() > 0.0;
         self.entities[i].horizontal_collision = x_hit || z_hit;
         // `isLocalInstanceAuthoritative`: the server is the authority for every entity but a

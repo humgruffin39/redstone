@@ -491,3 +491,18 @@ fn a_rider_gets_off_by_the_way_the_minecart_faces() {
     assert_eq!(place(true), [-0.5, 1.0, 0.5]);
     assert_eq!(place(false), [0.5, 1.0, -0.5]);
 }
+
+/// `stepAlongTrack` finds no way (`normalize` gives zero) to an end nearer than 1e-5, which
+/// rounding makes of a whole number this far out. The move is then NaN: it goes nowhere, counts as
+/// a collision that takes the speed, and `setDeltaMovement` drops the rest.
+#[test]
+fn a_minecart_with_no_way_to_go_stops_with_a_finite_speed() {
+    let mut t = T::new(8);
+    for x in 131070..=131075 {
+        t.rail((x, 1, 0), "rail[shape=east_west]");
+    }
+    let cart = t.summon("minecart", [131073.0, 1.1, 0.5], [-0.2, 0.0, 0.0]);
+    t.sim.run(1);
+    assert_eq!(t.pos(cart)[0], 131073.0);
+    assert_eq!(t.vel(cart), [0.0; 3]);
+}

@@ -395,7 +395,11 @@ impl Sim {
             self.entities[i].vel = [0.0; 3];
             0.0
         } else {
-            self.entities[i].vel = movement;
+            // `setDeltaMovement` drops what is not finite: far out, a minecart can stand so near the
+            // end that there is no way towards it.
+            if movement.iter().all(|c| c.is_finite()) {
+                self.entities[i].vel = movement;
+            }
             left
         }
     }
