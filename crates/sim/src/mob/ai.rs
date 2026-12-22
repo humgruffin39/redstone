@@ -525,7 +525,7 @@ impl Sim {
         });
         let kind = match own {
             Some(k) => k,
-            None if weapon.is_some_and(|w| w.item == "minecraft:mace") && self.entities[i].fall_distance > 1.5 => "minecraft:mace_smash",
+            None if weapon.is_some_and(|w| w.item == "minecraft:mace") && self.can_smash(i) => "minecraft:mace_smash",
             None if weapon.is_some_and(|w| super::melee::is_spear(&w.item)) => "minecraft:spear",
             None if self.is_player(i) => "minecraft:player_attack",
             None => "minecraft:mob_attack",

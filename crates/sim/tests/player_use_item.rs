@@ -405,6 +405,25 @@ fn a_brush_digs_out_what_sand_hides() {
     assert_eq!(damage_value(&brush), 1);
 }
 
+/// `BRUSH_COOLDOWN_TICKS`: a player who starts over brushes every five ticks, but only those at
+/// least ten apart count, so the third is not yet the one that shows.
+#[test]
+fn brushing_faster_digs_no_faster() {
+    let mut t = T::new(false);
+    t.put(FLOOR.below(), "stone");
+    t.put(FLOOR, "suspicious_sand[dusted=0]");
+    t.sim.load_block_entity(FLOOR, from_snbt("{item:{id:\"minecraft:emerald\",count:1}}").unwrap());
+    t.give(0, "brush", 1);
+    let mut dusted = Vec::new();
+    for _ in 0..5 {
+        t.sim.player_use_item_on(t.player, Slot::MainHand, FLOOR, rdk_core::Dir::Up, [2.12, 1.0, 0.5]);
+        t.ticks(5);
+        t.sim.player_release_item(t.player);
+        dusted.push(t.prop(FLOOR, "dusted"));
+    }
+    assert_eq!(dusted, ["1", "1", "1", "1", "2"]);
+}
+
 /// `checkReset`: 40 ticks after the last brush the dust settles again.
 #[test]
 fn sand_left_alone_settles_again() {
@@ -527,6 +546,29 @@ fn a_riptide_trident_spins_the_player_into_a_mob() {
     assert!(me(&t).1[0] < 0.0);
 }
 
+/// `checkAutoSpinAttack`: a client that spins into a wall spins no more, and the next mob it touches
+/// is not hurt.
+#[test]
+fn a_wall_ends_a_riptide_spin() {
+    for wall in [false, true] {
+        let mut t = T::new(false);
+        t.put(Pos::new(0, 1, 0), "water[level=0]");
+        let trident =
+            Stack { components: Some("{\"minecraft:enchantments\":{\"minecraft:riptide\":3}}".into()), ..t.sim.held("trident") };
+        t.sim.set_player_inventory_slot(t.player, 0, Some(trident));
+        t.ticks(1);
+        assert_eq!(t.use_item(), UseResult::Consume);
+        t.ticks(10);
+        t.sim.player_release_item(t.player);
+        assert!(t.sim.walk_player_into(t.player, [1.0, 2.2, 0.5], false, wall));
+        t.ticks(1);
+        let cow = t.sim.summon_mob("cow", [4.5, 2.0, 0.5], &MobOptions { no_ai: true, ..Default::default() }).expect("a cow");
+        t.sim.move_player(t.player, [4.2, 2.0, 0.5]);
+        t.ticks(1);
+        assert_eq!(t.sim.living_by_id(cow).unwrap().health < 10.0, !wall, "{wall}");
+    }
+}
+
 /// `BundleItem.onUseTick`: one stack at once, the next on the 12th tick, then every other tick.
 #[test]
 fn a_bundle_is_emptied_stack_by_stack() {
@@ -592,6 +634,24 @@ fn an_item_frame_takes_an_item_and_turns() {
     assert_eq!(t.slot(0), some("diamond", 2));
 }
 
+/// `ItemFrame.setItem` and `setRotation` tell the comparator behind the frame's block, which
+/// reads `getAnalogOutput`: one for the item and one for each eighth turned.
+#[test]
+fn a_comparator_reads_a_frame_a_player_fills_and_turns() {
+    let mut t = T::new(true);
+    t.put(Pos::new(2, 1, 0), "stone");
+    t.put(Pos::new(3, 1, 0), "comparator[facing=west,mode=compare,powered=false]");
+    t.put(Pos::new(4, 1, 0), "redstone_wire[east=none,north=none,power=0,south=none,west=side]");
+    let frame = t.sim.summon_item_frame(false, Pos::new(1, 1, 0), rdk_core::Dir::West, None, 0);
+    t.give(0, "diamond", 3);
+    for power in ["1", "2", "3"] {
+        assert!(t.sim.player_interact(t.player, frame, Slot::MainHand));
+        t.ticks(4);
+        assert_eq!(t.prop(Pos::new(4, 1, 0), "power"), power);
+    }
+    assert_eq!(t.slot(0), some("diamond", 3));
+}
+
 /// `Cushion.interact`: one player sits on it, unless sneaking.
 #[test]
 fn a_player_sits_on_a_cushion() {
@@ -641,6 +701,19 @@ fn an_armor_stand_is_dressed_and_undressed() {
     assert_eq!(worn(&t, Slot::Head), None);
 }
 
+/// `ArmorStand.swapItem`: a stand takes one of a stack, and no more while it wears that.
+#[test]
+fn an_armor_stand_takes_one_of_a_stack() {
+    let mut t = T::new(false);
+    let stand = t.sim.summon_living("minecraft:armor_stand", [1.5, 1.0, 0.5], &Default::default()).expect("a stand");
+    t.give(0, "carved_pumpkin", 3);
+    assert!(t.sim.player_interact(t.player, stand, Slot::MainHand));
+    let head = t.sim.living_by_id(stand).unwrap().item(Slot::Head).cloned().expect("a pumpkin");
+    assert_eq!((head.item.as_str(), head.count), ("minecraft:carved_pumpkin", 1));
+    assert!(!t.sim.player_interact(t.player, stand, Slot::MainHand));
+    assert_eq!(t.slot(0), some("carved_pumpkin", 2));
+}
+
 /// `BottleItem.use`: a bottle fills from the water source looked at, which stays.
 #[test]
 fn a_glass_bottle_fills_from_water() {
@@ -652,4 +725,89 @@ fn a_glass_bottle_fills_from_water() {
     assert_eq!(t.slot(0), some("glass_bottle", 1));
     assert_eq!(t.slot(1), some("potion", 1));
     assert_eq!(t.block(AT), "water[level=0]");
+}
+
+/// `PlaceOnWaterBlockItem.use`: a lily pad and frogspawn go over the source looked at.
+#[test]
+fn a_lily_pad_goes_on_the_water_looked_at() {
+    for item in ["lily_pad", "frogspawn"] {
+        let mut t = T::new(false);
+        t.give(0, item, 2);
+        assert_eq!(t.use_item(), UseResult::Fail, "{item} on stone");
+        t.put(FLOOR, "water[level=0]");
+        assert_eq!(t.use_item(), UseResult::Success, "{item}");
+        assert_eq!(t.block(AT), item);
+        assert_eq!(t.slot(0), some(item, 1));
+    }
+}
+
+/// `MobBucketItem.getFluidContext` is `NONE` even without a fluid: a sulfur cube goes into the
+/// water, not before it.
+#[test]
+fn a_sulfur_cube_is_let_out_through_water() {
+    let mut t = T::new(false);
+    t.put(AT, "water[level=0]");
+    t.give(0, "sulfur_cube_bucket", 1);
+    assert_eq!(t.use_item(), UseResult::Success);
+    let cube = t.sim.entities().iter().find(|e| e.uid != t.player).expect("a cube").pos;
+    assert_eq!(cube[0], 2.5, "{cube:?}");
+}
+
+/// `ItemStack.processDurabilityChange`: a throw wears neither a creative player's trident nor an
+/// unbreakable one.
+#[test]
+fn a_trident_that_does_not_wear() {
+    let wear = |creative: bool, components: Option<&str>| {
+        let mut t = T::new(creative);
+        let trident = Stack { components: components.map(Into::into), ..t.sim.held("trident") };
+        t.sim.set_player_inventory_slot(t.player, 0, Some(trident));
+        assert_eq!(t.use_item(), UseResult::Consume);
+        t.ticks(10);
+        t.sim.player_release_item(t.player);
+        t.sim
+            .entities()
+            .iter()
+            .find_map(|e| match &e.kind {
+                EntityKind::Arrow { stack, .. } => Some(damage_value(stack)),
+                _ => None,
+            })
+            .expect("a thrown trident")
+    };
+    assert_eq!(wear(false, None), 1);
+    assert_eq!(wear(true, None), 0);
+    assert_eq!(wear(false, Some("{\"minecraft:unbreakable\":{}}")), 0);
+}
+
+/// `Item.Properties.spear` gives `UseEffects` without `interactVibrations`: sculk hears a shield
+/// lowered, but no spear.
+#[test]
+fn a_spear_is_held_out_in_silence() {
+    for (item, phase) in [("shield", "active"), ("iron_spear", "inactive")] {
+        let mut t = T::new(false);
+        t.put(Pos::new(4, 1, 0), "sculk_sensor");
+        t.give(0, item, 1);
+        t.ticks(3);
+        assert_eq!(t.use_item(), UseResult::Consume);
+        t.ticks(3);
+        // `ITEM_INTERACT_FINISH`; starting makes no vibration.
+        t.sim.player_release_item(t.player);
+        t.ticks(5);
+        assert_eq!(t.prop(Pos::new(4, 1, 0), "sculk_sensor_phase"), phase, "{item}");
+    }
+}
+
+/// `Entity.canInteractWithLevel`: a bobber lets go of a mob as it dies, before the body is gone.
+#[test]
+fn a_bobber_lets_go_of_the_dead() {
+    let mut t = T::new(false);
+    t.sim.set_player_rotation(t.player, -90.0, 10.0);
+    let cow = t.sim.summon_mob("cow", [4.5, 1.0, 0.5], &MobOptions { no_ai: true, ..Default::default() }).expect("a cow");
+    t.give(0, "fishing_rod", 1);
+    t.use_item();
+    t.ticks(20);
+    assert_eq!(t.sim.fishing_hook(t.player).expect("a bobber").1.hooked(), Some(cow));
+    t.sim.living_by_id_mut(cow).unwrap().health = 0.0;
+    t.ticks(2);
+    assert!(t.sim.living_by_id(cow).is_some(), "it still lies there");
+    assert_eq!(t.sim.fishing_hook(t.player).expect("a bobber").1.hooked(), None);
 }

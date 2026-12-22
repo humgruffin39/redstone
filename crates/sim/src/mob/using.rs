@@ -203,8 +203,20 @@ impl Sim {
         if self.is_kinetic_weapon(&stack) {
             self.living_mut(i).recent_kinetic = Some(Vec::new());
         }
+        let heard = self.use_vibrates(&stack);
         self.living_mut(i).using = Some(UsingItem { hand, item: stack, remaining });
-        self.entity_event(i, GameEvent::ItemInteractStart, None);
+        if heard {
+            self.entity_event(i, GameEvent::ItemInteractStart, None);
+        }
+    }
+
+    /// `ItemStack.causeUseVibration`: whether sculk hears the item used, which it does but for the
+    /// `USE_EFFECTS` of a spear.
+    fn use_vibrates(&self, st: &Stack) -> bool {
+        match self.item_component(st, "minecraft:use_effects") {
+            Some(c) => c.get("interact_vibrations").and_then(serde_json::Value::as_bool).unwrap_or(true),
+            None => !super::melee::is_spear(&st.item),
+        }
     }
 
     /// `getTicksUsingItem`.
@@ -332,9 +344,9 @@ impl Sim {
 
     /// `stopUsingItem`, with an `ITEM_INTERACT_FINISH` vibration if an item was in use.
     pub fn mob_stop_using_item(&mut self, i: usize) {
-        let was = self.living_mut(i).using.take().is_some();
+        let was = self.living_mut(i).using.take();
         self.living_mut(i).recent_kinetic = None;
-        if was {
+        if was.is_some_and(|u| self.use_vibrates(&u.item)) {
             self.entity_event(i, GameEvent::ItemInteractFinish, None);
         }
     }

@@ -356,7 +356,9 @@ impl Sim {
             self.place_liquid(at, s, water);
             return Some(at);
         }
-        if may_replace && self.p.kind(s) != Kind::Liquid && !self.is_air(s) {
+        // `liquid()`, which a bubble column is as well.
+        let liquid = self.p.kind(s) == Kind::Liquid || info.is_a("BubbleColumnBlock");
+        if may_replace && !liquid && !self.is_air(s) {
             self.destroy_block(at, true, UPDATE_LIMIT);
         }
         let source = if kind == FluidKind::Water { self.p.t.water } else { self.p.t.lava };

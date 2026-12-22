@@ -81,12 +81,12 @@ pub(crate) fn is_spear(item: &str) -> bool {
     spear_numbers(item).is_some()
 }
 
-/// `MaceItem.canSmashAttack` by how far the attacker has fallen; nothing glides here.
-fn can_smash(fall: f64) -> bool {
-    fall > 1.5
-}
-
 impl Sim {
+    /// `MaceItem.canSmashAttack`.
+    pub(crate) fn can_smash(&self, i: usize) -> bool {
+        self.entities[i].fall_distance > 1.5 && !self.is_gliding(i)
+    }
+
     fn kinetic_weapon(&self, st: &Stack) -> Option<Kinetic> {
         if let Some(c) = self.item_component(st, "minecraft:kinetic_weapon") {
             let condition = |key: &str| c.get(key).and_then(Condition::from_json);
@@ -446,7 +446,7 @@ impl Sim {
             .and_then(|w| self.item_component(w, "minecraft:weapon"))
             .map(|c| c.get("item_damage_per_attack").and_then(|v| v.as_i64()).unwrap_or(1) as i32);
         let (Some(wear), true) = (wear, living) else { return };
-        if weapon.is_some_and(|w| w.item == "minecraft:mace") && can_smash(self.entities[i].fall_distance) {
+        if weapon.is_some_and(|w| w.item == "minecraft:mace") && self.can_smash(i) {
             self.entities[i].fall_distance = 0.0;
         }
         if wear > 0 && !self.is_creative(i) && self.living(i).item(slot) == weapon {
@@ -458,7 +458,7 @@ impl Sim {
     /// its enchantments add for each block.
     pub(crate) fn attack_damage_bonus(&mut self, i: usize, j: usize, weapon: Option<&Stack>, src: &DamageSource) -> f32 {
         let fall = self.entities[i].fall_distance;
-        let Some(w) = weapon.filter(|w| w.item == "minecraft:mace" && can_smash(fall)) else { return 0.0 };
+        let Some(w) = weapon.filter(|w| w.item == "minecraft:mace" && self.can_smash(i)) else { return 0.0 };
         let damage = if fall <= 3.0 {
             4.0 * fall
         } else if fall <= 8.0 {
@@ -474,7 +474,7 @@ impl Sim {
     /// damage then counts from there, and throws back everything near the target.
     pub(crate) fn weapon_hurt_enemy(&mut self, i: usize, j: usize, weapon: Option<&Stack>) {
         let fall = self.entities[i].fall_distance;
-        if !weapon.is_some_and(|w| w.item == "minecraft:mace") || !can_smash(fall) || !self.is_living(j) {
+        if !weapon.is_some_and(|w| w.item == "minecraft:mace") || !self.can_smash(i) || !self.is_living(j) {
             return;
         }
         self.entities[i].vel[1] = 0.01f32 as f64;

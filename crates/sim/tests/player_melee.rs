@@ -125,6 +125,26 @@ fn a_mace_on_the_ground_does_not_smash() {
     assert_eq!(entity(&sim, near).vel, [0.0; 3]);
 }
 
+/// `MaceItem.canSmashAttack` leaves out a glider, whose fall still makes the hit a critical one.
+#[test]
+fn a_gliding_player_does_not_smash() {
+    let mut sim = sim();
+    block(&mut sim, Pos::new(0, 9, 0), "stone");
+    let p = holding(&mut sim, [0.5, 10.0, 0.5], "mace");
+    let golem = still(&mut sim, "iron_golem", [2.5, 1.0, 0.5]);
+    sim.run(40);
+    block(&mut sim, Pos::new(0, 9, 0), "air");
+    let elytra = sim.held("elytra");
+    sim.living_by_id_mut(p).unwrap().equipment[Slot::Chest as usize] = Some(elytra);
+    assert!(sim.walk_player(p, [0.5, 9.0, 0.5], false));
+    assert!(sim.player_start_gliding(p));
+    sim.run(1);
+    assert!(sim.walk_player(p, [0.5, 3.0, 0.5], false));
+    assert!(entity(&sim, p).fall_distance > 1.5);
+    assert!(sim.player_attack(p, golem));
+    assert_eq!(health(&sim, golem), 100.0 - 6.0 * 1.5);
+}
+
 /// A thrust hits everything from 2 to 4.5 blocks along the look, wears the spear for each, and
 /// waits for a full charge (less 5 ticks of patience).
 #[test]

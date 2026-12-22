@@ -206,7 +206,8 @@ impl Sim {
             }
             State::Hooked => {
                 if let Some(uid) = self.hook(i).hooked {
-                    match self.index_of(uid).filter(|&j| !(self.is_living(j) && self.is_spectator(j))) {
+                    // `canInteractWithLevel`.
+                    match self.index_of(uid).filter(|&j| self.is_alive(j) && !self.is_spectator(j)) {
                         Some(j) => {
                             let p = self.entities[j].pos;
                             let y = p[1] + self.entities[j].size().1 as f64 * 0.8;

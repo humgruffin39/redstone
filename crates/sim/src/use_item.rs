@@ -182,6 +182,12 @@ impl Sim {
                 self.hand_consume(1);
                 if teaches { UseResult::Success } else { UseResult::Fail }
             }
+            // `PlaceOnWaterBlockItem.use`: over the still water it looks at.
+            "lily_pad" | "frogspawn" => {
+                let hit = self.player_pov_hit(i, PickFluid::SourceOnly);
+                let facing = self.actor_facing();
+                self.block_item_use_on(hit.pos.above(), held, hit.dir, hit.loc, facing)
+            }
             "firework_rocket" => self.use_firework_gliding(i, held),
             "fishing_rod" => self.use_fishing_rod(i, hand, held),
             "warped_fungus_on_a_stick" | "carrot_on_a_stick" => self.use_food_on_a_stick(i, hand, held),
@@ -260,7 +266,7 @@ impl Sim {
     /// fills from the source it looks at. `content` is `None` for a bucket without a fluid.
     fn use_bucket(&mut self, i: usize, held: &Stack, content: Option<FluidKind>) -> UseResult {
         // `getFluidContext`.
-        let hit = self.player_pov_hit(i, if content.is_none() { PickFluid::SourceOnly } else { PickFluid::None });
+        let hit = self.player_pov_hit(i, if held.item == "minecraft:bucket" { PickFluid::SourceOnly } else { PickFluid::None });
         if hit.miss {
             return UseResult::Pass;
         }
@@ -503,7 +509,7 @@ impl Sim {
     /// `ItemStack.nextDamageWillBreak`.
     pub(crate) fn next_damage_will_break(&self, st: &Stack) -> bool {
         let max = self.p.data.item(&st.item).map_or(0, |it| it.max_damage);
-        max > 0 && crate::mob::equipment::damage_value(st) >= max - 1
+        crate::mob::equipment::damageable(self, st) && crate::mob::equipment::damage_value(st) >= max - 1
     }
 
     /// `EnchantmentHelper.getTridentSpinAttackStrength` (riptide).
@@ -523,10 +529,11 @@ impl Sim {
         {
             return;
         }
-        // `hurtWithoutBreaking(1, player)`: a creative player's wears too.
+        // `hurtWithoutBreaking(1, player)`.
         let mut worn = held.clone();
         let at = self.entities[i].pos;
-        let amount = self.ench_durability_change(held, 1, at);
+        let wears = crate::mob::equipment::damageable(self, held) && !self.is_creative(i);
+        let amount = if wears { self.ench_durability_change(held, 1, at) } else { 0 };
         let max = self.p.data.item(&held.item).map_or(0, |it| it.max_damage);
         if amount != 0 {
             let d = (crate::mob::equipment::damage_value(held) + amount).min(max - 1);

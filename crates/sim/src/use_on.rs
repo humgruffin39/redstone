@@ -107,7 +107,7 @@ impl Sim {
 
     /// `BlockItem.useOn`: the block is placed, or else a block item that is food is eaten.
     /// `SolidBucketItem.useOn` leaves an empty bucket.
-    fn block_item_use_on(&mut self, pos: Pos, held: &Stack, face: Dir, hit: [f64; 3], facing: Dir) -> UseResult {
+    pub(crate) fn block_item_use_on(&mut self, pos: Pos, held: &Stack, face: Dir, hit: [f64; 3], facing: Dir) -> UseResult {
         let click = self.use_click(pos, face, hit, facing);
         let result = self.block_item_place(held, &click);
         if result.consumes_action() {
