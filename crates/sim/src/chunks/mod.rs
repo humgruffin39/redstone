@@ -654,10 +654,7 @@ impl Sim {
         self.chunks.tick_list.retain(|u| ticking.contains(u));
         self.chunks.tick_list.extend(new.into_iter().map(|n| n.3));
         if !hide.is_empty() {
-            let (gone, kept): (Vec<_>, Vec<_>) =
-                std::mem::take(&mut self.entities).into_iter().partition(|e| hide.contains_key(&e.uid));
-            self.entities = kept;
-            for e in gone {
+            for e in self.entities.take_if(|e| hide.contains_key(&e.uid)) {
                 self.chunks.hidden.entry(hide[&e.uid]).or_default().push(e);
             }
         }
@@ -728,7 +725,7 @@ impl Sim {
             }
         }
         // What is not saved stays in memory.
-        let left: Vec<Entity> = self.entities.drain(from..).filter(|e| kept.contains(&e.uid)).collect();
+        let left: Vec<Entity> = self.entities.split_off(from).into_iter().filter(|e| kept.contains(&e.uid)).collect();
         if !left.is_empty() {
             self.chunks.hidden.insert(c, left);
         }

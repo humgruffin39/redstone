@@ -287,7 +287,7 @@ impl Sim {
 
     /// `Level.players()`: the player entities, in the order they joined.
     pub fn player_indices(&self) -> Vec<usize> {
-        (0..self.entities.len()).filter(|&j| self.entities[j].alive && self.is_player(j)).collect()
+        self.entities.players()
     }
 
     /// `ServerEntityGetter.getNearestPlayer(conditions, source, x, y, z)`.

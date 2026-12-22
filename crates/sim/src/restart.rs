@@ -256,7 +256,7 @@ impl Sim {
             list.push(Saved { tag, riders: if one { players } else { Vec::new() } });
         }
         self.entities.retain(|e| e.alive && matches!(&e.kind, EntityKind::Living(l) if l.player.is_some()));
-        for e in &mut self.entities {
+        for e in self.entities.iter_mut() {
             e.vehicle = None;
             e.passengers.clear();
         }

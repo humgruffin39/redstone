@@ -661,11 +661,7 @@ impl Sim {
 
     /// The index of the living (not removed) entity `uid`.
     pub(crate) fn index_of(&self, uid: u64) -> Option<usize> {
-        // Entities come in the order of their numbers but for those that riding moved.
-        match self.entities.binary_search_by_key(&uid, |e| e.uid) {
-            Ok(i) if self.entities[i].alive => Some(i),
-            _ => self.entities.iter().position(|e| e.uid == uid && e.alive),
-        }
+        self.entities.alive(uid)
     }
 
     pub(crate) fn living(&self, i: usize) -> &Living {

@@ -463,7 +463,7 @@ impl Sim {
             let b = self.entities[i].aabb();
             if self.entities_in(&b, |e| matches!(e.kind, EntityKind::Minecart(_))).iter().any(|&j| j != i) {
                 // The game finds the other minecart before it adds this one.
-                self.entities.pop();
+                self.entities.remove(self.entities.len() - 1);
                 return false;
             }
         }

@@ -38,6 +38,7 @@ mod dispense;
 mod dispense_behaviors;
 mod enchant;
 mod entity;
+mod entity_list;
 mod experimental_wire;
 mod explosion;
 mod falling;
@@ -544,7 +545,7 @@ pub struct Sim {
     pub(crate) forgotten: u32,
     pub(crate) ctx: causes::Ctx,
     pub(crate) tracing: bool,
-    pub(crate) entities: Vec<entity::Entity>,
+    pub(crate) entities: entity_list::EntityList,
     pub(crate) next_entity: u64,
     pub(crate) arrivals: u64,
     notes: Vec<Note>,
@@ -631,7 +632,7 @@ impl Sim {
             forgotten: 0,
             ctx: (None, causes::Via::Action),
             tracing: false,
-            entities: Vec::new(),
+            entities: Default::default(),
             next_entity: 0,
             arrivals: 0,
             event_set: HashSet::default(),

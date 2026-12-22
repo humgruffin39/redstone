@@ -178,7 +178,7 @@ impl Sim {
     /// level has an id too, once [`Sim::meet_uuids`] has seen the data.
     pub(crate) fn entity_by_uuid(&self, v: &Nbt) -> Option<u64> {
         let levels = std::iter::once(self).chain(self.other_levels());
-        let own = levels.flat_map(|s| &s.entities).find(|e| e.alive && e.rest.get("UUID") == Some(v)).map(|e| e.uid);
+        let own = levels.flat_map(|s| s.entities.iter()).find(|e| e.alive && e.rest.get("UUID") == Some(v)).map(|e| e.uid);
         own.or_else(|| crate::trial_spawner::uuid_uid(v)).or_else(|| self.uuids.get(&uuid(v)?).copied())
     }
 
@@ -258,7 +258,7 @@ impl Sim {
         let met = m.get("UUID").and_then(uuid).and_then(|k| self.uuids.get(&k).copied());
         if let Some(met) = met.filter(|u| self.index_of(*u).is_none()) {
             self.entities[i].number = Some(self.entities[i].uid);
-            self.entities[i].uid = met;
+            self.entities.renumber(i, met);
         }
         let uid = self.entities[i].uid;
         self.read_entity(i, m);
@@ -286,7 +286,7 @@ impl Sim {
         let at = Input(m).numbers::<3>("Pos")?;
         let i = self.make_entity(id.trim_start_matches("minecraft:"), at, m)?;
         self.entities[i].number = Some(self.entities[i].uid);
-        self.entities[i].uid = uid;
+        self.entities.renumber(i, uid);
         self.read_entity(i, m);
         self.index_of(uid)
     }

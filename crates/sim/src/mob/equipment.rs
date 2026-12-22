@@ -832,7 +832,7 @@ impl Sim {
         if i >= first_new || first_new >= self.entities.len() {
             return;
         }
-        let added: Vec<_> = self.entities.drain(first_new..).collect();
+        let added = self.entities.split_off(first_new);
         let at = self.index_of(uid).unwrap_or(i);
         for (n, e) in added.into_iter().enumerate() {
             self.entities.insert(at + n, e);

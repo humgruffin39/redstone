@@ -131,7 +131,7 @@ impl Sim {
     /// `eid`.
     pub fn summon_tnt(&mut self, at: [f64; 3], vel: [f64; 3], fuse: i32, eid: u64) {
         let i = self.add_entity(EntityKind::PrimedTnt { fuse, power: 4.0, by_player: false }, at, vel);
-        self.entities[i].uid = eid;
+        self.entities.renumber(i, eid);
     }
 
     /// Starts `Level.random` as `new LegacyRandomSource(seed)`, for checks against the game's

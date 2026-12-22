@@ -248,7 +248,7 @@ pub(crate) fn intersects(a: &Aabb, b: &Aabb) -> bool {
     a[0] < b[3] && a[3] > b[0] && a[1] < b[4] && a[4] > b[1] && a[2] < b[5] && a[5] > b[2]
 }
 
-fn section_of(p: [f64; 3]) -> (i32, i32, i32) {
+pub(crate) fn section_of(p: [f64; 3]) -> (i32, i32, i32) {
     (cell(p[0]) >> 4, cell(p[1]) >> 4, cell(p[2]) >> 4)
 }
 
@@ -708,6 +708,7 @@ impl Sim {
         };
         self.entities[i].pos = pos;
         let s = section_of(pos);
+        self.entities.moved(i, s);
         if s != self.entities[i].section {
             self.entities[i].section = s;
             self.entities[i].arrived = self.next_arrival();
@@ -720,16 +721,11 @@ impl Sim {
     pub(crate) fn entities_in(&self, area: &Aabb, keep: impl Fn(&Entity) -> bool) -> Vec<usize> {
         let low = section_of([area[0] - 2.0, area[1] - 4.0, area[2] - 2.0]);
         let high = section_of([area[3] + 2.0, area[4], area[5] + 2.0]);
-        let searched = |(x, y, z): (i32, i32, i32)| {
-            (low.0..=high.0).contains(&x) && (low.1..=high.1).contains(&y) && (low.2..=high.2).contains(&z)
+        let within = |&i: &usize| {
+            let e = &self.entities[i];
+            e.alive && intersects(&e.aabb(), area) && keep(e)
         };
-        let mut out: Vec<usize> = (0..self.entities.len())
-            .filter(|&i| {
-                let e = &self.entities[i];
-                // The section is cheap to tell and leaves out nearly all, so it comes before the box.
-                e.alive && searched(section_of(e.pos)) && intersects(&e.aabb(), area) && keep(e)
-            })
-            .collect();
+        let mut out: Vec<usize> = self.entities.in_sections(low, high).filter(within).collect();
         out.sort_by_key(|&i| {
             let e = &self.entities[i];
             (e.section.0, section_key((0, e.section.1, e.section.2)) as u64, e.arrived)
@@ -1757,6 +1753,7 @@ impl Sim {
         self.menus_keep_gone_entities();
         self.forget_scores_of_the_dead();
         self.entities.retain(|e| e.alive);
+        debug_assert!(self.entities.in_step());
         self.scoreboard.forgotten.clear();
     }
 
@@ -1835,6 +1832,6 @@ impl Sim {
     /// The entities, to set up checks with.
     #[doc(hidden)]
     pub fn entities_mut_for_tests(&mut self) -> &mut [Entity] {
-        &mut self.entities
+        self.entities.untracked()
     }
 }

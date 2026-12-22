@@ -313,7 +313,7 @@ impl Sim {
         let max = self.p.data.item(item).map_or(64, |i| i.max_stack);
         let stack = Stack { item: item.to_string(), count, max, components: None };
         let i = self.add_entity(EntityKind::Item { stack, age: 0, pickup_delay: 0 }, at, vel);
-        self.entities[i].uid = eid;
+        self.entities.renumber(i, eid);
     }
 
     /// Puts an item entity holding `stack`, components and all; returns its entity id.

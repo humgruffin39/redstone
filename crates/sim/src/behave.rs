@@ -664,7 +664,7 @@ mod tests {
             assert_eq!(sim.p.flag(sim.get(pos), P::Powered), !spectator);
 
             let i = sim.index_of(uid).unwrap();
-            sim.entities[i].pos = [2.5, 1.0, 0.5];
+            sim.set_entity_pos(i, [2.5, 1.0, 0.5]);
             let head = state(&sim, "piston[facing=east,extended=false]");
             sim.put(Pos::new(0, 1, 0), head);
             let power = state(&sim, "redstone_block");
