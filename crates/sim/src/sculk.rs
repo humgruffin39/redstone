@@ -1,5 +1,6 @@
 //! Sculk sensors, calibrated sculk sensors, shriekers and catalysts: their phases, ticks and
-//! signals. What they hear is in [`vibration`](crate::vibration).
+//! signals. What they hear is in [`vibration`](crate::vibration), and how a catalyst's charges spread
+//! in [`sculk_spread`](crate::sculk_spread).
 
 use crate::Sim;
 use crate::blocks::P;
@@ -9,7 +10,6 @@ use crate::ticks::priority;
 use crate::vibration::{Context, GameEvent, Source};
 use crate::world::Data;
 use rdk_core::data::StateId;
-use rdk_core::nbt::Nbt;
 use rdk_core::{Dir, Pos};
 
 /// `SculkSensorBlock.COOLDOWN_TICKS`.
@@ -381,7 +381,7 @@ impl Sim {
             let xp = self.experience_reward(i, killer);
             if self.should_drop_experience(i) && xp > 0 {
                 let from = crate::vibration::containing([at[0], at[1] + 0.5, at[2]]);
-                self.catalyst_add_cursors(p, from, xp);
+                self.spreader_add_cursors(p, from, xp);
             }
             // `skipDropExperience`, then `bloom`.
             self.living_mut(i).experience_consumed = true;
@@ -391,39 +391,6 @@ impl Sim {
             self.schedule(p, block, 8, priority::NORMAL);
             // RANDOM: `0.6F + random.nextFloat() * 0.4F` for the bloom sound's pitch.
             self.random.next_float();
-        }
-    }
-
-    /// `SculkSpreader.addCursors`: charges of at most 1000 each, while it holds fewer than 32.
-    fn catalyst_add_cursors(&mut self, pos: Pos, from: Pos, mut charge: i32) {
-        let mut cursors = match self.be_tag(pos, "cursors") {
-            Some(Nbt::List(l)) => l,
-            _ => Vec::new(),
-        };
-        while charge > 0 {
-            let n = charge.min(1000);
-            if cursors.len() < 32 {
-                // `ChargeCursor(pos, charge)`: a decay delay of 1 and an update delay of 0.
-                let cursor = [
-                    ("pos".to_string(), Nbt::IntArray(rdk_core::nbt::IntArray::new(vec![from.x, from.y, from.z]))),
-                    ("charge".to_string(), Nbt::Int(n)),
-                    ("decay_delay".to_string(), Nbt::Int(1)),
-                    ("update_delay".to_string(), Nbt::Int(0)),
-                ]
-                .into_iter()
-                .collect();
-                cursors.push(Nbt::Compound(cursor));
-            }
-            charge -= n;
-        }
-        self.set_be_tag(pos, "cursors", Some(Nbt::List(cursors)));
-    }
-
-    /// `SculkCatalystBlockEntity.serverTick`: `SculkSpreader.updateCursors` does nothing without
-    /// cursors, which only a mob dying near by adds.
-    pub(crate) fn catalyst_tick_entity(&mut self, pos: Pos) {
-        if matches!(self.be_tag(pos, "cursors"), Some(Nbt::List(l)) if !l.is_empty()) {
-            self.note(pos, "sculk spreads from a catalyst's charges, which the simulator does not copy");
         }
     }
 }

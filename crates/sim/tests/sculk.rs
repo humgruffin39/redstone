@@ -245,3 +245,130 @@ fn sensor_hears_a_bell() {
         assert_eq!(t.prop((0, 1, 0), "sculk_sensor_phase"), "inactive", "clicked: {clicked}");
     }
 }
+
+/// A catalyst at `at` that holds one charge at `from`.
+fn charged(t: &mut T, at: (i32, i32, i32), from: (i32, i32, i32), charge: i32) {
+    t.put(at, "sculk_catalyst[bloom=false]");
+    let (x, y, z) = from;
+    let tag = format!("{{cursors:[{{pos:[I;{x},{y},{z}],charge:{charge},decay_delay:1,update_delay:0}}]}}");
+    t.sim.load_block_entity(Pos::new(at.0, at.1, at.2), rdk_core::nbt::from_snbt(&tag).unwrap());
+}
+
+/// The charge and position of each cursor the catalyst at `at` holds.
+fn cursors(t: &T, at: (i32, i32, i32)) -> Vec<(i64, Vec<i32>)> {
+    use rdk_core::nbt::Nbt;
+    let tag = t.sim.block_entity(Pos::new(at.0, at.1, at.2)).and_then(|b| b.nbt.clone()).unwrap();
+    let Some(Nbt::List(l)) = rdk_core::nbt::path(&tag, &["cursors"]).cloned() else { panic!("no cursors in {tag:?}") };
+    l.iter()
+        .map(|c| {
+            let Some(Nbt::IntArray(p)) = rdk_core::nbt::path(c, &["pos"]) else { panic!("{c:?}") };
+            (rdk_core::nbt::path(c, &["charge"]).unwrap().as_i64().unwrap(), p.iter().copied().collect())
+        })
+        .collect()
+}
+
+/// `ChargeCursor.update` in the air over stone: a vein grows under the charge
+/// (`getSameSpaceSpreader`), and as a vein it turns the stone to sculk for one, whose sides'
+/// neighbours grow veins on their tops (`WRAP_AROUND`). The charge moves on to one of those, and
+/// the vein it leaves, with only sculk under it, goes (`onDischarged`). It then waits a tick.
+#[test]
+fn a_charge_turns_the_block_under_it_to_sculk_and_moves_on() {
+    let mut t = T::new();
+    charged(&mut t, (8, 1, 0), (0, 1, 0), 5);
+    t.sim.run(1);
+    assert_eq!(t.name((0, 0, 0)), "sculk");
+    assert_eq!(t.name((0, 1, 0)), "air");
+    let around = [(1, 1, 0), (-1, 1, 0), (0, 1, 1), (0, 1, -1)];
+    for at in around {
+        assert!(t.name(at).contains("sculk_vein") && t.prop(at, "down") == "true", "{at:?}: {}", t.name(at));
+    }
+    let now = cursors(&t, (8, 1, 0));
+    assert_eq!(now.len(), 1);
+    assert_eq!(now[0].0, 4);
+    assert!(around.iter().any(|p| now[0].1 == [p.0, p.1, p.2]), "{now:?}");
+    t.sim.run(1);
+    assert_eq!(cursors(&t, (8, 1, 0)), now, "the update delay is a tick");
+    t.sim.run(1);
+    assert_eq!(cursors(&t, (8, 1, 0))[0].0, 3);
+}
+
+/// A charge in a water source leaves the water as it was.
+#[test]
+fn a_charge_leaves_the_water_it_passes() {
+    let mut t = T::new();
+    for (x, z) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+        t.put((x, 1, z), "stone");
+    }
+    t.put((0, 1, 0), "water[level=0]");
+    charged(&mut t, (8, 1, 0), (0, 1, 0), 3);
+    t.sim.run(1);
+    let sculk = [(0, 0, 0), (1, 1, 0), (-1, 1, 0), (0, 1, 1), (0, 1, -1)];
+    assert_eq!(sculk.iter().filter(|&&p| t.name(p) == "sculk").count(), 1);
+    // `getSameSpaceSpreader` gave the vein every face there is a block for.
+    t.sim.run(40);
+    assert!(t.name((0, 1, 0)).contains("waterlogged=true") || t.name((0, 1, 0)).starts_with("water"));
+}
+
+/// Obsidian is not `sculk_replaceable`: the charge leaves veins on it and no sculk.
+#[test]
+fn a_charge_cannot_turn_obsidian_to_sculk() {
+    let mut t = T::new();
+    for x in -12..12 {
+        for z in -12..12 {
+            t.put((x, 0, z), "obsidian");
+        }
+    }
+    charged(&mut t, (8, 1, 0), (0, 1, 0), 5);
+    t.sim.run(1);
+    assert!(t.name((0, 1, 0)).contains("sculk_vein"), "{}", t.name((0, 1, 0)));
+    t.sim.run(400);
+    assert!(t.sim.blocks().all(|(_, s)| t.sim.data().name(s) != "sculk"));
+    assert!(cursors(&t, (8, 1, 0)).is_empty(), "the charge halves away");
+}
+
+/// `SculkBlock.attemptUseCharge`: growth only 4 blocks or more from the catalyst, on sculk,
+/// and shriekers that cannot summon.
+#[test]
+fn sensors_and_shriekers_grow_away_from_the_catalyst() {
+    let (mut sensors, mut shriekers) = (0, 0);
+    for seed in 0..12 {
+        let mut t = T::new();
+        t.sim.seed(seed);
+        charged(&mut t, (0, 0, 0), (1, 1, 0), 1000);
+        t.sim.run(3000);
+        assert!(cursors(&t, (0, 0, 0)).iter().map(|c| c.0).sum::<i64>() < 1000, "seed {seed}");
+        let grown: Vec<(Pos, String)> = t
+            .sim
+            .blocks()
+            .map(|(p, s)| (p, t.sim.data().name(s).to_string()))
+            .filter(|(_, n)| n.contains("sculk_sensor") || n.contains("sculk_shrieker"))
+            .collect();
+        for (p, n) in &grown {
+            assert!((p.x * p.x + p.z * p.z + (p.y - 1) * (p.y - 1)) >= 16, "seed {seed}: {n} at {p:?}");
+            assert_eq!(t.name((p.x, p.y - 1, p.z)), "sculk");
+            if n.contains("shrieker") {
+                assert!(n.contains("can_summon=false"), "{n}");
+                shriekers += 1;
+            } else {
+                sensors += 1;
+            }
+        }
+    }
+    assert!(sensors > shriekers && shriekers > 0, "{sensors} sensors, {shriekers} shriekers");
+}
+
+/// Two charges that meet become one while they come to no more than 1000 (`mergeWith`).
+#[test]
+fn charges_that_meet_merge() {
+    for (charge, left) in [(400, 1), (600, 2)] {
+        let mut t = T::new();
+        t.put((8, 1, 0), "sculk_catalyst[bloom=false]");
+        // Cursors that wait stay where they are and still merge.
+        let one = format!("{{pos:[I;0,1,0],charge:{charge},update_delay:5}}");
+        let tag = rdk_core::nbt::from_snbt(&format!("{{cursors:[{one},{one}]}}")).unwrap();
+        t.sim.load_block_entity(Pos::new(8, 1, 0), tag);
+        t.sim.run(1);
+        assert_eq!(cursors(&t, (8, 1, 0)).len(), left);
+        assert_eq!(cursors(&t, (8, 1, 0)).iter().map(|c| c.0).sum::<i64>(), 2 * charge);
+    }
+}

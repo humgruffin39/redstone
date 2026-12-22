@@ -641,7 +641,7 @@ impl Sim {
             _ if self.p.info(s).is_a("SculkSensorBlock") || self.p.info(s).is_a("SculkShriekerBlock") => {
                 self.vibration_tick(pos)
             }
-            _ if self.p.info(s).is_a("SculkCatalystBlock") => self.catalyst_tick_entity(pos),
+            _ if self.p.info(s).is_a("SculkCatalystBlock") => self.spreader_update_cursors(pos),
             _ => self.idle_ticker(pos, s),
         }
     }

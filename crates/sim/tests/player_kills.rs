@@ -152,6 +152,7 @@ fn bloom(sim: &Sim, at: (i32, i32, i32)) -> bool {
 
 /// The nearest catalyst within 8 blocks takes a dying zombie's 5 as a charge, whoever killed it,
 /// and blooms for 8 ticks; no orbs drop, and a farther catalyst finds nothing left to bloom for.
+/// The same tick spends one of the charge on the stone under it.
 #[test]
 fn a_catalyst_takes_the_experience_of_what_dies_near() {
     let (mut sim, p) = sim();
@@ -161,7 +162,7 @@ fn a_catalyst_takes_the_experience_of_what_dies_near() {
     sim.damage_entity_by(z, "minecraft:player_attack", 100.0, p);
     sim.run(1);
     assert_eq!(orbs(&sim), 0);
-    assert_eq!(cursors(&sim, (3, 0, 0)), vec![5]);
+    assert_eq!(cursors(&sim, (3, 0, 0)), vec![4]);
     assert!(bloom(&sim, (3, 0, 0)));
     assert!(cursors(&sim, (-6, 0, 0)).is_empty());
     assert!(!bloom(&sim, (-6, 0, 0)));
@@ -173,7 +174,7 @@ fn a_catalyst_takes_the_experience_of_what_dies_near() {
     let z = mob(&mut sim, "zombie", [0.5, 1.0, 0.5], None);
     sim.damage_entity(z, "minecraft:generic", 100.0);
     sim.run(1);
-    assert_eq!(cursors(&sim, (3, 0, 0)), vec![5]);
+    assert_eq!(cursors(&sim, (3, 0, 0)), vec![4]);
     assert!(bloom(&sim, (3, 0, 0)));
 }
 
