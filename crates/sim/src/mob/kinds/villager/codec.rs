@@ -75,7 +75,7 @@ pub(crate) fn offers_nbt(offers: &[MerchantOffer]) -> Nbt {
             m.insert("rewardExp".into(), flag(false));
         }
         if o.price_multiplier != 0.0 {
-            m.insert("priceMultiplier".into(), Nbt::Float(o.price_multiplier));
+            m.insert("priceMultiplier".into(), rdk_core::nbt::float(o.price_multiplier));
         }
         Nbt::Compound(m)
     };

@@ -16,7 +16,7 @@ type Map = HashMap<String, Nbt>;
 
 /// A list of doubles, as `Vec3.CODEC` writes a place.
 pub(crate) fn vec3(v: [f64; 3]) -> Nbt {
-    Nbt::List(v.iter().map(|c| Nbt::Double(*c)).collect())
+    Nbt::List(v.iter().map(|c| rdk_core::nbt::double(*c)).collect())
 }
 
 /// `BlockPos.CODEC`.
@@ -119,7 +119,7 @@ impl Sim {
     fn saved_vibration(&self, v: &VibrationInfo) -> Nbt {
         let mut m: Map = [
             ("game_event".to_string(), Nbt::String(format!("minecraft:{}", v.event.name()))),
-            ("distance".to_string(), Nbt::Float(v.distance)),
+            ("distance".to_string(), rdk_core::nbt::float(v.distance)),
             ("pos".to_string(), vec3(v.pos)),
         ]
         .into();
@@ -192,7 +192,7 @@ impl Sim {
             Data::Moving(v) => {
                 m.insert("blockState".into(), self.saved_state(v.moved));
                 m.insert("facing".into(), Nbt::Int(v.dir as i32));
-                m.insert("progress".into(), Nbt::Float(v.progress_o));
+                m.insert("progress".into(), rdk_core::nbt::float(v.progress_o));
                 m.insert("extending".into(), flag(v.extending));
                 m.insert("source".into(), flag(v.source));
             }
@@ -212,14 +212,14 @@ impl Sim {
                         put("total_brew_time", Nbt::Int(inv.brew.total_time));
                         put("Fuel", Nbt::Int(inv.brew.fuel));
                         put("total_fuel", Nbt::Int(inv.brew.total_fuel));
-                        put("speed_multiplier", Nbt::Float(inv.brew.speed));
+                        put("speed_multiplier", rdk_core::nbt::float(inv.brew.speed));
                     }
                     "furnace" | "smoker" | "blast_furnace" => {
                         put("cooking_time_spent", Nbt::Int(inv.cook.spent));
                         put("cooking_total_time", Nbt::Int(inv.cook.total));
                         put("lit_time_remaining", Nbt::Int(inv.cook.lit));
                         put("lit_total_time", Nbt::Int(inv.cook.lit_total));
-                        put("speed_multiplier", Nbt::Float(inv.cook.speed));
+                        put("speed_multiplier", rdk_core::nbt::float(inv.cook.speed));
                         let used = inv.cook.used.iter().map(|(k, n)| (k.clone(), Nbt::Int(*n))).collect();
                         put("RecipesUsed", Nbt::Compound(used));
                     }
@@ -283,8 +283,8 @@ impl Sim {
         put("Motion", vec3(e.vel));
         let (_, x_rot) = self.entity_rot(j);
         let y_rot = self.entity_y_rot(j);
-        put("Rotation", Nbt::List(vec![Nbt::Float(y_rot), Nbt::Float(x_rot)]));
-        put("fall_distance", Nbt::Double(e.fall_distance));
+        put("Rotation", Nbt::List(vec![rdk_core::nbt::float(y_rot), rdk_core::nbt::float(x_rot)]));
+        put("fall_distance", rdk_core::nbt::double(e.fall_distance));
         put("Fire", Nbt::Short(e.fire as i16));
         put("Air", Nbt::Short(if self.is_living(j) { self.living(j).air as i16 } else { 300 }));
         put("OnGround", flag(e.on_ground));
@@ -321,7 +321,7 @@ impl Sim {
                     put("block_state", self.saved_state(s));
                 }
                 if *power != 4.0 {
-                    put("explosion_power", Nbt::Float(*power));
+                    put("explosion_power", rdk_core::nbt::float(*power));
                 }
                 if let Some(uid) = e.owner {
                     put("owner", self.saved_uuid(uid));
@@ -332,7 +332,7 @@ impl Sim {
                 put("Time", Nbt::Int(*time));
                 put("DropItem", flag(true));
                 put("HurtEntities", flag(hurts.is_some()));
-                put("FallHurtAmount", Nbt::Float(hurts.map_or(0.0, |h| h.0)));
+                put("FallHurtAmount", rdk_core::nbt::float(hurts.map_or(0.0, |h| h.0)));
                 put("FallHurtMax", Nbt::Int(hurts.map_or(40, |h| h.1)));
                 put("CancelDrop", flag(*cancel_drop));
             }
@@ -346,10 +346,10 @@ impl Sim {
                 if l.ticks_frozen > 0 {
                     put("TicksFrozen", Nbt::Int(l.ticks_frozen));
                 }
-                put("Health", Nbt::Float(l.health));
+                put("Health", rdk_core::nbt::float(l.health));
                 put("HurtTime", Nbt::Short(l.hurt_time as i16));
                 put("DeathTime", Nbt::Short(l.death_time as i16));
-                put("AbsorptionAmount", Nbt::Float(l.absorption));
+                put("AbsorptionAmount", rdk_core::nbt::float(l.absorption));
                 put("FallFlying", flag(false));
                 put("Brain", self.saved_brain(l.mob.as_ref().and_then(|m| m.brain.as_ref())));
                 put("current_impulse_context_reset_grace_time", Nbt::Int(l.impulse_grace));
@@ -424,7 +424,7 @@ impl Sim {
                     let chances: Map = crate::living::Slot::ALL
                         .iter()
                         .filter(|&&s| mob.drop_chances[s as usize] != 0.085)
-                        .map(|&s| (s.name().to_string(), Nbt::Float(mob.drop_chances[s as usize])))
+                        .map(|&s| (s.name().to_string(), rdk_core::nbt::float(mob.drop_chances[s as usize])))
                         .collect();
                     if !chances.is_empty() {
                         put("drop_chances", Nbt::Compound(chances));
@@ -566,7 +566,7 @@ impl Sim {
                     crate::projectile::Pickup::Allowed => 1,
                     crate::projectile::Pickup::CreativeOnly => 2,
                 }));
-                put("damage", Nbt::Double(extra.base_damage));
+                put("damage", rdk_core::nbt::double(extra.base_damage));
                 put("crit", flag(extra.crit));
                 put("PierceLevel", Nbt::Byte(extra.pierce_level as i8));
                 put("item", stack(st));
@@ -583,18 +583,18 @@ impl Sim {
             EntityKind::Thrown { stack: st, .. } => put("Item", stack(st)),
             EntityKind::SmallFireball { stack: st, acceleration } => {
                 put("Item", stack(st));
-                put("acceleration_power", Nbt::Double(*acceleration));
+                put("acceleration_power", rdk_core::nbt::double(*acceleration));
             }
             EntityKind::LargeFireball { acceleration, power } => {
                 put("ExplosionPower", Nbt::Byte(*power as i8));
-                put("acceleration_power", Nbt::Double(*acceleration));
+                put("acceleration_power", rdk_core::nbt::double(*acceleration));
             }
             EntityKind::DragonFireball { acceleration } | EntityKind::WindCharge { acceleration, .. } => {
-                put("acceleration_power", Nbt::Double(*acceleration));
+                put("acceleration_power", rdk_core::nbt::double(*acceleration));
             }
             EntityKind::WitherSkull { acceleration, dangerous } => {
                 put("dangerous", flag(*dangerous));
-                put("acceleration_power", Nbt::Double(*acceleration));
+                put("acceleration_power", rdk_core::nbt::double(*acceleration));
             }
             // What it is stuck to is not saved.
             EntityKind::Firework { stack: st, life, lifetime, at_angle, attached: _ } => {
@@ -612,7 +612,7 @@ impl Sim {
                 }
                 put("Steps", Nbt::Int(b.steps));
                 for (k, v) in ["TXD", "TYD", "TZD"].iter().zip(b.target_delta) {
-                    put(k, Nbt::Double(v));
+                    put(k, rdk_core::nbt::double(v));
                 }
             }
             EntityKind::LlamaSpit | EntityKind::FishingBobber(_) => {}
@@ -632,9 +632,9 @@ impl Sim {
                         put("WaitTime", Nbt::Int(c.wait_time));
                         put("ReapplicationDelay", Nbt::Int(c.reapplication_delay));
                         put("DurationOnUse", Nbt::Int(c.duration_on_use));
-                        put("RadiusOnUse", Nbt::Float(c.radius_on_use));
-                        put("RadiusPerTick", Nbt::Float(c.radius_per_tick));
-                        put("Radius", Nbt::Float(c.radius));
+                        put("RadiusOnUse", rdk_core::nbt::float(c.radius_on_use));
+                        put("RadiusPerTick", rdk_core::nbt::float(c.radius_per_tick));
+                        put("Radius", rdk_core::nbt::float(c.radius));
                         if let Some(o) = c.owner {
                             put("Owner", self.saved_uuid(o));
                         }
@@ -642,7 +642,7 @@ impl Sim {
                             put("potion_contents", p);
                         }
                         if c.potion_duration_scale != 1.0 {
-                            put("potion_duration_scale", Nbt::Float(c.potion_duration_scale));
+                            put("potion_duration_scale", rdk_core::nbt::float(c.potion_duration_scale));
                         }
                     }
                     EntityKind::EndCrystal { show_bottom, beam_target, invulnerable, .. } => {
@@ -667,8 +667,8 @@ impl Sim {
                         put("spawn_item_after_ticks", Nbt::Long(*spawn_after));
                     }
                     EntityKind::Interaction { width, height, response, attack, interaction } => {
-                        put("width", Nbt::Float(*width));
-                        put("height", Nbt::Float(*height));
+                        put("width", rdk_core::nbt::float(*width));
+                        put("height", rdk_core::nbt::float(*height));
                         for (k, action) in [("attack", attack), ("interaction", interaction)] {
                             if let Some((player, at)) = action {
                                 let action = [("player", self.saved_uuid(*player)), ("timestamp", Nbt::Long(*at))];
@@ -696,7 +696,7 @@ impl Sim {
                                     put("Item", stack(st));
                                 }
                                 put("ItemRotation", Nbt::Byte(*rotation as i8));
-                                put("ItemDropChance", Nbt::Float(*drop_chance));
+                                put("ItemDropChance", rdk_core::nbt::float(*drop_chance));
                                 put("Facing", Nbt::Byte(a.facing as i8));
                                 put("Invisible", flag(*invisible));
                                 put("Fixed", flag(*fixed));

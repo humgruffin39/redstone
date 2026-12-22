@@ -233,7 +233,7 @@ impl Sim {
         let m = self.mob(i);
         let mut d = NbtMap::new();
         d.insert("id".to_string(), Nbt::String("minecraft:bee".to_string()));
-        d.insert("Health".to_string(), Nbt::Float(self.living(i).health));
+        d.insert("Health".to_string(), rdk_core::nbt::float(self.living(i).health));
         d.insert("Age".to_string(), Nbt::Int(m.age));
         d.insert("InLove".to_string(), Nbt::Int(m.in_love));
         d.insert("HasNectar".to_string(), Nbt::Byte(e.has_nectar() as i8));

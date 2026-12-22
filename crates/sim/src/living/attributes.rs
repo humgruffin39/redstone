@@ -124,7 +124,7 @@ impl AttributeMap {
         let one = |a: &Attribute| {
             let mut m = std::collections::HashMap::from([
                 ("id".to_string(), Nbt::String(a.id.to_string())),
-                ("base".to_string(), Nbt::Double(a.base)),
+                ("base".to_string(), rdk_core::nbt::double(a.base)),
             ]);
             if !a.modifiers.is_empty() {
                 let mods = a.modifiers.iter().map(|md| {
@@ -135,7 +135,7 @@ impl AttributeMap {
                     };
                     Nbt::Compound(std::collections::HashMap::from([
                         ("id".to_string(), Nbt::String(md.id.clone())),
-                        ("amount".to_string(), Nbt::Double(md.amount)),
+                        ("amount".to_string(), rdk_core::nbt::double(md.amount)),
                         ("operation".to_string(), Nbt::String(op.to_string())),
                     ]))
                 });

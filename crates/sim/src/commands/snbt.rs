@@ -211,9 +211,9 @@ impl Parser {
             return None;
         }
         let value = if matches!(suffix, Some('f' | 'F')) {
-            text.parse().ok().filter(|f: &f32| f.is_finite()).map(Nbt::Float)
+            text.parse().ok().filter(|f: &f32| f.is_finite()).map(rdk_core::nbt::float)
         } else {
-            text.parse().ok().filter(|f: &f64| f.is_finite()).map(Nbt::Double)
+            text.parse().ok().filter(|f: &f64| f.is_finite()).map(rdk_core::nbt::double)
         };
         value.or_else(|| self.fail("snbt.parser.infinity_not_allowed"))
     }

@@ -506,3 +506,17 @@ fn a_minecart_with_no_way_to_go_stops_with_a_finite_speed() {
     assert_eq!(t.pos(cart)[0], 131073.0);
     assert_eq!(t.vel(cart), [0.0; 3]);
 }
+
+/// A minecart going west to east is turned to a pitch of -0.0, which its saved tag holds as 0.0.
+#[test]
+fn a_flat_minecart_is_saved_with_a_pitch_of_zero() {
+    let mut t = T::new(8);
+    t.rails(0, 20);
+    let uid = t.summon("minecart", [2.5, 1.0625, 0.5], [0.3, 0.0, 0.0]);
+    t.sim.run(5);
+    assert!(t.pos(uid)[0] > 3.0);
+    let saved = t.sim.entity_data(uid).unwrap();
+    let Some(Nbt::List(turned)) = path(&saved, &["Rotation"]) else { panic!("{saved:?}") };
+    let [Nbt::Float(_), Nbt::Float(pitch)] = turned[..] else { panic!("{turned:?}") };
+    assert_eq!(pitch.to_bits(), 0, "{pitch}");
+}

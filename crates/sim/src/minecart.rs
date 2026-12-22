@@ -239,17 +239,17 @@ impl Cart {
                 crate::saved::put_slots(m, &self.items, self.loot.as_ref());
             }
             CartKind::Furnace => {
-                put("PushX", Nbt::Double(self.push[0]));
-                put("PushZ", Nbt::Double(self.push[2]));
+                put("PushX", rdk_core::nbt::double(self.push[0]));
+                put("PushZ", rdk_core::nbt::double(self.push[2]));
                 put("Fuel", Nbt::Short(self.fuel as i16));
             }
             CartKind::Tnt => {
                 put("fuse", Nbt::Int(self.fuse));
                 if self.explosion_power != 4.0 {
-                    put("explosion_power", Nbt::Float(self.explosion_power));
+                    put("explosion_power", rdk_core::nbt::float(self.explosion_power));
                 }
                 if self.explosion_speed_factor != 1.0 {
-                    put("explosion_speed_factor", Nbt::Float(self.explosion_speed_factor));
+                    put("explosion_speed_factor", rdk_core::nbt::float(self.explosion_speed_factor));
                 }
             }
             CartKind::Spawner => {

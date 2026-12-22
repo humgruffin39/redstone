@@ -645,7 +645,7 @@ impl Sim {
                     let mut e: Map = [
                         ("type".to_string(), Nbt::String(get("attribute"))),
                         ("id".to_string(), Nbt::String(get("id"))),
-                        ("amount".to_string(), Nbt::Double(amount)),
+                        ("amount".to_string(), rdk_core::nbt::double(amount)),
                         ("operation".to_string(), Nbt::String(get("operation"))),
                     ]
                     .into();
@@ -799,7 +799,7 @@ impl Sim {
                     let mut new = Vec::new();
                     for v in op.get("values").and_then(Value::as_array).into_iter().flatten() {
                         new.push(match k {
-                            "floats" => Nbt::Float(self.context_float(v, cx)),
+                            "floats" => rdk_core::nbt::float(self.context_float(v, cx)),
                             // `ExtraCodecs.RGB_COLOR_CODEC` also takes three floats.
                             "colors" => match v.as_array() {
                                 Some(rgb) => {

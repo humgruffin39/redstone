@@ -962,6 +962,6 @@ pub(crate) fn bucket_default_data(sim: &Sim, i: usize) -> std::collections::Hash
             data.insert(key.to_string(), Nbt::Byte(1));
         }
     }
-    data.insert("Health".to_string(), Nbt::Float(l.health));
+    data.insert("Health".to_string(), rdk_core::nbt::float(l.health));
     data
 }

@@ -93,6 +93,16 @@ fn array(s: &mut String, tag: &str, items: impl Iterator<Item = String>) {
     s.push(']');
 }
 
+/// A float as `FloatTag.valueOf` makes it: negative zero comes out as zero.
+pub fn float(v: f32) -> Nbt {
+    Nbt::Float(if v == 0.0 { 0.0 } else { v })
+}
+
+/// A double as `DoubleTag.valueOf` makes it: negative zero comes out as zero.
+pub fn double(v: f64) -> Nbt {
+    Nbt::Double(if v == 0.0 { 0.0 } else { v })
+}
+
 /// Looks up a path of compound keys.
 pub fn path<'a>(v: &'a Nbt, keys: &[&str]) -> Option<&'a Nbt> {
     keys.iter().try_fold(v, |v, k| match v {
@@ -270,10 +280,10 @@ fn bare_value(t: &str) -> Nbt {
         "b" | "B" => body.parse().map(Nbt::Byte).ok(),
         "s" | "S" => body.parse().map(Nbt::Short).ok(),
         "l" | "L" => body.parse().map(Nbt::Long).ok(),
-        "f" | "F" => num(body).map(|f| Nbt::Float(f as f32)),
-        "d" | "D" => num(body).map(Nbt::Double),
+        "f" | "F" => num(body).map(|f| float(f as f32)),
+        "d" | "D" => num(body).map(double),
         _ if t.parse::<i32>().is_ok() => t.parse().map(Nbt::Int).ok(),
-        _ if t.contains('.') || t.contains('e') || t.contains('E') => num(t).map(Nbt::Double),
+        _ if t.contains('.') || t.contains('e') || t.contains('E') => num(t).map(double),
         _ => None,
     }
     .unwrap_or_else(|| Nbt::String(t.to_string()))
@@ -299,5 +309,19 @@ mod snbt_tests {
         assert!(part("[1,2]", "[2,3,1]") && part("[1,1]", "[1,2]") && part("[]", "[]"));
         assert!(!part("[1,1]", "[1]") && !part("[]", "[1]") && !part("[4]", "[1,2]"));
         assert!(!part("{a:[{b:1},{b:1}]}", "{a:[{b:1,c:2}]}"));
+    }
+
+    /// `FloatTag.valueOf` and `DoubleTag.valueOf` give one zero for both.
+    #[test]
+    fn a_tag_holds_no_negative_zero() {
+        for tag in [float(-0.0), double(-0.0), from_snbt("-0.0f").unwrap(), from_snbt("-0.0d").unwrap()] {
+            let positive = match tag {
+                Nbt::Float(v) => v.to_bits() == 0,
+                Nbt::Double(v) => v.to_bits() == 0,
+                _ => false,
+            };
+            assert!(positive, "{tag:?}");
+        }
+        assert_eq!([float(-1.5), double(f64::MIN_POSITIVE)], [Nbt::Float(-1.5), Nbt::Double(f64::MIN_POSITIVE)]);
     }
 }

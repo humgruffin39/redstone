@@ -349,10 +349,10 @@ fn merge_values(path: &Path, data: &mut Nbt, values: &[Nbt]) -> Parsed<i32> {
 /// `storeData`'s constructors: the number type a result is stored as.
 pub(super) const NUMBERS: [(&str, fn(f64) -> Nbt); 6] = [
     ("int", |v| Nbt::Int(v as i32)),
-    ("float", |v| Nbt::Float(v as f32)),
+    ("float", |v| rdk_core::nbt::float(v as f32)),
     // A double becomes an int before it is cut down.
     ("short", |v| Nbt::Short(v as i32 as i16)),
     ("long", |v| Nbt::Long(v as i64)),
-    ("double", Nbt::Double),
+    ("double", rdk_core::nbt::double),
     ("byte", |v| Nbt::Byte(v as i32 as i8)),
 ];

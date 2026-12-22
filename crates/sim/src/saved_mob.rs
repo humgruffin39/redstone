@@ -31,7 +31,7 @@ kind!(boolean, bool, |v| Some(flag(*v)), |i, k, or| i.flag_or(k, or));
 kind!(int, i32, |v| Some(Nbt::Int(*v)), |i, k, or| i.int_or(k, or));
 kind!(byte, i32, |v| Some(Nbt::Byte(*v as i8)), |i, k, or| i.int_or(k, or) as i8 as i32);
 kind!(long, i64, |v| Some(Nbt::Long(*v)), |i, k, or| i.long(k).unwrap_or(or));
-kind!(float, f32, |v| Some(Nbt::Float(*v)), |i, k, or| i.float_or(k, or));
+kind!(float, f32, |v| Some(rdk_core::nbt::float(*v)), |i, k, or| i.float_or(k, or));
 // `storeNullable` with `BlockPos.CODEC`.
 kind!(pos, Option<Pos>, |v| v.map(block_pos), |i, k, or| i.block_pos(k).or(or));
 
