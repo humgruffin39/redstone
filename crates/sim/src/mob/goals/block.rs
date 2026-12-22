@@ -394,16 +394,14 @@ impl CatSitOnBlockGoal {
     }
 
     /// `isValidTarget`: nothing above, in `#cats_can_sit_on`, and then by `BLOCK_TYPE_VALIDATION`:
-    /// a chest nobody has open (nobody opens chests in the simulator), a lit furnace, the foot of
-    /// a bed; any other block in the tag.
+    /// a chest nobody has open, a lit furnace, the foot of a bed; any other block in the tag.
     pub fn valid(sim: &Sim, p: Pos) -> bool {
         let s = sim.get(p);
         if !sim.p.is_air(sim.get(p.above())) || !sim.p.info(s).has_tag("minecraft:cats_can_sit_on") {
             return false;
         }
         if sim.id_is(s, "minecraft:chest") {
-            // `ChestBlockEntity.getOpenCount(level, pos) < 1`.
-            return true;
+            return sim.chest_open_count(p) < 1;
         }
         if sim.id_is(s, "minecraft:furnace") {
             return sim.p.flag(s, P::Lit);

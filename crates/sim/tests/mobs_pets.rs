@@ -5,6 +5,7 @@
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
 
+use rdk_sim::mob::goals::CatSitOnBlockGoal;
 use rdk_sim::mob::kinds::{feline_ext, fox_ext, parrot_ext, wolf_ext};
 use rdk_sim::world::Stack;
 use rdk_sim::{EntityKind, LegacyRandom, MobOptions, PlayerOptions, Rules, Sim, Slot};
@@ -362,6 +363,20 @@ fn a_tame_cat_sits_on_a_chest() {
     }
     assert!(sat, "the cat did not sit on the chest: {:?}", t.pos(c));
     assert_eq!(t.block((4, 1, 0)), "minecraft:chest");
+}
+
+/// `CatSitOnBlockGoal.isValidTarget`: `ChestBlockEntity.getOpenCount` must be 0.
+#[test]
+fn a_cat_leaves_an_open_chest_alone() {
+    let mut t = T::new();
+    t.put((4, 1, 0), "chest[facing=north,type=single,waterlogged=false]");
+    let p = t.player([0.5, 1.0, 2.5], None);
+    let at = Pos::new(4, 1, 0);
+    assert!(CatSitOnBlockGoal::valid(&t.sim, at));
+    assert!(t.sim.player_open_container(p, at));
+    assert!(!CatSitOnBlockGoal::valid(&t.sim, at));
+    t.sim.player_close_container(p);
+    assert!(CatSitOnBlockGoal::valid(&t.sim, at));
 }
 
 /// `Ocelot.mobInteract`: food from a player within 3 blocks while the ocelot is tempted is
