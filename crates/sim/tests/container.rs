@@ -387,3 +387,23 @@ fn a_spectator_or_an_invalid_menu_cannot_move_items() {
     assert_eq!(sim.player_quick_move(p, 0), 0);
     assert_eq!(count(&sim.player_menu_slots(spectator), 0), 12);
 }
+
+#[test]
+fn a_hopper_fills_an_unopened_loot_barrel_before_pulling() {
+    let mut sim = sim();
+    let hopper = CHEST.below();
+    put(&mut sim, CHEST, "barrel");
+    put(&mut sim, hopper, "hopper[facing=down,enabled=true]");
+    let tag = from_snbt(r#"{LootTable:"minecraft:chests/jungle_temple_dispenser",LootTableSeed:42L}"#).unwrap();
+    sim.load_block_entity(CHEST, tag);
+    sim.run(1);
+    let Data::Container(inv) = &sim.block_entity(hopper).unwrap().data else { panic!("a hopper") };
+    let arrow = inv.items[0].as_ref().unwrap();
+    assert_eq!((&*arrow.item, arrow.count), ("minecraft:arrow", 1));
+    assert_eq!(total(&inv.items), 1);
+    let p = sim.add_player([0.5, 1.0, 2.5], &PlayerOptions::default());
+    assert!(sim.player_open_container(p, CHEST));
+    let slots = sim.player_menu_slots(p);
+    assert_eq!((count(&slots, 0), count(&slots, 17), count(&slots, 25), count(&slots, 26)), (2, 1, 1, 2));
+    assert_eq!(total(&slots), 6);
+}

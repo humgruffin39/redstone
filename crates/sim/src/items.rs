@@ -523,7 +523,22 @@ impl Sim {
     /// The pulling half of `HopperBlockEntity.suckInItems`: one item from the first slot of
     /// `from` that gives one (`tryTakeInItemFromSlot`).
     pub(crate) fn take_from(&mut self, me: Cont, from: Cont) -> bool {
-        for slot in self.slots_for(from, Dir::Down) {
+        let (first, second) = match from {
+            Cont::One(p, Rules::Plain) => (Some(p), None),
+            Cont::Two(a, b) => (Some(a), Some((self.size(Cont::One(a, Rules::Plain)), b))),
+            _ => (None, None),
+        };
+        // `RandomizableContainerBlockEntity.getItem` unpacks only the half whose slot is read.
+        for (n, slot) in self.slots_for(from, Dir::Down).into_iter().enumerate() {
+            if let Some((split, p)) = second
+                && slot == split
+            {
+                self.unpack_container_loot(p, None);
+            } else if n == 0
+                && let Some(p) = first
+            {
+                self.unpack_container_loot(p, None);
+            }
             let Some(st) = self.item(from, slot).cloned() else { continue };
             if !self.can_take(from, &st, slot, Dir::Down) {
                 continue;
