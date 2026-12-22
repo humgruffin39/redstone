@@ -8,6 +8,7 @@ pub mod cost;
 pub mod causes;
 mod ops;
 mod replay;
+pub mod robust;
 mod trace;
 mod upgrade;
 mod world;
