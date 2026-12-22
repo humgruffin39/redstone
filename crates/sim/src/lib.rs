@@ -42,6 +42,7 @@ mod items;
 mod level;
 mod loot;
 mod boat;
+pub mod border;
 mod bonemeal;
 mod feature;
 mod nature;
@@ -426,6 +427,8 @@ pub struct Sim {
     pub(crate) path_types: std::cell::RefCell<path::PathTypeCache>,
     /// `ServerLevel.getPoiManager()`.
     pub(crate) poi: poi::PoiManager,
+    /// `ServerLevel.getWorldBorder()`.
+    pub(crate) border: border::WorldBorder,
 }
 
 impl Sim {
@@ -479,6 +482,7 @@ impl Sim {
             weather: weather::Weather::default(),
             path_types: Default::default(),
             poi: Default::default(),
+            border: Default::default(),
         }
     }
 

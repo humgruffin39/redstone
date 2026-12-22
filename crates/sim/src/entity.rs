@@ -712,9 +712,12 @@ impl Sim {
         self.colliders_at(area, ctx).into_iter().map(|c| c.1).collect()
     }
 
-    /// `Level.noCollision(entity, box)`: no block and no entity the entity collides with.
+    /// `Level.noCollision(entity, box)`: no block, no entity the entity collides with and no world
+    /// border.
     pub(crate) fn no_collision(&self, b: &Aabb, ctx: &CollCtx) -> bool {
-        self.colliders(b, ctx).is_empty() && self.entity_colliders(ctx.who, b).is_empty()
+        self.colliders(b, ctx).is_empty()
+            && self.entity_colliders(ctx.who, b).is_empty()
+            && self.no_border_collision(ctx.who, b)
     }
 
     /// `EntityGetter.getEntityCollisions`: the boxes of the entities `source` collides with that
@@ -923,6 +926,7 @@ impl Sim {
             b[5] + delta[2].max(0.0),
         ];
         let mut boxes = self.entity_colliders(ctx.who, &swept);
+        boxes.extend(self.border_colliders(ctx.who, &swept));
         boxes.extend(self.colliders(&swept, ctx));
         if boxes.is_empty() {
             return delta;

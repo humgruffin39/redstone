@@ -776,11 +776,12 @@ impl Sim {
         }
     }
 
-    /// The start of `ServerLevel.tick` before `tickTime`: `invalidateTickCache`, the weather
-    /// (`advanceWeatherCycle`), then `updateSkyBrightness`. Nobody sleeps, so the night is never
+    /// The start of `ServerLevel.tick` before `tickTime`: `invalidateTickCache`, the world
+    /// border, the weather (`advanceWeatherCycle`), then `updateSkyBrightness`. Nobody sleeps, so the night is never
     /// skipped and the weather never reset for it (`wakeUpAllPlayers`, `resetWeatherCycle`).
     pub(crate) fn begin_level_tick(&mut self) {
         self.day.env.invalidate_tick_cache();
+        self.border.tick();
         self.advance_weather_cycle();
         let weather = self.weather_access();
         self.day.update_sky_brightness(weather);
