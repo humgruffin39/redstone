@@ -102,12 +102,16 @@ pub struct World<'a> {
     pub stop: Option<Arc<AtomicBool>>,
     /// What the last [`World::reset`] cleared, in the world's own positions.
     last: Option<Area>,
+    /// The entity id each [`World::summon`] got in the game, for the simulator to give out too.
+    pub ids: VecDeque<u64>,
+    /// The simulator's changes so far, those of [`World::put`] and [`World::paste`] among them.
+    seen: Vec<Event>,
 }
 
 /// A world to go back to, from [`World::save`].
 #[derive(Clone)]
 pub enum Saved {
-    Sim { sim: Box<Sim>, player: Option<u64>, opener: Option<u64> },
+    Sim { sim: Box<Sim>, player: Option<u64>, opener: Option<u64>, seen: Vec<Event> },
     /// A snapshot the bench mod keeps.
     Game(u64),
 }
@@ -191,7 +195,17 @@ impl<'a> World<'a> {
     }
 
     fn of(side: Side<'a>, data: Arc<GameData>) -> World<'a> {
-        World { side, data, origin: ORIGIN, starts: Vec::new(), notes: Vec::new(), stop: None, last: None }
+        World {
+            side,
+            data,
+            origin: ORIGIN,
+            starts: Vec::new(),
+            notes: Vec::new(),
+            stop: None,
+            last: None,
+            ids: VecDeque::new(),
+            seen: Vec::new(),
+        }
     }
 
     /// Whether this is the simulator.
@@ -263,6 +277,7 @@ impl<'a> World<'a> {
             }
         };
         self.last = Some(Area::new(setup.area.min + o, setup.area.max + o));
+        self.seen.clear();
         self.starts.push(start);
         for rule in ["spawn_mobs", "spawn_monsters"] {
             self.command(&format!("gamerule {rule} {}", setup.spawning.is_some()))?;
@@ -316,7 +331,7 @@ impl<'a> World<'a> {
             Side::Sim { sim, .. } => {
                 for (p, state, tag) in blocks {
                     let id = sim.data().id_of(&BlockState::parse(state)?)?;
-                    sim.put(*p + o, id);
+                    put_seen(sim, &mut self.seen, self.last, *p + o, id, o);
                     if !tag.is_empty() {
                         sim.load_block_entity(*p + o, from_snbt(tag)?);
                         sim.block_entity_changed(*p + o);
@@ -426,11 +441,15 @@ impl<'a> World<'a> {
         let o = self.origin;
         match &mut self.side {
             Side::Game { server, .. } => {
-                server.call("summon", json!({ "entity": id, "pos": abs3(pos, o), "snbt": tag }))?;
+                let made = server.call("summon", json!({ "entity": id, "pos": abs3(pos, o), "snbt": tag }))?;
+                self.ids.push_back(made["eid"].as_u64().context("no eid in summon")?);
             }
             Side::Sim { sim, .. } => {
                 let Nbt::Compound(mut m) = from_snbt(tag)? else { bail!("not a compound: {tag}") };
                 m.insert("id".into(), Nbt::String(format!("minecraft:{id}")));
+                if let Some(eid) = self.ids.pop_front() {
+                    sim.next_entity_id(eid);
+                }
                 sim.load_entity(&Nbt::Compound(m), Some(abs3(pos, o))).ok_or_else(|| anyhow!("cannot make {id}"))?;
             }
         }
@@ -617,7 +636,9 @@ impl<'a> World<'a> {
             }
             Side::Sim { sim, .. } => {
                 let changes = sim.take_changes();
-                Ok(changes.iter().map(|c| crate::event_of(sim.data(), c, o)).collect())
+                let mut all = std::mem::take(&mut self.seen);
+                all.extend(changes.iter().map(|c| crate::event_of(sim.data(), c, o)));
+                Ok(all)
             }
         }
     }
@@ -661,6 +682,8 @@ impl<'a> World<'a> {
             notes: self.notes.clone(),
             stop: self.stop.clone(),
             last: self.last,
+            ids: self.ids.clone(),
+            seen: self.seen.clone(),
         })
     }
 
@@ -675,7 +698,7 @@ impl<'a> World<'a> {
                 Saved::Game(r["id"].as_u64().context("no id in snapshot")?)
             }
             Side::Sim { sim, player, opener, .. } => {
-                Saved::Sim { sim: sim.clone(), player: *player, opener: *opener }
+                Saved::Sim { sim: sim.clone(), player: *player, opener: *opener, seen: self.seen.clone() }
             }
         })
     }
@@ -686,7 +709,8 @@ impl<'a> World<'a> {
             (Side::Game { server, .. }, Saved::Game(id)) => {
                 server.call("restore", json!({ "id": id }))?;
             }
-            (Side::Sim { sim, player, opener, .. }, Saved::Sim { sim: s, player: p, opener: o }) => {
+            (Side::Sim { sim, player, opener, .. }, Saved::Sim { sim: s, player: p, opener: o, seen }) => {
+                self.seen = seen.clone();
                 *sim = s.clone();
                 (*player, *opener) = (*p, *o);
             }
@@ -735,7 +759,7 @@ impl<'a> World<'a> {
             Side::Sim { sim, .. } => {
                 for (p, i) in solid {
                     if let Ok(id) = known[*i as usize] {
-                        sim.put(p + o, id);
+                        put_seen(sim, &mut self.seen, self.last, p + o, id, o);
                     }
                     if let Some(tag) = v.block_entities.get(&p) {
                         sim.load_block_entity(p + o, tag.clone());
@@ -936,6 +960,20 @@ fn stopped(stop: &Option<Arc<AtomicBool>>) -> Result<()> {
     match stop {
         Some(s) if s.load(Ordering::Relaxed) => bail!("stopped"),
         _ => Ok(()),
+    }
+}
+
+/// `Sim::put`, with the change it makes in the watched area, which the simulator records none of and
+/// the game's trace holds like every `Level.setBlock`.
+fn put_seen(sim: &mut Sim, seen: &mut Vec<Event>, watched: Option<Area>, p: Pos, id: StateId, origin: Pos) {
+    let from = sim.get(p);
+    sim.put(p, id);
+    let to = sim.get(p);
+    if from != to && watched.is_some_and(|a| a.contains(p)) {
+        let before = sim.take_changes();
+        seen.extend(before.iter().map(|c| crate::event_of(sim.data(), c, origin)));
+        let (name, q) = (|s| short(sim.data().name(s)), p - origin);
+        seen.push(Event(sim.ticks_run(), "action".into(), q.x, q.y, q.z, name(from), name(to)));
     }
 }
 

@@ -6,6 +6,7 @@ use crate::report::Report;
 use anyhow::{Result, ensure};
 use rdk_core::nbt::path;
 use rdk_core::{Area, Dir, Pos};
+use std::collections::BTreeMap;
 
 /// How far apart villagers stand to know nothing of each other's job sites, which they look for
 /// within 48 blocks.
@@ -67,8 +68,10 @@ pub fn restock(w: &mut World, r: &mut Report) -> Result<()> {
                 .first()
                 .is_some_and(|t| number(path(t, &["uses"])).unwrap_or(0.0) == 0.0)
         })?);
-        let restocks: Vec<_> = w.entities(area())?.iter().map(|e| number(e.get(&["RestocksToday"]))).collect();
-        r.exact("no villager restocks twice in 200 ticks", restocks.iter().all(|n| *n <= Some(1.0)));
+        let mut restocks: Vec<_> =
+            w.entities(area())?.iter().map(|e| (e.name.clone(), number(e.get(&["RestocksToday"])))).collect();
+        restocks.sort_by(|a, b| a.0.cmp(&b.0));
+        r.exact("how often each villager restocks in 200 ticks", restocks);
     }
     r.sample("ticks until the trades are filled up", times);
     Ok(())
@@ -78,7 +81,8 @@ pub fn restock(w: &mut World, r: &mut Report) -> Result<()> {
 pub fn job_site(w: &mut World, r: &mut Report) -> Result<()> {
     let (mut lost, mut found) = (Vec::new(), Vec::new());
     let profession = |e: &crate::bench::Seen| text(e.get(&["VillagerData", "profession"])).unwrap_or("").to_string();
-    for _ in 0..3 {
+    // Enough draws to tell a shift of a few ticks from chance.
+    for _ in 0..8 {
         w.reset(&setup())?;
         let mut jobs = Vec::new();
         for x in cells() {
@@ -90,11 +94,11 @@ pub fn job_site(w: &mut World, r: &mut Report) -> Result<()> {
         for &j in &jobs {
             w.set(j, "glass")?;
         }
-        lost.extend(first(w, 200, 1, |e| profession(e) == "minecraft:none")?);
+        lost.extend(first(w, 100, 1, |e| profession(e) == "minecraft:none")?);
         for &j in &jobs {
             w.set(j, "composter[level=0]")?;
         }
-        found.extend(first(w, 600, 2, |e| profession(e) == "minecraft:farmer")?);
+        found.extend(first(w, 200, 1, |e| profession(e) == "minecraft:farmer")?);
     }
     r.sample("ticks to give up a job whose site is gone", lost);
     r.sample("ticks to take it up again", found);
@@ -121,14 +125,25 @@ pub fn raid(w: &mut World, r: &mut Report) -> Result<()> {
     ensure!(claimed, "the villager never took the composter");
     w.start_raid(job, 1)?;
     r.exact("the raid at first", w.raid(job)?);
-    // From one wave's death to the next wave, then to victory.
-    let ranges = [(4, 6), (5, 7), (4, 6)];
-    for (k, (lo, hi)) in ranges.into_iter().enumerate() {
+    // From one wave's death to the next wave, then to victory. `Raid.RaiderType` sets how many
+    // pillagers and vindicators a wave has, and on easy chance adds up to one of each.
+    let set = [[4, 0], [3, 2], [3, 0]];
+    const RAIDERS: [&str; 5] = ["pillager", "vindicator", "evoker", "witch", "ravager"];
+    let far = Area::new(setup.area.min - at(80, 170, 80), setup.area.max + at(80, 60, 80));
+    for (k, set) in set.into_iter().enumerate() {
         let wave = k as i64 + 1;
         let (ticks, seen) = until(w, job, 290, |s| s.wave == wave)?;
         r.exact(format!("ticks to wave {wave}"), ticks);
-        let alive = seen.map_or(0, |s| s.alive);
-        r.exact(format!("wave {wave} has {lo} to {hi} raiders"), (lo..=hi).contains(&alive));
+        let mut kinds = BTreeMap::from([("pillager".to_string(), 0), ("vindicator".to_string(), 0)]);
+        for e in w.entities(far)?.into_iter().filter(|e| RAIDERS.contains(&e.id.as_str())) {
+            *kinds.entry(e.id).or_insert(0) += 1;
+        }
+        let all_seen = seen.is_some_and(|s| s.alive == kinds.values().sum::<i64>());
+        for (kind, set) in ["pillager", "vindicator"].into_iter().zip(set) {
+            let n = kinds.get_mut(kind).expect("a kind put in above");
+            *n -= i64::from(*n == set + 1);
+        }
+        r.exact(format!("wave {wave} less what chance adds, and whether all are seen"), (kinds, all_seen));
         w.command("kill @e[type=#minecraft:raiders]")?;
         r.exact(format!("raiders left of wave {wave}"), w.raid(job)?.map(|s| s.alive));
     }

@@ -285,8 +285,11 @@ fn compare_real_machines() {
                 still = " without random ticks";
                 continue;
             }
-            if game.is_some() {
-                eprintln!("RANDOM     {short} ({blocks} blocks){still}");
+            if let Some(m) = game {
+                let sides = [&a, &b].map(|r| if compare(&r.events, &sim.events).is_none() { "agrees" } else { "disagrees" });
+                eprintln!("RANDOM     {short} ({blocks} blocks){still}\n  the game's second run, as `sim`, against its first: {m}");
+                eprintln!("{}", rdk_conform::report::differences(["run 1", "run 2"], &a.events, &b.events));
+                eprintln!("  the simulator {} with run 1 and {} with run 2", sides[0], sides[1]);
                 *tally.entry(if still.is_empty() { "random" } else { "random without random ticks" }).or_default() += 1;
                 continue 'files;
             }
@@ -537,11 +540,12 @@ fn matches_the_game(name: &str) {
     let started = std::time::Instant::now();
     let mut world = World::game(&mut server, game_data(PROFILE).expect("game data"));
     let real = scenario.measure(&mut world);
-    let (starts, said) = (world.starts.clone(), world.take_notes());
+    let (starts, ids, said) = (world.starts.clone(), std::mem::take(&mut world.ids), world.take_notes());
     let took = started.elapsed().as_secs_f64();
     server.stop();
     let seed = std::env::var("RDK_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(1);
     let mut world = World::sim(game_data(PROFILE).expect("game data"), seed, starts);
+    world.ids = ids;
     let sim = scenario.measure(&mut world);
     let lines = rdk_conform::report::compare(&real, &sim);
     for l in &lines {

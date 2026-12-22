@@ -65,7 +65,7 @@ pub fn golem_trap(w: &mut World, r: &mut Report) -> Result<()> {
     }
 
     // Free to walk, golems reach the end of the stream sooner or later.
-    let lanes = 16;
+    let lanes = 48;
     w.reset(&Setup::new((-1, 0, -2), (9, 6, 6 * lanes)))?;
     for lane in 0..lanes {
         trough(w, 6 * lane, 8)?;

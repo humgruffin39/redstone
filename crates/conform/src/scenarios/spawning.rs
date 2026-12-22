@@ -156,8 +156,14 @@ pub fn trial_spawners(w: &mut World, r: &mut Report) -> Result<()> {
 /// How mobs come to a floor of seven chunks square at the bottom of the world with a player in the
 /// middle, over many short runs that each start with none. Glass high above the floor makes most
 /// tries miss it, or the first tick would reach the cap.
-fn spawns(w: &mut World, r: &mut Report, setup: Setup, floor: &str, structure: Option<&str>) -> Result<()> {
-    const ROUNDS: usize = 150;
+fn spawns(
+    w: &mut World,
+    r: &mut Report,
+    setup: Setup,
+    floor: &str,
+    structure: Option<&str>,
+    rounds: usize,
+) -> Result<()> {
     let (low, high) = (setup.area.min, setup.area.max);
     w.reset(&setup)?;
     w.fill(low, at(high.x, low.y, high.z), floor)?;
@@ -169,7 +175,7 @@ fn spawns(w: &mut World, r: &mut Report, setup: Setup, floor: &str, structure: O
     let (mut kinds, mut groups, mut distances, mut heights) =
         (BTreeMap::new(), Vec::new(), Vec::new(), BTreeMap::new());
     let mut nth = 0;
-    for _ in 0..ROUNDS {
+    for _ in 0..rounds {
         // A round is too short for a mob to walk far or for the cap to be reached.
         let seen = w.sample(5, 5, setup.area, false)?.pop().unwrap_or_default();
         w.remove_entities(Area::new(low - at(16, 0, 16), high + at(16, 0, 16)))?;
@@ -192,6 +198,7 @@ fn spawns(w: &mut World, r: &mut Report, setup: Setup, floor: &str, structure: O
         "whether all stand on the floor or fly over it",
         heights.keys().all(|h| h.parse::<i32>().is_ok_and(|h| h >= 1)),
     );
+    r.counts("how high above the floor", heights);
     Ok(())
 }
 
@@ -202,15 +209,17 @@ fn plain(dimension: Dimension, biome: &'static str, top: i32) -> Setup {
 }
 
 pub fn plains(w: &mut World, r: &mut Report) -> Result<()> {
-    spawns(w, r, plain(Dimension::Overworld, "plains", 44), "stone", None)
+    spawns(w, r, plain(Dimension::Overworld, "plains", 44), "stone", None, 150)
 }
 
 /// The nether's own ground is cleared up to its roof, as spawns are tried at every height below
 /// the highest block.
 pub fn nether(w: &mut World, r: &mut Report) -> Result<()> {
-    spawns(w, r, plain(Dimension::TheNether, "nether_wastes", 128), "netherrack", None)
+    spawns(w, r, plain(Dimension::TheNether, "nether_wastes", 128), "netherrack", None, 150)
 }
 
 pub fn fortress(w: &mut World, r: &mut Report) -> Result<()> {
-    spawns(w, r, plain(Dimension::TheNether, "nether_wastes", 128), "nether_bricks", Some("minecraft:fortress"))
+    // Its kinds come in groups, so their shares take more rounds to settle.
+    let setup = plain(Dimension::TheNether, "nether_wastes", 128);
+    spawns(w, r, setup, "nether_bricks", Some("minecraft:fortress"), 300)
 }

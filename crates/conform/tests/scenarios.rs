@@ -64,3 +64,53 @@ scenarios!(
     vehicle_bounces,
     copper_golem_chests,
 );
+
+/// The game's trace holds what a paste sets (`Level.setBlock` reaches `updatePOIOnBlockStateChange`
+/// whatever its flags) and leaves out blocks that were so already.
+#[test]
+fn a_paste_is_among_the_changes_in_its_place() {
+    use rdk_conform::bench::{Setup, at};
+    let mut w = World::sim(game_data("josanism").expect("game data"), 1, Vec::new());
+    w.reset(&Setup::new((0, 0, 0), (3, 3, 3))).unwrap();
+    w.put(&[(at(0, 0, 0), "stone", ""), (at(0, 0, 0), "stone", ""), (at(9, 0, 0), "stone", "")]).unwrap();
+    w.set(at(1, 0, 0), "redstone_block").unwrap();
+    w.tick(3).unwrap();
+    w.put(&[(at(0, 0, 0), "air", "")]).unwrap();
+    let said: Vec<String> = w.changes().unwrap().iter().map(|e| e.to_string()).collect();
+    let want = [
+        "tick 0 action (0, 0, 0): air -> stone",
+        "tick 0 action (1, 0, 0): air -> redstone_block",
+        "tick 3 action (0, 0, 0): stone -> air",
+    ];
+    assert_eq!(said, want);
+    assert!(w.changes().unwrap().is_empty());
+}
+
+/// The choices the game made on 2026-12-22, nine golems to a row, in the order of the rows.
+#[test]
+fn copper_golems_pick_the_chests_they_pick_in_the_game() {
+    let want = [
+        "nnnnnnnnn", "nnennneee", "ssnssnsns", "wnnnwnwnw", "ssesseees", "wwwwwwwww", "wswswswws",
+    ];
+    let mut w = World::sim(game_data("josanism").expect("game data"), 1, Vec::new());
+    let report = find("copper_golem_chests").measure(&mut w);
+    for (row, want) in report.rows.iter().zip(want) {
+        let Value::Exact(got) = &row.value else { panic!("{}", row.what) };
+        let got: String = got.split('"').skip(1).step_by(2).map(|s| &s[..1]).collect();
+        assert_eq!(got, want, "{}", row.what);
+    }
+}
+
+/// An item at rest only moves in the ticks its entity id picks (`ItemEntity.tick`). The game's,
+/// whose lid had sunk under it, was at 2.16 where one with another id still hung at 2.2.
+#[test]
+fn an_item_on_a_lid_moves_in_the_ticks_its_entity_id_picks() {
+    let height = |id: u64| {
+        let mut w = World::sim(game_data("josanism").expect("game data"), 1, Vec::new());
+        w.ids = [id, id + 1, id + 50, id + 51].into();
+        let report = find("shulker_box_lid").measure(&mut w);
+        let Value::Track(t) = &report.rows[0].value else { panic!("{}", report.rows[0].what) };
+        t[10].expect("the item")[1]
+    };
+    assert!((height(101) - 2.16).abs() < 1e-6 && (height(103) - 2.2).abs() < 1e-6);
+}

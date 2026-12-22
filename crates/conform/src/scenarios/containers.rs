@@ -206,7 +206,8 @@ pub fn shulker_box_lid(w: &mut World, r: &mut Report) -> Result<()> {
 }
 
 /// Which of several chests at the same distance a copper golem goes to first: the first in the
-/// order of the hash map of its chunk's block entities, or of the chunks.
+/// order of the hash map of its chunk's block entities, or of the chunks. Both follow from where the
+/// chests are and the order they were put in, so chance has no part in it.
 pub fn copper_golem_chests(w: &mut World, r: &mut Report) -> Result<()> {
     const SIDES: [(&str, i32, i32); 4] = [("north", 0, -1), ("east", 1, 0), ("south", 0, 1), ("west", -1, 0)];
     // Which sides have a chest, for each row of cells.
