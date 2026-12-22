@@ -32,7 +32,19 @@ final class Control implements Runnable {
         this.port = port;
     }
 
+    /** Stops the server once the process that started it is gone, however that ended. */
+    private static void followParent(MinecraftServer server) {
+        long parent = Long.getLong("rdk.parent", 0L);
+        if (parent != 0) {
+            ProcessHandle.of(parent)
+                    .map(ProcessHandle::onExit)
+                    .orElseGet(() -> CompletableFuture.completedFuture(null))
+                    .thenRun(() -> server.halt(false));
+        }
+    }
+
     static void start(MinecraftServer server) {
+        followParent(server);
         int port = Integer.getInteger("rdk.port", 0);
         if (port == 0) {
             Rdk.LOG.warn("rdk.port is not set; the bench is not listening");

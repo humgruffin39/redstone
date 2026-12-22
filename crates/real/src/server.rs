@@ -70,6 +70,7 @@ impl Server {
         }
         cmd.args(&inst.profile.jvm)
             .arg(format!("-Drdk.port={rdk_port}"))
+            .arg(format!("-Drdk.parent={}", std::process::id()))
             .args(["-jar", "fabric-server-launch.jar", "nogui"])
             .stdin(Stdio::null())
             .stdout(out.try_clone()?)

@@ -24,8 +24,15 @@ pub struct Instance {
 impl Instance {
     /// Copies or downloads the game, picks the mods and builds the bench mod, skipping what is current.
     pub fn prepare(home: &Path, profile: &Profile, log: &mut dyn FnMut(&str)) -> Result<Instance> {
+        // The name becomes a folder whose mods and world are deleted, so it must stay in its place.
+        if profile.name.is_empty() || !profile.name.chars().all(|c| c.is_ascii_alphanumeric() || "_-".contains(c)) {
+            bail!("`{}` is no profile name: use letters, digits, `_` and `-`", profile.name);
+        }
         let dir = home.join(".rdk").join("instances").join(&profile.name);
         std::fs::create_dir_all(&dir)?;
+        if let Some(live) = profile.mirror_dir() {
+            apart(&live, &dir)?;
+        }
         let java = java(profile);
         match profile.mirror_dir() {
             Some(src) => mirror(&src, &dir, log)?,
@@ -110,6 +117,19 @@ impl Instance {
         std::fs::write(&key_file, key)?;
         Ok(text)
     }
+}
+
+/// Refuses a mirrored server folder that holds the instance or lies in it: the instance's mods and
+/// world are deleted and written, and the mirrored server is only ever read.
+fn apart(live: &Path, dir: &Path) -> Result<()> {
+    let live = live.canonicalize().with_context(|| format!("there is no server folder {}", live.display()))?;
+    for part in ["", "mods", "world", "libraries", "versions", "logs", ".build"] {
+        let Ok(ours) = dir.join(part).canonicalize() else { continue };
+        if ours.starts_with(&live) || live.starts_with(&ours) {
+            bail!("{} and the mirrored server {} share a folder; RDK would write to it", ours.display(), live.display());
+        }
+    }
+    Ok(())
 }
 
 fn add_tree(
@@ -373,4 +393,41 @@ fn fetch(url: &str, sha1: Option<&str>, cache: &Path, log: &mut dyn FnMut(&str))
         std::fs::write(&path, bytes)?;
     }
     Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn profile(name: &str, mirror: &Path) -> Profile {
+        let text = format!("mirror = {:?}", mirror.to_str().unwrap());
+        Profile { name: name.into(), ..toml::from_str(&text).unwrap() }
+    }
+
+    #[test]
+    fn the_mirrored_server_is_never_the_instance() {
+        let home = std::env::temp_dir().join(format!("rdk-apart-{}", std::process::id()));
+        let inst = home.join(".rdk/instances/p");
+        for live in [home.clone(), inst.clone(), inst.join("mods")] {
+            std::fs::create_dir_all(live.join("mods")).unwrap();
+            std::fs::write(live.join("mods/keep.jar"), "x").unwrap();
+            let e = Instance::prepare(&home, &profile("p", &live), &mut |_| {}).err().expect("refused").to_string();
+            assert!(e.contains("share a folder"), "{e}");
+            assert!(live.join("mods/keep.jar").exists(), "nothing was deleted in {}", live.display());
+        }
+        #[cfg(unix)]
+        {
+            let live = home.join("live");
+            std::fs::create_dir_all(live.join("mods")).unwrap();
+            std::fs::create_dir_all(home.join(".rdk/instances/q")).unwrap();
+            std::os::unix::fs::symlink(live.join("mods"), home.join(".rdk/instances/q/mods")).unwrap();
+            let e = Instance::prepare(&home, &profile("q", &live), &mut |_| {}).err().expect("refused").to_string();
+            assert!(e.contains("share a folder"), "{e}");
+        }
+        for name in ["../p", "", "a/b"] {
+            let e = Instance::prepare(&home, &profile(name, &home), &mut |_| {}).err().expect("refused").to_string();
+            assert!(e.contains("no profile name"), "{e}");
+        }
+        std::fs::remove_dir_all(&home).ok();
+    }
 }
