@@ -92,11 +92,7 @@ impl T {
     }
 
     fn count(&self, id: &str) -> usize {
-        self.sim
-            .entities()
-            .iter()
-            .filter(|e| e.alive && matches!(&e.kind, EntityKind::Living(l) if l.id == id))
-            .count()
+        self.sim.entities().iter().filter(|e| e.alive && matches!(&e.kind, EntityKind::Living(l) if l.id == id)).count()
     }
 }
 
@@ -206,10 +202,16 @@ fn a_farmer_harvests_and_replants() {
     t.sim.brain_mut(i).set(Memory::JobSite, MemoryValue::Pos(Pos::new(4, 1, 4)));
     t.give(uid, "minecraft:wheat_seeds", 32);
     let ripe = |t: &T| {
-        (-2..=2).flat_map(|x| (-2..=2).map(move |z| (x, z))).filter(|&(x, z)| t.block((x, 1, z)) == "minecraft:wheat[age=7]").count()
+        (-2..=2)
+            .flat_map(|x| (-2..=2).map(move |z| (x, z)))
+            .filter(|&(x, z)| t.block((x, 1, z)) == "minecraft:wheat[age=7]")
+            .count()
     };
     let young = |t: &T| {
-        (-2..=2).flat_map(|x| (-2..=2).map(move |z| (x, z))).filter(|&(x, z)| t.block((x, 1, z)) == "minecraft:wheat[age=0]").count()
+        (-2..=2)
+            .flat_map(|x| (-2..=2).map(move |z| (x, z)))
+            .filter(|&(x, z)| t.block((x, 1, z)) == "minecraft:wheat[age=0]")
+            .count()
     };
     for _ in 0..4000 {
         t.sim.run(1);
@@ -245,7 +247,12 @@ fn villagers_breed_when_there_is_a_free_bed() {
                 .sim
                 .entities()
                 .iter()
-                .find(|e| e.alive && e.uid != a && e.uid != b && matches!(&e.kind, EntityKind::Living(l) if l.id == "minecraft:villager"))
+                .find(|e| {
+                    e.alive
+                        && e.uid != a
+                        && e.uid != b
+                        && matches!(&e.kind, EntityKind::Living(l) if l.id == "minecraft:villager")
+                })
                 .map(|e| e.uid);
             break;
         }
@@ -281,7 +288,8 @@ fn panicking_villagers_summon_an_iron_golem() {
             }
         }
     }
-    let vs: Vec<u64> = [[0.5, 1.0, 0.5], [1.5, 1.0, 2.5], [-1.5, 1.0, 1.5]].iter().map(|&p| t.villager(p, None)).collect();
+    let vs: Vec<u64> =
+        [[0.5, 1.0, 0.5], [1.5, 1.0, 2.5], [-1.5, 1.0, 1.5]].iter().map(|&p| t.villager(p, None)).collect();
     let now = t.sim.game_time() as i64;
     for &v in &vs {
         let i = t.idx(v);
@@ -416,7 +424,11 @@ fn a_leatherworkers_armor_comes_dyed() {
         for o in offers.iter().filter(|o| o.result.item.starts_with("minecraft:leather_")) {
             dyed += 1;
             assert_eq!(o.result.count, 1);
-            assert!(o.result.components.as_deref().is_some_and(|c| c.contains("minecraft:dyed_color")), "{:?}", o.result);
+            assert!(
+                o.result.components.as_deref().is_some_and(|c| c.contains("minecraft:dyed_color")),
+                "{:?}",
+                o.result
+            );
         }
     }
     assert!(dyed > 0, "no seed offered dyed armor");

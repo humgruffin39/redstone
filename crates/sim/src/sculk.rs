@@ -4,8 +4,8 @@
 use crate::Sim;
 use crate::blocks::P;
 use crate::level::flag;
-use crate::ticks::priority;
 use crate::mob::spawn_util::SpawnMob;
+use crate::ticks::priority;
 use crate::vibration::{Context, GameEvent, Source};
 use crate::world::Data;
 use rdk_core::data::StateId;
@@ -55,7 +55,6 @@ impl WardenSpawnTracker {
         }
     }
 }
-
 
 impl Sim {
     fn sensor_phase(&self, s: StateId) -> &str {
@@ -292,9 +291,7 @@ impl Sim {
     fn warden_tracker_mut(&mut self, p: ShriekPlayer) -> &mut WardenSpawnTracker {
         match p {
             ShriekPlayer::Hand => &mut self.player.warden_tracker,
-            ShriekPlayer::Entity(j) => {
-                &mut self.living_mut(j).player.as_mut().expect("a player").warden_tracker
-            }
+            ShriekPlayer::Entity(j) => &mut self.living_mut(j).player.as_mut().expect("a player").warden_tracker,
         }
     }
 

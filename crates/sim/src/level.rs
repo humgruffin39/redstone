@@ -294,7 +294,6 @@ impl Sim {
         destroyed
     }
 
-
     /// `BlockBehaviour.spawnAfterBreak` of the classes that override it, broken with no tool:
     /// experience, whose amount is drawn from the level's generator, and silverfish.
     pub(crate) fn spawn_after_break(&mut self, s: StateId, pos: Pos, xp: bool) {
@@ -304,7 +303,13 @@ impl Sim {
     /// [`Sim::spawn_after_break`] with the tool it was broken with: its enchantments change
     /// the experience (`processBlockExperience`), and one in `prevents_infested_spawns` keeps
     /// the silverfish in.
-    pub(crate) fn spawn_after_break_with(&mut self, s: StateId, pos: Pos, xp: bool, tool: Option<&crate::world::Stack>) {
+    pub(crate) fn spawn_after_break_with(
+        &mut self,
+        s: StateId,
+        pos: Pos,
+        xp: bool,
+        tool: Option<&crate::world::Stack>,
+    ) {
         let tool = tool.filter(|t| t.count > 0).cloned();
         let p = self.p.clone();
         let info = p.info(s);
@@ -734,7 +739,8 @@ mod tests {
             assert_eq!(sim.random.next_long(), r.next_long(), "{id}");
         }
         // `spawnInfestation` lets out a silverfish.
-        let silverfish = |e: &crate::Entity| matches!(&e.kind, crate::EntityKind::Living(l) if l.id == "minecraft:silverfish");
+        let silverfish =
+            |e: &crate::Entity| matches!(&e.kind, crate::EntityKind::Living(l) if l.id == "minecraft:silverfish");
         assert!(sim.entities.iter().any(silverfish));
         assert!(sim.entities.iter().any(|e| matches!(e.kind, crate::EntityKind::ExperienceOrb { .. })));
     }
@@ -769,7 +775,11 @@ mod tests {
             while left > 0 {
                 let n = (r.next_int(21) + 10).min(left);
                 left -= n;
-                let v = [r.triangle(0.0, 0.11485000171139836), r.triangle(0.2, 0.11485000171139836), r.triangle(0.0, 0.11485000171139836)];
+                let v = [
+                    r.triangle(0.0, 0.11485000171139836),
+                    r.triangle(0.2, 0.11485000171139836),
+                    r.triangle(0.0, 0.11485000171139836),
+                ];
                 want.push(([x, y, z], n as u32, v));
             }
         }
@@ -793,7 +803,14 @@ mod tests {
         let mut sim = sim();
         let pos = Pos::new(0, 1, 0);
         let furnace = sim.p.data.block("minecraft:furnace").unwrap().default_state;
-        let recipe = sim.p.data.cooking.iter().find(|c| c.kind == "smelting" && c.result.0 == "minecraft:iron_ingot").unwrap().clone();
+        let recipe = sim
+            .p
+            .data
+            .cooking
+            .iter()
+            .find(|c| c.kind == "smelting" && c.result.0 == "minecraft:iron_ingot")
+            .unwrap()
+            .clone();
         for (seed, times) in [(1i64, 3), (2, 3), (3, 10)] {
             sim.put(pos, furnace);
             if let Some(Data::Container(inv)) = sim.bes.map.get_mut(&pos).map(|b| &mut b.data) {

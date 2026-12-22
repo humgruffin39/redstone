@@ -304,7 +304,11 @@ impl Sim {
             };
             let mut n = s;
             for i in 0..6 {
-                n = self.p.data.with(n, &format!("slot_{i}_occupied"), if occupied(self, i) { "true" } else { "false" });
+                n = self.p.data.with(
+                    n,
+                    &format!("slot_{i}_occupied"),
+                    if occupied(self, i) { "true" } else { "false" },
+                );
             }
             self.set_block(pos, n, flag::ALL);
             self.note(pos, "the book taken goes to the player, which is not simulated");
