@@ -5,6 +5,7 @@
 //! blocks the current game no longer has; upgrade them with the game's own data fixers through the
 //! bench server before using them.
 
+pub mod compare;
 mod litematic;
 mod sponge;
 mod structure;

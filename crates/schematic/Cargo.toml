@@ -8,3 +8,4 @@ publish.workspace = true
 anyhow.workspace = true
 fastnbt.workspace = true
 rdk-core.workspace = true
+serde.workspace = true

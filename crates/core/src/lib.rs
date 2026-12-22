@@ -8,6 +8,7 @@ mod geom;
 pub mod nbt;
 pub mod nbt_path;
 pub mod recipes;
+pub mod role;
 mod state;
 pub mod transform;
 mod volume;

@@ -1,0 +1,721 @@
+//! Comparing two builds: a schematic with another, or with what stands in a world.
+//!
+//! The two are first laid over each other, turned and moved as fits best. What only passes, such as
+//! power, and what a block works out from its neighbours are left out unless asked for.
+
+use rdk_core::nbt::{Nbt, to_snbt};
+use rdk_core::role::{self, Role};
+use rdk_core::transform::{Mirror, Rotation, transform_volume};
+use rdk_core::{Area, BlockState, Entity, Pos, Volume, full_name};
+use serde::Serialize;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fmt::Write;
+
+/// How to compare.
+#[derive(Clone, Copy, Debug)]
+pub struct Options {
+    /// Find how the actual build is moved and turned; without it both are taken as they lie.
+    pub align: bool,
+    /// Also try the actual build mirrored, when no turn alone makes it fit well.
+    pub mirror: bool,
+    /// Also report power, lamps, fence sides and the like.
+    pub passing: bool,
+    /// Compare what containers, signs and other block entities hold.
+    pub contents: bool,
+    /// Compare minecarts, item frames and other entities.
+    pub entities: bool,
+    /// Report what the actual build has outside the expected one's box, as for two schematics. A
+    /// world always has more around a build.
+    pub outside: bool,
+}
+
+impl Default for Options {
+    fn default() -> Options {
+        Options { align: true, mirror: false, passing: false, contents: true, entities: true, outside: true }
+    }
+}
+
+impl Options {
+    /// For a build in a world, which has other things around it.
+    pub fn in_world() -> Options {
+        Options { outside: false, ..Options::default() }
+    }
+}
+
+/// What is wrong at one place.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Fault {
+    Missing,
+    Extra,
+    /// Another block.
+    Wrong,
+    /// The right block, put another way round.
+    Turned,
+    /// The right block, set differently: a delay, a mode, water in it.
+    Set,
+    /// A container, sign or other block entity holding something else.
+    Contents,
+    /// Only power or a shape that follows the neighbours differs.
+    Passing,
+}
+
+impl Fault {
+    pub fn name(self) -> &'static str {
+        match self {
+            Fault::Missing => "missing",
+            Fault::Extra => "extra",
+            Fault::Wrong => "wrong block",
+            Fault::Turned => "turned",
+            Fault::Set => "set differently",
+            Fault::Contents => "contents",
+            Fault::Passing => "passing state",
+        }
+    }
+}
+
+/// One difference.
+#[derive(Clone, Debug, Serialize)]
+pub struct Difference {
+    pub fault: Fault,
+    /// Where, in the expected build.
+    pub at: Pos,
+    /// The same place in the actual build, as it lies there.
+    pub actual_at: Pos,
+    /// The block concerned, or what was expected and what is there.
+    pub what: String,
+}
+
+/// How the actual build lies: it is mirrored, turned, then moved to fit over the expected one.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+pub struct Alignment {
+    pub mirror: Mirror,
+    pub rotation: Rotation,
+    /// What is added to a position in the mirrored and turned build.
+    pub shift: Pos,
+    /// The box of the actual build, whose lowest corner stays put when it is turned.
+    #[serde(skip)]
+    from: Area,
+}
+
+impl Alignment {
+    /// Whether the two lie alike.
+    pub fn is_identity(&self) -> bool {
+        self.mirror == Mirror::None && self.rotation == Rotation::None && self.shift == Pos::ZERO
+    }
+
+    /// Where in the actual build the place `p` of the expected one is.
+    pub fn to_actual(&self, p: Pos) -> Pos {
+        let back = match self.rotation {
+            Rotation::Cw90 => Rotation::Ccw90,
+            Rotation::Ccw90 => Rotation::Cw90,
+            r => r,
+        };
+        let far = self.rotation.pos(self.mirror.pos(self.from.max - self.from.min));
+        let corner = Pos::new(far.x.min(0), 0, far.z.min(0));
+        self.mirror.pos(back.pos(p - self.shift - self.from.min + corner)) + self.from.min
+    }
+}
+
+/// Differences lying close together.
+#[derive(Clone, Debug, Serialize)]
+pub struct Group {
+    pub area: Area,
+    pub differences: Vec<Difference>,
+}
+
+/// What comparing gave.
+#[derive(Clone, Debug, Serialize)]
+pub struct Comparison {
+    pub alignment: Alignment,
+    /// Blocks that are the same in both, whatever passes.
+    pub same: usize,
+    /// Of those, how many differ in what passes.
+    pub passing: usize,
+    /// The biggest group first.
+    pub groups: Vec<Group>,
+}
+
+impl Comparison {
+    pub fn is_same(&self) -> bool {
+        self.groups.is_empty()
+    }
+
+    pub fn differences(&self) -> impl Iterator<Item = &Difference> {
+        self.groups.iter().flat_map(|g| &g.differences)
+    }
+
+    pub fn count(&self, fault: Fault) -> usize {
+        self.differences().filter(|d| d.fault == fault).count()
+    }
+
+    /// The result in words, at most `groups` groups of it.
+    pub fn text(&self, groups: usize) -> String {
+        let mut out = String::new();
+        let a = &self.alignment;
+        if !a.is_identity() {
+            out.push_str("laid over:");
+            if a.mirror != Mirror::None {
+                write!(out, " mirrored {:?},", a.mirror).unwrap();
+            }
+            if a.rotation != Rotation::None {
+                write!(out, " turned {:?},", a.rotation).unwrap();
+            }
+            writeln!(out, " moved by {}", a.shift).unwrap();
+        }
+        write!(out, "{} blocks the same", self.same).unwrap();
+        if self.passing > 0 {
+            write!(out, " ({} differ only in power or shape)", self.passing).unwrap();
+        }
+        let total = self.differences().count();
+        if total == 0 {
+            out.push_str(", no differences\n");
+            return out;
+        }
+        writeln!(out, ", {total} differences in {} places", self.groups.len()).unwrap();
+        for (i, g) in self.groups.iter().take(groups).enumerate() {
+            if g.area.min == g.area.max {
+                writeln!(out, "{}. at {}", i + 1, g.area.min).unwrap();
+            } else {
+                writeln!(out, "{}. {} to {}", i + 1, g.area.min, g.area.max).unwrap();
+            }
+            let mut lines: BTreeMap<(Fault, &str), Vec<Pos>> = BTreeMap::new();
+            for d in &g.differences {
+                lines.entry((d.fault, &d.what)).or_default().push(d.at);
+            }
+            for ((fault, what), at) in lines {
+                writeln!(out, "   {}: {}{what} at {}", fault.name(), times(at.len()), places(&at)).unwrap();
+            }
+        }
+        if self.groups.len() > groups {
+            writeln!(out, "and {} more places", self.groups.len() - groups).unwrap();
+        }
+        out
+    }
+}
+
+fn times(n: usize) -> String {
+    if n == 1 { String::new() } else { format!("{n} x ") }
+}
+
+/// The first few positions, or the box they fill.
+fn places(at: &[Pos]) -> String {
+    const SHOWN: usize = 4;
+    let list = |ps: &[Pos]| ps.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(", ");
+    if at.len() <= SHOWN {
+        return list(at);
+    }
+    let area = at.iter().map(|&p| Area::point(p)).reduce(|a, b| a.union(&b)).expect("not empty");
+    if area.volume() == at.len() {
+        return format!("all of {} to {}", area.min, area.max);
+    }
+    format!("{} and {} more", list(&at[..SHOWN]), at.len() - SHOWN)
+}
+
+/// What comparing two states gives; `None` when they are the same.
+pub fn compare_states(expected: &BlockState, actual: &BlockState) -> Option<(Fault, String)> {
+    if expected == actual {
+        return None;
+    }
+    let (e, a) = (settled(expected), settled(actual));
+    match (role::is_unbuilt(&e), role::is_unbuilt(&a)) {
+        (true, true) if e.is_air() && a.is_air() => return None,
+        (true, true) => return Some((Fault::Passing, format!("{e}, now {a}"))),
+        (false, true) => return Some((Fault::Missing, role::built(&e).to_string())),
+        (true, false) => return Some((Fault::Extra, role::built(&a).to_string())),
+        _ => {}
+    }
+    if e.name != a.name {
+        return Some((Fault::Wrong, format!("{}, not {}", role::built(&a), role::built(&e))));
+    }
+    let mut worst = Fault::Passing;
+    let mut said: [Vec<String>; 3] = Default::default();
+    let keys: std::collections::BTreeSet<&str> = e.props.iter().chain(&a.props).map(|(k, _)| k.as_str()).collect();
+    for key in keys {
+        // A file may leave out what stands at its default.
+        let (Some(x), Some(y)) = (e.get(key), a.get(key)) else { continue };
+        if x == y {
+            continue;
+        }
+        // A door that power opened on one side alone is not a door left open.
+        let roles = [role::role(&e, key), role::role(&a, key)];
+        let (fault, i) = if roles.iter().any(|r| matches!(r, Role::Passing | Role::Shaped)) {
+            (Fault::Passing, 2)
+        } else if roles[0] == Role::Turned {
+            (Fault::Turned, 0)
+        } else {
+            (Fault::Set, 1)
+        };
+        worst = worst.min(fault);
+        said[i].push(format!("{key} {y}, not {x}"));
+    }
+    if let (Some(x), Some(y)) = (role::wire_cross(&e), role::wire_cross(&a))
+        && x != y
+    {
+        let name = |cross| if cross { "a cross" } else { "a dot" };
+        return Some((Fault::Set, format!("{}: {}, not {}", e.short_name(), name(y), name(x))));
+    }
+    let [turned, set, passing] = said;
+    let said = if worst == Fault::Passing { passing } else { [turned, set].concat() };
+    (!said.is_empty()).then(|| (worst, format!("{}: {}", e.short_name(), said.join("; "))))
+}
+
+/// A bubble column is the water source it rises through.
+fn settled(s: &BlockState) -> BlockState {
+    if s.is("bubble_column") { BlockState::new("water").with("level", "0") } else { s.clone() }
+}
+
+/// Verdicts by palette entry, since a build repeats few states many times.
+struct Verdicts<'a> {
+    expected: &'a Volume,
+    actual: &'a Volume,
+    known: HashMap<(u32, u32), Option<(Fault, String)>>,
+    air: BlockState,
+}
+
+/// Stands for a place outside the actual build.
+const OUTSIDE: u32 = u32::MAX;
+
+impl<'a> Verdicts<'a> {
+    fn new(expected: &'a Volume, actual: &'a Volume) -> Verdicts<'a> {
+        Verdicts { expected, actual, known: HashMap::new(), air: BlockState::air() }
+    }
+
+    fn at(&mut self, e: u32, p: Pos) -> &Option<(Fault, String)> {
+        let actual = self.actual;
+        let a = if actual.area.contains(p) { actual.blocks[actual.area.index(p)] } else { OUTSIDE };
+        let (expected, air) = (self.expected, &self.air);
+        self.known.entry((e, a)).or_insert_with(|| {
+            compare_states(&expected.palette[e as usize], actual.palette.get(a as usize).unwrap_or(air))
+        })
+    }
+}
+
+/// The places of a volume with something built, each with its palette index.
+fn built(v: &Volume) -> Vec<(Pos, u32)> {
+    let solid: Vec<bool> = v.palette.iter().map(|s| !role::is_unbuilt(s)).collect();
+    v.area.iter().zip(&v.blocks).filter(|(_, i)| solid[**i as usize]).map(|(p, &i)| (p, i)).collect()
+}
+
+/// Compares `actual` with `expected`.
+pub fn compare(expected: &Volume, actual: &Volume, opts: &Options) -> Comparison {
+    let solid = built(expected);
+    let (turned, alignment) = if opts.align {
+        align(expected, &solid, actual, opts.mirror)
+    } else {
+        let a = Alignment { mirror: Mirror::None, rotation: Rotation::None, shift: Pos::ZERO, from: actual.area };
+        (actual.clone(), a)
+    };
+    let actual = turned.moved_to(turned.area.min + alignment.shift);
+    let mut verdicts = Verdicts::new(expected, &actual);
+    let mut found = Vec::new();
+    let mut push = |fault, at, what| found.push(Difference { fault, at, actual_at: alignment.to_actual(at), what });
+    let (mut same, mut passing) = (0, 0);
+    for (i, p) in expected.area.iter().enumerate() {
+        let e = expected.blocks[i];
+        let there = !role::is_unbuilt(&expected.palette[e as usize]);
+        match verdicts.at(e, p) {
+            None => same += usize::from(there),
+            Some((Fault::Passing, what)) => {
+                same += usize::from(there);
+                passing += usize::from(there);
+                if opts.passing {
+                    push(Fault::Passing, p, what.clone());
+                }
+            }
+            Some((fault, what)) => {
+                push(*fault, p, what.clone());
+                continue;
+            }
+        }
+        if opts.contents && there {
+            for what in contents(expected.block_entities.get(&p), actual.block_entities.get(&p)) {
+                let name = expected.palette[e as usize].short_name();
+                push(Fault::Contents, p, format!("{name}: {what}"));
+            }
+        }
+    }
+    if opts.outside {
+        for (p, i) in built(&actual) {
+            if !expected.area.contains(p) {
+                push(Fault::Extra, p, role::built(&actual.palette[i as usize]).to_string());
+            }
+        }
+    }
+    if opts.entities {
+        for (fault, at, what) in entities(expected, &actual, opts.outside) {
+            push(fault, at, what);
+        }
+    }
+    Comparison { alignment, same, passing, groups: group(found) }
+}
+
+/// Finds the turn and move that lay `actual` over `expected` with the most blocks the same.
+///
+/// Blocks of the same kind vote for the move between them, the rarest kinds first; the moves with
+/// the most votes are then tried on every block. Ties go to the build as it lies.
+fn align(expected: &Volume, solid: &[(Pos, u32)], actual: &Volume, mirror: bool) -> (Volume, Alignment) {
+    let mut best: Option<(i64, Volume, Alignment)> = None;
+    let perfect = solid.len() as i64 * FITS;
+    let mirrors: &[Mirror] = if mirror { &[Mirror::None, Mirror::X] } else { &[Mirror::None] };
+    for &mirror in mirrors {
+        if mirror != Mirror::None && best.as_ref().is_some_and(|b| b.0 * 20 >= perfect * 19) {
+            break;
+        }
+        for rotation in [Rotation::None, Rotation::Cw90, Rotation::Cw180, Rotation::Ccw90] {
+            let turned = transform_volume(actual, rotation, mirror);
+            let mut top: Option<(i64, Pos)> = None;
+            let mut verdicts = Verdicts::new(expected, &turned);
+            for shift in moves(expected, solid, &turned) {
+                let score = score(&mut verdicts, solid, shift);
+                if top.is_none_or(|t| score > t.0) {
+                    top = Some((score, shift));
+                }
+                if score == perfect {
+                    break;
+                }
+            }
+            let Some((score, shift)) = top else { continue };
+            if best.as_ref().is_none_or(|b| score > b.0) {
+                best = Some((score, turned, Alignment { mirror, rotation, shift, from: actual.area }));
+            }
+            if score == perfect {
+                break;
+            }
+        }
+    }
+    let (_, turned, alignment) = best.expect("at least one turn is tried");
+    (turned, alignment)
+}
+
+const FITS: i64 = 3;
+
+fn score(verdicts: &mut Verdicts, solid: &[(Pos, u32)], shift: Pos) -> i64 {
+    solid
+        .iter()
+        .map(|&(p, e)| match verdicts.at(e, p - shift) {
+            None | Some((Fault::Passing, _)) => FITS,
+            Some((Fault::Turned | Fault::Set, _)) => 1,
+            _ => -1,
+        })
+        .sum()
+}
+
+/// The moves worth trying: none, corner to corner, then those the blocks vote for.
+fn moves(expected: &Volume, solid: &[(Pos, u32)], actual: &Volume) -> Vec<Pos> {
+    const PAIRS: usize = 200_000;
+    const TRIED: usize = 12;
+    fn by_name<'a>(v: &'a Volume, solid: &[(Pos, u32)]) -> BTreeMap<&'a str, Vec<Pos>> {
+        let mut m: BTreeMap<&str, Vec<Pos>> = BTreeMap::new();
+        for &(p, i) in solid {
+            m.entry(&v.palette[i as usize].name).or_default().push(p);
+        }
+        m
+    }
+    let there = built(actual);
+    let mut out = vec![Pos::ZERO, expected.area.min - actual.area.min];
+    let corner = |s: &[(Pos, u32)]| s.iter().map(|&(p, _)| Area::point(p)).reduce(|a, b| a.union(&b)).map(|a| a.min);
+    if let (Some(e), Some(a)) = (corner(solid), corner(&there)) {
+        out.push(e - a);
+    }
+    let (e, a) = (by_name(expected, solid), by_name(actual, &there));
+    let mut kinds: Vec<(&Vec<Pos>, &Vec<Pos>)> = e.iter().filter_map(|(n, ps)| Some((ps, a.get(n)?))).collect();
+    kinds.sort_by_key(|(x, y)| x.len() * y.len());
+    let mut votes: HashMap<Pos, f64> = HashMap::new();
+    let mut left = PAIRS;
+    for (x, y) in kinds {
+        if left == 0 {
+            break;
+        }
+        // Too many of a kind: a sample of the expected ones still meets its partners.
+        let step = (x.len() * y.len()).div_ceil(left).max(1);
+        let weight = 1.0 / x.len().max(y.len()) as f64;
+        for p in x.iter().step_by(step) {
+            for q in y {
+                *votes.entry(*p - *q).or_default() += weight;
+            }
+        }
+        left = left.saturating_sub(x.len().div_ceil(step) * y.len());
+    }
+    let mut votes: Vec<(Pos, f64)> = votes.into_iter().collect();
+    votes.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    out.extend(votes.into_iter().take(TRIED).map(|v| v.0));
+    let mut seen = HashSet::new();
+    out.retain(|p| seen.insert(*p));
+    out
+}
+
+/// Puts differences within two blocks of each other together.
+fn group(found: Vec<Difference>) -> Vec<Group> {
+    let mut at: HashMap<Pos, Vec<usize>> = HashMap::new();
+    for (i, d) in found.iter().enumerate() {
+        at.entry(d.at).or_default().push(i);
+    }
+    let mut taken = vec![false; found.len()];
+    let mut out = Vec::new();
+    for i in 0..found.len() {
+        if std::mem::replace(&mut taken[i], true) {
+            continue;
+        }
+        let mut members = vec![i];
+        let mut next = 0;
+        while let Some(&j) = members.get(next) {
+            next += 1;
+            for p in Area::point(found[j].at).grow(2).iter() {
+                for &k in at.get(&p).into_iter().flatten() {
+                    if !std::mem::replace(&mut taken[k], true) {
+                        members.push(k);
+                    }
+                }
+            }
+        }
+        members.sort();
+        let area = members.iter().map(|&j| Area::point(found[j].at)).reduce(|a, b| a.union(&b)).expect("not empty");
+        out.push(Group { area, differences: members.into_iter().map(|j| found[j].clone()).collect() });
+    }
+    out.sort_by_key(|g| std::cmp::Reverse(g.differences.len()));
+    out
+}
+
+// What block entities hold.
+
+/// Fields that say where a block entity is or what it is in the middle of.
+const PASSING_FIELDS: &[&str] = &[
+    "id", "x", "y", "z", "keepPacked", "TransferCooldown", "OutputSignal", "LastExecution", "SuccessCount",
+    "LastOutput", "cooking_time_spent", "cooking_total_time", "lit_time_remaining", "lit_total_time", "BrewTime",
+    "total_brew_time", "Fuel", "total_fuel", "speed_multiplier", "RecipesUsed", "crafting_ticks_remaining",
+    "triggered", "last_interacted_slot", "last_vibration_frequency", "listener", "powered", "condition_met",
+    "ticks_since_song_started", "Delay", "Items",
+];
+
+/// An item in a slot, as it is compared and shown.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Held {
+    pub slot: i64,
+    pub item: String,
+    pub count: i64,
+    pub components: Option<Nbt>,
+}
+
+impl std::fmt::Display for Held {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "{} {}", self.count, self.item.trim_start_matches("minecraft:"))?;
+        match &self.components {
+            Some(c) => f.write_str(&to_snbt(c)),
+            None => Ok(()),
+        }
+    }
+}
+
+/// One item stack as a tag holds it, in the form of any version.
+pub fn held(tag: &Nbt) -> Option<Held> {
+    let item = full_name(crate::text(crate::get(tag, "id"))?);
+    let count = crate::int(crate::get(tag, "count").or(crate::get(tag, "Count"))).unwrap_or(1);
+    let components = crate::get(tag, "components").or(crate::get(tag, "tag")).filter(|c| !blank(c)).cloned();
+    Some(Held { slot: crate::int(crate::get(tag, "Slot")).unwrap_or(0), item, count, components })
+}
+
+/// The items in a container's tag, by slot.
+pub fn items(tag: &Nbt) -> Vec<Held> {
+    let mut out: Vec<Held> = crate::list(crate::get(tag, "Items")).iter().filter_map(held).collect();
+    out.sort_by_key(|h| h.slot);
+    out
+}
+
+/// Whether a value says nothing: zero, empty, or made of such values.
+fn blank(v: &Nbt) -> bool {
+    match v {
+        Nbt::String(s) => matches!(s.as_str(), "" | "\"\"" | "{\"text\":\"\"}" | "black"),
+        Nbt::List(l) => l.iter().all(blank),
+        Nbt::Compound(m) => m.values().all(blank),
+        Nbt::IntArray(a) => a.is_empty(),
+        v => crate::float(Some(v)) == Some(0.0),
+    }
+}
+
+/// How two block entities' lasting data differ.
+fn contents(expected: Option<&Nbt>, actual: Option<&Nbt>) -> Vec<String> {
+    let mut out = Vec::new();
+    let by_slot = |t: Option<&Nbt>| -> BTreeMap<i64, Held> {
+        t.map(items).unwrap_or_default().into_iter().map(|h| (h.slot, h)).collect()
+    };
+    let (e, a) = (by_slot(expected), by_slot(actual));
+    let slots: std::collections::BTreeSet<i64> = e.keys().chain(a.keys()).copied().collect();
+    for slot in slots {
+        let name = |h: Option<&Held>| h.map_or("nothing".to_string(), Held::to_string);
+        if e.get(&slot) != a.get(&slot) {
+            out.push(format!("slot {slot} holds {}, not {}", name(a.get(&slot)), name(e.get(&slot))));
+        }
+    }
+    let empty = HashMap::new();
+    let fields = |t: Option<&'_ Nbt>| match t {
+        Some(Nbt::Compound(m)) => m.clone(),
+        _ => empty.clone(),
+    };
+    let (e, a) = (fields(expected), fields(actual));
+    let keys: std::collections::BTreeSet<&String> = e.keys().chain(a.keys()).collect();
+    for key in keys.into_iter().filter(|k| !PASSING_FIELDS.contains(&k.as_str())) {
+        let (x, y) = (e.get(key).filter(|v| !blank(v)), a.get(key).filter(|v| !blank(v)));
+        if x != y {
+            let show = |v: Option<&Nbt>| v.map_or("nothing".to_string(), to_snbt);
+            out.push(format!("{key} is {}, not {}", show(y), show(x)));
+        }
+    }
+    out
+}
+
+// Entities.
+
+/// Pairs entities of a kind that stand within a block of each other.
+fn entities(expected: &Volume, actual: &Volume, outside: bool) -> Vec<(Fault, Pos, String)> {
+    let floor = |e: &Entity| Pos::new(e.pos[0].floor() as i32, e.pos[1].floor() as i32, e.pos[2].floor() as i32);
+    // Things dropped and flying about are no part of a build.
+    let part = |e: &&Entity| !matches!(e.id.as_str(), "item" | "experience_orb" | "player" | "arrow");
+    let dist = |a: &Entity, b: &Entity| (0..3).map(|k| (a.pos[k] - b.pos[k]).powi(2)).sum::<f64>();
+    let mut left: Vec<&Entity> = actual.entities.iter().filter(part).collect();
+    let mut out = Vec::new();
+    for e in expected.entities.iter().filter(part) {
+        let near = left.iter().enumerate().filter(|(_, a)| a.id == e.id).map(|(i, a)| (i, dist(e, a)));
+        let Some((i, _)) = near.filter(|n| n.1 <= 1.0).min_by(|a, b| a.1.total_cmp(&b.1)) else {
+            out.push((Fault::Missing, floor(e), format!("entity {}", e.id)));
+            continue;
+        };
+        let a = left.remove(i);
+        if let (Some(x), Some(y)) = (&e.nbt, &a.nbt) {
+            let item = |t: &Nbt| crate::get(t, "Item").and_then(held).map(|h| h.to_string());
+            if item(x) != item(y) {
+                let name = |h: Option<String>| h.unwrap_or("nothing".into());
+                let what = format!("{} holds {}, not {}", e.id, name(item(y)), name(item(x)));
+                out.push((Fault::Contents, floor(e), what));
+            }
+            let slots = |t: &Nbt| items(t);
+            if slots(x) != slots(y) {
+                out.push((Fault::Contents, floor(e), format!("{} holds other items", e.id)));
+            }
+        }
+    }
+    for e in left {
+        if outside || expected.area.contains(floor(e)) {
+            out.push((Fault::Extra, floor(e), format!("entity {}", e.id)));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rdk_core::nbt::from_snbt;
+
+    fn s(t: &str) -> BlockState {
+        BlockState::parse(t).unwrap()
+    }
+
+    /// A little machine that no turn maps onto itself.
+    fn machine() -> Volume {
+        let mut v = Volume::new(Area::new(Pos::ZERO, Pos::new(6, 3, 4)));
+        for x in 0..7 {
+            for z in 0..5 {
+                v.set(Pos::new(x, 0, z), s("stone"));
+            }
+        }
+        for (p, t) in [
+            ((0, 1, 0), "lever[face=floor,facing=north,powered=false]"),
+            ((1, 1, 0), "redstone_wire[east=side,north=none,power=0,south=none,west=side]"),
+            ((2, 1, 0), "repeater[delay=3,facing=west,locked=false,powered=false]"),
+            ((3, 1, 0), "sticky_piston[extended=false,facing=east]"),
+            ((4, 1, 0), "slime_block"),
+            ((2, 1, 3), "hopper[enabled=true,facing=down]"),
+            ((5, 1, 4), "observer[facing=north,powered=false]"),
+            ((5, 2, 4), "oak_stairs[facing=south,half=top,shape=straight,waterlogged=false]"),
+        ] {
+            v.set(Pos::new(p.0, p.1, p.2), s(t));
+        }
+        let tag = from_snbt(r#"{id:"minecraft:hopper",TransferCooldown:4,Items:[{Slot:0b,id:"minecraft:dirt",count:41}]}"#);
+        v.block_entities.insert(Pos::new(2, 1, 3), tag.unwrap());
+        v
+    }
+
+    #[test]
+    fn power_is_left_out_unless_asked_for() {
+        let a = machine();
+        let mut b = a.clone();
+        b.set(Pos::new(1, 1, 0), s("redstone_wire[east=side,north=none,power=15,south=none,west=side]"));
+        b.set(Pos::new(3, 1, 0), s("sticky_piston[extended=true,facing=east]"));
+        let c = compare(&a, &b, &Options::default());
+        assert!(c.is_same(), "{}", c.text(9));
+        assert_eq!(c.passing, 2);
+        let c = compare(&a, &b, &Options { passing: true, ..Options::default() });
+        assert_eq!(c.count(Fault::Passing), 2);
+    }
+
+    #[test]
+    fn every_kind_of_fault_is_told_apart() {
+        let a = machine();
+        let mut b = a.clone();
+        b.set(Pos::new(0, 0, 4), BlockState::air());
+        b.set(Pos::new(0, 3, 4), s("dirt"));
+        b.set(Pos::new(4, 1, 0), s("honey_block"));
+        b.set(Pos::new(5, 1, 4), s("observer[facing=south,powered=false]"));
+        b.set(Pos::new(2, 1, 0), s("repeater[delay=1,facing=west,locked=false,powered=false]"));
+        let tag = from_snbt(r#"{id:"minecraft:hopper",Items:[{Slot:0b,id:"minecraft:dirt",count:40}]}"#).unwrap();
+        b.block_entities.insert(Pos::new(2, 1, 3), tag);
+        let c = compare(&a, &b, &Options::default());
+        let mut found: Vec<_> = c.differences().map(|d| (d.at, d.fault, d.what.as_str())).collect();
+        found.sort_by_key(|f| f.1);
+        assert_eq!(
+            found,
+            [
+                (Pos::new(0, 0, 4), Fault::Missing, "stone"),
+                (Pos::new(0, 3, 4), Fault::Extra, "dirt"),
+                (Pos::new(4, 1, 0), Fault::Wrong, "honey_block, not slime_block"),
+                (Pos::new(5, 1, 4), Fault::Turned, "observer: facing south, not north"),
+                (Pos::new(2, 1, 0), Fault::Set, "repeater: delay 1, not 3"),
+                (Pos::new(2, 1, 3), Fault::Contents, "hopper: slot 0 holds 40 dirt, not 41 dirt"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_moved_and_turned_build_is_laid_over() {
+        let a = machine();
+        for (rotation, mirror) in
+            [(Rotation::Cw90, Mirror::None), (Rotation::Cw180, Mirror::None), (Rotation::Ccw90, Mirror::X)]
+        {
+            let mut b = transform_volume(&a, rotation, mirror).moved_to(Pos::new(100, 64, -30));
+            // One block of it is wrong, and a world has ground around it.
+            let at = b.solid().find(|(_, s)| s.is("slime_block")).unwrap().0;
+            b.set(at, s("honey_block"));
+            let mut world = Volume::new(b.area.grow(5));
+            for p in world.area.iter().filter(|p| p.y == b.area.min.y - 1).collect::<Vec<_>>() {
+                world.set(p, s("grass_block"));
+            }
+            world.paste(&b);
+            let c = compare(&a, &world, &Options { mirror: true, ..Options::in_world() });
+            let found: Vec<_> = c.differences().map(|d| (d.at, d.actual_at, d.fault)).collect();
+            assert_eq!(found, [(Pos::new(4, 1, 0), at, Fault::Wrong)], "{rotation:?} {mirror:?}\n{}", c.text(9));
+        }
+    }
+
+    #[test]
+    fn differences_close_together_are_told_once() {
+        let a = machine();
+        let mut b = a.clone();
+        for x in 0..5 {
+            b.set(Pos::new(x, 0, 2), BlockState::air());
+        }
+        b.set(Pos::new(6, 3, 4), s("dirt"));
+        let text = compare(&a, &b, &Options::default()).text(9);
+        assert!(text.contains("6 differences in 2 places"), "{text}");
+        assert!(text.contains("missing: 5 x stone at all of 0 0 2 to 4 0 2"), "{text}");
+    }
+
+    #[test]
+    fn dust_left_as_a_dot_is_a_setting() {
+        let dot = s("redstone_wire[east=none,north=none,power=0,south=none,west=none]");
+        let cross = s("redstone_wire[east=side,north=side,power=0,south=side,west=side]");
+        let line = s("redstone_wire[east=side,north=none,power=0,south=none,west=side]");
+        assert_eq!(compare_states(&dot, &cross).unwrap().0, Fault::Set);
+        assert_eq!(compare_states(&line, &cross).unwrap().0, Fault::Passing);
+    }
+}
