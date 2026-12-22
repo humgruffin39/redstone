@@ -323,6 +323,9 @@ pub(super) fn find(sim: &Sim, access: &Access, feet: [f64; 3], aim: &Aim) -> Opt
         .or_else(|| matches!(aim, Aim::Place { .. }).then(|| search(sim, access, feet, aim, true)).flatten())
 }
 
+/// How far beside the line of sight nothing may be in the way.
+const NEAR: f64 = 0.002;
+
 /// A block and face to click, the points on it, and whether to sneak.
 type Target = (Pos, Dir, Vec<[f64; 3]>, &'static [bool]);
 
@@ -379,6 +382,11 @@ fn search(sim: &Sim, access: &Access, feet: [f64; 3], aim: &Aim, close: bool) ->
         return None;
     }
     let mut stands = access.stands(at, feet);
+    if matches!(aim, Aim::Pour { .. }) && holds_water(at) {
+        // `BucketItem.emptyContents` puts nothing into a block for one who sneaks, as one has to
+        // where there is no room to stand.
+        stands.retain(|s| !s.1);
+    }
     if matches!(aim, Aim::Place { .. }) {
         let filled = |f: &[f64; 3]| {
             let y = f[1].floor() as i32;
@@ -425,8 +433,18 @@ fn search(sim: &Sim, access: &Access, feet: [f64; 3], aim: &Aim, close: bool) ->
                             continue;
                         }
                     }
-                    let past = std::array::from_fn(|k| eye[k] + d[k] * 1.01);
-                    if eyes.sight(eye, past).is_some_and(|s| s.pos == *block && s.face == *face) {
+                    // Past the very edge of another block it is chance which of the two is clicked.
+                    let clear = [[0.0; 3], [NEAR, 0.0, 0.0], [-NEAR, 0.0, 0.0], [0.0, NEAR, 0.0]]
+                        .into_iter()
+                        .chain([[0.0, -NEAR, 0.0], [0.0, 0.0, NEAR], [0.0, 0.0, -NEAR]])
+                        .all(|o| {
+                            let from = std::array::from_fn(|k| eye[k] + o[k]);
+                            let past = std::array::from_fn(|k| eye[k] + d[k] * 1.01 + o[k]);
+                            // Shifted along the face's own axis the end may fall short of the face.
+                            let along = o.iter().zip([v.x, v.y, v.z]).any(|(o, v)| *o != 0.0 && v != 0);
+                            along || eyes.sight(from, past).is_some_and(|s| s.pos == *block && s.face == *face)
+                        });
+                    if clear {
                         return Some(hand);
                     }
                 }
