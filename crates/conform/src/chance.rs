@@ -310,6 +310,8 @@ pub enum Verdict {
     Random,
     /// Chance is at work, and neither of the others is shown.
     Unsettled,
+    /// They differ, but only once the simulator had come to something it says it does not copy.
+    NotCopied,
 }
 
 pub struct Ruling {
@@ -395,7 +397,7 @@ pub fn rule(
             );
             // What the game itself does in several ways may be one the tries did not come upon.
             let settled = !disputed && (f.always || seen.len() == 1);
-            let verdict = if settled { Verdict::Disagree } else { Verdict::Unsettled };
+            let verdict = if settled { against(sim, &m) } else { Verdict::Unsettled };
             return Ok(Ruling { verdict, said, at_random_tick: m.at_random_tick() });
         }
         let varied = varied(&seen);
@@ -407,7 +409,7 @@ pub fn rule(
         }
         let Some(c) = more()? else {
             // Runs that part elsewhere first leave the place open; with none, the game does not vary.
-            let verdict = if seen.len() == 1 { Verdict::Disagree } else { Verdict::Unsettled };
+            let verdict = if seen.len() == 1 { against(sim, open[0]) } else { Verdict::Unsettled };
             said += &format!(
                 "the simulator leaves to chance what {} runs of the game were not seen to:\n",
                 2 + asked.get()
@@ -420,6 +422,13 @@ pub fn rule(
             seen.push(c.events);
         }
     }
+}
+
+/// What a mismatch that is not of chance shows: a fault, unless the simulator had said by then that
+/// it does not copy something.
+fn against(sim: &Run, m: &Mismatch) -> Verdict {
+    let from = [&m.game, &m.sim].into_iter().flatten().map(|e| e.0).min();
+    if sim.gaps.iter().any(|&gap| from.is_none_or(|from| gap <= from)) { Verdict::NotCopied } else { Verdict::Disagree }
 }
 
 /// The blocks a mismatch is about.
@@ -502,6 +511,38 @@ mod tests {
             (1..99).map(run).find(|r| (set(r) == set(&own)) == same).unwrap()
         };
         (drew(false), drew(true), own)
+    }
+
+    /// What the simulator does other than the game counts as a fault only up to where it says that
+    /// it does not copy something.
+    #[test]
+    fn what_the_simulator_does_not_copy_is_no_fault_of_it() {
+        let map = r#"id:"minecraft:filled_map",count:1,components:{"minecraft:map_id":7}"#;
+        let grid: Vec<String> = (0..9)
+            .map(|k| format!("{{Slot:{k}b,{}}}", if k == 4 { map } else { r#"id:"minecraft:paper",count:1"# }))
+            .collect();
+        let case = case(
+            &[
+                (0, 0, 0, "crafter[orientation=up_north]", &format!("{{Items:[{}]}}", grid.join(","))),
+                (1, 0, 0, "lever[face=wall,facing=east,powered=false]", ""),
+            ],
+            serde_json::json!([
+                { "do": "wait", "ticks": 5 }, { "do": "use", "at": [1, 0, 0] }, { "do": "wait", "ticks": 10 },
+            ]),
+        );
+        let sim = case.run_sim(data()).unwrap();
+        assert_eq!(sim.gaps, [9]);
+        let judged = |game: &Run| rule(&case, &data(), [game, game], &sim, &mut || Ok(None)).unwrap().verdict;
+        // The game, where the world has the map saved.
+        let mut game = sim.clone();
+        let crafting = |s: &str| (s.to_string(), s.replace("crafting=false", "crafting=true"));
+        let (before, after) = crafting(&sim.events.iter().find(|e| e.6.starts_with("crafter")).unwrap().6);
+        assert_ne!(before, after);
+        game.events.push(Event(9, "block_tick".into(), 0, 0, 0, before, after));
+        assert_eq!(judged(&game), Verdict::NotCopied);
+        // What differs at the lever's click differs before the crafter fires.
+        game.events.remove(0);
+        assert_eq!(judged(&game), Verdict::Disagree);
     }
 
     #[test]

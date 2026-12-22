@@ -22,7 +22,7 @@ use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, to_snbt};
 use rdk_core::{Area, Dir, Pos, StatePattern};
 use rdk_real::{CauseRecord, Ended};
-use rdk_sim::{Dimension, Levels, MobOptions, Rules, Sim, Wires};
+use rdk_sim::{Dimension, Levels, MobOptions, NoteKind, Rules, Sim, Wires};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -370,7 +370,13 @@ impl Case {
             gaps: Vec::new(),
         });
         let events = changes.into_iter().map(|c| event_of(sim.data(), &c, ORIGIN)).collect();
-        let mut notes: Vec<String> = sim.take_notes().into_iter().map(note_of).collect();
+        let mut gaps = Vec::new();
+        let mut told = |sim: &mut Sim| -> Vec<String> {
+            let notes = sim.take_notes();
+            gaps.extend(notes.iter().filter(|n| n.kind == NoteKind::NotCopied).map(|n| n.tick));
+            notes.into_iter().map(note_of).collect()
+        };
+        let mut notes = told(sim);
         // `Rules::unmodelled` knows only the experiments of the game data, not those of a case.
         let rules = sim.rules();
         let mixed = rules.redstone_experiments && rules.wires == Wires::AlternateCurrent;
@@ -381,14 +387,14 @@ impl Case {
                 let changes = sim.take_changes();
                 elsewhere.push((e.dimension, changes.iter().map(|c| event_of(sim.data(), c, ORIGIN)).collect()));
                 let place = e.dimension.id();
-                notes.extend(sim.take_notes().into_iter().map(|n| format!("{place}: {}", note_of(n))));
+                notes.extend(told(sim).into_iter().map(|n| format!("{place}: {n}")));
             }
         }
         if mixed {
             notes.push("the redstone experiment is on with Alternate Current".to_string());
         }
         let start = self.start.unwrap_or_default();
-        Ok(Run { events, elsewhere, notes, issues, why, start, causes, contents, dropped })
+        Ok(Run { events, elsewhere, notes, gaps, issues, why, start, causes, contents, dropped })
     }
 
     /// The case before its first step on the simulator: one level, or those of a server where it
@@ -611,6 +617,7 @@ impl Case {
             events,
             elsewhere,
             notes: Vec::new(),
+            gaps: Vec::new(),
             issues,
             why: Vec::new(),
             start,
@@ -651,6 +658,8 @@ pub struct Run {
     pub elsewhere: Vec<(Dimension, Vec<Event>)>,
     /// What the simulator could not copy, from its notes.
     pub notes: Vec<String>,
+    /// The ticks in which the simulator came to something it does not copy, by the same notes.
+    pub gaps: Vec<u64>,
     /// Steps that did not go as written, such as a block that could not be placed.
     pub issues: Vec<String>,
     /// For each simulated event, the start of the chain of updates that caused it.

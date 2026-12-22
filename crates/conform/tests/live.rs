@@ -151,7 +151,13 @@ fn judge_after(server: &mut Server, case: &Case, data: &Arc<GameData>, a: rdk_co
     // simulator can draw as they did, that is no proof of a fault.
     let drawn = |seed| case.run_sim_drawing(data.clone(), Some(seed)).expect("sim run");
     let same = |r: rdk_conform::Run| compare(&a.events, &r.events).is_none() && contents_differ(&a.contents, &r.contents).is_none();
-    if (1..=20).any(|seed| same(drawn(seed))) { Verdict::Unsettled } else { Verdict::Disagree }
+    if (1..=20).any(|seed| same(drawn(seed))) {
+        Verdict::Unsettled
+    } else if sim.gaps.is_empty() {
+        Verdict::Disagree
+    } else {
+        Verdict::NotCopied
+    }
 }
 
 #[test]
@@ -170,13 +176,19 @@ fn fuzz_against_the_game() {
     let mut server = server_with(&experiments);
     let data = game_data(PROFILE).expect("game data");
     let began = std::time::Instant::now();
-    let (mut found, mut random) = (Vec::new(), 0);
+    let (mut found, mut random, mut not_copied) = (Vec::new(), 0, Vec::new());
     for seed in first..first + n {
         let case = Case { experiments: experiments.clone(), ..make(seed, PROFILE) };
         match judge(&mut server, &case, &data) {
             Verdict::Agree => continue,
             Verdict::Random | Verdict::Unsettled => {
                 random += 1;
+                continue;
+            }
+            Verdict::NotCopied => {
+                let sim = case.run_sim(data.clone()).expect("sim run");
+                eprintln!("seed {seed} NOT COPIED: {}", sim.notes.join("; "));
+                not_copied.push(seed);
                 continue;
             }
             Verdict::Disagree => {}
@@ -206,8 +218,10 @@ fn fuzz_against_the_game() {
     }
     server.stop();
     eprintln!(
-        "{} of {n} random cases disagree, {random} run differently each time on the game, in {:.0} s: {found:?}",
+        "{} of {n} random cases disagree, {random} run differently each time on the game, {} differ where the \
+         simulator says it does not copy something ({not_copied:?}), in {:.0} s: {found:?}",
         found.len(),
+        not_copied.len(),
         began.elapsed().as_secs_f64()
     );
 }
@@ -328,6 +342,7 @@ fn compare_real_machines() {
                 Verdict::Agree => ("AGREE     ", "agree"),
                 Verdict::Random => ("RANDOM    ", "random"),
                 Verdict::Unsettled => ("UNSETTLED ", "unsettled"),
+                Verdict::NotCopied => ("NOT COPIED", "not copied"),
                 Verdict::Disagree => ("DISAGREE  ", "disagree"),
             };
             eprintln!("{name} {short} ({blocks} blocks, {inputs} inputs, {} changes){still}{notes}", a.events.len());
