@@ -46,6 +46,7 @@ fn record_missing_traces() {
     let mut missing = load_corpus(&corpus_dir()).expect("corpus");
     missing.retain(|(_, c)| c.trace.is_none() && c.profile == PROFILE);
     missing.sort_by(|a, b| a.1.experiments.cmp(&b.1.experiments));
+    eprintln!("{} cases without a trace in {}", missing.len(), corpus_dir().display());
     let mut running: Option<(Vec<String>, Server)> = None;
     for (path, mut case) in missing {
         if running.as_ref().is_none_or(|(e, _)| *e != case.experiments) {

@@ -396,9 +396,9 @@ pub struct Run {
     pub causes: Option<CauseRecord>,
 }
 
-/// The corpus folder in the RDK home.
+/// The corpus of this repository. `RDK_HOME` moves profiles and instances, not the cases.
 pub fn corpus_dir() -> PathBuf {
-    rdk_real::home().join("corpus")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("corpus")
 }
 
 /// Every case in a folder, sorted by file name.
@@ -461,6 +461,22 @@ mod tests {
             }));
             assert_eq!(changes(&c, "daylight_detector").first().map(|c| c.0), Some(tick), "from {game_time}");
         }
+    }
+
+    /// Runs itself again with another `RDK_HOME`, since a test cannot change its own safely.
+    #[test]
+    fn the_corpus_stays_that_of_the_repository_when_the_home_moves() {
+        if std::env::var_os("RDK_HOME").is_some_and(|h| h == "no-such-home") {
+            assert!(corpus_dir().join("experiment-line.json").is_file(), "{}", corpus_dir().display());
+            return;
+        }
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "tests::the_corpus_stays_that_of_the_repository_when_the_home_moves"])
+            .env("RDK_HOME", "no-such-home")
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && text.contains("1 passed"), "{text}");
     }
 
     #[test]
