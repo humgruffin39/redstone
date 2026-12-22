@@ -194,6 +194,7 @@ impl Case {
         for e in &self.experiments {
             match e.as_str() {
                 "redstone_experiments" => rules.redstone_experiments = true,
+                "minecart_improvements" => rules.minecart_improvements = true,
                 _ => bail!("the simulator does not know the experiment {e}"),
             }
         }

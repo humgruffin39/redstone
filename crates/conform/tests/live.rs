@@ -33,9 +33,11 @@ fn server_with(experiments: &[String]) -> Server {
         inst.profile.properties.insert("initial-enabled-packs".into(), packs);
     }
     let mut server = Server::launch(&inst, &mut |m| eprintln!("{m}")).expect("server");
-    if experiments.iter().any(|e| e == "redstone_experiments") {
+    if !experiments.is_empty() {
         let data = server.call("registry", serde_json::Value::Null).expect("game data");
-        assert_eq!(data["redstone_experiments"], true, "the world has no redstone experiment");
+        for e in experiments {
+            assert_eq!(data[e], true, "the world does not have {e}");
+        }
     }
     server
 }
@@ -537,7 +539,8 @@ fn items_move_as_in_the_game() {
 /// compares before it fails for any.
 fn matches_the_game(name: &str) {
     let scenario = rdk_conform::scenarios::find(name);
-    let mut server = server();
+    let experiments: Vec<String> = scenario.experiments().iter().map(|e| e.to_string()).collect();
+    let mut server = server_with(&experiments);
     let started = std::time::Instant::now();
     let mut world = World::game(&mut server, game_data(PROFILE).expect("game data"));
     let real = scenario.measure(&mut world);
@@ -545,7 +548,7 @@ fn matches_the_game(name: &str) {
     let took = started.elapsed().as_secs_f64();
     server.stop();
     let seed = std::env::var("RDK_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(1);
-    let mut world = World::sim(game_data(PROFILE).expect("game data"), seed, starts);
+    let mut world = World::sim(scenario.data(game_data(PROFILE).expect("game data")), seed, starts);
     world.ids = ids;
     let sim = scenario.measure(&mut world);
     let lines = rdk_conform::report::compare(&real, &sim);
@@ -587,4 +590,5 @@ scenarios!(
     leads,
     vehicle_bounces,
     copper_golem_chests,
+    improved_minecarts,
 );

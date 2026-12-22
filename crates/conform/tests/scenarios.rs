@@ -9,7 +9,7 @@ use rdk_conform::scenarios::{ALL, find};
 
 fn agrees_with_itself(name: &str) {
     let scenario = find(name);
-    let data = game_data("josanism").expect("game data");
+    let data = scenario.data(game_data("josanism").expect("game data"));
     if name.starts_with("natural_spawning") && data.biomes.is_empty() {
         return; // Game data from before the biomes were dumped.
     }
@@ -63,6 +63,7 @@ scenarios!(
     leads,
     vehicle_bounces,
     copper_golem_chests,
+    improved_minecarts,
 );
 
 /// The game's trace holds what a paste sets (`Level.setBlock` reaches `updatePOIOnBlockStateChange`

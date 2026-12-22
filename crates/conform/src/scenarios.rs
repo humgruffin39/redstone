@@ -5,6 +5,7 @@
 //! them, but no step of their own does.
 
 mod containers;
+mod minecarts;
 mod physics;
 mod spawning;
 mod village;
@@ -14,7 +15,9 @@ use crate::Event;
 use crate::bench::{Seen, World};
 use crate::report::Report;
 use anyhow::Result;
+use rdk_core::data::GameData;
 use rdk_core::{Area, Pos};
+use std::sync::Arc;
 
 /// One thing to compare between the game and the simulator.
 pub struct Scenario {
@@ -23,6 +26,23 @@ pub struct Scenario {
 }
 
 impl Scenario {
+    /// The game's experiments its world has, as [`Case::experiments`](crate::Case) lists them.
+    pub fn experiments(&self) -> &'static [&'static str] {
+        match self.name {
+            "improved_minecarts" => &["minecart_improvements"],
+            _ => &[],
+        }
+    }
+
+    /// Turns its experiments on in the plain server's game data, which nothing else may hold yet,
+    /// for the simulator to run it with.
+    pub fn data(&self, mut data: Arc<GameData>) -> Arc<GameData> {
+        if self.experiments().contains(&"minecart_improvements") {
+            Arc::get_mut(&mut data).expect("game data of its own").minecart_improvements = true;
+        }
+        data
+    }
+
     /// Runs it. Where it cannot go on, what it measured before stands, with a row that says why.
     pub fn measure(&self, w: &mut World) -> Report {
         let mut r = Report::default();
@@ -54,6 +74,7 @@ pub const ALL: &[Scenario] = &[
     Scenario { name: "leads", run: physics::leads },
     Scenario { name: "vehicle_bounces", run: physics::vehicle_bounces },
     Scenario { name: "copper_golem_chests", run: containers::copper_golem_chests },
+    Scenario { name: "improved_minecarts", run: minecarts::improved_minecarts },
 ];
 
 /// The scenario of that name.
