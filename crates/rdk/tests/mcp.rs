@@ -462,6 +462,27 @@ fn a_design_is_built_by_hand() {
 }
 
 #[test]
+fn one_way_is_tried_by_itself_and_one_dimension_at_a_time() {
+    let mut c = Client::start(true);
+    let case = |world: &str, by: &str| {
+        json!({ "world": world, "vary": 30, "vary_by": [by], "cases": [{ "name": "lit", "do": [{ "do": "use", "at": [0, 65, 0] }],
+            "expect": [{ "check": { "at": [4, 65, 0], "is": LIT }, "within": 60 }] }] })
+    };
+    for (world, levels) in [("w", false), ("all", true)] {
+        c.good("world", json!({ "action": "create", "world": world, "levels": levels }));
+        c.good("act", json!({ "world": world, "ops": machine() }));
+    }
+    // The button comes up while the chunks with the lamp do not run.
+    has(&c.good("test", case("w", "unload")), &["1 of 1 cases pass; 1 BREAK", "    away: after tick 1 for 40"]);
+    has(&c.good("test", case("w", "seed")), &["1 of 1 cases pass\n", "varied: passes in all "]);
+    has(&c.good("test", case("all", "unload")), &["1 could not be varied", "without `levels`"]);
+    for action in ["compare", "causes", "time"] {
+        has(&c.bad("real", json!({ "action": action, "world": "all" })), &["without `levels`"]);
+    }
+    c.end();
+}
+
+#[test]
 fn work_is_counted_and_compared() {
     let mut c = Client::start(true);
     let hopper = |n: i32| json!([{ "do": "fill", "from": [0, 64, 0], "to": [n - 1, 64, 0], "state": "hopper" }]);

@@ -173,7 +173,9 @@ struct Staged {
 /// Refuses a world with all dimensions, which the real game's side cannot make.
 fn one_dimension(b: &Bench, world: &str) -> Result<()> {
     if b.setup.levels {
-        bail!("`{world}` has all three dimensions and the real game is recorded in one only: use a world without `levels`");
+        bail!(
+            "`{world}` has all three dimensions and the real game is recorded in one only: use a world without `levels`"
+        );
     }
     Ok(())
 }

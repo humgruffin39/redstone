@@ -59,7 +59,7 @@ fn schema() -> Value {
             "checks": { "type": "object", "additionalProperties": check(), "description": "checks that several cases ask for by name, {\"open\": {...}}, to write them once" },
             "cases": { "type": "array", "items": case, "minItems": 1 },
             "vary": integer("in how many other ways to run each case that passes; 200 covers every kind of change by itself, 2000 at most"),
-            "vary_by": { "type": "array", "items": { "type": "string", "enum": ["turn", "move", "seed", "start", "late", "restart"] }, "description": "which kinds of change `vary` makes; all by default" },
+            "vary_by": { "type": "array", "items": { "type": "string", "enum": ["turn", "move", "seed", "start", "late", "restart", "unload"] }, "description": "which kinds of change `vary` makes; all but unload by default. unload leaves the machine for 40 ticks, all or some of its chunks unloaded, so give `within` that much more" },
             "changes": integer("how many of the last block changes to show for a case that fails; 10 by default"),
             "all_notes": boolean("show notes for cases that pass too")
         }),
@@ -102,6 +102,7 @@ enum Way {
     Start,
     Late,
     Restart,
+    Unload,
 }
 
 #[derive(Deserialize)]
@@ -295,6 +296,9 @@ fn vary(
     by: &[Way],
     stop: &Arc<AtomicBool>,
 ) -> Result<(bool, Vec<String>)> {
+    if base.setup.levels {
+        bail!("only one dimension is pasted afresh: make a world without `levels`");
+    }
     let sim = base.sim();
     // A paste loses the ticks that are scheduled, so what never rests is built again as it was.
     let history: Vec<Op> = match sim.scheduled().is_empty() {
@@ -354,6 +358,10 @@ fn vary(
         }
         if !keep(Way::Restart) {
             axes.restarts.clear();
+        }
+        // Time stands still for what is unloaded, which fails nearly any `within` that is not made for it.
+        if !by.contains(&Way::Unload) {
+            axes.away.clear();
         }
     })?;
     Ok((report.ok, told(&report, ops, before)))
