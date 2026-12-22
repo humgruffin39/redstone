@@ -35,7 +35,17 @@ pub fn case_from_volume(v: &Volume, name: &str, profile: &str) -> Result<Case> {
         steps.push(Step::Use { at, look: None });
         steps.push(Step::Wait { ticks: SETTLE });
     }
-    Ok(Case { name: name.into(), profile: profile.into(), setup, block_entities, steps, drift: None, trace: None })
+    Ok(Case {
+        name: name.into(),
+        profile: profile.into(),
+        setup,
+        block_entities,
+        steps,
+        start: None,
+        random_tick_speed: None,
+        drift: None,
+        trace: None,
+    })
 }
 
 /// Brings a schematic saved by an older game up to the bench server's version with the game's own
@@ -162,6 +172,8 @@ mod tests {
             setup,
             block_entities: Vec::new(),
             steps: Vec::new(),
+            start: None,
+            random_tick_speed: None,
             drift: None,
             trace: None,
         };

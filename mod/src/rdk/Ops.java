@@ -24,6 +24,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.util.datafix.DataFixTypes;
 import net.minecraft.util.datafix.DataFixers;
+import net.minecraft.world.clock.WorldClocks;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntitySpawnRequest;
@@ -34,6 +35,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
@@ -55,6 +57,7 @@ final class Ops {
         }
         JsonElement result = switch (op) {
             case "hello" -> hello();
+            case "start" -> start(req);
             case "registry" -> Registry.dump();
             case "set" -> set(req);
             case "get" -> get(req);
@@ -88,9 +91,31 @@ final class Ops {
         JsonObject o = new JsonObject();
         o.addProperty("game", SharedConstants.getCurrentVersion().name());
         o.addProperty("tick", Rdk.ticks);
+        o.addProperty("game_time", Rdk.level().getGameTime());
+        o.addProperty("clock", Rdk.level().getOverworldClockTime());
         o.addProperty("data_version", SharedConstants.getCurrentVersion().dataVersion().version());
         o.addProperty("frozen", Rdk.server.tickRateManager().isFrozen());
         return o;
+    }
+
+    /** The game rule `random_tick_speed` as the server started with it, once a case has changed it. */
+    private static Integer usualTickSpeed;
+
+    /**
+     * Sets what a case starts with: the overworld clock, with the sky as dark as that makes it, and
+     * the game rule `random_tick_speed`, or the server's own where the request leaves it out.
+     */
+    private static JsonElement start(JsonObject req) {
+        ServerLevel level = Rdk.level();
+        Rdk.server.clockManager().setTotalTicks(level.registryAccess().getOrThrow(WorldClocks.OVERWORLD), req.get("clock").getAsLong());
+        level.updateSkyBrightness();
+        if (usualTickSpeed == null) {
+            usualTickSpeed = level.getGameRules().get(GameRules.RANDOM_TICK_SPEED);
+        }
+        JsonElement speed = req.get("random_tick_speed");
+        int n = speed == null || speed.isJsonNull() ? usualTickSpeed : speed.getAsInt();
+        level.getGameRules().set(GameRules.RANDOM_TICK_SPEED, n, Rdk.server);
+        return new JsonObject();
     }
 
     /**

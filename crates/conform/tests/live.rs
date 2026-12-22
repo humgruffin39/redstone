@@ -34,6 +34,7 @@ fn record_missing_traces() {
             eprintln!("{}: {i}", path.display());
         }
         eprintln!("recorded {} changes for {}", run.events.len(), path.display());
+        case.start = Some(run.start);
         case.trace = Some(run.events);
         case.save(&path).expect("save");
     }
@@ -54,8 +55,9 @@ fn sculk_sensor_step_on_matches_the_game() {
     let at = sensor + ORIGIN;
     let fixtures: &[(&str, &[&str])] = &[("cow", &["inactive", "active"]), ("warden", &["inactive"])];
     for &(mob, phases) in fixtures {
-        let case = Case::load(&corpus_dir().join(format!("sculk-step-{mob}.json"))).expect("case");
+        let mut case = Case::load(&corpus_dir().join(format!("sculk-step-{mob}.json"))).expect("case");
         let real = case.run_real(&mut server).expect("real run");
+        case.start = Some(real.start);
         assert!(real.issues.is_empty(), "{mob}: {:?}", real.issues);
 
         let entities = server.call("entities", json!({ "area": [at, at] })).expect("entities");
@@ -98,6 +100,13 @@ enum Verdict {
     Random,
 }
 
+/// Records the game's trace into the case, and when it started.
+fn record(server: &mut Server, case: &mut Case) {
+    let run = case.run_real(server).expect("real run");
+    case.start = Some(run.start);
+    case.trace = Some(run.events);
+}
+
 /// Runs the case twice on the game and once on the simulator.
 fn judge(server: &mut Server, case: &Case, data: &Arc<GameData>) -> Verdict {
     let a = case.run_real(server).expect("real run");
@@ -105,7 +114,7 @@ fn judge(server: &mut Server, case: &Case, data: &Arc<GameData>) -> Verdict {
     if a.events != b.events {
         return Verdict::Random;
     }
-    let sim = case.run_sim(data.clone()).expect("sim run");
+    let sim = Case { start: Some(a.start), ..case.clone() }.run_sim(data.clone()).expect("sim run");
     if compare(&a.events, &sim.events).is_some() { Verdict::Disagree } else { Verdict::Agree }
 }
 
@@ -131,7 +140,7 @@ fn fuzz_against_the_game() {
             Verdict::Disagree => {}
         }
         let mut small = shrink(&case, |c| judge(&mut server, c, &data) == Verdict::Disagree);
-        small.trace = Some(small.run_real(&mut server).expect("real run").events);
+        record(&mut server, &mut small);
         let path = corpus_dir().join(format!("fuzz-{seed}.json"));
         small.save(&path).expect("save");
         let sim = small.run_sim(data.clone()).unwrap();
@@ -185,7 +194,7 @@ fn compare_real_machines() {
     let mut server = server();
     let data = game_data(PROFILE).expect("game data");
     let mut tally = std::collections::BTreeMap::<&str, usize>::new();
-    for path in &files {
+    'files: for path in &files {
         let short = path.strip_prefix(&root).unwrap_or(path).display().to_string();
         let s = match rdk_schematic::read(path).and_then(|s| upgrade(&mut server, &s)) {
             Ok(s) => s,
@@ -200,36 +209,52 @@ fn compare_real_machines() {
             *tally.entry("too tall").or_default() += 1;
             continue;
         }
-        let case = case_from_volume(&s.volume, &short, PROFILE).expect("case");
-        let sim = match case.run_sim(data.clone()) {
-            Ok(r) => r,
-            Err(e) => {
-                eprintln!("SIM ERROR  {short}: {e:#}");
-                *tally.entry("sim error").or_default() += 1;
-                continue;
-            }
-        };
-        let a = case.run_real(&mut server).expect("real run");
-        let b = case.run_real(&mut server).expect("real run");
+        let mut case = case_from_volume(&s.volume, &short, PROFILE).expect("case");
         let blocks = case.setup.len();
         let inputs = case.steps.iter().filter(|s| matches!(s, rdk_conform::Step::Use { .. })).count();
-        let mut kinds: Vec<String> = sim.notes.iter().map(|n| n.split(": ").nth(1).unwrap_or(n).to_string()).collect();
-        kinds.sort();
-        kinds.dedup();
-        let notes = if kinds.is_empty() { String::new() } else { format!(" notes: {}", kinds.join("; ")) };
-        if a.events != b.events {
-            eprintln!("RANDOM     {short} ({blocks} blocks)");
-            *tally.entry("random").or_default() += 1;
-            continue;
-        }
-        let Some(m) = compare(&a.events, &sim.events) else {
-            eprintln!("AGREE      {short} ({blocks} blocks, {inputs} inputs, {} changes){notes}", a.events.len());
-            *tally.entry("agree").or_default() += 1;
-            continue;
+        // A machine that parts at a random tick runs again without them, and is tallied apart: what
+        // its random ticks do stays unchecked.
+        let mut still = "";
+        let (sim, notes, m) = loop {
+            let a = case.run_real(&mut server).expect("real run");
+            let b = case.run_real(&mut server).expect("real run");
+            case.start = Some(a.start);
+            let sim = match case.run_sim(data.clone()) {
+                Ok(r) => r,
+                Err(e) => {
+                    eprintln!("SIM ERROR  {short}: {e:#}");
+                    *tally.entry("sim error").or_default() += 1;
+                    continue 'files;
+                }
+            };
+            let game = compare(&a.events, &b.events);
+            let found = compare(&a.events, &sim.events);
+            if still.is_empty() && [&game, &found].into_iter().flatten().any(|m| m.at_random_tick()) {
+                eprintln!("RANDOM TICK {short}: {}", game.or(found).unwrap());
+                case = case.without_random_ticks();
+                still = " without random ticks";
+                continue;
+            }
+            if game.is_some() {
+                eprintln!("RANDOM     {short} ({blocks} blocks){still}");
+                *tally.entry(if still.is_empty() { "random" } else { "random without random ticks" }).or_default() += 1;
+                continue 'files;
+            }
+            let mut kinds: Vec<String> =
+                sim.notes.iter().map(|n| n.split(": ").nth(1).unwrap_or(n).to_string()).collect();
+            kinds.sort();
+            kinds.dedup();
+            let notes = if kinds.is_empty() { String::new() } else { format!(" notes: {}", kinds.join("; ")) };
+            let Some(m) = found else {
+                eprintln!("AGREE      {short} ({blocks} blocks, {inputs} inputs, {} changes){still}{notes}", a.events.len());
+                *tally.entry(if still.is_empty() { "agree" } else { "agree without random ticks" }).or_default() += 1;
+                continue 'files;
+            };
+            break (sim, notes, m);
         };
-        *tally.entry("disagree").or_default() += 1;
+        *tally.entry(if still.is_empty() { "disagree" } else { "disagree without random ticks" }).or_default() += 1;
         let first = m.game.as_ref().or(m.sim.as_ref()).unwrap();
-        eprintln!("DISAGREE   {short} ({blocks} blocks, {inputs} inputs){notes}\n{m}");
+        eprintln!("DISAGREE   {short} ({blocks} blocks, {inputs} inputs){still}{notes}\n{m}");
         if let Some(why) = sim.why.get(m.index).filter(|w| !w.is_empty()) {
             eprint!("  why the simulator did it:\n{}", why.lines().map(|l| format!("    {l}\n")).collect::<String>());
         }
@@ -248,7 +273,7 @@ fn compare_real_machines() {
         }
         let small = shrink_blocks(&small, &mut fails);
         let mut small = shrink(&small, &mut fails);
-        small.trace = Some(small.run_real(&mut server).expect("real run").events);
+        record(&mut server, &mut small);
         let stem = path
             .file_stem()
             .unwrap()

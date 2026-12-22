@@ -10,7 +10,7 @@ pub mod fuzz;
 use anyhow::{Context, Result, anyhow, bail};
 use rdk_core::data::GameData;
 use rdk_core::{Area, Dir, Pos, StatePattern};
-use rdk_sim::{MobOptions, Rules, Sim};
+use rdk_sim::{MobOptions, Phase, Rules, Sim};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fmt;
@@ -40,6 +40,12 @@ pub struct Case {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub block_entities: Vec<(i32, i32, i32, String)>,
     pub steps: Vec<Step>,
+    /// The time the case starts at; recorded with the trace, or game time and clock 0 without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<Start>,
+    /// The game rule `random_tick_speed` while the case runs, where the server's own is not wanted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub random_tick_speed: Option<i32>,
     /// Why the simulator is known to disagree, when it is. Replay then expects a mismatch, so a fix
     /// shows up as a case to unmark.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -48,6 +54,24 @@ pub struct Case {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trace: Option<Vec<Event>>,
 }
+
+/// When a case starts. Creaking hearts and daylight detectors read the clock, and some block
+/// entities act on every so many ticks of game time, so both sides must start alike.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Start {
+    /// `Level.getGameTime`.
+    pub game_time: u64,
+    /// The overworld clock's total ticks.
+    pub clock: i64,
+}
+
+/// The clock a case starts at on the game unless it says otherwise: noon, far from every change
+/// the time of day makes.
+const NOON: i64 = 6000;
+
+/// Cases start on the game at a multiple of this many ticks of game time, which the periods the
+/// game's block entities use (20, 40 and 80 ticks) all divide.
+const TIME_PERIOD: u64 = 240;
 
 /// One thing the person does.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -121,6 +145,11 @@ impl Case {
         Area::new(Pos::new(lo.x - m, lo.y - 1, lo.z - m), Pos::new(hi.x + m, hi.y + m, hi.z + m))
     }
 
+    /// The case with no random ticks on either side.
+    pub fn without_random_ticks(&self) -> Case {
+        Case { random_tick_speed: Some(0), trace: None, ..self.clone() }
+    }
+
     pub fn load(path: &Path) -> Result<Case> {
         let text = std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
         serde_json::from_str(&text).with_context(|| format!("bad case {}", path.display()))
@@ -141,6 +170,12 @@ impl Case {
             s += &list("block_entities", self.block_entities.iter().map(|b| line(b)));
             s += ",\n";
         }
+        if let Some(t) = &self.start {
+            s += &format!("  \"start\": {},\n", line(t));
+        }
+        if let Some(n) = &self.random_tick_speed {
+            s += &format!("  \"random_tick_speed\": {},\n", line(n));
+        }
         s += &list("steps", self.steps.iter().map(|st| line(st)));
         if let Some(t) = &self.trace {
             s += ",\n";
@@ -153,8 +188,13 @@ impl Case {
     /// Runs the case on the simulator, at [`ORIGIN`] as on the game: the game orders some updates by
     /// where blocks are, so the same case elsewhere can run differently.
     pub fn run_sim(&self, data: Arc<GameData>) -> Result<Run> {
-        let rules = Rules::detect(&data);
+        let mut rules = Rules::detect(&data);
+        if let Some(n) = self.random_tick_speed {
+            rules.random_tick_speed = n;
+        }
         let mut sim = Sim::new(data, rules);
+        let start = self.start.unwrap_or_default();
+        sim.start_at(start.game_time, start.clock);
         sim.trace_causes(true);
         let at = |p: &Pos| *p + ORIGIN;
         // As the bench pastes: each block, then its block entity's tag, which marks it changed.
@@ -222,7 +262,7 @@ impl Case {
             .collect();
         let notes =
             sim.take_notes().into_iter().map(|n| format!("{} at {:?}: {}", n.block, n.pos - ORIGIN, n.what)).collect();
-        Ok(Run { events, notes, issues, why })
+        Ok(Run { events, notes, issues, why, start })
     }
 
     /// Runs the case on a bench server, at [`ORIGIN`].
@@ -232,6 +272,13 @@ impl Case {
         let real_area = json!([shift(area.min), shift(area.max)]);
         let m = Pos::new(FLOW_MARGIN, FLOW_MARGIN, FLOW_MARGIN);
         server.call("clear", json!({ "area": [shift(area.min - m), shift(area.max + m)] }))?;
+        // The empty bench runs up to the period, then the clock is set, so every run starts alike.
+        let hello = server.call("hello", Value::Null)?;
+        let now = hello["game_time"].as_u64().ok_or_else(|| anyhow!("no game time in hello"))?;
+        let ahead = now.next_multiple_of(TIME_PERIOD) - now;
+        server.call("tick", json!({ "n": ahead }))?;
+        let clock = self.start.map_or(NOON, |s| s.clock);
+        server.call("start", json!({ "clock": clock, "random_tick_speed": self.random_tick_speed }))?;
         let bes: std::collections::HashMap<(i32, i32, i32), &String> =
             self.block_entities.iter().map(|(x, y, z, b)| ((*x, *y, *z), b)).collect();
         let blocks: Vec<Value> = self
@@ -244,7 +291,12 @@ impl Case {
             .collect();
         server.call("set", json!({ "blocks": blocks, "update": false }))?;
         server.call("watch", json!({ "areas": [real_area] }))?;
-        let base = server.call("hello", Value::Null)?["tick"].as_u64().ok_or_else(|| anyhow!("no tick in hello"))?;
+        let hello = server.call("hello", Value::Null)?;
+        let base = hello["tick"].as_u64().ok_or_else(|| anyhow!("no tick in hello"))?;
+        let start = Start { game_time: now + ahead, clock };
+        if hello["game_time"].as_u64() != Some(start.game_time) || hello["clock"].as_i64() != Some(clock) {
+            bail!("the bench did not start at {start:?}: {hello}");
+        }
         let mut issues = Vec::new();
         for (i, step) in self.steps.iter().enumerate() {
             match step {
@@ -293,7 +345,7 @@ impl Case {
                 text(6)?,
             ));
         }
-        Ok(Run { events, notes: Vec::new(), issues, why: Vec::new() })
+        Ok(Run { events, notes: Vec::new(), issues, why: Vec::new(), start })
     }
 }
 
@@ -324,6 +376,8 @@ pub struct Run {
     pub issues: Vec<String>,
     /// For each simulated event, the start of the chain of updates that caused it.
     pub why: Vec<String>,
+    /// When the case started.
+    pub start: Start,
 }
 
 /// Where two traces first part ways.
@@ -345,6 +399,16 @@ impl fmt::Display for Mismatch {
         let show = |e: &Option<Event>| e.as_ref().map_or("nothing more".to_string(), |e| e.to_string());
         writeln!(f, "  game: {}", show(&self.game))?;
         write!(f, "  sim:  {}", show(&self.sim))
+    }
+}
+
+impl Mismatch {
+    /// Whether the traces part at a random tick. Where those land is drawn from generators the two
+    /// sides do not share, so nothing after it can be compared: run the case again
+    /// [without random ticks](Case::without_random_ticks), and count that result apart, since it
+    /// says nothing about what random ticks do.
+    pub fn at_random_tick(&self) -> bool {
+        [&self.game, &self.sim].into_iter().flatten().any(|e| e.1 == Phase::RandomTick.name())
     }
 }
 
@@ -399,4 +463,98 @@ pub fn game_data(profile: &str) -> Result<Arc<GameData>> {
     }
     let text = std::fs::read_to_string(&path)?;
     Ok(Arc::new(GameData::from_json(&text)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn case(v: Value) -> Case {
+        serde_json::from_value(v).unwrap()
+    }
+
+    fn changes(c: &Case, block: &str) -> Vec<(u64, String)> {
+        let run = c.run_sim(game_data("josanism").unwrap()).unwrap();
+        run.events.iter().filter(|e| e.6.starts_with(block)).map(|e| (e.0, e.6.clone())).collect()
+    }
+
+    /// `CreakingHeartBlockEntity.serverTick`: the ticker starts at 0 and acts once it is below 0,
+    /// on the second tick, where `CREAKING_ACTIVE` holds from 12600 to 23400.
+    #[test]
+    fn a_creaking_heart_follows_the_clock_the_case_starts_at() {
+        let at = |clock: i64| {
+            case(json!({
+                "name": "heart", "profile": "josanism",
+                "setup": [
+                    [0, 0, 0, "pale_oak_log[axis=y]"],
+                    [0, 1, 0, "creaking_heart[axis=y,creaking_heart_state=dormant,natural=false]"],
+                    [0, 2, 0, "pale_oak_log[axis=y]"]
+                ],
+                "start": { "game_time": 240, "clock": clock },
+                "steps": [{ "do": "wait", "ticks": 10 }]
+            }))
+        };
+        assert_eq!(changes(&at(NOON), "creaking_heart"), []);
+        let night = changes(&at(18000), "creaking_heart");
+        assert_eq!(night.len(), 1, "{night:?}");
+        assert_eq!(night[0].0, 2);
+        assert!(night[0].1.contains("creaking_heart_state=awake"), "{night:?}");
+    }
+
+    /// `DaylightDetectorBlock.tickEntity` acts when the game time is a multiple of 20.
+    #[test]
+    fn a_daylight_detector_follows_the_game_time_the_case_starts_at() {
+        for (game_time, tick) in [(240, 20), (247, 13)] {
+            let c = case(json!({
+                "name": "detector", "profile": "josanism",
+                "setup": [[0, 0, 0, "daylight_detector[inverted=false,power=0]"]],
+                "start": { "game_time": game_time, "clock": NOON },
+                "steps": [{ "do": "wait", "ticks": 30 }]
+            }));
+            assert_eq!(changes(&c, "daylight_detector").first().map(|c| c.0), Some(tick), "from {game_time}");
+        }
+    }
+
+    #[test]
+    fn a_case_without_random_ticks_changes_nothing_by_chance() {
+        let mut c = case(json!({
+            "name": "ice", "profile": "josanism",
+            "setup": [
+                [0, 0, 0, "redstone_ore[lit=true]"], [2, 0, 0, "redstone_ore[lit=true]"],
+                [0, 2, 0, "redstone_ore[lit=true]"], [2, 2, 0, "redstone_ore[lit=true]"]
+            ],
+            "random_tick_speed": 400,
+            "steps": [{ "do": "wait", "ticks": 100 }]
+        }));
+        c.trace = Some(Vec::new());
+        assert_eq!(changes(&c, "redstone_ore").len(), 4);
+        let still = c.without_random_ticks();
+        assert_eq!((still.random_tick_speed, &still.trace), (Some(0), &None));
+        assert_eq!(changes(&still, "redstone_ore"), []);
+    }
+
+    #[test]
+    fn a_mismatch_at_a_random_tick_is_told_apart() {
+        let e = |phase: &str| Event(3, phase.into(), 0, 0, 0, "a".into(), "b".into());
+        let part = |game: &[Event], sim: &[Event]| compare(game, sim).unwrap().at_random_tick();
+        assert!(part(&[e("random_tick")], &[]));
+        assert!(part(&[e("block_tick")], &[e("random_tick")]));
+        assert!(!part(&[e("block_tick")], &[e("entity")]));
+        // A random tick both sides agree on is no reason to doubt what follows.
+        assert!(!part(&[e("random_tick"), e("block_tick")], &[e("random_tick")]));
+    }
+
+    #[test]
+    fn a_saved_case_keeps_its_start() {
+        let c = case(json!({
+            "name": "s", "profile": "p", "setup": [], "steps": [],
+            "start": { "game_time": 480, "clock": 18000 }, "random_tick_speed": 0
+        }));
+        let path = std::env::temp_dir().join(format!("rdk-case-{}.json", std::process::id()));
+        c.save(&path).unwrap();
+        let back = Case::load(&path);
+        std::fs::remove_file(&path).unwrap();
+        let back = back.unwrap();
+        assert_eq!((back.start, back.random_tick_speed), (c.start, Some(0)));
+    }
 }

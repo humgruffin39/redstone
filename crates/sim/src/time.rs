@@ -739,6 +739,14 @@ impl Sim {
         self.day.update_sky_brightness(weather);
     }
 
+    /// Starts a world that has not run yet at a game time and clock of its own, as a world saved
+    /// then and loaded.
+    pub fn start_at(&mut self, game_time: u64, clock: i64) {
+        debug_assert_eq!(self.ran, 0, "the world has already run");
+        self.time = game_time;
+        self.set_clock(clock);
+    }
+
     /// `EnvironmentAttributeSystem.invalidateTickCache`, then `Level.updateSkyBrightness`: for
     /// a change of the weather's levels outside a tick.
     pub(crate) fn refresh_sky(&mut self) {
