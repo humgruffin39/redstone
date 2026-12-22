@@ -6,9 +6,12 @@
 //! bench server before using them.
 
 pub mod compare;
+pub mod image;
 mod litematic;
+pub mod materials;
 mod sponge;
 mod structure;
+pub mod view;
 
 use anyhow::{Context, Result, bail};
 use rdk_core::nbt::{self, Nbt};
