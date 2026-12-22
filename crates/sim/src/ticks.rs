@@ -80,6 +80,8 @@ pub struct Ticks {
     /// `nextTickForContainer`. Ticks of two chunks with the same priority and order, as chunks that
     /// were loaded have, run in the order this lists the chunks in.
     next: Table<u64>,
+    /// No time in `next` is before this one.
+    soonest: u64,
     /// Ticks collected for this game tick and not yet run, as `toRunThisTick`.
     pub due: std::collections::VecDeque<Tick>,
     due_set: HashSet<(Pos, u32), BuildHasherDefault<Fx>>,
@@ -94,6 +96,7 @@ impl Default for Ticks {
         Ticks {
             chunks: FxMap::default(),
             next: Table::new(16),
+            soonest: u64::MAX,
             due: Default::default(),
             due_set: HashSet::default(),
             ran: Vec::new(),
@@ -158,6 +161,7 @@ impl Ticks {
             // `chunkScheduleUpdater`.
             if c.queue.first_key_value().is_some_and(|(k, _)| *k == key) {
                 self.next.insert(chunk(t.pos), t.trigger);
+                self.soonest = self.soonest.min(t.trigger);
             }
         }
     }
@@ -197,6 +201,9 @@ impl Ticks {
     /// Collects the ticks due at `now` in the chunks that `runs` lets, merging chunks as
     /// `LevelTicks.collectTicks` does.
     pub fn collect(&mut self, now: u64, runs: impl Fn((i32, i32)) -> bool) {
+        if self.soonest > now {
+            return;
+        }
         let intra = |t: &Tick| (t.priority, t.sub);
         let mut heap = ToTick::default();
         let chunks = &mut self.chunks;
@@ -244,6 +251,7 @@ impl Ticks {
                 self.next.insert(k, t.trigger);
             }
         }
+        self.soonest = self.next.iter().map(|(_, t)| *t).min().unwrap_or(u64::MAX);
         self.due_set = self.due.iter().map(|t| (t.pos, t.block)).collect();
     }
 
@@ -311,6 +319,7 @@ impl Ticks {
             c.queue.insert(key, (t.pos, t.block, t.cause));
             if c.queue.first_key_value().is_some_and(|(k, _)| *k == key) {
                 self.next.insert(at, trigger);
+                self.soonest = self.soonest.min(trigger);
             }
         }
     }
@@ -335,6 +344,7 @@ impl Ticks {
             }
             if let Some(t) = c.peek() {
                 self.next.insert(*k, t.trigger);
+                self.soonest = self.soonest.min(t.trigger);
             }
         }
     }
