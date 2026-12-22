@@ -1,6 +1,6 @@
 //! `WitherBoss`: built from soul sand and three wither skeleton skulls, it charges up while
 //! invulnerable, bursts, then flies after its targets with three heads shooting wither skulls,
-//! breaking the blocks around it when hurt.
+//! breaking the blocks around it when hurt. Its boss bar only shows its health to players.
 
 use crate::Sim;
 use crate::entity::EntityKind;
@@ -188,8 +188,6 @@ impl MobKind for Wither {
             n.set_can_open_doors(false);
             n.set_can_float(true);
         }
-        let p = sim.entities[i].block_pos();
-        sim.note(p, "a wither's boss bar is not copied");
     }
 
     /// `FlyingPathNavigation`, which may float and opens no doors.

@@ -347,9 +347,12 @@ impl Sim {
 
     /// `ConversionType.SPLIT_ON_DEATH.convert`: what the child takes from its parent.
     fn cube_convert_common(&mut self, from: usize, to: usize) {
-        if !self.entities[from].passengers.is_empty() {
-            let p = self.entities[from].block_pos();
-            self.note(p, "a dying cube mob's passenger gets off, which the simulator does not copy for its split");
+        // `SPLIT_ON_DEATH.convert`: the first passenger gets off, and a leash drops.
+        if let Some(p) = self.entities[from].passengers.first().and_then(|&u| self.index_of(u)) {
+            self.entity_stop_riding(p);
+        }
+        if self.mob(from).leash_holder.is_some() {
+            self.drop_leash(from);
         }
         let absorption = self.living(from).absorption;
         self.living_mut(to).set_absorption(absorption);

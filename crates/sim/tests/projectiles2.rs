@@ -134,14 +134,22 @@ fn a_wither_skull_breaks_a_boat() {
     assert!(t.get(boat).is_none());
 }
 
-/// `DragonFireball.onHit` leaves a cloud and no burst.
+/// `DragonFireball.onHit` leaves a cloud on a mob near and no burst: after its 20 ticks' wait
+/// the breath (instant damage II at half strength) hurts by `(int)(0.5 * 12 + 0.5)`.
 #[test]
 fn a_dragon_fireball_leaves_a_cloud_where_it_lands() {
     let mut t = T::new();
     t.put((4, 1, 0), "obsidian");
+    let still = rdk_sim::MobOptions { no_ai: true, reason: None, ..Default::default() };
+    let cow = t.sim.summon_mob("cow", [2.5, 1.0, 3.5], &still).expect("a cow");
     let d = t.sim.summon_dragon_fireball([1.5, 1.5, 0.5], [0.5, 0.0, 0.0]);
     t.until_gone(d, 40).expect("it lands");
-    assert!(t.noted("area effect cloud"));
+    let clouds = t.sim.entities().iter().filter(|e| matches!(e.kind, EntityKind::AreaEffectCloud(_))).count();
+    assert_eq!(clouds, 1);
+    t.sim.run(15);
+    assert_eq!(t.sim.living_by_id(cow).unwrap().health, 10.0);
+    t.sim.run(6);
+    assert_eq!(t.sim.living_by_id(cow).unwrap().health, 4.0);
     assert!(!t.noted("an explosion"));
     assert_eq!(t.name((4, 1, 0)), "obsidian");
 }

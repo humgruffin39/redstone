@@ -359,6 +359,23 @@ impl Sim {
         m.anger_end_time = -1;
     }
 
+    /// `ServerPlayer.tellNeutralMobsThatIDied` and `NeutralMob.playerDied`: with
+    /// `forgive_dead_players`, those near that were angry with player `i` calm down.
+    pub(crate) fn tell_neutral_mobs_player_died(&mut self, i: usize) {
+        if !self.rule_on("forgive_dead_players", true) {
+            return;
+        }
+        let uid = self.entities[i].uid;
+        let p = self.entities[i].block_pos();
+        let [x, y, z] = [p.x as f64, p.y as f64, p.z as f64];
+        let area = [x - 32.0, y - 10.0, z - 32.0, x + 33.0, y + 11.0, z + 33.0];
+        for j in self.entities_in(&area, |_| true) {
+            if self.is_mob(j) && is_neutral_mob(self.living(j).type_id()) && self.mob(j).anger_target == Some(uid) {
+                self.neutral_stop_being_angry(j);
+            }
+        }
+    }
+
     /// `NeutralMob.isAngryAtAllPlayers`.
     pub fn neutral_angry_at_all_players(&self, i: usize) -> bool {
         self.rule_on("universal_anger", false) && self.neutral_is_angry(i) && self.mob(i).anger_target.is_none()

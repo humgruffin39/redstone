@@ -260,7 +260,6 @@ impl Sim {
 
     /// The jockey part of `Zombie.finalizeSpawn` for a baby.
     fn zombie_jockey(&mut self, i: usize, _reason: SpawnReason) {
-        let pos = self.entities[i].block_pos();
         // RANDOM: `random.nextFloat() < 0.05` (a double compare) on `level.getRandom()`.
         if (self.random.next_float() as f64) < 0.05 {
             let area = crate::mob::sensing::inflate(&self.entities[i].aabb(), 5.0, 3.0, 5.0);
@@ -274,7 +273,8 @@ impl Sim {
                 })
                 .collect();
             if let Some(&c) = chickens.first() {
-                self.note(pos, "a chicken jockey's chicken does not despawn and lays no eggs; not copied");
+                let chicken = self.entities[c].uid;
+                self.set_chicken_jockey(chicken, true);
                 self.entity_start_riding(i, c, false);
             }
         // RANDOM: `random.nextFloat() < 0.05` (a double compare), only when the first fails.
@@ -296,7 +296,7 @@ impl Sim {
             let kind = self.mob_kind(c);
             kind.finalize_spawn(self, c, SpawnReason::Jockey);
             let (Some(c), Some(i)) = (self.index_of(cuid), self.index_of(uid)) else { return };
-            self.note(pos, "a chicken jockey's chicken does not despawn and lays no eggs; not copied");
+            self.set_chicken_jockey(cuid, true);
             self.entity_start_riding(i, c, false);
         }
     }

@@ -1538,9 +1538,9 @@ impl Sim {
                             Hit::Entity(j, _) => self.entities[j].pos,
                             Hit::Block(_) => self.entities[i].pos,
                         };
-                        // `cloud.setOwner(owner)` when it is living: the simulator's clouds keep
-                        // no owner.
-                        self.lingering_cloud(cloud_at, &stack);
+                        // `cloud.setOwner(owner)` when it is living.
+                        let owner = self.projectile_owner(i).filter(|&o| self.is_living(o)).map(|o| self.entities[o].uid);
+                        self.lingering_cloud(cloud_at, &stack, owner);
                     } else {
                         self.splash_potion(i, &stack, hit.loc());
                     }

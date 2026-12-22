@@ -53,8 +53,6 @@ impl Sim {
             let mut opts = MobOptions { reason: Some(reason), ..MobOptions::default() };
             opts.living.y_rot = Some(y_rot);
             if let Some(uid) = self.summon_mob("minecraft:skeleton", at, &opts) {
-                let p = self.entities[i].block_pos();
-                self.note(p, "a spider jockey's skeleton gets only Mob.finalizeSpawn's draws, not AbstractSkeleton's");
                 let me = self.entities[i].uid;
                 self.start_riding(uid, me);
             }

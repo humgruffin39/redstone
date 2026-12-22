@@ -488,6 +488,7 @@ impl Sim {
             let l = self.living_mut(i);
             l.y_head_rot = l.y_rot;
             self.player_touch_around(i);
+            self.player_handle_shoulder_entities(i);
         }
     }
 

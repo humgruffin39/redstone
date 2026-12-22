@@ -3,14 +3,20 @@
 //! stands on top of it; a baby (a ghastling) flies by a brain. It heals slowly, quickly in the
 //! clouds, and takes no fall damage.
 //!
-//! Not copied: the baby's brain (`HappyGhastAi`: its behaviours and two of its sensors need
-//! memories the simulator's brains do not have yet), the rider's client input, leashes, and
-//! other entities colliding with a still ghast (`canBeCollidedWith`).
+//! Not copied: the rider's client input, leashes, and other entities colliding with a still
+//! ghast (`canBeCollidedWith`).
 
 use super::ghast::RandomFloatAroundGoal;
 use crate::Sim;
 use crate::living::Slot;
-use crate::mob::brain::{Brain, HurtBySensor, Memory, NearestLivingEntitySensor, Sensor, TemptingSensor};
+use crate::mob::brain::behaviors::{
+    animal_panic_flying, baby_follow_adult_with, count_down_cooldown_ticks, follow_temptation_looking,
+    look_at_target_sink, move_to_target_sink, random_stroll_fly, set_walk_target_from_look_target, swim,
+};
+use crate::mob::brain::sensors::{AdultSensorAnyType, PlayerSensor};
+use crate::mob::brain::{
+    Activity, Brain, HurtBySensor, Memory, MemoryStatus, NearestLivingEntitySensor, TemptingSensor, priorities, run_one,
+};
 use crate::mob::control::{LookKind, MoveKind};
 use crate::mob::goal::{Flags, Goal, Selector};
 use crate::mob::goals::{FloatGoal, TemptGoal, item_in_tag};
@@ -138,23 +144,26 @@ impl Sim {
         let m = self.mob_mut(i);
         m.move_control.kind = if baby { MoveKind::Flying { max_turn: 180, hovers_in_place: true } } else { MoveKind::Custom };
         m.look.kind = if baby { LookKind::Default { reset_x_rot: true } } else { LookKind::Custom };
-        // `createBabyNavigation` (`BabyFlyingPathNavigation`, whose `canMoveDirectly` and
-        // required path length of 48 are not copied) or `createNavigation`, a ground one.
+        // `createBabyNavigation` (`BabyFlyingPathNavigation`) or `createNavigation`, a ground one.
         let kind = if baby { NavKind::Flying } else { NavKind::Ground };
         let pm = self.path_mob(i);
         let mut nav = Navigation::new(kind, &pm);
         if baby {
+            nav.set_can_open_doors(false);
             nav.set_can_float(true);
+            nav.set_required_path_length(&pm, 48.0);
+            nav.flies_through_fluids = true;
         }
         self.mob_mut(i).nav = Some(nav);
         self.remove_goals(i, Selector::Goals, |_| true);
         if baby {
             self.happy_ghast_mut(i).still_timeout = 0;
-            let p = self.entities[i].block_pos();
-            self.note(p, "a baby happy ghast's brain (HappyGhastAi) is not copied: it does not move by itself");
         } else {
             HappyGhast.register_goals(self, i);
-            // `getBrain().stopAll` and `clearMemories`: the baby's brain is not run.
+            self.brain_stop_all(i);
+            if let Some(b) = self.brain_of_mut(i) {
+                b.clear_memories();
+            }
         }
     }
 }
@@ -238,13 +247,46 @@ impl MobKind for HappyGhast {
     /// `HappyGhast`'s brain, made by `Mob`'s constructor for adults too: its sensors draw their
     /// start delays from the ghast's generator. Only a baby runs it.
     fn make_brain(&self, sim: &mut Sim, i: usize) -> Option<Brain> {
+        let speed = |_: &Sim, _: usize| 1.1;
+        let core = priorities(
+            0,
+            vec![
+                swim(0.8),
+                animal_panic_flying(2.0, 0).boxed(),
+                look_at_target_sink(45, 90),
+                move_to_target_sink(None),
+                count_down_cooldown_ticks(Memory::TemptationCooldownTicks),
+            ],
+        );
+        let stroll = run_one(
+            sim,
+            Vec::new(),
+            vec![(random_stroll_fly(1.0), 1), (set_walk_target_from_look_target(1.0, 3), 1)],
+        );
+        let idle = priorities(
+            1,
+            vec![
+                follow_temptation_looking(|_, _| 1.25, |_, _| 3.0, true),
+                baby_follow_adult_with((3, 16), speed, Memory::NearestVisiblePlayer, true),
+                baby_follow_adult_with((3, 16), speed, Memory::NearestVisibleAdult, true),
+                stroll.boxed(),
+            ],
+        );
         let mut b = Brain::new();
         let r = &mut sim.entities[i].random;
         b.add_sensor(r, Box::new(NearestLivingEntitySensor));
         b.add_sensor(r, Box::new(HurtBySensor));
         b.add_sensor(r, Box::new(TemptingSensor::for_animal()));
-        b.add_sensor(r, Box::new(UnportedSensor("AdultSensorAnyType")));
-        b.add_sensor(r, Box::new(UnportedSensor("PlayerSensor")));
+        b.add_sensor(r, Box::new(AdultSensorAnyType));
+        b.add_sensor(r, Box::new(PlayerSensor));
+        b.add_activity(Activity::Core, core, Vec::new(), Vec::new());
+        b.add_activity(Activity::Idle, idle, Vec::new(), Vec::new());
+        b.add_activity(
+            Activity::Panic,
+            Vec::new(),
+            vec![(Memory::IsPanicking, MemoryStatus::ValuePresent)],
+            Vec::new(),
+        );
         b.finish();
         Some(b)
     }
@@ -359,8 +401,18 @@ impl MobKind for HappyGhast {
         sim.happy_ghast_setup(i, baby);
     }
 
-    /// `customServerAiStep`: (a baby's brain, not copied) and its home.
+    /// `HappyGhast.customServerAiStep`: a baby's brain, then `HappyGhastAi.updateActivity`; and
+    /// its home.
     fn custom_server_ai_step(&self, sim: &mut Sim, i: usize) {
+        if sim.living(i).is_baby() {
+            let p = sim.entities[i].block_pos();
+            sim.chance(p, "a baby happy ghast picks how to idle (`RunOne`) with a generator the game seeds uniquely");
+            sim.brain_tick(i);
+            if !sim.is_living(i) || sim.brain_of(i).is_none() {
+                return;
+            }
+            sim.brain_mut(i).set_active_activity_to_first_valid(&[Activity::Panic, Activity::Idle]);
+        }
         sim.happy_ghast_check_restriction(i);
     }
 
@@ -415,22 +467,4 @@ impl Goal for HappyGhastFloatGoal {
     fn tick(&mut self, sim: &mut Sim, me: usize) {
         self.0.tick(sim, me)
     }
-}
-
-// SHARED: replace with mob::brain::sensor::AdultSensorAnyType and PlayerSensor once merged
-/// A sensor the simulator does not have yet: it takes its place in the brain, and its start
-/// delay draw, but senses nothing. (The brain holding it never runs.)
-#[derive(Clone, Debug)]
-struct UnportedSensor(&'static str);
-
-impl Sensor for UnportedSensor {
-    fn name(&self) -> &'static str {
-        self.0
-    }
-
-    fn requires(&self) -> Vec<Memory> {
-        Vec::new()
-    }
-
-    fn do_tick(&mut self, _sim: &mut Sim, _me: usize) {}
 }

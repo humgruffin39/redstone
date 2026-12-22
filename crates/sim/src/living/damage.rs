@@ -564,6 +564,11 @@ impl Sim {
             return;
         }
         self.game_event(GameEvent::EntityDie, at, Context::of(Some(Source::Entity(uid)), None));
+        if self.is_player(i) {
+            // `ServerPlayer.die`.
+            self.player_remove_shoulder_entities(i);
+            self.tell_neutral_mobs_player_died(i);
+        }
         self.drop_all_death_loot(i, src);
         // A wither rose grows only for a wither's kill; entity event 3, then `Pose.DYING`, which
         // shrinks a mannequin (`Living::size`).

@@ -67,6 +67,8 @@ pub struct Navigation {
     pub can_path_to_targets_below_surface: bool,
     /// `WallClimberNavigation.pathToPosition`.
     pub path_to_position: Option<Pos>,
+    /// `HappyGhast.BabyFlyingPathNavigation.canMoveDirectly`: a flight straight through fluids.
+    pub flies_through_fluids: bool,
     /// A bee's `FlyingPathNavigation.isStableDestination`: anything but air below.
     pub stable_over_non_air: bool,
 }
@@ -126,6 +128,7 @@ impl Navigation {
             avoid_sun: false,
             can_path_to_targets_below_surface: false,
             path_to_position: None,
+            flies_through_fluids: false,
             stable_over_non_air: false,
         }
     }
@@ -601,7 +604,7 @@ impl Navigation {
             NavKind::Ground | NavKind::WallClimber => false,
             NavKind::WaterBound { .. } => clear_between(sim, mob, from, to, false),
             NavKind::Amphibious => mob.in_liquid() && clear_between(sim, mob, from, to, false),
-            NavKind::Flying => clear_between(sim, mob, from, to, true),
+            NavKind::Flying => clear_between(sim, mob, from, to, !self.flies_through_fluids),
         }
     }
 

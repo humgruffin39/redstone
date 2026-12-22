@@ -1,13 +1,13 @@
 //! `Parrot` (and `ShoulderRidingEntity`): a flying tame-able animal that wanders toward
 //! leaves and logs, follows other mobs and imitates the hostile ones' sounds. Seeds tame it one
-//! time in ten (a callable [`Sim::interact_mob`]); a cookie kills it. Sitting on its owner's
-//! shoulder and dancing to a jukebox are noted, not copied: the simulator's players keep no
-//! shoulder entities, and only the client tells a parrot that a record plays.
+//! time in ten (a callable [`Sim::interact_mob`]); a cookie kills it. It rides on its owner's
+//! shoulder until the player falls, swims, sleeps or is hurt. Only the client tells a parrot that
+//! a record plays (`setRecordPlayingNearby`), so on the server none ever dances.
 
 use super::tamable::TamableAnimalPanicGoal;
 use crate::Sim;
 use crate::goal_basics;
-use crate::living::{DamageSource, Slot};
+use crate::living::{DamageSource, Living, Slot};
 use crate::mob::goal::{Flags, Goal};
 use crate::mob::goals::{
     FloatGoal, FollowMobGoal, FollowOwnerGoal, LandOnOwnersShoulderGoal, LookAtPlayerGoal, RandomStrollGoal,
@@ -15,7 +15,7 @@ use crate::mob::goals::{
 };
 use crate::mob::sensing::inflate;
 use crate::mob::util::reduced_tick_delay;
-use crate::mob::{MobExt, MobKind, MoveKind, SpawnReason};
+use crate::mob::{MobExt, MobKind, MobOptions, MoveKind, SpawnReason};
 use crate::path::{NavKind, PathType};
 use crate::world::Stack;
 use rdk_core::Pos;
@@ -130,6 +130,109 @@ impl Sim {
         self.random.next_float();
         self.random.next_float();
         true
+    }
+}
+
+/// A parrot on a player's shoulder (`ServerPlayer.shoulderEntityLeft` and `Right`): what it was
+/// as it landed, which stands for its saved data.
+#[derive(Clone, Debug)]
+pub struct ShoulderParrot {
+    living: Living,
+    fire: i32,
+    portal_cooldown: i32,
+}
+
+impl Sim {
+    /// `ServerPlayer.handleShoulderEntities`, at the end of `Player.aiStep`: the parrots on its
+    /// shoulders make their sounds, and get off as it falls, swims, sleeps or sinks in snow.
+    pub(crate) fn player_handle_shoulder_entities(&mut self, i: usize) {
+        for side in 0..2 {
+            let Some(p) = self.living(i).player.as_ref().and_then(|p| p.shoulders[side].as_ref()) else { continue };
+            // RANDOM: `this.random.nextInt(200) == 0`, on the player's generator.
+            if p.living.silent || self.entities[i].random.next_int(200) != 0 || self.parrot_imitate_nearby_mobs(i) {
+                continue;
+            }
+            let peaceful = self.difficulty_id() == 0;
+            let r = &mut self.entities[i].random;
+            // RANDOM: `Parrot.getAmbient(level, this.random)`: `random.nextInt(1000) == 0`, then a
+            // pick of the imitated types.
+            if !peaceful && r.next_int(1000) == 0 {
+                r.next_int(IMITATED.len() as i32);
+            }
+            // RANDOM: `getPitch(this.random)`: two `nextFloat()`s.
+            r.next_float();
+            r.next_float();
+        }
+        // Players do not fly in the simulator.
+        let l = self.living(i);
+        if self.entities[i].fall_distance > 0.5 || self.is_in_water(i) || l.sleeping.is_some() || l.in_powder_snow {
+            self.player_remove_shoulder_entities(i);
+        }
+    }
+
+    /// `ServerPlayer.removeEntitiesOnShoulder`: a second after the last one landed, both get off.
+    pub(crate) fn player_remove_shoulder_entities(&mut self, i: usize) {
+        let time = self.time;
+        let Some(p) = self.living_mut(i).player.as_mut() else { return };
+        if p.time_entity_sat_on_shoulder + 20 >= time {
+            return;
+        }
+        for saved in std::mem::take(&mut p.shoulders).into_iter().flatten() {
+            self.respawn_shoulder_parrot(i, *saved);
+        }
+    }
+
+    /// `ServerPlayer.respawnEntityOnShoulder`: a new parrot from the saved data, the player's, at
+    /// its shoulder.
+    fn respawn_shoulder_parrot(&mut self, i: usize, saved: ShoulderParrot) {
+        let owner = self.entities[i].uid;
+        let [x, y, z] = self.entities[i].pos;
+        let at = [x, y + 0.7f32 as f64, z];
+        let old = saved.living;
+        let Some(m) = old.mob else { return };
+        let opts = MobOptions { reason: None, age: Some(m.age), no_ai: m.no_ai, ..Default::default() };
+        let Some(uid) = self.summon_mob(&old.id, at, &opts) else { return };
+        let Some(j) = self.index_of(uid) else { return };
+        let variant = m.ext.as_ref().and_then(|e| e.as_any().downcast_ref::<ParrotExt>()).map_or(0, |e| e.variant);
+        ext_mut(self, j).variant = variant;
+        let e = &mut self.entities[j];
+        e.fire = saved.fire;
+        e.portal_cooldown = saved.portal_cooldown;
+        let l = self.living_mut(j);
+        l.attributes = old.attributes;
+        l.effects = old.effects;
+        l.equipment = old.equipment;
+        l.health = old.health;
+        l.absorption = old.absorption;
+        l.air = old.air;
+        l.ticks_frozen = old.ticks_frozen;
+        l.no_gravity = old.no_gravity;
+        l.invulnerable = old.invulnerable;
+        l.silent = old.silent;
+        l.scale = old.scale;
+        l.y_rot = old.y_rot;
+        l.y_rot_o = old.y_rot;
+        l.y_head_rot = old.y_rot;
+        l.y_body_rot = old.y_rot;
+        l.x_rot = old.x_rot;
+        l.x_rot_o = old.x_rot;
+        let n = self.mob_mut(j);
+        n.persistent = m.persistent;
+        n.can_pick_up_loot = m.can_pick_up_loot;
+        n.drop_chances = m.drop_chances;
+        n.left_handed = m.left_handed;
+        n.forced_age = m.forced_age;
+        n.age_locked = m.age_locked;
+        n.in_love = m.in_love;
+        n.ordered_to_sit = m.ordered_to_sit;
+        n.sitting = m.ordered_to_sit;
+        n.owner = Some(owner);
+    }
+
+    /// How many parrots sit on the shoulders of player `uid`.
+    pub fn parrots_on_shoulders(&self, uid: u64) -> usize {
+        let Some(i) = self.index_of(uid).filter(|&i| self.is_living(i)) else { return 0 };
+        self.living(i).player.as_ref().map_or(0, |p| p.shoulders.iter().flatten().count())
     }
 }
 
@@ -305,6 +408,27 @@ impl MobKind for Parrot {
     }
 
     fn can_fly_to_owner(&self) -> bool {
+        true
+    }
+
+    /// `ShoulderRidingEntity.setEntityOnShoulder` and `ServerPlayer.setEntityOnShoulder`: onto a
+    /// free shoulder, left first, of a player standing on dry ground; the parrot leaves the level.
+    fn set_entity_on_shoulder(&self, sim: &mut Sim, i: usize, owner: usize) -> bool {
+        if sim.entities[owner].vehicle.is_some()
+            || !sim.entities[owner].on_ground
+            || sim.is_in_water(owner)
+            || sim.living(owner).in_powder_snow
+        {
+            return false;
+        }
+        let e = &sim.entities[i];
+        let saved = ShoulderParrot { living: sim.living(i).clone(), fire: e.fire, portal_cooldown: e.portal_cooldown };
+        let time = sim.time;
+        let Some(p) = sim.living_mut(owner).player.as_mut() else { return false };
+        let Some(free) = p.shoulders.iter_mut().find(|s| s.is_none()) else { return false };
+        *free = Some(Box::new(saved));
+        p.time_entity_sat_on_shoulder = time;
+        sim.remove_entity(i);
         true
     }
 

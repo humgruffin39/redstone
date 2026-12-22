@@ -138,7 +138,7 @@ pub use feline::{
     Cat, CatRelaxOnOwnerGoal, CatTemptGoal, FelineAvoidEntityGoal, FelineExt, Ocelot, OcelotTemptGoal, feline_ext,
 };
 pub use fox::{Fox, FoxExt, fox_ext};
-pub use parrot::{PARROT_VARIANTS, Parrot, ParrotExt, ParrotWanderGoal, parrot_ext};
+pub use parrot::{PARROT_VARIANTS, Parrot, ParrotExt, ParrotWanderGoal, ShoulderParrot, parrot_ext};
 pub use tamable::TamableAnimalPanicGoal;
 pub use wolf::{Wolf, WolfAvoidEntityGoal, WolfExt, wolf_ext};
 

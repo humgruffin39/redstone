@@ -98,7 +98,8 @@ impl MobKind for Pillager {
         raider_requires_custom_persistence(sim, i)
     }
 
-    /// `Pillager.pickUpItem`: banners only (`wantsItem` asks for a white one, which is a banner).
+    /// `Pillager.pickUpItem`: banners only. `wantsItem` asks for a white banner, which the first
+    /// branch has already taken, so nothing it picks up ever goes into its inventory of five.
     fn pick_up_item(&self, sim: &mut Sim, i: usize, item: usize) {
         if let crate::EntityKind::Item { stack, .. } = &sim.entities[item].kind
             && stack.item.ends_with("_banner")

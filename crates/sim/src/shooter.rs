@@ -114,10 +114,19 @@ fn nbt_bool(v: Option<&Nbt>, default: bool) -> bool {
 /// `PotionContents.getAllEffects` of a stack: its potion's effects, then its custom ones.
 pub(crate) fn potion_effects(stack: &Stack) -> Vec<EffectInstance> {
     let Some(c) = stack.components.as_deref().and_then(|c| from_snbt(c).ok()) else { return Vec::new() };
+    path(&c, &["minecraft:potion_contents"]).map(contents_effects).unwrap_or_default()
+}
+
+/// `PotionContents.getAllEffects` of a `minecraft:potion_contents` as text.
+pub(crate) fn potion_contents_effects(text: &str) -> Vec<EffectInstance> {
+    from_snbt(text).ok().as_ref().map(contents_effects).unwrap_or_default()
+}
+
+fn contents_effects(contents: &Nbt) -> Vec<EffectInstance> {
     let mut out = Vec::new();
-    let (potion, custom) = match path(&c, &["minecraft:potion_contents"]) {
-        Some(Nbt::String(s)) => (Some(s.clone()), None),
-        Some(v @ Nbt::Compound(_)) => {
+    let (potion, custom) = match contents {
+        Nbt::String(s) => (Some(s.clone()), None),
+        v @ Nbt::Compound(_) => {
             let p = match path(v, &["potion"]) {
                 Some(Nbt::String(s)) => Some(s.clone()),
                 _ => None,
@@ -332,7 +341,6 @@ impl Sim {
 
     /// `DragonFireball.onHit`'s cloud: dragon's breath of instant damage II, radius 3 growing to
     /// 7 over 30 seconds, on the first living entity within four blocks of the fireball if any.
-    /// The cloud keeps no owner in the simulator.
     pub(crate) fn dragon_breath_cloud(&mut self, i: usize) {
         let cloud = crate::still::Cloud {
             radius: 3.0,
@@ -340,6 +348,7 @@ impl Sim {
             radius_per_tick: (7.0 - 3.0) / 600.0,
             potion_duration_scale: 0.25,
             potion: Some("{custom_effects:[{id:\"minecraft:instant_damage\",amplifier:1b,duration:1}]}".into()),
+            owner: self.projectile_owner(i).filter(|&o| self.is_living(o)).map(|o| self.entities[o].uid),
             ..crate::still::Cloud::default()
         };
         let area = grow(&self.entities[i].aabb(), 4.0, 2.0, 4.0);
@@ -350,8 +359,6 @@ impl Sim {
         });
         let at = near.map_or(me, |k| self.entities[k].pos);
         self.summon_area_effect_cloud(at, cloud);
-        let p = self.entities[i].block_pos();
-        self.note(p, "an area effect cloud gives its effects to no living entity in the simulator");
     }
 
     // Eggs and ender pearls.

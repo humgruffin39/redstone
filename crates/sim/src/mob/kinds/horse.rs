@@ -1064,7 +1064,7 @@ impl SkeletonTrapGoal {
         let opts = MobOptions { reason: Some(SpawnReason::Triggered), ..Default::default() };
         let uid = sim.summon_mob("minecraft:skeleton_horse", at, &opts)?;
         let h = sim.index_of(uid)?;
-        sim.living_mut(h).damage_cooldown = 60;
+        sim.entities[h].invulnerable_time = 60;
         sim.mob_mut(h).persistent = true;
         ext_mut(sim, h).tamed = true;
         sim.mob_set_age(h, 0);
@@ -1078,7 +1078,7 @@ impl SkeletonTrapGoal {
         let opts = MobOptions { reason: Some(SpawnReason::Triggered), ..Default::default() };
         let uid = sim.summon_mob("minecraft:skeleton", at, &opts)?;
         let s = sim.index_of(uid)?;
-        sim.living_mut(s).damage_cooldown = 60;
+        sim.entities[s].invulnerable_time = 60;
         sim.mob_mut(s).persistent = true;
         if sim.living(s).item(Slot::Head).is_none() {
             let helmet = sim.stack_of("minecraft:iron_helmet");

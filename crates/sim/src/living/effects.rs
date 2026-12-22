@@ -169,7 +169,7 @@ impl Sim {
     }
 
     /// `LivingEntity.canBeAffected`.
-    fn can_be_affected(&self, i: usize, id: &str) -> bool {
+    pub(crate) fn can_be_affected(&self, i: usize, id: &str) -> bool {
         // The type's own `canBeAffected` first (spiders take no poison).
         if self.is_mob(i) && !self.mob_kind(i).can_be_affected(self, i, id) {
             return false;

@@ -59,6 +59,9 @@ pub struct PlayerState {
     pub swing_ticks: i32,
     /// `ServerPlayerGameMode`'s block being broken.
     pub digging: crate::mining::Digging,
+    /// `ServerPlayer.shoulderEntityLeft`, `shoulderEntityRight` and `timeEntitySatOnShoulder`.
+    pub shoulders: [Option<Box<crate::mob::kinds::ShoulderParrot>>; 2],
+    pub time_entity_sat_on_shoulder: u64,
 }
 
 /// The poses of `Player.getDismountPoses`, in its order.
@@ -155,6 +158,8 @@ impl Sim {
             swing: None,
             swing_ticks: 0,
             digging: Default::default(),
+            shoulders: [None, None],
+            time_entity_sat_on_shoulder: 0,
         });
         l.equipment[Slot::MainHand as usize] = opts.main_hand.clone();
         l.equipment[Slot::OffHand as usize] = opts.off_hand.clone();
@@ -341,6 +346,7 @@ impl Sim {
         if self.living(i).dead_or_dying() {
             return false;
         }
+        self.player_remove_shoulder_entities(i);
         let by_mob =
             src.causing.and_then(|u| self.index_of(u)).is_some_and(|j| self.is_living(j) && !self.is_player(j));
         let mut damage = damage;

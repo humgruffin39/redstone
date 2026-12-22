@@ -7,6 +7,8 @@
 use crate::Sim;
 use crate::entity::EntityKind;
 use crate::explosion::Interaction;
+use crate::living::EffectInstance;
+use crate::shooter::{potion_contents_effects, with_scaled_duration};
 use crate::vibration::{Context, GameEvent, Source};
 use crate::world::{self, Stack};
 use rdk_core::data::StateId;
@@ -44,6 +46,10 @@ pub struct Cloud {
     pub potion_duration_scale: f32,
     /// `isWaiting`, as last set.
     pub waiting: bool,
+    /// `owner`, by entity id.
+    pub owner: Option<u64>,
+    /// `victims`: who it has acted on, and the tick from which it may again.
+    pub victims: Vec<(u64, i32)>,
 }
 
 impl Default for Cloud {
@@ -60,6 +66,8 @@ impl Default for Cloud {
             potion: None,
             potion_duration_scale: 1.0,
             waiting: false,
+            owner: None,
+            victims: Vec::new(),
         }
     }
 }
@@ -104,8 +112,8 @@ impl Sim {
     }
 
     /// `ThrownLingeringPotion.onHitAsPotion`: a cloud of 3 blocks that waits 10 ticks, then
-    /// shrinks away over 600, with the potion of `stack`.
-    pub(crate) fn lingering_cloud(&mut self, at: [f64; 3], stack: &Stack) {
+    /// shrinks away over 600, with the potion of `stack` and the thrower as `owner`.
+    pub(crate) fn lingering_cloud(&mut self, at: [f64; 3], stack: &Stack, owner: Option<u64>) {
         let c = stack.components.as_deref().and_then(|c| from_snbt(c).ok());
         let potion = c.as_ref().and_then(|c| path(c, &["minecraft:potion_contents"])).map(rdk_core::nbt::to_snbt);
         // `LingeringPotionItem`'s default scale is 0.25.
@@ -124,13 +132,14 @@ impl Sim {
             radius_per_tick: -radius / duration as f32,
             potion,
             potion_duration_scale: scale,
+            owner,
             ..Cloud::default()
         };
         self.summon_area_effect_cloud(at, cloud);
     }
 
-    /// `AreaEffectCloud.tick` on the server: gone when its time is up; after waiting it grows or
-    /// shrinks, and is gone under half a block. It finds no living entity to give effects to.
+    /// `AreaEffectCloud.serverTick`: gone when its time is up; after waiting it grows or shrinks,
+    /// is gone under half a block, and every five ticks gives its effects to who stands in it.
     pub(crate) fn cloud_tick(&mut self, i: usize) {
         if !self.base_tick(i) {
             return;
@@ -152,6 +161,83 @@ impl Sim {
                 return;
             }
             c.radius = radius.clamp(0.0, 32.0);
+        }
+        if ticks % 5 == 0 {
+            self.cloud_give_effects(i, ticks as i32);
+        }
+    }
+
+    /// The part of `AreaEffectCloud.serverTick` that acts on living entities: each within the
+    /// radius and not acted on lately, which may shrink the cloud and shorten its time.
+    fn cloud_give_effects(&mut self, i: usize, ticks: i32) {
+        let uid = self.entities[i].uid;
+        let EntityKind::AreaEffectCloud(c) = &mut self.entities[i].kind else { return };
+        c.victims.retain(|v| ticks < v.1);
+        let scale = c.potion_duration_scale;
+        let effects: Vec<EffectInstance> = c
+            .potion
+            .as_deref()
+            .map(potion_contents_effects)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|e| with_scaled_duration(e, scale))
+            .collect();
+        if effects.is_empty() {
+            c.victims.clear();
+            return;
+        }
+        let owner = c.owner;
+        let mut radius = c.radius;
+        let area = self.entities[i].aabb();
+        let found: Vec<u64> = self
+            .living_in(&area, crate::mob::EntityFilter::Living)
+            .into_iter()
+            .map(|j| self.entities[j].uid)
+            .collect();
+        for u in found {
+            let (Some(i), Some(j)) = (self.index_of(uid), self.index_of(u)) else { continue };
+            let EntityKind::AreaEffectCloud(c) = &self.entities[i].kind else { return };
+            // `isAffectedByPotions`: not dead or dying, and never an armor stand.
+            if c.victims.iter().any(|v| v.0 == u)
+                || self.living(j).dead_or_dying()
+                || self.living(j).armor_stand.is_some()
+                || !effects.iter().any(|e| self.can_be_affected(j, e.id))
+            {
+                continue;
+            }
+            let (p, me) = (self.entities[j].pos, self.entities[i].pos);
+            let (xd, zd) = (p[0] - me[0], p[2] - me[2]);
+            if xd * xd + zd * zd > (radius * radius) as f64 {
+                continue;
+            }
+            let EntityKind::AreaEffectCloud(c) = &mut self.entities[i].kind else { return };
+            c.victims.push((u, ticks + c.reapplication_delay));
+            for e in &effects {
+                let (Some(i), Some(j)) = (self.index_of(uid), self.index_of(u)) else { break };
+                if crate::living::tables::EFFECTS.iter().any(|x| x.id == e.id && x.instantaneous) {
+                    let owner = owner.and_then(|o| self.index_of(o));
+                    self.instantaneous_effect(Some(i), owner, j, e.id, e.amplifier, 0.5);
+                } else {
+                    self.living_add_effect(j, e.clone());
+                }
+            }
+            let Some(i) = self.index_of(uid) else { return };
+            let EntityKind::AreaEffectCloud(c) = &mut self.entities[i].kind else { return };
+            if c.radius_on_use != 0.0 {
+                radius += c.radius_on_use;
+                if radius < 0.5f32 {
+                    self.entities[i].alive = false;
+                    return;
+                }
+                c.radius = radius.clamp(0.0, 32.0);
+            }
+            if c.duration_on_use != 0 && c.duration != -1 {
+                c.duration += c.duration_on_use;
+                if c.duration <= 0 {
+                    self.entities[i].alive = false;
+                    return;
+                }
+            }
         }
     }
 

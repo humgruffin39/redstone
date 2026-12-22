@@ -540,7 +540,7 @@ pub trait MobKind: Debug + Sync {
     /// `ShoulderRidingEntity.setEntityOnShoulder(player)`: whether it got on.
     fn set_entity_on_shoulder(&self, sim: &mut Sim, i: usize, _owner: usize) -> bool {
         let p = sim.entities[i].block_pos();
-        sim.note(p, "a mob sitting on a player's shoulder is not copied");
+        sim.note(p, "only parrots sit on a player's shoulder");
         false
     }
 

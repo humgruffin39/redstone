@@ -1,12 +1,13 @@
 //! `EnderDragon`: the boss, with its eight parts, its phases (`boss/enderdragon/phases`), the
 //! node graph it flies between, crystal healing, the blocks it flies through, and its death.
 //!
-//! There is no `EnderDragonFight` here (a summoned dragon has none until the level's fight
-//! claims it): every `getDragonFight() == null` branch is the one taken, so the inner rings of
-//! nodes are used, the experience is 500, and a crystal's destruction reaches the dragon only
-//! through [`Sim::dragon_on_crystal_destroyed`], which the fight would call. The parts are kept
-//! by the dragon, not added to the level: other entities' searches (explosions, pushes) do not
-//! see them, and the dragon is hit only through its own box, as its body.
+//! There is no `EnderDragonFight` here: only a level whose dimension type has one makes it, and
+//! the simulator's world is the overworld. Every `getDragonFight() == null` branch is the one
+//! taken, so the inner rings of nodes are used, the experience is 500, and a crystal's
+//! destruction reaches the dragon only through [`Sim::dragon_on_crystal_destroyed`], which the
+//! fight would call. The parts are kept by the dragon, not added to the level: other entities'
+//! searches (explosions, pushes) do not see them, and the dragon is hit only through its own
+//! box, as its body.
 
 use crate::Sim;
 use crate::entity::{Aabb, EntityKind};
@@ -899,10 +900,15 @@ impl Sim {
             at = crate::path::containing(x, y, z);
         }
         let y = y.floor() + 1.0;
-        let cloud = Cloud { radius: 5.0, duration: 200, potion_duration_scale: 0.25, ..Cloud::default() };
+        let cloud = Cloud {
+            radius: 5.0,
+            duration: 200,
+            potion_duration_scale: 0.25,
+            potion: Some("{custom_effects:[{id:\"minecraft:instant_damage\"}]}".into()),
+            owner: Some(self.entities[i].uid),
+            ..Cloud::default()
+        };
         let uid = self.summon_area_effect_cloud([x, y, z], cloud);
-        let bp = crate::path::containing(x, y, z);
-        self.note(bp, "the dragon's breath cloud's instant damage and owner are not copied");
         self.dragon_mut(i).phases.flame = Some(uid);
     }
 
