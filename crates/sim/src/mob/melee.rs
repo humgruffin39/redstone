@@ -476,6 +476,9 @@ impl Sim {
             .and_then(|w| self.item_component(w, "minecraft:weapon"))
             .map(|c| c.get("item_damage_per_attack").and_then(|v| v.as_i64()).unwrap_or(1) as i32);
         let (Some(wear), true) = (wear, living) else { return };
+        if let Some(w) = weapon {
+            self.award_used(i, &w.item);
+        }
         if weapon.is_some_and(|w| w.item == "minecraft:mace") && self.can_smash(i) {
             self.entities[i].fall_distance = 0.0;
         }

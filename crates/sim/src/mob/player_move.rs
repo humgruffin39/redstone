@@ -3,6 +3,7 @@
 //! reports, and works out the fall from it.
 
 use crate::Sim;
+use super::player::PlayerPose;
 
 /// What gravity adds to the speed of a client that stands still, `0.08 * 0.98`.
 const REST: f64 = -0.0784000015258789;
@@ -57,6 +58,7 @@ impl Sim {
         let up = step[1] > 0.0;
         if self.entities[i].on_ground && !on_ground && up {
             self.jump_from_ground(i);
+            self.award_custom(i, "jump", 1);
         }
         self.entity_move(i, step);
         let Some(i) = self.index_of(uid).filter(|&i| self.entities[i].alive) else { return false };
@@ -137,6 +139,26 @@ impl Sim {
         } else {
             0.0
         };
+        let sneaks = self.player_state(i).is_some_and(|p| p.pose == PlayerPose::Crouching);
+        let (what, count) = if swims {
+            ("swim_one_cm", far)
+        } else if under {
+            ("walk_under_water_one_cm", far)
+        } else if wet {
+            ("walk_on_water_one_cm", across)
+        } else if self.on_climbable(i) {
+            // `Math.round(dy * 100.0)`.
+            ("climb_one_cm", if d[1] > 0.0 { (d[1] * 100.0 + 0.5).floor() as f32 } else { 0.0 })
+        } else if on_ground {
+            (if sprints { "sprint_one_cm" } else if sneaks { "crouch_one_cm" } else { "walk_one_cm" }, across)
+        } else if self.is_gliding(i) {
+            ("aviate_one_cm", far)
+        } else {
+            ("fly_one_cm", if across > 25.0 { across } else { 0.0 })
+        };
+        if count > 0.0 {
+            self.award_custom(i, what, count as i32);
+        }
         self.player_exhaust(i, tired);
     }
 

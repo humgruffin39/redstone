@@ -311,7 +311,13 @@ impl Sim {
         if !proper {
             return false;
         }
+        let rings = self.bes.get(pos).is_some();
         self.ring_bell(pos, Some(face), by);
+        if let (true, Some(Source::Entity(uid))) = (rings, by)
+            && let Some(i) = self.index_of(uid)
+        {
+            self.award_custom(i, "bell_ring", 1);
+        }
         true
     }
 

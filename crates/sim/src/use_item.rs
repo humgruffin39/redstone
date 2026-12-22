@@ -63,6 +63,17 @@ fn default_use_cooldown(item: &str) -> Option<i32> {
     }
 }
 
+/// Whether `Item.use` counts the item as used whenever it succeeds: not one that is held in use
+/// for something, which counts once that is done, nor those that count only some uses.
+fn counts_at_once(st: &Stack) -> bool {
+    let late = matches!(
+        st.item.trim_start_matches("minecraft:"),
+        "bow" | "crossbow" | "trident" | "shield" | "brush" | "powder_snow_bucket" | "lily_pad" | "frogspawn"
+            | "ender_eye" | "fishing_rod" | "carrot_on_a_stick" | "warped_fungus_on_a_stick"
+    );
+    !late && !st.item.ends_with("bundle") && !consumable(st) && !st.item.ends_with("_spear")
+}
+
 /// `BowItem.getPowerForTime`.
 fn bow_power(held: i32) -> f32 {
     let pow = held as f32 / 20.0;
@@ -88,6 +99,9 @@ impl Sim {
         }
         let result = self.acting_as(player, hand, |sim| sim.use_in_air(i, hand, &held));
         let Some(i) = self.index_of(player) else { return result };
+        if result.consumes_action() && counts_at_once(&held) {
+            self.award_used(i, &held.item);
+        }
         if result == UseResult::Success {
             // `ItemStack.applyAfterUseComponentSideEffects` of an item used at once.
             if use_duration(&held) <= 0 {
@@ -476,6 +490,7 @@ impl Sim {
             let rocket = projectiles.iter().any(|p| p.item == "minecraft:firework_rocket");
             let power = if rocket { 1.6 } else { 3.15 };
             self.weapon_shoot(i, hand, &projectiles, power, 1.0, true, Aim::Crossbow(None));
+            self.award_used(i, &held.item);
             return UseResult::Consume;
         }
         if self.player_projectile(i, true).is_none() {
@@ -500,6 +515,9 @@ impl Sim {
             _ => false,
         };
         if released {
+            if held.item != "minecraft:crossbow" {
+                self.award_used(i, &held.item);
+            }
             self.apply_use_cooldown(i, held);
         }
     }
@@ -599,12 +617,14 @@ impl Sim {
             return;
         };
         let first = self.stack_from_nbt(&items.remove(0));
+        let id = bundle.item.clone();
         crate::bundle::set_saved_contents(&mut bundle, items);
         self.living_mut(i).equipment[hand as usize] = Some(bundle);
         if let Some(st) = first {
             self.bundle_sound();
             self.player_drop(i, st, true);
             self.bundle_sound();
+            self.award_used(i, &id);
         }
     }
 
@@ -617,6 +637,7 @@ impl Sim {
         let id = st.item.trim_start_matches("minecraft:").to_string();
         let drink = matches!(id.as_str(), "potion" | "milk_bucket" | "ominous_bottle" | "honey_bottle");
         self.consume_sounds(i, drink, 16);
+        self.award_used(i, &st.item);
         if let Some((nutrition, saturation)) = food_of(&st.item) {
             let r = &mut self.entities[i].random;
             // RANDOM: `FoodProperties.onConsume`: random.triangle(1.0F, 0.4F), the eating pitch.

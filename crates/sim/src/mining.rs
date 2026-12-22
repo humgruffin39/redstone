@@ -146,10 +146,14 @@ impl Sim {
         let info = self.p.info(s);
         // `ShearsItem.mineBlock` wears on anything but fire.
         let wears = if t.item == "minecraft:shears" { !info.has_tag("minecraft:fire") } else { info.hardness != 0.0 };
-        if let Some((damage, _)) = tool_of(&t.item)
-            && wears
-        {
-            self.hand_hurt(damage);
+        if let Some((damage, _)) = tool_of(&t.item) {
+            if wears {
+                self.hand_hurt(damage);
+            }
+            // `Item.mineBlock` says a tool was used, worn or not.
+            if let Some(i) = self.actor() {
+                self.award_used(i, &t.item);
+            }
         }
     }
 

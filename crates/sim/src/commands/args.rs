@@ -598,10 +598,10 @@ impl ArgType {
             }
             ArgType::Criteria => {
                 let name = r.read_while(|c| c != ' ');
-                if !super::scoreboard::is_criteria(sim, &name) {
-                    return Err(r.error_at(start, format!("argument.criteria.invalid: {name}")));
+                match super::scoreboard::criteria(sim, &name) {
+                    Some(name) => Value::Text(name),
+                    None => return Err(r.error_at(start, format!("argument.criteria.invalid: {name}"))),
                 }
-                Value::Text(name)
             }
             ArgType::DisplaySlot => {
                 let slot = r.read_unquoted();

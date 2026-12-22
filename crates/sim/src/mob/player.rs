@@ -87,6 +87,10 @@ pub struct PlayerState {
     /// `ServerPlayer.shoulderEntityLeft`, `shoulderEntityRight` and `timeEntitySatOnShoulder`.
     pub shoulders: [Option<Box<crate::mob::kinds::ShoulderParrot>>; 2],
     pub time_entity_sat_on_shoulder: u64,
+    /// `ServerPlayer.stats`, by `Stat.buildName`, and the scores last told to the objectives
+    /// that show them.
+    pub(crate) stats: std::collections::BTreeMap<String, i32>,
+    pub(crate) recorded: crate::statistics::Recorded,
     /// `ServerPlayer.postEffects`.
     pub post_effects: Vec<String>,
     /// `ServerPlayer.camera`: the entity a spectator looks through, unless it is the player.
@@ -202,6 +206,8 @@ impl Sim {
             digging: Default::default(),
             shoulders: [None, None],
             time_entity_sat_on_shoulder: 0,
+            stats: Default::default(),
+            recorded: Default::default(),
             post_effects: Vec::new(),
             camera: None,
         });
@@ -395,13 +401,6 @@ impl Sim {
             p.take_xp_delay -= 1;
         }
         self.player_sleep_tick(i);
-        // `ServerPlayer.doTick` counts `TIME_SINCE_REST` while it is not asleep.
-        let awake = self.living(i).sleeping.is_none();
-        if let Some(p) = self.living_mut(i).player.as_mut()
-            && awake
-        {
-            p.time_since_rest = p.time_since_rest.saturating_add(1);
-        }
         // `LivingEntity.tick` runs `swingState.tick()`.
         if let Some(p) = self.living_mut(i).player.as_mut()
             && let Some(duration) = p.swing
@@ -434,6 +433,8 @@ impl Sim {
         // `ServerPlayer.doTick` checks the menu again after `Player.tick`.
         self.check_container_menu(i);
         self.player_food_tick(i);
+        self.award_time_stats(i);
+        self.update_player_criteria(i);
         let Some(i) = self.index_of(uid) else { return };
         if !self.is_living(i) {
             return;

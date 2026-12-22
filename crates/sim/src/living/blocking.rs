@@ -173,6 +173,7 @@ impl Sim {
         if !self.is_player(i) {
             return;
         }
+        self.award_used(i, &st.item);
         let f = b.get("item_damage").cloned().unwrap_or(json!({"threshold": 1.0, "base": 0.0, "factor": 1.0}));
         let wear = if blocked < num(&f, "threshold", 1.0) {
             0

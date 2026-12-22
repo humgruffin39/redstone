@@ -570,6 +570,7 @@ impl Sim {
             // broken item's modifiers and location based enchantment effects.
             let broken = st.clone();
             self.equipped_item_broken(i, slot, &broken);
+            self.award_stat(i, "broken", &broken.item, 1);
             st.count -= 1;
             let left = if st.count > 0 { Some(st) } else { None };
             self.living_mut(i).equipment[slot as usize] = left;

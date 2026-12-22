@@ -379,10 +379,22 @@ impl Sim {
         facing: Dir,
     ) -> UseResult {
         match self.item_use(pos, s, held, face, hit, facing) {
-            ItemUse::Done(used) => used.into(),
+            ItemUse::Done(used) => {
+                if let (true, Some(i), Some(held)) = (used, self.actor(), held) {
+                    self.award_block_item_use(i, s, held);
+                }
+                used.into()
+            }
             ItemUse::Consume => UseResult::Consume,
             ItemUse::TryEmptyHand if self.actor_off_hand() => UseResult::Pass,
-            ItemUse::TryEmptyHand => self.use_without(pos, s, face, hit, facing),
+            ItemUse::TryEmptyHand => {
+                let opens = self.actor().is_some() && self.container_menu_at(pos).is_some();
+                let used = self.use_without(pos, s, face, hit, facing);
+                if let Some(i) = self.actor().filter(|_| used.consumes_action()) {
+                    self.award_block_use(i, s, opens);
+                }
+                used
+            }
         }
     }
 

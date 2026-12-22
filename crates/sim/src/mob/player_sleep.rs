@@ -139,12 +139,14 @@ impl Sim {
                 return false;
             }
         }
+        let straw = self.p.info(s).is_a("StrawBedBlock");
         if !self.start_sleeping(i, pos) {
             return false;
         }
         if let Some(p) = self.living_mut(i).player.as_mut() {
             p.sleep_counter = 0;
         }
+        self.award_custom(i, if straw { "sleep_in_straw_bed" } else { "sleep_in_bed" }, 1);
         true
     }
 

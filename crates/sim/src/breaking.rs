@@ -78,7 +78,12 @@ impl Sim {
         let s = self.get(pos);
         match self.p.info(s).declarer("attack") {
             // `NoteBlock.attack`.
-            Some("NoteBlock") => self.play_note(s, pos, Some(self.actor_source())),
+            Some("NoteBlock") => {
+                self.play_note(s, pos, Some(self.actor_source()));
+                if let Some(i) = self.actor() {
+                    self.award_custom(i, "play_noteblock", 1);
+                }
+            }
             // `RedStoneOreBlock.attack`: `interact` lights it.
             Some("RedStoneOreBlock") => self.redstone_ore_interact(s, pos),
             // `DragonEggBlock.attack`.
@@ -254,6 +259,8 @@ impl Sim {
     fn player_destroy(&mut self, pos: Pos, s: StateId, be: Option<BlockEntity>, tool: Option<&Stack>) {
         let class = self.p.info(s).declarer("playerDestroy").map(str::to_string);
         if let Some(i) = self.actor() {
+            let block = self.p.info(s).id.clone();
+            self.award_stat(i, "mined", &block, 1);
             self.player_exhaust(i, 0.005);
         }
         // `DoublePlantBlock.playerDestroy` drops air: the plant dropped in `playerWillDestroy`.

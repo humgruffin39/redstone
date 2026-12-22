@@ -136,6 +136,7 @@ impl Sim {
             let luck = self.ench_fishing(rod, "minecraft:fishing_luck_bonus", i) as i32;
             let k = self.new_fishing_hook(i, luck, lure);
             self.ench_projectile_spawned(rod, k);
+            self.award_used(i, &rod.item);
             self.entity_event(i, GameEvent::ItemInteractStart, None);
         }
         UseResult::Success
@@ -447,6 +448,7 @@ impl Sim {
             params.this = Some(i);
             params.luck = self.hook(i).luck as f32 + self.living(owner).attributes.value("minecraft:luck") as f32;
             for stack in self.loot_table("minecraft:gameplay/fishing", &params) {
+                let fish = self.p.data.item(&stack.item).is_some_and(|it| it.has_tag("minecraft:fishes"));
                 let k = self.spawn_item(here, stack, 0);
                 let up = crate::entity::len_sqr(to).sqrt().sqrt() * 0.08;
                 self.entities[k].vel = [to[0] * 0.1, to[1] * 0.1 + up, to[2] * 0.1];
@@ -454,6 +456,9 @@ impl Sim {
                 let value = self.entities[i].random.next_int(6) + 1;
                 let p = self.entities[owner].pos;
                 self.new_orb([p[0], p[1] + 0.5, p[2] + 0.5], [0.0; 3], value);
+                if fish {
+                    self.award_custom(owner, "fish_caught", 1);
+                }
             }
             damage = 1;
         }
@@ -473,17 +478,16 @@ impl Sim {
     /// `FoodOnAStickItem.use`: a carrot or a warped fungus on a stick makes the pig or strider
     /// the player rides hurry, and wears; worn out it is a fishing rod.
     pub(crate) fn use_food_on_a_stick(&mut self, i: usize, hand: Slot, held: &Stack) -> UseResult {
-        let Some(v) = self.entities[i].vehicle.and_then(|u| self.index_of(u)) else { return UseResult::Pass };
-        if !self.is_mob(v) || self.mob_kind(v).controlling_player(self, v) != Some(i) {
-            return UseResult::Pass;
-        }
-        let uid = self.entities[v].uid;
-        let (boosted, wear) = match (held.item.as_str(), self.living(v).id.as_str()) {
-            ("minecraft:carrot_on_a_stick", "minecraft:pig") => (self.pig_boost(uid), 7),
-            ("minecraft:warped_fungus_on_a_stick", "minecraft:strider") => (self.strider_boost(uid), 1),
+        let steered = self.entities[i].vehicle.and_then(|u| self.index_of(u));
+        let steered = steered.filter(|&v| self.is_mob(v) && self.mob_kind(v).controlling_player(self, v) == Some(i));
+        let (boosted, wear) = match steered.map(|v| (self.entities[v].uid, held.item.as_str(), self.living(v).id.as_str())) {
+            Some((uid, "minecraft:carrot_on_a_stick", "minecraft:pig")) => (self.pig_boost(uid), 7),
+            Some((uid, "minecraft:warped_fungus_on_a_stick", "minecraft:strider")) => (self.strider_boost(uid), 1),
             _ => (false, 0),
         };
         if !boosted {
+            // Only a use that does nothing counts.
+            self.award_used(i, &held.item);
             return UseResult::Pass;
         }
         if !self.is_creative(i) {

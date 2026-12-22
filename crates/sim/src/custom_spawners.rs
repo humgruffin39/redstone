@@ -104,7 +104,10 @@ impl Sim {
     /// Sets how many ticks ago player `uid` last slept or died (the statistic
     /// `time_since_rest`), which brings phantoms from 72000 on. False when it is no player.
     pub fn set_player_time_since_rest(&mut self, uid: u64, ticks: i32) -> bool {
-        self.player_by_id_mut(uid).map(|p| p.time_since_rest = ticks).is_some()
+        let Some(p) = self.player_by_id_mut(uid) else { return false };
+        p.time_since_rest = ticks;
+        p.stats.insert("minecraft.custom:minecraft.time_since_rest".to_string(), ticks);
+        true
     }
 
     /// Sets the wandering trader's saved spawn delay and chance (`WanderingTraderData`): by

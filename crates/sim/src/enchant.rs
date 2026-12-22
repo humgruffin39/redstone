@@ -1026,12 +1026,21 @@ impl Sim {
         {
             return false;
         }
-        let known = |k: &str| matches!(k, "gamemode" | "level" | "food");
+        // `StatMatcher`: the type of statistic, what it is of, and the range of its value.
+        for m in v.get("stats").and_then(Value::as_array).into_iter().flatten() {
+            let of = |k: &str| crate::living::full_id(m.get(k).and_then(Value::as_str).unwrap_or("")).replace(':', ".");
+            let name = format!("{}:{}", of("type"), of("stat"));
+            let have = pl.stats.get(&name).copied().unwrap_or(0);
+            if m.get("value").is_some_and(|w| !in_range(w, have as f64)) {
+                return false;
+            }
+        }
+        let known = |k: &str| matches!(k, "gamemode" | "level" | "food" | "stats");
         if v.as_object().is_some_and(|m| m.keys().any(|k| !known(k))) {
             let p = self.entities[j].block_pos();
             self.note(
                 p,
-                "a condition asks about a player's statistics, recipes, advancements, view or input, which the simulator does not keep",
+                "a condition asks about a player's recipes, advancements, view or input, which the simulator does not keep",
             );
             return false;
         }

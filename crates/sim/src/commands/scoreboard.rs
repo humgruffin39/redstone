@@ -65,6 +65,22 @@ impl Scoreboard {
         }
     }
 
+    /// Whether any objective is of a criterion.
+    pub(crate) fn has_criteria(&self, criteria: &str) -> bool {
+        self.objectives.iter().any(|o| o.criteria == criteria)
+    }
+
+    /// `forAllObjectives`: changes the score of `who` in every objective of a criterion.
+    pub(crate) fn for_all_objectives(&mut self, criteria: &str, who: &str, change: impl Fn(i32) -> i32) {
+        for k in 0..self.objectives.len() {
+            if self.objectives[k].criteria == criteria {
+                let name = self.objectives[k].name.clone();
+                let score = self.entry(who, &name);
+                score.value = change(score.value);
+            }
+        }
+    }
+
     pub(super) fn is_trigger(&self, objective: &str) -> bool {
         self.objective(objective).is_some_and(|o| o.criteria == "trigger")
     }
@@ -284,7 +300,7 @@ fn add_objective(sim: &mut Sim, c: &Context) -> Parsed<i32> {
     if sim.scoreboard.has_objective(&name) {
         return Err(CommandError::failed("commands.scoreboard.objectives.add.duplicate"));
     }
-    if criteria != "dummy" && criteria != "trigger" {
+    if !crate::statistics::follows(&criteria) {
         sim.note(c.source.noted_at, format!("the objective `{name}` counts `{criteria}`, which the simulator does not follow"));
     }
     sim.scoreboard.objectives.push(Objective { name, criteria });
@@ -357,15 +373,15 @@ pub(super) const COLOURS: [&str; 16] = [
     "green", "aqua", "red", "light_purple", "yellow", "white",
 ];
 
-/// `ObjectiveCriteria.byName`: the game's own criteria, a team's kills, or a statistic such as
-/// `minecraft.mined:minecraft.stone`. Which custom statistics exist is not known here.
-pub(super) fn is_criteria(sim: &Sim, name: &str) -> bool {
+/// `ObjectiveCriteria.byName`: the name of one of the game's own criteria, of a team's kills, or
+/// of a statistic such as `minecraft.mined:minecraft.stone`, which may be written shorter.
+pub(super) fn criteria(sim: &Sim, name: &str) -> Option<String> {
     let own = ["dummy", "trigger", "deathCount", "playerKillCount", "totalKillCount"];
     if own.contains(&name) || read_only(name) {
-        return true;
+        return Some(name.to_string());
     }
     if let Some(colour) = name.strip_prefix("teamkill.").or_else(|| name.strip_prefix("killedByTeam.")) {
-        return COLOURS.contains(&colour);
+        return COLOURS.contains(&colour).then(|| name.to_string());
     }
     // `Identifier.bySeparator` with a point: without one the namespace is `minecraft`.
     let id = |s: &str| match s.split_once('.') {
@@ -373,14 +389,15 @@ pub(super) fn is_criteria(sim: &Sim, name: &str) -> bool {
         Some((space, path)) => format!("{space}:{path}"),
         None => format!("minecraft:{s}"),
     };
-    let Some((kind, what)) = name.split_once(':') else { return false };
+    let (kind, what) = name.split_once(':')?;
     let (kind, what) = (id(kind), id(what));
     let data = &sim.p.data;
-    match kind.strip_prefix("minecraft:") {
-        Some("mined") => data.block_index(&what).is_some(),
-        Some("crafted" | "used" | "broken" | "picked_up" | "dropped") => data.item(&what).is_some(),
-        Some("killed" | "killed_by") => data.entities.iter().any(|(e, _)| *e == what),
-        Some("custom") => true,
+    let known = match kind.strip_prefix("minecraft:")? {
+        "mined" => data.block_index(&what).is_some(),
+        "crafted" | "used" | "broken" | "picked_up" | "dropped" => data.item(&what).is_some(),
+        "killed" | "killed_by" => data.entities.iter().any(|(e, _)| *e == what),
+        "custom" => what.strip_prefix("minecraft:").is_some_and(|w| crate::statistics::CUSTOM.contains(&w)),
         _ => false,
-    }
+    };
+    known.then(|| format!("{}:{}", kind.replace(':', "."), what.replace(':', ".")))
 }

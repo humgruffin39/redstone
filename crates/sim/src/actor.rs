@@ -259,7 +259,13 @@ impl Sim {
         if self.player_on_cooldown(i, &held) {
             return UseResult::Pass;
         }
-        self.item_use_on(pos, &held, face, hit, facing)
+        let used = self.item_use_on(pos, &held, face, hit, facing);
+        if used.consumes_action()
+            && let Some(i) = self.actor()
+        {
+            self.award_used(i, &held.item);
+        }
+        used
     }
 
     /// `Entity.getDirection` of the acting player.

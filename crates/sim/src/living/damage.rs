@@ -254,6 +254,7 @@ impl Sim {
                 self.infested_mob_hurt(i);
             }
         }
+        self.award_damage(i, "damage_blocked_by_shield", damage_blocked);
         success
     }
 
@@ -337,6 +338,7 @@ impl Sim {
         if !found {
             return false;
         }
+        self.award_used(i, "minecraft:totem_of_undying");
         self.living_mut(i).set_health(1.0);
         // `DeathProtection.TOTEM_OF_UNDYING`: clear every effect, then (with a draw against a
         // probability of 1) regeneration, absorption and fire resistance.
@@ -465,6 +467,11 @@ impl Sim {
         let left = (dmg - l.absorption).max(0.0);
         let a = l.absorption - (dmg - left);
         l.set_absorption(a);
+        if self.is_player(i) {
+            self.award_damage(i, "damage_absorbed", dmg - left);
+        } else if let Some(k) = self.dealing_player(src) {
+            self.award_damage(k, "damage_dealt_absorbed", dmg - left);
+        }
         if left != 0.0 {
             // `Player.actuallyHurt`: `causeFoodExhaustion` of the damage type's exhaustion.
             if self.is_player(i) {
@@ -476,6 +483,7 @@ impl Sim {
             l.set_health(h);
             let a = l.absorption - left;
             l.set_absorption(a);
+            self.award_damage(i, "damage_taken", left);
             let uid = self.entities[i].uid;
             let at = self.entities[i].pos;
             self.game_event(GameEvent::EntityDamage, at, Context::of(Some(Source::Entity(uid)), None));
@@ -500,7 +508,13 @@ impl Sim {
         {
             let absorb = 25 - (r.amplifier + 1) * 5;
             let v = damage * absorb as f32;
+            let before = damage;
             damage = (v / 25.0f32).max(0.0);
+            if self.is_player(i) {
+                self.award_damage(i, "damage_resisted", before - damage);
+            } else if let Some(k) = self.dealing_player(src) {
+                self.award_damage(k, "damage_dealt_resisted", before - damage);
+            }
         }
         if damage <= 0.0 {
             return 0.0;
@@ -606,6 +620,9 @@ impl Sim {
         // `getKillCredit`: the player remembered, else the mob, if still there.
         let l = self.living(i);
         let killer = l.last_hurt_by_player.or(l.last_hurt_by_mob).and_then(|u| self.index_of(u)).map(|k| self.entities[k].uid);
+        if let Some(k) = killer.and_then(|u| self.index_of(u)).filter(|_| !self.is_player(i)) {
+            self.award_kill_score(k, i);
+        }
         if self.is_mob(i) {
             let kind = self.mob_kind(i);
             kind.died(self, i, src);
@@ -624,13 +641,14 @@ impl Sim {
         } else {
             self.living_mut(i).dead = true;
         }
-        // `ServerPlayer.die`: `resetStat(TIME_SINCE_REST)`.
-        if let Some(p) = self.living_mut(i).player.as_mut() {
-            p.time_since_rest = 0;
-        }
         let uid = self.entities[i].uid;
         let at = self.entities[i].pos;
-        // `sourceEntity.killedEntity(level, this, source)`: a mob may take the body over.
+        // `sourceEntity.killedEntity(level, this, source)`: a player counts it, and a mob may
+        // take the body over. `ServerPlayer.die` asks neither.
+        if let Some(k) = self.dealing_player(src).filter(|_| !self.is_player(i)) {
+            let id = self.entity_type_id(i).to_string();
+            self.award_stat(k, "killed", &id, 1);
+        }
         if let Some(k) = src.causing.and_then(|u| self.index_of(u))
             && self.is_mob(k)
         {
@@ -649,6 +667,9 @@ impl Sim {
             self.tell_neutral_mobs_player_died(i);
         }
         self.drop_all_death_loot(i, src);
+        if self.is_player(i) {
+            self.award_player_death(i, killer.and_then(|u| self.index_of(u)));
+        }
         self.create_wither_rose(i, killer);
         // Entity event 3, then `Pose.DYING`, which shrinks a mannequin (`Living::size`).
     }
@@ -767,6 +788,10 @@ impl Sim {
         // `Player.causeFallDamage`: not one that may fly.
         if self.may_fly(i) {
             return false;
+        }
+        if fall >= 2.0 {
+            // `Math.round(fallDistance * 100.0)`.
+            self.award_custom(i, "fall_one_cm", (fall * 100.0 + 0.5).floor() as i32);
         }
         if self.is_mob(i) {
             let kind = self.mob_kind(i);

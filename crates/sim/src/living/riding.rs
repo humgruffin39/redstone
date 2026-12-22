@@ -658,9 +658,13 @@ impl Sim {
             }
             // `rideTick`: still, its own tick, then back on its seat.
             self.entities[p].vel = [0.0; 3];
+            let from = self.entities[p].pos;
             self.tick_one(p);
             if let Some(now) = self.entities[p].vehicle.and_then(|u| self.find_entity(u)) {
                 self.position_rider(now, p);
+            }
+            if self.is_player(p) {
+                self.award_riding(p, from);
             }
             if self.is_living(p) {
                 // `LivingEntity.rideTick`: `resetFallDistance`.

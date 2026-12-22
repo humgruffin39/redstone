@@ -246,6 +246,7 @@ impl Sim {
                 .as_ref()
                 .is_some_and(|w| self.p.data.item(&w.item).is_some_and(|d| d.has_tag("minecraft:swords")));
         let old_vel = self.entities[j].vel;
+        let health = self.is_living(j).then(|| self.living(j).health);
         let hurt = self.hurt_with(j, &src, total);
         if hurt {
             // `causeExtraKnockback(target, getKnockback + 0.5 for a sprint hit, ...)`.
@@ -259,8 +260,12 @@ impl Sim {
                 self.set_last_hurt_mob(i, j);
                 self.item_attack_interaction(i, j, Slot::MainHand, weapon.as_ref(), &src, true);
             }
-            // `causeFoodExhaustion(0.1F)`.
+            // `damageStatsAndHearts`, then `causeFoodExhaustion(0.1F)`.
             if let Some(i) = self.index_of(uid) {
+                if let (Some(health), Some(j)) = (health, self.find_entity(target)) {
+                    let dealt = health - self.living(j).health;
+                    self.award_custom(i, "damage_dealt", ((dealt * 10.0) as f64 + 0.5).floor() as i32);
+                }
                 self.player_exhaust(i, 0.1);
             }
         }

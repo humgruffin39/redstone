@@ -92,9 +92,12 @@ impl Sim {
             return None;
         }
         self.player_swing(i);
+        let (id, count) = (stack.item.clone(), stack.count);
         let item = self.create_item_to_drop(i, stack, false)?;
         // `ItemEntity.setThrower`.
         if from_hand {
+            self.award_stat(i, "dropped", &id, count as i32);
+            self.award_custom(i, "drop", 1);
             self.entities[item].owner = Some(self.entities[i].uid);
         }
         Some(item)

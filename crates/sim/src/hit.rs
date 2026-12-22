@@ -75,6 +75,9 @@ impl Sim {
     /// `TargetBlock.updateRedstoneOutput`: the nearer the middle of the face, the stronger, for 20
     /// ticks after an arrow and 8 after anything else.
     fn target_hit(&mut self, i: usize, s: StateId, b: &BlockHit) {
+        if let Some(o) = self.projectile_owner(i).filter(|&o| self.is_living(o)) {
+            self.award_custom(o, "target_hit", 1);
+        }
         // `getRedstoneStrength`.
         let frac = |v: f64| v - v.floor();
         let dx = (frac(b.loc[0]) - 0.5).abs();

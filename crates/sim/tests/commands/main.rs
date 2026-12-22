@@ -6,6 +6,7 @@ mod entities;
 mod functions;
 mod items;
 mod loot;
+mod objectives;
 mod place;
 mod players;
 mod team;

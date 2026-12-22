@@ -104,6 +104,7 @@ mod shooter;
 mod shot;
 mod shelf;
 mod spawner;
+mod statistics;
 mod spawn_rules;
 mod trial_spawner;
 mod vault;
