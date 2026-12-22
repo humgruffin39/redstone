@@ -114,7 +114,7 @@ impl Sim {
     pub(crate) fn on_climbable(&mut self, i: usize) -> bool {
         // A type's own `onClimbable` (a spider climbs what it bumps into).
         if self.is_mob(i)
-            && let Some(c) = self.mob_kind(i).on_climbable(self, i)
+            && let Some(c) = self.mob_kind(i).on_climbable(self.mob(i))
         {
             return c;
         }

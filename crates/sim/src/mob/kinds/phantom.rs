@@ -137,6 +137,11 @@ impl Sim {
 }
 
 impl MobKind for Phantom {
+    /// `Phantom.onClimbable`.
+    fn on_climbable(&self, _m: &MobState) -> Option<bool> {
+        Some(false)
+    }
+
     /// `Phantom.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let m = sim.mob_mut(i);

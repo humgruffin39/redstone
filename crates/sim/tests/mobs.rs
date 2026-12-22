@@ -740,3 +740,54 @@ fn a_dispensed_brush_brushes_an_armadillo() {
     });
     assert!(comps.is_some_and(|c| c.contains("16")));
 }
+
+/// `isPushable` in a vine: a zombie climbs and is not pushed; a spider climbs only what it bumps
+/// into (`Spider.onClimbable`), a horse and a phantom climb nothing, and a parrot is always
+/// pushable.
+#[test]
+fn climbing_keeps_only_climbers_from_being_pushed() {
+    for (id, pushed) in [("zombie", false), ("spider", true), ("horse", true), ("phantom", true), ("parrot", true)] {
+        let data = data();
+        let mut rules = Rules::detect(&data);
+        rules.random_tick_speed = 0;
+        let mut sim = Sim::new(data.clone(), rules);
+        sim.seed(1);
+        let s = |text: &str| data.id_of(&BlockState::parse(text).unwrap()).unwrap();
+        for x in -4..=4 {
+            for z in -4..=4 {
+                sim.put(Pos::new(x, 0, z), s("stone"));
+            }
+        }
+        sim.put(Pos::new(0, 1, 0), s("vine[east=false,north=true,south=false,up=false,west=false]"));
+        let opts = MobOptions { no_ai: true, reason: None, ..Default::default() };
+        let m = sim.summon_mob(id, [0.5, 1.0, 0.5], &opts).expect("a mob");
+        sim.summon_mob("cow", [1.05, 1.0, 0.5], &opts).expect("a cow");
+        sim.run(1);
+        let e = sim.entities().iter().find(|e| e.uid == m).unwrap();
+        assert_eq!(e.vel[0] < 0.0 || e.pos[0] < 0.5, pushed, "{id}: {:?} {:?}", e.pos, e.vel);
+    }
+}
+
+/// `Parrot.doPush` leaves players alone, so a player beside a parrot is pushed once a tick, by its
+/// own `pushEntities`, where a chicken pushes it a second time.
+#[test]
+fn a_parrot_does_not_push_a_player() {
+    let push = |id: &str| {
+        let data = data();
+        let mut sim = Sim::new(data.clone(), Rules::detect(&data));
+        sim.seed(1);
+        let stone = data.id_of(&BlockState::parse("stone").unwrap()).unwrap();
+        for x in -4..=4 {
+            for z in -4..=4 {
+                sim.put(Pos::new(x, 0, z), stone);
+            }
+        }
+        let p = sim.add_player([0.5, 1.0, 0.5], &PlayerOptions::default());
+        let opts = MobOptions { no_ai: true, reason: None, ..Default::default() };
+        sim.summon_mob(id, [0.8, 1.0, 0.5], &opts).expect("a mob");
+        sim.run(1);
+        sim.entities().iter().find(|e| e.uid == p).unwrap().vel[0]
+    };
+    let (parrot, chicken) = (push("parrot"), push("chicken"));
+    assert!(parrot < 0.0 && chicken < parrot * 1.5, "{parrot} {chicken}");
+}

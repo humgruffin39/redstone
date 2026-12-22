@@ -1054,8 +1054,8 @@ impl MobKind for Warden {
         digging_or_emerging(sim, i)
     }
 
-    fn pushable(&self, m: &MobState) -> bool {
-        !digging_or_emerging_state(m)
+    fn pushable(&self, m: &MobState, _ridden: bool, base: bool) -> bool {
+        base && !digging_or_emerging_state(m)
     }
 
     fn can_ride(&self) -> bool {

@@ -693,6 +693,9 @@ impl Sim {
             // `doPush`: the type's own, then `entity.push(this)`.
             if self.is_mob(i) {
                 let kind = self.mob_kind(i);
+                if !kind.pushes(self, j) {
+                    continue;
+                }
                 kind.do_push(self, i, j);
             }
             self.entity_pushed_by(j, i);

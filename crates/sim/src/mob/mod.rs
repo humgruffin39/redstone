@@ -895,7 +895,7 @@ pub trait MobKind: Debug + Sync {
     }
 
     /// `onClimbable`, for a type that overrides it; `None` for `LivingEntity`'s.
-    fn on_climbable(&self, _sim: &Sim, _i: usize) -> Option<bool> {
+    fn on_climbable(&self, _m: &MobState) -> Option<bool> {
         None
     }
 
@@ -962,9 +962,9 @@ pub trait MobKind: Debug + Sync {
     fn after_travel_in_fluid(&self, _sim: &mut Sim, _i: usize) {}
 
     /// `isPushable`: whether other entities push it (`Bat` is never pushed, a warden not while
-    /// it digs or emerges).
-    fn pushable(&self, _m: &MobState) -> bool {
-        true
+    /// it digs or emerges). `ridden` is `isVehicle`, and `base` what `LivingEntity`'s says.
+    fn pushable(&self, _m: &MobState, _ridden: bool, base: bool) -> bool {
+        base
     }
 
     /// The type's own `isInvulnerableTo`, before `Entity`'s (a warden digging or emerging).
@@ -1104,6 +1104,11 @@ pub trait MobKind: Debug + Sync {
     /// The type's `getDamageAfterMagicAbsorb`, after `LivingEntity`'s.
     fn damage_after_magic_absorb(&self, _sim: &Sim, _i: usize, _src: &DamageSource, damage: f32) -> f32 {
         damage
+    }
+
+    /// Whether the type's `doPush(entity)` does anything to `other`.
+    fn pushes(&self, _sim: &Sim, _other: usize) -> bool {
+        true
     }
 
     /// What the type's `doPush(entity)` does before `Entity.doPush`.

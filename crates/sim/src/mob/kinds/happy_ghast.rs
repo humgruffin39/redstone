@@ -366,7 +366,7 @@ impl MobKind for HappyGhast {
         false
     }
 
-    fn on_climbable(&self, _sim: &Sim, _i: usize) -> Option<bool> {
+    fn on_climbable(&self, _m: &crate::mob::MobState) -> Option<bool> {
         Some(false)
     }
 

@@ -528,8 +528,8 @@ impl MobKind for Creaking {
         sim.mob_do_hurt_target_default(i, target)
     }
 
-    fn pushable(&self, m: &MobState) -> bool {
-        m.ext.as_ref().and_then(|e| e.as_any().downcast_ref::<CreakingExt>()).is_none_or(|c| c.can_move)
+    fn pushable(&self, m: &MobState, _ridden: bool, base: bool) -> bool {
+        base && m.ext.as_ref().and_then(|e| e.as_any().downcast_ref::<CreakingExt>()).is_none_or(|c| c.can_move)
     }
 
     fn accepts_impulse(&self, sim: &Sim, i: usize) -> bool {

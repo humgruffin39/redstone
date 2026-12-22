@@ -173,7 +173,7 @@ impl MobKind for Bat {
         sim.living_hurt_server(i, src, amount)
     }
 
-    fn pushable(&self, _m: &MobState) -> bool {
+    fn pushable(&self, _m: &MobState, _ridden: bool, _base: bool) -> bool {
         false
     }
 

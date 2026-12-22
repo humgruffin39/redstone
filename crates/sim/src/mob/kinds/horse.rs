@@ -1299,6 +1299,16 @@ impl Equine {
 }
 
 impl MobKind for Equine {
+    /// `AbstractHorse.isPushable`: while nobody rides it, wherever it stands.
+    fn pushable(&self, _m: &crate::mob::MobState, ridden: bool, _base: bool) -> bool {
+        !ridden
+    }
+
+    /// `AbstractHorse.onClimbable`.
+    fn on_climbable(&self, _m: &crate::mob::MobState) -> Option<bool> {
+        Some(false)
+    }
+
     fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
         equine_type(sim, i).is_some_and(|t| mob_interact(sim, i, player, hand, t))
     }

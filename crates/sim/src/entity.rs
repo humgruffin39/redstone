@@ -782,16 +782,18 @@ impl Sim {
         .collect()
     }
 
-    /// `Entity.isPushable`, for any entity: a living one while alive and off ladders, never an
-    /// armor stand.
+    /// `Entity.isPushable`, for any entity: a living one while alive, not a spectator and not
+    /// climbing, unless its type says otherwise; never an armor stand.
     pub(crate) fn pushable(&self, e: &Entity) -> bool {
         match &e.kind {
             EntityKind::Living(l) => {
+                let climbs = l.mob.as_ref().and_then(|m| m.kind.on_climbable(m));
+                let base = l.health > 0.0
+                    && l.player.as_ref().is_none_or(|p| !p.spectator)
+                    && !climbs.unwrap_or_else(|| self.climbable_at(e.block_pos()));
                 l.armor_stand.is_none()
-                    && l.mob.as_ref().is_none_or(|m| m.kind.pushable(m))
                     && e.alive
-                    && l.health > 0.0
-                    && !self.climbable_at(e.block_pos())
+                    && l.mob.as_ref().map_or(base, |m| m.kind.pushable(m, !e.passengers.is_empty(), base))
             }
             _ => is_pushable(e),
         }
@@ -1264,7 +1266,7 @@ impl Sim {
                 }
             }
         }
-        if self.p.info(on).id == "minecraft:turtle_egg" && !self.entity_type_is(i, "minecraft:zombies") {
+        if self.p.info(on).id == "minecraft:turtle_egg" && !self.entity_is_class(i, "Zombie") {
             self.destroy_egg(i, on, at, 3);
             if !self.entities[i].alive {
                 return;
@@ -1276,9 +1278,12 @@ impl Sim {
             // Only a fall sound, for a living entity.
             return;
         } else if info.is_a("SlimeBlock") {
-            // `SlimeBlock.fallOn`: no damage, unless the bounce is held back, when it is a block
-            // like any other.
-            (fall, if self.suppressing_bounce(i) { 1.0 } else { 0.0f32 }, fall_src)
+            // `SlimeBlock.fallOn`: a fall of no damage, and nothing at all when the bounce is held
+            // back.
+            if self.suppressing_bounce(i) {
+                return;
+            }
+            (fall, 0.0f32, fall_src)
         } else if info.is_a("HayBlock") || info.is_a("HoneyBlock") {
             (fall, 0.2, fall_src)
         } else if info.is_a("PointedDripstoneBlock")

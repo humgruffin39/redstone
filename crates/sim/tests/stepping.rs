@@ -4,7 +4,7 @@
 
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Pos};
-use rdk_sim::{PlayerOptions, Rules, Sim};
+use rdk_sim::{MobOptions, PlayerOptions, Rules, Sim};
 use std::sync::{Arc, OnceLock};
 
 fn data() -> Arc<GameData> {
@@ -192,4 +192,44 @@ fn a_player_waits_in_a_nether_portal() {
         sim.run(2);
         assert!(!here(&sim), "creative {creative}: still here");
     }
+}
+
+/// `SlimeBlock.fallOn`: a fall onto slime never hurts; with the bounce held back by crouching,
+/// it does nothing at all.
+#[test]
+fn a_crouching_player_is_not_hurt_landing_on_slime() {
+    for (block, hurt) in [("slime_block", false), ("stone", true)] {
+        let (mut sim, _) = on(block, true);
+        let p = sim.add_player([0.5, 11.0, 0.5], &PlayerOptions { crouching: true, ..Default::default() });
+        // It falls faster each tick, though its client leaves it in the air, then lands.
+        sim.run(20);
+        assert_eq!(health(&sim, p), 20.0);
+        sim.move_player(p, [0.5, 1.1, 0.5]);
+        sim.run(2);
+        assert_eq!(health(&sim, p) < 20.0, hurt, "{block}");
+    }
+}
+
+/// `TurtleEggBlock.fallOn` spares the eggs only from the `Zombie` classes, so a zombie horse, in
+/// `#zombies` but no `Zombie`, cracks one of three times it lands on them.
+#[test]
+fn a_zombie_horse_landing_on_turtle_eggs_cracks_them() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+    let mut d = GameData::from_json(&std::fs::read_to_string(path).expect("game data")).expect("game data");
+    d.settings.game_rules.insert("mob_griefing".into(), "true".into());
+    let d = Arc::new(d);
+    let mut cracked = 0;
+    for seed in 0..40 {
+        let (mut sim, p) = on_with(d.clone(), "stone", true);
+        sim.move_player(p, [3.5, 1.0, 3.5]);
+        sim.seed(seed);
+        let at = Pos::new(0, 1, 0);
+        let eggs = d.id_of(&BlockState::parse("turtle_egg[eggs=4,hatch=0]").unwrap()).unwrap();
+        sim.put(at, eggs);
+        let opts = MobOptions { reason: None, no_ai: false, ..Default::default() };
+        sim.summon_mob("zombie_horse", [0.5, 3.5, 0.5], &opts).expect("a zombie horse");
+        sim.run(10);
+        cracked += (sim.get(at) != eggs) as i32;
+    }
+    assert!(cracked >= 6, "{cracked} of 40");
 }

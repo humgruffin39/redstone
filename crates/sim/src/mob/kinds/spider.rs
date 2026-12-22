@@ -139,8 +139,8 @@ macro_rules! spider_kind {
                 }
             }
 
-            fn on_climbable(&self, sim: &Sim, i: usize) -> Option<bool> {
-                Some(sim.mob_ext::<SpiderExt>(i).is_some_and(|s| s.climbing))
+            fn on_climbable(&self, m: &crate::mob::MobState) -> Option<bool> {
+                Some(m.ext.as_ref().and_then(|e| e.as_any().downcast_ref::<SpiderExt>()).is_some_and(|s| s.climbing))
             }
 
             fn can_be_affected(&self, _sim: &Sim, _i: usize, effect: &str) -> bool {

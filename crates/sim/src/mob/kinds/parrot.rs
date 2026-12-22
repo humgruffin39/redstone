@@ -251,6 +251,16 @@ impl MobKind for Parrot {
         false
     }
 
+    /// `Parrot.isPushable`: always.
+    fn pushable(&self, _m: &crate::mob::MobState, _ridden: bool, _base: bool) -> bool {
+        true
+    }
+
+    /// `Parrot.doPush`: it pushes no player.
+    fn pushes(&self, sim: &Sim, other: usize) -> bool {
+        !sim.is_player(other)
+    }
+
     /// `Parrot.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let float = FloatGoal::new(sim, i);
