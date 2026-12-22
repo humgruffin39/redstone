@@ -5,7 +5,7 @@ use rdk_core::data::GameData;
 use rdk_core::nbt::from_snbt;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::world::Stack;
-use rdk_sim::{Dimension, EntityKind, Levels, MobOptions, PlayerOptions, Rules, Sim};
+use rdk_sim::{ChunkRules, Dimension, EntityKind, FullStatus, Levels, MobOptions, PlayerOptions, Rules, Sim};
 use std::sync::{Arc, OnceLock};
 
 use Dimension::{Overworld, TheEnd, TheNether};
@@ -436,4 +436,35 @@ fn an_item_goes_through_as_it_is() {
     assert_eq!((stack.item.as_str(), stack.count), ("minecraft:diamond", 5));
     assert!((77..=79).contains(age), "{age}");
     let _: &Stack = stack;
+}
+
+/// `Entity.placePortalTicket`: with chunks that load by their tickets, who comes through loads the
+/// chunks it comes out in, and they go again 300 ticks after it left the portal alone.
+#[test]
+fn a_portal_loads_the_other_side() {
+    let mut rules = Rules::detect(&data());
+    rules.random_tick_speed = 0;
+    rules.chunks = Some(ChunkRules { forced: vec![(5, 1)], ..Default::default() });
+    let mut l = Levels::new(data(), rules);
+    l.seed(5);
+    portal(l.level(TheNether), (10, 40, 3), "z", 2, 3);
+    floor(l.level(TheNether), 38, 20);
+    let sim = l.level(Overworld);
+    portal(sim, (80, 1, 24), "x", 4, 5);
+    let pig = still(sim, "minecraft:pig", [82.0, 1.0, 24.5]);
+    sim.load_chunks();
+    let status = |l: &mut Levels| l.level(TheNether).chunk_status(0, 0);
+    assert_eq!(status(&mut l), FullStatus::Inaccessible);
+    go(&mut l);
+    assert_eq!(status(&mut l), FullStatus::EntityTicking);
+    assert!(at(l.level(TheNether), pig).is_some());
+    for _ in 0..299 {
+        l.tick();
+    }
+    assert_eq!(status(&mut l), FullStatus::EntityTicking);
+    for _ in 0..5 {
+        l.tick();
+    }
+    assert_eq!((status(&mut l), at(l.level(TheNether), pig)), (FullStatus::Inaccessible, None));
+    assert_eq!(l.level(TheNether).unloaded_entities(), 1);
 }
