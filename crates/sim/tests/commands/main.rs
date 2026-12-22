@@ -1,10 +1,12 @@
 //! Commands run by command blocks. Expected values are worked out from the game's `Commands`,
 //! `SetBlockCommand`, `FillCommand` and the argument types.
 
+mod display;
 mod entities;
 mod functions;
 mod items;
 mod loot;
+mod place;
 mod players;
 mod team;
 mod team_hooks;
@@ -125,8 +127,8 @@ fn text_that_does_not_parse_and_commands_not_copied_are_noted() {
         assert_eq!(run(&mut s, command), Some((ErrorKind::Syntax, message.to_string())), "{command}");
         assert_eq!(s.notes().len(), before + 1, "{command}");
     }
-    assert_eq!(run(&mut s, "say hi").map(|e| e.0), Some(ErrorKind::Unsupported));
-    assert!(s.notes().iter().any(|n| n.what.contains("say hi")));
+    assert_eq!(run(&mut s, "reload hi").map(|e| e.0), Some(ErrorKind::Unsupported));
+    assert!(s.notes().iter().any(|n| n.what.contains("reload hi")));
 }
 
 /// A block counts its successes and keeps them in its data.

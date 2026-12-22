@@ -80,6 +80,16 @@ pub(crate) enum ArgType {
     LootTable,
     Modifier,
     Predicate,
+    /// `ResourceOrTagArgument` of a kind of point of interest; a tag keeps its `#`.
+    PoiType,
+    /// `ResourceOrIdArgument` of a feature.
+    Feature,
+    /// `MessageArgument`.
+    Message,
+    /// `ParticleArgument`.
+    Particle,
+    /// An argument that reads one of a few words, and the error for any other.
+    OneOf(&'static str, &'static [&'static str]),
 }
 
 /// `ScoreHolderArgument.Result`.
@@ -109,6 +119,8 @@ pub(crate) enum Value {
     IntRange(Range<i32>),
     Item(ItemInput),
     ItemPredicate(ItemPredicate),
+    /// The selectors in a message.
+    Message(Vec<Selector>),
 }
 
 /// `WorldCoordinate`.
@@ -519,6 +531,34 @@ impl ArgType {
             ArgType::LootTable => read_or_id(r, "loot_table", |id| sim.p.data.loot_tables.contains_key(id))?,
             ArgType::Modifier => read_or_id(r, "item_modifier", |id| sim.p.data.item_modifiers.contains_key(id))?,
             ArgType::Predicate => read_or_id(r, "predicate", |id| sim.p.data.predicates.contains_key(id))?,
+            ArgType::PoiType => {
+                let tag = r.peek() == Some('#');
+                if tag {
+                    r.skip();
+                }
+                let id = read_identifier(r)?;
+                let known = if tag {
+                    super::place::POI_TAGS.iter().any(|t| t.0 == id)
+                } else {
+                    crate::poi::PoiType::ALL.iter().any(|k| k.key() == id)
+                };
+                if !known {
+                    let what = if tag { "resource_tag" } else { "resource" };
+                    let e = r.error(format!("argument.{what}.not_found: {id} minecraft:point_of_interest_type"));
+                    return Err(if tag { back(r, e) } else { e });
+                }
+                Value::Text(if tag { format!("#{id}") } else { id })
+            }
+            ArgType::Feature => read_or_id(r, "worldgen/feature", |id| sim.p.data.features.contains_key(id))?,
+            ArgType::Message => Value::Message(super::display::read_message(sim, r)?),
+            ArgType::Particle => Value::Text(super::display::read_particle(sim, r)?),
+            ArgType::OneOf(error, words) => {
+                let word = r.read_unquoted();
+                if !words.contains(&word.as_str()) {
+                    return Err(r.error(format!("{error}: {word}")));
+                }
+                Value::Text(word)
+            }
             ArgType::Holders { many } => {
                 if r.peek() == Some('@') {
                     let s = Selector::parse_argument(sim, r, !many, false)?;
@@ -574,7 +614,7 @@ impl ArgType {
                 }
                 let id = read_identifier(r)?;
                 if !sim.p.data.biomes.contains_key(&id) {
-                    return Err(r.error_at(start, format!("argument.resource_or_tag.not_found: {id}")));
+                    return Err(r.error(format!("argument.resource.not_found: {id} minecraft:worldgen/biome")));
                 }
                 Value::Text(id)
             }

@@ -1484,7 +1484,7 @@ fn a_command_block_runs_its_chain_a_tick_after_power_and_comparators_read_its_su
     let mut t = T::new(Wires::Vanilla);
     command_block(&mut t, (0, 1, 0), "command_block[conditional=false,facing=east]", r#"{Command:"Searge"}"#);
     command_block(&mut t, (1, 1, 0), "chain_command_block[conditional=true,facing=east]", r#"{Command:"searge",auto:1b}"#);
-    command_block(&mut t, (2, 1, 0), "chain_command_block[conditional=false,facing=east]", r#"{Command:"say hi",auto:1b}"#);
+    command_block(&mut t, (2, 1, 0), "chain_command_block[conditional=false,facing=east]", r#"{Command:"reload",auto:1b}"#);
     command_block(&mut t, (3, 1, 0), "chain_command_block[conditional=true,facing=east]", r#"{Command:"Searge",auto:1b}"#);
     t.put((4, 1, 0), "chain_command_block[conditional=false,facing=east]");
     t.place((0, 1, 1), "comparator[facing=north,mode=compare,powered=false]");
@@ -1498,7 +1498,7 @@ fn a_command_block_runs_its_chain_a_tick_after_power_and_comparators_read_its_su
     assert_eq!(success_count(&t, (2, 1, 0)), Some(0), "a command the simulator cannot run fails");
     assert_eq!(success_count(&t, (3, 1, 0)), Some(0), "the block behind failed");
     assert_eq!(success_count(&t, (4, 1, 0)), Some(0), "a chain block made in the world is automatic");
-    assert!(notes_of(&t).iter().any(|n| n.contains("say hi")));
+    assert!(notes_of(&t).iter().any(|n| n.contains("reload")));
     t.sim.run(2);
     assert_eq!(t.prop((0, 1, 2), "power"), "1");
 }

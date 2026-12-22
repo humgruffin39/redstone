@@ -7,6 +7,7 @@ pub(crate) mod bossbar;
 mod callback;
 mod clone;
 mod data;
+mod display;
 mod entities;
 mod execute;
 mod execution;
@@ -17,6 +18,7 @@ mod living;
 mod loot;
 mod movement;
 mod path;
+mod place;
 mod players;
 mod range;
 mod reader;
@@ -59,6 +61,8 @@ fn commands() -> &'static tree::Tree {
         team::register(&mut t);
         players::register(&mut t);
         bossbar::register(&mut t);
+        display::register(&mut t);
+        place::register(&mut t);
         for name in UNSUPPORTED {
             t.command(name, 2);
             t.unsupported(0, name);
@@ -69,14 +73,9 @@ fn commands() -> &'static tree::Tree {
 
 /// The game's commands that a command block may run and the simulator cannot.
 const UNSUPPORTED: &[&str] = &[
-    "advancement", "compute", "datapack",
-    "defaultgamemode", "dialog", "fetchprofile",
-    "fillbiome", "gamemode", "help", "list",
-    "locate", "me", "msg", "particle", "place", "playsound", "posteffect", "recipe", "reload",
-    "say", "seed", "serverpack", "setworldspawn", "spawnpoint",
-    "spectate", "stopsound", "stopwatch", "swing", "teammsg",
-    "tell", "tellraw", "title", "tm", "version", "w", "waypoint",
-    ];
+    "advancement", "compute", "datapack", "fetchprofile", "fillbiome", "help", "posteffect",
+    "recipe", "reload", "serverpack", "spectate", "stopwatch", "waypoint",
+];
 
 impl Sim {
     /// `Commands.performPrefixedCommand`: runs a command, notes what the simulator cannot do or

@@ -254,7 +254,7 @@ impl Sim {
     }
 
     /// `abilities.flying` of a player.
-    pub(crate) fn is_flying(&self, i: usize) -> bool {
+    pub fn is_flying(&self, i: usize) -> bool {
         self.is_spectator(i) || self.player_state(i).is_some_and(|p| p.flying && p.creative)
     }
 

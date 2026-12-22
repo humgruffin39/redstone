@@ -781,6 +781,29 @@ impl Sim {
         self.place_template(t, at, settings, LegacyRandom::new(seed), mode);
     }
 
+    /// `PlaceCommand.placeTemplate`: whether anything was placed, or `None` for a structure the
+    /// world does not have.
+    pub(crate) fn place_named_template(
+        &mut self,
+        id: &str,
+        at: Pos,
+        (rotation, mirror): (Rotation, Mirror),
+        (integrity, seed): (f32, i32),
+        strict: bool,
+    ) -> Option<bool> {
+        let t = self.structure_template(id)?;
+        // `createRandom`: the time of day in milliseconds for 0, taken once for each generator.
+        let mut random = || LegacyRandom::new(if seed == 0 { self.entity_seeds.next_long() } else { seed as i64 });
+        let rot = (integrity < 1.0).then(|| (integrity, random()));
+        let random = random();
+        if integrity < 1.0 && seed == 0 {
+            self.chance(at, "which blocks of a structure are left out is drawn by chance");
+        }
+        let settings = Settings { mirror, rotation, ignore_entities: false, known_shape: strict, rot };
+        let quiet = flag::SKIP_ON_PLACE | flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS | flag::SUPPRESS_DROPS | flag::KNOWN_SHAPE;
+        Some(self.place_template(&t, at, settings, random, flag::CLIENTS | if strict { quiet } else { 0 }))
+    }
+
     /// What a structure block's screen does when its player closes or uses it
     /// (`ServerGamePacketListenerImpl.handleSetStructureBlock`): `data` holds the fields as the
     /// block entity saves them, those left out keeping their value, and `update` is the button

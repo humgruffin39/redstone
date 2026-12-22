@@ -451,6 +451,7 @@ impl Selector {
             _ => (0..sim.entities.len()).filter(|&i| sim.entities[i].alive).collect(),
         };
         self.note_guessed_names(sim, &found, pos, area, source);
+        let near = found.clone();
         found.retain(|&i| self.matches(sim, i, pos, area, true));
         for (id, inverted) in &self.predicates {
             // One that is not there never holds, inverted or not.
@@ -460,15 +461,16 @@ impl Selector {
             let test = serde_json::Value::String(id.clone());
             found.retain(|&i| sim.predicate_holds(&test, Some(i), sim.entities[i].pos, source.noted_at) != *inverted);
         }
-        let distance = |sim: &Sim, i: usize| {
-            let p = sim.entities[i].pos;
-            crate::entity::len_sqr([p[0] - pos[0], p[1] - pos[1], p[2] - pos[2]])
-        };
+        let mut found: Vec<(usize, [f64; 3])> = found.into_iter().map(|i| (i, sim.entities[i].pos)).collect();
+        if let (false, true, Some(area)) = (self.current, self.entities, area) {
+            self.add_dragon_parts(sim, &near, &mut found, pos, &area, source);
+        }
+        let distance = |p: [f64; 3]| crate::entity::len_sqr([p[0] - pos[0], p[1] - pos[1], p[2] - pos[2]]);
         if found.len() > 1 {
             match self.order {
                 Order::Arbitrary => {}
-                Order::Nearest => found.sort_by(|&a, &b| distance(sim, a).total_cmp(&distance(sim, b))),
-                Order::Furthest => found.sort_by(|&a, &b| distance(sim, b).total_cmp(&distance(sim, a))),
+                Order::Nearest => found.sort_by(|a, b| distance(a.1).total_cmp(&distance(b.1))),
+                Order::Furthest => found.sort_by(|a, b| distance(b.1).total_cmp(&distance(a.1))),
                 Order::Random => {
                     // `Collections.shuffle` with a generator of its own, seeded by the clock.
                     let mut random = crate::random::LegacyRandom::new(sim.entity_seeds.next_long());
@@ -480,7 +482,56 @@ impl Selector {
             }
         }
         found.truncate(self.max);
-        Ok(found.into_iter().map(|i| sim.entities[i].uid).collect())
+        Ok(found.into_iter().map(|(i, _)| sim.entities[i].uid).collect())
+    }
+
+    /// The parts `Level.getEntities` in a box offers right after each ender dragon, which stand
+    /// for the dragon here. A part has no tag, score, team or data of its own.
+    fn add_dragon_parts(
+        &self,
+        sim: &mut Sim,
+        near: &[usize],
+        found: &mut Vec<(usize, [f64; 3])>,
+        pos: [f64; 3],
+        area: &[f64; 6],
+        source: &Source,
+    ) {
+        for &i in near {
+            if sim.entity_type_id(i) != "minecraft:ender_dragon" || !self.predicates.is_empty() {
+                continue;
+            }
+            let holds = |t: &Test| match t {
+                Test::Alive => true,
+                Test::Name(name, not) => (name == "Ender Dragon") != *not,
+                Test::XRot(min, max) | Test::YRot(min, max) => turned(0.0, *min, *max),
+                Test::Team(name, not) => name.is_empty() != *not,
+                Test::Tag(tag, not) => tag.is_empty() != *not,
+                Test::TypeTag(..) | Test::Type(..) => t.holds(sim, i),
+                Test::Nbt(want, not) => matches!(want, Nbt::Compound(m) if m.is_empty()) != *not,
+                Test::Scores(scores) => scores.is_empty(),
+                Test::Level(_) | Test::GameMode(..) | Test::Unsupported(_) => false,
+            };
+            if !self.tests.iter().all(holds) {
+                continue;
+            }
+            let mut parts = sim.dragon_parts(sim.entities[i].uid);
+            parts.retain(|p| crate::entity::intersects(area, &p.aabb()) && self.in_distance(p.pos, pos));
+            if parts.is_empty() {
+                continue;
+            }
+            let after = found.iter().position(|f| near.iter().position(|&n| n == f.0) > near.iter().position(|&n| n == i));
+            let at = after.unwrap_or(found.len());
+            found.splice(at..at, parts.into_iter().map(|p| (i, p.pos)));
+            sim.note(source.noted_at, "a selector finds parts of an ender dragon, for which the dragon itself is taken");
+        }
+    }
+
+    /// Whether `distance` holds for something at `at`.
+    fn in_distance(&self, at: [f64; 3], pos: [f64; 3]) -> bool {
+        let d = crate::entity::len_sqr([at[0] - pos[0], at[1] - pos[1], at[2] - pos[2]]);
+        self.distance.as_ref().is_none_or(|r| {
+            r.min.is_none_or(|m| m * m <= d) && r.max.is_none_or(|m| m * m >= d)
+        })
     }
 
     /// `createAabb`, or the box around `distance`.
@@ -527,10 +578,7 @@ impl Selector {
         if area.is_some_and(|a| !crate::entity::intersects(&a, &e.aabb())) {
             return false;
         }
-        let d = crate::entity::len_sqr([e.pos[0] - pos[0], e.pos[1] - pos[1], e.pos[2] - pos[2]]);
-        self.distance.as_ref().is_none_or(|r| {
-            r.min.is_none_or(|m| m * m <= d) && r.max.is_none_or(|m| m * m >= d)
-        })
+        self.in_distance(e.pos, pos)
     }
 }
 
@@ -550,13 +598,15 @@ fn invert(r: &mut Reader) -> bool {
     inverted
 }
 
+/// Whether a rotation is in a range, which may go over the half turn.
+fn turned(rot: f32, min: f32, max: f32) -> bool {
+    let rot = wrap_degrees(rot);
+    if min > max { rot >= min || rot <= max } else { rot >= min && rot <= max }
+}
+
 impl Test {
     fn holds(&self, sim: &Sim, i: usize) -> bool {
         let e = &sim.entities[i];
-        let turned = |rot: f32, min: f32, max: f32| {
-            let rot = wrap_degrees(rot);
-            if min > max { rot >= min || rot <= max } else { rot >= min && rot <= max }
-        };
         match self {
             // `LivingEntity.isAlive` also asks for health.
             Test::Alive => e.alive && (!sim.is_living(i) || sim.living(i).health > 0.0),
