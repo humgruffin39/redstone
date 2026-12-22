@@ -52,7 +52,8 @@ impl Sim {
         &mut self.player
     }
 
-    /// `AbstractBedBlock.useWithoutItem`: the bench cannot sleep, but can wake a villager.
+    /// `AbstractBedBlock.useWithoutItem`: the bench cannot sleep, but can wake a villager
+    /// and blow a bed up.
     fn bench_use_bed(&mut self, pos: Pos, s: StateId) -> UseResult {
         let Some(facing) = self.p.data.get(s, "facing").and_then(Dir::parse) else { return UseResult::Success };
         let (other, part, head) = match self.p.data.get(s, "part") {
@@ -66,8 +67,10 @@ impl Sim {
         let counterpart = self.get(other);
         if self.block(counterpart) != self.block(s)
             || self.p.data.get(counterpart, "part") != Some(part)
-            || self.p.data.get(self.get(head), "occupied") != Some("true")
         {
+            return UseResult::Success;
+        }
+        if self.destroy_bed_on_use(head) || self.p.data.get(self.get(head), "occupied") != Some("true") {
             return UseResult::Success;
         }
         let (x, y, z) = (f64::from(head.x), f64::from(head.y), f64::from(head.z));
@@ -178,10 +181,19 @@ impl Sim {
                 if self.p.data.get(s, "charges") == Some("0") {
                     return UseResult::Pass;
                 }
-                // `canSetSpawn` holds only where respawn anchors work, the Nether; the simulator
-                // takes the overworld, where `explode` removes the anchor and blows up.
-                self.respawn_anchor_explode(pos);
-                UseResult::Success
+                if !self.dimension_type().respawn_anchor_works {
+                    self.respawn_anchor_explode(pos);
+                    return UseResult::Success;
+                }
+                let Some(i) = self.actor() else { return UseResult::Success };
+                let spawn = crate::mob::player_sleep::Respawn { pos, y_rot: 0.0, x_rot: 0.0 };
+                match self.living_mut(i).player.as_mut() {
+                    Some(p) if p.respawn.is_none_or(|r| r.pos != pos) => {
+                        p.respawn = Some(spawn);
+                        UseResult::Success
+                    }
+                    _ => UseResult::Consume,
+                }
             }
             "SweetBerryBushBlock" => {
                 let age: i32 = self.p.data.get(s, "age").and_then(|a| a.parse().ok()).unwrap_or(0);

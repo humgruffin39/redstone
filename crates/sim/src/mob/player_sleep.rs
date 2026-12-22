@@ -1,8 +1,11 @@
 //! A player sleeping in a bed (`ServerPlayer.startSleepInBed`), and the night it skips
-//! (`SleepStatus` and `ServerLevel.tick`). The simulator is the overworld, whose bed rules let a
-//! player sleep in the dark, spawn at a bed, and lose a straw bed on leaving it.
+//! (`SleepStatus` and `ServerLevel.tick`). The dimension's `BedRule` says whether a player may
+//! sleep and spawn at a bed, and whether the bed is destroyed by using or leaving it.
 
 use crate::Sim;
+use crate::dimension::{BedRule, When};
+use crate::explosion::Interaction;
+use crate::level::flag;
 use crate::entity::EntityKind;
 use crate::actor::UseResult;
 use rdk_core::data::StateId;
@@ -21,6 +24,45 @@ pub struct Respawn {
 }
 
 impl Sim {
+    /// `AbstractBedBlock.getBedRule` of the bed `s`.
+    pub(crate) fn bed_rule(&self, s: StateId) -> BedRule {
+        let kind = self.dimension_type();
+        if self.p.info(s).is_a("StrawBedBlock") { kind.straw_bed_rule } else { kind.bed_rule }
+    }
+
+    /// `BedRule.Rule.test`, with `Level.isDarkOutside`.
+    fn bed_rule_holds(&self, when: When) -> bool {
+        match when {
+            When::Always => true,
+            When::WhenDark => !self.dimension_type().has_fixed_time && self.sky_darken() >= 4,
+            When::Never => false,
+        }
+    }
+
+    /// `AbstractBedBlock.destroyOnUse` of the bed with its head at `head`, where the rule has it:
+    /// a bed blows up and a straw bed is gone. Returns whether it was destroyed.
+    pub(crate) fn destroy_bed_on_use(&mut self, head: Pos) -> bool {
+        let s = self.get(head);
+        if !self.bed_rule(s).destroy_on_use {
+            return false;
+        }
+        if self.p.info(s).is_a("StrawBedBlock") {
+            let air = self.air();
+            self.set_block(head, air, flag::ALL);
+            return true;
+        }
+        self.remove_block(head, false);
+        if let Some(facing) = self.p.data.get(s, "facing").and_then(Dir::parse) {
+            let foot = head.offset(facing.opposite());
+            if self.block(self.get(foot)) == self.block(s) {
+                self.remove_block(foot, false);
+            }
+        }
+        let center = [head.x as f64 + 0.5, head.y as f64 + 0.5, head.z as f64 + 0.5];
+        self.explode(None, Some("minecraft:bad_respawn_point"), None, center, 5.0, true, Interaction::Block);
+        true
+    }
+
     /// `AbstractBedBlock.useWithoutItem` by player `i`: a bed with both halves wakes a villager
     /// in it, or takes the player.
     pub(crate) fn player_use_bed(&mut self, i: usize, pos: Pos, s: StateId) -> UseResult {
@@ -32,6 +74,9 @@ impl Sim {
             return UseResult::Consume;
         }
         let head = if is_head { pos } else { other };
+        if self.destroy_bed_on_use(head) {
+            return UseResult::Success;
+        }
         if self.p.data.get(self.get(head), "occupied") == Some("true") {
             // `kickVillagerOutOfBed`.
             let (x, y, z) = (head.x as f64, head.y as f64, head.z as f64);
@@ -71,14 +116,14 @@ impl Sim {
         if [pos.above(), foot.above()].iter().any(|&p| self.suffocating(self.get(p), p)) {
             return false;
         }
-        if !self.p.info(s).is_a("StrawBedBlock") {
+        let rule = self.bed_rule(s);
+        if self.bed_rule_holds(rule.can_set_spawn) {
             let respawn = Respawn { pos, y_rot: self.living(i).y_rot, x_rot: self.living(i).x_rot };
             if let Some(p) = self.living_mut(i).player.as_mut() {
                 p.respawn = Some(respawn);
             }
         }
-        // `isDarkOutside`.
-        if self.sky_darken() < 4 {
+        if !self.bed_rule_holds(rule.can_sleep) {
             return false;
         }
         if !self.is_creative(i) {
@@ -123,12 +168,13 @@ impl Sim {
     /// is no longer dark.
     pub(crate) fn player_sleep_tick(&mut self, i: usize) {
         let sleeps = self.is_sleeping(i);
-        let on_bed = sleeps && self.p.info(self.get(self.entities[i].block_pos())).is_a("AbstractBedBlock");
-        let dark = self.sky_darken() >= 4;
+        let s = self.get(self.entities[i].block_pos());
+        let on_bed = sleeps && self.p.info(s).is_a("AbstractBedBlock");
+        let may_sleep = self.bed_rule_holds(self.bed_rule(s).can_sleep);
         let Some(p) = self.living_mut(i).player.as_mut() else { return };
         if sleeps {
             p.sleep_counter = (p.sleep_counter + 1).min(100);
-            if on_bed && !dark {
+            if on_bed && !may_sleep {
                 self.stop_sleep_in_bed(i, false);
             }
         } else if p.sleep_counter > 0 {

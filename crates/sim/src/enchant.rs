@@ -859,7 +859,7 @@ impl Sim {
                 return false;
             }
         }
-        if v.get("dimension").and_then(Value::as_str).is_some_and(|d| d != "minecraft:overworld") {
+        if v.get("dimension").and_then(Value::as_str).is_some_and(|d| d != self.dimension().id()) {
             return false;
         }
         let p = Pos::new(at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32);

@@ -7,7 +7,7 @@ use rdk_core::nbt::{Nbt, from_snbt};
 use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::mob::equipment::damage_value;
 use rdk_sim::world::{Data, Stack};
-use rdk_sim::{EntityKind, PlayerOptions, Rules, Sim, Slot, UseResult};
+use rdk_sim::{Dimension, EntityKind, MobOptions, PlayerOptions, Rules, Sim, Slot, UseResult};
 use std::sync::{Arc, OnceLock};
 
 fn data() -> Arc<GameData> {
@@ -31,8 +31,13 @@ const FLOOR: Pos = Pos { x: 2, y: 0, z: 0 };
 
 impl T {
     fn new(creative: bool) -> T {
+        T::in_dimension(creative, Dimension::Overworld)
+    }
+
+    fn in_dimension(creative: bool, dimension: Dimension) -> T {
         let data = data();
         let mut rules = Rules::detect(&data);
+        rules.set_dimension(&data, dimension);
         rules.random_tick_speed = 0;
         let mut sim = Sim::new(data.clone(), rules);
         sim.seed(1);
@@ -728,4 +733,98 @@ fn a_gliding_player_sets_no_rocket_on_a_block() {
     assert!(t.sim.player_start_gliding(t.player));
     assert_eq!(t.click(FLOOR, Dir::Up), UseResult::Pass);
     assert_eq!(t.slot(0), some("firework_rocket", 2));
+}
+
+/// `BedBlock.destroyOnUse`: in the Nether a bed clicked at either end is removed and blows up; a
+/// straw bed is only gone.
+#[test]
+fn a_bed_blows_up_in_the_nether() {
+    let foot = Pos::new(1, 1, 2);
+    let head = Pos::new(2, 1, 2);
+    for (bed, crater) in [("red_bed", true), ("straw_bed", false)] {
+        let mut t = T::in_dimension(false, Dimension::TheNether);
+        t.put(foot, &format!("{bed}[facing=east,part=foot]"));
+        t.put(head, &format!("{bed}[facing=east,part=head]"));
+        assert_eq!(t.click(foot, Dir::Up), UseResult::Success);
+        assert_ne!(t.name(foot), bed);
+        assert_ne!(t.name(head), bed);
+        let floor = t.name(Pos::new(2, 0, 2));
+        assert_eq!(floor != "stone", crater, "{bed}: {floor}");
+        assert!(t.sim.living_by_id(t.player).is_none_or(|l| l.sleeping.is_none()));
+    }
+}
+
+/// `RespawnAnchorBlock.useWithoutItem`: in the Nether a charged anchor sets the spawn, and the
+/// same one again only takes the click.
+#[test]
+fn a_respawn_anchor_works_in_the_nether() {
+    let mut t = T::in_dimension(false, Dimension::TheNether);
+    t.put(AT, "respawn_anchor[charges=1]");
+    assert_eq!(t.click(AT, Dir::Up), UseResult::Success);
+    assert_eq!(t.click(AT, Dir::Up), UseResult::Consume);
+    assert_eq!(t.name(AT), "respawn_anchor");
+
+    let mut t = T::new(false);
+    t.put(AT, "respawn_anchor[charges=1]");
+    assert_eq!(t.click(AT, Dir::Up), UseResult::Success);
+    assert_ne!(t.name(AT), "respawn_anchor");
+}
+
+/// `BucketItem.emptyContents`: water evaporates in the Nether, though the bucket is emptied, and
+/// lava does not.
+#[test]
+fn water_evaporates_in_the_nether() {
+    for (item, block) in [("water_bucket", "air"), ("lava_bucket", "lava")] {
+        let mut t = T::in_dimension(false, Dimension::TheNether);
+        t.sim.living_by_id_mut(t.player).unwrap().x_rot = 45.0;
+        t.hold(item, 1);
+        assert_eq!(t.sim.player_use_item(t.player, Slot::MainHand), UseResult::Success, "{item}");
+        assert_eq!(t.slot(0), some("bucket", 1));
+        let poured = (-3..=5).any(|x| t.name(Pos::new(x, 1, 0)) == "lava");
+        assert_eq!(poured, block == "lava", "{item}");
+        assert!((-3..=5).all(|x| t.name(Pos::new(x, 1, 0)) != "water"));
+    }
+}
+
+/// `DebugStickItem.canDestroyBlock`: hitting a block breaks nothing and chooses the next of its
+/// properties, in alphabetical order, for the next click to cycle.
+#[test]
+fn a_debug_stick_chooses_a_property_and_cycles_it() {
+    let mut t = T::new(true);
+    t.sim.living_by_id_mut(t.player).unwrap().player.as_mut().unwrap().operator = true;
+    t.put(AT, "observer[facing=north,powered=false]");
+    t.hold("debug_stick", 1);
+    assert_eq!(t.click(AT, Dir::Up), UseResult::Success);
+    assert_eq!(t.prop(AT, "facing"), "east");
+    // Nothing is chosen yet, so the first hit takes `facing` and the second `powered`.
+    for _ in 0..2 {
+        assert!(!t.sim.player_destroy_block(t.player, AT));
+    }
+    assert_eq!(t.click(AT, Dir::Up), UseResult::Success);
+    assert_eq!(t.prop(AT, "powered"), "true");
+    assert_eq!(t.prop(AT, "facing"), "east");
+}
+
+/// `DyeItem.interactLivingEntity`: a dye colours a sheep and is used up, but not on one of that
+/// colour.
+#[test]
+fn a_dye_colours_a_sheep() {
+    let mut t = T::new(false);
+    let sheep = t.sim.summon_mob("minecraft:sheep", [2.0, 1.0, 0.5], &MobOptions::default()).unwrap();
+    t.sim.set_sheep_wool(sheep, "white", false);
+    t.hold("red_dye", 3);
+    assert!(t.sim.player_interact(t.player, sheep, Slot::MainHand));
+    assert_eq!(t.sim.sheep_wool(sheep), Some(("red", false)));
+    assert_eq!(t.slot(0), some("red_dye", 2));
+    assert!(!t.sim.player_interact(t.player, sheep, Slot::MainHand));
+    assert_eq!(t.slot(0), some("red_dye", 2));
+}
+
+/// `KnowledgeBookItem.use`: the book is used up even when it teaches nothing, which fails.
+#[test]
+fn a_knowledge_book_is_used_up() {
+    let mut t = T::new(false);
+    t.hold("knowledge_book", 1);
+    assert_eq!(t.sim.player_use_item(t.player, Slot::MainHand), UseResult::Fail);
+    assert_eq!(t.slot(0), None);
 }

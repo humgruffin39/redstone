@@ -206,7 +206,7 @@ impl Sim {
             "water_bucket" | "lava_bucket" => {
                 let kind = if item == "water_bucket" { FluidKind::Water } else { FluidKind::Lava };
                 let done = self.empty_bucket(front, kind, None).is_some();
-                if done {
+                if done && !self.evaporates(kind) {
                     // `BucketItem.playEmptySound`.
                     self.game_event_at(GameEvent::FluidPlace, front, Context::default());
                 }
@@ -318,6 +318,11 @@ impl Sim {
         true
     }
 
+    /// `WATER_EVAPORATES` for a fluid out of a bucket.
+    pub(crate) fn evaporates(&self, kind: FluidKind) -> bool {
+        kind == FluidKind::Water && self.dimension_type().water_evaporates
+    }
+
     /// `BucketItem.emptyContents`: pours a source block at `at`, or into a block that takes water.
     /// A player has clicked the face `clicked`; where nothing fits, and where a sneaking player
     /// does not pour into the block itself, it goes beside that face. Returns where it went.
@@ -338,6 +343,12 @@ impl Sim {
         if !(self.is_air(s) || (may_replace || takes) && !sneaks) {
             let (pos, face) = clicked?;
             return self.empty_bucket(pos.offset(face), kind, None);
+        }
+        if self.evaporates(kind) {
+            // RANDOM: the sound's pitch, `random.nextFloat() - random.nextFloat()`.
+            self.random.next_float();
+            self.random.next_float();
+            return Some(at);
         }
         if container {
             let water = crate::fluids::Fluid { kind: FluidKind::Water, source: true, amount: 8, falling: false };

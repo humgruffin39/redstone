@@ -66,8 +66,8 @@ impl Sim {
             let facing = self.p.data.get(s, "facing").and_then(Dir::parse).unwrap_or(Dir::North);
             let free = self.with_prop(s, "occupied", "false");
             self.set_block(bed, free, flag::ALL);
-            // `onStopSleeping`: the overworld's bed rules destroy a straw bed only.
-            if self.p.info(s).is_a("StrawBedBlock") {
+            // `onStopSleeping`, whose `destroyOnLeave` does nothing to an ordinary bed.
+            if self.p.info(s).is_a("StrawBedBlock") && self.bed_rule(s).destroy_on_leave {
                 let air = self.air();
                 self.set_block(bed, air, flag::ALL);
             }

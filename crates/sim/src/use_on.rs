@@ -4,7 +4,7 @@
 use crate::Sim;
 use crate::actor::UseResult;
 use crate::entity::EntityKind;
-use crate::held::{component, water_potion};
+use crate::held::{component, edit_components, water_potion};
 use crate::level::{UPDATE_LIMIT, flag};
 use crate::living::{LivingOptions, Slot};
 use crate::mob::SpawnReason;
@@ -653,7 +653,7 @@ impl Sim {
             _ => Default::default(),
         };
         let target = [
-            ("dimension".to_string(), Nbt::String("minecraft:overworld".to_string())),
+            ("dimension".to_string(), Nbt::String(self.dimension().id().to_string())),
             ("pos".to_string(), Nbt::IntArray(rdk_core::nbt::IntArray::new(vec![pos.x, pos.y, pos.z]))),
         ];
         let tracker = [("target".to_string(), Nbt::Compound(target.into_iter().collect()))];
@@ -671,11 +671,47 @@ impl Sim {
     /// `DebugStickItem.useOn`: an operator cycles one property of the block, the first unless the
     /// stick has another chosen for it.
     fn debug_stick_use_on(&mut self, pos: Pos, held: &Stack) -> UseResult {
+        let Some((props, at)) = self.debug_stick_property(pos, held) else { return UseResult::Fail };
         let s = self.get(pos);
+        let (key, values) = &props[at.unwrap_or(0)];
+        let now = self.p.data.get(s, key).and_then(|v| values.iter().position(|x| x == v)).unwrap_or(0);
+        let n = values.len();
+        let next = if self.actor_sneaks() { (now + n - 1) % n } else { (now + 1) % n };
+        let to = self.p.data.with(s, key, &values[next]);
+        self.set_block(pos, to, flag::CLIENTS | flag::KNOWN_SHAPE);
+        UseResult::Success
+    }
+
+    /// `DebugStickItem.canDestroyBlock`: hitting a block with the stick chooses the next of its
+    /// properties to cycle, the last one before it for a crouching player.
+    pub(crate) fn debug_stick_choose(&mut self, pos: Pos, held: &Stack) {
+        let Some((props, at)) = self.debug_stick_property(pos, held) else { return };
+        let n = props.len();
+        let next = match (at, self.actor_sneaks()) {
+            (Some(at), true) => (at + n - 1) % n,
+            (Some(at), false) => (at + 1) % n,
+            (None, true) => n - 1,
+            (None, false) => 0,
+        };
+        let id = self.p.info(self.get(pos)).id.clone();
+        let stick = edit_components(held, |m| {
+            let mut chosen = match m.remove("minecraft:debug_stick_state") {
+                Some(Nbt::Compound(c)) => c,
+                _ => Default::default(),
+            };
+            chosen.insert(id, Nbt::String(props[next].0.clone()));
+            m.insert("minecraft:debug_stick_state".to_string(), Nbt::Compound(chosen));
+        });
+        self.hand_set(Some(stick));
+    }
+
+    /// The properties of the block at `pos`, with their values, and which the stick has chosen;
+    /// `None` for one without any or a player who is no operator.
+    fn debug_stick_property(&self, pos: Pos, held: &Stack) -> Option<(Vec<(String, Vec<String>)>, Option<usize>)> {
         if !self.actor_game_master() {
-            return UseResult::Fail;
+            return None;
         }
-        let info = self.p.info(s);
+        let info = self.p.info(self.get(pos));
         let chosen = match component(Some(held), "minecraft:debug_stick_state") {
             Some(Nbt::Compound(m)) => match m.get(&info.id) {
                 Some(Nbt::String(k)) => Some(k.clone()),
@@ -684,18 +720,10 @@ impl Sim {
             _ => None,
         };
         // `StateDefinition.getProperties` is sorted by name.
-        let mut props: Vec<_> = info.props.iter().collect();
+        let mut props: Vec<_> = info.props.iter().cloned().collect();
         props.sort_by(|a, b| a.0.cmp(&b.0));
-        let Some((key, values)) = props.iter().find(|p| chosen.as_ref() == Some(&p.0)).or(props.first()).copied()
-        else {
-            return UseResult::Fail;
-        };
-        let now = self.p.data.get(s, key).and_then(|v| values.iter().position(|x| x == v)).unwrap_or(0);
-        let n = values.len();
-        let next = if self.actor_sneaks() { (now + n - 1) % n } else { (now + 1) % n };
-        let to = self.p.data.with(s, key, &values[next]);
-        self.set_block(pos, to, flag::CLIENTS | flag::KNOWN_SHAPE);
-        UseResult::Success
+        let at = props.iter().position(|p| chosen.as_ref() == Some(&p.0));
+        (!props.is_empty()).then_some((props, at))
     }
 }
 

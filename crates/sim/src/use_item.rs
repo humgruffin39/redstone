@@ -6,6 +6,7 @@ use crate::Sim;
 use crate::actor::UseResult;
 use crate::entity::{CollCtx, EntityKind};
 use crate::fluids::FluidKind;
+use crate::held::component;
 use crate::living::{EffectInstance, Slot};
 use crate::mob::using::{consumable, crossbow_charge_duration, crossbow_charged, use_duration};
 use crate::outline::PickFluid;
@@ -175,6 +176,12 @@ impl Sim {
                 self.note(here, "opens a book, whose screen is not simulated");
                 UseResult::Success
             }
+            // `KnowledgeBookItem.use`: what it teaches is only a player's recipe book.
+            "knowledge_book" => {
+                let teaches = matches!(component(Some(held), "minecraft:recipes"), Some(Nbt::List(l)) if !l.is_empty());
+                self.hand_consume(1);
+                if teaches { UseResult::Success } else { UseResult::Fail }
+            }
             "firework_rocket" => self.use_firework_gliding(i, held),
             "fishing_rod" => self.use_fishing_rod(i, hand, held),
             "warped_fungus_on_a_stick" | "carrot_on_a_stick" => self.use_food_on_a_stick(i, hand, held),
@@ -275,7 +282,7 @@ impl Sim {
         if let Some(kind) = content {
             let Some(poured) = self.empty_bucket(at, kind, Some((pos, hit.dir))) else { return UseResult::Fail };
             // `playEmptySound`: a mob bucket's makes no game event.
-            if !mob_bucket {
+            if !mob_bucket && !self.evaporates(kind) {
                 self.player_event(GameEvent::FluidPlace, poured, None);
             }
         }

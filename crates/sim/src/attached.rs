@@ -7,7 +7,7 @@
 //! player puts items in frames and turns them, and the items place them (`HangingEntityItem`,
 //! `CushionItem`).
 //!
-//! No player sits on a cushion.
+//! The bench player does not sit on a cushion; a player entity does (`Sim::player_interact`).
 
 use crate::Sim;
 use crate::actor::UseResult;
@@ -958,7 +958,7 @@ impl Sim {
             AttachedKind::LeashKnot | AttachedKind::Painting { .. } => false,
             // `Cushion.interact`: the player sits down.
             AttachedKind::Cushion { .. } => {
-                self.note(at, "the player sits on the cushion, which is not simulated");
+                self.note(at, "the bench player does not sit on a cushion; a player entity does");
                 true
             }
         }

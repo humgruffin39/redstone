@@ -131,6 +131,10 @@ impl Sim {
         }
         let tool = self.living(i).item(Slot::MainHand).cloned().filter(|s| s.count > 0);
         self.acting_as(player, Slot::MainHand, |sim| {
+            if let Some(stick) = tool.as_ref().filter(|t| t.item == "minecraft:debug_stick") {
+                sim.debug_stick_choose(pos, stick);
+                return false;
+            }
             sim.can_destroy_block(tool.as_ref()) && sim.mine_with(pos, tool.as_ref())
         })
     }
