@@ -35,6 +35,8 @@ pub struct Hook {
     open_water: bool,
     /// `hookedIn`, by entity id.
     hooked: Option<u64>,
+    /// Whether that is a dragon's part.
+    in_part: bool,
     luck: i32,
     lure_speed: i32,
 }
@@ -52,6 +54,7 @@ impl Hook {
             fish_angle: 0.0,
             open_water: true,
             hooked: None,
+            in_part: false,
             luck: luck.max(0),
             lure_speed: lure_speed.max(0),
         }
@@ -206,13 +209,16 @@ impl Sim {
             }
             State::Hooked => {
                 if let Some(uid) = self.hook(i).hooked {
-                    // `canInteractWithLevel`.
-                    match self.index_of(uid).filter(|&j| self.is_alive(j) && !self.is_spectator(j)) {
-                        Some(j) => {
-                            let p = self.entities[j].pos;
-                            let y = p[1] + self.entities[j].size().1 as f64 * 0.8;
+                    // `canInteractWithLevel`, which a part always can.
+                    let able = |&(j, k): &(usize, Option<usize>)| k.is_some() || self.is_alive(j) && !self.is_spectator(j);
+                    match self.entity_or_part(uid).filter(able) {
+                        Some((j, part)) => {
+                            let p = self.spot_of(j, part);
+                            let y = self.y_of(j, part, 0.8);
                             self.set_entity_pos(i, [p[0], y, p[2]]);
                         }
+                        // A part is not removed with its dragon, and stays where it was.
+                        None if self.hook(i).in_part => {}
                         None => {
                             let h = self.hook_mut(i);
                             h.hooked = None;
@@ -406,8 +412,10 @@ impl Sim {
 
     /// `FishingHook.setHookedEntity`, when it hits one.
     pub(crate) fn hook_entity(&mut self, i: usize, j: usize) {
+        let part = self.struck_part(j).map(|p| p.id);
         let uid = self.entities[j].uid;
-        self.hook_mut(i).hooked = Some(uid);
+        let h = self.hook_mut(i);
+        (h.hooked, h.in_part) = (Some(part.unwrap_or(uid)), part.is_some());
     }
 
     /// `FishingHook.retrieve`: pulls what it hooked, or lands what bites, and the bobber goes.
@@ -425,7 +433,7 @@ impl Sim {
                 if matches!(self.entities[j].kind, EntityKind::Item { .. }) {
                     damage = 3;
                 }
-                // `pullEntity`.
+                // `pullEntity`; a dragon's part does not go by its own speed.
                 if self.can_simulate_movement(j) {
                     self.entities[j].vel = add(self.entities[j].vel, scale(to, 0.1));
                 }

@@ -1339,10 +1339,8 @@ impl Sim {
         let found = self.entities_in(area, |_| true);
         let mut out: Vec<Target> = found.into_iter().filter(|&j| self.can_hit_entity(i, j)).map(|j| (j, None)).collect();
         for (j, k) in self.dragon_parts_in(area, None) {
-            // A part is on no vehicle, so it is never its owner's own; a fishing bobber, which
-            // could not follow it, passes it by.
+            // A part is on no vehicle, so it is never its owner's own.
             let hittable = match &self.entities[i].kind {
-                EntityKind::FishingBobber(_) => false,
                 EntityKind::Arrow { extra, .. } => {
                     let id = self.dragon_part_id(j, k);
                     extra.pierce_ignore.as_ref().is_none_or(|ids| !ids.contains(&id))

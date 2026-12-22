@@ -390,6 +390,12 @@ impl Sim {
         part.map_or_else(|| self.entities[i].pos, |k| self.dragon(i).parts[k].pos)
     }
 
+    /// `getY(scale)` of entity `i`, or of its part `part`.
+    pub(crate) fn y_of(&self, i: usize, part: Option<usize>, scale: f64) -> f64 {
+        let e = &self.entities[i];
+        part.map_or_else(|| e.pos[1] + e.size().1 as f64 * scale, |k| self.dragon(i).parts[k].y_at(scale))
+    }
+
     /// The dragon's parts (`getSubEntities`).
     pub fn dragon_parts(&self, uid: u64) -> Vec<Part> {
         self.dragon_ext_of(uid).map(|d| d.parts.clone()).unwrap_or_default()

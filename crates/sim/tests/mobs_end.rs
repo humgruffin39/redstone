@@ -5,9 +5,10 @@
 use rdk_core::data::{GameData, StateId};
 use rdk_core::nbt::from_snbt;
 use rdk_core::{BlockState, Dir, Pos};
+use rdk_sim::mob::equipment::damage_value;
 use rdk_sim::mob::kinds::{DragonPhase, progress_aabb};
 use rdk_sim::world::Stack;
-use rdk_sim::{EntityKind, MobOptions, Pickup, PlayerOptions, Rules, Sim, SpawnReason};
+use rdk_sim::{EntityKind, MobOptions, Pickup, PlayerOptions, Rules, Sim, Slot, SpawnReason};
 use std::sync::{Arc, OnceLock};
 
 fn data() -> Arc<GameData> {
@@ -627,4 +628,89 @@ fn a_search_misses_a_huge_slime_in_a_far_section() {
         t.sim.run(1);
         assert_eq!(t.health(slime) < before, hit, "standing at {x}");
     }
+}
+
+/// Puts a player holding `item` `off` blocks out from the middle of part `k`, on the side away
+/// from the dragon, looking at it.
+fn facing_part(t: &mut T, dragon: u64, k: usize, off: f64, item: &str) -> u64 {
+    let (b, _) = part(t, dragon, k);
+    let mid = [(b[0] + b[3]) / 2.0, (b[1] + b[4]) / 2.0, (b[2] + b[5]) / 2.0];
+    let at = t.pos(dragon);
+    let out = [mid[0] - at[0], mid[2] - at[2]];
+    let len = out[0].hypot(out[1]);
+    let out = out.map(|c| c / len);
+    let main_hand = Some(t.sim.held(item));
+    let feet = [mid[0] + out[0] * off, mid[1] - 1.62, mid[2] + out[1] * off];
+    let p = t.sim.add_player(feet, &PlayerOptions { main_hand, creative: true, ..Default::default() });
+    // It looks along `-out`: `(-sin(yaw), cos(yaw))`.
+    t.sim.set_player_rotation(p, out[0].atan2(-out[1]).to_degrees() as f32, 0.0);
+    p
+}
+
+fn sitting_dragon(t: &mut T) -> u64 {
+    let d = t.summon("ender_dragon", [0.5, 20.0, 0.5]);
+    t.sim.dragon_set_phase(d, DragonPhase::SittingScanning);
+    t.sim.run(2);
+    d
+}
+
+/// `ProjectileUtil.getHitEntitiesAlong` finds the parts: a thrust of 1 and iron's 2 at the head,
+/// which takes it in full, though the dragon itself cannot be hit.
+#[test]
+fn a_spear_thrusts_at_the_dragon_s_head() {
+    let mut t = T::new();
+    let d = sitting_dragon(&mut t);
+    let p = facing_part(&mut t, d, 0, 3.0, "iron_spear");
+    t.sim.run(1);
+    t.sim.living_by_id_mut(p).unwrap().player.as_mut().unwrap().attack_strength_ticker = 100;
+    let before = t.health(d);
+    assert!(t.sim.player_stab(p));
+    assert_eq!(before - t.health(d), 3.0);
+}
+
+/// `FishingHook.setHookedEntity` takes a part, which it follows at `getY(0.8)` and holds even
+/// when the dragon is gone, as an `EnderDragonPart` is never removed.
+#[test]
+fn a_bobber_hooks_a_part_of_the_dragon() {
+    let mut t = T::new();
+    let d = sitting_dragon(&mut t);
+    let p = facing_part(&mut t, d, 0, 4.0, "fishing_rod");
+    t.sim.player_use_item(p, Slot::MainHand);
+    t.sim.run(12);
+    let (bobber, hook) = t.sim.fishing_hook(p).expect("a bobber");
+    let hooked = hook.hooked().expect("a part");
+    let on = |t: &T| {
+        let part = t.sim.dragon_parts(d).into_iter().find(|q| q.id == hooked).expect("one of its parts");
+        [part.pos[0], part.pos[1] + part.height as f64 * 0.8, part.pos[2]]
+    };
+    assert_eq!(t.pos(bobber), on(&t));
+    t.sim.living_by_id_mut(d).unwrap().health = 0.0;
+    let mut last = on(&t);
+    for _ in 0..300 {
+        t.sim.run(1);
+        if !t.alive(d) {
+            break;
+        }
+        last = on(&t);
+    }
+    assert!(!t.alive(d));
+    t.sim.run(5);
+    assert_eq!(t.sim.fishing_hook(p).expect("the bobber").1.hooked(), Some(hooked));
+    let at = t.pos(bobber);
+    assert!((0..3).all(|k| (at[k] - last[k]).abs() < 0.2), "{at:?} {last:?}");
+}
+
+/// `FishingHook.retrieve`: 5 damage to the rod for a part, as for any entity but an item.
+#[test]
+fn reeling_in_a_part_wears_the_rod() {
+    let mut t = T::new();
+    let d = sitting_dragon(&mut t);
+    let p = facing_part(&mut t, d, 0, 4.0, "fishing_rod");
+    t.sim.living_by_id_mut(p).unwrap().player.as_mut().unwrap().creative = false;
+    t.sim.player_use_item(p, Slot::MainHand);
+    t.sim.run(12);
+    assert!(t.sim.fishing_hook(p).expect("a bobber").1.hooked().is_some());
+    t.sim.player_use_item(p, Slot::MainHand);
+    let rod = t.sim.living_by_id(p).unwrap().item(Slot::MainHand).cloned().unwrap();
+    assert_eq!(damage_value(&rod), 5);
 }
