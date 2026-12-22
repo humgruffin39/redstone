@@ -199,8 +199,14 @@ pub struct ItemInfo {
     /// numbers or the context providers they name, which depend on the furnace kind.
     pub cooking_fuel_component: Option<Value>,
     /// The item's own components the simulator reads, as the codec writes them, by id:
-    /// `minecraft:blocks_attacks`, `minecraft:weapon` and `minecraft:attribute_modifiers`.
+    /// `minecraft:blocks_attacks`, `minecraft:weapon`, `minecraft:attribute_modifiers`,
+    /// `minecraft:repairable`, `minecraft:provides_banner_patterns`, `minecraft:dye`,
+    /// `minecraft:provides_trim_material` and `minecraft:writable_book_content`. See
+    /// [`GameData::has_component_defaults`].
     pub components: Map<String, Value>,
+    /// What a plain stack of it is called (`getHoverName`), in the server's English; `None` in
+    /// data dumped before it was.
+    pub name: Option<String>,
     /// The value of its `ENCHANTABLE` component, 0 for items without one (and in data dumped
     /// before it was).
     pub enchantable: i32,
@@ -423,7 +429,7 @@ struct RawData {
 
 /// One item as dumped: `[id, max_stack, block, fuel, fits_in_containers, tags, dispense,
 /// remainder, compost, resists, brewing_fuel, max_damage, cooking_fuel, enchantable,
-/// cooking_fuel_component, components]`; data dumped before the later fields existed lacks them.
+/// cooking_fuel_component, components, name]`; data dumped before the later fields existed lacks them.
 #[derive(Deserialize)]
 struct RawItem(
     String,
@@ -442,6 +448,7 @@ struct RawItem(
     #[serde(default)] i32,
     #[serde(default)] Value,
     #[serde(default)] Map<String, Value>,
+    #[serde(default)] Option<String>,
 );
 
 /// One state as dumped: `[values, flags, push, support, colour, light, weak, strong, analog, fluid, cover,
@@ -580,7 +587,7 @@ impl GameData {
         let items: Vec<ItemInfo> = raw
             .items
             .into_iter()
-            .map(|RawItem(id, max_stack, block, fuel, fits_in_containers, tags, dispense, remainder, compost, resists, brewing_fuel, max_damage, cooking_fuel, enchantable, cooking_fuel_component, components)| ItemInfo {
+            .map(|RawItem(id, max_stack, block, fuel, fits_in_containers, tags, dispense, remainder, compost, resists, brewing_fuel, max_damage, cooking_fuel, enchantable, cooking_fuel_component, components, name)| ItemInfo {
                 id,
                 max_stack,
                 block: (!block.is_empty()).then_some(block),
@@ -596,6 +603,7 @@ impl GameData {
                 cooking_fuel,
                 cooking_fuel_component: Some(cooking_fuel_component).filter(|v| !v.is_null()),
                 components,
+                name,
                 enchantable,
             })
             .collect();
@@ -671,6 +679,11 @@ impl GameData {
     /// `minecraft:instrument`, in the tag's order; empty when the data lacks it.
     pub fn registry_tag(&self, registry: &str, tag: &str) -> &[String] {
         self.registry_tags.get(registry).and_then(|t| t.get(tag.trim_start_matches('#'))).map_or(&[], Vec::as_slice)
+    }
+
+    /// Whether the items' own `key` components were dumped: no item has one in data from before.
+    pub fn has_component_defaults(&self, key: &str) -> bool {
+        self.items.iter().any(|i| i.components.contains_key(key))
     }
 
     pub fn item(&self, id: &str) -> Option<&ItemInfo> {
@@ -764,9 +777,13 @@ mod tests {
         assert!(d.registry_tag("minecraft:instrument", "#minecraft:goat_horns").is_empty());
         assert!(d.sulfur_cube_archetypes.is_empty());
         assert!(d.structures.is_empty());
+        assert_eq!(d.items[0].name, None);
+        assert!(!d.has_component_defaults("minecraft:repairable"));
 
         let new = r##"{"mods": [], "redstone_experiments": false, "blocks": [],
-            "items": [["minecraft:book", 64, "", false, true, [], "", "", null, [], null, 0, null, 1]],
+            "items": [["minecraft:book", 64, "", false, true, [], "", "", null, [], null, 0, null, 1],
+                ["minecraft:mace", 1, "", false, true, [], "", "", null, [], null, 500, null, 15, null,
+                    {"minecraft:repairable": {"items": "minecraft:breeze_rod"}}, "Mace"]],
             "enchantments": [["minecraft:mending", {"anvil_cost": 4, "description": {"translate": "enchantment.minecraft.mending"},
                 "max_cost": {"base": 75, "per_level_above_first": 25}, "max_level": 1,
                 "min_cost": {"base": 25, "per_level_above_first": 25}, "slots": ["any"],
@@ -782,6 +799,8 @@ mod tests {
         let ids: Vec<&str> = d.sulfur_cube_archetypes.iter().map(|(id, _)| id.as_str()).collect();
         assert_eq!(ids, ["minecraft:sticky", "minecraft:light"]);
         assert_eq!(d.structures[0].1["type"], "minecraft:fortress");
+        assert_eq!(d.item("minecraft:mace").unwrap().name.as_deref(), Some("Mace"));
+        assert!(d.has_component_defaults("minecraft:repairable") && !d.has_component_defaults("minecraft:dye"));
         assert_eq!(d.enchantments.get("minecraft:mending").unwrap().weight, 2);
         assert_eq!(d.enchantments.tag("minecraft:treasure"), ["minecraft:mending"]);
         assert!(d.enchantments.providers.contains_key("minecraft:enderman_loot_drop"));

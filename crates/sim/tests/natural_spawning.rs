@@ -26,33 +26,36 @@ fn load() -> GameData {
     GameData::from_json(&text).expect("game data")
 }
 
-/// Game data with one biome, `minecraft:test`, whose `natural_mob_spawns` are `spawns` and
-/// `costs`, and with the game rules `on` true and the other spawning rules false.
+/// [`made_data`], kept between tests.
 fn data(spawns: Value, costs: Value, on: &[&str]) -> Arc<GameData> {
     static MADE: Mutex<BTreeMap<String, Arc<GameData>>> = Mutex::new(BTreeMap::new());
     let key = format!("{spawns} {costs} {on:?}");
     let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
     made.entry(key)
-        .or_insert_with(|| {
-            let mut d = load();
-            let settings = json!({ "spawns_by_category": spawns, "spawn_costs": costs });
-            d.biomes.insert(
-                "minecraft:test".into(),
-                json!({
-                    "has_precipitation": false,
-                    "temperature": 0.8,
-                    "attributes": {
-                        "minecraft:gameplay/natural_mob_spawns": { "modifier": "overlay", "argument": settings },
-                    },
-                }),
-            );
-            d.registry_tags.insert("minecraft:worldgen/biome".into(), Default::default());
-            for rule in ["spawn_mobs", "spawn_monsters", "spawn_phantoms", "spawn_patrols", "spawn_wandering_traders"] {
-                d.settings.game_rules.insert(rule.into(), on.contains(&rule).to_string());
-            }
-            Arc::new(d)
-        })
+        .or_insert_with(|| Arc::new(made_data(spawns, costs, on)))
         .clone()
+}
+
+/// Game data with one biome, `minecraft:test`, whose `natural_mob_spawns` are `spawns` and
+/// `costs`, and with the game rules `on` true and the other spawning rules false.
+fn made_data(spawns: Value, costs: Value, on: &[&str]) -> GameData {
+    let mut d = load();
+    let settings = json!({ "spawns_by_category": spawns, "spawn_costs": costs });
+    d.biomes.insert(
+        "minecraft:test".into(),
+        json!({
+            "has_precipitation": false,
+            "temperature": 0.8,
+            "attributes": {
+                "minecraft:gameplay/natural_mob_spawns": { "modifier": "overlay", "argument": settings },
+            },
+        }),
+    );
+    d.registry_tags.insert("minecraft:worldgen/biome".into(), Default::default());
+    for rule in ["spawn_mobs", "spawn_monsters", "spawn_phantoms", "spawn_patrols", "spawn_wandering_traders"] {
+        d.settings.game_rules.insert(rule.into(), on.contains(&rule).to_string());
+    }
+    d
 }
 
 /// A world on [`data`] with natural spawning on, `tweak` changing its rules, and the clock at
@@ -334,6 +337,29 @@ fn outposts_and_ancient_cities_override_the_biome() {
     assert_eq!(kinds("minecraft:pillager_outpost"), ["minecraft:pillager"]);
     assert!(kinds("minecraft:ancient_city").is_empty());
     assert_eq!(kinds("minecraft:igloo"), ["minecraft:creeper"]);
+}
+
+/// The structures of the game data, once dumped, say what they override and whether their box is
+/// grown, in place of the simulator's own table.
+#[test]
+fn dumped_structures_say_what_spawns_in_them() {
+    let kinds = |structure: Value| {
+        let mut d = made_data(json!({ "monster": one("minecraft:creeper", 4) }), json!({}), MONSTERS);
+        d.structures = vec![("minecraft:pillager_outpost".into(), structure)];
+        let mut s = world_with(Arc::new(d), MIDNIGHT, 2, |_| {});
+        fill(&mut s, (36, FLOOR, -12), (59, FLOOR, 11), "stone");
+        s.add_generated_structure("pillager_outpost", vec![Area::new(Pos::new(48, FLOOR, 0), Pos::new(48, FLOOR, 0))]);
+        player(&mut s, 0.5, 0.5);
+        for _ in 0..60 {
+            s.tick();
+        }
+        mobs(&s).into_iter().map(|m| m.1).collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>()
+    };
+    let monster = json!({ "monster": { "bounding_box": "full", "spawns": one("minecraft:skeleton", 1) } });
+    assert_eq!(kinds(json!({ "spawn_overrides": monster, "terrain_adaptation": "beard_thin" })), ["minecraft:skeleton"]);
+    // Not grown, its box is the one block of its piece.
+    assert!(kinds(json!({ "spawn_overrides": monster })).contains(&"minecraft:creeper".to_string()));
+    assert_eq!(kinds(json!({ "spawn_overrides": {}, "terrain_adaptation": "bury" })), ["minecraft:creeper"]);
 }
 
 /// Without the biome in the game data nothing spawns, and a note says why; each note is made

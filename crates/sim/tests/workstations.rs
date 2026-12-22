@@ -11,26 +11,35 @@ use std::sync::{Arc, OnceLock};
 const AT: Pos = Pos::new(0, 1, 0);
 
 fn sim() -> Sim {
+    sim_with(data().clone())
+}
+
+fn data() -> &'static Arc<GameData> {
     static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    let data = DATA.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        // The bench mod does not dump these recipes and patterns yet; the game's own data files have them.
-        let recipes = r##""recipes":[
-            {"id": "minecraft:stone_slab_from_stone_stonecutting", "type": "minecraft:stonecutting",
-             "ingredient": "minecraft:stone", "result": {"id": "minecraft:stone_slab", "count": 2}},
-            {"id": "minecraft:stone_stairs_from_stone_stonecutting", "type": "minecraft:stonecutting",
-             "ingredient": "minecraft:stone", "result": {"id": "minecraft:stone_stairs"}},
-            {"id": "minecraft:netherite_sword_smithing", "type": "minecraft:smithing_transform",
-             "template": "minecraft:netherite_upgrade_smithing_template", "base": "minecraft:diamond_sword",
-             "addition": "#minecraft:netherite_tool_materials", "result": {"id": "minecraft:netherite_sword"}},"##;
-        let tags = r##""registry_tags":{"minecraft:banner_pattern": {
-            "minecraft:no_item_required": ["minecraft:square_bottom_left", "minecraft:stripe_bottom"],
-            "minecraft:pattern_item/creeper": ["minecraft:creeper"]},"##;
-        let text = text.replacen("\"recipes\":[", recipes, 1).replacen("\"registry_tags\":{", tags, 1);
-        Arc::new(GameData::from_json(&text).expect("game data"))
-    });
-    let mut rules = Rules::detect(data);
+    DATA.get_or_init(|| Arc::new(read()))
+}
+
+fn read() -> GameData {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+    let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
+    // The bench mod does not dump these recipes and patterns yet; the game's own data files have them.
+    let recipes = r##""recipes":[
+        {"id": "minecraft:stone_slab_from_stone_stonecutting", "type": "minecraft:stonecutting",
+         "ingredient": "minecraft:stone", "result": {"id": "minecraft:stone_slab", "count": 2}},
+        {"id": "minecraft:stone_stairs_from_stone_stonecutting", "type": "minecraft:stonecutting",
+         "ingredient": "minecraft:stone", "result": {"id": "minecraft:stone_stairs"}},
+        {"id": "minecraft:netherite_sword_smithing", "type": "minecraft:smithing_transform",
+         "template": "minecraft:netherite_upgrade_smithing_template", "base": "minecraft:diamond_sword",
+         "addition": "#minecraft:netherite_tool_materials", "result": {"id": "minecraft:netherite_sword"}},"##;
+    let tags = r##""registry_tags":{"minecraft:banner_pattern": {
+        "minecraft:no_item_required": ["minecraft:square_bottom_left", "minecraft:stripe_bottom"],
+        "minecraft:pattern_item/creeper": ["minecraft:creeper"]},"##;
+    let text = text.replacen("\"recipes\":[", recipes, 1).replacen("\"registry_tags\":{", tags, 1);
+    GameData::from_json(&text).expect("game data")
+}
+
+fn sim_with(data: Arc<GameData>) -> Sim {
+    let mut rules = Rules::detect(&data);
     rules.random_tick_speed = 0;
     let mut sim = Sim::new(data.clone(), rules);
     sim.seed(1);
@@ -438,4 +447,78 @@ fn a_copied_map_result_is_a_new_map() {
     assert_eq!((copy.count, sim.map_data(&copy).unwrap().scale), (64, 1));
     assert_eq!(sim.map_data(&map).unwrap().scale, 0);
     assert!(!copy.components.unwrap().contains("post_processing"));
+}
+
+/// Game data with these components and names of its items, as the bench mod dumps them.
+fn dumped(own: &[(&str, &str, serde_json::Value)], names: &[(&str, &str)]) -> Arc<GameData> {
+    let mut d = read();
+    for it in &mut d.items {
+        let id = it.id.trim_start_matches("minecraft:");
+        for (_, key, v) in own.iter().filter(|(item, ..)| *item == id) {
+            it.components.insert(format!("minecraft:{key}"), v.clone());
+        }
+        it.name = names.iter().find(|(item, _)| *item == id).map(|(_, n)| n.to_string());
+    }
+    Arc::new(d)
+}
+
+/// `AnvilMenu.createResult`: a name equal to `getHoverName` changes nothing and costs nothing;
+/// without the names in the game data that is only noted.
+#[test]
+fn an_items_own_name_is_no_new_name() {
+    let noted = |sim: &Sim| sim.notes().iter().any(|n| n.what.contains("item's own"));
+    for (d, want) in [(dumped(&[], &[("diamond_sword", "Diamond Sword")]), 0), (data().clone(), 1)] {
+        let mut sim = sim_with(d);
+        let p = open(&mut sim, "anvil", true, &[("diamond_sword", 1)]);
+        sim.player_click(p, 30, 0, Input::QuickMove);
+        assert!(sim.player_rename_item(p, "Diamond Sword"));
+        assert_eq!((at(&sim, p, 2).1, noted(&sim)), (want, want == 1));
+        assert!(sim.player_rename_item(p, "diamond sword"));
+        assert_eq!(at(&sim, p, 2).1, 1);
+    }
+}
+
+/// `REPAIRABLE`, `DYE` and `PROVIDES_BANNER_PATTERNS` of the items as dumped are taken as they
+/// are, and an item without one has none.
+#[test]
+fn dumped_components_say_what_repairs_dyes_and_patterns() {
+    let own = [
+        ("diamond_sword", "repairable", serde_json::json!({ "items": "minecraft:stick" })),
+        ("red_dye", "dye", serde_json::json!("lime")),
+        ("creeper_banner_pattern", "provides_banner_patterns", serde_json::json!("#minecraft:no_item_required")),
+    ];
+    let d = dumped(&own, &[]);
+    for (with, item, repairs) in [("stick", "diamond_sword", true), ("diamond", "diamond_sword", false), ("iron_ingot", "iron_sword", false)] {
+        let mut sim = sim_with(d.clone());
+        let p = open(&mut sim, "anvil", true, &[("stone", 1), (with, 1)]);
+        give(&mut sim, p, 0, item, 1, r#"{"minecraft:damage":200}"#);
+        sim.player_click(p, 30, 0, Input::QuickMove);
+        sim.player_click(p, 31, 0, Input::QuickMove);
+        assert_eq!(at(&sim, p, 2).1 == 1, repairs, "{with} on {item}");
+    }
+    let mut sim = sim_with(d);
+    let p = open(&mut sim, "loom", false, &[("white_banner", 1), ("red_dye", 1), ("creeper_banner_pattern", 1), ("blue_dye", 1)]);
+    for n in [31, 32, 33] {
+        sim.player_click(p, n, 0, Input::QuickMove);
+    }
+    assert!(sim.player_menu_button(p, 1));
+    let made = components(&sim, p, 3);
+    assert!(made.contains("stripe_bottom") && made.contains("lime"), "{made}");
+    sim.player_click(p, 1, 0, Input::QuickMove);
+    sim.player_click(p, 34, 0, Input::QuickMove);
+    assert_eq!(at(&sim, p, 1).1, 0, "a dye without the component does not go in");
+}
+
+#[test]
+fn missing_recipes_are_noted() {
+    let mut old = read();
+    old.recipes.retain(|r| !r.id.contains("stonecutting") && !r.id.contains("smithing"));
+    let old = Arc::new(old);
+    for block in ["stonecutter", "smithing_table"] {
+        for (d, missing) in [(data().clone(), false), (old.clone(), true)] {
+            let mut sim = sim_with(d);
+            open(&mut sim, block, false, &[]);
+            assert_eq!(sim.notes().iter().any(|n| n.what.contains("recipes, so nothing is made")), missing, "{block}");
+        }
+    }
 }

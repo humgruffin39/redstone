@@ -101,6 +101,7 @@ final class Registry {
             it.add(enchantable == null ? 0 : enchantable.value());
             it.add(cookingFuelComponent(stack));
             it.add(defaultComponents(stack));
+            it.add(stack.getHoverName().getString());
             items.add(it);
         }
         o.add("items", items);
@@ -779,7 +780,8 @@ final class Registry {
     /**
      * The item's own components the simulator reads as the codec writes them, by id: its
      * {@code BLOCKS_ATTACKS} (how it blocks), {@code WEAPON} (what a hit with it wears and how
-     * long it keeps a shield down) and {@code ATTRIBUTE_MODIFIERS} when it has any.
+     * long it keeps a shield down), {@code ATTRIBUTE_MODIFIERS} when it has any, and what
+     * anvils, looms, smithing tables and books ask for.
      */
     private static JsonObject defaultComponents(ItemStack stack) {
         JsonObject out = new JsonObject();
@@ -796,7 +798,20 @@ final class Registry {
         if (modifiers != null && !modifiers.modifiers().isEmpty()) {
             DataComponents.ATTRIBUTE_MODIFIERS.codecOrThrow().encodeStart(ops, modifiers).result().ifPresent(j -> out.add("minecraft:attribute_modifiers", j));
         }
+        addComponent(out, ops, stack, DataComponents.REPAIRABLE);
+        addComponent(out, ops, stack, DataComponents.PROVIDES_BANNER_PATTERNS);
+        addComponent(out, ops, stack, DataComponents.DYE);
+        addComponent(out, ops, stack, DataComponents.PROVIDES_TRIM_MATERIAL);
+        addComponent(out, ops, stack, DataComponents.WRITABLE_BOOK_CONTENT);
         return out;
+    }
+
+    private static <T> void addComponent(JsonObject out, com.mojang.serialization.DynamicOps<JsonElement> ops, ItemStack stack, net.minecraft.core.component.DataComponentType<T> type) {
+        T value = stack.get(type);
+        if (value != null) {
+            type.codecOrThrow().encodeStart(ops, value).result()
+                .ifPresent(j -> out.add(BuiltInRegistries.DATA_COMPONENT_TYPE.getKey(type).toString(), j));
+        }
     }
 
     private static JsonElement cookingFuel(ItemStack stack) {

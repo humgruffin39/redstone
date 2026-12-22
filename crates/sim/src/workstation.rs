@@ -170,6 +170,7 @@ impl Sim {
     fn valid_repair_item(&self, st: &Stack, with: &Stack) -> bool {
         match self.item_component(st, "minecraft:repairable") {
             Some(v) => v.get("items").is_some_and(|items| self.stack_is(with, items)),
+            None if self.p.data.has_component_defaults("minecraft:repairable") => false,
             None => repair_tag(&st.item).is_some_and(|t| self.stack_is(with, &Value::from(t))),
         }
     }
@@ -186,6 +187,11 @@ impl Sim {
         if let Some(p) = self.player_state(i) {
             let seed = p.enchantment_seed;
             self.bench_menu(i).seed = seed;
+        }
+        match self.menu(i).map(|m| m.kind) {
+            Some(Kind::Smithing) => self.note_no_recipes(i, "smithing_"),
+            Some(Kind::Stonecutter) => self.note_no_recipes(i, "stonecutting"),
+            _ => {}
         }
     }
 
@@ -392,11 +398,11 @@ impl Sim {
         let own_name = custom_name.clone().or_else(|| book_title(&input));
         match name {
             Some(name) if own_name.as_ref() != Some(&name) => {
-                if own_name.is_none() {
-                    self.note_own_name(i, &input, &name);
+                let same = own_name.is_none() && self.is_own_name(i, &input, &name);
+                if !same {
+                    naming = 1;
+                    set_component(&mut result, CUSTOM_NAME, Nbt::String(name));
                 }
-                naming = 1;
-                set_component(&mut result, CUSTOM_NAME, Nbt::String(name));
             }
             None if custom_name.is_some() => {
                 naming = 1;
@@ -501,12 +507,33 @@ impl Sim {
         Some(price)
     }
 
-    /// The game compares a new name with the item's translated one, which the simulator lacks.
-    fn note_own_name(&mut self, i: usize, st: &Stack, name: &str) {
+    /// Whether `name` is what a stack without a custom name is called (`getHoverName`). Noted
+    /// where the simulator cannot tell: game data without the names, and the items named after
+    /// their components (`Item.getName`: potions, tipped arrows, heads, shields and compasses).
+    fn is_own_name(&mut self, i: usize, st: &Stack, name: &str) -> bool {
+        if let Some(own) = component(st, "minecraft:item_name") {
+            return text(&own) == name;
+        }
+        let named_after = ["potion_contents", "profile", "base_color", "lodestone_tracker"];
+        let plain = !named_after.iter().any(|k| component(st, &format!("minecraft:{k}")).is_some());
+        let own = self.p.data.item(&st.item).and_then(|it| it.name.as_deref()).filter(|_| plain);
+        if let Some(own) = own {
+            return own == name;
+        }
         let id = st.item.split(':').next_back().unwrap_or("").replace('_', " ");
-        if id.eq_ignore_ascii_case(name) {
+        if !plain || id.eq_ignore_ascii_case(name) {
             let at = self.entities[i].block_pos();
-            self.note(at, "an anvil may take this name for the item's own, which the game data does not have");
+            self.note(at, "an anvil may take this name for the item's own, which the simulator cannot tell");
+        }
+        false
+    }
+
+    /// Notes game data dumped without the recipes of the kind a menu makes things by.
+    fn note_no_recipes(&mut self, i: usize, kind: &str) {
+        let has = |r: &rdk_core::recipes::Recipe| matches!(&r.kind, RecipeKind::Special(ty, _) if ty.starts_with(kind));
+        if !self.p.data.recipes.iter().any(has) {
+            let at = self.entities[i].block_pos();
+            self.note(at, format!("the game data has no {} recipes, so nothing is made", kind.trim_end_matches('_')));
         }
     }
 
@@ -805,16 +832,19 @@ impl Sim {
     fn dye_of(&self, st: &Stack) -> Option<String> {
         match self.item_component(st, "minecraft:dye") {
             Some(Value::String(color)) => Some(color),
+            _ if self.p.data.has_component_defaults("minecraft:dye") => None,
             _ => st.item.strip_prefix("minecraft:")?.strip_suffix("_dye").map(str::to_string),
         }
     }
 
     /// The `PROVIDES_BANNER_PATTERNS` component: a tag, by default the one named after the item.
     fn patterns_of(&self, st: &Stack) -> Option<Value> {
-        self.item_component(st, "minecraft:provides_banner_patterns").or_else(|| {
-            let name = st.item.strip_prefix("minecraft:")?.strip_suffix("_banner_pattern")?;
-            Some(Value::from(format!("#minecraft:pattern_item/{name}")))
-        })
+        let own = self.item_component(st, "minecraft:provides_banner_patterns");
+        if own.is_some() || self.p.data.has_component_defaults("minecraft:provides_banner_patterns") {
+            return own;
+        }
+        let name = st.item.strip_prefix("minecraft:")?.strip_suffix("_banner_pattern")?;
+        Some(Value::from(format!("#minecraft:pattern_item/{name}")))
     }
 
     /// `LoomMenu.slotsChanged`.

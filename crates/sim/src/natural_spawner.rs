@@ -219,7 +219,20 @@ fn fortress_enemies() -> Arc<Vec<SpawnerData>> {
     ])))
 }
 
-/// `Structure.spawnOverrides` as `Structures.bootstrap` registers them.
+/// `Structure.spawnOverrides` and what `adjustBoundingBox` adds, from the game data's structure
+/// (`Structure.DIRECT_CODEC`).
+fn dumped_structure(v: &Value) -> (BTreeMap<MobCategory, (BoxType, Arc<Vec<SpawnerData>>)>, i32) {
+    let overrides = v.get("spawn_overrides").and_then(Value::as_object).into_iter().flatten().filter_map(|(name, o)| {
+        let category = MobCategory::SPAWNING.into_iter().chain([MobCategory::Misc]).find(|c| c.name() == name)?;
+        let full = o.get("bounding_box").and_then(Value::as_str) == Some("full");
+        Some((category, (if full { BoxType::Full } else { BoxType::Piece }, Arc::new(spawner_list(o.get("spawns")?)))))
+    });
+    let shapes = v.get("terrain_adaptation").and_then(Value::as_str).is_some_and(|t| t != "none");
+    (overrides.collect(), if shapes { 12 } else { 0 })
+}
+
+/// `Structure.spawnOverrides` as `Structures.bootstrap` registers them, for game data without the
+/// structures.
 fn spawn_overrides(id: &str) -> BTreeMap<MobCategory, (BoxType, Arc<Vec<SpawnerData>>)> {
     let list = |v: Value| Arc::new(spawner_list(&v));
     let one = |id: &str| list(json!([{ "type": id, "count": 1, "weight": 1 }]));
@@ -383,10 +396,10 @@ impl Sim {
         let Some(&first) = pieces.first() else { return false };
         let id = format!("minecraft:{}", id.trim_start_matches("minecraft:"));
         let all = pieces.iter().skip(1).fold(first, |a, b| a.union(b));
-        let m = bounds_margin(&id);
+        let dumped = self.p.data.structures.iter().find(|(s, _)| *s == id).map(|(_, v)| dumped_structure(v));
+        let (overrides, m) = dumped.unwrap_or_else(|| (spawn_overrides(&id), bounds_margin(&id)));
         let m = Pos::new(m, m, m);
         let bounds = Area::new(all.min - m, all.max + m);
-        let overrides = spawn_overrides(&id);
         self.natural.structures.push(Structure { id, pieces, bounds, overrides });
         true
     }
