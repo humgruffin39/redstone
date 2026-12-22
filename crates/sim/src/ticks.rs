@@ -40,9 +40,9 @@ struct Container {
 
 /// `SavedTick`.
 #[derive(Clone, Copy)]
-struct SavedTick {
-    pos: Pos,
-    block: u32,
+pub(crate) struct SavedTick {
+    pub(crate) pos: Pos,
+    pub(crate) block: u32,
     delay: i64,
     priority: i8,
     cause: crate::causes::Ctx,
@@ -262,25 +262,38 @@ impl Ticks {
         self.chunks.retain(|_, c| !c.set.is_empty());
     }
 
-    /// `LevelChunkTicks.pack`: chunk `c` is saved at `now`, its ticks by how long they have left.
-    pub(crate) fn unload(&mut self, c: (i32, i32), now: u64) {
-        self.next.remove(c);
-        let Some(c) = self.chunks.get_mut(&c) else { return };
-        let mut ticks: Vec<_> = std::mem::take(&mut c.queue).into_iter().collect();
+    /// `LevelChunkTicks.pack`: the ticks of chunk `c` as they are saved at `now`, by how long they
+    /// have left.
+    pub(crate) fn pack(&self, c: (i32, i32), now: u64) -> Vec<SavedTick> {
+        let Some(c) = self.chunks.get(&c) else { return Vec::new() };
+        let mut ticks: Vec<_> = c.queue.iter().collect();
         ticks.sort_by_key(|(k, _)| (k.2, k.3));
-        c.pending.extend(ticks.into_iter().map(|((trigger, priority, ..), (pos, block, cause))| SavedTick {
+        let left = ticks.into_iter().map(|(&(trigger, priority, ..), &(pos, block, cause))| SavedTick {
             pos,
             block,
             delay: trigger as i64 - now as i64,
             priority,
             cause,
-        }));
+        });
+        c.pending.iter().copied().chain(left).collect()
     }
 
-    /// [`Ticks::unload`] for every chunk.
+    /// Chunk `c` is read again with the ticks `saved`, which wait for [`Ticks::unpack`].
+    pub(crate) fn read(&mut self, c: (i32, i32), saved: Vec<SavedTick>) {
+        self.next.remove(c);
+        if saved.is_empty() {
+            self.chunks.remove(&c);
+            return;
+        }
+        let set = saved.iter().map(|t| (t.pos, t.block)).collect();
+        self.chunks.insert(c, Container { queue: BTreeMap::new(), set, pending: saved });
+    }
+
+    /// Every chunk is saved at `now` and read again.
     pub(crate) fn unload_all(&mut self, now: u64) {
         for c in self.chunks.keys().copied().collect::<Vec<_>>() {
-            self.unload(c, now);
+            let saved = self.pack(c, now);
+            self.read(c, saved);
         }
     }
 

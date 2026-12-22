@@ -597,6 +597,14 @@ impl Sim {
         self.hearts.get_mut(&be).expect("a heart")
     }
 
+    /// `setChanged` of the heart `be`.
+    fn heart_changed(&mut self, be: u64) {
+        let at = self.bes.map.iter().find(|(_, b)| b.uid == be).map(|(p, _)| *p);
+        if let Some(p) = at {
+            self.block_entity_changed(p);
+        }
+    }
+
     /// `getCreakingProtector`: the creaking, once found again by its id if need be; one not
     /// found within 30 ticks of losing it is forgotten.
     fn heart_protector(&mut self, be: u64) -> Option<usize> {
@@ -608,6 +616,7 @@ impl Sim {
             let h = self.heart(be);
             h.creaking = Some((uid, false));
             h.ticks_existed = 0;
+            self.heart_changed(be);
         }
         match self.index_of(uid).filter(|&j| is_creaking(self, j)) {
             Some(j) => {
@@ -618,6 +627,7 @@ impl Sim {
                 let h = self.heart(be);
                 if h.ticks_existed >= 30 {
                     h.creaking = None;
+                    self.heart_changed(be);
                 }
                 None
             }
@@ -734,6 +744,7 @@ impl Sim {
         set_transient(self, g, pos);
         let uid = self.entities[g].uid;
         self.heart(be).creaking = Some((uid, true));
+        self.heart_changed(be);
         // RANDOM: `creaking.makeSound(CREAKING_SPAWN)`: a voice pitch.
         self.voice_pitch(g);
     }
@@ -868,6 +879,7 @@ impl Sim {
             }
         }
         self.heart(be).creaking = None;
+        self.heart_changed(be);
     }
 
     /// Whether the creaking with id `uid` may move, is active, and the heart it is bound to.
@@ -901,6 +913,7 @@ impl Sim {
         let Some(be) = self.heart_be(home) else { return false };
         set_transient(self, i, home);
         self.heart(be).creaking = Some((uid, true));
+        self.heart_changed(be);
         true
     }
 }

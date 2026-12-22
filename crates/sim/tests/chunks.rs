@@ -343,8 +343,123 @@ fn riders_and_block_entities_come_back() {
     s.run(1);
     let after = hopper(&s);
     let (Some(Nbt::Int(before)), Some(Nbt::Int(after))) = (before, after) else { panic!("no cooldown") };
-    // It ticked twice, then not for the ticks its chunk was not running.
-    assert_eq!((before, after), (5, 4));
+    // The first tick saved the chunk before the hopper ran. Cooling down marks nothing, so the
+    // chunk is not saved again.
+    assert_eq!((before, after), (7, 6));
+}
+
+/// A repeater in chunk (1, 0) whose input is across the edge, in chunk (0, 0), and which begins
+/// to turn on; both chunks then unload and come back. Whether it turned on in the end.
+fn repeater_across_the_edge(input: [&str; 2], also: Option<&str>) -> (bool, Sim) {
+    let mut s = sim_with(ChunkRules { forced: vec![(0, 0), (1, 0)], ..Default::default() });
+    s.load_chunks();
+    let p = Pos::new(16, 1, 8);
+    for x in 14..=17 {
+        put(&mut s, Pos::new(x, 0, 8), "stone");
+    }
+    put(&mut s, p, "repeater[facing=west,delay=4]");
+    put(&mut s, p + Pos::new(-1, 0, 0), input[0]);
+    s.run(2);
+    let on = id(&s, input[1]);
+    s.set(p + Pos::new(-1, 0, 0), on);
+    if let Some(block) = also {
+        let block = id(&s, block);
+        s.set(p + Pos::new(8, 0, 0), block);
+    }
+    s.run(3);
+    assert_eq!(s.scheduled().len(), 1);
+    for c in [(0, 0), (1, 0)] {
+        s.set_chunk_forced(c, false);
+    }
+    s.run(3);
+    assert_eq!((s.chunk_status(1, 0), s.scheduled().len()), (FullStatus::Inaccessible, 0));
+    for c in [(0, 0), (1, 0)] {
+        s.set_chunk_forced(c, true);
+    }
+    s.run(20);
+    (seen(&s, p).contains("powered=true"), s)
+}
+
+const LEVER: [&str; 2] = ["lever[face=floor,facing=east]", "lever[face=floor,facing=east,powered=true]"];
+
+/// `ChunkMap.save` writes only chunks that `tryMarkSaved`, and scheduling a tick marks none: the
+/// lever's chunk is saved with the lever on, the repeater's is not saved with its tick.
+#[test]
+fn a_tick_scheduled_from_the_next_chunk_is_lost_when_nothing_marks_its_own() {
+    let (on, s) = repeater_across_the_edge(LEVER, None);
+    assert!(!on && seen(&s, Pos::new(15, 1, 8)).contains("powered=true"));
+    assert!(s.notes().iter().any(|n| n.what.contains("this scheduled tick is lost")), "{:?}", s.notes());
+}
+
+/// `LevelChunk.setBlockState` marks the chunk, and so does light that changes in it
+/// (`ChunkHolder.sectionLightChanged`): a block of redstone shades the block beside it.
+#[test]
+fn a_chunk_marked_by_a_block_or_by_light_is_saved_with_its_ticks() {
+    assert!(repeater_across_the_edge(LEVER, Some("stone")).0);
+    assert!(repeater_across_the_edge(["air", "redstone_block"], None).0);
+}
+
+/// A hopper with a cooldown of 1000 ticks, as it comes back after its chunk ran `ticks` ticks,
+/// was marked once in the fifth, and unloaded.
+fn cooldown_after(ticks: u64, autosave_in: u32) -> i32 {
+    let mut s = sim_with(ChunkRules { forced: vec![(0, 0)], autosave_in, ..Default::default() });
+    s.load_chunks();
+    let p = mid(0);
+    put(&mut s, p, "hopper[facing=down]");
+    s.load_block_entity(p, from_snbt("{TransferCooldown:1000}").unwrap());
+    s.run(4);
+    put(&mut s, p + Pos::new(0, 5, 0), "stone");
+    s.run(ticks - 4);
+    s.set_chunk_forced((0, 0), false);
+    s.run(3);
+    assert_eq!(s.chunk_status(0, 0), FullStatus::Inaccessible);
+    match s.block_entity_data(p) {
+        Some(Nbt::Compound(m)) => match m.get("TransferCooldown") {
+            Some(Nbt::Int(n)) => *n,
+            _ => panic!("no cooldown"),
+        },
+        _ => panic!("no hopper"),
+    }
+}
+
+/// `saveChunksEagerly` saves a marked chunk again ten seconds after the last time, and
+/// `MinecraftServer.autoSave` all that are marked, whenever they were saved.
+#[test]
+fn a_marked_chunk_is_saved_after_ten_seconds_or_with_all_others() {
+    // Unloaded with its mark, it is saved as it is.
+    assert_eq!(cooldown_after(100, 6000), 900);
+    // The 201st tick saves it before its block entities run.
+    assert_eq!(cooldown_after(210, 6000), 800);
+    // The tenth tick ends with the server saving all.
+    assert_eq!(cooldown_after(100, 10), 990);
+}
+
+/// With `load_delay`, what is asked for comes that many ticks later, and a portal's ticket does
+/// not run out before its chunk is there (`TicketStorage.canTicketExpire`).
+#[test]
+fn chunks_that_take_ticks_to_load_come_later() {
+    let ticks_until_back = |load_delay: u32| {
+        let mut s = sim_with(ChunkRules { forced: vec![(0, 0)], load_delay, ..Default::default() });
+        s.load_chunks();
+        put(&mut s, mid(0), "stone");
+        let uid = item(&mut s, mid(0));
+        s.run(1);
+        s.set_chunk_forced((0, 0), false);
+        s.run(5);
+        assert_eq!(age(&s, uid), None);
+        s.set_chunk_forced((0, 0), true);
+        (1..20).find(|_| {
+            s.run(1);
+            age(&s, uid).is_some()
+        })
+    };
+    assert_eq!((ticks_until_back(0), ticks_until_back(3)), (Some(1), Some(4)));
+    let mut s = sim_with(ChunkRules { load_delay: 5, ..Default::default() });
+    s.place_portal_ticket(mid(4));
+    s.run(305);
+    assert_eq!(s.chunk_status(4, 0), FullStatus::EntityTicking);
+    s.run(1);
+    assert_eq!(s.chunk_status(4, 0), FullStatus::Inaccessible);
 }
 
 /// `TicketStorage.packTickets`: a server started again has the forced chunks and what a portal's

@@ -168,6 +168,7 @@ impl Sim {
         let found = self.loot_table_seeded(&id, &params, seed).into_iter().next();
         let tag = found.filter(|s| s.count > 0).map(|s| crate::held::stack_to_nbt(&s));
         self.set_be_tag(pos, "item", tag);
+        self.block_entity_changed(pos);
     }
 
     /// `BrushableBlockEntity.checkReset`, from the block's scheduled tick: 40 ticks after the

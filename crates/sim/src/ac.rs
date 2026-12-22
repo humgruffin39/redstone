@@ -572,6 +572,7 @@ impl Sim {
             return false;
         }
         self.world.set(pos, new);
+        self.mark_unsaved(pos);
         self.count_change(pos, state, new, true);
         self.count_send(pos);
         let id = self.change_node(pos, state, new);

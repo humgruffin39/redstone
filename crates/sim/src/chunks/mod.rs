@@ -8,11 +8,27 @@
 //!   random ticks in those that tick entities, and natural spawning near players;
 //! - reading a block of a chunk that is not loaded loads it, for two ticks at least, and it stays
 //!   where nothing in it runs; what asks first whether the chunk is there does nothing;
-//! - a chunk no ticket reaches is saved and read again when one does: what the game does not save
-//!   is lost, and its scheduled ticks wait for as long as they had left.
+//! - a chunk no ticket reaches is unloaded and read again when one does: what the game does not
+//!   save is lost, and its scheduled ticks wait for as long as they had left.
 //!
-//! What the game does on other threads is done here before the next tick begins, and there is
-//! always time to unload. Chunks far from the edge act as if they were always there.
+//! # What is saved
+//!
+//! A chunk is saved only while it is marked: once it was read, when a block or a block entity in
+//! it changes (`BlockEntity.setChanged`), and when light changes in it. Scheduling or running a
+//! tick marks nothing, nor does a hopper that cools down or a comparator that turns its output.
+//! A chunk that is unloaded without a mark comes back with the scheduled ticks and block entities
+//! it had when it was saved last. A marked chunk is saved at the end of a tick's chunk phase, but
+//! ten seconds after the last time at the soonest, and each time the server saves all.
+//!
+//! Entities are saved apart from their chunk, whenever it is unloaded. Block events are never
+//! saved: they stay in the level, and wait for the chunk.
+//!
+//! # What is assumed
+//!
+//! What the game does on other threads is done here before the next tick begins, or
+//! [`ChunkRules::load_delay`] ticks later; there is always time to unload and to save, and ten
+//! seconds are 200 ticks. That sections of a chunk beside one that loads get light of their own,
+//! which marks it, is left out.
 //!
 //! [`Rules::chunks`]: crate::Rules::chunks
 
@@ -27,6 +43,7 @@ pub use ticket::TicketType;
 use crate::Sim;
 use crate::entity::{Entity, EntityKind};
 use crate::projectile::Throwable;
+use crate::ticks::SavedTick;
 use crate::world::FxMap;
 use rdk_core::Pos;
 use rdk_core::data::StateId;
@@ -47,11 +64,22 @@ pub struct ChunkRules {
     pub simulation_distance: i32,
     /// The chunks force-loaded from the start, as `/forceload` leaves them.
     pub forced: Vec<(i32, i32)>,
+    /// How many ticks other threads take to read a chunk or its entities from the disk. What
+    /// needs a block at once does not wait for them.
+    pub load_delay: u32,
+    /// How many ticks go by before the server saves all chunks for the first time.
+    pub autosave_in: u32,
 }
 
 impl Default for ChunkRules {
     fn default() -> ChunkRules {
-        ChunkRules { view_distance: 10, simulation_distance: 10, forced: Vec::new() }
+        ChunkRules {
+            view_distance: 10,
+            simulation_distance: 10,
+            forced: Vec::new(),
+            load_delay: 0,
+            autosave_in: state::AUTOSAVE_INTERVAL,
+        }
     }
 }
 
@@ -70,14 +98,24 @@ pub enum FullStatus {
 /// How many ticks a level runs its entities and block entities for once nothing keeps it active.
 const EMPTY_TICKS: u32 = 300;
 
+/// What `SerializableChunkData` holds of a chunk but its blocks: a chunk whose blocks changed is
+/// always saved.
+#[derive(Clone)]
+struct Saved {
+    block_entities: Vec<(Pos, Nbt)>,
+    ticks: Vec<SavedTick>,
+    fluid_ticks: Vec<SavedTick>,
+    inhabited: i64,
+}
+
 /// The chunks of one level.
 #[derive(Clone)]
 pub(crate) struct Chunks {
     /// Whether chunks that are not loaded do not run.
     pub(crate) on: bool,
     state: RefCell<State>,
-    /// The chunk read last, whose `unknown` ticket is as new as it can be.
-    last: Cell<Option<Chunk>>,
+    /// `ServerChunkCache.lastChunk`: the chunks read last, which take no new ticket.
+    last: Cell<[Option<Chunk>; 4]>,
     /// `entityTickList`.
     tick_list: Vec<u64>,
     /// How many times a chunk had changed its visibility when `tick_list` was last brought up to
@@ -87,6 +125,8 @@ pub(crate) struct Chunks {
     /// then those saved.
     hidden: BTreeMap<Chunk, Vec<Entity>>,
     saved: FxMap<Chunk, Vec<Nbt>>,
+    /// The loaded chunks as they were saved last.
+    files: FxMap<Chunk, Saved>,
     /// `getLastSectionPos` of the players that load chunks.
     players: BTreeMap<u64, Chunk>,
     /// `ThrownEnderpearl.ticketTimer`.
@@ -116,11 +156,12 @@ impl Chunks {
         Chunks {
             on,
             state: RefCell::new(state),
-            last: Cell::new(None),
+            last: Cell::new([None; 4]),
             tick_list: Vec::new(),
             seen: 0,
             hidden: BTreeMap::new(),
             saved: FxMap::default(),
+            files: FxMap::default(),
             players: BTreeMap::new(),
             pearls: FxMap::default(),
             empty_time: 0,
@@ -161,6 +202,16 @@ impl Chunks {
     /// `LevelReader.hasChunk`.
     pub(crate) fn has(&self, c: Chunk) -> bool {
         !self.on || self.state.borrow().has_chunk(c)
+    }
+
+    /// `ServerChunkCache.getChunkNow`: whether the chunk is there without waiting for it.
+    pub(crate) fn now(&self, c: Chunk) -> bool {
+        !self.on || self.state.borrow().chunk_now(c)
+    }
+
+    /// Lets chunk `c` be read without loading it.
+    fn hold(&self, c: Chunk) {
+        self.last.set([Some(c), None, None, None]);
     }
 
     /// Whether the level runs its entities, block entities and dragon fight.
@@ -245,6 +296,7 @@ impl Sim {
     pub(crate) fn chunk_loaded(&self, pos: Pos) -> bool {
         let (x, z) = chunk_of(pos);
         self.chunk_status(x, z) == FullStatus::EntityTicking
+            && self.chunks.now((x, z))
             && (!self.chunks.on || self.chunks.state.borrow().entities_loaded((x, z)))
     }
 
@@ -257,7 +309,7 @@ impl Sim {
     pub(crate) fn adjacent_chunks_ticking(&self, pos: Pos) -> bool {
         let (x, z) = chunk_of(pos);
         let around = (x - 1..=x + 1).flat_map(|x| (z - 1..=z + 1).map(move |z| (x, z)));
-        !self.chunks.on || around.into_iter().all(|c| self.chunks.has(c) && self.chunks.state.borrow().in_block_ticking_range(c))
+        !self.chunks.on || around.into_iter().all(|c| self.chunks.now(c) && self.chunks.state.borrow().in_block_ticking_range(c))
     }
 
     /// `LevelReader.hasChunksAt`, by the blocks at two corners.
@@ -275,21 +327,38 @@ impl Sim {
     /// `Level.getChunkAt` of the chunk at `pos`: loads it if it is not, and keeps it a while.
     pub(crate) fn touch_chunk(&self, pos: Pos) {
         let c = chunk_of(pos);
-        if self.chunks.last.get() == Some(c) || !self.in_bounds(pos) {
+        let last = self.chunks.last.get();
+        if last.contains(&Some(c)) || !self.in_bounds(pos) {
             return;
         }
-        self.chunks.state.borrow_mut().load(c);
-        self.chunks.last.set(Some(c));
+        let changed = self.chunks.state.borrow_mut().load(c);
+        let [a, b, d, _] = if changed { [None; 4] } else { last };
+        self.chunks.last.set([Some(c), a, b, d]);
+    }
+
+    /// `ChunkAccess.markUnsaved` of the chunk at `pos`.
+    pub(crate) fn mark_unsaved(&mut self, pos: Pos) {
+        if self.chunks.on {
+            self.chunks.state.get_mut().mark(chunk_of(pos));
+        }
     }
 
     /// Does what the server does between two ticks: chunks follow their tickets.
     pub fn settle_chunks(&mut self) {
+        self.settle_chunks_in(false);
+    }
+
+    fn settle_chunks_in(&mut self, hurry: bool) {
         if !self.chunks.on {
             return;
         }
+        for c in self.light_changes() {
+            self.chunks.state.get_mut().light_changed(c);
+        }
         self.track_players();
-        self.chunks.last.set(None);
-        self.chunks.state.get_mut().settle();
+        if self.chunks.state.get_mut().settle(hurry) {
+            self.chunks.last.set([None; 4]);
+        }
         self.note_chunk_timing();
         self.flush_chunks();
         self.sync_entities();
@@ -301,43 +370,116 @@ impl Sim {
     /// [`Rules::chunks`]: crate::Rules::chunks
     pub fn load_chunks(&mut self) {
         self.each_level(|s| {
-            s.settle_chunks();
-            s.tick_entity_manager();
+            s.settle_chunks_in(true);
+            s.tick_entity_manager(true);
         });
     }
 
     /// The head of `ServerChunkCache.tick`: tickets run out, and what they kept stops.
     pub(crate) fn tick_tickets(&mut self) {
-        self.chunks.last.set(None);
         let state = self.chunks.state.get_mut();
         state.purge();
         if self.chunks.on {
-            state.run_updates();
+            if state.run_updates() {
+                self.chunks.last.set([None; 4]);
+            }
             self.note_chunk_timing();
             self.flush_chunks();
             self.sync_entities();
         }
     }
 
-    /// `ChunkMap.tick`: chunks past the last level are saved and go.
+    /// `ChunkMap.tick`: chunks past the last level go, those that are marked are saved first, and
+    /// some of the others that are marked are saved too.
     pub(crate) fn unload_chunks(&mut self) {
         if !self.chunks.on {
             return;
         }
-        self.chunks.last.set(None);
-        for c in self.chunks.state.get_mut().drop_chunks() {
-            // Saving reads the chunk without loading it again.
-            self.chunks.last.set(Some(c));
-            // Block entities as they are after being saved and read: what is not saved is as new.
-            let list = self.save_block_entities(c);
-            for &(p, _) in &list {
-                self.bes.remove(p);
+        self.flush_chunks();
+        for (c, unsaved) in self.chunks.state.get_mut().drop_chunks() {
+            self.chunks.hold(c);
+            let now = self.pack_chunk(c);
+            let file = self.chunks.files.remove(&c).filter(|_| !unsaved);
+            if let Some(file) = &file {
+                self.note_reverted(&now, file);
             }
-            self.read_block_entities(list);
-            self.ticks.unload(c, self.time);
-            self.fluid_ticks.unload(c, self.time);
+            self.read_chunk(c, file.unwrap_or(now));
         }
-        self.chunks.last.set(None);
+        let eager = self.chunks.state.get_mut().eager_saves();
+        self.save_chunks(eager);
+        self.chunks.last.set([None; 4]);
+    }
+
+    /// The end of a server tick, which now and then saves every chunk that is marked.
+    pub(crate) fn end_chunk_tick(&mut self) {
+        if self.chunks.on {
+            let last = self.chunks.last.get();
+            let all = self.chunks.state.get_mut().end_tick();
+            self.save_chunks(all);
+            self.chunks.last.set(last);
+        }
+    }
+
+    fn save_chunks(&mut self, chunks: Vec<Chunk>) {
+        for c in chunks {
+            self.chunks.hold(c);
+            let file = self.pack_chunk(c);
+            self.chunks.files.insert(c, file);
+        }
+    }
+
+    /// `SerializableChunkData.copyOf`.
+    fn pack_chunk(&self, c: Chunk) -> Saved {
+        Saved {
+            block_entities: self.save_block_entities(c),
+            ticks: self.ticks.pack(c, self.time),
+            fluid_ticks: self.fluid_ticks.pack(c, self.time),
+            inhabited: self.inhabited_time(c.0, c.1),
+        }
+    }
+
+    /// `SerializableChunkData.read`: block entities have what is saved of them, and nothing runs
+    /// yet.
+    fn read_chunk(&mut self, c: Chunk, saved: Saved) {
+        for p in self.bes.in_chunk(c.0, c.1) {
+            self.bes.remove(p);
+        }
+        self.read_block_entities(saved.block_entities);
+        self.ticks.read(c, saved.ticks);
+        self.fluid_ticks.read(c, saved.fluid_ticks);
+        self.inhabited.insert(c, saved.inhabited);
+    }
+
+    /// Notes what a chunk loses that goes as it is `now` and comes back from `file`.
+    fn note_reverted(&mut self, now: &Saved, file: &Saved) {
+        let without = |a: &[SavedTick], b: &[SavedTick]| {
+            a.iter().find(|t| !b.iter().any(|o| (o.pos, o.block) == (t.pos, t.block))).map(|t| t.pos)
+        };
+        let lost = without(&now.ticks, &file.ticks).or(without(&now.fluid_ticks, &file.fluid_ticks));
+        if let Some(p) = lost {
+            self.note(
+                p,
+                "its chunk was unloaded unsaved, as nothing marked it changed: this scheduled tick is lost. When a \
+                 chunk is saved depends on the server's clock",
+            );
+        }
+        let again = without(&file.ticks, &now.ticks).or(without(&file.fluid_ticks, &now.fluid_ticks));
+        if let Some(p) = again {
+            self.note(
+                p,
+                "its chunk was unloaded unsaved, as nothing marked it changed: this scheduled tick, which has run, \
+                 comes back. When a chunk is saved depends on the server's clock",
+            );
+        }
+        let tag = |p: Pos| file.block_entities.iter().find(|(q, _)| *q == p).map(|(_, t)| t);
+        let changed = now.block_entities.iter().find(|(p, t)| tag(*p) != Some(t)).map(|(p, _)| *p);
+        if let Some(p) = changed {
+            self.note(
+                p,
+                "its chunk was unloaded unsaved, as nothing marked it changed: this block entity goes back to what \
+                 was saved last. When a chunk is saved depends on the server's clock",
+            );
+        }
     }
 
     /// Notes what the game decides by how fast its other threads are.
@@ -347,8 +489,8 @@ impl Sim {
         }
         self.note(
             Pos::default(),
-            "chunks load and unload here before the next tick begins; in the game that takes as many ticks as its \
-             other threads need",
+            "chunks load here before the next tick begins, or as many ticks later as `load_delay` says; in the game \
+             that takes as long as its other threads need",
         );
         if self.p.data.has_mod("moonrise") {
             self.note(
@@ -517,11 +659,12 @@ impl Sim {
 
     /// `PersistentEntitySectionManager.tick`: the entities asked for arrive, and those of chunks
     /// that are not loaded are saved.
-    pub(crate) fn tick_entity_manager(&mut self) {
+    /// All of them arrive if `hurry`.
+    pub(crate) fn tick_entity_manager(&mut self, hurry: bool) {
         if !self.chunks.on {
             return;
         }
-        for c in std::mem::take(&mut self.chunks.state.get_mut().inbox) {
+        for c in self.chunks.state.get_mut().arrived(hurry) {
             for tag in self.chunks.saved.remove(&c).unwrap_or_default() {
                 self.load_entity(&tag, None);
             }
@@ -555,7 +698,7 @@ impl Sim {
 
     /// Saves the hidden entities of chunk `c` and takes them out of memory.
     fn store_entities(&mut self, c: Chunk) {
-        self.chunks.last.set(Some(c));
+        self.chunks.hold(c);
         let from = self.entities.len();
         let group = self.chunks.hidden.remove(&c).unwrap_or_default();
         self.entities.extend(group);
@@ -586,22 +729,32 @@ impl Sim {
         if !tags.is_empty() {
             self.chunks.saved.entry(c).or_default().extend(tags);
         }
-        self.chunks.last.set(None);
+        self.chunks.last.set([None; 4]);
     }
 
     /// The server stops: everything is where a save finds it, and until [`Sim::reopen_chunks`]
-    /// all of it can be reached.
+    /// all of it can be reached. Loaded chunks that are not marked are as they were saved last;
+    /// where every chunk is loaded, all are saved as they are.
     pub(crate) fn close_chunks(&mut self) {
         let chunks = &mut self.chunks;
         chunks.reopens = std::mem::replace(&mut chunks.on, false);
-        chunks.last.set(None);
+        chunks.last.set([None; 4]);
+        let mut files = std::mem::take(&mut chunks.files);
+        let old = if chunks.reopens { chunks.state.get_mut().unmarked() } else { Vec::new() };
         chunks.tick_list.clear();
         chunks.seen = 0;
         chunks.players.clear();
         chunks.pearls.clear();
         chunks.empty_time = 0;
         self.entities.extend(std::mem::take(&mut chunks.hidden).into_values().flatten());
-        if chunks.reopens {
+        for c in old {
+            if let Some(file) = files.remove(&c) {
+                let now = self.pack_chunk(c);
+                self.note_reverted(&now, &file);
+                self.read_chunk(c, file);
+            }
+        }
+        if self.chunks.reopens {
             self.ticks.unload_all(self.time);
             self.fluid_ticks.unload_all(self.time);
         }
@@ -627,11 +780,11 @@ impl Sim {
         for p in self.bes.ticking() {
             self.bes.stop(p);
         }
-        self.settle_chunks();
+        self.settle_chunks_in(true);
         for c in self.chunks.hidden.keys().copied().collect::<Vec<_>>() {
             self.store_entities(c);
         }
-        self.tick_entity_manager();
+        self.tick_entity_manager(true);
     }
 
     /// How many entities chunks that are not loaded hold.

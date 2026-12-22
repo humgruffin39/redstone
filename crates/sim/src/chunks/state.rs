@@ -2,7 +2,12 @@
 //! and loading states `PersistentEntitySectionManager` keeps for each chunk.
 //!
 //! The game loads and promotes chunks on other threads. Here a load that is waited for is done at
-//! once, and everything else is done before the next tick begins ([`State::settle`]).
+//! once, and everything else is done between two ticks ([`State::settle`]): before the next one,
+//! or as many ticks later as `ChunkRules::load_delay` says.
+//!
+//! A chunk is saved only while it is marked as changed. Besides when it is unloaded, that is at
+//! most every ten seconds for each chunk ([`State::eager_saves`]), and when the server saves all
+//! of them ([`State::autosave`]).
 
 use super::graph::{Graph, Levels};
 use super::table::{Chunk, Table};
@@ -19,6 +24,15 @@ const SPAWN_DISTANCE: i32 = 8;
 
 /// How far `playerTicketManager` counts.
 const VIEW_DISTANCE: i32 = 32;
+
+/// `EAGER_CHUNK_SAVE_COOLDOWN_IN_MILLIS`, at 20 ticks a second.
+const SAVE_COOLDOWN: u64 = 200;
+
+/// `CHUNK_SAVED_EAGERLY_PER_TICK`.
+const SAVES_PER_TICK: usize = 20;
+
+/// `MinecraftServer.computeNextAutosaveInterval` at 20 ticks a second.
+pub(super) const AUTOSAVE_INTERVAL: u32 = 6000;
 
 /// `Visibility`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -70,6 +84,50 @@ struct Holder {
     /// Whether its block entities and scheduled ticks are in the level, as they stay until it
     /// is unloaded.
     registered: bool,
+    /// Listed in `State::promoting`: `isReadyForSaving` is false meanwhile.
+    promoting: bool,
+    /// The tick a chunk that is not in memory has been read by.
+    due: u64,
+    /// `ChunkAccess.isUnsaved`.
+    unsaved: bool,
+    /// `wasAccessibleSinceLastSave`.
+    accessible: bool,
+    /// `nextChunkSaveTime`, in ticks.
+    next_save: u64,
+}
+
+impl Holder {
+    fn new(level: i32) -> Holder {
+        Holder {
+            level,
+            old: MAX_LEVEL + 1,
+            queued: false,
+            full: false,
+            ticking: false,
+            registered: false,
+            promoting: false,
+            due: 0,
+            unsaved: false,
+            accessible: false,
+            next_save: 0,
+        }
+    }
+
+    /// `ChunkHolder.isReadyForSaving`, with the chunk there.
+    fn ready(&self) -> bool {
+        self.registered && (self.level >= FULL || !self.promoting)
+    }
+
+    /// `ChunkMap.saveChunkIfNeeded`: whether the chunk is to be saved now, which it then counts as.
+    fn save(&mut self, now: u64) -> bool {
+        if !self.accessible || !self.ready() || !self.unsaved || now < self.next_save {
+            return false;
+        }
+        self.unsaved = false;
+        self.accessible = status_of(self.level) >= FullStatus::Full;
+        self.next_save = now + SAVE_COOLDOWN;
+        true
+    }
 }
 
 #[derive(Clone)]
@@ -103,10 +161,18 @@ pub(super) struct State {
     changes: u64,
     /// `chunkLoadStatuses`.
     pub(super) entity_loads: FxMap<Chunk, EntityLoad>,
-    /// `loadingInbox`.
-    pub(super) inbox: Vec<Chunk>,
+    /// `loadingInbox`, each chunk with the tick its entities have been read by.
+    inbox: Vec<(Chunk, u64)>,
     /// `chunksToUnload`.
     pub(super) to_unload: BTreeSet<Chunk>,
+    /// `chunksToEagerlySave`.
+    eager: Vec<Chunk>,
+    /// Ticks since the server started.
+    now: u64,
+    /// `ChunkRules::load_delay`.
+    delay: u64,
+    /// `MinecraftServer.ticksUntilAutosave`.
+    autosave_in: u32,
 }
 
 /// A `FixedPlayerDistanceChunkTracker`: how far each chunk is from a player, up to `most`.
@@ -201,8 +267,7 @@ impl Levels for Loading<'_> {
         if self.level(c) == level {
             return;
         }
-        let new = Holder { level, old: MAX_LEVEL + 1, queued: false, full: false, ticking: false, registered: false };
-        let h = self.holders.entry(c).or_insert(new);
+        let h = self.holders.entry(c).or_insert_with(|| Holder::new(level));
         h.level = level;
         if level > MAX_LEVEL {
             self.to_drop.insert(c);
@@ -255,6 +320,10 @@ impl State {
             entity_loads: FxMap::default(),
             inbox: Vec::new(),
             to_unload: BTreeSet::new(),
+            eager: Vec::new(),
+            now: 0,
+            delay: rules.load_delay as u64,
+            autosave_in: rules.autosave_in,
         }
     }
 
@@ -263,7 +332,8 @@ impl State {
         let rules = ChunkRules {
             view_distance: self.view_distance,
             simulation_distance: self.simulation_distance,
-            forced: Vec::new(),
+            load_delay: self.delay as u32,
+            ..ChunkRules::default()
         };
         let saved = self.tickets.saved();
         *self = State::new(&rules, on);
@@ -307,11 +377,12 @@ impl State {
         removed
     }
 
-    /// `TicketStorage.purgeStaleTickets`. A chunk being loaded would hold a ticket's time; none
-    /// is while a tick runs.
+    /// `TicketStorage.purgeStaleTickets`.
     pub(super) fn purge(&mut self) {
         let mut moved = Vec::new();
-        self.tickets.purge(&mut moved);
+        let holders = &self.holders;
+        let ready = |c| holders.get(&c).is_none_or(|h| !h.promoting || h.ready());
+        self.tickets.purge(ready, &mut moved);
         self.tell(moved);
     }
 
@@ -379,8 +450,14 @@ impl State {
         h.old = h.level;
         h.full &= new >= FullStatus::Full;
         h.ticking &= new >= FullStatus::BlockTicking;
+        h.accessible |= new >= FullStatus::Full;
+        if old < FullStatus::Full && new >= FullStatus::Full {
+            h.due = if h.registered { self.now } else { self.now + self.delay };
+        }
         if new > old {
-            self.promoting.push(c);
+            if !std::mem::replace(&mut h.promoting, true) {
+                self.promoting.push(c);
+            }
         } else if new < old {
             self.set_visibility(c, Visibility::of(new));
         }
@@ -403,21 +480,61 @@ impl State {
     pub(super) fn request_entities(&mut self, c: Chunk) {
         if let std::collections::hash_map::Entry::Vacant(e) = self.entity_loads.entry(c) {
             e.insert(EntityLoad::Pending);
-            self.inbox.push(c);
+            self.inbox.push((c, self.now + self.delay));
         }
     }
 
-    /// `ChunkStatusTasks.full`.
+    /// `processPendingLoads`: the chunks whose entities have been read, or all of them if `hurry`.
+    pub(super) fn arrived(&mut self, hurry: bool) -> Vec<Chunk> {
+        let (now, late) = std::mem::take(&mut self.inbox).into_iter().partition(|(_, due)| hurry || *due <= self.now);
+        self.inbox = late;
+        let now: Vec<(Chunk, u64)> = now;
+        now.into_iter().map(|(c, _)| c).collect()
+    }
+
+    /// `ChunkStatusTasks.full`. Reading a chunk marks it, so it is saved again soon.
     fn make_full(&mut self, c: Chunk) {
         let Some(h) = self.holders.get_mut(&c).filter(|h| h.level <= FULL) else { return };
         h.full = true;
         if !std::mem::replace(&mut h.registered, true) {
+            h.unsaved = true;
             self.events.push(Event::Registered(c));
+            self.save_eagerly(c);
         }
     }
 
-    /// What the server does between two ticks, until there is no more to do.
-    pub(super) fn settle(&mut self) {
+    /// `prepareTickingChunk` and `prepareEntityTickingChunk`: chunk `c` gets as far as its level
+    /// and the chunks around it let it. Whether it is as far as its level says.
+    fn promote(&mut self, c: Chunk) -> bool {
+        let Some(h) = self.holders.get(&c) else { return true };
+        let want = status_of(h.level);
+        if want < FullStatus::Full {
+            return true;
+        }
+        let around = |r: i32| {
+            let there = |x, z| self.holders.get(&(x, z)).is_some_and(|h| h.full);
+            (c.0 - r..=c.0 + r).all(|x| (c.1 - r..=c.1 + r).all(|z| there(x, z)))
+        };
+        let got = match want {
+            _ if !h.full => return false,
+            FullStatus::EntityTicking if around(2) => FullStatus::EntityTicking,
+            FullStatus::EntityTicking | FullStatus::BlockTicking if around(1) => FullStatus::BlockTicking,
+            _ => FullStatus::Full,
+        };
+        let h = self.holders.get_mut(&c).expect("just seen");
+        if got >= FullStatus::BlockTicking && !std::mem::replace(&mut h.ticking, true) {
+            self.events.push(Event::Unpacked(c));
+        }
+        if self.visibility(c) != Visibility::of(got) {
+            self.set_visibility(c, Visibility::of(got));
+        }
+        got == want
+    }
+
+    /// What the server does between two ticks, until there is no more to do; chunks still being
+    /// read are waited for if `hurry`. Whether any level changed.
+    pub(super) fn settle(&mut self, hurry: bool) -> bool {
+        let mut changed = false;
         loop {
             let mut any = self.run_updates();
             // `ThrottlingChunkTaskDispatcher` takes the nearest chunks first.
@@ -433,38 +550,104 @@ impl State {
             }
             let promoting = std::mem::take(&mut self.promoting);
             for &c in &promoting {
-                self.make_full(c);
+                if self.holders.get(&c).is_some_and(|h| hurry || h.due <= self.now) {
+                    self.make_full(c);
+                }
             }
             for c in promoting {
-                any = true;
-                let Some(h) = self.holders.get_mut(&c) else { continue };
-                let status = status_of(h.level);
-                if status >= FullStatus::BlockTicking && !std::mem::replace(&mut h.ticking, true) {
-                    self.events.push(Event::Unpacked(c));
-                }
-                if status >= FullStatus::Full && self.visibility(c) != Visibility::of(status) {
-                    self.set_visibility(c, Visibility::of(status));
+                if !self.promote(c) {
+                    self.promoting.push(c);
+                } else if let Some(h) = self.holders.get_mut(&c) {
+                    h.promoting = false;
                 }
             }
             if !any {
-                return;
+                return changed;
             }
+            changed = true;
         }
     }
 
-    /// `ServerChunkCache.getChunk` for a chunk that must be there: loaded now if it is not, and
-    /// kept until the second tick from now.
-    pub(super) fn load(&mut self, c: Chunk) {
-        self.add_ticket(c, TicketType::Unknown, FULL);
-        if !self.has_chunk(c) {
-            self.run_updates();
+    /// `setUnsavedListener`'s listener.
+    fn save_eagerly(&mut self, c: Chunk) {
+        if !self.eager.contains(&c) {
+            self.eager.push(c);
         }
+    }
+
+    /// `ChunkAccess.markUnsaved`.
+    pub(super) fn mark(&mut self, c: Chunk) {
+        if self.holders.get_mut(&c).is_some_and(|h| h.registered && !std::mem::replace(&mut h.unsaved, true)) {
+            self.save_eagerly(c);
+        }
+    }
+
+    /// `ChunkHolder.sectionLightChanged`, for a chunk that may be read up to `INITIALIZE_LIGHT`.
+    pub(super) fn light_changed(&mut self, c: Chunk) {
+        if self.holders.get(&c).is_some_and(|h| h.level <= FULL + 1) {
+            self.mark(c);
+        }
+    }
+
+    /// `ChunkMap.saveChunksEagerly`: the chunks to save now.
+    pub(super) fn eager_saves(&mut self) -> Vec<Chunk> {
+        let mut saved = Vec::new();
+        for c in std::mem::take(&mut self.eager) {
+            let h = self.holders.get_mut(&c);
+            if saved.len() == SAVES_PER_TICK {
+                self.eager.push(c);
+            } else if let Some(h) = h.filter(|h| h.unsaved) {
+                if h.save(self.now) { saved.push(c) } else { self.eager.push(c) }
+            }
+        }
+        saved
+    }
+
+    /// The end of `MinecraftServer.tickServer`, with `ChunkMap.saveAllChunks` when it is time: the
+    /// chunks to save now.
+    pub(super) fn end_tick(&mut self) -> Vec<Chunk> {
+        self.now += 1;
+        self.autosave_in = self.autosave_in.saturating_sub(1);
+        if self.autosave_in > 0 {
+            return Vec::new();
+        }
+        self.autosave_in = AUTOSAVE_INTERVAL;
+        self.run_updates();
+        let mut saved = Vec::new();
+        for (&c, h) in &mut self.holders {
+            h.next_save = 0;
+            if h.save(self.now) {
+                saved.push(c);
+            }
+        }
+        saved
+    }
+
+    /// The chunks a server that stops does not save: they are as they were saved last.
+    pub(super) fn unmarked(&self) -> Vec<Chunk> {
+        let mut all: Vec<Chunk> =
+            self.holders.iter().filter(|(_, h)| h.registered && !h.unsaved).map(|(c, _)| *c).collect();
+        all.sort_unstable();
+        all
+    }
+
+    /// `ServerChunkCache.getChunk` for a chunk that must be there: loaded now if it is not, and
+    /// kept until the second tick from now. Whether any level changed.
+    pub(super) fn load(&mut self, c: Chunk) -> bool {
+        self.add_ticket(c, TicketType::Unknown, FULL);
+        let changed = !self.has_chunk(c) && self.run_updates();
         self.make_full(c);
+        changed
     }
 
     /// `ServerChunkCache.hasChunk`.
     pub(super) fn has_chunk(&self, c: Chunk) -> bool {
         self.holders.get(&c).is_some_and(|h| h.level <= FULL)
+    }
+
+    /// `ServerChunkCache.getChunkNow`.
+    pub(super) fn chunk_now(&self, c: Chunk) -> bool {
+        self.holders.get(&c).is_some_and(|h| h.full)
     }
 
     /// `LevelChunk.getFullStatus`.
@@ -548,9 +731,10 @@ impl State {
     }
 
     /// `ChunkMap.processUnloads`: the chunks past the last level go; those whose block entities
-    /// and ticks are in the level.
-    pub(super) fn drop_chunks(&mut self) -> Vec<Chunk> {
+    /// and ticks are in the level, each with whether it is saved.
+    pub(super) fn drop_chunks(&mut self) -> Vec<(Chunk, bool)> {
         let gone = std::mem::take(&mut self.to_drop);
-        gone.into_iter().filter(|c| self.holders.remove(c).is_some_and(|h| h.registered)).collect()
+        let dropped = gone.into_iter().filter_map(|c| Some((c, self.holders.remove(&c)?)));
+        dropped.filter(|(_, h)| h.registered).map(|(c, h)| (c, h.unsaved)).collect()
     }
 }

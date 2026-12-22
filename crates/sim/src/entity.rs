@@ -1247,7 +1247,17 @@ impl Sim {
         self.entities[i].on_ground = on_ground;
         self.check_support(i, on_ground, went);
         let at = self.on_pos(i, 0.2f32 as f64);
-        self.check_fall_damage(i, went[1], self.get(at), at);
+        if !self.touching_unloaded_chunk(i) {
+            self.check_fall_damage(i, went[1], self.get(at), at);
+        }
+    }
+
+    /// `Entity.touchingUnloadedChunk`.
+    pub(crate) fn touching_unloaded_chunk(&self, i: usize) -> bool {
+        let b = self.entities[i].aabb();
+        let low = Pos::new((b[0] - 1.0).floor() as i32, 0, (b[2] - 1.0).floor() as i32);
+        let high = Pos::new((b[3] + 1.0).ceil() as i32, 0, (b[5] + 1.0).ceil() as i32);
+        !self.has_chunks_at(low, high)
     }
 
     /// `Entity.isInWater`: whether the last fluid update found it touching water. A falling
@@ -1514,8 +1524,9 @@ impl Sim {
             bx[1] = bx[1].max(boat[4]);
         }
         // `hasFluidAndLoaded`: nothing where a chunk of the box is not loaded.
-        let corner = |k: usize| Pos::new(cell(bx[k]), 0, cell(bx[k + 2]));
-        if !self.has_chunks_at(corner(0), corner(3)) {
+        let low = Pos::new(cell(bx[0]) - 1, 0, cell(bx[2]) - 1);
+        let high = Pos::new(bx[3].ceil() as i32, 0, bx[5].ceil() as i32);
+        if !self.has_chunks_at(low, high) {
             let e = &mut self.entities[i];
             (e.in_water, e.in_lava) = (0.0, 0.0);
             (e.eye_in_water, e.eye_in_lava, e.was_touching_water) = (false, false, false);

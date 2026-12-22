@@ -85,7 +85,9 @@ impl Sim {
         self.check_support(i, on_ground, moved);
         let on = self.on_pos(i, 0.2f32 as f64);
         let state = self.get(on);
-        self.check_fall_damage(i, moved[1], state, on);
+        if !self.touching_unloaded_chunk(i) {
+            self.check_fall_damage(i, moved[1], state, on);
+        }
         let Some(i) = self.index_of(uid).filter(|&i| self.is_living(i)) else { return went };
         if !went {
             return false;

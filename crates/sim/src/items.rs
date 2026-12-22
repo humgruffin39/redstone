@@ -353,6 +353,7 @@ impl Sim {
 
     /// `BlockEntity.setChanged` itself, past a beehive's own.
     pub(crate) fn block_entity_super_changed(&mut self, pos: Pos) {
+        self.mark_unsaved(pos);
         let s = self.get(pos);
         if !self.is_air(s) {
             self.update_neighbour_for_output_signal(pos, self.block(s));

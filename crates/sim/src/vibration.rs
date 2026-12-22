@@ -341,7 +341,7 @@ impl Sim {
             }
             let from = self.listener_position(i);
             let lp = containing(from);
-            if !in_sections(lp) || !self.has_chunk_at(lp) {
+            if !in_sections(lp) || !self.chunks.now((lp.x >> 4, lp.z >> 4)) {
                 continue;
             }
             let kind = self.mob_kind(i);
@@ -365,7 +365,7 @@ impl Sim {
             .listeners
             .iter()
             .copied()
-            .filter(|&p| in_sections(p) && self.has_chunk_at(p))
+            .filter(|&p| in_sections(p) && self.chunks.now((p.x >> 4, p.z >> 4)))
             .collect();
         for p in near {
             // `getPostableListenerPosition`.
@@ -645,10 +645,14 @@ impl Sim {
             l.current = Some(info);
             l.travel = info.distance.floor() as i32;
             l.candidate = None;
+            self.block_entity_changed(pos);
         }
+        let Some(l) = self.listening_mut(pos) else { return };
         let Some(cur) = l.current else { return };
         l.travel = (l.travel - 1).max(0);
-        if l.travel <= 0 {
+        if l.travel > 0 {
+            self.block_entity_changed(pos);
+        } else {
             // `receiveVibration` waits until the chunks around the listener tick.
             if !self.adjacent_chunks_ticking(pos) {
                 return;
@@ -659,6 +663,7 @@ impl Sim {
             self.receive_vibration(pos, origin, cur, distance);
             if let Some(l) = self.listening_mut(pos) {
                 l.current = None;
+                self.block_entity_changed(pos);
             }
         }
     }

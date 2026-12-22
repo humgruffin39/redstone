@@ -316,7 +316,7 @@ impl TransportItemsBetweenContainers {
         let mut closest = f32::MAX as f64;
         for z in cz - r..=cz + r {
             for x in cx - r..=cx + r {
-                if !sim.chunks.has((x, z)) {
+                if !sim.chunks.now((x, z)) {
                     continue;
                 }
                 for p in sim.bes.in_chunk(x, z) {

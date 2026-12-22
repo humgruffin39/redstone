@@ -207,7 +207,7 @@ impl Sim {
         }
         let e = &self.entities[i];
         let p = crate::path::containing(e.pos[0], e.pos[1] + e.eye_height() as f64, e.pos[2]);
-        self.light_magic_value(p)
+        if self.has_chunk_at(e.block_pos()) { self.light_magic_value(p) } else { 0.0 }
     }
 
     /// `isInLiquid`.

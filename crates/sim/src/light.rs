@@ -234,6 +234,8 @@ struct Storage {
     top: FxMap<(i32, i32), i32>,
     /// `currentLowestY`: the lowest section ever stored, which is also `top`'s default.
     lowest: i32,
+    /// `sectionsAffectedByLightUpdates`, by chunk, once somebody asks for them.
+    affected: Option<FxSet<(i32, i32)>>,
 }
 
 const HAS_DATA: u8 = 32;
@@ -248,6 +250,7 @@ impl Storage {
             to_remove: FxSet::default(),
             top: FxMap::default(),
             lowest: i32::MAX,
+            affected: None,
         }
     }
 
@@ -265,6 +268,11 @@ impl Storage {
     fn set(&mut self, p: Pos, level: i32) {
         if let Some(l) = self.layers.get_mut(&sec(p)) {
             l[idx(p)] = level as u8;
+            if let Some(affected) = &mut self.affected {
+                for x in (p.x - 1) >> 4..=(p.x + 1) >> 4 {
+                    affected.extend(((p.z - 1) >> 4..=(p.z + 1) >> 4).map(|z| (x, z)));
+                }
+            }
         }
     }
 
@@ -324,6 +332,9 @@ impl Storage {
             self.layers.insert(s, layer);
             if self.sky {
                 self.on_added(s);
+            }
+            if let Some(affected) = &mut self.affected {
+                affected.extend((s.0 - 1..=s.0 + 1).flat_map(|x| (s.2 - 1..=s.2 + 1).map(move |z| (x, z))));
             }
         }
     }
@@ -887,6 +898,23 @@ impl Sim {
     /// a tick. The light readers run it themselves.
     pub fn update_light(&self) {
         self.light.borrow_mut().update(&self.world);
+    }
+
+    /// Runs the light updates, and gives the chunks whose light they touched
+    /// (`LightChunkGetter.onLightUpdate`).
+    pub(crate) fn light_changes(&mut self) -> Vec<(i32, i32)> {
+        let light = self.light.get_mut();
+        for st in [&mut light.block.st, &mut light.sky.st] {
+            st.affected.get_or_insert_default();
+        }
+        light.update(&self.world);
+        let mut all: Vec<(i32, i32)> = Vec::new();
+        for st in [&mut light.block.st, &mut light.sky.st] {
+            all.extend(st.affected.replace(FxSet::default()).unwrap_or_default());
+        }
+        all.sort_unstable();
+        all.dedup();
+        all
     }
 
     /// Lights the changes logged so far if there are many, so the log stays small.

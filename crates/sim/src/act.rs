@@ -90,6 +90,7 @@ impl Sim {
         if old == state {
             return;
         }
+        self.mark_unsaved(pos);
         self.count_change(pos, old, state, false);
         self.path_types.get_mut().invalidate(pos);
         // `PoiManager.checkConsistencyWithBlocks` as the chunk loads: its points follow its blocks.
@@ -118,6 +119,7 @@ impl Sim {
         // `getInt` and `getFloat` take any number.
         let int = |v: Option<&Nbt>| v.and_then(crate::load::int).map(i64::from);
         let float_or = |k: &str, or: f32| get(k).and_then(crate::load::number).map_or(or, |n| n as f32);
+        self.mark_unsaved(pos);
         let Some(be) = self.bes.get(pos) else { return };
         let data = match &be.data {
             Data::Comparator { .. } => Data::Comparator { output: int(get("OutputSignal")).unwrap_or(0) as i32 },

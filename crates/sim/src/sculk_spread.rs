@@ -219,7 +219,7 @@ impl Sim {
 
     /// `ChargeCursor.update`.
     fn cursor_update(&mut self, c: &mut Cursor, origin: Pos) {
-        if c.charge <= 0 {
+        if c.charge <= 0 || !self.chunks.runs_block_events(origin) {
             return;
         }
         if c.update_delay > 0 {

@@ -100,6 +100,9 @@ impl Sim {
         if !self.in_bounds(pos) {
             return false;
         }
+        if self.chunks.on {
+            self.touch_chunk(pos);
+        }
         let before = self.world.get(pos);
         if before == state {
             return false;
@@ -177,6 +180,7 @@ impl Sim {
                 self.update_block_entity_ticker(pos, state);
             }
         }
+        self.mark_unsaved(pos);
         Some(old)
     }
 
@@ -672,6 +676,7 @@ impl Sim {
         self.phase = Phase::Entity;
         self.tick_players();
         self.each_level(|s| {
+            s.end_chunk_tick();
             s.settle_chunks();
             s.bound_light_log();
         });
@@ -745,7 +750,7 @@ impl Sim {
             self.tick_block_entities();
         }
         self.phase = Phase::Entity;
-        self.tick_entity_manager();
+        self.tick_entity_manager(false);
     }
 
     /// `Level.tickBlockEntities`.

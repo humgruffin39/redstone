@@ -133,14 +133,15 @@ impl TicketStorage {
     }
 
     /// `purgeStaleTickets`: a tick goes by for each ticket that runs out, and those past their
-    /// last go.
-    pub(crate) fn purge(&mut self, moved: &mut Vec<Moved>) {
+    /// last go. In a chunk that is not `ready`, only a ticket whose type can expire if unloaded
+    /// runs out.
+    pub(crate) fn purge(&mut self, ready: impl Fn(Chunk) -> bool, moved: &mut Vec<Moved>) {
         let chunks: Vec<Chunk> = self.tickets.iter().map(|(c, _)| c).collect();
         for chunk in chunks {
             let Some(list) = self.tickets.get_mut(chunk) else { continue };
             let (mut loading, mut running) = (false, false);
             list.retain_mut(|t| {
-                if t.kind.timeout() == 0 {
+                if t.kind.timeout() == 0 || t.kind != TicketType::Unknown && !ready(chunk) {
                     return true;
                 }
                 t.left -= 1;

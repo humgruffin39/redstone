@@ -37,7 +37,7 @@ impl<'a> View<'a> {
             return self.sim.p.t.air;
         }
         let (cx, cz) = (p.x >> 4, p.z >> 4);
-        if cx < x0 || cx > x1 || cz < z0 || cz > z1 || !self.sim.has_chunk_at(p) {
+        if cx < x0 || cx > x1 || cz < z0 || cz > z1 || !self.sim.chunks.now((cx, cz)) {
             return self.sim.p.t.void_air;
         }
         self.sim.world.get(p)
