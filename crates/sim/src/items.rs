@@ -6,12 +6,16 @@ use crate::Sim;
 use crate::blocks::P;
 use crate::kept::Kept;
 use crate::level::flag;
+use crate::loot::{component, set_component};
 use crate::meter::Work;
 use crate::vibration::{Context, GameEvent, Source};
 use crate::world::{Data, Inventory, Stack};
 use rdk_core::data::StateId;
+use rdk_core::nbt::Nbt;
+use rdk_core::recipes::RecipeKind;
 use rdk_core::{Dir, Pos};
 use std::borrow::Cow;
+use std::collections::HashMap;
 
 /// The slot rules of a container block entity.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -745,10 +749,54 @@ impl Sim {
         if let Some(map) = self.map_extending(grid) {
             return Ok(map);
         }
-        let Some(crafted) = self.p.data.craft(grid)? else { return Ok(None) };
+        let crafted = match self.p.data.craft(grid) {
+            Ok(Some(crafted)) => crafted,
+            Ok(None) => return Ok(None),
+            Err(why) => return self.firework_rocket(grid).map(Some).ok_or(why),
+        };
         let max = self.p.data.item(&crafted.item).map_or(64, |i| i.max_stack);
         let components = crafted.keep_components_of.and_then(|i| grid[i].as_ref().and_then(|c| c.components.clone()));
         Ok(Some(Stack { item: crafted.item, count: crafted.count, max, components }))
+    }
+
+    /// `FireworkRocketRecipe`: rockets that fly for as long as there is fuel and carry the
+    /// explosions of the stars, in the order of the grid. `None` when the grid is none of it. No
+    /// other recipe with code of its own takes a grid that this one takes.
+    fn firework_rocket(&self, grid: &Grid) -> Option<Stack> {
+        let (fields, item, count) = self.p.data.recipes.iter().find_map(|r| match &r.kind {
+            RecipeKind::Special(ty, v) if ty == "crafting_special_firework_rocket" && !r.result_components => {
+                Some((v, r.result.as_ref()?, r.count))
+            }
+            _ => None,
+        })?;
+        let (mut shells, mut fuel, mut explosions) = (0, 0i8, Vec::new());
+        for cell in grid.iter().flatten() {
+            let mut st = self.stack_of(&cell.item);
+            let is = |field: &str| fields.get(field).is_some_and(|wanted| self.stack_is(&st, wanted));
+            if is("shell") {
+                shells += 1;
+            } else if is("fuel") {
+                fuel += 1;
+            } else if is("star") {
+                st.components = cell.components.clone();
+                explosions.extend(component(&st, "minecraft:firework_explosion"));
+            } else {
+                return None;
+            }
+        }
+        if shells != 1 || !(1..=3).contains(&fuel) {
+            return None;
+        }
+        let mut st = Stack { count, ..self.stack_of(item) };
+        // One flight without explosions is what a rocket has by itself.
+        if fuel != 1 || !explosions.is_empty() {
+            let mut fireworks = HashMap::from([("flight_duration".to_string(), Nbt::Byte(fuel))]);
+            if !explosions.is_empty() {
+                fireworks.insert("explosions".into(), Nbt::List(explosions));
+            }
+            set_component(&mut st, "minecraft:fireworks", Nbt::Compound(fireworks));
+        }
+        Some(st)
     }
 
     /// `CrafterMenu.refreshRecipeResult`: what the crafter at `pos` would make now.

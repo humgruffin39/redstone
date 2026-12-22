@@ -775,6 +775,49 @@ fn a_brewing_stand_shows_its_bottles_and_brews_in_400_ticks() {
     assert!(potion.contains("minecraft:awkward"), "{potion}");
 }
 
+/// `FireworkRocketRecipe.assemble`: three rockets with the fuel's flights and the explosions of the
+/// stars in the order of the grid; one without an explosion adds none. What equals the item's own
+/// component is not kept.
+#[test]
+fn a_crafter_makes_rockets_of_paper_gunpowder_and_stars() {
+    let star = |slot: u8, shape: &str| {
+        let explosion = format!(r#"{{"minecraft:firework_explosion":{{shape:"{shape}"}}}}"#);
+        format!(r#"{{Slot:{slot}b,id:"minecraft:firework_star",count:1,components:{explosion}}}"#)
+    };
+    let plain = |slot: u8, item: &str| format!(r#"{{Slot:{slot}b,id:"minecraft:{item}",count:1}}"#);
+    let [burst, ball, blank] = [star(0, "burst"), star(8, "large_ball"), plain(5, "firework_star")];
+    let [paper, one, two] = [plain(1, "paper"), plain(3, "gunpowder"), plain(4, "gunpowder")];
+    let cases = [
+        (
+            vec![&burst, &paper, &one, &two, &blank, &ball],
+            Some(r#"{flight_duration:2b,explosions:[{shape:"burst"},{shape:"large_ball"}]}"#),
+        ),
+        (vec![&paper, &one, &two], Some("{flight_duration:2b}")),
+        (vec![&paper, &one, &blank], None),
+    ];
+    for (items, fireworks) in cases {
+        let mut t = T::new(Wires::Vanilla);
+        t.place((0, 1, 0), "crafter[orientation=east_up]");
+        t.place((1, 1, 0), "barrel[facing=up]");
+        let items: Vec<&str> = items.into_iter().map(String::as_str).collect();
+        let tag = rdk_core::nbt::from_snbt(&format!("{{Items:[{}]}}", items.join(","))).unwrap();
+        t.sim.load_block_entity(Pos::new(0, 1, 0), tag);
+        t.place((0, 1, -1), "lever[face=floor,facing=east]");
+        t.use_at((0, 1, -1));
+        t.sim.run(5);
+        let inv = match t.sim.block_entity(Pos::new(1, 1, 0)).map(|b| &b.data) {
+            Some(rdk_sim::world::Data::Container(inv)) => inv.clone(),
+            _ => panic!("a barrel"),
+        };
+        let made = inv.items[0].as_ref().unwrap();
+        assert_eq!((made.item.as_str(), made.count), ("minecraft:firework_rocket", 3));
+        let snbt = |s: &str| rdk_core::nbt::from_snbt(s).unwrap();
+        let expected = fireworks.map(|f| snbt(&format!(r#"{{"minecraft:fireworks":{f}}}"#)));
+        assert_eq!(made.components.as_deref().map(snbt), expected);
+        assert!(t.sim.notes().iter().all(|n| !n.what.contains("craft")), "{:?}", t.sim.notes());
+    }
+}
+
 #[test]
 fn a_crafter_knows_when_no_special_recipe_can_match() {
     let mut t = T::new(Wires::Vanilla);
