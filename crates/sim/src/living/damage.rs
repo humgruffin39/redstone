@@ -666,10 +666,7 @@ impl Sim {
             self.player_remove_shoulder_entities(i);
             self.tell_neutral_mobs_player_died(i);
         }
-        // `ServerPlayer.die`: a spectator drops nothing.
-        if !self.is_spectator(i) {
-            self.drop_all_death_loot(i, src);
-        }
+        self.drop_all_death_loot(i, src);
         if self.is_player(i) {
             self.award_player_death(i, killer.and_then(|u| self.index_of(u)));
         }

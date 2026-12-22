@@ -697,7 +697,7 @@ fn turtles_and_foxes_count_as_bred() {
             for (k, uid) in pair.into_iter().enumerate() {
                 t.sim.mob_by_id_mut(uid).unwrap().persistent = true;
                 let (i, j) = (t.sim.entity_index(uid).unwrap(), t.sim.entity_index(p).unwrap());
-                t.sim.animal_set_in_love(i, Some(j).filter(|_| k == fed));
+                t.sim.animal_set_in_love(i, (k == fed).then_some(j));
             }
             t.sim.run(200);
             assert!(t.sim.mob_by_id(pair[0]).unwrap().age > 0, "{id} bred");
