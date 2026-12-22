@@ -5,8 +5,8 @@
 use crate::Sim;
 use crate::blocks::P;
 use crate::kept::Kept;
-use crate::meter::Work;
 use crate::level::flag;
+use crate::meter::Work;
 use crate::vibration::{Context, GameEvent, Source};
 use crate::world::{Data, Inventory, Stack};
 use rdk_core::data::StateId;
@@ -610,7 +610,7 @@ impl Sim {
             if blocked {
                 return false;
             }
-            self.count_block(Work::HopperSearch, pos, self.get(pos));
+            self.count_at(Work::HopperSearch, pos);
             for i in self.items_above_hopper(pos) {
                 if self.hopper_take_entity(pos, i) {
                     return true;
@@ -618,7 +618,7 @@ impl Sim {
             }
             return false;
         };
-        self.count_block(Work::HopperPull, pos, self.get(pos));
+        self.count_at(Work::HopperPull, pos);
         self.take_from(Cont::One(pos, Rules::Hopper), from)
     }
 

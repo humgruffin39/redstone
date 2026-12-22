@@ -403,6 +403,14 @@ impl Sim {
         }
     }
 
+    /// The same for whatever block is at `pos`, which is looked up only while something is measured.
+    #[inline]
+    pub(crate) fn count_at(&self, work: Work, pos: Pos) {
+        if self.meter.is_some() {
+            self.count_block(work, pos, self.get(pos));
+        }
+    }
+
     /// Counts `work` of entity `i`.
     #[inline]
     pub(crate) fn count_entity(&self, work: Work, i: usize) {
@@ -434,6 +442,14 @@ impl Sim {
         }
     }
 
+    /// The same for whatever block is at `pos`, which is looked up only while something is measured.
+    #[inline]
+    pub(crate) fn count_ticker_at(&self, work: Work, pos: Pos) {
+        if self.meter.is_some() {
+            self.count_ticker(work, pos, self.get(pos));
+        }
+    }
+
     /// Counts `n` of `work` done by whatever is ticking now, or by the block at `at`.
     #[inline]
     pub(crate) fn count_current(&self, work: Work, at: Pos, n: u64) {
@@ -457,7 +473,7 @@ impl Sim {
             Some(false) if locked => Work::HopperLocked,
             Some(false) => Work::HopperIdle,
         };
-        self.count_block(work, pos, self.get(pos));
+        self.count_at(work, pos);
     }
 
     /// Notes that the world stored `new` over `old`; a loaded block (`counted` false) is no work,

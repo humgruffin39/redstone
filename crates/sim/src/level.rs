@@ -692,7 +692,7 @@ impl Sim {
     }
 
     fn tick_block_entity(&mut self, pos: Pos) {
-        self.count_ticker(Work::BlockEntityTick, pos, self.get(pos));
+        self.count_ticker_at(Work::BlockEntityTick, pos);
         if self.bes.moving(pos).is_some() {
             self.tick_moving(pos);
             return;

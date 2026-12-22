@@ -142,7 +142,7 @@ impl Sim {
                 let id =
                     self.queued_node(t.cause, crate::causes::Via::Scheduled, t.pos, crate::causes::What::FluidTicked);
                 let saved = self.enter((id, crate::causes::Via::Direct));
-                self.count_ticker(crate::meter::Work::FluidTick, t.pos, self.get(t.pos));
+                self.count_ticker_at(crate::meter::Work::FluidTick, t.pos);
                 self.flowing_tick(t.pos);
                 self.ctx = saved;
             }
