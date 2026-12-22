@@ -50,6 +50,7 @@ pub fn case_from_volume(v: &Volume, name: &str, profile: &str) -> Result<Case> {
         chunks: None,
         drift: None,
         trace: None,
+        contents: None,
     })
 }
 
@@ -162,6 +163,7 @@ mod tests {
             chunks: None,
             drift: None,
             trace: None,
+            contents: None,
         };
         let needs = |c: &Case| c.setup.iter().any(|b| b.0 == 17) && c.setup.iter().any(|b| b.0 == 230);
         let small = shrink_blocks(&case, needs);

@@ -2,7 +2,7 @@
 //! No server is needed; record new cases with `cargo test -p rdk-conform --test live -- --ignored`.
 
 use rdk_conform::fuzz::random_case;
-use rdk_conform::{Case, compare, corpus_dir, game_data, load_corpus};
+use rdk_conform::{Case, compare, contents_differ, corpus_dir, game_data, load_corpus};
 use rdk_sim::ChunkRules;
 
 /// Updates draw the directions nothing sets in a world with the redstone experiment. The cases
@@ -39,7 +39,10 @@ fn the_simulator_matches_the_recorded_game() {
         let run = case.run_sim(data).expect("run");
         let file = path.file_name().unwrap().to_string_lossy().into_owned();
         checked += 1;
-        match (compare(trace, &run.events), &case.drift) {
+        // Contents that are asked for but not recorded are empty.
+        let held = case.contents.as_ref().filter(|c| !c.is_empty()).and_then(|c| contents_differ(c, &run.contents));
+        let found = compare(trace, &run.events).map(|m| m.to_string()).or(held);
+        match (found, &case.drift) {
             (None, None) | (Some(_), Some(_)) => {}
             (Some(m), None) => {
                 let notes = if run.notes.is_empty() { String::new() } else { format!("\n  notes: {:?}", run.notes) };

@@ -6,12 +6,13 @@
 //! A name after the `--` runs that test alone, as in `-- golem_trap --exact --ignored --nocapture`.
 //!
 //! `RDK_FUZZ` sets how many random cases to try (default 100), `RDK_SEED` the first seed.
+//! `RDK_FILLED=1` fuzzes with blocks that hold something, and compares what they hold at the end.
 //! `RDK_EXPERIMENTS` lists the experiments to fuzz with, as in `redstone_experiments`.
 
 use rdk_conform::bench::World;
 use rdk_conform::chance::{Verdict, rule};
-use rdk_conform::fuzz::{random_case, shrink};
-use rdk_conform::{Case, compare, corpus_dir, game_data, load_corpus};
+use rdk_conform::fuzz::{filled_case, random_case, shrink};
+use rdk_conform::{Case, compare, contents_differ, corpus_dir, game_data, load_corpus};
 use rdk_core::data::GameData;
 use rdk_real::{Server, home};
 use std::sync::Arc;
@@ -49,6 +50,7 @@ fn record_missing_traces() {
         eprintln!("recorded {} changes for {}", run.events.len(), path.display());
         case.start = Some(run.start);
         case.trace = Some(run.events);
+        case.contents = case.contents.map(|_| run.contents);
         case.save(&path).expect("save");
     }
     if let Some((_, server)) = running {
@@ -111,6 +113,7 @@ fn record(server: &mut Server, case: &mut Case) {
     let run = case.run_real(server).expect("real run");
     case.start = Some(run.start);
     case.trace = Some(run.events);
+    case.contents = case.contents.take().map(|_| run.contents);
 }
 
 /// Runs the case on the simulator and twice on the game, or more where chance may be at work. One
@@ -118,12 +121,20 @@ fn record(server: &mut Server, case: &mut Case) {
 fn judge(server: &mut Server, case: &Case, data: &Arc<GameData>) -> Verdict {
     let a = case.run_real(server).expect("real run");
     let b = case.run_real(server).expect("real run");
-    if a.events != b.events {
+    if a.events != b.events || a.contents != b.contents {
         return Verdict::Random;
     }
     let case = Case { start: Some(a.start), ..case.clone() };
     let sim = case.run_sim(data.clone()).expect("sim run");
-    rule(&case, data, [&a, &b], &sim, &mut || case.run_real(server)).expect("ruling").verdict
+    let verdict = rule(&case, data, [&a, &b], &sim, &mut || case.run_real(server)).expect("ruling").verdict;
+    if verdict != Verdict::Agree || contents_differ(&a.contents, &sim.contents).is_none() {
+        return verdict;
+    }
+    // The blocks agree and what they hold does not. Two runs of the game can draw alike, so if the
+    // simulator can draw as they did, that is no proof of a fault.
+    let drawn = |seed| case.run_sim_drawing(data.clone(), Some(seed)).expect("sim run");
+    let same = |r: rdk_conform::Run| compare(&a.events, &r.events).is_none() && contents_differ(&a.contents, &r.contents).is_none();
+    if (1..=20).any(|seed| same(drawn(seed))) { Verdict::Unsettled } else { Verdict::Disagree }
 }
 
 #[test]
@@ -137,11 +148,14 @@ fn fuzz_against_the_game() {
     let experiments: Vec<String> = std::env::var("RDK_EXPERIMENTS")
         .map(|v| v.split(',').filter(|e| !e.is_empty()).map(String::from).collect())
         .unwrap_or_default();
+    let filled = std::env::var("RDK_FILLED").is_ok_and(|v| v != "0");
+    let make = if filled { filled_case } else { random_case };
     let mut server = server_with(&experiments);
     let data = game_data(PROFILE).expect("game data");
+    let began = std::time::Instant::now();
     let (mut found, mut random) = (Vec::new(), 0);
     for seed in first..first + n {
-        let case = Case { experiments: experiments.clone(), ..random_case(seed, PROFILE) };
+        let case = Case { experiments: experiments.clone(), ..make(seed, PROFILE) };
         match judge(&mut server, &case, &data) {
             Verdict::Agree => continue,
             Verdict::Random | Verdict::Unsettled => {
@@ -152,11 +166,17 @@ fn fuzz_against_the_game() {
         }
         let mut small = shrink(&case, |c| judge(&mut server, c, &data) == Verdict::Disagree);
         record(&mut server, &mut small);
-        let kind = if experiments.is_empty() { "fuzz" } else { "experiment-fuzz" };
+        let kind = match (experiments.is_empty(), filled) {
+            (true, false) => "fuzz",
+            (false, false) => "experiment-fuzz",
+            (true, true) => "filled-fuzz",
+            (false, true) => "experiment-filled-fuzz",
+        };
         let path = corpus_dir().join(format!("{kind}-{seed}.json"));
         small.save(&path).expect("save");
         let sim = small.run_sim(data.clone()).unwrap();
-        match compare(small.trace.as_ref().unwrap(), &sim.events) {
+        let held = small.contents.as_ref().and_then(|c| contents_differ(c, &sim.contents));
+        match compare(small.trace.as_ref().unwrap(), &sim.events).map(|m| m.to_string()).or(held) {
             Some(m) => eprintln!(
                 "seed {seed} disagrees; shrunk to {}:
 {m}
@@ -169,8 +189,9 @@ fn fuzz_against_the_game() {
     }
     server.stop();
     eprintln!(
-        "{} of {n} random cases disagree, {random} run differently each time on the game: {found:?}",
-        found.len()
+        "{} of {n} random cases disagree, {random} run differently each time on the game, in {:.0} s: {found:?}",
+        found.len(),
+        began.elapsed().as_secs_f64()
     );
 }
 

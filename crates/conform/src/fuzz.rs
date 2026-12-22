@@ -1,5 +1,9 @@
 //! Random cases, and shrinking a case that disagrees down to the few blocks and steps that matter.
 
+mod filled;
+
+pub use filled::{LEFTOVERS, filled_case};
+
 use crate::{Case, Step};
 use rdk_core::Pos;
 
@@ -127,6 +131,7 @@ pub fn random_case(seed: u64, profile: &str) -> Case {
         chunks: None,
         drift: None,
         trace: None,
+        contents: None,
     }
 }
 
@@ -146,7 +151,16 @@ pub fn shrink(case: &Case, mut fails: impl FnMut(&Case) -> bool) -> Case {
         }
         for i in (0..best.setup.len()).rev() {
             let mut c = best.clone();
-            c.setup.remove(i);
+            let (x, y, z, _) = c.setup.remove(i);
+            c.block_entities.retain(|b| (b.0, b.1, b.2) != (x, y, z));
+            if fails(&c) {
+                best = c;
+                smaller = true;
+            }
+        }
+        for i in (0..best.block_entities.len()).rev() {
+            let mut c = best.clone();
+            c.block_entities.remove(i);
             if fails(&c) {
                 best = c;
                 smaller = true;
@@ -179,6 +193,18 @@ mod tests {
         let (a, b) = (random_case(7, "p"), random_case(7, "p"));
         assert_eq!(a.setup, b.setup);
         assert_eq!(a.steps, b.steps);
+    }
+
+    /// Seeds stand in reports and in the names of corpus files, so theirs must stay the same cases.
+    #[test]
+    fn the_seeds_of_old_make_the_cases_they_made() {
+        let hash = |seeds: std::ops::Range<u64>| {
+            seeds.fold(0xcbf2_9ce4_8422_2325_u64, |h, seed| {
+                let text = serde_json::to_string(&random_case(seed, "p")).unwrap();
+                text.bytes().fold(h, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
+            })
+        };
+        assert_eq!(hash(0..500), 10926067057167695726);
     }
 
     #[test]

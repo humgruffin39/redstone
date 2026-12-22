@@ -18,6 +18,7 @@ pub use rdk_bench::{Event, Mismatch, ORIGIN, Start, compare, decode_nbt, encode_
 use anyhow::{Context, Result, anyhow, bail};
 use rdk_bench::{FLOW_MARGIN, NOON, TIME_PERIOD, event_of, events_of};
 use rdk_core::data::GameData;
+use rdk_core::nbt::{Nbt, to_snbt};
 use rdk_core::{Area, Dir, Pos, StatePattern};
 use rdk_real::{CauseRecord, Ended};
 use rdk_sim::{Dimension, Levels, MobOptions, Rules, Sim, Wires};
@@ -70,6 +71,10 @@ pub struct Case {
     /// The game's block changes, once recorded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trace: Option<Vec<Event>>,
+    /// What the block entities hold at the end, by [`Run::contents`], if the case is about that;
+    /// empty until recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contents: Option<Vec<String>>,
 }
 
 /// The part of a case in a dimension other than its own. The steps act in the case's own.
@@ -160,6 +165,58 @@ impl SimWorld {
             SimWorld::Several(levels, _) => levels.seed(seed),
         }
     }
+}
+
+/// The first line in which what two runs hold at the end ([`Run::contents`]) differs.
+pub fn contents_differ(game: &[String], sim: &[String]) -> Option<String> {
+    let missing = |from: &[String], of: &[String]| of.iter().find(|l| !from.contains(l)).cloned();
+    match (missing(sim, game), missing(game, sim)) {
+        (None, None) => None,
+        (g, s) => {
+            let show = |l: Option<String>| l.unwrap_or_else(|| "nothing else".into());
+            Some(format!("contents at the end\n  game: {}\n  sim:  {}", show(g), show(s)))
+        }
+    }
+}
+
+/// What a block entity's saved tag holds, on one line after its place, or `None` if it is of a kind
+/// that holds nothing. A hopper's cooldown is left out: Lithium lets hoppers sleep.
+fn held(p: Pos, tag: &Nbt) -> Option<String> {
+    let Nbt::Compound(m) = tag else { return None };
+    let stack = |t: &Nbt| {
+        let Nbt::Compound(s) = t else { return "?".to_string() };
+        let Some(Nbt::String(id)) = s.get("id") else { return "?".to_string() };
+        let count = s.get("count").map_or("1".to_string(), to_snbt);
+        let more = s.get("components").map(to_snbt).unwrap_or_default();
+        format!("{}*{count}{more}", id.trim_start_matches("minecraft:"))
+    };
+    let mut parts = Vec::new();
+    if let Some(Nbt::List(items)) = m.get("Items") {
+        let slot = |t: &Nbt| if let Nbt::Compound(s) = t { s.get("Slot").map(to_snbt) } else { None }.unwrap_or_default();
+        let mut items: Vec<String> = items.iter().map(|t| format!("{} {}", slot(t), stack(t))).collect();
+        items.sort();
+        parts.push(format!("[{}]", items.join(", ")));
+    }
+    for k in ["item", "RecordItem", "Book"] {
+        parts.extend(m.get(k).map(|t| format!("{k} {}", stack(t))));
+    }
+    const NUMBERS: [&str; 11] = [
+        "BrewTime",
+        "Fuel",
+        "cooking_time_spent",
+        "cooking_total_time",
+        "lit_time_remaining",
+        "crafting_ticks_remaining",
+        "disabled_slots",
+        "ticks_since_song_started",
+        "Page",
+        "last_interacted_slot",
+        "OutputSignal",
+    ];
+    for k in NUMBERS {
+        parts.extend(m.get(k).map(|t| format!("{k} {}", to_snbt(t))));
+    }
+    (!parts.is_empty()).then(|| format!("{} {} {}: {}", p.x, p.y, p.z, parts.join(" ")))
 }
 
 /// Writes blocks as the bench pastes: each block, then its block entity's tag, which marks it changed.
@@ -258,6 +315,10 @@ impl Case {
             s += ",\n";
             s += &list("trace", t.iter().map(|e| line(e)));
         }
+        if let Some(c) = &self.contents {
+            s += ",\n";
+            s += &list("contents", c.iter().map(|e| line(e)));
+        }
         s += "\n}\n";
         std::fs::write(path, s).with_context(|| format!("cannot write {}", path.display()))
     }
@@ -284,6 +345,18 @@ impl Case {
         let mut issues = Vec::new();
         for (i, step) in self.steps.iter().enumerate() {
             self.sim_step(sim, i, step, &mut issues)?;
+        }
+        let area = self.area();
+        let (mut contents, mut dropped) = (Vec::new(), Vec::new());
+        if self.contents.is_some() {
+            let tags = area.iter().filter_map(|p| Some((p, sim.block_entity_data(p + ORIGIN)?)));
+            contents = tags.filter_map(|(p, tag)| held(p, &tag)).collect();
+            contents.sort();
+            let lying = |e: &rdk_sim::Entity| match &e.kind {
+                rdk_sim::EntityKind::Item { stack, .. } => Some((stack.item.clone(), stack.count)),
+                _ => None,
+            };
+            dropped = sim.entities().iter().filter_map(lying).collect();
         }
         let changes = sim.take_changes();
         let why = changes
@@ -313,7 +386,8 @@ impl Case {
         if mixed {
             notes.push("the redstone experiment is on with Alternate Current".to_string());
         }
-        Ok(Run { events, elsewhere, notes, issues, why, start: self.start.unwrap_or_default(), causes })
+        let start = self.start.unwrap_or_default();
+        Ok(Run { events, elsewhere, notes, issues, why, start, causes, contents, dropped })
     }
 
     /// The case before its first step on the simulator: one level, or those of a server where it
@@ -502,6 +576,16 @@ impl Case {
         }
         let trace = server.call("trace", Value::Null)?;
         server.call("watch", json!({ "areas": [] }))?;
+        let mut contents = Vec::new();
+        if self.contents.is_some() {
+            let got = server.call("get", json!({ "area": real_area }))?;
+            for b in got["block_entities"].as_array().into_iter().flatten() {
+                let at = |i: usize| b[i].as_i64().map(|n| n as i32).ok_or_else(|| anyhow!("a bad place in {b}"));
+                let p = Pos::new(at(0)?, at(1)?, at(2)?) - ORIGIN;
+                contents.extend(held(p, &decode_nbt(b[3].as_str().ok_or_else(|| anyhow!("no tag in {b}"))?)?));
+            }
+            contents.sort();
+        }
         let mut causes = if causes { Some(server.take_causes()?) } else { None };
         if let Some(c) = &mut causes {
             c.history = std::mem::take(&mut c.history).relative_to(ORIGIN);
@@ -510,7 +594,17 @@ impl Case {
         if !self.elsewhere.is_empty() {
             self.set_elsewhere(server, false)?;
         }
-        Ok(Run { events, elsewhere: Vec::new(), notes: Vec::new(), issues, why: Vec::new(), start, causes })
+        Ok(Run {
+            events,
+            elsewhere: Vec::new(),
+            notes: Vec::new(),
+            issues,
+            why: Vec::new(),
+            start,
+            causes,
+            contents,
+            dropped: Vec::new(),
+        })
     }
 }
 
@@ -552,6 +646,11 @@ pub struct Run {
     pub start: Start,
     /// What led to each change, when asked for, placed from [`ORIGIN`].
     pub causes: Option<CauseRecord>,
+    /// Where the case has [`Case::contents`], what each block entity that can hold something holds
+    /// at the end, one line each.
+    pub contents: Vec<String>,
+    /// On the simulator, and with `contents`, the items lying about at the end.
+    pub dropped: Vec<(String, u32)>,
 }
 
 /// The corpus of this repository. `RDK_HOME` moves profiles and instances, not the cases.
