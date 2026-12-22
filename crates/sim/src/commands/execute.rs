@@ -310,7 +310,9 @@ fn conditions(t: &mut Tree, execute: NodeId, expected: bool) {
         });
     }
 
-    for name in ["predicate", "function", "stopwatch", "items", "slots"] {
+    super::inventory::conditions(t, execute, parent, expected);
+
+    for name in ["predicate", "function", "stopwatch"] {
         t.unsupported(parent, name);
     }
 }

@@ -1,0 +1,545 @@
+//! Items in commands: `ItemParser`, `ItemPredicateArgument`, `SlotSourceArgument` and the loot
+//! modifiers written out in a command.
+
+use super::args::{Value, read_identifier};
+use super::range::Range;
+use super::reader::{CommandError, Parsed, Reader};
+use super::snbt::read_tag;
+use super::tree::Context;
+use crate::Sim;
+use crate::component_check::{COMMON, Holder, same};
+use crate::load::Map;
+use crate::loot::{LootParams, nbt_int, short};
+use crate::slot_access::empty;
+use crate::world::Stack;
+use rdk_core::Pos;
+use rdk_core::nbt::{Nbt, to_snbt};
+use serde_json::{Value as Json, json};
+
+/// The components of `DataComponents` that are saved (`isTransient` is false).
+const COMPONENTS: &[&str] = &[
+    "custom_data", "max_stack_size", "max_damage", "damage", "unbreakable", "use_effects", "custom_name",
+    "minimum_attack_charge", "damage_type", "item_name", "item_model", "lore", "rarity", "enchantments",
+    "can_place_on", "can_break", "attribute_modifiers", "custom_model_data", "tooltip_display", "repair_cost",
+    "enchantment_glint_override", "intangible_projectile", "food", "consumable", "use_remainder",
+    "use_cooldown", "damage_resistant", "tool", "weapon", "attack_range", "enchantable", "equippable",
+    "repairable", "glider", "tooltip_style", "death_protection", "blocks_attacks", "piercing_weapon",
+    "kinetic_weapon", "attack_animation", "interact_animation", "block_transformer", "villager_food",
+    "stored_enchantments", "dye", "dyed_color", "map_id", "map_decorations", "charged_projectiles",
+    "bundle_contents", "potion_contents", "potion_duration_scale", "suspicious_stew_effects",
+    "writable_book_content", "written_book_content", "trim", "debug_stick_state", "entity_data",
+    "bucket_entity_data", "block_entity_data", "instrument", "provides_trim_material",
+    "ominous_bottle_amplifier", "jukebox_playable", "provides_banner_patterns", "recipes", "lodestone_tracker",
+    "firework_explosion", "fireworks", "profile", "note_block_sound", "banner_patterns", "base_color",
+    "pot_decorations", "container", "block_state", "bees", "sulfur_cube_content", "lock", "container_loot",
+    "break_sound", "compostable", "cooking_fuel", "brewing_fuel", "mob_visibility", "villager/variant",
+    "wolf/variant", "wolf/sound_variant", "wolf/collar", "fox/variant", "salmon/size", "parrot/variant",
+    "tropical_fish/pattern", "tropical_fish/base_color", "tropical_fish/pattern_color", "mooshroom/variant",
+    "rabbit/variant", "pig/variant", "pig/sound_variant", "cow/variant", "cow/sound_variant", "chicken/variant",
+    "chicken/sound_variant", "zombie_nautilus/variant", "frog/variant", "horse/variant", "painting/variant",
+    "llama/variant", "axolotl/variant", "cat/variant", "cat/sound_variant", "cat/collar", "sheep/color",
+    "shulker/color", "provides_pottery_pattern", "sign_text_front", "sign_text_back", "waxed", "cushion/color",
+];
+
+/// `DataComponentPredicates`, each of which is asked with `~`.
+const PREDICATES: &[&str] = &[
+    "damage", "enchantments", "stored_enchantments", "potion_contents", "custom_data", "container",
+    "bundle_contents", "firework_explosion", "fireworks", "writable_book_content", "written_book_content",
+    "attribute_modifiers", "trim", "jukebox_playable", "villager/variant",
+];
+
+/// `ItemInput`: an item and its `DataComponentPatch`, a removed component's key after a `!`.
+#[derive(Clone, Debug)]
+pub(crate) struct ItemInput {
+    id: String,
+    components: Map,
+    /// The components whose values nothing here checks.
+    unchecked: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+enum Kind {
+    Any,
+    Item(String),
+    Tag(String),
+}
+
+#[derive(Clone, Debug)]
+enum Test {
+    Count(Range<i32>),
+    Has(String),
+    Equals(String, Nbt),
+    Matches(String, Json),
+}
+
+/// `ItemPredicateArgument.Result`: every condition holds, each through one of its alternatives,
+/// which may be negated.
+#[derive(Clone, Debug)]
+pub(crate) struct ItemPredicate {
+    kind: Kind,
+    conditions: Vec<Vec<(bool, Test)>>,
+    unchecked: Vec<String>,
+}
+
+/// What reading a component's value comes to.
+enum Checked {
+    /// Its value as the codec writes it.
+    Good(Nbt),
+    Malformed,
+    Unknown,
+}
+
+/// NBT as the JSON the loot code reads: a byte of 0 or 1 is what `false` and `true` come to.
+pub(super) fn to_json(v: &Nbt) -> Json {
+    match v {
+        Nbt::Byte(b @ 0..=1) => Json::from(*b == 1),
+        Nbt::Byte(n) => Json::from(*n),
+        Nbt::Short(n) => Json::from(*n),
+        Nbt::Int(n) => Json::from(*n),
+        Nbt::Long(n) => Json::from(*n),
+        Nbt::Float(n) => Json::from(*n),
+        Nbt::Double(n) => Json::from(*n),
+        Nbt::String(s) => Json::from(s.as_str()),
+        Nbt::List(l) => l.iter().map(to_json).collect(),
+        Nbt::Compound(m) => Json::Object(m.iter().map(|(k, v)| (k.clone(), to_json(v))).collect()),
+        Nbt::ByteArray(l) => l.iter().map(|n| Json::from(*n)).collect(),
+        Nbt::IntArray(l) => l.iter().map(|n| Json::from(*n)).collect(),
+        Nbt::LongArray(l) => l.iter().map(|n| Json::from(*n)).collect(),
+    }
+}
+
+fn full_id(id: &str) -> String {
+    if id.contains(':') { id.to_string() } else { format!("minecraft:{id}") }
+}
+
+/// `MinMaxBounds.Ints.CODEC`: a number, or its least and its most.
+fn int_range(v: &Nbt) -> Option<Range<i32>> {
+    let int = nbt_int;
+    if let Some(n) = int(v) {
+        return Some(Range { min: Some(n), max: Some(n) });
+    }
+    let Nbt::Compound(m) = v else { return None };
+    let bound = |k: &str| match m.get(k) {
+        Some(v) => int(v).map(Some),
+        None => Some(None),
+    };
+    let r = Range { min: bound("min")?, max: bound("max")? };
+    (!matches!((r.min, r.max), (Some(a), Some(b)) if a > b)).then_some(r)
+}
+
+impl Sim {
+    /// `DataComponentType.codec().parse`, for the components whose codec is copied here.
+    fn check_component(&self, key: &str, v: &Nbt) -> Checked {
+        let whole = |low: i32, high: i32| match nbt_int(v) {
+            Some(n) if (low..=high).contains(&n) => Checked::Good(Nbt::Int(n)),
+            _ => Checked::Malformed,
+        };
+        let items = |of: &dyn Fn(&Nbt) -> Option<Nbt>| {
+            let Nbt::List(l) = v else { return Checked::Malformed };
+            l.iter().map(of).collect::<Option<Vec<Nbt>>>().map_or(Checked::Unknown, |l| Checked::Good(Nbt::List(l)))
+        };
+        match short(key) {
+            "max_stack_size" => whole(1, 99),
+            "max_damage" => whole(1, i32::MAX),
+            "damage" | "repair_cost" => whole(0, i32::MAX),
+            "unbreakable" | "glider" | "intangible_projectile" => match v {
+                Nbt::Compound(_) => Checked::Good(Nbt::Compound(Map::default())),
+                _ => Checked::Malformed,
+            },
+            "custom_data" => match v {
+                Nbt::Compound(_) => Checked::Good(v.clone()),
+                Nbt::String(_) => Checked::Unknown,
+                _ => Checked::Malformed,
+            },
+            "enchantment_glint_override" => match nbt_int(v) {
+                Some(n) => Checked::Good(Nbt::Byte((n != 0) as i8)),
+                None => Checked::Malformed,
+            },
+            "custom_name" | "item_name" => match v {
+                Nbt::String(_) => Checked::Good(v.clone()),
+                Nbt::Compound(m) if m.len() == 1 && matches!(m.get("text"), Some(Nbt::String(_))) => {
+                    Checked::Good(m["text"].clone())
+                }
+                Nbt::Compound(_) | Nbt::List(_) => Checked::Unknown,
+                _ => Checked::Malformed,
+            },
+            // `ItemEnchantments.CODEC`: levels from 1 to 255.
+            "enchantments" | "stored_enchantments" => {
+                let Nbt::Compound(m) = v else { return Checked::Malformed };
+                let known = |id: &str| self.p.data.enchantments.list.iter().any(|e| e.id == id);
+                let mut out = Map::default();
+                for (id, level) in m {
+                    let id = full_id(id);
+                    match nbt_int(level) {
+                        Some(n @ 1..=255) if known(&id) => out.insert(id, Nbt::Int(n)),
+                        _ => return Checked::Malformed,
+                    };
+                }
+                Checked::Good(Nbt::Compound(out))
+            }
+            // `PotionContents.CODEC`: a potion alone, or beside a colour and effects.
+            "potion_contents" => {
+                let potion = match v {
+                    Nbt::String(s) => s,
+                    Nbt::Compound(m) if m.is_empty() => return Checked::Good(v.clone()),
+                    Nbt::Compound(m) => match m.get("potion") {
+                        Some(Nbt::String(s)) if m.len() == 1 => s,
+                        _ => return Checked::Unknown,
+                    },
+                    _ => return Checked::Malformed,
+                };
+                let id = full_id(potion);
+                if !self.p.data.potions.contains(&id) {
+                    return Checked::Malformed;
+                }
+                Checked::Good(Nbt::Compound([("potion".to_string(), Nbt::String(id))].into()))
+            }
+            "container" => items(&|e| {
+                let Nbt::Compound(m) = e else { return None };
+                let slot = m.get("slot").and_then(nbt_int).filter(|n| (0..256).contains(n))?;
+                let item = self.check_stack(m.get("item")?)?;
+                Some(Nbt::Compound([("slot".to_string(), Nbt::Int(slot)), ("item".to_string(), item)].into()))
+            }),
+            "bundle_contents" | "charged_projectiles" => items(&|e| self.check_stack(e)),
+            _ => Checked::Unknown,
+        }
+    }
+
+    /// `ItemStack.CODEC` of a stack inside another; `None` for what is not checked here.
+    fn check_stack(&self, v: &Nbt) -> Option<Nbt> {
+        let Nbt::Compound(m) = v else { return None };
+        let Some(Nbt::String(id)) = m.get("id") else { return None };
+        let id = full_id(id);
+        let info = self.p.data.item(&id).filter(|i| i.id != "minecraft:air")?;
+        let count = m.get("count").map_or(Some(1), nbt_int).filter(|n| (1..=info.max_stack as i32).contains(n))?;
+        if m.keys().any(|k| k != "id" && k != "count") {
+            return None;
+        }
+        Some(Nbt::Compound([("id".to_string(), Nbt::String(id)), ("count".to_string(), Nbt::Int(count))].into()))
+    }
+
+    /// `ItemInput.createItemStack`: the stack, and a note for each value that was not checked.
+    pub(super) fn item_arg(&mut self, c: &Context, name: &str, count: i32) -> Parsed<Stack> {
+        let Some(Value::Item(input)) = c.arg(name) else { return Err(CommandError::failed(format!("no item {name}"))) };
+        let plain = self.loot_stack(&input.id, 1);
+        let own = self.stack_components(&plain);
+        let mut kept = input.components.clone();
+        kept.retain(|k, v| match k.strip_prefix('!') {
+            Some(gone) => own.iter().any(|(o, _)| o == gone) || COMMON.contains(&short(gone)),
+            None => match own.iter().find(|(o, _)| o == k) {
+                Some((_, default)) => !same(default, v),
+                None => match short(k) {
+                    "max_stack_size" => nbt_int(v) != Some(plain.max as i32),
+                    "repair_cost" => nbt_int(v) != Some(0),
+                    "enchantments" => !matches!(v, Nbt::Compound(m) if m.is_empty()),
+                    "lore" => !matches!(v, Nbt::List(l) if l.is_empty()),
+                    _ => true,
+                },
+            },
+        });
+        let max = match kept.get("minecraft:max_stack_size").and_then(nbt_int) {
+            Some(n) => n as u32,
+            None if kept.contains_key("!minecraft:max_stack_size") => 1,
+            None => plain.max,
+        };
+        let components = (!kept.is_empty()).then(|| to_snbt(&Nbt::Compound(kept)));
+        let st = Stack { max, components, ..plain };
+        if count > max as i32 {
+            return Err(CommandError::failed(format!("arguments.item.overstacked: {} {max}", input.id)));
+        }
+        // `ItemStack.validateComponents`.
+        if max > 1 && self.stack_components(&st).iter().any(|(k, _)| k == "minecraft:max_damage") {
+            return Err(CommandError::failed("arguments.item.malformed: Item cannot be both damageable and stackable"));
+        }
+        self.note_unchecked(c.source.noted_at, &input.unchecked);
+        Ok(Stack { count: count as u32, ..st })
+    }
+
+    fn note_unchecked(&mut self, at: Pos, components: &[String]) {
+        for k in components {
+            self.note(at, format!("gives the component {k} a value the simulator does not check"));
+        }
+    }
+
+    /// `ItemPredicateArgument.getItemPredicate`.
+    pub(super) fn item_predicate_arg(&mut self, c: &Context, name: &str) -> Parsed<ItemPredicate> {
+        let Some(Value::ItemPredicate(p)) = c.arg(name) else {
+            return Err(CommandError::failed(format!("no item predicate {name}")));
+        };
+        self.note_unchecked(c.source.noted_at, &p.unchecked);
+        Ok(p.clone())
+    }
+
+    /// `ItemPredicateArgument.Result.test`, with a note at `at` for what it cannot see.
+    pub(super) fn item_passes(&mut self, p: &ItemPredicate, st: &Stack, at: Pos) -> bool {
+        let is = match &p.kind {
+            Kind::Any => true,
+            Kind::Item(id) => st.item == *id,
+            Kind::Tag(tag) => self.p.data.item(&st.item).is_some_and(|i| i.has_tag(tag)),
+        };
+        if !is {
+            return false;
+        }
+        let have = self.stack_components(st);
+        let find = |k: &str| have.iter().find(|(n, _)| n == k).map(|(_, v)| v);
+        let mut unknown = Vec::new();
+        let passes = p.conditions.iter().all(|any| {
+            any.iter().any(|(negated, test)| {
+                let holds = match test {
+                    Test::Count(range) => range.holds(st.count as i32),
+                    Test::Has(k) => find(k).is_some() || (st.count > 0 && COMMON.contains(&short(k))),
+                    Test::Equals(k, want) => match (find(k), short(k)) {
+                        (Some(v), _) => same(v, want),
+                        (None, "max_stack_size") => nbt_int(want) == Some(st.max as i32),
+                        (None, "repair_cost") => nbt_int(want) == Some(0),
+                        (None, "enchantments") => matches!(want, Nbt::Compound(m) if m.is_empty()),
+                        (None, "lore") => matches!(want, Nbt::List(l) if l.is_empty()),
+                        (None, k) => {
+                            if COMMON.contains(&k) {
+                                unknown.push(format!("the default component {k}"));
+                            }
+                            false
+                        }
+                    },
+                    Test::Matches(k, want) => {
+                        let ask = json!({ "predicates": { short(k): want } });
+                        self.components_match(&ask, &have, Holder::Item, &mut unknown)
+                    }
+                };
+                holds != *negated
+            })
+        });
+        for u in unknown {
+            self.note(at, format!("the item predicate asks for {u}, which the simulator does not see"));
+        }
+        passes
+    }
+
+    /// `ItemCommands.applyModifier` to a stack, by the source of the command.
+    pub(super) fn apply_modifier(&mut self, c: &Context, modifier: &Json, stacks: Vec<Stack>) -> Vec<Stack> {
+        let at = c.source.pos.map(|v| v.floor() as i32);
+        let this = c.source.entity.and_then(|u| self.find_entity(u));
+        let origin = Pos::new(at[0], at[1], at[2]);
+        let params = LootParams { at: Some(c.source.pos), this, entity: this.is_some(), ..LootParams::origin(origin) };
+        let mut cx = Sim::loot_context(&params, None);
+        let made = stacks.into_iter().map(|mut st| {
+            self.context_apply(modifier, &mut st, &mut cx);
+            st.count = st.count.min(st.max);
+            if st.count == 0 { empty() } else { st }
+        });
+        let made = made.collect();
+        self.loot_context_done(cx, c.source.noted_at, "the item modifier");
+        made
+    }
+}
+
+/// `readComponentType`, and what `~` asks for when `predicate`.
+fn read_component(r: &mut Reader, predicate: bool) -> Parsed<String> {
+    let start = r.cursor;
+    let id = read_identifier(r)?;
+    let name = id.strip_prefix("minecraft:").unwrap_or("");
+    if COMPONENTS.contains(&name) || (predicate && PREDICATES.contains(&name)) {
+        return Ok(id);
+    }
+    let key = if predicate { "arguments.item.predicate.unknown" } else { "arguments.item.component.unknown" };
+    Err(r.error_at(start, format!("{key}: {id}")))
+}
+
+/// A component's value as its codec takes it, noting in `unchecked` what is not checked.
+fn read_value(sim: &Sim, r: &mut Reader, id: &str, unchecked: &mut Vec<String>) -> Parsed<Nbt> {
+    let start = r.cursor;
+    let tag = read_tag(r)?;
+    match sim.check_component(id, &tag) {
+        Checked::Good(v) => Ok(v),
+        Checked::Malformed => Err(r.error_at(start, format!("arguments.item.component.malformed: {id}"))),
+        Checked::Unknown => {
+            unchecked.push(short(id).to_string());
+            Ok(tag)
+        }
+    }
+}
+
+impl ItemInput {
+    /// `ItemParser.parse`.
+    pub(super) fn read(sim: &Sim, r: &mut Reader) -> Parsed<ItemInput> {
+        let start = r.cursor;
+        let id = read_identifier(r)?;
+        if sim.p.data.item(&id).is_none() {
+            return Err(r.error_at(start, format!("argument.item.id.invalid: {id}")));
+        }
+        let mut input = ItemInput { id, components: Map::default(), unchecked: Vec::new() };
+        if r.peek() != Some('[') {
+            return Ok(input);
+        }
+        r.skip();
+        let mut seen: Vec<String> = Vec::new();
+        while r.peek().is_some_and(|c| c != ']') {
+            r.skip_whitespace();
+            let removed = r.peek() == Some('!');
+            if removed {
+                r.skip();
+            }
+            if r.peek().is_none() {
+                return Err(r.error("arguments.item.component.expected"));
+            }
+            let id = read_component(r, false)?;
+            if seen.contains(&id) {
+                return Err(r.error(format!("arguments.item.component.repeated: {id}")));
+            }
+            seen.push(id.clone());
+            r.skip_whitespace();
+            if removed {
+                input.components.insert(format!("!{id}"), Nbt::Compound(Map::default()));
+            } else {
+                r.expect('=')?;
+                r.skip_whitespace();
+                let value = read_value(sim, r, &id, &mut input.unchecked)?;
+                input.components.insert(id, value);
+                r.skip_whitespace();
+            }
+            if r.peek() != Some(',') {
+                break;
+            }
+            r.skip();
+            r.skip_whitespace();
+            if r.peek().is_none() {
+                return Err(r.error("arguments.item.component.expected"));
+            }
+        }
+        r.expect(']')?;
+        Ok(input)
+    }
+}
+
+impl ItemPredicate {
+    /// `ComponentPredicateParser.createGrammar`: whitespace may come before every piece.
+    pub(super) fn read(sim: &Sim, r: &mut Reader) -> Parsed<ItemPredicate> {
+        r.skip_whitespace();
+        let start = r.cursor;
+        let kind = match r.peek() {
+            Some('*') => {
+                r.skip();
+                Kind::Any
+            }
+            Some('#') => {
+                r.skip();
+                r.skip_whitespace();
+                let start = r.cursor;
+                let id = read_identifier(r)?;
+                if !sim.p.data.items.iter().any(|i| i.has_tag(&id)) {
+                    return Err(r.error_at(start, format!("arguments.item.tag.unknown: {id}")));
+                }
+                Kind::Tag(id)
+            }
+            _ => {
+                let id = read_identifier(r)?;
+                if sim.p.data.item(&id).is_none() {
+                    return Err(r.error_at(start, format!("argument.item.id.invalid: {id}")));
+                }
+                Kind::Item(id)
+            }
+        };
+        let mut p = ItemPredicate { kind, conditions: Vec::new(), unchecked: Vec::new() };
+        let mut after = r.clone();
+        after.skip_whitespace();
+        if after.peek() != Some('[') {
+            return Ok(p);
+        }
+        *r = after;
+        r.skip();
+        r.skip_whitespace();
+        while r.peek() != Some(']') {
+            let mut any = Vec::new();
+            loop {
+                r.skip_whitespace();
+                let negated = r.peek() == Some('!');
+                if negated {
+                    r.skip();
+                    r.skip_whitespace();
+                }
+                any.push((negated, Test::read(sim, r, &mut p.unchecked)?));
+                r.skip_whitespace();
+                if r.peek() != Some('|') {
+                    break;
+                }
+                r.skip();
+            }
+            p.conditions.push(any);
+            if r.peek() != Some(',') {
+                break;
+            }
+            r.skip();
+            r.skip_whitespace();
+            if r.peek() == Some(']') {
+                return Err(r.error("argument.id.invalid"));
+            }
+        }
+        if r.peek() != Some(']') {
+            return Err(r.error("argument.literal.incorrect: ]"));
+        }
+        r.skip();
+        Ok(p)
+    }
+}
+
+impl Test {
+    fn read(sim: &Sim, r: &mut Reader, unchecked: &mut Vec<String>) -> Parsed<Test> {
+        // The sign after the name says which of the two registries it is of.
+        let mut look = r.clone();
+        read_identifier(&mut look)?;
+        look.skip_whitespace();
+        let sign = look.peek().filter(|c| matches!(c, '=' | '~'));
+        let count = r.clone().read_while(|c| c.is_ascii_lowercase() || c == ':');
+        let count = count == "count" || count == "minecraft:count";
+        let id = if count { read_identifier(r)? } else { read_component(r, sign == Some('~'))? };
+        let Some(sign) = sign else {
+            // The pseudo component `count` is there for every stack.
+            return Ok(if count { Test::Count(Range { min: None, max: None }) } else { Test::Has(id) });
+        };
+        r.skip_whitespace();
+        r.skip();
+        r.skip_whitespace();
+        let start = r.cursor;
+        let kind = if sign == '=' { "component" } else { "predicate" };
+        if count {
+            let value = read_tag(r)?;
+            let range = int_range(&value);
+            return range.map(Test::Count).ok_or_else(|| r.error_at(start, format!("arguments.item.{kind}.malformed: {id}")));
+        }
+        if sign == '=' {
+            return Ok(Test::Equals(id.clone(), read_value(sim, r, &id, unchecked)?));
+        }
+        let value = read_tag(r)?;
+        let name = short(&id);
+        let shaped = match name {
+            "enchantments" | "stored_enchantments" => matches!(value, Nbt::List(_)),
+            "custom_data" => matches!(value, Nbt::Compound(_) | Nbt::String(_)),
+            _ => matches!(value, Nbt::Compound(_)),
+        };
+        if !shaped {
+            return Err(r.error_at(start, format!("arguments.item.predicate.malformed: {id}")));
+        }
+        // Any other component is only asked to be there.
+        Ok(if PREDICATES.contains(&name) { Test::Matches(id.clone(), to_json(&value)) } else { Test::Has(id) })
+    }
+}
+
+/// `SlotSourceArgument.parse`: the name of a slot range. The game data has no slot sources.
+pub(super) fn read_slots(r: &mut Reader) -> Parsed<String> {
+    let start = r.cursor;
+    let name = r.read_while(|c| c != ' ');
+    if crate::loot_items::slot_range(&name).is_some() {
+        return Ok(name);
+    }
+    r.cursor = start;
+    Err(CommandError::unsupported(format!("`{name}` is no slot range, and the simulator has no slot sources")))
+}
+
+/// `ResourceOrIdArgument.lootModifier`: a modifier written out. The game data has none by name.
+pub(super) fn read_modifier(r: &mut Reader) -> Parsed<Nbt> {
+    if matches!(r.peek(), Some('{' | '[')) {
+        return read_tag(r);
+    }
+    let id = read_identifier(r)?;
+    Err(CommandError::unsupported(format!("the game data has no item modifier {id}")))
+}

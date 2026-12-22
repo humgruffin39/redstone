@@ -135,6 +135,7 @@ mod sign;
 mod solid;
 mod signal;
 mod sponge;
+mod slot_access;
 mod still;
 mod survive;
 mod tnt;

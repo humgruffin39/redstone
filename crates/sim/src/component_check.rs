@@ -11,7 +11,7 @@ use rdk_core::nbt::{Nbt, from_snbt};
 use serde_json::Value;
 
 /// `DataComponents.COMMON_ITEM_COMPONENTS`: what every item but air carries by default.
-const COMMON: &[&str] = &[
+pub(crate) const COMMON: &[&str] = &[
     "max_stack_size",
     "lore",
     "enchantments",
@@ -127,7 +127,7 @@ fn list(v: Option<&Nbt>) -> Vec<Nbt> {
 }
 
 /// Whether two values are the same once a codec has read them: numbers by value.
-fn same(a: &Nbt, b: &Nbt) -> bool {
+pub(crate) fn same(a: &Nbt, b: &Nbt) -> bool {
     match (a, b) {
         (Nbt::Compound(x), Nbt::Compound(y)) => {
             x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| same(v, w)))

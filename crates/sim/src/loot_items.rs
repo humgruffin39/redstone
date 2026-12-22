@@ -3,7 +3,6 @@
 //! or fill potions are in [`loot`](crate::loot).
 
 use crate::Sim;
-use crate::entity::EntityKind;
 use crate::living::Slot;
 use crate::loot::{Ctx, component, nbt_int, obj_type, remove_component, set_component, short, text};
 use crate::world::{Data, Stack};
@@ -168,28 +167,6 @@ fn add(a: (i128, i128), b: (i128, i128)) -> Option<(i128, i128)> {
 }
 
 impl Sim {
-    /// `Entity.getSlot(slot).get()`: `Ok(None)` for a slot the entity does not have, an air stack
-    /// for an empty one, and an error for one the simulator does not answer for.
-    pub(crate) fn entity_slot(&self, j: usize, slot: i32) -> Result<Option<Stack>, ()> {
-        let empty = || Stack { item: "minecraft:air".into(), count: 0, max: 64, components: None };
-        if let EntityKind::Item { stack, .. } = &self.entities[j].kind {
-            // `ItemEntity.getSlot`: slot 0 is the item.
-            return Ok((slot == 0).then(|| stack.clone()));
-        }
-        if !self.is_living(j) {
-            return Err(());
-        }
-        let l = self.living(j);
-        if let Some(s) = equipment_slot(slot) {
-            return Ok(Some(l.item(s).cloned().unwrap_or_else(empty)));
-        }
-        match l.player.as_ref() {
-            Some(p) if (0..36).contains(&slot) => Ok(Some(p.inventory.items.get(slot as usize).cloned().flatten().unwrap_or_else(empty))),
-            Some(p) if (200..227).contains(&slot) => Ok(Some(p.ender_chest[(slot - 200) as usize].clone().unwrap_or_else(empty))),
-            _ => Err(()),
-        }
-    }
-
     /// `BundleContents.getWeight` of one item, as a fraction of a bundle.
     fn bundle_item_weight(&self, st: &Stack) -> Option<(i128, i128)> {
         if component(st, "minecraft:bundle_contents").is_some() || st.item.ends_with("bundle") {

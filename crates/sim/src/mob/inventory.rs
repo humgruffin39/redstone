@@ -466,7 +466,8 @@ impl Sim {
     /// an emptied item entity is gone.
     fn item_player_touch(&mut self, j: usize, i: usize) {
         let EntityKind::Item { stack, pickup_delay, .. } = &self.entities[j].kind else { return };
-        if *pickup_delay != 0 {
+        let mine = self.entities[j].target.is_none_or(|u| u == self.entities[i].uid);
+        if *pickup_delay != 0 || !mine {
             return;
         }
         let mut st = stack.clone();

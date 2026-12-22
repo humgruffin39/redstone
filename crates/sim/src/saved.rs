@@ -296,6 +296,9 @@ impl Sim {
                 if let Some(uid) = e.owner {
                     put("Thrower", crate::trial_spawner::uuid_nbt(uid));
                 }
+                if let Some(uid) = e.target {
+                    put("Owner", self.saved_uuid(uid));
+                }
                 if stack.count > 0 {
                     put("Item", crate::held::stack_to_nbt(stack));
                 }

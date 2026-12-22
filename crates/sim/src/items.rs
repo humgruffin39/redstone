@@ -150,7 +150,7 @@ impl Sim {
         Some(Cont::One(pos, rules))
     }
 
-    fn size(&self, c: Cont) -> usize {
+    pub(crate) fn size(&self, c: Cont) -> usize {
         match c {
             Cont::Cart(i) => self.cart_inv(i).map_or(0, |inv| inv.items.len()),
             Cont::One(p, _) => self.inv(p).map_or(0, |i| i.items.len()),

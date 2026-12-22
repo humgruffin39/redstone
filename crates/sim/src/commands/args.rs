@@ -1,5 +1,6 @@
 //! Argument types: how each reads its text, as `net.minecraft.commands.arguments` does.
 
+use super::items::{ItemInput, ItemPredicate, read_modifier, read_slots};
 use super::path::Path;
 use super::range::Range;
 use super::reader::{CommandError, Parsed, Reader};
@@ -11,6 +12,7 @@ use rdk_core::Pos;
 use rdk_core::data::StateId;
 use rdk_core::nbt::Nbt;
 
+#[derive(Clone, Copy)]
 pub(crate) enum ArgType {
     BlockPos,
     Block,
@@ -40,6 +42,8 @@ pub(crate) enum ArgType {
     Anchor,
     /// `EntityArgument`: one or many.
     Entities { single: bool },
+    /// `EntityArgument.players`.
+    Players,
     /// `ScoreHolderArgument`.
     Holders { many: bool },
     /// `RangeArgument.intRange`.
@@ -53,6 +57,13 @@ pub(crate) enum ArgType {
     Heightmap,
     /// `ResourceOrTagArgument` of a biome; a tag keeps its `#`.
     Biome,
+    /// `ItemArgument` and `ItemPredicateArgument`.
+    Item,
+    ItemPredicate,
+    /// `SlotSourceArgument`, by the name of a range.
+    Slots,
+    /// `ResourceOrIdArgument.lootModifier`.
+    Modifier,
 }
 
 /// `ScoreHolderArgument.Result`.
@@ -80,6 +91,8 @@ pub(crate) enum Value {
     Selector(Selector),
     Holders(Holders),
     IntRange(Range<i32>),
+    Item(ItemInput),
+    ItemPredicate(ItemPredicate),
 }
 
 /// `WorldCoordinate`.
@@ -406,6 +419,11 @@ impl ArgType {
                 other => return Err(r.error_at(start, format!("argument.anchor.invalid: {other}"))),
             },
             ArgType::Entities { single } => Value::Selector(Selector::parse_argument(sim, r, *single, false)?),
+            ArgType::Players => Value::Selector(Selector::parse_argument(sim, r, false, true)?),
+            ArgType::Item => Value::Item(ItemInput::read(sim, r).map_err(|e| back(r, e))?),
+            ArgType::ItemPredicate => Value::ItemPredicate(ItemPredicate::read(sim, r)?),
+            ArgType::Slots => Value::Text(read_slots(r)?),
+            ArgType::Modifier => Value::Nbt(read_modifier(r)?),
             ArgType::Holders { many } => {
                 if r.peek() == Some('@') {
                     let s = Selector::parse_argument(sim, r, !many, false)?;

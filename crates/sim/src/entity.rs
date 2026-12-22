@@ -153,6 +153,8 @@ pub struct Entity {
     /// `yRot` and `xRot` as they were set, but for what a living entity, a boat and a minecart keep
     /// themselves. A flying projectile's do not follow its flight.
     pub(crate) rot: [f32; 2],
+    /// `ItemEntity.target`: the only player who may pick the item up, if any.
+    pub(crate) target: Option<u64>,
     /// `PrimedTnt.usedPortal` selects the explosion's damage calculator.
     pub(crate) used_portal: bool,
     /// `vehicle` and `passengers`, by entity id, the passengers in order.
@@ -603,6 +605,7 @@ impl Sim {
             portal: None,
             used_portal: false,
             rot: [0.0; 2],
+            target: None,
             vehicle: None,
             passengers: Vec::new(),
             boarding_cooldown: 0,

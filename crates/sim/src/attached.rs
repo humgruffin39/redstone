@@ -796,7 +796,7 @@ impl Sim {
 
     /// `ItemFrame.setItem(stack, updateNeighbours)`: one of the stack, the box resized for a map,
     /// and comparators by it told.
-    fn set_frame_item(&mut self, i: usize, st: Option<Stack>, update: bool) {
+    pub(crate) fn set_frame_item(&mut self, i: usize, st: Option<Stack>, update: bool) {
         let st = st.map(|s| Stack { count: 1, ..s });
         if let AttachedKind::ItemFrame { item, .. } = &mut self.attached_mut(i).kind {
             *item = st;

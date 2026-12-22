@@ -2,6 +2,7 @@
 //! `SetBlockCommand`, `FillCommand` and the argument types.
 
 mod entities;
+mod items;
 
 use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt, path};

@@ -680,12 +680,13 @@ impl Sim {
                 kind
             }
             EntityKind::Item { .. } => {
-                read.extend(["Health", "Age", "PickupDelay", "Thrower", "Item"]);
+                read.extend(["Health", "Age", "PickupDelay", "Thrower", "Owner", "Item"]);
                 let thrower = uuid("Thrower");
                 let held = stack("Item");
                 let e = &mut self.entities[i];
                 e.health = input.short_or("Health", 5);
                 e.owner = thrower;
+                e.target = owner;
                 e.alive = held.is_some();
                 let Some(stack) = held else { return read };
                 e.kind = EntityKind::Item {

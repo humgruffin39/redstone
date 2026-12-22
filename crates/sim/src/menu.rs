@@ -300,6 +300,30 @@ impl Sim {
         }
     }
 
+    /// `inventoryMenu.getCraftSlots().getItem(slot)`.
+    pub(crate) fn inventory_craft_slot(&self, i: usize, slot: usize) -> Option<Stack> {
+        self.player_state(i)?.inventory_menu.own.get(slot)?.clone()
+    }
+
+    /// `inventoryMenu.getCraftSlots().setItem`, and `slotsChanged` after it.
+    pub(crate) fn set_inventory_craft_slot(&mut self, i: usize, slot: usize, st: Option<Stack>) {
+        if let Some(p) = self.living_mut(i).player.as_mut() {
+            let own = &mut p.inventory_menu.own;
+            own.resize(own.len().max(4), None);
+            own[slot] = full(st);
+        }
+        self.inventory_menu_changed(i);
+    }
+
+    /// `inventoryMenu.slotsChanged(inventory)`, whatever menu is open.
+    pub(crate) fn inventory_menu_changed(&mut self, i: usize) {
+        let Some(open) = self.living_mut(i).player.as_mut().map(|p| p.container_menu.take()) else { return };
+        self.crafting_grid_changed(i);
+        if let Some(p) = self.living_mut(i).player.as_mut() {
+            p.container_menu = open;
+        }
+    }
+
     // Slots.
 
     fn place_of(&self, i: usize, n: usize) -> Option<Place> {

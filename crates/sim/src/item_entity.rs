@@ -239,7 +239,7 @@ impl Sim {
     /// `ItemEntity.tryToMerge`: the smaller stack goes into the larger.
     fn try_to_merge(&mut self, i: usize, j: usize) {
         let (Some(a), Some(b)) = (self.item_stack(i).cloned(), self.item_stack(j).cloned()) else { return };
-        if a.count + b.count > b.max || !a.same_kind(&b) {
+        if self.entities[i].target != self.entities[j].target || a.count + b.count > b.max || !a.same_kind(&b) {
             return;
         }
         let (to, from) = if b.count < a.count { (i, j) } else { (j, i) };
