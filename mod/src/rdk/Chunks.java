@@ -139,11 +139,13 @@ final class Chunks {
                 while (level.getChunkSource().pollTask()) {
                     busy = true;
                 }
-                busy |= busy(level);
+                busy |= !busy(level).isEmpty();
             }
             quiet = busy ? 0 : quiet + 1;
             if (System.nanoTime() > deadline) {
-                throw new IllegalStateException("chunks were still loading after a minute");
+                StringBuilder left = new StringBuilder();
+                Rdk.server.getAllLevels().forEach(level -> left.append(busy(level)));
+                throw new IllegalStateException("chunks were still loading after a minute:" + left);
             }
             try {
                 Thread.sleep(1);
@@ -153,22 +155,57 @@ final class Chunks {
         }
     }
 
-    private static boolean busy(ServerLevel level) {
+    /** What is left to do for the chunks of a level, by dimension and chunk; empty if nothing is. */
+    private static String busy(ServerLevel level) {
         ChunkMap map = level.getChunkSource().chunkMap;
-        if (level.getChunkSource().getLightEngine().hasLightWork()
-            || ((ChunkTaskDispatcher) read(ChunkMap.class, "worldgenTaskDispatcher", map)).hasWork()
-            || ((ChunkTaskDispatcher) read(ChunkMap.class, "lightTaskDispatcher", map)).hasWork()) {
-            return true;
+        StringBuilder left = new StringBuilder();
+        if (level.getChunkSource().getLightEngine().hasLightWork()) {
+            left.append(" light work;");
         }
-        for (ChunkHolder holder : holders(level).values()) {
-            if (!holder.isReadyForSaving()) {
-                return true;
+        for (String name : new String[] {"worldgenTaskDispatcher", "lightTaskDispatcher"}) {
+            if (((ChunkTaskDispatcher) read(ChunkMap.class, name, map)).hasWork()) {
+                left.append(' ').append(name).append(" has work;");
+            }
+        }
+        for (Map.Entry<Long, ChunkHolder> e : holders(level).entrySet()) {
+            if (!e.getValue().isReadyForSaving()) {
+                some(left, level, e.getKey());
             }
         }
         Object entities = read(ServerLevel.class, "entityManager", level);
         Map<?, ?> statuses = (Map<?, ?>) read(entities.getClass(), "chunkLoadStatuses", entities);
+        int arrived = ((Collection<?>) read(entities.getClass(), "loadingInbox", entities)).size();
         long pending = statuses.values().stream().filter(s -> s.toString().equals("PENDING")).count();
-        return pending > ((Collection<?>) read(entities.getClass(), "loadingInbox", entities)).size();
+        if (pending > arrived) {
+            left.append(" the entities of ").append(pending).append(" chunks are awaited and ").append(arrived).append(" are there:");
+            statuses.forEach((key, s) -> {
+                if (s.toString().equals("PENDING")) {
+                    some(left, level, (Long) key);
+                }
+            });
+        }
+        return left.isEmpty() ? "" : " [" + level.dimension().identifier() + "]" + left;
+    }
+
+    /** Adds how far a chunk has come, unless a lot is said already. */
+    private static void some(StringBuilder to, ServerLevel level, long key) {
+        if (to.length() > 1500) {
+            return;
+        }
+        to.append(" chunk ").append(ChunkPos.getX(key)).append(',').append(ChunkPos.getZ(key));
+        ChunkHolder holder = holders(level).get(key);
+        if (holder == null) {
+            to.append(" is gone;");
+            return;
+        }
+        to.append(" level ").append(holder.getTicketLevel())
+            .append(" status ").append(holder.getLatestStatus())
+            .append(" full ").append(holder.getFullChunkFuture().isDone())
+            .append(" ticking ").append(holder.getTickingChunkFuture().isDone())
+            .append(" entity ticking ").append(holder.getEntityTickingChunkFuture().isDone())
+            .append(" savable ").append(holder.isReadyForSaving())
+            .append(" simulated ").append(level.shouldTickBlocksAt(key))
+            .append(" entities ").append(level.areEntitiesLoaded(key)).append(';');
     }
 
     static void ensure(ServerLevel level, BlockPos p) {
@@ -199,7 +236,10 @@ final class Chunks {
                 return;
             }
             if (System.nanoTime() > deadline) {
-                throw new IllegalStateException(pending.size() + " chunks did not start ticking");
+                StringBuilder left = new StringBuilder();
+                pending.forEach(key -> some(left, level, key));
+                throw new IllegalStateException(
+                    pending.size() + " chunks did not start ticking: [" + level.dimension().identifier() + "]" + left);
             }
             Thread.onSpinWait();
         }
