@@ -878,7 +878,7 @@ impl Sim {
         self.day.env.invalidate_tick_cache();
         self.border.tick();
         self.advance_weather_cycle();
-        self.skip_night();
+        self.as_work("the end of the night", Sim::skip_night);
         let weather = self.weather_access();
         self.day.update_sky_brightness(weather);
     }

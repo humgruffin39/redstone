@@ -66,8 +66,6 @@ pub struct Log {
     changes: Arc<Vec<Change>>,
     /// How many of the first ones are gone.
     pub dropped: usize,
-    /// Whether causes were thrown away to save memory.
-    pub forgot: bool,
 }
 
 impl Log {
@@ -193,8 +191,6 @@ impl Bench {
         sim.enter_level(home);
         if sim.causes_kept() > MOST_CAUSES {
             sim.forget_causes(MOST_CAUSES / 2);
-            self.log.forgot = true;
-            self.others.iter_mut().for_each(|o| o.log.forgot = true);
         }
     }
 

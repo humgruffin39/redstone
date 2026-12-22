@@ -352,7 +352,7 @@ impl Entities {
         } else {
             self.listeners.remove(&p);
         }
-        self.map.insert(p, BlockEntity { uid, data, nbt, cause: (None, crate::causes::Via::Action), drawn_spawn: None });
+        self.map.insert(p, BlockEntity { uid, data, nbt, cause: crate::causes::UNKNOWN, drawn_spawn: None });
         self.chunk_order.entry((p.x >> 4, p.z >> 4)).or_default().add(p);
         if ticks {
             self.start(p);

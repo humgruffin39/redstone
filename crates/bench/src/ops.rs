@@ -769,6 +769,9 @@ impl World<'_> {
     /// Does one thing. What the game refuses is told in the result; an error is something that makes
     /// no sense, such as a block that does not exist, or a side that broke down.
     pub fn run(&mut self, op: &Op) -> Result<Done> {
+        if let Some(sim) = self.simulator_mut() {
+            sim.end_action();
+        }
         let data = self.data().clone();
         Ok(match op {
             Op::Set { at, state, strict } => {

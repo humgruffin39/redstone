@@ -129,7 +129,7 @@ impl Sim {
     pub(crate) fn schedule_fluid(&mut self, pos: Pos, f: Fluid, delay: i32) {
         let sub = self.next_sub();
         let trigger = (self.time as i64 + delay as i64).max(0) as u64;
-        let cause = self.ctx;
+        let cause = self.cause();
         if !self.chunks.registered(pos) {
             return;
         }
@@ -147,7 +147,7 @@ impl Sim {
                 let saved = self.enter((id, crate::causes::Via::Direct));
                 self.count_ticker_at(crate::meter::Work::FluidTick, t.pos);
                 self.flowing_tick(t.pos);
-                self.ctx = saved;
+                self.leave(saved);
             }
         }
         self.fluid_ticks.finish();

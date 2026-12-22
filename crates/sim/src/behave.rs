@@ -306,6 +306,10 @@ impl Sim {
     }
 
     pub(crate) fn affect_neighbors_after_removal(&mut self, s: StateId, pos: Pos, moved: bool) {
+        self.speaking(pos, |sim| sim.after_removal(s, pos, moved));
+    }
+
+    fn after_removal(&mut self, s: StateId, pos: Pos, moved: bool) {
         match self.p.kind(s) {
             Kind::Wire => self.wire_after_removal(s, pos, moved),
             Kind::Repeater | Kind::Comparator if !moved => self.update_neighbors_in_front(pos, s),
@@ -416,7 +420,7 @@ impl Sim {
     /// `BlockState.updateIndirectNeighbourShapes`.
     pub(crate) fn update_indirect_neighbour_shapes(&mut self, s: StateId, pos: Pos, fl: u32, limit: i32) {
         if self.p.kind(s) == Kind::Wire {
-            self.wire_indirect_shapes(s, pos, fl, limit);
+            self.speaking(pos, |sim| sim.wire_indirect_shapes(s, pos, fl, limit));
         }
     }
 

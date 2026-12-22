@@ -588,7 +588,8 @@ impl<'a> World<'a> {
                 let (q, f) = (p + o, Pos::new(0, 0, 0).offset(face));
                 let on = |c: i32, d: i32| c as f64 + 0.5 + d as f64 * 0.5;
                 let facing = if face.is_horizontal() { face.opposite() } else { Dir::South };
-                sim.use_block_on(q, face, [on(q.x, f.x), on(q.y, f.y), on(q.z, f.z)], facing);
+                let hit = [on(q.x, f.x), on(q.y, f.y), on(q.z, f.z)];
+                acting(sim, q, "clicks", |s| s.use_block_on(q, face, hit, facing));
             }
         }
         Ok(())
@@ -607,12 +608,12 @@ impl<'a> World<'a> {
                     let near = abs3([p.x as f64 + 0.5, p.y as f64, p.z as f64 + 3.5], o);
                     let flying = PlayerOptions { creative: true, flying: true, ..Default::default() };
                     let who = sim.add_player(near, &flying);
-                    if !sim.player_open_container(who, p + o) {
+                    if !acting(sim, p + o, "opens the container", |s| s.player_open_container(who, p + o)) {
                         bail!("the simulator's player cannot open the container at {p:?}");
                     }
                     *opener = Some(who);
                 } else if let Some(who) = opener.take() {
-                    sim.player_close_container(who);
+                    acting(sim, p + o, "closes the container", |s| s.player_close_container(who));
                 }
             }
         }
@@ -1122,7 +1123,7 @@ impl<'a> World<'a> {
                 }
             }
             Side::Sim { sim, .. } => {
-                let placed = sim.place_like_player(p + o, &want);
+                let placed = acting(sim, p + o, "places a block", |s| s.place_like_player(p + o, &want));
                 let now = sim.data().to_state(sim.peek(p + o));
                 let issues = match placed {
                     None => vec!["cannot place it here: the place is taken or nothing holds it".to_string()],
@@ -1159,10 +1160,10 @@ impl<'a> World<'a> {
                 let facing = if face.is_horizontal() { face.opposite() } else { Dir::South };
                 let held = item.map(|i| sim.held(i));
                 if !sneak {
-                    return Ok(match held {
+                    return Ok(acting(sim, q, "clicks", |sim| match held {
                         Some(held) => sim.use_item_on(q, &held, face, hit, facing),
                         None => sim.use_block_on(q, face, hit, facing),
-                    });
+                    }));
                 }
                 // As far off as the game's bench player stands.
                 let yaw = [Dir::South, Dir::West, Dir::North, Dir::East].iter().position(|d| *d == facing);
@@ -1175,7 +1176,7 @@ impl<'a> World<'a> {
                 };
                 let feet = [hit[0] + 3.5 * f.x as f64, hit[1] + 3.5 * f.y as f64 - 1.27, hit[2] + 3.5 * f.z as f64];
                 let who = sim.add_player(feet, &opts);
-                let used = sim.player_use_item_on(who, Slot::MainHand, q, face, hit);
+                let used = acting(sim, q, "clicks", |s| s.player_use_item_on(who, Slot::MainHand, q, face, hit));
                 leave(sim, who);
                 Ok(!matches!(used, UseResult::Pass | UseResult::Fail))
             }
@@ -1230,7 +1231,8 @@ impl<'a> World<'a> {
                 let opts = PlayerOptions { crouching: sneak, main_hand: held, ..Default::default() };
                 let at = abs3(to.pos, o);
                 let who = sim.add_player([at[0], at[1] + 2.5, at[2]], &opts);
-                let used = sim.player_interact(who, *uid, Slot::MainHand);
+                let by = |s: &mut Sim| s.player_interact(who, *uid, Slot::MainHand);
+                let used = acting(sim, cell(at), "clicks an entity", by);
                 leave(sim, who);
                 Ok(used)
             }
@@ -1256,7 +1258,7 @@ impl<'a> World<'a> {
                 sim.ready_player_attack(who);
                 // The game's bench player stands on nothing, so its swords do not sweep.
                 sim.entities_mut_for_tests().iter_mut().filter(|e| e.uid == who).for_each(|e| e.on_ground = false);
-                sim.player_attack(who, *uid);
+                acting(sim, cell(at), "attacks an entity", |s| s.player_attack(who, *uid));
                 let left = health(sim, *uid);
                 leave(sim, who);
                 Ok(left)
@@ -1281,7 +1283,7 @@ impl<'a> World<'a> {
             }
             Side::Sim { sim, .. } => {
                 let held = tool.map(|t| sim.held(t));
-                Ok(sim.mine_with(p + o, held.as_ref()))
+                Ok(acting(sim, p + o, "breaks the block", |s| s.mine_with(p + o, held.as_ref())))
             }
         }
     }
@@ -1483,6 +1485,19 @@ fn seen_in_sim(sim: &Sim, area: Area, o: Pos, full: bool) -> Vec<Seen> {
             }
         })
         .collect()
+}
+
+/// Runs `f` as what a player `did` at `pos`, so that causes tell it.
+fn acting<R>(sim: &mut Sim, pos: Pos, did: &str, f: impl FnOnce(&mut Sim) -> R) -> R {
+    sim.begin_action(Some((pos, did)));
+    let out = f(sim);
+    sim.end_action();
+    out
+}
+
+fn cell(at: [f64; 3]) -> Pos {
+    let [x, y, z] = at.map(|c| c.floor() as i32);
+    Pos::new(x, y, z)
 }
 
 #[cfg(test)]

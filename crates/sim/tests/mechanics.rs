@@ -391,7 +391,9 @@ fn causes_follow_a_falling_block_and_a_random_tick() {
     // With the first step let go of, what is left still belongs to the same changes.
     t.sim.forget_causes(t.sim.causes_kept() - 1);
     let left = t.sim.history(&changes);
-    assert_eq!(left.why_changed(landed.pos, None).unwrap(), chain[..chain.len() - 1]);
+    let mut kept = chain[..chain.len() - 1].to_vec();
+    kept.last_mut().unwrap().start = Some(rdk_sim::Start::Forgotten);
+    assert_eq!(left.why_changed(landed.pos, None).unwrap(), kept);
 
     // A lit ore goes out at a random tick, which starts the chain.
     let mut t = T::with(rdk_sim::Rules { random_tick_speed: 400, ..T::new(Wires::Vanilla).sim.rules().clone() });

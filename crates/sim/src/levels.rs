@@ -312,6 +312,7 @@ impl Sim {
         swap(&mut self.nodes, &mut o.nodes);
         swap(&mut self.forgotten, &mut o.forgotten);
         swap(&mut self.ctx, &mut o.ctx);
+        swap(&mut self.made, &mut o.made);
         swap(&mut self.tracing, &mut o.tracing);
         swap(&mut self.level_order, &mut o.level_order);
         swap(&mut self.spawn_rot, &mut o.spawn_rot);

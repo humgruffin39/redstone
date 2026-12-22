@@ -4,7 +4,7 @@
 use crate::Server;
 use anyhow::{Context, Result, anyhow, bail};
 use rdk_core::Pos;
-use rdk_sim::{Happening, History, Linked, Made, Phase, Step, Via};
+use rdk_sim::{Happening, History, Linked, Made, Phase, Start, Step, Via};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -97,15 +97,19 @@ pub fn read_causes(reply: &Value) -> Result<CauseRecord> {
             "weather" => Happening::Weather,
             "player" => Happening::Player { did: name(n.9)? },
             "command" => Happening::Command { text: name(n.9)? },
+            "work" => Happening::Work { name: name(n.9)? },
             other => bail!("unknown kind of cause {other}"),
         };
+        let (via, after, phase) = (via(n.1)?, (n.2 >= 0).then(|| via(n.2)).transpose()?, phase(n.4)?);
         let step = Step {
             tick: tick(n.3),
-            phase: phase(n.4)?,
+            phase,
             pos: Pos::new(n.6, n.7, n.8),
             what: what.to_string(),
-            via: via(n.1)?,
-            after: (n.2 >= 0).then(|| via(n.2)).transpose()?,
+            via,
+            after: after.filter(|_| parent.is_some()),
+            start: if parent.is_none() { Start::of(via, after, phase) } else { None },
+            dimension: None,
         };
         steps.push(Linked { step, parent });
     }
@@ -168,6 +172,32 @@ mod tests {
         );
         assert_eq!((chain[0].after, chain[1].after, chain[1].tick), (Some(Via::Shape), Some(Via::Neighbor), 2));
         assert_eq!(r.history.chain(4)[0].what, "/say hi");
+    }
+
+    /// A step nothing led to tells why, in the words of the simulator.
+    #[test]
+    fn the_start_of_a_chain_tells_why_it_is_one() {
+        let starts = [
+            ("player", "action", None),
+            ("work", "direct", None),
+            ("action", "", Some(Start::Outside)),
+            ("game", "", Some(Start::Game)),
+            ("neighbor", "", Some(Start::Outside)),
+            ("scheduled", "action", Some(Start::Outside)),
+            ("scheduled", "game", Some(Start::Game)),
+            ("scheduled", "direct", Some(Start::Before)),
+            ("entity", "direct", Some(Start::Before)),
+        ];
+        for (via, after, start) in starts {
+            let mut v = reply();
+            v["names"].as_array_mut().unwrap().extend([json!(via), json!(after), json!("work"), json!("raids")]);
+            let after = if after.is_empty() { -1 } else { 20 };
+            v["nodes"].as_array_mut().unwrap().push(json!([-1, 19, after, 102, 1, 21, 0, 0, 0, 22, -1, 0, 0]));
+            let r = read_causes(&v).unwrap();
+            let step = &r.history.chain(5)[0];
+            assert_eq!((step.start, step.after), (start, None), "{via} {after}");
+            assert_eq!(step.what, "the game's own work: raids");
+        }
     }
 
     #[test]

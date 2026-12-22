@@ -517,7 +517,7 @@ impl Sim {
             for chunk in chunks {
                 *sim.inhabited.entry(chunk).or_insert(0) += 1;
                 if sim.chunks.in_entity_ticking_range(chunk) {
-                    sim.tick_thunder(chunk.0, chunk.1);
+                    sim.as_work("thunder", |s| s.tick_thunder(chunk.0, chunk.1));
                 }
                 if !categories.is_empty() && sim.chunks.spawns_entities(chunk) && sim.border.contains_chunk(chunk.0, chunk.1) {
                     sim.spawn_for_chunk(chunk, &mut state, &categories);

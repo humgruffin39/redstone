@@ -447,6 +447,7 @@ impl Case {
     /// Does step `i` in the case's own level on the simulator.
     fn sim_step(&self, sim: &mut Sim, i: usize, step: &Step, issues: &mut Vec<String>) -> Result<()> {
         let at = |p: &Pos| *p + ORIGIN;
+        sim.begin_action(None);
         match step {
             Step::Place { at: pos, state } => {
                 let want = StatePattern::parse(state)?;
@@ -753,6 +754,39 @@ mod tests {
                 "steps": [{ "do": "wait", "ticks": 30 }]
             }));
             assert_eq!(changes(&c, "daylight_detector").first().map(|c| c.0), Some(tick), "from {game_time}");
+        }
+    }
+
+    /// The same changes in the same order, the same draws and the same entities, whether causes are
+    /// recorded or not.
+    #[test]
+    fn recording_causes_changes_nothing() {
+        let data = game_data("josanism").unwrap();
+        let mut cases: Vec<Case> = load_corpus(&corpus_dir()).unwrap().into_iter().map(|(_, c)| c).collect();
+        for seed in 1000..1060 {
+            cases.push(fuzz::random_case(seed, "josanism"));
+            let mut random = fuzz::filled_case(seed, "josanism");
+            random.random_tick_speed = Some(200);
+            cases.push(random);
+        }
+        for c in &cases {
+            let run = |trace: bool| {
+                let mut world = c.start_sim(data.clone(), None, trace).unwrap();
+                let sim = world.home();
+                let mut issues = Vec::new();
+                for (i, step) in c.steps.iter().enumerate() {
+                    c.sim_step(sim, i, step, &mut issues).unwrap();
+                }
+                assert!(trace || sim.causes_kept() == 0, "{}", c.name);
+                let changes = sim.take_changes();
+                assert!(changes.iter().all(|e| e.cause.is_some() == trace), "{}", c.name);
+                let changes: Vec<Event> = changes.iter().map(|e| event_of(sim.data(), e, ORIGIN)).collect();
+                let entities: Vec<_> =
+                    sim.entities().iter().map(|e| (e.uid, e.pos, e.vel, sim.entity_data(e.uid))).collect();
+                (changes, entities, sim.draws_for_tests(), issues)
+            };
+            let (off, on) = (run(false), run(true));
+            assert_eq!(off, on, "{} runs otherwise with its causes recorded", c.name);
         }
     }
 

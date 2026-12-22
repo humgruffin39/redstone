@@ -625,6 +625,7 @@ impl Sim {
     ) -> usize {
         let section = section_of(pos);
         let arrived = self.next_arrival();
+        let cause = self.cause();
         self.entities.push(Entity {
             uid,
             number: None,
@@ -634,7 +635,7 @@ impl Sim {
             on_ground: false,
             alive: true,
             ticks: 0,
-            cause: self.ctx,
+            cause,
             random,
             no_physics: false,
             stuck: [0.0; 3],
@@ -1814,14 +1815,15 @@ impl Sim {
         } else {
             None
         };
-        let saved = self.enter((id, Via::Direct));
+        let left = self.enter((id, Via::Direct));
         if self.has_other_levels() {
             self.meet_from_afar(i);
         }
         self.common_tick(i);
         self.tick_one(i);
         self.tick_passengers(i);
-        self.ctx = saved;
+        self.leave(left);
+        self.drop_unused(id);
     }
 
     /// `Entity.tick` of whatever kind entity `i` is.

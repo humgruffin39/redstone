@@ -183,7 +183,9 @@ fn a_machine_is_built_run_traced_tested_and_saved() {
         &["1 of 3 FAILED; tick 0 -> 9", "after 4 ticks", "FAILED: not within 5 ticks", "redstone_lamp lit=false->true"],
     );
     let why = c.good("trace", json!({ "world": "w", "why_at": [4, 65, 0] }));
-    has(&why, &["at 2 65 0: scheduled tick of repeater", "at 0 65 0: stone_button"]);
+    has(&why, &["at 2 65 0: scheduled tick of repeater", "at 0 65 0: stone_button", "at 0 65 0: a player clicks"]);
+    let short = c.good("trace", json!({ "world": "w", "why_at": [4, 65, 0], "depth": 2 }));
+    has(&short, &["(it goes further back than is shown)", "ask with a `depth` above 2 for more"]);
     has(
         &c.good("trace", json!({ "world": "w", "block": "repeater[powered=true]" })),
         &["t4 block_tick 2 65 0: repeater powered=false->true"],

@@ -4,6 +4,7 @@
 
 use crate::Sim;
 use crate::blocks::P;
+use crate::causes::Via;
 use crate::level::{UPDATE_LIMIT, flag};
 use crate::world::FxMap;
 use rdk_core::data::{StateId, flags};
@@ -514,7 +515,10 @@ impl Sim {
                 let pos = self.n(i).pos;
                 let block = self.block(self.n(nw).state);
                 let s = self.get(pos);
+                let cause = self.sent_by(self.n(nw).pos);
+                let left = self.enter((cause, Via::Neighbor));
                 self.neighbor_changed_now(s, pos, block, None, false);
+                self.leave(left);
             }
         }
         self.ac.updating = false;
@@ -580,6 +584,7 @@ impl Sim {
         self.count_send(pos);
         let id = self.change_node(pos, state, new);
         self.record(pos, state, new, id);
+        self.made(pos, id);
         if self.w(wire).added {
             self.update_indirect_neighbour_shapes(state, pos, flag::CLIENTS, UPDATE_LIMIT);
             self.update_neighbour_shapes(new, pos, flag::CLIENTS, UPDATE_LIMIT);
@@ -594,7 +599,10 @@ impl Sim {
             let n = self.neighbor(wire, dir);
             if !self.is_wire_node(n) && !self.is_air(self.n(n).state) {
                 let np = self.n(n).pos;
+                let cause = self.sent_by(pos);
+                let left = self.enter((cause, Via::Shape));
                 self.shape_update_now(DIRS[opposite(dir)], np, pos, state, flag::CLIENTS, UPDATE_LIMIT - 1);
+                self.leave(left);
             }
         }
     }

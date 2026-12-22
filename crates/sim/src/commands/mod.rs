@@ -87,6 +87,10 @@ impl Sim {
     /// read, and returns what went wrong.
     pub(crate) fn perform_prefixed_command(&mut self, command: &str, source: Source) -> Vec<CommandError> {
         let text = command.strip_prefix('/').unwrap_or(command);
+        self.as_command(source.noted_at, || format!("/{text}"), |s| s.perform_stripped(command, text, source))
+    }
+
+    fn perform_stripped(&mut self, command: &str, text: &str, source: Source) -> Vec<CommandError> {
         let at = source.noted_at;
         self.note_last_output(at, text);
         let errors = match commands().parse(self, text, &source) {

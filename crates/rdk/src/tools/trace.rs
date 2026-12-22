@@ -4,7 +4,7 @@ use crate::show;
 use anyhow::{Context, Result, bail};
 use rdk_core::data::GameData;
 use rdk_core::{Area, Pos, StatePattern};
-use rdk_sim::{Change, describe};
+use rdk_sim::{Change, Via, describe};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -88,11 +88,14 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             );
         }
         let more = chain.len() > depth;
+        let through = |v| chain.iter().take(depth).any(|s| s.via == v);
         let mut out = format!("#{number}\n{}", describe(&chain[..chain.len().min(depth)]).trim_end());
         if more {
-            out += &format!("\n... it goes further back; ask with a `depth` above {depth}");
-        } else if b.log.forgot {
-            out += "\nolder causes were thrown away to save memory, so the chain may begin earlier";
+            out += &format!("\nask with a `depth` above {depth} for more");
+        }
+        if through(Via::BlockEntity) || through(Via::Entity) {
+            out += "\na chain goes from the tick of an entity or a block entity to what made it: what moved it or let it act \
+                now, such as items or a lock, is in the changes before that tick";
         }
         return Ok(out);
     }

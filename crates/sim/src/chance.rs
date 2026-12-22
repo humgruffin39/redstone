@@ -30,7 +30,7 @@ impl Sim {
         let ticking = self.chunks.on;
         let held = self.world.chunks();
         if (spawning || ticking) && self.player_indices().into_iter().any(|p| !self.is_spectator(p)) {
-            self.tick_spawning_chunks();
+            self.as_work("spawning around players", Sim::tick_spawning_chunks);
         } else {
             if spawning {
                 self.note(Pos::default(), "natural spawning is on, but there is no player to spawn mobs around");
@@ -38,14 +38,14 @@ impl Sim {
             if !ticking {
                 self.count_inhabited_time();
                 for &(cx, cz) in &held {
-                    self.tick_thunder(cx, cz);
+                    self.as_work("thunder", |s| s.tick_thunder(cx, cz));
                 }
             }
         }
         let chunks = if ticking { self.chunks.block_ticking() } else { held };
         self.tick_chunks(chunks, speed);
         if spawning {
-            self.tick_custom_spawners();
+            self.as_work("the spawners of patrols, phantoms, cats, sieges and traders", Sim::tick_custom_spawners);
         }
     }
 

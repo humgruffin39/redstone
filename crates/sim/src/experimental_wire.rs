@@ -61,27 +61,32 @@ impl Sim {
 
     /// `causeNeighborUpdates`.
     fn wire_neighbor_updates(&mut self, changed: &[(Pos, Orientation)]) {
-        let wire = self.p.t.wire;
         for &(at, orientation) in changed {
             let s = self.get(at);
             if !self.is_wire(s) {
                 self.note(at, "went while the wire was telling its neighbours, which crashes the game");
                 return;
             }
-            for d in orientation.directions() {
-                if !self.wire_points(s, d) {
-                    continue;
-                }
-                let n = at.offset(d);
-                let ns = self.get(n);
-                let toward = orientation.with_front_preserve_up(d);
-                self.neighbor_changed_full(ns, n, wire, Some(toward), false);
-                // The game asks the state it read before the update.
-                if self.conductor(ns) && self.shulker_lid_open(n).is_none() {
-                    for e in toward.directions() {
-                        if e != d.opposite() {
-                            self.neighbor_changed(n.offset(e), wire, Some(toward.with_front_preserve_up(e)));
-                        }
+            self.speaking(at, |sim| sim.wire_tells(s, at, orientation));
+        }
+    }
+
+    /// The updates one wire sends.
+    fn wire_tells(&mut self, s: StateId, at: Pos, orientation: Orientation) {
+        let wire = self.p.t.wire;
+        for d in orientation.directions() {
+            if !self.wire_points(s, d) {
+                continue;
+            }
+            let n = at.offset(d);
+            let ns = self.get(n);
+            let toward = orientation.with_front_preserve_up(d);
+            self.neighbor_changed_full(ns, n, wire, Some(toward), false);
+            // The game asks the state it read before the update.
+            if self.conductor(ns) && self.shulker_lid_open(n).is_none() {
+                for e in toward.directions() {
+                    if e != d.opposite() {
+                        self.neighbor_changed(n.offset(e), wire, Some(toward.with_front_preserve_up(e)));
                     }
                 }
             }

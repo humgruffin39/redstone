@@ -90,6 +90,7 @@ impl Sim {
         for list in blocks {
             self.load_block_entities(list);
         }
+        let left = self.enter(crate::causes::UNKNOWN);
         for e in with_players.into_iter().chain(entities) {
             self.load_entity_at(&e.tag, None);
             for (player, mount) in e.riders {
@@ -99,6 +100,7 @@ impl Sim {
                 }
             }
         }
+        self.leave(left);
     }
 
     /// What `PlayerList.removeAll` does to the world, and what a player that joins again has lost.
@@ -180,6 +182,7 @@ impl Sim {
 
     /// Reads a chunk's block entities, none of which ticks yet.
     pub(crate) fn read_block_entities(&mut self, list: Vec<(Pos, Nbt)>) {
+        let left = self.enter(crate::causes::UNKNOWN);
         for (p, tag) in list {
             let s = self.get(p);
             if self.p.kind(s) == crate::blocks::Kind::MovingPiston {
@@ -199,6 +202,7 @@ impl Sim {
             }
             self.load_block_entity(p, tag);
         }
+        self.leave(left);
     }
 
     /// `registerAllBlockEntitiesAfterLevelLoad`.

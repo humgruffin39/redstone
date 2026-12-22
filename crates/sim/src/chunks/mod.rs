@@ -668,12 +668,14 @@ impl Sim {
         if !self.chunks.on {
             return;
         }
+        let left = self.enter(crate::causes::UNKNOWN);
         for c in self.chunks.state.get_mut().arrived(hurry) {
             for tag in self.chunks.saved.remove(&c).unwrap_or_default() {
                 self.load_entity(&tag, None);
             }
             self.chunks.state.get_mut().entity_loads.insert(c, EntityLoad::Loaded);
         }
+        self.leave(left);
         self.sync_entities();
         let state = self.chunks.state.get_mut();
         let mut store = Vec::new();

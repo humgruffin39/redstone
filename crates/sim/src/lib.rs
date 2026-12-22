@@ -114,7 +114,7 @@ mod spawn_rules;
 mod trial_spawner;
 mod vault;
 pub use commands::{CommandError, ErrorKind, ItemTest};
-pub use causes::{Happening, Step, Via, describe};
+pub use causes::{Happening, Start, Step, Via, describe};
 pub use chunks::{ChunkRules, FullStatus, TicketType};
 pub use entity::{Entity, EntityKind};
 pub use attached::{Attached, AttachedKind, PAINTING_VARIANTS, painting_size};
@@ -545,6 +545,7 @@ pub struct Sim {
     /// How many steps before the first of `nodes` were let go.
     pub(crate) forgotten: u32,
     pub(crate) ctx: causes::Ctx,
+    pub(crate) made: causes::Made,
     pub(crate) tracing: bool,
     pub(crate) entities: entity_list::EntityList,
     /// The range of the targeting conditions all of `Sensor`'s share.
@@ -636,6 +637,7 @@ impl Sim {
             nodes: Vec::new(),
             forgotten: 0,
             ctx: (None, causes::Via::Action),
+            made: causes::Made::default(),
             tracing: false,
             entities: Default::default(),
             sensor_range: mob::brain::sensor::DEFAULT_TARGETING_RANGE,

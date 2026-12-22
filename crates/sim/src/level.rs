@@ -2,7 +2,7 @@
 //! Mirrors `Level`, `ServerLevel`, `LevelChunk.setBlockState` and `CollectingNeighborUpdater`.
 
 use crate::blocks::Kind;
-use crate::causes::{Via, What};
+use crate::causes::{From, UNKNOWN, Via, What};
 use crate::meter::Work;
 use crate::orientation::Orientation;
 use crate::ticks::Tick;
@@ -110,7 +110,8 @@ impl Sim {
         let id = self.change_node(pos, before, state);
         let saved = self.enter((id, Via::Direct));
         let done = self.set_block_in(pos, state, fl, limit, id);
-        self.ctx = saved;
+        self.leave(saved);
+        self.made(pos, id);
         done
     }
 
@@ -232,8 +233,9 @@ impl Sim {
         let ticks = self.has_ticker(state) && self.chunks.registered(pos);
         self.flush_chunks();
         self.bes.add(pos, data, None, ticks);
+        let cause = self.cause();
         if let Some(be) = self.bes.get_mut(pos) {
-            be.cause = self.ctx;
+            be.cause = cause;
         }
     }
 
@@ -455,6 +457,10 @@ impl Sim {
 
     /// `Level.updateNeighbourForOutputSignal`.
     pub(crate) fn update_neighbour_for_output_signal(&mut self, pos: Pos, block: u32) {
+        self.speaking(pos, |s| s.tell_comparators(pos, block));
+    }
+
+    fn tell_comparators(&mut self, pos: Pos, block: u32) {
         for d in Dir::HORIZONTAL {
             let mut at = pos.offset(d);
             if !self.has_chunk_at(at) {
@@ -527,9 +533,15 @@ impl Sim {
     fn add_and_run(&mut self, u: Update) {
         let running = self.up.count > 0;
         let too_many = self.up.count >= self.rules.max_chained;
+        let from = match u {
+            Update::Multi { source, .. } => From::Around(source),
+            Update::Shape { from, .. } => From::At(from),
+            Update::Simple { pos, .. } | Update::Full { pos, .. } => From::To(pos),
+        };
         self.up.count += 1;
         if !too_many {
-            let entry = (u, self.ctx);
+            let cause = if self.tracing { self.sender(from) } else { self.ctx };
+            let entry = (u, cause);
             if running { self.up.added.push(entry) } else { self.up.stack.push(entry) }
         } else if self.up.count - 1 == self.rules.max_chained {
             let at = match u {
@@ -569,7 +581,7 @@ impl Sim {
         let (cause, via) = (*cause, if matches!(top, Update::Shape { .. }) { Via::Shape } else { Via::Neighbor });
         let saved = self.enter((cause, via));
         let more = self.run_top();
-        self.ctx = saved;
+        self.leave(saved);
         more
     }
 
@@ -648,7 +660,7 @@ impl Sim {
     pub(crate) fn schedule(&mut self, pos: Pos, block: u32, delay: i32, priority: i8) {
         let sub = self.next_sub();
         let trigger = (self.time as i64 + delay as i64).max(0) as u64;
-        let cause = self.ctx;
+        let cause = self.cause();
         // A chunk whose ticks are not in the level takes none.
         if !self.chunks.registered(pos) {
             return;
@@ -660,13 +672,16 @@ impl Sim {
     pub(crate) fn block_event(&mut self, pos: Pos, block: u32, a: i32, b: i32) {
         let ev = BlockEvent { pos, block, a, b };
         if self.event_set.insert(ev) {
-            self.events.push_back((ev, self.ctx));
+            let cause = self.cause();
+            self.events.push_back((ev, cause));
         }
     }
 
     /// Runs one game tick (`MinecraftServer.tickChildren`): the functions, the clocks, each level
     /// of the server, then the players.
     pub fn tick(&mut self) {
+        self.end_action();
+        self.idle(Via::Game);
         self.phase = Phase::Tick;
         self.each_level(|s| {
             s.settle_chunks();
@@ -688,6 +703,7 @@ impl Sim {
         self.ran += 1;
         self.each_level(Sim::count_tick_done);
         self.phase = Phase::Action;
+        self.idle(Via::Action);
     }
 
     /// `ServerLevel.tick`: the border, the weather, scheduled ticks, block events, entities, then
@@ -709,12 +725,12 @@ impl Sim {
                 let saved = self.enter((id, Via::Direct));
                 self.count_ticker(Work::BlockTick, t.pos, s);
                 self.tick_block(s, t.pos);
-                self.ctx = saved;
+                self.leave(saved);
             }
         }
         self.ticks.finish();
         self.run_fluid_ticks();
-        self.raids_tick();
+        self.as_work("raids", Sim::raids_tick);
         self.phase = Phase::RandomTick;
         self.tick_tickets();
         self.random_ticks();
@@ -738,7 +754,7 @@ impl Sim {
                 if self.trigger_event(s, ev.pos, ev.a, ev.b) {
                     self.count_block(Work::EventPacket, ev.pos, s);
                 }
-                self.ctx = saved;
+                self.leave(saved);
             }
         }
         for (ev, cause) in later {
@@ -749,7 +765,7 @@ impl Sim {
         self.phase = Phase::Entity;
         self.count_empty_time();
         if self.chunks.active() {
-            self.dragon_fight_tick();
+            self.as_work("the dragon fight", Sim::dragon_fight_tick);
             self.tick_entities();
             self.phase = Phase::BlockEntity;
             self.tick_block_entities();
@@ -769,11 +785,8 @@ impl Sim {
                 && self.border.contains_block(p)
                 && self.chunks.runs_block_entities(p)
             {
-                let cause = self.bes.get(p).map_or((None, Via::Action), |b| b.cause);
-                let id = self.queued_node(cause, Via::BlockEntity, p, What::BlockEntityTicked);
-                let saved = self.enter((id, Via::Direct));
-                self.tick_block_entity(p);
-                self.ctx = saved;
+                let cause = self.bes.get(p).map_or(UNKNOWN, |b| b.cause);
+                self.as_step(cause, Via::BlockEntity, p, What::BlockEntityTicked, |s| s.tick_block_entity(p));
             }
         }
         self.bes.end();

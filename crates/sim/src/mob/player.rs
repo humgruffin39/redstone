@@ -466,6 +466,12 @@ impl Sim {
 
     /// One player's tick for [`Sim::tick_players`].
     fn tick_player(&mut self, i: usize) {
+        let what = crate::causes::What::Work { name: "a player's tick" };
+        let pos = self.entities[i].block_pos();
+        self.as_step(crate::causes::UNKNOWN, crate::causes::Via::Work, pos, what, |s| s.tick_player_itself(i));
+    }
+
+    fn tick_player_itself(&mut self, i: usize) {
         self.entities[i].old_pos = self.entities[i].pos;
         let l = self.living(i);
         let (y_rot, x_rot, head) = (l.y_rot, l.x_rot, l.y_head_rot);

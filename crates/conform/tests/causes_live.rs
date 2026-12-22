@@ -10,7 +10,7 @@ use rdk_conform::bench::{Op, Setup, World};
 use rdk_conform::{Case, ORIGIN, corpus_dir, game_data, load_corpus};
 use rdk_core::Pos;
 use rdk_real::{CauseRecord, Ended, Server};
-use rdk_sim::{Step, Via, describe};
+use rdk_sim::{Rules, Step, Via, Wires, describe};
 use serde_json::{Value, json};
 
 mod bench_server;
@@ -188,5 +188,74 @@ fn the_bench_compares_causes() {
         panic!("{s}");
     }
     assert!(lit(&found.game) && lit(&found.sim));
+    server.stop();
+}
+
+/// Devices whose parts change first and tell their neighbours after, each with the block at its
+/// end and the changed blocks that lead back from there.
+fn tellers(wires: Wires) -> Vec<(&'static str, Setup, Vec<Op>, Vec<Pos>)> {
+    let setup = || Setup::new((-3, -1, -3), (8, 5, 3));
+    let floor = json!({ "do": "fill", "from": [-1, 0, -1], "to": [6, 0, 1], "state": "stone" });
+    let set = |x: i32, y: i32, z: i32, state: &str| json!({ "do": "set", "at": [x, y, z], "state": state });
+    let lever = |z: i32| set(0, 1, z, "lever[face=floor,facing=east]");
+    let device = |parts: Vec<Value>, clicked: [i32; 3]| -> Vec<Op> {
+        let mut ops = vec![floor.clone()];
+        ops.extend(parts);
+        ops.push(json!({ "do": "use", "at": clicked }));
+        ops.push(json!({ "do": "tick", "n": 12 }));
+        serde_json::from_value(json!(ops)).expect("ops")
+    };
+    let row = |xs: &[i32]| xs.iter().map(|x| Pos::new(*x, 1, 0)).collect::<Vec<_>>();
+    let mut wire = vec![lever(0)];
+    wire.extend((1..=4).map(|x| set(x, 1, 0, "redstone_wire")));
+    wire.push(set(5, 1, 0, "redstone_lamp"));
+    // Alternate Current sets all of its wires on the lever's update.
+    let through = if wires == Wires::Vanilla { row(&[5, 4, 3, 2, 1, 0]) } else { row(&[5, 4, 0]) };
+    let past = |part: &str| vec![lever(0), set(1, 1, 0, part), set(2, 1, 0, "stone"), set(3, 1, 0, "redstone_lamp")];
+    let mut rails: Vec<Value> = (0..4).map(|x| set(x, 1, 0, "powered_rail[shape=east_west]")).collect();
+    rails.push(lever(1));
+    let mut railed = row(&[3, 2, 1, 0]);
+    railed.push(Pos::new(0, 1, 1));
+    vec![
+        ("wire", setup(), device(wire, [0, 1, 0]), through),
+        ("repeater", setup(), device(past("repeater[facing=west]"), [0, 1, 0]), row(&[3, 1, 0])),
+        ("comparator", setup(), device(past("comparator[facing=west]"), [0, 1, 0]), row(&[3, 1, 0])),
+        ("rails", setup(), device(rails, [0, 1, 1]), railed),
+    ]
+}
+
+/// The changed blocks of the chain of the last change at `at`, latest first.
+fn way_back(r: &Recorded, at: Pos) -> Vec<Pos> {
+    let chain = r.causes.history.why_changed(at, None).expect("the change");
+    eprintln!("{}", describe(&chain));
+    let first = chain.last().expect("a step");
+    assert_eq!((first.via, first.what.as_str()), (Via::Player, "a player clicks"));
+    chain.iter().filter(|s| s.what.contains(" -> ")).map(|s| s.pos).collect()
+}
+
+/// An update goes back to the block that sent it, also when that block had already changed.
+#[test]
+fn updates_go_back_to_their_sender_on_the_simulator() {
+    let data = game_data(PROFILE).expect("game data");
+    for (name, setup, ops, back) in tellers(Rules::detect(&data).wires) {
+        let r = record(&mut World::sim(data.clone(), 1, Vec::new()), &setup, &ops, 100).expect("run");
+        assert_eq!(way_back(&r, back[0]), back, "{name}");
+    }
+}
+
+/// [`updates_go_back_to_their_sender_on_the_simulator`] in the game, whose record must agree.
+#[test]
+#[ignore]
+fn updates_go_back_to_their_sender_in_the_game() {
+    let data = game_data(PROFILE).expect("game data");
+    let mut server = server();
+    for (name, setup, ops, back) in tellers(Rules::detect(&data).wires) {
+        let mut game = World::game(&mut server, data.clone());
+        let found = compare_causes(&mut game, &setup, &ops, 100).expect("both runs");
+        assert_eq!(way_back(&found.game, back[0]), back, "{name}");
+        if let Some(s) = found.split {
+            panic!("{name}: {s}");
+        }
+    }
     server.stop();
 }

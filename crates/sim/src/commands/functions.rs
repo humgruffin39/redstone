@@ -354,7 +354,7 @@ impl Sim {
         let at = source.noted_at;
         if let Ok(lines) = function.instantiate(self, id, None, &source) {
             let mut run = Execution::new(self);
-            run.run_function(self, lines, source);
+            self.as_command(at, || format!("function {id}"), |s| run.run_function(s, lines, source));
             self.note_errors(at, &format!("function {id}"), &run.errors);
         }
     }

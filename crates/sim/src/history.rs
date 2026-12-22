@@ -80,7 +80,7 @@ impl Sim {
         }
         for (i, n) in self.nodes.iter().enumerate().rev() {
             let queued = matches!(n.what, What::Ticked { .. } | What::FluidTicked | What::Event { .. });
-            if queued && self.watch.iter().any(|a| a.contains(n.pos)) {
+            if queued && n.dimension == self.dimension() && self.watch.iter().any(|a| a.contains(n.pos)) {
                 keep[i] = true;
             }
             // A step is always recorded after its parent.
@@ -185,14 +185,14 @@ struct Seen {
 
 /// Gives every step the same number on both sides exactly when it is the same step.
 ///
-/// Only the real game tells players and commands from other actions, so those steps are passed
-/// over: what they led to counts as led to by whatever came before them.
+/// The two sides do not tell players, commands and the game's own work alike, so those steps are
+/// passed over: what they led to counts as led to by whatever came before them.
 fn identify<'a>(h: &'a History, ids: &mut HashMap<Key<'a>, u32>) -> Vec<Seen> {
     let mut out: Vec<Seen> = Vec::with_capacity(h.steps.len());
     for l in &h.steps {
         let s = &l.step;
         let up = l.parent.and_then(|p| out.get(p as usize)).copied().unwrap_or(Seen { id: None, passed: None });
-        if matches!(s.via, Via::Player | Via::Command) {
+        if matches!(s.via, Via::Player | Via::Command | Via::Work) {
             let passed = if up.id.is_none() { Some(Via::Action) } else { s.after.or(up.passed) };
             out.push(Seen { id: up.id, passed });
             continue;
@@ -206,6 +206,10 @@ fn identify<'a>(h: &'a History, ids: &mut HashMap<Key<'a>, u32>) -> Vec<Seen> {
                 }
                 _ => {}
             }
+        }
+        // How a start is told is up to the side too.
+        if up.id.is_none() && matches!(via, Via::Direct | Via::Game) {
+            via = Via::Action;
         }
         let next = ids.len() as u32;
         let id = *ids.entry((up.id, s.tick, s.phase, s.pos, &s.what, via, after)).or_insert(next);
@@ -255,7 +259,7 @@ fn side(
     let chain: Vec<usize> = h.links(change.step).collect();
     let common = chain.iter().position(|i| seen[*i].id.is_some_and(|id| at.contains_key(&id))).unwrap_or(chain.len());
     // A player or command at the start has nothing on the other side to be compared with.
-    let is_known = |i: &usize| !matches!(h.steps[*i].step.via, Via::Player | Via::Command);
+    let is_known = |i: &usize| !matches!(h.steps[*i].step.via, Via::Player | Via::Command | Via::Work);
     let first = chain[..common].iter().rposition(is_known);
     let cut = first.map_or(0, |i| i + 1);
     let steps = |l: &[usize]| l.iter().map(|i| h.steps[*i].step.clone()).collect::<Vec<_>>();
@@ -342,7 +346,8 @@ mod tests {
 
     fn step(tick: u64, phase: Phase, x: i32, what: &str, via: Via, parent: Option<u32>) -> Linked {
         let after = matches!(via, Via::Scheduled | Via::Queued).then_some(Via::Neighbor);
-        Linked { step: Step { tick, phase, pos: Pos::new(x, 0, 0), what: what.into(), via, after }, parent }
+        let pos = Pos::new(x, 0, 0);
+        Linked { step: Step { tick, phase, pos, what: what.into(), via, after, start: None, dimension: None }, parent }
     }
 
     fn made(tick: u64, phase: Phase, x: i32, step: u32) -> Made {
