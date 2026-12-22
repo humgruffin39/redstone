@@ -61,6 +61,8 @@ impl Sim {
     /// `AbstractContainerMenu.getRedstoneSignalFromContainer` asks for each slot, so a comparator
     /// draws the loot table of a container that was never opened (both halves of a chest).
     fn unpack_for_analog(&mut self, pos: Pos) {
+        // A detector rail reads the slots of the minecart on it.
+        self.detector_unpack_loot(pos);
         // A shelf and a chiseled bookshelf have no table, and `CrafterBlockEntity
         // .getRedstoneSignal` reads its slots through `getItem` as the rest do.
         if self.bes.get(pos).is_none() {

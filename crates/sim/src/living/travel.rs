@@ -96,24 +96,12 @@ impl Sim {
 
     /// `Entity.moveRelative`: input turned by the yaw and scaled by `speed`, added to the motion.
     pub(crate) fn move_relative(&mut self, i: usize, speed: f32, input: [f64; 3]) {
-        let yaw = self.living(i).y_rot;
-        let len = len_sqr(input);
-        if len < 1.0e-7 {
+        if len_sqr(input) < 1.0e-7 {
             return;
         }
-        let m = if len > 1.0 {
-            let d = len.sqrt();
-            [input[0] / d, input[1] / d, input[2] / d]
-        } else {
-            input
-        };
-        let m = [m[0] * speed as f64, m[1] * speed as f64, m[2] * speed as f64];
-        let s = sin((yaw * (std::f32::consts::PI / 180.0)) as f64);
-        let c = cos((yaw * (std::f32::consts::PI / 180.0)) as f64);
+        let d = input_vector(input, speed, self.living(i).y_rot);
         let v = &mut self.entities[i].vel;
-        v[0] += m[0] * c as f64 - m[2] * s as f64;
-        v[1] += m[1];
-        v[2] += m[2] * c as f64 + m[0] * s as f64;
+        *v = [v[0] + d[0], v[1] + d[1], v[2] + d[2]];
     }
 
     /// `LivingEntity.onClimbable`: in a climbable block, or an open trapdoor over a ladder facing
@@ -607,6 +595,19 @@ impl Sim {
         let _ = pos;
         true
     }
+}
+
+/// `Entity.getInputVector`.
+pub(crate) fn input_vector(input: [f64; 3], speed: f32, y_rot: f32) -> [f64; 3] {
+    let len = len_sqr(input);
+    if len < 1.0e-7 {
+        return [0.0; 3];
+    }
+    let d = if len > 1.0 { len.sqrt() } else { 1.0 };
+    let m = input.map(|v| v / d * speed as f64);
+    let s = sin((y_rot * (std::f32::consts::PI / 180.0)) as f64) as f64;
+    let c = cos((y_rot * (std::f32::consts::PI / 180.0)) as f64) as f64;
+    [m[0] * c - m[2] * s, m[1], m[2] * c + m[0] * s]
 }
 
 /// `getFluidFallingAdjustedMovement`, for an entity that is never sprinting.

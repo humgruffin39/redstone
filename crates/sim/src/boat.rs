@@ -32,6 +32,8 @@ pub struct Boat {
     pub id: String,
     /// A chest boat's slots.
     pub items: Option<Inventory>,
+    /// A chest boat's `lootTable` and `lootTableSeed`, until something reads its slots.
+    pub loot: Option<(String, i64)>,
     pub y_rot: f32,
     pub status: Option<Status>,
     old_status: Option<Status>,
@@ -82,6 +84,7 @@ impl Boat {
         Boat {
             id,
             items: chest.then(|| Inventory::new(27)),
+            loot: None,
             y_rot: 0.0,
             status: None,
             old_status: None,
@@ -505,6 +508,7 @@ impl Sim {
         // A creative player's hit discards it whatever the damage: a chest boat still spills.
         let creative = by.and_then(|u| self.index_of(u)).is_some_and(|p| self.is_player(p) && self.is_creative(p));
         if creative {
+            self.unpack_vehicle_loot(i, None);
             self.remove_entity(i);
             let at = self.entities[i].pos;
             if let Some(inv) = self.boat_mut_at(i).items.take() {
@@ -520,6 +524,7 @@ impl Sim {
     /// `VehicleEntity.destroy`, with `AbstractChestBoat.remove` spilling the chest first.
     fn boat_destroy(&mut self, i: usize) {
         // `kill`: removed, which spills a chest boat's slots, then `ENTITY_DIE`.
+        self.unpack_vehicle_loot(i, None);
         self.remove_entity(i);
         let at = self.entities[i].pos;
         if let Some(inv) = self.boat_mut_at(i).items.take() {

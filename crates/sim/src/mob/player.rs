@@ -20,6 +20,8 @@ pub struct PlayerState {
     pub spectator: bool,
     /// `isCrouching` (`isShiftKeyDown`).
     pub crouching: bool,
+    /// `ServerPlayer.lastClientInput`.
+    pub input: PlayerInput,
     /// `isSwimming`, as its client would set it (sprinting under water).
     pub swimming: bool,
     /// `ServerPlayer.wardenSpawnTracker`.
@@ -55,6 +57,15 @@ pub struct PlayerState {
     pub swing_ticks: i32,
     /// `ServerPlayerGameMode`'s block being broken.
     pub digging: crate::mining::Digging,
+}
+
+/// `Input`: the movement keys a player holds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PlayerInput {
+    pub forward: bool,
+    pub backward: bool,
+    pub left: bool,
+    pub right: bool,
 }
 
 /// Options for [`Sim::add_player`].
@@ -99,6 +110,7 @@ impl Sim {
             operator: false,
             spectator: opts.spectator,
             crouching: opts.crouching,
+            input: PlayerInput::default(),
             swimming: false,
             warden_tracker: Default::default(),
             cooldowns: Default::default(),
@@ -126,6 +138,20 @@ impl Sim {
         l.y_body_rot = opts.y_rot;
         let i = self.add_entity(EntityKind::Living(Box::new(l)), at, [0.0; 3]);
         self.entities[i].uid
+    }
+
+    /// `ServerPlayer.setLastClientInput`: the keys the player holds from now on.
+    pub fn set_player_input(&mut self, uid: u64, input: PlayerInput) -> bool {
+        let Some(p) = self.player_by_id_mut(uid) else { return false };
+        p.input = input;
+        true
+    }
+
+    /// `ServerPlayer.getLastClientMoveIntent`: which way the keys held would move the player.
+    pub(crate) fn move_intent(&self, i: usize) -> [f64; 3] {
+        let Some(k) = self.player_state(i).map(|p| p.input) else { return [0.0; 3] };
+        let way = |on: bool, off: bool| on as i32 as f64 - off as i32 as f64;
+        crate::living::input_vector([way(k.left, k.right), 0.0, way(k.forward, k.backward)], 1.0, self.living(i).y_rot)
     }
 
     /// Moves a player to `at`, as its client would.

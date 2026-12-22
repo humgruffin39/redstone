@@ -370,6 +370,12 @@ impl Sim {
                 let ride = if crate::boat::is_raft(&b.id) { height * 0.8888889f32 } else { height / 3.0f32 };
                 y_rot_vec([0.0, ride as f64, offset as f64], -y_rot * (std::f32::consts::PI / 180.0))
             }
+            // `AbstractMinecart.getPassengerAttachmentPoint`: they sit lower.
+            EntityKind::Minecart(_)
+                if matches!(&*self.entity_type_id(p), "minecraft:villager" | "minecraft:wandering_trader") =>
+            {
+                [0.0; 3]
+            }
             _ => {
                 let id = self.entity_type_id(v);
                 let points = type_info(&id).map_or(&[][..], |t| t.passengers);

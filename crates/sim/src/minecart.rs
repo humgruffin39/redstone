@@ -5,7 +5,7 @@
 //! Also how they are put on rails (`MinecartItem.useOn`, `MinecartDispenseItemBehavior`) and what
 //! detector rails read of them.
 //!
-//! Hits and breaking a minecart are not simulated.
+//! The `minecart_improvements` experiment (`NewMinecartBehavior`) is not simulated.
 
 use crate::Sim;
 use crate::blocks::P;
@@ -94,6 +94,8 @@ pub struct Cart {
     pub kind: CartKind,
     /// `AbstractMinecartContainer.itemStacks`; no slots for the minecarts that hold nothing.
     pub items: Inventory,
+    /// `AbstractMinecartContainer.lootTable` and `lootTableSeed`, until something reads its slots.
+    pub loot: Option<(String, i64)>,
     /// `onRails`.
     pub on_rails: bool,
     /// `flipped`.
@@ -112,6 +114,8 @@ pub struct Cart {
     pub fuse: i32,
     pub explosion_power: f32,
     pub explosion_speed_factor: f32,
+    /// `MinecartTNT.ignitionSource`: once lit by damage, who dealt it, if anyone.
+    ignition: Option<Option<u64>>,
     /// `MinecartCommandBlock`: its `BaseCommandBlock`'s command, `successCount`, `lastExecution`
     /// and `updateLastExecution`, and the minecart's `lastActivated`.
     pub command: String,
@@ -133,6 +137,7 @@ impl Cart {
         Cart {
             kind,
             items: Inventory::new(kind.container_size()),
+            loot: None,
             on_rails: false,
             flipped: false,
             y_rot: 0.0,
@@ -145,6 +150,7 @@ impl Cart {
             fuse: -1,
             explosion_power: 4.0,
             explosion_speed_factor: 1.0,
+            ignition: None,
             command: String::new(),
             success_count: 0,
             last_execution: -1,
@@ -524,11 +530,13 @@ impl Sim {
         };
         match kind {
             CartKind::Chest | CartKind::Hopper => {
-                // `AbstractMinecartContainer.applyNaturalSlowdown`: the fuller, the slower. The
-                // simulator's minecarts have no loot table.
+                // `AbstractMinecartContainer.applyNaturalSlowdown`: the fuller, the slower,
+                // unless its loot is not rolled yet.
                 let mut keep = 0.98f32;
-                let emptiness = 15 - self.cart_signal(i);
-                keep += emptiness as f32 * 0.001f32;
+                if self.cart(i).loot.is_none() {
+                    let emptiness = 15 - self.cart_signal(i);
+                    keep += emptiness as f32 * 0.001f32;
+                }
                 if water {
                     keep *= 0.95f32;
                 }
@@ -606,8 +614,20 @@ impl Sim {
         }
         let pow = 2.0f64.min(horizontal(m));
         *v = [pow * xd / length, m[1], pow * zd / length];
-        // A player riding it would push it here with its move intent, which no player here has.
+        // `getLastClientMoveIntent` of a player in it, which gets a slow minecart going, over an
+        // unpowered powered rail too.
+        let rider = self.entities[i].passengers.first().and_then(|&u| self.index_of(u));
+        if let Some(intent) = rider.filter(|&p| self.is_player(p)).map(|p| self.move_intent(p))
+            && len_sqr(intent) > 0.0
+        {
+            let v = &mut self.entities[i].vel;
+            if v[0] * v[0] + v[2] * v[2] < 0.01 {
+                *v = [v[0] + intent[0] * 0.001, v[1] + 0.0, v[2] + intent[2] * 0.001];
+                halt_track = false;
+            }
+        }
         if halt_track {
+            let v = &mut self.entities[i].vel;
             let m = *v;
             *v = if horizontal(m) < 0.03 { [0.0; 3] } else { [m[0] * 0.5, m[1] * 0.0, m[2] * 0.5] };
         }
@@ -747,7 +767,7 @@ impl Sim {
             CartKind::Hopper => self.cart_mut(i).enabled = !powered,
             CartKind::Tnt => {
                 if powered && self.cart(i).fuse < 0 {
-                    self.prime_fuse(i);
+                    self.prime_fuse(i, None);
                 }
             }
             CartKind::CommandBlock => {
@@ -757,9 +777,18 @@ impl Sim {
                     self.cart_mut(i).last_activated = ticks;
                 }
             }
-            // `Minecart.activateMinecart` throws its riders out and shakes it, which only players
-            // see; the others do nothing.
-            CartKind::Minecart if powered && !self.entities[i].passengers.is_empty() => self.eject_passengers(i),
+            // `Minecart.activateMinecart` throws its riders out and shakes it, which leaves it
+            // damaged enough for the next hit to break it.
+            CartKind::Minecart if powered => {
+                self.eject_passengers(i);
+                let c = self.cart_mut(i);
+                if c.hurt_time == 0 {
+                    c.hurt_dir = -c.hurt_dir;
+                    c.hurt_time = 10;
+                    c.damage = 50.0;
+                }
+            }
+            // The others do nothing.
             _ => {}
         }
     }
@@ -891,13 +920,13 @@ impl Sim {
             self.cart_mut(i).fuse -= 1;
         } else if fuse == 0 {
             let v = self.entities[i].vel;
-            self.tnt_cart_explode(i, v[0] * v[0] + v[2] * v[2]);
+            self.tnt_cart_explode(i, self.cart(i).ignition.flatten(), v[0] * v[0] + v[2] * v[2]);
         }
         if self.entities[i].horizontal_collision {
             let v = self.entities[i].vel;
             let speed_sqr = v[0] * v[0] + v[2] * v[2];
             if speed_sqr >= 0.01f32 as f64 {
-                self.tnt_cart_explode(i, speed_sqr);
+                self.tnt_cart_explode(i, self.cart(i).ignition.flatten(), speed_sqr);
             }
         }
     }
@@ -916,7 +945,7 @@ impl Sim {
             && self.entities[d].fire > 0
         {
             let v = self.entities[d].vel;
-            self.tnt_cart_explode(i, v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+            self.tnt_cart_explode(i, src.causing, v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
             if self.index_of(uid).is_none_or(|k| !self.entities[k].alive) {
                 // `hurtServer` of a removed entity says it was hurt.
                 return true;
@@ -931,7 +960,9 @@ impl Sim {
         let by = src.causing.map(Source::Entity);
         self.game_event(GameEvent::EntityDamage, pos, Context::of(by, None));
         let creative = src.causing.and_then(|u| self.index_of(u)).is_some_and(|p| self.is_player(p) && self.is_creative(p));
-        if creative || damage <= 40.0 {
+        // `shouldSourceDestroy`: what lights a TNT minecart destroys it, however little it hurts.
+        let ignites = self.cart(i).kind == CartKind::Tnt && self.ignites_tnt_cart(src);
+        if (creative || damage <= 40.0) && !ignites {
             if creative {
                 // `discard`: gone without its item, though a container still spills.
                 self.minecart_remove(i);
@@ -942,6 +973,14 @@ impl Sim {
         true
     }
 
+    /// `MinecartTNT.damageSourceIgnitesTnt`.
+    fn ignites_tnt_cart(&self, src: &crate::living::DamageSource) -> bool {
+        match src.direct.and_then(|u| self.index_of(u)) {
+            Some(d) if crate::projectile::is_projectile(&self.entities[d]) => self.entities[d].fire > 0,
+            _ => src.is("minecraft:is_fire") || src.is("minecraft:is_explosion"),
+        }
+    }
+
     /// `VehicleEntity.destroy(level, source)`, with `MinecartTNT`'s: a TNT minecart moving or
     /// hit by fire or an explosion lights instead, its fuse drawn.
     fn minecart_destroy(&mut self, i: usize, src: &crate::living::DamageSource) {
@@ -949,13 +988,9 @@ impl Sim {
         if kind == CartKind::Tnt {
             let v = self.entities[i].vel;
             let moving = v[0] * v[0] + v[2] * v[2] >= 0.01f32 as f64;
-            let fire = match src.direct.and_then(|u| self.index_of(u)) {
-                Some(d) if crate::projectile::is_projectile(&self.entities[d]) => self.entities[d].fire > 0,
-                _ => src.is("minecraft:is_fire") || src.is("minecraft:is_explosion"),
-            };
-            if moving || fire {
+            if moving || self.ignites_tnt_cart(src) {
                 if self.cart(i).fuse < 0 {
-                    self.prime_fuse(i);
+                    self.prime_fuse(i, Some(src.causing));
                     // RANDOM: `random.nextInt(20) + random.nextInt(20)` on the minecart's own
                     // generator, its fuse.
                     let r = &mut self.entities[i].random;
@@ -986,6 +1021,7 @@ impl Sim {
     /// `Entity.remove` with `AbstractMinecartContainer.remove`: a container spills its slots.
     /// Gives the container's size.
     fn minecart_remove(&mut self, i: usize) -> Option<usize> {
+        self.unpack_vehicle_loot(i, None);
         let held = std::mem::replace(&mut self.cart_mut(i).items, Inventory::new(0));
         let n = held.items.len();
         self.remove_entity(i);
@@ -998,16 +1034,19 @@ impl Sim {
         Some(n)
     }
 
-    /// `MinecartTNT.primeFuse`.
-    fn prime_fuse(&mut self, i: usize) {
+    /// `MinecartTNT.primeFuse(source)`, the source given as its `getEntity`: the first one is
+    /// remembered as the cause of the explosion.
+    fn prime_fuse(&mut self, i: usize, source: Option<Option<u64>>) {
         if self.tnt_explodes() {
-            self.cart_mut(i).fuse = 80;
+            let c = self.cart_mut(i);
+            c.fuse = 80;
+            c.ignition = c.ignition.or(source);
         }
     }
 
-    /// `MinecartTNT.explode`: the faster it goes, the stronger the blast. The minecart is gone
-    /// afterwards; the explosion itself goes to [`Sim::tnt_minecart_explosion`].
-    fn tnt_cart_explode(&mut self, i: usize, speed_sqr: f64) {
+    /// `MinecartTNT.explode`: the faster it goes, the stronger the blast, which is `causing`'s
+    /// doing. The minecart is gone afterwards.
+    fn tnt_cart_explode(&mut self, i: usize, causing: Option<u64>, speed_sqr: f64) {
         if !self.tnt_explodes() {
             if self.cart(i).fuse > -1 {
                 self.remove_entity(i);
@@ -1025,25 +1064,15 @@ impl Sim {
         if speed > 0.0 {
             self.chance(pos, "a TNT minecart's explosion power is drawn by chance");
         }
-        self.tnt_minecart_explosion(i, at, power);
+        self.explode_caused(Some(i), None, causing, None, at, power, false, crate::explosion::Interaction::Tnt);
         self.remove_entity(i);
-    }
-
-    /// The hook for `level.explode(minecart, source, null, x, y, z, power, false,
-    /// ExplosionInteraction.TNT)` from a TNT minecart: explosions are not simulated here yet.
-    /// Its `getBlockExplosionResistance` and `shouldBlockExplode` keep rails (and blocks under
-    /// them) from a primed minecart's blast.
-    pub(crate) fn tnt_minecart_explosion(&mut self, i: usize, at: [f64; 3], power: f32) {
-        // `level.explode(this, damageSource, null, x, y, z, power, false, TNT)`; every caller here
-        // passes no damage source.
-        self.explode(Some(i), None, None, at, power, false, crate::explosion::Interaction::Tnt);
     }
 
     /// `causeFallDamage` of a minecart: only a TNT minecart minds a fall of three blocks or more.
     pub(crate) fn minecart_fall_damage(&mut self, i: usize, fall: f64) {
         if self.cart(i).kind == CartKind::Tnt && fall >= 3.0 {
             let power = fall / 10.0;
-            self.tnt_cart_explode(i, power * power);
+            self.tnt_cart_explode(i, self.cart(i).ignition.flatten(), power * power);
         }
     }
 
@@ -1153,6 +1182,18 @@ impl Sim {
             EntityKind::Minecart(c) => !containers || c.kind.container_size() > 0,
             _ => false,
         })
+    }
+
+    /// Rolls the loot of the container minecart whose slots `detector_analog` is about to read.
+    pub(crate) fn detector_unpack_loot(&mut self, pos: Pos) {
+        let s = self.get(pos);
+        if self.p.kind(s) != crate::blocks::Kind::DetectorRail || !self.p.flag(s, P::Powered) {
+            return;
+        }
+        let command = self.detector_carts(pos, false).iter().any(|&j| self.cart(j).kind == CartKind::CommandBlock);
+        if !command && let Some(&j) = self.detector_carts(pos, true).first() {
+            self.unpack_vehicle_loot(j, None);
+        }
     }
 
     /// `DetectorRailBlock.getAnalogOutputSignal`: a powered detector rail gives a command block

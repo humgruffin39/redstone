@@ -96,7 +96,7 @@ pub use shot::{Bullet, Trident};
 pub use still::{Cloud, Shown};
 pub use using::Player;
 pub use actor::UseResult;
-pub use mob::{MobKind, MobOptions, PlayerOptions, PlayerState, SpawnReason};
+pub use mob::{MobKind, MobOptions, PlayerInput, PlayerOptions, PlayerState, SpawnReason};
 pub use poi::{Occupancy, PoiRandom, PoiRecord, PoiType};
 pub use biome::{Climate, Precipitation, TemperatureModifier};
 pub use weather::{Forecast, Weather};

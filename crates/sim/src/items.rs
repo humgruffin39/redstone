@@ -401,6 +401,9 @@ impl Sim {
 
     /// `HopperBlockEntity.addItem(from, container, stack, direction)`: what is left over.
     pub(crate) fn add_item(&mut self, from: Option<Cont>, to: Cont, mut st: Stack, face: Option<Dir>) -> Option<Stack> {
+        if let Cont::Cart(i) = to {
+            self.unpack_vehicle_loot(i, None);
+        }
         let slots = match face {
             Some(f) if Self::worldly(to) => self.slots_for(to, f),
             _ => (0..self.size(to)).collect(),
@@ -526,6 +529,9 @@ impl Sim {
         let Some(to) = self.container_at(pos.offset(facing)) else { return false };
         let face = facing.opposite();
         self.unpack_until_room(to, face);
+        if let Cont::Cart(i) = to {
+            self.unpack_vehicle_loot(i, None);
+        }
         if self.is_full(to, face) {
             return false;
         }
@@ -583,6 +589,9 @@ impl Sim {
             Cont::Two(a, b) => (Some(a), Some((self.size(Cont::One(a, Rules::Plain)), b))),
             _ => (None, None),
         };
+        if let Cont::Cart(i) = from {
+            self.unpack_vehicle_loot(i, None);
+        }
         // `RandomizableContainerBlockEntity.getItem` unpacks only the half whose slot is read.
         for (n, slot) in self.slots_for(from, Dir::Down).into_iter().enumerate() {
             if let Some((split, p)) = second

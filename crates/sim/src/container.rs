@@ -212,6 +212,16 @@ impl Sim {
             return false;
         }
         self.player_close_container(player);
+        // `createMenu`: a spectator does not roll the loot, and sees nothing before it is.
+        let unrolled = match &self.entities[v].kind {
+            EntityKind::Minecart(c) => c.loot.is_some(),
+            EntityKind::Boat(b) => b.loot.is_some(),
+            _ => false,
+        };
+        if unrolled && self.player_state(i).is_some_and(|p| p.spectator) {
+            return false;
+        }
+        self.unpack_vehicle_loot(v, Some(i));
         if let Some(p) = self.player_by_id_mut(player) {
             p.container_menu = Some(Menu::of_entity(kind, vehicle));
         }
@@ -299,30 +309,14 @@ impl Sim {
             params.entity = true;
             params.this = Some(i);
         }
-        let items = self.loot_table_seeded(&id, &params, seed);
         // `DecoratedPotBlockEntity` is a container of one slot, kept in its tag.
         let pot = self.p.info(self.get(pos)).is_a("DecoratedPotBlock");
-        // `LootTable.fill` keeps the same generator after the table has drawn its items.
-        let rng = if seed != 0 {
-            Rng::Seeded
-        } else {
-            self.data()
-                .loot_tables
-                .get(&id)
-                .and_then(|t| t.get("random_sequence")?.as_str())
-                .map_or(Rng::Level, |key| Rng::Sequence(intern(key)))
-        };
-        let mut slots: Vec<usize> = match self.bes.get(pos).map(|b| &b.data) {
+        let free: Vec<usize> = match self.bes.get(pos).map(|b| &b.data) {
             Some(Data::Container(inv)) => (0..inv.items.len()).filter(|&s| inv.items[s].is_none()).collect(),
             Some(_) if pot => vec![0],
             _ => return,
         };
-        self.shuffle_container(&mut slots, rng);
-        let stacks = self.split_container_loot(items, slots.len(), rng);
-        if !stacks.is_empty() && seed == 0 {
-            self.chance(pos, "the loot is split and placed in slots drawn by chance");
-        }
-        for (slot, stack) in slots.into_iter().rev().zip(stacks) {
+        for (slot, stack) in self.fill_from_loot(&id, seed, &params, pos, free) {
             if pot {
                 self.set_be_tag(pos, "item", Some(crate::held::stack_to_nbt(&stack)));
                 self.block_entity_changed(pos);
@@ -333,6 +327,59 @@ impl Sim {
                 self.block_entity_changed(pos);
             }
         }
+    }
+
+    /// `ContainerEntity.unpackChestVehicleLootTable` of the minecart or boat `i`, which has slots.
+    pub(crate) fn unpack_vehicle_loot(&mut self, i: usize, player: Option<usize>) {
+        let loot = match &mut self.entities[i].kind {
+            EntityKind::Minecart(c) => c.loot.take(),
+            EntityKind::Boat(b) => b.loot.take(),
+            _ => None,
+        };
+        let Some((id, seed)) = loot else { return };
+        let id = if id.contains(':') { id } else { format!("minecraft:{id}") };
+        let pos = self.entities[i].block_pos();
+        let mut params = LootParams::origin(pos);
+        if let Some(p) = player {
+            params.luck = self.living(p).attributes.value("minecraft:luck") as f32;
+            params.entity = true;
+            params.this = Some(p);
+        }
+        let Some(inv) = self.cart_inv(i) else { return };
+        let free: Vec<_> = (0..inv.items.len()).filter(|&s| inv.items[s].is_none()).collect();
+        for (slot, stack) in self.fill_from_loot(&id, seed, &params, pos, free) {
+            if let Some(inv) = self.cart_inv_mut(i) {
+                inv.items[slot] = Some(stack);
+            }
+        }
+    }
+
+    /// `LootTable.fill`: what goes in which of the container's `free` slots, in order.
+    fn fill_from_loot(
+        &mut self,
+        id: &str,
+        seed: i64,
+        params: &LootParams,
+        pos: Pos,
+        mut slots: Vec<usize>,
+    ) -> Vec<(usize, Stack)> {
+        let items = self.loot_table_seeded(id, params, seed);
+        // `LootTable.fill` keeps the same generator after the table has drawn its items.
+        let rng = if seed != 0 {
+            Rng::Seeded
+        } else {
+            self.data()
+                .loot_tables
+                .get(id)
+                .and_then(|t| t.get("random_sequence")?.as_str())
+                .map_or(Rng::Level, |key| Rng::Sequence(intern(key)))
+        };
+        self.shuffle_container(&mut slots, rng);
+        let stacks = self.split_container_loot(items, slots.len(), rng);
+        if !stacks.is_empty() && seed == 0 {
+            self.chance(pos, "the loot is split and placed in slots drawn by chance");
+        }
+        slots.into_iter().rev().zip(stacks).collect()
     }
 
     /// `LootTable.shuffleAndSplitItems`: set singles aside, then split a random stack while

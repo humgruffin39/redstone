@@ -75,8 +75,10 @@ struct Boom {
     /// `getIndirectSourceEntity` when it is an entity: the living owner of a projectile or of
     /// primed TNT. The bench player is none.
     indirect: Option<u64>,
-    /// The damage source's type.
+    /// The damage source's type and its `getEntity`, the indirect source unless the caller named
+    /// another.
     damage: &'static str,
+    causing: Option<u64>,
     calc: Option<Calculator>,
     center: [f64; 3],
     radius: f32,
@@ -140,6 +142,23 @@ impl Sim {
         fire: bool,
         interaction: Interaction,
     ) {
+        self.explode_caused(source, damage, None, calc, at, radius, fire, interaction);
+    }
+
+    /// [`Sim::explode`] with a damage source whose `getEntity` is `causing`, by entity id, though
+    /// the explosion's own indirect source is another or none.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn explode_caused(
+        &mut self,
+        source: Option<usize>,
+        damage: Option<&'static str>,
+        causing: Option<u64>,
+        calc: Option<Calculator>,
+        at: [f64; 3],
+        radius: f32,
+        fire: bool,
+        interaction: Interaction,
+    ) {
         let interaction = match interaction {
             Interaction::None => BlockInteraction::Keep,
             Interaction::Block => self.destroy_type("block_explosion_drop_decay", true),
@@ -168,13 +187,14 @@ impl Sim {
         });
         // `DamageSources.explosion(source, indirect)`: `player_explosion` whenever both are
         // there, whoever the indirect source is.
-        let damage = damage.unwrap_or(if (by_player || indirect.is_some()) && source.is_some() {
+        let damage = damage.unwrap_or(if (by_player || indirect.is_some() || causing.is_some()) && source.is_some() {
             "minecraft:player_explosion"
         } else {
             "minecraft:explosion"
         });
         let by_player = by_player || indirect.and_then(|u| self.index_of(u)).is_some_and(|j| self.is_player(j));
-        let b = Boom { source, by_player, indirect, damage, calc, center: at, radius, fire, interaction };
+        let causing = causing.or(indirect);
+        let b = Boom { source, by_player, indirect, damage, causing, calc, center: at, radius, fire, interaction };
         self.explode_now(&b);
         // The packets that tell players of the explosion, and its sound and particles, only show.
     }
@@ -379,6 +399,13 @@ impl Sim {
                 EntityKind::Item { .. } if !blocklike => continue,
                 EntityKind::Attached(_) if self.attached_ignores_explosion(b.source, blocklike) => continue,
                 EntityKind::Living(_) if self.ignores_explosion(i, blocklike) => continue,
+                // `VehicleEntity.ignoreExplosion`.
+                EntityKind::Minecart(_) | EntityKind::Boat(_)
+                    if b.indirect.and_then(|u| self.index_of(u)).is_some_and(|m| self.is_mob(m))
+                        && !self.rule_on("mob_griefing", true) =>
+                {
+                    continue;
+                }
                 _ => {}
             }
             let p = self.entities[i].pos;
@@ -419,12 +446,12 @@ impl Sim {
                     let src = crate::living::DamageSource {
                         kind: b.damage,
                         direct: b.source.map(|s| self.entities[s].uid),
-                        causing: b.indirect,
+                        causing: b.causing,
                         at: None,
                     };
                     self.hurt_with(i, &src, amount);
                 } else {
-                    let by = b.indirect_source();
+                    let by = if b.by_player { b.indirect_source() } else { b.causing.map(Source::Entity) };
                     self.hurt_by(i, b.damage, amount, by);
                 }
             }
@@ -450,7 +477,7 @@ impl Sim {
             }
             // A redirectable projectile takes the damage source's causing entity as its owner.
             if self.entity_type_is(i, "minecraft:redirectable_projectile") {
-                self.set_owner_ref(i, b.indirect);
+                self.set_owner_ref(i, b.causing);
             }
             // `Entity.onExplosionHit` does nothing for these entities.
         }
@@ -546,7 +573,7 @@ impl Sim {
                     let src = crate::living::DamageSource {
                         kind: b.damage,
                         direct: b.source.map(|s| self.entities[s].uid),
-                        causing: b.indirect,
+                        causing: b.causing,
                         at: None,
                     };
                     self.heart_remove_protector(pos, Some(src));

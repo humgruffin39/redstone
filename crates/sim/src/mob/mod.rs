@@ -62,7 +62,7 @@ pub mod util;
 pub use classes::is_neutral_mob;
 pub use control::{BodyRotationControl, LookControl, LookKind, MoveControl, MoveKind, Operation};
 pub use goal::{Flags, Goal, GoalSelector, Selector, WrappedGoal};
-pub use player::{PlayerOptions, PlayerState};
+pub use player::{PlayerInput, PlayerOptions, PlayerState};
 pub use sensing::{EntityFilter, Sensing, Targeting};
 
 use crate::Sim;

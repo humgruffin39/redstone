@@ -380,3 +380,134 @@ fn a_minecart_blocks_placing_a_block_where_it_stands() {
     let s = t.s("stone");
     assert!(t.sim.place(Pos::new(2, 1, 0), s).is_none());
 }
+
+/// `Minecart.activateMinecart`: an empty minecart is shaken as if hit for 50, once until its
+/// `hurtTime` has run out, so any hit then breaks it.
+#[test]
+fn a_powered_activator_rail_leaves_a_minecart_ready_to_break() {
+    for (powered, breaks) in [(true, true), (false, false)] {
+        let mut t = T::new();
+        if powered {
+            t.put((0, 0, 0), "redstone_block");
+        }
+        t.put((0, 1, 0), &format!("activator_rail[shape=north_south,powered={powered}]"));
+        let cart = t.summon("minecart", [0.5, 1.0625, 0.5], [0.0; 3]);
+        t.sim.run(1);
+        assert!(t.sim.damage_entity(cart, "generic", 0.1));
+        assert_eq!(t.alive(cart), !breaks, "powered {powered}");
+    }
+}
+
+/// `getLastClientMoveIntent`: the rider's forward key adds a thousandth to a slow minecart, and
+/// lets it go on a powered rail with no power.
+#[test]
+fn a_player_gets_a_minecart_going_with_the_movement_keys() {
+    for forward in [true, false] {
+        let mut t = T::new();
+        for z in -3..4 {
+            t.put((0, 1, z), "powered_rail[shape=north_south]");
+        }
+        let cart = t.summon("minecart", [0.5, 1.0625, 0.5], [0.0; 3]);
+        let p = t.sim.add_player([0.5, 1.0, 0.5], &rdk_sim::PlayerOptions::default());
+        assert!(t.sim.start_riding(p, cart));
+        assert!(t.sim.set_player_input(p, rdk_sim::PlayerInput { forward, ..Default::default() }));
+        t.sim.run(1);
+        // Facing south, and slowed by 0.997 as a ridden minecart is.
+        let expected = if forward { 0.001 * 0.997f32 as f64 } else { 0.0 };
+        assert!((t.vel(cart)[2].abs() - expected).abs() < 1.0e-9, "forward {forward}: {:?}", t.vel(cart));
+        t.sim.run(20);
+        assert_eq!(t.pos(cart)[2] > 0.5, forward);
+    }
+}
+
+/// `MinecartTNT.shouldSourceDestroy`: fire and explosions light it however little they hurt;
+/// any other hit has to break it.
+#[test]
+fn fire_lights_a_tnt_minecart_without_breaking_it() {
+    for (kind, lit) in [("in_fire", true), ("explosion", true), ("generic", false)] {
+        let mut t = T::new();
+        let cart = t.summon("tnt_minecart", [0.5, 1.0, 0.5], [0.0; 3]);
+        assert!(t.sim.damage_entity(cart, kind, 0.1));
+        assert!(t.alive(cart));
+        let fuse = t.cart(cart).fuse;
+        assert_eq!((0..=38).contains(&fuse), lit, "{kind}: fuse {fuse}");
+    }
+}
+
+/// `VehicleEntity.ignoreExplosion`: a mob's explosion leaves minecarts and boats alone when mobs
+/// may not grief.
+#[test]
+fn a_creeper_breaks_vehicles_only_when_mobs_may_grief() {
+    for griefing in [true, false] {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+        let mut d = GameData::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
+        d.settings.game_rules.insert("mob_griefing".into(), griefing.to_string());
+        let mut t = T::new();
+        t.sim = Sim::new(Arc::new(d), Rules::detect(&data()));
+        for x in -3..8 {
+            for z in -3..4 {
+                t.put((x, 0, z), "obsidian");
+            }
+        }
+        let cart = t.summon("minecart", [1.6, 1.0, 0.5], [0.0; 3]);
+        let boat = t.sim.summon_boat("oak_boat", [-1.0, 1.0, 0.5], 0.0).unwrap();
+        let opts = rdk_sim::MobOptions { no_ai: true, ..Default::default() };
+        let c = t.sim.summon_mob("creeper", [0.5, 1.0, 0.5], &opts).unwrap();
+        assert!(t.sim.creeper_ignite(c));
+        t.sim.run(40);
+        assert!(!t.alive(c));
+        assert_eq!((t.alive(cart), t.alive(boat)), (!griefing, !griefing), "griefing {griefing}");
+    }
+}
+
+/// `ContainerEntity.unpackChestVehicleLootTable`: a comparator reading the slots rolls the loot,
+/// and until then the minecart is slowed as if it were full.
+#[test]
+fn a_loot_minecart_rolls_its_loot_when_its_slots_are_read() {
+    let loot = Some(("minecraft:chests/jungle_temple_dispenser".to_string(), 42));
+    let mut t = T::new();
+    t.put((2, 1, 0), "detector_rail[shape=east_west]");
+    t.place((2, 1, 1), "comparator[facing=north]");
+    t.place((2, 1, 2), "redstone_wire");
+    let cart = t.summon("chest_minecart", [2.5, 1.0625, 0.5], [0.0; 3]);
+    t.cart(cart).loot = loot.clone();
+    t.sim.run(4);
+    assert_eq!(t.cart(cart).loot, None);
+    assert!(t.cart_count(cart) > 0);
+    assert_eq!(t.prop((2, 1, 2), "power"), "1");
+    let coasting = t.summon("chest_minecart", [8.5, 1.0625, 0.5], [0.2, 0.0, 0.0]);
+    t.cart(coasting).loot = loot;
+    t.rails(8, 12);
+    t.sim.run(1);
+    assert_eq!(t.vel(coasting)[0], 0.2 * 0.98f32 as f64);
+}
+
+/// The first half of `HopperBlockEntity.tryMoveItems` pushes into a minecart's slots, which rolls
+/// the loot before the item goes in.
+#[test]
+fn a_hopper_fills_a_loot_minecart_after_rolling_its_loot() {
+    let mut t = T::new();
+    t.put((0, 2, 0), "hopper[facing=down,enabled=true]");
+    t.sim.load_block_entity(Pos::new(0, 2, 0), items("minecraft:stone", 1));
+    let cart = t.summon("chest_minecart", [0.5, 1.0, 0.5], [0.0; 3]);
+    t.cart(cart).loot = Some(("minecraft:chests/jungle_temple_dispenser".to_string(), 42));
+    t.sim.run(3);
+    assert_eq!(t.cart(cart).loot, None);
+    // The seven arrows the same seed gives a barrel, and the stone.
+    assert_eq!(t.cart_count(cart), 8);
+}
+
+/// `AbstractMinecartContainer.createMenu`: opening it rolls the loot, but not for a spectator.
+#[test]
+fn a_player_opening_a_loot_minecart_rolls_its_loot() {
+    let mut t = T::new();
+    let cart = t.summon("chest_minecart", [0.5, 1.0, 0.5], [0.0; 3]);
+    t.cart(cart).loot = Some(("minecraft:chests/jungle_temple_dispenser".to_string(), 42));
+    let ghost = rdk_sim::PlayerOptions { spectator: true, ..Default::default() };
+    let ghost = t.sim.add_player([0.5, 1.0, 2.0], &ghost);
+    assert!(!t.sim.player_open_vehicle(ghost, cart));
+    assert_eq!(t.cart_count(cart), 0);
+    let p = t.sim.add_player([0.5, 1.0, 2.0], &rdk_sim::PlayerOptions::default());
+    assert!(t.sim.player_open_vehicle(p, cart));
+    assert_eq!((t.cart(cart).loot.clone(), t.cart_count(cart)), (None, 7));
+}

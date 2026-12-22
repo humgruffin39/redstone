@@ -266,3 +266,21 @@ fn a_mob_growing_up_beside_a_wall_is_moved_clear_of_it() {
     t.sim.run(6);
     assert!(t.pos(m)[0] <= 1.0 - 0.45 + 1.0e-6, "{:?}", t.pos(m));
 }
+
+/// `AbstractMinecart.getPassengerAttachmentPoint`: villagers and wandering traders sit at the
+/// minecart's floor, others 0.1875 up.
+#[test]
+fn a_villager_sits_lower_in_a_minecart() {
+    let seat = |id: &str| {
+        let mut t = T::new();
+        t.floor(0, "stone");
+        let c = t.sim.summon_minecart("minecraft:minecart", [0.5, 1.0, 0.5], [0.0; 3]).unwrap();
+        let opts = rdk_sim::MobOptions { no_ai: true, ..Default::default() };
+        let m = t.sim.summon_mob(id, [0.5, 1.0, 0.5], &opts).unwrap();
+        assert!(t.sim.start_riding(m, c));
+        t.sim.run(1);
+        t.pos(m)[1] - t.pos(c)[1]
+    };
+    // Neither has a vehicle attachment, so both stand on the seat; a cow has none too.
+    assert_eq!((seat("villager"), seat("wandering_trader"), seat("cow")), (0.0, 0.0, 0.1875));
+}
