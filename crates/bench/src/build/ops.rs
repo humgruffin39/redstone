@@ -18,16 +18,16 @@ pub fn ops(design: &Volume, steps: &[Step], pause: u32) -> Vec<Op> {
         match (&s.act, &s.hand) {
             // More of the same item goes onto the block that is there.
             (Act::Place { item }, Some(h)) if h.block == at => {
-                out.push(Op::Use { at, face: Some(h.face), item: Some(item.clone()) });
+                out.push(Op::Use { at, face: Some(h.face), item: Some(item.clone()), sneak: h.sneak });
             }
             (Act::Place { .. }, _) => out.push(Op::Place { at, state: s.makes.clone() }),
             (Act::Use { item, times }, h) => {
-                let (at, face) = h.as_ref().map_or((at, None), |h| (h.block, Some(h.face)));
+                let (at, face, sneak) = h.as_ref().map_or((at, None, false), |h| (h.block, Some(h.face), h.sneak));
                 for n in 0..*times {
                     if n > 0 {
                         out.push(Op::Tick { n: PACE as u32 });
                     }
-                    out.push(Op::Use { at, face, item: item.clone() });
+                    out.push(Op::Use { at, face, item: item.clone(), sneak });
                 }
             }
             (Act::Pour { .. }, _) => out.push(Op::Set { at, state: s.makes.clone(), strict: false }),
