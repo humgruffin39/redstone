@@ -80,7 +80,9 @@ impl Sim {
         self.entity_move(i, self.entities[i].vel);
         self.apply_block_effects(i);
         self.handle_portal(i);
-        if self.entities[i].alive {
+        // `forceTickAfterTeleportToDuplicate`: one that has just gone to or from the End also ends
+        // its tick here, and so is doubled when it lands in it.
+        if self.entities[i].alive || self.went_through_the_end(i) {
             self.falling_settle(i, block);
         }
         let drag = 0.98f32 as f64;

@@ -356,6 +356,13 @@ impl Sim {
                 self.note(at, "a player who has not seen the credits keeps what it rides in the End");
                 return;
             }
+            // `ThrownEnderpearl.canTeleport`: nor may its thrower be.
+            if matches!(self.entities[i].kind, EntityKind::Thrown { what: Throwable::EnderPearl, .. })
+                && self.projectile_owner(i).is_some_and(|j| self.is_player(j))
+            {
+                self.note(at, "a player who has not seen the credits keeps its ender pearl in the End");
+                return;
+            }
         }
         let what = match to {
             Dimension::Overworld => "the overworld",
@@ -377,6 +384,14 @@ impl Sim {
         let e = &mut self.entities[i];
         e.alive = false;
         self.departed.push(Departure { uid: e.uid, tick: self.ran, to, near });
+    }
+
+    /// Whether entity `i` left for or from the End in this tick.
+    pub(crate) fn went_through_the_end(&self, i: usize) -> bool {
+        let (uid, tick) = (self.entities[i].uid, self.ran);
+        let end = Dimension::TheEnd;
+        let here = self.dimension() == end;
+        self.departed.iter().rev().any(|d| d.uid == uid && d.tick == tick && (here || d.to == end))
     }
 
     /// The entities that left through portals since the last call, riders before what they rode.

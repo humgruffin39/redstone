@@ -445,3 +445,54 @@ fn piglins_come_through_portals_in_the_overworld_alone() {
         assert_eq!(came, d == Overworld, "{d:?}");
     }
 }
+
+/// `FallingBlockEntity.teleport`: a falling block that lands in the tick in which it goes to or
+/// from the End is there twice, `forceTickAfterTeleportToDuplicate`; here it drops, as nothing
+/// takes the place of a portal.
+#[test]
+fn a_block_landing_in_an_end_portal_is_doubled() {
+    for (d, portal) in [(Overworld, "end_portal"), (TheEnd, "end_portal"), (Overworld, "air")] {
+        let mut s = sim(d);
+        put(&mut s, (0, 1, 0), portal);
+        set(&mut s, (0, 30, 0), "sand");
+        s.run(3);
+        let sand = s.entities()[0].uid;
+        while there(&s, sand) {
+            s.run(1);
+        }
+        let left: Vec<u64> = s.take_departed().iter().map(|d| d.uid).collect();
+        let items = s.entities().iter().filter(|e| e.alive && matches!(e.kind, rdk_sim::EntityKind::Item { .. })).count();
+        let through = portal == "end_portal";
+        assert_eq!(left, vec![sand; usize::from(through)], "{d:?} {portal}");
+        assert_eq!(items, usize::from(through), "{d:?} {portal}");
+        assert_eq!(name(&s, (0, 1, 0)), if through { "end_portal" } else { "sand" });
+    }
+    // Slow enough to go before it lands, it is not.
+    let mut s = sim(Overworld);
+    put(&mut s, (0, 1, 0), "end_portal");
+    set(&mut s, (0, 3, 0), "sand");
+    s.run(60);
+    assert_eq!(s.take_departed().len(), 1);
+    assert!(s.entities().iter().all(|e| !e.alive));
+}
+
+/// `ThrownEnderpearl.canTeleport`: a pearl does not leave the End for the overworld before its
+/// player has seen the credits. Another's does, and so does any that goes into the End.
+#[test]
+fn a_player_s_pearl_stays_in_the_end() {
+    for (d, thrower, leaves) in [(TheEnd, "player", false), (TheEnd, "pig", true), (Overworld, "player", true)] {
+        let mut s = sim(d);
+        for y in 1..=3 {
+            put(&mut s, (0, y, 0), "end_portal");
+        }
+        let owner = match thrower {
+            "player" => s.add_player([8.5, 1.0, 0.5], &PlayerOptions::default()),
+            _ => mob(&mut s, "minecraft:pig", [8.5, 1.0, 0.5]),
+        };
+        let pearl = s.summon_ender_pearl([0.5, 3.5, 0.5], [0.0, -0.2, 0.0]);
+        assert!(s.set_owner(pearl, Some(owner)));
+        s.run(3);
+        let left: Vec<u64> = s.take_departed().iter().map(|d| d.uid).collect();
+        assert_eq!(left, vec![pearl; usize::from(leaves)], "{d:?} {thrower}");
+    }
+}
