@@ -126,7 +126,11 @@ fn apart(live: &Path, dir: &Path) -> Result<()> {
     for part in ["", "mods", "world", "libraries", "versions", "logs", ".build"] {
         let Ok(ours) = dir.join(part).canonicalize() else { continue };
         if ours.starts_with(&live) || live.starts_with(&ours) {
-            bail!("{} and the mirrored server {} share a folder; RDK would write to it", ours.display(), live.display());
+            bail!(
+                "{} and the mirrored server {} share a folder; RDK would write to it",
+                ours.display(),
+                live.display()
+            );
         }
     }
     Ok(())
