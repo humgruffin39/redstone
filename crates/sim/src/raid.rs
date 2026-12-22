@@ -247,6 +247,16 @@ impl Sim {
             && self.living(i).no_action_time <= MAX_NO_ACTION_TIME
     }
 
+    /// Starts a raid at `at` as a raid omen of `level` running out on player `player` does, or
+    /// makes the one there worse. Returns whether a raid is there.
+    pub fn start_raid(&mut self, player: u64, at: Pos, level: i32) -> bool {
+        self.add_effect(player, "raid_omen", 600, level - 1);
+        let Some(i) = self.index_of(player).filter(|&i| self.is_player(i)) else { return false };
+        self.create_or_extend_raid(i, at);
+        self.remove_effect(player, "raid_omen");
+        self.is_raided(at)
+    }
+
     /// `Raids.createOrExtendRaid(player, raidPosition)`: a raid centered on the village about, or
     /// more of the one there, takes in the player's raid omen.
     pub(crate) fn create_or_extend_raid(&mut self, player: usize, at: Pos) {

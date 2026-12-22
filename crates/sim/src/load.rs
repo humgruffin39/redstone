@@ -238,6 +238,17 @@ impl Sim {
         self.index_of(uid).map(|i| self.saved_entity(i))
     }
 
+    /// The type of entity `uid`, such as `minecraft:zombie`.
+    pub fn entity_type(&self, uid: u64) -> Option<String> {
+        self.index_of(uid).map(|i| self.entity_type_id(i))
+    }
+
+    /// What the block entity at `pos` saves (`BlockEntity.saveWithFullMetadata`), as
+    /// `/data get block` shows it.
+    pub fn block_entity_data(&self, pos: Pos) -> Option<Nbt> {
+        self.bes.get(pos).map(|be| self.saved_block_entity(be, self.get(pos), pos))
+    }
+
     pub(crate) fn load_entity_at(&mut self, m: &Map, at: Option<[f64; 3]>) -> Option<u64> {
         let input = Input(m);
         let id = input.name("id")?.to_string();
