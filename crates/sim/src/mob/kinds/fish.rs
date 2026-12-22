@@ -294,6 +294,27 @@ fn set_puff_state(sim: &mut Sim, i: usize, state: i32) {
     refresh_dimensions(sim, i, old);
 }
 
+impl Sim {
+    /// What `readAdditionalSaveData` of a salmon, a pufferfish and a tropical fish sets.
+    pub(crate) fn load_fish(&mut self, i: usize, salmon: SalmonVariant, puff_state: i32, tropical: i32) {
+        match fish_type(self, i) {
+            Some(FishType::Salmon) => {
+                let old = self.entities[i].size();
+                ext_mut(self, i).salmon_variant = salmon;
+                refresh_dimensions(self, i, old);
+            }
+            Some(FishType::Pufferfish) => set_puff_state(self, i, puff_state.min(2)),
+            Some(FishType::TropicalFish) => {
+                // `Variant(packed).getPackedId()`: an unknown pattern or dye is the first.
+                let (base, pattern) = tropical_colors(tropical);
+                let shape = TROPICAL_PATTERNS[tropical_pattern(tropical)].1;
+                ext_mut(self, i).tropical_variant = pack_tropical_variant(shape, base as i32, pattern as i32);
+            }
+            _ => {}
+        }
+    }
+}
+
 /// `AbstractSchoolingFish.canRandomSwim`: not while following; any other fish always.
 fn can_random_swim(sim: &Sim, i: usize) -> bool {
     match fish_type(sim, i) {

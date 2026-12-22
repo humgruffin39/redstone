@@ -104,6 +104,8 @@ pub enum EntityKind {
 #[derive(Clone, Debug)]
 pub struct Entity {
     pub uid: u64,
+    /// `Entity.getId`, when `uid` is the one its UUID was already known by.
+    pub(crate) number: Option<u64>,
     pub kind: EntityKind,
     pub pos: [f64; 3],
     pub vel: [f64; 3],
@@ -532,6 +534,12 @@ impl Sim {
         self.add_entity_as(uid, kind, pos, vel)
     }
 
+    /// `Entity.getId` of entity `i`, which times what it does.
+    pub(crate) fn entity_number(&self, i: usize) -> i32 {
+        let e = &self.entities[i];
+        e.number.unwrap_or(e.uid) as i32
+    }
+
     /// The next `Entity.ENTITY_COUNTER` id, which an entity takes when it is made.
     pub(crate) fn new_entity_id(&mut self) -> u64 {
         let uid = self.next_entity;
@@ -567,6 +575,7 @@ impl Sim {
         let arrived = self.next_arrival();
         self.entities.push(Entity {
             uid,
+            number: None,
             kind,
             pos,
             vel,

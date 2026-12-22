@@ -7,12 +7,34 @@ use crate::mob::goals::{
     BreedGoal, FloatGoal, FollowParentGoal, LookAtPlayerGoal, PanicGoal, RandomLookAroundGoal, RandomStrollGoal,
     TemptGoal, item_in_tag,
 };
-use crate::mob::{EntityFilter, MobKind, MobOptions, SpawnReason};
+use crate::mob::{EntityFilter, MobExt, MobKind, MobOptions, SpawnReason};
 use crate::world::Stack;
+use std::any::Any;
 
 /// `minecraft:cow`.
 #[derive(Debug)]
 pub struct Cow;
+
+/// What a `Cow` keeps: how it looks and sounds.
+#[derive(Clone, Debug)]
+pub struct CowExt {
+    /// `minecraft:temperate`, `minecraft:warm` or `minecraft:cold`.
+    pub variant: &'static str,
+    /// One of [`COW_SOUND_VARIANTS`].
+    pub sound_variant: &'static str,
+}
+
+impl MobExt for CowExt {
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
+    }
+}
+
+/// The `cow_sound_variant` registry in id order.
+pub(crate) const COW_SOUND_VARIANTS: [&str; 2] = ["minecraft:classic", "minecraft:moody"];
 
 /// `i -> i.is(ItemTags.COW_FOOD)`.
 fn cow_food(sim: &Sim, s: &Stack) -> bool {
@@ -49,15 +71,22 @@ impl MobKind for Cow {
         g.add(7, RandomLookAroundGoal::new());
     }
 
+    fn new_ext(&self) -> Option<Box<dyn MobExt>> {
+        Some(Box::new(CowExt { variant: "minecraft:temperate", sound_variant: "minecraft:classic" }))
+    }
+
     /// `Cow.finalizeSpawn`: the variant for the biome and a sound variant, both from the level's
     /// generator, then `Animal`'s.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         let p = sim.entities[i].block_pos();
-        // Which one it is changes only its looks, so it is not kept.
-        sim.spawn_variant("minecraft:cow_variant", p);
+        let v = sim.spawn_variant("minecraft:cow_variant", p);
         // RANDOM: `CowSoundVariants.pickRandomSoundVariant`: `registry.getRandom(random)` over
         // `classic` and `moody`: `random.nextInt(2)`.
-        sim.random.next_int(2);
+        let s = COW_SOUND_VARIANTS[sim.random.next_int(2) as usize];
+        if let Some(e) = sim.mob_ext_mut::<CowExt>(i) {
+            e.variant = v.unwrap_or(e.variant);
+            e.sound_variant = s;
+        }
         sim.mob_finalize_spawn(i, reason);
     }
 
@@ -71,12 +100,17 @@ impl MobKind for Cow {
     }
 
     /// `Cow.getBreedOffspring`: a new cow, then a draw for whose variant it takes.
-    fn breed_offspring(&self, sim: &mut Sim, i: usize, _partner: usize) -> Option<usize> {
+    fn breed_offspring(&self, sim: &mut Sim, i: usize, partner: usize) -> Option<usize> {
         let at = sim.entities[i].pos;
         let opts = MobOptions { reason: None, ..Default::default() };
         let uid = sim.summon_mob("minecraft:cow", at, &opts)?;
         // RANDOM: `this.random.nextBoolean() ? this.getVariant() : partnerCow.getVariant()`.
-        sim.entities[i].random.next_bool();
-        sim.index_of(uid)
+        let from = if sim.entities[i].random.next_bool() { i } else { partner };
+        let v = sim.mob_ext::<CowExt>(from).map(|e| e.variant);
+        let c = sim.index_of(uid)?;
+        if let (Some(e), Some(v)) = (sim.mob_ext_mut::<CowExt>(c), v) {
+            e.variant = v;
+        }
+        Some(c)
     }
 }

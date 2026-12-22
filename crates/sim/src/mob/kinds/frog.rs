@@ -917,7 +917,7 @@ pub(crate) fn tadpole_brain(sim: &mut Sim, i: usize) -> Brain {
 }
 
 /// `Tadpole.setAge`: at the age to be a frog, it becomes one.
-fn tadpole_set_age(sim: &mut Sim, i: usize, age: i32) {
+pub(crate) fn tadpole_set_age(sim: &mut Sim, i: usize, age: i32) {
     fish::ext_mut(sim, i).age = age;
     if age >= TICKS_TO_BE_FROG {
         tadpole_age_up(sim, i);

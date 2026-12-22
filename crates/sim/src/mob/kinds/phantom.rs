@@ -196,7 +196,7 @@ impl MobKind for Phantom {
     /// `Phantom.isFlapping`.
     fn is_flapping(&self, sim: &Sim, i: usize) -> bool {
         let e = &sim.entities[i];
-        (e.uid as i32 as i64 * 3 + e.ticks as i64) % TICKS_PER_FLAP == 0
+        (sim.entity_number(i) as i64 * 3 + e.ticks as i64) % TICKS_PER_FLAP == 0
     }
 
     /// `PhantomBodyRotationControl.clientTick`.

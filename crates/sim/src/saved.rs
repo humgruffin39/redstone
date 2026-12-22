@@ -9,7 +9,7 @@ use crate::vibration::{Source, VibrationInfo};
 use crate::world::{BlockEntity, Data};
 use rdk_core::{Dir, Pos};
 use rdk_core::data::StateId;
-use rdk_core::nbt::{Nbt, from_snbt};
+use rdk_core::nbt::{IntArray, Nbt, from_snbt};
 use std::collections::HashMap;
 
 type Map = HashMap<String, Nbt>;
@@ -124,10 +124,10 @@ impl Sim {
         ]
         .into();
         if let Some(Source::Entity(uid) | Source::Retained { uid, .. }) = v.source {
-            m.insert("source".into(), crate::trial_spawner::uuid_nbt(uid));
+            m.insert("source".into(), self.saved_uuid(uid));
         }
         if let Some(uid) = v.owner {
-            m.insert("projectile_owner".into(), crate::trial_spawner::uuid_nbt(uid));
+            m.insert("projectile_owner".into(), self.saved_uuid(uid));
         }
         Nbt::Compound(m)
     }
@@ -294,7 +294,7 @@ impl Sim {
                 put("Age", Nbt::Short(*age as i16));
                 put("PickupDelay", Nbt::Short(*pickup_delay as i16));
                 if let Some(uid) = e.owner {
-                    put("Thrower", crate::trial_spawner::uuid_nbt(uid));
+                    put("Thrower", self.saved_uuid(uid));
                 }
                 if let Some(uid) = e.target {
                     put("Owner", self.saved_uuid(uid));
@@ -313,7 +313,7 @@ impl Sim {
                     put("explosion_power", Nbt::Float(*power));
                 }
                 if let Some(uid) = e.owner {
-                    put("owner", crate::trial_spawner::uuid_nbt(uid));
+                    put("owner", self.saved_uuid(uid));
                 }
             }
             EntityKind::FallingBlock { state, time, cancel_drop, hurts } => {
@@ -514,7 +514,8 @@ impl Sim {
     /// The UUID entity `uid` is saved with.
     pub(crate) fn saved_uuid(&self, uid: u64) -> Nbt {
         let own = self.index_of(uid).and_then(|i| self.entities[i].rest.get("UUID").cloned());
-        own.unwrap_or_else(|| crate::trial_spawner::uuid_nbt(uid))
+        let met = || self.uuids.iter().find(|(_, u)| **u == uid).map(|(k, _)| Nbt::IntArray(IntArray::new(k.to_vec())));
+        own.or_else(met).unwrap_or_else(|| crate::trial_spawner::uuid_nbt(uid))
     }
 
     /// `addAdditionalSaveData` of the entities without a living body that are not written above.

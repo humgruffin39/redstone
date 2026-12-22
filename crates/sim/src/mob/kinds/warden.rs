@@ -982,7 +982,7 @@ impl MobKind for Warden {
             return;
         }
         let e = &sim.entities[i];
-        if (e.ticks as i64 + e.uid as i64) % 120 == 0 {
+        if (e.ticks as i64 + sim.entity_number(i) as i64) % 120 == 0 {
             let at = e.pos;
             apply_darkness_around(sim, at, 20.0);
         }

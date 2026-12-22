@@ -192,6 +192,19 @@ impl Sim {
         }
     }
 
+    /// `Fox.readAdditionalSaveData`: whom it trusts, its variant, flags and target goals.
+    pub(crate) fn load_fox(&mut self, i: usize, trusted: Vec<u64>, variant: &'static str, flags: [bool; 3]) {
+        ext_mut(self, i).trusted = [None; 2];
+        for uid in trusted {
+            self.fox_add_trusted(i, uid);
+        }
+        ext_mut(self, i).variant = variant;
+        for (f, v) in [SLEEPING, SITTING, CROUCHING].into_iter().zip(flags) {
+            set_flag(self, i, f, v);
+        }
+        set_target_goals(self, i);
+    }
+
     /// `FoxBehaviorGoal.hasShelter`: no sky over the top of its box, somewhere it would walk.
     fn fox_has_shelter(&self, i: usize) -> bool {
         let e = &self.entities[i];
@@ -416,6 +429,40 @@ fn schooling_fish(sim: &Sim, _me: Option<usize>, t: usize) -> bool {
     sim.entity_is_class(t, "AbstractSchoolingFish")
 }
 
+/// `Fox.setTargetGoals`: a red fox goes for land prey first, a snow fox for fish. Goals it has
+/// already stay as they are.
+fn set_target_goals(sim: &mut Sim, i: usize) {
+    if sim.mob(i).targets.goals.iter().any(|g| g.goal.name() == "NearestAttackableTargetGoal") {
+        return;
+    }
+    let land = NearestAttackableTargetGoal::with(EntityFilter::Class("Animal"), 10, false, false, Some(land_prey));
+    let turtle = NearestAttackableTargetGoal::with(
+        EntityFilter::Type("minecraft:turtle"),
+        10,
+        false,
+        false,
+        Some(super::wolf::baby_turtle_on_land),
+    );
+    let fish = NearestAttackableTargetGoal::with(
+        EntityFilter::Class("AbstractFish"),
+        20,
+        false,
+        false,
+        Some(schooling_fish),
+    );
+    let red = ext(sim, i).variant == "red";
+    let t = &mut sim.mob_mut(i).targets;
+    if red {
+        t.add(4, land);
+        t.add(4, turtle);
+        t.add(6, fish);
+    } else {
+        t.add(4, fish);
+        t.add(6, land);
+        t.add(6, turtle);
+    }
+}
+
 /// `minecraft:fox`.
 #[derive(Debug)]
 pub struct Fox;
@@ -536,26 +583,7 @@ impl MobKind for Fox {
         if baby {
             sim.mob_set_age(i, -24000);
         }
-        // `setTargetGoals` for a red fox.
-        let land = NearestAttackableTargetGoal::with(EntityFilter::Class("Animal"), 10, false, false, Some(land_prey));
-        let turtle = NearestAttackableTargetGoal::with(
-            EntityFilter::Type("minecraft:turtle"),
-            10,
-            false,
-            false,
-            Some(super::wolf::baby_turtle_on_land),
-        );
-        let fish = NearestAttackableTargetGoal::with(
-            EntityFilter::Class("AbstractFish"),
-            20,
-            false,
-            false,
-            Some(schooling_fish),
-        );
-        let t = &mut sim.mob_mut(i).targets;
-        t.add(4, land);
-        t.add(4, turtle);
-        t.add(6, fish);
+        set_target_goals(sim, i);
         // RANDOM: `populateDefaultEquipmentSlots(level.getRandom(), ...)`: `random.nextFloat() <
         // 0.2F`, then `random.nextFloat()` for which item, and `random.nextBoolean()` between a
         // rabbit's foot and hide.

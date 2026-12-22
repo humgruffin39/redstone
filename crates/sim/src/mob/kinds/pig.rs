@@ -22,6 +22,8 @@ pub struct Pig;
 pub struct PigExt {
     /// `minecraft:temperate`, `minecraft:warm` or `minecraft:cold`.
     pub variant: &'static str,
+    /// One of [`PIG_SOUND_VARIANTS`].
+    pub sound_variant: &'static str,
     pub boosting: bool,
     pub boost_time: i32,
     pub boost_time_total: i32,
@@ -35,6 +37,9 @@ impl MobExt for PigExt {
         self
     }
 }
+
+/// The `pig_sound_variant` registry in id order.
+pub(crate) const PIG_SOUND_VARIANTS: [&str; 3] = ["minecraft:big", "minecraft:classic", "minecraft:mini"];
 
 fn ext(sim: &Sim, i: usize) -> &PigExt {
     sim.mob_ext::<PigExt>(i).expect("a pig")
@@ -86,7 +91,13 @@ impl MobKind for Pig {
     }
 
     fn new_ext(&self) -> Option<Box<dyn MobExt>> {
-        Some(Box::new(PigExt { variant: "minecraft:temperate", boosting: false, boost_time: 0, boost_time_total: 0 }))
+        Some(Box::new(PigExt {
+            variant: "minecraft:temperate",
+            sound_variant: "minecraft:classic",
+            boosting: false,
+            boost_time: 0,
+            boost_time_total: 0,
+        }))
     }
 
     /// `Pig.finalizeSpawn`: the variant for the biome and a sound variant, both from the level's
@@ -97,8 +108,8 @@ impl MobKind for Pig {
             ext_mut(sim, i).variant = v;
         }
         // RANDOM: `PigSoundVariants.pickRandomSoundVariant`: `registry.getRandom(random)` over
-        // `classic`, `big` and `mini`: `random.nextInt(3)`.
-        sim.random.next_int(3);
+        // `big`, `classic` and `mini`: `random.nextInt(3)`.
+        ext_mut(sim, i).sound_variant = PIG_SOUND_VARIANTS[sim.random.next_int(3) as usize];
         sim.mob_finalize_spawn(i, reason);
     }
 

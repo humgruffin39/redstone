@@ -104,7 +104,7 @@ pub fn is_scared(sim: &Sim, i: usize) -> bool {
 
 /// `switchToState`: the synched data changes only to a new value, and only then does
 /// `onSyncedDataUpdated` reset `inStateTicks`.
-fn switch_to_state(sim: &mut Sim, i: usize, s: ArmadilloState) {
+pub(crate) fn switch_to_state(sim: &mut Sim, i: usize, s: ArmadilloState) {
     let e = ext_mut(sim, i);
     if e.state != s {
         e.state = s;

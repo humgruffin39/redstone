@@ -94,6 +94,11 @@ impl Input<'_> {
         v.try_into().ok()
     }
 
+    /// `DyeColor.LEGACY_ID_CODEC`: by a byte, white for one that is no dye.
+    pub(crate) fn dye(&self, k: &str, or: &'static str) -> &'static str {
+        self.int(k).map_or(or, |n| COLORS.get(n as i8 as usize).copied().unwrap_or(COLORS[0]))
+    }
+
     /// `BlockPos.CODEC`.
     pub(crate) fn block_pos(&self, k: &str) -> Option<Pos> {
         block_pos(self.0.get(k)?)
@@ -118,6 +123,15 @@ pub(crate) fn int(v: &Nbt) -> Option<i32> {
         Nbt::Long(n) => Some(*n as i32),
         v => number(v).map(|n| n.floor() as i32),
     }
+}
+
+/// The ids of entities known only by their UUID start here, out of reach of the counter.
+const ABSENT: u64 = 1 << 40;
+
+/// `UUIDUtil.CODEC`: an int array of four.
+fn uuid(v: &Nbt) -> Option<[i32; 4]> {
+    let Nbt::IntArray(a) = v else { return None };
+    a.iter().copied().collect::<Vec<_>>().try_into().ok()
 }
 
 /// `BlockPos.CODEC` over `NbtOps`: an int array, or a list, of three.
@@ -148,7 +162,7 @@ const SHOWN: &[&str] = &[
     "text_opacity", "background", "shadow", "see_through", "default_background", "alignment",
     // Armor stands and mannequins, minecarts, primed TNT, fireballs, clouds, crystals.
     "Pose", "profile", "hidden_layers", "main_hand", "hide_description", "description", "DisplayState", "DisplayOffset",
-    "block_state", "Item", "width", "height", "custom_particle", "beam_target", "SoundEvent", "locator_bar_icon", "TrackOutput", "LastOutput", "sound_variant",
+    "block_state", "Item", "width", "height", "custom_particle", "beam_target", "SoundEvent", "locator_bar_icon", "TrackOutput", "LastOutput",
 ];
 
 /// Whether a key the game always saves holds what an entity has anyway.
@@ -161,10 +175,31 @@ fn is_default(k: &str, v: &Nbt) -> bool {
 }
 
 impl Sim {
-    /// `EntityReference.read`: the entity a saved UUID stands for.
+    /// `EntityReference.read`: the entity a saved UUID stands for. An entity that is not in the
+    /// level has an id too, once [`Sim::meet_uuids`] has seen the data.
     pub(crate) fn entity_by_uuid(&self, v: &Nbt) -> Option<u64> {
         let own = self.entities.iter().find(|e| e.alive && e.rest.get("UUID") == Some(v)).map(|e| e.uid);
-        own.or_else(|| crate::trial_spawner::uuid_uid(v))
+        own.or_else(|| crate::trial_spawner::uuid_uid(v)).or_else(|| self.uuids.get(&uuid(v)?).copied())
+    }
+
+    /// Gives every UUID in `v` that names no entity of the level an id to be referred to by: an
+    /// owner who is away stays the owner. The entity takes that id if it is loaded later.
+    fn meet_uuids(&mut self, v: &Nbt) {
+        match v {
+            Nbt::Compound(m) => {
+                for (_, v) in m.iter().filter(|(k, _)| !matches!(k.as_str(), "UUID" | "Passengers")) {
+                    self.meet_uuids(v);
+                }
+            }
+            Nbt::List(l) => l.iter().for_each(|v| self.meet_uuids(v)),
+            v => {
+                if let Some(k) = uuid(v)
+                    && self.entity_by_uuid(v).is_none()
+                {
+                    self.uuids.insert(k, ABSENT + self.uuids.len() as u64);
+                }
+            }
+        }
     }
 
     /// `BlockState.CODEC` over what `saved_state` writes. The game reads the older `Name` and
@@ -209,6 +244,11 @@ impl Sim {
         let id = input.name("id")?.to_string();
         let pos = at.unwrap_or_else(|| input.numbers::<3>("Pos").unwrap_or([0.0; 3]));
         let i = self.make_entity(&id, pos, m)?;
+        let met = m.get("UUID").and_then(uuid).and_then(|k| self.uuids.get(&k).copied());
+        if let Some(met) = met.filter(|u| self.index_of(*u).is_none()) {
+            self.entities[i].number = Some(self.entities[i].uid);
+            self.entities[i].uid = met;
+        }
         let uid = self.entities[i].uid;
         self.read_entity(i, m);
         if at.is_some() {
@@ -331,6 +371,9 @@ impl Sim {
     /// `Entity.load` of entity `i`, new or already in the level: what every entity reads, then
     /// what its kind does.
     pub(crate) fn read_entity(&mut self, i: usize, m: &Map) {
+        for v in m.iter().filter(|(k, _)| !matches!(k.as_str(), "UUID" | "Passengers")).map(|(_, v)| v) {
+            self.meet_uuids(v);
+        }
         let input = Input(m);
         let motion = input.numbers::<3>("Motion").unwrap_or([0.0; 3]);
         if motion.iter().all(|v| v.is_finite()) {
@@ -605,6 +648,13 @@ impl Sim {
             mob.owner = owner;
             mob.ordered_to_sit = sits;
             self.set_in_sitting_pose(i, sits);
+            // `setTame`, whose side effects come only for one that is not.
+            if id == "minecraft:wolf" && owner.is_none() {
+                self.wolf_taming_side_effects(i);
+            }
+            if id == "minecraft:cat" {
+                self.cat_reassess_tame_goals(i);
+            }
             read.extend(["Owner", "Sitting"]);
         }
         if let Some(c) = self.mob_ext_mut::<crate::mob::kinds::CreeperExt>(i) {
@@ -619,8 +669,7 @@ impl Sim {
             read.push("ExplosionPower");
         }
         if id == "minecraft:sheep" {
-            // `DyeColor.LEGACY_ID_CODEC`, white when missing.
-            let color = COLORS[input.int_or("Color", 0).clamp(0, 15) as usize];
+            let color = input.dye("Color", "white");
             let uid = self.entities[i].uid;
             self.set_sheep_wool(uid, color, input.flag("Sheared"));
             read.extend(["Color", "Sheared"]);

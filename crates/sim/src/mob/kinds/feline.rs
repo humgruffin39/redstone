@@ -122,7 +122,7 @@ impl Sim {
     }
 
     /// `Cat.reassessTameGoals`: the goal of avoiding players, at priority 4 for a stray only.
-    fn cat_reassess_tame_goals(&mut self, i: usize) {
+    pub(crate) fn cat_reassess_tame_goals(&mut self, i: usize) {
         self.remove_goals(i, Selector::Goals, |g| g.name() == "CatAvoidEntityGoal");
         if !self.is_tame(i) {
             let g = AvoidEntityGoal::new(EntityFilter::Player, 16.0, 0.8, 1.33);
@@ -138,6 +138,12 @@ impl Sim {
             let g = AvoidEntityGoal::new(EntityFilter::Player, 16.0, 0.8, 1.33);
             self.mob_mut(i).goals.add(4, FelineAvoidEntityGoal { base: g, name: "OcelotAvoidEntityGoal" });
         }
+    }
+
+    /// `Ocelot.setTrusting`.
+    pub(crate) fn ocelot_set_trusting(&mut self, i: usize, trusting: bool) {
+        ext_mut(self, i).trusting = trusting;
+        self.ocelot_reassess_trusting_goals(i);
     }
 
     /// `Cat.tryToTame`: one fish in three tames the cat, which then sits.

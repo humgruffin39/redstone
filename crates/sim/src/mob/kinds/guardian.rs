@@ -90,7 +90,7 @@ impl Sim {
             let new_speed = l.speed + 0.125 * (target_speed - l.speed);
             let y_rot = l.y_rot;
             self.mob_set_speed(i, new_speed);
-            let id_tick = (self.entities[i].ticks as i32).wrapping_add(self.entities[i].uid as i32);
+            let id_tick = (self.entities[i].ticks as i32).wrapping_add(self.entity_number(i));
             let push = (id_tick as f64 * 0.5).sin() * 0.05;
             let cos = ((y_rot * (std::f64::consts::PI / 180.0) as f32) as f64).cos();
             let sin = ((y_rot * (std::f64::consts::PI / 180.0) as f32) as f64).sin();
@@ -253,7 +253,7 @@ macro_rules! guardian_kind {
                 if !$elder {
                     return;
                 }
-                let id_tick = (sim.entities[i].ticks as i32).wrapping_add(sim.entities[i].uid as i32);
+                let id_tick = (sim.entities[i].ticks as i32).wrapping_add(sim.entity_number(i));
                 if id_tick % 1200 == 0 {
                     elder_mining_fatigue(sim, i);
                 }

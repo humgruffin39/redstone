@@ -608,6 +608,11 @@ impl Sim {
         true
     }
 
+    /// `Rabbit.setVariant` as `readAdditionalSaveData` calls it.
+    pub(crate) fn load_rabbit_variant(&mut self, i: usize, v: RabbitVariant) {
+        set_variant(self, i, v);
+    }
+
     /// A rabbit's `moreCarrotTicks`.
     pub fn rabbit_more_carrot_ticks(&self, uid: u64) -> Option<i32> {
         let i = self.index_of(uid).filter(|&i| self.is_mob(i))?;

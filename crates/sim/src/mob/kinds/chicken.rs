@@ -24,6 +24,8 @@ pub struct Chicken;
 pub struct ChickenExt {
     /// `minecraft:temperate`, `minecraft:warm` or `minecraft:cold`.
     pub variant: &'static str,
+    /// One of [`CHICKEN_SOUND_VARIANTS`].
+    pub sound_variant: &'static str,
     pub flap_speed: f32,
     pub flapping: f32,
     pub next_flap: f32,
@@ -40,6 +42,9 @@ impl MobExt for ChickenExt {
         self
     }
 }
+
+/// The `chicken_sound_variant` registry in id order.
+pub(crate) const CHICKEN_SOUND_VARIANTS: [&str; 2] = ["minecraft:classic", "minecraft:picky"];
 
 fn ext(sim: &Sim, i: usize) -> &ChickenExt {
     sim.mob_ext::<ChickenExt>(i).expect("a chicken")
@@ -78,6 +83,7 @@ impl MobKind for Chicken {
     fn new_ext(&self) -> Option<Box<dyn MobExt>> {
         Some(Box::new(ChickenExt {
             variant: "minecraft:temperate",
+            sound_variant: "minecraft:classic",
             flap_speed: 0.0,
             flapping: 1.0,
             next_flap: 1.0,
@@ -104,7 +110,7 @@ impl MobKind for Chicken {
         }
         // RANDOM: `ChickenSoundVariants.pickRandomSoundVariant`: `registry.getRandom(random)` over
         // `classic` and `picky`: `random.nextInt(2)`.
-        sim.random.next_int(2);
+        ext_mut(sim, i).sound_variant = CHICKEN_SOUND_VARIANTS[sim.random.next_int(2) as usize];
         sim.mob_finalize_spawn(i, reason);
     }
 

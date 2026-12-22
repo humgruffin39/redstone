@@ -169,7 +169,7 @@ pub(crate) fn set_item_damage(st: &mut Stack, damage: i32) {
 
 impl Sim {
     /// `Wolf.applyTamingSideEffects`: 40 health when tame, 8 when not.
-    fn wolf_taming_side_effects(&mut self, i: usize) {
+    pub(crate) fn wolf_taming_side_effects(&mut self, i: usize) {
         let tame = self.is_tame(i);
         let l = self.living_mut(i);
         if tame {

@@ -363,7 +363,7 @@ impl Sim {
         self.living_mut(i).no_action_time += 1;
         self.sensing_tick(i);
         let ticks = self.entities[i].ticks as i64;
-        let id_based = ticks + self.entities[i].uid as i32 as i64;
+        let id_based = ticks + self.entity_number(i) as i64;
         if id_based % 2 != 0 && ticks > 1 {
             self.tick_running_goals(i, super::Selector::Targets, false);
             self.tick_running_goals(i, super::Selector::Goals, false);

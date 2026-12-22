@@ -1826,6 +1826,23 @@ impl Sim {
         }
     }
 
+    /// `SkeletonHorse.setTrap` as `readAdditionalSaveData` calls it.
+    pub(crate) fn load_horse_trap(&mut self, i: usize, trap: bool) {
+        set_trap(self, i, trap, false);
+    }
+
+    /// `AbstractChestedHorse.readAdditionalSaveData`: the chest, and what was in its slots.
+    pub(crate) fn load_horse_chest(&mut self, i: usize, chest: bool, items: Vec<(usize, Stack)>) {
+        let Some(t) = equine_type(self, i) else { return };
+        ext_mut(self, i).chest = chest;
+        create_inventory(self, i, t);
+        for (k, st) in items {
+            if chest && let Some(slot) = ext_mut(self, i).inventory.get_mut(k) {
+                *slot = Some(st);
+            }
+        }
+    }
+
     /// The equine state of `horse`.
     pub fn horse_state(&self, horse: u64) -> Option<&HorseExt> {
         let i = self.index_of(horse)?;
