@@ -243,22 +243,28 @@ fn creatures_come_every_400th_tick() {
     assert!(born.iter().all(|t| t % 400 == 0), "{born:?}");
 }
 
-/// A spectator loads chunks but nothing spawns for it, alone or with another player far away.
+/// A spectator loads chunks but nothing spawns for it. Beside another player far away, whom any
+/// such mob would be too far from to stay, its chunks draw nothing either.
 #[test]
 fn nothing_spawns_for_a_spectator() {
-    let spawns = json!({ "monster": one("minecraft:zombie", 4) });
-    let mut s = world(spawns, json!({}), MONSTERS, MIDNIGHT, 1);
-    fill(&mut s, (30, FLOOR, -16), (61, FLOOR, 15), "stone");
-    s.add_player([0.5, ON as f64, 0.5], &PlayerOptions { spectator: true, ..Default::default() });
-    for _ in 0..60 {
-        s.tick();
-    }
-    assert!(mobs(&s).is_empty());
-    player(&mut s, 1000.5, 0.5);
-    for _ in 0..60 {
-        s.tick();
-    }
-    assert!(mobs(&s).is_empty());
+    let run = |spectator: bool, other: bool| {
+        let spawns = json!({ "monster": one("minecraft:zombie", 4) });
+        let mut s = world(spawns, json!({}), MONSTERS, MIDNIGHT, 1);
+        fill(&mut s, (30, FLOOR, -16), (61, FLOOR, 15), "stone");
+        if other {
+            player(&mut s, 1000.5, 0.5);
+        }
+        if spectator {
+            s.add_player([0.5, ON as f64, 0.5], &PlayerOptions { spectator: true, ..Default::default() });
+        }
+        for _ in 0..60 {
+            s.tick();
+        }
+        assert!(mobs(&s).is_empty());
+        s.level_random().next_long()
+    };
+    run(true, false);
+    assert_eq!(run(true, true), run(false, true));
 }
 
 /// The chunks about a spectator raise the global cap (`getNaturalSpawnChunkCount`), unless
