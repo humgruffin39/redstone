@@ -216,8 +216,17 @@ fn compare_real_machines() {
         // its random ticks do stays unchecked.
         let mut still = "";
         let (sim, notes, m) = loop {
-            let a = case.run_real(&mut server).expect("real run");
-            let b = case.run_real(&mut server).expect("real run");
+            // A schematic may hold blocks of mods the server does not run.
+            let runs = case.run_real(&mut server).and_then(|a| Ok((a, case.run_real(&mut server)?)));
+            let (a, b) = match runs {
+                Ok(r) => r,
+                Err(e) if server.alive() => {
+                    eprintln!("REFUSED    {short}: {e:#}");
+                    *tally.entry("refused").or_default() += 1;
+                    continue 'files;
+                }
+                Err(e) => panic!("real run of {short}: {e:#}"),
+            };
             case.start = Some(a.start);
             let sim = match case.run_sim(data.clone()) {
                 Ok(r) => r,
