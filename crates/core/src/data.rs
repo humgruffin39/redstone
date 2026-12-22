@@ -322,6 +322,9 @@ pub struct GameData {
     pub potions: Vec<String>,
     /// The `trial_spawner` registry, each configuration as its codec writes it, by id.
     pub trial_spawners: Map<String, Value>,
+    /// The `sulfur_cube_archetype` registry in its order, each as `DIRECT_CODEC` writes it; empty
+    /// in data dumped before it was.
+    pub sulfur_cube_archetypes: Vec<(String, Value)>,
     /// The `enchantment` registry, its tags and the `enchantment_provider` registry; empty in data
     /// dumped before they were.
     pub enchantments: crate::enchant::Enchantments,
@@ -387,6 +390,8 @@ struct RawData {
     potions: Vec<String>,
     #[serde(default)]
     trial_spawners: Map<String, Value>,
+    #[serde(default)]
+    sulfur_cube_archetypes: Vec<(String, Value)>,
     /// `[[id, definition], ...]` in the registry's order.
     #[serde(default)]
     enchantments: Vec<(String, Value)>,
@@ -611,6 +616,7 @@ impl GameData {
             context_float_providers: raw.context_float_providers,
             potions: raw.potions,
             trial_spawners: raw.trial_spawners,
+            sulfur_cube_archetypes: raw.sulfur_cube_archetypes,
             enchantments: crate::enchant::Enchantments::new(
                 &raw.enchantments,
                 raw.registry_tags.get("minecraft:enchantment").cloned().unwrap_or_default(),
@@ -737,6 +743,7 @@ mod tests {
         assert!(d.enchantments.is_empty());
         assert_eq!(d.item("minecraft:book").unwrap().enchantable, 0);
         assert!(d.registry_tag("minecraft:instrument", "#minecraft:goat_horns").is_empty());
+        assert!(d.sulfur_cube_archetypes.is_empty());
 
         let new = r##"{"mods": [], "redstone_experiments": false, "blocks": [],
             "items": [["minecraft:book", 64, "", false, true, [], "", "", null, [], null, 0, null, 1]],
@@ -746,10 +753,13 @@ mod tests {
                 "supported_items": "#minecraft:enchantable/durability", "weight": 2}]],
             "enchantment_providers": {"minecraft:enderman_loot_drop": {"type": "minecraft:single",
                 "enchantment": "minecraft:silk_touch", "level": 1}},
+            "sulfur_cube_archetypes": [["minecraft:sticky", {"items": "#minecraft:x"}], ["minecraft:light", {}]],
             "registry_tags": {"minecraft:enchantment": {"minecraft:treasure": ["minecraft:mending"]},
                 "minecraft:instrument": {"minecraft:goat_horns": ["minecraft:ponder_goat_horn", "minecraft:sing_goat_horn"]}}}"##;
         let d = GameData::from_json(new).unwrap();
         assert_eq!(d.item("minecraft:book").unwrap().enchantable, 1);
+        let ids: Vec<&str> = d.sulfur_cube_archetypes.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(ids, ["minecraft:sticky", "minecraft:light"]);
         assert_eq!(d.enchantments.get("minecraft:mending").unwrap().weight, 2);
         assert_eq!(d.enchantments.tag("minecraft:treasure"), ["minecraft:mending"]);
         assert!(d.enchantments.providers.contains_key("minecraft:enderman_loot_drop"));

@@ -113,11 +113,12 @@ final class Registry {
         o.add("loot_tables", lootTables());
         o.add("predicates", predicates());
         o.add("trial_spawners", trialSpawners());
-        o.add("enchantments", enchantments());
+        o.add("enchantments", registryList(net.minecraft.core.registries.Registries.ENCHANTMENT, net.minecraft.world.item.enchantment.Enchantment.DIRECT_CODEC));
         o.add("enchantment_providers", enchantmentProviders());
         o.add("villager_trades", registryJson(net.minecraft.core.registries.Registries.VILLAGER_TRADE, net.minecraft.world.item.trading.VillagerTrade.CODEC));
         o.add("trade_sets", registryJson(net.minecraft.core.registries.Registries.TRADE_SET, net.minecraft.world.item.trading.TradeSet.CODEC));
         o.add("damage_types", registryJson(net.minecraft.core.registries.Registries.DAMAGE_TYPE, net.minecraft.world.damagesource.DamageType.DIRECT_CODEC));
+        o.add("sulfur_cube_archetypes", registryList(net.minecraft.core.registries.Registries.SULFUR_CUBE_ARCHETYPE, net.minecraft.world.entity.SulfurCubeArchetype.DIRECT_CODEC));
         o.add("potions", registryIds(net.minecraft.core.registries.BuiltInRegistries.POTION));
         o.add("item_modifiers", registryJson(net.minecraft.core.registries.Registries.ITEM_MODIFIER, net.minecraft.world.level.storage.loot.functions.LootItemFunctions.TYPED_CODEC));
         o.add("context_int_providers", registryJson(net.minecraft.core.registries.Registries.CONTEXT_INT_PROVIDER, net.minecraft.world.level.storage.loot.providers.number.ints.ContextIntProviders.DIRECT_CODEC));
@@ -130,6 +131,9 @@ final class Registry {
         registryTags.add("minecraft:damage_type", tagsOf(net.minecraft.core.registries.Registries.DAMAGE_TYPE));
         registryTags.add("minecraft:mob_effect", tagsOf(net.minecraft.core.registries.Registries.MOB_EFFECT));
         registryTags.add("minecraft:villager_trade", tagsOf(net.minecraft.core.registries.Registries.VILLAGER_TRADE));
+        registryTags.add("minecraft:loot_table", tagsOf(net.minecraft.core.registries.Registries.LOOT_TABLE));
+        registryTags.add("minecraft:worldgen/biome", tagsOf(net.minecraft.core.registries.Registries.BIOME));
+        registryTags.add("minecraft:worldgen/structure", tagsOf(net.minecraft.core.registries.Registries.STRUCTURE));
         o.add("registry_tags", registryTags);
         JsonArray faces = new JsonArray();
         for (List<Integer> f : FACES) {
@@ -585,27 +589,6 @@ final class Registry {
         return out;
     }
 
-    /**
-     * Every enchantment of the {@code enchantment} registry, in the registry's order (the order
-     * {@code listElements} gives, which loot functions draw from): each {@code [id, definition]}
-     * with the definition as {@code Enchantment.DIRECT_CODEC} writes it.
-     */
-    private static JsonArray enchantments() {
-        var access = Rdk.server.registryAccess();
-        var ops = access.createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
-        JsonArray out = new JsonArray();
-        access.lookupOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT).listElements().forEach(h -> {
-            var json = net.minecraft.world.item.enchantment.Enchantment.DIRECT_CODEC.encodeStart(ops, h.value()).result();
-            json.ifPresent(j -> {
-                JsonArray row = new JsonArray();
-                row.add(h.key().identifier().toString());
-                row.add(j);
-                out.add(row);
-            });
-        });
-        return out;
-    }
-
     /** Every provider of the {@code enchantment_provider} registry, as its codec writes it, by id. */
     private static JsonObject enchantmentProviders() {
         var access = Rdk.server.registryAccess();
@@ -641,6 +624,24 @@ final class Registry {
         return out;
     }
 
+    /**
+     * Every element of a synchronized registry as {@code [id, definition]}, in the registry's own
+     * order, which a search for the first match goes by.
+     */
+    private static <T> JsonArray registryList(net.minecraft.resources.ResourceKey<? extends net.minecraft.core.Registry<T>> key, com.mojang.serialization.Codec<T> codec) {
+        JsonArray out = new JsonArray();
+        var ops = Rdk.server.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
+        Rdk.server.registryAccess().lookupOrThrow(key).listElements().forEach(h -> {
+            codec.encodeStart(ops, h.value()).result().ifPresent(j -> {
+                JsonArray pair = new JsonArray();
+                pair.add(h.key().identifier().toString());
+                pair.add(j);
+                out.add(pair);
+            });
+        });
+        return out;
+    }
+
     /** The ids of a built-in registry, in its order. */
     private static <T> JsonArray registryIds(net.minecraft.core.Registry<T> registry) {
         JsonArray out = new JsonArray();
@@ -654,9 +655,17 @@ final class Registry {
      * Every tag of a registry by id, each with its elements' ids in the tag's own order (the order
      * {@code HolderSet.getRandomElement} and the like draw from).
      */
-    private static JsonObject tagsOf(net.minecraft.resources.ResourceKey<? extends net.minecraft.core.Registry<?>> key) {
+    private static <T> JsonObject tagsOf(net.minecraft.resources.ResourceKey<? extends net.minecraft.core.Registry<T>> key) {
         JsonObject out = new JsonObject();
-        var registry = Rdk.server.registryAccess().lookupOrThrow(key);
+        // Loot tables and the like live in the reloadable registries.
+        java.util.Optional<? extends net.minecraft.core.HolderLookup.RegistryLookup<T>> found = Rdk.server.registryAccess().lookup(key);
+        if (found.isEmpty()) {
+            found = Rdk.server.reloadableRegistries().lookup().lookup(key);
+        }
+        if (found.isEmpty()) {
+            return out;
+        }
+        net.minecraft.core.HolderLookup.RegistryLookup<T> registry = found.get();
         registry.listTags().sorted(java.util.Comparator.comparing(t -> t.key().location().toString())).forEach(t -> {
             JsonArray ids = new JsonArray();
             t.stream().forEach(h -> h.unwrapKey().ifPresent(k -> ids.add(k.identifier().toString())));
