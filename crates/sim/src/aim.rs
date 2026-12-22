@@ -2,8 +2,13 @@
 //! eyes meet along a line, and where on a block a click can land.
 
 use crate::Sim;
-use crate::projectile::empty_ctx;
+use crate::entity::Aabb;
+use crate::projectile::{empty_ctx, shape_hit};
+use rdk_core::data::StateId;
 use rdk_core::{Dir, Pos};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
 
 /// What a line from the eyes meets: a block, its face and the point.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -13,15 +18,51 @@ pub struct Sight {
     pub at: [f64; 3],
 }
 
+/// The outline of a block and its interaction shape, as `Sim::clip_shape` takes them.
+type Shapes = (Vec<Aabb>, Vec<Aabb>);
+
+/// The eyes of a player holding something, for many looks at a world that stands still: each
+/// block's shapes are worked out once.
+pub struct Eyes<'a> {
+    sim: &'a Sim,
+    held: Option<&'a str>,
+    known: RefCell<HashMap<Pos, Option<Rc<Shapes>>, std::hash::BuildHasherDefault<crate::world::Fx>>>,
+}
+
+impl<'a> Eyes<'a> {
+    pub fn new(sim: &'a Sim, held: Option<&'a str>) -> Eyes<'a> {
+        Eyes { sim, held, known: RefCell::default() }
+    }
+
+    fn shapes(&self, p: Pos) -> Option<Rc<Shapes>> {
+        let look = || {
+            let s = self.sim.get(p);
+            let outline = self.sim.outline_boxes(s, p, self.held);
+            (!outline.is_empty()).then(|| Rc::new((outline, self.sim.interaction_boxes(s))))
+        };
+        self.known.borrow_mut().entry(p).or_insert_with(look).clone()
+    }
+
+    /// [`Sim::sight`].
+    pub fn sight(&self, from: [f64; 3], to: [f64; 3]) -> Option<Sight> {
+        let h = self.sim.clip_with(from, to, |p| {
+            let shapes = self.shapes(p)?;
+            shape_hit(&shapes.0, &shapes.1, from, to, p)
+        });
+        (!h.miss).then_some(Sight { pos: h.pos, face: h.dir, at: h.loc })
+    }
+
+    /// Whether the block at `p` fills its whole cube for the eyes, so nothing shows through it.
+    pub fn fills(&self, p: Pos) -> bool {
+        self.shapes(p).is_some_and(|s| s.0 == [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]])
+    }
+}
+
 impl Sim {
     /// The first block whose outline the line from `from` to `to` meets, as the crosshair of a
     /// player holding `held` picks it: `Level.clip` with `ClipContext.Block.OUTLINE` and no fluid.
     pub fn sight(&self, from: [f64; 3], to: [f64; 3], held: Option<&str>) -> Option<Sight> {
-        let h = self.clip_with(from, to, |p| {
-            let s = self.get(p);
-            self.clip_shape(s, &self.outline_boxes(s, p, held), from, to, p)
-        });
-        (!h.miss).then_some(Sight { pos: h.pos, face: h.dir, at: h.loc })
+        Eyes::new(self, held).sight(from, to)
     }
 
     /// The boxes of the outline of the block at `pos`, in the block's own unit cube.
@@ -55,7 +96,12 @@ impl Sim {
     /// Whether right-clicking the block at `pos` does something of its own, so that a person
     /// sneaks to place a block against it.
     pub fn answers_clicks(&self, pos: Pos) -> bool {
-        self.reacts_to_clicks(self.get(pos))
+        self.state_answers_clicks(self.get(pos))
+    }
+
+    /// [`Sim::answers_clicks`] of a block in the state `s`.
+    pub fn state_answers_clicks(&self, s: StateId) -> bool {
+        self.reacts_to_clicks(s)
     }
 }
 

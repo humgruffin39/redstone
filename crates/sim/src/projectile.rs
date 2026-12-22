@@ -289,6 +289,18 @@ fn boxes_clip(boxes: &[Aabb], from: [f64; 3], to: [f64; 3], pos: Pos) -> Option<
     Some(BlockHit { miss: false, loc: [from[0] + scale * d[0], from[1] + scale * d[1], from[2] + scale * d[2]], dir, pos, border: false })
 }
 
+/// A ray against a block's shape `boxes`, taking the face of its interaction shape `over` when the
+/// ray meets that first.
+pub(crate) fn shape_hit(boxes: &[Aabb], over: &[Aabb], from: [f64; 3], to: [f64; 3], p: Pos) -> Option<BlockHit> {
+    let mut hit = shape_clip(boxes, from, to, p)?;
+    if let Some(o) = shape_clip(over, from, to, p)
+        && len_sqr(sub(o.loc, from)) < len_sqr(sub(hit.loc, from))
+    {
+        hit.dir = o.dir;
+    }
+    Some(hit)
+}
+
 /// `VoxelShape.clip`: a start inside the shape is hit at once, from the side the ray looks back
 /// through.
 pub(crate) fn shape_clip(boxes: &[Aabb], from: [f64; 3], to: [f64; 3], pos: Pos) -> Option<BlockHit> {
@@ -1187,18 +1199,11 @@ impl Sim {
     /// `BlockGetter.clipWithInteractionOverride` of a block's shape `boxes`, which takes the face
     /// of the block's interaction shape when the ray meets that first.
     pub(crate) fn clip_shape(&self, s: StateId, boxes: &[Aabb], from: [f64; 3], to: [f64; 3], p: Pos) -> Option<BlockHit> {
-        let mut hit = shape_clip(boxes, from, to, p)?;
-        let over = self.interaction_boxes(s);
-        if let Some(o) = shape_clip(&over, from, to, p)
-            && len_sqr(sub(o.loc, from)) < len_sqr(sub(hit.loc, from))
-        {
-            hit.dir = o.dir;
-        }
-        Some(hit)
+        shape_hit(boxes, &self.interaction_boxes(s), from, to, p)
     }
 
     /// `getInteractionShape`, for the blocks that have one.
-    fn interaction_boxes(&self, s: StateId) -> Vec<Aabb> {
+    pub(crate) fn interaction_boxes(&self, s: StateId) -> Vec<Aabb> {
         let px = |v: [f64; 6]| v.map(|c| c / 16.0);
         match self.p.info(s).declarer("getInteractionShape") {
             Some("ComposterBlock" | "ScaffoldingBlock") => vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]],

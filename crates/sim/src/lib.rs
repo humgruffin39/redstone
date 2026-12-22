@@ -135,7 +135,7 @@ pub use shot::{Bullet, Trident};
 pub use still::{Cloud, Shown};
 pub use using::Player;
 pub use actor::UseResult;
-pub use aim::Sight;
+pub use aim::{Eyes, Sight};
 pub use mob::{MobKind, MobOptions, PlayerInput, PlayerOptions, PlayerPose, PlayerState, SpawnReason};
 pub use poi::{Occupancy, PoiRandom, PoiRecord, PoiType};
 pub use dimension::{Dimension, DimensionType};
