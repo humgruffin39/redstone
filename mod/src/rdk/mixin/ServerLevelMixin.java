@@ -1,5 +1,6 @@
 package rdk.mixin;
 
+import java.util.function.BooleanSupplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -20,6 +21,12 @@ abstract class ServerLevelMixin {
     @Inject(method = "updatePOIOnBlockStateChange", at = @At("HEAD"))
     private void rdk$changed(BlockPos pos, BlockState from, BlockState to, CallbackInfo ci) {
         Trace.record((ServerLevel) (Object) this, pos, from, to);
+    }
+
+    /** Every dimension's tick begins in no particular part, whatever the one before ended in. */
+    @Inject(method = "tick", at = @At("HEAD"))
+    private void rdk$tick(BooleanSupplier haveTime, CallbackInfo ci) {
+        Rdk.phase("tick");
     }
 
     @Inject(method = "tickBlock", at = @At("HEAD"))

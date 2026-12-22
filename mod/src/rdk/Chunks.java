@@ -2,6 +2,8 @@ package rdk;
 
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
+import java.util.HashMap;
+import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
@@ -14,14 +16,14 @@ import net.minecraft.world.level.ChunkPos;
  * that adds chunks waits for them before it returns.
  */
 final class Chunks {
-    private static final LongSet FORCED = new LongOpenHashSet();
+    private static final Map<ServerLevel, LongSet> FORCED = new HashMap<>();
     private static final LongSet PENDING = new LongOpenHashSet();
 
     private Chunks() {}
 
     static void ensure(ServerLevel level, BlockPos p) {
         long key = ChunkPos.pack(p);
-        if (FORCED.add(key)) {
+        if (FORCED.computeIfAbsent(level, l -> new LongOpenHashSet()).add(key)) {
             level.setChunkForced(ChunkPos.getX(key), ChunkPos.getZ(key), true);
             PENDING.add(key);
         }

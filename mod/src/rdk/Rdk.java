@@ -20,6 +20,7 @@ public final class Rdk {
     /** What the game is doing right now, for traces. */
     static String phase = "action";
 
+    private static ServerLevel level;
     private static TickJob job;
 
     private Rdk() {}
@@ -35,8 +36,13 @@ public final class Rdk {
         Control.start(s);
     }
 
+    /** The dimension the bench works in: the overworld until a request chooses another. */
     static ServerLevel level() {
-        return server.overworld();
+        return level == null ? server.overworld() : level;
+    }
+
+    static void enter(ServerLevel other) {
+        level = other;
     }
 
     public static void beforeTick() {
@@ -61,6 +67,9 @@ public final class Rdk {
             return;
         }
         j.ran++;
+        if (j.sample != null) {
+            j.sample.take(j.ran);
+        }
         boolean met = j.until != null && j.until.getAsBoolean();
         if (met || j.ran >= j.n) {
             rate.stopSprinting();
@@ -70,12 +79,18 @@ public final class Rdk {
             r.addProperty("ran", j.ran);
             r.addProperty("met", met);
             r.addProperty("tick", ticks);
+            if (j.sample != null) {
+                r.add("samples", j.sample.taken);
+            }
             j.done.complete(r);
         }
     }
 
-    /** Runs `n` game ticks as fast as the game can, stopping early once `until` holds. */
-    static void runTicks(int n, BooleanSupplier until, CompletableFuture<JsonElement> done) {
+    /**
+     * Runs `n` game ticks as fast as the game can, stopping early once `until` holds, and looks at
+     * the entities on the way where `sample` says to.
+     */
+    static void runTicks(int n, BooleanSupplier until, Ops.Sample sample, CompletableFuture<JsonElement> done) {
         if (job != null) {
             done.completeExceptionally(new IllegalStateException("already ticking"));
             return;
@@ -85,22 +100,27 @@ public final class Rdk {
             r.addProperty("ran", 0);
             r.addProperty("met", until != null && n >= 0 && until.getAsBoolean());
             r.addProperty("tick", ticks);
+            if (sample != null) {
+                r.add("samples", sample.taken);
+            }
             done.complete(r);
             return;
         }
-        job = new TickJob(n, until, done);
+        job = new TickJob(n, until, sample, done);
         server.tickRateManager().requestGameToSprint(n);
     }
 
     private static final class TickJob {
         final int n;
         final BooleanSupplier until;
+        final Ops.Sample sample;
         final CompletableFuture<JsonElement> done;
         int ran;
 
-        TickJob(int n, BooleanSupplier until, CompletableFuture<JsonElement> done) {
+        TickJob(int n, BooleanSupplier until, Ops.Sample sample, CompletableFuture<JsonElement> done) {
             this.n = n;
             this.until = until;
+            this.sample = sample;
             this.done = done;
         }
     }

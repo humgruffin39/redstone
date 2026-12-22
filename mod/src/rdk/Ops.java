@@ -2,8 +2,10 @@ package rdk;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -14,22 +16,34 @@ import java.util.function.BooleanSupplier;
 import net.minecraft.SharedConstants;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.functions.CommandFunction;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.ServerFunctionLibrary;
+import net.minecraft.server.ServerFunctionManager;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.util.datafix.DataFixTypes;
 import net.minecraft.util.datafix.DataFixers;
 import net.minecraft.world.clock.WorldClocks;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntitySpawnRequest;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.raid.Raid;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.EntityBlock;
@@ -37,8 +51,13 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.Structure;
+import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer;
+import net.minecraft.world.level.levelgen.structure.structures.NetherFortressPieces;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /** The protocol's operations. Every one runs on the server thread between ticks. */
@@ -79,6 +98,12 @@ final class Ops {
             case "use_entity" -> Actor.useEntity(req);
             case "attack" -> Actor.attack(req);
             case "command" -> command(req);
+            case "dimension" -> dimension(req);
+            case "player" -> Actor.guest(req);
+            case "open" -> Actor.open(req);
+            case "function" -> function(req);
+            case "raid" -> raid(req);
+            case "structure" -> structure(req);
             case "upgrade" -> upgrade(req);
             case "stop" -> stop();
             default -> throw new IllegalArgumentException("unknown op " + op);
@@ -94,6 +119,7 @@ final class Ops {
         o.addProperty("game_time", Rdk.level().getGameTime());
         o.addProperty("clock", Rdk.level().getOverworldClockTime());
         o.addProperty("data_version", SharedConstants.getCurrentVersion().dataVersion().version());
+        o.addProperty("dimension", Rdk.level().dimension().identifier().toString());
         o.addProperty("frozen", Rdk.server.tickRateManager().isFrozen());
         return o;
     }
@@ -265,7 +291,7 @@ final class Ops {
     private static void tick(JsonObject req, CompletableFuture<JsonElement> done) {
         int n = J.integer(req, "n", 1);
         BooleanSupplier until = req.has("until") ? Conditions.compile(req.get("until")) : null;
-        Rdk.runTicks(n, until, done);
+        Rdk.runTicks(n, until, req.has("sample") ? new Sample(req.getAsJsonObject("sample")) : null, done);
     }
 
     static JsonObject describe(Entity e, boolean withNbt) {
@@ -376,8 +402,13 @@ final class Ops {
         return o;
     }
 
+    /** Removes one entity, or every one but players in an area, with nothing dropped. */
     private static JsonElement remove(JsonObject req) {
-        entity(req).discard();
+        if (req.has("area")) {
+            Rdk.level().getEntities((Entity) null, J.aabb(J.area(req.get("area"))), e -> !(e instanceof Player)).forEach(Entity::discard);
+        } else {
+            entity(req).discard();
+        }
         return new JsonObject();
     }
 
@@ -404,12 +435,113 @@ final class Ops {
                 return false;
             }
         };
-        CommandSourceStack source = Rdk.server.createCommandSourceStack().withSource(capture);
+        CommandSourceStack source = Rdk.server.createCommandSourceStack().withLevel(Rdk.level()).withSource(capture);
         String cmd = req.get("cmd").getAsString();
         Rdk.server.getCommands().performPrefixedCommand(source, cmd.startsWith("/") ? cmd.substring(1) : cmd);
         JsonArray out = new JsonArray();
         lines.forEach(out::add);
         return out;
+    }
+
+    /** Chooses the dimension every later request works in. */
+    private static JsonElement dimension(JsonObject req) {
+        Identifier id = Identifier.parse(req.get("dimension").getAsString());
+        ServerLevel level = Rdk.server.getLevel(ResourceKey.create(Registries.DIMENSION, id));
+        if (level == null) {
+            throw new IllegalArgumentException("no dimension " + id);
+        }
+        Rdk.enter(level);
+        return new JsonObject();
+    }
+
+    /** Adds the function `name` with the given `lines`, as a data pack would hold it. */
+    private static JsonElement function(JsonObject req) {
+        Identifier id = Identifier.parse(req.get("name").getAsString());
+        List<String> lines = new ArrayList<>();
+        req.getAsJsonArray("lines").forEach(l -> lines.add(l.getAsString()));
+        ServerFunctionManager manager = Rdk.server.getFunctions();
+        CommandFunction<CommandSourceStack> function = CommandFunction.fromLines(
+            id, manager.getDispatcher(), Commands.createCompilationContext(Rdk.server.getFunctionCompilationPermissions()), lines);
+        try {
+            Field held = ServerFunctionManager.class.getDeclaredField("library");
+            held.setAccessible(true);
+            ServerFunctionLibrary library = (ServerFunctionLibrary) held.get(manager);
+            Map<Identifier, CommandFunction<CommandSourceStack>> functions = new HashMap<>(library.getFunctions());
+            functions.put(id, function);
+            Field all = ServerFunctionLibrary.class.getDeclaredField("functions");
+            all.setAccessible(true);
+            all.set(library, Map.copyOf(functions));
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+        return new JsonObject();
+    }
+
+    /**
+     * With `omen`, starts a raid at `pos` as a player's raid omen of that level does. Tells how the
+     * raid there stands, or null where there is none.
+     */
+    private static JsonElement raid(JsonObject req) {
+        ServerLevel level = Rdk.level();
+        BlockPos pos = J.pos(req.get("pos"));
+        if (req.has("omen")) {
+            ServerPlayer p = Actor.player();
+            p.addEffect(new MobEffectInstance(MobEffects.RAID_OMEN, 600, req.get("omen").getAsInt() - 1));
+            level.getRaids().createOrExtendRaid(p, pos);
+            p.removeEffect(MobEffects.RAID_OMEN);
+        }
+        Raid raid = level.getRaidAt(pos);
+        if (raid == null) {
+            return JsonNull.INSTANCE;
+        }
+        JsonObject o = new JsonObject();
+        o.addProperty("wave", raid.getGroupsSpawned());
+        o.addProperty("alive", raid.getTotalRaidersAlive());
+        o.addProperty("victory", raid.isVictory());
+        o.addProperty("loss", raid.isLoss());
+        return o;
+    }
+
+    /** Marks an area as one piece of a generated structure, which natural spawning asks for; no block changes. */
+    private static JsonElement structure(JsonObject req) {
+        ServerLevel level = Rdk.level();
+        BoundingBox box = J.area(req.get("area"));
+        Structure structure = level.registryAccess().lookupOrThrow(Registries.STRUCTURE).getValue(Identifier.parse(req.get("structure").getAsString()));
+        if (structure == null) {
+            throw new IllegalArgumentException("no structure " + req.get("structure"));
+        }
+        ChunkPos first = new ChunkPos(box.minX() >> 4, box.minZ() >> 4);
+        PiecesContainer pieces = new PiecesContainer(List.of(new NetherFortressPieces.BridgeCrossing(0, box, Direction.NORTH)));
+        level.getChunk(first.x(), first.z()).setStartForStructure(structure, new StructureStart(structure, first, 0, pieces));
+        for (int x = box.minX() >> 4; x <= box.maxX() >> 4; x++) {
+            for (int z = box.minZ() >> 4; z <= box.maxZ() >> 4; z++) {
+                level.getChunk(x, z).addReferenceForStructure(structure, ChunkPos.pack(first.x(), first.z()));
+            }
+        }
+        return new JsonObject();
+    }
+
+    /** Descriptions of the entities in an area, taken every so many ticks of a run. */
+    static final class Sample {
+        private final ServerLevel level = Rdk.level();
+        private final AABB area;
+        private final int every;
+        private final boolean nbt;
+        final JsonArray taken = new JsonArray();
+
+        Sample(JsonObject o) {
+            area = J.aabb(J.area(o.get("area")));
+            every = Math.max(1, J.integer(o, "every", 1));
+            nbt = J.bool(o, "nbt", false);
+        }
+
+        void take(int ran) {
+            if (ran % every == 0) {
+                JsonArray now = new JsonArray();
+                level.getEntities((Entity) null, area, e -> !(e instanceof Player)).forEach(e -> now.add(describe(e, nbt)));
+                taken.add(now);
+            }
+        }
     }
 
     private static JsonElement stop() {

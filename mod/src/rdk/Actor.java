@@ -17,6 +17,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
@@ -35,6 +36,8 @@ import net.minecraft.world.phys.Vec3;
 final class Actor {
     private static final UUID ID = UUID.nameUUIDFromBytes("rdk-player".getBytes());
     private static RdkPlayer player;
+    private static final UUID GUEST = UUID.nameUUIDFromBytes("rdk-guest".getBytes());
+    private static RdkPlayer guest;
     private static final Map<Class<?>, Boolean> INTERACTIVE = new ConcurrentHashMap<>();
     private static final Method PLACEMENT_STATE;
 
@@ -51,11 +54,50 @@ final class Actor {
 
     static ServerPlayer player() {
         ServerLevel level = Rdk.level();
-        if (player == null) {
+        if (player == null || player.level() != level) {
             player = new RdkPlayer(level, new GameProfile(ID, "rdk"));
             player.setGameMode(GameType.SURVIVAL);
         }
         return player;
+    }
+
+    /**
+     * Puts a player into the level at `pos`, as mobs, spawners and raids look for one, in game mode
+     * `mode`; without `pos` the one there leaves. It is not the player who clicks and places.
+     */
+    static JsonElement guest(JsonObject req) {
+        if (guest != null) {
+            guest.level().removePlayerImmediately(guest, Entity.RemovalReason.DISCARDED);
+            guest = null;
+        }
+        JsonObject o = new JsonObject();
+        if (req.has("pos")) {
+            ServerLevel level = Rdk.level();
+            Vec3 at = J.vec(req.get("pos"));
+            Chunks.ensure(level, BlockPos.containing(at));
+            Chunks.settle(level);
+            guest = new RdkPlayer(level, new GameProfile(GUEST, "rdk-guest"));
+            guest.setGameMode(GameType.byName(J.str(req, "mode", "survival")));
+            guest.snapTo(at.x, at.y, at.z, 0, 0);
+            level.addNewPlayer(guest);
+            o.addProperty("uuid", guest.getUUID().toString());
+            o.addProperty("players", level.players().size());
+        }
+        return o;
+    }
+
+    /** Opens a container as a player's menu does, or closes it again: no menu is made. */
+    static JsonElement open(JsonObject req) {
+        BlockPos pos = J.pos(req.get("pos"));
+        if (!(Rdk.level().getBlockEntity(pos) instanceof Container c)) {
+            throw new IllegalArgumentException("no container at " + pos.toShortString());
+        }
+        if (J.bool(req, "open", true)) {
+            c.startOpen(player());
+        } else {
+            c.stopOpen(player());
+        }
+        return new JsonObject();
     }
 
     static ItemStack item(String id) {
