@@ -3,6 +3,7 @@
 mod instance;
 mod profile;
 mod server;
+pub mod timing;
 
 pub use instance::Instance;
 pub use profile::{ModSource, Profile, expand};
