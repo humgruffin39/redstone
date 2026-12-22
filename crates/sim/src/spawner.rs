@@ -28,17 +28,17 @@ pub(crate) fn nbt_f64(v: &Nbt) -> Option<f64> {
     }
 }
 
-/// An `InclusiveRange<Integer>` as `InclusiveRange.INT` reads it: one number, or
-/// `min_inclusive` and `max_inclusive`. Missing, it is 0 to 15.
+/// An `InclusiveRange<Integer>` as `InclusiveRange.INT` reads it: one number, a list of two, or
+/// both `min_inclusive` and `max_inclusive`. Missing or anything else, it is 0 to 15.
 pub(crate) fn light_range(v: Option<&Nbt>) -> (i32, i32) {
-    match v {
-        Some(Nbt::Compound(m)) => (
-            m.get("min_inclusive").and_then(nbt_int).unwrap_or(0),
-            m.get("max_inclusive").and_then(nbt_int).unwrap_or(15),
-        ),
-        Some(n) => nbt_int(n).map_or((0, 15), |n| (n, n)),
-        None => (0, 15),
-    }
+    let ends = match v {
+        Some(Nbt::Compound(m)) => m.get("min_inclusive").and_then(nbt_int).zip(m.get("max_inclusive").and_then(nbt_int)),
+        Some(Nbt::List(l)) if l.len() == 2 => nbt_int(&l[0]).zip(nbt_int(&l[1])),
+        Some(Nbt::IntArray(a)) if a.len() == 2 => Some((a[0], a[1])),
+        Some(n) => nbt_int(n).map(|n| (n, n)),
+        None => None,
+    };
+    ends.filter(|(min, max)| min <= max).unwrap_or((0, 15))
 }
 
 /// `EntityType.Builder.spawnDimensionsScale`: only slimes, magma cubes and sulfur cubes set it.
@@ -105,7 +105,7 @@ impl Sim {
                 .into_iter()
                 .filter_map(|e| match e {
                     Nbt::Compound(m) => {
-                        let w = m.get("weight").and_then(nbt_int).unwrap_or(1);
+                        let w = m.get("weight").and_then(nbt_int)?;
                         m.get("data").cloned().map(|d| (d, w))
                     }
                     _ => None,
@@ -251,14 +251,15 @@ impl Sim {
         };
         let count = self.spawner_int(host, "SpawnCount", 4);
         let spawn_range = self.spawner_int(host, "SpawnRange", 4) as f64;
-        let max_nearby = self.spawner_int(host, "MaxNearbyEntities", 6) as usize;
+        let max_nearby = self.spawner_int(host, "MaxNearbyEntities", 6);
         let mut delayed = false;
         for _ in 0..count {
             // `EntityType.by`: no known type puts it off.
             let id = match entity.get("id") {
-                Some(Nbt::String(id)) => format!("minecraft:{}", id.trim_start_matches("minecraft:")),
-                _ => return self.spawner_delay(host, pos),
+                Some(Nbt::String(id)) => self.known_entity_type(id),
+                _ => None,
             };
+            let Some(id) = id else { return self.spawner_delay(host, pos) };
             let at = match entity.get("Pos") {
                 Some(Nbt::List(l)) if l.len() == 3 => {
                     [nbt_f64(&l[0]).unwrap_or(0.0), nbt_f64(&l[1]).unwrap_or(0.0), nbt_f64(&l[2]).unwrap_or(0.0)]
@@ -302,9 +303,9 @@ impl Sim {
             let near = self
                 .entities_in(&area, |e| !new.contains(&e.uid))
                 .into_iter()
-                .filter(|&j| self.entity_type_id(j) == id && !(self.is_player(j) && self.is_spectator(j)))
+                .filter(|&j| self.same_class(j, i) && !(self.is_player(j) && self.is_spectator(j)))
                 .count();
-            if near >= max_nearby {
+            if near as i32 >= max_nearby {
                 self.discard_new(&new);
                 return self.spawner_delay(host, pos);
             }
@@ -321,9 +322,7 @@ impl Sim {
                     let kind = self.mob_kind(i);
                     kind.finalize_spawn(self, i, SpawnReason::Spawner);
                 }
-                if data.contains_key("equipment") {
-                    self.note(pos, "a spawner's equipment table is not applied to the mob it spawns");
-                }
+                self.mob_equip(i, data.get("equipment"));
             }
             if self.new_uuid_taken(&new) {
                 self.discard_new(&new);
@@ -339,6 +338,12 @@ impl Sim {
         }
     }
 
+    /// `EntityType.by`: the full id of the type `id` names, if there is one.
+    pub(crate) fn known_entity_type(&self, id: &str) -> Option<String> {
+        let id = if id.contains(':') { id.to_string() } else { format!("minecraft:{id}") };
+        (!self.type_classes(&id).is_empty()).then_some(id)
+    }
+
     /// `EntityType.getSpawnAABB` of the type `id` at `at`, or `None` for a type that cannot be
     /// made from the saved data `entity`.
     pub(crate) fn spawn_box(&mut self, id: &str, at: [f64; 3], entity: &Map) -> Option<[f64; 6]> {
@@ -348,7 +353,11 @@ impl Sim {
         let (width, height) = match crate::living::type_info(id) {
             Some(info) => (info.width, info.height),
             None => {
-                let uid = self.load_entity_at(entity, Some(at))?;
+                let Some(uid) = self.load_entity_at(entity, Some(at)) else {
+                    let at = Pos::new(at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32);
+                    self.note(at, format!("a spawner spawns {id}, which the simulator does not make"));
+                    return None;
+                };
                 let size = self.entities[self.index_of(uid)?].size();
                 self.discard_new(&self.self_and_passengers(uid));
                 size

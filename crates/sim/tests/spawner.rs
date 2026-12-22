@@ -127,6 +127,16 @@ fn a_crowded_spawner_spawns_nothing() {
     assert!((200..800).contains(&d), "{d}");
 }
 
+/// `nearBy >= maxNearbyEntities` holds for any crowd when the limit is negative.
+#[test]
+fn a_negative_crowd_limit_lets_nothing_spawn() {
+    let mut sim = room(r#"{SpawnData:{entity:{id:"minecraft:zombie"}},MaxNearbyEntities:-1s,Delay:0s}"#);
+    sim.add_player([5.5, 1.0, 0.5], &PlayerOptions::default());
+    sim.run(1);
+    assert!(zombies(&sim).is_empty());
+    assert!((200..800).contains(&delay(&sim).expect("a delay")));
+}
+
 /// Custom spawn rules take the place of the type's: with no sky light allowed above 0, the
 /// open sky lets no zombie in, and with nothing spawned the delay stays at 0.
 #[test]

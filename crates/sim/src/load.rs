@@ -428,12 +428,16 @@ impl Sim {
             self.read_leash(i, m.get("leash"));
             read.push("leash");
         }
-        let rest: Map = m.iter().filter(|(k, _)| !read.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
+        let mut rest: Map = m.iter().filter(|(k, _)| !read.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
         let mut odd: Vec<&String> =
             rest.iter().filter(|(k, v)| !SHOWN.contains(&k.as_str()) && !is_default(k, v) && self.entities[i].rest.get(*k) != Some(v)).map(|(k, _)| k).collect();
         odd.sort();
         for k in odd {
             self.note_unread(i, k);
+        }
+        // A killer bunny names itself as it is read.
+        if self.is_mob(i) && let Some(name) = self.entities[i].rest.remove("CustomName") {
+            rest.insert("CustomName".into(), name);
         }
         self.entities[i].rest = rest;
     }
@@ -565,9 +569,9 @@ impl Sim {
             l.equipment[slot as usize] = Some(st);
         }
         l.sleeping = input.block_pos("sleeping_pos");
-        if l.sleeping.is_some() {
-            let at = self.entities[i].block_pos();
-            self.note(at, "an entity is loaded asleep: the simulator lies it down without its bed's place");
+        if l.sleeping.is_some() && !self.entities[i].first_tick {
+            // `setPosToBed`, for one already in the level; a new one looks for its bed in its tick.
+            self.settle_sleeper(i);
         }
         // `makeBrain(packed)`: a new brain, whose sensors draw their delays again.
         if is_mob && let Some(Nbt::Compound(b)) = m.get("Brain")
@@ -608,6 +612,7 @@ impl Sim {
         let mut read = vec!["CanPickUpLoot", "PersistenceRequired", "NoAI", "drop_chances", "home_radius", "home_pos", "LeftHanded", "DeathLootTable", "DeathLootTableSeed"];
         // `Entity.load` calls `setCustomName`, with none for a tag without it.
         self.mob_mut(i).named = false;
+        self.entities[i].rest.remove("CustomName");
         if let Some(name) = m.get("CustomName") {
             self.mob_set_custom_name(i, name);
         }

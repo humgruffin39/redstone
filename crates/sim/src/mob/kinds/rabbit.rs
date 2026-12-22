@@ -16,6 +16,7 @@ use crate::vibration::{Context, GameEvent, Source};
 use crate::world::Stack;
 use crate::{goal_basics, level::flag};
 use rdk_core::Pos;
+use rdk_core::nbt::Nbt;
 use std::any::Any;
 use std::cell::Cell;
 
@@ -178,7 +179,10 @@ fn set_variant(sim: &mut Sim, i: usize, v: RabbitVariant) {
             "minecraft:attack_damage",
             Modifier { id: "minecraft:evil".into(), amount: 5.0, op: crate::living::Operation::AddValue },
         );
-        // Its custom name, "The Killer Bunny", is not kept by the simulator.
+        if !sim.mob(i).named {
+            let name = [("translate".to_string(), Nbt::String("entity.minecraft.killer_bunny".into()))];
+            sim.mob_set_custom_name(i, &Nbt::Compound(name.into()));
+        }
     } else {
         sim.living_mut(i).attributes.remove_modifier("minecraft:attack_damage", "minecraft:evil");
     }

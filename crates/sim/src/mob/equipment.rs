@@ -299,6 +299,51 @@ impl Sim {
         self.mob_set_drop_chance(i, slot, 2.0);
     }
 
+    /// `Mob.equip(EquipmentTable)`: the stacks a spawn data's `equipment` table gives go on, each
+    /// in the slot `resolveSlot` finds while that slot is not yet filled by the table. A slot of
+    /// `slot_drop_chances`, or every slot for one number, takes its drop chance.
+    pub(crate) fn mob_equip(&mut self, i: usize, table: Option<&Nbt>) {
+        let Some(Nbt::Compound(table)) = table else { return };
+        let Some(Nbt::String(id)) = table.get("loot_table") else { return };
+        let id = if id.contains(':') { id.clone() } else { format!("minecraft:{id}") };
+        let chances = table.get("slot_drop_chances");
+        let chance = |slot: Slot| match chances? {
+            Nbt::Compound(m) => crate::load::number(m.get(slot.name())?),
+            all => crate::load::number(all),
+        };
+        // `createEquipmentParams`.
+        let params = crate::loot::LootParams {
+            entity: true,
+            this: Some(i),
+            at: Some(self.entities[i].pos),
+            ..crate::loot::LootParams::origin(self.entities[i].block_pos())
+        };
+        let mut filled: Vec<Slot> = Vec::new();
+        for st in self.loot_table(&id, &params) {
+            if st.count == 0 || st.item == "minecraft:air" {
+                continue;
+            }
+            let own = match crate::loot::component(&st, "minecraft:equippable") {
+                Some(Nbt::Compound(e)) => match e.get("slot") {
+                    Some(Nbt::String(s)) => Slot::parse(s),
+                    _ => None,
+                },
+                _ => equippable_slot(&st.item),
+            };
+            let slot = own.unwrap_or(Slot::MainHand);
+            if filled.contains(&slot) {
+                continue;
+            }
+            // `EquipmentSlot.limit`: one of anything but what is held.
+            let count = if matches!(slot, Slot::MainHand | Slot::OffHand) { st.count } else { 1 };
+            self.mob_set_item_slot(i, slot, Some(Stack { count, ..st }));
+            if let Some(chance) = chance(slot) {
+                self.mob_set_drop_chance(i, slot, chance as f32);
+            }
+            filled.push(slot);
+        }
+    }
+
     /// `setItemSlot` and `onEquipItem`, then what the type's own `setItemSlot` adds.
     pub fn mob_set_item_slot(&mut self, i: usize, slot: Slot, stack: Option<Stack>) {
         let old = std::mem::replace(&mut self.living_mut(i).equipment[slot as usize], stack.clone());

@@ -35,7 +35,7 @@ pub(crate) fn uuid_nbt(uid: u64) -> Nbt {
     Nbt::IntArray(IntArray::new(vec![0, 0, (uid >> 32) as i32, uid as i32]))
 }
 
-/// The entity id a saved UUID stands for; a UUID from elsewhere is no entity of the simulator's.
+/// The entity id a UUID of [`uuid_nbt`] stands for; [`Sim::entity_by_uuid`] knows the others.
 pub(crate) fn uuid_uid(n: &Nbt) -> Option<u64> {
     let Nbt::IntArray(a) = n else { return None };
     let v: Vec<i32> = a.iter().copied().collect();
@@ -307,7 +307,7 @@ impl Sim {
 
     /// `TrialSpawner.shouldMobBeUntracked`: gone, dead, or more than 47 blocks off.
     fn trial_mob_untracked(&self, pos: Pos, id: &Nbt) -> bool {
-        let Some(i) = uuid_uid(id).and_then(|u| self.index_of(u)) else { return true };
+        let Some(i) = self.entity_by_uuid(id).and_then(|u| self.index_of(u)) else { return true };
         !self.is_alive(i) || block_dist_sqr(self.entities[i].block_pos(), pos) > MAX_MOB_TRACKING_DISTANCE_SQR as f64
     }
 
@@ -331,7 +331,8 @@ impl Sim {
             // `getOrCreateDisplayEntity`: a mob to show moves it on.
             "inactive" => {
                 let d = self.trial_next_spawn_data(sp);
-                if spawn_id(&d).is_some() { "waiting_for_players" } else { "inactive" }
+                let made = spawn_id(&d).and_then(|id| self.known_entity_type(&id)).is_some();
+                if made { "waiting_for_players" } else { "inactive" }
             }
             "waiting_for_players" => {
                 if !self.trial_can_spawn_in_level() {
@@ -369,7 +370,7 @@ impl Sim {
                     && (sp.data.current_mobs.len() as i32) < config.target_simultaneous_mobs(additional)
                     && let Some(uid) = self.trial_spawn_mob(sp)
                 {
-                    sp.data.current_mobs.push(uuid_nbt(uid));
+                    sp.data.current_mobs.push(self.saved_uuid(uid));
                     sp.data.total_mobs_spawned += 1;
                     sp.data.next_mob_spawns_at = now + config.ticks_between_spawn;
                     let n = config.spawn_potentials.len();
@@ -567,7 +568,7 @@ impl Sim {
             };
             let mut added = false;
             for j in found {
-                let id = uuid_nbt(self.entities[j].uid);
+                let id = self.saved_uuid(self.entities[j].uid);
                 if !sp.data.detected_players.contains(&id) {
                     sp.data.detected_players.push(id);
                     added = true;
@@ -598,7 +599,7 @@ impl Sim {
         self.set_block(sp.pos, self.p.data.with(s, "ominous", "true"), flag::ALL);
         sp.ominous = true;
         for m in sp.data.current_mobs.clone() {
-            let Some(i) = uuid_uid(&m).and_then(|u| self.index_of(u)) else { continue };
+            let Some(i) = self.entity_by_uuid(&m).and_then(|u| self.index_of(u)) else { continue };
             if self.is_mob(i) {
                 crate::mob::kinds::drop_preserved_equipment(self, i);
             }
@@ -621,7 +622,7 @@ impl Sim {
         let pos = sp.pos;
         let data = self.trial_next_spawn_data(sp);
         let entity = spawn_entity(&data);
-        let id = format!("minecraft:{}", spawn_id(&data)?.trim_start_matches("minecraft:"));
+        let id = self.known_entity_type(&spawn_id(&data)?)?;
         let at = match entity.get("Pos") {
             Some(Nbt::List(l)) if l.len() == 3 => {
                 [nbt_f64(&l[0]).unwrap_or(0.0), nbt_f64(&l[1]).unwrap_or(0.0), nbt_f64(&l[2]).unwrap_or(0.0)]
@@ -679,8 +680,8 @@ impl Sim {
                 kind.finalize_spawn(self, i, SpawnReason::TrialSpawner);
             }
             self.mob_mut(i).persistent = true;
-            if matches!(&data, Nbt::Compound(d) if d.contains_key("equipment")) {
-                self.note(pos, "a trial spawner's equipment table is not applied to the mob it spawns");
+            if let Nbt::Compound(d) = &data {
+                self.mob_equip(i, d.get("equipment"));
             }
         }
         if self.new_uuid_taken(&new) {
@@ -752,7 +753,7 @@ impl Sim {
             (p[0] - c[0]).powi(2) + (p[1] - c[1]).powi(2) + (p[2] - c[2]).powi(2) <= range
         };
         let find = |sim: &Sim, ids: &[Nbt]| -> Vec<usize> {
-            ids.iter().filter_map(|u| uuid_uid(u).and_then(|u| sim.index_of(u))).collect()
+            ids.iter().filter_map(|u| sim.entity_by_uuid(u).and_then(|u| sim.index_of(u))).collect()
         };
         let players: Vec<usize> = find(self, &sp.data.detected_players)
             .into_iter()
@@ -809,5 +810,182 @@ fn nbt_json(n: &Nbt) -> Value {
         Nbt::List(l) => Value::Array(l.iter().map(nbt_json).collect()),
         Nbt::Compound(m) => Value::Object(m.iter().map(|(k, v)| (k.clone(), nbt_json(v))).collect()),
         _ => Value::Null,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::living::Slot;
+    use rdk_core::data::GameData;
+    use rdk_core::nbt::from_snbt;
+    use std::sync::Arc;
+
+    const AT: Pos = Pos::new(0, 1, 0);
+
+    /// A dark stone room with a trial spawner of tag `tag` in it, whose equipment table
+    /// `test:gear` gives the same stacks every time.
+    fn room(state: &str, tag: &str) -> Sim {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+        let mut data = GameData::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
+        data.settings.game_rules.insert("spawn_mobs".into(), "true".into());
+        let item = |id: &str, n: i32| {
+            serde_json::json!({ "rolls": 1, "entries": [{ "type": "minecraft:item", "name": id,
+                "modifier": { "type": "minecraft:set_count", "count": n } }] })
+        };
+        let pools = [
+            item("minecraft:diamond", 3), item("minecraft:iron_sword", 1), item("minecraft:iron_helmet", 1),
+            item("minecraft:golden_helmet", 1), item("minecraft:shield", 1), item("minecraft:iron_boots", 0),
+        ];
+        data.loot_tables.insert("test:gear".into(), serde_json::json!({ "type": "minecraft:equipment", "pools": pools }));
+        let mut rules = crate::Rules::detect(&data);
+        rules.random_tick_speed = 0;
+        let mut sim = Sim::new(Arc::new(data), rules);
+        sim.seed(1);
+        let id = |sim: &Sim, b: &str| sim.p.data.id_of(&rdk_core::BlockState::parse(b).unwrap()).unwrap();
+        let stone = id(&sim, "stone");
+        for x in -9i32..=9 {
+            for z in -9i32..=9 {
+                for y in 0..=6 {
+                    if y == 0 || y == 6 || x.abs() == 9 || z.abs() == 9 {
+                        sim.put(Pos::new(x, y, z), stone);
+                    }
+                }
+            }
+        }
+        let s = id(&sim, state);
+        sim.put(AT, s);
+        sim.load_block_entity(AT, from_snbt(tag).unwrap());
+        sim
+    }
+
+    const WAITING: &str = "trial_spawner[ominous=false,trial_spawner_state=waiting_for_players]";
+    const ACTIVE: &str = "trial_spawner[ominous=false,trial_spawner_state=active]";
+
+    /// `spawnMob` with `spawn_data` of the given SNBT.
+    fn spawn(data: &str) -> (Sim, Option<usize>) {
+        let mut sim = room(WAITING, &format!("{{spawn_data:{data}}}"));
+        let mut sp = sim.trial_load(AT, false);
+        let i = sim.trial_spawn_mob(&mut sp).and_then(|u| sim.index_of(u));
+        (sim, i)
+    }
+
+    /// `EquipmentUser.equip`: `resolveSlot` puts what is not equippable in the main hand, fills a
+    /// slot once, and passes over an empty stack; only a slot with a chance takes one.
+    #[test]
+    fn an_equipment_table_dresses_the_mob() {
+        let worn = |sim: &Sim, i: usize| -> Vec<(Slot, String, u32)> {
+            let on = |s: &Slot| sim.living(i).item(*s).map(|st| (*s, st.item.clone(), st.count));
+            Slot::ALL.iter().filter_map(on).collect()
+        };
+        let want = [
+            (Slot::MainHand, "minecraft:diamond".to_string(), 3),
+            (Slot::OffHand, "minecraft:shield".to_string(), 1),
+            (Slot::Head, "minecraft:iron_helmet".to_string(), 1),
+        ];
+        let base = "entity:{id:\"minecraft:husk\",Pos:[3.5d,1d,0.5d]}";
+        let (sim, i) = spawn(&format!("{{{base},equipment:{{loot_table:\"test:gear\",slot_drop_chances:{{head:0.5f}}}}}}"));
+        let i = i.expect("a husk");
+        assert_eq!(worn(&sim, i), want);
+        assert!(sim.mob(i).persistent);
+        let chances = |sim: &Sim, i: usize| [Slot::MainHand, Slot::Head, Slot::Feet].map(|s| sim.mob(i).drop_chances[s as usize]);
+        assert_eq!(chances(&sim, i), [0.085, 0.5, 0.085]);
+        // One number is every slot's, but only a filled slot takes it.
+        let (sim, i) = spawn(&format!("{{{base},equipment:{{loot_table:\"test:gear\",slot_drop_chances:0f}}}}"));
+        assert_eq!(chances(&sim, i.unwrap()), [0.0, 0.0, 0.085]);
+        let (sim, i) = spawn(&format!("{{{base}}}"));
+        assert_eq!(worn(&sim, i.unwrap()), []);
+
+        // `BaseSpawner` equips its mobs too.
+        let mut sim = room("spawner", &format!("{{SpawnData:{{{base},equipment:{{loot_table:\"test:gear\"}}}},Delay:0s,SpawnCount:1s}}"));
+        sim.add_player([-5.5, 1.0, 0.5], &crate::PlayerOptions::default());
+        sim.spawner_tick(AT);
+        let i = (0..sim.entities.len()).find(|&i| sim.entity_type_id(i) == "minecraft:husk").expect("a husk");
+        assert_eq!(worn(&sim, i), want);
+        assert_eq!(chances(&sim, i), [0.085; 3]);
+    }
+
+    /// The table of an ominous trial chamber spawner: a sword in the hand, dropped never.
+    #[test]
+    fn an_ominous_chambers_mob_holds_a_sword() {
+        let mut sim = room(WAITING, "{ominous_config:\"minecraft:trial_chamber/melee/zombie/ominous\"}");
+        let mut sp = sim.trial_load(AT, true);
+        let i = (0..50).find_map(|_| sim.trial_spawn_mob(&mut sp)).and_then(|u| sim.index_of(u)).expect("a zombie");
+        let held = sim.living(i).item(Slot::MainHand).expect("a sword").item.clone();
+        assert!(["minecraft:iron_sword", "minecraft:diamond_sword"].contains(&held.as_str()), "{held}");
+        assert_eq!(sim.mob(i).drop_chances[Slot::MainHand as usize], 0.0);
+    }
+
+    /// `loadEntityRecursive` turns the mob and then its rider, one `nextFloat() * 360` of the
+    /// level's generator each, puts both at the spot, and nothing is drawn for a saved `Pos`.
+    #[test]
+    fn a_mob_and_its_rider_are_loaded_and_turned_in_order() {
+        let mut sim = room(
+            WAITING,
+            "{spawn_data:{entity:{id:\"minecraft:zombie\",Pos:[3.5d,1d,0.5d],Health:7f,Passengers:[{id:\"minecraft:husk\",Health:3f}]}}}",
+        );
+        let mut sp = sim.trial_load(AT, false);
+        let mut random = sim.random.clone();
+        let want = [random.next_float() * 360.0, random.next_float() * 360.0];
+        let uid = sim.trial_spawn_mob(&mut sp).expect("a zombie");
+        let i = sim.index_of(uid).unwrap();
+        let rider = sim.index_of(sim.entities[i].passengers[0]).unwrap();
+        assert_eq!([sim.living(i).y_rot, sim.living(rider).y_rot], want);
+        assert_eq!([sim.living(i).health, sim.living(rider).health], [7.0, 3.0]);
+        assert_eq!(sim.random.next_long(), random.next_long());
+        assert_eq!((sim.mob(i).persistent, sim.mob(rider).persistent), (true, false));
+    }
+
+    /// `CustomSpawnRules` are read as `InclusiveRange.INT` does, on top of the type's own rules.
+    /// The room is dark but for the spawner's own light, 4 while it waits.
+    #[test]
+    fn custom_spawn_rules_limit_the_light() {
+        let made = |limit: &str| {
+            let entity = "entity:{id:\"minecraft:zombie\",Pos:[3.5d,1d,0.5d]}";
+            spawn(&format!("{{{entity},custom_spawn_rules:{{block_light_limit:{limit}}}}}")).1.is_some()
+        };
+        for yes in ["{min_inclusive:0,max_inclusive:9}", "[0,9]", "[I;0,9]", "{max_inclusive:0}"] {
+            assert!(made(yes), "{yes}");
+        }
+        for no in ["15", "{min_inclusive:9,max_inclusive:15}", "[9,15]", "[I;9,15]"] {
+            assert!(!made(no), "{no}");
+        }
+    }
+
+    /// `current_mobs` are found by the UUIDs they were saved with, whichever is loaded first: with
+    /// all six out it waits for them to die.
+    #[test]
+    fn a_saved_mob_is_still_one_of_its_mobs() {
+        let tag = "{normal_config:\"minecraft:trial_chamber/melee/zombie/normal\",total_mobs_spawned:6,
+            registered_players:[[I;9,9,9,9]],current_mobs:[[I;1,2,3,4]]}";
+        let zombie = from_snbt("{id:zombie,UUID:[I;1,2,3,4],NoAI:1b,PersistenceRequired:1b}").unwrap();
+        for mob_first in [true, false] {
+            let mut sim = room(ACTIVE, if mob_first { "{}" } else { tag });
+            let uid = sim.load_entity(&zombie, Some([3.5, 1.0, 0.5])).unwrap();
+            if mob_first {
+                sim.load_block_entity(AT, from_snbt(tag).unwrap());
+            }
+            let state = |sim: &Sim| sim.p.data.get(sim.get(AT), "trial_spawner_state").unwrap().to_string();
+            sim.run(5);
+            assert_eq!(state(&sim), "active", "{mob_first}");
+            sim.damage_entity(uid, "minecraft:generic_kill", 1000.0);
+            sim.run(2);
+            assert_eq!(state(&sim), "waiting_for_reward_ejection", "{mob_first}");
+        }
+    }
+
+    /// `EntityType.by` finds no type: it shows no mob and stays inactive, and a plain spawner
+    /// draws only its next delay and spawn data.
+    #[test]
+    fn an_unknown_type_is_never_tried() {
+        let mut sim = room("trial_spawner[ominous=false,trial_spawner_state=inactive]", "{spawn_data:{entity:{id:\"no_such\"}}}");
+        sim.run(3);
+        assert_eq!(sim.p.data.get(sim.get(AT), "trial_spawner_state"), Some("inactive"));
+        let mut sim = room("spawner", "{SpawnData:{entity:{id:\"no_such\"}},Delay:0s}");
+        sim.add_player([-5.5, 1.0, 0.5], &crate::PlayerOptions::default());
+        let mut random = sim.random.clone();
+        sim.spawner_tick(AT);
+        (random.next_int(600), random.next_int(1));
+        assert_eq!(sim.random.next_long(), random.next_long());
     }
 }

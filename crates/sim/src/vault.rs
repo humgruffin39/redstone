@@ -7,7 +7,7 @@ use crate::Sim;
 use crate::level::flag;
 use crate::living::Slot;
 use crate::loot::LootParams;
-use crate::trial_spawner::{block_dist_sqr, uuid_list, uuid_nbt};
+use crate::trial_spawner::{block_dist_sqr, uuid_list};
 use crate::world::Stack;
 use rdk_core::data::StateId;
 use rdk_core::nbt::Nbt;
@@ -266,7 +266,7 @@ impl Sim {
             .player_indices()
             .into_iter()
             .filter(|&j| block_dist_sqr(self.entities[j].block_pos(), pos) < range * range && !self.is_spectator(j))
-            .map(|j| uuid_nbt(self.entities[j].uid))
+            .map(|j| self.saved_uuid(self.entities[j].uid))
             .filter(|u| !server.rewarded_players.contains(u))
             .collect();
         let same =
@@ -348,7 +348,7 @@ impl Sim {
         }
         let mut server = self.vault_server_data(pos);
         let mut shared = self.vault_shared_data(pos);
-        let who = uuid_nbt(self.entities[j].uid);
+        let who = self.saved_uuid(self.entities[j].uid);
         if server.rewarded_players.contains(&who) {
             return;
         }

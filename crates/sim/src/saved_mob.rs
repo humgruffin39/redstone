@@ -205,7 +205,8 @@ fn stew_effects(v: &Nbt) -> Option<Vec<(&'static str, i32)>> {
         let input = Input(m);
         Some((crate::living::effect_id(input.text("id")?)?, input.int_or("duration", 160)))
     };
-    l.iter().map(one).collect()
+    // A list codec keeps the entries it can read.
+    Some(l.iter().filter_map(one).collect())
 }
 
 impl Sim {
@@ -858,6 +859,162 @@ mod tests {
         for class in PLAIN.iter().chain(NOT_WRITTEN.iter().map(|(c, _)| c)).filter(|c| **c != "Player") {
             assert!(sim.p.data.entities.iter().any(|(_, cs)| cs.iter().any(|c| c == class)), "{class}");
         }
+    }
+
+    /// The key, NBT type and default of each `getXOr` and `putX` of the mobs' `readAdditionalSaveData`
+    /// and `addAdditionalSaveData`, copied from the game's classes: what a mob saves when nothing
+    /// was saved, and another value that it keeps. No default is given where it is drawn or left out.
+    #[test]
+    fn keys_types_and_defaults_are_the_games() {
+        let table: &[(&str, &[(&str, &str, &str)])] = &[
+            ("Mob", &[
+                ("HurtTime", "0s", "7s"), ("AbsorptionAmount", "0f", ""), ("FallFlying", "0b", ""),
+                ("current_impulse_context_reset_grace_time", "0", "9"),
+                ("PersistenceRequired", "0b", "1b"), ("LeftHanded", "0b", "1b"), ("NoAI", "", "1b"),
+            ]),
+            // But for the types of `CHILDLESS`, below.
+            ("AgeableMob", &[("Age", "0", "77"), ("ForcedAge", "0", "5"), ("AgeLocked", "0b", "1b")]),
+            ("Tadpole", &[("Age", "0", "77"), ("AgeLocked", "0b", "1b")]),
+            ("Animal", &[("InLove", "0", "50")]),
+            ("TamableAnimal", &[("Sitting", "0b", "1b")]),
+            ("Bat", &[("BatFlags", "0b", "1b")]),
+            ("EnderDragon", &[("DragonPhase", "", "6"), ("DragonDeathTime", "0", "18"), ("sitting_damage_received", "0f", "1.5f")]),
+            ("WitherBoss", &[("Invul", "0", "19")]),
+            ("Raider", &[("Wave", "0", "2"), ("CanJoinRaid", "0b", "1b")]),
+            ("PatrollingMonster", &[("PatrolLeader", "0b", "1b"), ("Patrolling", "0b", "1b")]),
+            ("Turtle", &[("has_egg", "0b", "1b")]),
+            ("Bee", &[
+                ("HasNectar", "0b", "1b"), ("HasStung", "0b", "1b"), ("TicksSincePollination", "0", "5"),
+                ("CannotEnterHiveTicks", "0", "6"), ("CropsGrownSincePollination", "0", "7"),
+            ]),
+            ("Fox", &[("Sleeping", "0b", "1b"), ("Sitting", "0b", "1b"), ("Crouching", "0b", "1b")]),
+            ("Dolphin", &[("GotFish", "0b", "1b"), ("Moistness", "2400", "11")]),
+            ("GlowSquid", &[("DarkTicksRemaining", "0", "17")]),
+            ("Allay", &[("DuplicationCooldown", "0L", "29L")]),
+            ("Camel", &[("LastPoseTick", "0L", "-30L")]),
+            ("Sheep", &[("Sheared", "0b", "1b")]),
+            ("Horse", &[("Variant", "0", "3")]),
+            ("TraderLlama", &[("DespawnDelay", "47999", "14")]),
+            ("SkeletonHorse", &[("SkeletonTrap", "0b", "1b"), ("SkeletonTrapTime", "0", "13")]),
+            // `setStrength` keeps it from 1 to 5.
+            ("Llama", &[("Strength", "1", "4")]),
+            ("AbstractHorse", &[("EatingHaystack", "0b", "1b"), ("Bred", "0b", "1b"), ("Temper", "0", "12"), ("Tame", "0b", "1b")]),
+            ("AbstractChestedHorse", &[("ChestedHorse", "0b", "1b")]),
+            ("Goat", &[("IsScreamingGoat", "0b", "1b"), ("HasLeftHorn", "1b", "0b"), ("HasRightHorn", "1b", "0b")]),
+            ("Chicken", &[("IsChickenJockey", "0b", "1b"), ("EggLayTime", "", "77")]),
+            ("Ocelot", &[("Trusting", "0b", "1b")]),
+            ("Rabbit", &[("MoreCarrotTicks", "0", "16")]),
+            ("CopperGolem", &[("next_weather_age", "-1L", "15L")]),
+            ("IronGolem", &[("PlayerCreated", "0b", "1b")]),
+            ("SnowGolem", &[("Pumpkin", "1b", "0b")]),
+            ("AbstractFish", &[("FromBucket", "0b", "1b")]),
+            ("Pufferfish", &[("PuffState", "0", "2")]),
+            ("Armadillo", &[("scute_time", "", "28")]),
+            ("Axolotl", &[("FromBucket", "0b", "1b")]),
+            ("WanderingTrader", &[("DespawnDelay", "0", "14")]),
+            ("Zoglin", &[("IsBaby", "0b", "1b")]),
+            ("Vex", &[("life_ticks", "", "21")]),
+            ("Villager", &[
+                ("FoodLevel", "0b", "9b"), ("Xp", "0", "25"), ("LastRestock", "0L", "26L"), ("LastGossipDecay", "0L", "27L"),
+                ("RestocksToday", "0", "1"), ("VillagerDataFinalized", "0b", "1b"),
+            ]),
+            ("Ghast", &[("ExplosionPower", "1b", "4b")]),
+            ("Endermite", &[("Lifetime", "0", "20")]),
+            ("Phantom", &[("size", "0", "4")]),
+            ("Ravager", &[("AttackTick", "0", "3"), ("StunTick", "0", "4"), ("RoarTick", "0", "5")]),
+            ("Shulker", &[("Peek", "0b", "30b"), ("Color", "16b", "5b")]),
+            ("Creeper", &[("powered", "0b", "1b"), ("Fuse", "30s", "40s"), ("ExplosionRadius", "3b", "5b"), ("ignited", "0b", "1b")]),
+            ("AbstractCubeMob", &[("Size", "0", "2"), ("wasOnGround", "0b", "1b")]),
+            ("SulfurCube", &[("pickup_timer", "0", "22"), ("from_bucket", "0b", "1b"), ("fuse", "-1", "23")]),
+            ("Zombie", &[("IsBaby", "0b", "1b"), ("CanBreakDoors", "0b", "1b"), ("CanPickUpLoot", "0b", "1b")]),
+            ("ZombieVillager", &[("ConversionTime", "-1", "300"), ("Xp", "0", "25"), ("VillagerDataFinalized", "0b", "1b")]),
+            ("Bogged", &[("sheared", "0b", "1b")]),
+            ("SpellcasterIllager", &[("SpellTicks", "0", "6")]),
+            ("Vindicator", &[("Johnny", "", "1b")]),
+            ("Piglin", &[("IsBaby", "0b", "1b"), ("CannotHunt", "0b", "1b")]),
+            ("AbstractPiglin", &[("IsImmuneToZombification", "0b", "1b"), ("TimeInOverworld", "0", "24"), ("CanPickUpLoot", "1b", "0b")]),
+            ("Hoglin", &[("IsImmuneToZombification", "0b", "1b"), ("TimeInOverworld", "0", "24"), ("CannotBeHunted", "0b", "1b")]),
+        ];
+        // `AgeableMob` saves no age where `canBeABaby` is false.
+        const CHILDLESS: [&str; 6] = ["CamelHusk", "Frog", "MagmaCube", "Parrot", "Slime", "ZombieNautilus"];
+        let mut sim = sim();
+        let mobs: Vec<(String, Vec<String>)> =
+            sim.p.data.entities.iter().filter(|(_, c)| c.iter().any(|c| c == "Mob")).cloned().collect();
+        let mut wrong = Vec::new();
+        for (class, keys) in table {
+            let is = |c: &[String], class: &str| c.iter().any(|c| c == class);
+            let left_out = |c: &[String]| *class == "AgeableMob" && CHILDLESS.iter().any(|x| is(c, x));
+            let ids: Vec<&String> = mobs.iter().filter(|(_, c)| is(c, class) && !left_out(c)).map(|(id, _)| id).collect();
+            assert!(!ids.is_empty(), "{class}");
+            for id in ids {
+                let mut check = |tag: Map, key: &str, want: &str| {
+                    let Some(uid) = sim.load_entity(&Nbt::Compound(tag), Some([0.5, 5.0, 0.5])) else { return };
+                    let i = sim.index_of(uid).unwrap();
+                    let Nbt::Compound(m) = sim.saved_entity(i) else { panic!("{id}") };
+                    if m.get(key) != Some(&from_snbt(want).unwrap()) {
+                        wrong.push(format!("{id} {key}: {:?}, not {want}", m.get(key)));
+                    }
+                    sim.discard_new(&[uid]);
+                };
+                let plain = Map::from([("id".to_string(), Nbt::String(id.clone()))]);
+                for (key, default, other) in *keys {
+                    if !default.is_empty() {
+                        check(plain.clone(), key, default);
+                    }
+                    if !other.is_empty() {
+                        let mut tag = plain.clone();
+                        tag.insert(key.to_string(), from_snbt(other).unwrap());
+                        check(tag, key, other);
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// `Rabbit.setVariant(EVIL)`: a killer bunny without a name of its own is given one.
+    #[test]
+    fn a_killer_bunny_has_its_name() {
+        let mut sim = sim();
+        let mut name = |tag: &str| {
+            let i = load(&mut sim, tag);
+            (saved(&sim, i, "CustomName"), sim.mob(i).named)
+        };
+        let given = from_snbt(r#"{translate:"entity.minecraft.killer_bunny"}"#).ok();
+        assert_eq!(name("{id:rabbit,RabbitType:99}"), (given, true));
+        assert_eq!(name(r#"{id:rabbit,RabbitType:99,CustomName:"Bun"}"#), (Some(Nbt::String("Bun".into())), true));
+        assert_eq!(name("{id:rabbit,RabbitType:1}"), (None, false));
+    }
+
+    /// A list codec leaves out what it cannot read and keeps the rest.
+    #[test]
+    fn a_stew_effect_that_is_none_is_left_out() {
+        let mut sim = sim();
+        let i = load(&mut sim, r#"{id:mooshroom,stew_effects:[{id:"no_such"},{id:"minecraft:poison",duration:7}]}"#);
+        assert_eq!(saved(&sim, i, "stew_effects"), from_snbt(r#"[{id:"minecraft:poison",duration:7}]"#).ok());
+    }
+
+    /// `LivingEntity.readAdditionalSaveData` leaves a new sleeper where it was saved; one already
+    /// in the level goes onto its bed (0.5625 + 0.125 up), or gets up when there is none.
+    #[test]
+    fn a_sleeper_goes_to_its_bed_once_it_has_ticked() {
+        let mut sim = sim();
+        let bed = Pos::new(0, 2, 0);
+        let s = sim.p.data.id_of(&rdk_core::BlockState::parse("red_bed[part=head,facing=north,occupied=true]").unwrap()).unwrap();
+        sim.put(bed, s);
+        let i = load(&mut sim, "{id:villager,Pos:[0.5d,2.7d,0.5d],sleeping_pos:[I;0,2,0]}");
+        let at = sim.entities[i].pos;
+        assert!(sim.is_sleeping(i));
+        assert_ne!(at[1], 2.6875);
+        assert!(!sim.notes().iter().any(|n| n.what.contains("asleep")));
+        let Nbt::Compound(tag) = sim.saved_entity(i) else { panic!() };
+        sim.entities[i].first_tick = false;
+        sim.read_entity(i, &tag);
+        assert_eq!((sim.is_sleeping(i), sim.entities[i].pos), (true, [0.5, 2.6875, 0.5]));
+        let air = sim.air();
+        sim.put(bed, air);
+        sim.read_entity(i, &tag);
+        assert!(!sim.is_sleeping(i));
     }
 
     /// What a mob of each type saves loads back to the same, whatever the values are.

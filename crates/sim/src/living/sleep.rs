@@ -31,6 +31,22 @@ impl Sim {
         self.living(i).sleeping.is_some_and(|p| self.is_bed(p))
     }
 
+    /// `setPosToBed`: onto the bed at `bed`, 0.125 above its top.
+    fn set_pos_to_bed(&mut self, i: usize, bed: Pos) {
+        let straw = self.p.info(self.get(bed)).is_a("StrawBedBlock");
+        let height = if straw { STRAW_BED_SLEEP_HEIGHT } else { BED_SLEEP_HEIGHT };
+        let at = [bed.x as f64 + 0.5, bed.y as f64 + height + 0.125, bed.z as f64 + 0.5];
+        self.set_entity_pos(i, at);
+    }
+
+    /// A sleeper whose data is read again goes onto its bed, or gets up without one.
+    pub(crate) fn settle_sleeper(&mut self, i: usize) {
+        match self.living(i).sleeping.filter(|p| self.is_bed(*p)) {
+            Some(bed) => self.set_pos_to_bed(i, bed),
+            None => self.stop_sleeping(i),
+        }
+    }
+
     /// `startSleeping(bedPosition)`: off any vehicle, onto the bed (0.125 above its top), the
     /// bed marked occupied, still. The type's own (`Villager.startSleeping`) follows.
     pub fn start_sleeping(&mut self, i: usize, bed: Pos) -> bool {
@@ -40,10 +56,7 @@ impl Sim {
         if self.entities[i].vehicle.is_some() {
             self.entity_stop_riding(i);
         }
-        let straw = self.p.info(self.get(bed)).is_a("StrawBedBlock");
-        let height = if straw { STRAW_BED_SLEEP_HEIGHT } else { BED_SLEEP_HEIGHT };
-        let at = [bed.x as f64 + 0.5, bed.y as f64 + height + 0.125, bed.z as f64 + 0.5];
-        self.set_entity_pos(i, at);
+        self.set_pos_to_bed(i, bed);
         let s = self.get(bed);
         let occupied = self.with_prop(s, "occupied", "true");
         self.set_block(bed, occupied, flag::ALL);
