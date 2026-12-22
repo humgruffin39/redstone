@@ -33,9 +33,6 @@ struct Requests {
     running: Option<String>,
 }
 
-/// How long what was asked before standard input ended may go on.
-const GRACE: Duration = Duration::from_secs(5);
-
 /// The most characters of an answer: clients cut longer ones, or put them where they are not read.
 const MOST_TEXT: usize = 40_000;
 
@@ -57,10 +54,12 @@ pub fn serve(mut app: App) -> Result<()> {
     // Reading goes on while a tool runs, so that it can be cancelled.
     std::thread::spawn(move || {
         read(send, &theirs, &stop);
-        // Nobody waits for ticks that still run a while after the client is gone.
-        std::thread::sleep(GRACE);
+        // Whoever still reads waits for what was asked before the input ended. Nobody waits for
+        // ticks that run on after the client is gone.
         loop {
-            stop.store(true, Ordering::Relaxed);
+            if nobody_reads() {
+                stop.store(true, Ordering::Relaxed);
+            }
             std::thread::sleep(Duration::from_millis(100));
         }
     });
@@ -87,6 +86,25 @@ pub fn serve(mut app: App) -> Result<()> {
         });
     }
     Ok(())
+}
+
+/// Whether standard output is a pipe whose other end is closed.
+#[cfg(unix)]
+fn nobody_reads() -> bool {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let out = std::io::stdout();
+    // macOS tells of a closed end only when asked for something.
+    let mut fds = [PollFd::new(&out, PollFlags::OUT)];
+    let now = Timespec { tv_sec: 0, tv_nsec: 0 };
+    poll(&mut fds, Some(&now)).is_ok() && fds[0].revents().intersects(PollFlags::HUP | PollFlags::ERR)
+}
+
+/// Whether standard output is a pipe whose other end is closed: even writing nothing fails then.
+#[cfg(windows)]
+fn nobody_reads() -> bool {
+    use std::os::windows::io::AsHandle;
+    let out = std::io::stdout().as_handle().try_clone_to_owned();
+    out.is_ok_and(|h| std::fs::File::from(h).write(&[]).is_err())
 }
 
 fn read(send: mpsc::Sender<Result<Value, (Value, Fault)>>, requests: &Mutex<Requests>, stop: &AtomicBool) {
@@ -154,7 +172,7 @@ fn finish(requests: &Mutex<Requests>, stop: &AtomicBool) -> bool {
 
 fn write(message: &Value) {
     let mut out = std::io::stdout().lock();
-    // A client that is gone also closes standard input, which ends the server.
+    // A client that is gone has closed standard input too, which ends the server.
     _ = writeln!(out, "{message}").and_then(|()| out.flush());
 }
 
