@@ -4,11 +4,13 @@
 
 use crate::Sim;
 use crate::blocks::P;
+use crate::kept::Kept;
 use crate::level::flag;
 use crate::vibration::{Context, GameEvent, Source};
 use crate::world::{Data, Inventory, Stack};
 use rdk_core::data::StateId;
 use rdk_core::{Dir, Pos};
+use std::borrow::Cow;
 
 /// The slot rules of a container block entity.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -32,6 +34,8 @@ pub(crate) enum Cont {
     /// A chest or hopper minecart (`AbstractMinecartContainer`), by its index among the entities.
     /// Its `setChanged` does nothing.
     Cart(usize),
+    /// A bookshelf, jukebox, decorated pot or shelf.
+    Kept(Pos, Kept),
 }
 
 /// The three containers a composter gives.
@@ -64,7 +68,7 @@ pub(crate) fn grid_cells(items: &[Option<Stack>]) -> Grid {
 fn slot_rules(c: Cont) -> Rules {
     match c {
         Cont::One(_, r) => r,
-        Cont::Two(..) | Cont::Composter(..) | Cont::Cart(_) => Rules::Plain,
+        Cont::Two(..) | Cont::Composter(..) | Cont::Cart(_) | Cont::Kept(..) => Rules::Plain,
     }
 }
 
@@ -94,8 +98,7 @@ impl Sim {
     }
 
     /// `HopperBlockEntity.getContainerAt(level, pos, state, x, y, z)`: the block's container, or
-    /// else a container minecart in the block-sized box around the point; containers whose rules
-    /// the simulator does not copy are noted and treated as absent.
+    /// else a container minecart in the block-sized box around the point.
     pub(crate) fn container_at_point(&mut self, pos: Pos, at: [f64; 3]) -> Option<Cont> {
         let s = self.get(pos);
         let info = self.p.info(s);
@@ -120,13 +123,10 @@ impl Sim {
         } else if ["ChestBlock", "BarrelBlock", "DispenserBlock"].iter().any(|c| info.is_a(c)) {
             Rules::Plain
         } else {
-            if self.p.has_flag(s, rdk_core::data::flags::BLOCK_ENTITY)
-                && ["ChiseledBookShelfBlock", "JukeboxBlock", "DecoratedPotBlock", "ShelfBlock"]
-                    .iter()
-                    .any(|c| info.is_a(c))
+            if let Some(k) = Kept::of(info)
+                && self.bes.get(pos).is_some()
             {
-                self.note(pos, "items moving in or out of this block are not simulated");
-                return None;
+                return Some(Cont::Kept(pos, k));
             }
             return self.entity_container_at(pos, at).map(Cont::Cart);
         };
@@ -156,6 +156,7 @@ impl Sim {
             Cont::One(p, _) => self.inv(p).map_or(0, |i| i.items.len()),
             Cont::Two(a, b) => self.size(Cont::One(a, Rules::Plain)) + self.size(Cont::One(b, Rules::Plain)),
             Cont::Composter(_, m) => (m != Compost::Full) as usize,
+            Cont::Kept(_, k) => k.size(),
         }
     }
 
@@ -172,7 +173,7 @@ impl Sim {
     /// The block entity and slot behind a container slot.
     fn locate(&self, c: Cont, slot: usize) -> (Pos, usize) {
         match c {
-            Cont::One(p, _) | Cont::Composter(p, _) => (p, slot),
+            Cont::One(p, _) | Cont::Composter(p, _) | Cont::Kept(p, _) => (p, slot),
             Cont::Cart(_) => unreachable!("a minecart's slots are not in a block entity"),
             Cont::Two(a, b) => {
                 let n = self.inv(a).map_or(0, |i| i.items.len());
@@ -181,15 +182,18 @@ impl Sim {
         }
     }
 
-    pub(crate) fn item(&self, c: Cont, slot: usize) -> Option<&Stack> {
+    pub(crate) fn item(&self, c: Cont, slot: usize) -> Option<Cow<'_, Stack>> {
         if let Cont::Composter(_, m) = c {
-            return (m == Compost::Output && slot == 0).then(bone_meal);
+            return (m == Compost::Output && slot == 0).then(|| Cow::Borrowed(bone_meal()));
         }
         if let Cont::Cart(i) = c {
-            return self.cart_inv(i)?.items.get(slot)?.as_ref();
+            return self.cart_inv(i)?.items.get(slot)?.as_ref().map(Cow::Borrowed);
+        }
+        if let Cont::Kept(p, k) = c {
+            return self.kept_item(p, k, slot).map(Cow::Owned);
         }
         let (p, i) = self.locate(c, slot);
-        self.inv(p)?.items.get(i)?.as_ref()
+        self.inv(p)?.items.get(i)?.as_ref().map(Cow::Borrowed)
     }
 
     pub(crate) fn put_stack(&mut self, c: Cont, slot: usize, st: Option<Stack>) {
@@ -197,6 +201,10 @@ impl Sim {
             if let Some(inv) = self.cart_inv_mut(i) {
                 inv.items[slot] = st.filter(|s| s.count > 0);
             }
+            return;
+        }
+        if let Cont::Kept(p, k) = c {
+            self.kept_put(p, k, slot, st.filter(|s| s.count > 0).as_ref());
             return;
         }
         let (p, i) = self.locate(c, slot);
@@ -240,6 +248,7 @@ impl Sim {
         let halves = match c {
             Cont::One(p, _) => vec![p],
             Cont::Two(a, b) => vec![a, b],
+            Cont::Kept(p, _) => return self.unpack_container_loot(p, None),
             _ => return,
         };
         for (n, p) in halves.into_iter().enumerate() {
@@ -260,6 +269,9 @@ impl Sim {
     pub(crate) fn can_place(&self, c: Cont, st: &Stack, slot: usize) -> bool {
         if let Cont::Composter(_, m) = c {
             return m == Compost::Input && self.p.data.item(&st.item).is_some_and(|i| i.compost.is_some());
+        }
+        if let Cont::Kept(p, k) = c {
+            return self.kept_can_place(p, k, slot, st);
         }
         match slot_rules(c) {
             Rules::Furnace => match slot {
@@ -298,6 +310,16 @@ impl Sim {
             },
             Rules::Plain | Rules::Hopper => true,
         }
+    }
+
+    /// `Container.canTakeItem`: a bookshelf gives a book only to a container with room for it, and
+    /// a jukebox its record only to one with an empty slot.
+    fn gives_to(&self, from: Cont, into: Cont, st: &Stack) -> bool {
+        let Cont::Kept(_, k @ (Kept::Books | Kept::Record)) = from else { return true };
+        (0..self.size(into)).any(|i| match self.item(into, i) {
+            None => true,
+            Some(to) => k == Kept::Books && st.same_kind(&to) && to.count + st.count <= to.max.min(99),
+        })
     }
 
     /// `canTakeItemThroughFace` for sided containers.
@@ -344,6 +366,7 @@ impl Sim {
                 self.set_block(p, self.p.with_index(s, P::Level, 0), flag::ALL);
             }
             Cont::Composter(..) | Cont::Cart(_) => {}
+            Cont::Kept(p, k) => self.kept_changed(p, k),
             Cont::One(p, _) => self.be_changed(p),
             Cont::Two(a, b) => {
                 self.be_changed(a);
@@ -362,7 +385,11 @@ impl Sim {
             self.put_stack(c, slot, st);
             return;
         }
-        let was = self.item(c, slot).cloned();
+        if let Cont::Kept(p, k) = c {
+            self.kept_set(p, k, slot, st.filter(|s| s.count > 0));
+            return;
+        }
+        let was = self.item(c, slot).map(Cow::into_owned);
         let rules = slot_rules(c);
         let changed = match rules {
             Rules::Hopper => false,
@@ -390,7 +417,11 @@ impl Sim {
         if let Cont::Composter(..) = c {
             return;
         }
-        let Some(mut st) = self.item(c, slot).cloned() else { return };
+        if let Cont::Kept(p, k) = c {
+            self.kept_remove_one(p, k, slot);
+            return;
+        }
+        let Some(mut st) = self.item(c, slot).map(Cow::into_owned) else { return };
         st.count -= 1;
         self.put_stack(c, slot, Some(st));
         if slot_rules(c) != Rules::Hopper && !matches!(c, Cont::Cart(_)) {
@@ -418,7 +449,7 @@ impl Sim {
                     let half = if slot < self.size(Cont::One(a, Rules::Plain)) { a } else { b };
                     self.unpack_container_loot(half, None);
                 }
-                Cont::One(p, _) => self.unpack_container_loot(p, None),
+                Cont::One(p, _) | Cont::Kept(p, _) => self.unpack_container_loot(p, None),
                 _ => {}
             }
             st = self.move_in(from, to, st, slot);
@@ -440,7 +471,7 @@ impl Sim {
         }
         let was_empty = self.is_empty(to);
         let mut success = false;
-        match self.item(to, slot).cloned() {
+        match self.item(to, slot).map(Cow::into_owned) {
             None => {
                 let placed = Stack { count: st.count.min(st.max.min(99)), ..st.clone() };
                 st.count = 0;
@@ -537,7 +568,7 @@ impl Sim {
         }
         let me = Cont::One(pos, Rules::Hopper);
         for slot in 0..HOPPER_SIZE {
-            let Some(st) = self.item(me, slot).cloned() else { continue };
+            let Some(st) = self.item(me, slot).map(Cow::into_owned) else { continue };
             self.put_stack(me, slot, Some(Stack { count: st.count - 1, ..st.clone() }));
             if self.add_item(Some(me), to, Stack { count: 1, ..st.clone() }, Some(face)).is_none() {
                 self.changed(to);
@@ -585,7 +616,7 @@ impl Sim {
     /// `from` that gives one (`tryTakeInItemFromSlot`).
     pub(crate) fn take_from(&mut self, me: Cont, from: Cont) -> bool {
         let (first, second) = match from {
-            Cont::One(p, Rules::Plain) => (Some(p), None),
+            Cont::One(p, Rules::Plain) | Cont::Kept(p, _) => (Some(p), None),
             Cont::Two(a, b) => (Some(a), Some((self.size(Cont::One(a, Rules::Plain)), b))),
             _ => (None, None),
         };
@@ -603,8 +634,8 @@ impl Sim {
             {
                 self.unpack_container_loot(p, None);
             }
-            let Some(st) = self.item(from, slot).cloned() else { continue };
-            if !self.can_take(from, &st, slot, Dir::Down) {
+            let Some(st) = self.item(from, slot).map(Cow::into_owned) else { continue };
+            if !self.gives_to(from, me, &st) || !self.can_take(from, &st, slot, Dir::Down) {
                 continue;
             }
             self.remove_one(from, slot);
@@ -629,7 +660,7 @@ impl Sim {
         let full: Vec<bool> = inv.items.iter().map(Option::is_some).collect();
         let Some(slot) = self.random_slot(pos, &full) else { return };
         let me = Cont::One(pos, Rules::Plain);
-        let Some(st) = self.item(me, slot).cloned() else { return };
+        let Some(st) = self.item(me, slot).map(Cow::into_owned) else { return };
         let facing = self.p.dir(s, P::Facing);
         let left = match self.container_at(pos.offset(facing)) {
             Some(to) => {
@@ -705,7 +736,11 @@ impl Sim {
         let me = Cont::One(pos, Rules::Crafter);
         let mut left = Some(st.clone());
         if let Some(to) = self.container_at(pos.offset(front)) {
-            let limit = if matches!(to, Cont::Composter(..)) { 1 } else { st.max.min(99) };
+            let limit = match to {
+                Cont::Composter(..) => 1,
+                Cont::Kept(_, k) => st.max.min(k.max_stack()),
+                _ => st.max.min(99),
+            };
             let one_by_one = matches!(to, Cont::One(_, Rules::Crafter)) || st.count > limit;
             if one_by_one {
                 let mut rest = st.count;

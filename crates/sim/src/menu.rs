@@ -10,6 +10,7 @@ use crate::mob::kinds::HorseExt;
 use crate::mob::inventory::same_item_same_components;
 use crate::world::{Data, Stack};
 use rdk_core::Pos;
+use std::borrow::Cow;
 
 /// `ContainerInput`: how a slot is clicked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -318,7 +319,7 @@ impl Sim {
     /// `Slot.getItem`.
     pub(crate) fn menu_item(&self, i: usize, n: usize) -> Option<Stack> {
         full(match self.place_of(i, n)? {
-            Place::Block(c, s) => self.item(c, s).cloned(),
+            Place::Block(c, s) => self.item(c, s).map(Cow::into_owned),
             Place::Ender(s) => self.player_state(i)?.ender_chest[s].clone(),
             Place::Player(s) => self.inv_get(i, s),
             Place::CrafterResult(p) => self.crafter_result(p),

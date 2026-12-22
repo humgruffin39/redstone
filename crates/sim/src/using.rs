@@ -1,7 +1,7 @@
 //! A player's right-click on blocks the simulator has no kind for, once `useItemOn` (in
 //! [`held`](crate::held)) passes it on: each class's `useWithoutItem`, as
-//! `ServerPlayerGameMode.useItemOn` runs it. What only opens a screen, or needs the player
-//! to sleep, is noted and not simulated.
+//! `ServerPlayerGameMode.useItemOn` runs it. A block's menu opens for a player entity
+//! (see [`menu`](crate::menu)); a screen the simulator has no menu for is noted.
 
 use crate::Sim;
 use crate::actor::UseResult;
@@ -387,23 +387,9 @@ impl Sim {
         if self.p.data.get(s, "has_record") != Some("true") || self.bes.get(pos).is_none() {
             return false;
         }
-        let (record, playing) = match self.bes.get_mut(pos).and_then(|b| b.nbt.as_mut()) {
-            Some(Nbt::Compound(m)) => (m.remove("RecordItem"), m.remove("ticks_since_song_started").is_some()),
-            _ => (None, false),
-        };
-        let Some(record) = record.and_then(|r| self.stack_from_nbt(&r)) else { return true };
+        let Some(record) = self.be_tag(pos, "RecordItem").and_then(|r| self.stack_from_nbt(&r)) else { return true };
         let block = self.block(s);
-        // `setTheItem(EMPTY)`: the block shows no record, and a song that was playing stops.
-        if self.get(pos) == s {
-            let silent = self.p.data.with(s, "has_record", "false");
-            self.set_block(pos, silent, flag::CLIENTS);
-            self.game_event_at(GameEvent::BlockChange, pos, Context::state(silent));
-        }
-        if playing {
-            self.game_event_at(GameEvent::JukeboxStopPlay, pos, Context::state(self.get(pos)));
-            self.update_neighbors_at(pos, block);
-            self.block_entity_changed(pos);
-        }
+        self.jukebox_set_item(pos, None);
         let at = self.offset_random_xz(pos);
         let i = self.spawn_stack(at, &record.item, record.count);
         if let EntityKind::Item { stack, .. } = &mut self.entities[i].kind {

@@ -643,19 +643,9 @@ impl Sim {
             return ItemUse::TryEmptyHand;
         };
         if self.bes.get(pos).is_some() {
-            // `JukeboxBlockEntity.setTheItem`.
-            let mut one = h.clone();
-            one.count = 1;
+            let one = Stack { count: 1, ..h.clone() };
             self.hand_consume(1);
-            self.set_be_tag(pos, "RecordItem", Some(stack_to_nbt(&one)));
-            // `notifyItemChangedInJukebox`.
-            let playing = self.p.data.with(s, "has_record", "true");
-            self.set_block(pos, playing, flag::CLIENTS);
-            self.game_event_at(GameEvent::BlockChange, pos, Context::state(playing));
-            // `JukeboxSongPlayer.play`, then `onSongChanged`.
-            self.set_be_tag(pos, "ticks_since_song_started", Some(Nbt::Long(0)));
-            self.update_neighbors_at(pos, self.block(s));
-            self.block_entity_changed(pos);
+            self.jukebox_set_item(pos, Some(&one));
             self.player_event(GameEvent::BlockChange, pos, Some(s));
         }
         ItemUse::Done(true)
