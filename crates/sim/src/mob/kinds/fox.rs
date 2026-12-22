@@ -600,7 +600,7 @@ impl MobKind for Fox {
             ext_mut(sim, i).ticks_since_eaten += 1;
             let mouth = sim.living(i).item(Slot::MainHand).cloned();
             let can_eat = consumable_food(mouth.as_ref())
-                && sim.mob(i).target.is_none()
+                && sim.mob_target(i).is_none()
                 && sim.entities[i].on_ground
                 && !ext(sim, i).is_sleeping();
             if can_eat {
@@ -638,7 +638,7 @@ impl MobKind for Fox {
     fn tick_post(&self, sim: &mut Sim, i: usize) {
         if !sim.mob(i).no_ai {
             let in_water = sim.is_in_water(i);
-            if in_water || sim.mob(i).target.is_some() || sim.is_thundering() {
+            if in_water || sim.mob_target(i).is_some() || sim.is_thundering() {
                 set_flag(sim, i, SLEEPING, false);
             }
             if in_water || ext(sim, i).is_sleeping() {
@@ -1175,7 +1175,7 @@ impl Goal for SeekShelterGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        if ext(sim, me).is_sleeping() || sim.mob(me).target.is_some() {
+        if ext(sim, me).is_sleeping() || sim.mob_target(me).is_some() {
             return false;
         }
         let pos = sim.entities[me].block_pos();
@@ -1340,7 +1340,7 @@ pub struct FoxStrollThroughVillageGoal {
 
 fn fox_free(sim: &Sim, me: usize) -> bool {
     let e = ext(sim, me);
-    !e.is_sleeping() && !e.is_sitting() && !e.is_defending() && sim.mob(me).target.is_none()
+    !e.is_sleeping() && !e.is_sitting() && !e.is_defending() && sim.mob_target(me).is_none()
 }
 
 impl Goal for FoxStrollThroughVillageGoal {
@@ -1488,7 +1488,7 @@ impl Goal for FoxSearchForItemsGoal {
         if sim.living(me).item(Slot::MainHand).is_some() {
             return false;
         }
-        if sim.mob(me).target.is_some() || sim.living(me).last_hurt_by_mob.is_some() {
+        if sim.mob_target(me).is_some() || sim.living(me).last_hurt_by_mob.is_some() {
             return false;
         }
         if !sim.fox_can_move(me) {
@@ -1590,7 +1590,7 @@ impl Goal for PerchAndSearchGoal {
             return false;
         }
         let e = ext(sim, me);
-        if e.is_sleeping() || sim.mob(me).target.is_some() || !sim.mob_nav_done(me) {
+        if e.is_sleeping() || sim.mob_target(me).is_some() || !sim.mob_nav_done(me) {
             return false;
         }
         !sim.fox_alertable(me) && !ext(sim, me).is_pouncing() && !ext(sim, me).is_crouching()

@@ -29,7 +29,7 @@ impl Goal for PathfindToRaidGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        sim.mob(me).target.is_none() && !sim.mob_has_controlling_passenger(me) && self.can_continue_to_use(sim, me)
+        sim.mob_target(me).is_none() && !sim.mob_has_controlling_passenger(me) && self.can_continue_to_use(sim, me)
     }
 
     fn can_continue_to_use(&mut self, sim: &mut Sim, me: usize) -> bool {

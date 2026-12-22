@@ -1559,15 +1559,16 @@ impl Sim {
         m.panic_goals > 0
     }
 
-    /// `getTarget`, as an index.
     /// `Entity.gameEvent(event)`: a vibration where mob `i` is, from it.
     pub fn mob_game_event(&mut self, i: usize, event: crate::vibration::GameEvent) {
         let (uid, at) = (self.entities[i].uid, self.entities[i].pos);
         self.game_event(event, at, crate::vibration::Context::of(Some(crate::vibration::Source::Entity(uid)), None));
     }
 
-    /// `moveControl.setWantedPosition(x, y, z, speed)` of mob `i`, through its type's override.
+    /// `getMoveControl().setWantedPosition(x, y, z, speed)` of mob `i`, through the type's
+    /// override.
     pub fn mob_set_wanted_position(&mut self, i: usize, at: [f64; 3], speed: f64) {
+        let i = self.mob_steered(i);
         let kind = self.mob_kind(i);
         kind.set_wanted_position(self, i, at, speed);
     }
@@ -1587,12 +1588,20 @@ impl Sim {
         true
     }
 
+    /// `getTarget`, as an index.
     pub fn mob_target(&self, i: usize) -> Option<usize> {
-        if self.mob_kind(i).targets_from_brain() {
+        let target = if self.mob_kind(i).targets_from_brain() {
             // `getTargetFromBrain`: `ATTACK_TARGET`.
-            return self.brain_of(i).and_then(|b| b.get_entity(brain::Memory::AttackTarget)).and_then(|u| self.index_of(u));
-        }
-        self.mob(i).target.and_then(|u| self.index_of(u))
+            self.brain_of(i).and_then(|b| b.get_entity(brain::Memory::AttackTarget))
+        } else {
+            self.mob(i).target
+        };
+        target.and_then(|u| self.index_of(u)).filter(|&j| self.is_valid_target(i, j))
+    }
+
+    /// `Mob.asValidTarget`: no creative or spectating player, and only what `canAttack` allows.
+    fn is_valid_target(&self, i: usize, j: usize) -> bool {
+        !self.is_creative(j) && !self.is_spectator(j) && self.can_attack(i, j)
     }
 
     /// `setTarget`, as the mob's type overrides it.
@@ -1603,7 +1612,7 @@ impl Sim {
 
     /// `Mob.setTarget`.
     pub fn mob_set_target_default(&mut self, i: usize, target: Option<usize>) {
-        let uid = target.map(|j| self.entities[j].uid);
+        let uid = target.filter(|&j| self.is_valid_target(i, j)).map(|j| self.entities[j].uid);
         self.mob_mut(i).target = uid;
     }
 

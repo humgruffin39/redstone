@@ -22,9 +22,6 @@ use std::any::Any;
 #[derive(Debug)]
 pub struct Turtle;
 
-/// `Level.getSeaLevel()`: the simulator has no chunk generator; the overworld's 63.
-const SEA_LEVEL: i32 = 63;
-
 /// What a `Turtle` keeps: `homePos`, `travelPos`, `goingHome`, `HAS_EGG`, `LAYING_EGG` and
 /// `layEggCounter`.
 #[derive(Clone, Debug)]
@@ -252,7 +249,7 @@ impl MobKind for Turtle {
         }
         let v = sim.entities[i].vel;
         sim.entities[i].vel = [v[0] * 0.9, v[1] * 0.9, v[2] * 0.9];
-        if sim.mob(i).target.is_none() && (!ext(sim, i).going_home || !home_within(sim, i, 20.0)) {
+        if sim.mob_target(i).is_none() && (!ext(sim, i).going_home || !home_within(sim, i, 20.0)) {
             sim.entities[i].vel[1] += -0.005;
         }
         true
@@ -631,7 +628,7 @@ impl Goal for TurtleTravelGoal {
         let mut yt = r.next_int(9) - 4;
         let zt = r.next_int(1025) - 512;
         let p = sim.entities[me].pos;
-        if yt as f64 + p[1] > (SEA_LEVEL - 1) as f64 {
+        if yt as f64 + p[1] > (sim.dimension_type().sea_level - 1) as f64 {
             yt = 0;
         }
         let travel = crate::path::containing(xt as f64 + p[0], yt as f64 + p[1], zt as f64 + p[2]);

@@ -292,7 +292,7 @@ impl Goal for RandomMoveGoal {
             if sim.is_air(sim.get(p)) {
                 let at = [p.x as f64 + 0.5, p.y as f64 + 0.5, p.z as f64 + 0.5];
                 sim.mob_mut(me).move_control.set_wanted_position(at[0], at[1], at[2], 0.25);
-                if sim.mob(me).target.is_none() {
+                if sim.mob_target(me).is_none() {
                     sim.mob_mut(me).look.set_look_at(at, 180.0, 20.0);
                 }
                 break;

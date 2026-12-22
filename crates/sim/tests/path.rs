@@ -407,3 +407,21 @@ fn evaluators_differ_only_in_their_kind() {
     let e = NodeEvaluator::new(EvaluatorKind::Walk);
     assert!(e.can_pass_doors && !e.can_open_doors && !e.can_float && !e.can_walk_over_fences);
 }
+
+/// `PathNavigation.recomputePath` calls `createPath(targetPos, reachRange)`, which
+/// `GroundPathNavigation` overrides to head for the surface of the column.
+#[test]
+fn a_recomputed_path_heads_for_the_ground_that_is_there_now() {
+    let mut t = T::new();
+    t.fill((-6, -1, -6), (10, 0, 6), "minecraft:stone");
+    let mut mob = walker(0, 1, 0);
+    mob.on_ground = true;
+    mob.speed = 0.25;
+    let mut nav = Navigation::new(NavKind::Ground, &mob);
+    let p = t.path(&mut nav, &mut mob, (4, 1, 0));
+    assert!(nav.move_to_path(&t.sim, &mob, p, 1.0));
+    t.fill((3, 0, -1), (5, 0, 1), "minecraft:air");
+    t.sim.run(30);
+    nav.recompute_path(&t.sim, &mut mob, &mut t.random);
+    assert_eq!(nav.path().expect("a path").target(), Pos::new(4, 0, 0));
+}

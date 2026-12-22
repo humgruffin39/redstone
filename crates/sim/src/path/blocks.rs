@@ -385,9 +385,12 @@ pub(crate) fn mob_boxes(view: View, s: StateId, p: Pos, mob: &PathMob) -> Vec<Aa
     sim.collision_boxes(s, p, &ctx)
 }
 
-/// `!CollisionGetter.noCollision(mob, box)` on the view: the blocks only, as a region has no
-/// entities.
+/// `!CollisionGetter.noCollision(mob, box)` on the view: the blocks and the world border, as a
+/// region has no entities.
 pub(crate) fn has_collisions(view: View, mob: &PathMob, b: &Aabb) -> bool {
+    if !view.sim.no_border_collision(Some(mob.pos), b) {
+        return true;
+    }
     for x in cell(b[0] - EPS) - 1..=cell(b[3] + EPS) + 1 {
         for y in cell(b[1] - EPS) - 1..=cell(b[4] + EPS) + 1 {
             for z in cell(b[2] - EPS) - 1..=cell(b[5] + EPS) + 1 {

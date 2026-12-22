@@ -337,8 +337,9 @@ impl AttackStrategyGoal {
         let up = 20 + sim.entities[me].random.next_int(20);
         let mut a = base.offset_n(rdk_core::Dir::Up, up);
         // `level().getSeaLevel()`.
-        if a.y < crate::path::SEA_LEVEL {
-            a = Pos::new(a.x, crate::path::SEA_LEVEL + 1, a.z);
+        let sea_level = sim.dimension_type().sea_level;
+        if a.y < sea_level {
+            a = Pos::new(a.x, sea_level + 1, a.z);
         }
         sim.phantom_mut(me).anchor = Some(a);
     }

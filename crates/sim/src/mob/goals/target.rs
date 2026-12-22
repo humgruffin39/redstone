@@ -250,7 +250,7 @@ impl HurtByTargetGoal {
             .collect();
         let hurt_by = sim.living(me).last_hurt_by_mob;
         for other in nearby {
-            if other == me || sim.is_spectator(other) || sim.mob(other).target.is_some() {
+            if other == me || sim.is_spectator(other) || sim.mob_target(other).is_some() {
                 continue;
             }
             if sim.entity_is_class(me, "TamableAnimal") && sim.mob(me).owner != sim.mob(other).owner {
@@ -261,8 +261,11 @@ impl HurtByTargetGoal {
             {
                 continue;
             }
-            // `alertOther`, which a type's goal may override.
             let t = hurt_by.and_then(|u| sim.index_of(u));
+            if t.is_some_and(|t| sim.is_allied_to(other, t)) {
+                continue;
+            }
+            // `alertOther`, which a type's goal may override.
             let kind = sim.mob_kind(me);
             kind.alert_other(sim, me, other, t);
         }
@@ -301,7 +304,7 @@ impl Goal for HurtByTargetGoal {
     fn start(&mut self, sim: &mut Sim, me: usize) {
         let by = sim.living(me).last_hurt_by_mob.and_then(|u| sim.index_of(u));
         sim.mob_set_target(me, by);
-        self.base.target_mob = sim.mob(me).target;
+        self.base.target_mob = sim.mob_target(me).map(|t| sim.entities[t].uid);
         self.timestamp = sim.living(me).last_hurt_by_mob_time;
         self.base.unseen_memory_ticks = 300;
         if self.alert_same_type {

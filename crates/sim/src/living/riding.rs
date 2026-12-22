@@ -475,7 +475,7 @@ impl Sim {
     }
 
     /// `getPassengerRidingPosition` plus `getPassengerAttachmentPoint` of the vehicle.
-    fn passenger_riding_position(&self, v: usize, p: usize) -> [f64; 3] {
+    pub(crate) fn passenger_riding_position(&self, v: usize, p: usize) -> [f64; 3] {
         let e = &self.entities[v];
         let puid = self.entities[p].uid;
         let index = e.passengers.iter().position(|&u| u == puid).map_or(-1, |k| k as i32);

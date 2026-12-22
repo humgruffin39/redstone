@@ -4,6 +4,8 @@
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::{Climate, Dimension, MobOptions, Rules, Sim, TemperatureModifier};
+use rdk_sim::mob::goal::Goal;
+use rdk_sim::mob::goals::RestrictSunGoal;
 use serde_json::json;
 use std::sync::{Arc, OnceLock};
 
@@ -104,4 +106,45 @@ fn nether_lava_pushes_harder() {
     };
     let (overworld, nether) = (pushed(Dimension::Overworld), pushed(Dimension::TheNether));
     assert!(overworld > 0.0 && nether > overworld * 1.2, "{overworld} {nether}");
+}
+
+/// `LevelReader.getLightLevelDependentMagicValue` runs from the dimension's ambient light up:
+/// `lerp(ambientLight, 0, 1)` in the dark.
+#[test]
+fn the_dark_is_as_bright_as_the_ambient_light() {
+    let dark = |dimension| {
+        let mut sim = Sim::new(data(), rules(dimension));
+        let stone = data().id_of(&BlockState::parse("stone").unwrap()).unwrap();
+        for x in -1..=1 {
+            for y in 0..=2 {
+                for z in -1..=1 {
+                    if (x, y, z) != (0, 1, 0) {
+                        sim.put(Pos::new(x, y, z), stone);
+                    }
+                }
+            }
+        }
+        sim.light_magic_value(Pos::new(0, 1, 0))
+    };
+    assert_eq!(dark(Dimension::Overworld), 0.0);
+    assert_eq!(dark(Dimension::TheNether), 0.1);
+    assert_eq!(dark(Dimension::TheEnd), 0.25);
+}
+
+/// `Level.isBrightOutside` is false where the time is fixed, so that `RestrictSunGoal` never
+/// starts there.
+#[test]
+fn it_is_never_bright_outside_where_time_is_fixed() {
+    let restricts = |dimension| {
+        let mut sim = Sim::new(data(), rules(dimension));
+        sim.set_clock(6000);
+        let stone = data().id_of(&BlockState::parse("stone").unwrap()).unwrap();
+        sim.put(Pos::new(0, 0, 0), stone);
+        let opts = MobOptions { reason: None, ..Default::default() };
+        let uid = sim.summon_mob("skeleton", [0.5, 1.0, 0.5], &opts).expect("a skeleton");
+        let i = sim.entity_index(uid).unwrap();
+        RestrictSunGoal::new().can_use(&mut sim, i)
+    };
+    assert!(restricts(Dimension::Overworld));
+    assert!(!restricts(Dimension::TheEnd));
 }

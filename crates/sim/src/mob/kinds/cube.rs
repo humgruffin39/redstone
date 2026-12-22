@@ -609,7 +609,7 @@ impl Goal for CubeMobRandomDirectionGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        sim.mob(me).target.is_none()
+        sim.mob_target(me).is_none()
             && (sim.entities[me].on_ground || sim.in_liquid(me) || sim.living(me).has_effect("minecraft:levitation"))
            
     }

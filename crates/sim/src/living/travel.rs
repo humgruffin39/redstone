@@ -473,14 +473,15 @@ impl Sim {
     }
 
     /// `jumpInLiquid(fluid)`: the type's own if it has one (magma cubes in lava, bees), else
-    /// `LivingEntity`'s 0.04 up.
+    /// `LivingEntity`'s 0.04 up, or `Mob`'s 0.3 for one whose navigation cannot float.
     fn jump_in_liquid(&mut self, i: usize, lava: bool) {
         let own = self.is_mob(i) && {
             let kind = self.mob_kind(i);
             kind.jump_in_liquid(self, i, lava)
         };
         if !own {
-            self.entities[i].vel[1] += 0.04f32 as f64;
+            let floats = !self.is_mob(i) || self.mob(self.mob_steered(i)).nav.as_ref().is_none_or(|n| n.can_float());
+            self.entities[i].vel[1] += if floats { 0.04f32 as f64 } else { 0.3 };
         }
     }
 

@@ -488,7 +488,7 @@ impl Goal for GhastShootFireballGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        sim.mob(me).target.is_some()
+        sim.mob_target(me).is_some()
     }
 
     fn start(&mut self, _sim: &mut Sim, _me: usize) {

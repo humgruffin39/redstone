@@ -125,9 +125,9 @@ impl MobKind for Ravager {
         if !sim.entities[i].ticks.is_multiple_of(5) {
             return;
         }
-        let first = sim.entities[i].passengers.first().and_then(|u| sim.index_of(*u));
-        let no_controller = !first.is_some_and(|j| sim.is_mob(j))
-            || first.is_some_and(|j| crate::living::type_in_tag(&sim.living(j).id, "minecraft:raiders"));
+        let no_controller = sim
+            .mob_controller(i)
+            .is_none_or(|j| crate::living::type_in_tag(&sim.living(j).id, "minecraft:raiders"));
         let in_boat = sim.entities[i]
             .vehicle
             .and_then(|u| sim.index_of(u))
@@ -153,7 +153,7 @@ impl MobKind for Ravager {
         if self.is_immobile(sim, i) {
             sim.living_mut(i).attributes.set_base(SPEED, 0.0);
         } else {
-            let max = if sim.mob(i).target.is_some() { 0.35 } else { 0.3 };
+            let max = if sim.mob_target(i).is_some() { 0.35 } else { 0.3 };
             let base = sim.living(i).attributes.base(SPEED);
             sim.living_mut(i).attributes.set_base(SPEED, base + 0.1 * (max - base));
         }

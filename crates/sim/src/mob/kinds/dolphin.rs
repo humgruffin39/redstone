@@ -265,7 +265,7 @@ impl Goal for DolphinSwimWithPlayerGoal {
         let p = sim.nearest_player_targeted(&swim_with_player_targeting(), Some(me), at);
         self.player = p.map(|j| sim.entities[j].uid);
         let Some(j) = p else { return false };
-        player_swimming(sim, j) && sim.mob(me).target != Some(sim.entities[j].uid)
+        player_swimming(sim, j) && sim.mob_target(me) != Some(j)
     }
 
     fn can_continue_to_use(&mut self, sim: &mut Sim, me: usize) -> bool {
@@ -531,7 +531,7 @@ impl MobKind for Dolphin {
         }
         let v = &mut sim.entities[i].vel;
         *v = [v[0] * 0.9, v[1] * 0.9, v[2] * 0.9];
-        if sim.mob(i).target.is_none() {
+        if sim.mob_target(i).is_none() {
             sim.entities[i].vel[1] += -0.005;
         }
         true

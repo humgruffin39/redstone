@@ -168,7 +168,7 @@ impl Goal for RangedBowAttackGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        sim.mob(me).target.is_some() && RangedBowAttackGoal::holding_bow(sim, me)
+        sim.mob_target(me).is_some() && RangedBowAttackGoal::holding_bow(sim, me)
     }
 
     fn can_continue_to_use(&mut self, sim: &mut Sim, me: usize) -> bool {
@@ -230,12 +230,9 @@ impl Goal for RangedBowAttackGoal {
             }
             let forwards = if self.strafing_backwards { -0.5 } else { 0.5 };
             let right = if self.strafing_clockwise { 0.5 } else { -0.5 };
-            sim.mob_mut(me).move_control.strafe(forwards, right);
-            // `getControlledVehicle() instanceof Mob vehicle`: the vehicle the mob steers.
-            if let Some(v) = sim.entities[me].vehicle.and_then(|u| sim.index_of(u))
-                && sim.is_mob(v)
-                && sim.entities[v].passengers.first() == Some(&sim.entities[me].uid)
-            {
+            let steered = sim.mob_steered(me);
+            sim.mob_mut(steered).move_control.strafe(forwards, right);
+            if let Some(v) = sim.mob_steered_vehicle(me) {
                 sim.mob_turn_to(v, t, 30.0, 30.0);
             }
             sim.mob_turn_to(me, t, 30.0, 30.0);

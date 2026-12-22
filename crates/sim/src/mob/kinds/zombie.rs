@@ -489,6 +489,10 @@ impl Sim {
         if (self.entities[i].random.next_float() as f64) >= chance {
             return;
         }
+        // `ServerLevel.isSpawningMonsters`.
+        if !self.rule_on("spawn_mobs", true) || !self.rule_on("spawn_monsters", true) {
+            return;
+        }
         let uid = self.entities[i].uid;
         let target_uid = self.entities[target].uid;
         let id = self.living(i).info.id;
@@ -853,11 +857,13 @@ impl Sim {
         let area = crate::mob::sensing::inflate(&unit, within, 10.0, within);
         let tu = self.entities[t].uid;
         for o in self.living_in(&area, EntityFilter::Class("ZombifiedPiglin")) {
-            if o == i || self.is_spectator(o) || self.mob(o).target.is_some() {
+            if o == i || self.is_spectator(o) || self.mob_target(o).is_some() {
                 continue;
             }
-            // `isAlliedTo(target)`: no teams.
             let t = self.index_of(tu);
+            if t.is_some_and(|t| self.is_allied_to(o, t)) {
+                continue;
+            }
             self.mob_set_target(o, t);
         }
     }
@@ -875,6 +881,7 @@ fn register_goals(v: Variant, sim: &mut Sim, i: usize) {
         // RANDOM: `0.9F + level.getRandom().nextFloat() * 0.2F`, the break sound's pitch.
         sim.random.next_float();
     };
+    let sea_level = sim.dimension_type().sea_level;
     let m = sim.mob_mut(i);
     m.goals.add(4, ZombieAttackTurtleEggGoal(turtle_egg));
     m.goals.add(8, LookAtPlayerGoal::new(EntityFilter::Player, 8.0));
@@ -887,7 +894,7 @@ fn register_goals(v: Variant, sim: &mut Sim, i: usize) {
             m.goals.add(2, DrownedAttackGoal { base: ZombieAttackGoal::new(1.0, false) });
             let beach = MoveToBlockGoal::new(1.0, 8, 2, drowned_beach_valid);
             m.goals.add(5, DrownedGoToBeachGoal { base: beach });
-            m.goals.add(6, DrownedSwimUpGoal { speed_modifier: 1.0, sea_level: crate::path::SEA_LEVEL, stuck: false });
+            m.goals.add(6, DrownedSwimUpGoal { speed_modifier: 1.0, sea_level, stuck: false });
             m.goals.add(7, RandomStrollGoal::new(1.0));
             m.targets.add(1, HurtByTargetGoal::new(vec!["Drowned"]).set_alert_others(vec!["minecraft:zombified_piglin"]));
             m.targets.add(
@@ -963,14 +970,11 @@ fn do_hurt_target(v: Variant, sim: &mut Sim, i: usize, target: usize) -> bool {
     let difficulty = sim.current_difficulty_at(pos).effective;
     let Some(target) = sim.index_of(tuid) else { return true };
     // `Zombie.doHurtTarget`.
-    if sim.living(i).item(Slot::MainHand).is_none() && sim.entities[i].fire > 0 {
+    if sim.living(i).item(Slot::MainHand).is_none() && sim.on_fire(i) {
         // RANDOM: `this.random.nextFloat() < difficulty * 0.3F`.
         if sim.entities[i].random.next_float() < difficulty * 0.3 {
             // `igniteForSeconds(2 * (int)difficulty)`.
-            let ticks = 2 * difficulty as i32 * 20;
-            if sim.entities[target].fire < ticks {
-                sim.entities[target].fire = ticks;
-            }
+            sim.ignite(target, 2 * difficulty as i32 * 20);
         }
     }
     // `Husk.doHurtTarget`.
@@ -1085,7 +1089,7 @@ macro_rules! zombie_kind {
 
             fn set_target(&self, sim: &mut Sim, i: usize, target: Option<usize>) {
                 // `ZombifiedPiglin.setTarget`: the anger sounds' delays, then `Mob.setTarget`.
-                if $v == Variant::ZombifiedPiglin && sim.mob(i).target.is_none() && target.is_some() {
+                if $v == Variant::ZombifiedPiglin && sim.mob_target(i).is_none() && target.is_some() {
                     let r = &mut sim.entities[i].random;
                     // RANDOM: `FIRST_ANGER_SOUND_DELAY.sample(random)` (0 to 20), then
                     // `ALERT_INTERVAL.sample(random)` (80 to 120).
@@ -1441,7 +1445,7 @@ impl SpearUseGoal {
     }
 
     fn able_to_attack(sim: &Sim, me: usize) -> bool {
-        sim.mob(me).target.is_some()
+        sim.mob_target(me).is_some()
             && sim.living(me).item(Slot::MainHand).is_some_and(|s| crate::mob::brain::behaviors::spear::kinetic_weapon_use_duration(&s.item).is_some())
     }
 
@@ -1659,7 +1663,7 @@ impl Goal for DrownedGoToBeachGoal {
         self.base.can_use(sim, me)
             && !bright_outside(sim)
             && sim.is_in_water(me)
-            && sim.entities[me].pos[1] >= (crate::path::SEA_LEVEL - 3) as f64
+            && sim.entities[me].pos[1] >= (sim.dimension_type().sea_level - 3) as f64
     }
     fn can_continue_to_use(&mut self, sim: &mut Sim, me: usize) -> bool {
         self.base.can_continue_to_use(sim, me)

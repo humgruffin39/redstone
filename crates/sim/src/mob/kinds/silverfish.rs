@@ -209,7 +209,7 @@ impl Goal for MergeWithStoneGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        if sim.mob(me).target.is_some() || !sim.mob_nav_done(me) {
+        if sim.mob_target(me).is_some() || !sim.mob_nav_done(me) {
             return false;
         }
         // RANDOM: `random.nextInt(reducedTickDelay(10)) == 0`, only with mob griefing on.

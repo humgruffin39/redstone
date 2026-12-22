@@ -481,7 +481,7 @@ impl Goal for EndermanLookForPlayerGoal {
     }
 
     fn tick(&mut self, sim: &mut Sim, me: usize) {
-        if sim.mob(me).target.is_none() {
+        if sim.mob_target(me).is_none() {
             self.base.target = None;
         }
         if let Some(u) = self.pending_target {

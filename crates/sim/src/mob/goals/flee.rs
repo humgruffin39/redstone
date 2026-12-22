@@ -7,7 +7,7 @@ use crate::living::Slot;
 use crate::mob::goal::{Flags, Goal};
 use crate::mob::sensing::{EntityFilter, Targeting, inflate};
 use crate::mob::util::dist_sqr;
-use crate::path::Path;
+use crate::path::{NavKind, Path};
 
 /// `AvoidEntityGoal`: when an entity of a class it fears comes within `max_dist`, runs to a
 /// place away from it, walking, and sprinting while it is within 7 blocks.
@@ -168,7 +168,7 @@ impl Goal for FleeSunGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        if sim.mob(me).target.is_some() || !bright_outside(sim) || !sim.on_fire(me) {
+        if sim.mob_target(me).is_some() || !bright_outside(sim) || !sim.on_fire(me) {
             return false;
         }
         if !sim.can_see_sky(sim.entities[me].block_pos()) {
@@ -212,16 +212,18 @@ impl Goal for RestrictSunGoal {
     }
 
     fn start(&mut self, sim: &mut Sim, me: usize) {
-        if sim.mob_has_ground_nav(me)
-            && let Some(n) = sim.mob_mut(me).nav.as_mut()
+        let steered = sim.mob_steered(me);
+        if let Some(n) = sim.mob_mut(steered).nav.as_mut()
+            && matches!(n.kind, NavKind::Ground | NavKind::WallClimber)
         {
             n.avoid_sun = true;
         }
     }
 
     fn stop(&mut self, sim: &mut Sim, me: usize) {
-        if sim.mob_has_ground_nav(me)
-            && let Some(n) = sim.mob_mut(me).nav.as_mut()
+        let steered = sim.mob_steered(me);
+        if let Some(n) = sim.mob_mut(steered).nav.as_mut()
+            && matches!(n.kind, NavKind::Ground | NavKind::WallClimber)
         {
             n.avoid_sun = false;
         }

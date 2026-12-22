@@ -30,9 +30,6 @@ pub use random_pos::{
 use crate::entity::Aabb;
 use rdk_core::Pos;
 
-/// `Level.getSeaLevel` of the overworld, which the bench world is.
-pub const SEA_LEVEL: i32 = 63;
-
 /// `PathType`: what a mob makes of a block, in the game's order, with each type's default malus.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
 pub enum PathType {

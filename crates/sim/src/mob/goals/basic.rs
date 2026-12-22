@@ -385,8 +385,8 @@ impl Goal for LookAtPlayerGoal {
         if sim.entities[me].random.next_float() >= self.probability {
             return false;
         }
-        if let Some(t) = sim.mob(me).target {
-            self.look_at = Some(t);
+        if let Some(t) = sim.mob_target(me) {
+            self.look_at = Some(sim.entities[t].uid);
         }
         let p = sim.entities[me].pos;
         let at = [p[0], sim.eye_y(me), p[2]];
@@ -499,7 +499,7 @@ impl Goal for PanicGoal {
         if !self.should_panic(sim, me) {
             return false;
         }
-        if sim.entities[me].fire > 0
+        if sim.on_fire(me)
             && let Some(p) = PanicGoal::look_for_water(sim, me, 5)
         {
             self.pos = [p.x as f64, p.y as f64, p.z as f64];

@@ -76,7 +76,7 @@ pub fn no_creative_or_spectator(sim: &Sim, j: usize) -> bool {
 /// `Level.isBrightOutside`: no fixed time (the overworld has none) and a sky darkened by less
 /// than 4.
 pub(crate) fn bright_outside(sim: &Sim) -> bool {
-    sim.sky_darken() < 4
+    !sim.dimension_type().has_fixed_time && sim.sky_darken() < 4
 }
 
 /// `Predicate<ItemStack>` as goals take it.
@@ -88,12 +88,31 @@ pub fn item_in_tag(sim: &Sim, stack: &Stack, tag: &str) -> bool {
 }
 
 impl Sim {
-    /// `Entity.hasControllingPassenger` for a mob: its first passenger is a mob, and it has AI.
-    pub fn mob_has_controlling_passenger(&self, i: usize) -> bool {
+    /// `Mob.getControllingPassenger`: its first passenger, if that is a mob that can control a
+    /// vehicle (`#non_controlling_rider` cannot) and mob `i` has AI.
+    pub(crate) fn mob_controller(&self, i: usize) -> Option<usize> {
         if self.mob(i).no_ai {
-            return false;
+            return None;
         }
-        self.entities[i].passengers.first().and_then(|u| self.index_of(*u)).is_some_and(|j| self.is_mob(j))
+        let j = self.entities[i].passengers.first().and_then(|u| self.index_of(*u))?;
+        (self.is_mob(j) && !self.entity_type_is(j, "minecraft:non_controlling_rider")).then_some(j)
+    }
+
+    /// `Entity.hasControllingPassenger` for a mob ridden by mobs.
+    pub fn mob_has_controlling_passenger(&self, i: usize) -> bool {
+        self.mob_controller(i).is_some()
+    }
+
+    /// `getControlledVehicle() instanceof Mob`: the mob that mob `i` rides and steers.
+    pub(crate) fn mob_steered_vehicle(&self, i: usize) -> Option<usize> {
+        let v = self.entities[i].vehicle.and_then(|u| self.index_of(u))?;
+        (self.is_mob(v) && self.mob_controller(v) == Some(i)).then_some(v)
+    }
+
+    /// The mob whose navigation and move control `Mob.getNavigation` and `Mob.getMoveControl` of
+    /// mob `i` give: the vehicle it steers, else its own.
+    pub(crate) fn mob_steered(&self, i: usize) -> usize {
+        self.mob_steered_vehicle(i).unwrap_or(i)
     }
 
     /// `getLastDamageSource`: the damage type of the last hurt, forgotten after 40 ticks.
@@ -157,19 +176,23 @@ impl Sim {
 
     /// `navigation.createPath(x, y, z, reach)`.
     pub fn mob_create_path_at(&mut self, i: usize, at: [f64; 3], reach: i32) -> Option<crate::path::Path> {
+        let i = self.mob_steered(i);
         self.with_nav(i, |sim, nav, pm, r| nav.create_path_xyz(sim, pm, r, at, reach))
     }
 
     /// `navigation.setSpeedModifier(speed)`.
     pub fn mob_nav_set_speed(&mut self, i: usize, speed: f64) {
+        let i = self.mob_steered(i);
         if let Some(n) = self.mob_mut(i).nav.as_mut() {
             n.set_speed_modifier(speed);
         }
     }
 
-    /// `GoalUtils.hasGroundPathNavigation`: a `GroundPathNavigation` (a wall climber's is one).
+    /// `GoalUtils.hasGroundPathNavigation`: `canNavigateGround`, true for a
+    /// `GroundPathNavigation` (a wall climber's is one) and an `AmphibiousPathNavigation`.
     pub fn mob_has_ground_nav(&self, i: usize) -> bool {
-        self.mob(i).nav.as_ref().is_some_and(|n| matches!(n.kind, NavKind::Ground | NavKind::WallClimber))
+        let nav = self.mob(self.mob_steered(i)).nav.as_ref();
+        nav.is_some_and(|n| matches!(n.kind, NavKind::Ground | NavKind::WallClimber | NavKind::Amphibious))
     }
 
     /// `isPathFinding`: the navigation is not done.

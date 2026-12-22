@@ -11,17 +11,20 @@ impl Sim {
     /// `navigation.createPath(entity, reach)`.
     pub fn mob_create_path_to(&mut self, i: usize, j: usize, reach: i32) -> Option<Path> {
         let target = self.entities[j].block_pos();
+        let i = self.mob_steered(i);
         self.with_nav(i, |sim, nav, pm, r| nav.create_path_to_entity(sim, pm, r, target, reach))
     }
 
     /// `navigation.moveTo(path, speed)`.
     pub fn mob_move_to_path(&mut self, i: usize, path: Option<Path>, speed: f64) -> bool {
+        let i = self.mob_steered(i);
         self.with_nav(i, |sim, nav, pm, _| nav.move_to_path(sim, pm, path, speed))
     }
 
     /// `navigation.moveTo(entity, reach, speed)`.
     pub fn mob_move_to_entity_within(&mut self, i: usize, j: usize, reach: i32, speed: f64) -> bool {
         let target = self.entities[j].block_pos();
+        let i = self.mob_steered(i);
         self.with_nav(i, |sim, nav, pm, r| nav.move_to_entity_within(sim, pm, r, target, reach, speed))
     }
 }
@@ -176,8 +179,9 @@ impl Goal for LeapAtTargetGoal {
         if sim.mob_has_controlling_passenger(me) {
             return false;
         }
-        self.target = sim.mob(me).target;
-        let Some(t) = sim.mob_target(me) else { return false };
+        let target = sim.mob_target(me);
+        self.target = target.map(|t| sim.entities[t].uid);
+        let Some(t) = target else { return false };
         let d = sim.dist_sqr_between(me, t);
         if !(4.0..=16.0).contains(&d) {
             return false;

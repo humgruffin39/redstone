@@ -176,7 +176,7 @@ impl Navigation {
             self.has_delayed_recomputation = true;
         } else if let Some(target) = self.target_pos {
             self.path = None;
-            self.path = self.create_path_inner(sim, mob, random, &[target], 8, false, self.reach_range, None);
+            self.path = self.create_path(sim, mob, random, target, self.reach_range);
             self.time_last_recompute = time;
             self.has_delayed_recomputation = false;
         }

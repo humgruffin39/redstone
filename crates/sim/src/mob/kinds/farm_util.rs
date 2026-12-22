@@ -78,7 +78,7 @@ pub(crate) fn alert_others(sim: &mut Sim, me: usize, alert: fn(&Sim, usize) -> b
     let nearby = sim.living_in(&area, EntityFilter::Type(own));
     let hurt_by = sim.living(me).last_hurt_by_mob;
     for other in nearby {
-        if other == me || sim.is_spectator(other) || sim.mob(other).target.is_some() {
+        if other == me || sim.is_spectator(other) || sim.mob_target(other).is_some() {
             continue;
         }
         // `alertOther`.

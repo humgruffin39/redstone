@@ -72,7 +72,8 @@ impl Sim {
         pm.max_up_step = self.max_up_step(i);
         pm.max_fall_distance = self.mob_max_fall_distance(i);
         let l = self.living(i);
-        pm.speed = l.attributes.value("minecraft:movement_speed") as f32;
+        // `LivingEntity.getSpeed`: what the move control last set, not the attribute.
+        pm.speed = l.speed;
         pm.follow_range = l.attributes.value("minecraft:follow_range");
         pm.follow_range_base = l.attributes.base("minecraft:follow_range");
         pm.walks_on_powder_snow = self.walks_on_powder_snow(i);
@@ -86,13 +87,10 @@ impl Sim {
             pm.stands_on_lava = m.kind.stands_on_lava();
             pm.water_free_while_pathing = m.kind.water_free_while_pathing(self, i);
             pm.creaking_home = m.kind.path_home(self, i);
-            // `Mob.getPathfindingMalus`: the malus of the vehicle it steers
-            // (`getControlledVehicle`), if that one's passengers inherit it.
-            if let Some(v) = e.vehicle.and_then(|u| self.index_of(u))
-                && self.is_mob(v)
+            // `Mob.getPathfindingMalus`: the malus of the vehicle it steers, if that one's
+            // passengers inherit it.
+            if let Some(v) = self.mob_steered_vehicle(i)
                 && self.mob_kind(v).passengers_inherit_malus()
-                && self.mob_has_controlling_passenger(v)
-                && self.entities[v].passengers.first() == Some(&e.uid)
             {
                 pm.malus = self.mob(v).malus;
             }
@@ -133,25 +131,29 @@ impl Sim {
         r
     }
 
-    /// `navigation.isDone()`.
+    /// `getNavigation().isDone()`.
     pub fn mob_nav_done(&self, i: usize) -> bool {
+        let i = self.mob_steered(i);
         self.mob(i).nav.as_ref().is_none_or(|n| n.is_done())
     }
 
-    /// `navigation.stop()`.
+    /// `getNavigation().stop()`.
     pub fn mob_nav_stop(&mut self, i: usize) {
+        let i = self.mob_steered(i);
         if let Some(n) = self.mob_mut(i).nav.as_mut() {
             n.stop();
         }
     }
 
-    /// `navigation.moveTo(x, y, z, speed)`.
+    /// `getNavigation().moveTo(x, y, z, speed)`.
     pub fn mob_move_to(&mut self, i: usize, at: [f64; 3], speed: f64) -> bool {
+        let i = self.mob_steered(i);
         self.with_nav(i, |sim, nav, pm, r| nav.move_to(sim, pm, r, at, 1, speed))
     }
 
-    /// `navigation.moveTo(entity, speed)`.
+    /// `getNavigation().moveTo(entity, speed)`.
     pub fn mob_move_to_entity(&mut self, i: usize, j: usize, speed: f64) -> bool {
+        let i = self.mob_steered(i);
         let target = self.entities[j].block_pos();
         self.with_nav(i, |sim, nav, pm, r| nav.move_to_entity(sim, pm, r, target, speed))
     }
@@ -178,7 +180,8 @@ impl Sim {
         0.0
     }
 
-    /// `LevelReader.getLightLevelDependentMagicValue`: the overworld's ambient light is 0.
+    /// `LevelReader.getLightLevelDependentMagicValue`: the curve lies between the dimension's
+    /// ambient light and 1.
     pub fn light_magic_value(&self, pos: Pos) -> f32 {
         let br = if pos.x >= -30000000 && pos.z >= -30000000 && pos.x < 30000000 && pos.z < 30000000 {
             self.raw_brightness(pos, self.sky_darken())
@@ -186,7 +189,8 @@ impl Sim {
             15
         };
         let v = br as f32 / 15.0;
-        v / (4.0 - 3.0 * v)
+        let curved = v / (4.0 - 3.0 * v);
+        curved + self.dimension_type().ambient_light * (1.0 - curved)
     }
 
     /// `LevelReader.getPathfindingCostFromLightLevels`.
@@ -221,8 +225,7 @@ impl Sim {
     /// passenger or a boat takes away (`updateControlFlags`); then the type's own.
     pub(crate) fn mob_tick_post(&mut self, i: usize) {
         if self.entities[i].ticks.is_multiple_of(5) {
-            let first = self.entities[i].passengers.first().and_then(|u| self.index_of(*u));
-            let no_controller = !first.is_some_and(|j| self.is_mob(j));
+            let no_controller = self.mob_controller(i).is_none();
             let in_boat = self.entities[i]
                 .vehicle
                 .and_then(|u| self.index_of(u))
@@ -349,8 +352,7 @@ impl Sim {
                 }
             } else {
                 // `igniteForSeconds(8.0F)`.
-                let fire = self.entities[i].fire.max(160);
-                self.entities[i].fire = fire;
+                self.ignite(i, 160);
             }
         }
     }
@@ -552,10 +554,17 @@ impl Sim {
         super::sensing::inflate(&b, expand, 0.0, expand)
     }
 
-    /// `Mob.isWithinMeleeAttackRange`, with no `ATTACK_RANGE` item component in hand.
+    /// `Mob.isWithinMeleeAttackRange`: the reaches are those of the `ATTACK_RANGE` of the item
+    /// in use or in the main hand (a spear's), else `DEFAULT_ATTACK_REACH`.
     pub fn mob_within_melee_range(&self, i: usize, j: usize) -> bool {
-        let reach = self.mob_kind(i).attack_reach();
-        intersects(&self.mob_attack_box(i, reach), &self.entities[j].aabb())
+        let (min, max) = self.active_attack_range(i).unwrap_or((0.0, self.mob_kind(i).attack_reach()));
+        // `LivingEntity.getHitbox`: one that rides is hit from its seat up.
+        let mut hitbox = self.entities[j].aabb();
+        if let Some(v) = self.entities[j].vehicle.and_then(|u| self.index_of(u)) {
+            hitbox[1] = hitbox[1].max(self.passenger_riding_position(v, j)[1]);
+        }
+        intersects(&self.mob_attack_box(i, max), &hitbox)
+            && (min <= 0.0 || !intersects(&self.mob_attack_box(i, min), &hitbox))
     }
 
     /// `PathfinderMob.isWithinHome(pos)`.

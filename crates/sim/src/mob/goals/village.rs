@@ -224,7 +224,8 @@ impl Goal for MoveThroughVillageGoal {
         let Some(target) = find(sim, containing(land[0], land[1], land[2])) else { return false };
         self.poi_pos = target;
         let doors = (self.can_deal_with_doors)(sim, me);
-        let mut path = sim.with_nav(me, |s, nav, pm, r| {
+        let steered = sim.mob_steered(me);
+        let mut path = sim.with_nav(steered, |s, nav, pm, r| {
             nav.set_can_open_doors(doors);
             let p = nav.create_path(s, pm, r, target, 0);
             nav.set_can_open_doors(true);
@@ -237,7 +238,7 @@ impl Goal for MoveThroughVillageGoal {
             else {
                 return false;
             };
-            path = sim.with_nav(me, |s, nav, pm, r| {
+            path = sim.with_nav(steered, |s, nav, pm, r| {
                 nav.set_can_open_doors(doors);
                 let p = nav.create_path_xyz(s, pm, r, step, 0);
                 nav.set_can_open_doors(true);
@@ -253,7 +254,7 @@ impl Goal for MoveThroughVillageGoal {
             .unwrap_or_default();
         for (x, y, z) in nodes {
             if super::door::is_wooden_door(sim, Pos::new(x, y + 1, z)) {
-                path = sim.with_nav(me, |s, nav, pm, r| nav.create_path(s, pm, r, Pos::new(x, y, z), 0));
+                path = sim.with_nav(steered, |s, nav, pm, r| nav.create_path(s, pm, r, Pos::new(x, y, z), 0));
                 break;
             }
         }
@@ -337,7 +338,7 @@ impl Goal for StrollThroughVillageGoal {
 
     fn can_continue_to_use(&mut self, sim: &mut Sim, me: usize) -> bool {
         let Some(w) = self.wanted_pos else { return false };
-        !sim.mob_nav_done(me) && sim.mob(me).nav.as_ref().and_then(|n| n.target_pos()) == Some(w)
+        !sim.mob_nav_done(me) && sim.mob(sim.mob_steered(me)).nav.as_ref().and_then(|n| n.target_pos()) == Some(w)
     }
 
     fn tick(&mut self, sim: &mut Sim, me: usize) {

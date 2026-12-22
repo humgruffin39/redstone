@@ -444,7 +444,7 @@ impl Sim {
         }
         for u in bees {
             let Some(b) = self.index_of(u) else { continue };
-            if self.mob(b).target.is_none() {
+            if self.mob_target(b).is_none() {
                 // RANDOM: `Util.getRandom(playersToBeAngryAt, level.getRandom())`.
                 let k = self.random.next_int(players.len() as i32) as usize;
                 let t = self.index_of(players[k]);
@@ -508,7 +508,7 @@ impl Sim {
     /// `wantsToEnterHive`.
     fn bee_wants_to_enter_hive(&self, i: usize) -> bool {
         let e = ext(self, i);
-        if e.stay_out_of_hive > 0 || e.pollinating || e.has_stung() || self.mob(i).target.is_some() {
+        if e.stay_out_of_hive > 0 || e.pollinating || e.has_stung() || self.mob_target(i).is_some() {
             return false;
         }
         let pos = self.entities[i].block_pos();
@@ -1219,7 +1219,7 @@ impl Goal for BeeBecomeAngryTargetGoal {
     }
 
     fn can_continue_to_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        if bee_can_target(sim, me) && sim.mob(me).target.is_some() {
+        if bee_can_target(sim, me) && sim.mob_target(me).is_some() {
             self.base.can_continue_to_use(sim, me)
         } else {
             self.base.base.target_mob = None;

@@ -41,7 +41,12 @@ impl T {
     }
 
     fn hard() -> T {
-        T::with_data(data_on("hard"))
+        let mut d = GameData::from_json(json()).unwrap();
+        d.settings.difficulty = "hard".into();
+        // The instance has these off, and `Zombie.hurtServer` asks `isSpawningMonsters`.
+        d.settings.game_rules.insert("spawn_mobs".into(), "true".into());
+        d.settings.game_rules.insert("spawn_monsters".into(), "true".into());
+        T::with_data(Arc::new(d))
     }
 
     fn with_data(data: Arc<GameData>) -> T {
@@ -795,4 +800,136 @@ fn chunks_near_a_player_count_inhabited_time() {
     t.sim.set_inhabited_time(0, 0, 1800000);
     assert_eq!(t.sim.current_difficulty_at(Pos::new(3, 1, 3)).effective, 4.5);
     assert_eq!(t.sim.current_difficulty_at(Pos::new(300, 1, 3)).effective, 3.0);
+}
+
+/// `LivingEntity.getSpeed` is what the move control last set, here half the zombie's 0.23,
+/// which `PathNavigation.doStuckDetection` reads.
+#[test]
+fn a_slow_walkers_navigation_sees_its_slow_speed() {
+    let mut t = T::new();
+    t.sim.set_clock(18000);
+    let z = t.create("zombie", [0.5, 1.0, 0.5]);
+    t.sim.run(2);
+    let i = t.index(z);
+    assert!(t.sim.mob_move_to(i, [8.5, 1.0, 0.5], 0.5));
+    t.sim.run(3);
+    assert_eq!(t.sim.path_mob(t.index(z)).speed, (0.5 * 0.23f32 as f64) as f32);
+}
+
+/// `Mob.asValidTarget`: `setTarget` takes no creative player, and `getTarget` gives none that
+/// has become creative.
+#[test]
+fn a_creative_player_is_no_target() {
+    let mut t = T::new();
+    let z = t.create("zombie", [0.5, 1.0, 0.5]);
+    let creative = t.sim.add_player([4.5, 1.0, 0.5], &PlayerOptions { creative: true, ..Default::default() });
+    let p = t.sim.add_player([6.5, 1.0, 0.5], &PlayerOptions::default());
+    let (i, c, j) = (t.index(z), t.index(creative), t.index(p));
+    t.sim.mob_set_target(i, Some(c));
+    assert_eq!(t.sim.mob(i).target, None);
+    t.sim.mob_set_target(i, Some(j));
+    assert_eq!(t.sim.mob_target(i), Some(j));
+    t.sim.living_by_id_mut(p).unwrap().player.as_mut().unwrap().creative = true;
+    assert_eq!(t.sim.mob_target(i), None);
+}
+
+/// `Mob.isWithinMeleeAttackRange` with a spear in hand: `AttackRange` gives mobs half its reaches
+/// of 2 and 4.5, so what is within 1 is too near and what is within 2.25 is hit.
+#[test]
+fn a_spear_reaches_farther_and_not_near() {
+    let mut t = T::new();
+    let opts = |held: Option<&str>| MobOptions {
+        reason: None,
+        no_ai: true,
+        living: LivingOptions {
+            equipment: held.map(|h| (Slot::MainHand, stack(h))).into_iter().collect(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let spear = t.summon("zombie", [0.5, 1.0, 0.5], opts(Some("minecraft:iron_spear")));
+    let bare = t.summon("zombie", [0.5, 1.0, 0.5], opts(None));
+    // The zombies are 0.6 wide and the cows 0.9: gaps of 0.5, 2 and 2.5.
+    let cows = [1.75, 3.25, 3.75].map(|x| t.summon("cow", [x, 1.0, 0.5], opts(None)));
+    let within = |z: u64| cows.map(|c| t.sim.mob_within_melee_range(t.index(z), t.index(c)));
+    assert_eq!(within(spear), [false, true, false]);
+    assert_eq!(within(bare), [true, false, false]);
+}
+
+/// `Zombie.hurtServer` asks `isSpawningMonsters` before it calls for reinforcements.
+#[test]
+fn no_reinforcements_come_when_monsters_do_not_spawn() {
+    let mut d = GameData::from_json(json()).unwrap();
+    d.settings.difficulty = "hard".into();
+    d.settings.game_rules.insert("spawn_mobs".into(), "true".into());
+    d.settings.game_rules.insert("spawn_monsters".into(), "false".into());
+    let mut t = T::with_data(Arc::new(d));
+    for x in -48i32..=48 {
+        for z in -48i32..=48 {
+            t.put((x, -1, z), "stone");
+            t.put((x, 0, z), "grass_block[snowy=false]");
+        }
+    }
+    t.sim.set_clock(18000);
+    let z = t.create("zombie", [0.5, 1.0, 0.5]);
+    let p = t.sim.add_player([4.5, 1.0, 0.5], &PlayerOptions::default());
+    t.sim.living_by_id_mut(z).unwrap().attributes.set_base("minecraft:spawn_reinforcements", 1.0);
+    for _ in 0..20 {
+        t.sim.run(1);
+        t.sim.damage_entity_by(z, "minecraft:player_attack", 0.5, p);
+    }
+    assert_eq!(t.of_type("minecraft:zombie"), [z]);
+}
+
+/// `LivingEntity.igniteForTicks` scales the 160 ticks of `Mob.burnUndead` by `burning_time`.
+#[test]
+fn the_sun_burns_a_zombie_for_its_burning_time() {
+    let mut t = T::new();
+    t.sim.set_clock(6000);
+    let z = t.create("zombie", [0.5, 1.0, 0.5]);
+    t.sim.living_by_id_mut(z).unwrap().attributes.set_base("minecraft:burning_time", 0.5);
+    let fire = (0..600).find_map(|_| {
+        t.sim.run(1);
+        Some(t.sim.entity_fire(z)).filter(|&f| f > 0)
+    });
+    assert_eq!(fire, Some(80));
+}
+
+/// `Mob.getNavigation` and `getMoveControl` of a mob that steers a mob are the vehicle's: a
+/// chicken jockey walks its chicken to its target.
+#[test]
+fn a_chicken_jockey_steers_its_chicken() {
+    let mut t = T::new();
+    t.sim.set_clock(18000);
+    let chicken = t.create("chicken", [-8.5, 1.0, 0.5]);
+    let z = t.summon("zombie", [-8.5, 1.0, 0.5], MobOptions { reason: None, age: Some(-1), ..Default::default() });
+    assert!(t.sim.start_riding(z, chicken));
+    let p = t.sim.add_player([4.5, 1.0, 0.5], &PlayerOptions::default());
+    let (i, j) = (t.index(z), t.index(p));
+    t.sim.mob_set_target(i, Some(j));
+    t.sim.run(60);
+    let at = t.sim.entities()[t.index(chicken)].pos;
+    assert!(at[0] > -5.0, "the chicken stands at {at:?}");
+}
+
+/// `Mob.getControllingPassenger` leaves out `#non_controlling_rider`: a slime on a pig does not
+/// steer it, a zombie does.
+#[test]
+fn a_slime_does_not_steer_what_it_rides() {
+    let mut t = T::new();
+    for (rider, steers) in [("slime", false), ("zombie", true)] {
+        let pig = t.create("pig", [0.5, 1.0, 0.5]);
+        let r = t.create(rider, [0.5, 1.0, 0.5]);
+        assert!(t.sim.start_riding(r, pig));
+        assert_eq!(t.sim.mob_has_controlling_passenger(t.index(pig)), steers, "{rider}");
+    }
+}
+
+/// `AmphibiousPathNavigation.canNavigateGround`, which `GoalUtils.hasGroundPathNavigation`
+/// asks, is true, so that a drowned breaks doors.
+#[test]
+fn a_drowned_navigates_ground() {
+    let mut t = T::new();
+    let d = t.create("drowned", [0.5, 1.0, 0.5]);
+    assert!(t.sim.mob_has_ground_nav(t.index(d)));
 }

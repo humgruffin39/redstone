@@ -305,7 +305,7 @@ impl Sim {
             Pos::new((e.pos[0] + dx as f64).floor() as i32, e.block_pos().y, (e.pos[2] + dz as f64).floor() as i32);
         let pm = self.path_mob(i);
         let Some(nav) = self.mob(i).nav.as_ref() else { return true };
-        nav.finder.evaluator.path_type_of_mob(self, &pm, at) == crate::path::PathType::Walkable
+        nav.finder.evaluator.path_type(self, &pm, at) == crate::path::PathType::Walkable
     }
 
     /// `FlyingMoveControl.tick`.

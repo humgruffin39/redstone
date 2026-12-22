@@ -85,7 +85,7 @@ pub fn animal_panic_flying(speed: f32, fly_height: i32) -> Behavior<AnimalPanic>
 impl AnimalPanic {
     /// `getPanicPos`.
     fn panic_pos(&self, sim: &mut Sim, me: usize) -> Option<[f64; 3]> {
-        if sim.entities[me].fire > 0
+        if sim.on_fire(me)
             && let Some(w) = PanicGoal::look_for_water(sim, me, 5)
         {
             // `Vec3.atBottomCenterOf`.

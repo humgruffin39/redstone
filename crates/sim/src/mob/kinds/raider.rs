@@ -350,7 +350,7 @@ impl Goal for LongDistancePatrolGoal {
         let cooling = (sim.game_time() as i64) < self.cooldown_until;
         let Some(r) = sim.raider(me) else { return false };
         r.patrolling
-            && sim.mob(me).target.is_none()
+            && sim.mob_target(me).is_none()
             && !sim.mob_has_controlling_passenger(me)
             && r.patrol_target.is_some()
             && !cooling
@@ -430,7 +430,7 @@ impl Goal for HoldGroundAttackGoal {
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
         let by_player = sim.living(me).last_hurt_by_mob.and_then(|u| sim.index_of(u)).is_some_and(|j| sim.is_player(j));
         sim.raider(me).is_some_and(|r| r.raid.is_none() && r.patrolling)
-            && sim.mob(me).target.is_some()
+            && sim.mob_target(me).is_some()
             && !sim.mob(me).aggressive
             && !by_player
     }

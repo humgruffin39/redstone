@@ -144,7 +144,7 @@ impl Goal for SwellGoal {
 
     fn start(&mut self, sim: &mut Sim, me: usize) {
         sim.mob_nav_stop(me);
-        self.target = sim.mob(me).target;
+        self.target = sim.mob_target(me).map(|t| sim.entities[t].uid);
     }
 
     fn stop(&mut self, _sim: &mut Sim, _me: usize) {
@@ -245,7 +245,7 @@ impl MobKind for Creeper {
 
     /// `Creeper.getMaxFallDistance`: with a target it will drop as far as its health allows.
     fn max_fall_distance(&self, sim: &Sim, i: usize) -> Option<i32> {
-        let allowed = if sim.mob(i).target.is_none() { 0.0 } else { sim.living(i).health - 1.0 };
+        let allowed = if sim.mob_target(i).is_none() { 0.0 } else { sim.living(i).health - 1.0 };
         Some((allowed + 3.0).floor() as i32)
     }
 

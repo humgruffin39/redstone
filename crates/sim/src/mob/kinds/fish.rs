@@ -810,7 +810,7 @@ impl MobKind for Fish {
         }
         let v = &mut sim.entities[i].vel;
         *v = [v[0] * 0.9, v[1] * 0.9, v[2] * 0.9];
-        if sim.mob(i).target.is_none() {
+        if sim.mob_target(i).is_none() {
             sim.entities[i].vel[1] += -0.005;
         }
         true

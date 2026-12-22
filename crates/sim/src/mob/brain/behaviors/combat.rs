@@ -301,7 +301,8 @@ impl Trigger for BackUpIfTooClose {
             return false;
         }
         sim.brain_mut(me).set(Memory::LookTarget, MemoryValue::Look(PositionTracker::entity(uid, true)));
-        sim.mob_mut(me).move_control.strafe(-self.strafe_speed, 0.0);
+        let steered = sim.mob_steered(me);
+        sim.mob_mut(steered).move_control.strafe(-self.strafe_speed, 0.0);
         let l = sim.living_mut(me);
         l.y_rot = rotate_if_necessary(l.y_rot, l.y_head_rot, 0.0);
         true

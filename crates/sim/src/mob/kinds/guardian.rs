@@ -241,7 +241,7 @@ macro_rules! guardian_kind {
                 v[0] *= 0.9;
                 v[1] *= 0.9;
                 v[2] *= 0.9;
-                if !sim.guardian(i).moving && sim.mob(i).target.is_none() {
+                if !sim.guardian(i).moving && sim.mob_target(i).is_none() {
                     sim.entities[i].vel[1] += -0.005;
                 }
                 true

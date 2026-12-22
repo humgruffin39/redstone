@@ -127,20 +127,42 @@ impl Sim {
         is_spear(&st.item).then_some((true, false))
     }
 
-    /// `LivingEntity.getAttackRangeWith(weapon)`.
-    fn attack_range_with(&self, i: usize, st: Option<&Stack>) -> AttackRange {
-        if let Some(c) = st.and_then(|s| self.item_component(s, "minecraft:attack_range")) {
-            return AttackRange {
+    /// The `ATTACK_RANGE` component of an item.
+    fn attack_range_of(&self, st: &Stack) -> Option<AttackRange> {
+        if let Some(c) = self.item_component(st, "minecraft:attack_range") {
+            return Some(AttackRange {
                 min: float(&c, "min_reach", 0.0),
                 max: float(&c, "max_reach", 3.0),
                 min_creative: float(&c, "min_creative_reach", 0.0),
                 max_creative: float(&c, "max_creative_reach", 5.0),
                 margin: float(&c, "hitbox_margin", 0.3),
                 mob_factor: float(&c, "mob_factor", 1.0),
-            };
+            });
         }
-        if st.is_some_and(|s| is_spear(&s.item)) {
-            return AttackRange { min: 2.0, max: 4.5, min_creative: 2.0, max_creative: 6.5, margin: 0.125, mob_factor: 0.5 };
+        is_spear(&st.item).then_some(AttackRange {
+            min: 2.0,
+            max: 4.5,
+            min_creative: 2.0,
+            max_creative: 6.5,
+            margin: 0.125,
+            mob_factor: 0.5,
+        })
+    }
+
+    /// The effective reaches of the `ATTACK_RANGE` of `LivingEntity.getActiveItem`: the item in
+    /// use, else the main hand's.
+    pub(crate) fn active_attack_range(&self, i: usize) -> Option<(f64, f64)> {
+        let l = self.living(i);
+        let slot = l.using.as_ref().map_or(Slot::MainHand, |u| u.hand);
+        let range = self.attack_range_of(l.item(slot).filter(|s| s.count > 0)?)?;
+        let (min, max) = self.effective_range(i, range);
+        Some((min as f64, max as f64))
+    }
+
+    /// `LivingEntity.getAttackRangeWith(weapon)`.
+    fn attack_range_with(&self, i: usize, st: Option<&Stack>) -> AttackRange {
+        if let Some(range) = st.and_then(|s| self.attack_range_of(s)) {
+            return range;
         }
         let r = self.living(i).attributes.value("minecraft:entity_interaction_range") as f32;
         AttackRange { min: 0.0, max: r, min_creative: 0.0, max_creative: r, margin: 0.0, mob_factor: 1.0 }

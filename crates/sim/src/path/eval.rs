@@ -3,7 +3,7 @@
 
 use super::blocks::{Ctx, View, check_neighbour_blocks, floor_level, get_path_type_static, has_collisions};
 use super::node::Node;
-use super::{PathComputationType, PathMob, PathType, SEA_LEVEL, floor, is_pathfindable};
+use super::{PathComputationType, PathMob, PathType, floor, is_pathfindable};
 use crate::Sim;
 use crate::fluids::{Fluid, FluidKind};
 use crate::random::LegacyRandom;
@@ -628,9 +628,10 @@ impl<'a> Search<'a> {
         if self.is_vertical_neighbor_valid(down, pos) && current != PathType::Trapdoor {
             out.extend(down);
         }
+        let sea_level = self.ctx.view.sim.dimension_type().sea_level;
         for &n in &out {
             let n = &mut self.nodes[n];
-            if n.path_type == PathType::Water && prefers_shallow && n.y < SEA_LEVEL - 10 {
+            if n.path_type == PathType::Water && prefers_shallow && n.y < sea_level - 10 {
                 n.cost_malus += 1.0;
             }
         }

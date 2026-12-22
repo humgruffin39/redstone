@@ -342,7 +342,7 @@ impl MobKind for Wither {
                 }
             }
         }
-        let target = sim.mob(i).target;
+        let target = sim.mob_target(i).map(|t| sim.entities[t].uid);
         if let Some(w) = sim.wither_mut(i) {
             w.head_targets[0] = target;
         }

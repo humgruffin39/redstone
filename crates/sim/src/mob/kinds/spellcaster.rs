@@ -199,7 +199,7 @@ impl SpellcasterUseSpellGoal {
 
     /// `EvokerWololoSpellGoal.canUse`: with no target, picks a blue sheep within 16.
     fn wololo_can_use(&self, sim: &mut Sim, me: usize) -> bool {
-        if sim.mob(me).target.is_some()
+        if sim.mob_target(me).is_some()
             || sim.spellcaster_is_casting(me)
             || (sim.entities[me].ticks as i64) < self.next_attack_tick
             || !sim.rule_on("mob_griefing", true)

@@ -8,7 +8,6 @@
 //! simulator's world seed.
 
 use crate::Sim;
-use crate::biome::SEA_LEVEL;
 use crate::entity::intersects;
 use crate::fluids::FluidKind;
 use crate::mob::SpawnReason;
@@ -226,7 +225,7 @@ impl Sim {
     fn ocelot_check_spawn_obstruction(&self, i: usize) -> bool {
         if self.level_is_unobstructed(i) && !self.contains_any_liquid(&self.entities[i].aabb()) {
             let pos = self.entities[i].block_pos();
-            if pos.y < SEA_LEVEL {
+            if pos.y < self.dimension_type().sea_level {
                 return false;
             }
             let s = self.get(pos.below());
@@ -322,10 +321,10 @@ impl Sim {
     /// `LevelReader.canSeeSkyFromBelowWater`: above sea level the sky in sight; below it, the sky
     /// in sight at sea level and nothing but liquid dimming light between.
     fn can_see_sky_from_below_water(&self, pos: Pos) -> bool {
-        if pos.y >= SEA_LEVEL {
+        if pos.y >= self.dimension_type().sea_level {
             return self.can_see_sky(pos);
         }
-        let scan_point = Pos::new(pos.x, SEA_LEVEL, pos.z);
+        let scan_point = Pos::new(pos.x, self.dimension_type().sea_level, pos.z);
         if !self.can_see_sky(scan_point) {
             return false;
         }
@@ -349,9 +348,9 @@ impl Sim {
     /// `AgeableWaterCreature.checkSurfaceAgeableWaterCreatureSpawnRules` repeats: from 13 below
     /// sea level up to it, water below and a water block above.
     fn check_surface_water_animal_spawn_rules(&self, pos: Pos) -> bool {
-        let min_spawn_level = SEA_LEVEL - 13;
+        let min_spawn_level = self.dimension_type().sea_level - 13;
         pos.y >= min_spawn_level
-            && pos.y <= SEA_LEVEL
+            && pos.y <= self.dimension_type().sea_level
             && self.water_at(pos.below())
             && self.id_is(self.get(pos.above()), "minecraft:water")
     }
@@ -359,8 +358,8 @@ impl Sim {
     /// `AbstractNautilus.checkNautilusSpawnRules`: from 25 to 5 below sea level, water below and
     /// a water block above.
     fn check_nautilus_spawn_rules(&self, pos: Pos) -> bool {
-        pos.y >= SEA_LEVEL - 25
-            && pos.y <= SEA_LEVEL - 5
+        pos.y >= self.dimension_type().sea_level - 25
+            && pos.y <= self.dimension_type().sea_level - 5
             && self.water_at(pos.below())
             && self.id_is(self.get(pos.above()), "minecraft:water")
     }
@@ -378,7 +377,7 @@ impl Sim {
     /// `GlowSquid.checkGlowSquidSpawnRules`: 33 or more below sea level, no light at all, in a
     /// water block.
     fn check_glow_squid_spawn_rules(&self, pos: Pos) -> bool {
-        pos.y <= SEA_LEVEL - 33 && self.raw_brightness(pos, 0) == 0 && self.id_is(self.get(pos), "minecraft:water")
+        pos.y <= self.dimension_type().sea_level - 33 && self.raw_brightness(pos, 0) == 0 && self.id_is(self.get(pos), "minecraft:water")
     }
 
     /// `Drowned.checkDrownedSpawnRules`.
@@ -402,7 +401,7 @@ impl Sim {
         }
         // RANDOM: `random.nextInt(40) == 0`: the level's generator; then `isDeepEnoughToSpawn`.
         let drawn = self.random.next_int(40) == 0;
-        let deep = pos.y < SEA_LEVEL - 5;
+        let deep = pos.y < self.dimension_type().sea_level - 5;
         if deep && can_monster_spawn {
             self.chance(pos, "a drowned spawns one time in 40");
         }
@@ -573,6 +572,6 @@ impl Sim {
     /// `Turtle.checkTurtleSpawnRules`: under 4 above sea level, on `#sand`
     /// (`TurtleEggBlock.onSand`), bright enough.
     fn check_turtle_spawn_rules(&self, pos: Pos) -> bool {
-        pos.y < SEA_LEVEL + 4 && self.below_has_tag(pos, "minecraft:sand") && self.is_bright_enough_to_spawn(pos)
+        pos.y < self.dimension_type().sea_level + 4 && self.below_has_tag(pos, "minecraft:sand") && self.is_bright_enough_to_spawn(pos)
     }
 }

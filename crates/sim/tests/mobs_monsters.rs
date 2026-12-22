@@ -930,3 +930,18 @@ fn a_creaking_crumbles_when_day_comes() {
     assert!(!t.alive(c), "it outlived the night");
     assert_eq!(t.sim.heart_creaking(Pos::new(0, 2, 0)), None);
 }
+
+/// `Mob.jumpInLiquid`: a mob whose navigation cannot float (an iron golem has no `FloatGoal`)
+/// jumps 0.3 up in water, not 0.04.
+#[test]
+fn an_iron_golem_leaps_in_water() {
+    let mut t = T::new();
+    t.fill((-1, 1, -1), (1, 6, 1), "water[level=0]");
+    let g = t.summon("iron_golem", [0.5, 2.0, 0.5], no_spawn());
+    t.sim.run(2);
+    let before = t.pos(g)[1];
+    let i = t.idx(g);
+    t.sim.mob_mut(i).jump = true;
+    t.sim.run(1);
+    assert!(t.pos(g)[1] - before > 0.2, "it rose {}", t.pos(g)[1] - before);
+}

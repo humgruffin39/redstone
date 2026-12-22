@@ -183,8 +183,13 @@ impl MobKind for WanderingTrader {
         let milk = sim.stack_of("minecraft:milk_bucket");
         let m = sim.mob_mut(i);
         m.goals.add(0, float);
-        // `isDarkOutside`: the overworld has no fixed time, so it is not bright outside.
-        m.goals.add(0, UseItemGoal::new(invisibility, true, |sim, e| !bright_outside(sim) && !invisible(sim, e)));
+        // `isDarkOutside`: no fixed time, and not bright outside.
+        m.goals.add(
+            0,
+            UseItemGoal::new(invisibility, true, |sim, e| {
+                !sim.dimension_type().has_fixed_time && !bright_outside(sim) && !invisible(sim, e)
+            }),
+        );
         m.goals.add(0, UseItemGoal::new(milk, true, |sim, e| bright_outside(sim) && invisible(sim, e)));
         m.goals.add(1, TradeWithPlayerGoal::new());
         let avoid = |c: EntityFilter, d: f32| AvoidEntityGoal::new(c, d, 0.5, 0.5);
