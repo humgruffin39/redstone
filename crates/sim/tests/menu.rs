@@ -451,3 +451,60 @@ fn a_bundle_takes_and_gives_items_by_clicks() {
     // Emptied, it is as a new one.
     assert_eq!(sim.player_menu_slots(p)[9].as_ref().unwrap().components, None);
 }
+
+/// `BundleItem`: the pitch of each sound but the failed insert's is a draw of the level's
+/// generator.
+#[test]
+fn a_bundle_s_sounds_draw_their_pitch() {
+    let mut sim = sim();
+    let p = sim.add_player([0.5, 1.0, 0.5], &PlayerOptions::default());
+    for (slot, item, n) in [(9, "bundle", 1), (10, "stone", 4), (11, "shulker_box", 1), (12, "dirt", 2)] {
+        let st = stack(&sim, item, n);
+        sim.set_player_inventory_slot(p, slot, Some(st));
+    }
+    sim.player_click(p, 9, 0, Input::Pickup);
+    // In, refused, out; then the bundle down, dirt in from the cursor, and out onto it.
+    let clicks = [(10, 0, 1), (11, 0, 0), (10, 1, 1), (9, 0, 0), (12, 0, 0), (9, 0, 1), (9, 1, 1)];
+    for (n, (slot, button, draws)) in clicks.into_iter().enumerate() {
+        let mut random = sim.level_random().clone();
+        sim.player_click(p, slot, button, Input::Pickup);
+        for _ in 0..draws {
+            random.next_float();
+        }
+        assert_eq!(random.next_long(), sim.level_random().clone().next_long(), "click {n}");
+    }
+    assert_eq!((at(&sim, p, 10).1, held(&sim, p)), (4, 2));
+}
+
+/// `LecternBlockEntity.setPage` clamps to -1 in a book without pages, so only the first turn
+/// gives a pulse.
+#[test]
+fn an_empty_book_on_a_lectern_gives_one_pulse() {
+    for button in [1, 2] {
+        let mut sim = sim();
+        put(&mut sim, AT, "lectern[has_book=true]");
+        let book = r#"{Book:{id:"minecraft:writable_book",count:1,components:{"minecraft:writable_book_content":{pages:[]}}},Page:0}"#;
+        sim.load_block_entity(AT, from_snbt(book).unwrap());
+        let p = sim.add_player([1.5, 1.0, 1.5], &PlayerOptions::default());
+        assert!(sim.player_open_container(p, AT));
+        for want in ["true", "false"] {
+            sim.player_menu_button(p, button);
+            assert_eq!(sim.data().get(sim.get(AT), "powered"), Some(want), "button {button}");
+            sim.run(4);
+        }
+    }
+}
+
+/// `Player.remove` closes the menus of a dead player 20 ticks on, and drops what they held.
+#[test]
+fn a_dead_player_s_cursor_drops() {
+    let mut sim = sim();
+    let p = open(&mut sim, "crafting_table", false, &[("stone", 5)]);
+    sim.player_click(p, 37, 0, Input::Pickup);
+    assert_eq!(held(&sim, p), 5);
+    assert!(sim.damage_entity(p, "minecraft:generic_kill", f32::MAX));
+    sim.run(5);
+    assert!(thrown(&sim).is_empty());
+    sim.run(20);
+    assert_eq!(thrown(&sim), [5]);
+}

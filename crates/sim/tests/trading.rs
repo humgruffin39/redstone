@@ -151,3 +151,22 @@ fn a_hero_and_a_friend_pay_less_while_they_trade() {
     assert!(sim.interact_mob(v, other, Slot::MainHand));
     assert_eq!(sim.villager_ext(i).unwrap().unhappy_counter, 40);
 }
+
+/// `BundleItem.broadcastChangesOnContainerMenu`: a bundle clicked in the inventory has
+/// `MerchantMenu.slotsChanged` look at the offer again, and the villager speaks.
+#[test]
+fn a_bundle_click_updates_the_trade() {
+    let mut sim = sim();
+    let (v, i, p) = farmer(&mut sim);
+    for (slot, item, n) in [(0, "wheat", 20), (9, "bundle", 1), (10, "stone", 1)] {
+        let st = stack(&sim, item, n);
+        sim.set_player_inventory_slot(p, slot, Some(st));
+    }
+    assert!(sim.interact_mob(v, p, Slot::MainHand));
+    assert!(sim.player_select_trade(p, 0));
+    sim.player_click(p, 3, 0, Input::Pickup);
+    sim.mob_mut(i).ambient_sound_time = 0;
+    sim.player_click(p, 4, 0, Input::Pickup);
+    assert_eq!(at(&sim, p, 4).1, 0);
+    assert_eq!(sim.mob(i).ambient_sound_time, -80);
+}

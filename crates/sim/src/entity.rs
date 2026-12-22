@@ -1668,6 +1668,7 @@ impl Sim {
                 self.eject_passengers(i);
             }
         }
+        self.menus_keep_gone_entities();
         self.entities.retain(|e| e.alive);
     }
 

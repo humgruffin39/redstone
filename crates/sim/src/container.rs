@@ -177,8 +177,13 @@ impl Sim {
     /// closes the lid, leaving any other users in place. Whether a menu other than the inventory
     /// screen was open.
     pub fn player_close_container(&mut self, player: u64) -> bool {
-        let Some(i) = self.index_of(player) else { return false };
-        let Some(p) = self.player_by_id_mut(player) else { return false };
+        self.index_of(player).filter(|&i| self.is_player(i)).is_some_and(|i| self.close_container(i))
+    }
+
+    /// [`Sim::player_close_container`] for player `i`, who may just have been removed.
+    pub(crate) fn close_container(&mut self, i: usize) -> bool {
+        let player = self.entities[i].uid;
+        let Some(p) = self.living_mut(i).player.as_mut() else { return false };
         let Some(menu) = p.container_menu.take() else {
             // Only its inventory screen is open: `InventoryMenu.removed`.
             let menu = std::mem::take(&mut p.inventory_menu);
@@ -187,10 +192,10 @@ impl Sim {
         };
         self.menu_removed(i, menu.clone());
         // `MinecartChest.stopOpen` and `AbstractChestBoat.stopOpen`.
-        if let Some(v) = menu.entity.and_then(|v| self.index_of(v))
+        if let Some(v) = menu.entity
             && menu.kind == Kind::Chest
+            && let Some(at) = self.entities.iter().find(|e| e.uid == v).map(|e| e.pos).or(menu.gone_at)
         {
-            let at = self.entities[v].pos;
             self.game_event(GameEvent::ContainerClose, at, Context::of(Some(Source::Entity(player)), None));
         }
         for &(pos, uid) in &menu.halves {
@@ -321,12 +326,28 @@ impl Sim {
         self.bes.get(pos).is_some_and(|be| menu.halves.contains(&(pos, be.uid)))
     }
 
-    /// Closes the open menu of a dead player, or one that is no longer valid.
+    /// Closes a player's open menu once it is no longer valid. A dead player's stays open until
+    /// the player is gone.
     pub(crate) fn check_container_menu(&mut self, i: usize) {
-        if self.player_state(i).is_some_and(|p| p.container_menu.is_some())
-            && (!self.is_alive(i) || !self.menu_still_valid(i))
-        {
+        if self.player_state(i).is_some_and(|p| p.container_menu.is_some()) && !self.menu_still_valid(i) {
             self.player_close_container(self.entities[i].uid);
+        }
+    }
+
+    /// Keeps the last place of each entity about to leave the list in the menus open on it, for
+    /// the game event of closing them.
+    pub(crate) fn menus_keep_gone_entities(&mut self) {
+        let gone: Vec<(u64, [f64; 3])> = self.entities.iter().filter(|e| !e.alive).map(|e| (e.uid, e.pos)).collect();
+        if gone.is_empty() {
+            return;
+        }
+        for i in 0..self.entities.len() {
+            if self.is_player(i)
+                && let Some(menu) = self.living_mut(i).player.as_mut().and_then(|p| p.container_menu.as_mut())
+                && let Some(&(_, at)) = gone.iter().find(|g| Some(g.0) == menu.entity)
+            {
+                menu.gone_at = Some(at);
+            }
         }
     }
 

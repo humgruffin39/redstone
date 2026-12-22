@@ -35,7 +35,7 @@ impl Sim {
     }
 
     /// `AbstractContainerMenu.tryItemClickBehaviourOverride`: whether a bundle took the click on
-    /// slot `n`. The sounds' pitches from the level's generator only play.
+    /// slot `n`.
     pub(crate) fn bundle_click(&mut self, i: usize, n: usize, primary: bool) -> bool {
         let (clicked, carried) = (self.menu_item(i, n), self.carried(i));
         if let Some(bundle) = carried.clone().filter(is_bundle)
@@ -57,12 +57,14 @@ impl Sim {
         match carried {
             Some(mut st) => {
                 if allowed && self.bundle_insert(&mut items, &mut st) > 0 {
+                    self.bundle_sound();
                     self.set_carried(i, Some(st));
                 }
             }
             None if allowed && !items.is_empty() => {
                 let selected = self.bundle_unselect(i, n).filter(|&s| s < items.len());
                 let out = items.remove(selected.unwrap_or(0));
+                self.bundle_sound();
                 self.set_carried(i, Some(out));
             }
             None => {}
@@ -82,18 +84,28 @@ impl Sim {
             let room = self.bundle_room(&items, &there);
             if self.fits_in_bundle(&there)
                 && let Some(mut st) = self.slot_safe_take(i, n, there.count, room)
+                && self.bundle_insert(&mut items, &mut st) > 0
             {
-                self.bundle_insert(&mut items, &mut st);
+                self.bundle_sound();
             }
         } else if !items.is_empty() {
             let out = items.remove(0);
             let amount = out.count;
             if let Some(mut left) = self.slot_safe_insert(i, n, out, amount) {
                 self.bundle_insert(&mut items, &mut left);
+            } else {
+                self.bundle_sound();
             }
         }
         set_contents(&mut bundle, &items);
         self.set_carried(i, Some(bundle));
+    }
+
+    /// `playInsertSound`, `playRemoveOneSound` and `playDropContentsSound`; a failed insert's
+    /// sound has a fixed pitch.
+    pub(crate) fn bundle_sound(&mut self) {
+        // RANDOM: the sound's pitch.
+        self.random.next_float();
     }
 
     /// Forgets the item picked in the bundle in slot `n`, and returns its place.

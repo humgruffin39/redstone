@@ -578,7 +578,9 @@ impl Sim {
         crate::bundle::set_saved_contents(&mut bundle, items);
         self.living_mut(i).equipment[hand as usize] = Some(bundle);
         if let Some(st) = first {
+            self.bundle_sound();
             self.player_drop(i, st, true);
+            self.bundle_sound();
         }
     }
 

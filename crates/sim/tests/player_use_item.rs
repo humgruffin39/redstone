@@ -545,6 +545,26 @@ fn a_bundle_is_emptied_stack_by_stack() {
     assert_eq!(counts, [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 3]);
 }
 
+/// `playRemoveOneSound` and `playDropContentsSound` each draw a pitch from the level's generator.
+#[test]
+fn a_bundle_emptied_by_use_draws_two_pitches() {
+    let full = r#"{"minecraft:bundle_contents":[{id:"minecraft:stone",count:3}]}"#;
+    let mut draws = ["{}", full].map(|contents| {
+        let mut t = T::new(false);
+        // The first tick draws the weather.
+        t.ticks(1);
+        let bundle = Stack { components: Some(contents.to_string()), ..t.sim.held("bundle") };
+        t.sim.set_player_inventory_slot(t.player, 0, Some(bundle));
+        t.use_item();
+        t.sim.seed_level_random(5);
+        t.ticks(1);
+        t.sim.level_random()
+    });
+    draws[0].next_float();
+    draws[0].next_float();
+    assert_eq!(draws[0].next_long(), draws[1].next_long());
+}
+
 // Entities.
 
 /// An empty frame takes one of the item held, then each click turns it an eighth, which a

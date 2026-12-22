@@ -533,3 +533,32 @@ fn a_spectator_opens_a_chest_boat_unheard() {
         assert_eq!(heard, !spectator);
     }
 }
+
+/// `MinecartChest.stopOpen` makes its `CONTAINER_CLOSE` event where the cart was, whether a player
+/// broke it or lava did after the player's own tick.
+#[test]
+fn closing_a_lost_chest_minecart_is_heard() {
+    for lava in [false, true] {
+        let mut t = T::new();
+        let opts = rdk_sim::PlayerOptions { creative: true, ..Default::default() };
+        let p = t.sim.add_player([0.5, 1.0, 2.5], &opts);
+        let cart = t.summon("chest_minecart", [0.5, 1.0, 0.5], [0.0; 3]);
+        assert!(t.sim.player_open_vehicle(p, cart));
+        // Hears only events of frequency 9, as `CONTAINER_CLOSE`.
+        t.put((-2, 1, 0), "calibrated_sculk_sensor[facing=north]");
+        t.put((-2, 1, 1), "target[power=9]");
+        t.sim.run(5);
+        if lava {
+            t.put((0, 1, 0), "lava");
+        } else {
+            assert!(t.sim.player_attack(p, cart));
+        }
+        let mut heard = false;
+        for _ in 0..12 {
+            t.sim.run(1);
+            heard |= t.prop((-2, 1, 0), "sculk_sensor_phase") == "active";
+        }
+        assert!(t.sim.entities().iter().all(|e| e.uid != cart));
+        assert!(heard, "lava: {lava}");
+    }
+}

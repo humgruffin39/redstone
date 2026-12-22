@@ -35,9 +35,11 @@ impl Sim {
         pages("minecraft:written_book_content").or_else(|| pages("minecraft:writable_book_content")).unwrap_or(0)
     }
 
+    /// The page it is open at: -1 once a book without pages has been leafed through.
     pub(crate) fn lectern_page(&self, pos: Pos) -> i32 {
-        match self.be_tag(pos, "Page") {
-            Some(Nbt::Int(n)) => n.min(self.lectern_page_count(pos) - 1).max(0),
+        match (self.be_tag(pos, "Page"), self.lectern_page_count(pos)) {
+            (Some(Nbt::Int(n)), 0) => n.clamp(-1, 0),
+            (Some(Nbt::Int(n)), count) => n.min(count - 1).max(0),
             _ => 0,
         }
     }
@@ -69,8 +71,8 @@ impl Sim {
 
     /// `setPage` and `LecternBlock.signalPageChange`: another page gives a pulse of two ticks.
     pub(crate) fn lectern_set_page(&mut self, pos: Pos, page: i32) {
-        // `Mth.clamp(page, 0, pageCount - 1)`, which checks the lower bound first.
-        let page = if page < 0 { 0 } else { page.min(self.lectern_page_count(pos) - 1) };
+        // `Mth.clamp(page, 0, pageCount - 1)`, whose upper bound wins: -1 without pages.
+        let page = page.max(0).min(self.lectern_page_count(pos) - 1);
         if page == self.lectern_page(pos) {
             return;
         }

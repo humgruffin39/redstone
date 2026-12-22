@@ -113,6 +113,8 @@ pub struct Menu {
     pub(crate) halves: Vec<(Pos, u64)>,
     /// The minecart or boat whose slots these are.
     pub(crate) entity: Option<u64>,
+    /// Where that entity was when it left the world.
+    pub(crate) gone_at: Option<[f64; 3]>,
     /// How many slots the chests on a mount had when it was opened.
     pub(crate) chests: usize,
     /// `ContainerLevelAccess`: the block of a menu that keeps its own items.
@@ -804,7 +806,10 @@ impl Sim {
             }
             ContainerInput::Clone if slot >= 0 && self.is_creative(i) && self.carried(i).is_none() => {
                 if let Some(st) = self.menu_item(i, n) {
-                    self.set_carried(i, Some(Stack { count: st.max, ..st }));
+                    let mut copy = Stack { count: st.max, ..st };
+                    // `safeClone` of a result slot crafts the copy.
+                    self.map_post_process(i, n, &mut copy);
+                    self.set_carried(i, Some(copy));
                 }
             }
             ContainerInput::Throw if slot >= 0 && self.carried(i).is_none() => {
@@ -1071,16 +1076,21 @@ impl Sim {
     }
 
     /// `removed`: what is on the cursor goes back into the inventory, then what the menu's own
-    /// slots hold (`clearContainer`).
+    /// slots hold (`clearContainer`). A player that is gone drops it.
     pub(crate) fn menu_removed(&mut self, i: usize, menu: Menu) {
         if menu.kind == Kind::Merchant {
             self.merchant_closed(&menu);
         }
+        let gone = !self.entities[i].alive;
         if let Some(st) = menu.carried {
-            self.player_place_back(i, st);
+            if gone {
+                self.player_drop(i, st, false);
+            } else {
+                self.player_place_back(i, st);
+            }
         }
         for st in menu.own.into_iter().flatten() {
-            if menu.kind == Kind::Beacon {
+            if gone || menu.kind == Kind::Beacon {
                 // `BeaconMenu.removed` throws its payment.
                 self.player_drop(i, st, false);
             } else {
@@ -1100,10 +1110,13 @@ impl Sim {
         }
     }
 
-    /// `slotsChanged(player.getInventory())`: only the menus with a crafting grid look at it again.
+    /// `slotsChanged(player.getInventory())`: only the menus that do not ask which container
+    /// changed look at theirs again.
     pub(crate) fn menu_grid_changed(&mut self, i: usize) {
-        if self.menu(i).is_some_and(|m| matches!(m.kind, Kind::Crafting | Kind::Inventory)) {
-            self.crafting_grid_changed(i);
+        match self.menu(i).map(|m| m.kind) {
+            Some(Kind::Crafting | Kind::Inventory) => self.crafting_grid_changed(i),
+            Some(Kind::Merchant | Kind::Loom | Kind::Stonecutter | Kind::Cartography) => self.bench_changed(i),
+            _ => {}
         }
     }
 

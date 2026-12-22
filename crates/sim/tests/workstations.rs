@@ -187,7 +187,11 @@ fn an_enchanting_table_offers_and_enchants() {
     assert!(!sim.player_menu_button(p, 2));
     levels(&mut sim, p, 30);
     let shown = sim.player_enchanting_offers(p)[2].1.clone().unwrap();
+    let mut random = sim.level_random().clone();
     assert!(sim.player_menu_button(p, 2));
+    // The sound's pitch.
+    random.next_float();
+    assert_eq!(random.next_long(), sim.level_random().clone().next_long());
     assert_eq!((at(&sim, p, 0).0, at(&sim, p, 1).1), ("enchanted_book".into(), 2));
     assert!(components(&sim, p, 0).contains(&shown.0));
     let player = sim.player_by_id_mut(p).unwrap();
@@ -403,4 +407,35 @@ fn a_cartography_table_zooms_out_and_locks_maps() {
     sim.player_quick_move(p, 1);
     sim.player_quick_move(p, 33);
     assert_eq!(at(&sim, p, 2), ("filled_map".into(), 2));
+}
+
+/// `ItemStack.getCustomName`: a written book goes by its title, so that name costs nothing.
+#[test]
+fn an_anvil_takes_a_books_title_for_its_name() {
+    let mut sim = sim();
+    let p = open(&mut sim, "anvil", false, &[]);
+    let book = r#"{"minecraft:written_book_content":{title:{raw:"Tides"},author:"A",pages:[]}}"#;
+    give(&mut sim, p, 0, "written_book", 1, book);
+    sim.player_click(p, 30, 0, Input::QuickMove);
+    sim.player_rename_item(p, "Tides");
+    assert_eq!((sim.player_anvil_cost(p), at(&sim, p, 2).1), (0, 0));
+    sim.player_rename_item(p, "Waves");
+    assert_eq!((sim.player_anvil_cost(p), at(&sim, p, 2).1), (1, 1));
+}
+
+/// `CartographyTableMenu`'s result slot crafts the stack a creative player copies.
+#[test]
+fn a_copied_map_result_is_a_new_map() {
+    let mut sim = sim();
+    let p = open(&mut sim, "cartography_table", true, &[("stone", 1), ("paper", 2)]);
+    let map = sim.create_map(0, 0, 0, true, false);
+    sim.set_player_inventory_slot(p, 0, Some(map.clone()));
+    for slot in [30, 31] {
+        sim.player_quick_move(p, slot);
+    }
+    sim.player_click(p, 2, 2, Input::Clone);
+    let copy = sim.player_carried(p).unwrap().clone();
+    assert_eq!((copy.count, sim.map_data(&copy).unwrap().scale), (64, 1));
+    assert_eq!(sim.map_data(&map).unwrap().scale, 0);
+    assert!(!copy.components.unwrap().contains("post_processing"));
 }

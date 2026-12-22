@@ -686,6 +686,8 @@ impl Sim {
         l.death_time += 1;
         if l.death_time >= 20 && self.entities[i].alive {
             self.remove_entity(i);
+            // `Player.remove` closes the menu open, and then the inventory screen.
+            while self.is_player(i) && self.close_container(i) {}
         }
     }
 

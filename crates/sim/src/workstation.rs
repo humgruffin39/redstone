@@ -91,6 +91,19 @@ fn text(v: &Nbt) -> String {
     }
 }
 
+/// The title `ItemStack.getCustomName` gives a written book without a name of its own.
+fn book_title(st: &Stack) -> Option<String> {
+    let content = component(st, "minecraft:written_book_content")?;
+    let title = match rdk_core::nbt::path(&content, &["title"])? {
+        Nbt::String(title) => title.clone(),
+        title => match rdk_core::nbt::path(title, &["raw"])? {
+            Nbt::String(raw) => raw.clone(),
+            _ => return None,
+        },
+    };
+    (!title.trim().is_empty()).then_some(title)
+}
+
 /// The items whose `REPAIRABLE` tag has their material's name, as `ToolMaterial` and
 /// `ArmorMaterials` give it, for game data without the component.
 fn repair_tag(item: &str) -> Option<&'static str> {
@@ -375,7 +388,8 @@ impl Sim {
             price = added;
         }
         let mut naming = 0;
-        let own_name = component(&input, CUSTOM_NAME).map(|n| text(&n));
+        let custom_name = component(&input, CUSTOM_NAME).map(|n| text(&n));
+        let own_name = custom_name.clone().or_else(|| book_title(&input));
         match name {
             Some(name) if own_name.as_ref() != Some(&name) => {
                 if own_name.is_none() {
@@ -384,7 +398,7 @@ impl Sim {
                 naming = 1;
                 set_component(&mut result, CUSTOM_NAME, Nbt::String(name));
             }
-            None if own_name.is_some() => {
+            None if custom_name.is_some() => {
                 naming = 1;
                 remove_component(&mut result, CUSTOM_NAME);
             }
@@ -775,6 +789,8 @@ impl Sim {
         }
         self.bench_menu(i).seed = seed;
         self.enchanting_changed(i);
+        // RANDOM: the sound's pitch.
+        self.random.next_float();
         true
     }
 
