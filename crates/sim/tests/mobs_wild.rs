@@ -947,3 +947,45 @@ fn a_zombie_nautilus_burns_in_daylight_unless_armored() {
     assert!(burned);
     assert!(!t.sim.mob_by_id(bare).unwrap().is_baby());
 }
+
+/// `Allay.wantsToPickUp` and `InventoryCarrier.pickUpItem`: its one slot takes a stack of what
+/// it holds and leaves the rest, and nothing else; `mobInteract` with an empty hand throws it
+/// out, and `dropEquipment` drops it when the allay dies.
+#[test]
+fn an_allay_fills_its_one_slot_and_gives_it_up() {
+    for dies in [false, true] {
+        let mut t = T::new();
+        let opts = MobOptions { no_ai: true, ..MobOptions::default() };
+        let a = t.sim.summon_mob("allay", [0.5, 1.0, 0.5], &opts).unwrap();
+        let opts = PlayerOptions { main_hand: Some(stack("minecraft:diamond", 1)), ..Default::default() };
+        let pl = t.sim.add_player([-6.5, 1.0, 0.5], &opts);
+        assert!(t.sim.interact_mob(a, pl, Slot::MainHand));
+        for (item, count, uid) in [("diamond", 40, 9000), ("emerald", 5, 9001), ("diamond", 40, 9002)] {
+            t.sim.summon_item([0.5, 1.0, 0.5], [0.0; 3], &format!("minecraft:{item}"), count, uid);
+            t.sim.run(12);
+        }
+        let ground = |t: &T| {
+            let mut v: Vec<(String, u32)> = Vec::new();
+            for e in t.sim.entities().iter().filter(|e| e.alive) {
+                if let EntityKind::Item { stack, .. } = &e.kind {
+                    v.push((stack.item.trim_start_matches("minecraft:").to_string(), stack.count));
+                }
+            }
+            v.sort();
+            v
+        };
+        let some = |items: &[(&str, u32)]| items.iter().map(|&(s, n)| (s.to_string(), n)).collect::<Vec<_>>();
+        let kept = t.sim.allay_state(a).unwrap().0;
+        assert_eq!(kept.iter().map(|s| (s.item.as_str(), s.count)).collect::<Vec<_>>(), [("minecraft:diamond", 64)]);
+        assert_eq!(ground(&t), some(&[("diamond", 16), ("emerald", 5)]));
+        if dies {
+            assert!(t.sim.damage_entity(a, "minecraft:magic", 100.0));
+            // What it gathered and what it held.
+            assert_eq!(ground(&t), some(&[("diamond", 1), ("diamond", 16), ("diamond", 64), ("emerald", 5)]));
+        } else {
+            assert!(t.sim.interact_mob(a, pl, Slot::MainHand));
+            assert!(t.sim.allay_state(a).unwrap().0.is_empty());
+            assert_eq!(ground(&t), some(&[("diamond", 16), ("diamond", 64), ("emerald", 5)]));
+        }
+    }
+}

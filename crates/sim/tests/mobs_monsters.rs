@@ -945,3 +945,89 @@ fn an_iron_golem_leaps_in_water() {
     t.sim.run(1);
     assert!(t.pos(g)[1] - before > 0.2, "it rose {}", t.pos(g)[1] - before);
 }
+
+/// `ConversionType.SPLIT_ON_DEATH.convert`: a slime that splits lets its rider off on top of it
+/// and drops its lead. A dying one loses its lead on its next tick, so here `checkDespawn` takes
+/// it before that, the world being peaceful.
+#[test]
+fn a_splitting_slime_lets_go_of_its_rider_and_its_lead() {
+    let mut d = GameData::from_json(json()).expect("game data");
+    d.settings.difficulty = "peaceful".into();
+    let d = Arc::new(d);
+    let rules = Rules::detect(&d);
+    let mut t = T { sim: Sim::new(d, rules) };
+    t.fill((-4, 0, -4), (8, 0, 4), "stone");
+    t.put((4, 1, 0), "oak_fence");
+    let still = || MobOptions { no_ai: true, ..MobOptions::default() };
+    let slime = t.summon("slime", [0.5, 1.0, 0.5], still());
+    t.sim.cube_set_size_by_id(slime, 4);
+    let rider = t.summon("chicken", [0.5, 3.2, 0.5], still());
+    assert!(t.sim.start_riding(rider, slime));
+    let knot = t.sim.summon_leash_knot(Pos::new(4, 1, 0));
+    assert!(t.sim.set_leashed_to(slime, knot));
+    assert_eq!(t.sim.leash_holder_of(slime), Some(knot));
+    let top = t.sim.entities().iter().find(|e| e.uid == slime).unwrap().aabb()[4];
+    assert!(t.sim.damage_entity(slime, "minecraft:magic", 100.0));
+    t.sim.run(1);
+    assert!(!t.alive(slime));
+    let lead = |e: &&rdk_sim::Entity| {
+        e.alive && matches!(&e.kind, rdk_sim::EntityKind::Item { stack, .. } if stack.item == "minecraft:lead")
+    };
+    assert_eq!(t.sim.entities().iter().filter(lead).count(), 1);
+    let off = t.sim.entities().iter().find(|e| e.uid == rider).unwrap();
+    assert!(off.alive);
+    assert_eq!(off.pos, [0.5, top, 0.5]);
+}
+
+/// `SilverfishWakeUpFriendsGoal`: a silverfish hurt by magic breaks infested blocks around it,
+/// from its own height outward, going on after each with even odds, and each lets a silverfish
+/// out; without mob griefing the blocks only turn back into stone.
+#[test]
+fn a_hurt_silverfish_calls_its_friends() {
+    // `for (int xo = 0; xo <= 10 && xo >= -10; xo = (xo <= 0 ? 1 : 0) - xo)`, along x.
+    let order = [2, -2, 3, -3, 4, -4];
+    let call = |griefing: bool, source: &str, seed: u64| {
+        let mut d = GameData::from_json(json()).expect("game data");
+        d.settings.game_rules.insert("mob_griefing".into(), griefing.to_string());
+        let d = Arc::new(d);
+        let mut rules = Rules::detect(&d);
+        rules.random_tick_speed = 0;
+        let mut t = T { sim: Sim::new(d, rules) };
+        t.sim.seed(seed);
+        t.fill((-8, 0, -8), (8, 0, 8), "obsidian");
+        let me = t.summon("silverfish", [0.5, 1.0, 0.5], MobOptions::default());
+        // Walls and a roof keep it in its place.
+        for (x, z) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            t.put((x, 1, z), "obsidian");
+        }
+        t.put((0, 2, 0), "obsidian");
+        for x in order {
+            t.put((x, 1, 0), "infested_stone");
+        }
+        t.sim.run(1);
+        assert!(t.sim.damage_entity(me, source, 1.0));
+        let infested = t.s("infested_stone");
+        let gone = |t: &T| order.map(|x| t.sim.get(Pos::new(x, 1, 0)) != infested);
+        for _ in 0..30 {
+            t.sim.run(1);
+            if gone(&t).contains(&true) {
+                break;
+            }
+        }
+        let stone = t.sim.get(Pos::new(2, 1, 0)) == t.s("stone");
+        (gone(&t).map(usize::from), t.all("minecraft:silverfish").len(), stone)
+    };
+    let mut most = 0;
+    for seed in 0..12 {
+        let (gone, fish, stone) = call(true, "minecraft:magic", seed);
+        let n: usize = gone.iter().sum();
+        assert!(n > 0 && gone[..n].iter().all(|&g| g == 1), "in order: {gone:?}");
+        assert_eq!((fish, stone), (1 + n, false));
+        most = most.max(n);
+    }
+    assert!(most > 1, "it does not always stop at the first");
+    let (gone, fish, stone) = call(false, "minecraft:magic", 1);
+    assert!(gone[0] == 1 && fish == 1 && stone);
+    // Neither an attacker nor `always_triggers_silverfish`.
+    assert_eq!(call(true, "minecraft:generic", 1).0, [0; 6]);
+}

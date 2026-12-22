@@ -506,3 +506,41 @@ fn dragon_dies_at_the_podium() {
         .sum();
     assert_eq!(xp, 500);
 }
+
+/// `DragonSittingFlamingPhase`: the breath of a sitting dragon is a cloud of instant damage. It
+/// waits 20 ticks (`AreaEffectCloud.DEFAULT_WAIT_TIME`), then hurts by `(int)(0.5 * 6 + 0.5)`
+/// every 20 (`reapplicationDelay`), and goes with the phase.
+#[test]
+fn a_sitting_dragon_s_breath_hurts() {
+    let mut t = T::new();
+    let d = t.summon("ender_dragon", [0.5, 1.0, 0.5]);
+    t.sim.run(1);
+    t.sim.dragon_set_phase(d, DragonPhase::SittingFlaming);
+    let cloud = |t: &T| {
+        let c = t.sim.entities().iter().find(|e| e.alive && matches!(e.kind, EntityKind::AreaEffectCloud(_)));
+        c.map(|e| e.pos)
+    };
+    t.until(12, |t| cloud(t).is_some()).expect("a cloud");
+    let at = cloud(&t).unwrap();
+    // Away from the head, on the side it breathes to.
+    let len = ((at[0] - 0.5).powi(2) + (at[2] - 0.5).powi(2)).sqrt();
+    let to = [at[0] + (at[0] - 0.5) / len * 2.0, at[1], at[2] + (at[2] - 0.5) / len * 2.0];
+    let still = MobOptions { no_ai: true, ..MobOptions::default() };
+    let pig = t.sim.summon_mob("pig", to, &still).unwrap();
+    let mut hits = Vec::new();
+    let mut last = t.health(pig);
+    for n in 1..=65 {
+        t.sim.run(1);
+        let now = t.health(pig);
+        if now != last {
+            hits.push((n, last - now));
+            last = now;
+        }
+    }
+    assert_eq!(hits.iter().map(|h| h.1).collect::<Vec<_>>(), [3.0, 3.0, 3.0], "{hits:?}");
+    assert!((19..=21).contains(&hits[0].0) && hits[1].0 - hits[0].0 == 20 && hits[2].0 - hits[1].0 == 20, "{hits:?}");
+    // The phase ends 200 ticks after it began, and `end` takes the cloud away.
+    t.until(140, |t| t.sim.dragon_phase(d) != Some(DragonPhase::SittingFlaming)).expect("the next phase");
+    t.sim.run(1);
+    assert!(cloud(&t).is_none());
+}

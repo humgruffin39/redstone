@@ -544,3 +544,27 @@ fn a_dolphin_plays_with_items() {
     let items = t.sim.entities().iter().filter(|e| matches!(e.kind, rdk_sim::EntityKind::Item { .. })).count();
     assert_eq!(items, 1);
 }
+
+/// `MobBucketItem.checkExtraContent` and `AbstractFish.loadFromBucketTag`: a fish poured out of
+/// a bucket is from a bucket, and so stays where a wild one more than 64 blocks from the nearest
+/// player goes at once.
+#[test]
+fn a_fish_out_of_a_bucket_stays() {
+    for id in ["cod", "salmon", "pufferfish", "tropical_fish"] {
+        let mut t = T::new(false);
+        t.sim.add_player([80.5, 1.0, 0.5], &PlayerOptions::default());
+        t.put((0, 5, 0), "dispenser[facing=down]");
+        let nbt = format!("{{Items:[{{Slot:0b,id:\"minecraft:{id}_bucket\",count:1}}]}}");
+        t.sim.load_block_entity(Pos::new(0, 5, 0), rdk_core::nbt::from_snbt(&nbt).unwrap());
+        let power = t.s("redstone_block");
+        t.sim.set(Pos::new(0, 6, 0), power);
+        t.sim.run(8);
+        let wild = t.summon(id, [2.5, 2.0, 0.5], MobOptions::default());
+        t.sim.run(20);
+        assert!(t.sim.living_by_id(wild).is_none(), "{id}");
+        let left: Vec<u64> =
+            t.sim.entities().iter().filter(|e| e.alive && t.sim.living_by_id(e.uid).is_some_and(|l| l.id.ends_with(id))).map(|e| e.uid).collect();
+        assert_eq!(left.len(), 1, "{id}");
+        assert!(t.fish(left[0]).from_bucket, "{id}");
+    }
+}
