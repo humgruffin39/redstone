@@ -270,6 +270,14 @@ impl Case {
         let shift = |p: Pos| json!([p.x + ORIGIN.x, p.y + ORIGIN.y, p.z + ORIGIN.z]);
         let real_area = json!([shift(area.min), shift(area.max)]);
         let m = Pos::new(FLOW_MARGIN, FLOW_MARGIN, FLOW_MARGIN);
+        let bounds = [area.min - m, area.max + m].map(|p| [p.x, p.y, p.z]);
+        // What a larger case left further out would shade this one or act on it.
+        if let Some((lo, hi)) = server.used.replace((bounds[0], bounds[1])) {
+            if (0..3).any(|i| lo[i] < bounds[0][i] || hi[i] > bounds[1][i]) {
+                let [lo, hi] = [lo, hi].map(|[x, y, z]| shift(Pos::new(x, y, z)));
+                server.call("clear", json!({ "area": [lo, hi] }))?;
+            }
+        }
         server.call("clear", json!({ "area": [shift(area.min - m), shift(area.max + m)] }))?;
         // The empty bench runs up to the period, then the clock is set, so every run starts alike.
         let hello = server.call("hello", Value::Null)?;

@@ -33,6 +33,8 @@ pub struct Server {
     next_id: u64,
     pub game: String,
     pub log: PathBuf,
+    /// The corners of what the last case may have changed, for the next one to clear.
+    pub used: Option<([i32; 3], [i32; 3])>,
 }
 
 fn free_port() -> Result<u16> {
@@ -90,7 +92,7 @@ impl Server {
         };
         stream.set_nodelay(true)?;
         let mut server =
-            Server { child, stream: BufReader::new(stream), next_id: 1, game: inst.game.clone(), log: log_path };
+            Server { child, stream: BufReader::new(stream), next_id: 1, game: inst.game.clone(), log: log_path, used: None };
         let hello = server.call("hello", json!({}))?;
         log(&format!("ready in {:.1} s: {}", started.elapsed().as_secs_f64(), hello["game"].as_str().unwrap_or("?")));
         for c in &inst.profile.setup {
