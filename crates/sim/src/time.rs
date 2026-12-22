@@ -945,10 +945,10 @@ impl Sim {
         }
     }
 
-    /// `DaylightDetectorBlock.tickEntity`, the ticker `getTicker` gives in a dimension with sky
-    /// light, as the overworld is.
+    /// `DaylightDetectorBlock.tickEntity`, the ticker `getTicker` gives only in a dimension
+    /// with sky light.
     pub(crate) fn daylight_tick_entity(&mut self, pos: Pos, s: StateId) {
-        if self.game_time().is_multiple_of(20) {
+        if self.dimension_type().has_skylight && self.game_time().is_multiple_of(20) {
             self.daylight_update_signal_strength(s, pos);
         }
     }

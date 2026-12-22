@@ -393,7 +393,7 @@ impl Sim {
     pub(crate) fn trigger_event(&mut self, s: StateId, pos: Pos, a: i32, b: i32) -> bool {
         match self.p.kind(s) {
             Kind::Piston => self.piston_event(s, pos, a, b),
-            Kind::NoteBlock => true,
+            Kind::NoteBlock => self.note_block_event(s, pos),
             _ if self.p.info(s).declarer("triggerEvent") == Some("BaseEntityBlock") => {
                 self.be_trigger_event(s, pos, a, b)
             }
@@ -499,6 +499,21 @@ impl Sim {
         }
     }
 
+    /// `NoteBlock.triggerEvent`: the sound's seed is drawn, but for a player's head with no sound
+    /// of its own, which plays nothing.
+    fn note_block_event(&mut self, s: StateId, pos: Pos) -> bool {
+        let sound = |b: &crate::world::BlockEntity| {
+            b.nbt.as_ref().is_some_and(|n| rdk_core::nbt::path(n, &["note_block_sound"]).is_some())
+        };
+        // `NoteBlockInstrument.hasCustomSound`, then `getCustomSoundId`.
+        if self.p.text(s, P::Instrument) == "custom_head" && !self.bes.get(pos.above()).is_some_and(sound) {
+            return false;
+        }
+        // RANDOM: `level.getRandom().nextLong()`, the seed `playSeededSound` takes.
+        self.random.next_long();
+        true
+    }
+
     // Doors, trapdoors and fence gates.
 
     fn door_update_shape(&self, s: StateId, pos: Pos, dir: Dir, ns: StateId) -> StateId {
@@ -575,6 +590,81 @@ impl Sim {
     fn tnt_check(&mut self, pos: Pos, placed: bool) {
         if (!placed || self.rules.tnt_checks_power) && self.has_neighbor_signal(pos) && self.prime_tnt(pos, None) {
             self.remove_block(pos, false);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::random::LegacyRandom;
+
+    fn sim() -> Sim {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
+        let data = std::sync::Arc::new(rdk_core::data::GameData::from_json(&text).expect("game data"));
+        Sim::new(data.clone(), crate::Rules::detect(&data))
+    }
+
+    fn state(sim: &Sim, text: &str) -> StateId {
+        sim.p.data.id_of(&rdk_core::BlockState::parse(text).unwrap()).unwrap()
+    }
+
+    /// `NoteBlock.triggerEvent` draws one long from the level's generator for the sound's seed,
+    /// and under a player's head only when the head has a sound.
+    #[test]
+    fn a_note_draws_its_sounds_seed() {
+        let mut sim = sim();
+        let pos = Pos::new(0, 1, 0);
+        let mut event = |instrument: &str, head: Option<&str>| {
+            let s = state(&sim, &format!("note_block[instrument={instrument},note=0,powered=false]"));
+            sim.put(pos, s);
+            if let Some(tag) = head {
+                let skull = sim.p.data.block("minecraft:player_head").unwrap().default_state;
+                sim.put(pos.above(), skull);
+                sim.load_block_entity(pos.above(), rdk_core::nbt::from_snbt(tag).unwrap());
+            }
+            sim.random = LegacyRandom::new(7);
+            (sim.trigger_event(s, pos, 0, 0), sim.random.next_int(1000))
+        };
+        let undrawn = LegacyRandom::new(7).next_int(1000);
+        let mut r = LegacyRandom::new(7);
+        r.next_long();
+        let drawn = r.next_int(1000);
+        assert_ne!(drawn, undrawn);
+        assert_eq!(event("harp", None), (true, drawn));
+        assert_eq!(event("custom_head", Some("{}")), (false, undrawn));
+        let sound = r#"{note_block_sound:"minecraft:entity.cat.purr"}"#;
+        assert_eq!(event("custom_head", Some(sound)), (true, drawn));
+    }
+
+    /// `Level.getEntities(null, box)`, which a tripwire's tick and a moving piston ask, leaves
+    /// spectators out.
+    #[test]
+    fn spectators_hold_no_tripwire_and_no_piston_moves_them() {
+        for spectator in [false, true] {
+            let mut sim = sim();
+            let pos = Pos::new(0, 1, 0);
+            let wire = "tripwire[attached=false,disarmed=false,east=false,north=false,powered=true,south=false,west=false]";
+            let wire = state(&sim, wire);
+            sim.put(pos, wire);
+            let opts = crate::PlayerOptions { spectator, ..Default::default() };
+            let uid = sim.add_player([0.5, 1.0, 0.5], &opts);
+            sim.tripwire_tick(pos);
+            assert_eq!(sim.p.flag(sim.get(pos), P::Powered), !spectator);
+
+            let i = sim.index_of(uid).unwrap();
+            sim.entities[i].pos = [2.5, 1.0, 0.5];
+            let head = state(&sim, "piston[facing=east,extended=false]");
+            sim.put(Pos::new(0, 1, 0), head);
+            let power = state(&sim, "redstone_block");
+            sim.place(Pos::new(-1, 1, 0), power).expect("placeable");
+            let block = state(&sim, "stone");
+            sim.put(Pos::new(1, 1, 0), block);
+            let from = sim.entities[i].pos[0];
+            sim.run(4);
+            let i = sim.index_of(uid).unwrap();
+            assert_eq!(sim.entities[i].pos[0] > from, !spectator, "spectator {spectator}");
         }
     }
 }

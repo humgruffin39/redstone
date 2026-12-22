@@ -123,9 +123,34 @@ impl Sim {
 
     /// `Containers.dropItemStack` of what an ingredient or fuel leaves behind while more remains.
     pub(crate) fn drop_remainder(&mut self, pos: Pos, item: &str) {
-        let at = [pos.x as f64 + 0.5, pos.y as f64 + 0.4, pos.z as f64 + 0.5];
         let st = self.stack_of(item);
-        self.spawn_item(at, st, 10);
-        self.note(pos, "drops what an ingredient leaves behind; where it lands is not the game's");
+        self.drop_item_stack([pos.x as f64, pos.y as f64, pos.z as f64], st);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::random::LegacyRandom;
+
+    /// `Containers.dropItemStack` at the block's corner: three doubles for the spot, a split size
+    /// and three triangles for the speed, all from the level's generator.
+    #[test]
+    fn what_an_ingredient_leaves_drops_as_a_containers_items_do() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
+        let data = std::sync::Arc::new(rdk_core::data::GameData::from_json(&text).expect("game data"));
+        let mut sim = Sim::new(data.clone(), crate::Rules::detect(&data));
+        sim.random = LegacyRandom::new(7);
+        let mut r = LegacyRandom::new(7);
+        sim.drop_remainder(Pos::new(2, 1, 3), "minecraft:glass_bottle");
+        let at = [2.0 + r.next_double() * 0.75 + 0.125, 1.0 + r.next_double() * 0.75, 3.0 + r.next_double() * 0.75 + 0.125];
+        r.next_int(21);
+        let spread = 0.11485000171139836;
+        let vel = [r.triangle(0.0, spread), r.triangle(0.2, spread), r.triangle(0.0, spread)];
+        let e = sim.entities.last().expect("the bottle");
+        assert_eq!((e.pos, e.vel), (at, vel));
+        assert!(matches!(&e.kind, crate::EntityKind::Item { pickup_delay: 0, stack, .. } if stack.count == 1));
+        assert_eq!(sim.random.next_int(1000), r.next_int(1000));
     }
 }
