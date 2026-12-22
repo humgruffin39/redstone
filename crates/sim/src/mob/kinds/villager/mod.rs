@@ -32,7 +32,7 @@ use super::super::brain::sensors::{
 };
 use super::super::brain::{
     Activity, Behavior, BehaviorControl, Brain, DoNothing, GateBehavior, HurtBySensor, Memory, MemoryStatus,
-    MemoryValue, NearestLivingEntitySensor, OneShot, OrderPolicy, RunningPolicy, Schedule, priorities, run_one,
+    MemoryValue, NearestLivingEntitySensor, OneShot, OrderPolicy, RunningPolicy, Schedule, run_one,
 };
 use super::super::{MobExt, MobKind, MobOptions, SpawnReason};
 use crate::Sim;
@@ -179,11 +179,12 @@ fn validate_bed_poi(sim: &Sim, pos: Pos) -> bool {
 
 /// `VillagerGoalPackages.getCorePackage(profession, speedModifier)`.
 fn core_package(profession: Profession) -> Vec<(i32, Box<dyn BehaviorControl>)> {
-    let mut out = priorities(
-        0,
-        vec![swim(0.8), interact_with_door(), look_at_target_sink(45, 90), villager_panic_trigger(), wake_up()],
-    );
-    out.extend([
+    let mut out = Vec::from([
+        (0, swim(0.8)),
+        (0, interact_with_door()),
+        (0, look_at_target_sink(45, 90)),
+        (0, villager_panic_trigger()),
+        (0, wake_up()),
         (0, OneShot::boxed(ReactToBell)),
         (0, OneShot::boxed(SetRaidStatus)),
         (0, validate_nearby_poi(held_job_site, Memory::JobSite)),
@@ -851,11 +852,29 @@ impl Sim {
         e.last_restock_check_day = current_day;
         if new_day {
             e.last_restock_game_time = game_time;
-            e.restocks_today = 0;
+            self.villager_catch_up_demand(i);
+            self.villager_ext_mut(i).restocks_today = 0;
         }
         let e = self.villager_ext(i).expect("villager");
         let allowed = e.restocks_today == 0 || e.restocks_today < 2 && game_time > e.last_restock_game_time + 2400;
         allowed && self.villager_offers(i).iter().any(|o| o.needs_restock())
+    }
+
+    /// `catchUpDemand`: the restocks missed out of the day's two fill the offers up once, and
+    /// each lowers the demand.
+    fn villager_catch_up_demand(&mut self, i: usize) {
+        let missed = 2 - self.villager_ext(i).map_or(0, |e| e.restocks_today);
+        if missed > 0 {
+            for o in self.villager_offers_mut(i).iter_mut() {
+                o.reset_uses();
+            }
+        }
+        for _ in 0..missed {
+            for o in self.villager_offers_mut(i).iter_mut() {
+                o.update_demand();
+            }
+        }
+        self.villager_prices_changed(i, None);
     }
 
     /// `restock`.
@@ -1079,6 +1098,7 @@ impl MobKind for Villager {
     /// `Villager.setLastHurtByMob`: the attacker gets a minor negative gossip of 25.
     fn after_actually_hurt(&self, sim: &mut Sim, i: usize, src: &DamageSource, _damage: f32) {
         if let Some(by) = src.causing
+            && !src.is("minecraft:no_anger")
             && sim.index_of(by).is_some_and(|j| sim.is_living(j))
         {
             sim.villager_ext_mut(i).gossips.add(by, GossipType::MinorNegative, 25);
@@ -1090,13 +1110,9 @@ impl MobKind for Villager {
     /// it gives up its points of interest.
     fn died(&self, sim: &mut Sim, i: usize, src: &DamageSource) {
         if let Some(by) = src.causing {
-            let witnesses: Vec<usize> =
-                sim.visible_entities(i).unwrap_or_default().iter().filter_map(|&u| sim.index_of(u)).collect();
-            for w in witnesses {
-                if sim.villager_ext(w).is_some() {
-                    sim.villager_ext_mut(w).gossips.add(by, GossipType::MajorNegative, 25);
-                    sim.villager_prices_changed(w, Some(by));
-                }
+            for w in sim.visible_find_all(i, |s, j| s.villager_ext(j).is_some()) {
+                sim.villager_ext_mut(w).gossips.add(by, GossipType::MajorNegative, 25);
+                sim.villager_prices_changed(w, Some(by));
             }
         }
         sim.villager_release_all_pois(i);

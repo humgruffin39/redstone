@@ -1504,13 +1504,11 @@ impl Trigger for SocializeAtBell {
         if !closer_to_center(meeting, sim.entities[me].pos, 4.0) {
             return false;
         }
-        let visible = sim.visible_entities(me).unwrap_or_default();
-        let villagers: Vec<usize> = visible.iter().filter_map(|&u| sim.index_of(u)).filter(|&j| is_villager(sim, j)).collect();
-        if villagers.is_empty() {
+        // `NearestVisibleLivingEntities.contains(predicate)`.
+        if sim.visible_find_closest(me, |s, j| is_villager(s, j)).is_none() {
             return false;
         }
-        // `findClosest`: the visible list is nearest first.
-        if let Some(&j) = villagers.iter().find(|&&j| sim.dist_sqr_between(j, me) <= 32.0) {
+        if let Some(j) = sim.visible_find_closest(me, |s, j| is_villager(s, j) && s.dist_sqr_between(j, me) <= 32.0) {
             let uid = sim.entities[j].uid;
             let b = sim.brain_mut(me);
             b.set(Memory::InteractionTarget, MemoryValue::Entity(uid));

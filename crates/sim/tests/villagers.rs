@@ -4,7 +4,7 @@
 
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Dir, Pos};
-use rdk_sim::mob::brain::{Activity, Brain, Memory, MemoryValue};
+use rdk_sim::mob::brain::{Activity, Brain, Memory, MemoryValue, WalkTarget};
 use rdk_sim::mob::kinds::villager::{GossipType, Profession, VillagerExt};
 use rdk_sim::poi::PoiType;
 use rdk_sim::world::Stack;
@@ -509,4 +509,72 @@ fn lightning_turns_a_villager_into_a_witch() {
     let w = t.sim.entities().iter().find(witch).unwrap().uid;
     assert!(t.sim.mob_by_id(w).unwrap().persistent);
     assert!(t.sim.raider_by_id(w).unwrap().can_join_raid);
+}
+
+/// `VillagerGoalPackages.getCorePackage` puts `LookAtTargetSink` at priority 0, so it runs
+/// before `MoveToTargetSink` at 1.
+#[test]
+fn a_villager_looks_before_it_walks() {
+    let mut t = T::new(Some(3));
+    t.sim.set_clock(1000);
+    let v = t.villager([0.5, 1.0, 0.5], None);
+    let order = (0..100).find_map(|_| {
+        let i = t.idx(v);
+        let walk = WalkTarget::to_point([8.5, 1.0, 0.5], 0.5, 1);
+        t.sim.brain_mut(i).set(Memory::LookTarget, MemoryValue::Look(walk.target.clone()));
+        t.sim.brain_mut(i).set(Memory::WalkTarget, MemoryValue::Walk(walk));
+        t.sim.run(1);
+        let running = t.brain(v).running();
+        let at = |name| running.iter().position(|&n| n == name);
+        Some((at("LookAtTargetSink")?, at("MoveToTargetSink")?))
+    });
+    let (look, walk) = order.expect("it looks and walks at once");
+    assert!(look < walk);
+}
+
+/// `Villager.resetNumberOfRestocks` on a new day: `catchUpDemand` fills the offers up and
+/// lowers their demand by `maxUses` for each of the two restocks the day before missed.
+#[test]
+fn a_new_day_catches_up_a_villagers_demand() {
+    let mut t = T::new(Some(11));
+    t.sim.set_clock(48000);
+    let v = t.villager([0.5, 1.0, 0.5], None);
+    let i = t.idx(v);
+    t.sim.villager_set_profession(i, Profession::Farmer);
+    let max = t.sim.villager_offers(i)[0].max_uses;
+    let e = t.sim.villager_ext_mut(i);
+    e.last_restock_check_day = 1;
+    e.restocks_today = 1;
+    e.offers.as_mut().unwrap()[0].uses = 5;
+    // Full again, it needs no restock.
+    assert!(!t.sim.villager_should_restock(i));
+    let e = t.ext(v);
+    let o = &e.offers.as_ref().unwrap()[0];
+    assert_eq!((o.uses, o.demand, e.restocks_today), (0, -max, 0));
+}
+
+/// `Villager.tellWitnessesThatIWasMurdered` asks `NearestVisibleLivingEntities.findAll`, which
+/// tests the line of sight: a villager behind a wall hears nothing.
+#[test]
+fn only_villagers_that_see_a_murder_remember_it() {
+    let mut t = T::new(Some(5));
+    // Two pens, one block wide, with a wall between them.
+    for x in -2..=2 {
+        for z in -2..=4 {
+            for y in 1..=3 {
+                if !(x == -1 && (0..=2).contains(&z) || x == 1 && z == 0) {
+                    t.put((x, y, z), "stone");
+                }
+            }
+        }
+    }
+    let victim = t.villager([-0.5, 1.0, 0.5], None);
+    let witness = t.villager([-0.5, 1.0, 2.5], None);
+    let hidden = t.villager([1.5, 1.0, 0.5], None);
+    let murderer = t.sim.summon_mob("cow", [8.5, 1.0, 8.5], &MobOptions::default()).expect("a cow");
+    t.sim.run(45);
+    t.sim.damage_entity_by(victim, "minecraft:mob_attack", 100.0, murderer);
+    let (w, h) = (t.idx(witness), t.idx(hidden));
+    assert_eq!(t.sim.villager_reputation(w, murderer), -125);
+    assert_eq!(t.sim.villager_reputation(h, murderer), 0);
 }
