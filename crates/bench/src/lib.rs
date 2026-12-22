@@ -5,6 +5,7 @@
 //! or a list of [`Op`]s and lives in a module of its own beside these.
 
 pub mod cost;
+pub mod causes;
 mod ops;
 mod replay;
 mod trace;

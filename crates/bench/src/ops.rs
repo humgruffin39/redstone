@@ -142,7 +142,7 @@ pub struct Check {
 }
 
 /// What one [`Op`] came to.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Done {
     /// Game ticks that ran.
     pub ticks: u32,

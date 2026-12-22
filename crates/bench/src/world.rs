@@ -669,6 +669,14 @@ impl<'a> World<'a> {
         }
     }
 
+    /// The bench server behind this world, for the modules here that ask it for more.
+    pub(crate) fn server_mut(&mut self) -> Option<&mut Server> {
+        match &mut self.side {
+            Side::Game { server, .. } => Some(server),
+            Side::Sim { .. } => None,
+        }
+    }
+
     /// A second world that goes on from where this one is; the game has only one world.
     pub fn fork(&self) -> Option<World<'static>> {
         let Side::Sim { sim, seed, starts, player, opener } = &self.side else { return None };

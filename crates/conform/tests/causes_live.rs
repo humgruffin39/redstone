@@ -142,3 +142,28 @@ fn causes_in_the_corpus() {
     server.stop();
     eprintln!("{agree} cases agree, {causes} part in causes alone, {changes} part in their changes");
 }
+
+/// The same ops on both sides through the bench: a lever, a repeater and a lamp agree down to
+/// their causes.
+#[test]
+#[ignore]
+fn the_bench_compares_causes() {
+    use rdk_conform::bench::{Op, Setup, World, causes::compare_causes};
+    let ops: Vec<Op> = serde_json::from_value(json!([
+        { "do": "fill", "from": [0, 0, 0], "to": [2, 0, 0], "state": "stone" },
+        { "do": "set", "at": [0, 1, 0], "state": "lever[face=floor,facing=east]" },
+        { "do": "set", "at": [1, 1, 0], "state": "repeater[delay=2,facing=west]" },
+        { "do": "set", "at": [2, 1, 0], "state": "redstone_lamp" },
+        { "do": "use", "at": [0, 1, 0] },
+        { "do": "wait", "ticks": 10 }
+    ]))
+    .expect("ops");
+    let mut server = server();
+    let mut game = World::game(&mut server, game_data(PROFILE).expect("game data"));
+    let found = compare_causes(&mut game, &Setup::new((-2, -1, -2), (4, 4, 2)), &ops, 100).expect("both runs");
+    eprintln!("gaps: {:?}", found.game.causes.gaps);
+    if let Some(s) = found.split {
+        panic!("{s}");
+    }
+    server.stop();
+}
