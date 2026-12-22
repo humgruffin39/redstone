@@ -592,9 +592,8 @@ impl Sim {
         true
     }
 
-    /// `VehicleEntity.destroy`, with `AbstractChestBoat.remove` spilling the chest first.
-    fn boat_destroy(&mut self, i: usize) {
-        // `kill`: removed, which spills a chest boat's slots, then `ENTITY_DIE`.
+    /// `AbstractChestBoat.remove`, which spills the chest, and `AbstractBoat.remove`.
+    pub(crate) fn boat_remove(&mut self, i: usize) {
         self.unpack_vehicle_loot(i, None);
         self.remove_entity(i);
         let at = self.entities[i].pos;
@@ -602,8 +601,14 @@ impl Sim {
             self.drop_contents(at, &inv);
             self.boat_mut_at(i).items = Some(Inventory::new(27));
         }
-        // `AbstractBoat.remove`.
         self.drop_leash(i);
+    }
+
+    /// `VehicleEntity.destroy`, with `AbstractChestBoat.remove` spilling the chest first.
+    fn boat_destroy(&mut self, i: usize) {
+        // `kill`: removed, which spills a chest boat's slots, then `ENTITY_DIE`.
+        self.boat_remove(i);
+        let at = self.entities[i].pos;
         let uid = self.entities[i].uid;
         self.game_event(GameEvent::EntityDie, at, Context::of(Some(Source::Entity(uid)), None));
         if self.rule_on("entity_drops", true) {

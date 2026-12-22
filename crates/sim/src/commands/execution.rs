@@ -73,7 +73,7 @@ impl Execution {
         let mut sources = vec![source];
         for stage in &stages[..stages.len() - 1] {
             forked |= stage.forks;
-            let Some(modify) = stage.modify else { continue };
+            let Some(modify) = stage.modify.clone() else { continue };
             self.quota -= 1;
             let mut next = Vec::new();
             for source in sources {
@@ -105,7 +105,7 @@ impl Execution {
     /// or the failure.
     fn execute(&mut self, sim: &mut Sim, stages: &[Context], source: &Source, forked: bool) {
         self.quota -= 1;
-        let Some((stage, run)) = stages.last().and_then(|s| Some((s, s.run?))) else { return };
+        let Some((stage, run)) = stages.last().and_then(|s| Some((s, s.run.clone()?))) else { return };
         let result = run(sim, &stage.with_source(source.clone()));
         let told = result.as_ref().map_or((false, 0), |&n| (true, n));
         for callback in &source.callbacks {

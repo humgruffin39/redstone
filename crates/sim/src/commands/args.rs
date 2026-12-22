@@ -1,7 +1,9 @@
 //! Argument types: how each reads its text, as `net.minecraft.commands.arguments` does.
 
+use super::range::Range;
 use super::reader::{CommandError, Parsed, Reader};
-use super::source::Source;
+use super::selector::Selector;
+use super::source::{Anchor, Source};
 use crate::Sim;
 use rdk_core::Pos;
 use rdk_core::data::StateId;
@@ -13,6 +15,39 @@ pub(crate) enum ArgType {
     BlockPredicate,
     /// `StringArgumentType.greedyString`.
     Greedy,
+    /// `StringArgumentType.word`, and the objectives, which read the same.
+    Word,
+    /// `IntegerArgumentType.integer(min)`.
+    Int { min: i32 },
+    /// `Vec3Argument`, which centres whole numbers, and `RotationArgument`.
+    Vec3,
+    Rotation,
+    /// `SwizzleArgument`.
+    Axes,
+    Anchor,
+    /// `EntityArgument`: one or many.
+    Entities { single: bool },
+    /// `ScoreHolderArgument`.
+    Holders { many: bool },
+    /// `RangeArgument.intRange`.
+    IntRange,
+    Operation,
+    Criteria,
+    DisplaySlot,
+    Component,
+    /// `IdentifierArgument`, and what reads as one.
+    Id,
+    Heightmap,
+    /// `ResourceOrTagArgument` of a biome; a tag keeps its `#`.
+    Biome,
+}
+
+/// `ScoreHolderArgument.Result`.
+#[derive(Clone, Debug)]
+pub(crate) enum Holders {
+    All,
+    Name(String),
+    Selector(Selector),
 }
 
 #[derive(Clone, Debug)]
@@ -20,8 +55,14 @@ pub(crate) enum Value {
     Coordinates(Coordinates),
     Block(BlockInput),
     BlockPredicate(BlockPredicate),
-    /// Text nothing reads yet.
-    Text,
+    Text(String),
+    Int(i32),
+    /// Which of x, y and z were named.
+    Axes([bool; 3]),
+    Anchor(Anchor),
+    Selector(Selector),
+    Holders(Holders),
+    IntRange(Range<i32>),
 }
 
 /// `WorldCoordinate`.
@@ -35,6 +76,24 @@ impl Coordinate {
     fn get(self, original: f64) -> f64 {
         if self.relative { self.value + original } else { self.value }
     }
+
+    /// `WorldCoordinate.parseDouble`: a whole number without a point is centred if `center`.
+    fn parse_double(r: &mut Reader, center: bool) -> Parsed<Coordinate> {
+        let relative = match r.peek() {
+            Some('^') => return Err(r.error("argument.pos.mixed")),
+            None => return Err(r.error("argument.pos.missing.double")),
+            Some(c) => c == '~',
+        };
+        if relative {
+            r.skip();
+        }
+        let start = r.cursor;
+        let mut value = if matches!(r.peek(), None | Some(' ')) { 0.0 } else { r.read_double()? };
+        if center && !relative && !r.slice(start, r.cursor).contains('.') {
+            value += 0.5;
+        }
+        Ok(Coordinate { relative, value })
+    }
 }
 
 /// `WorldCoordinates` and `LocalCoordinates` (left, up, forwards).
@@ -45,13 +104,13 @@ pub(crate) enum Coordinates {
 }
 
 impl Coordinates {
-    pub(crate) fn position(&self, source: &Source) -> [f64; 3] {
+    pub(crate) fn position(&self, sim: &Sim, source: &Source) -> [f64; 3] {
         let [left, up, forwards] = match *self {
             Coordinates::World(c) => return std::array::from_fn(|k| c[k].get(source.pos[k])),
             Coordinates::Local(l) => l,
         };
         // `LocalCoordinates.apply`.
-        let from = source.pos;
+        let from = source.anchored(sim);
         let [pitch, yaw] = source.rot;
         let rad = (std::f64::consts::PI / 180.0) as f32;
         let (cos, sin) = (|a: f32| crate::placing::cos(a as f64) as f64, |a: f32| crate::placing::sin(a as f64) as f64);
@@ -66,14 +125,37 @@ impl Coordinates {
         std::array::from_fn(|k| from[k] + (f[k] * forwards + u[k] * up + l[k] * left))
     }
 
+    /// `WorldCoordinates.getRotation`; a rotation is never local.
+    pub(crate) fn rotation(&self, source: &Source) -> [f32; 2] {
+        match self {
+            Coordinates::World(c) => std::array::from_fn(|k| c[k].get(source.rot[k] as f64) as f32),
+            Coordinates::Local(_) => [0.0; 2],
+        }
+    }
+
     /// `Coordinates.getBlockPos`.
-    pub(crate) fn block_pos(&self, source: &Source) -> Pos {
-        let p = self.position(source).map(|v| v.floor() as i32);
+    pub(crate) fn block_pos(&self, sim: &Sim, source: &Source) -> Pos {
+        let p = self.position(sim, source).map(|v| v.floor() as i32);
         Pos::new(p[0], p[1], p[2])
     }
 
-    /// `BlockPosArgument.parse`.
-    fn parse_block(r: &mut Reader) -> Parsed<Coordinates> {
+    /// `RotationArgument.parse`: the yaw is written first.
+    fn parse_rotation(r: &mut Reader) -> Parsed<Coordinates> {
+        let start = r.cursor;
+        if r.peek().is_none() {
+            return Err(r.error("argument.rotation.incomplete"));
+        }
+        let yaw = Coordinate::parse_double(r, false)?;
+        if r.peek() != Some(' ') {
+            return Err(r.error_at(start, "argument.rotation.incomplete"));
+        }
+        r.skip();
+        let pitch = Coordinate::parse_double(r, false)?;
+        Ok(Coordinates::World([pitch, yaw, Coordinate { relative: true, value: 0.0 }]))
+    }
+
+    /// `BlockPosArgument.parse`, and `Vec3Argument.parse` when not of `whole` numbers.
+    fn parse(r: &mut Reader, whole: bool) -> Parsed<Coordinates> {
         let start = r.cursor;
         let local = r.peek() == Some('^');
         let mut world = [Coordinate { relative: false, value: 0.0 }; 3];
@@ -86,6 +168,10 @@ impl Coordinates {
             }
             c.value = match (r.peek(), local) {
                 (None, true) => return Err(r.error("argument.pos.missing.double")),
+                (_, false) if !whole => {
+                    *c = Coordinate::parse_double(r, k != 1)?;
+                    continue;
+                }
                 (None, false) => return Err(r.error("argument.pos.missing.int")),
                 (Some('^'), true) => {
                     r.skip();
@@ -252,16 +338,99 @@ impl ArgType {
             e
         };
         Ok(match self {
-            ArgType::BlockPos => Value::Coordinates(Coordinates::parse_block(r)?),
+            ArgType::BlockPos => Value::Coordinates(Coordinates::parse(r, true)?),
             ArgType::Block => match read_block(sim, r, false).map_err(|e| back(r, e))? {
                 BlockPredicate::Block(b) => Value::Block(b),
                 BlockPredicate::Tag { .. } => return Err(r.error("argument.block.tag.disallowed")),
             },
             ArgType::BlockPredicate => Value::BlockPredicate(read_block(sim, r, true).map_err(|e| back(r, e))?),
-            ArgType::Greedy => {
-                r.to_end();
-                Value::Text
+            ArgType::Greedy => Value::Text(r.to_end()),
+            ArgType::Word => Value::Text(r.read_unquoted()),
+            ArgType::Int { min } => {
+                let n = r.read_int()?;
+                if n < *min {
+                    return Err(r.error_at(start, format!("argument.integer.low: {min} {n}")));
+                }
+                Value::Int(n)
+            }
+            ArgType::Vec3 => Value::Coordinates(Coordinates::parse(r, false)?),
+            ArgType::Rotation => Value::Coordinates(Coordinates::parse_rotation(r)?),
+            ArgType::Axes => {
+                let mut axes = [false; 3];
+                while let Some(c) = r.peek().filter(|&c| c != ' ') {
+                    r.skip();
+                    match "xyz".find(c).filter(|&k| !axes[k]) {
+                        Some(k) => axes[k] = true,
+                        None => return Err(r.error("arguments.swizzle.invalid")),
+                    }
+                }
+                Value::Axes(axes)
+            }
+            ArgType::Anchor => match r.read_unquoted().as_str() {
+                "feet" => Value::Anchor(Anchor::Feet),
+                "eyes" => Value::Anchor(Anchor::Eyes),
+                other => return Err(r.error_at(start, format!("argument.anchor.invalid: {other}"))),
             },
+            ArgType::Entities { single } => Value::Selector(Selector::parse_argument(sim, r, *single, false)?),
+            ArgType::Holders { many } => {
+                if r.peek() == Some('@') {
+                    let s = Selector::parse_argument(sim, r, !many, false)?;
+                    return Ok(Value::Holders(Holders::Selector(s)));
+                }
+                let text = r.read_while(|c| c != ' ');
+                Value::Holders(if text == "*" { Holders::All } else { Holders::Name(text) })
+            }
+            ArgType::IntRange => Value::IntRange(Range::read_ordered(r)?),
+            ArgType::Operation => {
+                let op = r.read_while(|c| c != ' ');
+                if !["=", "+=", "-=", "*=", "/=", "%=", "<", ">", "><"].contains(&op.as_str()) {
+                    return Err(r.error("arguments.operation.invalid"));
+                }
+                Value::Text(op)
+            }
+            ArgType::Criteria => {
+                let name = r.read_while(|c| c != ' ');
+                if !super::scoreboard::is_criteria(sim, &name) {
+                    return Err(r.error_at(start, format!("argument.criteria.invalid: {name}")));
+                }
+                Value::Text(name)
+            }
+            ArgType::DisplaySlot => {
+                let slot = r.read_unquoted();
+                let team = slot.strip_prefix("sidebar.team.").is_some_and(|c| super::scoreboard::COLOURS.contains(&c));
+                if !team && !["list", "sidebar", "below_name"].contains(&slot.as_str()) {
+                    return Err(r.error(format!("argument.scoreboardDisplaySlot.invalid: {slot}")));
+                }
+                Value::Text(slot)
+            }
+            ArgType::Component => {
+                // What the text says is only shown; that it reads as a value is checked.
+                let text = r.remaining();
+                let (_, used) = snbt_prefix(&text).map_err(|e| r.error(format!("argument.component.invalid: {e}")))?;
+                r.cursor += text[..used].chars().count();
+                Value::Text(text[..used].to_string())
+            }
+            ArgType::Id => Value::Text(read_identifier(r)?),
+            ArgType::Biome => {
+                let tag = r.peek() == Some('#');
+                if tag {
+                    r.skip();
+                    return Ok(Value::Text(format!("#{}", read_identifier(r)?)));
+                }
+                let id = read_identifier(r)?;
+                if !sim.p.data.biomes.contains_key(&id) {
+                    return Err(r.error_at(start, format!("argument.resource_or_tag.not_found: {id}")));
+                }
+                Value::Text(id)
+            }
+            ArgType::Heightmap => {
+                let name = r.read_unquoted();
+                let kept = ["world_surface", "ocean_floor", "motion_blocking", "motion_blocking_no_leaves"];
+                if !kept.contains(&name.as_str()) {
+                    return Err(r.error(format!("argument.enum.invalid: {name}")));
+                }
+                Value::Text(name)
+            }
         })
     }
 }

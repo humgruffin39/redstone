@@ -4,7 +4,7 @@
 use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt, path};
 use rdk_core::{BlockState, Pos};
-use rdk_sim::{ErrorKind, Rules, Sim};
+use rdk_sim::{ErrorKind, NoteKind, PlayerOptions, Rules, Sim};
 use std::sync::{Arc, OnceLock};
 
 fn data() -> Arc<GameData> {
@@ -154,4 +154,291 @@ fn a_command_block_minecart_runs_its_command_where_it_stands() {
     let data = s.entity_data(uid).unwrap();
     assert_eq!(path(&data, &["SuccessCount"]), Some(&Nbt::Int(1)));
     assert!(path(&data, &["LastExecution"]).is_some());
+}
+
+/// The notes that are not about chance.
+fn told(sim: &Sim) -> usize {
+    sim.notes().iter().filter(|n| n.kind != NoteKind::Random).count()
+}
+
+/// Runs a command at (0, 1, 0) and gives the result `execute store` hears, 0 for a failure.
+fn result(sim: &mut Sim, command: &str) -> i32 {
+    sim.run_command(Pos::new(0, 1, 0), "scoreboard objectives add result dummy");
+    sim.run_command(Pos::new(0, 1, 0), &format!("execute store result score #r result run {command}"));
+    sim.score("#r", "result").expect("a stored result")
+}
+
+/// How many entities a selector finds.
+fn count(sim: &mut Sim, selector: &str) -> i32 {
+    result(sim, &format!("execute if entity {selector}"))
+}
+
+/// An armour stand that hangs where it is put.
+fn stand(sim: &mut Sim, at: [f64; 3]) -> u64 {
+    let tag = from_snbt(r#"{id:"minecraft:armor_stand",NoGravity:1b}"#).unwrap();
+    sim.load_entity(&tag, Some(at)).expect("an armour stand")
+}
+
+fn tagged(sim: &Sim, uid: u64, tag: &str) -> bool {
+    sim.entities().iter().any(|e| e.uid == uid && e.tags.iter().any(|t| t == tag))
+}
+
+fn syntax(sim: &mut Sim, command: &str) -> String {
+    match run(sim, command) {
+        Some((ErrorKind::Syntax, message)) => message,
+        other => panic!("{command}: {other:?}"),
+    }
+}
+
+#[test]
+fn selectors_filter_sort_and_limit() {
+    let mut s = sim();
+    let a = stand(&mut s, [4.5, 1.5, 0.5]);
+    let b = stand(&mut s, [1.5, 1.5, 0.5]);
+    let c = stand(&mut s, [9.5, 1.5, 0.5]);
+    assert_eq!(result(&mut s, "tag @e add all"), 3);
+    assert_eq!(result(&mut s, "tag @e[sort=nearest,limit=2] add near"), 2);
+    assert!(tagged(&s, a, "near") && tagged(&s, b, "near") && !tagged(&s, c, "near"));
+    // Without an order the first that came is taken; `@n` is the nearest one.
+    assert_eq!(run(&mut s, "tag @e[limit=1] add first"), None);
+    assert!(tagged(&s, a, "first"));
+    assert_eq!(run(&mut s, "tag @n add nearest"), None);
+    assert!(tagged(&s, b, "nearest"));
+    assert_eq!(run(&mut s, "tag @e[limit=1,sort=furthest] add far"), None);
+    assert!(tagged(&s, c, "far"));
+    // From the middle of the block they are 4, 1 and 9 away.
+    assert_eq!(count(&mut s, "@e[distance=2..5]"), 1);
+    assert_eq!(count(&mut s, "@e[distance=4..]"), 2);
+    assert_eq!(count(&mut s, "@e[distance=..0.5]"), 0);
+    assert_eq!(count(&mut s, "@e[x=9,y=1,z=0,dx=0,dy=0,dz=0]"), 1);
+    assert_eq!(count(&mut s, "@e[tag=near,tag=!first]"), 1);
+    assert_eq!(count(&mut s, "@e[tag=]"), 0);
+    assert_eq!(count(&mut s, "@e[type=armor_stand]"), 3);
+    assert_eq!(count(&mut s, "@e[type=!armor_stand,type=!pig]"), 0);
+    assert_eq!(count(&mut s, "@e[nbt={NoGravity:1b}]"), 3);
+    assert_eq!(count(&mut s, "@e[nbt=!{NoGravity:1b}]"), 0);
+    assert_eq!(count(&mut s, "@a"), 0);
+    let player = PlayerOptions { creative: true, y_rot: 90.0, ..Default::default() };
+    s.add_player([0.5, 1.0, 5.5], &player);
+    assert_eq!(count(&mut s, "@a[gamemode=creative]"), 1);
+    assert_eq!(count(&mut s, "@p[gamemode=!creative]"), 0);
+    assert_eq!(count(&mut s, "@e[type=player,y_rotation=80..100]"), 1);
+    assert_eq!(count(&mut s, "@e[type=player,y_rotation=100..80]"), 0);
+    assert_eq!(count(&mut s, "@a[level=1..]"), 0);
+    assert_eq!(count(&mut s, "Player"), 1);
+    assert_eq!(told(&s), 0, "{:?}", s.notes());
+}
+
+#[test]
+fn selectors_refuse_what_the_game_refuses() {
+    let mut s = sim();
+    for (selector, message) in [
+        ("@x", "argument.entity.selector.unknown: @x"),
+        ("@", "argument.entity.selector.missing"),
+        ("@e[limit=0]", "argument.entity.options.limit.toosmall"),
+        ("@s[limit=1]", "argument.entity.options.inapplicable: limit"),
+        ("@e[limit=1,limit=2]", "argument.entity.options.inapplicable: limit"),
+        ("@e[type=pig,type=!cow]", "argument.entity.options.inapplicable: type"),
+        ("@e[type=nothing]", "argument.entity.options.type.invalid: minecraft:nothing"),
+        ("@e[colour=red]", "argument.entity.options.unknown: colour"),
+        ("@e[tag]", "argument.entity.options.valueless: tag"),
+        ("@e[tag=a", "argument.entity.options.unterminated"),
+        ("@e[distance=5..2]", "argument.range.swapped"),
+        ("@e[distance=-1]", "argument.entity.options.distance.negative"),
+        ("ANameWithTooManyLetters", "argument.entity.invalid"),
+    ] {
+        assert_eq!(syntax(&mut s, &format!("kill {selector}")), message, "{selector}");
+    }
+    assert_eq!(told(&s), 13, "each is told once");
+}
+
+#[test]
+fn tag_and_kill_count_what_they_change() {
+    let mut s = sim();
+    stand(&mut s, [1.5, 1.0, 0.5]);
+    stand(&mut s, [2.5, 1.0, 0.5]);
+    assert_eq!(result(&mut s, "tag @n add x"), 1);
+    assert_eq!(result(&mut s, "tag @e add x"), 1, "one had it already");
+    assert_eq!(run(&mut s, "tag @e add x"), failed("commands.tag.add.failed"));
+    assert_eq!(result(&mut s, "tag @n add y"), 1);
+    assert_eq!(result(&mut s, "tag @e list"), 2, "the names are counted once each");
+    assert_eq!(result(&mut s, "tag @e remove x"), 2);
+    assert_eq!(run(&mut s, "tag @e remove x"), failed("commands.tag.remove.failed"));
+    assert_eq!(run(&mut s, "kill"), failed("permissions.requires.entity"));
+    assert_eq!(result(&mut s, "kill @e"), 2);
+    assert_eq!(count(&mut s, "@e"), 0);
+    assert_eq!(run(&mut s, "kill @e"), failed("argument.entity.notfound.entity"));
+    // A chest minecart spills what it holds when it is killed.
+    let cart = r#"{id:"minecraft:chest_minecart",Items:[{Slot:0b,id:"minecraft:dirt",count:2}]}"#;
+    s.load_entity(&from_snbt(cart).unwrap(), Some([1.5, 1.0, 0.5])).expect("a minecart");
+    assert_eq!(run(&mut s, "kill @e[type=chest_minecart]"), None);
+    assert_eq!(count(&mut s, "@e[type=item,nbt={Item:{id:\"minecraft:dirt\",count:2}}]"), 1);
+    assert_eq!(count(&mut s, "@e[type=item]"), 1, "the minecart itself does not drop");
+}
+
+#[test]
+fn execute_moves_turns_and_forks_the_source() {
+    let mut s = sim();
+    stand(&mut s, [4.5, 1.0, 0.5]);
+    stand(&mut s, [8.5, 1.0, 0.5]);
+    assert_eq!(run(&mut s, "execute at @e run setblock ~ ~2 ~ stone"), None);
+    assert_eq!((state(&s, (4, 3, 0)), state(&s, (8, 3, 0))), ("stone".into(), "stone".into()));
+    // `as` alone does not move the source.
+    assert_eq!(run(&mut s, "execute as @n run setblock ~ ~ ~3 stone"), None);
+    assert_eq!(state(&s, (0, 1, 3)), "stone");
+    // Whole x and z are centred, y is not, and offsets add up.
+    assert_eq!(run(&mut s, "execute positioned 20 5 20 positioned ~0.6 ~ ~ run setblock ~ ~ ~ stone"), None);
+    assert_eq!(state(&s, (21, 5, 20)), "stone");
+    assert_eq!(run(&mut s, "execute positioned 20.9 5.9 20.9 align xz run setblock ~0.5 ~0.2 ~0.5 dirt"), None);
+    assert_eq!(state(&s, (20, 6, 20)), "dirt");
+    // A yaw of -90 looks east, and `facing` finds the same way.
+    assert_eq!(run(&mut s, "execute rotated -90 0 run setblock ^ ^ ^4 dirt"), None);
+    assert_eq!(state(&s, (4, 1, 0)), "dirt");
+    assert_eq!(run(&mut s, "execute facing 0.5 1.5 -9.5 run setblock ^ ^ ^4 dirt"), None);
+    assert_eq!(state(&s, (0, 1, -4)), "dirt");
+    // The eyes of an armour stand are 1.7775 above its feet.
+    let eyes = "execute as @n at @s anchored eyes run setblock ^ ^ ^2 stone";
+    assert_eq!(run(&mut s, eyes), None);
+    assert_eq!(state(&s, (4, 2, 2)), "stone");
+    put(&mut s, (30, 7, 0), "stone");
+    assert_eq!(run(&mut s, "execute positioned 30 0 0 positioned over world_surface run setblock ~ ~ ~ dirt"), None);
+    assert_eq!(state(&s, (30, 8, 0)), "dirt");
+    // Nobody to run for is no failure, and a forked failure is not told.
+    assert_eq!(run(&mut s, "execute as @a run setblock 0 9 0 stone"), None);
+    assert_eq!(state(&s, (0, 9, 0)), "air");
+    assert_eq!(run(&mut s, "execute as @e run setblock 0 1 3 stone"), None);
+    assert_eq!(run(&mut s, "execute positioned ~ ~ ~ run setblock 0 1 3 stone"), failed("commands.setblock.failed"));
+    assert_eq!(told(&s), 0, "{:?}", s.notes());
+}
+
+#[test]
+fn execute_conditions_pass_count_or_fail() {
+    let mut s = sim();
+    let fail = || failed("commands.execute.conditional.fail");
+    put(&mut s, (2, 1, 0), "oak_log[axis=x]");
+    assert_eq!(run(&mut s, "execute if block 2 1 0 oak_log"), None);
+    assert_eq!(run(&mut s, "execute if block 2 1 0 oak_log[axis=y]"), fail());
+    assert_eq!(run(&mut s, "execute unless block 2 1 0 #logs"), fail());
+    assert_eq!(run(&mut s, "execute if block 2 1 0 stone run setblock 9 1 0 stone"), None);
+    assert_eq!(state(&s, (9, 1, 0)), "air");
+    put(&mut s, (3, 1, 0), "stone");
+    put(&mut s, (2, 5, 0), "oak_log[axis=x]");
+    put(&mut s, (3, 5, 0), "stone");
+    put(&mut s, (4, 5, 0), "dirt");
+    assert_eq!(result(&mut s, "execute if blocks 2 1 0 4 1 0 2 5 0 masked"), 2);
+    assert_eq!(run(&mut s, "execute if blocks 2 1 0 4 1 0 2 5 0 all"), fail());
+    assert_eq!(result(&mut s, "execute unless blocks 2 1 0 4 1 0 2 5 0 all"), 1);
+    let two = failed("commands.execute.conditional.fail_count: 2");
+    assert_eq!(run(&mut s, "execute unless blocks 2 1 0 3 1 0 2 5 0 all"), two);
+    let big = failed("commands.execute.blocks.toobig: 32768 65536");
+    assert_eq!(run(&mut s, "execute if blocks 0 0 0 255 0 255 0 5 0 all"), big);
+    // Two chests alike but for what they hold.
+    assert_eq!(run(&mut s, "setblock 2 1 6 barrel"), None);
+    assert_eq!(run(&mut s, r#"setblock 4 1 6 barrel{Items:[{Slot:0b,id:"minecraft:dirt",count:2}]}"#), None);
+    assert_eq!(run(&mut s, "execute if blocks 2 1 6 2 1 6 4 1 6 all"), fail());
+    assert_eq!(run(&mut s, "execute if dimension overworld unless dimension the_nether if loaded 0 0 0"), None);
+    assert_eq!(result(&mut s, "execute unless entity @e"), 1);
+    stand(&mut s, [4.5, 1.0, 0.5]);
+    stand(&mut s, [5.5, 1.0, 0.5]);
+    assert_eq!(result(&mut s, "execute if entity @e"), 2);
+    let (kind, _) = run(&mut s, "execute if predicate a:b").expect("not run");
+    assert_eq!(kind, ErrorKind::Unsupported);
+    assert_eq!(told(&s), 1, "{:?}", s.notes());
+}
+
+#[test]
+fn execute_follows_how_entities_stand_to_each_other() {
+    let mut s = sim();
+    let cart = r#"{id:"minecraft:minecart",NoGravity:1b,Tags:["cart"],Passengers:[{id:"minecraft:armor_stand",Tags:["rider"]}]}"#;
+    s.load_entity(&from_snbt(cart).unwrap(), Some([2.5, 1.0, 0.5])).expect("a minecart");
+    assert_eq!(count(&mut s, "@e"), 2);
+    let on = |s: &mut Sim, from: &str, name: &str, to: &str| result(s, &format!("execute as @e[tag={from}] on {name} if entity @s[tag={to}]"));
+    assert_eq!(on(&mut s, "rider", "vehicle", "cart"), 1);
+    assert_eq!(on(&mut s, "cart", "passengers", "rider"), 1);
+    // A minecart is steered by nobody. Nothing runs, so what was stored before stays.
+    assert_eq!(run(&mut s, "scoreboard players set #r result 7"), None);
+    assert_eq!(on(&mut s, "cart", "controller", "rider"), 7);
+}
+
+#[test]
+fn scoreboard_players_change_and_count_scores() {
+    let mut s = sim();
+    assert_eq!(result(&mut s, "scoreboard objectives add a dummy"), 2);
+    assert_eq!(result(&mut s, r#"scoreboard objectives add b dummy "B""#), 3);
+    let twice = failed("commands.scoreboard.objectives.add.duplicate");
+    assert_eq!(run(&mut s, "scoreboard objectives add a dummy"), twice);
+    assert_eq!(syntax(&mut s, "scoreboard objectives add c nothing"), "argument.criteria.invalid: nothing");
+    assert_eq!(result(&mut s, "scoreboard players set x a 7"), 7);
+    assert_eq!(result(&mut s, "scoreboard players add x a 5"), 12);
+    assert_eq!(result(&mut s, "scoreboard players remove y a 5"), -5, "a new score starts at 0");
+    assert_eq!(syntax(&mut s, "scoreboard players add x a -1"), "argument.integer.low: 0 -1");
+    assert_eq!(result(&mut s, "scoreboard players get x a"), 12);
+    let none = failed("commands.scoreboard.players.get.null: b x");
+    assert_eq!(run(&mut s, "scoreboard players get x b"), none);
+    assert_eq!(run(&mut s, "scoreboard players get x c"), failed("arguments.objective.notFound: c"));
+    let mut op = |a: i32, sign: &str, b: i32| {
+        run(&mut s, &format!("scoreboard players set p a {a}"));
+        run(&mut s, &format!("scoreboard players set q b {b}"));
+        let left = result(&mut s, &format!("scoreboard players operation p a {sign} q b"));
+        (left, s.score("q", "b").unwrap())
+    };
+    assert_eq!(op(-7, "/=", 2), (-4, 2), "division rounds down");
+    assert_eq!(op(-7, "%=", 3), (2, 3), "the remainder has the divisor's sign");
+    assert_eq!(op(7, "%=", -3), (-2, -3));
+    assert_eq!(op(i32::MAX, "+=", 1), (i32::MIN, 1));
+    assert_eq!(op(4, "<", 3), (3, 3));
+    assert_eq!(op(4, ">", 3), (4, 3));
+    assert_eq!(op(4, "><", 3), (3, 4));
+    assert_eq!(op(4, "=", 3), (3, 3));
+    assert_eq!(run(&mut s, "scoreboard players set q b 0"), None);
+    assert_eq!(run(&mut s, "scoreboard players operation p a /= q b"), failed("arguments.operation.div0"));
+    // `*` is everyone with a score: #r, p, q, x and y.
+    assert_eq!(result(&mut s, "scoreboard players set * b 2"), 10);
+    assert_eq!(result(&mut s, "scoreboard players list"), 5);
+    assert_eq!(result(&mut s, "scoreboard players list x"), 2);
+    assert_eq!(result(&mut s, "scoreboard players reset x a"), 1);
+    assert_eq!(s.score("x", "a"), None);
+    assert_eq!(result(&mut s, "scoreboard objectives remove a"), 2);
+    let slot = "scoreboard objectives setdisplay sidebar";
+    assert_eq!(run(&mut s, slot), failed("commands.scoreboard.objectives.display.alreadyEmpty"));
+    assert_eq!(run(&mut s, &format!("{slot} b")), None);
+    let same = failed("commands.scoreboard.objectives.display.alreadySet");
+    assert_eq!(run(&mut s, &format!("{slot} b")), same);
+    assert_eq!(run(&mut s, "scoreboard objectives add hp health"), None);
+    assert_eq!(run(&mut s, "scoreboard players set x hp 1"), failed("arguments.objective.readonly: hp"));
+}
+
+#[test]
+fn execute_stores_and_compares_scores() {
+    let mut s = sim();
+    run(&mut s, "scoreboard objectives add o dummy");
+    assert_eq!(run(&mut s, "execute store success score a o store result score b o run fill 0 5 0 3 5 0 stone"), None);
+    assert_eq!((s.score("a", "o"), s.score("b", "o")), (Some(1), Some(4)));
+    // A failure stores 0 in both.
+    let again = "execute store success score a o store result score b o run setblock 0 5 0 stone";
+    assert_eq!(run(&mut s, again), failed("commands.setblock.failed"));
+    assert_eq!((s.score("a", "o"), s.score("b", "o")), (Some(0), Some(0)));
+    run(&mut s, "scoreboard players set a o 3");
+    run(&mut s, "scoreboard players set b o 5");
+    for (test, holds) in [
+        ("a o < b o", true),
+        ("a o >= b o", false),
+        ("a o = b o", false),
+        ("a o matches 3", true),
+        ("a o matches 4..", false),
+        ("b o matches ..5", true),
+        ("nobody o matches ..5", false),
+        ("nobody o <= b o", false),
+    ] {
+        assert_eq!(run(&mut s, &format!("execute if score {test}")).is_none(), holds, "if {test}");
+        assert_eq!(run(&mut s, &format!("execute unless score {test}")).is_some(), holds, "unless {test}");
+    }
+    // An entity's score goes with it.
+    stand(&mut s, [4.5, 1.0, 0.5]);
+    assert_eq!(run(&mut s, "execute as @e store result score @s o run scoreboard players get b o"), None);
+    assert_eq!(count(&mut s, "@e[scores={o=5}]"), 1);
+    assert_eq!(count(&mut s, "@e[scores={o=..4}]"), 0);
+    let holders = result(&mut s, "scoreboard players list");
+    assert_eq!(run(&mut s, "kill @e"), None);
+    assert_eq!(result(&mut s, "scoreboard players list"), holders - 1);
 }

@@ -66,6 +66,10 @@ impl Reader {
         self.text.get(self.cursor).copied()
     }
 
+    pub(crate) fn peek_at(&self, offset: usize) -> Option<char> {
+        self.text.get(self.cursor + offset).copied()
+    }
+
     pub(crate) fn skip(&mut self) {
         self.cursor += 1;
     }
@@ -158,5 +162,13 @@ impl Reader {
             }
             _ => Ok(self.read_unquoted()),
         }
+    }
+
+    pub(crate) fn expect(&mut self, c: char) -> Parsed<()> {
+        if self.peek() != Some(c) {
+            return Err(self.error(format!("parsing.expected: {c}")));
+        }
+        self.skip();
+        Ok(())
     }
 }

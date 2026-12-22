@@ -1122,7 +1122,7 @@ impl Sim {
 
     /// `Entity.remove` with `AbstractMinecartContainer.remove`: a container spills its slots.
     /// Gives the container's size.
-    fn minecart_remove(&mut self, i: usize) -> Option<usize> {
+    pub(crate) fn minecart_remove(&mut self, i: usize) -> Option<usize> {
         self.unpack_vehicle_loot(i, None);
         let held = std::mem::replace(&mut self.cart_mut(i).items, Inventory::new(0));
         let n = held.items.len();

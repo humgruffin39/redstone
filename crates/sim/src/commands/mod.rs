@@ -4,17 +4,22 @@
 mod args;
 mod blocks;
 mod callback;
+mod entities;
+mod execute;
 mod execution;
+mod range;
 mod reader;
+mod scoreboard;
+mod selector;
 mod source;
 mod tree;
 
 pub(crate) use callback::Callback;
 pub use reader::{CommandError, ErrorKind};
+pub(crate) use scoreboard::Scoreboard;
 pub(crate) use source::Source;
 
 use crate::Sim;
-use args::ArgType;
 use rdk_core::Pos;
 use std::sync::OnceLock;
 
@@ -23,11 +28,12 @@ fn commands() -> &'static tree::Tree {
     TREE.get_or_init(|| {
         let mut t = tree::Tree::new();
         blocks::register(&mut t);
+        entities::register(&mut t);
+        execute::register(&mut t);
+        scoreboard::register(&mut t);
         for name in UNSUPPORTED {
-            let n = t.command(name, 2);
-            t.runs(n, |_, _| Err(CommandError::unsupported("the simulator cannot run this command")));
-            let rest = t.argument(n, "rest", ArgType::Greedy);
-            t.runs(rest, |_, _| Err(CommandError::unsupported("the simulator cannot run this command")));
+            t.command(name, 2);
+            t.unsupported(0, name);
         }
         t
     })
@@ -36,11 +42,11 @@ fn commands() -> &'static tree::Tree {
 /// The game's commands that a command block may run and the simulator cannot.
 const UNSUPPORTED: &[&str] = &[
     "advancement", "attribute", "bossbar", "clear", "clone", "compute", "damage", "data", "datapack",
-    "defaultgamemode", "dialog", "difficulty", "effect", "enchant", "execute", "experience", "fetchprofile",
-    "fillbiome", "forceload", "function", "gamemode", "gamerule", "give", "help", "item", "kill", "list",
+    "defaultgamemode", "dialog", "difficulty", "effect", "enchant", "experience", "fetchprofile",
+    "fillbiome", "forceload", "function", "gamemode", "gamerule", "give", "help", "item", "list",
     "locate", "loot", "me", "msg", "particle", "place", "playsound", "random", "recipe", "reload", "return",
-    "ride", "rotate", "say", "schedule", "scoreboard", "seed", "serverpack", "setworldspawn", "spawnpoint",
-    "spectate", "spreadplayers", "stopsound", "stopwatch", "summon", "swing", "tag", "team", "teammsg",
+    "ride", "rotate", "say", "schedule", "seed", "serverpack", "setworldspawn", "spawnpoint",
+    "spectate", "spreadplayers", "stopsound", "stopwatch", "summon", "swing", "team", "teammsg",
     "teleport", "tell", "tellraw", "time", "title", "tm", "tp", "trigger", "version", "w", "waypoint",
     "weather", "worldborder", "xp",
 ];

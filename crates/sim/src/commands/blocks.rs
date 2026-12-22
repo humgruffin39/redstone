@@ -2,7 +2,7 @@
 
 use super::args::{ArgType, BlockInput, BlockPredicate, Value};
 use super::reader::{CommandError, Parsed};
-use super::tree::{Context, NodeId, Run, Tree};
+use super::tree::{Context, NodeId, Tree};
 use crate::Sim;
 use crate::level::{UPDATE_LIMIT, flag};
 use rdk_core::Pos;
@@ -12,6 +12,9 @@ use rdk_core::data::StateId;
 const PLACE: u32 = flag::CLIENTS | flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS;
 const STRICT: u32 =
     PLACE | flag::KNOWN_SHAPE | flag::SUPPRESS_DROPS | flag::SKIP_ON_PLACE;
+
+/// What a literal of the same shape as others runs.
+type Run = fn(&mut Sim, &Context) -> Parsed<i32>;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
@@ -83,9 +86,9 @@ fn fill_modes(t: &mut Tree, node: NodeId) {
 }
 
 /// `BlockPosArgument.getLoadedBlockPos`; the simulator holds every chunk.
-fn loaded_pos(c: &Context, name: &str) -> Parsed<Pos> {
+pub(super) fn loaded_pos(sim: &Sim, c: &Context, name: &str) -> Parsed<Pos> {
     let Some(Value::Coordinates(at)) = c.arg(name) else { return Err(CommandError::unsupported(name)) };
-    let pos = at.block_pos(&c.source);
+    let pos = at.block_pos(sim, &c.source);
     if crate::world::in_bounds(pos) { Ok(pos) } else { Err(CommandError::failed("argument.pos.outofworld")) }
 }
 
@@ -145,7 +148,7 @@ impl Sim {
 
 /// `SetBlockCommand.setBlock`.
 fn set_block(sim: &mut Sim, c: &Context, mode: Mode, filter: Filter, strict: bool) -> Parsed<i32> {
-    let (pos, block) = (loaded_pos(c, "pos")?, block(c)?);
+    let (pos, block) = (loaded_pos(sim, c, "pos")?, block(c)?);
     if !filter.test(sim, pos) {
         return Err(CommandError::failed("commands.setblock.failed"));
     }
@@ -175,7 +178,7 @@ fn fill_blocks(sim: &mut Sim, c: &Context, mode: Mode, strict: bool) -> Parsed<i
 
 /// `FillCommand.fillBlocks`.
 fn fill_filtered(sim: &mut Sim, c: &Context, mode: Mode, filter: Filter, strict: bool) -> Parsed<i32> {
-    let (a, b, block) = (loaded_pos(c, "from")?, loaded_pos(c, "to")?, block(c)?);
+    let (a, b, block) = (loaded_pos(sim, c, "from")?, loaded_pos(sim, c, "to")?, block(c)?);
     let min = Pos::new(a.x.min(b.x), a.y.min(b.y), a.z.min(b.z));
     let max = Pos::new(a.x.max(b.x), a.y.max(b.y), a.z.max(b.z));
     let span = |lo: i32, hi: i32| (hi - lo) as i64 + 1;

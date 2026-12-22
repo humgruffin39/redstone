@@ -7,8 +7,10 @@ use crate::Sim;
 use std::sync::Arc;
 
 pub(crate) type NodeId = usize;
-pub(crate) type Run = fn(&mut Sim, &Context) -> Parsed<i32>;
-pub(crate) type Modify = fn(&mut Sim, &Context) -> Parsed<Vec<Source>>;
+/// `Command.run`: the result, or why it failed.
+pub(crate) type Run = Arc<dyn Fn(&mut Sim, &Context) -> Parsed<i32> + Send + Sync>;
+/// `RedirectModifier`: the sources that go on in place of one.
+pub(crate) type Modify = Arc<dyn Fn(&mut Sim, &Context) -> Parsed<Vec<Source>> + Send + Sync>;
 
 /// What a literal or an argument node reads.
 pub(crate) enum Reads {
@@ -55,6 +57,21 @@ impl Context {
     /// The same stage for another source.
     pub(crate) fn with_source(&self, source: Source) -> Context {
         Context { source, ..self.clone() }
+    }
+
+    /// A word argument, or nothing if it is not there.
+    pub(crate) fn text(&self, name: &str) -> &str {
+        match self.arg(name) {
+            Some(Value::Text(s)) => s,
+            _ => "",
+        }
+    }
+
+    pub(crate) fn int(&self, name: &str) -> i32 {
+        match self.arg(name) {
+            Some(Value::Int(n)) => *n,
+            _ => 0,
+        }
     }
 
     pub(crate) fn arg(&self, name: &str) -> Option<&Value> {
@@ -115,8 +132,51 @@ impl Tree {
         id
     }
 
-    pub(crate) fn runs(&mut self, node: NodeId, run: Run) {
-        self.nodes[node].run = Some(run);
+    pub(crate) fn runs(
+        &mut self,
+        node: NodeId,
+        run: impl Fn(&mut Sim, &Context) -> Parsed<i32> + Send + Sync + 'static,
+    ) {
+        self.nodes[node].run = Some(Arc::new(run));
+    }
+
+    /// `redirect` without a modifier: what follows is read as after `to`.
+    pub(crate) fn continues(&mut self, node: NodeId, to: NodeId) {
+        self.nodes[node].redirect = Some(to);
+    }
+
+    /// `redirect` with a modifier that gives one source.
+    pub(crate) fn redirects(
+        &mut self,
+        node: NodeId,
+        to: NodeId,
+        modify: impl Fn(&mut Sim, &Context) -> Parsed<Source> + Send + Sync + 'static,
+    ) {
+        self.nodes[node].redirect = Some(to);
+        self.nodes[node].modify = Some(Arc::new(move |sim, c| modify(sim, c).map(|s| vec![s])));
+    }
+
+    /// `fork`: any number of sources, whose failures are not told.
+    pub(crate) fn forks(
+        &mut self,
+        node: NodeId,
+        to: NodeId,
+        modify: impl Fn(&mut Sim, &Context) -> Parsed<Vec<Source>> + Send + Sync + 'static,
+    ) {
+        let n = &mut self.nodes[node];
+        (n.redirect, n.forks) = (Some(to), true);
+        n.modify = Some(Arc::new(modify));
+    }
+
+    /// A branch of the game's that the simulator cannot run, whatever follows it.
+    pub(crate) fn unsupported(&mut self, parent: NodeId, name: &str) {
+        let n = self.literal(parent, name);
+        let what = name.to_string();
+        let refuse = move || Err(CommandError::unsupported(format!("the simulator cannot run `{what}`")));
+        let again = refuse.clone();
+        self.runs(n, move |_, _| refuse());
+        let rest = self.argument(n, "rest", ArgType::Greedy);
+        self.runs(rest, move |_, _| again());
     }
 
     /// `getRelevantNodes`: the literal that is the next word, or else every argument.
@@ -160,7 +220,7 @@ impl Tree {
                 }
             }
             context.read_any = true;
-            (context.run, context.modify, context.forks) = (child.run, child.modify, child.forks);
+            (context.run, context.modify, context.forks) = (child.run.clone(), child.modify.clone(), child.forks);
             if !reader.can_read(if child.redirect.is_none() { 2 } else { 1 }) {
                 potentials.push(Parse { context, reader, errors: Vec::new() });
                 continue;

@@ -511,6 +511,8 @@ pub struct Sim {
     pub(crate) structures: structures::Structures,
     /// The names of the players, by entity id. See [`Sim::set_player_name`].
     pub(crate) player_names: HashMap<u64, String>,
+    /// `MinecraftServer.getScoreboard`.
+    pub(crate) scoreboard: commands::Scoreboard,
     /// The maps drawn (`MapItemSavedData`).
     pub(crate) maps: maps::Maps,
     /// What natural spawning keeps, and the structures it asks for.
@@ -582,6 +584,7 @@ impl Sim {
             spawn_group: None,
             structures: Default::default(),
             player_names: Default::default(),
+            scoreboard: Default::default(),
             maps: maps::Maps::default(),
             natural: Default::default(),
             custom_spawners: Default::default(),

@@ -683,7 +683,7 @@ impl Sim {
     }
 
     /// `BlockAttachedEntity.kill(level, attributedTo)`: an item frame forgets its map first.
-    fn attached_kill(&mut self, i: usize, by: Option<Source>) {
+    pub(crate) fn attached_kill(&mut self, i: usize, by: Option<Source>) {
         if let AttachedKind::ItemFrame { item: Some(st), .. } = &self.attached(i).kind {
             let st = st.clone();
             self.remove_framed_map(i, &st);

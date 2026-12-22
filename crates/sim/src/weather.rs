@@ -235,6 +235,14 @@ impl Sim {
         })
     }
 
+    /// `Heightmap.Types.OCEAN_FLOOR`: blocks that block motion, fluids aside.
+    pub(crate) fn heightmap_ocean_floor(&self, x: i32, z: i32) -> i32 {
+        self.heightmap(x, z, |sim, s| {
+            let id = &sim.p.info(s).id;
+            sim.p.has_flag(s, flags::SOLID) && id != "minecraft:cobweb" && id != "minecraft:bamboo_sapling"
+        })
+    }
+
     /// `Heightmap.Types.WORLD_SURFACE`: anything but air.
     pub(crate) fn heightmap_world_surface(&self, x: i32, z: i32) -> i32 {
         self.heightmap(x, z, |sim, s| !sim.is_air(s))
