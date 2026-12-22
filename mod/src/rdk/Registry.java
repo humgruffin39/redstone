@@ -119,6 +119,16 @@ final class Registry {
         o.add("trade_sets", registryJson(net.minecraft.core.registries.Registries.TRADE_SET, net.minecraft.world.item.trading.TradeSet.CODEC));
         o.add("damage_types", registryJson(net.minecraft.core.registries.Registries.DAMAGE_TYPE, net.minecraft.world.damagesource.DamageType.DIRECT_CODEC));
         o.add("sulfur_cube_archetypes", registryList(net.minecraft.core.registries.Registries.SULFUR_CUBE_ARCHETYPE, net.minecraft.world.entity.SulfurCubeArchetype.DIRECT_CODEC));
+        o.add("biomes", biomes());
+        JsonObject spawnVariants = new JsonObject();
+        spawnVariants.add("minecraft:wolf_variant", registryList(net.minecraft.core.registries.Registries.WOLF_VARIANT, net.minecraft.world.entity.animal.wolf.WolfVariant.DIRECT_CODEC));
+        spawnVariants.add("minecraft:cat_variant", registryList(net.minecraft.core.registries.Registries.CAT_VARIANT, net.minecraft.world.entity.animal.feline.CatVariant.DIRECT_CODEC));
+        spawnVariants.add("minecraft:pig_variant", registryList(net.minecraft.core.registries.Registries.PIG_VARIANT, net.minecraft.world.entity.animal.pig.PigVariant.DIRECT_CODEC));
+        spawnVariants.add("minecraft:cow_variant", registryList(net.minecraft.core.registries.Registries.COW_VARIANT, net.minecraft.world.entity.animal.cow.CowVariant.DIRECT_CODEC));
+        spawnVariants.add("minecraft:chicken_variant", registryList(net.minecraft.core.registries.Registries.CHICKEN_VARIANT, net.minecraft.world.entity.animal.chicken.ChickenVariant.DIRECT_CODEC));
+        spawnVariants.add("minecraft:frog_variant", registryList(net.minecraft.core.registries.Registries.FROG_VARIANT, net.minecraft.world.entity.animal.frog.FrogVariant.DIRECT_CODEC));
+        spawnVariants.add("minecraft:zombie_nautilus_variant", registryList(net.minecraft.core.registries.Registries.ZOMBIE_NAUTILUS_VARIANT, net.minecraft.world.entity.animal.nautilus.ZombieNautilusVariant.DIRECT_CODEC));
+        o.add("spawn_variants", spawnVariants);
         o.add("potions", registryIds(net.minecraft.core.registries.BuiltInRegistries.POTION));
         o.add("item_modifiers", registryJson(net.minecraft.core.registries.Registries.ITEM_MODIFIER, net.minecraft.world.level.storage.loot.functions.LootItemFunctions.TYPED_CODEC));
         o.add("context_int_providers", registryJson(net.minecraft.core.registries.Registries.CONTEXT_INT_PROVIDER, net.minecraft.world.level.storage.loot.providers.number.ints.ContextIntProviders.DIRECT_CODEC));
@@ -134,6 +144,8 @@ final class Registry {
         registryTags.add("minecraft:loot_table", tagsOf(net.minecraft.core.registries.Registries.LOOT_TABLE));
         registryTags.add("minecraft:worldgen/biome", tagsOf(net.minecraft.core.registries.Registries.BIOME));
         registryTags.add("minecraft:worldgen/structure", tagsOf(net.minecraft.core.registries.Registries.STRUCTURE));
+        // Blocks carry their tags already; this keeps the order a tag is drawn from in.
+        registryTags.add("minecraft:block", tagsOf(net.minecraft.core.registries.Registries.BLOCK));
         o.add("registry_tags", registryTags);
         JsonArray faces = new JsonArray();
         for (List<Integer> f : FACES) {
@@ -572,6 +584,40 @@ final class Registry {
         registry.listElements().sorted(java.util.Comparator.comparing(h -> h.key().identifier().toString())).forEach(h -> {
             var json = net.minecraft.world.level.levelgen.feature.Feature.DIRECT_CODEC.encodeStart(ops, h.value()).result();
             json.ifPresent(j -> out.add(h.key().identifier().toString(), j));
+        });
+        return out;
+    }
+
+    /**
+     * Every biome of the {@code worldgen/biome} registry, by id: what its codec writes without its
+     * carvers and features, and {@code bone_meal_features}, what {@code getBoneMealFeatures} gives
+     * in its order: each feature's id, or the feature written out when it has none.
+     */
+    private static JsonObject biomes() {
+        var access = Rdk.server.registryAccess();
+        var ops = access.createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
+        JsonObject out = new JsonObject();
+        var features = access.lookupOrThrow(net.minecraft.core.registries.Registries.FEATURE);
+        var registry = access.lookupOrThrow(net.minecraft.core.registries.Registries.BIOME);
+        registry.listElements().sorted(java.util.Comparator.comparing(h -> h.key().identifier().toString())).forEach(h -> {
+            var json = net.minecraft.world.level.biome.Biome.DIRECT_CODEC.encodeStart(ops, h.value()).result();
+            if (json.isEmpty()) {
+                return;
+            }
+            JsonObject biome = json.get().getAsJsonObject().deepCopy();
+            biome.remove("carvers");
+            biome.remove("features");
+            JsonArray grown = new JsonArray();
+            for (var feature : h.value().getGenerationSettings().getBoneMealFeatures()) {
+                var key = features.getKey(feature);
+                if (key != null) {
+                    grown.add(key.toString());
+                } else {
+                    net.minecraft.world.level.levelgen.feature.Feature.DIRECT_CODEC.encodeStart(ops, feature).result().ifPresent(grown::add);
+                }
+            }
+            biome.add("bone_meal_features", grown);
+            out.add(h.key().identifier().toString(), biome);
         });
         return out;
     }

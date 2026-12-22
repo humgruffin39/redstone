@@ -325,6 +325,13 @@ pub struct GameData {
     /// The `sulfur_cube_archetype` registry in its order, each as `DIRECT_CODEC` writes it; empty
     /// in data dumped before it was.
     pub sulfur_cube_archetypes: Vec<(String, Value)>,
+    /// The `worldgen/biome` registry, by id: each biome's climate and `attributes` as its codec
+    /// writes them, and `bone_meal_features`, what `getBoneMealFeatures` gives (a feature's id, or
+    /// the feature written out); empty in data dumped before it was.
+    pub biomes: Map<String, Value>,
+    /// The registries of mob variants with spawn conditions (`minecraft:wolf_variant` and its
+    /// like), each in its order with every variant as its codec writes it; empty as above.
+    pub spawn_variants: BTreeMap<String, Vec<(String, Value)>>,
     /// The `enchantment` registry, its tags and the `enchantment_provider` registry; empty in data
     /// dumped before they were.
     pub enchantments: crate::enchant::Enchantments,
@@ -392,6 +399,10 @@ struct RawData {
     trial_spawners: Map<String, Value>,
     #[serde(default)]
     sulfur_cube_archetypes: Vec<(String, Value)>,
+    #[serde(default)]
+    biomes: Map<String, Value>,
+    #[serde(default)]
+    spawn_variants: BTreeMap<String, Vec<(String, Value)>>,
     /// `[[id, definition], ...]` in the registry's order.
     #[serde(default)]
     enchantments: Vec<(String, Value)>,
@@ -617,6 +628,8 @@ impl GameData {
             potions: raw.potions,
             trial_spawners: raw.trial_spawners,
             sulfur_cube_archetypes: raw.sulfur_cube_archetypes,
+            biomes: raw.biomes,
+            spawn_variants: raw.spawn_variants,
             enchantments: crate::enchant::Enchantments::new(
                 &raw.enchantments,
                 raw.registry_tags.get("minecraft:enchantment").cloned().unwrap_or_default(),
