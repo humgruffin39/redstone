@@ -93,13 +93,16 @@ fn the_recipe_book_fills_a_crafting_table() {
 #[test]
 fn the_recipe_book_shares_items_between_ingredients() {
     let mut sim = sim();
-    let p = open(&mut sim, "crafting_table", false, &[("oak_planks", 1), ("birch_planks", 1), ("coal", 1), ("stick", 1)]);
+    let p = open(&mut sim, "crafting_table", false, &[("oak_planks", 1), ("birch_planks", 1), ("stone", 1), ("stick", 1)]);
     let named = Stack { components: Some(r#"{"minecraft:custom_name":"a"}"#.into()), ..stack(&sim, "charcoal", 5) };
     sim.set_player_inventory_slot(p, 4, Some(named));
     assert!(sim.player_place_recipe(p, "minecraft:stick", true));
     let mut woods = [at(&sim, p, 2), at(&sim, p, 5)];
     woods.sort();
     assert_eq!(woods, [("birch_planks".into(), 1), ("oak_planks".into(), 1)]);
+    assert!(!sim.player_place_recipe(p, "minecraft:torch", true));
+    let coal = stack(&sim, "coal", 1);
+    sim.set_player_inventory_slot(p, 2, Some(coal));
     assert!(sim.player_place_recipe(p, "minecraft:torch", true));
     assert_eq!((at(&sim, p, 2), at(&sim, p, 5)), (("coal".into(), 1), ("stick".into(), 1)));
     assert_eq!(count(&sim, p, "charcoal"), 5);
