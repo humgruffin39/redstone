@@ -1053,6 +1053,9 @@ impl Sim {
                 return true;
             }
         }
+        if self.kept_from_harm(i, src.kind, src.causing.map(Source::Entity)) {
+            return false;
+        }
         let c = self.cart_mut(i);
         c.hurt_dir = -c.hurt_dir;
         c.hurt_time = 10;

@@ -703,7 +703,7 @@ impl Sim {
     }
 
     /// Whether `by` is a player with `hasInfiniteMaterials`.
-    fn creative(&self, by: Option<Source>) -> bool {
+    pub(crate) fn creative(&self, by: Option<Source>) -> bool {
         match by {
             Some(Source::Player) => self.player.creative,
             Some(Source::Entity(u)) => self.index_of(u).is_some_and(|p| self.is_player(p) && self.is_creative(p)),

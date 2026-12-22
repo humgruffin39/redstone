@@ -565,9 +565,12 @@ impl Sim {
     }
 
     /// `VehicleEntity.hurtServer` for a boat: damage adds up ten to one, and past 40 it breaks.
-    pub(crate) fn boat_hurt(&mut self, i: usize, by: Option<u64>, amount: f32) -> bool {
+    pub(crate) fn boat_hurt(&mut self, i: usize, source: &'static str, by: Option<u64>, amount: f32) -> bool {
         if !self.entities[i].alive {
             return true;
+        }
+        if self.kept_from_harm(i, source, by.map(Source::Entity)) {
+            return false;
         }
         let b = self.boat_mut_at(i);
         b.hurt_dir = -b.hurt_dir;

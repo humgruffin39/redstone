@@ -80,21 +80,20 @@ impl Sim {
     /// `PrimedTnt.tick`.
     pub(crate) fn tnt_tick(&mut self, i: usize) {
         self.handle_portal(i);
-        if !self.entities[i].alive {
-            // The game's entity left behind still finishes this tick, and explodes here too when
-            // its fuse runs out.
-            if matches!(self.entities[i].kind, EntityKind::PrimedTnt { fuse, .. } if fuse <= 1) {
-                let at = self.entities[i].block_pos();
-                self.note(at, "primed TNT that left through a portal also explodes here as it finishes its tick; not simulated");
-            }
+        // The entity left behind by a portal still finishes this tick, and explodes here too when
+        // its fuse runs out; with a longer fuse nothing it does shows.
+        let left = !self.entities[i].alive;
+        if left && !matches!(self.entities[i].kind, EntityKind::PrimedTnt { fuse, .. } if fuse <= 1) {
             return;
         }
         // `applyGravity`.
         self.entities[i].vel[1] -= self.entities[i].gravity();
         self.entity_move(i, self.entities[i].vel);
-        self.apply_block_effects(i);
-        if !self.entities[i].alive {
-            return;
+        if !left {
+            self.apply_block_effects(i);
+            if !self.entities[i].alive {
+                return;
+            }
         }
         let drag = 0.98f32 as f64;
         for v in self.entities[i].vel.iter_mut() {

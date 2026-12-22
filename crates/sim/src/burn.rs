@@ -239,11 +239,11 @@ impl Sim {
                 Some(Source::Entity(u)) => Some(u),
                 _ => None,
             };
-            return self.boat_hurt(i, uid, amount);
+            return self.boat_hurt(i, source, uid, amount);
         }
         match self.entities[i].kind {
             // `ExperienceOrb.hurtServer`; it is not fire immune.
-            EntityKind::ExperienceOrb { .. } => return self.orb_hurt(i, amount),
+            EntityKind::ExperienceOrb { .. } => return !self.kept_from_harm(i, source, by) && self.orb_hurt(i, amount),
             EntityKind::EndCrystal { .. } => {
                 let by = match by {
                     Some(Source::Entity(u)) => Some(u),
@@ -271,7 +271,7 @@ impl Sim {
         if !self.entities[i].alive || !matches!(self.entities[i].kind, EntityKind::Item { .. }) {
             return false;
         }
-        if is_fire(source) && self.fire_immune(i) || self.resists(i, source) {
+        if self.kept_from_harm(i, source, by) || is_fire(source) && self.fire_immune(i) || self.resists(i, source) {
             return false;
         }
         // `MOB_GRIEFING` off keeps mobs from hurting items.
@@ -291,6 +291,23 @@ impl Sim {
             self.entities[i].alive = false;
         }
         true
+    }
+
+    /// `shouldPlayLavaHurtSound` and not `isSilent`: an item that lasts hisses every ten ticks.
+    fn lava_hisses(&self, i: usize) -> bool {
+        let e = &self.entities[i];
+        match &e.kind {
+            EntityKind::Living(l) => !l.silent,
+            EntityKind::Item { .. } => !e.silent && (e.health <= 0 || e.ticks.is_multiple_of(10)),
+            _ => !e.silent,
+        }
+    }
+
+    /// The `isInvulnerable` part of `Entity.isInvulnerableToBase`, for an item, an orb or a
+    /// vehicle.
+    pub(crate) fn kept_from_harm(&self, i: usize, source: &'static str, by: Option<Source>) -> bool {
+        let src = crate::living::DamageSource { kind: source, direct: None, causing: None, at: None };
+        self.entities[i].invulnerable && !src.is("minecraft:bypasses_invulnerability") && !self.creative(by)
     }
 
     /// The burning part of `Entity.baseTick`.
@@ -374,13 +391,9 @@ impl Sim {
                 }
                 // `Entity.lavaHurt`: the burn sound's pitch is drawn when it hurts.
                 Act::LavaHurt => {
-                    // `lavaHurt`: a hurt living entity that is not silent hisses, its pitch drawn
+                    // `lavaHurt`: what is hurt and not silent hisses, its pitch drawn
                     // (`2.0F + random.nextFloat() * 0.4F`).
-                    if !self.fire_immune(i)
-                        && self.hurt(i, "minecraft:lava", 4.0)
-                        && self.is_living(i)
-                        && !self.living(i).silent
-                    {
+                    if !self.fire_immune(i) && self.hurt(i, "minecraft:lava", 4.0) && self.lava_hisses(i) {
                         self.entities[i].random.next_float();
                     }
                 }

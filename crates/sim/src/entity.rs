@@ -92,8 +92,9 @@ pub enum EntityKind {
     OminousItemSpawner { stack: Option<Stack>, spawn_after: i64 },
     /// `Marker`.
     Marker,
-    /// `Interaction`: its `width`, `height` and `response`.
-    Interaction { width: f32, height: f32, response: bool },
+    /// `Interaction`: its `width`, `height` and `response`, and the last player to hit it
+    /// (`attack`) and to use it (`interaction`), with the game time.
+    Interaction { width: f32, height: f32, response: bool, attack: Option<(u64, i64)>, interaction: Option<(u64, i64)> },
     /// `Display.BlockDisplay`, `Display.ItemDisplay` or `Display.TextDisplay`.
     Display(crate::still::Shown),
     /// `LivingEntity` and its subclasses: see the `living` module.
@@ -176,6 +177,11 @@ pub struct Entity {
     /// `boardingCooldown` and `invulnerableTime`.
     pub(crate) boarding_cooldown: i32,
     pub(crate) invulnerable_time: i32,
+    /// `permanentlyInvulnerable`, `isNoGravity` and `isSilent` of what is not living. An attached
+    /// entity and an end crystal keep the first themselves.
+    pub(crate) invulnerable: bool,
+    pub(crate) no_gravity: bool,
+    pub(crate) silent: bool,
     /// `Projectile.owner` or an item's thrower, resolved while the owner is in the level.
     pub(crate) owner: Option<u64>,
     /// `Projectile.leftOwner`, `leftOwnerChecked` and `lastDeflectedBy`.
@@ -370,6 +376,9 @@ impl Entity {
     /// `getGravity`.
     pub(crate) fn gravity(&self) -> f64 {
         use crate::projectile::Throwable;
+        if self.no_gravity {
+            return 0.0;
+        }
         match self.kind {
             EntityKind::Minecart(_) if self.in_water > 0.0 => 0.005,
             EntityKind::FallingBlock { .. }
@@ -623,6 +632,9 @@ impl Sim {
             passengers: Vec::new(),
             boarding_cooldown: 0,
             invulnerable_time: 0,
+            invulnerable: false,
+            no_gravity: false,
+            silent: false,
             owner: None,
             left_owner: false,
             has_been_shot: false,

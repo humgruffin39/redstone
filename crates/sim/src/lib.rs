@@ -9,6 +9,7 @@ mod act;
 mod actor;
 mod attached;
 mod beacon;
+mod conduit;
 mod beblock;
 mod behave;
 mod biome;
@@ -461,6 +462,7 @@ pub struct Sim {
     pub(crate) chest_openers: world::FxMap<u64, (i32, f64)>,
     /// The beam of each beacon that has ticked, by block entity id.
     pub(crate) beacons: world::FxMap<u64, beacon::Beacon>,
+    pub(crate) conduits: world::FxMap<u64, conduit::Conduit>,
     /// `SignBlockEntity.playerWhoMayEdit`: the player's entity id, by block entity id.
     pub(crate) sign_editors: world::FxMap<u64, u64>,
     /// The lid of each shulker box that is not at rest closed, by block entity id.
@@ -599,6 +601,7 @@ impl Sim {
             chest_openers: Default::default(),
             inhabited: HashMap::new(),
             beacons: Default::default(),
+            conduits: Default::default(),
             sign_editors: Default::default(),
             shulker_lids: Default::default(),
             vaults_dirty: Default::default(),

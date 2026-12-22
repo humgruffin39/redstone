@@ -449,7 +449,7 @@ impl Sim {
 
     /// Puts an interaction of the given size at `at`, as `/summon` would.
     pub fn summon_interaction(&mut self, at: [f64; 3], width: f32, height: f32, response: bool) -> u64 {
-        let i = self.add_entity(EntityKind::Interaction { width, height, response }, at, [0.0; 3]);
+        let i = self.add_entity(EntityKind::Interaction { width, height, response, attack: None, interaction: None }, at, [0.0; 3]);
         self.entities[i].no_physics = true;
         self.entities[i].uid
     }

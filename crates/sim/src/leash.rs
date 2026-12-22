@@ -677,10 +677,12 @@ impl Sim {
                 }
                 _ => UseResult::Pass,
             },
-            // `Interaction.interact` only records who clicked it.
+            // `Interaction.interact` only records who clicked it, and when.
             EntityKind::Interaction { .. } => {
-                let at = self.entities[i].block_pos();
-                self.note(at, "an interaction entity's record of who used it is not kept");
+                let by = (self.entities[p].uid, self.game_time() as i64);
+                if let EntityKind::Interaction { interaction, .. } = &mut self.entities[i].kind {
+                    *interaction = Some(by);
+                }
                 UseResult::Consume
             }
             EntityKind::Living(l) if l.armor_stand.is_some() => self.armor_stand_interact(i, p, hand, height),

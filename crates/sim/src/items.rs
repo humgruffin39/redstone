@@ -835,9 +835,6 @@ impl Sim {
             "AbstractSkullBlock",
             "EnderChestBlock",
             "EnchantingTableBlock",
-            // These tick only for sounds, animation, beams and effects on players and mobs.
-            "BellBlock",
-            "ConduitBlock",
         ]
         .iter()
         .any(|c| info.is_a(c))

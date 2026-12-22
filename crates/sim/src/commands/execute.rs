@@ -152,10 +152,18 @@ const RELATIONS: [(&str, Relation); 8] = [
     }),
     ("leasher", |sim, i| sim.leash_holder(i).into_iter().collect()),
     ("target", |sim, i| {
+        // `Interaction.getTarget`: `getPlayerByUUID`.
+        if let EntityKind::Interaction { interaction, .. } = sim.entities[i].kind {
+            return interaction.map(|a| a.0).filter(|&u| sim.index_of(u).is_some()).into_iter().collect();
+        }
         let target = if sim.is_mob(i) { sim.mob_target(i) } else { None };
         target.map(|j| sim.entities[j].uid).into_iter().collect()
     }),
     ("attacker", |sim, i| {
+        // `Interaction.getLastAttacker`.
+        if let EntityKind::Interaction { attack, .. } = sim.entities[i].kind {
+            return attack.map(|a| a.0).filter(|&u| sim.index_of(u).is_some()).into_iter().collect();
+        }
         if sim.is_living(i) { sim.living(i).last_hurt_by_mob.into_iter().collect() } else { Vec::new() }
     }),
     ("vehicle", |sim, i| sim.entities[i].vehicle.into_iter().collect()),

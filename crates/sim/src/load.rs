@@ -323,7 +323,13 @@ impl Sim {
             "evoker_fangs" => EntityKind::EvokerFangs { warmup: 0, life: 22, sent_spike: false, owner: None },
             "ominous_item_spawner" => EntityKind::OminousItemSpawner { stack: None, spawn_after: 0 },
             "marker" => EntityKind::Marker,
-            "interaction" => EntityKind::Interaction { width: 1.0, height: 1.0, response: false },
+            "interaction" => EntityKind::Interaction {
+                width: 1.0,
+                height: 1.0,
+                response: false,
+                attack: None,
+                interaction: None,
+            },
             "block_display" => EntityKind::Display(Shown::Block(self.default_by_id("minecraft:air")?)),
             "item_display" => EntityKind::Display(Shown::Item(None)),
             "text_display" => EntityKind::Display(Shown::Text(String::new())),
@@ -416,13 +422,12 @@ impl Sim {
             read.extend(self.read_living(i, m));
         } else {
             read.extend(self.read_other(i, m));
-            for k in ["Invulnerable", "Silent", "NoGravity"] {
-                // Only a living or hanging entity keeps its own; no sound is made here.
-                let attached = matches!(self.entities[i].kind, EntityKind::Attached(_));
-                if k != "Silent" && input.flag(k) && !(attached && k == "Invulnerable") {
-                    self.note_unread(i, k);
-                }
-            }
+            // An attached entity and an end crystal keep their own.
+            let own = matches!(self.entities[i].kind, EntityKind::Attached(_) | EntityKind::EndCrystal { .. });
+            let e = &mut self.entities[i];
+            e.invulnerable = input.flag("Invulnerable") && !own;
+            e.no_gravity = input.flag("NoGravity");
+            e.silent = input.flag("Silent");
         }
         if self.leashable(i) {
             self.read_leash(i, m.get("leash"));
@@ -961,12 +966,19 @@ impl Sim {
                 EntityKind::OminousItemSpawner { stack: stack("item"), spawn_after }
             }
             EntityKind::Interaction { .. } => {
-                read.extend(["width", "height", "response"]);
+                read.extend(["width", "height", "response", "attack", "interaction"]);
                 projectile = false;
+                // `Interaction.PlayerAction.CODEC`.
+                let action = |k: &str| match m.get(k) {
+                    Some(Nbt::Compound(a)) => Some((self.entity_by_uuid(a.get("player")?)?, Input(a).long("timestamp")?)),
+                    _ => None,
+                };
                 EntityKind::Interaction {
                     width: input.float_or("width", 1.0),
                     height: input.float_or("height", 1.0),
                     response: input.flag("response"),
+                    attack: action("attack"),
+                    interaction: action("interaction"),
                 }
             }
             EntityKind::Display(shown) => {

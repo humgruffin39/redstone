@@ -144,9 +144,12 @@ impl Sim {
                 let by = Some(crate::vibration::Source::Entity(self.entities[i].uid));
                 self.attached_hurt(j, "minecraft:player_attack", by)
             }
+            // `Interaction.skipAttackInteraction`.
             EntityKind::Interaction { response, .. } => {
-                let p = self.entities[j].block_pos();
-                self.note(p, "an interaction entity's record of who attacked it is not kept");
+                let by = (self.entities[i].uid, self.game_time() as i64);
+                if let EntityKind::Interaction { attack, .. } = &mut self.entities[j].kind {
+                    *attack = Some(by);
+                }
                 !response
             }
             _ => false,

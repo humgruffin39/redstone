@@ -648,6 +648,7 @@ impl Sim {
             _ if self.p.info(s).is_a("EndGatewayBlock") => self.gateway_tick(pos),
             _ if self.p.info(s).is_a("BellBlock") => self.bell_tick(pos),
             _ if self.p.info(s).is_a("BeaconBlock") => self.beacon_tick(pos),
+            _ if self.p.info(s).is_a("ConduitBlock") => self.conduit_tick(pos),
             _ if self.p.info(s).is_a("SignBlock") => self.sign_tick(pos),
             _ if self.p.info(s).is_a("CampfireBlock") => self.campfire_tick(pos, s),
             _ if self.p.info(s).is_a("VaultBlock") => self.vault_tick(pos, s),
@@ -663,7 +664,7 @@ impl Sim {
 }
 
 /// Block classes whose block entity ticks the simulator copies, or whose ticking changes nothing
-/// a machine can see (lids, sounds, beams, effects on players and mobs).
+/// a machine can see (lids, sounds, beams).
 pub(crate) const BE_TICKS_COPIED: &[&str] = &[
     "JukeboxBlock",
     "CreakingHeartBlock",

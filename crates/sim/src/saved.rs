@@ -284,7 +284,12 @@ impl Sim {
         put("Fire", Nbt::Short(e.fire as i16));
         put("Air", Nbt::Short(if self.is_living(j) { self.living(j).air as i16 } else { 300 }));
         put("OnGround", flag(e.on_ground));
-        put("Invulnerable", flag(self.is_living(j) && self.living(j).invulnerable));
+        put("Invulnerable", flag(e.invulnerable || self.is_living(j) && self.living(j).invulnerable));
+        for (k, set) in [("NoGravity", e.no_gravity), ("Silent", e.silent)] {
+            if set {
+                put(k, flag(true));
+            }
+        }
         put("PortalCooldown", Nbt::Int(e.portal_cooldown));
         if e.invulnerable_time > 0 {
             put("invulnerable_time", Nbt::Int(e.invulnerable_time));
@@ -651,9 +656,15 @@ impl Sim {
                         }
                         put("spawn_item_after_ticks", Nbt::Long(*spawn_after));
                     }
-                    EntityKind::Interaction { width, height, response } => {
+                    EntityKind::Interaction { width, height, response, attack, interaction } => {
                         put("width", Nbt::Float(*width));
                         put("height", Nbt::Float(*height));
+                        for (k, action) in [("attack", attack), ("interaction", interaction)] {
+                            if let Some((player, at)) = action {
+                                let action = [("player", self.saved_uuid(*player)), ("timestamp", Nbt::Long(*at))];
+                                put(k, Nbt::Compound(action.map(|(k, v)| (k.to_string(), v)).into()));
+                            }
+                        }
                         put("response", flag(*response));
                     }
                     EntityKind::Display(shown) => match shown {
