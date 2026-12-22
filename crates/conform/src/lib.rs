@@ -5,6 +5,7 @@
 //! the game with no server. [`fuzz`] makes random cases and shrinks the ones that disagree.
 
 pub mod circuits;
+pub mod explain;
 pub mod fuzz;
 pub mod report;
 pub mod scenarios;
@@ -17,6 +18,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use rdk_bench::{FLOW_MARGIN, NOON, TIME_PERIOD, event_of, events_of};
 use rdk_core::data::GameData;
 use rdk_core::{Area, Dir, Pos, StatePattern};
+use rdk_real::{CauseRecord, Ended};
 use rdk_sim::{Dimension, MobOptions, Rules, Sim};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -168,11 +170,20 @@ impl Case {
     /// Runs the case on the simulator, at [`ORIGIN`] as on the game: the game orders some updates by
     /// where blocks are, so the same case elsewhere can run differently.
     pub fn run_sim(&self, data: Arc<GameData>) -> Result<Run> {
-        self.run_sim_drawing(data, None)
+        self.run_sim_as(data, None, false)
     }
 
     /// [`Case::run_sim`] with the simulator's draws starting from `seed`.
     pub fn run_sim_drawing(&self, data: Arc<GameData>, seed: Option<u64>) -> Result<Run> {
+        self.run_sim_as(data, seed, false)
+    }
+
+    /// [`Case::run_sim`], with [`Run::causes`] if `causes`.
+    pub fn run_sim_with(&self, data: Arc<GameData>, causes: bool) -> Result<Run> {
+        self.run_sim_as(data, None, causes)
+    }
+
+    fn run_sim_as(&self, data: Arc<GameData>, seed: Option<u64>, causes: bool) -> Result<Run> {
         let mut rules = Rules::detect(&data);
         if let Some(d) = self.dimension {
             rules.set_dimension(&data, d);
@@ -242,14 +253,24 @@ impl Case {
             .iter()
             .map(|c| c.cause.map(|id| rdk_sim::describe(&sim.why_upto(id, 8))).unwrap_or_default())
             .collect();
+        let causes = causes.then(|| CauseRecord {
+            history: sim.history(&changes).relative_to(ORIGIN),
+            ended: Ended::Taken,
+            gaps: Vec::new(),
+        });
         let events = changes.into_iter().map(|c| event_of(sim.data(), &c, ORIGIN)).collect();
         let notes =
             sim.take_notes().into_iter().map(|n| format!("{} at {:?}: {}", n.block, n.pos - ORIGIN, n.what)).collect();
-        Ok(Run { events, notes, issues, why, start })
+        Ok(Run { events, notes, issues, why, start, causes })
     }
 
     /// Runs the case on a bench server, at [`ORIGIN`].
     pub fn run_real(&self, server: &mut rdk_real::Server) -> Result<Run> {
+        self.run_real_with(server, false)
+    }
+
+    /// [`Case::run_real`], with [`Run::causes`] if `causes`.
+    pub fn run_real_with(&self, server: &mut rdk_real::Server, causes: bool) -> Result<Run> {
         server.call("dimension", json!({ "dimension": self.dimension.unwrap_or_default().id() }))?;
         let area = self.area();
         let shift = |p: Pos| json!([p.x + ORIGIN.x, p.y + ORIGIN.y, p.z + ORIGIN.z]);
@@ -289,6 +310,11 @@ impl Case {
         if hello["game_time"].as_u64() != Some(start.game_time) || hello["clock"].as_i64() != Some(clock) {
             bail!("the bench did not start at {start:?}: {hello}");
         }
+        if causes {
+            let wait = |s: &Step| if let Step::Wait { ticks } = s { u64::from(*ticks) } else { 0 };
+            let ticks = self.steps.iter().map(wait).sum();
+            server.start_causes(&[[area.min + ORIGIN, area.max + ORIGIN]], ticks, None)?;
+        }
         let mut issues = Vec::new();
         for (i, step) in self.steps.iter().enumerate() {
             match step {
@@ -323,8 +349,12 @@ impl Case {
         }
         let trace = server.call("trace", Value::Null)?;
         server.call("watch", json!({ "areas": [] }))?;
+        let mut causes = if causes { Some(server.take_causes()?) } else { None };
+        if let Some(c) = &mut causes {
+            c.history = std::mem::take(&mut c.history).relative_to(ORIGIN);
+        }
         let events = events_of(&trace, base, ORIGIN)?;
-        Ok(Run { events, notes: Vec::new(), issues, why: Vec::new(), start })
+        Ok(Run { events, notes: Vec::new(), issues, why: Vec::new(), start, causes })
     }
 }
 
@@ -357,6 +387,8 @@ pub struct Run {
     pub why: Vec<String>,
     /// When the case started.
     pub start: Start,
+    /// What led to each change, when asked for, placed from [`ORIGIN`].
+    pub causes: Option<CauseRecord>,
 }
 
 /// The corpus folder in the RDK home.
