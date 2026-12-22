@@ -54,10 +54,15 @@ impl Trial {
     /// ticks, which a copy would lose: build what never rests, such as a clock, with operations.
     pub fn of(w: &mut World, setup: Setup, ops: Vec<Op>, checks: Vec<Check>) -> Result<Trial> {
         let o = w.origin();
+        if w.dimensions().len() > 1 {
+            bail!("a copy holds one dimension: build a world that has them all with operations");
+        }
         if let Some(sim) = w.simulator() {
             let waiting = sim.unsettled().into_iter().filter(|p| setup.area.contains(*p - o)).count();
             if waiting > 0 {
-                bail!("{waiting} scheduled ticks or block events are waiting there: let it settle, or build it with operations");
+                bail!(
+                    "{waiting} scheduled ticks or block events are waiting there: let it settle, or build it with operations"
+                );
             }
         }
         let mut build = w.volume(setup.area)?;
@@ -113,6 +118,8 @@ pub struct Condition {
     /// shuffle.
     pub order: u64,
     pub away: Option<Away>,
+    /// The End ticks before the Nether; see [`Setup::end_first`].
+    pub end_first: bool,
 }
 
 /// One of the [`Axes`].
@@ -135,7 +142,7 @@ impl Kind {
 }
 
 /// One thing a [`Condition`] changes.
-const FACTORS: [&str; 10] = ["turn", "mirror", "x", "y", "z", "seed", "start", "late", "restart", "away"];
+const FACTORS: [&str; 11] = ["turn", "mirror", "x", "y", "z", "seed", "start", "late", "restart", "away", "levels"];
 
 impl Condition {
     fn value(&self, factor: &str) -> Option<String> {
@@ -162,6 +169,7 @@ impl Condition {
                 let order = if self.order == 0 { String::new() } else { format!(", chunk order {}", self.order) };
                 format!("after tick {t}{order}")
             }),
+            "levels" => self.end_first.then(|| "the End before the Nether".into()),
             _ => self.away.map(|a| {
                 let near = a.near.map_or(String::new(), |(x, z)| format!(" but for chunk {x:+} {z:+}"));
                 format!("after tick {} for {}{near}", a.after, a.ticks)
@@ -180,6 +188,7 @@ impl Condition {
             "start" => self.start = 0,
             "late" => self.late = None,
             "restart" => (self.restart, self.order) = (None, 0),
+            "levels" => self.end_first = false,
             _ => self.away = None,
         }
         self
@@ -192,6 +201,8 @@ impl Condition {
             Some("the game's bench keeps every chunk loaded")
         } else if self.restart.is_some() {
             Some("the game's server cannot be restarted halfway")
+        } else if self.end_first {
+            Some("the game's server keeps the order of its dimensions until it starts again")
         } else if self.seed != 0 {
             Some("the game draws its own random numbers")
         } else {
@@ -223,6 +234,8 @@ pub struct Axes {
     pub late: Vec<Late>,
     pub restarts: Vec<u32>,
     pub away: Vec<Away>,
+    /// Orders of the dimensions, as [`Condition::end_first`].
+    pub orders: Vec<bool>,
     /// Whole conditions to try besides, such as an unloading with a chunk border in the middle.
     pub also: Vec<Condition>,
 }
@@ -290,6 +303,10 @@ impl Axes {
     /// the ticks of `course` that changed blocks and spread over all of the plain run's `ticks`;
     /// the build left alone after a few of those; and restarts and unloadings with a chunk border
     /// through the middle of the build.
+    ///
+    /// A trial with all dimensions stays where it is but for its height, as portals join places
+    /// that are eight times as far apart on one side; it is not left alone; and the Nether and the
+    /// End also tick in the other order.
     pub fn usual(trial: &Trial, course: &Course, ticks: u32) -> Axes {
         let kind = trial.setup.dimension.kind();
         let (low, high) = (trial.setup.area.min.y, trial.setup.area.max.y);
@@ -342,8 +359,13 @@ impl Axes {
         let near = [None, Some((-1, 0)), Some((-2, 0)), Some((wide, 0)), Some((wide + 1, 0))];
         let mut leave = thin(&restarts, 3);
         leave.insert(0, 0);
+        let levels = trial.setup.levels;
+        if levels {
+            turns.clear();
+            shifts.retain(|p| (p.x, p.z) == (0, 0));
+        }
         let away = |after| near.map(|near| Away { after, ticks: AWAY, near });
-        let away = if has_player { Vec::new() } else { leave.into_iter().flat_map(away).collect() };
+        let away = if has_player || levels { Vec::new() } else { leave.into_iter().flat_map(away).collect() };
 
         let mut also: Vec<Condition> = Vec::new();
         // While half of the build stands still, the other half goes on.
@@ -368,6 +390,9 @@ impl Axes {
                 }
             }
         }
+        if levels {
+            also.clear();
+        }
         Axes {
             turns,
             shifts,
@@ -376,12 +401,13 @@ impl Axes {
             late,
             restarts,
             away,
+            orders: if levels { vec![true] } else { Vec::new() },
             also,
         }
     }
 
     /// Each value alone, by what it changes, and then the conditions given whole.
-    fn singles(&self) -> [Vec<Condition>; 8] {
+    fn singles(&self) -> [Vec<Condition>; 9] {
         let c = Condition::default();
         [
             self.turns.iter().map(|&turn| Condition { turn, ..c }).collect(),
@@ -391,6 +417,7 @@ impl Axes {
             self.late.iter().map(|&l| Condition { late: Some(l), ..c }).collect(),
             self.restarts.iter().map(|&t| Condition { restart: Some(t), ..c }).collect(),
             self.away.iter().map(|&a| Condition { away: Some(a), ..c }).collect(),
+            self.orders.iter().map(|&end_first| Condition { end_first, ..c }).collect(),
             self.also.clone(),
         ]
     }
@@ -410,6 +437,7 @@ impl Axes {
         self.seeds.retain(|&seed| stays(Condition { seed, ..c }));
         self.restarts.retain(|&t| stays(Condition { restart: Some(t), ..c }));
         self.away.retain(|&a| stays(Condition { away: Some(a), ..c }));
+        self.orders.retain(|&end_first| stays(Condition { end_first, ..c }));
         self.also.retain(|&c| stays(c));
         out
     }
@@ -424,6 +452,7 @@ impl Axes {
             self.late.len(),
             self.restarts.len(),
             self.away.len(),
+            self.orders.len(),
         ];
         lens.into_iter().fold(1, |a: usize, n| a.saturating_mul(n + 1))
     }
@@ -443,6 +472,7 @@ impl Axes {
             late: pick(&mut n, &self.late),
             restart: pick(&mut n, &self.restarts),
             away: pick(&mut n, &self.away),
+            end_first: pick(&mut n, &self.orders).unwrap_or_default(),
             ..Condition::default()
         }
     }
@@ -586,6 +616,9 @@ pub struct Report {
     pub notes: Vec<String>,
 }
 
+/// A place and, in another dimension than the run ended in, that dimension.
+type Spot = (Pos, String);
+
 /// What a run left, turned back.
 struct Run {
     /// Ordered by tick.
@@ -595,14 +628,14 @@ struct Run {
     /// The tick each operation began at.
     began: Vec<u32>,
     wrong: Vec<String>,
-    boxes: BTreeMap<Pos, Vec<String>>,
+    boxes: BTreeMap<Spot, Vec<String>>,
     entities: BTreeMap<String, u32>,
     ticks: u32,
     notes: Vec<String>,
     /// What a restart lost.
     lost: Forgotten,
     /// The containers that are still being filled or emptied at the end.
-    unsettled: BTreeSet<Pos>,
+    unsettled: BTreeSet<Spot>,
 }
 
 /// Changes the places in the world that what is in `v` remembers.
@@ -811,7 +844,11 @@ fn run(w: &mut World, trial: &Trial, c: &Condition) -> Result<Run> {
     // The empty world runs the ticks before, and the clock ends where the trial's starts.
     setup.clock -= c.start as i64;
     let chunks = chunks_of(&setup);
+    setup.end_first |= c.end_first;
     if c.away.is_some() {
+        if setup.levels {
+            bail!("a build in several dimensions cannot be left alone");
+        }
         setup.chunks = Some(ChunkRules { forced: chunks.clone(), ..ChunkRules::default() });
     }
     w.reset(&setup)?;
@@ -913,10 +950,10 @@ fn run(w: &mut World, trial: &Trial, c: &Condition) -> Result<Run> {
         let tick = (tick as u32).saturating_sub(c.start);
         changes.push((tick, place.back(Pos::new(x, y, z)), back.state(&from)?, back.state(&to)?));
     }
-    let end = w.volume(setup.area)?;
-    let boxes = boxes_of(&end, &place);
+    let ends = ends_of(w, setup.area)?;
+    let boxes = boxes_of(&ends, &place);
     let mut entities = BTreeMap::new();
-    for e in &end.entities {
+    for (e, where_) in ends.iter().flat_map(|(d, v)| v.entities.iter().map(move |e| (e, d))) {
         let at = |p: [f64; 3]| Pos::new(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32);
         if !wanted(trial, place.back(at(e.pos))) {
             continue;
@@ -924,7 +961,7 @@ fn run(w: &mut World, trial: &Trial, c: &Condition) -> Result<Run> {
         let item = e.nbt.as_ref().filter(|_| short(&e.id) == "item");
         let id = item.and_then(|n| crate::text(rdk_core::nbt::path(n, &["Item", "id"]))).map(short);
         let count = item.and_then(|n| crate::number(rdk_core::nbt::path(n, &["Item", "count"]))).unwrap_or(1.0);
-        *entities.entry(id.map_or(short(&e.id), |i| format!("item {i}"))).or_default() += count as u32;
+        *entities.entry(id.map_or(short(&e.id), |i| format!("item {i}")) + where_).or_default() += count as u32;
     }
     Ok(Run {
         changes,
@@ -940,14 +977,29 @@ fn run(w: &mut World, trial: &Trial, c: &Condition) -> Result<Run> {
     })
 }
 
+/// What `area` holds in each dimension there is, the one the run ended in first; the others go by
+/// a text that names them.
+fn ends_of(w: &mut World, area: Area) -> Result<Vec<(String, Volume)>> {
+    let mut ends = vec![(String::new(), w.volume(area)?)];
+    if let Some(here) = w.simulator().map(|s| s.dimension()).filter(|_| w.dimensions().len() > 1) {
+        for d in w.dimensions().to_vec().into_iter().filter(|d| *d != here) {
+            w.go(d)?;
+            ends.push((format!(" in {}", d.id()), w.volume(area)?));
+        }
+        w.go(here)?;
+    }
+    Ok(ends)
+}
+
 /// What each container of a build holds.
-fn boxes_of(v: &Volume, place: &Placement) -> BTreeMap<Pos, Vec<String>> {
+fn boxes_of(ends: &[(String, Volume)], place: &Placement) -> BTreeMap<Spot, Vec<String>> {
     let mut boxes = BTreeMap::new();
-    for (p, tag) in &v.block_entities {
+    for (p, tag, where_) in ends.iter().flat_map(|(d, v)| v.block_entities.iter().map(move |(p, t)| (p, t, d))) {
         let slots = slots_of(tag);
         if !slots.is_empty() {
             let one = |s: &crate::Slot| format!("{} {}{}", s.count, s.item, s.components.as_deref().unwrap_or(""));
-            boxes.insert(place.back(*p), slots.iter().map(|s| format!("{}: {}", s.slot, one(s))).collect());
+            let held = slots.iter().map(|s| format!("{}: {}", s.slot, one(s))).collect();
+            boxes.insert((place.back(*p), where_.clone()), held);
         }
     }
     boxes
@@ -1138,7 +1190,7 @@ fn parting(trial: &Trial, plain: &Run, new: &Run, c: &Condition, skip: &HashSet<
 }
 
 /// How many of each item some containers hold.
-fn total<'a>(boxes: &'a BTreeMap<Pos, Vec<String>>, of: &BTreeSet<Pos>) -> BTreeMap<&'a str, u32> {
+fn total<'a>(boxes: &'a BTreeMap<Spot, Vec<String>>, of: &BTreeSet<Spot>) -> BTreeMap<&'a str, u32> {
     let mut all = BTreeMap::new();
     for slot in boxes.iter().filter(|(p, _)| of.contains(p)).flat_map(|(_, l)| l) {
         let stack = slot.split_once(": ").and_then(|(_, s)| s.split_once(' '));
@@ -1165,12 +1217,12 @@ fn judge(trial: &Trial, plain: &Run, a: &Steps, new: Run, condition: Condition) 
     let moving = (c.late.is_some() || c.away.is_some())
         && total(&plain.boxes, &plain.unsettled) == total(&new.boxes, &plain.unsettled);
     let mut left = Vec::new();
-    let spots: BTreeSet<&Pos> = plain.boxes.keys().chain(new.boxes.keys()).filter(|p| wanted(trial, **p)).collect();
+    let spots: BTreeSet<_> = plain.boxes.keys().chain(new.boxes.keys()).filter(|(p, _)| wanted(trial, *p)).collect();
     let list = |b: Option<&Vec<String>>| b.map_or("nothing".to_string(), |v| v.join(", "));
     for p in spots.into_iter().filter(|p| !moving || !plain.unsettled.contains(p)) {
         let (a, b) = (plain.boxes.get(p), new.boxes.get(p));
         if a != b {
-            left.push(format!("{p} holds {}, not {}", list(b), list(a)));
+            left.push(format!("{}{} holds {}, not {}", p.0, p.1, list(b), list(a)));
         }
     }
     let kinds: BTreeSet<&String> = plain.entities.keys().chain(new.entities.keys()).collect();
@@ -1230,6 +1282,10 @@ fn means(change: &str) -> String {
         "seed" => "something is drawn at random",
         "start" => "something goes by the game time, not by when it was set off",
         "late" => "an action meets the machine in another state",
+        "levels" => {
+            "the Nether and the End tick in an order that can change as the server starts, so what one does reaches \
+             the other in the same tick or in the next"
+        }
         "restart" => {
             "block events not yet run, the last tick of moving blocks and the flickers of torches are not saved; the \
              scheduled ticks and block entities of a chunk go on in the order of its tables"
@@ -1287,9 +1343,9 @@ fn simulate_plain(data: &Arc<GameData>, trial: &Trial, o: &Options) -> Result<Ru
         // A hopper moves an item every 8 ticks.
         for _ in 0..3 {
             w.tick(3)?;
-            let now = boxes_of(&w.volume(trial.setup.area)?, &place);
+            let now = boxes_of(&ends_of(&mut w, trial.setup.area)?, &place);
             let spots = plain.boxes.keys().chain(now.keys());
-            plain.unsettled.extend(spots.filter(|p| plain.boxes.get(p) != now.get(p)));
+            plain.unsettled.extend(spots.filter(|p| plain.boxes.get(*p) != now.get(*p)).cloned());
         }
     }
     Ok(plain)
@@ -1374,7 +1430,14 @@ pub fn outcomes_in(w: &mut World, trial: &Trial, conditions: &[Condition]) -> Re
 
 fn first(plain: &Run) -> Outcome {
     let wrong = plain.wrong.clone();
-    Outcome { condition: Condition::default(), ok: wrong.is_empty(), parting: None, wrong, left: Vec::new(), why: Vec::new() }
+    Outcome {
+        condition: Condition::default(),
+        ok: wrong.is_empty(),
+        parting: None,
+        wrong,
+        left: Vec::new(),
+        why: Vec::new(),
+    }
 }
 
 /// The report on the plain run, and the conditions to try after it.

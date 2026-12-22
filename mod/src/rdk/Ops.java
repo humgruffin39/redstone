@@ -73,8 +73,8 @@ final class Ops {
         Causes.request();
         Chunks.quiesce();
         if (op.equals("tick")) {
-            Chunks.settle(Rdk.level());
-            Chunks.settleLight(Rdk.level());
+            Chunks.settle();
+            Chunks.settleLight();
             tick(req, done);
             return;
         }
@@ -118,7 +118,7 @@ final class Ops {
             case "stop" -> stop();
             default -> throw new IllegalArgumentException("unknown op " + op);
         };
-        Chunks.settle(Rdk.level());
+        Chunks.settle();
         done.complete(result);
     }
 
@@ -131,6 +131,10 @@ final class Ops {
         o.addProperty("data_version", SharedConstants.getCurrentVersion().dataVersion().version());
         o.addProperty("dimension", Rdk.level().dimension().identifier().toString());
         o.addProperty("frozen", Rdk.server.tickRateManager().isFrozen());
+        // In the order they tick, which can differ from one start of the server to the next.
+        JsonArray levels = new JsonArray();
+        Rdk.server.getAllLevels().forEach(l -> levels.add(l.dimension().identifier().toString()));
+        o.add("levels", levels);
         return o;
     }
 
@@ -146,7 +150,7 @@ final class Ops {
     private static JsonElement start(JsonObject req) {
         ServerLevel level = Rdk.level();
         Rdk.server.clockManager().setTotalTicks(level.registryAccess().getOrThrow(WorldClocks.OVERWORLD), req.get("clock").getAsLong());
-        level.updateSkyBrightness();
+        Rdk.server.getAllLevels().forEach(ServerLevel::updateSkyBrightness);
         if (usualTickSpeed == null) {
             usualTickSpeed = level.getGameRules().get(GameRules.RANDOM_TICK_SPEED);
         }

@@ -44,6 +44,9 @@ pub struct Start {
     pub game_time: u64,
     /// The overworld clock's total ticks.
     pub clock: i64,
+    /// Whether the End ticks before the Nether, where there are both: see [`Setup::end_first`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub end_first: bool,
 }
 
 /// The clock a case starts at on the game unless it says otherwise: noon, far from every change

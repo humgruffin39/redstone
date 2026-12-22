@@ -77,7 +77,7 @@ final class Actor {
             ServerLevel level = Rdk.level();
             Vec3 at = J.vec(req.get("pos"));
             Chunks.ensure(level, BlockPos.containing(at));
-            Chunks.settle(level);
+            Chunks.settle();
             guest = new RdkPlayer(level, new GameProfile(GUEST, "rdk-guest"));
             guest.setGameMode(GameType.byName(J.str(req, "mode", "survival")));
             guest.snapTo(at.x, at.y, at.z, 0, 0);
@@ -178,7 +178,7 @@ final class Actor {
             throw new IllegalArgumentException(itemId + " does not place a block");
         }
         Chunks.ensure(level, pos);
-        Chunks.settle(level);
+        Chunks.settle();
         if (!level.getBlockState(pos).canBeReplaced()) {
             throw new IllegalArgumentException("something is already at " + pos.toShortString() + ": " + J.name(level.getBlockState(pos)));
         }

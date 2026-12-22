@@ -35,7 +35,7 @@ import net.minecraft.world.level.ChunkPos;
  */
 final class Chunks {
     private static final Map<ServerLevel, LongSet> FORCED = new HashMap<>();
-    private static final LongSet PENDING = new LongOpenHashSet();
+    private static final Map<ServerLevel, LongSet> PENDING = new HashMap<>();
     /** The chunks pasted into or cleared since their light was last waited for. */
     private static final Map<ServerLevel, LongSet> PASTED = new HashMap<>();
 
@@ -178,26 +178,28 @@ final class Chunks {
         long key = ChunkPos.pack(p);
         if (FORCED.computeIfAbsent(level, l -> new LongOpenHashSet()).add(key)) {
             level.setChunkForced(ChunkPos.getX(key), ChunkPos.getZ(key), true);
-            PENDING.add(key);
+            PENDING.computeIfAbsent(level, l -> new LongOpenHashSet()).add(key);
         }
     }
 
     /** Waits until every chunk added since the last call ticks blocks and entities. */
-    static void settle(ServerLevel level) {
-        if (PENDING.isEmpty()) {
-            return;
-        }
+    static void settle() {
+        PENDING.forEach(Chunks::settle);
+        PENDING.clear();
+    }
+
+    private static void settle(ServerLevel level, LongSet pending) {
         long deadline = System.nanoTime() + 30_000_000_000L;
         while (true) {
             level.getChunkSource().tick(() -> false, false);
             while (level.getChunkSource().pollTask()) {}
-            PENDING.removeIf(key -> level.isPositionTickingWithEntitiesLoaded(key)
+            pending.removeIf(key -> level.isPositionTickingWithEntitiesLoaded(key)
                 && level.areEntitiesActuallyLoadedAndTicking(new ChunkPos(ChunkPos.getX(key), ChunkPos.getZ(key))));
-            if (PENDING.isEmpty()) {
+            if (pending.isEmpty()) {
                 return;
             }
             if (System.nanoTime() > deadline) {
-                throw new IllegalStateException(PENDING.size() + " chunks did not start ticking");
+                throw new IllegalStateException(pending.size() + " chunks did not start ticking");
             }
             Thread.onSpinWait();
         }
@@ -214,11 +216,12 @@ final class Chunks {
      * Waits until the light of every paste is worked out. The game does that beside its ticks, so
      * a daylight detector in a large paste would else read whatever light is there by then.
      */
-    static void settleLight(ServerLevel level) {
-        LongSet chunks = PASTED.remove(level);
-        if (chunks == null) {
-            return;
-        }
+    static void settleLight() {
+        PASTED.forEach(Chunks::settleLight);
+        PASTED.clear();
+    }
+
+    private static void settleLight(ServerLevel level, LongSet chunks) {
         ThreadedLevelLightEngine light = level.getChunkSource().getLightEngine();
         try {
             CompletableFuture<?>[] done = chunks.longStream()

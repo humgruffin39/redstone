@@ -20,10 +20,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[derive(Clone, Debug)]
 pub struct Setup {
     pub dimension: Dimension,
-    /// Whether the simulator has the other dimensions too, as one server; see [`World::enter`].
-    /// Mobs spawn by themselves only in `dimension`. The real game refuses this, as the bench
-    /// records one dimension.
+    /// Whether the other dimensions are there too, as one server; see [`World::enter`]. The area is
+    /// cleared and watched in each of them, and mobs spawn by themselves only in `dimension`.
     pub levels: bool,
+    /// Whether the End ticks before the Nether. The game's code does not fix their order
+    /// (`MinecraftServer.levels` is a map by identity), so it can change as the server starts again;
+    /// a game that runs has the order it has.
+    pub end_first: bool,
     /// What is cleared first and watched for block changes.
     pub area: Area,
     pub clock: i64,
@@ -36,8 +39,11 @@ pub struct Setup {
     /// Whether the simulator keeps what caused each change; see [`Sim::why`].
     pub causes: bool,
     /// How chunks load and unload, where not every chunk is loaded and runs. The game's bench keeps
-    /// every chunk it touches loaded, so only the simulator takes this.
+    /// every chunk it touches loaded, so only the simulator takes this. The forced chunks are those
+    /// of `dimension`.
     pub chunks: Option<ChunkRules>,
+    /// The chunks force-loaded in the other dimensions, where `chunks` is given.
+    pub forced_elsewhere: Vec<(Dimension, Vec<(i32, i32)>)>,
 }
 
 impl Setup {
@@ -47,6 +53,7 @@ impl Setup {
         Setup {
             dimension: Dimension::Overworld,
             levels: false,
+            end_first: false,
             area: Area::new(p(min), p(max)),
             clock: NOON,
             random_tick_speed: 0,
@@ -54,6 +61,7 @@ impl Setup {
             origin: ORIGIN,
             causes: false,
             chunks: None,
+            forced_elsewhere: Vec::new(),
         }
     }
 }
@@ -148,10 +156,12 @@ pub struct World<'a> {
     pub stop: Option<Arc<AtomicBool>>,
     /// What the last [`World::reset`] cleared, in the world's own positions.
     last: Option<Area>,
+    /// The dimensions the last [`World::reset`] started, in the order they tick.
+    dimensions: Vec<Dimension>,
     /// The entity id each [`World::summon`] got in the game, for the simulator to give out too.
     pub ids: VecDeque<u64>,
     /// The simulator's changes so far, those of [`World::put`] and [`World::paste`] among them.
-    seen: Vec<Event>,
+    seen: Vec<(Dimension, Event)>,
 }
 
 /// A world to go back to, from [`World::save`].
@@ -161,7 +171,7 @@ pub enum Saved {
         sim: Box<Sim>,
         player: Option<u64>,
         opener: Option<u64>,
-        seen: Vec<Event>,
+        seen: Vec<(Dimension, Event)>,
     },
     /// A snapshot the bench mod keeps.
     Game(u64),
@@ -254,6 +264,7 @@ impl<'a> World<'a> {
             notes: Vec::new(),
             stop: None,
             last: None,
+            dimensions: Vec::new(),
             ids: VecDeque::new(),
             seen: Vec::new(),
         }
@@ -275,9 +286,6 @@ impl<'a> World<'a> {
                 if setup.chunks.is_some() {
                     bail!("the game's bench keeps every chunk loaded");
                 }
-                if setup.levels {
-                    bail!("the bench of the real game records one dimension, so it cannot run a world with all of them");
-                }
                 server.call("player", json!({}))?;
                 let notes = &mut self.notes;
                 for rule in ["spawn_mobs", "spawn_monsters"] {
@@ -285,19 +293,38 @@ impl<'a> World<'a> {
                 }
                 // What the scenario before left, in the dimension it was in.
                 let m = Pos::new(FLOW_MARGIN, 0, FLOW_MARGIN);
-                if let Some(a) = self.last {
+                for d in &self.dimensions {
+                    let Some(a) =
+                        self.last.and_then(|a| if self.dimensions.len() > 1 { within_height(a, *d) } else { Some(a) })
+                    else {
+                        continue;
+                    };
+                    server.call("dimension", json!({ "dimension": d.id() }))?;
                     // Whatever flew or fell out of it goes too.
                     let far = Pos::new(64, 256, 64);
                     server
                         .call("remove", json!({ "area": area_list(Area::new(a.min - far, a.max + far), Pos::ZERO) }))?;
                     clear_all(server, Area::new(a.min - m, a.max + m), Pos::ZERO)?;
                 }
-                server.call("dimension", json!({ "dimension": setup.dimension.id() }))?;
-                let all = Area::new(setup.area.min - m, setup.area.max + m);
-                clear_all(server, all, o)?;
-                if setup.dimension == Dimension::TheNether {
-                    wall_off(server, notes, all, o)?;
+                let there = dimensions_of(&server.call("hello", Value::Null)?)?;
+                let end_first = there.ends_with(&[Dimension::TheEnd, Dimension::TheNether]);
+                if setup.end_first && !end_first {
+                    bail!("this server ticks the Nether before the End, and keeps to it until it starts again");
                 }
+                self.dimensions = if setup.levels { there } else { vec![setup.dimension] };
+                for d in &self.dimensions {
+                    let area = Area::new(setup.area.min + o, setup.area.max + o);
+                    let Some(area) = (if setup.levels { within_height(area, *d) } else { Some(area) }) else {
+                        continue;
+                    };
+                    server.call("dimension", json!({ "dimension": d.id() }))?;
+                    let all = Area::new(area.min - m, area.max + m);
+                    clear_all(server, all, Pos::ZERO)?;
+                    if *d == Dimension::TheNether {
+                        wall_off(server, notes, all, Pos::ZERO)?;
+                    }
+                }
+                server.call("dimension", json!({ "dimension": setup.dimension.id() }))?;
                 if let Some(biome) = &setup.spawning {
                     say(server, notes, MANY_BLOCKS)?;
                     let (a, b) = (text_of(setup.area.min + o), text_of(setup.area.max + o));
@@ -308,10 +335,15 @@ impl<'a> World<'a> {
                 let now = server.call("hello", Value::Null)?["game_time"].as_u64().context("no game time in hello")?;
                 server.call("tick", json!({ "n": now.next_multiple_of(TIME_PERIOD) - now }))?;
                 server.call("start", json!({ "clock": setup.clock, "random_tick_speed": setup.random_tick_speed }))?;
-                server.call("watch", json!({ "areas": [area_list(setup.area, o)] }))?;
+                for (i, d) in self.dimensions.iter().enumerate() {
+                    server.call("dimension", json!({ "dimension": d.id() }))?;
+                    server.call("watch", json!({ "areas": [area_list(setup.area, o)], "others": i > 0 }))?;
+                }
+                server.call("dimension", json!({ "dimension": setup.dimension.id() }))?;
                 let hello = server.call("hello", Value::Null)?;
                 *base = hello["tick"].as_u64().context("no tick in hello")?;
-                Start { game_time: now.next_multiple_of(TIME_PERIOD), clock: setup.clock }
+                let end_first = setup.levels && end_first;
+                Start { game_time: now.next_multiple_of(TIME_PERIOD), clock: setup.clock, end_first }
             }
             Side::Sim { sim, seed, starts, player, opener } => {
                 let mut rules = Rules::detect(data);
@@ -325,6 +357,11 @@ impl<'a> World<'a> {
                         bail!("the game data has no biome {biome}");
                     }
                 }
+                let start = starts.pop_front().unwrap_or(Start {
+                    game_time: TIME_PERIOD,
+                    clock: setup.clock,
+                    end_first: setup.end_first,
+                });
                 // Another seed each time, so that repeated fixtures draw anew.
                 let seed = *seed + 1000 * self.starts.len() as u64;
                 **sim = if setup.levels {
@@ -332,8 +369,9 @@ impl<'a> World<'a> {
                         let mut r = if d == setup.dimension { rules.clone() } else { plain.clone() };
                         if d != setup.dimension {
                             r.set_dimension(data, d);
-                            // The chunks named are those of the world's own dimension.
-                            r.chunks.iter_mut().for_each(|c| c.forced.clear());
+                            let forced = setup.forced_elsewhere.iter().filter(|(e, _)| *e == d);
+                            let forced: Vec<_> = forced.flat_map(|(_, c)| c).copied().collect();
+                            r.chunks.iter_mut().for_each(|c| c.forced = forced.clone());
                         }
                         if d != Dimension::Overworld {
                             r.respawn_point = None;
@@ -342,16 +380,19 @@ impl<'a> World<'a> {
                     });
                     let mut levels = Levels::with_rules(data.clone(), all);
                     levels.seed(seed);
+                    if start.end_first {
+                        levels.set_order(Dimension::TheEnd);
+                    }
                     levels.into_level(setup.dimension)
                 } else {
                     let mut sim = Sim::new(data.clone(), rules);
                     sim.seed(seed);
                     sim
                 };
-                let start = starts.pop_front().unwrap_or(Start { game_time: TIME_PERIOD, clock: setup.clock });
                 sim.start_at(start.game_time, start.clock);
                 sim.load_chunks();
                 sim.trace_causes(setup.causes);
+                self.dimensions = sim.all_levels();
                 for d in sim.all_levels() {
                     sim.enter_level(d);
                     sim.watch(vec![Area::new(setup.area.min + o, setup.area.max + o)]);
@@ -373,18 +414,32 @@ impl<'a> World<'a> {
     /// Goes to another dimension of a world made with [`Setup::levels`]: what is done and asked
     /// from then on is there. All of them go on ticking together.
     pub fn enter(&mut self, d: Dimension) -> Result<()> {
+        if !self.dimensions.contains(&d) {
+            let has: Vec<&str> = self.dimensions.iter().map(|d| d.id()).collect();
+            bail!("this world has only {}: it was made without the other dimensions", has.join(", "));
+        }
+        if matches!(self.side, Side::Sim { opener: Some(_), .. }) {
+            bail!("close the container that is open first");
+        }
+        self.go(d)
+    }
+
+    /// [`World::enter`] for looking alone.
+    pub(crate) fn go(&mut self, d: Dimension) -> Result<()> {
         match &mut self.side {
-            Side::Game { .. } => bail!("the bench of the real game records one dimension"),
-            Side::Sim { sim, opener, .. } => {
-                if opener.is_some() {
-                    bail!("close the container that is open first");
-                }
-                if !sim.enter_level(d) {
-                    bail!("this world has only {}: it was made without the other dimensions", sim.dimension().id());
-                }
+            Side::Game { server, .. } => {
+                server.call("dimension", json!({ "dimension": d.id() }))?;
+            }
+            Side::Sim { sim, .. } => {
+                sim.enter_level(d);
             }
         }
         Ok(())
+    }
+
+    /// The dimensions there are, in the order they tick: the one of the [`Setup`], or all three.
+    pub fn dimensions(&self) -> &[Dimension] {
+        &self.dimensions
     }
 
     fn keep_notes(&mut self) {
@@ -754,7 +809,11 @@ impl<'a> World<'a> {
             }
             Side::Sim { sim, .. } => {
                 let changes = sim.take_changes();
-                let mut all = std::mem::take(&mut self.seen);
+                let here = sim.dimension();
+                let (now, later) = std::mem::take(&mut self.seen).into_iter().partition(|(d, _)| *d == here);
+                self.seen = later;
+                let now: Vec<(Dimension, Event)> = now;
+                let mut all: Vec<Event> = now.into_iter().map(|(_, e)| e).collect();
                 all.extend(changes.iter().map(|c| crate::event_of(sim.data(), c, o)));
                 Ok(all)
             }
@@ -808,6 +867,7 @@ impl<'a> World<'a> {
             notes: self.notes.clone(),
             stop: self.stop.clone(),
             last: self.last,
+            dimensions: self.dimensions.clone(),
             ids: self.ids.clone(),
             seen: self.seen.clone(),
         })
@@ -820,6 +880,9 @@ impl<'a> World<'a> {
         Ok(match &mut self.side {
             Side::Game { server, .. } => {
                 let area = self.last.context("reset the world before saving it")?;
+                if self.dimensions.len() > 1 {
+                    bail!("the bench of the real game saves one dimension, and this world has them all");
+                }
                 let r = server.call("snapshot", json!({ "area": area_list(area, Pos::ZERO) }))?;
                 Saved::Game(r["id"].as_u64().context("no id in snapshot")?)
             }
@@ -1222,16 +1285,38 @@ fn stopped(stop: &Option<Arc<AtomicBool>>) -> Result<()> {
 
 /// `Sim::put`, with the change it makes in the watched area, which the simulator records none of and
 /// the game's trace holds like every `Level.setBlock`.
-fn put_seen(sim: &mut Sim, seen: &mut Vec<Event>, watched: Option<Area>, p: Pos, id: StateId, origin: Pos) {
+fn put_seen(
+    sim: &mut Sim,
+    seen: &mut Vec<(Dimension, Event)>,
+    watched: Option<Area>,
+    p: Pos,
+    id: StateId,
+    origin: Pos,
+) {
     let from = sim.get(p);
     sim.put(p, id);
     let to = sim.get(p);
     if from != to && watched.is_some_and(|a| a.contains(p)) {
         let before = sim.take_changes();
-        seen.extend(before.iter().map(|c| crate::event_of(sim.data(), c, origin)));
+        let here = sim.dimension();
+        seen.extend(before.iter().map(|c| (here, crate::event_of(sim.data(), c, origin))));
         let (name, q) = (|s| short(sim.data().name(s)), p - origin);
-        seen.push(Event(sim.ticks_run(), "action".into(), q.x, q.y, q.z, name(from), name(to)));
+        seen.push((here, Event(sim.ticks_run(), "action".into(), q.x, q.y, q.z, name(from), name(to))));
     }
+}
+
+/// The part of an area that a dimension has room for; `None` where it is all above or below.
+pub(crate) fn within_height(a: Area, d: Dimension) -> Option<Area> {
+    let kind = d.kind();
+    let (low, high) = (a.min.y.max(kind.min_y), a.max.y.min(kind.max_y()));
+    (low <= high).then(|| Area::new(at(a.min.x, low, a.min.z), at(a.max.x, high, a.max.z)))
+}
+
+/// The dimensions of the bench server in the order they tick, as its `hello` lists them.
+fn dimensions_of(hello: &Value) -> Result<Vec<Dimension>> {
+    let all = [Dimension::Overworld, Dimension::TheNether, Dimension::TheEnd];
+    let names = hello["levels"].as_array().context("no levels in hello")?;
+    Ok(names.iter().filter_map(|n| all.into_iter().find(|d| n.as_str().map(short) == Some(short(d.id())))).collect())
 }
 
 const MANY_BLOCKS: &str = "gamerule max_block_modifications 100000000";

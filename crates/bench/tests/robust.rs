@@ -461,9 +461,8 @@ fn pistons_go_in_the_order_they_were_told() {
     // The same after so many actions that each cannot be tried at every other time.
     let mut b = race();
     b.push((at(9, 1, 0), "redstone_lamp"));
-    let toggles = (0..60).flat_map(|i| {
-        [set(at(8, 1, 0), if i % 2 == 0 { "redstone_block" } else { "air" }), Op::Tick { n: 4 }]
-    });
+    let toggles =
+        (0..60).flat_map(|i| [set(at(8, 1, 0), if i % 2 == 0 { "redstone_block" } else { "air" }), Op::Tick { n: 4 }]);
     let ops: Vec<Op> = toggles.chain([set(at(0, 1, 0), "redstone_block"), Op::Tick { n: 10 }]).collect();
     let t = trial(&b, ops);
     let r = tried(&data(), &t);
@@ -502,12 +501,7 @@ fn a_torch_that_burns_out_goes_on_after_a_restart() {
 #[test]
 fn a_pulse_of_one_tick_is_found_wanting() {
     let b = [(at(0, 0, 0), "sticky_piston[facing=east]"), (at(1, 0, 0), "stone")];
-    let ops = vec![
-        set(at(0, 0, 1), "redstone_block"),
-        Op::Tick { n: 1 },
-        set(at(0, 0, 1), "air"),
-        Op::Tick { n: 10 },
-    ];
+    let ops = vec![set(at(0, 0, 1), "redstone_block"), Op::Tick { n: 1 }, set(at(0, 0, 1), "air"), Op::Tick { n: 10 }];
     let r = tried(&data(), &trial(&b, ops));
     assert!(by(&r, "late").lasting > 0, "{}", show(&r));
 }
@@ -515,11 +509,7 @@ fn a_pulse_of_one_tick_is_found_wanting() {
 #[test]
 fn a_piston_told_to_move_by_an_entity_forgets_it_in_a_restart() {
     // Entities tick after block events, so what they set off waits for the next tick.
-    let b = [
-        (at(2, 0, 0), "stone"),
-        (at(2, 1, 0), "stone_pressure_plate"),
-        (at(3, 1, 0), "piston[facing=up]"),
-    ];
+    let b = [(at(2, 0, 0), "stone"), (at(2, 1, 0), "stone_pressure_plate"), (at(3, 1, 0), "piston[facing=up]")];
     let stand = Op::Summon { entity: "armor_stand".into(), pos: [2.5, 3.0, 0.5], nbt: None };
     let r = tried(&data(), &trial(&b, vec![stand, Op::Tick { n: 30 }]));
     let b = by(&r, "restart");
@@ -528,11 +518,7 @@ fn a_piston_told_to_move_by_an_entity_forgets_it_in_a_restart() {
 
 #[test]
 fn what_happens_once_beside_a_clock_is_not_lost() {
-    let b = [
-        (at(0, 0, 0), "piston[facing=east]"),
-        (at(1, 0, 0), "stone"),
-        (at(5, 1, 0), "observer[facing=east]"),
-    ];
+    let b = [(at(0, 0, 0), "piston[facing=east]"), (at(1, 0, 0), "stone"), (at(5, 1, 0), "observer[facing=east]")];
     let ops = vec![
         set(at(6, 1, 0), "observer[facing=west]"),
         Op::Tick { n: 701 },
@@ -565,7 +551,8 @@ fn a_clock_may_be_at_another_beat_after_an_unloading() {
 
 #[test]
 fn draws_are_not_blamed_on_the_way_a_machine_faces_alone() {
-    let items = "dropper[facing=up]{Items:[{Slot:0b,id:\"minecraft:stone\",count:1},{Slot:1b,id:\"minecraft:dirt\",count:1}]}";
+    let items =
+        "dropper[facing=up]{Items:[{Slot:0b,id:\"minecraft:stone\",count:1},{Slot:1b,id:\"minecraft:dirt\",count:1}]}";
     let b = [(at(1, 0, 0), items), (at(3, 0, 0), items), (at(1, 1, 0), "barrel"), (at(3, 1, 0), "barrel")];
     let r = tried(&data(), &trial(&b, vec![set(at(2, 0, 0), "redstone_block"), Op::Tick { n: 10 }]));
     assert!(changes(&r).contains(&"turn") && changes(&r).contains(&"seed"), "{}", show(&r));
@@ -611,4 +598,56 @@ fn what_waits_to_run_cannot_be_copied() {
     assert!(Trial::of(&mut w, setup(), Vec::new(), Vec::new()).is_err());
     w.tick(10).unwrap();
     assert!(Trial::of(&mut w, setup(), Vec::new(), Vec::new()).is_ok());
+}
+
+/// Command blocks in the Nether and the End that set one block each tick: the last to tick wins,
+/// and which that is the game's code does not fix.
+#[test]
+fn a_machine_that_needs_the_order_of_the_dimensions_is_found_out() {
+    use rdk_sim::Dimension::{Overworld, TheEnd, TheNether};
+    let writes = |block: &str| {
+        let cmd = format!("execute in overworld run setblock 0 101 0 {block}");
+        set(at(0, 1, 0), &format!("repeating_command_block{{auto:1b,Command:\"{cmd}\"}}"))
+    };
+    let ops = |end: &str| {
+        vec![
+            Op::Enter(TheNether),
+            writes("stone"),
+            Op::Enter(TheEnd),
+            writes(end),
+            Op::Enter(Overworld),
+            Op::Tick { n: 10 },
+        ]
+    };
+    let one = |end: &str| {
+        let setup = Setup { levels: true, ..setup() };
+        tried(&data(), &Trial::new(setup, None, ops(end), Vec::new()))
+    };
+    let r = one("glass");
+    assert!(r.plain.ok);
+    assert!(changes(&r).contains(&"levels"), "{:?}", changes(&r));
+    assert!(!changes(&one("stone")).contains(&"levels"));
+}
+
+/// The chunks forced in each dimension load there alone.
+#[test]
+fn chunks_are_forced_by_dimension() {
+    use rdk_sim::Dimension::{Overworld, TheEnd, TheNether};
+    use rdk_sim::{ChunkRules, FullStatus};
+    let setup = Setup {
+        levels: true,
+        chunks: Some(ChunkRules { forced: vec![(0, 0)], ..ChunkRules::default() }),
+        forced_elsewhere: vec![(TheNether, vec![(9, 9)])],
+        ..setup()
+    };
+    let mut w = World::sim(data(), 1, Vec::new());
+    w.reset(&setup).unwrap();
+    w.tick(2).unwrap();
+    let mut running = Vec::new();
+    for d in [Overworld, TheNether, TheEnd] {
+        w.enter(d).unwrap();
+        let sim = w.simulator().unwrap();
+        running.push([(0, 0), (9, 9)].map(|(x, z)| sim.chunk_status(x, z) == FullStatus::EntityTicking));
+    }
+    assert_eq!(running, [[true, false], [false, true], [false, false]]);
 }
