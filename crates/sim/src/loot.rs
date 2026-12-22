@@ -399,6 +399,15 @@ impl Sim {
             self.note(params.origin, format!("drops by the loot table {id}, which the game data does not have; dump it again"));
             return Vec::new();
         };
+        self.loot_table_run(table, id, params, src)
+    }
+
+    /// The same for a table written out in a command.
+    pub(crate) fn loot_table_written(&mut self, table: &Value, params: &LootParams) -> Vec<Stack> {
+        self.loot_table_run(table, "in the command", params, None)
+    }
+
+    fn loot_table_run(&mut self, table: &Value, id: &str, params: &LootParams, src: Option<Src>) -> Vec<Stack> {
         let src = src.unwrap_or_else(|| match table.get("random_sequence").and_then(Value::as_str) {
             Some(k) => Src::Sequence(k.to_string()),
             None => Src::Level,
@@ -1474,12 +1483,16 @@ impl Sim {
                 let Some(src) = params.source.clone() else { return false };
                 c.get("predicate").is_none_or(|p| self.damage_source_predicate(p, &src, params.origin_exact()))
             }
-            // `EntityHasScoreCondition`: the simulator keeps no scoreboard, so the entity has no
-            // score in any objective the condition names.
+            // `EntityHasScoreCondition`: a score in every objective named, each in its range.
             "entity_scores" => {
                 let target = c.get("entity").and_then(Value::as_str).unwrap_or("this");
-                self.loot_entity(target, cx).is_some()
-                    && c.get("scores").and_then(Value::as_object).is_none_or(|m| m.is_empty())
+                let Some(i) = self.loot_entity(target, cx) else { return false };
+                let who = self.scoreboard_name(i);
+                let mut scores = c.get("scores").and_then(Value::as_object).into_iter().flatten();
+                scores.all(|(objective, range)| {
+                    let have = self.scoreboard.score(&who, objective);
+                    have.is_some_and(|n| self.loot_int_range(Some(range), n, cx))
+                })
             }
             // `TimeCheck`: the clock's total ticks, modulo the period.
             "time_check" => {

@@ -4,6 +4,7 @@
 mod entities;
 mod functions;
 mod items;
+mod loot;
 mod players;
 mod team;
 mod team_hooks;
@@ -400,7 +401,7 @@ fn execute_conditions_pass_count_or_fail() {
     stand(&mut s, [4.5, 1.0, 0.5]);
     stand(&mut s, [5.5, 1.0, 0.5]);
     assert_eq!(result(&mut s, "execute if entity @e"), 2);
-    let (kind, _) = run(&mut s, "execute if predicate a:b").expect("not run");
+    let (kind, _) = run(&mut s, "execute if stopwatch a:b 1..").expect("not run");
     assert_eq!(kind, ErrorKind::Unsupported);
     assert_eq!(told(&s), 1, "{:?}", s.notes());
 }

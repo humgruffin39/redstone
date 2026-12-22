@@ -1,6 +1,6 @@
 //! Argument types: how each reads its text, as `net.minecraft.commands.arguments` does.
 
-use super::items::{ItemInput, ItemPredicate, read_modifier, read_slots};
+use super::items::{ItemInput, ItemPredicate, read_or_id, read_slots};
 use super::path::Path;
 use super::range::Range;
 use super::reader::{CommandError, Parsed, Reader};
@@ -74,8 +74,12 @@ pub(crate) enum ArgType {
     ItemPredicate,
     /// `SlotSourceArgument`, by the name of a range.
     Slots,
-    /// `ResourceOrIdArgument.lootModifier`.
+    /// `SlotArgument`, by the name of the slot.
+    Slot,
+    /// `ResourceOrIdArgument`: an id, or the element written out.
+    LootTable,
     Modifier,
+    Predicate,
 }
 
 /// `ScoreHolderArgument.Result`.
@@ -500,7 +504,21 @@ impl ArgType {
             ArgType::Item => Value::Item(ItemInput::read(sim, r).map_err(|e| back(r, e))?),
             ArgType::ItemPredicate => Value::ItemPredicate(ItemPredicate::read(sim, r)?),
             ArgType::Slots => Value::Text(read_slots(r)?),
-            ArgType::Modifier => Value::Nbt(read_modifier(r)?),
+            ArgType::Slot => {
+                let start = r.cursor;
+                let name = r.read_while(|c| c != ' ');
+                match crate::loot_items::slot_range(&name) {
+                    Some(slots) if slots.len() == 1 => Value::Text(name),
+                    Some(_) => return Err(r.error(format!("slot.only_single_allowed: {name}"))),
+                    None => {
+                        r.cursor = start;
+                        return Err(r.error(format!("slot.unknown: {name}")));
+                    }
+                }
+            }
+            ArgType::LootTable => read_or_id(r, "loot_table", |id| sim.p.data.loot_tables.contains_key(id))?,
+            ArgType::Modifier => read_or_id(r, "item_modifier", |id| sim.p.data.item_modifiers.contains_key(id))?,
+            ArgType::Predicate => read_or_id(r, "predicate", |id| sim.p.data.predicates.contains_key(id))?,
             ArgType::Holders { many } => {
                 if r.peek() == Some('@') {
                     let s = Selector::parse_argument(sim, r, !many, false)?;

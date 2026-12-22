@@ -216,7 +216,7 @@ fn item_replace_fill_and_override_spread_items_over_slots() {
     assert_eq!(result(&mut s, "item replace block 3 1 0 container.* from block 2 1 0 container.*"), 9);
     assert_eq!((held(&mut s, 3, "dirt"), held(&mut s, 3, "gravel")), (1, 5));
     assert_eq!(result(&mut s, "data get block 3 1 0 Items[1].Slot"), 2);
-    let set = "item replace block 3 1 0 container.0 from block 2 1 0 container.2 {function:set_count,count:9}";
+    let set = "item replace block 3 1 0 container.0 from block 2 1 0 container.2 {type:set_count,count:9}";
     ok(&mut s, set);
     assert_eq!(held(&mut s, 3, "gravel"), 14);
     // The items of a source come round again.
@@ -227,13 +227,13 @@ fn item_replace_fill_and_override_spread_items_over_slots() {
     assert_eq!(held(&mut s, 4, "stick"), 5);
 
     // A modifier leaves empty slots alone, and a stack stays within its height.
-    assert_eq!(result(&mut s, "item modify block 3 1 0 container.* {function:set_count,count:90}"), 2);
+    assert_eq!(result(&mut s, "item modify block 3 1 0 container.* {type:set_count,count:90}"), 2);
     assert_eq!(held(&mut s, 3, "gravel"), 128);
 
     let none = failed("commands.item.target.no_such_slot: container.30");
     assert_eq!(run(&mut s, "item replace block 2 1 0 container.30 with stone"), none);
     let none = failed("commands.item.target.no_such_slot: container.3");
-    assert_eq!(run(&mut s, "item modify block 3 1 0 container.3 {function:set_count,count:1}"), none);
+    assert_eq!(run(&mut s, "item modify block 3 1 0 container.3 {type:set_count,count:1}"), none);
     let none = failed("commands.item.source.no_such_slot: container.30");
     assert_eq!(run(&mut s, "item replace block 2 1 0 container.0 from block 2 1 0 container.30"), none);
     let none = failed("commands.item.target.not_a_container: 0 0 0");

@@ -49,6 +49,8 @@ pub(crate) struct Selector {
     distance: Option<Range<f64>>,
     at: [Option<f64>; 3],
     delta: [Option<f64>; 3],
+    /// The ids of loot conditions, and whether each is not to hold.
+    predicates: Vec<(String, bool)>,
 }
 
 /// `InvertableSetOptionState.Limitation`.
@@ -164,6 +166,7 @@ impl Selector {
             distance: None,
             at: [None; 3],
             delta: [None; 3],
+            predicates: Vec::new(),
         }
     }
 
@@ -349,9 +352,8 @@ impl Selector {
                 }
             }
             "predicate" => {
-                invert(r);
-                read_identifier(r)?;
-                self.tests.push(Test::Unsupported("predicate"));
+                let inverted = invert(r);
+                self.predicates.push((read_identifier(r)?, inverted));
             }
             "advancements" => {
                 // The braces are balanced and hold nothing quoted.
@@ -450,6 +452,14 @@ impl Selector {
         };
         self.note_guessed_names(sim, &found, pos, area, source);
         found.retain(|&i| self.matches(sim, i, pos, area, true));
+        for (id, inverted) in &self.predicates {
+            // One that is not there never holds, inverted or not.
+            if !sim.p.data.predicates.contains_key(id) {
+                found.clear();
+            }
+            let test = serde_json::Value::String(id.clone());
+            found.retain(|&i| sim.predicate_holds(&test, Some(i), sim.entities[i].pos, source.noted_at) != *inverted);
+        }
         let distance = |sim: &Sim, i: usize| {
             let p = sim.entities[i].pos;
             crate::entity::len_sqr([p[0] - pos[0], p[1] - pos[1], p[2] - pos[2]])

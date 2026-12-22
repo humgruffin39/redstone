@@ -316,9 +316,14 @@ fn conditions(t: &mut Tree, execute: NodeId, expected: bool) {
     t.forks(name, execute, |_, c| Ok(vec![c.source.clone()]));
     t.special(name, Special::IfFunction(expected));
 
-    for name in ["predicate", "stopwatch"] {
-        t.unsupported(parent, name);
-    }
+    let predicate = t.literal(parent, "predicate");
+    let which = t.argument(predicate, "predicate", ArgType::Predicate);
+    condition(t, execute, which, expected, |sim, c| {
+        let Some(test) = super::items::element(c, "predicate") else { return Ok(false) };
+        Ok(sim.predicate_holds(&test, c.source.entity.and_then(|u| sim.find_entity(u)), c.source.pos, c.source.noted_at))
+    });
+
+    t.unsupported(parent, "stopwatch");
 }
 
 fn score_of(sim: &mut Sim, c: &Context, holder: &str, objective: &str) -> Parsed<Option<i32>> {

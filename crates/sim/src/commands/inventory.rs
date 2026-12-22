@@ -4,7 +4,7 @@ use super::args::{ArgType, Value};
 use super::blocks::loaded_pos;
 use super::entities::Tracker;
 use super::execute::counted;
-use super::items::to_json;
+use super::items::element;
 use super::reader::{CommandError, Parsed};
 use super::tree::{Context, NodeId, Tree};
 use crate::items::Cont;
@@ -311,9 +311,9 @@ fn source_items(sim: &mut Sim, c: &Context) -> Parsed<Vec<Stack>> {
     if items.is_empty() {
         return Err(CommandError::failed(format!("commands.item.source.no_such_slot: {}", c.text("sourceSlots"))));
     }
-    Ok(match c.arg("modifier") {
-        Some(Value::Nbt(m)) => sim.apply_modifier(c, &to_json(m), items),
-        _ => items,
+    Ok(match element(c, "modifier") {
+        Some(m) => sim.apply_modifier(c, &m, items),
+        None => items,
     })
 }
 
@@ -348,8 +348,7 @@ fn set_items(sim: &mut Sim, c: &Context, spread: Spread, items: Vec<Stack>, know
 
 /// `ItemCommands.modifyItems`: only the slots that hold something.
 fn modify_items(sim: &mut Sim, c: &Context) -> Parsed<i32> {
-    let Some(Value::Nbt(modifier)) = c.arg("modifier") else { return Ok(0) };
-    let modifier = to_json(modifier);
+    let Some(modifier) = element(c, "modifier") else { return Ok(0) };
     let mut tracker = Tracker::default();
     let mut selected = 0;
     for (holder, slot) in find_slots(sim, c, "target", "slots")?.into_iter().flatten() {

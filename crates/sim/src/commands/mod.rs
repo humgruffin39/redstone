@@ -14,6 +14,7 @@ mod functions;
 mod inventory;
 mod items;
 mod living;
+mod loot;
 mod movement;
 mod path;
 mod players;
@@ -51,6 +52,7 @@ fn commands() -> &'static tree::Tree {
         functions::register(&mut t);
         inventory::register(&mut t);
         living::register(&mut t);
+        loot::register(&mut t);
         movement::register(&mut t);
         scoreboard::register(&mut t);
         world::register(&mut t);
@@ -70,7 +72,7 @@ const UNSUPPORTED: &[&str] = &[
     "advancement", "compute", "datapack",
     "defaultgamemode", "dialog", "fetchprofile",
     "fillbiome", "gamemode", "help", "list",
-    "locate", "loot", "me", "msg", "particle", "place", "playsound", "posteffect", "recipe", "reload",
+    "locate", "me", "msg", "particle", "place", "playsound", "posteffect", "recipe", "reload",
     "say", "seed", "serverpack", "setworldspawn", "spawnpoint",
     "spectate", "stopsound", "stopwatch", "swing", "teammsg",
     "tell", "tellraw", "title", "tm", "version", "w", "waypoint",

@@ -331,6 +331,17 @@ impl Sim {
         self.loot_context_done(cx, c.source.noted_at, "the item modifier");
         made
     }
+
+    /// Whether a loot condition holds for an entity at `at`, as `checkCustomPredicate` and the
+    /// selector option `predicate` ask.
+    pub(super) fn predicate_holds(&mut self, test: &Json, this: Option<usize>, at: [f64; 3], noted: Pos) -> bool {
+        let [x, y, z] = at.map(|v| v.floor() as i32);
+        let params = LootParams { at: Some(at), this, entity: this.is_some(), ..LootParams::origin(Pos::new(x, y, z)) };
+        let mut cx = Sim::loot_context(&params, None);
+        let holds = self.context_test(test, &mut cx);
+        self.loot_context_done(cx, noted, "the predicate");
+        holds
+    }
 }
 
 /// `readComponentType`, and what `~` asks for when `predicate`.
@@ -535,11 +546,66 @@ pub(super) fn read_slots(r: &mut Reader) -> Parsed<String> {
     Err(CommandError::unsupported(format!("`{name}` is no slot range, and the simulator has no slot sources")))
 }
 
-/// `ResourceOrIdArgument.lootModifier`: a modifier written out. The game data has none by name.
-pub(super) fn read_modifier(r: &mut Reader) -> Parsed<Nbt> {
-    if matches!(r.peek(), Some('{' | '[')) {
-        return read_tag(r);
+/// `ResourceOrIdArgument.parse`: the id of an element that `has` knows, or an element written out.
+/// Of the latter only that a modifier or a predicate names its type is checked here.
+pub(super) fn read_or_id(r: &mut Reader, registry: &str, has: impl Fn(&str) -> bool) -> Parsed<Value> {
+    if !matches!(r.peek(), Some('{' | '[')) {
+        let id = read_identifier(r)?;
+        let unknown = format!("argument.resource_or_id.no_such_element: {id} {registry}");
+        return if has(&id) { Ok(Value::Text(id)) } else { Err(r.error(unknown)) };
     }
-    let id = read_identifier(r)?;
-    Err(CommandError::unsupported(format!("the game data has no item modifier {id}")))
+    let tag = read_tag(r)?;
+    let typed = |tag: &Nbt| matches!(tag, Nbt::Compound(m) if matches!(m.get("type"), Some(Nbt::String(_))));
+    let right = match (registry, &tag) {
+        ("loot_table", tag) => matches!(tag, Nbt::Compound(_)),
+        ("item_modifier", Nbt::List(all)) => all.iter().all(typed),
+        (_, tag) => typed(tag),
+    };
+    let wrong = format!("argument.resource_or_id.failed_to_parse: {}", rdk_core::nbt::to_snbt(&tag));
+    if right { Ok(Value::Nbt(tag)) } else { Err(r.error(wrong)) }
+}
+
+/// The element a `ResourceOrIdArgument` read, as data packs write it.
+pub(super) fn element(c: &Context, name: &str) -> Option<Json> {
+    match c.arg(name)? {
+        Value::Text(id) => Some(Json::String(id.clone())),
+        Value::Nbt(tag) => {
+            let mut element = to_json(tag);
+            full_ids(&mut element);
+            Some(element)
+        }
+        _ => None,
+    }
+}
+
+/// Gives the ids in a written element their namespace, which the codecs add and data packs as
+/// the game writes them have.
+fn full_ids(v: &mut Json) {
+    match v {
+        Json::Array(all) => all.iter_mut().for_each(full_ids),
+        Json::Object(m) => {
+            let kind = m.get("type").and_then(Json::as_str).map(|t| short(t).to_string()).unwrap_or_default();
+            for (key, v) in m.iter_mut() {
+                let names = match key.as_str() {
+                    "name" => matches!(kind.as_str(), "item" | "dynamic"),
+                    "value" => kind == "loot_table",
+                    "enchantment" | "attribute" | "random_sequence" => true,
+                    "item" => kind == "set_item",
+                    "id" => kind == "set_potion",
+                    _ => false,
+                };
+                match v {
+                    Json::String(id) if names && !id.starts_with('#') => *id = full_id(id),
+                    Json::Array(ids) if names => {
+                        ids.iter_mut().for_each(|id| if let Json::String(id) = id { *id = full_id(id) });
+                    }
+                    Json::Object(levels) if key == "enchantments" && kind == "set_enchantments" => {
+                        *levels = std::mem::take(levels).into_iter().map(|(id, v)| (full_id(&id), v)).collect();
+                    }
+                    v => full_ids(v),
+                }
+            }
+        }
+        _ => {}
+    }
 }
