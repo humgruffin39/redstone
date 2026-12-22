@@ -1,6 +1,7 @@
 //! Building machines by hand in the simulator: orders found, orders gone wrong.
 
-use rdk_bench::build::{Act, Options, Plan, Rehearsal, TroubleKind, by_layer, paste, plan, rehearse, replay};
+use rdk_bench::Op;
+use rdk_bench::build::{Act, Options, Plan, Rehearsal, TroubleKind, by_layer, ops, paste, plan, rehearse, replay};
 use rdk_core::data::GameData;
 use rdk_core::nbt::Nbt;
 use rdk_core::{Area, BlockState, Pos, StatePattern, Volume};
@@ -457,6 +458,8 @@ fn a_composter_is_filled_to_its_level() {
     ]);
     let (p, _) = builds(&v);
     assert!(p.text().contains("until it is at level 3"), "{}", p.text());
+    let sets = |o: &Op| matches!(o, Op::Set { state, .. } if state.contains("level=3"));
+    assert!(ops(&v, &p.steps, 20).iter().any(sets));
 }
 
 /// A cart on a rail holds it down, in the replay too.

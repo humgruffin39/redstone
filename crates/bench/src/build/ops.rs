@@ -32,6 +32,10 @@ pub fn ops(design: &Volume, steps: &[Step], pause: u32) -> Vec<Op> {
                 }
             }
             (Act::Pour { .. }, _) => out.push(Op::Set { at, state: s.makes.clone(), strict: false }),
+            // A composter holds no items, only how full it is.
+            (Act::Fill { .. }, _) if s.makes.contains("composter") => {
+                out.push(Op::Set { at, state: s.makes.clone(), strict: false });
+            }
             (Act::Fill { .. }, _) => {
                 for slot in design.block_entities.get(&at).map(slots_of).unwrap_or_default() {
                     out.push(Op::Insert { at, item: slot.item, count: Some(slot.count), slot: Some(slot.slot) });
