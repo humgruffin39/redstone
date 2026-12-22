@@ -350,3 +350,66 @@ pub(super) fn jukebox(m: &mut Map) {
         m.put("RecordItem", map([("id", s(format!("minecraft:{id}"))), ("Count", Nbt::Byte(1))]));
     }
 }
+
+/// The numeric ids whose states also hang on their neighbours
+/// (`ChunkPalettedStorageFix.MappingConstants.VIRTUAL`).
+const VIRTUAL: [usize; 42] = [
+    25, 26, 51, 53, 54, 55, 67, 85, 93, 94, 101, 102, 106, 107, 108, 109, 113, 114, 128, 132, 134, 135, 136, 139, 146,
+    156, 160, 163, 164, 180, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 199, 203,
+];
+
+/// Where a 1.12 volume holds such blocks.
+pub(super) fn neighbourly(v: &Volume) -> Vec<Pos> {
+    let id = |s: &BlockState| numeric_id(&s.name).is_some_and(|id| VIRTUAL.contains(&id));
+    let kinds: Vec<bool> = v.palette.iter().map(id).collect();
+    if !kinds.contains(&true) {
+        return Vec::new();
+    }
+    v.area.iter().zip(&v.blocks).filter(|(_, i)| kinds[**i as usize]).map(|(p, _)| p).collect()
+}
+
+/// `LeavesFix`: leaves get their distance from the nearest log, and `persistent` for `decayable`.
+/// The game measures within a chunk and lets the borders update; here the volume is one piece.
+pub(super) fn leaves(v: &mut Volume) {
+    let log = |s: &BlockState| {
+        let n = s.short_name();
+        let kind = n.strip_prefix("stripped_").unwrap_or(n);
+        // The bark blocks are called wood by now.
+        ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak"]
+            .iter()
+            .any(|t| kind.strip_prefix(t).is_some_and(|k| k == "_log" || (k == "_wood" && kind == n)))
+    };
+    let leaf = |s: &BlockState| s.get("decayable").is_some();
+    if !v.palette.iter().any(leaf) {
+        return;
+    }
+    let mut far: Vec<Pos> = Vec::new();
+    let mut near: Vec<Pos> = Vec::new();
+    for p in v.area.iter() {
+        let s = v.get(p);
+        if log(s) {
+            near.push(p);
+        } else if leaf(s) {
+            far.push(p);
+        }
+    }
+    for p in far {
+        let s = v.get(p);
+        let persistent = if s.get("decayable") == Some("false") { "true" } else { "false" };
+        let new = BlockState::new(&s.name).with("persistent", persistent).with("distance", "7");
+        v.set(p, new);
+    }
+    for distance in 1..7 {
+        for p in std::mem::take(&mut near) {
+            for d in rdk_core::Dir::ALL {
+                let n = p.offset(d);
+                let Some(s) = v.try_get(n) else { continue };
+                if s.get("persistent").is_some() && s.get("distance") == Some("7") {
+                    let new = s.clone().with("distance", &distance.to_string());
+                    v.set(n, new);
+                    near.push(n);
+                }
+            }
+        }
+    }
+}

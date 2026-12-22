@@ -152,6 +152,7 @@ mod solid;
 mod signal;
 mod sponge;
 mod settings;
+mod settle;
 mod slot_access;
 mod still;
 mod survive;

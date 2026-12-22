@@ -59,11 +59,20 @@ type Step = (i32, &'static Fix);
 /// Applies fixers to something in a saved tree and to what is inside it.
 type Walk<T> = fn(&mut T, &[&'static Fix]);
 
-/// Upgrades a schematic to the version RDK plays, and says what it could not make out.
+/// What an upgrade has to say about a schematic.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Upgraded {
+    pub notes: Vec<String>,
+    /// Blocks from before 1.13 whose states also hang on their neighbours, which the game settles
+    /// once the blocks are in a world: the simulator's `settle_flattened`.
+    pub flattened: Vec<Pos>,
+}
+
+/// Upgrades a schematic to the version RDK plays.
 ///
 /// A file from a newer version is an error: nothing converts it back.
-pub fn upgrade(s: &mut Schematic) -> Result<Vec<String>> {
-    let mut notes = Vec::new();
+pub fn upgrade(s: &mut Schematic) -> Result<Upgraded> {
+    let mut out = Upgraded::default();
     let mut from = s.data_version;
     if from > DATA_VERSION {
         bail!(
@@ -72,14 +81,17 @@ pub fn upgrade(s: &mut Schematic) -> Result<Vec<String>> {
     }
     if from <= 0 {
         from = undated(&s.volume);
-        notes.push(format!("the file does not say which version saved it; it was read as data version {from}"));
+        out.notes.push(format!("the file does not say which version saved it; it was read as data version {from}"));
     }
     if from == DATA_VERSION {
-        return Ok(notes);
+        return Ok(out);
+    }
+    if from * 10 < REPAIR {
+        out.flattened = flatten::neighbourly(&s.volume);
     }
     upgrade_volume(&mut s.volume, from);
     s.data_version = DATA_VERSION;
-    Ok(notes)
+    Ok(out)
 }
 
 /// The version of a file that does not say: `StructureTemplateManager` takes such files for 1.8
@@ -110,6 +122,9 @@ fn upgrade_volume(v: &mut Volume, from: i32) {
         blocks(v, &after, false);
     } else {
         blocks(v, &steps, from >= crate::LOWERCASE_STATE_KEYS);
+    }
+    if from < 1496 {
+        flatten::leaves(v);
     }
     if from < 1624 {
         later::trapped_chests(v);
@@ -705,6 +720,33 @@ mod tests {
             &entity("{id:\"minecraft:item_frame\",Facing:1b,TileX:1,TileY:2,TileZ:3}", 1343),
             "{id:\"minecraft:item_frame\",Facing:4b,block_pos:[I;1,2,3]}",
         );
+    }
+
+    #[test]
+    fn leaves_measure_their_way_to_a_log() {
+        let leaves = "minecraft:leaves[check_decay=true,decayable=true,variant=oak]";
+        let kept = "minecraft:leaves[check_decay=false,decayable=false,variant=oak]";
+        assert_eq!(
+            upgraded(&["minecraft:log[axis=y,variant=oak]", leaves, kept, "stone", leaves], 1343)[1..],
+            [
+                "minecraft:oak_leaves[distance=1,persistent=false]",
+                "minecraft:oak_leaves[distance=2,persistent=true]",
+                "minecraft:stone",
+                "minecraft:oak_leaves[distance=7,persistent=false]",
+            ]
+        );
+    }
+
+    #[test]
+    fn blocks_that_join_their_neighbours_are_left_to_the_world() {
+        let state = "minecraft:fence[east=false,north=false,south=false,west=false]";
+        let mut s = Schematic {
+            volume: volume(&["minecraft:dirt", state]),
+            name: String::new(),
+            author: String::new(),
+            data_version: 1343,
+        };
+        assert_eq!(upgrade(&mut s).unwrap().flattened, [Pos::new(0, 1, 0)]);
     }
 
     #[test]
