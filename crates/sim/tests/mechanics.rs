@@ -364,6 +364,47 @@ fn a_piston_traces_back_to_the_lever_that_moved_it() {
     });
 }
 
+/// Sand dug out from under falls, and the change where it lands goes back through the entity.
+#[test]
+fn causes_follow_a_falling_block_and_a_random_tick() {
+    use rdk_core::Area;
+    use rdk_sim::Via;
+    let mut t = T::new(Wires::Vanilla);
+    t.sim.trace_causes(true);
+    t.sim.watch(vec![Area::new(Pos::new(-2, 0, -2), Pos::new(8, 9, 2))]);
+    t.put((0, 4, 0), "stone");
+    t.put((0, 5, 0), "sand");
+    t.sim.mine(Pos::new(0, 4, 0));
+    t.sim.run(40);
+    let changes = t.sim.take_changes();
+    let h = t.sim.history(&changes);
+    assert_eq!(h.changes.len(), changes.len());
+    let landed = h.changes.iter().rfind(|c| c.to == "sand").expect("the sand lands");
+    let chain = h.why_changed(landed.pos, None).unwrap();
+    let vias: Vec<Via> = chain.iter().map(|s| s.via).collect();
+    assert_eq!(chain[1].what, "tick of the entity falling_block", "{chain:?}");
+    assert_eq!(vias[1], Via::Entity, "{chain:?}");
+    assert!(chain.iter().any(|s| s.what == "scheduled tick of sand"), "{chain:?}");
+    let first = chain.last().unwrap();
+    assert_eq!((first.via, first.pos), (Via::Action, Pos::new(0, 4, 0)), "{chain:?}");
+    assert_eq!(rdk_sim::split(&h, &h), None);
+    // With the first step let go of, what is left still belongs to the same changes.
+    t.sim.forget_causes(t.sim.causes_kept() - 1);
+    let left = t.sim.history(&changes);
+    assert_eq!(left.why_changed(landed.pos, None).unwrap(), chain[..chain.len() - 1]);
+
+    // A lit ore goes out at a random tick, which starts the chain.
+    let mut t = T::with(rdk_sim::Rules { random_tick_speed: 400, ..T::new(Wires::Vanilla).sim.rules().clone() });
+    t.sim.trace_causes(true);
+    t.put((4, 1, 0), "redstone_ore[lit=true]");
+    t.sim.run(100);
+    let chain = t.sim.why_changed(Pos::new(4, 1, 0), None).expect("the ore goes out");
+    let text = rdk_sim::describe(&chain);
+    assert_eq!((chain.len(), chain[1].via), (2, Via::Random), "{text}");
+    assert_eq!(chain[1].what, "random tick of redstone_ore");
+    assert!(!text.contains("an action"), "{text}");
+}
+
 #[test]
 fn causes_let_go_are_not_taken_for_later_ones() {
     let mut t = T::new(Wires::Vanilla);

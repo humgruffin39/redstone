@@ -5,10 +5,11 @@
 use crate::{Phase, Sim};
 use rdk_core::Pos;
 use rdk_core::data::StateId;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use std::fmt;
 
 /// How a step was reached from the one before it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Via {
     /// A player's action, or the setup before the run: the start of a chain.
@@ -27,33 +28,97 @@ pub enum Via {
     BlockEntity,
     /// The tick of an entity the step before made.
     Entity,
+    /// A random tick: the start of a chain.
+    Random,
+    /// Rain, snow or cold on a random column: the start of a chain.
+    Weather,
+    /// Something a player did, told apart from [`Via::Action`] only by the real game.
+    Player,
+    /// A command or function the step before ran, or one sent from outside, told apart from
+    /// [`Via::Action`] and [`Via::Direct`] only by the real game.
+    Command,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// What a step was, written the same way for the simulator and the real game.
+#[derive(Clone, Copy, Debug)]
+pub enum Happening<'a> {
+    Change {
+        from: &'a str,
+        to: &'a str,
+    },
+    Tick {
+        block: &'a str,
+    },
+    FluidTick,
+    Event {
+        block: &'a str,
+        a: i32,
+        b: i32,
+    },
+    BlockEntityTick,
+    EntityTick {
+        kind: &'a str,
+    },
+    RandomTick {
+        block: &'a str,
+    },
+    Weather,
+    /// What a player did, such as `breaks the block`.
+    Player {
+        did: &'a str,
+    },
+    /// A command with its slash, or `function` and its name.
+    Command {
+        text: &'a str,
+    },
+}
+
+impl fmt::Display for Happening<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let short = |s: &'_ str| s.trim_start_matches("minecraft:").to_string();
+        match *self {
+            Happening::Change { from, to } => write!(f, "{} -> {}", short(from), short(to)),
+            Happening::Tick { block } => write!(f, "scheduled tick of {}", short(block)),
+            Happening::FluidTick => write!(f, "fluid tick"),
+            Happening::Event { block, a, b } => write!(f, "block event {a} {b} of {}", short(block)),
+            Happening::BlockEntityTick => write!(f, "block entity tick"),
+            Happening::EntityTick { kind } => write!(f, "tick of the entity {}", short(kind)),
+            Happening::RandomTick { block } => write!(f, "random tick of {}", short(block)),
+            Happening::Weather => write!(f, "weather"),
+            Happening::Player { did } => write!(f, "a player {did}"),
+            Happening::Command { text } => write!(f, "{text}"),
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum What {
     Changed { from: StateId, to: StateId },
     Ticked { block: u32 },
     FluidTicked,
     Event { block: u32, a: i32, b: i32 },
-    EntityTicked,
+    BlockEntityTicked,
+    EntityTicked { kind: Box<str> },
+    RandomTicked { block: u32 },
+    Weather,
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct Node {
-    parent: Option<u32>,
+    pub(crate) parent: Option<u32>,
     via: Via,
     after: Option<Via>,
     tick: u64,
     phase: Phase,
-    pos: Pos,
-    what: What,
+    pub(crate) pos: Pos,
+    pub(crate) what: What,
 }
 
 /// The current cause: the step that work now being done belongs to, and how new work links to it.
 pub(crate) type Ctx = (Option<u32>, Via);
 
 /// One step in a chain of causes.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Step {
     pub tick: u64,
     pub phase: Phase,
@@ -65,6 +130,13 @@ pub struct Step {
     /// For a tick, event or block entity: how the next step reached the block that queued it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub after: Option<Via>,
+}
+
+impl fmt::Display for Step {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let p = self.pos;
+        write!(f, "tick {} {} at {} {} {}: {}", self.tick, self.phase.name(), p.x, p.y, p.z, self.what)
+    }
 }
 
 impl Sim {
@@ -130,19 +202,36 @@ impl Sim {
         let mut at = Some(id);
         while let Some(i) = at.filter(|_| out.len() < max) {
             let Some(n) = i.checked_sub(self.forgotten).and_then(|i| self.nodes.get(i as usize)) else { break };
-            let name = |s: StateId| self.p.data.name(s).trim_start_matches("minecraft:").to_string();
-            let block = |b: u32| self.p.data.blocks[b as usize].id.trim_start_matches("minecraft:").to_string();
-            let what = match n.what {
-                What::Changed { from, to } => format!("{} -> {}", name(from), name(to)),
-                What::Ticked { block: b } => format!("scheduled tick of {}", block(b)),
-                What::FluidTicked => "fluid tick".to_string(),
-                What::Event { block: b, a, b: c } => format!("block event {a} {c} of {}", block(b)),
-                What::EntityTicked => "block entity tick".to_string(),
-            };
-            out.push(Step { tick: n.tick, phase: n.phase, pos: n.pos, what, via: n.via, after: n.after });
+            out.push(self.step(n));
             at = n.parent;
         }
         out
+    }
+
+    /// A recorded step, in words.
+    pub(crate) fn step(&self, n: &Node) -> Step {
+        let block = |b: u32| self.p.data.blocks[b as usize].id.as_str();
+        let what = match &n.what {
+            What::Changed { from, to } => {
+                Happening::Change { from: self.p.data.name(*from), to: self.p.data.name(*to) }
+            }
+            What::Ticked { block: b } => Happening::Tick { block: block(*b) },
+            What::FluidTicked => Happening::FluidTick,
+            What::Event { block: of, a, b } => Happening::Event { block: block(*of), a: *a, b: *b },
+            What::BlockEntityTicked => Happening::BlockEntityTick,
+            What::EntityTicked { kind } => Happening::EntityTick { kind },
+            What::RandomTicked { block: b } => Happening::RandomTick { block: block(*b) },
+            What::Weather => Happening::Weather,
+        };
+        Step { tick: n.tick, phase: n.phase, pos: n.pos, what: what.to_string(), via: n.via, after: n.after }
+    }
+
+    /// Runs `f` as the work of a step nothing led to, such as a random tick.
+    pub(crate) fn as_start(&mut self, via: Via, pos: Pos, what: What, f: impl FnOnce(&mut Sim)) {
+        let id = self.node(None, via, pos, what);
+        let saved = self.enter((id, if id.is_some() { Via::Direct } else { Via::Action }));
+        f(self);
+        self.ctx = saved;
     }
 
     /// Why the block at `pos` last changed, at or before game tick `tick` (any time if `None`).
@@ -158,8 +247,7 @@ impl Sim {
 pub fn describe(chain: &[Step]) -> String {
     let mut out = String::new();
     for (i, s) in chain.iter().enumerate() {
-        let p = s.pos;
-        out.push_str(&format!("tick {} {} at {} {} {}: {}", s.tick, s.phase.name(), p.x, p.y, p.z, s.what));
+        out.push_str(&s.to_string());
         if i + 1 < chain.len() {
             let on = match s.after {
                 Some(Via::Neighbor) => " on a neighbour update from",
@@ -175,10 +263,15 @@ pub fn describe(chain: &[Step]) -> String {
                 Via::Queued => format!(", queued{on}"),
                 Via::BlockEntity => format!(", a block entity made{on}"),
                 Via::Entity => format!(", an entity made{on}"),
+                Via::Random | Via::Weather => String::new(),
+                Via::Player => format!(", done{on}"),
+                Via::Command => format!(", run{on}"),
             };
             out.push_str(&how);
         } else if s.via == Via::Action {
             out.push_str(" (an action or the setup)");
+        } else if !matches!(s.via, Via::Random | Via::Weather | Via::Player | Via::Command) {
+            out.push_str(" (what led to it is not recorded)");
         }
         out.push('\n');
     }

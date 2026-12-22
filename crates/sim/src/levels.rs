@@ -195,6 +195,7 @@ impl Sim {
         swap(&mut self.structures, &mut o.structures);
         swap(&mut self.maps, &mut o.maps);
         swap(&mut self.nodes, &mut o.nodes);
+        swap(&mut self.forgotten, &mut o.forgotten);
         swap(&mut self.ctx, &mut o.ctx);
         swap(&mut self.tracing, &mut o.tracing);
         swap(&mut self.level_order, &mut o.level_order);

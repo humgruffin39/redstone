@@ -8,6 +8,7 @@
 
 use crate::Sim;
 use crate::blocks::P;
+use crate::causes::{Via, What};
 use crate::level::flag;
 use crate::vibration::{Context, GameEvent};
 use rdk_core::data::StateId;
@@ -52,7 +53,8 @@ impl Sim {
                 if self.random.next_int(48) == 0 {
                     // RANDOM: `this.getBlockRandomPos(minX, 0, minZ, 15)` (`randValue`).
                     let (x, y, z) = self.tick_positions.next(min_x, 0, min_z, 15);
-                    self.tick_precipitation(Pos::new(x, y, z));
+                    let pos = Pos::new(x, y, z);
+                    self.as_start(Via::Weather, pos, What::Weather, |sim| sim.tick_precipitation(pos));
                 }
             }
             if speed <= 0 {
@@ -73,11 +75,13 @@ impl Sim {
                     let s = self.get(pos);
                     if self.p.has_flag(s, rdk_core::data::flags::RANDOM_TICKS) {
                         self.count_ticker(crate::meter::Work::RandomTick, pos, s);
-                        self.random_tick(s, pos);
+                        let what = What::RandomTicked { block: self.block(s) };
+                        self.as_start(Via::Random, pos, what, |sim| sim.random_tick(s, pos));
                     }
                     // Then the fluid of the state found: only lava ticks at random.
                     if self.fluid(s).is_some_and(|f| f.kind == crate::fluids::FluidKind::Lava) {
-                        self.fluid_random_tick(s, pos);
+                        let what = What::RandomTicked { block: self.block(s) };
+                        self.as_start(Via::Random, pos, what, |sim| sim.fluid_random_tick(s, pos));
                     }
                 }
             }

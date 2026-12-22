@@ -682,7 +682,7 @@ impl Sim {
                 && self.border.contains_block(p)
             {
                 let cause = self.bes.get(p).map_or((None, Via::Action), |b| b.cause);
-                let id = self.queued_node(cause, Via::BlockEntity, p, What::EntityTicked);
+                let id = self.queued_node(cause, Via::BlockEntity, p, What::BlockEntityTicked);
                 let saved = self.enter((id, Via::Direct));
                 self.tick_block_entity(p);
                 self.ctx = saved;

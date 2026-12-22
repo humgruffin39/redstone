@@ -1702,7 +1702,12 @@ impl Sim {
             }
             let cause = self.entities[i].cause;
             let pos = self.entities[i].block_pos();
-            let id = self.queued_node(cause, Via::Entity, pos, What::EntityTicked);
+            let id = if self.tracing {
+                let kind = self.entity_type_id(i).into_boxed_str();
+                self.queued_node(cause, Via::Entity, pos, What::EntityTicked { kind })
+            } else {
+                None
+            };
             let saved = self.enter((id, Via::Direct));
             self.common_tick(i);
             self.tick_one(i);

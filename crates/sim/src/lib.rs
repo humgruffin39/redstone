@@ -21,6 +21,7 @@ mod brush;
 mod burn;
 pub mod blocks;
 mod causes;
+mod history;
 mod chance;
 mod chunks;
 mod command;
@@ -109,7 +110,7 @@ mod spawn_rules;
 mod trial_spawner;
 mod vault;
 pub use commands::{CommandError, ErrorKind};
-pub use causes::{Step, Via, describe};
+pub use causes::{Happening, Step, Via, describe};
 pub use chunks::TicketType;
 pub use entity::{Entity, EntityKind};
 pub use attached::{Attached, AttachedKind, PAINTING_VARIANTS, painting_size};
@@ -126,6 +127,7 @@ pub use restart::{Forgotten, Restart};
 pub use random::LegacyRandom;
 pub use projectile::{ArrowState, Deflection, Pickup, Throwable};
 pub use fishing::Hook;
+pub use history::{Elsewhere, History, Linked, Made, Side, Split, split};
 pub use levels::Levels;
 pub use shot::{Bullet, Trident};
 pub use still::{Cloud, Shown};
@@ -167,14 +169,14 @@ pub mod world;
 use blocks::{Kind, Props};
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{Area, Pos};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use ticks::Ticks;
 use world::{Entities, Fx};
 
 /// Which part of a game tick a change happened in, named as the real-mode trace names it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Phase {
     Action,
