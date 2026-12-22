@@ -482,9 +482,10 @@ fn a_bundle_s_sounds_draw_their_pitch() {
 fn an_empty_book_on_a_lectern_gives_one_pulse() {
     for button in [1, 2] {
         let mut sim = sim();
-        put(&mut sim, AT, "lectern[has_book=true]");
-        let book = r#"{Book:{id:"minecraft:writable_book",count:1,components:{"minecraft:writable_book_content":{pages:[]}}},Page:0}"#;
-        sim.load_block_entity(AT, from_snbt(book).unwrap());
+        put(&mut sim, AT, "lectern[has_book=false]");
+        // `setBook` leaves the page at 0, where loading would clamp it.
+        let book = sim.held("writable_book");
+        assert!(sim.use_item_on(AT, &book, rdk_core::Dir::Up, [0.5, 2.0, 0.5], rdk_core::Dir::North));
         let p = sim.add_player([1.5, 1.0, 1.5], &PlayerOptions::default());
         assert!(sim.player_open_container(p, AT));
         for want in ["true", "false"] {
@@ -507,4 +508,23 @@ fn a_dead_player_s_cursor_drops() {
     assert!(thrown(&sim).is_empty());
     sim.run(20);
     assert_eq!(thrown(&sim), [5]);
+}
+
+/// `LecternBlockEntity.loadAdditional` clamps the page of a book without pages to -1, where
+/// `setPage` leaves it, so turning gives no pulse; a book just put down starts at 0.
+#[test]
+fn a_loaded_book_without_pages_gives_no_pulse() {
+    let mut sim = sim();
+    put(&mut sim, AT, "lectern[has_book=true]");
+    let p = sim.add_player([1.5, 1.0, 1.5], &PlayerOptions::default());
+    for page in ["", ",Page:0", ",Page:3"] {
+        let tag = format!(r#"{{Book:{{id:"minecraft:writable_book",count:1}}{page}}}"#);
+        sim.load_block_entity(AT, from_snbt(&tag).unwrap());
+        assert!(sim.player_open_container(p, AT));
+        for button in [2, 1, 100] {
+            sim.player_menu_button(p, button);
+            assert_eq!(sim.data().get(sim.get(AT), "powered"), Some("false"), "{page} {button}");
+        }
+        sim.player_close_container(p);
+    }
 }

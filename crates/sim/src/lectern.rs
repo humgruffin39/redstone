@@ -44,6 +44,14 @@ impl Sim {
         }
     }
 
+    /// `loadAdditional`: `Mth.clamp(page, 0, pageCount - 1)`, which is -1 without pages.
+    pub(crate) fn lectern_loaded(&mut self, pos: Pos) {
+        if self.lectern_book(pos).is_some() {
+            let page = self.lectern_page(pos).min(self.lectern_page_count(pos) - 1);
+            self.set_be_tag(pos, "Page", Some(Nbt::Int(page)));
+        }
+    }
+
     /// `LecternBlock.placeBook`: `setBook`, then `resetBookState`.
     pub(crate) fn lectern_place_book(&mut self, pos: Pos, s: StateId, book: &Stack, by: Option<Source>) {
         self.set_be_tag(pos, "Book", Some(stack_to_nbt(&Stack { count: 1, ..book.clone() })));

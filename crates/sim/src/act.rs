@@ -126,6 +126,9 @@ impl Sim {
             be.data = data;
             be.nbt = Some(tag);
         }
+        if self.p.info(self.get(pos)).is_a("LecternBlock") {
+            self.lectern_loaded(pos);
+        }
     }
 
     /// An item stack as the game saves it: `{id, count, components}`, or the older `Count`.
