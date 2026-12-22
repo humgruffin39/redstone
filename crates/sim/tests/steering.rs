@@ -160,3 +160,25 @@ fn a_steered_pig_is_hurt_by_the_fall_its_client_reports() {
     assert_eq!((y, t.pos(pig)[1]), (11.0, 1.0));
     assert_eq!(t.sim.living_by_id(pig).unwrap().health, 3.0);
 }
+
+/// `LivingEntity.maxUpStep`: with a player steering it a pig steps over a whole block in one
+/// move, though not over two.
+#[test]
+fn a_steered_pig_steps_over_a_whole_block() {
+    for (high, crosses) in [(1, true), (2, false)] {
+        let mut t = T::new();
+        for x in -3..4 {
+            for y in 1..=high {
+                t.put((x, y, 2), "stone");
+            }
+        }
+        let pig = t.mob("pig", [0.5, 1.0, 0.5], false);
+        assert!(t.sim.saddle_pig(pig));
+        let p = t.player([0.5, 1.0, 0.5], Some("carrot_on_a_stick"));
+        assert!(t.sim.start_riding(p, pig));
+        t.sim.run(1);
+        assert!(t.sim.move_vehicle(p, [0.5, 1.0, 0.5], 0.0, 0.0, true));
+        assert_eq!(t.sim.move_vehicle(p, [0.5, 1.0, 4.5], 0.0, 0.0, true), crosses, "{high} high");
+        assert_eq!(t.pos(pig)[2], if crosses { 4.5 } else { 0.5 });
+    }
+}
