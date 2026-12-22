@@ -19,7 +19,7 @@ use rdk_bench::{FLOW_MARGIN, NOON, TIME_PERIOD, event_of, events_of};
 use rdk_core::data::GameData;
 use rdk_core::{Area, Dir, Pos, StatePattern};
 use rdk_real::{CauseRecord, Ended};
-use rdk_sim::{Dimension, MobOptions, Rules, Sim};
+use rdk_sim::{Dimension, MobOptions, Rules, Sim, Wires};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -197,6 +197,8 @@ impl Case {
                 _ => bail!("the simulator does not know the experiment {e}"),
             }
         }
+        // `Rules::unmodelled` knows only the experiments of the game data, not those of a case.
+        let mixed = rules.redstone_experiments && rules.wires == Wires::AlternateCurrent;
         let mut sim = Sim::new(data, rules);
         if let Some(seed) = seed {
             sim.seed(seed);
@@ -259,8 +261,11 @@ impl Case {
             gaps: Vec::new(),
         });
         let events = changes.into_iter().map(|c| event_of(sim.data(), &c, ORIGIN)).collect();
-        let notes =
+        let mut notes: Vec<String> =
             sim.take_notes().into_iter().map(|n| format!("{} at {:?}: {}", n.block, n.pos - ORIGIN, n.what)).collect();
+        if mixed {
+            notes.push("the redstone experiment is on with Alternate Current".to_string());
+        }
         Ok(Run { events, notes, issues, why, start, causes })
     }
 
@@ -455,6 +460,22 @@ mod tests {
                 "steps": [{ "do": "wait", "ticks": 30 }]
             }));
             assert_eq!(changes(&c, "daylight_detector").first().map(|c| c.0), Some(tick), "from {game_time}");
+        }
+    }
+
+    #[test]
+    fn a_case_notes_an_experiment_that_alternate_current_does_not_follow() {
+        let path = rdk_real::home().join(".rdk/instances/josanism/game.json");
+        let mut data = GameData::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
+        data.mods.push(("alternate-current".into(), "1".into()));
+        let data = Arc::new(data);
+        for (experiments, noted) in [(vec!["redstone_experiments"], true), (vec![], false)] {
+            let c = case(json!({
+                "name": "mixed", "profile": "josanism", "experiments": experiments,
+                "setup": [[0, 0, 0, "stone"]], "steps": [{ "do": "wait", "ticks": 1 }]
+            }));
+            let notes = c.run_sim(data.clone()).unwrap().notes;
+            assert_eq!(notes.iter().any(|n| n.contains("Alternate Current")), noted, "{notes:?}");
         }
     }
 
