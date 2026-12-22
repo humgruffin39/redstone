@@ -120,7 +120,7 @@ impl Sim {
 
     /// `isEntityCollidingWithAnythingNew`: whether a shape is in its way at `to` that was not
     /// where it stood.
-    fn collides_with_anything_new(&self, v: usize, old: Aabb, to: V) -> bool {
+    pub(crate) fn collides_with_anything_new(&self, v: usize, old: Aabb, to: V) -> bool {
         let new = deflated(moved(self.entities[v].aabb(), minus(to, self.entities[v].pos)));
         let old_in = deflated(old);
         let mut ctx = self.coll_ctx(v);

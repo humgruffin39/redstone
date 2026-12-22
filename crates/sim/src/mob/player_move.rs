@@ -3,15 +3,9 @@
 //! reports, and works out the fall from it.
 
 use crate::Sim;
-use crate::entity::Aabb;
 
 /// What gravity adds to the speed of a client that stands still, `0.08 * 0.98`.
 const REST: f64 = -0.0784000015258789;
-
-fn deflate(b: &Aabb) -> Aabb {
-    let by = 1.0e-5f32 as f64;
-    std::array::from_fn(|k| if k < 3 { b[k] + by } else { b[k] - by })
-}
 
 impl Sim {
     /// Moves player `uid` to `at` in one step of its client, which says whether it is
@@ -47,7 +41,7 @@ impl Sim {
         let wrong = dx * dx + dz * dz > 0.0625 && !free;
         let ctx = self.coll_ctx(i);
         let went = self.entities[i].no_physics
-            || (!wrong || !self.no_collision(&old_box, &ctx)) && !self.collides_with_new(i, &old_box, at);
+            || (!wrong || !self.no_collision(&old_box, &ctx)) && !self.collides_with_anything_new(i, old_box, at);
         let end = if went { at } else { start };
         self.set_entity_pos(i, end);
         // `setOnGroundWithMovement`, then `doCheckFallDamage`. A step taken back falls nothing.
@@ -75,19 +69,6 @@ impl Sim {
             self.try_reset_impulse(i);
         }
         true
-    }
-
-    /// `isEntityCollidingWithAnythingNew`: something at `at` that was not in the way before.
-    fn collides_with_new(&self, i: usize, old: &Aabb, at: [f64; 3]) -> bool {
-        let e = &self.entities[i];
-        let b = e.aabb();
-        let there = deflate(&std::array::from_fn(|k| b[k] + at[k % 3] - e.pos[k % 3]));
-        let ctx = self.coll_ctx(i);
-        let old = deflate(old);
-        self.colliders(&there, &ctx)
-            .into_iter()
-            .chain(self.entity_colliders(Some(i), &there))
-            .any(|c| !crate::entity::intersects(&c, &old))
     }
 
     /// Whether a client that stays where it is stands on something: gravity pulls it down and it

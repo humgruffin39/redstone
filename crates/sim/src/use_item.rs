@@ -191,8 +191,8 @@ impl Sim {
                 UseResult::Success
             }
             "map" => {
-                self.note(here, format!("using {id} in the air is not copied"));
-                UseResult::Pass
+                let player = self.entities[i].uid;
+                self.use_empty_map(player, hand).into()
             }
             _ => self.item_use_components(i, hand, held),
         }
