@@ -330,6 +330,10 @@ impl MobKind for Goat {
         sim.mob_finalize_spawn(i, reason);
     }
 
+    fn leaves_boat_when_grown(&self) -> bool {
+        false
+    }
+
     fn age_boundary_reached(&self, sim: &mut Sim, i: usize) {
         set_attack_for_age(sim, i);
     }

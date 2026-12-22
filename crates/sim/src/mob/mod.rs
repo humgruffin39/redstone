@@ -815,6 +815,17 @@ pub trait MobKind: Debug + Sync {
         (2.04f64).sqrt() - 0.6f32 as f64
     }
 
+    /// Whether what [`MobKind::dims`] gives now is `EntityDimensions.fixed`, which the `scale`
+    /// attribute does not change (a warden digging).
+    fn dims_fixed(&self, _m: &MobState) -> bool {
+        false
+    }
+
+    /// `LivingEntity.sanitizeScale`.
+    fn sanitize_scale(&self, scale: f32) -> f32 {
+        scale
+    }
+
     /// The factor `getDefaultDimensions` scales an adult's size by (a salmon's size, a
     /// pufferfish's puff), read from the mob's own state.
     fn dims_scale(&self, _m: &MobState) -> f32 {
@@ -886,7 +897,7 @@ pub trait MobKind: Debug + Sync {
     }
 
     /// `makeBoundingBox(position)`, for a type whose box is not its size around its feet.
-    fn make_box(&self, _m: &MobState, _at: [f64; 3]) -> Option<crate::entity::Aabb> {
+    fn make_box(&self, _m: &MobState, _scale: f32, _at: [f64; 3]) -> Option<crate::entity::Aabb> {
         None
     }
 
@@ -1125,6 +1136,12 @@ pub trait MobKind: Debug + Sync {
 
     /// `ageBoundaryReached`: a baby grows up or an adult becomes a baby.
     fn age_boundary_reached(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// Whether the type's `ageBoundaryReached` runs `AgeableMob`'s (a goat's and a hoglin's do
+    /// not), by which it gets off a boat it has grown too wide for.
+    fn leaves_boat_when_grown(&self) -> bool {
+        true
+    }
 
     /// `isPushedByFluid`: false for a type the currents do not move.
     fn pushed_by_fluid(&self, _sim: &Sim, _i: usize) -> bool {

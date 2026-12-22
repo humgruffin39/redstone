@@ -21,6 +21,7 @@ use crate::vibration::{Context, GameEvent, Source};
 use crate::world::Stack;
 use rdk_core::Pos;
 use rdk_core::data::flags;
+use rdk_core::nbt::Nbt;
 use std::any::Any;
 
 const SITTING: u8 = 1;
@@ -146,6 +147,23 @@ fn food_effects(item: &str) -> Option<(f32, &'static [Effect])> {
     })
 }
 
+/// `SuspiciousStewEffects` of a stew: each effect's id and duration, 160 unless given.
+fn stew_effects(st: &Stack) -> Vec<(String, i32)> {
+    let Some(Nbt::List(list)) = crate::loot::component(st, "minecraft:suspicious_stew_effects") else {
+        return Vec::new();
+    };
+    let entry = |n: &Nbt| {
+        let Nbt::Compound(m) = n else { return None };
+        let Some(Nbt::String(id)) = m.get("id") else { return None };
+        let duration = match m.get("duration") {
+            Some(Nbt::Int(n)) => *n,
+            _ => 160,
+        };
+        Some((format!("minecraft:{}", id.trim_start_matches("minecraft:")), duration))
+    };
+    list.iter().filter_map(entry).collect()
+}
+
 impl Sim {
     /// `Fox.clearStates`.
     fn fox_clear_states(&mut self, i: usize) {
@@ -253,9 +271,21 @@ impl Sim {
                 }
             }
         }
-        if st.item == "minecraft:chorus_fruit" {
-            let p = self.entities[i].block_pos();
-            self.note(p, "a fox eating chorus fruit would teleport, which is not copied");
+        match st.item.as_str() {
+            "minecraft:chorus_fruit" => {
+                self.consume_teleport_randomly(i);
+            }
+            // `RemoveStatusEffectsConsumeEffect(POISON)`.
+            "minecraft:honey_bottle" => {
+                self.living_remove_effect(i, "minecraft:poison");
+            }
+            // `SuspiciousStewEffects.onConsume`.
+            "minecraft:suspicious_stew" => {
+                for (id, duration) in stew_effects(&st) {
+                    self.add_effect(uid, &id, duration, 0);
+                }
+            }
+            _ => {}
         }
         self.entity_event(i, GameEvent::Eat, None);
         let remainder = match st.item.trim_start_matches("minecraft:") {

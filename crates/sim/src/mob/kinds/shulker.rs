@@ -201,7 +201,7 @@ impl Sim {
             return false;
         }
         let at = [p.x as f64 + 0.5, p.y as f64, p.z as f64 + 0.5];
-        let b = progress_aabb(1.0, opposite, 1.0, at);
+        let b = progress_aabb(self.living_scale(i), opposite, 1.0, at);
         let d = 1.0e-6;
         let b = [b[0] + d, b[1] + d, b[2] + d, b[3] - d, b[4] - d, b[5] - d];
         self.no_collision(&b, &ctx)
@@ -318,12 +318,13 @@ impl Sim {
         let phys = physical_peek(s.current_peek);
         let phys_old = physical_peek(s.current_peek_o);
         let dir = s.attach.opposite();
-        let push = phys - phys_old;
+        let scale = self.living_scale(i);
+        let push = (phys - phys_old) * scale;
         if push <= 0.0 {
             return;
         }
         let at = self.entities[i].pos;
-        let area = progress_delta_aabb(1.0, dir, phys_old, phys, at);
+        let area = progress_delta_aabb(scale, dir, phys_old, phys, at);
         let me = self.entities[i].uid;
         let my_vehicle = self.entities[i].vehicle;
         let mut found = self.entities_in(&area, |e| e.uid != me && (my_vehicle.is_none() || e.vehicle != my_vehicle));
@@ -485,9 +486,14 @@ impl MobKind for Shulker {
     }
 
     /// `Shulker.makeBoundingBox`: out of its face as far as it is open.
-    fn make_box(&self, m: &MobState, at: [f64; 3]) -> Option<Aabb> {
+    fn make_box(&self, m: &MobState, scale: f32, at: [f64; 3]) -> Option<Aabb> {
         let s = ext_of(m)?;
-        Some(progress_aabb(1.0, s.attach.opposite(), physical_peek(s.current_peek), at))
+        Some(progress_aabb(scale, s.attach.opposite(), physical_peek(s.current_peek), at))
+    }
+
+    /// `Shulker.sanitizeScale`: at most 3.
+    fn sanitize_scale(&self, scale: f32) -> f32 {
+        scale.min(3.0)
     }
 
     fn accepts_push(&self) -> bool {

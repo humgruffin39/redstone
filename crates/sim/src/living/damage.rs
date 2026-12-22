@@ -235,8 +235,7 @@ impl Sim {
             self.living_mut(i).last_damage_by = src.causing;
             // `MobEffectInstance.onMobHurt`: only `infested` does anything.
             if self.living(i).has_effect("minecraft:infested") {
-                let p = self.entities[i].block_pos();
-                self.note(p, "an infested entity may let out silverfish when hurt, which the simulator does not copy");
+                self.infested_mob_hurt(i);
             }
         }
         success

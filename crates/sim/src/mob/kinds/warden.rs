@@ -1084,6 +1084,11 @@ impl MobKind for Warden {
         if digging_or_emerging_state(m) { (base.0, 1.0, 0.85) } else { base }
     }
 
+    /// Those of digging and emerging are `EntityDimensions.fixed`.
+    fn dims_fixed(&self, m: &MobState) -> bool {
+        digging_or_emerging_state(m)
+    }
+
     /// Its `VibrationUser`: within 16.
     fn vibration_radius(&self) -> Option<i32> {
         Some(16)

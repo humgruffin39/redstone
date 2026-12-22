@@ -206,6 +206,8 @@ pub struct Living {
     pub silent: bool,
     /// The type's dimensions, attachments and tags.
     pub(crate) info: &'static TypeInfo,
+    /// `getScale` as of the last `refreshDimensions`.
+    pub(crate) scale: f32,
     pub armor_stand: Option<ArmorStandState>,
     pub mannequin: Option<MannequinState>,
     /// What a `Mob` keeps: see the module documentation.
@@ -339,6 +341,7 @@ impl Living {
             invulnerable: false,
             silent: false,
             info,
+            scale: 1.0,
             armor_stand: is("ArmorStand").then(ArmorStandState::default),
             mannequin: is("Mannequin").then(MannequinState::default),
             mob: is("Mob").then(|| {
@@ -407,69 +410,59 @@ impl Living {
         self.absorption = v.clamp(0.0, self.max_absorption());
     }
 
-    /// The dimensions now: a marker is nothing, a small armor stand half the size, and a dying
-    /// mannequin a small box (`Avatar.POSES`).
+    /// `getDimensions(getPose())`: width and height.
     pub(crate) fn size(&self) -> (f32, f32) {
+        let (w, h, _) = self.dimensions();
+        (w, h)
+    }
+
+    /// `getEyeHeight`.
+    pub(crate) fn eye_height(&self) -> f32 {
+        self.dimensions().2
+    }
+
+    /// `LivingEntity.getDimensions(pose)`: `getDefaultDimensions(pose).scale(getScale())`, which
+    /// leaves fixed dimensions alone. Width, height and eye height.
+    fn dimensions(&self) -> (f32, f32, f32) {
+        let ((w, h, eye), fixed) = self.default_dimensions();
+        if fixed { (w, h, eye) } else { (w * self.scale, h * self.scale, eye * self.scale) }
+    }
+
+    /// `getDefaultDimensions(pose)`, and whether they are `EntityDimensions.fixed`: a marker is
+    /// nothing, a small armor stand half the size, and a dying mannequin a small box
+    /// (`Avatar.POSES`).
+    fn default_dimensions(&self) -> ((f32, f32, f32), bool) {
+        let info = self.info;
         if let Some(a) = &self.armor_stand {
             if a.marker {
-                return (0.0, 0.0);
+                return ((0.0, 0.0, 0.0), true);
             }
             if a.small {
                 // `getDimensions().scale(0.5F)`.
-                return (self.info.width * 0.5, self.info.height * 0.5);
+                return ((info.width * 0.5, info.height * 0.5, 0.9875), false);
             }
-        }
-        if self.mannequin.is_some() && self.dead {
-            return (0.2, 0.2);
         }
         // `Pose.SLEEPING`: `SLEEPING_DIMENSIONS`.
         if self.sleeping.is_some() {
-            return (0.2, 0.2);
+            return ((0.2, 0.2, 0.2), true);
         }
-        if let Some((w, h, _)) = self.mob.as_ref().and_then(|m| m.dims_override) {
-            return (w, h);
+        if self.mannequin.is_some() && self.dead {
+            // `Pose.DYING` keeps `Avatar.DEFAULT_EYE_HEIGHT`.
+            return ((0.2, 0.2, info.eye_height), true);
         }
-        if let Some(m) = &self.mob {
-            if m.is_baby() {
-                // A type whose size changes otherwise changes the baby's too (a long jumping goat).
-                let (w, h, _) = m.kind.dims(m, m.baby_dims);
-                return (w, h);
-            }
-            // `getDefaultDimensions(pose)`, scaled by a type that scales its own (a salmon's size,
-            // a pufferfish's puff), then a type whose size changes otherwise.
+        let Some(m) = &self.mob else { return ((info.width, info.height, info.eye_height), false) };
+        if let Some(d) = m.dims_override {
+            return (d, false);
+        }
+        let base = if m.is_baby() {
+            // A type whose size changes otherwise changes the baby's too (a long jumping goat).
+            m.baby_dims
+        } else {
+            // Scaled by a type that scales its own (a salmon's size, a pufferfish's puff).
             let s = m.kind.dims_scale(m);
-            let base = (self.info.width * s, self.info.height * s, self.info.eye_height * s);
-            let (w, h, _) = m.kind.dims(m, base);
-            return (w, h);
-        }
-        (self.info.width, self.info.height)
-    }
-
-    pub(crate) fn eye_height(&self) -> f32 {
-        if let Some(a) = &self.armor_stand {
-            if a.marker {
-                return 0.0;
-            }
-            if a.small {
-                return 0.9875;
-            }
-        }
-        if self.sleeping.is_some() {
-            return 0.2;
-        }
-        if let Some((_, _, e)) = self.mob.as_ref().and_then(|m| m.dims_override) {
-            return e;
-        }
-        if let Some(m) = &self.mob {
-            if m.is_baby() {
-                return m.kind.dims(m, m.baby_dims).2;
-            }
-            let s = m.kind.dims_scale(m);
-            let base = (self.info.width * s, self.info.height * s, self.info.eye_height * s);
-            return m.kind.dims(m, base).2;
-        }
-        // A dying mannequin keeps `Avatar.DEFAULT_EYE_HEIGHT`.
-        self.info.eye_height
+            (info.width * s, info.height * s, info.eye_height * s)
+        };
+        (m.kind.dims(m, base), m.kind.dims_fixed(m))
     }
 }
 

@@ -382,7 +382,7 @@ impl Sim {
                         } else {
                             1.0
                         };
-                        (s, l.size().1 as f64)
+                        (s * l.scale as f64, l.size().1 as f64)
                     }
                     _ => (1.0, e.size().1 as f64),
                 };
@@ -405,7 +405,8 @@ impl Sim {
         let points = type_info(&id).map_or(&[][..], |t| t.vehicle);
         let scale = match &self.entities[p].kind {
             EntityKind::Living(l) if l.is_marker() => 0.0,
-            EntityKind::Living(l) if l.is_baby() && l.armor_stand.is_some() => 0.5,
+            EntityKind::Living(l) if l.is_baby() && l.armor_stand.is_some() => 0.5 * l.scale as f64,
+            EntityKind::Living(l) => l.scale as f64,
             _ => 1.0,
         };
         let raw = points.first().map_or([0.0; 3], |q| [q[0] * scale, q[1] * scale, q[2] * scale]);

@@ -98,11 +98,13 @@ impl Sim {
     /// `WitherBoss.getHeadX`, `getHeadY` and `getHeadZ`.
     fn wither_head(&self, i: usize, head: usize) -> [f64; 3] {
         let p = self.entities[i].pos;
+        let scale = self.living_scale(i);
         if head == 0 {
-            return [p[0], p[1] + 3.0f32 as f64, p[2]];
+            return [p[0], p[1] + (3.0f32 * scale) as f64, p[2]];
         }
         let angle = (self.living(i).y_body_rot + (180 * (head as i32 - 1)) as f32) * (std::f32::consts::PI / 180.0);
-        [p[0] + angle.cos() as f64 * 1.3, p[1] + 2.2f32 as f64, p[2] + angle.sin() as f64 * 1.3]
+        let s = scale as f64;
+        [p[0] + angle.cos() as f64 * 1.3 * s, p[1] + (2.2f32 * scale) as f64, p[2] + angle.sin() as f64 * 1.3 * s]
     }
 
     /// `WitherBoss.performRangedAttack(head, x, y, z, dangerous)`: a wither skull from the head

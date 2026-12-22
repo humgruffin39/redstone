@@ -431,6 +431,7 @@ impl Sim {
     pub(crate) fn refresh_dirty_attributes(&mut self, i: usize) {
         let l = self.living_mut(i);
         let dirty = std::mem::take(&mut l.attributes.dirty);
+        let mut rescale = false;
         for id in dirty {
             match id {
                 "minecraft:max_health" => {
@@ -446,13 +447,23 @@ impl Sim {
                     }
                 }
                 "minecraft:scale" => {
-                    let p = self.entities[i].block_pos();
-                    self.note(p, "a living entity's scale changes its size, which the simulator does not copy");
-                    return;
+                    rescale = true;
                 }
                 _ => {}
             }
         }
+        if rescale {
+            let old = self.entities[i].size();
+            self.living_mut(i).scale = self.living_scale(i);
+            crate::mob::kinds::fish::refresh_dimensions(self, i, old);
+        }
+    }
+
+    /// `LivingEntity.getScale`: the `scale` attribute, kept in bounds by some types
+    /// (`sanitizeScale`).
+    pub(crate) fn living_scale(&self, i: usize) -> f32 {
+        let scale = self.living(i).attributes.value("minecraft:scale") as f32;
+        if self.is_mob(i) { self.mob_kind(i).sanitize_scale(scale) } else { scale }
     }
 }
 
@@ -490,6 +501,39 @@ impl Sim {
         }
         // `activeEffects.clear()`, with no `onEffectsRemoved`.
         self.living_mut(i).effects.clear();
+    }
+
+    /// `InfestedMobEffect.onMobHurt`: a tenth of the hits let one or two silverfish out of the
+    /// middle of its height, flung the way it looks, turned by up to a quarter either way.
+    pub(crate) fn infested_mob_hurt(&mut self, i: usize) {
+        let p = self.entities[i].block_pos();
+        self.chance(p, "whether a hurt infested entity lets out silverfish is drawn by chance");
+        // RANDOM: `mob.getRandom().nextFloat() <= this.chanceToSpawn`.
+        if self.entities[i].random.next_float() > 0.1 {
+            return;
+        }
+        // RANDOM: `Mth.randomBetweenInclusive(random, 1, 2)`.
+        let n = self.entities[i].random.next_int(2) + 1;
+        let [x, y, z] = self.entities[i].pos;
+        let at = [x, y + self.entities[i].size().1 as f64 / 2.0, z];
+        for _ in 0..n {
+            let opts = crate::mob::MobOptions { reason: None, ..Default::default() };
+            let Some(uid) = self.summon_mob("minecraft:silverfish", at, &opts) else { continue };
+            let Some(j) = self.index_of(uid) else { continue };
+            // RANDOM: `Mth.randomBetween(random, -PI / 2, PI / 2)`.
+            let half = std::f32::consts::FRAC_PI_2;
+            let angle = self.entities[i].random.next_float() * (half - -half) + -half;
+            let v = self.look_angle(i).map(|v| v as f32 * 0.3f32);
+            let v = crate::joml::rotate_axis([v[0], v[1] * 1.5f32, v[2]], angle, 0.0, 1.0, 0.0);
+            // RANDOM: `level.getRandom().nextFloat() * 360.0F`, the yaw.
+            let yaw = self.random.next_float() * 360.0;
+            self.entities[j].vel = v.map(|v| v as f64);
+            let l = self.living_mut(j);
+            l.y_rot = yaw;
+            l.y_rot_o = yaw;
+            l.x_rot = 0.0;
+            l.x_rot_o = 0.0;
+        }
     }
 
     /// `WindChargedMobEffect.onMobRemoved`: a burst of 3 to 5 from the middle of its height, by

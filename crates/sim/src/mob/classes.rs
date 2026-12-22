@@ -108,7 +108,9 @@ impl Sim {
             super::kinds::fish::refresh_dimensions(self, i, size);
             // `ageBoundaryReached`: a grown mob too big for its boat gets off.
             let boat = self.entities[i].vehicle.and_then(|v| self.index_of(v));
+            let kind = self.mob_kind(i);
             if age >= 0
+                && kind.leaves_boat_when_grown()
                 && let Some(b) = boat
                 && matches!(self.entities[b].kind, EntityKind::Boat(_))
                 && self.entities[i].size().0 >= self.entities[b].size().0
@@ -116,7 +118,6 @@ impl Sim {
                 self.entity_stop_riding(i);
             }
             // The type's own `ageBoundaryReached`.
-            let kind = self.mob_kind(i);
             kind.age_boundary_reached(self, i);
         }
     }

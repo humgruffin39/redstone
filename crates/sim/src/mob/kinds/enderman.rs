@@ -153,7 +153,7 @@ impl Sim {
     /// `LivingEntity.randomTeleport`: down from the point to the first block entities may stand
     /// on (`#entities_can_teleport_to`), and there if it fits, out of liquid and away from the
     /// blocks it avoids, inside the world border. Every chunk is loaded.
-    fn random_teleport(&mut self, i: usize, at: [f64; 3], invalid: fn(&Sim, StateId) -> bool) -> bool {
+    pub(crate) fn random_teleport(&mut self, i: usize, at: [f64; 3], invalid: fn(&Sim, StateId) -> bool) -> bool {
         let mut y = at[1];
         let at = self.border.clamp(at);
         let mut pos = Pos::new(at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32);
@@ -185,17 +185,53 @@ impl Sim {
         if !self.find_blocks_in(lo, hi, |s| invalid(self, s)).is_empty() {
             return false;
         }
-        // `Enderman.canRandomlyTeleportTo`: not onto water.
+        // `Enderman.canRandomlyTeleportTo`: not onto water. Others go anywhere.
         let below = Pos::new(at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32).below();
         let bs = self.get(below);
-        if self.fluid(bs).is_some_and(|f| f.kind == crate::fluids::FluidKind::Water) {
+        let enderman = self.is_living(i) && self.living(i).id == "minecraft:enderman";
+        if enderman && self.fluid(bs).is_some_and(|f| f.kind == crate::fluids::FluidKind::Water) {
             return false;
         }
         // `teleportTo(x, y, z)`.
         self.set_entity_pos(i, at);
         self.entities[i].old_pos = at;
-        self.mob_nav_stop(i);
+        if self.is_mob(i) {
+            self.mob_nav_stop(i);
+        }
         true
+    }
+
+    /// What chorus fruit does to living entity `i`, for tests.
+    #[doc(hidden)]
+    pub fn eat_chorus_fruit(&mut self, i: usize) -> bool {
+        self.consume_teleport_randomly(i)
+    }
+
+    /// `TeleportRandomlyConsumeEffect.apply` with its default 16 blocks (`CHORUS_FRUIT`): up to
+    /// 16 tries at a place within 8 of it each way.
+    pub(crate) fn consume_teleport_randomly(&mut self, i: usize) -> bool {
+        let at = self.entities[i].block_pos();
+        self.chance(at, "where chorus fruit takes its eater is drawn by chance");
+        for _ in 0..16 {
+            let p = self.entities[i].pos;
+            let r = &mut self.entities[i].random;
+            // RANDOM: `(user.getRandom().nextDouble() - 0.5) * this.diameter` for x, y and z.
+            let x = p[0] + (r.next_double() - 0.5) * 16.0;
+            let y = p[1] + (r.next_double() - 0.5) * 16.0;
+            let z = p[2] + (r.next_double() - 0.5) * 16.0;
+            // `getMinY() + getLogicalHeight() - 1`.
+            let y = y.clamp(world::MIN_Y as f64, world::MAX_Y as f64);
+            self.entity_stop_riding(i);
+            let old = self.entities[i].pos;
+            let avoid = |sim: &Sim, s: StateId| sim.p.info(s).has_tag("minecraft:consumable_does_not_teleport_to");
+            if self.random_teleport(i, [x, y, z], avoid) {
+                let uid = self.entities[i].uid;
+                self.game_event(GameEvent::Teleport, old, Context::of(Some(Source::Entity(uid)), None));
+                self.entities[i].fall_distance = 0.0;
+                return true;
+            }
+        }
+        false
     }
 
     /// `Enderman.repeatedlyTryToTeleport`: up to 64 tries.

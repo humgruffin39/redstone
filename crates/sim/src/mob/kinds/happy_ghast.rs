@@ -349,6 +349,11 @@ impl MobKind for HappyGhast {
         Some((4.0 * BABY_SCALE, 4.0 * BABY_SCALE, 0.46875))
     }
 
+    /// `HappyGhast.sanitizeScale`: at most 1.
+    fn sanitize_scale(&self, scale: f32) -> f32 {
+        scale.min(1.0)
+    }
+
     fn age_boundary_reached(&self, sim: &mut Sim, i: usize) {
         let baby = sim.living(i).is_baby();
         sim.happy_ghast_setup(i, baby);

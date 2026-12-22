@@ -519,6 +519,10 @@ impl MobKind for Hoglin {
         Some((0.75, 0.85, 0.625))
     }
 
+    fn leaves_boat_when_grown(&self) -> bool {
+        false
+    }
+
     fn age_boundary_reached(&self, sim: &mut Sim, i: usize) {
         hoglin_set_attack_for_age(sim, i);
     }

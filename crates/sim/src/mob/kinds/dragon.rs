@@ -1463,6 +1463,11 @@ impl MobKind for EnderDragon {
         true
     }
 
+    /// `EnderDragon.sanitizeScale`: always 1.
+    fn sanitize_scale(&self, _scale: f32) -> f32 {
+        1.0
+    }
+
     fn takes_knockback(&self, sim: &Sim, i: usize) -> bool {
         !sim.dragon(i).phase.is_sitting()
     }

@@ -248,7 +248,7 @@ pub(crate) fn refresh_dimensions(sim: &mut Sim, i: usize, old: (f32, f32)) {
     let new = sim.entities[i].size();
     let e = &sim.entities[i];
     let small = new.0 <= 4.0 && new.1 <= 4.0;
-    if e.first_tick || e.no_physics || !small || !(new.0 > old.0 || new.1 > old.1) {
+    if e.first_tick || e.no_physics || !small || !(new.0 > old.0 || new.1 > old.1) || sim.is_player(i) {
         return;
     }
     fudge_position_after_size_change(sim, i, old);

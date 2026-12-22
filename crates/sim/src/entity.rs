@@ -319,7 +319,7 @@ impl Entity {
     pub(crate) fn box_at(&self, at: [f64; 3]) -> Aabb {
         if let EntityKind::Living(l) = &self.kind
             && let Some(m) = &l.mob
-            && let Some(b) = m.kind.make_box(m, at)
+            && let Some(b) = m.kind.make_box(m, l.scale, at)
         {
             return b;
         }

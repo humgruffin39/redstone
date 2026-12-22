@@ -324,8 +324,10 @@ impl MobKind for Armadillo {
     fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
         let brush = sim.living(player).item(hand).is_some_and(|s| s.item == "minecraft:brush" && s.count > 0);
         if brush && sim.armadillo_brush_off_scute(i) {
-            // `itemStack.hurtAndBreak(16, player, hand)`: players' items do not wear in the
-            // simulator.
+            // `itemStack.hurtAndBreak(16, player, hand)`.
+            if !sim.is_creative(player) {
+                sim.mob_hurt_equipment(player, hand, 16);
+            }
             return true;
         }
         if is_scared(sim, i) {
