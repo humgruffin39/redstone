@@ -82,6 +82,8 @@ pub struct PlayerState {
     pub(crate) gliding: Option<i32>,
     /// `ServerPlayer.respawnConfig`, set by a bed.
     pub respawn: Option<super::player_sleep::Respawn>,
+    /// `ServerPlayer.seenCredits`: whether it goes from the End to the overworld like anything else.
+    pub seen_credits: bool,
     /// Whether the server put it elsewhere this tick, which its client follows.
     pub(crate) teleported: bool,
     /// The statistic `time_since_rest`: ticks since it last slept or died.
@@ -224,6 +226,7 @@ impl Sim {
             spin_attack: None,
             gliding: None,
             respawn: None,
+            seen_credits: false,
             teleported: false,
             time_since_rest: 0,
             digging: Default::default(),
@@ -381,27 +384,39 @@ impl Sim {
         if std::mem::replace(&mut p.camera, camera) == camera {
             return;
         }
-        let at = camera.and_then(|u| self.index_of(u)).unwrap_or(i);
+        let seen = camera.and_then(|u| {
+            let level = self.level_of(u)?;
+            let pos = self.in_level(level, |s| s.index_of(u).map(|k| s.entities[k].pos)).flatten()?;
+            Some((level, pos))
+        });
+        let (level, pos) = seen.unwrap_or((self.dimension(), self.entities[i].pos));
         let to = Transition {
-            pos: self.entities[at].pos,
+            pos,
             y_rot: self.entity_y_rot(i),
             x_rot: self.entity_rot(i).1,
             keeps: [false; 3],
             keeps_y_rot: false,
             keeps_x_rot: false,
             keeps_delta: [false; 3],
+            turns_delta: false,
         };
-        self.teleport(i, &to, false);
+        self.teleport_to(i, level, &to, false);
     }
 
     /// `ServerPlayer.tick`: a spectator goes where its camera is, until that is gone or the
     /// player sneaks.
     fn follow_camera(&mut self, i: usize) {
         let Some(camera) = self.player_state(i).and_then(|p| p.camera) else { return };
-        let there = self.index_of(camera).filter(|&k| self.is_alive(k));
-        if let Some(k) = there {
-            let (y_rot, x_rot) = (self.entity_y_rot(k), self.entity_rot(k).1);
-            self.set_entity_pos(i, self.entities[k].pos);
+        let look = |s: &Sim, k: usize| s.is_alive(k).then(|| (s.entities[k].pos, s.entity_y_rot(k), s.entity_rot(k).1));
+        let there = match self.index_of(camera) {
+            Some(k) => look(self, k),
+            // Only a player is still the same entity in another level.
+            None => self.level_of(camera).and_then(|d| {
+                self.in_level(d, |s| s.index_of(camera).filter(|&k| s.is_player(k)).and_then(|k| look(s, k))).flatten()
+            }),
+        };
+        if let Some((pos, y_rot, x_rot)) = there {
+            self.set_entity_pos(i, pos);
             self.entities[i].old_pos = self.entities[i].pos;
             let l = self.living_mut(i);
             (l.y_rot, l.y_rot_o, l.x_rot, l.x_rot_o) = (y_rot, y_rot, x_rot.clamp(-90.0, 90.0), x_rot.clamp(-90.0, 90.0));

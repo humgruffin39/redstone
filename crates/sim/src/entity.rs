@@ -156,6 +156,8 @@ pub struct Entity {
     /// `portalCooldown` and `portalProcess`.
     pub(crate) portal_cooldown: i32,
     pub(crate) portal: Option<crate::portal::Process>,
+    /// The dimension it went to, once it has left this level for another (`CHANGED_DIMENSION`).
+    pub(crate) moved_to: Option<crate::Dimension>,
     /// `yRot` and `xRot` as they were set, but for what a living entity, a boat and a minecart keep
     /// themselves. Projectiles in flight turn with their movement.
     pub(crate) rot: [f32; 2],
@@ -644,6 +646,7 @@ impl Sim {
             portal_cooldown: 0,
             portal: None,
             used_portal: false,
+            moved_to: None,
             rot: [0.0; 2],
             target: None,
             vehicle: None,
@@ -663,6 +666,14 @@ impl Sim {
             section,
             arrived,
         });
+        self.entities.len() - 1
+    }
+
+    /// `addDuringTeleport` for an entity taken from another level; returns its index.
+    pub(crate) fn add_moved_entity(&mut self, mut e: Entity) -> usize {
+        e.section = section_of(e.pos);
+        e.arrived = self.next_arrival();
+        self.entities.push(e);
         self.entities.len() - 1
     }
 

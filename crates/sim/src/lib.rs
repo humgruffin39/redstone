@@ -160,6 +160,7 @@ mod tnt;
 mod vibration;
 pub mod ticks;
 mod time;
+mod travel;
 mod tree;
 mod treeparts;
 mod wire;

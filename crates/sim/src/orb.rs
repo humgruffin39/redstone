@@ -185,6 +185,19 @@ impl Sim {
         sy: f64,
         sz: f64,
     ) -> Option<[f64; 3]> {
+        self.free_position(&self.coll_ctx(i), allowed, preferred, sx, sy, sz)
+    }
+
+    /// [`Sim::find_free_position`] for what `ctx` tells of an entity.
+    pub(crate) fn free_position(
+        &self,
+        ctx: &CollCtx,
+        allowed: &Aabb,
+        preferred: [f64; 3],
+        sx: f64,
+        sy: f64,
+        sz: f64,
+    ) -> Option<[f64; 3]> {
         // `Shapes.create` makes nothing of a box thinner than `Shapes.EPSILON`.
         if (0..3).any(|k| allowed[k + 3] - allowed[k] < 1.0e-7) {
             return None;
@@ -192,11 +205,10 @@ impl Sim {
         let search =
             [allowed[0] - sx, allowed[1] - sy, allowed[2] - sz, allowed[3] + sx, allowed[4] + sy, allowed[5] + sz];
         let (hx, hy, hz) = (sx / 2.0, sy / 2.0, sz / 2.0);
-        let ctx = self.coll_ctx(i);
         let walls: Vec<Aabb> = self
-            .colliders_at(&search, &ctx)
+            .colliders_at(&search, ctx)
             .into_iter()
-            .filter(|(p, _)| self.border.contains_box(&self.block_bounds(*p, &ctx)))
+            .filter(|(p, _)| self.border.contains_box(&self.block_bounds(*p, ctx)))
             .map(|(_, b)| [b[0] - hx, b[1] - hy, b[2] - hz, b[3] + hx, b[4] + hy, b[5] + hz])
             .collect();
         let coords: Vec<Vec<f64>> = (0..3)

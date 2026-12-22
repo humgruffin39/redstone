@@ -1,8 +1,10 @@
 //! Nether portals, as `PortalShape`: the frame found around a spot, the portal blocks a fire lit
 //! inside an empty frame becomes, and a portal block going out when its frame is no longer whole.
 //! Also entities taking portals, as `Entity.setAsInsidePortal` and `handlePortal` with
-//! `PortalProcessor`, and end gateways, as `TheEndGatewayBlockEntity`. The simulator holds one
-//! dimension: an entity that goes to another leaves it, and [`Sim::take_departed`] tells where to.
+//! `PortalProcessor`, and end gateways, as `TheEndGatewayBlockEntity`. Among the
+//! levels of a server ([`levels`](crate::levels)) they come out in another: see
+//! [`travel`](crate::travel). An entity that goes to a dimension a [`Sim`] on its own does not hold
+//! leaves it, and [`Sim::take_departed`] tells where to.
 
 use crate::{Dimension, Sim};
 use crate::entity::EntityKind;
@@ -51,6 +53,8 @@ pub(crate) struct Transition {
     pub(crate) keeps_x_rot: bool,
     /// Which parts of the movement stay.
     pub(crate) keeps_delta: [bool; 3],
+    /// `ROTATE_DELTA`: whether the movement turns as the entity does.
+    pub(crate) turns_delta: bool,
 }
 
 impl Sim {
@@ -190,11 +194,16 @@ impl Sim {
     /// `Entity.canUsePortal(false)` and its overrides, including `ThrowableProjectile`,
     /// which can take a portal even while riding.
     pub(crate) fn can_use_portal(&self, i: usize) -> bool {
+        self.may_use_portal(i, false)
+    }
+
+    /// `Entity.canUsePortal(ignorePassenger)`.
+    pub(crate) fn may_use_portal(&self, i: usize, ignore_passenger: bool) -> bool {
         let e = &self.entities[i];
         match &e.kind {
             EntityKind::Thrown { .. } => true,
             EntityKind::FishingBobber(_) => false,
-            _ if e.vehicle.is_some() || !self.entity_is_alive(i) => false,
+            _ if e.vehicle.is_some() && !ignore_passenger || !self.entity_is_alive(i) => false,
             EntityKind::Living(l) => match l.id.as_str() {
                 "minecraft:ender_dragon" | "minecraft:wither" => false,
                 "minecraft:creaking" => !self.is_mob(i) || self.mob_kind(i).path_home(self, i).is_none(),
@@ -264,15 +273,16 @@ impl Sim {
         self.entities[i].portal.as_ref().is_some_and(|p| p.inside)
     }
 
-    /// `Entity.handlePortal`.
-    pub(crate) fn handle_portal(&mut self, i: usize) {
+    /// `Entity.handlePortal`. Returns the index the entity goes on with, which changes only for a
+    /// player that crossed to another level: see [`Sim::go_through_portal`].
+    pub(crate) fn handle_portal(&mut self, i: usize) -> usize {
         if self.entities[i].portal_cooldown > 0 {
             self.entities[i].portal_cooldown -= 1;
         }
-        let Some(process) = &self.entities[i].portal else { return };
+        let Some(process) = &self.entities[i].portal else { return i };
         let wait = self.portal_transition_time(i, process.portal);
         let allowed = self.can_use_portal(i);
-        let Some(p) = self.entities[i].portal.as_mut() else { return };
+        let Some(p) = self.entities[i].portal.as_mut() else { return i };
         // `PortalProcessor.processPortalTeleportation`.
         let go = if !p.inside {
             p.time = (p.time - 4).max(0);
@@ -288,10 +298,14 @@ impl Sim {
         if go {
             let (portal, entry) = (p.portal, p.entry);
             self.entities[i].portal_cooldown = self.dimension_changing_delay(i);
+            if portal != Portal::Gateway && self.has_other_levels() {
+                return self.go_through_portal(i, portal, entry);
+            }
             self.portal_destination(i, portal, entry);
         } else if p.time <= 0 {
             self.entities[i].portal = None;
         }
+        i
     }
 
     /// `Portal.getPortalDestination` and `teleportToPortalDestination`. A Nether portal joins the
@@ -339,8 +353,10 @@ impl Sim {
                     keeps_y_rot: true,
                     keeps_x_rot: true,
                     keeps_delta: [!pearl; 3],
+                    turns_delta: !pearl,
                 };
                 self.teleport(i, &to, false);
+                self.place_portal_ticket(self.entities[i].block_pos());
             }
         }
     }
@@ -391,6 +407,9 @@ impl Sim {
         let (uid, tick) = (self.entities[i].uid, self.ran);
         let end = Dimension::TheEnd;
         let here = self.dimension() == end;
+        if let Some(to) = self.entities[i].moved_to {
+            return here || to == end;
+        }
         self.departed.iter().rev().any(|d| d.uid == uid && d.tick == tick && (here || d.to == end))
     }
 
@@ -399,10 +418,10 @@ impl Sim {
         std::mem::take(&mut self.departed)
     }
 
-    /// `EndPortalBlock.entityInside`: a player in the End, who is taken not to have seen the
-    /// credits, sees them and is gone (`ServerPlayer.showEndCredits`).
+    /// `EndPortalBlock.entityInside`: a player in the End who has not seen the credits
+    /// ([`PlayerState::seen_credits`](crate::PlayerState)) sees them and is gone (`ServerPlayer.showEndCredits`).
     pub(crate) fn end_portal_shows_credits(&mut self, i: usize) -> bool {
-        if self.dimension() != Dimension::TheEnd || !self.is_player(i) {
+        if self.dimension() != Dimension::TheEnd || !self.player_state(i).is_some_and(|p| !p.seen_credits) {
             return false;
         }
         let at = self.entities[i].block_pos();
@@ -478,40 +497,50 @@ impl Sim {
         let riders = if self.is_player(i) { Vec::new() } else { self.entities[i].passengers.clone() };
         for uid in riders {
             let Some(p) = self.index_of(uid) else { continue };
-            // `calculatePassengerTransition`.
-            let seat = Transition {
-                pos: std::array::from_fn(|k| to.pos[k] + if to.keeps[k] { 0.0 } else { self.entities[p].pos[k] - pos[k] }),
-                y_rot: to.y_rot + if to.keeps_y_rot { 0.0 } else { self.entity_y_rot(p) - yaw },
-                x_rot: to.x_rot + if to.keeps_x_rot { 0.0 } else { self.entity_rot(p).1 - pitch },
-                ..*to
-            };
+            let seat = self.passenger_transition(i, p, to);
             self.teleport(p, &seat, true);
         }
-        // `teleportSetPosition` with `PositionMoveRotation.calculateAbsolute`.
-        let at = std::array::from_fn(|k| if to.keeps[k] { pos[k] + to.pos[k] } else { 0.0 + to.pos[k] });
-        if matches!(self.entities[i].kind, EntityKind::Attached(_)) {
-            self.attached_set_pos(i, at);
-        } else {
-            self.set_entity_pos(i, at);
-        }
-        let y_rot = if to.keeps_y_rot { yaw + to.y_rot } else { to.y_rot };
-        let x_rot = if to.keeps_x_rot { pitch + to.x_rot } else { to.x_rot };
-        self.turn_with_head(i, y_rot, x_rot.clamp(-90.0, 90.0));
+        let from = crate::travel::Stance { pos, vel: self.entities[i].vel, y_rot: yaw, x_rot: pitch };
+        self.set_stance(i, &from, to);
         let e = &mut self.entities[i];
-        e.old_pos = e.pos;
-        for k in 0..3 {
-            if !to.keeps_delta[k] {
-                e.vel[k] = 0.0;
-            }
-        }
-        // Movement starts at the new place, not through the intervening blocks.
-        e.moves.clear();
         // `PrimedTnt.teleport` and `ItemEntity.teleport` each act after the move.
         match &e.kind {
             EntityKind::PrimedTnt { .. } => e.used_portal = true,
             EntityKind::Item { .. } => self.merge_with_neighbours(i),
             _ => {}
         }
+    }
+
+    /// `Entity.calculatePassengerTransition` for `p`, which rides `v` or just did.
+    pub(crate) fn passenger_transition(&self, v: usize, p: usize, to: &Transition) -> Transition {
+        let (at, seat) = (self.entities[v].pos, self.entities[p].pos);
+        let ((yaw, pitch), (y_rot, x_rot)) =
+            ((self.entity_y_rot(v), self.entity_rot(v).1), (self.entity_y_rot(p), self.entity_rot(p).1));
+        Transition {
+            pos: std::array::from_fn(|k| to.pos[k] + if to.keeps[k] { 0.0 } else { seat[k] - at[k] }),
+            y_rot: to.y_rot + if to.keeps_y_rot { 0.0 } else { y_rot - yaw },
+            x_rot: to.x_rot + if to.keeps_x_rot { 0.0 } else { x_rot - pitch },
+            ..*to
+        }
+    }
+
+    /// `Entity.teleportSetPosition` with `PositionMoveRotation.calculateAbsolute`, for an entity
+    /// that stood as `from` tells.
+    pub(crate) fn set_stance(&mut self, i: usize, from: &crate::travel::Stance, to: &Transition) {
+        let at = std::array::from_fn(|k| if to.keeps[k] { from.pos[k] + to.pos[k] } else { 0.0 + to.pos[k] });
+        if matches!(self.entities[i].kind, EntityKind::Attached(_)) {
+            self.attached_set_pos(i, at);
+        } else {
+            self.set_entity_pos(i, at);
+        }
+        let y_rot = if to.keeps_y_rot { from.y_rot + to.y_rot } else { to.y_rot };
+        let x_rot = if to.keeps_x_rot { from.x_rot + to.x_rot } else { to.x_rot }.clamp(-90.0, 90.0);
+        self.turn_with_head(i, y_rot, x_rot);
+        let e = &mut self.entities[i];
+        e.old_pos = e.pos;
+        e.vel = crate::travel::turned_delta(from, to, y_rot, x_rot);
+        // Movement starts at the new place, not through the intervening blocks.
+        e.moves.clear();
     }
 
     /// `setYRot`, `setYHeadRot`, `setXRot` and `setOldRot`: the body does not turn.

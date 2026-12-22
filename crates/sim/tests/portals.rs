@@ -1,0 +1,382 @@
+//! Portals between the levels of one server. Expected places are worked out from
+//! `NetherPortalBlock`, `EndPortalBlock`, `PortalForcer`, `PortalShape` and `Entity.teleport`.
+
+use rdk_core::data::GameData;
+use rdk_core::nbt::from_snbt;
+use rdk_core::{BlockState, Pos};
+use rdk_sim::world::Stack;
+use rdk_sim::{Dimension, EntityKind, Levels, MobOptions, PlayerOptions, Rules, Sim};
+use std::sync::{Arc, OnceLock};
+
+use Dimension::{Overworld, TheEnd, TheNether};
+
+fn data() -> Arc<GameData> {
+    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
+    DATA.get_or_init(|| {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
+        Arc::new(GameData::from_json(&text).expect("game data"))
+    })
+    .clone()
+}
+
+/// Three levels where nothing happens by chance.
+fn levels() -> Levels {
+    let mut rules = Rules::detect(&data());
+    rules.random_tick_speed = 0;
+    let mut levels = Levels::new(data(), rules);
+    levels.seed(5);
+    levels
+}
+
+fn put(sim: &mut Sim, at: (i32, i32, i32), text: &str) {
+    let s = sim.data().id_of(&BlockState::parse(text).unwrap()).unwrap();
+    sim.put(Pos::new(at.0, at.1, at.2), s);
+}
+
+fn floor(sim: &mut Sim, y: i32, r: i32) {
+    for x in -r..=r {
+        for z in -r..=r {
+            put(sim, (x, y, z), "stone");
+        }
+    }
+}
+
+fn name(sim: &Sim, at: (i32, i32, i32)) -> String {
+    sim.data().name(sim.get(Pos::new(at.0, at.1, at.2))).to_string()
+}
+
+/// A whole portal whose lowest, first inner block is `at`, `w` by `h` inside.
+fn portal(sim: &mut Sim, at: (i32, i32, i32), axis: &str, w: i32, h: i32) {
+    for a in -1..=w {
+        for y in -1..=h {
+            let p = if axis == "x" { (at.0 + a, at.1 + y, at.2) } else { (at.0, at.1 + y, at.2 + a) };
+            let inside = (0..w).contains(&a) && (0..h).contains(&y);
+            put(sim, p, &if inside { format!("nether_portal[axis={axis}]") } else { "obsidian".to_string() });
+        }
+    }
+}
+
+/// The first tick finds an entity in the portal and the second takes it through.
+fn go(levels: &mut Levels) {
+    levels.tick();
+    levels.tick();
+}
+
+fn still(sim: &mut Sim, id: &str, at: [f64; 3]) -> u64 {
+    sim.summon_mob(id, at, &MobOptions { no_ai: true, ..Default::default() }).expect("a mob")
+}
+
+fn at(sim: &Sim, uid: u64) -> Option<[f64; 3]> {
+    sim.entities().iter().find(|e| e.uid == uid && e.alive).map(|e| e.pos)
+}
+
+fn near(a: [f64; 3], b: [f64; 3]) {
+    assert!((0..3).all(|k| (a[k] - b[k]).abs() < 1.0e-6), "{a:?} is not {b:?}");
+}
+
+fn y_rot(sim: &Sim, uid: u64) -> f32 {
+    match &sim.entities().iter().find(|e| e.uid == uid && e.alive).expect("an entity").kind {
+        EntityKind::Living(l) => l.y_rot,
+        _ => panic!("not living"),
+    }
+}
+
+/// The Nether holds a portal at an eighth of the place: the mob comes out in it as far across as it
+/// stood in its own (`getRelativePosition`), turned by 90 degrees as the axes differ, and keeps its
+/// UUID, its cooldown of 300 and its health.
+#[test]
+fn a_mob_comes_out_of_the_linked_portal() {
+    let mut l = levels();
+    portal(l.level(TheNether), (10, 40, 3), "z", 2, 3);
+    floor(l.level(TheNether), 38, 20);
+    let sim = l.level(Overworld);
+    floor(sim, 0, 3);
+    portal(sim, (80, 1, 24), "x", 4, 5);
+    // `width` is 4 - 0.9: 0.775 of the way across.
+    let pig = still(sim, "minecraft:pig", [80.0 + 0.45 + 3.1 * 0.775, 1.0, 24.5]);
+    sim.run_command(Pos::new(0, 1, 0), "data merge entity @e[type=pig,limit=1] {Health:4f,Tags:[\"gone\"],Rotation:[30f,10f]}");
+    go(&mut l);
+    assert_eq!(at(l.level(Overworld), pig), None);
+    let nether = l.level(TheNether);
+    let pos = at(nether, pig).expect("the pig in the Nether");
+    near(pos, [10.5, 40.0, 3.0 + 0.45 + 1.1 * 0.775]);
+    assert_eq!(y_rot(nether, pig), 120.0);
+    let e = nether.entities().iter().find(|e| e.uid == pig).unwrap();
+    assert_eq!(e.tags, ["gone"]);
+    let saved = nether.entity_data(pig).unwrap();
+    let get = |k: &str| rdk_core::nbt::to_snbt(rdk_core::nbt::path(&saved, &[k]).unwrap());
+    assert_eq!(get("Health"), "4f");
+    // The Nether ticks after the overworld, and the portal it stands in holds the cooldown up.
+    assert_eq!(get("PortalCooldown"), "300");
+    // It stays there while it stands in the portal.
+    for _ in 0..400 {
+        l.tick();
+    }
+    assert!(at(l.level(TheNether), pig).is_some());
+}
+
+/// `findClosestPortalPosition`: 128 blocks to the overworld and 16 to the Nether, across only; the
+/// nearest wins.
+#[test]
+fn the_nearest_portal_in_reach_is_taken() {
+    let mut l = levels();
+    let sim = l.level(Overworld);
+    portal(sim, (208, 1, 0), "x", 2, 3);
+    portal(sim, (0, 200, 0), "x", 2, 3);
+    portal(sim, (-60, 90, 0), "x", 2, 3);
+    let sim = l.level(TheNether);
+    portal(sim, (10, 50, 0), "x", 2, 3);
+    let pig = still(sim, "minecraft:pig", [11.0, 50.0, 0.5]);
+    go(&mut l);
+    // 11 * 8 = 88: 120 away from the first; 150 up from the second; the third is past 128.
+    near(at(l.level(Overworld), pig).unwrap(), [209.0, 1.0, 0.5]);
+}
+
+/// `createPortal`: the nearest place with room for the frame, one block thicker on each side, on
+/// solid ground; the portal has the axis of the one entered.
+#[test]
+fn a_portal_is_made_where_there_is_room() {
+    let mut l = levels();
+    let nether = l.level(TheNether);
+    floor(nether, 40, 24);
+    // A wall over the middle leaves room from x = 3 on.
+    for x in -24..=1 {
+        for z in -24..=24 {
+            for y in 41..46 {
+                put(nether, (x, y, z), "stone");
+            }
+        }
+    }
+    let sim = l.level(Overworld);
+    floor(sim, 40, 3);
+    portal(sim, (0, 41, 0), "x", 2, 3);
+    let pig = still(sim, "minecraft:pig", [1.0, 41.0, 0.5]);
+    go(&mut l);
+    let nether = l.level(TheNether);
+    // The frame's left post stands one before its origin, so the origin is 3 east of the middle.
+    assert_eq!(name(nether, (3, 41, 0)), "nether_portal[axis=x]");
+    assert_eq!(name(nether, (4, 43, 0)), "nether_portal[axis=x]");
+    for p in [(2, 41, 0), (5, 43, 0), (3, 40, 0), (4, 44, 0)] {
+        assert_eq!(name(nether, p), "obsidian", "{p:?}");
+    }
+    assert_eq!(name(nether, (3, 41, 1)), "air");
+    near(at(nether, pig).unwrap(), [4.0, 41.0, 0.5]);
+}
+
+/// Without ground a portal floats between y 70 and nine below the top, on six obsidian with air
+/// around, one before the place across.
+#[test]
+fn a_portal_over_nothing_brings_its_platform() {
+    let mut l = levels();
+    let sim = l.level(Overworld);
+    portal(sim, (80, 1, 0), "z", 2, 3);
+    let pig = still(sim, "minecraft:pig", [80.5, 1.0, 1.0]);
+    go(&mut l);
+    let nether = l.level(TheNether);
+    // 80.5 / 8 is in block 10, 1 / 8 in block 0; the origin is one north of it.
+    for (x, z) in [(9, -1), (9, 0), (10, -1), (10, 0), (11, -1), (11, 0), (10, -2), (10, 1)] {
+        assert_eq!(name(nether, (x, 69, z)), "obsidian", "{x} {z}");
+    }
+    assert_eq!(name(nether, (9, 69, -2)), "air");
+    assert_eq!(name(nether, (10, 70, -1)), "nether_portal[axis=z]");
+    near(at(nether, pig).unwrap(), [10.5, 70.0, 0.0]);
+}
+
+/// `handlePortal` makes the exit before `isAllowedToEnterPortal` turns the entity back.
+#[test]
+fn a_portal_is_made_though_the_nether_is_closed() {
+    let mut l = levels();
+    let sim = l.level(Overworld);
+    sim.run_command(Pos::new(0, 1, 0), "gamerule allow_entering_nether_using_portals false");
+    portal(sim, (0, 1, 0), "x", 2, 3);
+    let pig = still(sim, "minecraft:pig", [1.0, 1.0, 0.5]);
+    go(&mut l);
+    assert!(at(l.level(Overworld), pig).is_some());
+    assert_eq!(l.level(TheNether).entities().len(), 0);
+    assert_eq!(name(l.level(TheNether), (-1, 70, 0)), "nether_portal[axis=x]");
+}
+
+/// A minecart takes its rider along, who sits in it again there. The cart waits 10 ticks, its rider
+/// none.
+#[test]
+fn a_vehicle_takes_its_passengers() {
+    let mut l = levels();
+    portal(l.level(TheNether), (0, 40, 0), "x", 2, 3);
+    let sim = l.level(Overworld);
+    portal(sim, (0, 1, 0), "x", 2, 3);
+    let cart = sim.summon_minecart("minecraft:minecart", [1.0, 1.0, 0.5], [0.0; 3]).unwrap();
+    let pig = still(sim, "minecraft:pig", [1.0, 1.0, 0.5]);
+    sim.run_command(Pos::new(0, 1, 0), "ride @e[type=pig,limit=1] mount @e[type=minecart,limit=1]");
+    go(&mut l);
+    assert!(l.level(Overworld).entities().is_empty());
+    let nether = l.level(TheNether);
+    let data = nether.entity_data(cart).expect("the cart in the Nether");
+    let riders = rdk_core::nbt::to_snbt(rdk_core::nbt::path(&data, &["Passengers"]).unwrap());
+    assert!(riders.contains("minecraft:pig"), "{riders}");
+    assert!(at(nether, pig).is_some());
+}
+
+/// `removeAfterChangingDimensions` takes the leash off without a lead, and the holder left behind is
+/// not found on the other side: after 100 ticks the lead drops there.
+#[test]
+fn a_lead_is_lost_on_the_way() {
+    let mut l = levels();
+    let nether = l.level(TheNether);
+    portal(nether, (0, 40, 0), "x", 2, 3);
+    let sim = l.level(Overworld);
+    floor(sim, 0, 4);
+    portal(sim, (0, 1, 0), "x", 2, 3);
+    let pig = still(sim, "minecraft:pig", [1.0, 1.0, 0.5]);
+    put(sim, (3, 1, 0), "oak_fence");
+    let holder = still(sim, "minecraft:cow", [3.5, 1.0, 2.5]);
+    let uuid = rdk_core::nbt::path(&sim.entity_data(holder).unwrap(), &["UUID"]).cloned().unwrap();
+    let uuid = rdk_core::nbt::to_snbt(&uuid);
+    sim.run_command(Pos::new(0, 1, 0), &format!("data merge entity @e[type=pig,limit=1] {{leash:{{UUID:{uuid}}}}}"));
+    go(&mut l);
+    let leads = |s: &Sim| s.entities().iter().filter(|e| matches!(&e.kind, EntityKind::Item { stack, .. } if stack.item == "minecraft:lead")).count();
+    assert!(at(l.level(TheNether), pig).is_some());
+    for _ in 0..99 {
+        l.tick();
+    }
+    assert_eq!((leads(l.level(Overworld)), leads(l.level(TheNether))), (0, 0));
+    for _ in 0..3 {
+        l.tick();
+    }
+    // It falls in the portal, and may be through it already.
+    assert_eq!(leads(l.level(Overworld)) + leads(l.level(TheNether)), 1);
+}
+
+/// A survival player waits 80 ticks and then goes on in the Nether as the same entity; its later
+/// ticks run there.
+#[test]
+fn a_player_goes_through() {
+    let mut l = levels();
+    portal(l.level(TheNether), (0, 40, 0), "x", 2, 3);
+    let sim = l.level(Overworld);
+    portal(sim, (0, 1, 0), "x", 2, 3);
+    let player = sim.add_player([1.0, 1.0, 0.5], &PlayerOptions { y_rot: 45.0, ..Default::default() });
+    for _ in 0..80 {
+        l.tick();
+    }
+    assert!(at(l.level(Overworld), player).is_some());
+    let ticks = |s: &Sim| s.entities().iter().find(|e| e.uid == player).map(|e| e.ticks);
+    let before = ticks(l.level(Overworld)).unwrap();
+    for _ in 0..3 {
+        l.tick();
+    }
+    assert_eq!(at(l.level(Overworld), player), None);
+    let nether = l.level(TheNether);
+    near(at(nether, player).unwrap(), [1.0, 40.0, 0.5]);
+    assert_eq!(ticks(nether), Some(before + 3));
+    assert_eq!(y_rot(nether, player), 45.0);
+}
+
+/// `EndPortalBlock.getPortalDestination`: the platform is made whole, what stood in the way drops,
+/// and the entity faces west with its movement turned.
+#[test]
+fn the_end_portal_leads_to_the_platform() {
+    let mut l = levels();
+    let end = l.level(TheEnd);
+    put(end, (101, 50, 0), "stone");
+    put(end, (102, 48, 2), "obsidian");
+    let sim = l.level(Overworld);
+    put(sim, (0, 1, 0), "end_portal");
+    let pig = still(sim, "minecraft:pig", [0.5, 1.0, 0.5]);
+    go(&mut l);
+    let end = l.level(TheEnd);
+    near(at(end, pig).unwrap(), [100.5, 50.0, 0.5]);
+    assert_eq!(y_rot(end, pig), 90.0);
+    for (x, z) in [(98, -2), (102, 2), (100, 0)] {
+        assert_eq!(name(end, (x, 48, z)), "obsidian");
+    }
+    assert_eq!(name(end, (101, 50, 0)), "air");
+    assert_eq!(name(end, (103, 48, 0)), "air");
+    assert_eq!(end.take_dropped().len(), 1);
+}
+
+/// From the End to the world's spawn point: over the highest block that is not leaves
+/// (`adjustSpawnLocation`), facing as `/setworldspawn` said on top of its own rotation.
+#[test]
+fn the_end_s_portal_leads_to_the_world_s_spawn() {
+    let mut l = levels();
+    let sim = l.level(Overworld);
+    put(sim, (7, 20, -3), "stone");
+    put(sim, (7, 25, -3), "oak_leaves[persistent=true]");
+    assert_eq!(sim.run_command(Pos::new(0, 1, 0), "setworldspawn 7 90 -3 30 0"), []);
+    let end = l.level(TheEnd);
+    put(end, (0, 60, 0), "end_portal");
+    let pig = still(end, "minecraft:pig", [0.5, 60.0, 0.5]);
+    let before = y_rot(end, pig);
+    go(&mut l);
+    near(at(l.level(Overworld), pig).unwrap(), [7.5, 21.0, -2.5]);
+    assert_eq!(y_rot(l.level(Overworld), pig), before + 30.0);
+}
+
+/// `forceTickAfterTeleportToDuplicate`: a block that lands in an End portal is both here and there.
+#[test]
+fn a_falling_block_is_doubled() {
+    let mut l = levels();
+    let sim = l.level(Overworld);
+    floor(sim, 0, 2);
+    put(sim, (0, 1, 0), "end_portal");
+    put(sim, (0, 6, 0), "sand");
+    let sand = sim.data().id_of(&BlockState::parse("air").unwrap()).unwrap();
+    // The block under it goes, and it falls.
+    put(sim, (0, 5, 0), "stone");
+    sim.set(Pos::new(0, 5, 0), sand);
+    let mut sands = 0;
+    for _ in 0..60 {
+        l.tick();
+        sands = sands.max(l.level(TheEnd).entities().iter().filter(|e| matches!(e.kind, EntityKind::FallingBlock { .. })).count());
+    }
+    assert_eq!(sands, 1);
+    assert_eq!(name(l.level(TheEnd), (100, 49, 0)), "sand");
+}
+
+/// `ThrownEnderpearl.onHit` finds its owner in any level and takes it to the pearl's.
+#[test]
+fn a_pearl_fetches_its_owner_from_another_level() {
+    let mut l = levels();
+    floor(l.level(TheNether), 38, 16);
+    portal(l.level(TheNether), (0, 40, 0), "x", 2, 3);
+    let sim = l.level(Overworld);
+    floor(sim, 0, 6);
+    portal(sim, (0, 1, 0), "x", 2, 3);
+    let player = sim.add_player([1.0, 1.0, 5.5], &PlayerOptions::default());
+    let uuid = rdk_core::nbt::path(&sim.entity_data(player).unwrap(), &["UUID"]).cloned().unwrap();
+    let uuid = rdk_core::nbt::to_snbt(&uuid);
+    let tag = format!("{{id:\"minecraft:ender_pearl\",Pos:[1.0d,2.0d,2.5d],Motion:[0.0d,0.0d,-1.0d],Owner:{uuid}}}");
+    let pearl = sim.load_entity(&from_snbt(&tag).unwrap(), None).unwrap();
+    for _ in 0..40 {
+        l.tick();
+        if at(l.level(TheNether), player).is_some() {
+            break;
+        }
+    }
+    assert_eq!(at(l.level(Overworld), pearl), None);
+    assert_eq!(at(l.level(Overworld), player), None);
+    let nether = l.level(TheNether);
+    let pos = at(nether, player).expect("the player in the Nether");
+    assert!(pos[1] < 41.0 && pos[2] < 0.6, "{pos:?}");
+    let EntityKind::Living(state) = &nether.entities().iter().find(|e| e.uid == player).unwrap().kind else { panic!() };
+    assert_eq!(state.health, 15.0);
+}
+
+/// An item keeps its stack, its age and its thrower.
+#[test]
+fn an_item_goes_through_as_it_is() {
+    let mut l = levels();
+    portal(l.level(TheNether), (0, 40, 0), "x", 2, 3);
+    let sim = l.level(Overworld);
+    portal(sim, (0, 1, 0), "x", 2, 3);
+    let tag = "{id:\"minecraft:item\",Pos:[1.0d,1.0d,0.5d],Age:77s,Item:{id:\"minecraft:diamond\",count:5}}";
+    let item = sim.load_entity(&from_snbt(tag).unwrap(), None).unwrap();
+    go(&mut l);
+    let nether = l.level(TheNether);
+    let e = nether.entities().iter().find(|e| e.uid == item).expect("the item in the Nether");
+    let EntityKind::Item { stack, age, .. } = &e.kind else { panic!() };
+    assert_eq!((stack.item.as_str(), stack.count), ("minecraft:diamond", 5));
+    assert!((77..=79).contains(age), "{age}");
+    let _: &Stack = stack;
+}

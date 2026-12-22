@@ -39,7 +39,7 @@ impl Sim {
             self.mob_tick_pre(i);
         }
         let air_before = self.living(i).air;
-        self.living_base_tick(i);
+        let i = self.living_base_tick(i);
         if !self.entities[i].alive {
             return;
         }
@@ -233,12 +233,13 @@ impl Sim {
         }
     }
 
-    /// `LivingEntity.baseTick`, with `Entity.baseTick` inside it.
-    fn living_base_tick(&mut self, i: usize) {
+    /// `LivingEntity.baseTick`, with `Entity.baseTick` inside it. Returns the index the
+    /// entity goes on with: a player that takes a portal ticks on in the level it comes to.
+    fn living_base_tick(&mut self, i: usize) -> usize {
         // `EnchantmentHelper.tickEffects`, before `Entity.baseTick`.
         self.ench_tick(i);
         if !self.entities[i].alive || !self.is_living(i) {
-            return;
+            return i;
         }
         // `Entity.baseTick`: off a vehicle that is gone.
         if let Some(v) = self.entities[i].vehicle
@@ -249,9 +250,9 @@ impl Sim {
         if self.entities[i].boarding_cooldown > 0 {
             self.entities[i].boarding_cooldown -= 1;
         }
-        self.handle_portal(i);
+        let i = self.handle_portal(i);
         if !self.entities[i].alive {
-            return;
+            return i;
         }
         let l = self.living_mut(i);
         l.was_in_powder_snow = l.in_powder_snow;
@@ -260,7 +261,7 @@ impl Sim {
         // Burning.
         self.burn_tick(i);
         if !self.entities[i].alive {
-            return;
+            return i;
         }
         if !self.entities[i].first_tick && self.entities[i].in_lava > 0.0 {
             self.entities[i].fall_distance *= 0.5;
@@ -272,7 +273,7 @@ impl Sim {
         self.entities[i].first_tick = false;
         self.tick_leash(i);
         if !self.entities[i].alive {
-            return;
+            return i;
         }
         // `LivingEntity.baseTick`.
         // `isAlive`: not removed, with health left.
@@ -289,7 +290,7 @@ impl Sim {
                 }
             }
             if !self.entities[i].alive {
-                return;
+                return i;
             }
             let e = &self.entities[i];
             let eye = Pos::new(cell(e.pos[0]), cell(e.pos[1] + e.eye_height() as f64), cell(e.pos[2]));
@@ -322,7 +323,7 @@ impl Sim {
                     }
                 }
                 if !self.entities[i].alive {
-                    return;
+                    return i;
                 }
                 if let Some(v) = self.entities[i].vehicle
                     && let Some(vi) = self.index_of(v)
@@ -350,7 +351,7 @@ impl Sim {
         if l.dead_or_dying() {
             self.tick_death(i);
             if !self.entities[i].alive {
-                return;
+                return i;
             }
         }
         let l = self.living_mut(i);
@@ -368,13 +369,14 @@ impl Sim {
         }
         self.tick_effects(i);
         if !self.entities[i].alive || !self.is_living(i) {
-            return;
+            return i;
         }
         let l = self.living_mut(i);
         l.y_head_rot_o = l.y_head_rot;
         l.y_body_rot_o = l.y_body_rot;
         l.y_rot_o = l.y_rot;
         l.x_rot_o = l.x_rot;
+        i
     }
 
     /// `onChangedBlock`: `EnchantmentHelper.runLocationChangedEffects`.

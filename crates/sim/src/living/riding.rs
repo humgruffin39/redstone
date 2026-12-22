@@ -60,7 +60,7 @@ fn offsets_for_direction(forward: Dir) -> [(i32, i32); 8] {
 impl Sim {
     /// The index of entity `uid`, removed or not, while it is still in the list.
     pub(crate) fn find_entity(&self, uid: u64) -> Option<usize> {
-        self.entities.iter().position(|e| e.uid == uid)
+        self.entities.iter().position(|e| e.uid == uid && e.moved_to.is_none())
     }
 
     /// `getYRot` of any entity.

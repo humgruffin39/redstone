@@ -177,7 +177,8 @@ impl Sim {
     /// `EntityReference.read`: the entity a saved UUID stands for. An entity that is not in the
     /// level has an id too, once [`Sim::meet_uuids`] has seen the data.
     pub(crate) fn entity_by_uuid(&self, v: &Nbt) -> Option<u64> {
-        let own = self.entities.iter().find(|e| e.alive && e.rest.get("UUID") == Some(v)).map(|e| e.uid);
+        let levels = std::iter::once(self).chain(self.other_levels());
+        let own = levels.flat_map(|s| &s.entities).find(|e| e.alive && e.rest.get("UUID") == Some(v)).map(|e| e.uid);
         own.or_else(|| crate::trial_spawner::uuid_uid(v)).or_else(|| self.uuids.get(&uuid(v)?).copied())
     }
 
@@ -277,6 +278,17 @@ impl Sim {
         }
         // An item entity with no item is discarded as it is read.
         self.index_of(uid).map(|_| uid)
+    }
+
+    /// `EntityType.create` and `restoreFrom` for an entity that comes from another level: what
+    /// `m` saves of it under a new `Entity.getId` and the UUID it had. Returns its index.
+    pub(crate) fn restore_entity(&mut self, id: &str, m: &Map, uid: u64) -> Option<usize> {
+        let at = Input(m).numbers::<3>("Pos")?;
+        let i = self.make_entity(id.trim_start_matches("minecraft:"), at, m)?;
+        self.entities[i].number = Some(self.entities[i].uid);
+        self.entities[i].uid = uid;
+        self.read_entity(i, m);
+        self.index_of(uid)
     }
 
     /// `EntityType.create`: a new entity of type `id` as its constructor leaves it. A hanging

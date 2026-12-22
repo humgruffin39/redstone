@@ -618,6 +618,9 @@ impl Sim {
     /// Whether `ThrownEnderpearl.tick` discards pearl `i`: its owner is a dead player
     /// (`findOwnerIncludingDeadPlayer`) and `ender_pearls_vanish_on_death` is on.
     fn pearl_vanishes(&self, i: usize) -> bool {
+        if self.entities[i].owner.is_some_and(|u| self.level_of(u).is_some_and(|d| d != self.dimension())) {
+            return false;
+        }
         let owner = self.entities[i].owner.and_then(|u| self.find_entity(u));
         owner.is_some_and(|o| self.is_player(o) && !self.entity_is_alive(o)) && self.rule_on("ender_pearls_vanish_on_death", true)
     }

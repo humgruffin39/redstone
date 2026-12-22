@@ -541,7 +541,8 @@ impl Sim {
 
     /// The UUID entity `uid` is saved with.
     pub(crate) fn saved_uuid(&self, uid: u64) -> Nbt {
-        let own = self.index_of(uid).and_then(|i| self.entities[i].rest.get("UUID").cloned());
+        let mut levels = std::iter::once(self).chain(self.other_levels());
+        let own = levels.find_map(|s| s.index_of(uid).map(|i| &s.entities[i])).and_then(|e| e.rest.get("UUID").cloned());
         let met = || self.uuids.iter().find(|(_, u)| **u == uid).map(|(k, _)| Nbt::IntArray(IntArray::new(k.to_vec())));
         own.or_else(met).unwrap_or_else(|| crate::trial_spawner::uuid_nbt(uid))
     }

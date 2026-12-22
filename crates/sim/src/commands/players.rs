@@ -422,6 +422,7 @@ fn spread_players(sim: &mut Sim, c: &Context, most: i32) -> Parsed<i32> {
             keeps_y_rot: false,
             keeps_x_rot: false,
             keeps_delta: [false; 3],
+            turns_delta: false,
         };
         sim.teleport(i, &to, false);
     }

@@ -413,34 +413,40 @@ impl Sim {
     }
 
     /// The teleport half of `ThrownEnderpearl.onHit`: an owner in the level, alive and not
-    /// sleeping, goes to where the pearl was when its tick began. A player owner may bring an
-    /// endermite and takes 5 `ender_pearl` damage; another owner keeps its rotation.
+    /// sleeping, or in another level and able to use a portal, goes to where the pearl was when its
+    /// tick began. A player owner may bring an endermite, where it stood but in the pearl's level,
+    /// and takes 5 `ender_pearl` damage; another owner keeps its rotation.
     pub(crate) fn ender_pearl_teleport(&mut self, i: usize) {
-        let Some(o) = self.projectile_owner(i) else { return };
-        if !self.entity_is_alive(o) || self.is_living(o) && self.is_sleeping(o) {
-            return;
-        }
+        let Some(owner) = self.entities[i].owner else { return };
+        let here = self.dimension();
+        let Some(there) = self.level_of(owner) else { return };
+        // `isAllowedToTeleportOwner`.
+        let found = self.in_level(there, |s| {
+            let o = s.index_of(owner)?;
+            let may = if there == here {
+                s.entity_is_alive(o) && !(s.is_living(o) && s.is_sleeping(o))
+            } else {
+                s.may_use_portal(o, true) && !(s.is_living(o) && s.is_sleeping(o))
+            };
+            may.then(|| (s.is_player(o), s.entities[o].pos, s.entity_rot(o)))
+        });
+        let Some((player, stood, (y_rot, x_rot))) = found.flatten() else { return };
         let to = self.entities[i].old_pos;
-        if self.is_player(o) {
+        let cooldown = player && self.entities[i].portal_cooldown > 0;
+        if player {
             // RANDOM: this.random.nextFloat() < 0.05F for an endermite.
             let mite = self.entities[i].random.next_float() < 0.05f32;
             let p = self.entities[i].block_pos();
             self.chance(p, "an ender pearl brings an endermite or not, by chance");
             if mite && self.rule_on("spawn_mobs", true) && self.rule_on("spawn_monsters", true) && self.difficulty_id() != 0 {
-                let (y_rot, x_rot) = self.entity_rot(o);
                 let opts = crate::mob::MobOptions { reason: None, ..Default::default() };
-                let at = self.entities[o].pos;
-                if let Some(m) = self.summon_mob("minecraft:endermite", at, &opts).and_then(|u| self.index_of(u)) {
+                if let Some(m) = self.summon_mob("minecraft:endermite", stood, &opts).and_then(|u| self.index_of(u)) {
                     self.snap_rot(m, y_rot, x_rot);
                 }
             }
-            if self.entities[i].portal_cooldown > 0 {
-                // `owner.setPortalCooldown()`.
-                self.entities[o].portal_cooldown = self.dimension_changing_delay(o);
-            }
         }
-        let keeps = self.is_player(o);
-        let (y_rot, x_rot) = if keeps { (0.0, 0.0) } else { self.entity_rot(o) };
+        let keeps = player;
+        let (y_rot, x_rot) = if keeps { (0.0, 0.0) } else { (y_rot, x_rot) };
         let to = crate::portal::Transition {
             pos: to,
             y_rot,
@@ -449,13 +455,22 @@ impl Sim {
             keeps_y_rot: keeps,
             keeps_x_rot: keeps,
             keeps_delta: [false; 3],
+            turns_delta: false,
         };
-        self.teleport(o, &to, false);
+        self.in_level(there, |s| {
+            let o = s.index_of(owner)?;
+            if cooldown {
+                // `owner.setPortalCooldown()`.
+                s.entities[o].portal_cooldown = s.dimension_changing_delay(o);
+            }
+            s.teleport_to(o, here, &to, false)
+        });
+        let Some(o) = self.index_of(owner) else { return };
         self.entities[o].fall_distance = 0.0;
         if self.is_living(o) {
             self.reset_impulse(o);
         }
-        if self.is_player(o) {
+        if player {
             self.hurt_with(o, &DamageSource::of("minecraft:ender_pearl"), 5.0);
         }
     }

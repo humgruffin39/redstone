@@ -117,7 +117,8 @@ impl Sim {
     /// and its team.
     pub(crate) fn forget_scores_of_the_dead(&mut self) {
         for i in 0..self.entities.len() {
-            if !self.entities[i].alive && !self.is_player(i) && self.scoreboard.forgotten.insert(self.entities[i].uid) {
+            let gone = !self.entities[i].alive && self.entities[i].moved_to.is_none();
+            if gone && !self.is_player(i) && self.scoreboard.forgotten.insert(self.entities[i].uid) {
                 let who = self.scoreboard_name(i);
                 self.scoreboard.scores.remove(&who);
                 self.scoreboard.members.remove(&who);

@@ -191,6 +191,7 @@ fn teleport_to_entity(sim: &mut Sim, c: &Context, who: &[u64]) -> Parsed<i32> {
             keeps_y_rot: false,
             keeps_x_rot: false,
             keeps_delta: [false; 3],
+            turns_delta: false,
         };
         perform_teleport(sim, c, uid, to, None)?;
     }
@@ -218,6 +219,7 @@ fn teleport_to_pos(sim: &mut Sim, c: &Context, who: &[u64], look: Option<LookAt>
             keeps_y_rot: rotation.is_none_or(|(_, r)| r.is_relative(1)),
             keeps_x_rot: rotation.is_none_or(|(_, r)| r.is_relative(0)),
             keeps_delta: relative,
+            turns_delta: false,
         };
         perform_teleport(sim, c, uid, to, look)?;
     }
