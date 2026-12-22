@@ -4,6 +4,7 @@ use rdk_core::data::StateId;
 use rdk_core::{Dir, Pos};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
+use std::sync::Arc;
 
 /// A small fast hasher for positions and ids; the maps never see untrusted keys.
 #[derive(Default)]
@@ -46,7 +47,8 @@ pub fn in_spawnable_bounds(p: Pos) -> bool {
 
 /// Blocks in 16-cube sections; everything not stored is air.
 pub struct Blocks {
-    sections: FxMap<(i32, i32, i32), Box<[StateId; 4096]>>,
+    /// Shared with copies of the world until one of them writes, so a copy costs little.
+    sections: FxMap<(i32, i32, i32), Arc<[StateId; 4096]>>,
     air: StateId,
     void_air: StateId,
     /// The dimension's build limits.
@@ -152,8 +154,8 @@ impl Blocks {
         if s == air && !self.sections.contains_key(&k) {
             return air;
         }
-        let sec = self.sections.entry(k).or_insert_with(|| Box::new([air; 4096]));
-        let old = std::mem::replace(&mut sec[i], s);
+        let sec = self.sections.entry(k).or_insert_with(|| Arc::new([air; 4096]));
+        let old = std::mem::replace(&mut Arc::make_mut(sec)[i], s);
         let (was, now) = (self.random_ticks[old as usize], self.random_ticks[s as usize]);
         if was != now {
             let n = self.ticking.entry(k).or_insert(0);

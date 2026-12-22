@@ -59,7 +59,8 @@ type FxSet<K> = HashSet<K, BuildHasherDefault<crate::world::Fx>>;
 type Sec = (i32, i32, i32);
 
 /// One section's light levels, as a `DataLayer`, by `((y & 15) << 8) | ((z & 15) << 4) | (x & 15)`.
-type Layer = Box<[u8; 4096]>;
+/// Copies of the world share it until one of them writes.
+type Layer = Arc<[u8; 4096]>;
 
 /// The run of changes past which a tick lights the world anyway, so the log stays small.
 const LOG_LIMIT: usize = 1 << 16;
@@ -267,7 +268,7 @@ impl Storage {
     /// `setStoredLevel`.
     fn set(&mut self, p: Pos, level: i32) {
         if let Some(l) = self.layers.get_mut(&sec(p)) {
-            l[idx(p)] = level as u8;
+            Arc::make_mut(l)[idx(p)] = level as u8;
             if let Some(affected) = &mut self.affected {
                 for x in (p.x - 1) >> 4..=(p.x + 1) >> 4 {
                     affected.extend(((p.z - 1) >> 4..=(p.z + 1) >> 4).map(|z| (x, z)));
@@ -342,7 +343,7 @@ impl Storage {
     /// `createDataLayer`.
     fn create_layer(&self, s: Sec) -> Layer {
         if !self.sky {
-            return Box::new([0; 4096]);
+            return Arc::new([0; 4096]);
         }
         let top = self.top_of(s.0, s.2);
         if top != self.lowest && s.1 < top {
@@ -354,13 +355,13 @@ impl Storage {
                 above.1 += 1;
             };
             // `repeatFirstLayer`: the bottom layer of the section above, all the way up.
-            let mut out: Layer = Box::new([0; 4096]);
+            let mut out = [0; 4096];
             for chunk in out.as_chunks_mut::<256>().0 {
                 chunk.copy_from_slice(&data[..256]);
             }
-            out
+            Arc::new(out)
         } else {
-            Box::new([15; 4096])
+            Arc::new([15; 4096])
         }
     }
 
