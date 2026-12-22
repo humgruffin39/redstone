@@ -4,6 +4,7 @@
 
 use crate::Sim;
 use crate::blocks::{Kind, P};
+use crate::world::Stack;
 use rdk_core::data::{StateId, flags};
 use rdk_core::{Axis, Dir, Pos, StatePattern};
 
@@ -28,17 +29,21 @@ pub struct Click {
 impl Click {
     /// The player's view angles, as `rdk.Actor.aim` sets them.
     pub(crate) fn rotation(&self) -> (f32, f32) {
-        let yaw = match self.look {
+        Self::aim(self.look, self.pitch)
+    }
+
+    pub(crate) fn aim(look: Dir, pitch: f32) -> (f32, f32) {
+        let yaw = match look {
             Dir::South => 0.0,
             Dir::West => 90.0,
             Dir::North => 180.0,
             Dir::East => -90.0,
             _ => 0.0,
         };
-        let pitch = match self.look {
+        let pitch = match look {
             Dir::Up => -89.9,
             Dir::Down => 89.9,
-            _ => self.pitch,
+            _ => pitch,
         };
         (yaw, pitch)
     }
@@ -525,10 +530,18 @@ impl Sim {
     /// the click puts it, then its `setPlacedBy` runs, as `BlockItem.place`. Returns where it went
     /// and the state there, or `None` when the click places nothing.
     pub fn place_click(&mut self, block: u32, click: &Click) -> Option<(Pos, StateId)> {
+        self.place_held_click(block, click, None)
+    }
+
+    /// The same placement with the stack for a block whose saved contents depend on the item.
+    pub(crate) fn place_held_click(&mut self, block: u32, click: &Click, held: Option<&Stack>) -> Option<(Pos, StateId)> {
         let item_block = self.item_block(block);
         let wall = self.wall_variant(item_block);
         let (at, s) = self.place_for_click(item_block, wall, click)?;
+        if held.is_some() && !self.unobstructed(s, at) {
+            return None;
+        }
         let s = self.placement_draws(s, at);
-        Some((at, self.place_state(item_block, at, s)?))
+        Some((at, self.place_state(item_block, at, s, held)?))
     }
 }

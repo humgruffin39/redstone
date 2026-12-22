@@ -8,6 +8,7 @@ use crate::blocks::{Kind, P};
 use crate::fluids::FluidKind;
 use crate::level::flag;
 use crate::placing::{Ctx, direction_segment, rotation_segment};
+use crate::world::Stack;
 use rdk_core::data::{StateId, flags};
 use rdk_core::{Axis, Dir, Pos};
 
@@ -808,7 +809,7 @@ impl Sim {
     /// What `setPlacedBy` and the item's own placing add after a player puts a block down: the
     /// other half of beds, double plants and small dripleaf, a crafter's tick, and notes for what
     /// the simulator leaves out.
-    pub(crate) fn set_placed_by(&mut self, pos: Pos, placed: StateId) {
+    pub(crate) fn set_placed_by(&mut self, pos: Pos, placed: StateId, held: Option<&Stack>) {
         let info = self.p.info(placed);
         let Some(class) = info.declarer("setPlacedBy") else { return };
         match class {
@@ -849,8 +850,7 @@ impl Sim {
             // `CommandBlock.setPlacedBy`: a plain item sets the block's own `automatic` (and output
             // tracking, which only shows), then its power.
             "CommandBlock" => self.command_placed(placed, pos),
-            // `SignBlock.setPlacedBy` opens the sign editor for the front.
-            "SignBlock" => self.note(pos, "opens the sign editor, which is not simulated"),
+            "SignBlock" => self.sign_placed(pos, held),
             // `StructureBlock.setPlacedBy` records who placed it; `JukeboxBlock.setPlacedBy` reads a
             // record from the item, which a plain item lacks; `DriedGhastBlock.setPlacedBy` plays a
             // sound; `PitcherCropBlock.setPlacedBy` does nothing.

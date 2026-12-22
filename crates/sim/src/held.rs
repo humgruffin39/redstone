@@ -8,7 +8,7 @@ use crate::level::flag;
 use crate::placing::{Click, Ctx};
 use crate::world::Stack;
 use rdk_core::data::StateId;
-use rdk_core::nbt::{Nbt, to_snbt};
+use rdk_core::nbt::Nbt;
 use rdk_core::{Dir, Pos};
 
 /// What a `useItemOn` gives back.
@@ -71,7 +71,7 @@ impl Sim {
     }
 
     /// The block the held item places, if it is a `BlockItem`.
-    fn held_block(&self, held: Option<&Stack>) -> Option<u32> {
+    pub(crate) fn held_block(&self, held: Option<&Stack>) -> Option<u32> {
         let i = self.p.data.item(&held?.item)?;
         self.p.data.block_index(i.block.as_deref()?)
     }
@@ -417,136 +417,6 @@ impl Sim {
         ItemUse::TryEmptyHand
     }
 
-    // Signs.
-
-    /// `SignBlockEntity.getSlotPlayerIsFacing`: whether the player, standing where the bench player
-    /// stands to click (3.5 blocks back from the point it clicks, looking `facing`), faces the
-    /// sign's front.
-    fn facing_front(&self, pos: Pos, s: StateId, hit: [f64; 3], facing: Dir) -> bool {
-        let info = self.p.info(s);
-        let v = Pos::new(0, 0, 0).offset(facing);
-        let (px, pz) = (hit[0] - v.x as f64 * 3.5, hit[2] - v.z as f64 * 3.5);
-        let wall = info.is_a("WallSignBlock") || info.is_a("WallHangingSignBlock");
-        let sign_yaw = if wall {
-            match self.p.dir(s, P::Facing) {
-                Dir::South => 0.0,
-                Dir::West => 90.0,
-                Dir::North => 180.0,
-                _ => 270.0,
-            }
-        } else {
-            // `RotationSegment.convertToDegrees`.
-            self.p.data.get(s, "rotation").and_then(|r| r.parse::<f32>().ok()).unwrap_or(0.0) * 22.5
-        };
-        // `getSignHitboxCenterPosition`: a wall sign's middle sits against its wall.
-        let (cx, cz) = if info.is_a("WallSignBlock") {
-            let back = Pos::new(0, 0, 0).offset(self.p.dir(s, P::Facing).opposite());
-            (0.5 + back.x as f64 * 0.4375, 0.5 + back.z as f64 * 0.4375)
-        } else {
-            (0.5, 0.5)
-        };
-        let xd = px - (pos.x as f64 + cx);
-        let zd = pz - (pos.z as f64 + cz);
-        let player_yaw = (crate::minecart::atan2(zd, xd) * 180.0f32 as f64 / std::f32::consts::PI as f64) as f32 - 90.0;
-        crate::minecart::wrap_degrees(player_yaw - sign_yaw).abs() <= 90.0
-    }
-
-    /// The text on the side the player faces, and its key in the block entity's tag.
-    fn sign_side(&self, pos: Pos, s: StateId, hit: [f64; 3], facing: Dir) -> (&'static str, Option<Nbt>) {
-        let key = if self.facing_front(pos, s, hit, facing) { "front_text" } else { "back_text" };
-        (key, self.be_tag(pos, key))
-    }
-
-    /// `SignBlockEntity.isWaxed`.
-    fn sign_waxed(&self, pos: Pos) -> bool {
-        matches!(self.be_tag(pos, "is_waxed"), Some(Nbt::Byte(b)) if b != 0)
-    }
-
-    /// `SignText.hasAnyClickCommands` on the side faced, for a waxed sign
-    /// (`canExecuteClickCommands`): a message whose text names a `run_command` click event.
-    fn sign_runs_commands(&self, pos: Pos, s: StateId, hit: [f64; 3], facing: Dir) -> bool {
-        let (_, text) = self.sign_side(pos, s, hit, facing);
-        self.sign_waxed(pos) && sign_messages(text.as_ref()).iter().any(|m| to_snbt(m).contains("run_command"))
-    }
-
-    /// `SignBlock.useItemOn`: dye, ink sacs and honeycomb change the text on the side the player
-    /// faces. Click commands are not simulated.
-    fn sign_use(&mut self, pos: Pos, s: StateId, held: Option<&Stack>, hit: [f64; 3], facing: Dir) -> ItemUse {
-        if self.bes.get(pos).is_none() {
-            return ItemUse::Done(false);
-        }
-        let Some(h) = held else { return ItemUse::TryEmptyHand };
-        let dye = self.p.data.item(&h.item).is_some_and(|i| i.has_tag("minecraft:dyes")) && h.item.ends_with("_dye");
-        let applicator = dye || matches!(h.item.as_str(), "minecraft:glow_ink_sac" | "minecraft:ink_sac" | "minecraft:honeycomb");
-        if !applicator || self.sign_waxed(pos) {
-            return ItemUse::TryEmptyHand;
-        }
-        let (key, text) = self.sign_side(pos, s, hit, facing);
-        let mut text = match text {
-            Some(Nbt::Compound(m)) => m,
-            _ => Default::default(),
-        };
-        // `SignApplicator.canApplyToSign`: the side has some text; honeycomb always applies.
-        let has_message = sign_messages(Some(&Nbt::Compound(text.clone()))).iter().any(|m| !message_empty(m));
-        let flag_of = |t: &std::collections::HashMap<String, Nbt>, k: &str| matches!(t.get(k), Some(Nbt::Byte(b)) if *b != 0);
-        // `tryApplyToSign`: true when it changes something.
-        let applied = match h.item.as_str() {
-            "minecraft:honeycomb" => {
-                self.set_be_tag(pos, "is_waxed", Some(Nbt::Byte(1)));
-                true
-            }
-            _ if !has_message => false,
-            "minecraft:glow_ink_sac" | "minecraft:ink_sac" => {
-                let glow = h.item == "minecraft:glow_ink_sac";
-                let changed = flag_of(&text, "has_glowing_text") != glow;
-                text.insert("has_glowing_text".into(), Nbt::Byte(glow as i8));
-                changed
-            }
-            item => {
-                let colour = item.trim_start_matches("minecraft:").trim_end_matches("_dye").to_string();
-                let now = match text.get("color") {
-                    Some(Nbt::String(c)) => c.clone(),
-                    _ => "black".to_string(),
-                };
-                text.insert("color".into(), Nbt::String(colour.clone()));
-                now != colour
-            }
-        };
-        if !applied {
-            return ItemUse::TryEmptyHand;
-        }
-        if h.item != "minecraft:honeycomb" {
-            self.set_be_tag(pos, key, Some(Nbt::Compound(text)));
-        }
-        if sign_messages(self.be_tag(pos, key).as_ref()).iter().any(|m| to_snbt(m).contains("click_event")) {
-            self.note(pos, "a sign's click commands are not simulated");
-        }
-        ItemUse::Done(true)
-    }
-
-    /// `SignBlock.useWithoutItem`: a waxed sign only runs its click commands; an unwaxed one opens
-    /// its editor.
-    pub(crate) fn sign_use_without_item(&mut self, pos: Pos, s: StateId, hit: [f64; 3], facing: Dir) -> bool {
-        if self.bes.get(pos).is_none() {
-            return false;
-        }
-        let (_, text) = self.sign_side(pos, s, hit, facing);
-        let messages = sign_messages(text.as_ref());
-        let commands = messages.iter().any(|m| to_snbt(m).contains("click_event"));
-        if commands {
-            self.note(pos, "a sign's click commands are not simulated");
-        }
-        if self.sign_waxed(pos) || commands {
-            return true;
-        }
-        // `hasEditableText`: plain text only.
-        if messages.iter().all(message_plain) {
-            self.note(pos, "opens the sign editor, which is not simulated");
-            return true;
-        }
-        false
-    }
-
     // Bookshelves, pots, jukeboxes and lecterns.
 
     /// `ChiseledBookShelfBlock.useItemOn`: a book goes in the empty slot clicked.
@@ -807,42 +677,6 @@ impl Sim {
         let at = pos.offset(face);
         let ctx = Ctx { click, pos: at, replace_clicked: false, item };
         self.replaceable_by(self.get(at), &ctx)
-    }
-}
-
-/// A sign side's four messages, as saved in its `messages`.
-fn sign_messages(text: Option<&Nbt>) -> Vec<Nbt> {
-    match text {
-        Some(Nbt::Compound(m)) => match m.get("messages") {
-            Some(Nbt::List(l)) => l.clone(),
-            _ => Vec::new(),
-        },
-        _ => Vec::new(),
-    }
-}
-
-/// `Component.getString().isEmpty()` for a saved message: plain text, or a compound whose text
-/// and extras are empty.
-fn message_empty(m: &Nbt) -> bool {
-    match m {
-        Nbt::String(s) => s.is_empty() || s == "\"\"",
-        Nbt::Compound(c) => {
-            matches!(c.get("text"), Some(Nbt::String(t)) if t.is_empty())
-                && c.get("extra").is_none_or(|e| matches!(e, Nbt::List(l) if l.iter().all(message_empty)))
-        }
-        Nbt::List(l) => l.iter().all(message_empty),
-        _ => false,
-    }
-}
-
-/// Whether a saved message is `PlainTextContents`: text, not a translation, score, selector,
-/// key, NBT path or object.
-fn message_plain(m: &Nbt) -> bool {
-    match m {
-        Nbt::Compound(c) => {
-            !["translate", "score", "selector", "keybind", "nbt", "object"].iter().any(|k| c.contains_key(*k))
-        }
-        _ => true,
     }
 }
 

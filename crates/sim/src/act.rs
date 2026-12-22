@@ -192,12 +192,12 @@ impl Sim {
             return None;
         }
         let item_block = self.item_block(self.block(want));
-        self.place_state(item_block, pos, s)
+        self.place_state(item_block, pos, s, None)
     }
 
     /// Puts a block a player's click chose, as `BlockItem.place` does after choosing: what the
     /// item does first, set with updates, then the block's `setPlacedBy`.
-    pub(crate) fn place_state(&mut self, item_block: u32, pos: Pos, s: StateId) -> Option<StateId> {
+    pub(crate) fn place_state(&mut self, item_block: u32, pos: Pos, s: StateId, held: Option<&Stack>) -> Option<StateId> {
         let item_base = self.p.default_of(item_block);
         // `PathBlock.getStateForPlacement` lifts entities out of the way when it turns to dirt.
         if self.p.info(item_base).declarer("getStateForPlacement") == Some("PathBlock") && self.block(s) != item_block {
@@ -230,7 +230,7 @@ impl Sim {
                 _ if self.p.info(placed).is_a("WitherSkullBlock") || self.p.info(placed).is_a("WitherWallSkullBlock") => {
                     self.try_spawn_wither(pos)
                 }
-                _ => self.set_placed_by(pos, placed),
+                _ => self.set_placed_by(pos, placed, held),
             }
             self.placed_notes(pos, placed);
         }
@@ -263,7 +263,7 @@ impl Sim {
         let (_, s) = self.best_click(pos, want)?;
         let s = self.placement_draws(s, pos);
         let item_block = self.item_block(self.block(id));
-        let first = self.place_state(item_block, pos, s)?;
+        let first = self.place_state(item_block, pos, s, None)?;
         let matches = |sim: &Sim, s: StateId| want.matches(&sim.p.data.to_state(s));
         let mut now = first;
         for _ in 0..16 {
@@ -302,8 +302,8 @@ impl Sim {
 
     /// `ServerPlayerGameMode.useItemOn`: the block's `useItemOn`, then its `useWithoutItem` when
     /// that passes the click on. What the item does on its own afterwards (`Item.useOn`) is
-    /// copied for bone meal, honeycomb, item frames, paintings, cushions and leads; the rest, such as placing
-    /// a block, lighting a fire or pouring a bucket, is noted and not simulated.
+    /// copied for bone meal, honeycomb, signs, item frames, paintings, cushions and leads; the rest,
+    /// such as lighting a fire or pouring a bucket, is noted and not simulated.
     fn use_on(&mut self, pos: Pos, held: Option<&Stack>, face: Dir, hit: [f64; 3], facing: Dir) -> bool {
         let s = self.get(pos);
         let used = match self.item_use(pos, s, held, face, hit, facing) {
@@ -318,6 +318,9 @@ impl Sim {
             // `HoneycombItem.useOn`.
             if h.item == "minecraft:honeycomb" && self.honeycomb_waxed(self.get(pos)).is_some() {
                 return self.honeycomb_use_on(pos);
+            }
+            if let Some(used) = self.sign_item_use_on(pos, h, face, hit, facing) {
+                return used;
             }
             if let Some(used) = self.attached_item_use_on(pos, h, face, hit, facing) {
                 return used;
