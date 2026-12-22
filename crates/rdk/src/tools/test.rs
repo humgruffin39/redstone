@@ -1,12 +1,13 @@
-use super::act::{Step, name, read};
+use super::act::{Step, With, filled, name, read};
 use super::world::notes;
-use super::{Tool, boolean, check, integer, object, parse, string};
+use super::{Tool, boolean, check, integer, object, parse, string, with};
 use crate::app::{App, Bench};
 use crate::show;
 use anyhow::{Context, Result, bail};
 use rdk_bench::robust::{self, Options, Report, Trial};
 use rdk_bench::{Check, Expect, Op, Setup, Stand, Vigil, bounds};
 use rdk_core::{Area, Pos};
+use rdk_sim::Change;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -20,6 +21,8 @@ pub const TOOL: Tool = Tool {
         `expect` is watched side by side from that moment: with `within` it must come true in that many ticks (0, at once, \
         without it), with `hold` it must then stay true that many ticks. {\"check\":{\"at\":[4,65,0],\"is\":\"redstone_lamp[lit=true]\"},\
         \"within\":10,\"hold\":20}. `changed` compares with before the case began. \
+        `with` makes many cases of one: {\"name\":\"a second press\",\"with\":{\"k\":{\"from\":1,\"to\":40}},\"do\":[...{\"do\":\"tick\",\"n\":\"$k\"}...]} \
+        runs it for each k; a list, [3,10,18], does too, and `within`, `hold` and what is asked may hold \"$k\" as well. \
         With `vary`, each case that passes is run again that many ways, on several threads: the machine pasted afresh as from a file and turned, mirrored, moved to \
         other places, with other random numbers, at other game times, with actions some ticks early or late, with the server restarted \
         halfway. It tells which of these break it and where that run first goes another way. This takes the place of loading a saved file \
@@ -30,18 +33,20 @@ pub const TOOL: Tool = Tool {
 };
 
 fn schema() -> Value {
+    let ticks = |what: &str| json!({ "type": ["integer", "string"], "minimum": 0, "description": what });
     let expect = object(
         &["check"],
         json!({
             "check": { "anyOf": [check(), { "type": "string", "description": "a name from `checks`" }] },
-            "within": integer("ticks until it must hold"),
-            "hold": integer("ticks it must go on holding")
+            "within": ticks("ticks until it must hold"),
+            "hold": ticks("ticks it must go on holding")
         }),
     );
     let case = object(
         &["name", "expect"],
         json!({
             "name": string("what must be so"),
+            "with": with(),
             "do": { "type": "array", "items": { "type": "object" }, "description": "what to do first: the same list as `ops` of the tool `act`" },
             "expect": { "type": "array", "items": expect, "minItems": 1 }
         }),
@@ -81,6 +86,7 @@ struct Args {
 #[serde(deny_unknown_fields)]
 struct Case {
     name: String,
+    with: Option<With>,
     #[serde(default, rename = "do")]
     ops: Vec<Value>,
     expect: Vec<Wanted>,
@@ -103,9 +109,9 @@ enum Way {
 struct Wanted {
     check: Value,
     #[serde(default)]
-    within: u32,
+    within: Value,
     #[serde(default)]
-    hold: u32,
+    hold: Value,
 }
 
 fn run(app: &mut App, args: Value) -> Result<String> {
@@ -121,63 +127,85 @@ fn run(app: &mut App, args: Value) -> Result<String> {
     }
     base.told = base.sim().notes().len();
     let empty = base.sim().blocks().next().is_none();
-    let (mut out, mut passed, all) = (Vec::new(), 0, a.cases.len());
+    let (mut out, mut passed, mut all) = (Vec::new(), 0, 0);
     let (mut broken, mut unvaried) = (0, 0);
     for case in a.cases {
-        let ops = read(case.ops).with_context(|| format!("case `{}`", case.name))?;
         if case.expect.is_empty() {
             bail!("case `{}` expects nothing", case.name);
         }
-        let named = |(i, e): (usize, &Wanted)| match &e.check {
-            Value::String(name) => a.checks.get(name).cloned().with_context(|| {
-                let there: Vec<&str> = a.checks.keys().map(String::as_str).collect();
-                format!("case `{}`: `checks` has no `{name}`, but {}", case.name, there.join(", "))
-            }),
-            c => Check::deserialize(c).with_context(|| format!("case `{}`: expect[{i}]", case.name)),
-        };
-        let expect = |(i, e): (usize, &Wanted)| {
-            let (within, hold) = (e.within, e.hold);
-            Ok(Expect { check: named((i, e))?, within, hold })
-        };
-        let expect: Vec<Expect> = case.expect.iter().enumerate().map(expect).collect::<Result<_>>()?;
-        let mut b = base.fork();
-        let (good, mut lines) = one(&mut b, &ops, &expect).with_context(|| format!("case `{}`", case.name))?;
-        passed += good as usize;
-        if !good {
-            let (first, most) = (base.log.end(), a.changes.unwrap_or(10));
-            let begin = first.max(b.log.end().saturating_sub(most));
-            if begin < b.log.end() {
-                lines.push("last changes:".into());
-                let data = b.sim().data();
-                lines.extend(b.log.since(begin).map(|(_, c)| {
-                    format!(
-                        "t+{} {} {}: {}",
-                        c.tick - base.tick(),
-                        c.phase.name(),
-                        c.pos,
-                        show::delta(data, c.from, c.to)
-                    )
-                }));
+        let rounds = case.with.as_ref().map(With::rounds).transpose();
+        let rounds = rounds.with_context(|| format!("case `{}`", case.name))?;
+        let several = rounds.is_some();
+        let rounds = rounds.unwrap_or_else(|| vec![Vec::new()]);
+        if all + rounds.len() > MOST_CASES {
+            bail!("that comes to more than {MOST_CASES} cases");
+        }
+        let (mut good_ones, mut told) = (0, Vec::new());
+        for values in &rounds {
+            let mut with: Vec<String> = values.iter().map(|(k, v)| format!("{k}={v}")).collect();
+            with.sort();
+            let with = with.join(", ");
+            let name = if several { format!("{} with {with}", case.name) } else { case.name.clone() };
+            let ops = case.ops.iter().map(|v| filled(v, values)).collect();
+            let ops = read(ops).with_context(|| format!("case `{name}`"))?;
+            let expect = |(i, e): (usize, &Wanted)| {
+                let check = match filled(&e.check, values) {
+                    Value::String(asked) => a.checks.get(&asked).cloned().with_context(|| {
+                        let there: Vec<&str> = a.checks.keys().map(String::as_str).collect();
+                        format!("case `{name}`: `checks` has no `{asked}`, but {}", there.join(", "))
+                    })?,
+                    c => Check::deserialize(c).with_context(|| format!("case `{name}`: expect[{i}]"))?,
+                };
+                let ticks = |v: &Value| match filled(v, values) {
+                    Value::Null => Ok(0),
+                    v => u32::deserialize(&v)
+                        .with_context(|| format!("case `{name}`: expect[{i}]: `{v}` is no number of ticks")),
+                };
+                Ok(Expect { check, within: ticks(&e.within)?, hold: ticks(&e.hold)? })
+            };
+            let expect: Vec<Expect> = case.expect.iter().enumerate().map(expect).collect::<Result<_>>()?;
+            let mut b = base.fork();
+            let (good, mut lines, failed) = one(&mut b, &ops, &expect).with_context(|| format!("case `{name}`"))?;
+            // The first of several that fails stands for the others.
+            let first = told.len() == good_ones;
+            if !good && first {
+                lines.extend(last_changes(&base, &b, &failed, a.changes.unwrap_or(10)));
+            }
+            if !good && first || a.all_notes {
+                let new = notes(&b, b.told, 5);
+                lines.extend(new.lines().map(str::to_string));
+            }
+            if let Some(ways) = a.vary.filter(|n| *n > 0 && good) {
+                match vary(&mut base, &b, &ops, &expect, ways.min(2000), &a.vary_by, &stop) {
+                    Ok((all, told)) => {
+                        broken += !all as usize;
+                        lines.extend(told);
+                    }
+                    Err(e) => {
+                        unvaried += 1;
+                        lines.push(format!("varied: could not be: {e:#}"));
+                    }
+                }
+            }
+            good_ones += good as usize;
+            told.push((good, with, lines));
+        }
+        passed += good_ones;
+        all += rounds.len();
+        let word = |good: bool| if good { "PASS" } else { "FAIL" };
+        let count = if several { format!(": {good_ones} of {}", rounds.len()) } else { String::new() };
+        out.push(format!("{} {}{count}", word(good_ones == rounds.len()), case.name));
+        for (good, with, lines) in &told {
+            if !several {
+                out.extend(lines.iter().map(|l| format!("  {l}")));
+            } else if let [] | [_] = lines[..] {
+                let line = lines.first().map_or(String::new(), |l| format!(": {l}"));
+                out.push(format!("  {} {with}{line}", word(*good)));
+            } else {
+                out.push(format!("  {} {with}", word(*good)));
+                out.extend(lines.iter().map(|l| format!("    {l}")));
             }
         }
-        if !good || a.all_notes {
-            let new = notes(&b, b.told, 5);
-            lines.extend(new.lines().map(str::to_string));
-        }
-        if let Some(ways) = a.vary.filter(|n| *n > 0 && good) {
-            match vary(&mut base, &b, &ops, &expect, ways.min(2000), &a.vary_by, &stop) {
-                Ok((all, told)) => {
-                    broken += !all as usize;
-                    lines.extend(told);
-                }
-                Err(e) => {
-                    unvaried += 1;
-                    lines.push(format!("varied: could not be: {e:#}"));
-                }
-            }
-        }
-        out.push(format!("{} {}", if good { "PASS" } else { "FAIL" }, case.name));
-        out.extend(lines.iter().map(|l| format!("  {l}")));
     }
     let empty =
         if empty && passed < all { "; the world has no blocks, so nothing was built or loaded yet" } else { "" };
@@ -189,8 +217,40 @@ fn run(app: &mut App, args: Value) -> Result<String> {
     Ok(format!("{passed} of {all} cases pass{varied}{empty}\n{}", out.join("\n")))
 }
 
-/// Runs a case in `b` and returns whether it passes and what to tell of it.
-fn one(b: &mut Bench, ops: &[Step], expect: &[Expect]) -> Result<(bool, Vec<String>)> {
+/// The most cases one call runs, each `with` written out.
+const MOST_CASES: usize = 2000;
+
+/// The last `most` changes a failed case made: those of the blocks that were `asked` about, or of all
+/// where they did not change. The power that runs through wire would crowd out the rest.
+fn last_changes(base: &Bench, b: &Bench, asked: &[&Check], most: usize) -> Vec<String> {
+    fn about(c: &Check, p: Pos) -> bool {
+        c.at == Some(p)
+            || c.entity.is_none() && c.area.is_some_and(|a| a.contains(p))
+            || c.all.iter().chain(&c.any).any(|c| about(c, p))
+    }
+    let data = b.sim().data();
+    let tell = |c: &Change| {
+        let what = show::delta(data, c.from, c.to);
+        let line = format!("t+{} {} {}: {what}", c.tick - base.tick(), c.phase.name(), c.pos);
+        (!what.starts_with("redstone_wire power=")).then_some(line)
+    };
+    let last = |only: &dyn Fn(Pos) -> bool| {
+        let begin = base.log.end();
+        let all: Vec<&Change> = b.log.since(begin).map(|(_, c)| c).filter(|c| only(c.pos)).collect();
+        let mut out: Vec<String> = all.into_iter().rev().filter_map(tell).take(most).collect();
+        out.reverse();
+        out
+    };
+    let near = last(&|p| asked.iter().any(|c| about(c, p)));
+    let (head, lines) = match near.is_empty() {
+        true => ("last changes, wire power left out:", last(&|_| true)),
+        false => ("last changes of the blocks that fail:", near),
+    };
+    if lines.is_empty() { Vec::new() } else { std::iter::once(head.to_string()).chain(lines).collect() }
+}
+
+/// Runs a case in `b` and returns whether it passes, what to tell of it and the checks that failed.
+fn one<'a>(b: &mut Bench, ops: &[Step], expect: &'a [Expect]) -> Result<(bool, Vec<String>, Vec<&'a Check>)> {
     let mut vigil = Vigil::new(&mut b.world, expect)?;
     let mut lines = Vec::new();
     for s in ops {
@@ -204,14 +264,18 @@ fn one(b: &mut Bench, ops: &[Step], expect: &[Expect]) -> Result<(bool, Vec<Stri
         b.run(&Op::Tick { n: 1 })?;
         t += 1;
     }
+    let mut failed = Vec::new();
     for (i, s) in vigil.stands.iter().enumerate() {
         match s {
             Stand::Met(at) if expect[i].within > 0 => lines.push(format!("expect[{i}] at t+{at}")),
-            Stand::Failed(why) => lines.push(format!("expect[{i}] {why}")),
+            Stand::Failed(why) => {
+                failed.push(&expect[i].check);
+                lines.push(format!("expect[{i}] {why}"));
+            }
             _ => {}
         }
     }
-    Ok((vigil.met(), lines))
+    Ok((vigil.met(), lines, failed))
 }
 
 /// The most blocks a varied machine and what is around it may span: each way copies them.

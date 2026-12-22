@@ -250,7 +250,7 @@ fn what_is_repeated_is_told_once() {
         &[
             "4 of 15 FAILED; tick 0 -> 150;",
             "\nops[0.0] (5 times) use 0 65 0: stone_button",
-            "\nops[0.2] take 4 65 1: took 1 stone",
+            "\nops[0.2 in round 1] take 4 65 1: took 1 stone",
             "\nops[0.2] (4 times, first ops[0.2 in round 2]) take 4 65 1: FAILED: nothing there",
         ],
     );
@@ -323,6 +323,74 @@ fn a_file_is_loaded_into_each_dimension_of_a_world() {
     has(&c.good("world", json!({ "action": "info", "world": "all" })), &["in minecraft:overworld now"]);
     c.good("world", enter("all", "the_nether"));
     has(&c.good("look", lamp), &["lit=false"]);
+    c.end();
+}
+
+#[test]
+fn a_value_changes_from_round_to_round() {
+    let mut c = Client::start(true);
+    c.good("world", json!({ "action": "create", "world": "w" }));
+    c.good("act", json!({ "world": "w", "ops": machine() }));
+    // The lamp is lit from 4 to 28 ticks after a press.
+    let test = |with: Value| {
+        json!({ "world": "w", "cases": [{ "name": "lit", "with": with,
+            "do": [{ "do": "use", "at": [0, 65, 0] }, { "do": "tick", "n": "$wait" }],
+            "expect": [{ "check": { "at": [4, 65, 0], "is": LIT }, "hold": "$on" }] }] })
+    };
+    let told = c.good("test", test(json!({ "wait": [3, 4, 20, 28], "on": [0, 23, 7, 0] })));
+    has(
+        &told,
+        &[
+            "2 of 4 cases pass\nFAIL lit: 2 of 4\n  FAIL on=0, wait=3\n    expect[0] not by t+0: 4 65 0 is redstone_lamp[lit=false]",
+            "\n  PASS on=23, wait=4\n",
+            "\n  FAIL on=0, wait=28: expect[0] not by t+0",
+        ],
+    );
+    assert!(!told.contains("power="), "wire power is left out: {told}");
+    has(
+        &c.good("test", test(json!({ "wait": { "from": 4, "to": 8, "step": 2 }, "on": [1, 1, 1] }))),
+        &["PASS lit: 3 of 3"],
+    );
+    has(&c.bad("test", test(json!({ "wait": [1, 2], "on": [1] }))), &["`wait` has 2 values", "side by side"]);
+    let act = |with: Value, n: &str| {
+        json!({ "world": "w", "changes": 0, "ops": [{ "do": "repeat", "with": with, "ops": [
+            { "do": "tick", "n": n }, { "do": "set", "at": [9, 64, 9], "state": "repeater[delay=$d]" },
+            { "do": "until", "check": { "at": [9, 64, 9], "is": "repeater[delay=3]" }, "max": 0 }] }] })
+    };
+    let told = c.good("act", act(json!({ "n": { "from": 4, "to": 2 }, "d": [2, 3, 3] }), "$n"));
+    has(&told, &["1 of 9 FAILED; tick 0 -> 9;", "\nops[0.2 in round 1] until: FAILED"]);
+    has(&c.bad("act", act(json!({ "d": [1] }), "$n")), &["ops[0.0] (tick)", "Nothing was done"]);
+    has(&c.bad("act", act(json!({ "d": { "from": 1, "to": 3, "step": -1 } }), "1")), &["`d` does not get from 1 to 3"]);
+    c.end();
+}
+
+#[test]
+fn entities_and_double_chests_are_worked_like_a_player_does() {
+    let mut c = Client::start(true);
+    has(&c.bad("look", json!({ "world": "w", "find": "stone" })), &["started anew"]);
+    c.good("world", json!({ "action": "create", "world": "w" }));
+    let area = json!([[0, 65, 0], [2, 66, 2]]);
+    let ops = json!([{ "do": "fill", "from": [-2, 64, -2], "to": [6, 64, 6], "state": "stone" },
+        { "do": "summon", "entity": "cow", "pos": [1.5, 65, 1.5], "nbt": "{NoAI:1b}" },
+        { "do": "interact", "entity": "cow", "in": area, "item": "bucket" },
+        { "do": "attack", "entity": "cow", "in": area, "item": "iron_sword" },
+        { "do": "player", "pos": [1.5, 65, 5.5] },
+        { "do": "set", "at": [5, 65, 0], "state": "chest[facing=north,type=left]" },
+        { "do": "set", "at": [6, 65, 0], "state": "chest[facing=north,type=right]" },
+        { "do": "insert", "at": [5, 65, 0], "item": "stone", "count": 1729 }]);
+    let told = c.good("act", json!({ "world": "w", "changes": 0, "ops": ops }));
+    has(
+        &told,
+        &["8 done", "interact cow: used on cow at 1.500", "attack cow: cow at 1.500 65.000 1.500: health 10 -> 4"],
+    );
+    let seen = c.good("look", json!({ "world": "w", "at": [[6, 65, 0]], "entities": [[0, 65, 0], [2, 66, 6]] }));
+    has(
+        &seen,
+        &["items of both halves: 1729 stone in 28 slots", "1 entities:", "and the bystander at 1.500 65.000 5.500"],
+    );
+    let count = |n: u32| json!({ "world": "w", "cases": [{ "name": "a", "expect": [{ "check": { "at": [6, 65, 0], "count": n, "most": n } }] }] });
+    has(&c.good("test", count(1729)), &["1 of 1 cases pass"]);
+    has(&c.good("test", count(1)), &["6 65 0 holds 1729 items"]);
     c.end();
 }
 

@@ -6,7 +6,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use rdk_bench::Op;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 pub const TOOL: Tool = Tool {
     name: "act",
@@ -17,15 +17,19 @@ pub const TOOL: Tool = Tool {
         - set {at, state, strict?}: /setblock; `state` may end in a tag: chest{Items:[...]}. `strict` sends no updates.\n\
         - fill {from, to, state, only?, strict?}: /fill.\n\
         - place {at, state}: a player places it, choosing where to click, then clicks it until it matches.\n\
-        - use {at, face?, item?}: right-click with an empty hand or an item: buttons, levers, doors, buckets.\n\
+        - use {at, face?, item?, sneak?}: right-click with an empty hand or an item: buttons, levers, doors, buckets.\n\
+        - interact {entity, in, item?, sneak?} / attack {entity, in, item?}: right-click or hit, at full strength, the entity of \
+        that type nearest to the middle of `in`. Nobody stays there, so nothing is ridden, led or traded with.\n\
         - mine {at, tool?}: a survival player breaks it.\n\
-        - insert {at, item, count?, slot?} / take {at, item?, count?, slot?}: items in one container block (each half of a double chest is its own).\n\
+        - insert {at, item, count?, slot?} / take {at, item?, count?, slot?}: items in a container; a double chest is one, whichever half `at` is.\n\
         - open {at} / close {at}: a container's lid, as a player looking inside.\n\
         - summon {entity, pos, nbt?}; remove {in}: entities but players.\n\
-        - player {pos, creative?}: the one bystander mobs and spawners look for.\n\
+        - player {pos, creative?}: the one bystander mobs and spawners look for; it stands still and takes no damage.\n\
         - command {cmd}: with absolute places only.\n\
         - tick {n}; until {check, max}: lets the game run.\n\
-        - repeat {times, ops}: does a list of these again and again, such as presses with ticks between.\n\
+        - repeat {times, ops}: does a list of these again and again, such as presses with ticks between. With `with` in place \
+        of `times` a value changes each round: {\"with\":{\"k\":{\"from\":5,\"to\":9}},\"ops\":[...{\"do\":\"tick\",\"n\":\"$k\"}]}; \
+        it may be a list, [5,7,20], and several names go side by side.\n\
         A thing the game refuses is told as failed and the rest goes on; one that makes no sense ends the list, and what came \
         before it stays done.",
     schema,
@@ -79,8 +83,89 @@ impl Step {
 struct Repeat {
     #[serde(rename = "do")]
     _do: String,
-    times: usize,
+    times: Option<usize>,
+    with: Option<With>,
     ops: Vec<Value>,
+}
+
+/// Values that names stand for, another one of each every round.
+#[derive(Clone, Deserialize)]
+#[serde(transparent)]
+pub struct With(BTreeMap<String, Series>);
+
+#[derive(Clone, Deserialize)]
+#[serde(untagged, expecting = "expected a list of values, or {from, to, step} of whole numbers")]
+enum Series {
+    List(Vec<Value>),
+    Range(Range),
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Range {
+    from: i64,
+    to: i64,
+    step: Option<i64>,
+}
+
+impl With {
+    /// What the names stand for in each round.
+    pub fn rounds(&self) -> Result<Vec<Vec<(String, Value)>>> {
+        let mut out: Vec<Vec<(String, Value)>> = Vec::new();
+        for (i, (name, series)) in self.0.iter().enumerate() {
+            let values = match series {
+                Series::List(l) => l.clone(),
+                Series::Range(r) => {
+                    let step = r.step.unwrap_or(if r.to < r.from { -1 } else { 1 });
+                    let count = (step != 0).then(|| (r.to as i128 - r.from as i128) / step as i128 + 1);
+                    let Some(count) = count.filter(|n| (1..=MOST_STEPS as i128).contains(n)) else {
+                        bail!(
+                            "`with`: `{name}` does not get from {} to {} by {step} in 1 to {MOST_STEPS} steps",
+                            r.from,
+                            r.to
+                        );
+                    };
+                    (0..count as i64).map(|n| Value::from(r.from + n * step)).collect()
+                }
+            };
+            if values.is_empty() {
+                bail!("`with`: `{name}` has no values");
+            }
+            if i == 0 {
+                out.resize(values.len(), Vec::new());
+            }
+            if values.len() != out.len() {
+                bail!(
+                    "`with`: `{name}` has {} values and the names before it {}; they go side by side, so give each as many",
+                    values.len(),
+                    out.len()
+                );
+            }
+            out.iter_mut().zip(values).for_each(|(round, v)| round.push((name.clone(), v)));
+        }
+        if out.is_empty() {
+            bail!("`with` names nothing: give it like {{\"k\": [1, 2, 5]}} or {{\"k\": {{\"from\": 1, \"to\": 9}}}}");
+        }
+        // A name that begins with another one goes first.
+        out.iter_mut().for_each(|r| r.sort_by_key(|(name, _)| std::cmp::Reverse(name.len())));
+        Ok(out)
+    }
+}
+
+/// `v` with the values put where `"$name"` stands, or `$name` in a longer text.
+pub fn filled(v: &Value, values: &[(String, Value)]) -> Value {
+    match v {
+        Value::String(s) if s.contains('$') => {
+            if let Some((_, v)) = s.strip_prefix('$').and_then(|s| values.iter().find(|(name, _)| name == s)) {
+                return v.clone();
+            }
+            let text = |v: &Value| v.as_str().map_or_else(|| v.to_string(), str::to_string);
+            values.iter().fold(s.clone(), |s, (name, v)| s.replace(&format!("${name}"), &text(v))).into()
+        }
+        Value::Array(l) => l.iter().map(|v| filled(v, values)).collect(),
+        Value::Object(m) => m.iter().map(|(k, v)| (k.clone(), filled(v, values))).collect(),
+        other => other.clone(),
+    }
 }
 
 /// The operations in a list, with the place of the one that is not right.
@@ -100,18 +185,42 @@ fn write_out(ops: Vec<Value>, above: &str, out: &mut Vec<Step>) -> Result<()> {
             continue;
         }
         let r: Repeat = serde_json::from_value(v).map_err(wrong)?;
+        let why = |e: anyhow::Error| anyhow!("ops[{place}] (repeat): {e:#}. Nothing was done");
+        let rounds = r.with.as_ref().map(With::rounds).transpose().map_err(why)?;
+        let times = match (r.times, &rounds) {
+            (Some(n), Some(r)) if n != r.len() => {
+                return Err(why(anyhow!(
+                    "`with` has values for {} rounds and `times` is {n}; leave `times` out",
+                    r.len()
+                )));
+            }
+            (Some(n), _) => n,
+            (None, Some(r)) => r.len(),
+            (None, None) => return Err(why(anyhow!("say how many `times`, or give `with`"))),
+        };
+        let mut before = 0;
         let mut once = Vec::new();
-        write_out(r.ops, &format!("{place}."), &mut once)?;
-        if out.len() + once.len().saturating_mul(r.times) > MOST_STEPS {
-            bail!("ops[{place}] (repeat): that comes to more than {MOST_STEPS} steps. Nothing was done");
-        }
-        let rounds = once.iter().map(|s| s.round).max().unwrap_or(0).max(1);
-        for time in 0..r.times {
+        for time in 0..times {
+            if time == 0 || rounds.is_some() {
+                let ops = match &rounds {
+                    Some(rounds) => r.ops.iter().map(|v| filled(v, &rounds[time])).collect(),
+                    None => r.ops.clone(),
+                };
+                once.clear();
+                write_out(ops, &format!("{place}."), &mut once)?;
+                if out.len() + once.len().saturating_mul(times - time) > MOST_STEPS {
+                    return Err(why(anyhow!("that comes to more than {MOST_STEPS} steps")));
+                }
+            }
+            if once.is_empty() {
+                break;
+            }
             out.extend(once.iter().map(|s| Step {
                 place: s.place.clone(),
-                round: time * rounds + s.round.max(1),
+                round: before + s.round.max(1),
                 op: s.op.clone(),
             }));
+            before += once.iter().map(|s| s.round).max().unwrap_or(0).max(1);
         }
     }
     Ok(())
@@ -164,6 +273,10 @@ impl Told {
                 all => all.join(","),
             };
             let times = match l.times {
+                1 if l.first != l.places[0] => {
+                    out.push(format!("ops[{}] {what}: {said}", l.first));
+                    continue;
+                }
                 1 => String::new(),
                 n if l.failed => format!(" ({n} times, first ops[{}])", l.first),
                 n => format!(" ({n} times)"),
@@ -185,6 +298,8 @@ pub fn name(op: &Op) -> String {
         Op::Fill { from, to, .. } => format!("fill {from} to {to}"),
         Op::Place { at, .. } => format!("place {at}"),
         Op::Use { at, .. } => format!("use {at}"),
+        Op::Interact { entity, .. } => format!("interact {entity}"),
+        Op::Attack { entity, .. } => format!("attack {entity}"),
         Op::Mine { at, .. } => format!("mine {at}"),
         Op::Insert { at, .. } => format!("insert {at}"),
         Op::Take { at, .. } => format!("take {at}"),

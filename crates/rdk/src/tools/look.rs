@@ -1,11 +1,10 @@
 use super::{Tool, area, axis, boolean, integer, object, parse, pos, string};
-use crate::app::App;
+use crate::app::{App, Bench};
 use crate::show;
 use anyhow::{Result, bail};
 use rdk_bench::{Seen, container_size, items, number, short, slots_of};
 use rdk_core::role::{Role, role};
 use rdk_core::{Area, Axis, BlockState, Pos, StatePattern, Volume};
-use rdk_sim::Sim;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -100,7 +99,7 @@ fn run(app: &mut App, args: Value) -> Result<String> {
         }
     }
     for p in a.at.iter().flatten().take(50) {
-        parts.push(block(b.sim(), *p, a.nbt));
+        parts.push(block(b, *p, a.nbt)?);
     }
     if let Some(n) = a.at.as_ref().map(Vec::len).filter(|n| *n > 50) {
         parts.push(format!("50 of {n} blocks told about; ask for the others by themselves"));
@@ -128,6 +127,11 @@ fn run(app: &mut App, args: Value) -> Result<String> {
         let all = seen.len();
         let lines = seen.iter().map(|e| entity(e, a.nbt));
         parts.push(list(&format!("{all} entities"), lines, all, limit, offset));
+        let within =
+            |p: &[f64; 3]| area.contains(Pos::new(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32));
+        if let Some(p) = b.world.bystander().filter(within) {
+            parts.push(format!("and the bystander at {:.3} {:.3} {:.3}", p[0], p[1], p[2]));
+        }
     }
     if let Some(area) = a.scheduled {
         let sim = b.sim();
@@ -154,7 +158,10 @@ fn list(head: &str, lines: impl Iterator<Item = String>, all: usize, limit: usiz
 /// The most filled slots that are listed one by one unasked.
 const MOST_SLOTS: usize = 9;
 
-fn block(sim: &Sim, p: Pos, nbt: bool) -> String {
+fn block(b: &mut Bench, p: Pos, nbt: bool) -> Result<String> {
+    // A double chest is one container, so what is told are the slots of both halves.
+    let held = b.world.container(p).ok();
+    let sim = b.sim();
     let most = if nbt { 100_000 } else { 300 };
     let name = short(sim.data().name(sim.peek(p)));
     let mut out = format!("{p} {name}");
@@ -163,7 +170,8 @@ fn block(sim: &Sim, p: Pos, nbt: bool) -> String {
         out += &format!("; a comparator reads {n}");
     }
     if let Some(tag) = sim.block_entity_data(p) {
-        let slots = slots_of(&tag);
+        let double = held.as_ref().is_some_and(|(size, _)| container_size(&name).is_some_and(|own| *size > own));
+        let slots = held.map_or_else(|| slots_of(&tag), |(_, slots)| slots);
         if container_size(&name).is_some() || !slots.is_empty() {
             let have: Vec<String> = slots
                 .iter()
@@ -182,7 +190,7 @@ fn block(sim: &Sim, p: Pos, nbt: bool) -> String {
                 }
                 _ => have.join(", "),
             };
-            out += &format!("\n  items: {told}");
+            out += &format!("\n  items{}: {told}", if double { " of both halves" } else { "" });
         }
         // A hopper that waits for nothing has nothing to tell.
         let waits = number(rdk_core::nbt::path(&tag, &["TransferCooldown"])).is_some_and(|n| n > 0.0);
@@ -195,7 +203,7 @@ fn block(sim: &Sim, p: Pos, nbt: bool) -> String {
     for t in sim.scheduled().iter().filter(|t| t.pos == p) {
         out += &format!("\n  scheduled tick in {} ticks, priority {}", sim.delay(t), t.priority);
     }
-    out
+    Ok(out)
 }
 
 fn entity(e: &Seen, whole: bool) -> String {

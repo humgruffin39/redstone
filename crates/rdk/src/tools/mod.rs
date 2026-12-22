@@ -90,7 +90,7 @@ fn check() -> Value {
     json!({
         "type": "object",
         "description": "What must hold: {at, is|not: block with some properties}; {in: area, is|not} the same of every block there; {at, changed: true}; {at, item, count, most} \
-            items in a container; {entity, in: area, count, most}; {entity: \"item\", item, in} items lying about; {all|any: [checks]}. \
+            items in a container, of every kind without `item`; {entity, in: area, count, most}; {entity: \"item\", item, in} items lying about; {all|any: [checks]}. \
             `count` is the least (1), `most` the most.",
         "properties": {
             "at": pos("the block"),
@@ -118,7 +118,7 @@ fn ops() -> Value {
             "type": "object",
             "properties": {
                 "do": { "type": "string", "enum": [
-                    "build", "set", "fill", "place", "use", "mine", "insert", "take", "summon", "remove", "player",
+                    "build", "set", "fill", "place", "use", "interact", "attack", "mine", "insert", "take", "summon", "remove", "player",
                     "open", "close", "command", "tick", "until", "repeat"
                 ] },
                 "at": pos("the block, or the lowest north-west corner of a drawing"),
@@ -140,14 +140,28 @@ fn ops() -> Value {
                 "in": area("where"),
                 "creative": boolean("the bystander is in creative mode"),
                 "cmd": string("a command"),
-                "n": integer("game ticks"),
+                "n": { "type": ["integer", "string"], "minimum": 0, "description": "game ticks, or \"$name\" of `with`" },
                 "check": check(),
                 "max": integer("game ticks at most"),
+                "sneak": boolean("the player sneaks, so an item is used on the block and not the block itself"),
                 "times": integer("how often to do the inner `ops`"),
+                "with": with(),
                 "ops": { "type": "array", "items": { "type": "object" }, "description": "what to repeat, each like these" }
             },
             "required": ["do"]
         }
+    })
+}
+
+fn with() -> Value {
+    let range = object(
+        &["from", "to"],
+        json!({ "from": { "type": "integer" }, "to": { "type": "integer" }, "step": { "type": "integer" } }),
+    );
+    json!({
+        "type": "object",
+        "additionalProperties": { "anyOf": [{ "type": "array", "minItems": 1 }, range] },
+        "description": "name -> its values, one for each round: a list or {from, to, step}; \"$name\" stands for it"
     })
 }
 

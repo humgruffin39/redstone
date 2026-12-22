@@ -299,7 +299,12 @@ impl App {
     pub fn bench(&mut self, name: &str) -> Result<&mut Bench> {
         if !self.worlds.contains_key(name) {
             let names: Vec<&str> = self.worlds.keys().map(String::as_str).collect();
-            let there = if names.is_empty() { String::new() } else { format!(" (there are {})", names.join(", ")) };
+            let there = match names.len() {
+                0 => ": there are none. If there were, the server was started anew since, and what was not saved to a file with \
+                      `blueprint` is lost"
+                    .to_string(),
+                _ => format!(" (there are {})", names.join(", ")),
+            };
             bail!(
                 "no world `{name}`{there}; make it with the tool `world`: {{\"action\":\"create\",\"world\":\"{name}\"}}"
             );
