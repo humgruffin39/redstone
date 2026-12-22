@@ -1,14 +1,24 @@
 package rdk;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
+import java.lang.reflect.Field;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BooleanSupplier;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ChunkHolder;
+import net.minecraft.server.level.ChunkMap;
+import net.minecraft.server.level.ChunkTaskDispatcher;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ThreadedLevelLightEngine;
+import net.minecraft.util.Util;
 import net.minecraft.world.level.ChunkPos;
 
 /**
@@ -17,6 +27,11 @@ import net.minecraft.world.level.ChunkPos;
  * A forced chunk only reaches entity ticking after the chunk system has run, and a scheduled tick
  * in a chunk that is not yet block ticking waits a tick longer than it should. So every request
  * that adds chunks waits for them before it returns.
+ *
+ * Once a request sets them free, chunks load and unload as the game has it, by what `/forceload`,
+ * players, portals and pearls ask for. What the game does on other threads is then waited for
+ * between two ticks, there is always time to unload and to save, a tick counts as 50 ms, and a
+ * frozen level does nothing at all, so that a run depends on its ticks alone.
  */
 final class Chunks {
     private static final Map<ServerLevel, LongSet> FORCED = new HashMap<>();
@@ -24,9 +39,142 @@ final class Chunks {
     /** The chunks pasted into or cleared since their light was last waited for. */
     private static final Map<ServerLevel, LongSet> PASTED = new HashMap<>();
 
+    private static boolean free;
+    /** The time in ms at the tick chunks were set free in, and that tick. */
+    private static long since;
+    private static long from;
+
     private Chunks() {}
 
+    static boolean free() {
+        return free;
+    }
+
+    /**
+     * Sets chunks free, or with `free` false keeps them again as they are touched. The server saves
+     * all after `autosave_in` ticks.
+     */
+    static JsonElement free(JsonObject req) {
+        MinecraftServer server = Rdk.server;
+        // Saving must not see the time go back where chunks were free already.
+        long now = Math.max(Util.getMillis(), millis(0));
+        free = J.bool(req, "free", true);
+        if (!free) {
+            return new JsonObject();
+        }
+        if (FabricLoader.getInstance().isModLoaded("moonrise")) {
+            free = false;
+            throw new IllegalStateException("Moonrise replaces how chunks load; take it out of the profile");
+        }
+        FORCED.forEach((level, chunks) -> chunks.forEach(key -> level.setChunkForced(ChunkPos.getX(key), ChunkPos.getZ(key), false)));
+        FORCED.clear();
+        PENDING.clear();
+        PASTED.clear();
+        since = now;
+        from = Rdk.ticks;
+        server.getAllLevels().forEach(level -> level.noSave = false);
+        setAutosave(J.integer(req, "autosave_in", 6000));
+        quiesce();
+        return new JsonObject();
+    }
+
+    /** `Util.getMillis` as saving chunks sees it. */
+    static long millis(long real) {
+        return free ? since + (Rdk.ticks - from) * 50 : real;
+    }
+
+    /** Takes back a frozen tick from the time until the server saves all. */
+    static void frozenTick() {
+        if (free) {
+            setAutosave((int) read(MinecraftServer.class, "ticksUntilAutosave", Rdk.server) + 1);
+        }
+    }
+
+    private static void setAutosave(int ticks) {
+        try {
+            field(MinecraftServer.class, "ticksUntilAutosave").setInt(Rdk.server, ticks);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static Field field(Class<?> of, String name) throws ReflectiveOperationException {
+        Field f = of.getDeclaredField(name);
+        f.setAccessible(true);
+        return f;
+    }
+
+    private static Object read(Class<?> of, String name, Object from) {
+        try {
+            return field(of, name).get(from);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** The loading level of the chunk at `at`, 45 where there is none, as the simulator tells it. */
+    static JsonElement level(JsonObject req) {
+        long key = ChunkPos.pack(req.getAsJsonArray("at").get(0).getAsInt(), req.getAsJsonArray("at").get(1).getAsInt());
+        ChunkHolder holder = holders(Rdk.level()).get(key);
+        JsonObject o = new JsonObject();
+        o.addProperty("level", holder == null ? 45 : Math.min(holder.getTicketLevel(), 45));
+        return o;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<Long, ChunkHolder> holders(ServerLevel level) {
+        return (Map<Long, ChunkHolder>) read(ChunkMap.class, "visibleChunkMap", level.getChunkSource().chunkMap);
+    }
+
+    /** Waits, with chunks free, until nothing the game's other threads do for chunks is left. */
+    static void quiesce() {
+        if (!free) {
+            return;
+        }
+        long deadline = System.nanoTime() + 60_000_000_000L;
+        // A task that is running is in no queue, so a few looks must find nothing.
+        for (int quiet = 0; quiet < 3;) {
+            boolean busy = false;
+            for (ServerLevel level : Rdk.server.getAllLevels()) {
+                while (level.getChunkSource().pollTask()) {
+                    busy = true;
+                }
+                busy |= busy(level);
+            }
+            quiet = busy ? 0 : quiet + 1;
+            if (System.nanoTime() > deadline) {
+                throw new IllegalStateException("chunks were still loading after a minute");
+            }
+            try {
+                Thread.sleep(1);
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+    }
+
+    private static boolean busy(ServerLevel level) {
+        ChunkMap map = level.getChunkSource().chunkMap;
+        if (level.getChunkSource().getLightEngine().hasLightWork()
+            || ((ChunkTaskDispatcher) read(ChunkMap.class, "worldgenTaskDispatcher", map)).hasWork()
+            || ((ChunkTaskDispatcher) read(ChunkMap.class, "lightTaskDispatcher", map)).hasWork()) {
+            return true;
+        }
+        for (ChunkHolder holder : holders(level).values()) {
+            if (!holder.isReadyForSaving()) {
+                return true;
+            }
+        }
+        Object entities = read(ServerLevel.class, "entityManager", level);
+        Map<?, ?> statuses = (Map<?, ?>) read(entities.getClass(), "chunkLoadStatuses", entities);
+        long pending = statuses.values().stream().filter(s -> s.toString().equals("PENDING")).count();
+        return pending > ((Collection<?>) read(entities.getClass(), "loadingInbox", entities)).size();
+    }
+
     static void ensure(ServerLevel level, BlockPos p) {
+        if (free) {
+            return;
+        }
         long key = ChunkPos.pack(p);
         if (FORCED.computeIfAbsent(level, l -> new LongOpenHashSet()).add(key)) {
             level.setChunkForced(ChunkPos.getX(key), ChunkPos.getZ(key), true);
@@ -56,6 +204,9 @@ final class Chunks {
     }
 
     static void pasted(ServerLevel level, BlockPos p) {
+        if (free) {
+            return;
+        }
         PASTED.computeIfAbsent(level, l -> new LongOpenHashSet()).add(ChunkPos.pack(p));
     }
 

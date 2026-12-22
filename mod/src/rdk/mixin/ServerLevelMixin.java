@@ -24,8 +24,12 @@ abstract class ServerLevelMixin {
     }
 
     /** Every dimension's tick begins in no particular part, whatever the one before ended in. */
-    @Inject(method = "tick", at = @At("HEAD"))
+    @Inject(method = "tick", at = @At("HEAD"), cancellable = true)
     private void rdk$tick(BooleanSupplier haveTime, CallbackInfo ci) {
+        if (Rdk.still()) {
+            ci.cancel();
+            return;
+        }
         Rdk.phase("tick");
     }
 

@@ -71,6 +71,7 @@ final class Ops {
     static void dispatch(JsonObject req, CompletableFuture<JsonElement> done) {
         String op = req.get("op").getAsString();
         Causes.request();
+        Chunks.quiesce();
         if (op.equals("tick")) {
             Chunks.settle(Rdk.level());
             Chunks.settleLight(Rdk.level());
@@ -112,6 +113,8 @@ final class Ops {
             case "upgrade" -> upgrade(req);
             case "timing_start" -> Timing.start(req);
             case "timing_take" -> Timing.take();
+            case "free_chunks" -> Chunks.free(req);
+            case "chunk" -> Chunks.level(req);
             case "stop" -> stop();
             default -> throw new IllegalArgumentException("unknown op " + op);
         };

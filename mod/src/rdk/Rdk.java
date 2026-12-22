@@ -46,7 +46,25 @@ public final class Rdk {
     }
 
     public static void beforeTick() {
+        if (job != null) {
+            Chunks.quiesce();
+        }
         phase = "tick";
+    }
+
+    /** Whether a level does nothing this tick: it is frozen, and its chunks are free. */
+    public static boolean still() {
+        return Chunks.free() && !server.tickRateManager().runsNormally();
+    }
+
+    /** `haveTime` of a tick, which sprinting has none of: with chunks free there always is. */
+    public static BooleanSupplier haveTime(BooleanSupplier real) {
+        return Chunks.free() ? () -> true : real;
+    }
+
+    /** The time chunks are saved by. */
+    public static long millis(long real) {
+        return Chunks.millis(real);
     }
 
     public static void phase(String p) {
@@ -58,6 +76,7 @@ public final class Rdk {
         ServerTickRateManager rate = server.tickRateManager();
         if (!rate.runsNormally()) {
             phase = "action";
+            Chunks.frozenTick();
             return;
         }
         ticks++;
