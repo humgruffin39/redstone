@@ -409,7 +409,7 @@ impl Sim {
             }
             if self.entities[i].portal_cooldown > 0 {
                 // `owner.setPortalCooldown()`.
-                self.entities[o].portal_cooldown = 300;
+                self.entities[o].portal_cooldown = self.dimension_changing_delay(o);
             }
         }
         self.set_entity_pos(o, to);

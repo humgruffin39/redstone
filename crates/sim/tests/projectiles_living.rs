@@ -2,6 +2,7 @@
 //! out from the game's Java (named in each test), not recorded from a running game.
 
 use rdk_core::data::{GameData, StateId};
+use rdk_core::nbt::from_snbt;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::{EntityKind, LivingOptions, MobOptions, Pickup, PlayerOptions, Rules, Sim, Slot, world::Stack};
 use std::sync::{Arc, OnceLock};
@@ -295,6 +296,33 @@ fn an_ender_pearl_teleports_its_owner() {
     }
     assert!(!t.alive(pearl));
     assert_eq!(t.entity(cow).pos, before);
+}
+
+/// `ThrownEnderpearl.onHit` puts an owner on its own cooldown if the pearl is on one.
+#[test]
+fn a_players_pearl_on_portal_cooldown_gives_them_ten_ticks_of_cooldown() {
+    let start = [0.5, 1.5, 0.5];
+    for (wait, expected) in [(7, start), (8, [8.5, 1.0, 0.5])] {
+        let mut t = T::on(Some("peaceful"));
+        t.put((0, 1, 0), "end_gateway");
+        t.put((1, 1, 0), "stone");
+        let player = t.sim.add_player([-5.5, 1.0, 0.5], &PlayerOptions::default());
+        let pearl = t.sim.summon_ender_pearl(start, [1.0, 0.0, 0.0]);
+        assert!(t.sim.set_owner(pearl, Some(player)));
+        // The pearl touches the gateway and hits the wall in the same tick. It has no exit.
+        t.sim.run(1);
+        assert!(!t.alive(pearl));
+        assert_eq!(t.entity(player).pos, start);
+        t.put((0, 1, 0), "air");
+        t.sim.run(wait);
+        t.put((0, 1, 0), "end_gateway");
+        let exit = from_snbt("{exit_portal:[I;8,1,0],ExactTeleport:1b}").unwrap();
+        t.sim.load_block_entity(Pos::new(0, 1, 0), exit);
+        // The player's tick counts down once on the hit tick. The fresh gateway takes the
+        // player only if the cooldown reaches zero before the player touches it.
+        t.sim.run(2);
+        assert_eq!(t.entity(player).pos, expected, "after waiting {wait} ticks");
+    }
 }
 
 /// Blast protection's attribute effect: `explosion_knockback_resistance` +0.15 per level
