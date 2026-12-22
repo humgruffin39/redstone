@@ -811,8 +811,10 @@ mod chunks {
                         let cooldown = hopper.map(|p| {
                             let cmd = format!("data get block {} {} {} TransferCooldown", p.x, p.y, p.z);
                             let said = call("command", json!({ "cmd": cmd }));
-                            let line = said[0].as_str().unwrap_or_default().to_string();
-                            line.rsplit(' ').next().unwrap_or_default().to_string()
+                            match said[0].as_str().expect("an answer") {
+                                "The target block is not a block entity" => "none".into(),
+                                line => line.rsplit(' ').next().unwrap_or_default().to_string(),
+                            }
                         });
                         let (from, to) = (place(k, (0, 0)), place(k, (case.chunks * 16, 70)));
                         let waiting = call("scheduled", json!({ "area": [from, to] }));

@@ -44,6 +44,7 @@ import net.minecraft.world.entity.EntitySpawnRequest;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.raid.Raid;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -269,7 +270,8 @@ final class Ops {
             for (int z = box.minZ(); z <= box.maxZ(); z++) {
                 for (int x = box.minX(); x <= box.maxX(); x++) {
                     p.set(x, y, z);
-                    BlockState s = level.isLoaded(p) ? level.getBlockState(p) : Blocks.VOID_AIR.defaultBlockState();
+                    BlockGetter blocks = Chunks.look(level, p);
+                    BlockState s = blocks == null ? Blocks.VOID_AIR.defaultBlockState() : blocks.getBlockState(p);
                     Integer id = ids.get(s);
                     if (id == null) {
                         id = ids.size();
@@ -278,7 +280,7 @@ final class Ops {
                     }
                     data.add(id);
                     if (withEntities && s.hasBlockEntity()) {
-                        BlockEntity be = level.getBlockEntity(p);
+                        BlockEntity be = blocks.getBlockEntity(p);
                         if (be != null) {
                             JsonArray b = J.arr(p.immutable());
                             b.add(J.b64(saveBlockEntity(level, be)));

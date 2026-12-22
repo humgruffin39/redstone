@@ -20,7 +20,10 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ThreadedLevelLightEngine;
 import net.minecraft.util.Util;
 import net.minecraft.util.thread.ConsecutiveExecutor;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.chunk.storage.EntityStorage;
 import net.minecraft.world.level.entity.PersistentEntitySectionManager;
 
@@ -124,6 +127,17 @@ final class Chunks {
         JsonObject o = new JsonObject();
         o.addProperty("level", holder == null ? 45 : Math.min(holder.getTicketLevel(), 45));
         return o;
+    }
+
+    /**
+     * What to read the block at `p` from, or null where nothing is loaded. With chunks free that is
+     * the chunk itself: `Level.getBlockState` would add a ticket and so keep the chunk loaded.
+     */
+    static BlockGetter look(ServerLevel level, BlockPos p) {
+        if (!level.isLoaded(p)) {
+            return null;
+        }
+        return free ? (LevelChunk) holders(level).get(ChunkPos.pack(p)).getChunkIfPresent(ChunkStatus.FULL) : level;
     }
 
     @SuppressWarnings("unchecked")
