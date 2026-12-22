@@ -818,10 +818,28 @@ impl<'a> World<'a> {
     }
 
     /// Writes the blocks, block entities and entities of a volume with no updates, as a paste does;
-    /// its air is left out. Returns what could not be made.
+    /// its air is left out. Returns what could not be made, and which property values this game does
+    /// not know; a block keeps its default for those, as in `NbtUtils.readBlockState`.
     pub fn paste(&mut self, v: &Volume) -> Result<Vec<String>> {
         let o = self.origin;
-        let known: Vec<Result<StateId>> = v.palette.iter().map(|s| self.data.id_of(s)).collect();
+        let mut failed = Vec::new();
+        let mut known: Vec<Result<StateId>> = v.palette.iter().map(|s| self.data.id_of(s)).collect();
+        for (i, (s, id)) in v.palette.iter().zip(&mut known).enumerate() {
+            let Err(why) = id else { continue };
+            if self.data.block_index(&s.name).is_none() {
+                continue;
+            }
+            let mut plain = BlockState::new(&s.name);
+            for (k, value) in &s.props {
+                if self.data.id_of(&BlockState::new(&s.name).with(k, value)).is_ok() {
+                    plain = plain.with(k, value);
+                }
+            }
+            if v.blocks.contains(&(i as u32)) {
+                failed.push(format!("{s} is placed as {plain}: {why}"));
+            }
+            *id = self.data.id_of(&plain);
+        }
         let mut missing: Vec<String> = Vec::new();
         for (i, (s, id)) in v.palette.iter().zip(&known).enumerate() {
             if let Err(e) = id
@@ -840,7 +858,9 @@ impl<'a> World<'a> {
         let solid = v.area.iter().zip(&v.blocks).filter(|(_, i)| !v.palette[**i as usize].is_air());
         match &mut self.side {
             Side::Game { server, .. } => {
-                let names: Vec<String> = v.palette.iter().map(|s| s.full()).collect();
+                let name =
+                    |id: &Result<StateId>| id.as_ref().map(|id| self.data.to_state(*id).full()).unwrap_or_default();
+                let names: Vec<String> = known.iter().map(name).collect();
                 let mut out = Vec::new();
                 for (p, i) in solid {
                     let (q, name) = (p + o, &names[*i as usize]);
@@ -867,7 +887,6 @@ impl<'a> World<'a> {
                 }
             }
         }
-        let mut failed = Vec::new();
         if let Side::Sim { sim, .. } = &self.side {
             let (low, high) = (sim.min_y(), sim.max_y());
             let solid = v.solid().filter(|(p, _)| !(low..=high).contains(&(p.y + o.y))).count();

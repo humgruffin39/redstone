@@ -857,6 +857,19 @@ mod tests {
     }
 
     #[test]
+    fn a_paste_keeps_the_default_of_a_value_the_game_does_not_know() {
+        let mut v = Volume::new(Area::new(Pos::ZERO, Pos::ZERO));
+        v.set(Pos::ZERO, BlockState::new("lever").with("facing", "undefined").with("face", "ceiling"));
+        let mut w = world();
+        let said = w.paste(&v.moved_to(Pos::new(0, 60, 0))).unwrap();
+        assert!(said.len() == 1 && said[0].contains("cannot be `undefined`"), "{said:?}");
+        let lever = w.block(Pos::new(0, 60, 0)).unwrap();
+        assert_eq!(lever, "lever[face=ceiling,facing=north,powered=false]");
+        v.set(Pos::ZERO, BlockState::new("some_mod:gear"));
+        assert!(w.paste(&v).unwrap_err().to_string().contains("some_mod:gear"));
+    }
+
+    #[test]
     fn a_paste_says_what_is_outside_the_build_height() {
         let mut v = Volume::new(Area::new(Pos::new(0, 318, 0), Pos::new(0, 321, 0)));
         for y in 318..=321 {
