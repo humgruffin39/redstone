@@ -3,13 +3,16 @@
 //! temperature modifier and their noises), and what that makes of rain and snow
 //! (`getPrecipitationAt`, `shouldFreeze`, `shouldSnow`).
 //!
-//! The simulator has no biomes: one climate holds everywhere, the [`Rules::biome`] setting, as
-//! [`Rules::increased_fire_burnout`] stands for the rest of the biome. It is plains' by default
+//! The world is all one biome, [`Rules::biome_id`], which [`Rules::set_biome`] sets with what the
+//! game data says of it: its climate is [`Rules::biome`], and settings such as
+//! [`Rules::increased_fire_burnout`] stand for its attributes. The climate is plains' by default
 //! (`OverworldBiomes.plains`: precipitation, temperature 0.8, no modifier), where it rains but
 //! never snows or freezes within the build height. Set it to a snowy biome's climate (snowy
 //! plains: temperature 0.0) for snow and ice, or to a desert's (no precipitation) for none.
 //!
 //! [`Rules::biome`]: crate::Rules::biome
+//! [`Rules::biome_id`]: crate::Rules::biome_id
+//! [`Rules::set_biome`]: crate::Rules::set_biome
 //! [`Rules::increased_fire_burnout`]: crate::Rules::increased_fire_burnout
 
 use crate::Sim;
@@ -17,6 +20,7 @@ use crate::random::LegacyRandom;
 use crate::world::{MAX_Y, MIN_Y};
 use rdk_core::{Dir, Pos};
 use serde::Serialize;
+use serde_json::Value;
 use std::sync::OnceLock;
 
 /// The overworld's sea level (`NoiseGeneratorSettings.overworld`'s `seaLevel`), which
@@ -264,10 +268,148 @@ fn inside_build_height(y: i32) -> bool {
     (MIN_Y..=MAX_Y).contains(&y)
 }
 
+impl crate::Rules {
+    /// Puts the whole world in the biome `id`: its climate and the gameplay attributes it sets
+    /// (`EnvironmentAttributeMap`). False, with only the id taken, when the game data does not
+    /// have the biome.
+    pub fn set_biome(&mut self, data: &rdk_core::data::GameData, id: &str) -> bool {
+        self.biome_id = if id.contains(':') { id.to_string() } else { format!("minecraft:{id}") };
+        let Some(def) = data.biomes.get(&self.biome_id) else { return false };
+        let num = |k: &str| def.get(k).and_then(Value::as_f64).unwrap_or(0.0) as f32;
+        self.biome = Climate {
+            has_precipitation: def.get("has_precipitation").and_then(Value::as_bool).unwrap_or(true),
+            temperature: num("temperature"),
+            temperature_modifier: match def.get("temperature_modifier").and_then(Value::as_str) {
+                Some("frozen") => TemperatureModifier::Frozen,
+                _ => TemperatureModifier::None,
+            },
+        };
+        let on = |k: &str, base: bool| {
+            let attributes = def.get("attributes");
+            attributes.and_then(|a| a.get(format!("minecraft:gameplay/{k}"))).map_or(base, |v| bool_attribute(v, base))
+        };
+        self.increased_fire_burnout = on("increased_fire_burnout", false);
+        self.snow_golem_melts = on("snow_golem_melts", false);
+        self.piglins_zombify = on("piglins_zombify", true);
+        true
+    }
+}
+
+/// `EnvironmentAttributeMap.Entry.applyModifier` for a boolean: the value alone, or an
+/// `argument` with a `BooleanModifier` (`override` when it names none).
+fn bool_attribute(v: &Value, base: bool) -> bool {
+    let Some(o) = v.as_object() else { return v.as_bool().unwrap_or(base) };
+    let arg = o.get("argument").and_then(Value::as_bool).unwrap_or(false);
+    match o.get("modifier").and_then(Value::as_str).unwrap_or("override") {
+        "and" => base && arg,
+        "nand" => !(base && arg),
+        "or" => base || arg,
+        "nor" => !(base || arg),
+        "xor" => base != arg,
+        "xnor" => base == arg,
+        _ => arg,
+    }
+}
+
+/// One copy of `s` for good: variant ids live as long as the program, and there are few.
+fn intern(s: &str) -> &'static str {
+    static SEEN: std::sync::Mutex<std::collections::BTreeSet<&'static str>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(&known) = seen.get(s) {
+        return known;
+    }
+    let kept: &'static str = Box::leak(s.to_string().into_boxed_str());
+    seen.insert(kept);
+    kept
+}
+
 impl Sim {
     /// The world's one climate, [`Rules::biome`](crate::Rules::biome).
     pub(crate) fn climate(&self) -> Climate {
         self.rules.biome
+    }
+
+    /// `level.getBiome(pos).is(tag)`, for the one biome [`Rules::biome_id`](crate::Rules::biome_id).
+    /// Game data without the biome tags puts it in none, with a note that `what` would ask.
+    pub(crate) fn biome_is(&mut self, pos: Pos, tag: &str, what: &str) -> bool {
+        match self.p.data.registry_tags.get("minecraft:worldgen/biome") {
+            Some(tags) => tags.get(tag).is_some_and(|ids| ids.contains(&self.rules.biome_id)),
+            None => {
+                self.note(pos, format!("{what} depends on the biome tag {tag}, which the game data does not have: taken not to hold"));
+                false
+            }
+        }
+    }
+
+    /// `VariantUtils.selectVariantToSpawn` at `pos` over `registry`: of the variants whose
+    /// conditions hold there, one of those with the highest priority, drawn from the level's
+    /// generator. `None` for none, and when the game data does not have the registry.
+    pub(crate) fn select_variant(&mut self, registry: &str, pos: Pos) -> Option<&'static str> {
+        let data = self.p.data.clone();
+        let entries = data.spawn_variants.get(registry)?;
+        // `PriorityProvider.select`: every selector of every variant, highest priority first.
+        let mut selectors: Vec<(&str, i64, Option<&Value>)> = Vec::new();
+        for (id, def) in entries {
+            for s in def.get("spawn_conditions").and_then(Value::as_array).into_iter().flatten() {
+                selectors.push((id, s.get("priority").and_then(Value::as_i64).unwrap_or(0), s.get("condition")));
+            }
+        }
+        selectors.sort_by_key(|s| std::cmp::Reverse(s.1));
+        let mut highest = i64::MIN;
+        let mut fit = Vec::new();
+        for (id, priority, condition) in selectors {
+            if priority >= highest && condition.is_none_or(|c| self.spawn_condition(c, pos)) {
+                highest = priority;
+                fit.push(id);
+            }
+        }
+        if fit.is_empty() {
+            return None;
+        }
+        // RANDOM: `Util.getRandomSafe(selected, level.getRandom())`: `random.nextInt(size)`.
+        let i = self.random.next_int(fit.len() as i32) as usize;
+        Some(intern(fit[i]))
+    }
+
+    /// [`Sim::select_variant`] for a registry whose fallback fits anywhere at the lowest
+    /// priority; game data without the registry makes the one draw that fallback alone takes,
+    /// with a note, and gives `None`.
+    pub(crate) fn spawn_variant(&mut self, registry: &str, pos: Pos) -> Option<&'static str> {
+        if self.p.data.spawn_variants.contains_key(registry) {
+            return self.select_variant(registry, pos);
+        }
+        // RANDOM: `Util.getRandomSafe` over the fallback alone: `random.nextInt(1)`.
+        self.random.next_int(1);
+        self.note(pos, format!("the game data has no {registry} registry: the variant is taken to be the one for any biome"));
+        None
+    }
+
+    /// `SpawnCondition.test`.
+    fn spawn_condition(&mut self, c: &Value, pos: Pos) -> bool {
+        match c.get("type").and_then(Value::as_str).unwrap_or("").trim_start_matches("minecraft:") {
+            "biome" => self.holder_list(c.get("biomes"), "minecraft:worldgen/biome").contains(&self.rules.biome_id),
+            "moon_brightness" => {
+                let bright = crate::mob::equipment::MOON_BRIGHTNESS[(self.clock().rem_euclid(192000) / 24000) as usize] as f64;
+                match c.get("range") {
+                    // `MinMaxBounds.Doubles`: a number alone asks for just that.
+                    Some(Value::Number(n)) => n.as_f64() == Some(bright),
+                    Some(r) => {
+                        r.get("min").and_then(Value::as_f64).is_none_or(|m| bright >= m)
+                            && r.get("max").and_then(Value::as_f64).is_none_or(|m| bright <= m)
+                    }
+                    None => true,
+                }
+            }
+            "structure" => {
+                self.note(pos, "a mob's variant depends on the structure it is in; the simulator keeps none, so it is in none");
+                false
+            }
+            other => {
+                let other = other.to_string();
+                self.note(pos, format!("a mob's variant depends on the condition {other}, which the simulator does not copy"));
+                false
+            }
+        }
     }
 
     /// `Biome.shouldFreeze(level, pos)`: still water that is not surrounded by water on all four

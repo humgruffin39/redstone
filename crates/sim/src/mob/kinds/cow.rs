@@ -52,15 +52,12 @@ impl MobKind for Cow {
     /// `Cow.finalizeSpawn`: the variant for the biome and a sound variant, both from the level's
     /// generator, then `Animal`'s.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
-        // RANDOM: `VariantUtils.selectVariantToSpawn` picks among the variants of the highest
-        // priority that fit with `Util.getRandomSafe`: `random.nextInt(1)`. The simulator has
-        // no biomes: only `temperate`, the default, fits.
-        sim.random.next_int(1);
+        let p = sim.entities[i].block_pos();
+        // Which one it is changes only its looks, so it is not kept.
+        sim.spawn_variant("minecraft:cow_variant", p);
         // RANDOM: `CowSoundVariants.pickRandomSoundVariant`: `registry.getRandom(random)` over
         // `classic` and `moody`: `random.nextInt(2)`.
         sim.random.next_int(2);
-        let p = sim.entities[i].block_pos();
-        sim.note(p, "a cow's variant depends on the biome, which the simulator takes to be temperate");
         sim.mob_finalize_spawn(i, reason);
     }
 

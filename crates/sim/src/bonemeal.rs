@@ -624,14 +624,12 @@ impl Sim {
 
     /// `BoneMealItem.growWaterPlant`: seagrass grown in full water at and around `pos`, by 128
     /// walks that spread further every 16.
-    pub(crate) fn grow_water_plant(&mut self, pos: Pos, _face: Option<Dir>) -> bool {
+    pub(crate) fn grow_water_plant(&mut self, pos: Pos, face: Option<Dir>) -> bool {
         if !self.is_id(self.get(pos), "minecraft:water") || !self.full_water_at(pos) {
             return false;
         }
         let Some(seagrass) = self.default_by_id("minecraft:seagrass") else { return false };
-        // The coral of warm oceans comes from the biome, which the simulator does not have: it is
-        // taken as one that grows none, the draws for coral are not made.
-        self.note(pos, "the simulator has no biomes: bone meal in water is taken to grow no coral");
+        let coral = self.biome_is(pos, "minecraft:produces_corals_from_bonemeal", "whether bone meal grows coral");
         self.chance(pos, "where bone meal grows seagrass is drawn by chance");
         'walks: for j in 0..128 {
             let mut t = pos;
@@ -644,10 +642,30 @@ impl Sim {
                     continue 'walks;
                 }
             }
-            if self.can_survive(seagrass, t) {
+            let mut grow = seagrass;
+            if coral {
+                // RANDOM: `BuiltInRegistries.BLOCK.getRandomElementOf(tag, random)`:
+                // `random.nextInt(size)` over the tag.
+                if let Some(d) = face.filter(|d| j == 0 && d.is_horizontal()) {
+                    grow = self.random_block_of("minecraft:wall_corals").unwrap_or(grow);
+                    grow = self.with_prop(grow, "facing", d.name());
+                } else if self.random.next_int(4) == 0 {
+                    grow = self.random_block_of("minecraft:underwater_bonemeals").unwrap_or(grow);
+                }
+            }
+            if self.p.info(grow).has_tag("minecraft:wall_corals") && self.p.data.get(grow, "facing").is_some() {
+                let mut d = 0;
+                while !self.can_survive(grow, t) && d < 4 {
+                    // RANDOM: `Direction.Plane.HORIZONTAL.getRandomDirection(random)`: `random.nextInt(4)`.
+                    let to = Dir::HORIZONTAL[self.random.next_int(4) as usize];
+                    grow = self.with_prop(grow, "facing", to.name());
+                    d += 1;
+                }
+            }
+            if self.can_survive(grow, t) {
                 let ts = self.get(t);
                 if self.is_id(ts, "minecraft:water") && self.full_water_at(t) {
-                    self.set_block(t, seagrass, flag::ALL);
+                    self.set_block(t, grow, flag::ALL);
                 } else if self.is_id(ts, "minecraft:seagrass")
                     && self.is_id(self.get(t.above()), "minecraft:water")
                     && self.random.next_int(10) == 0
@@ -657,6 +675,19 @@ impl Sim {
             }
         }
         true
+    }
+
+    /// `Registry.getRandomElementOf(tag, random)`, the block's default state: `None`, drawing
+    /// nothing, for an empty tag.
+    fn random_block_of(&mut self, tag: &str) -> Option<StateId> {
+        // The tag's own order; data dumped before it was has the blocks', which is vanilla's too.
+        let ids = self.p.data.registry_tag("minecraft:block", tag);
+        let blocks: Vec<StateId> = if ids.is_empty() {
+            self.p.data.blocks.iter().filter(|b| b.has_tag(tag)).map(|b| b.default_state).collect()
+        } else {
+            ids.iter().filter_map(|id| self.default_by_id(id)).collect()
+        };
+        (!blocks.is_empty()).then(|| blocks[self.random.next_int(blocks.len() as i32) as usize])
     }
 
     // Grass.
@@ -697,8 +728,8 @@ impl Sim {
         }
     }
 
-    /// `GrassBlock.placeBonemealEffect`. False where a flower would grow: the flowers come from
-    /// the biome, which the simulator does not have, so the rest is left out.
+    /// `GrassBlock.placeBonemealEffect`. False where a flower would grow but the game data does
+    /// not have the biome that says which, so the rest is left out.
     fn grass_bonemeal_effect(&mut self, t: Pos) -> bool {
         let ts = self.get(t);
         if self.is_id(ts, "minecraft:short_grass")
@@ -709,11 +740,21 @@ impl Sim {
         }
         if self.is_air(ts) && inside(t) {
             if self.random.next_float() < 0.125 {
-                self.note(
-                    t,
-                    "bone meal grows a flower here, which depends on the biome; the simulator has no biomes, so what grows from here on is left out",
-                );
-                return false;
+                let data = self.p.data.clone();
+                let Some(biome) = data.biomes.get(&self.rules.biome_id) else {
+                    self.note(
+                        t,
+                        "bone meal grows a flower here, which depends on the biome; the game data does not have it, so what grows from here on is left out",
+                    );
+                    return false;
+                };
+                let features = biome.get("bone_meal_features").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+                if !features.is_empty() {
+                    // RANDOM: `Util.getRandom(features, random)`: `random.nextInt(size)`.
+                    let f = &features[self.random.next_int(features.len() as i32) as usize];
+                    self.place_feature(f, t);
+                }
+                return true;
             }
             // `VegetationPlacements.GRASS_BONEMEAL`: `grass` where only air is.
             if self.p.info(self.get(t)).has_tag("minecraft:air") {

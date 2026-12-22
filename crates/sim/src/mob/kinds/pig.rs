@@ -92,15 +92,13 @@ impl MobKind for Pig {
     /// `Pig.finalizeSpawn`: the variant for the biome and a sound variant, both from the level's
     /// generator, then `Animal`'s.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
-        // RANDOM: `VariantUtils.selectVariantToSpawn` picks among the variants of the highest
-        // priority that fit with `Util.getRandomSafe`: `random.nextInt(1)`. The simulator has
-        // no biomes: only `temperate`, the default, fits.
-        sim.random.next_int(1);
+        let p = sim.entities[i].block_pos();
+        if let Some(v) = sim.spawn_variant("minecraft:pig_variant", p) {
+            ext_mut(sim, i).variant = v;
+        }
         // RANDOM: `PigSoundVariants.pickRandomSoundVariant`: `registry.getRandom(random)` over
         // `classic`, `big` and `mini`: `random.nextInt(3)`.
         sim.random.next_int(3);
-        let p = sim.entities[i].block_pos();
-        sim.note(p, "a pig's variant depends on the biome, which the simulator takes to be temperate");
         sim.mob_finalize_spawn(i, reason);
     }
 

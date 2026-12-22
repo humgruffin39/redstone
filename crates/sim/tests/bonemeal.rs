@@ -207,7 +207,7 @@ fn bone_meal_in_water_grows_seagrass() {
     let held = t.sim.held("minecraft:bone_meal");
     assert!(t.sim.use_item_on(c, &held, Dir::Up, [0.5, 1.0, 0.5], Dir::North));
     assert!(t.count("minecraft:seagrass", 4, 1..=2) + t.count("minecraft:tall_seagrass", 4, 1..=2) > 3);
-    assert!(t.noted("bone meal in water is taken to grow no coral"));
+    assert!(t.noted("whether bone meal grows coral depends on the biome tag"));
 }
 
 #[test]

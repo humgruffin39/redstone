@@ -371,10 +371,8 @@ impl Sim {
         if !self.water_at(pos.below()) || !self.id_is(self.get(pos.above()), "minecraft:water") {
             return false;
         }
-        if !self.check_surface_water_animal_spawn_rules(pos) {
-            self.note(pos, "tropical fish spawn rules take the biome to allow them at any height (lush caves)");
-        }
-        true
+        self.biome_is(pos, "minecraft:allows_tropical_fish_spawns_at_any_height", "where tropical fish spawn")
+            || self.check_surface_water_animal_spawn_rules(pos)
     }
 
     /// `GlowSquid.checkGlowSquidSpawnRules`: 33 or more below sea level, no light at all, in a
@@ -394,15 +392,21 @@ impl Sim {
         if can_monster_spawn && (is_spawner(reason) || reason == SpawnReason::Reinforcement) {
             return true;
         }
-        // The simulator cannot see the biome; `#more_frequent_drowned_spawns` (rivers) is the
-        // more permissive branch, without `isDeepEnoughToSpawn`.
-        self.note(pos, "drowned spawn rules take the biome to be one with more frequent drowned (a river)");
-        // RANDOM: `random.nextInt(15) == 0`: the level's generator.
-        let drawn = self.random.next_int(15) == 0;
-        if can_monster_spawn {
-            self.chance(pos, "a drowned spawns one time in 15");
+        if self.biome_is(pos, "minecraft:more_frequent_drowned_spawns", "how often drowned spawn") {
+            // RANDOM: `random.nextInt(15) == 0`: the level's generator.
+            let drawn = self.random.next_int(15) == 0;
+            if can_monster_spawn {
+                self.chance(pos, "a drowned spawns one time in 15");
+            }
+            return drawn && can_monster_spawn;
         }
-        drawn && can_monster_spawn
+        // RANDOM: `random.nextInt(40) == 0`: the level's generator; then `isDeepEnoughToSpawn`.
+        let drawn = self.random.next_int(40) == 0;
+        let deep = pos.y < SEA_LEVEL - 5;
+        if deep && can_monster_spawn {
+            self.chance(pos, "a drowned spawns one time in 40");
+        }
+        drawn && deep && can_monster_spawn
     }
 
     /// `Guardian.checkGuardianSpawnRules`.
@@ -475,19 +479,14 @@ impl Sim {
         self.block_light(pos) <= 8 && self.check_mob_spawn_rules(type_id, reason, pos)
     }
 
-    /// `PolarBear.checkPolarBearSpawnRules`: `checkAnimalSpawnRules`, or in a biome of
+    /// `PolarBear.checkPolarBearSpawnRules`: `checkAnimalSpawnRules`, but in a biome of
     /// `#polar_bears_spawn_on_alternate_blocks` bright enough on
-    /// `#polar_bears_spawnable_on_alternate`. The simulator cannot see the biome, so either will
-    /// do.
+    /// `#polar_bears_spawnable_on_alternate`.
     fn check_polar_bear_spawn_rules(&mut self, reason: SpawnReason, pos: Pos) -> bool {
-        if self.check_animal_spawn_rules(reason, pos) {
-            return true;
+        if !self.biome_is(pos, "minecraft:polar_bears_spawn_on_alternate_blocks", "what polar bears spawn on") {
+            return self.check_animal_spawn_rules(reason, pos);
         }
-        if !self.below_has_tag(pos, "minecraft:polar_bears_spawnable_on_alternate") {
-            return false;
-        }
-        self.note(pos, "polar bear spawn rules take the biome to let them spawn on ice (a frozen ocean)");
-        self.is_bright_enough_to_spawn(pos)
+        self.is_bright_enough_to_spawn(pos) && self.below_has_tag(pos, "minecraft:polar_bears_spawnable_on_alternate")
     }
 
     /// `SkeletonHorse.checkSkeletonHorseSpawnRules`: `checkAnimalSpawnRules` but for a spawner,
@@ -509,10 +508,7 @@ impl Sim {
         if is_spawner(reason) {
             return self.check_mob_spawn_rules(type_id, reason, pos);
         }
-        if pos.y > 50 && pos.y < 70 {
-            // The simulator cannot see the biome; `#allows_surface_slime_spawns` (swamps) is
-            // taken to hold.
-            self.note(pos, "slime spawn rules take the biome to allow surface slimes (a swamp)");
+        if self.biome_is(pos, "minecraft:allows_surface_slime_spawns", "where slimes spawn") && pos.y > 50 && pos.y < 70 {
             self.chance(pos, "a slime spawns at the surface by chance");
             // `SURFACE_SLIME_SPAWN_CHANCE`: the `moon` timeline puts phase `n` at `n * 24000`
             // ticks of the overworld clock, at half `MOON_BRIGHTNESS_PER_PHASE[n]`.

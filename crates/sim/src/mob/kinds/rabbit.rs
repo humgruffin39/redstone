@@ -101,12 +101,16 @@ fn rabbit_food(sim: &Sim, s: &Stack) -> bool {
     item_in_tag(sim, s, "minecraft:rabbit_food")
 }
 
-/// `getRandomRabbitVariant` where the simulator puts every rabbit (no biome spawns white or gold
-/// rabbits).
-fn random_rabbit_variant(sim: &mut Sim) -> RabbitVariant {
+/// `getRandomRabbitVariant` for the biome at `pos`.
+fn random_rabbit_variant(sim: &mut Sim, pos: Pos) -> RabbitVariant {
     // RANDOM: `level.getRandom().nextInt(100)`.
     let v = sim.random.next_int(100);
-    if v < 50 {
+    let what = "a rabbit's variant";
+    if sim.biome_is(pos, "minecraft:spawns_white_rabbits", what) {
+        if v < 80 { RabbitVariant::White } else { RabbitVariant::WhiteSplotched }
+    } else if sim.biome_is(pos, "minecraft:spawns_gold_rabbits", what) {
+        RabbitVariant::Gold
+    } else if v < 50 {
         RabbitVariant::Brown
     } else if v < 90 {
         RabbitVariant::Salt
@@ -229,10 +233,9 @@ impl MobKind for Rabbit {
     /// `Rabbit.finalizeSpawn`: the variant from the level's generator, then `Animal`'s (its
     /// `RabbitGroupData` has no baby chance that draws).
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
-        let v = random_rabbit_variant(sim);
-        set_variant(sim, i, v);
         let p = sim.entities[i].block_pos();
-        sim.note(p, "a rabbit's variant depends on the biome, which the simulator takes to grow no white or gold rabbits");
+        let v = random_rabbit_variant(sim, p);
+        set_variant(sim, i, v);
         sim.chance(p, "a spawned rabbit's variant is drawn by chance");
         sim.mob_finalize_spawn(i, reason);
     }
@@ -391,7 +394,8 @@ impl MobKind for Rabbit {
         let opts = MobOptions { reason: None, ..Default::default() };
         let uid = sim.summon_mob("minecraft:rabbit", at, &opts)?;
         let c = sim.index_of(uid)?;
-        let mut v = random_rabbit_variant(sim);
+        let p = sim.entities[i].block_pos();
+        let mut v = random_rabbit_variant(sim, p);
         // RANDOM: `this.random.nextInt(20) != 0`, then `this.random.nextBoolean()` for the
         // partner's variant.
         if sim.entities[i].random.next_int(20) != 0 {

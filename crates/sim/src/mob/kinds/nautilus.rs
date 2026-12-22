@@ -423,15 +423,10 @@ impl MobKind for Nautilus {
     /// before attacking, and `Animal`'s.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         if self.zombie {
-            // RANDOM: `VariantUtils.selectVariantToSpawn` picks among the variants of the
-            // highest priority that fit with `Util.getRandomSafe`: `random.nextInt(1)`. The
-            // simulator has no biomes: only `temperate`, the fallback, fits.
-            sim.random.next_int(1);
             let p = sim.entities[i].block_pos();
-            sim.note(
-                p,
-                "a zombie nautilus's variant depends on the biome, which the simulator takes not to be a warm ocean",
-            );
+            if let Some(v) = sim.spawn_variant("minecraft:zombie_nautilus_variant", p) {
+                ext_mut(sim, i).warm = v == "minecraft:warm";
+            }
         }
         init_memories(sim, i);
         sim.mob_finalize_spawn(i, reason);

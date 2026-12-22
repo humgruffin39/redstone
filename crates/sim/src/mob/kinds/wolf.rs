@@ -246,18 +246,14 @@ impl MobKind for Wolf {
     /// `Wolf.finalizeSpawn`: the variant for the place, then a sound variant, both from the
     /// level's generator, then `AgeableMob`'s.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
-        // RANDOM: `VariantUtils.selectVariantToSpawn`: `Util.getRandomSafe` over the variants of
-        // the highest priority that fit, `random.nextInt(1)`. Every variant but `pale` wants a
-        // biome; the simulator has none, so `pale`, the fallback, is the one that fits.
-        sim.random.next_int(1);
+        let p = sim.entities[i].block_pos();
+        let v = sim.spawn_variant("minecraft:wolf_variant", p).unwrap_or("minecraft:pale");
         // RANDOM: `WolfSoundVariants.pickRandomSoundVariant`: `registry.getRandom(random)`, a
         // `nextInt(7)` over the sound variants in id order.
         let s = sim.random.next_int(7) as usize;
         let e = ext_mut(sim, i);
-        e.variant = "minecraft:pale";
+        e.variant = v;
         e.sound_variant = WOLF_SOUND_VARIANTS[s];
-        let p = sim.entities[i].block_pos();
-        sim.note(p, "a wolf's variant depends on the biome, which the simulator does not have: it takes pale");
         sim.mob_finalize_spawn(i, reason);
     }
 

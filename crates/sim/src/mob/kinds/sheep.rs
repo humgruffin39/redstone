@@ -12,6 +12,7 @@ use crate::mob::goals::{
 use crate::mob::{EntityFilter, MobExt, MobKind, MobOptions, SpawnReason};
 use crate::vibration::GameEvent;
 use crate::world::Stack;
+use rdk_core::Pos;
 use std::any::Any;
 
 /// `minecraft:sheep`.
@@ -92,21 +93,28 @@ fn sheep_food(sim: &Sim, s: &Stack) -> bool {
     item_in_tag(sim, s, "minecraft:sheep_food")
 }
 
-/// `SheepColorSpawnRules.getSheepColor` for the temperate configuration (the simulator has no
-/// biomes): black 5, gray 5, light gray 5, brown 3, and 82 of `commonColors(WHITE)` (white 499,
-/// pink 1).
-fn random_sheep_color(sim: &mut Sim) -> u8 {
+/// `SheepColorSpawnRules.getSheepColor` for the biome at `pos`: three colours of 5 each, one of
+/// 3, and 82 of `commonColors` (499 of the usual colour to 1 of pink).
+fn random_sheep_color(sim: &mut Sim, pos: Pos) -> u8 {
+    let what = "a sheep's colour";
+    let [a, b, c, d, common] = if sim.biome_is(pos, "minecraft:spawns_warm_variant_farm_animals", what) {
+        [GRAY, LIGHT_GRAY, WHITE, BLACK, BROWN]
+    } else if sim.biome_is(pos, "minecraft:spawns_cold_variant_farm_animals", what) {
+        [LIGHT_GRAY, GRAY, WHITE, BROWN, BLACK]
+    } else {
+        [BLACK, GRAY, LIGHT_GRAY, BROWN, WHITE]
+    };
     // RANDOM: `elements.getRandomOrThrow(random)`: `random.nextInt(100)` (the total weight) on
     // `level.getRandom()`.
     let sel = sim.random.next_int(100);
     match sel {
-        0..5 => BLACK,
-        5..10 => GRAY,
-        10..15 => LIGHT_GRAY,
-        15..18 => BROWN,
+        0..5 => a,
+        5..10 => b,
+        10..15 => c,
+        15..18 => d,
         _ => {
             // RANDOM: `commonColors`' own `getRandomOrThrow(random)`: `random.nextInt(500)`.
-            if sim.random.next_int(500) < 499 { WHITE } else { PINK }
+            if sim.random.next_int(500) < 499 { common } else { PINK }
         }
     }
 }
@@ -143,10 +151,9 @@ impl MobKind for Sheep {
 
     /// `Sheep.finalizeSpawn`: the colour, from the level's generator, then `Animal`'s.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
-        let c = random_sheep_color(sim);
-        ext_mut(sim, i).color = c;
         let p = sim.entities[i].block_pos();
-        sim.note(p, "a sheep's colours depend on the biome, which the simulator takes to be temperate");
+        let c = random_sheep_color(sim, p);
+        ext_mut(sim, i).color = c;
         sim.chance(p, "a spawned sheep's colour is drawn by chance");
         sim.mob_finalize_spawn(i, reason);
     }

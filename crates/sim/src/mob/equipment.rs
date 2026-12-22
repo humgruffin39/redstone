@@ -14,7 +14,7 @@ use rdk_core::Pos;
 use rdk_core::nbt::{Nbt, from_snbt, to_snbt};
 
 /// `DimensionType.MOON_BRIGHTNESS_PER_PHASE`.
-const MOON_BRIGHTNESS: [f32; 8] = [1.0, 0.75, 0.5, 0.25, 0.0, 0.25, 0.5, 0.75];
+pub(crate) const MOON_BRIGHTNESS: [f32; 8] = [1.0, 0.75, 0.5, 0.25, 0.0, 0.25, 0.5, 0.75];
 
 /// `DifficultyInstance`: the world's difficulty and the effective one at a place.
 #[derive(Clone, Copy, Debug, PartialEq)]

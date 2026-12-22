@@ -1,8 +1,7 @@
 //! Villagers (`Villager`, `AbstractVillager`, `VillagerGoalPackages`): their data (type,
 //! profession, level), brain, inventory, food, gossip, trades and golem calls.
 //!
-//! The simulator has no players trading and no biomes: a villager never has a trading player,
-//! and every villager is of the plains type (with a note where the game would ask the biome).
+//! The simulator has no players trading: a villager never has a trading player.
 
 mod behaviors;
 mod gossip;
@@ -780,9 +779,7 @@ impl Sim {
         // RANDOM: `this.random.nextDouble()`: the type from the biome, this or the partner.
         let roll = self.entities[i].random.next_double();
         let kind = if roll < 0.5 {
-            let p = self.entities[i].block_pos();
-            self.note(p, "a villager child takes its type from the biome, which the simulator takes as plains");
-            VillagerType::Plains
+            VillagerType::by_biome(&self.rules.biome_id)
         } else if roll < 0.75 {
             self.villager_data(i).kind
         } else {
@@ -927,15 +924,13 @@ impl MobKind for Villager {
     }
 
     /// `Villager.finalizeSpawn`: a bred villager loses its profession; the type comes from the
-    /// biome (plains in the simulator) unless already set; then `Mob.finalizeSpawn`.
+    /// biome unless already set; then `Mob.finalizeSpawn`.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         if reason == SpawnReason::Breeding {
             sim.villager_set_profession(i, Profession::None);
         }
         if !sim.villager_ext(i).is_some_and(|e| e.finalized) {
-            let p = sim.entities[i].block_pos();
-            sim.note(p, "a villager takes its type from the biome, which the simulator takes as plains");
-            let d = VillagerData { kind: VillagerType::Plains, ..sim.villager_data(i) };
+            let d = VillagerData { kind: VillagerType::by_biome(&sim.rules.biome_id), ..sim.villager_data(i) };
             sim.villager_set_data(i, d);
             sim.villager_ext_mut(i).finalized = true;
         }

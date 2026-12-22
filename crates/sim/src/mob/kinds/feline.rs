@@ -212,12 +212,17 @@ impl MobKind for Cat {
     /// variant, from the level's generator.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         sim.mob_finalize_spawn(i, reason);
+        let p = sim.entities[i].block_pos();
+        let chosen = sim.select_variant("minecraft:cat_variant", p);
+        // Game data without the registry has vanilla's.
         // RANDOM: `VariantUtils.selectVariantToSpawn`: `Util.getRandomSafe` over the variants
         // of the highest priority that fit. `all_black` fits at priority 1 in a swamp hut
         // (the simulator has no structures) and at 0 under a moon at least 0.9 bright (the full
         // moon); the other ten fit at 0 anywhere.
         let full = moon_brightness(sim) >= 0.9;
-        let v = if full {
+        let v = if let Some(v) = chosen {
+            v
+        } else if full {
             CAT_VARIANTS[sim.random.next_int(11) as usize]
         } else {
             CAT_VARIANTS[1 + sim.random.next_int(10) as usize]
@@ -228,7 +233,6 @@ impl MobKind for Cat {
         let e = ext_mut(sim, i);
         e.variant = v;
         e.sound_variant = s;
-        let p = sim.entities[i].block_pos();
         sim.note(p, "a cat in a swamp hut would be all black; the simulator has no structures");
     }
 

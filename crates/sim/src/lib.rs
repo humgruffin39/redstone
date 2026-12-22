@@ -11,6 +11,7 @@ mod attached;
 mod beblock;
 mod behave;
 mod biome;
+mod noise;
 mod breaking;
 mod brew;
 mod bubble;

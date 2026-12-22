@@ -8,6 +8,7 @@
 use crate::Sim;
 use crate::jhash::PosSet;
 use crate::level::flag;
+use crate::noise::NormalNoise;
 use crate::random::LegacyRandom;
 use crate::world::{MAX_Y, MIN_Y};
 use rdk_core::data::StateId;
@@ -162,6 +163,29 @@ pub(crate) enum Provider {
     RandomizedInt { source: Box<Provider>, prop: String, values: IntP },
     RuleBased { fallback: Option<Box<Provider>>, rules: Vec<(Pred, Provider)> },
     Rotated { state: Box<Provider>, dir: Option<Dir> },
+    /// `NoiseProvider`: the state its noise points at.
+    Noise { noise: NormalNoise, scale: f32, states: Vec<StateId> },
+    /// `DualNoiseProvider`: some of the states by a slow noise, then one of those as above.
+    DualNoise { variety: (i32, i32), slow: NormalNoise, slow_scale: f32, noise: NormalNoise, scale: f32, states: Vec<StateId> },
+    /// `NoiseThresholdProvider`: a low state under the threshold, else a high one by chance.
+    NoiseThreshold { noise: NormalNoise, scale: f32, threshold: f32, high_chance: f32, default: StateId, low: Vec<StateId>, high: Vec<StateId> },
+}
+
+/// `NoiseProvider.getRandomState`.
+fn state_by_noise(states: &[StateId], noise: f32) -> StateId {
+    let at = ((1.0 + noise) / 2.0).clamp(0.0, 0.9999);
+    states[(at * states.len() as f32) as usize]
+}
+
+/// `DualNoiseProvider.getSlowNoiseValue`, which multiplies as floats.
+fn slow_noise_at(noise: &NormalNoise, pos: Pos, scale: f32) -> f32 {
+    noise.get((pos.x as f32 * scale) as f64, (pos.y as f32 * scale) as f64, (pos.z as f32 * scale) as f64)
+}
+
+/// `NoiseBasedStateProvider.getNoiseValue`.
+fn noise_at(noise: &NormalNoise, pos: Pos, scale: f32) -> f32 {
+    let scale = scale as f64;
+    noise.get(pos.x as f64 * scale, pos.y as f64 * scale, pos.z as f64 * scale)
 }
 
 /// A tree's `FoliagePlacer`: its radius and offset, and its kind.
@@ -342,6 +366,38 @@ impl Sim {
                     None => None,
                 },
             },
+            "minecraft:noise" | "minecraft:dual_noise" | "minecraft:noise_threshold" => {
+                let seed = m.get("seed")?.as_i64()?;
+                let noise = NormalNoise::parse(m.get("noise")?, seed)?;
+                let num = |k: &str| Some(m.get(k)?.as_f64()? as f32);
+                let scale = num("scale")?;
+                let states = |k: &str| m.get(k)?.as_array()?.iter().map(|s| self.json_state(s)).collect::<Option<Vec<_>>>();
+                match kind {
+                    "minecraft:noise" => Provider::Noise { noise, scale, states: states("states")? },
+                    "minecraft:dual_noise" => Provider::DualNoise {
+                        // `InclusiveRange.codec`: a number, a pair or an object.
+                        variety: match m.get("variety")? {
+                            Value::Array(a) => (a.first()?.as_i64()? as i32, a.get(1)?.as_i64()? as i32),
+                            Value::Object(o) => (o.get("min_inclusive")?.as_i64()? as i32, o.get("max_inclusive")?.as_i64()? as i32),
+                            v => (v.as_i64()? as i32, v.as_i64()? as i32),
+                        },
+                        slow: NormalNoise::parse(m.get("slow_noise")?, seed)?,
+                        slow_scale: num("slow_scale")?,
+                        noise,
+                        scale,
+                        states: states("states")?,
+                    },
+                    _ => Provider::NoiseThreshold {
+                        noise,
+                        scale,
+                        threshold: num("threshold")?,
+                        high_chance: num("high_chance")?,
+                        default: self.json_state(m.get("default_state")?)?,
+                        low: states("low_states")?,
+                        high: states("high_states")?,
+                    },
+                }
+            }
             _ => return None,
         })
     }
@@ -492,6 +548,34 @@ impl Sim {
                 let s = self.p.data.with(s, "axis", axis_name(d));
                 // `FACING`, or `HORIZONTAL_FACING` for a horizontal direction; both are `facing`.
                 self.p.data.with(s, "facing", d.name())
+            }
+            Provider::Noise { noise, scale, states } => state_by_noise(states, noise_at(noise, pos, *scale)),
+            Provider::DualNoise { variety, slow, slow_scale, noise, scale, states } => {
+                // `Mth.clampedMap(varietyNoise, -1.0, 1.0, min, max + 1)`.
+                let (lo, hi) = (variety.0 as f64, (variety.1 + 1) as f64);
+                let t = (slow_noise_at(slow, pos, *slow_scale) as f64 - -1.0) / (1.0 - -1.0);
+                let n = if t < 0.0 {
+                    lo
+                } else if t > 1.0 {
+                    hi
+                } else {
+                    lo + t * (hi - lo)
+                } as i32;
+                let some: Vec<StateId> = (0..n)
+                    .map(|i| state_by_noise(states, slow_noise_at(slow, at(pos, i.wrapping_mul(54545), 0, i.wrapping_mul(34234)), *slow_scale)))
+                    .collect();
+                state_by_noise(&some, noise_at(noise, pos, *scale))
+            }
+            Provider::NoiseThreshold { noise, scale, threshold, high_chance, default, low, high } => {
+                if (noise_at(noise, pos, *scale) as f64) < *threshold as f64 {
+                    // RANDOM: `Util.getRandom(lowStates, random)`.
+                    low[self.random.next_int(low.len() as i32) as usize]
+                } else if self.random.next_float() < *high_chance {
+                    // RANDOM: `random.nextFloat() < highChance`, then `Util.getRandom(highStates, random)`.
+                    high[self.random.next_int(high.len() as i32) as usize]
+                } else {
+                    *default
+                }
             }
         }
     }

@@ -788,12 +788,10 @@ impl MobKind for Frog {
 
     /// `Frog.finalizeSpawn`: the variant for the biome, the first long jump, then `Animal`'s.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
-        // RANDOM: `VariantUtils.selectVariantToSpawn` picks among the variants of the highest
-        // priority that fit with `Util.getRandomSafe`: `random.nextInt(1)`. The simulator has
-        // no biomes: only `temperate`, the default, fits.
-        sim.random.next_int(1);
         let p = sim.entities[i].block_pos();
-        sim.note(p, "a frog's variant depends on the biome, which the simulator takes to be temperate");
+        if let Some(v) = sim.spawn_variant("minecraft:frog_variant", p) {
+            ext_mut(sim, i).variant = v;
+        }
         init_memories(sim, i);
         sim.mob_finalize_spawn(i, reason);
     }

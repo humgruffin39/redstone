@@ -209,13 +209,12 @@ impl Sim {
         let first_new = self.entities.len();
         let pos = self.entities[i].block_pos();
         if v == Variant::ZombieVillager {
-            // `finalizeVillagerType`: the type of the biome, which the simulator takes as plains,
-            // as it does for a villager.
+            // `finalizeVillagerType`: the type of the biome.
+            let kind = VillagerType::by_biome(&self.rules.biome_id);
             let e = ext_mut(self, i);
             if !e.villager_data_finalized {
                 e.villager_data_finalized = true;
-                e.villager_data.kind = VillagerType::Plains;
-                self.note(pos, "a zombie villager takes its type from the biome, which the simulator takes as plains");
+                e.villager_data.kind = kind;
             }
         }
         let diff = self.current_difficulty_at(pos);
@@ -446,9 +445,8 @@ impl Sim {
         {
             // RANDOM: `level.getRandom().nextFloat() < 0.5F`.
             let ride = self.random.next_float() < 0.5;
-            if ride && !self.living(i).is_baby() {
-                let p = self.entities[i].block_pos();
-                self.note(p, "the biome is not kept: a drowned with a trident is taken not to be in a river");
+            let p = self.entities[i].block_pos();
+            if ride && !self.living(i).is_baby() && !self.biome_is(p, "minecraft:more_frequent_drowned_spawns", "whether a drowned rides") {
                 let uid = self.entities[i].uid;
                 let at = self.entities[i].pos;
                 let opts = MobOptions { reason: None, persistent: reason == SpawnReason::Structure, ..Default::default() };
