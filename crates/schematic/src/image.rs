@@ -254,7 +254,9 @@ fn clear(s: &BlockState) -> bool {
 /// The slices of a build side by side, each a grid with a symbol and an arrow in every cell, and
 /// the legend under them. `which` picks the slices; without it all that hold something are shown.
 pub fn sections(v: &Volume, axis: Axis, which: Option<&[i32]>) -> Picture {
-    const CELL: i32 = 22;
+    // Room for a letter of 14 and a gap between it and an arrow on either side, or an H with an
+    // arrow over it reads as an A.
+    const CELL: i32 = 26;
     const GAP: i32 = 26;
     const ROW: i32 = 18;
     let Some(area) = v.bounds() else { return Picture::new(64, 64) };
@@ -320,16 +322,16 @@ fn cell(pic: &mut Picture, x: i32, y: i32, size: i32, s: &BlockState, symbol: &s
     let w = (symbol.chars().count() as i32 * 6 - 1) * scale;
     pic.text(x + (size - w + 1) / 2, y + (size - 7 * scale) / 2, symbol, scale, ink);
     let (l, t, n) = (x as f32, y as f32, size as f32);
-    let (m, a) = (n / 2.0, 5.0);
+    let (m, a) = (n / 2.0, 4.0);
     let tip = match arrow {
         Some('^') => [[m, 0.0], [m + a, a], [m - a, a]],
         Some('v') => [[m, n], [m + a, n - a], [m - a, n - a]],
         Some('<') => [[0.0, m], [a, m - a], [a, m + a]],
         Some('>') => [[n, m], [n - a, m - a], [n - a, m + a]],
-        Some('u') => return pic.rect(x + 1, y + 1, 5, 5, ink),
+        Some('u') => return pic.rect(x + 1, y + 1, 4, 4, ink),
         Some('d') => {
-            pic.rect(x + 1, y + 1, 5, 5, ink);
-            return pic.rect(x + 2, y + 2, 3, 3, c);
+            pic.rect(x + 1, y + 1, 4, 4, ink);
+            return pic.rect(x + 2, y + 2, 2, 2, c);
         }
         _ => return,
     };
@@ -648,6 +650,8 @@ mod tests {
         let (x, y) = (30, 40);
         let i = y * (pic.width * 3 + 1) + 1 + x * 3;
         assert_eq!(rows[i..i + 3], pic.at(x, y));
+        // The end chunk is the same in every file.
+        assert_eq!(png[png.len() - 12..], *b"\0\0\0\0IEND\xae\x42\x60\x82");
     }
 
     #[test]
@@ -655,10 +659,82 @@ mod tests {
         let v = sample();
         let pic = sections(&v, Axis::Y, Some(&[1]));
         // The second cell of the second row, by its lower left corner.
-        assert_eq!(pic.at(26 + 22 + 1, 34 + 22 + 19), colour(v.get(Pos::new(1, 1, 1))));
-        assert_eq!(pic.at(26 + 1, 34 + 19), PAPER);
-        // The arrow lies on its right edge.
-        assert_eq!(pic.at(26 + 22 + 19, 34 + 22 + 10), PAPER);
+        let own = colour(v.get(Pos::new(1, 1, 1)));
+        assert_eq!(pic.at(26 + 26 + 1, 34 + 26 + 23), own);
+        assert_eq!(pic.at(26 + 1, 34 + 23), PAPER);
+        // The arrow lies on its right edge, and no other.
+        assert_eq!(pic.at(26 + 26 + 24, 34 + 26 + 12), PAPER);
+        assert_eq!(pic.at(26 + 26, 34 + 26 + 12), own);
+    }
+
+    /// An arrow that touched its letter would make another letter of it.
+    #[test]
+    fn a_letter_and_its_arrow_stay_apart() {
+        for (facing, rows) in [("north", 4..5), ("south", 20..21)] {
+            let mut v = Volume::new(Area::new(Pos::ZERO, Pos::new(0, 0, 0)));
+            v.set(Pos::ZERO, BlockState::parse(&format!("observer[facing={facing},powered=false]")).unwrap());
+            let pic = sections(&v, Axis::Y, None);
+            let own = colour(v.get(Pos::ZERO));
+            for y in rows {
+                assert!((0..25).all(|x| pic.at(26 + x, 34 + y) == own), "{facing}");
+            }
+            // There is an arrow.
+            let edge = if facing == "north" { 0 } else { 24 };
+            assert_ne!(pic.at(26 + 12, 34 + edge), own, "{facing}");
+        }
+    }
+
+    /// The front of a block shows on the side it is on, from every corner.
+    #[test]
+    fn a_corner_view_tells_where_a_block_faces() {
+        // Which of the top, the south and the east side has the square of a front: its corners
+        // are inked, where an arrow leaves some of them bare.
+        let front = |facing: &str, from: Rotation| {
+            let mut v = Volume::new(Area::new(Pos::ZERO, Pos::ZERO));
+            v.set(Pos::ZERO, BlockState::parse(&format!("observer[facing={facing},powered=false]")).unwrap());
+            let pic = oblique(&v, from);
+            let bright = |x: f32, y: f32, z: f32| {
+                let (dx, dy) = (36.0 * 0.866, 36.0 * 0.5);
+                let (px, py) = (dx + 30.0 + (x - z) * dx, 36.0 + 30.0 + (x + z) * dy - y * 36.0);
+                pic.at(px as usize, py as usize)[0] > 180
+            };
+            let corners = [(0.35, 0.35), (0.65, 0.35), (0.65, 0.65), (0.35, 0.65)];
+            [
+                corners.iter().all(|&(u, w)| bright(u, 1.0, w)),
+                corners.iter().all(|&(u, w)| bright(u, w, 1.0)),
+                corners.iter().all(|&(u, w)| bright(1.0, w, u)),
+            ]
+        };
+        let (none, quarter) = (Rotation::None, Rotation::Cw90);
+        assert_eq!(front("up", none), [true, false, false]);
+        assert_eq!(front("south", none), [false, true, false]);
+        assert_eq!(front("east", none), [false, false, true]);
+        assert_eq!(front("north", none), [false; 3]);
+        // Turned a quarter clockwise, north comes to the east.
+        assert_eq!(front("north", quarter), [false, false, true]);
+        assert_eq!(front("east", quarter), [false, true, false]);
+    }
+
+    #[test]
+    fn halves_are_drawn_where_they_are() {
+        let of = |t: &str| boxes(&BlockState::parse(t).unwrap());
+        let (low, high) = ([0.0, 0.0, 0.0, 1.0, 0.5, 1.0], [0.0, 0.5, 0.0, 1.0, 1.0, 1.0]);
+        assert_eq!(of("oak_slab[type=bottom]"), [low]);
+        assert_eq!(of("oak_slab[type=top]"), [high]);
+        // The back of stairs is on the side they face.
+        assert_eq!(of("oak_stairs[facing=north,half=bottom]"), [low, [0.0, 0.5, 0.0, 1.0, 1.0, 0.5]]);
+        assert_eq!(of("oak_stairs[facing=south,half=top]"), [high, [0.0, 0.0, 0.5, 1.0, 0.5, 1.0]]);
+        assert_eq!(of("oak_stairs[facing=west,half=bottom]"), [low, [0.0, 0.5, 0.0, 0.5, 1.0, 1.0]]);
+        assert_eq!(of("oak_stairs[facing=east,half=bottom]"), [low, [0.5, 0.5, 0.0, 1.0, 1.0, 1.0]]);
+    }
+
+    #[test]
+    fn lit_and_powered_blocks_are_brighter() {
+        let c = |t: &str| colour(&BlockState::parse(t).unwrap());
+        let sum = |c: Rgb| c.iter().map(|v| *v as u32).sum::<u32>();
+        assert!(sum(c("redstone_wire[power=15]")) > sum(c("redstone_wire[power=0]")) + 60);
+        assert!(sum(c("redstone_lamp[lit=true]")) > sum(c("redstone_lamp[lit=false]")) + 60);
+        assert!(sum(c("redstone_torch[lit=true]")) > sum(c("redstone_torch[lit=false]")) + 60);
     }
 
     #[test]
