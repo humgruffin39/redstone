@@ -270,7 +270,7 @@ fn inside_build_height(y: i32) -> bool {
 
 impl crate::Rules {
     /// Puts the whole world in the biome `id`: its climate and the gameplay attributes it sets
-    /// (`EnvironmentAttributeMap`). False, with only the id taken, when the game data does not
+    /// (`EnvironmentAttributeMap`) over what the dimension sets. False, with only the id taken, when the game data does not
     /// have the biome.
     pub fn set_biome(&mut self, data: &rdk_core::data::GameData, id: &str) -> bool {
         self.biome_id = if id.contains(':') { id.to_string() } else { format!("minecraft:{id}") };
@@ -289,8 +289,8 @@ impl crate::Rules {
             attributes.and_then(|a| a.get(format!("minecraft:gameplay/{k}"))).map_or(base, |v| bool_attribute(v, base))
         };
         self.increased_fire_burnout = on("increased_fire_burnout", false);
-        self.snow_golem_melts = on("snow_golem_melts", false);
-        self.piglins_zombify = on("piglins_zombify", true);
+        self.snow_golem_melts = on("snow_golem_melts", self.dimension.kind().snow_golem_melts);
+        self.piglins_zombify = on("piglins_zombify", self.dimension.kind().piglins_zombify);
         true
     }
 }

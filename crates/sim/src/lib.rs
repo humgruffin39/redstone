@@ -49,6 +49,7 @@ mod leash;
 mod lectern;
 mod level;
 mod component_check;
+pub mod dimension;
 mod loot;
 mod loot_items;
 mod saved;
@@ -110,6 +111,7 @@ pub use using::Player;
 pub use actor::UseResult;
 pub use mob::{MobKind, MobOptions, PlayerInput, PlayerOptions, PlayerPose, PlayerState, SpawnReason};
 pub use poi::{Occupancy, PoiRandom, PoiRecord, PoiType};
+pub use dimension::{Dimension, DimensionType};
 pub use biome::{Climate, Precipitation, TemperatureModifier};
 pub use weather::{Forecast, Weather};
 mod raid;
@@ -246,11 +248,15 @@ pub struct Rules {
     pub random_tick_speed: i32,
     /// The game rule `spread_vines`.
     pub spread_vines: bool,
-    /// The biome's `increased_fire_burnout` (jungles, swamps and other wet biomes), which the
-    /// simulator cannot see; off by default.
+    /// The dimension the world is; the overworld by default. Set it with
+    /// [`Rules::set_dimension`], which sets what follows from it too; see
+    /// [`dimension`](crate::dimension) for which setting wins.
+    pub dimension: Dimension,
+    /// The biome's `increased_fire_burnout` (jungles, swamps and other wet biomes); off by
+    /// default.
     pub increased_fire_burnout: bool,
     /// The environment attribute `snow_golem_melts` (deserts, savannas, badlands and the
-    /// nether), which the simulator cannot see; off by default.
+    /// nether); off by default.
     pub snow_golem_melts: bool,
     /// The environment attribute `piglins_zombify` (true but in the nether): whether piglins
     /// and hoglins turn into zombified piglins and zoglins; on by default, as in the overworld.
@@ -286,6 +292,7 @@ impl Default for Rules {
             lava_source_conversion: false,
             random_tick_speed: 3,
             spread_vines: true,
+            dimension: Dimension::Overworld,
             increased_fire_burnout: false,
             snow_golem_melts: false,
             piglins_zombify: true,
@@ -344,6 +351,7 @@ impl Rules {
             lava_source_conversion: s.game_rule("lava_source_conversion") == Some("true"),
             random_tick_speed: s.game_rule("random_tick_speed").and_then(|v| v.parse().ok()).unwrap_or(3),
             spread_vines: s.game_rule("spread_vines").is_none_or(|v| v == "true"),
+            dimension: d.dimension,
             increased_fire_burnout: false,
             snow_golem_melts: false,
             piglins_zombify: true,

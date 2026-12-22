@@ -10,7 +10,7 @@ pub mod fuzz;
 use anyhow::{Context, Result, anyhow, bail};
 use rdk_core::data::GameData;
 use rdk_core::{Area, Dir, Pos, StatePattern};
-use rdk_sim::{MobOptions, Phase, Rules, Sim};
+use rdk_sim::{Dimension, MobOptions, Phase, Rules, Sim};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fmt;
@@ -43,6 +43,10 @@ pub struct Case {
     /// The time the case starts at; recorded with the trace, or game time and clock 0 without it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start: Option<Start>,
+    /// The dimension the case runs in, where it is not the overworld. The bench server only runs
+    /// the overworld, so such a case runs on the simulator alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dimension: Option<Dimension>,
     /// The game rule `random_tick_speed` while the case runs, where the server's own is not wanted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub random_tick_speed: Option<i32>,
@@ -173,6 +177,9 @@ impl Case {
         if let Some(t) = &self.start {
             s += &format!("  \"start\": {},\n", line(t));
         }
+        if let Some(d) = &self.dimension {
+            s += &format!("  \"dimension\": {},\n", line(d));
+        }
         if let Some(n) = &self.random_tick_speed {
             s += &format!("  \"random_tick_speed\": {},\n", line(n));
         }
@@ -189,6 +196,9 @@ impl Case {
     /// where blocks are, so the same case elsewhere can run differently.
     pub fn run_sim(&self, data: Arc<GameData>) -> Result<Run> {
         let mut rules = Rules::detect(&data);
+        if let Some(d) = self.dimension {
+            rules.set_dimension(&data, d);
+        }
         if let Some(n) = self.random_tick_speed {
             rules.random_tick_speed = n;
         }
@@ -267,6 +277,9 @@ impl Case {
 
     /// Runs the case on a bench server, at [`ORIGIN`].
     pub fn run_real(&self, server: &mut rdk_real::Server) -> Result<Run> {
+        if let Some(d) = self.dimension.filter(|d| *d != Dimension::Overworld) {
+            bail!("the bench server cannot run a case in {}", d.id());
+        }
         let area = self.area();
         let shift = |p: Pos| json!([p.x + ORIGIN.x, p.y + ORIGIN.y, p.z + ORIGIN.z]);
         let real_area = json!([shift(area.min), shift(area.max)]);
@@ -548,13 +561,13 @@ mod tests {
     fn a_saved_case_keeps_its_start() {
         let c = case(json!({
             "name": "s", "profile": "p", "setup": [], "steps": [],
-            "start": { "game_time": 480, "clock": 18000 }, "random_tick_speed": 0
+            "start": { "game_time": 480, "clock": 18000 }, "dimension": "the_nether", "random_tick_speed": 0
         }));
         let path = std::env::temp_dir().join(format!("rdk-case-{}.json", std::process::id()));
         c.save(&path).unwrap();
         let back = Case::load(&path);
         std::fs::remove_file(&path).unwrap();
         let back = back.unwrap();
-        assert_eq!((back.start, back.random_tick_speed), (c.start, Some(0)));
+        assert_eq!((back.start, back.dimension, back.random_tick_speed), (c.start, Some(Dimension::TheNether), Some(0)));
     }
 }
