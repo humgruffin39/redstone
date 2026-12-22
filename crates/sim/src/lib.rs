@@ -111,6 +111,7 @@ pub use living::{
     Operation, Slot,
 };
 pub use placing::Click;
+pub use portal::Departure;
 pub use raid::{Raid, RaidStatus};
 pub use random::LegacyRandom;
 pub use projectile::{ArrowState, Deflection, Pickup, Throwable};
@@ -525,6 +526,8 @@ pub struct Sim {
     pub(crate) command_storage: HashMap<String, rdk_core::nbt::Nbt>,
     /// `MinecraftServer.getScoreboard`.
     pub(crate) scoreboard: commands::Scoreboard,
+    /// The entities that went to another dimension.
+    pub(crate) departed: Vec<portal::Departure>,
     /// The maps drawn (`MapItemSavedData`).
     pub(crate) maps: maps::Maps,
     /// What natural spawning keeps, and the structures it asks for.
@@ -540,8 +543,8 @@ impl Sim {
         let random_ticks: Arc<[bool]> =
             p.data.states.iter().map(|s| s.flags & rdk_core::data::flags::RANDOM_TICKS != 0).collect();
         let world = world::Blocks::new(p.t.air, p.t.void_air, random_ticks, rules.dimension.kind());
-        let light = light::Light::new(&p.data, p.t.air);
         let day = time::Day::new(rules.dimension);
+        let light = light::Light::new(&p.data, p.t.air, rules.dimension.kind().has_skylight);
         Sim {
             p,
             rules,
@@ -602,6 +605,7 @@ impl Sim {
             player_names: Default::default(),
             command_storage: Default::default(),
             scoreboard: Default::default(),
+            departed: Vec::new(),
             maps: maps::Maps::default(),
             natural: Default::default(),
             custom_spawners: Default::default(),

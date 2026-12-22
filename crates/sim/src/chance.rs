@@ -623,8 +623,12 @@ impl Sim {
         self.set_block(pos.above(), st, flag::ALL);
     }
 
-    /// `IceBlock.melt` in the overworld, where water does not evaporate.
+    /// `IceBlock.melt`: into water, or into nothing where water evaporates.
     pub(crate) fn ice_melt(&mut self, s: StateId, pos: Pos) {
+        if self.dimension_type().water_evaporates {
+            self.remove_block(pos, false);
+            return;
+        }
         let water = self.p.t.water;
         self.set_block(pos, self.p.default_of(water), flag::ALL);
         self.neighbor_changed(pos, water);
@@ -855,12 +859,12 @@ impl Sim {
         }
     }
 
-    /// `NetherPortalBlock.randomTick` in the overworld, where portals may let piglins through:
-    /// the draw is made only while monsters spawn and the world is not peaceful.
+    /// `NetherPortalBlock.randomTick`: where portals may let piglins through (the overworld), the
+    /// draw is made only while monsters spawn and the world is not peaceful.
     fn portal_tick(&mut self, pos: Pos) {
         let rule_on = |k: &str| self.game_rule(k) != Some("false");
         let difficulty = self.difficulty_id();
-        if !rule_on("spawn_mobs") || !rule_on("spawn_monsters") || difficulty == 0 {
+        if !rule_on("spawn_mobs") || !rule_on("spawn_monsters") || difficulty == 0 || !self.dimension_type().nether_portal_spawns_piglins {
             return;
         }
         if self.random.next_int(2000) < difficulty {

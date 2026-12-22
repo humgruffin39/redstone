@@ -38,13 +38,6 @@ pub(crate) const CAT_VARIANTS: [&str; 11] = [
 /// The `cat_sound_variant` registry in id order.
 pub(crate) const CAT_SOUND_VARIANTS: [&str; 2] = ["minecraft:classic", "minecraft:royal"];
 
-/// `DimensionType.MOON_BRIGHTNESS_PER_PHASE` of the overworld's moon phase: the `moon`
-/// timeline puts phase `n` at `n * 24000` ticks of the overworld clock, over 8 days.
-pub(crate) fn moon_brightness(sim: &Sim) -> f32 {
-    const PER_PHASE: [f32; 8] = [1.0, 0.75, 0.5, 0.25, 0.0, 0.25, 0.5, 0.75];
-    PER_PHASE[(sim.clock().rem_euclid(192000) / 24000) as usize]
-}
-
 /// What `Cat` and `Ocelot` keep of their own.
 #[derive(Clone, Debug)]
 pub struct FelineExt {
@@ -223,7 +216,7 @@ impl MobKind for Cat {
         // RANDOM: `VariantUtils.selectVariantToSpawn`: `Util.getRandomSafe` over the variants
         // of the highest priority that fit. `all_black` fits at priority 1 in a swamp hut and at
         // 0 under a moon at least 0.9 bright (the full moon); the other ten fit at 0 anywhere.
-        let full = moon_brightness(sim) >= 0.9;
+        let full = sim.moon_brightness() >= 0.9;
         let v = if let Some(v) = chosen {
             v
         } else if sim.in_structure_piece(p, "minecraft:cats_spawn_as_black") {

@@ -287,7 +287,9 @@ impl Sim {
             // the tool has an enchantment in `prevents_ice_melting`.
             Some("IceBlock") if !tool.is_some_and(|t| self.ench_has_tag(t, "minecraft:prevents_ice_melting")) => {
                 let below = self.get(pos.below());
-                if self.p.info(below).has_tag("minecraft:ice_melts_when_destroyed_above") || self.p.kind(below) == Kind::Liquid {
+                if self.dimension_type().water_evaporates {
+                    self.remove_block(pos, false);
+                } else if self.p.info(below).has_tag("minecraft:ice_melts_when_destroyed_above") || self.p.kind(below) == Kind::Liquid {
                     self.set_block(pos, self.p.default_of(self.p.t.water), flag::ALL);
                 }
             }

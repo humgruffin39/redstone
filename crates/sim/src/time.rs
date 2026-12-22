@@ -547,7 +547,7 @@ fn thunder_sky_light(v: f32) -> f32 {
     lerp(0.52734375, v, 4.0)
 }
 
-/// The overworld's `EnvironmentAttributeSystem` (`addDefaultLayers`), for the attributes copied.
+/// The world's `EnvironmentAttributeSystem` (`addDefaultLayers`), for the attributes copied.
 #[derive(Clone, Debug)]
 pub(crate) struct Env {
     /// `EnvironmentAttributes.SKY_LIGHT_LEVEL`.
@@ -760,8 +760,8 @@ impl Day {
 
 impl Sim {
     /// The overworld clock's total ticks (`ClockInstance.totalTicks`, as `/time query` shows
-    /// it), which is also `Level.getOverworldClockTime` and, in the overworld,
-    /// `getDefaultClockTime`. The time of day is this modulo 24000: 0 is sunrise, 6000 noon,
+    /// it), which is also `Level.getOverworldClockTime`, in every dimension.
+    /// The time of day is this modulo 24000: 0 is sunrise, 6000 noon,
     /// 13000 night and 18000 midnight. A new world starts at 0.
     pub fn clock(&self) -> i64 {
         self.day.clock.total_ticks
@@ -886,6 +886,14 @@ impl Sim {
         let t = self.day.clock.total_ticks;
         let b = |v: bool| want.as_bool() == Some(v);
         Some(match id.trim_start_matches("minecraft:") {
+            "gameplay/can_start_raid" => b(self.dimension_type().can_start_raid),
+            "gameplay/water_evaporates" => b(self.dimension_type().water_evaporates),
+            "gameplay/respawn_anchor_works" => b(self.dimension_type().respawn_anchor_works),
+            "gameplay/nether_portal_spawns_piglin" => b(self.dimension_type().nether_portal_spawns_piglins),
+            "gameplay/fast_lava" => b(self.dimension_type().fast_lava),
+            "gameplay/increased_fire_burnout" => b(self.rules.increased_fire_burnout),
+            "gameplay/piglins_zombify" => b(self.rules.piglins_zombify),
+            "gameplay/snow_golem_melts" => b(self.rules.snow_golem_melts),
             "gameplay/creaking_active" => b(self.creaking_active(pos)),
             "gameplay/bees_stay_in_hive" => b(self.bees_stay_in_hive(pos)),
             "gameplay/monsters_burn" => b(self.monsters_burn(pos)),

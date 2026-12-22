@@ -283,16 +283,16 @@ const NOISE: &[(i32, i32, u32, u32, u32, u32)] = &[
 fn the_temperature_falls_with_height_and_freezes_in_patches() {
     for &(x, z, t, f, i, i9) in NOISE {
         let c = Climate { has_precipitation: true, temperature: 0.2, temperature_modifier: TemperatureModifier::None };
-        assert_eq!(c.temperature_at(Pos::new(x, 80, z)), 0.2);
+        assert_eq!(c.temperature_at(Pos::new(x, 80, z), 63), 0.2);
         let v = f32::from_bits(t) * 8.0;
         let want = 0.2f32 - (v + 200.0 - 80.0) * 0.05 / 40.0;
-        assert_eq!(c.temperature_at(Pos::new(x, 200, z)).to_bits(), want.to_bits(), "at {x}, {z}");
-        assert_eq!(c.warm_enough_to_rain(Pos::new(x, 200, z)), want >= 0.15);
+        assert_eq!(c.temperature_at(Pos::new(x, 200, z), 63).to_bits(), want.to_bits(), "at {x}, {z}");
+        assert_eq!(c.warm_enough_to_rain(Pos::new(x, 200, z), 63), want >= 0.15);
         // `TemperatureModifier.FROZEN.modifyTemperature`.
         let frozen = Climate { temperature_modifier: TemperatureModifier::Frozen, temperature: 0.5, ..c };
         let patches = (f32::from_bits(f) * 7.0) as f64 + f32::from_bits(i) as f64;
         let want = if patches < 0.3 && (f32::from_bits(i9) as f64) < 0.8 { 0.2 } else { 0.5 };
-        assert_eq!(frozen.temperature_at(Pos::new(x, 64, z)), want, "frozen at {x}, {z}");
+        assert_eq!(frozen.temperature_at(Pos::new(x, 64, z), 63), want, "frozen at {x}, {z}");
     }
 }
 

@@ -28,9 +28,15 @@ impl Sim {
         }
     }
 
-    /// `WetSpongeBlock.onPlace`: it dries only where water evaporates, which is never in the
-    /// overworld the bench world is.
-    pub(crate) fn wet_sponge_on_place(&mut self) {}
+    /// `WetSpongeBlock.onPlace`: it dries where water evaporates.
+    pub(crate) fn wet_sponge_on_place(&mut self, pos: Pos) {
+        if self.dimension_type().water_evaporates {
+            let Some(b) = self.p.data.block_index("minecraft:sponge") else { return };
+            self.set_block(pos, self.p.default_of(b), flag::ALL);
+            // The sound's pitch: `(1.0F + random.nextFloat() * 0.2F) * 0.7F`.
+            self.random.next_float();
+        }
+    }
 
     /// `SpongeBlock.tryAbsorbWater`.
     pub(crate) fn sponge_try_absorb(&mut self, pos: Pos) {

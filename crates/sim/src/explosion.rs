@@ -1,7 +1,7 @@
 //! Explosions, as `ServerLevel.explode` and `ServerExplosion`: the rays that pick the blocks to
 //! blow, the push and damage dealt to the entities the simulator has, each block's
 //! `onExplosionHit` in a shuffled order, and the fire some explosions leave. Also the explosion of
-//! a respawn anchor used outside the Nether.
+//! a respawn anchor used outside the Nether or a bed used outside the overworld.
 //!
 //! The positions an explosion picks are kept in a `HashSet<BlockPos>` and then shuffled; their
 //! order before the shuffle is the set's, so [`PosSet`](crate::jhash::PosSet) keeps them as `java.util.HashMap` does.

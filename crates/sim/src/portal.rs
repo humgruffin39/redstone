@@ -2,9 +2,9 @@
 //! inside an empty frame becomes, and a portal block going out when its frame is no longer whole.
 //! Also entities taking portals, as `Entity.setAsInsidePortal` and `handlePortal` with
 //! `PortalProcessor`, and end gateways, as `TheEndGatewayBlockEntity`. The simulator holds one
-//! dimension, the overworld: an entity that goes to the Nether or the End leaves it.
+//! dimension: an entity that goes to another leaves it, and [`Sim::take_departed`] tells where to.
 
-use crate::Sim;
+use crate::{Dimension, Sim};
 use crate::entity::EntityKind;
 use crate::level::flag;
 use crate::projectile::Throwable;
@@ -162,6 +162,18 @@ pub(crate) enum Portal {
     Gateway,
 }
 
+/// An entity that went to another dimension.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Departure {
+    pub uid: u64,
+    /// Game ticks run before the one it left in.
+    pub tick: u64,
+    pub to: Dimension,
+    /// Where it comes out: for the Nether and back the spot by which a portal is looked for or
+    /// made, for the End its spawn point, and `None` for the world's spawn.
+    pub near: Option<Pos>,
+}
+
 /// `PortalProcessor`.
 #[derive(Clone, Debug)]
 pub(crate) struct Process {
@@ -282,24 +294,37 @@ impl Sim {
         }
     }
 
-    /// `Portal.getPortalDestination` and `teleportToPortalDestination`, from the overworld.
+    /// `Portal.getPortalDestination` and `teleportToPortalDestination`. A Nether portal joins the
+    /// Nether and the overworld, from the End too; an End portal leads to the End, and from it to
+    /// the world's spawn.
     fn portal_destination(&mut self, i: usize, portal: Portal, entry: Pos) {
-        let at = self.entities[i].block_pos();
+        let here = self.dimension();
         match portal {
             Portal::Nether => {
+                let to = if here == Dimension::TheNether { Dimension::Overworld } else { Dimension::TheNether };
                 // `ServerLevel.isAllowedToEnterPortal`.
-                if !self.rule_on("allow_entering_nether_using_portals", true) {
+                if to == Dimension::TheNether && !self.rule_on("allow_entering_nether_using_portals", true) {
                     return;
                 }
-                self.remove_entity(i);
-                self.note(at, "an entity goes to the Nether through a portal and leaves the simulated world");
+                // `DimensionType.getTeleportationScale`, then the other level's own border,
+                // taken to be the default one.
+                let scale = here.kind().coordinate_scale / to.kind().coordinate_scale;
+                let [x, y, z] = self.entities[i].pos;
+                let near = crate::border::WorldBorder::default().clamp_to_block([x * scale, y, z * scale]);
+                self.leave_dimension(i, to, Some(near));
             }
-            Portal::End => {
-                self.remove_entity(i);
-                self.note(at, "an entity goes to the End through a portal and leaves the simulated world");
-            }
+            Portal::End if here == Dimension::TheEnd => self.leave_dimension(i, Dimension::Overworld, None),
+            // `ServerLevel.END_SPAWN_POINT`.
+            Portal::End => self.leave_dimension(i, Dimension::TheEnd, Some(Pos::new(100, 50, 0))),
             Portal::Gateway => {
-                let Some(exit) = self.gateway_exit(entry) else { return };
+                let Some(exit) = self.gateway_exit(entry) else {
+                    // `findOrCreateValidTeleportPos` looks for land 1024 blocks out.
+                    if here == Dimension::TheEnd && self.be_tag(entry, "exit_portal").is_none() {
+                        let at = self.entities[i].block_pos();
+                        self.note(at, "a gateway without an exit makes one in the outer End, which is not simulated");
+                    }
+                    return;
+                };
                 if !self.entities[i].alive {
                     return;
                 }
@@ -320,7 +345,60 @@ impl Sim {
         }
     }
 
-    /// `TheEndGatewayBlockEntity.getPortalPosition`. Only in the End is a missing exit generated.
+    /// `Entity.teleport` to another dimension, with everything that rides: they leave the
+    /// simulated world without what `remove` does to the dead and discarded.
+    fn leave_dimension(&mut self, i: usize, to: Dimension, near: Option<Pos>) {
+        let at = self.entities[i].block_pos();
+        if self.dimension() == Dimension::TheEnd && to == Dimension::Overworld {
+            // `Entity.canTeleport`: no rider may be a player yet to see the credits.
+            let riders = self.entities[i].passengers.clone();
+            if riders.iter().any(|&u| self.index_of(u).is_some_and(|j| self.is_player(j))) {
+                self.note(at, "a player who has not seen the credits keeps what it rides in the End");
+                return;
+            }
+        }
+        let what = match to {
+            Dimension::Overworld => "the overworld",
+            Dimension::TheNether => "the Nether",
+            Dimension::TheEnd => "the End",
+        };
+        self.note(at, format!("an entity goes to {what} through a portal and leaves the simulated world"));
+        self.entity_stop_riding(i);
+        self.leave_with_passengers(i, to, near);
+    }
+
+    fn leave_with_passengers(&mut self, i: usize, to: Dimension, near: Option<Pos>) {
+        for uid in self.entities[i].passengers.clone() {
+            if let Some(j) = self.index_of(uid) {
+                self.entity_stop_riding(j);
+                self.leave_with_passengers(j, to, near);
+            }
+        }
+        let e = &mut self.entities[i];
+        e.alive = false;
+        self.departed.push(Departure { uid: e.uid, tick: self.ran, to, near });
+    }
+
+    /// The entities that left through portals since the last call, riders before what they rode.
+    pub fn take_departed(&mut self) -> Vec<Departure> {
+        std::mem::take(&mut self.departed)
+    }
+
+    /// `EndPortalBlock.entityInside`: a player in the End, who is taken not to have seen the
+    /// credits, sees them and is gone (`ServerPlayer.showEndCredits`).
+    pub(crate) fn end_portal_shows_credits(&mut self, i: usize) -> bool {
+        if self.dimension() != Dimension::TheEnd || !self.is_player(i) {
+            return false;
+        }
+        let at = self.entities[i].block_pos();
+        self.note(at, "a player sees the credits and leaves the simulated world");
+        self.entity_stop_riding(i);
+        self.remove_entity(i);
+        true
+    }
+
+    /// `TheEndGatewayBlockEntity.getPortalPosition`. A missing exit, which the End
+    /// makes, is not made here.
     fn gateway_exit(&self, pos: Pos) -> Option<Pos> {
         if !matches!(self.bes.get(pos)?.data, Data::Gateway { .. }) {
             return None;

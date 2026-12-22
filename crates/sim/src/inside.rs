@@ -592,8 +592,9 @@ impl Sim {
                 } else if info.is_a("NetherPortalBlock") || info.is_a("EndPortalBlock") {
                     // `NetherPortalBlock.entityInside` and `EndPortalBlock.entityInside`; only a
                     // player in the End sees the credits instead.
-                    if self.can_use_portal(i) {
-                        let portal = if info.is_a("NetherPortalBlock") { Portal::Nether } else { Portal::End };
+                    let end = info.is_a("EndPortalBlock");
+                    if self.can_use_portal(i) && !(end && self.end_portal_shows_credits(i)) {
+                        let portal = if end { Portal::End } else { Portal::Nether };
                         self.set_as_inside_portal(i, portal, p);
                     }
                 } else if info.is_a("EndGatewayBlock") {

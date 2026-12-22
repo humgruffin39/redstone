@@ -760,10 +760,12 @@ pub(crate) struct Light {
     sources: FxMap<(i32, i32), i32>,
     block: Engine,
     sky: Engine,
+    /// `DimensionType.hasSkyLight`: without it there is no sky engine, and sky light reads 0.
+    has_skylight: bool,
 }
 
 impl Light {
-    pub(crate) fn new(data: &GameData, air: StateId) -> Light {
+    pub(crate) fn new(data: &GameData, air: StateId, has_skylight: bool) -> Light {
         Light {
             props: Arc::new(Props::new(data, air)),
             on: false,
@@ -771,6 +773,7 @@ impl Light {
             sources: FxMap::default(),
             block: Engine::new(false),
             sky: Engine::new(true),
+            has_skylight,
         }
     }
 
@@ -809,7 +812,9 @@ impl Light {
                 }
                 if was_empty != is_empty {
                     self.block.st.update_section_status(s, is_empty);
-                    self.sky.st.update_section_status(s, is_empty);
+                    if self.has_skylight {
+                        self.sky.st.update_section_status(s, is_empty);
+                    }
                 }
             }
             if props.different(old, new) {
@@ -817,8 +822,13 @@ impl Light {
                     columns.push((p.x, p.z));
                 }
                 self.block.check_block(p);
-                self.sky.check_block(p);
+                if self.has_skylight {
+                    self.sky.check_block(p);
+                }
             }
+        }
+        if !self.has_skylight {
+            columns.clear();
         }
         for (x, z) in columns {
             let y = lowest_source_y(&props, w, x, z);
@@ -830,7 +840,9 @@ impl Light {
         }
         let c = Ctx { p: &props, w, sources: &self.sources };
         self.block.run(&c);
-        self.sky.run(&c);
+        if self.has_skylight {
+            self.sky.run(&c);
+        }
     }
 }
 
@@ -875,7 +887,8 @@ impl Sim {
             return 0;
         }
         self.update_light();
-        self.light.borrow().sky.st.value(pos)
+        let light = self.light.borrow();
+        if light.has_skylight { light.sky.st.value(pos) } else { 0 }
     }
 
     /// `Level.getRawBrightness`: the brighter of the block light and the sky light less

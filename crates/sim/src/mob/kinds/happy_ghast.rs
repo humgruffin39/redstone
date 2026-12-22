@@ -128,11 +128,12 @@ impl Sim {
         }
     }
 
-    /// `Entity.isInClouds` in the overworld, whose clouds are never clear.
+    /// `Entity.isInClouds`: the overworld's clouds are never clear, and the other dimensions have
+    /// none (`CLOUD_COLOR` keeps its clear default).
     fn in_clouds(&self, i: usize) -> bool {
         let e = &self.entities[i];
         let (y, h) = (e.pos[1], e.size().1 as f64);
-        y + h >= CLOUD_HEIGHT as f64 && y <= (CLOUD_HEIGHT + 4.0) as f64
+        self.dimension() == crate::Dimension::Overworld && y + h >= CLOUD_HEIGHT as f64 && y <= (CLOUD_HEIGHT + 4.0) as f64
     }
 
     /// `babyGhastSetup` / `adultGhastSetup`: the baby flies on a `FlyingMoveControl(180, true)`

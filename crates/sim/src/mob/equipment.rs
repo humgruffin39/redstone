@@ -14,7 +14,7 @@ use rdk_core::Pos;
 use rdk_core::nbt::{Nbt, from_snbt, to_snbt};
 
 /// `DimensionType.MOON_BRIGHTNESS_PER_PHASE`.
-pub(crate) const MOON_BRIGHTNESS: [f32; 8] = [1.0, 0.75, 0.5, 0.25, 0.0, 0.25, 0.5, 0.75];
+const MOON_BRIGHTNESS: [f32; 8] = [1.0, 0.75, 0.5, 0.25, 0.0, 0.25, 0.5, 0.75];
 
 /// `DifficultyInstance`: the world's difficulty and the effective one at a place.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -233,13 +233,19 @@ impl Sim {
     }
 
     /// `ServerLevel.getCurrentDifficultyAt(pos)`: the overworld clock, the chunk's inhabited
-    /// time and the moon, whose phase the `moon` timeline holds (phase `n` from tick `24000 * n`
-    /// of an eight-day period).
+    /// time and the moon.
     pub fn current_difficulty_at(&self, pos: Pos) -> DifficultyInstance {
         let clock = self.clock();
-        let phase = (clock.rem_euclid(24000 * 8) / 24000) as usize;
         let local = self.inhabited_time(pos.x >> 4, pos.z >> 4);
-        DifficultyInstance::new(self.difficulty_id(), clock, local, MOON_BRIGHTNESS[phase])
+        DifficultyInstance::new(self.difficulty_id(), clock, local, self.moon_brightness())
+    }
+
+    /// `ServerLevel.getMoonBrightness`: by the phase the overworld's `moon` timeline holds (phase
+    /// `n` from tick `24000 * n` of an eight-day period), or the full moon the attribute
+    /// `MOON_PHASE` is in a dimension without that timeline.
+    pub fn moon_brightness(&self) -> f32 {
+        let overworld = self.dimension() == crate::Dimension::Overworld;
+        MOON_BRIGHTNESS[if overworld { (self.clock().rem_euclid(24000 * 8) / 24000) as usize } else { 0 }]
     }
 
     /// `ChunkAccess.getInhabitedTime`: how many ticks a player has been near the chunk.

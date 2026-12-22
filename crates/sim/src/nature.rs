@@ -405,8 +405,8 @@ impl Sim {
     fn frosted_tick(&mut self, s: StateId, pos: Pos) {
         let this = self.block(s);
         if self.random.next_int(3) == 0 || self.frosted_fewer_than(pos, this, 4) {
-            // In the overworld, `getMaxLocalRawBrightness`.
-            let brightness = self.max_local_raw_brightness(pos);
+            let end = self.dimension() == crate::Dimension::TheEnd;
+            let brightness = if end { self.block_light(pos) } else { self.max_local_raw_brightness(pos) };
             let age = self.p.data.get(s, "age").and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
             let dampening = self.p.data.state(s).dampening as i32;
             if brightness > 11 - age - dampening && self.frosted_slightly_melt(s, pos) {

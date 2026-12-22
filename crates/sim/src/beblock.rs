@@ -58,7 +58,7 @@ impl Sim {
         match self.p.info(s).declarer("onPlace") {
             Some("LightningRodBlock") => self.rod_on_place(s, pos, old),
             Some("SpongeBlock") => self.sponge_on_place(s, pos, old),
-            Some("WetSpongeBlock") => self.wet_sponge_on_place(),
+            Some("WetSpongeBlock") => self.wet_sponge_on_place(pos),
             Some("SculkSensorBlock") => self.sensor_on_place(s, pos, old),
             // `BrushableBlock.onPlace`.
             Some("BrushableBlock") => self.schedule(pos, self.block(s), BRUSH_DELAY, priority::NORMAL),

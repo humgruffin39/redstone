@@ -22,9 +22,6 @@ use serde::Serialize;
 use serde_json::Value;
 use std::sync::OnceLock;
 
-/// The overworld's sea level (`NoiseGeneratorSettings.overworld`'s `seaLevel`), which
-/// `Level.getSeaLevel` gives.
-pub(crate) const SEA_LEVEL: i32 = 63;
 
 /// `Biome.TemperatureModifier`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -229,9 +226,9 @@ impl TemperatureModifier {
 impl Climate {
     /// `Biome.getHeightAdjustedTemperature`, which `getTemperature` only caches: above 17 over
     /// the sea it is colder the higher, by a noise.
-    pub fn temperature_at(&self, pos: Pos) -> f32 {
+    pub fn temperature_at(&self, pos: Pos, sea_level: i32) -> f32 {
         let adjusted = self.temperature_modifier.modify_temperature(pos, self.temperature);
-        let snow_level = SEA_LEVEL + 17;
+        let snow_level = sea_level + 17;
         if pos.y > snow_level {
             let v = temperature_noise((pos.x as f32 / 8.0) as f64, (pos.z as f32 / 8.0) as f64) * 8.0;
             adjusted - (v + pos.y as f32 - snow_level as f32) * 0.05 / 40.0
@@ -241,20 +238,20 @@ impl Climate {
     }
 
     /// `Biome.warmEnoughToRain`.
-    pub fn warm_enough_to_rain(&self, pos: Pos) -> bool {
-        self.temperature_at(pos) >= 0.15
+    pub fn warm_enough_to_rain(&self, pos: Pos, sea_level: i32) -> bool {
+        self.temperature_at(pos, sea_level) >= 0.15
     }
 
     /// `Biome.coldEnoughToSnow`.
-    pub fn cold_enough_to_snow(&self, pos: Pos) -> bool {
-        !self.warm_enough_to_rain(pos)
+    pub fn cold_enough_to_snow(&self, pos: Pos, sea_level: i32) -> bool {
+        !self.warm_enough_to_rain(pos, sea_level)
     }
 
     /// `Biome.getPrecipitationAt`.
-    pub fn precipitation_at(&self, pos: Pos) -> Precipitation {
+    pub fn precipitation_at(&self, pos: Pos, sea_level: i32) -> Precipitation {
         if !self.has_precipitation {
             Precipitation::None
-        } else if self.cold_enough_to_snow(pos) {
+        } else if self.cold_enough_to_snow(pos, sea_level) {
             Precipitation::Snow
         } else {
             Precipitation::Rain
@@ -392,7 +389,7 @@ impl Sim {
         match c.get("type").and_then(Value::as_str).unwrap_or("").trim_start_matches("minecraft:") {
             "biome" => self.holder_list(c.get("biomes"), "minecraft:worldgen/biome").contains(&self.rules.biome_id),
             "moon_brightness" => {
-                let bright = crate::mob::equipment::MOON_BRIGHTNESS[(self.clock().rem_euclid(192000) / 24000) as usize] as f64;
+                let bright = self.moon_brightness() as f64;
                 match c.get("range") {
                     // `MinMaxBounds.Doubles`: a number alone asks for just that.
                     Some(Value::Number(n)) => n.as_f64() == Some(bright),
@@ -418,7 +415,7 @@ impl Sim {
     /// `Biome.shouldFreeze(level, pos)`: still water that is not surrounded by water on all four
     /// sides, in the dark (block light under 10) where it is cold enough to snow, turns to ice.
     pub(crate) fn biome_should_freeze(&self, pos: Pos, check_neighbors: bool) -> bool {
-        if self.climate().warm_enough_to_rain(pos) {
+        if self.climate().warm_enough_to_rain(pos, self.sea_level()) {
             return false;
         }
         if self.inside(pos) && self.block_light(pos) < 10 {
@@ -443,7 +440,7 @@ impl Sim {
     /// `Biome.shouldSnow(level, pos)`: air or snow in the dark where it snows, that snow could
     /// stand on.
     pub(crate) fn biome_should_snow(&self, pos: Pos) -> bool {
-        if self.climate().precipitation_at(pos) != Precipitation::Snow {
+        if self.climate().precipitation_at(pos, self.sea_level()) != Precipitation::Snow {
             return false;
         }
         if self.inside(pos) && self.block_light(pos) < 10 {

@@ -1,8 +1,8 @@
 //! `EnderDragon`: the boss, with its eight parts, its phases (`boss/enderdragon/phases`), the
 //! node graph it flies between, crystal healing, the blocks it flies through, and its death.
 //!
-//! There is no `EnderDragonFight` here: only a level whose dimension type has one makes it, and
-//! the simulator's world is the overworld. Every `getDragonFight() == null` branch is the one
+//! There is no `EnderDragonFight` here: the game makes one for the End
+//! alone, and here even the End has none. Every `getDragonFight() == null` branch is the one
 //! taken, so the inner rings of nodes are used, the experience is 500, and a crystal's
 //! destruction reaches the dragon only through [`Sim::dragon_on_crystal_destroyed`], which the
 //! fight would call. The parts are kept by the dragon, not added to the level: other entities'

@@ -77,8 +77,6 @@ const ALWAYS_VALID_SPAWN: [&str; 5] = [
     "minecraft:mud",
 ];
 
-/// `DimensionType.MOON_BRIGHTNESS_PER_PHASE`.
-const MOON_BRIGHTNESS_PER_PHASE: [f32; 8] = [1.0, 0.75, 0.5, 0.25, 0.0, 0.25, 0.5, 0.75];
 
 /// `EntitySpawnReason.isSpawner`: a spawner or a trial spawner.
 fn is_spawner(reason: SpawnReason) -> bool {
@@ -519,10 +517,10 @@ impl Sim {
         }
         if self.biome_is(pos, "minecraft:allows_surface_slime_spawns", "where slimes spawn") && pos.y > 50 && pos.y < 70 {
             self.chance(pos, "a slime spawns at the surface by chance");
-            // `SURFACE_SLIME_SPAWN_CHANCE`: the `moon` timeline puts phase `n` at `n * 24000`
-            // ticks of the overworld clock, at half `MOON_BRIGHTNESS_PER_PHASE[n]`.
-            let phase = (self.clock().rem_euclid(192000) / 24000) as usize;
-            let surface_slime_spawn_chance = MOON_BRIGHTNESS_PER_PHASE[phase] * 0.5;
+            // `SURFACE_SLIME_SPAWN_CHANCE`: the overworld's `moon` timeline makes it half the
+            // moon's brightness.
+            let moon = self.dimension() == crate::Dimension::Overworld;
+            let surface_slime_spawn_chance = if moon { self.moon_brightness() * 0.5 } else { 0.0 };
             // RANDOM: `random.nextFloat() < surfaceSlimeSpawnChance`, then
             // `getMaxLocalRawBrightness(pos) <= random.nextInt(8)`: the level's generator.
             if self.random.next_float() < surface_slime_spawn_chance {

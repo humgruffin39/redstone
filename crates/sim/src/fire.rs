@@ -150,7 +150,7 @@ impl Sim {
             self.remove_block(pos, false);
         }
         self.chance(pos, "fire ages, burns and spreads by chance");
-        let infiniburn = self.p.info(self.get(pos.below())).has_tag("minecraft:infiniburn_overworld");
+        let infiniburn = self.p.info(self.get(pos.below())).has_tag(self.dimension_type().infiniburn);
         let age = self.p.data.get(s, "age").and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
         // RANDOM: `random.nextFloat() < 0.2F + age * 0.03F`, only in the rain.
         if !infiniburn

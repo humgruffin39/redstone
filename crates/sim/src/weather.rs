@@ -21,7 +21,7 @@
 //!
 //! # What is assumed
 //!
-//! The overworld, which can have weather (`canHaveWeather`), with its sea level of 63. The biome
+//! Only the overworld can have weather (`canHaveWeather`). The biome
 //! is the world-wide [`Rules::biome`](crate::Rules::biome) (see [`biome`](crate::biome)). A new
 //! world's weather data is all zero: clear, with the first durations drawn on the first tick the
 //! game rule `advance_weather` allows. Sleeping through the night ends it.
@@ -174,12 +174,12 @@ impl Sim {
         lerp(a, self.weather.o_thunder_level, self.weather.thunder_level) * self.rain_level(a)
     }
 
-    /// `Level.isRaining`: a rain level over 0.2.
+    /// `Level.isRaining`: a rain level over 0.2, in a dimension that can have weather.
     pub fn is_raining(&self) -> bool {
         self.dimension().can_have_weather() && self.rain_level(1.0) as f64 > 0.2
     }
 
-    /// `Level.isThundering`: a thunder level over 0.9.
+    /// `Level.isThundering`: a thunder level over 0.9, in a dimension that can have weather.
     pub fn is_thundering(&self) -> bool {
         self.dimension().can_have_weather() && self.thunder_level(1.0) as f64 > 0.9
     }
@@ -190,7 +190,7 @@ impl Sim {
         if !self.is_raining() || !self.can_see_sky(pos) || self.heightmap_motion_blocking(pos.x, pos.z) > pos.y {
             Precipitation::None
         } else {
-            self.climate().precipitation_at(pos)
+            self.climate().precipitation_at(pos, self.sea_level())
         }
     }
 
@@ -249,7 +249,7 @@ impl Sim {
 
     // The cycle.
 
-    /// `ServerLevel.advanceWeatherCycle`. The overworld can have weather; while the game rule
+    /// `ServerLevel.advanceWeatherCycle`, in a dimension that can have weather. While the game rule
     /// `advance_weather` holds, the times run down and new ones are drawn from the level's
     /// generator; then the levels move a hundredth toward what the data says.
     pub(crate) fn advance_weather_cycle(&mut self) {
@@ -483,7 +483,7 @@ impl Sim {
                 self.set_block(top, self.p.default_of(snow), flag::ALL);
             }
         }
-        let precipitation = climate.precipitation_at(below);
+        let precipitation = climate.precipitation_at(below, self.sea_level());
         if precipitation != Precipitation::None {
             let s = self.get(below);
             self.handle_precipitation(s, below, precipitation);

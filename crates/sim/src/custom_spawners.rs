@@ -158,7 +158,7 @@ impl Sim {
                 continue;
             }
             let at = self.entities[p].block_pos();
-            if at.y < crate::biome::SEA_LEVEL || !self.can_see_sky(at) {
+            if at.y < self.sea_level() || !self.can_see_sky(at) {
                 continue;
             }
             // RANDOM: `difficulty.isHarderThan(random.nextFloat() * 3.0F)`.

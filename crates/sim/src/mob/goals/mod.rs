@@ -73,8 +73,7 @@ pub fn no_creative_or_spectator(sim: &Sim, j: usize) -> bool {
     !sim.is_spectator(j) && !sim.is_creative(j)
 }
 
-/// `Level.isBrightOutside`: no fixed time (the overworld has none) and a sky darkened by less
-/// than 4.
+/// `Level.isBrightOutside`: no fixed time and a sky darkened by less than 4.
 pub(crate) fn bright_outside(sim: &Sim) -> bool {
     !sim.dimension_type().has_fixed_time && sim.sky_darken() < 4
 }
