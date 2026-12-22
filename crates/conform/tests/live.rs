@@ -7,7 +7,9 @@
 
 use rdk_conform::fuzz::{random_case, shrink};
 use rdk_conform::{Case, compare, corpus_dir, game_data, load_corpus};
+use rdk_core::data::GameData;
 use rdk_real::{Instance, Profile, Server, home};
+use std::sync::Arc;
 
 const PROFILE: &str = "josanism";
 
@@ -48,14 +50,13 @@ enum Verdict {
 }
 
 /// Runs the case twice on the game and once on the simulator.
-fn judge(server: &mut Server, case: &Case) -> Verdict {
-    let data = game_data(PROFILE).expect("game data");
+fn judge(server: &mut Server, case: &Case, data: &Arc<GameData>) -> Verdict {
     let a = case.run_real(server).expect("real run");
     let b = case.run_real(server).expect("real run");
     if a.events != b.events {
         return Verdict::Random;
     }
-    let sim = case.run_sim(data).expect("sim run");
+    let sim = case.run_sim(data.clone()).expect("sim run");
     if compare(&a.events, &sim.events).is_some() { Verdict::Disagree } else { Verdict::Agree }
 }
 
@@ -68,10 +69,11 @@ fn fuzz_against_the_game() {
         .and_then(|v| v.parse().ok())
         .unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs());
     let mut server = server();
+    let data = game_data(PROFILE).expect("game data");
     let (mut found, mut random) = (Vec::new(), 0);
     for seed in first..first + n {
         let case = random_case(seed, PROFILE);
-        match judge(&mut server, &case) {
+        match judge(&mut server, &case, &data) {
             Verdict::Agree => continue,
             Verdict::Random => {
                 random += 1;
@@ -79,11 +81,11 @@ fn fuzz_against_the_game() {
             }
             Verdict::Disagree => {}
         }
-        let mut small = shrink(&case, |c| judge(&mut server, c) == Verdict::Disagree);
+        let mut small = shrink(&case, |c| judge(&mut server, c, &data) == Verdict::Disagree);
         small.trace = Some(small.run_real(&mut server).expect("real run").events);
         let path = corpus_dir().join(format!("fuzz-{seed}.json"));
         small.save(&path).expect("save");
-        let sim = small.run_sim(game_data(PROFILE).unwrap()).unwrap();
+        let sim = small.run_sim(data.clone()).unwrap();
         match compare(small.trace.as_ref().unwrap(), &sim.events) {
             Some(m) => eprintln!(
                 "seed {seed} disagrees; shrunk to {}:
@@ -186,7 +188,7 @@ fn compare_real_machines() {
             continue;
         }
         let center = rdk_core::Pos::new(first.2, first.3, first.4);
-        let mut fails = |c: &Case| judge(&mut server, c) == Verdict::Disagree;
+        let mut fails = |c: &Case| judge(&mut server, c, &data) == Verdict::Disagree;
         let mut small = case.clone();
         for r in [3, 6, 12, 24] {
             let c = crop(&case, center, r);
