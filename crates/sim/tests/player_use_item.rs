@@ -1,0 +1,374 @@
+//! A player entity using what it holds the way it looks (`ServerPlayerGameMode.useItem`): buckets,
+//! boats, thrown items, bows, crossbows, tridents, food and armour. Expected values are read from
+//! the game's Java, not recorded from a running game.
+
+use rdk_core::data::GameData;
+use rdk_core::{BlockState, Pos};
+use rdk_sim::mob::equipment::damage_value;
+use rdk_sim::world::Stack;
+use rdk_sim::{EntityKind, Pickup, PlayerOptions, Rules, Sim, Slot, UseResult};
+use std::sync::{Arc, OnceLock};
+
+fn data() -> Arc<GameData> {
+    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
+    DATA.get_or_init(|| {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
+        Arc::new(GameData::from_json(&text).expect("game data"))
+    })
+    .clone()
+}
+
+struct T {
+    sim: Sim,
+    player: u64,
+}
+
+/// Where the player's look down at 45 degrees meets the stone floor, and the block over it.
+const FLOOR: Pos = Pos { x: 2, y: 0, z: 0 };
+const AT: Pos = Pos { x: 2, y: 1, z: 0 };
+
+impl T {
+    /// A player at (0.5, 1, 0.5) on a stone floor looking east and 45 degrees down: from its eyes
+    /// at 2.62 it meets the floor's top at x 2.12.
+    fn new(creative: bool) -> T {
+        let data = data();
+        let mut rules = Rules::detect(&data);
+        rules.random_tick_speed = 0;
+        let mut sim = Sim::new(data.clone(), rules);
+        sim.seed(1);
+        let stone = data.id_of(&BlockState::parse("stone").unwrap()).unwrap();
+        for x in -8..=8 {
+            for z in -8..=8 {
+                sim.put(Pos::new(x, 0, z), stone);
+            }
+        }
+        let player = sim.add_player([0.5, 1.0, 0.5], &PlayerOptions { creative, ..Default::default() });
+        sim.set_player_rotation(player, -90.0, 45.0);
+        T { sim, player }
+    }
+
+    fn put(&mut self, at: Pos, text: &str) {
+        let s = self.sim.data().id_of(&BlockState::parse(text).unwrap()).unwrap();
+        self.sim.put(at, s);
+    }
+
+    fn block(&self, at: Pos) -> String {
+        self.sim.data().name(self.sim.get(at)).trim_start_matches("minecraft:").to_string()
+    }
+
+    fn prop(&self, at: Pos, key: &str) -> String {
+        self.sim.data().get(self.sim.get(at), key).unwrap_or("-").to_string()
+    }
+
+    fn give(&mut self, slot: usize, item: &str, count: u32) {
+        let st = Stack { count, ..self.sim.held(item) };
+        self.sim.set_player_inventory_slot(self.player, slot, Some(st));
+    }
+
+    fn slot(&self, i: usize) -> Option<(String, u32)> {
+        self.sim.player_inventory(self.player)[i]
+            .as_ref()
+            .filter(|s| s.count > 0)
+            .map(|s| (s.item.trim_start_matches("minecraft:").to_string(), s.count))
+    }
+
+    fn use_item(&mut self) -> UseResult {
+        self.sim.player_use_item(self.player, Slot::MainHand)
+    }
+
+    fn ticks(&mut self, n: u32) {
+        for _ in 0..n {
+            self.sim.tick();
+        }
+    }
+
+    fn hungry(&mut self) {
+        let food = &mut self.sim.living_by_id_mut(self.player).unwrap().player.as_mut().unwrap().food;
+        (food.food_level, food.saturation) = (10, 0.0);
+    }
+
+    fn arrow(&self) -> Option<(f64, Pickup, Option<u64>)> {
+        self.sim.entities().iter().find_map(|e| match &e.kind {
+            EntityKind::Arrow { pickup, .. } => Some((speed(e.vel), *pickup, self.sim.owner_of(e.uid))),
+            _ => None,
+        })
+    }
+}
+
+fn speed(v: [f64; 3]) -> f64 {
+    (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
+}
+
+fn some(item: &str, count: u32) -> Option<(String, u32)> {
+    Some((item.to_string(), count))
+}
+
+// Buckets.
+
+#[test]
+fn a_water_bucket_empties_beside_the_face_and_fills_again() {
+    let mut t = T::new(false);
+    t.give(0, "water_bucket", 1);
+    assert_eq!(t.use_item(), UseResult::Success);
+    assert_eq!(t.block(AT), "water[level=0]");
+    assert_eq!(t.slot(0), some("bucket", 1));
+    // An empty bucket's ray stops at the source.
+    assert_eq!(t.use_item(), UseResult::Success);
+    assert_eq!(t.block(AT), "air");
+    assert_eq!(t.slot(0), some("water_bucket", 1));
+    // Nothing there to take now.
+    t.give(0, "bucket", 1);
+    assert_eq!(t.use_item(), UseResult::Fail);
+}
+
+#[test]
+fn a_creative_player_keeps_its_bucket() {
+    let mut t = T::new(true);
+    t.give(0, "lava_bucket", 1);
+    assert_eq!(t.use_item(), UseResult::Success);
+    assert_eq!(t.block(AT), "lava[level=0]");
+    assert_eq!(t.slot(0), some("lava_bucket", 1));
+}
+
+/// Water goes into the block looked at when that takes it, unless the player sneaks.
+#[test]
+fn water_waterlogs_the_block_looked_at_unless_sneaking() {
+    for sneaks in [false, true] {
+        let mut t = T::new(false);
+        t.put(FLOOR, "stone_slab[type=top,waterlogged=false]");
+        t.sim.living_by_id_mut(t.player).unwrap().player.as_mut().unwrap().crouching = sneaks;
+        // From the lower eyes the same spot is met less steeply.
+        t.sim.set_player_rotation(t.player, -90.0, if sneaks { 38.0 } else { 45.0 });
+        t.give(0, "water_bucket", 1);
+        assert_eq!(t.use_item(), UseResult::Success);
+        assert_eq!(t.prop(FLOOR, "waterlogged"), (!sneaks).to_string());
+        assert_eq!(t.block(AT), if sneaks { "water[level=0]" } else { "air" });
+    }
+}
+
+/// `CampfireBlock.placeLiquid` puts the fire out.
+#[test]
+fn water_puts_out_a_campfire() {
+    let mut t = T::new(false);
+    t.put(FLOOR, "campfire[lit=true,waterlogged=false]");
+    t.give(0, "water_bucket", 1);
+    assert_eq!(t.use_item(), UseResult::Success);
+    assert_eq!((t.prop(FLOOR, "lit"), t.prop(FLOOR, "waterlogged")), ("false".into(), "true".into()));
+}
+
+/// The outline of redstone wire, which has no collision, stops the look; the water washes it away.
+#[test]
+fn a_bucket_meets_blocks_without_collision() {
+    let mut t = T::new(false);
+    t.put(AT, "lever[face=floor,facing=north]");
+    t.give(0, "water_bucket", 1);
+    // The look enters the block over the floor at x 2 and y 1.12, below the lever's top, and
+    // meets the floor before the lever, whose box starts at x 2.25.
+    assert_eq!(t.use_item(), UseResult::Success);
+    assert_eq!(t.block(AT), "water[level=0]");
+    let mut t = T::new(false);
+    // A flat rail fills the block's floor, and is met at its top, 2 sixteenths up.
+    t.put(AT, "rail[shape=north_south,waterlogged=false]");
+    t.give(0, "water_bucket", 1);
+    assert_eq!(t.use_item(), UseResult::Success);
+    assert_eq!(t.prop(AT, "waterlogged"), "true");
+}
+
+// Thrown items.
+
+#[test]
+fn thrown_items_leave_the_hand_at_the_game_s_speeds() {
+    for (item, power) in [
+        ("snowball", 1.5),
+        ("egg", 1.5),
+        ("ender_pearl", 1.5),
+        ("experience_bottle", 0.7),
+        ("splash_potion", 0.5),
+        ("lingering_potion", 0.5),
+        ("wind_charge", 1.5),
+    ] {
+        let mut t = T::new(false);
+        t.give(0, item, 1);
+        assert_eq!(t.use_item(), UseResult::Success, "{item}");
+        assert_eq!(t.slot(0), None, "{item}");
+        let e = t
+            .sim
+            .entities()
+            .iter()
+            .find(|e| matches!(e.kind, EntityKind::Thrown { .. } | EntityKind::WindCharge { .. }))
+            .unwrap_or_else(|| panic!("no {item}"));
+        // `shootFromRotation` turns only the height by the offset, and `shoot` normalises first.
+        assert!((speed(e.vel) - power).abs() < 0.05 * power + 0.1, "{item} {}", speed(e.vel));
+        assert_eq!(t.sim.owner_of(e.uid), Some(t.player), "{item}");
+    }
+}
+
+/// `UseCooldown`: a second for a pearl.
+#[test]
+fn an_ender_pearl_rests_for_a_second() {
+    let mut t = T::new(true);
+    t.give(0, "ender_pearl", 2);
+    assert_eq!(t.use_item(), UseResult::Success);
+    assert_eq!(t.use_item(), UseResult::Pass);
+    t.ticks(19);
+    assert_eq!(t.use_item(), UseResult::Pass);
+    t.ticks(1);
+    assert_eq!(t.use_item(), UseResult::Success);
+}
+
+// Weapons.
+
+#[test]
+fn a_bow_shoots_by_how_long_it_is_drawn() {
+    let mut t = T::new(false);
+    t.give(0, "bow", 1);
+    // Nothing to shoot.
+    assert_eq!(t.use_item(), UseResult::Fail);
+    t.give(9, "arrow", 2);
+    assert_eq!(t.use_item(), UseResult::Consume);
+    // `getPowerForTime(2)` is 0.07, under the tenth it takes.
+    t.ticks(2);
+    assert!(t.sim.player_release_item(t.player));
+    assert_eq!((t.arrow(), t.slot(9)), (None, some("arrow", 2)));
+    assert_eq!(t.use_item(), UseResult::Consume);
+    t.ticks(20);
+    t.sim.player_release_item(t.player);
+    let (v, pickup, owner) = t.arrow().expect("an arrow");
+    assert!((v - 3.0).abs() < 0.2, "{v}");
+    assert_eq!((pickup, owner), (Pickup::Allowed, Some(t.player)));
+    assert_eq!(t.slot(9), some("arrow", 1));
+    let bow = t.sim.player_inventory(t.player)[0].clone().expect("the bow");
+    assert_eq!(damage_value(&bow), 1);
+}
+
+/// A creative player shoots without arrows, and only creative players pick those up.
+#[test]
+fn a_creative_bow_needs_no_arrows() {
+    let mut t = T::new(true);
+    t.give(0, "bow", 1);
+    assert_eq!(t.use_item(), UseResult::Consume);
+    t.ticks(20);
+    t.sim.player_release_item(t.player);
+    assert_eq!(t.arrow().expect("an arrow").1, Pickup::CreativeOnly);
+}
+
+#[test]
+fn a_crossbow_loads_and_then_shoots() {
+    let mut t = T::new(false);
+    t.give(0, "crossbow", 1);
+    t.give(9, "arrow", 1);
+    assert_eq!(t.use_item(), UseResult::Consume);
+    // 25 ticks to charge; the tick that sees all 25 used loads it.
+    t.ticks(25);
+    assert_eq!(t.slot(9), some("arrow", 1));
+    t.ticks(1);
+    assert_eq!(t.slot(9), None);
+    t.sim.player_release_item(t.player);
+    assert_eq!(t.arrow(), None);
+    assert_eq!(t.use_item(), UseResult::Consume);
+    let v = t.arrow().expect("an arrow").0;
+    assert!((v - 3.15).abs() < 0.2, "{v}");
+    assert!(!t.sim.living_by_id(t.player).unwrap().using.is_some());
+}
+
+#[test]
+fn a_trident_is_thrown_after_half_a_second() {
+    let mut t = T::new(false);
+    t.give(0, "trident", 1);
+    t.use_item();
+    t.ticks(9);
+    t.sim.player_release_item(t.player);
+    assert_eq!(t.arrow(), None);
+    t.use_item();
+    t.ticks(10);
+    t.sim.player_release_item(t.player);
+    let (v, pickup, _) = t.arrow().expect("a trident");
+    assert!((v - 2.5).abs() < 0.2, "{v}");
+    assert_eq!((pickup, t.slot(0)), (Pickup::Allowed, None));
+}
+
+// Food.
+
+#[test]
+fn bread_takes_32_ticks_and_feeds_five() {
+    let mut t = T::new(false);
+    t.give(0, "bread", 2);
+    // A full player does not start.
+    assert_eq!(t.use_item(), UseResult::Fail);
+    t.hungry();
+    assert_eq!(t.use_item(), UseResult::Consume);
+    t.ticks(31);
+    assert_eq!(t.slot(0), some("bread", 2));
+    t.ticks(1);
+    assert_eq!(t.slot(0), some("bread", 1));
+    // 5 food, and 5 * 0.6 * 2 saturation.
+    let food = t.sim.player_food(t.player).unwrap();
+    assert_eq!((food.food_level, food.saturation), (15, 6.0));
+}
+
+#[test]
+fn stew_leaves_a_bowl_and_milk_clears_effects() {
+    let mut t = T::new(false);
+    t.hungry();
+    t.give(0, "mushroom_stew", 1);
+    t.use_item();
+    t.ticks(32);
+    assert_eq!(t.slot(0), some("bowl", 1));
+    t.sim.add_effect(t.player, "minecraft:speed", 1000, 0);
+    t.give(0, "milk_bucket", 1);
+    t.use_item();
+    t.ticks(32);
+    assert_eq!(t.slot(0), some("bucket", 1));
+    assert!(t.sim.living_by_id(t.player).unwrap().effects.is_empty());
+}
+
+// The rest.
+
+#[test]
+fn a_boat_goes_on_the_water_looked_at() {
+    let mut t = T::new(false);
+    t.give(0, "oak_boat", 1);
+    // The boat does not fit in a pool one block wide, between stone higher than the water.
+    t.put(FLOOR, "water[level=0]");
+    assert_eq!(t.use_item(), UseResult::Fail);
+    for x in 1..=3 {
+        for z in -1..=1 {
+            t.put(Pos::new(x, 0, z), "water[level=0]");
+        }
+    }
+    assert_eq!(t.use_item(), UseResult::Success);
+    let boat = t.sim.entities().iter().find(|e| matches!(e.kind, EntityKind::Boat(_))).expect("a boat");
+    // The source's top is 8 ninths up, met on the way down at x 0.5 + 2.62 - 8/9.
+    let top = 8.0f32 as f64 / 9.0;
+    assert!((boat.pos[1] - top).abs() < 1.0e-6, "{:?}", boat.pos);
+    assert_eq!(t.slot(0), None);
+}
+
+#[test]
+fn a_helmet_is_put_on_and_swapped() {
+    let mut t = T::new(false);
+    t.give(0, "iron_helmet", 1);
+    assert_eq!(t.use_item(), UseResult::Success);
+    assert_eq!((t.slot(0), t.slot(39)), (None, some("iron_helmet", 1)));
+    t.give(0, "diamond_helmet", 1);
+    assert_eq!(t.use_item(), UseResult::Success);
+    assert_eq!((t.slot(0), t.slot(39)), (some("iron_helmet", 1), some("diamond_helmet", 1)));
+    // A shield is not swapped into the off hand.
+    t.give(0, "shield", 1);
+    assert_eq!(t.use_item(), UseResult::Consume);
+    assert_eq!(t.slot(0), some("shield", 1));
+}
+
+/// `INSTRUMENT_PLAY` reaches a sculk sensor.
+#[test]
+fn a_goat_horn_wakes_a_sculk_sensor() {
+    let mut t = T::new(false);
+    t.put(Pos::new(4, 1, 0), "sculk_sensor");
+    t.give(0, "goat_horn", 1);
+    t.ticks(3);
+    assert_eq!(t.use_item(), UseResult::Consume);
+    t.ticks(8);
+    assert_eq!(t.prop(Pos::new(4, 1, 0), "sculk_sensor_phase"), "active");
+    assert_eq!(t.use_item(), UseResult::Pass);
+}

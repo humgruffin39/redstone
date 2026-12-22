@@ -55,7 +55,7 @@ impl Fluid {
     }
 
     /// `FluidState.getOwnHeight`.
-    fn height(self) -> f32 {
+    pub(crate) fn height(self) -> f32 {
         self.amount as f32 / 9.0
     }
 }
@@ -409,19 +409,35 @@ impl Sim {
         self.set_block(pos, self.legacy_block(target), flag::ALL);
     }
 
-    /// `SimpleWaterloggedBlock.placeLiquid`.
+    /// `LiquidBlockContainer.placeLiquid`: a source waterlogs the block, and puts out a campfire
+    /// or candle.
     pub(crate) fn place_liquid(&mut self, pos: Pos, s: StateId, f: Fluid) -> bool {
-        if self.p.info(s).is_a("SimpleWaterloggedBlock")
-            && self.p.has(s, P::Waterlogged)
-            && !self.p.flag(s, P::Waterlogged)
-            && f.kind == FluidKind::Water
-            && f.source
+        let info = self.p.info(s);
+        if !info.is_a("SimpleWaterloggedBlock")
+            || !self.p.has(s, P::Waterlogged)
+            || self.p.flag(s, P::Waterlogged)
+            || f.kind != FluidKind::Water
+            || !f.source
+            || info.is_a("SlabBlock") && self.p.data.get(s, "type") == Some("double")
         {
-            self.set_block(pos, self.p.with_flag(s, P::Waterlogged, true), flag::ALL);
-            self.schedule_fluid(pos, f, self.tick_delay(f.kind));
-            return true;
+            return false;
         }
-        false
+        let wet = self.p.with_flag(s, P::Waterlogged, true);
+        let lit = self.p.data.get(s, "lit") == Some("true");
+        let event = |sim: &mut Sim| sim.game_event_at(crate::vibration::GameEvent::BlockChange, pos, crate::vibration::Context::default());
+        if lit && info.is_a("CampfireBlock") {
+            // `CampfireBlock.douse` comes before the block changes.
+            event(self);
+            self.set_block(pos, self.p.data.with(wet, "lit", "false"), flag::ALL);
+        } else if lit && info.is_a("CandleBlock") {
+            // `AbstractCandleBlock.extinguish`.
+            self.extinguish(pos, wet);
+            event(self);
+        } else {
+            self.set_block(pos, wet, flag::ALL);
+        }
+        self.schedule_fluid(pos, f, self.tick_delay(f.kind));
+        true
     }
 
     /// `LiquidBlock.shouldSpreadLiquid`: lava meeting water hardens instead.

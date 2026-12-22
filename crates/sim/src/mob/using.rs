@@ -30,6 +30,8 @@ enum Use {
     /// A 72000-tick use with nothing done each tick: `BowItem`, `TridentItem`, a shield's
     /// `BLOCKS_ATTACKS`.
     Hold,
+    /// A use of so many ticks that does nothing by itself: a brush, a spyglass, a goat horn.
+    Timed(i32),
     /// `CrossbowItem`, which loads itself once charged.
     Crossbow,
     /// A `CONSUMABLE` component: its `consumeTicks` and whether it is a drink (`DRINK`
@@ -42,6 +44,9 @@ fn use_of(item: &str) -> Use {
     match item.trim_start_matches("minecraft:") {
         "bow" | "trident" | "shield" => Use::Hold,
         "crossbow" => Use::Crossbow,
+        "brush" => Use::Timed(200),
+        "spyglass" => Use::Timed(1200),
+        "goat_horn" => Use::Timed(140),
         // `Consumables.DEFAULT_DRINK`, `MILK_BUCKET` and `OMINOUS_BOTTLE`: 1.6 seconds.
         "potion" | "milk_bucket" | "ominous_bottle" => Use::Consumable { ticks: 32, drink: true },
         // `Consumables.HONEY_BOTTLE`: 2 seconds.
@@ -52,8 +57,22 @@ fn use_of(item: &str) -> Use {
     }
 }
 
-/// Foods with `Consumables.defaultFood()`'s 1.6 seconds, for the items a mob might eat.
+/// Foods with `Consumables.defaultFood()`'s 1.6 seconds.
 const FOODS: &[&str] = &[
+    "beetroot",
+    "beetroot_soup",
+    "chorus_fruit",
+    "cod",
+    "enchanted_golden_apple",
+    "mushroom_stew",
+    "poisonous_potato",
+    "pufferfish",
+    "rabbit_stew",
+    "rotten_flesh",
+    "salmon",
+    "spider_eye",
+    "suspicious_stew",
+    "tropical_fish",
     "apple",
     "baked_potato",
     "beef",
@@ -106,7 +125,7 @@ pub fn use_duration(stack: &Stack) -> i32 {
     match use_of_stack(stack) {
         Use::None => 0,
         Use::Hold | Use::Crossbow => 72000,
-        Use::Consumable { ticks, .. } => ticks,
+        Use::Consumable { ticks, .. } | Use::Timed(ticks) => ticks,
     }
 }
 
@@ -226,19 +245,7 @@ impl Sim {
                 let used = ticks - u.remaining;
                 let wait = (ticks as f32 * 0.21875) as i32;
                 if used > wait && u.remaining % 4 == 0 {
-                    let r = &mut self.entities[i].random;
-                    // RANDOM: `random.nextBoolean() ? 0.5F : 1.0F`, the eating volume.
-                    r.next_bool();
-                    // RANDOM: `random.triangle(1.0F, 0.2F)`, the eating pitch.
-                    r.triangle_f(1.0, 0.2);
-                    // RANDOM: `Mth.randomBetween(random, 0.9F, 1.0F)`, the drinking pitch.
-                    r.next_float();
-                    if !drink {
-                        // RANDOM: `spawnItemParticles(stack, 5)`: four `nextFloat()`s for each.
-                        for _ in 0..5 * 4 {
-                            r.next_float();
-                        }
-                    }
+                    self.consume_sounds(i, drink, 5);
                 }
             }
             Use::Crossbow => {
@@ -256,7 +263,7 @@ impl Sim {
                     self.random.next_float();
                 }
             }
-            Use::Hold | Use::None => {}
+            Use::Hold | Use::Timed(_) | Use::None => {}
         }
     }
 
@@ -269,15 +276,29 @@ impl Sim {
                 return;
             }
         }
+        if let Some(u) = self.living(i).using.clone().filter(|_| self.is_player(i)) {
+            if consumable(&u.item) {
+                self.player_finish_consuming(i, u.hand);
+            }
+            self.mob_stop_using_item(i);
+            return;
+        }
         let p = self.entities[i].block_pos();
         let item = self.living(i).using.as_ref().map(|u| u.item.item.clone()).unwrap_or_default();
         self.note(p, format!("what finishing using {item} does is not copied"));
         self.mob_stop_using_item(i);
     }
 
-    /// `releaseUsingItem`: the item's `releaseUsing` (a bow's or crossbow's does nothing a mob
-    /// needs), then the use stops.
+    /// `releaseUsingItem`: the item's `releaseUsing`, which only a player's bow or trident needs,
+    /// then the use stops.
     pub fn mob_release_using_item(&mut self, i: usize) {
+        if let Some(u) = self.living(i).using.clone()
+            && let Some(held) = self.living(i).item(u.hand).cloned().filter(|h| h.item == u.item.item)
+        {
+            if self.is_player(i) {
+                self.player_release_using(i, u.hand, &held, use_duration(&held) - u.remaining);
+            }
+        }
         if let Some(u) = self.living(i).using.clone()
             && self.living(i).item(u.hand).is_some_and(|h| h.item == u.item.item)
             && use_of_stack(&u.item) == Use::Crossbow

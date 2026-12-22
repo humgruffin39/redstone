@@ -29,6 +29,15 @@ use crate::projectile::{Pickup, Throwable};
 use crate::world::Stack;
 use rdk_core::nbt::{Nbt, from_snbt, path};
 
+/// How `ProjectileWeaponItem.shootProjectile` aims.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Aim {
+    /// `BowItem`: the way the shooter looks.
+    Rotation,
+    /// `CrossbowItem`: at a target, or the way the shooter looks.
+    Crossbow(Option<usize>),
+}
+
 /// `Entity.calculateViewVector(xRot, yRot)`.
 pub(crate) fn view_vector(x_rot: f32, y_rot: f32) -> [f64; 3] {
     let rx = x_rot * (std::f32::consts::PI / 180.0);
@@ -590,32 +599,55 @@ impl Sim {
         arrow
     }
 
-    /// `CrossbowItem.tryLoadProjectiles` for mob `mob`'s crossbow `weapon`: `draw` takes as many
-    /// projectiles as the weapon's `projectile_count` says (multishot), each spending the
-    /// `ammo_use` of the held ammo (`getProjectile`: an arrow or rocket in hand, else a new
-    /// arrow), the copies after the first free; they are kept in `CHARGED_PROJECTILES`.
-    pub(crate) fn crossbow_load(&mut self, mob: usize, weapon: &mut Stack) -> bool {
-        let held_slot = [Slot::OffHand, Slot::MainHand].into_iter().find(|&s| {
-            self.living(mob).item(s).is_some_and(|st| {
-                st.count > 0
-                    && matches!(
-                        st.item.as_str(),
-                        "minecraft:arrow" | "minecraft:tipped_arrow" | "minecraft:spectral_arrow" | "minecraft:firework_rocket"
-                    )
-            })
-        });
-        let mut projectile = match held_slot {
-            Some(s) => self.living(mob).item(s).cloned().expect("held"),
-            None => self.stack_of("minecraft:arrow"),
+    /// `CrossbowItem.tryLoadProjectiles` for `shooter`'s crossbow `weapon`, which keeps what
+    /// `draw` gives in `CHARGED_PROJECTILES`.
+    pub(crate) fn crossbow_load(&mut self, shooter: usize, weapon: &mut Stack) -> bool {
+        let drawn = self.draw_projectiles(shooter, weapon, true);
+        if drawn.is_empty() {
+            return false;
+        }
+        set_charged_projectiles(weapon, &drawn);
+        true
+    }
+
+    /// `ProjectileWeaponItem.draw`: as many projectiles as the weapon's `projectile_count` says
+    /// (multishot), each spending the `ammo_use` of the shooter's ammo (`getProjectile`: for a
+    /// mob an arrow or rocket in hand, else a new arrow), the copies after the first free. A
+    /// creative player spends none.
+    pub(crate) fn draw_projectiles(&mut self, shooter: usize, weapon: &Stack, crossbow: bool) -> Vec<Stack> {
+        let player = self.is_player(shooter);
+        let (from, mut projectile) = if player {
+            match self.player_projectile(shooter, crossbow) {
+                Some((slot, st)) => (slot, st),
+                None => return Vec::new(),
+            }
+        } else {
+            let held = [Slot::OffHand, Slot::MainHand].into_iter().find(|&s| {
+                self.living(shooter).item(s).is_some_and(|st| {
+                    st.count > 0
+                        && matches!(
+                            st.item.as_str(),
+                            "minecraft:arrow"
+                                | "minecraft:tipped_arrow"
+                                | "minecraft:spectral_arrow"
+                                | "minecraft:firework_rocket"
+                        )
+                })
+            });
+            match held {
+                Some(s) => (Some(s as usize), self.living(shooter).item(s).cloned().expect("held")),
+                None => (None, self.stack_of("minecraft:arrow")),
+            }
         };
-        let n = self.ench_projectile_count(weapon, mob, 1);
+        let n = self.ench_projectile_count(weapon, shooter, 1);
         let copy = projectile.clone();
         let mut drawn = Vec::new();
-        let at = self.entities[mob].pos;
+        let at = self.entities[shooter].pos;
+        let infinite = player && self.is_creative(shooter);
         for k in 0..n {
             let source = if k == 0 { projectile.clone() } else { copy.clone() };
             // `useAmmo(weapon, projectile, holder, forceInfinite = k > 0)`.
-            let use_ammo = if k > 0 { 0 } else { self.ench_ammo_use(weapon, &source, 1, at) };
+            let use_ammo = if k > 0 || infinite { 0 } else { self.ench_ammo_use(weapon, &source, 1, at) };
             if use_ammo.max(0) as u32 > source.count {
                 continue;
             }
@@ -639,23 +671,20 @@ impl Sim {
             }
             drawn.push(one);
         }
-        if let Some(s) = held_slot {
-            self.living_mut(mob).equipment[s as usize] = (projectile.count > 0).then_some(projectile);
+        if let Some(slot) = from {
+            let left = (projectile.count > 0).then_some(projectile);
+            if player {
+                self.inv_set(shooter, slot, left);
+            } else {
+                self.living_mut(shooter).equipment[slot] = left;
+            }
         }
-        if drawn.is_empty() {
-            return false;
-        }
-        set_charged_projectiles(weapon, &drawn);
-        true
+        drawn
     }
 
     /// `CrossbowAttackMob.performCrossbowAttack(body, power)` with `CrossbowItem.performShooting`
-    /// at the mob's target `target`: the crossbow is emptied, and each charged projectile (an
-    /// arrow, or a rocket at the eyes less 0.15) is aimed as a bow's is, turned by its share of
-    /// the weapon's `projectile_spread` (`ProjectileWeaponItem.shoot`), at the difficulty's
-    /// spread; each after the first draws its sound's pitch; each spawned projectile gets the
-    /// enchantments' `projectile_spawned` effects, and the crossbow wears by 1 (3 for a
-    /// rocket). Returns the first projectile, if the crossbow was charged.
+    /// at the mob's target `target`: the crossbow is emptied and its projectiles shot at the
+    /// difficulty's spread. Returns the first projectile, if the crossbow was charged.
     pub fn mob_crossbow_attack(&mut self, mob: usize, target: Option<usize>, power: f32) -> Option<usize> {
         let hand = self.mob_weapon_hand(mob, "minecraft:crossbow");
         let mut weapon = self.living(mob).item(hand).cloned()?;
@@ -664,9 +693,30 @@ impl Sim {
         }
         let projectiles = charged_projectiles(&weapon);
         crate::mob::using::set_crossbow_charged(&mut weapon, false);
-        self.living_mut(mob).equipment[hand as usize] = Some(weapon.clone());
+        self.living_mut(mob).equipment[hand as usize] = Some(weapon);
         let uncertainty = (14 - self.difficulty_id() * 4) as f32;
-        let max_angle = self.ench_projectile_spread(&weapon, mob, 0.0);
+        // `onCrossbowAttackPerformed`: `noActionTime = 0`.
+        self.weapon_shoot(mob, hand, &projectiles, power, uncertainty, false, Aim::Crossbow(target))
+    }
+
+    /// `ProjectileWeaponItem.shoot` of the weapon in `hand`: each projectile (an arrow, or a
+    /// rocket at the eyes less 0.15) is aimed by the weapon's `shootProjectile`, turned by its
+    /// share of the weapon's `projectile_spread`; each spawned one gets the enchantments'
+    /// `projectile_spawned` effects, and the weapon wears by 1 (3 for a crossbow's rocket).
+    /// Returns the first.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn weapon_shoot(
+        &mut self,
+        shooter: usize,
+        hand: Slot,
+        projectiles: &[Stack],
+        power: f32,
+        uncertainty: f32,
+        crit: bool,
+        aim: Aim,
+    ) -> Option<usize> {
+        let weapon = self.living(shooter).item(hand).cloned()?;
+        let max_angle = self.ench_projectile_spread(&weapon, shooter, 0.0);
         let n = projectiles.len();
         let step = if n == 1 { 0.0 } else { 2.0 * max_angle / (n - 1) as f32 };
         let offset = ((n - 1) % 2) as f32 * step / 2.0;
@@ -678,34 +728,45 @@ impl Sim {
             }
             let angle = offset + direction * index.div_ceil(2) as f32 * step;
             direction = -direction;
-            let p = self.entities[mob].pos;
-            let k = if ammo.item == "minecraft:firework_rocket" {
-                let eye = p[1] + self.entities[mob].eye_height() as f64 - 0.15f32 as f64;
+            let p = self.entities[shooter].pos;
+            let rocket = matches!(aim, Aim::Crossbow(_)) && ammo.item == "minecraft:firework_rocket";
+            let k = if rocket {
+                let eye = p[1] + self.entities[shooter].eye_height() as f64 - 0.15f32 as f64;
                 let k = self.new_firework(ammo.clone(), [p[0], eye, p[2]]);
-                self.set_projectile_owner(k, Some(mob));
+                self.set_projectile_owner(k, Some(shooter));
                 k
             } else {
-                let cur = self.living(mob).item(hand).cloned().unwrap_or_else(|| weapon.clone());
-                self.owned_arrow(mob, ammo, Some(&cur))
+                let cur = self.living(shooter).item(hand).cloned().unwrap_or_else(|| weapon.clone());
+                let k = self.owned_arrow(shooter, ammo, Some(&cur));
+                self.arrow_state_mut(k).crit = crit;
+                k
             };
             first.get_or_insert(k);
-            let d = self.crossbow_shot_vector(mob, k, target, angle);
-            self.shoot(k, d, power, uncertainty);
-            // `getShotPitch`: the first shot's draws nothing; each other one
-            // `1.0F / (random.nextFloat() * 0.5F + 1.8F) + base`.
-            if index != 0 {
-                // RANDOM: the shot sound's pitch, on the shooter's generator.
-                self.entities[mob].random.next_float();
+            match aim {
+                Aim::Rotation => {
+                    let (x_rot, y_rot) = (self.living(shooter).x_rot, self.living(shooter).y_rot);
+                    self.shoot_from_rotation(k, shooter, x_rot, y_rot + angle, 0.0, power, uncertainty);
+                }
+                Aim::Crossbow(target) => {
+                    let d = self.crossbow_shot_vector(shooter, k, target, angle);
+                    self.shoot(k, d, power, uncertainty);
+                    // `getShotPitch`: the first shot's draws nothing; each other one
+                    // `1.0F / (random.nextFloat() * 0.5F + 1.8F) + base`.
+                    if index != 0 {
+                        // RANDOM: the shot sound's pitch, on the shooter's generator.
+                        self.entities[shooter].random.next_float();
+                    }
+                }
             }
             self.projectile_spawned(k, ammo);
             // `weapon.hurtAndBreak(getDurabilityUse(projectile), shooter, hand)`.
-            let wear = if ammo.item == "minecraft:firework_rocket" { 3 } else { 1 };
-            self.mob_hurt_equipment(mob, hand, wear);
-            if self.living(mob).item(hand).is_none_or(|w| w.count == 0) {
+            if !(self.is_player(shooter) && self.is_creative(shooter)) {
+                self.mob_hurt_equipment(shooter, hand, if rocket { 3 } else { 1 });
+            }
+            if self.living(shooter).item(hand).is_none_or(|w| w.count == 0) {
                 break;
             }
         }
-        // `onCrossbowAttackPerformed`: `noActionTime = 0`.
         first
     }
 
@@ -749,12 +810,44 @@ impl Sim {
     /// its eyes less 0.1) and shot along `d` at `power` with `uncertainty`, as a snowman, a
     /// witch or a player throws. Returns its index.
     pub fn mob_throw(&mut self, owner: usize, what: Throwable, stack: Stack, d: [f64; 3], power: f32, uncertainty: f32) -> usize {
+        let i = self.new_thrown(owner, what, stack);
+        self.shoot(i, d, power, uncertainty);
+        i
+    }
+
+    /// `ThrowableItemProjectile(type, owner, level, stack)`: at the owner's eyes less 0.1.
+    pub(crate) fn new_thrown(&mut self, owner: usize, what: Throwable, stack: Stack) -> usize {
         let p = self.entities[owner].pos;
         let eye = p[1] + self.entities[owner].eye_height() as f64 - 0.1f32 as f64;
         let i = self.add_entity(EntityKind::Thrown { what, stack }, [p[0], eye, p[2]], [0.0; 3]);
         self.set_projectile_owner(i, Some(owner));
-        self.shoot(i, d, power, uncertainty);
         i
+    }
+
+    /// `new ThrownTrident(level, owner, stack)`: at the owner's eyes less 0.1, its loyalty
+    /// (`getTridentReturnToOwnerAcceleration`, on the trident's generator) taken from the item.
+    pub(crate) fn new_trident(&mut self, owner: usize, stack: Stack) -> usize {
+        let p = self.entities[owner].pos;
+        let kind = EntityKind::Arrow {
+            spectral: false,
+            trident: Some(crate::Trident { loyalty: 0, dealt_damage: false }),
+            stack: stack.clone(),
+            in_ground: false,
+            in_ground_time: 0,
+            life: 0,
+            shake: 0,
+            // Picked up again only when a player threw it, which `setOwner` sees to.
+            pickup: Pickup::Disallowed,
+            last_state: None,
+            extra: Default::default(),
+        };
+        let k = self.add_entity(kind, [p[0], self.eye_y(owner) - 0.1f32 as f64, p[2]], [0.0; 3]);
+        self.set_projectile_owner(k, Some(owner));
+        let loyalty = self.ench_trident_return(&stack, k).clamp(0, 127);
+        if let EntityKind::Arrow { trident: Some(t), .. } = &mut self.entities[k].kind {
+            t.loyalty = loyalty;
+        }
+        k
     }
 
     /// `Llama.spit(target)`: `new LlamaSpit(level, llama)` beside its mouth (half its width and
@@ -890,7 +983,7 @@ fn potion_effects_id(stack: &Stack) -> Option<String> {
 }
 
 /// The first of a crossbow's `minecraft:charged_projectiles`, or an arrow.
-fn charged_projectiles(weapon: &Stack) -> Vec<Stack> {
+pub(crate) fn charged_projectiles(weapon: &Stack) -> Vec<Stack> {
     let c = weapon.components.as_deref().and_then(|c| from_snbt(c).ok());
     let Some(Nbt::List(l)) = c.as_ref().and_then(|c| path(c, &["minecraft:charged_projectiles"])) else { return Vec::new() };
     l.iter()

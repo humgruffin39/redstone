@@ -125,7 +125,7 @@ type Effect = (&'static str, i32, i32);
 
 /// The `ApplyStatusEffectsConsumeEffect`s of the foods that have one (`Consumables`): each
 /// draws `user.getRandom().nextFloat() >= probability` once, then gives all its effects.
-fn food_effects(item: &str) -> Option<(f32, &'static [Effect])> {
+pub(crate) fn food_effects(item: &str) -> Option<(f32, &'static [Effect])> {
     Some(match item.trim_start_matches("minecraft:") {
         "chicken" => (0.3, &[("minecraft:hunger", 600, 0)]),
         "rotten_flesh" => (0.8, &[("minecraft:hunger", 600, 0)]),
@@ -149,7 +149,7 @@ fn food_effects(item: &str) -> Option<(f32, &'static [Effect])> {
 }
 
 /// `SuspiciousStewEffects` of a stew: each effect's id and duration, 160 unless given.
-fn stew_effects(st: &Stack) -> Vec<(String, i32)> {
+pub(crate) fn stew_effects(st: &Stack) -> Vec<(String, i32)> {
     let Some(Nbt::List(list)) = crate::loot::component(st, "minecraft:suspicious_stew_effects") else {
         return Vec::new();
     };

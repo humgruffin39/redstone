@@ -1331,27 +1331,7 @@ fn drowned_throw_trident(sim: &mut Sim, i: usize, target: usize) {
     let stack = held.unwrap_or_else(|| sim.stack_of("minecraft:trident"));
     let p = sim.entities[i].pos;
     let at = [p[0], sim.eye_y(i) - 0.1f32 as f64, p[2]];
-    let kind = EntityKind::Arrow {
-        spectral: false,
-        trident: Some(crate::Trident { loyalty: 0, dealt_damage: false }),
-        stack: stack.clone(),
-        in_ground: false,
-        in_ground_time: 0,
-        life: 0,
-        shake: 0,
-        // A mob's trident may not be picked up.
-        pickup: crate::Pickup::Disallowed,
-        last_state: None,
-        extra: Default::default(),
-    };
-    let k = sim.add_entity(kind, at, [0.0; 3]);
-    // `new ThrownTrident(level, this, stack)`: owned by the drowned, its loyalty
-    // (`getTridentReturnToOwnerAcceleration`, on the trident's generator) taken from the item.
-    sim.set_projectile_owner(k, Some(i));
-    let loyalty = sim.ench_trident_return(&stack, k).clamp(0, 127);
-    if let EntityKind::Arrow { trident: Some(t), .. } = &mut sim.entities[k].kind {
-        t.loyalty = loyalty;
-    }
+    let k = sim.new_trident(i, stack.clone());
     let tp = sim.entities[target].pos;
     let th = sim.entities[target].size().1 as f64;
     let xd = tp[0] - p[0];

@@ -141,7 +141,7 @@ impl Hit {
     }
 }
 
-fn add(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+pub(crate) fn add(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
 
@@ -149,11 +149,11 @@ fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
-fn scale(a: [f64; 3], s: f64) -> [f64; 3] {
+pub(crate) fn scale(a: [f64; 3], s: f64) -> [f64; 3] {
     [a[0] * s, a[1] * s, a[2] * s]
 }
 
-fn dist_sqr(a: [f64; 3], b: [f64; 3]) -> f64 {
+pub(crate) fn dist_sqr(a: [f64; 3], b: [f64; 3]) -> f64 {
     len_sqr(sub(a, b))
 }
 
@@ -279,7 +279,7 @@ fn boxes_clip(boxes: &[Aabb], from: [f64; 3], to: [f64; 3], pos: Pos) -> Option<
 
 /// `VoxelShape.clip`: a start inside the shape is hit at once, from the side the ray looks back
 /// through.
-fn shape_clip(boxes: &[Aabb], from: [f64; 3], to: [f64; 3], pos: Pos) -> Option<BlockHit> {
+pub(crate) fn shape_clip(boxes: &[Aabb], from: [f64; 3], to: [f64; 3], pos: Pos) -> Option<BlockHit> {
     if boxes.is_empty() {
         return None;
     }
@@ -1046,17 +1046,24 @@ impl Sim {
 
     /// `BlockGetter.clip` with `ClipContext.Block.COLLIDER` and `ClipContext.Fluid.NONE`.
     pub(crate) fn clip_hit(&self, from: [f64; 3], to: [f64; 3], ctx: &CollCtx) -> BlockHit {
+        self.clip_with(from, to, |p| {
+            let s = self.get(p);
+            self.clip_shape(s, &self.collision_boxes(s, p, ctx), from, to, p)
+        })
+    }
+
+    /// `BlockGetter.traverseBlocks` with what `cell` finds in each block on the way.
+    pub(crate) fn clip_with(&self, from: [f64; 3], to: [f64; 3], cell: impl Fn(Pos) -> Option<BlockHit>) -> BlockHit {
         let miss = BlockHit { miss: true, loc: to, dir: approximate_nearest(sub(from, to)), pos: containing(to), border: false };
         if from == to {
             return miss;
         }
-        // `BlockGetter.traverseBlocks`.
         let lerp = |d: f64, a: f64, b: f64| a + d * (b - a);
         let t = [0, 1, 2].map(|k| lerp(-1.0e-7, to[k], from[k]));
         let f = [0, 1, 2].map(|k| lerp(-1.0e-7, from[k], to[k]));
         let mut cur = f.map(|v| v.floor() as i32);
         let at = |c: [i32; 3]| Pos::new(c[0], c[1], c[2]);
-        if let Some(h) = self.clip_cell_hit(at(cur), from, to, ctx) {
+        if let Some(h) = cell(at(cur)) {
             return h;
         }
         let d = [0, 1, 2].map(|k| t[k] - f[k]);
@@ -1074,19 +1081,17 @@ impl Sim {
             };
             cur[k] += sign[k];
             tt[k] += delta[k];
-            if let Some(h) = self.clip_cell_hit(at(cur), from, to, ctx) {
+            if let Some(h) = cell(at(cur)) {
                 return h;
             }
         }
         miss
     }
 
-    /// One block of `BlockGetter.clip`: `clipWithInteractionOverride`, which takes the face of the
-    /// block's interaction shape when the ray meets that first. No fluid is clipped.
-    fn clip_cell_hit(&self, p: Pos, from: [f64; 3], to: [f64; 3], ctx: &CollCtx) -> Option<BlockHit> {
-        let s = self.get(p);
-        let boxes = self.collision_boxes(s, p, ctx);
-        let mut hit = shape_clip(&boxes, from, to, p)?;
+    /// `BlockGetter.clipWithInteractionOverride` of a block's shape `boxes`, which takes the face
+    /// of the block's interaction shape when the ray meets that first.
+    pub(crate) fn clip_shape(&self, s: StateId, boxes: &[Aabb], from: [f64; 3], to: [f64; 3], p: Pos) -> Option<BlockHit> {
+        let mut hit = shape_clip(boxes, from, to, p)?;
         let over = self.interaction_boxes(s);
         if let Some(o) = shape_clip(&over, from, to, p)
             && len_sqr(sub(o.loc, from)) < len_sqr(sub(hit.loc, from))

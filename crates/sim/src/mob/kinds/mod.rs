@@ -21,7 +21,7 @@ mod endermite;
 mod farm_util;
 mod feline;
 pub(crate) mod fish;
-mod fox;
+pub(crate) mod fox;
 mod ghast;
 mod golems;
 mod guardian;

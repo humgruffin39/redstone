@@ -345,7 +345,19 @@ impl Sim {
             }
             "BadOmenMobEffect" => self.bad_omen_tick(i, amp),
             "RaidOmenMobEffect" => self.raid_omen_tick(i),
-            // Hunger and saturation act on players only.
+            // `Player.causeFoodExhaustion` and `FoodData.eat`: for players only.
+            "HungerMobEffect" => {
+                if self.is_player(i) {
+                    self.player_exhaust(i, 0.005 * (amp + 1) as f32);
+                }
+                true
+            }
+            "SaturationMobEffect" => {
+                if self.is_player(i) {
+                    self.player_eat(i, amp + 1, 1.0);
+                }
+                true
+            }
             _ => true,
         }
     }

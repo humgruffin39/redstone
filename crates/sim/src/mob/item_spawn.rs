@@ -198,7 +198,8 @@ impl Sim {
             _ => return,
         };
         self.spawn_mob_from_item(type_id, pos, SpawnReason::Bucket, true, false, FromItem::Bucket(st));
-        self.game_event_at(crate::vibration::GameEvent::EntityPlace, pos, crate::vibration::Context::default());
+        let by = self.actor().map(|_| self.actor_source());
+        self.game_event_at(crate::vibration::GameEvent::EntityPlace, pos, crate::vibration::Context::of(by, None));
     }
 
     /// `SpawnEggItem.getType`: the mob a spawn egg makes, from its name.

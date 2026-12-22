@@ -284,10 +284,4 @@ impl Sim {
         self.mob_start_using_item(i, hand);
         self.living(i).using.is_some()
     }
-
-    /// `releaseUsingItem` by player `uid`: it lowers what it holds up.
-    pub fn player_release_item(&mut self, uid: u64) {
-        let Some(i) = self.index_of(uid) else { return };
-        self.mob_release_using_item(i);
-    }
 }

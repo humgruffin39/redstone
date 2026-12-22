@@ -205,7 +205,7 @@ impl Sim {
         let emptied = match item.as_str() {
             "water_bucket" | "lava_bucket" => {
                 let kind = if item == "water_bucket" { FluidKind::Water } else { FluidKind::Lava };
-                let done = self.empty_bucket(front, kind);
+                let done = self.empty_bucket(front, kind, None).is_some();
                 if done {
                     // `BucketItem.playEmptySound`.
                     self.game_event_at(GameEvent::FluidPlace, front, Context::default());
@@ -224,7 +224,7 @@ impl Sim {
             }
             // `MobBucketItem.emptyContents` with no fluid: only its sound.
             "sulfur_cube_bucket" => true,
-            _ => self.empty_bucket(front, FluidKind::Water),
+            _ => self.empty_bucket(front, FluidKind::Water, None).is_some(),
         };
         if !emptied {
             return self.thrown(pos, st);
@@ -318,29 +318,40 @@ impl Sim {
         true
     }
 
-    /// `BucketItem.emptyContents` with no player: pours a source block in front.
-    fn empty_bucket(&mut self, at: Pos, kind: FluidKind) -> bool {
+    /// `BucketItem.emptyContents`: pours a source block at `at`, or into a block that takes water.
+    /// A player has clicked the face `clicked`; where nothing fits, and where a sneaking player
+    /// does not pour into the block itself, it goes beside that face. Returns where it went.
+    pub(crate) fn empty_bucket(&mut self, at: Pos, kind: FluidKind, clicked: Option<(Pos, Dir)>) -> Option<Pos> {
         let s = self.get(at);
+        let info = self.p.info(s);
         let may_replace = self.can_be_replaced_by_fluid(s);
-        let container = kind == FluidKind::Water
-            && self.p.info(s).is_a("SimpleWaterloggedBlock")
-            && self.p.has(s, P::Waterlogged)
-            && !self.p.flag(s, P::Waterlogged);
-        if !(self.is_air(s) || may_replace || container) {
-            return false;
+        let container = kind == FluidKind::Water && info.is_a("LiquidBlockContainer");
+        // `LiquidBlockContainer.canPlaceLiquid`, waterlogged already or not.
+        let takes = container
+            && match info.declarer("canPlaceLiquid") {
+                Some("SlabBlock") => self.p.data.get(s, "type") != Some("double"),
+                Some("BarrierBlock") => self.actor().is_some_and(|i| self.is_creative(i)),
+                Some("KelpBlock" | "KelpPlantBlock" | "SeagrassBlock" | "TallSeagrassBlock") => false,
+                _ => info.is_a("SimpleWaterloggedBlock"),
+            };
+        let sneaks = clicked.is_some() && self.actor_sneaks();
+        if !(self.is_air(s) || (may_replace || takes) && !sneaks) {
+            let (pos, face) = clicked?;
+            return self.empty_bucket(pos.offset(face), kind, None);
         }
         if container {
-            self.set_block(at, self.p.with_flag(s, P::Waterlogged, true), flag::ALL);
             let water = crate::fluids::Fluid { kind: FluidKind::Water, source: true, amount: 8, falling: false };
-            self.schedule_fluid(at, water, 5);
-            return true;
+            self.place_liquid(at, s, water);
+            return Some(at);
         }
         if may_replace && self.p.kind(s) != Kind::Liquid && !self.is_air(s) {
             self.destroy_block(at, true, UPDATE_LIMIT);
         }
         let source = if kind == FluidKind::Water { self.p.t.water } else { self.p.t.lava };
         let source = self.p.data.blocks[source as usize].default_state;
-        self.set_block(at, source, flag::ALL | flag::IMMEDIATE) || self.fluid_at(at).is_some_and(|f| f.source)
+        // The state from before, whose own source lets the same fluid be poured again.
+        let was_source = self.fluid(s).is_some_and(|f| f.source);
+        (self.set_block(at, source, flag::ALL | flag::IMMEDIATE) || was_source).then_some(at)
     }
 
     /// `BucketPickup.pickupBlock`: takes a source in front, returning the filled bucket.
@@ -354,6 +365,10 @@ impl Sim {
             }
             self.set_block(at, self.air(), flag::ALL | flag::IMMEDIATE);
             return Some(if f.kind == FluidKind::Water { "minecraft:water_bucket" } else { "minecraft:lava_bucket" });
+        }
+        // `BarrierBlock.pickupBlock`: for a creative player only.
+        if info.is_a("BarrierBlock") && !self.actor().is_some_and(|i| self.is_creative(i)) {
+            return None;
         }
         if info.is_a("SimpleWaterloggedBlock") && self.p.has(s, P::Waterlogged) {
             if !self.p.flag(s, P::Waterlogged) {
