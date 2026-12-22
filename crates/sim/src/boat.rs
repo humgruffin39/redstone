@@ -1,8 +1,8 @@
 //! Boats and rafts, with and without a chest: `AbstractBoat` floating, drifting, sliding on land
-//! and riding bubble columns as the server moves it, `VehicleEntity` taking damage and breaking,
+//! and riding bubble columns as the server moves it, standing still while a player steers it, `VehicleEntity` taking damage and breaking,
 //! `AbstractChestBoat` holding 27 slots that hoppers reach, and `BoatDispenseItemBehavior`.
 //!
-//! No player paddles a boat here, so its paddles stay still and its input is none.
+//! [`Sim::paddle_boat`] and [`Sim::move_vehicle`] move a boat for the player that steers it.
 
 use crate::Sim;
 use crate::entity::{Aabb, EntityKind, cell, intersects};
@@ -44,6 +44,11 @@ pub struct Boat {
     water_level: f64,
     land_friction: f32,
     last_yd: f64,
+    /// `getPaddleState` of the left and right paddle, and `paddlePositions`.
+    pub(crate) paddles: [bool; 2],
+    paddle_positions: [f32; 2],
+    /// The boat as the client that steers it has it.
+    pub(crate) helm: Option<Box<crate::steer::Helm>>,
     above_bubble: bool,
     bubble_down: bool,
     bubble_time: i32,
@@ -96,6 +101,9 @@ impl Boat {
             water_level: 0.0,
             land_friction: 0.0,
             last_yd: 0.0,
+            paddles: [false; 2],
+            paddle_positions: [0.0; 2],
+            helm: None,
             above_bubble: false,
             bubble_down: false,
             bubble_time: 0,
@@ -103,6 +111,21 @@ impl Boat {
             hurt_time: 0,
             hurt_dir: 1,
         }
+    }
+
+    pub(crate) fn delta_rotation(&self) -> f32 {
+        self.delta_rotation
+    }
+
+    /// The part of `AbstractBoat.controlBoat` that turns the boat, by `turn` degrees a tick more.
+    pub(crate) fn turn_by(&mut self, turn: f32) {
+        self.delta_rotation += turn;
+        self.y_rot += self.delta_rotation;
+    }
+
+    /// Puts what a client keeps of a boat in place of what the server does.
+    pub(crate) fn set_client(&mut self, delta_rotation: f32, status: Option<Status>, last_yd: f64) {
+        (self.delta_rotation, self.status, self.last_yd) = (delta_rotation, status, last_yd);
     }
 
     /// `AbstractBoat.isUnderWater`.
@@ -155,12 +178,18 @@ impl Sim {
         })
     }
 
-    /// `AbstractBoat.tick` on the server, with nobody steering.
-    pub(crate) fn boat_tick(&mut self, i: usize) {
+    /// The start of `AbstractBoat.tick`: what the boat floats in or stands on now.
+    pub(crate) fn boat_update_status(&mut self, i: usize) {
         let status = self.boat_status(i);
         let b = self.boat_mut_at(i);
         b.old_status = b.status;
         b.status = Some(status);
+    }
+
+    /// `AbstractBoat.tick` on the server.
+    pub(crate) fn boat_tick(&mut self, i: usize) {
+        self.boat_update_status(i);
+        let b = self.boat_mut_at(i);
         if b.under_water() {
             b.out_of_control += 1.0;
         } else {
@@ -197,9 +226,17 @@ impl Sim {
         }
         self.entities[i].first_tick = false;
         self.tick_leash(i);
-        // The server moves a boat nobody steers: no paddling, then `floatBoat` and `move`.
-        self.float_boat(i);
-        self.entity_move(i, self.entities[i].vel);
+        // `isLocalInstanceAuthoritative`: the client of a player that steers the boat moves it.
+        if self.controlling_player(i).is_some() {
+            self.entities[i].vel = [0.0; 3];
+            self.boat_mut_at(i).delta_rotation = 0.0;
+        } else {
+            let b = self.boat_mut_at(i);
+            b.paddles = [false; 2];
+            b.helm = None;
+            self.float_boat(i);
+            self.entity_move(i, self.entities[i].vel);
+        }
         for _ in 0..2 {
             if !self.entities[i].alive {
                 return;
@@ -210,7 +247,28 @@ impl Sim {
             return;
         }
         self.tick_bubble_column(i);
+        self.tick_paddles(i);
         self.boat_push_entities(i);
+    }
+
+    /// The strokes of the paddles, each of which draws the pitch of its sound; there is none in
+    /// the air (`getPaddleSound`).
+    fn tick_paddles(&mut self, i: usize) {
+        use std::f32::consts::PI;
+        let steered = self.controlling_player(i).is_some();
+        for side in 0..2 {
+            let b = self.boat_mut_at(i);
+            if !steered || !b.paddles[side] {
+                b.paddle_positions[side] = 0.0;
+                continue;
+            }
+            let at = b.paddle_positions[side];
+            b.paddle_positions[side] = at + PI / 8.0;
+            let stroke = at % (PI * 2.0) <= PI / 4.0 && (at + PI / 8.0) % (PI * 2.0) >= PI / 4.0;
+            if stroke && self.boat_status(i) != Status::InAir {
+                self.entities[i].random.next_float();
+            }
+        }
     }
 
     /// `AbstractBoat.getStatus`.
@@ -346,7 +404,7 @@ impl Sim {
     }
 
     /// `AbstractBoat.floatBoat`.
-    fn float_boat(&mut self, i: usize) {
+    pub(crate) fn float_boat(&mut self, i: usize) {
         let mut vspeed = -self.entities[i].gravity();
         let mut buoyancy = 0.0f64;
         let mut inv_friction = 0.05f32;
@@ -427,7 +485,8 @@ impl Sim {
                 r.next_float();
                 r.next_float();
                 let pos = self.entities[i].pos;
-                self.game_event(GameEvent::Splash, pos, Context::of(None, None));
+                let by = self.controlling_player(i).map(|p| Source::Entity(self.entities[p].uid));
+                self.game_event(GameEvent::Splash, pos, Context::of(by, None));
             }
             self.chance(at, "a boat over a bubble column splashes, with a game event, one tick in a hundred");
         }
@@ -473,7 +532,8 @@ impl Sim {
         if found.is_empty() {
             return;
         }
-        // Only when nobody controls it, which nobody here does.
+        // A boat a player steers takes nobody aboard.
+        let steered = self.controlling_player(i).is_some();
         let id = self.boat(i).id.clone();
         let uid = self.entities[i].uid;
         for j in found {
@@ -484,7 +544,8 @@ impl Sim {
             if self.entities[j].passengers.contains(&uid) {
                 continue;
             }
-            let aboard = self.entities[i].passengers.len() < max_passengers(&id)
+            let aboard = !steered
+                && self.entities[i].passengers.len() < max_passengers(&id)
                 && self.entities[j].vehicle.is_none()
                 && self.entities[j].size().0 < self.entities[i].size().0
                 && self.is_living(j)

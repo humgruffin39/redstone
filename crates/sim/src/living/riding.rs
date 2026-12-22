@@ -580,7 +580,9 @@ impl Sim {
         if self.entity_type_is(p, "minecraft:can_turn_in_boats") {
             return;
         }
-        let delta = crate::boat::delta_rotation(self, v);
+        // `isLocalInstanceAuthoritative`: a player, and what one steers, turns on its client.
+        let own = self.is_player(p) || self.controlling_player(p).is_some();
+        let delta = if own { 0.0 } else { crate::boat::delta_rotation(self, v) };
         let boat_yaw = self.entity_y_rot(v);
         let full = self.entities[v].passengers.len() >= crate::boat::max_passengers(&self.boat_id(v));
         let pid = self.entities[p].uid;

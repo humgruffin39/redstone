@@ -204,7 +204,7 @@ impl Sim {
         if self.is_player(j) {
             return Some(ShriekPlayer::Entity(j));
         }
-        if let Some(p) = self.controlling_player_of(j) {
+        if let Some(p) = self.controlling_player(j) {
             return Some(ShriekPlayer::Entity(p));
         }
         let entity = &self.entities[j];
@@ -213,19 +213,6 @@ impl Sim {
             && self.is_player(o)
         {
             return Some(ShriekPlayer::Entity(o));
-        }
-        None
-    }
-
-    /// `getControllingPassenger` when it is a player: a mob's rider that steers it, or a boat's
-    /// first passenger.
-    fn controlling_player_of(&self, j: usize) -> Option<usize> {
-        if self.is_mob(j) {
-            return self.mob_kind(j).controlling_player(self, j);
-        }
-        if matches!(self.entities[j].kind, crate::entity::EntityKind::Boat(_)) {
-            let first = self.entities[j].passengers.first().and_then(|&u| self.index_of(u))?;
-            return self.is_player(first).then_some(first);
         }
         None
     }

@@ -47,7 +47,12 @@ impl Sim {
         {
             return s;
         }
-        if self.is_living(i) { self.living(i).attributes.value("minecraft:step_height") as f32 } else { 0.0 }
+        if !self.is_living(i) {
+            return 0.0;
+        }
+        // `LivingEntity.maxUpStep`: at least a block with a player steering it.
+        let step = self.living(i).attributes.value("minecraft:step_height") as f32;
+        if self.controlling_player(i).is_some() { step.max(1.0) } else { step }
     }
 
     /// `Entity.collide`, with the step up over low blocks for an entity with a step height.

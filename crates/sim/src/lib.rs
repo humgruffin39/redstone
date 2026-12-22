@@ -22,6 +22,7 @@ mod chance;
 mod command;
 mod container;
 mod cook;
+mod steer;
 mod tripwire;
 pub mod coverage;
 mod diode;

@@ -1002,7 +1002,7 @@ impl Sim {
     }
 
     /// `Entity.checkSupportingBlock`.
-    fn check_support(&mut self, i: usize, on_ground: bool, movement: [f64; 3]) {
+    pub(crate) fn check_support(&mut self, i: usize, on_ground: bool, movement: [f64; 3]) {
         if !on_ground {
             let e = &mut self.entities[i];
             e.on_ground_no_blocks = false;
@@ -1136,20 +1136,28 @@ impl Sim {
         let z_hit = (delta[2] - movement[2]).abs() >= 1.0e-5f32 as f64;
         let moved_vertically = delta[1].abs() > 0.0;
         self.entities[i].horizontal_collision = x_hit || z_hit;
-        // The server is the authority for every entity the simulator moves, so this runs even
-        // when the move was flat: a sideways push lifts an item off the ground for that tick.
-        let vertical = delta[1] != movement[1];
-        let below = vertical && delta[1] < 0.0;
-        self.entities[i].vertical_collision = vertical;
-        self.entities[i].on_ground = below;
-        self.check_support(i, below, movement);
+        // `isLocalInstanceAuthoritative`: the server is the authority for every entity but one a
+        // player steers, so this runs even when the move was flat: a sideways push lifts an item
+        // off the ground for that tick.
+        let steered = self.controlling_player(i).is_some();
+        if moved_vertically || !steered {
+            let vertical = delta[1] != movement[1];
+            let below = vertical && delta[1] < 0.0;
+            self.entities[i].vertical_collision = vertical;
+            self.entities[i].on_ground = below;
+            self.check_support(i, below, movement);
+        }
         let effect_pos = self.on_pos(i, 0.2f32 as f64);
         let effect = self.get(effect_pos);
-        self.check_fall_damage(i, movement[1], effect, effect_pos);
+        if !steered {
+            self.check_fall_damage(i, movement[1], effect, effect_pos);
+        }
         if !self.entities[i].alive {
             return;
         }
-        if moved_vertically && self.entities[i].vertical_collision || self.entities[i].horizontal_collision {
+        if !steered
+            && (moved_vertically && self.entities[i].vertical_collision || self.entities[i].horizontal_collision)
+        {
             self.restitute(i, effect, x_hit, z_hit, movement);
         }
         let (sounds, events) = self.movement_emission(i);
@@ -1160,6 +1168,15 @@ impl Sim {
         let v = &mut self.entities[i].vel;
         v[0] *= speed;
         v[2] *= speed;
+    }
+
+    /// `setOnGroundWithMovement` and `doCheckFallDamage` as `handleMoveVehicle` runs them: the
+    /// client says whether the entity it moved by `went` stands on the ground.
+    pub(crate) fn client_fall(&mut self, i: usize, went: [f64; 3], on_ground: bool) {
+        self.entities[i].on_ground = on_ground;
+        self.check_support(i, on_ground, went);
+        let at = self.on_pos(i, 0.2f32 as f64);
+        self.check_fall_damage(i, went[1], self.get(at), at);
     }
 
     /// `Entity.isInWater`: whether the last fluid update found it touching water. A falling
@@ -1308,6 +1325,23 @@ impl Sim {
     /// `Entity.restituteMovementAfterCollisions`: what is left of the speed after hitting
     /// something, with bouncy blocks bouncing non-living entities at four fifths.
     fn restitute(&mut self, i: usize, effect: StateId, x_hit: bool, z_hit: bool, movement: [f64; 3]) {
+        let (after, bounced) = self.restituted(i, effect, x_hit, z_hit, movement);
+        if bounced {
+            // `bounceOn` only sounds.
+            self.entity_event(i, GameEvent::Bounce, None);
+        }
+        self.entities[i].vel = after;
+    }
+
+    /// The speed a collision leaves entity `i`, and whether it bounced.
+    pub(crate) fn restituted(
+        &self,
+        i: usize,
+        effect: StateId,
+        x_hit: bool,
+        z_hit: bool,
+        movement: [f64; 3],
+    ) -> ([f64; 3], bool) {
         let living = self.is_living(i);
         let gravity = self.effective_gravity(i);
         let air_drag = self.air_drag(i);
@@ -1345,11 +1379,7 @@ impl Sim {
             };
             after[1] = (comp - cur[1]) * drag * r;
         }
-        if bounced {
-            // `bounceOn` only sounds.
-            self.entity_event(i, GameEvent::Bounce, None);
-        }
-        self.entities[i].vel = after;
+        (after, bounced)
     }
 
     /// `Entity.gameEvent` and the like: a game event where entity `i` is, sent by it.
@@ -1361,7 +1391,7 @@ impl Sim {
 
     /// `Entity.getBlockSpeedFactor`, which a minecart on a rail ignores
     /// (`AbstractMinecart.getBlockSpeedFactor`).
-    fn speed_factor(&self, i: usize) -> f32 {
+    pub(crate) fn speed_factor(&self, i: usize) -> f32 {
         let here = self.get(self.entities[i].block_pos());
         if matches!(self.entities[i].kind, EntityKind::Minecart(_)) && self.p.info(here).has_tag("minecraft:rails") {
             return 1.0;

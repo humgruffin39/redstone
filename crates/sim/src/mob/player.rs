@@ -26,6 +26,9 @@ pub struct PlayerState {
     pub pose: PlayerPose,
     /// `ServerPlayer.lastKnownClientMovement`: how far the client moved it since the last tick.
     pub known_movement: [f64; 3],
+    /// `lastVehicle` when the player steers it, by entity id, with `vehicleFirstGood` and
+    /// `vehicleLastGood`.
+    pub(crate) steered: Option<(u64, [f64; 3], [f64; 3])>,
     /// `isSwimming`, as its client would set it (sprinting under water).
     pub swimming: bool,
     /// `ServerPlayer.wardenSpawnTracker`.
@@ -141,6 +144,7 @@ impl Sim {
             crouching: opts.crouching,
             input: PlayerInput::default(),
             known_movement: [0.0; 3],
+            steered: None,
             pose: if opts.crouching { PlayerPose::Crouching } else { PlayerPose::Standing },
             swimming: false,
             warden_tracker: Default::default(),
@@ -296,6 +300,7 @@ impl Sim {
             }
             // `ServerPlayer.teleport` resets the snap position if a gateway moves the player.
             self.set_entity_pos(i, self.entities[i].old_pos);
+            self.note_steered_vehicle(i);
             // `handleClientTickEnd` with no movement since.
             if let Some(p) = self.living_mut(i).player.as_mut() {
                 p.known_movement = [0.0; 3];
