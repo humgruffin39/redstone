@@ -78,9 +78,20 @@ impl Sim {
             self.entity_stop_riding(p);
         }
         self.entities[p].vehicle = Some(vuid);
-        self.entities[v].passengers.push(puid);
+        // `Entity.addPassenger`: a player takes the front seat from a non-player.
+        let player = self.is_player(p);
+        let first = self.entities[v].passengers.first().and_then(|&u| self.find_entity(u));
+        if player && first.is_some_and(|j| !self.is_player(j)) {
+            self.entities[v].passengers.insert(0, puid);
+        } else {
+            self.entities[v].passengers.push(puid);
+        }
         let at = self.entities[v].pos;
         self.game_event(GameEvent::EntityMount, at, Context::of(Some(Source::Entity(puid)), None));
+        // `ServerPlayer.startRiding` seats the player before the next passenger tick.
+        if player {
+            self.position_rider(v, p);
+        }
         true
     }
 

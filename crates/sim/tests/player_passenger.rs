@@ -1,6 +1,7 @@
 //! Player riders, as `ServerLevel.tick`, `tickPassenger` and `Entity.teleportSameDimension` run them.
 
 use rdk_core::data::GameData;
+use rdk_core::nbt::from_snbt;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::{Entity, Rules, Sim};
 use std::sync::{Arc, OnceLock};
@@ -47,4 +48,29 @@ fn a_player_rider_ticks_once_in_either_entity_order() {
         assert_eq!(entity(&sim, player).ticks, 3);
         assert_eq!(sim.warden_warnings(Some(player)), Some((3, 1, 197)));
     }
+}
+
+#[test]
+fn an_end_gateway_keeps_the_boats_new_seat_order() {
+    let mut sim = world();
+    let pos = Pos::new(0, 1, 0);
+    let gateway = sim.data().id_of(&BlockState::parse("end_gateway").unwrap()).unwrap();
+    sim.put(pos, gateway);
+    sim.load_block_entity(pos, from_snbt("{exit_portal:[I;8,1,0],ExactTeleport:1b}").unwrap());
+    let boat = sim.summon_boat("oak_boat", [0.5, 1.0, 0.5], 0.0).unwrap();
+    let mannequin = sim.summon_living("mannequin", [2.5, 1.0, 0.5], &Default::default()).unwrap();
+    assert!(sim.start_riding(mannequin, boat));
+    sim.run(1);
+    assert_eq!(entity(&sim, mannequin).pos[2], 0.5);
+    // `Entity.addPassenger` seats the player in front. The next passenger tick moves the
+    // mannequin to the back, after the boat and its passengers go through the gateway.
+    let player = sim.add_player([2.5, 1.0, 0.5], &Default::default());
+    assert!(sim.start_riding(player, boat));
+    assert_eq!(sim.passengers_of(boat), vec![player, mannequin]);
+    sim.run(1);
+    assert_eq!(sim.passengers_of(boat), vec![player, mannequin]);
+    let at = entity(&sim, boat).pos;
+    assert_eq!(at[0], 8.5);
+    assert_eq!(entity(&sim, player).pos[2], at[2] + 0.2f32 as f64);
+    assert_eq!(entity(&sim, mannequin).pos[2], at[2] - 0.6f32 as f64);
 }
