@@ -89,6 +89,8 @@ fn region(r: &Nbt) -> Result<Region> {
             Some((area.min + p, t))
         })
         .collect();
+    // `addEntitiesToSchematic` keeps entities relative to the region's position, which is its lowest
+    // corner only for a positive size; block entities are relative to the lowest corner.
     let entities = list(get(r, "Entities"))
         .iter()
         .filter_map(|e| {
@@ -97,7 +99,7 @@ fn region(r: &Nbt) -> Result<Region> {
             let id = text(get(e, "id"))?;
             Some(Entity {
                 id: id.strip_prefix("minecraft:").unwrap_or(id).to_string(),
-                pos: [at(0)? + area.min.x as f64, at(1)? + area.min.y as f64, at(2)? + area.min.z as f64],
+                pos: [at(0)? + pos[0] as f64, at(1)? + pos[1] as f64, at(2)? + pos[2] as f64],
                 uuid: None,
                 nbt: Some(e.clone()),
             })
@@ -224,5 +226,52 @@ mod tests {
         let bits = bits_for(37);
         assert_eq!(bits, 6);
         assert_eq!(unpack(&pack(&values, bits), bits, values.len()).unwrap(), values);
+    }
+
+    /// Two regions with sizes of either sign: each cart stands on its rail, which the block array and
+    /// the block entity beside it are counted from the lowest corner for.
+    #[test]
+    fn entities_are_counted_from_the_position_and_blocks_from_the_lowest_corner() {
+        let xyz = |[x, y, z]: [i32; 3]| compound(vec![("x", Nbt::Int(x)), ("y", Nbt::Int(y)), ("z", Nbt::Int(z))]);
+        let region = |pos: [i32; 3], size: [i32; 3], rail: [i32; 3], cart: [f64; 3]| {
+            let abs = size.map(i32::abs);
+            let mut blocks = vec![0; (abs[0] * abs[1] * abs[2]) as usize];
+            blocks[((rail[1] * abs[2] + rail[2]) * abs[0] + rail[0]) as usize] = 1;
+            let name = |n: &str| compound(vec![("Name", Nbt::String(format!("minecraft:{n}")))]);
+            let mut chest = xyz(rail);
+            if let Nbt::Compound(m) = &mut chest {
+                m.insert("id".into(), Nbt::String("minecraft:chest".into()));
+            }
+            let cart = compound(vec![
+                ("id", Nbt::String("minecraft:minecart".into())),
+                ("Pos", Nbt::List(cart.map(Nbt::Double).to_vec())),
+            ]);
+            compound(vec![
+                ("Position", xyz(pos)),
+                ("Size", xyz(size)),
+                ("BlockStatePalette", Nbt::List(vec![name("air"), name("rail")])),
+                ("BlockStates", Nbt::LongArray(LongArray::new(pack(&blocks, 2)))),
+                ("TileEntities", Nbt::List(vec![chest])),
+                ("Entities", Nbt::List(vec![cart])),
+            ])
+        };
+        let root = compound(vec![(
+            "Regions",
+            compound(vec![
+                // The lowest corner is 1 0 0, so the rail at 3 2 1 of it is at 4 2 1.
+                ("a", region([5, 3, 0], [-5, -4, 3], [3, 2, 1], [-0.5, -0.94, 1.5])),
+                ("b", region([10, 0, 0], [2, 1, -4], [1, 0, 0], [1.5, 0.06, -2.5])),
+            ]),
+        )]);
+        let v = read(&root).unwrap().volume;
+        let rails: Vec<Pos> = v.solid().map(|(p, _)| p).collect();
+        let mut carts: Vec<Pos> =
+            v.entities.iter().map(|e| Pos::new(e.pos[0].floor() as i32, e.pos[1].floor() as i32, e.pos[2].floor() as i32)).collect();
+        carts.sort_by_key(|p| p.x);
+        let mut at: Vec<Pos> = rails.clone();
+        at.sort_by_key(|p| p.x);
+        assert_eq!(at.len(), 2);
+        assert_eq!(carts, at);
+        assert!(at.iter().all(|p| v.block_entities.contains_key(p)));
     }
 }
