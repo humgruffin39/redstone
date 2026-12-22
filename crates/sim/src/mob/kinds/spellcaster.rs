@@ -4,7 +4,8 @@
 use super::illager::illager_ally;
 use super::raider::{
     effective_difficulty, illager_can_attack,
-    raider_finalize_spawn, raider_hurt, raider_no_action_time, raider_removes_when_far_away,
+    raider_finalize_spawn, raider_ai_step, raider_hurt, raider_loot_data, raider_pick_up_item,
+    raider_removes_when_far_away, raider_requires_custom_persistence,
     register_raider_goals,
 };
 use crate::Sim;
@@ -453,7 +454,7 @@ impl MobKind for Evoker {
     }
 
     fn ai_step_pre(&self, sim: &mut Sim, i: usize) {
-        raider_no_action_time(sim, i);
+        raider_ai_step(sim, i);
     }
 
     fn custom_server_ai_step(&self, sim: &mut Sim, i: usize) {
@@ -468,6 +469,23 @@ impl MobKind for Evoker {
     /// summoned. Vexes keep no owner yet, so only the first two count.
     fn considers_entity_as_ally(&self, sim: &Sim, i: usize, other: usize) -> bool {
         other == i || illager_ally(sim, other)
+    }
+
+    /// `Raider.die`, before `LivingEntity`'s.
+    fn died(&self, sim: &mut Sim, i: usize, src: &DamageSource) {
+        sim.raid_raider_died(i, src.causing);
+    }
+
+    fn requires_custom_persistence(&self, sim: &Sim, i: usize) -> bool {
+        raider_requires_custom_persistence(sim, i)
+    }
+
+    fn pick_up_item(&self, sim: &mut Sim, i: usize, item: usize) {
+        raider_pick_up_item(sim, i, item);
+    }
+
+    fn loot_entity_data(&self, sim: &Sim, i: usize) -> Option<serde_json::Value> {
+        raider_loot_data(sim, i)
     }
 
     fn removes_when_far_away(&self, sim: &Sim, i: usize, dist_sqr: f64) -> bool {
@@ -509,7 +527,7 @@ impl MobKind for Illusioner {
     }
 
     fn ai_step_pre(&self, sim: &mut Sim, i: usize) {
-        raider_no_action_time(sim, i);
+        raider_ai_step(sim, i);
     }
 
     fn custom_server_ai_step(&self, sim: &mut Sim, i: usize) {
@@ -522,6 +540,23 @@ impl MobKind for Illusioner {
 
     fn considers_entity_as_ally(&self, sim: &Sim, _i: usize, other: usize) -> bool {
         illager_ally(sim, other)
+    }
+
+    /// `Raider.die`, before `LivingEntity`'s.
+    fn died(&self, sim: &mut Sim, i: usize, src: &DamageSource) {
+        sim.raid_raider_died(i, src.causing);
+    }
+
+    fn requires_custom_persistence(&self, sim: &Sim, i: usize) -> bool {
+        raider_requires_custom_persistence(sim, i)
+    }
+
+    fn pick_up_item(&self, sim: &mut Sim, i: usize, item: usize) {
+        raider_pick_up_item(sim, i, item);
+    }
+
+    fn loot_entity_data(&self, sim: &Sim, i: usize) -> Option<serde_json::Value> {
+        raider_loot_data(sim, i)
     }
 
     fn removes_when_far_away(&self, sim: &Sim, i: usize, dist_sqr: f64) -> bool {

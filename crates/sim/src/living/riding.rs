@@ -51,6 +51,11 @@ impl Sim {
 
     /// `Entity.startRiding(vehicle, force, true)`.
     pub(crate) fn entity_start_riding(&mut self, p: usize, v: usize, force: bool) -> bool {
+        self.entity_start_riding_with(p, v, force, true)
+    }
+
+    /// `Entity.startRiding(vehicle, force, sendEventAndTriggers)`.
+    pub(crate) fn entity_start_riding_with(&mut self, p: usize, v: usize, force: bool, send_event: bool) -> bool {
         // A mob type's own `startRiding` may pick another vehicle first.
         let v = if self.is_mob(p) { self.mob_kind(p).vehicle_to_ride(self, p, v) } else { v };
         let vuid = self.entities[v].uid;
@@ -90,7 +95,9 @@ impl Sim {
             self.mob_kind(v).after_add_passenger(self, v);
         }
         let at = self.entities[v].pos;
-        self.game_event(GameEvent::EntityMount, at, Context::of(Some(Source::Entity(puid)), None));
+        if send_event {
+            self.game_event(GameEvent::EntityMount, at, Context::of(Some(Source::Entity(puid)), None));
+        }
         // `ServerPlayer.startRiding` seats the player before the next passenger tick.
         if player {
             self.position_rider(v, p);

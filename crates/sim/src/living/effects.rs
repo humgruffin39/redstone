@@ -264,7 +264,7 @@ impl Sim {
             let p = self.entities[i].block_pos();
             self.note(p, "several mob effects tick in an order the game leaves to object identity; the simulator takes registry order");
         }
-        for id in ids {
+        for &id in &ids {
             if !self.entities[i].alive {
                 return;
             }
@@ -272,6 +272,11 @@ impl Sim {
             // stops with `ConcurrentModificationException`.
             let Some(e) = self.living(i).effects.iter().find(|e| e.id == id).cloned() else { return };
             let keep = self.effect_tick_server(i, e);
+            // An effect that added another (a bad omen's raid omen) changed the map under the
+            // iterator, whose next step, even removing the effect, throws and ends the pass.
+            if self.is_living(i) && self.living(i).effects.iter().any(|e| !ids.contains(&e.id)) {
+                return;
+            }
             if !keep {
                 let l = self.living_mut(i);
                 if let Some(k) = l.effects.iter().position(|x| x.id == id) {
@@ -338,9 +343,42 @@ impl Sim {
                 }
                 true
             }
-            // Hunger, saturation and the omens act on players only.
+            "BadOmenMobEffect" => self.bad_omen_tick(i, amp),
+            "RaidOmenMobEffect" => self.raid_omen_tick(i),
+            // Hunger and saturation act on players only.
             _ => true,
         }
+    }
+
+    /// `BadOmenMobEffect.applyEffectTick`: in a village without a raid at its highest omen level,
+    /// a player's bad omen turns into a raid omen of 30 seconds, for a raid here.
+    fn bad_omen_tick(&mut self, i: usize, amp: i32) -> bool {
+        let at = self.entities[i].block_pos();
+        if self.is_player(i)
+            && !self.is_spectator(i)
+            && self.difficulty_id() != 0
+            && self.poi_is_village(at)
+            && self.raid_at(at).is_none_or(|r| r.raid_omen_level < crate::raid::MAX_RAID_OMEN_LEVEL)
+        {
+            self.living_add_effect(i, EffectInstance::new("minecraft:raid_omen", 600, amp));
+            if let Some(p) = self.living_mut(i).player.as_mut() {
+                p.raid_omen_position = Some(at);
+            }
+            return false;
+        }
+        true
+    }
+
+    /// `RaidOmenMobEffect.applyEffectTick`, on its last tick: the raid begins.
+    fn raid_omen_tick(&mut self, i: usize) -> bool {
+        if !self.is_player(i) || self.is_spectator(i) {
+            return true;
+        }
+        let Some(at) = self.living_mut(i).player.as_mut().and_then(|p| p.raid_omen_position.take()) else {
+            return true;
+        };
+        self.create_or_extend_raid(i, at);
+        false
     }
 
     /// `MobEffectUtil.addEffectToPlayersAround(level, source, position, radius, effect,

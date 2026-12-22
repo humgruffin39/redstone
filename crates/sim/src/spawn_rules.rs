@@ -241,7 +241,7 @@ impl Sim {
 
     /// `BlockState.isValidSpawn(level, pos, type)`: the block's `isValidSpawn` property, by
     /// default a sturdy top face and a light emission under 14.
-    fn is_valid_spawn(&self, s: StateId, type_id: &str) -> bool {
+    pub(crate) fn is_valid_spawn(&self, s: StateId, type_id: &str) -> bool {
         let info = self.p.info(s);
         let id = info.id.as_str();
         if NEVER_VALID_SPAWN.contains(&id)

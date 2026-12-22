@@ -1,13 +1,11 @@
 //! Goals of raiders: `PathfindToRaidGoal`, and the target goals
-//! `NearestAttackableWitchTargetGoal` and `NearestHealableRaiderTargetGoal`. Raids are not
-//! copied; whether a raider has one is the kind's
-//! [`has_active_raid`](crate::mob::MobKind::has_active_raid).
+//! `NearestAttackableWitchTargetGoal` and `NearestHealableRaiderTargetGoal`.
 
 use super::NearestAttackableTargetGoal;
 use crate::Sim;
 use crate::goal_basics;
 use crate::mob::goal::{Flags, Goal};
-use crate::mob::sensing::{EntityFilter, TargetSelector};
+use crate::mob::sensing::{EntityFilter, TargetSelector, inflate};
 use crate::mob::util::reduced_tick_delay;
 
 /// `PathfindToRaidGoal`: a raider in an active raid without a target heads for the raid's
@@ -31,32 +29,43 @@ impl Goal for PathfindToRaidGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        // `!getCurrentRaid().isOver()`: there is no raid to ask, so an active raid counts as one
-        // going on.
-        sim.mob(me).target.is_none()
-            && !sim.mob_has_controlling_passenger(me)
-            && sim.mob_kind(me).has_active_raid(sim, me)
-            && !super::village::is_village(sim, sim.entities[me].block_pos())
+        sim.mob(me).target.is_none() && !sim.mob_has_controlling_passenger(me) && self.can_continue_to_use(sim, me)
     }
 
     fn can_continue_to_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        sim.mob_kind(me).has_active_raid(sim, me) && !super::village::is_village(sim, sim.entities[me].block_pos())
+        active_raid(sim, me).is_some_and(|k| !sim.raid(k).is_over())
+            && !super::village::is_village(sim, sim.entities[me].block_pos())
     }
 
     fn tick(&mut self, sim: &mut Sim, me: usize) {
-        if !sim.mob_kind(me).has_active_raid(sim, me) {
-            return;
-        }
+        let Some(k) = active_raid(sim, me) else { return };
         if sim.entities[me].ticks > self.recruitment_tick {
             self.recruitment_tick = sim.entities[me].ticks + 20;
-            // `recruitNearby(raid)` needs the raid.
+            // `recruitNearby(raid)`: the raiders within 16 with no active raid join this one.
+            let area = inflate(&sim.entities[me].aabb(), 16.0, 16.0, 16.0);
+            for j in sim.living_in(&area, EntityFilter::Class("Raider")) {
+                if active_raid(sim, j).is_none() && sim.can_join_raid(j) {
+                    let wave = sim.raid(k).groups_spawned;
+                    sim.raid_join(k, wave, j);
+                }
+            }
         }
         if !sim.mob_is_path_finding(me) {
-            // `DefaultRandomPos.getPosTowards(mob, 15, 4, raid center, PI / 2)` needs the raid.
-            let p = sim.entities[me].block_pos();
-            sim.note(p, "PathfindToRaidGoal: raids are not simulated");
+            let c = sim.raid(k).center;
+            let center = [c.x as f64 + 0.5, c.y as f64, c.z as f64 + 0.5];
+            // RANDOM: `DefaultRandomPos.getPosTowards(this.mob, 15, 4, center, PI / 2)`, from the
+            // mob's generator.
+            let to = sim.mob_default_random_pos_towards(me, 15, 4, center, std::f32::consts::FRAC_PI_2 as f64);
+            if let Some(to) = to {
+                sim.mob_move_to(me, to, 1.0);
+            }
         }
     }
+}
+
+/// `getCurrentRaid` of a raider whose raid is active.
+fn active_raid(sim: &Sim, i: usize) -> Option<usize> {
+    sim.raider(i)?.raid.filter(|&k| sim.raid(k).active)
 }
 
 /// `NearestAttackableWitchTargetGoal`: a [`NearestAttackableTargetGoal`] a witch can turn off.

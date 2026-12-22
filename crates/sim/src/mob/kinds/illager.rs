@@ -1,9 +1,10 @@
 //! `Pillager` and `Vindicator`: the illagers that fight with a crossbow and an axe.
 
 use super::raider::{
-    HoldGroundAttackGoal, RaidOnlyGoal, RaiderOpenDoorGoal, illager_can_attack,
+    HoldGroundAttackGoal, RaiderOpenDoorGoal, VindicatorBreakDoorGoal, illager_can_attack,
     populate_default_equipment_enchantments, raider_finalize_spawn, raider_hurt,
-    raider_no_action_time, raider_removes_when_far_away, register_raider_goals,
+    raider_ai_step, raider_loot_data, raider_pick_up_item, raider_removes_when_far_away,
+    raider_requires_custom_persistence, register_raider_goals,
 };
 use crate::Sim;
 use crate::goal_basics;
@@ -58,6 +59,11 @@ impl MobKind for Pillager {
         super::raider::new_raider_ext()
     }
 
+    /// `Pillager.readAdditionalSaveData`: a loaded one picks up loot.
+    fn loaded(&self, sim: &mut Sim, i: usize) {
+        sim.mob_mut(i).can_pick_up_loot = true;
+    }
+
     /// `Pillager.finalizeSpawn`: a crossbow, its enchanting draws, then `Raider`'s.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         let crossbow = sim.stack_of("minecraft:crossbow");
@@ -67,7 +73,7 @@ impl MobKind for Pillager {
     }
 
     fn ai_step_pre(&self, sim: &mut Sim, i: usize) {
-        raider_no_action_time(sim, i);
+        raider_ai_step(sim, i);
     }
 
     /// `Pillager.getWalkTargetValue`: anywhere is as good.
@@ -81,6 +87,28 @@ impl MobKind for Pillager {
 
     fn considers_entity_as_ally(&self, sim: &Sim, _i: usize, other: usize) -> bool {
         illager_ally(sim, other)
+    }
+
+    /// `Raider.die`, before `LivingEntity`'s.
+    fn died(&self, sim: &mut Sim, i: usize, src: &DamageSource) {
+        sim.raid_raider_died(i, src.causing);
+    }
+
+    fn requires_custom_persistence(&self, sim: &Sim, i: usize) -> bool {
+        raider_requires_custom_persistence(sim, i)
+    }
+
+    /// `Pillager.pickUpItem`: banners only (`wantsItem` asks for a white one, which is a banner).
+    fn pick_up_item(&self, sim: &mut Sim, i: usize, item: usize) {
+        if let crate::EntityKind::Item { stack, .. } = &sim.entities[item].kind
+            && stack.item.ends_with("_banner")
+        {
+            raider_pick_up_item(sim, i, item);
+        }
+    }
+
+    fn loot_entity_data(&self, sim: &Sim, i: usize) -> Option<serde_json::Value> {
+        raider_loot_data(sim, i)
     }
 
     fn removes_when_far_away(&self, sim: &Sim, i: usize, dist_sqr: f64) -> bool {
@@ -166,8 +194,7 @@ impl MobKind for Vindicator {
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         illager_start_goals(sim, i, 1.0, 1.2);
         let m = sim.mob_mut(i);
-        // `VindicatorBreakDoorGoal.canUse` asks for a raid first (its `nextInt` comes after).
-        m.goals.add(2, RaidOnlyGoal::new("VindicatorBreakDoorGoal", Flags::MOVE));
+        m.goals.add(2, VindicatorBreakDoorGoal::new());
         m.goals.add(3, RaiderOpenDoorGoal::new());
         m.goals.add(4, HoldGroundAttackGoal::new(10.0));
         m.goals.add(5, MeleeAttackGoal::new(1.0, false));
@@ -185,29 +212,31 @@ impl MobKind for Vindicator {
         super::raider::new_raider_ext()
     }
 
-    /// `Vindicator.finalizeSpawn`: `Raider`'s first, then doors, the iron axe (with no raid) and
-    /// its enchanting draws.
+    /// `Vindicator.finalizeSpawn`: `Raider`'s first, then doors, the iron axe (with no raid,
+    /// whose buffs give it one) and its enchanting draws.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         raider_finalize_spawn(sim, i, reason, true);
         if let Some(n) = sim.mob_mut(i).nav.as_mut() {
             n.set_can_open_doors(true);
         }
-        let axe = sim.stack_of("minecraft:iron_axe");
-        sim.living_mut(i).equipment[Slot::MainHand as usize] = Some(axe);
+        if sim.raider(i).is_none_or(|r| r.raid.is_none()) {
+            let axe = sim.stack_of("minecraft:iron_axe");
+            sim.living_mut(i).equipment[Slot::MainHand as usize] = Some(axe);
+        }
         populate_default_equipment_enchantments(sim, i, false);
     }
 
     fn ai_step_pre(&self, sim: &mut Sim, i: usize) {
-        raider_no_action_time(sim, i);
+        raider_ai_step(sim, i);
     }
 
-    /// `Vindicator.customServerAiStep`: doors open only in a raid.
+    /// `Vindicator.customServerAiStep`: doors open only where there is a raid.
     fn custom_server_ai_step(&self, sim: &mut Sim, i: usize) {
+        let raided = sim.is_raided(sim.entities[i].block_pos());
         if !sim.mob(i).no_ai
             && let Some(n) = sim.mob_mut(i).nav.as_mut()
         {
-            // `setCanOpenDoors(this.isRaided())`: never raided here.
-            n.set_can_open_doors(false);
+            n.set_can_open_doors(raided);
         }
     }
 
@@ -217,6 +246,23 @@ impl MobKind for Vindicator {
 
     fn considers_entity_as_ally(&self, sim: &Sim, _i: usize, other: usize) -> bool {
         illager_ally(sim, other)
+    }
+
+    /// `Raider.die`, before `LivingEntity`'s.
+    fn died(&self, sim: &mut Sim, i: usize, src: &DamageSource) {
+        sim.raid_raider_died(i, src.causing);
+    }
+
+    fn requires_custom_persistence(&self, sim: &Sim, i: usize) -> bool {
+        raider_requires_custom_persistence(sim, i)
+    }
+
+    fn pick_up_item(&self, sim: &mut Sim, i: usize, item: usize) {
+        raider_pick_up_item(sim, i, item);
+    }
+
+    fn loot_entity_data(&self, sim: &Sim, i: usize) -> Option<serde_json::Value> {
+        raider_loot_data(sim, i)
     }
 
     fn removes_when_far_away(&self, sim: &Sim, i: usize, dist_sqr: f64) -> bool {

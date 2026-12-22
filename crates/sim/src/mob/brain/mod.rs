@@ -314,6 +314,11 @@ impl Brain {
         self.core = core;
     }
 
+    /// `defaultActivity`.
+    pub fn default_activity(&self) -> Activity {
+        self.default_activity
+    }
+
     /// `setDefaultActivity`.
     pub fn set_default_activity(&mut self, a: Activity) {
         self.default_activity = a;

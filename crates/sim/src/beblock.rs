@@ -16,6 +16,18 @@ use rdk_core::{Dir, Pos};
 /// `BrushableBlock.TICK_DELAY`.
 const BRUSH_DELAY: i32 = 2;
 
+/// `BellBlockEntity`'s state, none of which it saves.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Bell {
+    last_ring: i64,
+    ticks: i32,
+    shaking: bool,
+    /// `nearbyEntities`, by entity id.
+    nearby: Option<Vec<u64>>,
+    resonating: bool,
+    resonation_ticks: i32,
+}
+
 impl Sim {
     /// A field of a block entity's tag.
     pub(crate) fn be_tag(&self, pos: Pos, key: &str) -> Option<Nbt> {
@@ -147,9 +159,12 @@ impl Sim {
         ];
         let kind = KINDS.into_iter().find(|c| info.is_a(c));
         match kind {
-            // The bell starts swinging, which only makes raiders glow; a chest's lid moves; a
-            // spawner's delay is reset only on the client.
-            Some("BellBlock" | "ChestBlock" | "EnderChestBlock" | "SpawnerBlock") => a == 1,
+            Some("BellBlock") if a == 1 => {
+                self.bell_rung(pos);
+                true
+            }
+            // A chest's lid moves; a spawner's delay is reset only on the client.
+            Some("ChestBlock" | "EnderChestBlock" | "SpawnerBlock") => a == 1,
             // `wobbleStartedAtTick`, which only times the wobble drawn.
             Some("DecoratedPotBlock") => a == 1 && (0..2).contains(&b),
             Some("ShulkerBoxBlock") => self.shulker_box_event(pos, a, b),
@@ -167,6 +182,82 @@ impl Sim {
             _ => return false,
         };
         self.p.info(old).has_tag(tag)
+    }
+
+    // Bells.
+
+    /// `BellBlockEntity.triggerEvent`: the bell starts to swing, and the living things about
+    /// (looked up at most every 60 ticks) that are within 32 remember hearing it.
+    fn bell_rung(&mut self, pos: Pos) {
+        let Some(uid) = self.bes.get(pos).map(|b| b.uid) else { return };
+        let time = self.time as i64;
+        let mut bell = self.bells.remove(&uid).unwrap_or_default();
+        if time > bell.last_ring + 60 || bell.nearby.is_none() {
+            bell.last_ring = time;
+            let (x, y, z) = (pos.x as f64, pos.y as f64, pos.z as f64);
+            let area = [x - 48.0, y - 48.0, z - 48.0, x + 49.0, y + 49.0, z + 49.0];
+            let found = self.living_in(&area, crate::mob::EntityFilter::Living);
+            bell.nearby = Some(found.into_iter().map(|j| self.entities[j].uid).collect());
+        }
+        for &u in bell.nearby.iter().flatten() {
+            if let Some(j) = self.index_of(u)
+                && self.is_alive(j)
+                && crate::path::closer_to_center_than(pos, self.entities[j].pos, 32.0)
+                && self.is_mob(j)
+                && let Some(b) = self.mob_mut(j).brain.as_mut()
+            {
+                b.set(crate::mob::brain::Memory::HeardBellTime, crate::mob::brain::MemoryValue::Long(time));
+            }
+        }
+        bell.resonation_ticks = 0;
+        bell.ticks = 0;
+        bell.shaking = true;
+        self.bells.insert(uid, bell);
+    }
+
+    /// The raiders among a bell's `nearbyEntities` alive within `range`.
+    fn bell_raiders(&self, pos: Pos, nearby: Option<&[u64]>, range: f64) -> Vec<usize> {
+        nearby
+            .into_iter()
+            .flatten()
+            .filter_map(|&u| self.index_of(u))
+            .filter(|&j| {
+                self.is_alive(j)
+                    && crate::path::closer_to_center_than(pos, self.entities[j].pos, range)
+                    && self.entity_type_is(j, "minecraft:raiders")
+            })
+            .collect()
+    }
+
+    /// `BellBlockEntity.serverTick`: a swinging bell with raiders within 32 resonates from its
+    /// fifth tick on, and 40 ticks later the raiders within 48 glow for 60.
+    pub(crate) fn bell_tick(&mut self, pos: Pos) {
+        let Some(uid) = self.bes.get(pos).map(|b| b.uid) else { return };
+        let Some(mut bell) = self.bells.remove(&uid) else { return };
+        if bell.shaking {
+            bell.ticks += 1;
+        }
+        if bell.ticks >= 50 {
+            bell.shaking = false;
+            bell.ticks = 0;
+        }
+        if bell.ticks >= 5
+            && bell.resonation_ticks == 0
+            && !self.bell_raiders(pos, bell.nearby.as_deref(), 32.0).is_empty()
+        {
+            bell.resonating = true;
+        }
+        if bell.resonating {
+            if bell.resonation_ticks < 40 {
+                bell.resonation_ticks += 1;
+            } else {
+                for j in self.bell_raiders(pos, bell.nearby.as_deref(), 48.0) {
+                    self.living_add_effect(j, crate::living::EffectInstance::new("minecraft:glowing", 60, 0));
+                }
+                bell.resonating = false;
+            }
+        }
+        self.bells.insert(uid, bell);
     }
 
     // Jukeboxes.

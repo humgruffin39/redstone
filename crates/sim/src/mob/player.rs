@@ -44,6 +44,8 @@ pub struct PlayerState {
     /// `LivingEntity.lastHurtMob` and `lastHurtMobTimestamp`, by entity id and tick count.
     pub last_hurt_mob: Option<u64>,
     pub last_hurt_mob_timestamp: u32,
+    /// `ServerPlayer.raidOmenPosition`: where its raid omen will start a raid.
+    pub raid_omen_position: Option<rdk_core::Pos>,
 }
 
 /// Options for [`Sim::add_player`].
@@ -101,6 +103,7 @@ impl Sim {
             last_item_in_main_hand: None,
             last_hurt_mob: None,
             last_hurt_mob_timestamp: 0,
+            raid_omen_position: None,
         });
         l.equipment[Slot::MainHand as usize] = opts.main_hand.clone();
         l.equipment[Slot::OffHand as usize] = opts.off_hand.clone();

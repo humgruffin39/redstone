@@ -1,7 +1,8 @@
 //! `Ravager`: the raiders' beast, which tramples through leaves, bites, and roars after it has
 //! been stunned.
 
-use super::raider::{raider_finalize_spawn, raider_hurt, raider_no_action_time, raider_removes_when_far_away, register_raider_goals};
+use super::raider::{raider_finalize_spawn, raider_ai_step, raider_hurt, raider_loot_data, raider_pick_up_item,
+    raider_removes_when_far_away, raider_requires_custom_persistence, register_raider_goals};
 use crate::Sim;
 use crate::entity::{Aabb, EntityKind};
 use crate::living::DamageSource;
@@ -139,7 +140,7 @@ impl MobKind for Ravager {
     }
 
     fn ai_step_pre(&self, sim: &mut Sim, i: usize) {
-        raider_no_action_time(sim, i);
+        raider_ai_step(sim, i);
     }
 
     /// `Ravager.aiStep` after `Mob`'s: its speed eases toward 0.3 (0.35 with a target), it
@@ -231,6 +232,23 @@ impl MobKind for Ravager {
 
     fn max_head_y_rot(&self, _sim: &Sim, _i: usize) -> f32 {
         45.0
+    }
+
+    /// `Raider.die`, before `LivingEntity`'s.
+    fn died(&self, sim: &mut Sim, i: usize, src: &DamageSource) {
+        sim.raid_raider_died(i, src.causing);
+    }
+
+    fn requires_custom_persistence(&self, sim: &Sim, i: usize) -> bool {
+        raider_requires_custom_persistence(sim, i)
+    }
+
+    fn pick_up_item(&self, sim: &mut Sim, i: usize, item: usize) {
+        raider_pick_up_item(sim, i, item);
+    }
+
+    fn loot_entity_data(&self, sim: &Sim, i: usize) -> Option<serde_json::Value> {
+        raider_loot_data(sim, i)
     }
 
     fn removes_when_far_away(&self, sim: &Sim, i: usize, dist_sqr: f64) -> bool {

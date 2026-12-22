@@ -578,9 +578,9 @@ pub trait MobKind: Debug + Sync {
     /// `IronGolem.offerFlower`.
     fn offer_flower(&self, _sim: &mut Sim, _i: usize, _offer: bool) {}
 
-    /// `Raider.hasActiveRaid`: raids are not copied, so by default none.
-    fn has_active_raid(&self, _sim: &Sim, _i: usize) -> bool {
-        false
+    /// `Raider.hasActiveRaid`; false for a mob that is no raider.
+    fn has_active_raid(&self, sim: &Sim, i: usize) -> bool {
+        sim.raider(i).and_then(|r| r.raid).is_some_and(|k| sim.raid(k).active)
     }
 
     /// `AbstractSchoolingFish.getMaxSchoolSize`: `Mob.getMaxSpawnClusterSize`, 4, by default.

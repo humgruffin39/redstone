@@ -265,10 +265,13 @@ impl Sim {
         self.mob_mut(i).ambient_sound_time = -interval;
     }
 
-    /// `Monster.aiStep`'s `updateNoActionTime` and the type's own start, before
-    /// `LivingEntity.aiStep`.
+    /// `Monster.aiStep`'s `updateNoActionTime` (a raider has its own) and the type's own start,
+    /// before `LivingEntity.aiStep`.
     pub(crate) fn mob_ai_step_pre(&mut self, i: usize) {
-        if self.entity_is_class(i, "Monster") && self.entity_light_magic_value(i) > 0.5 {
+        if self.entity_is_class(i, "Monster")
+            && !self.entity_is_class(i, "Raider")
+            && self.entity_light_magic_value(i) > 0.5
+        {
             self.living_mut(i).no_action_time += 2;
         }
         let kind = self.mob_kind(i);

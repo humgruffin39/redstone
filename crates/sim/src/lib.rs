@@ -82,6 +82,7 @@ pub use living::{
     Operation, Slot,
 };
 pub use placing::Click;
+pub use raid::{Raid, RaidStatus};
 pub use random::LegacyRandom;
 pub use projectile::{ArrowState, Deflection, Pickup, Throwable};
 pub use shot::{Bullet, Trident};
@@ -91,6 +92,7 @@ pub use mob::{MobKind, MobOptions, PlayerOptions, PlayerState, SpawnReason};
 pub use poi::{Occupancy, PoiRandom, PoiRecord, PoiType};
 pub use biome::{Climate, Precipitation, TemperatureModifier};
 pub use weather::{Forecast, Weather};
+mod raid;
 mod rail;
 mod random;
 mod rod;
@@ -434,6 +436,10 @@ pub struct Sim {
     pub(crate) poi: poi::PoiManager,
     /// `ServerLevel.getWorldBorder()`.
     pub(crate) border: border::WorldBorder,
+    /// `ServerLevel.getRaids()`.
+    pub(crate) raids: raid::Raids,
+    /// The state of each `BellBlockEntity`, by block entity.
+    pub(crate) bells: world::FxMap<u64, beblock::Bell>,
 }
 
 impl Sim {
@@ -489,6 +495,8 @@ impl Sim {
             path_types: Default::default(),
             poi: Default::default(),
             border: Default::default(),
+            raids: Default::default(),
+            bells: Default::default(),
         }
     }
 

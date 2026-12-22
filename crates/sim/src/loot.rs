@@ -98,6 +98,13 @@ fn entity_predicate(p: &Value, params: &LootParams) -> Option<bool> {
                 }
                 f.get("is_on_fire")?.as_bool()? == params.on_fire
             }
+            // `RaiderPredicate`: a field left out asks for false.
+            "type_specific/raider" => {
+                let have = params.entity_data.as_ref()?.get(k)?;
+                ["has_raid", "is_captain"].iter().all(|f| {
+                    v.get(f).and_then(Value::as_bool).unwrap_or(false) == have.get(f).and_then(Value::as_bool).unwrap_or(false)
+                })
+            }
             _ => json_subset(v, params.entity_data.as_ref()?.get(k)?),
         };
         all &= ok;

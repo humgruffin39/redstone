@@ -1,9 +1,8 @@
 //! Villagers (`Villager`, `AbstractVillager`, `VillagerGoalPackages`): their data (type,
 //! profession, level), brain, inventory, food, gossip, trades and golem calls.
 //!
-//! The simulator has no players trading, no raids and no biomes: a villager never has a
-//! trading player, `getRaidAt` is always null, and every villager is of the plains type (with a
-//! note where the game would ask the biome). Lightning turning a villager into a witch and a
+//! The simulator has no players trading and no biomes: a villager never has a trading player,
+//! and every villager is of the plains type (with a note where the game would ask the biome). Lightning turning a villager into a witch and a
 //! zombie turning it into a zombie villager are not copied.
 
 mod behaviors;
@@ -22,6 +21,7 @@ use super::super::brain::behaviors::misc::{
 };
 use super::super::brain::behaviors::poi::{
     acquire_poi, go_to_closest_village, inside_brownian_walk, interact_with_door, locate_hiding_place,
+    move_to_sky_seeing_spot,
     set_closest_home_as_walk_target, set_hidden_state, sleep_in_bed, stroll_around_poi, stroll_to_poi,
     stroll_to_poi_list, update_activity_from_schedule, validate_nearby_poi, village_bound_random_stroll, wake_up,
 };
@@ -371,12 +371,16 @@ fn pre_raid_package(sim: &mut Sim) -> Vec<(i32, Box<dyn BehaviorControl>)> {
     ]
 }
 
-/// `getRaidPackage(speedModifier)`: its raid gates never open.
+/// `getRaidPackage(speedModifier)`.
 fn raid_package(sim: &mut Sim) -> Vec<(i32, Box<dyn BehaviorControl>)> {
+    let outside = trigger_one_shuffled(
+        sim,
+        vec![(move_to_sky_seeing_spot(SPEED), 5), (village_bound_random_stroll(SPEED * 1.1, 10, 7), 2)],
+    );
     vec![
-        (0, OneShot::boxed(RaidGate("raidExistsAndNotVictory"))),
-        (0, Behavior::new(CelebrateVillagersSurvivedRaid, Vec::new(), 600, 600).boxed()),
-        (2, OneShot::boxed(RaidGate("raidExistsAndActive"))),
+        (0, OneShot::boxed(RaidGate { won: true, then: outside })),
+        (0, Behavior::new(CelebrateVillagersSurvivedRaid::default(), Vec::new(), 600, 600).boxed()),
+        (2, OneShot::boxed(RaidGate { won: false, then: locate_hiding_place(24, SPEED * 1.4, 1) })),
         minimal_look(sim),
         (99, OneShot::boxed(ResetRaidStatus)),
     ]
@@ -932,15 +936,15 @@ impl MobKind for Villager {
         sim.mob_finalize_spawn(i, reason);
     }
 
-    /// `Villager.customServerAiStep`: the brain, then one tick in a hundred a raid check (from
-    /// the villager's generator) that never finds a raid.
+    /// `Villager.customServerAiStep`: the brain, then one tick in a hundred (from the
+    /// villager's generator) a raid check, which only makes it sweat for clients.
     fn custom_server_ai_step(&self, sim: &mut Sim, i: usize) {
         sim.brain_tick(i);
         if !sim.is_living(i) || sim.villager_ext(i).is_none() {
             return;
         }
         if !sim.mob(i).no_ai {
-            // RANDOM: `this.random.nextInt(100) == 0`: `getRaidAt` is null.
+            // RANDOM: `this.random.nextInt(100) == 0`, before `getRaidAt`.
             sim.entities[i].random.next_int(100);
         }
     }

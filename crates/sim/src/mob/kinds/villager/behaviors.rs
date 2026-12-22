@@ -8,14 +8,13 @@
 //! `PlayTagWithOtherKids`, `CelebrateVillagersSurvivedRaid`, and the raid gates of
 //! `VillagerGoalPackages`.
 //!
-//! The simulator has no raids: `getRaidAt` is always null, which these follow.
 
 use super::Profession;
 use crate::Sim;
 use crate::living::Slot;
 use crate::mob::brain::behaviors::poi::{bottom_center, closer_to_center, walk_to_block};
 use crate::mob::brain::{
-    Activity, Behavior, BehaviorControl, Memory, MemoryStatus, MemoryValue, OneShot, PositionTracker, Task, Trigger,
+    Activity, Behavior, BehaviorControl, Memory, MemoryStatus, MemoryValue, OneShot, PositionTracker, Status, Task, Trigger,
     WalkTarget,
 };
 use crate::path::containing;
@@ -108,12 +107,15 @@ impl Trigger for ReactToBell {
         if !sim.brain(me).has_memory(Memory::HeardBellTime) {
             return false;
         }
-        sim.brain_mut(me).set_active_activity_if_possible(Activity::Hide);
+        if !sim.is_raided(sim.entities[me].block_pos()) {
+            sim.brain_mut(me).set_active_activity_if_possible(Activity::Hide);
+        }
         true
     }
 }
 
-/// `SetRaidStatus`: one tick in 20 looks for a raid, which there never is.
+/// `SetRaidStatus`: one tick in 20 looks for a raid, and gets ready for its next wave or takes
+/// part in the one there is.
 #[derive(Clone, Debug)]
 pub struct SetRaidStatus;
 
@@ -126,13 +128,23 @@ impl Trigger for SetRaidStatus {
         Vec::new()
     }
 
-    fn trigger(&mut self, sim: &mut Sim, _me: usize, _time: i64) -> bool {
+    fn trigger(&mut self, sim: &mut Sim, me: usize, _time: i64) -> bool {
         // RANDOM: `level.getRandom().nextInt(20) != 0`.
-        sim.random.next_int(20) == 0
+        if sim.random.next_int(20) != 0 {
+            return false;
+        }
+        if let Some(raid) = sim.raid_at(sim.entities[me].block_pos()) {
+            let fighting = raid.has_first_wave_spawned() && !raid.is_between_waves();
+            let a = if fighting { Activity::Raid } else { Activity::PreRaid };
+            let b = sim.brain_mut(me);
+            b.set_default_activity(a);
+            b.set_active_activity_if_possible(a);
+        }
+        true
     }
 }
 
-/// `ResetRaidStatus`: one tick in 20, with no raid, goes back to idling on its schedule.
+/// `ResetRaidStatus`: one tick in 20, with no raid or a lost one, goes back to idling on its schedule.
 #[derive(Clone, Debug)]
 pub struct ResetRaidStatus;
 
@@ -150,42 +162,106 @@ impl Trigger for ResetRaidStatus {
         if sim.random.next_int(20) != 0 {
             return false;
         }
-        sim.brain_mut(me).set_default_activity(Activity::Idle);
-        sim.brain_update_activity_from_schedule(me);
+        if sim.raid_at(sim.entities[me].block_pos()).is_none_or(|r| r.is_stopped() || r.is_loss()) {
+            sim.brain_mut(me).set_default_activity(Activity::Idle);
+            sim.brain_update_activity_from_schedule(me);
+        }
         true
     }
 }
 
-/// `BehaviorBuilder.sequence(triggerIf(raid...), ...)`: the raid packages' gates, which never
-/// open with no raid.
+/// `BehaviorBuilder.sequence(triggerIf(raid...), then)`: a behavior of the raid package, run only
+/// while the raid about is won (`raidExistsAndNotVictory`, whatever its name says) or still going
+/// on (`raidExistsAndActive`).
 #[derive(Clone, Debug)]
-pub struct RaidGate(pub &'static str);
+pub struct RaidGate {
+    pub won: bool,
+    pub then: Box<dyn BehaviorControl>,
+}
 
 impl Trigger for RaidGate {
     fn name(&self) -> &'static str {
-        self.0
+        if self.won { "raidExistsAndNotVictory" } else { "raidExistsAndActive" }
     }
 
     fn memories(&self) -> Vec<Memory> {
-        Vec::new()
+        self.then.required_memories()
     }
 
-    fn trigger(&mut self, _sim: &mut Sim, _me: usize, _time: i64) -> bool {
-        false
+    fn trigger(&mut self, sim: &mut Sim, me: usize, time: i64) -> bool {
+        let raid = sim.raid_at(sim.entities[me].block_pos());
+        if !raid.is_some_and(|r| if self.won { r.is_victory() } else { r.active && !r.is_over() }) {
+            return false;
+        }
+        let fired = self.then.try_start(sim, me, time);
+        if self.then.status() == Status::Running {
+            self.then.do_stop(sim, me, time);
+        }
+        fired
     }
 }
 
-/// `CelebrateVillagersSurvivedRaid`: needs a won raid, which there never is.
-#[derive(Clone, Debug)]
-pub struct CelebrateVillagersSurvivedRaid;
+/// `DyeColor.getFireworkColor` of each dye, by its id.
+const FIREWORK_COLORS: [i32; 16] = [
+    15790320, 15435844, 12801229, 6719955, 14602026, 4312372, 14188952, 4408131, 11250603, 2651799, 8073150, 2437522,
+    5320730, 3887386, 11743532, 1973019,
+];
+
+/// `CelebrateVillagersSurvivedRaid`: under the open sky after a won raid, cheers and lets off
+/// fireworks until the raid is over for good.
+#[derive(Clone, Debug, Default)]
+pub struct CelebrateVillagersSurvivedRaid {
+    /// `currentRaid`, by the simulator's key.
+    raid: Option<usize>,
+}
 
 impl Task for CelebrateVillagersSurvivedRaid {
     fn name(&self) -> &'static str {
         "CelebrateVillagersSurvivedRaid"
     }
 
-    fn check_extra_start_conditions(&mut self, _sim: &mut Sim, _me: usize) -> bool {
-        false
+    fn check_extra_start_conditions(&mut self, sim: &mut Sim, me: usize) -> bool {
+        let at = sim.entities[me].block_pos();
+        self.raid = sim.raid_key_at(at);
+        self.raid.is_some_and(|k| sim.raid(k).is_victory()) && sim.has_no_blocks_above(me, at)
+    }
+
+    fn can_still_use(&mut self, sim: &mut Sim, _me: usize, _time: i64) -> bool {
+        self.raid.is_some_and(|k| !sim.raid(k).is_stopped())
+    }
+
+    fn stop(&mut self, sim: &mut Sim, me: usize, _time: i64) {
+        self.raid = None;
+        sim.brain_update_activity_from_schedule(me);
+    }
+
+    fn tick(&mut self, sim: &mut Sim, me: usize, _time: i64) {
+        // RANDOM: `random.nextInt(100) == 0`, from the villager's generator, then the cheer's
+        // pitch.
+        if sim.entities[me].random.next_int(100) == 0 && !sim.living(me).silent {
+            sim.voice_pitch(me);
+        }
+        // RANDOM: `random.nextInt(200) == 0`, then for the rocket a color (`nextInt(16)`) and
+        // its flight duration (`nextInt(3)`).
+        if sim.entities[me].random.next_int(200) != 0 {
+            return;
+        }
+        let at = sim.entities[me].block_pos();
+        if !sim.has_no_blocks_above(me, at) {
+            return;
+        }
+        let color = FIREWORK_COLORS[sim.entities[me].random.next_int(16) as usize];
+        let flight = sim.entities[me].random.next_int(3);
+        let mut rocket = sim.stack_of("minecraft:firework_rocket");
+        rocket.components = Some(format!(
+            "{{\"minecraft:fireworks\":{{flight_duration:{flight}b,explosions:[{{shape:\"burst\",colors:[I;{color}]}}]}}}}"
+        ));
+        let p = sim.entities[me].pos;
+        let k = sim.new_firework(rocket, [p[0], sim.eye_y(me), p[2]]);
+        if let crate::EntityKind::Firework { at_angle, .. } = &mut sim.entities[k].kind {
+            *at_angle = false;
+        }
+        sim.set_projectile_owner(k, Some(me));
     }
 }
 
