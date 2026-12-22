@@ -143,7 +143,7 @@ impl Sim {
         let now = self.entities[i].pos;
         let moved = (0..3).any(|a| cell(old[a]) != cell(now[a]));
         let rate = if moved { 2 } else { 40 };
-        if self.entities[i].ticks.is_multiple_of(rate) && self.mergable(i) {
+        if self.entities[i].ticks.is_multiple_of(rate) {
             self.merge_with_neighbours(i);
         }
         if let EntityKind::Item { age, .. } = &mut self.entities[i].kind
@@ -212,7 +212,10 @@ impl Sim {
     }
 
     /// `ItemEntity.mergeWithNeighbours`.
-    fn merge_with_neighbours(&mut self, i: usize) {
+    pub(crate) fn merge_with_neighbours(&mut self, i: usize) {
+        if !self.mergable(i) {
+            return;
+        }
         let b = self.entities[i].aabb();
         let area = [b[0] - 0.5, b[1], b[2] - 0.5, b[3] + 0.5, b[4], b[5] + 0.5];
         let others = self.entities_in(&area, |e| matches!(e.kind, EntityKind::Item { .. }));

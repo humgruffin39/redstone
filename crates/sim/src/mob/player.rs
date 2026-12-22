@@ -150,7 +150,7 @@ impl Sim {
             if !self.entities[i].alive || !self.is_player(i) {
                 continue;
             }
-            let pos = self.entities[i].pos;
+            self.entities[i].old_pos = self.entities[i].pos;
             let l = self.living(i);
             let (y_rot, x_rot, head) = (l.y_rot, l.x_rot, l.y_head_rot);
             let uid = self.entities[i].uid;
@@ -192,7 +192,8 @@ impl Sim {
             if !self.is_living(i) {
                 continue;
             }
-            self.entities[i].pos = pos;
+            // `ServerPlayer.teleport` resets the snap position if a gateway moves the player.
+            self.set_entity_pos(i, self.entities[i].old_pos);
             let l = self.living_mut(i);
             l.y_rot = y_rot;
             l.x_rot = x_rot;

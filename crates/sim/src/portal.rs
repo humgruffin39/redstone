@@ -7,9 +7,11 @@
 use crate::Sim;
 use crate::entity::EntityKind;
 use crate::level::flag;
-use crate::world::Data;
+use crate::projectile::Throwable;
+use crate::spawner::nbt_f64;
+use crate::world::{self, Data};
+use rdk_core::data::{StateId, flags};
 use rdk_core::nbt::Nbt;
-use rdk_core::data::StateId;
 use rdk_core::{Axis, Dir, Pos};
 
 /// `PortalShape`.
@@ -159,18 +161,26 @@ pub(crate) struct Process {
 const GATEWAY_COOLDOWN: i32 = 40;
 
 impl Sim {
-    /// `Entity.canUsePortal(false)`: not while riding; a fishing bobber never goes
-    /// (`FishingHook.canUsePortal`), nor a creaking bound to a heart.
+    /// `Entity.canUsePortal(false)` and its overrides, including `ThrowableProjectile`,
+    /// which can take a portal even while riding.
     pub(crate) fn can_use_portal(&self, i: usize) -> bool {
-        self.entities[i].alive
-            && self.entities[i].vehicle.is_none()
-            && !matches!(self.entities[i].kind, EntityKind::FishingBobber)
-            && !(self.is_mob(i) && self.mob_kind(i).path_home(self, i).is_some() && self.living(i).id == "minecraft:creaking")
+        let e = &self.entities[i];
+        match &e.kind {
+            EntityKind::Thrown { .. } => true,
+            EntityKind::FishingBobber => false,
+            _ if e.vehicle.is_some() || !self.entity_is_alive(i) => false,
+            EntityKind::Living(l) => match l.id.as_str() {
+                "minecraft:ender_dragon" | "minecraft:wither" => false,
+                "minecraft:creaking" => !self.is_mob(i) || self.mob_kind(i).path_home(self, i).is_none(),
+                _ => true,
+            },
+            _ => true,
+        }
     }
 
     /// `getDimensionChangingDelay`: 2 for a projectile, 10 for a minecart or boat
     /// (`VehicleEntity`) or a player, and 300 for the rest unless a player rides first on it.
-    fn dimension_changing_delay(&self, i: usize) -> i32 {
+    pub(crate) fn dimension_changing_delay(&self, i: usize) -> i32 {
         match self.entities[i].kind {
             EntityKind::Arrow { .. }
             | EntityKind::Thrown { .. }
@@ -233,8 +243,9 @@ impl Sim {
         if self.entities[i].portal_cooldown > 0 {
             self.entities[i].portal_cooldown -= 1;
         }
+        let Some(process) = &self.entities[i].portal else { return };
+        let wait = self.portal_transition_time(i, process.portal);
         let allowed = self.can_use_portal(i);
-        let wait = self.entities[i].portal.as_ref().map_or(0, |p| self.portal_transition_time(i, p.portal));
         let Some(p) = self.entities[i].portal.as_mut() else { return };
         // `PortalProcessor.processPortalTeleportation`.
         let go = if !p.inside {
@@ -274,34 +285,102 @@ impl Sim {
                 self.note(at, "an entity goes to the End through a portal and leaves the simulated world");
             }
             Portal::Gateway => {
-                if !matches!(self.bes.get(entry).map(|b| &b.data), Some(Data::Gateway { .. })) {
+                let Some(exit) = self.gateway_exit(entry) else { return };
+                if !self.entities[i].alive {
                     return;
                 }
-                // `getPortalPosition`: outside the End a gateway with no exit sends nowhere.
-                let Some(exit) = self.gateway_exit(entry) else { return };
-                let exact = matches!(self.be_tag(entry, "ExactTeleport"), Some(Nbt::Byte(b)) if b != 0);
-                let what = if exact {
-                    format!("an end gateway teleports an entity to {exit}, which the simulator does not copy")
-                } else {
-                    format!(
-                        "an end gateway teleports an entity onto the tallest block near {exit}, which the simulator does not copy"
-                    )
-                };
-                self.note(at, what);
+                // `EndGatewayBlock.getPortalDestination` keeps motion and rotation except for a pearl.
+                let pearl = matches!(self.entities[i].kind, EntityKind::Thrown { what: Throwable::EnderPearl, .. });
+                let to = [exit.x as f64 + 0.5, exit.y as f64, exit.z as f64 + 0.5];
+                self.entity_stop_riding(i);
+                self.gateway_teleport(i, to, pearl);
             }
         }
     }
 
-    /// The gateway's `exit_portal`, when it is within the spawnable bounds.
+    /// `TheEndGatewayBlockEntity.getPortalPosition`. Only in the End is a missing exit generated.
     fn gateway_exit(&self, pos: Pos) -> Option<Pos> {
-        let Some(Nbt::IntArray(a)) = self.be_tag(pos, "exit_portal") else { return None };
-        let v: Vec<i32> = a.iter().copied().collect();
-        let [x, y, z] = v[..] else { return None };
-        // `Level.isInSpawnableBounds`.
-        let ok = (-30_000_000..30_000_000).contains(&x)
-            && (-30_000_000..30_000_000).contains(&z)
-            && (-20_000_000..20_000_000).contains(&y);
-        ok.then(|| Pos::new(x, y, z))
+        if !matches!(self.bes.get(pos)?.data, Data::Gateway { .. }) {
+            return None;
+        }
+        // `BlockPos.CODEC` reads a stream of three numbers, normally an int array.
+        let exit = match self.be_tag(pos, "exit_portal")? {
+            Nbt::IntArray(a) if a.len() == 3 => Pos::new(a[0], a[1], a[2]),
+            Nbt::ByteArray(a) if a.len() == 3 => Pos::new(a[0] as i32, a[1] as i32, a[2] as i32),
+            Nbt::LongArray(a) if a.len() == 3 => Pos::new(a[0] as i32, a[1] as i32, a[2] as i32),
+            Nbt::List(a) if a.len() == 3 => {
+                Pos::new(nbt_f64(&a[0])? as i32, nbt_f64(&a[1])? as i32, nbt_f64(&a[2])? as i32)
+            }
+            _ => return None,
+        };
+        if !world::in_spawnable_bounds(exit) {
+            return None;
+        }
+        let exact = self.be_tag(pos, "ExactTeleport").as_ref().and_then(nbt_f64);
+        let exact = exact.is_some_and(|v| v.floor() as i32 as i8 != 0);
+        Some(if exact { exit } else { self.gateway_landing(exit) })
+    }
+
+    /// `TheEndGatewayBlockEntity.findExitPosition` and `findTallestBlock`: the first highest
+    /// full block other than bedrock, excluding the exit column and the world's bottom layer.
+    fn gateway_landing(&self, exit: Pos) -> Pos {
+        let mut tallest = None;
+        for x in exit.x - 5..=exit.x + 5 {
+            for z in exit.z - 5..=exit.z + 5 {
+                if (x, z) == (exit.x, exit.z) {
+                    continue;
+                }
+                let floor = tallest.map_or(world::MIN_Y, |p: Pos| p.y);
+                for y in (floor + 1..self.heightmap_world_surface(x, z)).rev() {
+                    let at = Pos::new(x, y, z);
+                    let s = self.get(at);
+                    if self.p.has_flag(s, flags::FULL_COLLISION) && self.p.info(s).id != "minecraft:bedrock" {
+                        tallest = Some(at);
+                        break;
+                    }
+                }
+            }
+        }
+        tallest.unwrap_or_else(|| exit.offset_n(Dir::Up, 2)).above()
+    }
+
+    /// `Entity.teleportSameDimension` moves passengers first, preserving their offsets.
+    fn gateway_teleport(&mut self, i: usize, to: [f64; 3], stop: bool) {
+        if self.is_mob(i) {
+            // `AbstractVillager.teleport` ends a trade.
+            self.mob_kind(i).clear_trading_player(self, i);
+        }
+        let from = self.entities[i].pos;
+        for uid in self.entities[i].passengers.clone() {
+            let Some(p) = self.index_of(uid) else { continue };
+            let seat = std::array::from_fn(|k| to[k] + (self.entities[p].pos[k] - from[k]));
+            self.gateway_teleport(p, seat, stop);
+        }
+        // `Entity.teleportSetPosition` starts movement at the exit, not through the intervening blocks.
+        self.set_entity_pos(i, to);
+        let e = &mut self.entities[i];
+        e.old_pos = e.pos;
+        e.moves.clear();
+        if stop {
+            e.vel = [0.0; 3];
+        }
+        match &mut e.kind {
+            EntityKind::Living(l) => {
+                l.x_rot = l.x_rot.clamp(-90.0, 90.0);
+                l.y_rot_o = l.y_rot;
+                l.x_rot_o = l.x_rot;
+                let yaw = l.y_rot;
+                if l.mob.is_some() {
+                    self.mob_set_y_head_rot(i, yaw);
+                } else {
+                    l.y_head_rot = yaw;
+                }
+            }
+            // `PrimedTnt.teleport` and `ItemEntity.teleport` each act after the move.
+            EntityKind::PrimedTnt { .. } => e.used_portal = true,
+            EntityKind::Item { .. } => self.merge_with_neighbours(i),
+            _ => {}
+        }
     }
 
     fn gateway_cooldown(&self, pos: Pos) -> Option<i32> {
@@ -348,11 +427,13 @@ impl Sim {
         let Some(cooldown) = self.gateway_cooldown(pos) else { return };
         let age = match self.be_tag(pos, "Age") {
             Some(Nbt::Long(n)) => n,
+            Some(Nbt::Double(n)) => n.floor() as i64,
+            Some(ref n) => nbt_f64(n).unwrap_or_default() as i64,
             _ => 0,
         };
         let spawning = age < 200;
         let cooling = cooldown > 0;
-        let age = age + 1;
+        let age = age.wrapping_add(1);
         self.set_be_tag(pos, "Age", Some(Nbt::Long(age)));
         if cooling {
             self.set_gateway_cooldown(pos, cooldown - 1);

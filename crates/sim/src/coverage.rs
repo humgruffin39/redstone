@@ -352,7 +352,7 @@ const COPIED: &[(&str, &str)] = &[
     // portals, cauldrons and the rest that entities meet
     ("NetherPortalBlock", "entityInside"),
     ("EndPortalBlock", "entityInside getEntityInsideCollisionShape"),
-    ("EndGatewayBlock", "~entityInside"),
+    ("EndGatewayBlock", "entityInside"),
     ("LavaCauldronBlock", "entityInside getEntityInsideCollisionShape"),
     ("LayeredCauldronBlock", "entityInside getEntityInsideCollisionShape handlePrecipitation"),
     ("CauldronBlock", "handlePrecipitation"),

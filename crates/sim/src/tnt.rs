@@ -4,7 +4,7 @@
 
 use crate::Sim;
 use crate::entity::EntityKind;
-use crate::explosion::Interaction;
+use crate::explosion::{Calculator, Interaction};
 use crate::vibration::{Context, GameEvent};
 use crate::world::Stack;
 use rdk_core::Pos;
@@ -122,9 +122,8 @@ impl Sim {
         let [x, y, z] = self.entities[i].pos;
         // `getY(0.0625)`: the height is the entity type's float.
         let at = [x, y + self.entities[i].size().1 as f64 * 0.0625, z];
-        // No primed TNT in the simulator has used a portal, so none takes
-        // `USED_PORTAL_DAMAGE_CALCULATOR`.
-        self.explode(Some(i), None, None, at, power, false, Interaction::Tnt);
+        let calc = self.entities[i].used_portal.then_some(Calculator::UsedPortal);
+        self.explode(Some(i), None, calc, at, power, false, Interaction::Tnt);
     }
 
     /// Puts primed TNT where `/summon` would, with `fuse` ticks to go and the game's entity id

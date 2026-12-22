@@ -145,6 +145,8 @@ pub struct Entity {
     /// `portalCooldown` and `portalProcess`.
     pub(crate) portal_cooldown: i32,
     pub(crate) portal: Option<crate::portal::Process>,
+    /// `PrimedTnt.usedPortal` selects the explosion's damage calculator.
+    pub(crate) used_portal: bool,
     /// `vehicle` and `passengers`, by entity id, the passengers in order.
     pub(crate) vehicle: Option<u64>,
     pub(crate) passengers: Vec<u64>,
@@ -581,6 +583,7 @@ impl Sim {
             last_moves: Vec::new(),
             portal_cooldown: 0,
             portal: None,
+            used_portal: false,
             vehicle: None,
             passengers: Vec::new(),
             boarding_cooldown: 0,

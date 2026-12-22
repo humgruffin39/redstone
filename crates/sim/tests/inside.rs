@@ -202,33 +202,166 @@ fn an_end_portal_takes_only_what_reaches_its_middle() {
     assert!(t.noted("goes to the End"));
 }
 
-#[test]
-fn an_end_gateway_cools_down_and_notes_where_it_sends_an_entity() {
-    let mut t = T::new();
+fn gateway(t: &mut T, exit: [i32; 3], exact: bool) {
     t.put((0, 1, 0), "end_gateway");
-    let exit = Nbt::IntArray(IntArray::new(vec![100, 70, 100]));
-    let tag = tag(vec![("Age", Nbt::Long(300)), ("exit_portal", exit), ("ExactTeleport", Nbt::Byte(1))]);
+    let exit = Nbt::IntArray(IntArray::new(exit.to_vec()));
+    let tag = tag(vec![("Age", Nbt::Long(300)), ("exit_portal", exit), ("ExactTeleport", Nbt::Byte(exact as i8))]);
     t.sim.load_block_entity(p((0, 1, 0)), tag);
-    t.item("minecraft:stone", [0.5, 1.0, 0.5], 1000);
-    t.sim.run(1);
-    // Entering starts the cooldown at 40, and the gateway's own tick takes one off.
-    assert_eq!(t.gateway_cooldown((0, 1, 0)), 39);
-    assert!(!t.noted("teleports"));
-    t.sim.run(1);
-    assert!(t.noted("an end gateway teleports an entity to 100 70 100"));
-    // The block event of the first tick sets it back to 40.
-    assert_eq!(t.gateway_cooldown((0, 1, 0)), 39);
-    assert_eq!(t.be_field((0, 1, 0), "Age"), Some(Nbt::Long(302)));
 }
 
 #[test]
-fn an_end_gateway_without_an_exit_sends_nothing_anywhere() {
+fn an_end_gateway_cools_down_and_sends_one_item_to_the_exact_exit() {
+    let mut t = T::new();
+    gateway(&mut t, [100, 70, 100], true);
+    t.put((100, 69, 100), "stone");
+    t.put((101, 80, 100), "stone");
+    t.item("minecraft:stone", [0.5, 1.0, 0.5], 1000);
+    t.item("minecraft:dirt", [0.5, 1.0, 0.5], 1001);
+    t.sim.run(1);
+    // Entering starts the cooldown at 40, and the gateway's own tick takes one off.
+    assert_eq!(t.gateway_cooldown((0, 1, 0)), 39);
+    assert_eq!(t.sim.entities()[0].pos, [0.5, 1.0, 0.5]);
+    t.sim.run(1);
+    assert_eq!(t.sim.entities()[0].pos, [100.5, 70.0, 100.5]);
+    assert_eq!(t.sim.entities()[1].pos, [0.5, 1.0, 0.5]);
+    assert!(!t.noted("end gateway"));
+    // The block event of the first tick sets it back to 40.
+    assert_eq!(t.gateway_cooldown((0, 1, 0)), 39);
+    assert_eq!(t.be_field((0, 1, 0), "Age"), Some(Nbt::Long(302)));
+    t.sim.run(39);
+    assert_eq!(t.gateway_cooldown((0, 1, 0)), 0);
+    t.sim.run(2);
+    assert_eq!(t.sim.entities()[1].pos, [100.5, 70.0, 100.5]);
+}
+
+#[test]
+fn an_end_gateway_lands_on_the_first_tallest_full_block_near_the_exit() {
+    let mut t = T::new();
+    gateway(&mut t, [20, 70, 20], false);
+    // Ties favour the smallest x, then the smallest z.
+    t.put((15, 12, 24), "glass");
+    t.put((15, 12, 25), "stone");
+    t.put((16, 12, 15), "stone");
+    t.put((15, 20, 24), "bedrock");
+    t.put((18, 30, 21), "stone_slab[type=top,waterlogged=false]");
+    t.put((20, 40, 20), "stone");
+    t.put((26, 50, 20), "stone");
+    t.item("minecraft:stone", [0.5, 1.0, 0.5], 1000);
+    t.sim.run(2);
+    assert_eq!(t.sim.entities()[0].pos, [15.5, 13.0, 24.5]);
+}
+
+#[test]
+fn an_end_gateway_with_no_landing_stops_a_pearl_three_blocks_above_the_exit() {
     let mut t = T::new();
     t.put((0, 1, 0), "end_gateway");
-    let item = t.item("minecraft:stone", [0.5, 1.0, 0.5], 1000);
+    let exit = Nbt::List(vec![Nbt::Int(-20), Nbt::Int(50), Nbt::Int(30)]);
+    t.sim.load_block_entity(p((0, 1, 0)), tag(vec![("exit_portal", exit)]));
+    t.put((-19, -64, 30), "stone");
+    t.put((-20, 60, 30), "bedrock");
+    t.sim.summon_ender_pearl([0.5, 1.5, 0.5], [0.25, 0.1, 0.0]);
+    // A throwable processes its portal after moving in the same tick.
+    t.sim.run(1);
+    assert_eq!(t.sim.entities()[0].pos, [-19.5, 53.0, 30.5]);
+    assert_eq!(t.sim.entities()[0].vel, [0.0; 3]);
+}
+
+#[test]
+fn an_end_gateway_preserves_an_items_motion() {
+    let mut t = T::new();
+    gateway(&mut t, [4, 1, 0], true);
+    t.sim.summon_item([0.5, 1.0, 0.5], [0.25, 0.0, 0.0], "minecraft:stone", 1, 1000);
+    t.sim.run(1);
+    let speed = t.sim.entities()[0].vel[0];
+    assert!(speed > 0.0);
+    t.sim.run(1);
+    assert_eq!(t.sim.entities()[0].pos[0], 4.5 + speed);
+}
+
+#[test]
+fn an_item_merges_as_soon_as_an_end_gateway_sends_it_to_another() {
+    let mut t = T::new();
+    gateway(&mut t, [4, 1, 0], true);
+    t.item("minecraft:stone", [0.5, 1.0, 0.5], 1000);
+    t.item("minecraft:stone", [4.5, 1.0, 0.5], 1001);
+    t.sim.run(2);
+    assert_eq!(t.items(), vec![("minecraft:stone".into(), 2)]);
+    assert!(t.alive(1001));
+}
+
+#[test]
+fn an_end_gateway_moves_a_player_without_changing_their_rotation() {
+    let mut t = T::new();
+    gateway(&mut t, [4, 1, 0], true);
+    t.put((2, 1, 0), "end_gateway");
+    let uid = t.sim.add_player([0.5, 1.0, 0.5], &Default::default());
+    assert!(t.sim.set_player_rotation(uid, 75.0, -20.0));
     t.sim.run(3);
-    assert!(t.alive(item));
-    assert!(!t.noted("teleports"));
+    assert_eq!(t.sim.entities()[0].pos, [4.5, 1.0, 0.5]);
+    let player = t.sim.living_by_id(uid).unwrap();
+    assert_eq!((player.y_rot, player.x_rot), (75.0, -20.0));
+    assert_eq!(t.gateway_cooldown((2, 1, 0)), 0);
+}
+
+#[test]
+fn an_end_gateway_takes_a_cart_and_its_rider_but_not_the_rider_alone() {
+    let mut t = T::new();
+    t.put((0, 2, 0), "end_gateway");
+    let cart = t.sim.summon_minecart("minecraft:minecart", [0.5, 1.0, 0.5], [0.0; 3]).unwrap();
+    let rider = t.sim.summon_living("mannequin", [0.5, 1.0, 0.5], &Default::default()).unwrap();
+    assert!(t.sim.start_riding(rider, cart));
+    t.sim.run(1);
+    assert_eq!(t.gateway_cooldown((0, 2, 0)), 0);
+    gateway(&mut t, [4, 1, 0], true);
+    t.sim.run(2);
+    assert_eq!(t.sim.vehicle_of(rider), Some(cart));
+    assert_eq!(t.sim.entities()[0].pos[0], 4.5);
+    assert_eq!(t.sim.entities()[1].pos[0], 4.5);
+}
+
+#[test]
+fn a_wither_does_not_start_an_end_gateway_cooldown() {
+    let mut t = T::new();
+    gateway(&mut t, [4, 1, 0], true);
+    let opts = rdk_sim::MobOptions { no_ai: true, ..Default::default() };
+    t.sim.summon_mob("minecraft:wither", [0.5, 1.0, 0.5], &opts).unwrap();
+    t.sim.run(2);
+    assert_eq!(t.gateway_cooldown((0, 1, 0)), 0);
+}
+
+#[test]
+fn tnt_that_used_an_end_gateway_spares_nether_portal_blocks() {
+    for through_gateway in [false, true] {
+        let mut t = T::new();
+        gateway(&mut t, [20, 20, 20], true);
+        t.put((20, 20, 20), "nether_portal[axis=x]");
+        t.put((20, 20, 21), "dirt");
+        if through_gateway {
+            t.sim.summon_tnt([0.5, 1.0, 0.5], [0.0; 3], 2, 1000);
+            t.sim.run(2);
+        } else {
+            t.sim.summon_tnt([20.5, 20.0, 20.5], [0.0; 3], 1, 1000);
+            t.sim.run(1);
+        }
+        assert_eq!(t.name((20, 20, 21)), "air");
+        assert_eq!(t.name((20, 20, 20)), if through_gateway { "nether_portal[axis=x]" } else { "air" });
+    }
+}
+
+#[test]
+fn an_end_gateway_without_a_valid_exit_only_cools_down() {
+    for exit in [None, Some([30_000_000, 1, 0]), Some([0, 20_000_000, 0]), Some([0, 1, -30_000_001])] {
+        let mut t = T::new();
+        if let Some(exit) = exit {
+            gateway(&mut t, exit, true);
+        } else {
+            t.put((0, 1, 0), "end_gateway");
+        }
+        t.item("minecraft:stone", [0.5, 1.0, 0.5], 1000);
+        t.sim.run(2);
+        assert_eq!(t.sim.entities()[0].pos, [0.5, 1.0, 0.5]);
+        assert_eq!(t.gateway_cooldown((0, 1, 0)), 39);
+    }
 }
 
 #[test]
