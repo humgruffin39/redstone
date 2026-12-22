@@ -62,8 +62,11 @@ impl Sim {
             // `MapItem.useOn`.
             "filled_map" => {
                 if self.p.info(self.get(pos)).has_tag("minecraft:banners") {
-                    self.note(pos, "a map marks the banner, which is not simulated");
-                    return UseResult::Success;
+                    return if self.map_toggle_banner(held, pos) == Some(false) {
+                        UseResult::Fail
+                    } else {
+                        UseResult::Success
+                    };
                 }
                 return UseResult::Pass;
             }

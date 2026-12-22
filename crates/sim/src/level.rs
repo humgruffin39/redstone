@@ -587,6 +587,7 @@ impl Sim {
         self.raids_tick();
         self.phase = Phase::RandomTick;
         self.random_ticks();
+        self.track_framed_maps();
         self.phase = Phase::BlockEvent;
         while let Some((ev, cause)) = self.events.pop_front() {
             self.event_set.remove(&ev);

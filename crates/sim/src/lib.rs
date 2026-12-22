@@ -62,6 +62,7 @@ mod living;
 pub mod menu;
 mod minecart;
 mod mining;
+pub mod maps;
 pub mod mob;
 mod piston;
 mod portal;
@@ -459,6 +460,8 @@ pub struct Sim {
     /// The `SpawnGroupData` passing through `finalizeSpawn`; `None` outside a natural group. See
     /// [`mob::group`].
     pub(crate) spawn_group: Option<Option<mob::group::GroupData>>,
+    /// The maps drawn (`MapItemSavedData`).
+    pub(crate) maps: maps::Maps,
     /// The state of each `BellBlockEntity`, by block entity.
     pub(crate) bells: world::FxMap<u64, beblock::Bell>,
 }
@@ -520,6 +523,7 @@ impl Sim {
             border: Default::default(),
             raids: Default::default(),
             spawn_group: None,
+            maps: maps::Maps::default(),
             bells: Default::default(),
         }
     }

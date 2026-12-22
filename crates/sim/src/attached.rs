@@ -172,6 +172,8 @@ pub struct Attached {
     pub invulnerable: bool,
     /// `ticksSinceLastCheck`.
     pub checks: i32,
+    /// `ServerEntity.tickCount`, for the map a frame holds.
+    pub(crate) tracked: i32,
     /// The bounding box, which `recalculateBoundingBox` sets.
     pub(crate) bb: Aabb,
 }
@@ -246,7 +248,7 @@ fn is_explosion(source: &str) -> bool {
 
 impl Attached {
     fn new(kind: AttachedKind, pos: Pos, facing: Dir) -> Attached {
-        Attached { kind, pos, facing, y_rot: 0.0, invulnerable: false, checks: 0, bb: [0.0; 6] }
+        Attached { kind, pos, facing, y_rot: 0.0, invulnerable: false, checks: 0, tracked: 0, bb: [0.0; 6] }
     }
 
     /// The entity type's id.
@@ -333,7 +335,7 @@ impl Sim {
         }
     }
 
-    fn attached_mut(&mut self, i: usize) -> &mut Attached {
+    pub(crate) fn attached_mut(&mut self, i: usize) -> &mut Attached {
         match &mut self.entities[i].kind {
             EntityKind::Attached(a) => a,
             _ => unreachable!("not an attached entity"),
@@ -650,8 +652,10 @@ impl Sim {
     /// `ItemFrame.removeFramedMap`.
     fn remove_framed_map(&mut self, i: usize, st: &Stack) {
         if has_component(st, "minecraft:map_id") {
-            let at = self.attached(i).pos;
-            self.note(at, "a map leaving an item frame drops the frame's marker; maps are not simulated");
+            let (at, me) = (self.attached(i).pos, self.entities[i].uid);
+            if let Some(map) = self.map_data_mut(st) {
+                map.removed_from_frame(at, me);
+            }
         }
     }
 
@@ -876,8 +880,8 @@ impl Sim {
             // `ItemFrame.interact`.
             AttachedKind::ItemFrame { item: None, .. } => {
                 let Some(h) = held.filter(|h| h.count > 0) else { return false };
-                if has_component(h, "minecraft:map_id") {
-                    self.note(at, "a map with too many frames tracked is refused; maps are not simulated");
+                if self.map_data(h).is_some_and(|m| m.tracked_over_limit()) {
+                    return false;
                 }
                 self.set_frame_item(i, Some(h.clone()), true);
                 let p = self.entities[i].pos;

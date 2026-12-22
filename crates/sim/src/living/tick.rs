@@ -478,6 +478,7 @@ impl Sim {
         if player {
             // `Player.aiStep`: `tickRegeneration` first.
             self.player_tick_regeneration(i);
+            self.player_inventory_tick(i);
         }
         self.living_ai_step(i);
         if mob && self.entities[i].alive && self.is_living(i) {
@@ -501,6 +502,9 @@ impl Sim {
         }
         // `equipment.tick`: `inventoryTick` of the worn items, which does nothing for what a
         // living entity that is not a player wears.
+        if self.is_player(i) {
+            self.player_equipment_tick(i);
+        }
         let v = self.entities[i].vel;
         let dx = if v[0].abs() < 0.003 { 0.0 } else { v[0] };
         let dz = if v[2].abs() < 0.003 { 0.0 } else { v[2] };
