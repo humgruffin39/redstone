@@ -190,7 +190,8 @@ final class Registry {
         JsonObject o = new JsonObject();
         o.addProperty("id", BuiltInRegistries.BLOCK.getKey(b).toString());
         JsonArray classes = new JsonArray();
-        JsonArray overrides = new JsonArray();
+        // `getDeclaredMethods` has no order of its own.
+        Set<String> overrides = new java.util.TreeSet<>();
         JsonObject declared = new JsonObject();
         Set<String> seen = new HashSet<>();
         Set<String> interfaces = new java.util.TreeSet<>();
@@ -212,7 +213,9 @@ final class Registry {
         }
         interfaces.forEach(classes::add);
         o.add("classes", classes);
-        o.add("overrides", overrides);
+        JsonArray sorted = new JsonArray();
+        overrides.forEach(sorted::add);
+        o.add("overrides", sorted);
         o.add("declared", declared);
         o.add("fields", fields(b));
         o.addProperty("hardness", b.defaultDestroyTime());
