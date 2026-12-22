@@ -76,7 +76,8 @@ fn witch_ai_step(sim: &mut Sim, i: usize) {
         r.using_time -= 1;
         if t <= 0 {
             r.drinking = false;
-            let st = sim.living_mut(i).equipment[Slot::MainHand as usize].take();
+            let st = sim.living(i).equipment[Slot::MainHand as usize].clone();
+            sim.mob_set_item_slot(i, Slot::MainHand, None);
             if let Some(st) = st
                 && st.item == "minecraft:potion"
                 && let Some((effect, duration)) = potion_id(&st).as_deref().and_then(drink_effects)
@@ -115,7 +116,7 @@ fn witch_ai_step(sim: &mut Sim, i: usize) {
         };
         if let Some(potion) = potion {
             let st = potion_stack(sim, "minecraft:potion", potion);
-            sim.living_mut(i).equipment[Slot::MainHand as usize] = Some(st);
+            sim.mob_set_item_slot(i, Slot::MainHand, Some(st));
             if let Some(r) = sim.raider_mut(i) {
                 // `getUseDuration` of a potion: 32 ticks.
                 r.using_time = 32;
@@ -213,7 +214,7 @@ impl MobKind for Witch {
         // `new ThrownSplashPotion(level, witch, stack)`: at its eyes less 0.1.
         let at = [mp[0], sim.eye_y(i) - 0.1f32 as f64, mp[2]];
         let j = sim.add_entity(EntityKind::Thrown { what: Throwable::SplashPotion, stack }, at, [0.0; 3]);
-        // OWNER: `ThrownSplashPotion(level, mob, stack)` makes the witch its owner.
+        sim.set_projectile_owner(j, Some(i));
         let power = if dist <= 2.0 { 0.45 } else { 0.75 };
         // `Witch.rangedAttackUncertainty` is 8.
         sim.shoot(j, [xd, yd + dist * 0.2, zd], power, 8.0);

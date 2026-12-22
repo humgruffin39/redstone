@@ -388,7 +388,7 @@ fn a_stunned_ravager_roars() {
 #[test]
 fn a_witch_throws_poison_at_a_healthy_player() {
     let mut t = T::new();
-    t.summon("witch", [0.5, 1.0, 0.5]);
+    let w = t.summon("witch", [0.5, 1.0, 0.5]);
     t.sim.add_player([6.5, 1.0, 0.5], &PlayerOptions::default());
     let potion = |t: &T| {
         t.sim.entities().iter().find_map(|e| match &e.kind {
@@ -399,6 +399,10 @@ fn a_witch_throws_poison_at_a_healthy_player() {
     let thrown = t.run_until(400, |t| potion(t).is_some());
     assert!(thrown.is_some(), "no potion");
     assert!(potion(&t).unwrap().contains("minecraft:poison"), "{:?}", potion(&t));
+    // `new ThrownSplashPotion(level, witch, stack)`: it is the witch's.
+    let thrown = |e: &&rdk_sim::Entity| matches!(&e.kind, EntityKind::Thrown { .. });
+    let uid = t.sim.entities().iter().find(thrown).unwrap().uid;
+    assert_eq!(t.sim.owner_of(uid), Some(w));
 }
 
 /// `Witch.getDamageAfterMagicAbsorb`: `#witch_resistant_to` (magic among them) hurts it for 15%.
@@ -428,6 +432,32 @@ fn a_hurt_witch_drinks_healing() {
     t.sim.run(1);
     assert!(t.health(w) >= before + 4.0 - 1.0e-4, "{} after {before}", t.health(w));
     assert_eq!(t.sim.witch_drinking(w).unwrap().1, None);
+}
+
+/// `Witch.aiStep` takes the potion with `setItemSlot`: a potion is not equippable, so
+/// `LivingEntity.onEquipItem` makes an `unequip` game event (frequency 4) as the drink starts and
+/// another as it ends.
+#[test]
+fn a_sensor_hears_a_witch_take_and_put_away_its_potion() {
+    let mut t = T::new();
+    // Facing north, so the input is on the south side.
+    t.put((3, 1, 0), "calibrated_sculk_sensor[facing=north]");
+    t.put((3, 1, 1), "target[power=4]");
+    let active = |t: &T| {
+        let s = t.sim.get(Pos::new(3, 1, 0));
+        t.sim.data().get(s, "sculk_sensor_phase") == Some("active")
+    };
+    let w = t.summon("witch", [0.5, 1.0, 0.5]);
+    t.sim.run(2);
+    assert!(t.sim.damage_entity(w, "generic", 10.0));
+    let start = t.run_until(2000, |t| t.sim.witch_drinking(w).unwrap().0);
+    assert!(start.is_some(), "no drink");
+    assert!(!active(&t));
+    assert!(t.run_until(20, active).is_some(), "the start is not heard");
+    // `ACTIVE_TICKS` is 10 and the cooldown another 10, before the 33rd tick.
+    assert!(t.run_until(32, |t| !t.sim.witch_drinking(w).unwrap().0).is_some(), "still drinking");
+    assert!(!active(&t));
+    assert!(t.run_until(20, active).is_some(), "the end is not heard");
 }
 
 /// `UseItemGoal` with a potion of invisibility when it is dark outside (`isDarkOutside`): 32
