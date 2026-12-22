@@ -378,3 +378,59 @@ fn a_player_carried_along_pushes_a_cube() {
         }
     }
 }
+
+/// `matchingArchetypes` over the registry of the game data: every archetype whose items hold the
+/// block gives its own, the later ones' powers winning; the vanilla table is not looked at.
+#[test]
+fn dumped_archetypes_are_used_as_they_are() {
+    let one = |items: serde_json::Value, id: &str, more: serde_json::Value| {
+        let mut v = serde_json::json!({
+            "items": items,
+            "attribute_modifiers": [
+                { "attribute": "minecraft:bounciness", "id": format!("pack:{id}"), "amount": 0.25, "operation": "add_value" }
+            ],
+            "knockback_modifiers": { "horizontal_power": 0.5, "vertical_power": 0.125 },
+            "sound_settings": {
+                "hit_sound": "minecraft:a", "push_sound": "minecraft:b",
+                "push_sound_impulse_threshold": 0.75, "push_sound_cooldown": 1.5
+            }
+        });
+        v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        (format!("pack:{id}"), v)
+    };
+    let mut d = GameData::from_json(json()).unwrap();
+    let hot = serde_json::json!({
+        "buoyant": true,
+        "contact_damage": {
+            "damage_type": "minecraft:sulfur_cube_hot", "attribute_to_source": true,
+            "amount": { "type": "minecraft:uniform", "min_inclusive": 2.0, "max_exclusive": 3.0 }
+        },
+        "knockback_modifiers": { "horizontal_power": 0.0, "vertical_power": 1.0 }
+    });
+    let bomb = serde_json::json!({ "explosion": { "power": 5, "causes_fire": true, "fuse": 7 } });
+    d.sulfur_cube_archetypes = vec![
+        one("#minecraft:wool".into(), "bomb", bomb),
+        one(serde_json::json!(["minecraft:stone", "minecraft:white_wool"]), "hot", hot),
+    ];
+    let mut t = T::with(Arc::new(d));
+    let c = t.cube([0.5, 1.0, 0.5], "minecraft:white_wool");
+    assert_eq!(t.attr(c, "minecraft:bounciness"), 0.5);
+    let s = t.state(c);
+    assert!(s.floats);
+    let e = s.explosion.unwrap();
+    assert_eq!((e.power, e.causes_fire, e.fuse), (5, true, 7));
+    assert_eq!((s.contact.len(), s.contact[0].attribute_to_source), (1, true));
+    assert_eq!((s.knockback, s.push_sound), ((0.0, 1.0), (0.75, 1.5)));
+    assert!(!t.sim.notes().iter().any(|n| n.what.contains("sulfur cube archetypes")));
+    // In none of them.
+    let c = t.cube([8.5, 1.0, 0.5], "minecraft:dirt");
+    assert_eq!((t.attr(c, "minecraft:bounciness"), t.state(c).explosion.is_none()), (0.0, true));
+
+    // Without them the vanilla table is used, with a note.
+    let mut old = GameData::from_json(json()).unwrap();
+    old.sulfur_cube_archetypes.clear();
+    let mut t = T::with(Arc::new(old));
+    let c = t.cube([0.5, 1.0, 0.5], "minecraft:white_wool");
+    assert_eq!(t.state(c).knockback, (0.4125, 0.18));
+    assert!(t.sim.notes().iter().any(|n| n.what.contains("sulfur cube archetypes")));
+}

@@ -3,8 +3,9 @@
 //! (its body item) stops its controls and goals and gives it its archetype's physics: how far
 //! hits throw it, how it bounces, slides and floats, what it burns and whether it explodes.
 //!
-//! The archetypes are the game's own (`SulfurCubeArchetypes.bootstrap`), each picked by an item
-//! tag of the game data. Game data without those tags is noted, never guessed at.
+//! The archetypes are those of the game data, each picked by its own items. Game data without them
+//! gets the game's own (`SulfurCubeArchetypes.bootstrap`), picked by its item tags, with a note;
+//! game data without those tags too is noted, never guessed at.
 
 use super::cube::{CubeExt, CubeType};
 use crate::Sim;
@@ -22,6 +23,7 @@ use crate::vibration::{Context, GameEvent, Source};
 use crate::world::Stack;
 use rdk_core::Pos;
 use rdk_core::nbt::{Nbt, to_snbt};
+use serde_json::Value;
 
 /// `SulfurCubeArchetype.ExplosionData`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,15 +33,61 @@ pub struct ExplosionData {
     pub fuse: i32,
 }
 
-/// `SulfurCubeArchetype.ContactDamage`, whose amount is the same each time.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// `SulfurCubeArchetype.ContactDamage`.
+#[derive(Clone, Debug, PartialEq)]
 pub struct ContactDamage {
     pub kind: &'static str,
-    pub amount: f32,
+    /// The `FloatProvider` as its codec writes it: a number when it is the same each time.
+    pub amount: Value,
     pub attribute_to_source: bool,
 }
 
-/// `SulfurCubeArchetype`, picked by the items of `#sulfur_cube_archetype/<name>`.
+/// What a `SulfurCubeArchetype` gives a cube.
+#[derive(Debug)]
+struct Gifts {
+    /// `attributeModifiers`: the attribute, and the modifier on it.
+    modifiers: Vec<(String, Modifier)>,
+    buoyant: bool,
+    explosion: Option<ExplosionData>,
+    contact: Option<ContactDamage>,
+    /// `KnockbackModifiers`: across and up.
+    knockback: (f32, f32),
+    /// `SoundSettings.pushSoundImpulseThreshold` and `pushSoundCooldown`.
+    push_sound: (f32, f32),
+}
+
+impl Gifts {
+    /// `SulfurCubeArchetype.DIRECT_CODEC`, from what it writes.
+    fn read(v: &Value) -> Gifts {
+        let float = |v: Option<&Value>, k: &str| v.and_then(|v| v.get(k)).and_then(Value::as_f64).unwrap_or(0.0) as f32;
+        let flag = |v: &Value, k: &str| v.get(k).and_then(Value::as_bool).unwrap_or(false);
+        let int = |v: &Value, k: &str| v.get(k).and_then(Value::as_i64).unwrap_or(0) as i32;
+        let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+        let modifiers = v.get("attribute_modifiers").and_then(Value::as_array).into_iter().flatten().map(|m| {
+            let amount = m.get("amount").and_then(Value::as_f64).unwrap_or(0.0);
+            (text(m, "attribute"), Modifier { id: text(m, "id"), amount, op: ModifierOp::parse(&text(m, "operation")) })
+        });
+        let (knockback, sound) = (v.get("knockback_modifiers"), v.get("sound_settings"));
+        Gifts {
+            modifiers: modifiers.collect(),
+            buoyant: flag(v, "buoyant"),
+            explosion: v.get("explosion").map(|e| ExplosionData {
+                power: int(e, "power"),
+                causes_fire: flag(e, "causes_fire"),
+                fuse: int(e, "fuse"),
+            }),
+            contact: v.get("contact_damage").map(|d| ContactDamage {
+                kind: crate::enchant::intern(&text(d, "damage_type")),
+                amount: d.get("amount").cloned().unwrap_or_default(),
+                attribute_to_source: flag(d, "attribute_to_source"),
+            }),
+            knockback: (float(knockback, "horizontal_power"), float(knockback, "vertical_power")),
+            push_sound: (float(sound, "push_sound_impulse_threshold"), float(sound, "push_sound_cooldown")),
+        }
+    }
+}
+
+/// One of the game's own archetypes, picked by the items of `#sulfur_cube_archetype/<name>`.
 #[derive(Debug)]
 struct Archetype {
     name: &'static str,
@@ -50,10 +98,9 @@ struct Archetype {
     drag: f32,
     buoyant: bool,
     explosion: Option<ExplosionData>,
-    contact: Option<ContactDamage>,
-    /// `KnockbackModifiers`: across and up.
+    /// The damage type and amount of its `ContactDamage`, never blamed on the cube itself.
+    contact: Option<(&'static str, f32)>,
     knockback: (f32, f32),
-    /// `SoundSettings.pushSoundImpulseThreshold` and `pushSoundCooldown`.
     push_sound: (f32, f32),
 }
 
@@ -84,7 +131,7 @@ const ARCHETYPES: [Archetype; 12] = [
         ..archetype("explosive", [1.0, 0.5, 0.3, 0.3], true, (0.4125, 0.09), (0.1, 0.7))
     },
     Archetype {
-        contact: Some(ContactDamage { kind: "minecraft:sulfur_cube_hot", amount: 1.0, attribute_to_source: false }),
+        contact: Some(("minecraft:sulfur_cube_hot", 1.0)),
         ..archetype("hot", [1.0, 0.5, 0.3, 0.1], true, (0.4125, 0.09), (0.2, 0.7))
     },
 ];
@@ -114,6 +161,21 @@ impl Archetype {
             mul("minecraft:friction_modifier", self.friction),
             mul("minecraft:air_drag_modifier", self.drag),
         ]
+    }
+
+    fn gifts(&self) -> Gifts {
+        Gifts {
+            modifiers: self.modifiers().into_iter().map(|(attr, m)| (attr.to_string(), m)).collect(),
+            buoyant: self.buoyant,
+            explosion: self.explosion,
+            contact: self.contact.map(|(kind, amount)| ContactDamage {
+                kind,
+                amount: Value::from(amount),
+                attribute_to_source: false,
+            }),
+            knockback: self.knockback,
+            push_sound: self.push_sound,
+        }
     }
 }
 
@@ -201,12 +263,18 @@ impl Sim {
         self.mob_mut(i).persistent = true;
     }
 
-    /// `matchingArchetypes`: those whose item tag holds the block.
-    fn sulfur_archetypes(&self, stack: Option<&Stack>) -> Vec<&'static Archetype> {
+    /// `matchingArchetypes`: those whose items hold the block, in the registry's order.
+    fn sulfur_archetypes(&self, stack: Option<&Stack>) -> Vec<Gifts> {
+        let dumped = &self.p.data.sulfur_cube_archetypes;
+        if !dumped.is_empty() {
+            let holds = |v: &Value| stack.is_some_and(|st| v.get("items").is_some_and(|items| self.stack_is(st, items)));
+            return dumped.iter().filter(|(_, v)| holds(v)).map(|(_, v)| Gifts::read(v)).collect();
+        }
         let Some(item) = stack.and_then(|s| self.p.data.item(&s.item)) else { return Vec::new() };
         ARCHETYPES
             .iter()
             .filter(|a| item.tags.iter().any(|t| t.strip_prefix(ARCHETYPE_TAG) == Some(a.name)))
+            .map(Archetype::gifts)
             .collect()
     }
 
@@ -283,9 +351,11 @@ impl Sim {
         let uid = self.entities[i].uid;
         let target = self.entities[other].uid;
         for d in self.cube(i).sulfur.contact.clone() {
-            let Some(j) = self.index_of(target) else { return };
+            let (Some(i), Some(j)) = (self.index_of(uid), self.index_of(target)) else { return };
             let by = (d.attribute_to_source || self.is_player(j)).then_some(uid);
-            self.hurt_with(j, &DamageSource { kind: d.kind, direct: by, causing: by, at: None }, d.amount);
+            // RANDOM: `damage.amount().sample(this.getRandom())`, which draws unless it is constant.
+            let amount = self.float_provider(&d.amount, crate::enchant::Rng::Entity(i));
+            self.hurt_with(j, &DamageSource { kind: d.kind, direct: by, causing: by, at: None }, amount);
         }
     }
 
@@ -671,13 +741,18 @@ impl MobKind for SulfurCube {
         } else {
             self.register_goals(sim, i);
         }
-        if now.is_some() && !sim.p.data.items.iter().any(|it| it.tags.iter().any(|t| t.starts_with(ARCHETYPE_TAG))) {
+        let dumped = !sim.p.data.sulfur_cube_archetypes.is_empty();
+        if now.is_some() && !dumped {
+            let p = sim.entities[i].block_pos();
+            sim.note(p, "the game data has no sulfur cube archetypes, so a swallowed block works as vanilla's do; dump the data again");
+        }
+        if now.is_some() && !dumped && !sim.p.data.items.iter().any(|it| it.tags.iter().any(|t| t.starts_with(ARCHETYPE_TAG))) {
             let p = sim.entities[i].block_pos();
             sim.note(p, "the game data has no sulfur_cube_archetype item tags, so a sulfur cube's block gives it nothing; dump the data again");
         }
         for a in sim.sulfur_archetypes(before) {
-            for (attr, m) in a.modifiers() {
-                sim.living_mut(i).attributes.remove_modifier(attr, &m.id);
+            for (attr, m) in a.modifiers {
+                sim.living_mut(i).attributes.remove_modifier(&attr, &m.id);
             }
         }
         let s = &mut sim.cube_mut(i).sulfur;
@@ -693,8 +768,8 @@ impl MobKind for SulfurCube {
             s.contact.extend(a.contact);
             s.knockback = a.knockback;
             s.push_sound = a.push_sound;
-            for (attr, m) in a.modifiers() {
-                sim.living_mut(i).attributes.add_modifier(attr, m);
+            for (attr, m) in a.modifiers {
+                sim.living_mut(i).attributes.add_modifier(&attr, m);
             }
         }
     }

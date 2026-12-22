@@ -362,7 +362,7 @@ impl Sim {
     }
 
     /// `FloatProvider.sample`.
-    fn float_provider(&mut self, v: &Value, r: Rng) -> f32 {
+    pub(crate) fn float_provider(&mut self, v: &Value, r: Rng) -> f32 {
         if let Some(n) = v.as_f64() {
             return n as f32;
         }
