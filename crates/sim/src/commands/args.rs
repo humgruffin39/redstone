@@ -471,19 +471,25 @@ impl ArgType {
                 Value::Double(n)
             }
             ArgType::Time { min } => {
-                let n = r.read_float()?;
+                let n = r.read_double()?;
                 let factor = match r.read_unquoted().as_str() {
                     "d" => 24000.0,
                     "s" => 20.0,
                     "t" | "" => 1.0,
                     _ => return Err(r.error("argument.time.invalid_unit")),
                 };
+                let exact: f64 = n * factor;
                 // `Math.round`: the nearest whole number, halves up.
-                let ticks = ((n * factor) as f64 + 0.5).floor() as i32;
-                if ticks < *min {
+                let ticks = exact.floor() as i64 + (exact - exact.floor() >= 0.5) as i64;
+                if ticks < *min as i64 {
                     return Err(r.error(format!("argument.time.tick_count_too_low: {min} {ticks}")));
                 }
-                Value::Int(ticks)
+                match i32::try_from(ticks) {
+                    Ok(ticks) => Value::Int(ticks),
+                    Err(_) => {
+                        return Err(r.error(format!("argument.time.tick_count_too_high: {} {ticks}", i32::MAX)));
+                    }
+                }
             }
             ArgType::Vec2 => Value::Coordinates(Coordinates::parse_flat(r, false)?),
             ArgType::Column => Value::Coordinates(Coordinates::parse_flat(r, true)?),

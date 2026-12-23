@@ -49,6 +49,12 @@ fn time_sets_moves_and_reads_the_clocks() {
     s.run(1);
     assert_eq!(s.clock(), 2);
     assert_eq!(result(&mut s, "time set 0.53s"), 11);
+    // `TimeArgument.parse` reads a double and rounds to a long, halves up.
+    assert_eq!(result(&mut s, "time set 16777217"), 16777217);
+    assert_eq!(result(&mut s, "time add -0.5"), 16777217);
+    let far = "argument.time.tick_count_too_high: 2147483647 2400000000";
+    assert_eq!(syntax(&mut s, "time add 100000d"), far);
+    assert_eq!(syntax(&mut s, "time add -100000d"), "argument.time.tick_count_too_low: -2147483648 -2400000000");
 
     assert_eq!(syntax(&mut s, "time add 5x"), "argument.time.invalid_unit");
     assert_eq!(syntax(&mut s, "time rate 1001"), "argument.float.big: 1000 1001");
