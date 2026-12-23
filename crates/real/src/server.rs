@@ -295,5 +295,6 @@ mod tests {
         s.stop = Some(Arc::new(AtomicBool::new(true)));
         let plan = crate::timing::Plan::new(rdk_core::Area::point(rdk_core::Pos::ZERO));
         assert_eq!(crate::timing::measure(&mut s, &mut Never, &plan).unwrap_err().to_string(), "stopped");
+        s.child.kill().unwrap();
     }
 }
