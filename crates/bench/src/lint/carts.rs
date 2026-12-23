@@ -46,7 +46,9 @@ pub fn look(m: &Machine, runs: &Runs) -> Result<Vec<Finding>> {
             if until_quiet(m, &mut w, LONGEST)?.is_none() {
                 continue;
             }
-            let new = differ(m, &w, &still);
+            // What stands in the air of the design is no part of it, as the snow a golem leaves.
+            let mut new = differ(m, &w, &still);
+            new.retain(|p| m.design.try_get(*p).is_some_and(|s| !s.is_air()));
             if !new.is_empty() {
                 at.push(cell);
                 other.extend(new);
