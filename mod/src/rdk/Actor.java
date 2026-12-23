@@ -106,19 +106,26 @@ final class Actor {
             case "click" -> {
                 Direction face = J.dir(req, "face", Direction.UP);
                 BlockHitResult hit = new BlockHitResult(faceCenter(pos, face, 0.5), face, pos, false);
-                yield p.gameMode.useItemOn(p, level, held, InteractionHand.MAIN_HAND, hit).consumesAction();
+                yield mayInteract(level, pos)
+                    && p.gameMode.useItemOn(p, level, held, InteractionHand.MAIN_HAND, hit).consumesAction();
             }
             case "use" -> p.gameMode.useItem(p, level, held, InteractionHand.MAIN_HAND).consumesAction();
             case "dig", "undig" -> {
                 var action = req.get("act").getAsString().equals("dig")
                     ? ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK
                     : ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK;
+                // It never moves, so nothing else tells it that it stands.
+                p.setOnGround(true);
                 p.gameMode.handleBlockBreakAction(pos, action, Direction.UP, level.getMaxY(), 0);
                 yield level.getBlockState(pos).isAir();
             }
             case "button" -> {
                 var menu = level.getBlockState(pos).getMenuProvider(level, pos).createMenu(1, p.getInventory(), p);
-                yield menu != null && menu.clickMenuButton(p, J.integer(req, "button", 0));
+                // Carpet takes a button of a menu that is not open for its own.
+                p.containerMenu = menu;
+                boolean took = menu.clickMenuButton(p, J.integer(req, "button", 0));
+                p.containerMenu = p.inventoryMenu;
+                yield took;
             }
             default -> throw new IllegalArgumentException("unknown act " + req.get("act"));
         };
@@ -172,6 +179,11 @@ final class Actor {
         return face.getAxis() == Direction.Axis.Y ? c : new Vec3(c.x, pos.getY() + up, c.z);
     }
 
+    /** What `ServerGamePacketListenerImpl.handleUseItemOn` asks of the world border before a click. */
+    private static boolean mayInteract(ServerLevel level, BlockPos pos) {
+        return level.getWorldBorder().isWithinBounds(pos);
+    }
+
     /** Right-clicks a block face. */
     static JsonElement use(JsonObject req) {
         ServerLevel level = Rdk.level();
@@ -184,7 +196,9 @@ final class Actor {
         p.setShiftKeyDown(J.bool(req, "sneak", false));
         aim(p, hit, J.dir(req, "look", face.getOpposite()), 0);
         BlockState before = level.getBlockState(pos);
-        InteractionResult r = p.gameMode.useItemOn(p, level, stack, InteractionHand.MAIN_HAND, new BlockHitResult(hit, face, pos, false));
+        InteractionResult r = mayInteract(level, pos)
+            ? p.gameMode.useItemOn(p, level, stack, InteractionHand.MAIN_HAND, new BlockHitResult(hit, face, pos, false))
+            : InteractionResult.FAIL;
         if (!r.consumesAction() && !stack.isEmpty()) {
             r = p.gameMode.useItem(p, level, stack, InteractionHand.MAIN_HAND);
         }
@@ -406,7 +420,10 @@ final class Actor {
 
         @Override
         public void tick() {
-            gameMode.tick();
+            // A frozen game ticks its players all the same.
+            if (Rdk.server.tickRateManager().runsNormally()) {
+                gameMode.tick();
+            }
         }
 
         /** Runs an attack as if `stack` had long been in hand, which only ticks bring about. */
