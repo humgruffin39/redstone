@@ -328,9 +328,14 @@ impl Sim {
         if count > max as i32 {
             return Err(CommandError::failed(format!("arguments.item.overstacked: {} {max}", input.id)));
         }
-        // `ItemStack.validateComponents`.
+        // `ItemStack.validateStrict`.
         if max > 1 && self.stack_components(&st).iter().any(|(k, _)| k == "minecraft:max_damage") {
             return Err(CommandError::failed("arguments.item.malformed: Item cannot be both damageable and stackable"));
+        }
+        if self.is_broken(&st) {
+            let (damage, most) = (self.damage_value(&st), self.max_damage(&st));
+            let why = format!("Item stack damage {damage} was equal to or greater than maximum: {most}");
+            return Err(CommandError::failed(format!("arguments.item.malformed: {why}")));
         }
         self.note_unchecked(c.source.noted_at, &input.unchecked);
         Ok(Stack { count: count as u32, ..st })

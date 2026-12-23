@@ -231,7 +231,7 @@ impl Sim {
     pub(crate) fn contents_of(&self, st: &Stack, key: &str) -> Vec<Option<Stack>> {
         let Some(Nbt::List(l)) = component(st, key) else { return Vec::new() };
         if short(key) != "container" {
-            return l.iter().map(|i| self.stack_from_nbt(i)).collect();
+            return l.iter().map(|i| self.contained_stack(i)).collect();
         }
         let mut out: Vec<Option<Stack>> = Vec::new();
         for e in &l {
@@ -241,7 +241,7 @@ impl Sim {
             if out.len() <= slot {
                 out.resize(slot + 1, None);
             }
-            out[slot] = self.stack_from_nbt(item);
+            out[slot] = self.contained_stack(item);
         }
         out
     }

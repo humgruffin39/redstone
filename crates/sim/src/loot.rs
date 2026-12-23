@@ -366,7 +366,8 @@ impl Sim {
                 None => set_component(&mut st, &crate::living::full_id(k), rdk_core::brewing::json_to_nbt(v)),
             }
         }
-        st
+        let st = self.settle_stack(st);
+        if self.sound_stack(&st) { st } else { self.loot_stack("minecraft:air", 0) }
     }
 
     /// `LootTable.getRandomItems`: the stacks the table `id` gives, split to their stack size.

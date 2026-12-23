@@ -301,7 +301,7 @@ impl Sim {
                         Some(Nbt::Byte(n)) => *n as usize,
                         _ => return None,
                     };
-                    Some((slot, self.stack_from_nbt(path(e, &["item"])?)?))
+                    Some((slot, self.contained_stack(path(e, &["item"])?)?))
                 })
                 .collect();
             if let Some(Data::Container(inv)) = self.bes.get_mut(at).map(|b| &mut b.data) {

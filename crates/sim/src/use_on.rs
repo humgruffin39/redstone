@@ -211,7 +211,7 @@ impl Sim {
                 .iter()
                 .filter_map(|e| {
                     let Nbt::Compound(m) = e else { return None };
-                    Some((crate::spawner::nbt_int(m.get("slot")?)?, self.stack_from_nbt(m.get("item")?)?))
+                    Some((crate::spawner::nbt_int(m.get("slot")?)?, self.contained_stack(m.get("item")?)?))
                 })
                 .collect();
             let container = matches!(self.bes.get(pos).map(|b| &b.data), Some(crate::world::Data::Container(_)));

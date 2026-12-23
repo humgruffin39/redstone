@@ -113,6 +113,14 @@ fn items_take_components() {
     assert_eq!(run(&mut s, "item replace entity @p weapon with diamond_sword 2"), failed(overstacked));
     let both = "arguments.item.malformed: Item cannot be both damageable and stackable";
     assert_eq!(run(&mut s, "give @p diamond_sword[max_stack_size=2]"), failed(both));
+    let worn = |n: i32, most: i32| {
+        let why = format!("Item stack damage {n} was equal to or greater than maximum: {most}");
+        failed(&format!("arguments.item.malformed: {why}"))
+    };
+    assert_eq!(run(&mut s, "give @p diamond_sword[damage=1561]"), worn(1561, 1561));
+    assert_eq!(run(&mut s, "give @p diamond_sword[max_damage=5,damage=9]"), worn(5, 5));
+    ok(&mut s, "give @p diamond_sword[damage=1560]");
+    ok(&mut s, "give @p diamond_sword[damage=1561,unbreakable={}]");
     for (item, message) in [
         ("nothing", "argument.item.id.invalid: minecraft:nothing"),
         ("stone[nothing=1]", "arguments.item.component.unknown: minecraft:nothing"),
@@ -336,4 +344,21 @@ fn item_frames_and_displays_have_one_slot() {
         assert_eq!(result(&mut s, &format!("execute if items {slot} stone")), 1, "{who}");
         assert_eq!(run(&mut s, &format!("execute if slots entity @e[type={who}] container.1")), failed("commands.execute.conditional.fail"));
     }
+}
+
+/// `ItemStackTemplate.create`: what an item holds is made anew when it is taken out, and nothing
+/// is made of a tool that has worn out.
+#[test]
+fn a_worn_out_tool_is_lost_from_a_placed_box() {
+    let mut s = sim();
+    put(&mut s, (2, 1, 0), "dispenser[facing=east]");
+    let held = |slot: i32, damage: i32| format!("{{slot:{slot},item:{{id:iron_axe,components:{{damage:{damage}}}}}}}");
+    let holds = format!("container:[{},{}]", held(0, 250), held(1, 249));
+    ok(&mut s, &format!("data merge block 2 1 0 {{Items:[{{Slot:0b,id:shulker_box,components:{{{holds}}}}}]}}"));
+    put(&mut s, (2, 2, 0), "redstone_block");
+    ok(&mut s, "setblock 2 1 1 redstone_block");
+    s.run(6);
+    assert_eq!(state(&s, (3, 1, 0)), "shulker_box[facing=east]");
+    assert_eq!(result(&mut s, "data get block 3 1 0 Items"), 1);
+    assert_eq!(result(&mut s, "data get block 3 1 0 Items[0].Slot"), 1);
 }

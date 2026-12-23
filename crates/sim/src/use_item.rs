@@ -639,7 +639,7 @@ impl Sim {
         else {
             return;
         };
-        let first = self.stack_from_nbt(&items.remove(0));
+        let first = self.contained_stack(&items.remove(0));
         let id = bundle.item.clone();
         crate::bundle::set_saved_contents(&mut bundle, items);
         self.living_mut(i).equipment[hand as usize] = Some(bundle);

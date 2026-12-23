@@ -6,6 +6,7 @@ use crate::Sim;
 use crate::component_check::empty_default;
 use crate::living::component_removed;
 use crate::loot::{component, nbt_int, short};
+use crate::mob::equipment::damageable;
 use crate::world::Stack;
 use rdk_core::brewing::json_to_nbt;
 use rdk_core::nbt::{Nbt, from_snbt, to_snbt};
@@ -239,6 +240,22 @@ impl Sim {
         };
         let components = (!patch.is_empty()).then(|| to_snbt(&Nbt::Compound(patch)));
         Stack { max, components, ..st }
+    }
+
+    /// `ItemStack.isBroken`: a stack that wears has worn out.
+    pub(crate) fn is_broken(&self, st: &Stack) -> bool {
+        damageable(self, st) && self.damage_value(st) >= self.max_damage(st)
+    }
+
+    /// `ItemStack.validateStrict` of a stack from a template: no more than fit and not broken.
+    pub(crate) fn sound_stack(&self, st: &Stack) -> bool {
+        st.count <= st.max && (st.max == 1 || self.max_damage(st) == 0) && !self.is_broken(st)
+    }
+
+    /// `ItemStackTemplate.create` of a stack kept inside another; nothing for one that is not
+    /// valid.
+    pub(crate) fn contained_stack(&self, tag: &Nbt) -> Option<Stack> {
+        self.stack_from_nbt(tag).filter(|st| self.sound_stack(st))
     }
 }
 
