@@ -573,4 +573,32 @@ mod tests {
             assert_eq!(sim.living(t).health < 20.0, !walled);
         }
     }
+
+    /// `EntityFluidInteraction.getDrag`: water keeps 0.8 of a flier's speed, lava 0.5, and both at
+    /// once the least.
+    #[test]
+    fn a_flier_in_water_and_lava_is_slowed_as_by_lava() {
+        let kept = [
+            (["water[level=0]", "water[level=0]"], 0.8f32 as f64),
+            (["lava[level=0]", "lava[level=0]"], 0.5),
+            (["water[level=0]", "lava[level=0]"], 0.5),
+            (["lava[level=0]", "water[level=0]"], 0.5),
+            (["air", "air"], 0.91f32 as f64),
+        ];
+        for (blocks, kept) in kept {
+            let mut sim = super::super::test_sim();
+            for (x, block) in [-1, 0].into_iter().zip(blocks) {
+                let s = sim.p.data.id_of(&rdk_core::BlockState::parse(block).unwrap()).unwrap();
+                for (y, z) in [(5, -1), (5, 0), (6, -1), (6, 0)] {
+                    sim.put(Pos::new(x, y, z), s);
+                }
+            }
+            let uid = sim.summon_mob("minecraft:phantom", [0.0, 5.2, 0.0], &Default::default()).unwrap();
+            let i = sim.index_of(uid).unwrap();
+            sim.fluid_interaction(i);
+            sim.entities[i].vel = [0.0, 0.125, 0.0];
+            sim.travel_flying(i, [0.0; 3], 0.02, 0.2);
+            assert_eq!(sim.entities[i].vel, [0.0, 0.125 * kept, 0.0], "{blocks:?}");
+        }
+    }
 }

@@ -271,3 +271,28 @@ fn a_chest_minecart_spills_nothing_without_entity_drops() {
         assert_eq!(items(&sim, "minecraft:chest_minecart") + items(&sim, "minecraft:diamond"), 0);
     }
 }
+
+/// `ContainerEntity.chestVehicleDestroyed`: a player that breaks a chest minecart angers the
+/// piglins that see it, even without `entity_drops`; another minecart is nothing to them.
+#[test]
+fn breaking_a_chest_minecart_angers_piglins() {
+    for (cart, drops, angry) in [("chest_minecart", true, true), ("chest_minecart", false, true), ("minecart", true, false)] {
+        let mut sim = sim();
+        if !drops {
+            assert!(sim.run_command(Pos::new(0, 1, 0), "gamerule entity_drops false").is_empty());
+        }
+        // In gold, so that only the minecart angers them.
+        let boots = Stack { item: "minecraft:golden_boots".to_string(), count: 1, max: 1, components: None };
+        let p = sim.add_player([0.5, 1.0, 0.5], &PlayerOptions { main_hand: Some(sword()), ..Default::default() });
+        sim.living_by_id_mut(p).unwrap().equipment[Slot::Feet as usize] = Some(boots);
+        let c = sim.summon_minecart(&format!("minecraft:{cart}"), [2.5, 1.0, 0.5], [0.0; 3]).expect("a minecart");
+        let piglin = sim.summon_mob("piglin", [0.5, 1.0, 5.5], &MobOptions::default()).expect("a piglin");
+        sim.run(41);
+        let i = sim.entities().iter().position(|e| e.uid == piglin).unwrap();
+        let target = |sim: &Sim| sim.brain(i).get_entity(rdk_sim::mob::brain::Memory::AngryAt);
+        assert_eq!(target(&sim), None);
+        assert!(sim.player_attack(p, c));
+        assert!(!alive(&sim, c));
+        assert_eq!(target(&sim) == Some(p), angry, "{cart} {drops}");
+    }
+}
