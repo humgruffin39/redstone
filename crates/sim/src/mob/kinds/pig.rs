@@ -190,6 +190,7 @@ impl MobKind for Pig {
             e.boost_time += 1;
             if t > e.boost_time_total {
                 e.boosting = false;
+                e.boost_time_total = 0;
             }
         }
         sim.entities[i].vel = [0.0; 3];
@@ -224,8 +225,9 @@ impl Sim {
         if self.mob_ext::<PigExt>(i).is_none_or(|e| e.boosting) {
             return false;
         }
-        // RANDOM: `ItemBasedSteering.boost`: `random.nextInt(841) + 140` on the pig's generator.
-        let total = self.entities[i].random.next_int(841) + 140;
+        // RANDOM: `ItemBasedSteering.boost`: `random.nextIntBetweenInclusive(140, 700)`, on the
+        // pig's generator.
+        let total = self.entities[i].random.next_int_between(140, 700);
         let e = ext_mut(self, i);
         e.boosting = true;
         e.boost_time = 0;

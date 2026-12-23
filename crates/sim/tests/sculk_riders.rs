@@ -105,7 +105,7 @@ fn a_pig_turns_and_ticks_its_boost_only_while_steered() {
     assert_eq!(sim.mob_ext::<PigExt>(i).unwrap().boost_time, total + 1);
     assert!(sim.saddle_pig(pig));
     sim.tick();
-    assert_eq!(sim.pig_boost_state(pig), Some((false, total)));
+    assert_eq!(sim.pig_boost_state(pig), Some((false, 0)));
 }
 
 /// `HappyGhast.tickRidden` takes the shorter arc across 180 degrees. Its rider's client owns

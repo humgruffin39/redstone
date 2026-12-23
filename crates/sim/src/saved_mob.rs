@@ -284,6 +284,11 @@ impl Sim {
             out.push(("variant", id(e.variant)));
             out.push(("sound_variant", id(e.sound_variant)));
         }
+        if let Some((boosting, time, total)) = self.boost_state(j) {
+            // `ItemBasedSteering.save`.
+            let steering = [("boosting", flag(boosting)), ("boost_time", Nbt::Int(time)), ("boost_time_total", Nbt::Int(total))];
+            out.push(("item_based_steering", Nbt::Compound(steering.map(|(k, v)| (k.to_string(), v)).into())));
+        }
         if let Some(e) = self.mob_ext::<FrogExt>(j) {
             out.push(("variant", id(e.variant)));
         }
@@ -597,6 +602,30 @@ impl Sim {
         }
     }
 
+    /// `ItemBasedSteering` of a pig or a strider: whether it is boosting, for how long, and how
+    /// long the boost is.
+    fn boost_state(&self, i: usize) -> Option<(bool, i32, i32)> {
+        let pig = self.mob_ext::<PigExt>(i).map(|e| (e.boosting, e.boost_time, e.boost_time_total));
+        pig.or_else(|| self.mob_ext::<StriderExt>(i).map(|e| (e.boosting, e.boost_time, e.boost_time_total)))
+    }
+
+    /// `ItemBasedSteering.load`: one that is not boosting has no length to boost for.
+    fn read_steering(&mut self, i: usize, input: &Input) {
+        let empty = Map::new();
+        let steering = Input(match input.0.get("item_based_steering") {
+            Some(Nbt::Compound(m)) => m,
+            _ => &empty,
+        });
+        let boosting = steering.flag("boosting");
+        let time = steering.int_or("boost_time", 0);
+        let total = if boosting { steering.int_or("boost_time_total", 0) } else { 0 };
+        if let Some(e) = self.mob_ext_mut::<PigExt>(i) {
+            (e.boosting, e.boost_time, e.boost_time_total) = (boosting, time, total);
+        } else if let Some(e) = self.mob_ext_mut::<StriderExt>(i) {
+            (e.boosting, e.boost_time, e.boost_time_total) = (boosting, time, total);
+        }
+    }
+
     /// The part of `readAdditionalSaveData` that sets how a mob looks, with what comes with it.
     fn read_looks(&mut self, i: usize, input: &Input, read: &mut Vec<&'static str>) {
         const CLIMATES: &[&str] = &["minecraft:temperate", "minecraft:warm", "minecraft:cold"];
@@ -628,6 +657,12 @@ impl Sim {
                     e.sound_variant = voice(&PIG_SOUND_VARIANTS).unwrap_or(e.sound_variant);
                 }
                 read.extend(["variant", "sound_variant"]);
+                self.read_steering(i, input);
+                read.push("item_based_steering");
+            }
+            "strider" => {
+                self.read_steering(i, input);
+                read.push("item_based_steering");
             }
             "frog" => {
                 let v = self.read_variant(input, "minecraft:frog_variant", CLIMATES);

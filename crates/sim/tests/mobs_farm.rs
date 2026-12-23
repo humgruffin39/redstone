@@ -187,7 +187,7 @@ fn a_saddled_pig_boosts_for_a_drawn_time() {
     assert!(!t.sim.saddle_pig(p));
     let mut r = t.sim.entity_random(p).unwrap();
     assert!(t.sim.pig_boost(p));
-    let want = r.next_int(841) + 140;
+    let want = r.next_int(561) + 140;
     assert_eq!(t.sim.pig_boost_state(p), Some((true, want)));
     // A second boost while boosting does nothing.
     assert!(!t.sim.pig_boost(p));
@@ -269,7 +269,7 @@ fn a_sheared_sheep_drops_wool_of_its_colour() {
     assert!(!t.sim.shear_mob(s, None, None));
 }
 
-/// `DyeItem.interactLivingEntity`: a sheep takes a new colour, but not one it has.
+/// `Sheep.mobInteract`: a sheep takes a new colour, but not one it has.
 #[test]
 fn a_dyed_sheep_changes_colour() {
     let mut t = T::new();
