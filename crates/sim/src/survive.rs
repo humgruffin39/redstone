@@ -439,8 +439,7 @@ impl Sim {
             }
             "NetherPortalBlock" => self.portal_update_shape(s, pos, dir, ns),
             "LeavesBlock" => {
-                let d = self.leaf_distance_at(ns) + 1;
-                if d != 1 || self.p.int(s, P::Distance) != d {
+                if self.p.int(s, P::Distance) != self.leaf_distance_at(ns) + 1 {
                     self.schedule(pos, self.block(s), 1, priority::NORMAL);
                 }
                 s
@@ -606,6 +605,7 @@ impl Sim {
                     d = d.min(self.leaf_distance_at(self.get(pos.offset(dir))) + 1);
                     if d == 1 {
                         break;
+                // The game sets it only when it differs, and setting the same state does nothing.
                     }
                 }
                 self.set_block(pos, self.p.with_int(s, P::Distance, d), flag::ALL);

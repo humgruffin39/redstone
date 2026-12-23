@@ -106,3 +106,21 @@ fn a_wall_under_honey_is_tall() {
         assert_eq!(prop(&s, (0, 1, 0), "north"), side, "{above}");
     }
 }
+
+/// `LeavesBlock.updateShape`: a tick only when the neighbour asks for another distance, however far
+/// from a log.
+#[test]
+fn leaves_tick_only_for_another_distance() {
+    let mut s = sim();
+    put(&mut s, (0, 1, 0), "oak_log");
+    put(&mut s, (1, 1, 0), "oak_leaves[distance=1,persistent=false]");
+    put(&mut s, (2, 1, 0), "oak_leaves[distance=2,persistent=false]");
+    set(&mut s, (0, 1, 0), "spruce_log");
+    assert_eq!(s.scheduled().len(), 0, "still 1 from a log");
+    set(&mut s, (1, 1, 0), "birch_leaves[distance=1,persistent=false]");
+    assert_eq!(s.scheduled().len(), 0, "still 2 from a log");
+    set(&mut s, (1, 1, 0), "birch_leaves[distance=3,persistent=false]");
+    assert_eq!(s.scheduled().iter().map(|t| t.pos).collect::<Vec<_>>(), [p((2, 1, 0))]);
+    s.run(1);
+    assert_eq!(prop(&s, (2, 1, 0), "distance"), "4");
+}
