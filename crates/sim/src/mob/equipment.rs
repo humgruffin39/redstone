@@ -838,12 +838,6 @@ impl Sim {
         }
     }
 
-    /// `ItemStack.isBroken`: worn through, which only a loaded item is.
-    pub(crate) fn is_broken(&self, st: &Stack) -> bool {
-        let max = self.max_damage(st);
-        max > 0 && self.damage_value(st) >= max
-    }
-
     /// `Entity.spawnAtLocation(level, stack, yOffset)`, which drops no broken item.
     pub(crate) fn mob_spawn_at_location(&mut self, i: usize, stack: Stack, y_offset: f32) {
         if self.is_broken(&stack) {

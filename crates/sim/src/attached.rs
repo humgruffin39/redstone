@@ -487,18 +487,13 @@ impl Sim {
     /// the tag is no such entity.
     pub fn load_attached(&mut self, tag: &Nbt) -> Option<u64> {
         let Nbt::Compound(m) = tag else { return None };
-        let int = |k: &str| match m.get(k) {
-            Some(Nbt::Byte(n)) => Some(*n as i64),
-            Some(Nbt::Short(n)) => Some(*n as i64),
-            Some(Nbt::Int(n)) => Some(*n as i64),
-            Some(Nbt::Long(n)) => Some(*n),
-            _ => None,
-        };
+        let input = crate::load::Input(m);
+        let int = |k: &str| input.int(k).map(i64::from);
         let text = |k: &str| match m.get(k) {
             Some(Nbt::String(s)) => Some(s.trim_start_matches("minecraft:").to_string()),
             _ => None,
         };
-        let flag = |k: &str| int(k).is_some_and(|n| n != 0);
+        let flag = |k: &str| input.flag(k);
         let Some(Nbt::String(id)) = m.get("id") else { return None };
         let id = id.trim_start_matches("minecraft:");
         let block_pos = match m.get("block_pos") {
@@ -511,7 +506,7 @@ impl Sim {
                 let item = m.get("Item").and_then(|t| self.stack_from_nbt(t));
                 // `Direction.LEGACY_ID_CODEC`, down when missing.
                 let facing = Self::facing_3d(int("Facing"));
-                let rotation = int("ItemRotation").unwrap_or(0) as i8 as i32;
+                let rotation = input.byte_or("ItemRotation", 0);
                 let uid = self.summon_item_frame(id == "glow_item_frame", pos, facing, item, rotation);
                 let drop = match m.get("ItemDropChance") {
                     Some(Nbt::Float(f)) => *f,
@@ -593,7 +588,7 @@ impl Sim {
         match &mut a.kind {
             AttachedKind::ItemFrame { item: held, rotation, drop_chance, fixed, invisible, .. } => {
                 *held = item.map(|s| Stack { count: 1, ..s });
-                *rotation = (input.int_or("ItemRotation", 0) as i8 % 8) as i32;
+                *rotation = input.byte_or("ItemRotation", 0) % 8;
                 *drop_chance = input.float_or("ItemDropChance", 1.0);
                 *fixed = input.flag("Fixed");
                 *invisible = input.flag("Invisible");

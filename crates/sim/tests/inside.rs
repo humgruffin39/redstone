@@ -234,6 +234,21 @@ fn an_end_gateway_cools_down_and_sends_one_item_to_the_exact_exit() {
     assert_eq!(t.sim.entities()[1].pos, [100.5, 70.0, 100.5]);
 }
 
+/// `DoubleTag.byteValue` holds 256 to 127, which `getBooleanOr` takes for true; the byte of an
+/// int is its low bits, here 0.
+#[test]
+fn a_gateway_reads_its_exact_teleport_as_a_byte() {
+    for (value, exact) in [(Nbt::Double(256.0), true), (Nbt::Int(256), false)] {
+        let mut t = T::new();
+        gateway(&mut t, [100, 70, 100], true);
+        let exit = Nbt::IntArray(IntArray::new(vec![100, 70, 100]));
+        t.sim.load_block_entity(p((0, 1, 0)), tag(vec![("Age", Nbt::Long(300)), ("exit_portal", exit), ("ExactTeleport", value)]));
+        t.item("minecraft:stone", [0.5, 1.0, 0.5], 1000);
+        t.sim.run(2);
+        assert_eq!(t.sim.entities()[0].pos[1] == 70.0, exact);
+    }
+}
+
 #[test]
 fn an_end_gateway_lands_on_the_first_tallest_full_block_near_the_exit() {
     let mut t = T::new();

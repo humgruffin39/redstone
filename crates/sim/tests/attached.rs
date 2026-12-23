@@ -534,3 +534,16 @@ fn a_frame_facing_down_drops_lower() {
         assert_eq!(at[1], y - lower);
     }
 }
+
+/// `DoubleTag.byteValue` holds a large number to 127 and `IntTag.byteValue` cuts it to its low
+/// bits; `ItemFrame.setRotation` takes the rest by 8.
+#[test]
+fn a_frame_reads_its_rotation_as_a_byte() {
+    for (number, rotation) in [("300.0d", 127 % 8), ("300", 44 % 8), ("5b", 5)] {
+        let mut t = T::new();
+        let text = format!(r#"{{id:"minecraft:item_frame",block_pos:[I;0,1,0],Facing:1b,ItemRotation:{number}}}"#);
+        let f = t.sim.load_attached(&tag(&text)).expect("a frame");
+        let AttachedKind::ItemFrame { rotation: r, .. } = t.sim.attached_by_id(f).unwrap().kind else { panic!() };
+        assert_eq!(r, rotation, "{number}");
+    }
+}

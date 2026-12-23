@@ -462,8 +462,7 @@ impl Sim {
         if !world::in_spawnable_bounds(exit) {
             return None;
         }
-        let exact = self.be_tag(pos, "ExactTeleport").as_ref().and_then(nbt_f64);
-        let exact = exact.is_some_and(|v| v.floor() as i32 as i8 != 0);
+        let exact = self.be_tag(pos, "ExactTeleport").as_ref().is_some_and(crate::sign::nbt_flag);
         Some(if exact { exit } else { self.gateway_landing(exit) })
     }
 
