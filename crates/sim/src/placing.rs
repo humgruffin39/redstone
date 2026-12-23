@@ -92,15 +92,24 @@ impl Click {
 
 const SIN_SCALE: f64 = 10430.378350470453;
 
-/// `Mth.sin`: a 65536-entry table lookup, whose rounding decides ties between directions.
-pub(crate) fn sin(x: f64) -> f32 {
-    let i = ((x * SIN_SCALE) as i64 & 65535) as f64;
-    (i / SIN_SCALE).sin() as f32
+/// `Mth.SIN`: 65536 entries, exact at the quarter turns.
+fn sin_table(i: i64) -> f32 {
+    match i & 65535 {
+        0 | 32768 => 0.0,
+        i => (i as f64 / SIN_SCALE).sin() as f32,
+    }
 }
 
+/// `Mth.sin`: the nearest entry of the table, whose rounding decides ties between directions.
+pub(crate) fn sin(x: f64) -> f32 {
+    let at = |x: f64| sin_table((x * SIN_SCALE + 0.5) as i64);
+    if x >= 0.0 { at(x) } else { -at(-x) }
+}
+
+/// `Mth.cos`.
 pub(crate) fn cos(x: f64) -> f32 {
-    let i = ((x * SIN_SCALE + 16384.0) as i64 & 65535) as f64;
-    (i / SIN_SCALE).sin() as f32
+    let x = if x >= 0.0 { x } else { -x };
+    sin_table((x * SIN_SCALE + 16384.0 + 0.5) as i64)
 }
 
 /// A `BlockPlaceContext` for one click.
@@ -539,5 +548,22 @@ impl Sim {
             return None;
         }
         Some((at, self.place_state(item_block, at, s, held)?))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{cos, sin};
+    use std::f64::consts::{FRAC_PI_2, PI, TAU};
+
+    /// `Mth.sin` and `Mth.cos` take the nearest of the 65536 entries, and a negative angle mirrors
+    /// the positive one.
+    #[test]
+    fn a_sine_is_the_nearest_entry_of_the_table() {
+        let step = TAU / 65536.0;
+        assert_eq!((sin(step * 0.4), sin(step * 0.6)), (0.0, step.sin() as f32));
+        assert_eq!((sin(PI), sin(FRAC_PI_2), sin(-FRAC_PI_2)), (0.0, 1.0, -1.0));
+        assert_eq!((cos(FRAC_PI_2), cos(PI), cos(-PI)), (0.0, -1.0, -1.0));
+        assert_eq!((sin(-0.3), cos(-0.3)), (-sin(0.3), cos(0.3)));
     }
 }

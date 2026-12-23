@@ -178,11 +178,11 @@ fn no_raid_without_a_village_or_a_say() {
 
 /// `Mth.cos` and `Mth.sin`: a table of 65536.
 fn cos(x: f64) -> f32 {
-    let i = ((x * 10430.378350470453 + 16384.0) as i64 & 65535) as f64;
+    let i = ((x.abs() * 10430.378350470453 + 16384.0 + 0.5) as i64 & 65535) as f64;
     (i / 10430.378350470453).sin() as f32
 }
 fn sin(x: f64) -> f32 {
-    let i = ((x * 10430.378350470453) as i64 & 65535) as f64;
+    let i = ((x * 10430.378350470453 + 0.5) as i64 & 65535) as f64;
     (i / 10430.378350470453).sin() as f32
 }
 

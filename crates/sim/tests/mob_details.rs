@@ -285,9 +285,9 @@ fn an_evokers_fangs_stand_where_the_games_tables_put_them() {
     }
     let at = fangs(&t);
     assert_eq!(at.len(), 16);
-    assert_eq!(at[0], [1.6363601684570312, 1.0, 1.0207548663020134]);
-    assert_eq!(at[7], [9.59088134765625, 1.0, 4.666038930416107]);
-    assert_eq!(at[15], [18.6817626953125, 1.0, 8.832077860832214]);
+    assert_eq!(at[0], [1.6363102495670319, 1.0, 1.0208637937903404]);
+    assert_eq!(at[7], [9.590481996536255, 1.0, 4.666910350322723]);
+    assert_eq!(at[15], [18.68096399307251, 1.0, 8.833820700645447]);
 }
 
 /// `Turtle.TurtleMoveControl.tick` turns by `Mth.atan2`: -11.30986 toward 0.25 east and 1.25

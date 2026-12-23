@@ -87,13 +87,6 @@ fn mth_floor(v: f32) -> i32 {
     if v < i as f32 { i - 1 } else { i }
 }
 
-/// `Mth.cos`: the game's 65536-entry sine table.
-fn mth_cos(x: f64) -> f32 {
-    const SCALE: f64 = 10430.378350470453;
-    let i = ((x * SCALE + 16384.0) as i64 & 65535) as f64;
-    (i / SCALE).sin() as f32
-}
-
 /// `Math.round(float)`: the nearest int, halves up.
 fn java_round(x: f32) -> i32 {
     if x.is_nan() { 0 } else { (x as f64 + 0.5).floor() as i32 }
@@ -1031,7 +1024,7 @@ impl Sim {
         } else if target > 0 {
             let offset = if sun_angle < PI as f32 { 0.0 } else { (PI * 2.0) as f32 };
             sun_angle += (offset - sun_angle) * 0.2;
-            target = java_round(target as f32 * mth_cos(sun_angle as f64));
+            target = java_round(target as f32 * crate::placing::cos(sun_angle as f64));
         }
         target = target.clamp(0, 15);
         if self.p.int(s, P::Power) != target {
