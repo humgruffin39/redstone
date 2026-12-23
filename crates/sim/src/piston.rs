@@ -1,7 +1,7 @@
 //! Pistons. Mirrors `PistonBaseBlock`, `PistonStructureResolver`, `PistonHeadBlock` and
 //! `PistonMovingBlockEntity`.
 
-use crate::blocks::P;
+use crate::blocks::{Kind, P};
 use crate::level::{UPDATE_LIMIT, flag};
 use crate::orientation::Orientation;
 use crate::vibration::{Context, GameEvent};
@@ -211,6 +211,19 @@ impl Sim {
             }
         }
         true
+    }
+
+    /// Whether the piston, dispenser or dropper at `pos` stands otherwise than its power asks, as when
+    /// the power changed without a block update reaching it; the next update makes it act.
+    pub fn out_of_step(&mut self, pos: Pos) -> bool {
+        let s = self.world.get(pos);
+        if self.is_piston(s) {
+            let powered = self.piston_powered(pos, self.p.dir(s, P::Facing));
+            let extended = self.p.flag(s, P::Extended);
+            return if powered { !extended && self.piston_would_move(pos).is_some() } else { extended };
+        }
+        self.p.kind(s) == Kind::Dispenser
+            && self.p.flag(s, P::Triggered) != (self.has_neighbor_signal(pos) || self.quasi_signal(pos))
     }
 
     /// `PistonBaseBlock.getNeighborSignal`, including quasi-connectivity from the block above.

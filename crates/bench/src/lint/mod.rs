@@ -5,8 +5,12 @@
 //! know nothing of what it is for, so each speaks only where the game's own code, or a short run
 //! of the simulator, shows that the place can fail.
 
+mod floor;
 mod ground;
+mod missed;
+mod press;
 mod rails;
+mod reach;
 mod reading;
 mod runs;
 
@@ -29,6 +33,12 @@ pub enum Rule {
     StickyGround,
     /// A comparator reads a container through a block that other parts power.
     CoveredReading,
+    /// Somebody standing by an input is hurt or shut in a block.
+    MovingFloor,
+    /// A piston or dispenser stays otherwise than its power asks.
+    MissedUpdate,
+    /// A press that lasts longer ends otherwise.
+    ButtonHeld,
     /// The shape of a rail depends on the order the rails are laid in.
     RailOrder,
 }
@@ -38,6 +48,9 @@ impl Rule {
         match self {
             Rule::StickyGround => "sticky-ground",
             Rule::CoveredReading => "covered-reading",
+            Rule::MovingFloor => "moving-floor",
+            Rule::MissedUpdate => "missed-update",
+            Rule::ButtonHeld => "button-held",
             Rule::RailOrder => "rail-order",
         }
     }
@@ -194,6 +207,11 @@ pub fn lint(data: &Arc<GameData>, design: &Volume, opts: &Options) -> Result<Rep
         },
     };
     told("sticky-ground", ground::look(&m, runs.as_ref()))?;
+    if let Some(runs) = &runs {
+        told("missed-update", missed::look(&m, runs))?;
+        told("moving-floor", floor::look(&m, runs))?;
+        told("button-held", press::look(&m, runs))?;
+    }
     out.skipped.extend(why);
     out.findings.sort_by_key(|f| (!f.sure, f.rule));
     Ok(out)

@@ -113,3 +113,54 @@ fn a_rail_slopes_only_toward_a_rail() {
     blocks[3] = ((3, 2, 2), "rail[shape=east_west]");
     assert_eq!(found(&design(&blocks), Rule::RailOrder), []);
 }
+
+#[test]
+fn a_floor_that_lifts_somebody_into_the_ceiling_hurts() {
+    let mut blocks = vec![
+        ((0, 1, 2), "lever[face=wall,facing=west]"),
+        ((1, 1, 2), "stone"),
+        ((2, 1, 2), "piston[facing=up]"),
+        ((2, 2, 2), "stone"),
+        ((2, 5, 2), "stone"),
+        ((1, 1, 1), "stone"),
+        ((1, 1, 3), "stone"),
+        ((3, 1, 2), "stone"),
+    ];
+    let f = found(&design(&blocks), Rule::MovingFloor);
+    assert_eq!(at(&f), [(2, 3, 2)], "{f:?}");
+    blocks.remove(4);
+    assert_eq!(found(&design(&blocks), Rule::MovingFloor), []);
+}
+
+#[test]
+fn power_beside_the_block_above_is_missed() {
+    // The lever powers the block beside the one above the piston and updates nothing beside the piston.
+    let mut blocks =
+        vec![((2, 1, 2), "piston[facing=west]"), ((3, 2, 2), "stone"), ((4, 2, 2), "lever[face=wall,facing=east]")];
+    let f = found(&design(&blocks), Rule::MissedUpdate);
+    assert_eq!(at(&f), [(2, 1, 2)], "{f:?}");
+    blocks[1] = ((3, 1, 2), "stone");
+    blocks[2] = ((4, 1, 2), "lever[face=wall,facing=east]");
+    assert_eq!(found(&design(&blocks), Rule::MissedUpdate), []);
+}
+
+/// A hopper that passes items on only while the button is down.
+fn valve(button: &'static str) -> Volume {
+    design(&[
+        ((3, 1, 2), "hopper[facing=east,enabled=false]{Items:[{Slot:0b,id:\"minecraft:stone\",count:40}]}"),
+        ((4, 1, 2), "barrel[facing=up]{Items:[]}"),
+        ((3, 1, 3), "redstone_wall_torch[facing=north,lit=true]"),
+        ((3, 1, 4), "stone"),
+        ((3, 1, 5), button),
+    ])
+}
+
+#[test]
+fn an_arrow_holds_a_wooden_button_down() {
+    let f = found(&valve("oak_button[face=wall,facing=south]"), Rule::ButtonHeld);
+    assert_eq!(at(&f), [(3, 1, 5)], "{f:?}");
+    assert_eq!(found(&valve("stone_button[face=wall,facing=south]"), Rule::ButtonHeld), []);
+    // A lamp is off again whenever the button is.
+    let lamp = [((3, 1, 4), "redstone_lamp"), ((3, 1, 5), "oak_button[face=wall,facing=south]")];
+    assert_eq!(found(&design(&lamp), Rule::ButtonHeld), []);
+}
