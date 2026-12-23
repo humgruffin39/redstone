@@ -109,7 +109,7 @@ impl Sim {
             return false;
         }
         if src.is("minecraft:bypasses_invulnerability") {
-            self.armor_stand_kill(i);
+            self.armor_stand_kill(i, src);
             return false;
         }
         let a = self.living(i).armor_stand.clone().unwrap_or_default();
@@ -118,7 +118,7 @@ impl Sim {
         }
         if src.is("minecraft:is_explosion") {
             self.armor_stand_broken(i, src);
-            self.armor_stand_kill(i);
+            self.armor_stand_kill(i, src);
             return false;
         }
         if src.is("minecraft:ignites_armor_stands") {
@@ -144,7 +144,7 @@ impl Sim {
         }
         // `isCreativePlayer`: a creative player's hit takes it away, without its drops.
         if src.causing.and_then(|u| self.met(u)).is_some_and(|p| self.is_player(p) && self.is_creative(p)) {
-            self.armor_stand_kill(i);
+            self.armor_stand_kill(i, src);
             return true;
         }
         let time = self.time as i64;
@@ -161,7 +161,7 @@ impl Sim {
             let st = self.with_entity_name(i, self.stack_of("minecraft:armor_stand"));
             self.pop_stack(p, st);
             self.armor_stand_broken(i, src);
-            self.armor_stand_kill(i);
+            self.armor_stand_kill(i, src);
         }
         true
     }
@@ -176,7 +176,7 @@ impl Sim {
         let health = self.living(i).health - dmg;
         if health <= 0.5 {
             self.armor_stand_broken(i, src);
-            self.armor_stand_kill(i);
+            self.armor_stand_kill(i, src);
         } else {
             self.living_mut(i).set_health(health);
             let at = self.entities[i].pos;
@@ -196,11 +196,15 @@ impl Sim {
         }
     }
 
-    /// `ArmorStand.kill`: removed, then `ENTITY_DIE` with the killer as the source.
-    fn armor_stand_kill(&mut self, i: usize) {
+    /// `ArmorStand.kill(level, source)`: removed, then its `ENTITY_DIE`, which a shrieker and a
+    /// warden put down to the last to damage it (`getLastDamagingEntity`).
+    fn armor_stand_kill(&mut self, i: usize, src: &DamageSource) {
         self.remove_entity(i);
         let at = self.entities[i].pos;
-        self.game_event(GameEvent::EntityDie, at, Context::of(None, None));
+        let uid = self.entities[i].uid;
+        let by = self.source_of(src).unwrap_or(crate::vibration::Source::Entity(uid));
+        self.post_to_listeners(GameEvent::EntityDie, at, Context::of(Some(by), None));
+        self.catalysts_hear_death(uid, at);
     }
 
     /// `ArmorStand.ignoreExplosion`: an invisible one when explosions affect block-like

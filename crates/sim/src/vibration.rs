@@ -317,7 +317,7 @@ impl Sim {
     }
 
     /// `post` for every listener but the sculk catalysts.
-    fn post_to_listeners(&mut self, event: GameEvent, at: [f64; 3], ctx: Context) {
+    pub(crate) fn post_to_listeners(&mut self, event: GameEvent, at: [f64; 3], ctx: Context) {
         let r = event.radius();
         let c = containing(at);
         if self.chunks.on {

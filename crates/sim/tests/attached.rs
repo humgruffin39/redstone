@@ -509,3 +509,28 @@ fn a_leash_knot_and_a_painting_pass_a_players_click() {
     assert!(!t.sim.use_entity(f, Some(&diamond)));
     assert_eq!(t.frame_item(f), None);
 }
+
+/// `HangingEntity.survives` leaves the world border out: only placing looks at it.
+#[test]
+fn a_frame_stays_where_the_border_closes_over_it() {
+    let mut t = T::new();
+    let f = t.frame((5, 1, 0), Dir::Up, None, 0);
+    t.sim.world_border_mut().set_size(10.0);
+    t.sim.run(210);
+    assert!(t.alive(f));
+}
+
+/// `ItemFrame.hurtServer`: what a frame facing down drops starts 0.25 lower.
+#[test]
+fn a_frame_facing_down_drops_lower() {
+    for (facing, lower) in [(Dir::Up, 0.0), (Dir::Down, 0.25)] {
+        let mut t = T::new();
+        t.put((0, 3, 0), "stone");
+        t.put((0, 1, 0), "stone");
+        let f = t.frame((0, 2, 0), facing, None, 0);
+        let y = t.entity(f).pos[1];
+        t.sim.damage_entity(f, "minecraft:generic", 1.0);
+        let [at] = t.items("minecraft:item_frame")[..] else { panic!("one frame") };
+        assert_eq!(at[1], y - lower);
+    }
+}

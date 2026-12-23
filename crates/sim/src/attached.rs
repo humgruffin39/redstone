@@ -654,7 +654,7 @@ impl Sim {
                 if *fixed {
                     return true;
                 }
-                if self.level_collision(a, &a.pop_box(), y) {
+                if self.collides_with_blocks(&a.pop_box(), y) {
                     return false;
                 }
                 let s = self.get(a.pos.offset(a.facing.opposite()));
@@ -664,7 +664,7 @@ impl Sim {
             // `HangingEntity.survives`: every block behind is solid or a diode, and no other
             // painting, nor a frame facing the same way, overlaps it.
             AttachedKind::Painting { .. } => {
-                if self.level_collision(a, &a.pop_box(), y) {
+                if self.collides_with_blocks(&a.pop_box(), y) {
                     return false;
                 }
                 let n = a.facing.vec();
@@ -692,14 +692,19 @@ impl Sim {
         }
     }
 
-    /// `HangingEntity.hasLevelCollision`: a block's collision shape meets the box or the world
-    /// border does.
-    fn level_collision(&self, a: &Attached, b: &Aabb, y: f64) -> bool {
-        let ctx = CollCtx { bottom: y, falling_block: false, fall_distance: 0.0, who: None, walks_on_snow: false, stands_on_lava: false, ignored: [None; 2] };
+    /// `HangingEntity.canBePlaced`: it stays and its box is clear of the world border, which no
+    /// longer matters once it hangs.
+    fn can_be_placed(&self, a: &Attached, y: f64, me: Option<u64>) -> bool {
         // The entity's place is the middle of its box.
         let c = a.bb;
         let at = [(c[0] + c[3]) / 2.0, y, (c[2] + c[5]) / 2.0];
-        !self.colliders(b, &ctx).is_empty() || !self.no_border_collision(Some(at), b)
+        self.no_border_collision(Some(at), &a.pop_box()) && self.survives(a, y, me)
+    }
+
+    /// `HangingEntity.collidesWithBlocks`: a block's collision shape meets the box.
+    fn collides_with_blocks(&self, b: &Aabb, y: f64) -> bool {
+        let ctx = CollCtx { bottom: y, falling_block: false, fall_distance: 0.0, who: None, walks_on_snow: false, stands_on_lava: false, ignored: [None; 2] };
+        !self.colliders(b, &ctx).is_empty()
     }
 
     /// `HangingEntity.canCoexist`: no other hanging entity in the pop box that is of the same
@@ -735,7 +740,8 @@ impl Sim {
         }
     }
 
-    /// `BlockAttachedEntity.kill(level, attributedTo)`: an item frame forgets its map first.
+    /// `BlockAttachedEntity.kill(level, source)`: an item frame forgets its map first. A shrieker
+    /// and a warden put the event down to the last to damage it (`getLastDamagingEntity`).
     pub(crate) fn attached_kill(&mut self, i: usize, by: Option<Source>) {
         if let AttachedKind::ItemFrame { item: Some(st), .. } = &self.attached(i).kind {
             let st = st.clone();
@@ -744,7 +750,7 @@ impl Sim {
         self.entities[i].alive = false;
         let me = Source::Entity(self.entities[i].uid);
         let at = self.entities[i].pos;
-        self.game_event(GameEvent::EntityDie, at, Context::of(Some(by.unwrap_or(me)), None));
+        self.post_to_listeners(GameEvent::EntityDie, at, Context::of(Some(by.unwrap_or(me)), None));
     }
 
     /// `BlockAttachedEntity.thunderHit` does nothing; `Cushion.thunderHit` breaks the cushion, whose
@@ -753,10 +759,10 @@ impl Sim {
         if !matches!(self.attached(i).kind, AttachedKind::Cushion { .. }) || !self.entities[i].alive {
             return;
         }
-        let by = Some(Source::Entity(bolt));
-        self.attached_kill(i, by);
+        // `damageSources().lightningBolt()` names no entity.
+        self.attached_kill(i, None);
         let before = self.entities.len();
-        self.attached_drop(i, by);
+        self.attached_drop(i, Some(Source::Entity(bolt)));
         for e in &mut self.entities[before..] {
             e.invulnerable_time = 20;
         }
@@ -783,7 +789,7 @@ impl Sim {
             }
             AttachedKind::Painting { .. } => {
                 if self.rule_on("entity_drops", true) && !self.creative(by) {
-                    self.hanging_spawn(i, "minecraft:painting");
+                    self.hanging_spawn(i, "minecraft:painting", 0.0);
                 }
             }
             // `LeashFenceKnotEntity.dropItem` only sounds.
@@ -803,15 +809,18 @@ impl Sim {
 
     /// `HangingEntity.spawnAtLocation`: the item comes out 0.15 off the wall, with the default
     /// pickup delay.
-    fn hanging_spawn(&mut self, i: usize, item: &str) {
+    fn hanging_spawn(&mut self, i: usize, item: &str, y_offset: f32) {
         let st = self.with_entity_name(i, self.stack_of(item));
-        self.hanging_spawn_stack(i, st);
+        self.hanging_spawn_stack(i, st, y_offset);
     }
 
-    fn hanging_spawn_stack(&mut self, i: usize, st: Stack) {
+    fn hanging_spawn_stack(&mut self, i: usize, st: Stack, y_offset: f32) {
+        if self.is_broken(&st) {
+            return;
+        }
         let n = self.attached(i).facing.vec();
         let p = self.entities[i].pos;
-        let at = [p[0] + (n.x as f32 * 0.15f32) as f64, p[1] + 0.0f32 as f64, p[2] + (n.z as f32 * 0.15f32) as f64];
+        let at = [p[0] + (n.x as f32 * 0.15f32) as f64, p[1] + y_offset as f64, p[2] + (n.z as f32 * 0.15f32) as f64];
         self.spawn_item(at, st, 10);
     }
 
@@ -837,8 +846,10 @@ impl Sim {
             }
             return;
         }
+        // Under a ceiling they come out lower, so as not to be inside the block.
+        let y_offset = if self.attached(i).facing == Dir::Down { -0.25f32 } else { 0.0 };
         if with_frame {
-            self.hanging_spawn(i, if glow { "minecraft:glow_item_frame" } else { "minecraft:item_frame" });
+            self.hanging_spawn(i, if glow { "minecraft:glow_item_frame" } else { "minecraft:item_frame" }, y_offset);
         }
         if let Some(st) = item {
             self.remove_framed_map(i, &st);
@@ -849,7 +860,7 @@ impl Sim {
                 self.chance(at, "an item frame drops its item by its drop chance");
             }
             if r < drop_chance {
-                self.hanging_spawn_stack(i, st);
+                self.hanging_spawn_stack(i, st, y_offset);
             }
         }
     }
@@ -1072,7 +1083,7 @@ impl Sim {
         };
         let c = center(&a.bb);
         if held.components.is_none() {
-            if !self.survives(&a, c[1], None) {
+            if !self.can_be_placed(&a, c[1], None) {
                 return UseResult::Consume;
             }
             self.add_attached(uid, random, a, c);
@@ -1082,7 +1093,7 @@ impl Sim {
             let i = self.add_attached(uid, random, a, c);
             self.apply_stack_config(i, held);
             let made = self.attached(i).clone();
-            if !self.survives(&made, center(&made.bb)[1], Some(uid)) {
+            if !self.can_be_placed(&made, center(&made.bb)[1], Some(uid)) {
                 self.entities[i].alive = false;
                 return UseResult::Consume;
             }
@@ -1112,7 +1123,7 @@ impl Sim {
         for kind in placeable.into_iter().filter_map(|v| self.painting_of(v)) {
             a.kind = kind;
             let y = center(&a.recalc_box())[1];
-            if self.survives(&a, y, None) {
+            if self.can_be_placed(&a, y, None) {
                 fits.push(a.kind.clone());
             }
         }
