@@ -124,6 +124,28 @@ fn shears_take_a_saddle_off() {
     assert_eq!((t.items("saddle"), t.wear(p)), (1, 1));
 }
 
+/// `Mob.attemptToShearEquipment`: only a piece in the slot it is made for comes off, and
+/// `AbstractVillager.canShearEquipment` lets nothing go.
+#[test]
+fn shears_take_only_what_is_worn_as_it_should_be() {
+    for (mob, slot, item, taken) in [
+        ("horse", Slot::Saddle, "saddle", true),
+        ("horse", Slot::Body, "saddle", false),
+        ("horse", Slot::Body, "iron_horse_armor", true),
+        ("horse", Slot::Saddle, "iron_horse_armor", false),
+        ("wandering_trader", Slot::Saddle, "saddle", false),
+    ] {
+        let mut t = T::new();
+        let m = t.still(mob, [0.5, 1.0, 0.5]);
+        let worn = Stack { item: format!("minecraft:{item}"), count: 1, max: 1, components: None };
+        t.sim.living_by_id_mut(m).unwrap().equipment[slot as usize] = Some(worn);
+        let p = t.player("shears", 1, 1);
+        t.click(m, p);
+        assert_eq!(t.sim.living_by_id(m).unwrap().item(slot).is_none(), taken, "{item} as {slot:?} on a {mob}");
+        assert_eq!((t.items(item), t.wear(p)), if taken { (1, 1) } else { (0, 0) });
+    }
+}
+
 /// `SpawnEggItem.spawnOffspringFromSpawnEgg`: an egg of its own type gives the mob a baby where
 /// it stands; an egg of another type does nothing to it.
 #[test]

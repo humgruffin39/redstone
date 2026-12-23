@@ -357,8 +357,20 @@ pub const COPIED: &[&str] = &[
     "minecraft:turtle",
 ];
 
-/// Whether the item is one a mount wears on its body or as a saddle, all of which shears take
-/// off (`Equippable.canBeSheared`).
-pub(crate) fn has_mount_equippable(sim: &crate::Sim, st: &crate::world::Stack) -> bool {
-    horse::equippable(sim, st).is_some()
+/// The slot of an item a mount wears on its body or as a saddle, all of which shears take off
+/// (`Equippable.canBeSheared`).
+pub(crate) fn mount_equippable_slot(sim: &crate::Sim, st: &crate::world::Stack) -> Option<crate::Slot> {
+    horse::equippable(sim, st).map(|e| e.0)
+}
+
+/// A world of the bench's game data, for the tests of the kinds.
+#[cfg(test)]
+fn test_sim() -> crate::Sim {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+    let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
+    let data = std::sync::Arc::new(rdk_core::data::GameData::from_json(&text).expect("game data"));
+    let rules = crate::Rules::detect(&data);
+    let mut sim = crate::Sim::new(data, rules);
+    sim.seed(1);
+    sim
 }

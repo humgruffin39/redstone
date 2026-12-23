@@ -377,8 +377,10 @@ impl Sim {
         if self.living(player).item(hand).is_none_or(|s| s.item != "minecraft:shears") {
             return false;
         }
-        // `canShearEquipment`: with nobody on it; a wolf's by its owner.
-        let can = if self.living(i).type_id() == "minecraft:wolf" {
+        // `canShearEquipment`: with nobody on it; a wolf's by its owner; a villager's never.
+        let can = if self.entity_is_class(i, "AbstractVillager") {
+            false
+        } else if self.living(i).type_id() == "minecraft:wolf" {
             self.tamable_is_owned_by(i, player)
         } else {
             self.entities[i].passengers.is_empty()
@@ -386,10 +388,15 @@ impl Sim {
         if !can || self.player_state(player).is_some_and(|p| p.crouching) {
             return false;
         }
-        // Only the body and the saddle hold what `Equippable.canBeSheared` lets go.
+        // Only the body and the saddle hold what `Equippable.canBeSheared` lets go, and only a
+        // piece in the slot it is made for comes off.
         for slot in [Slot::Body, Slot::Saddle] {
             let Some(st) = self.living(i).item(slot).cloned() else { continue };
-            let sheared = st.item == "minecraft:wolf_armor" || super::kinds::has_mount_equippable(self, &st);
+            let sheared = if st.item == "minecraft:wolf_armor" {
+                slot == Slot::Body
+            } else {
+                super::kinds::mount_equippable_slot(self, &st) == Some(slot)
+            };
             if !sheared || self.ench_has(&st, "minecraft:prevent_armor_change") && !self.is_creative(player) {
                 continue;
             }
