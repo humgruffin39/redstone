@@ -408,8 +408,10 @@ impl Sim {
             let one = |(u, anger): &(u64, i32)| {
                 Nbt::Compound(Map::from([("uuid".into(), self.saved_uuid(*u)), ("anger".into(), Nbt::Int(*anger))]))
             };
-            let suspects = Nbt::List(suspects.chain(&e.by_uuid).map(one).collect());
-            out.push(("anger", Nbt::Compound(Map::from([("suspects".to_string(), suspects)]))));
+            let suspects: Vec<Nbt> = suspects.chain(&e.by_uuid).map(one).collect();
+            // `lenientOptionalFieldOf`: an empty list is left out.
+            let suspects = (!suspects.is_empty()).then(|| ("suspects".to_string(), Nbt::List(suspects)));
+            out.push(("anger", Nbt::Compound(suspects.into_iter().collect())));
         }
         if let Some(e) = self.mob_ext::<RaiderExt>(j) {
             out.extend(e.raid.and_then(|k| self.raid_id(k)).map(|id| ("RaidId", Nbt::Int(id))));
@@ -1381,6 +1383,16 @@ mod tests {
         assert_eq!(e.anger, [(foe, 99)]);
         assert_eq!(e.by_uuid.iter().map(|a| a.1).collect::<Vec<_>>(), [49]);
         assert_eq!(e.highest, 99);
+    }
+
+    /// `AngerManagement.codec`: a warden angry at nobody saves no list of suspects.
+    #[test]
+    fn a_calm_warden_saves_no_suspects() {
+        let mut sim = sim();
+        let w = load(&mut sim, "{id:warden,NoGravity:1b}");
+        let uid = sim.entities[w].uid;
+        let saved = sim.entity_data(uid).unwrap();
+        assert_eq!(path(&saved, &["anger"]), Some(&Nbt::Compound(Map::default())));
     }
 
     /// `Raider.readAdditionalSaveData`: a raider joins the raid of its `RaidId` in the wave it
