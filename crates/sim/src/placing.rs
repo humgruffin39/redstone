@@ -544,7 +544,8 @@ impl Sim {
         let mut best: Option<(i32, Click, StateId)> = None;
         for c in self.clicks(pos) {
             let Some((at, s)) = self.place_for_click(item_block, wall, &c) else { continue };
-            if at != pos {
+            // `BlockItem.canPlace` looks for something in the way, as an entity.
+            if at != pos || !self.unobstructed(s, at) {
                 continue;
             }
             let have = self.p.data.to_state(s);
@@ -571,7 +572,7 @@ impl Sim {
         let (at, s) = self.place_for_click(item_block, wall, click)?;
         // `getStateForPlacement` draws before `canPlace` finds something in the way.
         let s = self.placement_draws(s, at);
-        if held.is_some() && !self.unobstructed(s, at) {
+        if !self.unobstructed(s, at) {
             return None;
         }
         Some((at, self.place_state(item_block, at, s, held)?))

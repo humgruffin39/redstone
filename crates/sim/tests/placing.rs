@@ -3,8 +3,8 @@
 
 use rdk_core::data::{GameData, StateId};
 use rdk_core::nbt::from_snbt;
-use rdk_core::{BlockState, Dir, Pos};
-use rdk_sim::{Click, EntityKind, PlayerOptions, Rules, Sim, Slot};
+use rdk_core::{BlockState, Dir, Pos, StatePattern};
+use rdk_sim::{Click, EntityKind, LivingOptions, PlayerOptions, Rules, Sim, Slot};
 use std::sync::{Arc, OnceLock};
 
 fn data() -> Arc<GameData> {
@@ -598,4 +598,25 @@ fn a_loaded_record_without_a_count_plays_and_comes_out() {
     assert_eq!(t.prop((0, 1, 0), "has_record"), "false");
     let Some(Nbt::List(items)) = saved(&t, (0, 0, 0)).remove("Items") else { panic!() };
     assert_eq!(items.len(), 1);
+}
+
+/// `BlockItem.canPlace`: a block does not go where its shape would meet an entity that blocks
+/// building, by any click; one with no collision shape does, and so does one beside the entity.
+#[test]
+fn a_block_does_not_go_into_a_living_entity() {
+    let want = |s: &str| StatePattern::parse(s).unwrap();
+    let mut t = T::new();
+    t.sim.summon_living("armor_stand", [0.5, 1.0, 0.5], &LivingOptions::default()).unwrap();
+    assert_eq!(t.sim.place_like_player(p((0, 1, 0)), &want("calcite_slab[type=top]")), None);
+    assert_eq!(t.click("stone", (0, 0, 0), Dir::Up, Dir::South), None);
+    assert_eq!(t.name((0, 1, 0)), "air");
+    assert!(t.sim.place_like_player(p((0, 1, 0)), &want("redstone_wire")).is_some());
+    assert!(t.sim.place_like_player(p((1, 1, 0)), &want("stone")).is_some());
+    // An armour stand is just under two blocks high, so only a slab's upper half is free of one
+    // that stands half a block lower.
+    let mut t = T::new();
+    t.put((0, 0, 0), "calcite_slab[type=bottom]");
+    t.sim.summon_living("armor_stand", [0.5, 0.5, 0.5], &LivingOptions::default()).unwrap();
+    let placed = t.sim.place_like_player(p((0, 2, 0)), &want("calcite_slab[type=bottom]")).unwrap();
+    assert!(t.sim.data().name(placed).contains("type=top"));
 }
