@@ -38,8 +38,8 @@ pub(crate) const IMITATED: [&str; 42] = [
     "minecraft:ender_dragon",
     "minecraft:endermite",
     "minecraft:evoker",
+    "minecraft:frostbite",
     "minecraft:ghast",
-    "minecraft:happy_ghast",
     "minecraft:guardian",
     "minecraft:hoglin",
     "minecraft:husk",
@@ -108,7 +108,7 @@ pub fn parrot_ext(sim: &Sim, uid: u64) -> Option<&ParrotExt> {
 
 impl Sim {
     /// `Parrot.imitateNearbyMobs`: one time in two (from the level's generator), the sound of
-    /// a mob within 20 blocks that a parrot imitates, picked by a draw, with a drawn pitch.
+    /// a mob within 20 blocks that a parrot imitates and that is not silent, picked by a draw, with a drawn pitch.
     /// Returns whether a sound played.
     pub(crate) fn parrot_imitate_nearby_mobs(&mut self, i: usize) -> bool {
         // RANDOM: `random.nextInt(2) == 0`, on `level.getRandom()`.
@@ -119,16 +119,13 @@ impl Sim {
         let mobs: Vec<usize> = self
             .entities_in(&area, |_| true)
             .into_iter()
-            .filter(|&j| self.is_mob(j) && IMITATED.contains(&self.living(j).id.as_str()))
+            .filter(|&j| self.is_mob(j) && !self.living(j).silent && IMITATED.contains(&self.living(j).id.as_str()))
             .collect();
         if mobs.is_empty() {
             return false;
         }
         // RANDOM: `mobs.get(random.nextInt(mobs.size()))`.
-        let m = mobs[self.random.next_int(mobs.len() as i32) as usize];
-        if self.living(m).silent {
-            return false;
-        }
+        self.random.next_int(mobs.len() as i32);
         // RANDOM: `getPitch(random)`: `(random.nextFloat() - random.nextFloat()) * 0.2F + 1.0F`.
         self.random.next_float();
         self.random.next_float();
@@ -567,5 +564,40 @@ impl Goal for ParrotWanderGoal {
 
     fn stop(&mut self, sim: &mut Sim, me: usize) {
         self.base.stop(sim, me);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `Parrot.imitateNearbyMobs`: a silent mob is not among those it picks from, so with no
+    /// other near nothing more is drawn. A frostbite is imitated and a happy ghast is not.
+    #[test]
+    fn a_parrot_imitates_only_what_makes_a_sound() {
+        for (mob, silent, heard) in
+            [("zombie", false, true), ("zombie", true, false), ("frostbite", false, true), ("happy_ghast", false, false)]
+        {
+            let mut sim = super::super::test_sim();
+            let mut summon = |id: &str, x| sim.summon_mob(id, [x, 1.0, 0.5], &Default::default()).unwrap();
+            let (parrot, other) = (summon("minecraft:parrot", 0.5), summon(&format!("minecraft:{mob}"), 6.5));
+            let (i, j) = (sim.index_of(parrot).unwrap(), sim.index_of(other).unwrap());
+            sim.living_mut(j).silent = silent;
+            // Until the one in two comes up.
+            let mut want = loop {
+                let mut r = sim.random.clone();
+                if r.next_int(2) == 0 {
+                    break r;
+                }
+                sim.random = r;
+            };
+            if heard {
+                want.next_int(1);
+                want.next_float();
+                want.next_float();
+            }
+            assert_eq!(sim.parrot_imitate_nearby_mobs(i), heard, "{mob}");
+            assert_eq!(sim.random.clone().next_long(), want.next_long(), "{mob}");
+        }
     }
 }
