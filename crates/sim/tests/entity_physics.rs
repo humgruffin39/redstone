@@ -389,3 +389,20 @@ fn a_block_that_has_come_all_the_way_covers_a_hopper() {
         assert_eq!(inside, taken, "after {ticks}");
     }
 }
+
+/// `IceBall` is a `ThrowableItemProjectile` with the gravity they all have.
+#[test]
+fn a_loaded_ice_ball_flies_as_a_snowball_does() {
+    let mut sim = floor();
+    let mut flown = Vec::new();
+    for (id, x) in [("snowball", 0.5), ("ice_ball", 4.5)] {
+        let tag = format!(r#"{{id:"minecraft:{id}",Pos:[{x}d,5d,0.5d],Motion:[0d,0.2d,0.25d]}}"#);
+        let ball = sim.load_entity(&rdk_core::nbt::from_snbt(&tag).unwrap(), None).unwrap();
+        assert_eq!(sim.entity_type(ball).unwrap(), format!("minecraft:{id}"));
+        flown.push(ball);
+    }
+    sim.run(4);
+    let [snow, ice] = [pos(&sim, flown[0]), pos(&sim, flown[1])];
+    assert!(ice[2] > 0.5);
+    assert_eq!(snow[1..], ice[1..]);
+}

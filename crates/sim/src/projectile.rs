@@ -48,6 +48,8 @@ pub const COPIED_TYPES: &[&str] = &[
 pub enum Throwable {
     /// `Snowball`.
     Snowball,
+    /// `IceBall`.
+    IceBall,
     /// `ThrownEgg`, for any of the three eggs.
     Egg,
     /// `ThrownSplashPotion`.
@@ -1621,7 +1623,7 @@ impl Sim {
             _ => None,
         };
         match what {
-            Some(Throwable::Snowball) => {}
+            Some(Throwable::Snowball | Throwable::IceBall) => {}
             Some(Throwable::Egg) => self.egg_hatch(i),
             Some(Throwable::ExperienceBottle) => {
                 let r = &mut self.entities[i].random;

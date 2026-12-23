@@ -346,6 +346,7 @@ impl Sim {
                 extra: Default::default(),
             },
             "snowball" => EntityKind::Thrown { what: Throwable::Snowball, stack: stack(self, id) },
+            "ice_ball" => EntityKind::Thrown { what: Throwable::IceBall, stack: stack(self, id) },
             "egg" => EntityKind::Thrown { what: Throwable::Egg, stack: stack(self, id) },
             "ender_pearl" => EntityKind::Thrown { what: Throwable::EnderPearl, stack: stack(self, id) },
             "experience_bottle" => EntityKind::Thrown { what: Throwable::ExperienceBottle, stack: stack(self, id) },

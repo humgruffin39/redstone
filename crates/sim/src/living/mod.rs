@@ -718,6 +718,7 @@ impl Sim {
             EntityKind::Firework { .. } => "minecraft:firework_rocket".into(),
             EntityKind::Thrown { what, .. } => match what {
                 Throwable::Snowball => "minecraft:snowball".into(),
+                Throwable::IceBall => "minecraft:ice_ball".into(),
                 Throwable::Egg => "minecraft:egg".into(),
                 Throwable::EnderPearl => "minecraft:ender_pearl".into(),
                 Throwable::ExperienceBottle => "minecraft:experience_bottle".into(),
