@@ -2,7 +2,7 @@ use super::{Tool, area, axis, boolean, integer, object, parse, pos, seconds, str
 use crate::app::App;
 use crate::show;
 use anyhow::{Context, Result, bail};
-use rdk_bench::{Op, build};
+use rdk_bench::{Op, build, lint};
 use rdk_core::data::GameData;
 use rdk_core::transform::{Mirror, Placement, Rotation, Style, Turn};
 use rdk_core::{Area, Axis, BlockState, Pos, StatePattern, Volume};
@@ -26,7 +26,9 @@ pub const TOOL: Tool = Tool {
         order in which a player can put the blocks of a file, or of an area of a world, one by one from places to stand at, so that nothing \
         starts, breaks or ends up otherwise on the way; then it builds that in a new world and tells how the outcome and each lever and button \
         differ from the design. With `order` it tries another way in place of finding one: `layers`, from the ground up, or `paste`, all at once \
-        with no update, and tells what goes wrong. Files of older game versions may name blocks \
+        with no update, and tells what goes wrong. `lint` points at places of a file, or of an area of a world, that are likely \
+        to fail, each with the reason and a way to make sure: ground that sticks, chunk borders, rails, people and carts in the way and a \
+        few more. Finding none proves nothing. Files of older game versions may name blocks \
         this game does not know: `real` with `upgrade` converts them whole, `replace` only renames blocks.",
     schema,
     reads: false,
@@ -38,9 +40,9 @@ fn schema() -> Value {
         &["action"],
         json!({
             "seconds": seconds(),
-            "action": { "type": "string", "enum": ["info", "load", "save", "compare", "draw", "build"] },
+            "action": { "type": "string", "enum": ["info", "load", "save", "compare", "draw", "build", "lint"] },
             "path": string("the file, best as an absolute path; for info also a folder"),
-            "world": string("the world's name; for compare, draw and build, in place of a file"),
+            "world": string("the world's name; for compare, draw, build and lint, in place of a file"),
             "at": pos("for load: where the lowest north-west corner goes; [0,64,0] by default"),
             "rotate": { "type": "string", "enum": ["none", "cw90", "cw180", "ccw90"], "description": "for load, seen from above" },
             "mirror": { "type": "string", "enum": ["none", "x", "z"], "description": "for load, before turning: the axis that is flipped" },
@@ -51,7 +53,7 @@ fn schema() -> Value {
                 "additionalProperties": { "type": "string" },
                 "description": "for load: blocks to exchange, {\"chain\": \"iron_chain\"}; properties both have are kept, `air` leaves them out"
             },
-            "in": area("for save, compare, draw and build: the area of the world"),
+            "in": area("for save, compare, draw, build and lint: the area of the world"),
             "order": { "type": "string", "enum": ["find", "layers", "paste"], "description": "for build: how; find by default" },
             "offset": integer("for build: how many lines of the steps to leave out"),
             "layers": area("for info: what to draw as text; the file's lowest corner is [0,0,0]"),
@@ -122,6 +124,7 @@ enum Action {
     Compare,
     Draw,
     Build,
+    Lint,
 }
 
 fn run(app: &mut App, args: Value) -> Result<String> {
@@ -220,6 +223,18 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             }
             build(&app.data()?, &design, a.order, a.offset.unwrap_or(0), a.limit.unwrap_or(100), app.stop.clone())
         }
+        Action::Lint => {
+            let (design, placed) = match a.area {
+                Some(area) => (world_volume(app, world()?, area)?, true),
+                None => (open(&path?)?.volume, false),
+            };
+            if design.area.volume() > MOST_LINTED {
+                bail!("that area has {} blocks; {MOST_LINTED} is the most: take part of it", design.area.volume());
+            }
+            let opts = lint::Options { stop: Some(app.stop.clone()), placed, ..lint::Options::default() };
+            let report = lint::lint(&app.data()?, &design, &opts)?;
+            Ok(told(&report, !placed))
+        }
         Action::Draw => {
             let to = rdk_real::expand(a.to.as_deref().context("`to` names the picture to write")?);
             if to.extension().is_none_or(|e| e != "png") {
@@ -286,6 +301,27 @@ fn world_volume(app: &mut App, world: &str, area: Area) -> Result<Volume> {
         bail!("that area has {} blocks; 100000000 is the most", area.volume());
     }
     app.bench(world)?.world.volume(area)
+}
+
+/// The most blocks, air too, of a design that is linted.
+const MOST_LINTED: usize = 4_000_000;
+
+fn told(report: &lint::Report, file: bool) -> String {
+    let mut out = match report.findings.len() {
+        0 => "nothing found; this looks for a few kinds of fault only, so test it all the same".to_string(),
+        1 => "1 weak point".to_string(),
+        n => format!("{n} weak points"),
+    };
+    if file && !report.findings.is_empty() {
+        out += "; the file's lowest corner is [0,0,0]";
+    }
+    for f in &report.findings {
+        out += &format!("\n{f}");
+    }
+    for s in &report.skipped {
+        out += &format!("\nnot looked at: {s}");
+    }
+    out
 }
 
 /// The most blocks of a design that is built by hand.

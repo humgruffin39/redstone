@@ -716,6 +716,22 @@ fn a_design_is_built_by_hand() {
 }
 
 #[test]
+fn weak_points_are_told_where_they_are() {
+    let mut c = Client::start(true);
+    c.good("world", json!({ "action": "create", "world": "w" }));
+    let ops = json!([{ "do": "build", "at": [0, 64, 0], "strict": true,
+        "legend": { "S": "stone", "B": "barrel", "t": "redstone_wall_torch[facing=north]", "c": "comparator[facing=west]" },
+        "layers": [["StS", ".S."], ["BSc", "..."]] }, { "do": "tick", "n": 10 }]);
+    c.good("act", json!({ "world": "w", "ops": ops }));
+    let lint = |z: i32| json!({ "action": "lint", "world": "w", "in": [[0, 64, 0], [2, 65, z]] });
+    let told = c.good("blueprint", lint(1));
+    has(&told, &["1 weak point", "covered-reading (to check) at [2,65,0]", "the barrel at [0,65,0]", "torch at [1,64,0]", "`test`"]);
+    let area = json!({ "action": "lint", "world": "w", "in": [[0, 64, 0], [0, 65, 0]] });
+    has(&c.good("blueprint", area), &["nothing found", "test it all the same"]);
+    c.end();
+}
+
+#[test]
 fn one_way_is_tried_by_itself_and_one_dimension_at_a_time() {
     let mut c = Client::start(true);
     let case = |world: &str, by: &str| {
