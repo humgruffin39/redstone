@@ -557,7 +557,8 @@ impl Sim {
         } else if effective_ai {
             self.living_server_ai_step(i);
         }
-        if self.living(i).jumping {
+        // `isAffectedByFluids`: not a flying player.
+        if self.living(i).jumping && !self.is_flying(i) {
             self.living_jump(i);
         } else {
             self.living_mut(i).no_jump_delay = 0;
@@ -587,29 +588,27 @@ impl Sim {
         // Freezing.
         let can_freeze = self.can_freeze(i);
         let l = self.living_mut(i);
-        if !l.in_powder_snow || !can_freeze {
+        let effect = l.has_effect("minecraft:freezing");
+        if !can_freeze || !l.in_powder_snow && !effect {
             l.ticks_frozen = (l.ticks_frozen - 2).max(0);
         }
-        // `removeFrost`.
-        l.attributes.remove_modifier("minecraft:movement_speed", POWDER_SNOW_SLOW);
-        // `tryAddFrost`.
-        let on = self.on_pos(i, 0.2f32 as f64);
-        if !self.p.is_air(self.get(on)) {
-            let l = self.living_mut(i);
-            if l.ticks_frozen > 0 && l.attributes.has("minecraft:movement_speed") {
-                let percent = l.ticks_frozen.min(140) as f32 / 140.0;
-                let slow = -0.05f32 * percent;
-                let m = super::Modifier {
-                    id: POWDER_SNOW_SLOW.into(),
-                    amount: slow as f64,
-                    op: super::Operation::AddValue,
-                };
-                l.attributes.add_modifier("minecraft:movement_speed", m);
-            }
+        // `updateFrozenEffectMovementSpeedPenalty`.
+        if l.ticks_frozen > 0 {
+            let slow = -0.05f32 * (l.ticks_frozen.min(140) as f32 / 140.0);
+            let m = super::Modifier {
+                id: POWDER_SNOW_SLOW.into(),
+                amount: slow as f64,
+                op: super::Operation::AddValue,
+            };
+            l.attributes.add_or_update_modifier("minecraft:movement_speed", m);
+        } else {
+            l.attributes.remove_modifier("minecraft:movement_speed", POWDER_SNOW_SLOW);
         }
-        let l = self.living(i);
-        if self.entities[i].ticks.is_multiple_of(40) && l.ticks_frozen >= 140 && can_freeze {
-            self.living_hurt(i, &DamageSource::of("minecraft:freeze"), 1.0);
+        let frozen = l.ticks_frozen >= 140;
+        if self.entities[i].ticks.is_multiple_of(40) && frozen && can_freeze {
+            // `FreezingMobEffect.DAMAGE_VALUE`.
+            let damage = if effect { 1.5 } else { 1.0 };
+            self.living_hurt(i, &DamageSource::of("minecraft:freeze"), damage);
         }
         if !self.entities[i].alive {
             return;
@@ -653,8 +652,12 @@ impl Sim {
         l.has_physics()
     }
 
-    /// `LivingEntity.canFreeze`: not in freeze immune gear, nor of a freeze immune type.
+    /// `LivingEntity.canFreeze`: not a spectator, in freeze immune gear, on fire, nor of a freeze
+    /// immune type.
     pub(crate) fn can_freeze(&self, i: usize) -> bool {
+        if self.is_spectator(i) || self.on_fire(i) {
+            return false;
+        }
         let l = self.living(i);
         if l.mob.as_ref().is_some_and(|m| !m.kind.can_freeze(self, i)) {
             return false;
@@ -667,6 +670,14 @@ impl Sim {
             }
         }
         !type_in_tag(&l.id, "minecraft:immune_to_freezing")
+    }
+
+    /// `freezeForTicks(1)`.
+    pub(crate) fn freeze_for_a_tick(&mut self, i: usize) {
+        if self.can_freeze(i) {
+            let l = self.living_mut(i);
+            l.ticks_frozen = (l.ticks_frozen + 1).min(140);
+        }
     }
 
     /// `pushEntities`, and `ArmorStand.pushEntities`, which only nudges rideable minecarts.

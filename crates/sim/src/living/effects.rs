@@ -138,7 +138,7 @@ fn should_apply(id: &str, tick: i32, amp: i32) -> bool {
         "RegenerationMobEffect" => every(50),
         "PoisonMobEffect" => every(25),
         "WitherMobEffect" => every(40),
-        "AbsorptionMobEffect" | "HungerMobEffect" | "BadOmenMobEffect" => true,
+        "AbsorptionMobEffect" | "HungerMobEffect" | "BadOmenMobEffect" | "FreezingMobEffect" => true,
         "RaidOmenMobEffect" => tick == 1,
         c if c.starts_with("HealOrHarmMobEffect") || c == "SaturationMobEffect" => tick >= 1,
         _ => false,
@@ -326,6 +326,10 @@ impl Sim {
                 if self.living(i).health > 1.0 {
                     self.living_hurt(i, &DamageSource::of("minecraft:magic"), 1.0);
                 }
+                true
+            }
+            "FreezingMobEffect" => {
+                self.freeze_for_a_tick(i);
                 true
             }
             "WitherMobEffect" => {

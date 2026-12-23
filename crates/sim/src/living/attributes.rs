@@ -161,6 +161,17 @@ impl AttributeMap {
         }
     }
 
+    /// `addOrUpdateTransientModifier`: one already there keeps its place among the others.
+    pub fn add_or_update_modifier(&mut self, attr: &str, m: Modifier) {
+        let Some(a) = self.get_mut(attr) else { return };
+        match a.modifiers.iter_mut().find(|o| o.id == m.id) {
+            Some(old) => *old = m,
+            None => a.modifiers.push(m),
+        }
+        let id = a.id;
+        self.mark(id);
+    }
+
     /// `removeModifier(id)`.
     pub fn remove_modifier(&mut self, attr: &str, id: &str) -> bool {
         let Some(a) = self.get_mut(attr) else { return false };

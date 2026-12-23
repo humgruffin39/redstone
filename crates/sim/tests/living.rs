@@ -341,3 +341,48 @@ fn a_crowd_past_the_cramming_limit_hurts() {
     assert!(ids.iter().any(|&id| t.sim.living_by_id(id).is_none_or(|l| l.health < 20.0)), "nobody was crammed");
     let _ = EntityKind::Item { stack: t.stack("minecraft:stone"), age: 0, pickup_delay: 0 };
 }
+
+/// `LivingEntity.canFreeze`: what burns does not freeze.
+#[test]
+fn a_burning_mannequin_does_not_freeze() {
+    for burning in [false, true] {
+        let mut t = T::new();
+        t.floor(0, "stone");
+        let effects = vec![("freezing".into(), 1000, 0), ("fire_resistance".into(), 1000, 0)];
+        let m = t.summon("mannequin", [0.5, 1.0, 0.5], LivingOptions { effects, ..Default::default() });
+        if burning {
+            t.sim.set_entity_fire(m, 1000);
+        }
+        t.sim.run(50);
+        assert_eq!(t.sim.living_by_id(m).unwrap().ticks_frozen > 40, !burning);
+    }
+}
+
+/// `FreezingMobEffect`: a tick more frozen each tick without powder snow, and 1.5 damage.
+#[test]
+fn the_freezing_effect_freezes_without_snow() {
+    let mut t = T::new();
+    t.floor(0, "stone");
+    let effects = vec![("freezing".into(), 1000, 0)];
+    let m = t.summon("mannequin", [0.5, 1.0, 0.5], LivingOptions { effects, ..Default::default() });
+    t.sim.run(100);
+    assert_eq!(t.sim.living_by_id(m).unwrap().ticks_frozen, 100);
+    t.sim.run(59);
+    assert_eq!(t.health(m), 20.0);
+    t.sim.run(1);
+    assert_eq!(t.health(m), 18.5);
+}
+
+/// `minecraft:generic_kill` is in `#bypasses_cooldown`, so a second hit counts whole at once.
+#[test]
+fn generic_kill_hurts_again_at_once() {
+    for (kind, left) in [("minecraft:generic", 15.0), ("minecraft:generic_kill", 10.0)] {
+        let mut t = T::new();
+        t.floor(0, "stone");
+        let m = t.summon("mannequin", [0.5, 1.0, 0.5], LivingOptions::default());
+        t.sim.run(1);
+        t.sim.damage_entity(m, kind, 5.0);
+        t.sim.damage_entity(m, kind, 5.0);
+        assert_eq!(t.health(m), left, "{kind}");
+    }
+}
