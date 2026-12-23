@@ -5,8 +5,9 @@ mod bench_server;
 
 use bench_server::{PROFILE, server};
 use rdk_conform::circuits::case_from_volume;
-use rdk_conform::game_data;
-use rdk_conform::spread::Runs;
+use rdk_conform::{Case, encode_nbt, game_data};
+use rdk_conform::spread::{Runs, Seen};
+use rdk_core::nbt::from_snbt;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -68,4 +69,51 @@ fn compare_spreads() {
     }
     server.stop();
     assert!(other.is_empty(), "the simulator spreads these otherwise: {other:?}");
+}
+
+/// The machine of `rdk`'s live test `the_real_game_agrees_about_the_machine`: a button, a repeater
+/// and a lamp, and a dropper at the edge of the floor that throws one stone up.
+fn thrown_at_the_edge() -> Case {
+    let mut setup: Vec<_> =
+        (0..5).flat_map(|x| (0..2).map(move |z| (x, 0, z, "stone".to_string()))).collect();
+    let wire = |x| (x, 1, 0, "redstone_wire[east=side,north=none,power=0,south=none,west=side]".to_string());
+    setup.extend([
+        (0, 1, 0, "stone_button[face=floor,facing=north,powered=false]".into()),
+        wire(1),
+        (2, 1, 0, "repeater[delay=2,facing=west,locked=false,powered=false]".into()),
+        wire(3),
+        (4, 1, 0, "redstone_lamp[lit=false]".into()),
+        (4, 1, 1, "dropper[facing=up,triggered=false]".into()),
+    ]);
+    let mut case: Case = serde_json::from_value(serde_json::json!({
+        "name": "thrown at the edge", "profile": PROFILE, "setup": setup,
+        "steps": [{ "do": "use", "at": [0, 1, 0] }, { "do": "wait", "ticks": 46 }],
+    }))
+    .expect("the case");
+    let held = from_snbt(r#"{Items:[{Slot:0b,id:"minecraft:stone",count:3}]}"#).expect("the items");
+    case.block_entities.push((4, 1, 1, encode_nbt(&held).expect("the items")));
+    case
+}
+
+/// Whether the stone lies on the floor at the end is chance: its sideways speed is drawn, and it may
+/// go over the edge. It has to stay as often on both sides. `RDK_RUNS` is how often the game runs
+/// (default 200, or as often as it can in 10 minutes).
+#[test]
+#[ignore]
+fn a_stone_thrown_at_the_edge_stays_as_often() {
+    let case = thrown_at_the_edge();
+    let data = game_data(PROFILE).expect("game data");
+    let mut server = server();
+    let game = Runs::of_game(&case, &mut server, number("RDK_RUNS", 200), Duration::from_secs(600)).expect("runs");
+    server.stop();
+    let stays = |s: &Seen| s.looks.last().is_some_and(|l| l.entities.contains_key("item"));
+    let sim: Vec<Seen> = (0..2000).map(|n| Runs::on_simulator(&game.case, &data, n).expect("a run")).collect();
+    let (in_game, on_sim) = (game.game.iter().filter(|s| stays(s)).count(), sim.iter().filter(|s| stays(s)).count());
+    eprintln!("it stays in {in_game} of {} runs of the game and {on_sim} of 2000 of the simulator", game.game.len());
+    for s in game.game.iter().chain(&sim) {
+        assert_eq!(s.events, game.game[0].events, "the changes of blocks are not by chance");
+    }
+    let spread = game.judge(&data, 2000).expect("a comparison");
+    eprintln!("{spread}");
+    assert!(spread.same());
 }

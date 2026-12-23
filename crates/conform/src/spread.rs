@@ -170,6 +170,11 @@ pub struct Runs {
 }
 
 impl Runs {
+    /// The case on the simulator with this seed, as the game's runs are kept.
+    pub fn on_simulator(case: &Case, data: &Arc<GameData>, seed: u64) -> Result<Seen> {
+        case.run_sim_looking(data.clone(), seed, Faults::default())
+    }
+
     /// Runs the case on the game `n` times, or as often as it can `within` that time but no fewer
     /// than [`FEWEST`], and says each minute how far it is.
     pub fn of_game(case: &Case, server: &mut rdk_real::Server, n: usize, within: Duration) -> Result<Runs> {

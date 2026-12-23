@@ -246,7 +246,7 @@ fn schematics(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     out
 }
 
-/// Pastes each downloaded machine (`.rdk/downloads`), lets it run, uses its levers and buttons, and
+/// Pastes each downloaded machine (`.rdk/downloads`, or the folder `RDK_MACHINES`), lets it run, uses its levers and buttons, and
 /// compares the game with the simulator. `RDK_ONLY` keeps files whose path contains it; `RDK_SHRINK`
 /// shrinks disagreements into corpus cases. `RDK_RECORDS` is a folder, best given in full, to keep the
 /// runs of the game in wherever the sides do not simply agree; `judge_recorded_machines` judges them
@@ -264,7 +264,8 @@ fn compare_real_machines() {
     let shrinking = std::env::var("RDK_SHRINK").is_ok();
     let records = std::env::var_os("RDK_RECORDS").map(std::path::PathBuf::from);
     let spread_runs = std::env::var("RDK_RUNS").map_or(40, |v| v.parse().expect("RDK_RUNS, a number"));
-    let root = home().join(".rdk").join("downloads");
+    let root = std::env::var_os("RDK_MACHINES").map(std::path::PathBuf::from);
+    let root = root.unwrap_or_else(|| home().join(".rdk").join("downloads"));
     let wanted = |p: &std::path::PathBuf| only.split(',').any(|o| p.to_string_lossy().contains(o));
     let files: Vec<_> = schematics(&root).into_iter().filter(wanted).collect();
     let mut server = server();
