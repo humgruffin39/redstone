@@ -1,6 +1,6 @@
 use super::act::name;
 use super::blueprint::{make_folder, may_write, open, whole};
-use super::{Tool, integer, object, parse, string};
+use super::{Tool, integer, object, parse, seconds, string};
 use crate::app::{App, Bench};
 use crate::show;
 use anyhow::{Context, Result, bail};
@@ -35,6 +35,7 @@ fn schema() -> Value {
     object(
         &["action"],
         json!({
+            "seconds": seconds(),
             "action": { "type": "string", "enum": ["compare", "causes", "time", "upgrade", "status", "stop"] },
             "world": string("for compare, causes and time: the world's name"),
             "margin": integer("how far around the machine to watch; 4 by default, 1 for time"),

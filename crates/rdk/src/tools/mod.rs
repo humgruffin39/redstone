@@ -28,6 +28,14 @@ pub struct Tool {
 pub const ALL: &[Tool] =
     &[world::TOOL, blueprint::TOOL, act::TOOL, look::TOOL, trace::TOOL, test::TOOL, cost::TOOL, real::TOOL];
 
+/// The tools whose calls may take long and so take `seconds`.
+pub const LONG: &[&str] = &["blueprint", "act", "test", "cost", "real"];
+
+/// How long a call of one of [`LONG`] may take; [`App::call`](crate::app::App::call) heeds it.
+fn seconds() -> Value {
+    json!({ "type": "integer", "minimum": 1, "description": "stop after so long and tell what there is by then; 300 by default, 900 for `real`" })
+}
+
 pub const INSTRUCTIONS: &str = "\
 RDK designs, runs and checks Minecraft Java 26.3 redstone machines. A world is simulated by a port of \
 the game's own code, tick by tick; the real game can repeat it as the last check.

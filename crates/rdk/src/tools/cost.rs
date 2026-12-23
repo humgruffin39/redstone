@@ -1,5 +1,5 @@
 use super::act::{Step, name, read};
-use super::{Tool, area, integer, object, parse, string};
+use super::{Tool, area, integer, object, parse, seconds, string};
 use crate::app::App;
 use anyhow::{Context, Result};
 use rdk_bench::Done;
@@ -29,6 +29,7 @@ fn schema() -> Value {
     object(
         &["world"],
         json!({
+            "seconds": seconds(),
             "world": string("the world's name"),
             "with": string("a second world to compare with"),
             "do": { "type": "array", "items": { "type": "object" }, "description": "what to do before: the same list as `ops` of the tool `act`" },

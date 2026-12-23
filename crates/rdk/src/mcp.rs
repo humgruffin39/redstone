@@ -7,7 +7,7 @@ use crate::app::App;
 use crate::tools;
 use anyhow::Result;
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -31,6 +31,28 @@ struct Requests {
     waiting: HashSet<String>,
     cancelled: HashSet<String>,
     running: Option<String>,
+    /// Of those that want to be told how they go on: the token to name, and how far they were.
+    tokens: HashMap<String, (Value, f64)>,
+}
+
+/// How long a call may take unless it says so itself. Clients give up on one after some time, and
+/// Claude Code sends nothing when it does, so the next call would wait for this one.
+const LIMIT: Duration = Duration::from_secs(300);
+/// How often a client is told how a call goes on, at which Claude Code goes on waiting.
+const EVERY: Duration = Duration::from_secs(5);
+
+/// Tells whoever asked for `id` how it goes on.
+fn beat(requests: &Mutex<Requests>, id: &str, done: u64, all: u64, message: &str) {
+    let mut r = requests.lock().expect("requests");
+    let Some((token, last)) = r.tokens.get_mut(id) else { return };
+    // Every number has to be greater than the one before.
+    *last = if done as f64 > *last { done as f64 } else { *last + 0.001 };
+    let mut params = json!({ "progressToken": token, "progress": *last, "message": message });
+    if all as f64 >= *last {
+        params["total"] = all.into();
+    }
+    // Still locked, so that nothing is told of a request once it is answered.
+    write(&json!({ "jsonrpc": "2.0", "method": "notifications/progress", "params": params }));
 }
 
 /// The most characters of an answer: clients cut longer ones, or put them where they are not read.
@@ -50,6 +72,24 @@ fn fault(code: i64, message: impl Into<String>) -> Fault {
 pub fn serve(mut app: App) -> Result<()> {
     let requests = Arc::new(Mutex::new(Requests::default()));
     let (send, receive) = mpsc::channel::<Result<Value, (Value, Fault)>>();
+    (app.limit, app.every) = (Some(LIMIT), Some(EVERY));
+    let telling = requests.clone();
+    app.tell = Arc::new(move |done, all, message| {
+        let running = telling.lock().expect("requests").running.clone();
+        if let Some(id) = running {
+            beat(&telling, &id, done, all, message);
+        }
+    });
+    let queue = requests.clone();
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(EVERY);
+            let waiting: Vec<String> = queue.lock().expect("requests").waiting.iter().cloned().collect();
+            for id in waiting {
+                beat(&queue, &id, 0, 0, "waits for the call before it");
+            }
+        }
+    });
     let (theirs, stop) = (requests.clone(), app.stop.clone());
     // Reading goes on while a tool runs, so that it can be cancelled.
     std::thread::spawn(move || {
@@ -128,6 +168,7 @@ fn read(send: mpsc::Sender<Result<Value, (Value, Fault)>>, requests: &Mutex<Requ
         match (message.get("id"), message["method"].as_str()) {
             (None, Some("notifications/cancelled")) => {
                 let id = message["params"]["requestId"].to_string();
+                r.tokens.remove(&id);
                 if r.running.as_ref() == Some(&id) {
                     r.cancelled.insert(id);
                     stop.store(true, Ordering::Relaxed);
@@ -137,6 +178,10 @@ fn read(send: mpsc::Sender<Result<Value, (Value, Fault)>>, requests: &Mutex<Requ
             }
             (Some(id), Some(_)) => {
                 r.waiting.insert(id.to_string());
+                let token = &message["params"]["_meta"]["progressToken"];
+                if !token.is_null() {
+                    r.tokens.insert(id.to_string(), (token.clone(), 0.0));
+                }
                 drop(r);
                 if send.send(Ok(message)).is_err() {
                     return;
@@ -167,7 +212,10 @@ fn begin(requests: &Mutex<Requests>, id: &Value) -> bool {
 fn finish(requests: &Mutex<Requests>, stop: &AtomicBool) -> bool {
     let mut r = requests.lock().expect("requests");
     stop.store(false, Ordering::Relaxed);
-    r.running.take().is_some_and(|id| r.cancelled.remove(&id))
+    r.running.take().is_some_and(|id| {
+        r.tokens.remove(&id);
+        r.cancelled.remove(&id)
+    })
 }
 
 fn write(message: &Value) {
@@ -284,21 +332,9 @@ fn call(app: &mut App, params: &Value) -> Result<Value, Fault> {
         Value::Null => json!({}),
         a => a.clone(),
     };
-    app.progress = match params["_meta"]["progressToken"].clone() {
-        Value::Null => Box::new(|_| {}),
-        token => {
-            let mut n = 0;
-            Box::new(move |m| {
-                n += 1;
-                let params = json!({ "progressToken": token, "progress": n, "message": m });
-                write(&json!({ "jsonrpc": "2.0", "method": "notifications/progress", "params": params }));
-            })
-        }
-    };
     let (text, failed) = match app.call(name, args) {
         Ok(text) => (text, false),
         Err(e) => (format!("{e:#}"), true),
     };
-    app.progress = Box::new(|_| {});
     Ok(json!({ "content": [{ "type": "text", "text": shortened(text) }], "isError": failed }))
 }

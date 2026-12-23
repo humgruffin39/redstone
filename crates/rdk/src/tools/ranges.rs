@@ -20,6 +20,8 @@ pub struct Row {
     pub good: bool,
     /// Whether what is asked held before anything was done.
     pub held: bool,
+    /// Whether the time was up before it came to an end.
+    pub undone: bool,
     pub lines: Vec<String>,
     /// What is told of the first of several like it only.
     pub detail: Vec<String>,
@@ -27,6 +29,9 @@ pub struct Row {
 
 impl Row {
     pub fn word(&self) -> &'static str {
+        if self.undone {
+            return "NOT RUN";
+        }
         match (self.good, self.held) {
             (false, _) => "FAIL",
             (true, true) => "HELD",
@@ -40,10 +45,10 @@ pub fn grouped(axes: &[Axis], rows: &[Row]) -> Vec<String> {
     let blank = |r: &Row| r.lines.iter().map(|l| pieces(l).0.join("#")).collect::<Vec<_>>().join("\n");
     let exact: std::collections::BTreeSet<&[String]> = rows.iter().filter(|r| r.good).map(|r| &r.lines[..]).collect();
     let fine = exact.len() <= MOST_ALIKE;
-    let mut groups: BTreeMap<(bool, bool, String), Vec<usize>> = BTreeMap::new();
+    let mut groups: BTreeMap<(bool, bool, bool, String), Vec<usize>> = BTreeMap::new();
     for (i, r) in rows.iter().enumerate() {
         let key = if r.good && fine { r.lines.join("\n") } else { blank(r) };
-        groups.entry((r.good, r.held, key)).or_default().push(i);
+        groups.entry((r.undone, r.good, r.held, key)).or_default().push(i);
     }
     let mut groups: Vec<Vec<usize>> = groups.into_values().collect();
     groups.sort_by_key(|g| g[0]);

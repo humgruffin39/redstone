@@ -1,12 +1,14 @@
 use super::world::notes;
-use super::{Tool, integer, object, ops, parse, string};
-use crate::app::{App, Bench};
+use super::{Tool, integer, object, ops, parse, seconds, string};
+use crate::app::{App, Bench, Work};
 use crate::show;
 use anyhow::{Context, Result, anyhow, bail};
 use rdk_bench::Op;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
 
 pub const TOOL: Tool = Tool {
     name: "act",
@@ -43,6 +45,7 @@ fn schema() -> Value {
         json!({
             "world": string("the world's name"),
             "ops": ops(),
+            "seconds": seconds(),
             "changes": integer("how many of the block changes to show, the first ones; 20 by default, 0 for none")
         }),
     )
@@ -404,17 +407,21 @@ pub fn name(op: &Op) -> String {
 fn run(app: &mut App, args: Value) -> Result<String> {
     let a: Args = parse(args)?;
     let ops = read(a.ops)?;
+    let (late, work, begun) = (app.late.clone(), app.work.clone(), Instant::now());
+    work.all_steps.store(ops.len() as u64, Ordering::Relaxed);
     let b = app.bench(&a.world)?;
     let (start, first) = (b.tick(), b.log.end());
     let elsewhere: Vec<usize> = b.others.iter().map(|o| o.log.end()).collect();
     let (mut told, mut failed) = (Told::default(), 0);
     let mut end = Ok(());
+    let mut stopped = None;
     // What a drawing or a fill itself sets is known already and would crowd out the rest.
     let mut drawn = Vec::new();
     for (i, step) in ops.iter().enumerate() {
         let op = &step.op;
-        let from = b.log.end();
+        let (from, tick) = (b.log.end(), b.tick());
         let done = b.run(op);
+        work.steps.store(i as u64 + 1, Ordering::Relaxed);
         if matches!(op, Op::Build { .. } | Op::Fill { .. }) {
             drawn.push(from..b.log.end());
         }
@@ -429,6 +436,21 @@ fn run(app: &mut App, args: Value) -> Result<String> {
                     said = format!("after {} ticks: {said}", done.ticks);
                 }
                 told.add(step, said, done.failed);
+            }
+            Err(_) if late.load(Ordering::Relaxed) => {
+                let (took, left) = (begun.elapsed(), ops.len() - i);
+                let more = Work::guess(took, i as f64, left as f64, Duration::ZERO)
+                    .map_or(String::new(), |t| format!(" ({t} at this pace)"));
+                stopped = Some(format!(
+                    "STOPPED after {} s, NOT all done: {i} of {} steps are, and {} ticks of ops[{}] ({}) ran. The world stays there. Go on \
+                     with what is left{more}, or give more `seconds`",
+                    took.as_secs(),
+                    ops.len(),
+                    b.tick() - tick,
+                    step.told(),
+                    name(op),
+                ));
+                break;
             }
             Err(e) => {
                 end = Err(e).with_context(|| {
@@ -448,6 +470,7 @@ fn run(app: &mut App, args: Value) -> Result<String> {
         after += &format!("\n{} block changes in {}; `world` `enter` goes there", o.log.end() - from, o.dimension.id());
     }
     match end {
+        Ok(()) if stopped.is_some() => Ok(format!("{}\n{after}", stopped.unwrap_or_default())),
         Ok(()) => {
             let head =
                 if failed == 0 { format!("{} done", ops.len()) } else { format!("{failed} of {} FAILED", ops.len()) };

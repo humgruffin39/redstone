@@ -1,4 +1,4 @@
-use super::{Tool, area, axis, boolean, integer, object, parse, pos, string};
+use super::{Tool, area, axis, boolean, integer, object, parse, pos, seconds, string};
 use crate::app::App;
 use crate::show;
 use anyhow::{Context, Result, bail};
@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 pub const TOOL: Tool = Tool {
     name: "blueprint",
@@ -36,6 +37,7 @@ fn schema() -> Value {
     object(
         &["action"],
         json!({
+            "seconds": seconds(),
             "action": { "type": "string", "enum": ["info", "load", "save", "compare", "draw", "build"] },
             "path": string("the file, best as an absolute path; for info also a folder"),
             "world": string("the world's name; for compare, draw and build, in place of a file"),
@@ -216,7 +218,7 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             if blocks > MOST_BUILT {
                 bail!("that has {blocks} blocks, and {MOST_BUILT} is the most that is tried: build it part by part");
             }
-            build(&app.data()?, &design, a.order, a.offset.unwrap_or(0), a.limit.unwrap_or(100))
+            build(&app.data()?, &design, a.order, a.offset.unwrap_or(0), a.limit.unwrap_or(100), app.stop.clone())
         }
         Action::Draw => {
             let to = rdk_real::expand(a.to.as_deref().context("`to` names the picture to write")?);
@@ -290,8 +292,15 @@ fn world_volume(app: &mut App, world: &str, area: Area) -> Result<Volume> {
 const MOST_BUILT: usize = 5000;
 
 /// Builds a design by hand in a new world and tells the steps and what became of it.
-fn build(data: &Arc<GameData>, design: &Volume, order: Order, offset: usize, most: usize) -> Result<String> {
-    let opts = build::Options::default();
+fn build(
+    data: &Arc<GameData>,
+    design: &Volume,
+    order: Order,
+    offset: usize,
+    most: usize,
+    stop: Arc<AtomicBool>,
+) -> Result<String> {
+    let opts = build::Options { stop: Some(stop), ..build::Options::default() };
     let (steps, done) = match order {
         Order::Find => {
             let plan = build::plan(data, design, &opts)?;

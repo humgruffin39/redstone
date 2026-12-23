@@ -881,6 +881,155 @@ fn a_cancelled_call_stops_and_is_not_answered() {
     c.end();
 }
 
+/// A clock in a world `w`, so that ticks have work to do.
+fn clock(c: &mut Client) {
+    c.good("world", json!({ "action": "create", "world": "w" }));
+    let ops = json!([{ "do": "set", "at": [0, 64, 0], "state": "observer[facing=east]" },
+                     { "do": "set", "at": [1, 64, 0], "state": "observer[facing=west]" }]);
+    c.good("act", json!({ "world": "w", "ops": ops }));
+}
+
+fn cancel(c: &mut Client, id: u64) {
+    c.write(
+        &json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": id } }).to_string(),
+    );
+}
+
+/// Whatever a call is at, it ends soon after it is cancelled.
+#[test]
+fn a_cancelled_call_stops_wherever_it_is() {
+    let mut c = Client::start(true);
+    clock(&mut c);
+    let never = json!({ "at": [0, 70, 0], "is": "stone" });
+    let tick = json!({ "do": "tick", "n": 2_000_000_000 });
+    let until = json!({ "do": "until", "check": never, "max": 2_000_000_000 });
+    let commands = json!({ "do": "repeat", "times": 190_000, "ops": [{ "do": "command", "cmd": "setblock 5 64 5 stone" }] });
+    let presses = json!({ "do": "repeat", "times": 90_000, "ops": [{ "do": "tick", "n": 1000 }, { "do": "command", "cmd": "time query gametime" }] });
+    let act = |op: &Value| ("act", json!({ "world": "w", "ops": [op] }));
+    let test = |op: &Value, more: Value| {
+        let mut a = json!({ "world": "w", "cases": [{ "name": "a", "with": { "k": { "from": 1, "to": 200 } }, "do": [{ "do": "tick", "n": "$k" }, op],
+            "expect": [{ "check": never }] }] });
+        more.as_object().unwrap().iter().for_each(|(k, v)| a[k] = v.clone());
+        ("test", a)
+    };
+    c.good("world", json!({ "action": "create", "world": "still" }));
+    c.good("act", json!({ "world": "still", "ops": machine() }));
+    let varied = json!({ "world": "still", "vary": 2000, "cases": [{ "name": "a", "do": [{ "do": "tick", "n": 3000 }], "expect": [{ "check": { "at": [0, 64, 0], "is": "stone" } }] }] });
+    let calls = [
+        act(&tick),
+        act(&until),
+        act(&commands),
+        act(&presses),
+        test(&tick, json!({})),
+        test(&until, json!({})),
+        test(&presses, json!({})),
+        // A world is copied for each of many short cases.
+        ("test", json!({ "world": "w", "cases": [{ "name": "a", "with": { "k": { "from": 1, "to": 20_000 } }, "do": [{ "do": "tick", "n": "$k" }],
+            "expect": [{ "check": never }] }] })),
+        ("test", varied),
+    ];
+    for (tool, arguments) in calls {
+        let what = arguments.to_string();
+        let id = c.send("tools/call", json!({ "name": tool, "arguments": arguments }));
+        std::thread::sleep(Duration::from_millis(400));
+        cancel(&mut c, id);
+        let begun = std::time::Instant::now();
+        c.good("world", json!({ "action": "list" }));
+        let took = begun.elapsed();
+        println!("{took:?} {}", &what[..what.len().min(150)]);
+        // It is a matter of milliseconds, but for a machine that is busy.
+        assert!(took < Duration::from_secs(3), "{took:?} {what}");
+    }
+    c.end();
+}
+
+/// A client that hears nothing for long gives up, and the calls after it wait for nobody.
+#[test]
+fn a_long_call_tells_how_it_goes_on() {
+    let mut c = Client::start(true);
+    clock(&mut c);
+    let ops = json!([{ "do": "repeat", "times": 90_000, "ops": [{ "do": "tick", "n": 100 }] }]);
+    let long = json!({ "name": "act", "_meta": { "progressToken": "long" }, "arguments": { "world": "w", "ops": ops } });
+    let first = c.send("tools/call", long);
+    let second = c.send("tools/call", json!({ "name": "world", "_meta": { "progressToken": 7 }, "arguments": { "action": "list" } }));
+    let mut told: Vec<Value> = Vec::new();
+    while !["long".into(), json!(7)].iter().all(|t| told.iter().filter(|p| p["progressToken"] == *t).count() > 1) {
+        let m = c.read();
+        assert_eq!(m["method"], "notifications/progress", "{m}");
+        told.push(m["params"].clone());
+    }
+    for token in ["long".into(), json!(7)] {
+        let mine: Vec<f64> = told.iter().filter(|p| p["progressToken"] == token).map(|p| p["progress"].as_f64().unwrap()).collect();
+        assert!(mine.windows(2).all(|w| w[0] < w[1]), "{told:?}");
+    }
+    let act = told.iter().rfind(|p| p["progressToken"] == "long").unwrap();
+    assert_eq!(act["total"], 90_000);
+    has(act["message"].as_str().unwrap(), &[" of 90000 steps, "]);
+    cancel(&mut c, first);
+    // One more may have been on its way.
+    let answer = loop {
+        let m = c.read();
+        if m["id"] == second {
+            break m;
+        }
+        assert_eq!(m["method"], "notifications/progress", "{m}");
+    };
+    has(answer["result"]["content"][0]["text"].as_str().unwrap(), &["w"]);
+    c.end();
+}
+
+#[test]
+fn a_call_ends_when_its_time_is_up_and_tells_what_is_left() {
+    let mut c = Client::start(true);
+    clock(&mut c);
+    let ops = json!([{ "do": "tick", "n": 7 }, { "do": "tick", "n": 2_000_000_000 }, { "do": "set", "at": [9, 64, 9], "state": "stone" }]);
+    let told = c.good("act", json!({ "world": "w", "seconds": 1, "changes": 0, "ops": ops }));
+    has(&told, &["STOPPED after 1 s, NOT all done: 1 of 3 steps are, and ", " ticks of ops[1] (tick 2000000000) ran", "\ntick 0 -> "]);
+    // The world is fit for use where it stopped.
+    has(&c.good("act", json!({ "world": "w", "ops": [{ "do": "tick", "n": 2 }] })), &["1 done"]);
+    let case = |ops: Value| json!({ "name": "runs", "with": { "k": [1, 2, 3, 2_000_000_000] }, "do": ops,
+        "expect": [{ "check": { "at": [0, 64, 0], "is": "observer" } }] });
+    let other = json!({ "name": "short", "expect": [{ "check": { "at": [0, 64, 0], "is": "observer" } }] });
+    let told = c.good("test", json!({ "world": "w", "seconds": 2, "cases": [case(json!([{ "do": "tick", "n": "$k" }])), other] }));
+    has(&told, &[
+        "STOPPED after 2 s, so this is NOT the whole answer: 1 of 5 cases are NOT RUN and would take about ",
+        " more or longer; ask for those again, or give more `seconds`\n4 of 4 cases pass",
+        "\nNOT RUN runs: 3 of 3, 1 NOT RUN\n",
+        "  NOT RUN k=2000000000",
+        "\nPASS short",
+    ]);
+    let presses = json!([{ "do": "tick", "n": "$k" }, { "do": "repeat", "times": 45, "ops": [{ "do": "tick", "n": 2_000_000_000 }] }]);
+    let told = c.good("test", json!({ "world": "w", "seconds": 1, "cases": [case(presses)] }));
+    has(&told, &["0 of 0 cases pass", "\nNOT RUN runs: 0 of 0, 4 NOT RUN", "a `repeat` in `do` goes on one thread, here 45 rounds"]);
+    c.good("world", json!({ "action": "create", "world": "still" }));
+    c.good("act", json!({ "world": "still", "ops": machine() }));
+    let varied = json!({ "world": "still", "seconds": 3, "vary": 2000, "cases": [{ "name": "a", "do": [{ "do": "tick", "n": 100_000 }],
+        "expect": [{ "check": { "at": [0, 64, 0], "is": "stone" } }] }] });
+    has(&c.good("test", varied), &["STOPPED after 3 s, so this is NOT the whole answer: not every way of `vary` was tried", " NOT RUN"]);
+    has(&c.bad("cost", json!({ "world": "w", "seconds": 1, "ticks": 2_000_000_000 })), &["STOPPED after 1 s without a result"]);
+    has(&c.bad("act", json!({ "world": "w", "seconds": 0, "ops": [] })), &["`seconds` is from 1 to"]);
+    has(&c.bad("look", json!({ "world": "w", "seconds": 5 })), &["the arguments do not fit"]);
+    c.end();
+}
+
+/// Cases tried side by side are told in the order they were asked for, as if one after the other.
+#[test]
+fn cases_that_are_varied_side_by_side_are_told_in_order() {
+    let mut c = Client::start(true);
+    c.good("world", json!({ "action": "create", "world": "w" }));
+    c.good("act", json!({ "world": "w", "ops": machine() }));
+    let case = |name: &str, n: i32| json!({ "name": name, "do": [{ "do": "use", "at": [0, 65, 0] }, { "do": "tick", "n": n }],
+        "expect": [{ "check": { "at": [4, 65, 0], "is": LIT }, "within": 10 }] });
+    let one = |v: Value| json!({ "world": "w", "vary": 30, "cases": v });
+    let names = ["d", "c", "b", "a"];
+    let all: Vec<Value> = names.iter().zip([9, 0, 30, 3]).map(|(n, t)| case(n, t)).collect();
+    let together = c.good("test", one(all.clone().into()));
+    let apart: Vec<String> = all.into_iter().map(|v| c.good("test", one(json!([v])))).collect();
+    let apart: Vec<&str> = apart.iter().map(|t| t.split_once('\n').unwrap().1).collect();
+    assert_eq!(together.split_once('\n').unwrap().1, apart.join("\n"));
+    c.end();
+}
+
 /// Two chunks from a forced one blocks can be placed and used, but a repeater does not run.
 #[test]
 fn a_world_may_leave_chunks_unloaded() {

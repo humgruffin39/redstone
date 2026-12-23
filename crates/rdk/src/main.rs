@@ -73,7 +73,7 @@ fn start() -> Result<()> {
 }
 
 fn run(app: &mut App, calls: Vec<(String, Value)>) -> Result<()> {
-    app.progress = Box::new(|m| eprintln!("{m}"));
+    app.tell = std::sync::Arc::new(|_, _, m| eprintln!("{m}"));
     for (tool, args) in calls {
         println!("{}", app.call(&tool, args).with_context(|| tool)?);
     }
