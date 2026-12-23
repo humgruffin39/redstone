@@ -92,8 +92,11 @@ mod tests {
             std::process::Command::new(exe).arg("--list").stdout(std::process::Stdio::null()).spawn().unwrap();
         let before = Load::now(&idle).unwrap();
         let from = std::time::Instant::now();
-        while from.elapsed().as_millis() < 300 {}
-        let after = Load::now(&idle).unwrap();
+        // On a busy computer this thread gets little of a processor at first.
+        let mut after = before;
+        while after.ours - before.ours <= 1_500_000 && from.elapsed().as_secs() < 60 {
+            after = Load::now(&idle).unwrap();
+        }
         idle.wait().unwrap();
         assert!(after.ours - before.ours > 1_500_000, "{before:?} {after:?}");
         assert!((0.0..=1.0).contains(&after.others_since(before).unwrap()), "{before:?} {after:?}");
