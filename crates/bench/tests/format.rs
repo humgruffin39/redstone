@@ -117,8 +117,8 @@ fn a_block_that_only_held_dust_goes_with_it() {
 
 #[test]
 fn dear_supports_become_the_common_block() {
-    let v = design(&[((2, 0, 1), "iron_block"), ((3, 0, 1), "diamond_block")]);
-    assert_eq!(changes(&v), [((2, 0, 1), "stone".to_string()), ((3, 0, 1), "stone".to_string())]);
+    let v = design(&[((2, 0, 1), "iron_block"), ((1, 0, 1), "diamond_block")]);
+    assert_eq!(changes(&v), [((1, 0, 1), "stone".to_string()), ((2, 0, 1), "stone".to_string())]);
 }
 
 #[test]
@@ -126,6 +126,7 @@ fn dear_blocks_that_mean_something_stay() {
     // On show, sounding under a note block, and below a beacon.
     for blocks in [
         &[((2, 0, 1), "iron_block"), ((5, 1, 5), "iron_block")][..],
+        &[((2, 0, 1), "iron_block"), ((5, 1, 5), "iron_block"), ((5, 1, 4), "stone_slab")],
         &[((2, 0, 1), "gold_block"), ((2, 1, 1), "note_block")],
         &[((2, 0, 1), "iron_block"), ((8, 1, 3), "beacon")],
         // The game does something else with these: it gives power, and it slides.

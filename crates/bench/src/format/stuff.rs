@@ -1,6 +1,6 @@
 //! Dear blocks that a cheap one can stand in for, and hidden ones of many kinds.
 
-use super::{Unit, deaf};
+use super::Unit;
 use crate::lint::{Machine, runs::Runs};
 use rdk_core::data::{GameData, StateId, Support, flags};
 use rdk_core::{BlockState, Dir, Pos};
@@ -38,6 +38,23 @@ const CHEAP: &[&str] = &[
     "polished_deepslate",
     "tuff",
     "polished_tuff",
+];
+
+/// What needs a block to stand on, to give power to or to take it from.
+const PARTS: &[Kind] = &[
+    Kind::Wire,
+    Kind::Repeater,
+    Kind::Comparator,
+    Kind::RedstoneTorch,
+    Kind::RedstoneWallTorch,
+    Kind::Lever,
+    Kind::Button,
+    Kind::PressurePlate,
+    Kind::Observer,
+    Kind::Piston,
+    Kind::PoweredRail,
+    Kind::DetectorRail,
+    Kind::Rail,
 ];
 
 /// Tags that change what the game does with a block that stands there.
@@ -165,8 +182,10 @@ pub fn find(m: &Machine, runs: &Runs) -> Vec<Unit> {
         if !alike(m.data, old, new, &asks) {
             continue;
         }
-        // It works for the machine if a part of it is right beside.
-        let works = |p: &Pos| !moved.contains(p) && Dir::ALL.iter().any(|d| !deaf(m.data, sim, p.offset(*d) + o));
+        // One that is on show works for the machine if a part of it is right beside; other full blocks,
+        // stairs, chests and the like are beside walls and patterns too.
+        let part = |p: Pos| PARTS.contains(&sim.kind(sim.get(p + o)));
+        let works = |p: &Pos| !moved.contains(p) && Dir::ALL.iter().any(|d| part(p.offset(*d)));
         let plain = DEAR.contains(&name) && places.iter().filter(|p| shown.contains(p)).all(works);
         // The note above it would sound otherwise.
         let sings = |p: &Pos| {
