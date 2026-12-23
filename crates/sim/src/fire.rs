@@ -254,43 +254,32 @@ impl Sim {
         }
     }
 
-    /// The flint and steel `OptionalDispenseItemBehavior`: lights fire, a campfire or candle, or
-    /// TNT in front, and wears the flint and steel by one when it does.
-    pub(crate) fn dispense_flint(&mut self, pos: Pos, facing: Dir, st: Stack) -> Option<Stack> {
+    /// `IgniteDispenseBehavior`: lights a sulfur cube with an explosive block, fire, a campfire or
+    /// candle, or TNT in front, and wears the flint and steel by one. Returns whether it did.
+    pub(crate) fn dispense_flint(&mut self, pos: Pos, facing: Dir, st: &mut Stack) -> bool {
         let front = pos.offset(facing);
         let s = self.get(front);
-        // `FlintAndSteelDispenseItemBehavior.tryIgniteExplosiveEntities`: a sulfur cube with an
-        // explosive block comes first.
         let done = if self.light_sulfur_cube_in(front) {
             true
         } else if self.fire_can_be_placed(front, facing.is_horizontal()) {
-            match self.fire_state(front) {
-                Some(f) => self.set_block(front, f, flag::ALL),
-                None => false,
-            };
+            if let Some(f) = self.fire_state(front) {
+                self.set_block(front, f, flag::ALL);
+            }
             self.game_event_at(GameEvent::BlockPlace, front, Context::default());
             true
         } else if self.can_light(s) {
             self.set_block(front, self.p.data.with(s, "lit", "true"), flag::ALL);
             self.game_event_at(GameEvent::BlockChange, front, Context::default());
             true
-        } else if self.p.kind(s) == crate::blocks::Kind::Tnt {
-            if self.prime_tnt(front, None) {
-                self.remove_block(front, false);
-                true
-            } else {
-                false
-            }
-        } else {
-            // `setSuccess(true)` stands where there is nothing to light: the item wears all the same.
+        } else if self.p.kind(s) == crate::blocks::Kind::Tnt && self.prime_tnt(front, None) {
+            self.remove_block(front, false);
             true
+        } else {
+            false
         };
-        if done { self.wear(pos, st) } else { Some(st) }
-    }
-
-    /// `ItemStack.hurtAndBreak` by one: the damage goes up, and the item breaks at its most.
-    fn wear(&mut self, pos: Pos, mut st: Stack) -> Option<Stack> {
-        self.hurt_and_break_unowned(&mut st, 1, pos);
-        (st.count > 0).then_some(st)
+        if done {
+            self.hurt_and_break_unowned(st, 1, pos);
+        }
+        done
     }
 }

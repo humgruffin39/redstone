@@ -1190,7 +1190,7 @@ impl Sim {
         }
         // `BlockPlaceContext.getClickedPos`.
         let click = self.use_click(pos, face, hit, facing);
-        let probe = Ctx { click, pos, replace_clicked: true, item: held.item.clone() };
+        let probe = Ctx { click, pos, replace_clicked: true, item: held.item.clone(), directional: None };
         let replace = self.replaceable_by(self.get(pos), &probe);
         let block = if replace { pos } else { pos.offset(face) };
         let at = [block.x as f64 + 0.5, hit[1], block.z as f64 + 0.5];

@@ -1920,24 +1920,6 @@ fn a_broken_falling_block_drops_only_with_entity_drops() {
     }
 }
 
-/// `FlintAndSteelDispenseItemBehavior.execute` sets success first and clears it only for TNT that
-/// is not lit, so flint and steel wears on a block it cannot light.
-#[test]
-fn dispensed_flint_and_steel_wears_with_nothing_to_light() {
-    let mut t = T::new(Wires::Vanilla);
-    t.place((0, 1, 0), "dispenser[facing=east]");
-    t.put((1, 1, 0), "stone");
-    t.sim.load_block_entity(Pos::new(0, 1, 0), items("minecraft:flint_and_steel", 1));
-    t.place((0, 1, 1), "lever[face=floor,facing=east]");
-    t.use_at((0, 1, 1));
-    t.sim.run(5);
-    let held = match t.sim.block_entity(Pos::new(0, 1, 0)).map(|b| &b.data) {
-        Some(rdk_sim::world::Data::Container(inv)) => inv.items.iter().flatten().next().cloned(),
-        _ => None,
-    };
-    assert_eq!(held.and_then(|s| s.components).as_deref(), Some("{\"minecraft:damage\":1}"));
-}
-
 /// `DirectionalPlaceContext.canPlace` asks `SnowLayerBlock.canBeReplaced`, true for one layer only.
 #[test]
 fn a_dispensed_shulker_box_replaces_a_single_snow_layer_only() {

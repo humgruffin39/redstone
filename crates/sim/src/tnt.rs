@@ -60,21 +60,16 @@ impl Sim {
         self.chance(pos, "TNT lit by an explosion has a fuse drawn by chance");
     }
 
-    /// The TNT `OptionalDispenseItemBehavior`: primed TNT appears in front, unless the game rule
-    /// forbids it. Returns what stays in the slot.
-    pub(crate) fn dispense_tnt(&mut self, front: Pos, st: Stack) -> Option<Stack> {
+    /// `SpawnTNTDispenseBehavior`: primed TNT appears in front, unless the game rule forbids it.
+    /// Returns whether it did.
+    pub(crate) fn dispense_tnt(&mut self, front: Pos, st: &mut Stack) -> bool {
         if !self.tnt_explodes() {
-            return Some(st);
-        }
-        // `SulfurCubeBlockDispenseItemBehavior.dispenseBlock` first offers it to a sulfur cube in
-        // front.
-        let mut st = st;
-        if self.dispense_into_sulfur_cube(front, &mut st) {
-            return Some(st);
+            return false;
         }
         self.spawn_tnt([front.x as f64 + 0.5, front.y as f64, front.z as f64 + 0.5], None);
         self.game_event_at(GameEvent::EntityPlace, front, Context::default());
-        Some(Stack { count: st.count - 1, ..st })
+        st.count -= 1;
+        true
     }
 
     /// `PrimedTnt.tick`.

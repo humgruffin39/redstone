@@ -8,7 +8,7 @@ use crate::blocks::{Kind, P};
 use crate::level::flag;
 use crate::load::Map;
 use crate::ticks::priority;
-use crate::vibration::{Context, GameEvent};
+use crate::vibration::{Context, GameEvent, Source};
 use crate::held::ItemUse;
 use crate::world::{Data, Stack};
 use rdk_core::data::StateId;
@@ -279,6 +279,11 @@ impl Sim {
     /// Puts a block a player's click chose, as `BlockItem.place` does after choosing: what the
     /// item does first, set with updates, then the block's `setPlacedBy`.
     pub(crate) fn place_state(&mut self, item_block: u32, pos: Pos, s: StateId, held: Option<&Stack>) -> Option<StateId> {
+        self.place_state_by(item_block, pos, s, held, Some(self.actor_source()))
+    }
+
+    /// The same for the player `by`, or for none.
+    pub(crate) fn place_state_by(&mut self, item_block: u32, pos: Pos, s: StateId, held: Option<&Stack>, by: Option<Source>) -> Option<StateId> {
         let item_base = self.p.default_of(item_block);
         // `PathBlock.getStateForPlacement` lifts entities out of the way when it turns to dirt.
         if self.p.info(item_base).declarer("getStateForPlacement") == Some("PathBlock") && self.block(s) != item_block {
@@ -318,7 +323,7 @@ impl Sim {
             }
             self.placed_notes(pos, placed);
         }
-        self.player_event(GameEvent::BlockPlace, pos, Some(placed));
+        self.game_event_at(GameEvent::BlockPlace, pos, Context::of(by, Some(placed)));
         Some(self.get(pos))
     }
 

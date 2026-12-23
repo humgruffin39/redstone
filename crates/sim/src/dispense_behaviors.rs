@@ -1,12 +1,11 @@
-//! The dispenser behaviours that act on what is in front, from `DispenseItemBehavior.bootstrap`
-//! and its classes: equipment onto an entity (`EquipmentDispenseItemBehavior`), spawn eggs
-//! (`SpawnEggItemBehavior`), armor stands, chests onto donkeys, mules and llamas, glowstone into
-//! a respawn anchor, shears (`ShearsDispenseItemBehavior`), a brush on an armadillo, honeycomb,
-//! a water bottle onto dirt, and blocks into a sulfur cube
-//! (`SulfurCubeBlockDispenseItemBehavior`). Also the parts the player's side shares: charging
-//! a respawn anchor and waxing with honeycomb.
+//! The dispenser behaviours that act on what is in front (`net.minecraft.core.dispenser`):
+//! equipment onto an entity, spawn eggs, armor stands, chests onto donkeys, mules and llamas,
+//! glowstone into a respawn anchor, shears, a brush on an armadillo, honeycomb, a water bottle onto
+//! dirt, and blocks into a sulfur cube. Also the parts the player's side shares: charging a respawn
+//! anchor and waxing with honeycomb.
 
 use crate::Sim;
+use crate::dispense::Dispensed;
 use crate::entity::{Aabb, EntityKind};
 use crate::level::flag;
 use crate::living::LivingOptions;
@@ -17,6 +16,7 @@ use crate::world::Stack;
 use rdk_core::data::StateId;
 use rdk_core::nbt::{Nbt, from_snbt, path};
 use rdk_core::{Dir, Pos};
+use serde_json::Value;
 
 /// `new AABB(pos)`: the block's cube.
 fn block_box(p: Pos) -> Aabb {
@@ -74,7 +74,7 @@ impl Sim {
 
     // Equipment.
 
-    /// `EquipmentDispenseItemBehavior.dispenseEquipment`: the first living entity in the block
+    /// `EquipDispenseBehavior`: the first living entity in the block
     /// in front that `canEquipWithDispenser` takes one of the item into its slot; a mob keeps it
     /// for sure and no longer despawns. Returns whether one did.
     pub(crate) fn dispense_equipment(&mut self, front: Pos, st: &mut Stack) -> bool {
@@ -92,9 +92,12 @@ impl Sim {
         true
     }
 
-    /// `SulfurCubeBlockDispenseItemBehavior.dispenseBlock`: the first sulfur cube in the block in
-    /// front that swallows one of the item. Returns whether one did.
+    /// `EquipSulfurCubeDispenseBehavior`: the first sulfur cube in the block in front that swallows
+    /// one of the item. Returns whether one did.
     pub(crate) fn dispense_into_sulfur_cube(&mut self, front: Pos, st: &mut Stack) -> bool {
+        if !self.held_tagged(Some(st), "minecraft:sulfur_cube_swallowable") {
+            return false;
+        }
         let found = self.entities_in(&block_box(front), |e| matches!(e.kind, EntityKind::Living(_)));
         for j in found {
             if self.living(j).id != "minecraft:sulfur_cube" {
@@ -110,11 +113,11 @@ impl Sim {
 
     // Mobs and entities.
 
-    /// `SpawnEggItemBehavior.execute`: the egg's mob appears in front (moved down onto what is
-    /// there unless the dispenser faces up), and an `entity_place` game event comes from the
-    /// dispenser. Returns what stays in the slot.
-    pub(crate) fn dispense_spawn_egg(&mut self, pos: Pos, facing: Dir, st: Stack) -> Option<Stack> {
-        let Some(type_id) = self.spawn_egg_type(&st) else { return Some(st) };
+    /// `SpawnMobDispenseBehavior`: the mob the stack's `entity_data` names appears in front (moved
+    /// down onto what is there unless the dispenser faces up), and an `entity_place` game event comes
+    /// from the dispenser. Returns whether it did.
+    pub(crate) fn dispense_spawn_egg(&mut self, pos: Pos, facing: Dir, st: &mut Stack) -> bool {
+        let Some(type_id) = self.stack_entity_type(st) else { return false };
         let front = pos.offset(facing);
         let made = self.spawn_mob_from_item(
             &type_id,
@@ -122,24 +125,22 @@ impl Sim {
             SpawnReason::Dispenser,
             facing != Dir::Up,
             false,
-            FromItem::Egg(&st),
+            FromItem::Egg(st),
         );
         if made.is_none() {
             self.note(front, format!("a spawn egg would make {type_id} here, which the simulator cannot summon"));
-            return Some(st);
+            return false;
         }
+        st.count -= 1;
         self.game_event_at(GameEvent::EntityPlace, pos, Context::default());
-        Some(Stack { count: st.count - 1, ..st })
+        true
     }
 
-    /// The armor stand behaviour: `EntityTypes.ARMOR_STAND.spawn` at the block in front, its yaw
-    /// drawn and then turned the way the dispenser faces. Returns what stays in the slot.
-    pub(crate) fn dispense_armor_stand(&mut self, pos: Pos, facing: Dir, st: Stack) -> Option<Stack> {
-        let front = pos.offset(facing);
+    /// `PlaceArmorStandDispenseBehavior`: `EntityTypes.ARMOR_STAND.spawn` at the block in front, its
+    /// yaw drawn and then turned the way the dispenser faces.
+    pub(crate) fn dispense_armor_stand(&mut self, front: Pos, facing: Dir, st: &mut Stack) {
         let at = [front.x as f64 + 0.5, front.y as f64, front.z as f64 + 0.5];
-        let Some(uid) = self.summon_living("minecraft:armor_stand", at, &LivingOptions::default()) else {
-            return Some(st);
-        };
+        let Some(uid) = self.summon_living("minecraft:armor_stand", at, &LivingOptions::default()) else { return };
         let i = self.index_of(uid).expect("the armor stand");
         // RANDOM: `snapTo`'s `Mth.wrapDegrees(level.getRandom().nextFloat() * 360.0F)`.
         let yaw = crate::minecart::wrap_degrees(self.random.next_float() * 360.0);
@@ -148,41 +149,44 @@ impl Sim {
         l.x_rot = 0.0;
         // The config: `setYRot(direction.toYRot())`, then the item's components.
         l.y_rot = to_y_rot(facing);
-        self.apply_stack_config(i, &st);
-        Some(Stack { count: st.count - 1, ..st })
+        self.apply_stack_config(i, st);
+        st.count -= 1;
     }
 
-    /// The chest behaviour: a tamed donkey, mule or llama without a chest in front takes one
-    /// (`getSlot(499).set`); else it is thrown. Returns what stays in the slot.
-    pub(crate) fn dispense_chest(&mut self, pos: Pos, facing: Dir, st: Stack) -> Option<Stack> {
-        let front = pos.offset(facing);
+    /// `EquipChestBehavior`: a tamed donkey, mule or llama without a chest in front takes one
+    /// (`getSlot(499).set`), which only a chest fits. Returns whether one did.
+    pub(crate) fn dispense_chest(&mut self, front: Pos, st: &mut Stack) -> bool {
+        if st.item != "minecraft:chest" {
+            return false;
+        }
         let found = self.entities_in(&block_box(front), |e| matches!(e.kind, EntityKind::Living(_)));
         for j in found {
             let Some((chest, tamed)) = self.chested_horse(j) else { continue };
-            if !self.is_alive(j) || chest {
-                continue;
-            }
-            if tamed {
+            if self.is_alive(j) && !chest && tamed {
                 let uid = self.entities[j].uid;
                 self.horse_set_chest(uid, true);
-                return Some(Stack { count: st.count - 1, ..st });
+                // RANDOM: the sound's pitch, `random.nextFloat() - random.nextFloat()`.
+                self.random.next_float();
+                self.random.next_float();
+                st.count -= 1;
+                return true;
             }
         }
-        self.dispense_thrown(pos, st)
+        false
     }
 
-    /// The shears behaviour: a full beehive in front gives its honeycomb, else the first entity
+    /// `ShearDispenseBehavior`: a full beehive in front gives its honeycomb, else the first entity
     /// there that is leashed or holds a leash has it cut, or one that is `Shearable` and ready is
-    /// sheared. The shears wear by one when they did something. Returns what stays in the slot.
-    pub(crate) fn dispense_shears(&mut self, pos: Pos, facing: Dir, mut st: Stack) -> Option<Stack> {
-        let front = pos.offset(facing);
-        if self.try_shear_beehive(front) || self.try_shear_entity(front, &st) {
-            self.hurt_and_break_unowned(&mut st, 1, pos);
+    /// sheared. The shears wear by one when they did something. Returns whether they did.
+    pub(crate) fn dispense_shears(&mut self, pos: Pos, front: Pos, st: &mut Stack) -> bool {
+        let done = self.try_shear_beehive(front) || self.try_shear_entity(front, st);
+        if done {
+            self.hurt_and_break_unowned(st, 1, pos);
         }
-        Some(st)
+        done
     }
 
-    /// `ShearsDispenseItemBehavior.tryShearBeehive`: from a hive with honey level 5, the
+    /// `ShearDispenseBehavior.tryShearBeehive`: from a hive with honey level 5, the
     /// `harvest/beehive` honeycomb pops out, the honey goes and the bees come out
     /// (`releaseBeesAndResetHoneyLevel`, `BEE_RELEASED`), with a `shear` game event.
     fn try_shear_beehive(&mut self, front: Pos) -> bool {
@@ -202,7 +206,7 @@ impl Sim {
         true
     }
 
-    /// `ShearsDispenseItemBehavior.tryShearEntity`.
+    /// `ShearDispenseBehavior.tryShearEntity`.
     fn try_shear_entity(&mut self, front: Pos, tool: &Stack) -> bool {
         let found = self.entities_in(&block_box(front), |_| true);
         for j in found {
@@ -223,57 +227,48 @@ impl Sim {
         false
     }
 
-    /// The brush behaviour: the first armadillo in front (not a spectator) that a brush takes a
-    /// scute off wears the brush by 16. Returns what stays in the slot.
-    pub(crate) fn dispense_brush(&mut self, pos: Pos, facing: Dir, mut st: Stack) -> Option<Stack> {
-        let front = pos.offset(facing);
-        let found = self.entities_in(&block_box(front), |e| matches!(e.kind, EntityKind::Living(_)));
+    /// `BrushArmadilloDispenseBehavior`: the first armadillo alive in front that a brush takes a scute
+    /// off wears the brush by 16. Returns whether one did.
+    pub(crate) fn dispense_brush(&mut self, pos: Pos, front: Pos, st: &mut Stack) -> bool {
+        let found = self.entities_in(&block_box(front), |e| matches!(&e.kind, EntityKind::Living(l) if l.id == "minecraft:armadillo"));
         for j in found {
-            if self.living(j).id != "minecraft:armadillo" || self.is_spectator(j) {
-                continue;
-            }
-            if self.armadillo_brush_off_scute(j) {
-                self.hurt_and_break_unowned(&mut st, 16, pos);
-                return Some(st);
+            if self.is_alive(j) && self.armadillo_brush_off_scute(j) {
+                self.hurt_and_break_unowned(st, 16, pos);
+                return true;
             }
         }
-        Some(st)
+        false
     }
 
     // Blocks.
 
-    /// The glowstone behaviour: a respawn anchor in front not fully charged takes one; a full
-    /// one takes none; anything else and it is thrown. Returns what stays in the slot.
-    pub(crate) fn dispense_glowstone(&mut self, pos: Pos, facing: Dir, st: Stack) -> Option<Stack> {
-        let front = pos.offset(facing);
+    /// `ChargeRespawnAnchorDispenseBehavior`: a respawn anchor in front takes one; a full one takes
+    /// none, and nothing else happens to the glowstone.
+    pub(crate) fn dispense_glowstone(&mut self, front: Pos, st: Stack) -> Dispensed {
         let s = self.get(front);
         if self.p.info(s).id != "minecraft:respawn_anchor" {
-            return self.dispense_thrown(pos, st);
+            return Dispensed::Failure;
         }
         if self.p.data.get(s, "charges") == Some("4") {
-            return Some(st);
+            return Dispensed::Stop;
         }
         self.respawn_anchor_charge(front, s, None);
-        Some(Stack { count: st.count - 1, ..st })
+        Dispensed::Success(Stack { count: st.count - 1, ..st })
     }
 
-    /// The honeycomb behaviour: a weathering copper block in front is waxed (with no game
-    /// event, unlike the player's); anything else and it is thrown. Returns what stays.
-    pub(crate) fn dispense_honeycomb(&mut self, pos: Pos, facing: Dir, st: Stack) -> Option<Stack> {
-        let front = pos.offset(facing);
-        let Some(waxed) = self.honeycomb_waxed(self.get(front)) else { return self.dispense_thrown(pos, st) };
-        self.set_block(front, waxed, flag::ALL);
-        Some(Stack { count: st.count - 1, ..st })
+    /// `TransformBlockDispenseBehavior`: the behaviour's `BlockTransformer` on the side of the block in
+    /// front that faces the dispenser, for no player. Returns whether it made another block.
+    pub(crate) fn dispense_transform(&mut self, behavior: &Value, pos: Pos, facing: Dir, st: &mut Stack) -> bool {
+        let Some(transforms) = behavior.get("transformer").and_then(|t| self.block_transformer(t)) else { return false };
+        self.transform_block(&transforms, pos.offset(facing), facing.opposite(), Some(st))
     }
 
-    /// The potion behaviour: a water bottle turns a block in `#convertible_to_mud` in front to
-    /// mud, splashing from the level's generator, with a `fluid_place` game event from the
-    /// dispenser, and leaves a glass bottle; any other potion, or another block, and it is
-    /// thrown. Returns what stays in the slot.
-    pub(crate) fn dispense_potion(&mut self, pos: Pos, facing: Dir, slot: usize, st: Stack) -> Option<Stack> {
-        let front = pos.offset(facing);
-        if !is_water_potion(&st) || !self.p.info(self.get(front)).has_tag("minecraft:convertible_to_mud") {
-            return self.dispense_thrown(pos, st);
+    /// `ConvertToMudDispenseBehavior`: a water bottle turns a block in `#convertible_to_mud` in front
+    /// to mud, splashing from the level's generator, with a `fluid_place` game event from the
+    /// dispenser. Returns whether it did.
+    pub(crate) fn dispense_potion(&mut self, pos: Pos, front: Pos, st: &Stack) -> bool {
+        if !is_water_potion(st) || !self.p.info(self.get(front)).has_tag("minecraft:convertible_to_mud") {
+            return false;
         }
         for _ in 0..5 {
             // RANDOM: `pos.getX() + random.nextDouble()` and `pos.getZ() + random.nextDouble()`
@@ -283,8 +278,8 @@ impl Sim {
         }
         self.game_event_at(GameEvent::FluidPlace, pos, Context::default());
         let mud = self.p.data.block_index("minecraft:mud").expect("mud");
-        self.set_block(front, self.p.data.blocks[mud as usize].default_state, flag::ALL);
-        self.dispense_consume_with_remainder(pos, slot, st, "minecraft:glass_bottle")
+        self.set_block(front, self.p.default_of(mud), flag::ALL);
+        true
     }
 }
 

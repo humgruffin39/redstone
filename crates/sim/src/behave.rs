@@ -380,13 +380,7 @@ impl Sim {
                     self.set_block(pos, self.p.with_index(s, P::Power, 0), flag::ALL);
                 }
             }
-            Kind::Dispenser => {
-                if self.p.info(s).is_a("DropperBlock") {
-                    self.dropper_fire(s, pos);
-                } else {
-                    self.dispenser_fire(s, pos);
-                }
-            }
+            Kind::Dispenser => self.dispenser_fire(s, pos),
             Kind::Crafter => self.crafter_fire(s, pos),
             Kind::Composter if self.p.index(s, P::Level) == 7 => {
                 self.set_block(pos, self.p.with_index(s, P::Level, 8), flag::ALL);

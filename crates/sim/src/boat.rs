@@ -640,9 +640,12 @@ impl Sim {
         }
     }
 
-    /// `BoatDispenseItemBehavior.execute`: a boat goes in the water in front, or on the air
-    /// over water; anything else and the item is thrown out instead.
-    pub(crate) fn dispense_boat(&mut self, pos: Pos, facing: Dir, st: &Stack) -> bool {
+    /// `PlaceBoatDispenseBehavior`: a boat of the type `id` goes in the water in front, or on the air
+    /// over water. Returns false anywhere else, or when the type is no boat.
+    pub(crate) fn dispense_boat(&mut self, pos: Pos, facing: Dir, id: &str, st: &Stack) -> bool {
+        if !self.p.data.entities.iter().any(|(e, classes)| e == id && classes.iter().any(|c| c == "AbstractBoat")) {
+            return false;
+        }
         let front = pos.offset(facing);
         let y_offset = if self.water_here(front).is_some() {
             1.0
@@ -659,7 +662,7 @@ impl Sim {
             c[1] + step.y as f64 * 1.125f32 as f64 + y_offset,
             c[2] + step.z as f64 * just_outside,
         ];
-        let i = self.add_entity(EntityKind::Boat(Box::new(Boat::new(&st.item))), at, [0.0; 3]);
+        let i = self.add_entity(EntityKind::Boat(Box::new(Boat::new(id))), at, [0.0; 3]);
         self.apply_stack_config(i, st);
         self.boat_mut_at(i).y_rot = crate::boat::to_y_rot(facing);
         true

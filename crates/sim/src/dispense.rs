@@ -1,8 +1,8 @@
-//! What a dispenser does with the item it fires, as `DispenserBlock.dispenseFrom` picks it: the
-//! `dispense_behavior` element the item's component names. Here: shulker
-//! boxes, buckets, bottles, carved pumpkins, wither skulls, bone meal and the plain throw; the
-//! others are in their own files (`dispense_behaviors.rs`, `projectile.rs`, `tnt.rs`,
-//! `fire.rs`, `minecart.rs`, `boat.rs`).
+//! What a dispenser and a dropper do with the item they fire, as `DispenserBlock.dispenseFrom`: the
+//! behaviours the item's `dispense_behavior` lists are tried in turn (`DispenseBehavior.dispense`).
+//! Here: placed blocks, buckets, bottles, carved pumpkins, wither skulls, bone meal, containers and
+//! the plain throw; the others are in their own files (`dispense_behaviors.rs`, `projectile.rs`,
+//! `tnt.rs`, `fire.rs`, `minecart.rs`, `boat.rs`).
 
 use crate::Sim;
 use crate::blocks::{Kind, P};
@@ -11,8 +11,31 @@ use crate::level::{UPDATE_LIMIT, flag};
 use crate::vibration::{Context, GameEvent};
 use crate::world::{Data, Inventory, Stack};
 use rdk_core::data::StateId;
-use rdk_core::nbt::{Nbt, from_snbt, path};
 use rdk_core::{Dir, Pos};
+use serde_json::Value;
+
+/// `BlockSource`: the dispenser that fires, and the slot it fires from.
+#[derive(Clone, Copy)]
+pub(crate) struct Firing {
+    pos: Pos,
+    facing: Dir,
+    slot: usize,
+}
+
+/// `DispenseBehavior.DispenseResult`.
+pub(crate) enum Dispensed {
+    /// It did something and leaves this in the slot.
+    Success(Stack),
+    /// The next behaviour is tried.
+    Failure,
+    /// `StoppingFailure`: it did nothing and no other behaviour is tried.
+    Stop,
+}
+
+/// The type of a behaviour without its namespace.
+pub(crate) fn behavior_type(behavior: &Value) -> &str {
+    behavior.get("type").and_then(Value::as_str).unwrap_or("").trim_start_matches("minecraft:")
+}
 
 impl Sim {
     fn dispenser_inv(&self, pos: Pos) -> Option<&Inventory> {
@@ -47,160 +70,236 @@ impl Sim {
         pick
     }
 
-    /// `DispenserBlock.dispenseFrom` for a dispenser (droppers have their own).
+    /// `DispenserBlock.dispenseFrom`, for a dropper as well: one item of a slot drawn by chance goes
+    /// through its behaviours, and what they leave is put back in the slot either way.
     pub(crate) fn dispenser_fire(&mut self, s: StateId, pos: Pos) {
         // `DispenserBlockEntity.getRandomSlot` draws its loot table first.
         self.unpack_container_loot(pos, None);
         let Some(inv) = self.dispenser_inv(pos) else { return };
         let full: Vec<bool> = inv.items.iter().map(Option::is_some).collect();
         let Some(slot) = self.random_slot(pos, &full) else {
-            // An empty dispenser clicks.
+            // An empty one clicks.
             self.game_event_at(GameEvent::BlockActivate, pos, Context::state(s));
             return;
         };
         let st = self.dispenser_inv(pos).and_then(|i| i.items[slot].clone()).expect("a full slot");
-        let facing = self.p.dir(s, P::Facing);
-        let front = pos.offset(facing);
-        let how = self.p.data.item(&st.item).map_or_else(String::new, |i| i.dispense.clone());
-        let how = how.trim_start_matches("minecraft:");
-        let item = st.item.trim_start_matches("minecraft:").to_string();
-        let item = item.as_str();
-        let mut st = st;
-        let left = if how == "shulker_box" {
-            if self.dispenser_place(front, facing, &st) { Some(Stack { count: st.count - 1, ..st }) } else { Some(st) }
-        } else if how == "filled_bucket" {
-            self.dispense_filled_bucket(pos, slot, front, st)
-        } else if item == "glass_bottle" {
-            let f = self.get(front);
-            let honey = self.p.data.get(f, "honey_level").and_then(|l| l.parse::<i32>().ok());
-            if self.p.info(f).has_tag("minecraft:beehives") && self.p.info(f).is_a("BeehiveBlock") && honey.is_some_and(|l| l >= 5) {
-                // `releaseBeesAndResetHoneyLevel(level, state, target, null, BEE_RELEASED)`.
-                self.set_block(front, self.p.data.with(f, "honey_level", "0"), flag::ALL);
-                self.beehive_empty(front, f, None, crate::mob::kinds::BeeRelease::BeeReleased);
-                self.game_event_at(GameEvent::FluidPickup, pos, Context::default());
-                self.consume_with_remainder(pos, slot, st, "minecraft:honey_bottle")
-            } else if self.fluid_at(front).is_some_and(|w| w.kind == FluidKind::Water) {
-                // `PotionContents.createItemStack(POTION, WATER)`, saved in the potion's short form.
-                let max = self.p.data.item("minecraft:potion").map_or(1, |i| i.max_stack);
-                let components = Some("{\"minecraft:potion_contents\":{potion:\"minecraft:water\"}}".to_string());
-                let water = Stack { item: "minecraft:potion".to_string(), count: 1, max, components };
-                self.game_event_at(GameEvent::FluidPickup, pos, Context::default());
-                self.consume_with(pos, slot, st, water)
-            } else {
-                self.thrown(pos, st)
-            }
-        } else if item == "bucket" {
-            match self.pickup(front) {
-                Some(filled) => {
-                    self.game_event_at(GameEvent::FluidPickup, front, Context::default());
-                    self.consume_with_remainder(pos, slot, st, filled)
-                }
-                None => self.thrown(pos, st),
-            }
-        } else if item == "carved_pumpkin" {
-            if self.is_air(self.get(front)) && self.can_spawn_golem(front) {
-                let b = self.p.data.block_index("minecraft:carved_pumpkin").expect("carved pumpkin");
-                self.set_block(front, self.p.data.blocks[b as usize].default_state, flag::ALL);
-                self.game_event_at(GameEvent::BlockPlace, front, Context::default());
-                Some(Stack { count: st.count - 1, ..st })
-            } else {
-                // `EquipmentDispenseItemBehavior.dispenseEquipment`, and nothing is thrown.
-                self.dispense_equipment(front, &mut st);
-                Some(st)
-            }
-        } else if item == "tnt" {
-            self.dispense_tnt(front, st)
-        } else if item == "bone_meal" {
-            // `growCrop`, else `growWaterPlant`; one is used up either way, none when neither.
-            if self.grow_crop(front) || self.grow_water_plant(front, None) {
-                Some(Stack { count: st.count - 1, ..st })
-            } else {
-                Some(st)
-            }
-        } else if item == "flint_and_steel" {
-            self.dispense_flint(pos, facing, st)
-        } else if item == "wither_skeleton_skull" {
-            if self.is_air(self.get(front)) && self.can_spawn_wither(front) {
-                // `RotationSegment.convertToSegment`: sixteenths of a turn from south, 0 up or down.
-                let rotation = match facing {
-                    Dir::South | Dir::Up | Dir::Down => 0,
-                    Dir::West => 4,
-                    Dir::North => 8,
-                    Dir::East => 12,
-                };
-                let b = self.p.data.block_index("minecraft:wither_skeleton_skull").expect("wither skull");
-                let skull = self.p.data.with(self.p.default_of(b), "rotation", &rotation.to_string());
-                self.set_block(front, skull, flag::ALL);
-                self.game_event_at(GameEvent::BlockPlace, front, Context::default());
-                self.try_spawn_wither(front);
-                Some(Stack { count: st.count - 1, ..st })
-            } else {
-                // `EquipmentDispenseItemBehavior.dispenseEquipment`, and nothing is thrown.
-                self.dispense_equipment(front, &mut st);
-                Some(st)
-            }
-        } else if how == "minecart" {
-            // With no rail to put it on, it is thrown out as `DefaultDispenseItemBehavior` would.
-            if self.dispense_minecart(pos, facing, &st) {
-                Some(Stack { count: st.count - 1, ..st })
-            } else {
-                self.thrown(pos, st)
-            }
-        } else if how == "boat" {
-            if self.dispense_boat(pos, facing, &st) {
-                Some(Stack { count: st.count - 1, ..st })
-            } else {
-                self.thrown(pos, st)
-            }
-        } else if matches!(how, "default_projectile" | "thrown_potion" | "fire_charge" | "wind_charge" | "firework_rocket") {
-            self.dispense_projectile(pos, facing, st)
-        } else if item == "armor_stand" {
-            self.dispense_armor_stand(pos, facing, st)
-        } else if item == "chest" {
-            self.dispense_chest(pos, facing, st)
-        } else if item == "glowstone" {
-            self.dispense_glowstone(pos, facing, st)
-        } else if item == "shears" {
-            self.dispense_shears(pos, facing, st)
-        } else if item == "brush" {
-            self.dispense_brush(pos, facing, st)
-        } else if item == "honeycomb" {
-            self.dispense_honeycomb(pos, facing, st)
-        } else if item == "potion" {
-            self.dispense_potion(pos, facing, slot, st)
-        } else if how == "equipment" {
-            if self.dispense_equipment(front, &mut st) { Some(st) } else { self.thrown(pos, st) }
-        } else if how == "default" && self.p.data.item(&st.item).is_some_and(|i| i.tags.iter().any(|t| t == "minecraft:sulfur_cube_swallowable")) {
-            if self.dispense_into_sulfur_cube(front, &mut st) { Some(st) } else { self.thrown(pos, st) }
-        } else if how == "spawn_egg" {
-            self.dispense_spawn_egg(pos, facing, st)
-        } else if matches!(how, "default" | "") {
-            self.thrown(pos, st)
+        let from = Firing { pos, facing: self.p.dir(s, P::Facing), slot };
+        let behaviors = if self.p.info(s).is_a("DropperBlock") {
+            self.named_behaviors("minecraft:dropper")
         } else {
-            self.note(pos, format!("fires {item}; what that does is not simulated"));
-            Some(st)
+            self.dispense_methods(&st)
         };
-        if self.dispenser_inv(pos).is_some_and(|i| i.items[slot].as_ref() != left.as_ref()) {
-            self.dispenser_set(pos, slot, left);
+        let left = self.dispense(&behaviors, from, st);
+        self.dispenser_set(pos, slot, Some(left));
+    }
+
+    /// `DispenserBlock.getDispenseMethods`: the behaviours of the stack's `dispense_behavior`, which
+    /// names a list of the registry or holds its own; none without it.
+    pub(crate) fn dispense_methods(&self, st: &Stack) -> Vec<Value> {
+        match self.stack_component(st, "minecraft:dispense_behavior") {
+            Some(Value::String(id)) => self.named_behaviors(&id),
+            Some(Value::Array(own)) => own,
+            _ => Vec::new(),
         }
     }
 
-    /// `DefaultDispenseItemBehavior.execute`, as the behaviours that fall back on it call it.
-    pub(crate) fn dispense_thrown(&mut self, pos: Pos, st: Stack) -> Option<Stack> {
-        self.thrown(pos, st)
+    fn named_behaviors(&self, id: &str) -> Vec<Value> {
+        let id = if id.contains(':') { id.to_string() } else { format!("minecraft:{id}") };
+        self.p.data.dispense_behaviors.get(&id).and_then(Value::as_array).cloned().unwrap_or_default()
     }
 
-    /// `consumeWithRemainder`, as the behaviours elsewhere call it.
-    pub(crate) fn dispense_consume_with_remainder(&mut self, pos: Pos, slot: usize, st: Stack, remainder: &str) -> Option<Stack> {
-        self.consume_with_remainder(pos, slot, st, remainder)
+    /// `DispenseBehavior.dispense`: the first behaviour that does something, or that rules out the
+    /// ones after it, ends it. Returns what stays in the slot.
+    fn dispense(&mut self, behaviors: &[Value], from: Firing, st: Stack) -> Stack {
+        for b in behaviors {
+            match self.dispense_execute(b, from, &st) {
+                Dispensed::Success(left) => {
+                    self.dispense_success_sound(b);
+                    return left;
+                }
+                Dispensed::Stop => return st,
+                Dispensed::Failure => {}
+            }
+        }
+        st
+    }
+
+    /// `DispenseBehavior.playSuccessSound`, as far as the level's generator goes.
+    fn dispense_success_sound(&mut self, behavior: &Value) {
+        match behavior_type(behavior) {
+            // RANDOM: `FlintAndSteelItem.playSound`: the pitch, `level.getRandom().nextFloat()`.
+            "ignite" => _ = self.random.next_float(),
+            "shoot_projectile" => {
+                // RANDOM: `sound.volume().sample(random)`, then `sound.pitch().sample(random)`.
+                for k in ["volume", "pitch"] {
+                    if let Some(v) = behavior.get("sound").and_then(|s| s.get(k)) {
+                        self.float_provider(v, crate::enchant::Rng::Level);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// `DispenseBehavior.execute` of each type in `DispenseBehaviorTypes`.
+    fn dispense_execute(&mut self, behavior: &Value, from: Firing, st: &Stack) -> Dispensed {
+        let Firing { pos, facing, .. } = from;
+        let front = pos.offset(facing);
+        let mut st = st.clone();
+        let done = match behavior_type(behavior) {
+            "drop_item" => {
+                self.throw_item(Self::dispense_position(pos, facing), facing, Stack { count: 1, ..st.clone() });
+                st.count -= 1;
+                true
+            }
+            "insert_into_container" => return self.dispense_into_container(from, st),
+            "place_block" => self.dispense_block(front, facing, &mut st),
+            "empty_bucket" => {
+                let emptied = self.dispense_filled_bucket(front, &st);
+                return if emptied { self.consume_with_remainder(from, st, "minecraft:bucket") } else { Dispensed::Failure };
+            }
+            "fill_bucket" => {
+                let Some(filled) = self.pickup(front) else { return Dispensed::Failure };
+                self.game_event_at(GameEvent::FluidPickup, front, Context::default());
+                return self.consume_with_remainder(from, st, filled);
+            }
+            "fill_bottle" => return self.dispense_bottle(from, st),
+            "convert_to_mud" => {
+                let done = self.dispense_potion(pos, front, &st);
+                return if done { self.consume_with_remainder(from, st, "minecraft:glass_bottle") } else { Dispensed::Failure };
+            }
+            "spawn_golem_from_carved_pumpkin" => self.dispense_pumpkin(front, &mut st),
+            "spawn_wither_from_wither_skeleton_skull" => self.dispense_skull(front, facing, &mut st),
+            "grow_plant" => {
+                // `BoneMealItem.growCrop`, else `growWaterPlant`; one is used up either way.
+                let grown = self.grow_crop(front) || self.grow_water_plant(front, None);
+                st.count -= grown as u32;
+                grown
+            }
+            "equip" => self.dispense_equipment(front, &mut st),
+            "equip_sulfur_cube" => self.dispense_into_sulfur_cube(front, &mut st),
+            "equip_chest" => self.dispense_chest(front, &mut st),
+            "charge_respawn_anchor" => return self.dispense_glowstone(front, st),
+            "ignite" => self.dispense_flint(pos, facing, &mut st),
+            "spawn_tnt" => self.dispense_tnt(front, &mut st),
+            "shear" => self.dispense_shears(pos, front, &mut st),
+            "brush_armadillo" => self.dispense_brush(pos, front, &mut st),
+            "place_armor_stand" => {
+                self.dispense_armor_stand(front, facing, &mut st);
+                true
+            }
+            "spawn_mob" => self.dispense_spawn_egg(pos, facing, &mut st),
+            "place_minecart" => {
+                let placed = self.stack_entity_type(&st).is_some_and(|id| self.dispense_minecart(pos, facing, &id, &st));
+                st.count -= placed as u32;
+                placed
+            }
+            "place_boat" => {
+                let placed = self.stack_entity_type(&st).is_some_and(|id| self.dispense_boat(pos, facing, &id, &st));
+                st.count -= placed as u32;
+                placed
+            }
+            "shoot_projectile" => self.dispense_projectile(behavior, pos, facing, &mut st),
+            "transform_block" => self.dispense_transform(behavior, pos, facing, &mut st),
+            other => {
+                self.note(pos, format!("fires with the behaviour {other}, which is not simulated"));
+                false
+            }
+        };
+        if done { Dispensed::Success(st) } else { Dispensed::Failure }
+    }
+
+    /// `TypedEntityData.getType`: the entity type the stack's `entity_data` names.
+    pub(crate) fn stack_entity_type(&self, st: &Stack) -> Option<String> {
+        let data = self.stack_component(st, "minecraft:entity_data")?;
+        let id = data.get("id")?.as_str()?;
+        let full = if id.contains(':') { id.to_string() } else { format!("minecraft:{id}") };
+        self.p.data.entities.iter().any(|(e, _)| *e == full).then_some(full)
+    }
+
+    /// `InsertIntoContainerDispenseBehavior`: into a container in front; a full one keeps the item
+    /// from being thrown.
+    fn dispense_into_container(&mut self, from: Firing, st: Stack) -> Dispensed {
+        let Some(to) = self.container_at(from.pos.offset(from.facing)) else { return Dispensed::Failure };
+        let one = Stack { count: 1, ..st.clone() };
+        if self.insert_from_dispenser(from.pos, to, one, from.facing.opposite()) {
+            Dispensed::Success(Stack { count: st.count - 1, ..st })
+        } else {
+            Dispensed::Stop
+        }
+    }
+
+    /// `FillBottleDispenseBehavior`: honey out of a full beehive, or water.
+    fn dispense_bottle(&mut self, from: Firing, st: Stack) -> Dispensed {
+        let front = from.pos.offset(from.facing);
+        let f = self.get(front);
+        let honey = self.p.data.get(f, "honey_level").and_then(|l| l.parse::<i32>().ok());
+        if self.p.info(f).has_tag("minecraft:beehives") && self.p.info(f).is_a("BeehiveBlock") && honey.is_some_and(|l| l >= 5) {
+            // `releaseBeesAndResetHoneyLevel(level, state, target, null, BEE_RELEASED)`.
+            self.set_block(front, self.p.data.with(f, "honey_level", "0"), flag::ALL);
+            self.beehive_empty(front, f, None, crate::mob::kinds::BeeRelease::BeeReleased);
+            self.game_event_at(GameEvent::FluidPickup, from.pos, Context::default());
+            return self.consume_with_remainder(from, st, "minecraft:honey_bottle");
+        }
+        if self.fluid_at(front).is_none_or(|w| w.kind != FluidKind::Water) {
+            return Dispensed::Failure;
+        }
+        // `PotionContents.createItemStack(POTION, WATER)`, saved in the potion's short form.
+        let max = self.p.data.item("minecraft:potion").map_or(1, |i| i.max_stack);
+        let components = Some("{\"minecraft:potion_contents\":{potion:\"minecraft:water\"}}".to_string());
+        let water = Stack { item: "minecraft:potion".to_string(), count: 1, max, components };
+        self.game_event_at(GameEvent::FluidPickup, from.pos, Context::default());
+        self.consume_with(from, st, water)
+    }
+
+    /// `SpawnGolemFromCarvedPumpkinDispenseBehavior`: a carved pumpkin where it makes a golem.
+    fn dispense_pumpkin(&mut self, front: Pos, st: &mut Stack) -> bool {
+        if !self.is_air(self.get(front)) || !self.can_spawn_golem(front) {
+            return false;
+        }
+        let b = self.p.data.block_index("minecraft:carved_pumpkin").expect("carved pumpkin");
+        self.set_block(front, self.p.default_of(b), flag::ALL);
+        self.game_event_at(GameEvent::BlockPlace, front, Context::default());
+        st.count -= 1;
+        true
+    }
+
+    /// `SpawnWitherFromWitherSkeletonSkullDispenseBehavior`: a skull where it makes a wither.
+    fn dispense_skull(&mut self, front: Pos, facing: Dir, st: &mut Stack) -> bool {
+        if !self.is_air(self.get(front)) || !self.can_spawn_wither(front) {
+            return false;
+        }
+        let b = self.p.data.block_index("minecraft:wither_skeleton_skull").expect("wither skull");
+        let rotation = crate::placing::direction_segment(facing);
+        let skull = self.p.data.with(self.p.default_of(b), "rotation", &rotation.to_string());
+        self.set_block(front, skull, flag::ALL);
+        self.game_event_at(GameEvent::BlockPlace, front, Context::default());
+        self.try_spawn_wither(front);
+        st.count -= 1;
+        true
+    }
+
+    /// `PlaceBlockDispenseBehavior`: the block goes in front as `BlockItem.place` puts it, clicked on
+    /// the side away from the dispenser, or on top when there is a block below.
+    fn dispense_block(&mut self, front: Pos, facing: Dir, st: &mut Stack) -> bool {
+        let Some(block) = self.held_block(Some(st)) else { return false };
+        let info = self.p.info(self.p.default_of(block));
+        // `GameMasterBlockItem` places nothing for no player, and `getNearestLookingVerticalDirection`
+        // fails without one.
+        if info.is_a("GameMasterBlock") || info.is_a("PointedDripstoneBlock") {
+            return false;
+        }
+        let clicked = if self.is_air(self.get(front.below())) { facing } else { Dir::Up };
+        let placed = self.place_directional(block, front, facing, clicked, st);
+        st.count -= placed as u32;
+        placed
     }
 
     /// The filled bucket behaviour: the bucket is emptied in front (`emptyContents`): water or
     /// lava poured, powder snow placed in air, a mob bucket's water poured (with no
     /// `fluid_place`, its own sound instead) and its mob let out (`checkExtraContent`); a sulfur
-    /// cube bucket holds no water. It leaves an empty bucket; when it cannot be emptied it is
-    /// thrown. Returns what stays in the slot.
-    fn dispense_filled_bucket(&mut self, pos: Pos, slot: usize, front: Pos, st: Stack) -> Option<Stack> {
+    /// cube bucket holds no water. Returns whether it was emptied, which no other item can be.
+    fn dispense_filled_bucket(&mut self, front: Pos, st: &Stack) -> bool {
         let item = st.item.trim_start_matches("minecraft:").to_string();
         let emptied = match item.as_str() {
             "water_bucket" | "lava_bucket" => {
@@ -224,99 +323,42 @@ impl Sim {
             }
             // `MobBucketItem.emptyContents` with no fluid: only its sound.
             "sulfur_cube_bucket" => true,
-            _ => self.empty_bucket(front, FluidKind::Water, None).is_some(),
+            i if i.ends_with("_bucket") && i != "milk_bucket" => self.empty_bucket(front, FluidKind::Water, None).is_some(),
+            // Not a `DispensibleContainerItem`.
+            _ => return false,
         };
-        if !emptied {
-            return self.thrown(pos, st);
+        if emptied {
+            self.mob_bucket_spawn(st, front);
         }
-        self.mob_bucket_spawn(&st, front);
-        self.consume_with_remainder(pos, slot, st, "minecraft:bucket")
+        emptied
     }
 
-    /// `DefaultDispenseItemBehavior.execute`: one item flies out.
-    fn thrown(&mut self, pos: Pos, st: Stack) -> Option<Stack> {
-        let facing = self.p.dir(self.get(pos), P::Facing);
-        let at = Self::dispense_position(pos, facing);
-        self.throw_item(at, facing, Stack { count: 1, ..st.clone() });
-        Some(Stack { count: st.count - 1, ..st })
+    /// `consumeWithRemainder` with one `remainder` with no components of its own.
+    fn consume_with_remainder(&mut self, from: Firing, st: Stack, remainder: &str) -> Dispensed {
+        let remainder = self.stack_of(remainder);
+        self.consume_with(from, st, remainder)
     }
 
-    /// `consumeWithRemainder`: the used item turns into `remainder`, which goes back into the
-    /// dispenser (`insertItem`) when more of the item are left.
-    fn consume_with_remainder(&mut self, pos: Pos, slot: usize, st: Stack, remainder: &str) -> Option<Stack> {
-        let max = self.p.data.item(remainder).map_or(64, |i| i.max_stack);
-        let rem = Stack { item: remainder.to_string(), count: 1, max, components: None };
-        self.consume_with(pos, slot, st, rem)
-    }
-
-    fn consume_with(&mut self, pos: Pos, slot: usize, st: Stack, rem: Stack) -> Option<Stack> {
+    /// `DispenseBehavior.consumeWithRemainder`: the used item turns into `rem`, which goes back into
+    /// the dispenser (`DispenserBlockEntity.insertItem`), or else out of it, when more are left.
+    fn consume_with(&mut self, from: Firing, st: Stack, rem: Stack) -> Dispensed {
+        let Firing { pos, facing, slot } = from;
         if st.count <= 1 {
-            return Some(rem);
+            return Dispensed::Success(rem);
         }
         let left = Stack { count: st.count - 1, ..st };
         self.dispenser_set(pos, slot, Some(left.clone()));
-        let inv = self.dispenser_inv(pos).expect("dispenser").clone();
-        let spot = (0..inv.items.len()).find(|&i| match &inv.items[i] {
-            None => true,
-            Some(t) => t.same_kind(&rem) && t.count < t.max.min(99),
+        let spot = self.dispenser_inv(pos).and_then(|inv| {
+            inv.items.iter().position(|i| i.as_ref().is_none_or(|t| t.same_kind(&rem) && t.count < t.max.min(99)))
         });
         match spot {
             Some(i) => {
-                let now = inv.items[i].as_ref().map_or(0, |t| t.count);
+                let now = self.dispenser_inv(pos).and_then(|inv| inv.items[i].as_ref()).map_or(0, |t| t.count);
                 self.dispenser_set(pos, i, Some(Stack { count: now + 1, ..rem }));
             }
-            None => {
-                let facing = self.p.dir(self.get(pos), P::Facing);
-                let at = Self::dispense_position(pos, facing);
-                self.throw_item(at, facing, rem);
-            }
+            None => self.throw_item(Self::dispense_position(pos, facing), facing, rem),
         }
-        self.dispenser_inv(pos).and_then(|i| i.items[slot].clone())
-    }
-
-    /// `ShulkerBoxDispenseBehavior`: places the box in front, facing away from the dispenser, or
-    /// up when there is a block below where it lands.
-    fn dispenser_place(&mut self, at: Pos, facing: Dir, st: &Stack) -> bool {
-        let Some(block) = self.p.data.item(&st.item).and_then(|i| i.block.clone()) else { return false };
-        let Some(b) = self.p.data.block_index(&block) else { return false };
-        // `DirectionalPlaceContext.canPlace`.
-        if !self.replaceable_by(self.get(at), &crate::placing::Ctx::directional(at)) {
-            return false;
-        }
-        let clicked = if self.is_air(self.get(at.below())) { facing } else { Dir::Up };
-        let state = self.p.with_dir(self.p.data.blocks[b as usize].default_state, P::Facing, clicked);
-        if !self.can_survive(state, at)
-            || !self.unobstructed(state, at)
-            || !self.set_block(at, state, flag::ALL | flag::IMMEDIATE)
-        {
-            return false;
-        }
-        let items = st.components.as_deref().and_then(|c| from_snbt(c).ok());
-        if let Some(Nbt::List(list)) = items.as_ref().and_then(|c| path(c, &["minecraft:container"])) {
-            let stacks: Vec<(usize, Stack)> = list
-                .iter()
-                .filter_map(|e| {
-                    let slot = match path(e, &["slot"]) {
-                        Some(Nbt::Int(n)) => *n as usize,
-                        Some(Nbt::Byte(n)) => *n as usize,
-                        _ => return None,
-                    };
-                    Some((slot, self.contained_stack(path(e, &["item"])?)?))
-                })
-                .collect();
-            if let Some(Data::Container(inv)) = self.bes.get_mut(at).map(|b| &mut b.data) {
-                for (slot, s) in stacks {
-                    if let Some(x) = inv.items.get_mut(slot) {
-                        *x = Some(s);
-                    }
-                }
-            }
-            self.block_entity_changed(at);
-        }
-        // `BlockItem.place`, with no player.
-        let placed = self.get(at);
-        self.game_event_at(GameEvent::BlockPlace, at, Context::state(placed));
-        true
+        Dispensed::Success(self.dispenser_inv(pos).and_then(|i| i.items[slot].clone()).unwrap_or(left))
     }
 
     /// `WATER_EVAPORATES` for a fluid out of a bucket.

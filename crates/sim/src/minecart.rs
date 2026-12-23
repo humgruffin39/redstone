@@ -470,11 +470,11 @@ impl Sim {
         true
     }
 
-    /// `MinecartDispenseItemBehavior.execute`: puts a minecart on the rail in front of the
+    /// `PlaceMinecartDispenseBehavior`: puts a minecart of the type `id` on the rail in front of the
     /// dispenser at `pos`, or on the rail just below an empty block in front. Returns false when
-    /// there is no rail, and the item is then thrown out as `DefaultDispenseItemBehavior`.
-    pub(crate) fn dispense_minecart(&mut self, pos: Pos, facing: Dir, st: &Stack) -> bool {
-        let Some(kind) = CartKind::from_item(&st.item) else { return false };
+    /// there is no rail, or the type is no minecart.
+    pub(crate) fn dispense_minecart(&mut self, pos: Pos, facing: Dir, id: &str, st: &Stack) -> bool {
+        let Some(kind) = CartKind::from_id(id) else { return false };
         let step = Pos::new(0, 0, 0).offset(facing);
         let c = [pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5];
         let x = c[0] + step.x as f64 * 1.125;

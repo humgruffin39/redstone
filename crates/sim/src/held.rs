@@ -770,12 +770,12 @@ impl Sim {
     fn can_place_against(&self, pos: Pos, held: Option<&Stack>, face: Dir, hit: [f64; 3], facing: Dir) -> bool {
         let item = held.map(|h| h.item.clone()).unwrap_or_default();
         let click = Click { clicked: pos, face, hit, look: facing, pitch: 0.0, sneak: self.actor_sneaks(), supported: true, rot: self.actor_rotation() };
-        let probe = Ctx { click, pos, replace_clicked: true, item: item.clone() };
+        let probe = Ctx { click, pos, replace_clicked: true, item: item.clone(), directional: None };
         if self.replaceable_by(self.get(pos), &probe) {
             return true;
         }
         let at = pos.offset(face);
-        let ctx = Ctx { click, pos: at, replace_clicked: false, item };
+        let ctx = Ctx { click, pos: at, replace_clicked: false, item, directional: None };
         self.replaceable_by(self.get(at), &ctx)
     }
 }

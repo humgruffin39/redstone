@@ -18,6 +18,7 @@ use crate::world::Stack;
 use rdk_core::data::StateId;
 use rdk_core::nbt::{Nbt, from_snbt, path};
 use rdk_core::{Dir, Pos};
+use serde_json::Value;
 
 /// The entity types copied here, for the coverage list.
 pub const COPIED_TYPES: &[&str] = &[
@@ -429,30 +430,36 @@ pub(crate) fn is_projectile(e: &crate::entity::Entity) -> bool {
     )
 }
 
+/// The power and uncertainty of a `ShootProjectileDispenseBehavior`, by default those of its `DEFAULT`.
+pub(crate) fn shot_config(behavior: Option<&Value>) -> (f32, f32) {
+    let num = |k: &str, or: f32| behavior.and_then(|b| b.get(k)?.as_f64()).map_or(or, |n| n as f32);
+    (num("power", 1.1), num("uncertainty", 6.0))
+}
+
 impl Sim {
     // Dispensing.
 
-    /// `ProjectileDispenseBehavior.execute`: makes the projectile the item's `asProjectile` gives,
-    /// shoots it (`Projectile.spawnProjectileUsingShoot`) and uses up one item.
-    pub(crate) fn dispense_projectile(&mut self, pos: Pos, facing: Dir, st: Stack) -> Option<Stack> {
-        let item = st.item.trim_start_matches("minecraft:").to_string();
-        let one = Stack { count: 1, ..st.clone() };
+    /// `ShootProjectileDispenseBehavior`: makes the projectile the item's `asProjectile` gives where
+    /// the behaviour's `offset` and `scale` say, shoots it (`Projectile.spawnProjectileUsingShoot`)
+    /// and uses up one item. Returns whether the item is a `ProjectileItem`.
+    pub(crate) fn dispense_projectile(&mut self, behavior: &Value, pos: Pos, facing: Dir, st: &mut Stack) -> bool {
         let c = [pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5];
         let s = step(facing);
-        // `DispenseConfig.DEFAULT`'s place: `getDispensePosition(source, 0.7, (0, 0.1, 0))`.
-        let default_at = [c[0] + (0.7 * s[0] + 0.0), c[1] + (0.7 * s[1] + 0.1), c[2] + (0.7 * s[2] + 0.0)];
-        // Fire and wind charges: `getDispensePosition(source, 1.0, Vec3.ZERO)`.
-        let charge_at = [c[0] + (1.0 * s[0] + 0.0), c[1] + (1.0 * s[1] + 0.0), c[2] + (1.0 * s[2] + 0.0)];
-        // `FireworkRocketItem.getEntityJustOutsideOfBlockPos`.
-        let k = 0.5000099999997474;
-        let firework_at = [c[0] + s[0] * k, c[1] + s[1] * k, c[2] + s[2] * k];
-        let Some((i, power, uncertainty)) = self.as_projectile(one, [default_at, charge_at, firework_at], s, pos) else {
-            self.note(pos, format!("fires {item}, which the simulator does not copy"));
-            return Some(st);
+        let scale = behavior.get("scale").and_then(Value::as_f64).unwrap_or(0.0);
+        let offset = |k: usize| behavior.get("offset").and_then(|o| o.get(k)?.as_f64()).unwrap_or(0.0);
+        // `DispenserBlock.getDispensePosition(source, scale, offset)`.
+        let at = [0, 1, 2].map(|k| c[k] + (scale * s[k] + offset(k)));
+        let Some(i) = self.as_projectile(Stack { count: 1, ..st.clone() }, at, s, pos) else {
+            if Self::is_projectile_item(&st.item) {
+                self.note(pos, format!("fires {}, which the simulator does not copy", st.item.trim_start_matches("minecraft:")));
+            }
+            return false;
         };
+        let (power, uncertainty) = shot_config(Some(behavior));
         self.shoot(i, s, power, uncertainty);
         self.chance(pos, "fires a projectile whose spread is drawn by chance");
-        Some(Stack { count: st.count - 1, ..st })
+        st.count -= 1;
+        true
     }
 
     /// Whether an item is a `ProjectileItem`.
@@ -476,14 +483,11 @@ impl Sim {
         )
     }
 
-    /// `ProjectileItem.asProjectile` for one item, with the `power` and `uncertainty` of its
-    /// `createDispenseConfig`. `at` is where the caller puts it: most projectiles at the first,
-    /// fire and wind charges at the second, rockets at the third. `s` is the way it is sent, which
-    /// the charges draw their first direction around. `None` for an item the simulator does not
-    /// copy as a projectile.
-    pub(crate) fn as_projectile(&mut self, one: Stack, at: [[f64; 3]; 3], s: [f64; 3], pos: Pos) -> Option<(usize, f32, f32)> {
+    /// `ProjectileItem.asProjectile` for one item, at `at`. `s` is the way it is sent, which the
+    /// charges draw their first direction around. `None` for an item the simulator does not copy as a
+    /// projectile.
+    pub(crate) fn as_projectile(&mut self, one: Stack, at: [f64; 3], s: [f64; 3], pos: Pos) -> Option<usize> {
         let item = one.item.trim_start_matches("minecraft:").to_string();
-        let [default_at, charge_at, firework_at] = at;
         Some(match item.as_str() {
             "arrow" | "tipped_arrow" | "spectral_arrow" => {
                 // `ArrowItem.asProjectile` and `SpectralArrowItem.asProjectile`.
@@ -499,7 +503,7 @@ impl Sim {
                     last_state: None,
                     extra: Default::default(),
                 };
-                (self.add_entity(kind, default_at, [0.0; 3]), 1.1f32, 6.0f32)
+                self.add_entity(kind, at, [0.0; 3])
             }
             "snowball" | "egg" | "blue_egg" | "brown_egg" | "experience_bottle" | "splash_potion"
             | "lingering_potion" => {
@@ -510,10 +514,7 @@ impl Sim {
                     "lingering_potion" => Throwable::LingeringPotion,
                     _ => Throwable::Egg,
                 };
-                let i = self.add_entity(EntityKind::Thrown { what, stack: one }, default_at, [0.0; 3]);
-                // `ThrowablePotionItem.createDispenseConfig`: half the spread, a quarter more power.
-                let potion = matches!(what, Throwable::SplashPotion | Throwable::LingeringPotion);
-                if potion { (i, 1.1f32 * 1.25f32, 6.0f32 * 0.5f32) } else { (i, 1.1f32, 6.0f32) }
+                self.add_entity(EntityKind::Thrown { what, stack: one }, at, [0.0; 3])
             }
             "fire_charge" | "wind_charge" => {
                 // `FireChargeItem.asProjectile` and `WindChargeItem.asProjectile`: the direction the
@@ -534,12 +535,12 @@ impl Sim {
                 };
                 // `WindChargeItem` sets the drawn direction as the speed; `shoot` replaces it.
                 let vel = if item == "wind_charge" { dir } else { vel };
-                (self.add_entity(kind, charge_at, vel), 1.0f32, 6.6666665f32)
+                self.add_entity(kind, at, vel)
             }
             "firework_rocket" => {
-                let i = self.new_firework(one, firework_at);
+                let i = self.new_firework(one, at);
                 self.chance(pos, "fires a firework rocket whose flight time is drawn by chance");
-                (i, 0.5f32, 1.0f32)
+                i
             }
             "trident" => {
                 // `TridentItem.asProjectile`.
@@ -556,13 +557,13 @@ impl Sim {
                     last_state: None,
                     extra: Default::default(),
                 };
-                let i = self.add_entity(kind, default_at, [0.0; 3]);
+                let i = self.add_entity(kind, at, [0.0; 3]);
                 // `getLoyaltyFromItem`.
                 let back = self.ench_trident_return(&weapon, i).clamp(0, 127);
                 if let EntityKind::Arrow { trident: Some(t), .. } = &mut self.entities[i].kind {
                     t.loyalty = back;
                 }
-                (i, 1.1f32, 6.0f32)
+                i
             }
             _ => return None,
         })

@@ -121,6 +121,8 @@ pub(crate) struct Ctx {
     pub(crate) replace_clicked: bool,
     /// The item in hand, `""` for an empty hand.
     pub(crate) item: String,
+    /// The way a `DirectionalPlaceContext` goes, which no player makes.
+    pub(crate) directional: Option<Dir>,
 }
 
 impl Ctx {
@@ -129,16 +131,29 @@ impl Ctx {
     pub(crate) fn directional(pos: Pos) -> Ctx {
         let hit = [pos.x as f64 + 0.5, pos.y as f64, pos.z as f64 + 0.5];
         let click = Click { clicked: pos, face: Dir::Up, hit, look: Dir::Down, pitch: 0.0, sneak: false, supported: false, rot: None };
-        Ctx { click, pos, replace_clicked: true, item: String::new() }
+        Ctx { click, pos, replace_clicked: true, item: String::new(), directional: Some(Dir::Down) }
     }
 
     /// `getNearestLookingDirection`.
     pub(crate) fn nearest(&self) -> Dir {
+        if self.directional.is_some() {
+            return Dir::Down;
+        }
         self.click.ordered_by_nearest()[0]
     }
 
     /// `BlockPlaceContext.getNearestLookingDirections`: against a block, its face comes first.
     pub(crate) fn nearest_looking(&self) -> [Dir; 6] {
+        use Dir::{Down, East, North, South, Up, West};
+        match self.directional {
+            Some(Down) => return [Down, North, East, South, West, Up],
+            Some(Up) => return [Down, Up, North, East, South, West],
+            Some(North) => return [Down, North, East, West, Up, South],
+            Some(South) => return [Down, South, East, West, Up, North],
+            Some(West) => return [Down, West, South, Up, North, East],
+            Some(East) => return [Down, East, South, Up, North, West],
+            None => {}
+        }
         let mut d = self.click.ordered_by_nearest();
         if !self.replace_clicked {
             let want = self.click.face.opposite();
@@ -159,12 +174,24 @@ impl Ctx {
 
     /// `getHorizontalDirection`.
     pub(crate) fn horizontal(&self) -> Dir {
-        self.click.horizontal()
+        match self.directional {
+            Some(d) if d.is_horizontal() => d,
+            Some(_) => Dir::North,
+            None => self.click.horizontal(),
+        }
     }
 
     /// `getRotation`: the player's yaw in degrees.
     pub(crate) fn rotation(&self) -> f32 {
-        self.click.rotation().0
+        match self.directional {
+            // `get2DDataValue() * 90`, which is -1 for up and down.
+            Some(Dir::South) => 0.0,
+            Some(Dir::West) => 90.0,
+            Some(Dir::North) => 180.0,
+            Some(Dir::East) => 270.0,
+            Some(_) => -90.0,
+            None => self.click.rotation().0,
+        }
     }
 
     /// `getClickedFace`.
@@ -254,10 +281,10 @@ impl Sim {
     fn place_for_click(&self, item_block: u32, wall: Option<(u32, Dir)>, click: &Click) -> Option<(Pos, StateId)> {
         let item = self.p.info(self.p.default_of(item_block)).item.clone();
         // The context asks the clicked block while its own `replaceClicked` is still true.
-        let probe = Ctx { click: *click, pos: click.clicked, replace_clicked: true, item: item.clone() };
+        let probe = Ctx { click: *click, pos: click.clicked, replace_clicked: true, item: item.clone(), directional: None };
         let replace_clicked = self.replaceable_by(self.get(click.clicked), &probe);
         let at = if replace_clicked { click.clicked } else { click.clicked.offset(click.face) };
-        let ctx = Ctx { click: *click, pos: at, replace_clicked, item };
+        let ctx = Ctx { click: *click, pos: at, replace_clicked, item, directional: None };
         if !replace_clicked && !self.replaceable_by(self.get(at), &ctx) {
             return None;
         }
@@ -302,10 +329,10 @@ impl Sim {
                         at.z as f64 + 0.5 + v.z as f64 * 0.5,
                     ];
                     let click = Click { clicked: at, face: direction, hit, ..ctx.click };
-                    let probe = Ctx { click, pos: at, replace_clicked: true, item: ctx.item.clone() };
+                    let probe = Ctx { click, pos: at, replace_clicked: true, item: ctx.item.clone(), directional: None };
                     let replace_clicked = self.replaceable_by(replaced, &probe);
                     let pos = if replace_clicked { at } else { at.offset(direction) };
-                    return Some(Ctx { click, pos, replace_clicked, item: ctx.item });
+                    return Some(Ctx { click, pos, replace_clicked, item: ctx.item, directional: None });
                 }
                 break;
             }
@@ -548,6 +575,25 @@ impl Sim {
             return None;
         }
         Some((at, self.place_state(item_block, at, s, held)?))
+    }
+
+    /// `BlockItem.place` with a `DirectionalPlaceContext`: no player puts the block of `held` at `pos`,
+    /// going toward `direction`, as if against the face `clicked`. Returns whether it is there.
+    pub(crate) fn place_directional(&mut self, block: u32, pos: Pos, direction: Dir, clicked: Dir, held: &Stack) -> bool {
+        let item_block = self.item_block(block);
+        let wall = self.wall_variant(item_block);
+        let mut ctx = Ctx::directional(pos);
+        ctx.click.face = clicked;
+        ctx.click.look = direction;
+        ctx.directional = Some(direction);
+        ctx.item = held.item.clone();
+        if !self.replaceable_by(self.get(pos), &ctx) {
+            return false;
+        }
+        let Some(ctx) = self.update_placement_context(item_block, ctx) else { return false };
+        let Some(s) = self.placement_state_for(item_block, wall, &ctx) else { return false };
+        let s = self.placement_draws(s, ctx.pos);
+        self.unobstructed(s, ctx.pos) && self.place_state_by(item_block, ctx.pos, s, Some(held), None).is_some()
     }
 }
 

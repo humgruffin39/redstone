@@ -6,6 +6,7 @@ use crate::actor::UseResult;
 use crate::entity::EntityKind;
 use crate::held::{component, edit_components, water_potion};
 use crate::level::{UPDATE_LIMIT, flag};
+use crate::loot::LootParams;
 use crate::living::{LivingOptions, Slot};
 use crate::mob::SpawnReason;
 use crate::mob::item_spawn::FromItem;
@@ -14,6 +15,7 @@ use crate::vibration::{Context, GameEvent};
 use crate::world::Stack;
 use rdk_core::data::StateId;
 use rdk_core::nbt::{Nbt, from_snbt, to_snbt};
+use serde_json::Value;
 use rdk_core::{Dir, Pos};
 
 /// The items that are `SolidBucketItem`s, with the block they hold.
@@ -88,14 +90,11 @@ impl Sim {
         if let Some(used) = self.attached_item_use_on(pos, held, face, hit, facing) {
             return used;
         }
-        for (tag, transform) in [
-            ("minecraft:axes", Sim::axe_transform as fn(&Sim, Pos, StateId, Dir) -> Option<Transform>),
-            ("minecraft:shovels", Sim::shovel_transform),
-            ("minecraft:hoes", Sim::hoe_transform),
-        ] {
-            if self.held_tagged(Some(held), tag) {
-                return self.transform_block(pos, face, transform);
-            }
+        if self.held_block(Some(held)).is_none()
+            && let Some(own) = self.stack_component(held, "minecraft:block_transformer")
+        {
+            let done = self.block_transformer(&own).is_some_and(|t| self.transform_block(&t, pos, face, None));
+            return if done { UseResult::Success } else { UseResult::Pass };
         }
         if self.held_block(Some(held)).is_some() {
             return self.block_item_use_on(pos, held, face, hit, facing);
@@ -177,7 +176,7 @@ impl Sim {
         if let Some(Nbt::Compound(data)) = comps.get("minecraft:block_entity_data")
             && !info.is_a("SignBlock")
             && matches!(data.get("id"), Some(Nbt::String(id)) if *id == self.block_entity_type(s))
-            && (!op_only || self.actor_game_master())
+            && (!op_only || self.actor_game_master() && (self.acting.is_some() || self.phase == crate::Phase::Action))
         {
             // `TypedEntityData.loadInto`: merged into all that the new block entity saves, and
             // loaded only when that changes something.
@@ -264,16 +263,20 @@ impl Sim {
 
     // Tools.
 
-    /// `BlockTransformer.transformBlock` of an axe, a shovel or a hoe, whose rules `rule` holds:
-    /// what falls out, one point of wear, the new block and its game event.
-    fn transform_block(
-        &mut self,
-        pos: Pos,
-        face: Dir,
-        rule: fn(&Sim, Pos, StateId, Dir) -> Option<Transform>,
-    ) -> UseResult {
+    /// The transforms of a `BlockTransformer`: by name in the registry, or written out.
+    pub(crate) fn block_transformer(&self, v: &Value) -> Option<Value> {
+        let Some(id) = v.as_str() else { return Some(v.clone()) };
+        let id = if id.contains(':') { id.to_string() } else { format!("minecraft:{id}") };
+        self.p.data.block_transformers.get(&id).cloned()
+    }
+
+    /// `BlockTransformer.transformBlock` on the face `face`, by the acting player with the item in hand,
+    /// or by none with `tool`: the first transform with a state for the block drops its loot, wears or
+    /// uses up the item, and puts the new block there. Returns whether there was one.
+    pub(crate) fn transform_block(&mut self, transforms: &Value, pos: Pos, face: Dir, tool: Option<&mut Stack>) -> bool {
         // `playerHasBlockingItemUseIntent`: a shield in the off hand goes up instead.
-        if let Some(i) = self.actor()
+        if tool.is_none()
+            && let Some(i) = self.actor()
             && !self.actor_off_hand()
             && !self.actor_sneaks()
             && self
@@ -281,70 +284,54 @@ impl Sim {
                 .item(Slot::OffHand)
                 .is_some_and(|s| s.count > 0 && self.item_component(s, "minecraft:blocks_attacks").is_some())
         {
-            return UseResult::Pass;
+            return false;
         }
-        let old = self.get(pos);
-        let Some(t) = rule(self, pos, old, face) else { return UseResult::Pass };
-        let new = if t.reshape { self.update_from_neighbour_shapes(t.state, pos) } else { t.state };
-        if let Some(item) = t.drop {
-            let st = self.stack_of(item);
-            self.pop_resource_from_face(pos, face, st);
-        }
-        self.hand_hurt(1);
-        self.set_block(pos, new, flag::ALL | flag::IMMEDIATE);
-        self.player_event(GameEvent::BlockChange, pos, Some(new));
-        if self.p.info(old).is_a("CopperChestBlock") && self.p.data.get(old, "type").is_some_and(|t| t != "single") {
-            let other = pos.offset(self.chest_partner_dir(old));
-            self.player_event(GameEvent::BlockChange, other, Some(self.get(other)));
-        }
-        UseResult::Success
-    }
-
-    /// `BlockTransformers.SHOVEL`: a dirt path, under air and not from below.
-    fn shovel_transform(&self, pos: Pos, s: StateId, face: Dir) -> Option<Transform> {
-        (face != Dir::Down
-            && self.p.info(s).has_tag("minecraft:turns_into_dirt_path")
-            && self.is_air(self.get(pos.above())))
-        .then(|| self.transform_to("minecraft:dirt_path"))?
-    }
-
-    /// `BlockTransformers.HOE`: farmland, or dirt from coarse dirt, under air and not from below;
-    /// dirt from rooted dirt anywhere, with its roots out of the face clicked.
-    fn hoe_transform(&self, pos: Pos, s: StateId, face: Dir) -> Option<Transform> {
-        let info = self.p.info(s);
-        if face != Dir::Down && self.is_air(self.get(pos.above())) {
-            if info.has_tag("minecraft:turns_into_farmland") {
-                return self.transform_to("minecraft:farmland");
+        let list = |t: &Value, k: &str| t.get(k).and_then(Value::as_array).cloned().unwrap_or_default();
+        let text = |t: &Value, k: &str| t.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        let yes = |t: &Value, k: &str| t.get(k).and_then(Value::as_bool).unwrap_or(true);
+        for t in transforms.as_array().into_iter().flatten() {
+            if list(t, "disallowed_faces").iter().any(|d| d.as_str() == Some(face.name())) {
+                continue;
             }
-            if info.id == "minecraft:coarse_dirt" {
-                return self.transform_to("minecraft:dirt");
+            let provider = t.get("block_state_provider").and_then(|p| self.json_provider(p));
+            let Some(new) = provider.and_then(|p| self.provide_optional(&p, pos)) else { continue };
+            let new = if yes(t, "update_from_neighbors") { self.update_from_neighbour_shapes(new, pos) } else { new };
+            let old = self.get(pos);
+            let by = tool.is_none().then(|| self.actor_source());
+            let used = tool.as_deref().cloned().or_else(|| self.hand_get());
+            if let Some(table) = t.get("loot").and_then(Value::as_str) {
+                // `Block.dropFromBlockInteractLootTable`.
+                let params = LootParams { be: self.bes.get(pos).cloned(), tool: used.clone(), ..LootParams::block(pos, old) };
+                for st in self.loot_table(table, &params) {
+                    if text(t, "drop_strategy") == "clicked_face" {
+                        self.pop_resource_from_face(pos, face, st);
+                    } else {
+                        self.pop_stack(pos, st);
+                    }
+                }
             }
+            let count = yes(t, "consume_on_use") as u32;
+            let damage = t.get("item_damage_per_use").and_then(Value::as_i64).unwrap_or(0) as i32;
+            let stackable = used.is_some_and(|s| self.stackable(&s));
+            match tool {
+                Some(st) if stackable => st.count -= count,
+                Some(st) => self.hurt_and_break_unowned(st, damage, pos),
+                None if stackable => self.hand_consume(count),
+                None => self.hand_hurt(damage),
+            }
+            self.set_block(pos, new, flag::ALL | flag::IMMEDIATE);
+            self.game_event_at(GameEvent::BlockChange, pos, Context::of(by, Some(new)));
+            if text(t, "transform_type") == "copper_chest"
+                && self.p.info(old).is_a("CopperChestBlock")
+                && self.p.data.get(old, "type").is_some_and(|t| t != "single")
+            {
+                let other = pos.offset(self.chest_partner_dir(old));
+                let s = self.get(other);
+                self.game_event_at(GameEvent::BlockChange, other, Context::of(by, Some(s)));
+            }
+            return true;
         }
-        if info.id == "minecraft:rooted_dirt" {
-            // The `till_rooted_dirt` loot table gives one and draws nothing.
-            let t = self.transform_to("minecraft:dirt")?;
-            return Some(Transform { drop: Some("minecraft:hanging_roots"), ..t });
-        }
-        None
-    }
-
-    /// `BlockTransformers.AXE`: bark comes off, then copper goes a stage back, then wax comes off.
-    /// Copper doors and chests do not take a shape from their neighbours.
-    fn axe_transform(&self, _pos: Pos, s: StateId, _face: Dir) -> Option<Transform> {
-        let info = self.p.info(s);
-        let name = info.id.trim_start_matches("minecraft:");
-        let bark = ["_log", "_wood", "_stem", "_hyphae"].iter().any(|e| name.ends_with(e)) || name == "bamboo_block";
-        if bark && let Some(b) = self.p.data.block_index(&format!("minecraft:stripped_{name}")) {
-            return Some(Transform { state: self.with_properties_of(b, s), reshape: true, drop: None });
-        }
-        let state = self.copper_previous(s).or_else(|| self.wax_off(s).map(|b| self.with_properties_of(b, s)))?;
-        let reshape = !info.is_a("DoorBlock") && !info.is_a("CopperChestBlock");
-        Some(Transform { state, reshape, drop: None })
-    }
-
-    fn transform_to(&self, id: &str) -> Option<Transform> {
-        let state = self.p.default_of(self.p.data.block_index(id)?);
-        Some(Transform { state, reshape: true, drop: None })
+        false
     }
 
     /// `Block.popResourceFromFace`: the item pops out of the middle of a face.
@@ -528,7 +515,7 @@ impl Sim {
             return UseResult::Fail;
         }
         let click = self.use_click(pos, face, hit, facing);
-        let probe = Ctx { click, pos, replace_clicked: true, item: held.item.clone() };
+        let probe = Ctx { click, pos, replace_clicked: true, item: held.item.clone(), directional: None };
         let at = if self.replaceable_by(self.get(pos), &probe) { pos } else { pos.offset(face) };
         let (x, y, z) = (at.x as f64 + 0.5, at.y as f64, at.z as f64 + 0.5);
         let half = 0.5f32 as f64 / 2.0;
@@ -728,13 +715,4 @@ impl Sim {
         let at = props.iter().position(|p| chosen.as_ref() == Some(&p.0));
         (!props.is_empty()).then_some((props, at))
     }
-}
-
-/// What a tool's `BlockTransformer` makes of a block.
-struct Transform {
-    state: StateId,
-    /// `updateFromNeighbors`.
-    reshape: bool,
-    /// The item its loot table gives, out of the face clicked.
-    drop: Option<&'static str>,
 }

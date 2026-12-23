@@ -948,7 +948,7 @@ impl Sim {
             return None;
         }
         let pos = crate::projectile::containing(at);
-        let (i, _, _) = self.as_projectile(Stack { count: 1, ..stack }, [at; 3], [0.0; 3], pos)?;
+        let i = self.as_projectile(Stack { count: 1, ..stack }, at, [0.0; 3], pos)?;
         self.entities[i].vel = vel;
         if owner.is_some() {
             let o = owner.and_then(|u| self.index_of(u));

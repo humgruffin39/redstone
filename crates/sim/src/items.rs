@@ -103,7 +103,7 @@ impl Sim {
 
     /// `HopperBlockEntity.getContainerAt(level, pos)`: the block's container, or else a container
     /// minecart in the block.
-    fn container_at(&mut self, pos: Pos) -> Option<Cont> {
+    pub(crate) fn container_at(&mut self, pos: Pos) -> Option<Cont> {
         let c = [pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5];
         self.container_at_point(pos, c)
     }
@@ -699,31 +699,9 @@ impl Sim {
         false
     }
 
-    /// `DropperBlock.dispenseFrom`: into a container in front, or out as an item.
-    pub(crate) fn dropper_fire(&mut self, s: StateId, pos: Pos) {
-        // `DispenserBlockEntity.getRandomSlot` draws its loot table first.
-        self.unpack_container_loot(pos, None);
-        let Some(inv) = self.inv(pos) else { return };
-        let full: Vec<bool> = inv.items.iter().map(Option::is_some).collect();
-        let Some(slot) = self.random_slot(pos, &full) else { return };
-        let me = Cont::One(pos, Rules::Plain);
-        let Some(st) = self.item(me, slot).map(Cow::into_owned) else { return };
-        let facing = self.p.dir(s, P::Facing);
-        let left = match self.container_at(pos.offset(facing)) {
-            Some(to) => {
-                if self.add_item(Some(me), to, Stack { count: 1, ..st.clone() }, Some(facing.opposite())).is_none() {
-                    Stack { count: st.count - 1, ..st }
-                } else {
-                    st
-                }
-            }
-            None => {
-                let at = Self::dispense_position(pos, facing);
-                self.throw_item(at, facing, Stack { count: 1, ..st.clone() });
-                Stack { count: st.count - 1, ..st }
-            }
-        };
-        self.set_item(me, slot, Some(left));
+    /// `HopperBlockEntity.addItem` from the dropper at `pos`. Returns whether all of it went in.
+    pub(crate) fn insert_from_dispenser(&mut self, pos: Pos, to: Cont, st: Stack, side: Dir) -> bool {
+        self.add_item(Some(Cont::One(pos, Rules::Plain)), to, st, Some(side)).is_none()
     }
 
     /// `CrafterBlock.dispenseFrom`: crafts what the grid makes, sends the result and the grid's

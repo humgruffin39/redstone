@@ -418,8 +418,11 @@ impl Sim {
             // spawner is its owner, but is gone before the projectile's first tick, and an owner
             // that is gone counts as none.
             let down = [0.0, -1.0, 0.0];
-            match self.as_projectile(Stack { count: 1, ..stack.clone() }, [at; 3], down, p) {
-                Some((j, power, uncertainty)) => {
+            let behaviors = self.dispense_methods(&stack);
+            let shot = behaviors.iter().find(|b| crate::dispense::behavior_type(b) == "shoot_projectile");
+            let (power, uncertainty) = crate::projectile::shot_config(shot);
+            match self.as_projectile(Stack { count: 1, ..stack.clone() }, at, down, p) {
+                Some(j) => {
                     self.shoot(j, down, power, uncertainty);
                     self.chance(p, "an ominous item spawner shoots a projectile whose spread is drawn by chance");
                     j

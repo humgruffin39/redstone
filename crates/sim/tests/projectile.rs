@@ -128,8 +128,9 @@ fn noted(t: &T, what: &str) -> bool {
 }
 
 /// Worked out with the game's `LegacyRandomSource`, `Vec3`, `AABB.clip` and `Mth`, from the
-/// arrow's own seed: it meets the target's west face at (4.0, 1.3928515176055496,
-/// 0.6174538525774723), 0.1175 off the middle, for a strength of 12, and rests 0.05 back.
+/// arrow's own seed: it meets the target's west face at (4.0, 1.39285152, 0.61745385), 0.1175 off the
+/// middle, for a strength of 12, and rests 0.05 back. `default_projectile.json` starts it 0.7F as a
+/// double from the middle of the dispenser, 1.2e-8 less than 0.7.
 #[test]
 fn a_dispensed_arrow_powers_a_target_by_where_it_hits_for_twenty_ticks() {
     let mut t = dispenser("minecraft:arrow");
@@ -138,7 +139,7 @@ fn a_dispensed_arrow_powers_a_target_by_where_it_hits_for_twenty_ticks() {
     let on = ticks_until(&mut t, 20, |t| t.prop((4, 1, 0), "power") != "0").expect("hit");
     assert_eq!(on, 6);
     assert_eq!(t.prop((4, 1, 0), "power"), "12");
-    assert_eq!(arrows(&t), vec![(true, [3.949999999254942, 1.4428515183506077, 0.5674538518324143])]);
+    assert_eq!(arrows(&t), vec![(true, [3.949999999254942, 1.4428515168214344, 0.567453852332471])]);
     assert_eq!(dispenser_items(&t, (0, 1, 0)), Vec::new());
     t.sim.run(19);
     assert_eq!(t.prop((4, 1, 0), "power"), "12");

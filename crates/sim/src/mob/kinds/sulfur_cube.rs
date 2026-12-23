@@ -312,15 +312,14 @@ impl Sim {
         true
     }
 
-    /// `FlintAndSteelDispenseItemBehavior.tryIgniteExplosiveEntities`: the first sulfur cube in
-    /// `pos` that can explode is lit. Returns whether there was one.
+    /// `IgniteDispenseBehavior.tryIgniteExplosiveEntities`: the first sulfur cube in `pos` that can
+    /// explode is lit, whatever the others would do. Returns whether it was.
     pub(crate) fn light_sulfur_cube_in(&mut self, pos: Pos) -> bool {
         let (x, y, z) = (pos.x as f64, pos.y as f64, pos.z as f64);
         let area = [x, y, z, x + 1.0, y + 1.0, z + 1.0];
         let found = self.entities_in(&area, |e| matches!(&e.kind, EntityKind::Living(l) if l.id == "minecraft:sulfur_cube"));
         let Some(i) = found.into_iter().find(|&j| self.sulfur_can_explode(j)) else { return false };
-        self.sulfur_prime(i, false);
-        true
+        self.sulfur_prime(i, false)
     }
 
     /// `tickFuse`: the fuse burns down, and at its end the cube explodes and is gone. A cube

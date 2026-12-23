@@ -162,6 +162,8 @@ pub(crate) enum Provider {
     RandomizedInt { source: Box<Provider>, prop: String, values: IntP },
     RuleBased { fallback: Option<Box<Provider>>, rules: Vec<(Pred, Provider)> },
     Rotated { state: Box<Provider>, dir: Option<Dir> },
+    /// `CopyPropertiesProvider`: the source's state with the properties of the block there.
+    CopyProperties(Box<Provider>),
     /// `NoiseProvider`: the state its noise points at.
     Noise { noise: NormalNoise, scale: f32, states: Vec<StateId> },
     /// `DualNoiseProvider`: some of the states by a slow noise, then one of those as above.
@@ -359,6 +361,7 @@ impl Sim {
                     .map(|r| Some((json_pred(r.get("if_true")?)?, self.json_provider(r.get("then")?)?)))
                     .collect::<Option<_>>()?,
             },
+            "minecraft:copy_properties" => Provider::CopyProperties(Box::new(self.json_provider(m.get("source")?)?)),
             "minecraft:rotated_block_provider" => Provider::Rotated {
                 state: Box::new(self.json_provider(m.get("state")?)?),
                 dir: match m.get("direction") {
@@ -554,6 +557,17 @@ impl Sim {
                 let s = self.p.data.with(s, "axis", axis_name(d));
                 // `FACING`, or `HORIZONTAL_FACING` for a horizontal direction; both are `facing`.
                 self.p.data.with(s, "facing", d.name())
+            }
+            Provider::CopyProperties(source) => {
+                let mut s = self.provide(source, pos);
+                let there = self.get(pos);
+                // `BlockState.withPropertiesOf`.
+                for (name, _) in &self.p.clone().info(s).props {
+                    if let Some(v) = self.p.data.get(there, name) {
+                        s = self.p.data.with(s, name, v);
+                    }
+                }
+                s
             }
             Provider::Noise { noise, scale, states } => state_by_noise(states, noise_at(noise, pos, *scale)),
             Provider::DualNoise { variety, slow, slow_scale, noise, scale, states } => {
