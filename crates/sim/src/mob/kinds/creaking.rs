@@ -308,11 +308,12 @@ impl Task for CreakingSwim {
     }
 }
 
-/// `CreakingAi.isAttackTargetStillReachable`: a player among those it can see and attack.
+/// `CreakingAi.isAttackTargetStillValid`: a player among those it can see and attack.
 fn target_unreachable(sim: &mut Sim, me: usize, t: usize) -> bool {
     let uid = sim.entities[t].uid;
     !sim.is_player(t)
         || !matches!(sim.brain(me).get(Memory::NearestVisibleAttackablePlayers), Some(MemoryValue::Entities(v)) if v.contains(&uid))
+        || !sim.can_attack(me, t)
 }
 
 /// `Creaking`.

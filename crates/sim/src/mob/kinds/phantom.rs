@@ -452,8 +452,10 @@ impl Goal for SweepAttackGoal {
         let g = 0.2f32 as f64;
         let mine = inflate(&sim.entities[me].aabb(), g, g, g);
         if crate::entity::intersects(&mine, &sim.entities[t].aabb()) {
-            sim.mob_do_hurt_target(me, t);
             sim.phantom_mut(me).phase = AttackPhase::Circle;
+            if sim.has_line_of_sight(me, t) {
+                sim.mob_do_hurt_target(me, t);
+            }
             // Level event 1039 (the bite sound) draws nothing on the server.
         } else if sim.entities[me].horizontal_collision || sim.living(me).hurt_time > 0 {
             sim.phantom_mut(me).phase = AttackPhase::Circle;
@@ -540,6 +542,35 @@ impl Goal for CircleAroundAnchorGoal {
         if sim.phantom(me).move_target[1] > y && !sim.is_air(sim.get(here.above())) {
             self.height = self.height.min(-1.0);
             self.select_next(sim, me);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `PhantomSweepAttackGoal.tick`: a phantom that touches its target circles again, but bites
+    /// only one it can see.
+    #[test]
+    fn a_phantom_does_not_bite_through_a_wall() {
+        for walled in [false, true] {
+            let mut sim = super::super::test_sim();
+            let player = sim.add_player([1.12, 1.0, 0.5], &Default::default());
+            let uid = sim.summon_mob("minecraft:phantom", [2.03, 1.0, 0.5], &Default::default()).unwrap();
+            let bars = rdk_core::BlockState::parse("iron_bars[north=true,south=true]").unwrap();
+            let bars = sim.p.data.id_of(&bars).unwrap();
+            for y in 1..=2 {
+                if walled {
+                    sim.put(Pos::new(1, y, 0), bars);
+                }
+            }
+            let (me, t) = (sim.index_of(uid).unwrap(), sim.index_of(player).unwrap());
+            sim.mob_set_target(me, Some(t));
+            sim.phantom_mut(me).phase = AttackPhase::Swoop;
+            SweepAttackGoal { scared_of_cat: false, cat_search_tick: 0 }.tick(&mut sim, me);
+            assert_eq!(sim.phantom(me).phase, AttackPhase::Circle);
+            assert_eq!(sim.living(t).health < 20.0, !walled);
         }
     }
 }

@@ -446,6 +446,11 @@ impl MobKind for Shulker {
             }
         }
         sim.shulker_update_peek(i);
+        // On brittle ice it stands as heavily as any mob, though it never lands.
+        let below = sim.entities[i].block_pos().below();
+        if sim.shulker(i).attach == Dir::Down && sim.id_is(sim.get(below), "minecraft:brittle_ice") {
+            sim.step_on(i, below);
+        }
     }
 
     /// `travel` with no movement: `move(SELF, ZERO)`, which still lands, collides and checks
