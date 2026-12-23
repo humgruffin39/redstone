@@ -4,7 +4,7 @@ use rdk_bench::format::{Formatted, Options, Script, differs, format};
 use rdk_bench::{Op, game_data};
 use rdk_core::data::GameData;
 use rdk_core::nbt::from_snbt;
-use rdk_core::{Area, BlockState, Pos, Volume};
+use rdk_core::{Area, BlockState, Entity, Pos, Volume};
 use std::sync::{Arc, OnceLock};
 
 fn data() -> Arc<GameData> {
@@ -182,6 +182,15 @@ fn block_entities_without_a_block_and_unused_kinds_are_dropped() {
     let out = tidied(&v).apply(&data(), &v);
     assert_eq!(out.block_entities.keys().copied().collect::<Vec<_>>(), [Pos::new(5, 1, 3)]);
     assert!(!out.palette.iter().any(|s| s.short_name() == "gold_block"), "{:?}", out.palette);
+}
+
+#[test]
+fn an_entity_outside_of_the_blocks_is_kept() {
+    let mut v = design(&[]);
+    v.entities.push(Entity { id: "armor_stand".into(), pos: [-3.5, 1.0, 2.5], uuid: None, nbt: None });
+    let f = tidied(&v);
+    assert_eq!(f.area, Some(Area::new(Pos::new(0, 0, 0), Pos::new(10, 1, 6))));
+    assert_eq!(f.apply(&data(), &v).entities.iter().map(|e| e.pos).collect::<Vec<_>>(), [[-3.5, 1.0, 2.5]]);
 }
 
 #[test]

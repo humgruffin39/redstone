@@ -67,6 +67,8 @@ impl Formatted {
         }
         // This also leaves only what is used in the palette, in the order it is met.
         let mut v = v.crop(self.area.unwrap_or(design.area));
+        // Some files place entities outside of their blocks.
+        v.entities.clone_from(&design.entities);
         let holds = |s: &BlockState| {
             data.block(&s.name).is_none_or(|_| {
                 data.id_of(s).map_or(true, |id| data.state(id).has(rdk_core::data::flags::BLOCK_ENTITY))
