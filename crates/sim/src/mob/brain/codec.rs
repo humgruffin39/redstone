@@ -143,7 +143,8 @@ impl Sim {
                 here.then_some(pos)
             };
             let value = match codec {
-                Codec::Bool => crate::load::int(value).map(|n| MemoryValue::Bool(n as i8 != 0)),
+                // `NbtOps.getBooleanValue` takes any number but 0, not the byte `getBoolean` takes.
+                Codec::Bool => crate::load::number(value).map(|n| MemoryValue::Bool(n != 0.0)),
                 Codec::Int => crate::load::int(value).map(MemoryValue::Int),
                 Codec::Long => input.long("value").map(MemoryValue::Long),
                 Codec::Unit => Some(MemoryValue::Unit),
@@ -173,6 +174,24 @@ mod tests {
     fn the_saved_memories_are_those_with_a_codec() {
         for m in Memory::ALL {
             assert_eq!(SAVED.iter().filter(|s| s.0 == m).count(), m.can_serialize() as usize, "{m:?}");
+        }
+    }
+
+    /// `Codec.BOOL` by `NbtOps.getBooleanValue`: `doubleValue() != 0.0`, whatever the low byte.
+    #[test]
+    fn a_saved_boolean_is_any_number_but_zero() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
+        let data = std::sync::Arc::new(rdk_core::data::GameData::from_json(&text).expect("game data"));
+        let rules = crate::Rules::detect(&data);
+        let mut sim = Sim::new(data, rules);
+        for (value, want) in
+            [("1b", Some(true)), ("0b", Some(false)), ("256", Some(true)), ("0.5d", Some(true)), ("-0.0f", Some(false)), ("\"a\"", None)]
+        {
+            let brain = format!("{{memories:{{\"minecraft:admiring_disabled\":{{value:{value}}}}}}}");
+            let packed = sim.packed_brain(&rdk_core::nbt::from_snbt(&brain).unwrap(), Pos::ZERO);
+            let read = packed.first().map(|m| matches!(m.1, MemoryValue::Bool(true)));
+            assert_eq!(read, want, "{value}");
         }
     }
 }
