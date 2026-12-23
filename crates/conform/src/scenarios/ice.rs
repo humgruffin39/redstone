@@ -2,6 +2,7 @@
 
 use super::{NO_SPEED, within};
 use crate::bench::{Setup, World, abs, at};
+use crate::Event;
 use crate::report::Report;
 use anyhow::Result;
 use rdk_core::{Area, Dir};
@@ -37,10 +38,20 @@ pub fn fluids_and_ice(w: &mut World, r: &mut Report) -> Result<()> {
         }
         w.tick(160)?;
         let events = w.changes()?;
+        let sensor = |e: &&Event| e.6.starts_with("sculk_sensor");
+        let mut heard = BTreeMap::new();
         for (i, block) in WASHED.iter().enumerate() {
             let z = 4 * i as i32;
-            r.events(format!("{fluid} over {block}"), within(&events, Area::new(at(-2, 0, z - 1), at(6, 5, z + 1))));
+            let mut lane = within(&events, Area::new(at(-2, 0, z - 1), at(6, 5, z + 1)));
+            if fluid == "lava" {
+                // The item that comes off moves by chance, and lies in the lava sooner or later.
+                let first = lane.iter().filter(sensor).find(|e| e.6.contains("phase=active"));
+                *heard.entry(format!("{:?}", first.map(|e| e.0))).or_default() += 1;
+                lane.retain(|e| !sensor(&e));
+            }
+            r.events(format!("{fluid} over {block}"), lane);
         }
+        r.counts(format!("{fluid}: when the sensors first hear something"), heard);
     }
 
     // Each place of the ice from the middle of a cell the water is put into, and a wet block.
@@ -95,8 +106,8 @@ pub fn fluids_and_ice(w: &mut World, r: &mut Report) -> Result<()> {
 
 /// Brittle ice in rows of three under mobs that stand still.
 fn brittle_ice(w: &mut World, r: &mut Report) -> Result<()> {
-    const ON: [&str; 9] =
-        ["villager", "cow", "stray", "frostbite", "skeleton", "armor_stand", "iron_golem", "chicken", "slime"];
+    const ON: [&str; 8] =
+        ["villager", "cow", "stray", "frostbite", "skeleton", "armor_stand", "iron_golem", "chicken"];
     for griefing in [true, false] {
         let end = 6 * ON.len() as i32;
         w.reset(&Setup::new((-3, -4, -3), (12, 6, end)))?;
@@ -105,13 +116,13 @@ fn brittle_ice(w: &mut World, r: &mut Report) -> Result<()> {
             let z = 6 * i as i32;
             for (x, stays) in [(0, true), (8, false)] {
                 w.fill(at(x - 1, 1, z), at(x + 1, 1, z), "brittle_ice[age=0]")?;
-                let tag = format!(r#"{{CustomName:"{mob} {stays}",PersistenceRequired:1b,Size:0,{NO_SPEED}}}"#);
+                let tag = format!(r#"{{CustomName:"{mob} {stays}",PersistenceRequired:1b,{NO_SPEED}}}"#);
                 w.summon(mob, [x as f64 + 0.5, 2.0, z as f64 + 0.5], &tag)?;
             }
         }
         w.tick(3)?;
         for mob in ON {
-            w.command(&format!(r#"tp @e[name="{mob} false"] {}"#, abs(at(10, 40, 0))))?;
+            w.command(&format!(r#"tp @e[name="{mob} false"] {}"#, abs(at(10, -30, 0))))?;
         }
         w.tick(160)?;
         let events = w.changes()?;

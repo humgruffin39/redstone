@@ -6,7 +6,8 @@ use super::{NO_SPEED, tracks};
 use crate::bench::{Act, Seen, Setup, World, abs, at, items, number};
 use crate::report::Report;
 use anyhow::Result;
-use rdk_core::nbt::to_snbt;
+use rdk_core::Dir;
+use rdk_core::nbt::{path, to_snbt};
 
 /// Midnight, when no zombie burns.
 const NIGHT: i64 = 18000;
@@ -306,5 +307,52 @@ fn dragons(w: &mut World, r: &mut Report) -> Result<()> {
     r.sample("dragons: the fastest climb", up);
     r.sample("dragons: the fastest fall", down);
     r.sample("dragons: how far up in ten seconds", mean);
+    Ok(())
+}
+
+/// What a warden makes of a cow's hit on an armour stand, and of frames that players break.
+pub fn warden_hears(w: &mut World, r: &mut Report) -> Result<()> {
+    let setup = Setup::new((-8, 0, -8), (8, 6, 8));
+    // It would dig itself in at once.
+    let stays = r#"Brain:{memories:{"minecraft:dig_cooldown":{value:{},ttl:1200L}}}"#;
+    let cow = "@e[type=cow,limit=1]";
+    let hits = [
+        ("nothing", "", None, ""),
+        ("a cow and an armour stand", "armor_stand", None, cow),
+        ("a cow and a frame", "item_frame", None, cow),
+        ("a creative player and a frame", "item_frame", Some(true), SOMEONE),
+        ("a player and a frame", "item_frame", Some(false), SOMEONE),
+        ("a player and an armour stand", "armor_stand", Some(false), SOMEONE),
+    ];
+    for (what, hit, player, by) in hits {
+        w.reset(&setup)?;
+        w.fill(at(-8, 0, -8), at(8, 0, 8), "stone")?;
+        w.put(&[(at(0, 1, 6), "stone", "")])?;
+        w.use_item(at(0, 1, 6), Dir::North, "item_frame")?;
+        let warden = format!(r#"{{CustomName:"warden",{stays},{NO_SPEED}}}"#);
+        w.summon("warden", [0.5, 1.0, 0.5], &warden)?;
+        w.summon("armor_stand", [5.5, 1.0, 0.5], "{}")?;
+        w.summon("cow", [-6.5, 1.0, -6.5], "{NoAI:1b,Silent:1b}")?;
+        if let Some(creative) = player {
+            w.player([6.5, 1.0, 6.5], creative)?;
+        }
+        w.tick(60)?;
+        if !hit.is_empty() {
+            w.command(&format!("damage @e[type={hit},limit=1] 1 minecraft:generic_kill by {by}"))?;
+        }
+        let mut heard: Vec<(Option<String>, Vec<Option<f64>>)> = Vec::new();
+        for s in w.sample(60, 1, setup.area, true)? {
+            let Some(e) = s.iter().find(|e| e.name == "warden") else { continue };
+            let event = e.get(&["listener", "event", "game_event"]).map(to_snbt);
+            let anger = items(e.get(&["anger", "suspects"])).iter().map(|a| number(path(a, &["anger"]))).collect();
+            let now = (event, anger);
+            if heard.last() != Some(&now) {
+                heard.push(now);
+            }
+        }
+        r.exact(format!("a warden hears of {what}"), heard);
+        let left = w.entities(setup.area)?.iter().filter(|e| e.id == hit).count();
+        r.exact(format!("what is left of {what}"), left);
+    }
     Ok(())
 }

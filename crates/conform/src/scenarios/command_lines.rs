@@ -139,10 +139,10 @@ pub fn command_lines(w: &mut World, r: &mut Report) -> Result<()> {
         "execute positioned 10.0 1 20.0 rotated 90 0 run worldborder center ^1 ^2",
         "execute positioned 10.0 1 20.0 run worldborder center ^1 ~2",
         "worldborder center 0 0",
-        "execute positioned 100 1 0 rotated 0 0 run forceload add ^ ^16",
-        "forceload query 100 16",
-        "forceload query 100 0",
-        "forceload remove all",
+        "execute positioned 3000 1 0 rotated 0 0 run forceload add ^ ^16",
+        "forceload query 3000 16",
+        "forceload query 3000 0",
+        "forceload remove 3000 0 3000 16",
     ] {
         let out = outcome(w, s)?;
         r.exact(s, out);

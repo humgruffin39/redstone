@@ -3,7 +3,7 @@
 
 use super::containers::held;
 use super::falls::{motions, numbers};
-use super::{tracks, within};
+use super::{NO_SPEED, tracks, within};
 use crate::bench::{Act, Setup, World, abs, at, items, number, text};
 use crate::report::Report;
 use anyhow::Result;
@@ -367,6 +367,90 @@ pub fn shots(w: &mut World, r: &mut Report) -> Result<()> {
         .collect();
     r.exact("dragon fireballs and clouds, one thrown by the cow it hits", seen);
     Ok(())
+}
+
+/// Plates of each kind under one of everything, and weighted ones under growing crowds.
+pub fn plates(w: &mut World, r: &mut Report) -> Result<()> {
+    const PLATES: [&str; 5] = [
+        "oak_pressure_plate[powered=false]",
+        "stone_pressure_plate[powered=false]",
+        "polished_blackstone_pressure_plate[powered=false]",
+        "light_weighted_pressure_plate[power=0]",
+        "heavy_weighted_pressure_plate[power=0]",
+    ];
+    const ON: [(&str, &str); 16] = [
+        ("item", r#"Item:{id:"minecraft:stone",count:64}"#),
+        ("sheep", NO_SPEED),
+        ("chicken", NO_SPEED),
+        ("armor_stand", ""),
+        ("armor_stand", "Marker:1b"),
+        ("mannequin", ""),
+        ("arrow", ""),
+        ("snowball", r#"Item:{id:"minecraft:snowball",count:1}"#),
+        ("experience_orb", "Value:1s"),
+        ("minecart", ""),
+        ("oak_boat", ""),
+        ("tnt", "fuse:200"),
+        ("marker", ""),
+        ("item_display", ""),
+        ("end_crystal", ""),
+        ("bat", "NoAI:1b"),
+    ];
+    const GOODS: [&str; 24] = [
+        "stone", "dirt", "sand", "clay", "gravel", "coal", "flint", "stick", "string", "feather", "wheat", "bread",
+        "apple", "bone", "sugar", "paper", "book", "egg", "bowl", "brick", "cod", "arrow", "ice", "glass",
+    ];
+    let cell = |i: usize, k: usize| at(5 * i as i32, 1, 5 * k as i32);
+    let pen = |w: &mut World, p: Pos, plate: &str| -> Result<()> {
+        w.fill(at(p.x - 1, 0, p.z - 1), at(p.x + 1, 0, p.z + 1), "stone")?;
+        w.fill(at(p.x - 1, 2, p.z - 1), at(p.x + 1, 4, p.z + 1), "glass")?;
+        w.fill(at(p.x, 1, p.z), at(p.x, 3, p.z), "air")?;
+        w.put(&[(p, plate, ""), (at(p.x + 1, 1, p.z), "redstone_wire[west=side,east=side]", "")])
+    };
+    let events = |w: &mut World, r: &mut Report, what: &str, names: &[Vec<String>]| -> Result<()> {
+        let all = w.changes()?;
+        for (i, row) in names.iter().enumerate() {
+            for (k, n) in row.iter().enumerate() {
+                let p = cell(i, k);
+                let near = Area::new(at(p.x - 1, 0, p.z - 1), at(p.x + 2, 4, p.z + 1));
+                r.events(format!("{n}, {what}"), within(&all, near));
+            }
+        }
+        Ok(())
+    };
+
+    w.reset(&Setup::new((-2, 0, -2), (5 * PLATES.len() as i32, 6, 5 * ON.len() as i32)))?;
+    let mut names = vec![Vec::new(); PLATES.len()];
+    for (i, plate) in PLATES.iter().enumerate() {
+        for (k, (kind, tag)) in ON.iter().enumerate() {
+            let p = cell(i, k);
+            pen(w, p, plate)?;
+            w.summon(kind, [p.x as f64 + 0.5, 2.0, p.z as f64 + 0.5], &format!("{{{tag}}}"))?;
+            names[i].push(format!("{kind} {tag} on {plate}"));
+        }
+    }
+    w.tick(60)?;
+    events(w, r, "coming", &names)?;
+    w.remove_entities(Area::new(at(-2, 0, -2), at(5 * PLATES.len() as i32, 6, 5 * ON.len() as i32)))?;
+    w.tick(60)?;
+    events(w, r, "gone", &names)?;
+
+    const CROWDS: [usize; 8] = [1, 2, 9, 10, 11, 14, 15, 24];
+    w.reset(&Setup::new((-2, 0, -2), (5 * PLATES.len() as i32, 6, 5 * CROWDS.len() as i32)))?;
+    let mut names = vec![Vec::new(); PLATES.len()];
+    for (i, plate) in PLATES.iter().enumerate() {
+        for (k, &n) in CROWDS.iter().enumerate() {
+            let p = cell(i, k);
+            pen(w, p, plate)?;
+            for id in &GOODS[..n] {
+                let tag = format!(r#"{{Item:{{id:"minecraft:{id}",count:1}},Age:5900s}}"#);
+                w.summon("item", [p.x as f64 + 0.5, 1.0, p.z as f64 + 0.5], &tag)?;
+            }
+            names[i].push(format!("{n} items on {plate}"));
+        }
+    }
+    w.tick(200)?;
+    events(w, r, "until they are too old", &names)
 }
 
 /// What the player there holds, and the item lying about.

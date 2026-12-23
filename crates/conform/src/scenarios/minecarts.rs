@@ -1,5 +1,6 @@
 //! Minecarts in a world with the `minecart_improvements` experiment.
 
+use super::falls::numbers;
 use super::tracks;
 use crate::bench::{Setup, World, abs, at, items, number};
 use crate::report::Report;
@@ -106,6 +107,20 @@ pub fn improved_minecarts(w: &mut World, r: &mut Report) -> Result<()> {
             r.exact(format!("{n}, at most {speed}: rider"), e.get(&["Passengers"]).is_some());
         }
         r.events(format!("the rails, at most {speed}"), w.changes()?);
+    }
+
+    // Falling, off rails, on to stone and into water.
+    let setup = Setup::new((-2, 0, -2), (12, 60, 2));
+    w.reset(&setup)?;
+    w.fill(at(-2, 0, -2), at(12, 0, 2), "stone")?;
+    w.put(&[(at(5, 1, 0), "water[level=0]", "")])?;
+    let names = ["over stone", "over water", "a chest over stone"];
+    for (i, (n, kind)) in names.iter().zip(["minecart", "minecart", "chest_minecart"]).enumerate() {
+        w.summon(kind, [5.0 * i as f64 + 0.5, 50.0, 0.5], &cart(n, 0.0, ""))?;
+    }
+    let samples = w.sample(80, 1, setup.area, true)?;
+    for n in names {
+        r.track(format!("falling {n}"), numbers(&samples, n, ["fall_distance", "y", "Health"]));
     }
     Ok(())
 }

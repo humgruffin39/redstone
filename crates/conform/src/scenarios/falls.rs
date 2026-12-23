@@ -291,7 +291,7 @@ pub fn blasts_and_frames(w: &mut World, r: &mut Report) -> Result<()> {
             };
             let tag = format!("{{{facing},block_pos:[I;{x},{y},{z}]}}");
             w.summon(kind, [q.x as f64 + 0.5, q.y as f64 + 0.5, q.z as f64 + 0.5], &tag)?;
-            let from = |c: i32, d: i32| c as f64 + 0.5 + 2.0 * f64::from(d);
+            let from = |c: i32, d: i32| c as f64 + 0.5 + 1.6 * f64::from(d);
             let ball = format!(
                 r#"{{Item:{{id:"minecraft:snowball",count:1}},NoGravity:1b,Motion:[{:?}d,{:?}d,{:?}d]}}"#,
                 -0.8 * f64::from(step.x),
@@ -329,7 +329,7 @@ pub fn blasts_and_frames(w: &mut World, r: &mut Report) -> Result<()> {
         r.exact(format!("{name}, shot: what is there and how high"), seen);
     }
 
-    // The border comes past a frame that hangs, and none can be hung out there.
+    // The border comes past a frame that hangs, and nothing out there can be clicked.
     let setup = Setup::new((-3, 0, -3), (30, 6, 3));
     w.reset(&setup)?;
     for x in [0, 20] {

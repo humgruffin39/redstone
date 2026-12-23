@@ -84,6 +84,8 @@ scenarios!(
     ways,
     fed_and_ridden,
     command_lines,
+    plates,
+    warden_hears,
 );
 
 /// The game's trace holds what a paste sets (`Level.setBlock` reaches `updatePOIOnBlockStateChange`
