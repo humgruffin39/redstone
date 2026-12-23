@@ -618,7 +618,7 @@ impl Sim {
         let zd = t[2] - m[2];
         let dist = (xd * xd + zd * zd).sqrt();
         let uncertainty = (14 - self.difficulty_id() * 4) as f32;
-        self.shoot(arrow, [xd, yd + dist * 0.2f32 as f64, zd], 1.6, uncertainty);
+        self.shoot(arrow, [xd, yd + dist * (0.05 * 4.0), zd], 1.6, uncertainty);
         // `spawnProjectileUsingShoot`: `applyOnProjectileSpawned` with the ammo.
         self.projectile_spawned(arrow, &ammo);
         // RANDOM: 1.0F / (this.getRandom().nextFloat() * 0.4F + 0.8F), the shot sound's pitch.

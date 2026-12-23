@@ -1114,3 +1114,22 @@ fn a_drowned_navigates_ground() {
     let d = t.create("drowned", [0.5, 1.0, 0.5]);
     assert!(t.sim.mob_has_ground_nav(t.index(d)));
 }
+
+/// `AbstractSkeleton.performRangedAttack`: the aim is raised by the distance times `0.05 * 4.0`, a
+/// double. Two shots from the same seed spread alike, so what is between them is the aim's.
+#[test]
+fn a_skeleton_aims_up_by_four_times_its_arrows_gravity() {
+    let shot = |at: [f64; 3]| {
+        let mut t = T::new();
+        let s = t.summon("skeleton", [0.5, 1.0, 0.5], MobOptions::default());
+        let p = t.sim.add_player(at, &PlayerOptions::default());
+        let (i, j) = (t.index(s), t.index(p));
+        let k = t.sim.mob_bow_attack(i, j, 1.0);
+        let arrow = &t.sim.entities()[k];
+        let (across, up) = (at[0] - 0.5, at[1] + 1.8f32 as f64 * 0.3333333333333333 - arrow.pos[1]);
+        let aim = up + across * (0.05 * 4.0);
+        (arrow.vel[1] / 1.6f32 as f64, aim / across.hypot(aim))
+    };
+    let ((near, near_aim), (far, far_aim)) = (shot([10.5, 1.0, 0.5]), shot([20.5, 41.0, 0.5]));
+    assert!(((far - near) - (far_aim - near_aim)).abs() < 1e-12, "{} {}", far - near, far_aim - near_aim);
+}
