@@ -365,3 +365,79 @@ fn frost_walker_on_a_mob_needs_mob_griefing() {
         assert_eq!(state(&s, (7, 0, 5)), left);
     }
 }
+
+/// `Mob.forceSetRotation` and `lookAt` set `overrideLookControl`: in that tick neither the look
+/// control nor the move control turns the mob, and in the next they do again.
+#[test]
+fn a_turned_mob_does_not_turn_itself_in_that_tick() {
+    for turn in ["rotate @e[tag=a,limit=1] 90 0", "rotate @e[tag=a,limit=1] facing 0.0 5 5.0", "tp @e[tag=a] 5.0 5 5.0 facing 0.0 5 5.0"] {
+        let mut s = sim();
+        ok(&mut s, "summon pig 5.0 5 5.0 {Tags:[a],Rotation:[0f,0f]}");
+        let uid = tagged_uid(&s, "a");
+        let i = s.entity_index(uid).unwrap();
+        s.remove_goals(i, rdk_sim::mob::Selector::Goals, |_| true);
+        ok(&mut s, turn);
+        for keeps in [true, false] {
+            s.mob_set_wanted_position(i, [15.0, 5.0, 5.0], 1.0);
+            s.tick();
+            let l = s.living_by_id(uid).unwrap();
+            assert_eq!([l.y_rot == 90.0, l.y_head_rot == 90.0], [keeps; 2], "{turn}: {} {}", l.y_rot, l.y_head_rot);
+        }
+    }
+}
+
+/// `AbstractDragonSittingPhase.onHurt`: what is in `#cannot_hurt_perching_ender_dragon` does
+/// nothing to a sitting dragon, whatever it came from, and sets that alight for a second.
+#[test]
+fn a_perching_dragon_takes_nothing_from_what_is_thrown() {
+    for (kind, sits, hurts) in [("thrown", true, false), ("trident", true, false), ("player_attack", true, true), ("thrown", false, true)] {
+        let mut s = sim();
+        ok(&mut s, "summon ender_dragon 5.0 50 5.0 {Tags:[a]}");
+        let d = tagged_uid(&s, "a");
+        let phase = if sits { rdk_sim::mob::kinds::DragonPhase::SittingScanning } else { rdk_sim::mob::kinds::DragonPhase::HoldingPattern };
+        s.dragon_set_phase(d, phase);
+        let p = s.add_player([0.5, 1.0, 5.5], &PlayerOptions::default());
+        run(&mut s, &format!("damage @e[tag=a,limit=1] 10 {kind} by @p"));
+        assert_eq!(s.living_by_id(d).unwrap().health < 200.0, hurts, "{kind}");
+        let data = s.entity_data(p).unwrap();
+        let fire = match path(&data, &["Fire"]) {
+            Some(Nbt::Short(n)) => *n,
+            v => panic!("{v:?}"),
+        };
+        assert_eq!(fire > 0, !hurts, "{kind}: {fire}");
+    }
+}
+
+/// `WitherBoss.hurtServer`: at half its health it shrugs off ice balls as it does arrows, but not
+/// snowballs.
+#[test]
+fn a_powered_wither_is_immune_to_ice_balls() {
+    for (health, ball, hurts) in [(100, "ice_ball", false), (100, "snowball", true), (200, "ice_ball", true)] {
+        let mut s = sim();
+        ok(&mut s, &format!("summon wither 5.0 50 5.0 {{Tags:[a],Health:{health}f}}"));
+        ok(&mut s, &format!("summon {ball} 0.0 50 0.0 {{Tags:[b]}}"));
+        run(&mut s, "damage @e[tag=a,limit=1] 10 thrown by @e[tag=b,limit=1]");
+        let left = s.living_by_id(tagged_uid(&s, "a")).unwrap().health;
+        assert_eq!(left < health as f32, hurts, "{ball} at {health}: {left}");
+    }
+}
+
+/// `ItemBasedSteering.save` and `load`: a pig or a strider keeps its boost, and one that is not
+/// boosting has no length to boost for.
+#[test]
+fn a_boost_is_saved_and_loaded() {
+    for mob in ["pig", "strider"] {
+        for (given, want) in [("1b", [1.0, 30.0, 200.0]), ("0b", [0.0, 30.0, 0.0])] {
+            let mut s = sim();
+            let steering = format!("{{boosting:{given},boost_time:30,boost_time_total:200}}");
+            ok(&mut s, &format!("summon {mob} 5.0 5 5.0 {{Tags:[a],item_based_steering:{steering}}}"));
+            let data = s.entity_data(tagged_uid(&s, "a")).unwrap();
+            let read = |key| match path(&data, &["item_based_steering", key]) {
+                Some(Nbt::Byte(n)) => *n as f64,
+                Some(Nbt::Int(n)) => *n as f64,
+                v => panic!("{key}: {v:?}"),
+            };
+            assert_eq!(["boosting", "boost_time", "boost_time_total"].map(read), want, "{mob}");
+        }
+    }
+}

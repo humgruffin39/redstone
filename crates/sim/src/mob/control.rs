@@ -265,8 +265,10 @@ impl Sim {
                     return;
                 }
                 let y_rot_d = yaw_toward(xd, zd);
-                let l = self.living_mut(i);
-                l.y_rot = rotlerp(l.y_rot, y_rot_d, 90.0);
+                if !self.mob(i).override_look_control {
+                    let l = self.living_mut(i);
+                    l.y_rot = rotlerp(l.y_rot, y_rot_d, 90.0);
+                }
                 let speed = (mc.speed_modifier * self.movement_speed(i)) as f32;
                 self.mob_set_speed(i, speed);
                 let p = self.entities[i].block_pos();

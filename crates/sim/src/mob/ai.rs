@@ -236,6 +236,7 @@ impl Sim {
             g.set_control_flag(super::Flags::JUMP, no_controller && !in_boat);
             g.set_control_flag(super::Flags::LOOK, no_controller);
         }
+        self.mob_mut(i).override_look_control = false;
         if self.entities[i].alive && self.is_living(i) {
             let kind = self.mob_kind(i);
             kind.tick_post(self, i);
@@ -389,7 +390,9 @@ impl Sim {
             return;
         }
         self.move_control_tick(i);
-        self.look_control_tick(i);
+        if !self.mob(i).override_look_control {
+            self.look_control_tick(i);
+        }
         self.jump_control_tick(i);
     }
 

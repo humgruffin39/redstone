@@ -42,6 +42,14 @@ impl LookAt {
             l.y_body_rot = l.y_head_rot;
             l.y_body_rot_o = l.y_body_rot;
         }
+        override_look_control(sim, i);
+    }
+}
+
+/// `Mob.forceSetRotation` and `lookAt`: until the end of its tick a mob does not turn itself.
+fn override_look_control(sim: &mut Sim, i: usize) {
+    if sim.is_mob(i) {
+        sim.mob_mut(i).override_look_control = true;
     }
 }
 
@@ -96,6 +104,7 @@ pub(super) fn register(t: &mut Tree) {
                 x = pitch + (x - pitch);
             }
             sim.turn_with_head(i, y, x.clamp(-90.0, 90.0));
+            override_look_control(sim, i);
         });
         Ok(1)
     });
