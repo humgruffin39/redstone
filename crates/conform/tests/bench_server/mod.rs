@@ -11,8 +11,13 @@ pub fn server() -> Server {
 /// A server whose world has the game's experiments of these data packs. Its game data stays that
 /// of the plain server, which a case adds its experiments to.
 pub fn server_with(experiments: &[String]) -> Server {
+    server_of(PROFILE, experiments)
+}
+
+/// The same with the mods of another profile.
+pub fn server_of(profile: &str, experiments: &[String]) -> Server {
     let home = home();
-    let profile = Profile::load(&home, PROFILE).expect("profile");
+    let profile = Profile::load(&home, profile).expect("profile");
     let mut inst = Instance::prepare(&home, &profile, &mut |m| eprintln!("{m}")).expect("instance");
     inst.game_data(&mut |m| eprintln!("{m}")).expect("game data");
     if !experiments.is_empty() {

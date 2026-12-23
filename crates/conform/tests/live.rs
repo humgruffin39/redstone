@@ -5,7 +5,8 @@
 //!
 //! A name after the `--` runs that test alone, as in `-- golem_trap --exact --ignored --nocapture`.
 //!
-//! `chunks::chunks_that_load_and_unload_match_the_game` needs a profile without Moonrise.
+//! `chunks::chunks_that_load_and_unload_match_the_game` needs a profile without mods that change how
+//! chunks load, such as C2ME: `RDK_PROFILE` names one.
 //!
 //! `RDK_FUZZ` sets how many random cases to try (default 100), `RDK_SEED` the first seed.
 //! `RDK_FILLED=1` fuzzes with blocks that hold something, and compares what they hold at the end.
@@ -671,7 +672,8 @@ scenarios!(
 /// Chunks that load and unload as the game has it, on a bench server whose chunks were set free
 /// and on the simulator alike. `at` counts blocks from the case's first chunk, along x.
 mod chunks {
-    use super::{PROFILE, server};
+    use super::PROFILE;
+    use super::bench_server::server_of;
     use rdk_conform::game_data;
     use rdk_core::data::GameData;
     use rdk_core::nbt::Nbt;
@@ -1009,8 +1011,9 @@ mod chunks {
     #[test]
     #[ignore]
     fn chunks_that_load_and_unload_match_the_game() {
-        let data = game_data(PROFILE).expect("game data");
-        let mut server = server();
+        let profile = std::env::var("RDK_PROFILE").unwrap_or_else(|_| PROFILE.into());
+        let mut server = server_of(&profile, &[]);
+        let data = game_data(&profile).expect("game data");
         server.call("command", json!({ "cmd": "gamerule random_tick_speed 0" })).expect("game rule");
         let mut bad = Vec::new();
         for (k, case) in cases().iter().enumerate() {
