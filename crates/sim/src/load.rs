@@ -271,7 +271,13 @@ impl Sim {
         let uid = self.entities[i].uid;
         self.read_entity(i, m);
         if at.is_some() {
-            self.set_entity_pos(i, pos);
+            // `BlockAttachedEntity.setPos` keeps only the block; the place is worked out from it.
+            if matches!(self.entities[i].kind, EntityKind::Attached(_)) {
+                self.attached_set_pos(i, pos);
+            } else {
+                self.set_entity_pos(i, pos);
+            }
+            let pos = self.entities[i].pos;
             self.entities[i].old_pos = pos;
         }
         if let Some(Nbt::List(riders)) = m.get("Passengers") {

@@ -547,3 +547,16 @@ fn a_frame_reads_its_rotation_as_a_byte() {
         assert_eq!(r, rotation, "{number}");
     }
 }
+
+/// `ItemFrame.createBoundingBox`: a summoned frame sits against the block it hangs on, not where
+/// the command put it.
+#[test]
+fn a_summoned_frame_goes_to_the_middle_of_its_box() {
+    for (facing, want) in [(0, [2.5, 3.96875, 2.5]), (1, [2.5, 3.03125, 2.5]), (2, [2.5, 3.5, 2.96875]), (5, [2.03125, 3.5, 2.5])] {
+        let mut t = T::new();
+        let tag = format!("{{id:\"minecraft:item_frame\",Facing:{facing}b,block_pos:[I;2,3,2]}}");
+        let uid = t.sim.load_entity(&from_snbt(&tag).unwrap(), Some([2.5, 3.5, 2.5])).unwrap();
+        let at = t.sim.entities().iter().find(|e| e.uid == uid).unwrap().pos;
+        assert_eq!(at, want, "{facing}");
+    }
+}
