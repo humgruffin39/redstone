@@ -255,10 +255,107 @@ fn item_replace_fill_and_override_spread_items_over_slots() {
     let none = failed("commands.item.source.not_a_container: 0 0 0");
     assert_eq!(run(&mut s, "execute if items block 0 0 0 container.0 stone"), none);
 
-    // What is no range and no value is told.
-    let command = "item replace block 2 1 0 container.99 with stone";
-    assert_eq!(run(&mut s, command).map(|e| e.0), Some(ErrorKind::Unsupported));
-    assert!(s.notes().iter().any(|n| n.what.contains("container.99")));
+    // What is no range is the id of a slot source, of which the game has none.
+    let unknown = "argument.resource_or_id.no_such_element: minecraft:container.99 slot_source";
+    assert_eq!(syntax(&mut s, "item replace block 2 1 0 container.99 with stone"), unknown);
+}
+
+/// `SlotSourceArgument` with a source written out: `SlotCollection.Limited` counts the slots the
+/// filters around it leave out, and a filter around the slots looks at each as it comes to it.
+#[test]
+fn slot_sources_are_written_out() {
+    let mut s = sim();
+    put(&mut s, (2, 1, 0), "dropper");
+    let stones = |s: &mut Sim| result(s, "execute if items block 2 1 0 container.* *");
+    let fill = |s: &mut Sim| {
+        ok(s, "item override block 2 1 0 container.* with air");
+        ok(s, "item replace block 2 1 0 container.1 with dirt 4");
+        ok(s, "item replace block 2 1 0 container.2 with stone 2");
+        ok(s, "item replace block 2 1 0 container.3 with dirt 5");
+    };
+    let all = r#"{type:"slot_range",slots:"container.*"}"#;
+    let dirt = |inner: &str| format!(r#"{{type:"filtered",item_filter:{{items:"dirt"}},slot_source:{inner}}}"#);
+    let limit = |n: i32, inner: &str| format!(r#"{{type:"limit_slots",limit:{n},slot_source:{inner}}}"#);
+    let slots = |s: &mut Sim, of: &str| result(s, &format!("execute if slots block 2 1 0 {of}"));
+    fill(&mut s);
+    assert_eq!(slots(&mut s, all), 9);
+    assert_eq!(slots(&mut s, &dirt(all)), 2);
+    assert_eq!(slots(&mut s, &dirt(&limit(3, all))), 1);
+    assert_eq!(slots(&mut s, &limit(1, &dirt(all))), 1);
+    assert_eq!(slots(&mut s, &format!("[{all},{}]", dirt(all))), 11);
+
+    assert_eq!(result(&mut s, &format!("item fill block 2 1 0 {} with gold_ingot", dirt(all))), 2);
+    assert_eq!(result(&mut s, "execute if items block 2 1 0 container.* gold_ingot"), 2);
+    fill(&mut s);
+    assert_eq!(result(&mut s, &format!("item fill block 2 1 0 {} with gold_ingot", dirt(&limit(3, all)))), 1);
+    assert_eq!(result(&mut s, "execute if items block 2 1 0 container.1 gold_ingot"), 1);
+    // The second look at a slot finds what the first one put there.
+    fill(&mut s);
+    let twice = format!("[{0},{0}]", dirt(r#"{type:"slot_range",slots:"container.1"}"#));
+    assert_eq!(result(&mut s, &format!("item fill block 2 1 0 {twice} with gold_ingot")), 1);
+
+    fill(&mut s);
+    let count = "{type:set_count,count:7}";
+    assert_eq!(result(&mut s, &format!("item modify block 2 1 0 {} {count}", dirt(all))), 2);
+    assert_eq!(stones(&mut s), 16);
+    put(&mut s, (3, 1, 0), "dropper");
+    assert_eq!(result(&mut s, &format!("item replace block 3 1 0 container.* from block 2 1 0 {}", dirt(all))), 2);
+    assert_eq!(result(&mut s, "execute if items block 3 1 0 container.0 dirt"), 7);
+
+    let none = r#"{type:"empty"}"#;
+    let unnamed = |of: &str| failed(&format!("commands.item.{of}.no_such_slot.unnamed"));
+    assert_eq!(run(&mut s, &format!("item replace block 2 1 0 {none} with stone")), unnamed("target"));
+    assert_eq!(run(&mut s, &format!("item modify block 2 1 0 {none} {count}")), unnamed("target"));
+    assert_eq!(run(&mut s, &format!("item fill block 2 1 0 container.0 from block 3 1 0 {none}")), unnamed("source"));
+    // `COMMAND_SLOT_SOURCE` has a container, and no block entity.
+    let lacks = r#"item replace block 2 1 0 {type:"slot_range",source:"block_entity",slots:"container.0"} with stone"#;
+    assert_eq!(syntax(&mut s, lacks), "argument.resource.validation_failed");
+}
+
+/// `ContentsSlotSource`: the items within an item, whose component grows for what is left
+/// (`GrowableMutableContainer`), and the source's own slots.
+#[test]
+fn slot_sources_reach_into_items() {
+    let mut s = sim();
+    put(&mut s, (2, 1, 0), "dropper");
+    let within = |slot: i32, key: &str| {
+        format!(r#"{{type:"contents",component:"{key}",slot_source:{{type:"slot_range",slots:"container.{slot}"}}}}"#)
+    };
+    ok(&mut s, "item replace block 2 1 0 container.0 with shulker_box[container=[{slot:1,item:{id:stone,count:3}}]]");
+    ok(&mut s, "item replace block 2 1 0 container.1 with bundle");
+    let boxed = within(0, "container");
+    assert_eq!(result(&mut s, &format!("execute if slots block 2 1 0 {boxed}")), 2);
+    assert_eq!(result(&mut s, &format!("execute if items block 2 1 0 {boxed} stone")), 3);
+    // The empty slot, the stone's, and one more; the filter knows no slot that is not there.
+    put(&mut s, (3, 1, 0), "dropper");
+    for k in 0..3 {
+        ok(&mut s, &format!("item replace block 3 1 0 container.{k} with dirt {}", k + 1));
+    }
+    let three = r#"{type:"limit_slots",limit:3,slot_source:{type:"slot_range",slots:"container.*"}}"#;
+    assert_eq!(result(&mut s, &format!("item replace block 2 1 0 {boxed} from block 3 1 0 {three}")), 3);
+    let held = "data get block 2 1 0 Items[0].components.minecraft:container";
+    assert_eq!(result(&mut s, &held.replace("minecraft:container", "'minecraft:container'")), 3);
+    assert_eq!(result(&mut s, &format!("execute if items block 2 1 0 {boxed} dirt")), 6);
+    assert_eq!(result(&mut s, &format!("item modify block 2 1 0 {boxed} {{type:set_count,count:9}}")), 3);
+    assert_eq!(result(&mut s, &format!("execute if items block 2 1 0 {boxed} dirt")), 27);
+    // `fill` goes on to 256 slots, and `override` with nothing.
+    assert_eq!(result(&mut s, &format!("item fill block 2 1 0 {boxed} with stone")), 256);
+    assert_eq!(result(&mut s, &format!("item override block 2 1 0 {boxed} with dirt")), 256);
+    assert_eq!(result(&mut s, &format!("execute if slots block 2 1 0 {boxed}")), 1);
+
+    // A bundle takes stacks while they fit, and joins those that are alike.
+    let bundled = within(1, "bundle_contents");
+    assert_eq!(result(&mut s, &format!("item fill block 2 1 0 {bundled} with stone 20")), 3);
+    assert_eq!(result(&mut s, &format!("execute if slots block 2 1 0 {bundled}")), 1);
+    assert_eq!(result(&mut s, &format!("execute if items block 2 1 0 {bundled} stone")), 60);
+
+    // `THIS_ENTITY` is the source, whoever has the container.
+    ok(&mut s, "summon zombie 8 1 5 {NoAI:1b}");
+    ok(&mut s, "item replace entity @e[type=zombie] weapon with stick 5");
+    let mine = r#"{type:"slot_range",source:"this",slots:"weapon"}"#;
+    let from = format!("execute as @e[type=zombie] run item replace block 3 1 0 container.8 from block 2 1 0 {mine}");
+    ok(&mut s, &from);
+    assert_eq!(result(&mut s, "execute if items block 3 1 0 container.8 stick"), 5);
 }
 
 /// A chest of two is its own half only, and each change tells the comparator.

@@ -25,6 +25,7 @@ mod range;
 mod reader;
 mod scoreboard;
 mod selector;
+mod slots;
 mod snbt;
 mod source;
 mod team;

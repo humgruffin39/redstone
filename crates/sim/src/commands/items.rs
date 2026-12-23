@@ -632,15 +632,16 @@ impl Test {
     }
 }
 
-/// `SlotSourceArgument.parse`: the name of a slot range. The game data has no slot sources.
-pub(super) fn read_slots(r: &mut Reader) -> Parsed<String> {
+/// `SlotSourceArgument.parse`: the name of a slot range, or a slot source. The game data has none
+/// of these by name.
+pub(super) fn read_slots(r: &mut Reader) -> Parsed<Value> {
     let start = r.cursor;
     let name = r.read_while(|c| c != ' ');
     if crate::loot_items::slot_range(&name).is_some() {
-        return Ok(name);
+        return Ok(Value::Text(name));
     }
     r.cursor = start;
-    Err(CommandError::unsupported(format!("`{name}` is no slot range, and the simulator has no slot sources")))
+    read_or_id(r, "slot_source", |_| false)
 }
 
 /// `ResourceOrIdArgument.parse`: the id of an element that `has` knows, or an element written out.
@@ -657,7 +658,7 @@ pub(super) fn read_or_id(r: &mut Reader, registry: &str, has: impl Fn(&str) -> b
     let typed = |tag: &Nbt| matches!(tag, Nbt::Compound(m) if matches!(m.get("type"), Some(Nbt::String(_))));
     let right = match (registry, &tag) {
         ("loot_table", tag) => matches!(tag, Nbt::Compound(_)),
-        ("item_modifier", Nbt::List(all)) => all.iter().all(typed),
+        ("item_modifier" | "slot_source", Nbt::List(all)) => all.iter().all(typed),
         (_, tag) => typed(tag) || provider && crate::load::number(tag).is_some(),
     };
     let wrong = format!("argument.resource_or_id.failed_to_parse: {}", rdk_core::nbt::to_snbt(&tag));
@@ -702,7 +703,7 @@ fn full_ids(v: &mut Json) {
                 let names = match key.as_str() {
                     "name" => matches!(kind.as_str(), "item" | "dynamic"),
                     "value" => kind == "loot_table",
-                    "enchantment" | "attribute" | "random_sequence" => true,
+                    "enchantment" | "attribute" | "random_sequence" | "component" => true,
                     "item" => kind == "set_item",
                     "id" => kind == "set_potion",
                     _ => false,

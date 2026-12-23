@@ -6,33 +6,14 @@ use super::entities::Tracker;
 use super::execute::counted;
 use super::items::{ItemPredicate, element};
 use super::reader::{CommandError, Parsed};
+use super::slots::{self, Act, Holder, Items, Slots, Spread, Step};
 use super::tree::{Context, NodeId, Tree};
-use crate::items::Cont;
 use crate::slot_access::empty;
 use crate::world::Stack;
 use crate::{EntityKind, Sim};
 
 /// `GiveCommand.MAX_ALLOWED_ITEMSTACKS`.
 const MOST_STACKS: i32 = 100;
-
-/// `ItemAccessor`: where a slot is.
-#[derive(Clone, Copy)]
-enum Holder {
-    Block(Cont),
-    /// By its id.
-    Entity(u64),
-}
-
-/// `ItemCommands.ItemDistributor`.
-#[derive(Clone, Copy, PartialEq)]
-enum Spread {
-    /// Each item once.
-    Replace,
-    /// The items over and over.
-    Fill,
-    /// Each item once, then nothing in the rest.
-    Override,
-}
 
 /// The two kinds of `ItemCommands.ALL_PROVIDERS`: each word and its argument.
 const HOLDERS: [(&str, ArgType); 2] = [("entity", ArgType::Entities { single: false }), ("block", ArgType::BlockPos)];
@@ -118,8 +99,7 @@ pub(super) fn conditions(t: &mut Tree, execute: NodeId, parent: NodeId, expected
             let found = find_slots(sim, c, "source", "slots")?;
             let wanted = sim.item_predicate_arg(c, "item_predicate")?;
             let mut count = 0;
-            for (holder, slot) in found.into_iter().flatten() {
-                let st = read_slot(sim, holder, slot);
+            for st in slots::copies(sim, &Slots::Concat(found)) {
                 if sim.item_passes(&wanted, &st, c.source.noted_at) {
                     count += st.count as i32;
                 }
@@ -131,7 +111,8 @@ pub(super) fn conditions(t: &mut Tree, execute: NodeId, parent: NodeId, expected
         let source = t.argument(source, "source", kind);
         let source = t.argument(source, "slots", ArgType::Slots);
         counted(t, execute, source, expected, |sim, c| {
-            Ok(find_slots(sim, c, "source", "slots")?.iter().map(Vec::len).sum::<usize>() as i32)
+            let found = find_slots(sim, c, "source", "slots")?;
+            Ok(slots::copies(sim, &Slots::Concat(found)).len() as i32)
         });
     }
 }
@@ -247,84 +228,50 @@ fn clear_inventory(sim: &mut Sim, c: &Context, players: Vec<u64>, most: i32) -> 
     Ok(total)
 }
 
-/// `ItemAccessor.getSlots`, `name` being `target` or `source`: the slots of each holder that are
-/// in the range.
-fn find_slots(sim: &mut Sim, c: &Context, name: &str, range: &str) -> Parsed<Vec<Vec<(Holder, i32)>>> {
-    let range = crate::loot_items::slot_range(c.text(range)).unwrap_or_default();
-    if let Some(Value::Coordinates(_)) = c.arg(name) {
+/// `ItemAccessor.getSlots`, `name` being `target` or `source`: the slots that the argument `range`
+/// gives of each holder.
+fn find_slots(sim: &mut Sim, c: &Context, name: &str, range: &str) -> Parsed<Vec<Slots>> {
+    let holders = if let Some(Value::Coordinates(_)) = c.arg(name) {
         let pos = loaded_pos(sim, c, name)?;
         let Some(cont) = sim.block_container(pos) else {
             let (x, y, z) = (pos.x, pos.y, pos.z);
             return Err(CommandError::failed(format!("commands.item.{name}.not_a_container: {x} {y} {z}")));
         };
-        let size = sim.size(cont) as i32;
-        let slots: Vec<_> = range.into_iter().filter(|&k| k < size).map(|k| (Holder::Block(cont), k)).collect();
-        if !slots.is_empty() {
-            // `getItem` rolls the loot table first.
-            sim.unpack_container_loot(pos, None);
-        }
-        return Ok(vec![slots]);
-    }
-    let mut out = Vec::new();
-    for uid in sim.entities_arg(c, name)? {
-        let slots = sim.with_entity(uid, |sim, i| {
-            let mut slots = Vec::new();
-            for &slot in &range {
-                match sim.entity_slot(i, slot) {
-                    Ok(Some(_)) => slots.push((Holder::Entity(uid), slot)),
-                    Ok(None) => {}
-                    Err(()) => {
-                        let who = sim.entity_type_id(i);
-                        let why = format!("the simulator does not keep slot {slot} of {who}");
-                        return Err(CommandError::unsupported(why));
-                    }
-                }
-            }
-            if !slots.is_empty() && sim.cart_inv(i).is_some() {
-                sim.unpack_vehicle_loot(i, None);
-            }
-            Ok(slots)
-        });
-        out.extend(slots.transpose()?);
-    }
-    Ok(out)
-}
-
-fn read_slot(sim: &mut Sim, holder: Holder, slot: i32) -> Stack {
-    let st = match holder {
-        Holder::Block(cont) => sim.item(cont, slot as usize).map(|s| s.into_owned()),
-        Holder::Entity(uid) => sim.with_entity(uid, |sim, i| sim.entity_slot(i, slot).ok().flatten()).flatten(),
+        vec![Holder::Block(cont)]
+    } else {
+        sim.entities_arg(c, name)?.into_iter().map(Holder::Entity).collect()
     };
-    st.unwrap_or_else(empty)
+    let written = match c.arg(range) {
+        Some(Value::Nbt(_)) => element(c, range),
+        _ => None,
+    };
+    let numbers = crate::loot_items::slot_range(c.text(range)).unwrap_or_default();
+    let of = |holder| match &written {
+        Some(v) => slots::provide(sim, &c.source, holder, v),
+        None => slots::in_range(sim, holder, &numbers).map(Slots::Of),
+    };
+    holders.into_iter().map(of).collect()
 }
 
-/// `SlotAccess.set`: whether the slot took it.
-fn write_slot(sim: &mut Sim, holder: Holder, slot: i32, st: Stack) -> bool {
-    match holder {
-        Holder::Block(cont) => {
-            sim.set_item(cont, slot as usize, Some(st).filter(|s| s.count > 0 && s.item != "minecraft:air"));
-            true
-        }
-        Holder::Entity(uid) => sim.with_entity(uid, |sim, i| sim.set_entity_slot(i, slot, Some(st))) == Some(true),
-    }
+fn no_such_slot(c: &Context, name: &str, range: &str) -> CommandError {
+    CommandError::failed(match c.arg(range) {
+        Some(Value::Text(slots)) => format!("commands.item.{name}.no_such_slot: {slots}"),
+        _ => format!("commands.item.{name}.no_such_slot.unnamed"),
+    })
 }
 
 /// `ItemCommands.getItems`: copies of what is in the source's slots, which must be `some` slots,
 /// through the modifier.
 fn source_items(sim: &mut Sim, c: &Context, some: bool) -> Parsed<Vec<Stack>> {
-    let slots = find_slots(sim, c, "source", "sourceSlots")?;
-    let items: Vec<Stack> = slots.into_iter().flatten().map(|(h, k)| read_slot(sim, h, k)).collect();
+    let slots = Slots::Concat(find_slots(sim, c, "source", "sourceSlots")?);
+    let items = slots::copies(sim, &slots);
     if some && items.is_empty() {
-        return Err(CommandError::failed(format!("commands.item.source.no_such_slot: {}", c.text("sourceSlots"))));
+        return Err(no_such_slot(c, "source", "sourceSlots"));
     }
     Ok(match element(c, "modifier") {
         Some(m) => sim.apply_modifier(c, &m, items),
         None => items,
     })
-}
-
-fn no_such_slot(c: &Context) -> CommandError {
-    CommandError::failed(format!("commands.item.target.no_such_slot: {}", c.text("slots")))
 }
 
 /// `ItemCommands.setItems`: the items start again for each target.
@@ -333,21 +280,15 @@ fn set_items(sim: &mut Sim, c: &Context, spread: Spread, items: Vec<Stack>, know
     let mut tracker = Tracker::default();
     let mut selected = 0;
     for slots in targets {
-        let mut set = 0;
-        for (k, (holder, slot)) in slots.into_iter().enumerate() {
-            let st = match (items.get(k), spread) {
-                (Some(st), _) => st.clone(),
-                (None, Spread::Replace) => break,
-                (None, Spread::Fill) => items[k % items.len()].clone(),
-                (None, Spread::Override) => empty(),
-            };
+        let mut items = Items::new(items.clone(), spread);
+        let mut select = |_: &mut Sim, _: &Stack| {
             selected += 1;
-            set += write_slot(sim, holder, slot, st) as i32;
-        }
-        tracker.add(set);
+            true
+        };
+        tracker.add(slots::run(sim, &slots, &mut select, &mut Act::Replace(&mut items)));
     }
     if selected == 0 {
-        return Err(no_such_slot(c));
+        return Err(no_such_slot(c, "target", "slots"));
     }
     tracker.result(if known { "commands.item.target.failed.known_item" } else { "commands.item.target.failed" })
 }
@@ -357,15 +298,18 @@ fn modify_items(sim: &mut Sim, c: &Context) -> Parsed<i32> {
     let Some(modifier) = element(c, "modifier") else { return Ok(0) };
     let mut tracker = Tracker::default();
     let mut selected = 0;
-    for (holder, slot) in find_slots(sim, c, "target", "slots")?.into_iter().flatten() {
-        let st = read_slot(sim, holder, slot);
-        selected += 1;
-        for made in sim.apply_modifier(c, &modifier, vec![st]) {
-            tracker.track(write_slot(sim, holder, slot, made));
-        }
+    for slots in find_slots(sim, c, "target", "slots")? {
+        let mut select = |_: &mut Sim, _: &Stack| {
+            selected += 1;
+            true
+        };
+        let mut change = |sim: &mut Sim, st: Stack| {
+            Step::Set(sim.apply_modifier(c, &modifier, vec![st]).pop().unwrap_or_else(empty))
+        };
+        tracker.add(slots::run(sim, &slots, &mut select, &mut Act::Modify(&mut change)));
     }
     if selected == 0 {
-        return Err(no_such_slot(c));
+        return Err(no_such_slot(c, "target", "slots"));
     }
     tracker.result("commands.item.target.failed")
 }

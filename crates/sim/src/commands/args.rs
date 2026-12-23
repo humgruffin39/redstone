@@ -75,7 +75,7 @@ pub(crate) enum ArgType {
     /// `ItemArgument` and `ItemPredicateArgument`.
     Item,
     ItemPredicate,
-    /// `SlotSourceArgument`, by the name of a range.
+    /// `SlotSourceArgument`: the name of a range, or a slot source written out.
     Slots,
     /// `SlotArgument`, by the name of the slot.
     Slot,
@@ -563,7 +563,7 @@ impl ArgType {
             ArgType::Players => Value::Selector(Selector::parse_argument(sim, r, false, true)?),
             ArgType::Item => Value::Item(ItemInput::read(sim, r).map_err(|e| back(r, e))?),
             ArgType::ItemPredicate => Value::ItemPredicate(ItemPredicate::read(sim, r)?),
-            ArgType::Slots => Value::Text(read_slots(r)?),
+            ArgType::Slots => validated(sim, Element::Slots, read_slots(r)?, &["container"])?,
             ArgType::Slot => {
                 let start = r.cursor;
                 let name = r.read_while(|c| c != ' ');
