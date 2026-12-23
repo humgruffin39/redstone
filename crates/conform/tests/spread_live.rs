@@ -5,7 +5,7 @@ mod bench_server;
 
 use bench_server::{PROFILE, server};
 use rdk_conform::circuits::case_from_volume;
-use rdk_conform::fuzz::novel_case;
+use rdk_conform::fuzz::{filled_case, novel_case};
 use rdk_conform::{Case, encode_nbt, game_data};
 use rdk_conform::spread::{Runs, Seen};
 use rdk_core::nbt::from_snbt;
@@ -253,7 +253,8 @@ fn left_to_chance() -> Vec<Case> {
 
 /// `RDK_ONLY` keeps the cases whose name contains it, parts of names with commas between. Each runs
 /// `RDK_RUNS` times in the game (default 40) and ten times as often on the simulator. `RDK_SEEDS`,
-/// numbers with commas between, takes those cases of `novel_case` instead.
+/// numbers with commas between, takes those cases of `novel_case` instead, or with `RDK_FILLED=1`
+/// of `filled_case`.
 #[test]
 #[ignore]
 fn what_is_left_to_chance_spreads_alike() {
@@ -262,8 +263,10 @@ fn what_is_left_to_chance_spreads_alike() {
     let data = game_data(PROFILE).expect("game data");
     let mut server = server();
     let mut other = Vec::new();
+    let filled = std::env::var("RDK_FILLED").is_ok_and(|v| v != "0");
+    let make = if filled { filled_case } else { novel_case };
     let cases: Vec<Case> = match std::env::var("RDK_SEEDS") {
-        Ok(seeds) => seeds.split(',').map(|s| novel_case(s.parse().expect("a seed"), PROFILE)).collect(),
+        Ok(seeds) => seeds.split(',').map(|s| make(s.parse().expect("a seed"), PROFILE)).collect(),
         Err(_) => left_to_chance(),
     };
     for case in cases.iter().filter(|c| only.split(',').any(|o| c.name.contains(o))) {
