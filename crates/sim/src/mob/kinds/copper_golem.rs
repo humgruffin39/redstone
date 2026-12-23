@@ -149,15 +149,21 @@ enum Interaction {
     PutNothing,
 }
 
-/// `TransportItemsBetweenContainers.TransportItemTarget`: the chest, its block entity, the
-/// state it had when picked, and its container (its halves, each with the block entity that
-/// was there).
+/// `TransportItemsBetweenContainers.TransportItemTarget`: the chest, its block entity and the
+/// state it had when picked. Its container is looked up again each time it is used.
 #[derive(Clone, Debug)]
 struct Target {
     pos: Pos,
     be: u64,
     state: StateId,
-    halves: Vec<(Pos, u64)>,
+}
+
+impl Target {
+    /// `getBlockEntityContainer`: the chest's halves now, going by the state it had when
+    /// picked, or none while a half is blocked.
+    fn container(&self, sim: &Sim) -> Option<Vec<Pos>> {
+        sim.chest_halves_of(self.state, self.pos, false)
+    }
 }
 
 /// `TransportItemsBetweenContainers`, as `CopperGolemAi` makes it: from copper chests to chests
@@ -229,8 +235,13 @@ impl TransportItemsBetweenContainers {
             stop_in_place(sim, me);
             self.state = TransportState::Queuing;
         } else if is_within_target_distance(sim, me, interaction_range(sim, me), t, center) {
-            self.interaction = Some(reached_target_interaction(sim, me, t));
-            self.state = TransportState::Interacting;
+            match t.container(sim) {
+                Some(c) => {
+                    self.interaction = Some(reached_target_interaction(sim, me, &c));
+                    self.state = TransportState::Interacting;
+                }
+                None => self.stop_targeting_current_target(sim, me),
+            }
         } else {
             self.walk_towards_target(sim, me);
         }
@@ -246,9 +257,13 @@ impl TransportItemsBetweenContainers {
         self.ticks_since_reaching_target += 1;
         self.on_target_interaction(sim, me, t);
         if self.ticks_since_reaching_target >= TARGET_INTERACTION_TIME {
-            match reached_target_interaction(sim, me, t) {
-                Interaction::Take => self.pick_up_items(sim, me, t),
-                Interaction::Put => self.put_down_item(sim, me, t),
+            let Some(c) = t.container(sim) else {
+                self.stop_targeting_current_target(sim, me);
+                return;
+            };
+            match reached_target_interaction(sim, me, &c) {
+                Interaction::Take => self.pick_up_items(sim, me, &c),
+                Interaction::Put => self.put_down_item(sim, me, &c),
                 Interaction::TakeNothing | Interaction::PutNothing => self.stop_targeting_current_target(sim, me),
             }
             self.on_start_travelling(sim, me);
@@ -413,19 +428,19 @@ impl TransportItemsBetweenContainers {
     }
 
     /// `pickUpItems`: up to 16 of the first stack, kept when it dies.
-    fn pick_up_items(&mut self, sim: &mut Sim, me: usize, t: &Target) {
-        let taken = pickup_item_from_container(sim, t);
+    fn pick_up_items(&mut self, sim: &mut Sim, me: usize, c: &[Pos]) {
+        let taken = pickup_item_from_container(sim, c);
         sim.mob_set_item_slot(me, Slot::MainHand, taken);
         sim.mob_set_guaranteed_drop(me, Slot::MainHand);
-        container_set_changed(sim, t);
+        container_set_changed(sim, c);
         self.clear_memories_after_matching_target_found(sim, me);
     }
 
     /// `putDownItem`: into the first empty slot or onto stacks of the same item; what is left
     /// stays in its hand.
-    fn put_down_item(&mut self, sim: &mut Sim, me: usize, t: &Target) {
-        let left = add_items_to_container(sim, me, t);
-        container_set_changed(sim, t);
+    fn put_down_item(&mut self, sim: &mut Sim, me: usize, c: &[Pos]) {
+        let left = add_items_to_container(sim, me, c);
+        container_set_changed(sim, c);
         let empty = left.is_none();
         sim.mob_set_item_slot(me, Slot::MainHand, left);
         if empty {
@@ -537,9 +552,8 @@ fn dist_to_center_sqr(p: Pos, at: [f64; 3]) -> f64 {
 fn possible_target(sim: &Sim, p: Pos) -> Option<Target> {
     let be = sim.bes.get(p)?.uid;
     let state = sim.get(p);
-    let halves = sim.chest_halves(p, false)?;
-    let halves = halves.into_iter().filter_map(|h| sim.bes.get(h).map(|b| (h, b.uid))).collect();
-    Some(Target { pos: p, be, state, halves })
+    sim.chest_halves(p, false)?;
+    Some(Target { pos: p, be, state })
 }
 
 /// `getConnectedTargets`: the chest and the other half of a double chest, when that half
@@ -672,9 +686,9 @@ fn is_another_mob_interacting_with_target(sim: &Sim, t: &Target) -> bool {
 
 /// What `doReachedTargetInteraction` decides: with its hand empty, whether the container has
 /// anything; holding something, whether the container is empty or has the same item.
-fn reached_target_interaction(sim: &mut Sim, me: usize, t: &Target) -> Interaction {
-    unpack_loot(sim, t);
-    let slots = container_slots(sim, t);
+fn reached_target_interaction(sim: &mut Sim, me: usize, c: &[Pos]) -> Interaction {
+    unpack_loot(sim, c);
+    let slots = container_slots(sim, c);
     if is_picking_up_items(sim, me) {
         if slots.iter().any(|s| s.is_some()) { Interaction::Take } else { Interaction::TakeNothing }
     } else {
@@ -685,9 +699,9 @@ fn reached_target_interaction(sim: &mut Sim, me: usize, t: &Target) -> Interacti
 }
 
 /// The container's slots, first half then second.
-fn container_slots(sim: &Sim, t: &Target) -> Vec<Option<Stack>> {
+fn container_slots(sim: &Sim, c: &[Pos]) -> Vec<Option<Stack>> {
     let mut out = Vec::new();
-    for &(p, _) in &t.halves {
+    for &p in c {
         if let Some(Data::Container(inv)) = sim.bes.get(p).map(|b| &b.data) {
             out.extend(inv.items.iter().cloned());
         }
@@ -696,8 +710,8 @@ fn container_slots(sim: &Sim, t: &Target) -> Vec<Option<Stack>> {
 }
 
 /// The half and slot of container slot `slot`.
-fn container_slot(sim: &Sim, t: &Target, mut slot: usize) -> Option<(Pos, usize)> {
-    for &(p, _) in &t.halves {
+fn container_slot(sim: &Sim, c: &[Pos], mut slot: usize) -> Option<(Pos, usize)> {
+    for &p in c {
         if let Some(Data::Container(inv)) = sim.bes.get(p).map(|b| &b.data) {
             if slot < inv.items.len() {
                 return Some((p, slot));
@@ -715,20 +729,20 @@ fn set_slot(sim: &mut Sim, p: Pos, slot: usize, st: Option<Stack>) {
 }
 
 /// The golem reads the container's slots (`getItem`), which draws loot tables not yet drawn.
-fn unpack_loot(sim: &mut Sim, t: &Target) {
-    for &(p, _) in &t.halves {
+fn unpack_loot(sim: &mut Sim, c: &[Pos]) {
+    for &p in c {
         sim.unpack_container_loot(p, None);
     }
 }
 
 /// `pickupItemFromContainer`: `removeItem(slot, min(count, 16))` of the first stack, which
 /// marks that half changed.
-fn pickup_item_from_container(sim: &mut Sim, t: &Target) -> Option<Stack> {
-    unpack_loot(sim, t);
-    let slots = container_slots(sim, t);
+fn pickup_item_from_container(sim: &mut Sim, c: &[Pos]) -> Option<Stack> {
+    unpack_loot(sim, c);
+    let slots = container_slots(sim, c);
     let k = slots.iter().position(|s| s.is_some())?;
     let st = slots[k].clone()?;
-    let (p, slot) = container_slot(sim, t, k)?;
+    let (p, slot) = container_slot(sim, c, k)?;
     let n = st.count.min(TRANSPORTED_ITEM_MAX_STACK_SIZE);
     let rest = st.count - n;
     set_slot(sim, p, slot, (rest > 0).then(|| Stack { count: rest, ..st.clone() }));
@@ -739,12 +753,12 @@ fn pickup_item_from_container(sim: &mut Sim, t: &Target) -> Option<Stack> {
 /// `addItemsToContainer`: into the first empty slot whole, or onto stacks of the same item and
 /// components; each stack it adds to takes away what that stack had room for, so it may give
 /// up more than it put in.
-fn add_items_to_container(sim: &mut Sim, me: usize, t: &Target) -> Option<Stack> {
-    unpack_loot(sim, t);
+fn add_items_to_container(sim: &mut Sim, me: usize, c: &[Pos]) -> Option<Stack> {
+    unpack_loot(sim, c);
     let mut held = sim.living(me).item(Slot::MainHand).cloned()?;
-    let slots = container_slots(sim, t);
+    let slots = container_slots(sim, c);
     for (k, cur) in slots.into_iter().enumerate() {
-        let Some((p, slot)) = container_slot(sim, t, k) else { continue };
+        let Some((p, slot)) = container_slot(sim, c, k) else { continue };
         match cur {
             None => {
                 // `setItem` keeps no more than the stack's most, then marks the half changed.
@@ -773,27 +787,21 @@ fn add_items_to_container(sim: &mut Sim, me: usize, t: &Target) -> Option<Stack>
 }
 
 /// `container.setChanged()`: each half.
-fn container_set_changed(sim: &mut Sim, t: &Target) {
-    for &(p, _) in &t.halves {
+fn container_set_changed(sim: &mut Sim, c: &[Pos]) {
+    for &p in c {
         sim.block_entity_changed(p);
     }
 }
 
-/// Whether half `p` still has the block entity the target was made with: a half whose block
-/// entity went is a removed one, which no longer counts openers.
-fn half_present(sim: &Sim, p: Pos, uid: u64) -> bool {
-    sim.bes.get(p).is_some_and(|b| b.uid == uid)
-}
-
 /// `CopperGolemAi.onReachedTargetInteraction`: on the first tick it opens the container and
 /// shows `state`; at three seconds it closes a single chest it holds open (a double chest's
-/// container lists no one, so the chest notices on its own) and lets go.
+/// container lists no one, so the chest notices on its own) and lets go. Without a container
+/// it does nothing.
 fn on_reached_target_interaction(sim: &mut Sim, me: usize, t: &Target, state: CopperGolemState, ticks: i32) {
+    let Some(c) = t.container(sim) else { return };
     if ticks == 1 {
-        for &(p, uid) in &t.halves {
-            if half_present(sim, p, uid) {
-                sim.chest_start_open(p, me, CONTAINER_INTERACTION_RANGE);
-            }
+        for &p in &c {
+            sim.chest_start_open(p, me, CONTAINER_INTERACTION_RANGE);
         }
         let x = ext_mut(sim, me);
         x.opened_chest = Some(t.pos);
@@ -801,8 +809,7 @@ fn on_reached_target_interaction(sim: &mut Sim, me: usize, t: &Target, state: Co
     }
     // At 9 ticks the sound plays, which draws nothing.
     if ticks == TARGET_INTERACTION_TIME {
-        if let [(p, uid)] = t.halves[..]
-            && half_present(sim, p, uid)
+        if let [p] = c[..]
             && sim.chest_users(p).contains(&me)
         {
             sim.chest_stop_open(p, me);
@@ -1061,7 +1068,8 @@ impl MobKind for CopperGolem {
         ext_mut(sim, i).state = CopperGolemState::Idle;
     }
 
-    /// `thunderHit`: `Entity`'s, then each bolt once scrapes a stage of weathering off.
+    /// `thunderHit`: `Entity`'s, then each bolt once scrapes a stage of weathering off
+    /// unless it is waxed.
     fn thunder_hit(&self, sim: &mut Sim, i: usize, bolt: u64) -> bool {
         sim.thunder_hit(i);
         if !sim.entities[i].alive || ext(sim, i).last_bolt == Some(bolt) {
@@ -1069,7 +1077,7 @@ impl MobKind for CopperGolem {
         }
         let x = ext_mut(sim, i);
         x.last_bolt = Some(bolt);
-        if x.weather != 0 {
+        if x.weather != 0 && x.next_weathering_tick != IGNORE_WEATHERING_TICK {
             x.next_weathering_tick = UNSET_WEATHERING_TICK;
             x.weather -= 1;
         }

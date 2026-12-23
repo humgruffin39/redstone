@@ -775,7 +775,11 @@ impl Sim {
     /// double chest's right half is its first), or none for a chest without its block entity or
     /// a blocked one.
     pub(crate) fn chest_halves(&self, pos: Pos, ignore_blocked: bool) -> Option<Vec<Pos>> {
-        let s = self.get(pos);
+        self.chest_halves_of(self.get(pos), pos, ignore_blocked)
+    }
+
+    /// [`Sim::chest_halves`] going by `s` as the state at `pos`.
+    pub(crate) fn chest_halves_of(&self, s: StateId, pos: Pos, ignore_blocked: bool) -> Option<Vec<Pos>> {
         if !self.p.info(s).is_a("ChestBlock") || !matches!(self.bes.get(pos).map(|b| &b.data), Some(crate::world::Data::Container(_))) {
             return None;
         }

@@ -411,6 +411,53 @@ fn a_copper_golem_carries_items_from_a_copper_chest_to_a_chest() {
     assert!(t.sim.living_by_id(g).unwrap().equipment[rdk_sim::Slot::MainHand as usize].is_none());
 }
 
+/// `TransportItemTarget.getBlockEntityContainer` looks the container up again when the golem is
+/// done: a double chest whose other half got covered meanwhile has none, so it takes nothing and
+/// drops the target.
+#[test]
+fn a_copper_golem_leaves_a_double_chest_covered_while_it_has_it_open() {
+    let mut t = T::new();
+    // Facing west, north is clockwise of the left half: the halves are at z 0 and -1.
+    t.put((4, 1, 0), "copper_chest[facing=west,type=left,waterlogged=false]");
+    t.put((4, 1, -1), "copper_chest[facing=west,type=right,waterlogged=false]");
+    for z in [0, -1] {
+        t.sim.load_block_entity(Pos::new(4, 1, z), items("minecraft:stone", 20));
+    }
+    let g = t.summon("minecraft:copper_golem", [0.5, 1.0, 0.5], MobOptions::default());
+    let mut open = None;
+    for _ in 0..1500 {
+        t.sim.run(1);
+        open = t.sim.copper_golem_state(g).unwrap().2;
+        if open.is_some() {
+            break;
+        }
+    }
+    let open = open.expect("it never opened the copper chest");
+    t.put((4, 2, -1 - open.z), "stone");
+    t.sim.run(80);
+    let left: u32 = [0, -1].iter().flat_map(|&z| chest_items(&t, (4, 1, z))).map(|s| s.1).sum();
+    assert_eq!(left, 40);
+    assert!(t.sim.living_by_id(g).unwrap().equipment[rdk_sim::Slot::MainHand as usize].is_none());
+    assert_eq!(t.sim.copper_golem_state(g).unwrap().2, None);
+}
+
+/// `CopperGolem.thunderHit`: a bolt scrapes a stage of weathering off, but not off a waxed golem.
+#[test]
+fn lightning_does_not_scrape_a_waxed_copper_golem() {
+    for (tick, after) in [(-2, 2), (-1, 1)] {
+        let mut t = T::new();
+        let g = t.summon("minecraft:copper_golem", [0.5, 1.0, 0.5], MobOptions::default());
+        let i = t.sim.entity_index(g).unwrap();
+        let x = t.sim.mob_ext_mut::<rdk_sim::mob::kinds::CopperGolemExt>(i).unwrap();
+        x.weather = 2;
+        x.next_weathering_tick = tick;
+        t.sim.summon_lightning([0.5, 1.0, 0.5], false);
+        t.sim.run(3);
+        let s = t.sim.copper_golem_state(g).unwrap();
+        assert_eq!((s.0, s.3), (after, tick == -2));
+    }
+}
+
 /// `TrappedChestBlockEntity.signalOpenCount`: a trapped chest a copper golem holds open powers
 /// the lamp beside it, which goes out after the golem lets go and the chest checks again.
 #[test]
