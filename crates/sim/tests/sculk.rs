@@ -515,3 +515,15 @@ fn sensor_hears_ice_crack_and_melt() {
         assert_eq!(t.name((0, 1, 0)), left, "{ice} in {dimension:?}");
     }
 }
+
+/// `ServerPlayerGameMode.destroyBlock` runs `Block.playerWillDestroy`, and so its `block_destroy`,
+/// for whatever is there, also air: five blocks away it gives `15 - floor(15 / 8 * 5)` = 6.
+#[test]
+fn sensor_hears_a_player_break_air() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "sculk_sensor");
+    t.sim.run(1);
+    assert!(t.sim.mine(Pos::new(4, 1, 3)));
+    t.sim.run(5);
+    assert_eq!((t.prop((0, 1, 0), "sculk_sensor_phase"), t.prop((0, 1, 0), "power")), ("active".into(), "6".into()));
+}

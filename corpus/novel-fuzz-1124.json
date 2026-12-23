@@ -1,0 +1,17 @@
+{
+  "name": "novel fuzz 1124",
+  "profile": "josanism",
+  "setup": [
+    [4,2,9,"sculk_sensor"]
+  ],
+  "start": {"game_time":381360,"clock":6000},
+  "random_tick_speed": 0,
+  "steps": [
+    {"do":"mine","at":[8,2,6]},
+    {"do":"wait","ticks":5}
+  ],
+  "trace": [
+    [5,"block_entity",4,2,9,"sculk_sensor[power=0,sculk_sensor_phase=inactive,waterlogged=false]","sculk_sensor[power=6,sculk_sensor_phase=active,waterlogged=false]"]
+  ],
+  "contents": []
+}

@@ -903,7 +903,8 @@ impl World<'_> {
             Op::Mine { at, tool } => {
                 let tool = tool.as_deref().map(|t| held_help(&data, t)).transpose()?;
                 let before = self.block(*at)?;
-                if self.mine(*at, tool.as_deref())? {
+                // The game breaks air too, as after a block that went a tick before, but no one means to.
+                if self.mine(*at, tool.as_deref())? && !BlockState::parse(&before)?.is_air() {
                     Done::say(format!("broke {before}"))
                 } else {
                     Done::fail(format!("cannot break {before}"))
