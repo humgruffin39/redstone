@@ -378,7 +378,7 @@ impl Probe {
     }
 
     /// How many items each container holds, those of each kind.
-    fn held(&self, w: &World) -> BTreeMap<Pos, BTreeMap<String, u32>> {
+    fn held(&self, w: &World) -> Held {
         let (sim, o) = (sim_of(w), w.origin());
         let mut out = BTreeMap::new();
         for (p, _) in self.design.solid().filter(|(_, s)| container_size(s.short_name()).is_some()).take(4000) {
