@@ -556,6 +556,12 @@ impl Sim {
 
     /// The passenger's `getVehicleAttachmentPoint`.
     fn vehicle_attachment(&self, p: usize) -> [f64; 3] {
+        // `EntityAttachments.createDefault`: a pose with a size of its own sits on its feet.
+        if let EntityKind::Living(l) = &self.entities[p].kind
+            && l.sits_on_its_feet()
+        {
+            return [0.0; 3];
+        }
         let id = self.entity_type_id(p);
         let points = type_info(&id).map_or(&[][..], |t| t.vehicle);
         let scale = match &self.entities[p].kind {

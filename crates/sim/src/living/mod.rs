@@ -465,6 +465,14 @@ impl Living {
         if fixed { (w, h, eye) } else { (w * self.scale, h * self.scale, eye * self.scale) }
     }
 
+    /// Whether the dimensions of its pose are made without a `VEHICLE` attachment: `Avatar.POSES`
+    /// gives one only to a standing or crouching avatar, and `SLEEPING_DIMENSIONS` has none.
+    pub(crate) fn sits_on_its_feet(&self) -> bool {
+        self.sleeping.is_some()
+            || self.mannequin.is_some() && self.dead
+            || self.player.as_ref().is_some_and(|p| !matches!(p.pose, PlayerPose::Standing | PlayerPose::Crouching))
+    }
+
     /// `getDefaultDimensions(pose)`, and whether they are `EntityDimensions.fixed`: a marker is
     /// nothing, a small armor stand half the size, and a dying mannequin a small box
     /// (`Avatar.POSES`).

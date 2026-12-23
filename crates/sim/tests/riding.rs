@@ -388,3 +388,19 @@ fn nothing_rides_a_marker_or_a_player() {
     assert!(!t.sim.start_riding(m, marker));
     assert!(!t.sim.start_riding(m, p));
 }
+
+/// `Avatar.POSES`: a dying mannequin has the default attachments, so it no longer sits 0.6 lower.
+#[test]
+fn a_mannequin_that_dies_on_a_pig_sits_on_its_feet() {
+    let mut t = T::new();
+    t.floor(0, "stone");
+    let pig = t.sim.summon_living("pig", [0.5, 1.0, 0.5], &LivingOptions::default()).unwrap();
+    let m = t.mannequin([0.5, 1.0, 0.5]);
+    assert!(t.sim.start_riding(m, pig));
+    t.sim.run(1);
+    let y = |t: &T| t.pos(m)[1] - t.pos(pig)[1];
+    let sat = y(&t);
+    assert!(t.sim.damage_entity(m, "minecraft:generic_kill", 1000.0));
+    t.sim.run(1);
+    assert!((y(&t) - sat - 0.6).abs() < 1e-6, "{} {sat}", y(&t));
+}
