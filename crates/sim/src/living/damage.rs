@@ -139,6 +139,7 @@ impl Sim {
         // `DamageSource.isCreativePlayer`: a creative player's hit gets through too.
         let creative = src.causing.and_then(|u| self.met(u)).is_some_and(|j| self.is_creative(j));
         let base = !e.alive
+            || l.player.as_ref().is_some_and(|p| p.unharmed)
             || (l.invulnerable || e.invulnerable_time > 0)
                 && !src.is("minecraft:bypasses_invulnerability")
                 && !creative

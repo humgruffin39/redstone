@@ -710,11 +710,7 @@ impl<'a> World<'a> {
                     }
                     sim.enter_level(home);
                 }
-                let who = sim.add_player(abs3(pos, o), &PlayerOptions { creative, ..Default::default() });
-                // The game's one takes no damage either, as nobody is there to bring it back.
-                if let Some(l) = living(sim, who) {
-                    l.invulnerable = true;
-                }
+                let who = sim.add_player(abs3(pos, o), &PlayerOptions { creative, unharmed: true, ..Default::default() });
                 *player = Some(who);
             }
         }
@@ -1536,13 +1532,6 @@ fn touches(e: &rdk_sim::Entity, area: Area, o: Pos) -> bool {
     let (b, lo, hi) = (e.aabb(), area.min + o, area.max + o + Pos::new(1, 1, 1));
     let (lo, hi) = ([lo.x, lo.y, lo.z], [hi.x, hi.y, hi.z]);
     (0..3).all(|k| b[k] < hi[k] as f64 && b[k + 3] > lo[k] as f64)
-}
-
-fn living(sim: &mut Sim, who: u64) -> Option<&mut rdk_sim::Living> {
-    sim.entities_mut_for_tests().iter_mut().find(|e| e.uid == who).and_then(|e| match &mut e.kind {
-        rdk_sim::EntityKind::Living(l) => Some(&mut **l),
-        _ => None,
-    })
 }
 
 fn health(sim: &Sim, who: u64) -> Option<f64> {

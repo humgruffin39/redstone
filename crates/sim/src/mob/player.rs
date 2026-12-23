@@ -17,6 +17,8 @@ use rdk_core::{Dir, Pos};
 pub struct PlayerState {
     /// `abilities.instabuild` and `invulnerable`: creative mode.
     pub creative: bool,
+    /// Whether nothing hurts it, though mobs go after it.
+    pub(crate) unharmed: bool,
     /// Whether it has the operator permission `Player.canUseGameMasterBlocks` asks for.
     pub operator: bool,
     /// Spectator mode.
@@ -155,6 +157,8 @@ impl PlayerState {
 #[derive(Clone, Debug, Default)]
 pub struct PlayerOptions {
     pub creative: bool,
+    /// Whether nothing hurts it, though mobs go after it, as with the bench's player in the game.
+    pub unharmed: bool,
     pub spectator: bool,
     pub adventure: bool,
     /// Whether a creative player flies.
@@ -193,6 +197,7 @@ impl Sim {
         let mut l = Living::new(info, &[]);
         l.player = Some(PlayerState {
             creative: opts.creative,
+            unharmed: opts.unharmed,
             operator: false,
             spectator: opts.spectator,
             adventure: opts.adventure,
