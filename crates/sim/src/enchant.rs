@@ -989,7 +989,7 @@ impl Sim {
                 "saddle" => Slot::Saddle,
                 _ => continue,
             };
-            let Some(st) = self.living(j).item(slot).cloned().filter(|s| s.count > 0) else { return false };
+            let st = self.living(j).item(slot).cloned().unwrap_or_else(crate::slot_access::empty);
             if !self.item_predicate(p, &st) {
                 return false;
             }

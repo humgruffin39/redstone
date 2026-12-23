@@ -246,3 +246,22 @@ fn an_element_that_asks_for_too_much_is_refused() {
     let never = format!("{{type:filtered,item_filter:{{}},on_pass:{bonus},condition:{by_player}}}");
     ok(&mut s, &format!("item modify block 3 1 3 container.0 {never}"));
 }
+
+/// `EntityEquipmentPredicate.matches`: a saddle is asked about too, and an empty slot is an empty
+/// stack, which a predicate that asks for nothing matches.
+#[test]
+fn a_predicate_asks_for_a_saddle() {
+    let mut s = sim();
+    ok(&mut s, "scoreboard objectives add o dummy");
+    ok(&mut s, "summon pig 5 1 5 {Tags:[a],equipment:{saddle:{id:saddle}}}");
+    ok(&mut s, "summon pig 7 1 5 {Tags:[b]}");
+    let holds = |s: &mut Sim, tag: &str, want: &str| {
+        let test = format!("{{type:entity_properties,entity:this,predicate:{{equipment:{{{want}}}}}}}");
+        run(s, &format!("execute as @e[tag={tag}] store success score q o if predicate {test}"));
+        s.score("q", "o") == Some(1)
+    };
+    assert!(holds(&mut s, "a", "saddle:{items:'minecraft:saddle'}"));
+    assert!(!holds(&mut s, "b", "saddle:{items:'minecraft:saddle'}"));
+    assert!(!holds(&mut s, "a", "saddle:{items:'minecraft:stone'}"));
+    assert!(holds(&mut s, "b", "saddle:{}"));
+}
