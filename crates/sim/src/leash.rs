@@ -618,28 +618,12 @@ impl Sim {
         matches!(used, UseResult::Success | UseResult::Consume)
     }
 
-    /// `DyeItem.interactLivingEntity`, which `Player.interactOn` turns to when the sheep itself
-    /// does nothing.
-    fn dye_interact(&mut self, i: usize, p: usize, hand: Slot) -> bool {
-        let Some(st) = self.living(p).item(hand).filter(|s| s.count > 0) else { return false };
-        let Some(color) = st.item.strip_suffix("_dye").map(str::to_string) else { return false };
-        let (player, entity) = (self.entities[p].uid, self.entities[i].uid);
-        // The click may have taken the mob away.
-        if !self.dye_sheep(entity, &color) {
-            return false;
-        }
-        self.player_consume(p, hand, 1);
-        let at = self.entities[i].pos;
-        self.game_event(GameEvent::EntityInteract, at, Context::of(Some(Source::Entity(player)), None));
-        true
-    }
-
     /// `Entity.interact` of each kind of entity.
     fn interact_with(&mut self, p: usize, i: usize, hand: Slot, height: f64) -> UseResult {
         let (player, entity) = (self.entities[p].uid, self.entities[i].uid);
         let sneaks = self.player_state(p).is_some_and(|s| s.crouching);
         if self.is_mob(i) {
-            return (self.interact_mob(entity, player, hand) || self.dye_interact(i, p, hand)).into();
+            return self.interact_mob(entity, player, hand).into();
         }
         if self.is_leash_knot(i) {
             return self.knot_interact(i, p, hand).into();

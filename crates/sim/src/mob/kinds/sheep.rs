@@ -206,10 +206,30 @@ impl MobKind for Sheep {
         Some(c)
     }
 
-    /// `Sheep.mobInteract`: shears take its wool, and do nothing else to one with none.
+    /// `Sheep.mobInteract`: shears take its wool, and do nothing else to one with none. A dye
+    /// colours one with its wool and is used up, in creative too; the click counts even when the
+    /// sheep has that colour already.
     fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
         if sim.living(player).item(hand).is_some_and(|s| s.item == "minecraft:shears") {
             sim.player_shears_mob(i, player, hand);
+            return true;
+        }
+        let held = sim.living(player).item(hand).filter(|s| item_in_tag(sim, s, "minecraft:sheep_wool_dyes"));
+        if let Some(color) = held.map(crate::sign::dye)
+            && sim.is_alive(i)
+            && !ext(sim, i).sheared
+        {
+            let uid = sim.entities[i].uid;
+            if color.is_some_and(|c| sim.dye_sheep(uid, &c)) {
+                // `itemStack.shrink(1)`.
+                let held = &mut sim.living_mut(player).equipment[hand as usize];
+                if let Some(s) = held {
+                    s.count -= 1;
+                }
+                if held.as_ref().is_some_and(|s| s.count == 0) {
+                    *held = None;
+                }
+            }
             return true;
         }
         sim.animal_mob_interact(i, player, hand)
@@ -257,7 +277,7 @@ impl Sim {
         Some((DYE_COLORS[e.color as usize], e.sheared))
     }
 
-    /// A player dyes sheep `uid` (`DyeItem.interactLivingEntity`): a living sheep that is not
+    /// A player dyes sheep `uid` (`Sheep.mobInteract`): a living sheep that is not
     /// sheared and not already of that colour takes it. Returns whether it did.
     pub fn dye_sheep(&mut self, uid: u64, color: &str) -> bool {
         let Some(c) = DYE_COLORS.iter().position(|d| *d == color.trim_start_matches("minecraft:")) else { return false };

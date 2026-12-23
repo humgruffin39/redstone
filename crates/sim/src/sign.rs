@@ -122,7 +122,7 @@ fn restyled(line: Option<&Nbt>, text: String) -> Nbt {
 }
 
 /// DyeItem.tryApplyToSign reads the dye component, which the stack can replace or remove.
-fn dye(stack: &Stack) -> Option<String> {
+pub(crate) fn dye(stack: &Stack) -> Option<String> {
     let default = stack.item.strip_prefix("minecraft:")?.strip_suffix("_dye")?;
     if !DYE_COLORS.contains(&default) {
         return None;

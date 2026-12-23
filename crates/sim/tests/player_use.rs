@@ -965,8 +965,8 @@ fn a_debug_stick_chooses_a_property_and_cycles_it() {
     assert_eq!(t.prop(AT, "facing"), "east");
 }
 
-/// `DyeItem.interactLivingEntity`: a dye colours a sheep and is used up, but not on one of that
-/// colour.
+/// `Sheep.mobInteract`: a dye colours a sheep and is used up, in creative too. One of that colour
+/// takes the click and no dye; a sheared one takes neither.
 #[test]
 fn a_dye_colours_a_sheep() {
     let mut t = T::new(false);
@@ -976,7 +976,17 @@ fn a_dye_colours_a_sheep() {
     assert!(t.sim.player_interact(t.player, sheep, Slot::MainHand));
     assert_eq!(t.sim.sheep_wool(sheep), Some(("red", false)));
     assert_eq!(t.slot(0), some("red_dye", 2));
+    assert!(t.sim.player_interact(t.player, sheep, Slot::MainHand));
+    assert_eq!(t.slot(0), some("red_dye", 2));
+    t.sim.set_sheep_wool(sheep, "white", true);
     assert!(!t.sim.player_interact(t.player, sheep, Slot::MainHand));
+    assert_eq!(t.slot(0), some("red_dye", 2));
+
+    let mut t = T::new(true);
+    let sheep = t.sim.summon_mob("minecraft:sheep", [2.0, 1.0, 0.5], &MobOptions::default()).unwrap();
+    t.sim.set_sheep_wool(sheep, "white", false);
+    t.hold("red_dye", 3);
+    assert!(t.sim.player_interact(t.player, sheep, Slot::MainHand));
     assert_eq!(t.slot(0), some("red_dye", 2));
 }
 

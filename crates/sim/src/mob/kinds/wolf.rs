@@ -362,6 +362,7 @@ impl MobKind for Wolf {
         if sim.is_tame(i) {
             if let Some(s) = &st
                 && self.is_food(sim, s)
+                && sim.living(i).health > 0.0
                 && sim.living(i).health < sim.living(i).max_health()
             {
                 sim.tamable_feed(i, player, hand, s, 2.0, 2.0);
@@ -404,24 +405,22 @@ impl MobKind for Wolf {
                     sim.living_mut(i).equipment[Slot::Body as usize] = Some(a);
                     return true;
                 }
-                let used = sim.animal_mob_interact(i, player, hand);
-                if !used && owned {
-                    sim.tamable_set_ordered_to_sit(i, !sim.mob(i).ordered_to_sit);
-                    sim.living_mut(i).jumping = false;
-                    sim.mob_nav_stop(i);
-                    sim.mob_set_target(i, None);
-                    return true;
-                }
-                return used;
-            }
-            let color = st.as_ref().and_then(dye_color).map(str::to_string);
-            if let Some(c) = color
+            } else if let Some(c) = st.as_ref().and_then(dye_color).map(str::to_string)
                 && c != ext(sim, i).collar
             {
                 ext_mut(sim, i).collar = c;
                 sim.use_player_item(player, hand);
                 return true;
             }
+            let used = sim.animal_mob_interact(i, player, hand);
+            if !used && owned {
+                sim.tamable_set_ordered_to_sit(i, !sim.mob(i).ordered_to_sit);
+                sim.living_mut(i).jumping = false;
+                sim.mob_nav_stop(i);
+                sim.mob_set_target(i, None);
+                return true;
+            }
+            return used;
         } else if st.as_ref().is_some_and(|s| s.item == "minecraft:bone") && !sim.neutral_is_angry(i) {
             sim.use_player_item(player, hand);
             sim.wolf_try_to_tame(i, player);

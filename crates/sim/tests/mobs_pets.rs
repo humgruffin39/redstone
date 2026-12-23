@@ -210,7 +210,8 @@ fn wolf_armor_takes_the_damage() {
     assert_eq!(armor.components.as_deref(), Some("{\"minecraft:damage\":3}"));
 }
 
-/// `Wolf.mobInteract`: a dye from the owner recolors the collar.
+/// `Wolf.mobInteract`: a dye from the owner recolors the collar; one of the collar's colour does
+/// what any other click does, which has the wolf sit.
 #[test]
 fn the_owner_dyes_a_wolf_collar() {
     let mut t = T::new();
@@ -220,6 +221,11 @@ fn the_owner_dyes_a_wolf_collar() {
     t.set_hand(p, Some(("blue_dye", 2)));
     assert!(t.sim.interact_mob(w, p, Slot::MainHand));
     assert_eq!(wolf_ext(&t.sim, w).unwrap().collar, "blue");
+    assert_eq!(t.hand(p).unwrap().count, 1);
+    let sits = |t: &T| t.sim.mob_by_id(w).unwrap().ordered_to_sit;
+    let before = sits(&t);
+    assert!(t.sim.interact_mob(w, p, Slot::MainHand));
+    assert_eq!(sits(&t), !before);
     assert_eq!(t.hand(p).unwrap().count, 1);
 }
 
