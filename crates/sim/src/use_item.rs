@@ -162,6 +162,7 @@ impl Sim {
             _ if id.ends_with("_spawn_egg") => self.use_spawn_egg(i, held),
             "glass_bottle" => self.use_glass_bottle(i),
             "snowball" => self.use_throwable(i, held, Throwable::Snowball, 0.0, 1.5),
+            "ice_ball" => self.use_throwable(i, held, Throwable::IceBall, 0.0, 1.5),
             "egg" | "blue_egg" | "brown_egg" => self.use_throwable(i, held, Throwable::Egg, 0.0, 1.5),
             "ender_pearl" => self.use_throwable(i, held, Throwable::EnderPearl, 0.0, 1.5),
             "experience_bottle" => self.use_throwable(i, held, Throwable::ExperienceBottle, -20.0, 0.7),

@@ -274,6 +274,7 @@ fn a_dispenser_draws_for_the_sounds_it_makes() {
         ("wind_charge", 1 + charge + 1),
         ("firework_rocket", 1),
         ("snowball", 1),
+        ("ice_ball", 1),
         // `FlintAndSteelItem.playSound`.
         ("flint_and_steel", 1 + 1),
     ];
@@ -316,4 +317,5 @@ fn a_dispensed_bottle_o_enchanting_flies_as_a_potion_does() {
     };
     assert!(speed("experience_bottle") > 1.15, "{}", speed("experience_bottle"));
     assert!(speed("snowball") < 1.15, "{}", speed("snowball"));
+    assert!((speed("ice_ball") - speed("snowball")).abs() < 0.1, "{}", speed("ice_ball"));
 }

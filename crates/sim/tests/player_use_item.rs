@@ -203,6 +203,7 @@ fn a_bucket_meets_blocks_without_collision() {
 fn thrown_items_leave_the_hand_at_the_game_s_speeds() {
     for (item, power) in [
         ("snowball", 1.5),
+        ("ice_ball", 1.5),
         ("egg", 1.5),
         ("ender_pearl", 1.5),
         ("experience_bottle", 0.7),

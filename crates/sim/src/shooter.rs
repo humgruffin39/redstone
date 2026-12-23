@@ -936,15 +936,15 @@ impl Sim {
     }
 
     /// Puts the projectile an arrow or throwable item makes (`ProjectileItem.asProjectile`:
-    /// arrows, which anyone may pick up, snowballs, eggs, splash and lingering potions and
+    /// arrows, which anyone may pick up, snowballs, ice balls, eggs, splash and lingering potions and
     /// bottles o' enchanting) at `at` moving at `vel`, owned by the entity `owner` if given.
     /// `None` for other items.
     pub fn summon_projectile(&mut self, stack: Stack, at: [f64; 3], vel: [f64; 3], owner: Option<u64>) -> Option<u64> {
         let item = stack.item.trim_start_matches("minecraft:");
         let ok = matches!(
             item,
-            "arrow" | "tipped_arrow" | "spectral_arrow" | "snowball" | "egg" | "blue_egg" | "brown_egg"
-                | "experience_bottle" | "splash_potion" | "lingering_potion"
+            "arrow" | "tipped_arrow" | "spectral_arrow" | "snowball" | "ice_ball" | "egg" | "blue_egg"
+                | "brown_egg" | "experience_bottle" | "splash_potion" | "lingering_potion"
         );
         if !ok {
             return None;

@@ -470,6 +470,7 @@ impl Sim {
                 | "tipped_arrow"
                 | "spectral_arrow"
                 | "snowball"
+                | "ice_ball"
                 | "egg"
                 | "blue_egg"
                 | "brown_egg"
@@ -505,10 +506,11 @@ impl Sim {
                 };
                 self.add_entity(kind, at, [0.0; 3])
             }
-            "snowball" | "egg" | "blue_egg" | "brown_egg" | "experience_bottle" | "splash_potion"
+            "snowball" | "ice_ball" | "egg" | "blue_egg" | "brown_egg" | "experience_bottle" | "splash_potion"
             | "lingering_potion" => {
                 let what = match item.as_str() {
                     "snowball" => Throwable::Snowball,
+                    "ice_ball" => Throwable::IceBall,
                     "experience_bottle" => Throwable::ExperienceBottle,
                     "splash_potion" => Throwable::SplashPotion,
                     "lingering_potion" => Throwable::LingeringPotion,
@@ -1595,7 +1597,14 @@ impl Sim {
             _ => None,
         };
         match what {
-            Some(Throwable::Snowball | Throwable::IceBall) => {}
+            Some(Throwable::Snowball) => {}
+            Some(Throwable::IceBall) => {
+                if !self.entities[i].silent {
+                    // RANDOM: 0.4F / (level.getRandom().nextFloat() * 0.4F + 0.8F), the pitch of
+                    // `IceBall.getHitSound`; a snowball has no sound.
+                    self.random.next_float();
+                }
+            }
             Some(Throwable::Egg) => self.egg_hatch(i),
             Some(Throwable::ExperienceBottle) => {
                 let r = &mut self.entities[i].random;
@@ -1701,11 +1710,22 @@ impl Sim {
         match self.entities[i].kind {
             EntityKind::Arrow { trident: Some(_), .. } => self.trident_hit_entity(i, j),
             EntityKind::Arrow { .. } => self.arrow_hit_entity(i, j),
-            // `Snowball.onHitEntity`: 3 to a blaze, else nothing, thrown by the owner.
-            EntityKind::Thrown { what: Throwable::Snowball, .. } => {
-                let damage = if self.entity_type_id(j) == "minecraft:blaze" { 3.0 } else { 0.0 };
+            // `ThrowableBallProjectile.onHitEntity`, thrown by the owner. `getDamage` of a snowball
+            // is 3 to a blaze, else nothing, and an ice ball's goes by its speed.
+            EntityKind::Thrown { what: what @ (Throwable::Snowball | Throwable::IceBall), ref stack } => {
+                let ball = stack.clone();
+                let v = self.entities[i].vel;
+                let damage = if what == Throwable::IceBall {
+                    (len_sqr(v).sqrt() as f32 * 1.3).ceil()
+                } else if self.entity_type_id(j) == "minecraft:blaze" {
+                    3.0
+                } else {
+                    0.0
+                };
                 let src = self.source_from(i, "minecraft:thrown", owner);
-                self.hurt_with(j, &src, damage);
+                if self.hurt_with(j, &src, damage) && damage > 0.0 && self.is_living(j) {
+                    self.ench_post_attack(j, &src, Some(ball), false);
+                }
             }
             // `ThrownEgg.onHitEntity` and `ThrownEnderpearl.onHitEntity`: a hurt of nothing.
             EntityKind::Thrown { what: Throwable::Egg | Throwable::EnderPearl, .. } => {
@@ -2172,7 +2192,7 @@ impl Sim {
             self.entities[i].kind,
             EntityKind::Arrow { .. }
                 | EntityKind::Firework { .. }
-                | EntityKind::Thrown { what: Throwable::Snowball | Throwable::Egg, .. }
+                | EntityKind::Thrown { what: Throwable::Snowball | Throwable::IceBall | Throwable::Egg, .. }
                 | EntityKind::SmallFireball { .. }
                 | EntityKind::LargeFireball { .. }
                 | EntityKind::DragonFireball { .. }

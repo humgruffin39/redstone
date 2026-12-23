@@ -117,6 +117,34 @@ impl T {
     }
 }
 
+/// `IceBall.getDamage` is `ceil(1.3 * speed)`, the speed being 0.99 of what it was. It breaks on a
+/// block with a sound whose pitch is drawn, and a snowball without one.
+#[test]
+fn an_ice_ball_hurts_by_its_speed() {
+    for (speed, damage) in [(0.5, 1.0), (1.0, 2.0), (3.0, 4.0)] {
+        let mut t = T::new();
+        let cow = t.still("minecraft:cow", [0.0, 1.0, 0.0]);
+        let ball = t.stack_of("minecraft:ice_ball");
+        let ball = t.sim.summon_projectile(ball, [-0.8, 1.5, 0.0], [speed, 0.0, 0.0], None).unwrap();
+        t.sim.run(1);
+        assert!(!t.alive(ball), "at {speed}");
+        assert_eq!(t.health(cow), 10.0 - damage, "at {speed}");
+    }
+    for (item, draws) in [("minecraft:ice_ball", 1), ("minecraft:snowball", 0)] {
+        let mut t = T::new();
+        let ball = t.stack_of(item);
+        let ball = t.sim.summon_projectile(ball, [0.5, 1.5, 0.5], [0.0, -1.0, 0.0], None).unwrap();
+        t.sim.seed_level_random(5);
+        t.sim.run(1);
+        assert!(!t.alive(ball));
+        let mut want = rdk_sim::LegacyRandom::new(5);
+        for _ in 0..draws {
+            want.next_float();
+        }
+        assert_eq!(t.sim.level_random().next_long(), want.next_long(), "{item}");
+    }
+}
+
 /// `AbstractArrow.onHitEntity`: `ceil(clamp(length(speed) * baseDamage, 0, MAX))`, here
 /// `ceil(3 * 2) = 6`; a cow has no armor, so 10 health goes to 4. `setArrowCount` adds one, and
 /// `dealDefaultKnockback` pushes along the arrow's speed: `knockback(0.4, -3, 0)` sets the speed
