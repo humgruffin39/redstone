@@ -889,6 +889,8 @@ mod tests {
         assert_eq!(name(&sim, ICE), "brittle_ice[age=3]");
         step(&mut sim, i);
         assert_eq!(name(&sim, ICE), "air");
+        let left_out: Vec<_> = sim.take_notes().into_iter().filter(|n| n.what.contains("does not copy")).collect();
+        assert!(left_out.is_empty(), "{left_out:?}");
     }
 
     /// `CrackingIceBlock.propagateMelting`: ice that breaks cracks the brittle ice around it by

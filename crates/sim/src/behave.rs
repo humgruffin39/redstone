@@ -388,7 +388,8 @@ impl Sim {
             Kind::Chest => {
                 self.be_class_tick(s, pos);
             }
-            Kind::Unmodelled | Kind::Plain if !self.class_tick(s, pos) => {
+            // `BlockBehaviour.tick` does nothing, as in the tick that brittle ice schedules.
+            Kind::Unmodelled | Kind::Plain if !self.class_tick(s, pos) && self.p.info(s).overrides("tick") => {
                 self.note(pos, "runs a scheduled tick the simulator does not copy")
             }
             _ => {}
