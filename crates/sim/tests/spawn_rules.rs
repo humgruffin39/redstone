@@ -222,3 +222,14 @@ fn cold_variants_spawn_underground_only_in_ice_caves() {
         }
     }
 }
+
+/// `Blocks`: only a polar bear spawns on brittle ice, as on ice, and nothing on a honey block.
+#[test]
+fn brittle_ice_takes_polar_bears_and_honey_nothing() {
+    let mut sim = sim();
+    let pos = dark_room(&mut sim);
+    for (floor, zombie) in [("stone", true), ("brittle_ice", false), ("honey_block", false)] {
+        fill(&mut sim, Pos::new(0, 0, 0), Pos::new(0, 0, 0), floor);
+        assert_eq!(sim.spawn_rules_allow("minecraft:zombie", SpawnReason::Natural, pos), zombie, "{floor}");
+    }
+}

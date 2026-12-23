@@ -59,7 +59,7 @@ const NOT_IN_PEACEFUL: [&str; 39] = [
 
 /// Blocks whose `isValidSpawn` is `Blocks::never`, besides trapdoors, stained glass and copper
 /// grates.
-const NEVER_VALID_SPAWN: [&str; 7] = [
+const NEVER_VALID_SPAWN: [&str; 8] = [
     "minecraft:bedrock",
     "minecraft:glass",
     "minecraft:moving_piston",
@@ -67,6 +67,7 @@ const NEVER_VALID_SPAWN: [&str; 7] = [
     "minecraft:chorus_flower",
     "minecraft:scaffolding",
     "minecraft:tinted_glass",
+    "minecraft:honey_block",
 ];
 
 /// Blocks whose `isValidSpawn` is `Blocks::always`.
@@ -253,7 +254,7 @@ impl Sim {
             return true;
         }
         match id {
-            "minecraft:ice" | "minecraft:frosted_ice" => return type_id == "minecraft:polar_bear",
+            "minecraft:ice" | "minecraft:frosted_ice" | "minecraft:brittle_ice" => return type_id == "minecraft:polar_bear",
             "minecraft:magma_block" => return crate::living::type_info(type_id).is_some_and(|t| t.fire_immune),
             _ => {}
         }

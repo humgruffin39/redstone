@@ -180,12 +180,22 @@ impl VillagerType {
             "bamboo_jungle" | "jungle" | "sparse_jungle" => VillagerType::Jungle,
             "savanna_plateau" | "savanna" | "windswept_savanna" => VillagerType::Savanna,
             "deep_frozen_ocean" | "frozen_ocean" | "frozen_river" | "ice_spikes" | "snowy_beach" | "snowy_taiga"
-            | "snowy_plains" | "grove" | "snowy_slopes" | "frozen_peaks" | "jagged_peaks" => VillagerType::Snow,
+            | "snowy_plains" | "grove" | "snowy_slopes" | "frozen_peaks" | "jagged_peaks" | "ice_caves" => VillagerType::Snow,
             "swamp" | "mangrove_swamp" => VillagerType::Swamp,
             "old_growth_spruce_taiga" | "old_growth_pine_taiga" | "windswept_gravelly_hills" | "windswept_hills"
             | "taiga" | "windswept_forest" => VillagerType::Taiga,
             _ => VillagerType::Plains,
         }
+    }
+}
+
+#[cfg(test)]
+mod type_tests {
+    use super::*;
+
+    #[test]
+    fn a_villager_of_the_ice_caves_is_of_the_snow() {
+        assert_eq!(VillagerType::by_biome("minecraft:ice_caves"), VillagerType::Snow);
     }
 }
 
