@@ -246,30 +246,25 @@ pub(crate) fn is_burning(sim: &Sim, s: StateId) -> bool {
         || info.id == "minecraft:lava_cauldron"
 }
 
+/// The path types with a block tag (`PathType.isForState`), in the order of the enum, which
+/// decides for a block in several.
+const TAGGED: &[(&str, PathType)] = &[
+    ("minecraft:pathfinding/open", PathType::Open),
+    ("minecraft:pathfinding/drop_down", PathType::DropDown),
+    ("minecraft:pathfinding/powder_snow", PathType::PowderSnow),
+    ("minecraft:pathfinding/rails", PathType::Rail),
+    ("minecraft:pathfinding/damaging", PathType::Damaging),
+    ("minecraft:pathfinding/leaves", PathType::Leaves),
+    ("minecraft:pathfinding/sticky", PathType::Sticky),
+    ("minecraft:pathfinding/avoid_in_air", PathType::AvoidInAir),
+    ("minecraft:pathfinding/damage_cautious", PathType::DamageCautious),
+];
+
 /// `WalkNodeEvaluator.getPathTypeFromState` for a state.
 fn classify(sim: &Sim, s: StateId) -> PathType {
     let info = sim.p.info(s);
-    let id = info.id.as_str();
-    if sim.p.is_air(s) {
-        return PathType::Open;
-    }
-    if info.has_tag("minecraft:trapdoors") || id == "minecraft:lily_pad" || id == "minecraft:big_dripleaf" {
-        return PathType::Trapdoor;
-    }
-    if id == "minecraft:powder_snow" {
-        return PathType::PowderSnow;
-    }
-    if id == "minecraft:cactus" || id == "minecraft:sweet_berry_bush" {
-        return PathType::Damaging;
-    }
-    if id == "minecraft:honey_block" {
-        return PathType::StickyHoney;
-    }
-    if id == "minecraft:cocoa" {
-        return PathType::Cocoa;
-    }
-    if id == "minecraft:wither_rose" || info.has_tag("minecraft:speleothems") {
-        return PathType::DamageCautious;
+    if let Some((_, t)) = TAGGED.iter().find(|(tag, _)| info.has_tag(tag)) {
+        return *t;
     }
     let fluid = sim.fluid(s);
     if is_lava(fluid) {
@@ -286,12 +281,6 @@ fn classify(sim: &Sim, s: StateId) -> PathType {
         // `DoorBlock.type().canOpenByHand()`.
         let by_hand = info.fields.get("type").and_then(|t| t.get("canOpenByHand")).and_then(|v| v.as_bool());
         return if by_hand.unwrap_or(true) { PathType::DoorWoodClosed } else { PathType::DoorIronClosed };
-    }
-    if info.is_a("BaseRailBlock") {
-        return PathType::Rail;
-    }
-    if info.is_a("LeavesBlock") {
-        return PathType::Leaves;
     }
     if info.has_tag("minecraft:fences") || info.has_tag("minecraft:walls") || info.is_a("FenceGateBlock") && !open() {
         return PathType::Fence;
@@ -325,10 +314,10 @@ pub(crate) fn get_path_type_static(ctx: &Ctx, x: i32, y: i32, z: i32) -> PathTyp
         PathType::Open | PathType::Water | PathType::Lava | PathType::Walkable => PathType::Open,
         PathType::Fire => PathType::Fire,
         PathType::Damaging => PathType::Damaging,
-        PathType::StickyHoney => PathType::StickyHoney,
+        PathType::Sticky => PathType::Sticky,
         PathType::PowderSnow => PathType::OnTopOfPowderSnow,
         PathType::DamageCautious => PathType::DamageCautious,
-        PathType::Trapdoor => PathType::OnTopOfTrapdoor,
+        PathType::DropDown => PathType::OnTopOfDropDown,
         _ => check_neighbour_blocks(ctx, x, y, z, PathType::Walkable),
     }
 }

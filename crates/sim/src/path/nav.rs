@@ -295,7 +295,7 @@ impl Navigation {
         if let Some(p) = &path {
             self.target_pos = Some(p.target());
             self.reach_range = reach;
-            self.reset_stuck_timeout();
+            self.reset_timeout();
         }
         path
     }
@@ -354,13 +354,14 @@ impl Navigation {
     }
 
     /// `moveTo(Path, double)`: takes the path unless it is the one being followed, trims it, and
-    /// starts the stuck check from here.
+    /// for another path starts the stuck check from here.
     pub fn move_to_path(&mut self, sim: &Sim, mob: &PathMob, path: Option<Path>, speed: f64) -> bool {
         let Some(p) = path else {
             self.replace_path(None);
             return false;
         };
-        if !p.same_as(self.path.as_ref()) {
+        let changed = !p.same_as(self.path.as_ref());
+        if changed {
             self.replace_path(Some(p));
         }
         if self.is_done() {
@@ -371,9 +372,24 @@ impl Navigation {
             return false;
         }
         self.speed_modifier = speed;
+        if changed {
+            self.reset_stuck_check(sim, mob);
+        }
+        true
+    }
+
+    /// `resetStuckCheck`.
+    fn reset_stuck_check(&mut self, sim: &Sim, mob: &PathMob) {
         self.last_stuck_check = self.tick;
         self.last_stuck_check_pos = self.temp_mob_pos(sim, mob);
-        true
+    }
+
+    /// `advancePath`: the next node, and the stuck check starts over.
+    fn advance_path(&mut self, sim: &Sim, mob: &PathMob) {
+        if let Some(path) = &mut self.path {
+            path.advance();
+            self.reset_stuck_check(sim, mob);
+        }
     }
 
     pub fn path(&self) -> Option<&Path> {
@@ -426,15 +442,17 @@ impl Navigation {
             && !path.is_done()
         {
             let pos = path.next_entity_pos(mob.width);
-            let advance = if self.kind == NavKind::Flying {
+            if self.kind == NavKind::Flying {
+                // `FlyingPathNavigation.tick` moves the path on without `advancePath`.
                 let at = mob.block_pos();
-                at.x == floor(pos[0]) && at.y == floor(pos[1]) && at.z == floor(pos[2])
+                if at.x == floor(pos[0]) && at.y == floor(pos[1]) && at.z == floor(pos[2]) {
+                    self.path.as_mut().expect("the path just read").advance();
+                }
             } else {
                 let here = self.temp_mob_pos(sim, mob);
-                here[1] > pos[1] && !mob.on_ground && floor(here[0]) == floor(pos[0]) && floor(here[2]) == floor(pos[2])
-            };
-            if advance {
-                self.path.as_mut().expect("the path just read").advance();
+                if here[1] > pos[1] && !mob.on_ground && floor(here[0]) == floor(pos[0]) && floor(here[2]) == floor(pos[2]) {
+                    self.advance_path(sim, mob);
+                }
             }
         }
         let path = self.path.as_ref().filter(|p| !p.is_done())?;
@@ -466,7 +484,7 @@ impl Navigation {
         let max = self.max_distance_to_waypoint as f64;
         let close = xd < max && zd < max && yd < self.max_vertical_distance_to_waypoint() as f64;
         if close || self.can_cut_corner(path.next_node().path_type) && self.should_target_next_node(sim, mob, here) {
-            self.path.as_mut().expect("a path to follow").advance();
+            self.advance_path(sim, mob);
         }
         self.do_stuck_detection(sim, mob, here);
     }
@@ -521,13 +539,13 @@ impl Navigation {
             self.timeout_limit = if mob.speed > 0.0 { dist / mob.speed as f64 * 20.0 } else { 0.0 };
         }
         if self.timeout_limit > 0.0 && self.timeout_timer as f64 > self.timeout_limit * 3.0 {
-            self.reset_stuck_timeout();
+            self.reset_timeout();
             self.stop();
         }
         self.last_timeout_check = time;
     }
 
-    fn reset_stuck_timeout(&mut self) {
+    fn reset_timeout(&mut self) {
         self.timeout_cached_node = Pos::ZERO;
         self.timeout_timer = 0;
         self.timeout_limit = 0.0;

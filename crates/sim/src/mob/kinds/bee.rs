@@ -639,7 +639,7 @@ impl MobKind for Bee {
         m.set_malus(PathType::Fire, -1.0);
         m.set_malus(PathType::Water, -1.0);
         m.set_malus(PathType::WaterBorder, 16.0);
-        m.set_malus(PathType::Cocoa, -1.0);
+        m.set_malus(PathType::AvoidInAir, -1.0);
         m.set_malus(PathType::Fence, -1.0);
         if let Some(n) = m.nav.as_mut() {
             n.set_can_open_doors(false);

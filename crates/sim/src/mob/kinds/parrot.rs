@@ -304,7 +304,7 @@ impl MobKind for Parrot {
         let m = sim.mob_mut(i);
         m.set_malus(PathType::FireInNeighbor, -1.0);
         m.set_malus(PathType::Fire, -1.0);
-        m.set_malus(PathType::Cocoa, -1.0);
+        m.set_malus(PathType::AvoidInAir, -1.0);
         // `createNavigation`: a `FlyingPathNavigation` that does not open doors and floats.
         if let Some(n) = m.nav.as_mut() {
             n.set_can_open_doors(false);

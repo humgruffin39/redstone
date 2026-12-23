@@ -574,7 +574,7 @@ impl MobKind for Breeze {
 
     fn construct(&self, sim: &mut Sim, i: usize) {
         let m = sim.mob_mut(i);
-        m.set_malus(PathType::OnTopOfTrapdoor, -1.0);
+        m.set_malus(PathType::OnTopOfDropDown, -1.0);
         m.set_malus(PathType::Fire, -1.0);
     }
 

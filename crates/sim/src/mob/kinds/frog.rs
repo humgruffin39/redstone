@@ -121,7 +121,7 @@ fn acceptable_landing_spot(sim: &Sim, i: usize, pos: Pos) -> bool {
     }
     let t = path_type_static(sim, pos);
     let below_t = path_type_static(sim, below);
-    if t != PathType::Trapdoor && (!sim.p.is_air(sim.get(pos)) || below_t != PathType::Trapdoor) {
+    if t != PathType::DropDown && (!sim.p.is_air(sim.get(pos)) || below_t != PathType::DropDown) {
         default_acceptable_landing_spot(sim, i, pos)
     } else {
         true
@@ -588,7 +588,7 @@ impl MobKind for Frog {
     fn construct(&self, sim: &mut Sim, i: usize) {
         let m = sim.mob_mut(i);
         m.set_malus(PathType::Water, 4.0);
-        m.set_malus(PathType::Trapdoor, -1.0);
+        m.set_malus(PathType::DropDown, -1.0);
         if let Some(n) = m.nav.as_mut() {
             n.finder.evaluator.kind = EvaluatorKind::Amphibious { prefers_shallow_swimming: true, frog: true };
         }

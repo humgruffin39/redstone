@@ -37,7 +37,7 @@ pub enum PathType {
     Open,
     Walkable,
     WalkableDoor,
-    Trapdoor,
+    DropDown,
     PowderSnow,
     OnTopOfPowderSnow,
     Fence,
@@ -55,10 +55,10 @@ pub enum PathType {
     DoorIronClosed,
     Breach,
     Leaves,
-    StickyHoney,
-    Cocoa,
+    Sticky,
+    AvoidInAir,
     DamageCautious,
-    OnTopOfTrapdoor,
+    OnTopOfDropDown,
     BigMobsCloseToDanger,
 }
 
@@ -68,7 +68,7 @@ impl PathType {
         PathType::Open,
         PathType::Walkable,
         PathType::WalkableDoor,
-        PathType::Trapdoor,
+        PathType::DropDown,
         PathType::PowderSnow,
         PathType::OnTopOfPowderSnow,
         PathType::Fence,
@@ -86,10 +86,10 @@ impl PathType {
         PathType::DoorIronClosed,
         PathType::Breach,
         PathType::Leaves,
-        PathType::StickyHoney,
-        PathType::Cocoa,
+        PathType::Sticky,
+        PathType::AvoidInAir,
         PathType::DamageCautious,
-        PathType::OnTopOfTrapdoor,
+        PathType::OnTopOfDropDown,
         PathType::BigMobsCloseToDanger,
     ];
 
@@ -100,11 +100,11 @@ impl PathType {
         match self {
             Blocked | PowderSnow | Fence | Lava | UnpassableRail | Damaging | DoorWoodClosed | DoorIronClosed
             | Leaves => -1.0,
-            Water | WaterBorder | FireInNeighbor | DamagingInNeighbor | StickyHoney => 8.0,
+            Water | WaterBorder | FireInNeighbor | DamagingInNeighbor | Sticky => 8.0,
             Fire => 16.0,
             Breach | BigMobsCloseToDanger => 4.0,
-            Open | Walkable | WalkableDoor | Trapdoor | OnTopOfPowderSnow | Rail | DoorOpen | Cocoa
-            | DamageCautious | OnTopOfTrapdoor => 0.0,
+            Open | Walkable | WalkableDoor | DropDown | OnTopOfPowderSnow | Rail | DoorOpen | AvoidInAir
+            | DamageCautious | OnTopOfDropDown => 0.0,
         }
     }
 }

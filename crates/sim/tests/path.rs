@@ -11,12 +11,13 @@ use std::sync::{Arc, OnceLock};
 
 fn data() -> Arc<GameData> {
     static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        Arc::new(GameData::from_json(&text).expect("game data"))
-    })
-    .clone()
+    DATA.get_or_init(|| Arc::new(read_data())).clone()
+}
+
+fn read_data() -> GameData {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+    let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
+    GameData::from_json(&text).expect("game data")
 }
 
 struct T {
@@ -86,7 +87,7 @@ fn blocks_have_the_games_path_types() {
     let cases = [
         ("minecraft:stone", Blocked),
         ("minecraft:air", Open),
-        ("minecraft:honey_block", StickyHoney),
+        ("minecraft:honey_block", Sticky),
         ("minecraft:powder_snow", PowderSnow),
         ("minecraft:fire", Fire),
         ("minecraft:magma_block", Fire),
@@ -98,13 +99,13 @@ fn blocks_have_the_games_path_types() {
         ("minecraft:sweet_berry_bush", Damaging),
         ("minecraft:wither_rose", DamageCautious),
         ("minecraft:pointed_dripstone", DamageCautious),
-        ("minecraft:cocoa", Cocoa),
+        ("minecraft:cocoa", AvoidInAir),
         ("minecraft:rail", Rail),
         ("minecraft:powered_rail", Rail),
-        ("minecraft:oak_trapdoor", Trapdoor),
-        ("minecraft:iron_trapdoor[open=true]", Trapdoor),
-        ("minecraft:lily_pad", Trapdoor),
-        ("minecraft:big_dripleaf", Trapdoor),
+        ("minecraft:oak_trapdoor", DropDown),
+        ("minecraft:iron_trapdoor[open=true]", DropDown),
+        ("minecraft:lily_pad", DropDown),
+        ("minecraft:big_dripleaf", DropDown),
         ("minecraft:oak_leaves", Leaves),
         ("minecraft:oak_fence", Fence),
         ("minecraft:cobblestone_wall", Fence),
@@ -131,17 +132,43 @@ fn blocks_have_the_games_path_types() {
     }
 }
 
+/// `PathType.values()` in order, each asked for its tag (`isForState`): a block in several has the
+/// type that comes first, and a tag goes before the block's fluid, fire and shape.
+#[test]
+fn block_tags_give_the_path_types() {
+    let mut d = read_data();
+    let mut tag = |id: &str, tags: &[&str]| {
+        let k = d.block_index(id).unwrap() as usize;
+        d.blocks[k].tags.extend(tags.iter().map(|t| format!("minecraft:pathfinding/{t}")));
+    };
+    tag("minecraft:stone", &["damage_cautious"]);
+    tag("minecraft:honey_block", &["leaves", "avoid_in_air"]);
+    tag("minecraft:lava", &["rails"]);
+    tag("minecraft:oak_door", &["sticky"]);
+    let rules = Rules::detect(&d);
+    let mut t = T { sim: Sim::new(Arc::new(d), rules), random: LegacyRandom::new(1) };
+    for (x, block, want) in [
+        (0, "minecraft:stone", PathType::DamageCautious),
+        (4, "minecraft:honey_block", PathType::Leaves),
+        (8, "minecraft:lava", PathType::Rail),
+        (12, "minecraft:oak_door", PathType::Sticky),
+    ] {
+        t.put((x, 10, 0), block);
+        assert_eq!(t.state_type((x, 10, 0)), want, "{block}");
+    }
+}
+
 #[test]
 fn air_takes_its_type_from_the_ground_and_what_is_near() {
     use PathType::*;
     let mut t = T::new();
     let ground = [
         ("minecraft:stone", Walkable),
-        ("minecraft:honey_block", StickyHoney),
+        ("minecraft:honey_block", Sticky),
         ("minecraft:powder_snow", OnTopOfPowderSnow),
         ("minecraft:magma_block", Fire),
         ("minecraft:cactus", Damaging),
-        ("minecraft:oak_trapdoor", OnTopOfTrapdoor),
+        ("minecraft:oak_trapdoor", OnTopOfDropDown),
         ("minecraft:water", Open),
         ("minecraft:lava", Open),
         ("minecraft:oak_fence", Walkable),
@@ -179,7 +206,7 @@ fn the_level_cache_follows_blocks_put_in_place() {
     t.put((0, 0, 0), "minecraft:stone");
     assert_eq!(t.statik((0, 1, 0)), PathType::Walkable);
     t.put((0, 0, 0), "minecraft:honey_block");
-    assert_eq!(t.statik((0, 1, 0)), PathType::StickyHoney);
+    assert_eq!(t.statik((0, 1, 0)), PathType::Sticky);
 }
 
 #[test]
@@ -400,6 +427,50 @@ fn following_a_path_aims_at_each_node_in_turn() {
     let w = nav.tick(&t.sim, &mut mob, &mut t.random).expect("somewhere to go");
     assert_eq!((w.x, w.z), (2.5, 0.5));
     assert!(nav.is_in_progress());
+}
+
+/// `PathNavigation.moveTo` restarts the stuck check only for another path: sent the same way again
+/// and again, a mob that stays put loses its path when 100 ticks have gone (`doStuckDetection`).
+#[test]
+fn a_mob_sent_the_same_way_again_is_still_found_stuck() {
+    let mut t = T::new();
+    t.island((-6, 10), (-6, 6));
+    let mut mob = walker(0, 1, 0);
+    mob.speed = 0.25;
+    let mut nav = Navigation::new(NavKind::Ground, &mob);
+    // The first tick moves on to the second node, which starts the check at tick 1.
+    for tick in 1..=101 {
+        let p = t.path(&mut nav, &mut mob, (4, 1, 0));
+        assert!(nav.move_to_path(&t.sim, &mob, p, 1.0));
+        nav.tick(&t.sim, &mut mob, &mut t.random);
+        assert!(!nav.is_done(), "tick {tick}");
+    }
+    let p = t.path(&mut nav, &mut mob, (4, 1, 0));
+    assert!(nav.move_to_path(&t.sim, &mob, p, 1.0));
+    nav.tick(&t.sim, &mut mob, &mut t.random);
+    assert!(nav.is_done() && nav.is_stuck());
+}
+
+/// `PathNavigation.advancePath` starts the stuck check over at each node.
+#[test]
+fn a_mob_that_reaches_a_node_is_not_stuck() {
+    let mut t = T::new();
+    t.island((-6, 10), (-6, 6));
+    let mut mob = walker(0, 1, 0);
+    mob.speed = 0.25;
+    let mut nav = Navigation::new(NavKind::Ground, &mob);
+    let p = t.path(&mut nav, &mut mob, (4, 1, 0));
+    assert!(nav.move_to_path(&t.sim, &mob, p, 1.0));
+    for _ in 0..90 {
+        nav.tick(&t.sim, &mut mob, &mut t.random);
+    }
+    mob.pos = [1.1, 1.0, 0.5];
+    for _ in 91..=191 {
+        nav.tick(&t.sim, &mut mob, &mut t.random);
+    }
+    assert!(!nav.is_done());
+    nav.tick(&t.sim, &mut mob, &mut t.random);
+    assert!(nav.is_done() && nav.is_stuck());
 }
 
 #[test]

@@ -310,7 +310,7 @@ impl<'a> Search<'a> {
     /// The jump `getNeighbors` allows: `maxUpStep`, at least one, unless the block above is
     /// out of bounds or the mob is stuck in honey.
     fn jump_size(&self, above: PathType, current: PathType) -> i32 {
-        if self.malus(above) >= 0.0 && current != PathType::StickyHoney {
+        if self.malus(above) >= 0.0 && current != PathType::Sticky {
             self.mob.max_up_step.max(1.0).floor() as i32
         } else {
             0
@@ -430,7 +430,7 @@ impl<'a> Search<'a> {
             && jump > 0
             && (t != PathType::Fence || self.eval.can_walk_over_fences)
             && t != PathType::UnpassableRail
-            && t != PathType::Trapdoor
+            && t != PathType::DropDown
             && t != PathType::PowderSnow
         {
             best = self.try_jump_on(x, y, z, jump, height, dir, current);
@@ -625,7 +625,7 @@ impl<'a> Search<'a> {
         if self.is_vertical_neighbor_valid(up, pos) {
             out.extend(up);
         }
-        if self.is_vertical_neighbor_valid(down, pos) && current != PathType::Trapdoor {
+        if self.is_vertical_neighbor_valid(down, pos) && current != PathType::DropDown {
             out.extend(down);
         }
         let sea_level = self.ctx.view.sim.dimension_type().sea_level;
@@ -880,7 +880,7 @@ impl<'a> Search<'a> {
             t = match below {
                 PathType::Fire | PathType::Lava => PathType::Fire,
                 PathType::Damaging => PathType::Damaging,
-                PathType::Cocoa => PathType::Cocoa,
+                PathType::AvoidInAir => PathType::AvoidInAir,
                 PathType::Fence if Pos::new(x, y - 1, z) != self.ctx.mob_pos => PathType::Fence,
                 PathType::Fence => PathType::Open,
                 PathType::Walkable | PathType::Open | PathType::Water => PathType::Open,
