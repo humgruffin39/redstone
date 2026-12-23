@@ -922,25 +922,46 @@ impl Sim {
         ok
     }
 
-    /// The fluid id at `p`: `minecraft:water`, `minecraft:flowing_water` and the lava ones.
-    fn fluid_id_at(&self, p: Pos) -> Option<String> {
-        let f = self.fluid_at(p)?;
-        let base = match f.kind {
-            crate::fluids::FluidKind::Water => "water",
-            crate::fluids::FluidKind::Lava => "lava",
-        };
-        Some(if f.source { format!("minecraft:{base}") } else { format!("minecraft:flowing_{base}") })
+    /// The fluid id at `p`, the same for a source and for flowing fluid.
+    fn fluid_id_at(&self, p: Pos) -> Option<&'static str> {
+        Some(match self.fluid_at(p)?.kind {
+            crate::fluids::FluidKind::Water => "minecraft:water",
+            crate::fluids::FluidKind::Lava => "minecraft:lava",
+        })
     }
 
-    /// `FluidPredicate.matches`.
+    /// `FluidPredicate.matches`, and the block predicate `MatchingFluidsPredicate.test`: the fluid and
+    /// its `source` and `level` (`StatePropertiesPredicate`).
     fn fluid_predicate_at(&self, f: &Value, p: Pos) -> bool {
         let Some(id) = self.fluid_id_at(p) else { return f.get("fluids").is_none() && f.get("state").is_none() };
-        match f.get("fluids") {
+        let kind = match f.get("fluids") {
             None => true,
-            Some(Value::String(x)) => fluid_in(x, &id),
-            Some(Value::Array(a)) => a.iter().any(|x| x.as_str() == Some(id.as_str())),
+            Some(Value::String(x)) => fluid_in(x, id),
+            Some(Value::Array(a)) => a.iter().any(|x| x.as_str() == Some(id)),
             _ => false,
-        }
+        };
+        let Some(state) = f.get("state").and_then(Value::as_object).filter(|_| kind) else { return kind };
+        let Some(fluid) = self.fluid_at(p) else { return false };
+        state.iter().all(|(name, want)| {
+            // The rank of a value among the property's: `BooleanProperty` lists true first.
+            let rank = |v: &Value| match (name.as_str(), v) {
+                ("source", Value::Bool(b)) => Some(!b as i64),
+                ("source", v) => ["true", "false"].iter().position(|x| v.as_str() == Some(x)).map(|i| i as i64),
+                (_, v) => v.as_i64().or_else(|| v.as_str()?.parse().ok()).filter(|l| (1..=8).contains(l)),
+            };
+            let have = match name.as_str() {
+                "source" => !fluid.source as i64,
+                "level" => fluid.amount as i64,
+                _ => return false,
+            };
+            match want {
+                Value::Object(r) => {
+                    r.get("min").is_none_or(|m| rank(m).is_some_and(|m| have >= m))
+                        && r.get("max").is_none_or(|m| rank(m).is_some_and(|m| have <= m))
+                }
+                v => rank(v) == Some(have),
+            }
+        })
     }
 
     /// `MobEffectsPredicate.matches`: each named effect present with its amplifier and
@@ -1090,14 +1111,7 @@ impl Sim {
             "minecraft:matching_block_tag" => {
                 info.has_tag(v.get("tag").and_then(Value::as_str).unwrap_or("").trim_start_matches('#'))
             }
-            "minecraft:matching_fluids" => {
-                let Some(id) = self.fluid_id_at(at) else { return false };
-                match v.get("fluids") {
-                    Some(Value::String(x)) => fluid_in(x, &id),
-                    Some(Value::Array(a)) => a.iter().any(|x| x.as_str() == Some(id.as_str())),
-                    _ => false,
-                }
-            }
+            "minecraft:matching_fluids" => self.fluid_id_at(at).is_some() && self.fluid_predicate_at(v, at),
             "minecraft:replaceable" => self.p.has_flag(s, rdk_core::data::flags::REPLACEABLE),
             // `BlockState.isSolid`.
             "minecraft:solid" => self.p.has_flag(s, rdk_core::data::flags::SOLID),

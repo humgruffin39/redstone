@@ -32,26 +32,23 @@ impl Fluid {
         Fluid { kind, source: false, amount, falling }
     }
 
-    /// The fluid's type as scheduled ticks key it: source and flowing are different types.
+    /// The fluid's type as scheduled ticks key it: a source and what flows from it are one type.
     pub fn type_id(self) -> u32 {
-        (self.kind as u32) * 2 + if self.source { 0 } else { 1 }
+        self.kind as u32
     }
 
-    /// Reads a state's fluid from the game data's `minecraft:flowing_water:7` form; a liquid block
-    /// at level 8 or more holds falling fluid.
-    pub fn parse(text: &str, liquid_level: Option<u32>) -> Option<Fluid> {
+    /// Reads a state's fluid from the game data's `minecraft:water:7` form, with `:source` after it
+    /// for a source. Fluid at level 8 that is no source is falling.
+    pub fn parse(text: &str) -> Option<Fluid> {
+        let (text, source) = text.strip_suffix(":source").map_or((text, false), |t| (t, true));
         let (name, amount) = text.rsplit_once(':')?;
         let amount: u8 = amount.parse().ok()?;
-        let name = name.trim_start_matches("minecraft:");
-        let (kind, source) = match name {
-            "water" => (FluidKind::Water, true),
-            "flowing_water" => (FluidKind::Water, false),
-            "lava" => (FluidKind::Lava, true),
-            "flowing_lava" => (FluidKind::Lava, false),
+        let kind = match name {
+            "minecraft:water" => FluidKind::Water,
+            "minecraft:lava" => FluidKind::Lava,
             _ => return None,
         };
-        let falling = !source && liquid_level.is_some_and(|l| l >= 8);
-        Some(Fluid { kind, source, amount, falling })
+        Some(Fluid { kind, source, amount, falling: !source && amount == 8 })
     }
 
     /// `FluidState.getOwnHeight`.
