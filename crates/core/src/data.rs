@@ -134,7 +134,7 @@ pub struct StateInfo {
     pub weak: Option<[i8; 6]>,
     pub strong: Option<[i8; 6]>,
     pub analog: i8,
-    /// `minecraft:water:8` for a state holding a fluid, else empty.
+    /// `minecraft:water:8:source` or `minecraft:water:7` for a state holding a fluid, else empty.
     pub fluid: String,
     /// What the bottom face of the collision shape covers, for walls below it: bit 0 the post test
     /// shape, bits 1-4 the north, east, south and west side test shapes (`WallBlock`).
@@ -180,8 +180,8 @@ pub struct ItemInfo {
     /// `Item.canFitInsideContainerItems`: false for shulker boxes and bundles.
     pub fits_in_containers: bool,
     pub tags: Vec<String>,
-    /// How a dispenser fires it: a behaviour class name, `equipment`, `sulfur_cube`, `spawn_egg`,
-    /// or empty for the plain throw.
+    /// How a dispenser fires it: the id in [`GameData::dispense_behaviors`] its `DISPENSE_BEHAVIOR`
+    /// component names, empty for an item without one.
     pub dispense: String,
     /// `Item.getCraftingRemainder`: what stays in the grid after crafting, as a bucket does.
     pub remainder: Option<String>,
@@ -348,6 +348,11 @@ pub struct GameData {
     /// The `sulfur_cube_archetype` registry in its order, each as `DIRECT_CODEC` writes it; empty
     /// in data dumped before it was.
     pub sulfur_cube_archetypes: Vec<(String, Value)>,
+    /// The `dispense_behavior` registry by id: the list of behaviours a dispenser tries in turn, as
+    /// the codec writes them.
+    pub dispense_behaviors: Map<String, Value>,
+    /// The `block_transformer` registry by id, as the codec writes it.
+    pub block_transformers: Map<String, Value>,
     /// The `worldgen/biome` registry, by id: each biome's climate and `attributes` as its codec
     /// writes them, and `bone_meal_features`, what `getBoneMealFeatures` gives (a feature's id, or
     /// the feature written out); empty in data dumped before it was.
@@ -433,6 +438,10 @@ struct RawData {
     trial_spawners: Map<String, Value>,
     #[serde(default)]
     sulfur_cube_archetypes: Vec<(String, Value)>,
+    #[serde(default)]
+    dispense_behaviors: Map<String, Value>,
+    #[serde(default)]
+    block_transformers: Map<String, Value>,
     #[serde(default)]
     biomes: Map<String, Value>,
     #[serde(default)]
@@ -673,6 +682,8 @@ impl GameData {
             component_names: raw.component_names,
             trial_spawners: raw.trial_spawners,
             sulfur_cube_archetypes: raw.sulfur_cube_archetypes,
+            dispense_behaviors: raw.dispense_behaviors,
+            block_transformers: raw.block_transformers,
             biomes: raw.biomes,
             structures: raw.structures,
             spawn_variants: raw.spawn_variants,
