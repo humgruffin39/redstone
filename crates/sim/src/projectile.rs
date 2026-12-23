@@ -211,11 +211,11 @@ fn contains(b: &Aabb, p: [f64; 3]) -> bool {
     (0..3).all(|k| p[k] >= b[k] && p[k] < b[k + 3])
 }
 
-/// `Direction.getApproximateNearest`, in floats, starting from `Float.MIN_VALUE`.
+/// `Direction.getApproximateNearest`, in floats: down for no direction at all, the first of the six.
 fn approximate_nearest(d: [f64; 3]) -> Dir {
     let (x, y, z) = (d[0] as f32, d[1] as f32, d[2] as f32);
     let mut result = Dir::North;
-    let mut best = f32::from_bits(1);
+    let mut best = f32::NEG_INFINITY;
     for dir in Dir::ALL {
         let n = dir.vec();
         let dot = x * n.x as f32 + y * n.y as f32 + z * n.z as f32;
@@ -978,13 +978,6 @@ impl Sim {
     /// around it, for fire charges, wind charges, ghasts' fireballs, dragon fireballs and wither
     /// skulls. With no owner none is gone.
     fn hurting_tick(&mut self, i: usize) {
-        let wind = matches!(self.entities[i].kind, EntityKind::WindCharge { .. });
-        if wind && self.entities[i].block_pos().y > self.max_y() + 30 {
-            let at = self.entities[i].pos;
-            self.wind_charge_explode(i, at);
-            self.entities[i].alive = false;
-            return;
-        }
         // `getInertia`, `getLiquidInertia` and `shouldBurn`: a dangerous wither skull slows the
         // most, and only fireballs burn.
         let (accel, inertia, liquid, burns) = match self.entities[i].kind {
@@ -1008,6 +1001,12 @@ impl Sim {
             self.entities[i].alive = false;
             return;
         }
+        // `killIfTooHigh`.
+        if self.entities[i].block_pos().y > self.max_y() + 30 {
+            self.hurting_burst(i);
+            self.entities[i].alive = false;
+            return;
+        }
         let hit = self.hit_on_move_vector(i);
         let to = if hit.miss() { add(self.entities[i].pos, self.entities[i].vel) } else { hit.loc() };
         self.rotate_towards_movement(i, 0.2);
@@ -1025,6 +1024,22 @@ impl Sim {
             && *no_deflect > 0
         {
             *no_deflect -= 1;
+        }
+    }
+
+    /// `killFromHeight`, and the end of `onHit`, of the projectiles that explode where they are: a
+    /// ghast's fireball, which sets fire under `mobGriefing`, a wither skull and a wind charge.
+    fn hurting_burst(&mut self, i: usize) {
+        use crate::explosion::Interaction;
+        let at = self.entities[i].pos;
+        match self.entities[i].kind {
+            EntityKind::LargeFireball { power, .. } => {
+                let grief = self.rule_on("mob_griefing", true);
+                self.explode(Some(i), None, None, at, power as f32, grief, Interaction::Mob);
+            }
+            EntityKind::WitherSkull { .. } => self.explode(Some(i), None, None, at, 1.0, false, Interaction::Mob),
+            EntityKind::WindCharge { .. } => self.wind_charge_explode(i, at),
+            _ => {}
         }
     }
 
@@ -1332,17 +1347,15 @@ impl Sim {
         }
     }
 
-    /// `Projectile.isOutsideOwnerCollisionRange`: no owner, or none of the pickable entities
-    /// riding with the owner (`getRootVehicle().getSelfAndPassengers()` with `CAN_BE_PICKED`)
-    /// meets the projectile's box swept along its motion and grown by one.
+    /// `Projectile.isOutsideOwnerCollisionRange`: no owner, or none of the entities riding with the
+    /// owner (`getRootVehicle().getSelfAndPassengers()`) meets the projectile's box swept along its
+    /// motion and grown by one.
     fn outside_owner_collision_range(&self, i: usize) -> bool {
         let Some(o) = self.projectile_owner(i) else { return true };
         let e = &self.entities[i];
         let area = inflate(&expand_towards(&e.aabb(), e.vel), 1.0);
         let root = self.root_vehicle(&self.entities[o]);
-        !self.entities.iter().enumerate().any(|(k, x)| {
-            x.alive && self.root_vehicle(x) == root && self.pickable(k) && intersects(&area, &x.aabb())
-        })
+        !self.entities.iter().any(|x| x.alive && self.root_vehicle(x) == root && intersects(&area, &x.aabb()))
     }
 
     /// `level.getEntities(source, area, canHitEntity)`.
@@ -1350,8 +1363,10 @@ impl Sim {
         let found = self.entities_in(area, |_| true);
         let mut out: Vec<Target> = found.into_iter().filter(|&j| self.can_hit_entity(i, j)).map(|j| (j, None)).collect();
         for (j, k) in self.dragon_parts_in(area, None) {
-            // A part is on no vehicle, so it is never its owner's own.
-            let hittable = match &self.entities[i].kind {
+            // `EnderDragonPart.getGraphRoot` is the dragon's.
+            let own = !self.entities[i].left_owner
+                && self.projectile_owner(i).is_some_and(|o| self.same_vehicle_e(&self.entities[o], &self.entities[j]));
+            let hittable = !own && match &self.entities[i].kind {
                 EntityKind::Arrow { extra, .. } => {
                     let id = self.dragon_part_id(j, k);
                     extra.pierce_ignore.as_ref().is_none_or(|ids| !ids.contains(&id))
@@ -1563,28 +1578,14 @@ impl Sim {
                 self.entities[i].alive = false;
                 None
             }
-            EntityKind::LargeFireball { power, .. } => {
-                // `LargeFireball.onHit`: it bursts where it is, setting fire under `mobGriefing`.
-                let grief = self.rule_on("mob_griefing", true);
-                let pos = self.entities[i].pos;
-                self.explode(Some(i), None, None, pos, power as f32, grief, crate::explosion::Interaction::Mob);
-                self.entities[i].alive = false;
-                None
-            }
-            EntityKind::WitherSkull { .. } => {
-                // `WitherSkull.onHit`.
-                let pos = self.entities[i].pos;
-                self.explode(Some(i), None, None, pos, 1.0, false, crate::explosion::Interaction::Mob);
+            EntityKind::LargeFireball { .. } | EntityKind::WitherSkull { .. } => {
+                self.hurting_burst(i);
                 self.entities[i].alive = false;
                 None
             }
             EntityKind::DragonFireball { .. } => {
-                // `DragonFireball.onHit`: unless it hit its owner, a cloud of dragon's breath.
-                let owned = matches!(hit, Hit::Entity(j, _) if self.entities[i].owner == Some(self.entities[j].uid));
-                if !owned {
-                    self.dragon_breath_cloud(i);
-                    self.entities[i].alive = false;
-                }
+                self.dragon_breath_cloud(i);
+                self.entities[i].alive = false;
                 None
             }
             EntityKind::ShulkerBullet(_) => {
@@ -2162,9 +2163,9 @@ impl Sim {
     }
 
     /// `Projectile.mayBreak`: impact projectiles (`minecraft:impact_projectiles`) under
-    /// `projectiles_can_break_blocks`. One whose owner is anything but a player outside adventure
-    /// mode breaks only what its `can_break` allows, which an arrow has from its item. With no
-    /// owner, adventure mode would only stop it as the server's default game mode, which the
+    /// `projectiles_can_break_blocks`, whose owner can break the block (`ownerCanBreakBlock`): what its
+    /// `can_break` allows, or else anything for a player outside adventure mode and, under
+    /// `mob_griefing`, for a mob. With no owner the server's default game mode decides, which the
     /// simulator takes to be survival.
     pub(crate) fn projectile_may_break(&mut self, i: usize, pos: Pos) -> bool {
         let impact = matches!(
@@ -2181,10 +2182,14 @@ impl Sim {
         if !impact || self.game_rule("projectiles_can_break_blocks") == Some("false") {
             return false;
         }
-        match self.projectile_owner(i) {
-            Some(o) if self.player_state(o).is_none_or(|p| p.game_mode() == "adventure") => self.arrow_can_break(i, pos),
-            _ => true,
-        }
+        self.arrow_can_break(i, pos)
+            || match self.projectile_owner(i) {
+                None => true,
+                Some(o) => match self.player_state(o) {
+                    Some(p) => p.game_mode() != "adventure",
+                    None => self.rule_on("mob_griefing", true),
+                },
+            }
     }
 
     /// Whether the item arrow `i` was shot from can break the block at `pos` in adventure mode.
@@ -2239,5 +2244,19 @@ impl Sim {
     /// The arrows whose boxes meet `area`, as `getEntitiesOfClass(AbstractArrow.class, area)`.
     pub(crate) fn arrows_in(&self, area: &Aabb) -> bool {
         self.entities.iter().any(|e| e.alive && matches!(e.kind, EntityKind::Arrow { .. }) && intersects(&e.aabb(), area))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::approximate_nearest;
+    use rdk_core::Dir;
+
+    /// `getApproximateNearest` starts from minus infinity, so the first direction wins with no length.
+    #[test]
+    fn nowhere_is_nearest_to_down() {
+        assert_eq!(approximate_nearest([0.0; 3]), Dir::Down);
+        assert_eq!(approximate_nearest([0.0, 0.1, 0.2]), Dir::South);
+        assert_eq!(approximate_nearest([0.2, 0.2, 0.0]), Dir::Up);
     }
 }

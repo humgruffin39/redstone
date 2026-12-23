@@ -289,14 +289,19 @@ fn a_mobs_burning_arrow_lights_tnt_only_when_mobs_may_grief() {
     }
 }
 
-/// `Projectile.canBreakBlockInAdventureMode`: an arrow with an owner that is no player breaks a
-/// chorus flower only if its item says so; one with no owner breaks it.
+/// `Projectile.mayInteract` and `ownerCanBreakBlock`: an arrow with an owner that is no player breaks
+/// a chorus flower under `mob_griefing`, whatever its item says; one with no owner breaks it anyway.
 #[test]
-fn a_mobs_arrow_leaves_a_chorus_flower() {
-    for (owned, can_break, breaks) in [(false, false, true), (true, false, false), (true, true, true)] {
+fn a_mobs_arrow_breaks_a_chorus_flower_only_when_mobs_may_grief() {
+    for (owned, can_break, griefing, breaks) in
+        [(false, false, false, true), (true, false, true, true), (true, false, false, false), (true, true, false, false)]
+    {
         let mut t = T::new(Wires::Vanilla);
         t.put((0, 1, 0), "chorus_flower[age=5]");
         let sim = &mut t.sim;
+        if !griefing {
+            assert!(sim.run_command(Pos::new(0, 1, 0), "gamerule mob_griefing false").is_empty());
+        }
         let opts = rdk_sim::MobOptions { reason: None, no_ai: true, ..Default::default() };
         let owner = owned.then(|| sim.summon_mob("skeleton", [-2.5, 1.0, 0.5], &opts).expect("a skeleton"));
         let allows = r#"{"minecraft:can_break":{blocks:"minecraft:chorus_flower"}}"#;
@@ -305,6 +310,6 @@ fn a_mobs_arrow_leaves_a_chorus_flower() {
         sim.summon_projectile(arrow, [0.5, 3.0, 0.5], [0.0, -1.0, 0.0], owner).expect("an arrow");
         sim.run(5);
         let gone = sim.data().name(sim.get(Pos::new(0, 1, 0))) == "air";
-        assert_eq!(gone, breaks, "owned {owned}, can break {can_break}");
+        assert_eq!(gone, breaks, "owned {owned}, can break {can_break}, griefing {griefing}");
     }
 }
