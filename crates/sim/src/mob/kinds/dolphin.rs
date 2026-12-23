@@ -86,8 +86,8 @@ fn set_main_hand(sim: &mut Sim, i: usize, stack: Option<Stack>) {
     if same || sim.entities[i].first_tick {
         return;
     }
-    let equippable =
-        stack.as_ref().is_some_and(|s| sim.p.data.item(&s.item).is_some_and(|d| d.dispense == "equipment"));
+    let own = stack.as_ref().and_then(|s| sim.p.data.item(&s.item)).and_then(|d| d.own_components.as_ref());
+    let equippable = own.is_some_and(|c| c.contains_key("minecraft:equippable"));
     let event = if equippable { GameEvent::Equip } else { GameEvent::Unequip };
     let (uid, at) = (sim.entities[i].uid, sim.entities[i].pos);
     sim.game_event(event, at, Context::of(Some(Source::Entity(uid)), None));

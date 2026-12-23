@@ -333,14 +333,6 @@ macro_rules! skeleton_kind {
                 $v != Variant::Skeleton
             }
 
-            fn can_be_affected(&self, _sim: &Sim, _i: usize, effect: &str) -> bool {
-                match $v {
-                    Variant::WitherSkeleton => effect != "minecraft:wither",
-                    Variant::Parched => effect != "minecraft:weakness",
-                    _ => true,
-                }
-            }
-
             fn do_hurt_target(&self, sim: &mut Sim, i: usize, target: usize) -> bool {
                 let tuid = sim.entities[target].uid;
                 if !sim.mob_do_hurt_target_default(i, target) {

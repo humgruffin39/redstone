@@ -1152,7 +1152,7 @@ pub trait MobKind: Debug + Sync {
         None
     }
 
-    /// `canBeAffected`, before `LivingEntity`'s: false keeps the effect off.
+    /// Whether an effect may affect the type at all, asked before `LivingEntity.canBeAffected`.
     fn can_be_affected(&self, _sim: &Sim, _i: usize, _effect: &str) -> bool {
         true
     }

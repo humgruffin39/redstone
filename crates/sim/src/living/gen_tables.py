@@ -631,12 +631,17 @@ def load_tags(src, provider_rel, tags_rel, tags_cls, elem_ids, elem_cls):
 def load_effects(src, attr_ids):
     epath = src.path("world/effect/MobEffects.java")
     text = src.read(epath)
+    ids = src.read(src.path("world/effect/MobEffectIds.java"))
     effects = []
     for name, init in field_initializers(text, r"Holder<MobEffect>"):
         segs = chain(init)
         if segs[0][0] != "register":
             raise ValueError("MobEffects.%s: %s" % (name, init))
-        eid = "minecraft:" + java_string(segs[0][1][0])
+        key = re.fullmatch(r"MobEffectIds\.([A-Z_]+)", segs[0][1][0])
+        km = key and re.search(r"MobEffect> %s = (?:\w+\.)?\w+\((\"\w+\")\)" % key.group(1), ids)
+        if not km:
+            raise ValueError("MobEffects.%s: %s" % (name, segs[0][1][0]))
+        eid = "minecraft:" + java_string(km.group(1))
         inner = chain(segs[0][1][1])
         ctor, cargs = inner[0]
         cm = re.fullmatch(r"new (\w+)", ctor)
@@ -853,7 +858,7 @@ def load_gear(src, attr_ids):
 
     call_re = re.compile(
         r"\.(humanoidArmor|wolfArmor|horseArmor|nautilusArmor|equippable|equippableUnswappable|attributes)\("
-        r"|\.component\(\s*DataComponents\.(EQUIPPABLE|ATTRIBUTE_MODIFIERS)\s*,"
+        r"|\.(?:delayedC|c)omponent\(\s*DataComponents\.(EQUIPPABLE|ATTRIBUTE_MODIFIERS)\s*,"
         r"|Waypoint\.addHideAttribute\("
     )
 
@@ -894,7 +899,7 @@ def load_gear(src, attr_ids):
                     if vm2:
                         slot = vm2.group(1).lower()
                     else:
-                        fm = re.match(r"Equippable\.(\w+)\(", val)
+                        fm = re.match(r"(?:\w+ -> )?Equippable(?:\.|::)(\w+)", val)
                         slot = equippable_factory_slot(fm.group(1))
                 else:
                     n_attr += 1

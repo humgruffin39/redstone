@@ -143,10 +143,6 @@ macro_rules! spider_kind {
                 Some(m.ext.as_ref().and_then(|e| e.as_any().downcast_ref::<SpiderExt>()).is_some_and(|s| s.climbing))
             }
 
-            fn can_be_affected(&self, _sim: &Sim, _i: usize, effect: &str) -> bool {
-                effect != "minecraft:poison"
-            }
-
             /// `Spider.finalizeSpawn`; a cave spider's returns at once, drawing nothing.
             fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
                 if !$cave {

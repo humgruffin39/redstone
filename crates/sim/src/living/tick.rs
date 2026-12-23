@@ -669,7 +669,7 @@ impl Sim {
                 return false;
             }
         }
-        !type_in_tag(&l.id, "minecraft:freeze_immune_entity_types")
+        !type_in_tag(&l.id, "minecraft:immune_to_freezing")
     }
 
     /// `pushEntities`, and `ArmorStand.pushEntities`, which only nudges rideable minecarts.

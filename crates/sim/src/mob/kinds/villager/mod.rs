@@ -55,8 +55,8 @@ type Conditions = Vec<(Memory, MemoryStatus)>;
 /// `Villager.SPEED_MODIFIER` as the packages get it.
 const SPEED: f32 = 0.5;
 
-/// The `VILLAGER_FOOD` component's nutrition, hard-coded from `Items` (26.3): bread 4, carrot,
-/// potato and beetroot 1.
+/// The `VILLAGER_FOOD` component's nutrition, hard-coded from `Items`: bread 4, carrot, potato
+/// and beetroot 1.
 pub fn villager_food(id: &str) -> Option<i32> {
     match id {
         "minecraft:bread" => Some(4),

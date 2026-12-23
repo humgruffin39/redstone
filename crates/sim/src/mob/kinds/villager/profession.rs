@@ -1,5 +1,4 @@
-//! `VillagerProfession`, `VillagerType` and `VillagerData`, hard-coded from their registries
-//! (26.3).
+//! `VillagerProfession`, `VillagerType` and `VillagerData`, hard-coded from their registries.
 
 use crate::poi::PoiType;
 

@@ -170,20 +170,20 @@ impl Sim {
 
     /// `LivingEntity.canBeAffected`.
     pub(crate) fn can_be_affected(&self, i: usize, id: &str) -> bool {
-        // The type's own `canBeAffected` first (spiders take no poison).
         if self.is_mob(i) && !self.mob_kind(i).can_be_affected(self, i, id) {
             return false;
         }
         let t = &self.living(i).id;
         let tagged = |tag: &str| super::type_in_tag(t, tag);
-        if tagged("minecraft:immune_to_infested") {
-            id != "minecraft:infested"
-        } else if tagged("minecraft:immune_to_oozing") {
-            id != "minecraft:oozing"
-        } else if tagged("minecraft:ignores_poison_and_regen") {
-            id != "minecraft:regeneration" && id != "minecraft:poison"
-        } else {
-            true
+        match id {
+            "minecraft:infested" => !tagged("minecraft:immune_to_infested"),
+            "minecraft:freezing" => !tagged("minecraft:immune_to_freezing"),
+            "minecraft:oozing" => !tagged("minecraft:immune_to_oozing"),
+            "minecraft:regeneration" => !tagged("minecraft:immune_to_regeneration"),
+            "minecraft:poison" => !tagged("minecraft:immune_to_poison"),
+            "minecraft:wither" => !tagged("minecraft:immune_to_wither"),
+            "minecraft:weakness" => !tagged("minecraft:immune_to_weakness"),
+            _ => true,
         }
     }
 

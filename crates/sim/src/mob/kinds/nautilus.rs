@@ -537,11 +537,6 @@ impl MobKind for Nautilus {
         sim.is_tame(i)
     }
 
-    /// `AbstractNautilus.canBeAffected`: no poison.
-    fn can_be_affected(&self, _sim: &Sim, _i: usize, effect: &str) -> bool {
-        effect != "minecraft:poison"
-    }
-
     /// `isPushedByFluid`.
     fn pushed_by_fluid(&self, _sim: &Sim, _i: usize) -> bool {
         false
