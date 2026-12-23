@@ -459,7 +459,6 @@ impl Sim {
 
     /// `BrittleIceBlock.stepOn` for the entity `i` on the brittle ice `s` at `pos`: it cracks,
     /// and not again while the tick it schedules is pending. That tick does nothing else.
-    #[allow(dead_code)]
     pub(crate) fn brittle_ice_step_on(&mut self, i: usize, s: StateId, pos: Pos) {
         let this = self.block(s);
         // `shouldEntityIncreaseCracking`. Spawn protection is not simulated.

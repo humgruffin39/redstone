@@ -499,3 +499,16 @@ fn an_icicle_pointing_up_hurts_as_pointed_dripstone_does() {
     assert_eq!(icicle, health(&format!("pointed_dripstone{tip}")));
     assert!(icicle < 14.0, "{icicle}");
 }
+
+/// `BrittleIceBlock.stepOn`, which `Entity.applyEffectsFromBlocks` calls for what stands on it.
+#[test]
+fn an_entity_standing_on_brittle_ice_cracks_it() {
+    let mut sim = floor();
+    put(&mut sim, (0, 1, 0), "brittle_ice");
+    let whole = sim.get(Pos::new(0, 1, 0));
+    sim.run(5);
+    assert_eq!(sim.get(Pos::new(0, 1, 0)), whole);
+    sim.summon_living("mannequin", [0.5, 2.0, 0.5], &LivingOptions::default()).unwrap();
+    sim.run(5);
+    assert_ne!(sim.get(Pos::new(0, 1, 0)), whole);
+}

@@ -590,6 +590,8 @@ impl Sim {
             if self.is_living(i) && !careful {
                 self.hurt(i, "minecraft:hot_floor", 1.0);
             }
+        } else if info.is_a("BrittleIceBlock") {
+            self.brittle_ice_step_on(i, s, at);
         } else if self.p.info(s).id == "minecraft:turtle_egg" {
             // `TurtleEggBlock.stepOn`.
             if !careful {

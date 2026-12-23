@@ -350,6 +350,7 @@ const COPIED: &[(&str, &str)] = &[
     ("FarmlandBlock", "fallOn"),
     ("HayBlock", "fallOn"),
     ("HoneyBlock", "fallOn"),
+    ("IcicleBlock", "fallOn"),
     ("PointedDripstoneBlock", "fallOn"),
     ("IcicleBlock", "fallOn"),
     ("PowderSnowBlock", "fallOn"),
@@ -365,6 +366,7 @@ const COPIED: &[(&str, &str)] = &[
     ("PowderSnowBlock", "getEntityInsideCollisionShape"),
     ("FrogspawnBlock", "entityInside"),
     ("PitcherCropBlock", "entityInside"),
+    ("BrittleIceBlock", "stepOn"),
     ("MagmaBlock", "stepOn"),
     ("ShelfMushroomBlock", "bounceOn"),
     // placement and use
