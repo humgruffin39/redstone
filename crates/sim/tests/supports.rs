@@ -124,3 +124,51 @@ fn leaves_tick_only_for_another_distance() {
     s.run(1);
     assert_eq!(prop(&s, (2, 1, 0), "distance"), "4");
 }
+
+/// `MushroomBlock.canSurvive`: a sturdy centre below, in any light.
+#[test]
+fn a_mushroom_stands_on_a_sturdy_centre_in_any_light() {
+    for (below, stands) in
+        [("stone", true), ("glass", true), ("oak_fence", true), ("oak_leaves", false), ("air", false)]
+    {
+        let mut s = sim();
+        put(&mut s, (0, 1, 0), below);
+        assert_eq!(place(&mut s, (0, 2, 0), "brown_mushroom"), stands, "{below}");
+        if stands {
+            put(&mut s, (1, 2, 0), "sea_lantern");
+            set(&mut s, (0, 3, 0), "stone");
+            assert_eq!(name(&s, (0, 2, 0)), "brown_mushroom", "{below} in light");
+        }
+    }
+}
+
+/// `MushroomBlock.canSpreadTo`: not in light of 13 or more but on mycelium and the like, and in the
+/// dark on any sturdy centre.
+#[test]
+fn a_mushroom_spreads_in_the_dark_or_over_mycelium() {
+    for (floor, lit, spreads) in [
+        ("stone", true, false),
+        ("mycelium", true, true),
+        ("glass", false, true),
+        ("oak_leaves[persistent=true]", false, false),
+    ] {
+        let mut s = sim_with(data(), 1000);
+        for x in -5..=5 {
+            for z in -5..=5 {
+                put(&mut s, (x, 1, z), floor);
+                put(&mut s, (x, 4, z), if lit { "sea_lantern" } else { "stone" });
+            }
+            for y in 2..=3 {
+                for z in [-6, 6] {
+                    put(&mut s, (x, y, z), "stone");
+                    put(&mut s, (z, y, x), "stone");
+                }
+            }
+        }
+        put(&mut s, (0, 1, 0), "stone");
+        put(&mut s, (0, 2, 0), "brown_mushroom");
+        s.run(3000);
+        let count = s.blocks().filter(|(_, b)| s.data().name(*b) == "brown_mushroom").count();
+        assert_eq!(count > 1, spreads, "{floor}, lit {lit}: {count}");
+    }
+}

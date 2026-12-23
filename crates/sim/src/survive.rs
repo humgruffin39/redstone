@@ -156,10 +156,8 @@ impl Sim {
             }
             "MangrovePropaguleBlock" | "SeaPickleBlock" | "FrogspawnBlock" => self.may_place_on(s, pos.below())?,
             "MushroomBlock" => {
-                let below = self.get(pos.below());
-                // `mayPlaceOn`: a solid render shape.
-                self.p.info(below).has_tag("minecraft:overrides_mushroom_light_requirement")
-                    || self.raw_brightness(pos, 0) < 13 && self.p.has_flag(below, rdk_core::data::flags::SOLID_RENDER)
+                // `canSupportCenter` below it, whatever the light.
+                self.sturdy_pos(pos.below(), Dir::Up, Support::Center)
             }
             "AbstractCrystalClusterBlock" | "ShelfMushroomBlock" => {
                 self.sturdy_at(pos.offset(facing().opposite()), facing())
@@ -605,9 +603,9 @@ impl Sim {
                     d = d.min(self.leaf_distance_at(self.get(pos.offset(dir))) + 1);
                     if d == 1 {
                         break;
-                // The game sets it only when it differs, and setting the same state does nothing.
                     }
                 }
+                // The game sets it only when it differs, and setting the same state does nothing.
                 self.set_block(pos, self.p.with_int(s, P::Distance, d), flag::ALL);
             }
             _ => return false,

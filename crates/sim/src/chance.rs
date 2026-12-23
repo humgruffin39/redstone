@@ -650,6 +650,15 @@ impl Sim {
     }
 
     /// `MushroomBlock.randomTick`.
+    /// `MushroomBlock.canSpreadTo`: an empty place on a sturdy centre and in light below 13, or on
+    /// mycelium and the like in any light, sturdy or not.
+    fn mushroom_can_spread_to(&self, pos: Pos) -> bool {
+        self.is_air(self.get(pos))
+            && (self.p.info(self.get(pos.below())).has_tag("minecraft:overrides_mushroom_light_requirement")
+                || self.raw_brightness(pos, 0) < 13
+                    && self.sturdy_pos(pos.below(), Dir::Up, rdk_core::data::Support::Center))
+    }
+
     fn mushroom_spread(&mut self, s: StateId, mut pos: Pos) {
         if self.random.next_int(25) != 0 {
             return;
@@ -677,12 +686,12 @@ impl Sim {
         };
         let mut offset = step(self, pos);
         for _ in 0..4 {
-            if self.is_air(self.get(offset)) && self.class_can_survive(s, offset) != Some(false) {
+            if self.mushroom_can_spread_to(offset) {
                 pos = offset;
             }
             offset = step(self, pos);
         }
-        if self.is_air(self.get(offset)) && self.class_can_survive(s, offset) != Some(false) {
+        if self.mushroom_can_spread_to(offset) {
             self.chance(offset, "a mushroom spread at a random tick");
             self.set_block(offset, s, flag::CLIENTS);
         }
