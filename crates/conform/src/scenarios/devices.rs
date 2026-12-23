@@ -454,7 +454,7 @@ pub fn plates(w: &mut World, r: &mut Report) -> Result<()> {
 }
 
 /// What the player there holds, and the item lying about.
-fn in_hand(w: &mut World) -> Result<String> {
+pub(super) fn in_hand(w: &mut World) -> Result<String> {
     w.command("kill @e[type=marker]")?;
     w.command(&format!("summon marker {} {{Tags:[hand]}}", abs(at(0, 0, 0))))?;
     w.command(&format!(

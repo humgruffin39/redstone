@@ -86,6 +86,24 @@ pub fn command_lines(w: &mut World, r: &mut Report) -> Result<()> {
         }
     }
 
+    let chest = outcome(w, &format!("loot insert {b} loot minecraft:chests/simple_dungeon"))?;
+    r.exact("the loot of a dungeon's chest, whose number is drawn, succeeds", chest.starts_with("success 1.0"));
+
+    // A function with one line that does not parse is not loaded.
+    for (i, line) in [
+        format!("loot insert {b} loot minecraft:blocks/coal_ore"),
+        format!("loot insert {b} fish minecraft:blocks/coal_ore {b}"),
+        format!("loot insert {b} loot minecraft:chests/simple_dungeon"),
+        format!(r#"item modify block {b} container.0 {{type:"apply_bonus",enchantment:"fortune",formula:"ore_drops"}}"#),
+        r#"execute if predicate {type:"killed_by_player"}"#.to_string(),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let loaded = w.function(&format!("t:line{i}"), &["time query gametime", line]).is_ok();
+        r.exact(format!("a function that holds `{line}` loads"), loaded);
+    }
+
     // Entities: effects, saddles and predicates.
     fresh(w)?;
     w.summon("pig", [5.5, 1.0, 5.5], r#"{CustomName:"a",NoAI:1b}"#)?;

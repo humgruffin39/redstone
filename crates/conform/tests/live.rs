@@ -702,6 +702,7 @@ scenarios!(
     command_lines,
     plates,
     warden_hears,
+    thaw_and_flee,
 );
 
 /// Chunks that load and unload as the game has it, on a bench server whose chunks were set free

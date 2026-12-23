@@ -103,6 +103,7 @@ pub const ALL: &[Scenario] = &[
     Scenario { name: "command_lines", run: command_lines::command_lines },
     Scenario { name: "plates", run: devices::plates },
     Scenario { name: "warden_hears", run: cold_mobs::warden_hears },
+    Scenario { name: "thaw_and_flee", run: cold_mobs::thaw_and_flee },
 ];
 
 /// The scenario of that name.

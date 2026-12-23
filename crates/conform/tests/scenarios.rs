@@ -86,6 +86,7 @@ scenarios!(
     command_lines,
     plates,
     warden_hears,
+    thaw_and_flee,
 );
 
 /// The game's trace holds what a paste sets (`Level.setBlock` reaches `updatePOIOnBlockStateChange`

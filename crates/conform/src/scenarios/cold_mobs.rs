@@ -1,7 +1,7 @@
 //! Zombies that freeze, frostbites, and mobs that are turned, ridden and fed.
 
-use super::devices::SOMEONE;
-use super::falls::numbers;
+use super::devices::{SOMEONE, in_hand};
+use super::falls::{motions, numbers};
 use super::{NO_SPEED, tracks};
 use crate::bench::{Act, Seen, Setup, World, abs, at, items, number};
 use crate::report::Report;
@@ -354,5 +354,80 @@ pub fn warden_hears(w: &mut World, r: &mut Report) -> Result<()> {
         let left = w.entities(setup.area)?.iter().filter(|e| e.id == hit).count();
         r.exact(format!("what is left of {what}"), left);
     }
+    Ok(())
+}
+
+/// Items that were frozen on several blocks, what a stack leaves that names its own remainder, and
+/// cats that flee a player through water.
+pub fn thaw_and_flee(w: &mut World, r: &mut Report) -> Result<()> {
+    const ON: [&str; 6] = ["air", "fire[age=15]", "powder_snow", "water[level=0]", "soul_fire", "cobweb"];
+    let setup = Setup::new((-2, 0, -2), (5 * ON.len() as i32, 5, 8));
+    w.reset(&setup)?;
+    let mut names = Vec::new();
+    for (i, on) in ON.iter().enumerate() {
+        for (k, frozen) in [5, 0].iter().enumerate() {
+            let (x, z) = (5 * i as i32, 5 * k as i32);
+            w.fill(at(x - 1, 0, z - 1), at(x + 1, 3, z + 1), "stone")?;
+            w.fill(at(x, 1, z), at(x, 3, z), "air")?;
+            let floor = if on.starts_with("soul") { "soul_sand" } else { "netherrack" };
+            w.put(&[(at(x, 0, z), floor, ""), (at(x, 1, z), on, "")])?;
+            let name = format!("an ingot in {on}, frozen for {frozen}");
+            let tag = format!(
+                r#"{{CustomName:"{name}",Item:{{id:"minecraft:netherite_ingot",count:1}},TicksFrozen:{frozen},Motion:[0.0d,0.0d,0.0d]}}"#
+            );
+            w.summon("item", [x as f64 + 0.5, 1.0, z as f64 + 0.5], &tag)?;
+            names.push(name);
+        }
+    }
+    let samples = w.sample(60, 1, setup.area, true)?;
+    for n in &names {
+        r.track(n.clone(), numbers(&samples, n, ["TicksFrozen", "Fire", "y"]));
+    }
+
+    for creative in [false, true] {
+        for item in ["snowball", "egg", "ender_pearl", "firework_rocket", "stone"] {
+            w.reset(&Setup::new((-2, 0, -2), (8, 6, 8)))?;
+            w.fill(at(-2, 0, -2), at(8, 0, 8), "stone")?;
+            w.player([0.5, 1.0, 0.5], creative)?;
+            w.command(&format!("clear {SOMEONE}"))?;
+            w.command(&format!(
+                r#"item replace entity {SOMEONE} weapon.mainhand with {item}[use_remainder={{id:"stick",count:2}}] 2"#
+            ))?;
+            let mut left = Vec::new();
+            for n in 0..2 {
+                let used = match item {
+                    "stone" | "firework_rocket" => w.act(Act::Click(at(1 + n, 0, 2), Dir::Up))?,
+                    _ => w.act(Act::Use)?,
+                };
+                left.push((used, in_hand(w)?));
+                // An item that rests is used no sooner.
+                w.command("kill @e[type=!player]")?;
+                w.tick(25)?;
+            }
+            r.exact(format!("two of {item} that leave sticks, creative {creative}"), left);
+        }
+    }
+
+    let (mut leaps, mut ashore) = (Vec::new(), Vec::new());
+    for _ in 0..12 {
+        let setup = Setup::new((-14, -4, -12), (14, 5, 12));
+        w.reset(&setup)?;
+        w.fill(at(-14, -4, -12), at(14, 0, 12), "stone")?;
+        w.fill(at(-4, -1, -10), at(4, 0, 10), "water[level=0]")?;
+        w.player([-6.5, 1.0, 0.5], false)?;
+        let names: Vec<String> = (0..4).map(|i| format!("c{i}")).collect();
+        for (i, n) in names.iter().enumerate() {
+            w.summon("cat", [0.5, 0.0, 5.0 * i as f64 - 7.0], &format!(r#"{{CustomName:"{n}",PersistenceRequired:1b}}"#))?;
+        }
+        let samples = w.sample(200, 1, setup.area, true)?;
+        for n in &names {
+            let up = motions(&samples, n).into_iter().flatten().map(|m| m[1]).fold(0.0, f64::max);
+            leaps.push(up);
+            let there = |s: &Vec<Seen>| s.iter().any(|e| e.name == *n && e.pos[1] >= 1.0);
+            ashore.push(samples.iter().position(there).unwrap_or(samples.len()) as f64);
+        }
+    }
+    r.sample("cats in water by a player: the fastest rise", leaps);
+    r.sample("cats in water by a player: ticks until ashore", ashore);
     Ok(())
 }
