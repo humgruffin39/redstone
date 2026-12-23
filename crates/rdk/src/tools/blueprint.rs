@@ -1,9 +1,9 @@
-use super::{Tool, library, area, axis, boolean, integer, object, parse, pos, seconds, string};
+use super::{Tool, area, axis, boolean, integer, library, object, parse, pos, seconds, string};
 use crate::app::App;
 use crate::show;
 use anyhow::{Context, Result, bail};
 use rdk_bench::library::Query;
-use rdk_bench::{Op, build, lint};
+use rdk_bench::{Op, build, format, lint};
 use rdk_core::data::GameData;
 use rdk_core::transform::{Mirror, Placement, Rotation, Style, Turn};
 use rdk_core::{Area, Axis, BlockState, Pos, StatePattern, Volume};
@@ -29,7 +29,8 @@ pub const TOOL: Tool = Tool {
         differ from the design. With `order` it tries another way in place of finding one: `layers`, from the ground up, or `paste`, all at once \
         with no update, and tells what goes wrong. `lint` points at places of a file, or of an area of a world, that are likely \
         to fail, each with the reason and a way to make sure: ground that sticks, chunk borders, rails, people and carts in the way and a \
-        few more. Finding none proves nothing. Files of older game versions may name blocks \
+        few more. Finding none proves nothing. `format` writes a tidied copy of a file: parts that do nothing go, dear supports become cheap \
+        ones, and the space around it is cut. It is run before and after in many ways, and only what makes no difference is changed. Files of older game versions may name blocks \
         this game does not know: `real` with `upgrade` converts them whole, `replace` only renames blocks. \
         `find` looks for machines others made, by `query`, and tells what each was seen to do when it ran; look at one or two \
         before designing a kind of machine that is well known. Its names, `lib:...`, go wherever a `path` does, and `info` tells more. `fetch` adds the schematic at a direct `url`.",
@@ -43,7 +44,7 @@ fn schema() -> Value {
         &["action"],
         json!({
             "seconds": seconds(),
-            "action": { "type": "string", "enum": ["info", "load", "save", "compare", "draw", "build", "lint", "find", "fetch"] },
+            "action": { "type": "string", "enum": ["info", "load", "save", "compare", "draw", "build", "lint", "format", "find", "fetch"] },
             "path": string("the file, best as an absolute path, or the name `lib:...` that `find` tells; for info also a folder"),
             "world": string("the world's name; for compare, draw, build and lint, in place of a file"),
             "query": string("for find: the kind of machine and what matters, such as `2x2 hidden piston door`"),
@@ -68,7 +69,7 @@ fn schema() -> Value {
             "cells": integer("for info: the most blocks to draw; 6000 by default, 60000 at most"),
             "materials": boolean("for info: list the items that build it, and what its containers hold"),
             "with": string("for compare: the other file"),
-            "to": string("for draw: the .png to write"),
+            "to": string("the file to write: for draw a .png; for format by default the same name with `-formatted`"),
             "name": string("for save: the name in the file; for fetch: what to call it"),
             "overwrite": boolean("replace a file that is there"),
             "limit": integer("for info: how many kinds of block to list, 25 by default; for compare: how many places, 10 by default; for build: how many lines of the steps, 100 by default; for find: how many designs, 5 by default, 10 at most")
@@ -137,6 +138,7 @@ enum Action {
     Draw,
     Build,
     Lint,
+    Format,
     Find,
     Fetch,
 }
@@ -224,7 +226,9 @@ fn run(app: &mut App, args: Value) -> Result<String> {
         Action::Compare => {
             let expected = library::read(app, &path?)?.volume;
             let (actual, opts) = match (&a.with, a.area) {
-                (Some(with), None) => (library::read(app, &rdk_real::expand(with))?.volume, compare::Options::default()),
+                (Some(with), None) => {
+                    (library::read(app, &rdk_real::expand(with))?.volume, compare::Options::default())
+                }
                 (None, Some(area)) => (world_volume(app, world()?, area)?, compare::Options::in_world()),
                 _ => bail!("compare the file with another file, `with`, or with an area of a world, `world` and `in`"),
             };
@@ -263,6 +267,42 @@ fn run(app: &mut App, args: Value) -> Result<String> {
         }
         Action::Fetch => {
             library::take(app, a.url.as_deref().context("`url` names the file to fetch")?, a.name.as_deref())
+        }
+        Action::Format => {
+            let path = path?;
+            let to = match a.to.as_deref() {
+                Some(to) => rdk_real::expand(to),
+                None if library::named(&path).is_some() => bail!("`to` names the file to write"),
+                None => {
+                    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                    let kind = path.extension().map(|e| e.to_string_lossy().into_owned());
+                    let kind = kind.filter(|_| Format::from_path(&path).is_some()).unwrap_or("litematic".into());
+                    path.with_file_name(format!("{stem}-formatted.{kind}"))
+                }
+            };
+            if Format::from_path(&to).is_none() {
+                bail!("{}: the name must end in .litematic, .schem or .nbt", to.display());
+            }
+            let same = |p: &Path| p.canonicalize().unwrap_or_else(|_| whole(p));
+            if same(&to) == same(&path) {
+                bail!("the design itself is never replaced: give `to` another name");
+            }
+            may_write(&to, a.overwrite)?;
+            let mut s = library::read(app, &path)?;
+            let notes = rdk_schematic::upgrade(&mut s)?.notes;
+            if s.volume.area.volume() > MOST_LINTED {
+                bail!("the file has {} blocks; {MOST_LINTED} is the most", s.volume.area.volume());
+            }
+            let data = app.data()?;
+            let opts = format::Options { stop: Some(app.stop.clone()), ..format::Options::default() };
+            let done = format::format(&data, &s.volume, &opts)?;
+            let v = done.apply(&data, &s.volume);
+            let told = tidied(&s.volume, &v, &done);
+            s.volume = v.moved_to(Pos::ZERO);
+            make_folder(&to)?;
+            rdk_schematic::write(&to, &s)?;
+            let notes: String = notes.iter().map(|n| format!("\n{n}")).collect();
+            Ok(format!("wrote {}\n{told}{notes}", whole(&to).display()))
         }
         Action::Draw => {
             let to = rdk_real::expand(a.to.as_deref().context("`to` names the picture to write")?);
@@ -323,6 +363,37 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             ))
         }
     }
+}
+
+/// What the formatter did to a design, and what it left.
+fn tidied(before: &Volume, after: &Volume, done: &format::Formatted) -> String {
+    let (gone, swapped) = done.counts(before);
+    let size = |v: &Volume| {
+        let s = v.area.size();
+        format!("{} x {} x {}", s.x, s.y, s.z)
+    };
+    let mut lines: Vec<String> = gone.iter().map(|(name, n)| format!("removed {n} {name} with no use")).collect();
+    lines.extend(swapped.iter().map(|((old, new), n)| format!("{n} {old} became {new}")));
+    if after.area != before.area {
+        let corner = after.area.min - before.area.min;
+        lines.push(format!(
+            "cut from {} to {}; what was at [{},{},{}] is now at [0,0,0]",
+            size(before),
+            size(after),
+            corner.x,
+            corner.y,
+            corner.z
+        ));
+    }
+    if lines.is_empty() {
+        lines.push("nothing to tidy: it has the same blocks".into());
+    }
+    if !done.changed.is_empty() {
+        lines.push(format!("run in {} ways before and after, it did the same in each tick", done.tried));
+    }
+    lines.extend(done.refused.iter().map(|r| format!("left as it was: {r}")));
+    lines.extend(done.skipped.iter().cloned());
+    lines.join("\n")
 }
 
 fn world_volume(app: &mut App, world: &str, area: Area) -> Result<Volume> {

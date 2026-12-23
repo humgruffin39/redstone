@@ -738,6 +738,42 @@ fn weak_points_are_told_where_they_are() {
 }
 
 #[test]
+fn a_design_is_tidied_into_another_file() {
+    let mut c = Client::start(true);
+    let dir = std::env::temp_dir().join(format!("rdk-format-{}", std::process::id()));
+    let file = |name: &str| dir.join(name).to_string_lossy().into_owned();
+    c.good("world", json!({ "action": "create", "world": "w" }));
+    // A lever and a lamp, on stone but for a block of diamond below the dust.
+    let ops = json!([{ "do": "build", "at": [0, 64, 0], "strict": true,
+        "legend": { "S": "stone", "D": "diamond_block", "v": "lever[face=floor]", "w": "redstone_wire", "L": "redstone_lamp" },
+        "layers": [["SDS"], ["vwL"], ["..."]] }]);
+    c.good("act", json!({ "world": "w", "ops": ops }));
+    c.good(
+        "blueprint",
+        json!({ "action": "save", "world": "w", "in": [[0, 64, 0], [2, 66, 0]], "path": file("a.litematic") }),
+    );
+    let was = std::fs::read(file("a.litematic")).unwrap();
+    let told = c.good("blueprint", json!({ "action": "format", "path": file("a.litematic") }));
+    has(
+        &told,
+        &[
+            "a-formatted.litematic",
+            "1 diamond_block became stone",
+            "cut from 3 x 3 x 1 to 3 x 2 x 1",
+            "it did the same",
+        ],
+    );
+    assert_eq!(std::fs::read(file("a.litematic")).unwrap(), was);
+    has(&c.good("blueprint", json!({ "action": "info", "path": file("a-formatted.litematic") })), &["3 x 2 x 1"]);
+    let onto = json!({ "action": "format", "path": file("a.litematic"), "to": file("a.litematic"), "overwrite": true });
+    has(&c.bad("blueprint", onto), &["never replaced"]);
+    let again = json!({ "action": "format", "path": file("a-formatted.litematic"), "to": file("b.schem") });
+    has(&c.good("blueprint", again), &["nothing to tidy"]);
+    c.end();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn one_way_is_tried_by_itself_and_one_dimension_at_a_time() {
     let mut c = Client::start(true);
     let case = |world: &str, by: &str| {
