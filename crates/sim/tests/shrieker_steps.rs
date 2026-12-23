@@ -142,3 +142,29 @@ fn a_removed_item_still_passes_its_thrower_to_the_shrieker() {
         assert_eq!(sim.data().get(sim.get(shrieker), "shrieking"), Some("true"), "removed on tick {remove_at}");
     }
 }
+
+/// `SculkShriekerBlockEntity.tryGetPlayer` finds the player who broke an item frame, creative or
+/// not, through `getLastDamagingEntity`, when a sensor passes the frame on with its click.
+#[test]
+fn a_shrieker_blames_the_player_who_broke_a_frame() {
+    for (creative, by_player, expected) in [(false, true, "true"), (true, true, "true"), (false, false, "false")] {
+        let mut sim = world("sculk_shrieker[can_summon=true]");
+        put(&mut sim, Pos::new(3, 0, 0), "sculk_sensor");
+        for x in 5..8 {
+            put(&mut sim, Pos::new(x, 0, 0), "stone");
+        }
+        let player = sim.add_player([7.5, 1.0, 0.5], &PlayerOptions { creative, ..Default::default() });
+        let opts = MobOptions { reason: None, no_ai: true, ..Default::default() };
+        let cow = sim.summon_mob("cow", [6.5, 1.0, 0.5], &opts).unwrap();
+        let frame = sim.summon_item_frame(false, Pos::new(5, 1, 0), rdk_core::Dir::Up, None, 0);
+        sim.run(5);
+        assert_eq!(sim.data().get(sim.get(AT), "shrieking"), Some("false"));
+        if by_player {
+            sim.player_attack(player, frame);
+        } else {
+            sim.damage_entity_by(frame, "minecraft:mob_attack", 1.0, cow);
+        }
+        sim.run(10);
+        assert_eq!(sim.data().get(sim.get(AT), "shrieking"), Some(expected), "{creative} {by_player}");
+    }
+}

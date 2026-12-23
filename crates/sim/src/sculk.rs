@@ -198,7 +198,7 @@ impl Sim {
     }
 
     /// `SculkShriekerBlockEntity.tryGetPlayer`: the player that is the entity, steers it, or
-    /// threw it as a projectile or an item.
+    /// threw it as a projectile or an item. What broke is a [`Source::Broken`].
     pub(crate) fn shrieker_player_of(&self, uid: u64) -> Option<ShriekPlayer> {
         let j = self.index_of(uid)?;
         if self.is_player(j) {
@@ -222,9 +222,9 @@ impl Sim {
     pub(crate) fn shrieker_hear(&mut self, pos: Pos, source: Option<Source>, owner: Option<u64>) {
         let player = match (owner, source) {
             (Some(o), _) => self.shrieker_player_of(o),
-            (None, Some(Source::Player)) => Some(ShriekPlayer::Hand),
+            (None, Some(Source::Player | Source::Broken { by_hand: true, .. })) => Some(ShriekPlayer::Hand),
             (None, Some(Source::Entity(u))) => self.shrieker_player_of(u),
-            (None, Some(Source::Retained { owner, .. })) => {
+            (None, Some(Source::Retained { owner, .. } | Source::Broken { by: owner, .. })) => {
                 owner.and_then(|u| self.index_of(u)).filter(|&j| self.is_player(j)).map(ShriekPlayer::Entity)
             }
             (None, Some(Source::Other) | None) => None,

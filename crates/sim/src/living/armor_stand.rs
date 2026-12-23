@@ -202,9 +202,8 @@ impl Sim {
         self.remove_entity(i);
         let at = self.entities[i].pos;
         let uid = self.entities[i].uid;
-        let by = self.source_of(src).unwrap_or(crate::vibration::Source::Entity(uid));
-        self.post_to_listeners(GameEvent::EntityDie, at, Context::of(Some(by), None));
-        self.catalysts_hear_death(uid, at);
+        let me = crate::vibration::Source::broken(uid, true, self.source_of(src));
+        self.game_event(GameEvent::EntityDie, at, Context::of(Some(me), None));
     }
 
     /// `ArmorStand.ignoreExplosion`: an invisible one when explosions affect block-like

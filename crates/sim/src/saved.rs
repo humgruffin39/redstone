@@ -123,7 +123,7 @@ impl Sim {
             ("pos".to_string(), vec3(v.pos)),
         ]
         .into();
-        if let Some(Source::Entity(uid) | Source::Retained { uid, .. }) = v.source {
+        if let Some(Source::Entity(uid) | Source::Retained { uid, .. } | Source::Broken { uid, .. }) = v.source {
             m.insert("source".into(), self.saved_uuid(uid));
         }
         if let Some(uid) = v.owner {

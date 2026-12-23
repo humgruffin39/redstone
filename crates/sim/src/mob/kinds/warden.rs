@@ -1163,6 +1163,8 @@ impl MobKind for Warden {
                 Some(j) if sim.is_living(j) => can_target(sim, i, j),
                 _ => true,
             },
+            // An armour stand is living and never a target.
+            Some(Source::Broken { stand, .. }) => !stand,
             _ => true,
         }
     }
@@ -1178,7 +1180,8 @@ impl MobKind for Warden {
         // RANDOM: `getVoicePitch()` for the tendrils' clicks.
         sim.voice_pitch(i);
         let source = match info.source {
-            Some(Source::Entity(u)) => sim.index_of(u),
+            // `getLastDamagingEntity` of what broke.
+            Some(Source::Entity(u) | Source::Broken { by: Some(u), .. }) => sim.index_of(u),
             _ => None,
         };
         let owner = info.owner.and_then(|u| sim.index_of(u));
@@ -1195,7 +1198,7 @@ impl MobKind for Warden {
                 }
             }
             sim.brain_mut(i).set_with_expiry(Memory::RecentProjectile, MemoryValue::Unit, 100);
-        } else if info.source == Some(Source::Player) {
+        } else if matches!(info.source, Some(Source::Player | Source::Broken { by_hand: true, .. })) {
             increase_anger_at_hand_player(sim, i, true);
         } else {
             increase_anger_at(sim, i, source, DEFAULT_ANGER, true);

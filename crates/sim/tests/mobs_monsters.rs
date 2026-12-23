@@ -613,6 +613,47 @@ fn a_warden_goes_to_see_a_block_placed_near_it() {
     assert!(t.sim.brain(i).has_memory(Memory::VibrationCooldown));
 }
 
+/// Runs until the warden hears something, for at most a second.
+fn warden_hears(t: &mut T, w: u64) -> bool {
+    (0..20).any(|_| {
+        t.sim.run(1);
+        t.sim.brain(t.idx(w)).has_memory(Memory::VibrationCooldown)
+    })
+}
+
+/// What dies makes `ENTITY_DIE` itself, whoever broke it. `canTargetEntity` is false for an armour
+/// stand, so the warden hears nothing of one a cow breaks.
+#[test]
+fn a_warden_does_not_hear_an_armor_stand_break() {
+    let mut t = T::new();
+    let w = t.summon("warden", [0.5, 1.0, 0.5], MobOptions::default());
+    let cow = t.summon("cow", [5.5, 1.0, 3.5], no_ai());
+    let stand = t.sim.summon_living("armor_stand", [5.5, 1.0, 0.5], &Default::default()).unwrap();
+    t.sim.run(5);
+    t.sim.damage_entity_by(stand, "minecraft:generic_kill", 1.0, cow);
+    assert!(!t.alive(stand));
+    assert!(!warden_hears(&mut t, w));
+}
+
+/// An item frame is not living, so the warden hears it break even by a creative player, and
+/// `getLastDamagingEntity` is who it angers at: by 35, and not at a creative player.
+#[test]
+fn a_warden_hears_a_frame_break_and_blames_who_broke_it() {
+    for creative in [false, true] {
+        let mut t = T::new();
+        let w = t.summon("warden", [0.5, 1.0, 0.5], MobOptions::default());
+        let opts = rdk_sim::PlayerOptions { creative, ..Default::default() };
+        let p = t.sim.add_player([5.5, 1.0, 2.5], &opts);
+        let frame = t.sim.summon_item_frame(false, Pos::new(5, 1, 0), rdk_core::Dir::Up, None, 0);
+        t.sim.run(5);
+        assert!(!t.sim.brain(t.idx(w)).has_memory(Memory::VibrationCooldown));
+        t.sim.player_attack(p, frame);
+        assert!(!t.alive(frame));
+        assert!(warden_hears(&mut t, w), "creative: {creative}");
+        assert_eq!(t.sim.warden_anger(w, p), Some(if creative { 0 } else { 35 }));
+    }
+}
+
 /// `Warden.hurtServer`: whoever hurts it is angered at by 100, past angry, and if it strikes
 /// directly becomes its target at once; it walks up and hits for 30.
 #[test]

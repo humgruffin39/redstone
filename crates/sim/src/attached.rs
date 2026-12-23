@@ -743,9 +743,9 @@ impl Sim {
             self.remove_framed_map(i, &st);
         }
         self.entities[i].alive = false;
-        let me = Source::Entity(self.entities[i].uid);
+        let me = Source::broken(self.entities[i].uid, false, by);
         let at = self.entities[i].pos;
-        self.post_to_listeners(GameEvent::EntityDie, at, Context::of(Some(by.unwrap_or(me)), None));
+        self.game_event(GameEvent::EntityDie, at, Context::of(Some(me), None));
     }
 
     /// `BlockAttachedEntity.thunderHit` does nothing; `Cushion.thunderHit` breaks the cushion, whose
@@ -961,8 +961,7 @@ impl Sim {
             return;
         }
         if delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2] > 0.0 {
-            let me = Source::Entity(self.entities[i].uid);
-            self.attached_kill(i, Some(me));
+            self.attached_kill(i, None);
             self.attached_drop(i, None);
         }
     }

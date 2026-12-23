@@ -186,7 +186,21 @@ pub enum Source {
     Entity(u64),
     /// The item or projectile that `VibrationInfo` holds even after it leaves the level.
     Retained { uid: u64, owner: Option<u64>, projectile: bool, dampens: bool },
+    /// A broken block-attached entity, or an armour stand (`stand`), with the entity of its
+    /// `getLastDamageSource()`: `by`, or with `by_hand` the player acting.
+    Broken { uid: u64, stand: bool, by: Option<u64>, by_hand: bool },
     Other,
+}
+
+impl Source {
+    /// The entity `uid` that the damage of `by` broke.
+    pub(crate) fn broken(uid: u64, stand: bool, by: Option<Source>) -> Source {
+        let entity = match by {
+            Some(Source::Entity(u)) => Some(u),
+            _ => None,
+        };
+        Source::Broken { uid, stand, by: entity, by_hand: by == Some(Source::Player) }
+    }
 }
 
 /// `GameEvent.Context`: the entity that made the event and the block state it affected.
@@ -310,14 +324,14 @@ impl Sim {
     pub(crate) fn game_event(&mut self, event: GameEvent, at: [f64; 3], ctx: Context) {
         self.post_to_listeners(event, at, ctx);
         if event == E::EntityDie
-            && let Some(Source::Entity(uid)) = ctx.source
+            && let Some(Source::Entity(uid) | Source::Broken { uid, stand: true, .. }) = ctx.source
         {
             self.catalysts_hear_death(uid, at);
         }
     }
 
     /// `post` for every listener but the sculk catalysts.
-    pub(crate) fn post_to_listeners(&mut self, event: GameEvent, at: [f64; 3], ctx: Context) {
+    fn post_to_listeners(&mut self, event: GameEvent, at: [f64; 3], ctx: Context) {
         let r = event.radius();
         let c = containing(at);
         if self.chunks.on {
@@ -601,6 +615,10 @@ impl Sim {
                         Some(Source::Entity(u)) => self.shrieker_player_of(u).is_some(),
                         Some(Source::Retained { owner, .. }) => {
                             owner.and_then(|u| self.index_of(u)).is_some_and(|j| self.is_player(j))
+                        }
+                        // `getLastDamagingEntity`.
+                        Some(Source::Broken { by, by_hand, .. }) => {
+                            by_hand || by.and_then(|u| self.index_of(u)).is_some_and(|j| self.is_player(j))
                         }
                         _ => false,
                     }
