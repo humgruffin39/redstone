@@ -569,8 +569,6 @@ impl Goal for ParrotWanderGoal {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     /// `Parrot.imitateNearbyMobs`: a silent mob is not among those it picks from, so with no
     /// other near nothing more is drawn. A frostbite is imitated and a happy ghast is not.
     #[test]
