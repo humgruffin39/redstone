@@ -14,9 +14,12 @@ use crate::mob::MobOptions;
 use crate::projectile::{Pickup, Throwable};
 use crate::still::{Cloud, Shown};
 use crate::world::{Inventory, Stack};
-use rdk_core::nbt::Nbt;
+use rdk_core::nbt::{Nbt, byte_value, long_value, short_value};
 use rdk_core::{Dir, Pos};
 use std::collections::HashMap;
+
+/// `NumericTag.intValue`.
+pub(crate) use rdk_core::nbt::int_value as int;
 
 pub(crate) type Map = HashMap<String, Nbt>;
 
@@ -39,20 +42,17 @@ impl Input<'_> {
     }
 
     /// `getShortOr`.
-    fn short_or(&self, k: &str, or: i16) -> i32 {
-        self.int(k).map_or(or as i32, |n| n as i16 as i32)
+    pub(crate) fn short_or(&self, k: &str, or: i16) -> i32 {
+        self.0.get(k).and_then(short_value).unwrap_or(or) as i32
     }
 
     /// `getByteOr`.
-    fn byte_or(&self, k: &str, or: i8) -> i32 {
-        self.int(k).map_or(or as i32, |n| n as i8 as i32)
+    pub(crate) fn byte_or(&self, k: &str, or: i8) -> i32 {
+        self.0.get(k).and_then(byte_value).unwrap_or(or) as i32
     }
 
     pub(crate) fn long(&self, k: &str) -> Option<i64> {
-        match self.0.get(k)? {
-            Nbt::Long(n) => Some(*n),
-            v => number(v).map(|n| n.floor() as i64),
-        }
+        long_value(self.0.get(k)?)
     }
 
     pub(crate) fn float_or(&self, k: &str, or: f32) -> f32 {
@@ -67,9 +67,9 @@ impl Input<'_> {
         self.number(k).unwrap_or(or)
     }
 
-    /// `getBooleanOr`: `Codec.BOOL` takes any number whose byte is not 0.
+    /// `getBooleanOr`: any number whose byte is not 0.
     pub(crate) fn flag_or(&self, k: &str, or: bool) -> bool {
-        self.int(k).map_or(or, |n| n as i8 != 0)
+        self.0.get(k).and_then(byte_value).map_or(or, |n| n != 0)
     }
 
     pub(crate) fn flag(&self, k: &str) -> bool {
@@ -116,14 +116,6 @@ pub(crate) fn number(v: &Nbt) -> Option<f64> {
         Nbt::Double(n) => *n,
         _ => return None,
     })
-}
-
-/// `NumericTag.intValue`: a long is cut to its low bits, a fraction floored.
-pub(crate) fn int(v: &Nbt) -> Option<i32> {
-    match v {
-        Nbt::Long(n) => Some(*n as i32),
-        v => number(v).map(|n| n.floor() as i32),
-    }
 }
 
 /// The ids of entities known only by their UUID start here, out of reach of the counter.
@@ -785,7 +777,7 @@ impl Sim {
                     if let (None, Some(Nbt::List(items))) = (input.text("LootTable"), m.get("Items")) {
                         for it in items {
                             let Nbt::Compound(t) = it else { continue };
-                            let slot = Input(t).byte_or("Slot", 0) as u8 as usize;
+                            let slot = Input(t).int_or("Slot", 0) as u8 as usize;
                             if let (Some(st), Some(s)) = (self.stack_from_nbt(it), inv.items.get_mut(slot)) {
                                 *s = Some(st);
                             }

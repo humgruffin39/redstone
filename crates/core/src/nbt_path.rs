@@ -1,7 +1,7 @@
 //! Paths into NBT, as `NbtPathArgument` reads and applies them: `foo.bar[0]`, `[]`,
 //! `[{id:"a"}]`, `foo{a:1b}` and a leading `{a:1b}`.
 
-use crate::nbt::{Nbt, snbt_prefix, subset};
+use crate::nbt::{Nbt, byte_value, int_value, long_value, snbt_prefix, subset};
 
 /// Why a path could not be read or applied.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,18 +67,13 @@ pub fn collection_get(v: &Nbt, i: usize) -> Option<Nbt> {
     }
 }
 
-/// `NumericTag.longValue`, which array tags take their elements by.
-fn whole(v: &Nbt) -> Option<i64> {
-    Some(match v {
-        Nbt::Byte(n) => *n as i64,
-        Nbt::Short(n) => *n as i64,
-        Nbt::Int(n) => *n as i64,
-        Nbt::Long(n) => *n,
-        // `Mth.floor` for the integer tags, `Math.floor` for a long.
-        Nbt::Float(n) => n.floor() as i64,
-        Nbt::Double(n) => n.floor() as i64,
-        _ => return None,
-    })
+/// The number an array tag takes from `v`: its `byteValue`, `intValue` or `longValue`.
+fn element_of(array: &Nbt, v: &Nbt) -> Option<i64> {
+    match array {
+        Nbt::ByteArray(_) => byte_value(v).map(i64::from),
+        Nbt::IntArray(_) => int_value(v).map(i64::from),
+        _ => long_value(v),
+    }
 }
 
 /// An array tag as a list of numbers, changed by `f` and written back.
@@ -104,7 +99,7 @@ fn collection_add(v: &mut Nbt, i: usize, tag: Nbt) -> Result<bool, PathError> {
     match v {
         Nbt::List(_) | Nbt::ByteArray(_) | Nbt::IntArray(_) | Nbt::LongArray(_) if i > len => {
             // An array checks the tag's kind before it reaches the index.
-            if !matches!(v, Nbt::List(_)) && whole(&tag).is_none() {
+            if !matches!(v, Nbt::List(_)) && element_of(v, &tag).is_none() {
                 return Ok(false);
             }
             Err(PathError::InvalidIndex)
@@ -114,7 +109,7 @@ fn collection_add(v: &mut Nbt, i: usize, tag: Nbt) -> Result<bool, PathError> {
             Ok(true)
         }
         _ => {
-            let Some(n) = whole(&tag) else { return Ok(false) };
+            let Some(n) = element_of(v, &tag) else { return Ok(false) };
             on_array(v, |a| a.insert(i, n));
             Ok(true)
         }
@@ -129,7 +124,7 @@ fn collection_set(v: &mut Nbt, i: usize, tag: Nbt) -> bool {
             true
         }
         _ => {
-            let Some(n) = whole(&tag) else { return false };
+            let Some(n) = element_of(v, &tag) else { return false };
             on_array(v, |a| a[i] = n);
             true
         }

@@ -11,26 +11,13 @@ use crate::placing::{Click, direction_segment};
 use crate::vibration::GameEvent;
 use crate::world::Stack;
 use rdk_core::data::StateId;
-use rdk_core::nbt::{Nbt, from_snbt, path};
+use rdk_core::nbt::{Nbt, byte_value, from_snbt, path};
 use rdk_core::{Dir, Pos};
 use std::collections::HashMap;
 
-/// `TagValueInput.getBooleanOr` reads the low byte of any numeric tag.
+/// `TagValueInput.getBooleanOr` reads the byte of any numeric tag.
 pub(crate) fn nbt_flag(v: &Nbt) -> bool {
-    let byte_of_float = |v: f64| {
-        let i = v as i32;
-        (if v < f64::from(i) { i.wrapping_sub(1) } else { i }) as i8
-    };
-    let byte = match v {
-        Nbt::Byte(v) => *v,
-        Nbt::Short(v) => *v as i8,
-        Nbt::Int(v) => *v as i8,
-        Nbt::Long(v) => *v as i8,
-        Nbt::Float(v) => byte_of_float(f64::from(*v)),
-        Nbt::Double(v) => byte_of_float(*v),
-        _ => 0,
-    };
-    byte != 0
+    byte_value(v).is_some_and(|b| b != 0)
 }
 
 /// SignText.CODEC requires four lines. A missing or invalid side reads as SignText.EMPTY.

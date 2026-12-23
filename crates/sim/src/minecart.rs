@@ -193,7 +193,7 @@ impl Cart {
             }
             CartKind::Furnace => {
                 self.push = [input.number("PushX").unwrap_or(0.0), 0.0, input.number("PushZ").unwrap_or(0.0)];
-                self.fuel = input.int_or("Fuel", 0) as i16 as i32;
+                self.fuel = input.short_or("Fuel", 0);
                 read.extend(["PushX", "PushZ", "Fuel"]);
             }
             CartKind::Tnt => {

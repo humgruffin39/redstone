@@ -344,6 +344,46 @@ fn bare_value(t: &str) -> Nbt {
     .unwrap_or_else(|| Nbt::String(t.to_string()))
 }
 
+/// `NumericTag.longValue`: a fraction is floored.
+pub fn long_value(v: &Nbt) -> Option<i64> {
+    Some(match v {
+        Nbt::Byte(n) => *n as i64,
+        Nbt::Short(n) => *n as i64,
+        Nbt::Int(n) => *n as i64,
+        Nbt::Long(n) => *n,
+        Nbt::Float(n) => n.floor() as i64,
+        Nbt::Double(n) => n.floor() as i64,
+        _ => return None,
+    })
+}
+
+/// `NumericTag.intValue`: a long is cut to its low bits, a floored fraction held to the range.
+pub fn int_value(v: &Nbt) -> Option<i32> {
+    match v {
+        Nbt::Float(n) => Some(n.floor() as i32),
+        Nbt::Double(n) => Some(n.floor() as i32),
+        v => long_value(v).map(|n| n as i32),
+    }
+}
+
+/// `NumericTag.shortValue`, as [`int_value`].
+pub fn short_value(v: &Nbt) -> Option<i16> {
+    match v {
+        Nbt::Float(n) => Some(n.floor() as i16),
+        Nbt::Double(n) => Some(n.floor() as i16),
+        v => long_value(v).map(|n| n as i16),
+    }
+}
+
+/// `NumericTag.byteValue`, as [`int_value`].
+pub fn byte_value(v: &Nbt) -> Option<i8> {
+    match v {
+        Nbt::Float(n) => Some(n.floor() as i8),
+        Nbt::Double(n) => Some(n.floor() as i8),
+        v => long_value(v).map(|n| n as i8),
+    }
+}
+
 #[cfg(test)]
 mod snbt_tests {
     use super::*;
@@ -378,6 +418,24 @@ mod snbt_tests {
             assert!(positive, "{tag:?}");
         }
         assert_eq!([float(-1.5), double(f64::MIN_POSITIVE)], [Nbt::Float(-1.5), Nbt::Double(f64::MIN_POSITIVE)]);
+    }
+
+    /// `DoubleTag.byteValue` is `SignedBytes.saturatedCast((long)Math.floor(value))`, and
+    /// `IntTag.byteValue` keeps the low bits.
+    #[test]
+    fn a_fraction_is_held_to_the_range_and_a_whole_number_is_cut() {
+        for (v, byte, short, int) in [
+            (Nbt::Double(256.0), 127, 256, 256),
+            (Nbt::Float(-200.5), -128, -201, -201),
+            (Nbt::Double(65536.0), 127, i16::MAX, 65536),
+            (Nbt::Double(-1e10), -128, i16::MIN, i32::MIN),
+            (Nbt::Double(0.9), 0, 0, 0),
+            (Nbt::Int(65536 + 300), 44, 300, 65836),
+            (Nbt::Long(1 << 32), 0, 0, 0),
+        ] {
+            assert_eq!((byte_value(&v), short_value(&v), int_value(&v)), (Some(byte), Some(short), Some(int)), "{v:?}");
+        }
+        assert_eq!((long_value(&Nbt::Float(-0.5)), byte_value(&Nbt::String("1".into()))), (Some(-1), None));
     }
 
     /// The expectation follows `ListTag.write`: `wrapElement` puts an element under an empty name.

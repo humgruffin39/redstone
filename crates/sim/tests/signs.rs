@@ -198,7 +198,7 @@ fn only_root_click_actions_handle_an_unwaxed_sign() {
 #[test]
 fn a_click_runs_the_commands_of_the_side_faced() {
     // `getBooleanOr` takes the low byte of any number.
-    for (allowed, tag) in [(true, "true"), (true, "1"), (false, "256"), (false, "false")] {
+    for (allowed, tag) in [(true, "true"), (true, "1"), (false, "256"), (true, "256d"), (false, "false")] {
         let text = format!(
             r#"{{allow_op_features:{tag},is_waxed:true,front_text:{{messages:[
             {{text:"a",click_event:{{action:"run_command",command:"/setblock ~ ~2 ~ stone"}}}},"",

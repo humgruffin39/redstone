@@ -592,6 +592,10 @@ fn data_changes_storage_by_paths() {
     data("modify storage a l insert -2 value 9", 1);
     data("modify storage a new[{q:1}].r set value 1", 1);
     data("modify storage a i append value 3.9d", 1);
+    // An array takes a number by its own kind: `ByteArrayTag.addTag` reads `byteValue`.
+    data("modify storage b a set value [B;1b]", 1);
+    data("modify storage b a append value 300.5d", 1);
+    data("modify storage b a append value 300", 1);
     data("modify storage a l[{n:2}] merge value {m:1}", 2);
     data("modify storage a c.x set from storage a s", 1);
     data("modify storage a s set string storage a s 1 -1", 1);
@@ -599,6 +603,7 @@ fn data_changes_storage_by_paths() {
     data("remove storage a l[{n:3}]", 1);
     let held = "{c:{x:\"hello\",y:{w:2,z:1}},i:[I;1,2,3],l:[0,{k:1b,m:1,n:2},{m:1,n:2},9],new:[{q:1,r:1}],s:\"ell\",t:[\"1\",\"2\",\"3\"]}";
     assert_eq!(storage(&s, "minecraft:a"), held);
+    assert_eq!(storage(&s, "minecraft:b"), "{a:[B;1b,127b,44b]}");
     for (command, message) in [
         ("merge storage a {s:'ell'}", "commands.data.merge.failed"),
         ("modify storage a l[0] set value 0", "commands.data.merge.failed"),

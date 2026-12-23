@@ -2,7 +2,7 @@
 
 use super::reader::{CommandError, Parsed, Reader};
 use super::snbt::{matches, read_compound};
-use rdk_core::nbt::Nbt;
+use rdk_core::nbt::{Nbt, byte_value, int_value, long_value};
 
 #[derive(Clone, Debug)]
 enum Node {
@@ -39,21 +39,12 @@ pub(crate) fn items(tag: &Nbt) -> Option<Vec<Nbt>> {
 
 /// Puts items back into a `CollectionTag`; an array takes only numbers, cut to its type.
 fn put_items(tag: &mut Nbt, items: Vec<Nbt>) {
-    let ints = |items: Vec<Nbt>| items.iter().filter_map(whole).collect::<Vec<i64>>();
     match tag {
         Nbt::List(l) => *l = items,
-        Nbt::ByteArray(a) => *a = fastnbt::ByteArray::new(ints(items).into_iter().map(|n| n as i8).collect()),
-        Nbt::IntArray(a) => *a = fastnbt::IntArray::new(ints(items).into_iter().map(|n| n as i32).collect()),
-        Nbt::LongArray(a) => *a = fastnbt::LongArray::new(ints(items)),
+        Nbt::ByteArray(a) => *a = fastnbt::ByteArray::new(items.iter().filter_map(byte_value).collect()),
+        Nbt::IntArray(a) => *a = fastnbt::IntArray::new(items.iter().filter_map(int_value).collect()),
+        Nbt::LongArray(a) => *a = fastnbt::LongArray::new(items.iter().filter_map(long_value).collect()),
         _ => {}
-    }
-}
-
-/// `NumericTag.longValue`.
-fn whole(v: &Nbt) -> Option<i64> {
-    match v {
-        Nbt::Long(n) => Some(*n),
-        v => crate::load::number(v).map(|n| n.floor() as i64),
     }
 }
 

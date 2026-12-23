@@ -29,7 +29,7 @@ macro_rules! kind {
 
 kind!(boolean, bool, |v| Some(flag(*v)), |i, k, or| i.flag_or(k, or));
 kind!(int, i32, |v| Some(Nbt::Int(*v)), |i, k, or| i.int_or(k, or));
-kind!(byte, i32, |v| Some(Nbt::Byte(*v as i8)), |i, k, or| i.int_or(k, or) as i8 as i32);
+kind!(byte, i32, |v| Some(Nbt::Byte(*v as i8)), |i, k, or| i.byte_or(k, or as i8));
 kind!(long, i64, |v| Some(Nbt::Long(*v)), |i, k, or| i.long(k).unwrap_or(or));
 kind!(float, f32, |v| Some(rdk_core::nbt::float(*v)), |i, k, or| i.float_or(k, or));
 // `storeNullable` with `BlockPos.CODEC`.
@@ -454,7 +454,7 @@ impl Sim {
             read.extend(["HasNectar", "HasStung"]);
         }
         if let Some(e) = self.mob_ext_mut::<BatExt>(i) {
-            e.resting = input.int_or("BatFlags", 0) & 1 != 0;
+            e.resting = input.byte_or("BatFlags", 0) & 1 != 0;
             read.push("BatFlags");
         }
         if let Some(e) = self.mob_ext_mut::<AllayExt>(i) {
@@ -482,7 +482,7 @@ impl Sim {
         if let Some(e) = self.mob_ext_mut::<ShulkerExt>(i) {
             // `Direction.LEGACY_ID_CODEC`, down when missing.
             e.attach = Dir::from_index((input.int_or("AttachFace", 0) as i8 % 6).unsigned_abs() as usize);
-            e.color = input.int_or("Color", 16) as u8;
+            e.color = input.byte_or("Color", 16) as u8;
             read.extend(["AttachFace", "Color"]);
         }
         if self.entity_is_class(i, "Enderman") {
