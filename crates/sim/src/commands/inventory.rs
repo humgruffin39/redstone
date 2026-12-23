@@ -88,7 +88,7 @@ pub(super) fn register(t: &mut Tree) {
                 let modifier = t.argument(source, "modifier", ArgType::Modifier);
                 for node in [source, modifier] {
                     t.runs(node, move |sim, c| {
-                        let items = source_items(sim, c)?;
+                        let items = source_items(sim, c, spread != Spread::Override)?;
                         set_items(sim, c, spread, items, false)
                     });
                 }
@@ -309,11 +309,12 @@ fn write_slot(sim: &mut Sim, holder: Holder, slot: i32, st: Stack) -> bool {
     }
 }
 
-/// `ItemCommands.getItems`: copies of what is in the source's slots, through the modifier.
-fn source_items(sim: &mut Sim, c: &Context) -> Parsed<Vec<Stack>> {
+/// `ItemCommands.getItems`: copies of what is in the source's slots, which must be `some` slots,
+/// through the modifier.
+fn source_items(sim: &mut Sim, c: &Context, some: bool) -> Parsed<Vec<Stack>> {
     let slots = find_slots(sim, c, "source", "sourceSlots")?;
     let items: Vec<Stack> = slots.into_iter().flatten().map(|(h, k)| read_slot(sim, h, k)).collect();
-    if items.is_empty() {
+    if some && items.is_empty() {
         return Err(CommandError::failed(format!("commands.item.source.no_such_slot: {}", c.text("sourceSlots"))));
     }
     Ok(match element(c, "modifier") {
@@ -351,16 +352,13 @@ fn set_items(sim: &mut Sim, c: &Context, spread: Spread, items: Vec<Stack>, know
     tracker.result(if known { "commands.item.target.failed.known_item" } else { "commands.item.target.failed" })
 }
 
-/// `ItemCommands.modifyItems`: only the slots that hold something.
+/// `ItemCommands.modifyItems`: every slot, whether it holds something or not.
 fn modify_items(sim: &mut Sim, c: &Context) -> Parsed<i32> {
     let Some(modifier) = element(c, "modifier") else { return Ok(0) };
     let mut tracker = Tracker::default();
     let mut selected = 0;
     for (holder, slot) in find_slots(sim, c, "target", "slots")?.into_iter().flatten() {
         let st = read_slot(sim, holder, slot);
-        if st.count == 0 {
-            continue;
-        }
         selected += 1;
         for made in sim.apply_modifier(c, &modifier, vec![st]) {
             tracker.track(write_slot(sim, holder, slot, made));

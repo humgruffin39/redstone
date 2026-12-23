@@ -226,16 +226,22 @@ fn item_replace_fill_and_override_spread_items_over_slots() {
     assert_eq!(result(&mut s, "item fill block 4 1 0 container.* from entity @e[type=zombie] weapon.*"), 9);
     assert_eq!(held(&mut s, 4, "stick"), 5);
 
-    // A modifier leaves empty slots alone, and a stack stays within its height.
-    assert_eq!(result(&mut s, "item modify block 3 1 0 container.* {type:set_count,count:90}"), 2);
+    // A modifier runs on empty slots too, which stay empty, and a stack stays within its height.
+    assert_eq!(result(&mut s, "item modify block 3 1 0 container.* {type:set_count,count:90}"), 9);
     assert_eq!(held(&mut s, 3, "gravel"), 128);
+    assert_eq!(result(&mut s, "item modify block 3 1 0 container.3 {type:set_count,count:1}"), 1);
+    assert_eq!(result(&mut s, "data get block 3 1 0 Items"), 2);
 
     let none = failed("commands.item.target.no_such_slot: container.30");
     assert_eq!(run(&mut s, "item replace block 2 1 0 container.30 with stone"), none);
-    let none = failed("commands.item.target.no_such_slot: container.3");
-    assert_eq!(run(&mut s, "item modify block 3 1 0 container.3 {type:set_count,count:1}"), none);
+    let none = failed("commands.item.target.no_such_slot: container.9");
+    assert_eq!(run(&mut s, "item modify block 3 1 0 container.9 {type:set_count,count:1}"), none);
     let none = failed("commands.item.source.no_such_slot: container.30");
     assert_eq!(run(&mut s, "item replace block 2 1 0 container.0 from block 2 1 0 container.30"), none);
+    assert_eq!(run(&mut s, "item fill block 2 1 0 container.0 from block 2 1 0 container.30"), none);
+    // `requireNonEmptySlotSource` is false for `override`, which empties its slots then.
+    assert_eq!(result(&mut s, "item override block 3 1 0 container.* from block 2 1 0 container.30"), 9);
+    assert_eq!(result(&mut s, "data get block 3 1 0 Items"), 0);
     let none = failed("commands.item.target.not_a_container: 0 0 0");
     assert_eq!(run(&mut s, "item replace block 0 0 0 container.0 with stone"), none);
     let none = failed("commands.item.source.not_a_container: 0 0 0");
