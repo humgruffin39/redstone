@@ -172,3 +172,17 @@ fn a_mushroom_spreads_in_the_dark_or_over_mycelium() {
         assert_eq!(count > 1, spreads, "{floor}, lit {lit}: {count}");
     }
 }
+
+/// `SmallDripleafBlock.isValidBonemealTarget`: half of a plant takes no bone meal.
+#[test]
+fn half_a_small_dripleaf_takes_no_bone_meal() {
+    for (other, grows) in [("small_dripleaf[facing=north,half=upper,waterlogged=false]", true), ("air", false)] {
+        let mut s = sim();
+        put(&mut s, (0, 0, 0), "clay");
+        put(&mut s, (0, 1, 0), "small_dripleaf[facing=north,half=lower,waterlogged=false]");
+        put(&mut s, (0, 2, 0), other);
+        let held = s.held("minecraft:bone_meal");
+        assert_eq!(s.use_item_on(p((0, 1, 0)), &held, Dir::Up, [0.5, 1.5, 0.5], Dir::North), grows, "{other}");
+        assert_eq!(name(&s, (0, 1, 0)).starts_with("big_dripleaf"), grows, "{}", name(&s, (0, 1, 0)));
+    }
+}

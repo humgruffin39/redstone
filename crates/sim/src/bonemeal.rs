@@ -132,7 +132,8 @@ impl Sim {
             }
             "BigDripleafBlock" => self.dripleaf_can_grow_into(pos.above()),
             "BigDripleafStemBlock" => self.dripleaf_stem_head(pos, s).is_some_and(|h| self.dripleaf_can_grow_into(h.above())),
-            "SmallDripleafBlock" | "TallFlowerBlock" | "FlowerBedBlock" | "ShortDryGrassBlock" => true,
+            "SmallDripleafBlock" => self.small_dripleaf_whole(pos, s),
+            "TallFlowerBlock" | "FlowerBedBlock" | "ShortDryGrassBlock" => true,
             "SeaPickleBlock" => {
                 self.p.data.get(s, "waterlogged") == Some("true")
                     && self.p.info(self.get(pos.below())).has_tag("minecraft:coral_blocks")
@@ -550,15 +551,22 @@ impl Sim {
         self.set_block(pos, s, flag::ALL);
     }
 
+    /// `SmallDripleafBlock.hasOtherHalf`.
+    fn small_dripleaf_whole(&self, pos: Pos, s: StateId) -> bool {
+        let lower = self.p.data.get(s, "half") == Some("lower");
+        let other = self.get(if lower { pos.above() } else { pos.below() });
+        self.is(other, self.block(s)) && (self.p.data.get(other, "half") == Some("lower")) != lower
+    }
+
     /// `SmallDripleafBlock.performBonemeal`: the upper half goes, and a big dripleaf of a drawn
-    /// height grows from the lower.
+    /// height grows from the lower. Half a plant does not grow.
     fn small_dripleaf_bonemeal(&mut self, pos: Pos, s: StateId) {
+        if !self.small_dripleaf_whole(pos, s) {
+            return;
+        }
         if self.p.data.get(s, "half") != Some("lower") {
             let below = pos.below();
-            let bs = self.get(below);
-            if self.is(bs, self.block(s)) {
-                self.small_dripleaf_bonemeal(below, bs);
-            }
+            self.small_dripleaf_bonemeal(below, self.get(below));
             return;
         }
         let above = pos.above();
