@@ -244,6 +244,7 @@ impl Sim {
                 self.speleothem_random_tick(s, pos);
             }
             "SpeleothemBlock" => self.speleothem_random_tick(s, pos),
+            "IcicleBlock" => self.icicle_random_tick(s, pos),
             "VineBlock" => {
                 if self.rules.spread_vines && self.random.next_int(4) == 0 {
                     self.vine_grow(s, pos);
@@ -649,7 +650,6 @@ impl Sim {
         self.neighbor_changed(pos, water, None);
     }
 
-    /// `MushroomBlock.randomTick`.
     /// `MushroomBlock.canSpreadTo`: an empty place on a sturdy centre and in light below 13, or on
     /// mycelium and the like in any light, sturdy or not.
     fn mushroom_can_spread_to(&self, pos: Pos) -> bool {
@@ -659,6 +659,7 @@ impl Sim {
                     && self.sturdy_pos(pos.below(), Dir::Up, rdk_core::data::Support::Center))
     }
 
+    /// `MushroomBlock.randomTick`.
     fn mushroom_spread(&mut self, s: StateId, mut pos: Pos) {
         if self.random.next_int(25) != 0 {
             return;
@@ -973,7 +974,7 @@ impl Sim {
         }
     }
 
-    // Speleothems: pointed dripstone and sulfur spikes.
+    // Speleothems: pointed dripstone, sulfur spikes and icicles.
 
     /// `SpeleothemBlock.isTip`.
     pub(crate) fn speleothem_tip(&self, s: StateId, merged: bool) -> bool {
@@ -1149,7 +1150,8 @@ impl Sim {
         {
             return;
         }
-        // `canGrow`: on its own block, and dripstone also under a water source.
+        // `canGrow`: on its own block, dripstone also under a water source, and an icicle only
+        // where it does not melt.
         let Some(ground) = self.field_block(s, "blockToGrowOn") else { return };
         if !self.is(self.get(pos.above()), ground) {
             return;
@@ -1159,16 +1161,57 @@ impl Sim {
         {
             return;
         }
+        let icicle = self.p.info(s).is_a("IcicleBlock");
+        if icicle && self.icicle_melts(pos) {
+            return;
+        }
         // `getMaxGrowthLength`.
-        let max = if self.p.info(s).is_a("SulfurSpikeBlock") { 2 } else { 7 };
+        let max = match icicle {
+            true => 4,
+            false if self.p.info(s).is_a("SulfurSpikeBlock") => 2,
+            false => 7,
+        };
         let Some(tip) = self.speleothem_find_tip(s, pos, max, false) else { return };
         let ts = self.get(tip);
         if self.free_hanging(ts) && self.speleothem_can_tip_grow(s, ts, tip) {
-            if self.random.next_bool() {
+            // `getNaturalGrowthDirections`: up and down by `nextInt(2)`, or an icicle's one way,
+            // down, by `nextInt(1)`, which draws as well.
+            if self.random.next_int(if icicle { 1 } else { 2 }) == 1 || icicle {
                 self.speleothem_grow(s, tip, Dir::Down);
             } else {
                 self.stalagmite_grow_below(s, tip);
             }
+        }
+    }
+
+    /// `IcicleBlock.wouldMelt`: where water evaporates, in block light above 4, or with a block in
+    /// `melts_icicle_above` one or two below.
+    fn icicle_melts(&self, pos: Pos) -> bool {
+        self.dimension_type().water_evaporates
+            || self.block_light(pos) > 4
+            || (1..=2).any(|n| {
+                self.p.info(self.get(pos.offset_n(Dir::Down, n))).has_tag("minecraft:melts_icicle_above")
+            })
+    }
+
+    /// `IcicleBlock.isStartPos`: hanging from, or standing on, another block than its own.
+    pub(crate) fn icicle_starts(&self, s: StateId, pos: Pos) -> bool {
+        self.tip_dir(s).is_some_and(|tip| !self.is(self.get(pos.offset(tip.opposite())), self.block(s)))
+    }
+
+    /// `IcicleBlock.randomTick`: all but the block it starts from falls or breaks where it melts.
+    fn icicle_random_tick(&mut self, s: StateId, pos: Pos) {
+        if self.icicle_starts(s, pos) || !self.icicle_melts(pos) {
+            self.speleothem_random_tick(s, pos);
+            return;
+        }
+        self.chance(pos, "an icicle melted off at a random tick");
+        let falls = !self.speleothem_toward(s, Dir::Up)
+            && (!self.speleothem_tip(s, true) || self.is_air(self.get(pos.below())));
+        if falls {
+            self.spawn_falling_stalactite(s, pos);
+        } else {
+            self.destroy_block(pos, true, crate::level::UPDATE_LIMIT);
         }
     }
 
@@ -1191,7 +1234,8 @@ impl Sim {
     fn speleothem_grow(&mut self, this: StateId, from: Pos, to: Dir) {
         let target = from.offset(to);
         let st = self.get(target);
-        if self.unmerged_tip(this, st, to.opposite()) {
+        // `shouldMergeTips`: icicles that meet stay as they are.
+        if self.unmerged_tip(this, st, to.opposite()) && !self.p.info(this).is_a("IcicleBlock") {
             // `createMergedTips`.
             let (down, up) = if self.tip_dir(st) == Some(Dir::Up) { (target.above(), target) } else { (target, target.below()) };
             self.chance(target, "speleothems met at a random tick");

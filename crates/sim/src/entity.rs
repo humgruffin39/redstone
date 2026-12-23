@@ -1394,7 +1394,7 @@ impl Sim {
             (fall, 0.0f32, fall_src)
         } else if info.is_a("HayBlock") || info.is_a("HoneyBlock") {
             (fall, 0.2, fall_src)
-        } else if info.is_a("PointedDripstoneBlock")
+        } else if (info.is_a("PointedDripstoneBlock") || info.is_a("IcicleBlock"))
             && self.p.data.get(on, "vertical_direction") == Some("up")
             && self.p.data.get(on, "thickness") == Some("tip")
         {

@@ -298,6 +298,7 @@ const COPIED: &[(&str, &str)] = &[
     ("ChorusFlowerBlock", "isRandomlyTicking randomTick"),
     ("PointedDripstoneBlock", "randomTick"),
     ("SpeleothemBlock", "randomTick"),
+    ("IcicleBlock", "randomTick"),
     ("AbstractCauldronBlock", "tick"),
     // nature blocks
     ("BigDripleafBlock", "canSurvive entityInside neighborChanged tick updateShape"),
@@ -350,6 +351,7 @@ const COPIED: &[(&str, &str)] = &[
     ("HayBlock", "fallOn"),
     ("HoneyBlock", "fallOn"),
     ("PointedDripstoneBlock", "fallOn"),
+    ("IcicleBlock", "fallOn"),
     ("PowderSnowBlock", "fallOn"),
     ("SlimeBlock", "fallOn"),
     ("TurtleEggBlock", "fallOn stepOn"),
@@ -458,6 +460,7 @@ const COPIED: &[(&str, &str)] = &[
     ("SnowLayerBlock", "canBeReplaced getStateForPlacement"),
     ("SnowyBlock", "getStateForPlacement"),
     ("SpeleothemBlock", "getStateForPlacement"),
+    ("IcicleBlock", "getStateForPlacement"),
     ("StandingSignBlock", "getStateForPlacement"),
     ("StonecutterBlock", "getStateForPlacement"),
     ("SweetBerryBushBlock", "useWithoutItem"),

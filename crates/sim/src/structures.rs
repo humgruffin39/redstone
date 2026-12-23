@@ -87,7 +87,7 @@ pub enum StructureUpdate {
 fn dynamic_shape(id: &str) -> bool {
     matches!(
         id.trim_start_matches("minecraft:"),
-        "moving_piston" | "bamboo" | "scaffolding" | "powder_snow" | "pointed_dripstone" | "sulfur_spike"
+        "moving_piston" | "bamboo" | "scaffolding" | "powder_snow" | "pointed_dripstone" | "sulfur_spike" | "icicle"
     ) || id.ends_with("shulker_box")
 }
 

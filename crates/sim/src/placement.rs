@@ -58,6 +58,7 @@ pub(crate) const PLACEMENT_CLASSES: &[&str] = &[
     "HangingRootsBlock",
     "HeavyCoreBlock",
     "HugeMushroomBlock",
+    "IcicleBlock",
     "InfestedRotatedPillarBlock",
     "JigsawBlock",
     "JukeboxBlock",
@@ -561,7 +562,7 @@ impl Sim {
             }
             "PitcherCropBlock" | "TestBlock" => base,
             "PotentSulfurBlock" => self.potent_sulfur_state(base, pos),
-            "SpeleothemBlock" => {
+            "SpeleothemBlock" | "IcicleBlock" => {
                 let default_tip = ctx.nearest_vertical().opposite();
                 let valid = |tip: Dir| {
                     let behind = pos.offset(tip.opposite());
@@ -577,7 +578,8 @@ impl Sim {
                 };
                 let thickness = self.speleothem_thickness(self.p.default_of(me), pos, tip, !ctx.sneak());
                 let s = self.with_prop(base, "vertical_direction", tip.name());
-                wl(self.with_prop(s, "thickness", thickness))
+                let s = wl(self.with_prop(s, "thickness", thickness));
+                if class == "IcicleBlock" { self.set_bool(s, "attached", self.icicle_starts(s, pos)) } else { s }
             }
             "TripWireBlock" => [Dir::North, Dir::East, Dir::South, Dir::West]
                 .into_iter()
