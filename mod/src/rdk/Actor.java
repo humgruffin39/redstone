@@ -411,7 +411,7 @@ final class Actor {
         return Ops.describe(e, true);
     }
 
-    /** A player with no client: only its digging ticks, it never takes damage and opens no screens. */
+    /** A player with no client: only its digging and cooldowns tick, it never takes damage and opens no screens. */
     private static final class RdkPlayer extends ServerPlayer {
         RdkPlayer(ServerLevel level, GameProfile profile) {
             super(level.getServer(), level, profile, ClientInformation.createDefault());
@@ -423,6 +423,7 @@ final class Actor {
             // A frozen game ticks its players all the same.
             if (Rdk.server.tickRateManager().runsNormally()) {
                 gameMode.tick();
+                getCooldowns().tick();
             }
         }
 
