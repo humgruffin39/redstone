@@ -579,10 +579,9 @@ fn a_player_digs_as_fast_as_its_tool() {
     assert_eq!(t.items(), vec![("cobblestone".to_string(), 1)]);
     assert_eq!(t.sim.player_inventory(t.player)[0].as_ref().map(damage_value), Some(1));
 
-    // Four ticks are not enough. `tick` passes `delayedTickStart` to `incrementDestroyProgress` as
-    // the ticks spent: a player that started in its seventh tick has `0.1333 * 8` and breaks the
-    // block a tick later, and one that started in its second has `0.1333 * 3` for good.
-    for (start, left) in [(7, "air"), (2, "stone")] {
+    // Four ticks are not enough. `tick` goes on with `gameTicks - delayedTickStart`, whenever the
+    // player started: the block breaks seven ticks after that, at `0.1333 * 8`.
+    for start in [2, 7] {
         let mut t = T::new(false);
         t.put(AT, "stone");
         t.hold("iron_pickaxe", 1);
@@ -591,10 +590,10 @@ fn a_player_digs_as_fast_as_its_tool() {
         t.sim.run(4);
         assert!(!t.sim.player_stop_digging(t.player, AT));
         assert_eq!(t.name(AT), "stone");
+        t.sim.run(2);
+        assert_eq!(t.name(AT), "stone", "started in tick {start}");
         t.sim.run(1);
-        assert_eq!(t.name(AT), left, "started in tick {start}");
-        t.sim.run(20);
-        assert_eq!(t.name(AT), left, "started in tick {start}");
+        assert_eq!(t.name(AT), "air", "started in tick {start}");
     }
 }
 

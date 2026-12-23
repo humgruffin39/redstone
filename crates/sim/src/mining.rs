@@ -20,7 +20,7 @@ pub struct Digging {
     /// `destroyProgressStart`.
     start: i32,
     /// `delayedDestroyPos` and `delayedTickStart` while `hasDelayedDestroy`: a block let go of too
-    /// early, which breaks by itself if `delayedTickStart` is large enough.
+    /// early, which breaks by itself once all of the work would be done.
     delayed: Option<(Pos, i32)>,
 }
 
@@ -253,9 +253,7 @@ impl Sim {
         if let Some((pos, start)) = d.delayed {
             let s = self.get(pos);
             let air = self.is_air(s);
-            // `incrementDestroyProgress` takes `delayedTickStart` itself as the ticks spent, so the
-            // block breaks by how long the player had been in the game when it started digging.
-            if air || self.destroy_progress(i, s) * (start + 1) as f32 >= 1.0 {
+            if air || self.destroy_progress(i, s) * (d.ticks - start + 1) as f32 >= 1.0 {
                 if let Some(d) = self.digging_mut(uid) {
                     d.delayed = None;
                 }
