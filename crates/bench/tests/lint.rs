@@ -115,6 +115,19 @@ fn a_rail_slopes_only_toward_a_rail() {
 }
 
 #[test]
+fn whoever_lays_a_slope_looks_along_it() {
+    // With rails on two sides a rail keeps the axis it was laid along, so only the upper one turns.
+    let blocks = [
+        ((2, 1, 2), "powered_rail[shape=ascending_east]"),
+        ((3, 1, 2), "stone"),
+        ((3, 2, 2), "powered_rail[shape=east_west]"),
+        ((2, 1, 3), "stone"),
+        ((2, 2, 3), "powered_rail[shape=east_west]"),
+    ];
+    assert_eq!(at(&found(&design(&blocks), Rule::RailOrder)), [(2, 2, 3)]);
+}
+
+#[test]
 fn a_floor_that_lifts_somebody_into_the_ceiling_hurts() {
     let mut blocks = vec![
         ((0, 1, 2), "lever[face=wall,facing=west]"),

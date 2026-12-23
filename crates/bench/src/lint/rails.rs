@@ -48,6 +48,15 @@ fn ends(p: Pos, shape: &str) -> [Pos; 2] {
     }
 }
 
+/// The rail as somebody lays it who looks along the track: flat, until its neighbours turn it.
+fn in_hand(rail: &BlockState) -> BlockState {
+    match rail.get("shape") {
+        Some("ascending_east" | "ascending_west") => rail.clone().with("shape", "east_west"),
+        Some("ascending_north" | "ascending_south") => rail.clone().with("shape", "north_south"),
+        _ => rail.clone(),
+    }
+}
+
 /// Whether a slope or a curve has no rail where it leads. `RailState.place` only makes one toward
 /// a rail, so by hand it cannot come out in any order.
 fn leads_nowhere(rails: &BTreeMap<Pos, BlockState>, p: Pos) -> bool {
@@ -124,7 +133,7 @@ pub fn look(m: &Machine) -> Result<Vec<Finding>> {
             m.go_on()?;
             let mut w = bare.fork().expect("a simulated world");
             for p in order(&track, n) {
-                w.place(p, &rails[&p].full())?;
+                w.place(p, &in_hand(&rails[&p]).full())?;
             }
             let mut now = Vec::with_capacity(track.len());
             for p in &track {
