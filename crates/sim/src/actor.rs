@@ -273,6 +273,8 @@ impl Sim {
             && let Some(i) = self.actor()
         {
             self.award_used(i, &held.item);
+            // `transformAfterSuccessfulInteraction`: the stack rests as it was before the use.
+            self.apply_use_cooldown(i, &held);
         }
         used
     }

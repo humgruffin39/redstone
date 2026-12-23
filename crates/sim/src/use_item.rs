@@ -136,7 +136,7 @@ impl Sim {
     }
 
     /// `UseCooldown.apply`.
-    fn apply_use_cooldown(&mut self, i: usize, used: &Stack) {
+    pub(crate) fn apply_use_cooldown(&mut self, i: usize, used: &Stack) {
         if let Some(ticks) = self.use_cooldown_ticks(used) {
             let group = self.cooldown_group(used);
             if let Some(p) = self.living_mut(i).player.as_mut() {

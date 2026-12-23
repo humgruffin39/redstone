@@ -312,6 +312,31 @@ fn a_water_bottle_makes_mud_and_leaves_glass() {
     }
 }
 
+/// `ItemStack.useOn` ends in `applyAfterUseComponentSideEffects`: a stack used on a block rests for
+/// its `use_cooldown`, the last of it too. A use that fails and a block's own reaction start no rest.
+#[test]
+fn an_item_used_on_a_block_rests() {
+    for creative in [false, true] {
+        let mut t = T::new(creative);
+        let stone = Stack { components: Some("{\"minecraft:use_cooldown\":{seconds:0.29f}}".into()), ..t.stack("stone", 1) };
+        let give = |t: &mut T| t.sim.set_player_inventory_slot(t.player, 0, Some(stone.clone()));
+        give(&mut t);
+        // Where the player stands there is no room.
+        assert_eq!(t.click(Pos::new(0, 0, 0), Dir::Up), UseResult::Fail);
+        t.put(AT, "lever[face=floor]");
+        assert!(t.click(AT, Dir::Up).consumes_action());
+        assert_eq!(t.prop(AT, "powered"), "true");
+        t.put(AT, "air");
+
+        assert_eq!(t.click(FLOOR, Dir::Up), UseResult::Success);
+        give(&mut t);
+        t.sim.run(4);
+        assert_eq!(t.click(AT, Dir::Up), UseResult::Pass);
+        t.sim.run(1);
+        assert_eq!(t.click(AT, Dir::Up), UseResult::Success);
+    }
+}
+
 /// TNT a player lights is its own: `PrimedTnt.getOwner`, so what it blows up counts as the
 /// player's (`player_explosion` hurts a mob in the player's name).
 #[test]
