@@ -1,0 +1,108 @@
+//! What stands on, joins to and hangs from what in 26.4.1: honey, leaves, walls, mushrooms, snow,
+//! lily pads and the new building blocks. Expected values are worked out from the game's Java and
+//! its data, not recorded from a running game.
+
+use rdk_core::data::{GameData, StateId};
+use rdk_core::{BlockState, Dir, Pos};
+use rdk_sim::{Rules, Sim};
+use std::sync::{Arc, OnceLock};
+
+fn load() -> GameData {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+    let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
+    GameData::from_json(&text).expect("game data")
+}
+
+fn data() -> Arc<GameData> {
+    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
+    DATA.get_or_init(|| Arc::new(load())).clone()
+}
+
+/// A sim with a stone floor at y 0.
+fn sim_with(data: Arc<GameData>, random_tick_speed: i32) -> Sim {
+    let mut s = Sim::new(data.clone(), Rules { random_tick_speed, ..Rules::detect(&data) });
+    s.seed(1);
+    for x in -6..=6 {
+        for z in -6..=6 {
+            put(&mut s, (x, 0, z), "stone");
+        }
+    }
+    s
+}
+
+fn sim() -> Sim {
+    sim_with(data(), 0)
+}
+
+fn id(s: &Sim, text: &str) -> StateId {
+    s.data().id_of(&BlockState::parse(text).unwrap()).unwrap()
+}
+
+fn p(at: (i32, i32, i32)) -> Pos {
+    Pos::new(at.0, at.1, at.2)
+}
+
+fn put(s: &mut Sim, at: (i32, i32, i32), text: &str) {
+    let b = id(s, text);
+    s.put(p(at), b);
+}
+
+fn set(s: &mut Sim, at: (i32, i32, i32), text: &str) {
+    let b = id(s, text);
+    s.set(p(at), b);
+}
+
+fn place(s: &mut Sim, at: (i32, i32, i32), text: &str) -> bool {
+    let b = id(s, text);
+    s.place(p(at), b).is_some()
+}
+
+/// Uses the item of `block` on `face` of the block at `on`, as a player facing north does.
+fn click(s: &mut Sim, on: (i32, i32, i32), face: Dir, block: &str) -> bool {
+    let held = s.held(&format!("minecraft:{block}"));
+    let Pos { x, y, z } = face.vec();
+    let at = |c: i32, d: i32| c as f64 + 0.5 + d as f64 * 0.5;
+    s.use_item_on(p(on), &held, face, [at(on.0, x), at(on.1, y), at(on.2, z)], Dir::North)
+}
+
+fn name(s: &Sim, at: (i32, i32, i32)) -> String {
+    s.data().name(s.get(p(at))).to_string()
+}
+
+fn prop(s: &Sim, at: (i32, i32, i32), key: &str) -> String {
+    s.data().get(s.get(p(at)), key).unwrap_or("-").to_string()
+}
+
+/// `HoneyBlock.getBlockSupportShape` is the full block.
+#[test]
+fn honey_holds_redstone_and_joins_fences() {
+    let mut s = sim();
+    for (x, block) in ["redstone_wire", "repeater", "comparator", "rail", "torch"].into_iter().enumerate() {
+        let x = x as i32;
+        put(&mut s, (x, 1, 0), "honey_block");
+        assert!(place(&mut s, (x, 2, 0), block), "{block}");
+    }
+    put(&mut s, (0, 1, 3), "honey_block");
+    assert!(click(&mut s, (1, 0, 3), Dir::Up, "oak_fence"));
+    assert_eq!(prop(&s, (1, 1, 3), "west"), "true");
+    assert!(click(&mut s, (-1, 0, 3), Dir::Up, "cobblestone_wall"));
+    assert_eq!(prop(&s, (-1, 1, 3), "east"), "low");
+}
+
+/// `WallBlock.getShapeForConnection`: under a block in `wall_side_shape_override` the walls take
+/// its outline, and honey's is full where its collision box is not.
+#[test]
+fn a_wall_under_honey_is_tall() {
+    for (above, side) in [("honey_block", "tall"), ("stone", "tall"), ("air", "low")] {
+        let mut s = sim();
+        put(&mut s, (0, 2, 0), above);
+        put(&mut s, (0, 1, -1), "stone");
+        put(&mut s, (0, 1, 1), "stone");
+        assert!(click(&mut s, (0, 0, 0), Dir::Up, "cobblestone_wall"));
+        assert_eq!((prop(&s, (0, 1, 0), "north"), prop(&s, (0, 1, 0), "south")), (side.into(), side.into()), "{above}");
+        // Set later, it reaches the wall by its shape update.
+        set(&mut s, (0, 2, 0), "air");
+        set(&mut s, (0, 2, 0), above);
+        assert_eq!(prop(&s, (0, 1, 0), "north"), side, "{above}");
+    }
+}

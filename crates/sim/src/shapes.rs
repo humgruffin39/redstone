@@ -150,10 +150,34 @@ impl Sim {
         }
     }
 
-    /// `WallBlock.updateShape(level, state, topPos, top, north, east, south, west)`.
-    fn wall_shape(&self, s: StateId, top: StateId, conn: [bool; 4]) -> StateId {
+    /// What the bottom face of the outline (`getShape`) of `s` covers, as
+    /// [`rdk_core::data::StateInfo::cover`] tells it for the collision shape: `WallBlock`'s test
+    /// shapes for the post and the north, east, south and west sides, by pixel.
+    fn outline_cover(&self, s: StateId, pos: Pos) -> u8 {
+        let boxes = self.outline_boxes(s, pos, None);
+        let covered = |[x0, z0, x1, z1]: [i32; 4]| {
+            (x0..x1).all(|x| {
+                (z0..z1).all(|z| {
+                    let (x, z) = ((x as f64 + 0.5) / 16.0, (z as f64 + 0.5) / 16.0);
+                    boxes.iter().any(|b| b[1] < 1.0e-7 && b[0] < x && x < b[3] && b[2] < z && z < b[5])
+                })
+            })
+        };
+        [[7, 7, 9, 9], [7, 0, 9, 9], [7, 7, 16, 9], [7, 7, 9, 16], [0, 7, 9, 9]]
+            .into_iter()
+            .enumerate()
+            .fold(0, |bits, (i, r)| if covered(r) { bits | 1 << i } else { bits })
+    }
+
+    /// `WallBlock.updateShape(level, state, topPos, top, north, east, south, west)` for a wall at
+    /// `at`.
+    fn wall_shape(&self, s: StateId, at: Pos, top: StateId, conn: [bool; 4]) -> StateId {
         let p = &self.p;
-        let cover = p.data.state(top).cover;
+        let cover = if self.tagged(top, "minecraft:wall_side_shape_override") {
+            self.outline_cover(top, at.above())
+        } else {
+            p.data.state(top).cover
+        };
         let mut s = s;
         for (i, d) in SIDES.into_iter().enumerate() {
             let v = if !conn[i] {
@@ -232,12 +256,12 @@ impl Sim {
                 Dir::Down => s,
                 Dir::Up => {
                     let conn = SIDES.map(|d| p.text(s, side(d)) != "none");
-                    self.wall_shape(s, ns, conn)
+                    self.wall_shape(s, pos, ns, conn)
                 }
                 _ => {
                     let conn = SIDES
                         .map(|d| if d == dir { self.connects(s, ns, pos, d) } else { p.text(s, side(d)) != "none" });
-                    self.wall_shape(s, self.get(pos.above()), conn)
+                    self.wall_shape(s, pos, self.get(pos.above()), conn)
                 }
             },
             Kind::Stairs => {
@@ -296,7 +320,7 @@ impl Sim {
                 .fold(base, |s, d| p.with_flag(s, side(d), self.connects(base, self.get(pos.offset(d)), pos, d))),
             Kind::Wall => {
                 let conn = SIDES.map(|d| self.connects(base, self.get(pos.offset(d)), pos, d));
-                self.wall_shape(base, self.get(pos.above()), conn)
+                self.wall_shape(base, pos, self.get(pos.above()), conn)
             }
             Kind::Stairs => {
                 let s = p.with_dir(base, P::Facing, horizontal);
