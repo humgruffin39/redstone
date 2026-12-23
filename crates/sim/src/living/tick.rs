@@ -254,10 +254,20 @@ impl Sim {
         if !self.entities[i].alive {
             return i;
         }
+        // `canSpawnSprintParticle`.
+        let e = &self.entities[i];
+        let crouches = self.player_state(i).is_some_and(|p| p.pose == crate::mob::PlayerPose::Crouching);
+        let dry = e.in_water <= 0.0 && e.in_lava <= 0.0;
+        if self.is_sprinting(i) && dry && !crouches && !self.is_spectator(i) && self.entity_is_alive(i) {
+            self.spawn_sprint_particle(i);
+        }
         let l = self.living_mut(i);
         l.was_in_powder_snow = l.in_powder_snow;
         l.in_powder_snow = false;
         self.fluid_interaction(i);
+        if self.is_mob(i) {
+            self.mob_kind(i).update_swimming(self, i);
+        }
         // Burning.
         self.burn_tick(i);
         if !self.entities[i].alive {

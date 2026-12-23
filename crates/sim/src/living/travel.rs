@@ -344,7 +344,7 @@ impl Sim {
             }
         }
         let l = self.living(i);
-        let sprints = self.player_state(i).is_some_and(|p| p.sprinting);
+        let sprints = self.is_sprinting(i);
         // `getWaterSlowDown`.
         let mut slow = match () {
             _ if sprints => 0.9f32,
@@ -378,9 +378,9 @@ impl Sim {
         self.jump_out_of_fluid(i, old_y);
     }
 
-    /// `getFluidFallingAdjustedMovement`: only a player sprints here, and then does not sink.
+    /// `getFluidFallingAdjustedMovement`: what sprints does not sink.
     fn fluid_falling_adjusted(&self, i: usize, gravity: f64, falling: bool, m: [f64; 3]) -> [f64; 3] {
-        if gravity == 0.0 || self.player_state(i).is_some_and(|p| p.sprinting) {
+        if gravity == 0.0 || self.is_sprinting(i) {
             return m;
         }
         let yd = if falling && (m[1] - 0.005).abs() >= 0.003 && (m[1] - gravity / 16.0).abs() < 0.003 {
@@ -497,7 +497,7 @@ impl Sim {
     /// `jumpOutOfFluid`: against a wall with room above, it hops out if it jumps, swims or is
     /// controlled by a rider.
     fn jump_out_of_fluid(&mut self, i: usize, old_y: f64) {
-        let swims = self.is_swimming(i) || self.is_mob(i) && self.mob_kind(i).is_swimming(self, i);
+        let swims = self.is_swimming(i);
         let ridden = self.controlling_player(i).is_some() || self.is_mob(i) && self.mob_has_controlling_passenger(i);
         if !(self.living(i).jumping || swims || ridden) {
             return;
@@ -561,13 +561,14 @@ impl Sim {
             let v = &mut self.entities[i].vel;
             v[1] = (power as f64).max(v[1]);
         }
-        if let Some(sprints) = self.player_state(i).map(|p| p.sprinting) {
-            if sprints && power > 1.0e-5 {
-                let angle = (self.living(i).y_rot * (std::f32::consts::PI / 180.0)) as f64;
-                let v = &mut self.entities[i].vel;
-                v[0] += -crate::placing::sin(angle) as f64 * 0.2;
-                v[2] += crate::placing::cos(angle) as f64 * 0.2;
-            }
+        let sprints = self.is_sprinting(i);
+        if sprints && power > 1.0e-5 {
+            let angle = (self.living(i).y_rot * (std::f32::consts::PI / 180.0)) as f64;
+            let v = &mut self.entities[i].vel;
+            v[0] += -crate::placing::sin(angle) as f64 * 0.2;
+            v[2] += crate::placing::cos(angle) as f64 * 0.2;
+        }
+        if self.is_player(i) {
             // `ServerPlayer.jumpFromGround`.
             self.player_exhaust(i, if sprints { 0.2 } else { 0.05 });
         }

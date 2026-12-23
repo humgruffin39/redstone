@@ -195,38 +195,7 @@ impl MobKind for IronGolem {
         if sim.entities[i].random.next_int(5) != 0 {
             return;
         }
-        let p = sim.entities[i].pos;
-        // `getOnPosLegacy`: the supporting block (unless a fence, wall or gate) 0.2 down.
-        let on = match sim.entities[i].support {
-            Some(s) => {
-                let st = sim.get(s);
-                let info = sim.p.info(st);
-                let fence = info.has_tag("minecraft:fences") || info.has_tag("minecraft:walls") || info.is_a("FenceGateBlock");
-                if fence { s } else { Pos::new(s.x, (p[1] - 0.2f32 as f64).floor() as i32, s.z) }
-            }
-            None => crate::path::containing(p[0], p[1] - 0.2f32 as f64, p[2]),
-        };
-        let s = sim.get(on);
-        // `getRenderShape() != INVISIBLE`: fluids are drawn by themselves.
-        let invisible = sim.is_air(s)
-            || [
-                "minecraft:barrier",
-                "minecraft:bubble_column",
-                "minecraft:end_gateway",
-                "minecraft:end_portal",
-                "minecraft:lava",
-                "minecraft:light",
-                "minecraft:moving_piston",
-                "minecraft:structure_void",
-                "minecraft:water",
-            ]
-            .iter()
-            .any(|id| sim.id_is(s, id));
-        if !invisible {
-            // RANDOM: two `this.random.nextDouble()`s, the particle's x and z.
-            sim.entities[i].random.next_double();
-            sim.entities[i].random.next_double();
-        }
+        sim.spawn_sprint_particle(i);
     }
 
     /// `IronGolem.aiStep` after `Mob`'s: the animation and flower times run down, and its anger.
@@ -391,6 +360,44 @@ impl MobKind for SnowGolem {
 
     fn removes_when_far_away(&self, _sim: &Sim, _i: usize, _dist_sqr: f64) -> bool {
         false
+    }
+}
+
+impl Sim {
+    /// `Entity.spawnSprintParticle`: the particle's place, over a block that is drawn.
+    pub(crate) fn spawn_sprint_particle(&mut self, i: usize) {
+        let p = self.entities[i].pos;
+        // `getOnPosLegacy`: the supporting block (unless a fence, wall or gate) 0.2 down.
+        let on = match self.entities[i].support {
+            Some(s) => {
+                let st = self.get(s);
+                let info = self.p.info(st);
+                let fence = info.has_tag("minecraft:fences") || info.has_tag("minecraft:walls") || info.is_a("FenceGateBlock");
+                if fence { s } else { Pos::new(s.x, (p[1] - 0.2f32 as f64).floor() as i32, s.z) }
+            }
+            None => crate::path::containing(p[0], p[1] - 0.2f32 as f64, p[2]),
+        };
+        let s = self.get(on);
+        // `getRenderShape() != INVISIBLE`: fluids are drawn by themselves.
+        let invisible = self.is_air(s)
+            || [
+                "minecraft:barrier",
+                "minecraft:bubble_column",
+                "minecraft:end_gateway",
+                "minecraft:end_portal",
+                "minecraft:lava",
+                "minecraft:light",
+                "minecraft:moving_piston",
+                "minecraft:structure_void",
+                "minecraft:water",
+            ]
+            .iter()
+            .any(|id| self.id_is(s, id));
+        if !invisible {
+            // RANDOM: two `this.random.nextDouble()`s, the particle's x and z.
+            self.entities[i].random.next_double();
+            self.entities[i].random.next_double();
+        }
     }
 }
 

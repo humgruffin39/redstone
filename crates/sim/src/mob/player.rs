@@ -341,9 +341,20 @@ impl Sim {
         self.is_spectator(i) || self.player_state(i).is_some_and(|p| p.flying && p.creative)
     }
 
-    /// `Player.isSwimming`.
+    /// `Entity.isSwimming`, with `Player`'s: not one that flies.
     pub(crate) fn is_swimming(&self, i: usize) -> bool {
-        self.player_state(i).is_some_and(|p| p.swimming) && !self.is_flying(i)
+        match self.player_state(i) {
+            Some(p) => p.swimming && !self.is_flying(i),
+            None => self.is_mob(i) && self.mob_kind(i).is_swimming(self, i),
+        }
+    }
+
+    /// `Entity.isSprinting`: only players, cats and ocelots sprint.
+    pub(crate) fn is_sprinting(&self, i: usize) -> bool {
+        match self.player_state(i) {
+            Some(p) => p.sprinting,
+            None => self.feline_sprinting(i),
+        }
     }
 
     /// The player state of a player entity to change, by its id.

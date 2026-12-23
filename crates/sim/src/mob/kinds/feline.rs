@@ -9,6 +9,7 @@ use super::tamable::TamableAnimalPanicGoal;
 use super::wolf::{baby_turtle_on_land, dye_color, mixed_color};
 use crate::Sim;
 use crate::entity::{Entity, EntityKind};
+use crate::fluids::FluidKind;
 use crate::goal_basics;
 use crate::living::{Modifier, Operation, Slot};
 use crate::mob::goal::{Flags, Goal, Selector};
@@ -58,6 +59,9 @@ pub struct FelineExt {
     pub trusting: bool,
     /// `Pose.CROUCHING`, which `customServerAiStep` sets while sneaking up at 0.6.
     pub crouching: bool,
+    /// `Entity.isSprinting` and `isSwimming`.
+    pub(crate) sprinting: bool,
+    pub(crate) swimming: bool,
 }
 
 impl Default for FelineExt {
@@ -70,6 +74,8 @@ impl Default for FelineExt {
             relax_state_one: false,
             trusting: false,
             crouching: false,
+            sprinting: false,
+            swimming: false,
         }
     }
 }
@@ -87,6 +93,24 @@ impl Sim {
     /// Whether cat or ocelot `i` is creeping (`Pose.CROUCHING`).
     pub(crate) fn feline_crouching(&self, i: usize) -> bool {
         self.mob_ext::<FelineExt>(i).is_some_and(|e| e.crouching)
+    }
+
+    /// Whether entity `i` is a sprinting cat or ocelot.
+    pub(crate) fn feline_sprinting(&self, i: usize) -> bool {
+        self.is_mob(i) && self.mob_ext::<FelineExt>(i).is_some_and(|e| e.sprinting)
+    }
+
+    /// `Entity.updateSwimming` of a cat or ocelot, which swims on as long as it sprints in water
+    /// once its eyes have been under.
+    fn feline_update_swimming(&mut self, i: usize) {
+        let e = &self.entities[i];
+        let in_water = if ext(self, i).swimming {
+            e.in_water > 0.0
+        } else {
+            e.eye_in_water && self.fluid_at(e.block_pos()).is_some_and(|f| f.kind == FluidKind::Water)
+        };
+        let swims = self.feline_sprinting(i) && in_water && self.entities[i].vehicle.is_none();
+        ext_mut(self, i).swimming = swims;
     }
 }
 
@@ -111,7 +135,8 @@ impl Sim {
         let speed = if mc.has_wanted() { Some(mc.speed_modifier) } else { None };
         let crouch = speed == Some(0.6);
         let sprint = speed == Some(1.33);
-        ext_mut(self, i).crouching = crouch;
+        let e = ext_mut(self, i);
+        (e.crouching, e.sprinting) = (crouch, sprint);
         let attrs = &mut self.living_mut(i).attributes;
         attrs.remove_modifier("minecraft:movement_speed", "minecraft:sprinting");
         if sprint {
@@ -176,6 +201,14 @@ fn ocelot_food(sim: &Sim, s: &Stack) -> bool {
 }
 
 impl MobKind for Cat {
+    fn update_swimming(&self, sim: &mut Sim, i: usize) {
+        sim.feline_update_swimming(i);
+    }
+
+    fn is_swimming(&self, sim: &Sim, i: usize) -> bool {
+        ext(sim, i).swimming
+    }
+
     /// `Cat.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let float = FloatGoal::new(sim, i);
@@ -370,6 +403,14 @@ impl MobKind for Cat {
 pub struct Ocelot;
 
 impl MobKind for Ocelot {
+    fn update_swimming(&self, sim: &mut Sim, i: usize) {
+        sim.feline_update_swimming(i);
+    }
+
+    fn is_swimming(&self, sim: &Sim, i: usize) -> bool {
+        ext(sim, i).swimming
+    }
+
     /// `Ocelot.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let float = FloatGoal::new(sim, i);
@@ -719,6 +760,55 @@ impl Goal for CatRelaxOnOwnerGoal {
             e.relax_state_one = !settled;
         } else {
             ext_mut(sim, me).lying = false;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A cat or ocelot without goals in water two deep, against a wall that ends where it does.
+    fn swimmer(id: &str) -> (Sim, usize) {
+        let mut sim = super::super::test_sim();
+        for (at, block) in [((0, 1), "water[level=0]"), ((0, 2), "water[level=0]"), ((1, 1), "stone"), ((1, 2), "stone")] {
+            let s = sim.p.data.id_of(&rdk_core::BlockState::parse(block).unwrap()).unwrap();
+            sim.put(Pos::new(at.0, at.1, 0), s);
+        }
+        let uid = sim.summon_mob(id, [0.69, 2.45, 0.5], &Default::default()).unwrap();
+        let i = sim.index_of(uid).unwrap();
+        sim.remove_goals(i, Selector::Goals, |_| true);
+        sim.remove_goals(i, Selector::Targets, |_| true);
+        (sim, i)
+    }
+
+    /// `LivingEntity.jumpOutOfFluid`: a cat or ocelot that sprints (`customServerAiStep`, at 1.33)
+    /// swims from the next tick on, once its eyes are under water, and leaps up against the bank.
+    #[test]
+    fn a_sprinting_cat_leaps_out_of_the_water() {
+        for (id, speed, leaps) in [("cat", 1.33, true), ("ocelot", 1.33, true), ("cat", 1.0, false)] {
+            let (mut sim, i) = swimmer(id);
+            for (tick, y) in [2.2, 2.2, 2.45].into_iter().enumerate() {
+                sim.entities[i].pos[1] = y;
+                sim.mob_mut(i).move_control.set_wanted_position(3.0, y, 0.5, speed);
+                sim.tick();
+                let leapt = sim.entities[i].vel[1] == 0.3f32 as f64;
+                assert_eq!(leapt, leaps && tick == 2, "{id} {speed} {tick}: {:?}", sim.entities[i].vel);
+            }
+        }
+    }
+
+    /// `Entity.updateSwimming`: it starts with the eyes under water, goes on in any water and ends
+    /// with the sprint.
+    #[test]
+    fn a_cat_swims_on_until_it_leaves_the_water() {
+        let (mut sim, i) = swimmer("cat");
+        for (y, sprints, swims) in [(2.8, true, false), (2.2, true, true), (2.8, true, true), (2.8, false, false), (2.8, true, false)] {
+            sim.entities[i].pos[1] = y;
+            ext_mut(&mut sim, i).sprinting = sprints;
+            sim.fluid_interaction(i);
+            sim.feline_update_swimming(i);
+            assert_eq!(sim.is_swimming(i), swims, "{y} {sprints}");
         }
     }
 }

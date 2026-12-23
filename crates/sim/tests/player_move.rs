@@ -203,3 +203,26 @@ fn a_thrown_item_takes_the_players_step_along() {
         assert!((more - carried).abs() < 1.0e-9, "{rests}: {more}");
     }
 }
+
+/// `Entity.spawnSprintParticle` in `baseTick`: a sprinter on dry ground draws the place of its dust.
+#[test]
+fn a_sprinter_kicks_up_dust() {
+    for (block, wet, draws) in [("stone", false, 2), ("barrier", false, 0), ("stone", true, 0)] {
+        let after = |sprints: bool| {
+            let (mut sim, p) = sim();
+            put(&mut sim, Pos::new(0, 0, 0), block);
+            if wet {
+                put(&mut sim, Pos::new(0, 1, 0), "water[level=0]");
+            }
+            sim.run(2);
+            state(&mut sim, p).sprinting = sprints;
+            sim.run(1);
+            sim.entity_random(p).unwrap()
+        };
+        let mut still = after(false);
+        for _ in 0..draws {
+            still.next_double();
+        }
+        assert_eq!(after(true).next_long(), still.next_long(), "{block} {wet}");
+    }
+}

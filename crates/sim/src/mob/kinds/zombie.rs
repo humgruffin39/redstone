@@ -1163,9 +1163,9 @@ macro_rules! zombie_kind {
                 sim.zombie_conversions_tick(i, $v);
             }
 
-            fn ai_step_pre(&self, sim: &mut Sim, i: usize) {
+            fn update_swimming(&self, sim: &mut Sim, i: usize) {
                 if $v == Variant::Drowned {
-                    // `Drowned.updateSwimming`, at the end of `baseTick`.
+                    // `Drowned.updateSwimming`.
                     let swim = !sim.mob(i).no_ai && drowned_under_water(sim, i) && drowned_wants_to_swim(sim, i);
                     ext_mut(sim, i).swimming = swim;
                 }
@@ -1951,6 +1951,25 @@ mod tests {
             break_egg_sound(&mut sim, i, Pos::new(0, 1, 0));
             assert_eq!(sim.entities[i].random.clone().next_long(), own.next_long(), "{silent}");
             assert_eq!(sim.random.clone().next_long(), level.next_long(), "{silent}");
+        }
+    }
+
+    /// `Drowned.updateSwimming` asks for its eyes under water after the fluid update of the same
+    /// `baseTick`, so it swims from its first tick on.
+    #[test]
+    fn a_drowned_swims_in_its_first_tick_under_water() {
+        for (depth, swims) in [(3, true), (1, false)] {
+            let mut sim = super::super::test_sim();
+            let water = sim.p.data.id_of(&rdk_core::BlockState::parse("water[level=0]").unwrap()).unwrap();
+            for y in 1..=depth {
+                sim.put(Pos::new(0, y, 0), water);
+            }
+            let uid = sim.summon_mob("minecraft:drowned", [0.5, 1.0, 0.5], &Default::default()).unwrap();
+            let i = sim.index_of(uid).unwrap();
+            ext_mut(&mut sim, i).searching_for_land = true;
+            sim.tick();
+            let i = sim.index_of(uid).unwrap();
+            assert_eq!(ext(&sim, i).swimming, swims, "{depth}");
         }
     }
 }

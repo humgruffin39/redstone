@@ -650,7 +650,10 @@ pub trait MobKind: Debug + Sync {
         false
     }
 
-    /// `Entity.isSwimming`, which only a drowned sets.
+    /// `Entity.updateSwimming`, in `baseTick`; only a drowned, a cat and an ocelot ever swim.
+    fn update_swimming(&self, _sim: &mut Sim, _i: usize) {}
+
+    /// `Entity.isSwimming`.
     fn is_swimming(&self, _sim: &Sim, _i: usize) -> bool {
         false
     }
