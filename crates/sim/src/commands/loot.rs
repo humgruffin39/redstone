@@ -71,7 +71,7 @@ fn sources(t: &mut Tree, target: NodeId, output: Output) {
     with_tools(t, pos, move |sim, c, tool| {
         let pos = loaded_pos(sim, c, "pos")?;
         let tool = tool_of(sim, c, tool)?;
-        let params = LootParams { tool, ..source_params(sim, c, LootParams::origin(pos)) };
+        let params = LootParams { tool, empty_tool: true, ..source_params(sim, c, LootParams::origin(pos)) };
         let drops = table_drops(sim, c, &params);
         drop(sim, c, output, drops)
     });

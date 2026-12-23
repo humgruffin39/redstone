@@ -241,6 +241,13 @@ fn an_element_that_asks_for_too_much_is_refused() {
     ok(&mut s, "item replace block 3 1 3 container.0 with stone 3");
     let bonus = "{type:apply_bonus,enchantment:fortune,formula:ore_drops}";
     assert_eq!(syntax(&mut s, &format!("item modify block 3 1 3 container.0 {bonus}")), lacks);
+    // `MatchTool.test`: no tool passes no predicate, and `fish` without one gives an empty stack.
+    let tool = "{type:match_tool,predicate:{}}";
+    ok(&mut s, &format!("execute unless predicate {tool}"));
+    ok(&mut s, "execute unless predicate {type:match_tool}");
+    let one = format!("{{pools:[{{rolls:1,condition:{tool},entries:[{{type:item,name:stone}}]}}]}}");
+    assert_eq!(result(&mut s, &format!("loot spawn 9 1 9 fish {one} 3 1 3")), 1);
+    assert_eq!(result(&mut s, &format!("loot spawn 9 1 9 loot {one}")), 0);
     let by_player = "{type:killed_by_player}";
     ok(&mut s, &format!("execute unless predicate {by_player}"));
     let never = format!("{{type:filtered,item_filter:{{}},on_pass:{bonus},condition:{by_player}}}");

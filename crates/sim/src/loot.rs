@@ -16,8 +16,9 @@ pub(crate) struct LootParams {
     pub origin: Pos,
     /// `BLOCK_STATE`.
     pub state: Option<StateId>,
-    /// `TOOL`; `None` is `ItemStack.EMPTY`, which block drops always pass at least.
+    /// `TOOL`; `None` is `ItemStack.EMPTY` when `empty_tool`, and else no tool is given.
     pub tool: Option<Stack>,
+    pub empty_tool: bool,
     /// Whether `THIS_ENTITY` is given: the player, projectile or explosion source that broke it.
     pub entity: bool,
     /// `BLOCK_ENTITY`: the block entity as it was when the block broke, if it had one.
@@ -61,6 +62,7 @@ impl LootParams {
             origin: pos,
             state: None,
             tool: None,
+            empty_tool: false,
             entity: false,
             be: None,
             explosion_radius: None,
@@ -1479,6 +1481,8 @@ impl Sim {
                 let Some(s) = params.state else { return false };
                 self.loot_block_matches(c, s) && self.block_entity_matches(c, params.be.as_ref(), s, params.origin, &mut cx.unknown)
             }
+            // `MatchTool.test`: never without a tool.
+            "match_tool" if params.tool.is_none() && !params.empty_tool => false,
             "match_tool" => match c.get("predicate") {
                 None => true,
                 Some(p) => self.item_matches(p, params.tool.as_ref(), cx),
@@ -1735,6 +1739,8 @@ impl Sim {
     /// which this adds.
     pub(crate) fn block_drops(&mut self, s: StateId, mut params: LootParams) -> Vec<Stack> {
         let pos = params.origin;
+        // Every block's drops have a `TOOL`.
+        params.empty_tool = true;
         let p = self.p.clone();
         let info = p.info(s);
         match info.declarer("getDrops") {
