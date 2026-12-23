@@ -635,12 +635,15 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "fastnbt",
+ "flate2",
  "rdk-core",
  "rdk-real",
  "rdk-schematic",
  "rdk-sim",
  "serde",
  "serde_json",
+ "sha1_smol",
+ "ureq",
 ]
 
 [[package]]
@@ -648,6 +651,7 @@ name = "rdk-conform"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "flate2",
  "rdk-bench",
  "rdk-core",
  "rdk-real",

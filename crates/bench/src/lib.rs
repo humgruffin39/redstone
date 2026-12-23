@@ -10,6 +10,7 @@ pub mod causes;
 pub mod diff;
 mod expect;
 pub mod lint;
+pub mod library;
 mod ops;
 mod replay;
 pub mod robust;

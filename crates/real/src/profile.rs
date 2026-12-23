@@ -32,6 +32,8 @@ pub struct Profile {
     pub properties: BTreeMap<String, String>,
     #[serde(default)]
     pub jvm: Vec<String>,
+    /// The folder of designs `blueprint` finds things in; `RDK_LIBRARY` comes before it.
+    pub library: Option<String>,
     /// The `java` to run; `JAVA_HOME` or the one on the path by default.
     pub java: Option<String>,
 }
