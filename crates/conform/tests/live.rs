@@ -185,7 +185,8 @@ fn fuzz_against_the_game() {
         let case = Case { experiments: experiments.clone(), ..make(seed, PROFILE) };
         match judge(&mut server, &case, &data) {
             Verdict::Agree => continue,
-            Verdict::Random | Verdict::Unsettled => {
+            v @ (Verdict::Random | Verdict::Unsettled) => {
+                eprintln!("seed {seed} is left to chance: {v:?}");
                 random += 1;
                 continue;
             }
