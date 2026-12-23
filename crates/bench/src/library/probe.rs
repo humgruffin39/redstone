@@ -433,10 +433,43 @@ impl Probe {
             if let Some((to, n)) = ends
                 && best.as_ref().is_none_or(|b| n > b.count)
             {
-                best = Some(Flow { from: Some(at), to, item: item.clone(), count: n });
+                best = Some(Flow { from: Some(at), to, item: item.clone(), count: n, parted: None });
             }
         }
+        if let Some(b) = &mut best {
+            b.parted = self.parted(rest, &before, b)?;
+        }
         Ok(best)
+    }
+
+    /// Whether the way items take depends on what they are: another item, put in with those of
+    /// `flow`, must move on and none of it come to where they went.
+    fn parted(&self, rest: &World<'static>, before: &Held, flow: &Flow) -> Result<Option<String>> {
+        let Some(at) = flow.from else { return Ok(None) };
+        // One that stacks and one that does not, as machines part these too.
+        for other in ["cobblestone", "diamond_sword"].into_iter().filter(|o| *o != flow.item) {
+            if self.late() {
+                break;
+            }
+            let mut w = rest.fork().expect("a simulated world");
+            for (item, n) in [(flow.item.as_str(), 8), (other, 1), (flow.item.as_str(), 8), (other, 1)] {
+                let put = Op::Insert { at, item: item.into(), count: Some(n), slot: None };
+                if !w.run(&put).is_ok_and(|d| !d.failed) {
+                    return Ok(None);
+                }
+            }
+            self.run(&mut w, AFTER)?;
+            let after = self.held(&w);
+            let more = |item: &str| -> BTreeSet<Pos> {
+                let n = |h: &Held, p: &Pos| h.get(p).and_then(|k| k.get(item)).copied().unwrap_or(0);
+                after.keys().filter(|p| **p != at && n(&after, p) > n(before, p)).copied().collect()
+            };
+            let (these, those) = (more(&flow.item), more(other));
+            if these.contains(&flow.to) && !those.is_empty() && !those.contains(&flow.to) {
+                return Ok(Some(other.to_string()));
+            }
+        }
+        Ok(None)
     }
 
     /// Lets plants grow fast and tells what of it is gathered.
@@ -462,9 +495,13 @@ impl Probe {
                 }
             }
         }
-        for (item, (count, to)) in sums {
+        // What it held already goes round in it, and its own blocks are no harvest.
+        let own = |item: &str| {
+            before.values().any(|n| n.contains_key(item)) || self.design.solid().any(|(_, s)| s.short_name() == item && !grows(item))
+        };
+        for (item, (count, to)) in sums.into_iter().filter(|(item, _)| ["melon", "pumpkin"].contains(item) || !own(item)) {
             if best.as_ref().is_none_or(|b| count > b.count) {
-                best = Some(Flow { from: None, to, item: item.to_string(), count });
+                best = Some(Flow { from: None, to, item: item.to_string(), count, parted: None });
             }
         }
         Ok(best)

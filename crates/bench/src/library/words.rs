@@ -168,6 +168,16 @@ pub enum Term {
     Size(u32, u32),
 }
 
+impl Term {
+    pub fn name(&self) -> String {
+        match self {
+            Term::Thing(t) => name(*t).to_string(),
+            Term::Word(w) => w.clone(),
+            Term::Size(a, b) => format!("{a}x{b}"),
+        }
+    }
+}
+
 /// `2x3` as two numbers.
 pub fn size(word: &str) -> Option<(u32, u32)> {
     let (a, b) = word.split_once('x')?;

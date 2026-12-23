@@ -19,6 +19,8 @@ pub struct Found<'a> {
     pub hits: Vec<&'a Entry>,
     /// How many more fit the words, those like a hit and those from the same page among them.
     pub more: usize,
+    /// What was asked for that none of the hits is, by its names.
+    pub missing: Vec<String>,
 }
 
 /// One design's texts, ready to look into.
@@ -48,7 +50,9 @@ pub fn search<'a>(entries: &'a [Entry], q: &Query, offset: usize, limit: usize) 
     let rare: Vec<f64> = (0..asked.len())
         .map(|i| {
             let n = marks.iter().filter(|m| m[i] >= 0.4).count();
-            ((fits.len() as f64 + 1.0) / (n as f64 + 1.0)).ln().clamp(0.5, 5.0)
+            let rare = ((fits.len() as f64 + 1.0) / (n as f64 + 1.0)).ln().clamp(0.5, 5.0);
+            // Many a thing is called a station; what it is for says more.
+            if asked[i].name() == "station" && asked.len() > 1 { rare * 0.4 } else { rare }
         })
         .collect();
     let all: f64 = rare.iter().sum();
@@ -57,7 +61,7 @@ pub fn search<'a>(entries: &'a [Entry], q: &Query, offset: usize, limit: usize) 
         .zip(&marks)
         .filter_map(|((e, _), m)| {
             let part = if all > 0.0 { m.iter().zip(&rare).map(|(m, r)| m * r).sum::<f64>() / all } else { 1.0 };
-            (part >= LEAST).then(|| (part * part * worth(e) * proof(e, &asked), *e))
+            (part >= LEAST).then(|| (part.powi(3) * worth(e) * proof(e, &asked), *e))
         })
         .collect();
     scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.id.cmp(&b.1.id)));
@@ -75,7 +79,9 @@ pub fn search<'a>(entries: &'a [Entry], q: &Query, offset: usize, limit: usize) 
         })
         .collect();
     let shown: Vec<&Entry> = hits.iter().skip(offset).take(limit).copied().collect();
-    Found { more: scored.len().saturating_sub(offset + shown.len()), hits: shown }
+    let best = |i: usize| fits.iter().zip(&marks).filter(|((e, _), _)| shown.iter().any(|s| s.id == e.id)).map(|(_, m)| m[i]).fold(0.0, f64::max);
+    let missing = (0..asked.len()).filter(|i| best(*i) < 0.4).map(|i| asked[i].name()).collect();
+    Found { missing, more: scored.len().saturating_sub(offset + shown.len()), hits: shown }
 }
 
 /// Whether there is a machine in it: a house with a lamp is none.
@@ -116,11 +122,11 @@ fn marks(e: &Entry, t: &Texts, asked: &[Term]) -> Vec<f64> {
         .iter()
         .map(|term| match term {
             Term::Thing(k) => {
-                let name = super::words::name(*k);
-                let part = || e.parts.iter().any(|(p, n)| p.contains(name) && *n * 12 >= e.blocks.min(120));
+                let name = super::words::name(*k).replace(' ', "_");
+                let part = || e.parts.iter().any(|(p, n)| p.contains(&name) && *n * 12 >= e.blocks.min(120));
                 let marks = [
                     (title.contains(k), 1.0),
-                    (seen.contains(&name), 0.9),
+                    (seen.contains(&super::words::name(*k)), 0.9),
                     (path.contains(k), 0.8),
                     (part(), 0.6),
                     (category.contains(k), 0.5),
@@ -184,7 +190,7 @@ fn worth(e: &Entry) -> f64 {
         None => 0.45,
         Some(r) => {
             let lost: usize = r.lost.iter().chain(r.inputs.iter().flat_map(|i| &i.lost)).map(|(_, n)| n).sum();
-            let mut w = if works(r) { 1.0 } else { 0.65 };
+            let mut w = if works(r) { 1.0 } else { 0.75 };
             // A few parts may break off by design; many mean it was copied badly or is of another version.
             w *= if lost > 8 { 0.5 } else if lost > 0 { 0.8 } else { 1.0 };
             w * if r.uncertain.is_empty() { 1.0 } else { 0.9 }
@@ -217,13 +223,20 @@ fn proof(e: &Entry, asked: &[Term]) -> f64 {
         } else if inputs(e).any(leaf) {
             1.1
         } else {
-            0.85
+            0.7
         };
     }
     if asks("clock") {
-        out *= if r.period.is_some() || inputs(e).any(|i| i.period.is_some()) { 1.25 } else { 0.8 };
+        out *= if r.period.is_some() || inputs(e).any(|i| i.period.is_some()) { 1.25 } else { 0.9 };
     }
-    if asks("sorter") || asks("unloader") || asks("loader") || asks("item elevator") {
+    if asks("sorter") || asks("filter") {
+        out *= match &r.fed {
+            Some(f) if f.parted.is_some() => 1.5,
+            Some(_) => 1.0,
+            None => 0.85,
+        };
+    }
+    if asks("unloader") || asks("loader") || asks("item elevator") {
         out *= if r.fed.is_some() || inputs(e).any(|i| i.items > 0) { 1.2 } else { 0.9 };
     }
     if asks("farm") && r.grown.is_some() {
@@ -247,7 +260,8 @@ pub fn behaviour(e: &Entry, most: usize) -> Vec<String> {
     }
     if let Some(f) = &r.fed {
         let from = f.from.map_or(String::new(), |p| format!(" put into {}", xyz(p)));
-        out.push(format!("{} of 16 {}{from} come to {}", f.count.min(16), f.item, xyz(f.to)));
+        let but = f.parted.as_ref().map_or(String::new(), |o| format!(", {o} put in with them elsewhere"));
+        out.push(format!("{} of 16 {}{from} come to {}{but}", f.count.min(16), f.item, xyz(f.to)));
     }
     if let Some(f) = &r.grown {
         out.push(format!("with growth sped up it gathers {} (seen at {})", f.item, xyz(f.to)));

@@ -149,6 +149,9 @@ pub struct Flow {
     pub to: Pos,
     pub item: String,
     pub count: u32,
+    /// An item put in with them that went elsewhere.
+    #[serde(default)]
+    pub parted: Option<String>,
 }
 
 /// What is known of a file from where it was found.

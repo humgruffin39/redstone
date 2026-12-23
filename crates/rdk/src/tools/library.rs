@@ -49,6 +49,9 @@ pub fn find(app: &App, q: &Query, offset: usize, limit: usize) -> Result<String>
         });
     }
     let mut out: Vec<String> = found.hits.iter().map(|e| short(e)).collect();
+    if !found.missing.is_empty() {
+        out.insert(0, format!("none of these is said or seen to have to do with: {}", found.missing.join(", ")));
+    }
     if found.more > 0 {
         let next = offset + found.hits.len();
         out.push(format!("{} more fit less well or are alike; go on with offset {next}", found.more));
