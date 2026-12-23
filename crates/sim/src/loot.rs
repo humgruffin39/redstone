@@ -1077,12 +1077,12 @@ impl Sim {
                     .items
                     .iter()
                     .enumerate()
-                    .filter_map(|(i, s)| s.as_ref().filter(|s| s.count > 0).map(|s| (i as i32, crate::held::stack_to_nbt(s))))
+                    .filter_map(|(i, s)| s.as_ref().filter(|s| s.count > 0).map(|s| (i as i32, crate::held::template_to_nbt(s))))
                     .collect();
                 out.push(("minecraft:container".to_string(), contents(items)));
             }
             _ if class.as_deref() == Some("DecoratedPotBlock") => {
-                let item: Vec<(i32, Nbt)> = tag("item").into_iter().map(|i| (0, i)).collect();
+                let item: Vec<(i32, Nbt)> = tag("item").and_then(|i| self.stack_from_nbt(&i)).iter().map(|s| (0, crate::held::template_to_nbt(s))).collect();
                 out.push(("minecraft:container".to_string(), contents(item)));
                 out.push(("minecraft:pot_decorations".to_string(), tag("sherds").unwrap_or(Nbt::Compound(HashMap::new()))));
             }

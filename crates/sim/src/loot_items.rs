@@ -256,11 +256,11 @@ impl Sim {
                 .filter(|(_, s)| live(s))
                 .map(|(i, s)| {
                     let slot = ("slot".to_string(), Nbt::Int(i as i32));
-                    Nbt::Compound([slot, ("item".to_string(), crate::held::stack_to_nbt(s))].into())
+                    Nbt::Compound([slot, ("item".to_string(), crate::held::template_to_nbt(s))].into())
                 })
                 .collect(),
-            "bundle_contents" => self.bundle_of(items).iter().map(crate::held::stack_to_nbt).collect(),
-            _ => items.iter().filter(|s| live(s)).map(crate::held::stack_to_nbt).collect(),
+            "bundle_contents" => self.bundle_of(items).iter().map(crate::held::template_to_nbt).collect(),
+            _ => items.iter().filter(|s| live(s)).map(crate::held::template_to_nbt).collect(),
         };
         // A stack whose item carries the empty component stays plain with it.
         let own = crate::component_check::empty_default(&st.item, key).is_some();

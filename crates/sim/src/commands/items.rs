@@ -112,7 +112,7 @@ impl Sim {
         let mut plain = Map::default();
         for (k, v) in own {
             let id = if k.contains(':') || k.starts_with('!') { k } else { format!("minecraft:{k}") };
-            let v = if let Checked::Good(v) = self.check_component(&id, &v) { v } else { v };
+            let v = if let Checked::Good(v) = self.check_component(&id, &v) { v } else { self.settle_held(&id, v) };
             plain.insert(id, v);
         }
         let st = Stack { components: Some(to_snbt(&Nbt::Compound(plain))), ..st.clone() };
@@ -296,7 +296,7 @@ impl Sim {
         }
     }
 
-    /// `ItemStack.CODEC` of a stack inside another; `None` for what is not checked here.
+    /// `ItemStackTemplate.CODEC` of a stack inside another, a count of 1 left out; `None` for what is not checked here.
     fn check_stack(&self, v: &Nbt) -> Option<Nbt> {
         let Nbt::Compound(m) = v else { return None };
         let Some(Nbt::String(id)) = m.get("id") else { return None };
@@ -306,7 +306,11 @@ impl Sim {
         if m.keys().any(|k| k != "id" && k != "count") {
             return None;
         }
-        Some(Nbt::Compound([("id".to_string(), Nbt::String(id)), ("count".to_string(), Nbt::Int(count))].into()))
+        let mut out = Map::from([("id".to_string(), Nbt::String(id))]);
+        if count != 1 {
+            out.insert("count".to_string(), Nbt::Int(count));
+        }
+        Some(Nbt::Compound(out))
     }
 
     /// `ItemInput.createItemStack`: the stack, and a note for each value that was not checked.
@@ -465,7 +469,7 @@ fn read_value(sim: &Sim, r: &mut Reader, id: &str, unchecked: &mut Vec<String>) 
         Checked::Malformed => Err(r.error_at(start, format!("arguments.item.component.malformed: {id}"))),
         Checked::Unknown => {
             unchecked.push(short(id).to_string());
-            Ok(tag)
+            Ok(sim.settle_held(id, tag))
         }
     }
 }

@@ -384,7 +384,7 @@ fn merge_identical(items: &mut Vec<Stack>) {
 /// `toImmutable`, and `ItemStack.set` of the component.
 fn save(st: &mut Stack, key: &str, items: &[Stack]) {
     let saved = items.iter().enumerate().filter(|(_, s)| !is_empty(s)).map(|(k, s)| {
-        let item = crate::held::stack_to_nbt(s);
+        let item = crate::held::template_to_nbt(s);
         if short(key) != "container" {
             return item;
         }

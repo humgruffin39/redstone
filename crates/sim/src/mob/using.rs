@@ -152,7 +152,6 @@ pub fn set_crossbow_charged(stack: &mut Stack, charged: bool) {
     if charged {
         let mut arrow = std::collections::HashMap::new();
         arrow.insert("id".to_string(), Nbt::String("minecraft:arrow".into()));
-        arrow.insert("count".to_string(), Nbt::Int(1));
         comps.insert("minecraft:charged_projectiles".to_string(), Nbt::List(vec![Nbt::Compound(arrow)]));
     } else {
         comps.remove("minecraft:charged_projectiles");

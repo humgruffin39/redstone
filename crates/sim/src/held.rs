@@ -795,6 +795,17 @@ pub(crate) fn stack_to_nbt(st: &Stack) -> Nbt {
     Nbt::Compound(m)
 }
 
+/// `ItemStackTemplate.CODEC`, which keeps a stack inside a component: a count of 1 is left out.
+pub(crate) fn template_to_nbt(st: &Stack) -> Nbt {
+    let mut tag = stack_to_nbt(st);
+    if let Nbt::Compound(m) = &mut tag
+        && st.count == 1
+    {
+        m.remove("count");
+    }
+    tag
+}
+
 pub(crate) fn slot_of(v: Option<&Nbt>) -> Option<i32> {
     match v {
         Some(Nbt::Byte(n)) => Some(*n as i32),

@@ -2,7 +2,7 @@
 //! item picked inside a bundle with the mouse wheel.
 
 use crate::Sim;
-use crate::held::stack_to_nbt;
+use crate::held::template_to_nbt;
 use crate::loot::{component, remove_component, set_component};
 use crate::world::Stack;
 use rdk_core::nbt::Nbt;
@@ -24,7 +24,7 @@ pub(crate) fn set_saved_contents(st: &mut Stack, items: Vec<Nbt>) {
 }
 
 fn set_contents(st: &mut Stack, items: &[Stack]) {
-    set_saved_contents(st, items.iter().map(stack_to_nbt).collect());
+    set_saved_contents(st, items.iter().map(template_to_nbt).collect());
 }
 
 impl Sim {

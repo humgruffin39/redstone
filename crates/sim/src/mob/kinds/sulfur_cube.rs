@@ -490,11 +490,7 @@ impl Sim {
         let mut comps = std::collections::HashMap::new();
         comps.insert("minecraft:bucket_entity_data".to_string(), Nbt::Compound(data));
         if let Some(body) = self.living(i).item(Slot::Body) {
-            // `ItemStackTemplate` leaves out a count of 1.
-            if let Nbt::Compound(mut st) = crate::held::stack_to_nbt(body) {
-                st.remove("count");
-                comps.insert("minecraft:sulfur_cube_content".to_string(), Nbt::Compound(st));
-            }
+            comps.insert("minecraft:sulfur_cube_content".to_string(), crate::held::template_to_nbt(body));
         }
         let mut bucket = self.stack_of("minecraft:sulfur_cube_bucket");
         bucket.components = Some(to_snbt(&Nbt::Compound(comps)));

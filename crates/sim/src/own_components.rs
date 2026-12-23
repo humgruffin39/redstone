@@ -212,6 +212,35 @@ impl Sim {
         }
     }
 
+    /// The stacks inside a component as `ItemStackTemplate.CODEC` writes them again, and a
+    /// container's in the order of their slots (`ItemContainerContents.fromSlots`).
+    pub(crate) fn settle_held(&self, key: &str, v: Nbt) -> Nbt {
+        let again = |t: &Nbt| match t {
+            Nbt::String(id) => self.stack_from_nbt(&Nbt::Compound([("id".to_string(), Nbt::String(id.clone()))].into())),
+            t => self.stack_from_nbt(t),
+        };
+        let write = |t: Nbt| again(&t).map_or(t, |st| crate::held::template_to_nbt(&st));
+        match (short(key), v) {
+            ("container", Nbt::List(slots)) => {
+                let mut by_slot = std::collections::BTreeMap::new();
+                for e in &slots {
+                    let Nbt::Compound(m) = e else { return Nbt::List(slots) };
+                    let (Some(slot), Some(item)) = (m.get("slot").and_then(nbt_int), m.get("item")) else {
+                        return Nbt::List(slots);
+                    };
+                    by_slot.insert(slot, write(item.clone()));
+                }
+                let slot = |(n, item)| {
+                    Nbt::Compound([("slot".to_string(), Nbt::Int(n)), ("item".to_string(), item)].into())
+                };
+                Nbt::List(by_slot.into_iter().map(slot).collect())
+            }
+            ("bundle_contents" | "charged_projectiles", Nbt::List(l)) => Nbt::List(l.into_iter().map(write).collect()),
+            ("use_remainder" | "sulfur_cube_content", v) => write(v),
+            (_, v) => v,
+        }
+    }
+
     /// `PatchedDataComponentMap.fromPatch`: takes out of `patch` what changes nothing.
     pub(crate) fn settle_patch(&self, item: &str, patch: Map) -> Map {
         let full = |k: &str| if k.contains(':') { k.to_string() } else { format!("minecraft:{k}") };
@@ -220,6 +249,10 @@ impl Sim {
             .map(|(k, v)| match k.strip_prefix('!') {
                 Some(gone) => (format!("!{}", full(gone)), v),
                 None => (full(&k), v),
+            })
+            .map(|(k, v)| {
+                let v = self.settle_held(&k, v);
+                (k, v)
             })
             .filter(|(k, v)| match k.strip_prefix('!') {
                 Some(gone) => self.has_own_component(item, gone),
@@ -400,6 +433,33 @@ mod tests {
             ("item_name", "{translate:\"a\"}", "{translate:\"minecraft:a\"}", false),
         ] {
             assert_eq!(alike(key, &of(own), &of(given)), yes, "{key} {own} {given}");
+        }
+    }
+
+    /// Stacks inside a component come out as their codec writes them, whatever they were read from.
+    #[test]
+    fn stacks_inside_a_component_are_written_one_way() {
+        let data = Arc::new(data());
+        let sim = Sim::new(data.clone(), crate::Rules::detect(&data));
+        for (item, given, want) in [
+            (
+                "barrel",
+                "{container:[{slot:2,item:stone},{slot:0,item:{id:barrel,count:1,components:{container:[{slot:0b,item:{id:stone,count:3b}}]}}}]}",
+                r#"{"minecraft:container":[{slot:0,item:{id:"minecraft:barrel",components:{"minecraft:container":[{slot:0,item:{id:"minecraft:stone",count:3}}]}}},{slot:2,item:{id:"minecraft:stone"}}]}"#,
+            ),
+            (
+                "crossbow",
+                "{charged_projectiles:[{id:arrow,count:1}]}",
+                r#"{"minecraft:charged_projectiles":[{id:"minecraft:arrow"}]}"#,
+            ),
+            (
+                "bundle",
+                "{bundle_contents:[{id:stone,count:2,components:{}}]}",
+                r#"{"minecraft:bundle_contents":[{id:"minecraft:stone",count:2}]}"#,
+            ),
+        ] {
+            let got = read(&sim, item, given).components.unwrap();
+            assert_eq!(from_snbt(&got).unwrap(), from_snbt(want).unwrap(), "{item}");
         }
     }
 

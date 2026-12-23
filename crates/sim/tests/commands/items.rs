@@ -106,6 +106,15 @@ fn items_take_components() {
     assert_eq!(told(&s), 0);
     ok(&mut s, "give @p stone[lore=['a']]");
     assert_eq!(told(&s), 1);
+    // `ItemStackTemplate.CODEC`: a count of 1 is left out, and so in a stack of a stack.
+    let inner = r#"{slot:0,item:{id:stone,count:1}},{slot:1,item:{id:barrel,components:{container:[{slot:2,item:{id:dirt,count:65}}]}}}"#;
+    ok(&mut s, "clear @p");
+    ok(&mut s, &format!("give @p barrel[container=[{inner}]]"));
+    let st = s.player_inventory(p)[0].clone().unwrap();
+    let want = r#"{"minecraft:container":[{slot:0,item:{id:"minecraft:stone"}},{slot:1,item:{id:"minecraft:barrel",
+        components:{"minecraft:container":[{slot:2,item:{id:"minecraft:dirt",count:65}}]}}}]}"#;
+    assert_eq!(from_snbt(st.components.as_deref().unwrap()).unwrap(), from_snbt(want).unwrap());
+
     // `ItemStack.validateContainedItemSizes`.
     let many = "arguments.item.malformed: Item stack with count of 65 was larger than maximum: 64";
     assert_eq!(run(&mut s, "give @p barrel[container=[{slot:0,item:{id:stone,count:65}}]]"), failed(many));

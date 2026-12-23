@@ -1018,18 +1018,7 @@ fn set_charged_projectiles(weapon: &mut Stack, drawn: &[Stack]) {
         Some(Ok(Nbt::Compound(m))) => m,
         _ => Default::default(),
     };
-    let list = drawn
-        .iter()
-        .map(|st| {
-            let mut m = std::collections::HashMap::new();
-            m.insert("id".to_string(), Nbt::String(st.item.clone()));
-            m.insert("count".to_string(), Nbt::Int(st.count as i32));
-            if let Some(c) = st.components.as_deref().and_then(|c| from_snbt(c).ok()) {
-                m.insert("components".to_string(), c);
-            }
-            Nbt::Compound(m)
-        })
-        .collect();
+    let list = drawn.iter().map(crate::held::template_to_nbt).collect();
     comps.insert("minecraft:charged_projectiles".to_string(), Nbt::List(list));
     weapon.components = Some(rdk_core::nbt::to_snbt(&Nbt::Compound(comps)));
 }
