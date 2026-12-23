@@ -339,9 +339,7 @@ impl Sim {
         for slot in 0..CAMPFIRE_SLOTS {
             if c.progress[slot] > 0 {
                 changed = true;
-                // `Mth.clamp`.
-                let v = c.progress[slot] - 2;
-                c.progress[slot] = if v < 0 { 0 } else { v.min(c.time[slot]) };
+                c.progress[slot] = (c.progress[slot] - 2).clamp(0, c.time[slot].max(0));
             }
         }
         if changed {

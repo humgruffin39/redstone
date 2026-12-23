@@ -206,6 +206,21 @@ fn a_splash_potion_of_poison_poisons_a_cow() {
     assert_eq!((e.duration, e.amplifier), (900, 0));
 }
 
+/// `Potions.FREEZING` lasts 900 ticks and `LONG_FREEZING` 1800.
+#[test]
+fn a_splash_potion_of_freezing_freezes_a_cow() {
+    for (potion, duration) in [("freezing", 900), ("long_freezing", 1800)] {
+        let mut t = T::new();
+        let cow = t.still("minecraft:cow", [0.0, 1.0, 0.0]);
+        let contents = format!("{{\"minecraft:potion_contents\":{{potion:\"minecraft:{potion}\"}}}}");
+        let stack = T::stack("minecraft:splash_potion", Some(&contents));
+        t.sim.summon_projectile(stack, [-1.0, 1.5, 0.0], [1.0, 0.0, 0.0], None).unwrap();
+        t.sim.run(1);
+        let e = t.sim.living_by_id(cow).unwrap().effect("minecraft:freezing").expect(potion).clone();
+        assert_eq!((e.duration, e.amplifier), (duration, 0));
+    }
+}
+
 /// `AbstractThrownPotion.affectEntitiesAround`: water hurts a blaze (`isSensitiveToWater`) by
 /// 1 of `indirectMagic`.
 #[test]

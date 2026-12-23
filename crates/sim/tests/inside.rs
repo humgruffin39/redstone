@@ -432,6 +432,10 @@ fn an_unlit_campfire_loses_two_ticks_of_progress_a_tick() {
     t.sim.run(2);
     assert_eq!(ints(t.be_field((0, 1, 0), "CookingTimes"))[0], 0);
     assert!(t.items().is_empty());
+    // `Math.max(0, cookingTime)`: no less than none, whatever the total.
+    t.sim.load_block_entity(p((0, 1, 0)), campfire_tag("minecraft:beef", 5, -7));
+    t.sim.run(1);
+    assert_eq!(ints(t.be_field((0, 1, 0), "CookingTimes"))[0], 0);
 }
 
 fn prop(t: &T, at: (i32, i32, i32), key: &str) -> String {

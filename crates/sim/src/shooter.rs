@@ -92,6 +92,8 @@ fn potion_table(id: &str) -> &'static [(&'static str, i32, i32)] {
         "weaving" => &[("minecraft:weaving", 3600, 0)],
         "oozing" => &[("minecraft:oozing", 3600, 0)],
         "infested" => &[("minecraft:infested", 3600, 0)],
+        "freezing" => &[("minecraft:freezing", 900, 0)],
+        "long_freezing" => &[("minecraft:freezing", 1800, 0)],
         // `water`, `mundane`, `thick` and `awkward` have none.
         _ => &[],
     }

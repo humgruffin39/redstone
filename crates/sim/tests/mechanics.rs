@@ -781,6 +781,26 @@ fn a_brewing_stand_shows_its_bottles_and_brews_in_400_ticks() {
     assert!(potion.contains("minecraft:awkward"), "{potion}");
 }
 
+/// The recipe `brewing/potion_awkward_ice_ball`.
+#[test]
+fn an_ice_ball_brews_a_potion_of_freezing() {
+    let mut t = T::new(Wires::Vanilla);
+    t.place((0, 1, 0), "brewing_stand");
+    let awkward = r#"components:{"minecraft:potion_contents":{potion:"minecraft:awkward"}}"#;
+    let tag = rdk_core::nbt::from_snbt(&format!(
+        r#"{{Items:[{{Slot:0b,id:"minecraft:potion",count:1,{awkward}}},{{Slot:3b,id:"minecraft:ice_ball",count:1}},{{Slot:4b,id:"minecraft:blaze_powder",count:1}}]}}"#
+    ))
+    .unwrap();
+    t.sim.load_block_entity(Pos::new(0, 1, 0), tag);
+    t.sim.run(401);
+    let Some(rdk_sim::world::Data::Container(inv)) = t.sim.block_entity(Pos::new(0, 1, 0)).map(|b| &b.data) else {
+        panic!("a brewing stand");
+    };
+    let potion = inv.items[0].as_ref().unwrap().components.clone().unwrap();
+    assert!(potion.contains("minecraft:freezing"), "{potion}");
+    assert!(inv.items[3].is_none());
+}
+
 /// `ItemStack.MAP_CODEC` knows `count` alone: a stack written the way of 1.20.4 and before is one
 /// item, which a comparator measures.
 #[test]
