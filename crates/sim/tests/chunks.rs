@@ -8,14 +8,15 @@ use rdk_sim::{ChunkRules, ChunkSystem, Dimension, FullStatus, Levels, PlayerOpti
 use ChunkSystem::{Moonrise, Vanilla};
 use std::sync::{Arc, OnceLock};
 
+fn read() -> GameData {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+    let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
+    GameData::from_json(&text).expect("game data")
+}
+
 fn data() -> Arc<GameData> {
     static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        Arc::new(GameData::from_json(&text).expect("game data"))
-    })
-    .clone()
+    DATA.get_or_init(|| Arc::new(read())).clone()
 }
 
 fn sim() -> Sim {
@@ -671,4 +672,26 @@ fn moonrise_keeps_the_chunk_a_pearl_is_in() {
     let x = s.entities().iter().find(|e| e.uid == pearl).unwrap().pos[0];
     assert!(x > 90.0, "{x}");
     assert_eq!(s.chunk_status(x as i32 >> 4, 0), FullStatus::EntityTicking);
+}
+
+/// C2ME has a chunk system of its own, which the simulator does not copy: a world whose chunks load
+/// as it runs says so where the game has the mod, and only there.
+#[test]
+fn a_game_with_c2me_is_told_of() {
+    for has in [true, false] {
+        let mut data = read();
+        data.mods.retain(|(id, _)| id != "c2me");
+        if has {
+            data.mods.push(("c2me".into(), "0.4.2".into()));
+        }
+        let mut rules = Rules::detect(&data);
+        rules.chunks = Some(ChunkRules { forced: vec![(0, 0)], ..Default::default() });
+        let mut s = Sim::new(Arc::new(data), rules);
+        s.load_chunks();
+        s.run(2);
+        assert!(!s.notes().iter().any(|n| n.what.contains("C2ME")), "{:?}", s.notes());
+        assert!(s.set_chunk_forced((20, 0), true));
+        s.run(2);
+        assert_eq!(s.notes().iter().any(|n| n.what.contains("C2ME")), has, "{:?}", s.notes());
+    }
 }

@@ -581,6 +581,13 @@ impl Sim {
             };
             self.note(Pos::default(), how);
         }
+        if self.p.data.has_mod("c2me") {
+            self.note(
+                Pos::default(),
+                "chunks load and unload here as without C2ME, which this game has: it saves other chunks, and what \
+                 waits in a chunk that comes back may run a tick later or not at all",
+            );
+        }
     }
 
     /// Starts what was loaded since this was last called.
