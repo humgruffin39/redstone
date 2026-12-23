@@ -105,6 +105,34 @@ impl Sim {
         true
     }
 
+    /// What the piston at `pos` moves when its power changes next, or `None` where that cannot be moved. An
+    /// extended piston that is not sticky moves nothing. Mirrors `PistonBaseBlock.moveBlocks`, which
+    /// takes the head away before it looks.
+    pub fn piston_would_move(&mut self, pos: Pos) -> Option<Vec<Pos>> {
+        let s = self.world.get(pos);
+        if !self.is_piston(s) {
+            return Some(Vec::new());
+        }
+        let (dir, extended) = (self.p.dir(s, P::Facing), self.p.flag(s, P::Extended));
+        if !extended {
+            let mut r = self.resolver(pos, dir, true);
+            return self.resolve(&mut r).then_some(r.to_push);
+        }
+        let two = pos.offset_n(dir, 2);
+        let pulled = self.world.get(two);
+        let holds = (matches!(self.push(pulled), Push::PushPull) || self.is_piston(pulled))
+            && self.is_pushable(pulled, two, dir.opposite(), false, dir);
+        if !self.is_sticky_piston(s) || self.is_air(pulled) || !holds {
+            return Some(Vec::new());
+        }
+        let arm = pos.offset(dir);
+        let head = self.world.set(arm, self.p.t.air);
+        let mut r = self.resolver(pos, dir, false);
+        let moves = self.resolve(&mut r);
+        self.world.set(arm, head);
+        moves.then_some(r.to_push)
+    }
+
     fn add_block_line(&self, r: &mut Resolver, start: Pos, dir: Dir) -> bool {
         let mut next = self.get(start);
         if self.is_air(next)

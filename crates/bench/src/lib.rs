@@ -9,6 +9,7 @@ pub mod cost;
 pub mod causes;
 pub mod diff;
 mod expect;
+pub mod lint;
 mod ops;
 mod replay;
 pub mod robust;
