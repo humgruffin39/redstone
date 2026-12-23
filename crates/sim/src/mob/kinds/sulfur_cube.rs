@@ -9,6 +9,7 @@
 
 use super::cube::{CubeExt, CubeType};
 use crate::Sim;
+use crate::enchant::{Cx, InUse};
 use crate::goal_basics;
 use crate::living::{DamageSource, Modifier, Operation as ModifierOp, Slot};
 use crate::mob::control::{LookKind, MoveKind, Operation};
@@ -45,6 +46,8 @@ pub struct ContactDamage {
 /// What a `SulfurCubeArchetype` gives a cube.
 #[derive(Debug)]
 struct Gifts {
+    /// Its id in the registry.
+    id: String,
     /// `attributeModifiers`: the attribute, and the modifier on it.
     modifiers: Vec<(String, Modifier)>,
     buoyant: bool,
@@ -54,11 +57,13 @@ struct Gifts {
     knockback: (f32, f32),
     /// `SoundSettings.pushSoundImpulseThreshold` and `pushSoundCooldown`.
     push_sound: (f32, f32),
+    /// `locationBasedEffects`, each a `ConditionalEffect` as its codec writes it.
+    location_effects: Vec<Value>,
 }
 
 impl Gifts {
     /// `SulfurCubeArchetype.DIRECT_CODEC`, from what it writes.
-    fn read(v: &Value) -> Gifts {
+    fn read(id: &str, v: &Value) -> Gifts {
         let float = |v: Option<&Value>, k: &str| v.and_then(|v| v.get(k)).and_then(Value::as_f64).unwrap_or(0.0) as f32;
         let flag = |v: &Value, k: &str| v.get(k).and_then(Value::as_bool).unwrap_or(false);
         let int = |v: &Value, k: &str| v.get(k).and_then(Value::as_i64).unwrap_or(0) as i32;
@@ -69,6 +74,7 @@ impl Gifts {
         });
         let (knockback, sound) = (v.get("knockback_modifiers"), v.get("sound_settings"));
         Gifts {
+            id: id.to_string(),
             modifiers: modifiers.collect(),
             buoyant: flag(v, "buoyant"),
             explosion: v.get("explosion").map(|e| ExplosionData {
@@ -83,6 +89,7 @@ impl Gifts {
             }),
             knockback: (float(knockback, "horizontal_power"), float(knockback, "vertical_power")),
             push_sound: (float(sound, "push_sound_impulse_threshold"), float(sound, "push_sound_cooldown")),
+            location_effects: v.get("location_based_effects").and_then(Value::as_array).cloned().unwrap_or_default(),
         }
     }
 }
@@ -114,8 +121,47 @@ const fn archetype(
     Archetype { name, speed, bounce, friction, drag, buoyant, explosion: None, contact: None, knockback, push_sound }
 }
 
+/// The archetype whose cube freezes the water it slides over.
+const COLD: &str = "cold";
+
+/// The `ReplaceDisk` of `cold`, as its codec writes it: on the ground and riding nothing, the
+/// cube turns still water below air within 3 blocks to frosted ice.
+const FREEZES_WATER: &str = r#"{
+    "effect": {
+        "type": "minecraft:replace_disk",
+        "block_state": { "id": "minecraft:frosted_ice", "properties": { "age": "0" } },
+        "height": 1.0,
+        "offset": [0, -1, 0],
+        "predicate": {
+            "type": "minecraft:all_of",
+            "predicates": [
+                { "type": "minecraft:matching_block_tag", "offset": [0, 1, 0], "tag": "minecraft:air" },
+                { "type": "minecraft:matching_blocks", "blocks": "minecraft:water" },
+                { "type": "minecraft:matching_fluids", "fluids": "minecraft:water", "state": { "source": "true" } },
+                { "type": "minecraft:unobstructed" }
+            ]
+        },
+        "radius": 3.0,
+        "trigger_game_event": "minecraft:block_place"
+    },
+    "requirements": {
+        "type": "minecraft:all_of",
+        "terms": [
+            {
+                "type": "minecraft:entity_properties",
+                "entity": "this",
+                "predicate": { "minecraft:flags": { "is_on_ground": true } }
+            },
+            {
+                "type": "minecraft:inverted",
+                "term": { "type": "minecraft:entity_properties", "entity": "this", "predicate": { "minecraft:vehicle": {} } }
+            }
+        ]
+    }
+}"#;
+
 /// `SulfurCubeArchetypes.bootstrap`. No item is in the tags of two.
-const ARCHETYPES: [Archetype; 12] = [
+const ARCHETYPES: [Archetype; 13] = [
     archetype("regular", [1.0, 0.5, 0.3, 0.1], true, (0.4125, 0.09), (0.2, 0.5)),
     archetype("bouncy", [2.0, 0.9, 0.3, 0.01], true, (0.4125, 0.105), (0.3, 0.7)),
     archetype("slow_bouncy", [-0.4, 0.6, 0.3, 0.05], false, (0.4125, 0.24), (0.05, 0.5)),
@@ -123,6 +169,7 @@ const ARCHETYPES: [Archetype; 12] = [
     archetype("fast_flat", [1.0, 0.5, 0.2, 0.01], false, (0.9125, 0.09), (0.03, 0.9)),
     archetype("light", [1.0, 1.0, 0.3, 1.8], true, (0.4125, 0.18), (0.2, 0.7)),
     archetype("fast_sliding", [-0.5, 0.1, 0.05, 0.01], false, (0.6625, 0.09), (0.05, 1.0)),
+    archetype(COLD, [-0.5, 0.1, 0.05, 0.01], false, (0.6625, 0.09), (0.05, 1.0)),
     archetype("slow_sliding", [-0.8, 0.1, 0.05, 0.01], false, (0.4125, 0.09), (0.02, 1.0)),
     archetype("sticky", [2.0, 0.0, 2.0, 0.01], false, (0.4125, 0.09), (0.05, 0.5)),
     archetype("high_resistance", [-0.7, 0.2, 1.0, 0.01], false, (0.4125, 0.09), (0.03, 0.7)),
@@ -165,6 +212,7 @@ impl Archetype {
 
     fn gifts(&self) -> Gifts {
         Gifts {
+            id: format!("minecraft:{}", self.name),
             modifiers: self.modifiers().into_iter().map(|(attr, m)| (attr.to_string(), m)).collect(),
             buoyant: self.buoyant,
             explosion: self.explosion,
@@ -175,6 +223,11 @@ impl Archetype {
             }),
             knockback: self.knockback,
             push_sound: self.push_sound,
+            location_effects: if self.name == COLD {
+                vec![serde_json::from_str(FREEZES_WATER).expect("the effect is JSON")]
+            } else {
+                Vec::new()
+            },
         }
     }
 }
@@ -195,6 +248,8 @@ pub struct SulfurState {
     pub contact: Vec<ContactDamage>,
     pub knockback: (f32, f32),
     pub push_sound: (f32, f32),
+    /// `activeLocationDependentEffects`: the location effects that are on.
+    pub active_effects: Vec<Value>,
 }
 
 impl Default for SulfurState {
@@ -209,6 +264,7 @@ impl Default for SulfurState {
             contact: Vec::new(),
             knockback: DEFAULT_KNOCKBACK,
             push_sound: DEFAULT_PUSH_SOUND,
+            active_effects: Vec::new(),
         }
     }
 }
@@ -230,11 +286,11 @@ impl Sim {
         [p[0], p[1] + (b[4] - b[1]), p[2]]
     }
 
-    /// `SulfurCube.equipItem`: a grown cube swallows one of `held`, spitting out the block it
+    /// `SulfurCube.equipItem`: a grown cube that is not primed swallows one of `held`, spitting out the block it
     /// had unless that is the same item; the new one drops for sure when it dies and keeps
     /// it from despawning. Returns whether it swallowed.
     pub(crate) fn sulfur_cube_equip_item(&mut self, i: usize, held: &Stack) -> bool {
-        if self.living(i).is_baby() {
+        if self.living(i).is_baby() || self.sulfur_is_primed(i) {
             return false;
         }
         if self.sulfur_has_body_item(i) {
@@ -263,12 +319,32 @@ impl Sim {
         self.mob_mut(i).persistent = true;
     }
 
+    /// Runs `effects`, each a `ConditionalEffect` of a location-based effect at level 1: one turns
+    /// on (and acts, each time) while its requirements hold, and off when they stop holding.
+    fn sulfur_location_effects(&mut self, i: usize, effects: &[Value]) {
+        for conditional in effects {
+            let effect = &conditional["effect"];
+            let active = self.cube(i).sulfur.active_effects.contains(effect);
+            let at = self.entities[i].pos;
+            let cx = Cx { level: 1, this: Some(i), origin: at, active: Some(active), ..Default::default() };
+            if conditional.get("requirements").is_none_or(|r| self.ench_test(r, &cx)) {
+                self.ench_location_on(effect, 1, &mut InUse::slot(i, Slot::Body), i, at, !active);
+                if !active {
+                    self.cube_mut(i).sulfur.active_effects.push(effect.clone());
+                }
+            } else if active {
+                self.ench_location_off(effect, 1, Slot::Body, i);
+                self.cube_mut(i).sulfur.active_effects.retain(|e| e != effect);
+            }
+        }
+    }
+
     /// `matchingArchetypes`: those whose items hold the block, in the registry's order.
     fn sulfur_archetypes(&self, stack: Option<&Stack>) -> Vec<Gifts> {
         let dumped = &self.p.data.sulfur_cube_archetypes;
         if !dumped.is_empty() {
             let holds = |v: &Value| stack.is_some_and(|st| v.get("items").is_some_and(|items| self.stack_is(st, items)));
-            return dumped.iter().filter(|(_, v)| holds(v)).map(|(_, v)| Gifts::read(v)).collect();
+            return dumped.iter().filter(|(_, v)| holds(v)).map(|(id, v)| Gifts::read(id, v)).collect();
         }
         let Some(item) = stack.and_then(|s| self.p.data.item(&s.item)) else { return Vec::new() };
         ARCHETYPES
@@ -556,7 +632,8 @@ impl MobKind for SulfurCube {
     /// `SulfurCube.shear` of a cube `readyForShearing` (with a body item): the block comes out
     /// at its top and it will not pick up another for 5 seconds.
     fn shear(&self, sim: &mut Sim, i: usize, _tool: Option<&Stack>) -> bool {
-        if !sim.sulfur_has_body_item(i) {
+        // `readyForShearing`.
+        if !sim.sulfur_has_body_item(i) || sim.sulfur_is_primed(i) {
             return false;
         }
         let at = sim.sulfur_passenger_offset(i);
@@ -751,9 +828,10 @@ impl MobKind for SulfurCube {
             let p = sim.entities[i].block_pos();
             sim.note(p, "the game data has no sulfur_cube_archetype item tags, so a sulfur cube's block gives it nothing; dump the data again");
         }
-        for a in sim.sulfur_archetypes(before) {
-            for (attr, m) in a.modifiers {
-                sim.living_mut(i).attributes.remove_modifier(&attr, &m.id);
+        let previous = sim.sulfur_archetypes(before);
+        for a in &previous {
+            for (attr, m) in &a.modifiers {
+                sim.living_mut(i).attributes.remove_modifier(attr, &m.id);
             }
         }
         let s = &mut sim.cube_mut(i).sulfur;
@@ -762,6 +840,7 @@ impl MobKind for SulfurCube {
         s.contact.clear();
         s.knockback = DEFAULT_KNOCKBACK;
         s.push_sound = DEFAULT_PUSH_SOUND;
+        let mut new_effects = Vec::new();
         for a in sim.sulfur_archetypes(now.as_ref()) {
             let s = &mut sim.cube_mut(i).sulfur;
             s.floats |= a.buoyant;
@@ -772,6 +851,21 @@ impl MobKind for SulfurCube {
             for (attr, m) in a.modifiers {
                 sim.living_mut(i).attributes.add_modifier(&attr, m);
             }
+            if !previous.iter().any(|p| p.id == a.id) {
+                new_effects.extend(a.location_effects);
+            }
+        }
+        for effect in std::mem::take(&mut sim.cube_mut(i).sulfur.active_effects) {
+            sim.ench_location_off(&effect, 1, Slot::Body, i);
+        }
+        sim.sulfur_location_effects(i, &new_effects);
+    }
+
+    /// `SulfurCube.onChangedBlock`: the location effects of its block's archetypes act.
+    fn changed_block(&self, sim: &mut Sim, i: usize) {
+        let block = sim.living(i).item(Slot::Body).cloned();
+        for a in sim.sulfur_archetypes(block.as_ref()) {
+            sim.sulfur_location_effects(i, &a.location_effects);
         }
     }
 

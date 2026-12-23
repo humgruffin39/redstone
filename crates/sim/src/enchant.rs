@@ -1930,7 +1930,7 @@ impl Sim {
     }
 
     /// `EnchantmentLocationBasedEffect.onChangedBlock`.
-    fn ench_location_on(
+    pub(crate) fn ench_location_on(
         &mut self,
         e: &Value,
         level: i32,
@@ -1956,7 +1956,7 @@ impl Sim {
     }
 
     /// `EnchantmentLocationBasedEffect.onDeactivated`: an attribute comes off.
-    fn ench_location_off(&mut self, e: &Value, level: i32, slot: Slot, i: usize) {
+    pub(crate) fn ench_location_off(&mut self, e: &Value, level: i32, slot: Slot, i: usize) {
         match e.get("type").and_then(Value::as_str).unwrap_or("") {
             "minecraft:attribute" => {
                 let (attr, m) = attribute_modifier(e, level, slot);

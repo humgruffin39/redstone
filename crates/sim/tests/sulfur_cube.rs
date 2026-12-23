@@ -478,7 +478,6 @@ fn dumped_archetypes_are_used_as_they_are() {
 /// block of each archetype just what the simulator's own table does. Data dumped before the
 /// registry was has nothing to compare.
 #[test]
-#[ignore = "26.4.1: the archetype cold is not copied"]
 fn the_games_archetypes_are_the_vanilla_ones() {
     let d = data();
     if d.sulfur_cube_archetypes.is_empty() {
@@ -489,7 +488,7 @@ fn the_games_archetypes_are_the_vanilla_ones() {
     let old = Arc::new(old);
     let names = [
         "regular", "bouncy", "slow_bouncy", "slow_flat", "fast_flat", "light", "fast_sliding", "slow_sliding", "sticky",
-        "high_resistance", "explosive", "hot",
+        "high_resistance", "explosive", "hot", "cold",
     ];
     assert_eq!(d.sulfur_cube_archetypes.len(), names.len());
     for name in names {
@@ -511,4 +510,69 @@ fn the_games_archetypes_are_the_vanilla_ones() {
         // The data's decimals may be a last bit off the constants they were written from.
         assert!(a.iter().zip(&b).all(|(a, b)| (a - b).abs() < 1e-15), "{name}: {a:?} {b:?}");
     }
+}
+
+/// The location effect of `cold`: a cube with blue ice on the ground turns the still water within
+/// 3 blocks to frosted ice when it takes the ice, and again at each block it comes to. The game's
+/// own archetypes and the simulator's do the same.
+#[test]
+fn a_cold_cube_freezes_the_water_round_it() {
+    let mut old = GameData::from_json(json()).unwrap();
+    old.sulfur_cube_archetypes.clear();
+    for data in [data(), Arc::new(old)] {
+        let mut t = T::with(data);
+        for x in -8..=8 {
+            for z in -8..=8 {
+                t.put((x, 0, z), "water");
+                t.put((x, -1, z), "stone");
+            }
+        }
+        for x in 0..=6 {
+            t.put((x, 0, 0), "stone");
+        }
+        let ice = |t: &T| {
+            let frosted = |&(x, z): &(i32, i32)| {
+                t.sim.data().block_of(t.sim.get(Pos::new(x, 0, z))).id == "minecraft:frosted_ice"
+            };
+            (-8..=8).flat_map(|x| (-8..=8).map(move |z| (x, z))).filter(frosted).collect::<Vec<_>>()
+        };
+        // Those whose middle is less than 3 from the cube's, but for the stone.
+        let round = |x: i32| {
+            let near = move |&(a, b): &(i32, i32)| (a - x).pow(2) + b * b < 9 && !(b == 0 && (0..=6).contains(&a));
+            (-8..=8).flat_map(|a| (-8..=8).map(move |b| (a, b))).filter(near).collect::<Vec<_>>()
+        };
+        let c = t.cube([0.5, 1.0, 0.5], "minecraft:white_wool");
+        t.sim.run(2);
+        assert_eq!(ice(&t), []);
+        let i = t.idx(c);
+        t.sim.mob_set_item_slot(i, Slot::Body, Some(stack("minecraft:blue_ice")));
+        t.sim.tick();
+        assert_eq!(ice(&t), round(0));
+        assert_eq!(t.state(c).active_effects.len(), 1);
+        t.sim.entities_mut_for_tests()[i].pos = [5.5, 1.0, 0.5];
+        t.sim.run(2);
+        assert!(round(5).iter().all(|p| ice(&t).contains(p)));
+        // Another block turns it off.
+        let i = t.idx(c);
+        t.sim.mob_set_item_slot(i, Slot::Body, Some(stack("minecraft:white_wool")));
+        t.sim.tick();
+        assert_eq!(t.state(c).active_effects.len(), 0);
+    }
+}
+
+/// `equipItem` and `readyForShearing`: a primed cube swallows nothing and gives nothing up.
+#[test]
+fn a_primed_cube_keeps_its_block() {
+    let mut t = T::new();
+    let c = t.cube([0.5, 1.0, 0.5], "minecraft:tnt");
+    let p = t.player([2.5, 1.0, 0.5], Some(stack("minecraft:flint_and_steel")));
+    assert!(t.sim.interact_mob(c, p, Slot::MainHand));
+    assert!(t.state(c).fuse > 0);
+    for item in ["minecraft:stone", "minecraft:shears"] {
+        t.sim.living_by_id_mut(p).unwrap().equipment[0] = Some(stack(item));
+        t.sim.interact_mob(c, p, Slot::MainHand);
+        let body = t.sim.living_by_id(c).unwrap().item(Slot::Body).map(|s| s.item.clone());
+        assert_eq!(body.as_deref(), Some("minecraft:tnt"), "{item}");
+    }
+    assert!(t.hand(p).unwrap().components.is_none());
 }

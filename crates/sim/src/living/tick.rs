@@ -376,9 +376,13 @@ impl Sim {
         i
     }
 
-    /// `onChangedBlock`: `EnchantmentHelper.runLocationChangedEffects`.
+    /// `onChangedBlock`: `EnchantmentHelper.runLocationChangedEffects`, then the type's own.
     pub(crate) fn location_changed(&mut self, i: usize) {
+        let uid = self.entities[i].uid;
         self.ench_location_changed(i);
+        if let Some(i) = self.index_of(uid).filter(|&i| self.is_mob(i)) {
+            self.mob_kind(i).changed_block(self, i);
+        }
     }
 
     /// `getMaxAirSupply`: 300, or the mob type's own.

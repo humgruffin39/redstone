@@ -147,6 +147,9 @@ pub struct MobState {
     pub target: Option<u64>,
     /// `ambientSoundTime`.
     pub ambient_sound_time: i32,
+    /// `overrideLookControl`: something turned the mob this tick, so its controls leave its
+    /// rotation alone.
+    pub override_look_control: bool,
     /// `persistenceRequired`.
     pub persistent: bool,
     /// `hasCustomName`; the name itself is not kept.
@@ -229,6 +232,7 @@ impl MobState {
             malus: [None; 27],
             target: None,
             ambient_sound_time: 0,
+            override_look_control: false,
             persistent: false,
             can_pick_up_loot: false,
             // `DropChances.DEFAULT`.
@@ -972,6 +976,9 @@ pub trait MobKind: Debug + Sync {
     /// What the type's `collectEquipmentChanges` does before `LivingEntity`'s, given the body
     /// item it last saw (a sulfur cube takes on the archetype of the block it swallowed).
     fn body_item_changed(&self, _sim: &mut Sim, _i: usize, _before: Option<&Stack>) {}
+
+    /// What the type's `onChangedBlock` does after `LivingEntity`'s.
+    fn changed_block(&self, _sim: &mut Sim, _i: usize) {}
 
     /// `maxUpStep`, for a type that overrides it; `None` for the `step_height` attribute.
     fn max_up_step(&self, _sim: &Sim, _i: usize) -> Option<f32> {
