@@ -7,18 +7,73 @@ pub use fastnbt::Value as Nbt;
 
 /// Reads NBT that may or may not be gzipped, as schematic files and the game write it.
 pub fn read(bytes: &[u8]) -> Result<Nbt> {
-    if bytes.starts_with(&[0x1f, 0x8b]) {
-        let mut raw = Vec::new();
+    let mut raw = Vec::new();
+    let bytes = if bytes.starts_with(&[0x1f, 0x8b]) {
         flate2::read::GzDecoder::new(bytes).read_to_end(&mut raw).context("bad gzip")?;
-        return fastnbt::from_bytes(&raw).context("bad NBT");
+        &raw
+    } else {
+        bytes
+    };
+    let mut value = fastnbt::from_bytes(bytes).context("bad NBT")?;
+    unwrap(&mut value);
+    Ok(value)
+}
+
+/// Whether this compound stands for the element of a list it holds under an empty name.
+fn is_wrapper(v: &Nbt) -> bool {
+    matches!(v, Nbt::Compound(m) if m.len() == 1 && m.contains_key(""))
+}
+
+/// Mirrors `ListTag.addAndUnwrap`, throughout.
+fn unwrap(v: &mut Nbt) {
+    match v {
+        Nbt::Compound(m) => m.values_mut().for_each(unwrap),
+        Nbt::List(items) => {
+            for item in items {
+                if is_wrapper(item)
+                    && let Nbt::Compound(m) = item
+                    && let Some(held) = m.remove("")
+                {
+                    *item = held;
+                }
+                unwrap(item);
+            }
+        }
+        _ => {}
     }
-    fastnbt::from_bytes(bytes).context("bad NBT")
+}
+
+/// Mirrors `ListTag.write`, throughout: a list in a file has elements of one type, so one of several
+/// types is written as compounds that hold them.
+fn wrap(v: &mut Nbt) {
+    match v {
+        Nbt::Compound(m) => m.values_mut().for_each(wrap),
+        Nbt::List(items) => {
+            items.iter_mut().for_each(wrap);
+            let mixed = items.windows(2).any(|w| std::mem::discriminant(&w[0]) != std::mem::discriminant(&w[1]));
+            if !mixed && !matches!(items.first(), Some(Nbt::Compound(_))) {
+                return;
+            }
+            for item in items.iter_mut().filter(|i| !matches!(i, Nbt::Compound(_)) || is_wrapper(i)) {
+                let held = std::mem::replace(item, Nbt::Byte(0));
+                *item = Nbt::Compound([(String::new(), held)].into());
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Writes NBT as it is, for `read` or the game.
+pub fn write(value: &Nbt) -> Result<Vec<u8>> {
+    let mut value = value.clone();
+    wrap(&mut value);
+    Ok(fastnbt::to_bytes(&value)?)
 }
 
 /// Writes gzipped NBT.
 pub fn write_gzip(value: &Nbt) -> Result<Vec<u8>> {
     use std::io::Write;
-    let raw = fastnbt::to_bytes(value)?;
+    let raw = write(value)?;
     let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     gz.write_all(&raw)?;
     Ok(gz.finish()?)
@@ -323,5 +378,20 @@ mod snbt_tests {
             assert!(positive, "{tag:?}");
         }
         assert_eq!([float(-1.5), double(f64::MIN_POSITIVE)], [Nbt::Float(-1.5), Nbt::Double(f64::MIN_POSITIVE)]);
+    }
+
+    /// The expectation follows `ListTag.write`: `wrapElement` puts an element under an empty name.
+    #[test]
+    fn a_list_of_several_types_is_written_in_compounds() {
+        let texts = from_snbt("{a:[\"null\",{text:\"2\"},{\"\":1}],b:[1,2],c:[[1],[\"x\",2b]]}").unwrap();
+        let bytes = write_gzip(&texts).unwrap();
+        let mut raw = Vec::new();
+        flate2::read::GzDecoder::new(&bytes[..]).read_to_end(&mut raw).unwrap();
+        let stored: Nbt = fastnbt::from_bytes(&raw).unwrap();
+        assert_eq!(
+            to_snbt(&stored),
+            "{a:[{\"\":\"null\"},{text:\"2\"},{\"\":{\"\":1}}],b:[1,2],c:[[1],[{\"\":\"x\"},{\"\":2b}]]}"
+        );
+        assert_eq!(read(&bytes).unwrap(), texts);
     }
 }

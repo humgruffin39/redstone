@@ -68,13 +68,13 @@ pub fn short(name: &str) -> String {
 /// NBT as the bench protocol carries it: base64 of uncompressed binary NBT.
 pub fn encode_nbt(tag: &rdk_core::nbt::Nbt) -> Result<String> {
     use base64::Engine;
-    Ok(base64::engine::general_purpose::STANDARD.encode(fastnbt::to_bytes(tag)?))
+    Ok(base64::engine::general_purpose::STANDARD.encode(rdk_core::nbt::write(tag)?))
 }
 
 pub fn decode_nbt(b64: &str) -> Result<rdk_core::nbt::Nbt> {
     use base64::Engine;
     let bytes = base64::engine::general_purpose::STANDARD.decode(b64)?;
-    Ok(fastnbt::from_bytes(&bytes)?)
+    rdk_core::nbt::read(&bytes)
 }
 
 /// The game data a profile's bench server dumped, as `rdk-real` caches it.
