@@ -449,10 +449,15 @@ impl Sim {
         true
     }
 
-    /// `LiquidBlock.shouldSpreadLiquid`: lava meeting water hardens instead.
+    /// `LiquidBlock.shouldSpreadLiquid`: lava meeting water hardens instead, and water beside blue
+    /// ice freezes to brittle ice.
     fn should_spread(&mut self, pos: Pos, s: StateId) -> bool {
         let Some(f) = self.fluid(s) else { return false };
-        if f.kind != FluidKind::Lava {
+        if f.kind == FluidKind::Water {
+            if Dir::HORIZONTAL.iter().any(|&d| self.is(self.get(pos.offset(d)), self.p.t.blue_ice)) {
+                self.set_block(pos, self.p.default_of(self.p.t.brittle_ice), flag::ALL);
+                return false;
+            }
             return true;
         }
         let soul_soil = self.p.info(self.get(pos.below())).id == "minecraft:soul_soil";
@@ -463,7 +468,7 @@ impl Sim {
                 self.set_block(pos, self.p.default_of(b), flag::ALL);
                 return false;
             }
-            if soul_soil && self.p.info(self.get(np)).id == "minecraft:blue_ice" {
+            if soul_soil && self.is(self.get(np), self.p.t.blue_ice) {
                 self.set_block(pos, self.p.default_of(self.p.t.basalt), flag::ALL);
                 return false;
             }

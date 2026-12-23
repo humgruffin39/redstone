@@ -262,6 +262,8 @@ pub struct Table {
     pub obsidian: u32,
     pub cobblestone: u32,
     pub basalt: u32,
+    pub blue_ice: u32,
+    pub brittle_ice: u32,
     pub bubble_column: u32,
 }
 
@@ -309,6 +311,8 @@ impl Table {
             obsidian: id("minecraft:obsidian"),
             cobblestone: id("minecraft:cobblestone"),
             basalt: id("minecraft:basalt"),
+            blue_ice: id("minecraft:blue_ice"),
+            brittle_ice: id("minecraft:brittle_ice"),
             bubble_column: id("minecraft:bubble_column"),
         }
     }
