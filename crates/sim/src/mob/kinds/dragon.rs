@@ -1110,13 +1110,12 @@ impl Sim {
             return false;
         }
         let mut damage = damage;
-        // `onHurt`: sitting, it takes nothing from arrows and wind charges, which catch fire.
-        if phase.is_sitting()
-            && let Some(d) = src.direct.and_then(|u| self.met(u))
-            && matches!(self.entities[d].kind, EntityKind::Arrow { .. } | EntityKind::WindCharge { .. })
-        {
-            // `igniteForSeconds(1.0F)`.
-            self.ignite(d, 20);
+        // `onHurt`: sitting, it takes nothing from arrows and what is thrown, which catch fire.
+        if phase.is_sitting() && src.is("minecraft:cannot_hurt_perching_ender_dragon") {
+            if let Some(d) = src.direct.and_then(|u| self.met(u)) {
+                // `igniteForSeconds(1.0F)`.
+                self.ignite(d, 20);
+            }
             damage = 0.0;
         }
         if part != HEAD && part != NECK {
@@ -1345,7 +1344,7 @@ impl Sim {
         if horizontal > 0.0 {
             ydd = (ydd / horizontal).clamp(-max as f64, max as f64);
         }
-        self.entities[i].vel[1] += ydd * 0.01;
+        self.entities[i].vel[1] += ydd * 0.1;
         let l = self.living_mut(i);
         l.y_rot = wrap_degrees(l.y_rot);
         let aim = normalize([t[0] - p[0], t[1] - p[1], t[2] - p[2]]);
@@ -1631,5 +1630,25 @@ impl MobKind for EnderDragon {
     /// it also attacks players in peaceful, which the plain check refuses.
     fn can_attack(&self, _sim: &Sim, _i: usize, _target: usize) -> bool {
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `EnderDragon.aiStep`: it climbs by a tenth of the slope to its target, which `flySpeed`
+    /// limits.
+    #[test]
+    fn a_dragon_climbs_by_a_tenth_of_the_slope() {
+        for (up, slope) in [(5.0, 0.25), (100.0, 0.6f32 as f64)] {
+            let mut sim = super::super::test_sim();
+            let uid = sim.summon_mob("minecraft:ender_dragon", [0.0, 100.0, 0.0], &Default::default()).unwrap();
+            sim.dragon_set_phase(uid, DragonPhase::HoldingPattern);
+            let i = sim.index_of(uid).unwrap();
+            sim.entities[i].vel = [0.0; 3];
+            sim.dragon_fly_toward(i, [0.0, 100.0 + up, 20.0]);
+            assert!((sim.entities[i].pos[1] - (100.0 + slope * 0.1)).abs() < 1e-9, "{}", sim.entities[i].pos[1]);
+        }
     }
 }

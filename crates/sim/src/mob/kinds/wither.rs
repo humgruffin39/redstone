@@ -409,7 +409,14 @@ impl MobKind for Wither {
         }
         if sim.wither_powered(i) {
             let direct = src.direct.and_then(|u| sim.met(u));
-            if direct.is_some_and(|d| matches!(sim.entities[d].kind, EntityKind::Arrow { .. } | EntityKind::WindCharge { .. })) {
+            if direct.is_some_and(|d| {
+                matches!(
+                    sim.entities[d].kind,
+                    EntityKind::Arrow { .. }
+                        | EntityKind::WindCharge { .. }
+                        | EntityKind::Thrown { what: crate::projectile::Throwable::IceBall, .. }
+                )
+            }) {
                 return false;
             }
         }
