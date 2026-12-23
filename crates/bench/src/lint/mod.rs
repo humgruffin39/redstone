@@ -14,7 +14,9 @@ mod press;
 mod rails;
 mod reach;
 mod reading;
-mod runs;
+pub(crate) mod runs;
+
+pub(crate) use runs::{LONGEST, QUIET};
 
 use crate::{Setup, World};
 use anyhow::{Result, bail};
@@ -76,6 +78,9 @@ pub struct Finding {
     pub check: String,
 }
 
+/// The most threads that run a design at a time.
+pub(crate) const THREADS: usize = 8;
+
 /// The most positions a finding lists.
 const SHOWN: usize = 6;
 
@@ -87,7 +92,7 @@ impl fmt::Display for Finding {
 }
 
 /// Positions as `[x,y,z]`, the way the tools take them.
-fn place(p: Pos) -> String {
+pub(crate) fn place(p: Pos) -> String {
     format!("[{},{},{}]", p.x, p.y, p.z)
 }
 
@@ -117,7 +122,7 @@ impl Default for Options {
 
 /// No time was left for a rule.
 #[derive(Debug)]
-struct Late;
+pub(crate) struct Late;
 
 impl fmt::Display for Late {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
@@ -128,23 +133,28 @@ impl fmt::Display for Late {
 impl std::error::Error for Late {}
 
 /// The design standing in the simulator, as pasted.
-struct Machine<'a> {
-    data: &'a Arc<GameData>,
-    design: &'a Volume,
-    world: World<'static>,
-    clock: Clock,
-    placed: bool,
+pub(crate) struct Machine<'a> {
+    pub(crate) data: &'a Arc<GameData>,
+    pub(crate) design: &'a Volume,
+    pub(crate) world: World<'static>,
+    pub(crate) clock: Clock,
+    pub(crate) placed: bool,
 }
 
 /// When to give up.
 #[derive(Clone)]
-struct Clock {
-    stop: Option<Arc<AtomicBool>>,
-    end: Instant,
+pub(crate) struct Clock {
+    pub(crate) stop: Option<Arc<AtomicBool>>,
+    pub(crate) end: Instant,
 }
 
 impl Clock {
-    fn go_on(&self) -> Result<()> {
+    /// One that lets a run take as long as it does.
+    pub(crate) fn long() -> Clock {
+        Clock { stop: None, end: Instant::now() + Duration::from_secs(86_400) }
+    }
+
+    pub(crate) fn go_on(&self) -> Result<()> {
         if self.stop.as_ref().is_some_and(|s| s.load(Ordering::Relaxed)) {
             bail!("stopped");
         }
@@ -156,17 +166,17 @@ impl Clock {
 const AROUND: i32 = 2;
 
 impl Machine<'_> {
-    fn kind(&self, s: StateId) -> Kind {
+    pub(crate) fn kind(&self, s: StateId) -> Kind {
         self.world.simulator().expect("a simulated world").kind(s)
     }
 
-    fn go_on(&self) -> Result<()> {
+    pub(crate) fn go_on(&self) -> Result<()> {
         self.clock.go_on()
     }
 }
 
 /// The design in a world of its own, as pasted.
-fn standing(data: &Arc<GameData>, design: &Volume) -> Result<World<'static>> {
+pub(crate) fn standing(data: &Arc<GameData>, design: &Volume) -> Result<World<'static>> {
     let (low, high) = (design.area.min, design.area.max);
     let mut setup = Setup::new((low.x, low.y, low.z), (high.x, high.y, high.z));
     setup.area = design.area.grow(AROUND);

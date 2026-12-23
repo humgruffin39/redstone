@@ -41,7 +41,7 @@ fn whole(groups: &[(i32, i32)]) -> Vec<i32> {
 /// After which ticks of those conditions the machine was left and did not end as in the plain run.
 fn tried(m: &Machine, against: &Against, all: &[Condition]) -> Result<Vec<u32>> {
     let next = AtomicUsize::new(0);
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(all.len());
+    let threads = super::THREADS.min(all.len());
     let (data, clock) = (m.data, &m.clock);
     let work = || -> Result<Vec<u32>> {
         let mut w = World::sim(data.clone(), 0, Vec::new());

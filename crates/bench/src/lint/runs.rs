@@ -3,15 +3,15 @@
 use super::Machine;
 use crate::{World, slots_of};
 use anyhow::Result;
-use rdk_core::data::StateId;
-use rdk_core::{Dir, Pos};
+use rdk_core::data::{GameData, StateId};
+use rdk_core::{Dir, Pos, Volume};
 use rdk_sim::Change;
 use rdk_sim::blocks::Kind;
 use std::collections::BTreeMap;
 
 /// How long a design gets to come to rest, and how long nothing may change until it counts as so.
 const SETTLE: u32 = 200;
-const QUIET: u32 = 60;
+pub const QUIET: u32 = 60;
 /// The longest run after an input.
 pub const LONGEST: u32 = 1200;
 /// Inputs used, and the most blocks and entities of a design that is run.
@@ -103,17 +103,23 @@ pub fn too_much(m: &Machine) -> Option<String> {
     })
 }
 
+/// Gives a design that was just pasted the time to come to rest.
+pub fn settle(data: &GameData, design: &Volume, w: &mut World) -> Result<()> {
+    let o = w.origin();
+    let sim = w.simulator_mut().expect("a simulated world");
+    // Pasted with power, a detector rail has no tick waiting to look for its cart, so it would keep
+    // the power for good. The cart that is there turns it on again.
+    for (p, s) in design.solid().filter(|(_, s)| s.short_name() == "detector_rail") {
+        sim.put(p + o, data.id_of(&s.clone().with("powered", "false"))?);
+    }
+    sim.run(SETTLE.into());
+    Ok(())
+}
+
 /// Nothing if the design never rests.
 pub fn runs(m: &Machine) -> Result<Option<Runs>> {
     let mut rest = m.world.fork().expect("a simulated world");
-    let o = rest.origin();
-    let sim = rest.simulator_mut().expect("a simulated world");
-    // Pasted with power, a detector rail has no tick waiting to look for its cart, so it would keep
-    // the power for good. The cart that is there turns it on again.
-    for (p, s) in m.design.solid().filter(|(_, s)| s.short_name() == "detector_rail") {
-        sim.put(p + o, m.data.id_of(&s.clone().with("powered", "false"))?);
-    }
-    sim.run(SETTLE.into());
+    settle(m.data, m.design, &mut rest)?;
     if until_quiet(m, &mut rest, QUIET + SETTLE)?.is_none() {
         return Ok(None);
     }

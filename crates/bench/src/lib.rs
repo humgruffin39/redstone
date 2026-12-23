@@ -9,6 +9,7 @@ pub mod cost;
 pub mod causes;
 pub mod diff;
 mod expect;
+pub mod format;
 pub mod lint;
 pub mod library;
 mod ops;
