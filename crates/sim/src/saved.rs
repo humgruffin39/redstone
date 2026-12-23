@@ -168,7 +168,15 @@ impl Sim {
         };
         m.extend(mode.map(|mode| ("mode".to_string(), Nbt::String(mode))));
         if let Some(Nbt::Compound(tag)) = &be.nbt {
-            m.extend(tag.iter().map(|(k, v)| (k.clone(), v.clone())));
+            // `getBooleanOr` reads any number, and `putBoolean` writes a byte.
+            m = tag.iter().fold(m, |mut m, (k, v)| {
+                let v = match m.get(k) {
+                    Some(Nbt::Byte(or)) => rdk_core::nbt::byte_value(v).map_or(Nbt::Byte(*or), |b| flag(b != 0)),
+                    _ => v.clone(),
+                };
+                m.insert(k.clone(), v);
+                m
+            });
         }
         if kind == "command_block" {
             // `BaseCommandBlock.save`: `LastExecution` only while it is updated and is not -1.

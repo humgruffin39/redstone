@@ -107,6 +107,16 @@ fn honeycomb_waxes_even_blank_signs_and_locks_both_sides() {
     }
 }
 
+/// `SignBlockEntity.saveAdditional` puts a boolean, whatever number `getBooleanOr` read.
+#[test]
+fn a_sign_saves_its_wax_as_a_boolean() {
+    for (given, saved) in [("256", 0), ("256d", 1), ("0.5d", 0), ("300.7f", 1), ("1b", 1), ("\"yes\"", 0)] {
+        let sim = world("oak_sign[rotation=0]", &format!("{{is_waxed:{given}}}"));
+        let data = sim.block_entity_data(HERE).unwrap();
+        assert_eq!(path(&data, &["is_waxed"]), Some(&Nbt::Byte(saved)), "{given}");
+    }
+}
+
 #[test]
 fn only_changed_text_or_wax_wakes_a_comparator_and_emits_frequency_eleven() {
     for (item, contents, changed) in [
