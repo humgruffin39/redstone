@@ -1,7 +1,7 @@
 //! Litematica's format: named regions, each a palette and tightly packed indices in a long array.
 
 use crate::{
-    DATA_VERSION, Schematic, compound, entity_parts, float, get, int, list, state_from_compound, state_to_compound, text, triple,
+    DATA_VERSION, Schematic, compound, entity_parts, fits, float, get, int, list, state_from_compound, state_to_compound, text, triple,
 };
 use anyhow::{Context, Result, bail};
 use fastnbt::LongArray;
@@ -55,6 +55,9 @@ fn region(r: &Nbt) -> Result<Region> {
     let pos = triple(get(r, "Position")).context("a region has no Position")?;
     let size = triple(get(r, "Size")).context("a region has no Size")?;
     // A negative size grows from the position toward lower coordinates.
+    if pos.iter().chain(&size).any(|n| n.unsigned_abs() > 1 << 29) {
+        bail!("a region is too large or too far away");
+    }
     let min: Vec<i32> = (0..3).map(|i| (pos[i] + if size[i] < 0 { size[i] + 1 } else { 0 }) as i32).collect();
     let abs: Vec<i32> = size.iter().map(|s| s.unsigned_abs() as i32).collect();
     if abs.contains(&0) {
@@ -64,6 +67,7 @@ fn region(r: &Nbt) -> Result<Region> {
         Pos::new(min[0], min[1], min[2]),
         Pos::new(min[0] + abs[0] - 1, min[1] + abs[1] - 1, min[2] + abs[2] - 1),
     );
+    fits(area)?;
     let palette = list(get(r, "BlockStatePalette")).iter().map(state_from_compound).collect::<Result<Vec<_>>>()?;
     if palette.is_empty() {
         bail!("a region has an empty palette");
@@ -125,6 +129,7 @@ pub fn read(root: &Nbt) -> Result<Schematic> {
         lo = Pos::new(lo.x.min(p.area.min.x), lo.y.min(p.area.min.y), lo.z.min(p.area.min.z));
         hi = Pos::new(hi.x.max(p.area.max.x), hi.y.max(p.area.max.y), hi.z.max(p.area.max.z));
     }
+    fits(Area::new(lo, hi))?;
     let mut v = Volume::new(Area::new(Pos::new(0, 0, 0), hi - lo));
     for p in parts {
         for (i, at) in p.area.iter().enumerate() {

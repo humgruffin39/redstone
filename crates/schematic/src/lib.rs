@@ -17,7 +17,7 @@ pub mod view;
 
 use anyhow::{Context, Result, bail};
 use rdk_core::nbt::{self, Nbt};
-use rdk_core::{BlockState, Entity, Pos, Volume};
+use rdk_core::{Area, BlockState, Entity, Pos, Volume};
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -42,6 +42,16 @@ impl Format {
             "nbt" => Some(Format::Structure),
             "schematic" => Some(Format::Legacy),
             _ => None,
+        }
+    }
+
+    /// The extension its files have.
+    pub fn extension(self) -> &'static str {
+        match self {
+            Format::Litematic => "litematic",
+            Format::Sponge => "schem",
+            Format::Structure => "nbt",
+            Format::Legacy => "schematic",
         }
     }
 }
@@ -77,6 +87,26 @@ pub fn read(path: &Path) -> Result<Schematic> {
         s.name = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     }
     Ok(s)
+}
+
+/// The most blocks, air too, a file may span. A damaged one would ask for more memory than there is.
+const MOST_BLOCKS: usize = 200_000_000;
+
+/// Refuses a span no build comes near, before memory is taken for it.
+pub(crate) fn fits(area: Area) -> Result<()> {
+    let sides = [(area.min.x, area.max.x), (area.min.y, area.max.y), (area.min.z, area.max.z)];
+    let all = sides.iter().try_fold(1usize, |n, (a, b)| {
+        n.checked_mul(usize::try_from(i64::from(*b) - i64::from(*a) + 1).ok()?).filter(|n| *n <= MOST_BLOCKS)
+    });
+    if all.is_none() {
+        bail!("it spans more than {MOST_BLOCKS} blocks");
+    }
+    Ok(())
+}
+
+/// The format of a file's contents, whatever its name says.
+pub fn format_of(bytes: &[u8]) -> Option<Format> {
+    detect(&nbt::read(bytes).ok()?)
 }
 
 fn detect(root: &Nbt) -> Option<Format> {
@@ -226,7 +256,6 @@ pub const DATA_VERSION: i32 = 5023;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rdk_core::Area;
 
     fn sample() -> Schematic {
         let mut v = Volume::new(Area::new(Pos::new(0, 0, 0), Pos::new(4, 2, 3)));
@@ -295,5 +324,40 @@ mod tests {
         std::fs::write(&world, b"PK\x03\x04 and the rest of a saved world").unwrap();
         assert!(read(&world).unwrap_err().to_string().contains("is a zip archive"));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Taking the memory first would end the whole program.
+    #[test]
+    fn a_file_that_claims_to_be_huge_is_refused() {
+        let ints = |v: [i32; 3]| Nbt::List(v.map(Nbt::Int).to_vec());
+        let air = || compound(vec![("Name", Nbt::String("minecraft:air".into()))]);
+        let side = 2_000_000;
+        let structure = compound(vec![("size", ints([side; 3])), ("palette", Nbt::List(vec![air()]))]);
+        let sponge = compound(vec![
+            ("Width", Nbt::Short(-1)),
+            ("Height", Nbt::Short(-1)),
+            ("Length", Nbt::Short(-1)),
+            ("Palette", compound(vec![("minecraft:air", Nbt::Int(0))])),
+            ("BlockData", Nbt::ByteArray(fastnbt::ByteArray::new(vec![0]))),
+        ]);
+        let corner = |v: [i32; 3]| compound(vec![("x", Nbt::Int(v[0])), ("y", Nbt::Int(v[1])), ("z", Nbt::Int(v[2]))]);
+        let region = |at: i32, size: i32| {
+            compound(vec![
+                ("Position", corner([at, 0, at])),
+                ("Size", corner([size; 3])),
+                ("BlockStatePalette", Nbt::List(vec![air()])),
+                ("BlockStates", Nbt::LongArray(fastnbt::LongArray::new(vec![0]))),
+            ])
+        };
+        let far = compound(vec![("a", region(0, 1)), ("b", region(100_000, 1))]);
+        let large = compound(vec![("a", region(0, side))]);
+        for (what, e) in [
+            ("structure", structure::read(&structure).unwrap_err()),
+            ("sponge", sponge::read(&sponge).unwrap_err()),
+            ("regions far apart", litematic::read(&compound(vec![("Regions", far)])).unwrap_err()),
+            ("one large region", litematic::read(&compound(vec![("Regions", large)])).unwrap_err()),
+        ] {
+            assert!(format!("{e:#}").contains("it spans more than"), "{what}: {e:#}");
+        }
     }
 }

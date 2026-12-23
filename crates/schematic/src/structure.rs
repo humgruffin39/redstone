@@ -2,7 +2,7 @@
 //! blocks that are not structure void.
 
 use crate::{
-    DATA_VERSION, Schematic, compound, entity_parts, float, get, int, list, state_from_compound, state_to_compound, text, triple,
+    DATA_VERSION, Schematic, compound, entity_parts, fits, float, get, int, list, state_from_compound, state_to_compound, text, triple,
 };
 use anyhow::{Context, Result, bail};
 use rdk_core::nbt::Nbt;
@@ -16,6 +16,9 @@ pub fn read(root: &Nbt) -> Result<Schematic> {
     let [x, y, z] = triple(get(root, "size")).context("no size")?;
     if x <= 0 || y <= 0 || z <= 0 {
         bail!("an empty structure");
+    }
+    if [x, y, z].iter().any(|n| *n > 1 << 29) {
+        bail!("a structure of {x} {y} {z} blocks is too large");
     }
     let palette_tag = match get(root, "palette") {
         Some(p) => list(Some(p)),
@@ -37,6 +40,7 @@ pub fn read(root: &Nbt) -> Result<Schematic> {
         area.min = Pos::new(area.min.x.min(p.x), area.min.y.min(p.y), area.min.z.min(p.z));
         area.max = Pos::new(area.max.x.max(p.x), area.max.y.max(p.y), area.max.z.max(p.z));
     }
+    fits(area)?;
     let mut v = Volume::new(area);
     for b in list(get(root, "blocks")) {
         let p = pos(b)?;
