@@ -634,7 +634,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
- "fastnbt",
  "flate2",
  "rdk-core",
  "rdk-real",
