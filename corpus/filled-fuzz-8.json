@@ -1,6 +1,7 @@
 {
   "name": "filled fuzz 8",
   "profile": "josanism",
+  "drift": "recorded before 26.4.1, whose LecternBlockEntity.getPageInRange opens a book without pages at page 0, not -1",
   "setup": [
     [2,2,3,"lectern[facing=west,has_book=true,powered=false]"]
   ],
