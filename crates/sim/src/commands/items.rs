@@ -333,6 +333,9 @@ impl Sim {
         if max > 1 && self.stack_components(&st).iter().any(|(k, _)| k == "minecraft:max_damage") {
             return Err(CommandError::failed("arguments.item.malformed: Item cannot be both damageable and stackable"));
         }
+        if let Some(why) = self.overfull(&st) {
+            return Err(CommandError::failed(format!("arguments.item.malformed: {why}")));
+        }
         if self.is_broken(&st) {
             let (damage, most) = (self.damage_value(&st), self.max_damage(&st));
             let why = format!("Item stack damage {damage} was equal to or greater than maximum: {most}");

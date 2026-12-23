@@ -249,7 +249,28 @@ impl Sim {
 
     /// `ItemStack.validateStrict` of a stack from a template: no more than fit and not broken.
     pub(crate) fn sound_stack(&self, st: &Stack) -> bool {
-        st.count <= st.max && (st.max == 1 || self.max_damage(st) == 0) && !self.is_broken(st)
+        let stacks = st.max == 1 || self.max_damage(st) == 0;
+        st.count <= st.max && stacks && !self.is_broken(st) && self.overfull(st).is_none()
+    }
+
+    /// `ItemStack.validateContainedItemSizes` of what the stack holds, and whether a bundle's weight
+    /// can be told: what is wrong.
+    pub(crate) fn overfull(&self, st: &Stack) -> Option<String> {
+        for key in ["minecraft:container", "minecraft:bundle_contents", "minecraft:charged_projectiles"] {
+            let Some(Nbt::List(held)) = component(st, key) else { continue };
+            let item = |v: &Nbt| match v {
+                Nbt::Compound(m) if short(key) == "container" => self.stack_from_nbt(m.get("item")?),
+                v => self.stack_from_nbt(v),
+            };
+            let held: Vec<Stack> = held.iter().filter_map(item).collect();
+            if let Some(s) = held.iter().find(|s| s.count > s.max) {
+                return Some(format!("Item stack with count of {} was larger than maximum: {}", s.count, s.max));
+            }
+            if short(key) == "bundle_contents" && self.bundle_weight(&held).is_none() {
+                return Some("Excessive total bundle weight".to_string());
+            }
+        }
+        None
     }
 
     /// `ItemStackTemplate.create` of a stack kept inside another; nothing for one that is not

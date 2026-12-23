@@ -104,10 +104,11 @@ fn items_take_components() {
     // A value that is not checked is told.
     ok(&mut s, "give @p barrel[container=[{slot:0,item:{id:stone,count:64}}]]");
     assert_eq!(told(&s), 0);
-    ok(&mut s, "give @p barrel[container=[{slot:0,item:{id:stone,count:65}}]]");
-    assert_eq!(told(&s), 1);
     ok(&mut s, "give @p stone[lore=['a']]");
-    assert_eq!(told(&s), 2);
+    assert_eq!(told(&s), 1);
+    // `ItemStack.validateContainedItemSizes`.
+    let many = "arguments.item.malformed: Item stack with count of 65 was larger than maximum: 64";
+    assert_eq!(run(&mut s, "give @p barrel[container=[{slot:0,item:{id:stone,count:65}}]]"), failed(many));
 
     let overstacked = "arguments.item.overstacked: minecraft:diamond_sword 1";
     assert_eq!(run(&mut s, "item replace entity @p weapon with diamond_sword 2"), failed(overstacked));
@@ -119,6 +120,9 @@ fn items_take_components() {
     };
     assert_eq!(run(&mut s, "give @p diamond_sword[damage=1561]"), worn(1561, 1561));
     assert_eq!(run(&mut s, "give @p diamond_sword[max_damage=5,damage=9]"), worn(5, 5));
+    let eggs = "give @p shulker_box[container=[{slot:0,item:{id:egg,count:17}}]]";
+    let many = "arguments.item.malformed: Item stack with count of 17 was larger than maximum: 16";
+    assert_eq!(run(&mut s, eggs), failed(many));
     ok(&mut s, "give @p diamond_sword[damage=1560]");
     ok(&mut s, "give @p diamond_sword[damage=1561,unbreakable={}]");
     for (item, message) in [
@@ -338,6 +342,15 @@ fn slot_sources_reach_into_items() {
     assert_eq!(result(&mut s, &format!("execute if items block 2 1 0 {boxed} dirt")), 6);
     assert_eq!(result(&mut s, &format!("item modify block 2 1 0 {boxed} {{type:set_count,count:9}}")), 3);
     assert_eq!(result(&mut s, &format!("execute if items block 2 1 0 {boxed} dirt")), 27);
+    // `ItemStackTemplate.create` gives nothing for a worn-out tool or for more than fit.
+    let axe = "{slot:0,item:{id:iron_axe,components:{damage:250}}},{slot:1,item:{id:iron_axe,components:{damage:249}}}";
+    let eggs = "{slot:2,item:{id:egg,count:17}}";
+    let both = "{slot:3,item:{id:stone,components:{max_damage:5}}}";
+    let boxed_eggs = format!("{{slot:4,item:{{id:shulker_box,components:{{container:[{eggs}]}}}}}}");
+    let holds = format!("components:{{container:[{axe},{eggs},{both},{boxed_eggs}]}}");
+    ok(&mut s, &format!("data merge block 3 1 0 {{Items:[{{Slot:0b,id:shulker_box,{holds}}}]}}"));
+    assert_eq!(result(&mut s, &format!("execute if slots block 3 1 0 {boxed}")), 5);
+    assert_eq!(result(&mut s, &format!("execute if items block 3 1 0 {boxed} *")), 1);
     // `fill` goes on to 256 slots, and `override` with nothing.
     assert_eq!(result(&mut s, &format!("item fill block 2 1 0 {boxed} with stone")), 256);
     assert_eq!(result(&mut s, &format!("item override block 2 1 0 {boxed} with dirt")), 256);
