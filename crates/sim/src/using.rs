@@ -410,15 +410,9 @@ impl Sim {
         let Some(record) = self.be_tag(pos, "RecordItem").and_then(|r| self.stack_from_nbt(&r)) else { return true };
         let block = self.block(s);
         self.jukebox_set_item(pos, None);
-        let at = self.offset_random_xz(pos);
-        let i = self.spawn_stack(at, &record.item, record.count);
-        if let EntityKind::Item { stack, .. } = &mut self.entities[i].kind {
-            *stack = record;
-        }
-        self.chance(pos, "the record pops out at a place drawn by chance");
-        // `onSongChanged`.
-        self.update_neighbors_at(pos, block);
-        self.block_entity_changed(pos);
+        let at = self.jukebox_exit(pos);
+        self.spawn_item(at, record, 10);
+        self.jukebox_song_changed(pos, block);
         true
     }
 
@@ -430,7 +424,7 @@ impl Sim {
     }
 
     /// `Vec3.atLowerCornerWithOffset(pos, 0.5, 1.01, 0.5).offsetRandomXZ(random, 0.7F)`.
-    fn offset_random_xz(&mut self, pos: Pos) -> [f64; 3] {
+    pub(crate) fn offset_random_xz(&mut self, pos: Pos) -> [f64; 3] {
         let x = (self.random.next_float() - 0.5) * 0.7f32;
         let z = (self.random.next_float() - 0.5) * 0.7f32;
         [pos.x as f64 + 0.5 + x as f64, pos.y as f64 + 1.01, pos.z as f64 + 0.5 + z as f64]

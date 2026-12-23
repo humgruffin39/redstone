@@ -60,6 +60,7 @@ pub(crate) const PLACEMENT_CLASSES: &[&str] = &[
     "HugeMushroomBlock",
     "InfestedRotatedPillarBlock",
     "JigsawBlock",
+    "JukeboxBlock",
     "KelpBlock",
     "LadderBlock",
     "LanternBlock",
@@ -453,6 +454,7 @@ impl Sim {
             }
             // Its tick when no water is beside it is scheduled when it is placed; see `placed_notes`.
             "CoralBlock" => base,
+            "JukeboxBlock" => self.jukebox_playlist_state(base, pos),
             "CreakingHeartBlock" => {
                 let axis = ctx.face().axis();
                 let s = self.with_prop(base, "axis", axis_name(axis));

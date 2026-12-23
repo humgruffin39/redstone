@@ -52,6 +52,7 @@ impl Sim {
                 Some(n) => _ = m.insert("ticks_since_song_started".into(), Nbt::Long(n)),
                 None => _ = m.remove("ticks_since_song_started"),
             }
+            settle_int(m, "playlist_position");
         }
         if info.is_a("DecoratedPotBlock") || info.is_a("BrushableBlock") {
             self.settle_stack_tag(m, "item");

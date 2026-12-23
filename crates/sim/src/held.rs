@@ -645,7 +645,7 @@ impl Sim {
         if self.p.data.get(s, "has_record") == Some("true") {
             return ItemUse::TryEmptyHand;
         }
-        let Some(h) = held.filter(|h| self.p.data.jukebox_songs.iter().any(|(i, ..)| *i == h.item)) else {
+        let Some(h) = held.filter(|h| self.stack_component(h, "minecraft:jukebox_playable").is_some()) else {
             return ItemUse::TryEmptyHand;
         };
         if self.bes.get(pos).is_some() {

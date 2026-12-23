@@ -268,7 +268,7 @@ impl Sim {
             "WallHangingSignBlock" => {
                 if dir.axis() == facing().clockwise().axis() && !survives(self)? { air } else { s }
             }
-            "CreakingHeartBlock" | "BrushableBlock" | "BeehiveBlock" => self.be_class_update_shape(s, pos, dir, ns)?,
+            "CreakingHeartBlock" | "BrushableBlock" | "BeehiveBlock" | "JukeboxBlock" => self.be_class_update_shape(s, pos, dir, ns)?,
             "SugarCaneBlock" => {
                 if !survives(self)? {
                     self.schedule(pos, self.block(s), 1, priority::NORMAL);

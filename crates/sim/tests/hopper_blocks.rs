@@ -3,7 +3,7 @@
 
 use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt};
-use rdk_core::{BlockState, Pos};
+use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::{Rules, Sim};
 use std::sync::{Arc, OnceLock};
 
@@ -314,4 +314,95 @@ fn a_double_chest_is_summed_slot_by_slot() {
     sim.block_entity_changed(AT);
     sim.run(4);
     assert_eq!(power(&sim), "8");
+}
+
+fn place(sim: &mut Sim, pos: Pos, block: &str) {
+    let s = sim.data().id_of(&BlockState::parse(block).unwrap()).unwrap();
+    sim.place(pos, s).expect("placeable");
+}
+
+/// The record in a jukebox and the slot its playlist is at.
+fn playing(sim: &Sim) -> (Option<String>, Option<Nbt>) {
+    let record = match tag(sim, AT, "RecordItem") {
+        Some(Nbt::Compound(m)) => match &m["id"] {
+            Nbt::String(id) => Some(id.trim_start_matches("minecraft:music_disc_").to_string()),
+            _ => None,
+        },
+        _ => None,
+    };
+    (record, tag(sim, AT, "playlist_position"))
+}
+
+const CHEST: &str = "chest[facing=north,type=single,waterlogged=false]";
+/// A tick before `cat` (3700 ticks) and `13` (3560) are over, which is 20 ticks after their length.
+const CAT_ENDS: &str = "{RecordItem:{id:\"minecraft:music_disc_cat\",count:1},ticks_since_song_started:3720L}";
+
+/// `JukeboxBlock.updateShape`, `JukeboxBlockEntity.tickWithoutRecord` and `tryToAdvancePlaylist`:
+/// under a chest a jukebox takes the next record after the last slot, and gives the one it had for
+/// it. It plays again before its neighbours hear, so its signal stays.
+#[test]
+fn a_jukebox_under_a_chest_plays_its_records_in_turn() {
+    let mut sim = sim();
+    place(&mut sim, AT, "jukebox");
+    place(&mut sim, Pos::new(AT.x - 1, AT.y, AT.z), "redstone_lamp");
+    place(&mut sim, ABOVE, CHEST);
+    assert_eq!(prop(&sim, AT, "playlist_mode"), "true");
+    load(
+        &mut sim,
+        ABOVE,
+        "{Items:[{Slot:1b,id:\"minecraft:stone\",count:1},{Slot:2b,id:\"minecraft:music_disc_cat\",count:1},\
+         {Slot:5b,id:\"minecraft:music_disc_13\",count:1}]}",
+    );
+    sim.run(2);
+    assert_eq!(playing(&sim), (Some("cat".into()), Some(Nbt::Int(2))));
+    assert_eq!(prop(&sim, AT, "has_record"), "true");
+    assert_eq!((held(&sim, ABOVE, "music_disc_cat"), held(&sim, ABOVE, "music_disc_13")), (0, 1));
+    let lamp = Pos::new(AT.x - 1, AT.y, AT.z);
+    assert_eq!(prop(&sim, lamp, "lit"), "true");
+    // Over: the next is in slot 5, and `cat` goes there.
+    let ends = CAT_ENDS.replace('}', "").replace("count:1", "count:1}") + ",playlist_position:2}";
+    load(&mut sim, AT, &ends);
+    for _ in 0..8 {
+        sim.run(1);
+        assert_eq!(prop(&sim, lamp, "lit"), "true");
+    }
+    assert_eq!(playing(&sim), (Some("13".into()), Some(Nbt::Int(5))));
+    assert_eq!((held(&sim, ABOVE, "music_disc_cat"), held(&sim, ABOVE, "music_disc_13")), (1, 0));
+    // Without the chest it is a plain jukebox again.
+    sim.mine(ABOVE);
+    assert_eq!(prop(&sim, AT, "playlist_mode"), "false");
+}
+
+/// `tryToAdvancePlaylist` with no record in the chest: the jukebox plays its own again.
+#[test]
+fn a_jukebox_under_an_empty_chest_plays_its_record_again() {
+    for (above, ticks) in [(CHEST, true), ("barrel", false), ("chest[facing=north,type=left,waterlogged=false]", false)] {
+        let mut sim = sim();
+        place(&mut sim, AT, "jukebox[has_record=true]");
+        put(&mut sim, ABOVE, above);
+        put(&mut sim, Pos::new(AT.x + 1, AT.y, AT.z), "stone");
+        sim.mine(Pos::new(AT.x + 1, AT.y, AT.z));
+        assert_eq!(prop(&sim, AT, "playlist_mode"), ticks.to_string(), "{above}");
+        load(&mut sim, AT, CAT_ENDS);
+        sim.run(5);
+        assert_eq!(playing(&sim).0.as_deref(), Some("cat"));
+        assert_eq!(tag(&sim, AT, "ticks_since_song_started").is_some(), ticks, "{above}");
+    }
+}
+
+/// `JukeboxBlockEntity.popOutTheItem` in playlist mode: the record comes out past the chest's lid,
+/// at no chance spot, and the next one goes in.
+#[test]
+fn a_playlist_throws_its_record_out_over_the_chest() {
+    let mut sim = sim();
+    place(&mut sim, AT, "jukebox[has_record=true]");
+    place(&mut sim, ABOVE, CHEST);
+    load(&mut sim, ABOVE, "{Items:[{Slot:0b,id:\"minecraft:music_disc_13\",count:1}]}");
+    load(&mut sim, AT, "{RecordItem:{id:\"minecraft:music_disc_cat\",count:1}}");
+    assert!(sim.use_block(AT, Dir::North));
+    let e = &sim.entities()[0];
+    assert_eq!(e.pos, [AT.x as f64 + 0.5, AT.y as f64 + 2.2f32 as f64, AT.z as f64 + 0.5]);
+    assert_eq!(playing(&sim).0, None);
+    sim.run(1);
+    assert_eq!(playing(&sim).0.as_deref(), Some("13"));
 }

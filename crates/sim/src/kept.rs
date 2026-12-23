@@ -129,7 +129,7 @@ impl Sim {
             Kept::Books => self.is_shelf_book(st) && room(k.max_stack()),
             Kept::Shelf => room(k.max_stack()),
             Kept::Record => {
-                self.p.data.jukebox_songs.iter().any(|(i, ..)| *i == st.item) && self.kept_item(pos, k, slot).is_none()
+                self.stack_component(st, "minecraft:jukebox_playable").is_some() && self.kept_item(pos, k, slot).is_none()
             }
             Kept::Pot => true,
         }
@@ -161,8 +161,10 @@ impl Sim {
         let has = if st.is_some() { "true" } else { "false" };
         let s = self.p.data.with(self.get(pos), "has_record", has);
         self.set_block(pos, s, flag::CLIENTS);
-        self.game_event_at(GameEvent::BlockChange, pos, Context::state(s));
-        if st.is_some_and(|r| self.p.data.jukebox_songs.iter().any(|(i, ..)| *i == r.item)) {
+        if st.is_none() || !self.jukebox_playlist(pos) {
+            self.game_event_at(GameEvent::BlockChange, pos, Context::state(s));
+        }
+        if st.is_some_and(|r| self.record_song(r).is_some()) {
             // `JukeboxSongPlayer.play`.
             self.set_be_tag(pos, "ticks_since_song_started", Some(Nbt::Long(0)));
         } else if self.be_tag(pos, "ticks_since_song_started").is_some() {
@@ -172,8 +174,6 @@ impl Sim {
         } else {
             return;
         }
-        // `onSongChanged`.
-        self.update_neighbors_at(pos, self.block(s));
-        self.block_entity_changed(pos);
+        self.jukebox_song_changed(pos, self.block(s));
     }
 }

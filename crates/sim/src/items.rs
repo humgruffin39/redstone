@@ -74,6 +74,19 @@ const HOPPER_SIZE: usize = 5;
 const MOVE_ITEM_SPEED: i32 = 8;
 
 impl Sim {
+    /// `ItemStack.get` of any component: the stack's own value, or else all its item has of itself.
+    pub(crate) fn stack_component(&self, st: &Stack, key: &str) -> Option<serde_json::Value> {
+        if st.components.is_some() {
+            if let Some(own) = crate::loot::component(st, key) {
+                return serde_json::to_value(own).ok();
+            }
+            if crate::living::component_removed(st, key) {
+                return None;
+            }
+        }
+        self.p.data.item(&st.item)?.own_components.as_ref()?.get(key).cloned()
+    }
+
     fn inv(&self, pos: Pos) -> Option<&Inventory> {
         match self.bes.get(pos).map(|b| &b.data) {
             Some(Data::Container(inv)) => Some(inv),

@@ -319,7 +319,11 @@ const COPIED: &[(&str, &str)] = &[
     ("PotentSulfurBlock", "onPlace triggerEvent updateShape"),
     // block entity blocks
     ("BaseEntityBlock", "triggerEvent"),
-    ("JukeboxBlock", "affectNeighborsAfterRemoval getAnalogOutputSignal hasAnalogOutputSignal isSignalSource ownSignal"),
+    (
+        "JukeboxBlock",
+        "affectNeighborsAfterRemoval getAnalogOutputSignal hasAnalogOutputSignal isSignalSource neighborChanged ownSignal \
+         updateShape",
+    ),
     ("LightningRodBlock", "affectNeighborsAfterRemoval onPlace tick"),
     ("SpongeBlock", "neighborChanged onPlace"),
     ("WetSpongeBlock", "onPlace"),
@@ -420,7 +424,7 @@ const COPIED: &[(&str, &str)] = &[
     ("HugeMushroomBlock", "getStateForPlacement"),
     ("InfestedRotatedPillarBlock", "getStateForPlacement"),
     ("JigsawBlock", "getStateForPlacement"),
-    ("JukeboxBlock", "setPlacedBy useWithoutItem"),
+    ("JukeboxBlock", "getStateForPlacement setPlacedBy useWithoutItem"),
     ("KelpBlock", "getStateForPlacement"),
     ("LadderBlock", "getStateForPlacement"),
     ("LanternBlock", "getStateForPlacement"),

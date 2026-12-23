@@ -6,9 +6,11 @@
 
 use crate::Sim;
 use crate::blocks::P;
+use crate::kept::Kept;
 use crate::level::flag;
 use crate::ticks::priority;
 use crate::vibration::{Context, GameEvent};
+use crate::world::{Data, Stack};
 use rdk_core::data::StateId;
 use rdk_core::nbt::Nbt;
 use rdk_core::{Dir, Pos};
@@ -100,6 +102,13 @@ impl Sim {
             Some("CommandBlock") => self.command_neighbor_changed(s, pos),
             Some("TestBlock") => self.test_neighbor_changed(pos),
             Some("StructureBlock") => self.structure_neighbor_changed(pos),
+            // `JukeboxBlock.neighborChanged`.
+            Some("JukeboxBlock") => {
+                let updated = self.jukebox_playlist_state(s, pos);
+                if updated != s {
+                    self.set_block(pos, updated, flag::CLIENTS);
+                }
+            }
             _ => return false,
         }
         true
@@ -152,6 +161,7 @@ impl Sim {
             "BrushableBlock" => self.schedule(pos, self.block(s), BRUSH_DELAY, priority::NORMAL),
             "BeehiveBlock" => self.beehive_shape(s, pos, dir),
             "CopperChestBlock" => return Some(self.copper_chest_shape(s, dir, ns)),
+            "JukeboxBlock" => return Some(self.jukebox_playlist_state(s, pos)),
             _ => return None,
         }
         Some(s)
@@ -301,20 +311,92 @@ impl Sim {
 
     /// `JukeboxSong.fromStack` of the record in the jukebox: its length in ticks and comparator output.
     fn jukebox_song(&self, pos: Pos) -> Option<(u32, u8)> {
-        let Some(rdk_core::nbt::Nbt::Compound(m)) = self.bes.get(pos).and_then(|b| b.nbt.as_ref()) else { return None };
-        self.record_song(m.get("RecordItem")?)
+        self.kept_item(pos, Kept::Record, 0).and_then(|st| self.record_song(&st))
     }
 
-    fn record_song(&self, record: &rdk_core::nbt::Nbt) -> Option<(u32, u8)> {
-        let record = self.stack_from_nbt(record)?;
-        self.p.data.jukebox_songs.iter().find(|(i, ..)| *i == record.item).map(|&(_, len, out)| (len, out))
+    /// `JukeboxSong.fromStack`: the song the stack's `jukebox_playable` names. The data lists the
+    /// songs by the record that plays each, `music_disc_<song>`.
+    pub(crate) fn record_song(&self, record: &Stack) -> Option<(u32, u8)> {
+        let own = self.stack_component(record, "minecraft:jukebox_playable")?;
+        let song = own.as_str()?.trim_start_matches("minecraft:");
+        let songs = &self.p.data.jukebox_songs;
+        songs.iter().find(|(i, ..)| i.strip_prefix("minecraft:music_disc_") == Some(song)).map(|&(_, len, out)| (len, out))
+    }
+
+    /// `JukeboxBlockEntity.isInPlaylistMode`: a chest above that is not half of a pair.
+    pub(crate) fn jukebox_playlist(&self, pos: Pos) -> bool {
+        let above = self.get(pos.above());
+        self.p.info(above).has_tag("minecraft:jukebox_containers")
+            && matches!(self.bes.get(pos.above()).map(|b| &b.data), Some(Data::Container(_)))
+            && self.p.data.get(above, "type").is_none_or(|t| t == "single")
+    }
+
+    /// `JukeboxBlock.withUpdatedPlaylistMode`.
+    pub(crate) fn jukebox_playlist_state(&self, s: StateId, pos: Pos) -> StateId {
+        self.p.data.with(s, "playlist_mode", if self.jukebox_playlist(pos) { "true" } else { "false" })
+    }
+
+    /// `JukeboxBlockEntity.tryToAdvancePlaylist`: the next record of the container above, looked for
+    /// from the slot after the last one, changes places with the one in the jukebox. With none there,
+    /// the jukebox plays its own once more, if `replay`.
+    fn jukebox_advance(&mut self, pos: Pos, replay: bool) {
+        let Some(c) = self.block_container(pos.above()) else { return };
+        // `getItem` draws a loot table not yet drawn.
+        self.unpack_container_loot(pos.above(), None);
+        let size = self.size(c) as i32;
+        let last = self.be_tag(pos, "playlist_position").and_then(|n| crate::spawner::nbt_int(&n)).unwrap_or(-1);
+        let start = last.clamp(-1, size);
+        let next = (1..=size).map(|n| ((start + n) % size) as usize).find(|&slot| {
+            self.item(c, slot).is_some_and(|st| self.stack_component(&st, "minecraft:jukebox_playable").is_some())
+        });
+        self.set_be_tag(pos, "playlist_position", next.map(|n| Nbt::Int(n as i32)));
+        let mine = self.kept_item(pos, Kept::Record, 0);
+        match next {
+            Some(slot) => {
+                let record = self.item(c, slot).map(|st| st.into_owned());
+                self.set_item(c, slot, mine);
+                self.jukebox_set_item(pos, record.as_ref());
+            }
+            None if replay => self.jukebox_set_item(pos, mine.as_ref()),
+            None => {}
+        }
+    }
+
+    /// `JukeboxBlockEntity.shouldLoop`.
+    fn jukebox_loops(&self, pos: Pos) -> bool {
+        self.jukebox_playlist(pos)
+            && self
+                .kept_item(pos, Kept::Record, 0)
+                .is_some_and(|st| self.stack_component(&st, "minecraft:jukebox_playable").is_some())
+    }
+
+    /// `JukeboxBlockEntity.onSongChanged`: a song that is over makes way for the next one, then the
+    /// neighbours and comparators hear.
+    pub(crate) fn jukebox_song_changed(&mut self, pos: Pos, block: u32) {
+        if self.jukebox_ticks(pos).is_none() && self.jukebox_loops(pos) {
+            self.jukebox_advance(pos, true);
+        }
+        self.update_neighbors_at(pos, block);
+        // `setChanged`, with the state the block entity had: the block itself may be gone.
+        self.mark_unsaved(pos);
+        self.update_neighbour_for_output_signal(pos, block);
+    }
+
+    /// Where `JukeboxBlockEntity.popOutTheItem` lets the record out: past the lid of the chest of a
+    /// playlist, or else at a spot over the jukebox drawn by chance.
+    pub(crate) fn jukebox_exit(&mut self, pos: Pos) -> [f64; 3] {
+        if self.jukebox_playlist(pos) {
+            return [pos.x as f64 + 0.5, pos.y as f64 + 2.2f32 as f64, pos.z as f64 + 0.5];
+        }
+        self.chance(pos, "the record pops out at a place drawn by chance");
+        self.offset_random_xz(pos)
     }
 
     /// `JukeboxBlockEntity.loadAdditional`: whether a saved `ticks_since_song_started` starts a song.
     /// It takes a record with a song that is not over (`setSongWithoutPlaying`). A jukebox of an old
     /// version can have the ticks without a record (`JukeboxTicksSinceSongStartedFix`).
     pub(crate) fn song_goes_on(&self, record: Option<&rdk_core::nbt::Nbt>, ticks: i64) -> bool {
-        record.and_then(|r| self.record_song(r)).is_some_and(|(len, _)| ticks < len as i64 + 20)
+        record.and_then(|r| self.record_song(&self.stack_from_nbt(r)?)).is_some_and(|(len, _)| ticks < len as i64 + 20)
     }
 
     /// `JukeboxSongPlayer.ticksSinceSongStarted`, while a song plays; the game saves it only then.
@@ -339,29 +421,28 @@ impl Sim {
         self.jukebox_song(pos).map_or(0, |(_, out)| out as i32)
     }
 
-    /// `JukeboxSongPlayer.tick`: a song stops 20 ticks after its length, which tells the
-    /// neighbours and comparators; every 20 ticks of play the particle colour is drawn.
+    /// `JukeboxBlockEntity.tickWithRecord` and `tickWithoutRecord`, by the block's state
+    /// (`JukeboxBlock.getTicker`), with `JukeboxSongPlayer.tick`: a song stops 20 ticks after its
+    /// length, and every 20 ticks of play the particle colour is drawn.
     pub(crate) fn jukebox_tick(&mut self, pos: Pos, s: StateId) {
-        // `JukeboxBlock.getTicker`: none without a record in the block's state.
         if self.p.data.get(s, "has_record") != Some("true") {
+            if self.p.data.get(s, "playlist_mode") == Some("true") {
+                self.jukebox_advance(pos, false);
+            }
             return;
         }
-        let Some(ticks) = self.jukebox_ticks(pos) else { return };
-        let Some((len, _)) = self.jukebox_song(pos) else { return };
-        let set = |sim: &mut Self, v: Option<i64>| {
-            if let Some(rdk_core::nbt::Nbt::Compound(m)) = sim.bes.get_mut(pos).and_then(|b| b.nbt.as_mut()) {
-                match v {
-                    Some(n) => _ = m.insert("ticks_since_song_started".into(), rdk_core::nbt::Nbt::Long(n)),
-                    None => _ = m.remove("ticks_since_song_started"),
-                }
+        let Some(ticks) = self.jukebox_ticks(pos) else {
+            if self.jukebox_loops(pos) {
+                self.jukebox_advance(pos, true);
             }
+            return;
         };
+        let Some((len, _)) = self.jukebox_song(pos) else { return };
         if ticks >= len as i64 + 20 {
-            // `stop`, then `onSongChanged`.
-            set(self, None);
+            // `stop`.
+            self.set_be_tag(pos, "ticks_since_song_started", None);
             self.game_event_at(GameEvent::JukeboxStopPlay, pos, Context::state(s));
-            self.update_neighbors_at(pos, self.block(s));
-            self.block_entity_changed(pos);
+            self.jukebox_song_changed(pos, self.block(s));
         } else {
             if ticks % 20 == 0 {
                 // `JUKEBOX_PLAY`, then `spawnMusicParticles`: the colour comes from the level's
@@ -369,29 +450,26 @@ impl Sim {
                 self.game_event_at(GameEvent::JukeboxPlay, pos, Context::state(s));
                 self.random.next_int(4);
             }
-            set(self, Some(ticks + 1));
+            self.set_be_tag(pos, "ticks_since_song_started", Some(Nbt::Long(ticks + 1)));
         }
     }
 
     /// `JukeboxBlockEntity.popOutTheItem` as the block goes: a song that plays stops and tells
-    /// the neighbours, the record hops out a little to the side, and the neighbours hear again.
+    /// the neighbours, the record hops out, and the neighbours hear again.
     /// The block is already replaced, so `notifyItemChangedInJukebox` sets nothing.
     pub(crate) fn jukebox_pop_out(&mut self, pos: Pos, old: StateId) {
-        let Some(record) = self.be_tag(pos, "RecordItem").and_then(|t| self.stack_from_nbt(&t)) else { return };
+        let Some(record) = self.kept_item(pos, Kept::Record, 0) else { return };
         let block = self.block(old);
+        self.kept_put(pos, Kept::Record, 0, None);
         if self.jukebox_ticks(pos).is_some() {
             // `JukeboxSongPlayer.stop`.
+            self.set_be_tag(pos, "ticks_since_song_started", None);
             self.game_event_at(GameEvent::JukeboxStopPlay, pos, Context::of(None, Some(old)));
-            self.update_neighbors_at(pos, block);
+            self.jukebox_song_changed(pos, block);
         }
-        // RANDOM: offsetRandomXZ(level.getRandom(), 0.7F): two nextFloat.
-        self.chance(pos, "throws the record out at a spot drawn by chance");
-        let fx = (self.random.next_float() - 0.5) * 0.7f32;
-        let fz = (self.random.next_float() - 0.5) * 0.7f32;
-        let at = [pos.x as f64 + 0.5 + fx as f64, pos.y as f64 + 1.01, pos.z as f64 + 0.5 + fz as f64];
+        let at = self.jukebox_exit(pos);
         self.spawn_item(at, record, 10);
-        // `onSongChanged`.
-        self.update_neighbors_at(pos, block);
+        self.jukebox_song_changed(pos, block);
     }
 
     // Lecterns.

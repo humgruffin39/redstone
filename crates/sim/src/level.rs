@@ -210,7 +210,9 @@ impl Sim {
         match self.p.kind(state) {
             Kind::Hopper | Kind::Crafter => true,
             Kind::DaylightDetector => self.dimension_type().has_skylight,
-            _ if info.is_a("JukeboxBlock") => self.p.data.get(state, "has_record") == Some("true"),
+            _ if info.is_a("JukeboxBlock") => {
+                ["has_record", "playlist_mode"].iter().any(|k| self.p.data.get(state, k) == Some("true"))
+            }
             _ if info.is_a("CreakingHeartBlock") => self.heart_state(state) != "uprooted",
             _ if info.is_a("PotentSulfurBlock") => self.p.data.get(state, crate::nature::SULFUR_STATE) != Some("dry"),
             _ => true,
