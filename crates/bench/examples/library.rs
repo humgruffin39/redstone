@@ -23,6 +23,8 @@ fn files(root: &Path, at: &Path, out: &mut Vec<String>) {
         if p.is_dir() {
             files(root, &p, out);
         } else if rdk_schematic::Format::from_path(&p).is_some()
+            // What a Mac puts beside a file is none.
+            && !e.file_name().to_string_lossy().starts_with("._")
             && let Ok(rest) = p.strip_prefix(root)
         {
             out.push(rest.to_string_lossy().replace('\\', "/"));
@@ -57,7 +59,8 @@ fn main() -> anyhow::Result<()> {
     let mut all = Vec::new();
     files(folder, folder, &mut all);
     all.retain(|p| !paths.contains(p) && (args.len() < 2 || args[1..].iter().any(|a| p.contains(a.as_str()))));
-    all.sort();
+    // Of copies the one something is known of is taken.
+    all.sort_by_cached_key(|p| (!origins.contains_key(p), p.clone()));
     eprintln!("{} files to look at, {} known", all.len(), paths.len());
     let (next, begun) = (AtomicUsize::new(0), Instant::now());
     let (send, take) = mpsc::channel();

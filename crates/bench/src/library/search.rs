@@ -280,7 +280,11 @@ fn told(i: &Input) -> String {
     if let Some(o) = &i.opens {
         let place = if o.axis == rdk_core::Axis::Y { " in the floor" } else { "" };
         let (does_so, back) = if o.shuts { ("shuts", "opens again") } else { ("opens", "shuts again") };
-        let back = if o.back { format!(", {back}") } else { ", STAYS SO".to_string() };
+        let back = match (o.back, i.toggles) {
+            (true, _) => format!(", {back} by itself or when let go"),
+            (_, true) => format!(", {back} at a second press"),
+            _ => ", stays so".to_string(),
+        };
         does.push(format!("{does_so} a {}x{} way{place} at {}{back}", o.width, o.height, xyz(o.at)));
     }
     if !i.moves.is_empty() {
@@ -304,7 +308,7 @@ fn told(i: &Input) -> String {
     let lost: usize = i.lost.iter().map(|(_, n)| n).sum();
     let lost = if lost > 0 { format!(", LOSES {lost} parts") } else { String::new() };
     let block = if i.block == "power" { "a redstone block put at" } else { &i.block };
-    format!("{block} {}: {} ({time}{}{lost})", xyz(i.at), does.join("; "), if i.returns { "" } else { ", ends up otherwise" })
+    format!("{block} {}: {} ({time}{}{lost})", xyz(i.at), does.join("; "), if i.returns { "" } else if i.toggles { ", a second press undoes it" } else { ", ends up otherwise" })
 }
 
 #[cfg(test)]

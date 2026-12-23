@@ -225,8 +225,9 @@ impl Probe {
         all.into_iter().step_by(step).collect()
     }
 
+    /// Whether a block fills its place, or all but a rim of it as honey does.
     fn full(&self, s: StateId) -> bool {
-        matches!(self.data.boxes(s), [b] if *b == [0.0, 0.0, 0.0, 1.0, 1.0, 1.0])
+        matches!(self.data.boxes(s), [b] if (0..3).all(|i| b[i + 3] - b[i] > 0.8))
     }
 
     /// Whether a person can be in a block. What a piston moves is still on its way.
@@ -274,7 +275,7 @@ impl Probe {
             None => w.set(at, "redstone_block")?,
             Some(Kind::PressurePlate) => {
                 let on = [f64::from(at.x) + 0.5, f64::from(at.y) + 0.1, f64::from(at.z) + 0.5];
-                w.summon("mannequin", on, "{NoAI:1b}")?;
+                w.summon("mannequin", on, "{}")?;
             }
             Some(_) => _ = click(&mut w),
         }
@@ -288,7 +289,8 @@ impl Probe {
         out.moves = self.moved(&ran.changes, at);
         out.travels = self.travels(&ran.changes);
         (out.items, _) = gains(&held, &self.held(&w));
-        if ran.opening.is_some() || kind.is_none_or(|k| k == Kind::Lever) {
+        let mut way = ran.opening.map(|(w, _)| w);
+        if way.is_some() || kind.is_none_or(|k| k == Kind::Lever) {
             let free = |w: &World, way: &Opening| way.places().filter(|p| self.free(sim_of(w), *p + o)).count();
             // A button lets go by itself, a lever is turned back, and who stands on a plate leaves.
             match kind {
@@ -300,12 +302,19 @@ impl Probe {
             if kind != Some(Kind::Button) {
                 self.run(&mut w, AFTER)?;
             }
-            if let Some((mut open, _)) = ran.opening {
-                open.back = free(&w, &open) == if open.shuts { open.cells() as usize } else { 0 };
-                out.opens = Some(open);
+            if let Some(way) = &mut way {
+                way.back = free(&w, way) == if way.shuts { way.cells() as usize } else { 0 };
             }
         }
+        out.opens = way;
         out.returns = self.same(rest, &w);
+        // Many a button turns something on and, pressed again, off.
+        if kind == Some(Kind::Button) && !out.returns && ran.quiet {
+            let mut again = w.fork().expect("a simulated world");
+            click(&mut again);
+            self.run(&mut again, AFTER)?;
+            out.toggles = self.same(rest, &again);
+        }
         self.uncertain(&w, uncertain);
         out.lost = self.lost(&mut w);
         Ok(out)
@@ -345,6 +354,10 @@ impl Probe {
 
     fn uncertain(&self, w: &World, out: &mut Vec<String>) {
         for n in sim_of(w).notes().iter().filter(|n| n.kind == NoteKind::NotCopied) {
+            // A field of an entity's tag that is kept and matters to no machine.
+            if n.what.contains(" is loaded with ") {
+                continue;
+            }
             let what = format!("{}: {}", n.block.trim_start_matches("minecraft:"), n.what);
             if out.len() < 4 && !out.contains(&what) {
                 out.push(what);

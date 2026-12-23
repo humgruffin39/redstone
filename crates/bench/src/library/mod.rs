@@ -104,6 +104,8 @@ pub struct Input {
     pub travels: bool,
     /// Whether everything is as before in the end, a lever turned back.
     pub returns: bool,
+    /// Whether it is only after a second press.
+    pub toggles: bool,
     pub lost: Vec<(String, usize)>,
 }
 
