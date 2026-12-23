@@ -113,6 +113,11 @@ fn twin(e: &Entry) -> String {
     format!("{b} {} {} {parts:?}", a.min(c), a.max(c))
 }
 
+/// Whether a block's name has these words in it: `sticky_piston` has `piston`, and `slime_block` no `lock`.
+fn has_word(block: &str, words: &str) -> bool {
+    format!("_{block}_").contains(&format!("_{words}_"))
+}
+
 /// How well a design answers each term, from 0 to 1.
 fn marks(e: &Entry, t: &Texts, asked: &[Term]) -> Vec<f64> {
     let [title, path, category, about] = [&t.title, &t.path, &t.category, &t.about].map(|t| things(t));
@@ -123,7 +128,7 @@ fn marks(e: &Entry, t: &Texts, asked: &[Term]) -> Vec<f64> {
         .map(|term| match term {
             Term::Thing(k) => {
                 let name = super::words::name(*k).replace(' ', "_");
-                let part = || e.parts.iter().any(|(p, n)| p.contains(&name) && *n * 12 >= e.blocks.min(120));
+                let part = || e.parts.iter().any(|(p, n)| has_word(p, &name) && *n * 12 >= e.blocks.min(120));
                 let marks = [
                     (title.contains(k), 1.0),
                     (seen.contains(&super::words::name(*k)), 0.9),
@@ -137,7 +142,7 @@ fn marks(e: &Entry, t: &Texts, asked: &[Term]) -> Vec<f64> {
             Term::Word(w) => {
                 let word = format!(" {w} ");
                 let text = texts.iter().filter(|(t, _)| t.contains(&word)).map(|(_, m)| *m).fold(0.0, f64::max);
-                if e.parts.iter().any(|(p, _)| p.contains(w.as_str())) { text.max(0.6) } else { text }
+                if e.parts.iter().any(|(p, _)| has_word(p, w)) { text.max(0.6) } else { text }
             }
             Term::Size(a, b) => {
                 let same = |x: u32, y: u32| (x, y) == (*a, *b) || (y, x) == (*a, *b);
@@ -367,6 +372,7 @@ mod tests {
         assert_eq!(ids(&all, "2x2 piston door")[..3], ["eeeee", "dddd", "ccc"]);
         assert!(!ids(&all, "2x2 piston door").iter().any(|i| ["a", "bb", "z"].contains(&i.as_str())));
         assert_eq!(ids(&all, "ピストンの扉 3x3")[0], "ffffff");
+        assert!(has_word("bubble_column", "bubble_column") && !has_word("slime_block", "lock"));
         assert!(ids(&all, "brewer").is_empty());
     }
 
