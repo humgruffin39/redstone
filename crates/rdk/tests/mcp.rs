@@ -1007,6 +1007,7 @@ fn a_call_ends_when_its_time_is_up_and_tells_what_is_left() {
         "expect": [{ "check": { "at": [0, 64, 0], "is": "stone" } }] }] });
     has(&c.good("test", varied), &["STOPPED after 3 s, so this is NOT the whole answer: not every way of `vary` was tried", " NOT RUN"]);
     has(&c.bad("cost", json!({ "world": "w", "seconds": 1, "ticks": 2_000_000_000 })), &["STOPPED after 1 s without a result"]);
+    has(&c.bad("real", json!({ "action": "time", "world": "w", "seconds": 1, "ticks": 2_000_000_000 })), &["STOPPED after 1 s without a result"]);
     has(&c.bad("act", json!({ "world": "w", "seconds": 0, "ops": [] })), &["`seconds` is from 1 to"]);
     has(&c.bad("look", json!({ "world": "w", "seconds": 5 })), &["the arguments do not fit"]);
     c.end();
@@ -1085,6 +1086,13 @@ fn the_real_game_agrees_about_the_machine() {
     let told = c.good("real", json!({ "action": "time", "world": "w", "ticks": 200 }));
     println!("{told}");
     has(&told, &["added by the machine", "measured 20", "by the simulator it works in 0"]);
+    // The game stops too when the time is up, and is fit for use after it.
+    let begun = std::time::Instant::now();
+    let told = c.bad("real", json!({ "action": "time", "world": "w", "ticks": 20_000, "seconds": 3 }));
+    println!("{told}\nafter {:?}", begun.elapsed());
+    has(&told, &["STOPPED after 3 s without a result"]);
+    assert!(begun.elapsed().as_secs() < 20);
+    has(&c.good("real", json!({ "action": "compare", "world": "w" })), &["AGREE"]);
     // What a player does to entities, sneaking and with a double chest.
     c.good("world", json!({ "action": "create", "world": "e" }));
     let area = json!([[0, 65, 0], [2, 66, 2]]);

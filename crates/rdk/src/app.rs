@@ -430,7 +430,7 @@ impl App {
             let mut say = |m: &str| tell(0, 0, m);
             let profile = Profile::load(&home, &self.profile()?)?;
             let inst = Instance::prepare(&home, &profile, &mut say).context("cannot prepare the real game")?;
-            self.server = Some(Server::launch(&inst, &mut say).context("cannot start the real game")?);
+            self.server = Some(Server::launch_unless(&inst, &mut say, Some(self.stop.clone())).context("cannot start the real game")?);
         }
         Ok(self.server.as_mut().expect("just started"))
     }

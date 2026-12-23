@@ -147,8 +147,9 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             job.during = super::act::read(a.during).context("during")?.into_iter().map(|s| s.op).collect();
             job.ticks = a.ticks.unwrap_or(if job.during.is_empty() { 1000 } else { 0 });
             // What it is at in the ticks timed, without which the time says little.
-            let load =
-                cost::count(&mut World::sim(data.clone(), b.seed, Vec::new()), &job).context("on the simulator")?;
+            let mut w = World::sim(data.clone(), b.seed, Vec::new());
+            w.stop = Some(app.stop.clone());
+            let load = cost::count(&mut w, &job).context("on the simulator")?;
             let t = cost::time(app.server()?, &data, &job, &cost::plan(&job))?;
             Ok(format!("{}\n{}", timed(&t, a.limit.unwrap_or(10)), at_work(&load)))
         }

@@ -48,6 +48,12 @@ final class Chunks {
     /** The chunks pasted into or cleared since their light was last waited for. */
     private static final Map<ServerLevel, LongSet> PASTED = new HashMap<>();
 
+    /**
+     * How long to wait, in ns, for what the game does on its other threads. A busy machine may give
+     * those no time for minutes, so only what hangs takes this long.
+     */
+    private static final long PATIENCE = 600_000_000_000L;
+
     private static boolean free;
     /** The time in ms at the tick chunks were set free in, and that tick. */
     private static long since;
@@ -157,7 +163,7 @@ final class Chunks {
         if (!free) {
             return;
         }
-        long deadline = System.nanoTime() + 60_000_000_000L;
+        long deadline = System.nanoTime() + PATIENCE;
         // A task that is running is in no queue, so a few looks must find nothing.
         for (int quiet = 0; quiet < 3;) {
             boolean busy = false;
@@ -174,7 +180,7 @@ final class Chunks {
             if (System.nanoTime() > deadline) {
                 StringBuilder left = new StringBuilder();
                 Rdk.server.getAllLevels().forEach(level -> left.append(busy(level)));
-                throw new IllegalStateException("chunks were still loading after a minute:" + left);
+                throw new IllegalStateException("chunks were still loading after 10 minutes:" + left);
             }
             try {
                 Thread.sleep(1);
@@ -294,7 +300,7 @@ final class Chunks {
     }
 
     private static void settle(ServerLevel level, LongSet pending) {
-        long deadline = System.nanoTime() + 30_000_000_000L;
+        long deadline = System.nanoTime() + PATIENCE;
         while (true) {
             level.getChunkSource().tick(() -> false, false);
             while (level.getChunkSource().pollTask()) {}
@@ -350,11 +356,11 @@ final class Chunks {
     }
 
     private static void await(ServerLevel level, BooleanSupplier done) {
-        long deadline = System.nanoTime() + 60_000_000_000L;
+        long deadline = System.nanoTime() + PATIENCE;
         while (!done.getAsBoolean()) {
             while (level.getChunkSource().pollTask()) {}
             if (System.nanoTime() > deadline) {
-                throw new IllegalStateException("the light of a paste was not worked out in a minute");
+                throw new IllegalStateException("the light of a paste was not worked out in 10 minutes");
             }
             Thread.onSpinWait();
         }

@@ -400,6 +400,7 @@ fn steady(rounds: &[(Round, Round)]) -> bool {
 /// Measures what the design of `rig` adds to the server's tick.
 pub fn measure(server: &mut Server, rig: &mut dyn Rig, plan: &Plan) -> Result<Timing> {
     let mut round = |design: bool, detail: bool| -> Result<Round> {
+        server.go_on()?;
         rig.ready(server, design)?;
         if plan.settle > 0 {
             rig.run(server, plan.settle)?;
