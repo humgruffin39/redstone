@@ -291,7 +291,9 @@ impl Sim {
                 }
             }
             // `IceBlock.playerDestroy`: ice over something solid or liquid melts into water, unless
-            // the tool has an enchantment in `prevents_ice_melting`.
+            // the tool has an enchantment in `prevents_ice_melting`. Brittle ice melts into the air
+            // that is already there.
+            Some("IceBlock") if self.block(s) == self.p.t.brittle_ice => {}
             Some("IceBlock") if !tool.is_some_and(|t| self.ench_has_tag(t, "minecraft:prevents_ice_melting")) => {
                 let below = self.get(pos.below());
                 if self.dimension_type().water_evaporates {

@@ -639,6 +639,7 @@ impl Sim {
 
     /// `IceBlock.melt`: into water, or into nothing where water evaporates.
     pub(crate) fn ice_melt(&mut self, s: StateId, pos: Pos) {
+        self.game_event_at(crate::vibration::GameEvent::BlockDestroy, pos, crate::vibration::Context::state(s));
         if self.dimension_type().water_evaporates {
             self.remove_block(pos, false);
             return;
@@ -646,7 +647,6 @@ impl Sim {
         let water = self.p.t.water;
         self.set_block(pos, self.p.default_of(water), flag::ALL);
         self.neighbor_changed(pos, water, None);
-        self.game_event_at(crate::vibration::GameEvent::BlockDestroy, pos, crate::vibration::Context::state(s));
     }
 
     /// `MushroomBlock.randomTick`.
