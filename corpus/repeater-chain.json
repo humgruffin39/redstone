@@ -10,6 +10,7 @@
     [5,0,0,"stone"],
     [6,0,0,"stone"]
   ],
+  "start": {"game_time":3360,"clock":6000},
   "steps": [
     {"do":"place","at":[0,1,0],"state":"lever[face=floor,facing=east]"},
     {"do":"place","at":[1,1,0],"state":"repeater[facing=west,delay=1]"},

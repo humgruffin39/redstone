@@ -23,6 +23,7 @@
     [4,0,0,"stone"],
     [4,0,1,"stone"]
   ],
+  "start": {"game_time":0,"clock":6000},
   "steps": [
     {"do":"place","at":[1,1,0],"state":"comparator[facing=west,mode=subtract]"},
     {"do":"place","at":[0,1,0],"state":"redstone_block"},

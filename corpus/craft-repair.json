@@ -33,7 +33,7 @@
     [10,1,1,"CgAACQAFSXRlbXMKAAAAAgEABFNsb3QACgAKY29tcG9uZW50cwoAESFtaW5lY3JhZnQ6ZGFtYWdlAAADAAVjb3VudAAAAAEIAAJpZAAUbWluZWNyYWZ0Omlyb25fc3dvcmQAAQAEU2xvdAEDAAVjb3VudAAAAAEIAAJpZAAUbWluZWNyYWZ0Omlyb25fc3dvcmQAAA=="],
     [12,1,1,"CgAACQAFSXRlbXMKAAAAAwEABFNsb3QAAwAFY291bnQAAAABCAACaWQAFG1pbmVjcmFmdDppcm9uX3N3b3JkAAEABFNsb3QBAwAFY291bnQAAAABCAACaWQAFG1pbmVjcmFmdDppcm9uX3N3b3JkAAEABFNsb3QCAwAFY291bnQAAAABCAACaWQAFG1pbmVjcmFmdDppcm9uX3N3b3JkAAA="]
   ],
-  "start": {"game_time":1680,"clock":6000},
+  "start": {"game_time":1920,"clock":6000},
   "random_tick_speed": 0,
   "steps": [
     {"do":"wait","ticks":2},

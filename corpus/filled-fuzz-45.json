@@ -1,18 +1,17 @@
 {
   "name": "filled fuzz 45",
   "profile": "josanism",
-  "drift": "recorded before 26.4.1, whose LecternBlockEntity.getPageInRange opens a book without pages at page 0, not -1",
   "setup": [
     [8,3,8,"lectern[facing=south,has_book=true,powered=false]"]
   ],
   "block_entities": [
     [8,3,8,"CgAACgAEQm9vawMABWNvdW50AAAAAQoACmNvbXBvbmVudHMKAB9taW5lY3JhZnQ6d3JpdGFibGVfYm9va19jb250ZW50CQAFcGFnZXMAAAAAAAAACAACaWQAF21pbmVjcmFmdDp3cml0YWJsZV9ib29rAAMABFBhZ2UAAAAAAA=="]
   ],
-  "start": {"game_time":112800,"clock":6000},
+  "start": {"game_time":2160,"clock":6000},
   "random_tick_speed": 0,
   "steps": [],
   "trace": [],
   "contents": [
-    "8 3 8: Book writable_book*1 Page -1"
+    "8 3 8: Book writable_book*1 Page 0"
   ]
 }

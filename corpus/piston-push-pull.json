@@ -21,6 +21,7 @@
     [5,0,0,"stone"],
     [5,0,1,"stone"]
   ],
+  "start": {"game_time":2880,"clock":6000},
   "steps": [
     {"do":"place","at":[0,1,0],"state":"sticky_piston[facing=east]"},
     {"do":"place","at":[1,1,0],"state":"slime_block"},

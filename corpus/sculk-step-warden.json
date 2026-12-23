@@ -4,6 +4,7 @@
   "setup": [
     [0,0,0,"stone"]
   ],
+  "start": {"game_time":3840,"clock":6000},
   "steps": [
     {"do":"place","at":[0,1,0],"state":"sculk_sensor"},
     {"do":"summon_mob","at":[0,1,0],"mob":"warden","height_16":8},

@@ -7,6 +7,7 @@
     [2,0,0,"stone"],
     [3,0,0,"stone"]
   ],
+  "start": {"game_time":2640,"clock":6000},
   "steps": [
     {"do":"place","at":[1,1,0],"state":"observer[facing=west]"},
     {"do":"place","at":[2,1,0],"state":"redstone_lamp"},

@@ -15,7 +15,7 @@
   "block_entities": [
     [1,1,2,"CgAABAAYdGlja3Nfc2luY2Vfc29uZ19zdGFydGVkAAAAAAAAAAIA"]
   ],
-  "start": {"game_time":0,"clock":6000},
+  "start": {"game_time":2400,"clock":6000},
   "steps": [
     {"do":"wait","ticks":2},
     {"do":"use","at":[0,2,-1]},

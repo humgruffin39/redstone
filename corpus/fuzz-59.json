@@ -4,6 +4,7 @@
   "setup": [
     [3,2,1,"redstone_block"]
   ],
+  "start": {"game_time":2400,"clock":6000},
   "steps": [
     {"do":"place","at":[4,2,1],"state":"stone_button[face=floor,facing=east]"}
   ],

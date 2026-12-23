@@ -11,6 +11,7 @@
     [3,0,0,"stone"],
     [3,0,1,"stone"]
   ],
+  "start": {"game_time":3120,"clock":6000},
   "steps": [
     {"do":"place","at":[0,1,0],"state":"piston[facing=east]"},
     {"do":"place","at":[0,3,0],"state":"redstone_block"},

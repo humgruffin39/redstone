@@ -4,6 +4,7 @@
   "setup": [
     [3,2,4,"observer[facing=up]"]
   ],
+  "start": {"game_time":2400,"clock":6000},
   "steps": [
     {"do":"place","at":[4,2,4],"state":"lever[face=floor,facing=east,powered=false]"}
   ],

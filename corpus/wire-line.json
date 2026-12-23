@@ -20,6 +20,7 @@
     [15,0,0,"stone"],
     [16,0,0,"stone"]
   ],
+  "start": {"game_time":4560,"clock":6000},
   "steps": [
     {"do":"place","at":[0,1,0],"state":"lever[face=floor,facing=east]"},
     {"do":"place","at":[1,1,0],"state":"redstone_wire"},

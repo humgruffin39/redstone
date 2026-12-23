@@ -4,6 +4,7 @@
   "setup": [
     [5,0,5,"stone"]
   ],
+  "start": {"game_time":2400,"clock":6000},
   "steps": [
     {"do":"place","at":[5,1,5],"state":"redstone_wall_torch[facing=north]"}
   ],

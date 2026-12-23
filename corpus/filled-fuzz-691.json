@@ -10,7 +10,7 @@
   "block_entities": [
     [6,3,6,"CgAAAwAQVHJhbnNmZXJDb29sZG93bgAAAAIJAAVJdGVtcwoAAAAEAQAEU2xvdAAIAAJpZAAUbWluZWNyYWZ0Omlyb25fc3dvcmQDAAVjb3VudAAAAAEAAQAEU2xvdAEIAAJpZAAUbWluZWNyYWZ0Omlyb25fc3dvcmQDAAVjb3VudAAAAAEAAwAFY291bnQAAAABCAACaWQAFG1pbmVjcmFmdDppcm9uX3N3b3JkAQAEU2xvdAMAAQAEU2xvdAQDAAVjb3VudAAAAAEIAAJpZAAUbWluZWNyYWZ0Omlyb25fc3dvcmQAAA=="]
   ],
-  "start": {"game_time":101760,"clock":6000},
+  "start": {"game_time":2160,"clock":6000},
   "random_tick_speed": 0,
   "steps": [
     {"do":"wait","ticks":11},
