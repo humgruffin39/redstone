@@ -2026,6 +2026,34 @@ mod tests {
         (st, cx.unknown)
     }
 
+    /// `MatchTool.test`: a block's drops have the empty hand for a tool, which `{}` matches; a
+    /// context without a tool never passes.
+    #[test]
+    fn a_block_s_drops_always_have_a_tool() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+        let mut data = rdk_core::data::GameData::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let any = json!({ "type": "minecraft:match_tool", "predicate": {} });
+        let entry = json!({ "type": "minecraft:item", "name": "minecraft:stone" });
+        let table = json!({ "pools": [{ "rolls": 1, "condition": any, "entries": [entry] }] });
+        data.loot_tables.insert("minecraft:blocks/dirt".into(), table);
+        let dirt = data.id_of(&rdk_core::BlockState::parse("dirt").unwrap()).unwrap();
+        let data = std::sync::Arc::new(data);
+        let mut sim = Sim::new(data.clone(), crate::Rules::detect(&data));
+        let at = Pos::new(0, 0, 0);
+        assert_eq!(sim.block_drops(dirt, LootParams::block(at, dirt)).len(), 1);
+        assert_eq!(sim.loot_table("minecraft:blocks/dirt", &LootParams::origin(at)).len(), 0);
+    }
+
+    /// `ItemStackTemplate.create`: `ItemStack.EMPTY` for a stack that is not valid.
+    #[test]
+    fn a_template_of_a_worn_out_tool_gives_nothing() {
+        let sim = new_sim();
+        let axe = |damage: i32| json!({ "id": "minecraft:iron_axe", "components": { "minecraft:damage": damage } });
+        for (template, count) in [(axe(249), 1), (axe(250), 0), (json!({ "id": "minecraft:egg", "count": 17 }), 0)] {
+            assert_eq!(sim.stack_from_template(&template).count, count, "{template}");
+        }
+    }
+
     /// `IntLimit.createLimiter`: `Math.clamp(input, min, Math.max(max, min))`.
     #[test]
     fn a_count_limit_whose_bounds_cross_gives_the_lower() {

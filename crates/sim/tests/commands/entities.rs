@@ -134,6 +134,34 @@ fn damage_and_effects_reach_living_entities() {
     assert_eq!(run(&mut s, "damage @e[tag=c,limit=1] 5"), failed("commands.damage.invulnerable"));
 }
 
+/// `DoubleTag.shortValue` and `byteValue`, which entities read their numbers by: a number too large
+/// becomes the largest there is, where a cut would keep the low bits.
+#[test]
+fn entities_hold_doubles_to_the_range() {
+    let mut s = sim();
+    for (entity, key, holds) in [
+        ("furnace_minecart {Fuel:40000d}", "Fuel", 32767),
+        ("creeper {Fuse:40000d}", "Fuse", 32767),
+        ("creeper {ExplosionRadius:300d}", "ExplosionRadius", 127),
+        ("bat {BatFlags:256d}", "BatFlags", 1),
+        ("shulker {Color:300d}", "Color", 127),
+        ("pig {Silent:256d}", "Silent", 1),
+        ("pig {Silent:256}", "Silent", 0),
+    ] {
+        let kind = entity.split(' ').next().unwrap();
+        let nbt = entity.split_once('{').unwrap().1;
+        ok(&mut s, &format!("summon {kind} 5.5 1 5.5 {{Tags:[n],NoAI:1b,{nbt}"));
+        let held = format!("data get entity @e[tag=n,limit=1] {key}");
+        if holds == 0 {
+            assert!(run(&mut s, &held).is_some(), "{entity}");
+        } else {
+            assert_eq!(result(&mut s, &held), holds, "{entity}");
+        }
+        ok(&mut s, "kill @e[tag=n]");
+        s.run(25);
+    }
+}
+
 /// `EffectCommands`: `ResourceOrTagArgument`, and the sum of the effects each entity got or lost.
 #[test]
 fn effects_are_given_and_cleared_by_tag() {

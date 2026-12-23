@@ -524,6 +524,31 @@ fn a_placed_block_keeps_its_items_components() {
     assert_eq!(t.prop(AT, "lit"), "true");
 }
 
+/// `ItemStackTemplate.create`: nothing is made of a worn-out tool that a box or a bundle held.
+#[test]
+fn a_worn_out_tool_is_lost_from_what_a_player_uses() {
+    let axe = |damage: i32| format!("{{id:iron_axe,components:{{damage:{damage}}}}}");
+    let mut t = T::new(false);
+    let mut st = t.stack("shulker_box", 1);
+    st.components = Some(format!("{{'minecraft:container':[{{slot:4,item:{}}},{{slot:5,item:{}}}]}}", axe(250), axe(249)));
+    t.sim.set_player_inventory_slot(t.player, 0, Some(st));
+    assert_eq!(t.click(FLOOR, Dir::Up), UseResult::Success);
+    let Data::Container(inv) = &t.sim.block_entity(AT).expect("the box").data else { panic!("no container") };
+    assert_eq!((inv.items[4].is_some(), inv.items[5].is_some()), (false, true));
+
+    for (damage, thrown) in [(250, 0), (249, 1)] {
+        let mut t = T::new(false);
+        let mut st = t.stack("bundle", 1);
+        st.components = Some(format!("{{'minecraft:bundle_contents':[{}]}}", axe(damage)));
+        t.sim.set_player_inventory_slot(t.player, 0, Some(st));
+        t.sim.player_use_item(t.player, Slot::MainHand);
+        t.sim.run(3);
+        assert_eq!(t.items().len(), thrown, "{damage}");
+        let left = t.sim.player_inventory(t.player)[0].as_ref().and_then(|s| s.components.clone());
+        assert!(!left.unwrap_or_default().contains("iron_axe"), "{damage}");
+    }
+}
+
 /// `EnderEyeItem.useOn`: the twelfth eye opens the portal.
 #[test]
 fn the_last_eye_opens_the_end_portal() {

@@ -608,6 +608,16 @@ mod tests {
         }
     }
 
+    /// `ByteArrayTag.addTag` and `setTag` take `NumericTag.byteValue`.
+    #[test]
+    fn an_array_takes_a_fraction_held_to_its_range() {
+        let mut v = tag("{b:[B;1b]}");
+        assert_eq!(path("b").insert(-1, &mut v, &[Nbt::Double(300.7), Nbt::Int(300)]), Ok(1));
+        assert_eq!(v, tag("{b:[B;1b,127b,44b]}"));
+        assert_eq!(path("b[0]").set(&mut v, &Nbt::Double(-300.0)), Ok(1));
+        assert_eq!(v, tag("{b:[B;-128b,127b,44b]}"));
+    }
+
     #[test]
     fn setting_a_path_makes_what_holds_it() {
         let mut v = tag("{}");
