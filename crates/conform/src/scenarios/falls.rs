@@ -133,7 +133,9 @@ pub fn landings(w: &mut World, r: &mut Report) -> Result<()> {
         }
     }
     let samples = w.sample(80, 1, setup.area, true)?;
-    let events = w.changes()?;
+    let mut events = w.changes()?;
+    // Later the sensors hear what lies about, which chance moves.
+    events.retain(|e| e.0 <= 50);
     for (j, n) in names.iter().enumerate() {
         r.track(n.clone(), numbers(&samples, n, ["y", "fall_distance", "OnGround"]));
         r.track(format!("{n}: health"), numbers(&samples, n, ["Health", "HurtTime", "Fire"]));
