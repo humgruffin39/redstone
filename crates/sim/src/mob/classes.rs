@@ -283,18 +283,19 @@ impl Sim {
     }
 
     /// `Mob.usePlayerItem`: one of the item in the player's hand is used up, unless the player
-    /// is creative. Use remainders (a bowl, a bottle) are not given back.
+    /// is creative, and leaves its use remainder.
     pub fn use_player_item(&mut self, player: usize, hand: Slot) {
         if self.player_state(player).is_some_and(|s| s.creative) {
             return;
         }
         let l = self.living_mut(player);
-        if let Some(st) = l.equipment[hand as usize].as_mut() {
-            st.count = st.count.saturating_sub(1);
-            if st.count == 0 {
-                l.equipment[hand as usize] = None;
-            }
+        let Some(st) = l.equipment[hand as usize].as_mut() else { return };
+        let used = st.clone();
+        st.count = st.count.saturating_sub(1);
+        if st.count == 0 {
+            l.equipment[hand as usize] = None;
         }
+        self.convert_into_remainder(player, hand, &used);
     }
 
     /// A click with shears on `Shearable` mob `i` (its `mobInteract`): one that is ready is

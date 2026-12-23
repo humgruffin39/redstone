@@ -44,8 +44,8 @@ fn food_of(item: &str) -> Option<(i32, f32)> {
     })
 }
 
-/// `UseRemainder`: what the last bite or sip of an item leaves.
-fn use_remainder(item: &str) -> Option<&'static str> {
+/// The `USE_REMAINDER` `Items` gives an item.
+fn default_use_remainder(item: &str) -> Option<&'static str> {
     match item.trim_start_matches("minecraft:") {
         "mushroom_stew" | "rabbit_stew" | "beetroot_soup" | "suspicious_stew" => Some("minecraft:bowl"),
         "milk_bucket" => Some("minecraft:bucket"),
@@ -106,11 +106,10 @@ impl Sim {
         if counts_at_once(&held, result) {
             self.award_used(i, &held.item);
         }
+        if result.consumes_action() && use_duration(&held) <= 0 {
+            self.after_use_side_effects(i, hand, &held);
+        }
         if result == UseResult::Success {
-            // `ItemStack.applyAfterUseComponentSideEffects` of an item used at once.
-            if use_duration(&held) <= 0 {
-                self.apply_use_cooldown(i, &held);
-            }
             self.player_swing_and_reset(i);
         }
         result
@@ -142,6 +141,39 @@ impl Sim {
             if let Some(p) = self.living_mut(i).player.as_mut() {
                 p.cooldowns.add(&group, ticks);
             }
+        }
+    }
+
+    /// `ItemStack.applyAfterUseComponentSideEffects` for player `i`, whose `hand` held `used`
+    /// before the use: what the item leaves behind, then its cooldown.
+    pub(crate) fn after_use_side_effects(&mut self, i: usize, hand: Slot, used: &Stack) {
+        self.convert_into_remainder(i, hand, used);
+        self.apply_use_cooldown(i, used);
+    }
+
+    /// `UseRemainder.convertIntoRemainder` for player `i`: a use that took from the stack `used`
+    /// leaves the remainder in the emptied hand, else in the inventory.
+    pub(crate) fn convert_into_remainder(&mut self, i: usize, hand: Slot, used: &Stack) {
+        let left = self.living(i).item(hand).map_or(0, |s| s.count);
+        if left >= used.count || self.is_creative(i) {
+            return;
+        }
+        let Some(rest) = self.use_remainder(used) else { return };
+        if left == 0 {
+            self.living_mut(i).equipment[hand as usize] = Some(rest);
+        } else {
+            self.player_add_or_drop(i, rest);
+        }
+    }
+
+    /// `UseRemainder.convertInto` of a stack: its own component's, or its item's.
+    pub(crate) fn use_remainder(&self, st: &Stack) -> Option<Stack> {
+        const KEY: &str = "minecraft:use_remainder";
+        match component(Some(st), KEY) {
+            Some(Nbt::String(id)) => Some(self.stack_of(&crate::living::full_id(&id))),
+            Some(template) => self.stack_from_nbt(&template),
+            None if component_removed(st, KEY) => None,
+            None => default_use_remainder(&st.item).map(|id| self.stack_of(id)),
         }
     }
 
@@ -544,7 +576,7 @@ impl Sim {
             if held.item != "minecraft:crossbow" {
                 self.award_used(i, &held.item);
             }
-            self.apply_use_cooldown(i, held);
+            self.after_use_side_effects(i, hand, held);
         }
     }
 
@@ -675,15 +707,7 @@ impl Sim {
         self.consume_effects(i, &st, &id);
         self.entity_event(i, if drink { GameEvent::Drink } else { GameEvent::Eat }, None);
         self.player_consume(i, hand, 1);
-        if let Some(rest) = use_remainder(&st.item).filter(|_| !self.is_creative(i)) {
-            let rest = self.stack_of(rest);
-            if self.living(i).item(hand).is_none_or(|s| s.count == 0) {
-                self.living_mut(i).equipment[hand as usize] = Some(rest);
-            } else {
-                self.player_add_or_drop(i, rest);
-            }
-        }
-        self.apply_use_cooldown(i, &st);
+        self.after_use_side_effects(i, hand, &st);
     }
 
     /// `Consumable.emitParticlesAndSounds`, on the user's generator: only food has particles.

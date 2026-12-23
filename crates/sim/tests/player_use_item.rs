@@ -990,3 +990,80 @@ fn every_first_bite_pulls_as_hard() {
     let first = pull(1);
     assert!((2..6).all(|seed| (pull(seed) - first).abs() < 0.01), "{first}");
 }
+
+/// `ItemStack.applyAfterUseComponentSideEffects`: a stack's own `use_remainder` goes to the hand a
+/// use has emptied, else to the inventory, but not for a creative player.
+#[test]
+fn a_component_sets_what_a_use_leaves() {
+    const STICKS: &str = "{\"minecraft:use_remainder\":{id:\"minecraft:stick\",count:2}}";
+    for (item, creative) in [("snowball", false), ("bread", false), ("stone", false), ("snowball", true)] {
+        let mut t = T::new(creative);
+        t.hungry();
+        let st = Stack { count: 2, components: Some(STICKS.into()), ..t.sim.held(item) };
+        t.sim.set_player_inventory_slot(t.player, 0, Some(st));
+        let mut left = Vec::new();
+        for n in 0..2 {
+            match item {
+                "stone" => {
+                    let at = Pos::new(3 + n, 0, 3);
+                    t.put(at, "stone");
+                    let hit = [3.5 + n as f64, 1.0, 3.5];
+                    let used = t.sim.player_use_item_on(t.player, Slot::MainHand, at, rdk_core::Dir::Up, hit);
+                    assert_eq!(used, UseResult::Success);
+                }
+                "bread" => {
+                    assert_eq!(t.use_item(), UseResult::Consume);
+                    t.ticks(32);
+                }
+                _ => assert_eq!(t.use_item(), UseResult::Success),
+            }
+            left.push((t.slot(0), t.slot(1)));
+        }
+        let want = if creative {
+            [(some(item, 2), None), (some(item, 2), None)]
+        } else {
+            [(some(item, 1), some("stick", 2)), (some("stick", 2), some("stick", 2))]
+        };
+        assert_eq!(left, want, "{item} {creative}");
+    }
+}
+
+/// The same after a release (`ItemStack.releaseUsing`): a trident that is thrown leaves its
+/// remainder in the hand.
+#[test]
+fn a_thrown_trident_leaves_its_remainder() {
+    let mut t = T::new(false);
+    let components = Some("{\"minecraft:use_remainder\":\"minecraft:stick\"}".to_string());
+    let st = Stack { components, ..t.sim.held("trident") };
+    t.sim.set_player_inventory_slot(t.player, 0, Some(st));
+    assert_eq!(t.use_item(), UseResult::Consume);
+    t.ticks(10);
+    assert!(t.sim.player_release_item(t.player));
+    assert_eq!(t.slot(0), some("stick", 1));
+}
+
+/// Without the component of its type a honey bottle leaves nothing.
+#[test]
+fn a_removed_remainder_leaves_nothing() {
+    for (components, left) in [(None, some("glass_bottle", 1)), (Some("{\"!minecraft:use_remainder\":{}}"), None)] {
+        let mut t = T::new(false);
+        let st = Stack { count: 1, components: components.map(String::from), ..t.sim.held("honey_bottle") };
+        t.sim.set_player_inventory_slot(t.player, 0, Some(st));
+        assert_eq!(t.use_item(), UseResult::Consume);
+        t.ticks(40);
+        assert_eq!(t.slot(0), left);
+    }
+}
+
+/// `Mob.usePlayerItem` gives the remainder of what a mob is fed.
+#[test]
+fn feeding_a_mob_leaves_the_remainder() {
+    for (components, left) in [(None, None), (Some("{\"minecraft:use_remainder\":{id:\"minecraft:bowl\"}}"), some("bowl", 1))] {
+        let mut t = T::new(false);
+        let cow = t.sim.summon_mob("cow", [2.5, 1.0, 0.5], &Default::default()).expect("a cow");
+        let st = Stack { count: 1, components: components.map(String::from), ..t.sim.held("wheat") };
+        t.sim.set_player_inventory_slot(t.player, 0, Some(st));
+        assert!(t.sim.interact_mob(cow, t.player, Slot::MainHand));
+        assert_eq!(t.slot(0), left);
+    }
+}

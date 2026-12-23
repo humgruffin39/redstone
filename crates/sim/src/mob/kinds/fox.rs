@@ -304,16 +304,9 @@ impl Sim {
             _ => {}
         }
         self.entity_event(i, GameEvent::Eat, None);
-        let remainder = match st.item.trim_start_matches("minecraft:") {
-            "mushroom_stew" | "rabbit_stew" | "beetroot_soup" | "suspicious_stew" => Some("minecraft:bowl"),
-            "honey_bottle" => Some("minecraft:glass_bottle"),
-            _ => None,
-        };
+        let remainder = self.use_remainder(&st);
         let left = if st.count > 1 { Some(Stack { count: st.count - 1, ..st }) } else { None };
-        let new = match (left, remainder) {
-            (None, Some(r)) => Some(Stack { item: r.to_string(), count: 1, max: 64, components: None }),
-            (l, _) => l,
-        };
+        let new = left.or(remainder);
         // `if (!remainingFood.isEmpty()) setItemSlot(MAINHAND, remainingFood)`: an emptied
         // stack stays empty in the slot.
         self.living_mut(i).equipment[Slot::MainHand as usize] = new;
