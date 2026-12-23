@@ -251,6 +251,12 @@ impl Sim {
         self.entities[i].uid
     }
 
+    /// A generator after `Entity.setSynchronizedRandomSeed`, which the server and the clients seed
+    /// alike from the entity's UUID and the game time.
+    pub(crate) fn synchronized_random(&self, i: usize) -> crate::LegacyRandom {
+        crate::LegacyRandom::new(self.entity_uuid(i) as u64 as i64 ^ self.game_time() as i64)
+    }
+
     /// `ExperienceOrb.tick` on the server.
     pub(crate) fn orb_tick(&mut self, i: usize) {
         if !self.base_tick(i) {
@@ -267,13 +273,15 @@ impl Sim {
         }
         let at = self.entities[i].block_pos();
         if self.fluid_at(at).is_some_and(|f| f.kind == crate::fluids::FluidKind::Lava) {
-            let r = &mut self.entities[i].random;
-            // RANDOM: `(this.random.nextFloat() - this.random.nextFloat()) * 0.2F` for x, then
-            // the same for z.
+            // RANDOM: `synchronizedRandom`: `(nextFloat() - nextFloat()) * 0.2F` for x, then the
+            // same for z.
+            let mut r = self.synchronized_random(i);
             let x = (r.next_float() - r.next_float()) * 0.2f32;
             let z = (r.next_float() - r.next_float()) * 0.2f32;
             self.entities[i].vel = [x as f64, 0.2f32 as f64, z as f64];
-            self.chance(at, "an experience orb in lava jumps out at a speed drawn by chance");
+            if !self.entities[i].rest.contains_key("UUID") {
+                self.chance(at, "an experience orb in lava jumps out at a speed that its UUID decides");
+            }
         }
         if self.entities[i].ticks % 20 == 1 {
             self.orb_scan_for_merges(i);

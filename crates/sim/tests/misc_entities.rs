@@ -387,3 +387,22 @@ fn markers_interactions_and_displays_press_no_plate() {
     t.sim.run(2);
     assert_eq!(t.prop((0, 1, 0), "powered"), "true");
 }
+
+/// `ExperienceOrb.setUnderLavaMovement` draws from `syncronizedRandom`, seeded by its UUID and the
+/// game time: the same orb jumps out of lava the same way in any world.
+#[test]
+fn an_orb_s_jump_from_lava_follows_its_uuid() {
+    let jump = |seed: i64, last: i32| {
+        let mut t = T::new();
+        t.sim.seed(seed as _);
+        t.put((0, 1, 0), "lava");
+        let orb = rdk_core::nbt::from_snbt(&format!(
+            r#"{{id:"minecraft:experience_orb",Value:3s,UUID:[I;1,2,3,{last}]}}"#
+        ));
+        let orb = t.sim.load_entity(&orb.unwrap(), Some([0.5, 1.2, 0.5])).expect("an orb");
+        t.sim.run(1);
+        t.entity(orb).unwrap().vel
+    };
+    assert_eq!(jump(1, 4), jump(2, 4));
+    assert_ne!(jump(1, 4), jump(1, 5));
+}

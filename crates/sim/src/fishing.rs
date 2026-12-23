@@ -39,6 +39,8 @@ pub struct Hook {
     in_part: bool,
     luck: i32,
     lure_speed: i32,
+    /// `synchronizedRandom`, seeded with 0 until a fish pulls at it.
+    synchronized: LegacyRandom,
 }
 
 impl Hook {
@@ -57,6 +59,7 @@ impl Hook {
             in_part: false,
             luck: luck.max(0),
             lure_speed: lure_speed.max(0),
+            synchronized: LegacyRandom::new(0),
         }
     }
 
@@ -168,9 +171,6 @@ impl Sim {
 
     /// `FishingHook.tick`.
     pub(crate) fn bobber_tick(&mut self, i: usize) {
-        // RANDOM: `syncronizedRandom` is seeded by the bobber's UUID, which the entity's id
-        // stands for here, and the game time.
-        let mut shared = LegacyRandom::new(self.entities[i].uid as i64 ^ self.game_time() as i64);
         self.projectile_base_tick(i);
         let Some(owner) = self.projectile_owner(i).filter(|&o| self.is_player(o)) else {
             self.entities[i].alive = false;
@@ -230,7 +230,7 @@ impl Sim {
                 }
                 return;
             }
-            State::Bobbing => self.bob(i, pos, height, in_water, &mut shared),
+            State::Bobbing => self.bob(i, pos, height, in_water),
         }
         if !water && !self.entities[i].on_ground && self.hook(i).hooked.is_none() {
             self.entities[i].vel[1] -= 0.03f32 as f64;
@@ -247,7 +247,7 @@ impl Sim {
     }
 
     /// `FishingHook.tick` while it bobs: it is drawn to the surface, and waits for a fish.
-    fn bob(&mut self, i: usize, pos: Pos, height: f32, in_water: bool, shared: &mut LegacyRandom) {
+    fn bob(&mut self, i: usize, pos: Pos, height: f32, in_water: bool) {
         let v = self.entities[i].vel;
         let mut force = self.entities[i].pos[1] + v[1] - pos.y as f64 - height as f64;
         if force.abs() < 0.01 {
@@ -271,11 +271,14 @@ impl Sim {
         }
         h.out_of_water = (h.out_of_water - 1).max(0);
         if h.biting {
-            // RANDOM: `-0.1 * syncronizedRandom.nextFloat() * syncronizedRandom.nextFloat()`.
-            let (a, b) = (shared.next_float() as f64, shared.next_float() as f64);
+            // RANDOM: `-0.1 * synchronizedRandom.nextFloat() * synchronizedRandom.nextFloat()`,
+            // the generator seeded anew first.
+            let mut r = self.synchronized_random(i);
+            let (a, b) = (r.next_float() as f64, r.next_float() as f64);
+            self.hook_mut(i).synchronized = r;
             self.entities[i].vel[1] += -0.1 * a * b;
         }
-        self.catching_fish(i, pos, shared);
+        self.catching_fish(i, pos);
     }
 
     /// `FishingHook.shouldStopFishing`: the bobber goes when its player holds no rod or is over
@@ -292,7 +295,7 @@ impl Sim {
 
     /// `FishingHook.catchingFish`: a wait of 5 to 30 seconds less the lure's, then 1 to 4 for the
     /// fish to swim up, then 1 to 2 in which it bites. Rain hurries it, a roof slows it.
-    fn catching_fish(&mut self, i: usize, pos: Pos, shared: &mut LegacyRandom) {
+    fn catching_fish(&mut self, i: usize, pos: Pos) {
         let mut r = self.entities[i].random.clone();
         let mut h = self.hook(i).clone();
         let above = pos.above();
@@ -307,7 +310,7 @@ impl Sim {
         let surface = y.floor() as f32 + 1.0;
         let is_water = |x: f64, z: f64| {
             let p = Pos::new(x.floor() as i32, (surface - 1.0).floor() as i32, z.floor() as i32);
-            self.p.info(self.get(p)).id == "minecraft:water"
+            self.fluid_at(p).is_some_and(|f| f.kind == crate::fluids::FluidKind::Water)
         };
         const RAD: f32 = std::f32::consts::PI / 180.0;
         let mut bite = None;
@@ -337,7 +340,7 @@ impl Sim {
                 if !h.biting {
                     h.biting = true;
                     // `onSyncedDataUpdated`: the bobber is pulled under.
-                    bite = Some((-0.4f32 * next_float(shared, 0.6, 1.0)) as f64);
+                    bite = Some((-0.4f32 * next_float(&mut h.synchronized, 0.6, 1.0)) as f64);
                 }
             }
         } else if h.until_lured > 0 {

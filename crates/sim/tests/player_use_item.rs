@@ -923,3 +923,60 @@ fn items_held_in_use_count_when_the_game_says() {
         assert_eq!(["crossbow", "air"].map(|i| used(&t, i)), counts, "{damage}");
     }
 }
+
+/// `Player.interactOn` passes while the item in the hand cools down.
+#[test]
+fn an_item_cooling_down_clicks_no_entity() {
+    let mut t = T::new(false);
+    let cart = t.sim.summon_minecart("minecart", [1.5, 1.0, 1.5], [0.0; 3]).unwrap();
+    t.give(0, "ender_pearl", 2);
+    t.use_item();
+    assert!(!t.sim.player_interact(t.player, cart, Slot::MainHand));
+    t.ticks(20);
+    assert!(t.sim.player_interact(t.player, cart, Slot::MainHand));
+}
+
+/// `Entity.spawnAtLocation` drops no broken item.
+#[test]
+fn a_mob_drops_no_broken_item() {
+    for (damage, dropped) in [(249, true), (250, false)] {
+        let mut t = T::new(false);
+        let said = t.sim.run_command(
+            Pos::new(3, 1, 3),
+            &format!(
+                "summon zombie ~ ~ ~ {{NoAI:1b,equipment:{{mainhand:{{id:\"iron_sword\",count:1,\
+                 components:{{damage:{damage}}}}}}},drop_chances:{{mainhand:2.0f}}}}"
+            ),
+        );
+        assert!(said.is_empty(), "{said:?}");
+        let zombie = t.sim.entities().last().unwrap().uid;
+        t.sim.damage_entity_by(zombie, "minecraft:player_attack", 1000.0, t.player);
+        let swords = t.sim.entities().iter().filter(
+            |e| matches!(&e.kind, EntityKind::Item { stack, .. } if e.alive && stack.item == "minecraft:iron_sword"),
+        );
+        assert_eq!(swords.count() == 1, dropped, "{damage}");
+    }
+}
+
+/// `FishingHook.syncronizedRandom` keeps its first seed, 0, until a bite is reeled in, so every
+/// bobber's first bite pulls it down alike: `-0.4F * Mth.nextFloat(syncronizedRandom, 0.6F, 1.0F)`.
+#[test]
+fn every_first_bite_pulls_as_hard() {
+    let pull = |seed: u64| {
+        let mut t = T::new(false);
+        t.sim.seed(seed as _);
+        pool(&mut t);
+        t.give(0, "fishing_rod", 1);
+        assert_eq!(t.use_item(), UseResult::Success);
+        let uid = t.sim.fishing_hook(t.player).expect("a bobber").0;
+        for _ in 0..1500 {
+            t.ticks(1);
+            if t.sim.fishing_hook(t.player).expect("the bobber").1.biting() {
+                return t.sim.entities().iter().find(|e| e.uid == uid).unwrap().vel[1];
+            }
+        }
+        panic!("no fish");
+    };
+    let first = pull(1);
+    assert!((2..6).all(|seed| (pull(seed) - first).abs() < 0.01), "{first}");
+}

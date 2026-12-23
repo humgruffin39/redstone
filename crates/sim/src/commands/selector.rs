@@ -90,7 +90,7 @@ pub(crate) fn parse_uuid(s: &str) -> Option<u128> {
 
 impl Sim {
     /// `Entity.getUUID`: the one it was loaded with, or the one the simulator saves for it.
-    fn entity_uuid(&self, i: usize) -> u128 {
+    pub(crate) fn entity_uuid(&self, i: usize) -> u128 {
         let e = &self.entities[i];
         match e.rest.get("UUID") {
             Some(Nbt::IntArray(a)) if a.len() == 4 => a.iter().fold(0, |n, &v| n << 32 | v as u32 as u128),
