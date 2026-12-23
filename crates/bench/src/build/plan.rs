@@ -99,6 +99,7 @@ pub fn plan(data: &Arc<GameData>, design: &Volume, opts: &Options) -> Result<Pla
         for _ in 0..most.max(1) {
             passes += 1;
             let t = s.build();
+            opts.go_on()?;
             let learnt = t.cost() > 0 && s.learn(&t);
             if found.as_ref().is_none_or(|b| t.cost() < b.cost()) {
                 found = Some(t);
@@ -305,6 +306,9 @@ impl Search {
                 failed.fill(false);
                 continue;
             };
+            if self.opts.stopped() {
+                break;
+            }
             let before = site.save();
             let culprits = out.hazards.get(&i).map(|h| h.0.clone()).unwrap_or_default();
             match self.attempt(&mut site, i, bend_now, &culprits) {

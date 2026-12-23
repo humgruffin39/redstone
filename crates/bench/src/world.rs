@@ -788,6 +788,11 @@ impl<'a> World<'a> {
         })
     }
 
+    /// Fails once [`World::stop`] is set.
+    pub fn go_on(&self) -> Result<()> {
+        stopped(&self.stop)
+    }
+
     /// Lets the game run.
     pub fn tick(&mut self, n: u32) -> Result<()> {
         match &mut self.side {

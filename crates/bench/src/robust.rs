@@ -548,6 +548,12 @@ pub struct Options {
     pub stop: Option<Arc<AtomicBool>>,
 }
 
+impl Options {
+    fn stopped(&self) -> bool {
+        self.stop.as_ref().is_some_and(|s| s.load(Ordering::Relaxed))
+    }
+}
+
 impl Default for Options {
     fn default() -> Options {
         Options { axes: None, limit: 200, threads: 0, stop: None }
@@ -635,6 +641,8 @@ pub struct Report {
     /// Ticks the plain run took.
     pub ticks: u32,
     pub tried: usize,
+    /// How many were to be tried: more than `tried` if [`Options::stop`] was set on the way.
+    pub asked: usize,
     /// Of each kind of change, how many values were tried alone and how many there are.
     pub kinds: Vec<(Kind, usize, usize)>,
     /// After which ticks the build was left alone and for how many.
@@ -1341,6 +1349,7 @@ fn means(change: &str) -> String {
 }
 
 /// Runs `trial` under each of `conditions` on the simulator, on several threads.
+/// What came of each condition, but for those that were not done when [`Options::stop`] was set.
 fn run_all(data: &Arc<GameData>, trial: &Trial, plain: &Run, list: &[Condition], o: &Options) -> Result<Vec<Outcome>> {
     let threads = match o.threads {
         0 => std::thread::available_parallelism().map_or(1, |n| n.get()),
@@ -1354,6 +1363,9 @@ fn run_all(data: &Arc<GameData>, trial: &Trial, plain: &Run, list: &[Condition],
             let i = next.fetch_add(1, Ordering::Relaxed);
             let Some(c) = list.get(i) else { return Ok(out) };
             let done = simulate(data, trial, c, o).and_then(|r| Ok(judge(trial, plain, &own, r, *c)));
+            if o.stopped() {
+                return Ok(out);
+            }
             if done.is_err() {
                 next.store(list.len(), Ordering::Relaxed);
             }
@@ -1401,12 +1413,19 @@ pub fn check(data: &Arc<GameData>, trial: &Trial, o: &Options) -> Result<Report>
 /// [`check`] with the values to try changed by `choose` once the plain run has told which there are.
 pub fn check_axes(data: &Arc<GameData>, trial: &Trial, o: &Options, choose: impl FnOnce(&mut Axes)) -> Result<Report> {
     let plain = simulate_plain(data, trial, o)?;
-    let (mut report, conditions) = begin(data, trial, &plain, o, choose);
+    let (mut report, axes, conditions) = begin(data, trial, &plain, o, choose);
     if !report.plain.ok {
         return Ok(report);
     }
     let conditions: Vec<Condition> = conditions.into_iter().flat_map(in_each_system).collect();
-    let outcomes = run_all(data, trial, &plain, &conditions, o)?;
+    let mut outcomes = run_all(data, trial, &plain, &conditions, o)?;
+    if outcomes.len() < conditions.len() {
+        // An unloading that passes with one system says nothing of the other.
+        let ran: HashSet<Condition> = outcomes.iter().map(|r| r.condition).collect();
+        outcomes.retain(|r| !r.ok || in_each_system(r.condition).iter().all(|c| ran.contains(c)));
+        let taken = outcomes.iter().map(|r| Condition { system: None, ..r.condition }).collect();
+        count(&mut report, trial, &axes, &taken);
+    }
     // What fails in company is cut down to what it takes, unless a part of it fails alone.
     let alone = |c: &Condition| c.factors().len() == 1;
     let mut minimal: Vec<Outcome> = outcomes.iter().filter(|r| !r.ok && alone(&r.condition)).cloned().collect();
@@ -1507,23 +1526,13 @@ fn begin(
     plain: &Run,
     o: &Options,
     choose: impl FnOnce(&mut Axes),
-) -> (Report, Vec<Condition>) {
+) -> (Report, Axes, Vec<Condition>) {
     let outcome = first(plain);
     let mut axes = o.axes.clone().unwrap_or_else(|| Axes::usual(trial, &Course::of(plain), plain.ticks));
     choose(&mut axes);
     let mut conditions = axes.conditions(o.limit);
     conditions.retain(|c| possible(trial, c));
-    let (singles, taken) = (axes.singles(), conditions.iter().copied().collect::<HashSet<Condition>>());
-    let count = |l: &Vec<Condition>| l.iter().filter(|c| taken.contains(c)).count();
-    let can = |l: &Vec<Condition>| l.iter().filter(|c| possible(trial, c)).count();
-    let mut kinds: Vec<(Kind, usize, usize)> =
-        Kind::ALL.iter().zip(&singles).map(|(k, l)| (*k, count(l), can(l))).collect();
-    // Those with a chunk border in the middle are unloadings as well.
-    let moved: Vec<Condition> = axes.also.iter().filter(|c| c.away.is_some()).copied().collect();
-    if let Some(unload) = kinds.iter_mut().find(|k| k.0 == Kind::Unload) {
-        *unload = (Kind::Unload, unload.1 + count(&moved), unload.2 + can(&moved));
-    }
-    let leaves = conditions.iter().filter_map(|c| c.away).map(|a| (a.after, a.ticks)).collect();
+    let singles = axes.singles();
     // [`Axes::conditions`] keeps a tenth for combinations.
     let enough = singles.iter().map(Vec::len).sum::<usize>() * 10 / 9 + 1;
     let mut notes = plain.notes.clone();
@@ -1542,21 +1551,36 @@ fn begin(
         notes.push("unloading is not tried, as a player stays there".into());
     }
     notes.extend(trial.build.as_ref().and_then(|v| misplaced(data, v)));
-    let report = Report {
+    let mut report = Report {
         ok: outcome.ok,
         plain: outcome,
         system: ChunkSystem::of(data),
         ticks: plain.ticks,
         tried: 0,
-        kinds,
-        leaves,
+        asked: conditions.len(),
+        kinds: Vec::new(),
+        leaves: BTreeSet::new(),
         enough,
         failed: 0,
         breaks: Vec::new(),
         parted: 0,
         notes,
     };
-    (report, conditions)
+    count(&mut report, trial, &axes, &conditions.iter().copied().collect());
+    (report, axes, conditions)
+}
+
+/// Tells in `report` how much of `axes` the conditions `taken` cover.
+fn count(report: &mut Report, trial: &Trial, axes: &Axes, taken: &HashSet<Condition>) {
+    let count = |l: &Vec<Condition>| l.iter().filter(|c| taken.contains(c)).count();
+    let can = |l: &Vec<Condition>| l.iter().filter(|c| possible(trial, c)).count();
+    report.kinds = Kind::ALL.iter().zip(&axes.singles()).map(|(k, l)| (*k, count(l), can(l))).collect();
+    // Those with a chunk border in the middle are unloadings as well.
+    let moved: Vec<Condition> = axes.also.iter().filter(|c| c.away.is_some()).copied().collect();
+    if let Some(unload) = report.kinds.iter_mut().find(|k| k.0 == Kind::Unload) {
+        *unload = (Kind::Unload, unload.1 + count(&moved), unload.2 + can(&moved));
+    }
+    report.leaves = taken.iter().filter_map(|c| c.away).map(|a| (a.after, a.ticks)).collect();
 }
 
 fn finish(report: &mut Report, outcomes: &[Outcome], minimal: Vec<Outcome>) {

@@ -398,6 +398,7 @@ pub(super) fn again(goal: &Rc<Goal>, steps: &[Step], opts: &Options) -> Result<R
     site.sim.trace_causes(true);
     let mut troubles = Vec::new();
     for (i, s) in steps.iter().enumerate() {
+        opts.go_on()?;
         if let Err(f) = site.redo(s) {
             let what = f.why().to_string();
             troubles.push(Trouble { at: s.at, kind: TroubleKind::Differs, what, step: Some(i), why: None });
@@ -435,6 +436,7 @@ pub fn rehearse(data: &Arc<GameData>, design: &Volume, order: &[Pos], opts: &Opt
         Trouble { at, kind: TroubleKind::Unplaced, what, step: None, why: None }
     };
     while let Some(task) = tasks.pop_front() {
+        opts.go_on()?;
         if waiting.iter().any(|w| w.at == task.at) {
             waiting.push(task);
             continue;

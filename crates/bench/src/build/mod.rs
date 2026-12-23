@@ -18,11 +18,14 @@ pub use ops::ops;
 pub use plan::plan;
 pub use rehearse::{InputRun, Rehearsal, by_layer, paste, rehearse, replay};
 
+use anyhow::{Result, bail};
 use rdk_core::Pos;
 use rdk_schematic::compare::Comparison;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fmt::Write;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// How to build.
 #[derive(Clone, Debug)]
@@ -40,6 +43,18 @@ pub struct Options {
     pub inputs: usize,
     /// Ticks to watch after each of them.
     pub watch: u32,
+    /// Set from another thread to give up.
+    pub stop: Option<Arc<AtomicBool>>,
+}
+
+impl Options {
+    fn stopped(&self) -> bool {
+        self.stop.as_ref().is_some_and(|s| s.load(Ordering::Relaxed))
+    }
+
+    fn go_on(&self) -> Result<()> {
+        if self.stopped() { bail!("stopped") } else { Ok(()) }
+    }
 }
 
 impl Default for Options {
@@ -51,6 +66,7 @@ impl Default for Options {
             helper: "minecraft:glass".into(),
             inputs: 12,
             watch: 80,
+            stop: None,
         }
     }
 }
