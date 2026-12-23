@@ -45,6 +45,31 @@ fn compute_gives_the_number_of_a_provider() {
     );
 }
 
+/// `/data modify … compute`: `getFloat` and `getInt`, which are 0 where `/compute` fails.
+#[test]
+fn data_takes_computed_numbers() {
+    let mut s = sim();
+    put(&mut s, (3, 1, 0), "stone");
+    let a = "data modify storage t:a";
+    ok(&mut s, &format!("{a} f set compute default float {{type:'div',left:5.0,right:2.0}}"));
+    ok(&mut s, &format!("{a} i set compute default integer {{type:'add',inputs:[3,4]}}"));
+    ok(&mut s, &format!("{a} l append compute default float {{type:'div',left:1.0,right:0.0}}"));
+    ok(&mut s, &format!("{a} l append compute default float +3"));
+    let block = "{type:'conditional',condition:{type:'match_block',blocks:'stone'},on_true:4,on_false:9}";
+    ok(&mut s, &format!("{a} b set compute block 3 1 0 integer {block}"));
+    ok(&mut s, &format!("{a} z set compute default integer {{type:'div',left:1,right:0}}"));
+    ok(&mut s, "summon pig 5 1 5 {Tags:['p']}");
+    ok(&mut s, "scoreboard objectives add o dummy");
+    ok(&mut s, "scoreboard players set @e[tag=p] o 12");
+    let score = "{type:'score',target:'target_entity',score:'o',fallback:1}";
+    ok(&mut s, &format!("{a} e set compute entity @e[tag=p,limit=1] integer {score}"));
+    assert_eq!(storage(&s, "t:a"), "{b:4,e:12,f:2.5f,i:7,l:[0f,3f],z:0}");
+    let lacks = "argument.resource.validation_failed";
+    assert_eq!(syntax(&mut s, &format!("{a} e set compute default integer {score}")), lacks);
+    let not = failed("commands.data.modify.expected_object: 7");
+    assert_eq!(run(&mut s, &format!("{a} c merge compute default integer +7")), not);
+}
+
 #[test]
 fn compute_looks_at_a_block_or_an_entity() {
     let mut s = sim();

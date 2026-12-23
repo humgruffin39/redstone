@@ -9,10 +9,11 @@ use super::tree::{Context, NodeId, Tree};
 use crate::Sim;
 use crate::loot::LootParams;
 use rdk_core::Pos;
+use rdk_core::nbt::Nbt;
 
 /// `LootContextSources`: what the provider may look at besides the source.
 #[derive(Clone, Copy)]
-enum Looks {
+pub(super) enum Looks {
     Default,
     Block,
     Entity,
@@ -20,7 +21,7 @@ enum Looks {
 
 impl Looks {
     /// What the context has besides an origin and an entity.
-    fn gives(self) -> &'static [&'static str] {
+    pub(super) fn gives(self) -> &'static [&'static str] {
         match self {
             Looks::Default => &[],
             Looks::Block => &["block_state", "block_entity"],
@@ -31,14 +32,19 @@ impl Looks {
 
 pub(super) fn register(t: &mut Tree) {
     let root = t.command("compute", 2);
+    context_sources(t, root, providers);
+}
+
+/// `LootContextSources.addContextSources`: the words for each context, and `then` what follows.
+pub(super) fn context_sources(t: &mut Tree, root: NodeId, then: impl Fn(&mut Tree, NodeId, Looks)) {
     let default = t.literal(root, "default");
-    providers(t, default, Looks::Default);
+    then(t, default, Looks::Default);
     let block = t.literal(root, "block");
     let block = t.argument(block, "computePos", ArgType::BlockPos);
-    providers(t, block, Looks::Block);
+    then(t, block, Looks::Block);
     let entity = t.literal(root, "entity");
     let entity = t.argument(entity, "computeTarget", ArgType::Entities { single: true });
-    providers(t, entity, Looks::Entity);
+    then(t, entity, Looks::Entity);
 }
 
 fn providers(t: &mut Tree, parent: NodeId, looks: Looks) {
@@ -57,6 +63,16 @@ fn providers(t: &mut Tree, parent: NodeId, looks: Looks) {
         sim.loot_context_done(cx, c.source.noted_at, "a number `/compute` gives");
         n.ok_or_else(|| invalid(c, "an arithmetic exception"))
     });
+}
+
+/// The number as `/data modify` puts it: `getFloat` or `getInt`, 0 where one cannot be told.
+pub(super) fn number_tag(sim: &mut Sim, c: &Context, looks: Looks, float: bool) -> Parsed<Nbt> {
+    let params = params(sim, c, looks)?;
+    let v = element(c, "provider").unwrap_or_default();
+    let mut cx = Sim::loot_context(&params, None);
+    let tag = if float { rdk_core::nbt::float(sim.context_float(&v, &mut cx)) } else { Nbt::Int(sim.context_int(&v, &mut cx)) };
+    sim.loot_context_done(cx, c.source.noted_at, "a number `/data` puts");
+    Ok(tag)
 }
 
 /// `createContext`, which draws from the level's generator.

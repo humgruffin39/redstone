@@ -2,6 +2,7 @@
 
 use super::args::{ArgType, Value};
 use super::blocks::loaded_pos;
+use super::compute::{Looks, context_sources, number_tag};
 use super::path::{Path, too_deep};
 use super::reader::{CommandError, Parsed};
 use super::snbt::primitive_text;
@@ -122,6 +123,8 @@ enum From {
     Value,
     Data,
     Text,
+    /// `compute`: a float, or else an int.
+    Number(Looks, bool),
 }
 
 pub(super) fn register(t: &mut Tree) {
@@ -195,7 +198,14 @@ fn sources(t: &mut Tree, parent: NodeId, how: How) {
             }
         }
     }
-    t.unsupported(parent, "compute");
+    let compute = t.literal(parent, "compute");
+    context_sources(t, compute, |t, n, looks| {
+        for (word, kind) in [("float", ArgType::FloatProvider(looks.gives())), ("integer", ArgType::IntProvider(looks.gives()))] {
+            let word_node = t.literal(n, word);
+            let provider = t.argument(word_node, "provider", kind);
+            t.runs(provider, move |sim, c| modify(sim, c, how, From::Number(looks, word == "float")));
+        }
+    });
 }
 
 pub(super) fn path_arg<'a>(c: &'a Context, name: &str) -> Parsed<&'a Path> {
@@ -278,6 +288,9 @@ fn substring(text: &str, start: i32, end: Option<i32>) -> Parsed<String> {
 fn source_values(sim: &mut Sim, c: &Context, from: From) -> Parsed<Vec<Nbt>> {
     if let (From::Value, Some(Value::Nbt(v))) = (from, c.arg("value")) {
         return Ok(vec![v.clone()]);
+    }
+    if let From::Number(looks, float) = from {
+        return Ok(vec![number_tag(sim, c, looks, float)?]);
     }
     let data = Accessor::find(sim, c, "source")?.read(sim);
     let found = match c.arg("sourcePath") {
