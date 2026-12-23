@@ -137,11 +137,12 @@ pub(super) fn health(m: &mut Map) {
     }
 }
 
-/// `EntityHorseSaddleFix`. The game drops the result of removing `Saddle`, so it stays.
+/// `EntityHorseSaddleFix`.
 pub(super) fn horse_saddle(m: &mut Map) {
     if !m.contains_key("SaddleItem") && m.yes("Saddle") {
         let saddle = map([("id", s("minecraft:saddle")), ("Count", Nbt::Byte(1)), ("Damage", Nbt::Short(0))]);
         m.put("SaddleItem", saddle);
+        m.remove("Saddle");
     }
 }
 
@@ -221,13 +222,12 @@ pub(super) fn book_json(tag: &mut Map) {
     }
 }
 
-/// `EntityZombieVillagerTypeFix`. The game draws a random profession for one without a valid one;
-/// the lowest stands in for it, so that a file always converts the same way.
+/// `EntityZombieVillagerTypeFix`: one with no valid profession becomes a plain zombie.
 pub(super) fn zombie_type(m: &mut Map) {
     if m.yes("IsVillager") {
         if !m.contains_key("ZombieType") {
-            let profession = m.int("VillagerProfession", -1);
-            m.put("ZombieType", Nbt::Int(if (0..6).contains(&profession) { profession } else { 0 }));
+            let profession = m.int("VillagerProfession", 0);
+            m.put("ZombieType", Nbt::Int(if (0..=4).contains(&profession) { profession + 1 } else { 0 }));
         }
         m.remove("IsVillager");
     }
@@ -291,15 +291,19 @@ pub(super) fn entity_id(m: &mut Map) {
     new_id(m, "entity_id");
 }
 
-/// `ItemBannerColorFix`. The game drops the result of removing `Base`, so it stays.
+/// `ItemBannerColorFix`. A banner picked with its data, which only its lore marks, keeps `Base`.
 pub(super) fn banner_colour(m: &mut Map) {
     if m.text("id") != Some("minecraft:banner") {
         return;
     }
-    let base = m.compound("tag").and_then(|t| t.compound("BlockEntityTag")).filter(|b| b.has_number("Base"));
-    if let Some(base) = base.map(|b| b.int("Base", 0)) {
-        m.put("Damage", Nbt::Short((base & 15) as i16));
+    let Some(tag) = m.compound_mut("tag") else { return };
+    let picked = tag.get("display") == Some(&map([("Lore", Nbt::List(vec![s("(+NBT")]))]));
+    let Some(block) = tag.compound_mut("BlockEntityTag").filter(|b| b.has_number("Base")) else { return };
+    let base = block.int("Base", 0);
+    if !picked {
+        block.remove("Base");
     }
+    m.put("Damage", Nbt::Short((base & 15) as i16));
 }
 
 /// `ItemWaterPotionFix`.
@@ -325,13 +329,15 @@ pub(super) fn shulker_colour(m: &mut Map) {
     }
 }
 
-/// `ItemShulkerBoxColorFix`. The game drops the result of removing `Color`; the block entity's own
-/// fixer removes it.
+/// `ItemShulkerBoxColorFix`.
 pub(super) fn shulker_box_item(m: &mut Map) {
     if m.text("id") != Some("minecraft:shulker_box") {
         return;
     }
-    if let Some(colour) = m.compound("tag").and_then(|t| t.compound("BlockEntityTag")).map(|b| b.int("Color", 0)) {
+    let block = m.compound_mut("tag").and_then(|t| t.compound_mut("BlockEntityTag"));
+    if let Some(block) = block.filter(|b| b.contains_key("Color")) {
+        let colour = block.int("Color", 0);
+        block.remove("Color");
         let name = match super::tag::dye(colour.rem_euclid(16)) {
             "light_gray" => "silver",
             name => name,

@@ -249,9 +249,9 @@ pub(crate) fn state_to_compound(s: &BlockState, lowercase: bool) -> Nbt {
     compound(pairs)
 }
 
-/// The data version of 26.3 (`world_version` in the game's `version.json`), written into files
+/// The data version of 26.4.1 (`world_version` in the game's `version.json`), written into files
 /// saved without one.
-pub const DATA_VERSION: i32 = 5023;
+pub const DATA_VERSION: i32 = 5141;
 
 #[cfg(test)]
 mod tests {

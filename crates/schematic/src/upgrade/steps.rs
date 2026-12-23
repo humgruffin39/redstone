@@ -316,4 +316,5 @@ pub(super) static STEPS: &[(i32, Fix)] = &[
     (50120, ItemNames(|n| find("i5012", n))),
     (50140, Components(components::block_transformer)),
     (50160, Item(components::treasure_map)),
+    (51250, Components(components::default_sounds)),
 ];

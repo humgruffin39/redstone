@@ -12,7 +12,7 @@ fn kind(s: &Sim, at: (i32, i32, i32)) -> String {
 }
 
 /// A row to the east: gold, an oak stair facing north, and an armour stand over the gold.
-const ROW: &str = r#"{size:[2,1,1],DataVersion:5023,
+const ROW: &str = r#"{size:[2,1,1],DataVersion:5141,
     entities:[{pos:[0.5,1.0,0.5],blockPos:[0,1,0],nbt:{id:"minecraft:armor_stand"}}],
     palette:[{id:"minecraft:gold_block"},{id:"minecraft:oak_stairs",properties:{facing:"north"}}],
     blocks:[{pos:[0,0,0],state:0},{pos:[1,0,0],state:1}]}"#;
@@ -52,7 +52,7 @@ fn templates_are_placed() {
     // A strict one updates nothing: a torch keeps standing on no floor.
     put(&mut s, (14, 1, 10), "stone");
     put(&mut s, (14, 2, 10), "torch");
-    let air = r#"{size:[1,1,1],entities:[],DataVersion:5023,palette:[{id:"minecraft:air"}],blocks:[{pos:[0,0,0],state:0}]}"#;
+    let air = r#"{size:[1,1,1],entities:[],DataVersion:5141,palette:[{id:"minecraft:air"}],blocks:[{pos:[0,0,0],state:0}]}"#;
     assert!(s.add_structure("my:air", &from_snbt(air).unwrap()));
     ok(&mut s, "place template my:air 14 1 10 none none 1 0 strict");
     assert_eq!(kind(&s, (14, 2, 10)), "torch");
@@ -60,7 +60,7 @@ fn templates_are_placed() {
     ok(&mut s, "place template my:air 14 1 10 none none 1 0");
     assert_eq!(kind(&s, (14, 2, 10)), "air");
 
-    let none = r#"{size:[0,0,0],entities:[],DataVersion:5023,palette:[],blocks:[]}"#;
+    let none = r#"{size:[0,0,0],entities:[],DataVersion:5141,palette:[],blocks:[]}"#;
     assert!(s.add_structure("my:none", &from_snbt(none).unwrap()));
     assert_eq!(run(&mut s, "place template my:none 3 1 3"), failed("commands.place.template.failed"));
     let (kind, _) = run(&mut s, "place template my:other 3 1 3").expect("not run");

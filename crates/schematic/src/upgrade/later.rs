@@ -220,7 +220,11 @@ pub(super) fn lore(tag: &mut Map) {
 /// `EntityCatSplitFix`.
 pub(super) fn cat_split(m: &mut Map) {
     let kind = m.int("CatType", 0);
-    if (1..4).contains(&kind) {
+    if kind == 0 {
+        if ["Owner", "OwnerUUID"].iter().any(|k| m.text(k).is_some_and(|o| !o.is_empty())) {
+            m.put("Trusting", Nbt::Byte(1));
+        }
+    } else if (1..4).contains(&kind) {
         m.put("CatType", Nbt::Int(kind));
         let owner = m.text("OwnerUUID").unwrap_or_default().to_string();
         m.put("OwnerUUID", s(owner));

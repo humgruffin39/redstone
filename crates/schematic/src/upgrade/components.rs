@@ -613,6 +613,7 @@ pub(super) fn cloud_particle(m: &mut Map) {
 
 /// `LodestoneCompassComponentFix`, which here takes out what 24w10a wrote before `target`.
 pub(super) fn lodestone(c: &mut Map) {
+    rename_id(c, "minecraft:lodestone_target", &["minecraft:lodestone_tracker"]);
     if let Some(Nbt::Compound(mut l)) = c.remove("minecraft:lodestone_target") {
         if let (Some(pos), Some(dimension)) = (l.remove("pos"), l.remove("dimension")) {
             l.put("target", map([("pos", pos), ("dimension", dimension)]));
@@ -895,6 +896,7 @@ pub(super) fn trial_registry(m: &mut Map) {
 
 /// `FireResistantToDamageResistantComponentFix`.
 pub(super) fn fire_resistant(c: &mut Map) {
+    rename_id(c, "minecraft:fire_resistant", &["minecraft:damage_resistant"]);
     if c.remove("minecraft:fire_resistant").is_some() {
         c.put("minecraft:damage_resistant", map([("types", s("#minecraft:is_fire"))]));
     }
@@ -1445,11 +1447,30 @@ pub(super) fn state_fields(m: &mut Map) {
     m.rename("Properties", "properties");
 }
 
+/// `ExtraDataFixUtils.fixComponentsIds`: `from` becomes each of `to` among the components an item
+/// lacks (`!id`) and those its tooltip hides.
+fn rename_id(c: &mut Map, from: &str, to: &[&str]) {
+    if let Some(v) = c.remove(&format!("!{from}")) {
+        for id in to {
+            c.put(&format!("!{id}"), v.clone());
+        }
+    }
+    let hidden = c.compound_mut("minecraft:tooltip_display").and_then(|t| t.list_mut("hidden_components"));
+    if let Some(hidden) = hidden
+        && let Some(at) = hidden.iter().position(|id| text(Some(id)).map(namespaced).as_deref() == Some(from))
+    {
+        hidden.splice(at..=at, to.iter().map(|id| s(*id)));
+    }
+}
+
 /// `SwingAnimationComponentSplitFix`.
 pub(super) fn swing_animation(c: &mut Map) {
+    let to = ["minecraft:attack_animation", "minecraft:interact_animation"];
+    rename_id(c, "minecraft:swing_animation", &to);
     if let Some(v) = c.remove("minecraft:swing_animation") {
-        c.put("minecraft:attack_animation", v.clone());
-        c.put("minecraft:interact_animation", v);
+        for id in to {
+            c.put(id, v.clone());
+        }
     }
 }
 
@@ -1485,8 +1506,9 @@ pub(super) fn explorer_map(m: &mut Map) {
     m.put("id", s(format!("minecraft:{item}")));
 }
 
-/// `MapColorComponentRemovalFix` and `RemoveBlockTransformerComponentFix`.
+/// `RemoveDataComponentFix` and `RemoveBlockTransformerComponentFix`.
 pub(super) fn map_colour(c: &mut Map) {
+    rename_id(c, "minecraft:map_color", &[]);
     c.remove("minecraft:map_color");
 }
 
@@ -1501,5 +1523,20 @@ pub(super) fn treasure_map(m: &mut Map) {
         && is_named(c, "filled_map.buried_treasure")
     {
         c.put("minecraft:item_name", map([("translate", s("item.minecraft.buried_treasure_map"))]));
+    }
+}
+
+/// `DefaultComponentSoundRemainderFix`: the sounds these components no longer take for granted.
+pub(super) fn default_sounds(c: &mut Map) {
+    for (component, sound, or) in [
+        ("minecraft:equippable", "equip_sound", "minecraft:item.armor.equip_generic"),
+        ("minecraft:equippable", "shearing_sound", "minecraft:item.shears.snip"),
+        ("minecraft:consumable", "sound", "minecraft:entity.generic.eat"),
+    ] {
+        if let Some(m) = c.compound_mut(component)
+            && !m.contains_key(sound)
+        {
+            m.put(sound, s(or));
+        }
     }
 }

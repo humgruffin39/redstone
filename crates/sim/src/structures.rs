@@ -270,7 +270,7 @@ impl Sim {
         });
         m.insert("entities".into(), Nbt::List(entities.collect()));
         m.insert("size".into(), int_list(t.size));
-        m.insert("DataVersion".into(), Nbt::Int(5023));
+        m.insert("DataVersion".into(), Nbt::Int(5141));
         Nbt::Compound(m)
     }
 

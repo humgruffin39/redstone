@@ -714,6 +714,35 @@ mod tests {
     }
 
     #[test]
+    fn a_consumable_and_an_equippable_say_the_sounds_that_were_taken_for_granted() {
+        let old = "{id:\"minecraft:chest\",Items:[{Slot:0b,id:\"minecraft:stone\",count:1,components:{\"minecraft:equippable\":{slot:\"head\",equip_sound:\"minecraft:a\"},\"minecraft:consumable\":{}}}]}";
+        let new = "{id:\"minecraft:chest\",Items:[{Slot:0b,id:\"minecraft:stone\",count:1,components:{\"minecraft:equippable\":{slot:\"head\",equip_sound:\"minecraft:a\",shearing_sound:\"minecraft:item.shears.snip\"},\"minecraft:consumable\":{sound:\"minecraft:entity.generic.eat\"}}}]}";
+        same(&block_entity(old, 5023), new);
+    }
+
+    #[test]
+    fn a_component_an_item_lacks_or_hides_is_renamed_too() {
+        let old = "{id:\"minecraft:chest\",Items:[{Slot:0b,id:\"minecraft:stone\",count:1,components:{\"!minecraft:swing_animation\":{},\"minecraft:tooltip_display\":{hidden_components:[\"swing_animation\",\"minecraft:map_color\",\"minecraft:lore\"]}}}]}";
+        let new = "{id:\"minecraft:chest\",Items:[{Slot:0b,id:\"minecraft:stone\",count:1,components:{\"!minecraft:attack_animation\":{},\"!minecraft:interact_animation\":{},\"minecraft:tooltip_display\":{hidden_components:[\"minecraft:attack_animation\",\"minecraft:interact_animation\",\"minecraft:lore\"]}}}]}";
+        same(&block_entity(old, 4900), new);
+    }
+
+    #[test]
+    fn a_shulker_box_item_without_a_colour_keeps_its_name() {
+        let old = "{id:\"minecraft:chest\",Items:[{Slot:0b,id:\"minecraft:shulker_box\",Count:1b,Damage:0s,tag:{BlockEntityTag:{CustomName:\"Tools\"}}},{Slot:1b,id:\"minecraft:shulker_box\",Count:1b,Damage:0s,tag:{BlockEntityTag:{Color:14}}}]}";
+        let new = block_entity(old, 812);
+        assert!(new.contains("\"minecraft:shulker_box\"") && new.contains("\"minecraft:red_shulker_box\""), "{new}");
+        assert!(!new.contains("Color"), "{new}");
+    }
+
+    #[test]
+    fn a_zombie_keeps_a_valid_profession_only() {
+        let zombie = |p: &str| entity(&format!("{{id:\"Zombie\",IsVillager:1b,VillagerProfession:{p}}}"), 501);
+        assert!(zombie("0").contains("minecraft:zombie_villager") && zombie("0").contains("minecraft:farmer"));
+        assert!(zombie("5").contains("\"minecraft:zombie\""), "{}", zombie("5"));
+    }
+
+    #[test]
     fn a_sign_gets_two_sides() {
         let old = "{id:\"minecraft:sign\",Text1:'\"in\"',Text2:'\"\"',Text3:'\"\"',Text4:'\"\"',Color:\"red\",GlowingText:1b}";
         let new = "{id:\"minecraft:sign\",is_waxed:0b,allow_op_features:1b,front_text:{messages:[\"in\",\"\",\"\",\"\"],color:\"red\",has_glowing_text:1b},back_text:{messages:[{text:\"\"},{text:\"\"},{text:\"\"},{text:\"\"}],color:\"black\",has_glowing_text:0b}}";

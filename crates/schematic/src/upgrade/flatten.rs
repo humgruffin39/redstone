@@ -348,6 +348,7 @@ pub(super) fn jukebox(m: &mut Map) {
         && let Some(id) = find_number("id", record).and_then(|id| flat_item(id, 0))
     {
         m.put("RecordItem", map([("id", s(format!("minecraft:{id}"))), ("Count", Nbt::Byte(1))]));
+        m.remove("Record");
     }
 }
 
