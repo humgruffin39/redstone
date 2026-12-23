@@ -163,7 +163,7 @@ const NOT_WRITTEN: &[(&str, &[&str])] = &[
         "see_through", "default_background", "alignment", "width", "height", "glow_color_override",
     ]),
     ("Player", &[
-        "Inventory", "SelectedItemSlot", "SleepTimer", "XpP", "XpLevel", "XpTotal", "XpSeed", "Score", "abilities",
+        "SleepTimer", "XpP", "XpLevel", "XpTotal", "XpSeed", "Score", "abilities",
         "EnderItems", "LastDeathLocation", "ShoulderEntityLeft", "ShoulderEntityRight", "foodLevel",
         "foodTickTimer", "foodSaturationLevel", "foodExhaustionLevel",
         "last_explosion_impact_pos", "post_effects",

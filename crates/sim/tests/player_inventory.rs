@@ -89,6 +89,20 @@ fn picked_up_items_top_up_a_stack_first() {
     assert_eq!(slot(&sim, p, 0), Some(("minecraft:bread".into(), 6)));
 }
 
+/// `Player.addAdditionalSaveData`: what it carries, without what it wears.
+#[test]
+fn a_player_saves_what_it_carries() {
+    let mut sim = sim();
+    let p = player(&mut sim);
+    let bread = sim.held("bread");
+    sim.set_player_inventory_slot(p, 0, Some(rdk_sim::world::Stack { count: 2, ..bread.clone() }));
+    sim.set_player_inventory_slot(p, 5, Some(rdk_sim::world::Stack { count: 3, ..bread }));
+    let data = sim.entity_data(p).unwrap();
+    let want = r#"[{Slot:0b,id:"minecraft:bread",count:2},{Slot:5b,id:"minecraft:bread",count:3}]"#;
+    assert_eq!(rdk_core::nbt::path(&data, &["Inventory"]), Some(&rdk_core::nbt::from_snbt(want).unwrap()));
+    assert_eq!(rdk_core::nbt::path(&data, &["SelectedItemSlot"]), Some(&rdk_core::nbt::Nbt::Int(0)));
+}
+
 /// Level 0 needs 7 points (`7 + 0 * 2`): an orb of 7 makes level 1 with no progress.
 #[test]
 fn an_orb_of_seven_makes_level_one() {

@@ -415,6 +415,13 @@ impl Sim {
                 if !worn.is_empty() {
                     put("equipment", Nbt::Compound(worn));
                 }
+                if let Some(p) = &l.player {
+                    // `Inventory.save`: the slots of its own, without what is worn.
+                    let held = (0..p.inventory.items.len()).filter_map(|k| Some((k, self.inv_get(j, k)?)));
+                    let items = held.map(|(k, st)| crate::cook::stack_nbt(&st, Some(k as i8))).collect();
+                    put("Inventory", Nbt::List(items));
+                    put("SelectedItemSlot", Nbt::Int(p.inventory.selected as i32));
+                }
                 if let Some(mob) = &l.mob {
                     put("CanPickUpLoot", flag(mob.can_pick_up_loot));
                     put("PersistenceRequired", flag(mob.persistent));
