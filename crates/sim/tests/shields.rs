@@ -6,6 +6,7 @@
 
 use rdk_core::Pos;
 use rdk_core::data::GameData;
+use rdk_core::nbt::from_snbt;
 use rdk_core::BlockState;
 use rdk_sim::mob::equipment::damage_value;
 use rdk_sim::world::Stack;
@@ -157,4 +158,33 @@ fn an_axe_puts_a_shield_down() {
         }
     }
     assert_eq!(up, Some(99));
+}
+
+/// `#knocks_back_players_even_with_zero_damage`: a snowball pushes a player and hurts it not; a
+/// shield in its way takes the push too.
+#[test]
+fn a_snowball_pushes_a_player_unless_it_blocks() {
+    for blocks in [false, true] {
+        let mut sim = sim();
+        let p = shielded(&mut sim);
+        if blocks {
+            assert!(sim.player_raise_item(p, Slot::OffHand));
+        }
+        sim.run(5);
+        for (at, block) in [(6, "dispenser[facing=north]"), (7, "redstone_block")] {
+            let s = sim.data().id_of(&BlockState::parse(block).unwrap()).unwrap();
+            if at == 7 {
+                let snowballs = from_snbt(r#"{Items:[{Slot:0b,id:"minecraft:snowball",count:1}]}"#).unwrap();
+                sim.load_block_entity(Pos::new(0, 2, 6), snowballs);
+            }
+            sim.place(Pos::new(0, 2, at), s).expect("placeable");
+        }
+        let mut pushed = 0.0f64;
+        for _ in 0..30 {
+            sim.run(1);
+            pushed = pushed.min(sim.entities().iter().find(|e| e.uid == p).unwrap().vel[2]);
+        }
+        assert_eq!(pushed < -0.1, !blocks, "{pushed}");
+        assert_eq!(health(&sim, p), 20.0);
+    }
 }

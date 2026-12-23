@@ -6,6 +6,7 @@ use super::{Slot, damage_in_tag, type_in_tag};
 use crate::Sim;
 use crate::entity::EntityKind;
 use crate::loot::LootParams;
+use crate::projectile::Throwable;
 use crate::vibration::{Context, GameEvent, Source};
 use crate::world::Stack;
 use serde_json::Value;
@@ -179,8 +180,8 @@ impl Sim {
         // `applyItemBlocking`: what the item in use takes.
         let item_in_use = self.living(i).using.as_ref().map(|u| u.item.clone());
         let damage_blocked = self.apply_item_blocking(i, src, damage);
-        damage -= damage_blocked;
-        let blocked = damage_blocked > 0.0;
+        let blocked = damage_blocked.is_some();
+        damage -= damage_blocked.unwrap_or(0.0);
         if !self.is_living(i) || !self.entities[i].alive {
             return false;
         }
@@ -241,7 +242,9 @@ impl Sim {
             if self.is_mob(i) {
                 self.mob_reset_ambient_sound_time(i);
             }
-            self.voice_pitch(i);
+            if !src.is("minecraft:no_hurt_sound") {
+                self.voice_pitch(i);
+            }
         }
         // A hit the item took all of is no success: nothing is kept of it.
         let success = !blocked || damage > 0.0;
@@ -254,7 +257,7 @@ impl Sim {
                 self.infested_mob_hurt(i);
             }
         }
-        self.award_damage(i, "damage_blocked_by_shield", damage_blocked);
+        self.award_damage(i, "damage_blocked_by_shield", damage_blocked.unwrap_or(0.0));
         success
     }
 
@@ -376,7 +379,7 @@ impl Sim {
     }
 
     /// `DamageSource.getWeaponItem`: the direct entity's (`getWeaponItem`): a living one's main
-    /// hand, an arrow's weapon, a trident's own item.
+    /// hand, an arrow's weapon, a trident's own item, a thrown ball itself.
     pub(crate) fn source_weapon(&self, src: &DamageSource) -> Option<crate::world::Stack> {
         let d = src.direct.and_then(|u| self.met(u))?;
         if self.is_living(d) {
@@ -389,6 +392,7 @@ impl Sim {
         }
         match self.entities[d].kind {
             crate::entity::EntityKind::Arrow { .. } => self.arrow_weapon(d),
+            crate::entity::EntityKind::Thrown { what: Throwable::Snowball | Throwable::IceBall, ref stack } => Some(stack.clone()),
             _ => None,
         }
     }
@@ -731,8 +735,8 @@ impl Sim {
             };
             let params = LootParams { state: None, ..params };
             for st in self.loot_table_seeded(&table, &params, seed) {
-                // `spawnAtLocation`: no item for an empty stack.
-                if st.count > 0 {
+                // `spawnAtLocation`: no item for an empty or broken stack.
+                if st.count > 0 && !self.is_broken(&st) {
                     self.spawn_item(at, st, 10);
                 }
             }

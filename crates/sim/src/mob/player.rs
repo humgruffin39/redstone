@@ -584,7 +584,7 @@ impl Sim {
     }
 
     /// `Player.hurtServer`: nothing in creative, and damage from a living non-player scaled by
-    /// the difficulty.
+    /// the difficulty. Without any damage only a snowball has an effect.
     pub(crate) fn player_hurt(&mut self, i: usize, src: &DamageSource, damage: f32) -> bool {
         if self.living_invulnerable_to(i, src) {
             return false;
@@ -612,7 +612,7 @@ impl Sim {
                 _ => {}
             }
         }
-        if damage == 0.0 {
+        if damage == 0.0 && !self.pushes_players_without_damage(src) {
             return false;
         }
         self.living_hurt_server(i, src, damage)

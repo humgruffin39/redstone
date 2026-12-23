@@ -109,21 +109,19 @@ impl Sim {
     /// `LivingEntity.applyItemBlocking`: how much of `damage` the item in use takes. Damage its
     /// `bypassed_by` names, and a piercing arrow, get through; otherwise each of its damage
     /// reductions takes its part of what comes within its angle of where the entity's head
-    /// faces, the item wears, and a living attacker's melee hit is answered.
-    pub(crate) fn apply_item_blocking(&mut self, i: usize, src: &DamageSource, damage: f32) -> f32 {
-        if damage <= 0.0 {
-            return 0.0;
-        }
-        let Some((st, hand, b)) = self.item_blocking_with(i) else { return 0.0 };
+    /// faces, the item wears, and a living attacker's melee hit is answered. A hit of no damage
+    /// is only blocked if its weapon would push a player all the same. `None` is no block.
+    pub(crate) fn apply_item_blocking(&mut self, i: usize, src: &DamageSource, damage: f32) -> Option<f32> {
+        let (st, hand, b) = self.item_blocking_with(i)?;
         if b.get("bypassed_by").is_some_and(|set| self.damage_type_in_set(set, src.kind)) {
-            return 0.0;
+            return None;
         }
         let direct = src.direct.and_then(|u| self.met(u));
         if let Some(d) = direct
             && let EntityKind::Arrow { extra, .. } = &self.entities[d].kind
             && extra.pierce_level > 0
         {
-            return 0.0;
+            return None;
         }
         let angle = match self.source_position(src) {
             Some(at) => {
@@ -137,9 +135,13 @@ impl Sim {
             }
             None => std::f32::consts::PI as f64,
         };
+        if damage <= 0.0 {
+            let pushes = self.pushes_players_without_damage(src);
+            return pushes.then(|| self.resolve_blocked_damage(&b, src, 1.0, angle)).flatten().map(|_| 0.0);
+        }
         let blocked = self.resolve_blocked_damage(&b, src, damage, angle);
-        self.hurt_blocking_item(i, &st, hand, &b, blocked);
-        if blocked > 0.0
+        self.hurt_blocking_item(i, &st, hand, &b, blocked.unwrap_or(0.0));
+        if let Some(blocked) = blocked
             && !src.is("minecraft:is_projectile")
             && let Some(a) = direct.filter(|&a| self.is_living(a))
         {
@@ -148,9 +150,15 @@ impl Sim {
         blocked
     }
 
+    /// Whether the weapon of `src` is in `#minecraft:knocks_back_players_even_with_zero_damage`.
+    pub(crate) fn pushes_players_without_damage(&self, src: &DamageSource) -> bool {
+        let weapon = self.source_weapon(src);
+        self.held_tagged(weapon.as_ref(), "minecraft:knocks_back_players_even_with_zero_damage")
+    }
+
     /// `BlocksAttacks.resolveBlockedDamage`: each reduction's part
-    /// (`DamageReduction.resolve`), all within nothing and the damage.
-    fn resolve_blocked_damage(&self, b: &Value, src: &DamageSource, dealt: f32, angle: f64) -> f32 {
+    /// (`DamageReduction.resolve`), no more than the damage, and `None` for nothing.
+    fn resolve_blocked_damage(&self, b: &Value, src: &DamageSource, dealt: f32, angle: f64) -> Option<f32> {
         let default = vec![json!({"horizontal_blocking_angle": 90.0, "base": 0.0, "factor": 1.0})];
         let reductions = b.get("damage_reductions").and_then(Value::as_array).cloned().unwrap_or(default);
         let mut total = 0.0f32;
@@ -164,7 +172,7 @@ impl Sim {
             }
             total += (num(r, "base", 0.0) + num(r, "factor", 0.0) * dealt).clamp(0.0, dealt);
         }
-        total.clamp(0.0, dealt)
+        (total > 0.0).then(|| total.min(dealt))
     }
 
     /// `BlocksAttacks.hurtBlockingItem`: a player's blocking item wears by its `item_damage`
