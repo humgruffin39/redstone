@@ -936,18 +936,28 @@ impl Sim {
     }
 }
 
+/// `ZombieAttackTurtleEggGoal.playDestroyProgressSound`, which a silent zombie does not make.
+fn destroy_egg_sound(sim: &mut Sim, me: usize, _at: Pos) {
+    if !sim.living(me).silent {
+        // RANDOM: `0.9F + Zombie.this.random.nextFloat() * 0.2F`, the sound's pitch.
+        sim.entities[me].random.next_float();
+    }
+}
+
+/// `ZombieAttackTurtleEggGoal.playBreakSound`, which a silent zombie does not make.
+fn break_egg_sound(sim: &mut Sim, me: usize, _at: Pos) {
+    if !sim.living(me).silent {
+        // RANDOM: `0.9F + level.getRandom().nextFloat() * 0.2F`, the sound's pitch.
+        sim.random.next_float();
+    }
+}
+
 /// The parts every zombie type shares, by variant.
 fn register_goals(v: Variant, sim: &mut Sim, i: usize) {
     let mut turtle_egg = RemoveBlockGoal::new("minecraft:turtle_egg", 1.0, 3);
     turtle_egg.base.accepted_distance = 1.14;
-    turtle_egg.play_destroy_progress_sound = |sim, me, _| {
-        // RANDOM: `0.9F + Zombie.this.random.nextFloat() * 0.2F`, the destroy sound's pitch.
-        sim.entities[me].random.next_float();
-    };
-    turtle_egg.play_break_sound = |sim, _, _| {
-        // RANDOM: `0.9F + level.getRandom().nextFloat() * 0.2F`, the break sound's pitch.
-        sim.random.next_float();
-    };
+    turtle_egg.play_destroy_progress_sound = destroy_egg_sound;
+    turtle_egg.play_break_sound = break_egg_sound;
     let sea_level = sim.dimension_type().sea_level;
     let m = sim.mob_mut(i);
     m.goals.add(4, ZombieAttackTurtleEggGoal(turtle_egg));
@@ -1917,5 +1927,30 @@ impl Goal for DrownedSwimUpGoal {
     }
     fn stop(&mut self, sim: &mut Sim, me: usize) {
         ext_mut(sim, me).searching_for_land = false;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `ZombieAttackTurtleEggGoal`: a silent zombie draws no pitch for the sounds of an egg.
+    #[test]
+    fn a_silent_zombie_draws_nothing_for_an_egg() {
+        let mut sim = super::super::test_sim();
+        let uid = sim.summon_mob("minecraft:zombie", [0.5, 1.0, 0.5], &Default::default()).unwrap();
+        let i = sim.index_of(uid).unwrap();
+        for silent in [false, true] {
+            sim.living_mut(i).silent = silent;
+            let (mut own, mut level) = (sim.entities[i].random.clone(), sim.random.clone());
+            if !silent {
+                own.next_float();
+                level.next_float();
+            }
+            destroy_egg_sound(&mut sim, i, Pos::new(0, 1, 0));
+            break_egg_sound(&mut sim, i, Pos::new(0, 1, 0));
+            assert_eq!(sim.entities[i].random.clone().next_long(), own.next_long(), "{silent}");
+            assert_eq!(sim.random.clone().next_long(), level.next_long(), "{silent}");
+        }
     }
 }

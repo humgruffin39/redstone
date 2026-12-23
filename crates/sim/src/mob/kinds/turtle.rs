@@ -450,7 +450,9 @@ impl Goal for TurtleLayEggGoal {
             set_laying_egg(sim, me, true);
         } else if ext(sim, me).lay_egg_counter > adjusted_tick_delay(true, 200) {
             // RANDOM: `0.9F + level.getRandom().nextFloat() * 0.2F` for the sound's pitch.
-            sim.random.next_float();
+            if !sim.living(me).silent {
+                sim.random.next_float();
+            }
             let egg_pos = self.base.block_pos.above();
             // RANDOM: `this.turtle.random.nextInt(4) + 1` eggs.
             let eggs = sim.entities[me].random.next_int(4) + 1;
@@ -730,6 +732,35 @@ impl Sim {
                 true
             }
             None => false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `TurtleLayEggGoal.tick`: the level draws the pitch of the sound, but not for a silent
+    /// turtle.
+    #[test]
+    fn a_silent_turtle_draws_nothing_for_its_sound() {
+        for silent in [false, true] {
+            let mut sim = super::super::test_sim();
+            let sand = sim.default_by_id("minecraft:sand").unwrap();
+            sim.put(Pos::new(0, 0, 0), sand);
+            let uid = sim.summon_mob("minecraft:turtle", [0.5, 1.0, 0.5], &Default::default()).unwrap();
+            let i = sim.index_of(uid).unwrap();
+            sim.living_mut(i).silent = silent;
+            ext_mut(&mut sim, i).lay_egg_counter = 201;
+            let mut goal = TurtleLayEggGoal { base: MoveToBlock::new(1.0, 16) };
+            goal.base.block_pos = Pos::new(0, 0, 0);
+            let mut want = sim.random.clone();
+            if !silent {
+                want.next_float();
+            }
+            goal.tick(&mut sim, i);
+            assert_eq!(sim.p.info(sim.get(Pos::new(0, 1, 0))).id, "minecraft:turtle_egg");
+            assert_eq!(sim.random.clone().next_long(), want.next_long(), "{silent}");
         }
     }
 }
