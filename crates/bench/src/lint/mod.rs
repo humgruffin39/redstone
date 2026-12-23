@@ -5,6 +5,8 @@
 //! know nothing of what it is for, so each speaks only where the game's own code, or a short run
 //! of the simulator, shows that the place can fail.
 
+mod border;
+mod carts;
 mod floor;
 mod ground;
 mod missed;
@@ -37,8 +39,12 @@ pub enum Rule {
     MovingFloor,
     /// A piston or dispenser stays otherwise than its power asks.
     MissedUpdate,
+    /// A chunk border through what the pistons move breaks it.
+    ChunkBorder,
     /// A press that lasts longer ends otherwise.
     ButtonHeld,
+    /// A touch moves a waiting cart away for good.
+    LooseCart,
     /// The shape of a rail depends on the order the rails are laid in.
     RailOrder,
 }
@@ -50,7 +56,9 @@ impl Rule {
             Rule::CoveredReading => "covered-reading",
             Rule::MovingFloor => "moving-floor",
             Rule::MissedUpdate => "missed-update",
+            Rule::ChunkBorder => "chunk-border",
             Rule::ButtonHeld => "button-held",
+            Rule::LooseCart => "loose-cart",
             Rule::RailOrder => "rail-order",
         }
     }
@@ -210,7 +218,9 @@ pub fn lint(data: &Arc<GameData>, design: &Volume, opts: &Options) -> Result<Rep
     if let Some(runs) = &runs {
         told("missed-update", missed::look(&m, runs))?;
         told("moving-floor", floor::look(&m, runs))?;
+        told("loose-cart", carts::look(&m, runs))?;
         told("button-held", press::look(&m, runs))?;
+        told("chunk-border", border::look(&m, runs))?;
     }
     out.skipped.extend(why);
     out.findings.sort_by_key(|f| (!f.sure, f.rule));

@@ -4,7 +4,7 @@ use rdk_bench::game_data;
 use rdk_bench::lint::{Finding, Options, Rule, lint};
 use rdk_core::data::GameData;
 use rdk_core::nbt::from_snbt;
-use rdk_core::{Area, BlockState, Pos, Volume};
+use rdk_core::{Area, BlockState, Entity, Pos, Volume};
 use std::sync::{Arc, OnceLock};
 
 fn data() -> Arc<GameData> {
@@ -163,4 +163,46 @@ fn an_arrow_holds_a_wooden_button_down() {
     // A lamp is off again whenever the button is.
     let lamp = [((3, 1, 4), "redstone_lamp"), ((3, 1, 5), "oak_button[face=wall,facing=south]")];
     assert_eq!(found(&design(&lamp), Rule::ButtonHeld), []);
+}
+
+#[test]
+fn a_cart_that_rolls_off_its_detector_rail_stays_away() {
+    let mut v = design(&[
+        ((1, 1, 2), "detector_rail[shape=east_west,powered=true]"),
+        ((2, 1, 2), "rail[shape=east_west]"),
+        ((3, 1, 2), "rail[shape=east_west]"),
+        ((4, 1, 2), "rail[shape=east_west]"),
+        ((0, 1, 2), "stone"),
+    ]);
+    let nbt = from_snbt("{id:\"minecraft:minecart\"}").ok();
+    v.entities.push(Entity { id: "minecraft:minecart".into(), pos: [1.5, 1.0625, 2.5], uuid: None, nbt });
+    let f = found(&v, Rule::LooseCart);
+    assert_eq!(at(&f), [(1, 1, 2)], "{f:?}");
+    // Between two blocks it has nowhere to go.
+    put(&mut v, &[((2, 1, 2), "stone"), ((3, 1, 2), "air"), ((4, 1, 2), "air")]);
+    assert_eq!(found(&v, Rule::LooseCart), []);
+}
+
+/// A button that has a sticky piston push a row of blocks along x and take it back.
+fn row(slime: i32, delay: u32) -> Volume {
+    let mut v = design(&[
+        ((0, 2, 2), "stone_button[face=floor,facing=east]"),
+        ((0, 1, 2), "stone"),
+        ((2, 1, 2), "stone"),
+        ((3, 1, 2), "sticky_piston[facing=east]"),
+        ((4, 1, 2), "stone"),
+    ]);
+    v.set(Pos::new(1, 1, 2), BlockState::parse(&format!("repeater[facing=west,delay={delay}]")).unwrap());
+    for x in 4..4 + slime {
+        put(&mut v, &[((x, 0, 2), "obsidian"), ((x, 1, 2), "slime_block"), ((x, 2, 2), "stone")]);
+    }
+    v
+}
+
+#[test]
+fn a_chunk_border_through_a_row_that_moves_breaks_it() {
+    let f = found(&row(4, 4), Rule::ChunkBorder);
+    assert_eq!(at(&f), [(0, 2, 2)], "{f:?}");
+    assert!(f[0].says.contains("x mod 16"), "{f:?}");
+    assert_eq!(found(&row(0, 1), Rule::ChunkBorder), []);
 }
