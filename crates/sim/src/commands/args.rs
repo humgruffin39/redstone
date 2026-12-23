@@ -38,6 +38,8 @@ pub(crate) enum ArgType {
     Bool,
     /// `ResourceArgument.resource`: the registry's name and whether it holds an id.
     Resource(&'static str, fn(&Sim, &str) -> bool),
+    /// `ResourceOrTagArgument.resourceOrTag`: as [`ArgType::Resource`]; a tag keeps its `#`.
+    ResourceOrTag(&'static str, fn(&Sim, &str) -> bool),
     /// `Vec3Argument`, which centres whole numbers, and `RotationArgument`.
     Vec3,
     Rotation,
@@ -415,7 +417,7 @@ fn read_block(sim: &Sim, r: &mut Reader, testing: bool) -> Parsed<BlockPredicate
 }
 
 impl ArgType {
-    pub(crate) fn parse(&self, sim: &Sim, r: &mut Reader, _source: &Source) -> Parsed<Value> {
+    pub(crate) fn parse(&self, sim: &Sim, r: &mut Reader, source: &Source) -> Parsed<Value> {
         let start = r.cursor;
         // The block parser puts the cursor back, so the error is told where the argument starts.
         let back = |r: &mut Reader, e: CommandError| {
@@ -492,6 +494,19 @@ impl ArgType {
                     return Err(r.error(format!("argument.resource.not_found: {id} minecraft:{registry}")));
                 }
                 Value::Text(id)
+            }
+            ArgType::ResourceOrTag(registry, holds) => {
+                if r.peek() != Some('#') {
+                    return ArgType::Resource(registry, *holds).parse(sim, r, source);
+                }
+                r.skip();
+                let id = read_identifier(r).map_err(|e| back(r, e))?;
+                let tags = sim.p.data.registry_tags.get(&format!("minecraft:{registry}"));
+                if !tags.is_some_and(|t| t.contains_key(&id)) {
+                    let e = r.error(format!("argument.resource_tag.not_found: {id} minecraft:{registry}"));
+                    return Err(back(r, e));
+                }
+                Value::Text(format!("#{id}"))
             }
             ArgType::Compound => Value::Nbt(read_compound(r)?),
             ArgType::Nbt => Value::Nbt(read_tag(r)?),

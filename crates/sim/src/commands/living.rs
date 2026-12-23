@@ -6,7 +6,7 @@ use super::movement::{in_spawnable_bounds, source_entity, vec3_arg};
 use super::reader::{CommandError, Parsed};
 use super::tree::{Context, NodeId, Tree};
 use crate::Sim;
-use crate::living::tables::EFFECTS;
+use crate::living::tables::{EFFECTS, EffectInfo};
 use crate::living::{DamageSource, EffectInstance, damage_type};
 use crate::mob::SpawnReason;
 use crate::load::Map;
@@ -16,7 +16,7 @@ use rdk_core::nbt::Nbt;
 pub(super) const ENTITY_TYPE: ArgType =
     ArgType::Resource("entity_type", |sim, id| sim.p.data.entities.iter().any(|(e, _)| e == id));
 const DAMAGE_TYPE: ArgType = ArgType::Resource("damage_type", |_, id| damage_type(id).is_some());
-const EFFECT: ArgType = ArgType::Resource("mob_effect", |_, id| EFFECTS.iter().any(|e| e.id == id));
+const EFFECT: ArgType = ArgType::ResourceOrTag("mob_effect", |_, id| EFFECTS.iter().any(|e| e.id == id));
 
 pub(super) fn register(t: &mut Tree) {
     let summon = t.command("summon", 2);
@@ -81,9 +81,12 @@ pub(super) fn register(t: &mut Tree) {
     });
     let which = t.argument(targets, "effect", EFFECT);
     t.runs(which, |sim, c| {
+        let who = sim.entities_arg(c, "targets")?;
+        let effects = effects_arg(sim, c)?;
         let mut tracker = Tracker::default();
-        for uid in sim.entities_arg(c, "targets")? {
-            tracker.track(change_living(sim, uid, |sim, i| sim.living_remove_effect(i, c.text("effect"))));
+        for uid in who {
+            let gone = effects.iter().filter(|e| change_living(sim, uid, |sim, i| sim.living_remove_effect(i, e.id)));
+            tracker.add(gone.count() as i32);
         }
         tracker.result("commands.effect.clear.specific.failed")
     });
@@ -158,24 +161,33 @@ fn uuids(tag: &Map) -> Vec<u128> {
     found
 }
 
-/// `giveEffect`, with `computeDurationInTicks`.
+/// `iterableResult`: the effect that was named, or those of its tag, which must have some.
+fn effects_arg(sim: &Sim, c: &Context) -> Parsed<Vec<&'static EffectInfo>> {
+    let ids = sim.holder_list(Some(&c.text("effect").into()), "minecraft:mob_effect");
+    let found: Vec<_> = ids.iter().filter_map(|id| EFFECTS.iter().find(|e| e.id == id)).collect();
+    if found.is_empty() { Err(CommandError::failed("commands.effect.no_effects")) } else { Ok(found) }
+}
+
+/// `giveEffect`, with `computeDurationInTicks`: every effect to one entity, then to the next.
 fn give_effect(sim: &mut Sim, c: &Context, seconds: Option<i32>) -> Parsed<i32> {
-    let Some(effect) = EFFECTS.iter().find(|e| e.id == c.text("effect")) else { return Ok(0) };
-    let duration = match seconds {
-        Some(s) if effect.instantaneous || s == -1 => s,
-        Some(s) => s * 20,
-        None if effect.instantaneous => 1,
-        None => 600,
-    };
+    let who = sim.entities_arg(c, "targets")?;
     let visible = !matches!(c.arg("hideParticles"), Some(Value::Bool(true)));
-    let instance = EffectInstance {
-        visible,
-        show_icon: visible,
-        ..EffectInstance::new(effect.id, duration, c.int("amplifier"))
-    };
+    let instances: Vec<EffectInstance> = effects_arg(sim, c)?
+        .into_iter()
+        .map(|effect| {
+            let duration = match seconds {
+                Some(s) if effect.instantaneous || s == -1 => s,
+                Some(s) => s * 20,
+                None if effect.instantaneous => 1,
+                None => 600,
+            };
+            EffectInstance { visible, show_icon: visible, ..EffectInstance::new(effect.id, duration, c.int("amplifier")) }
+        })
+        .collect();
     let mut tracker = Tracker::default();
-    for uid in sim.entities_arg(c, "targets")? {
-        tracker.track(change_living(sim, uid, |sim, i| sim.living_add_effect(i, instance.clone())));
+    for uid in who {
+        let new = instances.iter().filter(|e| change_living(sim, uid, |sim, i| sim.living_add_effect(i, (*e).clone())));
+        tracker.add(new.count() as i32);
     }
     tracker.result("commands.effect.give.failed")
 }

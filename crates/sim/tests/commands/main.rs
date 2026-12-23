@@ -28,6 +28,9 @@ fn data() -> Arc<GameData> {
         let mut data = GameData::from_json(&text).expect("game data");
         let marks = serde_json::json!({"type": "minecraft:set_custom_data", "tag": "{marked:1b}"});
         data.item_modifiers.insert("t:marks".into(), marks);
+        let quick = ["speed", "haste", "instant_health"].map(|e| format!("minecraft:{e}")).to_vec();
+        let effects = data.registry_tags.entry("minecraft:mob_effect".into()).or_default();
+        effects.extend([("t:quick".into(), quick), ("t:none".into(), Vec::new())]);
         Arc::new(data)
     })
     .clone()

@@ -134,6 +134,35 @@ fn damage_and_effects_reach_living_entities() {
     assert_eq!(run(&mut s, "damage @e[tag=c,limit=1] 5"), failed("commands.damage.invulnerable"));
 }
 
+/// `EffectCommands`: `ResourceOrTagArgument`, and the sum of the effects each entity got or lost.
+#[test]
+fn effects_are_given_and_cleared_by_tag() {
+    let mut s = sim();
+    ok(&mut s, "summon pig 5 5 5 {Tags:[a],NoAI:1b}");
+    ok(&mut s, "summon pig 8 5 5 {Tags:[a,b],NoAI:1b}");
+    let held = |s: &Sim, tag: &str| -> Vec<(&str, i32)> {
+        let mut all: Vec<_> = s.living_by_id(tagged_uid(s, tag)).unwrap().effects.iter().map(|e| (e.id, e.duration)).collect();
+        all.sort();
+        all
+    };
+    ok(&mut s, "effect give @e[tag=b] speed 60 1");
+    // The one that is already faster gets the other two only.
+    assert_eq!(result(&mut s, "effect give @e[tag=a] #t:quick 3"), 5);
+    let want = [("minecraft:haste", 60), ("minecraft:instant_health", 3), ("minecraft:speed", 1200)];
+    assert_eq!(held(&s, "b"), want);
+    ok(&mut s, "effect clear @e[tag=b] haste");
+    assert_eq!(result(&mut s, "effect clear @e[tag=a] #t:quick"), 5);
+    assert_eq!(held(&s, "b"), []);
+    assert_eq!(run(&mut s, "effect clear @e[tag=a] #t:quick"), failed("commands.effect.clear.specific.failed"));
+    ok(&mut s, "effect give @e[tag=b] #t:quick");
+    assert_eq!(held(&s, "b"), [("minecraft:haste", 600), ("minecraft:instant_health", 1), ("minecraft:speed", 600)]);
+
+    assert_eq!(run(&mut s, "effect give @e[tag=a] #t:none"), failed("commands.effect.no_effects"));
+    assert_eq!(run(&mut s, "effect clear @e[tag=a] #t:none"), failed("commands.effect.no_effects"));
+    let unknown = "argument.resource_tag.not_found: t:nowhere minecraft:mob_effect";
+    assert_eq!(syntax(&mut s, "effect give @e[tag=a] #t:nowhere"), unknown);
+}
+
 #[test]
 fn summon_makes_entities_as_the_game() {
     let mut s = sim();
