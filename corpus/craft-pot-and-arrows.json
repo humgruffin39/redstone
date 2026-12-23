@@ -29,6 +29,7 @@
     [8,1,1,"CgAACQAFSXRlbXMKAAAACQEABFNsb3QAAwAFY291bnQAAAABCAACaWQAD21pbmVjcmFmdDphcnJvdwABAARTbG90AQMABWNvdW50AAAAAQgAAmlkAA9taW5lY3JhZnQ6YXJyb3cAAQAEU2xvdAIDAAVjb3VudAAAAAEIAAJpZAAPbWluZWNyYWZ0OmFycm93AAEABFNsb3QDAwAFY291bnQAAAABCAACaWQAD21pbmVjcmFmdDphcnJvdwABAARTbG90BAMABWNvdW50AAAAAQgAAmlkABptaW5lY3JhZnQ6bGluZ2VyaW5nX3BvdGlvbgABAARTbG90BQMABWNvdW50AAAAAQgAAmlkAA9taW5lY3JhZnQ6YXJyb3cAAQAEU2xvdAYDAAVjb3VudAAAAAEIAAJpZAAPbWluZWNyYWZ0OmFycm93AAEABFNsb3QHAwAFY291bnQAAAABCAACaWQAD21pbmVjcmFmdDphcnJvdwABAARTbG90CAMABWNvdW50AAAAAQgAAmlkAA9taW5lY3JhZnQ6YXJyb3cAAA=="],
     [10,1,1,"CgAACQAFSXRlbXMKAAAACQEABFNsb3QAAwAFY291bnQAAAABCAACaWQAD21pbmVjcmFmdDphcnJvdwABAARTbG90AQMABWNvdW50AAAAAQgAAmlkAA9taW5lY3JhZnQ6YXJyb3cAAQAEU2xvdAIDAAVjb3VudAAAAAEIAAJpZAAPbWluZWNyYWZ0OmFycm93AAEABFNsb3QDAwAFY291bnQAAAABCAACaWQAD21pbmVjcmFmdDphcnJvdwABAARTbG90BAoACmNvbXBvbmVudHMKABohbWluZWNyYWZ0OnBvdGlvbl9jb250ZW50cwAAAwAFY291bnQAAAABCAACaWQAGm1pbmVjcmFmdDpsaW5nZXJpbmdfcG90aW9uAAEABFNsb3QFAwAFY291bnQAAAABCAACaWQAD21pbmVjcmFmdDphcnJvdwABAARTbG90BgMABWNvdW50AAAAAQgAAmlkAA9taW5lY3JhZnQ6YXJyb3cAAQAEU2xvdAcDAAVjb3VudAAAAAEIAAJpZAAPbWluZWNyYWZ0OmFycm93AAEABFNsb3QIAwAFY291bnQAAAABCAACaWQAD21pbmVjcmFmdDphcnJvdwAA"]
   ],
+  "start": {"game_time":1440,"clock":6000},
   "random_tick_speed": 0,
   "steps": [
     {"do":"wait","ticks":2},
@@ -45,5 +46,41 @@
     {"do":"use","at":[10,1,2]},
     {"do":"wait","ticks":6}
   ],
-  "contents": []
+  "trace": [
+    [2,"action",0,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]","crafter[crafting=false,orientation=north_up,triggered=true]"],
+    [2,"action",0,1,2,"lever[face=wall,facing=south,powered=false]","lever[face=wall,facing=south,powered=true]"],
+    [6,"block_tick",0,1,1,"crafter[crafting=false,orientation=north_up,triggered=true]","crafter[crafting=true,orientation=north_up,triggered=true]"],
+    [8,"action",2,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]","crafter[crafting=false,orientation=north_up,triggered=true]"],
+    [8,"action",2,1,2,"lever[face=wall,facing=south,powered=false]","lever[face=wall,facing=south,powered=true]"],
+    [11,"block_entity",0,1,1,"crafter[crafting=true,orientation=north_up,triggered=true]","crafter[crafting=false,orientation=north_up,triggered=true]"],
+    [12,"block_tick",2,1,1,"crafter[crafting=false,orientation=north_up,triggered=true]","crafter[crafting=true,orientation=north_up,triggered=true]"],
+    [14,"action",4,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]","crafter[crafting=false,orientation=north_up,triggered=true]"],
+    [14,"action",4,1,2,"lever[face=wall,facing=south,powered=false]","lever[face=wall,facing=south,powered=true]"],
+    [17,"block_entity",2,1,1,"crafter[crafting=true,orientation=north_up,triggered=true]","crafter[crafting=false,orientation=north_up,triggered=true]"],
+    [20,"action",6,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]","crafter[crafting=false,orientation=north_up,triggered=true]"],
+    [20,"action",6,1,2,"lever[face=wall,facing=south,powered=false]","lever[face=wall,facing=south,powered=true]"],
+    [24,"block_tick",6,1,1,"crafter[crafting=false,orientation=north_up,triggered=true]","crafter[crafting=true,orientation=north_up,triggered=true]"],
+    [26,"action",8,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]","crafter[crafting=false,orientation=north_up,triggered=true]"],
+    [26,"action",8,1,2,"lever[face=wall,facing=south,powered=false]","lever[face=wall,facing=south,powered=true]"],
+    [29,"block_entity",6,1,1,"crafter[crafting=true,orientation=north_up,triggered=true]","crafter[crafting=false,orientation=north_up,triggered=true]"],
+    [30,"block_tick",8,1,1,"crafter[crafting=false,orientation=north_up,triggered=true]","crafter[crafting=true,orientation=north_up,triggered=true]"],
+    [32,"action",10,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]","crafter[crafting=false,orientation=north_up,triggered=true]"],
+    [32,"action",10,1,2,"lever[face=wall,facing=south,powered=false]","lever[face=wall,facing=south,powered=true]"],
+    [35,"block_entity",8,1,1,"crafter[crafting=true,orientation=north_up,triggered=true]","crafter[crafting=false,orientation=north_up,triggered=true]"],
+    [36,"block_tick",10,1,1,"crafter[crafting=false,orientation=north_up,triggered=true]","crafter[crafting=true,orientation=north_up,triggered=true]"]
+  ],
+  "contents": [
+    "0 1 0: [0b decorated_pot*1]",
+    "0 1 1: [] crafting_ticks_remaining 0 disabled_slots [I;]",
+    "10 1 0: [0b tipped_arrow*8{\"!minecraft:potion_contents\":{}}]",
+    "10 1 1: [] crafting_ticks_remaining 3 disabled_slots [I;]",
+    "2 1 0: [0b decorated_pot*1{\"minecraft:pot_decorations\":{back:{id:\"minecraft:brick\"},front:{id:\"minecraft:brick\"},left:{id:\"minecraft:angler_pottery_sherd\"},right:{components:{\"minecraft:repair_cost\":2},id:\"minecraft:brick\"}}}]",
+    "2 1 1: [] crafting_ticks_remaining 0 disabled_slots [I;]",
+    "4 1 0: []",
+    "4 1 1: [0b brick*1, 3b brick*1, 5b brick*1, 7b brick*1] crafting_ticks_remaining 0 disabled_slots [I;]",
+    "6 1 0: [0b tipped_arrow*8{\"minecraft:potion_contents\":{potion:\"minecraft:long_swiftness\"}}]",
+    "6 1 1: [] crafting_ticks_remaining 0 disabled_slots [I;]",
+    "8 1 0: [0b tipped_arrow*8]",
+    "8 1 1: [] crafting_ticks_remaining 0 disabled_slots [I;]"
+  ]
 }

@@ -25,6 +25,7 @@
     [6,1,1,"CgAACQAFSXRlbXMKAAAAAgEABFNsb3QAAwAFY291bnQAAAABCAACaWQAF21pbmVjcmFmdDpsZWF0aGVyX2Jvb3RzAAEABFNsb3QBCgAKY29tcG9uZW50cwoADiFtaW5lY3JhZnQ6ZHllAAADAAVjb3VudAAAAAEIAAJpZAARbWluZWNyYWZ0OnJlZF9keWUAAA=="],
     [8,1,1,"CgAACQAFSXRlbXMKAAAAAwEABFNsb3QAAwAFY291bnQAAAABCAACaWQAF21pbmVjcmFmdDpsZWF0aGVyX2Jvb3RzAAEABFNsb3QBAwAFY291bnQAAAABCAACaWQAF21pbmVjcmFmdDpsZWF0aGVyX2Jvb3RzAAEABFNsb3QCAwAFY291bnQAAAABCAACaWQAEW1pbmVjcmFmdDpyZWRfZHllAAA="]
   ],
+  "start": {"game_time":960,"clock":6000},
   "random_tick_speed": 0,
   "steps": [
     {"do":"wait","ticks":2},
@@ -39,5 +40,34 @@
     {"do":"use","at":[8,1,2]},
     {"do":"wait","ticks":6}
   ],
-  "contents": []
+  "trace": [
+    [2,"action",0,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]","crafter[crafting=false,orientation=north_up,triggered=true]"],
+    [2,"action",0,1,2,"lever[face=wall,facing=south,powered=false]","lever[face=wall,facing=south,powered=true]"],
+    [6,"block_tick",0,1,1,"crafter[crafting=false,orientation=north_up,triggered=true]","crafter[crafting=true,orientation=north_up,triggered=true]"],
+    [8,"action",2,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]","crafter[crafting=false,orientation=north_up,triggered=true]"],
+    [8,"action",2,1,2,"lever[face=wall,facing=south,powered=false]","lever[face=wall,facing=south,powered=true]"],
+    [11,"block_entity",0,1,1,"crafter[crafting=true,orientation=north_up,triggered=true]","crafter[crafting=false,orientation=north_up,triggered=true]"],
+    [12,"block_tick",2,1,1,"crafter[crafting=false,orientation=north_up,triggered=true]","crafter[crafting=true,orientation=north_up,triggered=true]"],
+    [14,"action",4,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]","crafter[crafting=false,orientation=north_up,triggered=true]"],
+    [14,"action",4,1,2,"lever[face=wall,facing=south,powered=false]","lever[face=wall,facing=south,powered=true]"],
+    [17,"block_entity",2,1,1,"crafter[crafting=true,orientation=north_up,triggered=true]","crafter[crafting=false,orientation=north_up,triggered=true]"],
+    [18,"block_tick",4,1,1,"crafter[crafting=false,orientation=north_up,triggered=true]","crafter[crafting=true,orientation=north_up,triggered=true]"],
+    [20,"action",6,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]","crafter[crafting=false,orientation=north_up,triggered=true]"],
+    [20,"action",6,1,2,"lever[face=wall,facing=south,powered=false]","lever[face=wall,facing=south,powered=true]"],
+    [23,"block_entity",4,1,1,"crafter[crafting=true,orientation=north_up,triggered=true]","crafter[crafting=false,orientation=north_up,triggered=true]"],
+    [26,"action",8,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]","crafter[crafting=false,orientation=north_up,triggered=true]"],
+    [26,"action",8,1,2,"lever[face=wall,facing=south,powered=false]","lever[face=wall,facing=south,powered=true]"]
+  ],
+  "contents": [
+    "0 1 0: [0b leather_boots*1{\"minecraft:dyed_color\":11546150}]",
+    "0 1 1: [] crafting_ticks_remaining 0 disabled_slots [I;]",
+    "2 1 0: [0b leather_boots*1{\"minecraft:damage\":3,\"minecraft:dyed_color\":14129300}]",
+    "2 1 1: [] crafting_ticks_remaining 0 disabled_slots [I;]",
+    "4 1 0: [0b wolf_armor*1{\"minecraft:dyed_color\":3626401}]",
+    "4 1 1: [] crafting_ticks_remaining 0 disabled_slots [I;]",
+    "6 1 0: []",
+    "6 1 1: [0b leather_boots*1, 1b red_dye*1{\"!minecraft:dye\":{}}] crafting_ticks_remaining 0 disabled_slots [I;]",
+    "8 1 0: []",
+    "8 1 1: [0b leather_boots*1, 1b leather_boots*1, 2b red_dye*1] crafting_ticks_remaining 0 disabled_slots [I;]"
+  ]
 }

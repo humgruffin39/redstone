@@ -37,6 +37,7 @@
     [12,1,1,"CgAACQAFSXRlbXMKAAAAAgEABFNsb3QAAwAFY291bnQAAAABCAACaWQAEG1pbmVjcmFmdDpzaGllbGQAAQAEU2xvdAEDAAVjb3VudAAAAAEIAAJpZAAWbWluZWNyYWZ0OndoaXRlX2Jhbm5lcgAA"],
     [14,1,1,"CgAACQAFSXRlbXMKAAAAAgEABFNsb3QACgAKY29tcG9uZW50cwkAGW1pbmVjcmFmdDpiYW5uZXJfcGF0dGVybnMKAAAAAggABWNvbG9yAANyZWQIAAdwYXR0ZXJuABRtaW5lY3JhZnQ6c3RyaXBlX3RvcAAIAAVjb2xvcgADcmVkCAAHcGF0dGVybgAUbWluZWNyYWZ0OnN0cmlwZV90b3AAAAMABWNvdW50AAAAAQgAAmlkABBtaW5lY3JhZnQ6c2hpZWxkAAEABFNsb3QBAwAFY291bnQAAAABCAACaWQAFm1pbmVjcmFmdDp3aGl0ZV9iYW5uZXIAAA=="]
   ],
+  "start": {"game_time":0,"clock":6000},
   "random_tick_speed": 0,
   "steps": [
     {"do":"wait","ticks":2},
@@ -57,5 +58,48 @@
     {"do":"use","at":[14,1,2]},
     {"do":"wait","ticks":6}
   ],
-  "contents": []
+  "trace": [
+    [2,"action",0,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]","crafter[crafting=false,orientation=north_up,triggered=true]"],
+    [2,"action",0,1,2,"lever[face=wall,facing=south,powered=false]","lever[face=wall,facing=south,powered=true]"],
+    [6,"block_tick",0,1,1,"crafter[crafting=false,orientation=north_up,triggered=true]","crafter[crafting=true,orientation=north_up,triggered=true]"],
+    [8,"action",2,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]","crafter[crafting=false,orientation=north_up,triggered=true]"],
+    [8,"action",2,1,2,"lever[face=wall,facing=south,powered=false]","lever[face=wall,facing=south,powered=true]"],
+    [11,"block_entity",0,1,1,"crafter[crafting=true,orientation=north_up,triggered=true]","crafter[crafting=false,orientation=north_up,triggered=true]"],
+    [14,"action",4,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]","crafter[crafting=false,orientation=north_up,triggered=true]"],
+    [14,"action",4,1,2,"lever[face=wall,facing=south,powered=false]","lever[face=wall,facing=south,powered=true]"],
+    [20,"action",6,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]","crafter[crafting=false,orientation=north_up,triggered=true]"],
+    [20,"action",6,1,2,"lever[face=wall,facing=south,powered=false]","lever[face=wall,facing=south,powered=true]"],
+    [26,"action",8,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]","crafter[crafting=false,orientation=north_up,triggered=true]"],
+    [26,"action",8,1,2,"lever[face=wall,facing=south,powered=false]","lever[face=wall,facing=south,powered=true]"],
+    [30,"block_tick",8,1,1,"crafter[crafting=false,orientation=north_up,triggered=true]","crafter[crafting=true,orientation=north_up,triggered=true]"],
+    [32,"action",10,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]","crafter[crafting=false,orientation=north_up,triggered=true]"],
+    [32,"action",10,1,2,"lever[face=wall,facing=south,powered=false]","lever[face=wall,facing=south,powered=true]"],
+    [35,"block_entity",8,1,1,"crafter[crafting=true,orientation=north_up,triggered=true]","crafter[crafting=false,orientation=north_up,triggered=true]"],
+    [36,"block_tick",10,1,1,"crafter[crafting=false,orientation=north_up,triggered=true]","crafter[crafting=true,orientation=north_up,triggered=true]"],
+    [38,"action",12,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]","crafter[crafting=false,orientation=north_up,triggered=true]"],
+    [38,"action",12,1,2,"lever[face=wall,facing=south,powered=false]","lever[face=wall,facing=south,powered=true]"],
+    [41,"block_entity",10,1,1,"crafter[crafting=true,orientation=north_up,triggered=true]","crafter[crafting=false,orientation=north_up,triggered=true]"],
+    [42,"block_tick",12,1,1,"crafter[crafting=false,orientation=north_up,triggered=true]","crafter[crafting=true,orientation=north_up,triggered=true]"],
+    [44,"action",14,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]","crafter[crafting=false,orientation=north_up,triggered=true]"],
+    [44,"action",14,1,2,"lever[face=wall,facing=south,powered=false]","lever[face=wall,facing=south,powered=true]"],
+    [47,"block_entity",12,1,1,"crafter[crafting=true,orientation=north_up,triggered=true]","crafter[crafting=false,orientation=north_up,triggered=true]"]
+  ],
+  "contents": [
+    "0 1 0: [0b white_banner*2{\"minecraft:banner_patterns\":[{color:\"red\",pattern:\"minecraft:stripe_top\"},{color:\"red\",pattern:\"minecraft:stripe_top\"},{color:\"red\",pattern:\"minecraft:stripe_top\"},{color:\"red\",pattern:\"minecraft:stripe_top\"},{color:\"red\",pattern:\"minecraft:stripe_top\"},{color:\"red\",pattern:\"minecraft:stripe_top\"}]}]",
+    "0 1 1: [] crafting_ticks_remaining 0 disabled_slots [I;]",
+    "10 1 0: [0b shield*1{\"minecraft:banner_patterns\":[{color:\"red\",pattern:\"minecraft:stripe_top\"},{color:\"red\",pattern:\"minecraft:stripe_top\"}],\"minecraft:base_color\":\"light_gray\",\"minecraft:damage\":9}]",
+    "10 1 1: [] crafting_ticks_remaining 0 disabled_slots [I;]",
+    "12 1 0: [0b shield*1{\"minecraft:base_color\":\"white\"}]",
+    "12 1 1: [] crafting_ticks_remaining 0 disabled_slots [I;]",
+    "14 1 0: []",
+    "14 1 1: [0b shield*1{\"minecraft:banner_patterns\":[{color:\"red\",pattern:\"minecraft:stripe_top\"},{color:\"red\",pattern:\"minecraft:stripe_top\"}]}, 1b white_banner*1] crafting_ticks_remaining 0 disabled_slots [I;]",
+    "2 1 0: []",
+    "2 1 1: [0b white_banner*1, 1b white_banner*1{\"minecraft:banner_patterns\":[{color:\"red\",pattern:\"minecraft:stripe_top\"},{color:\"red\",pattern:\"minecraft:stripe_top\"},{color:\"red\",pattern:\"minecraft:stripe_top\"},{color:\"red\",pattern:\"minecraft:stripe_top\"},{color:\"red\",pattern:\"minecraft:stripe_top\"},{color:\"red\",pattern:\"minecraft:stripe_top\"},{color:\"red\",pattern:\"minecraft:stripe_top\"}]}] crafting_ticks_remaining 0 disabled_slots [I;]",
+    "4 1 0: []",
+    "4 1 1: [0b white_banner*1{\"minecraft:banner_patterns\":[{color:\"red\",pattern:\"minecraft:stripe_top\"},{color:\"red\",pattern:\"minecraft:stripe_top\"},{color:\"red\",pattern:\"minecraft:stripe_top\"},{color:\"red\",pattern:\"minecraft:stripe_top\"},{color:\"red\",pattern:\"minecraft:stripe_top\"},{color:\"red\",pattern:\"minecraft:stripe_top\"}]}, 1b white_banner*1{\"minecraft:banner_patterns\":[{color:\"red\",pattern:\"minecraft:stripe_top\"},{color:\"red\",pattern:\"minecraft:stripe_top\"},{color:\"red\",pattern:\"minecraft:stripe_top\"},{color:\"red\",pattern:\"minecraft:stripe_top\"},{color:\"red\",pattern:\"minecraft:stripe_top\"},{color:\"red\",pattern:\"minecraft:stripe_top\"}]}] crafting_ticks_remaining 0 disabled_slots [I;]",
+    "6 1 0: []",
+    "6 1 1: [0b black_banner*1, 1b white_banner*1{\"minecraft:banner_patterns\":[{color:\"red\",pattern:\"minecraft:stripe_top\"},{color:\"red\",pattern:\"minecraft:stripe_top\"},{color:\"red\",pattern:\"minecraft:stripe_top\"},{color:\"red\",pattern:\"minecraft:stripe_top\"},{color:\"red\",pattern:\"minecraft:stripe_top\"},{color:\"red\",pattern:\"minecraft:stripe_top\"}]}] crafting_ticks_remaining 0 disabled_slots [I;]",
+    "8 1 0: [0b shield*1{\"minecraft:banner_patterns\":[{color:\"red\",pattern:\"minecraft:stripe_top\"},{color:\"red\",pattern:\"minecraft:stripe_top\"}],\"minecraft:base_color\":\"light_gray\"}]",
+    "8 1 1: [] crafting_ticks_remaining 0 disabled_slots [I;]"
+  ]
 }
