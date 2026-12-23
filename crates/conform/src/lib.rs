@@ -202,7 +202,7 @@ fn held(p: Pos, tag: &Nbt) -> Option<String> {
     for k in ["item", "RecordItem", "Book"] {
         parts.extend(m.get(k).map(|t| format!("{k} {}", stack(t))));
     }
-    const NUMBERS: [&str; 11] = [
+    const NUMBERS: [&str; 12] = [
         "BrewTime",
         "Fuel",
         "cooking_time_spent",
@@ -211,6 +211,7 @@ fn held(p: Pos, tag: &Nbt) -> Option<String> {
         "crafting_ticks_remaining",
         "disabled_slots",
         "ticks_since_song_started",
+        "playlist_position",
         "Page",
         "last_interacted_slot",
         "OutputSignal",
@@ -505,6 +506,7 @@ impl Case {
                 // The bench loads the mob from NBT, skipping finalizeSpawn.
                 let opts = MobOptions { reason: None, ..Default::default() };
                 sim.summon_mob(mob, mob_pos(*at, *height_16), &opts)
+                    .or_else(|| sim.summon_living(mob, mob_pos(*at, *height_16), &opts.living))
                     .with_context(|| format!("step {i}: cannot summon mob {mob}"))?;
             }
             Step::Wait { ticks } => sim.run(*ticks as u64),

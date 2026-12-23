@@ -9,11 +9,12 @@
 //!
 //! `RDK_FUZZ` sets how many random cases to try (default 100), `RDK_SEED` the first seed.
 //! `RDK_FILLED=1` fuzzes with blocks that hold something, and compares what they hold at the end.
+//! `RDK_NOVEL=1` fuzzes with what 26.4.1 brought or changed.
 //! `RDK_EXPERIMENTS` lists the experiments to fuzz with, as in `redstone_experiments`.
 
 use rdk_conform::bench::World;
 use rdk_conform::chance::{Verdict, rule};
-use rdk_conform::fuzz::{filled_case, random_case, shrink};
+use rdk_conform::fuzz::{filled_case, novel_case, random_case, shrink};
 use rdk_conform::record::Record;
 use rdk_conform::spread::Runs;
 use rdk_conform::{Case, compare, contents_differ, corpus_dir, game_data, load_corpus};
@@ -174,7 +175,8 @@ fn fuzz_against_the_game() {
         .map(|v| v.split(',').filter(|e| !e.is_empty()).map(String::from).collect())
         .unwrap_or_default();
     let filled = std::env::var("RDK_FILLED").is_ok_and(|v| v != "0");
-    let make = if filled { filled_case } else { random_case };
+    let novel = std::env::var("RDK_NOVEL").is_ok_and(|v| v != "0");
+    let make = if novel { novel_case } else if filled { filled_case } else { random_case };
     let mut server = server_with(&experiments);
     let data = game_data(PROFILE).expect("game data");
     let began = std::time::Instant::now();
@@ -198,6 +200,7 @@ fn fuzz_against_the_game() {
         let mut small = shrink(&case, |c| still_disagrees(&mut server, c, &data));
         record(&mut server, &mut small);
         let kind = match (experiments.is_empty(), filled) {
+            _ if novel => "novel-fuzz",
             (true, false) => "fuzz",
             (false, false) => "experiment-fuzz",
             (true, true) => "filled-fuzz",

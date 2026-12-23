@@ -28,12 +28,12 @@ const GOODS: [(&str, u32, &str); 7] = [
 
 const CHESTS: [&str; 4] = ["chest", "trapped_chest", "waxed_copper_chest", "barrel"];
 
-fn stack(id: &str, count: i32, components: &str) -> String {
+pub(super) fn stack(id: &str, count: i32, components: &str) -> String {
     let components = if components.is_empty() { String::new() } else { format!(",components:{components}") };
     format!("id:\"minecraft:{id}\",count:{count}{components}")
 }
 
-fn items(list: &[(usize, String)]) -> String {
+pub(super) fn items(list: &[(usize, String)]) -> String {
     let list: Vec<String> = list.iter().map(|(slot, s)| format!("{{Slot:{slot}b,{s}}}")).collect();
     format!("Items:[{}]", list.join(","))
 }
@@ -281,22 +281,22 @@ fn container(r: &mut Rng, broken: bool) -> (String, String) {
 
 /// What has been put where, each place once.
 #[derive(Default)]
-struct Build {
-    blocks: BTreeMap<(i32, i32, i32), (String, String)>,
+pub(super) struct Build {
+    pub blocks: BTreeMap<(i32, i32, i32), (String, String)>,
     /// Levers and buttons.
-    switches: Vec<Pos>,
+    pub switches: Vec<Pos>,
     broken: bool,
 }
 
 impl Build {
-    fn free(&self, p: Pos) -> bool {
+    pub fn free(&self, p: Pos) -> bool {
         (0..SIZE).contains(&p.x)
             && (0..SIZE).contains(&p.z)
             && (0..7).contains(&p.y)
             && !self.blocks.contains_key(&(p.x, p.y, p.z))
     }
 
-    fn put(&mut self, p: Pos, state: impl Into<String>, tag: impl Into<String>) {
+    pub fn put(&mut self, p: Pos, state: impl Into<String>, tag: impl Into<String>) {
         if self.free(p) {
             let state = state.into();
             if state.starts_with("lever") || state.contains("_button") {
@@ -313,13 +313,13 @@ impl Build {
         self.put(p, state, tag);
     }
 
-    fn hopper(&mut self, r: &mut Rng, p: Pos, facing: Dir, enabled: bool) {
+    pub fn hopper(&mut self, r: &mut Rng, p: Pos, facing: Dir, enabled: bool) {
         let tag = format!("{{{},TransferCooldown:{}}}", items(&fill(r, 5)), r.below(8));
         self.put(p, format!("hopper[enabled={enabled},facing={facing}]"), tag);
     }
 
     /// A comparator that reads the block at `p` from its side `d`, with wire behind it.
-    fn comparator(&mut self, r: &mut Rng, p: Pos, d: Dir) {
+    pub fn comparator(&mut self, r: &mut Rng, p: Pos, d: Dir) {
         let mode = *r.pick(&["compare", "subtract"]);
         let at = p.offset(d);
         self.put(at, format!("comparator[facing={},mode={mode},powered=false]", d.opposite()), "");
@@ -327,9 +327,42 @@ impl Build {
         self.put(at.offset(d), "redstone_wire", "");
         self.put(at.offset(d).below(), "stone", "");
     }
+
+    /// The case of what has been put, with no random ticks and what its blocks hold compared.
+    pub fn into_case(self, name: String, profile: &str, steps: Vec<Step>) -> Case {
+        let mut setup = Vec::new();
+        let mut block_entities = Vec::new();
+        for ((x, y, z), (state, tag)) in self.blocks {
+            // A place taken by a step.
+            if state.is_empty() {
+                continue;
+            }
+            setup.push((x, y, z, state));
+            if !tag.is_empty() {
+                let tag = from_snbt(&tag).unwrap_or_else(|e| panic!("{name}: {tag}: {e}"));
+                block_entities.push((x, y, z, encode_nbt(&tag).expect("a tag")));
+            }
+        }
+        Case {
+            name,
+            profile: profile.into(),
+            setup,
+            block_entities,
+            steps,
+            start: None,
+            dimension: None,
+            elsewhere: Vec::new(),
+            random_tick_speed: Some(0),
+            experiments: Vec::new(),
+            chunks: None,
+            drift: None,
+            trace: None,
+            contents: Some(Vec::new()),
+        }
+    }
 }
 
-fn horizontal(r: &mut Rng) -> Dir {
+pub(super) fn horizontal(r: &mut Rng) -> Dir {
     *r.pick(&[Dir::North, Dir::East, Dir::South, Dir::West])
 }
 
@@ -641,34 +674,6 @@ pub fn filled_case(seed: u64, profile: &str) -> Case {
     if own.chance(25) {
         crafting(&mut own, &mut b, &mut steps);
     }
-    let mut setup = Vec::new();
-    let mut block_entities = Vec::new();
-    for ((x, y, z), (state, tag)) in b.blocks {
-        // A place taken by a step.
-        if state.is_empty() {
-            continue;
-        }
-        setup.push((x, y, z, state));
-        if !tag.is_empty() {
-            let tag = from_snbt(&tag).unwrap_or_else(|e| panic!("seed {seed}: {tag}: {e}"));
-            block_entities.push((x, y, z, encode_nbt(&tag).expect("a tag")));
-        }
-    }
     let broken = if b.broken { format!(", {LEFTOVERS}") } else { String::new() };
-    Case {
-        name: format!("filled fuzz {seed}{broken}"),
-        profile: profile.into(),
-        setup,
-        block_entities,
-        steps,
-        start: None,
-        dimension: None,
-        elsewhere: Vec::new(),
-        random_tick_speed: Some(0),
-        experiments: Vec::new(),
-        chunks: None,
-        drift: None,
-        trace: None,
-        contents: Some(Vec::new()),
-    }
+    b.into_case(format!("filled fuzz {seed}{broken}"), profile, steps)
 }

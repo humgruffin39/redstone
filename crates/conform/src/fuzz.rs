@@ -1,8 +1,10 @@
 //! Random cases, and shrinking a case that disagrees down to the few blocks and steps that matter.
 
 mod filled;
+mod novel;
 
 pub use filled::{LEFTOVERS, filled_case};
+pub use novel::novel_case;
 
 use crate::{Case, Step};
 use std::ops::Range;
