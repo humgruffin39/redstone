@@ -204,3 +204,21 @@ fn an_unregistered_type_passes() {
     let pos = dark_room(&mut sim);
     assert!(sim.spawn_rules_allow("minecraft:allay", SpawnReason::Natural, pos));
 }
+
+/// `Monster.checkColdVariantSpawnRules`: a stray and a frostbite need the sky in sight, over
+/// powder snow too, but for a spawner or a biome of `#spawns_cold_variants_underground`.
+#[test]
+fn cold_variants_spawn_underground_only_in_ice_caves() {
+    for (biome, underground) in [("snowy_plains", false), ("ice_caves", true)] {
+        let mut rules = Rules::detect(&data());
+        assert!(rules.set_biome(&data(), biome));
+        let mut sim = Sim::new(data(), rules);
+        sim.seed(1);
+        fill(&mut sim, Pos::new(-8, 0, -8), Pos::new(8, 0, 8), "stone");
+        let pos = dark_room(&mut sim);
+        for id in ["minecraft:stray", "minecraft:frostbite"] {
+            assert_eq!(sim.spawn_rules_allow(id, SpawnReason::Natural, pos), underground, "{id} in {biome}");
+            assert!(sim.spawn_rules_allow(id, SpawnReason::Spawner, pos), "{id} in {biome}");
+        }
+    }
+}

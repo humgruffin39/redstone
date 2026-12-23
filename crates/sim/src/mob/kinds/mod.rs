@@ -96,7 +96,8 @@ pub use vex::{Vex, VexExt};
 pub use villager::{Villager, VillagerExt};
 pub use skeleton::{Bogged, Parched, Skeleton, SkeletonExt, Stray, WitherSkeleton};
 pub use zombie::{
-    Drowned, Giant, Husk, PROFESSIONS, SpearUseGoal, Variant as ZombieVariant, Zombie, ZombieExt, ZombieGroupData,
+    ConversionTracker, Drowned, Frostbite, Giant, Husk, PROFESSIONS, SpearUseGoal, Variant as ZombieVariant, Zombie,
+    ZombieExt, ZombieGroupData, variant_of as zombie_variant_of,
     ZombieVillager, ZombifiedPiglin,
 };
 pub use illager::{Pillager, Vindicator};
@@ -190,6 +191,7 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
         "minecraft:guardian" => &Guardian,
         "minecraft:happy_ghast" => &HappyGhast,
         "minecraft:horse" => &Equine(EquineType::Horse),
+        "minecraft:frostbite" => &Frostbite,
         "minecraft:husk" => &Husk,
         "minecraft:illusioner" => &Illusioner,
         "minecraft:llama" => &Equine(EquineType::Llama),
@@ -283,6 +285,7 @@ pub const COPIED: &[&str] = &[
     "minecraft:endermite",
     "minecraft:evoker",
     "minecraft:fox",
+    "minecraft:frostbite",
     "minecraft:ghast",
     "minecraft:giant",
     "minecraft:glow_squid",

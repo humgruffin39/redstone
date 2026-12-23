@@ -30,7 +30,7 @@ impl Sim {
 }
 
 /// `MeleeAttackGoal`: chases the target along a path, recomputed now and then, and hits it when
-/// in reach and in sight, every 20 ticks.
+/// in reach and in sight, every `attack_interval` ticks (20 but for a frostbite's).
 #[derive(Clone, Debug)]
 pub struct MeleeAttackGoal {
     pub speed_modifier: f64,
@@ -39,6 +39,7 @@ pub struct MeleeAttackGoal {
     pathed_target: [f64; 3],
     ticks_until_next_path_recalculation: i32,
     pub ticks_until_next_attack: i32,
+    pub attack_interval: i32,
     last_can_use_check: i64,
 }
 
@@ -51,6 +52,7 @@ impl MeleeAttackGoal {
             pathed_target: [0.0; 3],
             ticks_until_next_path_recalculation: 0,
             ticks_until_next_attack: 0,
+            attack_interval: 20,
             last_can_use_check: 0,
         }
     }
@@ -149,7 +151,7 @@ impl Goal for MeleeAttackGoal {
         self.ticks_until_next_attack = (self.ticks_until_next_attack - 1).max(0);
         // `checkAndPerformAttack`.
         if self.can_perform_attack(sim, me, t) {
-            self.ticks_until_next_attack = adjusted_tick_delay(true, 20);
+            self.ticks_until_next_attack = adjusted_tick_delay(true, self.attack_interval);
             sim.mob_do_hurt_target(me, t);
         }
     }
@@ -224,6 +226,13 @@ impl ZombieAttackGoal {
     pub fn new(speed_modifier: f64, track_target: bool) -> ZombieAttackGoal {
         ZombieAttackGoal { base: MeleeAttackGoal::new(speed_modifier, track_target), raise_arm_ticks: 0 }
     }
+
+    /// `new ZombieAttackGoal(zombie, speedModifier, trackTarget, attackInterval)`.
+    pub fn with_interval(speed_modifier: f64, track_target: bool, attack_interval: i32) -> ZombieAttackGoal {
+        let mut goal = ZombieAttackGoal::new(speed_modifier, track_target);
+        goal.base.attack_interval = attack_interval;
+        goal
+    }
 }
 
 impl Goal for ZombieAttackGoal {
@@ -258,8 +267,8 @@ impl Goal for ZombieAttackGoal {
     fn tick(&mut self, sim: &mut Sim, me: usize) {
         self.base.tick(sim, me);
         self.raise_arm_ticks += 1;
-        // `getAttackInterval`: `adjustedTickDelay(20)`.
-        let interval = adjusted_tick_delay(true, 20);
+        // `getAttackInterval`.
+        let interval = adjusted_tick_delay(true, self.base.attack_interval);
         sim.mob_mut(me).aggressive = self.raise_arm_ticks >= 5 && self.base.ticks_until_next_attack < interval / 2;
     }
 }

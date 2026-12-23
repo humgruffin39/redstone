@@ -662,14 +662,15 @@ impl Sim {
         if l.mob.as_ref().is_some_and(|m| !m.kind.can_freeze(self, i)) {
             return false;
         }
-        for slot in [Slot::Feet, Slot::Legs, Slot::Chest, Slot::Head, Slot::Body] {
-            if let Some(st) = l.item(slot)
-                && self.p.data.item(&st.item).is_some_and(|it| it.has_tag("minecraft:freeze_immune_wearables"))
-            {
-                return false;
-            }
-        }
-        !type_in_tag(&l.id, "minecraft:immune_to_freezing")
+        !self.wears_freeze_immune(i) && !type_in_tag(&l.id, "minecraft:immune_to_freezing")
+    }
+
+    /// `LivingEntity.isWearingFreezeImmuneWearables`.
+    pub(crate) fn wears_freeze_immune(&self, i: usize) -> bool {
+        [Slot::Feet, Slot::Legs, Slot::Chest, Slot::Head, Slot::Body].into_iter().any(|slot| {
+            let worn = self.living(i).item(slot).and_then(|st| self.p.data.item(&st.item));
+            worn.is_some_and(|it| it.has_tag("minecraft:freeze_immune_wearables"))
+        })
     }
 
     /// `freezeForTicks(1)`.

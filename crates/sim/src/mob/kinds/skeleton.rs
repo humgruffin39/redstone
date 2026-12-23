@@ -2,7 +2,7 @@
 //! `WitherSkeleton`: the bow or the sword by what is in hand, the arrows each type tips, a
 //! skeleton freezing into a stray in powder snow, and shearing a bogged.
 
-use super::zombie::turtle_baby_on_land;
+use super::zombie::{ConversionTracker, turtle_baby_on_land};
 use crate::Sim;
 use crate::goal_basics;
 use crate::living::{DamageSource, EffectInstance, Slot};
@@ -42,13 +42,11 @@ pub struct Parched;
 #[derive(Debug)]
 pub struct WitherSkeleton;
 
-/// What a skeleton keeps: a skeleton's freezing `ConversionTracker` (`FreezingTime`, whether
-/// it is converting, `StrayConversionTime`) and whether a bogged is sheared.
+/// What a skeleton keeps: a skeleton's `freezingTracker` (`FreezingTime`,
+/// `StrayConversionTime`) and whether a bogged is sheared.
 #[derive(Clone, Debug, Default)]
 pub struct SkeletonExt {
-    pub freezing_time: i32,
-    pub stray_converting: bool,
-    pub stray_conversion_time: i32,
+    pub freezing: ConversionTracker,
     pub sheared: bool,
 }
 
@@ -181,41 +179,19 @@ impl Sim {
     }
 
     /// The skeleton's freezing `ConversionTracker.tick`: in powder snow 140 ticks, then 300
-    /// more, and it turns into a stray.
+    /// more, and it turns into a stray, but not in freeze immune gear.
     fn skeleton_freezing_tick(&mut self, i: usize) {
         if !self.is_alive(i) || self.mob(i).no_ai {
             return;
         }
-        if self.living(i).in_powder_snow {
-            let e = ext_mut(self, i);
-            if e.stray_converting {
-                e.stray_conversion_time -= 1;
-                if e.stray_conversion_time < 0 {
-                    let from = self.entities[i].uid;
-                    if let Some(t) = self.mob_convert_to(i, "minecraft:stray", true, true) {
-                        let to = self.entities[t].uid;
-                        self.mob_finish_conversion(from, to);
-                    }
-                }
-            } else {
-                e.freezing_time += 1;
-                if e.freezing_time >= 140 {
-                    e.stray_conversion_time = 300;
-                    e.stray_converting = true;
-                }
+        let afflicted = self.freezes_in_powder_snow(i);
+        if ext_mut(self, i).freezing.tick(afflicted, 140) {
+            let from = self.entities[i].uid;
+            if let Some(t) = self.mob_convert_to(i, "minecraft:stray", true, true) {
+                let to = self.entities[t].uid;
+                self.mob_finish_conversion(from, to);
             }
-        } else {
-            let e = ext_mut(self, i);
-            e.freezing_time = -1;
-            e.stray_converting = false;
         }
-    }
-
-    /// `startFreezeConversion(time)`.
-    pub fn skeleton_start_freeze_conversion(&mut self, i: usize, time: i32) {
-        let e = ext_mut(self, i);
-        e.stray_conversion_time = time;
-        e.stray_converting = true;
     }
 }
 

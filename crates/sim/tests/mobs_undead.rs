@@ -307,10 +307,10 @@ fn a_zombie_under_water_becomes_a_drowned() {
     };
     let z = t.summon("zombie", [0.5, -2.0, 0.5], opts);
     t.sim.run(20);
-    assert!(t.zombie_ext(z).in_water_time > 0);
-    assert!(!t.zombie_ext(z).drowned_converting);
+    assert!(t.zombie_ext(z).drowning.affliction_time > 0);
+    assert!(!t.zombie_ext(z).drowning.converting);
     t.sim.run(600);
-    assert!(t.zombie_ext(z).drowned_converting);
+    assert!(t.zombie_ext(z).drowning.converting);
     t.sim.run(320);
     assert!(!t.alive(z));
     let drowned = t.of_type("minecraft:drowned");
@@ -615,7 +615,7 @@ fn a_skeleton_in_powder_snow_becomes_a_stray() {
     let s = t.summon("skeleton", [0.5, 1.0, 0.5], opts);
     t.sim.run(150);
     let i = t.index(s);
-    assert!(t.sim.mob_ext::<SkeletonExt>(i).unwrap().stray_converting);
+    assert!(t.sim.mob_ext::<SkeletonExt>(i).unwrap().freezing.converting);
     assert_eq!(t.sim.living_by_id(s).unwrap().health, 20.0);
     t.sim.run(310);
     assert!(!t.alive(s));
@@ -625,6 +625,187 @@ fn a_skeleton_in_powder_snow_becomes_a_stray() {
     // The bow came by `setItemSlot`, so the stray took up the bow goal.
     let m = t.sim.mob_by_id(strays[0]).unwrap();
     assert!(m.goals.goals.iter().any(|g| g.goal.name() == "RangedBowAttackGoal"));
+}
+
+/// A mob of type `id` left in powder snow, wearing `worn`.
+fn frozen(id: &str, worn: Option<&str>, ticks: u64) -> (T, u64) {
+    let mut t = T::new();
+    t.sim.set_clock(18000);
+    for (x, z) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+        for y in 1..=3 {
+            t.put((x, y, z), "stone");
+        }
+    }
+    t.put((0, 1, 0), "powder_snow");
+    t.put((0, 2, 0), "powder_snow");
+    t.put((0, 0, 0), "stone");
+    let mut equipment = vec![(Slot::MainHand, stack("minecraft:iron_sword"))];
+    equipment.extend(worn.map(|w| (Slot::Feet, stack(w))));
+    let opts = MobOptions { reason: None, living: LivingOptions { equipment, ..Default::default() }, ..Default::default() };
+    let z = t.summon(id, [0.5, 1.0, 0.5], opts);
+    t.sim.run(ticks);
+    (t, z)
+}
+
+/// `Zombie.freezingTracker` (`new ConversionTracker(this, ..., 140)`): 140 ticks in powder snow,
+/// then 300 more, and `convertsToWhenFreezing` gives a frostbite, or a zombie from a husk or a
+/// drowned. It keeps what it holds.
+#[test]
+fn zombies_in_powder_snow_freeze_into_others() {
+    for (from, to) in [("zombie", "frostbite"), ("husk", "zombie"), ("drowned", "zombie")] {
+        let (mut t, z) = frozen(from, None, 135);
+        let e = t.zombie_ext(z).freezing;
+        assert!(e.affliction_time > 120 && !e.converting, "{from}: {e:?}");
+        t.sim.run(15);
+        assert!(t.zombie_ext(z).freezing.converting, "{from}");
+        t.sim.run(280);
+        assert!(t.alive(z), "{from}");
+        t.sim.run(20);
+        assert!(!t.alive(z), "{from}");
+        let got = t.of_type(&format!("minecraft:{to}"));
+        assert_eq!(got.len(), 1, "{from}");
+        assert_eq!(t.held(got[0], Slot::MainHand).as_deref(), Some("minecraft:iron_sword"));
+    }
+}
+
+/// `convertsWhenFreezing` is false for these, and the tracker's predicate asks
+/// `!isWearingFreezeImmuneWearables()`, for a skeleton too.
+#[test]
+fn what_does_not_freeze_into_another() {
+    for (id, worn) in [
+        ("frostbite", None),
+        ("zombie_villager", None),
+        ("zombified_piglin", None),
+        ("zombie", Some("minecraft:leather_boots")),
+        ("skeleton", Some("minecraft:leather_boots")),
+    ] {
+        let (t, z) = frozen(id, worn, 460);
+        assert!(t.alive(z), "{id}");
+    }
+}
+
+/// `Frostbite.convertsToWhenDrowning` is a zombie.
+#[test]
+fn a_frostbite_under_water_becomes_a_zombie() {
+    let mut t = T::new();
+    for x in -2..=2 {
+        for z in -2..=2 {
+            for y in -3..=3 {
+                t.put((x, y, z), if x.abs() == 2 || z.abs() == 2 || y == -3 { "stone" } else { "water[level=0]" });
+            }
+        }
+    }
+    let f = t.create("frostbite", [0.5, -2.0, 0.5]);
+    t.sim.run(940);
+    assert!(!t.alive(f));
+    assert_eq!(t.of_type("minecraft:zombie").len(), 1);
+}
+
+/// `Frostbite.populateDefaultEquipmentSlots` in `Zombie.finalizeSpawn`: `nextFloat() > 0.75` for
+/// an ice ball and no armor. `Frostbite.createAttributes`: 24 health and a speed of 0.21.
+#[test]
+fn a_spawned_frostbite_draws_for_its_ice_ball() {
+    let mut held = [false; 2];
+    for seed in 0..12 {
+        let mut t = T::new();
+        let f = t.create("frostbite", [0.5, 1.0, 0.5]);
+        let a = &t.sim.living_by_id(f).unwrap().attributes;
+        assert_eq!((a.value("minecraft:max_health"), a.value("minecraft:movement_speed")), (24.0, 0.21f32 as f64));
+        t.sim.seed_level_random(seed);
+        let mut level = LegacyRandom::new(seed);
+        let i = t.index(f);
+        t.sim.zombie_finalize_spawn(i, SpawnReason::Command, None);
+        level.triangle(0.0, 0.11485000000000001);
+        level.next_float();
+        level.next_float();
+        let baby = level.next_float() < 0.05;
+        if baby && (level.next_float() as f64) >= 0.05 {
+            level.next_float();
+        }
+        level.next_float();
+        let ball = level.next_float() as f64 > 0.75;
+        if ball {
+            // `populateDefaultEquipmentEnchantments` for the main hand.
+            level.next_float();
+        }
+        assert_eq!(t.sim.level_random().next_long(), level.next_long(), "{seed}");
+        assert_eq!(t.held(f, Slot::MainHand).as_deref(), ball.then_some("minecraft:ice_ball"), "{seed}");
+        held[ball as usize] = true;
+    }
+    assert_eq!(held, [true; 2]);
+}
+
+/// `RangedZombie.shouldDoRangedAttack` and `Frostbite.getRangedAttackIntervalMin`: with an ice
+/// ball in hand it throws one every 60 ticks on easy and 15 to 30 on hard at a player 8 blocks
+/// off, and none with empty hands.
+#[test]
+fn a_frostbite_throws_ice_balls_from_afar() {
+    let throws = |difficulty: &str, item: Option<&str>| {
+        let mut t = T::with_data(data_on(difficulty));
+        t.sim.set_clock(18000);
+        for x in -1..=9 {
+            // It cannot come nearer: a pit lies between.
+            for z in -16..=16 {
+                if (2..=5).contains(&x) {
+                    t.put((x, 0, z), "air");
+                    t.put((x, -1, z), "air");
+                }
+            }
+        }
+        let equipment = item.map(|i| (Slot::MainHand, stack(i))).into_iter().collect();
+        let opts = MobOptions { reason: None, living: LivingOptions { equipment, ..Default::default() }, ..Default::default() };
+        let f = t.summon("frostbite", [0.5, 1.0, 0.5], opts);
+        let p = t.sim.add_player([8.5, 1.0, 0.5], &PlayerOptions::default());
+        let (i, j) = (t.index(f), t.index(p));
+        t.sim.mob_set_target(i, Some(j));
+        let mut seen = std::collections::BTreeSet::new();
+        let mut at = Vec::new();
+        for tick in 0..200 {
+            t.sim.run(1);
+            let balls: Vec<u64> = t.sim.entities().iter().filter(|e| t.sim.entity_type(e.uid).as_deref() == Some("minecraft:ice_ball")).map(|e| e.uid).collect();
+            for b in balls {
+                if seen.insert(b) {
+                    at.push(tick);
+                }
+            }
+        }
+        assert_eq!(t.held(f, Slot::MainHand).as_deref(), item);
+        at
+    };
+    let gaps = |at: Vec<i32>| at.windows(2).map(|w| w[1] - w[0]).collect::<Vec<i32>>();
+    let easy = gaps(throws("easy", Some("minecraft:ice_ball")));
+    assert!(easy.len() >= 2 && easy.iter().all(|&d| d == 60), "{easy:?}");
+    let hard = gaps(throws("hard", Some("minecraft:ice_ball")));
+    assert!(hard.len() >= 5 && hard.iter().all(|d| (15..=30).contains(d)), "{hard:?}");
+    assert!(throws("hard", None).is_empty());
+}
+
+/// `Frostbite.doHurtTarget`: `new MobEffectInstance(MobEffects.FREEZING, 60)` on a living target.
+#[test]
+fn a_frostbite_freezes_what_it_hits() {
+    let mut t = T::new();
+    let f = t.create("frostbite", [0.5, 1.0, 0.5]);
+    let cow = t.create("cow", [1.5, 1.0, 0.5]);
+    let (i, j) = (t.index(f), t.index(cow));
+    assert!(t.sim.mob_do_hurt_target(i, j));
+    let e = &t.sim.living_by_id(cow).unwrap().effects;
+    assert_eq!(e.iter().map(|e| (e.id, e.duration, e.amplifier)).collect::<Vec<_>>(), [("minecraft:freezing", 60, 0)]);
+}
+
+/// `Frostbite.makeStuckInBlock` leaves out powder snow: it walks through it.
+#[test]
+fn powder_snow_does_not_slow_a_frostbite() {
+    let far = |id: &str| {
+        let mut t = T::new();
+        for x in 0..=6 {
+            t.put((x, 1, 0), "powder_snow");
+        }
+        let tag = format!("{{id:{id},Motion:[0.5d,0d,0d]}}");
+        let z = t.sim.load_entity(&rdk_core::nbt::from_snbt(&tag).unwrap(), Some([0.5, 1.0, 0.5])).unwrap();
+        t.sim.run(4);
+        t.sim.entities()[t.index(z)].pos[0]
+    };
+    assert!(far("frostbite") > far("zombie") + 0.2);
 }
 
 /// `Bogged.shear`: the `shearing/bogged` table drops mushrooms at its height, once.

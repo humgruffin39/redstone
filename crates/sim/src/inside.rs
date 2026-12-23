@@ -655,7 +655,10 @@ impl Sim {
                     let living = self.is_living(i);
                     let feet_in = self.p.info(self.get(self.entities[i].block_pos())).is_a("PowderSnowBlock");
                     if !living || feet_in {
-                        self.make_stuck(i, [0.9f32 as f64, 1.5, 0.9f32 as f64]);
+                        // `Frostbite.makeStuckInBlock` skips powder snow.
+                        if self.entity_type_id(i) != "minecraft:frostbite" {
+                            self.make_stuck(i, [0.9f32 as f64, 1.5, 0.9f32 as f64]);
+                        }
                         // `getKnownMovement`: moving sideways, it may throw a snowflake, drawn from
                         // the level's generator (`random.nextBoolean()`, then two
                         // `Mth.randomBetween` for its speed).

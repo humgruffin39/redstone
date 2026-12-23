@@ -25,6 +25,7 @@ const NOT_IN_PEACEFUL: &[&str] = &[
     "enderman",
     "endermite",
     "evoker",
+    "frostbite",
     "ghast",
     "giant",
     "guardian",

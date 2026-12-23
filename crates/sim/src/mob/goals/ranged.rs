@@ -21,6 +21,8 @@ pub struct RangedAttackGoal {
     pub attack_interval_max: i32,
     pub attack_radius: f32,
     attack_radius_sqr: f32,
+    /// `stopWhenInRange`.
+    pub stop_when_in_range: bool,
 }
 
 impl RangedAttackGoal {
@@ -41,7 +43,14 @@ impl RangedAttackGoal {
             attack_interval_max: max,
             attack_radius,
             attack_radius_sqr: attack_radius * attack_radius,
+            stop_when_in_range: true,
         }
+    }
+
+    /// The second half of `canContinueToUse`: the last target lives and the path goes on.
+    pub(crate) fn still_going_to_target(&self, sim: &Sim, me: usize) -> bool {
+        let alive = self.target.and_then(|u| sim.index_of(u)).is_some_and(|t| sim.is_alive(t));
+        alive && !sim.mob_nav_done(me)
     }
 }
 
@@ -63,11 +72,7 @@ impl Goal for RangedAttackGoal {
     }
 
     fn can_continue_to_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        if self.can_use(sim, me) {
-            return true;
-        }
-        let alive = self.target.and_then(|u| sim.index_of(u)).is_some_and(|t| sim.is_alive(t));
-        alive && !sim.mob_nav_done(me)
+        self.can_use(sim, me) || self.still_going_to_target(sim, me)
     }
 
     fn stop(&mut self, _sim: &mut Sim, _me: usize) {
@@ -89,7 +94,7 @@ impl Goal for RangedAttackGoal {
         } else {
             self.see_time = 0;
         }
-        if !(d > self.attack_radius_sqr as f64) && self.see_time >= 5 {
+        if !(d > self.attack_radius_sqr as f64) && self.see_time >= 5 && self.stop_when_in_range {
             sim.mob_nav_stop(me);
         } else {
             sim.mob_move_to_entity(me, t, self.speed_modifier);

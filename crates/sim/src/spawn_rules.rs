@@ -15,7 +15,7 @@ use rdk_core::data::{StateId, Support};
 use rdk_core::{Dir, Pos};
 
 /// The entity types `EntityType.Builder.notInPeaceful` marks, which never spawn on peaceful.
-const NOT_IN_PEACEFUL: [&str; 38] = [
+const NOT_IN_PEACEFUL: [&str; 39] = [
     "minecraft:blaze",
     "minecraft:bogged",
     "minecraft:breeze",
@@ -27,6 +27,7 @@ const NOT_IN_PEACEFUL: [&str; 38] = [
     "minecraft:enderman",
     "minecraft:endermite",
     "minecraft:evoker",
+    "minecraft:frostbite",
     "minecraft:ghast",
     "minecraft:giant",
     "minecraft:guardian",
@@ -144,7 +145,7 @@ impl Sim {
             "rabbit" => self.on_tag_bright_enough(pos, "minecraft:rabbits_spawnable_on"),
             "skeleton_horse" => self.check_skeleton_horse_spawn_rules(reason, pos),
             "slime" => self.check_slime_spawn_rules(t, reason, pos),
-            "stray" => self.check_stray_spawn_rules(t, reason, pos),
+            "frostbite" | "stray" => self.check_cold_variant_spawn_rules(t, reason, pos),
             "strider" => self.check_strider_spawn_rules(pos),
             "turtle" => self.check_turtle_spawn_rules(pos),
             "wolf" => self.on_tag_bright_enough(pos, "minecraft:wolves_spawnable_on"),
@@ -557,15 +558,18 @@ impl Sim {
         crate::random::LegacyRandom::new(seed).next_int(10) == 0
     }
 
-    /// `Stray.checkStraySpawnRules`: the monster rules and, unless a spawner, the sky in sight
-    /// from the top of any powder snow above.
-    fn check_stray_spawn_rules(&mut self, type_id: &str, reason: SpawnReason, pos: Pos) -> bool {
+    /// `Monster.checkColdVariantSpawnRules`: the monster rules and, unless a spawner or in an ice
+    /// cave, the sky in sight from the top of any powder snow above.
+    fn check_cold_variant_spawn_rules(&mut self, type_id: &str, reason: SpawnReason, pos: Pos) -> bool {
+        let can_spawn = self.check_monster_spawn_rules(type_id, reason, pos);
+        if self.biome_is(pos, "minecraft:spawns_cold_variants_underground", "whether it spawns underground") {
+            return can_spawn;
+        }
         let mut check_sky_pos = pos.above();
         while self.id_is(self.get(check_sky_pos), "minecraft:powder_snow") {
             check_sky_pos = check_sky_pos.above();
         }
-        self.check_monster_spawn_rules(type_id, reason, pos)
-            && (is_spawner(reason) || self.can_see_sky(check_sky_pos.below()))
+        can_spawn && (is_spawner(reason) || self.can_see_sky(check_sky_pos.below()))
     }
 
     /// `Strider.checkStriderSpawnRules`: air above the lava it is in.

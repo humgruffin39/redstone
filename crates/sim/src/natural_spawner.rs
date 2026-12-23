@@ -95,7 +95,7 @@ impl MobCategory {
     pub fn of(id: &str) -> MobCategory {
         match id.trim_start_matches("minecraft:") {
             "blaze" | "bogged" | "breeze" | "camel_husk" | "cave_spider" | "creaking" | "creeper" | "drowned"
-            | "elder_guardian" | "enderman" | "endermite" | "ender_dragon" | "evoker" | "ghast" | "giant" | "guardian"
+            | "elder_guardian" | "enderman" | "endermite" | "ender_dragon" | "evoker" | "frostbite" | "ghast" | "giant" | "guardian"
             | "hoglin" | "husk" | "illusioner" | "magma_cube" | "parched" | "phantom" | "piglin" | "piglin_brute"
             | "pillager" | "ravager" | "shulker" | "silverfish" | "skeleton" | "slime" | "spider" | "stray"
             | "sulfur_cube" | "vex" | "vindicator" | "warden" | "witch" | "wither" | "wither_skeleton" | "zoglin"

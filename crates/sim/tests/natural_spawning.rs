@@ -820,7 +820,6 @@ fn the_packs_structures_spawn_their_own() {
 /// Every structure of the instance is found by its id, and every mob a biome or structure lists
 /// is one the simulator makes.
 #[test]
-#[ignore = "26.4.1: the frostbite is not copied"]
 fn everything_the_game_data_spawns_is_known() {
     let Some(d) = real() else { return };
     let mut types = BTreeSet::new();

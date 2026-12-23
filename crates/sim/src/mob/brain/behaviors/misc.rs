@@ -35,7 +35,7 @@ pub fn mob_category(id: &str) -> MobCategory {
     ];
     const MONSTER: &[&str] = &[
         "blaze", "bogged", "breeze", "camel_husk", "cave_spider", "creaking", "creeper", "drowned",
-        "elder_guardian", "ender_dragon", "enderman", "endermite", "evoker", "ghast", "giant", "guardian", "hoglin",
+        "elder_guardian", "ender_dragon", "enderman", "endermite", "evoker", "frostbite", "ghast", "giant", "guardian", "hoglin",
         "husk", "illusioner", "magma_cube", "parched", "phantom", "piglin", "piglin_brute", "pillager", "ravager",
         "shulker", "silverfish", "skeleton", "slime", "spider", "stray", "sulfur_cube", "vex", "vindicator",
         "warden", "witch", "wither", "wither_skeleton", "zoglin", "zombie", "zombie_horse", "zombie_nautilus",

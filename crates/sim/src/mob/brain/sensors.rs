@@ -251,6 +251,7 @@ impl Sensor for NearestVisibleLivingEntitySensor {
 pub const VILLAGER_HOSTILES: &[(&str, f32)] = &[
     ("minecraft:drowned", 8.0),
     ("minecraft:evoker", 12.0),
+    ("minecraft:frostbite", 8.0),
     ("minecraft:husk", 8.0),
     ("minecraft:illusioner", 12.0),
     ("minecraft:pillager", 15.0),

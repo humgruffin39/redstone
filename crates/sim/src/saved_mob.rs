@@ -209,6 +209,26 @@ fn stew_effects(v: &Nbt) -> Option<Vec<(&'static str, i32)>> {
     Some(l.iter().filter_map(one).collect())
 }
 
+impl ConversionTracker {
+    /// `addAdditionalSaveData`.
+    fn saved(&self, affliction: &'static str, conversion: &'static str, afflicted: bool) -> [(&'static str, Nbt); 2] {
+        [
+            (conversion, Nbt::Int(if self.converting { self.conversion_time } else { -1 })),
+            (affliction, Nbt::Int(if afflicted { self.affliction_time } else { -1 })),
+        ]
+    }
+
+    /// `readAdditionalSaveData`.
+    fn read(&mut self, input: &Input, affliction: &str, conversion: &str) {
+        self.affliction_time = input.int_or(affliction, 0);
+        self.converting = false;
+        match input.int_or(conversion, -1) {
+            -1 => {}
+            time => self.start(time),
+        }
+    }
+}
+
 impl Sim {
     /// The keys the game may save for entity `j` that are missing from its data `m` because the
     /// simulator does not write them.
@@ -393,15 +413,18 @@ impl Sim {
         if is("Skeleton")
             && let Some(e) = self.mob_ext::<SkeletonExt>(j)
         {
-            let freezes = self.living(j).in_powder_snow;
-            out.push(("StrayConversionTime", Nbt::Int(if e.stray_converting { e.stray_conversion_time } else { -1 })));
-            out.push(("FreezingTime", Nbt::Int(if freezes { e.freezing_time } else { -1 })));
+            let freezes = self.freezes_in_powder_snow(j);
+            out.extend(e.freezing.saved("FreezingTime", "StrayConversionTime", freezes));
         }
         if let Some(e) = self.mob_ext::<ZombieExt>(j) {
-            let drowns = self.entities[j].eye_in_water;
             out.push(("CanBreakDoors", flag(e.can_break_doors)));
-            out.push(("DrownedConversionTime", Nbt::Int(if e.drowned_converting { e.drowned_conversion_time } else { -1 })));
-            out.push(("InWaterTime", Nbt::Int(if drowns { e.in_water_time } else { -1 })));
+            let v = zombie_variant_of(self, j);
+            if v.is_some_and(|v| v.drowns_into().is_some()) {
+                out.extend(e.drowning.saved("InWaterTime", "DrownedConversionTime", self.entities[j].eye_in_water));
+            }
+            if v.is_some_and(|v| v.freezes_into().is_some()) {
+                out.extend(e.freezing.saved("FreezingTime", "FrostbiteConversionTime", self.freezes_in_powder_snow(j)));
+            }
             if is("ZombieVillager") {
                 out.push(("VillagerDataFinalized", flag(e.villager_data_finalized)));
                 let t = if e.villager_converting { e.villager_conversion_time } else { -1 };
@@ -743,27 +766,25 @@ impl Sim {
             if self.entity_is_class(i, "Skeleton")
                 && let Some(e) = self.mob_ext_mut::<SkeletonExt>(i)
             {
-                e.freezing_time = input.int_or("FreezingTime", 0);
-                e.stray_converting = false;
-                match input.int_or("StrayConversionTime", -1) {
-                    -1 => {}
-                    t => self.skeleton_start_freeze_conversion(i, t),
-                }
+                e.freezing.read(input, "FreezingTime", "StrayConversionTime");
                 read.extend(["FreezingTime", "StrayConversionTime"]);
             }
             self.skeleton_reassess_weapon_goal(i);
         }
         if self.entity_is_class(i, "Zombie") && self.mob_ext::<ZombieExt>(i).is_some() {
             self.zombie_set_can_break_doors(i, input.flag("CanBreakDoors"));
-            if let Some(e) = self.mob_ext_mut::<ZombieExt>(i) {
-                let t = input.int_or("DrownedConversionTime", -1);
-                e.in_water_time = input.int_or("InWaterTime", 0);
-                e.drowned_converting = t != -1;
-                if t != -1 {
-                    e.drowned_conversion_time = t;
+            read.push("CanBreakDoors");
+            let v = zombie_variant_of(self, i);
+            if let (Some(v), Some(e)) = (v, self.mob_ext_mut::<ZombieExt>(i)) {
+                if v.drowns_into().is_some() {
+                    e.drowning.read(input, "InWaterTime", "DrownedConversionTime");
+                    read.extend(["InWaterTime", "DrownedConversionTime"]);
+                }
+                if v.freezes_into().is_some() {
+                    e.freezing.read(input, "FreezingTime", "FrostbiteConversionTime");
+                    read.extend(["FreezingTime", "FrostbiteConversionTime"]);
                 }
             }
-            read.extend(["CanBreakDoors", "DrownedConversionTime", "InWaterTime"]);
         }
     }
 
@@ -865,7 +886,6 @@ mod tests {
     /// and `addAdditionalSaveData`, copied from the game's classes: what a mob saves when nothing
     /// was saved, and another value that it keeps. No default is given where it is drawn or left out.
     #[test]
-    #[ignore = "26.4.1: the frostbite is not copied"]
     fn keys_types_and_defaults_are_the_games() {
         let table: &[(&str, &[(&str, &str, &str)])] = &[
             ("Mob", &[
@@ -1039,7 +1059,7 @@ mod tests {
             Items:[{Slot:1b,id:"minecraft:stick",count:3},{Slot:14b,id:"minecraft:bone",count:1}],
             stew_effects:[{id:"minecraft:saturation",duration:7},{id:"minecraft:poison"}],
             Trusted:[[I;1,2,3,4],[I;5,6,7,8]],Sleeping:1b,Sitting:1b,Crouching:1b,state:"scared",Age:23,
-            Inventory:[{id:"minecraft:bread",count:5}],CanBreakDoors:1b,StrayConversionTime:200,ConversionTime:300,
+            Inventory:[{id:"minecraft:bread",count:5}],CanBreakDoors:1b,StrayConversionTime:200,FrostbiteConversionTime:210,ConversionTime:300,
             ConversionPlayer:[I;1,2,3,5],VillagerDataFinalized:1b,DrownedConversionTime:40,
             anger:{suspects:[{uuid:[I;1,2,3,4],anger:140},{uuid:[I;5,6,7,8],anger:30}]},
             listener:{selector:{tick:8L,event:{game_event:"minecraft:step",distance:2.5f,pos:[1.0d,2.0d,3.0d],source:[I;1,2,3,4]}},

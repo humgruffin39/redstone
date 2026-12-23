@@ -1,7 +1,8 @@
-//! `Zombie` and its subclasses `Husk`, `Drowned`, `ZombieVillager` and `ZombifiedPiglin`, with
-//! `Giant`, the zombie the game never spawns: reinforcements, door breaking on hard, babies and
-//! chicken jockeys, turtle egg stomping, drowning into a drowned (a husk into a zombie),
-//! villager infection and curing, tridents, swimming, and a zombified piglin's anger.
+//! `Zombie` and its subclasses `Husk`, `Drowned`, `Frostbite`, `ZombieVillager` and
+//! `ZombifiedPiglin`, with `Giant`, the zombie the game never spawns: reinforcements, door
+//! breaking on hard, babies and chicken jockeys, turtle egg stomping, drowning into a drowned and
+//! freezing into a frostbite (or back into a zombie), ice balls, villager infection and curing,
+//! tridents, swimming, and a zombified piglin's anger.
 
 use crate::Sim;
 use crate::entity::EntityKind;
@@ -20,6 +21,7 @@ use crate::mob::kinds::villager::{GossipContainer, GossipType, MerchantOffer, Pr
 use crate::mob::util::{reduced_tick_delay, yaw_toward};
 use crate::mob::{EntityFilter, MobExt, MobKind, MobOptions, MoveKind, Selector, SpawnReason};
 use crate::path::{NavKind, PathType};
+use crate::projectile::Throwable;
 use crate::world::Stack;
 use rdk_core::Pos;
 use std::any::Any;
@@ -30,8 +32,29 @@ pub enum Variant {
     Zombie,
     Husk,
     Drowned,
+    Frostbite,
     ZombieVillager,
     ZombifiedPiglin,
+}
+
+impl Variant {
+    /// `convertsInWater`, with what `convertsToWhenDrowning` gives.
+    pub(crate) fn drowns_into(self) -> Option<&'static str> {
+        match self {
+            Variant::Zombie => Some("minecraft:drowned"),
+            Variant::Husk | Variant::Frostbite => Some("minecraft:zombie"),
+            _ => None,
+        }
+    }
+
+    /// `convertsWhenFreezing`, with what `convertsToWhenFreezing` gives.
+    pub(crate) fn freezes_into(self) -> Option<&'static str> {
+        match self {
+            Variant::Zombie => Some("minecraft:frostbite"),
+            Variant::Husk | Variant::Drowned => Some("minecraft:zombie"),
+            _ => None,
+        }
+    }
 }
 
 /// `minecraft:zombie`.
@@ -43,6 +66,9 @@ pub struct Husk;
 /// `minecraft:drowned`.
 #[derive(Debug)]
 pub struct Drowned;
+/// `minecraft:frostbite`.
+#[derive(Debug)]
+pub struct Frostbite;
 /// `minecraft:zombie_villager`.
 #[derive(Debug)]
 pub struct ZombieVillager;
@@ -73,16 +99,51 @@ pub const PROFESSIONS: [&str; 15] = [
     "minecraft:weaponsmith",
 ];
 
+/// `ConversionTracker`: how long a mob has been afflicted, then how long until it is another.
+#[derive(Clone, Debug, Default)]
+pub struct ConversionTracker {
+    pub affliction_time: i32,
+    pub converting: bool,
+    pub conversion_time: i32,
+}
+
+impl ConversionTracker {
+    /// `tick` for a living mob with AI: afflicted for `total` ticks it starts to convert, which
+    /// takes 300 more. Returns whether it converts now.
+    pub(crate) fn tick(&mut self, afflicted: bool, total: i32) -> bool {
+        if !afflicted {
+            self.affliction_time = -1;
+            self.converting = false;
+        } else if self.converting {
+            self.conversion_time -= 1;
+            return self.conversion_time < 0;
+        } else {
+            self.affliction_time += 1;
+            if self.affliction_time >= total {
+                self.start(300);
+            }
+        }
+        false
+    }
+
+    /// `startConversion(time)`.
+    pub(crate) fn start(&mut self, time: i32) {
+        self.conversion_time = time;
+        self.converting = true;
+    }
+}
+
 /// What a zombie keeps: `Zombie`'s fields and those of whichever subclass it is.
 #[derive(Clone, Debug, Default)]
 pub struct ZombieExt {
     /// `canBreakDoors`.
     pub can_break_doors: bool,
-    /// The drowning `ConversionTracker`: `afflictionTime` (`InWaterTime`), whether it is
-    /// converting (`DATA_DROWNED_CONVERSION_ID`) and `conversionTime`.
-    pub in_water_time: i32,
-    pub drowned_converting: bool,
-    pub drowned_conversion_time: i32,
+    /// `drowningTracker` (`InWaterTime`, `DrownedConversionTime`) and `freezingTracker`
+    /// (`FreezingTime`, `FrostbiteConversionTime`).
+    pub drowning: ConversionTracker,
+    pub freezing: ConversionTracker,
+    /// `RangedZombie.isRanged`: its ranged attack runs.
+    pub ranged: bool,
     /// `Drowned.searchingForLand`.
     pub searching_for_land: bool,
     /// `isSwimming`, as a drowned's `updateSwimming` last set it.
@@ -127,6 +188,7 @@ pub fn variant_of(sim: &Sim, i: usize) -> Option<Variant> {
         "minecraft:zombie" => Variant::Zombie,
         "minecraft:husk" => Variant::Husk,
         "minecraft:drowned" => Variant::Drowned,
+        "minecraft:frostbite" => Variant::Frostbite,
         "minecraft:zombie_villager" => Variant::ZombieVillager,
         "minecraft:zombified_piglin" => Variant::ZombifiedPiglin,
         _ => return None,
@@ -313,6 +375,13 @@ impl Sim {
                     // RANDOM: `random.nextInt(16)`.
                     let item = if self.random.next_int(16) < 10 { "minecraft:trident" } else { "minecraft:fishing_rod" };
                     let st = self.stack_of(item);
+                    self.mob_set_item_slot(i, Slot::MainHand, Some(st));
+                }
+            }
+            Variant::Frostbite => {
+                // RANDOM: `random.nextFloat() > 0.75`.
+                if self.random.next_float() > 0.75 {
+                    let st = self.stack_of("minecraft:ice_ball");
                     self.mob_set_item_slot(i, Slot::MainHand, Some(st));
                 }
             }
@@ -644,6 +713,7 @@ impl Sim {
                 self.monster_dark_enough_to_spawn(pos)
                     && self.fluid_at(pos).is_some_and(|f| f.kind == crate::fluids::FluidKind::Water)
             }
+            "minecraft:frostbite" => self.check_spawn_rules(id, SpawnReason::Reinforcement, pos),
             _ => {
                 // `checkMobSpawnRules` comes after the darkness: the block below is valid.
                 let dark = self.monster_dark_enough_to_spawn(pos);
@@ -774,36 +844,35 @@ impl Sim {
         self.mob_finish_conversion(from, to);
     }
 
-    /// The drowning `ConversionTracker.tick` of a zombie or a husk.
-    fn zombie_drowning_tick(&mut self, i: usize) {
-        if !self.is_alive(i) || self.mob(i).no_ai {
+    /// The end of `Zombie.tick`: the drowning and then the freezing `ConversionTracker.tick`.
+    fn zombie_conversions_tick(&mut self, i: usize, v: Variant) {
+        if self.mob(i).no_ai {
             return;
         }
-        if self.entities[i].eye_in_water {
-            let e = ext_mut(self, i);
-            if e.drowned_converting {
-                e.drowned_conversion_time -= 1;
-                if e.drowned_conversion_time < 0 {
-                    self.zombie_drown(i);
-                }
-            } else {
-                e.in_water_time += 1;
-                if e.in_water_time >= 600 {
-                    e.drowned_conversion_time = 300;
-                    e.drowned_converting = true;
-                }
+        if let Some(to) = v.drowns_into().filter(|_| self.is_alive(i)) {
+            let afflicted = self.entities[i].eye_in_water;
+            if ext_mut(self, i).drowning.tick(afflicted, 600) {
+                self.zombie_convert(i, to);
+                return;
             }
-        } else {
-            let e = ext_mut(self, i);
-            e.in_water_time = -1;
-            e.drowned_converting = false;
+        }
+        if let Some(to) = v.freezes_into().filter(|_| self.is_alive(i)) {
+            let afflicted = self.freezes_in_powder_snow(i);
+            if ext_mut(self, i).freezing.tick(afflicted, 140) {
+                self.zombie_convert(i, to);
+            }
         }
     }
 
-    /// `doConversion`: a zombie into a drowned, a husk into a zombie, keeping its equipment,
-    /// then `handleAttributes` for the conversion.
-    fn zombie_drown(&mut self, i: usize) {
-        let to_id = if variant(self, i) == Variant::Husk { "minecraft:zombie" } else { "minecraft:drowned" };
+    /// `isInPowderSnow && !isWearingFreezeImmuneWearables()`, which freezes a zombie or a
+    /// skeleton into another.
+    pub(crate) fn freezes_in_powder_snow(&self, i: usize) -> bool {
+        self.living(i).in_powder_snow && !self.wears_freeze_immune(i)
+    }
+
+    /// `ConversionTracker.doConversion`: into a `to_id` that keeps its equipment, then
+    /// `handleAttributes` for the conversion.
+    fn zombie_convert(&mut self, i: usize, to_id: &str) {
         let from = self.entities[i].uid;
         let Some(t) = self.mob_convert_to(i, to_id, true, true) else { return };
         let to = self.entities[t].uid;
@@ -913,6 +982,19 @@ fn register_goals(v: Variant, sim: &mut Sim, i: usize) {
                 NearestAttackableTargetGoal::with(EntityFilter::Class("Turtle"), 10, true, false, Some(turtle_baby_on_land)),
             );
         }
+        Variant::Frostbite => {
+            m.goals.add(1, FrostbiteRangedAttackGoal::new());
+            m.goals.add(2, ZombieAttackGoal::with_interval(1.0, false, 30));
+            m.goals.add(3, RandomStrollGoal::new(1.0));
+            m.targets.add(1, HurtByTargetGoal::new(Vec::new()).set_alert_others(vec!["minecraft:zombified_piglin"]));
+            m.targets.add(2, NearestAttackableTargetGoal::new(EntityFilter::Player, true));
+            m.targets.add(3, NearestAttackableTargetGoal::new(EntityFilter::Class("AbstractVillager"), false));
+            m.targets.add(3, NearestAttackableTargetGoal::new(EntityFilter::Class("IronGolem"), true));
+            m.targets.add(
+                5,
+                NearestAttackableTargetGoal::with(EntityFilter::Class("Turtle"), 10, true, false, Some(turtle_baby_on_land)),
+            );
+        }
         Variant::ZombifiedPiglin => {
             m.goals.add(1, SpearUseGoal::new(1.0, 1.0, 10.0, 2.0));
             m.goals.add(2, ZombieAttackGoal::new(1.0, false));
@@ -979,6 +1061,10 @@ fn do_hurt_target(v: Variant, sim: &mut Sim, i: usize, target: usize) -> bool {
     if v == Variant::Husk && sim.living(i).item(Slot::MainHand).is_none() && sim.is_living(target) {
         sim.living_add_effect(target, EffectInstance::new("minecraft:hunger", 140 * difficulty as i32, 0));
     }
+    // `Frostbite.doHurtTarget`.
+    if v == Variant::Frostbite && sim.is_living(target) {
+        sim.living_add_effect(target, EffectInstance::new("minecraft:freezing", 60, 0));
+    }
     true
 }
 
@@ -1007,6 +1093,10 @@ macro_rules! zombie_kind {
             fn construct(&self, sim: &mut Sim, i: usize) {
                 match $v {
                     Variant::Drowned => sim.mob_mut(i).set_malus(PathType::Water, 0.0),
+                    Variant::Frostbite => {
+                        sim.mob_mut(i).set_malus(PathType::PowderSnow, 0.0);
+                        sim.mob_mut(i).set_malus(PathType::OnTopOfPowderSnow, 0.0);
+                    }
                     Variant::ZombifiedPiglin => sim.mob_mut(i).set_malus(PathType::Lava, 8.0),
                     _ => {}
                 }
@@ -1060,10 +1150,7 @@ macro_rules! zombie_kind {
             }
 
             fn tick_post(&self, sim: &mut Sim, i: usize) {
-                // `convertsInWater`: a zombie and a husk.
-                if matches!($v, Variant::Zombie | Variant::Husk) {
-                    sim.zombie_drowning_tick(i);
-                }
+                sim.zombie_conversions_tick(i, $v);
             }
 
             fn ai_step_pre(&self, sim: &mut Sim, i: usize) {
@@ -1167,7 +1254,11 @@ macro_rules! zombie_kind {
             }
 
             fn preferred_weapon_tag(&self, _sim: &Sim, _i: usize) -> Option<&'static str> {
-                if $v == Variant::Drowned { Some("minecraft:drowned_preferred_weapons") } else { None }
+                match $v {
+                    Variant::Drowned => Some("minecraft:drowned_preferred_weapons"),
+                    Variant::Frostbite => Some("minecraft:frostbite_preferred_weapons"),
+                    _ => None,
+                }
             }
 
             fn pushed_by_fluid(&self, sim: &Sim, i: usize) -> bool {
@@ -1197,7 +1288,11 @@ macro_rules! zombie_kind {
             }
 
             fn perform_ranged_attack(&self, sim: &mut Sim, i: usize, target: usize, _power: f32) {
-                drowned_throw_trident(sim, i, target);
+                if $v == Variant::Frostbite {
+                    frostbite_throw_ice_ball(sim, i, target);
+                } else {
+                    drowned_throw_trident(sim, i, target);
+                }
             }
         }
     };
@@ -1206,6 +1301,7 @@ macro_rules! zombie_kind {
 zombie_kind!(Zombie, Variant::Zombie, 0.775);
 zombie_kind!(Husk, Variant::Husk, 0.825);
 zombie_kind!(Drowned, Variant::Drowned, 0.775);
+zombie_kind!(Frostbite, Variant::Frostbite, 0.775);
 zombie_kind!(ZombieVillager, Variant::ZombieVillager, 0.67);
 zombie_kind!(ZombifiedPiglin, Variant::ZombifiedPiglin, 0.78);
 
@@ -1340,10 +1436,108 @@ fn drowned_throw_trident(sim: &mut Sim, i: usize, target: usize) {
     let zd = tp[2] - p[2];
     let dist = (xd * xd + zd * zd).sqrt();
     let uncertainty = (14 - sim.difficulty_id() * 4) as f32;
-    sim.shoot(k, [xd, yd + dist * 0.2f32 as f64, zd], 1.6, uncertainty);
+    // `getTrajectoryCorrectionFactor`: four times the trident's gravity.
+    sim.shoot(k, [xd, yd + dist * (0.05 * 4.0), zd], 1.6, uncertainty);
     sim.projectile_spawned(k, &stack);
     // RANDOM: `1.0F / (this.getRandom().nextFloat() * 0.4F + 0.8F)`, the throw sound's pitch.
     sim.entities[i].random.next_float();
+}
+
+/// `RangedZombie.performRangedAttack` of a frostbite: an ice ball thrown at the target's lower
+/// third, then the throw sound's pitch.
+fn frostbite_throw_ice_ball(sim: &mut Sim, i: usize, target: usize) {
+    let held = sim.living(i).item(Slot::MainHand).filter(|s| s.item == "minecraft:ice_ball").cloned();
+    let stack = held.unwrap_or_else(|| sim.stack_of("minecraft:ice_ball"));
+    let k = sim.new_thrown(i, Throwable::IceBall, stack.clone());
+    let (p, tp) = (sim.entities[i].pos, sim.entities[target].pos);
+    let xd = tp[0] - p[0];
+    let yd = tp[1] + sim.entities[target].size().1 as f64 * 0.3333333333333333 - sim.entities[k].pos[1];
+    let zd = tp[2] - p[2];
+    let dist = (xd * xd + zd * zd).sqrt();
+    let uncertainty = (14 - sim.difficulty_id() * 4) as f32;
+    // `getTrajectoryCorrectionFactor`: four times the ice ball's gravity.
+    sim.shoot(k, [xd, yd + dist * (0.03 * 4.0), zd], 1.6, uncertainty);
+    sim.projectile_spawned(k, &stack);
+    // RANDOM: `0.4F / (this.getRandom().nextFloat() * 0.4F + 0.8F)`, the throw sound's pitch.
+    sim.entities[i].random.next_float();
+}
+
+/// `RangedZombie.shouldDoRangedAttack` of a frostbite: with an ice ball in hand and its target
+/// within 16 blocks, it throws from 5 blocks off, goes on until 3, and closer by only when it can
+/// neither reach nor walk to its target.
+fn frostbite_should_throw(sim: &mut Sim, i: usize) -> bool {
+    if sim.living(i).item(Slot::MainHand).is_none_or(|s| s.item != "minecraft:ice_ball") {
+        return false;
+    }
+    let Some(t) = sim.mob_target(i).filter(|&t| sim.is_alive(t)) else { return false };
+    let d = sim.dist_sqr_between(i, t);
+    if d > 256.0 {
+        return false;
+    }
+    if d >= if ext(sim, i).ranged { 9.0 } else { 25.0 } {
+        return true;
+    }
+    if sim.mob_within_melee_range(i, t) {
+        return false;
+    }
+    let at = sim.entities[t].block_pos();
+    let path = sim.with_nav(i, |sim, nav, pm, r| match nav.path() {
+        Some(p) => Some(p.clone()),
+        None => nav.create_path_to_entity(sim, pm, r, at, 0),
+    });
+    path.is_some_and(|p| p.target() == at && !p.can_reach())
+}
+
+/// `RangedZombie.RangedZombieRangedAttackGoal` of a frostbite: a [`RangedAttackGoal`] that walks
+/// on while in range, with intervals by the difficulty.
+#[derive(Clone, Debug)]
+pub struct FrostbiteRangedAttackGoal {
+    pub base: RangedAttackGoal,
+}
+
+impl FrostbiteRangedAttackGoal {
+    fn new() -> FrostbiteRangedAttackGoal {
+        let mut base = RangedAttackGoal::with(1.0, 20, 40, 16.0);
+        base.stop_when_in_range = false;
+        FrostbiteRangedAttackGoal { base }
+    }
+}
+
+impl Goal for FrostbiteRangedAttackGoal {
+    goal_basics!("RangedZombieRangedAttackGoal");
+
+    fn flags(&self) -> Flags {
+        self.base.flags()
+    }
+    fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
+        self.base.can_use(sim, me) && frostbite_should_throw(sim, me)
+    }
+    fn can_continue_to_use(&mut self, sim: &mut Sim, me: usize) -> bool {
+        // `super.canContinueToUse()` asks this goal's own `canUse`.
+        (self.can_use(sim, me) || self.base.still_going_to_target(sim, me)) && frostbite_should_throw(sim, me)
+    }
+    fn start(&mut self, sim: &mut Sim, me: usize) {
+        self.base.start(sim, me);
+        sim.mob_mut(me).aggressive = true;
+        ext_mut(sim, me).ranged = true;
+    }
+    fn stop(&mut self, sim: &mut Sim, me: usize) {
+        self.base.stop(sim, me);
+        sim.mob_mut(me).aggressive = false;
+        ext_mut(sim, me).ranged = false;
+    }
+    fn requires_update_every_tick(&self) -> bool {
+        true
+    }
+    fn tick(&mut self, sim: &mut Sim, me: usize) {
+        // `getRangedAttackIntervalMin` and `getRangedAttackIntervalMax`.
+        (self.base.attack_interval_min, self.base.attack_interval_max) = match sim.difficulty_id() {
+            1 => (60, 60),
+            3 => (15, 30),
+            _ => (20, 40),
+        };
+        self.base.tick(sim, me);
+    }
 }
 
 /// `DrownedGoToBeachGoal.isValidTarget`: two empty blocks above one it can stand on, by the
