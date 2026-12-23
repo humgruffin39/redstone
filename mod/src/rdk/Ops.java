@@ -160,6 +160,10 @@ final class Ops {
         JsonElement speed = req.get("random_tick_speed");
         int n = speed == null || speed.isJsonNull() ? usualTickSpeed : speed.getAsInt();
         level.getGameRules().set(GameRules.RANDOM_TICK_SPEED, n, Rdk.server);
+        // Fire burns only near a player, and the bench has none that counts.
+        if (level.getGameRules().get(GameRules.FIRE_SPREAD_RADIUS_AROUND_PLAYER) > 0) {
+            level.getGameRules().set(GameRules.FIRE_SPREAD_RADIUS_AROUND_PLAYER, -1, Rdk.server);
+        }
         Trace.takeCrossed();
         try {
             Field counter = ServerLevel.class.getDeclaredField("ENTITY_COUNTER");
