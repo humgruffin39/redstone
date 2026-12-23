@@ -14,7 +14,7 @@ import net.minecraft.world.level.gamerules.GameRules;
  */
 final class Settings {
     /** Classes holding Carpet rules as static fields marked with a {@code Rule} annotation. */
-    private static final String[] CARPET = {"carpet.CarpetSettings", "carpetextra.CarpetExtraSettings"};
+    private static final String[] CARPET = {"carpet.CarpetSettings", "carpetextra.CarpetExtraSettings", "carpettisaddition.CarpetTISAdditionSettings"};
 
     /** Mod options read through a static {@code get()}: mod id, then class. Only top-level flags and numbers. */
     private static final String[][] OPTIONS = {{"josanism", "com.josanism.config.JosanismConfig"}};

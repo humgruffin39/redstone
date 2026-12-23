@@ -84,7 +84,7 @@ final class Registry {
             JsonArray tags = new JsonArray();
             i.builtInRegistryHolder().tags().map(t -> t.location().toString()).sorted().forEach(tags::add);
             it.add(tags);
-            it.add(dispense(i, stack));
+            it.add(dispense(stack));
             var rem = i.getCraftingRemainder();
             it.add(rem == null ? "" : BuiltInRegistries.ITEM.getKey(rem.item().value()).toString());
             it.add(compost(stack));
@@ -120,6 +120,8 @@ final class Registry {
         o.add("enchantment_providers", enchantmentProviders());
         o.add("villager_trades", registryJson(net.minecraft.core.registries.Registries.VILLAGER_TRADE, net.minecraft.world.item.trading.VillagerTrade.CODEC));
         o.add("trade_sets", registryJson(net.minecraft.core.registries.Registries.TRADE_SET, net.minecraft.world.item.trading.TradeSet.CODEC));
+        o.add("dispense_behaviors", registryJson(net.minecraft.core.registries.Registries.DISPENSE_BEHAVIOR, net.minecraft.core.dispenser.DispenseBehavior.LIST_CODEC));
+        o.add("block_transformers", registryJson(net.minecraft.core.registries.Registries.BLOCK_TRANSFORMER, net.minecraft.core.component.BlockTransformer.DIRECT_CODEC));
         o.add("damage_types", registryJson(net.minecraft.core.registries.Registries.DAMAGE_TYPE, net.minecraft.world.damagesource.DamageType.DIRECT_CODEC));
         o.add("sulfur_cube_archetypes", registryList(net.minecraft.core.registries.Registries.SULFUR_CUBE_ARCHETYPE, net.minecraft.world.entity.SulfurCubeArchetype.DIRECT_CODEC));
         o.add("biomes", biomes());
@@ -186,6 +188,12 @@ final class Registry {
         return out;
     }
 
+    /** Whether Carpet or an addition to it put the method there, for a rule that {@link Settings} tells. */
+    private static boolean ofCarpet(Method m) {
+        var merged = m.getAnnotation(org.spongepowered.asm.mixin.transformer.meta.MixinMerged.class);
+        return merged != null && merged.mixin().startsWith("carpet");
+    }
+
     private static JsonObject block(Block b) {
         JsonObject o = new JsonObject();
         o.addProperty("id", BuiltInRegistries.BLOCK.getKey(b).toString());
@@ -202,6 +210,9 @@ final class Registry {
                 continue;
             }
             for (Method m : c.getDeclaredMethods()) {
+                if (ofCarpet(m)) {
+                    continue;
+                }
                 if (BEHAVIOUR.contains(m.getName()) && seen.add(m.getName())) {
                     overrides.add(m.getName());
                 }
@@ -396,7 +407,7 @@ final class Registry {
         }
         a.add(s.hasAnalogOutputSignal() ? safeInt(() -> s.getAnalogOutputSignal(null, o, Direction.NORTH), -1) : -1);
         FluidState f = s.getFluidState();
-        a.add(f.isEmpty() ? "" : BuiltInRegistries.FLUID.getKey(f.getType()) + ":" + f.getAmount());
+        a.add(f.isEmpty() ? "" : BuiltInRegistries.FLUID.getKey(f.getType()) + ":" + f.getAmount() + (f.isSource() ? ":source" : ""));
         a.add(cover(s));
         a.add(collision(s));
         a.add(lighting(s));
@@ -547,23 +558,34 @@ final class Registry {
         return out;
     }
 
+    /** Every {@code TreeGrower} by the name of the constant that holds it: a grower has none itself. */
+    private static Map<String, net.minecraft.world.level.block.grower.TreeGrower> growers() {
+        Map<String, net.minecraft.world.level.block.grower.TreeGrower> out = new java.util.LinkedHashMap<>();
+        try {
+            for (Field f : net.minecraft.world.level.block.grower.TreeGrower.class.getFields()) {
+                if (Modifier.isStatic(f.getModifiers()) && f.get(null) instanceof net.minecraft.world.level.block.grower.TreeGrower g) {
+                    out.put(f.getName().toLowerCase(java.util.Locale.ROOT), g);
+                }
+            }
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+        return out;
+    }
+
     private static String treeGrowerName(net.minecraft.world.level.block.grower.TreeGrower g) {
-        return net.minecraft.world.level.block.grower.TreeGrower.CODEC.encodeStart(com.mojang.serialization.JsonOps.INSTANCE, g)
-            .result().map(JsonElement::getAsString).orElse("");
+        return growers().entrySet().stream().filter(e -> e.getValue() == g).map(Map.Entry::getKey).findFirst().orElse("");
     }
 
     /**
      * Every {@code TreeGrower} by name: its {@code trees}, {@code megaTrees} and {@code flowerTrees}
      * as {@code [feature, weight]} rows in their order, and {@code shortestTreeType}.
      */
-    @SuppressWarnings("unchecked")
     private static JsonObject treeGrowers() {
         JsonObject out = new JsonObject();
         try {
             Class<?> c = net.minecraft.world.level.block.grower.TreeGrower.class;
-            Field all = c.getDeclaredField("GROWERS");
-            all.setAccessible(true);
-            for (var e : ((Map<String, ?>) all.get(null)).entrySet()) {
+            for (var e : growers().entrySet()) {
                 JsonObject g = new JsonObject();
                 for (String list : List.of("trees", "megaTrees", "flowerTrees")) {
                     Field f = c.getDeclaredField(list);
@@ -926,26 +948,12 @@ final class Registry {
     }
 
     /**
-     * How a dispenser fires the item: the registered behaviour's class (anonymous ones by their
-     * binary name), `equipment` or `sulfur_cube` for the defaults that look at entities, `spawn_egg`,
-     * or empty for the plain throw.
+     * How a dispenser fires the item: the {@code dispense_behavior} element its component names,
+     * such as {@code minecraft:boat}, or empty for an item without the component.
      */
-    private static String dispense(Item i, ItemStack stack) {
-        Object b = net.minecraft.world.level.block.DispenserBlock.DISPENSER_REGISTRY.get(i);
-        if (b != null) {
-            String n = b.getClass().getName();
-            return n.substring(n.lastIndexOf('.') + 1);
-        }
-        if (stack.has(DataComponents.EQUIPPABLE)) {
-            return "equipment";
-        }
-        if (stack.is(net.minecraft.tags.ItemTags.SULFUR_CUBE_SWALLOWABLE)) {
-            return "sulfur_cube";
-        }
-        if (i instanceof net.minecraft.world.item.SpawnEggItem && stack.has(DataComponents.ENTITY_DATA)) {
-            return "spawn_egg";
-        }
-        return "";
+    private static String dispense(ItemStack stack) {
+        var behaviours = stack.get(DataComponents.DISPENSE_BEHAVIOR);
+        return behaviours == null ? "" : behaviours.getRegisteredName();
     }
 
     /** Face masks seen so far, interned: each is 16 rows of 16 bits on the sixteenth grid. */

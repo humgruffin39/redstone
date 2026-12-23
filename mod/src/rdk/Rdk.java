@@ -91,7 +91,7 @@ public final class Rdk {
         }
         boolean met = j.until != null && j.until.getAsBoolean();
         if (met || j.ran >= j.n) {
-            rate.stopSprinting();
+            rate.stopSprinting(server.createCommandSourceStack());
             rate.setFrozen(true);
             job = null;
             JsonObject r = new JsonObject();

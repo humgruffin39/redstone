@@ -13,14 +13,14 @@ import rdk.Causes;
 @Mixin(ServerFunctionManager.class)
 abstract class FunctionsMixin {
     @Inject(method = "execute", at = @At("HEAD"))
-    private void rdk$cause$function(CommandFunction<CommandSourceStack> f, CommandSourceStack source, CallbackInfo ci) {
+    private static void rdk$cause$function(CommandFunction<CommandSourceStack> f, CommandSourceStack source, CallbackInfo ci) {
         if (Causes.on) {
             Causes.command(BlockPos.containing(source.getPosition()), "function " + f.id());
         }
     }
 
     @Inject(method = "execute", at = @At("RETURN"))
-    private void rdk$cause$functionDone(CommandFunction<CommandSourceStack> f, CommandSourceStack source, CallbackInfo ci) {
+    private static void rdk$cause$functionDone(CommandFunction<CommandSourceStack> f, CommandSourceStack source, CallbackInfo ci) {
         if (Causes.on) {
             Causes.commandDone();
         }

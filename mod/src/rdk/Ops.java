@@ -17,8 +17,8 @@ import java.util.function.BooleanSupplier;
 import net.minecraft.SharedConstants;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.commands.Commands;
 import net.minecraft.commands.functions.CommandFunction;
+import net.minecraft.commands.functions.CommandParser;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -505,12 +505,15 @@ final class Ops {
         List<String> lines = new ArrayList<>();
         req.getAsJsonArray("lines").forEach(l -> lines.add(l.getAsString()));
         ServerFunctionManager manager = Rdk.server.getFunctions();
-        CommandFunction<CommandSourceStack> function = CommandFunction.fromLines(
-            id, manager.getDispatcher(), Commands.createCompilationContext(Rdk.server.getFunctionCompilationPermissions()), lines);
         try {
             Field held = ServerFunctionManager.class.getDeclaredField("library");
             held.setAccessible(true);
             ServerFunctionLibrary library = (ServerFunctionLibrary) held.get(manager);
+            Field parsers = ServerFunctionLibrary.class.getDeclaredField("parserProvider");
+            parsers.setAccessible(true);
+            @SuppressWarnings("unchecked")
+            var parser = (CommandParser.Provider<CommandSourceStack>) parsers.get(library);
+            CommandFunction<CommandSourceStack> function = CommandFunction.fromLines(id, parser, lines);
             Map<Identifier, CommandFunction<CommandSourceStack>> functions = new HashMap<>(library.getFunctions());
             functions.put(id, function);
             Field all = ServerFunctionLibrary.class.getDeclaredField("functions");
