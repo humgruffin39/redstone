@@ -799,8 +799,8 @@ impl Sim {
                 let lo = limit.and_then(|l| l.get("min")).map(|v| self.loot_number(v, cx));
                 let hi = limit.and_then(|l| l.get("max")).map(|v| self.loot_number(v, cx));
                 *count = match (lo, hi) {
-                    // `Mth.clamp`: the upper bound holds when the two cross.
-                    (Some(lo), Some(hi)) => (*count).max(lo).min(hi),
+                    // The lower bound holds when the two cross.
+                    (Some(lo), Some(hi)) => (*count).clamp(lo, hi.max(lo)),
                     (Some(lo), None) => (*count).max(lo),
                     (None, Some(hi)) => (*count).min(hi),
                     (None, None) => *count,
@@ -1247,9 +1247,9 @@ impl Sim {
                         let q = a / b;
                         Ok(if (a % b != 0) && ((a < 0) != (b < 0)) { q - 1 } else { q })
                     }
-                    // Java's `%` and `/`, which overflow quietly.
+                    // Java's `%`, which overflows quietly, and `Math.divideExact`.
                     "mod" => Ok(a.wrapping_rem(b)),
-                    _ => Ok(a.wrapping_div(b)),
+                    _ => a.checked_div(b).ok_or(()),
                 }
             }
             "pow" => {
@@ -1874,6 +1874,7 @@ mod tests {
             (json!({"type": "minecraft:sub", "left": 2, "right": 5}), -3),
             (json!({"type": "minecraft:floor_div", "left": -7, "right": 2}), -4),
             (json!({"type": "minecraft:div", "left": -7, "right": 2}), -3),
+            (json!({"type": "minecraft:div", "left": i32::MIN, "right": -1}), 0),
             (json!({"type": "minecraft:floor_mod", "left": -7, "right": 2}), 1),
             (json!({"type": "minecraft:mod", "left": -7, "right": 2}), -1),
             (json!({"type": "minecraft:floor_div", "left": 1, "right": 0}), 0),
@@ -2018,12 +2019,12 @@ mod tests {
         (st, cx.unknown)
     }
 
-    /// `Mth.clamp` is `min(max(value, min), max)`.
+    /// `IntLimit.createLimiter`: `Math.clamp(input, min, Math.max(max, min))`.
     #[test]
-    fn a_count_limit_whose_bounds_cross_gives_the_upper() {
+    fn a_count_limit_whose_bounds_cross_gives_the_lower() {
         let mut sim = new_sim();
         let f = json!({ "type": "minecraft:limit_count", "limit": { "min": 5, "max": 2 } });
-        assert_eq!(modify(&mut sim, f, "minecraft:stone", 9).0.count, 2);
+        assert_eq!(modify(&mut sim, f, "minecraft:stone", 9).0.count, 5);
     }
 
     /// `transmuteCopy(ENCHANTED_BOOK)`: enchanted books do not stack.
