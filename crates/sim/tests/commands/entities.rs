@@ -319,3 +319,21 @@ fn names_come_from_the_items_of_the_type() {
     assert!(run(&mut s, "execute if entity @e[name=\"Primed TNT\"]").is_some());
     assert!(guessed(&s));
 }
+
+/// `ReplaceDisk.apply`: what a mob wears freezes water only while mobs may change blocks.
+#[test]
+fn frost_walker_on_a_mob_needs_mob_griefing() {
+    for (rule, left) in [(true, "frosted_ice[age=0]"), (false, "water[level=0]")] {
+        let mut s = sim();
+        if !rule {
+            ok(&mut s, "gamerule mob_griefing false");
+        }
+        put(&mut s, (5, 0, 5), "stone");
+        ok(&mut s, "fill 6 -1 4 8 0 6 stone");
+        put(&mut s, (7, 0, 5), "water");
+        let boots = "{id:diamond_boots,components:{enchantments:{frost_walker:1}}}";
+        ok(&mut s, &format!("summon zombie 5.5 1 5.5 {{NoAI:1b,OnGround:1b,equipment:{{feet:{boots}}}}}"));
+        s.run(3);
+        assert_eq!(state(&s, (7, 0, 5)), left);
+    }
+}

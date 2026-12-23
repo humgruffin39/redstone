@@ -1211,6 +1211,8 @@ impl Sim {
                     }
                 }
             }
+            // `ReplaceDisk.apply`: a mob needs the rule `mob_griefing`.
+            "minecraft:replace_disk" if self.is_mob(target) && !self.rule_on("mob_griefing", true) => {}
             "minecraft:replace_disk" => {
                 let off = vec3i(e.get("offset"));
                 let center = Pos::new(at.x + off.x, at.y + off.y, at.z + off.z);
