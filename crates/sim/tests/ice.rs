@@ -2,7 +2,7 @@
 //! worked out from the game's Java, not recorded from a running game.
 
 use rdk_core::data::GameData;
-use rdk_core::{BlockState, Dir, Pos};
+use rdk_core::{Area, BlockState, Dir, Pos};
 use rdk_sim::{Rules, Sim};
 use std::sync::{Arc, OnceLock};
 
@@ -246,4 +246,24 @@ fn an_ice_crystal_sits_on_a_face_and_breaks_with_it() {
     set(&mut s, (0, 1, 0), "air");
     assert_eq!(name(&s, (1, 1, 0)), "air");
     assert!(s.place(Pos::new(5, 5, 0), want).is_none(), "nothing behind it");
+}
+
+/// `ReplaceDisk.apply` goes through `BlockPos.betweenClosed`: a row along x, then the next z.
+#[test]
+fn frost_walking_freezes_row_by_row() {
+    let mut s = sim();
+    for x in -4..=4 {
+        for z in -4..=4 {
+            put(&mut s, (x, 1, z), "water[level=0]");
+        }
+    }
+    put(&mut s, (0, 1, 0), "stone");
+    let tag = r#"{id:"minecraft:zombie",NoGravity:0b,equipment:{feet:{id:"minecraft:iron_boots",count:1,components:{"minecraft:enchantments":{"minecraft:frost_walker":1}}}}}"#;
+    s.load_entity(&rdk_core::nbt::from_snbt(tag).unwrap(), Some([0.5, 2.3, 0.5])).unwrap();
+    s.watch(vec![Area::new(Pos::new(-4, 1, -4), Pos::new(4, 1, 4))]);
+    s.run(8);
+    let ice = id(&s, "frosted_ice[age=0]");
+    let froze: Vec<_> = s.take_changes().iter().filter(|c| c.to == ice).map(|c| (c.pos.z, c.pos.x)).collect();
+    assert_eq!(froze.len(), 24, "{froze:?}");
+    assert!(froze.is_sorted(), "{froze:?}");
 }

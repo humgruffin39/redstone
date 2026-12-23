@@ -1217,9 +1217,10 @@ impl Sim {
                 let center = Pos::new(at.x + off.x, at.y + off.y, at.z + off.z);
                 let dist = lv("radius") as i32;
                 let height = lv("height") as i32;
-                for y in center.y..=center.y + (height - 1).min(0) {
-                    for x in center.x - dist..=center.x + dist {
-                        for z in center.z - dist..=center.z + dist {
+                // `BlockPos.betweenClosed`: x runs first, then y.
+                for z in center.z - dist..=center.z + dist {
+                    for y in center.y..=center.y + (height - 1).min(0) {
+                        for x in center.x - dist..=center.x + dist {
                             let p = Pos::new(x, y, z);
                             // `distToCenterSqr(position.x, pos.y + 0.5, position.z) < dist * dist`.
                             let (dx, dz) = (x as f64 + 0.5 - pos[0], z as f64 + 0.5 - pos[2]);
