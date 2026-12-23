@@ -355,18 +355,20 @@ fn a_named_golem_becomes_a_named_statue() {
     }
 }
 
-/// `Parrot.checkFallDamage` does nothing: no fall is counted, where a chicken's is.
+/// `Parrot.checkFallDamage` does nothing: its fall counts, but is not forgotten where it lands, as
+/// a chicken's is.
 #[test]
-fn a_parrot_counts_no_fall() {
-    for (id, counts) in [("parrot", false), ("chicken", true)] {
+fn a_parrot_keeps_its_fall_on_the_ground() {
+    for (id, keeps) in [("parrot", true), ("chicken", false)] {
         let mut s = sim();
-        let m = mob(&mut s, id, [0.5, 40.0, 0.5], false);
-        let top = (0..10).any(|_| {
+        let m = mob(&mut s, id, [0.5, 8.0, 0.5], false);
+        let e = |s: &Sim| s.entities().iter().find(|e| e.uid == m).unwrap().clone();
+        let landed = (0..400).any(|_| {
             s.run(1);
-            s.entities().iter().find(|e| e.uid == m).unwrap().fall_distance > 0.0
+            e(&s).on_ground
         });
-        assert!(s.entities().iter().find(|e| e.uid == m).unwrap().pos[1] < 40.0);
-        assert_eq!(top, counts, "{id}");
+        assert!(landed, "{id}");
+        assert_eq!(e(&s).fall_distance > 1.0, keeps, "{id}");
     }
 }
 

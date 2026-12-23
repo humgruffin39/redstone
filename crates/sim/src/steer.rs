@@ -102,6 +102,9 @@ impl Sim {
             s.known_movement = went;
             s.received_movement = true;
         }
+        // `setOnGroundWithMovement`.
+        self.entities[v].on_ground = on_ground;
+        self.check_support(v, on_ground, went);
         self.client_fall(v, went, on_ground);
         if let (Some(v), Some(p)) = (self.index_of(uid), self.index_of(player)) {
             let at = self.entities[v].pos;

@@ -70,8 +70,8 @@ impl Sim {
         let ctx = self.coll_ctx(i);
         let went = self.entities[i].no_physics
             || (!wrong || !self.no_collision(&old_box, &ctx)) && !self.collides_with_anything_new(i, old_box, at);
-        // `setOnGroundWithMovement`, then `doCheckFallDamage`. A step taken back falls nothing, and
-        // leaves the ground as the server's move found it.
+        // `setOnGroundWithMovement`, then the fall. A step taken back falls nothing, and leaves
+        // the ground as the server's move found it.
         let moved = if went { step } else { [0.0; 3] };
         if went {
             self.set_entity_pos(i, at);
@@ -79,15 +79,11 @@ impl Sim {
             if let Some(wall) = wall {
                 self.entities[i].horizontal_collision = wall;
             }
+            self.check_support(i, on_ground, moved);
         } else {
             self.teleport_back(i, start);
         }
-        self.check_support(i, on_ground, moved);
-        let on = self.on_pos(i, 0.2f32 as f64);
-        let state = self.get(on);
-        if !self.touching_unloaded_chunk(i) {
-            self.check_fall_damage(i, moved[1], state, on);
-        }
+        self.client_fall(i, moved, on_ground);
         let Some(i) = self.index_of(uid).filter(|&i| self.is_living(i)) else { return went };
         if !went {
             return false;

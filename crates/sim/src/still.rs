@@ -94,9 +94,6 @@ impl Sim {
         if !self.entities[i].alive {
             return false;
         }
-        if !self.entities[i].first_tick && self.entities[i].in_lava > 0.0 {
-            self.entities[i].fall_distance *= 0.5;
-        }
         if self.entities[i].pos[1] < (self.min_y() - 64) as f64 {
             self.entities[i].alive = false;
             return false;

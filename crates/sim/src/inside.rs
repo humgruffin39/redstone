@@ -254,31 +254,35 @@ impl Sim {
             }
         }
         let moves = self.entities[i].last_moves.clone();
-        self.effects_for(i, &moves);
+        self.effects_for(i, &moves, true);
     }
 
     /// `Entity.applyEffectsFromBlocksForLastMovements`: an item lying still repeats the moves of
-    /// the last tick it moved.
+    /// the last tick it moved, and so its landing.
     pub(crate) fn apply_effects_along(&mut self, i: usize) {
         let moves = self.entities[i].last_moves.clone();
-        self.effects_for(i, &moves);
+        self.effects_for(i, &moves, true);
     }
 
     /// `Entity.applyEffectsFromBlocks(from, to)`, after a piston push.
     pub(crate) fn apply_effects_between(&mut self, i: usize, from: [f64; 3], to: [f64; 3]) {
-        self.effects_for(i, &[Movement { from, to, asked: None }]);
+        self.effects_for(i, &[Movement { from, to, asked: None }], true);
     }
 
-    /// `Entity.applyEffectsFromBlocks(List)`.
-    fn effects_for(&mut self, i: usize, moves: &[Movement]) {
+    /// `Entity.applyEffectsFromBlocks(List, accumulateFallDistance)`: the block it stands on, the
+    /// blocks it went through, and then the fall, which may end on the first of them.
+    pub(crate) fn effects_for(&mut self, i: usize, moves: &[Movement], falls: bool) {
         // `isAffectedByBlocks`: an entity being pushed out of a block touches nothing.
         if !self.affected_by_blocks(i) {
             return;
         }
+        let under = self.on_pos(i, 0.2f32 as f64);
+        let on = self.get(under);
         if self.entities[i].on_ground {
-            let at = self.on_pos(i, 0.2f32 as f64);
-            self.step_on(i, at);
+            self.step_on(i, on, under);
         }
+        let burnt = self.on_fire(i);
+        let froze = self.is_freezing(i);
         let fire_before = self.entities[i].fire;
         let mut fx = Effects::default();
         let mut visited = HashSet::new();
@@ -303,8 +307,100 @@ impl Sim {
                 self.touch_between(i, m.to, m.to, &mut visited, 1, &mut fx);
             }
         }
-        if self.entities[i].alive {
-            self.apply_effects(i, fx, fire_before);
+        self.run_effects(i, fx);
+        if falls && self.locally_moved(i) {
+            let dy = moves.iter().fold(0.0, |y, m| y + (m.to[1] - m.from[1]));
+            self.update_fall(i, dy, self.entities[i].on_ground, on, under);
+        }
+        // `isInRain`, `clearFire`.
+        if self.is_in_rain(i) {
+            self.entities[i].fire = self.entities[i].fire.min(0);
+        }
+        if burnt && !self.on_fire(i) || froze && !self.is_freezing(i) {
+            self.extinguish_sound(i);
+        }
+        let lit_now = self.entities[i].fire > fire_before;
+        if !self.on_fire(i) && !lit_now {
+            // `getFireImmuneTicks`: a player stands in fire for 20 ticks before it burns.
+            self.entities[i].fire = if self.is_player(i) { -20 } else { 0 };
+        }
+    }
+
+    /// `Entity.onInsideBlock`, `ServerPlayer`'s and `ThrownEnderpearl`'s: what the middle of an
+    /// entity's feet goes through on the leg `from` to `to` may end its fall.
+    fn on_inside_block(&mut self, i: usize, s: StateId, p: Pos, leg: ([f64; 3], [f64; 3]), parts: Option<&[Aabb]>) {
+        if self.stops_fall(s, p, leg, parts) || self.is_player(i) && self.portal_resets_fall(s) {
+            self.entities[i].fall_distance = 0.0;
+        }
+        // A pearl takes its owner's fall away with it through a gateway.
+        if self.p.info(s).id == "minecraft:end_gateway"
+            && matches!(
+                self.entities[i].kind,
+                crate::entity::EntityKind::Thrown { what: crate::projectile::Throwable::EnderPearl, .. }
+            )
+            && let Some(o) = self.projectile_owner(i).filter(|&o| self.is_player(o))
+        {
+            self.entities[o].fall_distance = 0.0;
+        }
+    }
+
+    /// Whether `s` is `#fall_damage_resetting` and its shape, `parts` or the whole block, is met on
+    /// the way.
+    fn stops_fall(&self, s: StateId, p: Pos, (from, to): ([f64; 3], [f64; 3]), parts: Option<&[Aabb]>) -> bool {
+        if !self.p.info(s).has_tag("minecraft:fall_damage_resetting") {
+            return false;
+        }
+        let back = [-p.x as f64, -p.y as f64, -p.z as f64];
+        let own = parts.map(|b| b.iter().map(|b| crate::living::moved_box(b, back)).collect::<Vec<_>>());
+        crate::entity::shape_clip(own.as_deref().unwrap_or(&[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]), p, from, to)
+    }
+
+    /// `ServerPlayer.fallDamageResettingHack`: a player's client moves it at once, so what ends its
+    /// fall is looked for along the step `went`, before the step adds to the fall.
+    pub(crate) fn reset_fall_on_the_way(&mut self, i: usize, went: [f64; 3]) {
+        let to = self.entities[i].pos;
+        let from = [to[0] - went[0], to[1] - went[1], to[2] - went[2]];
+        for (p, _) in blocks_between(from, to, &self.entities[i].aabb()) {
+            let s = self.get(p);
+            if self.portal_resets_fall(s) || self.stops_fall(s, p, (from, to), None) {
+                self.entities[i].fall_distance = 0.0;
+            }
+            if self.fluid(s).is_some_and(|f| f.kind == crate::fluids::FluidKind::Water)
+                && self.sweeps_into(i, from, to, &self.fluid_box(p))
+            {
+                self.entities[i].touched_water = true;
+            }
+        }
+    }
+
+    /// `FluidState.getAABB` in the world.
+    fn fluid_box(&self, p: Pos) -> Aabb {
+        let (x, y, z) = (p.x as f64, p.y as f64, p.z as f64);
+        [x, y, z, x + 1.0, y + self.fluid_height(p) as f64, z + 1.0]
+    }
+
+    /// `Entity.isFreezing`.
+    fn is_freezing(&self, i: usize) -> bool {
+        self.is_living(i) && self.living(i).ticks_frozen > 0
+    }
+
+    /// `Entity.playEntityOnFireExtinguishedSound`, at most once in 20 ticks of `baseTick`; a
+    /// `Fireball`, small or large, plays none.
+    pub(crate) fn extinguish_sound(&mut self, i: usize) {
+        use crate::entity::EntityKind;
+        let e = &mut self.entities[i];
+        if matches!(e.kind, EntityKind::SmallFireball { .. } | EntityKind::LargeFireball { .. }) || e.extinguish_cooldown > 0 {
+            return;
+        }
+        e.extinguish_cooldown = 20;
+        let silent = match &e.kind {
+            EntityKind::Living(l) => l.silent,
+            _ => e.silent,
+        };
+        if !silent {
+            // RANDOM: 1.6F + (this.random.nextFloat() - this.random.nextFloat()) * 0.4F for the pitch.
+            e.random.next_float();
+            e.random.next_float();
         }
     }
 
@@ -358,21 +454,16 @@ impl Sim {
                 continue;
             }
             // `getEntityInsideCollisionShape`: the whole cell, but for the blocks that narrow it.
-            let inside_block = match self.inside_shape(i, s, p) {
-                None => true,
-                Some(parts) => self.sweeps_into_any(i, from, to, &parts),
-            };
-            let fluid = self.fluid(s).map(|f| {
-                let h = self.fluid_height(p) as f64;
-                let (x, y, z) = (p.x as f64, p.y as f64, p.z as f64);
-                (f, [x, y, z, x + 1.0, y + h, z + 1.0])
-            });
+            let shape = self.inside_shape(i, s, p);
+            let inside_block = shape.as_ref().is_none_or(|parts| self.sweeps_into_any(i, from, to, parts));
+            let fluid = self.fluid(s).map(|f| (f, self.fluid_box(p)));
             let in_fluid = fluid.is_some_and(|(_, b)| self.sweeps_into(i, from, to, &b));
             if (inside_block || in_fluid) && visited.insert(p) {
                 if inside_block {
                     fx.advance(step);
                     let precise = moved_far || meets_block(&target, p);
                     self.entity_inside(i, s, p, precise, fx);
+                    self.on_inside_block(i, s, p, (from, to), shape.as_deref());
                 }
                 if in_fluid && let Some((f, _)) = fluid {
                     fx.advance(step);
@@ -381,6 +472,7 @@ impl Sim {
                         fx.apply(Effect::LavaIgnite);
                         fx.run_after(Effect::LavaIgnite, Act::LavaHurt);
                     } else {
+                        self.entities[i].touched_water = true;
                         fx.apply(Effect::Extinguish);
                     }
                 }
@@ -473,8 +565,7 @@ impl Sim {
     }
 
     /// `Block.stepOn` for the block under an entity on the ground.
-    fn step_on(&mut self, i: usize, at: Pos) {
-        let s = self.get(at);
+    fn step_on(&mut self, i: usize, s: StateId, at: Pos) {
         let info = self.p.info(s);
         let careful = self.is_stepping_carefully(i);
         if info.is_a("SlimeBlock") {

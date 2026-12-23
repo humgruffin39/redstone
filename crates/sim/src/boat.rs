@@ -216,9 +216,6 @@ impl Sim {
         if self.entities[i].is_gone() {
             return;
         }
-        if !self.entities[i].first_tick && self.entities[i].in_lava > 0.0 {
-            self.entities[i].fall_distance *= 0.5;
-        }
         // `checkBelowWorld`.
         if self.entities[i].pos[1] < (self.min_y() - 64) as f64 {
             self.entities[i].alive = false;
@@ -237,12 +234,11 @@ impl Sim {
             self.float_boat(i);
             self.entity_move(i, self.entities[i].vel);
         }
-        for _ in 0..2 {
-            if self.entities[i].is_gone() {
-                return;
-            }
-            self.apply_block_effects(i);
-        }
+        self.apply_block_effects(i);
+        // Again for the whole way, which adds nothing to its fall.
+        let e = &self.entities[i];
+        let way = crate::inside::Movement { from: e.old_pos, to: e.pos, asked: None };
+        self.effects_for(i, &[way], false);
         if self.entities[i].is_gone() {
             return;
         }
@@ -458,15 +454,10 @@ impl Sim {
 
     /// `AbstractBoat.checkFallDamage`: a boat keeps its last vertical speed and never takes fall
     /// damage nor tells the block it landed on.
-    pub(crate) fn boat_fall(&mut self, i: usize, dy: f64) {
+    pub(crate) fn boat_fall(&mut self, i: usize, on_ground: bool) {
         self.boat_mut_at(i).last_yd = self.entities[i].vel[1];
-        if self.entities[i].vehicle.is_some() {
-            return;
-        }
-        if self.entities[i].on_ground {
+        if self.entities[i].vehicle.is_none() && on_ground {
             self.entities[i].fall_distance = 0.0;
-        } else if self.water_here(self.entities[i].block_pos().below()).is_none() && dy < 0.0 {
-            self.entities[i].fall_distance -= dy as f32 as f64;
         }
     }
 

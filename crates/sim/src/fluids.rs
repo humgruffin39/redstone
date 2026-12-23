@@ -14,6 +14,16 @@ pub enum FluidKind {
     Lava,
 }
 
+impl FluidKind {
+    /// `Fluid.getFallDistanceMultiplier`, from `Fluids`.
+    pub(crate) fn fall_distance_multiplier(self) -> f32 {
+        match self {
+            FluidKind::Water => 0.0,
+            FluidKind::Lava => 0.5,
+        }
+    }
+}
+
 /// A fluid state: its kind, whether it is a source, its amount (1-8) and whether it is falling.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Fluid {

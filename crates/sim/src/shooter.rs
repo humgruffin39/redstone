@@ -250,12 +250,9 @@ impl Sim {
                     let src = DamageSource { kind: "minecraft:indirect_magic", direct: Some(self.entities[i].uid), causing: owner, at: None };
                     self.hurt_with(k, &src, 1.0);
                 }
-                if self.entities[k].fire > 0 && self.entity_is_alive(k) {
-                    // `extinguishFire`: the sound's pitch draws from the entity's generator.
-                    // RANDOM: 1.6F + (this.random.nextFloat() - this.random.nextFloat()) * 0.4F.
-                    let r = &mut self.entities[k].random;
-                    r.next_float();
-                    r.next_float();
+                if self.on_fire(k) && self.entity_is_alive(k) {
+                    // `extinguishFire`.
+                    self.extinguish_sound(k);
                     let f = &mut self.entities[k].fire;
                     *f = (*f).min(0);
                 }

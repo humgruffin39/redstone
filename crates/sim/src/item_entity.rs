@@ -88,9 +88,6 @@ impl Sim {
         self.handle_portal(i);
         self.fluid_interaction(i);
         self.burn_tick(i);
-        if !self.entities[i].first_tick && self.entities[i].in_lava > 0.0 {
-            self.entities[i].fall_distance *= 0.5;
-        }
         // `checkBelowWorld`.
         if self.entities[i].pos[1] < (self.min_y() - 64) as f64 {
             self.entities[i].alive = false;

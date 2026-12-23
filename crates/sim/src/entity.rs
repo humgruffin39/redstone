@@ -137,6 +137,11 @@ pub struct Entity {
     pub(crate) first_tick: bool,
     /// `wasTouchingWater`: whether the last fluid update found it in water.
     pub(crate) was_touching_water: bool,
+    /// `touchedWhileMoving` of the water tracker: whether it went through water since the last
+    /// fluid update. What never has one, as a falling block, keeps it for good.
+    pub(crate) touched_water: bool,
+    /// `extinguishSoundCooldown`.
+    pub(crate) extinguish_cooldown: i32,
     /// Whether the last fluid update found its eyes in water (`isEyeInFluid(FluidTags.WATER)`).
     pub(crate) eye_in_water: bool,
     /// The same for lava (`isEyeInFluid(FluidTags.LAVA)`).
@@ -487,7 +492,6 @@ impl CollCtx {
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum ClipBlock {
     Collider,
-    FallDamageResetting,
     /// `VISUAL`: `getVisualShape`.
     Visual,
 }
@@ -496,7 +500,6 @@ pub(crate) enum ClipBlock {
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum ClipFluid {
     SourceOnly,
-    Water,
     /// `ClipContext.Fluid.NONE`.
     None,
 }
@@ -650,6 +653,8 @@ impl Sim {
             on_ground_no_blocks: false,
             first_tick: true,
             was_touching_water: false,
+            touched_water: false,
+            extinguish_cooldown: 0,
             eye_in_water: false,
             eye_in_lava: false,
             in_water: 0.0,
@@ -1037,8 +1042,6 @@ impl Sim {
         let s = self.get(p);
         let boxes = match block {
             ClipBlock::Collider => self.collision_boxes(s, p, ctx),
-            ClipBlock::FallDamageResetting if self.resets_fall(s, ctx) => vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]],
-            ClipBlock::FallDamageResetting => Vec::new(),
             ClipBlock::Visual => self.visual_boxes(s, p, ctx),
         };
         if shape_clip(&boxes, p, from, to) {
@@ -1046,7 +1049,6 @@ impl Sim {
         }
         let picked = match (fluid, self.fluid(s)) {
             (ClipFluid::SourceOnly, Some(f)) => f.source,
-            (ClipFluid::Water, Some(f)) => f.kind == crate::fluids::FluidKind::Water,
             _ => false,
         };
         // `FlowingFluid.getShape` caches each fluid state's box at the height it had wherever it
@@ -1054,19 +1056,13 @@ impl Sim {
         picked && shape_clip(&[[0.0, 0.0, 0.0, 1.0, self.fluid_height(p) as f64, 1.0]], p, from, to)
     }
 
-    /// `ClipContext.Block.FALLDAMAGE_RESETTING`: the tag, and for a player the portals that take
-    /// it away at once.
-    fn resets_fall(&self, s: StateId, ctx: &CollCtx) -> bool {
-        let info = self.p.info(s);
-        info.has_tag("minecraft:fall_damage_resetting")
-            || ctx.who.is_some_and(|i| self.is_player(i))
-                && match info.id.as_str() {
-                    "minecraft:end_gateway" | "minecraft:end_portal" => true,
-                    "minecraft:nether_portal" => {
-                        self.game_rule("players_nether_portal_default_delay") == Some("0")
-                    },
-                    _ => false,
-                }
+    /// `ServerPlayer.isFallDamageResettingPortal`: the portals that take a player away at once.
+    pub(crate) fn portal_resets_fall(&self, s: StateId) -> bool {
+        match self.p.info(s).id.as_str() {
+            "minecraft:end_gateway" | "minecraft:end_portal" => true,
+            "minecraft:nether_portal" => self.game_rule("players_nether_portal_default_delay") == Some("0"),
+            _ => false,
+        }
     }
 
     /// `Entity.collide` for an entity that does not step up: the movement it can make.
@@ -1225,16 +1221,6 @@ impl Sim {
         let movement = self.collide_entity(i, delta);
         let len = len_sqr(movement);
         if len > EPS || len_sqr(delta) - len < EPS {
-            if self.entities[i].fall_distance != 0.0 && len >= 1.0 {
-                let reach = len.sqrt().min(8.0);
-                let n = normalize(movement);
-                let from = self.entities[i].pos;
-                let to = [from[0] + n[0] * reach, from[1] + n[1] * reach, from[2] + n[2] * reach];
-                let ctx = self.coll_ctx(i);
-                if self.clip(from, to, ClipBlock::FallDamageResetting, ClipFluid::Water, &ctx).is_some() {
-                    self.entities[i].fall_distance = 0.0;
-                }
-            }
             let p = self.entities[i].pos;
             let to = [p[0] + movement[0], p[1] + movement[1], p[2] + movement[2]];
             self.record_move(i, crate::inside::Movement { from: p, to, asked: Some(delta) });
@@ -1245,11 +1231,9 @@ impl Sim {
         let (x_hit, z_hit) = (!equal(0), !equal(2));
         let moved_vertically = delta[1].abs() > 0.0;
         self.entities[i].horizontal_collision = x_hit || z_hit;
-        // `isLocalInstanceAuthoritative`: the server is the authority for every entity but a
-        // player and what one steers, so this runs even when the move was flat: a sideways push lifts an item
-        // off the ground for that tick.
-        let steered = self.is_player(i) || self.controlling_player(i).is_some();
-        if moved_vertically || !steered {
+        // This runs even when the move was flat: a sideways push lifts an item off the ground for
+        // that tick.
+        if moved_vertically || self.locally_moved(i) {
             let vertical = delta[1] != movement[1];
             let below = vertical && delta[1] < 0.0;
             self.entities[i].vertical_collision = vertical;
@@ -1258,12 +1242,6 @@ impl Sim {
         }
         let effect_pos = self.on_pos(i, 0.2f32 as f64);
         let effect = self.get(effect_pos);
-        if !steered {
-            self.check_fall_damage(i, movement[1], effect, effect_pos);
-        }
-        if !self.entities[i].alive {
-            return;
-        }
         if self.can_simulate_movement(i)
             && (moved_vertically && self.entities[i].vertical_collision || self.entities[i].horizontal_collision)
         {
@@ -1279,15 +1257,41 @@ impl Sim {
         v[2] *= speed;
     }
 
-    /// `setOnGroundWithMovement` and `doCheckFallDamage` as `handleMoveVehicle` runs them: the
-    /// client says whether the entity it moved by `went` stands on the ground.
+    /// `Entity.isLocalInstanceAuthoritative`: the server is the authority for every entity but a
+    /// player and what one steers.
+    pub(crate) fn locally_moved(&self, i: usize) -> bool {
+        !self.is_player(i) && self.controlling_player(i).is_none()
+    }
+
+    /// `updateFallDistanceAndCheckFallDamageForClientControlledEntity`, for a player and what it
+    /// steers: the client says whether the entity it moved by `went` stands on the ground.
     pub(crate) fn client_fall(&mut self, i: usize, went: [f64; 3], on_ground: bool) {
-        self.entities[i].on_ground = on_ground;
-        self.check_support(i, on_ground, went);
-        let at = self.on_pos(i, 0.2f32 as f64);
-        if !self.touching_unloaded_chunk(i) {
-            self.check_fall_damage(i, went[1], self.get(at), at);
+        if self.is_player(i) && went[1] < 0.0 {
+            self.reset_fall_on_the_way(i, went);
         }
+        if !self.touching_unloaded_chunk(i) {
+            self.check_support(i, on_ground, went);
+            let at = self.on_pos(i, 0.2f32 as f64);
+            self.update_fall(i, went[1], on_ground, self.get(at), at);
+        }
+    }
+
+    /// `Entity.updateFallDistanceAndCheckFallDamage`: a move down by `dy` adds to the fall, which
+    /// the fluids it is in, or water it went through, then hold back.
+    pub(crate) fn update_fall(&mut self, i: usize, dy: f64, on_ground: bool, on: StateId, at: Pos) {
+        let e = &mut self.entities[i];
+        if dy < 0.0 {
+            e.fall_distance -= dy;
+        }
+        // `EntityFluidInteraction.getFallDistanceMultiplier`.
+        let mut hold = 1.0f32;
+        if e.touched_water || e.in_water > 0.0 {
+            hold = crate::fluids::FluidKind::Water.fall_distance_multiplier();
+        } else if e.in_lava > 0.0 {
+            hold = crate::fluids::FluidKind::Lava.fall_distance_multiplier();
+        }
+        e.fall_distance *= hold as f64;
+        self.check_fall_damage(i, on_ground, on, at);
     }
 
     /// `Entity.touchingUnloadedChunk`.
@@ -1308,10 +1312,10 @@ impl Sim {
         }
     }
 
-    /// `Entity.checkFallDamage`: falling adds up until the entity lands on `on`, which then
-    /// feels the fall.
-    pub(crate) fn check_fall_damage(&mut self, i: usize, dy: f64, on: StateId, at: Pos) {
-        // A mob type that overrides `checkFallDamage` with nothing (ghasts) never falls; a
+    /// `Entity.checkFallDamage`: an entity that lands on `on` ends its fall, which the block then
+    /// feels.
+    fn check_fall_damage(&mut self, i: usize, on_ground: bool, on: StateId, at: Pos) {
+        // A mob type that overrides `checkFallDamage` with nothing (ghasts) never lands; a
         // strider in lava forgets its fall.
         if self.is_mob(i) {
             let kind = self.mob_kind(i);
@@ -1320,36 +1324,25 @@ impl Sim {
             }
         }
         if let EntityKind::Boat(_) = self.entities[i].kind {
-            self.boat_fall(i, dy);
+            self.boat_fall(i, on_ground);
             return;
         }
         let living = self.is_living(i);
-        if living {
-            // `LivingEntity.checkFallDamage`: the fluids again unless in water, and the boots'
-            // enchantments where it lands; the landing dust draws nothing.
-            if !self.is_in_water(i) {
-                self.fluid_interaction(i);
-            }
-            if self.entities[i].on_ground && self.entities[i].fall_distance > 0.0 {
-                self.location_changed(i);
-            }
+        // `LivingEntity.checkFallDamage`: the boots' enchantments where it lands; the landing dust
+        // draws nothing.
+        if living && on_ground && self.entities[i].fall_distance > 0.0 {
+            self.location_changed(i);
         }
-        if !self.is_in_water(i) && dy < 0.0 {
-            self.entities[i].fall_distance -= dy as f32 as f64;
-        }
-        if self.entities[i].on_ground {
+        if on_ground {
             let fall = self.entities[i].fall_distance;
             if fall > 0.0 {
                 self.fall_on(i, on, at, fall);
-                if !self.entities[i].alive {
-                    return;
-                }
                 let state = self.entities[i].support.map_or(on, |p| self.get(p));
                 self.entity_event(i, GameEvent::HitGround, Some(state));
             }
             self.entities[i].fall_distance = 0.0;
         }
-        if living && self.entities[i].on_ground {
+        if living && on_ground {
             self.living_mut(i).last_climbable = None;
         }
     }
@@ -1376,9 +1369,6 @@ impl Sim {
         }
         if self.p.info(on).id == "minecraft:turtle_egg" && !self.entity_is_class(i, "Zombie") {
             self.destroy_egg(i, on, at, 3);
-            if !self.entities[i].alive {
-                return;
-            }
         }
         let info = self.p.info(on);
         let fall_src = DamageSource::of("minecraft:fall");
@@ -1542,6 +1532,7 @@ impl Sim {
     /// `Entity.updateFluidInteraction`: how deep it stands in water and lava, and the push of
     /// their currents.
     pub(crate) fn fluid_interaction(&mut self, i: usize) {
+        self.entities[i].touched_water = false;
         let b = self.entities[i].aabb();
         let mut bx = [b[0] + 0.001, b[1] + 0.001, b[2] + 0.001, b[3] - 0.001, b[4] - 0.001, b[5] - 0.001];
         // `getFluidInteractionBox`: a boat not under water keeps its riders dry below its rim
@@ -1617,9 +1608,6 @@ impl Sim {
         self.entities[i].in_lava = height[1];
         self.entities[i].eye_in_water = eye_in[0];
         self.entities[i].eye_in_lava = eye_in[1];
-        if count[0] > 0 {
-            self.entities[i].fall_distance = 0.0;
-        }
         let in_water = height[0] > 0.0;
         // `doWaterSplashEffect` of an experience orb or a spectator does nothing.
         let splashes = !matches!(self.entities[i].kind, EntityKind::ExperienceOrb { .. }) && !self.is_spectator(i);

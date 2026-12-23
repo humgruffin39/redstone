@@ -237,7 +237,7 @@ impl Sim {
         }
         let vel = self.entities[i].vel;
         self.entity_move(i, vel);
-        self.projectile_effects(i);
+        self.apply_block_effects(i);
         self.update_rotation(i);
         let e = &mut self.entities[i];
         if matches!(&e.kind, EntityKind::FishingBobber(h) if h.state == State::Flying) && (e.on_ground || e.horizontal_collision) {

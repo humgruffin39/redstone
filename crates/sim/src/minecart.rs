@@ -578,7 +578,7 @@ impl Sim {
         }
         // `updateFluidInteraction`, which splashes on entering water.
         self.fluid_interaction(i);
-        if !self.entities[i].first_tick && self.entities[i].in_lava > 0.0 {
+        if self.entities[i].in_lava > 0.0 {
             // `lavaIgnite`: a minecart never burns down, as it never runs `baseTick`.
             let e = &mut self.entities[i];
             e.fire = e.fire.max(300);
@@ -713,8 +713,13 @@ impl Sim {
         if self.rules.minecart_improvements {
             self.new_minecart_move(i, delta, piston);
         } else {
+            let old = self.entities[i].pos;
             self.entity_move_by(i, delta, piston);
             self.minecart_moved(i);
+            // The blocks it stands on have felt the fall up to this move already.
+            let at = self.on_pos(i, 0.2f32 as f64);
+            let e = &self.entities[i];
+            self.update_fall(i, e.pos[1] - old[1], e.on_ground, self.get(at), at);
         }
     }
 

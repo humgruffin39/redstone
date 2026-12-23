@@ -368,7 +368,7 @@ impl Sim {
         let movement = self.entities[i].vel;
         let p = self.entities[i].pos;
         self.set_entity_pos(i, [p[0] + movement[0], p[1] + movement[1], p[2] + movement[2]]);
-        self.projectile_effects(i);
+        self.apply_block_effects(i);
         if self.inside_portal_this_tick(i) {
             self.handle_portal(i);
         }

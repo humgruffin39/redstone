@@ -668,36 +668,6 @@ impl Sim {
                 || matches!(&e.kind, EntityKind::Living(l) if l.id == "minecraft:vex"))
     }
 
-    /// `Entity.applyEffectsFromBlocks()` for a projectile, with the extinguishing sound's draws.
-    pub(crate) fn projectile_effects(&mut self, i: usize) {
-        let (affected, was) = (self.affected_by_blocks(i), self.on_fire(i));
-        self.apply_block_effects(i);
-        if affected {
-            self.extinguished(i, was);
-        }
-    }
-
-    /// `Entity.applyEffectsFromBlocks(from, to)` for a projectile.
-    fn projectile_effects_between(&mut self, i: usize, from: [f64; 3], to: [f64; 3]) {
-        let (affected, was) = (self.affected_by_blocks(i), self.on_fire(i));
-        self.apply_effects_between(i, from, to);
-        if affected {
-            self.extinguished(i, was);
-        }
-    }
-
-    /// `playEntityOnFireExtinguishedSound`, when the blocks put a burning projectile out; a
-    /// `Fireball`, small or large, plays none.
-    fn extinguished(&mut self, i: usize, was: bool) {
-        let fireball = matches!(self.entities[i].kind, EntityKind::SmallFireball { .. } | EntityKind::LargeFireball { .. });
-        if was && !self.on_fire(i) && !fireball {
-            let r = &mut self.entities[i].random;
-            // RANDOM: 1.6F + (this.random.nextFloat() - this.random.nextFloat()) * 0.4F for the pitch.
-            r.next_float();
-            r.next_float();
-        }
-    }
-
     fn in_ground(&self, i: usize) -> bool {
         matches!(self.entities[i].kind, EntityKind::Arrow { in_ground: true, .. })
     }
@@ -769,7 +739,7 @@ impl Sim {
                 *in_ground_time += 1;
             }
             if self.entities[i].alive {
-                self.projectile_effects(i);
+                self.apply_block_effects(i);
             }
         } else {
             if let EntityKind::Arrow { in_ground_time, .. } = &mut self.entities[i].kind {
@@ -793,7 +763,7 @@ impl Sim {
                 self.arrow_step(i, hit);
             } else {
                 self.set_entity_pos(i, add(origin, movement));
-                self.projectile_effects(i);
+                self.apply_block_effects(i);
             }
             if !self.is_in_water(i) {
                 self.entities[i].vel = scale(self.entities[i].vel, 0.99f32 as f64);
@@ -914,7 +884,7 @@ impl Sim {
             });
             let next = hits.first().map_or(block.loc, |h| h.1);
             self.set_entity_pos(i, next);
-            self.projectile_effects_between(i, initial, next);
+            self.apply_effects_between(i, initial, next);
             if self.inside_portal_this_tick(i) {
                 self.handle_portal(i);
             }
@@ -996,7 +966,7 @@ impl Sim {
         let to = if hit.miss() { add(self.entities[i].pos, self.entities[i].vel) } else { hit.loc() };
         self.set_entity_pos(i, to);
         self.update_rotation(i);
-        self.projectile_effects(i);
+        self.apply_block_effects(i);
         self.projectile_base_tick(i);
         if !hit.miss() && self.entities[i].alive {
             self.hit_target_or_deflect(i, hit);
@@ -1041,7 +1011,7 @@ impl Sim {
         let to = if hit.miss() { add(self.entities[i].pos, self.entities[i].vel) } else { hit.loc() };
         self.rotate_towards_movement(i, 0.2);
         self.set_entity_pos(i, to);
-        self.projectile_effects(i);
+        self.apply_block_effects(i);
         self.projectile_base_tick(i);
         if burns {
             // `shouldBurn`: `igniteForSeconds(1.0F)`.
@@ -1072,7 +1042,7 @@ impl Sim {
         let hit = self.hit_on_move_vector(i);
         if attached.is_none() {
             self.entity_move(i, movement);
-            self.projectile_effects(i);
+            self.apply_block_effects(i);
             self.entities[i].vel = movement;
         }
         if !self.entities[i].no_physics && self.entities[i].alive && !hit.miss() {

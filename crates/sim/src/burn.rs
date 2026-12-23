@@ -324,8 +324,10 @@ impl Sim {
         (self.entities[i].invulnerable || self.entities[i].invulnerable_time > 0) && !src.is("minecraft:bypasses_invulnerability") && !self.creative(by)
     }
 
-    /// The burning part of `Entity.baseTick`.
+    /// The burning part of `Entity.baseTick`, and `extinguishSoundCooldown`, which only it counts
+    /// down.
     pub(crate) fn burn_tick(&mut self, i: usize) {
+        self.entities[i].extinguish_cooldown -= 1;
         if self.entities[i].fire <= 0 {
             return;
         }
@@ -333,25 +335,11 @@ impl Sim {
             self.entities[i].fire = self.entities[i].fire.min(0);
             return;
         }
-        let in_lava = !self.entities[i].first_tick && self.entities[i].in_lava > 0.0;
+        let in_lava = self.entities[i].in_lava > 0.0;
         if self.entities[i].fire % 20 == 0 && !in_lava {
             self.hurt(i, "minecraft:on_fire", 1.0);
         }
         self.entities[i].fire -= 1;
-    }
-
-    /// `StepBasedCollector.applyAndClear` and the fire bookkeeping after it: rain puts the
-    /// entity out (`isInRain`, `clearFire`).
-    pub(crate) fn apply_effects(&mut self, i: usize, fx: Effects, fire_before: i32) {
-        self.run_effects(i, fx);
-        if self.is_in_rain(i) {
-            self.entities[i].fire = self.entities[i].fire.min(0);
-        }
-        let lit_now = self.entities[i].fire > fire_before;
-        if !self.on_fire(i) && !lit_now {
-            // `getFireImmuneTicks`: a player stands in fire for 20 ticks before it burns.
-            self.entities[i].fire = if self.is_player(i) { -20 } else { 0 };
-        }
     }
 
     /// `StepBasedCollector.applyAndClear`.
