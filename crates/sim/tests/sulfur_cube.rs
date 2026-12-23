@@ -560,19 +560,27 @@ fn a_cold_cube_freezes_the_water_round_it() {
     }
 }
 
-/// `equipItem` and `readyForShearing`: a primed cube swallows nothing and gives nothing up.
+/// `equipItem` and `readyForShearing`: a primed cube swallows nothing from a dispenser and gives
+/// shears nothing.
 #[test]
 fn a_primed_cube_keeps_its_block() {
-    let mut t = T::new();
-    let c = t.cube([0.5, 1.0, 0.5], "minecraft:tnt");
-    let p = t.player([2.5, 1.0, 0.5], Some(stack("minecraft:flint_and_steel")));
-    assert!(t.sim.interact_mob(c, p, Slot::MainHand));
-    assert!(t.state(c).fuse > 0);
-    for item in ["minecraft:stone", "minecraft:shears"] {
-        t.sim.living_by_id_mut(p).unwrap().equipment[0] = Some(stack(item));
-        t.sim.interact_mob(c, p, Slot::MainHand);
-        let body = t.sim.living_by_id(c).unwrap().item(Slot::Body).map(|s| s.item.clone());
-        assert_eq!(body.as_deref(), Some("minecraft:tnt"), "{item}");
+    for primed in [false, true] {
+        let mut t = T::new();
+        let c = t.cube([0.5, 1.0, 0.5], "minecraft:tnt");
+        let body = |t: &T| t.sim.living_by_id(c).unwrap().item(Slot::Body).map(|s| s.item.clone());
+        if primed {
+            let p = t.player([2.5, 1.0, 0.5], Some(stack("minecraft:flint_and_steel")));
+            assert!(t.sim.interact_mob(c, p, Slot::MainHand));
+            assert!(t.state(c).fuse > 0);
+        }
+        t.put((1, 1, 0), "dispenser[facing=west,triggered=false]");
+        let held = rdk_core::nbt::from_snbt("{Items:[{Slot:0b,id:\"minecraft:stone\",count:1}]}").unwrap();
+        t.sim.load_block_entity(Pos::new(1, 1, 0), held);
+        let power = t.sim.data().id_of(&BlockState::parse("redstone_block").unwrap()).unwrap();
+        t.sim.set(Pos::new(1, 2, 0), power);
+        t.sim.run(6);
+        assert_eq!(body(&t).as_deref(), Some(if primed { "minecraft:tnt" } else { "minecraft:stone" }));
+        assert_eq!(t.sim.shear_mob(c, None, None), !primed);
+        assert_eq!(body(&t).is_some(), primed);
     }
-    assert!(t.hand(p).unwrap().components.is_none());
 }
