@@ -180,7 +180,9 @@ impl Sim {
         let (w, h) = self.entities[i].size();
         let (w, h) = (w as f64, h as f64);
         let b = [at[0] - w / 2.0, at[1], at[2] - w / 2.0, at[0] + w / 2.0, at[1] + h, at[2] + w / 2.0];
-        if !self.no_collision(&b, &crate::projectile::empty_ctx()) || self.contains_any_liquid(&b) {
+        // `noCollision(x, z, aabb)`: the world border counts from where it goes.
+        let free = self.no_collision(&b, &crate::projectile::empty_ctx()) && self.no_border_collision(Some(at), &b);
+        if !free || self.contains_any_liquid(&b) {
             return false;
         }
         // `findBlocksIn(aabb).filterState(isInvalidPosition).anyMatched()`.

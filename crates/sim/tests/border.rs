@@ -235,3 +235,20 @@ fn a_rider_gets_off_inside_the_border() {
     t.sim.stop_riding(m);
     assert_eq!(t.pos(m), [3.5, 1.0, 1.5]);
 }
+
+/// `Level.noCollision(x, z, aabb)`: a random teleport counts the border from where it goes, and
+/// finds no room at the edge that `clampVec3ToBound` puts it on.
+#[test]
+fn chorus_fruit_takes_nobody_into_the_border() {
+    let mut t = T::new(4.0);
+    t.floor(0, "stone");
+    let m = t.sim.summon_living("mannequin", [0.5, 1.0, 0.5], &LivingOptions::default()).unwrap();
+    let mut moved = 0;
+    for _ in 0..100 {
+        let i = t.sim.entities().iter().position(|e| e.uid == m).unwrap();
+        moved += t.sim.eat_chorus_fruit(i) as i32;
+        let at = t.pos(m);
+        assert!(at[0].abs() <= 1.7 && at[2].abs() <= 1.7, "{at:?}");
+    }
+    assert!(moved > 0);
+}
