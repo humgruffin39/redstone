@@ -199,6 +199,12 @@ fn worldborder_sets_its_size_centre_and_limits() {
     let far = "commands.worldborder.set.failed.far: 29999984";
     assert_eq!(run(&mut s, "worldborder center 30000000 0"), failed(far));
     assert_eq!(syntax(&mut s, "worldborder center 5"), "argument.pos2d.incomplete");
+    // `LocalCoordinates.XZ`: left and forwards, whatever the pitch.
+    ok(&mut s, "execute positioned 10.0 1 20.0 rotated 0 60 run worldborder center ^1 ^2");
+    assert_eq!(s.world_border().center(), (11.0, 22.0));
+    assert_eq!(syntax(&mut s, "worldborder center ^1"), "argument.pos2d.incomplete");
+    assert_eq!(syntax(&mut s, "worldborder center ^1 2"), "argument.pos.mixed");
+    assert_eq!(syntax(&mut s, "worldborder center 1 ^2"), "argument.pos.mixed");
 
     assert_eq!(result(&mut s, "worldborder damage amount 1.9"), 1);
     assert_eq!(run(&mut s, "worldborder damage buffer 5"), failed("commands.worldborder.damage.buffer.failed"));

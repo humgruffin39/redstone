@@ -179,11 +179,13 @@ impl Coordinate {
     }
 }
 
-/// `WorldCoordinates` and `LocalCoordinates` (left, up, forwards).
+/// `WorldCoordinates`, `LocalCoordinates.XYZ` (left, up, forwards) and `LocalCoordinates.XZ` (left,
+/// forwards).
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Coordinates {
     World([Coordinate; 3]),
     Local([f64; 3]),
+    LocalFlat([f64; 2]),
 }
 
 impl Coordinates {
@@ -191,6 +193,13 @@ impl Coordinates {
         let [left, up, forwards] = match *self {
             Coordinates::World(c) => return std::array::from_fn(|k| c[k].get(source.pos[k])),
             Coordinates::Local(l) => l,
+            // `LocalCoordinates.XZ.apply`: by the yaw alone.
+            Coordinates::LocalFlat([left, forwards]) => {
+                let from = source.anchored(sim);
+                let yaw = ((source.rot[1] + 90.0) * (std::f64::consts::PI / 180.0) as f32) as f64;
+                let (x, z) = (crate::placing::cos(yaw) as f64, crate::placing::sin(yaw) as f64);
+                return [from[0] + (x * forwards + z * left), from[1], from[2] + (z * forwards - x * left)];
+            }
         };
         // `LocalCoordinates.apply`.
         let from = source.anchored(sim);
@@ -212,7 +221,7 @@ impl Coordinates {
     pub(crate) fn rotation(&self, source: &Source) -> [f32; 2] {
         match self {
             Coordinates::World(c) => std::array::from_fn(|k| c[k].get(source.rot[k] as f64) as f32),
-            Coordinates::Local(_) => [0.0; 2],
+            Coordinates::Local(_) | Coordinates::LocalFlat(_) => [0.0; 2],
         }
     }
 
@@ -220,7 +229,7 @@ impl Coordinates {
     pub(crate) fn is_relative(&self, axis: usize) -> bool {
         match self {
             Coordinates::World(c) => c[axis].relative,
-            Coordinates::Local(_) => true,
+            Coordinates::Local(_) | Coordinates::LocalFlat(_) => true,
         }
     }
 
@@ -245,10 +254,11 @@ impl Coordinates {
         Ok(Coordinates::World([pitch, yaw, Coordinate { relative: true, value: 0.0 }]))
     }
 
-    /// `Vec2Argument.parse`, and `ColumnPosArgument.parse` of `whole` numbers.
+    /// `Coordinates.parseXZ`: `Vec2Argument`, and `ColumnPosArgument` of `whole` numbers.
     fn parse_flat(r: &mut Reader, whole: bool) -> Parsed<Coordinates> {
         let start = r.cursor;
-        let mut out = [Coordinate { relative: true, value: 0.0 }; 3];
+        let local = r.peek() == Some('^');
+        let mut out = [Coordinate { relative: false, value: 0.0 }; 3];
         for (k, at) in [0, 2].into_iter().enumerate() {
             if k > 0 {
                 if r.peek() != Some(' ') {
@@ -258,9 +268,19 @@ impl Coordinates {
             } else if r.peek().is_none() {
                 return Err(r.error("argument.pos2d.incomplete"));
             }
-            out[at] = if whole { Coordinate::parse_int(r)? } else { Coordinate::parse_double(r, true)? };
+            out[at] = match r.peek() {
+                _ if !local && whole => Coordinate::parse_int(r)?,
+                _ if !local => Coordinate::parse_double(r, true)?,
+                None => return Err(r.error("argument.pos.missing.double")),
+                Some('^') => {
+                    r.skip();
+                    let value = if matches!(r.peek(), None | Some(' ')) { 0.0 } else { r.read_double()? };
+                    Coordinate { relative: true, value }
+                }
+                Some(_) => return Err(r.error_at(start, "argument.pos.mixed")),
+            };
         }
-        Ok(Coordinates::World(out))
+        Ok(if local { Coordinates::LocalFlat([out[0].value, out[2].value]) } else { Coordinates::World(out) })
     }
 
     /// `BlockPosArgument.parse`, and `Vec3Argument.parse` when not of `whole` numbers.
