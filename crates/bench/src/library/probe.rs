@@ -442,8 +442,12 @@ impl Probe {
         Ok(best)
     }
 
+    fn is_hopper(&self, p: Pos) -> bool {
+        self.design.try_get(p).is_some_and(|s| s.short_name() == "hopper")
+    }
+
     /// Whether the way items take depends on what they are: another item, put in with those of
-    /// `flow`, must move on and none of it come to where they went.
+    /// `flow`, must come to a place of its own, and none of it to where they went. In a hopper it may only be stuck.
     fn parted(&self, rest: &World<'static>, before: &Held, flow: &Flow) -> Result<Option<String>> {
         let Some(at) = flow.from else { return Ok(None) };
         // One that stacks and one that does not, as machines part these too.
@@ -465,7 +469,7 @@ impl Probe {
                 after.keys().filter(|p| **p != at && n(&after, p) > n(before, p)).copied().collect()
             };
             let (these, those) = (more(&flow.item), more(other));
-            if these.contains(&flow.to) && !those.is_empty() && !those.contains(&flow.to) {
+            if these.contains(&flow.to) && !those.contains(&flow.to) && those.iter().any(|p| !self.is_hopper(*p)) {
                 return Ok(Some(other.to_string()));
             }
         }
