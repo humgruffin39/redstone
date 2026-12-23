@@ -114,7 +114,7 @@ const RULES: [(Rule, &[&str]); 9] = [
         Rule::Facing,
         &[
             "AbstractFurnaceBlock",
-            "AmethystClusterBlock",
+            "AbstractCrystalClusterBlock",
             "AttachedStemBlock",
             "BarrelBlock",
             "BaseCoralWallFanBlock",

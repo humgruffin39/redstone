@@ -397,6 +397,9 @@ const UNMODELLED: &[(&str, &str)] = &[
     ("tntRandomRange", "-1.0"),
     ("optimizedTNT", "false"),
     ("explosionNoBlockDamage", "false"),
+    ("carpets", "false"),
+    ("largeBarrel", "false"),
+    ("renewableDragonEgg", "false"),
 ];
 
 impl Rules {

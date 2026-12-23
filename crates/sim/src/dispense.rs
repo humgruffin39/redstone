@@ -1,6 +1,5 @@
-//! What a dispenser does with the item it fires, as `DispenserBlock.dispenseFrom` picks it
-//! (`getDispenseMethod`: the item's own behaviour from `DispenseItemBehavior.bootstrap`, else
-//! equipment, a block a sulfur cube swallows, a spawn egg, or the plain throw). Here: shulker
+//! What a dispenser does with the item it fires, as `DispenserBlock.dispenseFrom` picks it: the
+//! `dispense_behavior` element the item's component names. Here: shulker
 //! boxes, buckets, bottles, carved pumpkins, wither skulls, bone meal and the plain throw; the
 //! others are in their own files (`dispense_behaviors.rs`, `projectile.rs`, `tnt.rs`,
 //! `fire.rs`, `minecart.rs`, `boat.rs`).
@@ -62,13 +61,14 @@ impl Sim {
         let st = self.dispenser_inv(pos).and_then(|i| i.items[slot].clone()).expect("a full slot");
         let facing = self.p.dir(s, P::Facing);
         let front = pos.offset(facing);
-        let how = self.p.data.item(&st.item).map(|i| i.dispense.clone()).unwrap_or_default();
+        let how = self.p.data.item(&st.item).map_or_else(String::new, |i| i.dispense.clone());
+        let how = how.trim_start_matches("minecraft:");
         let item = st.item.trim_start_matches("minecraft:").to_string();
         let item = item.as_str();
         let mut st = st;
-        let left = if how.starts_with("ShulkerBoxDispenseBehavior") {
+        let left = if how == "shulker_box" {
             if self.dispenser_place(front, facing, &st) { Some(Stack { count: st.count - 1, ..st }) } else { Some(st) }
-        } else if how == "DispenseItemBehavior$3" {
+        } else if how == "filled_bucket" {
             self.dispense_filled_bucket(pos, slot, front, st)
         } else if item == "glass_bottle" {
             let f = self.get(front);
@@ -139,20 +139,20 @@ impl Sim {
                 self.dispense_equipment(front, &mut st);
                 Some(st)
             }
-        } else if how.starts_with("MinecartDispenseItemBehavior") {
+        } else if how == "minecart" {
             // With no rail to put it on, it is thrown out as `DefaultDispenseItemBehavior` would.
             if self.dispense_minecart(pos, facing, &st) {
                 Some(Stack { count: st.count - 1, ..st })
             } else {
                 self.thrown(pos, st)
             }
-        } else if how.starts_with("BoatDispenseItemBehavior") {
+        } else if how == "boat" {
             if self.dispense_boat(pos, facing, &st) {
                 Some(Stack { count: st.count - 1, ..st })
             } else {
                 self.thrown(pos, st)
             }
-        } else if how == "ProjectileDispenseBehavior" {
+        } else if matches!(how, "default_projectile" | "thrown_potion" | "fire_charge" | "wind_charge" | "firework_rocket") {
             self.dispense_projectile(pos, facing, st)
         } else if item == "armor_stand" {
             self.dispense_armor_stand(pos, facing, st)
@@ -170,11 +170,11 @@ impl Sim {
             self.dispense_potion(pos, facing, slot, st)
         } else if how == "equipment" {
             if self.dispense_equipment(front, &mut st) { Some(st) } else { self.thrown(pos, st) }
-        } else if how == "sulfur_cube" {
+        } else if how == "default" && self.p.data.item(&st.item).is_some_and(|i| i.tags.iter().any(|t| t == "minecraft:sulfur_cube_swallowable")) {
             if self.dispense_into_sulfur_cube(front, &mut st) { Some(st) } else { self.thrown(pos, st) }
         } else if how == "spawn_egg" {
             self.dispense_spawn_egg(pos, facing, st)
-        } else if how.is_empty() {
+        } else if matches!(how, "default" | "") {
             self.thrown(pos, st)
         } else {
             self.note(pos, format!("fires {item}; what that does is not simulated"));

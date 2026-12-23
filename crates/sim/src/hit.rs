@@ -39,7 +39,7 @@ impl Sim {
                     self.set_block(pos, self.p.with_flag(s, P::Lit, true), flag::ALL | flag::IMMEDIATE);
                 }
             }
-            "AmethystBlock" => {
+            "AmethystBlock" | "AmethystClusterBlock" => {
                 // RANDOM: 0.5F + level.getRandom().nextFloat() * 1.2F for the chime's pitch.
                 self.random.next_float();
             }

@@ -50,7 +50,8 @@ const UNSEEN: &[(&str, &str)] = &[
     ("getRenderShape", "drawing"),
     ("spawnDestroyParticles", "drawing"),
     ("spawnDestroyByEntityParticles", "drawing"),
-    ("getSoundType", "sound"),
+    ("getSounds", "sound"),
+    ("getFellFromLocation", "the words of a death message"),
 ];
 
 /// What sets off each method that matters.
@@ -195,7 +196,7 @@ const COPIED: &[(&str, &str)] = &[
     ("NetherWartBlock", "mayPlaceOn"),
     ("WitherRoseBlock", "entityInside mayPlaceOn"),
     ("SmallDripleafBlock", "canSurvive getMaxVerticalOffset mayPlaceOn updateShape"),
-    ("AmethystClusterBlock", "canSurvive updateShape"),
+    ("AbstractCrystalClusterBlock", "canSurvive updateShape"),
     ("ShelfMushroomBlock", "canSurvive updateShape"),
     ("CocoaBlock", "canSurvive updateShape"),
     ("SporeBlossomBlock", "canSurvive updateShape"),
@@ -234,9 +235,9 @@ const COPIED: &[(&str, &str)] = &[
     ("SculkSensorBlock", "getAnalogOutputSignal hasAnalogOutputSignal"),
     // sculk, with their vibration tickers in `level::BE_TICKS_COPIED`, and the experience orbs of
     // `spawnAfterBreak`
-    ("SculkSensorBlock", "affectNeighborsAfterRemoval onPlace spawnAfterBreak stepOn tick"),
-    ("SculkShriekerBlock", "spawnAfterBreak stepOn tick"),
-    ("SculkCatalystBlock", "spawnAfterBreak tick"),
+    ("SculkSensorBlock", "affectNeighborsAfterRemoval onPlace stepOn tick"),
+    ("SculkShriekerBlock", "stepOn tick"),
+    ("SculkCatalystBlock", "tick"),
     ("FrostedIceBlock", "neighborChanged onPlace tick"),
     ("SlimeBlock", "stepOn"),
     ("RedStoneOreBlock", "stepOn"),
@@ -291,7 +292,7 @@ const COPIED: &[(&str, &str)] = &[
     ("BambooStalkBlock", "randomTick"),
     ("IceBlock", "randomTick"),
     ("SnowLayerBlock", "randomTick"),
-    ("MushroomBlock", "canSurvive mayPlaceOn randomTick"),
+    ("MushroomBlock", "canSurvive randomTick"),
     ("NyliumBlock", "randomTick"),
     ("VineBlock", "randomTick"),
     ("ChorusFlowerBlock", "isRandomlyTicking randomTick"),
@@ -363,7 +364,7 @@ const COPIED: &[(&str, &str)] = &[
     // placement and use
     ("AbstractBedBlock", "getStateForPlacement setPlacedBy"),
     ("AbstractFurnaceBlock", "getStateForPlacement"),
-    ("AmethystClusterBlock", "getStateForPlacement"),
+    ("AbstractCrystalClusterBlock", "getStateForPlacement"),
     ("AnvilBlock", "getStateForPlacement"),
     ("BambooStalkBlock", "getStateForPlacement"),
     ("BannerBlock", "getStateForPlacement"),
@@ -486,6 +487,7 @@ const COPIED: &[(&str, &str)] = &[
     ("CampfireBlock", "onProjectileHit"),
     ("AbstractCandleBlock", "onProjectileHit"),
     ("AmethystBlock", "onProjectileHit"),
+    ("AmethystClusterBlock", "onProjectileHit"),
     ("SpeleothemBlock", "onProjectileHit"),
     ("BigDripleafBlock", "onProjectileHit"),
     ("DecoratedPotBlock", "onProjectileHit"),
@@ -504,7 +506,7 @@ const COPIED: &[(&str, &str)] = &[
     ("TrapDoorBlock", "onExplosionHit"),
     // breaking: experience orbs, and the silverfish let out
     ("DropExperienceBlock", "spawnAfterBreak"),
-    ("RedStoneOreBlock", "spawnAfterBreak"),
+    ("DropExperienceEntityBlock", "spawnAfterBreak"),
     ("SpawnerBlock", "spawnAfterBreak"),
     ("InfestedBlock", "spawnAfterBreak"),
     // drops (`loot`): the block's loot table from the game data, and the classes that change it
@@ -521,7 +523,6 @@ const COPIED: &[(&str, &str)] = &[
     ("AbstractFurnaceBlock", "useWithoutItem"),
     ("AnvilBlock", "useWithoutItem"),
     ("BarrelBlock", "useWithoutItem"),
-    ("BaseFireBlock", "playerWillDestroy"),
     ("BeaconBlock", "useWithoutItem"),
     ("BeehiveBlock", "playerDestroy playerWillDestroy useItemOn"),
     ("BrewingStandBlock", "useWithoutItem"),

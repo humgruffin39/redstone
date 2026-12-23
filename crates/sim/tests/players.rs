@@ -255,7 +255,7 @@ fn tall_plants_and_doors_drop_once_and_stone_broken_by_hand_drops_nothing() {
     t.put((2, 2, 0), &door.replace("HALF", "upper"));
     assert!(t.sim.mine(p((2, 2, 0))));
     assert_eq!((t.name((2, 1, 0)), t.name((2, 2, 0))), ("air".to_string(), "air".to_string()));
-    // An iron door needs no tool in 26.3: taking the upper half breaks the lower one by its shape
+    // An iron door needs no tool: taking the upper half breaks the lower one by its shape
     // update first, then the upper half drops by `playerDestroy`; the loot table gives the item
     // for the lower half only.
     assert_eq!(t.dropped(), vec![door.replace("HALF", "lower"), door.replace("HALF", "upper")]);

@@ -282,7 +282,7 @@ fn the_games_biomes_give_their_climates() {
     assert_eq!(of("snowy_plains").biome.temperature, 0.0);
     let frozen = rdk_sim::TemperatureModifier::Frozen;
     assert_eq!(of("frozen_ocean").biome.temperature_modifier, frozen);
-    assert_eq!(d.biomes.len(), 67);
+    assert_eq!(d.biomes.len(), 68);
 }
 
 /// The variants' `bootstrap`s and `BiomeTagsProvider`, as the game dumps them.
@@ -329,6 +329,9 @@ fn bone_meal_grows_the_flowers_of_every_biome() {
         let none = d.biomes[id]["bone_meal_features"].as_array().is_none_or(Vec::is_empty);
         assert!(!none || flowers.is_empty(), "{id}: {flowers:?}");
     }
-    let tall = ["lilac", "rose_bush", "peony", "lily_of_the_valley"];
-    assert!(tall.iter().any(|f| grown["minecraft:forest"].contains_key(*f)), "{:?}", grown["minecraft:forest"]);
+    let forest: Vec<_> = grown["minecraft:forest"].keys().collect();
+    assert_eq!(forest, ["dandelion", "poppy"]);
+    let more = ["allium", "azure_bluet", "red_tulip", "oxeye_daisy", "cornflower", "lily_of_the_valley"];
+    let flowery = &grown["minecraft:flower_forest"];
+    assert!(more.iter().any(|f| flowery.contains_key(*f)), "{flowery:?}");
 }

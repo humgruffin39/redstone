@@ -25,7 +25,10 @@ fn data() -> Arc<GameData> {
     DATA.get_or_init(|| {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
         let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        Arc::new(GameData::from_json(&text).expect("game data"))
+        let mut data = GameData::from_json(&text).expect("game data");
+        let marks = serde_json::json!({"type": "minecraft:set_custom_data", "tag": "{marked:1b}"});
+        data.item_modifiers.insert("t:marks".into(), marks);
+        Arc::new(data)
     })
     .clone()
 }

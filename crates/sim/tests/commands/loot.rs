@@ -184,8 +184,8 @@ fn item_modifiers_go_by_id() {
     let mut s = sim();
     put(&mut s, (3, 1, 3), "chest");
     ok(&mut s, "item replace block 3 1 3 container.0 with stone 3");
-    ok(&mut s, "item modify block 3 1 3 container.0 nova_structures:chart_bundle_ready");
-    ok(&mut s, "execute if items block 3 1 3 container.0 stone[custom_data~{dnt_chart_bundle:1b}]");
+    ok(&mut s, "item modify block 3 1 3 container.0 t:marks");
+    ok(&mut s, "execute if items block 3 1 3 container.0 stone[custom_data~{marked:1b}]");
     let unknown = "argument.resource_or_id.no_such_element: a:b item_modifier";
     assert_eq!(syntax(&mut s, "item modify block 3 1 3 container.0 a:b"), unknown);
 }

@@ -330,17 +330,7 @@ impl Props {
         let fluids = data
             .states
             .iter()
-            .map(|st| {
-                if st.fluid.is_empty() {
-                    return None;
-                }
-                let b = &data.blocks[st.block as usize];
-                let level = b
-                    .is_a("LiquidBlock")
-                    .then(|| b.prop_index("level").and_then(|i| b.props[i].1[st.values[i] as usize].parse().ok()))
-                    .flatten();
-                crate::fluids::Fluid::parse(&st.fluid, level)
-            })
+            .map(|st| crate::fluids::Fluid::parse(&st.fluid))
             .collect();
         let mut by_item: std::collections::HashMap<&str, Vec<u32>> = std::collections::HashMap::new();
         for (i, b) in data.blocks.iter().enumerate().filter(|(_, b)| b.item != "minecraft:air") {

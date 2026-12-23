@@ -161,7 +161,7 @@ impl Sim {
                 self.p.info(below).has_tag("minecraft:overrides_mushroom_light_requirement")
                     || self.raw_brightness(pos, 0) < 13 && self.p.has_flag(below, rdk_core::data::flags::SOLID_RENDER)
             }
-            "AmethystClusterBlock" | "ShelfMushroomBlock" => {
+            "AbstractCrystalClusterBlock" | "ShelfMushroomBlock" => {
                 self.sturdy_at(pos.offset(facing().opposite()), facing())
             }
             "CocoaBlock" => self.p.info(self.get(pos.offset(facing()))).has_tag("minecraft:supports_cocoa"),
@@ -344,7 +344,7 @@ impl Sim {
                 // Its own check on what it hangs from, then the sapling's on everything.
                 if !survives(self)? { air } else { s }
             }
-            "AmethystClusterBlock" | "ShelfMushroomBlock" => {
+            "AbstractCrystalClusterBlock" | "ShelfMushroomBlock" => {
                 if dir == facing().opposite() && !survives(self)? { air } else { s }
             }
             "CocoaBlock" => {

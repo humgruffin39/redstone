@@ -15,9 +15,9 @@ use rdk_core::{Axis, Dir, Pos};
 /// The classes whose `getStateForPlacement` this module copies.
 pub(crate) const PLACEMENT_CLASSES: &[&str] = &[
     "AbstractBedBlock",
+    "AbstractCrystalClusterBlock",
     "AbstractFurnaceBlock",
     "AbstractSkullBlock",
-    "AmethystClusterBlock",
     "AnvilBlock",
     "BambooStalkBlock",
     "BannerBlock",
@@ -304,7 +304,7 @@ impl Sim {
             "DecoratedPotBlock" => self.set_bool(wl(facing(base, ctx.horizontal())), "cracked", false),
             "ShulkerBoxBlock" => facing(base, ctx.face()),
             "LightningRodBlock" => wl(facing(base, ctx.face())),
-            "AmethystClusterBlock" => facing(wl(base), ctx.face()),
+            "AbstractCrystalClusterBlock" => facing(wl(base), ctx.face()),
             "RotatedPillarBlock" | "InfestedRotatedPillarBlock" => self.with_prop(base, "axis", axis_name(ctx.face().axis())),
             "ChainBlock" | "MangroveRootsBlock" | "WaterloggedTransparentBlock" | "HangingRootsBlock" => wl(sup()?),
             "BarrierBlock" | "HeavyCoreBlock" | "SculkSensorBlock" | "SculkShriekerBlock" => wl(base),

@@ -379,9 +379,7 @@ impl Sim {
                 return;
             }
             _ if !xp => return,
-            "RedStoneOreBlock" => Some(Xp::Uniform(1, 5)),
-            "SculkSensorBlock" | "SculkShriekerBlock" => Some(Xp::Constant(5)),
-            "DropExperienceBlock" | "SculkCatalystBlock" => xp_range(info.fields.get("xpRange")),
+            "DropExperienceBlock" | "DropExperienceEntityBlock" => xp_range(info.fields.get("xpRange")),
             "SpawnerBlock" => {
                 // RANDOM: `15 + random.nextInt(15) + random.nextInt(15)`.
                 let mut n = 15 + self.random.next_int(15);
