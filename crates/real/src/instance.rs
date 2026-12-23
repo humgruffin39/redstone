@@ -237,7 +237,7 @@ fn download(profile: &Profile, dir: &Path, java: &Path, log: &mut dyn FnMut(&str
     let launcher = dir.join("fabric-server-launch.jar");
     if !launcher.exists() {
         let installers: Value =
-            ureq::get("https://meta.fabricmc.net/v2/versions/installer").call()?.body_mut().read_json()?;
+            crate::web().get("https://meta.fabricmc.net/v2/versions/installer").call()?.body_mut().read_json()?;
         let installer = installers
             .as_array()
             .and_then(|a| a.iter().find(|i| i["stable"].as_bool() == Some(true)))
@@ -245,7 +245,7 @@ fn download(profile: &Profile, dir: &Path, java: &Path, log: &mut dyn FnMut(&str
             .ok_or_else(|| anyhow!("no stable Fabric installer listed"))?;
         let url = format!("https://meta.fabricmc.net/v2/versions/loader/{mc}/{loader}/{installer}/server/jar");
         log(&format!("downloading {url}"));
-        let bytes = ureq::get(&url).call()?.body_mut().with_config().limit(64 << 20).read_to_vec()?;
+        let bytes = crate::web().get(&url).call()?.body_mut().with_config().limit(64 << 20).read_to_vec()?;
         std::fs::write(&launcher, bytes)?;
     }
     if !dir.join("versions").join(mc).exists() {
@@ -387,7 +387,7 @@ fn fetch(url: &str, sha1: Option<&str>, cache: &Path, log: &mut dyn FnMut(&str))
     let path = cache.join(name);
     if !path.exists() {
         log(&format!("downloading {url}"));
-        let bytes = ureq::get(url).call()?.body_mut().with_config().limit(256 << 20).read_to_vec()?;
+        let bytes = crate::web().get(url).call()?.body_mut().with_config().limit(256 << 20).read_to_vec()?;
         if let Some(want) = sha1 {
             let got = sha1_smol::Sha1::from(&bytes).digest().to_string();
             if got != want.to_lowercase() {
