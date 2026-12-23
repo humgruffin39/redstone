@@ -354,6 +354,23 @@ fn shulker_shoots_and_splits() {
     assert_eq!(new.pos, [0.5, 1.0, 0.5]);
 }
 
+/// `Shulker.tick`: one attached by its bottom steps on the brittle ice below, which cracks once
+/// every 24 ticks; one attached to the block beside it does not.
+#[test]
+fn a_shulker_cracks_the_brittle_ice_below_it() {
+    for (face, cracked) in [("0b", true), ("4b", false)] {
+        let mut t = T::new();
+        t.put((0, 1, 0), "brittle_ice[age=0]");
+        t.put((-1, 2, 0), "stone");
+        let tag = from_snbt(&format!("{{id:\"minecraft:shulker\",AttachFace:{face}}}")).unwrap();
+        t.sim.load_entity(&tag, Some([0.5, 2.0, 0.5])).unwrap();
+        t.sim.run(2);
+        let ice = t.sim.get(Pos::new(0, 1, 0));
+        let age = t.sim.data().id_of(&BlockState::parse(&format!("brittle_ice[age={}]", cracked as i32)).unwrap()).unwrap();
+        assert_eq!(ice, age, "{face}");
+    }
+}
+
 /// `Shulker.hurtServer`: closed, an `AbstractArrow` (here a trident) does nothing.
 #[test]
 fn closed_shulker_ignores_arrows() {
