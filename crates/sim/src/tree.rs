@@ -220,7 +220,8 @@ pub(crate) struct Trunk {
 
 #[derive(Clone, Debug)]
 pub(crate) enum TrunkKind {
-    Straight,
+    /// `trunk_width` blocks wide, 1 or 2.
+    Straight { width: i32 },
     Forking,
     Giant,
     MegaJungle,
@@ -445,7 +446,13 @@ impl Sim {
     fn json_trunk(&self, m: &Map<String, Value>) -> Option<Trunk> {
         let p = |k: &str| m.get(k).and_then(IntP::parse);
         let kind = match m.get("type")?.as_str()? {
-            "minecraft:straight_trunk_placer" => TrunkKind::Straight,
+            "minecraft:straight_trunk_placer" => TrunkKind::Straight {
+                width: match m.get("trunk_width").map(IntP::parse) {
+                    None => 1,
+                    Some(Some(IntP::Const(n @ 1..=2))) => n,
+                    Some(_) => return None,
+                },
+            },
             "minecraft:forking_trunk_placer" => TrunkKind::Forking,
             "minecraft:giant_trunk_placer" => TrunkKind::Giant,
             "minecraft:mega_jungle_trunk_placer" => TrunkKind::MegaJungle,
@@ -642,7 +649,8 @@ impl Sim {
         let all: Vec<Pos> = g.roots.iter().chain(g.trunks.iter()).chain(g.foliage.iter()).chain(g.decorations.iter()).collect();
         let lo = all.iter().fold(all[0], |a, p| Pos::new(a.x.min(p.x), a.y.min(p.y), a.z.min(p.z)));
         let hi = all.iter().fold(all[0], |a, p| Pos::new(a.x.max(p.x), a.y.max(p.y), a.z.max(p.z)));
-        let shape = self.update_leaves(lo, hi, &g);
+        let mut shape = self.update_leaves(lo, hi, &g);
+        g.foliage.iter().for_each(|p| shape.fill(p));
         self.update_shape_at_edge(&shape, lo);
         true
     }
@@ -731,48 +739,41 @@ impl Sim {
         self.p.data.get(s, "distance")?.parse().ok()
     }
 
-    /// `TreeFeature.updateLeaves`: the leaves' distances from the logs, nearest first, and the
-    /// shape of what was filled.
+    /// `TreeFeature.updateLeaves`: the leaves' distances from the logs, a step at a time and in
+    /// each step the last found first, and the shape of what was filled. Leaves that are nearer to
+    /// a log already keep their distance and pass nothing on.
     fn update_leaves(&mut self, lo: Pos, hi: Pos, g: &Grown) -> Shape {
         let mut shape = Shape::new(lo, hi);
-        let mut to_check: Vec<PosSet> = (0..7).map(|_| PosSet::new()).collect();
-        for p in g.decorations.iter().chain(g.roots.iter()) {
+        for p in g.trunks.iter().chain(g.decorations.iter()).chain(g.roots.iter()) {
             shape.fill(p);
         }
-        for p in g.trunks.iter() {
-            to_check[0].add(p);
-        }
-        let mut smallest = 0;
+        let mut distance = 0;
+        let mut to_check: Vec<Pos> = g.trunks.iter().collect();
+        let mut next: Vec<Pos> = Vec::new();
         loop {
-            while smallest >= 7 || !to_check[smallest].is_empty() {
-                if smallest >= 7 {
+            let Some(pos) = to_check.pop() else {
+                if next.is_empty() {
                     return shape;
                 }
-                let pos = to_check[smallest].first().expect("a position to check");
-                to_check[smallest].remove(pos);
-                if !shape.inside(pos) {
+                std::mem::swap(&mut to_check, &mut next);
+                distance += 1;
+                continue;
+            };
+            let near = distance + 1;
+            for d in Dir::ALL {
+                let n = pos.offset(d);
+                if !shape.inside(n) || shape.full(n) {
                     continue;
                 }
-                if smallest != 0 {
-                    let s = self.get(pos);
-                    self.set_block(pos, self.p.data.with(s, "distance", &smallest.to_string()), TREE_FLAGS);
-                }
-                shape.fill(pos);
-                for d in Dir::ALL {
-                    let n = pos.offset(d);
-                    if !shape.inside(n) || shape.full(n) {
-                        continue;
-                    }
-                    if let Some(dist) = self.leaf_distance(self.get(n)) {
-                        let new = dist.min(smallest + 1);
-                        if new < 7 {
-                            to_check[new].add(n);
-                            smallest = smallest.min(new);
-                        }
+                let s = self.get(n);
+                if self.leaf_distance(s).is_some_and(|dist| dist >= near) {
+                    self.set_block(n, self.p.data.with(s, "distance", &near.to_string()), TREE_FLAGS);
+                    shape.fill(n);
+                    if near + 1 < 7 {
+                        next.push(n);
                     }
                 }
             }
-            smallest += 1;
         }
     }
 
@@ -1008,5 +1009,97 @@ impl Shape {
 
     fn full(&self, p: Pos) -> bool {
         self.inside(p) && self.bits[self.index(p)]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Rules;
+    use rdk_core::BlockState;
+    use rdk_core::data::GameData;
+    use std::sync::Arc;
+
+    fn sim() -> Sim {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
+        let data = Arc::new(GameData::from_json(&text).expect("game data"));
+        Sim::new(data.clone(), Rules { random_tick_speed: 0, ..Rules::detect(&data) })
+    }
+
+    fn state(sim: &Sim, text: &str) -> StateId {
+        sim.p.data.id_of(&BlockState::parse(text).unwrap()).unwrap()
+    }
+
+    fn row(x: i32) -> Pos {
+        Pos::new(x, 0, 0)
+    }
+
+    fn distance(sim: &Sim, x: i32) -> &str {
+        sim.p.data.get(sim.get(row(x)), "distance").unwrap_or("-")
+    }
+
+    /// `TreeFeature.updateLeaves`: leaves with a greater or the same distance get theirs from the
+    /// trunk and pass it on up to 6. Leaves nearer to another log stay and pass nothing on.
+    #[test]
+    fn leaves_nearer_to_another_log_keep_their_distance() {
+        for (third, want) in [(7, ["1", "2", "3", "4", "5", "6", "7"]), (1, ["1", "2", "1", "7", "7", "7", "7"])] {
+            let mut sim = sim();
+            let log = state(&sim, "oak_log");
+            sim.put(row(0), log);
+            for x in 1..=7 {
+                let d = if x == 3 { third } else { 7 };
+                let s = state(&sim, &format!("oak_leaves[distance={d}]"));
+                sim.put(row(x), s);
+            }
+            let mut g = Grown {
+                roots: PosSet::new(),
+                trunks: PosSet::new(),
+                foliage: PosSet::new(),
+                decorations: PosSet::new(),
+            };
+            g.trunks.add(row(0));
+            let shape = sim.update_leaves(row(0), row(7), &g);
+            assert_eq!([1, 2, 3, 4, 5, 6, 7].map(|x| distance(&sim, x)), want, "the third at {third}");
+            assert_eq!(shape.full(row(3)), third == 7);
+        }
+    }
+
+    /// `StraightTrunkPlacer.placeTrunk` with a `trunk_width` of 2: four columns from the origin to
+    /// the south-east, and one wide crown.
+    #[test]
+    fn a_straight_trunk_may_be_two_wide() {
+        let trunk = |width: Option<i32>| {
+            let mut v = serde_json::json!({
+                "type": "minecraft:straight_trunk_placer", "base_height": 3, "height_rand_a": 0, "height_rand_b": 0
+            });
+            if let Some(w) = width {
+                v["trunk_width"] = w.into();
+            }
+            v
+        };
+        for (width, logs) in [(None, Some(1)), (Some(1), Some(1)), (Some(2), Some(4)), (Some(3), None)] {
+            let mut sim = sim();
+            sim.seed(1);
+            let kind = sim.json_trunk(trunk(width).as_object().unwrap());
+            assert_eq!(kind.is_some(), logs.is_some(), "{width:?}");
+            let Some(kind) = kind else { continue };
+            let mut tree = sim.tree_feature("minecraft:oak").expect("the oak");
+            tree.trunk = kind;
+            for x in -8..=8 {
+                for z in -8..=8 {
+                    let dirt = state(&sim, "dirt");
+                    sim.put(Pos::new(x, 0, z), dirt);
+                }
+            }
+            assert!(sim.place_tree(&tree, Pos::new(0, 1, 0)));
+            for y in 1..=3 {
+                let oak = |x: i32, z: i32| sim.p.info(sim.get(Pos::new(x, y, z))).id == "minecraft:oak_log";
+                let at: Vec<(i32, i32)> =
+                    (-3..=3).flat_map(|x| (-3..=3).map(move |z| (x, z))).filter(|&(x, z)| oak(x, z)).collect();
+                assert_eq!(at.len(), logs.unwrap(), "{width:?} at y {y}: {at:?}");
+                assert!(at.iter().all(|&(x, z)| (0..2).contains(&x) && (0..2).contains(&z)), "{at:?}");
+            }
+        }
     }
 }

@@ -163,6 +163,7 @@ impl PosSet {
     }
 
     /// The position a fresh iterator gives first.
+    #[cfg(test)]
     pub(crate) fn first(&self) -> Option<Pos> {
         self.table.iter().flatten().next().map(|&n| self.nodes[n].key)
     }

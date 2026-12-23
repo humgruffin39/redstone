@@ -65,12 +65,20 @@ impl Sim {
     /// `TrunkPlacer.placeTrunk`: the logs, and where foliage goes.
     pub(crate) fn place_trunk(&mut self, t: &Tree, g: &mut Grown, height: i32, origin: Pos) -> Vec<Attachment> {
         match &t.trunk.kind {
-            TrunkKind::Straight => {
-                self.below_trunk(t, g, origin.below());
-                for y in 0..height {
-                    self.place_log(t, g, origin.offset_n(Dir::Up, y), None);
+            TrunkKind::Straight { width } => {
+                // The north-west corner of a trunk of two is `(width - 1) / 2` off: at the origin.
+                // `BlockPos.betweenClosed` goes along x first.
+                let columns: Vec<Pos> =
+                    (0..*width).flat_map(|z| (0..*width).map(move |x| at(origin, x, 0, z))).collect();
+                for &p in &columns {
+                    self.below_trunk(t, g, p.below());
                 }
-                vec![Attachment::new(origin.offset_n(Dir::Up, height), 0, false)]
+                for y in 0..height {
+                    for p in &columns {
+                        self.place_log(t, g, p.offset_n(Dir::Up, y), None);
+                    }
+                }
+                vec![Attachment::new(origin.offset_n(Dir::Up, height), 0, *width == 2)]
             }
             TrunkKind::Forking => self.forking_trunk(t, g, height, origin),
             TrunkKind::Giant => self.giant_trunk(t, g, height, origin),
