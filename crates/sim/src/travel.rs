@@ -362,8 +362,8 @@ impl Sim {
         Some(Rectangle { min: at, width: 2, height: 3 })
     }
 
-    /// `EndPortalBlock.getPortalDestination`: to the End's platform, which is made whole, or from the
-    /// End to the world's spawn point, or to where a player comes back.
+    /// `EndPortalBlock.getPortalDestination`: to the End's platform, which is made whole but for
+    /// spectators, or from the End to the world's spawn point, or to where a player comes back.
     fn end_portal_exit(&mut self, i: usize) -> Option<Exit> {
         let player = self.is_player(i);
         let kept = Transition {
@@ -378,7 +378,12 @@ impl Sim {
             ticket: Ticket::AtEntity,
         };
         if self.dimension() != Dimension::TheEnd {
-            self.in_level(Dimension::TheEnd, |s| s.create_end_platform(END_SPAWN_POINT.below()))?;
+            let makes = !self.is_spectator(i);
+            self.in_level(Dimension::TheEnd, |s| {
+                if makes {
+                    s.create_end_platform(END_SPAWN_POINT.below());
+                }
+            })?;
             let [x, y, z] = bottom_center(END_SPAWN_POINT);
             let pos = [x, if player { y - 1.0 } else { y }, z];
             // `Direction.WEST.toYRot()`.

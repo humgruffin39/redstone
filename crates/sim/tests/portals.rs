@@ -295,6 +295,27 @@ fn the_end_portal_leads_to_the_platform() {
     assert_eq!(end.take_dropped().len(), 1);
 }
 
+/// A player that turns spectator once it has touched the portal goes there too, but makes no
+/// platform.
+#[test]
+fn a_spectator_makes_no_platform_in_the_end() {
+    for spectator in [false, true] {
+        let mut l = levels();
+        let sim = l.level(Overworld);
+        floor(sim, 0, 2);
+        put(sim, (0, 1, 0), "end_portal");
+        let p = sim.add_player([0.5, 1.0, 0.5], &PlayerOptions { creative: true, ..Default::default() });
+        l.tick();
+        if spectator {
+            assert_eq!(l.level(Overworld).run_command(Pos::new(0, 1, 0), "gamemode spectator @a"), []);
+        }
+        l.tick();
+        let end = l.level(TheEnd);
+        assert!(at(end, p).is_some(), "spectator {spectator}");
+        assert_eq!(name(end, (100, 48, 0)), if spectator { "air" } else { "obsidian" });
+    }
+}
+
 /// From the End to the world's spawn point: over the highest block that is not leaves
 /// (`adjustSpawnLocation`), facing as `/setworldspawn` said on top of its own rotation.
 #[test]
