@@ -220,6 +220,98 @@ fn a_fire_charge_is_used_up() {
     assert_eq!(t.slot(0), some("fire_charge", 1));
 }
 
+/// The level's generator after some draws, for comparing with the sim's.
+fn drawn(t: &T, before: impl Fn(&mut rdk_sim::LegacyRandom)) -> bool {
+    let mut want = rdk_sim::LegacyRandom::new(5);
+    before(&mut want);
+    t.sim.level_random().next_long() == want.next_long()
+}
+
+/// `FlintAndSteelItem.useOn` places the fire, whose `onPlace` draws its first delay, and then plays
+/// its sound; `FireChargeItem.useOn` plays its own first.
+#[test]
+fn flint_and_steel_sounds_after_the_fire_is_there() {
+    for (item, sounds) in [("flint_and_steel", 0), ("fire_charge", 2)] {
+        let mut t = T::new(false);
+        t.hold(item, 1);
+        t.sim.seed_level_random(5);
+        let now = t.sim.game_time();
+        assert_eq!(t.click(FLOOR, Dir::Up), UseResult::Success);
+        let mut want = rdk_sim::LegacyRandom::new(5);
+        for _ in 0..sounds {
+            want.next_float();
+        }
+        // `FireBlock.getFireTickDelay`.
+        let delay = 30 + want.next_int(10) as u64;
+        let ticks: Vec<u64> = t.sim.scheduled().iter().filter(|s| s.pos == AT).map(|s| s.trigger - now).collect();
+        assert_eq!(ticks, [delay], "{item}");
+    }
+}
+
+/// `TntBlock.useItemOn`: once the TNT is lit, flint and steel draws one number for its sound and a
+/// fire charge two.
+#[test]
+fn lighting_tnt_draws_the_sound_of_the_item() {
+    for (item, draws) in [("flint_and_steel", 1), ("fire_charge", 2)] {
+        let mut t = T::new(false);
+        t.put(AT, "tnt");
+        t.hold(item, 1);
+        t.sim.seed_level_random(5);
+        assert_eq!(t.click(AT, Dir::Up), UseResult::Success);
+        assert!(
+            drawn(&t, |r| {
+                // `PrimedTnt`'s first motion.
+                r.next_double();
+                for _ in 0..draws {
+                    r.next_float();
+                }
+            }),
+            "{item}"
+        );
+    }
+}
+
+/// `BaseFireBlock.canBePlacedAt` and `BucketItem.emptyContents`: nothing burns or boils away above
+/// the top of the world.
+#[test]
+fn nothing_is_put_above_the_world() {
+    let mut t = T::new(false);
+    let top = Pos::new(0, 319, 0);
+    t.put(top, "stone");
+    t.sim.move_player(t.player, [2.5, 319.0, 0.5]);
+    t.hold("flint_and_steel", 1);
+    assert_eq!(t.click(top, Dir::Up), UseResult::Fail);
+    assert_eq!(t.sim.player_inventory(t.player)[0].as_ref().map(damage_value), Some(0));
+
+    let mut t = T::in_dimension(false, Dimension::TheNether);
+    let top = Pos::new(0, t.sim.dimension_type().min_y + t.sim.dimension_type().height - 1, 0);
+    t.put(top, "stone");
+    t.sim.move_player(t.player, [0.5, top.y as f64 + 1.0, 0.5]);
+    t.sim.set_player_rotation(t.player, -90.0, 90.0);
+    t.hold("water_bucket", 1);
+    assert!(!t.sim.player_use_item(t.player, Slot::MainHand).consumes_action());
+    assert_eq!(t.slot(0), some("water_bucket", 1));
+}
+
+/// `PotionItem.useOn`: the glass bottle is what the potion leaves (`USE_REMAINDER`), so a creative
+/// player keeps its water and gets none.
+#[test]
+fn a_water_bottle_makes_mud_and_leaves_glass() {
+    for creative in [false, true] {
+        let mut t = T::new(creative);
+        t.put(AT, "dirt");
+        let water = Stack {
+            components: Some(r#"{"minecraft:potion_contents":{potion:"minecraft:water"}}"#.to_string()),
+            ..t.sim.held("potion")
+        };
+        t.sim.set_player_inventory_slot(t.player, 0, Some(water));
+        assert_eq!(t.click(AT, Dir::Up), UseResult::Success);
+        assert_eq!(t.name(AT), "mud");
+        let slots: Vec<String> = t.sim.player_inventory(t.player).iter().flatten().map(|s| s.item.clone()).collect();
+        assert_eq!(slots, [if creative { "minecraft:potion" } else { "minecraft:glass_bottle" }]);
+    }
+}
+
 /// TNT a player lights is its own: `PrimedTnt.getOwner`, so what it blows up counts as the
 /// player's (`player_explosion` hurts a mob in the player's name).
 #[test]

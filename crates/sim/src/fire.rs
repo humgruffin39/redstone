@@ -65,7 +65,7 @@ impl Sim {
         if !self.is_air(self.get(pos)) {
             return false;
         }
-        if self.fire_state(pos).is_some_and(|s| self.fire_can_survive(s, pos)) {
+        if self.in_bounds(pos) && self.fire_state(pos).is_some_and(|s| self.fire_can_survive(s, pos)) {
             return true;
         }
         // `isPortal`: next to a frame block, and an empty frame around.

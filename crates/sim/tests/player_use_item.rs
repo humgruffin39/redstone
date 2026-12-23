@@ -814,7 +814,8 @@ fn a_glass_bottle_fills_from_water() {
     assert_eq!(t.block(AT), "water[level=0]");
 }
 
-/// `PlaceOnWaterBlockItem.use`: a lily pad and frogspawn go over the source looked at.
+/// `PlaceOnFluidBlockItem.use`: a lily pad and frogspawn go over the source looked at, which counts
+/// as a use, and nowhere when the look meets nothing.
 #[test]
 fn a_lily_pad_goes_on_the_water_looked_at() {
     for item in ["lily_pad", "frogspawn"] {
@@ -825,6 +826,14 @@ fn a_lily_pad_goes_on_the_water_looked_at() {
         assert_eq!(t.use_item(), UseResult::Success, "{item}");
         assert_eq!(t.block(AT), item);
         assert_eq!(t.slot(0), some(item, 1));
+        assert_eq!(t.sim.player_stat(t.player, &format!("minecraft.used:minecraft.{item}")), 1);
+
+        // The look ends 4.5 blocks away at (5, 2, 0), and water lies under the block over that.
+        t.sim.set_player_rotation(t.player, -90.0, 0.0);
+        t.put(Pos::new(5, 2, 0), "water[level=1]");
+        let still = Pos::new(4, 2, 0);
+        t.put(still, "water[level=1]");
+        assert_eq!(t.use_item(), UseResult::Pass, "{item} on nothing");
     }
 }
 

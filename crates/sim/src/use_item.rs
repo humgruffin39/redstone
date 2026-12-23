@@ -73,8 +73,7 @@ fn counts_at_once(st: &Stack, result: UseResult) -> bool {
     }
     let late = matches!(
         st.item.trim_start_matches("minecraft:"),
-        "bow" | "crossbow" | "trident" | "shield" | "brush" | "powder_snow_bucket" | "lily_pad" | "frogspawn"
-            | "ender_eye" | "fishing_rod" | "carrot_on_a_stick" | "warped_fungus_on_a_stick"
+        "bow" | "crossbow" | "trident" | "shield" | "brush" | "powder_snow_bucket" | "ender_eye" | "fishing_rod" | "carrot_on_a_stick" | "warped_fungus_on_a_stick"
     );
     !late && !st.item.ends_with("bundle") && !consumable(st) && !st.item.ends_with("_spear")
 }
@@ -228,9 +227,12 @@ impl Sim {
                 self.change_recipes(uid, &ids, true);
                 UseResult::Success
             }
-            // `PlaceOnWaterBlockItem.use`: over the still water it looks at.
+            // `PlaceOnFluidBlockItem.use`: over the block or still fluid it looks at.
             "lily_pad" | "frogspawn" => {
                 let hit = self.player_pov_hit(i, PickFluid::SourceOnly);
+                if hit.miss {
+                    return self.item_use_components(i, hand, held);
+                }
                 let facing = self.actor_facing();
                 self.block_item_use_on(hit.pos.above(), held, hit.dir, hit.loc, facing)
             }
@@ -686,18 +688,19 @@ impl Sim {
     /// `Consumable.emitParticlesAndSounds`, on the user's generator: only food has particles.
     pub(crate) fn consume_sounds(&mut self, i: usize, drink: bool, particles: i32) {
         let r = &mut self.entities[i].random;
+        if drink {
+            // RANDOM: `Mth.randomBetween(random, 0.9F, 1.0F)`, the drinking pitch.
+            r.next_float();
+            return;
+        }
+        for _ in 0..particles * 4 {
+            // RANDOM: `LivingEntity.spawnItemParticles`: four `nextFloat`s for each.
+            r.next_float();
+        }
         // RANDOM: `random.nextBoolean() ? 0.5F : 1.0F`, the eating volume.
         r.next_bool();
         // RANDOM: `random.triangle(1.0F, 0.2F)`, the eating pitch.
         r.triangle_f(1.0, 0.2);
-        // RANDOM: `Mth.randomBetween(random, 0.9F, 1.0F)`, the drinking pitch.
-        r.next_float();
-        if !drink {
-            for _ in 0..particles * 4 {
-                // RANDOM: `LivingEntity.spawnItemParticles`: four `nextFloat`s for each.
-                r.next_float();
-            }
-        }
     }
 
     /// The effects of the item `st`: its potion's, stew's or bottle's, then its own
@@ -765,4 +768,37 @@ fn swappable(item: &str) -> bool {
         || item == "minecraft:shield"
         || item.ends_with("_skull")
         || item.ends_with("_head"))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{PlayerOptions, Rules, Sim};
+    use rdk_core::data::GameData;
+    use std::sync::Arc;
+
+    /// `Consumable.emitParticlesAndSounds`: a drink draws its pitch alone, and food its particles,
+    /// then its volume and its pitch.
+    #[test]
+    fn a_drink_draws_one_number_and_food_its_particles_first() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
+        let data = Arc::new(GameData::from_json(&text).expect("game data"));
+        let rules = Rules::detect(&data);
+        let mut sim = Sim::new(data, rules);
+        let player = sim.add_player([0.5, 1.0, 0.5], &PlayerOptions::default());
+        let i = sim.index_of(player).expect("the player");
+
+        let mut want = sim.entities[i].random.clone();
+        sim.consume_sounds(i, true, 5);
+        want.next_float();
+        assert_eq!(sim.entities[i].random.clone().next_long(), want.clone().next_long());
+
+        sim.consume_sounds(i, false, 5);
+        for _ in 0..20 {
+            want.next_float();
+        }
+        want.next_bool();
+        want.triangle_f(1.0, 0.2);
+        assert_eq!(sim.entities[i].random.next_long(), want.next_long());
+    }
 }

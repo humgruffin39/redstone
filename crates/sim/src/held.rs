@@ -251,9 +251,13 @@ impl Sim {
                         self.award_used(i, &h.item);
                     }
                     self.set_block(pos, self.air(), flag::ALL | flag::IMMEDIATE);
+                    // RANDOM: `FlintAndSteelItem.playSound`, `nextFloat() * 0.4F + 0.8F`.
+                    self.random.next_float();
                     if is(held, "minecraft:flint_and_steel") {
                         self.hand_hurt(1);
                     } else {
+                        // RANDOM: `FireChargeItem.playSound`, `nextFloat() - nextFloat()`.
+                        self.random.next_float();
                         self.hand_consume(1);
                     }
                 } else if !self.tnt_explodes() {

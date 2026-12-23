@@ -398,12 +398,12 @@ impl Sim {
         if !self.fire_can_be_placed(at, true) {
             return UseResult::Fail;
         }
-        // RANDOM: the sound's pitch, `level.getRandom().nextFloat() * 0.4F + 0.8F`.
-        self.random.next_float();
         if let Some(fire) = self.fire_state(at) {
             self.set_block(at, fire, flag::ALL | flag::IMMEDIATE);
         }
         self.player_event(GameEvent::BlockPlace, pos, None);
+        // RANDOM: the sound's pitch, `level.getRandom().nextFloat() * 0.4F + 0.8F`.
+        self.random.next_float();
         self.hand_hurt(1);
         UseResult::Success
     }
@@ -612,7 +612,8 @@ impl Sim {
 
     // The rest.
 
-    /// `PotionItem.useOn`: a water bottle turns dirt into mud, but not from below.
+    /// `PotionItem.useOn`: a water bottle turns dirt into mud, but not from below. Its
+    /// `USE_REMAINDER` is a glass bottle, which a creative player does not get.
     fn potion_use_on(&mut self, pos: Pos, held: &Stack, face: Dir) -> UseResult {
         if face == Dir::Down
             || !self.p.info(self.get(pos)).has_tag("minecraft:convertible_to_mud")
@@ -620,8 +621,6 @@ impl Sim {
         {
             return UseResult::Pass;
         }
-        let bottle = self.stack_of("minecraft:glass_bottle");
-        self.hand_fill(bottle, true);
         // RANDOM: five splashes, each at an x and a z from `level.getRandom().nextDouble()`.
         for _ in 0..10 {
             self.random.next_double();
@@ -629,6 +628,10 @@ impl Sim {
         self.game_event_at(GameEvent::FluidPlace, pos, Context::default());
         if let Some(mud) = self.p.data.block_index("minecraft:mud") {
             self.set_block(pos, self.p.default_of(mud), flag::ALL);
+        }
+        if !self.actor_creative() {
+            let bottle = self.stack_of("minecraft:glass_bottle");
+            self.hand_fill(bottle, false);
         }
         UseResult::Success
     }

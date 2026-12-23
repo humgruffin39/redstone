@@ -388,6 +388,9 @@ impl Sim {
             return self.empty_bucket(pos.offset(face), kind, None);
         }
         if self.evaporates(kind) {
+            if !self.in_bounds(at) {
+                return None;
+            }
             // RANDOM: the sound's pitch, `random.nextFloat() - random.nextFloat()`.
             self.random.next_float();
             self.random.next_float();
