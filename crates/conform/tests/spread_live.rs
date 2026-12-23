@@ -235,6 +235,12 @@ fn left_to_chance() -> Vec<Case> {
     b.extend(floor(3, "stone"));
     out.push(case("mushrooms spread", b, vec![], 4000, wait(200)));
 
+    let (mut b, held) = dispenser(r#"id:"minecraft:flint_and_steel",count:1"#);
+    for (x, y, z) in [(0, 1, 0), (0, 2, 0), (1, 1, 0), (-1, 1, 1), (-2, 1, 2)] {
+        b.push((x, y, z, "oak_planks".into()));
+    }
+    out.push(case("fire burns", b, held, 0, pull(200)));
+
     let mut b = floor(0, "stone");
     for x in -4..=4 {
         let d = (x + 5).min(7);
