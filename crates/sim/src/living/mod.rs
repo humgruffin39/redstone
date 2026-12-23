@@ -541,8 +541,8 @@ impl Sim {
             kind.define_synched_data(self, i);
         }
         let clamp_head = (self.is_mob(i) && self.mob_kind(i).clamps_y_head_rot()).then(|| self.mob_max_head_y_rot(i));
-        // `LivingEntity`'s constructor: `setYRot(random.nextFloat() * (float)(Math.PI * 2))`.
-        let yaw = self.entities[i].random.next_float() * std::f32::consts::TAU;
+        // `LivingEntity`'s constructor: `setYRot(random.nextFloat() * 360.0F)`.
+        let yaw = self.entities[i].random.next_float() * 360.0;
         let l = self.living_mut(i);
         l.y_rot = yaw;
         l.y_head_rot = yaw;

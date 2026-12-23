@@ -437,7 +437,8 @@ fn only_a_jumping_entity_hops_out_of_water() {
         for (x, z) in [(0, 1), (0, 2), (0, -1), (1, 0), (-1, 0)] {
             put(&mut sim, (x, 1, z), "stone");
         }
-        let m = sim.summon_living("mannequin", [0.5, 1.6, 0.6], &LivingOptions::default()).unwrap();
+        let facing = LivingOptions { y_rot: Some(0.0), ..Default::default() };
+        let m = sim.summon_living("mannequin", [0.5, 1.6, 0.6], &facing).unwrap();
         for _ in 0..200 {
             let l = sim.living_by_id_mut(m).unwrap();
             (l.jumping, l.zza) = (jumping, 1.0);

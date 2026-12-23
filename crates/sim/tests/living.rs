@@ -386,3 +386,17 @@ fn generic_kill_hurts_again_at_once() {
         assert_eq!(t.health(m), left, "{kind}");
     }
 }
+
+/// `LivingEntity`'s constructor turns it any way: `random.nextFloat() * 360.0F`.
+#[test]
+fn a_new_mannequin_faces_any_way() {
+    let mut t = T::new();
+    t.floor(0, "stone");
+    let yaws: Vec<f32> = (0..20)
+        .map(|_| {
+            let m = t.sim.summon_living("mannequin", [0.5, 1.0, 0.5], &LivingOptions::default()).unwrap();
+            t.sim.living_by_id(m).unwrap().y_rot
+        })
+        .collect();
+    assert!(yaws.iter().any(|&y| y > 180.0) && yaws.iter().all(|&y| (0.0..360.0).contains(&y)), "{yaws:?}");
+}

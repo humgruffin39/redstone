@@ -90,6 +90,7 @@ fn a_hurt_infested_mob_lets_out_silverfish() {
         t.sim.seed(seed);
         let cow = t.mob("minecraft:cow", [0.5, 1.0, 0.5], None);
         assert!(t.sim.add_effect(cow, "minecraft:infested", 600, 0));
+        let yaw = t.sim.living_by_id(cow).unwrap().y_rot.to_radians() as f64;
         t.sim.damage_entity(cow, "minecraft:magic", 1.0);
         let n = t.count("minecraft:silverfish");
         if n > 0 {
@@ -99,8 +100,8 @@ fn a_hurt_infested_mob_lets_out_silverfish() {
             assert!(near(e.pos[1], 1.0 + 1.4f32 as f64 / 2.0), "{:?}", e.pos);
             assert!(near((e.vel[0].powi(2) + e.vel[2].powi(2)).sqrt(), 0.3), "{:?}", e.vel);
             assert!(near(e.vel[1], 0.0));
-            // Turned by at most a quarter from facing +Z.
-            assert!(e.vel[2] >= -1.0e-6);
+            // Turned by at most a quarter from where the cow looks.
+            assert!(e.vel[2] * yaw.cos() - e.vel[0] * yaw.sin() >= -1.0e-4);
         }
     }
     assert!((12..=50).contains(&bursts.len()), "{}", bursts.len());
