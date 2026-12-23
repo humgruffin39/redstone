@@ -897,8 +897,7 @@ pub(crate) fn drop_preserved_equipment(sim: &mut Sim, i: usize) {
         let Some(st) = sim.living(i).item(slot).cloned() else { continue };
         if sim.mob(i).drop_chances[slot as usize] > 1.0 {
             sim.mob_set_item_slot(i, slot, None);
-            let at = sim.entities[i].pos;
-            sim.spawn_item(at, st, 10);
+            sim.mob_spawn_at_location(i, st, 0.0);
         }
     }
 }

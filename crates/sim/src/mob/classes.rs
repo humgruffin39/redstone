@@ -399,7 +399,9 @@ impl Sim {
             let at = self.entities[i].pos;
             let by = Some(crate::vibration::Source::Entity(self.entities[player].uid));
             self.game_event(crate::vibration::GameEvent::Shear, at, crate::vibration::Context::of(by, None));
-            self.spawn_item([at[0] + seat[0], at[1] + seat[1], at[2] + seat[2]], st, 10);
+            if !self.is_broken(&st) {
+                self.spawn_item([at[0] + seat[0], at[1] + seat[1], at[2] + seat[2]], st, 10);
+            }
             return true;
         }
         false

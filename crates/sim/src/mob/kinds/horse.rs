@@ -1739,18 +1739,17 @@ impl MobKind for Equine {
 
     fn drop_equipment(&self, sim: &mut Sim, i: usize) {
         // `AbstractHorse.dropEquipment`: the inventory.
-        let at = sim.entities[i].pos;
         let inv: Vec<Stack> = ext(sim, i).inventory.iter().flatten().filter(|s| s.count > 0).cloned().collect();
         for st in inv {
             // Not what has `PREVENT_EQUIPMENT_DROP` (curse of vanishing).
             if !sim.ench_has(&st, "minecraft:prevent_equipment_drop") {
-                sim.spawn_item(at, st, 10);
+                sim.mob_spawn_at_location(i, st, 0.0);
             }
         }
         // `AbstractChestedHorse.dropEquipment`: the chest.
         if self.0.is_chested() && ext(sim, i).chest {
             let chest = sim.stack_of("minecraft:chest");
-            sim.spawn_item(at, chest, 10);
+            sim.mob_spawn_at_location(i, chest, 0.0);
             ext_mut(sim, i).chest = false;
         }
     }

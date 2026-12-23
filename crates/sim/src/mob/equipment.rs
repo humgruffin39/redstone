@@ -511,7 +511,7 @@ impl Sim {
                 self.set_damage_value(&mut st, max - worn);
             }
             let at = self.entities[i].pos;
-            self.spawn_item(at, st, 10);
+            self.mob_spawn_at_location(i, st, 0.0);
             // `setItemSlot(slot, EMPTY)`: `onEquipItem` sends out `unequip`.
             self.living_mut(i).equipment[slot as usize] = None;
             let uid = self.entities[i].uid;
@@ -628,8 +628,7 @@ impl Sim {
         if let Some(c) = current {
             // RANDOM: `Math.max(this.random.nextFloat() - 0.1F, 0.0F) < dropChance`.
             if (self.entities[i].random.next_float() - 0.1).max(0.0) < chance {
-                let at = self.entities[i].pos;
-                self.spawn_item(at, c, 10);
+                self.mob_spawn_at_location(i, c, 0.0);
             }
         }
         // `EquipmentSlot.limit`: one in an armor slot.
@@ -839,8 +838,17 @@ impl Sim {
         }
     }
 
-    /// `Mob.spawnAtLocation(stack, yOffset)`.
+    /// `ItemStack.isBroken`: worn through, which only a loaded item is.
+    pub(crate) fn is_broken(&self, st: &Stack) -> bool {
+        let max = self.max_damage(st);
+        max > 0 && self.damage_value(st) >= max
+    }
+
+    /// `Entity.spawnAtLocation(level, stack, yOffset)`, which drops no broken item.
     pub(crate) fn mob_spawn_at_location(&mut self, i: usize, stack: Stack, y_offset: f32) {
+        if self.is_broken(&stack) {
+            return;
+        }
         let p = self.entities[i].pos;
         self.spawn_item([p[0], p[1] + y_offset as f64, p[2]], stack, 10);
     }

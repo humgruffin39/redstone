@@ -315,10 +315,10 @@ impl MobKind for Allay {
         LookKind::Default { reset_x_rot: true }
     }
 
-    /// `travel`: `travelFlying` at its speed.
+    /// `travel`: `travelFlying(input, getSpeed())`, 0.02 in a fluid.
     fn travel(&self, sim: &mut Sim, i: usize, input: [f64; 3]) -> bool {
         let speed = sim.living(i).speed;
-        sim.travel_flying(i, input, speed, speed, speed);
+        sim.travel_flying(i, input, 0.02, speed);
         true
     }
 
@@ -470,14 +470,13 @@ impl MobKind for Allay {
 
     /// `Allay.dropEquipment`: what it gathered, then what it holds (unless cursed to vanish).
     fn drop_equipment(&self, sim: &mut Sim, i: usize) {
-        let at = sim.entities[i].pos;
         for st in ext_mut(sim, i).inventory.remove_all_items() {
-            sim.spawn_item(at, st, 10);
+            sim.mob_spawn_at_location(i, st, 0.0);
         }
         if let Some(held) = sim.living(i).item(Slot::MainHand).cloned().filter(|s| s.count > 0)
             && !sim.ench_has(&held, "minecraft:prevent_equipment_drop")
         {
-            sim.spawn_item(at, held, 10);
+            sim.mob_spawn_at_location(i, held, 0.0);
             sim.mob_set_item_slot(i, Slot::MainHand, None);
         }
     }

@@ -769,8 +769,7 @@ impl Goal for PandaSitGoal {
 
     fn stop(&mut self, sim: &mut Sim, me: usize) {
         if let Some(st) = mainhand(sim, me).cloned() {
-            let at = sim.entities[me].pos;
-            sim.spawn_item(at, st, 10);
+            sim.mob_spawn_at_location(me, st, 0.0);
             sim.living_mut(me).equipment[Slot::MainHand as usize] = None;
             let lazy = ext(sim, me).variant() == Gene::Lazy;
             // RANDOM: `random.nextInt(50) + 10` seconds if lazy, else `random.nextInt(150) + 10`.
@@ -1087,8 +1086,7 @@ impl Sim {
         try_to_sit(self, i);
         eat(self, i, true);
         if let Some(old) = mainhand(self, i).cloned() {
-            let at = self.entities[i].pos;
-            self.spawn_item(at, old, 10);
+            self.mob_spawn_at_location(i, old, 0.0);
         }
         let mut one = st;
         one.count = 1;

@@ -577,8 +577,7 @@ fn stop_walking(sim: &mut Sim, i: usize) {
 /// `spawnAtLocation(stack)`: an item where the mob stands, unless the stack is empty.
 fn spawn_at_location(sim: &mut Sim, i: usize, st: Stack) {
     if st.count > 0 {
-        let at = sim.entities[i].pos;
-        sim.spawn_item(at, st, 10);
+        sim.mob_spawn_at_location(i, st, 0.0);
     }
 }
 

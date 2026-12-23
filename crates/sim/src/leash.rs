@@ -605,6 +605,10 @@ impl Sim {
             self.player_open_vehicle(player, entity);
             return false;
         }
+        // `Player.interactOn`: an item on cooldown does nothing.
+        if self.living(p).item(hand).is_some_and(|st| self.player_on_cooldown(p, st)) {
+            return false;
+        }
         let used = self.interact_with(p, i, hand, height);
         if used == UseResult::Success
             && let Some(p) = self.index_of(player).filter(|&p| self.is_player(p))
