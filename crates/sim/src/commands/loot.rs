@@ -66,7 +66,7 @@ pub(super) fn register(t: &mut Tree) {
 /// What follows a target: `fish`, `loot`, `kill` and `mine`.
 fn sources(t: &mut Tree, target: NodeId, output: Output) {
     let fish = t.literal(target, "fish");
-    let table = t.argument(fish, "loot_table", ArgType::LootTable);
+    let table = t.argument(fish, "loot_table", ArgType::LootTable(&["tool"]));
     let pos = t.argument(table, "pos", ArgType::BlockPos);
     with_tools(t, pos, move |sim, c, tool| {
         let pos = loaded_pos(sim, c, "pos")?;
@@ -77,7 +77,7 @@ fn sources(t: &mut Tree, target: NodeId, output: Output) {
     });
 
     let loot = t.literal(target, "loot");
-    let table = t.argument(loot, "loot_table", ArgType::LootTable);
+    let table = t.argument(loot, "loot_table", ArgType::LootTable(&[]));
     t.runs(table, move |sim, c| {
         let params = LootParams { at: Some(c.source.pos), ..source_params(sim, c, LootParams::origin(here(c))) };
         let drops = table_drops(sim, c, &params);

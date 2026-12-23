@@ -66,6 +66,7 @@ mod load;
 mod load_tag;
 mod structures;
 mod loot;
+mod loot_check;
 mod loot_items;
 mod saved;
 mod saved_mob;

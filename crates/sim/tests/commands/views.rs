@@ -32,7 +32,7 @@ fn compute_gives_the_number_of_a_provider() {
     let half = "{type:'div',left:-5.0,right:2.0}";
     assert_eq!(result(&mut s, &format!("compute default float {half}")), -3);
     assert_eq!(result(&mut s, &format!("compute default float {half} 10")), -25);
-    let unnamed = |v: &str| failed(&format!("command.compute.result.unnamed.invalid: {v}"));
+    let unnamed = |v: &str| failed(&format!("commands.compute.result.unnamed.invalid: {v}"));
     assert_eq!(run(&mut s, "compute default float {type:'div',left:1.0,right:0.0}"), unnamed("Infinity"));
     assert_eq!(
         run(&mut s, "compute default integer {type:'div',left:1,right:0}"),
@@ -58,7 +58,11 @@ fn compute_looks_at_a_block_or_an_entity() {
     ok(&mut s, "scoreboard players set @e[tag=p] o 12");
     let score = "{type:'score',target:'target_entity',score:'o',fallback:1}";
     assert_eq!(result(&mut s, &format!("compute entity @e[tag=p,limit=1] integer {score}")), 12);
-    assert_eq!(result(&mut s, &format!("compute default integer {score}")), 1);
+    // `ValidationWrapper.validateStandAlone`: only this context has a target.
+    let lacks = "argument.resource.validation_failed";
+    assert_eq!(syntax(&mut s, &format!("compute default integer {score}")), lacks);
+    assert_eq!(syntax(&mut s, &format!("compute block 3 1 0 integer {score}")), lacks);
+    assert_eq!(syntax(&mut s, "compute default float {type:'enchantment_level',amount:1.0}"), lacks);
 }
 
 #[test]

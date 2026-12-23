@@ -1,6 +1,6 @@
 //! Argument types: how each reads its text, as `net.minecraft.commands.arguments` does.
 
-use super::items::{ItemInput, ItemPredicate, read_or_id, read_slots};
+use super::items::{ItemInput, ItemPredicate, read_or_id, read_slots, validated};
 use super::path::Path;
 use super::range::Range;
 use super::reader::{CommandError, Parsed, Reader};
@@ -8,6 +8,7 @@ use super::selector::Selector;
 use super::snbt::{matches, read_compound, read_tag};
 use super::source::{Anchor, Source};
 use crate::Sim;
+use crate::loot_check::Element;
 use rdk_core::Pos;
 use rdk_core::data::StateId;
 use rdk_core::nbt::Nbt;
@@ -78,17 +79,18 @@ pub(crate) enum ArgType {
     Slots,
     /// `SlotArgument`, by the name of the slot.
     Slot,
-    /// `ResourceOrIdArgument`: an id, or the element written out.
-    LootTable,
+    /// `ValidatableResourceOrIdArgument`: an id, or the element written out, with what the
+    /// command's context gives besides an origin and an entity.
+    LootTable(&'static [&'static str]),
     Modifier,
     Predicate,
     /// `ResourceOrTagArgument` of a kind of point of interest; a tag keeps its `#`.
     PoiType,
     /// `ResourceOrIdArgument` of a feature.
     Feature,
-    /// `ResourceOrIdArgument` of a context's float and int providers.
-    FloatProvider,
-    IntProvider,
+    /// `ValidatableResourceOrIdArgument` of a context's float and int providers.
+    FloatProvider(&'static [&'static str]),
+    IntProvider(&'static [&'static str]),
     /// `HexColorArgument`: an opaque colour.
     HexColour,
     /// `MessageArgument`.
@@ -574,9 +576,18 @@ impl ArgType {
                     }
                 }
             }
-            ArgType::LootTable => read_or_id(r, "loot_table", |id| sim.p.data.loot_tables.contains_key(id))?,
-            ArgType::Modifier => read_or_id(r, "item_modifier", |id| sim.p.data.item_modifiers.contains_key(id))?,
-            ArgType::Predicate => read_or_id(r, "predicate", |id| sim.p.data.predicates.contains_key(id))?,
+            ArgType::LootTable(gives) => {
+                let v = read_or_id(r, "loot_table", |id| sim.p.data.loot_tables.contains_key(id))?;
+                validated(sim, Element::Table, v, gives)?
+            }
+            ArgType::Modifier => {
+                let v = read_or_id(r, "item_modifier", |id| sim.p.data.item_modifiers.contains_key(id))?;
+                validated(sim, Element::Modifier, v, &[])?
+            }
+            ArgType::Predicate => {
+                let v = read_or_id(r, "predicate", |id| sim.p.data.predicates.contains_key(id))?;
+                validated(sim, Element::Condition, v, &[])?
+            }
             ArgType::PoiType => {
                 let tag = r.peek() == Some('#');
                 if tag {
@@ -595,11 +606,13 @@ impl ArgType {
                 }
                 Value::Text(if tag { format!("#{id}") } else { id })
             }
-            ArgType::FloatProvider => {
-                read_or_id(r, "context_float_provider", |id| sim.p.data.context_float_providers.contains_key(id))?
+            ArgType::FloatProvider(gives) => {
+                let v = read_or_id(r, "context_float_provider", |id| sim.p.data.context_float_providers.contains_key(id))?;
+                validated(sim, Element::Float, v, gives)?
             }
-            ArgType::IntProvider => {
-                read_or_id(r, "context_int_provider", |id| sim.p.data.context_int_providers.contains_key(id))?
+            ArgType::IntProvider(gives) => {
+                let v = read_or_id(r, "context_int_provider", |id| sim.p.data.context_int_providers.contains_key(id))?;
+                validated(sim, Element::Int, v, gives)?
             }
             ArgType::HexColour => {
                 let text = r.read_unquoted();

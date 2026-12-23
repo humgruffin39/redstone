@@ -227,3 +227,22 @@ fn slot_sources_nest_from_the_inside() {
         assert_eq!(slots(&mut s), [row(0, "dirt", count)], "{source}");
     }
 }
+
+/// `ValidationWrapper.validateStandAlone`: a table or a modifier that asks for a tool is refused as
+/// the command is read, unless the command has one; a condition never passes instead.
+#[test]
+fn an_element_that_asks_for_too_much_is_refused() {
+    let mut s = sim();
+    put(&mut s, (3, 1, 3), "chest");
+    let lacks = "argument.resource.validation_failed";
+    assert_eq!(syntax(&mut s, "loot insert 3 1 3 loot minecraft:blocks/coal_ore"), lacks);
+    ok(&mut s, "loot insert 3 1 3 fish minecraft:blocks/coal_ore 3 1 3");
+    ok(&mut s, "loot insert 3 1 3 loot minecraft:chests/simple_dungeon");
+    ok(&mut s, "item replace block 3 1 3 container.0 with stone 3");
+    let bonus = "{type:apply_bonus,enchantment:fortune,formula:ore_drops}";
+    assert_eq!(syntax(&mut s, &format!("item modify block 3 1 3 container.0 {bonus}")), lacks);
+    let by_player = "{type:killed_by_player}";
+    ok(&mut s, &format!("execute unless predicate {by_player}"));
+    let never = format!("{{type:filtered,item_filter:{{}},on_pass:{bonus},condition:{by_player}}}");
+    ok(&mut s, &format!("item modify block 3 1 3 container.0 {never}"));
+}

@@ -3,13 +3,14 @@
 
 use super::args::{Value, read_identifier};
 use super::range::Range;
-use super::reader::{CommandError, Parsed, Reader};
+use super::reader::{CommandError, ErrorKind, Parsed, Reader};
 use super::snbt::read_tag;
 use super::tree::Context;
 use crate::Sim;
 use crate::component_check::{COMMON, Holder, same};
 use crate::load::Map;
 use crate::loot::{LootParams, nbt_int, short};
+use crate::loot_check::{Element, fits};
 use crate::slot_access::empty;
 use crate::world::Stack;
 use rdk_core::Pos;
@@ -665,15 +666,29 @@ pub(super) fn read_or_id(r: &mut Reader, registry: &str, has: impl Fn(&str) -> b
 
 /// The element a `ResourceOrIdArgument` read, as data packs write it.
 pub(super) fn element(c: &Context, name: &str) -> Option<Json> {
-    match c.arg(name)? {
+    written(c.arg(name)?, name == "feature")
+}
+
+fn written(v: &Value, plain: bool) -> Option<Json> {
+    match v {
         Value::Text(id) => Some(Json::String(id.clone())),
         Value::Nbt(tag) => {
-            let mut element = if name == "feature" { plain_json(tag) } else { to_json("", tag) };
+            let mut element = if plain { plain_json(tag) } else { to_json("", tag) };
             full_ids(&mut element);
             Some(element)
         }
         _ => None,
     }
+}
+
+/// `ValidationWrapper.validateStandAlone`: `v`, unless it asks for what a context that gives
+/// `gives` lacks. The error has no cursor.
+pub(super) fn validated(sim: &Sim, kind: Element, v: Value, gives: &[&str]) -> Parsed<Value> {
+    if written(&v, false).is_none_or(|e| fits(&sim.p.data, kind, &e, gives)) {
+        return Ok(v);
+    }
+    let message = "argument.resource.validation_failed".to_string();
+    Err(CommandError { kind: ErrorKind::Syntax, message, cursor: None })
 }
 
 /// Gives the ids in a written element their namespace, which the codecs add and data packs as

@@ -18,6 +18,17 @@ enum Looks {
     Entity,
 }
 
+impl Looks {
+    /// What the context has besides an origin and an entity.
+    fn gives(self) -> &'static [&'static str] {
+        match self {
+            Looks::Default => &[],
+            Looks::Block => &["block_state", "block_entity"],
+            Looks::Entity => &["target_entity"],
+        }
+    }
+}
+
 pub(super) fn register(t: &mut Tree) {
     let root = t.command("compute", 2);
     let default = t.literal(root, "default");
@@ -32,12 +43,12 @@ pub(super) fn register(t: &mut Tree) {
 
 fn providers(t: &mut Tree, parent: NodeId, looks: Looks) {
     let float = t.literal(parent, "float");
-    let provider = t.argument(float, "provider", ArgType::FloatProvider);
+    let provider = t.argument(float, "provider", ArgType::FloatProvider(looks.gives()));
     let scale = t.argument(provider, "scale", ArgType::Float { min: f32::MIN, max: f32::MAX });
     t.runs(provider, move |sim, c| compute_float(sim, c, looks, 1.0));
     t.runs(scale, move |sim, c| compute_float(sim, c, looks, c.double("scale") as f32));
     let int = t.literal(parent, "integer");
-    let provider = t.argument(int, "provider", ArgType::IntProvider);
+    let provider = t.argument(int, "provider", ArgType::IntProvider(looks.gives()));
     t.runs(provider, move |sim, c| {
         let params = params(sim, c, looks)?;
         let Some(v) = element(c, "provider") else { return Ok(0) };
@@ -89,7 +100,7 @@ fn compute_float(sim: &mut Sim, c: &Context, looks: Looks, scale: f32) -> Parsed
 /// `throwInvalidValue`.
 fn invalid(c: &Context, value: &str) -> CommandError {
     CommandError::failed(match c.arg("provider") {
-        Some(Value::Text(id)) => format!("command.compute.result.named.invalid: {id} {value}"),
-        _ => format!("command.compute.result.unnamed.invalid: {value}"),
+        Some(Value::Text(id)) => format!("commands.compute.result.named.invalid: {id} {value}"),
+        _ => format!("commands.compute.result.unnamed.invalid: {value}"),
     })
 }
