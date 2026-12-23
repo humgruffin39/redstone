@@ -9,7 +9,6 @@ use std::sync::Arc;
 use std::time::Duration;
 use ureq::config::Config;
 use ureq::http::Uri;
-use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
 use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 
@@ -60,11 +59,10 @@ pub fn fetch(data: &Arc<GameData>, library: &mut Library, url: &str, title: Opti
     if !["http://", "https://"].iter().any(|s| url.starts_with(s)) {
         bail!("`{url}`: give an http or https URL");
     }
-    let tls = TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build();
     let config = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(60)))
         .max_redirects(5)
-        .tls_config(tls)
+        .tls_config(rdk_real::tls())
         .build();
     let agent = ureq::Agent::with_parts(config, DefaultConnector::default(), Public::default());
     let bytes = download(&agent, url)?;

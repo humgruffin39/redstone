@@ -4,7 +4,7 @@
 //!
 //! What is known of the files is taken from `index.jsonl` in the folder, one object a line with
 //! `path` and any of `title`, `author`, `page_url`, `license`, `category`, `description`; and
-//! `verdicts.tsv`, lines of an id, a tab and how a comparison with the real game ended.
+//! `verdicts.tsv`, lines of an id, a space and how a comparison with the real game ended.
 
 use rdk_bench::library::{INDEX, Library, Origin, entry, id_of};
 use serde_json::Value;
@@ -53,7 +53,7 @@ fn main() -> anyhow::Result<()> {
         origins.insert(text("path"), o);
     }
     let verdicts = std::fs::read_to_string(folder.join("verdicts.tsv")).unwrap_or_default();
-    let verdicts: HashMap<&str, &str> = verdicts.lines().filter_map(|l| l.split_once('\t')).collect();
+    let verdicts: HashMap<&str, &str> = verdicts.lines().filter_map(|l| l.split_once(char::is_whitespace)).map(|(id, v)| (id, v.trim())).collect();
     let mut all = Vec::new();
     files(folder, folder, &mut all);
     all.retain(|p| !paths.contains(p) && (args.len() < 2 || args[1..].iter().any(|a| p.contains(a.as_str()))));
