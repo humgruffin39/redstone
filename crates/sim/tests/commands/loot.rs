@@ -207,3 +207,23 @@ fn written_modifiers_take_any_kind_of_number() {
     let held = "execute if data block 3 1 3 Items[{components:{'minecraft:custom_data':{a:1b,b:2s,c:1}}}]";
     assert_eq!(run(&mut s, held), None);
 }
+
+/// `SlotCollection.Limited` and `Filtered`: a limit within a filter counts the slots that the
+/// filter would leave out, empty ones too, and a filter within a limit does not.
+#[test]
+fn slot_sources_nest_from_the_inside() {
+    let mut s = sim();
+    s.add_player([0.5, 1.0, 5.5], &PlayerOptions::default());
+    put(&mut s, (3, 1, 3), "chest");
+    for (slot, stack) in [(1, "dirt 1"), (2, "stone 2"), (3, "dirt 3")] {
+        ok(&mut s, &format!("item replace entity @p hotbar.{slot} with {stack}"));
+    }
+    let hotbar = r#"{type:"slot_range",source:"this",slots:"hotbar.*"}"#;
+    let limit = |inner: &str| format!(r#"{{type:"limit_slots",limit:2,slot_source:{inner}}}"#);
+    let dirt = |inner: &str| format!(r#"{{type:"filtered",item_filter:{{items:"minecraft:dirt"}},slot_source:{inner}}}"#);
+    for (source, count) in [(dirt(&limit(hotbar)), 1), (limit(&dirt(hotbar)), 4)] {
+        ok(&mut s, "item override block 3 1 3 container.* with air");
+        ok(&mut s, &format!(r#"execute as @p run loot insert 3 1 3 loot {{pools:[{{rolls:1,entries:[{{type:"slots",slot_source:{source}}}]}}]}}"#));
+        assert_eq!(slots(&mut s), [row(0, "dirt", count)], "{source}");
+    }
+}
