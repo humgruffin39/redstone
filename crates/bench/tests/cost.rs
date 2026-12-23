@@ -497,7 +497,7 @@ fn rates_know_where_they_hold() {
     let mut r = proven();
     assert_eq!((r.machine.as_str(), r.when.as_str()), ("a machine", "2026-12-23"));
     let version = |m: &str| data().mods.iter().find(|(id, _)| id == m).map(|(_, v)| v.clone());
-    r.mods = ["lithium", "moonrise", "alternate-current", "krypton", "letmedespawn"]
+    r.mods = ["lithium", "moonrise", "alternate-current", "c2me", "vmp", "krypton", "letmedespawn"]
         .into_iter()
         .filter_map(|m| Some((m.to_string(), version(m)?)))
         .collect();

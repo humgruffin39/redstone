@@ -38,7 +38,7 @@ fn seconds() -> Value {
 }
 
 pub const INSTRUCTIONS: &str = "\
-RDK designs, runs and checks Minecraft Java 26.3 redstone machines. A world is simulated by a port of \
+RDK designs, runs and checks Minecraft Java 26.4.1 redstone machines. A world is simulated by a port of \
 the game's own code, tick by tick; the real game can repeat it as the last check.
 
 Usual way: `blueprint` find, for machines like it that work -> `world` create -> `act` (draw the machine with `build`, or `blueprint` load a file) -> `look` at the \

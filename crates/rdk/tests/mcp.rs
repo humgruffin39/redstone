@@ -1094,7 +1094,7 @@ fn cases_that_are_varied_side_by_side_are_told_in_order() {
 fn a_world_may_leave_chunks_unloaded() {
     let mut c = Client::start(true);
     for (world, forced, runs) in [("near", 0, true), ("far", 2, false)] {
-        let made = json!({ "action": "create", "world": world, "chunks": { "forced": [[forced, 0]] } });
+        let made = json!({ "action": "create", "world": world, "chunks": { "forced": [[forced, 0]], "system": "moonrise" } });
         has(&c.good("world", made), &["chunks load by tickets, saved and unloaded as with Moonrise: 1 forced, view distance 10"]);
         c.good("act", json!({ "world": world, "ops": machine() }));
         let ops = json!([

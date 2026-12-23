@@ -15,17 +15,19 @@ fn data() -> Arc<GameData> {
     DATA.get_or_init(|| game_data("josanism").expect("game data")).clone()
 }
 
+/// The same game with one more mod.
+fn with_mod(id: &str) -> Arc<GameData> {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+    let mut d = GameData::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
+    assert!(!d.has_mod(id));
+    d.mods.push((id.into(), "1".into()));
+    Arc::new(d)
+}
+
 /// The same game with the Alternate Current mod.
 fn with_alternate_current() -> Arc<GameData> {
     static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let mut d = GameData::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
-        assert!(!d.has_mod("alternate-current"));
-        d.mods.push(("alternate-current".into(), "1".into()));
-        Arc::new(d)
-    })
-    .clone()
+    DATA.get_or_init(|| with_mod("alternate-current")).clone()
 }
 
 const LOW: Pos = Pos { x: -2, y: 0, z: -2 };
@@ -497,7 +499,7 @@ fn a_repeater_across_a_chunk_border_breaks_only_without_moonrise() {
     let away = Some(Away { after: 4, ticks: 40, near: None });
     let c = Condition { shift: Pos::new(border, 0, 0), away, ..Condition::default() };
     let axes = Axes { also: vec![c], ..Axes::default() };
-    let r = check(&data(), &t, &Options { axes: Some(axes), ..Options::default() }).unwrap();
+    let r = check(&with_mod("moonrise"), &t, &Options { axes: Some(axes), ..Options::default() }).unwrap();
     assert!((r.failed, r.tried) == (1, 1) && r.breaks[0].systems == [ChunkSystem::Vanilla], "{}", show(&r));
     assert!(r.breaks[0].lasting == 1 && r.system == ChunkSystem::Moonrise, "{}", show(&r));
 }

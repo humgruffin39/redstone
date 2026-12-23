@@ -130,8 +130,8 @@ fn hoppers_move_on_the_tick_after_a_record_ends() {
     let want = [
         "tick 1442 block_entity (24, 2, 0): hopper[enabled=false,facing=down] -> hopper[enabled=true,facing=down]",
         "tick 1442 block_entity (24, 4, 0): hopper[enabled=false,facing=down] -> hopper[enabled=true,facing=down]",
-        "tick 1443 block_entity (24, 3, 0): jukebox[has_record=true] -> jukebox[has_record=false]",
-        "tick 1444 block_entity (24, 3, 0): jukebox[has_record=false] -> jukebox[has_record=true]",
+        "tick 1443 block_entity (24, 3, 0): jukebox[has_record=true,playlist_mode=false] -> jukebox[has_record=false,playlist_mode=false]",
+        "tick 1444 block_entity (24, 3, 0): jukebox[has_record=false,playlist_mode=false] -> jukebox[has_record=true,playlist_mode=false]",
         "tick 1444 block_entity (24, 2, 0): hopper[enabled=true,facing=down] -> hopper[enabled=false,facing=down]",
         "tick 1444 block_entity (24, 4, 0): hopper[enabled=true,facing=down] -> hopper[enabled=false,facing=down]",
         &format!("tick 1445 block_tick (24, 3, 2): {} -> {}", wire(11), wire(2)),
