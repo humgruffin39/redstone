@@ -606,40 +606,55 @@ fn items_move_as_in_the_game() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// Runs a scenario on the game and then on the simulator, started alike, and prints how every row
+/// Runs scenarios on one game and then on the simulator, started alike, and prints how every row
 /// compares before it fails for any.
-fn matches_the_game(name: &str) {
-    let scenario = rdk_conform::scenarios::find(name);
-    let experiments: Vec<String> = scenario.experiments().iter().map(|e| e.to_string()).collect();
+fn match_the_game(names: &[&str]) {
+    let all: Vec<_> = names.iter().map(|n| rdk_conform::scenarios::find(n)).collect();
+    let experiments: Vec<String> = all[0].experiments().iter().map(|e| e.to_string()).collect();
     let mut server = server_with(&experiments);
-    let started = std::time::Instant::now();
     let mut world = World::game(&mut server, game_data(PROFILE).expect("game data"));
-    let real = scenario.measure(&mut world);
-    let (starts, ids, said) = (world.starts.clone(), std::mem::take(&mut world.ids), world.take_notes());
-    if ids.crossed.iter().any(|c| !c.is_empty()) {
-        println!("the game's entity ids: summoned {:?}, crossed {:?}", ids.summoned, ids.crossed);
-    }
-    let took = started.elapsed().as_secs_f64();
-    server.stop();
+    let mut bad = Vec::new();
     let seed = std::env::var("RDK_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(1);
-    let mut world = World::sim(scenario.data(game_data(PROFILE).expect("game data")), seed, starts);
-    world.ids = ids;
-    let sim = scenario.measure(&mut world);
-    let lines = rdk_conform::report::compare(&real, &sim);
-    for l in &lines {
-        println!("{l}");
+    for scenario in all {
+        assert_eq!(scenario.experiments(), experiments, "{} takes a server of its own", scenario.name);
+        let started = std::time::Instant::now();
+        let real = scenario.measure(&mut world);
+        let (starts, ids) = (std::mem::take(&mut world.starts), std::mem::take(&mut world.ids));
+        if ids.crossed.iter().any(|c| !c.is_empty()) {
+            println!("the game's entity ids: summoned {:?}, crossed {:?}", ids.summoned, ids.crossed);
+        }
+        let took = started.elapsed().as_secs_f64();
+        let mut sim_world = World::sim(scenario.data(game_data(PROFILE).expect("game data")), seed, starts);
+        sim_world.ids = ids;
+        let sim = scenario.measure(&mut sim_world);
+        let lines = rdk_conform::report::compare(&real, &sim);
+        for l in &lines {
+            println!("{l}");
+        }
+        for n in world.take_notes().iter().chain(&sim_world.take_notes()) {
+            println!("note     {n}");
+        }
+        let apart = lines.iter().filter(|l| !l.same).count();
+        println!("{}: {apart} of {} rows disagree, the game took {took:.0} s", scenario.name, lines.len());
+        if apart > 0 {
+            bad.push(scenario.name);
+        }
     }
-    for n in said.iter().chain(&world.take_notes()) {
-        println!("note     {n}");
-    }
-    let bad = lines.iter().filter(|l| !l.same).count();
-    println!("{name}: {bad} of {} rows disagree, the game took {took:.0} s", lines.len());
-    assert_eq!(bad, 0, "{name}: rows disagree with the game");
+    server.stop();
+    assert!(bad.is_empty(), "rows disagree with the game: {bad:?}");
+}
+
+/// The scenarios that `RDK_ONLY` names, separated by commas, on one server.
+#[test]
+#[ignore]
+fn chosen_scenarios() {
+    let only = std::env::var("RDK_ONLY").expect("RDK_ONLY");
+    match_the_game(&only.split(',').collect::<Vec<_>>());
 }
 
 macro_rules! scenarios {
     ($($name:ident),* $(,)?) => {
-        $(#[test] #[ignore] fn $name() { matches_the_game(stringify!($name)); })*
+        $(#[test] #[ignore] fn $name() { match_the_game(&[stringify!($name)]); })*
     };
 }
 
@@ -667,6 +682,24 @@ scenarios!(
     vehicle_bounces,
     copper_golem_chests,
     improved_minecarts,
+    jukeboxes,
+    dispensing,
+    dispensed_shots,
+    shots,
+    by_hand,
+    fluids_and_ice,
+    icicles,
+    plants_and_walls,
+    falls,
+    landings,
+    currents,
+    blasts_and_frames,
+    cold_and_hot,
+    freezing_mobs,
+    frostbite_throws,
+    ways,
+    fed_and_ridden,
+    command_lines,
 );
 
 /// Chunks that load and unload as the game has it, on a bench server whose chunks were set free

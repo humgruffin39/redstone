@@ -4,7 +4,12 @@
 //! distribution. Mobs that must not walk have no movement speed: their AI runs and every push moves
 //! them, but no step of their own does.
 
+mod cold_mobs;
+mod command_lines;
 mod containers;
+mod devices;
+mod falls;
+mod ice;
 mod minecarts;
 mod physics;
 mod portals;
@@ -78,6 +83,24 @@ pub const ALL: &[Scenario] = &[
     Scenario { name: "vehicle_bounces", run: physics::vehicle_bounces },
     Scenario { name: "copper_golem_chests", run: containers::copper_golem_chests },
     Scenario { name: "improved_minecarts", run: minecarts::improved_minecarts },
+    Scenario { name: "jukeboxes", run: devices::jukeboxes },
+    Scenario { name: "dispensing", run: devices::dispensing },
+    Scenario { name: "dispensed_shots", run: devices::dispensed_shots },
+    Scenario { name: "shots", run: devices::shots },
+    Scenario { name: "by_hand", run: devices::by_hand },
+    Scenario { name: "fluids_and_ice", run: ice::fluids_and_ice },
+    Scenario { name: "icicles", run: ice::icicles },
+    Scenario { name: "plants_and_walls", run: ice::plants_and_walls },
+    Scenario { name: "falls", run: falls::falls },
+    Scenario { name: "landings", run: falls::landings },
+    Scenario { name: "currents", run: falls::currents },
+    Scenario { name: "blasts_and_frames", run: falls::blasts_and_frames },
+    Scenario { name: "cold_and_hot", run: falls::cold_and_hot },
+    Scenario { name: "freezing_mobs", run: cold_mobs::freezing_mobs },
+    Scenario { name: "frostbite_throws", run: cold_mobs::frostbite_throws },
+    Scenario { name: "ways", run: cold_mobs::ways },
+    Scenario { name: "fed_and_ridden", run: cold_mobs::fed_and_ridden },
+    Scenario { name: "command_lines", run: command_lines::command_lines },
 ];
 
 /// The scenario of that name.

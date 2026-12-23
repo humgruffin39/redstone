@@ -3,6 +3,7 @@ package rdk;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import com.mojang.authlib.GameProfile;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -13,6 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
@@ -86,6 +88,41 @@ final class Actor {
             o.addProperty("players", level.players().size());
         }
         return o;
+    }
+
+    /**
+     * What the player in the level does with what it holds: `click` a block face, `use` the item in the air,
+     * `dig` a block or let it go (`undig`), or press `button` of the block's menu.
+     */
+    static JsonElement act(JsonObject req) {
+        if (guest == null) {
+            throw new IllegalArgumentException("no player is in the level");
+        }
+        ServerPlayer p = guest;
+        ServerLevel level = p.level();
+        BlockPos pos = req.has("pos") ? J.pos(req.get("pos")) : null;
+        ItemStack held = p.getMainHandItem();
+        boolean done = switch (req.get("act").getAsString()) {
+            case "click" -> {
+                Direction face = J.dir(req, "face", Direction.UP);
+                BlockHitResult hit = new BlockHitResult(faceCenter(pos, face, 0.5), face, pos, false);
+                yield p.gameMode.useItemOn(p, level, held, InteractionHand.MAIN_HAND, hit).consumesAction();
+            }
+            case "use" -> p.gameMode.useItem(p, level, held, InteractionHand.MAIN_HAND).consumesAction();
+            case "dig", "undig" -> {
+                var action = req.get("act").getAsString().equals("dig")
+                    ? ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK
+                    : ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK;
+                p.gameMode.handleBlockBreakAction(pos, action, Direction.UP, level.getMaxY(), 0);
+                yield level.getBlockState(pos).isAir();
+            }
+            case "button" -> {
+                var menu = level.getBlockState(pos).getMenuProvider(level, pos).createMenu(1, p.getInventory(), p);
+                yield menu != null && menu.clickMenuButton(p, J.integer(req, "button", 0));
+            }
+            default -> throw new IllegalArgumentException("unknown act " + req.get("act"));
+        };
+        return new JsonPrimitive(done);
     }
 
     /** Opens a container as a player's menu does, or closes it again: no menu is made. */
@@ -360,7 +397,7 @@ final class Actor {
         return Ops.describe(e, true);
     }
 
-    /** A player with no client: it never ticks, never takes damage and opens no screens. */
+    /** A player with no client: only its digging ticks, it never takes damage and opens no screens. */
     private static final class RdkPlayer extends ServerPlayer {
         RdkPlayer(ServerLevel level, GameProfile profile) {
             super(level.getServer(), level, profile, ClientInformation.createDefault());
@@ -368,7 +405,9 @@ final class Actor {
         }
 
         @Override
-        public void tick() {}
+        public void tick() {
+            gameMode.tick();
+        }
 
         /** Runs an attack as if `stack` had long been in hand, which only ticks bring about. */
         void rested(ItemStack stack, Runnable attack) {

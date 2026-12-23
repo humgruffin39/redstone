@@ -109,6 +109,7 @@ final class Ops {
             case "command" -> command(req);
             case "dimension" -> dimension(req);
             case "player" -> Actor.guest(req);
+            case "act" -> Actor.act(req);
             case "open" -> Actor.open(req);
             case "function" -> function(req);
             case "raid" -> raid(req);

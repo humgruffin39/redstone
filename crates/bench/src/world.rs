@@ -75,6 +75,20 @@ pub struct Target {
     who: Who,
 }
 
+/// What the player that [`World::player`] put there does with what it holds.
+#[derive(Clone, Copy, Debug)]
+pub enum Act {
+    /// Clicks the middle of a face of a block.
+    Click(Pos, Dir),
+    /// Uses the item in the air, the way it looks.
+    Use,
+    /// Starts to break a block, or says that it is broken.
+    Dig(Pos),
+    Undig(Pos),
+    /// Opens the menu of a block, presses a button there and leaves it.
+    Button(Pos, i32),
+}
+
 /// How each side knows an entity.
 #[derive(Clone, Debug)]
 enum Who {
@@ -705,6 +719,50 @@ impl<'a> World<'a> {
             }
         }
         Ok(())
+    }
+
+    /// Has the player there do something. Returns whether that came to anything: the click or use was
+    /// taken, the block is gone or the menu knew the button. It holds what a command gave it.
+    pub fn act(&mut self, act: Act) -> Result<bool> {
+        let o = self.origin;
+        match &mut self.side {
+            Side::Game { server, .. } => {
+                let args = match act {
+                    Act::Click(p, face) => json!({ "act": "click", "pos": list(p, o), "face": face }),
+                    Act::Use => json!({ "act": "use" }),
+                    Act::Dig(p) => json!({ "act": "dig", "pos": list(p, o) }),
+                    Act::Undig(p) => json!({ "act": "undig", "pos": list(p, o) }),
+                    Act::Button(p, b) => json!({ "act": "button", "pos": list(p, o), "button": b }),
+                };
+                Ok(server.call("act", args)? == true)
+            }
+            Side::Sim { sim, player, .. } => {
+                let who = player.context("no player is in the level")?;
+                let took = |r: UseResult| !matches!(r, UseResult::Pass | UseResult::Fail);
+                Ok(match act {
+                    Act::Click(p, face) => {
+                        let (q, f) = (p + o, Pos::ZERO.offset(face));
+                        let on = |c: i32, d: i32| c as f64 + 0.5 + d as f64 * 0.5;
+                        let hit = [on(q.x, f.x), on(q.y, f.y), on(q.z, f.z)];
+                        took(acting(sim, q, "clicks", |s| s.player_use_item_on(who, Slot::MainHand, q, face, hit)))
+                    }
+                    Act::Use => took(sim.player_use_item(who, Slot::MainHand)),
+                    Act::Dig(p) => {
+                        acting(sim, p + o, "breaks the block", |s| s.player_start_digging(who, p + o));
+                        sim.data().name(sim.peek(p + o)).ends_with("air")
+                    }
+                    Act::Undig(p) => {
+                        acting(sim, p + o, "breaks the block", |s| s.player_stop_digging(who, p + o));
+                        sim.data().name(sim.peek(p + o)).ends_with("air")
+                    }
+                    Act::Button(p, b) => {
+                        let done = sim.player_open_container(who, p + o) && sim.player_menu_button(who, b);
+                        sim.player_close_container(who);
+                        done
+                    }
+                })
+            }
+        }
     }
 
     /// Runs a command, which must hold no relative place.

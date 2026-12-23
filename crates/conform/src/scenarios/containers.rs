@@ -8,7 +8,7 @@ use rdk_core::nbt::{Nbt, path};
 use rdk_core::{Area, Pos};
 
 /// The slots, items and counts of a saved list of items, in slot order.
-fn held(tag: Option<&Nbt>, keys: &[&str]) -> Vec<(i64, String, i64)> {
+pub(super) fn held(tag: Option<&Nbt>, keys: &[&str]) -> Vec<(i64, String, i64)> {
     let list = tag.and_then(|t| path(t, keys));
     let mut out: Vec<_> = items(list)
         .iter()
