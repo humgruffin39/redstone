@@ -1081,6 +1081,45 @@ fn the_same_calls_run_from_a_command() {
     has(&String::from_utf8(out.stdout).unwrap(), &["made `w`", "2 done"]);
 }
 
+/// Checks that `compare` found the two sides alike, but for the stone [`machine`]'s dropper throws:
+/// its sideways speed is drawn by chance, so at the end it lies on the floor on one side and may have
+/// gone over the edge on the other. That it stays as often on both is what
+/// `a_stone_thrown_at_the_edge_stays_as_often` in `rdk-conform` compares.
+fn agrees_but_for_the_stone(told: &str) {
+    let mut lines = told.lines().skip_while(|l| !l.starts_with("AGREE") && !l.starts_with("DISAGREE"));
+    let verdict = lines.next().unwrap_or_else(|| panic!("no verdict in:\n{told}"));
+    if verdict.starts_with("AGREE") {
+        return;
+    }
+    let changes: Vec<&str> = verdict.split(' ').filter(|w| w.parse::<usize>().is_ok()).collect();
+    assert!(changes.len() == 2 && changes[0] == changes[1], "{told}");
+    let differs: Vec<&str> = lines.take_while(|l| !l.starts_with("the simulator's notes")).collect();
+    let [what, how] = differs[..] else { panic!("{told}") };
+    assert!(what.starts_with("entities at the end") && what.ends_with(" (1):"), "{told}");
+    assert!(["  item: game 0, simulator 1", "  item: game 1, simulator 0"].contains(&how), "{told}");
+}
+
+#[test]
+fn only_the_thrown_stone_may_differ() {
+    let told = |changes: &str, rest: &str| {
+        format!("5 steps\nDISAGREE: {changes} in the simulator\n{rest}the simulator's notes (1):\n  air: throws an item")
+    };
+    let stone = "entities at the end (1):\n  item: game 0, simulator 1\n";
+    agrees_but_for_the_stone("5 steps\nAGREE: 28 block changes in the same order");
+    agrees_but_for_the_stone(&told("28 block changes in the game, 28", stone));
+    let lamp = format!("blocks at the end (1):\n  4 65 0: game a, simulator b\n{stone}");
+    for wrong in [
+        told("28 block changes in the game, 27", stone),
+        told("28 block changes in the game, 28", &lamp),
+        told("28 block changes in the game, 28", "entities at the end (1):\n  cow: game 0, simulator 1\n"),
+        told("28 block changes in the game, 28", "entities at the end (1):\n  item: game 0, simulator 2\n"),
+        told("28 block changes in the game, 28", ""),
+        "5 steps".into(),
+    ] {
+        assert!(std::panic::catch_unwind(|| agrees_but_for_the_stone(&wrong)).is_err(), "let through:\n{wrong}");
+    }
+}
+
 /// Starts the real game: `cargo test -p rdk --test mcp -- --ignored`.
 #[test]
 #[ignore = "starts the real game"]
@@ -1094,8 +1133,7 @@ fn the_real_game_agrees_about_the_machine() {
     c.good("act", json!({ "world": "w", "ops": ops }));
     let told = c.good("real", json!({ "action": "compare", "world": "w" }));
     println!("{told}");
-    has(&told, &["AGREE"]);
-    assert!(!told.contains("DISAGREE"), "{told}");
+    agrees_but_for_the_stone(&told);
     let told = c.good("real", json!({ "action": "causes", "world": "w" }));
     println!("{told}");
     assert!(told.starts_with("AGREE") || told.contains("the game's record lacks"), "{told}");
@@ -1155,7 +1193,7 @@ fn the_real_game_agrees_in_every_dimension() {
     c.good("act", json!({ "world": "w", "ops": [{ "do": "use", "at": [0, 65, 0] }, { "do": "tick", "n": 40 }] }));
     let told = c.good("real", json!({ "action": "compare", "world": "w" }));
     println!("{told}");
-    assert!(told.contains("AGREE") && !told.contains("DISAGREE"), "{told}");
+    agrees_but_for_the_stone(&told);
     has(&c.good("real", json!({ "action": "stop" })), &["stopped"]);
     c.end();
 }
