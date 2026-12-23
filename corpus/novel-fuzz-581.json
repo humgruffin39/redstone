@@ -1,0 +1,13 @@
+{
+  "name": "novel fuzz 581",
+  "profile": "josanism",
+  "setup": [],
+  "start": {"game_time":329040,"clock":6000},
+  "random_tick_speed": 0,
+  "steps": [
+    {"do":"summon_mob","at":[4,2,4],"mob":"armor_stand","height_16":0},
+    {"do":"place","at":[4,2,4],"state":"calcite_slab[type=top]"}
+  ],
+  "trace": [],
+  "contents": []
+}
