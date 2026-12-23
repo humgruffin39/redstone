@@ -266,10 +266,10 @@ pub fn find(m: &Machine, runs: &Runs) -> Result<Vec<Unit>> {
         held.insert(p.below());
     }
     // From the end inwards, as a row of them goes one after another.
-    loop {
-        let Some(p) = held.iter().copied().find(|p| m.design.area.contains(*p) && look.spare(&w, *p, &held)) else {
-            break;
-        };
+    let next = |w: &World, held: &BTreeSet<Pos>| {
+        held.iter().copied().find(|p| m.design.area.contains(*p) && look.spare(w, *p, held))
+    };
+    while let Some(p) = next(&w, &held) {
         held.remove(&p);
         w.set(p, "air")?;
         w.tick(4)?;
