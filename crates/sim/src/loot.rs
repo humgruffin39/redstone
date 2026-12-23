@@ -520,13 +520,12 @@ impl Sim {
                 }
                 false
             }
-            // `EntryGroup.compose`: a group of one is that entry, and passes when it does.
+            // `EntryGroup.compose`: a group passes whatever its entries do.
             "group" => {
-                let mut passed = true;
                 for c in children() {
-                    passed = self.loot_expand(c, cx, &mods, out);
+                    self.loot_expand(c, cx, &mods, out);
                 }
-                passed || children().count() > 1
+                true
             }
             "sequence" => {
                 for c in children() {
@@ -1959,18 +1958,16 @@ mod tests {
         (got.into_iter().map(|s| (s.item, s.count)).collect(), cx.unknown)
     }
 
-    /// `EntryGroup.compose`: one child stands for the group, so `alternatives` goes on when it
-    /// fails; a group of two always passes.
+    /// `EntryGroup.compose`: `alternatives` stops at a group, even one whose only entry fails.
     #[test]
-    fn a_group_of_one_passes_when_its_entry_does() {
+    fn a_group_passes_whatever_its_entries_do() {
         let mut sim = new_sim();
         let never = json!({ "type": "minecraft:item", "name": "minecraft:egg", "condition": { "type": "minecraft:any_of", "terms": [] } });
         let stone = json!({ "type": "minecraft:item", "name": "minecraft:stone" });
         let of = |group: Value| {
             json!([{ "type": "minecraft:alternatives", "children": [{ "type": "minecraft:group", "children": group }, stone] }])
         };
-        let one = entries(&mut sim, of(json!([never])));
-        assert_eq!(one, (vec![("minecraft:stone".to_string(), 1)], Vec::new()));
+        assert_eq!(entries(&mut sim, of(json!([never]))), (Vec::new(), Vec::new()));
         assert_eq!(entries(&mut sim, of(json!([never, never]))), (Vec::new(), Vec::new()));
     }
 
