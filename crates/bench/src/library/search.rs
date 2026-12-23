@@ -217,7 +217,7 @@ fn proof(e: &Entry, asked: &[Term]) -> f64 {
         } else if inputs(e).any(leaf) {
             1.1
         } else {
-            0.75
+            0.85
         };
     }
     if asks("clock") {
@@ -279,7 +279,9 @@ fn told(i: &Input) -> String {
     let mut does = Vec::new();
     if let Some(o) = &i.opens {
         let place = if o.axis == rdk_core::Axis::Y { " in the floor" } else { "" };
-        does.push(format!("opens {}x{}{place} at {}{}", o.width, o.height, xyz(o.at), if o.shuts { ", shuts again" } else { ", STAYS OPEN" }));
+        let (does_so, back) = if o.shuts { ("shuts", "opens again") } else { ("opens", "shuts again") };
+        let back = if o.back { format!(", {back}") } else { ", STAYS SO".to_string() };
+        does.push(format!("{does_so} a {}x{} way{place} at {}{back}", o.width, o.height, xyz(o.at)));
     }
     if !i.moves.is_empty() {
         let moves: Vec<String> = i.moves.iter().take(3).map(|(k, n)| format!("{n} {k}")).collect();
@@ -301,7 +303,8 @@ fn told(i: &Input) -> String {
     };
     let lost: usize = i.lost.iter().map(|(_, n)| n).sum();
     let lost = if lost > 0 { format!(", LOSES {lost} parts") } else { String::new() };
-    format!("{} {}: {} ({time}{}{lost})", i.block, xyz(i.at), does.join("; "), if i.returns { "" } else { ", ends up otherwise" })
+    let block = if i.block == "power" { "a redstone block put at" } else { &i.block };
+    format!("{block} {}: {} ({time}{}{lost})", xyz(i.at), does.join("; "), if i.returns { "" } else { ", ends up otherwise" })
 }
 
 #[cfg(test)]
@@ -311,7 +314,7 @@ mod tests {
     use rdk_core::{Axis, Pos};
 
     fn design(id: &str, title: &str, opens: Option<(u32, u32)>) -> Entry {
-        let opens = opens.map(|(width, height)| Opening { at: Pos::ZERO, width, height, axis: Axis::X, shuts: true });
+        let opens = opens.map(|(width, height)| Opening { at: Pos::ZERO, width, height, axis: Axis::X, shuts: false, back: true });
         let input = Input { block: "lever".into(), opens, moves: vec![("sticky_piston".into(), 4)], returns: true, ..Input::default() };
         Entry {
             id: id.into(),
@@ -343,7 +346,7 @@ mod tests {
         let mut copy = right.clone();
         copy.id = "z".into();
         let all = [broken, house, said, seen, right, wide, copy];
-        assert_eq!(ids(&all, "2x2 piston door")[..2], ["eeeee", "ccc"]);
+        assert_eq!(ids(&all, "2x2 piston door")[..3], ["eeeee", "dddd", "ccc"]);
         assert!(!ids(&all, "2x2 piston door").iter().any(|i| ["a", "bb", "z"].contains(&i.as_str())));
         assert_eq!(ids(&all, "ピストンの扉 3x3")[0], "ffffff");
         assert!(ids(&all, "brewer").is_empty());

@@ -107,7 +107,7 @@ pub struct Input {
     pub lost: Vec<(String, usize)>,
 }
 
-/// A way through that was closed.
+/// A way through that an input opens, or shuts where it stood open.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Opening {
     /// Its lowest corner.
@@ -118,6 +118,8 @@ pub struct Opening {
     /// The way one goes through.
     pub axis: Axis,
     pub shuts: bool,
+    /// Whether it is as before once the input is let go.
+    pub back: bool,
 }
 
 impl Opening {

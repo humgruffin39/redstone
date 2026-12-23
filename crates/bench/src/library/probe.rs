@@ -21,6 +21,8 @@ const MOST_VOLUME: usize = 12_000_000;
 const AROUND: i32 = 24;
 /// Inputs tried.
 const INPUTS: usize = 8;
+/// Places tried to put power to a design without inputs.
+const ENDS: usize = 5;
 /// How long a design gets to come to rest, and how long nothing may change until it counts as so.
 const SETTLE: u32 = 400;
 const QUIET: u32 = 40;
@@ -30,6 +32,14 @@ const AFTER: u32 = 600;
 const LONGEST_PERIOD: usize = 200;
 /// The widest opening looked for.
 const WIDEST: i32 = 16;
+
+/// What sets a design off.
+#[derive(Clone, Copy)]
+enum Use {
+    Input(Pos, Kind),
+    /// A redstone block put into a free place.
+    Power(Pos),
+}
 
 struct Probe {
     data: Arc<GameData>,
@@ -67,11 +77,19 @@ pub fn probe(data: &Arc<GameData>, design: &Volume, most: Duration) -> Result<st
     out.lost = p.lost(&mut rest);
     let inputs = p.inputs(&rest);
     out.all_inputs = inputs.len();
-    for (at, kind) in p.chosen(inputs) {
+    let uses: Vec<Use> = match inputs.is_empty() {
+        true => p.ends(&rest).into_iter().map(Use::Power).collect(),
+        false => p.chosen(inputs).into_iter().map(|(at, kind)| Use::Input(at, kind)).collect(),
+    };
+    for u in uses {
         if p.late() {
             break;
         }
-        out.inputs.push(p.using(&rest, at, kind, &mut out.uncertain)?);
+        let done = p.using(&rest, u, &mut out.uncertain)?;
+        // Power put where nothing takes it tells nothing.
+        if matches!(u, Use::Input(..)) || !done.moves.is_empty() || done.opens.is_some() || done.travels {
+            out.inputs.push(done);
+        }
     }
     if !p.late() {
         out.fed = p.feed(&rest)?;
@@ -151,8 +169,8 @@ impl Probe {
         self.run_from(w, most, None)
     }
 
-    /// Runs until nothing has changed for [`QUIET`] ticks. With `rest`, looks for openings that are
-    /// not there in it.
+    /// Runs until nothing has changed for [`QUIET`] ticks. With `rest`, looks for ways through that
+    /// are open in one and closed in the other.
     fn run_from(&self, w: &mut World<'static>, most: u32, rest: Option<&World>) -> Result<Ran> {
         let o = w.origin();
         let mut out = Ran { changes: Vec::new(), quiet: false, prints: Vec::new(), opening: None };
@@ -217,18 +235,48 @@ impl Probe {
         self.data.boxes(s).is_empty() && sim.kind(s) != Kind::MovingPiston
     }
 
-    /// Uses an input until all is quiet; a lever is turned back after that.
-    fn using(&self, rest: &World<'static>, at: Pos, kind: Kind, uncertain: &mut Vec<String>) -> Result<Input> {
+    /// Free places beside dust and repeaters at the edge of a design without inputs, where its
+    /// maker cut the wire that sets it off.
+    fn ends(&self, rest: &World) -> Vec<Pos> {
+        let (sim, o, a) = (sim_of(rest), rest.origin(), self.area);
+        let out = |p: Pos| (p.x - a.min.x).min(a.max.x - p.x).min(p.z - a.min.z).min(a.max.z - p.z);
+        let mut found: Vec<(i32, Pos)> = Vec::new();
+        for (p, s) in self.design.solid() {
+            let sides: Vec<Dir> = match s.short_name() {
+                "redstone_wire" => Dir::HORIZONTAL.into_iter().chain([Dir::Up]).collect(),
+                "repeater" => s.get("facing").and_then(Dir::parse).into_iter().collect(),
+                _ => continue,
+            };
+            let free = |q: &Pos| self.data.name(sim.get(*q + o)).ends_with("air");
+            // One for each wire is enough, the furthest out.
+            found.extend(sides.into_iter().map(|d| p.offset(d)).filter(free).map(|q| (out(q), q)).min());
+        }
+        found.sort();
+        found.dedup();
+        found.into_iter().map(|(_, q)| q).take(ENDS).collect()
+    }
+
+    /// Sets a design off until all is quiet; a lever is turned back after that, and so on.
+    fn using(&self, rest: &World<'static>, with: Use, uncertain: &mut Vec<String>) -> Result<Input> {
         let mut w = rest.fork().expect("a simulated world");
         let o = w.origin();
-        let block = self.data.name(sim_of(&w).get(at + o)).trim_start_matches("minecraft:").to_string();
+        let (at, kind) = match with {
+            Use::Input(at, kind) => (at, Some(kind)),
+            Use::Power(at) => (at, None),
+        };
+        let block = match kind {
+            Some(_) => self.data.to_state(sim_of(&w).get(at + o)).short_name().to_string(),
+            None => "power".to_string(),
+        };
         let held = self.held(&w);
         let click = |w: &mut World<'static>| w.simulator_mut().expect("a simulated world").use_block(at + o, Dir::North);
-        if kind == Kind::PressurePlate {
-            let on = [f64::from(at.x) + 0.5, f64::from(at.y) + 0.1, f64::from(at.z) + 0.5];
-            w.summon("mannequin", on, "{NoAI:1b}")?;
-        } else {
-            click(&mut w);
+        match kind {
+            None => w.set(at, "redstone_block")?,
+            Some(Kind::PressurePlate) => {
+                let on = [f64::from(at.x) + 0.5, f64::from(at.y) + 0.1, f64::from(at.z) + 0.5];
+                w.summon("mannequin", on, "{NoAI:1b}")?;
+            }
+            Some(_) => _ = click(&mut w),
         }
         let ran = self.run_from(&mut w, AFTER, Some(rest))?;
         let mut out = Input { at, block, ..Input::default() };
@@ -240,19 +288,20 @@ impl Probe {
         out.moves = self.moved(&ran.changes, at);
         out.travels = self.travels(&ran.changes);
         (out.items, _) = gains(&held, &self.held(&w));
-        if ran.opening.is_some() || kind == Kind::Lever {
-            let there = |w: &World, open: &Opening| open.places().filter(|p| self.free(sim_of(w), *p + o)).count();
+        if ran.opening.is_some() || kind.is_none_or(|k| k == Kind::Lever) {
+            let free = |w: &World, way: &Opening| way.places().filter(|p| self.free(sim_of(w), *p + o)).count();
             // A button lets go by itself, a lever is turned back, and who stands on a plate leaves.
-            if kind == Kind::Lever {
-                click(&mut w);
-            } else if kind == Kind::PressurePlate {
-                w.remove_entities(Area::point(at))?;
+            match kind {
+                None => w.set(at, "air")?,
+                Some(Kind::Lever) => _ = click(&mut w),
+                Some(Kind::PressurePlate) => w.remove_entities(Area::point(at))?,
+                Some(_) => {}
             }
-            if kind != Kind::Button {
+            if kind != Some(Kind::Button) {
                 self.run(&mut w, AFTER)?;
             }
             if let Some((mut open, _)) = ran.opening {
-                open.shuts = there(&w, &open) == 0;
+                open.back = free(&w, &open) == if open.shuts { open.cells() as usize } else { 0 };
                 out.opens = Some(open);
             }
         }
@@ -408,11 +457,18 @@ impl Probe {
         Ok(best)
     }
 
-    /// The largest flat rectangle that is free in `now` and was filled in `rest`, that can be gone
-    /// through and has a frame.
     fn opening(&self, rest: &World, now: &World, touched: &HashSet<Pos>) -> Option<Opening> {
-        let o = now.origin();
-        let (was, is) = (sim_of(rest), sim_of(now));
+        let opened = self.way(rest, now, touched);
+        // Many a door is saved open.
+        let shut = self.way(now, rest, touched).map(|w| Opening { shuts: true, ..w });
+        [opened, shut].into_iter().flatten().max_by_key(|w| (w.cells(), !w.shuts))
+    }
+
+    /// The largest flat rectangle that is free in `open` and filled in `closed`, that can be gone
+    /// through and has a frame.
+    fn way(&self, closed: &World, open: &World, touched: &HashSet<Pos>) -> Option<Opening> {
+        let o = open.origin();
+        let (was, is) = (sim_of(closed), sim_of(open));
         let filled = |p: Pos| self.full(was.get(p + o));
         let cells: HashSet<Pos> =
             touched.iter().copied().filter(|p| self.area.contains(*p) && filled(*p) && self.free(is, *p + o)).collect();
@@ -439,7 +495,7 @@ impl Probe {
                     if most == 0 {
                         break;
                     }
-                    let found = Opening { at, width: most as u32, height: h as u32, axis, shuts: false };
+                    let found = Opening { at, width: most as u32, height: h as u32, axis, shuts: false, back: false };
                     let tall = axis == Axis::Y || h >= 2;
                     if tall && found.cells() >= 2 && best.as_ref().is_none_or(|b| found.cells() > b.cells()) {
                         let side = |w: i32, h: i32| self.data.boxes(is.get(along(along(at, right, w), up, h) + o)).is_empty();
@@ -449,7 +505,8 @@ impl Probe {
                             all += 1;
                             open += usize::from(side(w, h));
                         });
-                        if open * 5 <= all * 2 {
+                        // A door without its wall has at least what it slides into.
+                        if open * 2 <= all {
                             best = Some(found);
                         }
                     }

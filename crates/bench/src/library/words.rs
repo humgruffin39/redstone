@@ -55,7 +55,7 @@ const THINGS: &[&[&str]] = &[
     &["breeder", "breeding", "繁殖"],
     &["trading", "trade", "交易"],
     &["iron", "golem", "鉄", "刷铁", "铁傀儡"],
-    &["gold", "zombified piglin", "zombie pigman", "金・", "猪人"],
+    &["gold", "zombified piglin", "zombie pigman", "金 ゾンビ", "猪人"],
     &["bartering", "piglin", "ピグリン", "猪灵"],
     &["raid", "pillager", "襲撃", "袭击"],
     &["creeper", "クリーパー", "苦力怕"],
@@ -125,8 +125,12 @@ pub fn plain(text: &str) -> String {
     let mut word = String::new();
     let end = |word: &mut String, out: &mut String| {
         if !word.is_empty() {
-            if word.len() > 3 && word.is_ascii() && word.ends_with('s') && !word.ends_with("ss") && word != "canvas" {
-                word.pop();
+            // `boxes`, `doors`, but not `glass` or `cactus`.
+            let kept = !word.is_ascii() || word.len() < 4 || ["ss", "us", "is"].iter().any(|e| word.ends_with(e));
+            if let Some(one) = word.strip_suffix("xes").map(|w| format!("{w}x")).or(word.strip_suffix('s').map(str::to_string))
+                && !kept
+            {
+                *word = one;
             }
             out.push_str(word);
             out.push(' ');
@@ -219,7 +223,7 @@ mod tests {
             t.sort();
             t.join(" ")
         };
-        assert_eq!(of("2×2 hidden piston doors"), "2x2 hidden piston door");
+        assert_eq!(of("2×2 hidden piston doors"), "2x2 door hidden piston");
         assert_eq!(of("隠し扉 2x2"), "2x2 door hidden");
         assert_eq!(of("自動醸造機"), of("an automatic brewer"));
         assert_eq!(of("トロッコの荷下ろし"), of("minecart unloading"));
