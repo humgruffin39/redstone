@@ -127,3 +127,56 @@ fn a_projectile_passes_the_parts_of_the_dragon_that_shot_it() {
         assert_eq!(v < -0.9, owned, "{v}");
     }
 }
+
+fn dropped(sim: &Sim, id: &str) -> usize {
+    sim.entities().iter().filter(|e| e.alive && matches!(&e.kind, EntityKind::Item { stack, .. } if stack.item == id)).count()
+}
+
+fn arrows(sim: &Sim) -> usize {
+    sim.entities().iter().filter(|e| e.alive && matches!(e.kind, EntityKind::Arrow { .. })).count()
+}
+
+/// `Entity.spawnAtLocation` drops no broken item: a returning trident whose owner is dead.
+#[test]
+fn a_worn_out_trident_does_not_drop() {
+    for (damage, drops) in [(249, 1), (250, 0)] {
+        let mut sim = sim();
+        let owner = cow(&mut sim, [-3.0, 1.0, 0.5]);
+        let Some(rdk_core::nbt::Nbt::Compound(m)) = sim.entity_data(owner) else { panic!("no data") };
+        let said = sim.run_command(
+            Pos::new(0, 1, 0),
+            &format!(
+                "summon trident 3.5 3 0.5 {{item:{{id:\"trident\",count:1,components:{{damage:{damage},\
+                 enchantments:{{loyalty:3}}}}}},DealtDamage:1b,pickup:1b,Owner:{}}}",
+                rdk_core::nbt::to_snbt(&m["UUID"])
+            ),
+        );
+        assert!(said.is_empty(), "{said:?}");
+        assert_eq!(arrows(&sim), 1);
+        sim.run_command(Pos::new(0, 1, 0), "kill @e[type=cow]");
+        sim.run(1);
+        assert_eq!((arrows(&sim), dropped(&sim, "minecraft:trident")), (0, drops), "{damage}");
+    }
+}
+
+/// The same of an arrow that all but stops as an invulnerable mob turns it back
+/// (`AbstractArrow.onHitEntity`).
+#[test]
+fn a_worn_out_arrow_does_not_drop() {
+    for (damage, drops) in [(9, 1), (10, 0)] {
+        let mut sim = sim();
+        let commands = [
+            "summon cow 2.5 1 0.5 {NoAI:1b,Invulnerable:1b}".to_string(),
+            format!(
+                "summon arrow 2.0495 1.5 0.5 {{item:{{id:\"arrow\",count:1,components:{{max_stack_size:1,\
+                 max_damage:10,damage:{damage}}}}},pickup:1b,NoGravity:1b,Motion:[0.001d,0.0d,0.0d]}}"
+            ),
+        ];
+        for c in &commands {
+            let said = sim.run_command(Pos::new(0, 1, 0), c);
+            assert!(said.is_empty(), "{said:?}");
+        }
+        sim.run(1);
+        assert_eq!((arrows(&sim), dropped(&sim, "minecraft:arrow")), (0, drops), "{damage}");
+    }
+}

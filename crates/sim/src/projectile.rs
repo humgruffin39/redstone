@@ -810,8 +810,7 @@ impl Sim {
                 && let EntityKind::Arrow { stack, .. } = &self.entities[i].kind
             {
                 let stack = stack.clone();
-                let p = self.entities[i].pos;
-                self.spawn_item([p[0], p[1] + 0.1f32 as f64, p[2]], stack, 10);
+                self.mob_spawn_at_location(i, stack, 0.1);
             }
             self.entities[i].alive = false;
             return false;
@@ -1954,8 +1953,7 @@ impl Sim {
                 if pickup && let EntityKind::Arrow { stack, .. } = &self.entities[i].kind {
                     // `spawnAtLocation(level, getPickupItem(), 0.1F)`.
                     let stack = stack.clone();
-                    let p = self.entities[i].pos;
-                    self.spawn_item([p[0], p[1] + 0.1f32 as f64, p[2]], stack, 10);
+                    self.mob_spawn_at_location(i, stack, 0.1);
                 }
                 self.entities[i].alive = false;
             }
