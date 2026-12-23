@@ -1801,21 +1801,37 @@ fn channel(t: &mut T) {
     t.put((4, 1, 0), "stone");
 }
 
-/// `WaterFluid.beforeDestroyingBlock`: water flowing over a block drops it (`Block.dropResources`),
-/// while lava (`LavaFluid`) only hisses.
+/// `FlowingFluid.spreadTo`: water and lava alike break a block with its drops
+/// (`Level.destroyBlock(pos, true)`), which leaves air, and then flow in. Breaking is heard
+/// (`BLOCK_DESTROY`).
 #[test]
-fn flowing_water_washes_out_what_it_breaks_and_lava_burns_it() {
-    for (fluid, drops) in [("water[level=0]", 1), ("lava[level=0]", 0)] {
+fn flowing_water_and_lava_break_what_is_in_their_way_and_then_flow_in() {
+    for fluid in ["water[level=0]", "lava[level=0]"] {
         let mut t = T::new(Wires::Vanilla);
         channel(&mut t);
         t.place((1, 1, 0), "redstone_wire[east=none,north=none,power=0,south=none,west=none]");
-        t.place((0, 1, 0), fluid);
-        t.sim.run(31);
-        assert!(t.name((1, 1, 0)).starts_with(fluid.split('[').next().unwrap()), "{}", t.name((1, 1, 0)));
+        t.put((0, 1, 0), fluid);
+        t.put((1, 3, 0), "sculk_sensor");
+        t.sim.watch(vec![Area::new(Pos::new(1, 1, 0), Pos::new(1, 1, 0))]);
+        t.sim.set(Pos::new(0, 1, 0), t.s("air"));
+        t.sim.set(Pos::new(0, 1, 0), t.s(fluid));
+        t.sim.take_changes();
         let dust = |e: &&rdk_sim::Entity| {
             matches!(&e.kind, rdk_sim::EntityKind::Item { stack, .. } if stack.item == "minecraft:redstone")
         };
-        assert_eq!(t.sim.entities().iter().filter(dust).count(), drops, "{fluid}");
+        // The dust that lava lets drop burns in it soon after.
+        let (mut heard, mut dropped) = (false, 0);
+        for _ in 0..34 {
+            t.sim.run(1);
+            heard |= t.prop((1, 3, 0), "sculk_sensor_phase") == "active";
+            dropped = dropped.max(t.sim.entities().iter().filter(dust).count());
+        }
+        assert!(heard, "{fluid}");
+        let to: Vec<String> = t.sim.take_changes().iter().map(|c| t.sim.data().name(c.to).to_string()).collect();
+        assert_eq!(to[0], "air", "{fluid}: {to:?}");
+        assert!(to[1].starts_with(fluid.split('[').next().unwrap()), "{to:?}");
+        assert!(t.name((1, 1, 0)).starts_with(fluid.split('[').next().unwrap()), "{}", t.name((1, 1, 0)));
+        assert_eq!(dropped, 1, "{fluid}");
     }
 }
 

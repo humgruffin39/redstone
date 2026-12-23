@@ -3,7 +3,7 @@
 
 use crate::Sim;
 use crate::blocks::{Kind, P};
-use crate::level::flag;
+use crate::level::{UPDATE_LIMIT, flag};
 use crate::ticks::{Tick, priority};
 use rdk_core::data::{Collision, StateId, flags};
 use rdk_core::{Dir, Pos};
@@ -410,9 +410,10 @@ impl Sim {
             }
             return;
         }
-        // `WaterFluid.beforeDestroyingBlock`: water washes the block's drops out; lava burns them.
-        if kind == FluidKind::Water && !self.is_air(s) && self.p.kind(s) != Kind::Liquid {
-            self.drop_at(pos, s);
+        // `Level.destroyBlock`: the block drops and leaves air first. A liquid leaves itself, which
+        // changes nothing.
+        if !self.is_air(s) && self.p.kind(s) != Kind::Liquid {
+            self.destroy_block(pos, true, UPDATE_LIMIT);
         }
         self.set_block(pos, self.legacy_block(target), flag::ALL);
     }
