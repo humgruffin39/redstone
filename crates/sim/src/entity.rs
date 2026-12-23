@@ -142,6 +142,8 @@ pub struct Entity {
     pub(crate) touched_water: bool,
     /// `extinguishSoundCooldown`.
     pub(crate) extinguish_cooldown: i32,
+    /// `TicksFrozen` of what is not living, which only `clearFreeze` takes away.
+    pub(crate) ticks_frozen: i32,
     /// Whether the last fluid update found its eyes in water (`isEyeInFluid(FluidTags.WATER)`).
     pub(crate) eye_in_water: bool,
     /// The same for lava (`isEyeInFluid(FluidTags.LAVA)`).
@@ -655,6 +657,7 @@ impl Sim {
             was_touching_water: false,
             touched_water: false,
             extinguish_cooldown: 0,
+            ticks_frozen: 0,
             eye_in_water: false,
             eye_in_lava: false,
             in_water: 0.0,

@@ -381,7 +381,12 @@ impl Sim {
 
     /// `Entity.isFreezing`.
     fn is_freezing(&self, i: usize) -> bool {
-        self.is_living(i) && self.living(i).ticks_frozen > 0
+        let e = &self.entities[i];
+        let ticks = match &e.kind {
+            crate::entity::EntityKind::Living(l) => l.ticks_frozen,
+            _ => e.ticks_frozen,
+        };
+        ticks > 0
     }
 
     /// `Entity.playEntityOnFireExtinguishedSound`, at most once in 20 ticks of `baseTick`; a

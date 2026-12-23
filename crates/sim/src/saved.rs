@@ -296,6 +296,9 @@ impl Sim {
             }
         }
         put("PortalCooldown", Nbt::Int(e.portal_cooldown));
+        if e.ticks_frozen > 0 {
+            put("TicksFrozen", Nbt::Int(e.ticks_frozen));
+        }
         if e.invulnerable_time > 0 {
             put("invulnerable_time", Nbt::Int(e.invulnerable_time));
         }

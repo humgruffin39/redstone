@@ -463,6 +463,7 @@ impl Sim {
             e.invulnerable = input.flag("Invulnerable") && !own;
             e.no_gravity = input.flag("NoGravity");
             e.silent = input.flag("Silent");
+            e.ticks_frozen = input.int_or("TicksFrozen", 0);
         }
         if self.leashable(i) {
             self.read_leash(i, m.get("leash"));

@@ -155,3 +155,29 @@ fn tnt_that_leaves_as_its_fuse_ends_explodes_here_too() {
         assert_eq!(there(&s, item), !explodes, "{fuse}");
     }
 }
+
+/// `Entity.isFreezing` of what is not living: powder snow freezes it a tick at a time, it is saved,
+/// and only fire or lava thaws it, with a hiss (`playEntityOnFireExtinguishedSound`).
+#[test]
+fn a_frozen_item_thaws_in_fire_with_a_hiss() {
+    for (block, ticks, after, hisses) in
+        [("powder_snow", 5, Some(6), false), ("air", 5, Some(5), false), ("fire", 5, None, true), ("fire", 0, None, false)]
+    {
+        let mut sim = sim();
+        put(&mut sim, (0, 1, 0), block);
+        let said = sim.run_command(
+            Pos::new(0, 1, 0),
+            &format!("summon item 0.5 1 0.5 {{Item:{{id:\"netherite_ingot\",count:1}},TicksFrozen:{ticks}}}"),
+        );
+        assert!(said.is_empty(), "{said:?}");
+        let uid = sim.entities().last().unwrap().uid;
+        let mut own = sim.entity_random(uid).unwrap();
+        sim.run(1);
+        if hisses {
+            own.next_float();
+            own.next_float();
+        }
+        assert_eq!(field(&sim, uid, "TicksFrozen"), after.map(Nbt::Int), "{block}");
+        assert_eq!(sim.entity_random(uid).unwrap().next_long(), own.next_long(), "{block} {ticks}");
+    }
+}

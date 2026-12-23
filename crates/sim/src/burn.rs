@@ -358,12 +358,17 @@ impl Sim {
                     if self.is_living(i) {
                         self.living_mut(i).in_powder_snow = true;
                         self.freeze_for_a_tick(i);
+                    } else if !self.on_fire(i) {
+                        // `canFreeze`: all types immune to freezing are living.
+                        let e = &mut self.entities[i];
+                        e.ticks_frozen = (e.ticks_frozen + 1).min(140);
                     }
                 }
                 Act::Effect(Effect::ClearFreeze) => {
                     if self.is_living(i) {
                         self.living_mut(i).ticks_frozen = 0;
                     }
+                    self.entities[i].ticks_frozen = 0;
                 }
                 Act::Effect(Effect::FireIgnite) => {
                     // `BaseFireBlock.fireIgnite`.
