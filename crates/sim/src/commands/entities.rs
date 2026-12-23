@@ -64,7 +64,7 @@ impl Sim {
                 self.remove_entity(i);
             }
             EntityKind::Boat(_) => self.boat_remove(i),
-            EntityKind::Minecart(_) => _ = self.minecart_remove(i),
+            EntityKind::Minecart(_) => self.minecart_remove(i),
             _ => self.remove_entity(i),
         }
         self.entity_event(i, crate::vibration::GameEvent::EntityDie, None);

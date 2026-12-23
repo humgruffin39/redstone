@@ -556,11 +556,12 @@ impl Sim {
     }
 
     /// `VehicleEntity.hurtServer` for a boat: damage adds up ten to one, and past 40 it breaks.
-    pub(crate) fn boat_hurt(&mut self, i: usize, source: &'static str, by: Option<u64>, amount: f32) -> bool {
+    pub(crate) fn boat_hurt(&mut self, i: usize, src: &crate::living::DamageSource, amount: f32) -> bool {
         if !self.entities[i].alive {
             return true;
         }
-        if self.kept_from_harm(i, source, by.map(Source::Entity)) {
+        let by = src.causing;
+        if self.kept_from_harm(i, src.kind, by.map(Source::Entity)) {
             return false;
         }
         let b = self.boat_mut_at(i);
@@ -573,35 +574,36 @@ impl Sim {
         // A creative player's hit discards it whatever the damage: a chest boat still spills.
         let creative = by.and_then(|u| self.index_of(u)).is_some_and(|p| self.is_player(p) && self.is_creative(p));
         if creative {
-            self.unpack_vehicle_loot(i, None);
-            self.remove_entity(i);
-            let at = self.entities[i].pos;
-            if let Some(inv) = self.boat_mut_at(i).items.take() {
-                self.drop_contents(at, &inv);
-                self.boat_mut_at(i).items = Some(Inventory::new(27));
-            }
-            // `AbstractBoat.remove`.
-            self.drop_leash(i);
+            self.boat_remove(i);
         } else if damage > 40.0 {
-            self.boat_destroy(i);
+            self.boat_destroy(i, src);
         }
         true
     }
 
     /// `AbstractChestBoat.remove`, which spills the chest, and `AbstractBoat.remove`.
     pub(crate) fn boat_remove(&mut self, i: usize) {
-        self.unpack_vehicle_loot(i, None);
-        self.remove_entity(i);
-        let at = self.entities[i].pos;
-        if let Some(inv) = self.boat_mut_at(i).items.take() {
-            self.drop_contents(at, &inv);
-            self.boat_mut_at(i).items = Some(Inventory::new(27));
+        if self.boat(i).items.is_some() && self.rule_on("entity_drops", true) {
+            self.unpack_vehicle_loot(i, None);
+            let at = self.entities[i].pos;
+            if let Some(inv) = self.boat_mut_at(i).items.replace(Inventory::new(27)) {
+                self.drop_contents(at, &inv);
+            }
         }
+        self.remove_entity(i);
         self.drop_leash(i);
     }
 
+    /// `ContainerEntity.chestVehicleDestroyed`: a player who breaks a vehicle with a container
+    /// by hand angers the piglins that see it.
+    pub(crate) fn chest_vehicle_destroyed(&mut self, src: &crate::living::DamageSource) {
+        if let Some(p) = src.direct.filter(|&u| self.index_of(u).is_some_and(|p| self.is_player(p))) {
+            self.piglins_anger_nearby(p, true);
+        }
+    }
+
     /// `VehicleEntity.destroy`, with `AbstractChestBoat.remove` spilling the chest first.
-    fn boat_destroy(&mut self, i: usize) {
+    fn boat_destroy(&mut self, i: usize, src: &crate::living::DamageSource) {
         // `kill`: removed, which spills a chest boat's slots, then `ENTITY_DIE`.
         self.boat_remove(i);
         let at = self.entities[i].pos;
@@ -614,10 +616,8 @@ impl Sim {
             let st = Stack { item: id, count: 1, max, components: None };
             self.spawn_item(at, self.with_entity_name(i, st), 10);
         }
-        // `chestVehicleDestroyed` finds the slots already empty, yet still draws for each.
-        if self.boat(i).items.is_some() && self.rule_on("entity_drops", true) {
-            let inv = Inventory::new(27);
-            self.drop_contents(at, &inv);
+        if self.boat(i).items.is_some() {
+            self.chest_vehicle_destroyed(src);
         }
     }
 

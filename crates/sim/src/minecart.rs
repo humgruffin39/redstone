@@ -1161,7 +1161,7 @@ impl Sim {
         }
         // `kill`: removed, which spills a container's slots, then `ENTITY_DIE`.
         let at = self.entities[i].pos;
-        let container = self.minecart_remove(i);
+        self.minecart_remove(i);
         let uid = self.entities[i].uid;
         self.game_event(GameEvent::EntityDie, at, Context::of(Some(Source::Entity(uid)), None));
         if self.rule_on("entity_drops", true) {
@@ -1169,27 +1169,23 @@ impl Sim {
             let max = self.p.data.item(id).map_or(1, |it| it.max_stack);
             let st = Stack { item: id.to_string(), count: 1, max, components: None };
             self.spawn_item(at, self.with_entity_name(i, st), 10);
-            // `chestVehicleDestroyed` finds the slots already empty, yet still draws for each.
-            if let Some(n) = container {
-                self.drop_contents(at, &Inventory::new(n));
-            }
+        }
+        if !self.cart(i).items.items.is_empty() {
+            self.chest_vehicle_destroyed(src);
         }
     }
 
-    /// `Entity.remove` with `AbstractMinecartContainer.remove`: a container spills its slots.
-    /// Gives the container's size.
-    pub(crate) fn minecart_remove(&mut self, i: usize) -> Option<usize> {
-        self.unpack_vehicle_loot(i, None);
-        let held = std::mem::replace(&mut self.cart_mut(i).items, Inventory::new(0));
-        let n = held.items.len();
-        self.remove_entity(i);
-        if n == 0 {
-            return None;
+    /// `Entity.remove` with `AbstractMinecartContainer.remove`: a container spills its slots
+    /// unless `entity_drops` is off.
+    pub(crate) fn minecart_remove(&mut self, i: usize) {
+        let n = self.cart(i).items.items.len();
+        if n > 0 && self.rule_on("entity_drops", true) {
+            self.unpack_vehicle_loot(i, None);
+            let held = std::mem::replace(&mut self.cart_mut(i).items, Inventory::new(n));
+            let at = self.entities[i].pos;
+            self.drop_contents(at, &held);
         }
-        let at = self.entities[i].pos;
-        self.drop_contents(at, &held);
-        self.cart_mut(i).items = Inventory::new(n);
-        Some(n)
+        self.remove_entity(i);
     }
 
     /// `MinecartTNT.primeFuse(source)`, the source given as its `getEntity`: the first one is

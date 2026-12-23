@@ -254,3 +254,20 @@ fn two_quick_hits_break_an_armor_stand() {
     assert!(!alive(&sim, b));
     assert_eq!(items(&sim, "minecraft:armor_stand"), before);
 }
+
+/// `ContainerEntity.chestVehicleRemoved`: without `entity_drops` a chest minecart spills nothing.
+#[test]
+fn a_chest_minecart_spills_nothing_without_entity_drops() {
+    for (creative, sword) in [(false, Some(sword())), (true, None)] {
+        let mut sim = sim();
+        assert!(sim.run_command(Pos::new(0, 1, 0), "gamerule entity_drops false").is_empty());
+        let p = sim.add_player([0.5, 1.0, 0.5], &PlayerOptions { creative, main_hand: sword, ..Default::default() });
+        let c = sim.summon_minecart("minecraft:chest_minecart", [2.5, 1.0, 0.5], [0.0; 3]).expect("a minecart");
+        sim.minecart_mut(c).unwrap().items.items[0] =
+            Some(Stack { item: "minecraft:diamond".to_string(), count: 5, max: 64, components: None });
+        sim.run(10);
+        assert!(sim.player_attack(p, c));
+        assert!(!alive(&sim, c));
+        assert_eq!(items(&sim, "minecraft:chest_minecart") + items(&sim, "minecraft:diamond"), 0);
+    }
+}

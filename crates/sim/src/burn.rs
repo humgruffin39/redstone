@@ -192,6 +192,9 @@ impl Sim {
         if matches!(self.entities[i].kind, EntityKind::Minecart(_)) {
             return self.minecart_hurt(i, src, amount);
         }
+        if matches!(self.entities[i].kind, EntityKind::Boat(_)) {
+            return self.boat_hurt(i, src, amount);
+        }
         self.hurt_by(i, src.kind, amount, src.causing.map(Source::Entity))
     }
 
@@ -253,7 +256,8 @@ impl Sim {
                 Some(Source::Entity(u)) => Some(u),
                 _ => None,
             };
-            return self.boat_hurt(i, source, uid, amount);
+            let src = crate::living::DamageSource { kind: source, direct: uid, causing: uid, at: None };
+            return self.boat_hurt(i, &src, amount);
         }
         match self.entities[i].kind {
             // `ExperienceOrb.hurtServer`; it is not fire immune.
@@ -352,12 +356,8 @@ impl Sim {
                 // `InsideBlockEffectType.FREEZE`: in powder snow, freezing up to 140 ticks if it can.
                 Act::Effect(Effect::Freeze) => {
                     if self.is_living(i) {
-                        let can = self.can_freeze(i);
-                        let l = self.living_mut(i);
-                        l.in_powder_snow = true;
-                        if can {
-                            l.ticks_frozen = (l.ticks_frozen + 1).min(140);
-                        }
+                        self.living_mut(i).in_powder_snow = true;
+                        self.freeze_for_a_tick(i);
                     }
                 }
                 Act::Effect(Effect::ClearFreeze) => {
