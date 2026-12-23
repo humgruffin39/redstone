@@ -3,6 +3,7 @@
 mod act;
 mod blueprint;
 mod cost;
+mod library;
 mod look;
 mod ranges;
 mod real;
@@ -40,7 +41,7 @@ pub const INSTRUCTIONS: &str = "\
 RDK designs, runs and checks Minecraft Java 26.3 redstone machines. A world is simulated by a port of \
 the game's own code, tick by tick; the real game can repeat it as the last check.
 
-Usual way: `world` create -> `act` (draw the machine with `build`, or `blueprint` load a file) -> `look` at the \
+Usual way: `blueprint` find, for machines like it that work -> `world` create -> `act` (draw the machine with `build`, or `blueprint` load a file) -> `look` at the \
 layers -> `act` with a button and `tick`/`until` -> `trace` when something surprises -> `test` the cases that \
 must hold, with `vary` once they pass -> `cost` when it must be cheap to run -> `real` to run the same steps on the real \
 game -> `blueprint` save, and `build` when a player is to build it by hand.

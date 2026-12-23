@@ -1,7 +1,8 @@
-use super::{Tool, area, axis, boolean, integer, object, parse, pos, seconds, string};
+use super::{Tool, library, area, axis, boolean, integer, object, parse, pos, seconds, string};
 use crate::app::App;
 use crate::show;
 use anyhow::{Context, Result, bail};
+use rdk_bench::library::Query;
 use rdk_bench::{Op, build, lint};
 use rdk_core::data::GameData;
 use rdk_core::transform::{Mirror, Placement, Rotation, Style, Turn};
@@ -29,7 +30,9 @@ pub const TOOL: Tool = Tool {
         with no update, and tells what goes wrong. `lint` points at places of a file, or of an area of a world, that are likely \
         to fail, each with the reason and a way to make sure: ground that sticks, chunk borders, rails, people and carts in the way and a \
         few more. Finding none proves nothing. Files of older game versions may name blocks \
-        this game does not know: `real` with `upgrade` converts them whole, `replace` only renames blocks.",
+        this game does not know: `real` with `upgrade` converts them whole, `replace` only renames blocks. \
+        `find` looks for machines others made, by `query`, and tells what each was seen to do when it ran; look at one or two \
+        before designing a kind of machine that is well known. Its names, `lib:...`, go wherever a `path` does, and `info` tells more. `fetch` adds the schematic at a direct `url`.",
     schema,
     reads: false,
     run,
@@ -40,9 +43,13 @@ fn schema() -> Value {
         &["action"],
         json!({
             "seconds": seconds(),
-            "action": { "type": "string", "enum": ["info", "load", "save", "compare", "draw", "build", "lint"] },
-            "path": string("the file, best as an absolute path; for info also a folder"),
+            "action": { "type": "string", "enum": ["info", "load", "save", "compare", "draw", "build", "lint", "find", "fetch"] },
+            "path": string("the file, best as an absolute path, or the name `lib:...` that `find` tells; for info also a folder"),
             "world": string("the world's name; for compare, draw, build and lint, in place of a file"),
+            "query": string("for find: the kind of machine and what matters, such as `2x2 hidden piston door`"),
+            "blocks": { "type": "array", "items": { "type": "string" }, "description": "for find: blocks or entities it must have" },
+            "max_size": pos("for find: the most it may measure, turned either way"),
+            "url": string("for fetch: the direct URL of a .litematic, .schem, .schematic or .nbt file"),
             "at": pos("for load: where the lowest north-west corner goes; [0,64,0] by default"),
             "rotate": { "type": "string", "enum": ["none", "cw90", "cw180", "ccw90"], "description": "for load, seen from above" },
             "mirror": { "type": "string", "enum": ["none", "x", "z"], "description": "for load, before turning: the axis that is flipped" },
@@ -53,18 +60,18 @@ fn schema() -> Value {
                 "additionalProperties": { "type": "string" },
                 "description": "for load: blocks to exchange, {\"chain\": \"iron_chain\"}; properties both have are kept, `air` leaves them out"
             },
-            "in": area("for save, compare, draw, build and lint: the area of the world"),
+            "in": area("for save, compare, draw, build and lint: the area of the world; for load: the part of the file to paste, whose lowest corner is [0,0,0]"),
             "order": { "type": "string", "enum": ["find", "layers", "paste"], "description": "for build: how; find by default" },
-            "offset": integer("for build: how many lines of the steps to leave out"),
+            "offset": integer("for build: how many lines of the steps to leave out; for find: how many designs"),
             "layers": area("for info: what to draw as text; the file's lowest corner is [0,0,0]"),
             "axis": axis(),
             "cells": integer("for info: the most blocks to draw; 6000 by default, 60000 at most"),
             "materials": boolean("for info: list the items that build it, and what its containers hold"),
             "with": string("for compare: the other file"),
             "to": string("for draw: the .png to write"),
-            "name": string("for save: the name in the file"),
+            "name": string("for save: the name in the file; for fetch: what to call it"),
             "overwrite": boolean("replace a file that is there"),
-            "limit": integer("for info: how many kinds of block to list, 25 by default; for compare: how many places, 10 by default; for build: how many lines of the steps, 100 by default")
+            "limit": integer("for info: how many kinds of block to list, 25 by default; for compare: how many places, 10 by default; for build: how many lines of the steps, 100 by default; for find: how many designs, 5 by default, 10 at most")
         }),
     )
 }
@@ -74,6 +81,11 @@ fn schema() -> Value {
 struct Args {
     action: Action,
     path: Option<String>,
+    query: Option<String>,
+    #[serde(default)]
+    blocks: Vec<String>,
+    max_size: Option<Pos>,
+    url: Option<String>,
     world: Option<String>,
     at: Option<Pos>,
     rotate: Option<String>,
@@ -125,6 +137,8 @@ enum Action {
     Draw,
     Build,
     Lint,
+    Find,
+    Fetch,
 }
 
 fn run(app: &mut App, args: Value) -> Result<String> {
@@ -137,8 +151,9 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             if path.is_dir() {
                 return Ok(listing(&path, a.limit.unwrap_or(25)));
             }
-            let s = open(&path)?;
-            let mut out = info(app, &s, a.limit.unwrap_or(25))?;
+            let s = library::read(app, &path)?;
+            let mut out = library::named(&path).map_or(Ok(String::new()), |n| library::about(app, n))?;
+            out += &info(app, &s, a.limit.unwrap_or(25))?;
             if let Some(area) = a.layers {
                 let part = s.volume.crop(overlap(area, s.volume.area)?);
                 let (axis, cells) = (a.axis.unwrap_or(Axis::Y), a.cells.unwrap_or(6000).clamp(1, 60_000));
@@ -156,8 +171,11 @@ fn run(app: &mut App, args: Value) -> Result<String> {
         Action::Load => {
             let world = world()?;
             app.bench(world)?;
-            let file = open(&path?)?;
+            let file = library::read(app, &path?)?;
             let (mut v, version) = (file.volume, file.data_version);
+            if let Some(part) = a.area {
+                v = v.crop(overlap(part, v.area)?);
+            }
             let rotate = a.rotate.as_deref().map(Rotation::parse).transpose()?.unwrap_or_default();
             let mirror = a.mirror.as_deref().map(Mirror::parse).transpose()?.unwrap_or_default();
             if a.entities == Some(false) {
@@ -204,9 +222,9 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             })
         }
         Action::Compare => {
-            let expected = open(&path?)?.volume;
+            let expected = library::read(app, &path?)?.volume;
             let (actual, opts) = match (&a.with, a.area) {
-                (Some(with), None) => (open(&rdk_real::expand(with))?.volume, compare::Options::default()),
+                (Some(with), None) => (library::read(app, &rdk_real::expand(with))?.volume, compare::Options::default()),
                 (None, Some(area)) => (world_volume(app, world()?, area)?, compare::Options::in_world()),
                 _ => bail!("compare the file with another file, `with`, or with an area of a world, `world` and `in`"),
             };
@@ -215,7 +233,7 @@ fn run(app: &mut App, args: Value) -> Result<String> {
         Action::Build => {
             let design = match a.area {
                 Some(area) => world_volume(app, world()?, area)?,
-                None => open(&path?)?.volume,
+                None => library::read(app, &path?)?.volume,
             };
             let blocks = design.count_solid();
             if blocks > MOST_BUILT {
@@ -226,7 +244,7 @@ fn run(app: &mut App, args: Value) -> Result<String> {
         Action::Lint => {
             let (design, placed) = match a.area {
                 Some(area) => (world_volume(app, world()?, area)?, true),
-                None => (open(&path?)?.volume, false),
+                None => (library::read(app, &path?)?.volume, false),
             };
             if design.area.volume() > MOST_LINTED {
                 bail!("that area has {} blocks; {MOST_LINTED} is the most: take part of it", design.area.volume());
@@ -234,6 +252,17 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             let opts = lint::Options { stop: Some(app.stop.clone()), placed, ..lint::Options::default() };
             let report = lint::lint(&app.data()?, &design, &opts)?;
             Ok(told(&report, !placed))
+        }
+        Action::Find => {
+            let size = a.max_size.map(|p| [p.x, p.y, p.z]);
+            let q = Query { text: a.query.unwrap_or_default(), blocks: a.blocks, size };
+            if q.text.trim().is_empty() && q.blocks.is_empty() {
+                bail!("`query` tells what to find, such as `2x2 hidden piston door`");
+            }
+            library::find(app, &q, a.offset.unwrap_or(0), a.limit.unwrap_or(5))
+        }
+        Action::Fetch => {
+            library::take(app, a.url.as_deref().context("`url` names the file to fetch")?, a.name.as_deref())
         }
         Action::Draw => {
             let to = rdk_real::expand(a.to.as_deref().context("`to` names the picture to write")?);
@@ -243,7 +272,7 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             may_write(&to, a.overwrite)?;
             let v = match a.area {
                 Some(area) => world_volume(app, world()?, area)?,
-                None => open(&path?)?.volume,
+                None => library::read(app, &path?)?.volume,
             };
             let picture = match a.axis {
                 Some(axis) => image::sections(&v, axis, None),

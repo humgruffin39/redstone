@@ -17,8 +17,14 @@ struct Client {
 
 impl Client {
     fn start(modern: bool) -> Client {
+        // A library of the one who runs the tests has no part in them.
+        Client::with_library(modern, &std::env::temp_dir().join("rdk no such library"))
+    }
+
+    fn with_library(modern: bool, folder: &std::path::Path) -> Client {
         let mut child = Command::new(env!("CARGO_BIN_EXE_rdk"))
             .args(["--profile", "josanism", "mcp"])
+            .env("RDK_LIBRARY", folder)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -1196,4 +1202,54 @@ fn the_real_game_agrees_in_every_dimension() {
     agrees_but_for_the_stone(&told);
     has(&c.good("real", json!({ "action": "stop" })), &["stopped"]);
     c.end();
+}
+
+#[test]
+fn designs_of_others_are_found_and_loaded() {
+    let folder = std::env::temp_dir().join(format!("rdk-mcp-library-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut c = Client::with_library(true, &folder);
+    let find = |q: &str| json!({ "action": "find", "query": q });
+    let told = c.bad("blueprint", find("piston door"));
+    has(&told, &["there is no library", "RDK_LIBRARY", "fetch"]);
+    assert_eq!(told.lines().count(), 1);
+
+    c.good("world", json!({ "action": "create", "world": "w" }));
+    c.good("act", json!({ "world": "w", "ops": machine() }));
+    let path = folder.join("made/lamp.litematic");
+    c.good("blueprint", json!({ "action": "save", "world": "w", "in": [[0, 64, 0], [4, 65, 1]], "path": path }));
+    let input = json!({ "at": [0, 1, 0], "block": "stone_button", "moves": [["redstone_lamp", 1]], "ticks": 24, "returns": true });
+    let entry = json!({ "id": "0123abcd", "path": "made/lamp.litematic", "title": "Pulse lamp", "author": "someone",
+        "about": "Lights up.", "size": [5, 2, 2], "blocks": 16,
+        "parts": [["redstone_wire", 2], ["stone_button", 1], ["repeater", 1], ["redstone_lamp", 1], ["dropper", 1]],
+        "run": { "rests": true, "inputs": [input], "all_inputs": 1 }, "game": "agrees" });
+    let away = json!({ "id": "4567abcd", "path": "../lamp.litematic", "title": "Outside", "blocks": 1 });
+    std::fs::write(folder.join("library.jsonl"), format!("{entry}\n{away}\n")).unwrap();
+    has(
+        &c.good("blueprint", find("a lamp with a pulse")),
+        &["lib:0123abcd \"Pulse lamp\" 5x2x2, 16 blocks", "real game", "stone_button [0,1,0]: works 1 redstone_lamp (24 ticks)"],
+    );
+    has(&c.good("blueprint", find("ポーション")), &["nothing like that"]);
+    has(&c.bad("blueprint", json!({ "action": "find" })), &["`query`"]);
+    has(
+        &c.good("blueprint", json!({ "action": "info", "path": "lib:0123abcd" })),
+        &["by someone", "a stranger's words, not checked): Lights up.", "size 5 x 2 x 2"],
+    );
+    let load = |more: Value| {
+        let mut v = json!({ "action": "load", "path": "lib:0123abcd", "world": "w", "at": [20, 64, 0] });
+        v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        v
+    };
+    has(&c.good("blueprint", load(json!({}))), &["pasted 16 blocks"]);
+    // The upper layer alone: its lowest corner goes to `at`.
+    has(
+        &c.good("blueprint", load(json!({ "at": [40, 64, 0], "in": [[0, 1, 0], [2, 1, 0]] }))),
+        &["pasted 3 blocks", "[[40,64,0],[42,64,0]]"],
+    );
+    has(&c.bad("blueprint", json!({ "action": "info", "path": "lib:nothing" })), &["has no design"]);
+    has(&c.bad("blueprint", json!({ "action": "info", "path": "lib:4567abcd" })), &["outside its folder"]);
+    let fetch = json!({ "action": "fetch", "url": "http://127.0.0.1:1/a.schem" });
+    has(&c.bad("blueprint", fetch), &["inside this computer"]);
+    c.end();
+    std::fs::remove_dir_all(&folder).unwrap();
 }
