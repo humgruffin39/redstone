@@ -2,7 +2,7 @@
 //! lily pads and the new building blocks. Expected values are worked out from the game's Java and
 //! its data, not recorded from a running game.
 
-use rdk_core::data::{GameData, StateId};
+use rdk_core::data::{GameData, StateId, flags};
 use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::{Rules, Sim};
 use std::sync::{Arc, OnceLock};
@@ -173,6 +173,21 @@ fn a_mushroom_spreads_in_the_dark_or_over_mycelium() {
     }
 }
 
+/// `cannot_support_snow_layer` holds ice but no more packed ice, and `supports_lily_pad` brittle
+/// ice.
+#[test]
+fn snow_lies_on_packed_ice_and_lily_pads_on_brittle_ice() {
+    for (below, snow, lily) in
+        [("packed_ice", true, false), ("ice", false, true), ("brittle_ice", true, true), ("frosted_ice", true, true)]
+    {
+        let mut s = sim();
+        put(&mut s, (0, 1, 0), below);
+        assert_eq!(place(&mut s, (0, 2, 0), "snow[layers=1]"), snow, "snow on {below}");
+        set(&mut s, (0, 2, 0), "air");
+        assert_eq!(place(&mut s, (0, 2, 0), "lily_pad"), lily, "a lily pad on {below}");
+    }
+}
+
 /// `SmallDripleafBlock.isValidBonemealTarget`: half of a plant takes no bone meal.
 #[test]
 fn half_a_small_dripleaf_takes_no_bone_meal() {
@@ -207,5 +222,71 @@ fn a_creaking_heart_takes_logs_with_no_axis() {
         set(&mut s, (0, 3, 0), log);
         s.run(2);
         assert_eq!(prop(&s, (0, 2, 0), "creaking_heart_state") != "uprooted", wakes, "{log}, later");
+    }
+}
+
+/// `WaterloggedTransparentBlock.getFluidState`: a waterlogged grate holds a plain source, as the
+/// other blocks that hold water do. It lets none out, being a full block.
+#[test]
+fn a_waterlogged_grate_holds_a_plain_source() {
+    let mut s = sim();
+    let fluid = |b: &str| s.data().state(id(&s, b)).fluid.clone();
+    assert_eq!(fluid("copper_grate[waterlogged=true]"), fluid("oak_slab[type=bottom,waterlogged=true]"));
+    assert_ne!(fluid("copper_grate[waterlogged=true]"), fluid("copper_grate[waterlogged=false]"));
+    assert_eq!(fluid("copper_grate[waterlogged=true]"), fluid("water[level=0]"));
+    set(&mut s, (0, 1, 0), "copper_grate[waterlogged=true]");
+    set(&mut s, (1, 1, 0), "stone");
+    set(&mut s, (1, 1, 0), "air");
+    s.run(20);
+    assert_eq!(name(&s, (1, 1, 0)), "air");
+}
+
+/// Shelves of the Nether's wood do not catch fire from lava, and wall heads do not occlude.
+#[test]
+fn nether_shelves_do_not_burn_and_wall_heads_do_not_occlude() {
+    let s = sim();
+    let has = |block: &str, flag: u32| s.data().state(id(&s, block)).flags & flag != 0;
+    for (shelf, burns) in [("oak_shelf", true), ("crimson_shelf", false), ("warped_shelf", false)] {
+        assert_eq!(has(shelf, flags::IGNITED_BY_LAVA), burns, "{shelf}");
+    }
+    for head in ["skeleton_wall_skull", "creeper_wall_head", "dragon_wall_head", "piglin_wall_head"] {
+        assert!(!has(head, flags::OCCLUDES), "{head}");
+    }
+}
+
+/// The blocks of ice, snow and calcite bricks behave as their classes do: slabs double, stairs
+/// turn, walls join, pillars lie along the face, and packed ice chimes under a note block.
+#[test]
+fn the_new_building_blocks_behave_as_their_classes_do() {
+    let mut s = sim();
+    for (x, kind) in
+        ["snow_brick", "packed_ice_brick", "calcite", "polished_calcite", "polished_calcite_brick"].iter().enumerate()
+    {
+        let x = x as i32;
+        assert!(click(&mut s, (x, 0, 0), Dir::Up, &format!("{kind}_wall")), "{kind}");
+        assert!(place(&mut s, (x, 1, 3), &format!("{kind}_stairs[facing=north]")), "{kind}");
+        assert!(place(&mut s, (x, 1, -3), &format!("{kind}_slab[type=bottom]")), "{kind}");
+        if x > 0 {
+            assert_eq!(prop(&s, (x, 1, 0), "west"), "low", "{kind}");
+        }
+    }
+    put(&mut s, (0, 1, 5), "calcite_stairs[facing=north]");
+    put(&mut s, (0, 1, 4), "calcite_stairs[facing=west]");
+    set(&mut s, (0, 1, 4), "air");
+    set(&mut s, (0, 1, 4), "calcite_stairs[facing=west]");
+    assert_ne!(prop(&s, (0, 1, 5), "shape"), "straight");
+    put(&mut s, (6, 1, 5), "stone");
+    assert!(click(&mut s, (6, 1, 5), Dir::West, "calcite_pillar"));
+    assert_eq!(prop(&s, (5, 1, 5), "axis"), "x");
+    for (below, sound) in [
+        ("packed_ice_bricks", "chime"),
+        ("brittle_ice", "chime"),
+        ("polished_calcite", "basedrum"),
+        ("snow_bricks", "harp"),
+    ] {
+        put(&mut s, (-5, 1, 5), below);
+        set(&mut s, (-5, 2, 5), "air");
+        assert!(place(&mut s, (-5, 2, 5), "note_block"));
+        assert_eq!(prop(&s, (-5, 2, 5), "instrument"), sound, "{below}");
     }
 }

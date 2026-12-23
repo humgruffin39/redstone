@@ -481,3 +481,37 @@ fn a_sensor_hears_blocks_that_change_by_themselves() {
         assert_eq!(heard, block != "stone", "{block}");
     }
 }
+
+/// `CrackingIceBlock.slightlyMelt` and `IceBlock.melt`: each crack is a `block_change`, and melting
+/// a `block_destroy`, also in the Nether, where no water is left.
+#[test]
+fn sensor_hears_ice_crack_and_melt() {
+    for (ice, dimension, cracks, left) in [
+        ("frosted_ice[age=0]", rdk_sim::Dimension::Overworld, true, "water[level=0]"),
+        ("ice", rdk_sim::Dimension::Overworld, false, "water[level=0]"),
+        ("ice", rdk_sim::Dimension::TheNether, false, "air"),
+    ] {
+        let mut rules = Rules::detect(&data());
+        rules.set_dimension(&data(), dimension);
+        let mut t = T { sim: Sim::new(data(), rules) };
+        t.sim.seed(3);
+        t.put((0, 0, 0), "stone");
+        t.put((0, 1, 1), "sea_lantern");
+        t.put((0, 4, 0), "sculk_sensor");
+        t.set((0, 1, 0), ice);
+        let before = t.name((0, 1, 0));
+        for _ in 0..400_000 {
+            t.sim.run(1);
+            if t.name((0, 1, 0)) != before {
+                break;
+            }
+        }
+        assert_eq!(t.name((0, 1, 0)).contains("age=1"), cracks);
+        t.sim.run(5);
+        assert_eq!(t.prop((0, 4, 0), "sculk_sensor_phase"), "active", "{ice} in {dimension:?}");
+        if cracks {
+            t.sim.run(2000);
+        }
+        assert_eq!(t.name((0, 1, 0)), left, "{ice} in {dimension:?}");
+    }
+}
