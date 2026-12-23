@@ -503,7 +503,7 @@ impl Sim {
         };
         dirs.iter().all(|&d| {
             let n = self.get(pos.offset(d));
-            self.p.info(n).has_tag("minecraft:pale_oak_logs") && self.p.data.get(n, "axis") == Some(axis)
+            self.p.info(n).has_tag("minecraft:pale_oak_logs") && self.p.data.get(n, "axis").is_none_or(|a| a == axis)
         })
     }
 

@@ -460,7 +460,8 @@ impl Sim {
                 let s = self.with_prop(base, "axis", axis_name(axis));
                 let logs = [axis_dirs(axis).0, axis_dirs(axis).1].iter().all(|&d| {
                     let n = self.get(pos.offset(d));
-                    self.p.info(n).has_tag("minecraft:pale_oak_logs") && self.prop(n, "axis") == axis_name(axis)
+                    self.p.info(n).has_tag("minecraft:pale_oak_logs")
+                        && self.p.data.get(n, "axis").is_none_or(|a| a == axis_name(axis))
                 });
                 if logs && self.prop(s, "creaking_heart_state") == "uprooted" {
                     let active = self.creaking_active(pos);

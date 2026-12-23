@@ -186,3 +186,26 @@ fn half_a_small_dripleaf_takes_no_bone_meal() {
         assert_eq!(name(&s, (0, 1, 0)).starts_with("big_dripleaf"), grows, "{}", name(&s, (0, 1, 0)));
     }
 }
+
+/// `CreakingHeartBlock.hasRequiredLogs`: a block of `pale_oak_logs` with no axis counts as one
+/// along the heart's.
+#[test]
+fn a_creaking_heart_takes_logs_with_no_axis() {
+    let mut d = load();
+    let i = d.block_index("minecraft:oak_planks").unwrap() as usize;
+    d.blocks[i].tags.push("minecraft:pale_oak_logs".into());
+    let d = Arc::new(d);
+    for (log, wakes) in [("oak_planks", true), ("pale_oak_log[axis=y]", true), ("pale_oak_log[axis=x]", false)] {
+        let mut s = sim_with(d.clone(), 0);
+        put(&mut s, (0, 1, 0), log);
+        put(&mut s, (0, 3, 0), log);
+        assert!(click(&mut s, (0, 1, 0), Dir::Up, "creaking_heart"));
+        assert_eq!(prop(&s, (0, 2, 0), "creaking_heart_state") != "uprooted", wakes, "{log}");
+        // And found by its tick when the logs come later.
+        put(&mut s, (0, 2, 0), "creaking_heart[axis=y,creaking_heart_state=uprooted]");
+        set(&mut s, (0, 3, 0), "air");
+        set(&mut s, (0, 3, 0), log);
+        s.run(2);
+        assert_eq!(prop(&s, (0, 2, 0), "creaking_heart_state") != "uprooted", wakes, "{log}, later");
+    }
+}
