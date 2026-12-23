@@ -106,13 +106,14 @@ impl Sim {
         Pos::new(p.x, self.min_y(), p.z)
     }
 
-    /// `LivingEntity.travelFlying(input, waterSpeed, lavaSpeed, airSpeed)`.
-    pub(crate) fn travel_flying(&mut self, i: usize, input: [f64; 3], water: f32, lava: f32, air: f32) {
+    /// `LivingEntity.travelFlying(input, fluidSpeed, airSpeed)`: of the fluids it is in, the one
+    /// with the lowest drag factor (`EntityFluidInteraction.getDrag`) slows it.
+    pub(crate) fn travel_flying(&mut self, i: usize, input: [f64; 3], fluid: f32, air: f32) {
         let e = &self.entities[i];
-        let (speed, scale) = if e.in_water > 0.0 {
-            (water, 0.8f32 as f64)
-        } else if !e.first_tick && e.in_lava > 0.0 {
-            (lava, 0.5)
+        let (speed, scale) = if e.in_lava > 0.0 {
+            (fluid, 0.5)
+        } else if e.in_water > 0.0 {
+            (fluid, 0.8f32 as f64)
         } else {
             (air, 0.91f32 as f64)
         };
@@ -185,7 +186,7 @@ impl MobKind for Phantom {
     /// `Phantom.travel`: `travelFlying(input, 0.2F)`. (`onClimbable` is false, which only the
     /// travel it replaces would ask.)
     fn travel(&self, sim: &mut Sim, i: usize, input: [f64; 3]) -> bool {
-        sim.travel_flying(i, input, 0.02, 0.02, 0.2);
+        sim.travel_flying(i, input, 0.02, 0.2);
         true
     }
 

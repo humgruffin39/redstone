@@ -59,7 +59,7 @@ fn tempt_items(sim: &Sim, s: &Stack) -> bool {
 
 /// `isInLava`.
 fn in_lava(sim: &Sim, i: usize) -> bool {
-    !sim.entities[i].first_tick && sim.entities[i].in_lava > 0.0
+    sim.entities[i].in_lava > 0.0
 }
 
 fn is_lava(sim: &Sim, p: Pos) -> bool {

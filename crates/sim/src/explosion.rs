@@ -463,15 +463,18 @@ impl Sim {
                     self.hurt_by(i, b.damage, amount, by);
                 }
             }
-            let resistance = if self.is_living(i) {
-                self.living(i).attributes.value("minecraft:explosion_knockback_resistance")
-            } else {
-                0.0
-            };
-            let knockback_power = (1.0 - dist) * exposure as f64 * knockback_multiplier as f64 * (1.0 - resistance);
-            let knockback = direction.map(|v| v * knockback_power);
-            // `pushFromExplosion`.
-            self.entity_push_by(i, knockback);
+            // `isPushedByExplosions`: neither a passenger nor a player flying in creative mode.
+            if self.entities[i].vehicle.is_none() && !self.is_flying(i) {
+                let resistance = if self.is_living(i) {
+                    self.living(i).attributes.value("minecraft:explosion_knockback_resistance")
+                } else {
+                    0.0
+                };
+                let knockback_power = (1.0 - dist) * exposure as f64 * knockback_multiplier as f64 * (1.0 - resistance);
+                let knockback = direction.map(|v| v * knockback_power);
+                // `pushFromExplosion`.
+                self.entity_push_by(i, knockback);
+            }
             // A redirectable projectile takes the damage source's causing entity as its owner.
             if self.entity_type_is(i, "minecraft:redirectable_projectile") {
                 self.set_owner_ref(i, b.causing);

@@ -32,7 +32,7 @@ impl Goal for FloatGoal {
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
         // `isInFluidDeeperThan(getFluidJumpThreshold(), ENTITY_FLOATABLE) || isInLava()`.
         let e = &sim.entities[me];
-        let lava = !e.first_tick && e.in_lava > 0.0;
+        let lava = e.in_lava > 0.0;
         e.in_water.max(e.in_lava) > sim.fluid_jump_threshold(me) || lava
     }
 

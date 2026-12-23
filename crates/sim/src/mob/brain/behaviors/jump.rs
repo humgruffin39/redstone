@@ -395,6 +395,6 @@ impl Sim {
     /// `Entity.isInLava`.
     pub fn is_in_lava(&self, i: usize) -> bool {
         let e = &self.entities[i];
-        !e.first_tick && e.in_lava > 0.0
+        e.in_lava > 0.0
     }
 }

@@ -380,7 +380,7 @@ impl MobKind for HappyGhast {
     /// `travel`: `travelFlying` at five thirds of the flying speed everywhere.
     fn travel(&self, sim: &mut Sim, i: usize, input: [f64; 3]) -> bool {
         let speed = sim.living(i).attributes.value("minecraft:flying_speed") as f32 * 5.0 / 3.0;
-        sim.travel_flying(i, input, speed, speed, speed);
+        sim.travel_flying(i, input, speed, speed);
         true
     }
 

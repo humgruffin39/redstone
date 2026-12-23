@@ -193,7 +193,7 @@ impl Sim {
     pub(crate) fn living_travel_base(&mut self, i: usize, input: [f64; 3]) {
         // `shouldTravelInFluid`: in water or lava, unless it is a flying player or stands on the fluid where it is (a strider on lava).
         let in_liquid =
-            self.entities[i].in_water > 0.0 || !self.entities[i].first_tick && self.entities[i].in_lava > 0.0;
+            self.entities[i].in_water > 0.0 || self.entities[i].in_lava > 0.0;
         let in_liquid = in_liquid
             && !self.is_flying(i)
             && !(self.stands_on_lava(i)
@@ -494,8 +494,14 @@ impl Sim {
         self.jump_out_of_fluid(i, old_y);
     }
 
-    /// `jumpOutOfFluid`: against a wall with room above, it hops out.
+    /// `jumpOutOfFluid`: against a wall with room above, it hops out if it jumps, swims or is
+    /// controlled by a rider.
     fn jump_out_of_fluid(&mut self, i: usize, old_y: f64) {
+        let swims = self.is_swimming(i) || self.is_mob(i) && self.mob_kind(i).is_swimming(self, i);
+        let ridden = self.controlling_player(i).is_some() || self.is_mob(i) && self.mob_has_controlling_passenger(i);
+        if !(self.living(i).jumping || swims || ridden) {
+            return;
+        }
         let m = self.entities[i].vel;
         if self.entities[i].horizontal_collision {
             let dy = m[1] + 0.6f32 as f64 - self.entities[i].pos[1] + old_y;
@@ -583,29 +589,21 @@ impl Sim {
 
     /// The jumping part of `aiStep`.
     pub(crate) fn living_jump(&mut self, i: usize) {
+        // `getFluidsToJumpIn`: on the ground only those deep enough to swim in.
+        let on_ground = self.entities[i].on_ground;
+        let threshold = if on_ground { self.fluid_jump_threshold(i) } else { 0.0 };
         let e = &self.entities[i];
-        let in_lava = !e.first_tick && e.in_lava > 0.0;
-        let height = if in_lava { e.in_lava } else { e.in_water };
-        let in_water_deep = e.in_water > 0.0 && height > 0.0;
-        let threshold = self.fluid_jump_threshold(i);
-        let on_ground = e.on_ground;
-        if !in_water_deep || on_ground && height <= threshold {
-            if !in_lava || on_ground && e.in_lava <= threshold {
-                if (on_ground || in_water_deep && height <= threshold) && self.living(i).no_jump_delay == 0 {
-                    self.jump_from_ground(i);
-                    self.living_mut(i).no_jump_delay = 10;
-                }
-            } else {
-                // `jumpInLiquid(LAVA)`.
-                self.jump_in_liquid(i, true);
-            }
-        } else {
-            // `jumpInLiquid(WATER)`.
-            self.jump_in_liquid(i, false);
+        let (water, lava) = (e.in_water > threshold, e.in_lava > threshold);
+        if water || lava {
+            self.jump_in_liquid(i, !water);
+        } else if on_ground && self.living(i).no_jump_delay == 0 {
+            self.jump_from_ground(i);
+            self.living_mut(i).no_jump_delay = 10;
         }
     }
 
-    /// `jumpInLiquid(fluid)`: the type's own if it has one (magma cubes in lava, bees), else
+    /// `jumpInLiquid(fluids)`, which `lava` alone or water is among: the type's own if it has one
+    /// (magma cubes in lava, bees), else
     /// `LivingEntity`'s 0.04 up, or `Mob`'s 0.3 for one whose navigation cannot float.
     fn jump_in_liquid(&mut self, i: usize, lava: bool) {
         let own = self.is_mob(i) && {

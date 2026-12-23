@@ -172,7 +172,7 @@ pub(super) fn tick(sim: &mut Sim, i: usize) {
     let e = ext(sim, i);
     let settled = sim.entities[i].on_ground
         || sim.is_in_water(i)
-        || (!sim.entities[i].first_tick && sim.entities[i].in_lava > 0.0)
+        || (sim.entities[i].in_lava > 0.0)
         || sim.entities[i].vehicle.is_some();
     if e.dashing && e.dash_cooldown < 50 && settled {
         set_dashing(sim, i, false);

@@ -125,7 +125,7 @@ impl Sim {
             }
         }
         let in_water = self.is_in_water(i);
-        let in_lava = !self.entities[i].first_tick && self.entities[i].in_lava > 0.0;
+        let in_lava = self.entities[i].in_lava > 0.0;
         let start = self.entities[i].pos;
         let end = [start[0] + travel[0], start[1] + travel[1], start[2] + travel[2]];
         for (p, _) in crate::inside::blocks_between(start, end, &dest) {
@@ -314,7 +314,7 @@ impl MobKind for Ghast {
 
     /// `travel`: `travelFlying(input, 0.02F)`.
     fn travel(&self, sim: &mut Sim, i: usize, input: [f64; 3]) -> bool {
-        sim.travel_flying(i, input, 0.02, 0.02, 0.02);
+        sim.travel_flying(i, input, 0.02, 0.02);
         true
     }
 

@@ -67,7 +67,7 @@ impl Sim {
         let mut pm = PathMob::new(e.pos, w, h);
         pm.on_ground = e.on_ground;
         pm.in_water = self.is_in_water(i);
-        pm.in_lava = !e.first_tick && e.in_lava > 0.0;
+        pm.in_lava = e.in_lava > 0.0;
         pm.passenger = e.vehicle.is_some();
         pm.max_up_step = self.max_up_step(i);
         pm.max_fall_distance = self.mob_max_fall_distance(i);
@@ -212,7 +212,7 @@ impl Sim {
 
     /// `isInLiquid`.
     pub(crate) fn in_liquid(&self, i: usize) -> bool {
-        self.is_in_water(i) || !self.entities[i].first_tick && self.entities[i].in_lava > 0.0
+        self.is_in_water(i) || self.entities[i].in_lava > 0.0
     }
 
     /// `Mob.tick` before `LivingEntity.tick`: the type's own start.

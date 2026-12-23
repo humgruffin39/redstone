@@ -1625,24 +1625,29 @@ impl Sim {
         if self.is_flying(i) {
             return;
         }
-        // `FAST_LAVA`: the Nether's lava pushes harder.
+        // `EntityFluidInteraction.applyCurrentsTo`: the currents of all the fluids add up, then
+        // push once. `FAST_LAVA`: the Nether's lava pushes harder.
         let lava = if self.dimension_type().fast_lava { 0.007 } else { 0.0023333333333333335 };
+        let mut push = [0.0f64; 3];
         for (k, scale) in [(0, 0.014), (1, lava)] {
-            if height[k] <= 0.0 || count[k] == 0 || len_sqr(flow[k]) < 1.0e-5f32 as f64 {
+            // `CurrentAccumulator.getImpulse`: a player feels the mean of the currents.
+            if count[k] == 0 || len_sqr(flow[k]) < 1.0e-5f32 as f64 {
                 continue;
             }
-            // `CurrentAccumulator.applyTo`: a player feels the mean of the currents.
             let mean = 1.0 / count[k] as f64;
             let n = if self.is_player(i) { flow[k].map(|c| c * mean) } else { normalize(flow[k]) };
-            let mut imp = [n[0] * scale, n[1] * scale, n[2] * scale];
-            let v = self.entities[i].vel;
-            if v[0].abs() < 0.003 && v[2].abs() < 0.003 && len_sqr(imp).sqrt() < 0.0045000000000000005 {
-                let m = normalize(imp);
-                imp = [m[0] * 0.0045000000000000005, m[1] * 0.0045000000000000005, m[2] * 0.0045000000000000005];
-            }
             for a in 0..3 {
-                self.entities[i].vel[a] += imp[a];
+                push[a] += n[a] * scale;
             }
+        }
+        let v = self.entities[i].vel;
+        let (x, z) = (v[0] + push[0], v[2] + push[2]);
+        let length = len_sqr(push).sqrt();
+        if x * x + z * z < 9.0e-6 && length > 1.0e-5f32 as f64 && length < 0.0045000000000000005 {
+            push = normalize(push).map(|c| c * 0.0045000000000000005);
+        }
+        if push.iter().all(|c| c.is_finite()) {
+            self.entities[i].vel = [v[0] + push[0], v[1] + push[1], v[2] + push[2]];
         }
     }
 

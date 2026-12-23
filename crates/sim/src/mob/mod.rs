@@ -646,6 +646,11 @@ pub trait MobKind: Debug + Sync {
         false
     }
 
+    /// `Entity.isSwimming`, which only a drowned sets.
+    fn is_swimming(&self, _sim: &Sim, _i: usize) -> bool {
+        false
+    }
+
     /// `getControllingPassenger` when it is a player, as an index. A vehicle a player steers is
     /// moved by that player's client: on the server its AI does not run (`isEffectiveAi` is
     /// false) and `travelRidden` runs instead of `travel`.

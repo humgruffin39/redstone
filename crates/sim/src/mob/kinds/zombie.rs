@@ -87,8 +87,6 @@ pub struct ZombieExt {
     pub searching_for_land: bool,
     /// `isSwimming`, as a drowned's `updateSwimming` last set it.
     pub swimming: bool,
-    /// `wasEyeInWater`: the eyes were in water at the end of the last tick's fluid update.
-    pub was_eye_in_water: bool,
     /// `ZombieVillager`'s villager data (`DATA_VILLAGER_DATA`), whether it is final, its
     /// `villagerXp`, and the `gossips` and `tradeOffers` it keeps from the villager it was
     /// (`None` when it was never one).
@@ -1057,11 +1055,6 @@ macro_rules! zombie_kind {
             fn tick_pre(&self, sim: &mut Sim, i: usize) {
                 match $v {
                     Variant::ZombieVillager => zombie_villager_tick(sim, i),
-                    Variant::Drowned => {
-                        // `wasEyeInWater = isEyeInFluid(WATER)` at the start of `baseTick`.
-                        let eye = sim.entities[i].eye_in_water;
-                        ext_mut(sim, i).was_eye_in_water = eye;
-                    }
                     _ => {}
                 }
             }
@@ -1178,7 +1171,11 @@ macro_rules! zombie_kind {
             }
 
             fn pushed_by_fluid(&self, sim: &Sim, i: usize) -> bool {
-                $v != Variant::Drowned || !ext(sim, i).swimming
+                !self.is_swimming(sim, i)
+            }
+
+            fn is_swimming(&self, sim: &Sim, i: usize) -> bool {
+                $v == Variant::Drowned && ext(sim, i).swimming
             }
 
             fn travel_in_water(&self, sim: &mut Sim, i: usize, input: [f64; 3]) -> bool {
@@ -1270,9 +1267,9 @@ fn zombified_piglin_server_ai_step(sim: &mut Sim, i: usize) {
     }
 }
 
-/// `isUnderWater` of a drowned: its eyes were in water and it is in water.
+/// `isUnderWater` of a drowned: its eyes are in water.
 fn drowned_under_water(sim: &Sim, i: usize) -> bool {
-    ext(sim, i).was_eye_in_water && sim.is_in_water(i)
+    sim.entities[i].eye_in_water
 }
 
 /// `Drowned.wantsToSwim`.

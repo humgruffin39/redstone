@@ -194,26 +194,25 @@ fn a_cobweb_does_not_hold_a_flying_player() {
     }
 }
 
-/// `SimpleExplosionDamageCalculator.getKnockbackMultiplier`: a wind charge's burst does not push
-/// a flying player, though TNT's does.
+/// `ServerExplosion.hurtEntities`: no explosion pushes a flying player.
 #[test]
-fn a_wind_charge_does_not_push_a_flying_player() {
+fn an_explosion_does_not_push_a_flying_player() {
     for flying in [false, true] {
         let mut sim = floor();
         let p = sim.add_player([1.5, 1.0, 0.5], &PlayerOptions { creative: true, flying, ..Default::default() });
         sim.summon_breeze_wind_charge([0.0, 1.5, 0.5], [0.0, -1.0, 0.0]);
         sim.run(2);
         assert_eq!(vel(&sim, p)[0] == 0.0, flying, "{:?}", vel(&sim, p));
+        let mut sim = floor();
+        let p = sim.add_player([1.5, 1.0, 0.5], &PlayerOptions { creative: true, flying, ..Default::default() });
+        sim.summon_tnt([0.0, 1.0, 0.5], [0.0; 3], 1, 5000);
+        sim.run(1);
+        assert_eq!(vel(&sim, p)[0] == 0.0, flying, "{:?}", vel(&sim, p));
     }
-    let mut sim = floor();
-    let p = sim.add_player([1.5, 1.0, 0.5], &PlayerOptions { creative: true, flying: true, ..Default::default() });
-    sim.summon_tnt([0.0, 1.0, 0.5], [0.0; 3], 1, 5000);
-    sim.run(1);
-    assert!(vel(&sim, p)[0] > 0.0);
 }
 
-/// `ClipContext.Block.FALLDAMAGE_RESETTING`: a step of a block or more through an end gateway
-/// forgets the fall of a player.
+/// `ServerPlayer.isFallDamageResettingPortal`: a step through an end gateway forgets the fall of a
+/// player.
 #[test]
 fn a_gateway_ends_a_player_s_fall() {
     for (block, fell) in [("air", 4.0), ("end_gateway", 2.0)] {
@@ -405,4 +404,98 @@ fn a_loaded_ice_ball_flies_as_a_snowball_does() {
     let [snow, ice] = [pos(&sim, flown[0]), pos(&sim, flown[1])];
     assert!(ice[2] > 0.5);
     assert_eq!(snow[1..], ice[1..]);
+}
+
+/// `EntityFluidInteraction.applyCurrentsTo` judges the speed an entity would have with the push,
+/// not the one it has: a slow current's push of 0.0023333333333333335 grows to
+/// 0.0045000000000000005 only if both together stay under 0.003.
+#[test]
+fn a_weak_current_pushes_harder_what_it_nearly_stops() {
+    let ground = 0.98 * 0.7;
+    for (before, push) in [(-0.004, 0.0045000000000000005), (0.0025, 0.0023333333333333335)] {
+        let mut sim = floor();
+        put(&mut sim, (0, 1, 0), "lava[level=0]");
+        put(&mut sim, (1, 1, 0), "lava[level=2]");
+        for (x, z) in [(-1, 0), (2, 0), (0, 1), (0, -1), (1, 1), (1, -1)] {
+            put(&mut sim, (x, 1, z), "stone");
+        }
+        // `PrimedTnt.tick` slows it by 0.98 and on the ground by 0.7, then feels the fluids.
+        sim.summon_tnt([0.5, 1.0, 0.5], [before / ground, 0.0, 0.0], 80, 5000);
+        sim.run(1);
+        let x = vel(&sim, 5000)[0];
+        assert!((x - (before + push)).abs() < 1.0e-9, "{before}: {x}");
+    }
+}
+
+/// `LivingEntity.jumpOutOfFluid`: only what jumps, swims or is ridden hops over a wall that it
+/// swims against.
+#[test]
+fn only_a_jumping_entity_hops_out_of_water() {
+    for jumping in [false, true] {
+        let mut sim = floor();
+        put(&mut sim, (0, 1, 0), "water[level=0]");
+        for (x, z) in [(0, 1), (0, 2), (0, -1), (1, 0), (-1, 0)] {
+            put(&mut sim, (x, 1, z), "stone");
+        }
+        let m = sim.summon_living("mannequin", [0.5, 1.6, 0.6], &LivingOptions::default()).unwrap();
+        for _ in 0..200 {
+            let l = sim.living_by_id_mut(m).unwrap();
+            (l.jumping, l.zza) = (jumping, 1.0);
+            sim.run(1);
+            if pos(&sim, m)[2] > 1.0 {
+                break;
+            }
+        }
+        assert_eq!(pos(&sim, m)[2] > 1.0, jumping, "{:?}", pos(&sim, m));
+    }
+}
+
+/// `EntityFluidInteraction.getFluidsToJumpIn` judges each fluid by its own depth: an entity on the
+/// ground in shallow lava and deep water swims up by 0.04 and does not leap.
+#[test]
+fn shallow_lava_does_not_hide_deep_water_from_a_jump() {
+    let mut sim = floor();
+    put(&mut sim, (0, 1, 0), "water[level=0]");
+    put(&mut sim, (1, 1, 0), "lava[level=6]");
+    let m = sim.summon_living("mannequin", [1.0, 1.0, 0.5], &LivingOptions::default()).unwrap();
+    sim.run(3);
+    assert!(sim.entities().iter().any(|e| e.uid == m && e.on_ground));
+    sim.living_by_id_mut(m).unwrap().jumping = true;
+    sim.run(1);
+    let y = pos(&sim, m)[1];
+    assert!(y > 1.0 && y < 1.05, "{y}");
+}
+
+/// `ServerExplosion.hurtEntities` pushes nothing that rides.
+#[test]
+fn an_explosion_does_not_push_a_rider() {
+    for rides in [false, true] {
+        let mut sim = floor();
+        let at = [2.5, 1.0, 0.5];
+        let m = sim.summon_living("mannequin", at, &LivingOptions::default()).unwrap();
+        let cart = sim.summon_minecart("minecart", at, [0.0; 3]).unwrap();
+        if rides {
+            assert!(sim.start_riding(m, cart));
+        }
+        sim.summon_tnt([-1.5, 1.0, 0.5], [0.0; 3], 1, 5000);
+        sim.run(1);
+        assert!(sim.living_by_id(m).unwrap().health < 20.0);
+        assert_eq!(vel(&sim, m)[0] > 0.0, !rides, "{:?}", vel(&sim, m));
+    }
+}
+
+/// `IcicleBlock.fallOn`: its tip hurts as a stalagmite does.
+#[test]
+fn an_icicle_pointing_up_hurts_as_pointed_dripstone_does() {
+    let health = |block: &str| {
+        let mut sim = floor();
+        put(&mut sim, (0, 1, 0), block);
+        let m = sim.summon_living("mannequin", [0.5, 6.0, 0.5], &LivingOptions::default()).unwrap();
+        sim.run(30);
+        sim.living_by_id(m).unwrap().health
+    };
+    let tip = "[vertical_direction=up,thickness=tip]";
+    let icicle = health(&format!("icicle{tip}"));
+    assert_eq!(icicle, health(&format!("pointed_dripstone{tip}")));
+    assert!(icicle < 14.0, "{icicle}");
 }
