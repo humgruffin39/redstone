@@ -409,11 +409,11 @@ pub fn rule(
         }
         let Some(c) = more()? else {
             // Runs that part elsewhere first leave the place open; with none, the game does not vary.
-            let verdict = if seen.len() == 1 { against(sim, open[0]) } else { Verdict::Unsettled };
-            said += &format!(
-                "the simulator leaves to chance what {} runs of the game were not seen to:\n",
-                2 + asked.get()
-            );
+            // What the simulator's own run did may be as rare in the game, which these runs say nothing of.
+            let runs = 2 + asked.get();
+            let shown = seen.len() == 1 && !likely_alike(case, data, &seen[0], runs)?;
+            let verdict = if shown { against(sim, open[0]) } else { Verdict::Unsettled };
+            said += &format!("the simulator leaves to chance what {runs} runs of the game were not seen to:\n");
             said.extend(open.iter().map(|m| format!("{m}\n")));
             let at_random_tick = open.iter().any(|m| m.at_random_tick());
             return Ok(Ruling { verdict, said, at_random_tick });
@@ -422,6 +422,17 @@ pub fn rule(
             seen.push(c.events);
         }
     }
+}
+
+/// Whether `runs` runs of the simulator would more likely than not all do what the game did, as it
+/// draws by chance: then so many runs of the game that did are no sign that it never does otherwise.
+fn likely_alike(case: &Case, data: &Arc<GameData>, game: &[Event], runs: usize) -> Result<bool> {
+    const DRAWS: u64 = 100;
+    let mut same = 0;
+    for seed in 1..=DRAWS {
+        same += u32::from(compare(game, &case.run_sim_drawing(data.clone(), Some(seed))?.events).is_none());
+    }
+    Ok((f64::from(same) / DRAWS as f64).powi(runs as i32) > 0.5)
 }
 
 /// What a mismatch that is not of chance shows: a fault, unless the simulator had said by then that
@@ -659,6 +670,11 @@ mod tests {
         let game = (1..3000).map(|s| case.run_sim_drawing(data.clone(), Some(s)).unwrap()).find(hit).expect("a hit");
         let r = rule(&case, &data, [&own, &game], &own, &mut || panic!("no need")).unwrap();
         assert_eq!(r.verdict, Verdict::Random, "{}", r.said);
+        // Eight runs without it do not show that the game never does it, as eight that all set the
+        // same of three boxes show that it draws none.
+        assert!(likely_alike(&case, &data, &own.events, 8).unwrap());
+        let boxes = boxes();
+        assert!(!likely_alike(&boxes, &data, &boxes.run_sim(data.clone()).unwrap().events, 8).unwrap());
         // Two runs may do it alike, and only the third shows the game does otherwise as well.
         let mut asked = 0;
         let mut again = || {
