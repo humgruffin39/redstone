@@ -143,7 +143,9 @@ pub struct StateInfo {
 /// As fluids see it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Collision {
+    /// `Shapes.empty()`.
     Empty,
+    /// `Shapes.block()`.
     Block,
     /// For each direction, the index in [`GameData::faces`] of the layer touching that side, and
     /// the index in [`GameData::shapes`] of the boxes.
