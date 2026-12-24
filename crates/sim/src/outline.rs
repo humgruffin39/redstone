@@ -1,6 +1,5 @@
-//! What a player's look meets: the outline shapes of blocks (`BlockState.getShape`), which the
-//! game data leaves out where they differ from the collision shapes, and the ray that clips them
-//! and fluids (`Item.getPlayerPOVHitResult`).
+//! The game data leaves out the outline shapes that differ from the collision shapes, so they are
+//! written out here.
 
 use crate::Sim;
 use crate::entity::Aabb;
@@ -10,7 +9,6 @@ use crate::shooter::view_vector;
 use rdk_core::data::StateId;
 use rdk_core::{Dir, Pos};
 
-/// `ClipContext.Fluid`, as far as items use it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PickFluid {
     None,
@@ -20,22 +18,20 @@ pub(crate) enum PickFluid {
 
 const FULL: Aabb = [0.0, 0.0, 0.0, 16.0, 16.0, 16.0];
 
-/// `Block.column(sizeXZ, minY, maxY)`, in sixteenths as all the shapes here.
+/// In sixteenths, as are all the shapes here.
 fn column(size: f64, lo: f64, hi: f64) -> Aabb {
     column_xz(size, size, lo, hi)
 }
 
-/// `Block.column(sizeX, sizeZ, minY, maxY)`.
 fn column_xz(x: f64, z: f64, lo: f64, hi: f64) -> Aabb {
     [8.0 - x / 2.0, lo, 8.0 - z / 2.0, 8.0 + x / 2.0, hi, 8.0 + z / 2.0]
 }
 
-/// `Block.boxZ(sizeX, minY, maxY, minZ, maxZ)`.
 fn box_z(x: f64, y0: f64, y1: f64, z0: f64, z1: f64) -> Aabb {
     [8.0 - x / 2.0, y0, z0, 8.0 + x / 2.0, y1, z1]
 }
 
-/// `Shapes.rotateAll` of a box given for north: turned to face `d`.
+/// `b` is given facing north.
 fn turn(b: Aabb, d: Dir) -> Aabb {
     let [x0, y0, z0, x1, y1, z1] = b;
     match d {
@@ -58,8 +54,8 @@ const SIDES: [(&str, Dir); 6] = [
 ];
 
 impl Sim {
-    /// `BlockState.getShape(level, pos, context)` relative to the block, for an entity whose main
-    /// hand holds `held`. A shape that is the block's collision shape comes from the game data.
+    /// The boxes are relative to the block. `held` is the item in the main hand of the entity that
+    /// looks.
     pub(crate) fn outline_boxes(&self, s: StateId, pos: Pos, held: Option<&str>) -> Vec<Aabb> {
         let info = self.p.info(s);
         let get = |k: &str| self.p.data.get(s, k).unwrap_or("");
@@ -67,13 +63,12 @@ impl Sim {
         let is = |k: &str| get(k) == "true";
         let facing = SIDES.iter().find(|(n, _)| *n == get("facing")).map_or(Dir::North, |x| x.1);
         let id = info.id.trim_start_matches("minecraft:");
-        // The faces a plant or fire clings to, or the whole block for none.
+        // The faces that a plant or fire clings to, or `none` if it clings to no face.
         let faces = |none: Aabb| -> Vec<Aabb> {
             let on: Vec<Aabb> =
                 SIDES.iter().filter(|(n, _)| is(n)).map(|&(_, d)| turn(box_z(16.0, 0.0, 16.0, 0.0, 1.0), d)).collect();
             if on.is_empty() { vec![none] } else { on }
         };
-        // `Shapes.rotateAttachFace`, for a lever and buttons.
         let attached = |north: Aabb| match get("face") {
             "floor" => turn(turn(north, Dir::Up), facing),
             "ceiling" => turn(turn(turn(north, Dir::Down), Dir::South), facing),
@@ -132,10 +127,9 @@ impl Sim {
             Some("SmallDripleafBlock" | "DryVegetationBlock" | "NetherRootsBlock" | "TallGrassBlock") => {
                 vec![column(12.0, 0.0, 13.0)]
             }
-            // `BushBlock(properties)` takes the height 13.
             Some("BushBlock") => vec![column(16.0, 0.0, 13.0)],
             Some("ButtonBlock") => {
-                // The half behind the 12 pixel cube, or the 14 pixel one when pressed.
+                // The half behind the 12-pixel cube, or behind the 14-pixel one when pressed.
                 vec![attached(box_z(6.0, 6.0, 10.0, if is("powered") { 15.0 } else { 14.0 }, 16.0))]
             }
             Some("LeverBlock") => vec![attached(box_z(6.0, 4.0, 12.0, 10.0, 16.0))],
@@ -151,7 +145,7 @@ impl Sim {
                     [14.0, floor, 2.0, 16.0, 16.0, 14.0],
                 ]
             }
-            // The fence's collision shape is only taller.
+            // The collision shape of a fence differs only in being taller.
             Some("CrossCollisionBlock") => {
                 self.p.data.boxes(s).iter().map(|b| [b[0], b[1], b[2], b[3], b[4].min(1.0), b[5]].map(|v| v * 16.0)).collect()
             }
@@ -161,7 +155,6 @@ impl Sim {
                 vec![turn(box_z(16.0, 0.0, if is("in_wall") { 13.0 } else { 16.0 }, 6.0, 10.0), along)]
             }
             Some("FlowerBedBlock" | "LeafLitterBlock") => {
-                // `SegmentableBlock.getShapeCalculator`: the box around the quarters filled.
                 let (amount, height) = if info.declarer("getShape") == Some("FlowerBedBlock") {
                     (num("flower_amount"), 3.0)
                 } else {
@@ -244,7 +237,7 @@ impl Sim {
             }
             Some("ShortDryGrassBlock") => vec![column(12.0, 0.0, 10.0)],
             Some("TallDryGrassBlock") => vec![column(14.0, 0.0, 16.0)],
-            // `SHAPE_DRAGON_OUTLINE`; the other heads have their collision shape.
+            // The other heads have the outline of their collision shape.
             Some("SkullBlock") if id == "dragon_head" => vec![column(8.0, 0.0, 8.5)],
             Some("SnowLayerBlock") => vec![column(16.0, 0.0, num("layers") * 2.0)],
             Some("SporeBlossomBlock") => vec![column(12.0, 13.0, 16.0)],
@@ -281,7 +274,6 @@ impl Sim {
                 vec![turn(column_xz(16.0, 4.0, 14.0, 16.0), along), turn(column_xz(14.0, 2.0, 0.0, 10.0), along)]
             }
             _ => {
-                // `ShulkerBoxBlock.getShape`: the block entity's box, as for its collision.
                 if let Some(b) = self.open_shulker_shape(pos) {
                     return vec![b];
                 }
@@ -301,8 +293,6 @@ impl Sim {
             .collect()
     }
 
-    /// `Item.getPlayerPOVHitResult`: the block, or the fluid that `fluid` picks, that player `i`
-    /// looks at within its reach.
     pub(crate) fn player_pov_hit(&self, i: usize, fluid: PickFluid) -> BlockHit {
         let l = self.living(i);
         let [x, _, z] = self.entities[i].pos;
@@ -350,8 +340,6 @@ mod tests {
         v.into_iter().map(|b| b.map(|c| c * 16.0)).collect()
     }
 
-    /// A block without collision has an outline all the same, but for air, fluids, moving
-    /// pistons, lights and the empty half of a young pitcher crop.
     #[test]
     fn every_block_but_a_few_has_an_outline() {
         let sim = sim();
@@ -368,7 +356,7 @@ mod tests {
         }
     }
 
-    /// `Shapes.rotateAttachFace` and `rotateHorizontal`, by hand from the boxes facing north.
+    /// Worked out by hand from the boxes facing north.
     #[test]
     fn outlines_turn_with_the_block() {
         let sim = sim();

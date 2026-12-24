@@ -1,6 +1,6 @@
-//! What an item has of itself. A stack keeps only how it differs (`PatchedDataComponentMap`): a
-//! component set to the item's own value leaves the patch, as does one taken off that the item
-//! never had. So stacks that are alike stay alike, however they came by their components.
+//! A stack keeps only how it differs from its item (`PatchedDataComponentMap`). Setting a component
+//! to the item's own value, or removing one it never had, leaves nothing in the patch, so stacks
+//! that are alike compare equal however they were made.
 
 use crate::Sim;
 use crate::component_check::empty_default;
@@ -14,16 +14,15 @@ use std::collections::HashMap;
 
 type Map = HashMap<String, Nbt>;
 
-/// An item's own value of a component.
 enum Own {
     Value(Nbt),
     Nothing,
-    /// The game data was dumped before the items' own components were, and does not tell.
+    /// The game data is from a dump without the items' own components.
     Unknown,
 }
 
-/// The fields a codec leaves out where they have these values (`optionalFieldOf` with a default),
-/// by component. Data can still spell them out.
+/// The values that a codec leaves out (`optionalFieldOf` with a default), by component. Data can
+/// still spell them out.
 fn field_defaults(key: &str) -> &'static str {
     match key {
         "use_effects" => "{can_sprint:0b,interact_vibrations:1b,speed_multiplier:0.2f}",
@@ -55,13 +54,13 @@ fn field_defaults(key: &str) -> &'static str {
     }
 }
 
-/// An id or `#tag` without the namespace it has anyway.
+/// Whether the id is a tag, and the id without its namespace.
 fn plain(id: &str) -> (bool, &str) {
     let tag = id.strip_prefix('#');
     (tag.is_some(), short(tag.unwrap_or(id)))
 }
 
-/// `ItemStackTemplate.CODEC` takes the item alone as well.
+/// `ItemStackTemplate.CODEC` also takes the item alone.
 fn template(v: &Nbt) -> Option<&str> {
     match v {
         Nbt::String(id) => Some(short(id)),
@@ -90,9 +89,8 @@ fn number(v: &Nbt) -> Option<f64> {
     }
 }
 
-/// Whether the codec of the component `key` reads `given`, in the field `field`, as `own`, which is
-/// as the codec writes it: any number does for a number or a switch, an id needs no namespace, and
-/// a set of one may be written as a list.
+/// Whether the codec of `key` reads `given` as `own`, which is as the codec writes it. Any number
+/// does for a number or a switch, an id needs no namespace, and a set of one may be a list.
 fn agree(key: &str, field: &str, own: &Nbt, given: &Nbt) -> bool {
     match (own, given) {
         // `CustomData` keeps the tags as they are.
@@ -114,7 +112,7 @@ fn agree(key: &str, field: &str, own: &Nbt, given: &Nbt) -> bool {
             let text = matches!(key, "item_name" | "sign_text_front" | "sign_text_back" | "block_state");
             if text { x == y } else { plain(x) == plain(y) }
         }
-        // `HolderSetCodec`.
+        // `HolderSetCodec` also reads a set of one from a list.
         (Nbt::String(x), Nbt::List(y)) => {
             let set = matches!(field, "items" | "blocks" | "types" | "type" | "bypassed_by" | "allowed_entities")
                 || matches!(field, "targeting_entity_types" | "effects")
@@ -123,7 +121,6 @@ fn agree(key: &str, field: &str, own: &Nbt, given: &Nbt) -> bool {
         }
         (own, given) => match (own, number(given)) {
             (Nbt::Byte(x), Some(y)) if field != "flight_duration" => (*x != 0) == (y != 0.0),
-            // `Number.intValue`.
             (Nbt::Byte(_) | Nbt::Int(_), Some(y)) => nbt_int(own) == Some(y as i32),
             // Only the amount of a modifier is a double.
             (Nbt::Float(_) | Nbt::Double(_), Some(y)) => {
@@ -135,7 +132,6 @@ fn agree(key: &str, field: &str, own: &Nbt, given: &Nbt) -> bool {
     }
 }
 
-/// Whether the codec of the component `key` reads two values as the same, `own` as the item has it.
 fn alike(key: &str, own: &Nbt, given: &Nbt) -> bool {
     let key = short(key);
     let Ok(Nbt::Compound(defaults)) = from_snbt(field_defaults(key)) else { return agree(key, "", own, given) };
@@ -191,17 +187,17 @@ impl Sim {
         }
     }
 
-    /// Whether `v` is the item's own value of the component `key`, as far as the simulator knows.
+    /// False if the game data does not tell.
     pub(crate) fn default_component(&self, item: &str, key: &str, v: &Nbt) -> bool {
         matches!(self.own_value(item, key), Own::Value(own) if alike(key, &own, v))
     }
 
-    /// Whether the item has a component `key` of its own, or may have.
+    /// True if the game data does not tell.
     pub(crate) fn has_own_component(&self, item: &str, key: &str) -> bool {
         !matches!(self.own_value(item, key), Own::Nothing)
     }
 
-    /// `ItemStack.get(component)`: the stack's own, else its item's, as far as the simulator knows.
+    /// `ItemStack.get`; also `None` if the game data does not tell.
     pub(crate) fn whole_component(&self, st: &Stack, key: &str) -> Option<Nbt> {
         if let Some(v) = component(st, key) {
             return Some(v);
@@ -212,8 +208,8 @@ impl Sim {
         }
     }
 
-    /// The stacks inside a component as `ItemStackTemplate.CODEC` writes them again, and a
-    /// container's in the order of their slots (`ItemContainerContents.fromSlots`).
+    /// Rewrites the stacks inside a component as `ItemStackTemplate.CODEC` writes them, with those
+    /// of a container in the order of their slots.
     pub(crate) fn settle_held(&self, key: &str, v: Nbt) -> Nbt {
         let again = |t: &Nbt| match t {
             Nbt::String(id) => self.stack_from_nbt(&Nbt::Compound([("id".to_string(), Nbt::String(id.clone()))].into())),
@@ -241,7 +237,7 @@ impl Sim {
         }
     }
 
-    /// `PatchedDataComponentMap.fromPatch`: takes out of `patch` what changes nothing.
+    /// `PatchedDataComponentMap.fromPatch`: drops what changes nothing.
     pub(crate) fn settle_patch(&self, item: &str, patch: Map) -> Map {
         let full = |k: &str| if k.contains(':') { k.to_string() } else { format!("minecraft:{k}") };
         patch
@@ -261,13 +257,13 @@ impl Sim {
             .collect()
     }
 
-    /// The stack with its components as the game keeps them, and the size they leave it.
+    /// Gives the stack its components as the game keeps them, and the maximum size they leave it.
     pub(crate) fn settle_stack(&self, st: Stack) -> Stack {
         let Some(Ok(Nbt::Compound(patch))) = st.components.as_deref().map(from_snbt) else { return st };
         let patch = self.settle_patch(&st.item, patch);
         let max = match patch.get("minecraft:max_stack_size").and_then(nbt_int) {
             Some(n) => n.max(1) as u32,
-            // `getMaxStackSize`: 1 without the component.
+            // `getMaxStackSize` is 1 without the component.
             None if patch.contains_key("!minecraft:max_stack_size") => 1,
             None => self.p.data.item(&st.item).map_or(64, |i| i.max_stack),
         };
@@ -275,19 +271,18 @@ impl Sim {
         Stack { max, components, ..st }
     }
 
-    /// `ItemStack.isBroken`: a stack that wears has worn out.
     pub(crate) fn is_broken(&self, st: &Stack) -> bool {
         damageable(self, st) && self.damage_value(st) >= self.max_damage(st)
     }
 
-    /// `ItemStack.validateStrict` of a stack from a template: no more than fit and not broken.
+    /// `ItemStack.validateStrict`.
     pub(crate) fn sound_stack(&self, st: &Stack) -> bool {
         let stacks = st.max == 1 || self.max_damage(st) == 0;
         st.count <= st.max && stacks && !self.is_broken(st) && self.overfull(st).is_none()
     }
 
-    /// `ItemStack.validateContainedItemSizes` of what the stack holds, and whether a bundle's weight
-    /// can be told: what is wrong.
+    /// `ItemStack.validateContainedItemSizes`, and whether the weight of a bundle can be told.
+    /// Returns what is wrong.
     pub(crate) fn overfull(&self, st: &Stack) -> Option<String> {
         for key in ["minecraft:container", "minecraft:bundle_contents", "minecraft:charged_projectiles"] {
             let Some(Nbt::List(held)) = component(st, key) else { continue };
@@ -306,8 +301,7 @@ impl Sim {
         None
     }
 
-    /// `ItemStackTemplate.create` of a stack kept inside another; nothing for one that is not
-    /// valid.
+    /// `ItemStackTemplate.create`, which gives nothing for an invalid stack.
     pub(crate) fn contained_stack(&self, tag: &Nbt) -> Option<Stack> {
         self.stack_from_nbt(tag).filter(|st| self.sound_stack(st))
     }
@@ -330,7 +324,6 @@ mod tests {
         sim.stack_from_nbt(&from_snbt(&tag).unwrap()).unwrap()
     }
 
-    /// Every component of its own that the game data knows of any item, spelled out on it.
     #[test]
     fn no_item_keeps_a_component_that_is_its_own() {
         let data = Arc::new(data());
@@ -359,8 +352,7 @@ mod tests {
         assert!(checked > 5000, "{checked}");
     }
 
-    /// Other ways to write a value that its codec reads the same: ids without a namespace, numbers
-    /// of other kinds, sets of one as a list.
+    /// Other ways to write a value that its codec reads the same; `how` picks one of three.
     fn rewritten(key: &str, field: &str, v: &Nbt, how: usize) -> Nbt {
         let raw = matches!(key, "entity_data" | "bucket_entity_data") && field != "id";
         let text = matches!(key, "item_name" | "sign_text_front" | "sign_text_back" | "block_state");
@@ -410,7 +402,6 @@ mod tests {
         assert!(checked > 500, "{checked}");
     }
 
-    /// Nor are values alike that a codec tells apart.
     #[test]
     fn values_a_codec_reads_apart_are_not_alike() {
         let of = |s: &str| from_snbt(s).unwrap();
@@ -436,7 +427,6 @@ mod tests {
         }
     }
 
-    /// Stacks inside a component come out as their codec writes them, whatever they were read from.
     #[test]
     fn stacks_inside_a_component_are_written_one_way() {
         let data = Arc::new(data());
@@ -463,7 +453,6 @@ mod tests {
         }
     }
 
-    /// Other values stay, as does a component that is taken off and one the item has not.
     #[test]
     fn what_differs_from_the_item_stays() {
         let data = Arc::new(data());

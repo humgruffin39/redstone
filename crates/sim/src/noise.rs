@@ -1,11 +1,6 @@
-//! `NormalNoise` and the `PerlinNoise` it adds up (`world/level/levelgen/synth`), which the block
-//! state providers that place flowers read. The simplex noise of biomes is in
-//! [`biome`](crate::biome).
-
 use crate::random::LegacyRandom;
 use serde_json::Value;
 
-/// `GradientNoise.GRADIENT`.
 const GRADIENT: [[f32; 3]; 16] = [
     [1.0, 1.0, 0.0],
     [-1.0, 1.0, 0.0],
@@ -25,7 +20,7 @@ const GRADIENT: [[f32; 3]; 16] = [
     [0.0, -1.0, -1.0],
 ];
 
-/// `GradientNoise.wrap`: keeps coordinates near the origin, where they are exact.
+/// Keeps coordinates near the origin, where they are exact.
 fn wrap(x: f64) -> f64 {
     let half = 1.6777216E7f64.next_down();
     if x >= -half && x < half { x } else { x - (x / 3.3554432E7 + 0.5).floor() * 3.3554432E7 }
@@ -35,12 +30,10 @@ fn lerp(a: f32, p0: f32, p1: f32) -> f32 {
     p0 + a * (p1 - p0)
 }
 
-/// `Mth.smoothstep`.
 fn smoothstep(x: f32) -> f32 {
     x * x * x * (x * (x * 6.0 - 15.0) + 10.0)
 }
 
-/// `PerlinNoise`.
 #[derive(Clone, Debug)]
 struct Perlin {
     perms: Vec<u8>,
@@ -48,7 +41,6 @@ struct Perlin {
 }
 
 impl Perlin {
-    /// `GradientNoise`'s constructor: three offsets, then the permutation.
     fn new(random: &mut LegacyRandom) -> Perlin {
         let offset = [random.next_double() * 256.0, random.next_double() * 256.0, random.next_double() * 256.0];
         let mut perms: Vec<u8> = (0..=255).collect();
@@ -63,7 +55,6 @@ impl Perlin {
         self.perms[(x & 0xFF) as usize] as i32
     }
 
-    /// `PerlinNoise.get` through `sampleAndLerp`.
     fn get(&self, x: f64, y: f64, z: f64) -> f32 {
         let at = [wrap(x) + self.offset[0], wrap(y) + self.offset[1], wrap(z) + self.offset[2]];
         let [fx, fy, fz] = at.map(|v| v.floor() as i32);
@@ -83,19 +74,15 @@ impl Perlin {
     }
 }
 
-/// `String.hashCode`.
 fn java_hash(s: &str) -> i32 {
     s.encode_utf16().fold(0i32, |h, c| h.wrapping_mul(31).wrapping_add(c as i32))
 }
 
-/// The noise `NormalNoise.create` makes, a `NoiseStack`: each layer's noise, frequency and
-/// amplitude.
+/// The noise, frequency and amplitude of each layer.
 #[derive(Clone, Debug)]
 pub(crate) struct NormalNoise(Vec<(Perlin, f64, f32)>);
 
 impl NormalNoise {
-    /// The `NormalNoise` a provider writes out, made from `new WorldgenRandom(new
-    /// LegacyRandomSource(seed))`.
     pub(crate) fn parse(v: &Value, seed: i64) -> Option<NormalNoise> {
         const DEVIATION: f64 = 0.3333333333333333;
         let base_octave = v.get("base_octave")?.as_i64()? as i32;
@@ -107,7 +94,7 @@ impl NormalNoise {
         let normalize = v.get("normalize");
         let disabled = normalize == Some(&Value::Bool(false));
         let legacy = normalize.and_then(Value::as_str) == Some("legacy");
-        // `buildOctaves`: each octave's index, frequency and amplitude.
+        // `buildOctaves`: the index, frequency and amplitude of each octave.
         let mut frequency = 2.0f64.powi(base_octave);
         let mut amplitude = base_amplitude;
         if !disabled {
@@ -136,7 +123,7 @@ impl NormalNoise {
             let span = (used[used.len() - 1] - used[0]) as f64;
             factor = base_amplitude * 0.5 * DEVIATION / (0.1 * (1.0 + 1.0 / (span + 1.0)));
         }
-        // Two `forkPositional()`s, each a `nextLong()`; `fromHashOf` seeds by the octave's name.
+        // Each `forkPositional()` is a `nextLong()`, and `fromHashOf` seeds by the octave's name.
         let mut random = LegacyRandom::new(seed);
         let (first, second) = (random.next_long(), random.next_long());
         let mut layers = Vec::new();
@@ -149,7 +136,6 @@ impl NormalNoise {
         Some(NormalNoise(layers))
     }
 
-    /// `NoiseStack.get`.
     pub(crate) fn get(&self, x: f64, y: f64, z: f64) -> f32 {
         let mut value = 0.0f32;
         for (noise, frequency, amplitude) in &self.0 {
@@ -164,9 +150,8 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    /// From the methods of the game's own `NormalNoise`, `PerlinNoise`, `GradientNoise` and `Mth`:
-    /// the bits of the noise seeded 2345, for `flower_plain`'s parameters and for three octaves of
-    /// which the middle one is off.
+    /// The bits come from the game's own classes: the parameters of `flower_plain`, then three
+    /// octaves with the middle one off.
     #[test]
     fn normal_noise_matches_the_game() {
         let at = [[0.0, 0.0, 0.0], [1.5, -2.25, 3.75], [-100.3, 64.1, 7.7], [40000000.5, 70.2, -3.3]];

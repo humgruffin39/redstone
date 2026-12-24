@@ -1,12 +1,8 @@
-//! Blocks whose shape follows their neighbours: fences, panes and bars, walls, stairs, chests and
-//! snowy ground. Each mirrors the block's `updateShape` and `getStateForPlacement`.
-
 use crate::Sim;
 use crate::blocks::{Kind, P};
 use rdk_core::data::{StateId, Support};
 use rdk_core::{Dir, Pos};
 
-/// The property for a horizontal side.
 fn side(d: Dir) -> P {
     match d {
         Dir::North => P::North,
@@ -18,7 +14,6 @@ fn side(d: Dir) -> P {
 
 const SIDES: [Dir; 4] = [Dir::North, Dir::East, Dir::South, Dir::West];
 
-/// The property for any face of a `MultifaceBlock`.
 fn face(d: Dir) -> P {
     match d {
         Dir::Up => P::Up,
@@ -28,7 +23,6 @@ fn face(d: Dir) -> P {
 }
 
 impl Sim {
-    /// `ScaffoldingBlock.getDistance`.
     pub(crate) fn scaffolding_distance(&self, pos: Pos) -> u32 {
         let below = self.get(pos.below());
         let mut distance = 7;
@@ -49,7 +43,7 @@ impl Sim {
         distance
     }
 
-    /// `ScaffoldingBlock.tick`: works out its distance again, and falls or breaks at 7.
+    /// `ScaffoldingBlock.tick`. A distance of 7 is too far from support.
     pub(crate) fn scaffolding_tick(&mut self, s: StateId, pos: Pos) {
         let distance = self.scaffolding_distance(pos);
         let bottom = distance > 0 && self.p.kind(self.get(pos.below())) != Kind::Scaffolding;
@@ -65,9 +59,9 @@ impl Sim {
         }
     }
 
-    /// `MultifaceBlock.canAttachTo`: a full face of its support or collision shape.
+    /// `MultifaceBlock.canAttachTo`: a full face of the support shape or of the collision shape.
     pub(crate) fn multiface_can_attach(&self, toward: Dir, n: Pos) -> bool {
-        // A moving piston's support and collision shapes are both its block entity's.
+        // The support and collision shapes of a moving piston are both those of its block entity.
         if self.sturdy_pos(n, toward.opposite(), Support::Full) {
             return true;
         }
@@ -84,8 +78,7 @@ impl Sim {
         }
     }
 
-    /// `MultifaceBlock.updateShape`: a face whose block is gone comes off, and with none left
-    /// the block goes.
+    /// `MultifaceBlock.updateShape`.
     pub(crate) fn multiface_update_shape(&self, s: StateId, dir: Dir, npos: Pos) -> StateId {
         let any = |s: StateId| Dir::ALL.iter().any(|d| self.p.has(s, face(*d)) && self.p.flag(s, face(*d)));
         if !any(s) {
@@ -98,7 +91,6 @@ impl Sim {
         s
     }
 
-    /// `Block.isExceptionForConnection`.
     fn exception_for_connection(&self, s: StateId) -> bool {
         let info = self.p.info(s);
         info.is_a("LeavesBlock")
@@ -117,13 +109,12 @@ impl Sim {
         self.p.info(s).has_tag(tag)
     }
 
-    /// `FenceGateBlock.connectsToDirection`.
     fn gate_connects(&self, s: StateId, face: Dir) -> bool {
         self.p.kind(s) == Kind::FenceGate && self.p.dir(s, P::Facing).axis() == face.clockwise().axis()
     }
 
-    /// Whether the block at `n`, seen from `pos` toward `d`, takes a connection from a block of `kind`.
-    /// A moving block counts by its block entity's shape, as `isFaceSturdy` reads it.
+    /// `n` is the block toward `d` from `at`. A moving block counts by the shape of its block
+    /// entity, as `isFaceSturdy` reads it.
     fn connects(&self, me: StateId, n: StateId, at: Pos, d: Dir) -> bool {
         let face = d.opposite();
         let n_pos = at.offset(d);
@@ -150,9 +141,9 @@ impl Sim {
         }
     }
 
-    /// What the bottom face of the outline (`getShape`) of `s` covers, as
-    /// [`rdk_core::data::StateInfo::cover`] tells it for the collision shape: `WallBlock`'s test
-    /// shapes for the post and the north, east, south and west sides, by pixel.
+    /// The same bits as [`rdk_core::data::StateInfo::cover`], for the outline (`getShape`) in place
+    /// of the collision shape: the test shapes of `WallBlock` for the post and the north, east,
+    /// south and west sides, in pixels.
     fn outline_cover(&self, s: StateId, pos: Pos) -> u8 {
         let boxes = self.outline_boxes(s, pos, None);
         let covered = |[x0, z0, x1, z1]: [i32; 4]| {
@@ -169,8 +160,7 @@ impl Sim {
             .fold(0, |bits, (i, r)| if covered(r) { bits | 1 << i } else { bits })
     }
 
-    /// `WallBlock.updateShape(level, state, topPos, top, north, east, south, west)` for a wall at
-    /// `at`.
+    /// `WallBlock.updateShape`. `conn` is in the order of [`SIDES`].
     fn wall_shape(&self, s: StateId, at: Pos, top: StateId, conn: [bool; 4]) -> StateId {
         let p = &self.p;
         let cover = if self.tagged(top, "minecraft:wall_side_shape_override") {
@@ -206,7 +196,6 @@ impl Sim {
         p.with_flag(s, P::Up, post)
     }
 
-    /// `StairBlock.getStairsShape`.
     fn stairs_shape(&self, s: StateId, pos: Pos) -> &'static str {
         let p = &self.p;
         let facing = p.dir(s, P::Facing);
@@ -233,14 +222,13 @@ impl Sim {
         "straight"
     }
 
-    /// `ChestBlock.getConnectedDirection`.
     pub(crate) fn chest_partner_dir(&self, s: StateId) -> Dir {
         let f = self.p.dir(s, P::Facing);
         if self.p.text(s, P::Type) == "left" { f.clockwise() } else { f.counter_clockwise() }
     }
 
-    /// The new state of a shape-following block after its neighbour toward `dir` became `ns`, or
-    /// `None` for blocks this module does not handle.
+    /// `updateShape` after the neighbour toward `dir` became `ns`. `None` for blocks that this
+    /// module does not handle.
     pub(crate) fn follow_shape(&mut self, s: StateId, pos: Pos, dir: Dir, ns: StateId) -> Option<StateId> {
         let p = self.p.clone();
         let kind = p.kind(s);
@@ -301,9 +289,8 @@ impl Sim {
         Some(out)
     }
 
-    /// `getStateForPlacement` of shape-following blocks: `base` with its connections worked out.
-    /// `face` is the face clicked, `horizontal` the way the player faces, `top_half` whether the
-    /// click asks for the upper half, `sneak` whether the player sneaks.
+    /// `getStateForPlacement`. `face` is the face clicked, `horizontal` the way the player faces,
+    /// and `top_half` whether the click asks for the upper half.
     pub(crate) fn shape_placement(
         &self,
         base: StateId,
@@ -349,8 +336,8 @@ impl Sim {
         Some(s)
     }
 
-    /// `ChestBlock.candidatePartnerFacing`: the way a single chest that `chest` can join faces,
-    /// the way `d` from `pos`. Copper chests join any copper chest, others their own kind.
+    /// `ChestBlock.candidatePartnerFacing`. Copper chests join any copper chest, others only their
+    /// own block.
     fn chest_partner_facing(&self, chest: StateId, pos: Pos, d: Dir) -> Option<Dir> {
         let n = self.get(pos.offset(d));
         let joins =
@@ -358,7 +345,7 @@ impl Sim {
         (joins && self.p.text(n, P::Type) == "single").then(|| self.p.dir(n, P::Facing))
     }
 
-    /// `ChestBlock.getChestType` for `chest` put at `pos` facing `facing`.
+    /// `ChestBlock.getChestType`.
     pub(crate) fn chest_type(&self, chest: StateId, pos: Pos, facing: Dir) -> &'static str {
         if self.chest_partner_facing(chest, pos, facing.clockwise()) == Some(facing) {
             "left"

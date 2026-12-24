@@ -1,5 +1,5 @@
-//! What loading a world from before 1.13 does to the states the flattening could not know from the
-//! block alone: how fences, panes, stairs, wire and chests join their neighbours (`UpgradeData`).
+//! `UpgradeData`: loading a world from before 1.13 joins blocks to their neighbours where the
+//! flattening could not know the state from the block alone.
 
 use crate::Sim;
 use crate::blocks::P;
@@ -8,7 +8,8 @@ use crate::world::Data;
 use rdk_core::data::StateId;
 use rdk_core::{Axis, Dir, Pos};
 
-/// `UpgradeData.BlockFixers.BLACKLIST` without the signs, which it holds by their classes.
+/// `UpgradeData.BlockFixers.BLACKLIST` without the signs and concrete powders, which are matched by
+/// name.
 const UNTOUCHED: [&str; 9] = [
     "observer",
     "nether_portal",
@@ -22,8 +23,8 @@ const UNTOUCHED: [&str; 9] = [
 ];
 
 impl Sim {
-    /// Mirrors `UpgradeData.upgradeInside` for the blocks at these positions, in their order. The
-    /// leaves' distances are the schematic's to know.
+    /// `UpgradeData.upgradeInside`, in the order of `at`. The distances of leaves are left to the
+    /// schematic.
     pub fn settle_flattened(&mut self, at: &[Pos]) {
         for &pos in at {
             let old = self.get(pos);
@@ -50,7 +51,8 @@ impl Sim {
                 if self.age(s) != 7 || !self.p.data.to_state(ns).is(fruit) {
                     return s;
                 }
-                // A fruit above or below has no facing to give; the game fails to load such a chunk.
+                // A fruit above or below has no facing to give; the game fails to load such a
+                // chunk.
                 let attached = rdk_core::BlockState::new(&format!("attached_{name}")).with("facing", dir.name());
                 self.p.data.id_of(&attached).unwrap_or(s)
             }
@@ -58,7 +60,7 @@ impl Sim {
         }
     }
 
-    /// `UpgradeData.BlockFixers.CHEST`: two single chests side by side become one.
+    /// `UpgradeData.BlockFixers.CHEST`.
     fn settled_chest(&mut self, s: StateId, pos: Pos, dir: Dir, npos: Pos, ns: StateId) -> StateId {
         let single = |sim: &Sim, s: StateId| sim.p.text(s, P::Type) == "single";
         if self.p.block(ns) != self.p.block(s) || dir.axis() == Axis::Y || !single(self, s) || !single(self, ns) {

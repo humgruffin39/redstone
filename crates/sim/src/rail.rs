@@ -1,12 +1,10 @@
-//! Rails. Mirrors `BaseRailBlock`, `RailBlock`, `PoweredRailBlock`, `DetectorRailBlock` and `RailState`.
-
 use crate::Sim;
 use crate::blocks::{Kind, P};
 use crate::level::flag;
 use rdk_core::data::{StateId, Support, flags};
 use rdk_core::{Dir, Pos};
 
-/// The two positions a rail shape points at, as `RailState.updateConnections`.
+/// As `RailState.updateConnections`.
 fn shape_connections(pos: Pos, shape: &str) -> Vec<Pos> {
     let (n, s, w, e) = (pos.offset(Dir::North), pos.offset(Dir::South), pos.offset(Dir::West), pos.offset(Dir::East));
     match shape {
@@ -24,7 +22,7 @@ fn shape_connections(pos: Pos, shape: &str) -> Vec<Pos> {
     }
 }
 
-/// `RailState`: one rail and the positions it connects to.
+/// `RailState`.
 struct Rail {
     pos: Pos,
     state: StateId,
@@ -37,7 +35,6 @@ impl Sim {
         self.p.text(s, P::Shape)
     }
 
-    /// `BaseRailBlock.isRail`.
     pub(crate) fn is_rail(&self, s: StateId) -> bool {
         let info = self.p.info(s);
         info.has_tag("minecraft:rails") && info.is_a("BaseRailBlock")
@@ -115,7 +112,6 @@ impl Sim {
         shape
     }
 
-    /// `RailState.connectTo`.
     fn connect_to(&mut self, r: &mut Rail, other: Pos) {
         r.conns.push(other);
         let p = r.pos;
@@ -151,7 +147,6 @@ impl Sim {
         self.set_block(p, r.state, flag::ALL);
     }
 
-    /// `RailState.place`.
     fn place_rail(&mut self, mut r: Rail, signal: bool, first: bool, default: &str) -> StateId {
         let p = r.pos;
         let n = self.has_neighbor_rail(&r, p.offset(Dir::North));
@@ -225,7 +220,6 @@ impl Sim {
         r.state
     }
 
-    /// `BaseRailBlock.updateDir`.
     fn rail_update_dir(&mut self, s: StateId, pos: Pos, first: bool) -> StateId {
         let current = self.rail_shape(s).to_string();
         let signal = self.has_neighbor_signal(pos);
@@ -233,7 +227,6 @@ impl Sim {
         self.place_rail(r, signal, first, &current)
     }
 
-    /// `BaseRailBlock.updateState(state, level, pos, movedByPiston)`.
     pub(crate) fn rail_update_state(&mut self, s: StateId, pos: Pos, moved: bool) -> StateId {
         let s = self.rail_update_dir(s, pos, true);
         if self.p.kind(s) != Kind::Rail {
@@ -361,8 +354,6 @@ impl Sim {
         self.has_neighbor_signal(pos) || self.powered_rail_signal(pos, s, forward, depth + 1)
     }
 
-    /// `DetectorRailBlock.checkPressed`: powered while a minecart is on it, checked again every
-    /// 20 ticks while it is.
     pub(crate) fn detector_check(&mut self, s: StateId, pos: Pos) {
         if !self.can_survive(s, pos) || !self.is(self.get(pos), self.block(s)) {
             return;
@@ -388,12 +379,11 @@ impl Sim {
     }
 }
 
-/// `RailState.hasConnection`: any connection in the same column.
+/// Any connection in the same column counts.
 fn has_connection(r: &Rail, at: Pos) -> bool {
     r.conns.iter().any(|c| c.x == at.x && c.z == at.z)
 }
 
-/// `RailState.canConnectTo`.
 fn can_connect_to(r: &Rail, other: Pos) -> bool {
     has_connection(r, other) || r.conns.len() != 2
 }

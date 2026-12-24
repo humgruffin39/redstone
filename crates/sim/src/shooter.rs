@@ -1,26 +1,3 @@
-//! Projectiles with an owner, and what they do to living entities.
-//!
-//! The shooting API for mobs (the pieces `RangedAttackMob.performRangedAttack` is made of):
-//!
-//! - [`Sim::mob_arrow`] is `ProjectileUtil.getMobArrow`: an arrow (or spectral arrow) the mob
-//!   owns, at its eyes, its base damage from the shot's power.
-//! - [`Sim::mob_bow_attack`] is `AbstractSkeleton.performRangedAttack`: the arrow from the bow
-//!   hand, aimed at the target's lower third, with the difficulty's spread.
-//! - [`Sim::mob_crossbow_attack`] is `CrossbowAttackMob.performCrossbowAttack` with
-//!   `CrossbowItem.performShooting`: the charged projectile, aimed the same way.
-//! - [`Sim::mob_throw`] is a `ThrowableItemProjectile` made by its owner (`Snowball`,
-//!   `ThrownPotion`...), then `shoot` toward a direction.
-//! - [`Sim::shoot_from_rotation`] is `Projectile.shootFromRotation`, which adds the shooter's
-//!   movement.
-//! - [`Sim::shoot_arrow_from`] is the public form of a bow attack, by entity ids.
-//!
-//! Owners themselves (`Projectile.setOwner`, `getOwner`, `leftOwner`) are in `projectile.rs`:
-//! [`Sim::set_owner`] and `set_projectile_owner`.
-//!
-//! Also here: the potions table (`Potions`), splash and lingering potions on living entities,
-//! the enchantment effects arrows and tridents use, the egg's chickens and the ender pearl's
-//! teleport.
-
 use crate::Sim;
 use crate::entity::EntityKind;
 use crate::living::{DamageSource, EffectInstance, Slot};
@@ -38,7 +15,7 @@ pub(crate) enum Aim {
     Crossbow(Option<usize>),
 }
 
-/// `Entity.calculateViewVector(xRot, yRot)`.
+/// `Entity.calculateViewVector`.
 pub(crate) fn view_vector(x_rot: f32, y_rot: f32) -> [f64; 3] {
     let rx = x_rot * (std::f32::consts::PI / 180.0);
     let ry = -y_rot * (std::f32::consts::PI / 180.0);
@@ -47,7 +24,7 @@ pub(crate) fn view_vector(x_rot: f32, y_rot: f32) -> [f64; 3] {
     [(ys * xc) as f64, -xs as f64, (yc * xc) as f64]
 }
 
-/// The effects of each potion in `Potions`, as (effect, duration, amplifier).
+/// `Potions`, as (effect, duration in ticks, amplifier).
 fn potion_table(id: &str) -> &'static [(&'static str, i32, i32)] {
     match id.trim_start_matches("minecraft:") {
         "night_vision" => &[("minecraft:night_vision", 3600, 0)],
@@ -99,7 +76,6 @@ fn potion_table(id: &str) -> &'static [(&'static str, i32, i32)] {
     }
 }
 
-/// The static id of a mob effect, if the game has it.
 fn effect_id(id: &str) -> Option<&'static str> {
     let full = if id.contains(':') { id.to_string() } else { format!("minecraft:{id}") };
     crate::living::tables::EFFECTS.iter().find(|e| e.id == full).map(|e| e.id)
@@ -122,13 +98,13 @@ fn nbt_bool(v: Option<&Nbt>, default: bool) -> bool {
     }
 }
 
-/// `PotionContents.getAllEffects` of a stack: its potion's effects, then its custom ones.
+/// `PotionContents.getAllEffects`: the effects of the potion, then the custom ones.
 pub(crate) fn potion_effects(stack: &Stack) -> Vec<EffectInstance> {
     let Some(c) = stack.components.as_deref().and_then(|c| from_snbt(c).ok()) else { return Vec::new() };
     path(&c, &["minecraft:potion_contents"]).map(contents_effects).unwrap_or_default()
 }
 
-/// `PotionContents.getAllEffects` of a `minecraft:potion_contents` as text.
+/// `text` is a `minecraft:potion_contents`.
 pub(crate) fn potion_contents_effects(text: &str) -> Vec<EffectInstance> {
     from_snbt(text).ok().as_ref().map(contents_effects).unwrap_or_default()
 }
@@ -169,8 +145,7 @@ fn contents_effects(contents: &Nbt) -> Vec<EffectInstance> {
     out
 }
 
-/// A stack's `minecraft:potion_duration_scale`, or its item's default: an eighth for a tipped
-/// arrow, a quarter for a lingering potion, else one.
+/// `minecraft:potion_duration_scale`, or the default of the item.
 pub(crate) fn potion_duration_scale(stack: &Stack) -> f32 {
     let c = stack.components.as_deref().and_then(|c| from_snbt(c).ok());
     match c.as_ref().and_then(|c| path(c, &["minecraft:potion_duration_scale"])) {
@@ -184,8 +159,7 @@ pub(crate) fn potion_duration_scale(stack: &Stack) -> f32 {
     }
 }
 
-/// `MobEffectInstance.withScaledDuration(scale)`: `max(floor(duration * scale), 1)`, an
-/// infinite one kept.
+/// `MobEffectInstance.withScaledDuration`. A duration of -1 is infinite.
 pub(crate) fn with_scaled_duration(mut e: EffectInstance, scale: f32) -> EffectInstance {
     if e.duration != -1 {
         e.duration = ((e.duration as f32 * scale).floor() as i32).max(1);
@@ -193,7 +167,7 @@ pub(crate) fn with_scaled_duration(mut e: EffectInstance, scale: f32) -> EffectI
     e
 }
 
-/// `AABB.distanceToSqr(AABB)`.
+/// `AABB.distanceToSqr`.
 fn box_distance_sqr(a: &crate::entity::Aabb, b: &crate::entity::Aabb) -> f64 {
     let d = |amin: f64, amax: f64, bmin: f64, bmax: f64| 0.0f64.max(amin - bmax).max(bmin - amax);
     let dx = d(a[0], a[3], b[0], b[3]);
@@ -207,32 +181,25 @@ fn grow(b: &crate::entity::Aabb, x: f64, y: f64, z: f64) -> crate::entity::Aabb 
 }
 
 impl Sim {
-    // Enchantment effects of the weapon.
-
-    /// `EnchantmentHelper.modifyDamage(level, weapon, victim, source, damage)`: the weapon's
-    /// `damage` effects.
+    /// `EnchantmentHelper.modifyDamage`.
     pub(crate) fn enchant_modify_damage(&mut self, weapon: &Stack, victim: usize, src: &DamageSource, damage: f32) -> f32 {
         self.ench_damage_value(weapon, "minecraft:damage", victim, src, damage)
     }
 
-    /// `EnchantmentHelper.modifyKnockback`: the weapon's `knockback` effects.
+    /// `EnchantmentHelper.modifyKnockback`.
     pub(crate) fn enchant_modify_knockback(&mut self, weapon: &Stack, victim: usize, src: &DamageSource, knockback: f32) -> f32 {
         self.ench_damage_value(weapon, "minecraft:knockback", victim, src, knockback)
     }
 
-    /// `LivingEntity.addEffect(new MobEffectInstance(effect, duration, amplifier), source)` on a
-    /// living entity; the source only matters to players.
+    /// The source that the game passes to `LivingEntity.addEffect` only matters to players, so it
+    /// is left out.
     pub(crate) fn add_effect_from(&mut self, j: usize, id: &str, duration: i32, amplifier: i32) -> bool {
         let Some(id) = effect_id(id) else { return false };
         self.is_living(j) && self.living_add_effect(j, EffectInstance::new(id, duration, amplifier))
     }
 
-    // Potions.
-
-    /// `AbstractThrownPotion.affectEntitiesAround`: water (every potion tag holds only
-    /// `minecraft:water`) hurts water-sensitive living entities within four blocks of potion
-    /// `i` (`indirectMagic(this, owner)`, 1), puts out the burning ones, then rehydrates the
-    /// axolotls in the area.
+    /// `AbstractThrownPotion.affectEntitiesAround`. Only water does anything, as every potion tag
+    /// holds only `minecraft:water`.
     pub(crate) fn potion_affect_entities_around(&mut self, i: usize, stack: &Stack) {
         if !crate::projectile::is_plain_water(stack) {
             return;
@@ -240,7 +207,7 @@ impl Sim {
         let area = grow(&self.entities[i].aabb(), 4.0, 2.0, 4.0);
         let found = self.entities_in(&area, |e| matches!(e.kind, EntityKind::Living(_)));
         let sensitive = |sim: &Sim, k: usize| sim.is_mob(k) && sim.mob_kind(k).sensitive_to_water();
-        // `WATER_SENSITIVE_OR_ON_FIRE`, tested when they are gathered.
+        // `WATER_SENSITIVE_OR_ON_FIRE` is tested when they are gathered, before any is hurt.
         let found: Vec<usize> = found.into_iter().filter(|&k| sensitive(self, k) || self.entities[k].fire > 0).collect();
         let owner = self.projectile_owner(i).map(|o| self.entities[o].uid);
         let me = self.entities[i].pos;
@@ -269,10 +236,7 @@ impl Sim {
         }
     }
 
-    /// `ThrownSplashPotion.onHitAsPotion`: every living entity that takes potions within four
-    /// blocks of the potion's box (moved to where it hit, `loc`) gets its effects, less with
-    /// distance; instant ones act at once (`applyInstantaneousEffect`), the others last for
-    /// their scaled time unless that is within a second.
+    /// `ThrownSplashPotion.onHitAsPotion`. `loc` is where it hit, to which its box is moved.
     pub(crate) fn splash_potion(&mut self, i: usize, stack: &Stack, loc: [f64; 3]) {
         let effects = potion_effects(stack);
         let scale_d = potion_duration_scale(stack);
@@ -286,7 +250,7 @@ impl Sim {
         let margin = 0.0f32.max(0.3f32.min((ticks - 2) as f32 / 20.0f32)) as f64;
         let owner = self.projectile_owner(i);
         for k in found {
-            // `isAffectedByPotions`: not dead or dying, and never an armor stand.
+            // `isAffectedByPotions`.
             let affected = self.entity_is_alive(k) && self.living(k).armor_stand.is_none();
             if !affected {
                 continue;
@@ -318,9 +282,8 @@ impl Sim {
         }
     }
 
-    /// `MobEffect.applyInstantaneousEffect` with `source` and `owner`: healing and harming
-    /// (`HealOrHarmMobEffect`), turned around for `minecraft:inverted_healing_and_harm`. The
-    /// other instant effect, saturation, feeds players only.
+    /// `HealOrHarmMobEffect.applyInstantaneousEffect`. The other instant effect, saturation, feeds
+    /// only players.
     pub(crate) fn instantaneous_effect(&mut self, source: Option<usize>, owner: Option<usize>, k: usize, id: &str, amp: i32, scale: f64) {
         let harm = match id {
             "minecraft:instant_damage" => true,
@@ -346,8 +309,8 @@ impl Sim {
         }
     }
 
-    /// `DragonFireball.onHit`'s cloud: dragon's breath of instant damage II, radius 3 growing to
-    /// 7 over 30 seconds, on the first living entity within four blocks of the fireball if any.
+    /// `DragonFireball.onHit`. The cloud goes on the first living entity within four blocks, not
+    /// the nearest.
     pub(crate) fn dragon_breath_cloud(&mut self, i: usize) {
         let cloud = crate::still::Cloud {
             radius: 3.0,
@@ -368,14 +331,12 @@ impl Sim {
         self.summon_area_effect_cloud(at, cloud);
     }
 
-    // Eggs and ender pearls.
-
-    /// `ThrownEgg.onHit`: one time in eight a baby chicken hatches (four, one time in 32 of
-    /// those), each made without `finalizeSpawn`, at the egg's place and yaw.
+    /// `ThrownEgg.onHit`. The chickens are made without `finalizeSpawn`.
     pub(crate) fn egg_hatch(&mut self, i: usize) {
         let at = self.entities[i].block_pos();
         let r = &mut self.entities[i].random;
-        // RANDOM: this.random.nextInt(8) == 0, then this.random.nextInt(32) == 0 for four.
+        // RANDOM: `this.random.nextInt(8) == 0`, then `this.random.nextInt(32) == 0` for four
+        // chickens.
         let hatch = r.next_int(8) == 0;
         let count = if hatch && r.next_int(32) == 0 { 4 } else { 1 };
         self.chance(at, "an egg hatches a chicken or not, by chance");
@@ -402,7 +363,8 @@ impl Sim {
             if let Some(v) = &variant {
                 self.set_chicken_variant(uid, v);
             }
-            // `fudgePositionAfterSizeChange` from no size at all; with no room for it none follow.
+            // `fudgePositionAfterSizeChange` from no size at all. If there is no room for one, none
+            // follow.
             let Some(c) = self.index_of(uid) else { return };
             if !crate::mob::kinds::fish::fudge_position_after_size_change(self, c, (0.0, 0.0)) {
                 self.remove_entity(c);
@@ -411,10 +373,8 @@ impl Sim {
         }
     }
 
-    /// The teleport half of `ThrownEnderpearl.onHit`: an owner in the level, alive and not
-    /// sleeping, or in another level and able to use a portal, goes to where the pearl was when its
-    /// tick began. A player owner may bring an endermite, where it stood but in the pearl's level,
-    /// and takes 5 `ender_pearl` damage; another owner keeps its rotation.
+    /// `ThrownEnderpearl.onHit`: the owner goes to where the pearl was when its tick began. An
+    /// endermite comes out where the owner stood, but in the level of the pearl.
     pub(crate) fn ender_pearl_teleport(&mut self, i: usize) {
         let Some(owner) = self.entities[i].owner else { return };
         let here = self.dimension();
@@ -433,7 +393,7 @@ impl Sim {
         let to = self.entities[i].old_pos;
         let cooldown = player && self.entities[i].portal_cooldown > 0;
         if player {
-            // RANDOM: this.random.nextFloat() < 0.05F for an endermite.
+            // RANDOM: `this.random.nextFloat() < 0.05F` for an endermite.
             let mite = self.entities[i].random.next_float() < 0.05f32;
             let p = self.entities[i].block_pos();
             self.chance(p, "an ender pearl brings an endermite or not, by chance");
@@ -475,11 +435,8 @@ impl Sim {
         }
     }
 
-    // Shooting.
-
-    /// `AbstractArrow(type, owner, level, pickupItemStack, firedFromWeapon)`: an arrow of `ammo`
-    /// (spectral for a spectral arrow) at mob `owner`'s eyes less 0.1, owned by it, fired from
-    /// `weapon`, whose `projectile_piercing` sets its pierce level now. Returns its index.
+    /// `AbstractArrow(type, owner, level, pickupItemStack, firedFromWeapon)`. Returns the index of
+    /// the arrow.
     pub(crate) fn owned_arrow(&mut self, owner: usize, ammo: &Stack, weapon: Option<&Stack>) -> usize {
         let mut one = ammo.clone();
         one.count = 1;
@@ -503,7 +460,7 @@ impl Sim {
         let i = self.add_entity(kind, [p[0], eye, p[2]], [0.0; 3]);
         if let Some(w) = weapon.filter(|w| w.count > 0) {
             self.arrow_state_mut(i).weapon = Some(w.clone());
-            // `EnchantmentHelper.getPiercingCount(level, firedFromWeapon, pickupItemStack)`.
+            // `EnchantmentHelper.getPiercingCount`.
             let at = self.entities[i].pos;
             let pierce = self.ench_piercing(w, &one, at);
             if pierce > 0 {
@@ -514,12 +471,11 @@ impl Sim {
         i
     }
 
-    /// `Projectile.applyOnProjectileSpawned(level, pickupItemStack)`: the item's
-    /// `projectile_spawned` effects on projectile `i`, then an arrow's weapon's when it is
-    /// another item (flame); a weapon that breaks there is let go (`onItemBreak`).
+    /// `Projectile.applyOnProjectileSpawned`: the effects of the item come before those of the
+    /// weapon.
     pub(crate) fn projectile_spawned(&mut self, i: usize, pickup: &Stack) {
         self.ench_projectile_spawned(pickup, i);
-        // `AbstractArrow.getWeaponItem`: a trident's own item.
+        // `AbstractArrow.getWeaponItem` gives a trident its own item, which must not act twice.
         let weapon = self.arrow_weapon(i);
         if let Some(w) = weapon.filter(|w| w.count > 0 && w.item != pickup.item)
             && self.index_of(self.entities[i].uid).is_some()
@@ -528,8 +484,7 @@ impl Sim {
         }
     }
 
-    /// `Arrow.addEffect(effect)`: `withEffectAdded`, the effect put after the custom effects of
-    /// the potion contents of arrow `i`'s item. Only a plain `Arrow` has them.
+    /// `Arrow.addEffect`: the effect goes after the custom effects of the potion contents.
     pub(crate) fn arrow_add_effect(&mut self, i: usize, id: &str, duration: i32) {
         let EntityKind::Arrow { stack, spectral: false, trident: None, .. } = &mut self.entities[i].kind else {
             return;
@@ -559,8 +514,8 @@ impl Sim {
         stack.components = Some(rdk_core::nbt::to_snbt(&c));
     }
 
-    /// `ProjectileUtil.getMobArrow(mob, projectile, power, firedFromWeapon)`: the arrow the
-    /// ammo makes (a plain arrow for anything but arrows), with `setBaseDamageFromMob(power)`.
+    /// `ProjectileUtil.getMobArrow`, with `setBaseDamageFromMob`. Anything but an arrow as ammo
+    /// makes a plain arrow.
     pub fn mob_arrow(&mut self, mob: usize, ammo: &Stack, power: f32, weapon: Option<&Stack>) -> usize {
         let ammo = if matches!(ammo.item.as_str(), "minecraft:arrow" | "minecraft:tipped_arrow" | "minecraft:spectral_arrow") {
             ammo.clone()
@@ -569,14 +524,13 @@ impl Sim {
         };
         let i = self.owned_arrow(mob, &ammo, weapon);
         let difficulty = self.difficulty_id() as f64;
-        // RANDOM: power * 2.0F + this.random.triangle(difficulty.getId() * 0.11, 0.57425).
+        // RANDOM: `power * 2.0F + this.random.triangle(difficulty.getId() * 0.11, 0.57425)`.
         let t = self.entities[i].random.triangle(difficulty * 0.11, 0.57425);
         self.arrow_state_mut(i).base_damage = (power * 2.0) as f64 + t;
         i
     }
 
-    /// `Monster.getProjectile(weapon)` for a bow or crossbow: an arrow (the held one in the
-    /// other hand when it is one, `ProjectileWeaponItem.getHeldProjectile`), else a plain arrow.
+    /// `Monster.getProjectile`.
     fn mob_ammo(&self, mob: usize, crossbow: bool) -> Stack {
         let l = self.living(mob);
         for slot in [Slot::OffHand, Slot::MainHand] {
@@ -590,15 +544,12 @@ impl Sim {
         self.stack_of("minecraft:arrow")
     }
 
-    /// `AbstractSkeleton.performRangedAttack(target, power)`: an arrow from the bow hand
-    /// (`getArrow`) aimed at the target's lower third, raised by a fifth of the distance,
-    /// at 1.6 with the difficulty's spread; then the shot sound's pitch. Returns the arrow.
+    /// `AbstractSkeleton.performRangedAttack`. Returns the index of the arrow.
     pub fn mob_bow_attack(&mut self, mob: usize, target: usize, power: f32) -> usize {
         self.mob_bow_attack_with(mob, target, power, |_, _| {})
     }
 
-    /// [`Sim::mob_bow_attack`] with a type's `getArrow` override, `get_arrow`, run on the new
-    /// arrow before it is aimed.
+    /// `get_arrow` is the `getArrow` override of a type, run before the arrow is aimed.
     pub(crate) fn mob_bow_attack_with(
         &mut self,
         mob: usize,
@@ -619,15 +570,14 @@ impl Sim {
         let dist = (xd * xd + zd * zd).sqrt();
         let uncertainty = (14 - self.difficulty_id() * 4) as f32;
         self.shoot(arrow, [xd, yd + dist * (0.05 * 4.0), zd], 1.6, uncertainty);
-        // `spawnProjectileUsingShoot`: `applyOnProjectileSpawned` with the ammo.
+        // `spawnProjectileUsingShoot`.
         self.projectile_spawned(arrow, &ammo);
-        // RANDOM: 1.0F / (this.getRandom().nextFloat() * 0.4F + 0.8F), the shot sound's pitch.
+        // RANDOM: `1.0F / (this.getRandom().nextFloat() * 0.4F + 0.8F)`, the pitch of the shot.
         self.entities[mob].random.next_float();
         arrow
     }
 
-    /// `CrossbowItem.tryLoadProjectiles` for `shooter`'s crossbow `weapon`, which keeps what
-    /// `draw` gives in `CHARGED_PROJECTILES`.
+    /// `CrossbowItem.tryLoadProjectiles`. Returns whether anything was loaded.
     pub(crate) fn crossbow_load(&mut self, shooter: usize, weapon: &mut Stack) -> bool {
         let drawn = self.draw_projectiles(shooter, weapon, true);
         if drawn.is_empty() {
@@ -637,10 +587,8 @@ impl Sim {
         true
     }
 
-    /// `ProjectileWeaponItem.draw`: as many projectiles as the weapon's `projectile_count` says
-    /// (multishot), each spending the `ammo_use` of the shooter's ammo (`getProjectile`: for a
-    /// mob an arrow or rocket in hand, else a new arrow), the copies after the first free. A
-    /// creative player spends none.
+    /// `ProjectileWeaponItem.draw`. Only the first projectile spends ammo; the copies after it are
+    /// free.
     pub(crate) fn draw_projectiles(&mut self, shooter: usize, weapon: &Stack, crossbow: bool) -> Vec<Stack> {
         let player = self.is_player(shooter);
         let (from, mut projectile) = if player {
@@ -673,7 +621,7 @@ impl Sim {
         let infinite = player && self.is_creative(shooter);
         for k in 0..n {
             let source = if k == 0 { projectile.clone() } else { copy.clone() };
-            // `useAmmo(weapon, projectile, holder, forceInfinite = k > 0)`.
+            // `useAmmo`, with `forceInfinite` for the copies.
             let use_ammo = if k > 0 || infinite { 0 } else { self.ench_ammo_use(weapon, &source, 1, at) };
             if use_ammo.max(0) as u32 > source.count {
                 continue;
@@ -709,9 +657,8 @@ impl Sim {
         drawn
     }
 
-    /// `CrossbowAttackMob.performCrossbowAttack(body, power)` with `CrossbowItem.performShooting`
-    /// at the mob's target `target`: the crossbow is emptied and its projectiles shot at the
-    /// difficulty's spread. Returns the first projectile, if the crossbow was charged.
+    /// `CrossbowAttackMob.performCrossbowAttack`. Returns the first projectile, or `None` if the
+    /// crossbow was not charged.
     pub fn mob_crossbow_attack(&mut self, mob: usize, target: Option<usize>, power: f32) -> Option<usize> {
         let hand = self.mob_weapon_hand(mob, "minecraft:crossbow");
         let mut weapon = self.living(mob).item(hand).cloned()?;
@@ -722,15 +669,10 @@ impl Sim {
         crate::mob::using::set_crossbow_charged(&mut weapon, false);
         self.living_mut(mob).equipment[hand as usize] = Some(weapon);
         let uncertainty = (14 - self.difficulty_id() * 4) as f32;
-        // `onCrossbowAttackPerformed`: `noActionTime = 0`.
         self.weapon_shoot(mob, hand, &projectiles, power, uncertainty, false, Aim::Crossbow(target))
     }
 
-    /// `ProjectileWeaponItem.shoot` of the weapon in `hand`: each projectile (an arrow, or a
-    /// rocket at the eyes less 0.15) is aimed by the weapon's `shootProjectile`, turned by its
-    /// share of the weapon's `projectile_spread`; each spawned one gets the enchantments'
-    /// `projectile_spawned` effects, and the weapon wears by 1 (3 for a crossbow's rocket).
-    /// Returns the first.
+    /// `ProjectileWeaponItem.shoot`. Returns the first projectile.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn weapon_shoot(
         &mut self,
@@ -777,16 +719,16 @@ impl Sim {
                 Aim::Crossbow(target) => {
                     let d = self.crossbow_shot_vector(shooter, k, target, angle);
                     self.shoot(k, d, power, uncertainty);
-                    // `getShotPitch`: the first shot's draws nothing; each other one
-                    // `1.0F / (random.nextFloat() * 0.5F + 1.8F) + base`.
+                    // `getShotPitch`: the first shot draws nothing.
                     if index != 0 {
-                        // RANDOM: the shot sound's pitch, on the shooter's generator.
+                        // RANDOM: `1.0F / (random.nextFloat() * 0.5F + 1.8F) + base`, on the
+                        // generator of the shooter.
                         self.entities[shooter].random.next_float();
                     }
                 }
             }
             self.projectile_spawned(k, ammo);
-            // `weapon.hurtAndBreak(getDurabilityUse(projectile), shooter, hand)`.
+            // `getDurabilityUse` is 3 for a rocket from a crossbow.
             if !(self.is_player(shooter) && self.is_creative(shooter)) {
                 self.mob_hurt_equipment(shooter, hand, if rocket { 3 } else { 1 });
             }
@@ -797,10 +739,7 @@ impl Sim {
         first
     }
 
-    /// `CrossbowItem.shootProjectile`'s aim: at the target's lower third raised by a fifth of
-    /// the distance, turned by `angle` about the side of the aim turned up
-    /// (`getProjectileShotVector`); with no target, the view turned by `angle` about the
-    /// shooter's up.
+    /// `CrossbowItem.shootProjectile` and `getProjectileShotVector`, with `angle` in degrees.
     fn crossbow_shot_vector(&self, mob: usize, k: usize, target: Option<usize>, angle: f32) -> [f64; 3] {
         let deg = angle * (std::f32::consts::PI / 180.0);
         let l = self.living(mob);
@@ -833,16 +772,13 @@ impl Sim {
         }
     }
 
-    /// A `ThrowableItemProjectile` of `what` with item `stack` made by its owner `owner` (at
-    /// its eyes less 0.1) and shot along `d` at `power` with `uncertainty`, as a snowman, a
-    /// witch or a player throws. Returns its index.
+    /// Throws as a snowman, a witch or a player does. Returns the index of the projectile.
     pub fn mob_throw(&mut self, owner: usize, what: Throwable, stack: Stack, d: [f64; 3], power: f32, uncertainty: f32) -> usize {
         let i = self.new_thrown(owner, what, stack);
         self.shoot(i, d, power, uncertainty);
         i
     }
 
-    /// `ThrowableItemProjectile(type, owner, level, stack)`: at the owner's eyes less 0.1.
     pub(crate) fn new_thrown(&mut self, owner: usize, what: Throwable, stack: Stack) -> usize {
         let p = self.entities[owner].pos;
         let eye = p[1] + self.entities[owner].eye_height() as f64 - 0.1f32 as f64;
@@ -851,8 +787,8 @@ impl Sim {
         i
     }
 
-    /// `new ThrownTrident(level, owner, stack)`: at the owner's eyes less 0.1, its loyalty
-    /// (`getTridentReturnToOwnerAcceleration`, on the trident's generator) taken from the item.
+    /// `new ThrownTrident(level, owner, stack)`. The loyalty draws on the generator of the trident,
+    /// so it is taken once the trident is there.
     pub(crate) fn new_trident(&mut self, owner: usize, stack: Stack) -> usize {
         let p = self.entities[owner].pos;
         let kind = EntityKind::Arrow {
@@ -863,7 +799,7 @@ impl Sim {
             in_ground_time: 0,
             life: 0,
             shake: 0,
-            // Picked up again only when a player threw it, which `setOwner` sees to.
+            // `setOwner` allows it to be picked up when a player threw it.
             pickup: Pickup::Disallowed,
             last_state: None,
             extra: Default::default(),
@@ -877,9 +813,7 @@ impl Sim {
         k
     }
 
-    /// `Llama.spit(target)`: `new LlamaSpit(level, llama)` beside its mouth (half its width and
-    /// one ahead by its body yaw, at its eyes less 0.1), owned by it, shot at the target's lower
-    /// third at 1.5 with a spread of 10; then the sound's pitch unless it is silent. Returns the spit.
+    /// `Llama.spit`. Returns the index of the spit.
     pub fn mob_spit(&mut self, mob: usize, target: usize) -> usize {
         let p = self.entities[mob].pos;
         let w = (self.entities[mob].size().0 + 1.0f32) as f64;
@@ -898,7 +832,8 @@ impl Sim {
         let dist = (xd * xd + zd * zd).sqrt() * 0.2f32 as f64;
         self.shoot(i, [xd, yd + dist, zd], 1.5, 10.0);
         if !self.living(mob).silent {
-            // RANDOM: 1.0F + (this.random.nextFloat() - this.random.nextFloat()) * 0.2F, the sound's pitch.
+            // RANDOM: `1.0F + (this.random.nextFloat() - this.random.nextFloat()) * 0.2F`, the
+            // pitch of the sound.
             let r = &mut self.entities[mob].random;
             r.next_float();
             r.next_float();
@@ -906,9 +841,8 @@ impl Sim {
         i
     }
 
-    /// `Projectile.shootFromRotation(source, xRot, yRot, yOffset, pow, uncertainty)`: shot the
-    /// way the rotation faces, then given the shooter's own movement (none upward on the
-    /// ground).
+    /// `Projectile.shootFromRotation`, which adds the movement of the shooter, but none upward from
+    /// the ground.
     #[allow(clippy::too_many_arguments)]
     pub fn shoot_from_rotation(&mut self, i: usize, source: usize, x_rot: f32, y_rot: f32, y_offset: f32, pow: f32, uncertainty: f32) {
         let r = std::f32::consts::PI / 180.0;
@@ -922,9 +856,8 @@ impl Sim {
         *v = [v[0] + m[0], v[1] + if ground { 0.0 } else { m[1] }, v[2] + m[2]];
     }
 
-    /// Shoots an arrow from mob `mob` at entity `target` as a skeleton does
-    /// (`AbstractSkeleton.performRangedAttack`) with the shot's `power` (the bow's draw,
-    /// `BowItem.getPowerForTime`); the bow and ammo come from its hands. Returns the arrow's id.
+    /// `AbstractSkeleton.performRangedAttack`. `power` is that of `BowItem.getPowerForTime`.
+    /// Returns the id of the arrow.
     pub fn shoot_arrow_from(&mut self, mob: u64, target: u64, power: f32) -> Option<u64> {
         let m = self.index_of(mob)?;
         let t = self.index_of(target)?;
@@ -935,10 +868,8 @@ impl Sim {
         Some(self.entities[a].uid)
     }
 
-    /// Puts the projectile an arrow or throwable item makes (`ProjectileItem.asProjectile`:
-    /// arrows, which anyone may pick up, snowballs, ice balls, eggs, splash and lingering potions and
-    /// bottles o' enchanting) at `at` moving at `vel`, owned by the entity `owner` if given.
-    /// `None` for other items.
+    /// `ProjectileItem.asProjectile`, moving at `vel`. `None` for an item that makes no arrow or
+    /// thrown projectile.
     pub fn summon_projectile(&mut self, stack: Stack, at: [f64; 3], vel: [f64; 3], owner: Option<u64>) -> Option<u64> {
         let item = stack.item.trim_start_matches("minecraft:");
         let ok = matches!(
@@ -959,7 +890,6 @@ impl Sim {
         Some(self.entities[i].uid)
     }
 
-    /// The base damage of arrow `arrow` (`AbstractArrow.baseDamage`).
     pub fn arrow_base_damage(&self, arrow: u64) -> Option<f64> {
         let i = self.index_of(arrow)?;
         match &self.entities[i].kind {
@@ -968,8 +898,7 @@ impl Sim {
         }
     }
 
-    /// Sets arrow `arrow`'s base damage, whether it is critical and its piercing level, as its
-    /// `damage`, `crit` and `PierceLevel` tags do.
+    /// Sets what the `damage`, `crit` and `PierceLevel` tags hold.
     pub fn set_arrow_state(&mut self, arrow: u64, base_damage: f64, crit: bool, pierce_level: u8) -> bool {
         let Some(i) = self.index_of(arrow) else { return false };
         if !matches!(self.entities[i].kind, EntityKind::Arrow { .. }) {
@@ -982,8 +911,7 @@ impl Sim {
         true
     }
 
-    /// Sets the weapon arrow `arrow` was fired from (`weapon` tag), whose enchantments act on
-    /// what it hits.
+    /// Sets the `weapon` tag, whose enchantments act on what the arrow hits.
     pub fn set_arrow_weapon(&mut self, arrow: u64, weapon: Option<Stack>) -> bool {
         let Some(i) = self.index_of(arrow) else { return false };
         if !matches!(self.entities[i].kind, EntityKind::Arrow { trident: None, .. }) {
@@ -994,7 +922,7 @@ impl Sim {
     }
 }
 
-/// The first of a crossbow's `minecraft:charged_projectiles`, or an arrow.
+/// `CHARGED_PROJECTILES` of a crossbow.
 pub(crate) fn charged_projectiles(weapon: &Stack) -> Vec<Stack> {
     let c = weapon.components.as_deref().and_then(|c| from_snbt(c).ok());
     let Some(Nbt::List(l)) = c.as_ref().and_then(|c| path(c, &["minecraft:charged_projectiles"])) else { return Vec::new() };
@@ -1012,7 +940,6 @@ pub(crate) fn charged_projectiles(weapon: &Stack) -> Vec<Stack> {
         .collect()
 }
 
-/// `CHARGED_PROJECTILES` set to `drawn`.
 fn set_charged_projectiles(weapon: &mut Stack, drawn: &[Stack]) {
     let mut comps = match weapon.components.as_deref().map(from_snbt) {
         Some(Ok(Nbt::Compound(m))) => m,

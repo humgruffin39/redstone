@@ -1,6 +1,5 @@
-//! `SculkSpreader`: the charges a sculk catalyst spreads, and what the blocks they pass do with
-//! them (`SculkBehaviour`, `SculkBlock` and `SculkVeinBlock`). The catalyst keeps its cursors in
-//! its block entity's `cursors`, as the game saves them.
+//! `SculkSpreader` and `SculkBehaviour`. The catalyst keeps its cursors in the `cursors` of its
+//! block entity, as the game saves them.
 
 use crate::Sim;
 use crate::explosion::shuffle;
@@ -11,21 +10,16 @@ use rdk_core::nbt::{IntArray, Nbt};
 use rdk_core::{Axis, Dir, Pos};
 use std::collections::HashMap;
 
-/// `SculkSpreader.MAX_CHARGE`.
 const MAX_CHARGE: i32 = 1000;
-/// `SculkSpreader.MAX_CURSORS`.
 const MAX_CURSORS: usize = 32;
-/// `SculkSpreader.MAX_CURSOR_DISTANCE`.
 const MAX_CURSOR_DISTANCE: i32 = 1024;
-/// What `createLevelSpreader` sets up.
+/// As `createLevelSpreader` sets them.
 const GROWTH_SPAWN_COST: i32 = 10;
 const NO_GROWTH_RADIUS: i32 = 4;
 const CHARGE_DECAY_RATE: i32 = 10;
 const ADDITIONAL_DECAY_RATE: i32 = 5;
-/// `SculkSpreader.SHRIEKER_PLACEMENT_RATE`.
 const SHRIEKER_PLACEMENT_RATE: i32 = 11;
 
-/// `SculkSpreader.ChargeCursor`.
 #[derive(Clone, Debug)]
 struct Cursor {
     pos: Pos,
@@ -43,12 +37,11 @@ enum Behaviour {
     Vein,
 }
 
-/// `SculkVeinBlock`'s two spreaders, by the spread types they try.
+/// The two spreaders of `SculkVeinBlock`, by the spread types they try.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Spreader {
-    /// `veinSpreader`: the same block, the same plane, then round the corner.
+    /// The same block, the same plane, then round the corner.
     Vein,
-    /// `sameSpaceSpreader`.
     SameSpace,
 }
 
@@ -57,7 +50,7 @@ impl Cursor {
         Cursor { pos, charge, decay_delay: 1, update_delay: 0, facings: None }
     }
 
-    /// `ChargeCursor.CODEC`, decoding.
+    /// `ChargeCursor.CODEC`.
     fn load(tag: &Nbt) -> Option<Cursor> {
         let Nbt::Compound(m) = tag else { return None };
         let int = |key: &str, or: i32| m.get(key).map_or(Some(or), |v| v.as_i64().map(|n| n as i32));
@@ -87,7 +80,7 @@ impl Cursor {
         })
     }
 
-    /// `ChargeCursor.CODEC`, encoding.
+    /// `ChargeCursor.CODEC`.
     fn save(&self) -> Nbt {
         let p = self.pos;
         let mut m: HashMap<String, Nbt> = [
@@ -104,7 +97,7 @@ impl Cursor {
     }
 }
 
-/// `ChargeCursor.NON_CORNER_NEIGHBOURS`, in `BlockPos.betweenClosed`'s order.
+/// `ChargeCursor.NON_CORNER_NEIGHBOURS`, in the order of `BlockPos.betweenClosed`.
 fn non_corner_neighbours() -> Vec<Pos> {
     let mut out = Vec::with_capacity(18);
     for z in -1..=1 {
@@ -123,13 +116,11 @@ fn manhattan(a: Pos, b: Pos) -> i32 {
     (a.x - b.x).abs() + (a.y - b.y).abs() + (a.z - b.z).abs()
 }
 
-/// `Vec3i.distSqr`.
 fn dist_sqr(a: Pos, b: Pos) -> f64 {
     let (x, y, z) = ((a.x - b.x) as f64, (a.y - b.y) as f64, (a.z - b.z) as f64);
     x * x + y * y + z * z
 }
 
-/// `SculkBlock.getDecayPenalty`.
 fn decay_penalty(pos: Pos, origin: Pos, charge: i32) -> i32 {
     let outer = dist_sqr(pos, origin).sqrt() as f32 - NO_GROWTH_RADIUS as f32;
     let max_reach_squared = (24 - NO_GROWTH_RADIUS) * (24 - NO_GROWTH_RADIUS);
@@ -150,7 +141,7 @@ impl Sim {
         self.set_be_tag(catalyst, "cursors", Some(Nbt::List(cursors.iter().map(Cursor::save).collect())));
     }
 
-    /// `SculkSpreader.addCursors`: charges of at most 1000 each, while it holds fewer than 32.
+    /// `SculkSpreader.addCursors`: what no longer fits is lost.
     pub(crate) fn spreader_add_cursors(&mut self, catalyst: Pos, from: Pos, mut charge: i32) {
         let mut cursors = self.spreader_cursors(catalyst);
         while charge > 0 {
@@ -163,8 +154,8 @@ impl Sim {
         self.set_spreader_cursors(catalyst, &cursors);
     }
 
-    /// `SculkCatalystBlockEntity.serverTick`: `SculkSpreader.updateCursors`. Its level events are
-    /// particles and sounds.
+    /// `SculkSpreader.updateCursors`. Its level events are only particles and sounds, so they are
+    /// left out.
     pub(crate) fn spreader_update_cursors(&mut self, origin: Pos) {
         let cursors = self.spreader_cursors(origin);
         if cursors.is_empty() {
@@ -172,7 +163,7 @@ impl Sim {
         }
         self.chance(origin, "where sculk spreads is drawn by chance");
         let mut processed: Vec<Cursor> = Vec::new();
-        // The cursor at each position that others there merge into, by its place in `processed`.
+        // The cursor that others at the position merge into, by its place in `processed`.
         let mut mergeable: HashMap<Pos, usize> = HashMap::new();
         for mut cursor in cursors {
             let d = cursor.pos - origin;
@@ -216,7 +207,6 @@ impl Sim {
         }
     }
 
-    /// `ChargeCursor.update`.
     fn cursor_update(&mut self, c: &mut Cursor, origin: Pos) {
         if c.charge <= 0 || !self.chunks.runs_block_events(origin) {
             return;
@@ -253,7 +243,7 @@ impl Sim {
             state = self.get(to);
         }
         if self.sculk_behaviour(state) != Behaviour::Default {
-            // `MultifaceBlock.availableFaces`: none for sculk.
+            // `MultifaceBlock.availableFaces`, which is empty for sculk.
             c.facings = Some(Dir::ALL.into_iter().filter(|&d| self.vein_has(state, d)).collect());
         }
         // `updateDecayDelay` of the block it was at.
@@ -262,8 +252,8 @@ impl Sim {
         c.update_delay = 1;
     }
 
-    /// `ChargeCursor.getValidMovementPos`: the first sculk vein, in a drawn order, that lies on a
-    /// block sculk can replace, else the last sculk block or vein it can reach.
+    /// `ChargeCursor.getValidMovementPos`: the first vein that lies on a block sculk can replace,
+    /// else the last sculk block or vein within reach.
     fn cursor_movement(&mut self, pos: Pos) -> Option<Pos> {
         let mut offsets = non_corner_neighbours();
         shuffle(&mut offsets, &mut self.random);
@@ -281,7 +271,6 @@ impl Sim {
         to
     }
 
-    /// `ChargeCursor.isMovementUnobstructed`.
     fn movement_unobstructed(&self, from: Pos, to: Pos) -> bool {
         if manhattan(from, to) == 1 {
             return true;
@@ -307,10 +296,7 @@ impl Sim {
         }
     }
 
-    // `SculkBlock`.
-
-    /// `SculkBlock.attemptUseCharge`: far enough from the catalyst a charge grows a sensor or a
-    /// shrieker, and otherwise wears away.
+    /// `SculkBlock.attemptUseCharge`.
     fn sculk_use_charge(&mut self, c: &Cursor, origin: Pos) -> i32 {
         let charge = c.charge;
         // RANDOM: `random.nextInt(spreader.chargeDecayRate())`.
@@ -336,7 +322,7 @@ impl Sim {
         }
     }
 
-    /// `SculkBlock.getRandomGrowthState`: one in eleven a shrieker, which cannot summon.
+    /// `SculkBlock.getRandomGrowthState`.
     fn random_growth_state(&mut self, pos: Pos) -> Option<StateId> {
         // RANDOM: `random.nextInt(11)`.
         let id = if self.random.next_int(SHRIEKER_PLACEMENT_RATE) == 0 { "minecraft:sculk_shrieker" } else { "minecraft:sculk_sensor" };
@@ -347,8 +333,7 @@ impl Sim {
         if self.fluid_at(pos).is_some() { Some(self.p.data.with(s, "waterlogged", "true")) } else { Some(s) }
     }
 
-    /// `SculkBlock.canPlaceGrowth`: air or a water source above, and at most two sensors and
-    /// shriekers near.
+    /// `SculkBlock.canPlaceGrowth`.
     fn can_place_growth(&self, pos: Pos) -> bool {
         let above = self.get(pos.above());
         let room = self.is_air(above) || self.is_id(above, "minecraft:water") && self.water_source(above);
@@ -356,23 +341,19 @@ impl Sim {
         room && self.find_blocks_in(lo, hi, |s| self.p.info(s).has_tag("minecraft:sculk_growth_inhibitors")).len() <= 2
     }
 
-    /// `FluidState.is(Fluids.WATER)`: a source.
+    /// `FluidState.is(Fluids.WATER)`, which only a source is.
     fn water_source(&self, s: StateId) -> bool {
         self.fluid(s).is_some_and(|f| f.kind == FluidKind::Water && f.source)
     }
-
-    // `SculkVeinBlock`.
 
     fn is_vein(&self, s: StateId) -> bool {
         self.is_id(s, "minecraft:sculk_vein")
     }
 
-    /// `MultifaceBlock.hasFace`.
     fn vein_has(&self, s: StateId, d: Dir) -> bool {
         self.p.info(s).is_a("MultifaceBlock") && self.p.data.get(s, d.name()) == Some("true")
     }
 
-    /// `SculkVeinBlock.hasSubstrateAccess`.
     fn vein_has_substrate(&self, s: StateId, pos: Pos) -> bool {
         self.is_vein(s)
             && Dir::ALL.into_iter().any(|d| {
@@ -380,7 +361,6 @@ impl Sim {
             })
     }
 
-    /// `SculkBehaviour.attemptSpreadVein`.
     fn attempt_spread_vein(&mut self, b: Behaviour, pos: Pos, s: StateId, facings: Option<&[Dir]>) -> bool {
         match (b, facings) {
             (Behaviour::Default, None) => self.vein_spread_all(Spreader::SameSpace, s, pos),
@@ -391,7 +371,6 @@ impl Sim {
         }
     }
 
-    /// `SculkVeinBlock.regrow`.
     fn vein_regrow(&mut self, pos: Pos, existing: StateId, faces: &[Dir]) -> bool {
         let Some(base) = self.default_by_id("minecraft:sculk_vein") else { return false };
         let mut new = base;
@@ -410,7 +389,7 @@ impl Sim {
         true
     }
 
-    /// `onDischarged`: a vein loses its faces on sculk, and with none left it goes.
+    /// `onDischarged`: a vein loses its faces on sculk.
     fn sculk_discharged(&mut self, b: Behaviour, mut s: StateId, pos: Pos) {
         if b != Behaviour::Vein || !self.is_vein(s) {
             return;
@@ -428,20 +407,18 @@ impl Sim {
         self.set_block(pos, s, flag::ALL);
     }
 
-    /// `SculkVeinBlock.attemptUseCharge`: a vein turns what it lies on to sculk for a charge of
-    /// one, or else may lose half its charge.
+    /// `SculkVeinBlock.attemptUseCharge`.
     fn vein_use_charge(&mut self, c: &Cursor) -> i32 {
         if self.vein_place_sculk(c.pos) {
             c.charge - 1
         } else if self.random.next_int(CHARGE_DECAY_RATE) == 0 {
-            // RANDOM: `random.nextInt(spreader.chargeDecayRate())`, drawn above.
+            // RANDOM: `random.nextInt(spreader.chargeDecayRate())`, drawn in the condition.
             (c.charge as f32 * 0.5).floor() as i32
         } else {
             c.charge
         }
     }
 
-    /// `SculkVeinBlock.attemptPlaceSculk`.
     fn vein_place_sculk(&mut self, pos: Pos) -> bool {
         let s = self.get(pos);
         let mut dirs = Dir::ALL;
@@ -469,8 +446,8 @@ impl Sim {
         false
     }
 
-    /// `MultifaceSpreader.spreadAll` from every face toward every direction; whether any vein
-    /// grew. `s` stays the state the spread began with.
+    /// `MultifaceSpreader.spreadAll`. `s` stays the state the spread began with. Returns whether
+    /// any vein grew.
     fn vein_spread_all(&mut self, spreader: Spreader, s: StateId, pos: Pos) -> bool {
         let Some(base) = self.default_by_id("minecraft:sculk_vein") else { return false };
         // `isOtherBlockValidAsSource`.
@@ -530,7 +507,8 @@ mod tests {
     #[test]
     fn a_far_charge_wears_away_by_its_distance() {
         let o = Pos::new(0, 0, 0);
-        // 4 blocks out nothing but the least; 14 out (10 / 20) squared of half; at 24 half.
+        // The penalty is (distance - 4) / 20, squared and at most 1, times half the charge, and at
+        // least 1.
         assert_eq!(decay_penalty(Pos::new(4, 0, 0), o, 1000), 1);
         assert_eq!(decay_penalty(Pos::new(14, 0, 0), o, 1000), 125);
         assert_eq!(decay_penalty(Pos::new(24, 0, 0), o, 1000), 500);

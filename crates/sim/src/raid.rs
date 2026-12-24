@@ -1,8 +1,5 @@
-//! `Raid` and `Raids`: how a raid starts from a player's raid omen, counts down, picks where a
-//! wave comes from, spawns it, loses track of raiders, and ends won, lost or stopped.
-//!
-//! The boss bar and the horn only reach players: the simulator keeps neither, nor the
-//! `totalHealth` the bar shows, but makes the horn's draw. A raid draws from a generator of its own, which the game seeds uniquely.
+//! The simulator keeps neither the boss bar, with its `totalHealth`, nor the horn, but makes the
+//! horn's draw. The game seeds the generator of each raid uniquely.
 
 use crate::Sim;
 use crate::living::EffectInstance;
@@ -13,16 +10,11 @@ use crate::random::LegacyRandom;
 use rdk_core::Pos;
 use std::collections::BTreeMap;
 
-/// `Raid.VALID_RAID_RADIUS_SQR`: how far from its center a raid counts as there.
 const VALID_RAID_RADIUS_SQR: f64 = 9216.0;
-/// `Raid.RAID_REMOVAL_THRESHOLD_SQR`: how far from the center a raider is lost.
 const RAID_REMOVAL_THRESHOLD_SQR: f64 = 12544.0;
-/// `Raid.MAX_NO_ACTION_TIME`.
 const MAX_NO_ACTION_TIME: i32 = 2400;
-/// `Raid.DEFAULT_MAX_RAID_OMEN_LEVEL`.
 pub const MAX_RAID_OMEN_LEVEL: i32 = 5;
 
-/// `Raid.RaidStatus`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RaidStatus {
     Ongoing,
@@ -31,7 +23,8 @@ pub enum RaidStatus {
     Stopped,
 }
 
-/// `Raid.RaiderType`: the entity type and `spawnsPerWaveBeforeBonus`, in the game's order.
+/// `Raid.RaiderType` with its `spawnsPerWaveBeforeBonus`. The order decides the draws and the
+/// leader.
 const RAIDER_TYPES: [(&str, [i32; 8]); 5] = [
     ("minecraft:vindicator", [0, 0, 2, 0, 1, 4, 2, 5]),
     ("minecraft:evoker", [0, 0, 0, 0, 0, 1, 1, 2]),
@@ -40,7 +33,7 @@ const RAIDER_TYPES: [(&str, [i32; 8]); 5] = [
     ("minecraft:ravager", [0, 0, 0, 1, 0, 1, 0, 2]),
 ];
 
-/// `Raid.getNumGroups` of a difficulty, by its id.
+/// `Raid.getNumGroups`.
 pub(crate) fn num_groups(difficulty: i32) -> i32 {
     match difficulty {
         1 => 3,
@@ -50,21 +43,19 @@ pub(crate) fn num_groups(difficulty: i32) -> i32 {
     }
 }
 
-/// A raider in a wave: its entity id, and its `isPatrolLeader`, which is still asked of one that
-/// has left the world.
+/// `isPatrolLeader` is still asked of a raider that has left the world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Member {
     uid: u64,
     patrol_leader: bool,
 }
 
-/// `Raid`.
 #[derive(Clone, Debug)]
 pub struct Raid {
-    /// `groupToLeaderMap` and `groupRaiderMap`, by wave.
+    /// `groupToLeaderMap` and `groupRaiderMap`, by wave and entity id.
     leaders: BTreeMap<i32, u64>,
     groups: BTreeMap<i32, Vec<Member>>,
-    /// `heroesOfTheVillage`, by entity id.
+    /// By entity id.
     heroes: Vec<u64>,
     pub ticks_active: i64,
     pub center: Pos,
@@ -73,10 +64,9 @@ pub struct Raid {
     pub active: bool,
     pub groups_spawned: i32,
     pub post_raid_ticks: i32,
-    /// `raidCooldownTicks`.
     pub cooldown: i32,
     random: LegacyRandom,
-    /// `numGroups`, set by the difficulty the raid began on.
+    /// Set by the difficulty the raid began on.
     pub num_groups: i32,
     pub status: RaidStatus,
     pub celebration_ticks: i32,
@@ -100,37 +90,31 @@ impl Raid {
         self.is_victory() || self.is_loss()
     }
 
-    /// `getTotalRaidersAlive`: the raiders not yet known to be gone.
     pub fn raiders_alive(&self) -> usize {
         self.groups.values().map(Vec::len).sum()
     }
 
-    /// `getAllRaiders`, by entity id.
+    /// By entity id.
     pub fn raiders(&self) -> Vec<u64> {
         self.groups.values().flatten().map(|m| m.uid).collect()
     }
 
-    /// `getLeader(wave)`, by entity id.
     pub fn leader(&self, wave: i32) -> Option<u64> {
         self.leaders.get(&wave).copied()
     }
 
-    /// The raid's own generator, as it stands.
     pub fn random(&self) -> LegacyRandom {
         self.random.clone()
     }
 
-    /// `hasFirstWaveSpawned`.
     pub fn has_first_wave_spawned(&self) -> bool {
         self.groups_spawned > 0
     }
 
-    /// `isBetweenWaves`.
     pub fn is_between_waves(&self) -> bool {
         self.has_first_wave_spawned() && self.raiders_alive() == 0 && self.cooldown > 0
     }
 
-    /// `getEnchantOdds`.
     pub fn enchant_odds(&self) -> f32 {
         match self.raid_omen_level {
             2 => 0.1,
@@ -141,12 +125,10 @@ impl Raid {
         }
     }
 
-    /// `hasBonusWave`.
     fn has_bonus_wave(&self) -> bool {
         self.raid_omen_level > 1
     }
 
-    /// `hasMoreWaves`.
     fn has_more_waves(&self) -> bool {
         if self.has_bonus_wave() {
             self.groups_spawned <= self.num_groups
@@ -155,25 +137,22 @@ impl Raid {
         }
     }
 
-    /// `shouldSpawnBonusGroup`.
     fn should_spawn_bonus_group(&self) -> bool {
         self.groups_spawned == self.num_groups && self.raiders_alive() == 0 && self.has_bonus_wave()
     }
 
-    /// `shouldSpawnGroup`.
     fn should_spawn_group(&self) -> bool {
         self.cooldown == 0
             && (self.groups_spawned < self.num_groups || self.should_spawn_bonus_group())
             && self.raiders_alive() == 0
     }
 
-    /// `stop`.
     fn stop(&mut self) {
         self.active = false;
         self.status = RaidStatus::Stopped;
     }
 
-    /// `getDefaultNumSpawns` and `getPotentialBonusSpawns`: how many of a raider type a wave has.
+    /// `getDefaultNumSpawns` and `getPotentialBonusSpawns`.
     fn num_spawns(&mut self, kind: usize, wave: i32, bonus: bool, difficulty: i32) -> i32 {
         let (id, table) = RAIDER_TYPES[kind];
         let fixed = table[if bonus { self.num_groups } else { wave } as usize];
@@ -189,22 +168,22 @@ impl Raid {
             "minecraft:ravager" if !easy && bonus => 1,
             _ => 0,
         };
-        // RANDOM: `random.nextInt(bonusSpawns + 1)` on the raid's generator, for more than none.
+        // RANDOM: `random.nextInt(bonusSpawns + 1)` on the raid's generator.
         fixed + if extra > 0 { self.random.next_int(extra + 1) } else { 0 }
     }
 }
 
-/// `Raids`: every raid made, which raiders point into, and the ones in `raidMap`.
+/// `all` keeps every raid ever made, as raiders hold indices into it. `map` is `raidMap`, in the
+/// order the raids were added.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Raids {
     all: Vec<Raid>,
-    /// The raids of `raidMap`, in the order they were added.
     map: Vec<usize>,
 }
 
 impl Raids {
-    /// `Raids.CODEC`: the raids of the map, without their raiders, who join again as they load,
-    /// their celebrations and the place found for the next wave.
+    /// `Raids.CODEC` does not save the raiders, who join again as they load, nor the celebration
+    /// and the place of the next wave.
     pub(crate) fn reload(&mut self, mut seeds: Option<&mut LegacyRandom>) {
         for r in &mut self.all {
             r.leaders.clear();
@@ -218,29 +197,25 @@ impl Raids {
     }
 }
 
-/// `BlockPos.distSqr`.
 fn dist_sqr(a: Pos, b: Pos) -> f64 {
     let (dx, dy, dz) = ((a.x - b.x) as f64, (a.y - b.y) as f64, (a.z - b.z) as f64);
     dx * dx + dy * dy + dz * dz
 }
 
 impl Sim {
-    /// `ServerLevel.getRaidAt(pos)`: the nearest active raid with its center within 96.
     pub fn raid_at(&self, pos: Pos) -> Option<&Raid> {
         self.raid_key_at(pos).map(|k| &self.raids.all[k])
     }
 
-    /// `ServerLevel.isRaided(pos)`.
     pub fn is_raided(&self, pos: Pos) -> bool {
         self.raid_key_at(pos).is_some()
     }
 
-    /// The raid of key `k`, which [`crate::mob::kinds::RaiderExt::raid`] holds.
+    /// `k` is what [`crate::mob::kinds::RaiderExt::raid`] holds.
     pub(crate) fn raid(&self, k: usize) -> &Raid {
         &self.raids.all[k]
     }
 
-    /// `Raids.getNearbyRaid(pos, 9216)`, as a key.
     pub(crate) fn raid_key_at(&self, pos: Pos) -> Option<usize> {
         let mut closest = None;
         let mut best = VALID_RAID_RADIUS_SQR;
@@ -255,15 +230,14 @@ impl Sim {
         closest
     }
 
-    /// `Raids.canJoinRaid(raider)`.
     pub(crate) fn can_join_raid(&self, i: usize) -> bool {
         self.is_alive(i)
             && self.raider(i).is_some_and(|r| r.can_join_raid)
             && self.living(i).no_action_time <= MAX_NO_ACTION_TIME
     }
 
-    /// Starts a raid at `at` as a raid omen of `level` running out on player `player` does, or
-    /// makes the one there worse. Returns whether a raid is there.
+    /// Starts a raid, or makes the one there worse, as a raid omen of `level` running out on
+    /// `player` does. Returns whether a raid is there.
     pub fn start_raid(&mut self, player: u64, at: Pos, level: i32) -> bool {
         self.add_effect(player, "raid_omen", 600, level - 1);
         let Some(i) = self.index_of(player).filter(|&i| self.is_player(i)) else { return false };
@@ -272,8 +246,7 @@ impl Sim {
         self.is_raided(at)
     }
 
-    /// `Raids.createOrExtendRaid(player, raidPosition)`: a raid centered on the village about, or
-    /// more of the one there, takes in the player's raid omen.
+    /// `Raids.createOrExtendRaid`.
     pub(crate) fn create_or_extend_raid(&mut self, player: usize, at: Pos) {
         if self.is_spectator(player) || !self.rule_on("raids", true) || !self.dimension_type().can_start_raid {
             return;
@@ -307,7 +280,6 @@ impl Sim {
         }
     }
 
-    /// `new Raid(center, difficulty)`.
     fn new_raid(&mut self, center: Pos) -> usize {
         // RANDOM: `RandomSource.create()`, then two `nextLong()` for the boss bar's
         // `Mth.createInsecureUUID`.
@@ -335,7 +307,7 @@ impl Sim {
         self.raids.all.len() - 1
     }
 
-    /// `Raids.tick`, between the fluid ticks and the chunks' random ticks.
+    /// Runs between the fluid ticks and the random ticks of the chunks.
     pub(crate) fn raids_tick(&mut self) {
         for k in self.raids.map.clone() {
             if !self.rule_on("raids", true) {
@@ -349,7 +321,6 @@ impl Sim {
         }
     }
 
-    /// `Raid.tick`.
     fn raid_tick(&mut self, k: usize) {
         if self.raids.all[k].is_over() {
             let r = &mut self.raids.all[k];
@@ -363,14 +334,14 @@ impl Sim {
             self.raids.all[k].stop();
             return;
         }
-        // The raid stands still while its center is not loaded.
+        // The raid stands still while its centre is not loaded.
         if !self.has_chunk_at(self.raids.all[k].center) {
             return;
         }
         if !self.poi_is_village(self.raids.all[k].center) {
             self.raid_move_center(k);
         }
-        // A raid with no village left is lost or stopped, but still finishes this tick.
+        // A raid with no village left still finishes this tick.
         if !self.poi_is_village(self.raids.all[k].center) {
             let r = &mut self.raids.all[k];
             if r.groups_spawned > 0 {
@@ -393,7 +364,7 @@ impl Sim {
                     return;
                 }
             } else {
-                // One found is given up once entities no longer tick there.
+                // A place found is given up once entities no longer tick there.
                 let (found, due) = (r.wave_spawn_pos, r.cooldown % 5 == 0);
                 if found.map_or(due, |p| !self.entities_tick_at(p)) {
                     let at = self.raid_find_spawn_pos(k, 8);
@@ -416,7 +387,7 @@ impl Sim {
                 self.raids.all[k].started = true;
                 self.raid_spawn_group(k, at);
                 if !sound_played {
-                    // RANDOM: `this.random.nextLong()`, the horn's seed.
+                    // RANDOM: `this.random.nextLong()`, the seed of the horn.
                     self.raids.all[k].random.next_long();
                     sound_played = true;
                 }
@@ -447,8 +418,8 @@ impl Sim {
         }
     }
 
-    /// `Raid.moveRaidCenterToNearbyVillageSection`: to the middle of the nearest section within
-    /// 2 that is close to a village, the first of equals in `SectionPos.cube`'s order.
+    /// `Raid.moveRaidCenterToNearbyVillageSection`. The first of equally near sections wins, in the
+    /// order of `SectionPos.cube`.
     fn raid_move_center(&mut self, k: usize) {
         let c = self.raids.all[k].center;
         let s = (c.x >> 4, c.y >> 4, c.z >> 4);
@@ -472,8 +443,7 @@ impl Sim {
         }
     }
 
-    /// `Raid.findRandomSpawnPos(level, maxTries)`: on a circle that closes in as the countdown
-    /// runs, a surface a ravager may spawn on, outside the village until the last 7 seconds.
+    /// `Raid.findRandomSpawnPos`: on a circle that closes in as the countdown runs.
     fn raid_find_spawn_pos(&mut self, k: usize, max_tries: i32) -> Option<Pos> {
         let center = self.raids.all[k].center;
         self.chance(center, "where a raid's waves come from is drawn from a generator the game seeds uniquely");
@@ -508,8 +478,7 @@ impl Sim {
         None
     }
 
-    /// `Raid.updateRaiders`: drops the raiders that are gone, too far off, or idle outside the
-    /// village for 30 of these checks.
+    /// `Raid.updateRaiders`.
     fn raid_update_raiders(&mut self, k: usize) {
         let center = self.raids.all[k].center;
         let members: Vec<(i32, Member)> =
@@ -541,7 +510,6 @@ impl Sim {
         }
     }
 
-    /// `Raid.removeFromRaid(level, raider, ...)`.
     fn raid_remove(&mut self, k: usize, wave: i32, uid: u64) {
         let Some(g) = self.raids.all[k].groups.get_mut(&wave) else { return };
         let before = g.len();
@@ -554,8 +522,7 @@ impl Sim {
         }
     }
 
-    /// What `Raider.die` tells the raid of dying raider `i`: its wave loses its leader if it was
-    /// one, a player who killed it is a hero, and it is out of the raid.
+    /// The part of `Raider.die` about the raid.
     pub(crate) fn raid_raider_died(&mut self, i: usize, killer: Option<u64>) {
         let Some((k, wave, leader)) = self.raider(i).and_then(|r| Some((r.raid?, r.wave, r.patrol_leader))) else {
             return;
@@ -574,8 +541,7 @@ impl Sim {
         self.raid_remove(k, wave, uid);
     }
 
-    /// `Raid.joinRaid(level, groupNumber, raider, null, true)`: a raider already in the world
-    /// joins wave `wave`.
+    /// `Raid.joinRaid` for a raider already in the world.
     pub(crate) fn raid_join(&mut self, k: usize, wave: i32, i: usize) {
         let uid = self.entities[i].uid;
         let Some(r) = self.raider_mut(i) else { return };
@@ -587,21 +553,19 @@ impl Sim {
         self.raid_add_wave_mob(k, wave, m);
     }
 
-    /// `Raid.addWaveMob`: a wave is a set of raiders.
+    /// A wave is a set of raiders.
     fn raid_add_wave_mob(&mut self, k: usize, wave: i32, m: Member) {
         let g = self.raids.all[k].groups.entry(wave).or_default();
         g.retain(|x| x.uid != m.uid);
         g.push(m);
     }
 
-    /// `Raids.getId`: the id of the raid of key `k`, until `Raids.tick` drops it. The ids count
-    /// up from 1.
+    /// `Raids.getId`: counts up from 1. `None` once `Raids.tick` has dropped the raid.
     pub(crate) fn raid_id(&self, k: usize) -> Option<i32> {
         self.raids.map.contains(&k).then_some(k as i32 + 1)
     }
 
-    /// The raid of `Raider.readAdditionalSaveData`: `RaidId`'s, if there is one, which counts the
-    /// raider in the wave it was in and takes a patrol leader for the wave's.
+    /// The part of `Raider.readAdditionalSaveData` about `RaidId`.
     pub(crate) fn raid_load_raider(&mut self, i: usize, id: i32) {
         let k = usize::try_from(id - 1).ok().filter(|&k| self.raid_id(k).is_some());
         let uid = self.entities[i].uid;
@@ -615,7 +579,6 @@ impl Sim {
         }
     }
 
-    /// `Raid.setLeader(wave, raider)`: it wears the ominous banner, which always drops.
     pub(crate) fn raid_set_leader(&mut self, k: usize, wave: i32, i: usize) {
         let uid = self.entities[i].uid;
         let raid = &mut self.raids.all[k];
@@ -628,8 +591,7 @@ impl Sim {
         self.mob_set_drop_chance(i, crate::living::Slot::Head, 2.0);
     }
 
-    /// A new raider of `id` in wave `wave`: `EntityType.create`, the wave's lead if it takes it,
-    /// and `Raid.joinRaid(level, groupNumber, raider, pos, false)`.
+    /// `Raid.joinRaid` for a new raider.
     fn raid_spawn(&mut self, k: usize, wave: i32, id: &str, pos: Pos, leader: bool) -> Option<usize> {
         let at = [pos.x as f64 + 0.5, pos.y as f64 + 1.0, pos.z as f64 + 0.5];
         let uid = self.summon_mob(id, at, &MobOptions { reason: None, ..Default::default() })?;
@@ -646,8 +608,7 @@ impl Sim {
         Some(i)
     }
 
-    /// `Raid.spawnGroup(level, pos)`: the next wave, all in one place, its first illager leading;
-    /// ravagers of waves 5 and from 7 on come with riders.
+    /// `Raid.spawnGroup`.
     fn raid_spawn_group(&mut self, k: usize, pos: Pos) {
         let difficulty = self.difficulty_id();
         self.chance(pos, "how many extra raiders a wave has is drawn from a generator the game seeds uniquely");
@@ -658,7 +619,7 @@ impl Sim {
             let n = self.raids.all[k].num_spawns(kind, wave, bonus, difficulty);
             let mut ravagers = 0;
             for _ in 0..n {
-                // `canBeLeader`: any but witches and ravagers.
+                // `canBeLeader`.
                 let leads = !leader_set && !matches!(id, "minecraft:witch" | "minecraft:ravager");
                 let Some(i) = self.raid_spawn(k, wave, id, pos, leads) else { break };
                 leader_set |= leads;
@@ -688,7 +649,6 @@ impl Sim {
         r.groups_spawned += 1;
     }
 
-    /// `Entity.snapTo(pos, 0.0F, 0.0F)`.
     pub(crate) fn mob_snap_to_block(&mut self, i: usize, pos: Pos) {
         let at = [pos.x as f64 + 0.5, pos.y as f64, pos.z as f64 + 0.5];
         self.set_entity_pos(i, at);

@@ -1,10 +1,7 @@
-//! The search's nodes and the path it gives: `Node`, `Target`, `BinaryHeap` and `Path`.
-
 use super::PathType;
 use rdk_core::Pos;
 
-/// `Node`: a block a mob may stand in, with the search's costs for it. In a search the nodes
-/// live in one list and `came_from` is an index into it.
+/// `came_from` is an index into the nodes of the search.
 #[derive(Clone, Copy, Debug)]
 pub struct Node {
     pub x: i32,
@@ -39,8 +36,7 @@ impl Node {
         }
     }
 
-    /// `Node.createHash`, which the search's node map is keyed on: two positions with the same
-    /// hash share one node.
+    /// As in the game, two positions with the same hash share one node in a search.
     pub fn create_hash(x: i32, y: i32, z: i32) -> i32 {
         (y & 0xff)
             | ((x & 32767) << 8)
@@ -53,41 +49,34 @@ impl Node {
         Pos::new(self.x, self.y, self.z)
     }
 
-    /// `Node.cloneAndMove`.
     pub fn clone_and_move(&self, x: i32, y: i32, z: i32) -> Node {
         Node { x, y, z, ..*self }
     }
 
-    /// `Node.distanceTo(Node)`, in floats.
     pub fn distance_to(&self, x: i32, y: i32, z: i32) -> f32 {
         let (xd, yd, zd) = ((x - self.x) as f32, (y - self.y) as f32, (z - self.z) as f32);
         (xd * xd + yd * yd + zd * zd).sqrt()
     }
 
-    /// `Node.distanceToXZ`, in floats.
     pub fn distance_to_xz(&self, x: i32, z: i32) -> f32 {
         let (xd, zd) = ((x - self.x) as f32, (z - self.z) as f32);
         (xd * xd + zd * zd).sqrt()
     }
 
-    /// `Node.distanceManhattan`, in floats.
     pub fn distance_manhattan(&self, x: i32, y: i32, z: i32) -> f32 {
         let (xd, yd, zd) = ((x - self.x).abs() as f32, (y - self.y).abs() as f32, (z - self.z).abs() as f32);
         xd + yd + zd
     }
 
-    /// `Node.equals`: the same hash and the same position.
     pub fn same_as(&self, o: &Node) -> bool {
         self.x == o.x && self.y == o.y && self.z == o.z
     }
 
-    /// `Node.inOpenSet`.
     pub fn in_open_set(&self) -> bool {
         self.heap_idx >= 0
     }
 }
 
-/// `Target`: a block the search heads for, with the node that came closest to it.
 #[derive(Clone, Debug)]
 pub(crate) struct Target {
     pub x: i32,
@@ -105,7 +94,6 @@ impl Target {
         Target { x: at.x, y: at.y, z: at.z, best_heuristic: f32::MAX, best_node: None, reached: false, asked }
     }
 
-    /// `Target.updateBest`.
     pub fn update_best(&mut self, h: f32, node: usize) {
         if h < self.best_heuristic {
             self.best_heuristic = h;
@@ -118,7 +106,6 @@ impl Target {
     }
 }
 
-/// `BinaryHeap`: the open set, a heap on `f` over node indices.
 #[derive(Default)]
 pub(crate) struct BinaryHeap {
     heap: Vec<usize>,
@@ -129,7 +116,6 @@ impl BinaryHeap {
         self.heap.is_empty()
     }
 
-    /// `BinaryHeap.insert`.
     pub fn insert(&mut self, nodes: &mut [Node], n: usize) {
         assert!(nodes[n].heap_idx < 0, "OW KNOWS!");
         self.heap.push(n);
@@ -137,7 +123,6 @@ impl BinaryHeap {
         self.up_heap(nodes, self.heap.len() - 1);
     }
 
-    /// `BinaryHeap.pop`.
     pub fn pop(&mut self, nodes: &mut [Node]) -> usize {
         let popped = self.heap.swap_remove(0);
         if !self.heap.is_empty() {
@@ -147,7 +132,6 @@ impl BinaryHeap {
         popped
     }
 
-    /// `BinaryHeap.changeCost`.
     pub fn change_cost(&mut self, nodes: &mut [Node], n: usize, cost: f32) {
         let old = nodes[n].f;
         nodes[n].f = cost;
@@ -215,7 +199,6 @@ impl BinaryHeap {
     }
 }
 
-/// `Path`: the nodes to walk, the block asked for and how far along the mob is.
 #[derive(Clone, Debug)]
 pub struct Path {
     pub nodes: Vec<Node>,
@@ -251,7 +234,6 @@ impl Path {
         &self.nodes[i]
     }
 
-    /// `Path.truncateNodes`.
     pub fn truncate_nodes(&mut self, index: usize) {
         self.nodes.truncate(index);
     }
@@ -272,7 +254,6 @@ impl Path {
         self.next_node_index = i;
     }
 
-    /// `Path.getEntityPosAtNode`: where a mob of `width` aims for at node `index`.
     pub fn entity_pos_at_node(&self, width: f32, index: usize) -> [f64; 3] {
         let n = &self.nodes[index];
         let half = (width + 1.0) as i32 as f64 * 0.5;
@@ -299,29 +280,24 @@ impl Path {
         self.next_node_index.checked_sub(1).map(|i| &self.nodes[i])
     }
 
-    /// `Path.sameAs`: the same nodes, by position.
     pub fn same_as(&self, o: Option<&Path>) -> bool {
         o.is_some_and(|o| {
             self.nodes.len() == o.nodes.len() && self.nodes.iter().zip(&o.nodes).all(|(a, b)| a.same_as(b))
         })
     }
 
-    /// `Path.canReach`: whether the search reached the target.
     pub fn can_reach(&self) -> bool {
         self.reached
     }
 
-    /// `Path.getTarget`: the block asked for.
     pub fn target(&self) -> Pos {
         self.target
     }
 
-    /// `Path.getDistToTarget`: the last node's manhattan distance to the target.
     pub fn dist_to_target(&self) -> f32 {
         self.dist_to_target
     }
 
-    /// The nodes' positions.
     pub fn positions(&self) -> Vec<Pos> {
         self.nodes.iter().map(Node::pos).collect()
     }

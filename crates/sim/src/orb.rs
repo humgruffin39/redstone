@@ -1,10 +1,4 @@
-//! Experience orbs, as `ExperienceOrb`: awarded in the game's sizes, each first trying to merge
-//! into an orb near by, thrown up at a speed drawn by chance and pushed out of blocks they start
-//! in (`unstuckIfPossible`, with `CollisionGetter.findFreePosition`); then falling, floating,
-//! sliding and bouncing, merging with orbs whose id matches theirs, and gone after 6000 ticks.
-//!
-//! An orb follows the nearest player within 8 blocks, which takes it in its own tick (see
-//! [`crate::mob::inventory`]).
+//! The player that takes an orb does so in its own tick; see [`crate::mob::inventory`].
 
 use crate::Sim;
 use crate::entity::{Aabb, CollCtx, EntityKind, cell, len_sqr, normalize};
@@ -12,16 +6,13 @@ use crate::level::experience_value;
 use crate::projectile::empty_ctx;
 use rdk_core::Pos;
 
-/// `ExperienceOrb.LIFETIME`.
 const LIFETIME: i32 = 6000;
 
-/// `AABB.ofSize`.
 pub(crate) fn of_size(c: [f64; 3], x: f64, y: f64, z: f64) -> Aabb {
     [c[0] - x / 2.0, c[1] - y / 2.0, c[2] - z / 2.0, c[0] + x / 2.0, c[1] + y / 2.0, c[2] + z / 2.0]
 }
 
-/// `BitSetDiscreteVoxelShape.forAllBoxes` with `mergeNeighbors`: the full cells of a grid of
-/// `n` cells along x, y and z, as the boxes it hands out, in its order.
+/// `BitSetDiscreteVoxelShape.forAllBoxes` with `mergeNeighbors`, in the same order.
 fn for_all_boxes(full: &mut [bool], n: [usize; 3]) -> Vec<[usize; 6]> {
     let [nx, ny, nz] = n;
     let at = |x: usize, y: usize, z: usize| (x * ny + y) * nz + z;
@@ -61,9 +52,8 @@ fn for_all_boxes(full: &mut [bool], n: [usize; 3]) -> Vec<[usize; 6]> {
     out
 }
 
-/// The corners of a shape along one axis as `IndirectMerger` joins them: sorted, and a corner
-/// within 1e-7 of the one before it taken as that one. Only those inside `lo..hi` can split
-/// the allowed box.
+/// Joins corners as `IndirectMerger` does, which drops one within 1e-7 of the one before it. Only
+/// corners inside `lo..hi` can split the allowed box.
 fn merged_coords(lo: f64, hi: f64, more: impl Iterator<Item = f64>) -> Vec<f64> {
     let mut all: Vec<f64> =
         std::iter::once(lo).chain(std::iter::once(hi)).chain(more.filter(|&v| v > lo && v < hi)).collect();
@@ -78,13 +68,10 @@ fn merged_coords(lo: f64, hi: f64, more: impl Iterator<Item = f64>) -> Vec<f64> 
 }
 
 impl Sim {
-    /// `ExperienceOrb.award`: `amount` experience at `at`, in orbs of the game's sizes.
     pub fn award_experience(&mut self, at: [f64; 3], amount: i32) {
         self.award_experience_toward(at, [0.0; 3], amount);
     }
 
-    /// `ExperienceOrb.awardWithDirection`: each orb merges into one near by when it can, or a new
-    /// one is thrown roughly along `dir`.
     pub(crate) fn award_experience_toward(&mut self, at: [f64; 3], dir: [f64; 3], mut amount: i32) {
         while amount > 0 {
             let value = experience_value(amount);
@@ -95,12 +82,9 @@ impl Sim {
         }
     }
 
-    /// `ExperienceOrb.tryMergeToExisting`: the first orb of the same value in a block around
-    /// `at` whose id is a number drawn from the level's generator, give or take forties, counts
-    /// one more orb and starts its age again.
     fn orb_merge_to_existing(&mut self, at: [f64; 3], value: i32) -> bool {
         let area = of_size(at, 1.0, 1.0, 1.0);
-        // RANDOM: `int id = level.getRandom().nextInt(40)`.
+        // Drawn even when there is no orb near by.
         let id = self.random.next_int(40) as i64;
         let same = |e: &crate::Entity| matches!(e.kind, EntityKind::ExperienceOrb { value: v, .. } if v == value);
         if !self.entities_in(&area, same).is_empty() {
@@ -116,16 +100,11 @@ impl Sim {
         true
     }
 
-    /// `new ExperienceOrb(level, pos, roughly, value)`: thrown up and to the side at a speed drawn
-    /// from its own generator, turned to go along `roughly`, put a quarter block that way, and
-    /// pushed out of a block it starts in.
     pub(crate) fn new_orb(&mut self, at: [f64; 3], roughly: [f64; 3], value: i32) -> usize {
         let i = self.add_entity(EntityKind::ExperienceOrb { value, count: 1, age: 0, following: None }, at, [0.0; 3]);
         let r = &mut self.entities[i].random;
-        // RANDOM: `this.setYRot(this.random.nextFloat() * 360.0F)`.
+        // The yaw.
         r.next_float();
-        // RANDOM: `(this.random.nextDouble() * 0.2 - 0.1) * 2.0`, `this.random.nextDouble() * 0.2 *
-        // 2.0`, `(this.random.nextDouble() * 0.2 - 0.1) * 2.0`.
         let x = (r.next_double() * 0.2 - 0.1) * 2.0;
         let y = r.next_double() * 0.2 * 2.0;
         let z = (r.next_double() * 0.2 - 0.1) * 2.0;
@@ -135,7 +114,6 @@ impl Sim {
             m = m.map(|v| -v);
         }
         let b = self.entities[i].aabb();
-        // `AABB.getSize`.
         let size = ((b[3] - b[0]) + (b[4] - b[1]) + (b[5] - b[2])) / 3.0;
         let n = normalize(roughly);
         let k = size * 0.5;
@@ -149,7 +127,6 @@ impl Sim {
         i
     }
 
-    /// `ExperienceOrb.unstuckIfPossible`: the free spot nearest its middle within `max` of it.
     fn orb_unstuck(&mut self, i: usize, max: f64) {
         let (w, h) = self.entities[i].size();
         let half = h as f64 / 2.0;
@@ -161,7 +138,7 @@ impl Sim {
         }
     }
 
-    /// `VoxelShape.bounds` of the collision shape of the block at `p`, which has one.
+    /// The block at `p` must have a collision shape.
     fn block_bounds(&self, p: Pos, ctx: &CollCtx) -> Aabb {
         let mut out = [f64::MAX, f64::MAX, f64::MAX, f64::MIN, f64::MIN, f64::MIN];
         for b in self.collision_boxes(self.get(p), p, ctx) {
@@ -173,9 +150,8 @@ impl Sim {
         out
     }
 
-    /// `CollisionGetter.findFreePosition`: the point of `allowed` nearest `preferred` that leaves
-    /// a box of the given size clear of the blocks inside the world border entity `i` collides with. The free part is cut
-    /// into boxes as the game's voxel shapes do, and the first nearest corner wins a tie.
+    /// Cuts the free part of `allowed` into boxes as the voxel shapes of the game do, since the
+    /// first of the nearest corners wins a tie.
     pub(crate) fn find_free_position(
         &self,
         i: usize,
@@ -188,7 +164,6 @@ impl Sim {
         self.free_position(&self.coll_ctx(i), allowed, preferred, sx, sy, sz)
     }
 
-    /// [`Sim::find_free_position`] for what `ctx` tells of an entity.
     pub(crate) fn free_position(
         &self,
         ctx: &CollCtx,
@@ -229,7 +204,6 @@ impl Sim {
                 }
             }
         }
-        // `VoxelShape.closestPointTo`.
         let mut best: Option<[f64; 3]> = None;
         let dist = |p: [f64; 3]| {
             let d = [preferred[0] - p[0], preferred[1] - p[1], preferred[2] - p[2]];
@@ -244,27 +218,22 @@ impl Sim {
         best
     }
 
-    /// Puts an experience orb of `value` at `at` and still, as `/summon` would. Its id is the
-    /// next entity id.
     pub fn summon_experience_orb(&mut self, at: [f64; 3], value: i32) -> u64 {
         let i = self.add_entity(EntityKind::ExperienceOrb { value, count: 1, age: 0, following: None }, at, [0.0; 3]);
         self.entities[i].uid
     }
 
-    /// A generator after `Entity.setSynchronizedRandomSeed`, which the server and the clients seed
-    /// alike from the entity's UUID and the game time.
+    /// `Entity.setSynchronizedRandomSeed`, which seeds the server and the clients alike.
     pub(crate) fn synchronized_random(&self, i: usize) -> crate::LegacyRandom {
         crate::LegacyRandom::new(self.entity_uuid(i) as u64 as i64 ^ self.game_time() as i64)
     }
 
-    /// `ExperienceOrb.tick` on the server.
     pub(crate) fn orb_tick(&mut self, i: usize) {
         if !self.base_tick(i) {
             return;
         }
         let colliding = !self.no_collision(&self.entities[i].aabb(), &empty_ctx());
         if self.entities[i].eye_in_water {
-            // `setUnderwaterMovement`.
             let v = self.entities[i].vel;
             self.entities[i].vel =
                 [v[0] * 0.99f32 as f64, (v[1] + 5.0e-4f32 as f64).min(0.06f32 as f64), v[2] * 0.99f32 as f64];
@@ -273,8 +242,6 @@ impl Sim {
         }
         let at = self.entities[i].block_pos();
         if self.fluid_at(at).is_some_and(|f| f.kind == crate::fluids::FluidKind::Lava) {
-            // RANDOM: `synchronizedRandom`: `(nextFloat() - nextFloat()) * 0.2F` for x, then the
-            // same for z.
             let mut r = self.synchronized_random(i);
             let x = (r.next_float() - r.next_float()) * 0.2f32;
             let z = (r.next_float() - r.next_float()) * 0.2f32;
@@ -287,8 +254,6 @@ impl Sim {
             self.orb_scan_for_merges(i);
         }
         self.orb_follow_nearby_player(i);
-        // With no player to follow, an orb stuck in a block that would still be stuck after its
-        // move is pushed toward open space.
         let following = matches!(self.entities[i].kind, EntityKind::ExperienceOrb { following: Some(_), .. });
         if !following && colliding {
             let b = self.entities[i].aabb();
@@ -312,7 +277,7 @@ impl Sim {
         let v = self.entities[i].vel;
         let f = friction as f64;
         self.entities[i].vel = [v[0] * f, v[1] * f, v[2] * f];
-        // `verticalCollisionBelow`, which the move left as whether it landed.
+        // The move leaves `verticalCollisionBelow` in `on_ground`.
         if self.entities[i].on_ground && fall_speed < -self.entities[i].gravity() {
             self.entities[i].vel[1] = -fall_speed * 0.4;
         }
@@ -324,9 +289,6 @@ impl Sim {
         }
     }
 
-    /// `followNearbyPlayer`: a player that is gone, a spectator or more than 8 blocks off is
-    /// let go of, and the nearest within 8 that is no spectator and not dying taken up; the orb
-    /// speeds toward half the player's eye height, the more the closer.
     fn orb_follow_nearby_player(&mut self, i: usize) {
         let EntityKind::ExperienceOrb { following, .. } = self.entities[i].kind else { return };
         let me = self.entities[i].pos;
@@ -336,7 +298,6 @@ impl Sim {
         };
         let mut f = following.and_then(|u| self.index_of(u)).filter(|&j| self.is_living(j) && self.is_player(j));
         if f.is_none_or(|j| self.is_spectator(j) || dist(self, j) > 64.0) {
-            // `getNearestPlayer(this, 8.0)`: no spectators, the nearest under 8 blocks.
             let mut best: Option<(usize, f64)> = None;
             for j in self.player_indices() {
                 if self.is_spectator(j) {
@@ -367,8 +328,6 @@ impl Sim {
         v[2] += n[2] * s;
     }
 
-    /// `ExperienceOrb.scanForMerges`: orbs of the same value within half a block whose ids are
-    /// this one's give or take forties join it.
     fn orb_scan_for_merges(&mut self, i: usize) {
         let EntityKind::ExperienceOrb { value, .. } = self.entities[i].kind else { return };
         let uid = self.entities[i].uid as i64;
@@ -381,7 +340,6 @@ impl Sim {
             if j == i {
                 continue;
             }
-            // `merge`.
             let EntityKind::ExperienceOrb { count: c, age: a, .. } = self.entities[j].kind else { continue };
             if let EntityKind::ExperienceOrb { count, age, .. } = &mut self.entities[i].kind {
                 *count += c;
@@ -391,7 +349,6 @@ impl Sim {
         }
     }
 
-    /// `ExperienceOrb.hurtServer`: its health goes down by the damage, and at none it is gone.
     pub(crate) fn orb_hurt(&mut self, i: usize, amount: f32) -> bool {
         let e = &mut self.entities[i];
         if !e.alive {
@@ -409,11 +366,9 @@ impl Sim {
 mod tests {
     use super::{for_all_boxes, merged_coords};
 
-    /// Two rows of two cells with one corner empty come out as the game's greedy boxes: first
-    /// the strip along z, grown in x and y as far as whole strips go.
     #[test]
     fn the_greedy_boxes_grow_along_z_then_x_then_y() {
-        // x, y, z each 2 cells; all full but (1, 1, 1).
+        // All cells are full but (1, 1, 1).
         let mut full = vec![true; 8];
         full[7] = false;
         let boxes = for_all_boxes(&mut full, [2, 2, 2]);

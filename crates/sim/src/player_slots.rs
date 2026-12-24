@@ -1,7 +1,3 @@
-//! What a client does to its player's inventory outside a menu's clicks: the slots a creative
-//! player sets, the item it picks with the middle button, and the book it writes. Mirrors the
-//! handlers of `ServerGamePacketListenerImpl`.
-
 use crate::Sim;
 use crate::loot::{component, remove_component, set_component};
 use crate::world::Stack;
@@ -16,15 +12,14 @@ fn unfiltered(text: &str) -> Nbt {
 }
 
 impl Sim {
-    /// Whether the stack has `WRITABLE_BOOK_CONTENT`, which a book and quill has of itself.
+    /// A book and quill has the component of itself.
     pub(crate) fn writable_book(&self, st: &Stack) -> bool {
         self.item_component(st, WRITABLE).is_some()
             || st.item == "minecraft:writable_book" && component(st, "!minecraft:writable_book_content").is_none()
     }
 
-    /// Creative player `player` puts `stack` in slot `slot` (1 to 45) of its inventory screen, or
-    /// throws it when `slot` is below 0. Mirrors `handleSetCreativeModeSlot`, but for the limit
-    /// on how fast it may throw.
+    /// `handleSetCreativeModeSlot` without its limit on how fast a player may throw. `slot` is 1 to
+    /// 45, or negative to throw the stack.
     pub fn player_set_creative_slot(&mut self, player: u64, slot: i32, stack: Option<Stack>) -> bool {
         let Some(i) = self.index_of(player).filter(|&i| self.is_player(i) && self.is_creative(i)) else {
             return false;
@@ -42,7 +37,7 @@ impl Sim {
         if !(1..=45).contains(&slot) {
             return false;
         }
-        // It is always the slot of the `inventoryMenu`, whatever else is open.
+        // The slot is always one of the `inventoryMenu`, whatever else is open.
         let open = self.living_mut(i).player.as_mut().and_then(|p| p.container_menu.take());
         let previous = self.menu_item(i, slot as usize);
         self.slot_set_by_player(i, slot as usize, stack, previous.as_ref());
@@ -52,9 +47,7 @@ impl Sim {
         true
     }
 
-    /// Player `player` picks `stack`, a block or entity as an item, with the middle button: the
-    /// hotbar slot with it is selected, or it comes from the rest of the inventory, or in
-    /// creative from nowhere. Mirrors `tryPickItem`.
+    /// `tryPickItem`. `stack` is a block or an entity as an item.
     pub fn player_pick_item(&mut self, player: u64, stack: Stack) -> bool {
         let Some(i) = self.index_of(player).filter(|&i| self.is_player(i)) else { return false };
         if stack.count == 0 {
@@ -87,8 +80,6 @@ impl Sim {
         }
     }
 
-    /// `Inventory.getSuitableHotbarSlot`: from the selected slot on, the first empty one, else
-    /// the first whose item is not enchanted, else the selected one.
     fn inv_suitable_hotbar_slot(&self, i: usize) -> usize {
         let selected = self.player_state(i).map_or(0, |p| p.inventory.selected);
         let from = |n: usize| (selected + n) % 9;
@@ -97,8 +88,7 @@ impl Sim {
         empty.or_else(plain).unwrap_or(selected)
     }
 
-    /// Player `player` writes `pages` in the book and quill in slot `slot` (the hotbar's or 40,
-    /// the off hand), and with a `title` signs it. Mirrors `handleEditBook`.
+    /// `handleEditBook`. `slot` is a hotbar slot or 40, the off hand. A `title` signs the book.
     pub fn player_edit_book(&mut self, player: u64, slot: usize, pages: &[&str], title: Option<&str>) -> bool {
         let Some(i) = self.index_of(player).filter(|&i| self.is_player(i)) else { return false };
         // The packet carries no more than this.
@@ -120,7 +110,7 @@ impl Sim {
                 ("pages".to_string(), pages),
                 ("resolved".to_string(), Nbt::Byte(1)),
             ]);
-            // `transmuteCopy`: the other components stay.
+            // `transmuteCopy` keeps the other components.
             let written = self.held("minecraft:written_book");
             st = Stack { count: st.count, components: st.components, ..written };
             set_component(&mut st, "minecraft:written_book_content", Nbt::Compound(content));

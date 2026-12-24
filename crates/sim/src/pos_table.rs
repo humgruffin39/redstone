@@ -1,5 +1,5 @@
-//! The keys of a fastutil `Object2ObjectOpenHashMap<BlockPos, ...>` in the order it lists them,
-//! as `ChunkAccess.blockEntities` holds a chunk's block entities.
+//! The keys of a fastutil `Object2ObjectOpenHashMap<BlockPos, ...>` in the order it lists them, as
+//! `ChunkAccess.blockEntities` holds the block entities of a chunk.
 
 use rdk_core::Pos;
 
@@ -9,7 +9,7 @@ pub(crate) struct PosTable {
     size: usize,
 }
 
-/// `HashCommon.arraySize(16, 0.75)`: what the map starts with, and never shrinks below.
+/// `HashCommon.arraySize(16, 0.75)`, which the map starts with and never shrinks below.
 const LEAST: usize = 32;
 
 /// `HashCommon.mix` of `Vec3i.hashCode`.
@@ -19,7 +19,7 @@ fn mix(p: Pos) -> usize {
     (h ^ (h >> 16)) as usize
 }
 
-/// `HashCommon.maxFill` at three quarters.
+/// `HashCommon.maxFill` at a load factor of 0.75.
 fn max_fill(n: usize) -> usize {
     (n * 3).div_ceil(4).min(n - 1)
 }
@@ -84,7 +84,7 @@ impl PosTable {
         }
     }
 
-    /// The positions, from the last slot to the first.
+    /// From the last slot to the first, as fastutil iterates.
     pub(crate) fn list(&self) -> Vec<Pos> {
         self.slots.iter().rev().flatten().copied().collect()
     }

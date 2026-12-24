@@ -1,35 +1,29 @@
-//! How a player's click becomes a block: `BlockPlaceContext`, `BlockItem.getPlacementState` and each
-//! block's `getStateForPlacement`, and the bench player's search over clicks for the one that comes
-//! closest to a wanted state (`rdk.Actor.place`).
-
 use crate::Sim;
 use crate::blocks::{Kind, P};
 use crate::world::Stack;
 use rdk_core::data::{StateId, flags};
 use rdk_core::{Axis, Dir, Pos, StatePattern};
 
-/// One way of clicking to put a block at a place: the block clicked, its face, where on it, and
-/// where the player looks from.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Click {
-    /// The block clicked: the support, or the empty place itself when nothing is there to click.
+    /// The support, or the empty place itself if there is nothing to click.
     pub clicked: Pos,
-    /// The face clicked, pointing from `clicked` toward the new block.
+    /// Points from `clicked` toward the new block.
     pub face: Dir,
     pub hit: [f64; 3],
-    /// Where the player looks, and how far up or down when looking sideways.
+    /// `pitch` counts only when `look` is horizontal.
     pub look: Dir,
     pub pitch: f32,
-    /// Sneaking, so clicking a block that reacts to clicks places against it instead.
+    /// Places against a block that reacts to clicks instead of using it.
     pub sneak: bool,
     /// Whether a solid block was there to click.
     pub supported: bool,
-    /// The exact yaw and pitch, for a player entity; `None` takes them from `look` and `pitch`.
+    /// The exact yaw and pitch of a player entity; `None` takes them from `look` and `pitch`.
     pub rot: Option<(f32, f32)>,
 }
 
 impl Click {
-    /// The player's view angles, as `rdk.Actor.aim` sets them.
+    /// As `rdk.Actor.aim` sets them.
     pub(crate) fn rotation(&self) -> (f32, f32) {
         self.rot.unwrap_or_else(|| Self::aim(self.look, self.pitch))
     }
@@ -50,13 +44,11 @@ impl Click {
         (yaw, pitch)
     }
 
-    /// `Entity.getDirection`: the horizontal way the player faces.
     pub fn horizontal(&self) -> Dir {
         let (yaw, _) = self.rotation();
         [Dir::South, Dir::West, Dir::North, Dir::East][((yaw as f64 / 90.0 + 0.5).floor() as i64 & 3) as usize]
     }
 
-    /// `Direction.orderedByNearest`: the six directions, nearest to where the player looks first.
     pub fn ordered_by_nearest(&self) -> [Dir; 6] {
         let (yaw_deg, pitch_deg) = self.rotation();
         let rad = (std::f64::consts::PI / 180.0) as f32;
@@ -92,7 +84,7 @@ impl Click {
 
 const SIN_SCALE: f64 = 10430.378350470453;
 
-/// `Mth.SIN`: 65536 entries, exact at the quarter turns.
+/// `Mth.SIN`, which is exact at the quarter turns.
 fn sin_table(i: i64) -> f32 {
     match i & 65535 {
         0 | 32768 => 0.0,
@@ -100,41 +92,37 @@ fn sin_table(i: i64) -> f32 {
     }
 }
 
-/// `Mth.sin`: the nearest entry of the table, whose rounding decides ties between directions.
+/// Takes the nearest entry of the table, whose rounding decides ties between directions.
 pub(crate) fn sin(x: f64) -> f32 {
     let at = |x: f64| sin_table((x * SIN_SCALE + 0.5) as i64);
     if x >= 0.0 { at(x) } else { -at(-x) }
 }
 
-/// `Mth.cos`.
 pub(crate) fn cos(x: f64) -> f32 {
     let x = if x >= 0.0 { x } else { -x };
     sin_table((x * SIN_SCALE + 16384.0 + 0.5) as i64)
 }
 
-/// A `BlockPlaceContext` for one click.
 pub(crate) struct Ctx {
     pub(crate) click: Click,
-    /// `getClickedPos`: where the block goes.
+    /// Where the block goes, which is not always the block clicked.
     pub(crate) pos: Pos,
-    /// Whether the clicked block itself is replaced, as clicking into an empty place does.
+    /// The clicked block itself is replaced, as when clicking into an empty place.
     pub(crate) replace_clicked: bool,
-    /// The item in hand, `""` for an empty hand.
+    /// Empty for an empty hand.
     pub(crate) item: String,
-    /// The way a `DirectionalPlaceContext` goes, which no player makes.
+    /// The direction of a `DirectionalPlaceContext`, which no player makes.
     pub(crate) directional: Option<Dir>,
 }
 
 impl Ctx {
-    /// A `DirectionalPlaceContext` with an empty hand on the top of `pos`, looking down, as a
-    /// landing falling block asks.
+    /// An empty hand on the top of `pos`, looking down, as a landing falling block asks.
     pub(crate) fn directional(pos: Pos) -> Ctx {
         let hit = [pos.x as f64 + 0.5, pos.y as f64, pos.z as f64 + 0.5];
         let click = Click { clicked: pos, face: Dir::Up, hit, look: Dir::Down, pitch: 0.0, sneak: false, supported: false, rot: None };
         Ctx { click, pos, replace_clicked: true, item: String::new(), directional: Some(Dir::Down) }
     }
 
-    /// `getNearestLookingDirection`.
     pub(crate) fn nearest(&self) -> Dir {
         if self.directional.is_some() {
             return Dir::Down;
@@ -142,7 +130,6 @@ impl Ctx {
         self.click.ordered_by_nearest()[0]
     }
 
-    /// `BlockPlaceContext.getNearestLookingDirections`: against a block, its face comes first.
     pub(crate) fn nearest_looking(&self) -> [Dir; 6] {
         use Dir::{Down, East, North, South, Up, West};
         match self.directional {
@@ -167,12 +154,10 @@ impl Ctx {
         d
     }
 
-    /// `getNearestLookingVerticalDirection`: up when the player looks above level.
     pub(crate) fn nearest_vertical(&self) -> Dir {
         if self.click.rotation().1 < 0.0 { Dir::Up } else { Dir::Down }
     }
 
-    /// `getHorizontalDirection`.
     pub(crate) fn horizontal(&self) -> Dir {
         match self.directional {
             Some(d) if d.is_horizontal() => d,
@@ -181,10 +166,9 @@ impl Ctx {
         }
     }
 
-    /// `getRotation`: the player's yaw in degrees.
     pub(crate) fn rotation(&self) -> f32 {
         match self.directional {
-            // `get2DDataValue() * 90`, which is -1 for up and down.
+            // `get2DDataValue() * 90`, where the value is -1 for up and down.
             Some(Dir::South) => 0.0,
             Some(Dir::West) => 90.0,
             Some(Dir::North) => 180.0,
@@ -194,28 +178,25 @@ impl Ctx {
         }
     }
 
-    /// `getClickedFace`.
     pub(crate) fn face(&self) -> Dir {
         self.click.face
     }
 
-    /// `isSecondaryUseActive`.
     pub(crate) fn sneak(&self) -> bool {
         self.click.sneak
     }
 
-    /// `getClickLocation().y - getClickedPos().getY()`: how far up the block the click landed.
+    /// How far up the block the click landed.
     pub(crate) fn hit_y(&self) -> f64 {
         self.click.hit[1] - self.pos.y as f64
     }
 }
 
-/// `RotationSegment.convertToSegment(float)`: sixteen steps of 22.5 degrees.
+/// Sixteen steps of 22.5 degrees.
 pub(crate) fn rotation_segment(degrees: f32) -> u32 {
     ((degrees * (16.0f32 / 360.0f32) + 0.5).floor() as i32 & 15) as u32
 }
 
-/// `RotationSegment.convertToSegment(Direction)`.
 pub(crate) fn direction_segment(d: Dir) -> u32 {
     match d {
         Dir::South => 0,
@@ -237,8 +218,7 @@ fn face_center(pos: Pos, face: Dir, up: f64) -> [f64; 3] {
 }
 
 impl Sim {
-    /// Every click that could put a block at `pos`, in the bench player's order: each neighbour
-    /// face, each height on a side face, each way of looking.
+    /// In the order of the bench player, which decides ties in [`Sim::best_click`].
     pub fn clicks(&self, pos: Pos) -> Vec<Click> {
         let mut out = Vec::new();
         for face in Dir::ALL {
@@ -261,14 +241,13 @@ impl Sim {
         out
     }
 
-    /// Whether right-clicking the block does something, so a person sneaks to place against it.
+    /// A person sneaks to place against such a block.
     pub(crate) fn reacts_to_clicks(&self, s: StateId) -> bool {
         let o = &self.p.info(s).overrides;
         o.iter().any(|m| m == "useWithoutItem" || m == "useItemOn")
     }
 
-    /// The state the item for `block` places with this click, or `None` when the click places
-    /// nothing there.
+    /// `None` if the click places nothing at `pos`.
     pub fn state_for_click(&self, block: u32, pos: Pos, click: &Click) -> Option<StateId> {
         let item_block = self.item_block(block);
         let wall = self.wall_variant(item_block);
@@ -276,8 +255,7 @@ impl Sim {
         (at == pos).then_some(s)
     }
 
-    /// Where and what the item for `block` places with this click: `BlockItem.place` up to
-    /// choosing the state, with `BlockPlaceContext.canPlace` and the item's own context update.
+    /// `BlockItem.place` up to choosing the state.
     fn place_for_click(&self, item_block: u32, wall: Option<(u32, Dir)>, click: &Click) -> Option<(Pos, StateId)> {
         let item = self.p.info(self.p.default_of(item_block)).item.clone();
         // The context asks the clicked block while its own `replaceClicked` is still true.
@@ -293,7 +271,6 @@ impl Sim {
         Some((ctx.pos, s))
     }
 
-    /// `BlockItem.updatePlacementContext`: scaffolding climbs along scaffolding it is placed on.
     fn update_placement_context(&self, item_block: u32, ctx: Ctx) -> Option<Ctx> {
         let base = self.p.default_of(item_block);
         if self.p.kind(base) != Kind::Scaffolding {
@@ -321,7 +298,7 @@ impl Sim {
             let replaced = self.get(at);
             if self.p.kind(replaced) != Kind::Scaffolding {
                 if self.replaceable_by(replaced, &ctx) {
-                    // `BlockPlaceContext.at`: a click on the centre of the face toward `direction`.
+                    // `BlockPlaceContext.at` clicks the centre of the face toward `direction`.
                     let v = direction.vec();
                     let hit = [
                         at.x as f64 + 0.5 + v.x as f64 * 0.5,
@@ -344,8 +321,7 @@ impl Sim {
         None
     }
 
-    /// `BlockItem.getPlacementState`, or `StandingAndWallBlockItem.getPlacementState` for an item
-    /// with a wall form.
+    /// `StandingAndWallBlockItem.getPlacementState` if there is a wall form.
     fn placement_state_for(&self, item_block: u32, wall: Option<(u32, Dir)>, ctx: &Ctx) -> Option<StateId> {
         let pos = ctx.pos;
         let Some((wall, attachment)) = wall else {
@@ -369,7 +345,7 @@ impl Sim {
         None
     }
 
-    /// `StandingAndWallBlockItem.canPlace`, with `HangingSignItem.canPlace`.
+    /// Includes `HangingSignItem.canPlace`.
     fn standing_and_wall_can_place(&self, s: StateId, pos: Pos) -> bool {
         if self.p.info(s).is_a("WallHangingSignBlock") && !self.wall_hanging_sign_can_place(s, pos) {
             return false;
@@ -377,7 +353,7 @@ impl Sim {
         self.can_survive(s, pos)
     }
 
-    /// The block whose item places `block`: a wall torch comes from the torch item.
+    /// The block whose item places `block`, such as a torch for a wall torch.
     pub(crate) fn item_block(&self, block: u32) -> u32 {
         let info = self.p.info(self.p.default_of(block));
         self.p
@@ -388,9 +364,8 @@ impl Sim {
             .unwrap_or(block)
     }
 
-    /// The wall form a standing block's item can also place, and the side the standing form
-    /// attaches to: `StandingAndWallBlockItem`, down for torches, signs, banners, heads and coral
-    /// fans, and up for hanging signs (`HangingSignItem`). The two blocks share the item.
+    /// The wall form that shares the item of a standing block, and the side the standing form
+    /// attaches to.
     fn wall_variant(&self, block: u32) -> Option<(u32, Dir)> {
         let wall = self.p.twins[block as usize]?;
         let info = self.p.info(self.p.default_of(wall));
@@ -398,7 +373,6 @@ impl Sim {
         Some((wall, attachment))
     }
 
-    /// `Block.getStateForPlacement` of each block; `None` when it places nothing.
     pub(crate) fn for_placement(&self, block: u32, ctx: &Ctx) -> Option<StateId> {
         let p = &self.p;
         let base = p.default_of(block);
@@ -509,7 +483,6 @@ impl Sim {
         Some(s)
     }
 
-    /// `DoorBlock.getHinge`: toward the side with fewer solid blocks, else from where the click landed.
     fn door_hinge(&self, ctx: &Ctx) -> &'static str {
         let pos = ctx.pos;
         let d = ctx.horizontal();
@@ -535,8 +508,8 @@ impl Sim {
         if left { "left" } else { "right" }
     }
 
-    /// The bench player's choice: of every click that places something, the one whose result has
-    /// the most of `want`'s properties, then one against a solid block, then one looking level.
+    /// Of every click that places something, takes the one whose result has the most of `want`'s
+    /// properties, then one against a solid block, then one looking level.
     pub fn best_click(&self, pos: Pos, want: &StatePattern) -> Option<(Click, StateId)> {
         let block = self.p.data.block_index(&want.0.name)?;
         let item_block = self.item_block(block);
@@ -544,7 +517,7 @@ impl Sim {
         let mut best: Option<(i32, Click, StateId)> = None;
         for c in self.clicks(pos) {
             let Some((at, s)) = self.place_for_click(item_block, wall, &c) else { continue };
-            // `BlockItem.canPlace` looks for something in the way, as an entity.
+            // `BlockItem.canPlace` also fails if an entity is in the way.
             if at != pos || !self.unobstructed(s, at) {
                 continue;
             }
@@ -558,14 +531,13 @@ impl Sim {
         best.map(|(_, c, s)| (c, s))
     }
 
-    /// A player holding the item for `block` right-clicks as `click` says: the block goes where
-    /// the click puts it, then its `setPlacedBy` runs, as `BlockItem.place`. Returns where it went
-    /// and the state there, or `None` when the click places nothing.
+    /// `BlockItem.place` by a player, including `setPlacedBy`. Returns where the block went and its
+    /// state.
     pub fn place_click(&mut self, block: u32, click: &Click) -> Option<(Pos, StateId)> {
         self.place_held_click(block, click, None)
     }
 
-    /// The same placement with the stack for a block whose saved contents depend on the item.
+    /// `held` is for a block whose saved contents depend on the item.
     pub(crate) fn place_held_click(&mut self, block: u32, click: &Click, held: Option<&Stack>) -> Option<(Pos, StateId)> {
         let item_block = self.item_block(block);
         let wall = self.wall_variant(item_block);
@@ -578,8 +550,8 @@ impl Sim {
         Some((at, self.place_state(item_block, at, s, held)?))
     }
 
-    /// `BlockItem.place` with a `DirectionalPlaceContext`: no player puts the block of `held` at `pos`,
-    /// going toward `direction`, as if against the face `clicked`. Returns whether it is there.
+    /// `BlockItem.place` with a `DirectionalPlaceContext`, as if against the face `clicked`.
+    /// Returns whether the block is there.
     pub(crate) fn place_directional(&mut self, block: u32, pos: Pos, direction: Dir, clicked: Dir, held: &Stack) -> bool {
         let item_block = self.item_block(block);
         let wall = self.wall_variant(item_block);
@@ -603,8 +575,6 @@ mod tests {
     use super::{cos, sin};
     use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
-    /// `Mth.sin` and `Mth.cos` take the nearest of the 65536 entries, and a negative angle mirrors
-    /// the positive one.
     #[test]
     fn a_sine_is_the_nearest_entry_of_the_table() {
         let step = TAU / 65536.0;

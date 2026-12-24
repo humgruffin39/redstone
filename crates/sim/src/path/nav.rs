@@ -1,8 +1,3 @@
-//! `PathNavigation` and its `GroundPathNavigation`, `WallClimberNavigation`,
-//! `WaterBoundPathNavigation`, `AmphibiousPathNavigation` and `FlyingPathNavigation`: making paths
-//! for a mob, following them node by node and noticing when it is stuck. The mob keeps one as
-//! its `navigation` and applies the [`Wanted`] position its move control is given.
-
 use super::blocks::{View, floor_level, mob_boxes, top_face_full};
 use super::eval::{EvaluatorKind, NodeEvaluator};
 use super::finder::PathFinder;
@@ -15,22 +10,15 @@ use crate::random::LegacyRandom;
 use rdk_core::Pos;
 use rdk_core::data::flags;
 
-/// Which navigation class the mob made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NavKind {
-    /// `GroundPathNavigation`.
     Ground,
-    /// `WallClimberNavigation`, a ground navigation for spiders.
     WallClimber,
-    /// `WaterBoundPathNavigation`; `allow_breaching` is true for dolphins.
     WaterBound { allow_breaching: bool },
-    /// `AmphibiousPathNavigation`.
     Amphibious,
-    /// `FlyingPathNavigation`.
     Flying,
 }
 
-/// `MoveControl.setWantedPosition`: where the navigation sends the mob, and how fast.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Wanted {
     pub x: f64,
@@ -39,13 +27,12 @@ pub struct Wanted {
     pub speed: f64,
 }
 
-/// A mob's `PathNavigation`: its path finder, the path it follows and its stuck timers.
 #[derive(Clone, Debug)]
 pub struct Navigation {
     pub kind: NavKind,
     pub finder: PathFinder,
     path: Option<Path>,
-    /// The path the `PATH` memory still holds when it is not the one being followed.
+    /// The path that the `PATH` memory still holds, if it is not the one being followed.
     held: Option<Path>,
     speed_modifier: f64,
     tick: i32,
@@ -63,14 +50,13 @@ pub struct Navigation {
     max_visited_nodes_multiplier: f32,
     is_stuck: bool,
     required_path_length: f32,
-    /// `GroundPathNavigation.avoidSun` and `canPathToTargetsBelowSurface`.
     pub avoid_sun: bool,
     pub can_path_to_targets_below_surface: bool,
-    /// `WallClimberNavigation.pathToPosition`.
+    /// Where a wall climber heads when it has no path.
     pub path_to_position: Option<Pos>,
-    /// `HappyGhast.BabyFlyingPathNavigation.canMoveDirectly`: a flight straight through fluids.
+    /// `HappyGhast.BabyFlyingPathNavigation.canMoveDirectly` lets fluids pass.
     pub flies_through_fluids: bool,
-    /// A bee's `FlyingPathNavigation.isStableDestination`: anything but air below.
+    /// Any block below but air makes a destination stable, as for a bee.
     pub stable_over_non_air: bool,
 }
 
@@ -82,20 +68,16 @@ fn len_sqr(v: [f64; 3]) -> f64 {
     v[0] * v[0] + v[1] * v[1] + v[2] * v[2]
 }
 
-/// `Vec3.normalize`.
 fn normalize(v: [f64; 3]) -> [f64; 3] {
     let d = len_sqr(v).sqrt();
     if d < 1.0e-5f32 as f64 { [0.0; 3] } else { [v[0] / d, v[1] / d, v[2] / d] }
 }
 
-/// `Vec3.atBottomCenterOf`.
 fn bottom_center(p: Pos) -> [f64; 3] {
     [p.x as f64 + 0.5, p.y as f64, p.z as f64 + 0.5]
 }
 
 impl Navigation {
-    /// The navigation the mob's `createNavigation` makes, with a path finder that may visit
-    /// `FOLLOW_RANGE` base value times 16 nodes.
     pub fn new(kind: NavKind, mob: &PathMob) -> Navigation {
         let mut evaluator = NodeEvaluator::new(match kind {
             NavKind::Ground | NavKind::WallClimber => EvaluatorKind::Walk,
@@ -139,18 +121,15 @@ impl Navigation {
         matches!(self.kind, NavKind::Ground | NavKind::WallClimber)
     }
 
-    /// `updatePathfinderMaxVisitedNodes`.
     pub fn update_pathfinder_max_visited_nodes(&mut self, mob: &PathMob) {
         self.finder.max_visited_nodes = (self.max_path_length(mob) * 16.0).floor() as i32;
     }
 
-    /// `setRequiredPathLength`.
     pub fn set_required_path_length(&mut self, mob: &PathMob, length: f32) {
         self.required_path_length = length;
         self.update_pathfinder_max_visited_nodes(mob);
     }
 
-    /// `getMaxPathLength`: the follow range, or the length asked for if longer.
     fn max_path_length(&self, mob: &PathMob) -> f32 {
         (mob.follow_range as f32).max(self.required_path_length)
     }
@@ -171,7 +150,6 @@ impl Navigation {
         self.speed_modifier = speed;
     }
 
-    /// `recomputePath`: at most once a second, and only when the path can be updated.
     pub fn recompute_path(&mut self, sim: &Sim, mob: &mut PathMob, random: &mut LegacyRandom) {
         let time = sim.time as i64;
         if time - self.time_last_recompute <= 20 || !self.can_update_path(mob) {
@@ -184,7 +162,6 @@ impl Navigation {
         }
     }
 
-    /// `createPath(double, double, double, int)`.
     pub fn create_path_xyz(
         &mut self,
         sim: &Sim,
@@ -196,8 +173,6 @@ impl Navigation {
         self.create_path(sim, mob, random, containing(at[0], at[1], at[2]), reach)
     }
 
-    /// `createPath(BlockPos, int)`: a ground navigation heads for the surface of the column
-    /// unless it may path below it, and a wall climber remembers the block.
     pub fn create_path(
         &mut self,
         sim: &Sim,
@@ -218,7 +193,6 @@ impl Navigation {
         self.create_path_inner(sim, mob, random, &[pos], 8, false, reach, None)
     }
 
-    /// `createPath(BlockPos, int, int)`: with its own longest path.
     pub fn create_path_limited(
         &mut self,
         sim: &Sim,
@@ -231,8 +205,7 @@ impl Navigation {
         self.create_path_inner(sim, mob, random, &[pos], 8, false, reach, Some(max_path_length as f32))
     }
 
-    /// `createPath(Set<BlockPos>, int)`: the nearest of several blocks, in the set's iteration
-    /// order.
+    /// `targets` is in the iteration order of the game's set.
     pub fn create_path_to_any(
         &mut self,
         sim: &Sim,
@@ -244,8 +217,7 @@ impl Navigation {
         self.create_path_inner(sim, mob, random, targets, 8, false, reach, None)
     }
 
-    /// `createPath(Entity, int)` for an entity standing in block `target`: ground and flying
-    /// navigations treat it as the block; others search further, from the block above the mob.
+    /// `target` is the block that the entity stands in.
     pub fn create_path_to_entity(
         &mut self,
         sim: &Sim,
@@ -262,8 +234,6 @@ impl Navigation {
         }
     }
 
-    /// `PathNavigation.createPath(Set, int, boolean, int, float)`: keeps the path being followed
-    /// if it heads for one of the targets, else searches the region around the mob.
     #[allow(clippy::too_many_arguments)]
     fn create_path_inner(
         &mut self,
@@ -300,7 +270,6 @@ impl Navigation {
         path
     }
 
-    /// `moveTo(double, double, double, int, double)`.
     #[allow(clippy::too_many_arguments)]
     pub fn move_to(
         &mut self,
@@ -315,8 +284,6 @@ impl Navigation {
         self.move_to_path(sim, mob, path, speed)
     }
 
-    /// `moveTo(Entity, double)`: within one block; a wall climber with no path still heads
-    /// straight for the block.
     pub fn move_to_entity(
         &mut self,
         sim: &Sim,
@@ -338,7 +305,6 @@ impl Navigation {
         }
     }
 
-    /// `moveTo(Entity, int, double)`.
     #[allow(clippy::too_many_arguments)]
     pub fn move_to_entity_within(
         &mut self,
@@ -353,8 +319,6 @@ impl Navigation {
         path.is_some() && self.move_to_path(sim, mob, path, speed)
     }
 
-    /// `moveTo(Path, double)`: takes the path unless it is the one being followed, trims it, and
-    /// for another path starts the stuck check from here.
     pub fn move_to_path(&mut self, sim: &Sim, mob: &PathMob, path: Option<Path>, speed: f64) -> bool {
         let Some(p) = path else {
             self.replace_path(None);
@@ -378,13 +342,11 @@ impl Navigation {
         true
     }
 
-    /// `resetStuckCheck`.
     fn reset_stuck_check(&mut self, sim: &Sim, mob: &PathMob) {
         self.last_stuck_check = self.tick;
         self.last_stuck_check_pos = self.temp_mob_pos(sim, mob);
     }
 
-    /// `advancePath`: the next node, and the stuck check starts over.
     fn advance_path(&mut self, sim: &Sim, mob: &PathMob) {
         if let Some(path) = &mut self.path {
             path.advance();
@@ -396,13 +358,13 @@ impl Navigation {
         self.path.as_ref()
     }
 
-    /// The path the `PATH` memory holds, which stays the old one after the navigation takes
+    /// The path that the `PATH` memory holds. It stays the old one after the navigation takes
     /// another, until `MoveToTargetSink` sets the memory again.
     pub(crate) fn memory_path(&self) -> Option<&Path> {
         self.held.as_ref().or(self.path.as_ref())
     }
 
-    /// Sets what the `PATH` memory holds: `path`, or with none the path being followed.
+    /// With `None`, the `PATH` memory holds the path being followed.
     pub fn hold_path(&mut self, path: Option<Path>) {
         self.held = path;
     }
@@ -414,10 +376,8 @@ impl Navigation {
         }
     }
 
-    /// `tick`: follows the path a step and says where the move control should head.
     pub fn tick(&mut self, sim: &Sim, mob: &mut PathMob, random: &mut LegacyRandom) -> Option<Wanted> {
         if self.kind == NavKind::WallClimber && self.is_done() {
-            // `WallClimberNavigation.tick` with no path: straight at the block until close.
             let p = self.path_to_position?;
             let width = mob.width as f64;
             let near = closer_to_center_than(p, mob.pos, width)
@@ -443,7 +403,8 @@ impl Navigation {
         {
             let pos = path.next_entity_pos(mob.width);
             if self.kind == NavKind::Flying {
-                // `FlyingPathNavigation.tick` moves the path on without `advancePath`.
+                // `FlyingPathNavigation.tick` does not call `advancePath`, so the stuck check goes
+                // on.
                 let at = mob.block_pos();
                 if at.x == floor(pos[0]) && at.y == floor(pos[1]) && at.z == floor(pos[2]) {
                     self.path.as_mut().expect("the path just read").advance();
@@ -461,8 +422,6 @@ impl Navigation {
         Some(Wanted { x: target[0], y, z: target[2], speed: self.speed_modifier })
     }
 
-    /// `getGroundY`: the floor under the target, or the target itself in the air and for
-    /// swimmers.
     fn ground_y(&self, sim: &Sim, target: [f64; 3]) -> f64 {
         if matches!(self.kind, NavKind::WaterBound { .. } | NavKind::Amphibious) {
             return target[1];
@@ -471,8 +430,6 @@ impl Navigation {
         if sim.p.is_air(sim.get(at.below())) { target[1] } else { floor_level(View::level(sim), at) }
     }
 
-    /// `followThePath`: moves on to the next node once the mob is close to this one, or may
-    /// cut the corner to the one after.
     fn follow_the_path(&mut self, sim: &Sim, mob: &PathMob) {
         let here = self.temp_mob_pos(sim, mob);
         self.max_distance_to_waypoint = if mob.width > 0.75 { mob.width / 2.0 } else { 0.75 - mob.width / 2.0 };
@@ -489,7 +446,6 @@ impl Navigation {
         self.do_stuck_detection(sim, mob, here);
     }
 
-    /// `shouldTargetNextNodeInDirection`.
     fn should_target_next_node(&self, sim: &Sim, mob: &PathMob, here: [f64; 3]) -> bool {
         let path = self.path.as_ref().expect("a path to follow");
         if path.next_node_index() + 1 >= path.node_count() {
@@ -513,8 +469,6 @@ impl Navigation {
         b[0] * a[0] + b[1] * a[1] + b[2] * a[2] < 0.0
     }
 
-    /// `doStuckDetection`: every 100 ticks the mob must have moved a quarter of what its speed
-    /// would take it, and it must reach each node within three times the time its speed allows.
     fn do_stuck_detection(&mut self, sim: &Sim, mob: &PathMob, here: [f64; 3]) {
         if self.tick - self.last_stuck_check > 100 {
             let speed = if mob.speed >= 1.0 { mob.speed } else { mob.speed * mob.speed };
@@ -564,7 +518,6 @@ impl Navigation {
         self.replace_path(None);
     }
 
-    /// `getTempMobPos`: the mob's place as the navigation measures it.
     fn temp_mob_pos(&self, sim: &Sim, mob: &PathMob) -> [f64; 3] {
         match self.kind {
             NavKind::Ground | NavKind::WallClimber => [mob.pos[0], self.surface_y(sim, mob) as f64, mob.pos[2]],
@@ -575,8 +528,6 @@ impl Navigation {
         }
     }
 
-    /// `GroundPathNavigation.getSurfaceY`: the top of the water a floating mob is in, up to 16
-    /// blocks.
     fn surface_y(&self, sim: &Sim, mob: &PathMob) -> i32 {
         if !(mob.in_water && self.can_float()) {
             return floor(mob.pos[1] + 0.5);
@@ -596,7 +547,6 @@ impl Navigation {
         surface
     }
 
-    /// `canUpdatePath`.
     fn can_update_path(&self, mob: &PathMob) -> bool {
         match self.kind {
             NavKind::Ground | NavKind::WallClimber => mob.on_ground || mob.in_liquid() || mob.passenger,
@@ -606,8 +556,6 @@ impl Navigation {
         }
     }
 
-    /// `trimPath`: a path through a cauldron goes over it, and a ground mob that avoids the sun
-    /// stops before the first node under the open sky.
     fn trim_path(&mut self, sim: &Sim, mob: &PathMob) {
         let sun = self.ground() && self.avoid_sun;
         let Some(path) = &mut self.path else { return };
@@ -639,7 +587,6 @@ impl Navigation {
         }
     }
 
-    /// `canMoveDirectly`: whether nothing stands between the two points (never for walkers).
     fn can_move_directly(&self, sim: &Sim, mob: &PathMob, from: [f64; 3], to: [f64; 3]) -> bool {
         match self.kind {
             NavKind::Ground | NavKind::WallClimber => false,
@@ -649,16 +596,14 @@ impl Navigation {
         }
     }
 
-    /// `canCutCorner`.
     pub fn can_cut_corner(&self, t: PathType) -> bool {
-        // `FrogPathNavigation.canCutCorner`: not by water's edge.
+        // `FrogPathNavigation.canCutCorner`.
         if matches!(self.finder.evaluator.kind, EvaluatorKind::Amphibious { frog: true, .. }) && t == PathType::WaterBorder {
             return false;
         }
         t != PathType::FireInNeighbor && t != PathType::DamagingInNeighbor && t != PathType::WalkableDoor
     }
 
-    /// `isStableDestination`: whether a mob may end a random walk at `pos`.
     pub fn is_stable_destination(&self, sim: &Sim, mob: &PathMob, pos: Pos) -> bool {
         if mob.stable_in_lava && sim.id_is(sim.get(pos), "minecraft:lava") {
             return true;
@@ -676,7 +621,6 @@ impl Navigation {
         }
     }
 
-    /// `setCanFloat`, which swimming navigations ignore.
     pub fn set_can_float(&mut self, can_float: bool) {
         if !matches!(self.kind, NavKind::WaterBound { .. } | NavKind::Amphibious) {
             self.finder.evaluator.can_float = can_float;
@@ -691,13 +635,10 @@ impl Navigation {
         self.finder.evaluator.can_open_doors = can_open_doors;
     }
 
-    /// `GroundPathNavigation.setCanWalkOverFences`.
     pub fn set_can_walk_over_fences(&mut self, can_walk_over_fences: bool) {
         self.finder.evaluator.can_walk_over_fences = can_walk_over_fences;
     }
 
-    /// `shouldRecomputePath`: whether a block changing at `pos` is near enough the rest of the
-    /// path to search again (`ServerLevel.sendBlockUpdated` asks when a collision shape changes).
     pub fn should_recompute_path(&self, mob: &PathMob, pos: Pos) -> bool {
         if self.has_delayed_recomputation {
             return false;
@@ -713,7 +654,6 @@ impl Navigation {
         self.max_distance_to_waypoint
     }
 
-    /// `getMaxVerticalDistanceToWaypoint`.
     pub fn max_vertical_distance_to_waypoint(&self) -> f32 {
         if matches!(self.kind, NavKind::WaterBound { .. }) { 0.5 } else { 1.0 }
     }
@@ -722,14 +662,12 @@ impl Navigation {
         self.is_stuck
     }
 
-    /// `canNavigateGround`.
     pub fn can_navigate_ground(&self) -> bool {
         matches!(self.kind, NavKind::Ground | NavKind::WallClimber | NavKind::Amphibious)
     }
 }
 
-/// `PathNavigation.isClearForMovementBetween`: whether a ray from `from` to half the mob's
-/// height above `to` meets no block the mob collides with, nor, with `fluids`, any fluid.
+/// The ray ends half the mob's height above `to`. With `fluids`, any fluid blocks it too.
 fn clear_between(sim: &Sim, mob: &PathMob, from: [f64; 3], to: [f64; 3], fluids: bool) -> bool {
     let to = [to[0], to[1] + mob.height as f64 * 0.5, to[2]];
     let view = View::level(sim);
@@ -745,8 +683,6 @@ fn clear_between(sim: &Sim, mob: &PathMob, from: [f64; 3], to: [f64; 3], fluids:
     hit.is_none()
 }
 
-/// `GroundPathNavigation.findSurfacePosition`: the first air above the ground in the column,
-/// up from a solid block or down through air.
 fn find_surface_position(sim: &Sim, mut pos: Pos) -> Pos {
     let air = |p: Pos| sim.p.is_air(sim.get(p));
     let solid = |p: Pos| sim.p.has_flag(sim.get(p), flags::SOLID);

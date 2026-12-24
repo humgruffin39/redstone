@@ -1,6 +1,5 @@
-//! What each type of mob adds to its saved data (`addAdditionalSaveData` and
-//! `readAdditionalSaveData`), beyond `Mob`, `AgeableMob` and what `saved.rs` and `load.rs` write
-//! out themselves, and the keys the game saves that the simulator cannot write.
+//! `addAdditionalSaveData` and `readAdditionalSaveData` of each type of mob, beyond `Mob`,
+//! `AgeableMob` and what `saved.rs` and `load.rs` write out themselves.
 
 use crate::Sim;
 use crate::load::{Input, Map};
@@ -35,11 +34,11 @@ kind!(float, f32, |v| Some(rdk_core::nbt::float(*v)), |i, k, or| i.float_or(k, o
 // `storeNullable` with `BlockPos.CODEC`.
 kind!(pos, Option<Pos>, |v| v.map(block_pos), |i, k, or| i.block_pos(k).or(or));
 
-/// The fields that are saved and loaded as they are: by the state that holds them and the class
-/// that saves them, the key, the type, the field and what loading leaves without the key.
+/// The fields that are saved and loaded as they are. The expression is what loading leaves without
+/// the key.
 macro_rules! plain {
     ($($ext:ident $class:literal { $($key:literal $kind:ident $($field:ident).+ = $or:expr;)* })*) => {
-        /// The classes of the table, to check against the game data's.
+        /// To check against the classes of the game data.
         #[cfg(test)]
         const PLAIN: &[&str] = &[$($class),*];
 
@@ -147,8 +146,7 @@ plain! {
     }
 }
 
-/// Keys the game saves for an entity of a class that the simulator does not write: always, or
-/// when the entity has what they hold.
+/// Keys that the game saves for a class, always or at times, and the simulator does not write.
 const NOT_WRITTEN: &[(&str, &[&str])] = &[
     ("Mannequin", &["profile", "hidden_layers", "main_hand", "pose", "description", "hide_description"]),
     ("ArmorStand", &["Pose"]),
@@ -173,7 +171,6 @@ const NOT_WRITTEN: &[(&str, &[&str])] = &[
     ]),
 ];
 
-/// An id with its namespace, which some of the variants are kept without.
 fn id(name: &str) -> Nbt {
     Nbt::String(if name.contains(':') { name.to_string() } else { format!("minecraft:{name}") })
 }
@@ -183,7 +180,6 @@ fn full(name: &str) -> String {
     if name.contains(':') { name.to_string() } else { format!("minecraft:{name}") }
 }
 
-/// `ArmadilloState.getSerializedName`, in the order of the enum.
 const ARMADILLO_STATES: [(ArmadilloState, &str); 4] = [
     (ArmadilloState::Idle, "idle"),
     (ArmadilloState::Rolling, "rolling"),
@@ -191,7 +187,6 @@ const ARMADILLO_STATES: [(ArmadilloState, &str); 4] = [
     (ArmadilloState::Unrolling, "unrolling"),
 ];
 
-/// The `wolf_variant` registry.
 const WOLF_VARIANTS: &[&str] = &[
     "minecraft:ashen", "minecraft:black", "minecraft:chestnut", "minecraft:pale", "minecraft:rusty",
     "minecraft:snowy", "minecraft:spotted", "minecraft:striped", "minecraft:woods",
@@ -210,7 +205,6 @@ fn stew_effects(v: &Nbt) -> Option<Vec<(&'static str, i32)>> {
 }
 
 impl ConversionTracker {
-    /// `addAdditionalSaveData`.
     fn saved(&self, affliction: &'static str, conversion: &'static str, afflicted: bool) -> [(&'static str, Nbt); 2] {
         [
             (conversion, Nbt::Int(if self.converting { self.conversion_time } else { -1 })),
@@ -218,7 +212,6 @@ impl ConversionTracker {
         ]
     }
 
-    /// `readAdditionalSaveData`.
     fn read(&mut self, input: &Input, affliction: &str, conversion: &str) {
         self.affliction_time = input.int_or(affliction, 0);
         self.converting = false;
@@ -230,8 +223,8 @@ impl ConversionTracker {
 }
 
 impl Sim {
-    /// The keys the game may save for entity `j` that are missing from its data `m` because the
-    /// simulator does not write them.
+    /// The keys that `m`, the data of entity `j`, lacks only because the simulator does not write
+    /// them.
     pub(crate) fn unsaved_keys(&self, j: usize, m: &Map) -> Vec<&'static str> {
         let of = NOT_WRITTEN.iter().filter(|(class, _)| {
             self.entity_is_class(j, class) || self.is_player(j) && *class == "LivingEntity"
@@ -239,7 +232,7 @@ impl Sim {
         of.flat_map(|(_, keys)| *keys).copied().filter(|k| !m.contains_key(*k)).collect()
     }
 
-    /// `addAdditionalSaveData` of mob `j`'s own type.
+    /// `addAdditionalSaveData` of the type of mob `j`.
     pub(crate) fn saved_mob_type(&self, j: usize) -> Vec<(&'static str, Nbt)> {
         let mut out = Vec::new();
         self.saved_plain(j, &mut out);
@@ -295,7 +288,7 @@ impl Sim {
         if let Some(e) = self.mob_ext::<MooshroomExt>(j) {
             out.push(("Type", Nbt::String(if e.brown { "brown" } else { "red" }.into())));
             if let Some(effects) = &e.stew_effects {
-                // `SuspiciousStewEffects.CODEC`: 160 ticks is the default.
+                // `SuspiciousStewEffects.CODEC` leaves out the default of 160 ticks.
                 let one = |(name, ticks): &(&str, i32)| {
                     let mut m = Map::from([("id".to_string(), id(name))]);
                     if *ticks != 160 {
@@ -371,7 +364,7 @@ impl Sim {
             out.push(("Variant", Nbt::Int(e.variant as i32)));
         }
         if let Some(e) = self.mob_ext::<RabbitExt>(j) {
-            // `Rabbit.Variant.LEGACY_CODEC`: the killer rabbit's id is 99.
+            // `Rabbit.Variant.LEGACY_CODEC`.
             let k = if e.variant == RabbitVariant::Evil { 99 } else { e.variant as i32 };
             out.push(("RabbitType", Nbt::Int(k)));
         }
@@ -382,7 +375,7 @@ impl Sim {
             out.extend(e.home.map(|p| ("home_pos", block_pos(p))));
         }
         if let Some(e) = self.mob_ext::<DragonExt>(j) {
-            // `EnderDragonPhase.getId`, in the order the phases are made.
+            // `EnderDragonPhase.getId` follows the order the phases are made in.
             out.push(("DragonPhase", Nbt::Int(e.phase as i32)));
         }
         if let Some(e) = self.mob_ext::<EndermanExt>(j) {
@@ -409,7 +402,7 @@ impl Sim {
                 Nbt::Compound(Map::from([("uuid".into(), self.saved_uuid(*u)), ("anger".into(), Nbt::Int(*anger))]))
             };
             let suspects: Vec<Nbt> = suspects.chain(&e.by_uuid).map(one).collect();
-            // `lenientOptionalFieldOf`: an empty list is left out.
+            // `lenientOptionalFieldOf` leaves out an empty list.
             let suspects = (!suspects.is_empty()).then(|| ("suspects".to_string(), Nbt::List(suspects)));
             out.push(("anger", Nbt::Compound(suspects.into_iter().collect())));
         }
@@ -460,8 +453,8 @@ impl Sim {
         out
     }
 
-    /// `readAdditionalSaveData` of mob `i`'s own type, where that only sets what it keeps; returns
-    /// the keys read. What is left is noted by the loader.
+    /// `readAdditionalSaveData` of the type of mob `i`. Returns the keys read; the loader notes the
+    /// rest.
     pub(crate) fn read_mob_type(&mut self, i: usize, m: &Map) -> Vec<&'static str> {
         let input = Input(m);
         let mut read = Vec::new();
@@ -510,7 +503,7 @@ impl Sim {
             read.push("weather_state");
         }
         if let Some(e) = self.mob_ext_mut::<ShulkerExt>(i) {
-            // `Direction.LEGACY_ID_CODEC`, down when missing.
+            // `Direction.LEGACY_ID_CODEC`, which is down when the key is missing.
             e.attach = Dir::from_index((input.int_or("AttachFace", 0) as i8 % 6).unsigned_abs() as usize);
             e.color = input.byte_or("Color", 16) as u8;
             read.extend(["AttachFace", "Color"]);
@@ -539,7 +532,7 @@ impl Sim {
             read.push("size");
         }
         if self.entity_is_class(i, "Turtle") {
-            // Its `blockPosition()` without the key: the saved place, before anything moves it.
+            // Without the key it is `blockPosition()`, which here is still the saved place.
             let here = input.numbers::<3>("Pos").unwrap_or([0.0; 3]).map(|v| v.floor() as i32);
             if let Some(e) = self.mob_ext_mut::<TurtleExt>(i) {
                 e.home_pos = input.block_pos("home_pos").unwrap_or(Pos::new(here[0], here[1], here[2]));
@@ -594,8 +587,7 @@ impl Sim {
         read
     }
 
-    /// `VariantUtils.readVariant`: the `variant` of a registry that has it. Game data without the
-    /// registry has `vanilla`'s.
+    /// `VariantUtils.readVariant`. Game data without the registry takes the ids in `vanilla`.
     fn read_variant(&self, input: &Input, registry: &str, vanilla: &[&'static str]) -> Option<&'static str> {
         let name = full(input.text("variant")?);
         match self.p.data.spawn_variants.get(registry) {
@@ -604,14 +596,13 @@ impl Sim {
         }
     }
 
-    /// `ItemBasedSteering` of a pig or a strider: whether it is boosting, for how long, and how
-    /// long the boost is.
+    /// `ItemBasedSteering`: whether it is boosting, for how long so far, and how long the boost is.
     fn boost_state(&self, i: usize) -> Option<(bool, i32, i32)> {
         let pig = self.mob_ext::<PigExt>(i).map(|e| (e.boosting, e.boost_time, e.boost_time_total));
         pig.or_else(|| self.mob_ext::<StriderExt>(i).map(|e| (e.boosting, e.boost_time, e.boost_time_total)))
     }
 
-    /// `ItemBasedSteering.load`: one that is not boosting has no length to boost for.
+    /// `ItemBasedSteering.load`: without a boost there is no length to it.
     fn read_steering(&mut self, i: usize, input: &Input) {
         let empty = Map::new();
         let steering = Input(match input.0.get("item_based_steering") {
@@ -866,7 +857,7 @@ impl Sim {
             }
             read.extend(["Offers", "Gossips", "VillagerData", "VillagerDataFinalized"]);
         } else if self.living(i).id == "minecraft:zombie_villager" {
-            // RANDOM: `initializeZombieVillagerData(this.random)`: `VILLAGER_PROFESSION.getRandom`.
+            // RANDOM: `VILLAGER_PROFESSION.getRandom(this.random)`, only when the data is missing.
             let data = self.villager_data_from_nbt(input, |sim| VillagerData {
                 profession: Profession::ALL[sim.entities[i].random.next_int(15) as usize],
                 ..Default::default()
@@ -910,7 +901,7 @@ mod tests {
         Sim::new(data, rules)
     }
 
-    /// A class misspelt here would silently save nothing.
+    /// A misspelt class would silently save nothing.
     #[test]
     fn every_class_is_one_of_the_games() {
         let sim = sim();
@@ -919,9 +910,8 @@ mod tests {
         }
     }
 
-    /// The key, NBT type and default of each `getXOr` and `putX` of the mobs' `readAdditionalSaveData`
-    /// and `addAdditionalSaveData`, copied from the game's classes: what a mob saves when nothing
-    /// was saved, and another value that it keeps. No default is given where it is drawn or left out.
+    /// The key, the default and another value of each `getXOr` and `putX`, copied from the classes
+    /// of the game. The default is empty where it is drawn or left out.
     #[test]
     fn keys_types_and_defaults_are_the_games() {
         let table: &[(&str, &[(&str, &str, &str)])] = &[
@@ -930,7 +920,7 @@ mod tests {
                 ("current_impulse_context_reset_grace_time", "0", "9"),
                 ("PersistenceRequired", "0b", "1b"), ("LeftHanded", "0b", "1b"), ("NoAI", "", "1b"),
             ]),
-            // But for the types of `CHILDLESS`, below.
+            // The types of `CHILDLESS` are left out.
             ("AgeableMob", &[("Age", "0", "77"), ("ForcedAge", "0", "5"), ("AgeLocked", "0b", "1b")]),
             ("Tadpole", &[("Age", "0", "77"), ("AgeLocked", "0b", "1b")]),
             ("Animal", &[("InLove", "0", "50")]),
@@ -1030,7 +1020,7 @@ mod tests {
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
-    /// `Rabbit.setVariant(EVIL)`: a killer bunny without a name of its own is given one.
+    /// `Rabbit.setVariant(EVIL)` names a killer bunny that has no name.
     #[test]
     fn a_killer_bunny_has_its_name() {
         let mut sim = sim();
@@ -1044,7 +1034,6 @@ mod tests {
         assert_eq!(name("{id:rabbit,RabbitType:1}"), (None, false));
     }
 
-    /// A list codec leaves out what it cannot read and keeps the rest.
     #[test]
     fn a_stew_effect_that_is_none_is_left_out() {
         let mut sim = sim();
@@ -1052,8 +1041,8 @@ mod tests {
         assert_eq!(saved(&sim, i, "stew_effects"), from_snbt(r#"[{id:"minecraft:poison",duration:7}]"#).ok());
     }
 
-    /// `LivingEntity.readAdditionalSaveData` leaves a new sleeper where it was saved; one already
-    /// in the level goes onto its bed (0.5625 + 0.125 up), or gets up when there is none.
+    /// `LivingEntity.readAdditionalSaveData` leaves a new sleeper where it was saved. One already
+    /// in the level goes onto its bed, 0.5625 + 0.125 up, or gets up when there is none.
     #[test]
     fn a_sleeper_goes_to_its_bed_once_it_has_ticked() {
         let mut sim = sim();
@@ -1075,7 +1064,6 @@ mod tests {
         assert!(!sim.is_sleeping(i));
     }
 
-    /// What a mob of each type saves loads back to the same, whatever the values are.
     #[test]
     fn every_mob_saves_what_it_loads() {
         let mut sim = sim();
@@ -1108,7 +1096,7 @@ mod tests {
                  buyB:{id:"minecraft:book",count:1},sell:{id:"minecraft:emerald",count:1},uses:2,maxUses:12,
                  rewardExp:0b,specialPrice:-1,demand:5,priceMultiplier:0.05f,xp:10}]}}"#;
         let Ok(Nbt::Compound(fields)) = from_snbt(fields) else { panic!("bad data") };
-        // What a key holds in one type and not in another.
+        // Values for keys that differ between types.
         let own = |id: &str, k: &str| {
             Some(match (id, k) {
                 ("mooshroom", "Type") => Nbt::String("brown".into()),
@@ -1121,7 +1109,7 @@ mod tests {
                 _ => return None,
             })
         };
-        // Every memory with a codec: a brain keeps those it registers.
+        // Every memory with a codec. A brain keeps only those it registers.
         let memories = r#"{"minecraft:home":{value:{dimension:"minecraft:overworld",pos:[I;4,5,6]}},
             "minecraft:visited_block_positions":{value:[{dimension:"minecraft:overworld",pos:[I;4,5,6]}],ttl:9L},
             "minecraft:unreachable_transport_block_positions":{value:[{dimension:"minecraft:overworld",pos:[I;4,5,6]}]},
@@ -1219,7 +1207,7 @@ mod tests {
         let missed: Vec<&String> = fields.keys().filter(|k| !seen.contains(k.as_str()) && k.as_str() != "LeftHanded").collect();
         assert!(missed.is_empty(), "no type saves {missed:?}");
         let forgotten: Vec<&String> = memories.keys().filter(|k| !remembered.contains(*k)).collect();
-        // `WorkAtPoi` sets it, but no brain has registered it, so `setMemoryInternal` drops it.
+        // `WorkAtPoi` sets it, but no brain registers it, so `setMemoryInternal` drops it.
         assert_eq!(forgotten, ["minecraft:last_worked_at_poi"]);
     }
 
@@ -1232,13 +1220,14 @@ mod tests {
         path(&sim.saved_entity(i), &[key]).cloned()
     }
 
-    /// `ByIdMap`'s ways with an id that is out of range, and the defaults without the key.
+    /// `ByIdMap` for ids out of range, and the defaults without the key.
     #[test]
     fn ids_out_of_range_are_mapped_as_the_game_does() {
         for (tag, key, want) in [
-            // `DyeColor`, `Axolotl.Variant`: `ZERO`, not the nearest; the id is a byte first.
+            // `DyeColor` and `Axolotl.Variant` use `ZERO`, not the nearest. The id is cut to a byte
+            // first.
             ("{id:sheep,Color:16b}", "Color", "0b"),
-            // `EnderDragonPhase.getById`: the first; without the key, `EnderDragon`'s hovering.
+            // `EnderDragonPhase.getById` gives the first. Without the key, the dragon hovers.
             ("{id:ender_dragon,DragonPhase:9}", "DragonPhase", "9"),
             ("{id:ender_dragon,DragonPhase:11}", "DragonPhase", "0"),
             ("{id:ender_dragon}", "DragonPhase", "10"),
@@ -1247,19 +1236,20 @@ mod tests {
             ("{id:wolf,CollarColor:99b}", "CollarColor", "0b"),
             ("{id:wolf}", "CollarColor", "14b"),
             ("{id:axolotl,Variant:5}", "Variant", "0"),
-            // `Parrot.Variant`, `Llama.Variant`: `CLAMP`.
+            // `Parrot.Variant` and `Llama.Variant` use `CLAMP`.
             ("{id:parrot,Variant:9}", "Variant", "4"),
             ("{id:llama,Variant:-2}", "Variant", "0"),
             ("{id:llama,Variant:9}", "Variant", "3"),
             ("{id:llama,Strength:9}", "Strength", "5"),
             ("{id:llama}", "Strength", "1"),
-            // `Rabbit.Variant`: `sparse`, brown.
+            // `Rabbit.Variant` is `sparse`, with brown as the default.
             ("{id:rabbit,RabbitType:6}", "RabbitType", "0"),
-            // `TropicalFish.Pattern`: `sparse`, kob; the dyes are kept or white.
+            // `TropicalFish.Pattern` is `sparse`, with kob as the default; a dye out of range is
+            // white.
             ("{id:tropical_fish,Variant:17171968}", "Variant", "17170432"),
             ("{id:pufferfish,PuffState:7}", "PuffState", "2"),
             ("{id:salmon}", "type", "\"medium\""),
-            // `Direction.from3DDataValue`: the remainder, without its sign.
+            // `Direction.from3DDataValue` takes the remainder without its sign.
             ("{id:shulker,AttachFace:8b}", "AttachFace", "2b"),
             ("{id:shulker,AttachFace:-3b}", "AttachFace", "3b"),
         ] {
@@ -1267,14 +1257,13 @@ mod tests {
             let i = load(&mut sim, tag);
             assert_eq!(saved(&sim, i, key), Some(from_snbt(want).unwrap()), "{tag}");
         }
-        // A variant the registry does not have leaves the one the mob was made with.
+        // A variant that is not in the registry leaves the one the mob was made with.
         let mut sim = sim();
         let i = load(&mut sim, "{id:pig,variant:\"other:warm\",sound_variant:\"minecraft:odd\"}");
         assert_eq!(saved(&sim, i, "variant"), Some(Nbt::String("minecraft:temperate".into())));
         assert_eq!(saved(&sim, i, "sound_variant"), Some(Nbt::String("minecraft:classic".into())));
     }
 
-    /// `ConversionTracker` and `ZombieVillager.startConverting` go on where they were.
     #[test]
     fn conversions_go_on() {
         let mut sim = sim();
@@ -1287,7 +1276,7 @@ mod tests {
         let types = |sim: &Sim| -> Vec<String> {
             sim.entities.iter().filter(|e| e.alive).filter_map(|e| Some(sim.living_by_id(e.uid)?.id.clone())).collect()
         };
-        // `InWaterTime` reaches 600, then the conversion takes 300 more; it ends below 0.
+        // `InWaterTime` reaches 600, then the conversion takes 300 more and ends below 0.
         let tag = from_snbt("{id:zombie,NoGravity:1b,DrownedConversionTime:3,InWaterTime:600}").unwrap();
         sim.load_entity(&tag, Some([0.5, 1.0, 0.5])).unwrap();
         sim.run(3);
@@ -1308,8 +1297,8 @@ mod tests {
         assert_eq!(saved(&sim, v, "Xp"), Some(Nbt::Int(80)));
     }
 
-    /// `VillagerData.CODEC` fills in what is missing, and data at all makes it final; gossip is
-    /// put in as it is; `SimpleContainer.fromItemList` joins stacks.
+    /// `VillagerData.CODEC` fills in what is missing, and any data at all makes it final.
+    /// `SimpleContainer.fromItemList` joins stacks.
     #[test]
     fn villagers_read_their_trade() {
         let mut sim = sim();
@@ -1324,13 +1313,12 @@ mod tests {
         let i = load(&mut sim, &format!("{{id:villager,Inventory:[{bread},{bread}]}}"));
         let want = r#"[{id:"minecraft:bread",count:64},{id:"minecraft:bread",count:16}]"#;
         assert_eq!(saved(&sim, i, "Inventory"), Some(from_snbt(want).unwrap()));
-        // `mergeInt` never sees it: 90 is over the 25 `trading` may reach.
+        // 90 is over the 25 that `trading` may reach, but loading does not go through `mergeInt`.
         let i = load(&mut sim, r#"{id:villager,Gossips:[{Target:[I;9,9,9,9],Type:"trading",Value:90}]}"#);
         let e = sim.villager_ext(i).unwrap().gossips.entries();
         assert_eq!(e[0].2, 90);
     }
 
-    /// A villager remembers its bed, work and bell; a place in another dimension is noted.
     #[test]
     fn a_villager_remembers_its_places() {
         let mut sim = sim();
@@ -1347,7 +1335,7 @@ mod tests {
         assert!(sim.notes().iter().any(|n| n.what.contains("another dimension")));
     }
 
-    /// `Mob.getLootTable`: the table of the tag drops, with its seed, in place of the type's.
+    /// `Mob.getLootTable`.
     #[test]
     fn a_mob_drops_its_own_loot_table() {
         let drops = |tag: &str| -> Vec<String> {
@@ -1367,7 +1355,7 @@ mod tests {
         assert!(drops("{id:cow}").iter().all(|i| i != "minecraft:diamond_block"));
     }
 
-    /// `AngerManagement.tick`, once in 20 ticks: anger at a UUID waits for its entity, falling
+    /// `AngerManagement.tick` runs once in 20 ticks. Anger at a UUID waits for its entity, falling
     /// all the while.
     #[test]
     fn a_warden_stays_angry() {
@@ -1385,7 +1373,7 @@ mod tests {
         assert_eq!(e.highest, 99);
     }
 
-    /// `AngerManagement.codec`: a warden angry at nobody saves no list of suspects.
+    /// `AngerManagement.codec`.
     #[test]
     fn a_calm_warden_saves_no_suspects() {
         let mut sim = sim();
@@ -1395,8 +1383,8 @@ mod tests {
         assert_eq!(path(&saved, &["anger"]), Some(&Nbt::Compound(Map::default())));
     }
 
-    /// `Raider.readAdditionalSaveData`: a raider joins the raid of its `RaidId` in the wave it
-    /// was in, and a patrol leader leads that wave; an id of no raid is not saved again.
+    /// `Raider.readAdditionalSaveData`: a patrol leader leads the wave it was in, and an id of no
+    /// raid is not saved again.
     #[test]
     fn a_raider_goes_on_with_its_raid() {
         let mut sim = sim();
@@ -1413,8 +1401,7 @@ mod tests {
         assert_eq!(saved(&sim, stray, "RaidId"), None);
     }
 
-    /// `VariantUtils.readVariant` and `writeVariant`: every variant the game registers is kept,
-    /// and an unknown one leaves the mob with one of them.
+    /// `VariantUtils.readVariant`: an unknown variant leaves the mob with a registered one.
     #[test]
     fn every_registered_variant_is_kept() {
         let mut sim = sim();
@@ -1437,7 +1424,7 @@ mod tests {
         assert!(kept >= 34, "only {kept} variants");
     }
 
-    /// The setters `readAdditionalSaveData` calls bring their goals and attributes with them.
+    /// The setters that `readAdditionalSaveData` calls bring goals and attributes with them.
     #[test]
     fn loading_sets_the_goals_of_a_state() {
         let mut sim = sim();
@@ -1445,7 +1432,7 @@ mod tests {
             let m = sim.mob(i);
             m.goals.goals.iter().chain(&m.targets.goals).filter(|g| g.goal.name() == name).map(|g| g.priority).collect()
         };
-        // `Fox.setTargetGoals`: fish first for a snow fox.
+        // `Fox.setTargetGoals`: a snow fox goes for fish first.
         let red = load(&mut sim, "{id:fox}");
         assert_eq!(goals(&sim, red, "NearestAttackableTargetGoal"), [4, 4, 6]);
         let snow = load(&mut sim, "{id:fox,Type:snow}");
@@ -1471,8 +1458,7 @@ mod tests {
         assert_eq!(sim.living(wolf).attributes.value("minecraft:max_health"), 30.0);
     }
 
-    /// An `EntityReference` outlives the entity: a pet stays its absent owner's, and knows the
-    /// owner once it is loaded.
+    /// An `EntityReference` outlives the entity, so the owner is known again once it is loaded.
     #[test]
     fn an_absent_owner_is_kept() {
         let mut sim = sim();
@@ -1488,7 +1474,6 @@ mod tests {
         assert_eq!(saved(&sim, wolf, "Owner"), Some(from_snbt("[I;1,2,3,4]").unwrap()));
     }
 
-    /// The simulator's gaps are told from what the entity does not have.
     #[test]
     fn unwritten_keys_are_named() {
         let mut sim = sim();

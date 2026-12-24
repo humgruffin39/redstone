@@ -1,17 +1,17 @@
-//! The game rules and the difficulty as they stand (`GameRules`, `WorldData.getDifficulty`): what
-//! the game data says until a command changes them.
+//! `GameRules` and `WorldData.getDifficulty`: the values of the game data until a command changes
+//! them.
 
 use crate::Sim;
 use std::collections::BTreeMap;
 
-/// The kinds of `GameRule`, with the value a new world has.
+/// Each kind of `GameRule`, with the value a new world has.
 #[derive(Clone, Copy)]
 pub(crate) enum Rule {
     On(bool),
     Number { usual: i32, min: i32, max: i32 },
 }
 
-/// `GameRules`. Those [`available`] turns down are there only with their experiment on.
+/// `GameRules`. Those that [`available`] turns down exist only with their experiment on.
 pub(crate) const GAME_RULES: &[(&str, Rule)] = &[
     ("advance_time", Rule::On(true)),
     ("advance_weather", Rule::On(true)),
@@ -74,14 +74,13 @@ pub(crate) const GAME_RULES: &[(&str, Rule)] = &[
     ("water_source_conversion", Rule::On(true)),
 ];
 
-/// Whether the world has the rule `id`: `GameRules` leaves out those whose `requiredFeatures` are
-/// not enabled.
+/// `GameRules` leaves out the rules whose `requiredFeatures` are not enabled.
 pub(crate) fn available(sim: &Sim, id: &str) -> bool {
     id != "max_minecart_speed" || sim.rules.minecart_improvements
 }
 
-/// The rules that change the world and that the simulator does not follow. The rest it does, or
-/// they only change what a client shows or a server logs.
+/// Rules that change the world and are not followed. Any other rule is followed, or only changes
+/// what a client shows or a server logs.
 const NOT_FOLLOWED: &[&str] = &["respawn_radius"];
 
 /// What commands changed since the world was made.
@@ -92,12 +91,11 @@ pub(crate) struct Changed {
 }
 
 impl Sim {
-    /// `GameRules.get`, as text; nothing for a rule the game data does not give.
+    /// `None` for a rule that the game data does not give.
     pub(crate) fn game_rule(&self, id: &str) -> Option<&str> {
         self.changed.rules.get(id).map(String::as_str).or_else(|| self.p.data.settings.game_rule(id))
     }
 
-    /// The difficulty's name.
     pub(crate) fn difficulty(&self) -> &str {
         self.changed.difficulty.unwrap_or(&self.p.data.settings.difficulty)
     }
@@ -106,7 +104,8 @@ impl Sim {
         self.changed.difficulty = Some(difficulty);
     }
 
-    /// A rule's value as a command gives it: a rule that is on is 1. [`crate::Rules`] keeps some.
+    /// The value as a command gives it: a rule that is on is 1. [`crate::Rules`] holds some of
+    /// them.
     pub(crate) fn rule_value(&self, id: &str, rule: Rule) -> i32 {
         let r = &self.rules;
         match id {
@@ -126,7 +125,7 @@ impl Sim {
         }
     }
 
-    /// `GameRules.set`; whether the simulator follows the rule.
+    /// Returns whether the simulator follows the rule.
     pub(crate) fn set_game_rule(&mut self, id: &'static str, rule: Rule, value: i32) -> bool {
         let on = value != 0;
         let r = &mut self.rules;

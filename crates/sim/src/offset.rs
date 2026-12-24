@@ -1,13 +1,11 @@
-//! Block offsets, as `BlockBehaviour.OffsetType`: plants, bamboo and pointed dripstone sit moved
-//! within their place by a hash of its column. The game data holds each shape as the block has
-//! it at the origin, offset and all, so a shape elsewhere moves by the difference.
+//! The game data holds each shape with the offset the block has at the origin, so a shape elsewhere
+//! moves by the difference.
 
 use crate::Sim;
 use crate::entity::Aabb;
 use rdk_core::Pos;
 use rdk_core::data::{BlockInfo, StateId};
 
-/// `BlockBehaviour.OffsetType`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Offset {
     None,
@@ -15,7 +13,6 @@ pub enum Offset {
     Xyz,
 }
 
-/// The block's offset type.
 pub(crate) fn offset_type(b: &BlockInfo) -> Offset {
     match b.offset.as_str() {
         "xz" => Offset::Xz,
@@ -24,16 +21,14 @@ pub(crate) fn offset_type(b: &BlockInfo) -> Offset {
     }
 }
 
-/// `BlockBehaviour.getMaxHorizontalOffset`.
 fn max_horizontal_offset(b: &BlockInfo) -> f32 {
     match b.declarer("getMaxHorizontalOffset") {
-        // `SpeleothemBlock.MAX_HORIZONTAL_OFFSET`: `SHAPE_BASE.min(X)`, its base's 2 of 16.
+        // The base of the shape starts 2 pixels from the edge.
         Some("SpeleothemBlock") => 0.125,
         _ => 0.25,
     }
 }
 
-/// `BlockBehaviour.getMaxVerticalOffset`.
 fn max_vertical_offset(b: &BlockInfo) -> f32 {
     match b.declarer("getMaxVerticalOffset") {
         Some("SmallDripleafBlock") => 0.1,
@@ -41,13 +36,12 @@ fn max_vertical_offset(b: &BlockInfo) -> f32 {
     }
 }
 
-/// `Mth.getSeed`, with the game's `int` product for `x`.
+/// `Mth.getSeed` multiplies `x` as an `int`.
 pub(crate) fn seed(x: i32, y: i32, z: i32) -> i64 {
     let seed = (x.wrapping_mul(3129871) as i64) ^ (z as i64).wrapping_mul(116129781) ^ y as i64;
     seed.wrapping_mul(seed).wrapping_mul(42317861).wrapping_add(seed.wrapping_mul(11)) >> 16
 }
 
-/// The offset function of `Properties.offsetType`, for a block of the given largest offsets.
 pub(crate) fn offset(kind: Offset, max_h: f32, max_v: f32, pos: Pos) -> [f64; 3] {
     if kind == Offset::None {
         return [0.0; 3];
@@ -60,13 +54,11 @@ pub(crate) fn offset(kind: Offset, max_h: f32, max_v: f32, pos: Pos) -> [f64; 3]
 }
 
 impl Sim {
-    /// `BlockState.getOffset`.
     pub(crate) fn block_offset(&self, s: StateId, pos: Pos) -> [f64; 3] {
         let b = self.p.info(s);
         offset(self.p.offset(s), max_horizontal_offset(b), max_vertical_offset(b), pos)
     }
 
-    /// Boxes of a shape the data holds, moved to where the block sits at `pos`.
     pub(crate) fn offset_boxes(&self, s: StateId, pos: Pos, mut boxes: Vec<Aabb>) -> Vec<Aabb> {
         if self.p.offset(s) == Offset::None {
             return boxes;
@@ -88,7 +80,7 @@ mod tests {
     /// A column, its seed, and the offsets of a plain block, a speleothem and small dripleaf.
     type Row = (i32, i32, i64, [f64; 2], [f64; 2], [f64; 3]);
 
-    /// From the game's `Mth.getSeed` and offset functions, copied as they are and run in Java.
+    /// Computed by the game's own functions in Java.
     #[test]
     fn the_offsets_are_the_game_ones() {
         #[rustfmt::skip]

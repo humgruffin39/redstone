@@ -1,5 +1,3 @@
-//! `PathFinder`: the A* search over an evaluator's nodes.
-
 use crate::meter::Work;
 use super::blocks::{Ctx, View};
 use super::eval::{EvaluatorKind, NodeEvaluator, Search};
@@ -9,24 +7,22 @@ use crate::Sim;
 use crate::random::LegacyRandom;
 use rdk_core::Pos;
 
-/// `PathFinder`: an evaluator and how many nodes a search may visit.
 #[derive(Clone, Debug)]
 pub struct PathFinder {
     pub max_visited_nodes: i32,
     pub evaluator: NodeEvaluator,
-    /// `distance(from, to)` is `distanceToXZ`, as a warden's path finder has it.
+    /// Measures steps by `distanceToXZ`, as the path finder of a warden does.
     pub xz_distance: bool,
 }
 
-/// `HashMap.hash`: the high bits folded into the low, which pick the bucket.
+/// `HashMap.hash`.
 fn spread(h: i32) -> u32 {
     let h = h as u32;
     h ^ (h >> 16)
 }
 
-/// The order a `java.util.HashMap` or `HashSet` that starts with a table of `cap` buckets
-/// (`tableSizeFor` of its initial capacity) lists keys of these hashes inserted in this order:
-/// by bucket in the final table, then by insertion.
+/// The order in which a Java `HashMap` that starts with `cap` buckets lists keys of these hashes,
+/// inserted in this order.
 fn hash_order(hashes: &[i32], mut cap: usize) -> Vec<usize> {
     let mut threshold = cap * 3 / 4;
     for size in 1..=hashes.len() {
@@ -40,8 +36,7 @@ fn hash_order(hashes: &[i32], mut cap: usize) -> Vec<usize> {
     order
 }
 
-/// Guava's `Maps.capacity`, then `HashMap.tableSizeFor`: the table a
-/// `Sets.newHashSetWithExpectedSize(n)` starts with.
+/// The size of the table that Guava's `Sets.newHashSetWithExpectedSize(n)` starts with.
 fn expected_size_table(n: usize) -> usize {
     let c = if n < 3 { n + 1 } else { (n as f64 / 0.75).ceil() as usize };
     c.max(1).next_power_of_two()
@@ -52,12 +47,9 @@ impl PathFinder {
         PathFinder { max_visited_nodes, evaluator, xz_distance: false }
     }
 
-    /// `PathFinder.findPath`: the best path from where the mob is to the nearest of `targets`,
-    /// reading the blocks of the `PathNavigationRegion` from `start` to `end`.
-    ///
-    /// `targets` is the target set in the caller's iteration order, which decides between
-    /// targets only when two give paths of the same length. `random` is the mob's own generator,
-    /// which a small flyer that cannot start where it is draws from.
+    /// `targets` is in the caller's iteration order, which matters only between targets with paths
+    /// of the same length. `random` is the mob's own generator, which a small flyer draws from if
+    /// it cannot start where it is.
     #[allow(clippy::too_many_arguments)]
     pub fn find_path(
         &mut self,
@@ -70,8 +62,7 @@ impl PathFinder {
         reach_range: i32,
         max_visited_nodes_multiplier: f32,
     ) -> Option<Path> {
-        // `AmphibiousNodeEvaluator.prepare` and `done`: water is free while searching, and
-        // stays free after.
+        // `AmphibiousNodeEvaluator.done` does not restore the malus of water.
         let amphibious = matches!(self.evaluator.kind, EvaluatorKind::Amphibious { .. });
         let mut old = (0.0, 0.0);
         if amphibious {
@@ -81,7 +72,7 @@ impl PathFinder {
             old.1 = mob.get_malus(PathType::WaterBorder);
             mob.set_malus(PathType::WaterBorder, 4.0);
         }
-        // `Sniffer.onPathfindingStart` from `WalkNodeEvaluator.prepare`, and `onPathfindingDone`.
+        // `Sniffer.onPathfindingStart` and `onPathfindingDone`.
         let sniffer_water = mob.water_free_while_pathing && matches!(self.evaluator.kind, EvaluatorKind::Walk);
         let water_before = mob.get_malus(PathType::Water);
         if sniffer_water {
@@ -104,15 +95,15 @@ impl PathFinder {
     }
 }
 
-/// `PathFinder.findPath` once the evaluator is ready.
 fn run(s: &mut Search, asked: &[Pos], max_path_length: f32, reach_range: i32, max_visited: i32, xz: bool) -> Option<Path> {
     let from = s.get_start()?;
-    // `Collectors.toMap` into a `HashMap` keyed on the targets, which iterates in bucket order.
+    // The game collects the targets into a `HashMap`, which iterates in bucket order.
     let mut made: Vec<Target> = Vec::new();
     for &p in asked {
         let n = s.get_target(p);
         let t = Target::new(&s.nodes[n], p);
-        // Two targets on one node make the game's `toMap` throw; the first is kept.
+        // Two targets on one node make `Collectors.toMap` throw in the game. Here the first is
+        // kept.
         if !made.iter().any(|o| (o.x, o.y, o.z) == (t.x, t.y, t.z)) {
             made.push(t);
         }
@@ -154,7 +145,6 @@ fn run(s: &mut Search, asked: &[Pos], max_path_length: f32, reach_range: i32, ma
         }
         for n in s.get_neighbors(current) {
             let c = s.nodes[current];
-            // `distance(current, neighbor)`.
             let distance = if xz {
                 c.distance_to_xz(s.nodes[n].x, s.nodes[n].z)
             } else {
@@ -196,8 +186,8 @@ fn run(s: &mut Search, asked: &[Pos], max_path_length: f32, reach_range: i32, ma
     };
     let mut best: Option<Path> = None;
     if !reached.is_empty() {
-        // `Sets.newHashSetWithExpectedSize`, filled in the targets' order, iterates in its own
-        // bucket order; `Stream.min` keeps the first of equals.
+        // `Sets.newHashSetWithExpectedSize` iterates in its own bucket order, and `Stream.min`
+        // keeps the first of equals.
         let hashes: Vec<i32> = reached.iter().map(|&i| targets[i].hash()).collect();
         for k in hash_order(&hashes, expected_size_table(targets.len())) {
             let p = reconstruct(&targets[reached[k]], true);
@@ -220,8 +210,6 @@ fn run(s: &mut Search, asked: &[Pos], max_path_length: f32, reach_range: i32, ma
     best
 }
 
-/// `PathFinder.getBestH`: the distance to the nearest target, noting the node as each target's
-/// closest so far.
 fn best_h(s: &Search, n: usize, targets: &mut [Target]) -> f32 {
     let node: Node = s.nodes[n];
     let mut best = f32::MAX;

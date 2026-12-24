@@ -1,7 +1,6 @@
-//! Each block class's own placement: `getStateForPlacement`, `canBeReplaced` and `setPlacedBy`,
-//! chosen by the class whose version the block runs. The redstone blocks the simulator has kinds
-//! for are placed in `placing.rs`; this module takes every other class, walking up the class
-//! list so that a class's `super.getStateForPlacement` reaches its superclass's version.
+//! The redstone blocks that the simulator has kinds for are placed in `placing.rs`; this module
+//! takes every other class. It walks up the class list, so that `super.getStateForPlacement`
+//! reaches the version of the superclass.
 
 use crate::Sim;
 use crate::blocks::{Kind, P};
@@ -12,7 +11,6 @@ use crate::world::Stack;
 use rdk_core::data::{StateId, flags};
 use rdk_core::{Axis, Dir, Pos};
 
-/// The classes whose `getStateForPlacement` this module copies.
 pub(crate) const PLACEMENT_CLASSES: &[&str] = &[
     "AbstractBedBlock",
     "AbstractCrystalClusterBlock",
@@ -106,7 +104,7 @@ pub(crate) const PLACEMENT_CLASSES: &[&str] = &[
     "WaterloggedTransparentBlock",
 ];
 
-/// The faces a vine can have, as `VineBlock.PROPERTY_BY_DIRECTION`.
+/// `VineBlock.PROPERTY_BY_DIRECTION` has no face for down.
 const VINE_FACES: [Dir; 5] = [Dir::Up, Dir::North, Dir::East, Dir::South, Dir::West];
 
 impl Sim {
@@ -138,32 +136,29 @@ impl Sim {
         self.p.data.block_index(id).map(|b| self.p.default_of(b))
     }
 
-    /// `getFluidState(pos).is(Fluids.WATER)`: still water, as a source or a waterlogged block.
+    /// `is(Fluids.WATER)`, which is only still water.
     pub(crate) fn water_source_at(&self, pos: Pos) -> bool {
         self.fluid_at(pos).is_some_and(|f| f.kind == FluidKind::Water && f.source)
     }
 
-    /// `getFluidState(pos).is(FluidTags.WATER)` (`Level.isWaterAt`): any water.
+    /// `is(FluidTags.WATER)`, which is any water.
     pub(crate) fn water_at(&self, pos: Pos) -> bool {
         self.fluid_at(pos).is_some_and(|f| f.kind == FluidKind::Water)
     }
 
-    /// Water of the tag that is also full: `is(FluidTags.WATER) && isFull()`.
+    /// `is(FluidTags.WATER) && isFull()`.
     pub(crate) fn full_water_at(&self, pos: Pos) -> bool {
         self.fluid_at(pos).is_some_and(|f| f.kind == FluidKind::Water && f.amount == 8)
     }
 
-    /// `BlockState.canBeReplaced(BlockPlaceContext)`, by the class whose version the block runs.
     pub(crate) fn replaceable_by(&self, s: StateId, ctx: &Ctx) -> bool {
         let info = self.p.info(s);
         let holds_this = !ctx.item.is_empty() && ctx.item == info.item;
-        // `BlockBehaviour.canBeReplaced`.
         let plain = || self.p.has_flag(s, flags::REPLACEABLE) && (ctx.item.is_empty() || !holds_this);
         match info.declarer("canBeReplaced") {
             Some("CandleBlock") => !ctx.sneak() && holds_this && self.int_of(s, "candles") < 4 || plain(),
             Some("SeaPickleBlock") => !ctx.sneak() && holds_this && self.int_of(s, "pickles") < 4 || plain(),
             Some("TurtleEggBlock") => !ctx.sneak() && holds_this && self.int_of(s, "eggs") < 4 || plain(),
-            // `SegmentableBlock.canBeReplaced`.
             Some("FlowerBedBlock" | "LeafLitterBlock") => {
                 !ctx.sneak() && holds_this && self.segment_amount(s).is_some_and(|(_, n)| n < 4) || plain()
             }
@@ -218,7 +213,6 @@ impl Sim {
         }
     }
 
-    /// `BlockState.canBeReplaced(Fluid)`: what a bucket's fluid can wash away.
     pub(crate) fn can_be_replaced_by_fluid(&self, s: StateId) -> bool {
         match self.p.info(s).declarer("canBeReplaced") {
             Some("EndGatewayBlock" | "EndPortalBlock") => false,
@@ -226,21 +220,17 @@ impl Sim {
         }
     }
 
-    /// The `SegmentableBlock` amount property and its value.
     fn segment_amount(&self, s: StateId) -> Option<(&str, i64)> {
         let info = self.p.info(s);
         let (name, _) = info.props.iter().find(|(n, _)| n.ends_with("_amount"))?;
         Some((name.as_str(), self.int_of(s, name)))
     }
 
-    /// The head block of a growing plant: `kelp` for `kelp_plant`.
     fn plant_head(&self, s: StateId) -> Option<u32> {
         let id = self.p.info(s).id.as_str();
         self.p.data.block_index(id.strip_suffix("_plant").unwrap_or(id))
     }
 
-    /// `getStateForPlacement` of a block the simulator has no kind for: the most specific class's
-    /// version, each `super` call going on up the class list, ending at `Block`'s default state.
     pub(crate) fn class_placement(&self, base: StateId, ctx: &Ctx) -> Option<StateId> {
         self.placement_from(base, ctx, 0)
     }
@@ -281,7 +271,7 @@ impl Sim {
                 }
                 facing(base, f)
             }
-            // Grindstones; levers and buttons have their kinds.
+            // Only grindstones; levers and buttons have their own kinds.
             "FaceAttachedHorizontalDirectionalBlock" => {
                 return ctx.nearest_looking().into_iter().find_map(|d| {
                     let s = if d.axis() == Axis::Y {
@@ -408,7 +398,6 @@ impl Sim {
             "CandleBlock" => {
                 let here = self.get(pos);
                 if self.block(here) == me {
-                    // `cycle`: four candles go round to one.
                     let n = self.int_of(here, "candles") % 4 + 1;
                     return Some(self.set_int(here, "candles", n));
                 }
@@ -435,7 +424,6 @@ impl Sim {
                 }
                 sup()?
             }
-            // `SegmentableBlock.getStateForPlacement`.
             "FlowerBedBlock" | "LeafLitterBlock" => {
                 let here = self.get(pos);
                 let (name, _) = self.segment_amount(base)?;
@@ -453,7 +441,7 @@ impl Sim {
                     .into_iter()
                     .fold(s, |s, d| self.set_bool(s, d.name(), plant(self.get(pos.offset(d)))))
             }
-            // Its tick when no water is beside it is scheduled when it is placed; see `placed_notes`.
+            // `placement_draws` schedules its tick when no water is beside it.
             "CoralBlock" => base,
             "JukeboxBlock" => self.jukebox_playlist_state(base, pos),
             "CreakingHeartBlock" => {
@@ -501,7 +489,7 @@ impl Sim {
             }
             "FarmlandBlock" | "PathBlock" => {
                 if !self.can_survive(base, pos) {
-                    // A path also pushes entities in the way up; see `placed_notes`.
+                    // For a path, the game also pushes up the entities in the way.
                     let field = self.p.info(base).fields.get("baseBlock").and_then(|v| v.as_str());
                     let to = if class == "PathBlock" { None } else { field };
                     self.default_by_id(to.unwrap_or("minecraft:dirt"))?
@@ -522,8 +510,7 @@ impl Sim {
                 if self.block(toward) == head || self.block(toward) == body {
                     self.p.default_of(body)
                 } else if self.p.info(base).is_a("GrowingPlantHeadBlock") {
-                    // `GrowingPlantHeadBlock.getStateForPlacement(random)` draws `AGE` from
-                    // `random.nextInt(25)`; see `placement_draws`.
+                    // `placement_draws` draws the age.
                     self.set_int(base, "age", 0)
                 } else {
                     base
@@ -604,7 +591,6 @@ impl Sim {
         Some(s)
     }
 
-    /// `BellBlock.getStateForPlacement`.
     fn bell_placement(&self, base: StateId, ctx: &Ctx) -> Option<StateId> {
         let face = ctx.face();
         let pos = ctx.pos;
@@ -626,7 +612,6 @@ impl Sim {
         self.can_survive(s, pos).then_some(s)
     }
 
-    /// `CeilingHangingSignBlock.getStateForPlacement`.
     fn ceiling_hanging_sign_placement(&self, base: StateId, ctx: &Ctx) -> StateId {
         let pos = ctx.pos;
         let above = self.get(pos.above());
@@ -660,7 +645,6 @@ impl Sim {
         self.set_bool(s, "waterlogged", self.water_source_at(pos))
     }
 
-    /// `WallHangingSignBlock.canPlace`: something to hang from on one side or the other.
     pub(crate) fn wall_hanging_sign_can_place(&self, s: StateId, pos: Pos) -> bool {
         let f = self.p.dir(s, P::Facing);
         let attach = |at: Pos, face: Dir| {
@@ -674,12 +658,10 @@ impl Sim {
         attach(pos.offset(f.clockwise()), f.counter_clockwise()) || attach(pos.offset(f.counter_clockwise()), f.clockwise())
     }
 
-    /// `DoublePlantBlock.copyWaterloggedFrom`.
     pub(crate) fn copy_waterlogged_from(&self, pos: Pos, s: StateId) -> StateId {
         if self.p.data.get(s, "waterlogged").is_some() { self.set_bool(s, "waterlogged", self.water_at(pos)) } else { s }
     }
 
-    /// `MultifaceBlock.getStateForPlacement(oldState, level, pos, direction)`.
     pub(crate) fn multiface_placement(&self, base: StateId, old: StateId, pos: Pos, d: Dir) -> Option<StateId> {
         let me = self.block(base);
         let supported = self.p.data.get(base, d.name()).is_some();
@@ -697,7 +679,6 @@ impl Sim {
         Some(self.set_bool(s, d.name(), true))
     }
 
-    /// `VineBlock.canSupportAtFace`.
     pub(crate) fn vine_supports_at(&self, vine: u32, pos: Pos, d: Dir) -> bool {
         if d == Dir::Down {
             return false;
@@ -712,8 +693,8 @@ impl Sim {
         self.block(above) == vine && self.prop(above, d.name()) == "true"
     }
 
-    /// `MossyCarpetBlock.createTopperWithSideChance`: the carpet that grows on top, each side kept
-    /// on a coin flip (`random::nextBoolean`) or always (`() -> true`), or none.
+    /// `MossyCarpetBlock.createTopperWithSideChance`. With `flip`, each side is kept on a coin
+    /// flip.
     pub(crate) fn carpet_topper(&mut self, pos: Pos, flip: bool) -> Option<StateId> {
         let above = pos.above();
         let prev = self.get(above);
@@ -742,7 +723,6 @@ impl Sim {
         let carpet = |q: StateId| self.is_id(q, "minecraft:pale_moss_carpet");
         for d in Dir::HORIZONTAL {
             let k = d.name();
-            // `canSupportAtFace`: never up, else what a multiface block could cling to.
             let mut side = if self.multiface_can_attach(d, pos.offset(d)) {
                 if create { "low" } else { self.prop(state, k) }
             } else {
@@ -777,15 +757,15 @@ impl Sim {
         if info.has_tag("minecraft:causes_continuous_geyser_eruptions") && source_if_fluid {
             self.with_prop(state, K, "continuous")
         } else if info.has_tag("minecraft:causes_periodic_geyser_eruptions") && source_if_fluid {
-            // The block entity whose countdown is reset is the one being replaced, never a sulfur's.
+            // The block entity whose countdown is reset is the one being replaced, never that of a
+            // sulfur.
             if self.prop(state, K) == "erupting" { state } else { self.with_prop(state, K, "dormant") }
         } else {
             self.with_prop(state, K, "wet")
         }
     }
 
-    /// `CopperChestBlock.getLeastOxidizedChestOfConnectedBlocks`: a pair of copper chests takes the
-    /// block of the less weathered one, unwaxed when only one of them is waxed.
+    /// `CopperChestBlock.getLeastOxidizedChestOfConnectedBlocks`.
     pub(crate) fn least_oxidized_chest(&self, s: StateId, pos: Pos) -> StateId {
         if self.prop(s, "type") == "single" {
             return s;
@@ -810,27 +790,21 @@ impl Sim {
         self.with_properties_of(least, mine)
     }
 
-    /// What `setPlacedBy` and the item's own placing add after a player puts a block down: the
-    /// other half of beds, double plants and small dripleaf, a crafter's tick, and notes for what
-    /// the simulator leaves out.
     pub(crate) fn set_placed_by(&mut self, pos: Pos, placed: StateId, held: Option<&Stack>) {
         let info = self.p.info(placed);
         let Some(class) = info.declarer("setPlacedBy") else { return };
         match class {
-            // `AbstractBedBlock.setPlacedBy`.
             "AbstractBedBlock" => {
                 let f = self.p.dir(placed, P::Facing);
                 let head = self.with_prop(placed, "part", "head");
                 self.set_block(pos.offset(f), head, flag::ALL);
             }
-            // `DoublePlantBlock.setPlacedBy`.
             "DoublePlantBlock" => {
                 let above = pos.above();
                 let upper = self.with_prop(self.p.default_of(self.block(placed)), "half", "upper");
                 let upper = self.copy_waterlogged_from(above, upper);
                 self.set_block(above, upper, flag::ALL);
             }
-            // `SmallDripleafBlock.setPlacedBy`.
             "SmallDripleafBlock" => {
                 let above = pos.above();
                 let upper = self.with_prop(self.p.default_of(self.block(placed)), "half", "upper");
@@ -838,36 +812,33 @@ impl Sim {
                 let upper = self.copy_waterlogged_from(above, upper);
                 self.set_block(above, upper, flag::ALL);
             }
-            // `CrafterBlock.setPlacedBy`.
             "CrafterBlock" => {
                 if self.p.flag(placed, P::Triggered) {
                     self.schedule(pos, self.block(placed), 4, crate::ticks::priority::NORMAL);
                 }
             }
-            // `MossyCarpetBlock.setPlacedBy`.
             "MossyCarpetBlock" => {
                 if let Some(topper) = self.carpet_topper(pos, true) {
                     self.chance(pos.above(), "a pale moss carpet grew a top layer whose sides are drawn by chance");
                     self.set_block(pos.above(), topper, flag::ALL);
                 }
             }
-            // `CommandBlock.setPlacedBy`: a plain item sets the block's own `automatic` and whether
-            // it tracks its output, then its power.
+            // An item without block entity data gives the block its own `automatic` and output
+            // tracking.
             "CommandBlock" => {
                 let data = held.and_then(|h| crate::loot::component(h, "minecraft:block_entity_data"));
                 self.command_placed(placed, pos, data.is_none());
             }
             "SignBlock" => self.sign_placed(pos, held),
             "StructureBlock" => self.structure_placed(pos),
-            // `JukeboxBlock.setPlacedBy` is in `apply_item_to_placed`, with the record it reads from the item;
-            // `DriedGhastBlock.setPlacedBy` plays a sound; `PitcherCropBlock.setPlacedBy` does nothing.
+            // `apply_item_to_placed` handles the jukebox. A dried ghast only plays a sound, and a
+            // pitcher crop does nothing.
             _ => {}
         }
     }
 
-    /// What `getStateForPlacement` draws from the level's generator, for the state the click chose:
-    /// a plant tip's age, and a dry coral block's check, which is scheduled before the block is
-    /// even placed. Returns the state with its drawn age.
+    /// The draws of `getStateForPlacement`. The check of a dry coral block is scheduled before the
+    /// block is even placed.
     pub(crate) fn placement_draws(&mut self, s: StateId, pos: Pos) -> StateId {
         let info = self.p.info(s);
         match info.declarer("getStateForPlacement") {
@@ -888,7 +859,6 @@ impl Sim {
         }
     }
 
-    /// Notes for what a placement drew from randomness or did that the simulator leaves out.
     pub(crate) fn placed_notes(&mut self, pos: Pos, placed: StateId) {
         let info = self.p.info(placed);
         match info.declarer("getStateForPlacement") {
@@ -901,7 +871,6 @@ impl Sim {
         }
     }
 
-    /// Whether the block's kind has its placement in `placing.rs`.
     fn kind_places(&self, s: StateId) -> bool {
         !matches!(self.p.kind(s), Kind::Plain | Kind::Unmodelled | Kind::Falling | Kind::Carpet | Kind::Liquid)
     }
@@ -915,7 +884,7 @@ fn axis_name(a: Axis) -> &'static str {
     }
 }
 
-/// `Axis.getDirections`: the negative direction, then the positive one.
+/// The negative direction, then the positive one.
 fn axis_dirs(a: Axis) -> (Dir, Dir) {
     match a {
         Axis::X => (Dir::West, Dir::East),

@@ -1,28 +1,24 @@
-//! Which way a neighbour update travels, as `Orientation` and `ExperimentalRedstoneUtils`. Only a
-//! world with the redstone experiment gives its updates one; elsewhere they carry `None`, and
-//! nothing is drawn for them.
+//! Only a world with the redstone experiment gives its updates an orientation. Elsewhere they carry
+//! `None`, and nothing is drawn for them.
 
 use crate::Sim;
 use crate::random::LegacyRandom;
 use rdk_core::{Axis, Dir};
 
-/// `Orientation`. The game keeps all 48 in a table; here each is worked out from its parts.
 #[derive(Clone, Copy, Debug)]
 pub struct Orientation {
     up: Dir,
     front: Dir,
-    /// `SideBias.RIGHT`; left otherwise.
+    /// The side bias, which is left if false.
     right: bool,
-    /// Whether chance still decides `up` and `front`, which the game does not track.
+    /// Whether chance still decides `up` and `front`; the game does not track this.
     up_drawn: bool,
     front_drawn: bool,
 }
 
-/// `Orientation.ORIENTATIONS.length`.
 const COUNT: i32 = 48;
 
 impl Orientation {
-    /// `Orientation.fromIndex`, the inverse of `generateIndex`.
     pub(crate) fn from_index(i: usize) -> Orientation {
         let up = Dir::from_index(i >> 3);
         // `AxisDirection` counts positive first.
@@ -35,13 +31,11 @@ impl Orientation {
         Orientation { up, front, right: i & 1 == 1, up_drawn: false, front_drawn: false }
     }
 
-    /// `Orientation.random`.
     fn random(random: &mut LegacyRandom) -> Orientation {
         let o = Orientation::from_index(random.next_int(COUNT) as usize);
         Orientation { up_drawn: true, front_drawn: true, ..o }
     }
 
-    /// `Orientation.generateIndex`, as the game writes it.
     #[cfg(test)]
     pub(crate) fn index(self) -> usize {
         assert_ne!(self.up.axis(), self.front.axis());
@@ -53,7 +47,6 @@ impl Orientation {
         (((self.up.index() << 2) + (key << 1 | negative)) << 1) + self.right as usize
     }
 
-    /// `withFront`. A front on the axis of `up` turns `up` over with it.
     pub(crate) fn with_front(self, front: Dir) -> Orientation {
         let turned = front.axis() == self.up.axis();
         let up = match front {
@@ -65,7 +58,6 @@ impl Orientation {
         Orientation { up, front, up_drawn, front_drawn: false, ..self }
     }
 
-    /// `withUp`. An `up` on the axis of the front turns the front over with it.
     pub(crate) fn with_up(self, up: Dir) -> Orientation {
         let turned = up.axis() == self.front.axis();
         let front = match up {
@@ -77,22 +69,18 @@ impl Orientation {
         Orientation { up, front, up_drawn: false, front_drawn, ..self }
     }
 
-    /// `withFrontPreserveUp`.
     pub(crate) fn with_front_preserve_up(self, front: Dir) -> Orientation {
         if front.axis() == self.up.axis() { self } else { self.with_front(front) }
     }
 
-    /// `withSideBias(SideBias.LEFT)`.
     pub(crate) fn with_left_bias(self) -> Orientation {
         Orientation { right: false, ..self }
     }
 
-    /// Whether chance decides the front.
     pub(crate) fn front_is_drawn(self) -> bool {
         self.front_drawn
     }
 
-    /// `getSide`: the cross product of the front and `up`, or against it with a left bias.
     fn side(self) -> Dir {
         let (f, u) = (self.front.vec(), self.up.vec());
         let cross = (f.y * u.z - f.z * u.y, f.z * u.x - f.x * u.z, f.x * u.y - f.y * u.x);
@@ -107,32 +95,29 @@ impl Orientation {
         if self.right { right } else { right.opposite() }
     }
 
-    /// `getDirections`: back, front, side, other side, down, up, as this orientation has them.
+    /// Back, front, side, other side, down, up.
     pub(crate) fn directions(self) -> [Dir; 6] {
         let side = self.side();
         [self.front.opposite(), self.front, side, side.opposite(), self.up.opposite(), self.up]
     }
 
-    /// `getHorizontalDirections`: those off the axis of `up`.
+    /// The directions off the axis of `up`, which may be vertical in the world.
     pub(crate) fn horizontal(self) -> [Dir; 4] {
         let [back, front, side, other, _, _] = self.directions();
         [back, front, side, other]
     }
 
-    /// `getVerticalDirections`: those on the axis of `up`.
+    /// The directions on the axis of `up`, which may be horizontal in the world.
     pub(crate) fn vertical(self) -> [Dir; 2] {
         [self.up.opposite(), self.up]
     }
 }
 
 impl Sim {
-    /// `ExperimentalRedstoneUtils.initialOrientation`: `None`, with nothing drawn, unless the
-    /// world has the experiment.
     pub(crate) fn initial_orientation(&mut self, front: Option<Dir>, up: Option<Dir>) -> Option<Orientation> {
         if !self.rules.redstone_experiments {
             return None;
         }
-        // RANDOM: `Orientation.random(level.getRandom())`: `nextInt(48)`.
         let mut o = Orientation::random(&mut self.random).with_left_bias();
         if let Some(up) = up {
             o = o.with_up(up);
@@ -143,8 +128,7 @@ impl Sim {
         Some(o)
     }
 
-    /// `ExperimentalRedstoneWireEvaluator.getInitialOrientation`: upright, with a left bias, and
-    /// drawn when the update brought none.
+    /// `ExperimentalRedstoneWireEvaluator.getInitialOrientation`.
     pub(crate) fn wire_orientation(&mut self, from: Option<Orientation>) -> Orientation {
         let o = from.unwrap_or_else(|| Orientation::random(&mut self.random));
         o.with_up(Dir::Up).with_left_bias()

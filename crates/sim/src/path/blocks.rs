@@ -1,8 +1,3 @@
-//! What blocks are to a mob finding its way: `WalkNodeEvaluator.getPathTypeFromState` and
-//! `getPathTypeStatic`, `BlockBehaviour.isPathfindable` and its overrides, the level's
-//! `PathTypeCache`, the `PathNavigationRegion` a search reads, and the collision shapes the mob
-//! meets.
-
 use super::{PathComputationType, PathMob, PathType};
 use crate::Sim;
 use crate::entity::{Aabb, CollCtx, EPS, cell, intersects};
@@ -10,8 +5,8 @@ use crate::fluids::{Fluid, FluidKind};
 use rdk_core::Pos;
 use rdk_core::data::{StateId, flags};
 
-/// The blocks a search reads: the whole level, or a `PathNavigationRegion` over the chunks
-/// `chunks` (lowest and highest chunk x, then z), outside which every block is void air.
+/// The whole level, or the `PathNavigationRegion` over `chunks` (lowest and highest chunk x, then
+/// z), outside which every block is void air.
 #[derive(Clone, Copy)]
 pub(crate) struct View<'a> {
     pub sim: &'a Sim,
@@ -19,18 +14,14 @@ pub(crate) struct View<'a> {
 }
 
 impl<'a> View<'a> {
-    /// The level itself.
     pub fn level(sim: &'a Sim) -> View<'a> {
         View { sim, chunks: None }
     }
 
-    /// `new PathNavigationRegion(level, start, end)`: the chunks holding `start` to `end`.
     pub fn region(sim: &'a Sim, start: Pos, end: Pos) -> View<'a> {
         View { sim, chunks: Some([start.x >> 4, end.x >> 4, start.z >> 4, end.z >> 4]) }
     }
 
-    /// `getBlockState`: the region gives air above and below the world, and void air (an
-    /// `EmptyLevelChunk`) outside its chunks.
     pub fn get(&self, p: Pos) -> StateId {
         let Some([x0, x1, z0, z1]) = self.chunks else { return self.sim.get(p) };
         if p.y < self.sim.min_y() || p.y > self.sim.max_y() {
@@ -43,13 +34,11 @@ impl<'a> View<'a> {
         self.sim.world.get(p)
     }
 
-    /// `getFluidState`.
     pub fn fluid(&self, p: Pos) -> Option<Fluid> {
         self.sim.fluid(self.get(p))
     }
 }
 
-/// `PathfindingContext`: the blocks, the level's path type cache and where the mob stood.
 #[derive(Clone, Copy)]
 pub(crate) struct Ctx<'a> {
     pub view: View<'a>,
@@ -57,7 +46,6 @@ pub(crate) struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
-    /// `PathfindingContext.getPathTypeFromState`, through the level's cache as on a server.
     pub fn type_from_state(&self, x: i32, y: i32, z: i32) -> PathType {
         let sim = self.view.sim;
         sim.path_types.borrow_mut().get_or_compute(sim, self.view, Pos::new(x, y, z))
@@ -68,15 +56,14 @@ impl Ctx<'_> {
     }
 }
 
-/// `ServerLevel.pathTypesByPosCache`, a `PathTypeCache`: 4096 slots of path types by position,
-/// which `sendBlockUpdated` clears at the block that changed. A slot keeps what it was computed
-/// from, so a block changed without updating clients, or read outside a search's region, stays as
-/// it was found until then.
+/// `ServerLevel.pathTypesByPosCache`. Only `sendBlockUpdated` clears a slot, so a block that is
+/// changed without updating clients, or read outside a search's region, keeps its old type until
+/// then.
 #[derive(Clone)]
 pub struct PathTypeCache {
     positions: Box<[i64; 4096]>,
     types: Box<[Option<PathType>; 4096]>,
-    /// Each state's `getPathTypeFromState`, which depends on the state alone; 0 is not yet known.
+    /// The path type of each state plus 1; 0 is not yet known.
     by_state: Vec<u8>,
 }
 
@@ -86,12 +73,11 @@ impl Default for PathTypeCache {
     }
 }
 
-/// `BlockPos.asLong`.
 pub(crate) fn as_long(p: Pos) -> i64 {
     ((p.x as i64 & 0x3ff_ffff) << 38) | (p.y as i64 & 0xfff) | ((p.z as i64 & 0x3ff_ffff) << 12)
 }
 
-/// `PathTypeCache.index`: fastutil's `HashCommon.mix` of the position, to 4096 slots.
+/// `HashCommon.mix` of fastutil, to 4096 slots.
 fn slot(key: i64) -> usize {
     let mut h = (key as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     h ^= h >> 32;
@@ -100,7 +86,6 @@ fn slot(key: i64) -> usize {
 }
 
 impl PathTypeCache {
-    /// `PathTypeCache.getOrCompute`.
     pub(crate) fn get_or_compute(&mut self, sim: &Sim, view: View, p: Pos) -> PathType {
         let key = as_long(p);
         let i = slot(key);
@@ -115,7 +100,6 @@ impl PathTypeCache {
         t
     }
 
-    /// `PathTypeCache.invalidate`.
     pub(crate) fn invalidate(&mut self, p: Pos) {
         let key = as_long(p);
         let i = slot(key);
@@ -147,8 +131,6 @@ fn is_lava(f: Option<Fluid>) -> bool {
     f.is_some_and(|f| f.kind == FluidKind::Lava)
 }
 
-/// `BlockBehaviour.isPathfindable` with the override the block's class runs, as the game data
-/// names it.
 pub fn is_pathfindable(sim: &Sim, s: StateId, t: PathComputationType) -> bool {
     use PathComputationType::*;
     let info = sim.p.info(s);
@@ -174,8 +156,7 @@ pub fn is_pathfindable(sim: &Sim, s: StateId, t: PathComputationType) -> bool {
         Some("SnowLayerBlock") => {
             t == Land && sim.p.data.get(s, "layers").and_then(|v| v.parse::<i32>().ok()) < Some(5)
         }
-        // `VegetationBlock`: open to flyers where it has no collision (`hasCollision`, which the
-        // state's empty collision shape stands for).
+        // An empty collision shape stands for a false `hasCollision`.
         Some("VegetationBlock") => t == Air && sim.p.has_flag(s, flags::EMPTY_COLLISION) || default(),
         Some(c) if NEVER.contains(&c) => false,
         Some(_) => default(),
@@ -236,7 +217,6 @@ const NEVER: &[&str] = &[
     "PistonHeadBlock",
 ];
 
-/// `NodeEvaluator.isBurningBlock`.
 pub(crate) fn is_burning(sim: &Sim, s: StateId) -> bool {
     let info = sim.p.info(s);
     info.has_tag("minecraft:fire")
@@ -246,8 +226,7 @@ pub(crate) fn is_burning(sim: &Sim, s: StateId) -> bool {
         || info.id == "minecraft:lava_cauldron"
 }
 
-/// The path types with a block tag (`PathType.isForState`), in the order of the enum, which
-/// decides for a block in several.
+/// In the order of [`PathType`], which decides for a block in several tags.
 const TAGGED: &[(&str, PathType)] = &[
     ("minecraft:pathfinding/open", PathType::Open),
     ("minecraft:pathfinding/drop_down", PathType::DropDown),
@@ -260,7 +239,6 @@ const TAGGED: &[(&str, PathType)] = &[
     ("minecraft:pathfinding/damage_cautious", PathType::DamageCautious),
 ];
 
-/// `WalkNodeEvaluator.getPathTypeFromState` for a state.
 fn classify(sim: &Sim, s: StateId) -> PathType {
     let info = sim.p.info(s);
     if let Some((_, t)) = TAGGED.iter().find(|(tag, _)| info.has_tag(tag)) {
@@ -278,7 +256,6 @@ fn classify(sim: &Sim, s: StateId) -> PathType {
         if open() {
             return PathType::DoorOpen;
         }
-        // `DoorBlock.type().canOpenByHand()`.
         let by_hand = info.fields.get("type").and_then(|t| t.get("canOpenByHand")).and_then(|v| v.as_bool());
         return if by_hand.unwrap_or(true) { PathType::DoorWoodClosed } else { PathType::DoorIronClosed };
     }
@@ -291,20 +268,15 @@ fn classify(sim: &Sim, s: StateId) -> PathType {
     if is_water(fluid) { PathType::Water } else { PathType::Open }
 }
 
-/// `WalkNodeEvaluator.getPathTypeFromState(level, pos)`, reading the level directly.
 pub fn path_type_from_state(sim: &Sim, pos: Pos) -> PathType {
     classify(sim, sim.get(pos))
 }
 
-/// `WalkNodeEvaluator.getPathTypeStatic(mob, pos)`: the type a one-block mob gives `pos`, read
-/// from the level through its cache.
 pub fn path_type_static(sim: &Sim, pos: Pos) -> PathType {
     let ctx = Ctx { view: View::level(sim), mob_pos: Pos::ZERO };
     get_path_type_static(&ctx, pos.x, pos.y, pos.z)
 }
 
-/// `WalkNodeEvaluator.getPathTypeStatic(context, pos)`: open air takes its type from what is
-/// below, and walkable ground from the blocks around.
 pub(crate) fn get_path_type_static(ctx: &Ctx, x: i32, y: i32, z: i32) -> PathType {
     let t = ctx.type_from_state(x, y, z);
     if t != PathType::Open || y < ctx.view.sim.min_y() + 1 {
@@ -322,8 +294,6 @@ pub(crate) fn get_path_type_static(ctx: &Ctx, x: i32, y: i32, z: i32) -> PathTyp
     }
 }
 
-/// `WalkNodeEvaluator.checkNeighbourBlocks`: danger in the 3x3x3 around, the column itself left
-/// out, colours walkable ground.
 pub(crate) fn check_neighbour_blocks(ctx: &Ctx, x: i32, y: i32, z: i32, t: PathType) -> PathType {
     for dx in -1..=1 {
         for dy in -1..=1 {
@@ -344,13 +314,11 @@ pub(crate) fn check_neighbour_blocks(ctx: &Ctx, x: i32, y: i32, z: i32, t: PathT
     t
 }
 
-/// `CollisionContext.of(mob)` as far as the simulator's blocks read it.
 pub(crate) fn mob_ctx(mob: &PathMob) -> CollCtx {
     CollCtx { bottom: mob.pos[1], falling_block: false, fall_distance: mob.fall_distance, who: None, walks_on_snow: false, stands_on_lava: mob.stands_on_lava, ignored: [None; 2] }
 }
 
-/// `getCollisionShape(level, pos, CollisionContext.of(mob))`, relative to the block: powder snow
-/// bears the mobs that walk on it, and lava sources a strider.
+/// The boxes are relative to the block.
 pub(crate) fn mob_boxes(view: View, s: StateId, p: Pos, mob: &PathMob) -> Vec<Aabb> {
     let sim = view.sim;
     let ctx = mob_ctx(mob);
@@ -373,8 +341,7 @@ pub(crate) fn mob_boxes(view: View, s: StateId, p: Pos, mob: &PathMob) -> Vec<Aa
     sim.collision_boxes(s, p, &ctx)
 }
 
-/// `!CollisionGetter.noCollision(mob, box)` on the view: the blocks and the world border, as a
-/// region has no entities.
+/// A region has no entities, so only blocks and the world border count.
 pub(crate) fn has_collisions(view: View, mob: &PathMob, b: &Aabb) -> bool {
     if !view.sim.no_border_collision(Some(mob.pos), b) {
         return true;
@@ -396,7 +363,6 @@ pub(crate) fn has_collisions(view: View, mob: &PathMob, b: &Aabb) -> bool {
     false
 }
 
-/// `WalkNodeEvaluator.getFloorLevel(level, pos)`: the top of the collision shape below `pos`.
 pub(crate) fn floor_level(view: View, pos: Pos) -> f64 {
     let below = pos.below();
     let boxes = view.sim.collision_boxes(view.get(below), below, &crate::projectile::empty_ctx());
@@ -404,7 +370,7 @@ pub(crate) fn floor_level(view: View, pos: Pos) -> f64 {
     below.y as f64 + if boxes.is_empty() { 0.0 } else { top }
 }
 
-/// `Block.isFaceFull(shape, Direction.UP)`: whether the boxes reaching the top cover it.
+/// `Block.isFaceFull(shape, Direction.UP)`.
 pub(crate) fn top_face_full(boxes: &[Aabb]) -> bool {
     let top: Vec<&Aabb> = boxes.iter().filter(|b| b[4] >= 1.0 - EPS && b[1] < 1.0).collect();
     let mut xs: Vec<f64> = top.iter().flat_map(|b| [b[0].max(0.0), b[3].min(1.0)]).chain([0.0, 1.0]).collect();

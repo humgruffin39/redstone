@@ -1,7 +1,6 @@
-//! Block entities and entities as the game saves them (`BlockEntity.saveWithFullMetadata`,
-//! `Entity.saveWithoutId`): what a loot condition, a structure block or `/data` reads. A block
-//! entity's tag holds the fields the simulator keeps there; this adds the ones it keeps beside
-//! the tag, and the defaults of a block entity that was never given a tag.
+//! What `BlockEntity.saveWithFullMetadata` and `Entity.saveWithoutId` write. A block entity's tag
+//! holds some of its fields; the ones kept beside the tag, and the defaults of a block entity that
+//! never had a tag, are added here.
 
 use crate::Sim;
 use crate::entity::EntityKind;
@@ -14,7 +13,7 @@ use std::collections::HashMap;
 
 type Map = HashMap<String, Nbt>;
 
-/// A list of doubles, as `Vec3.CODEC` writes a place.
+/// `Vec3.CODEC`.
 pub(crate) fn vec3(v: [f64; 3]) -> Nbt {
     Nbt::List(v.iter().map(|c| rdk_core::nbt::double(*c)).collect())
 }
@@ -28,7 +27,7 @@ pub(crate) fn flag(on: bool) -> Nbt {
     Nbt::Byte(on as i8)
 }
 
-/// What a new block entity of a type saves, beside what its block or the simulator says.
+/// What a new block entity saves, apart from what its block or the simulator gives.
 fn defaults(kind: &str) -> &'static str {
     match kind {
         "sign" | "hanging_sign" => {
@@ -60,7 +59,7 @@ fn defaults(kind: &str) -> &'static str {
     }
 }
 
-/// `ContainerEntity.addChestVehicleSaveData`: the loot table not yet drawn, or the items.
+/// `ContainerEntity.addChestVehicleSaveData`: a loot table not yet drawn stands in for the items.
 pub(crate) fn put_slots(m: &mut Map, inv: &crate::world::Inventory, loot: Option<&(String, i64)>) {
     if let Some((table, seed)) = loot {
         m.insert("LootTable".into(), Nbt::String(table.clone()));
@@ -75,7 +74,6 @@ pub(crate) fn put_slots(m: &mut Map, inv: &crate::world::Inventory, loot: Option
 }
 
 impl Sim {
-    /// The id of the `BlockEntityType` a block's block entity has.
     pub(crate) fn block_entity_type(&self, s: StateId) -> String {
         let info = self.p.info(s);
         let is = |c: &str| info.is_a(c);
@@ -147,7 +145,7 @@ impl Sim {
         Nbt::Compound(data)
     }
 
-    /// `BlockEntity.saveWithoutMetadata` of a block entity in state `s`.
+    /// `BlockEntity.saveWithoutMetadata`.
     pub(crate) fn saved_block_entity_data(&self, be: &BlockEntity, s: StateId) -> Map {
         let id = self.block_entity_type(s);
         let kind = id.trim_start_matches("minecraft:");
@@ -158,7 +156,7 @@ impl Sim {
         if kind == "command_block" {
             m.insert("auto".into(), flag(self.p.info(s).field_bool("automatic").unwrap_or(false)));
         }
-        // A new one takes the mode of its block; loading leaves these without the key.
+        // A new one takes the mode of its block; loading leaves these when the key is missing.
         let mode = match (kind, &be.nbt) {
             ("structure_block", None) => self.p.data.get(s, "mode").map(str::to_uppercase),
             ("test_block", None) => self.p.data.get(s, "mode").map(str::to_string),
@@ -179,7 +177,8 @@ impl Sim {
             });
         }
         if kind == "command_block" {
-            // `BaseCommandBlock.save`: `LastExecution` only while it is updated and is not -1.
+            // `BaseCommandBlock.save` writes `LastExecution` only while it is updated and is not
+            // -1.
             let input = crate::load::Input(&m);
             let last = input.long("LastExecution").filter(|&n| n != -1 && input.flag_or("UpdateLastExecution", true));
             match last {
@@ -256,7 +255,7 @@ impl Sim {
         m
     }
 
-    /// `BlockEntity.saveWithFullMetadata`: the data with the type's id and the place.
+    /// `BlockEntity.saveWithFullMetadata`.
     pub(crate) fn saved_block_entity(&self, be: &BlockEntity, s: StateId, pos: Pos) -> Nbt {
         let mut m = self.saved_block_entity_data(be, s);
         m.insert("id".into(), Nbt::String(self.block_entity_type(s)));
@@ -266,8 +265,7 @@ impl Sim {
         Nbt::Compound(m)
     }
 
-    /// `BlockState.CODEC`: the block's id alone for its default state, otherwise with its
-    /// properties.
+    /// `BlockState.CODEC`: a default state is only the id of the block.
     pub(crate) fn saved_state(&self, s: StateId) -> Nbt {
         let info = self.p.info(s);
         if self.p.data.block_index(&info.id).is_some_and(|b| self.p.default_of(b) == s) {
@@ -281,8 +279,8 @@ impl Sim {
         Nbt::Compound(m)
     }
 
-    /// `Entity.saveWithoutId`: every field but those `unsaved_keys` names. What reads a field out
-    /// of it asks that too, and notes one the simulator does not write.
+    /// `Entity.saveWithoutId`, without the fields that `unsaved_keys` names. Whatever reads a field
+    /// out of it must ask that too.
     pub(crate) fn saved_entity(&self, j: usize) -> Nbt {
         let e = &self.entities[j];
         let mut m = Map::new();
@@ -416,7 +414,7 @@ impl Sim {
                     put("equipment", Nbt::Compound(worn));
                 }
                 if let Some(p) = &l.player {
-                    // `Inventory.save`: the slots of its own, without what is worn.
+                    // `Inventory.save` leaves out what is worn.
                     let held = (0..p.inventory.items.len()).filter_map(|k| Some((k, self.inv_get(j, k)?)));
                     let items = held.map(|(k, st)| crate::cook::stack_nbt(&st, Some(k as i8))).collect();
                     put("Inventory", Nbt::List(items));
@@ -439,7 +437,7 @@ impl Sim {
                         put("home_radius", Nbt::Int(mob.home_radius));
                         put("home_pos", block_pos(mob.home));
                     }
-                    // `DropChances.CODEC`: the slots that are not at 0.085.
+                    // `DropChances.CODEC` leaves out the slots at the default of 0.085.
                     let chances: Map = crate::living::Slot::ALL
                         .iter()
                         .filter(|&&s| mob.drop_chances[s as usize] != 0.085)
@@ -458,7 +456,7 @@ impl Sim {
             }
             EntityKind::Minecart(c) => {
                 c.save(&mut m);
-                // `firstTick`, whatever the key says.
+                // `firstTick`, despite the name of the key.
                 m.insert("HasTicked".into(), flag(self.entities[j].first_tick));
             }
             EntityKind::Boat(b) => {
@@ -510,7 +508,7 @@ impl Sim {
         Nbt::Compound(m)
     }
 
-    /// What `Animal`, `TamableAnimal` and the types the loader reads add to a mob's data.
+    /// `addAdditionalSaveData` of `Animal`, `TamableAnimal` and the types that `load.rs` reads.
     fn saved_mob(&self, j: usize) -> Vec<(&'static str, Nbt)> {
         let mob = self.mob(j);
         let id = self.entity_type_id(j);
@@ -558,7 +556,6 @@ impl Sim {
         out
     }
 
-    /// The UUID entity `uid` is saved with.
     pub(crate) fn saved_uuid(&self, uid: u64) -> Nbt {
         let mut levels = std::iter::once(self).chain(self.other_levels());
         let own = levels.find_map(|s| s.index_of(uid).map(|i| &s.entities[i])).and_then(|e| e.rest.get("UUID").cloned());
@@ -566,7 +563,7 @@ impl Sim {
         own.or_else(met).unwrap_or_else(|| crate::trial_spawner::uuid_nbt(uid))
     }
 
-    /// `addAdditionalSaveData` of the entities without a living body that are not written above.
+    /// `addAdditionalSaveData` of the entities that are not living and not written above.
     fn saved_other(&self, j: usize, m: &mut Map) {
         let e = &self.entities[j];
         let stack = |st: &crate::world::Stack| crate::held::stack_to_nbt(st);
@@ -746,7 +743,7 @@ impl Sim {
     }
 }
 
-/// `MobEffectInstance.CODEC`: what is not its default.
+/// `MobEffectInstance.CODEC` leaves out what is at its default.
 fn saved_effect(e: &crate::living::EffectInstance) -> Nbt {
     let mut m: Map = [("id".to_string(), Nbt::String(e.id.to_string()))].into();
     if e.amplifier != 0 {
@@ -780,8 +777,8 @@ mod tests {
         Sim::new(data.clone(), crate::Rules::detect(&data))
     }
 
-    /// `BrewingStandBlockEntity.serverTick` keeps what the fuel began at, which
-    /// `saveAdditional` writes.
+    /// `BrewingStandBlockEntity.serverTick` keeps what the fuel began at, which `saveAdditional`
+    /// writes.
     #[test]
     fn a_brewing_stand_saves_what_its_fuel_began_at() {
         let mut sim = new_sim();
@@ -808,8 +805,7 @@ mod tests {
         sim.saved_block_entity_data(sim.bes.get(pos).unwrap(), sim.get(pos))
     }
 
-    /// `JigsawBlockEntity.loadAdditional`: `getDefaultJointType` without a joint, or with one
-    /// that is no joint.
+    /// `getDefaultJointType` applies without a joint, or with one that is no joint.
     #[test]
     fn a_jigsaw_without_a_joint_takes_its_blocks() {
         for (side, tag, want) in [
@@ -825,8 +821,8 @@ mod tests {
         }
     }
 
-    /// `tryLoadLootTable`: a container with a loot table does not read its items; a furnace has
-    /// no loot table.
+    /// `tryLoadLootTable`: a container with a loot table does not read its items. A furnace has no
+    /// loot table.
     #[test]
     fn a_loot_table_comes_before_the_items() {
         let items = "Items:[{Slot:0b,id:\"minecraft:stone\",count:1}]";
@@ -845,8 +841,8 @@ mod tests {
         assert!(filled("furnace", format!("{{{items},{table}}}")));
     }
 
-    /// `setDirection` turns a frame and a painting over the saved `Rotation`, and
-    /// `from3DDataValue` and `from2DDataValue` wrap what is out of range.
+    /// `setDirection` overrides the saved `Rotation`, and `from3DDataValue` and `from2DDataValue`
+    /// wrap what is out of range.
     #[test]
     fn hanging_entities_turn_with_their_side() {
         for (tag, key, side, rot) in [
@@ -872,8 +868,8 @@ mod tests {
         }
     }
 
-    /// `TypedEntityData.loadInto` merges into what the new block entity saves, so keys the item
-    /// leaves out keep the block's own, and `CommandBlock.setPlacedBy` leaves them.
+    /// `TypedEntityData.loadInto` merges into what the new block entity saves, so keys missing from
+    /// the item keep the block's own values, which `CommandBlock.setPlacedBy` leaves alone.
     #[test]
     fn an_item_with_data_keeps_the_blocks_own_defaults() {
         let place = |item: &str, data: &str| {
@@ -895,8 +891,7 @@ mod tests {
         assert_eq!((&m["mode"], &m["name"]), (&Nbt::String("LOAD".into()), &Nbt::String("minecraft:a".into())));
     }
 
-    /// `restoreLeashFromSave`: by UUID once the holder is there, or by a knot made on the fence;
-    /// without its holder the entity drops a lead after 100 ticks.
+    /// `restoreLeashFromSave`: an entity without its holder drops a lead after 100 ticks.
     #[test]
     fn a_saved_leash_finds_its_holder() {
         let mut sim = new_sim();

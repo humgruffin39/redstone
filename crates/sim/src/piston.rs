@@ -1,6 +1,3 @@
-//! Pistons. Mirrors `PistonBaseBlock`, `PistonStructureResolver`, `PistonHeadBlock` and
-//! `PistonMovingBlockEntity`.
-
 use crate::blocks::{Kind, P};
 use crate::level::{UPDATE_LIMIT, flag};
 use crate::orientation::Orientation;
@@ -34,7 +31,6 @@ impl Sim {
         self.p.data.state(s).push
     }
 
-    /// `PistonBaseBlock.isPushable`.
     fn is_pushable(&self, s: StateId, pos: Pos, dir: Dir, allow_destroy: bool, connection: Dir) -> bool {
         if pos.y < self.min_y() || pos.y > self.max_y() || !self.in_bounds(pos) || !self.border.contains_block(pos) {
             return false;
@@ -79,7 +75,6 @@ impl Sim {
         Resolver { piston, extending, start, push, piston_dir: dir, to_push: Vec::new(), to_destroy: Vec::new() }
     }
 
-    /// `PistonStructureResolver.resolve`.
     fn resolve(&self, r: &mut Resolver) -> bool {
         r.to_push.clear();
         r.to_destroy.clear();
@@ -105,9 +100,8 @@ impl Sim {
         true
     }
 
-    /// What the piston at `pos` moves when its power changes next, or `None` where that cannot be moved. An
-    /// extended piston that is not sticky moves nothing. Mirrors `PistonBaseBlock.moveBlocks`, which
-    /// takes the head away before it looks.
+    /// What the piston at `pos` moves when its power changes next, or `None` if that cannot be
+    /// moved. Like `PistonBaseBlock.moveBlocks`, this takes the head away before it looks.
     pub fn piston_would_move(&mut self, pos: Pos) -> Option<Vec<Pos>> {
         let s = self.world.get(pos);
         if !self.is_piston(s) {
@@ -213,8 +207,8 @@ impl Sim {
         true
     }
 
-    /// Whether the piston, dispenser or dropper at `pos` stands otherwise than its power asks, as when
-    /// the power changed without a block update reaching it; the next update makes it act.
+    /// Whether the piston, dispenser or dropper at `pos` does not match its power, as when no block
+    /// update reached it. The next update makes it act.
     pub fn out_of_step(&mut self, pos: Pos) -> bool {
         let s = self.world.get(pos);
         if self.is_piston(s) {
@@ -226,7 +220,7 @@ impl Sim {
             && self.p.flag(s, P::Triggered) != (self.has_neighbor_signal(pos) || self.quasi_signal(pos))
     }
 
-    /// `PistonBaseBlock.getNeighborSignal`, including quasi-connectivity from the block above.
+    /// `PistonBaseBlock.getNeighborSignal`, with quasi-connectivity from the block above.
     fn piston_powered(&self, pos: Pos, push: Dir) -> bool {
         if Dir::ALL.iter().any(|&d| d != push && self.has_signal(pos.offset(d), d)) {
             return true;
@@ -241,7 +235,7 @@ impl Sim {
         Dir::ALL.iter().any(|&d| d != Dir::Down && self.has_signal(above.offset(d), d))
     }
 
-    /// Carpet's `QuasiConnectivity.hasQuasiSignal`: power at any of the blocks up to the rule's height above.
+    /// `QuasiConnectivity.hasQuasiSignal` of Carpet, whose rule is how many blocks up to look.
     pub(crate) fn quasi_signal(&self, pos: Pos) -> bool {
         (1..=self.rules.quasi_connectivity as i32)
             .map(|i| pos.offset_n(Dir::Up, i))
@@ -249,12 +243,10 @@ impl Sim {
             .any(|p| self.has_neighbor_signal(p))
     }
 
-    /// `ServerLevel.isHandlingTick`: from the start of a level tick until block events finish.
     fn handling_tick(&self) -> bool {
         matches!(self.phase, Phase::Tick | Phase::BlockTick | Phase::FluidTick | Phase::RandomTick | Phase::BlockEvent)
     }
 
-    /// `PistonBaseBlock.checkIfExtend`.
     pub(crate) fn piston_check(&mut self, s: StateId, pos: Pos) {
         let dir = self.p.dir(s, P::Facing);
         let extend = self.piston_powered(pos, dir);
@@ -292,7 +284,6 @@ impl Sim {
         self.p.with_text(m, P::Type, if sticky { "sticky" } else { "normal" })
     }
 
-    /// `PistonBaseBlock.triggerEvent`.
     pub(crate) fn piston_event(&mut self, s: StateId, pos: Pos, a: i32, b: i32) -> bool {
         let dir = self.p.dir(s, P::Facing);
         let extended_state = self.p.with_flag(s, P::Extended, true);
@@ -310,7 +301,7 @@ impl Sim {
                 return false;
             }
             self.set_block(pos, extended_state, flag::ALL | flag::MOVE_BY_PISTON);
-            // RANDOM: `random.nextFloat() * 0.25F + 0.6F`, the sound's pitch.
+            // The pitch of the sound.
             self.random.next_float();
             self.game_event_at(GameEvent::BlockActivate, pos, Context::state(extended_state));
             return true;
@@ -353,7 +344,7 @@ impl Sim {
         } else {
             self.remove_block(pos.offset(dir), false);
         }
-        // RANDOM: `random.nextFloat() * 0.15F + 0.6F`, the sound's pitch.
+        // The pitch of the sound.
         self.random.next_float();
         self.game_event_at(GameEvent::BlockDeactivate, pos, Context::state(ms));
         true
@@ -368,7 +359,6 @@ impl Sim {
         }
     }
 
-    /// `PistonBaseBlock.moveBlocks`.
     fn move_blocks(&mut self, piston: Pos, dir: Dir, extending: bool, sticky: bool) -> bool {
         let arm = piston.offset(dir);
         if !extending && self.is(self.get(arm), self.p.t.piston_head) {
@@ -385,7 +375,6 @@ impl Sim {
         let push_dir = if extending { dir } else { dir.opposite() };
         for &p in r.to_destroy.iter().rev() {
             let s = self.get(p);
-            // `dropResources`.
             self.drop_at(p, s);
             self.set_block(p, self.air(), flag::CLIENTS | flag::KNOWN_SHAPE);
             self.game_event_at(GameEvent::BlockDestroy, p, Context::state(s));
@@ -462,7 +451,6 @@ impl Sim {
         true
     }
 
-    /// `PistonMovingBlockEntity.finalTick`: lands a moving block at once.
     pub(crate) fn final_tick(&mut self, pos: Pos) {
         let Some(m) = self.bes.moving(pos).cloned() else { return };
         if m.progress_o >= 1.0 {
@@ -477,7 +465,6 @@ impl Sim {
         }
     }
 
-    /// `PistonMovingBlockEntity.tick`.
     pub(crate) fn tick_moving(&mut self, pos: Pos) {
         let time = self.time;
         let Some(Data::Moving(m)) = self.bes.get_mut(pos).map(|b| &mut b.data) else { return };
@@ -508,8 +495,6 @@ impl Sim {
             }
         }
     }
-
-    // Piston heads.
 
     pub(crate) fn head_fits_base(&self, head: StateId, base: StateId) -> bool {
         let sticky = self.p.text(head, P::Type) == "sticky";
@@ -546,7 +531,6 @@ impl Sim {
     }
 }
 
-/// `PistonStructureResolver.reorderListAtCollision`.
 fn reorder_at_collision(list: &mut Vec<Pos>, added: usize, collision: usize) {
     let head = list[..collision].to_vec();
     let last = list[list.len() - added..].to_vec();

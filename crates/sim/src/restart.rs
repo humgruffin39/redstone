@@ -1,16 +1,6 @@
-//! Stopping the server and starting it again: what the world saves and what it forgets.
-//!
-//! Blocks, block entities, entities and scheduled ticks go through what `SerializableChunkData`
-//! and `EntityStorage` write and read. Everything a level or a server only keeps in memory is
-//! gone: block events not yet run, how often a redstone torch flipped, who has a chest open, the
-//! generators. A moving piston goes back to where it began its last tick, since only `progressO`
-//! is saved.
-//!
-//! # What is assumed
-//!
-//! The server saves between two ticks. The players leave and come back at once, and every chunk
-//! loads before the next tick; in the game chunks load on other threads, in an order nobody can
-//! tell, which [`Restart::order`] stands for.
+//! What `SerializableChunkData` and `EntityStorage` save goes through the saved form; what the game
+//! keeps only in memory is lost. The server is taken to save between two ticks, the players to come
+//! back at once, and every chunk to load before the next tick.
 
 use crate::Sim;
 use crate::entity::EntityKind;
@@ -23,38 +13,35 @@ use rdk_core::nbt::Nbt;
 use rdk_core::{Dir, Pos};
 use std::collections::BTreeSet;
 
-/// How a restart goes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Restart {
-    /// The new generators start from it, as [`Sim::seed`]; the world seed stays. With none the
-    /// old ones go on, which the game never does, to see what else a restart changes.
+    /// Seeds the new generators, as [`Sim::seed`] does; the world seed stays. With `None` the old
+    /// generators go on, which never happens in the game, to show what else a restart changes.
     pub seed: Option<u64>,
-    /// The order the chunks load in: 0 by their coordinates, another number a shuffle.
+    /// The order the chunks load in, which in the game depends on threads: 0 is by coordinates, any
+    /// other number a shuffle.
     pub order: u64,
     /// Game ticks the server runs before it loads the chunks.
     pub idle: u64,
 }
 
-/// What a restart lost that would have done something.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Forgotten {
-    /// Block events that had not run: a piston told to move that now does not.
+    /// Block events that had not run.
     pub block_events: Vec<Pos>,
-    /// Moving blocks set back to the start of their last tick.
+    /// Moving blocks set back to the start of their last tick, as only `progressO` is saved.
     pub moving: Vec<Pos>,
     /// Redstone torches whose recent flips no longer count towards burning out.
     pub torches: Vec<Pos>,
 }
 
-/// An entity's saved data, with the players to put on it again: each player and what it rode.
+/// `riders` holds each player to put on it again, with what it rode.
 struct Saved {
     tag: Map,
     riders: Vec<(u64, u64)>,
 }
 
 impl Sim {
-    /// Saves the world, stops the server and starts it again, with every level it has. Entities
-    /// keep their ids.
     pub fn restart(&mut self, how: &Restart) -> Forgotten {
         let mut forgotten = Forgotten::default();
         self.each_level(|s| s.restart_level(how, &mut forgotten));
@@ -82,7 +69,8 @@ impl Sim {
         let blocks: Vec<_> = chunks.iter().map(|&c| self.save_block_entities(c)).collect();
         let (with_players, entities) = self.save_entities(&chunks);
         self.forget_level(how);
-        // `LevelChunkTicks.unpack` numbers a chunk's ticks up to -1; the level counts on from 0.
+        // `LevelChunkTicks.unpack` numbers the ticks of a chunk up to -1, and the level counts on
+        // from 0.
         let base = self.ticks.most_in_a_chunk().max(self.fluid_ticks.most_in_a_chunk()) as i64;
         self.ticks.reload(base, how.idle, &chunks);
         self.fluid_ticks.reload(base, how.idle, &chunks);
@@ -146,7 +134,7 @@ impl Sim {
         }
     }
 
-    /// The chunks that hold anything, in the order they load.
+    /// Only chunks that hold anything.
     fn load_order(&self, order: u64) -> Vec<(i32, i32)> {
         let mut chunks: BTreeSet<(i32, i32)> = self.world.chunks().into_iter().collect();
         chunks.extend(self.entities.iter().map(|e| e.stored_at().0));
@@ -161,8 +149,8 @@ impl Sim {
         chunks
     }
 
-    /// `SerializableChunkData.copyOf`: the block entities of a chunk in the order of a `HashSet`
-    /// of their positions.
+    /// `SerializableChunkData.copyOf` goes through a `HashSet` of the positions, which decides the
+    /// order.
     pub(crate) fn save_block_entities(&self, (x, z): (i32, i32)) -> Vec<(Pos, Nbt)> {
         let mut set = PosSet::new();
         for p in self.bes.in_chunk(x, z) {
@@ -172,15 +160,12 @@ impl Sim {
         set.list().into_iter().filter_map(saved).collect()
     }
 
-    /// `postLoadChunk`, which fills the chunk's map, then `registerAllBlockEntitiesAfterLevelLoad`,
-    /// which starts them ticking in the map's order.
     fn load_block_entities(&mut self, list: Vec<(Pos, Nbt)>) {
         let Some(&(first, _)) = list.first() else { return };
         self.read_block_entities(list);
         self.start_block_entities((first.x >> 4, first.z >> 4));
     }
 
-    /// Reads a chunk's block entities, none of which ticks yet.
     pub(crate) fn read_block_entities(&mut self, list: Vec<(Pos, Nbt)>) {
         let left = self.enter(crate::causes::UNKNOWN);
         for (p, tag) in list {
@@ -205,7 +190,6 @@ impl Sim {
         self.leave(left);
     }
 
-    /// `registerAllBlockEntitiesAfterLevelLoad`.
     pub(crate) fn start_block_entities(&mut self, (x, z): (i32, i32)) {
         for p in self.bes.in_chunk(x, z) {
             // `MovingPistonBlock` makes no block entity by itself, so the data gives it no ticker.
@@ -267,8 +251,8 @@ impl Sim {
         (with_players, rest)
     }
 
-    /// Everything a new `ServerLevel` begins without. Saved data, such as the clock, the border,
-    /// the scoreboard and the loot tables' sequences, stays.
+    /// What a new `ServerLevel` begins without. Saved data stays, such as the clock, the border,
+    /// the scoreboard and the sequences of the loot tables.
     fn forget_level(&mut self, how: &Restart) {
         let seed = how.seed.map(|s| self.level_seed(s));
         if let Some(seed) = seed {

@@ -1,7 +1,3 @@
-//! Sculk sensors, calibrated sculk sensors, shriekers and catalysts: their phases, ticks and
-//! signals. What they hear is in [`vibration`](crate::vibration), and how a catalyst's charges spread
-//! in [`sculk_spread`](crate::sculk_spread).
-
 use crate::Sim;
 use crate::blocks::P;
 use crate::level::flag;
@@ -12,19 +8,16 @@ use crate::world::Data;
 use rdk_core::data::StateId;
 use rdk_core::{Dir, Pos};
 
-/// `SculkSensorBlock.COOLDOWN_TICKS`.
 const COOLDOWN_TICKS: i32 = 10;
-/// `SculkShriekerBlockEntity.SHRIEKING_TICKS`.
 const SHRIEKING_TICKS: i32 = 90;
 
-/// A player a shrieker answers: the one the simulator acts as, or a player entity.
+/// `Hand` is the player that the simulator acts as, and `Entity` a player entity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShriekPlayer {
     Hand,
     Entity(usize),
 }
 
-/// `WardenSpawnTracker`: a player's warnings toward a warden.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WardenSpawnTracker {
     pub ticks_since_last_warning: i32,
@@ -33,7 +26,7 @@ pub struct WardenSpawnTracker {
 }
 
 impl WardenSpawnTracker {
-    /// `tick`: a warning wears off every ten minutes.
+    /// A warning wears off every ten minutes.
     pub fn tick(&mut self) {
         if self.ticks_since_last_warning >= 12000 {
             self.warning_level = (self.warning_level - 1).clamp(0, 4);
@@ -46,7 +39,6 @@ impl WardenSpawnTracker {
         }
     }
 
-    /// `increaseWarningLevel`.
     fn increase_warning_level(&mut self) {
         if self.cooldown_ticks <= 0 {
             self.ticks_since_last_warning = 0;
@@ -65,12 +57,11 @@ impl Sim {
         self.p.data.with(s, "sculk_sensor_phase", phase)
     }
 
-    /// `SculkSensorBlock.canActivate`.
     pub(crate) fn sensor_can_activate(&self, s: StateId) -> bool {
         self.sensor_phase(s) == "inactive"
     }
 
-    /// `getActiveTicks`: 30, or 10 for a calibrated sensor.
+    /// `getActiveTicks`.
     fn sensor_active_ticks(&self, s: StateId) -> i32 {
         if self.p.info(s).is_a("CalibratedSculkSensorBlock") { 10 } else { 30 }
     }
@@ -79,35 +70,35 @@ impl Sim {
         self.p.has(s, P::Waterlogged) && self.p.flag(s, P::Waterlogged)
     }
 
-    /// `SculkSensorBlock.updateNeighbours`: around itself and around the block below.
+    /// `SculkSensorBlock.updateNeighbours`.
     fn sensor_update_neighbours(&mut self, s: StateId, pos: Pos) {
         let b = self.block(s);
         self.update_neighbors_at(pos, b);
         self.update_neighbors_at(pos.below(), b);
     }
 
-    /// `SculkSensorBlock.onPlace`: a sensor placed with power and no tick to end it loses it.
+    /// A sensor placed with power and no tick to end it loses the power.
     pub(crate) fn sensor_on_place(&mut self, s: StateId, pos: Pos, old: StateId) {
         if self.block(s) != self.block(old) && self.p.int(s, P::Power) > 0 && !self.ticks.has(pos, self.block(s)) {
             self.set_block(pos, self.p.with_int(s, P::Power, 0), flag::CLIENTS | flag::KNOWN_SHAPE);
         }
     }
 
-    /// `SculkSensorBlock.affectNeighborsAfterRemoval`.
     pub(crate) fn sensor_after_removal(&mut self, s: StateId, pos: Pos) {
         if self.sensor_phase(s) == "active" {
             self.sensor_update_neighbours(s, pos);
         }
     }
 
-    /// `SculkSensorBlock.tick`: an active sensor cools down, and a cooling one becomes inactive.
+    /// `SculkSensorBlock.tick`.
     pub(crate) fn sensor_tick(&mut self, s: StateId, pos: Pos) {
         match self.sensor_phase(s) {
             "active" => self.sensor_deactivate(s, pos),
             "cooldown" => {
                 self.set_block(pos, self.with_phase(s, "inactive"), flag::ALL);
                 if !self.waterlogged(s) {
-                    // RANDOM: `level.getRandom().nextFloat() * 0.2F + 0.8F`, the sound's pitch.
+                    // RANDOM: `level.getRandom().nextFloat() * 0.2F + 0.8F`, the pitch of the
+                    // sound.
                     self.random.next_float();
                 }
             }
@@ -115,7 +106,6 @@ impl Sim {
         }
     }
 
-    /// `SculkSensorBlock.deactivate`.
     fn sensor_deactivate(&mut self, s: StateId, pos: Pos) {
         let n = self.p.with_int(self.with_phase(s, "cooldown"), P::Power, 0);
         self.set_block(pos, n, flag::ALL);
@@ -138,13 +128,12 @@ impl Sim {
         }
         self.game_event_at(GameEvent::SculkSensorTendrilsClicking, pos, Context::source(source));
         if !self.waterlogged(s) {
-            // RANDOM: `level.getRandom().nextFloat() * 0.2F + 0.8F`, the sound's pitch.
+            // RANDOM: `level.getRandom().nextFloat() * 0.2F + 0.8F`, the pitch of the sound.
             self.random.next_float();
         }
     }
 
-    /// `SculkSensorBlock.stepOn`: an entity on an inactive sensor sets it off without travel or
-    /// occlusion, if the sensor would take a step.
+    /// `SculkSensorBlock.stepOn`: the vibration arrives without travel or occlusion.
     pub(crate) fn sensor_step_on(&mut self, i: usize, s: StateId, pos: Pos) {
         // A warden walks over sensors without setting them off.
         if !self.sensor_can_activate(s) || self.entity_type_id(i) == "minecraft:warden" || self.bes.get(pos).is_none() {
@@ -158,9 +147,7 @@ impl Sim {
         }
     }
 
-    // Shriekers.
-
-    /// `SculkShriekerBlock.tick`: it stops shrieking, then `tryRespond`.
+    /// `SculkShriekerBlock.tick`.
     pub(crate) fn shrieker_tick(&mut self, s: StateId, pos: Pos) {
         if self.p.data.get(s, "shrieking") == Some("true") {
             self.set_block(pos, self.p.data.with(s, "shrieking", "false"), flag::ALL);
@@ -168,15 +155,13 @@ impl Sim {
         }
     }
 
-    /// `SculkShriekerBlockEntity.canRespond`.
     fn shrieker_can_respond(&self, s: StateId) -> bool {
         self.p.data.get(s, "can_summon") == Some("true")
             && self.difficulty_id() != 0
             && self.game_rule("spawn_wardens") != Some("false")
     }
 
-    /// `SculkShriekerBlockEntity.tryRespond`: a warning answered by a warden emerging at the
-    /// fourth, else by a warden's sound somewhere about, and darkness on the players near.
+    /// `SculkShriekerBlockEntity.tryRespond`.
     pub(crate) fn shrieker_try_respond(&mut self, pos: Pos, s: StateId) {
         let warning = self.listening(pos).map_or(0, |l| l.level);
         if !self.shrieker_can_respond(s) || warning <= 0 {
@@ -185,8 +170,8 @@ impl Sim {
         // `trySummonWarden`.
         let summoned = warning >= 4 && self.try_spawn_mob(&SpawnMob::warden(pos)).is_some();
         if !summoned && (1..=4).contains(&warning) {
-            // `playWardenReplySound`: RANDOM: `Mth.randomBetweenInclusive(level.getRandom(),
-            // -10, 10)` for x, y and z.
+            // RANDOM: `Mth.randomBetweenInclusive(level.getRandom(), -10, 10)` for x, y and z in
+            // `playWardenReplySound`.
             for _ in 0..3 {
                 self.random.next_int(21);
             }
@@ -197,8 +182,8 @@ impl Sim {
         crate::mob::kinds::apply_darkness_around(self, None, crate::vibration::center(pos), 40.0);
     }
 
-    /// `SculkShriekerBlockEntity.tryGetPlayer`: the player that is the entity, steers it, or
-    /// threw it as a projectile or an item. What broke is a [`Source::Broken`].
+    /// `SculkShriekerBlockEntity.tryGetPlayer`: the player that is the entity, steers it, or threw
+    /// it as a projectile or an item. What broke is a [`Source::Broken`] instead.
     pub(crate) fn shrieker_player_of(&self, uid: u64) -> Option<ShriekPlayer> {
         let j = self.index_of(uid)?;
         if self.is_player(j) {
@@ -217,8 +202,8 @@ impl Sim {
         None
     }
 
-    /// The shrieker's `onReceiveVibration`: `tryGetPlayer` of the projectile's owner, else of
-    /// what made it.
+    /// The shrieker's `onReceiveVibration`: the owner of the projectile counts before what made the
+    /// vibration.
     pub(crate) fn shrieker_hear(&mut self, pos: Pos, source: Option<Source>, owner: Option<u64>) {
         let player = match (owner, source) {
             (Some(o), _) => self.shrieker_player_of(o),
@@ -234,7 +219,7 @@ impl Sim {
         }
     }
 
-    /// `SculkShriekerBlock.stepOn`: a player, or what one steers, stepping on it.
+    /// `SculkShriekerBlock.stepOn`.
     pub(crate) fn shrieker_step_on(&mut self, i: usize, pos: Pos) {
         let uid = self.entities[i].uid;
         if let Some(p) = self.shrieker_player_of(uid) {
@@ -242,8 +227,7 @@ impl Sim {
         }
     }
 
-    /// `SculkShriekerBlockEntity.tryShriek`: a shrieker that can summon shrieks only when the
-    /// players' warnings let it.
+    /// `SculkShriekerBlockEntity.tryShriek`.
     pub(crate) fn shrieker_try_shriek(&mut self, pos: Pos, player: ShriekPlayer) {
         let s = self.get(pos);
         if self.bes.get(pos).is_none() || self.p.data.get(s, "shrieking") == Some("true") {
@@ -259,7 +243,6 @@ impl Sim {
                 l.level = warning;
             }
         }
-        // `shriek`.
         self.set_block(pos, self.p.data.with(s, "shrieking", "true"), flag::CLIENTS);
         self.schedule(pos, self.block(s), SHRIEKING_TICKS, priority::NORMAL);
         let source = match player {
@@ -269,8 +252,8 @@ impl Sim {
         self.game_event_at(GameEvent::Shriek, pos, Context::source(Some(source)));
     }
 
-    /// The warden warnings of player entity `player`, or with none of the player the simulator
-    /// acts as: `(ticksSinceLastWarning, warningLevel, cooldownTicks)`.
+    /// `(ticksSinceLastWarning, warningLevel, cooldownTicks)` of a player entity, or with `None` of
+    /// the player that the simulator acts as.
     pub fn warden_warnings(&self, player: Option<u64>) -> Option<(i32, i32, i32)> {
         let t = match player {
             None => self.player.warden_tracker,
@@ -279,7 +262,6 @@ impl Sim {
         Some((t.ticks_since_last_warning, t.warning_level, t.cooldown_ticks))
     }
 
-    /// The warden spawn tracker of a player.
     fn warden_tracker_mut(&mut self, p: ShriekPlayer) -> &mut WardenSpawnTracker {
         match p {
             ShriekPlayer::Hand => &mut self.player.warden_tracker,
@@ -287,15 +269,15 @@ impl Sim {
         }
     }
 
-    /// `WardenSpawnTracker.tryWarn`: none with a warden within 24 or a player about cooling
-    /// down; else the most warned player about is warned once more, and the rest take its count.
+    /// `WardenSpawnTracker.tryWarn`. The most warned player near is warned once more, and the rest
+    /// take its count.
     fn warden_try_warn(&mut self, pos: Pos, trigger: ShriekPlayer) -> Option<i32> {
         let c = crate::vibration::center(pos);
         let area = [c[0] - 24.0, c[1] - 24.0, c[2] - 24.0, c[0] + 24.0, c[1] + 24.0, c[2] + 24.0];
         if self.warden_in(&area) {
             return None;
         }
-        // `getNearbyPlayers`, in the level's order, then the one that set it off.
+        // `getNearbyPlayers` in the order of the level, then the one that set it off.
         let mut players: Vec<ShriekPlayer> = self
             .player_indices()
             .into_iter()
@@ -312,7 +294,7 @@ impl Sim {
         if players.iter().any(|&p| self.warden_tracker_mut(p).cooldown_ticks > 0) {
             return None;
         }
-        // `Stream.max`: the first of the most warned.
+        // `Stream.max` as the game uses it gives the first of the most warned.
         let mut best = *self.warden_tracker_mut(players[0]);
         for &p in &players[1..] {
             let t = *self.warden_tracker_mut(p);
@@ -327,9 +309,6 @@ impl Sim {
         Some(best.warning_level)
     }
 
-    // Catalysts.
-
-    /// `SculkCatalystBlock.tick`: the bloom ends.
     pub(crate) fn catalyst_tick(&mut self, s: StateId, pos: Pos) {
         if self.p.data.get(s, "bloom") == Some("true") {
             self.set_block(pos, self.p.data.with(s, "bloom", "false"), flag::ALL);
@@ -337,8 +316,8 @@ impl Sim {
     }
 
     /// `SculkCatalystBlockEntity.CatalystListener.handleGameEvent` of every catalyst within 8
-    /// blocks of where living entity `uid` died, nearest first: the first takes its experience as
-    /// a charge for the sculk to spread, and each that finds it not yet taken blooms.
+    /// blocks, nearest first. Only the first takes the experience, as a charge for the sculk to
+    /// spread.
     pub(crate) fn catalysts_hear_death(&mut self, uid: u64, at: [f64; 3]) {
         let Some(i) = self.index_of(uid).filter(|&i| self.is_living(i)) else { return };
         let c = crate::vibration::containing(at);
@@ -350,7 +329,7 @@ impl Sim {
                     if self.bes.get(p).is_none() || !self.p.info(self.get(p)).is_a("SculkCatalystBlock") {
                         continue;
                     }
-                    // `BlockPositionSource`: the middle of the block.
+                    // `BlockPositionSource` is the middle of the block.
                     let d = [x as f64 + 0.5 - at[0], y as f64 + 0.5 - at[1], z as f64 + 0.5 - at[2]];
                     let d = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
                     if d <= 64.0 {
@@ -376,7 +355,7 @@ impl Sim {
             self.set_block(p, self.p.data.with(s, "bloom", "true"), flag::ALL);
             let block = self.block(s);
             self.schedule(p, block, 8, priority::NORMAL);
-            // RANDOM: `0.6F + random.nextFloat() * 0.4F` for the bloom sound's pitch.
+            // RANDOM: `0.6F + random.nextFloat() * 0.4F`, the pitch of the bloom sound.
             self.random.next_float();
         }
     }

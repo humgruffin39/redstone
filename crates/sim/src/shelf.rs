@@ -1,5 +1,4 @@
-//! Shelves, which link up with powered shelves beside them facing the same way, up to three in a
-//! row, as `SideChainPartBlock` does.
+//! `SideChainPartBlock`: powered shelves side by side that face the same way link up.
 
 use crate::Sim;
 use crate::blocks::{Kind, P};
@@ -12,7 +11,6 @@ use std::collections::HashMap;
 /// `ShelfBlock.getMaxChainLength`.
 const MAX_CHAIN: usize = 3;
 
-/// `SideChainPart`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Part {
     Unconnected,
@@ -81,7 +79,8 @@ impl Part {
     }
 }
 
-/// `SideChainPartBlock.Neighbors`: the shelves to each side, each read once and remembered.
+/// `SideChainPartBlock.Neighbors`. Each shelf is read only once, so later changes to it are not
+/// seen.
 struct Neighbors {
     facing: Dir,
     center: Pos,
@@ -116,7 +115,7 @@ impl Neighbors {
 }
 
 impl Sim {
-    /// `ShelfBlock.isConnectable`: a powered wooden shelf.
+    /// `ShelfBlock.isConnectable`.
     fn shelf_connectable(&self, s: StateId) -> bool {
         self.p.kind(s) == Kind::Shelf
             && self.p.info(s).has_tag("minecraft:wooden_shelves")
@@ -128,7 +127,6 @@ impl Sim {
         Part::of(self.p.text(s, P::SideChain))
     }
 
-    /// `SideChainPartBlock.setPart`.
     fn set_part(&mut self, pos: Pos, part: Part) {
         let s = self.get(pos);
         if self.p.has(s, P::SideChain) && self.chain_part(s) != part {
@@ -136,7 +134,6 @@ impl Sim {
         }
     }
 
-    /// `SideChainPartBlock.getAllBlocksConnectedTo`, counted.
     fn chain_length(&self, pos: Pos) -> usize {
         self.shelf_chain(pos).len()
     }
@@ -163,8 +160,8 @@ impl Sim {
         chain
     }
 
-    /// `ShelfBlock.swapHotbar`: the row of shelves swaps its slots with the right end of player
-    /// `i`'s hotbar. Returns whether anything moved.
+    /// `ShelfBlock.swapHotbar`: the row swaps with the right end of the hotbar. Returns whether
+    /// anything moved.
     pub(crate) fn shelf_swap_hotbar(&mut self, pos: Pos, i: usize) -> bool {
         let chain = self.shelf_chain(pos);
         let mut any = false;
@@ -186,7 +183,6 @@ impl Sim {
         any
     }
 
-    /// `ShelfBlock.neighborChanged`.
     pub(crate) fn shelf_neighbor_changed(&mut self, s: StateId, pos: Pos) {
         let signal = self.has_neighbor_signal(pos);
         if self.p.flag(s, P::Powered) != signal {
@@ -200,7 +196,6 @@ impl Sim {
         }
     }
 
-    /// `ShelfBlock.onPlace`.
     pub(crate) fn shelf_on_place(&mut self, s: StateId, pos: Pos, old: StateId) {
         if self.p.flag(s, P::Powered) {
             self.shelf_powering_up(s, pos, old);

@@ -1,7 +1,6 @@
-//! A click on a recipe in the recipe book of the inventory, a crafting table or a furnace:
-//! `ServerPlaceRecipe`, with the search of `StackedContents` for items to make it from. The
-//! advancements that unlock recipes are not simulated, so a player finds every recipe in the book,
-//! but with `limited_crafting` only those it has been given or has crafted.
+//! `ServerPlaceRecipe` and `StackedContents`. The advancements that unlock recipes are not
+//! simulated, so a player finds every recipe in the book, but with `limited_crafting` only those it
+//! was given or has crafted.
 
 use crate::Sim;
 use crate::loot::{component, nbt_int};
@@ -11,8 +10,8 @@ use rdk_core::data::GameData;
 use rdk_core::nbt::Nbt;
 use rdk_core::recipes::{Ingredient, Recipe, RecipeKind};
 
-/// `Recipe.placementInfo`: the ingredients, which of them each cell takes, and the size of a
-/// shaped recipe.
+/// `Recipe.placementInfo`. `cells` holds which ingredient each cell takes, and `shape` is the width
+/// and height of a shaped recipe.
 struct Placement {
     ingredients: Vec<Ingredient>,
     cells: Vec<Option<usize>>,
@@ -24,7 +23,7 @@ impl Placement {
         Placement { cells: (0..ingredients.len()).map(Some).collect(), ingredients, shape: None }
     }
 
-    /// None for a recipe that is `NOT_PLACEABLE`.
+    /// `None` for a recipe that is `NOT_PLACEABLE`.
     fn of_recipe(recipe: &Recipe) -> Option<Placement> {
         let field = |v: &serde_json::Value, key: &str| -> Option<Ingredient> {
             let v = v.get(key)?;
@@ -65,13 +64,12 @@ impl Placement {
     }
 }
 
-/// `StackedContents`: how many of each item there are. The game goes through them in the order of
-/// a hash map that differs from one run to the next; here they stay in the order counted.
+/// `StackedContents`. The game goes through the items in the order of a hash map that differs from
+/// one run to the next; here they stay in the order counted.
 #[derive(Default)]
 struct Contents(Vec<(String, i64)>);
 
 impl Contents {
-    /// `StackedItemContents.accountStack`.
     fn count(&mut self, st: &Stack) {
         let n = i64::from(st.count.min(st.max));
         match self.0.iter_mut().find(|(item, _)| *item == st.item) {
@@ -80,8 +78,8 @@ impl Contents {
         }
     }
 
-    /// `RecipePicker.tryPick`: an item for each ingredient, `amount` of each time, or none if
-    /// there are too few.
+    /// `RecipePicker.tryPick`: an item for each ingredient, or `None` if there are too few to take
+    /// `amount` of each.
     fn pick(&self, data: &GameData, ingredients: &[Ingredient], amount: i64) -> Option<Vec<String>> {
         if amount <= 0 {
             return Some(Vec::new());
@@ -100,7 +98,7 @@ impl Contents {
         assigned.into_iter().map(|a| a.map(|item| items[item].0.to_string())).collect()
     }
 
-    /// `RecipePicker.tryPickAll`: the most times the ingredients are there.
+    /// `RecipePicker.tryPickAll`: how many times over the ingredients are there.
     fn most(&self, data: &GameData, ingredients: &[Ingredient]) -> i64 {
         // `getResultUpperBound`.
         let there = |g: &Ingredient| {
@@ -120,8 +118,8 @@ impl Contents {
     }
 }
 
-/// `tryAssigningNewItem`: the first item with `amount` left that reaches an ingredient without
-/// one, by way of ingredients that can take another item: each item with the ingredient it gets.
+/// `tryAssigningNewItem`: the first item with `amount` left that reaches an ingredient without one,
+/// by way of ingredients that can take another item. Gives each item with the ingredient it gets.
 fn path(
     data: &GameData,
     items: &[(&str, i64)],
@@ -129,7 +127,7 @@ fn path(
     assigned: &[Option<usize>],
     amount: i64,
 ) -> Option<Vec<(usize, usize)>> {
-    // What `clearAllVisited` clears is cleared once for all the items.
+    // As in the game, what one item has visited stays visited for the next.
     let mut seen_item = vec![false; items.len()];
     let mut seen_ingredient = vec![false; ingredients.len()];
     for start in 0..items.len() {
@@ -173,8 +171,8 @@ fn path(
     None
 }
 
-/// `PlaceRecipeHelper.placeRecipe`: the grid cell of each cell of a recipe `size` wide and high,
-/// in the middle of a grid it is less than half as wide or high as.
+/// `PlaceRecipeHelper.placeRecipe`: pairs each cell of the recipe with its cell of the grid. A
+/// recipe less than half as wide or high as the grid goes in the middle.
 fn place_cells(grid: (usize, usize), size: (usize, usize), count: usize) -> Vec<(usize, usize)> {
     let middle = |grid: usize, size: usize| (size * 2 < grid).then(|| (grid - size) / 2);
     let mut out = Vec::new();
@@ -202,13 +200,11 @@ fn place_cells(grid: (usize, usize), size: (usize, usize), count: usize) -> Vec<
     out
 }
 
-/// `Inventory.isUsableForCrafting`: not damaged, enchanted or named.
 fn usable(st: &Stack) -> bool {
     let damaged = component(st, "minecraft:damage").as_ref().and_then(nbt_int).is_some_and(|d| d > 0);
     !damaged && !enchanted(st) && component(st, "minecraft:custom_name").is_none()
 }
 
-/// `ItemStack.isEnchanted`.
 pub(crate) fn enchanted(st: &Stack) -> bool {
     match component(st, "minecraft:enchantments") {
         Some(Nbt::Compound(m)) => match m.get("levels") {
@@ -220,7 +216,7 @@ pub(crate) fn enchanted(st: &Stack) -> bool {
 }
 
 impl Sim {
-    /// `ServerRecipeBook.addRecipes` or `removeRecipes`: how many displays the book gains or loses.
+    /// Returns how many displays the book gains or loses.
     pub(crate) fn change_recipes(&mut self, uid: u64, recipes: &[String], gives: bool) -> u32 {
         let data = self.p.clone();
         let Some(p) = self.player_by_id_mut(uid) else { return 0 };
@@ -234,7 +230,7 @@ impl Sim {
             .sum()
     }
 
-    /// Whether `limited_crafting` keeps player `i` from the recipe (`RecipeCraftingHolder.setRecipeUsed`).
+    /// `RecipeCraftingHolder.setRecipeUsed`.
     pub(crate) fn recipe_withheld(&mut self, i: usize, recipe: &str) -> bool {
         if self.game_rule("limited_crafting") != Some("true") || !self.p.data.learnable.contains_key(recipe) {
             return false;
@@ -247,10 +243,9 @@ impl Sim {
         withheld
     }
 
-    /// Player `player` clicks the recipe `recipe` in the recipe book: its ingredients go from the
-    /// inventory into the menu, for one more of it or, with `most`, as many as there are. False if
-    /// nothing was put in; when items are missing the menu's slots are emptied too. Mirrors
-    /// `ServerGamePacketListenerImpl.handlePlaceRecipe`.
+    /// `handlePlaceRecipe`, for one more of the recipe or, with `most`, as many as there are.
+    /// Returns false if nothing was put in, though the slots of the menu are emptied when items are
+    /// missing.
     pub fn player_place_recipe(&mut self, player: u64, recipe: &str, most: bool) -> bool {
         let Some(i) = self.index_of(player).filter(|&i| self.is_player(i) && self.is_alive(i)) else { return false };
         if self.is_spectator(i) || !self.menu_still_valid(i) {
@@ -300,7 +295,6 @@ impl Sim {
         placed
     }
 
-    /// `ServerPlaceRecipe.placeRecipe`.
     #[allow(clippy::too_many_arguments)]
     fn recipe_place(
         &mut self,
@@ -343,7 +337,7 @@ impl Sim {
         true
     }
 
-    /// `ServerPlaceRecipe.moveItemToGrid` until slot `n` has `count` more of `item`.
+    /// `ServerPlaceRecipe.moveItemToGrid`, until slot `n` has `count` more of `item`.
     fn recipe_fill_slot(&mut self, i: usize, n: usize, item: &str, mut count: u32) {
         while count > 0 {
             let there = self.menu_item(i, n);
@@ -357,7 +351,7 @@ impl Sim {
             let taken = count.min(st.count);
             self.inv_set(i, s, Some(Stack { count: st.count - taken, ..st.clone() }));
             match there {
-                // Items that join a stack tell its container nothing.
+                // Items that join a stack do not notify the container.
                 Some(t) => self.slot_put(i, n, Some(Stack { count: t.count + taken, ..t })),
                 None if self.menu(i).is_some_and(|m| m.kind == Kind::Furnace) => {
                     self.slot_set(i, n, Some(Stack { count: taken, ..st }));
@@ -369,8 +363,7 @@ impl Sim {
         }
     }
 
-    /// `ServerPlaceRecipe.clearGrid`: back into the inventory, or dropped. A furnace gives its
-    /// result too, but not its experience.
+    /// A furnace gives its result back too, but not its experience.
     fn recipe_clear_grid(&mut self, i: usize, furnace: bool, inputs: &[usize]) {
         let clear = if furnace { &[0, 2] } else { inputs };
         for &n in clear {
@@ -385,7 +378,6 @@ impl Sim {
         }
     }
 
-    /// `ServerPlaceRecipe.testClearGrid`: whether the inventory has room for what the menu holds.
     fn recipe_can_clear(&self, i: usize, inputs: &[usize]) -> bool {
         let free = (0..36).filter(|&s| self.inv_get(i, s).is_none()).count();
         let mut taken: Vec<Stack> = Vec::new();
@@ -393,7 +385,7 @@ impl Sim {
             if self.inv_slot_with_room(i, &st).is_some() {
                 continue;
             }
-            // Only the item is compared here, not its components.
+            // As in the game, only the item is compared, not its components.
             let full = taken.len() >= free;
             match taken.iter_mut().find(|t| t.item == st.item && t.count != t.max && t.count + st.count <= t.max) {
                 Some(t) => t.count += st.count,
@@ -410,7 +402,7 @@ mod tests {
     use super::{Contents, place_cells};
 
     /// `RecipePicker.findNewItemAssignmentPath`: coal gives up the ingredient that charcoal can
-    /// fill too for the one that only takes coal.
+    /// fill too.
     #[test]
     fn an_item_moves_on_when_another_can_take_its_place() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
@@ -426,8 +418,7 @@ mod tests {
         assert_eq!(there.most(&data, &wanted), 3);
     }
 
-    /// Worked out from `PlaceRecipeHelper`: one cell goes in the middle of a 3 by 3 grid, 2 by 2
-    /// in its corner, and a row of three in the middle row.
+    /// Worked out from `PlaceRecipeHelper`.
     #[test]
     fn small_recipes_go_in_the_middle() {
         let at = |grid, size: (usize, usize)| -> Vec<usize> {

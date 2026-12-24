@@ -1,6 +1,3 @@
-//! The node evaluators: `NodeEvaluator` and its `WalkNodeEvaluator`, `AmphibiousNodeEvaluator`,
-//! `SwimNodeEvaluator` and `FlyNodeEvaluator`, which say where a mob can go from a node.
-
 use super::blocks::{Ctx, View, check_neighbour_blocks, floor_level, get_path_type_static, has_collisions};
 use super::node::Node;
 use super::{PathComputationType, PathMob, PathType, floor, is_pathfindable};
@@ -10,21 +7,15 @@ use crate::random::LegacyRandom;
 use crate::world::FxMap;
 use rdk_core::Pos;
 
-/// Which evaluator a navigation made, with its own settings.
+/// `Amphibious` with `frog` stands for `FrogNodeEvaluator`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EvaluatorKind {
-    /// `WalkNodeEvaluator`.
     Walk,
-    /// `AmphibiousNodeEvaluator` and its `prefersShallowSwimming`; `frog` for a frog's
-    /// `FrogNodeEvaluator`.
     Amphibious { prefers_shallow_swimming: bool, frog: bool },
-    /// `SwimNodeEvaluator` and its `allowBreaching`.
     Swim { allow_breaching: bool },
-    /// `FlyNodeEvaluator`.
     Fly,
 }
 
-/// A `NodeEvaluator`'s settings, which a navigation keeps between searches.
 #[derive(Clone, Debug)]
 pub struct NodeEvaluator {
     pub kind: EvaluatorKind,
@@ -45,16 +36,12 @@ impl NodeEvaluator {
         }
     }
 
-    /// `NodeEvaluator.getPathType(mob, pos)`: the block's type as this evaluator sees it, read
-    /// from the level.
     pub fn path_type(&self, sim: &Sim, mob: &PathMob, pos: Pos) -> PathType {
         let mut random = LegacyRandom::new(0);
         let ctx = Ctx { view: View::level(sim), mob_pos: mob.block_pos() };
         Search::new(ctx, mob, self, &mut random).path_type(pos.x, pos.y, pos.z)
     }
 
-    /// `getPathTypeOfMob`: the type of a node at `pos` for the mob's whole box, read from the
-    /// level.
     pub fn path_type_of_mob(&self, sim: &Sim, mob: &PathMob, pos: Pos) -> PathType {
         let mut random = LegacyRandom::new(0);
         let ctx = Ctx { view: View::level(sim), mob_pos: mob.block_pos() };
@@ -66,16 +53,14 @@ impl NodeEvaluator {
     }
 }
 
-/// The horizontal directions in `Direction.Plane.HORIZONTAL` order, north, east, south, west, as
-/// x and z steps; the next one is each one's `getClockWise`.
+/// North, east, south and west as x and z steps. The next one must be the clockwise neighbour,
+/// since the diagonals rely on it.
 const HORIZONTAL: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
 
 fn water(f: Option<Fluid>) -> bool {
     f.is_some_and(|f| f.kind == FluidKind::Water)
 }
 
-/// One search's evaluator: the settings, the mob and level, and the nodes made so far
-/// (`NodeEvaluator.nodes`, keyed on `Node.createHash`) with the evaluator's path type cache.
 pub(crate) struct Search<'a> {
     pub ctx: Ctx<'a>,
     pub mob: &'a PathMob,
@@ -90,7 +75,6 @@ pub(crate) struct Search<'a> {
 }
 
 impl<'a> Search<'a> {
-    /// `NodeEvaluator.prepare`.
     pub fn new(ctx: Ctx<'a>, mob: &'a PathMob, eval: &'a NodeEvaluator, random: &'a mut LegacyRandom) -> Search<'a> {
         let w = (mob.width + 1.0).floor() as i32;
         let h = (mob.height + 1.0).floor() as i32;
@@ -116,7 +100,6 @@ impl<'a> Search<'a> {
         matches!(self.eval.kind, EvaluatorKind::Amphibious { .. })
     }
 
-    /// `NodeEvaluator.getNode`: the node for the position's hash, made if new.
     pub fn get_node(&mut self, x: i32, y: i32, z: i32) -> usize {
         let hash = Node::create_hash(x, y, z);
         if let Some(&i) = self.by_hash.get(&hash) {
@@ -127,7 +110,6 @@ impl<'a> Search<'a> {
         self.nodes.len() - 1
     }
 
-    /// `getTarget`: the node at the block, which the target copies.
     pub fn get_target(&mut self, p: Pos) -> usize {
         let y = match self.eval.kind {
             EvaluatorKind::Amphibious { .. } => p.y as f64 + 0.5,
@@ -136,7 +118,6 @@ impl<'a> Search<'a> {
         self.get_node(p.x, floor(y), p.z)
     }
 
-    /// `getStart`.
     pub fn get_start(&mut self) -> Option<usize> {
         match self.eval.kind {
             EvaluatorKind::Walk => Some(self.walk_start()),
@@ -145,7 +126,7 @@ impl<'a> Search<'a> {
                     return Some(self.walk_start());
                 }
                 let bb = self.mob.bb();
-                // `FrogNodeEvaluator.getStart`: the box's lowest corner, not half a block up.
+                // `FrogNodeEvaluator.getStart` does not add half a block.
                 let y = if frog { floor(bb[1]) } else { floor(bb[1] + 0.5) };
                 Some(self.start_node(Pos::new(floor(bb[0]), y, floor(bb[2]))))
             }
@@ -157,7 +138,6 @@ impl<'a> Search<'a> {
         }
     }
 
-    /// `getNeighbors`: the nodes to try from `pos`, in the evaluator's order.
     pub fn get_neighbors(&mut self, pos: usize) -> Vec<usize> {
         match self.eval.kind {
             EvaluatorKind::Walk => self.walk_neighbors(pos),
@@ -169,11 +149,9 @@ impl<'a> Search<'a> {
         }
     }
 
-    /// `getPathType(context, x, y, z)`, as each evaluator overrides it.
     pub fn path_type(&mut self, x: i32, y: i32, z: i32) -> PathType {
         match self.eval.kind {
             EvaluatorKind::Walk => {
-                // `Creaking.HomeNodeEvaluator.getPathType`.
                 if let Some(h) = self.mob.creaking_home {
                     let d = |a: Pos, x: i32, y: i32, z: i32| {
                         let (dx, dy, dz) = ((a.x - x) as f64, (a.y - y) as f64, (a.z - z) as f64);
@@ -187,7 +165,6 @@ impl<'a> Search<'a> {
                 }
                 get_path_type_static(&self.ctx, x, y, z)
             }
-            // `FrogNodeEvaluator.getPathType`: open above a block frogs like to jump to.
             EvaluatorKind::Amphibious { frog: true, .. }
                 if self.ctx.view.sim.p.info(self.ctx.state(Pos::new(x, y - 1, z))).has_tag("minecraft:frog_prefer_jump_to") =>
             {
@@ -199,8 +176,6 @@ impl<'a> Search<'a> {
         }
     }
 
-    /// `getCachedPathType` (`getCachedBlockType` for swimmers): `getPathTypeOfMob`, once per
-    /// position in a search.
     fn cached(&mut self, x: i32, y: i32, z: i32) -> PathType {
         if let Some(&t) = self.types.get(&(x, y, z)) {
             return t;
@@ -213,10 +188,6 @@ impl<'a> Search<'a> {
         t
     }
 
-    // `WalkNodeEvaluator`.
-
-    /// `WalkNodeEvaluator.getStart`: the block the mob stands in, above any fluid it stands on or
-    /// floats in, or a corner of its box if that block will not do.
     fn walk_start(&mut self) -> usize {
         let mob = self.mob;
         let (fx, fz) = (floor(mob.pos[0]), floor(mob.pos[2]));
@@ -262,7 +233,6 @@ impl<'a> Search<'a> {
         self.start_node(Pos::new(at.x, start_y, at.z))
     }
 
-    /// `WalkNodeEvaluator.getStartNode`.
     fn start_node(&mut self, p: Pos) -> usize {
         let n = self.get_node(p.x, p.y, p.z);
         let (x, y, z) = (self.nodes[n].x, self.nodes[n].y, self.nodes[n].z);
@@ -272,13 +242,11 @@ impl<'a> Search<'a> {
         n
     }
 
-    /// `canStartAt`: a flyer may start anywhere it may be; others not in open air.
     fn can_start_at(&mut self, p: Pos) -> bool {
         let t = self.cached(p.x, p.y, p.z);
         (self.eval.kind == EvaluatorKind::Fly || t != PathType::Open) && self.malus(t) >= 0.0
     }
 
-    /// `WalkNodeEvaluator.getNeighbors`: the four sides, then the diagonals their nodes allow.
     fn walk_neighbors(&mut self, pos: usize) -> Vec<usize> {
         let mut out = Vec::new();
         let Node { x, y, z, .. } = self.nodes[pos];
@@ -307,8 +275,6 @@ impl<'a> Search<'a> {
         out
     }
 
-    /// The jump `getNeighbors` allows: `maxUpStep`, at least one, unless the block above is
-    /// out of bounds or the mob is stuck in honey.
     fn jump_size(&self, above: PathType, current: PathType) -> i32 {
         if self.malus(above) >= 0.0 && current != PathType::Sticky {
             self.mob.max_up_step.max(1.0).floor() as i32
@@ -317,7 +283,6 @@ impl<'a> Search<'a> {
         }
     }
 
-    /// `WalkNodeEvaluator.isNeighborValid`.
     fn is_neighbor_valid(&self, n: Option<usize>, current: usize) -> bool {
         n.is_some_and(|n| {
             let n = &self.nodes[n];
@@ -325,8 +290,6 @@ impl<'a> Search<'a> {
         })
     }
 
-    /// `WalkNodeEvaluator.isDiagonalValid(pos, ew, ns)`: whether the two sides let the mob cut
-    /// the corner.
     fn is_diagonal_valid(&self, pos: usize, ew: Option<usize>, ns: Option<usize>) -> bool {
         let (Some(ew), Some(ns)) = (ew, ns) else { return false };
         let (pos, ew, ns) = (&self.nodes[pos], &self.nodes[ew], &self.nodes[ns]);
@@ -345,7 +308,6 @@ impl<'a> Search<'a> {
             && (ew.y < pos.y || ew.cost_malus >= 0.0 || between_posts)
     }
 
-    /// `WalkNodeEvaluator.isDiagonalValid(diagonal)`.
     fn is_diagonal_node_valid(&self, d: Option<usize>) -> bool {
         d.is_some_and(|d| {
             let d = &self.nodes[d];
@@ -353,7 +315,6 @@ impl<'a> Search<'a> {
         })
     }
 
-    /// `WalkNodeEvaluator.canReachWithoutCollision`: sweeps the mob's box towards the node.
     fn can_reach_without_collision(&self, to: usize) -> bool {
         let mob = self.mob;
         let mut bb = mob.bb();
@@ -384,7 +345,6 @@ impl<'a> Search<'a> {
         true
     }
 
-    /// `WalkNodeEvaluator.getFloorLevel(pos)`: half way up water for mobs that float or swim.
     fn floor_level(&self, p: Pos) -> f64 {
         if (self.eval.can_float || self.amphibious()) && water(self.ctx.view.fluid(p)) {
             p.y as f64 + 0.5
@@ -393,8 +353,7 @@ impl<'a> Search<'a> {
         }
     }
 
-    /// `WalkNodeEvaluator.findAcceptedNode`: the node a mob stepping from a node at `height` in
-    /// direction `dir` ends on at column (x, z), stepping up, falling or sinking as it must.
+    /// `height` is the floor the mob steps from, and `dir` the direction of the step.
     #[allow(clippy::too_many_arguments)]
     fn find_accepted_node(
         &mut self,
@@ -444,7 +403,6 @@ impl<'a> Search<'a> {
         best
     }
 
-    /// `WalkNodeEvaluator.getNodeAndUpdateCostToMax`.
     fn node_with_cost_to_max(&mut self, x: i32, y: i32, z: i32, t: PathType, cost: f32) -> usize {
         let n = self.get_node(x, y, z);
         self.nodes[n].path_type = t;
@@ -452,7 +410,6 @@ impl<'a> Search<'a> {
         n
     }
 
-    /// `WalkNodeEvaluator.getBlockedNode`.
     fn blocked_node(&mut self, x: i32, y: i32, z: i32) -> usize {
         let n = self.get_node(x, y, z);
         self.nodes[n].path_type = PathType::Blocked;
@@ -460,8 +417,7 @@ impl<'a> Search<'a> {
         n
     }
 
-    /// `WalkNodeEvaluator.getClosedNode`: a fence or closed door, closed to the search, with its
-    /// type's default malus.
+    /// The cost is the default of the type, not the mob's own malus.
     fn closed_node(&mut self, x: i32, y: i32, z: i32, t: PathType) -> usize {
         let n = self.get_node(x, y, z);
         self.nodes[n].closed = true;
@@ -470,8 +426,6 @@ impl<'a> Search<'a> {
         n
     }
 
-    /// `WalkNodeEvaluator.tryJumpOn`: the node a block up, if a mob narrower than a block fits
-    /// through the jump.
     #[allow(clippy::too_many_arguments)]
     fn try_jump_on(
         &mut self,
@@ -505,7 +459,6 @@ impl<'a> Search<'a> {
         if has_collisions(self.ctx.view, self.mob, &grow) { None } else { Some(above) }
     }
 
-    /// `WalkNodeEvaluator.tryFindFirstNonWaterBelow`: a mob that sinks takes the lowest water.
     fn try_find_first_non_water_below(&mut self, x: i32, mut y: i32, z: i32, mut best: Option<usize>) -> Option<usize> {
         y -= 1;
         while y > self.ctx.view.sim.min_y() {
@@ -520,8 +473,6 @@ impl<'a> Search<'a> {
         best
     }
 
-    /// `WalkNodeEvaluator.tryFindFirstGroundNodeBelow`: where a mob stepping off lands, blocked
-    /// past its `getMaxFallDistance`.
     fn try_find_first_ground_node_below(&mut self, x: i32, y: i32, z: i32) -> usize {
         let mut cy = y - 1;
         while cy >= self.ctx.view.sim.min_y() {
@@ -541,8 +492,6 @@ impl<'a> Search<'a> {
         self.blocked_node(x, y, z)
     }
 
-    /// `WalkNodeEvaluator.getPathTypeOfMob`: one type for every block the mob's box would take
-    /// at the node.
     fn path_type_of_mob(&mut self, x: i32, y: i32, z: i32) -> PathType {
         let set = self.path_types_within_mob_bb(x, y, z);
         if set.count_ones() == 1 {
@@ -581,8 +530,7 @@ impl<'a> Search<'a> {
         }
     }
 
-    /// `WalkNodeEvaluator.getPathTypeWithinMobBB`: the set of types under the mob's box, by
-    /// `PathType` bit, with doors and rails as this mob sees them.
+    /// The types under the mob's box as a set of `PathType` bits.
     fn path_types_within_mob_bb(&mut self, x: i32, y: i32, z: i32) -> u32 {
         let mut set = 0;
         for dx in 0..self.width {
@@ -610,9 +558,6 @@ impl<'a> Search<'a> {
         set
     }
 
-    // `AmphibiousNodeEvaluator`.
-
-    /// `AmphibiousNodeEvaluator.getNeighbors`: a walker's, then up and down through water.
     fn amphibious_neighbors(&mut self, pos: usize, prefers_shallow: bool) -> Vec<usize> {
         let mut out = self.walk_neighbors(pos);
         let Node { x, y, z, .. } = self.nodes[pos];
@@ -642,13 +587,12 @@ impl<'a> Search<'a> {
         self.is_neighbor_valid(n, pos) && n.is_some_and(|n| self.nodes[n].path_type == PathType::Water)
     }
 
-    /// `AmphibiousNodeEvaluator.getPathType`: water by a wall is a border.
     fn amphibious_path_type(&mut self, x: i32, y: i32, z: i32) -> PathType {
         let t = self.ctx.type_from_state(x, y, z);
         if t != PathType::Water {
             return get_path_type_static(&self.ctx, x, y, z);
         }
-        // `Direction.values()`: down, up, north, south, west, east.
+        // The order of `Direction.values()`.
         for (dx, dy, dz) in [(0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1), (-1, 0, 0), (1, 0, 0)] {
             if self.ctx.type_from_state(x + dx, y + dy, z + dz) == PathType::Blocked {
                 return PathType::WaterBorder;
@@ -657,16 +601,12 @@ impl<'a> Search<'a> {
         PathType::Water
     }
 
-    // `SwimNodeEvaluator`.
-
-    /// `SwimNodeEvaluator.getNeighbors`: the six sides, then the horizontal diagonals.
     fn swim_neighbors(&mut self, pos: usize, allow_breaching: bool) -> Vec<usize> {
         let mut out = Vec::new();
         let Node { x, y, z, .. } = self.nodes[pos];
         let valid = |s: &Self, n: Option<usize>| n.is_some_and(|n| !s.nodes[n].closed);
         let has_malus = |s: &Self, n: Option<usize>| n.is_some_and(|n| s.nodes[n].cost_malus >= 0.0);
-        // `Direction.values()`: down, up, north, south, west, east; then the sides in
-        // `HORIZONTAL` order.
+        // The order of `Direction.values()`, while `sides` is in the order of `HORIZONTAL`.
         let mut sides = [None; 4];
         for (dx, dy, dz) in [(0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1), (-1, 0, 0), (1, 0, 0)] {
             let n = self.find_accepted_swim(x + dx, y + dy, z + dz, allow_breaching);
@@ -690,8 +630,6 @@ impl<'a> Search<'a> {
         out
     }
 
-    /// `SwimNodeEvaluator.findAcceptedNode`: water, or air above water for a breacher, which
-    /// costs 8 more.
     fn find_accepted_swim(&mut self, x: i32, y: i32, z: i32, allow_breaching: bool) -> Option<usize> {
         let t = self.cached(x, y, z);
         if !(allow_breaching && t == PathType::Breach || t == PathType::Water) {
@@ -710,8 +648,6 @@ impl<'a> Search<'a> {
         Some(n)
     }
 
-    /// `SwimNodeEvaluator.getPathTypeOfMob`: water if the mob's box is all water, breach if
-    /// it reaches air over something swimmable.
     fn swim_path_type_of_mob(&mut self, x: i32, y: i32, z: i32) -> PathType {
         let sim = self.ctx.view.sim;
         let mut last = Pos::ZERO;
@@ -738,10 +674,6 @@ impl<'a> Search<'a> {
         }
     }
 
-    // `FlyNodeEvaluator`.
-
-    /// `FlyNodeEvaluator.getStart`: the block at the mob's middle height, above water for a
-    /// floater, or a block about its box if that will not do.
     fn fly_start(&mut self) -> usize {
         let mob = self.mob;
         let start_y = if self.eval.can_float && mob.in_water {
@@ -768,14 +700,13 @@ impl<'a> Search<'a> {
                     }
                 }
             } else {
-                // `iteratePathfindingStartNodeCandidatePositions`: up to ten blocks drawn from the
-                // box grown to 1.1, each drawn only when the one before will not do.
+                // `iteratePathfindingStartNodeCandidatePositions`: each block is drawn only if the
+                // one before will not do.
                 let pad = |len: f64| (1.1f32 as f64 - len).max(0.0);
                 let (xp, yp, zp) = (pad(bb[3] - bb[0]), pad(bb[4] - bb[1]), pad(bb[5] - bb[2]));
                 let lo = [floor(bb[0] - xp), floor(bb[1] - yp), floor(bb[2] - zp)];
                 let hi = [floor(bb[3] + xp), floor(bb[4] + yp), floor(bb[5] + zp)];
                 for _ in 0..10 {
-                    // `BlockPos.randomBetweenClosed`: `nextInt` of the width, height and depth.
                     let x = lo[0] + self.random.next_int(hi[0] - lo[0] + 1);
                     let y = lo[1] + self.random.next_int(hi[1] - lo[1] + 1);
                     let z = lo[2] + self.random.next_int(hi[2] - lo[2] + 1);
@@ -789,8 +720,6 @@ impl<'a> Search<'a> {
         self.start_node(start)
     }
 
-    /// `FlyNodeEvaluator.getNeighbors`: the six sides, the twelve edges and the eight corners,
-    /// each diagonal only where the straight steps around it are open.
     fn fly_neighbors(&mut self, pos: usize) -> Vec<usize> {
         let Node { x, y, z, .. } = self.nodes[pos];
         let mut out = Vec::new();
@@ -855,7 +784,6 @@ impl<'a> Search<'a> {
         out
     }
 
-    /// `FlyNodeEvaluator.findAcceptedNode`: any block the mob may be in, ground costing one more.
     fn find_accepted_fly(&mut self, x: i32, y: i32, z: i32) -> Option<usize> {
         let t = self.cached(x, y, z);
         let cost = self.malus(t);
@@ -871,8 +799,6 @@ impl<'a> Search<'a> {
         Some(n)
     }
 
-    /// `FlyNodeEvaluator.getPathType`: open air over solid ground is walkable, and over fire,
-    /// cactus, cocoa or a fence (other than the one the mob is on) takes their type.
     fn fly_path_type(&mut self, x: i32, y: i32, z: i32) -> PathType {
         let mut t = self.ctx.type_from_state(x, y, z);
         if t == PathType::Open && y > self.ctx.view.sim.min_y() {
@@ -898,7 +824,6 @@ fn bit(t: PathType) -> u32 {
     1 << t as u32
 }
 
-/// `WalkNodeEvaluator.doesBlockHavePartialCollision`.
 fn partial_collision(t: PathType) -> bool {
     matches!(t, PathType::Fence | PathType::DoorWoodClosed | PathType::DoorIronClosed)
 }

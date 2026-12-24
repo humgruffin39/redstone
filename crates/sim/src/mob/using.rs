@@ -1,45 +1,27 @@
-//! A mob using the item in one of its hands, as `LivingEntity` does it: `startUsingItem`,
-//! `updatingUsingItem` (each tick, after `baseTick`), `getTicksUsingItem`, `releaseUsingItem`
-//! and `stopUsingItem`. The goals use bows, crossbows and drinks this way.
-//!
-//! The simulator knows the use of a few items only: the 72000-tick weapons (bows, crossbows,
-//! tridents, shields), and the drinks and foods whose `CONSUMABLE` component it lists. What
-//! finishing a drink or a meal does to the mob is noted, not copied.
-
 use crate::Sim;
 use crate::living::Slot;
 use crate::vibration::GameEvent;
 use crate::world::Stack;
 use rdk_core::nbt::{Nbt, from_snbt, to_snbt};
 
-/// `useItem`, `useItemRemaining` and the used hand.
 #[derive(Clone, Debug)]
 pub struct UsingItem {
-    /// `getUsedItemHand`: [`Slot::MainHand`] or [`Slot::OffHand`].
+    /// Only [`Slot::MainHand`] or [`Slot::OffHand`].
     pub hand: Slot,
     pub item: Stack,
-    /// `useItemRemaining`.
+    /// Ticks left.
     pub remaining: i32,
 }
 
-/// What using an item does, as far as the simulator knows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Use {
-    /// No use (`getUseDuration` 0).
     None,
-    /// A 72000-tick use with nothing done each tick: `BowItem`, `TridentItem`, a shield's
-    /// `BLOCKS_ATTACKS`.
     Hold,
-    /// A use of so many ticks that does nothing by itself: a brush, a spyglass, a goat horn.
     Timed(i32),
-    /// `CrossbowItem`, which loads itself once charged.
     Crossbow,
-    /// A `CONSUMABLE` component: its `consumeTicks` and whether it is a drink (`DRINK`
-    /// animation, no particles) or food.
     Consumable { ticks: i32, drink: bool },
 }
 
-/// The use of an item by its id (`Item.getUseDuration` and the component behind it).
 fn use_of(item: &str) -> Use {
     match item.trim_start_matches("minecraft:") {
         "bow" | "trident" | "shield" => Use::Hold,
@@ -48,19 +30,15 @@ fn use_of(item: &str) -> Use {
         id if id == "bundle" || id.ends_with("_bundle") => Use::Timed(200),
         "spyglass" => Use::Timed(1200),
         "goat_horn" => Use::Timed(140),
-        // `Consumables.DEFAULT_DRINK`, `MILK_BUCKET` and `OMINOUS_BOTTLE`: 1.6 seconds.
         "potion" | "milk_bucket" | "ominous_bottle" => Use::Consumable { ticks: 32, drink: true },
-        // `Consumables.HONEY_BOTTLE`: 2 seconds.
         "honey_bottle" => Use::Consumable { ticks: 40, drink: true },
-        // `Consumables.DRIED_KELP`: 0.8 seconds.
         "dried_kelp" => Use::Consumable { ticks: 16, drink: false },
-        // `KINETIC_WEAPON`: 72000 ticks.
         _ if super::melee::is_spear(item) => Use::Hold,
         _ => Use::None,
     }
 }
 
-/// Foods with `Consumables.defaultFood()`'s 1.6 seconds.
+/// Foods of `Consumables.defaultFood()`; the others are in [`use_of`].
 const FOODS: &[&str] = &[
     "beetroot",
     "beetroot_soup",
@@ -111,19 +89,16 @@ fn use_of_stack(stack: &Stack) -> Use {
     }
 }
 
-/// Whether the stack has a `CONSUMABLE` component.
 pub(crate) fn consumable(stack: &Stack) -> bool {
     matches!(use_of_stack(stack), Use::Consumable { .. })
 }
 
-/// Whether the stack is food only a hungry player eats: `FoodProperties.canAlwaysEat` is false.
 pub(crate) fn needs_hunger(stack: &Stack) -> bool {
     let id = stack.item.trim_start_matches("minecraft:");
     matches!(use_of_stack(stack), Use::Consumable { drink: false, .. })
         && !matches!(id, "golden_apple" | "enchanted_golden_apple" | "chorus_fruit" | "suspicious_stew")
 }
 
-/// `ItemStack.getUseDuration`.
 pub fn use_duration(stack: &Stack) -> i32 {
     match use_of_stack(stack) {
         Use::None => 0,
@@ -132,7 +107,6 @@ pub fn use_duration(stack: &Stack) -> i32 {
     }
 }
 
-/// `CrossbowItem.isCharged`: whether the stack has `CHARGED_PROJECTILES`.
 pub fn crossbow_charged(stack: &Stack) -> bool {
     match stack.components.as_deref().map(from_snbt) {
         Some(Ok(Nbt::Compound(m))) => {
@@ -142,8 +116,7 @@ pub fn crossbow_charged(stack: &Stack) -> bool {
     }
 }
 
-/// Sets the stack's `CHARGED_PROJECTILES` to an arrow (a monster's `getProjectile`), or empties
-/// it (`ChargedProjectiles.EMPTY`, which the component then leaves out).
+/// Charges with an arrow, which is what `Monster.getProjectile` gives.
 pub fn set_crossbow_charged(stack: &mut Stack, charged: bool) {
     let mut comps = match stack.components.as_deref().map(from_snbt) {
         Some(Ok(Nbt::Compound(m))) => m,
@@ -159,8 +132,6 @@ pub fn set_crossbow_charged(stack: &mut Stack, charged: bool) {
     stack.components = if comps.is_empty() { None } else { Some(to_snbt(&Nbt::Compound(comps))) };
 }
 
-/// `CrossbowItem.getChargeDuration`: 1.25 seconds changed by the crossbow's
-/// `crossbow_charge_time` (quick charge), on the holder's generator, in whole ticks.
 pub fn crossbow_charge_duration(sim: &mut Sim, i: usize, stack: Option<&Stack>) -> i32 {
     let secs = match stack {
         Some(st) => sim.ench_unfiltered(st, "minecraft:crossbow_charge_time", i, 1.25).max(0.0),
@@ -170,25 +141,19 @@ pub fn crossbow_charge_duration(sim: &mut Sim, i: usize, stack: Option<&Stack>) 
 }
 
 impl Sim {
-    /// `isUsingItem`.
     pub fn mob_is_using_item(&self, i: usize) -> bool {
         self.living(i).using.is_some()
     }
 
-    /// `Mob.isHolding(item)`: in the main hand or the off hand.
     pub fn mob_is_holding(&self, i: usize, item: &str) -> bool {
         let l = self.living(i);
         [Slot::MainHand, Slot::OffHand].iter().any(|s| l.item(*s).is_some_and(|st| st.item == item))
     }
 
-    /// `ProjectileUtil.getWeaponHoldingHand(mob, item)`: the main hand if it holds the item, else
-    /// the off hand.
     pub fn mob_weapon_hand(&self, i: usize, item: &str) -> Slot {
         if self.living(i).item(Slot::MainHand).is_some_and(|s| s.item == item) { Slot::MainHand } else { Slot::OffHand }
     }
 
-    /// `startUsingItem(hand)`: a held item starts its use, with an `ITEM_INTERACT_START`
-    /// vibration (`UseEffects.DEFAULT` makes them).
     pub fn mob_start_using_item(&mut self, i: usize, hand: Slot) {
         let Some(stack) = self.living(i).item(hand).cloned() else { return };
         if self.mob_is_using_item(i) {
@@ -209,8 +174,7 @@ impl Sim {
         }
     }
 
-    /// `ItemStack.causeUseVibration`: whether sculk hears the item used, which it does but for the
-    /// `USE_EFFECTS` of a spear.
+    /// `ItemStack.causeUseVibration`.
     fn use_vibrates(&self, st: &Stack) -> bool {
         match self.item_component(st, "minecraft:use_effects") {
             Some(c) => c.get("interact_vibrations").and_then(serde_json::Value::as_bool).unwrap_or(true),
@@ -218,17 +182,14 @@ impl Sim {
         }
     }
 
-    /// `getTicksUsingItem`.
     pub fn mob_ticks_using_item(&self, i: usize) -> i32 {
         self.living(i).using.as_ref().map_or(0, |u| use_duration(&u.item) - u.remaining)
     }
 
-    /// `getUseItem`, if any.
     pub fn mob_use_item(&self, i: usize) -> Option<&Stack> {
         self.living(i).using.as_ref().map(|u| &u.item)
     }
 
-    /// `updatingUsingItem`: the use goes on while the same item stays in the hand.
     pub(crate) fn mob_updating_using_item(&mut self, i: usize) {
         let Some(u) = self.living(i).using.clone() else { return };
         match self.living(i).item(u.hand).cloned() {
@@ -240,8 +201,6 @@ impl Sim {
         }
     }
 
-    /// `updateUsingItem`: `onUseTick`, then the count down, which finishes the use at 0 for an
-    /// item not used on release.
     fn mob_update_using_item(&mut self, i: usize) {
         let u = self.living(i).using.clone().expect("in use");
         self.mob_on_use_tick(i, &u);
@@ -253,8 +212,6 @@ impl Sim {
         }
     }
 
-    /// `ItemStack.onUseTick`: a consumable's sounds (and a food's particles) every 4 ticks after
-    /// the first 21.875%, from the entity's generator; a crossbow loads once charged.
     fn mob_on_use_tick(&mut self, i: usize, u: &UsingItem) {
         if self.is_kinetic_weapon(&u.item) {
             self.kinetic_damage_entities(i, &u.item, u.remaining, u.hand);
@@ -265,7 +222,7 @@ impl Sim {
             return;
         }
         if u.item.item.ends_with("bundle") && self.is_player(i) {
-            // `BundleItem.onUseTick`: one stack at once, then from the 11th tick every other tick.
+            // `BundleItem.onUseTick`: one stack at once, then one every other tick from the 11th.
             if u.remaining == 200 || u.remaining < 190 && u.remaining % 2 == 0 {
                 self.drop_from_bundle(i, u.hand);
             }
@@ -281,8 +238,7 @@ impl Sim {
                 }
             }
             Use::Crossbow => {
-                // `CrossbowItem.onUseTick`: the charging sounds draw nothing; once charged it loads
-                // (`tryLoadProjectiles`) and plays the end sound.
+                // `CrossbowItem.onUseTick`: the charging sounds draw no random number.
                 let charge = crossbow_charge_duration(self, i, Some(&u.item));
                 let percent = (use_duration(&u.item) - u.remaining) as f32 / charge as f32;
                 let mut st = u.item.clone();
@@ -290,8 +246,7 @@ impl Sim {
                     let hand = u.hand;
                     self.living_mut(i).equipment[hand as usize] = Some(st.clone());
                     self.living_mut(i).using.as_mut().expect("in use").item = st;
-                    // RANDOM: `1.0F / (level.getRandom().nextFloat() * 0.5F + 1.0F) + 0.2F`, the
-                    // loading end sound's pitch.
+                    // The pitch of the loading end sound.
                     self.random.next_float();
                 }
             }
@@ -299,7 +254,6 @@ impl Sim {
         }
     }
 
-    /// `completeUsingItem`: the item's `finishUsingItem`, then the use stops.
     fn mob_complete_using_item(&mut self, i: usize) {
         if self.is_mob(i) {
             let kind = self.mob_kind(i);
@@ -321,8 +275,6 @@ impl Sim {
         self.mob_stop_using_item(i);
     }
 
-    /// `releaseUsingItem`: the item's `releaseUsing`, which only a player's bow or trident needs,
-    /// then the use stops.
     pub fn mob_release_using_item(&mut self, i: usize) {
         if let Some(u) = self.living(i).using.clone()
             && let Some(held) = self.living(i).item(u.hand).cloned().filter(|h| h.item == u.item.item)
@@ -335,13 +287,12 @@ impl Sim {
             && self.living(i).item(u.hand).is_some_and(|h| h.item == u.item.item)
             && use_of_stack(&u.item) == Use::Crossbow
         {
-            // `useOnRelease` is true for a crossbow: `updatingUsingItem` runs once more.
+            // `CrossbowItem.useOnRelease`: the use is updated once more.
             self.mob_updating_using_item(i);
         }
         self.mob_stop_using_item(i);
     }
 
-    /// `stopUsingItem`, with an `ITEM_INTERACT_FINISH` vibration if an item was in use.
     pub fn mob_stop_using_item(&mut self, i: usize) {
         let was = self.living_mut(i).using.take();
         self.living_mut(i).recent_kinetic = None;

@@ -1,7 +1,5 @@
-//! Moving blocks pushing entities, as `PistonMovingBlockEntity`: each tick a moving block shoves
-//! what its next half block of travel would overlap, slime launches what it hits, honey drags
-//! what sits on it, and a moving block's own collision shape follows its progress. While one
-//! entity is being pushed, blocks moving the same way do not block it (`NOCLIP`).
+//! Entities pushed by `PistonMovingBlockEntity`. While an entity is being pushed, blocks that move
+//! the same way do not block it (`NOCLIP`).
 
 use crate::Sim;
 use crate::blocks::{Kind, P};
@@ -15,15 +13,12 @@ fn step(d: Dir) -> [f64; 3] {
     [v.x as f64, v.y as f64, v.z as f64]
 }
 
-/// `PistonMovingBlockEntity.getExtendedProgress`.
 fn extended(m: &Moving, progress: f32) -> f32 {
     if m.extending { progress - 1.0 } else { 1.0 - progress }
 }
 
-/// `SupportType.isSupporting` for a shape given as boxes in block space, which may reach out of
-/// the block: the face is the slice of the shape just inside the block's side
-/// (`VoxelShape.getFaceShape`), and it must cover the whole side, its centre column
-/// (`CENTER_SUPPORT_SHAPE`), or its outer ring (`RIGID_SUPPORT_SHAPE`).
+/// `SupportType.isSupporting` for a shape given as boxes in block space, which may reach out of the
+/// block. The face is the slice of the shape just inside the side (`VoxelShape.getFaceShape`).
 pub(crate) fn boxes_support(boxes: &[Aabb], face: Dir, support: rdk_core::data::Support) -> bool {
     use rdk_core::data::Support;
     let a = match face.axis() {
@@ -32,7 +27,6 @@ pub(crate) fn boxes_support(boxes: &[Aabb], face: Dir, support: rdk_core::data::
         rdk_core::Axis::Z => 2,
     };
     let c = if matches!(face, Dir::Up | Dir::South | Dir::East) { 0.9999999 } else { 1.0e-7 };
-    // The two other axes, in order.
     let (u, v) = match a {
         0 => (1, 2),
         1 => (0, 2),
@@ -57,14 +51,13 @@ pub(crate) fn boxes_support(boxes: &[Aabb], face: Dir, support: rdk_core::data::
     need.iter().all(|r| covered(&rects, r))
 }
 
-/// `Block.isShapeFullBlock` of a shape given as boxes that do not overlap.
+/// `Block.isShapeFullBlock`. The boxes must not overlap.
 pub(crate) fn fills_block(boxes: &[Aabb]) -> bool {
     let inside = |b: &Aabb| (0..3).all(|k| b[k] > -1.0e-7 && b[k + 3] < 1.0 + 1.0e-7);
     let volume = |b: &Aabb| (0..3).map(|k| b[k + 3] - b[k]).product::<f64>();
     boxes.iter().all(inside) && (boxes.iter().map(volume).sum::<f64>() - 1.0).abs() < 1.0e-6
 }
 
-/// Whether the rectangles together cover `r`.
 fn covered(rects: &[[f64; 4]], r: &[f64; 4]) -> bool {
     let cuts = |lo: usize, hi: usize| {
         let mut v: Vec<f64> = vec![r[lo], r[hi]];
@@ -84,7 +77,7 @@ fn covered(rects: &[[f64; 4]], r: &[f64; 4]) -> bool {
     })
 }
 
-/// `PistonMath.getMovementArea`: the slab a box sweeps through moving `amount` toward `d`.
+/// `PistonMath.getMovementArea`.
 fn movement_area(b: &Aabb, d: Dir, amount: f64) -> Aabb {
     let delta = amount * if matches!(d, Dir::Up | Dir::South | Dir::East) { 1.0 } else { -1.0 };
     let (lo, hi) = (delta.min(0.0), delta.max(0.0));
@@ -98,7 +91,7 @@ fn movement_area(b: &Aabb, d: Dir, amount: f64) -> Aabb {
     }
 }
 
-/// `PistonMovingBlockEntity.getMovement`: how far `b` must go toward `d` to leave `outside`.
+/// How far `b` must go toward `d` to leave `outside`.
 fn movement(outside: &Aabb, d: Dir, b: &Aabb) -> f64 {
     match d {
         Dir::East => outside[3] - b[0],
@@ -141,7 +134,6 @@ impl Sim {
         self.p.with_text(head, P::Type, if sticky { "sticky" } else { "normal" })
     }
 
-    /// `PistonMovingBlockEntity.getCollisionShape`, relative to the block's own position.
     pub(crate) fn moving_boxes(&self, m: &Moving) -> Vec<Aabb> {
         let mut base = Vec::new();
         if !m.extending && m.source && self.is_piston_base(m.moved) {
@@ -161,7 +153,6 @@ impl Sim {
         crate::solid::joined(base, self.p.data.boxes(state).iter().map(|b| shifted(b, d)).collect())
     }
 
-    /// `PistonMovingBlockEntity.getCollisionRelatedBlockState`.
     fn collision_related(&self, m: &Moving) -> StateId {
         if !m.extending && m.source && self.is_piston_base(m.moved) {
             let sticky = self.is(m.moved, self.p.t.sticky_piston);
@@ -171,21 +162,19 @@ impl Sim {
         }
     }
 
-    /// `moveByPositionAndProgress`.
     fn at_progress(pos: Pos, b: &Aabb, m: &Moving) -> Aabb {
         let e = extended(m, m.progress) as f64;
         let v = step(m.dir);
         shifted(b, [pos.x as f64 + e * v[0], pos.y as f64 + e * v[1], pos.z as f64 + e * v[2]])
     }
 
-    /// `moveEntityByPiston`.
     fn piston_shove(&mut self, noclip: Dir, i: usize, delta: f64, d: Dir) {
         self.noclip = Some(noclip);
         let v = step(d);
         let before = self.entities[i].pos;
         let d = [delta * v[0], delta * v[1], delta * v[2]];
         if matches!(self.entities[i].kind, crate::entity::EntityKind::Attached(_)) {
-            // `BlockAttachedEntity.move`, which never gets as far as `limitPistonMovement`.
+            // `BlockAttachedEntity.move` never gets as far as `limitPistonMovement`.
             self.attached_moved(i, d);
         } else if matches!(self.entities[i].kind, crate::entity::EntityKind::Minecart(_)) {
             self.minecart_move(i, d, true);
@@ -199,7 +188,6 @@ impl Sim {
         self.noclip = None;
     }
 
-    /// `moveCollidedEntities` and `moveStuckEntities`, before a moving block advances to `next`.
     pub(crate) fn push_entities(&mut self, pos: Pos, next: f32) {
         let Some(m) = self.bes.moving(pos).cloned() else { return };
         self.move_collided(pos, next, &m);
@@ -215,9 +203,7 @@ impl Sim {
         }
         let whole = Self::at_progress(pos, &bounds(&boxes), m);
         let area = minmax(&movement_area(&whole, d, dp), &whole);
-        // `PushReaction.IGNORE_ENTITY` is passed by.
         let mut found = self.entities_in(&area, |e| !crate::entity::ignores_pistons(e));
-        // `Level.getEntities(null, box)` passes spectators by.
         found.retain(|&i| !self.is_spectator(i));
         let bounce = self.is(m.moved, self.p.t.slime);
         for i in found {
@@ -253,8 +239,7 @@ impl Sim {
         }
     }
 
-    /// `fixEntityWithinPistonBase`: an entity left inside a retracting piston's base is put back
-    /// out in front of it.
+    /// `fixEntityWithinPistonBase`.
     fn fix_within_base(&mut self, pos: Pos, i: usize, d: Dir, dp: f64) {
         let eb = self.entities[i].aabb();
         let (x, y, z) = (pos.x as f64, pos.y as f64, pos.z as f64);
@@ -279,8 +264,7 @@ impl Sim {
         }
     }
 
-    /// `moveStuckEntities`: honey moving sideways carries what stands on it. Every entity the
-    /// simulator moves can be pulled (`PushReaction.PUSH_PULL`).
+    /// Every entity the simulator moves can be pulled (`PushReaction.PUSH_PULL`).
     fn move_stuck(&mut self, pos: Pos, next: f32, m: &Moving) {
         if !self.is(m.moved, self.p.t.honey) {
             return;
@@ -318,17 +302,15 @@ mod tests {
                 assert!(boxes_support(&full, d, s));
             }
         }
-        // A piston base drawn back from the south with its head arriving: whole again.
         let base_and_head = [[0.0, 0.0, 0.0, 1.0, 1.0, 0.75], [0.0, 0.0, 0.75, 1.0, 1.0, 1.0]];
         assert!(boxes_support(&base_and_head, Dir::Up, Support::Full));
         assert!(boxes_support(&base_and_head, Dir::South, Support::Full));
-        // Half a block along the way it covers neither its top nor its south side.
         let half = [[0.0, 0.0, 0.5, 1.0, 1.0, 1.5]];
         assert!(!boxes_support(&half, Dir::Up, Support::Full));
         assert!(!boxes_support(&half, Dir::Up, Support::Center));
         assert!(boxes_support(&half, Dir::South, Support::Full));
         assert!(!boxes_support(&half, Dir::North, Support::Center));
-        // A bottom slab's top is not a face; a post holds by its centre only.
+        // The top of a bottom slab is inside the block, so it is no face.
         let slab = [[0.0, 0.0, 0.0, 1.0, 0.5, 1.0]];
         assert!(!boxes_support(&slab, Dir::Up, Support::Center));
         let post = [[0.4, 0.0, 0.4, 0.6, 1.0, 0.6]];

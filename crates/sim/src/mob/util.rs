@@ -1,66 +1,54 @@
-//! The `Mth` helpers the AI turns and steers with, in the game's float arithmetic.
+//! These helpers keep the exact float arithmetic of the game.
 
 pub(crate) use crate::minecart::{atan2, wrap_degrees};
 pub(crate) use crate::placing::{cos, sin};
 
-/// `Mth.clamp(float, float, float)`.
 pub(crate) fn clamp(v: f32, min: f32, max: f32) -> f32 {
     if v < min { min } else { v.min(max) }
 }
 
-/// `Mth.clamp(double, double, double)`.
 pub(crate) fn clamp_d(v: f64, min: f64, max: f64) -> f64 {
     if v < min { min } else { v.min(max) }
 }
 
-/// `Mth.degreesDifference`.
 pub(crate) fn degrees_difference(from: f32, to: f32) -> f32 {
     wrap_degrees(to - from)
 }
 
-/// `Mth.rotateIfNecessary`.
 pub(crate) fn rotate_if_necessary(base: f32, target: f32, max: f32) -> f32 {
     let delta = degrees_difference(base, target);
     target - clamp(delta, -max, max)
 }
 
-/// `Control.rotateTowards`.
 pub(crate) fn rotate_towards(from: f32, to: f32, max: f32) -> f32 {
     from + clamp(degrees_difference(from, to), -max, max)
 }
 
-/// `Mth.positiveCeilDiv`.
 pub(crate) fn positive_ceil_div(input: i32, divisor: i32) -> i32 {
     debug_assert!(divisor > 0);
-    // `-Math.floorDiv(-input, divisor)`; for a positive divisor `div_euclid` floors.
+    // For a positive divisor, `div_euclid` floors.
     -(-input).div_euclid(divisor)
 }
 
-/// `Goal.reducedTickDelay`: half the ticks, rounded up, as goals run every other tick.
+/// Goals run every other tick.
 pub fn reduced_tick_delay(ticks: i32) -> i32 {
     positive_ceil_div(ticks, 2)
 }
 
-/// `Goal.adjustedTickDelay`: the ticks as they are for a goal that updates every tick, else
-/// halved.
 pub fn adjusted_tick_delay(every_tick: bool, ticks: i32) -> i32 {
     if every_tick { ticks } else { reduced_tick_delay(ticks) }
 }
 
-/// The yaw, in degrees, that faces from `(x, z)` along `(xd, zd)`: `atan2(zd, xd) * 180 / PI -
-/// 90`, as the controls compute it in floats.
+/// Mixes floats and doubles as the controls of the game do.
 pub(crate) fn yaw_toward(xd: f64, zd: f64) -> f32 {
     (atan2(zd, xd) * 180.0f32 as f64 / std::f32::consts::PI as f64) as f32 - 90.0
 }
 
-/// `Vec3.distanceToSqr` between two points.
 pub fn dist_sqr(a: [f64; 3], b: [f64; 3]) -> f64 {
     let (x, y, z) = (a[0] - b[0], a[1] - b[1], a[2] - b[2]);
     x * x + y * y + z * z
 }
 
-/// `BlockPos.manhattanOrdered(origin, reachX, reachY, reachZ, maxDepth)`: the positions by
-/// Manhattan distance, then x, then y, each z before its mirror.
 pub fn manhattan_ordered(origin: rdk_core::Pos, rx: i32, ry: i32, rz: i32, max_depth: i32) -> Vec<rdk_core::Pos> {
     let mut out = Vec::new();
     for depth in 0..=max_depth {
@@ -81,7 +69,6 @@ pub fn manhattan_ordered(origin: rdk_core::Pos, rx: i32, ry: i32, rz: i32, max_d
     out
 }
 
-/// `String.hashCode`.
 pub(crate) fn java_string_hash(s: &str) -> i32 {
     let mut h: i32 = 0;
     for c in s.encode_utf16() {
@@ -90,9 +77,8 @@ pub(crate) fn java_string_hash(s: &str) -> i32 {
     h
 }
 
-/// The order a `java.util.HashMap` (or `HashSet`) with default capacity iterates keys whose
-/// `hashCode` values are `hashes`, given in insertion order: by bucket, then by insertion, with
-/// the table grown as it would be by inserting them one by one. Returns the indices in order.
+/// The order in which a Java `HashMap` of default capacity iterates keys with these `hashCode`
+/// values, given in insertion order.
 pub(crate) fn java_hash_order(hashes: &[i32]) -> Vec<usize> {
     let mut cap = 16usize;
     while hashes.len() > cap * 3 / 4 {

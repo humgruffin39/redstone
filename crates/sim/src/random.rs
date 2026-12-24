@@ -1,17 +1,8 @@
-//! The simulator's randomness, drawn the way the game draws its own.
-//!
-//! The game's level keeps a `LegacyRandomSource` (`Level.random`) for chance events, and a
-//! separate number (`Level.randValue`) it steps to pick random tick positions. The simulator keeps
-//! both, with the same arithmetic, so every chance has exactly the game's odds and shape: a
-//! `nextInt(4)` here is the same function of the generator's state as in the game.
-//!
-//! The draws still cannot line up one for one with a real server's: its seed is unknown, and it
-//! draws for things the simulator has no part of (mob spawning, the shuffle of the chunks that
-//! spawn mobs, the chunks around the player). So every result that came from a draw is marked in the notes as random, and the same
-//! seed always gives the same run. Running many seeds gives the spread to compare with the game's.
-//! Draws that only pick a sound's pitch or a particle are not taken, since nothing could see them.
+//! `Level.random` and `Level.randValue`, with the arithmetic of the game, so every chance has its
+//! exact odds. The draws cannot line up with those of a real server, whose seed is unknown, so a
+//! result that came from a draw is marked in the notes.
 
-/// `LegacyRandomSource`: Java's 48-bit linear congruential generator.
+/// `LegacyRandomSource`, the 48-bit linear congruential generator of Java.
 #[derive(Clone, Debug)]
 #[allow(dead_code)]
 pub struct LegacyRandom {
@@ -29,18 +20,15 @@ impl LegacyRandom {
         LegacyRandom { seed: (seed ^ MULTIPLIER) & MASK, next_gaussian: None }
     }
 
-    /// `next(bits)`.
     fn next(&mut self, bits: u32) -> i32 {
         self.seed = (self.seed.wrapping_mul(MULTIPLIER).wrapping_add(INCREMENT)) & MASK;
         (self.seed >> (48 - bits)) as i32
     }
 
-    /// `nextInt()`.
     pub(crate) fn next_int_any(&mut self) -> i32 {
         self.next(32)
     }
 
-    /// `nextInt(bound)`: `0..bound`.
     pub fn next_int(&mut self, bound: i32) -> i32 {
         assert!(bound > 0, "Bound must be positive");
         if bound & (bound - 1) == 0 {
@@ -55,41 +43,35 @@ impl LegacyRandom {
         }
     }
 
-    /// `nextInt(origin, bound)`.
     pub(crate) fn next_int_range(&mut self, origin: i32, bound: i32) -> i32 {
         origin + self.next_int(bound - origin)
     }
 
-    /// `nextIntBetweenInclusive(min, max)`.
     pub(crate) fn next_int_between(&mut self, min: i32, max: i32) -> i32 {
         self.next_int(max - min + 1) + min
     }
 
-    /// `nextLong()`.
     pub fn next_long(&mut self) -> i64 {
         let upper = self.next(32) as i64;
         let lower = self.next(32) as i64;
         (upper << 32).wrapping_add(lower)
     }
 
-    /// `nextBoolean()`.
     pub fn next_bool(&mut self) -> bool {
         self.next(1) != 0
     }
 
-    /// `nextFloat()`.
     pub fn next_float(&mut self) -> f32 {
         self.next(24) as f32 * 5.9604645E-8f32
     }
 
-    /// `nextDouble()`. The game multiplies by a float constant, `1.110223E-16F`.
+    /// The game multiplies by a float constant, `1.110223E-16F`.
     pub fn next_double(&mut self) -> f64 {
         let upper = self.next(26) as i64;
         let lower = self.next(27) as i64;
         ((upper << 27) + lower) as f64 * 1.110223E-16f32 as f64
     }
 
-    /// `nextGaussian()`, by `MarsagliaPolarGaussian`.
     pub fn next_gaussian(&mut self) -> f64 {
         if let Some(g) = self.next_gaussian.take() {
             return g;
@@ -106,18 +88,16 @@ impl LegacyRandom {
         }
     }
 
-    /// `triangle(mean, spread)` on doubles.
     pub fn triangle(&mut self, mean: f64, spread: f64) -> f64 {
         mean + spread * (self.next_double() - self.next_double())
     }
 
-    /// `triangle(mean, spread)` on floats.
     pub(crate) fn triangle_f(&mut self, mean: f32, spread: f32) -> f32 {
         mean + spread * (self.next_float() - self.next_float())
     }
 }
 
-/// `Level.randValue` and `Level.getBlockRandomPos`: the cheap generator for random tick positions.
+/// `Level.randValue` and `Level.getBlockRandomPos`.
 #[derive(Clone, Debug)]
 pub(crate) struct TickPositions(i32);
 
@@ -126,7 +106,6 @@ impl TickPositions {
         TickPositions(seed)
     }
 
-    /// `getBlockRandomPos(xo, yo, zo, yMask)`.
     pub(crate) fn next(&mut self, xo: i32, yo: i32, zo: i32, y_mask: i32) -> (i32, i32, i32) {
         self.0 = self.0.wrapping_mul(3).wrapping_add(1013904223);
         let v = self.0 >> 2;
@@ -134,13 +113,12 @@ impl TickPositions {
     }
 }
 
-/// `XoroshiroRandomSource` over `Xoroshiro128PlusPlus`: the generator of a loot table's
-/// `RandomSequence`.
+/// `XoroshiroRandomSource` over `Xoroshiro128PlusPlus`, which a `RandomSequence` of a loot table
+/// draws from.
 #[derive(Clone, Debug)]
 pub(crate) struct Xoroshiro {
     lo: i64,
     hi: i64,
-    /// `MarsagliaPolarGaussian`'s second value, kept for the next call.
     gaussian: Option<f64>,
 }
 
@@ -153,14 +131,13 @@ pub(crate) fn mix(seed: i64) -> i64 {
     stafford13(seed.wrapping_add(GOLDEN))
 }
 
-/// `Mth.getSeed(x, y, z)`: `x * 3129871` multiplies as ints.
+/// `Mth.getSeed`: `x * 3129871` multiplies as ints.
 pub(crate) fn position_seed(x: i32, y: i32, z: i32) -> i64 {
     let seed = (x.wrapping_mul(3129871) as i64) ^ (z as i64).wrapping_mul(116129781) ^ y as i64;
     let seed = seed.wrapping_mul(seed).wrapping_mul(42317861).wrapping_add(seed.wrapping_mul(11));
     seed >> 16
 }
 
-/// `RandomSupport.mixStafford13`.
 fn stafford13(z: i64) -> i64 {
     let z = (z ^ ((z as u64) >> 30) as i64).wrapping_mul(-4658895280553007687);
     let z = (z ^ ((z as u64) >> 27) as i64).wrapping_mul(-7723592293110705685);
@@ -176,23 +153,21 @@ impl Xoroshiro {
         }
     }
 
-    /// `new XoroshiroRandomSource(seed)`: `RandomSupport.upgradeSeedTo128bit`.
+    /// `RandomSupport.upgradeSeedTo128bit`.
     pub(crate) fn from_seed(seed: i64) -> Xoroshiro {
         let lo = seed ^ SILVER;
         let hi = lo.wrapping_add(GOLDEN);
         Xoroshiro::new(stafford13(lo), stafford13(hi))
     }
 
-    /// `forkPositional().at(pos)`: two longs drawn for the factory, the first mixed with the
-    /// position's `Mth.getSeed`.
+    /// `forkPositional().at(pos)`.
     pub(crate) fn fork_at(&mut self, x: i32, y: i32, z: i32) -> Xoroshiro {
         let lo = self.next_long();
         let hi = self.next_long();
         Xoroshiro::new(position_seed(x, y, z) ^ lo, hi)
     }
 
-    /// `new RandomSequence(seed, key).random()`: the seed upgraded to 128 bits, xored with the
-    /// MD5 of the key, then mixed.
+    /// `new RandomSequence(seed, key).random()`.
     pub(crate) fn sequence(seed: i64, key: Option<&str>) -> Xoroshiro {
         let lo = seed ^ SILVER;
         let hi = lo.wrapping_add(GOLDEN);
@@ -217,7 +192,7 @@ impl Xoroshiro {
         self.next_long() as i32
     }
 
-    /// `nextInt(bound)`, by Lemire's multiply-and-reject.
+    /// The multiply-and-reject method of Lemire.
     pub(crate) fn next_int(&mut self, bound: i32) -> i32 {
         assert!(bound > 0, "bound must be positive");
         let b = bound as u64;
@@ -231,7 +206,7 @@ impl Xoroshiro {
         (m >> 32) as i32
     }
 
-    /// `Mth.nextInt(random, min, max)`, both inclusive.
+    /// `Mth.nextInt`, with both ends included.
     pub(crate) fn next_int_between(&mut self, min: i32, max: i32) -> i32 {
         if min >= max { min } else { self.next_int(max - min + 1) + min }
     }
@@ -256,7 +231,6 @@ impl Xoroshiro {
         self.next_bits(53) as f64 * 1.110223E-16f32 as f64
     }
 
-    /// `nextGaussian()`, by `MarsagliaPolarGaussian`.
     pub(crate) fn next_gaussian(&mut self) -> f64 {
         if let Some(g) = self.gaussian.take() {
             return g;
@@ -274,7 +248,7 @@ impl Xoroshiro {
     }
 }
 
-/// MD5, as Guava's `Hashing.md5()` gives it for `RandomSupport.seedFromHashOf`.
+/// MD5, as `RandomSupport.seedFromHashOf` takes it from Guava.
 fn md5(input: &[u8]) -> [u8; 16] {
     const S: [u32; 64] = [
         7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9,
@@ -321,7 +295,7 @@ fn md5(input: &[u8]) -> [u8; 16] {
 mod tests {
     use super::*;
 
-    /// Java's `new Random(42)`; the game's `LegacyRandomSource` draws the same numbers.
+    /// The numbers are those of `new Random(42)` in Java, which draws the same.
     #[test]
     fn draws_what_java_draws() {
         let mut r = LegacyRandom::new(42);
@@ -336,8 +310,8 @@ mod tests {
         assert_eq!(r.next_double(), 0.730967787376657);
         let mut r = LegacyRandom::new(0);
         assert_eq!(r.next_float(), 0.73096776);
-        // Java's own `Random` takes `StrictMath.log`, the game `Math.log`; either may differ from
-        // Rust's `ln` in the last bit.
+        // `Random` takes `StrictMath.log` and the game `Math.log`; either may differ from `ln` in
+        // the last bit.
         let mut r = LegacyRandom::new(42);
         assert!((r.next_gaussian() - 1.1419053154730547).abs() < 1e-15);
     }
@@ -351,7 +325,7 @@ mod tests {
 
     #[test]
     fn loot_sequences_match_the_game() {
-        // From `new RandomSequence(seed, id).random()` in the game's own classes.
+        // From `new RandomSequence(seed, id).random()` in the classes of the game.
         type Row = (i64, i64, i32, i32, f32, f64, bool, i32);
         let rows: [Row; 3] = [
             (0, -1496682786566548214, 1, 254, 0.87327886, 0.38625604882056885, true, 196508195),
