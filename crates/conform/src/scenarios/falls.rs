@@ -1,5 +1,3 @@
-//! How things fall, land, are carried by fluids and are thrown by blasts.
-
 use super::tracks;
 use crate::bench::{Seen, Setup, World, abs, at, items, number, text};
 use crate::report::Report;
@@ -7,13 +5,12 @@ use anyhow::Result;
 use rdk_core::{Area, Dir};
 use rdk_sim::Dimension;
 
-/// Three numbers of what a named entity saves, in each sample; -1 for one it does not save.
+/// -1 stands for a number that is not saved.
 pub(super) fn numbers(samples: &[Vec<Seen>], name: &str, keys: [&str; 3]) -> Vec<Option<[f64; 3]>> {
     let of = |e: &Seen| keys.map(|k| if k == "y" { e.pos[1] } else { number(e.get(&[k])).unwrap_or(-1.0) });
     samples.iter().map(|s| s.iter().find(|e| e.name == name).map(of)).collect()
 }
 
-/// How a named entity moves in each sample.
 pub(super) fn motions(samples: &[Vec<Seen>], name: &str) -> Vec<Option<[f64; 3]>> {
     let of = |e: &Seen| {
         let m = items(e.get(&["Motion"]));
@@ -22,7 +19,6 @@ pub(super) fn motions(samples: &[Vec<Seen>], name: &str) -> Vec<Option<[f64; 3]>
     samples.iter().map(|s| s.iter().find(|e| e.name == name).map(of)).collect()
 }
 
-/// The tag of what falls, by its kind.
 fn faller(kind: &str, name: &str) -> String {
     let more = match kind {
         "falling_block" => {
@@ -35,7 +31,6 @@ fn faller(kind: &str, name: &str) -> String {
     format!(r#"{{CustomName:"{name}"{more}}}"#)
 }
 
-/// Things that fall past or through what slows a fall, thirty blocks down.
 pub fn falls(w: &mut World, r: &mut Report) -> Result<()> {
     const PAST: [&str; 13] = [
         "air",
@@ -59,7 +54,7 @@ pub fn falls(w: &mut World, r: &mut Report) -> Result<()> {
     let mut names = Vec::new();
     for (i, block) in PAST.iter().enumerate() {
         for (k, kind) in KINDS.iter().enumerate() {
-            // Lava lights TNT, whose fuse is drawn by chance.
+            // Lava lights TNT, whose fuse is random.
             if *kind == "tnt_minecart" && block.starts_with("lava") {
                 continue;
             }
@@ -78,7 +73,6 @@ pub fn falls(w: &mut World, r: &mut Report) -> Result<()> {
         r.track(format!("{n}: fall, ground, health"), numbers(&samples, n, ["fall_distance", "OnGround", "Health"]));
     }
 
-    // A block on a head, through what may end its fall.
     let setup = Setup::new((-2, 0, -2), (6 * PAST.len() as i32, 34, 2));
     w.reset(&setup)?;
     w.fill(at(-2, 0, -2), at(setup.area.max.x, 0, 2), "stone")?;
@@ -98,7 +92,6 @@ pub fn falls(w: &mut World, r: &mut Report) -> Result<()> {
     Ok(())
 }
 
-/// What lands on floors of all kinds, tick by tick, beside a sculk sensor; and carts of TNT.
 pub fn landings(w: &mut World, r: &mut Report) -> Result<()> {
     const FLOORS: [&str; 13] = [
         "farmland[moisture=7]",
@@ -117,7 +110,7 @@ pub fn landings(w: &mut World, r: &mut Report) -> Result<()> {
     ];
     const KINDS: [&str; 4] = ["item", "mannequin", "falling_block", "armor_stand"];
     const HEIGHTS: [f64; 3] = [2.0, 3.6, 9.0];
-    // Out of hearing of each other.
+    // The sensors must not hear each other's cells.
     let setup = Setup::new((-2, 0, -2), (20 * FLOORS.len() as i32, 16, 20 * (KINDS.len() * HEIGHTS.len()) as i32));
     w.reset(&setup)?;
     let mut names = Vec::new();
@@ -134,7 +127,7 @@ pub fn landings(w: &mut World, r: &mut Report) -> Result<()> {
     }
     let samples = w.sample(80, 1, setup.area, true)?;
     let mut events = w.changes()?;
-    // Later the sensors hear what lies about, which chance moves.
+    // Later the sensors hear items that move at random.
     events.retain(|e| e.0 <= 50);
     for (j, n) in names.iter().enumerate() {
         r.track(n.clone(), numbers(&samples, n, ["y", "fall_distance", "OnGround"]));
@@ -159,7 +152,6 @@ pub fn landings(w: &mut World, r: &mut Report) -> Result<()> {
     Ok(())
 }
 
-/// Slow and fast things in currents of lava and water, and what a current pushes at a step.
 pub fn currents(w: &mut World, r: &mut Report) -> Result<()> {
     const SPEEDS: [f64; 7] = [0.0, -0.001, -0.0035, -0.004, -0.01, 0.002, 0.05];
     const KINDS: [&str; 3] = ["item", "mannequin", "oak_boat"];
@@ -201,7 +193,6 @@ pub fn currents(w: &mut World, r: &mut Report) -> Result<()> {
         }
     }
 
-    // A stream against a step of one block and against a wall.
     const PUSHED: [&str; 6] = ["mannequin", "armor_stand", "iron_golem", "item", "minecart", "oak_boat"];
     let setup = Setup::new((-2, 0, -2), (14, 6, 8 * PUSHED.len() as i32));
     w.reset(&setup)?;
@@ -234,7 +225,6 @@ pub fn currents(w: &mut World, r: &mut Report) -> Result<()> {
     Ok(())
 }
 
-/// TNT beside what rides and what carries it, and frames shot down.
 pub fn blasts_and_frames(w: &mut World, r: &mut Report) -> Result<()> {
     const RIDDEN: [&str; 6] = ["minecart", "oak_boat", "pig", "", "armor_stand", "cow"];
     const FAR: [f64; 3] = [1.6, 2.5, 4.0];
@@ -265,7 +255,6 @@ pub fn blasts_and_frames(w: &mut World, r: &mut Report) -> Result<()> {
         r.track(format!("{n}: health"), numbers(&samples, n, ["Health", "HurtTime", "OnGround"]));
     }
 
-    // What hangs, shot by a snowball from its front.
     const SIDES: [Dir; 6] = [Dir::Down, Dir::Up, Dir::North, Dir::South, Dir::West, Dir::East];
     const HUNG: [&str; 3] = ["item_frame", "glow_item_frame", "painting"];
     let setup = Setup::new((-3, 0, -3), (10 * SIDES.len() as i32, 10, 10 * HUNG.len() as i32));
@@ -329,7 +318,7 @@ pub fn blasts_and_frames(w: &mut World, r: &mut Report) -> Result<()> {
         r.exact(format!("{name}, shot: what is there and how high"), seen);
     }
 
-    // The border comes past a frame that hangs, and nothing out there can be clicked.
+    // The border moves past a hanging frame, and nothing outside it can be clicked.
     let setup = Setup::new((-3, 0, -3), (30, 6, 3));
     w.reset(&setup)?;
     for x in [0, 20] {
@@ -350,7 +339,7 @@ pub fn blasts_and_frames(w: &mut World, r: &mut Report) -> Result<()> {
     w.command("worldborder set 59999968")
 }
 
-/// The freezing effect on several mobs, and orbs in lava, whose jumps follow from their ids.
+/// The jumps of orbs in lava follow from their ids.
 pub fn cold_and_hot(w: &mut World, r: &mut Report) -> Result<()> {
     const COLD: [(&str, &str); 9] = [
         ("villager", ""),

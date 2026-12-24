@@ -1,5 +1,3 @@
-//! Random cases, and shrinking a case that disagrees down to the few blocks and steps that matter.
-
 mod filled;
 mod novel;
 
@@ -10,7 +8,7 @@ use crate::{Case, Step};
 use std::ops::Range;
 use rdk_core::Pos;
 
-/// A small seeded generator (SplitMix64), so a seed always makes the same case.
+/// SplitMix64, so that a seed always gives the same case.
 #[derive(Clone, Debug)]
 pub struct Rng(u64);
 
@@ -27,7 +25,6 @@ impl Rng {
         z ^ (z >> 31)
     }
 
-    /// A number in `0..n`.
     pub fn below(&mut self, n: u64) -> u64 {
         self.next_u64() % n
     }
@@ -44,7 +41,7 @@ impl Rng {
 const HORIZONTAL: [&str; 4] = ["north", "east", "south", "west"];
 const ALL: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
 
-/// One random redstone part, as a state text. Only parts the simulator models.
+/// Only parts that the simulator models.
 fn part(r: &mut Rng) -> String {
     let h = *r.pick(&HORIZONTAL);
     let a = *r.pick(&ALL);
@@ -79,11 +76,9 @@ fn part(r: &mut Rng) -> String {
     }
 }
 
-/// The side of the square floor random cases are built on.
 const SIZE: i32 = 7;
 
-/// A random case: a stone floor, some parts written straight in, then a few placements, clicks,
-/// breaks and waits, ending with a wait long enough for most things to settle.
+/// The number and order of draws must not change; see the test on old seeds.
 pub fn random_case(seed: u64, profile: &str) -> Case {
     let mut r = Rng::new(seed);
     let mut setup = Vec::new();
@@ -138,8 +133,8 @@ pub fn random_case(seed: u64, profile: &str) -> Case {
     }
 }
 
-/// Takes groups of a case's parts away while `fails` holds: halves, then half of that, down to one
-/// by one. Returns whether any went.
+/// Removes groups while `fails` holds, first halves and then ever smaller ones. Returns whether
+/// anything was removed.
 fn cut(
     best: &mut Case,
     len: impl Fn(&Case) -> usize,
@@ -165,14 +160,12 @@ fn cut(
     any
 }
 
-/// Makes a case as small as it can while `fails` still holds: drops steps and blocks one at a time
-/// and halves waits, until nothing more can go.
 pub fn shrink(case: &Case, mut fails: impl FnMut(&Case) -> bool) -> Case {
     let mut best = case.clone();
     loop {
         let mut smaller = false;
-        // Halves first, then ever smaller groups: most of a case has nothing to do with the fault,
-        // and each try costs runs of the game.
+        // Large groups first: most of a case has nothing to do with the fault, and each try costs
+        // runs of the game.
         smaller |= cut(&mut best, |c| c.steps.len(), |c, at| _ = c.steps.drain(at), &mut fails);
         let blocks = |c: &mut Case, at: Range<usize>| {
             let gone: Vec<_> = c.setup.drain(at).map(|b| (b.0, b.1, b.2)).collect();
@@ -216,7 +209,7 @@ mod tests {
         assert_eq!(a.steps, b.steps);
     }
 
-    /// Each try costs runs of the game, so what one block is to blame for takes few of them.
+    /// Each try costs runs of the game.
     #[test]
     fn shrinking_to_one_block_takes_few_tries() {
         for seed in 0..20 {
@@ -233,7 +226,8 @@ mod tests {
         }
     }
 
-    /// Seeds stand in reports and in the names of corpus files, so theirs must stay the same cases.
+    /// Seeds appear in reports and in names of corpus files, so they must keep giving the same
+    /// cases.
     #[test]
     fn the_seeds_of_old_make_the_cases_they_made() {
         let hash = |seeds: std::ops::Range<u64>| {

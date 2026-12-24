@@ -1,4 +1,4 @@
-//! Keeping what the game did in a comparison, to judge it again without the game.
+//! Keeps what the game did, so that a comparison can be judged again without the game.
 
 use crate::chance::{Ruling, rule};
 use crate::{Case, Event, Run};
@@ -8,17 +8,16 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// The file for what is kept of the case of this name, in a folder made if it is not there.
+/// Creates the folder if needed.
 pub(crate) fn file_for(folder: &Path, case: &str, extension: &str) -> Result<PathBuf> {
     std::fs::create_dir_all(folder).with_context(|| format!("making {}", folder.display()))?;
     let plain = |c: char| if c.is_ascii_alphanumeric() || "-.".contains(c) { c } else { '_' };
     let name: Vec<char> = case.chars().map(plain).collect();
-    // The end tells cases apart, and Windows takes no long paths.
+    // The end of a name tells cases apart, and Windows limits the length of paths.
     let name: String = name[name.len().saturating_sub(120)..].iter().collect();
     Ok(folder.join(format!("{name}.{extension}")))
 }
 
-/// A case with when it started, and every run of the game it was judged by.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Record {
     pub case: Case,
@@ -26,7 +25,6 @@ pub struct Record {
 }
 
 impl Record {
-    /// Writes the record into a folder, named after its case, and returns the file.
     pub fn write(&self, folder: &Path) -> Result<PathBuf> {
         let path = file_for(folder, &self.case.name, "json")?;
         std::fs::write(&path, serde_json::to_vec(self)?).with_context(|| format!("writing {}", path.display()))?;
@@ -38,7 +36,6 @@ impl Record {
         serde_json::from_slice(&text).with_context(|| format!("reading {}", path.display()))
     }
 
-    /// Judges the simulator as it is now by the runs kept, as if the game had just made them.
     pub fn judge(&self, data: &Arc<GameData>) -> Result<Ruling> {
         let run = |events: &Vec<Event>| Run { events: events.clone(), ..Run::default() };
         let mut runs = self.runs.iter().map(run);
@@ -69,7 +66,7 @@ mod tests {
         let path = record.write(&folder).unwrap();
         assert_eq!(path.file_name().unwrap(), "some_folder_a_lamp.litematic.json");
         assert_eq!(Record::read(&path).unwrap().judge(&data).unwrap().verdict, Verdict::Agree);
-        // What the game did otherwise, every time it ran, stands against the simulator.
+        // A difference in every run of the game counts against the simulator.
         for run in &mut record.runs {
             run.pop();
         }

@@ -1,5 +1,3 @@
-//! Villagers at work, raids and bells.
-
 use super::NO_SPEED;
 use crate::bench::{RaidSeen, Setup, World, abs, at, items, number, text};
 use crate::report::Report;
@@ -8,14 +6,12 @@ use rdk_core::nbt::path;
 use rdk_core::{Area, Dir, Pos};
 use std::collections::BTreeMap;
 
-/// How far apart villagers stand to know nothing of each other's job sites, which they look for
-/// within 48 blocks.
+/// Villagers look for job sites within 48 blocks, so these do not find each other's.
 const APART: i32 = 64;
 const CELLS: i32 = 12;
-/// Early in the hours of work.
+/// Early in the working hours.
 const WORK: i64 = 2500;
 
-/// A cell with room for one villager at `x` and a composter to its east.
 fn cell(w: &mut World, x: i32) -> Result<Pos> {
     w.fill(at(x - 1, 0, -1), at(x + 1, 3, 1), "glass")?;
     w.fill(at(x, 1, 0), at(x, 2, 0), "air")?;
@@ -32,7 +28,7 @@ fn setup() -> Setup {
     Setup { clock: WORK, ..Setup::new((a.min.x, a.min.y, a.min.z), (a.max.x, a.max.y, a.max.z)) }
 }
 
-/// Puts a farmer that has used up its one trade into the cell of `x`.
+/// Its only trade is used up.
 fn farmer(w: &mut World, x: i32, job: Pos) -> Result<()> {
     let site = abs(job).replace(' ', ",");
     let trade = r#"{buy:{id:"minecraft:wheat",count:20},sell:{id:"minecraft:emerald",count:1},uses:16,maxUses:16,rewardExp:1b,xp:2,priceMultiplier:0.05f,specialPrice:0,demand:0}"#;
@@ -46,15 +42,13 @@ fn cells() -> impl Iterator<Item = i32> {
     (0..CELLS).map(|c| c * APART)
 }
 
-/// Samples every `every` ticks for `ticks`, and gives for each cell the first tick at which `is`
-/// holds of its villager, or `ticks`.
+/// The first tick at which `is` holds for each cell's villager, or `ticks`.
 fn first(w: &mut World, ticks: u32, every: u32, is: impl Fn(&crate::bench::Seen) -> bool) -> Result<Vec<f64>> {
     let samples = w.sample(ticks, every, area(), true)?;
     let found = |x: i32| samples.iter().position(|s| s.iter().any(|e| e.name == x.to_string() && is(e)));
     Ok(cells().map(|x| found(x).map_or(ticks, |i| (i as u32 + 1) * every) as f64).collect())
 }
 
-/// When a farmer standing at its composter fills its trades up again.
 pub fn restock(w: &mut World, r: &mut Report) -> Result<()> {
     let mut times = Vec::new();
     for _ in 0..3 {
@@ -77,7 +71,6 @@ pub fn restock(w: &mut World, r: &mut Report) -> Result<()> {
     Ok(())
 }
 
-/// When a villager gives up a job whose composter is gone, and takes it up again once it is back.
 pub fn job_site(w: &mut World, r: &mut Report) -> Result<()> {
     let (mut lost, mut found) = (Vec::new(), Vec::new());
     let profession = |e: &crate::bench::Seen| text(e.get(&["VillagerData", "profession"])).unwrap_or("").to_string();
@@ -105,14 +98,13 @@ pub fn job_site(w: &mut World, r: &mut Report) -> Result<()> {
     Ok(())
 }
 
-/// A raid on a village of one villager: when each wave comes, how many, and when it is won.
 pub fn raid(w: &mut World, r: &mut Report) -> Result<()> {
     let setup = Setup { clock: WORK, ..Setup::new((-48, 0, -48), (48, 12, 48)) };
     w.reset(&setup)?;
     w.fill(at(-48, 0, -48), at(48, 0, 48), "stone")?;
     let job = cell(w, 0)?;
     w.summon("villager", [0.5, 1.0, 0.5], &format!("{{{NO_SPEED}}}"))?;
-    // Only a place some villager has claimed makes a village.
+    // Only a place that a villager has claimed makes a village.
     let mut claimed = false;
     for _ in 0..20 {
         w.tick(100)?;
@@ -125,8 +117,8 @@ pub fn raid(w: &mut World, r: &mut Report) -> Result<()> {
     ensure!(claimed, "the villager never took the composter");
     w.start_raid(job, 1)?;
     r.exact("the raid at first", w.raid(job)?);
-    // From one wave's death to the next wave, then to victory. `Raid.RaiderType` sets how many
-    // pillagers and vindicators a wave has, and on easy chance adds up to one of each.
+    // `Raid.RaiderType` sets how many pillagers and vindicators a wave has; on easy, chance adds up
+    // to one of each.
     let set = [[4, 0], [3, 2], [3, 0]];
     const RAIDERS: [&str; 5] = ["pillager", "vindicator", "evoker", "witch", "ravager"];
     let far = Area::new(setup.area.min - at(80, 170, 80), setup.area.max + at(80, 60, 80));
@@ -152,7 +144,7 @@ pub fn raid(w: &mut World, r: &mut Report) -> Result<()> {
     Ok(())
 }
 
-/// Runs `sure` ticks at once and then one at a time, until `is` holds of the raid at `p`.
+/// Runs `sure` ticks at once, then one at a time until `is` holds.
 fn until(w: &mut World, p: Pos, sure: u32, is: impl Fn(RaidSeen) -> bool) -> Result<(u32, Option<RaidSeen>)> {
     w.tick(sure)?;
     for t in sure..sure + 100 {
@@ -164,10 +156,9 @@ fn until(w: &mut World, p: Pos, sure: u32, is: impl Fn(RaidSeen) -> bool) -> Res
     Ok((sure + 100, None))
 }
 
-/// A bell makes the raiders about it glow, near and far, a while after it is rung.
 pub fn bell(w: &mut World, r: &mut Report) -> Result<()> {
     const PLACES: [f64; 6] = [3.5, 20.5, 31.5, 40.5, 47.5, 50.5];
-    // Without a raider within 32 blocks the bell does not answer at all.
+    // Without a raider within 32 blocks, the bell does not respond at all.
     for (name, from) in [("with raiders near", 0), ("with raiders far off only", 3)] {
         let setup = Setup::new((-2, 0, -2), (56, 6, 2));
         w.reset(&setup)?;

@@ -1,5 +1,3 @@
-//! Spawners, trial spawners and mobs that spawn by themselves.
-
 use super::within;
 use crate::ORIGIN;
 use crate::bench::{Seen, Setup, World, at, items, number, text};
@@ -13,15 +11,15 @@ use std::collections::BTreeMap;
 /// Midnight of a day with a new moon.
 const MIDNIGHT: i64 = 4 * 24000 + 18001;
 
-/// Lets a spawner spawn in any light.
 const ANY_LIGHT: &str = "custom_spawn_rules:{block_light_limit:[0,15],sky_light_limit:[0,15]}";
 
-/// `Pos` in a tag, for a place counted from the origin.
+/// `Pos` is absolute, the arguments are relative to the origin.
 fn pos_tag(x: f64, y: f64, z: f64) -> String {
     format!("Pos:[{:?}d,{:?}d,{:?}d]", x + ORIGIN.x as f64, y + ORIGIN.y as f64, z + ORIGIN.z as f64)
 }
 
-/// The tick each count of things that `is` picks out was first seen, counted from 1.
+/// The ticks, counted from 1, at which the number of matching entities changed, with the new
+/// number.
 fn steps(samples: &[Vec<Seen>], is: impl Fn(&Seen) -> bool) -> Vec<(usize, usize)> {
     let mut out: Vec<(usize, usize)> = Vec::new();
     for (t, s) in samples.iter().enumerate() {
@@ -33,12 +31,11 @@ fn steps(samples: &[Vec<Seen>], is: impl Fn(&Seen) -> bool) -> Vec<(usize, usize
     out
 }
 
-/// Spawners: when they spawn, with riders, gone on with from saved data, and what their mobs wear.
 pub fn spawners(w: &mut World, r: &mut Report) -> Result<()> {
     let setup = Setup { clock: MIDNIGHT, ..Setup::new((-8, 0, -8), (40, 12, 8)) };
     w.reset(&setup)?;
     w.player([16.5, 6.0, 0.5], false)?;
-    // Whoever spawns appears at a set place, a zombie with a rider, and is gone before the next.
+    // Each spawn is at a fixed position and is removed before the next.
     let tag = |x: i32| {
         let entity = format!(
             r#"{{id:"minecraft:zombie",NoAI:1b,NoGravity:1b,{},Passengers:[{{id:"minecraft:skeleton",NoAI:1b,Health:7f}}]}}"#,
@@ -50,7 +47,7 @@ pub fn spawners(w: &mut World, r: &mut Report) -> Result<()> {
     };
     w.put(&[(at(0, 4, 0), "spawner", &tag(0))])?;
     let mut samples = w.sample(20, 1, setup.area, true)?;
-    // Another spawner takes over from what the first one saves.
+    // A second spawner continues from the saved data of the first.
     let saved = w.block_tag(at(0, 4, 0))?.context("no spawner")?;
     let saved =
         to_snbt(&saved).replace(&format!("{:?}d", 3.5 + ORIGIN.x as f64), &format!("{:?}d", 27.5 + ORIGIN.x as f64));
@@ -67,7 +64,6 @@ pub fn spawners(w: &mut World, r: &mut Report) -> Result<()> {
         r.exact(format!("{name}: zombies seen with no rider"), samples.iter().flatten().filter(bare).count());
     }
 
-    // Many at once, for what they wear and how they come.
     let setup = Setup { clock: MIDNIGHT, ..Setup::new((-8, 0, -8), (8, 30, 8)) };
     let mut worn = BTreeMap::new();
     let mut kinds = BTreeMap::new();
@@ -106,11 +102,10 @@ pub fn spawners(w: &mut World, r: &mut Report) -> Result<()> {
     Ok(())
 }
 
-/// Trial spawners: every state in turn, with equipped mobs, and one gone on with from saved data.
 pub fn trial_spawners(w: &mut World, r: &mut Report) -> Result<()> {
     let setup = Setup { clock: MIDNIGHT, ..Setup::new((-6, 0, -6), (22, 12, 6)) };
     w.reset(&setup)?;
-    // A trial spawner asks whether mobs may spawn at all; on stone nothing else does.
+    // A trial spawner checks whether mobs may spawn at all; on stone nothing else spawns.
     w.command("gamerule spawn_mobs true")?;
     w.player([8.5, 5.0, 0.5], false)?;
     let tag = |x: i32| {
@@ -153,9 +148,8 @@ pub fn trial_spawners(w: &mut World, r: &mut Report) -> Result<()> {
     Ok(())
 }
 
-/// How mobs come to a floor of seven chunks square at the bottom of the world with a player in the
-/// middle, over many short runs that each start with none. Glass high above the floor makes most
-/// tries miss it, or the first tick would reach the cap.
+/// Many short runs on a floor at the bottom of the world, each starting without mobs. Most attempts
+/// miss the floor because of the glass high above it; otherwise the first tick would reach the cap.
 fn spawns(
     w: &mut World,
     r: &mut Report,
@@ -176,11 +170,11 @@ fn spawns(
         (BTreeMap::new(), Vec::new(), Vec::new(), BTreeMap::new());
     let mut nth = 0;
     for _ in 0..rounds {
-        // A round is too short for a mob to walk far or for the cap to be reached.
+        // A round is too short for mobs to walk far or to reach the cap.
         let seen = w.sample(5, 5, setup.area, false)?.pop().unwrap_or_default();
         w.remove_entities(Area::new(low - at(16, 0, 16), high + at(16, 0, 16)))?;
         groups.push(seen.len() as f64);
-        // Mobs of a group come together and stand together, so one in five is a draw of its own.
+        // Mobs of a group spawn together, so only one in five counts as an independent draw.
         for e in seen {
             nth += 1;
             if nth % 5 != 0 {
@@ -202,7 +196,7 @@ fn spawns(
     Ok(())
 }
 
-/// The seven chunks each way about the player's, from the bottom of the world up to `top` blocks.
+/// Seven chunks square around the player's, from the bottom of the world up to `top` blocks.
 fn plain(dimension: Dimension, biome: &'static str, top: i32) -> Setup {
     let low = dimension.kind().min_y - ORIGIN.y;
     Setup { dimension, clock: MIDNIGHT, spawning: Some(biome.to_string()), ..Setup::new((-48, low, -48), (63, low + top, 63)) }
@@ -212,14 +206,14 @@ pub fn plains(w: &mut World, r: &mut Report) -> Result<()> {
     spawns(w, r, plain(Dimension::Overworld, "plains", 44), "stone", None, 150)
 }
 
-/// The nether's own ground is cleared up to its roof, as spawns are tried at every height below
-/// the highest block.
+/// The area is cleared up to the roof, since spawns are tried at every height below the highest
+/// block.
 pub fn nether(w: &mut World, r: &mut Report) -> Result<()> {
     spawns(w, r, plain(Dimension::TheNether, "nether_wastes", 128), "netherrack", None, 150)
 }
 
 pub fn fortress(w: &mut World, r: &mut Report) -> Result<()> {
-    // Its kinds come in groups, so their shares take more rounds to settle.
+    // Its mobs come in groups, so their shares take more rounds to settle.
     let setup = plain(Dimension::TheNether, "nether_wastes", 128);
     spawns(w, r, setup, "nether_bricks", Some("minecraft:fortress"), 300)
 }

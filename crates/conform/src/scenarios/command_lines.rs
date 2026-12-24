@@ -1,13 +1,10 @@
-//! Commands, each with whether it is taken, whether it succeeds and what it returns.
-
 use crate::bench::{Setup, World, abs, at, number};
 use crate::report::Report;
 use anyhow::Result;
 use rdk_core::nbt::{Nbt, path, to_snbt};
 use rdk_core::Area;
 
-/// Runs a command and says what came of it: `refused` where it does not parse, else its success
-/// and its result.
+/// `refused` if it does not parse, otherwise its success and result.
 fn outcome(w: &mut World, cmd: &str) -> Result<String> {
     let m = "@e[type=marker,tag=out,limit=1]";
     w.command(&format!("data modify entity {m} data set value {{}}"))?;
@@ -24,7 +21,6 @@ fn outcome(w: &mut World, cmd: &str) -> Result<String> {
     })
 }
 
-/// What the entity marker holds under `key`.
 fn kept(w: &mut World, key: &str) -> Result<Option<String>> {
     let seen = w.entities(Area::new(at(-1, 0, -1), at(1, 2, 1)))?;
     Ok(seen.iter().find(|e| e.id == "marker").and_then(|e| e.get(&["data", key])).map(to_snbt))
@@ -40,7 +36,6 @@ pub fn command_lines(w: &mut World, r: &mut Report) -> Result<()> {
     let b = abs(at(3, 1, 3));
     let c = abs(at(6, 1, 3));
 
-    // Items in and out of slots; after each, what the barrel holds.
     fresh(w)?;
     let box_ = r#"shulker_box[container=[{slot:1,item:{id:stone,count:3}}]]"#;
     let steps = [
@@ -80,7 +75,7 @@ pub fn command_lines(w: &mut World, r: &mut Report) -> Result<()> {
         for p in [at(3, 1, 3), at(6, 1, 3)] {
             holds.push(w.block_tag(p)?.as_ref().and_then(|t| path(t, &["Items"])).map(to_snbt));
         }
-        // What loot draws is left to chance.
+        // The loot drawn is random.
         if !s.contains("fish") {
             r.exact(format!("{s}: what the blocks hold"), holds);
         }
@@ -104,7 +99,6 @@ pub fn command_lines(w: &mut World, r: &mut Report) -> Result<()> {
         r.exact(format!("a function that holds `{line}` loads"), loaded);
     }
 
-    // Entities: effects, saddles and predicates.
     fresh(w)?;
     w.summon("pig", [5.5, 1.0, 5.5], r#"{CustomName:"a",NoAI:1b}"#)?;
     w.summon("pig", [7.5, 1.0, 5.5], r#"{CustomName:"b",NoAI:1b,equipment:{saddle:{id:"minecraft:saddle",count:1}}}"#)?;
@@ -129,7 +123,6 @@ pub fn command_lines(w: &mut World, r: &mut Report) -> Result<()> {
         r.exact(s, out);
     }
 
-    // Loot without a tool, numbers and times.
     fresh(w)?;
     let far = abs(at(9, 1, 9));
     let fish = format!(
@@ -166,7 +159,7 @@ pub fn command_lines(w: &mut World, r: &mut Report) -> Result<()> {
         r.exact(s, out);
     }
 
-    // Tags: numbers put into what holds another kind, and stacks that are refused.
+    // Numbers added to lists of another type, and stacks that are refused.
     fresh(w)?;
     let sign = abs(at(3, 1, 3));
     for waxed in ["256d", "0.5d", "256", "0b", "300.7f", "true"] {
@@ -229,7 +222,7 @@ pub fn command_lines(w: &mut World, r: &mut Report) -> Result<()> {
         r.exact(format!("a slot set to {item}"), (out, tag.as_ref().and_then(|t| path(t, &["Items"])).map(to_snbt)));
     }
 
-    // A box in a dispenser that holds a worn-out tool, which only the data command can put there.
+    // Only the data command can put a box with a worn-out tool there.
     let (d, up) = (abs(at(8, 1, 8)), at(9, 1, 8));
     w.command(&format!("setblock {d} dispenser[facing=east]"))?;
     w.command(&format!(
@@ -245,7 +238,6 @@ pub fn command_lines(w: &mut World, r: &mut Report) -> Result<()> {
     frost_walker(w, r)
 }
 
-/// Mobs in boots of frost walking put over water, with and without the rule that lets them.
 fn frost_walker(w: &mut World, r: &mut Report) -> Result<()> {
     for griefing in [true, false] {
         w.reset(&Setup::new((-6, 0, -6), (30, 6, 6)))?;

@@ -1,8 +1,5 @@
-//! Conformance: the same case run on the simulator and on the real game, block change by block change.
-//!
-//! A case is a small world and what a person does to it. Running it on the game records the game's
-//! trace into the case; the corpus keeps those cases, so `cargo test` checks the simulator against
-//! the game with no server. [`fuzz`] makes random cases and shrinks the ones that disagree.
+//! Runs the same case on the simulator and on the real game, and compares the block changes. The
+//! corpus keeps cases with the game's trace, so `cargo test` checks the simulator without a server.
 
 pub mod chance;
 pub mod circuits;
@@ -13,7 +10,6 @@ pub mod report;
 pub mod scenarios;
 pub mod spread;
 
-/// The backend the scenarios are written against.
 pub use rdk_bench as bench;
 pub use rdk_bench::{Event, Mismatch, ORIGIN, Start, compare, decode_nbt, encode_nbt, game_data};
 
@@ -29,75 +25,67 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// Space around a case's blocks that is cleared and watched too.
+/// Space around the blocks of a case that is cleared and watched too.
 const MARGIN: i32 = 3;
 
-/// A small world and what a person does to it.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Case {
-    /// What the case checks, in a few words.
     pub name: String,
     /// The profile whose game the trace comes from.
     pub profile: String,
-    /// Blocks written before the case starts, with no updates: `[x, y, z, state]`.
+    /// Written before the case starts, with no updates: `[x, y, z, state]`.
     pub setup: Vec<(i32, i32, i32, String)>,
-    /// Saved block entities for setup blocks, such as chest items: `[x, y, z, base64 NBT]`.
+    /// Saved block entities of the setup: `[x, y, z, base64 NBT]`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub block_entities: Vec<(i32, i32, i32, String)>,
     pub steps: Vec<Step>,
-    /// The time the case starts at; recorded with the trace, or game time and clock 0 without it.
+    /// Recorded with the trace; without it, game time and clock are 0.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start: Option<Start>,
-    /// The dimension the case runs in, where it is not the overworld.
+    /// `None` for the overworld.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dimension: Option<Dimension>,
-    /// What stands in other dimensions of the same server, which then all run.
+    /// What stands in other dimensions of the same server; then all dimensions run.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub elsewhere: Vec<Elsewhere>,
-    /// The game rule `random_tick_speed` while the case runs, where the server's own is not wanted.
+    /// The game rule while the case runs; `None` keeps the server's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub random_tick_speed: Option<i32>,
-    /// The game's experiments the case needs, by the id of the data pack that turns each on, such
-    /// as `redstone_experiments`. A world has them from its start, so they take a server of their own.
+    /// Ids of the data packs that turn on experiments, such as `redstone_experiments`. A world has
+    /// them from its start, so they need a server of their own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub experiments: Vec<String>,
-    /// How chunks load and unload, where not every chunk is loaded and runs; `forced` counts from
-    /// the chunk the case starts in. The bench keeps every chunk it touches loaded, so such a case
-    /// runs on the simulator alone.
+    /// `None` keeps every chunk loaded. `forced` counts from the chunk the case starts in. The
+    /// bench keeps all chunks loaded, so such a case runs only on the simulator.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chunks: Option<rdk_sim::ChunkRules>,
-    /// Why the simulator is known to disagree, when it is. Replay then expects a mismatch, so a fix
-    /// shows up as a case to unmark.
+    /// Why the simulator is known to disagree. Replay then expects a mismatch, so that a fix shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drift: Option<String>,
     /// The game's block changes, once recorded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trace: Option<Vec<Event>>,
-    /// What the block entities hold at the end, by [`Run::contents`], if the case is about that;
-    /// empty until recorded.
+    /// [`Run::contents`] at the end, if the case is about that; empty until recorded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contents: Option<Vec<String>>,
 }
 
-/// The part of a case in a dimension other than its own. The steps act in the case's own.
+/// The steps act only in the case's own dimension.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Elsewhere {
     pub dimension: Dimension,
-    /// As [`Case::setup`].
     pub setup: Vec<(i32, i32, i32, String)>,
-    /// As [`Case::block_entities`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub block_entities: Vec<(i32, i32, i32, String)>,
 }
 
-/// One thing the person does.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "do")]
 pub enum Step {
-    /// Places a block as the bench player does, clicking it afterwards until it matches `state`.
+    /// Places a block as the bench player does, then clicks it until it matches `state`.
     Place { at: Pos, state: String },
-    /// Right-clicks a block with an empty hand: its top while looking down, or the face toward
-    /// `look` while looking that way.
+    /// Clicks with an empty hand: the top while looking down, or the face towards `look` while
+    /// looking that way.
     Use {
         at: Pos,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -105,7 +93,7 @@ pub enum Step {
     },
     /// Breaks a block with an empty hand.
     Mine { at: Pos },
-    /// Summons a mob centred over `at`, its feet `height_16` sixteenths above the block's base.
+    /// Centred over `at`, the feet `height_16` sixteenths above the block's base.
     SummonMob {
         at: Pos,
         mob: String,
@@ -117,7 +105,7 @@ pub enum Step {
 }
 
 impl Step {
-    /// The block the step acts on, or the block containing the mob's feet.
+    /// For a mob, the block that contains its feet.
     fn target(&self) -> Option<Pos> {
         match self {
             Step::Place { at, .. } | Step::Use { at, .. } | Step::Mine { at } => Some(*at),
@@ -132,7 +120,6 @@ fn mob_pos(at: Pos, height_16: u8) -> [f64; 3] {
     [p.x as f64 + 0.5, p.y as f64 + f64::from(height_16) / 16.0, p.z as f64 + 0.5]
 }
 
-/// The box around blocks and other places, with the margin a case is watched with.
 fn area_of(setup: &[(i32, i32, i32, String)], places: impl Iterator<Item = Pos>) -> Area {
     let mut ps: Vec<Pos> = setup.iter().map(|&(x, y, z, _)| Pos::new(x, y, z)).collect();
     ps.extend(places);
@@ -144,16 +131,15 @@ fn area_of(setup: &[(i32, i32, i32, String)], places: impl Iterator<Item = Pos>)
     Area::new(Pos::new(lo.x - m, lo.y - 1, lo.z - m), Pos::new(hi.x + m, hi.y + m, hi.z + m))
 }
 
-/// What a case runs in on the simulator.
 #[derive(Clone)]
 enum SimWorld {
     One(Box<Sim>),
-    /// A server's levels, and the case's own among them.
+    /// The levels of a server, and which one is the case's own.
     Several(Levels, Dimension),
 }
 
 impl SimWorld {
-    /// The case's own level. Ticking it ticks all there are.
+    /// Ticking this level ticks all of them.
     fn home(&mut self) -> &mut Sim {
         match self {
             SimWorld::One(sim) => sim,
@@ -169,7 +155,6 @@ impl SimWorld {
     }
 }
 
-/// The first line in which what two runs hold at the end ([`Run::contents`]) differs.
 pub fn contents_differ(game: &[String], sim: &[String]) -> Option<String> {
     let missing = |from: &[String], of: &[String]| of.iter().find(|l| !from.contains(l)).cloned();
     match (missing(sim, game), missing(game, sim)) {
@@ -181,8 +166,8 @@ pub fn contents_differ(game: &[String], sim: &[String]) -> Option<String> {
     }
 }
 
-/// What a block entity's saved tag holds, on one line after its place, or `None` if it is of a kind
-/// that holds nothing. A hopper's cooldown is left out: Lithium lets hoppers sleep.
+/// One line per block entity, `None` for kinds that hold nothing. A hopper's cooldown is left out,
+/// since Lithium lets hoppers sleep.
 fn held(p: Pos, tag: &Nbt) -> Option<String> {
     let Nbt::Compound(m) = tag else { return None };
     let stack = |t: &Nbt| {
@@ -222,7 +207,7 @@ fn held(p: Pos, tag: &Nbt) -> Option<String> {
     (!parts.is_empty()).then(|| format!("{} {} {}: {}", p.x, p.y, p.z, parts.join(" ")))
 }
 
-/// Writes blocks as the bench pastes: each block, then its block entity's tag, which marks it changed.
+/// As the bench pastes: each block, then its block entity's tag, which marks it changed.
 fn paste(sim: &mut Sim, setup: &[(i32, i32, i32, String)], block_entities: &[(i32, i32, i32, String)]) -> Result<()> {
     let tags: std::collections::HashMap<(i32, i32, i32), &String> =
         block_entities.iter().map(|(x, y, z, b)| ((*x, *y, *z), b)).collect();
@@ -238,7 +223,6 @@ fn paste(sim: &mut Sim, setup: &[(i32, i32, i32, String)], block_entities: &[(i3
     Ok(())
 }
 
-/// Blocks as the bench's `set` takes them, at [`ORIGIN`].
 fn real_blocks(setup: &[(i32, i32, i32, String)], block_entities: &[(i32, i32, i32, String)]) -> Vec<Value> {
     let bes: std::collections::HashMap<(i32, i32, i32), &String> =
         block_entities.iter().map(|(x, y, z, b)| ((*x, *y, *z), b)).collect();
@@ -252,7 +236,6 @@ fn real_blocks(setup: &[(i32, i32, i32, String)], block_entities: &[(i32, i32, i
 }
 
 impl Case {
-    /// An error if two parts of the case are in one dimension.
     fn check_dimensions(&self) -> Result<()> {
         let mut met = vec![self.dimension.unwrap_or_default()];
         for e in &self.elsewhere {
@@ -264,12 +247,10 @@ impl Case {
         Ok(())
     }
 
-    /// The blocks the case can touch: its blocks and the places its steps act on, with a margin.
     pub fn area(&self) -> Area {
         area_of(&self.setup, self.steps.iter().filter_map(Step::target))
     }
 
-    /// The case with no random ticks on either side.
     pub fn without_random_ticks(&self) -> Case {
         Case { random_tick_speed: Some(0), trace: None, ..self.clone() }
     }
@@ -279,7 +260,7 @@ impl Case {
         serde_json::from_str(&text).with_context(|| format!("bad case {}", path.display()))
     }
 
-    /// Writes the case with one step and one event per line, so diffs of the corpus stay readable.
+    /// One step and one event per line, so that diffs of the corpus stay readable.
     pub fn save(&self, path: &Path) -> Result<()> {
         let line = |v: &dyn erased::Json| v.json();
         let mut s = String::from("{\n");
@@ -326,18 +307,15 @@ impl Case {
         std::fs::write(path, s).with_context(|| format!("cannot write {}", path.display()))
     }
 
-    /// Runs the case on the simulator, at [`ORIGIN`] as on the game: the game orders some updates by
-    /// where blocks are, so the same case elsewhere can run differently.
+    /// Runs at [`ORIGIN`] as on the game, since the game orders some updates by position.
     pub fn run_sim(&self, data: Arc<GameData>) -> Result<Run> {
         self.run_sim_as(data, None, false)
     }
 
-    /// [`Case::run_sim`] with the simulator's draws starting from `seed`.
     pub fn run_sim_drawing(&self, data: Arc<GameData>, seed: Option<u64>) -> Result<Run> {
         self.run_sim_as(data, seed, false)
     }
 
-    /// [`Case::run_sim`], with [`Run::causes`] if `causes`.
     pub fn run_sim_with(&self, data: Arc<GameData>, causes: bool) -> Result<Run> {
         self.run_sim_as(data, None, causes)
     }
@@ -399,7 +377,6 @@ impl Case {
         Ok(Run { events, elsewhere, notes, gaps, issues, why, start, causes, contents, dropped })
     }
 
-    /// [`Case::run_sim_drawing`] for [`spread`], with looks as [`Case::run_real_looking`] takes them.
     fn run_sim_looking(&self, data: Arc<GameData>, seed: u64, faults: rdk_sim::Faults) -> Result<spread::Seen> {
         let mut world = self.start_sim(data, Some(seed), false)?;
         let sim = world.home();
@@ -422,13 +399,10 @@ impl Case {
         Ok(spread::Seen { events, looks })
     }
 
-    /// The ticks its steps take together.
     pub fn ticks(&self) -> u64 {
         self.steps.iter().map(|s| if let Step::Wait { ticks } = s { u64::from(*ticks) } else { 0 }).sum()
     }
 
-    /// The case before its first step on the simulator: one level, or those of a server where it
-    /// has parts elsewhere.
     fn start_sim(&self, data: Arc<GameData>, seed: Option<u64>, trace: bool) -> Result<SimWorld> {
         let mut rules = Rules::detect(&data);
         if let Some(d) = self.dimension {
@@ -480,7 +454,6 @@ impl Case {
         Ok(world)
     }
 
-    /// Does step `i` in the case's own level on the simulator.
     fn sim_step(&self, sim: &mut Sim, i: usize, step: &Step, issues: &mut Vec<String>) -> Result<()> {
         let at = |p: &Pos| *p + ORIGIN;
         sim.begin_action(None);
@@ -503,7 +476,7 @@ impl Case {
                 sim.mine(at(pos));
             }
             Step::SummonMob { at, mob, height_16 } => {
-                // The bench loads the mob from NBT, skipping finalizeSpawn.
+                // The bench loads the mob from NBT, which skips `finalizeSpawn`.
                 let opts = MobOptions { reason: None, ..Default::default() };
                 sim.summon_mob(mob, mob_pos(*at, *height_16), &opts)
                     .or_else(|| sim.summon_living(mob, mob_pos(*at, *height_16), &opts.living))
@@ -514,8 +487,7 @@ impl Case {
         Ok(())
     }
 
-    /// Empties the case's other dimensions on a bench server, builds its parts there if `build`,
-    /// and goes back to the case's own.
+    /// Leaves the server in the case's own dimension.
     fn set_elsewhere(&self, server: &mut rdk_real::Server, build: bool) -> Result<()> {
         let shift = |p: Pos| json!([p.x + ORIGIN.x, p.y + ORIGIN.y, p.z + ORIGIN.z]);
         let m = Pos::new(FLOW_MARGIN, FLOW_MARGIN, FLOW_MARGIN);
@@ -531,17 +503,14 @@ impl Case {
         Ok(())
     }
 
-    /// Runs the case on a bench server, at [`ORIGIN`].
     pub fn run_real(&self, server: &mut rdk_real::Server) -> Result<Run> {
         self.run_real_with(server, false)
     }
 
-    /// [`Case::run_real`], with [`Run::causes`] if `causes`.
     pub fn run_real_with(&self, server: &mut rdk_real::Server, causes: bool) -> Result<Run> {
         self.run_real_as(server, causes, None)
     }
 
-    /// [`Case::run_real`], with a look every so many ticks of waiting: see [`spread`].
     fn run_real_looking(&self, server: &mut rdk_real::Server, looks: &mut Vec<spread::Look>) -> Result<Run> {
         self.run_real_as(server, false, Some(looks))
     }
@@ -570,7 +539,8 @@ impl Case {
             }
         }
         server.call("clear", json!({ "area": [shift(area.min - m), shift(area.max + m)] }))?;
-        // The empty bench runs up to the period, then the clock is set, so every run starts alike.
+        // The empty bench runs up to the period, then the clock is set, so that every run starts
+        // alike.
         let hello = server.call("hello", Value::Null)?;
         let now = hello["game_time"].as_u64().ok_or_else(|| anyhow!("no game time in hello"))?;
         let ahead = now.next_multiple_of(TIME_PERIOD) - now;
@@ -603,7 +573,7 @@ impl Case {
         for (i, step) in self.steps.iter().enumerate() {
             match step {
                 Step::Place { at, state } => match server.call("place", json!({ "pos": shift(*at), "state": state })) {
-                    // The game refuses to place into an occupied block; that is a step that did not go as written.
+                    // The game refuses to place into an occupied block.
                     Err(e) if server.alive() => issues.push(format!("step {i}: placing {state}: {e}")),
                     Err(e) => return Err(e),
                     Ok(r) => {
@@ -691,7 +661,7 @@ fn list(key: &str, items: impl Iterator<Item = String>) -> String {
 }
 
 mod erased {
-    /// Compact JSON for anything serialisable, behind one object-safe trait.
+    /// One object-safe trait for everything serialisable.
     pub trait Json {
         fn json(&self) -> String;
     }
@@ -702,42 +672,35 @@ mod erased {
     }
 }
 
-/// A note of the simulator, placed from [`ORIGIN`].
 fn note_of(n: rdk_sim::Note) -> String {
     format!("{} at {:?}: {}", n.block, n.pos - ORIGIN, n.what)
 }
 
-/// What one run of a case did.
 #[derive(Clone, Debug, Default)]
 pub struct Run {
     pub events: Vec<Event>,
-    /// The changes in each of the case's other dimensions.
     pub elsewhere: Vec<(Dimension, Vec<Event>)>,
-    /// What the simulator could not copy, from its notes.
     pub notes: Vec<String>,
-    /// The ticks in which the simulator came to something it does not copy, by the same notes.
+    /// The ticks in which the simulator reached something it does not copy.
     pub gaps: Vec<u64>,
     /// Steps that did not go as written, such as a block that could not be placed.
     pub issues: Vec<String>,
     /// For each simulated event, the start of the chain of updates that caused it.
     pub why: Vec<String>,
-    /// When the case started.
     pub start: Start,
-    /// What led to each change, when asked for, placed from [`ORIGIN`].
+    /// Recorded only on request.
     pub causes: Option<CauseRecord>,
-    /// Where the case has [`Case::contents`], what each block entity that can hold something holds
-    /// at the end, one line each.
+    /// Only if the case has [`Case::contents`]: one line per block entity that can hold something.
     pub contents: Vec<String>,
-    /// On the simulator, and with `contents`, the items lying about at the end.
+    /// Items lying on the ground at the end; only on the simulator, and with `contents`.
     pub dropped: Vec<(String, u32)>,
 }
 
-/// The corpus of this repository. `RDK_HOME` moves profiles and instances, not the cases.
+/// `RDK_HOME` moves profiles and instances, not the corpus.
 pub fn corpus_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("corpus")
 }
 
-/// Every case in a folder, sorted by file name.
 pub fn load_corpus(dir: &Path) -> Result<Vec<(PathBuf, Case)>> {
     let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)
         .with_context(|| format!("no corpus at {}", dir.display()))?
@@ -762,8 +725,8 @@ mod tests {
         run.events.iter().filter(|e| e.6.starts_with(block)).map(|e| (e.0, e.6.clone())).collect()
     }
 
-    /// `CreakingHeartBlockEntity.serverTick`: the ticker starts at 0 and acts once it is below 0,
-    /// on the second tick, where `CREAKING_ACTIVE` holds from 12600 to 23400.
+    /// `CreakingHeartBlockEntity.serverTick` acts on the second tick, where `CREAKING_ACTIVE` holds
+    /// from 12600 to 23400.
     #[test]
     fn a_creaking_heart_follows_the_clock_the_case_starts_at() {
         let at = |clock: i64| {
@@ -785,8 +748,6 @@ mod tests {
         assert!(night[0].1.contains("creaking_heart_state=awake"), "{night:?}");
     }
 
-    /// With `chunks`, a repeater runs only where its chunk ticks blocks, and the setting is saved
-    /// with the case.
     #[test]
     fn a_case_may_leave_chunks_unloaded() {
         let at = |forced: i32| {
@@ -823,8 +784,6 @@ mod tests {
         }
     }
 
-    /// The same changes in the same order, the same draws and the same entities, whether causes are
-    /// recorded or not.
     #[test]
     fn recording_causes_changes_nothing() {
         let data = game_data("josanism").unwrap();
@@ -917,9 +876,9 @@ mod tests {
         assert!(!part(&[e("random_tick"), e("block_tick")], &[e("random_tick")]));
     }
 
-    /// Sand that falls into an End portal is in the case's own dimension and in the End, where it
-    /// lands on the platform the portal makes (`EndPortalBlock.getPortalDestination`). A furnace in
-    /// the Nether burns out with its fuel (`AbstractFurnaceBlockEntity.serverTick`).
+    /// The sand lands on the platform the portal makes in the End
+    /// (`EndPortalBlock.getPortalDestination`), and the furnace in the Nether burns out
+    /// (`AbstractFurnaceBlockEntity.serverTick`).
     #[test]
     fn a_case_runs_the_dimensions_it_builds_in() {
         let fuel = encode_nbt(&rdk_core::nbt::from_snbt("{lit_time_remaining:3s,lit_total_time:3s}").unwrap()).unwrap();
@@ -942,7 +901,6 @@ mod tests {
         let [out] = &burnt[..] else { panic!("{burnt:?}") };
         assert_eq!((out.0, out.6.as_str()), (3, "furnace[facing=north,lit=false]"));
         assert!(changed.iter().any(|e| (e.2, e.4) == (100, 0) && e.6 == "sand"), "{changed:?}");
-        // The case's own trace has none of it.
         assert!(run.events.iter().all(|e| e.2 < 50), "{:?}", run.events);
         let twice = Case { dimension: Some(Dimension::TheEnd), ..c };
         assert!(twice.run_sim(game_data("josanism").unwrap()).is_err());

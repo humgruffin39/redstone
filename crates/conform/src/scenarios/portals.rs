@@ -1,5 +1,3 @@
-//! What goes through a portal to another dimension and comes back.
-
 use super::{NO_SPEED, tracks};
 use crate::ORIGIN;
 use crate::bench::{Setup, World, abs, at, items, number, text};
@@ -9,7 +7,7 @@ use rdk_core::Area;
 use rdk_core::nbt::path;
 use rdk_sim::Dimension::{self, Overworld, TheEnd, TheNether};
 
-/// What travels: a name, the entity and more of its tag.
+/// The name, the entity and more of its tag.
 const TRAVELLERS: [(&str, &str, &str); 3] = [
     ("item", "item", r#"Item:{id:"minecraft:diamond",count:5},PickupDelay:32767s"#),
     (
@@ -20,8 +18,8 @@ const TRAVELLERS: [(&str, &str, &str); 3] = [
     ("pig", "pig", "PersistenceRequired:1b"),
 ];
 
-/// More than the 300 ticks something that went through waits before it goes again, once it is out
-/// of the portal (`Entity.getDimensionChangingDelay`).
+/// Longer than the 300 ticks before something can use a portal again
+/// (`Entity.getDimensionChangingDelay`).
 const WAIT: u32 = 330;
 
 fn tag(name: &str, motion: [f64; 3], more: &str) -> String {
@@ -29,7 +27,6 @@ fn tag(name: &str, motion: [f64; 3], more: &str) -> String {
     format!("{{CustomName:\"{name}\",Motion:{motion:?},{more}{speed}}}")
 }
 
-/// Lets `n` ticks run and notes where `name` is after each, by dimension.
 fn follow(w: &mut World, n: u32, area: Area, name: &str, seen: &mut [Track]) -> Result<()> {
     for _ in 0..n {
         w.tick(1)?;
@@ -42,14 +39,13 @@ fn follow(w: &mut World, n: u32, area: Area, name: &str, seen: &mut [Track]) -> 
     Ok(())
 }
 
-/// Where something was in a dimension tick by tick.
+/// The position in a dimension, tick by tick.
 type Track = (Dimension, Vec<Option<[f64; 3]>>);
 
 fn push(w: &mut World, name: &str, motion: [f64; 3]) -> Result<()> {
     w.command(&format!("data merge entity @e[name=\"{name}\",limit=1] {{Motion:{motion:?}}}"))
 }
 
-/// The tracks, the block changes on both sides and what the traveller still holds.
 fn tell(w: &mut World, r: &mut Report, area: Area, name: &str, seen: Vec<Track>) -> Result<()> {
     for (d, track) in seen {
         w.enter(d)?;
@@ -67,8 +63,7 @@ fn tell(w: &mut World, r: &mut Report, area: Area, name: &str, seen: Vec<Track>)
     Ok(())
 }
 
-/// Through a Nether portal into one that faces another way, away from it, and after the wait back.
-/// Rails with a detector on each side carry the minecart, and a hopper in the Nether empties it.
+/// Through a Nether portal into one that faces another way, and after the wait back.
 pub fn nether_portals(w: &mut World, r: &mut Report) -> Result<()> {
     let (low, high) = (at(-10, 0, -10), at(16, 8, 14));
     let area = Area::new(low, high);
@@ -109,7 +104,7 @@ pub fn nether_portals(w: &mut World, r: &mut Report) -> Result<()> {
         w.summon(id, [0.5, 1.0, z], &tag(name, [0.0, 0.0, speed], more))?;
         let mut seen = [(Overworld, Vec::new()), (TheNether, Vec::new())];
         follow(w, 40, area, name, &mut seen)?;
-        // The minecart rolls out to the west; the others stop short and go on to the east.
+        // The minecart rolls out to the west; the others stop short and are pushed east.
         if !cart {
             push(w, name, [0.9, 0.0, 0.0])?;
         }
@@ -121,8 +116,8 @@ pub fn nether_portals(w: &mut World, r: &mut Report) -> Result<()> {
     Ok(())
 }
 
-/// Through an End portal onto the platform, which is made anew, and after the wait through a portal
-/// there to the world's spawn point.
+/// Through an End portal onto the platform, and after the wait through a portal there to the
+/// world's spawn point.
 pub fn end_portals(w: &mut World, r: &mut Report) -> Result<()> {
     for (name, id, more) in TRAVELLERS {
         w.reset(&Setup { levels: true, ..Setup::new((-4, -56, -4), (106, 8, 4)) })?;
@@ -135,9 +130,9 @@ pub fn end_portals(w: &mut World, r: &mut Report) -> Result<()> {
         let area = Area::new(at(-4, -56, -4), at(106, 8, 4));
         follow(w, WAIT, area, name, &mut seen)?;
         w.enter(TheEnd)?;
-        // `ServerLevel.END_SPAWN_POINT` is 100 50 0, and the platform's floor two below it.
+        // `ServerLevel.END_SPAWN_POINT` is 100 50 0, and the platform's floor is two below it.
         w.set(at(100, 49, 0) - ORIGIN, "end_portal")?;
-        // What lies on the floor is below the plane of the portal.
+        // Something on the floor is below the plane of the portal.
         push(w, name, [0.0, 0.3, 0.0])?;
         follow(w, 60, area, name, &mut seen)?;
         tell(w, r, area, name, seen.into())?;

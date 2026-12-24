@@ -1,5 +1,3 @@
-//! What fluids, ice, icicles and plants do to each other.
-
 use super::{NO_SPEED, within};
 use crate::bench::{Setup, World, abs, at};
 use crate::Event;
@@ -9,8 +7,6 @@ use rdk_core::{Area, Dir};
 use rdk_sim::Dimension;
 use std::collections::BTreeMap;
 
-/// Lanes one block wide in which a fluid reaches what it washes away, under a sculk sensor, and
-/// water that comes to lie beside blue ice.
 pub fn fluids_and_ice(w: &mut World, r: &mut Report) -> Result<()> {
     const WASHED: [&str; 8] = [
         "redstone_wire",
@@ -44,7 +40,7 @@ pub fn fluids_and_ice(w: &mut World, r: &mut Report) -> Result<()> {
             let z = 4 * i as i32;
             let mut lane = within(&events, Area::new(at(-2, 0, z - 1), at(6, 5, z + 1)));
             if fluid == "lava" {
-                // The item that comes off moves by chance, and lies in the lava sooner or later.
+                // The dropped item moves at random, and falls into the lava at some point.
                 let first = lane.iter().filter(sensor).find(|e| e.6.contains("phase=active"));
                 *heard.entry(format!("{:?}", first.map(|e| e.0))).or_default() += 1;
                 lane.retain(|e| !sensor(&e));
@@ -54,7 +50,7 @@ pub fn fluids_and_ice(w: &mut World, r: &mut Report) -> Result<()> {
         r.counts(format!("{fluid}: when the sensors first hear something"), heard);
     }
 
-    // Each place of the ice from the middle of a cell the water is put into, and a wet block.
+    // The name, the ice's offset from the water, the ice and the fluid.
     type Cell = (&'static str, (i32, i32, i32), &'static str, &'static str);
     const CELLS: &[Cell] = &[
         ("east", (1, 0, 0), "blue_ice", "water[level=0]"),
@@ -74,10 +70,10 @@ pub fn fluids_and_ice(w: &mut World, r: &mut Report) -> Result<()> {
         w.fill(at(c.x - 2, 0, -2), at(c.x + 2, 3, 2), "stone")?;
         w.fill(at(c.x, 1, 0), at(c.x, 3, 0), "air")?;
         w.put(&[(at(c.x + x, c.y + y, z + c.z), ice, "")])?;
-        // The ice comes to the water, here.
+        // Here the ice is placed beside the water.
         w.fill(at(c.x - 2, 0, 4), at(c.x + 2, 3, 8), "stone")?;
         w.fill(at(c.x, 1, 6), at(c.x, 3, 6), "air")?;
-        // And water runs past the ice, here.
+        // Here the water flows past the ice.
         w.fill(at(c.x - 1, 0, 10), at(c.x + 1, 3, 20), "stone")?;
         w.fill(at(c.x, 1, 11), at(c.x, 3, 19), "air")?;
         w.put(&[(at(c.x + x, c.y + y, 16 + z), ice, "")])?;
@@ -104,7 +100,6 @@ pub fn fluids_and_ice(w: &mut World, r: &mut Report) -> Result<()> {
     brittle_ice(w, r)
 }
 
-/// Brittle ice in rows of three under mobs that stand still.
 fn brittle_ice(w: &mut World, r: &mut Report) -> Result<()> {
     const ON: [&str; 8] =
         ["villager", "cow", "stray", "frostbite", "skeleton", "armor_stand", "iron_golem", "chicken"];
@@ -137,7 +132,6 @@ fn brittle_ice(w: &mut World, r: &mut Report) -> Result<()> {
     w.command("gamerule mob_griefing true")
 }
 
-/// How long icicles get, how they meet and how they melt.
 pub fn icicles(w: &mut World, r: &mut Report) -> Result<()> {
     const ROOTS: [&str; 7] =
         ["packed_ice", "blue_ice", "ice", "stone", "snow_block", "dripstone_block", "brittle_ice"];
@@ -149,7 +143,7 @@ pub fn icicles(w: &mut World, r: &mut Report) -> Result<()> {
             let p = at(2 * x, 13, 2 * i as i32);
             w.put(&[(p, root, ""), (p.below(), "icicle[vertical_direction=down,thickness=tip,attached=true]", "")])?;
         }
-        // One from the floor that comes up to meet one from above, two blocks apart.
+        // An icicle from the floor and one from above, two blocks apart, grow to meet.
         let z = 2 * ROOTS.len() as i32;
         w.put(&[
             (at(2 * x, 13, z), "packed_ice", ""),
@@ -177,7 +171,7 @@ pub fn icicles(w: &mut World, r: &mut Report) -> Result<()> {
         }
     }
 
-    // Two long under stone, over what melts them and beside what does not; and one that stands.
+    // The name, the position of the heat source and its block.
     type Melt = (&'static str, (i32, i32, i32), &'static str);
     const NEAR: &[Melt] = &[
         ("nothing", (0, 0, 0), "air"),
@@ -231,7 +225,6 @@ pub fn icicles(w: &mut World, r: &mut Report) -> Result<()> {
     Ok(())
 }
 
-/// Walls under honey, leaves cut from their log, mushrooms and half a dripleaf.
 pub fn plants_and_walls(w: &mut World, r: &mut Report) -> Result<()> {
     w.reset(&Setup::new((-3, 0, -3), (40, 8, 30)))?;
     w.fill(at(-3, 0, -3), at(40, 0, 30), "stone")?;
@@ -247,7 +240,6 @@ pub fn plants_and_walls(w: &mut World, r: &mut Report) -> Result<()> {
         r.exact(format!("a wall under {over}"), wall);
     }
 
-    // A row of leaves by a log, the middle one changed for another that is as far.
     for (i, (state, held)) in [
         ("birch_leaves[distance=1]", "oak_leaves[distance=2]"),
         ("birch_leaves[distance=2]", "oak_leaves[distance=2]"),
@@ -265,7 +257,6 @@ pub fn plants_and_walls(w: &mut World, r: &mut Report) -> Result<()> {
             (at(1, 1, z), "oak_leaves[distance=1]", ""),
             (at(2, 1, z), held, ""),
             (at(3, 1, z), "oak_leaves[distance=3]", ""),
-            // An observer sees the last one change.
             (at(4, 1, z), "observer[facing=west,powered=false]", ""),
         ])?;
         w.set(at(1, 1, z), state)?;
@@ -296,7 +287,6 @@ pub fn plants_and_walls(w: &mut World, r: &mut Report) -> Result<()> {
             r.exact(format!("{plant} on {ground}"), (used, up));
         }
     }
-    // Half a small dripleaf, given bone meal.
     for (i, state) in ["small_dripleaf[half=lower,facing=north]", "small_dripleaf[half=upper,facing=north]"]
         .into_iter()
         .enumerate()
@@ -308,7 +298,6 @@ pub fn plants_and_walls(w: &mut World, r: &mut Report) -> Result<()> {
         r.exact(format!("bone meal on {state} alone"), now);
     }
 
-    // Mushrooms spread where it is dark, and where it is bright on what grows them alone.
     const FLOORS: [&str; 4] = ["stone", "glass", "mycelium", "podzol"];
     for (light, name) in [(false, "in the dark"), (true, "in the light")] {
         w.reset(&Setup { random_tick_speed: 600, ..Setup::new((-2, 0, -2), (40, 6, 142)) })?;

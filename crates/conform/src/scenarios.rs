@@ -1,8 +1,6 @@
-//! What the live tests run on the game and on the simulator, worked through a [`World`].
-//!
 //! A scenario measures only what chance does not decide, or enough draws to compare as a
-//! distribution. Mobs that must not walk have no movement speed: their AI runs and every push moves
-//! them, but no step of their own does.
+//! distribution. Mobs that must not walk have no movement speed: their AI runs and pushes move
+//! them, but they take no steps.
 
 mod cold_mobs;
 mod command_lines;
@@ -25,14 +23,13 @@ use rdk_core::data::GameData;
 use rdk_core::{Area, Pos};
 use std::sync::Arc;
 
-/// One thing to compare between the game and the simulator.
 pub struct Scenario {
     pub name: &'static str,
     pub run: fn(&mut World, &mut Report) -> Result<()>,
 }
 
 impl Scenario {
-    /// The game's experiments its world has, as [`Case::experiments`](crate::Case) lists them.
+    /// In the form of [`Case::experiments`](crate::Case).
     pub fn experiments(&self) -> &'static [&'static str] {
         match self.name {
             "improved_minecarts" => &["minecart_improvements"],
@@ -40,8 +37,7 @@ impl Scenario {
         }
     }
 
-    /// Turns its experiments on in the plain server's game data, which nothing else may hold yet,
-    /// for the simulator to run it with.
+    /// `data` must have no other owner. Changes the plain server's game data for the simulator.
     pub fn data(&self, mut data: Arc<GameData>) -> Arc<GameData> {
         if self.experiments().contains(&"minecart_improvements") {
             Arc::get_mut(&mut data).expect("game data of its own").minecart_improvements = true;
@@ -49,7 +45,7 @@ impl Scenario {
         data
     }
 
-    /// Runs it. Where it cannot go on, what it measured before stands, with a row that says why.
+    /// An error becomes a row of the report, which keeps what was measured before it.
     pub fn measure(&self, w: &mut World) -> Report {
         let mut r = Report::default();
         let end = (self.run)(w, &mut r);
@@ -58,7 +54,7 @@ impl Scenario {
     }
 }
 
-/// Every scenario, those that decide most about machines and farms first.
+/// The scenarios that decide most about machines and farms come first.
 pub const ALL: &[Scenario] = &[
     Scenario { name: "golem_trap", run: physics::golem_trap },
     Scenario { name: "hoppers_into_blocks", run: containers::hoppers_into_blocks },
@@ -106,20 +102,17 @@ pub const ALL: &[Scenario] = &[
     Scenario { name: "thaw_and_flee", run: cold_mobs::thaw_and_flee },
 ];
 
-/// The scenario of that name.
 pub fn find(name: &str) -> &'static Scenario {
     ALL.iter().find(|s| s.name == name).unwrap_or_else(|| panic!("no scenario {name}"))
 }
 
-/// The tag of a mob that is pushed but takes no step of its own.
+/// The tag of a mob that can be pushed but takes no steps.
 const NO_SPEED: &str = r#"attributes:[{id:"minecraft:movement_speed",base:0.0d}]"#;
 
-/// Where each named entity was in each sample.
 fn tracks(samples: &[Vec<Seen>], names: &[String]) -> Vec<Vec<Option<[f64; 3]>>> {
     names.iter().map(|n| samples.iter().map(|s| s.iter().find(|e| e.name == *n).map(|e| e.pos)).collect()).collect()
 }
 
-/// The changes inside an area alone.
 fn within(events: &[Event], area: Area) -> Vec<Event> {
     events.iter().filter(|e| area.contains(Pos::new(e.2, e.3, e.4))).cloned().collect()
 }

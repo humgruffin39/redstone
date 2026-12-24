@@ -1,6 +1,5 @@
-//! Random cases about blocks that hold something: containers full, empty and in between, moved by
-//! hoppers that pistons switch on and off. Some hold data as an old build can have it once brought
-//! up to date, which the game drops or takes as it loads.
+//! Random cases about blocks that hold items. Some have invalid data, as an upgraded old build can,
+//! which the game drops or corrects on loading.
 
 use super::{HORIZONTAL, Rng, part};
 use crate::{Case, Step, encode_nbt};
@@ -8,14 +7,13 @@ use rdk_core::nbt::from_snbt;
 use rdk_core::{Dir, Pos};
 use std::collections::BTreeMap;
 
-/// The side of the square floor.
 const SIZE: i32 = 11;
 
-/// What the name of a case says if some of its data is broken.
+/// Part of the name of a case with invalid data.
 pub const LEFTOVERS: &str = "with leftovers of old versions";
 
-/// Items by name, how many go in a slot, and components for some. None is the item of a block a
-/// case has, nor made or used up but by the blocks that cook, brew, craft, compost or dispense.
+/// Name, stack size and components. None is the item of a block that a case contains, and only
+/// blocks that cook, brew, craft, compost or dispense use them up.
 const GOODS: [(&str, u32, &str); 7] = [
     ("diamond", 64, ""),
     ("brick", 64, ""),
@@ -38,7 +36,7 @@ pub(super) fn items(list: &[(usize, String)]) -> String {
     format!("Items:[{}]", list.join(","))
 }
 
-/// A container's slots: empty, one item, a few stacks, or full to the last item or but for one.
+/// Empty, one item, a few stacks, full, or full but for one item.
 fn fill(r: &mut Rng, size: usize) -> Vec<(usize, String)> {
     let (id, max, components) = *r.pick(&GOODS);
     match r.below(6) {
@@ -68,8 +66,8 @@ fn fill(r: &mut Rng, size: usize) -> Vec<(usize, String)> {
     }
 }
 
-/// Damages a list of items as an update of old data can leave it: none of an item left, more than
-/// a slot takes, air, an item that is gone, and slots missing, taken twice or not there.
+/// Adds an entry as an upgrade of old data can leave it: a count of 0 or above the stack size, air,
+/// an unknown item, or a slot that is missing, used twice or out of range.
 fn spoil(r: &mut Rng, list: &str, size: usize) -> String {
     let more = match r.below(8) {
         0 => "{Slot:0b,id:\"minecraft:diamond\",count:0}".to_string(),
@@ -85,8 +83,7 @@ fn spoil(r: &mut Rng, list: &str, size: usize) -> String {
     if inner.is_empty() { format!("Items:[{more}]") } else { format!("Items:[{inner},{more}]") }
 }
 
-/// A block that holds something, and its tag. With `broken`, something about the tag is wrong or
-/// at odds with the block.
+/// Returns a state and a tag. With `broken`, the tag is invalid or contradicts the state.
 fn container(r: &mut Rng, broken: bool) -> (String, String) {
     let h = *r.pick(&HORIZONTAL);
     let listed = |r: &mut Rng, size: usize| {
@@ -102,7 +99,7 @@ fn container(r: &mut Rng, broken: bool) -> (String, String) {
             (format!("hopper[enabled=true,facing={facing}]"), tag)
         }
         2 | 3 => {
-            // One slot at most: the slot it takes from is drawn.
+            // One slot at most, since the slot it takes from is random.
             let block = *r.pick(&["dropper", "dispenser"]);
             let some = if r.chance(70) {
                 vec![(r.below(9) as usize, stack(r.pick(&["diamond", "brick"]), 1 + r.below(64) as i32, ""))]
@@ -173,7 +170,8 @@ fn container(r: &mut Rng, broken: bool) -> (String, String) {
                 0 => ("jukebox[has_record=false]".into(), String::new()),
                 1 => ("jukebox[has_record=true]".into(), format!("{{{record}}}")),
                 2 => ("jukebox[has_record=true]".into(), format!("{{{record},ticks_since_song_started:{ticks}L}}")),
-                // The songs last 185, 71 and 149 seconds: near the end of the second, or over it.
+                // These songs last 185, 71 and 149 seconds; this is near the end of the second, or
+                // past it.
                 _ => (
                     "jukebox[has_record=true]".into(),
                     format!(
@@ -205,7 +203,6 @@ fn container(r: &mut Rng, broken: bool) -> (String, String) {
             let list = match r.below(4) {
                 0 => Vec::new(),
                 1 => vec![(4, stack("diamond", 1, ""))],
-                // A block of diamonds.
                 2 => (0..9).map(|s| (s, stack("diamond", 1 + r.below(3) as i32, ""))).collect(),
                 _ => fill(r, 9),
             };
@@ -279,11 +276,10 @@ fn container(r: &mut Rng, broken: bool) -> (String, String) {
     }
 }
 
-/// What has been put where, each place once.
+/// State and tag by position; the first block at a position stays.
 #[derive(Default)]
 pub(super) struct Build {
     pub blocks: BTreeMap<(i32, i32, i32), (String, String)>,
-    /// Levers and buttons.
     pub switches: Vec<Pos>,
     broken: bool,
 }
@@ -318,7 +314,7 @@ impl Build {
         self.put(p, format!("hopper[enabled={enabled},facing={facing}]"), tag);
     }
 
-    /// A comparator that reads the block at `p` from its side `d`, with wire behind it.
+    /// A comparator reads the block at `p` from its side `d`, with wire behind it.
     pub fn comparator(&mut self, r: &mut Rng, p: Pos, d: Dir) {
         let mode = *r.pick(&["compare", "subtract"]);
         let at = p.offset(d);
@@ -328,12 +324,12 @@ impl Build {
         self.put(at.offset(d).below(), "stone", "");
     }
 
-    /// The case of what has been put, with no random ticks and what its blocks hold compared.
+    /// Random ticks are off, and what the blocks hold is compared.
     pub fn into_case(self, name: String, profile: &str, steps: Vec<Step>) -> Case {
         let mut setup = Vec::new();
         let mut block_entities = Vec::new();
         for ((x, y, z), (state, tag)) in self.blocks {
-            // A place taken by a step.
+            // An empty state reserves a place for a step.
             if state.is_empty() {
                 continue;
             }
@@ -366,8 +362,8 @@ pub(super) fn horizontal(r: &mut Rng) -> Dir {
     *r.pick(&[Dir::North, Dir::East, Dir::South, Dir::West])
 }
 
-/// A lever's piston moves a block that a torch powers from below. Beside where it is pushed to
-/// stands a hopper, and above it another piston, which both follow the block's power.
+/// A lever's piston moves a block that a torch powers from below. A hopper beside the block's
+/// destination and a piston above it both follow its power.
 fn pulled(r: &mut Rng, b: &mut Build) {
     let d = horizontal(r);
     let side = if r.chance(50) { d.clockwise() } else { d.counter_clockwise() };
@@ -389,7 +385,6 @@ fn pulled(r: &mut Rng, b: &mut Build) {
     } else {
         b.put(piston.offset(d), block, "");
     }
-    // What powers the block, or nothing where it is power itself.
     b.put(end.below(), "redstone_torch[lit=true]", "");
     b.put(end.offset_n(Dir::Down, 2), "stone", "");
     let on = !out || matches!(block, "slime_block");
@@ -417,7 +412,7 @@ fn pulled(r: &mut Rng, b: &mut Build) {
     }
 }
 
-/// Hoppers above and below a container, a lever at the upper, and a comparator beside.
+/// Hoppers above and below a container, a lever at the upper one, and a comparator beside.
 fn column(r: &mut Rng, b: &mut Build) {
     let at = Pos::new(2 + r.below(7) as i32, 2, 2 + r.below(7) as i32);
     b.container(r, at);
@@ -444,8 +439,8 @@ fn column(r: &mut Rng, b: &mut Build) {
 
 const DYES: [&str; 5] = ["red_dye", "white_dye", "light_blue_dye", "black_dye", "lime_dye"];
 
-/// The items of a recipe that looks at more than their kinds, in a crafter's slots. One in five
-/// has an item too many, too few or of another sort, and may make nothing.
+/// The items of a recipe that depends on more than item types. One in five has an item too many,
+/// too few or wrong, and may craft nothing.
 fn special_grid(r: &mut Rng) -> Vec<(usize, String)> {
     let one = |id: &str, components: &str| stack(id, 1, components);
     let dye = |r: &mut Rng| stack(r.pick(&DYES), 1 + r.below(3) as i32, "");
@@ -463,7 +458,7 @@ fn special_grid(r: &mut Rng) -> Vec<(usize, String)> {
         let more = *r.pick(&["", ",has_trail:1b", ",fade_colors:[255]"]);
         format!("{{\"minecraft:firework_explosion\":{{shape:\"{shape}\",colors:[11743532]{more}}}}}")
     };
-    // Items in slots of their own, and those that may be anywhere.
+    // Items in fixed slots, and items that may go anywhere.
     let (mut placed, mut loose): (Vec<(usize, String)>, Vec<String>) = (Vec::new(), Vec::new());
     match r.below(13) {
         0 | 1 => {
@@ -490,7 +485,7 @@ fn special_grid(r: &mut Rng) -> Vec<(usize, String)> {
             }
         }
         3 => {
-            // Six patterns are the most that can be copied.
+            // At most six patterns can be copied.
             let banner = *r.pick(&["white_banner", "black_banner"]);
             let own = patterns(r, 7);
             loose = vec![one(banner, &own), stack(banner, 1 + r.below(2) as i32, "")];
@@ -576,8 +571,6 @@ fn special_grid(r: &mut Rng) -> Vec<(usize, String)> {
     placed
 }
 
-/// A crafter with such a recipe in it, a lever on it, and something or nothing in front. Its lever
-/// is pulled a few times among the other steps.
 fn crafting(r: &mut Rng, b: &mut Build, steps: &mut Vec<Step>) {
     for _ in 0..20 {
         let at = Pos::new(1 + r.below(9) as i32, 1 + r.below(3) as i32, 1 + r.below(9) as i32);
@@ -606,8 +599,7 @@ fn crafting(r: &mut Rng, b: &mut Build, steps: &mut Vec<Step>) {
     }
 }
 
-/// A random case with blocks that hold something, on a stone floor. As with [`super::random_case`],
-/// a seed always makes the same one.
+/// The number and order of draws must not change, since a seed must keep giving the same case.
 pub fn filled_case(seed: u64, profile: &str) -> Case {
     let mut r = Rng::new(seed ^ 0x6669_6c6c_6564);
     let mut b = Build::default();
@@ -669,7 +661,7 @@ pub fn filled_case(seed: u64, profile: &str) -> Case {
         }
     }
     steps.push(Step::Wait { ticks: 40 });
-    // From numbers of its own, so that the cases without it stay the ones they were before.
+    // A generator of its own keeps the cases without a crafter unchanged.
     let mut own = Rng::new(seed ^ 0x0063_7261_6674_6572);
     if own.chance(25) {
         crafting(&mut own, &mut b, &mut steps);

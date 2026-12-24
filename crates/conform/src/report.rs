@@ -1,29 +1,25 @@
-//! What a scenario measured on one side, and how two sides compare.
-//!
-//! A row is exact unless chance decides it: then many draws are compared as a distribution, at a
-//! level where two runs of the same game differ about once in ten thousand rows.
+//! Results of a scenario on one side, and their comparison. Random results are compared as
+//! distributions, at a level where two runs of the same game differ in about one of ten thousand
+//! rows.
 
 use crate::Event;
 use std::collections::BTreeMap;
 use std::fmt;
 
-/// How many standard errors two means, and how far beyond chance two distributions, may differ.
+/// In standard errors, for means and for the counts of kinds.
 const LIMIT: f64 = 4.0;
 
-/// How many differences are written out.
 const SHOWN: usize = 30;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
-    /// The same on both sides.
     Exact(String),
-    /// Where something was tick by tick, `None` where it was gone, to within a millionth of a block.
+    /// Positions tick by tick, `None` where it was gone, compared to within a millionth of a block.
     Track(Vec<Option<[f64; 3]>>),
-    /// The same block changes in the same order.
     Events(Vec<Event>),
-    /// Draws of a number, compared by their mean and by their distribution.
+    /// Random numbers, compared by their mean and their distribution.
     Sample(Vec<f64>),
-    /// How often each of several things came, compared by their shares.
+    /// How often each kind came up, compared by share.
     Counts(BTreeMap<String, u32>),
 }
 
@@ -33,7 +29,6 @@ pub struct Row {
     pub value: Value,
 }
 
-/// The rows of one run.
 #[derive(Clone, Debug, Default)]
 pub struct Report {
     pub rows: Vec<Row>,
@@ -65,7 +60,6 @@ impl Report {
     }
 }
 
-/// One row of a comparison.
 #[derive(Clone, Debug)]
 pub struct Line {
     pub what: String,
@@ -79,7 +73,7 @@ impl fmt::Display for Line {
     }
 }
 
-/// Every row of either side, matched by name in order. A row only one side has disagrees.
+/// Rows are matched by name. A row that only one side has disagrees.
 pub fn compare(game: &Report, sim: &Report) -> Vec<Line> {
     let mut left: Vec<&Row> = sim.rows.iter().collect();
     let mut out = Vec::new();
@@ -136,13 +130,12 @@ fn track(g: &[Option<[f64; 3]>], s: &[Option<[f64; 3]>]) -> (bool, String) {
     }
 }
 
-/// Every change only one of two traces has, in order, as far as [`SHOWN`] goes, then how many
-/// there are: what follows the first difference shows whether it is the only one. A change made at
-/// another tick is there twice.
+/// Lists the changes that only one of two traces has, up to [`SHOWN`], and counts them. A change at
+/// another tick is listed for both.
 pub fn differences(names: [&str; 2], a: &[Event], b: &[Event]) -> String {
-    // How far to look for the place where both go on alike.
+    // How far to search for the place where both continue alike.
     const WINDOW: usize = 400;
-    // Two changes in a row are alike there, or the last of both.
+    // Two equal changes in a row count as alike, or the end of both.
     let alike = |i: usize, j: usize| match (a.get(i), b.get(j)) {
         (Some(x), Some(y)) => x == y && a.get(i + 1) == b.get(j + 1),
         (x, y) => x.is_none() && y.is_none(),
@@ -155,7 +148,7 @@ pub fn differences(names: [&str; 2], a: &[Event], b: &[Event]) -> String {
             continue;
         }
         let ahead = (1..=WINDOW).find_map(|k| (0..=k).map(|d| (d, k - d)).find(|&(d, e)| alike(i + d, j + e)));
-        // With no such place near, the two are taken change by change.
+        // Without such a place nearby, both advance by one change.
         let (d, e) = ahead.unwrap_or((1, 1));
         let (to_a, to_b) = ((i + d).min(a.len()), (j + e).min(b.len()));
         for (side, gone) in [&a[i..to_a], &b[j..to_b]].into_iter().enumerate() {
@@ -181,7 +174,7 @@ fn sample(g: &[f64], s: &[f64]) -> (bool, String) {
     let (a, b) = (mean(g), mean(s));
     let spread = |v: &[f64], a: f64| v.iter().map(|x| (x - a).powi(2)).sum::<f64>() / (v.len() as f64 - 1.0).max(1.0);
     let error = (spread(g, a) / n + spread(s, b) / m).sqrt();
-    // Two-sample Kolmogorov-Smirnov: the most the shares below any value differ by.
+    // Two-sample Kolmogorov-Smirnov: the largest difference between the cumulative shares.
     let below = |v: &[f64], x: f64| v.iter().filter(|y| **y <= x).count() as f64 / v.len() as f64;
     let gap = g.iter().chain(s).map(|&x| (below(g, x) - below(s, x)).abs()).fold(0.0, f64::max);
     let allowed = 2.2 * ((n + m) / (n * m)).sqrt();
@@ -204,7 +197,7 @@ fn counts(g: &BTreeMap<String, u32>, s: &BTreeMap<String, u32>) -> (bool, String
     let mut keys: Vec<&String> = g.keys().chain(s.keys()).collect();
     keys.sort();
     keys.dedup();
-    // Chi-squared over the kinds; those too rare for it are taken together.
+    // Chi-squared over the kinds, with those too rare for it merged.
     let (mut cells, mut rare) = (Vec::new(), (0.0, 0.0));
     for k in keys {
         let (a, b) = (g.get(k).copied().unwrap_or(0) as f64, s.get(k).copied().unwrap_or(0) as f64);
@@ -225,7 +218,7 @@ fn counts(g: &BTreeMap<String, u32>, s: &BTreeMap<String, u32>) -> (bool, String
         })
         .sum();
     let free = cells.len() as f64 - 1.0;
-    // Wilson and Hilferty's approximation turns the sum into standard errors.
+    // Wilson and Hilferty's approximation converts the sum into standard errors.
     let z =
         if free < 1.0 { 0.0 } else { ((chi / free).cbrt() - (1.0 - 2.0 / (9.0 * free))) / (2.0 / (9.0 * free)).sqrt() };
     (z <= LIMIT, format!("{shown}, {z:.1} standard errors apart"))
@@ -244,7 +237,7 @@ mod tests {
         let even: Vec<f64> = (0..200).map(|i| (i % 20) as f64).collect();
         let near: Vec<f64> = (0..150).map(|i| ((i * 7) % 20) as f64).collect();
         let off: Vec<f64> = even.iter().map(|x| x + 4.0).collect();
-        // The same mean, all in the middle.
+        // The same mean, but no spread.
         let narrow = vec![9.5; 200];
         assert!(sample(&even, &near).0);
         assert!(!sample(&even, &off).0);
@@ -275,7 +268,6 @@ mod tests {
             "  2 of 8 changes only in game, 1 of 7 only in sim",
         ];
         assert_eq!(said.lines().collect::<Vec<_>>(), want);
-        // With nothing in common it still ends.
         let other: Vec<Event> = (0..900).map(|x| e(9, x)).collect();
         assert!(differences(["game", "sim"], &game, &other).ends_with("8 of 8 changes only in game, 900 of 900 only in sim"));
     }

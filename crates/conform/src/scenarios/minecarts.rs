@@ -1,5 +1,3 @@
-//! Minecarts in a world with the `minecart_improvements` experiment.
-
 use super::falls::numbers;
 use super::tracks;
 use crate::bench::{Setup, World, abs, at, items, number};
@@ -8,7 +6,7 @@ use anyhow::Result;
 use rdk_core::Pos;
 use rdk_core::nbt::path;
 
-/// What a lane is made of, from its west end: each a rail, how far up it is and how many there are.
+/// From the west end: the rail, its height and how many of them.
 type Lane = &'static [(&'static str, i32, i32)];
 
 const FLAT: &str = "rail[shape=east_west]";
@@ -20,10 +18,9 @@ const DETECT: &str = "detector_rail[shape=east_west,powered=false]";
 const LOCK: &str = "activator_rail[shape=east_west,powered=true]";
 const WET: &str = "rail[shape=east_west,waterlogged=true]";
 
-/// A name, the rails, the minecart, where it starts and how fast, and more of its tag.
+/// The name, the rails, the minecart, its position and speed, and more of its tag.
 type Run = (&'static str, Lane, &'static str, f64, f64, &'static str);
 
-/// Lanes of rails with a minecart each, run at three settings of `max_minecart_speed`.
 const RUNS: &[Run] = &[
     ("coasting", &[(FLAT, 0, 40)], "minecart", 0.5, 0.4, ""),
     ("as fast as it may go", &[(FLAT, 0, 40)], "minecart", 0.5, 3.0, ""),
@@ -59,8 +56,6 @@ fn cart(name: &str, vx: f64, more: &str) -> String {
     format!(r#"{{CustomName:"{name}",Motion:[{vx:?}d,0.0d,0.0d]{more}}}"#)
 }
 
-/// Every lane and a ring with four corners, tick by tick; then what a minecart meets on its way,
-/// and how each ends up turned.
 pub fn improved_minecarts(w: &mut World, r: &mut Report) -> Result<()> {
     let ring = 6 * RUNS.len() as i32;
     let setup = Setup::new((-3, 0, -3), (44, 8, ring + 26));
@@ -109,7 +104,6 @@ pub fn improved_minecarts(w: &mut World, r: &mut Report) -> Result<()> {
         r.events(format!("the rails, at most {speed}"), w.changes()?);
     }
 
-    // Falling, off rails, on to stone and into water.
     let setup = Setup::new((-2, 0, -2), (12, 60, 2));
     w.reset(&setup)?;
     w.fill(at(-2, 0, -2), at(12, 0, 2), "stone")?;
@@ -125,7 +119,6 @@ pub fn improved_minecarts(w: &mut World, r: &mut Report) -> Result<()> {
     Ok(())
 }
 
-/// A ring of rails from `z` on, seven by six.
 fn round(w: &mut World, z: i32) -> Result<()> {
     w.fill(at(0, 1, z), at(6, 1, z + 5), "stone")?;
     for side in [z, z + 5] {
@@ -143,8 +136,6 @@ fn round(w: &mut World, z: i32) -> Result<()> {
     ])
 }
 
-/// Minecarts that run into another, into a mob, over items and into a wall, and one a piston
-/// takes off its rails.
 fn meetings(w: &mut World, z: i32, names: &mut Vec<String>) -> Result<()> {
     let mut add = |w: &mut World, name: &str, kind: &str, x: f64, dz: i32, vx: f64| -> Result<()> {
         names.push(name.to_string());

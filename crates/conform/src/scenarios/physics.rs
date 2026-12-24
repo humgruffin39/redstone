@@ -1,13 +1,10 @@
-//! How things are pushed, carried, held and thrown back.
-
 use super::{NO_SPEED, tracks};
 use crate::bench::{Setup, World, abs, at, number};
 use crate::report::Report;
 use anyhow::Result;
 use rdk_core::Area;
 
-/// A stone trough along x from 0 to `end`, three wide and open above, with water sources in its
-/// first row; `z` is the middle of its floor.
+/// From x 0 to `end`, three wide, with water sources in the first row; `z` is the middle.
 fn trough(w: &mut World, z: i32, end: i32) -> Result<()> {
     w.fill(at(-1, 0, z - 2), at(end + 1, 4, z + 2), "stone")?;
     w.fill(at(0, 1, z - 1), at(end, 4, z + 1), "air")?;
@@ -17,10 +14,8 @@ fn trough(w: &mut World, z: i32, end: i32) -> Result<()> {
     Ok(())
 }
 
-/// Iron golems in the water of a farm: they never run out of breath, and a stream and a bubble
-/// column carry them.
 pub fn golem_trap(w: &mut World, r: &mut Report) -> Result<()> {
-    // Under a roof in a full tank, beside a cow, which does drown.
+    // In a full tank with a roof, beside a cow, which does drown.
     w.reset(&Setup::new((-2, 0, -2), (12, 8, 2)))?;
     for (x, mob) in [(0, "iron_golem"), (8, "cow")] {
         w.fill(at(x - 2, 0, -2), at(x + 2, 6, 2), "glass")?;
@@ -38,7 +33,6 @@ pub fn golem_trap(w: &mut World, r: &mut Report) -> Result<()> {
         r.exact(format!("{mob} under water, breath and health every 20 ticks"), state);
     }
 
-    // A stream carries one that takes no step of its own.
     w.reset(&Setup::new((-1, 0, -2), (9, 6, 2)))?;
     trough(w, 0, 8)?;
     w.tick(80)?;
@@ -48,7 +42,6 @@ pub fn golem_trap(w: &mut World, r: &mut Report) -> Result<()> {
     let samples = w.sample(300, 1, Area::new(at(-1, 0, -2), at(9, 6, 2)), false)?;
     r.track("a golem in a stream", tracks(&samples, &["golem".into()]).remove(0));
 
-    // A bubble column three wide lifts one, and a downward one holds it.
     w.reset(&Setup::new((-2, 0, -2), (10, 60, 2)))?;
     for (x, floor, drag) in [(0, "soul_sand", false), (8, "magma_block", true)] {
         w.fill(at(x - 2, 0, -2), at(x + 2, 12, 2), "glass")?;
@@ -64,7 +57,6 @@ pub fn golem_trap(w: &mut World, r: &mut Report) -> Result<()> {
         r.track(format!("a golem in the bubbles over {n}"), t);
     }
 
-    // Free to walk, golems reach the end of the stream sooner or later.
     let lanes = 48;
     w.reset(&Setup::new((-1, 0, -2), (9, 6, 6 * lanes)))?;
     for lane in 0..lanes {
@@ -84,7 +76,6 @@ pub fn golem_trap(w: &mut World, r: &mut Report) -> Result<()> {
     Ok(())
 }
 
-/// Things put inside a block, still or moving, come to rest on the planes of its shape.
 pub fn stuck_entities(w: &mut World, r: &mut Report) -> Result<()> {
     const BLOCKS: &[&str] = &[
         "oak_stairs[facing=north,half=bottom,shape=straight]",
@@ -110,8 +101,7 @@ pub fn stuck_entities(w: &mut World, r: &mut Report) -> Result<()> {
     ];
     const HEIGHTS: [f64; 6] = [0.05, 0.2, 0.4, 0.6, 0.8, 0.95];
     const MOTIONS: [[f64; 3]; 3] = [[0.0, 0.0, 0.0], [0.2, -0.3, 0.1], [-0.15, 0.25, -0.3]];
-    // `Entity.collide` treats each kind's box the same way; a wide and a narrow one differ in which
-    // planes they meet.
+    // `Entity.collide` treats all kinds alike, but a wide and a narrow box touch different planes.
     for (kind, dx) in [("tnt", 0.0), ("armor_stand", 0.17)] {
         let end = at(4 * BLOCKS.len() as i32, 6, 4 * (HEIGHTS.len() * MOTIONS.len()) as i32);
         let setup = Setup::new((-2, -1, -2), (end.x, end.y, end.z));
@@ -133,14 +123,12 @@ pub fn stuck_entities(w: &mut World, r: &mut Report) -> Result<()> {
         let samples = w.sample(12, 1, setup.area, false)?;
         let tracks = tracks(&samples, &names);
         for (block, all) in BLOCKS.iter().zip(tracks.chunks(HEIGHTS.len() * MOTIONS.len())) {
-            // Twelve samples of each height in turn, for each motion in turn.
             r.track(format!("{kind} in {block}"), all.concat());
         }
     }
     Ok(())
 }
 
-/// Leads pull boats and animals over a stretch, and break past their length.
 pub fn leads(w: &mut World, r: &mut Report) -> Result<()> {
     const REACH: [f64; 6] = [4.0, 6.5, 8.0, 10.0, 11.5, 13.5];
     let end = 6 * 2 * REACH.len() as i32;
@@ -170,7 +158,6 @@ pub fn leads(w: &mut World, r: &mut Report) -> Result<()> {
     Ok(())
 }
 
-/// Boats and minecarts fall on what throws them back, and run into each other.
 pub fn vehicle_bounces(w: &mut World, r: &mut Report) -> Result<()> {
     const FLOORS: [&str; 5] =
         ["slime_block", "red_bed[facing=north,part=head]", "honey_block", "stone", "hay_block[axis=y]"];
@@ -188,7 +175,6 @@ pub fn vehicle_bounces(w: &mut World, r: &mut Report) -> Result<()> {
             names.push(name);
         }
     }
-    // A moving minecart meets one at rest on a rail, and a boat another on ice.
     let z = 8 * kinds.len() as i32 + 2;
     w.fill(at(0, 1, z), at(16, 1, z), "stone")?;
     w.fill(at(0, 2, z), at(16, 2, z), "rail[shape=east_west]")?;

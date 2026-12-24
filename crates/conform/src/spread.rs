@@ -1,14 +1,8 @@
-//! Whether chance spreads what a machine does alike in the game and on the simulator.
+//! Compares a machine that draws too often for [`crate::chance`] to follow: both sides run it many
+//! times, and each of [`Seen::quantities`] is compared as a distribution.
 //!
-//! Where a machine draws too much for any one run to be followed ([`crate::chance`]), both sides
-//! run it many times, and every quantity of [`Seen::quantities`] is compared as a distribution. The
-//! quantities are the same for every machine, so none has to be chosen for it.
-//!
-//! There are thousands of them, and some differ by chance. The test is Westfall and Young's: the
-//! runs are dealt to the two sides again and again, each time the largest difference of all is
-//! kept, and a difference counts only if few of those reach it. That holds however the quantities
-//! hang together. What stays below is not shown to be alike, so the verdict says how large a
-//! difference would have been seen.
+//! Westfall and Young's permutation test keeps chance differences among thousands of related
+//! quantities from counting. The verdict states how large a difference would have been noticed.
 
 use crate::{Case, Event};
 use anyhow::{Context, Result};
@@ -24,37 +18,34 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Ticks between two looks at what the containers hold and which entities there are.
+/// Ticks between two looks at containers and entities.
 const EVERY: u32 = 20;
-/// How often two sides that are alike may be told apart.
+/// How often two equal sides may be reported as different.
 const LEVEL: f64 = 0.01;
-/// How often the runs are dealt again.
+/// Random divisions of the runs into two sides.
 const DEALS: usize = 4_999;
-/// The runs of the game a comparison waits for, however long they take.
+/// The least number of runs of the game, however long they take.
 const FEWEST: usize = 10;
-/// Standard errors above the limit at which a difference is seen nine times in ten.
+/// Standard errors above the limit at which a difference is found nine times in ten.
 const NINE_IN_TEN: f64 = 1.28;
-/// How many differences are written out.
 const SHOWN: usize = 30;
 
-/// A wait cut where the looks are taken.
+/// The wait in pieces of [`EVERY`] ticks.
 pub(crate) fn waits(ticks: u32) -> impl Iterator<Item = u32> {
     (0..ticks).step_by(EVERY as usize).map(move |t| EVERY.min(ticks - t))
 }
 
-/// What there is at one time, by kind.
+/// Counts by kind at one time.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Look {
     pub tick: u64,
-    /// Items in containers.
     pub held: BTreeMap<String, i64>,
-    /// Items lying about.
+    /// Items lying on the ground.
     pub lying: BTreeMap<String, i64>,
     pub entities: BTreeMap<String, i64>,
-    /// Their places added up, each counted as the blocks of the case are, and an item's as often as
-    /// its stack is high: items lying close become one entity.
+    /// The sum of positions relative to the case. An item counts once per item in its stack, since
+    /// items close together merge.
     pub places: BTreeMap<String, [f64; 3]>,
-    /// Experience in orbs.
     pub experience: i64,
 }
 
@@ -105,14 +96,13 @@ impl Look {
     }
 }
 
-/// One run, as far as it is compared.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Seen {
     pub events: Vec<Event>,
     pub looks: Vec<Look>,
 }
 
-/// The kinds of quantity, in the words of the verdict.
+/// The kinds of quantity, as worded in the verdict.
 const FIRST: &str = "ticks until a block first changes";
 const LAST: &str = "ticks until a block last changes";
 const CHANGES: &str = "changes of a block";
@@ -123,12 +113,12 @@ const PLACES: &str = "blocks along an axis of all entities of a kind";
 const EXPERIENCE: &str = "experience in orbs";
 const KINDS: [&str; 8] = [FIRST, LAST, CHANGES, HELD, LYING, ENTITIES, PLACES, EXPERIENCE];
 
-/// A kind, and which of it.
+/// The kind, and which one of it.
 type Quantity = (&'static str, String);
 
 impl Seen {
-    /// The quantities of the run that are not 0. A block's first change is counted back from
-    /// `end`, so that one that never changes has 0 as well.
+    /// Leaves out quantities that are 0. A first change is counted back from `end`, so that a block
+    /// that never changes has 0 too.
     fn quantities(&self, end: u64) -> BTreeMap<Quantity, f64> {
         let mut out: BTreeMap<Quantity, f64> = BTreeMap::new();
         for e in &self.events {
@@ -150,7 +140,7 @@ impl Seen {
             }
             out.insert((EXPERIENCE, format!("at tick {}", l.tick)), l.experience as f64);
         }
-        // Over all looks together, a difference that is small at each adds up.
+        // Differences that are small at each look add up over all of them.
         let whole = out.iter().filter_map(|((kind, what), n)| {
             what.rsplit_once("at tick ").map(|(of, _)| ((*kind, format!("{of}over all looks")), *n))
         });
@@ -162,7 +152,6 @@ impl Seen {
     }
 }
 
-/// A case and runs of the game, to compare the simulator with later as well.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Runs {
     pub case: Case,
@@ -170,13 +159,11 @@ pub struct Runs {
 }
 
 impl Runs {
-    /// The case on the simulator with this seed, as the game's runs are kept.
     pub fn on_simulator(case: &Case, data: &Arc<GameData>, seed: u64) -> Result<Seen> {
         case.run_sim_looking(data.clone(), seed, Faults::default())
     }
 
-    /// Runs the case on the game `n` times, or as often as it can `within` that time but no fewer
-    /// than [`FEWEST`], and says each minute how far it is.
+    /// Stops after `within`, but not before [`FEWEST`] runs.
     pub fn of_game(case: &Case, server: &mut rdk_real::Server, n: usize, within: Duration) -> Result<Runs> {
         let mut out = Runs { case: Case { trace: None, contents: None, ..case.clone() }, game: Vec::new() };
         let (since, mut said) = (Instant::now(), Instant::now());
@@ -197,7 +184,6 @@ impl Runs {
         Ok(out)
     }
 
-    /// Writes the runs into a folder as compressed JSON, named after the case, and returns the file.
     pub fn write(&self, folder: &Path) -> Result<PathBuf> {
         let path = crate::record::file_for(folder, &self.case.name, "spread.json.gz")?;
         let file = std::fs::File::create(&path).with_context(|| format!("writing {}", path.display()))?;
@@ -213,7 +199,6 @@ impl Runs {
         serde_json::from_reader(std::io::BufReader::new(gz)).with_context(|| format!("reading {}", path.display()))
     }
 
-    /// Compares them with `m` runs of the simulator.
     pub fn judge(&self, data: &Arc<GameData>, m: usize) -> Result<Spread> {
         let end = self.case.ticks();
         let game = self.game.iter().map(|s| s.quantities(end)).collect();
@@ -221,7 +206,6 @@ impl Runs {
     }
 }
 
-/// The quantities of a run of the simulator for each of these seeds, on several threads.
 fn simulated(
     case: &Case,
     data: &Arc<GameData>,
@@ -231,7 +215,7 @@ fn simulated(
     let next = AtomicU64::new(seeds.start);
     let out = Mutex::new(Vec::new());
     let end = case.ticks();
-    // Half of them, as the game's server may be at work beside this.
+    // Half of them, since the game's server may be running too.
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2));
     std::thread::scope(|s| {
         for _ in 0..threads {
@@ -252,28 +236,26 @@ fn simulated(
     out.into_iter().map(|r| r.1).collect()
 }
 
-/// A quantity the two sides differ in.
 #[derive(Clone, Debug)]
 pub struct Difference {
     pub what: String,
-    /// The mean and the standard deviation on the game, then on the simulator.
+    /// Mean and standard deviation.
     pub game: (f64, f64),
     pub sim: (f64, f64),
-    /// How often dealing the runs again gives any quantity a difference as large.
+    /// How often a random division gives any quantity a difference this large.
     pub chance: f64,
 }
 
-/// How two sets of runs compare.
 #[derive(Clone, Debug)]
 pub struct Spread {
-    /// Runs of the game and of the simulator.
+    /// Of the game, then of the simulator.
     pub runs: (usize, usize),
-    /// What differs beyond chance, the clearest first.
+    /// Those beyond chance, the clearest first.
     pub differences: Vec<Difference>,
-    /// For each kind, how many of its quantities vary, and the shift of the mean that would be seen
-    /// nine times in ten for half of them and for nine in ten of them. Infinite with too few runs.
+    /// For each kind, how many quantities vary, and the shift of the mean that would be found nine
+    /// times in ten for half of them and for nine tenths of them. Infinite with too few runs.
     pub sees: Vec<(&'static str, usize, f64, f64)>,
-    /// Quantities the same in every run of both.
+    /// How many quantities are the same in every run of both.
     pub constant: usize,
 }
 
@@ -282,7 +264,7 @@ fn mean_and_deviation(v: &[f64]) -> (f64, f64) {
     (mean, (v.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / v.len() as f64).sqrt())
 }
 
-/// Steele, Lea and Flood's SplitMix64, to deal the runs with.
+/// SplitMix64.
 struct Dice(u64);
 
 impl Dice {
@@ -308,9 +290,9 @@ impl Spread {
         let asked = values.len();
         values.retain(|_, v| v.iter().any(|x| *x != v[0]));
         let constant = asked - values.len();
-        // Two columns for each: the quantity, for where it lies, and how far it is from its median,
-        // for how wide it spreads. Both in standard deviations of all runs together, which stay as
-        // they are however the runs are dealt.
+        // Two columns per quantity: its value, for the location, and its distance from the median,
+        // for the spread. Both are in standard deviations of all runs together, which no division
+        // changes.
         let mut columns: Vec<(&Quantity, bool, Vec<f32>)> = Vec::new();
         for (q, v) in &values {
             let mut sorted = v.clone();
@@ -325,7 +307,7 @@ impl Spread {
             }
         }
         let rows: Vec<Vec<f32>> = (0..all).map(|i| columns.iter().map(|c| c.2[i]).collect()).collect();
-        // The sum over the runs dealt to the game, in its standard errors.
+        // The sum over the runs assigned to the game, in its standard errors.
         let error = ((n * m) as f64 / (all as f64 - 1.0)).sqrt() as f32;
         let sums = |dealt: &[usize]| {
             let mut sum = vec![0f32; columns.len()];
@@ -363,7 +345,7 @@ impl Spread {
             out.into_inner().expect("the deals")
         };
         largest.sort_by(f32::total_cmp);
-        // A hair less, as the same sum in another order may round to less.
+        // Slightly less, since the same sum in another order may be rounded down.
         let chance =
             |t: f32| (1 + DEALS - largest.partition_point(|x| *x < t * (1.0 - 1e-4))) as f64 / (DEALS + 1) as f64;
         let mut order: Vec<usize> = (0..columns.len()).filter(|&j| chance(found[j]) <= LEVEL).collect();
@@ -383,7 +365,7 @@ impl Spread {
         }
         let limit = f64::from(largest[((1.0 - LEVEL) * DEALS as f64) as usize]) + NINE_IN_TEN;
         let part = (n * m) as f64 / all as f64;
-        // A shift also widens the runs taken together, so enough of them are needed to see any.
+        // A shift also widens the combined runs, so with too few of them none can be found.
         let factor = limit / (part * (1.0 - limit * limit / all as f64)).max(0.0).sqrt();
         let sees = KINDS.iter().map(|&kind| {
             let mut shifts: Vec<f64> =
@@ -429,8 +411,7 @@ impl fmt::Display for Spread {
     }
 }
 
-/// Compares two sets of runs of the simulator, the second with faults put into it: what the
-/// comparison itself is checked with.
+/// Tests the comparison itself, with faults in the second set of runs.
 pub fn between_simulators(
     case: &Case,
     data: &Arc<GameData>,
@@ -447,7 +428,6 @@ mod tests {
     use crate::{encode_nbt, game_data};
     use rdk_core::nbt::from_snbt;
 
-    /// A dropper that throws items along a trough, over a plate, and a hopper beside it.
     fn dropper(items: u32) -> Case {
         let stacks = format!(r#"{{Items:[{{Slot:0b,id:"minecraft:stone",count:{items}}}]}}"#);
         let mut setup = vec![
@@ -463,7 +443,7 @@ mod tests {
             setup.push(serde_json::json!([x, 0, 0, if x == 2 { "oak_pressure_plate[powered=false]" } else { "air" }]));
             setup.push(serde_json::json!([x, -1, 0, "stone"]));
         }
-        // A hopper that hands on swords, each of which a comparator shows.
+        // The hopper passes on swords one by one, and the comparator shows each.
         for b in [
             serde_json::json!([0, 2, 5, "hopper[enabled=true,facing=down]"]),
             serde_json::json!([0, 1, 5, "dropper[facing=up,triggered=false]"]),
@@ -515,12 +495,12 @@ mod tests {
     #[test]
     fn a_hopper_a_tick_late_is_found() {
         let s = between(Faults { hopper: 1, ..Faults::default() });
-        // The fifth sword is handed on after four waits.
+        // The fifth sword is passed on after four waits.
         let last = s.differences.iter().find(|d| d.what == format!("{LAST}: 2 1 5")).unwrap_or_else(|| panic!("{s}"));
         assert_eq!(last.sim.0 - last.game.0, 4.0, "{s}");
     }
 
-    /// Runs of made-up quantities: some spread evenly over 16 values, some seldom not 0.
+    /// Half of the quantities are spread evenly over 16 values, the others are rarely not 0.
     fn made_up(dice: &mut Dice, runs: usize, shift: f64) -> Vec<BTreeMap<Quantity, f64>> {
         let run = |_| {
             let mut out: BTreeMap<Quantity, f64> = BTreeMap::new();
@@ -533,8 +513,7 @@ mod tests {
         (0..runs).map(run).collect()
     }
 
-    /// Among 60 quantities alike the limit is passed once in a hundred times, not once in two; a
-    /// shift as large as the verdict names is seen nine times in ten.
+    /// The limit applies to all 60 quantities together, not to each.
     #[test]
     fn chance_is_told_from_a_difference_as_often_as_it_says() {
         let mut dice = Dice(1);
@@ -543,7 +522,7 @@ mod tests {
         for _ in 0..100 {
             let s = Spread::new(made_up(&mut dice, 20, 0.0), made_up(&mut dice, 100, 0.0));
             told += usize::from(!s.same());
-            // A quarter of the quantities reach the shift for the evenly spread half of them.
+            // This is the shift for the evenly spread quantities, which are half of them.
             shift = s.sees[0].3;
         }
         assert!(told <= 5, "{told} of 100 told apart");
@@ -555,7 +534,6 @@ mod tests {
         assert!((45..60).contains(&seen), "{seen} of 60 seen at a shift of {shift}");
     }
 
-    /// What never varies on either side and still differs is the clearest of all.
     #[test]
     fn a_constant_that_differs_is_found_and_told() {
         let one = |x: f64| BTreeMap::from([((CHANGES, "1 2 3".to_string()), x), ((HELD, "stone".to_string()), 4.0)]);

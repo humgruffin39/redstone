@@ -1,5 +1,3 @@
-//! What moves items, what holds them, and what commands do with blocks.
-
 use super::{NO_SPEED, tracks, within};
 use crate::bench::{Setup, World, at, items, number, text};
 use crate::report::Report;
@@ -7,7 +5,7 @@ use anyhow::Result;
 use rdk_core::nbt::{Nbt, path};
 use rdk_core::{Area, Pos};
 
-/// The slots, items and counts of a saved list of items, in slot order.
+/// Slot, item and count, in slot order.
 pub(super) fn held(tag: Option<&Nbt>, keys: &[&str]) -> Vec<(i64, String, i64)> {
     let list = tag.and_then(|t| path(t, keys));
     let mut out: Vec<_> = items(list)
@@ -21,9 +19,8 @@ pub(super) fn held(tag: Option<&Nbt>, keys: &[&str]) -> Vec<(i64, String, i64)> 
     out
 }
 
-/// Hoppers fill and empty the blocks that keep items without a screen, and comparators read them.
 pub fn hoppers_into_blocks(w: &mut World, r: &mut Report) -> Result<()> {
-    // A block, what the hopper above holds, what the block starts with, and the hopper below's.
+    // The name, the block and its tag, and the tags of the hoppers above and below.
     type Fixture<'a> = (&'a str, &'a str, &'a str, &'a str, Option<&'a str>);
     const BOOKS: &str = r#"{Items:[{Slot:0b,id:"minecraft:stone",count:1},{Slot:1b,id:"minecraft:book",count:8}]}"#;
     const DISCS: &str =
@@ -81,7 +78,6 @@ pub fn hoppers_into_blocks(w: &mut World, r: &mut Report) -> Result<()> {
     Ok(())
 }
 
-/// Chains of command blocks, `clone` and functions asked for in a condition.
 pub fn command_blocks(w: &mut World, r: &mut Report) -> Result<()> {
     let setup = Setup::new((-1, 0, -1), (12, 6, 24));
     w.reset(&setup)?;
@@ -92,7 +88,6 @@ pub fn command_blocks(w: &mut World, r: &mut Report) -> Result<()> {
     let command = |c: &str, auto: bool| format!(r#"{{Command:"{c}",auto:{}b,TrackOutput:0b}}"#, u8::from(auto));
     let chain = |conditional: bool| format!("chain_command_block[conditional={conditional},facing=east]");
 
-    // A chain runs in one tick, its conditional blocks after a success only.
     let steps: &[(&str, bool)] = &[
         ("setblock ~ ~2 ~ gold_block", false),
         ("setblock ~ ~2 ~ gold_block", true),
@@ -112,7 +107,7 @@ pub fn command_blocks(w: &mut World, r: &mut Report) -> Result<()> {
             w.put(&[(at(1 + i as i32, 1, z), &state, &command(c, true))])?;
         }
     }
-    // `execute if function`, each condition over a block of its own.
+    // Each condition is above a block of its own.
     let tests = [
         "if function rdk:yes",
         "if function rdk:no",
@@ -129,14 +124,14 @@ pub fn command_blocks(w: &mut World, r: &mut Report) -> Result<()> {
             &command(&format!("execute {t} run setblock ~ ~2 ~ emerald_block"), true),
         )])?;
     }
-    // One that repeats, moving a block along and taking its own power away at the end.
+    // It moves a block along and removes its own power at the end.
     let repeat = "repeating_command_block[conditional=false,facing=east]";
     w.put(&[
         (at(0, 1, 9), repeat, &command("clone 0 103 9 10 103 9 1 103 9 replace move", false)),
         (at(1, 1, 9), &chain(true), &command("execute if block 8 103 9 copper_block run setblock 0 100 9 air", true)),
         (at(0, 3, 9), "copper_block", ""),
     ])?;
-    // `clone` takes along the ticks that wait and wakes what is always active.
+    // `clone` copies scheduled ticks and starts command blocks that are always active.
     w.put(&[
         (
             at(0, 1, 13),
@@ -170,7 +165,6 @@ pub fn command_blocks(w: &mut World, r: &mut Report) -> Result<()> {
     Ok(())
 }
 
-/// Things on the lid of a shulker box as it opens, is shut half way and opens again.
 pub fn shulker_box_lid(w: &mut World, r: &mut Report) -> Result<()> {
     for facing in ["up", "east"] {
         let setup = Setup::new((-3, 0, -3), (4, 6, 5));
@@ -178,7 +172,6 @@ pub fn shulker_box_lid(w: &mut World, r: &mut Report) -> Result<()> {
         w.fill(at(-3, 0, -3), at(4, 0, 5), "stone")?;
         let b = at(0, 1, 0);
         w.put(&[(b, &format!("shulker_box[facing={facing}]"), "")])?;
-        // On the lid, or on the floor right before it.
         let things: &[(&str, &str)] =
             &[("item", r#"Item:{id:"minecraft:stone",count:1},PickupDelay:32767s,"#), ("tnt", "fuse:2000s,")];
         let mut names = Vec::new();
@@ -189,13 +182,13 @@ pub fn shulker_box_lid(w: &mut World, r: &mut Report) -> Result<()> {
             names.push(kind.to_string());
         }
         let mut samples = w.sample(5, 1, setup.area, false)?;
-        // Shut before it is open, then open to the end.
+        // Closed before it is fully open, then opened completely.
         for (open, ticks) in [(true, 4), (false, 3), (true, 15), (false, 20)] {
             w.open(b, open)?;
             samples.extend(w.sample(ticks, 1, setup.area, false)?);
         }
         for (n, mut t) in names.iter().zip(tracks(&samples, &names)) {
-            // The box shut and opened again throws an item off its lid at a speed drawn by chance.
+            // Reopening throws an item off the lid at a random speed.
             if n == "item" && facing == "up" {
                 t.truncate(18);
             }
@@ -205,12 +198,11 @@ pub fn shulker_box_lid(w: &mut World, r: &mut Report) -> Result<()> {
     Ok(())
 }
 
-/// Which of several chests at the same distance a copper golem goes to first: the first in the
-/// order of the hash map of its chunk's block entities, or of the chunks. Both follow from where the
-/// chests are and the order they were put in, so chance has no part in it.
+/// The first of several equally distant chests follows the hash map of the chunk's block entities,
+/// or the order of the chunks. Both depend only on the positions and the order of placement, so the
+/// choice is not random.
 pub fn copper_golem_chests(w: &mut World, r: &mut Report) -> Result<()> {
     const SIDES: [(&str, i32, i32); 4] = [("north", 0, -1), ("east", 1, 0), ("south", 0, 1), ("west", -1, 0)];
-    // Which sides have a chest, for each row of cells.
     const SETS: [&[usize]; 7] = [&[0, 1, 2, 3], &[0, 1], &[0, 2], &[0, 3], &[1, 2], &[1, 3], &[2, 3]];
     let columns = 9;
     let end = at(5 * columns, 4, 5 * SETS.len() as i32);

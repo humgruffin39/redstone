@@ -1,18 +1,16 @@
-//! Random cases about what 26.4.1 brought or changed: icicles, ice crystals, brittle ice, parts on
-//! honey, jukeboxes below chests, what fluids wash away, and the behaviours of dispensers.
+//! Random cases about what 26.4.1 added or changed.
 
 use super::filled::{Build, horizontal, items, stack};
 use super::{ALL, HORIZONTAL, Rng, part};
 use crate::{Case, Step};
 use rdk_core::{Dir, Pos};
 
-/// The side of the square floor of [`Build`].
+/// The same as the floor of [`Build`].
 const SIZE: i32 = 11;
 
 const DISCS: [&str; 5] =
     ["music_disc_11", "music_disc_cat", "music_disc_13", "music_disc_pigstep", "music_disc_creator_music_box"];
 
-/// What a dispenser may hold here.
 const SHOT: [&str; 34] = [
     "flint_and_steel",
     "flint_and_steel",
@@ -50,7 +48,6 @@ const SHOT: [&str; 34] = [
     "experience_bottle",
 ];
 
-/// What a dispenser may face.
 const FACED: [&str; 26] = [
     "stone",
     "tnt[unstable=false]",
@@ -80,7 +77,6 @@ const FACED: [&str; 26] = [
     "wheat[age=7]",
 ];
 
-/// One random block of those that are new or behave in a new way.
 fn novel_part(r: &mut Rng) -> String {
     let h = *r.pick(&HORIZONTAL);
     let v = *r.pick(&["up", "down"]);
@@ -107,12 +103,12 @@ fn cell(r: &mut Rng) -> Pos {
     Pos::new(1 + r.below(SIZE as u64 - 2) as i32, 1 + r.below(3) as i32, 1 + r.below(SIZE as u64 - 2) as i32)
 }
 
-/// A place on the floor that leaves room for two blocks to each side.
+/// Leaves room for two blocks on each side.
 fn spot(r: &mut Rng) -> Pos {
     Pos::new(3 + r.below(5) as i32, 1, 3 + r.below(5) as i32)
 }
 
-/// Honey with parts that need a face to stand on, on top and at its sides.
+/// Honey with parts on top and at its sides that need a face to stand on.
 fn on_honey(r: &mut Rng, b: &mut Build) {
     let at = spot(r);
     let (dx, dz) = (1 + r.below(3) as i32, 1 + r.below(2) as i32);
@@ -147,7 +143,7 @@ fn on_honey(r: &mut Rng, b: &mut Build) {
     };
     b.put(side.offset(d), state, "");
     if r.chance(50) {
-        // What pushes or pulls the honey away from below what stands on it.
+        // It moves the honey away from under what stands on it.
         let block = *r.pick(&["piston", "sticky_piston"]);
         b.put(side.offset(d.clockwise()), format!("{block}[facing={}]", d.counter_clockwise()), "");
         let lever = side.offset(d.clockwise()).above();
@@ -155,7 +151,7 @@ fn on_honey(r: &mut Rng, b: &mut Build) {
     }
 }
 
-/// A column of icicles, or of another kind that hangs, below what may move or go.
+/// A column of icicles, or of similar blocks, below a block that may move or break.
 fn hanging(r: &mut Rng, b: &mut Build) {
     let kind = *r.pick(&["icicle", "icicle", "icicle", "pointed_dripstone", "sulfur_spike"]);
     let top = spot(r) + Pos::new(0, 4, 0);
@@ -195,7 +191,7 @@ fn hanging(r: &mut Rng, b: &mut Build) {
     }
 }
 
-/// A sheet of brittle ice, looked at by observers, and what lands on it.
+/// A sheet of brittle ice watched by observers, and mobs that land on it.
 fn thin_ice(r: &mut Rng, b: &mut Build, steps: &mut Vec<Step>) {
     let at = spot(r) + Pos::new(0, r.below(2) as i32, 0);
     let mut sheet = Vec::new();
@@ -224,7 +220,7 @@ fn thin_ice(r: &mut Rng, b: &mut Build, steps: &mut Vec<Step>) {
     }
 }
 
-/// Crystals on the sides of a block a piston may move, some in water.
+/// Crystals on the sides of a block that a piston may move, some of them waterlogged.
 fn crystals(r: &mut Rng, b: &mut Build) {
     let at = spot(r).above();
     b.put(at, *r.pick(&["stone", "slime_block", "honey_block", "packed_ice", "glass"]), "");
@@ -239,7 +235,6 @@ fn crystals(r: &mut Rng, b: &mut Build) {
     b.put(piston.above(), "lever[face=floor,facing=north,powered=false]", "");
 }
 
-/// A dispenser with one kind of item, a lever behind it and something in front.
 fn dispenser(r: &mut Rng, b: &mut Build) {
     let at = spot(r);
     let d = horizontal(r);
@@ -257,7 +252,7 @@ fn dispenser(r: &mut Rng, b: &mut Build) {
     }
 }
 
-/// Parts that a fluid from a dispenser reaches, with ice that freezes it and a sensor that hears.
+/// Parts in the path of a fluid from a dispenser, with ice that freezes it and a sensor.
 fn flood(r: &mut Rng, b: &mut Build) {
     let at = spot(r);
     let d = horizontal(r);
@@ -284,7 +279,7 @@ fn flood(r: &mut Rng, b: &mut Build) {
     }
 }
 
-/// A jukebox near the end of its song, a chest above or on its way there, and what reads or fills it.
+/// A jukebox near the end of its song, with a chest above it or placed there later.
 fn playlist(r: &mut Rng, b: &mut Build, steps: &mut Vec<Step>) {
     let at = spot(r).above();
     let chest = ["chest", "trapped_chest", "waxed_copper_chest", "copper_chest", "barrel"];
@@ -310,7 +305,7 @@ fn playlist(r: &mut Rng, b: &mut Build, steps: &mut Vec<Step>) {
     let tag = match r.below(4) {
         0 => format!("{{{}}}", position.trim_start_matches(',')),
         1 => format!("{{RecordItem:{{{}}}{position}}}", stack(r.pick(&DISCS), 1, "")),
-        // The song lasts 71 seconds, and a second more passes before it has ended.
+        // The song lasts 71 seconds, and it ends one second later.
         _ => {
             let ticks = 1400 + r.below(45);
             format!("{{RecordItem:{{{}}},ticks_since_song_started:{ticks}L{position}}}", stack("music_disc_11", 1, ""))
@@ -333,8 +328,8 @@ fn playlist(r: &mut Rng, b: &mut Build, steps: &mut Vec<Step>) {
     }
 }
 
-/// A random case of what 26.4.1 brought, on a stone floor with a rim that holds fluids. As with
-/// [`super::random_case`], a seed always makes the same one.
+/// The glass rim holds fluids. As with [`super::random_case`], a seed must keep giving the same
+/// case.
 pub fn novel_case(seed: u64, profile: &str) -> Case {
     let mut r = Rng::new(seed ^ 0x006e_6f76_656c);
     let mut b = Build::default();

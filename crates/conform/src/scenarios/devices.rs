@@ -1,6 +1,3 @@
-//! Jukeboxes that go through a chest, what dispensers do with each kind of item, what is shot, and
-//! what a player does by hand.
-
 use super::containers::held;
 use super::falls::{motions, numbers};
 use super::{NO_SPEED, tracks, within};
@@ -12,10 +9,9 @@ use rdk_core::{Area, Dir, Pos};
 use rdk_sim::Dimension;
 use std::collections::BTreeMap;
 
-/// The player that [`World::player`] put there, as a selector that finds one with no client.
+/// The player of [`World::player`]. This selector also finds a player without a client.
 pub(super) const SOMEONE: &str = "@a[distance=..100000,limit=1]";
 
-/// Jukeboxes under containers, whose records end soon.
 pub fn jukeboxes(w: &mut World, r: &mut Report) -> Result<()> {
     let disc = |slot: i32, id: &str| format!(r#"{{Slot:{slot}b,id:"minecraft:music_disc_{id}",count:1}}"#);
     let chest = |all: &[String]| format!("{{Items:[{}]}}", all.join(","));
@@ -23,7 +19,7 @@ pub fn jukeboxes(w: &mut World, r: &mut Report) -> Result<()> {
     let with_more = chest(&[disc(0, "13"), r#"{Slot:1b,id:"minecraft:stone",count:4}"#.into(), disc(26, "11")]);
     const PLAYING: &str = r#"{RecordItem:{id:"minecraft:music_disc_11",count:1},ticks_since_song_started:1380L}"#;
     const SAT: &str = r#"{RecordItem:{id:"minecraft:music_disc_11",count:1},ticks_since_song_started:1380L,playlist_position:3}"#;
-    // What stands above, what it holds, whether a record plays and its tag, and whether a hopper is below.
+    // The name, the container above and its tag, the jukebox's tag, and whether a hopper is below.
     type Rig<'a> = (&'a str, &'a str, &'a str, &'a str, bool);
     let rigs: &[Rig] = &[
         ("a chest", "chest[facing=north]", &some, PLAYING, false),
@@ -59,7 +55,7 @@ pub fn jukeboxes(w: &mut World, r: &mut Report) -> Result<()> {
         if *below {
             w.put(&[(at(x, 1, 0), "hopper[facing=down,enabled=true]", "{Items:[]}")])?;
         }
-        // A chest is put over one that plays, and taken off again later.
+        // A chest is placed above a playing jukebox, and removed again later.
         w.put(&[(at(x, 1, 10), "stone", ""), (at(x, 2, 10), "jukebox[has_record=true,playlist_mode=false]", PLAYING)])?;
     }
     w.tick(10)?;
@@ -95,7 +91,7 @@ pub fn jukeboxes(w: &mut World, r: &mut Report) -> Result<()> {
     Ok(())
 }
 
-/// An item with its components, and the blocks before a dispenser it is tried on.
+/// An item, its components, and the blocks in front of the dispenser.
 type Try = (&'static str, &'static str, &'static [&'static str]);
 
 const TRIED: &[Try] = &[
@@ -140,7 +136,6 @@ const TRIED: &[Try] = &[
     ("icicle", "", &["air"]),
 ];
 
-/// Dispensers and droppers fired three times with each thing at each block.
 pub fn dispensing(w: &mut World, r: &mut Report) -> Result<()> {
     let cells: Vec<(&str, &str, &str)> =
         TRIED.iter().flat_map(|(item, with, on)| on.iter().map(move |b| (*item, *with, *b))).collect();
@@ -198,10 +193,10 @@ pub fn dispensing(w: &mut World, r: &mut Report) -> Result<()> {
                 r.exact(format!("{name}: what is left"), slots);
                 let front = w.block_tag(p.offset(Dir::East))?;
                 r.exact(format!("{name}: what it holds"), held(front.as_ref(), &["Items"]));
-                // What flies is soon out of the cell.
+                // Projectiles soon leave the cell.
                 let flies = ["arrow", "ball", "experience", "wind", "firework", "fire_charge"];
                 if !flies.iter().any(|f| item.contains(f)) || block == "dropper" {
-                    // Items that meet lie as one, by chance.
+                    // Items merge at random, so only totals are compared.
                     let mut out: BTreeMap<String, f64> = BTreeMap::new();
                     for e in w.entities(area)? {
                         let item = text(e.get(&["Item", "id"])).unwrap_or_default().to_string();
@@ -216,7 +211,6 @@ pub fn dispensing(w: &mut World, r: &mut Report) -> Result<()> {
     w.command("gamerule tnt_explodes true")
 }
 
-/// How fast and how straight dispensers shoot.
 pub fn dispensed_shots(w: &mut World, r: &mut Report) -> Result<()> {
     const SHOT: [(&str, &str); 9] = [
         ("arrow", "arrow"),
@@ -248,7 +242,7 @@ pub fn dispensed_shots(w: &mut World, r: &mut Report) -> Result<()> {
                 w.set(at(10 * i, 1, 4 * j), "redstone_block")?;
             }
         }
-        // It fires in the fourth tick, in which what it shot moves once.
+        // It fires in the fourth tick, and the projectile moves once in that tick.
         let samples = w.sample(5, 1, setup.area, true)?;
         for (i, (item, entity)) in SHOT.iter().enumerate() {
             for (t, seen) in samples.iter().enumerate().skip(2) {
@@ -271,7 +265,6 @@ pub fn dispensed_shots(w: &mut World, r: &mut Report) -> Result<()> {
     Ok(())
 }
 
-/// What shots break, whom they hurt and how high they may fly.
 pub fn shots(w: &mut World, r: &mut Report) -> Result<()> {
     const OWNER: &str = "[I;11,22,33,44]";
     const FLYING: [(&str, &str); 7] = [
@@ -312,7 +305,6 @@ pub fn shots(w: &mut World, r: &mut Report) -> Result<()> {
     }
     w.command("gamerule mob_griefing true")?;
 
-    // By how fast it goes when it hits.
     const FAST: [f64; 7] = [0.3, 0.7, 0.77, 0.9, 1.5, 1.6, 3.2];
     let setup = Setup::new((-3, 0, -3), (10, 6, 8 * FAST.len() as i32));
     w.reset(&setup)?;
@@ -330,7 +322,6 @@ pub fn shots(w: &mut World, r: &mut Report) -> Result<()> {
         r.track(format!("{n}: motion"), motions(&samples, n));
     }
 
-    // Above the world, and at whoever threw it.
     let setup = Setup::new((-3, 236, -3), (60, 262, 12));
     w.reset(&setup)?;
     let mut names = Vec::new();
@@ -369,7 +360,6 @@ pub fn shots(w: &mut World, r: &mut Report) -> Result<()> {
     Ok(())
 }
 
-/// Plates of each kind under one of everything, and weighted ones under growing crowds.
 pub fn plates(w: &mut World, r: &mut Report) -> Result<()> {
     const PLATES: [&str; 5] = [
         "oak_pressure_plate[powered=false]",
@@ -453,7 +443,6 @@ pub fn plates(w: &mut World, r: &mut Report) -> Result<()> {
     events(w, r, "until they are too old", &names)
 }
 
-/// What the player there holds, and the item lying about.
 pub(super) fn in_hand(w: &mut World) -> Result<String> {
     w.command("kill @e[type=marker]")?;
     w.command(&format!("summon marker {} {{Tags:[hand]}}", abs(at(0, 0, 0))))?;
@@ -467,8 +456,6 @@ pub(super) fn in_hand(w: &mut World) -> Result<String> {
     Ok(held.join(", "))
 }
 
-/// Lecterns turned by hand, mud from bottles, the limits of the world, digging let go of early and
-/// brewing with ice balls.
 pub fn by_hand(w: &mut World, r: &mut Report) -> Result<()> {
     const PAGES: &str = r#"components:{"minecraft:writable_book_content":{pages:["a","b","c"]}}"#;
     let books = [
@@ -499,7 +486,6 @@ pub fn by_hand(w: &mut World, r: &mut Report) -> Result<()> {
         r.events(format!("{name}: what changes"), w.changes()?);
     }
 
-    // Bottles, buckets and flint.
     type Click = (&'static str, &'static str, i32);
     const CLICKS: &[Click] = &[
         (r#"potion[potion_contents={potion:"minecraft:water"}]"#, "dirt", 1),
@@ -532,7 +518,7 @@ pub fn by_hand(w: &mut World, r: &mut Report) -> Result<()> {
         }
     }
 
-    // At the top of the world: what is at 219 is at 319 in the overworld.
+    // Position 219 is y 319 in the overworld.
     for (dimension, top) in [(Dimension::Overworld, 219), (Dimension::TheNether, 155)] {
         let setup = Setup { dimension, ..Setup::new((-2, top - 6, -2), (8, top, 8)) };
         w.reset(&setup)?;
@@ -563,7 +549,6 @@ pub fn by_hand(w: &mut World, r: &mut Report) -> Result<()> {
         r.events(format!("{}: what changes at the top", dimension.id()), w.changes()?);
     }
 
-    // Digging that ends before the work is done.
     const DUG: [&str; 6] = ["dirt", "oak_planks", "gravel", "stone", "oak_leaves", "snow_block"];
     w.reset(&Setup::new((-2, 0, -2), (12, 4, 6)))?;
     w.fill(at(-2, 0, -2), at(12, 0, 6), "stone")?;

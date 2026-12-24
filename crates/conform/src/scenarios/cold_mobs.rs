@@ -1,5 +1,3 @@
-//! Zombies that freeze, frostbites, and mobs that are turned, ridden and fed.
-
 use super::devices::{SOMEONE, in_hand};
 use super::falls::{motions, numbers};
 use super::{NO_SPEED, tracks};
@@ -9,10 +7,9 @@ use anyhow::Result;
 use rdk_core::Dir;
 use rdk_core::nbt::{path, to_snbt};
 
-/// Midnight, when no zombie burns.
+/// Midnight, so that no zombie burns.
 const NIGHT: i64 = 18000;
 
-/// Mobs in shafts of powder snow until they freeze into others, and some that are let out of it.
 pub fn freezing_mobs(w: &mut World, r: &mut Report) -> Result<()> {
     const MOBS: [(&str, &str); 10] = [
         ("zombie", ""),
@@ -77,7 +74,6 @@ pub fn freezing_mobs(w: &mut World, r: &mut Report) -> Result<()> {
     Ok(())
 }
 
-/// How often frostbites throw at a player, and how fast.
 pub fn frostbite_throws(w: &mut World, r: &mut Report) -> Result<()> {
     for difficulty in ["easy", "normal", "hard"] {
         let (mut gaps, mut first, mut speeds) = (Vec::new(), Vec::new(), Vec::new());
@@ -121,7 +117,6 @@ pub fn frostbite_throws(w: &mut World, r: &mut Report) -> Result<()> {
     w.command("difficulty easy")
 }
 
-/// Zombies after a player that a command turns away each tick, and villagers on their way to work.
 pub fn ways(w: &mut World, r: &mut Report) -> Result<()> {
     for turned in [false, true] {
         let mut ends: [Vec<f64>; 3] = Default::default();
@@ -157,7 +152,7 @@ pub fn ways(w: &mut World, r: &mut Report) -> Result<()> {
         }
     }
 
-    // A long way with one step on it.
+    // A long way with a single step in it.
     let (lanes, gap) = (6, 64);
     let mut times = Vec::new();
     for _ in 0..3 {
@@ -183,8 +178,6 @@ pub fn ways(w: &mut World, r: &mut Report) -> Result<()> {
     Ok(())
 }
 
-/// A sulfur cube fed blue ice over water, pigs urged on by a carrot, phantoms at a caged player and
-/// dragons that climb.
 pub fn fed_and_ridden(w: &mut World, r: &mut Report) -> Result<()> {
     for griefing in [true, false] {
         let setup = Setup::new((-8, 0, -8), (24, 8, 8));
@@ -205,12 +198,11 @@ pub fn fed_and_ridden(w: &mut World, r: &mut Report) -> Result<()> {
         w.tick(10)?;
         w.command(&format!("tp @e[type=sulfur_cube] {}", abs(at(14, 2, 0))))?;
         w.tick(10)?;
-        // The order within a tick is that of the box the effect goes through.
+        // Within a tick, the order follows the effect's scan of its box.
         r.events(format!("mob_griefing {griefing}: water under a cube with blue ice"), w.changes()?);
     }
     w.command("gamerule mob_griefing true")?;
 
-    // Boosts drawn, and one run to its end.
     let setup = Setup::new((-4, 0, -4), (60, 6, 4));
     w.reset(&setup)?;
     w.fill(at(-4, 0, -4), at(60, 0, 4), "stone")?;
@@ -249,7 +241,6 @@ pub fn fed_and_ridden(w: &mut World, r: &mut Report) -> Result<()> {
         .collect();
     r.exact("the boost it was loaded with", state);
 
-    // Phantoms at a player behind bars, and at one without.
     for bars in [true, false] {
         let (mut lowest, mut low) = (Vec::new(), Vec::new());
         for _ in 0..8 {
@@ -282,7 +273,6 @@ pub fn fed_and_ridden(w: &mut World, r: &mut Report) -> Result<()> {
     dragons(w, r)
 }
 
-/// How fast dragons rise and sink on their way round.
 fn dragons(w: &mut World, r: &mut Report) -> Result<()> {
     let setup = Setup::new((-150, -40, -150), (150, 100, 150));
     let (mut up, mut mean, mut down) = (Vec::new(), Vec::new(), Vec::new());
@@ -310,10 +300,9 @@ fn dragons(w: &mut World, r: &mut Report) -> Result<()> {
     Ok(())
 }
 
-/// What a warden makes of a cow's hit on an armour stand, and of frames that players break.
 pub fn warden_hears(w: &mut World, r: &mut Report) -> Result<()> {
     let setup = Setup::new((-8, 0, -8), (8, 6, 8));
-    // It would dig itself in at once.
+    // Otherwise it would dig in at once.
     let stays = r#"Brain:{memories:{"minecraft:dig_cooldown":{value:{},ttl:1200L}}}"#;
     let cow = "@e[type=cow,limit=1]";
     let hits = [
@@ -357,8 +346,6 @@ pub fn warden_hears(w: &mut World, r: &mut Report) -> Result<()> {
     Ok(())
 }
 
-/// Items that were frozen on several blocks, what a stack leaves that names its own remainder, and
-/// cats that flee a player through water.
 pub fn thaw_and_flee(w: &mut World, r: &mut Report) -> Result<()> {
     const ON: [&str; 6] = ["air", "fire[age=15]", "powder_snow", "water[level=0]", "soul_fire", "cobweb"];
     let setup = Setup::new((-2, 0, -2), (5 * ON.len() as i32, 5, 8));
@@ -400,7 +387,7 @@ pub fn thaw_and_flee(w: &mut World, r: &mut Report) -> Result<()> {
                     _ => w.act(Act::Use)?,
                 };
                 left.push((used, in_hand(w)?));
-                // An item that rests is used no sooner.
+                // An item cannot be used again during its cooldown.
                 w.command("kill @e[type=!player]")?;
                 w.tick(25)?;
             }

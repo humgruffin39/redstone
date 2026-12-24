@@ -1,5 +1,3 @@
-//! Why the two sides disagree on a case: both runs again, with what led to each change.
-
 use crate::{Case, Mismatch, Run, compare};
 use anyhow::Result;
 use rdk_core::data::GameData;
@@ -8,8 +6,7 @@ use std::fmt;
 use std::sync::Arc;
 
 impl Case {
-    /// Runs the case on both sides with what led to each change, and tells where they part. A
-    /// slower run than the plain ones, for a case they are known to disagree on.
+    /// Slower than plain runs, so it is meant for a case that is known to disagree.
     pub fn explain(&self, server: &mut rdk_real::Server, data: Arc<GameData>) -> Result<Explained> {
         let game = self.run_real_with(server, true)?;
         let sim = Case { start: Some(game.start), ..self.clone() }.run_sim_with(data, true)?;
@@ -17,18 +14,18 @@ impl Case {
     }
 }
 
-/// Where two runs of a case part, and what led there on each side.
 #[derive(Clone, Debug)]
 pub struct Explained {
-    /// Where the changes part.
+    /// Where the changes first differ.
     pub mismatch: Option<Mismatch>,
-    /// Where the causes part, which can be before the changes do or without them ever doing so.
+    /// Where the causes first differ, which can be earlier, or without any difference in the
+    /// changes.
     pub split: Option<Split>,
-    /// What the game's record lacks, to be ruled out before a split is believed.
+    /// What the game's record lacks, which can explain a split.
     pub gaps: Vec<String>,
 }
 
-/// Compares two runs that recorded causes; without them only the changes are compared.
+/// Compares only the changes if a run has no causes.
 pub fn explain(game: &Run, sim: &Run) -> Explained {
     let mismatch = compare(&game.events, &sim.events);
     let (split, mut gaps) = match (&game.causes, &sim.causes) {
@@ -63,7 +60,7 @@ mod tests {
     use crate::game_data;
     use serde_json::json;
 
-    /// A lever, a repeater and a piston; the other run has a slower repeater.
+    /// The other run has a slower repeater.
     #[test]
     fn a_mismatch_shows_what_led_to_it() {
         let run = |delay: u8| {
@@ -91,7 +88,6 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("nearest in the simulator, from the same cause: tick 6"), "{text}");
-        // Without causes the mismatch reads as it always has.
         let plain = compare(&a.events, &b.events).unwrap().to_string();
         assert!(!plain.contains("cause"), "{plain}");
     }

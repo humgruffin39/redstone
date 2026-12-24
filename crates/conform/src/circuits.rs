@@ -1,20 +1,14 @@
-//! Real machines as cases: a schematic pasted as it is, left to run, then each of its levers and
-//! buttons used in turn. Cases made this way are big, so shrinking starts by cutting away what is
-//! far from where the traces part, then drops blocks in halves, quarters and so on.
-
 use crate::{Case, Elsewhere, Step, encode_nbt};
 use anyhow::Result;
 use rdk_core::nbt::Nbt;
 use rdk_core::{Pos, Volume};
 use rdk_sim::Dimension;
 
-/// Ticks to let a machine settle after pasting, and after each input.
+/// Ticks to settle after pasting and after each input.
 const SETTLE: u32 = 40;
-/// The most inputs used, so huge builds stay quick.
+/// The most inputs used, so that huge builds stay quick.
 const MAX_INPUTS: usize = 12;
 
-/// A case from a schematic: its blocks and block entities, a wait, then each lever and button used,
-/// with waits between.
 pub fn case_from_volume(v: &Volume, name: &str, profile: &str) -> Result<Case> {
     let mut setup = Vec::new();
     let mut inputs = Vec::new();
@@ -54,7 +48,7 @@ pub fn case_from_volume(v: &Volume, name: &str, profile: &str) -> Result<Case> {
     })
 }
 
-/// Adds a schematic to a case as what stands in another dimension, its lowest corner at `at`.
+/// `at` is where the lowest corner goes.
 pub fn build_elsewhere(case: &mut Case, dimension: Dimension, v: &Volume, at: Pos) -> Result<()> {
     let moved = v.moved_to(at);
     let setup = moved.solid().map(|(p, s)| (p.x, p.y, p.z, s.full())).collect();
@@ -64,7 +58,6 @@ pub fn build_elsewhere(case: &mut Case, dimension: Dimension, v: &Volume, at: Po
     Ok(())
 }
 
-/// The case with only the blocks within `radius` of `center` (and their block entities).
 pub fn crop(case: &Case, center: Pos, radius: i32) -> Case {
     let near = |x: i32, y: i32, z: i32| {
         (x - center.x).abs() <= radius && (y - center.y).abs() <= radius && (z - center.z).abs() <= radius
@@ -76,7 +69,7 @@ pub fn crop(case: &Case, center: Pos, radius: i32) -> Case {
     c
 }
 
-/// Drops setup blocks in ever smaller groups while `fails` holds (Zeller's ddmin, removal only).
+/// Zeller's ddmin, removal only.
 pub fn shrink_blocks(case: &Case, mut fails: impl FnMut(&Case) -> bool) -> Case {
     let mut best = case.clone();
     let mut parts = 2;
