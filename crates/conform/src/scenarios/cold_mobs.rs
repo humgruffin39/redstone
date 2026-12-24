@@ -574,10 +574,9 @@ fn reinforcements(w: &mut World, r: &mut Report) -> Result<()> {
                     w.summon(on, [0.5, 1.0, z as f64 + 0.5], "{}")?;
                 }
             }
-            let tag = format!(
-                r#"{{Tags:[caller],PersistenceRequired:1b,Health:1000.0f,attributes:[{{id:"minecraft:max_health",base:1000.0d}},{{id:"minecraft:spawn_reinforcements",base:50.0d}},{{id:"minecraft:knockback_resistance",base:1.0d}},{{id:"minecraft:movement_speed",base:0.0d}}]}}"#
-            );
-            w.summon("zombie", [0.5, 1.0, 0.5], &tag)?;
+            let tag =
+                r#"{Tags:[caller],PersistenceRequired:1b,Health:1000.0f,attributes:[{id:"minecraft:max_health",base:1000.0d},{id:"minecraft:spawn_reinforcements",base:50.0d},{id:"minecraft:knockback_resistance",base:1.0d},{id:"minecraft:movement_speed",base:0.0d}]}"#;
+            w.summon("zombie", [0.5, 1.0, 0.5], tag)?;
             w.summon("cow", [0.5, 1.0, 2.5], "{NoAI:1b,Invulnerable:1b}")?;
             w.tick(1)?;
             for _ in 0..40 {
