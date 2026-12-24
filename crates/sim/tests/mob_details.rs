@@ -275,6 +275,12 @@ fn an_evokers_fangs_stand_where_the_games_tables_put_them() {
     assert_eq!(at[0], [1.6363102495670319, 1.0, 1.0208637937903404]);
     assert_eq!(at[7], [9.590481996536255, 1.0, 4.666910350322723]);
     assert_eq!(at[15], [18.68096399307251, 1.0, 8.833820700645447]);
+    // The angle is given in radians, and `EvokerFangs` turns it to degrees.
+    let uid = t.sim.entities().iter().find(|e| matches!(e.kind, EntityKind::EvokerFangs { .. })).unwrap().uid;
+    let Some(rdk_core::nbt::Nbt::Compound(saved)) = t.sim.entity_data(uid) else { panic!() };
+    let rdk_core::nbt::Nbt::List(rot) = &saved["Rotation"] else { panic!() };
+    let rdk_core::nbt::Nbt::Float(yaw) = rot[0] else { panic!() };
+    assert!((yaw - 2.75f32.atan2(6.0).to_degrees()).abs() < 1.0e-3, "{yaw}");
 }
 
 /// `Turtle.TurtleMoveControl.tick` uses `Mth.atan2`, which gives -11.30986 here, where `Math.atan2`

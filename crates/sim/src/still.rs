@@ -290,8 +290,7 @@ impl Sim {
     pub(crate) fn summon_evoker_fangs_by(&mut self, at: [f64; 3], angle: f32, warmup: i32, owner: u64) -> u64 {
         let kind = EntityKind::EvokerFangs { warmup, life: 22, sent_spike: false, owner: Some(owner) };
         let i = self.add_entity(kind, at, [0.0; 3]);
-        // Fangs keep no yaw here, as it changes nothing on the server.
-        let _ = angle;
+        self.entities[i].rot[0] = angle * (180.0f32 / std::f32::consts::PI);
         self.entities[i].uid
     }
 
