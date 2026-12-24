@@ -451,10 +451,10 @@ fn a_wandering_trader_drinks_invisibility_at_night_and_milk_by_day() {
     assert!(milk.is_some(), "no milk");
 }
 
-/// `completeUsingItem` puts the `use_remainder` of the potion in the hand, and `UseItemGoal.stop`
-/// takes it when the goals next tick in full, which is every other tick by the entity's id.
+/// A drink that ends in a tick in which the goals run in full, by the entity's id, is followed by
+/// another, as the trader is not yet invisible. Otherwise its hand keeps the bottle for a tick.
 #[test]
-fn a_wandering_trader_is_left_with_the_bottle_until_its_goal_stops() {
+fn a_wandering_trader_keeps_the_bottle_or_drinks_again() {
     let mut held = Vec::new();
     for uids in 0..2 {
         let mut t = T::new();
@@ -463,12 +463,20 @@ fn a_wandering_trader_is_left_with_the_bottle_until_its_goal_stops() {
             t.sim.summon_item([12.5, 1.0, 12.5], [0.0; 3], "minecraft:dirt", 1, 900_000 + k);
         }
         let w = t.summon("wandering_trader", [0.5, 1.0, 0.5]);
-        t.run_until(100, |t| t.sim.living_by_id(w).unwrap().effect("minecraft:invisibility").is_some()).unwrap();
-        held.push(t.sim.living_by_id(w).unwrap().equipment[0].clone().map(|s| s.item));
-        t.sim.run(2);
-        assert_eq!(t.sim.living_by_id(w).unwrap().equipment[0], None);
+        let mut runs: Vec<(Option<String>, i32)> = Vec::new();
+        for _ in 0..80 {
+            t.sim.run(1);
+            let now = t.sim.living_by_id(w).unwrap().equipment[0].clone().map(|s| s.item);
+            match runs.last_mut() {
+                Some((item, n)) if *item == now => *n += 1,
+                _ => runs.push((now, 1)),
+            }
+        }
+        held.push(runs);
     }
-    assert!(held.contains(&Some("minecraft:glass_bottle".into())), "{held:?}");
+    held.sort_by_key(Vec::len);
+    let some = |item: &str, n: i32| (Some(format!("minecraft:{item}")), n);
+    assert_eq!(held, [vec![some("potion", 64), (None, 16)], vec![some("potion", 32), some("glass_bottle", 1), (None, 47)]]);
 }
 
 /// `WanderingTrader.maybeDespawn` does not count down while it trades.

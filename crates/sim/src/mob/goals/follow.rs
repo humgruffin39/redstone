@@ -41,7 +41,7 @@ impl Goal for FollowMobGoal {
         let a = self.area_size as f64;
         let area = inflate(&sim.entities[me].aabb(), a, a, a);
         let mobs = sim.living_in(&area, crate::mob::sensing::EntityFilter::Living);
-        let found = mobs.into_iter().find(|&j| sim.is_mob(j) && !sim.same_class(me, j) && !sim.living(j).has_effect("minecraft:invisibility"));
+        let found = mobs.into_iter().find(|&j| sim.is_mob(j) && !sim.same_class(me, j) && !sim.living(j).invisible);
         self.following_mob = found.map(|j| sim.entities[j].uid);
         found.is_some()
     }

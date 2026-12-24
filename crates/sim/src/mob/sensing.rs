@@ -154,7 +154,7 @@ impl Sim {
             v *= 0.8;
         }
         let l = self.living(j);
-        if l.has_effect("minecraft:invisibility") {
+        if l.invisible {
             // `getArmorCoverPercentage`.
             let slots = [super::Slot::Feet, super::Slot::Legs, super::Slot::Chest, super::Slot::Head];
             let worn = slots.iter().filter(|s| l.item(**s).is_some()).count();

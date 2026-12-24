@@ -150,10 +150,6 @@ impl Goal for WanderToPositionGoal {
     }
 }
 
-fn invisible(sim: &Sim, i: usize) -> bool {
-    sim.living(i).has_effect("minecraft:invisibility")
-}
-
 impl MobKind for WanderingTrader {
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let float = FloatGoal::new(sim, i);
@@ -165,10 +161,10 @@ impl MobKind for WanderingTrader {
         m.goals.add(
             0,
             UseItemGoal::new(invisibility, true, |sim, e| {
-                !sim.dimension_type().has_fixed_time && !bright_outside(sim) && !invisible(sim, e)
+                !sim.dimension_type().has_fixed_time && !bright_outside(sim) && !sim.living(e).invisible
             }),
         );
-        m.goals.add(0, UseItemGoal::new(milk, true, |sim, e| bright_outside(sim) && invisible(sim, e)));
+        m.goals.add(0, UseItemGoal::new(milk, true, |sim, e| bright_outside(sim) && sim.living(e).invisible));
         m.goals.add(1, TradeWithPlayerGoal::new());
         let avoid = |c: EntityFilter, d: f32| AvoidEntityGoal::new(c, d, 0.5, 0.5);
         m.goals.add(1, avoid(EntityFilter::Class("Zombie"), 8.0));

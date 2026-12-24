@@ -117,6 +117,8 @@ pub struct Living {
     pub attributes: AttributeMap,
     /// Kept in registry order.
     pub effects: Vec<EffectInstance>,
+    /// Follows the effects only at the end of the tick.
+    pub(crate) invisible: bool,
     /// Indexed by [`Slot`].
     pub equipment: [Option<Stack>; 8],
     last_equipment: [Option<Stack>; 8],
@@ -259,6 +261,7 @@ impl Living {
         Living {
             id: info.id.to_string(),
             attributes,
+            invisible: false,
             effects: Vec::new(),
             equipment: Default::default(),
             last_equipment: Default::default(),

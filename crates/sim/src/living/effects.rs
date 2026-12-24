@@ -5,6 +5,7 @@ use super::damage::DamageSource;
 use super::tables::EFFECTS;
 use super::{Modifier, Operation};
 use crate::Sim;
+use crate::entity::EntityKind;
 use rdk_core::Pos;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -238,6 +239,17 @@ impl Sim {
         }
         self.refresh_dirty_attributes(i);
         true
+    }
+
+    /// `ChunkMap.sendEntityChanges`, whose `updateDirtyEffects` has a server-side effect.
+    pub(crate) fn update_invisibility(&mut self) {
+        for i in 0..self.entities.len() {
+            let EntityKind::Living(l) = &self.entities[i].kind else { continue };
+            let now = l.has_effect("minecraft:invisibility") || l.player.as_ref().is_some_and(|p| p.spectator);
+            if now != l.invisible && self.entity_runs(i) {
+                self.living_mut(i).invisible = now;
+            }
+        }
     }
 
     pub(crate) fn tick_effects(&mut self, i: usize) {

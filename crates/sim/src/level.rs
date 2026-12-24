@@ -743,6 +743,7 @@ impl Sim {
         self.count_nobody();
         self.phase = Phase::Entity;
         self.tick_entity_manager(false);
+        self.update_invisibility();
     }
 
     fn tick_block_entities(&mut self) {
